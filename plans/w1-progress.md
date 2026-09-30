@@ -13,7 +13,7 @@ W1全体は進行中。Day1で成立した空Coreに、環境の詳細と再現�
 - ADB `35.0.2`、ローカルAndroid SDKとUnity同梱のSDK/JDK/NDKの版を棚卸し。Unity EditorをHostとして利用していない。
 - ユーザー申告: Quest 3/iPhone/Androidに加え、MacとApple署名環境あり。型番/OS/Apple署名の実行確認は未実施。
 - `adb devices -l`は接続端末0台。所有の有無とは区別する。
-- リモート保存先は未定。hosted CIの実行状態は未検証。
+- ユーザー指定の[非公開GitHubリポジトリ](https://github.com/unagiHuman/LLMGameEngine)をoriginへ接続。既存mainにはMIT LICENSEだけがあり、その履歴を保持して統合。Actionsは有効、接続前の実行履歴は0件。
 
 ## 実行確認
 
@@ -29,10 +29,16 @@ SDK ZIPだけ既存downloadから再利用し、SHA512を再検証して新規�
 
 ## W1に残ること
 
-1. GitHubの保存先とCI初回実行。ユーザー回答は未定なので接続先待ち。別PCでのclean再現もまだ未検証。
-2. Quest 3/Android/iPhone/Macの型番・OS・接続/開発者設定と、MacのCPU/Xcode、Apple署名/provisioningの実確認。
-3. 初期検証Targetの最低OS/GPU/端末条件を絞る。現時点の実測対象はWindows x64 build 26200.9550と列挙したGPUに限定する。
-4. W2でraw数値を比較するARM64実行機の確認。MacがApple Siliconかはまだ確認していない。
+1. GitHubのCI初回実行を完了し、実行URL・対象Commit・reportを残す。保存先は今回決定済み。
+2. Quest 3/Android/iPhone/Macの型番・OSと、MacのCPU/Xcode、接続/開発者設定・Apple署名環境の棚卸しを補完する。所有と署名環境の存在は確認済み。未確認の詳細は未検証と記録する。
 
-このPCで進められるW1の実行・再現・保存・候補調査を完了した。W1全体は上記未確認項目を残して進行中。
+原計画W1の最低受入（Windows CoreCLR/NativeAOTの空Core起動と実機・署名環境の確保状況の記録）は達成済み。W1の作業成果を上記のCI・棚卸しで補完している。
+
+## 後続週と追加検証
+
+- W2の前提: ARM64実行機を確認する。MacがApple Siliconかは未確認。x64/ARM64でのraw数値比較はW2の作業。
+- W3: Vulkan三角形とReloadの成立性試験。
+- W4: Android/Quest/iOS/macOSの最小Host canary、署名したアプリの起動、数値形式・初期Backendの判断。
+- 最低OS/GPU/端末条件と別PCのclean再現は未確定・未検証。現時点のローカル実測はWindows x64 build 26200.9550と列挙したGPUに限定する。これら全てをW1の必須受入として扱わない。
+
 W2以降の数値実装、Renderer、Mobile Hostには今回着手していない。

@@ -14,13 +14,13 @@
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
-|Commit/CI|ローカルCommit作成済み。remoteはユーザー回答で未定。CI設定済み、リモート実行は未検証|
+|Commit/CI|[指定リポジトリ](https://github.com/unagiHuman/LLMGameEngine)へoriginを接続。既存のMIT LICENSEと履歴を保持。CI初回実行を確認中|
 
 ## 次に進める作業
 
-実機詳細・リモートCI・別PC再現と初期検証Targetの条件を補完する。詳細は[W1の残作業](w1-progress.md#w1に残ること)。
+W1の残作業はCI初回実行と実機棚卸しの補完。詳細は[W1の残作業](w1-progress.md#w1に残ること)。別PC再現、最低OS/GPU条件の確定、各端末アプリ起動をW1の最低受入へ追加しない。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
-Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は未定、ADB接続は現在0台。
+Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 W2の数値形式試作へ進む際は、raw比較方法とARM64実行経路を先に整理する。
 
 ## 再現コマンド

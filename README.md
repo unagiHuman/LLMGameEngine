@@ -58,6 +58,6 @@ pwsh -File .\eng\verify-clean.ps1
 |`packages.lock.json`（各project）|NuGet解決版とcontent hash|
 |`.github/workflows/windows-core.yml`|同じ検証スクリプトを実行し、証拠を保存するCI設定|
 
-ローカル保存点`2df6116`から両Runtimeの再現を確認した。CIは設定済みだが、リモートRepository未設定のためGitHub上では未実行。
+ローカル保存点`2df6116`から両Runtimeの再現を確認した。ユーザー指定の[GitHubリポジトリ](https://github.com/unagiHuman/LLMGameEngine)を`origin`へ接続した。CIの初回実行結果は[W1の追加作業](plans/w1-progress.md)へ記録する。
 `.tools`、`.cache`、`artifacts`、`bin`、`obj`はGit管理対象外。ローカル証拠ZIPを保存し、リモートでの共有・長期保存は保存先決定後に補完する。
-このエンジン自身の公開ライセンスは未選定。SDKや外部依存のライセンスとは分けて扱う。
+指定リポジトリにあった[MIT License](LICENSE)を既存履歴ごと保持する。SDKや外部依存のライセンスとは分けて扱う。
