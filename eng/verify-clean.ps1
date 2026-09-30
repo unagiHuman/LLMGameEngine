@@ -5,7 +5,6 @@ param()
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
 $taskSafeGitRoot = $taskRoot.Replace('\', '/')
-$taskSafeGitDirectory = (Join-Path $taskRoot '.git').Replace('\', '/')
 $taskGit = (Get-Command git -ErrorAction Stop).Source
 $taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
 $taskGitOptions = @('-c', ('safe.directory=' + $taskSafeGitRoot), '-C', $taskRoot)
@@ -18,6 +17,7 @@ if ($LASTEXITCODE -ne 0 -or $taskChanges.Count -ne 0) {
 $taskRunName = 'clean-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
 $taskCloneRoot = Join-Path $taskRoot ('.cache/repro/' + $taskRunName)
 $taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w1/' + $taskRunName)
+$taskBundle = Join-Path $taskEvidenceRoot 'source.bundle'
 if ((Test-Path -LiteralPath $taskCloneRoot) -or (Test-Path -LiteralPath $taskEvidenceRoot)) {
     throw 'Use a fresh clone and evidence directory for each reproduction check.'
 }
@@ -29,7 +29,10 @@ $taskSdkHashVerified = $false
 $taskGeneratedStateCarriedOver = $null
 $taskNugetCacheCarriedOver = $null
 try {
-    $taskCloneOutput = @(& $taskGit -c ('safe.directory=' + $taskSafeGitRoot) -c ('safe.directory=' + $taskSafeGitDirectory) clone --config core.autocrlf=false --no-local --no-hardlinks $taskRoot $taskCloneRoot 2>&1 |
+    $taskBundleOutput = @(& $taskGit @taskGitOptions bundle create $taskBundle --all 2>&1 | ForEach-Object { $_.ToString() })
+    $taskBundleOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'bundle.log') -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { throw 'Creating the source bundle failed.' }
+    $taskCloneOutput = @(& $taskGit clone --config core.autocrlf=false $taskBundle $taskCloneRoot 2>&1 |
         ForEach-Object { $_.ToString() })
     $taskCloneOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'clone.log') -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Local source clone failed.' }
@@ -76,6 +79,8 @@ try {
         schemaVersion = 1; task = 'W1-isolated-source-reproduction'
         observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         status = $taskStatus; sourceRevision = $taskRevision.Trim()
+        sourceBundle = 'source.bundle'
+        sourceBundleSha256 = $(if (Test-Path -LiteralPath $taskBundle) { (Get-FileHash -LiteralPath $taskBundle -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null })
         cloneRoot = $taskCloneRoot; executionReport = 'execution/report.json'
         sdkArchiveSeededFromLocalDownload = $taskSeededSdkArchive
         sdkArchiveHashCheckedByBootstrap = $taskSdkHashVerified
