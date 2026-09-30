@@ -27,9 +27,16 @@ SDK ZIPだけ既存downloadから再利用し、SHA512を再検証して新規�
 同じWindows PCのOSとMSVCを使った再現であり、別PCやhosted CIの成功ではない。
 直接folder cloneでのGit所有者判定の失敗は以前のrunに保存し、bundle経由で解消した。globalなGit安全設定は変更していない。
 
+## GitHub接続の状態
+
+- `origin`: `https://github.com/unagiHuman/LLMGameEngine.git`。非公開、default branchはmain。
+- リモート初期Commit: `858af412818c535025168b46ab1b8f210f325840`。MIT LICENSEを含む既存履歴はローカル統合Commit `24a26431cf51ff50b440b7ec28e9d751fe0ace32`で保持。
+- 初回pushは自動承認レビューが送信の明示承認不足を理由に拒否。ユーザーへ送信とCI実行の確認を提示済み。pushは未実行、GitHub CI runもまだない。
+- 送信準備の対象はGit管理されたソース・計画・設定。SDK、cache、実行生成物、署名鍵は除外。
+
 ## W1に残ること
 
-1. GitHubのCI初回実行を完了し、実行URL・対象Commit・reportを残す。保存先は今回決定済み。
+1. 初回pushの承認後、GitHubのCI初回実行を完了し、実行URL・対象Commit・reportを残す。保存先と接続は決定済み。
 2. Quest 3/Android/iPhone/Macの型番・OSと、MacのCPU/Xcode、接続/開発者設定・Apple署名環境の棚卸しを補完する。所有と署名環境の存在は確認済み。未確認の詳細は未検証と記録する。
 
 原計画W1の最低受入（Windows CoreCLR/NativeAOTの空Core起動と実機・署名環境の確保状況の記録）は達成済み。W1の作業成果を上記のCI・棚卸しで補完している。
