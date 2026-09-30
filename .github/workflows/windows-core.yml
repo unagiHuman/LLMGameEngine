@@ -1,0 +1,32 @@
+name: Windows Core startup
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-startup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Build and execute CoreCLR and NativeAOT
+        shell: pwsh
+        run: ./eng/verify.ps1 -OutputDirectory artifacts/ci
+      - name: Preserve execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-core-startup
+          path: artifacts/ci/
+          if-no-files-found: warn
+          retention-days: 14

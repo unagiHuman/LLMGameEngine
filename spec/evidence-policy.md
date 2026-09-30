@@ -1,0 +1,29 @@
+# W1からの保存・検証運用
+
+計画書のCommit・Build・Report・既知問題・引継ぎを、現在の小さい実装で再現するための運用。
+リモートRepositoryはユーザー回答で未定。現時点の保存先はこのPCのGitと`artifacts/`。
+
+## Sourceと保存点
+
+- ソース、計画、要件、ADR、SDK指定、NuGet lock、検証/CI script、引継ぎをGitへ保存する。
+- 受入確認と差分レビュー後、関連する変更をローカルCommitにまとめる。Commitは作業保存点であり、週全体や製品完成の判定とは分ける。
+- Build/SDK/package cache、署名鍵、環境secretをCommitに含めない。依存取得元とhashは文書・lockへ記録する。
+- ユーザー指定のGitHub保存先が確定した段階でremote/CIを接続する。外部公開は別の依頼範囲として扱う。
+
+## 実行証拠
+
+- 各runは新しいフォルダを使い、失敗runも保存する。既存log、exe、reportを上書きして新しい結果と混ぜない。
+- 通常確認は`eng/verify.ps1`。exact SDK、locked restore、CoreCLR build/起動、AOT publish/起動、負の入力を確認する。
+- `report.json`にsource Commit/変更状態、source file hash、Build hash、SDK/runtime/OS/CPU、コマンドとexit code、観測・判定を保存する。
+- UIがない段階はFrameBundle不要。実描画や物理が入った段階で対象の画像/State/Tickを追加する。
+- W1の同一PC上の再現確認は`eng/verify-clean.ps1`。保存したCommitの新規clone、空NuGet cache、新しく展開したSDKを使う。SDK ZIPの再利用はSHA512確認後だけ許可し、その事実をreportへ記録する。
+- 同じPCの再現を別PC/OSの検証やhosted CI実行と表記しない。CIは実行済みのrun URL・結果を得るまで未検証。
+
+## 保管とCI
+
+- 生の証拠は`artifacts/w1/`、新規clone/cacheは`.cache/repro/`へ置く。両方Git管理対象外。
+- この段階の受入runはlog/report/実行BuildをまとめたZIPとSHA256もローカル保存し、移動できる形にする。
+- SDK/cacheを証拠ZIPへ含めない。正規ソースはGit Commitを指定して再構築する。
+- 生の証拠やcloneの自動削除はまだ設けない。リモートでの長期保管・バックアップは保存先決定後の残作業。
+- GitHub CI設定は証拠を14日保存する初期設定。これはローカル証拠の保管期限や長期保存の保証ではない。
+- 月次mobile/AOT canaryはW4でHost試験が成立してから実行可能なjobへ接続し、determinism suiteはW2以降の数値試験から段階的に追加する。空のjobや未実行を成功として扱わない。

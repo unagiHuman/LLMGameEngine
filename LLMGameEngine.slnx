@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Engine.Core/Engine.Core.csproj" />
+  <Project Path="src/Engine.Runner/Engine.Runner.csproj" />
+</Solution>

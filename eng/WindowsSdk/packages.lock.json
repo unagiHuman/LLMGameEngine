@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.Windows.SDK.CPP.x64": {
+        "type": "Direct",
+        "requested": "[10.0.26100.9169, 10.0.26100.9169]",
+        "resolved": "10.0.26100.9169",
+        "contentHash": "8KWwf4LS3WpgHeEjn8MotdjxP9+umniNJhTcnIo+gEI4l5ebzwzmz+NXw8AgF5aetT+Yn5a3EwaJQem/G6hv6g==",
+        "dependencies": {
+          "Microsoft.Windows.SDK.cpp": "[10.0.26100.9169]"
+        }
+      },
+      "Microsoft.Windows.SDK.CPP": {
+        "type": "Transitive",
+        "resolved": "10.0.26100.9169",
+        "contentHash": "357SoEk5j07H8CcCiV15QQHGrIzreYcnVd52DXoz7VIONQgfz79bnKfjw7l3fEwE+xfVKsioBgkEtZDGm2Vt2Q=="
+      }
+    }
+  }
+}

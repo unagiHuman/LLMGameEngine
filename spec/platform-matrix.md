@@ -1,0 +1,54 @@
+# Platform目標と現在の証拠
+
+更新日: 2026-10-01（日本時間）。長期計画書§12・22と週次計画W1・W4・W49〜64を基準にする。
+目標列は計画、現在列は観測結果。未試験を`unsupported`や成功として扱わない。
+
+## v1目標
+
+|Target|CPU / RID候補|開発/配布Runtimeの目標|検証時期|現在の証拠・不足|
+|---|---|---|---|---|
+|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W101〜102再構築/最終試験|Day1で空CoreのCoreCLR/NativeAOT実起動を確認（boots）。ゲーム機能・描画・決定性・配布品質は未検証。|
+|macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|MacとApple署名環境があるとユーザー確認済み。機種/CPU/OS/Xcode/SDK/GPUと起動は未検証。|
+|Linux|x64 / `linux-x64`|CoreCLR開発、CoreCLR/NativeAOT＋Vulkan|月次canary、W63〜64、W102|実機/指定distro/GPU/native build toolsは未確認。|
+|Android|ARM64 / `android-arm64`|検証した.NET for Android CoreCLRを中心とし、NativeAOTは別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|
+|Meta Quest 3|ARM64 / `android-arm64`|C# Android Host＋OpenXR、実機検証したRuntime。AOTは別canary|W4、月次canary、W53〜58、W102|Quest 3所有はユーザー確認済み。OS/接続/開発者設定/loader/SDK/署名/起動は未検証。Stereo/入力/性能試験なし。|
+|iOS|ARM64 / `ios-arm64`|Desktop共有logic開発、実機NativeAOT＋Metal|W4 canary、W61〜62、W102|iPhone、Mac、Apple署名環境はユーザー確認済み。機種/OS/接続/起動、Xcode/iOS SDK、署名/provisioningの実行確認は未検証。|
+
+OSの最低版、指定GPU、Android API level、Runtime版、端末型番はまだ固定していない。RIDは目標識別子であり、その文字列だけでHostやSDKの成立を示さない。Mobileの実際のTFM/packaging方式は選定SDKとcanaryで確定する。
+
+Android NativeAOTの正式対応は外部依存として分離する。計画書に記載されたSDK提供元のサポート状況も、採用時に公式資料を再確認する。iOSでDesktopと同じJIT/Code Reloadを前提にしない。
+
+## Day1とW1の追加作業で観測した開発ホスト
+
+|項目|観測/状態|
+|---|---|
+|OS / process architecture / RID|Windows build `26200.9550` / display version `25H2` / x64 / `win-x64`。最低対応版は未固定。CPUモデル名は未取得。|
+|既存.NET SDK|`8.0.205` x64。今回の採用SDKは別途公式サポートを確認して固定する。|
+|既存.NET runtime|`8.0.5`。インストール済みという観測であり、Engine動作試験ではない。|
+|Native toolchain|Visual Studio 2022 Community `17.9.7`、MSVC `14.39.33519`。不足していたWindows SDKリンク用libをMicrosoft公式NuGet `10.0.26100.9169`で取得し、NativeAOT publish/起動成功。フルSDKのsystem installではない。|
+|採用SDK|`.NET 10` LTS、SDK `10.0.401` / runtime `10.0.12`。公式SHA512確認後workspace内portable導入、`global.json`で固定、両Runtime実行確認。システムのSDK8は変更しない。|
+|GPU/Vulkan列挙|RTX 4070 Laptop GPU（Vulkan API 1.4.341 / driver 610.78）とIntel UHD Graphics（API 1.3.240 / driver 101.4255）を`vulkaninfo --summary`で列挙。exit 0。loaderは1.4.341。layer manifest registry警告あり、validation layerは列挙されず。描画/Compute性能は未検証。[log](../artifacts/w1/gpu/vulkan-summary.log)|
+|AndroidローカルSDK|ADB/platform-tools `35.0.2`、platform android-29/32/33、build-tools 29/30/32/33/36系。NDK/JDKはこのSDKルートでは未確認。|
+|Unity同梱Android tools|Editor 6000.6.0f1のSDK platform android-34/36/37.0、build-tools 36.0.0、cmdline-tools 16.0、NDK 27.2.12479018（r27c）、Temurin OpenJDK 17.0.18+8。既存工具の棚卸しであり、UnityをHostにする選定ではない。|
+|.NET mobile workloads|固定したlocal SDKにインストール済みworkloadなし。Mobileの正式なSDK/JDK/NDK組合せはHost canaryに合わせて選定・lockする。|
+|追加実機 / 署名|ユーザー申告によりQuest 3、iPhone、Android、Mac、Apple署名環境あり。機種/OS/CPU/起動は未検証。現在ADB接続0台。[観測JSON](../artifacts/w1/inventory/adb-devices.json)|
+
+## 実行状態の記録
+
+|対象構成|現在の段階|実行証拠|
+|---|---|---|
+|Windows x64 / CoreCLR|boots（空Core）|[Day1 report](../plans/day1-report.md): Release build警告0/エラー0、起動exit 0、動的コード=true。|
+|Windows x64 / NativeAOT|boots（空Core）|[Day1 report](../plans/day1-report.md): publish、実exe起動exit 0、動的コード=false。|
+|その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
+
+記録は以下の意味で区別する。
+
+- `未検証`: 必要な試験を行っていない、または証拠が不足している。
+- `unsupported`: 選定構成に非対応である根拠を確認した。
+- `builds`: 対象向けbuildが完了した。起動はまだ示さない。
+- `boots`: 生成物を対象上で起動した。空Coreの受入はこの段階。
+- `functional`: 対象機能を実際に使用できた。
+- `validated`: 固定したsuiteと対象構成で受入を通した。
+- `production-supported`: 検証証拠に加え、SDK提供元の正式対応と配布条件を確認した。
+
+各実行証拠には日付、source revision、SDK/runtime、OS/CPU/RID、コマンド、対象機/Build、終了結果、Reportへのリンクを付ける。CoreCLRとNativeAOT、AndroidとQuestを一つの成功ラベルでまとめない。

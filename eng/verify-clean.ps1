@@ -1,0 +1,88 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+$taskRoot = Split-Path $PSScriptRoot -Parent
+$taskSafeGitRoot = $taskRoot.Replace('\', '/')
+$taskGit = (Get-Command git -ErrorAction Stop).Source
+$taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
+$taskGitOptions = @('-c', ('safe.directory=' + $taskSafeGitRoot), '-C', $taskRoot)
+$taskRevision = & $taskGit @taskGitOptions rev-parse --verify HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Create a source commit before the isolated reproduction check.' }
+$taskChanges = @(& $taskGit @taskGitOptions status --porcelain)
+if ($LASTEXITCODE -ne 0 -or $taskChanges.Count -ne 0) {
+    throw 'The parent checkout must be clean so the source commit matches the intended files.'
+}
+$taskRunName = 'clean-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
+$taskCloneRoot = Join-Path $taskRoot ('.cache/repro/' + $taskRunName)
+$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w1/' + $taskRunName)
+if ((Test-Path -LiteralPath $taskCloneRoot) -or (Test-Path -LiteralPath $taskEvidenceRoot)) {
+    throw 'Use a fresh clone and evidence directory for each reproduction check.'
+}
+New-Item -ItemType Directory -Path (Split-Path $taskCloneRoot -Parent), $taskEvidenceRoot -Force | Out-Null
+$taskStatus = 'failed'
+$taskFailure = $null
+$taskSeededSdkArchive = $false
+$taskSdkHashVerified = $false
+$taskGeneratedStateCarriedOver = $null
+$taskNugetCacheCarriedOver = $null
+try {
+    $taskCloneOutput = @(& $taskGit -c ('safe.directory=' + $taskSafeGitRoot) clone --config core.autocrlf=false --no-local --no-hardlinks $taskRoot $taskCloneRoot 2>&1 |
+        ForEach-Object { $_.ToString() })
+    $taskCloneOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'clone.log') -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { throw 'Local source clone failed.' }
+    $taskGeneratedStateCarriedOver = $false
+    $taskNugetCacheCarriedOver = (Test-Path -LiteralPath (Join-Path $taskCloneRoot '.cache/nuget'))
+    foreach ($taskForbiddenPath in @('.tools', '.cache', 'src/Engine.Core/bin', 'src/Engine.Core/obj', 'src/Engine.Runner/bin', 'src/Engine.Runner/obj')) {
+        if (Test-Path -LiteralPath (Join-Path $taskCloneRoot $taskForbiddenPath)) {
+            $taskGeneratedStateCarriedOver = $true
+            throw ('Generated state was carried into the new clone: ' + $taskForbiddenPath)
+        }
+    }
+    $taskLock = Get-Content -LiteralPath (Join-Path $taskCloneRoot 'eng/dependencies.json') -Raw | ConvertFrom-Json
+    $taskArchiveName = 'dotnet-sdk-' + $taskLock.sdk.version + '-win-x64.zip'
+    $taskParentArchive = Join-Path $taskRoot ('.tools/downloads/' + $taskArchiveName)
+    if (Test-Path -LiteralPath $taskParentArchive) {
+        $taskDownloadRoot = Join-Path $taskCloneRoot '.tools/downloads'
+        New-Item -ItemType Directory -Path $taskDownloadRoot -Force | Out-Null
+        Copy-Item -LiteralPath $taskParentArchive -Destination (Join-Path $taskDownloadRoot $taskArchiveName)
+        $taskSeededSdkArchive = $true
+    }
+    $taskBootstrapOutput = @(& $taskPwsh -NoProfile -File (Join-Path $taskCloneRoot 'eng/bootstrap.ps1') 2>&1 |
+        ForEach-Object { $_.ToString() })
+    $taskBootstrapOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'bootstrap.log') -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { throw 'Bootstrap in the new clone failed.' }
+    $taskSdkHashVerified = $true
+    $taskVerifyOutput = @(& $taskPwsh -NoProfile -File (Join-Path $taskCloneRoot 'eng/verify.ps1') -OutputDirectory 'artifacts/reproduction' 2>&1 |
+        ForEach-Object { $_.ToString() })
+    $taskVerifyOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'verify.log') -Encoding utf8
+    $taskVerifyExit = $LASTEXITCODE
+    $taskCloneEvidence = Join-Path $taskCloneRoot 'artifacts/reproduction'
+    if (Test-Path -LiteralPath $taskCloneEvidence) {
+        Copy-Item -LiteralPath $taskCloneEvidence -Destination (Join-Path $taskEvidenceRoot 'execution') -Recurse
+    }
+    if ($taskVerifyExit -ne 0) { throw 'The locked build/run verification in the new clone failed.' }
+    $taskExecution = Get-Content -LiteralPath (Join-Path $taskEvidenceRoot 'execution/report.json') -Raw | ConvertFrom-Json
+    if ($taskExecution.status -ne 'passed' -or $taskExecution.sourceRevision -ne $taskRevision.Trim()) {
+        throw 'Execution evidence does not match the source commit.'
+    }
+    $taskStatus = 'passed'
+} catch {
+    $taskFailure = $_.Exception.Message
+} finally {
+    [ordered]@{
+        schemaVersion = 1; task = 'W1-isolated-source-reproduction'
+        observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
+        status = $taskStatus; sourceRevision = $taskRevision.Trim()
+        cloneRoot = $taskCloneRoot; executionReport = 'execution/report.json'
+        sdkArchiveSeededFromLocalDownload = $taskSeededSdkArchive
+        sdkArchiveHashCheckedByBootstrap = $taskSdkHashVerified
+        generatedBuildStateCarriedOver = $taskGeneratedStateCarriedOver; nugetCacheCarriedOver = $taskNugetCacheCarriedOver
+        sameMachineNativeToolchain = $true
+        scope = 'Fresh source clone, freshly extracted pinned SDK and empty NuGet cache on the same Windows PC; not a second PC or hosted CI.'
+        failure = $taskFailure
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'reproduction.json') -Encoding utf8
+}
+if ($taskStatus -ne 'passed') { throw $taskFailure }
+Write-Output ('Isolated reproduction passed. Evidence: ' + $taskEvidenceRoot)

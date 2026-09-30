@@ -1,0 +1,63 @@
+# C# LLM-first Game Engine
+
+独立したC#ゲームエンジンの開発リポジトリ。現在はW1の空Core起動と環境・保存・再現基盤の整備まで。
+ECS・物理・描画・GameView・Mobile Hostはまだ実装していない。
+
+## 参照入口
+
+- [計画書](plans/README.md)
+- [現在の週・次の作業](plans/current-week.md)
+- [Day 1の結果と残課題](plans/day1-report.md)
+- [W1の追加作業](plans/w1-progress.md)
+- [v1要件](spec/requirements.md)
+- [Platformの目標と実測状態](spec/platform-matrix.md)
+- [依存候補と未検証項目](spec/dependency-candidates.md)
+- [証拠の保存運用](spec/evidence-policy.md)
+- [SDK・Windows SDKの採用理由](adr/0001-day1-dotnet-and-windows-toolchain.md)
+
+## Windowsでの再現手順
+
+PowerShell 7以上、Visual StudioのC++ x64 tools、公式NuGetへの接続が必要。
+プロジェクトルートで実行する。
+
+```powershell
+pwsh -File .\eng\bootstrap.ps1
+pwsh -File .\eng\verify.ps1
+```
+
+`bootstrap.ps1`は固定した.NET SDKを`.tools/dotnet`へダウンロードし、Microsoftのリリース情報にあるSHA512を確認して展開する。
+既存のシステムSDKやPATHは変更しない。
+`verify.ps1`はWindows SDKライブラリとRunnerをlocked restoreし、CoreCLRでbuild/起動、NativeAOTでpublish/起動、不正引数の拒否を確認する。
+NativeAOT用のWindows SDKは復元専用projectに分離し、EngineのRuntime依存に加えない。
+
+結果は毎回、新しい`artifacts/w1/run-<UTC時刻>/`に保存する。同じ証拠フォルダは再利用しない。Day1の証拠は旧パスで保存されている。
+`report.json`に実行コマンド、終了結果、起動metadata、ソースと生成物のSHA256を記録する。
+Commitが無い場合、sourceRevisionはnullと理由を記録する。
+
+NuGet依存を意図的に変更する際だけ`-UpdateLocks`を指定し、lock差分と変更理由をレビューする。
+通常の確認とCIはlock更新を行わない。
+
+ソースをCommit済みで、作業ツリーがcleanな場合は、同じPC上の新規cloneでも確認できる。
+
+```powershell
+pwsh -File .\eng\verify-clean.ps1
+```
+
+この確認ではNuGet/build cacheを引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
+証拠は`artifacts/w1/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。
+
+## 現在の構成
+
+|パス|役割|
+|---|---|
+|`src/Engine.Core`|C#空Coreの起動入口|
+|`src/Engine.Runner`|同じCoreをCoreCLR/NativeAOTで起動する最小Host|
+|`eng/WindowsSdk`|リンク用Windows SDKを取得する復元専用project。build/配布しない|
+|`eng/dependencies.json`|SDK取得元、SHA512、Toolchain観測、ライセンス情報|
+|`global.json`|SDK `10.0.401`を固定|
+|`packages.lock.json`（各project）|NuGet解決版とcontent hash|
+|`.github/workflows/windows-core.yml`|同じ検証スクリプトを実行し、証拠を保存するCI設定|
+
+CIは設定済みだが、リモートRepository未設定のためGitHub上では未実行。
+`.tools`、`.cache`、`artifacts`、`bin`、`obj`はGit管理対象外。ローカル証拠ZIPを保存し、リモートでの共有・長期保存は保存先決定後に補完する。
+このエンジン自身の公開ライセンスは未選定。SDKや外部依存のライセンスとは分けて扱う。

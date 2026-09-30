@@ -1,0 +1,14 @@
+.tools/
+.cache/
+artifacts/
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.pfx
+*.p12
+*.keystore
+*.jks
+.env
