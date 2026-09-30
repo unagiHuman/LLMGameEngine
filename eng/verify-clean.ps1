@@ -5,6 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
 $taskSafeGitRoot = $taskRoot.Replace('\', '/')
+$taskSafeGitDirectory = (Join-Path $taskRoot '.git').Replace('\', '/')
 $taskGit = (Get-Command git -ErrorAction Stop).Source
 $taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
 $taskGitOptions = @('-c', ('safe.directory=' + $taskSafeGitRoot), '-C', $taskRoot)
@@ -28,7 +29,7 @@ $taskSdkHashVerified = $false
 $taskGeneratedStateCarriedOver = $null
 $taskNugetCacheCarriedOver = $null
 try {
-    $taskCloneOutput = @(& $taskGit -c ('safe.directory=' + $taskSafeGitRoot) clone --config core.autocrlf=false --no-local --no-hardlinks $taskRoot $taskCloneRoot 2>&1 |
+    $taskCloneOutput = @(& $taskGit -c ('safe.directory=' + $taskSafeGitRoot) -c ('safe.directory=' + $taskSafeGitDirectory) clone --config core.autocrlf=false --no-local --no-hardlinks $taskRoot $taskCloneRoot 2>&1 |
         ForEach-Object { $_.ToString() })
     $taskCloneOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'clone.log') -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Local source clone failed.' }
