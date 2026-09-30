@@ -16,7 +16,7 @@
 - 通常確認は`eng/verify.ps1`。exact SDK、locked restore、CoreCLR build/起動、AOT publish/起動、負の入力を確認する。
 - `report.json`にsource Commit/変更状態、source file hash、Build hash、SDK/runtime/OS/CPU、コマンドとexit code、観測・判定を保存する。
 - UIがない段階はFrameBundle不要。実描画や物理が入った段階で対象の画像/State/Tickを追加する。
-- W1の同一PC上の再現確認は`eng/verify-clean.ps1`。保存したCommitの新規clone、空NuGet cache、新しく展開したSDKを使う。SDK ZIPの再利用はSHA512確認後だけ許可し、その事実をreportへ記録する。
+- W1の同一PC上の再現確認は`eng/verify-clean.ps1`。保存したCommitをGit bundleへまとめ、新規clone、空NuGet cache、新しく展開したSDKを使う。SDK ZIPの再利用はSHA512確認後だけ許可し、その事実をreportへ記録する。
 - 同じPCの再現を別PC/OSの検証やhosted CI実行と表記しない。CIは実行済みのrun URL・結果を得るまで未検証。
 
 ## 保管とCI

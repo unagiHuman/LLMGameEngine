@@ -1,6 +1,6 @@
 # C# LLM-first Game Engine
 
-独立したC#ゲームエンジンの開発リポジトリ。現在はW1の空Core起動と環境・保存・再現基盤の整備まで。
+独立したC#ゲームエンジンの開発リポジトリ。現在はW1の空Core起動と、同一Windows PCの新規cloneでの再現・保存基盤まで確認済み。
 ECS・物理・描画・GameView・Mobile Hostはまだ実装していない。
 
 ## 参照入口
@@ -43,7 +43,7 @@ NuGet依存を意図的に変更する際だけ`-UpdateLocks`を指定し、lock
 pwsh -File .\eng\verify-clean.ps1
 ```
 
-この確認ではNuGet/build cacheを引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
+この確認では保存済みCommitをGit bundleへまとめてからcloneし、NuGetのpackages/HTTP/scratch/plugins cacheとbuild生成物を引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
 証拠は`artifacts/w1/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。
 
 ## 現在の構成
@@ -58,6 +58,6 @@ pwsh -File .\eng\verify-clean.ps1
 |`packages.lock.json`（各project）|NuGet解決版とcontent hash|
 |`.github/workflows/windows-core.yml`|同じ検証スクリプトを実行し、証拠を保存するCI設定|
 
-CIは設定済みだが、リモートRepository未設定のためGitHub上では未実行。
+ローカル保存点`2df6116`から両Runtimeの再現を確認した。CIは設定済みだが、リモートRepository未設定のためGitHub上では未実行。
 `.tools`、`.cache`、`artifacts`、`bin`、`obj`はGit管理対象外。ローカル証拠ZIPを保存し、リモートでの共有・長期保存は保存先決定後に補完する。
 このエンジン自身の公開ライセンスは未選定。SDKや外部依存のライセンスとは分けて扱う。

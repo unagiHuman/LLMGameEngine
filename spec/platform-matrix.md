@@ -39,6 +39,7 @@ Android NativeAOTの正式対応は外部依存として分離する。計画書
 |---|---|---|
 |Windows x64 / CoreCLR|boots（空Core）|[Day1 report](../plans/day1-report.md): Release build警告0/エラー0、起動exit 0、動的コード=true。|
 |Windows x64 / NativeAOT|boots（空Core）|[Day1 report](../plans/day1-report.md): publish、実exe起動exit 0、動的コード=false。|
+|Windows x64 / 新規clone再現|同一PC上で確認済み（空Core）|[W1 report](../plans/w1-progress.md): source `2df6116`、新SDK展開、全NuGet cache隔離、両Runtime起動。別PC/hosted CIではない。|
 |その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
 
 記録は以下の意味で区別する。

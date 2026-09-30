@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W1の環境棚卸し・再現/保存基盤を継続整備中。
+更新日: 2026-10-01（日本時間）。現在: W1のローカル環境棚卸し・再現/保存基盤まで確認済み。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -13,11 +13,12 @@
 |実行証拠|[Day 1報告](day1-report.md) / [W1の追加作業](w1-progress.md)とそこから辿るreport/log/生成物|
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
-|Commit/CI|Git初期化済み、Commit/remote未設定。CI設定済み、リモート実行は未検証|
+|再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
+|Commit/CI|ローカルCommit作成済み。remoteはユーザー回答で未定。CI設定済み、リモート実行は未検証|
 
 ## 次に進める作業
 
-W1の新規clone再現と保存点を確認し、実機詳細・リモートCIを補完する。詳細は[W1の残作業](w1-progress.md#w1に残ること)。
+実機詳細・リモートCI・別PC再現と初期検証Targetの条件を補完する。詳細は[W1の残作業](w1-progress.md#w1に残ること)。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は未定、ADB接続は現在0台。
 W2の数値形式試作へ進む際は、raw比較方法とARM64実行経路を先に整理する。
