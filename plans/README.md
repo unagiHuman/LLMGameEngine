@@ -21,7 +21,7 @@
 - 同日の「W11進めて」に従い、[最初の3Dコース](w11-progress.md)を実装。Windows両Runtimeの新規clone/実GPU、GitHub CPU CI、独立監査で[W11受入](../spec/w11-course-acceptance.md)を確認した。W12は未着手、他Targetは未検証。
 - 追加の「W20まで進めれるところまで」に従い、[W12〜W20の検索・診断Alpha](w12-w20-progress.md)へ着手。[新しい事前受入](../spec/w12-w20-windows-acceptance.md)を固定し、実行可能なWindows範囲と未測定/他Targetを分ける。
 - 計画書から参照される機械処理用Backlog JSONと過去設計書は、今回提供されていない。
-- 「W21〜W28まで進めてください」に従い、[Reload Alpha](w21-w28-progress.md)へ着手。[事前受入](../spec/w21-w28-windows-acceptance.md)を固定し、Host State、コード交換、GPU資源回収、NativeAOT再起動をWindowsで検証する。
+- 「W21〜W28まで進めてください」に従い、[Reload Alpha](w21-w28-progress.md)を実装。[事前受入](../spec/w21-w28-windows-acceptance.md)を固定し、Source `4f2dfd4`のfresh clone両Runtime/実GPU・同Sourceのhosted CPU CI・独立監査・証拠ZIP保存でWindows限定先行受入を確認。一般World Snapshot・可視操作・他Targetは未認証。W29は未着手。
 
 ## 作業時の参照順
 

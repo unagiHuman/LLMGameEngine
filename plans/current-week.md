@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W21〜W28のWindows Reload Alphaを実装・検証。両Runtime/実GPUの全体候補と単一Thread所有修正後の専用候補が成功。Source保存・fresh clone・hosted CPU CIの最終受入は確認中。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W21〜W28のWindows x64限定Reload Alpha／G4先行受入を確認。Source `4f2dfd4`のfresh clone両Runtime/実GPU、同Sourceのhosted CPU CI成功。独立84,979検査と別保存物43,571検査が成功し、全証拠ZIPの展開SHA/size照合も完了。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -28,10 +28,11 @@
 |W4〜W10保存点/CI|実装`3e2f836`のfreshclone実GPU成功。保存設定だけを直した`095ad25`の[CI run 36811598262](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36811598262)成功、artifact欠落0。共有204 source/CPU全文一致、原計画の全ゲート完了ではない|
 |W11保存点/CI|Source `e1b2230`の[CI run 36822419084](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36822419084)成功。CPU/Shader生成を確認。CIのGPU/UIは未検証、詳細の照合と保存物は[W11進捗](w11-progress.md)|
 |W12〜W20|[検索・診断の進捗](w12-w20-progress.md)と[事前受入](../spec/w12-w20-windows-acceptance.md)。`bae20ca`のfresh実GPU/CPU CI成功。検索87/診断82統合、各Runtime CPU52/UI19。検索p95達成、log≤5%/G2未達。CI欠落/余剰0、独立22,399検査成功|
+|W21〜W28|[Reload Alpha進捗](w21-w28-progress.md)と[使用範囲](../spec/reload-alpha.md)。`4f2dfd4`のfresh実GPU/[CI 36853234079](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36853234079)成功。100実method更新、各Runtime100別process再起動/各資源100GPU交換、移行・失敗復帰を確認。Source313件/保存物欠落余剰0。一般World Snapshot・可視操作・他Targetは未認証|
 
 ## 次に進める作業
 
-ユーザーの「W21〜W28まで進めてください」に従い[Reload Alpha](w21-w28-progress.md)を実装する。現在は保存Sourceのfresh clone/実GPU、hosted CPU CI、独立監査・証拠保存を進める。今回の範囲はW28まで。残務はG2の実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layoutと他Target。旧1軸proxy・3D course・新限定Reload Host契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
+ユーザーの「W21〜W28まで進めてください」のWindows先行分は[Reload Alpha](w21-w28-progress.md)に受入・保存を記録した。今回の範囲はW28まででW29は未着手。残務はG2の実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layout、Course/Consoleへの一般Reload統合、watcher/可視操作、OS native callbackと他Target。実Build/codeHashとrun固有IDを持つ保存物は各run内で参照結合を検証し、cross-hostの全binary/全文State同一性とは分ける。旧1軸proxy・3D course・新限定Reload Host契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

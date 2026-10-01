@@ -3,7 +3,7 @@
 独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
 W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理、製品Renderer/Reload、Mobile Hostは未実装。
 W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook、別Runnerの診断Console、Checkpoint/Replay差分を追加した。[実行証拠と残課題](plans/w12-w20-progress.md)を参照する。検索性能とlog負荷、G2の未測定指標は機能受入と分ける。
-W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible ALC、実CoreCLR/NativeAOT再起動、GPU Mesh/Texture/Shaderの交換・Fence回収を追加した。[進捗](plans/w21-w28-progress.md)と[使用範囲](spec/reload-alpha.md)を参照する。単一実行Threadを強制し、100cycle/両Runtimeを検証する。一般World Snapshotや他Targetの認証は後続。
+W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible ALC、実CoreCLR/NativeAOT再起動、GPU Mesh/Texture/Shaderの交換・Fence回収を追加した。Source `4f2dfd4`のfresh clone両Runtime/実GPU・同SourceのGitHub CPU CIで100cycle受入、独立監査と証拠ZIP保存を確認した。[進捗と残課題](plans/w21-w28-progress.md)と[使用範囲](spec/reload-alpha.md)を参照する。単一実行Threadの限定Reload Alphaで、一般World Snapshot・可視操作・他Targetの認証は後続。
 
 ## 参照入口
 

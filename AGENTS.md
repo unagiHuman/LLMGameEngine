@@ -18,7 +18,7 @@ Unityのプロフェッショナル
 
 ## 現在の実装と検証
 
-2026-10-01のユーザー指示「W21〜W28まで進めてください」に従いReload Alphaを実装・検証する。引継ぎは[W21〜W28進捗](plans/w21-w28-progress.md)、[事前受入](spec/w21-w28-windows-acceptance.md)、[ADR 0007](adr/0007-w28-windows-reload-alpha.md)を参照する。新しい限定raw Host/Snapshot契約は旧course prefix checkpointや一般ECS World Snapshotと区別する。NativeAOTは実rebuild/restartで扱い、動的コード更新の成功としない。既存計画/旧golden/保存済み証拠は保持する。
+2026-10-01のユーザー指示「W21〜W28まで進めてください」に従い、Source `4f2dfd4`でWindows x64限定Reload Alpha／G4先行受入を確認。fresh clone両Runtime/実GPU、同Sourceのhosted CPU CI成功、独立84,979検査・別保存物43,571検査・全entry照合ZIP保存を完了した。引継ぎは[W21〜W28進捗](plans/w21-w28-progress.md)、[事前受入](spec/w21-w28-windows-acceptance.md)、[使用範囲](spec/reload-alpha.md)、[ADR 0007](adr/0007-w28-windows-reload-alpha.md)を参照する。新しい限定raw Host/Snapshot契約は旧course prefix checkpointや一般ECS World Snapshotと区別する。NativeAOTは実rebuild/restartで扱い、動的コード更新の成功としない。100再起動は2版の事前Buildを交互使用し、100Buildと称さない。実Build hash・EnC/PDB識別子・transaction UUIDのcross-host差は原本と参照結合を保存して分類する。独立フォルダとCI監査helperは最終凍結済みで追記しない。既存計画/旧golden/保存済み証拠は保持する。一般World/jobs/native callback/watcher/可視操作/他TargetとW20 G2/log5%目標は未認証・未達を引き継ぐ。今回の範囲はW28まで、W29は未着手。
 
 2026-09-30にユーザー依頼でW1 / Day 1へ着手した。全工程の暦日・週区切りは未固定。
 作業を引き継ぐ際は[README](README.md)と[現在の週](plans/current-week.md)を先に確認する。
