@@ -182,8 +182,9 @@ try {
                     [Math]::Abs($taskBundle.camera.verticalFovRadians - [Math]::PI/4) -lt 0.000001 -and $taskBundle.runtimeHost.sha256.Length -eq 64
                 ) @{state=$taskBundle.stateSha256;rgba=$taskBundle.rgbaSha256;tick=$taskBundle.tick;revision=$taskBundle.sceneRevision}
                 # W19 adds the actual Engine.Diagnostics dependency to the Console build.
-                $taskExpectedAppCount=$(if($taskMode -eq 'CoreCLR'){11}else{1})
-                Confirm-CourseCheck ($taskId+'-'+$taskName+'-actual-build-file-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount) $taskExpectedAppCount
+                # P6 adds the actual shared Engine.Rendering dependency; every app byte remains hash-bound below.
+                $taskExpectedAppCount=$(if($taskMode -eq 'CoreCLR'){12}else{1})
+                Confirm-CourseCheck ($taskId+'-'+$taskName+'-actual-build-file-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount -and ($taskMode -cne 'CoreCLR' -or @($taskBundle.appArtifacts | Where-Object {(Split-Path $_.path -Leaf) -ceq 'Engine.Rendering.dll'}).Count -eq 1)) $taskExpectedAppCount
                 $taskBuildLines=@($taskBundle.appArtifacts | Sort-Object {$_.path | Split-Path -Leaf} -CaseSensitive | ForEach-Object {
                     if ((Get-CourseHash $_.path) -cne $_.sha256) {throw 'Actual course application file hash differs.'}
                     (Split-Path $_.path -Leaf)+'='+$_.sha256

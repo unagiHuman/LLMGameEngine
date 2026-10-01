@@ -27,5 +27,6 @@
 修正後の最終候補 `artifacts/windows-foundation/p6-final-candidate-20261001-141456-629/` は46 commands/502統合検査成功、性能は固定測定sceneの目標達成。両Runtimeの抽出allocation0、GPU p95はCLR0.165952/AOT0.161472ms、whole Capture p95はCLR14.0115/AOT15.2978ms。whole Captureはscene/binding/validation/preparation、command/submit/fence/query/readbackを含み、PNG・SHA・保存I/Oを除外する。raw CPU開始/終了tickとFrequency、actual GPU UInt64 query ticks/period/bits、32sample全列を保存した。全ゲーム/UIの60fps認証とは区別する。
 
 最初の保存Source `524a7d5` の新規clone `clean-20261001-141925-103` と [CPU CI 36875373542](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36875373542) は旧W3のlocked restoreでNU1004となった。新共有Rendering参照を追加した旧4projectのlockへの反映漏れを修正し、package版は変更せずProject dependencyだけ更新する。Diagnostic RunnerのBuild metadataにも実transitive Rendering.dllを含めた。失敗runを保存し、修正したSourceのfresh clone/CPU CIで再確認する。
+修正Source `a5ff4df` のclone `clean-20261001-142631-902` はW3/数値/Foundation成功、旧GameView harnessのapp file数11という旧期待で停止した。実12fileを要求し、追加Rendering.dllの必須存在と全実byte hashを維持する。CourseとDiagnostic harnessの同様の宣言も対応し、旧画像/State goldenや性能目標は変更しない。
 
 W29〜W64の汎用Physics/G5、Metal/Mobile/XR/G6は未実装・未認証。P6のWindows先行結果と全Target G7は分ける。[技術判断](../adr/0007-p6-windows-production-foundation.md)を参照する。旧G2の実LLM/token/人間/first-cause指標、log負荷≤5%未達、他Target・可視人間操作も引き継ぐ。

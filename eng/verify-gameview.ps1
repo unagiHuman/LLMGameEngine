@@ -84,8 +84,9 @@ try {
                 ) @{stateSha256=$taskBundle.stateSha256;rgbaSha256=$taskBundle.rgbaSha256;appBuildHash=$taskBundle.appBuildHash}
                 # W11 adds Engine.Course as an actual DebugConsole dependency. Keep every app byte in provenance.
                 # W19 adds the actual Engine.Diagnostics dependency to the Console build.
-                $taskExpectedAppCount=$(if ($taskMode -eq 'CoreCLR') {11} else {1})
-                Confirm-GameViewCheck ($taskId+'-'+$taskCaptureName+'-app-artifact-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount) $taskExpectedAppCount
+                # P6 adds the actual shared Engine.Rendering dependency. Require it as well as the complete count.
+                $taskExpectedAppCount=$(if ($taskMode -eq 'CoreCLR') {12} else {1})
+                Confirm-GameViewCheck ($taskId+'-'+$taskCaptureName+'-app-artifact-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount -and ($taskMode -cne 'CoreCLR' -or @($taskBundle.appArtifacts | Where-Object {(Split-Path $_.path -Leaf) -ceq 'Engine.Rendering.dll'}).Count -eq 1)) $taskExpectedAppCount
                 $taskBuildLines=@($taskBundle.appArtifacts | Sort-Object {$_.path | Split-Path -Leaf} -CaseSensitive | ForEach-Object {
                     $taskAppHash=(Get-FileHash -LiteralPath $_.path -Algorithm SHA256).Hash.ToLowerInvariant()
                     if ($taskAppHash -cne $_.sha256) {throw 'FrameBundle application hash differs from the actual build.'}
