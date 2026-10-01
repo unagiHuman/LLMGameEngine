@@ -4,4 +4,12 @@
   <Project Path="src/Engine.Reload.Probe/Engine.Reload.Probe.csproj" />
   <Project Path="src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
   <Project Path="src/Engine.Rendering.Probe/Engine.Rendering.Probe.csproj" />
+  <Project Path="src/Engine.Contracts/Engine.Contracts.csproj" />
+  <Project Path="src/Engine.Authoring/Engine.Authoring.csproj" />
+  <Project Path="src/Engine.Foundation.Probe/Engine.Foundation.Probe.csproj" />
+  <Project Path="src/Engine.Simulation/Engine.Simulation.csproj" />
+  <Project Path="src/Engine.Commands/Engine.Commands.csproj" />
+  <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
+  <Project Path="src/Engine.Generators/Engine.Generators.csproj" />
+  <Project Path="src/Engine.DebugConsole/Engine.DebugConsole.csproj" />
 </Solution>

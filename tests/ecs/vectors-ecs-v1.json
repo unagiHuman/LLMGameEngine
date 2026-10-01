@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w6-ecs-probe-v1",
+  "sceneJsonc": "{\"schemaVersion\":1,\"revision\":\"1\",\"sceneId\":\"10000000-0000-4000-8000-000000000006\",\"numericContract\":\"fix64-q32.32-rne-checked-v1-prototype\",\"entities\":[{\"id\":\"20000000-0000-4000-8000-000000000001\",\"name\":\"Walker\",\"position\":\"0\",\"velocity\":\"0\",\"radius\":\"0.5\"},{\"id\":\"20000000-0000-4000-8000-000000000002\",\"name\":\"Anchor\",\"position\":\"10\",\"velocity\":\"0\",\"radius\":\"1\"}]}",
+  "ticks": 120,
+  "walkerId": "20000000-0000-4000-8000-000000000001",
+  "anchorId": "20000000-0000-4000-8000-000000000002",
+  "dtRaw": "71582788",
+  "expectedPositionRule": "forward-60-backward-60",
+  "expectedRadiusRaw": "2147483648",
+  "expectedAnchorPositionRaw": "42949672960",
+  "expectedFinalPositionRaw": "0",
+  "expectedFinalVelocityRaw": "-4294967296",
+  "inputs": [
+    {
+      "tick": 1,
+      "target": "20000000-0000-4000-8000-000000000001",
+      "velocityRaw": "4294967296",
+      "accelerationRaw": "0"
+    },
+    {
+      "tick": 61,
+      "target": "20000000-0000-4000-8000-000000000001",
+      "velocityRaw": "-4294967296",
+      "accelerationRaw": "0"
+    }
+  ]
+}

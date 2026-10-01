@@ -26,6 +26,8 @@ W3の描画・Reload試作は[W3進捗](plans/w3-progress.md)、試験前基準�
 
 2026-10-01のユーザー指示でW2へ着手する。他Platformを意識した共有C#設計を維持しつつ、Windowsを基点に進める。実機詳細の棚卸しは後回しでよい。ARM64や他Platformの未実行は明示して残し、Windowsの成功をクロスCPUの受入完了として扱わない。数値候補と試験前の基準は[W2数値試作](spec/numeric-prototype.md)を参照する。
 
+同日の追加指示「W4以降も進めれるところまで」により、依存を満たすWindows実装・試験を順次進めてよい。各週ごとの追加許可は不要。原計画の未達ゲート/他Target未検証を隠して週全体を完了扱いにしない。[Windows先行の受入](spec/windows-foundation-acceptance.md)に試験前基準を残す。
+
 - CPU側所有コードと物理をC#とし、Unity等をHostにしないという計画上の境界に従う。
 - Simulationへ描画/MLのfloat結果を直接戻さない。数値形式などの共有契約は試験前に確定済みと扱わない。
 - 試験・baseline・性能予算を実装に合わせて無断で緩めない。未検証は明示する。

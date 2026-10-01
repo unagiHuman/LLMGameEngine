@@ -14,7 +14,7 @@ internal sealed class SystemVulkanContext : INativeContext
     internal SystemVulkanContext()
     {
         if (!OperatingSystem.IsWindows())
-            throw new NotSupportedException("W3 system-loader adapter currently supports Windows only; other platforms are unverified.");
+            throw new NotSupportedException("W3/W4 system-loader adapter currently supports Windows only; other platforms are unverified.");
         LibraryPath = Path.Combine(Environment.SystemDirectory, "vulkan-1.dll");
         LibrarySha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(LibraryPath)));
         _library = NativeLibrary.Load(LibraryPath);

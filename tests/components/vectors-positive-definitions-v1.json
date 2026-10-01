@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w9-component-positive-definition-v1",
+  "cases": [
+    {
+      "id": "reference-local-collision",
+      "file": "definitions/reference-local-collision.cs.txt",
+      "expectedStatus": "passed",
+      "expectedProducts": 3,
+      "expectedReferenceTemporaryOrdinals": [
+        3,
+        5,
+        6
+      ],
+      "inputJson": "{\"positionRaw\":\"1\",\"velocityRaw\":\"-2\",\"radiusRaw\":\"2147483648\",\"root\":\"10000000-0000-4000-8000-000000000001\",\"name\":\"Entity\",\"writer\":null,\"value\":\"10000000-0000-4000-8000-000000000002\"}",
+      "expectedCanonicalJson": "{\"positionRaw\":\"1\",\"velocityRaw\":\"-2\",\"radiusRaw\":\"2147483648\",\"root\":\"10000000-0000-4000-8000-000000000001\",\"name\":\"Entity\",\"writer\":null,\"value\":\"10000000-0000-4000-8000-000000000002\"}"
+    }
+  ]
+}

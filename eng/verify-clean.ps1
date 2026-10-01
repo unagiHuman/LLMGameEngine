@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0 -or $taskChanges.Count -ne 0) {
 }
 $taskRunName = 'clean-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
 $taskCloneRoot = Join-Path $taskRoot ('.cache/repro/' + $taskRunName)
-$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w3/' + $taskRunName)
+$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/windows-foundation/' + $taskRunName)
 $taskBundle = Join-Path $taskEvidenceRoot 'source.bundle'
 if ((Test-Path -LiteralPath $taskCloneRoot) -or (Test-Path -LiteralPath $taskEvidenceRoot)) {
     throw 'Use a fresh clone and evidence directory for each reproduction check.'
@@ -42,7 +42,11 @@ try {
     $taskNugetCacheCarriedOver = (Test-Path -LiteralPath (Join-Path $taskCloneRoot '.cache/nuget'))
     foreach ($taskForbiddenPath in @('.tools', '.cache', 'src/Engine.Core/bin', 'src/Engine.Core/obj', 'src/Engine.Runner/bin', 'src/Engine.Runner/obj',
         'src/Engine.Rendering.Vulkan/bin', 'src/Engine.Rendering.Vulkan/obj', 'src/Engine.Rendering.Probe/bin', 'src/Engine.Rendering.Probe/obj',
-        'src/Engine.Reload.Probe/bin', 'src/Engine.Reload.Probe/obj')) {
+        'src/Engine.Reload.Probe/bin', 'src/Engine.Reload.Probe/obj',
+        'src/Engine.Contracts/bin', 'src/Engine.Contracts/obj', 'src/Engine.Authoring/bin', 'src/Engine.Authoring/obj',
+        'src/Engine.Foundation.Probe/bin', 'src/Engine.Foundation.Probe/obj', 'src/Engine.Simulation/bin', 'src/Engine.Simulation/obj',
+        'src/Engine.Commands/bin', 'src/Engine.Commands/obj', 'src/Engine.Cli/bin', 'src/Engine.Cli/obj',
+        'src/Engine.Generators/bin', 'src/Engine.Generators/obj', 'src/Engine.DebugConsole/bin', 'src/Engine.DebugConsole/obj')) {
         if (Test-Path -LiteralPath (Join-Path $taskCloneRoot $taskForbiddenPath)) {
             $taskGeneratedStateCarriedOver = $true
             throw ('Generated state was carried into the new clone: ' + $taskForbiddenPath)
@@ -95,7 +99,7 @@ try {
     $taskFailure = $_.Exception.Message
 } finally {
     [ordered]@{
-        schemaVersion = 3; task = 'W3-isolated-source-reproduction'
+        schemaVersion = 4; task = 'Windows-foundation-isolated-source-reproduction'
         observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         status = $taskStatus; sourceRevision = $taskRevision.Trim()
         sourceBundle = 'source.bundle'

@@ -17,7 +17,7 @@
       "name": "Silk.NET.Vulkan",
       "version": "2.23.0",
       "classification": "managed ABI binding; system-native Vulkan loader/driver",
-      "scope": "W3 Windows x64 prototype, final backend adoption deferred to W4",
+      "scope": "W3/W4 Windows x64 initial backend; ADR 0004 records limited adoption and unverified targets",
       "license": "MIT",
       "notice": "third_party/silk.net-2.23.0/LICENSE.md",
       "lockFile": "src/Engine.Rendering.Vulkan/packages.lock.json"
@@ -40,7 +40,7 @@
   "codeUpdateCompiler": {
     "name": "Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp",
     "version": "5.9.0.0 assemblies bundled with fixed .NET SDK 10.0.401",
-    "classification": "managed development tool; CoreCLR-only W3 probe",
+    "classification": "managed development tool; CoreCLR-only W3 delta probe and W9 restricted component generator",
     "notices": "third_party/dotnet-sdk-10.0.401/"
   },
   "nativeToolchain": {
@@ -52,5 +52,5 @@
     "status": "Windows x64 empty Core NativeAOT publish and execution verified; see plans/day1-report.md",
     "license": "Microsoft toolchain terms; Windows SDK terms: https://aka.ms/WinSDKLicenseURL"
   },
-  "pendingSelection": ["W4 final backend adoption", "UI", "OpenXR binding", "asset importer"]
+  "pendingSelection": ["cross-platform backend and numeric production budgets", "cross-platform UI and production usability", "OpenXR binding", "asset importer"]
 }

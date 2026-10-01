@@ -13,9 +13,11 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        if (args.Contains("--compute", StringComparer.Ordinal)) return ComputeProbe.Run(args);
         if (args.Length == 1 && args[0] == "--help")
         {
             Console.WriteLine("W3 hardware Vulkan offscreen probe: --vertex <spirv> --fragment <spirv> --replacement <spirv> --invalid <spirv> --output <new-directory>");
+            Console.WriteLine("W4 hardware Vulkan StorageBuffer probe: --compute <spirv> --output <new-directory>");
             return 0;
         }
         if (args.Length != 10)

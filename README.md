@@ -1,7 +1,7 @@
 # C# LLM-first Game Engine
 
-独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、W2数値試作とW3 Vulkan三角形・Shader交換・CoreCLRメソッド更新を確認済み。他Platformを意識し、未実行Targetは未検証とする。
-ECS・接触物理・製品Renderer/Reload・GameView・Mobile Hostはまだ実装していない。
+独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
+GameViewは1軸Sceneの三角形proxy。3Dコース、接触物理、製品Renderer/Reload、Mobile Hostは未実装。受入結果と制約は[Windows核の進捗](plans/windows-foundation-progress.md)を参照する。
 
 ## 参照入口
 
@@ -13,6 +13,9 @@ ECS・接触物理・製品Renderer/Reload・GameView・Mobile Hostはまだ実�
 - [W3の描画・Reload成立性と検証](plans/w3-progress.md)
 - [W3の試作仕様](spec/rendering-reload-prototype.md)
 - [W3の技術判断](adr/0003-w3-vulkan-and-reload-feasibility.md)
+- [W4以降のWindows核の進捗](plans/windows-foundation-progress.md)
+- [Windows核の受入条件](spec/windows-foundation-acceptance.md)
+- [Windows初期使用範囲とG0の未検証](adr/0004-windows-foundation-selection.md)
 - [数値候補の契約・試験基準](spec/numeric-prototype.md)
 - [数値候補の採否記録](adr/0002-w2-fixed-point-candidate.md)
 - [v1要件](spec/requirements.md)
@@ -34,11 +37,11 @@ pwsh -File .\eng\verify.ps1 -Gpu
 
 `bootstrap.ps1`は固定した.NET SDKを`.tools/dotnet`へダウンロードし、Microsoftのリリース情報にあるSHA512を確認して展開する。
 既存のシステムSDKやPATHは変更しない。
-`verify.ps1`はlocked restore、CoreCLR/NativeAOT起動、各3155数値検査とraw一致、比較器の負の対照に加え、W3のShader再現ビルド・CoreCLRメソッド更新・描画両Runtime buildを確認する。`-Gpu`で実GPU三角形/Shader交換/拒否後の旧画像維持を検証する。GPU不在のCIでは省略し、GPUを未検証と記録する。
+`verify.ps1`はlocked restore、CoreCLR/NativeAOT起動、各3155数値検査とraw一致、Shader/Component再生成、CoreCLRメソッド更新、Scene/ECS/保存Transaction/Runtime編集を確認する。`-Gpu`で実GPU三角形/Shader交換、Compute、実Win32操作とGameView画像・Stateの対応を検証する。GPU不在のCIではGPU/UI操作を省略し、未検証と記録する。
 NativeAOT用のWindows SDKは復元専用projectに分離し、EngineのRuntime依存に加えない。
 
 Shader compilerは公式Slang 2026.19をworkspaceへ取得しarchive SHA256を固定する。実binとarchiveのbyte一致もbuild時に確認する。システムのcompiler/PATHを変更しない。
-結果は毎回、新しい`artifacts/w3/run-<UTC時刻>/`に保存する。同じ証拠フォルダは再利用しない。Day1/W1/W2の証拠は旧パスで保持する。
+結果は毎回、新しい`artifacts/windows-foundation/run-<UTC時刻>/`に保存する。同じ証拠フォルダは再利用しない。W1〜W3の証拠は旧パスで保持する。
 `report.json`に実行コマンド、終了結果、起動metadata、ソースと生成物のSHA256を記録する。
 Commitが無い場合、sourceRevisionはnullと理由を記録する。
 
@@ -52,7 +55,7 @@ pwsh -File .\eng\verify-clean.ps1 -Gpu
 ```
 
 この確認では保存済みCommitをGit bundleへまとめてからcloneし、NuGetのpackages/HTTP/scratch/plugins cacheとbuild生成物を引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
-Slang archiveも固定hashを再確認して新しく展開する。証拠は`artifacts/w3/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。W3のこの新規clone経路はまだ未実行。
+Slang archiveも固定hashを再確認して新しく展開する。証拠は`artifacts/windows-foundation/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。現在の拡張版の新規clone経路はまだ未実行。
 
 数値試験はBuild済みRunnerに`--numeric-probe tests/numerics/vectors-q32.32-v1.json`を渡して実行する。rawはJSON文字列で保存する。ARM64比較と正式な数値形式の採否は後続作業。
 
@@ -65,8 +68,18 @@ Slang archiveも固定hashを再確認して新しく展開する。証拠は`ar
 |`src/Engine.Rendering.Vulkan`|W3のVulkan offscreen三角形、Windows system loader、GPU readback|
 |`src/Engine.Rendering.Probe`|Shader交換/拒否・実画像の検証CLI、CoreCLR/NativeAOT|
 |`src/Engine.Reload.Probe`|固定SDK Roslynのdelta生成・CoreCLR method更新。AOT更新は対象外|
+|`src/Engine.Contracts` / `src/Engine.Authoring`|stable UUID、bounded JSONC検証、readonly IR/compile map、正規化|
+|`src/Engine.Foundation.Probe`|凍結したScene入力とECSの受入を両Runtimeで確認|
+|`src/Engine.Simulation`|1軸固定Tick、World内generation handle、型別Storage/Deferred、Headless replay|
+|`src/Engine.Commands` / `src/Engine.Cli`|保存Scene共通Handler、JSON CLI、single-file patch transaction|
+|`src/Engine.DebugConsole`|Win32 Hierarchy/Inspector/GameView、Runtime編集、Stateと実GPU画像のCapture|
+|`src/Engine.Generators`|固定SDK RoslynによるComponent定義の限定解析・serializer/schema/registry/source map生成|
 |`assets/shaders/w3`|ソースから再現ビルドするW3 canary Shader|
+|`assets/shaders/w4`|StorageBuffer linear Compute canary|
+|`assets/shaders/w8`|Scene proxy描画のShader|
 |`eng/verify-w3.ps1`|主verifyから呼ぶW3検証、GPUは明示switch|
+|`eng/verify-foundation.ps1`|主verifyから呼ぶScene/ECS/CLI検証|
+|`eng/build-components.ps1` / `eng/verify-gameview.ps1`|Component再生成・境界入力、Win32/GPU/Runtime分離の検証|
 |`eng/shader-toolchain.json`|Slang配布物/target/profile/hashのlock|
 |`third_party`|固定取得元/配布物から保持したlicense/notices|
 |`tests/numerics`|凍結したgolden・固定seed・motionのfixture|

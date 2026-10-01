@@ -17,6 +17,7 @@
 - 通常確認は`eng/verify.ps1`。exact SDK、locked restore、CoreCLR build/起動、AOT publish/起動、負の入力を確認する。
 - W2から数値候補の独立reference・解析運動・CoreCLR/AOT raw比較を追加。golden/閾値を試験結果に合わせて変更しない。Runtime/時間/性能をraw payloadに含めず、負の対照は合成データとして明示する。
 - W3から固定Shader compilerのarchive/実binとソース/生成物hash、独立2回compile、CoreCLR実method更新/非対応診断を追加する。`-Gpu`を指定したrunだけ実GPU raw/PNG/Shader hash/RenderEpochを追加する。省略時はGPU未検証。画像はGPU readbackから生成し、CPU mockを受入に使わない。
+- W4以降はComputeのraw buffer/CPU参照/guard、Scene正規payload、ECSの全Tick field/allocator/pending、CLI保存のbyte保持を追加する。新しい根拠は`artifacts/windows-foundation/`へ保存する。W8は同じFrameのGPU画像/State/Revision/Buildを対応付け、hidden control自動検証と人間の可視操作を分ける。
 - `report.json`にsource Commit/変更状態、source file hash、Build hash、SDK/runtime/OS/CPU、コマンドとexit code、観測・判定を保存する。
 - UIがない段階はFrameBundle不要。実描画や物理が入った段階で対象の画像/State/Tickを追加する。
 - W1の同一PC上の再現確認は`eng/verify-clean.ps1`。保存したCommitをGit bundleへまとめ、新規clone、空NuGet cache、新しく展開したSDKを使う。SDK ZIPの再利用はSHA512確認後だけ許可し、その事実をreportへ記録する。
@@ -24,7 +25,7 @@
 
 ## 保管とCI
 
-- 生の証拠は週ごとの`artifacts/w1/`・`artifacts/w2/`・`artifacts/w3/`、新規clone/cacheは`.cache/repro/`へ置く。Git管理対象外。
+- 生の証拠は`artifacts/w1/`・`artifacts/w2/`・`artifacts/w3/`・`artifacts/windows-foundation/`、新規clone/cacheは`.cache/repro/`へ置く。Git管理対象外。
 - この段階の受入runはlog/report/実行BuildをまとめたZIPとSHA256もローカル保存し、移動できる形にする。
 - SDK/cacheを証拠ZIPへ含めない。正規ソースはGit Commitを指定して再構築する。
 - 生の証拠やcloneの自動削除はまだ設けない。リモート証拠の長期保管・バックアップは別途未整備。

@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W3。Windows最小受入、対応Commit/CI、独立監査・証拠保存まで完了。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W4以降のWindowsエンジン核を実装中。W3のWindows最小受入、対応Commit/CI、独立監査・証拠保存は完了。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -11,12 +11,13 @@
 |W2|Windows x64の試作を検証。各Runtime3155検査とraw一致。ARM64を含む原計画の全受入は未完了|
 |W3|Windows最小受入完了。Commit4131fa4で両Runtimeの実GPU三角形・Shader交換、CoreCLR method更新、hosted CPU CI成功。既存Shader資産は未提供|
 |Day 1受入|完了。Windows x64 CoreCLR/NativeAOTの空Core起動、locked restore、引数拒否、証拠を確認|
-|現在の実装|Core＋Runner、Q32.32/1軸球運動、Vulkan offscreen描画probe、CoreCLR method更新probe|
-|数値候補|Int128中間演算、nearest ties-to-even、checked overflow。正式採否はW4|
+|現在の実装|Core＋Runner、Q32.32/1軸球運動、Vulkan描画/Compute、正規Scene/ECS/CLI、Win32 GameView、Component生成、Runtime限定編集|
+|数値候補|Int128中間演算、nearest ties-to-even、checked overflow。ADR0004でWindows初期使用。ARM64/正式性能予算は未検証|
 |SDK|10.0.401固定 / runtime 10.0.12 / net10.0 / C#14|
 |実行証拠|[Day 1報告](day1-report.md) / [W1の追加作業](w1-progress.md)とそこから辿るreport/log/生成物|
 |W2証拠|[W2進捗](w2-progress.md) / [試作契約](../spec/numeric-prototype.md) / [採否記録](../adr/0002-w2-fixed-point-candidate.md)|
 |W3証拠|[W3進捗](w3-progress.md) / [試作仕様](../spec/rendering-reload-prototype.md) / [判断記録](../adr/0003-w3-vulkan-and-reload-feasibility.md)|
+|W4以降|[Windows核の進捗](windows-foundation-progress.md) / [試験前受入](../spec/windows-foundation-acceptance.md) / [使用範囲の判断](../adr/0004-windows-foundation-selection.md)|
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
@@ -26,7 +27,7 @@
 
 ## 次に進める作業
 
-W3のWindows最小受入と証拠の監査・保存は完了。既存Shader資産の移行は提供後に検証する。W2のARM64実行と実機詳細は後回し。次の計画はW4のリスク判定・Compute経路・Backend/数値形式の採否だが、まだ着手していない。正式採否・最低OS/GPU条件・各端末の起動は後続週で検証する。
+ユーザーがW4以降の継続を許可した。Windows限定W4〜W10の実装をまとめて受入確認中。次はW11の実際の3Dコースへ向けて3D座標/形状/カメラとScenario判定を設計する。現1軸proxyを3Dコース完成として扱わない。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。
@@ -41,5 +42,5 @@ pwsh -File .\eng\bootstrap-shaders.ps1
 pwsh -File .\eng\verify.ps1 -Gpu
 ```
 
-新規結果は`artifacts/w3/run-<UTC時刻>/`へ保存。`-Gpu`なしはShader/Reload/描画buildまででGPU未検証。共有契約の詳細はまだ未固定。数値形式はW2比較→W4判断、初期描画BackendはW3試験→W4判断。
+新規結果は`artifacts/windows-foundation/run-<UTC時刻>/`へ保存。`-Gpu`なしはGPU未検証。Windows初期使用範囲と未固定の正式契約はADR 0004に記録する。
 長期計画書の原本は変更せず、現在の実装・成否・次の作業をこのファイルとDay報告へ記録する。

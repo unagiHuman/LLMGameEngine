@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Authoring/Engine.Authoring.csproj" />
+    <ProjectReference Include="../Engine.Simulation/Engine.Simulation.csproj" />
+  </ItemGroup>
+</Project>

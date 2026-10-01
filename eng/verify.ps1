@@ -3,7 +3,7 @@
 param(
     [switch]$UpdateLocks,
     [switch]$Gpu,
-    [string]$OutputDirectory = ('artifacts/w3/run-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
+    [string]$OutputDirectory = ('artifacts/windows-foundation/run-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 )
 
 $ErrorActionPreference = 'Stop'
@@ -170,8 +170,28 @@ try {
     if ($UpdateLocks) { $taskW3Arguments += '-UpdateLocks' }
     $null = Invoke-RecordedCommand 'w3-feasibility' $taskPwsh $taskW3Arguments
     $taskW3Report = Get-Content -LiteralPath (Join-Path $taskOutput 'w3/report.json') -Raw | ConvertFrom-Json
-    if ($taskW3Report.status -ne 'passed' -or ($Gpu -and $taskW3Report.gpuStatus -ne 'passed')) { throw 'W3 verification did not meet the requested scope.' }
-    $taskChecks.Add([ordered]@{ name='w3-feasibility'; passed=$true; observed=@{ gpuStatus=$taskW3Report.gpuStatus; checks=@($taskW3Report.checks).Count; commands=@($taskW3Report.commands).Count } })
+    if ($taskW3Report.status -ne 'passed' -or ($Gpu -and ($taskW3Report.gpuStatus -ne 'passed' -or $taskW3Report.computeGpuStatus -ne 'passed'))) { throw 'W3/W4 verification did not meet the requested scope.' }
+    $taskChecks.Add([ordered]@{ name='w3-w4-feasibility'; passed=$true; observed=@{ gpuStatus=$taskW3Report.gpuStatus; computeGpuStatus=$taskW3Report.computeGpuStatus; checks=@($taskW3Report.checks).Count; commands=@($taskW3Report.commands).Count } })
+    $taskComponentArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-components.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'components'))
+    if ($UpdateLocks) {$taskComponentArguments += '-UpdateLocks'}
+    $null=Invoke-RecordedCommand 'component-generation' $taskPwsh $taskComponentArguments
+    $taskComponentReport=Get-Content -LiteralPath (Join-Path $taskOutput 'components/report.json') -Raw | ConvertFrom-Json
+    if ($taskComponentReport.status -ne 'passed' -or -not $taskComponentReport.checkedInBytesEqual -or -not $taskComponentReport.driftRejected) {throw 'Component generation verification failed.'}
+    $taskChecks.Add([ordered]@{name='component-generation';passed=$true;observed=@{productCount=@($taskComponentReport.products).Count;checkedInBytesEqual=$taskComponentReport.checkedInBytesEqual;driftRejected=$taskComponentReport.driftRejected}})
+    $taskFoundationArguments = @('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-foundation.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'foundation'))
+    if ($UpdateLocks) { $taskFoundationArguments += '-UpdateLocks' }
+    $null = Invoke-RecordedCommand 'windows-foundation' $taskPwsh $taskFoundationArguments
+    $taskFoundationReport = Get-Content -LiteralPath (Join-Path $taskOutput 'foundation/report.json') -Raw | ConvertFrom-Json
+    if ($taskFoundationReport.status -ne 'passed') { throw 'Foundation verification failed.' }
+    $taskChecks.Add([ordered]@{name='windows-foundation';passed=$true;observed=@{suiteVersion=$taskFoundationReport.suiteVersion;commands=@($taskFoundationReport.commands).Count;checks=@($taskFoundationReport.checks).Count}})
+    $taskGameViewArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-gameview.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'gameview'),
+        '-ShaderDirectory',(Join-Path $taskOutput 'w3/shaders/a'),'-CliExecutable',(Join-Path $taskOutput 'foundation/cli-native/Engine.Cli.exe'))
+    if ($UpdateLocks) {$taskGameViewArguments += '-UpdateLocks'}
+    if ($Gpu) {$taskGameViewArguments += '-Gpu'}
+    $null=Invoke-RecordedCommand 'gameview' $taskPwsh $taskGameViewArguments
+    $taskGameViewReport=Get-Content -LiteralPath (Join-Path $taskOutput 'gameview/report.json') -Raw | ConvertFrom-Json
+    if ($taskGameViewReport.status -ne 'passed' -or ($Gpu -and $taskGameViewReport.gpuStatus -ne 'passed')) {throw 'GameView verification failed.'}
+    $taskChecks.Add([ordered]@{name='gameview';passed=$true;observed=@{gpuStatus=$taskGameViewReport.gpuStatus;checks=@($taskGameViewReport.checks).Count}})
     $taskStatus = 'passed'
 } catch {
     $taskFailure = $_.Exception.Message
@@ -208,7 +228,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 3; task = 'W3-Windows-rendering-reload-prototype'
+        schemaVersion = 4; task = 'Windows-engine-foundation'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -226,7 +246,7 @@ try {
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
         gpuRequested = [bool]$Gpu
-        scope = 'Windows x64 W1 startup, W2 numeric prototype, W3 shader build/CoreCLR code update/rendering build; GPU rendering executed only with -Gpu. ARM64/other platforms/window/swapchain and existing shader assets unverified.'
+        scope = 'Windows x64 startup/numerics, shader build/CoreCLR code update/rendering and compute builds, authoring and foundation probes. GPU only with -Gpu. ARM64/mobile/other GPUs and existing shader assets remain unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

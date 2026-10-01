@@ -1,4 +1,4 @@
-name: Windows Core and W3 verification
+name: Windows engine foundation verification
 
 on:
   push:
@@ -22,14 +22,14 @@ jobs:
       - name: Bootstrap locked shader compiler
         shell: pwsh
         run: ./eng/bootstrap-shaders.ps1
-      - name: Verify Core and W3 CPU probes (GPU unverified on hosted runner)
+      - name: Verify engine foundation (GPU unverified on hosted runner)
         shell: pwsh
         run: ./eng/verify.ps1 -OutputDirectory artifacts/ci
       - name: Preserve execution evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: windows-core-w3-verification
+          name: windows-engine-foundation-verification
           path: artifacts/ci/
           if-no-files-found: warn
           retention-days: 14

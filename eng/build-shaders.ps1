@@ -60,7 +60,10 @@ try {
         foreach ($taskShader in @(
             @{ name='triangle.vert.spv'; source='assets/shaders/w3/triangle.slang'; entry='vertexMain'; stage='vertex' },
             @{ name='triangle.frag.spv'; source='assets/shaders/w3/triangle.slang'; entry='fragmentMain'; stage='fragment' },
-            @{ name='replacement.frag.spv'; source='assets/shaders/w3/replacement.slang'; entry='fragmentMain'; stage='fragment' }
+            @{ name='replacement.frag.spv'; source='assets/shaders/w3/replacement.slang'; entry='fragmentMain'; stage='fragment' },
+            @{ name='linear.comp.spv'; source='assets/shaders/w4/linear.slang'; entry='computeMain'; stage='compute' }
+    @{ name='scene.vert.spv'; source='assets/shaders/w8/scene.slang'; entry='vertexMain'; stage='vertex' }
+    @{ name='scene.frag.spv'; source='assets/shaders/w8/scene.slang'; entry='fragmentMain'; stage='fragment' }
         )) {
             $taskSource = Join-Path $taskRoot $taskShader.source
             $taskProduct = Join-Path (Join-Path $taskOutput $taskPass) $taskShader.name
@@ -99,13 +102,13 @@ try {
 } catch { $taskFailure = $_.Exception.Message }
 finally {
     [ordered]@{
-        schemaVersion=1; suiteVersion='w3-shader-build-v1'; status=$taskStatus; failure=$taskFailure
+        schemaVersion=3; suiteVersion='windows-foundation-shader-build-v1'; status=$taskStatus; failure=$taskFailure
         generatedAtUtc=[DateTimeOffset]::UtcNow.ToString('o'); compilerVersion=$taskVersion
         toolchainLockSha256=(Get-FileHash -LiteralPath $taskLockPath -Algorithm SHA256).Hash.ToLowerInvariant()
         archiveSha256=$taskLock.sha256; compilerFiles=@($taskCompilerFiles.ToArray())
         target=$taskLock.target; profile=$taskLock.profile; commands=@($taskCommands.ToArray()); products=@($taskProducts.ToArray())
         repeatedBuildBytesEqual=($taskStatus -eq 'passed'); invalidSourceRejected=($taskStatus -eq 'passed')
-        scope='New W3 canary shaders; existing shader assets have not been provided.'
+        scope='W3 graphics, W4 compute, W8 one-axis Scene proxy shaders; existing shader assets have not been provided.'
     } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
 }
 if ($taskStatus -ne 'passed') { throw $taskFailure }

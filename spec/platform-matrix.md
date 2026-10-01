@@ -10,13 +10,15 @@
 |Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|空Core、W2数値試作、W3のVulkan offscreen三角形/Shader交換を両Runtimeで確認。製品機能/配布品質は未検証。|
 |macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|MacとApple署名環境があるとユーザー確認済み。機種/CPU/OS/Xcode/SDK/GPUと起動は未検証。|
 |Linux|x64 / `linux-x64`|CoreCLR開発、CoreCLR/NativeAOT＋Vulkan|月次canary、W63〜64、W102|実機/指定distro/GPU/native build toolsは未確認。|
-|Android|ARM64 / `android-arm64`|検証した.NET for Android CoreCLRを中心とし、NativeAOTは別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|
+|Android|ARM64 / `android-arm64`|検証した.NET for Android Runtimeを選定。固定.NET 10のCoreCLR/NativeAOTはexperimentalの別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|
 |Meta Quest 3|ARM64 / `android-arm64`|C# Android Host＋OpenXR、実機検証したRuntime。AOTは別canary|W4、月次canary、W53〜58、W102|Quest 3所有はユーザー確認済み。OS/接続/開発者設定/loader/SDK/署名/起動は未検証。Stereo/入力/性能試験なし。|
 |iOS|ARM64 / `ios-arm64`|Desktop共有logic開発、実機NativeAOT＋Metal|W4 canary、W61〜62、W102|iPhone、Mac、Apple署名環境はユーザー確認済み。機種/OS/接続/起動、Xcode/iOS SDK、署名/provisioningの実行確認は未検証。|
 
 OSの最低版、指定GPU、Android API level、Runtime版、端末型番はまだ固定していない。RIDは目標識別子であり、その文字列だけでHostやSDKの成立を示さない。Mobileの実際のTFM/packaging方式は選定SDKとcanaryで確定する。
 
 Android NativeAOTの正式対応は外部依存として分離する。計画書に記載されたSDK提供元のサポート状況も、採用時に公式資料を再確認する。iOSでDesktopと同じJIT/Code Reloadを前提にしない。
+
+W4の[ADR 0004](../adr/0004-windows-foundation-selection.md)で2026-10-01の公式資料を再確認した。固定.NET 10のAndroid CoreCLRはexperimental、本番用途の前提にしない。Android NativeAOTもexperimentalでbuilt-in Java interopがない。提供元の対応表をこのrepoの端末起動成功と扱わない。
 
 ## Day1とW1の追加作業で観測した開発ホスト
 

@@ -4,7 +4,8 @@ using System.Numerics;
 namespace Engine.Core.Numerics.Prototypes;
 
 /// <summary>
-/// W2 candidate signed Q32.32 value. This prototype is not the adopted simulation contract.
+/// W2 signed Q32.32 prototype, used by the limited Windows foundation under ADR 0004.
+/// Cross-CPU and production physics contracts remain unvalidated.
 /// </summary>
 /// <remarks>
 /// The raw value represents <c>Raw / 4294967296</c>. Multiplication, division, and decimal

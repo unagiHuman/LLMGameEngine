@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w9-component-definition-v1",
+  "cases": [
+    {
+      "id": "unknown-attribute",
+      "file": "definitions/unknown-attribute.cs.txt",
+      "expectedCode": "GEN_UNKNOWN_ATTRIBUTE"
+    },
+    {
+      "id": "duplicate-field-id",
+      "file": "definitions/duplicate-field-id.cs.txt",
+      "expectedCode": "GEN_DUPLICATE_ID"
+    },
+    {
+      "id": "unsupported-method",
+      "file": "definitions/unsupported-method.cs.txt",
+      "expectedCode": "GEN_UNSUPPORTED_MEMBER"
+    },
+    {
+      "id": "non-literal",
+      "file": "definitions/non-literal.cs.txt",
+      "expectedCode": "GEN_NON_LITERAL"
+    },
+    {
+      "id": "unsupported-type",
+      "file": "definitions/unsupported-type.cs.txt",
+      "expectedCode": "GEN_FIELD_TYPE"
+    },
+    {
+      "id": "noncanonical-id",
+      "file": "definitions/noncanonical-id.cs.txt",
+      "expectedCode": "GEN_ID_FORMAT"
+    },
+    {
+      "id": "default-range",
+      "file": "definitions/default-range.cs.txt",
+      "expectedCode": "GEN_RANGE"
+    },
+    {
+      "id": "keyword-property",
+      "file": "definitions/keyword-property.cs.txt",
+      "expectedCode": "GEN_PROPERTY_NAME"
+    },
+    {
+      "id": "optional-raw",
+      "file": "definitions/optional-raw.cs.txt",
+      "expectedCode": "GEN_FIELD_REQUIRED"
+    },
+    {
+      "id": "optional-name",
+      "file": "definitions/optional-name.cs.txt",
+      "expectedCode": "GEN_FIELD_REQUIRED"
+    },
+    {
+      "id": "record-member-property",
+      "file": "definitions/record-member-property.cs.txt",
+      "expectedCode": "GEN_PROPERTY_NAME"
+    },
+    {
+      "id": "record-clone-property",
+      "file": "definitions/record-clone-property.cs.txt",
+      "expectedCode": "GEN_PROPERTY_NAME"
+    },
+    {
+      "id": "non-generic-constraint",
+      "file": "definitions/non-generic-constraint.cs.txt",
+      "expectedCode": "GEN_DEFINITION_SHAPE"
+    }
+  ]
+}

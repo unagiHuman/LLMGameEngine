@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "revision": "7",
+  "sceneId": "10000000-0000-4000-8000-000000000001",
+  "numericContract": "fix64-q32.32-rne-checked-v1-prototype",
+  "entities": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "name": "Ball",
+      "position": "0.1",
+      "velocity": "3",
+      "radius": "0.5",
+      "reference": "20000000-0000-4000-8000-000000000002"
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000002",
+      "name": "Anchor",
+      "position": "10",
+      "velocity": "0",
+      "radius": "1"
+    }
+  ]
+}

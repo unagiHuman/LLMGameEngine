@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w9-component-probe-v1",
+  "definitionFile": "../../src/Engine.Contracts/Components/MotionComponent.cs",
+  "generatedDirectory": "../../src/Engine.Contracts/Generated",
+  "cases": [
+    {
+      "id": "default",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedError": null,
+      "expectedPath": null
+    },
+    {
+      "id": "raw-boundaries",
+      "input": "{\"positionRaw\":\"-9223372036854775808\",\"velocityRaw\":\"9223372036854775807\",\"radiusRaw\":\"9223372036854775807\",\"reference\":\"20000000-0000-4000-8000-000000000001\",\"name\":\"Boundary\"}",
+      "expectedCanonicalJson": "{\"positionRaw\":\"-9223372036854775808\",\"velocityRaw\":\"9223372036854775807\",\"radiusRaw\":\"9223372036854775807\",\"reference\":\"20000000-0000-4000-8000-000000000001\",\"name\":\"Boundary\"}",
+      "expectedError": null,
+      "expectedPath": null
+    },
+    {
+      "id": "optional-reference",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"name\":\"Entity\"}",
+      "expectedCanonicalJson": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedError": null,
+      "expectedPath": null
+    },
+    {
+      "id": "valid-unicode-pair",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"\\uD83D\\uDE00\"}",
+      "expectedCanonicalJson": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"\\uD83D\\uDE00\"}",
+      "expectedError": null,
+      "expectedPath": null
+    },
+    {
+      "id": "name-length-boundary",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "expectedCanonicalJson": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "expectedError": null,
+      "expectedPath": null
+    },
+    {
+      "id": "unknown-field",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\",\"unknown\":true}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_UNKNOWN",
+      "expectedPath": "/unknown"
+    },
+    {
+      "id": "duplicate-field",
+      "input": "{\"positionRaw\":\"0\",\"positionRaw\":\"1\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_DUPLICATE",
+      "expectedPath": "/positionRaw"
+    },
+    {
+      "id": "raw-json-number",
+      "input": "{\"positionRaw\":9223372036854775807,\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_TYPE",
+      "expectedPath": "/positionRaw"
+    },
+    {
+      "id": "raw-decimal",
+      "input": "{\"positionRaw\":\"0.5\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_RAW_FORMAT",
+      "expectedPath": "/positionRaw"
+    },
+    {
+      "id": "raw-leading-zero",
+      "input": "{\"positionRaw\":\"00\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_RAW_FORMAT",
+      "expectedPath": "/positionRaw"
+    },
+    {
+      "id": "raw-overflow",
+      "input": "{\"positionRaw\":\"9223372036854775808\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_RAW_RANGE",
+      "expectedPath": "/positionRaw"
+    },
+    {
+      "id": "radius-zero",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"0\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_RANGE",
+      "expectedPath": "/radiusRaw"
+    },
+    {
+      "id": "radius-negative",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"-1\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_RANGE",
+      "expectedPath": "/radiusRaw"
+    },
+    {
+      "id": "missing-name",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_REQUIRED",
+      "expectedPath": "/name"
+    },
+    {
+      "id": "reference-invalid",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":\"entity:ball\",\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_ID_FORMAT",
+      "expectedPath": "/reference"
+    },
+    {
+      "id": "reference-uppercase",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":\"ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF\",\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_ID_FORMAT",
+      "expectedPath": "/reference"
+    },
+    {
+      "id": "name-empty",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_NAME",
+      "expectedPath": "/name"
+    },
+    {
+      "id": "name-control",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Bad\\nName\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_NAME",
+      "expectedPath": "/name"
+    },
+    {
+      "id": "name-too-long",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_NAME",
+      "expectedPath": "/name"
+    },
+    {
+      "id": "unicode-high-surrogate",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"\\uD800\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_UNICODE",
+      "expectedPath": ""
+    },
+    {
+      "id": "unicode-low-surrogate",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"\\uDC00\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_UNICODE",
+      "expectedPath": ""
+    },
+    {
+      "id": "unicode-invalid-pair",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"\\uD800\\u0041\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_UNICODE",
+      "expectedPath": ""
+    },
+    {
+      "id": "root-array",
+      "input": "[]",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_TYPE",
+      "expectedPath": ""
+    },
+    {
+      "id": "invalid-json",
+      "input": "{???}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_JSON",
+      "expectedPath": ""
+    },
+    {
+      "id": "comments-rejected",
+      "input": "{/* comment */\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_JSON",
+      "expectedPath": ""
+    },
+    {
+      "id": "trailing-comma-rejected",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\",}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_JSON",
+      "expectedPath": ""
+    },
+    {
+      "id": "null-input",
+      "input": null,
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_REQUIRED",
+      "expectedPath": ""
+    },
+    {
+      "id": "reference-json-number",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":1,\"name\":\"Entity\"}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_TYPE",
+      "expectedPath": "/reference"
+    },
+    {
+      "id": "unknown-pointer-escaping",
+      "input": "{\"positionRaw\":\"0\",\"velocityRaw\":\"0\",\"radiusRaw\":\"2147483648\",\"reference\":null,\"name\":\"Entity\",\"a/b~\":true}",
+      "expectedCanonicalJson": null,
+      "expectedError": "COMPONENT_UNKNOWN",
+      "expectedPath": "/a~1b~0"
+    }
+  ]
+}
