@@ -1,7 +1,7 @@
 # W1の追加作業と残課題
 
 更新日: 2026-10-01（日本時間）。2026-09-30夜からのユーザー依頼「w1を進めれるところでよろしく」に基づく追加作業。
-W1全体は進行中。Day1で成立した空Coreに、環境の詳細と再現・保存運用を追加する。
+W1の最低受入とGitHub hosted CIを確認済み。Day1で成立した空Coreに、環境の詳細と再現・保存運用を追加した。実機の詳細棚卸しは補完待ち。
 
 ## 今回進めた範囲
 
@@ -18,7 +18,7 @@ W1全体は進行中。Day1で成立した空Coreに、環境の詳細と再現�
 ## 実行確認
 
 - W1の通常検証: [report](../artifacts/w1/run-20260930-145324-771/report.json)。両Runtime起動と不正引数拒否を含む10コマンド・2metadata確認に成功。
-- 最終保存点: `2df61167c18aa7341e651656fc6370bc3aac5566`。これをGit bundleへ保存し、新規cloneで再構築・起動した。
+- 同一PC再現の保存点: `2df61167c18aa7341e651656fc6370bc3aac5566`。これをGit bundleへ保存し、新規cloneで再構築・起動した。
 - 新規cloneの再現: [reproduction.json](../artifacts/w1/clean-20260930-150942-551/reproduction.json) / [実行report](../artifacts/w1/clean-20260930-150942-551/execution/report.json)。10コマンド・2metadata確認が成功、作業ツリー変更0件。
 - ソース16件・生成物9件・source bundleのSHA256は、rootと独立レビューで全件一致を確認。
 - 移動用の[証拠ZIP](../artifacts/w1/clean-20260930-150942-551.zip)（約3.7MiB）と[SHA256](../artifacts/w1/clean-20260930-150942-551.sha256.json)を保存。ZIPにはソースbundle、Build、log、reportを含み、SDK/cacheは含めない。
@@ -34,14 +34,21 @@ SDK ZIPだけ既存downloadから再利用し、SHA512を再検証して新規�
 - 初回pushは自動承認レビューの拒否後、ユーザーの「よいです」で明示承認を得て実行済み。ソース・計画・設定を通常pushし、SDK、cache、実行生成物、署名鍵は送信対象から除外。
 - 初回[CI run 36795305817](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795305817)はCommit `66a331d3ecef013b779bde04c356e70ef1d86b16`で成功。Windows Server 2025 x64 / runner image `windows-2025-vs2026` `20260922.246.2`、SDK `10.0.401` / runtime `10.0.12`、10コマンド・2metadata確認が成功、作業ツリー変更0件。
 - 初回の[取得report](../artifacts/w1/github-run-36795305817/execution/report.json)で生成物9件のSHA256は全一致。sourceは13/16件がcheckoutのLF→CRLF変換によりCommit blobと不一致、残り3件のlockは一致。初回runと証拠はそのまま残す。
-- `.gitattributes`へ`* -text`を追加し、Commitのバイト列を保持してCIを再確認する。既存のsource、lock、原計画書のバイト列は変更しない。
+- `.gitattributes`へ`* -text`を追加し、Commitのバイト列を保持してCIを再確認した。既存のsource、lock、原計画書のバイト列は変更していない。
+
+## GitHub hosted CIの受入確認
+
+- [CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609): `success`。対象Commit `25d9ccf278797cb5866bb602a21da7907fcd4aa5`。CoreCLR/NativeAOTの空Core起動と不正引数exit 2を含む10コマンド・2metadata確認が成功。managed buildは警告0/エラー0、作業ツリー変更0件。
+- SDK `10.0.401` / runtime `10.0.12` / `win-x64`。Windows Server 2025 x64、runner image `windows-2025-vs2026` `20260922.246.2`。同一PCのclone再現とは独立したhosted環境での実行。
+- [取得report](../artifacts/w1/github-run-36795773609/execution/report.json) / [run metadata](../artifacts/w1/github-run-36795773609/run.json) / [照合結果](../artifacts/w1/github-run-36795773609/validation.json)。source 16/16件は対象Commit blobと直接SHA256一致、生成物9/9件も再計算一致。rootと独立レビューで確認。
+- [ローカル証拠ZIP](../artifacts/w1/github-run-36795773609.zip)（約3.5MiB）と[SHA256](../artifacts/w1/github-run-36795773609.sha256.json)を保存。GitHub artifactは14日保存であり、長期保存は保証しない。
+- 成功範囲はWindows x64の空Core起動。ECS、描画、物理、クロスCPU決定性、Mobile Hostの検証は含まない。結果保存の文書更新では、CIで検証したsource・lock・検証script・workflowを変更していない。
 
 ## W1に残ること
 
-1. 改行変換を無効にしたCIで起動とsource/artifact hashの一致を確認し、実行URL・対象Commit・reportを残す。
-2. Quest 3/Android/iPhone/Macの型番・OSと、MacのCPU/Xcode、接続/開発者設定・Apple署名環境の棚卸しを補完する。所有と署名環境の存在は確認済み。未確認の詳細は未検証と記録する。
+- Quest 3/Android/iPhone/Macの型番・OSと、MacのCPU/Xcode、接続/開発者設定・Apple署名環境の棚卸しを補完する。所有と署名環境の存在は確認済み。未確認の詳細は未検証と記録する。
 
-原計画W1の最低受入（Windows CoreCLR/NativeAOTの空Core起動と実機・署名環境の確保状況の記録）は達成済み。W1の作業成果を上記のCI・棚卸しで補完している。
+原計画W1の最低受入（Windows CoreCLR/NativeAOTの空Core起動と実機・署名環境の確保状況の記録）は達成済み。GitHubへのpush・CI・証拠保存も完了した。型番や開発環境などの棚卸し詳細は、未確認を残して補完する。
 
 ## 後続週と追加検証
 

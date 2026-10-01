@@ -1,6 +1,6 @@
 # C# LLM-first Game Engine
 
-独立したC#ゲームエンジンの開発リポジトリ。現在はW1の空Core起動と、同一Windows PCの新規cloneでの再現・保存基盤まで確認済み。
+独立したC#ゲームエンジンの開発リポジトリ。現在はW1の空Core起動、同一Windows PCの新規cloneでの再現、GitHub hosted CIでのCoreCLR/NativeAOT起動を確認済み。
 ECS・物理・描画・GameView・Mobile Hostはまだ実装していない。
 
 ## 参照入口
@@ -58,6 +58,6 @@ pwsh -File .\eng\verify-clean.ps1
 |`packages.lock.json`（各project）|NuGet解決版とcontent hash|
 |`.github/workflows/windows-core.yml`|同じ検証スクリプトを実行し、証拠を保存するCI設定|
 
-ローカル保存点`2df6116`から両Runtimeの再現を確認した。ユーザー指定の[GitHubリポジトリ](https://github.com/unagiHuman/LLMGameEngine)を`origin`へ接続した。CIの初回実行結果は[W1の追加作業](plans/w1-progress.md)へ記録する。
-`.tools`、`.cache`、`artifacts`、`bin`、`obj`はGit管理対象外。ローカル証拠ZIPを保存し、リモートでの共有・長期保存は保存先決定後に補完する。
+ローカル保存点`2df6116`から両Runtimeの再現を確認した。ユーザー指定の[GitHubリポジトリ](https://github.com/unagiHuman/LLMGameEngine)へpush済み。[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609)でCommit `25d9ccf`の両Runtime起動とsource 16件・生成物9件のhash一致を確認した。詳細は[W1の追加作業](plans/w1-progress.md)へ記録。
+`.tools`、`.cache`、`artifacts`、`bin`、`obj`はGit管理対象外。CI証拠はGitHubで14日保存し、取得したlog/report/BuildのZIPとSHA256もローカル保存。リモート証拠の長期保管は未整備。
 指定リポジトリにあった[MIT License](LICENSE)を既存履歴ごと保持する。SDKや外部依存のライセンスとは分けて扱う。
