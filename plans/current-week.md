@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W2。Windowsの数値候補・raw比較を検証済み。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W3。Windowsの描画・Reload候補を検証、対応Commit/CIの最終保存作業中。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -9,12 +9,14 @@
 |実装方針|他Platformを意識しつつWindowsを基点に進める。実機詳細の棚卸しは後回し|
 |W1全体|最低受入達成。GitHub CIと証拠保存完了、実機詳細は後回し|
 |W2|Windows x64の試作を検証。各Runtime3155検査とraw一致。ARM64を含む原計画の全受入は未完了|
+|W3|候補runで両Runtimeの実GPU三角形・Shader交換、CoreCLR method更新を確認。最終証拠保存中|
 |Day 1受入|完了。Windows x64 CoreCLR/NativeAOTの空Core起動、locked restore、引数拒否、証拠を確認|
-|現在の実装|空Core＋Runner、Q32.32数値試作、1軸球運動、数値検証CLI|
+|現在の実装|Core＋Runner、Q32.32/1軸球運動、Vulkan offscreen描画probe、CoreCLR method更新probe|
 |数値候補|Int128中間演算、nearest ties-to-even、checked overflow。正式採否はW4|
 |SDK|10.0.401固定 / runtime 10.0.12 / net10.0 / C#14|
 |実行証拠|[Day 1報告](day1-report.md) / [W1の追加作業](w1-progress.md)とそこから辿るreport/log/生成物|
 |W2証拠|[W2進捗](w2-progress.md) / [試作契約](../spec/numeric-prototype.md) / [採否記録](../adr/0002-w2-fixed-point-candidate.md)|
+|W3証拠|[W3進捗](w3-progress.md) / [試作仕様](../spec/rendering-reload-prototype.md) / [判断記録](../adr/0003-w3-vulkan-and-reload-feasibility.md)|
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
@@ -23,7 +25,7 @@
 
 ## 次に進める作業
 
-W2のWindows試作・Commit・hosted CI・証拠保存は完了。実機棚卸しの詳細とARM64実行は後回し。正式採否・最低OS/GPU条件・各端末の起動は後続週で検証する。
+W3のWindows候補検証は成功し、Commitしたclean sourceでの最終検証・CI・証拠保存を進める。W2のARM64実行と実機詳細は後回し。正式採否・最低OS/GPU条件・各端末の起動は後続週で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。
@@ -34,8 +36,9 @@ Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認�
 
 ```powershell
 pwsh -File .\eng\bootstrap.ps1
-pwsh -File .\eng\verify.ps1
+pwsh -File .\eng\bootstrap-shaders.ps1
+pwsh -File .\eng\verify.ps1 -Gpu
 ```
 
-新規結果は`artifacts/w2/run-<UTC時刻>/`へ保存。共有契約の詳細はまだ未固定。数値形式はW2比較→W4判断、初期描画BackendはW3試験→W4判断。
+新規結果は`artifacts/w3/run-<UTC時刻>/`へ保存。`-Gpu`なしはShader/Reload/描画buildまででGPU未検証。共有契約の詳細はまだ未固定。数値形式はW2比較→W4判断、初期描画BackendはW3試験→W4判断。
 長期計画書の原本は変更せず、現在の実装・成否・次の作業をこのファイルとDay報告へ記録する。

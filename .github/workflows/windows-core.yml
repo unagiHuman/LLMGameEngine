@@ -1,4 +1,4 @@
-name: Windows Core verification
+name: Windows Core and W3 verification
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   core-startup:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -19,14 +19,17 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
-      - name: Verify startup and numeric prototype on CoreCLR and NativeAOT
+      - name: Bootstrap locked shader compiler
+        shell: pwsh
+        run: ./eng/bootstrap-shaders.ps1
+      - name: Verify Core and W3 CPU probes (GPU unverified on hosted runner)
         shell: pwsh
         run: ./eng/verify.ps1 -OutputDirectory artifacts/ci
       - name: Preserve execution evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: windows-core-verification
+          name: windows-core-w3-verification
           path: artifacts/ci/
           if-no-files-found: warn
           retention-days: 14

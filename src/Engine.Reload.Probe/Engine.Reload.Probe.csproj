@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis">
+      <HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp">
+      <HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <EmbeddedResource Include="Fixtures/*.cs.txt" WithCulture="false">
+      <LogicalName>Engine.Reload.Probe.Fixtures.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>CompilerSdkVersion</_Parameter1>
+      <_Parameter2>$(NETCoreSdkVersion)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <Target Name="RejectUnsupportedReloadBuild" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(PublishAot)' == 'true'" Text="W3RELOAD-AOT: this development probe requires CoreCLR; NativeAOT code reload needs rebuild/restart and is outside this probe." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="W3RELOAD-SDK: use the repository's fixed SDK 10.0.401 and its bundled Roslyn compiler." />
+  </Target>
+</Project>

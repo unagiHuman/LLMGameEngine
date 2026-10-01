@@ -1,0 +1,15 @@
+{
+  "packageId": "microsoft.dotnet.platformabstractions",
+  "version": "3.1.6",
+  "contentHash": "Vbh/VEh0aGvtloiZU7fpnkNCa3mw+sMcxFLg9KJ8pcwIUiwKyWe/nfZJ98BBN6XiVT0TStedXB5pV4NnwrS0xg==",
+  "files": [
+    {
+      "path": "LICENSE.TXT",
+      "sha256": "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b"
+    },
+    {
+      "path": "THIRD-PARTY-NOTICES.TXT",
+      "sha256": "2e3b2cb5cb57ff44310801dd46e51dab1d35d9cfe196a9709ee8cb9c6f8e4d4a"
+    }
+  ]
+}

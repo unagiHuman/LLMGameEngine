@@ -1,0 +1,8 @@
+{
+  "source": "https://raw.githubusercontent.com/dotnet/Silk.NET/94605142f7b7bd6e69c9201e8e721d245c69eb7e/LICENSE.md",
+  "packages": [
+    "Silk.NET.Vulkan 2.23.0",
+    "Silk.NET.Core 2.23.0"
+  ],
+  "sha256": "725919ae6dd430f6302bd4e84958ae5b99f4f231b164382f6197df1413d4a9c1"
+}

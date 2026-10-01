@@ -22,6 +22,7 @@ Unityのプロフェッショナル
 作業を引き継ぐ際は[README](README.md)と[現在の週](plans/current-week.md)を先に確認する。
 実装済み範囲・証拠・未確認Targetは[Day 1報告](plans/day1-report.md)、[W1の追加作業](plans/w1-progress.md)、[対応表](spec/platform-matrix.md)で確認する。
 W2の実装・数値試験・残る比較は[W2進捗](plans/w2-progress.md)で確認する。
+W3の描画・Reload試作は[W3進捗](plans/w3-progress.md)、試験前基準は[W3仕様](spec/rendering-reload-prototype.md)で確認する。
 
 2026-10-01のユーザー指示でW2へ着手する。他Platformを意識した共有C#設計を維持しつつ、Windowsを基点に進める。実機詳細の棚卸しは後回しでよい。ARM64や他Platformの未実行は明示して残し、Windowsの成功をクロスCPUの受入完了として扱わない。数値候補と試験前の基準は[W2数値試作](spec/numeric-prototype.md)を参照する。
 
@@ -31,5 +32,6 @@ W2の実装・数値試験・残る比較は[W2進捗](plans/w2-progress.md)で�
 - 作業を小さい受入範囲に分け、変更・実行証拠・既知問題・次の作業を残す。
 - 実装の並行作業は最大2系統、独立レビューは必要時。GPU/実機操作は排他とする。
 - 確認はPowerShell 7の`eng/verify.ps1`を使う。通常はlocked restore、依存更新時だけlockを意図的に更新する。
+- W3から先に`eng/bootstrap-shaders.ps1`で固定Shader compilerを用意する。実GPUの受入には`eng/verify.ps1 -Gpu`を使う。省略時のGPU未実行を成功扱いにしない。
 - 実行証拠は新しいrunフォルダへ保存する。既存runと新しいBuild/Stateを混ぜない。
 - 同じPC上の新規cloneの再現は`eng/verify-clean.ps1`。SourceをCommitし作業ツリーをcleanにしてから実行する。別PC・hosted CIの検証とは区別する。

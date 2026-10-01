@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "checkedOn": "2026-09-30",
+  "checkedOn": "2026-10-01",
   "sdk": {
     "version": "10.0.401",
     "runtimeVersion": "10.0.12",
@@ -12,7 +12,37 @@
     "supportPolicyUrl": "https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core",
     "license": "Microsoft .NET Library binary terms in SDK LICENSE.txt; see SDK ThirdPartyNotices.txt for bundled components"
   },
-  "externalEngineLibraries": [],
+  "externalEngineLibraries": [
+    {
+      "name": "Silk.NET.Vulkan",
+      "version": "2.23.0",
+      "classification": "managed ABI binding; system-native Vulkan loader/driver",
+      "scope": "W3 Windows x64 prototype, final backend adoption deferred to W4",
+      "license": "MIT",
+      "notice": "third_party/silk.net-2.23.0/LICENSE.md",
+      "lockFile": "src/Engine.Rendering.Vulkan/packages.lock.json"
+    },
+    {
+      "name": "Silk.NET.Core and its managed transitive dependencies",
+      "version": "Silk.NET.Core 2.23.0, Microsoft.DotNet.PlatformAbstractions 3.1.6, Microsoft.Extensions.DependencyModel 9.0.9",
+      "classification": "managed transitive dependencies for W3 Vulkan prototype",
+      "license": "MIT; exact package license files and notices retained under third_party",
+      "lockFile": "src/Engine.Rendering.Probe/packages.lock.json"
+    }
+  ],
+  "shaderCompiler": {
+    "name": "Slang",
+    "version": "2026.19",
+    "classification": "optional-native build tool, not embedded in Runner",
+    "lockFile": "eng/shader-toolchain.json",
+    "notices": "third_party/slang-2026.19/"
+  },
+  "codeUpdateCompiler": {
+    "name": "Microsoft.CodeAnalysis and Microsoft.CodeAnalysis.CSharp",
+    "version": "5.9.0.0 assemblies bundled with fixed .NET SDK 10.0.401",
+    "classification": "managed development tool; CoreCLR-only W3 probe",
+    "notices": "third_party/dotnet-sdk-10.0.401/"
+  },
   "nativeToolchain": {
     "visualStudio": "17.9.34902.65",
     "msvc": "14.39.33519",
@@ -22,5 +52,5 @@
     "status": "Windows x64 empty Core NativeAOT publish and execution verified; see plans/day1-report.md",
     "license": "Microsoft toolchain terms; Windows SDK terms: https://aka.ms/WinSDKLicenseURL"
   },
-  "pendingSelection": ["Vulkan binding", "UI", "OpenXR binding", "asset importer", "shader compiler"]
+  "pendingSelection": ["W4 final backend adoption", "UI", "OpenXR binding", "asset importer"]
 }

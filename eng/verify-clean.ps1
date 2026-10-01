@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param()
+param([switch]$Gpu)
 
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0 -or $taskChanges.Count -ne 0) {
 }
 $taskRunName = 'clean-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
 $taskCloneRoot = Join-Path $taskRoot ('.cache/repro/' + $taskRunName)
-$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w2/' + $taskRunName)
+$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w3/' + $taskRunName)
 $taskBundle = Join-Path $taskEvidenceRoot 'source.bundle'
 if ((Test-Path -LiteralPath $taskCloneRoot) -or (Test-Path -LiteralPath $taskEvidenceRoot)) {
     throw 'Use a fresh clone and evidence directory for each reproduction check.'
@@ -26,6 +26,8 @@ $taskStatus = 'failed'
 $taskFailure = $null
 $taskSeededSdkArchive = $false
 $taskSdkHashVerified = $false
+$taskSeededShaderArchive = $false
+$taskShaderHashVerified = $false
 $taskGeneratedStateCarriedOver = $null
 $taskNugetCacheCarriedOver = $null
 try {
@@ -38,7 +40,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Local source clone failed.' }
     $taskGeneratedStateCarriedOver = $false
     $taskNugetCacheCarriedOver = (Test-Path -LiteralPath (Join-Path $taskCloneRoot '.cache/nuget'))
-    foreach ($taskForbiddenPath in @('.tools', '.cache', 'src/Engine.Core/bin', 'src/Engine.Core/obj', 'src/Engine.Runner/bin', 'src/Engine.Runner/obj')) {
+    foreach ($taskForbiddenPath in @('.tools', '.cache', 'src/Engine.Core/bin', 'src/Engine.Core/obj', 'src/Engine.Runner/bin', 'src/Engine.Runner/obj',
+        'src/Engine.Rendering.Vulkan/bin', 'src/Engine.Rendering.Vulkan/obj', 'src/Engine.Rendering.Probe/bin', 'src/Engine.Rendering.Probe/obj',
+        'src/Engine.Reload.Probe/bin', 'src/Engine.Reload.Probe/obj')) {
         if (Test-Path -LiteralPath (Join-Path $taskCloneRoot $taskForbiddenPath)) {
             $taskGeneratedStateCarriedOver = $true
             throw ('Generated state was carried into the new clone: ' + $taskForbiddenPath)
@@ -58,7 +62,22 @@ try {
     $taskBootstrapOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'bootstrap.log') -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Bootstrap in the new clone failed.' }
     $taskSdkHashVerified = $true
-    $taskVerifyOutput = @(& $taskPwsh -NoProfile -File (Join-Path $taskCloneRoot 'eng/verify.ps1') -OutputDirectory 'artifacts/reproduction' 2>&1 |
+    $taskShaderLock = Get-Content -LiteralPath (Join-Path $taskCloneRoot 'eng/shader-toolchain.json') -Raw | ConvertFrom-Json
+    $taskParentShaderArchive = Join-Path $taskRoot ('.tools/downloads/' + $taskShaderLock.archive)
+    if (Test-Path -LiteralPath $taskParentShaderArchive) {
+        $taskDownloadRoot = Join-Path $taskCloneRoot '.tools/downloads'
+        New-Item -ItemType Directory -Path $taskDownloadRoot -Force | Out-Null
+        Copy-Item -LiteralPath $taskParentShaderArchive -Destination (Join-Path $taskDownloadRoot $taskShaderLock.archive)
+        $taskSeededShaderArchive = $true
+    }
+    $taskShaderBootstrapOutput = @(& $taskPwsh -NoProfile -File (Join-Path $taskCloneRoot 'eng/bootstrap-shaders.ps1') 2>&1 |
+        ForEach-Object { $_.ToString() })
+    $taskShaderBootstrapOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'bootstrap-shaders.log') -Encoding utf8
+    if ($LASTEXITCODE -ne 0) { throw 'Shader bootstrap in the new clone failed.' }
+    $taskShaderHashVerified = $true
+    $taskVerifyArguments = @('-NoProfile', '-File', (Join-Path $taskCloneRoot 'eng/verify.ps1'), '-OutputDirectory', 'artifacts/reproduction')
+    if ($Gpu) { $taskVerifyArguments += '-Gpu' }
+    $taskVerifyOutput = @(& $taskPwsh @taskVerifyArguments 2>&1 |
         ForEach-Object { $_.ToString() })
     $taskVerifyOutput | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'verify.log') -Encoding utf8
     $taskVerifyExit = $LASTEXITCODE
@@ -76,7 +95,7 @@ try {
     $taskFailure = $_.Exception.Message
 } finally {
     [ordered]@{
-        schemaVersion = 2; task = 'W2-isolated-source-reproduction'
+        schemaVersion = 3; task = 'W3-isolated-source-reproduction'
         observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         status = $taskStatus; sourceRevision = $taskRevision.Trim()
         sourceBundle = 'source.bundle'
@@ -84,9 +103,12 @@ try {
         cloneRoot = $taskCloneRoot; executionReport = 'execution/report.json'
         sdkArchiveSeededFromLocalDownload = $taskSeededSdkArchive
         sdkArchiveHashCheckedByBootstrap = $taskSdkHashVerified
+        shaderArchiveSeededFromLocalDownload = $taskSeededShaderArchive
+        shaderArchiveHashCheckedByBootstrap = $taskShaderHashVerified
+        gpuRequested = [bool]$Gpu
         generatedBuildStateCarriedOver = $taskGeneratedStateCarriedOver; nugetCacheCarriedOver = $taskNugetCacheCarriedOver
         sameMachineNativeToolchain = $true
-        scope = 'Fresh source clone, freshly extracted pinned SDK and empty NuGet cache on the same Windows PC; not a second PC or hosted CI.'
+        scope = 'Fresh source clone, freshly extracted pinned SDK/Slang and empty NuGet cache on the same Windows PC; GPU only with -Gpu, not a second PC or hosted CI.'
         failure = $taskFailure
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $taskEvidenceRoot 'reproduction.json') -Encoding utf8
 }

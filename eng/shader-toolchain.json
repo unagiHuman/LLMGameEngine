@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "2026.19",
+  "host": "windows-x86_64",
+  "archive": "slang-2026.19-windows-x86_64.zip",
+  "downloadUrl": "https://github.com/shader-slang/slang/releases/download/v2026.19/slang-2026.19-windows-x86_64.zip",
+  "releaseUrl": "https://github.com/shader-slang/slang/releases/tag/v2026.19",
+  "metadataUrl": "https://api.github.com/repos/shader-slang/slang/releases/tags/v2026.19",
+  "sha256": "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33",
+  "target": "spirv",
+  "profile": "spirv_1_3",
+  "license": "Apache-2.0 WITH LLVM-exception; bundled third-party notices retained with the compiler distribution",
+  "classification": "optional-native build tool, not Engine runtime dependency"
+}

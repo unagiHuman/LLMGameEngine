@@ -7,7 +7,7 @@
 
 |Target|CPU / RID候補|開発/配布Runtimeの目標|検証時期|現在の証拠・不足|
 |---|---|---|---|---|
-|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W101〜102再構築/最終試験|Day1で空CoreのCoreCLR/NativeAOT実起動を確認（boots）。ゲーム機能・描画・決定性・配布品質は未検証。|
+|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|空Core、W2数値試作、W3のVulkan offscreen三角形/Shader交換を両Runtimeで確認。製品機能/配布品質は未検証。|
 |macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|MacとApple署名環境があるとユーザー確認済み。機種/CPU/OS/Xcode/SDK/GPUと起動は未検証。|
 |Linux|x64 / `linux-x64`|CoreCLR開発、CoreCLR/NativeAOT＋Vulkan|月次canary、W63〜64、W102|実機/指定distro/GPU/native build toolsは未確認。|
 |Android|ARM64 / `android-arm64`|検証した.NET for Android CoreCLRを中心とし、NativeAOTは別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|
@@ -42,6 +42,7 @@ Android NativeAOTの正式対応は外部依存として分離する。計画書
 |Windows x64 / 新規clone再現|同一PC上で確認済み（空Core）|[W1 report](../plans/w1-progress.md): source `2df6116`、新SDK展開、全NuGet cache隔離、両Runtime起動。別PC/hosted CIではない。|
 |Windows x64 / GitHub hosted CI|boots（空Core）、hosted環境で確認済み|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609): source `25d9ccf`、Windows Server 2025、SDK 10.0.401/runtime 10.0.12、両Runtime起動と負の入力確認。source 16件・生成物9件のhash一致。|
 |Windows x64 / W2数値候補|Q32.32試作をCoreCLR/AOTで検証|[W2 report](../plans/w2-progress.md) / [CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436): source `0826bab`、各3155検査、全観測/全Tick rawがRuntime間とローカル/hosted間で一致。source23件・生成物16件のhash一致。接触SolverやクロスCPU決定性の認証ではない。|
+|Windows x64 / W3 GPU・Reload候補|成立性probeの候補runで成功|[W3 report](../plans/w3-progress.md): RTX 4070 Laptop GPU、CoreCLR/AOT各17描画/交換検査、Shader再現compile、CoreCLR method更新/拒否診断。対応Commit/CI最終証拠は保存作業中。window/swapchain/他GPU未検証。|
 |その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
 
 記録は以下の意味で区別する。

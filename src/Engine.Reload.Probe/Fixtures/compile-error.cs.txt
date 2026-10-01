@@ -1,0 +1,7 @@
+using System.Runtime.CompilerServices;
+
+public static class ReloadTarget
+{
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+    public static int Step(int state) => checked(state + );
+}

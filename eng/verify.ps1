@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$UpdateLocks,
-    [string]$OutputDirectory = ('artifacts/w2/run-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
+    [switch]$Gpu,
+    [string]$OutputDirectory = ('artifacts/w3/run-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 )
 
 $ErrorActionPreference = 'Stop'
@@ -163,6 +164,14 @@ try {
             '-LeftReport', (Join-Path $taskOutput 'numeric-coreclr.json'), '-RightReport', $taskTamperedPath,
             '-OutputPath', (Join-Path $taskNegativeRoot ($taskControl + '-comparison.json'))) 1
     }
+    $taskW3Arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'verify-w3.ps1'),
+        '-OutputDirectory', (Join-Path $taskOutput 'w3'))
+    if ($Gpu) { $taskW3Arguments += '-Gpu' }
+    if ($UpdateLocks) { $taskW3Arguments += '-UpdateLocks' }
+    $null = Invoke-RecordedCommand 'w3-feasibility' $taskPwsh $taskW3Arguments
+    $taskW3Report = Get-Content -LiteralPath (Join-Path $taskOutput 'w3/report.json') -Raw | ConvertFrom-Json
+    if ($taskW3Report.status -ne 'passed' -or ($Gpu -and $taskW3Report.gpuStatus -ne 'passed')) { throw 'W3 verification did not meet the requested scope.' }
+    $taskChecks.Add([ordered]@{ name='w3-feasibility'; passed=$true; observed=@{ gpuStatus=$taskW3Report.gpuStatus; checks=@($taskW3Report.checks).Count; commands=@($taskW3Report.commands).Count } })
     $taskStatus = 'passed'
 } catch {
     $taskFailure = $_.Exception.Message
@@ -172,6 +181,8 @@ try {
     $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'eng') -File -Recurse |
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' })
     $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'tests') -File -Recurse)
+    $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'assets') -File -Recurse)
+    $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'third_party') -File -Recurse)
     $taskSourceFiles += @('global.json', 'Directory.Build.props', 'NuGet.Config', 'LLMGameEngine.slnx', '.gitattributes', '.github/workflows/windows-core.yml') |
         ForEach-Object { Get-Item -LiteralPath (Join-Path $taskRoot $_) }
     $taskSourceHashes = @($taskSourceFiles | Sort-Object FullName | ForEach-Object {
@@ -181,7 +192,7 @@ try {
         }
     })
     $taskArtifactHashes = @(Get-ChildItem -LiteralPath $taskOutput -Recurse -File |
-        Where-Object { $_.Extension -in @('.dll', '.exe', '.pdb', '.json') } | Sort-Object FullName | ForEach-Object {
+        Sort-Object FullName | ForEach-Object {
             [ordered]@{
                 path = [System.IO.Path]::GetRelativePath($taskOutput, $_.FullName).Replace('\', '/')
                 sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -197,7 +208,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 2; task = 'W2-Windows-numeric-prototype'
+        schemaVersion = 3; task = 'W3-Windows-rendering-reload-prototype'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -214,7 +225,8 @@ try {
         workingTreeChanges = $taskWorkingTree
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
-        scope = 'Windows x64 CoreCLR/NativeAOT startup and W2 numeric/motion prototype; ARM64 and other platforms unverified, no collision solver or rendering.'
+        gpuRequested = [bool]$Gpu
+        scope = 'Windows x64 W1 startup, W2 numeric prototype, W3 shader build/CoreCLR code update/rendering build; GPU rendering executed only with -Gpu. ARM64/other platforms/window/swapchain and existing shader assets unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location
