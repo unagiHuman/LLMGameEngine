@@ -31,7 +31,12 @@
 
 ## CI・保存
 
-W2変更をCommitして指定GitHubへ同期し、hosted CIで同じ検証を実行する。対象Commit・URL・取得report・hash照合結果を追記する。W1証拠は[W1報告](w1-progress.md)に保持。
+- 実装Commit: `0826bab1e3bc7ffd7351590486317776a082127b`。指定リポジトリへpush済み。[CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436)が成功。
+- [CI report](../artifacts/w2/github-run-36799122436/execution/report.json) / [run metadata](../artifacts/w2/github-run-36799122436/run.json) / [hash照合](../artifacts/w2/github-run-36799122436/validation.json): 17コマンド・4metadata確認成功、作業ツリー変更0件。source23件は対象Commit blobとSHA256直接一致、生成物16件も全一致。
+- hosted環境も各Runtime3155 pass / 0 fail、全644 Stateを確認。[ローカルとの比較](../artifacts/w2/github-run-36799122436/local-vs-ci-raw.json)で観測・全Tick raw payloadが全文一致。独立レビューでもpayload再構成・集計・reference・negative controlを確認。
+- Windows x64、SDK10.0.401/runtime10.0.12、PowerShell7.6.6、OS build26100。同じWindows PCでの再現とは区別する。その他CPU/Platformの証拠ではない。
+- [CI証拠ZIP](../artifacts/w2/github-run-36799122436.zip)（約5.4MiB）と[SHA256](../artifacts/w2/github-run-36799122436.sha256.json)をローカル保存。GitHubのartifact保存は14日。W1証拠は[W1報告](w1-progress.md)に保持。
+- 結果保存の追加変更は文書のみ。検証したsource・fixture・lock・script・workflowに変更なし。
 
 ## 残ること
 

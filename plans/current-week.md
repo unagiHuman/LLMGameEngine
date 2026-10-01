@@ -19,11 +19,11 @@
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
 |W1 Commit/CI|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609)、Commit `25d9ccf`で両Runtime起動成功|
-|W2 Commit/CI|[指定リポジトリ](https://github.com/unagiHuman/LLMGameEngine)へW2変更のCommit/同期とhosted CI確認を進める|
+|W2 Commit/CI|[CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436)成功、実装Commit `0826bab`。各3155検査、source23件/生成物16件のhash一致、ローカル/hosted raw全文一致|
 
 ## 次に進める作業
 
-W2の実装をCommitし、hosted CIで同じ試験と証拠を確認する。実機棚卸しの詳細とARM64実行は後回し。最低OS/GPU条件の確定と各端末アプリ起動は後続週で検証する。
+W2のWindows試作・Commit・hosted CI・証拠保存は完了。実機棚卸しの詳細とARM64実行は後回し。正式採否・最低OS/GPU条件・各端末の起動は後続週で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

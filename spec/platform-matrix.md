@@ -41,7 +41,7 @@ Android NativeAOTの正式対応は外部依存として分離する。計画書
 |Windows x64 / NativeAOT|boots（空Core）|[Day1 report](../plans/day1-report.md): publish、実exe起動exit 0、動的コード=false。|
 |Windows x64 / 新規clone再現|同一PC上で確認済み（空Core）|[W1 report](../plans/w1-progress.md): source `2df6116`、新SDK展開、全NuGet cache隔離、両Runtime起動。別PC/hosted CIではない。|
 |Windows x64 / GitHub hosted CI|boots（空Core）、hosted環境で確認済み|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609): source `25d9ccf`、Windows Server 2025、SDK 10.0.401/runtime 10.0.12、両Runtime起動と負の入力確認。source 16件・生成物9件のhash一致。|
-|Windows x64 / W2数値候補|Q32.32試作をCoreCLR/AOTで検証|[W2 report](../plans/w2-progress.md): 各3155検査、全観測/全Tick raw一致、解析運動の差を記録。接触SolverやクロスCPU決定性の認証ではない。|
+|Windows x64 / W2数値候補|Q32.32試作をCoreCLR/AOTで検証|[W2 report](../plans/w2-progress.md) / [CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436): source `0826bab`、各3155検査、全観測/全Tick rawがRuntime間とローカル/hosted間で一致。source23件・生成物16件のhash一致。接触SolverやクロスCPU決定性の認証ではない。|
 |その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
 
 記録は以下の意味で区別する。
