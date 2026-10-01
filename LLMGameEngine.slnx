@@ -17,4 +17,8 @@
   <Project Path="src/Engine.Repository.Indexer/Engine.Repository.Indexer.csproj" />
   <Project Path="src/Engine.Diagnostics/Engine.Diagnostics.csproj" />
   <Project Path="src/Engine.Diagnostics.Runner/Engine.Diagnostics.Runner.csproj" />
+  <Project Path="src/Engine.Reload/Engine.Reload.csproj" />
+  <Project Path="src/Engine.Reload.CoreClr/Engine.Reload.CoreClr.csproj" />
+  <Project Path="src/Engine.Reload.Runner/Engine.Reload.Runner.csproj" />
+  <Project Path="src/Engine.Reload.AssetProbe/Engine.Reload.AssetProbe.csproj" />
 </Solution>

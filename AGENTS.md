@@ -18,6 +18,8 @@ Unityのプロフェッショナル
 
 ## 現在の実装と検証
 
+2026-10-01のユーザー指示「W21〜W28まで進めてください」に従いReload Alphaを実装・検証する。引継ぎは[W21〜W28進捗](plans/w21-w28-progress.md)、[事前受入](spec/w21-w28-windows-acceptance.md)、[ADR 0007](adr/0007-w28-windows-reload-alpha.md)を参照する。新しい限定raw Host/Snapshot契約は旧course prefix checkpointや一般ECS World Snapshotと区別する。NativeAOTは実rebuild/restartで扱い、動的コード更新の成功としない。既存計画/旧golden/保存済み証拠は保持する。
+
 2026-09-30にユーザー依頼でW1 / Day 1へ着手した。全工程の暦日・週区切りは未固定。
 作業を引き継ぐ際は[README](README.md)と[現在の週](plans/current-week.md)を先に確認する。
 実装済み範囲・証拠・未確認Targetは[Day 1報告](plans/day1-report.md)、[W1の追加作業](plans/w1-progress.md)、[対応表](spec/platform-matrix.md)で確認する。
@@ -25,7 +27,7 @@ W2の実装・数値試験・残る比較は[W2進捗](plans/w2-progress.md)で�
 W3の描画・Reload試作は[W3進捗](plans/w3-progress.md)、試験前基準は[W3仕様](spec/rendering-reload-prototype.md)で確認する。
 W11の3Dコースと固定入力・復元は[W11進捗](plans/w11-progress.md)、[W11受入](spec/w11-course-acceptance.md)、[ADR 0005](adr/0005-w11-kinematic-course.md)で確認する。旧1軸Scene契約と限定course形式を混同しない。
 W11の保存Source `e1b2230`はWindows両Runtime/実GPUのfresh cloneとhosted CPU CIで先行受入を確認済み。可視UIの人間操作、一般接触物理、ARM64/Mobileは未検証。
-ユーザーの「W20まで進めれるところまで」によりW12〜W20を実装。Source `bae20ca`のfresh cloneで両Runtime/実GPUのWindows限定Alpha受入とhosted CPU CI成功、独立22,399検査でCI保存物の欠落/余剰0とCPU全文一致を確認。引継ぎは[W12〜W20進捗](plans/w12-w20-progress.md)、[試験前受入](spec/w12-w20-windows-acceptance.md)、[使用範囲](spec/repository-diagnostics.md)を確認する。W12の3公開smoke課題は実装前に凍結した。実LLM token/人間時間などの取得不能はnull理由で残しG2全体を完了扱いしない。100k LOC検索p95は達成、log負荷≤5%は未達。partial binding/限定glTF cook/prefix再構築を一般機能の完了扱いにしない。W21は未着手。
+ユーザーの「W20まで進めれるところまで」によりW12〜W20を実装。Source `bae20ca`のfresh cloneで両Runtime/実GPUのWindows限定Alpha受入とhosted CPU CI成功、独立22,399検査でCI保存物の欠落/余剰0とCPU全文一致を確認。引継ぎは[W12〜W20進捗](plans/w12-w20-progress.md)、[試験前受入](spec/w12-w20-windows-acceptance.md)、[使用範囲](spec/repository-diagnostics.md)を確認する。W12の3公開smoke課題は実装前に凍結した。実LLM token/人間時間などの取得不能はnull理由で残しG2全体を完了扱いしない。100k LOC検索p95は達成、log負荷≤5%は未達。partial binding/限定glTF cook/prefix再構築を一般機能の完了扱いにしない。そのW20保存点ではW21は未着手だった。現在のW21〜W28は上記の追加指示・専用進捗を参照する。
 
 2026-10-01のユーザー指示でW2へ着手する。他Platformを意識した共有C#設計を維持しつつ、Windowsを基点に進める。実機詳細の棚卸しは後回しでよい。ARM64や他Platformの未実行は明示して残し、Windowsの成功をクロスCPUの受入完了として扱わない。数値候補と試験前の基準は[W2数値試作](spec/numeric-prototype.md)を参照する。
 

@@ -226,6 +226,13 @@ try {
     $taskDiagnosticReport=Get-Content -LiteralPath (Join-Path $taskOutput 'diagnostics/report.json') -Raw | ConvertFrom-Json
     if ($taskDiagnosticReport.status -cne 'passed' -or ($Gpu -and $taskDiagnosticReport.gpuStatus -cne 'passed')) { throw 'W17-W20 diagnostics verification failed.' }
     $taskChecks.Add([ordered]@{name='w17-w20-diagnostics';passed=$true;observed=@{gpuStatus=$taskDiagnosticReport.gpuStatus;checks=@($taskDiagnosticReport.checks).Count;performanceStatus=$taskDiagnosticReport.performanceStatus}})
+    $taskReloadArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-reload.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'reload'),'-ShaderDirectory',(Join-Path $taskOutput 'w3/shaders/a'))
+    if ($UpdateLocks) {$taskReloadArguments += '-UpdateLocks'}
+    if ($Gpu) {$taskReloadArguments += '-Gpu'}
+    $null=Invoke-RecordedCommand 'reload-alpha' $taskPwsh $taskReloadArguments
+    $taskReloadReport=Get-Content -LiteralPath (Join-Path $taskOutput 'reload/report.json') -Raw | ConvertFrom-Json
+    if ($taskReloadReport.status -cne 'passed' -or ($Gpu -and $taskReloadReport.gpuStatus -cne 'passed')) {throw 'W21-W28 Reload Alpha verification failed.'}
+    $taskChecks.Add([ordered]@{name='w21-w28-reload-alpha';passed=$true;observed=@{gpuStatus=$taskReloadReport.gpuStatus;checks=@($taskReloadReport.checks).Count}})
     $taskFrozenTasks=Get-Content -LiteralPath $taskDevelopmentFixture -Raw | ConvertFrom-Json
     $taskOperationEvidence=@(
         @{id='scene-legal-fix-and-restore';commands=@('course');reports=@('course/report.json')},
@@ -282,7 +289,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 6; task = 'Windows-engine-foundation'
+        schemaVersion = 7; task = 'Windows-engine-foundation'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -300,7 +307,7 @@ try {
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
         gpuRequested = [bool]$Gpu
-        scope = 'Windows x64 W1-W20 functional startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository queries/context, structured telemetry, limited glTF cooking, separate diagnostic Runner, validated prefix checkpoints and replay diffs. GPU and hidden native UI only with -Gpu. Performance goals are reported separately. G2 actual LLM metrics, ARM64/mobile/other GPUs, manual usability and general physics remain unverified.'
+        scope = 'Windows x64 W1-W28 functional startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository queries/context, diagnostics, limited stable Host reload/migration, actual CoreCLR method/ALC updates and real CoreCLR/NativeAOT restart/restore branches. GPU and hidden native UI only with -Gpu. Performance goals are reported separately. G2 actual LLM metrics, ARM64/mobile/other GPUs, manual usability, general World Snapshot and general physics remain unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

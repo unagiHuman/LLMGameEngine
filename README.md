@@ -3,6 +3,7 @@
 独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
 W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理、製品Renderer/Reload、Mobile Hostは未実装。
 W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook、別Runnerの診断Console、Checkpoint/Replay差分を追加した。[実行証拠と残課題](plans/w12-w20-progress.md)を参照する。検索性能とlog負荷、G2の未測定指標は機能受入と分ける。
+W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible ALC、実CoreCLR/NativeAOT再起動、GPU Mesh/Texture/Shaderの交換・Fence回収を追加した。[進捗](plans/w21-w28-progress.md)と[使用範囲](spec/reload-alpha.md)を参照する。単一実行Threadを強制し、100cycle/両Runtimeを検証する。一般World Snapshotや他Targetの認証は後続。
 
 ## 参照入口
 
@@ -21,6 +22,9 @@ W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook
 - [W12〜W20の検索・診断Alphaの進捗](plans/w12-w20-progress.md)
 - [W12〜W20の試験前受入](spec/w12-w20-windows-acceptance.md)
 - [Repositoryと診断Alphaの使用範囲](spec/repository-diagnostics.md)
+- [W21〜W28 Reload Alphaの進捗](plans/w21-w28-progress.md)
+- [Reload Alphaの事前受入](spec/w21-w28-windows-acceptance.md)
+- [Reload Alphaの公開経路・使用範囲](spec/reload-alpha.md)
 - [Windows初期使用範囲とG0の未検証](adr/0004-windows-foundation-selection.md)
 - [数値候補の契約・試験基準](spec/numeric-prototype.md)
 - [数値候補の採否記録](adr/0002-w2-fixed-point-candidate.md)
@@ -45,6 +49,7 @@ pwsh -File .\eng\verify.ps1 -Gpu
 既存のシステムSDKやPATHは変更しない。
 `verify.ps1`はlocked restore、CoreCLR/NativeAOT起動、各3155数値検査とraw一致、Shader/Component再生成、CoreCLRメソッド更新、Scene/ECS/保存Transaction/Runtime編集、W11の固定入力3Dコース・合法変更・復元を確認する。`-Gpu`で実GPU三角形/Shader交換、Compute、実Win32操作とGameView画像・State、3D perspective/depth対照を検証する。GPU不在のCIではGPU/UI操作を省略し、未検証と記録する。
 W20までのRepository/Roslyn/Context/MCP、Telemetry、glTF cook、Checkpoint/Replay差分も全体検証へ含める。`-Gpu`では別Runnerの画像・Stateと実Kill後のConsole保持を確認する。検索p95とlog負荷を別欄で測定し、G2の未取得指標はnull理由を残す。
+W28までの限定Host Data/Undo/schema/method/ALC/実再起動も含む。`-Gpu`で各RuntimeのMesh/Texture/Shader各100交換、invalid候補と実compiler失敗の旧画像保持、Fence/資源ledger/Dispose0を測る。CoreCLR/AOT二つの実処理Buildを保存し、100再起動では事前Buildを交互に使う。
 NativeAOT用のWindows SDKは復元専用projectに分離し、EngineのRuntime依存に加えない。
 
 Shader compilerは公式Slang 2026.19をworkspaceへ取得しarchive SHA256を固定する。実binとarchiveのbyte一致もbuild時に確認する。システムのcompiler/PATHを変更しない。
@@ -87,11 +92,15 @@ W20の保存Source `bae20ca`も新規clone・両Runtime・実GPU・[CPU CI](http
 |`eng/verify-course.ps1` / `eng/open-course.ps1`|W11のheadless/実GPU/Win32受入と、検証済みBuildの可視起動|
 |`src/Engine.Repository` / `src/Engine.Repository.Indexer`|共通query APIと固定SDK CoreCLR Roslyn cooker、再構築可能なIndex|
 |`src/Engine.Diagnostics` / `src/Engine.Diagnostics.Runner`|Telemetry/glTF cook/FrameBundle/Replay/差分と別processのSimulation/GPU Host|
+|`src/Engine.Reload` / `src/Engine.Reload.CoreClr` / `src/Engine.Reload.Runner`|単一Thread所有のraw Host/Data/schema/Snapshot、固定Roslyn method/ALC、actual CoreCLR/AOT復元Runner|
+|`src/Engine.Reload.AssetProbe` / `src/Engine.Rendering.Vulkan/HotAssetRenderer.cs`|Mesh/Texture/Shaderの実交換・Fence回収・fullRGBAと種類別資源計測|
+|`eng/verify-reload.ps1` / `eng/verify-reload-restart.ps1`|凍結100cycle、同一PIDのmethod更新、actual別process/Build/Snapshot/branchの受入|
 |`eng/verify-repository.ps1` / `eng/verify-diagnostics.ps1` / `eng/open-diagnostics.ps1`|検索・診断の凍結受入と、検証済みBuildからの可視起動|
 |`assets/shaders/w3`|ソースから再現ビルドするW3 canary Shader|
 |`assets/shaders/w4`|StorageBuffer linear Compute canary|
 |`assets/shaders/w8`|Scene proxy描画のShader|
 |`assets/shaders/w11`|perspective/depth付き3D cube描画のShader|
+|`assets/shaders/w22`|固定XY/UV meshとsampled textureのHot Reload用Shader|
 |`eng/verify-w3.ps1`|主verifyから呼ぶW3検証、GPUは明示switch|
 |`eng/verify-foundation.ps1`|主verifyから呼ぶScene/ECS/CLI検証|
 |`eng/build-components.ps1` / `eng/verify-gameview.ps1`|Component再生成・境界入力、Win32/GPU/Runtime分離の検証|

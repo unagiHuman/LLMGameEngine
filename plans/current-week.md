@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W20までのWindows検索・診断Alphaを先行受入。Source `bae20ca`のfresh clone・両Runtime・実GPUとGitHub CPU CI成功。G2の未測定指標とlog負荷5%目標は未達。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W21〜W28のWindows Reload Alphaを実装・検証。両Runtime/実GPUの全体候補と単一Thread所有修正後の専用候補が成功。Source保存・fresh clone・hosted CPU CIの最終受入は確認中。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -31,7 +31,7 @@
 
 ## 次に進める作業
 
-ユーザーの「W20まで進めれるところまで」のWindows先行実装と受入を終えた。残務はG2の実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般Snapshotと他Target。次の拡張候補はW21のData Hot Reload。W21はまだ実行していない。旧1軸proxyと新3D course契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
+ユーザーの「W21〜W28まで進めてください」に従い[Reload Alpha](w21-w28-progress.md)を実装する。現在は保存Sourceのfresh clone/実GPU、hosted CPU CI、独立監査・証拠保存を進める。今回の範囲はW28まで。残務はG2の実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layoutと他Target。旧1軸proxy・3D course・新限定Reload Host契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

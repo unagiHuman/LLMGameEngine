@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w21-w28-windows-reload-alpha-v1",
+  "baselineSourceRevision": "bae20ca11bbaf8cc0b1c4b8ac85cb2bcbd45a07e",
+  "cycles": 100,
+  "assetUpdatesPerKind": 100,
+  "failureCycles": [25, 50, 75],
+  "numericContract": "q32.32-nearest-even-checked-v1",
+  "entityId": "22222222-2222-4222-8222-222222222222",
+  "componentId": "11111111-1111-4111-8111-111111111111",
+  "initialFields": [{"fieldId":1,"name":"position","raw":"0"},{"fieldId":2,"name":"step","raw":"0"},{"fieldId":3,"name":"legacy","raw":"7"}],
+  "inputRaw": "4294967296",
+  "oddStepRaw": "4294967296",
+  "evenStepRaw": "8589934592",
+  "oddCodeFactor": 1,
+  "evenCodeFactor": 3,
+  "expectedFinalPositionRaw": "1503238553600",
+  "migration": {"schemaVersion":2,"renameFieldId":1,"newName":"distance","removedFieldId":3,"addedFieldId":4,"defaultRaw":"9"},
+  "unloadTimeoutMilliseconds": 2000,
+  "goalsP95Milliseconds": {"data":200,"asset":2000,"code":5000,"restart":15000},
+  "scope":"100 CPU data/code cycles per runtime, 100 GPU exchanges for each of mesh/texture/shader; AOT uses two actually rebuilt versions and new processes, not dynamic code updates or 100 builds. Limited Host snapshot, not general ECS World snapshot."
+}

@@ -66,6 +66,9 @@ try {
     @{ name='scene.frag.spv'; source='assets/shaders/w8/scene.slang'; entry='fragmentMain'; stage='fragment' }
     @{ name='course.vert.spv'; source='assets/shaders/w11/boxes.slang'; entry='vertexMain'; stage='vertex' }
     @{ name='course.frag.spv'; source='assets/shaders/w11/boxes.slang'; entry='fragmentMain'; stage='fragment' }
+    @{ name='hotassets.vert.spv'; source='assets/shaders/w22/assets.slang'; entry='vertexMain'; stage='vertex' }
+    @{ name='hotassets-a.frag.spv'; source='assets/shaders/w22/assets.slang'; entry='fragmentMain'; stage='fragment' }
+    @{ name='hotassets-b.frag.spv'; source='assets/shaders/w22/replacement.slang'; entry='fragmentMain'; stage='fragment' }
         )) {
             $taskSource = Join-Path $taskRoot $taskShader.source
             $taskProduct = Join-Path (Join-Path $taskOutput $taskPass) $taskShader.name

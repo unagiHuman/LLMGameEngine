@@ -49,7 +49,9 @@ try {
         'src/Engine.Generators/bin', 'src/Engine.Generators/obj', 'src/Engine.DebugConsole/bin', 'src/Engine.DebugConsole/obj',
         'src/Engine.Course/bin', 'src/Engine.Course/obj',
         'src/Engine.Repository/bin', 'src/Engine.Repository/obj', 'src/Engine.Repository.Indexer/bin', 'src/Engine.Repository.Indexer/obj',
-        'src/Engine.Diagnostics/bin', 'src/Engine.Diagnostics/obj', 'src/Engine.Diagnostics.Runner/bin', 'src/Engine.Diagnostics.Runner/obj')) {
+        'src/Engine.Diagnostics/bin', 'src/Engine.Diagnostics/obj', 'src/Engine.Diagnostics.Runner/bin', 'src/Engine.Diagnostics.Runner/obj',
+        'src/Engine.Reload/bin', 'src/Engine.Reload/obj', 'src/Engine.Reload.CoreClr/bin', 'src/Engine.Reload.CoreClr/obj',
+        'src/Engine.Reload.Runner/bin', 'src/Engine.Reload.Runner/obj', 'src/Engine.Reload.AssetProbe/bin', 'src/Engine.Reload.AssetProbe/obj')) {
         if (Test-Path -LiteralPath (Join-Path $taskCloneRoot $taskForbiddenPath)) {
             $taskGeneratedStateCarriedOver = $true
             throw ('Generated state was carried into the new clone: ' + $taskForbiddenPath)

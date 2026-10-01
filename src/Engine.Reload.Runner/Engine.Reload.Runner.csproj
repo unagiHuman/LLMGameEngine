@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <ReloadCodeFactor Condition="'$(ReloadCodeFactor)' == ''">1</ReloadCodeFactor>
+    <DefineConstants Condition="'$(ReloadCodeFactor)' == '3'">$(DefineConstants);RELOAD_FACTOR_THREE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Engine.Reload/Engine.Reload.csproj" /></ItemGroup>
+  <Target Name="RejectUnknownReloadFactor" BeforeTargets="PrepareForBuild"><Error Condition="'$(ReloadCodeFactor)' != '1' and '$(ReloadCodeFactor)' != '3'" Text="ReloadCodeFactor must be 1 or 3." /></Target>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib') or !Exists('$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib')" Text="Restore eng/WindowsSdk/WindowsSdk.csproj before NativeAOT publish." /></Target>
+</Project>

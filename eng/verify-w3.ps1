@@ -67,7 +67,8 @@ try {
         @($taskShaderReport.products | Where-Object stage -eq 'compute').Count -eq 2 -and
         @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/scene\.(vert|frag)\.spv$' }).Count -eq 4 -and
         @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/course\.(vert|frag)\.spv$' }).Count -eq 4 -and
-        @($taskShaderReport.products).Count -eq 16) @{
+        @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/hotassets(\.vert|-[ab]\.frag)\.spv$' }).Count -eq 6 -and
+        @($taskShaderReport.products).Count -eq 22) @{
         compilerVersion=$taskShaderReport.compilerVersion; archiveSha256=$taskShaderReport.archiveSha256; productCount=@($taskShaderReport.products).Count
     }
     Restore-W3Project 'reload-restore' $taskReloadProject
