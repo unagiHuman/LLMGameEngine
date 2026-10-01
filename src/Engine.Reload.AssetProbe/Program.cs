@@ -117,7 +117,7 @@ internal static class Program
     private static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static AssetBuildFile[] BuildFiles()
     {
-        string[] names=RuntimeFeature.IsDynamicCodeSupported?["Engine.Reload.AssetProbe.dll","Engine.Rendering.Vulkan.dll","Silk.NET.Core.dll","Silk.NET.Vulkan.dll"]:["Engine.Reload.AssetProbe.exe"];
+        string[] names=RuntimeFeature.IsDynamicCodeSupported?["Engine.Reload.AssetProbe.dll","Engine.Rendering.dll","Engine.Rendering.Vulkan.dll","Silk.NET.Core.dll","Silk.NET.Vulkan.dll"]:["Engine.Reload.AssetProbe.exe"];
         return names.OrderBy(name=>name,StringComparer.Ordinal).Select(name=>new AssetBuildFile(name,Hash(Read(Path.Combine(AppContext.BaseDirectory,name),64*1024*1024)))).ToArray();
     }
     private static AssetCompileFailure CompileFailure(string compiler,string source,string output,int cycle,string compilerHash,string sourceHash)

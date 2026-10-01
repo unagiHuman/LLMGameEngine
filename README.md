@@ -1,9 +1,10 @@
 # C# LLM-first Game Engine
 
 独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
-W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理、製品Renderer/Reload、Mobile Hostは未実装。
+W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理とMobile Hostは未実装。
 W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook、別Runnerの診断Console、Checkpoint/Replay差分を追加した。[実行証拠と残課題](plans/w12-w20-progress.md)を参照する。検索性能とlog負荷、G2の未測定指標は機能受入と分ける。
 W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible ALC、実CoreCLR/NativeAOT再起動、GPU Mesh/Texture/Shaderの交換・Fence回収を追加した。Source `4f2dfd4`のfresh clone両Runtime/実GPU・同SourceのGitHub CPU CIで100cycle受入、独立監査と証拠ZIP保存を確認した。[進捗と残課題](plans/w21-w28-progress.md)と[使用範囲](spec/reload-alpha.md)を参照する。単一実行Threadの限定Reload Alphaで、一般World Snapshot・可視操作・他Targetの認証は後続。
+P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、Asset cache、Input/UI/audio、Scene/Prefab/保存移行、固定Stateの公開APIテンプレート、画像比較候補、Inspectorを追加した。独立した小型ゲームGravity Gateは、新しい1球対floor/static AABBのQ32.32物理を使う。[進捗・起動・検証範囲](plans/p6-progress.md)を参照する。W29〜W64の汎用Physics/G5、Metal/Mobile/XR/G6、全Target G7は未認証。
 
 ## 参照入口
 
@@ -25,6 +26,8 @@ W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible
 - [W21〜W28 Reload Alphaの進捗](plans/w21-w28-progress.md)
 - [Reload Alphaの事前受入](spec/w21-w28-windows-acceptance.md)
 - [Reload Alphaの公開経路・使用範囲](spec/reload-alpha.md)
+- [P6の制作基盤・Gravity Gate・実行証拠](plans/p6-progress.md)
+- [P6の事前受入](spec/p6-windows-acceptance.md)
 - [Windows初期使用範囲とG0の未検証](adr/0004-windows-foundation-selection.md)
 - [数値候補の契約・試験基準](spec/numeric-prototype.md)
 - [数値候補の採否記録](adr/0002-w2-fixed-point-candidate.md)
@@ -50,6 +53,7 @@ pwsh -File .\eng\verify.ps1 -Gpu
 `verify.ps1`はlocked restore、CoreCLR/NativeAOT起動、各3155数値検査とraw一致、Shader/Component再生成、CoreCLRメソッド更新、Scene/ECS/保存Transaction/Runtime編集、W11の固定入力3Dコース・合法変更・復元を確認する。`-Gpu`で実GPU三角形/Shader交換、Compute、実Win32操作とGameView画像・State、3D perspective/depth対照を検証する。GPU不在のCIではGPU/UI操作を省略し、未検証と記録する。
 W20までのRepository/Roslyn/Context/MCP、Telemetry、glTF cook、Checkpoint/Replay差分も全体検証へ含める。`-Gpu`では別Runnerの画像・Stateと実Kill後のConsole保持を確認する。検索p95とlog負荷を別欄で測定し、G2の未取得指標はnull理由を残す。
 W28までの限定Host Data/Undo/schema/method/ALC/実再起動も含む。`-Gpu`で各RuntimeのMesh/Texture/Shader各100交換、invalid候補と実compiler失敗の旧画像保持、Fence/資源ledger/Dispose0を測る。CoreCLR/AOT二つの実処理Buildを保存し、100再起動では事前Buildを交互に使う。
+P6の両Runtime CPU/新プロセス保存復元・v1移行・別game生成/Build・NativeAOT配布版起動も含む。`-Gpu`はP6の実Vulkan Color/Depth/ObjectId/PNG・影・skin・instancing・32性能sample、Win32ゲームUI/PCM/Inspector、live保存の別PID復元、配布版の既定Shader起動を追加する。比較はcandidateのまま行い、承認baselineの更新は行わない。
 NativeAOT用のWindows SDKは復元専用projectに分離し、EngineのRuntime依存に加えない。
 
 Shader compilerは公式Slang 2026.19をworkspaceへ取得しarchive SHA256を固定する。実binとarchiveのbyte一致もbuild時に確認する。システムのcompiler/PATHを変更しない。
@@ -95,6 +99,10 @@ W20の保存Source `bae20ca`も新規clone・両Runtime・実GPU・[CPU CI](http
 |`src/Engine.Reload` / `src/Engine.Reload.CoreClr` / `src/Engine.Reload.Runner`|単一Thread所有のraw Host/Data/schema/Snapshot、固定Roslyn method/ALC、actual CoreCLR/AOT復元Runner|
 |`src/Engine.Reload.AssetProbe` / `src/Engine.Rendering.Vulkan/HotAssetRenderer.cs`|Mesh/Texture/Shaderの実交換・Fence回収・fullRGBAと種類別資源計測|
 |`eng/verify-reload.ps1` / `eng/verify-reload-restart.ps1`|凍結100cycle、同一PIDのmethod更新、actual別process/Build/Snapshot/branchの受入|
+|`src/Engine.Rendering` / `src/Engine.Rendering.Vulkan/Forward*`|公開Graph/PBR/CPU skin/extraction/VisualBaselineと別Vulkan forward backend|
+|`src/Engine.Gameplay` / `src/Engine.Gameplay.Windows`|1sphere固定物理・Scene/Prefab・Input/Save/cacheとWin32/XInput/touch/waveOut adapter|
+|`src/Samples.GravityGate` / `assets/templates/gravity-gate`|公開APIだけを使う小型パズルと静的登録・固定State schemaのSDKテンプレート|
+|`eng/verify-p6.ps1` / `eng/pack-p6-game.ps1`|P6単独受入とNativeAOT Windows配布候補の作成|
 |`eng/verify-repository.ps1` / `eng/verify-diagnostics.ps1` / `eng/open-diagnostics.ps1`|検索・診断の凍結受入と、検証済みBuildからの可視起動|
 |`assets/shaders/w3`|ソースから再現ビルドするW3 canary Shader|
 |`assets/shaders/w4`|StorageBuffer linear Compute canary|

@@ -233,6 +233,13 @@ try {
     $taskReloadReport=Get-Content -LiteralPath (Join-Path $taskOutput 'reload/report.json') -Raw | ConvertFrom-Json
     if ($taskReloadReport.status -cne 'passed' -or ($Gpu -and $taskReloadReport.gpuStatus -cne 'passed')) {throw 'W21-W28 Reload Alpha verification failed.'}
     $taskChecks.Add([ordered]@{name='w21-w28-reload-alpha';passed=$true;observed=@{gpuStatus=$taskReloadReport.gpuStatus;checks=@($taskReloadReport.checks).Count}})
+    $taskP6Arguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-p6.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'p6'))
+    if ($UpdateLocks) {$taskP6Arguments += '-UpdateLocks'}
+    if ($Gpu) {$taskP6Arguments += '-Gpu'}
+    $null=Invoke-RecordedCommand 'p6-production-foundation' $taskPwsh $taskP6Arguments
+    $taskP6Report=Get-Content -LiteralPath (Join-Path $taskOutput 'p6/report.json') -Raw | ConvertFrom-Json
+    if ($taskP6Report.status -cne 'passed' -or ($Gpu -and $taskP6Report.gpuStatus -cne 'passed')) {throw 'P6 Windows production-foundation verification failed.'}
+    $taskChecks.Add([ordered]@{name='p6-windows-production-foundation';passed=$true;observed=@{gpuStatus=$taskP6Report.gpuStatus;checks=@($taskP6Report.checks).Count;gameStatus=$taskP6Report.gameStatus;performanceStatus=$taskP6Report.performanceStatus}})
     $taskFrozenTasks=Get-Content -LiteralPath $taskDevelopmentFixture -Raw | ConvertFrom-Json
     $taskOperationEvidence=@(
         @{id='scene-legal-fix-and-restore';commands=@('course');reports=@('course/report.json')},
@@ -289,7 +296,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 7; task = 'Windows-engine-foundation'
+        schemaVersion = 8; task = 'Windows-engine-foundation'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -307,7 +314,7 @@ try {
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
         gpuRequested = [bool]$Gpu
-        scope = 'Windows x64 W1-W28 functional startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository queries/context, diagnostics, limited stable Host reload/migration, actual CoreCLR method/ALC updates and real CoreCLR/NativeAOT restart/restore branches. GPU and hidden native UI only with -Gpu. Performance goals are reported separately. G2 actual LLM metrics, ARM64/mobile/other GPUs, manual usability, general World Snapshot and general physics remain unverified.'
+        scope = 'Windows x64 W1-W28 plus P6 production foundation: startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository/diagnostics, limited reload and real restart/restore, new forward Graph/PBR/shadow/skin/instancing/Color-Depth-ObjectId, limited sphere gameplay/input/save/content/SDK/template. GPU, hidden native UI and audio adapter only with -Gpu. Performance goals are reported separately. W29-W64 general Physics/G5 and other Hosts/G6, all-target G7, G2 actual LLM metrics, ARM64/mobile/other GPUs and human usability remain unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

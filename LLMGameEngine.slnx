@@ -21,4 +21,11 @@
   <Project Path="src/Engine.Reload.CoreClr/Engine.Reload.CoreClr.csproj" />
   <Project Path="src/Engine.Reload.Runner/Engine.Reload.Runner.csproj" />
   <Project Path="src/Engine.Reload.AssetProbe/Engine.Reload.AssetProbe.csproj" />
+  <Project Path="src/Engine.Rendering/Engine.Rendering.csproj" />
+  <Project Path="src/Engine.Rendering.ForwardProbe/Engine.Rendering.ForwardProbe.csproj" />
+  <Project Path="src/Engine.Gameplay/Engine.Gameplay.csproj" />
+  <Project Path="src/Engine.Gameplay.Windows/Engine.Gameplay.Windows.csproj" />
+  <Project Path="src/Engine.Gameplay.Probe/Engine.Gameplay.Probe.csproj" />
+  <Project Path="src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj" />
+  <Project Path="src/Samples.GravityGate/Samples.GravityGate.csproj" />
 </Solution>

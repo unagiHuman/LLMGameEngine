@@ -3,6 +3,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Engine.Rendering/Engine.Rendering.csproj" />
     <PackageReference Include="Silk.NET.Vulkan" Version="[2.23.0]" />
   </ItemGroup>
 </Project>

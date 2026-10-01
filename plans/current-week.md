@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W21〜W28のWindows x64限定Reload Alpha／G4先行受入を確認。Source `4f2dfd4`のfresh clone両Runtime/実GPU、同Sourceのhosted CPU CI成功。独立84,979検査と別保存物43,571検査が成功し、全証拠ZIPの展開SHA/size照合も完了。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: ユーザー依頼でP6 W65〜W76のWindows制作基盤へ着手。[P6進捗](p6-progress.md)・[事前受入](../spec/p6-windows-acceptance.md)を参照。W29〜64の汎用Physics/G5・他Host/G6は未達として残す。直前のW21〜W28はSource `4f2dfd4`のfresh clone両Runtime/実GPU、hosted CPU CI、独立84,979検査・保存物43,571検査・全ZIP照合を確認済み。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|

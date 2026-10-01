@@ -1,0 +1,96 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Engine.Rendering;
+
+[StructLayout(LayoutKind.Sequential)]
+public struct ForwardVertex
+{
+    public Vector3 Position;public Vector3 Normal;public Vector2 Uv;
+    public ForwardVertex(Vector3 position,Vector3 normal,Vector2 uv){Position=position;Normal=normal;Uv=uv;}
+}
+public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indices,string AssetSha256,string SourceSymbol)
+{
+    public void Validate()
+    {
+        if(string.IsNullOrEmpty(Id)||Vertices is not {Length:>=3 and <=65536}||Indices is not {Length:>=3 and <=196608}||Indices.Length%3!=0)throw new RenderContractException("MESH_SHAPE");
+        foreach(var vertex in Vertices)if(!RenderMath.Finite(vertex.Position)||!RenderMath.Finite(vertex.Normal)||!float.IsFinite(vertex.Normal.LengthSquared())||vertex.Normal.LengthSquared()<1e-8f||!float.IsFinite(vertex.Uv.X)||!float.IsFinite(vertex.Uv.Y))throw new RenderContractException("MESH_NONFINITE");
+        foreach(uint index in Indices)if(index>=Vertices.Length)throw new RenderContractException("MESH_INDEX");
+        if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
+    }
+}
+/// <summary>Opaque metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear.</summary>
+public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
+{
+    public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
+    public void Validate()
+    {
+        if(string.IsNullOrEmpty(Id)||!RenderMath.Finite(BaseColorLinear)||!float.IsFinite(Metallic)||!float.IsFinite(Roughness))throw new RenderContractException("MATERIAL_NONFINITE");
+        if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||BaseColorLinear.W!=1||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
+        if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
+    }
+}
+public sealed record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId);
+public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 ViewDirection,bool Orthographic,
+    Matrix4x4 LightViewProjection,Vector3 DirectionToLight,Vector3 LightColor,float LightIntensity,float Ambient,float Exposure)
+{
+    public static ForwardCamera Patch {get;}=new(Matrix4x4.Identity,new(0,0,4),Vector3.UnitZ,true,Matrix4x4.Identity,Vector3.UnitZ,Vector3.One,1,0,1);
+    public static ForwardCamera Game {get;}
+        =Create(new(8,7,10),new(0,1,0),new(5,9,4),Vector3.Zero);
+    public static ForwardCamera Create(Vector3 eye,Vector3 target,Vector3 lightEye,Vector3 lightTarget)
+    {
+        var projection=Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI/4,1,.1f,100);projection.M22=-projection.M22;
+        var lightProjection=Matrix4x4.CreateOrthographic(12,12,.1f,30);lightProjection.M22=-lightProjection.M22;
+        return new(Matrix4x4.CreateLookAt(eye,target,Vector3.UnitY)*projection,eye,Vector3.Normalize(eye-target),false,
+            Matrix4x4.CreateLookAt(lightEye,lightTarget,Vector3.UnitY)*lightProjection,Vector3.Normalize(lightEye-lightTarget),Vector3.One,2,.08f,1);
+    }
+    public void Validate()
+    {
+        if(!RenderMath.Finite(ViewProjection)||!RenderMath.Finite(LightViewProjection)||!RenderMath.Finite(Eye)||!RenderMath.Finite(ViewDirection)||!RenderMath.Finite(DirectionToLight)||!RenderMath.Finite(LightColor)||!float.IsFinite(ViewDirection.LengthSquared())||!float.IsFinite(DirectionToLight.LengthSquared())||ViewDirection.LengthSquared()<1e-8||DirectionToLight.LengthSquared()<1e-8||LightColor.X is <0 or >10000||LightColor.Y is <0 or >10000||LightColor.Z is <0 or >10000||!float.IsFinite(LightIntensity)||LightIntensity is <0 or >10000||!float.IsFinite(Ambient)||Ambient is <0 or >10000||!float.IsFinite(Exposure)||Exposure is <=0 or >10000)throw new RenderContractException("CAMERA_LIGHT_INVALID");
+    }
+}
+public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materials,ForwardInstance[] Instances,ForwardCamera Camera)
+{
+    public void Validate()
+    {
+        if(Meshes is not {Length:>=1 and <=128}||Materials is not {Length:>=1 and <=128}||Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
+        if(Camera is null||Meshes.Any(m=>m is null)||Materials.Any(m=>m is null)||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
+        foreach(var mesh in Meshes)mesh.Validate();foreach(var material in Materials)material.Validate();Camera.Validate();
+        if(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length)throw new RenderContractException("ASSET_DUPLICATE_ID");
+        var ids=new HashSet<uint>();foreach(var instance in Instances)
+        {
+            if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
+            var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE");
+            foreach(var vertex in Meshes[instance.MeshIndex].Vertices){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}
+        }
+    }
+}
+public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 ColorLinear);
+public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
+public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui);
+public sealed record ForwardPassTiming(string PassId,double CpuRecordMilliseconds,double? GpuMilliseconds,string? GpuUnavailableReason);
+public sealed record ForwardObjectProvenance(uint ObjectId,string SourceEntityId,string MeshId,string MaterialId,string MeshAssetSha256,string MaterialAssetSha256,string SourceSymbol);
+public sealed record ForwardNativeResources(long Created,long Destroyed,long Live,long AllocationBytes,long PeakAllocationBytes,long SubmittedSerial,long CompletedSerial,bool Poisoned,string? PoisonReason);
+public sealed record ForwardBarrierExecution(GraphBarrier Plan,ulong ImageHandle,ulong BufferHandle,uint SourceStage,uint DestinationStage,uint SourceAccess,uint DestinationAccess,string Execution);
+public sealed record ForwardSubmission(long Serial,ulong FenceHandle,int WaitResult,bool Completed);
+public sealed record ForwardGpuTimestamp(string PassId,ulong QueryPoolHandle,uint StartQuery,uint EndQuery,ulong? StartTicks,ulong? EndTicks,float PeriodNanoseconds,uint ValidBits,int? QueryResult);
+public sealed record ForwardAssetNativeBinding(string AssetId,string Kind,string ContentSha256,ulong PrimaryHandle,ulong SecondaryHandle,ulong DescriptorPoolHandle,ulong DescriptorSetHandle,ulong LogicalBytes);
+public sealed record ForwardFrameCapture(int Width,int Height,byte[] ColorRgba,float[] Depth,uint[] ObjectIds,float[] ShadowDepth,string DepthFormat,
+    ForwardBinding Binding,string Profile,CompiledRenderGraph Graph,ForwardPassTiming[] PassTimings,ForwardObjectProvenance[] Objects,int VisibleCount,int CulledCount,int DrawCalls,int InstanceDrawCalls,ForwardNativeResources Resources,
+    string Origin,string Scope)
+{
+    public ForwardBarrierExecution[] ExecutedBarriers{get;init;}=[];
+    public ForwardSubmission[] Submissions{get;init;}=[];
+    public ForwardAssetNativeBinding[] NativeBindings{get;init;}=[];
+    public ForwardGpuTimestamp[] GpuTimestamps{get;init;}=[];
+}
+public sealed class RenderContractException(string code):Exception(code){public string Code{get;}=code;}
+public static class RenderMath
+{
+    public static bool Hash(string value)=>value is {Length:64}&&value.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    public static bool Finite(Vector3 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z);
+    public static bool Finite(Vector4 v)=>float.IsFinite(v.X)&&float.IsFinite(v.Y)&&float.IsFinite(v.Z)&&float.IsFinite(v.W);
+    public static bool Finite(Matrix4x4 m)=>Finite(new Vector4(m.M11,m.M12,m.M13,m.M14))&&Finite(new Vector4(m.M21,m.M22,m.M23,m.M24))&&Finite(new Vector4(m.M31,m.M32,m.M33,m.M34))&&Finite(new Vector4(m.M41,m.M42,m.M43,m.M44));
+    public static float DecodeSrgb(float s)=>s<=.04045f?s/12.92f:MathF.Pow((s+.055f)/1.055f,2.4f);
+    public static float EncodeSrgb(float l)=>l<=.0031308f?l*12.92f:1.055f*MathF.Pow(l,1/2.4f)-.055f;
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion":1,
+  "game":{
+    "camera":{"eye":[8,7,10],"target":[0,1,0],"up":[0,1,0],"projection":"perspective","fovRadians":0.7853981633974483,"near":0.1,"far":100,"flipM22":true},
+    "light":{"eye":[5,9,4],"target":[0,0,0],"up":[0,1,0],"projection":"orthographic","width":12,"height":12,"near":0.1,"far":30,"flipM22":true,"intensity":2,"ambient":0.08},
+    "exposure":1
+  },
+  "shadow":{
+    "camera":{"eye":[0,8,0],"target":[0,0,0],"up":[0,0,-1],"projection":"orthographic","width":8,"height":8,"near":0.1,"far":30,"flipM22":true},
+    "light":{"eye":[3,6,2],"target":[0,0,0],"up":[0,1,0],"projection":"orthographic","width":10,"height":10,"near":0.1,"far":30,"flipM22":true,"intensity":3,"ambient":0.08},
+    "ground":{"id":201,"min":[-3,0,-3],"max":[3,0,3],"normal":[0,1,0],"linearBaseColor":[0.6,0.6,0.6,1],"metallic":0,"roughness":1},
+    "cube":{"id":202,"center":[0,0.75,0],"half":[0.5,0.75,0.5],"linearBaseColor":[0.8,0.2,0.1,1],"metallic":0,"roughness":1},
+    "occludedRegion":{"worldCenter":[-0.9,0,-0.65],"pixelKernel":3,"objectId":201},
+    "unoccludedRegion":{"worldCenter":[1.75,0,1.5],"pixelKernel":3,"objectId":201},
+    "shadowDepthBias":0.001,"exposure":1,
+    "desktop":{"shadowSize":512,"pcfKernel":3},"mobilePreview":{"shadowSize":128,"pcfKernel":1,"target":"Windows preview only"}
+  },
+  "occlusion":{"viewProjection":"identity","frontClipZ":0.25,"frontId":101,"backClipZ":0.5,"backId":102,"quadClipXY":[-0.5,0.5],"compare":"less","drawOrders":[[101,102],[102,101]],"centerExpectedDepth":0.25,"centerExpectedId":101}
+}

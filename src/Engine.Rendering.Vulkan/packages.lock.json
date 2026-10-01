@@ -41,6 +41,9 @@
           "Microsoft.DotNet.PlatformAbstractions": "3.1.6",
           "Microsoft.Extensions.DependencyModel": "9.0.9"
         }
+      },
+      "engine.rendering": {
+        "type": "Project"
       }
     },
     "net10.0/win-x64": {

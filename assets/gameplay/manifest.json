@@ -1,0 +1,1 @@
+{"schemaVersion":1,"game":"Gravity Gate","physics":"gravity-gate-one-sphere-static-aabb-q32.32-v1","prefab":"gravity-gate-prefab.json","material":"gravity-gate-material.gltf","audio":"sound-cues.json","scope":"One dynamic sphere/static boxes; Windows Vulkan and PCM16 waveOut; general G5/G6 and other targets remain unvalidated."}

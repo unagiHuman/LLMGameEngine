@@ -1,0 +1,76 @@
+namespace Engine.Rendering;
+
+public sealed record GraphResource(string Id,string Kind,string Format,bool Imported,string? ReleaseAfterPass)
+{public string InitialAccess{get;init;}="undefined";}
+public sealed record GraphAccess(string ResourceId,string Access);
+public sealed record GraphPass(string Id,string Label,GraphAccess[] Accesses,string[] After,string SourceSymbol,string ShaderSha256);
+public sealed record RenderGraphDefinition(GraphResource[] Resources,GraphPass[] Passes);
+public sealed record GraphBarrier(string BeforePass,string ResourceId,string PreviousAccess,string NextAccess,string OldLayout,string NewLayout,string SourceStage,string DestinationStage,string SourceMask,string DestinationMask);
+public sealed record GraphLifetime(string ResourceId,int FirstPass,int LastPass,string? LastWriter);
+public sealed record CompiledRenderGraph(GraphResource[] Resources,GraphPass[] Passes,GraphBarrier[] Barriers,GraphLifetime[] Lifetimes,string Scope);
+
+public static class RenderGraphCompiler
+{
+    private static readonly HashSet<string> Reads=["sampled-read","transfer-read","host-read"];
+    private static readonly HashSet<string> Writes=["depth-write","color-write","transfer-write"];
+    public static CompiledRenderGraph Compile(RenderGraphDefinition definition)
+    {
+        if(definition.Resources is not {Length:>=1 and <=64}||definition.Passes is not {Length:>=1 and <=32})throw new RenderContractException("GRAPH_BOUNDS");
+        var resources=new Dictionary<string,GraphResource>(StringComparer.Ordinal);foreach(var resource in definition.Resources)
+        {
+            if(string.IsNullOrEmpty(resource.Id)||!resources.TryAdd(resource.Id,resource))throw new RenderContractException("GRAPH_RESOURCE_ID");
+            if(resource.Kind switch{"color"=>resource.Format is not("RGBA8_UNORM" or "R32_UINT"),"depth"=>resource.Format is not("D32_SFLOAT" or "D16_UNORM"),"buffer"=>resource.Format!="packed",_=>true})throw new RenderContractException("GRAPH_RESOURCE_FORMAT");
+            if(resource.Imported?(resource.InitialAccess=="undefined"||!ValidAccess(resource,resource.InitialAccess)):resource.InitialAccess!="undefined")throw new RenderContractException("GRAPH_IMPORT_INITIAL_ACCESS");
+        }
+        var passes=new Dictionary<string,GraphPass>(StringComparer.Ordinal);foreach(var pass in definition.Passes)if(string.IsNullOrEmpty(pass.Id)||!passes.TryAdd(pass.Id,pass))throw new RenderContractException("GRAPH_PASS_ID");
+        var writers=new Dictionary<string,string>(StringComparer.Ordinal);var dependencies=new Dictionary<string,HashSet<string>>(StringComparer.Ordinal);
+        foreach(var pass in definition.Passes)
+        {
+            var after=new HashSet<string>(pass.After,StringComparer.Ordinal);if(after.Any(id=>!passes.ContainsKey(id)))throw new RenderContractException("GRAPH_UNDEFINED_PASS");dependencies.Add(pass.Id,after);
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var access in pass.Accesses)
+            {
+                if(!resources.TryGetValue(access.ResourceId,out var resource))throw new RenderContractException("GRAPH_UNDEFINED_RESOURCE");
+                if(!seen.Add(access.ResourceId))throw new RenderContractException("GRAPH_FEEDBACK_UNSUPPORTED");
+                if(!ValidAccess(resource,access.Access))throw new RenderContractException("GRAPH_ACCESS_MISMATCH");
+                if(Writes.Contains(access.Access)&&!writers.TryAdd(access.ResourceId,pass.Id))throw new RenderContractException("GRAPH_DUPLICATE_WRITER");
+            }
+        }
+        foreach(var pass in definition.Passes)foreach(var access in pass.Accesses)if(Reads.Contains(access.Access)&&writers.TryGetValue(access.ResourceId,out string? writer)&&writer!=pass.Id)dependencies[pass.Id].Add(writer);
+        var ordered=new List<GraphPass>();var done=new HashSet<string>(StringComparer.Ordinal);
+        while(ordered.Count<passes.Count)
+        {
+            var next=definition.Passes.FirstOrDefault(pass=>!done.Contains(pass.Id)&&dependencies[pass.Id].All(done.Contains));if(next is null)throw new RenderContractException("GRAPH_CYCLE");ordered.Add(next);done.Add(next.Id);
+        }
+        var declared=definition.Passes.Select((pass,index)=>(pass.Id,index)).ToDictionary(pair=>pair.Id,pair=>pair.index,StringComparer.Ordinal);
+        foreach(var pass in definition.Passes)foreach(var access in pass.Accesses)if(Reads.Contains(access.Access)&&!resources[access.ResourceId].Imported&&(!writers.TryGetValue(access.ResourceId,out string? writer)||declared[writer]>declared[pass.Id]))throw new RenderContractException("GRAPH_READ_BEFORE_WRITE");
+        var barriers=new List<GraphBarrier>();var lifetimes=new List<GraphLifetime>();var last=new Dictionary<string,string>(StringComparer.Ordinal);
+        var actual=ordered.Select((pass,index)=>(pass.Id,index)).ToDictionary(pair=>pair.Id,pair=>pair.index,StringComparer.Ordinal);
+        for(int index=0;index<ordered.Count;index++)foreach(var access in ordered[index].Accesses)
+        {
+            GraphResource resource=resources[access.ResourceId];if(resource.ReleaseAfterPass is not null&&(!actual.TryGetValue(resource.ReleaseAfterPass,out int released)||index>released))throw new RenderContractException("GRAPH_USE_AFTER_RELEASE");
+            string before=last.GetValueOrDefault(access.ResourceId,resource.InitialAccess);
+            if(before!=access.Access){var prior=Map(before,resource.Kind);var next=Map(access.Access,resource.Kind);barriers.Add(new(ordered[index].Id,resource.Id,before,access.Access,prior.Layout,next.Layout,prior.Stage,next.Stage,prior.Mask,next.Mask));}
+            last[access.ResourceId]=access.Access;
+        }
+        foreach(var resource in definition.Resources)
+        {
+            int first=ordered.FindIndex(pass=>pass.Accesses.Any(access=>access.ResourceId==resource.Id)),final=ordered.FindLastIndex(pass=>pass.Accesses.Any(access=>access.ResourceId==resource.Id));lifetimes.Add(new(resource.Id,first,final,writers.GetValueOrDefault(resource.Id)));
+        }
+        return new(definition.Resources,ordered.ToArray(),barriers.ToArray(),lifetimes.ToArray(),"Single graphics queue / synchronous frame; public explicit resource access/lifetime plan, no aliasing or async compute.");
+    }
+    private static (string Layout,string Stage,string Mask) Map(string access,string kind)=>access switch
+    {
+        "depth-write"=>("depth-attachment","early-late-fragment-tests","depth-write"),"color-write"=>("color-attachment","color-output","color-write"),
+        "sampled-read"=>(kind=="depth"?"depth-read-only":"shader-read-only","fragment","shader-read"),"transfer-read"=>("transfer-source","transfer","transfer-read"),
+        "transfer-write"=>(kind=="buffer"?"buffer":"transfer-destination","transfer","transfer-write"),"host-read"=>("buffer","host","host-read"),_=>(kind=="buffer"?"buffer":"undefined","top","none")
+    };
+    private static bool ValidAccess(GraphResource resource,string access)=>access switch
+    {"depth-write"=>resource.Kind=="depth","color-write"=>resource.Kind=="color","host-read"=>resource.Kind=="buffer","sampled-read"=>resource.Kind is "color" or "depth","transfer-read" or "transfer-write"=>true,_=>false};
+    public static CompiledRenderGraph Forward(string shadowShader,string forwardShader)=>Compile(new(
+        [new("shadow","depth","D32_SFLOAT",false,null),new("color","color","RGBA8_UNORM",false,null),new("depth","depth","D32_SFLOAT",false,null),new("objectId","color","R32_UINT",false,null),new("readback","buffer","packed",false,null)],
+        [new("shadow-pass","Directional shadow depth",[new("shadow","depth-write")],[],"ForwardRenderer.RecordShadow",shadowShader),
+         new("forward-pass","GGX forward / instances / UI",[new("shadow","sampled-read"),new("color","color-write"),new("depth","depth-write"),new("objectId","color-write")],["shadow-pass"],"ForwardRenderer.RecordForward",forwardShader),
+         new("readback-pass","Color / Depth / ObjectId / Shadow copy",[new("color","transfer-read"),new("depth","transfer-read"),new("objectId","transfer-read"),new("shadow","transfer-read"),new("readback","transfer-write")],["forward-pass"],"ForwardRenderer.RecordReadback",""),
+         new("host-pass","Fence / host readback",[new("readback","host-read")],["readback-pass"],"ForwardRenderer.Capture","")]));
+}

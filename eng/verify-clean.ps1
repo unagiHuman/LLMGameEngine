@@ -51,7 +51,11 @@ try {
         'src/Engine.Repository/bin', 'src/Engine.Repository/obj', 'src/Engine.Repository.Indexer/bin', 'src/Engine.Repository.Indexer/obj',
         'src/Engine.Diagnostics/bin', 'src/Engine.Diagnostics/obj', 'src/Engine.Diagnostics.Runner/bin', 'src/Engine.Diagnostics.Runner/obj',
         'src/Engine.Reload/bin', 'src/Engine.Reload/obj', 'src/Engine.Reload.CoreClr/bin', 'src/Engine.Reload.CoreClr/obj',
-        'src/Engine.Reload.Runner/bin', 'src/Engine.Reload.Runner/obj', 'src/Engine.Reload.AssetProbe/bin', 'src/Engine.Reload.AssetProbe/obj')) {
+        'src/Engine.Reload.Runner/bin', 'src/Engine.Reload.Runner/obj', 'src/Engine.Reload.AssetProbe/bin', 'src/Engine.Reload.AssetProbe/obj',
+        'src/Engine.Rendering/bin', 'src/Engine.Rendering/obj', 'src/Engine.Rendering.ForwardProbe/bin', 'src/Engine.Rendering.ForwardProbe/obj',
+        'src/Engine.Gameplay/bin', 'src/Engine.Gameplay/obj', 'src/Engine.Gameplay.Windows/bin', 'src/Engine.Gameplay.Windows/obj',
+        'src/Engine.Gameplay.Probe/bin', 'src/Engine.Gameplay.Probe/obj', 'src/Engine.Gameplay.SdkGenerator/bin', 'src/Engine.Gameplay.SdkGenerator/obj',
+        'src/Samples.GravityGate/bin', 'src/Samples.GravityGate/obj')) {
         if (Test-Path -LiteralPath (Join-Path $taskCloneRoot $taskForbiddenPath)) {
             $taskGeneratedStateCarriedOver = $true
             throw ('Generated state was carried into the new clone: ' + $taskForbiddenPath)

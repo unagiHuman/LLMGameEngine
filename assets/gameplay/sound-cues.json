@@ -1,0 +1,1 @@
+{"schemaVersion":1,"format":"pcm16-mono-22050","floorHz":220,"gateHz":660,"clearHz":880,"durationMilliseconds":120,"oscillator":"integer-triangle-v1","scope":"Application PCM gain only; no OS master-volume change; driver completion does not certify speaker audibility."}

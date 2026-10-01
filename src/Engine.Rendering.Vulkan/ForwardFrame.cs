@@ -1,0 +1,130 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+using VkBuffer=Silk.NET.Vulkan.Buffer;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private readonly byte[] _uniformBytes=new byte[208],_instanceBytes=new byte[4096*160],_uiBytes=new byte[512*6*24];
+    private void EnsureMesh(ForwardMesh mesh)
+    {
+        byte[] vertices=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray(),indices=MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();string hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));
+        if(_meshes.TryGetValue(mesh.Id,out var old)&&old.Hash==hash)return;
+        var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,Vertices=Buffer((ulong)vertices.Length,BufferUsageFlags.VertexBufferBit),Indices=Buffer((ulong)indices.Length,BufferUsageFlags.IndexBufferBit)};Write(target.Vertices,vertices);Write(target.Indices,indices);
+        if(old is not null){Free(old.Vertices);Free(old.Indices);}_meshes[mesh.Id]=target;
+    }
+    private void EnsureMaterial(ForwardMaterial material)
+    {
+        string hash=Convert.ToHexStringLower(SHA256.HashData(material.BaseColorSrgbRgba));if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash)return;
+        var target=new MaterialTarget{Hash=hash};_materialCandidates.Add(target);target.Image=Image(1,1,Format.R8G8B8A8Unorm,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit);
+        NativeBuffer staging=Buffer(4,BufferUsageFlags.TransferSrcBit);Write(staging,material.BaseColorSrgbRgba);Begin();Transition(target.Image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit,0,AccessFlags.TransferWriteBit);
+        var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(1,1,1)};_vk.CmdCopyBufferToImage(_command,staging.Handle,target.Image.Handle,ImageLayout.TransferDstOptimal,1,in copy);Transition(target.Image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();Free(staging);
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[2];sizes[0]=new(DescriptorType.SampledImage,1);sizes[1]=new(DescriptorType.Sampler,1);var create=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=2,PPoolSizes=sizes};Check(_vk.CreateDescriptorPool(_device,in create,null,out target.Pool),"CreateMaterialPool");Created();
+        DescriptorSetLayout layout=_materialLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.Pool,DescriptorSetCount=1,PSetLayouts=&layout};Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Set),"AllocateMaterialSet");Created();
+        DescriptorImageInfo* images=stackalloc DescriptorImageInfo[2];images[0]=new(){ImageView=target.Image.View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};images[1]=new(){Sampler=_sampler};WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[2];writes[0]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=0,DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[0]};writes[1]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=1,DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[1]};_vk.UpdateDescriptorSets(_device,2,writes,0,null);
+        _materials[material.Id]=target;_materialCandidates.Remove(target);
+        if(old is not null){FreeMaterialDescriptors(old);Free(old.Image);}
+    }
+    public ForwardFrameCapture Capture(ForwardFrameInput input)
+    {
+        Own();ForwardFrameValidation.Validate(input);
+        if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+        Wait();foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);
+        uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene);
+        var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
+        WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);
+        var graph=RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};
+        var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();Begin();if(_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
+        for(int p=0;p<graph.Passes.Length;p++)
+        {
+            string pass=graph.Passes[p].Id;var watch=Stopwatch.StartNew();if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
+            foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))Apply(barrier,shadowTarget);
+            switch(pass)
+            {
+                case "shadow-pass":RecordShadow(input,shadowTarget,instances);break;
+                case "forward-pass":RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);break;
+                case "readback-pass":RecordReadback(shadowTarget);break;
+            }
+            if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
+        }
+        Submit();byte[] raw=Readback();int pixels=checked((int)(Width*Height));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(shadowSize*shadowSize*DepthBytes)));
+        if(depth.Any(value=>!float.IsFinite(value)||value is <0 or >1)||shadowDepth.Any(value=>!float.IsFinite(value)||value is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");
+        double?[] timings=GpuTimings(graph,out var timestampRecords);var passTimings=graph.Passes.Select((pass,index)=>new ForwardPassTiming(pass.Id,cpu[index],timings[index],timings[index] is null?"Queue timestamp support or query results unavailable; CPU record time is separate.":null)).ToArray();
+        var provenance=input.Scene.Instances.Select(instance=>new ForwardObjectProvenance(instance.ObjectId,instance.SourceEntityId,input.Scene.Meshes[instance.MeshIndex].Id,input.Scene.Materials[instance.MaterialIndex].Id,input.Scene.Meshes[instance.MeshIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].SourceSymbol)).ToArray();
+        return new((int)Width,(int)Height,color,depth,ids,shadowDepth,_depthFormat.ToString(),input.Binding,input.Profile,graph,passTimings,provenance,_prepared.VisibleCount,_prepared.CulledCount,draws,instanceDraws,Resources(),"vulkan-gpu-attachment-readback","Opaque GGX / directional shadow / CPU skin vertex buffers / actual indexed instancing / UI rectangles. Single queue synchronous frame; last512 submission history bounded. Depth D16 uses normalized u16/65535 if D32 unavailable. Aggregate mesh/material IDs <=128 per renderer session; new IDs beyond cap rejected, arbitrary GPU streaming unsupported. Light components/intensity/ambient/exposure bounded <=10000. No general glTF, transparent materials, IBL, Metal/mobile hardware, physics feedback or driver-internal memory proof.") {ExecutedBarriers=_executedBarriers.ToArray(),Submissions=_submissions.ToArray(),NativeBindings=NativeBindings(input.Scene),GpuTimestamps=timestampRecords};
+    }
+    private void WriteUniform(ForwardFrameInput input,uint shadowSize)
+    {
+        Span<float> data=MemoryMarshal.Cast<byte,float>(_uniformBytes.AsSpan());Matrix(data,0,input.Scene.Camera.ViewProjection);Matrix(data,16,input.Scene.Camera.LightViewProjection);var c=input.Scene.Camera;
+        Vector(data,32,new(c.Eye,c.Exposure));Vector(data,36,new(c.ViewDirection,c.Orthographic?1:0));Vector(data,40,new(Vector3.Normalize(c.DirectionToLight),c.LightIntensity));Vector(data,44,new(c.LightColor,c.Ambient));Vector(data,48,new(input.ShadowEnabled?1:0,shadowSize,input.Profile=="Desktop"?3:1,.001f));Write(_uniform,_uniformBytes);
+    }
+    private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
+    {
+        _instanceBytes.AsSpan().Clear();for(int i=0;i<instances.Count;i++)
+        {
+            var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);Vector(data,16,new(normal.M11,normal.M12,normal.M13,0));Vector(data,20,new(normal.M21,normal.M22,normal.M23,0));Vector(data,24,new(normal.M31,normal.M32,normal.M33,0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,material.BaseColorLinear);Vector(data,32,new(material.Metallic,material.Roughness,0,0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
+        }
+        Write(_instances,_instanceBytes.AsSpan(0,instances.Count*160));
+    }
+    private static void Vector(Span<float> data,int index,Vector4 vector){data[index]=vector.X;data[index+1]=vector.Y;data[index+2]=vector.Z;data[index+3]=vector.W;}
+    private static void Matrix(Span<float> data,int index,Matrix4x4 m){Vector(data,index,new(m.M11,m.M12,m.M13,m.M14));Vector(data,index+4,new(m.M21,m.M22,m.M23,m.M24));Vector(data,index+8,new(m.M31,m.M32,m.M33,m.M34));Vector(data,index+12,new(m.M41,m.M42,m.M43,m.M44));}
+    private uint WriteUi(UiQuad[] quads)
+    {
+        int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
+    }
+    private void Viewport(uint size){var viewport=new Viewport(0,0,size,size,0,1);var scissor=new Rect2D(new(0,0),new(size,size));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
+    private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances)
+    {
+        var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(target.Image.Width,target.Image.Height)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(target.Image.Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        if(input.ShadowEnabled)for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow)Draw(input.Scene,instances[i],i,1);_vk.CmdEndRenderPass(_command);
+    }
+    private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
+    {
+        ClearValue* clears=stackalloc ClearValue[3];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[2]=new(){DepthStencil=new(1,0)};
+        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(Width,Height)),ClearValueCount=3,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        for(int i=0;i<_prepared.VisibleCount;)
+        {
+            int count=1;if(input.Instanced)while(i+count<_prepared.VisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
+            DescriptorSet material=_materials[input.Scene.Materials[instances[i].MaterialIndex].Id].Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+        }
+        if(uiCount>0){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_uiPipeline);VkBuffer buffer=_ui.Handle;ulong offset=0;_vk.CmdBindVertexBuffers(_command,0,1,in buffer,in offset);_vk.CmdDraw(_command,uiCount,1,0,0);draws++;}_vk.CmdEndRenderPass(_command);
+    }
+    private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count)
+    {
+        var mesh=_meshes[scene.Meshes[instance.MeshIndex].Id];VkBuffer* buffers=stackalloc VkBuffer[2];buffers[0]=mesh.Vertices.Handle;buffers[1]=_instances.Handle;ulong* offsets=stackalloc ulong[2];offsets[0]=0;offsets[1]=(ulong)(first*160);_vk.CmdBindVertexBuffers(_command,0,2,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
+    }
+    private void Apply(GraphBarrier barrier,ShadowTarget shadow)
+    {
+        if(barrier.ResourceId=="readback")
+        {if(barrier.NextAccess=="host-read"){var memory=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,1,in memory,0,null,0,null);_executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)PipelineStageFlags.TransferBit,(uint)PipelineStageFlags.HostBit,(uint)AccessFlags.TransferWriteBit,(uint)AccessFlags.HostReadBit,"vkCmdPipelineBarrier-memory"));}else _executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"undefined-buffer-write-after-completed-fence: no prior access dependency"));return;}
+        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,"color"=>_color,"depth"=>_depth,"objectId"=>_ids,_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));
+    }
+    private ForwardAssetNativeBinding[] NativeBindings(ForwardScene scene)
+    {
+        var bindings=new List<ForwardAssetNativeBinding>();foreach(var asset in scene.Meshes){var mesh=_meshes[asset.Id];bindings.Add(new(asset.Id,"mesh",mesh.Hash,mesh.Vertices.Handle.Handle,mesh.Indices.Handle.Handle,0,0,mesh.Vertices.Bytes+mesh.Indices.Bytes));}foreach(var asset in scene.Materials){var material=_materials[asset.Id];bindings.Add(new(asset.Id,"texture",material.Hash,material.Image.Handle.Handle,material.Image.View.Handle,material.Pool.Handle,material.Set.Handle,4));}return bindings.ToArray();
+    }
+    private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)
+    {var barrier=new ImageMemoryBarrier{SType=StructureType.ImageMemoryBarrier,OldLayout=before,NewLayout=after,SrcAccessMask=srcMask,DstAccessMask=dstMask,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Image=image.Handle,SubresourceRange=new(image.Aspect,0,1,0,1)};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,0,null,1,in barrier);}
+    private static ImageLayout Layout(string value)=>value switch{"depth-attachment"=>ImageLayout.DepthStencilAttachmentOptimal,"depth-read-only"=>ImageLayout.DepthStencilReadOnlyOptimal,"shader-read-only"=>ImageLayout.ShaderReadOnlyOptimal,"color-attachment"=>ImageLayout.ColorAttachmentOptimal,"transfer-source"=>ImageLayout.TransferSrcOptimal,"transfer-destination"=>ImageLayout.TransferDstOptimal,_=>ImageLayout.Undefined};
+    private static PipelineStageFlags Stage(string value)=>value switch{"early-late-fragment-tests"=>PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,"color-output"=>PipelineStageFlags.ColorAttachmentOutputBit,"fragment"=>PipelineStageFlags.FragmentShaderBit,"transfer"=>PipelineStageFlags.TransferBit,"host"=>PipelineStageFlags.HostBit,_=>PipelineStageFlags.TopOfPipeBit};
+    private static AccessFlags Mask(string value)=>value switch{"depth-write"=>AccessFlags.DepthStencilAttachmentWriteBit,"color-write"=>AccessFlags.ColorAttachmentWriteBit,"shader-read"=>AccessFlags.ShaderReadBit,"transfer-read"=>AccessFlags.TransferReadBit,"transfer-write"=>AccessFlags.TransferWriteBit,"host-read"=>AccessFlags.HostReadBit,_=>0};
+    private void RecordReadback(ShadowTarget shadow)
+    {ulong color=0,depth=Width*Height*4,ids=Width*Height*(4+DepthBytes),shadowOffset=Width*Height*(8+DepthBytes);Copy(_color,color);Copy(_depth,depth);Copy(_ids,ids);Copy(shadow.Image,shadowOffset);}
+    private void Copy(NativeImage image,ulong offset){var copy=new BufferImageCopy{BufferOffset=offset,ImageSubresource=new(image.Aspect,0,0,1),ImageExtent=new(image.Width,image.Height,1)};_vk.CmdCopyImageToBuffer(_command,image.Handle,ImageLayout.TransferSrcOptimal,_readback.Handle,1,in copy);}
+    private byte[] Readback(){void* mapped=null;Check(_vk.MapMemory(_device,_readback.Memory,0,_readback.Bytes,0,ref mapped),"MapReadback");try{return new ReadOnlySpan<byte>(mapped,(int)_readback.Bytes).ToArray();}finally{_vk.UnmapMemory(_device,_readback.Memory);}}
+    private float[] Depth(ReadOnlySpan<byte> raw){var depth=new float[raw.Length/(int)DepthBytes];for(int i=0;i<depth.Length;i++)depth[i]=DepthBytes==4?BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(raw.Slice(i*4,4))):BinaryPrimitives.ReadUInt16LittleEndian(raw.Slice(i*2,2))/65535f;return depth;}
+    private double?[] GpuTimings(CompiledRenderGraph graph,out ForwardGpuTimestamp[] records)
+    {
+        var result=new double?[4];records=new ForwardGpuTimestamp[4];ulong* timestamps=stackalloc ulong[8];int? status=null;if(_queries.Handle!=0){Result queryResult=_vk.GetQueryPoolResults(_device,_queries,0,8,8*8,timestamps,8,QueryResultFlags.Result64Bit);if(queryResult==Result.ErrorDeviceLost)Check(queryResult,"TimestampQuery");status=(int)queryResult;}
+        for(int i=0;i<4;i++)records[i]=new(graph.Passes[i].Id,_queries.Handle,(uint)(i*2),(uint)(i*2+1),status==(int)Result.Success?timestamps[i*2]:null,status==(int)Result.Success?timestamps[i*2+1]:null,_timestampPeriod,_timestampBits,status);if(status!=(int)Result.Success)return result;
+        ulong mask=_timestampBits==64?ulong.MaxValue:(1UL<<(int)_timestampBits)-1;for(int i=0;i<4;i++)result[i]=((timestamps[i*2+1]-timestamps[i*2])&mask)*_timestampPeriod/1_000_000.0;return result;
+    }
+}
