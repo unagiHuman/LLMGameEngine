@@ -32,4 +32,5 @@ jobs:
           name: windows-engine-foundation-verification
           path: artifacts/ci/
           if-no-files-found: warn
+          include-hidden-files: true
           retention-days: 14
