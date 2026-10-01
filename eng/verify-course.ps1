@@ -131,7 +131,7 @@ try {
             'play-timer-and-pause-route','hierarchy-inspector-three-axes','reset-fresh-state-and-real-frame','before-running-tick16','before-tick16-frame-captured',
             'before-fall-tick17','terminal-run-fixed-input-inert','fall-frame-captured','actual-cli-before-all-states-equal','ui-legal-two-field-patch',
             'actual-cli-patch-source-equals-ui','reload-patched-fresh-tick-zero','patched-bridge-passed-tick24','patched-bridge-frame-captured',
-            'patched-fixed-input-success-tick55','success-frame-captured','actual-cli-patched-all-states-equal','ui-cli-restore-full-original-bytes',
+            'patched-fixed-input-success-tick55','success-frame-captured','actual-cli-patched-all-states-equal','ui-stale-source-restore-rejected-file-state-frame-held','ui-cli-restore-full-original-bytes',
             'restore-reload-fresh-original-state','restored-fall-replay-all-states-equal','restored-fall-frame-captured','actual-cli-restored-all-states-equal',
             'all-nine-native-button-routes-hit','native-paint-real-dc-and-scanlines','five-frame-bundles-source-state-build-linked','no-native-handler-error',
             'real-depth-supported-format','depth-nearest-orange-order-independent','depth-far-only-blue-control','depth-disabled-blue-negative-control')

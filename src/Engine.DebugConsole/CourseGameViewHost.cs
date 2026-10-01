@@ -134,7 +134,7 @@ internal sealed unsafe class CourseGameViewHost : IDisposable
                 File.WriteAllText(Path.Combine(output,"ui-patch.json"),JsonSerializer.Serialize(LastCommand,ConsoleJsonContext.Default.CourseCommandResult)+"\n");
                 if(LastCommand.Success) {Session.Reload();RestartHistory();RefreshHierarchy();} break;
             case RestoreId:
-                LastCommand=CourseCommands.Restore(scenePath,originalSource,Session.Scene.Revision.ToString(CultureInfo.InvariantCulture),FrameBundle.Hash(CourseCommands.ReadBytes(scenePath,CourseSchema.MaximumSourceBytes)));
+                LastCommand=CourseCommands.Restore(scenePath,originalSource,Session.Scene.Revision.ToString(CultureInfo.InvariantCulture),Session.Scene.SourceSha256);
                 File.WriteAllText(Path.Combine(output,"ui-restore.json"),JsonSerializer.Serialize(LastCommand,ConsoleJsonContext.Default.CourseCommandResult)+"\n");
                 if(LastCommand.Success) {Session.Reload();RestartHistory();RefreshHierarchy();} break;
             case HierarchyId:

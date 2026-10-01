@@ -104,6 +104,29 @@ internal static class CourseProbe
         Check(report,"success-frame-captured",Captured(host,4,55,"8"),"capture-0004 records SUCCESS55 complete State and real GPU readback.");
         using(JsonDocument reply=InvokeCli("patched",cli,["course","run","--scene",scene,"--input",input,"--output",Path.Combine(output,"cli-patched")],output,report))
             Check(report,"actual-cli-patched-all-states-equal",CliStatesEqual(reply.RootElement,host.History,host),"Actual CLI returns all Tick0..55 canonical State/hash equal to native UI traversal.");
+        CourseScene cachedScene=host.Session.Scene;CourseInputTape cachedInput=host.Session.Input;CourseState cachedState=host.Session.State;
+        CourseState[] cachedHistory=host.History.ToArray();byte[] cachedFrame=host.Rgba.ToArray();bool cachedPlaying=host.Session.IsPlaying;
+        byte[] external=ExternalNameChange(patched);
+        CourseScene externalScene=CourseCompiler.RequireScene(System.Text.Encoding.UTF8.GetString(external));
+        File.WriteAllBytes(Path.Combine(output,"stale-source-same-revision.jsonc"),external);
+        try
+        {
+            // Controlled negative fixture: simulate another writer after loading revision8, without notifying/reloading this UI session.
+            File.WriteAllBytes(scene,external);host.Click(CourseGameViewHost.RestoreId);
+            CourseCommandResult stale=host.LastCommand??throw new InvalidOperationException("Stale-source Restore did not reach Handler.");
+            File.WriteAllText(Path.Combine(output,"ui-stale-restore.json"),JsonSerializer.Serialize(stale,ConsoleJsonContext.Default.CourseCommandResult)+"\n");
+            Check(report,"ui-stale-source-restore-rejected-file-state-frame-held",externalScene.Revision==cachedScene.Revision&&externalScene.Player.Name!=cachedScene.Player.Name&&externalScene.SourceSha256!=cachedScene.SourceSha256&&
+                !stale.Success&&stale.Status=="rejected"&&stale.Diagnostics.Length==1&&stale.Diagnostics[0].Code=="COURSE_SOURCE_CONFLICT"&&
+                external.AsSpan().SequenceEqual(CourseCommands.ReadBytes(scene,CourseSchema.MaximumSourceBytes))&&ReferenceEquals(host.Session.Scene,cachedScene)&&ReferenceEquals(host.Session.Input,cachedInput)&&
+                ReferenceEquals(host.Session.State,cachedState)&&host.Session.IsPlaying==cachedPlaying&&StatesEqual(cachedHistory,host.History)&&cachedFrame.AsSpan().SequenceEqual(host.Rgba)&&
+                host.Bundle.CanonicalState==cachedState.CanonicalJson&&host.Bundle.SavedSourceSha256==cachedScene.SourceSha256,
+                "Same-revision valid external name change rejects native Restore using the loaded candidate hash; external file bytes, cached scene/input, full State/history and GPU frame stay exact. Harness then restores exact patched fixture bytes only for the following normal Restore control.");
+        }
+        finally
+        {
+            // Test-harness counter cleanup, not a Domain Restore: return only this controlled file to the verified patched bytes; do not reload or change Runtime.
+            File.WriteAllBytes(scene,patched);
+        }
         host.Click(CourseGameViewHost.RestoreId);
         CourseCommandResult restored=host.LastCommand??throw new InvalidOperationException("Restore button did not reach Handler.");
         using(JsonDocument reply=InvokeCli("restore",cli,["course","restore","--scene",cliCopy,"--original",Path.Combine(output,"original.jsonc"),"--expectedRevision","8","--expectedSourceSha256",FrameBundle.Hash(patched)],output,report))
@@ -126,7 +149,25 @@ internal static class CourseProbe
         report.CaptureDirectories=host.CaptureDirectories.Select(Path.GetFileName).Select(name=>name!).ToArray();
         report.RoutedCommands=host.RoutedCommands.Select(item=>new ButtonRoute(item.Key,item.Value)).OrderBy(item=>item.Id).ToArray();
         report.PaintCalls=host.PaintCalls;report.NativePaintDcCount=host.NativePaintDcCount;report.GdiCopiedScanlines=host.GdiCopiedScanlines;
-        report.Status=report.Checks.Count==34&&report.Checks.All(check=>check.Passed)?"passed":"failed";
+        report.Status=report.Checks.Count==35&&report.Checks.All(check=>check.Passed)?"passed":"failed";
+    }
+    private static byte[] ExternalNameChange(byte[] source)
+    {
+        using JsonDocument document=JsonDocument.Parse(source);using var output=new MemoryStream();
+        using(var writer=new Utf8JsonWriter(output))
+        {
+            writer.WriteStartObject();
+            foreach(JsonProperty property in document.RootElement.EnumerateObject())
+            {
+                if(property.Name!="player"){property.WriteTo(writer);continue;}
+                writer.WritePropertyName("player");writer.WriteStartObject();
+                foreach(JsonProperty playerProperty in property.Value.EnumerateObject())
+                    if(playerProperty.Name=="name")writer.WriteString("name",playerProperty.Value.GetString()+" External writer");else playerProperty.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndObject();
+        }
+        return output.ToArray();
     }
     private static void StepTo(CourseGameViewHost host,int tick)
     {while(host.Session.State.Tick<tick&&host.Session.State.Status=="RUNNING")host.Click(CourseGameViewHost.StepId);}

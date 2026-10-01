@@ -18,7 +18,7 @@
 |W2証拠|[W2進捗](w2-progress.md) / [試作契約](../spec/numeric-prototype.md) / [採否記録](../adr/0002-w2-fixed-point-candidate.md)|
 |W3証拠|[W3進捗](w3-progress.md) / [試作仕様](../spec/rendering-reload-prototype.md) / [判断記録](../adr/0003-w3-vulkan-and-reload-feasibility.md)|
 |W4以降|[Windows核の進捗](windows-foundation-progress.md) / [試験前受入](../spec/windows-foundation-acceptance.md) / [使用範囲の判断](../adr/0004-windows-foundation-selection.md)|
-|W11|[3Dコースの進捗・起動](w11-progress.md) / [受入](../spec/w11-course-acceptance.md) / [判断](../adr/0005-w11-kinematic-course.md)。候補で各Runtime116headless/34GPU-UI検査、13 replay/5 course frames/4 depth対照が成功|
+|W11|[3Dコースの進捗・起動](w11-progress.md) / [受入](../spec/w11-course-acceptance.md) / [判断](../adr/0005-w11-kinematic-course.md)。復元ガード強化後、各Runtime116headless/35GPU-UI検査、13 replay/5 course frames/4 depth対照が成功|
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|

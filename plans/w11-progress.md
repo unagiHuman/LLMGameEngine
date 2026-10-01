@@ -20,6 +20,8 @@
 
 候補の`eng/verify.ps1 -Gpu`は[run report](../artifacts/windows-foundation/w11-dev-20261001-053125-934/report.json)で成功。CoreCLR/NativeAOTそれぞれ116検査、13種類×fresh2回、各497 Stateのstreamを保存し、跨Runtimeの全byteを比較した。raw fingerprintは`f0424d13b882b696e93f297dc05bdef4ae41ea8a913aa925cecea95ce1b95f89`。各34検査のhidden HWND/実GPU course probe、5 frame＋4 depth対照も成功し、全State/RGBA byteが跨Runtimeで一致した。旧W1〜W10の検査も成功した。このrunは未commit候補で、保存Sourceの最終証拠と区別する。
 
+復元ガード強化後の[再検証](../artifacts/windows-foundation/w11-restore-guard-20261001-055027-664/report.json)も全面成功。各116headless検査/13ケース/497 Stateは同じfingerprintを保ち、35GPU/UI検査（同revisionの外部変更拒否を追加）、5 course frames/4 depth対照と全跨Runtime byte一致を確認した。旧W1〜W10も成功。保存済み最終Sourceのfresh clone/CIの結果は次の記録へ残す。
+
 固定manifest SHA256は`bf8bf876d21a4888c26933984c10f591d358336dcb98012e0c45a4d2b21f7762`、初期Sourceは`618bf47a4695a1bccfe931c3ec4e506d99f687261a822dae27eb25f58ae609e0`、主inputは`0b078994d44ef221a0c08fcfe42e2d15e1471b69f31a81a2bd06bcb152219119`。
 
 ## 起動と再現
@@ -45,6 +47,7 @@ launcherはSource/全artifact SHAを確認し、`artifacts/course-play/session-*
 - X移動/FALL Y更新のchecked overflowでもState/Tick/playing/Sourceを保持する対照を追加した。
 - 初回統合runは検査recordのExpected引数4箇所不足でcompile停止。失敗runを保持し、4引数へ修正後に新runで全面検証した。基準値・case数・許容差を緩めていない。
 - 新しい外部packageはない。CLI/DebugConsoleのlockはEngine.Course project referenceだけ追加し、新Courseは既存固定SDKのILCompiler/ILLinkとCore/Contractsを使う。
+- 候補受入後のレビューで、UI Restoreが現在file hashを期待値として読み直し、同revisionの外部変更を上書きする穴を発見。期待hashをloaded Sessionのものへ直し、native Restoreで外部file・全Session・画像の保持を検査する35番目の受入を追加した。従来の34検査/5 course frames/4 depth対照/幾何・画像基準は維持し、最終Sourceを別runで再検証する。
 
 ## 境界と次の作業
 

@@ -22,6 +22,7 @@
 - obstacle負の対照: full patch後、別fixtureでdeltaZ=0にした場合OBSTACLE Tick41。これは主受入の固定inputとは別の診断対照として表示する。
 - Z/Yを変えたshape対照で3軸判定を確認する。0.25step上限を守る薄いsolidのsweep/touchも試す。期待Tickはgeometry由来の独立整数oracleで照合し、Tickを見て結果を決める実装は禁止。
 - Restore handlerは期待candidate revision/source hashを確認し、事前保存した検証済みoriginal Sourceの全byteをatomicに戻す。fresh session再実行でbeforeと全Tick canonical state/first failureが一致。保存file復元・fresh replay・Runtime Resetを区別する。
+- UIの期待hashは読み込み済みSessionのcandidate Source hashを使う。同revisionを維持した外部のvalid変更後にRestoreを押しても、現在fileのhashを読み直して承認せず、`COURSE_SOURCE_CONFLICT`で外部file/loaded Scene/input/全State/playing/history/直前RGBAを保持する。35番目の追加受入は候補検証後・最終Source再検証前の復元ガード強化として記録する。
 - CoreCLR/NativeAOTで各caseをfresh2回実行し、全Tick byteが一致する。状態・入力・候補IR・Source・patch結果・復元結果をnew run folderへ保存する。不正schema/duplicate/unknown/UUID/Unicode/range/inputとpatch競合/scope/途中不正/保存失敗を拒否し、元file/Stateの保持を試す。
 
 Source rootはschemaVersion/format/revision/sceneId/numericContract/player/boxes、playerはid/name/position/halfExtents、boxはid/name/kind/center/halfExtents/open。kindはsupport/bridge/door/obstacle/goal。vectorはx/y/z decimal strings。input rootはschemaVersion/rule/numericContract/tickDeltaRaw/steps、stepsはdeltaX/deltaZ strings。入力tapeを変更した負の対照は主比較と区別する。Player IDは`10000000-0000-4000-8000-000000000011`、西床〜goalは末尾012〜017、Scene IDは`50000000-0000-4000-8000-000000000001`でfreezeする。
