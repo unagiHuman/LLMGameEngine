@@ -23,6 +23,7 @@ Unityのプロフェッショナル
 実装済み範囲・証拠・未確認Targetは[Day 1報告](plans/day1-report.md)、[W1の追加作業](plans/w1-progress.md)、[対応表](spec/platform-matrix.md)で確認する。
 W2の実装・数値試験・残る比較は[W2進捗](plans/w2-progress.md)で確認する。
 W3の描画・Reload試作は[W3進捗](plans/w3-progress.md)、試験前基準は[W3仕様](spec/rendering-reload-prototype.md)で確認する。
+W11の3Dコースと固定入力・復元は[W11進捗](plans/w11-progress.md)、[W11受入](spec/w11-course-acceptance.md)、[ADR 0005](adr/0005-w11-kinematic-course.md)で確認する。旧1軸Scene契約と限定course形式を混同しない。
 
 2026-10-01のユーザー指示でW2へ着手する。他Platformを意識した共有C#設計を維持しつつ、Windowsを基点に進める。実機詳細の棚卸しは後回しでよい。ARM64や他Platformの未実行は明示して残し、Windowsの成功をクロスCPUの受入完了として扱わない。数値候補と試験前の基準は[W2数値試作](spec/numeric-prototype.md)を参照する。
 

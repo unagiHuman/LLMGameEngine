@@ -7,7 +7,7 @@
 
 |Target|CPU / RID候補|開発/配布Runtimeの目標|検証時期|現在の証拠・不足|
 |---|---|---|---|---|
-|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|空Core、W2数値試作、W3のVulkan offscreen三角形/Shader交換を両Runtimeで確認。製品機能/配布品質は未検証。|
+|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|W1〜W10のWindows核に加え、W11の3D course/固定input/復元とVulkan perspective/depthを両Runtimeで確認。[W11](../plans/w11-progress.md)。製品機能/配布品質は未検証。|
 |macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|MacとApple署名環境があるとユーザー確認済み。機種/CPU/OS/Xcode/SDK/GPUと起動は未検証。|
 |Linux|x64 / `linux-x64`|CoreCLR開発、CoreCLR/NativeAOT＋Vulkan|月次canary、W63〜64、W102|実機/指定distro/GPU/native build toolsは未確認。|
 |Android|ARM64 / `android-arm64`|検証した.NET for Android Runtimeを選定。固定.NET 10のCoreCLR/NativeAOTはexperimentalの別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|

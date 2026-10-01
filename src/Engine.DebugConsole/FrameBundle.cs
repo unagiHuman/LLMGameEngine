@@ -59,7 +59,7 @@ internal sealed class FrameBundle
     internal static FileEvidence[] BuildArtifacts()
     {
         string[] names = RuntimeFeature.IsDynamicCodeSupported
-            ? ["Engine.DebugConsole.dll", "Engine.Commands.dll", "Engine.Simulation.dll", "Engine.Authoring.dll", "Engine.Contracts.dll", "Engine.Core.dll", "Engine.Rendering.Vulkan.dll", "Silk.NET.Vulkan.dll", "Silk.NET.Core.dll"]
+            ? ["Engine.DebugConsole.dll", "Engine.Course.dll", "Engine.Commands.dll", "Engine.Simulation.dll", "Engine.Authoring.dll", "Engine.Contracts.dll", "Engine.Core.dll", "Engine.Rendering.Vulkan.dll", "Silk.NET.Vulkan.dll", "Silk.NET.Core.dll"]
             : ["Engine.DebugConsole.exe"];
         foreach (string name in names)
             if (!File.Exists(Path.Combine(AppContext.BaseDirectory, name))) throw new FileNotFoundException("A required application artifact is missing.", name);

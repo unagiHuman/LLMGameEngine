@@ -46,7 +46,8 @@ try {
         'src/Engine.Contracts/bin', 'src/Engine.Contracts/obj', 'src/Engine.Authoring/bin', 'src/Engine.Authoring/obj',
         'src/Engine.Foundation.Probe/bin', 'src/Engine.Foundation.Probe/obj', 'src/Engine.Simulation/bin', 'src/Engine.Simulation/obj',
         'src/Engine.Commands/bin', 'src/Engine.Commands/obj', 'src/Engine.Cli/bin', 'src/Engine.Cli/obj',
-        'src/Engine.Generators/bin', 'src/Engine.Generators/obj', 'src/Engine.DebugConsole/bin', 'src/Engine.DebugConsole/obj')) {
+        'src/Engine.Generators/bin', 'src/Engine.Generators/obj', 'src/Engine.DebugConsole/bin', 'src/Engine.DebugConsole/obj',
+        'src/Engine.Course/bin', 'src/Engine.Course/obj')) {
         if (Test-Path -LiteralPath (Join-Path $taskCloneRoot $taskForbiddenPath)) {
             $taskGeneratedStateCarriedOver = $true
             throw ('Generated state was carried into the new clone: ' + $taskForbiddenPath)
@@ -99,7 +100,7 @@ try {
     $taskFailure = $_.Exception.Message
 } finally {
     [ordered]@{
-        schemaVersion = 4; task = 'Windows-foundation-isolated-source-reproduction'
+        schemaVersion = 5; task = 'Windows-foundation-isolated-source-reproduction'
         observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         status = $taskStatus; sourceRevision = $taskRevision.Trim()
         sourceBundle = 'source.bundle'

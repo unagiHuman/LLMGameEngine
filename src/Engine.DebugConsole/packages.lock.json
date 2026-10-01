@@ -61,6 +61,13 @@
       "engine.core": {
         "type": "Project"
       },
+      "engine.course": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )",
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
       "engine.rendering.vulkan": {
         "type": "Project",
         "dependencies": {

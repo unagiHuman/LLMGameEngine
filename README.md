@@ -1,7 +1,7 @@
 # C# LLM-first Game Engine
 
 独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
-GameViewは1軸Sceneの三角形proxy。3Dコース、接触物理、製品Renderer/Reload、Mobile Hostは未実装。受入結果と制約は[Windows核の進捗](plans/windows-foundation-progress.md)を参照する。
+W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理、製品Renderer/Reload、Mobile Hostは未実装。
 
 ## 参照入口
 
@@ -15,6 +15,8 @@ GameViewは1軸Sceneの三角形proxy。3Dコース、接触物理、製品Rende
 - [W3の技術判断](adr/0003-w3-vulkan-and-reload-feasibility.md)
 - [W4以降のWindows核の進捗](plans/windows-foundation-progress.md)
 - [Windows核の受入条件](spec/windows-foundation-acceptance.md)
+- [W11の3Dコース・Scenario・起動](plans/w11-progress.md)
+- [W11の試験前受入](spec/w11-course-acceptance.md)
 - [Windows初期使用範囲とG0の未検証](adr/0004-windows-foundation-selection.md)
 - [数値候補の契約・試験基準](spec/numeric-prototype.md)
 - [数値候補の採否記録](adr/0002-w2-fixed-point-candidate.md)
@@ -74,9 +76,12 @@ Slang archiveも固定hashを再確認して新しく展開する。証拠は`ar
 |`src/Engine.Commands` / `src/Engine.Cli`|保存Scene共通Handler、JSON CLI、single-file patch transaction|
 |`src/Engine.DebugConsole`|Win32 Hierarchy/Inspector/GameView、Runtime編集、Stateと実GPU画像のCapture|
 |`src/Engine.Generators`|固定SDK RoslynによるComponent定義の限定解析・serializer/schema/registry/source map生成|
+|`src/Engine.Course`|W11別形式の3D box course、固定入力、限定kinematic判定、共通patch/restore/session|
+|`eng/verify-course.ps1` / `eng/open-course.ps1`|W11のheadless/実GPU/Win32受入と、検証済みBuildの可視起動|
 |`assets/shaders/w3`|ソースから再現ビルドするW3 canary Shader|
 |`assets/shaders/w4`|StorageBuffer linear Compute canary|
 |`assets/shaders/w8`|Scene proxy描画のShader|
+|`assets/shaders/w11`|perspective/depth付き3D cube描画のShader|
 |`eng/verify-w3.ps1`|主verifyから呼ぶW3検証、GPUは明示switch|
 |`eng/verify-foundation.ps1`|主verifyから呼ぶScene/ECS/CLI検証|
 |`eng/build-components.ps1` / `eng/verify-gameview.ps1`|Component再生成・境界入力、Win32/GPU/Runtime分離の検証|

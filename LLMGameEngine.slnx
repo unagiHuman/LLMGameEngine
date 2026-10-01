@@ -12,4 +12,5 @@
   <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
   <Project Path="src/Engine.Generators/Engine.Generators.csproj" />
   <Project Path="src/Engine.DebugConsole/Engine.DebugConsole.csproj" />
+  <Project Path="src/Engine.Course/Engine.Course.csproj" />
 </Solution>

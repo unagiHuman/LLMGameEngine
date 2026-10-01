@@ -12,6 +12,7 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args.Contains("--course", StringComparer.Ordinal)) return CourseProbe.Run(args);
         if (args.Length == 1 && args[0] == "--help")
         {
             Console.WriteLine("GameView: --scene <source> --vertex <spv> --fragment <spv> --output <newdir> [--probe --cli <Engine.Cli.exe> --patch <json>] [--commit <verified-sha40>]"); return 0;
@@ -226,4 +227,8 @@ internal sealed class GameViewProbeReport
 [JsonSerializable(typeof(FrameBundle))]
 [JsonSerializable(typeof(GameViewProbeReport))]
 [JsonSerializable(typeof(RuntimeEditResult))]
+[JsonSerializable(typeof(CourseFrameBundle))]
+[JsonSerializable(typeof(CourseProbeReport))]
+[JsonSerializable(typeof(DepthControlReport))]
+[JsonSerializable(typeof(Engine.Course.CourseCommandResult))]
 internal partial class ConsoleJsonContext : JsonSerializerContext;

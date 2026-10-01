@@ -71,7 +71,7 @@ local ZIP SHA256 `d00f974c53fe9a3faa3af29cb63497e6a642ef34b5b9333d6b53e465661d31
 
 ARM64 raw/性能、Android/Quest Host/OpenXR、iOS署名/Metal起動はユーザー指示で後回し。MacとApple署名環境の所有は確認済みで、実行結果はない。Windows限定成功を他Targetの認証へ広げない。
 
-Scene v1は既存W2数値契約を使う1軸sphere。3D座標/カメラ/コース・接触物理・Prefab・migration実行・NNモデル/学習・本番配布は未実装。W11の実3DコースとW12の回帰指標は未着手。原計画のG0/G1全項目完了ではない。
+Scene v1は既存W2数値契約を使う1軸sphere。W11は別形式の3D座標/カメラ/コースを追加し、[W11進捗](w11-progress.md)へ受入を記録する。一般接触物理・Prefab・migration実行・NNモデル/学習・本番配布とW12の基準測定は未実装。原計画のG0/G1全項目完了ではない。
 
 GameViewはhidden実HWNDで自動操作/paintを確認する。人間が可視windowを操作した使いやすさ、DPI/keyboard/accessibilityは未検証。Vulkan validation layer、他GPU、swapchain/HMD loop、GPU timestamp性能も未検証。
 

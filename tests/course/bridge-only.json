@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "expectedRevision": "7",
+  "dryRun": false,
+  "scope": [
+    "10000000-0000-4000-8000-000000000014"
+  ],
+  "limits": {
+    "maximumOperations": 1,
+    "maximumChangedEntities": 1
+  },
+  "operations": [
+    {
+      "entityId": "10000000-0000-4000-8000-000000000014",
+      "field": "halfExtents.z",
+      "value": "1.5"
+    }
+  ]
+}

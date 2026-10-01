@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w11-course-scenario-v1",
+  "scene": "course.jsonc",
+  "input": "input.json",
+  "patch": "fix.json",
+  "bridgePatch": "bridge-only.json",
+  "cases": [
+    {
+      "id": "before",
+      "variant": "original",
+      "input": "input.json",
+      "expectedStatus": "FALL",
+      "expectedTick": 17,
+      "expectedPositionRaw": {
+        "x": "-7516192768",
+        "y": "-2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    },
+    {
+      "id": "bridge-only",
+      "variant": "bridge-only",
+      "input": "input.json",
+      "expectedStatus": "DOOR",
+      "expectedTick": 36,
+      "expectedPositionRaw": {
+        "x": "12884901888",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": "10000000-0000-4000-8000-000000000015"
+    },
+    {
+      "id": "patched",
+      "variant": "patched",
+      "input": "input.json",
+      "expectedStatus": "SUCCESS",
+      "expectedTick": 55,
+      "expectedPositionRaw": {
+        "x": "33285996544",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    },
+    {
+      "id": "restored",
+      "variant": "restored",
+      "input": "input.json",
+      "expectedStatus": "FALL",
+      "expectedTick": 17,
+      "expectedPositionRaw": {
+        "x": "-7516192768",
+        "y": "-2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    },
+    {
+      "id": "nosteer",
+      "variant": "patched",
+      "input": "input-nosteer.json",
+      "expectedStatus": "OBSTACLE",
+      "expectedTick": 41,
+      "expectedPositionRaw": {
+        "x": "18253611008",
+        "y": "2147483648",
+        "z": "0"
+      },
+      "expectedFailureEntityId": "10000000-0000-4000-8000-000000000016"
+    },
+    {
+      "id": "support-boundary",
+      "variant": "support-boundary",
+      "input": "input.json",
+      "expectedStatus": "SUCCESS",
+      "expectedTick": 55,
+      "expectedPositionRaw": {
+        "x": "33285996544",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    },
+    {
+      "id": "door-y-clear",
+      "variant": "door-y-clear",
+      "input": "input.json",
+      "expectedStatus": "SUCCESS",
+      "expectedTick": 55,
+      "expectedPositionRaw": {
+        "x": "33285996544",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    },
+    {
+      "id": "door-y-touch",
+      "variant": "door-y-touch",
+      "input": "input.json",
+      "expectedStatus": "DOOR",
+      "expectedTick": 36,
+      "expectedPositionRaw": {
+        "x": "12884901888",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": "10000000-0000-4000-8000-000000000015"
+    },
+    {
+      "id": "door-z-clear",
+      "variant": "door-z-clear",
+      "input": "input.json",
+      "expectedStatus": "SUCCESS",
+      "expectedTick": 55,
+      "expectedPositionRaw": {
+        "x": "33285996544",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    },
+    {
+      "id": "door-z-touch",
+      "variant": "door-z-touch",
+      "input": "input.json",
+      "expectedStatus": "DOOR",
+      "expectedTick": 36,
+      "expectedPositionRaw": {
+        "x": "12884901888",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": "10000000-0000-4000-8000-000000000015"
+    },
+    {
+      "id": "thin-sweep",
+      "variant": "thin-sweep",
+      "input": "input-nosteer.json",
+      "expectedStatus": "OBSTACLE",
+      "expectedTick": 41,
+      "expectedPositionRaw": {
+        "x": "18253611008",
+        "y": "2147483648",
+        "z": "0"
+      },
+      "expectedFailureEntityId": "10000000-0000-4000-8000-000000000016"
+    },
+    {
+      "id": "id-tie",
+      "variant": "id-tie",
+      "input": "input.json",
+      "expectedStatus": "OBSTACLE",
+      "expectedTick": 36,
+      "expectedPositionRaw": {
+        "x": "12884901888",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": "10000000-0000-4000-8000-000000000010"
+    },
+    {
+      "id": "timeout",
+      "variant": "timeout",
+      "input": "input.json",
+      "expectedStatus": "TIMEOUT",
+      "expectedTick": 4,
+      "expectedPositionRaw": {
+        "x": "-21474836480",
+        "y": "2147483648",
+        "z": "4294967296"
+      },
+      "expectedFailureEntityId": null
+    }
+  ]
+}

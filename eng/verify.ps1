@@ -192,6 +192,15 @@ try {
     $taskGameViewReport=Get-Content -LiteralPath (Join-Path $taskOutput 'gameview/report.json') -Raw | ConvertFrom-Json
     if ($taskGameViewReport.status -ne 'passed' -or ($Gpu -and $taskGameViewReport.gpuStatus -ne 'passed')) {throw 'GameView verification failed.'}
     $taskChecks.Add([ordered]@{name='gameview';passed=$true;observed=@{gpuStatus=$taskGameViewReport.gpuStatus;checks=@($taskGameViewReport.checks).Count}})
+    $taskCourseArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-course.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'course'),
+        '-ShaderDirectory',(Join-Path $taskOutput 'w3/shaders/a'),'-CliCoreClrDirectory',(Join-Path $taskOutput 'foundation/cli-coreclr'),
+        '-CliExecutable',(Join-Path $taskOutput 'foundation/cli-native/Engine.Cli.exe'),
+        '-ConsoleCoreClrDirectory',(Join-Path $taskOutput 'gameview/coreclr'),'-ConsoleNativeExecutable',(Join-Path $taskOutput 'gameview/native/Engine.DebugConsole.exe'))
+    if ($Gpu) {$taskCourseArguments += '-Gpu'}
+    $null=Invoke-RecordedCommand 'course' $taskPwsh $taskCourseArguments
+    $taskCourseReport=Get-Content -LiteralPath (Join-Path $taskOutput 'course/report.json') -Raw | ConvertFrom-Json
+    if ($taskCourseReport.status -cne 'passed' -or ($Gpu -and $taskCourseReport.gpuStatus -cne 'passed')) {throw 'W11 Course verification failed.'}
+    $taskChecks.Add([ordered]@{name='w11-course';passed=$true;observed=@{gpuStatus=$taskCourseReport.gpuStatus;checks=@($taskCourseReport.checks).Count}})
     $taskStatus = 'passed'
 } catch {
     $taskFailure = $_.Exception.Message
@@ -202,6 +211,7 @@ try {
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' })
     $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'tests') -File -Recurse)
     $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'assets') -File -Recurse)
+    $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'spec') -File -Recurse)
     $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'third_party') -File -Recurse)
     $taskSourceFiles += @('global.json', 'Directory.Build.props', 'NuGet.Config', 'LLMGameEngine.slnx', '.gitattributes', '.github/workflows/windows-core.yml') |
         ForEach-Object { Get-Item -LiteralPath (Join-Path $taskRoot $_) }
@@ -228,7 +238,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 4; task = 'Windows-engine-foundation'
+        schemaVersion = 5; task = 'Windows-engine-foundation'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -246,7 +256,7 @@ try {
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
         gpuRequested = [bool]$Gpu
-        scope = 'Windows x64 startup/numerics, shader build/CoreCLR code update/rendering and compute builds, authoring and foundation probes. GPU only with -Gpu. ARM64/mobile/other GPUs and existing shader assets remain unverified.'
+        scope = 'Windows x64 W1-W11 startup/numerics, shader build/reload/render/compute, authoring/ECS/CLI/runtime and kinematic 3D course with exact source rollback. GPU and hidden native UI only with -Gpu. ARM64/mobile/other GPUs, manual usability and general physics remain unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

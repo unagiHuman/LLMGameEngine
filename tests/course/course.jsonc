@@ -1,0 +1,120 @@
+// W11 frozen geometry; units m, Y up, X forward, Z sideways.
+{
+  "schemaVersion": 1,
+  "format": "course-3d-v1",
+  "revision": "7",
+  "sceneId": "50000000-0000-4000-8000-000000000001",
+  "numericContract": "fix64-q32.32-rne-checked-v1-prototype",
+  "player": {
+    "id": "10000000-0000-4000-8000-000000000011",
+    "name": "Player",
+    "position": {
+      "x": "-6",
+      "y": "0.5",
+      "z": "0"
+    },
+    "halfExtents": {
+      "x": "0.25",
+      "y": "0.5",
+      "z": "0.25"
+    }
+  },
+  "boxes": [
+    {
+      "id": "10000000-0000-4000-8000-000000000012",
+      "name": "West support",
+      "kind": "support",
+      "center": {
+        "x": "-5",
+        "y": "-0.25",
+        "z": "0"
+      },
+      "halfExtents": {
+        "x": "3",
+        "y": "0.25",
+        "z": "2"
+      },
+      "open": false
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000013",
+      "name": "East support",
+      "kind": "support",
+      "center": {
+        "x": "6",
+        "y": "-0.25",
+        "z": "0"
+      },
+      "halfExtents": {
+        "x": "4",
+        "y": "0.25",
+        "z": "2"
+      },
+      "open": false
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000014",
+      "name": "Narrow bridge",
+      "kind": "bridge",
+      "center": {
+        "x": "0",
+        "y": "-0.25",
+        "z": "0"
+      },
+      "halfExtents": {
+        "x": "2",
+        "y": "0.25",
+        "z": "0.375"
+      },
+      "open": false
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000015",
+      "name": "Door",
+      "kind": "door",
+      "center": {
+        "x": "3.5",
+        "y": "1",
+        "z": "0"
+      },
+      "halfExtents": {
+        "x": "0.25",
+        "y": "1",
+        "z": "1.75"
+      },
+      "open": false
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000016",
+      "name": "Obstacle",
+      "kind": "obstacle",
+      "center": {
+        "x": "5",
+        "y": "0.5",
+        "z": "0"
+      },
+      "halfExtents": {
+        "x": "0.5",
+        "y": "0.5",
+        "z": "0.5"
+      },
+      "open": false
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000017",
+      "name": "Goal",
+      "kind": "goal",
+      "center": {
+        "x": "8",
+        "y": "0.5",
+        "z": "0"
+      },
+      "halfExtents": {
+        "x": "0.25",
+        "y": "0.5",
+        "z": "2"
+      },
+      "open": false
+    }
+  ]
+}

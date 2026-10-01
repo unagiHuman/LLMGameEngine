@@ -65,7 +65,9 @@ try {
     Confirm-W3Check 'shader-reproducible' ($taskShaderReport.status -eq 'passed' -and $taskShaderReport.repeatedBuildBytesEqual -and $taskShaderReport.invalidSourceRejected -and
         @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/(triangle\.vert|triangle\.frag|replacement\.frag)\.spv$' }).Count -eq 6 -and
         @($taskShaderReport.products | Where-Object stage -eq 'compute').Count -eq 2 -and
-        @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/scene\.(vert|frag)\.spv$' }).Count -eq 4) @{
+        @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/scene\.(vert|frag)\.spv$' }).Count -eq 4 -and
+        @($taskShaderReport.products | Where-Object { $_.path -match '^[ab]/course\.(vert|frag)\.spv$' }).Count -eq 4 -and
+        @($taskShaderReport.products).Count -eq 16) @{
         compilerVersion=$taskShaderReport.compilerVersion; archiveSha256=$taskShaderReport.archiveSha256; productCount=@($taskShaderReport.products).Count
     }
     Restore-W3Project 'reload-restore' $taskReloadProject
