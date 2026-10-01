@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W4以降のWindowsエンジン核を実装中。W3のWindows最小受入、対応Commit/CI、独立監査・証拠保存は完了。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W4〜W10のWindows限定の受入、保存Sourceのfresh clone、CI、独立監査113項目、証拠ZIP保存まで完了。次はW11の3Dコース。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -24,10 +24,11 @@
 |W1 Commit/CI|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609)、Commit `25d9ccf`で両Runtime起動成功|
 |W2 Commit/CI|[CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436)成功、実装Commit `0826bab`。各3155検査、source23件/生成物16件のhash一致、ローカル/hosted raw全文一致|
 |W3 Commit/CI|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851)成功、実装Commit `4131fa4`。ローカルGPU/Shader交換・CoreCLR更新確認。CIはGPU未検証|
+|W4〜W10保存点/CI|実装`3e2f836`のfreshclone実GPU成功。保存設定だけを直した`095ad25`の[CI run 36811598262](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36811598262)成功、artifact欠落0。共有204 source/CPU全文一致、原計画の全ゲート完了ではない|
 
 ## 次に進める作業
 
-ユーザーがW4以降の継続を許可した。Windows限定W4〜W10の実装をまとめて受入確認中。次はW11の実際の3Dコースへ向けて3D座標/形状/カメラとScenario判定を設計する。現1軸proxyを3Dコース完成として扱わない。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
+ユーザーがW4以降の継続を許可した。Windows限定W4〜W10の実装とfresh clone受入は成功。次はW11の実際の3Dコースへ向けて3D座標/形状/カメラとScenario判定を設計する。現1軸proxyを3Dコース完成として扱わない。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

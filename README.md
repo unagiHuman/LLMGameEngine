@@ -55,7 +55,7 @@ pwsh -File .\eng\verify-clean.ps1 -Gpu
 ```
 
 この確認では保存済みCommitをGit bundleへまとめてからcloneし、NuGetのpackages/HTTP/scratch/plugins cacheとbuild生成物を引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
-Slang archiveも固定hashを再確認して新しく展開する。証拠は`artifacts/windows-foundation/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。現在の拡張版の新規clone経路はまだ未実行。
+Slang archiveも固定hashを再確認して新しく展開する。証拠は`artifacts/windows-foundation/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。W4〜W10の保存Source `3e2f836`で実GPUを含む拡張版の新規clone再現を確認済み。詳細は[Windows核の進捗](plans/windows-foundation-progress.md)。
 
 数値試験はBuild済みRunnerに`--numeric-probe tests/numerics/vectors-q32.32-v1.json`を渡して実行する。rawはJSON文字列で保存する。ARM64比較と正式な数値形式の採否は後続作業。
 

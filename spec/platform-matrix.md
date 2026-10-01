@@ -46,6 +46,8 @@ W4の[ADR 0004](../adr/0004-windows-foundation-selection.md)で2026-10-01の公�
 |Windows x64 / W2数値候補|Q32.32試作をCoreCLR/AOTで検証|[W2 report](../plans/w2-progress.md) / [CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436): source `0826bab`、各3155検査、全観測/全Tick rawがRuntime間とローカル/hosted間で一致。source23件・生成物16件のhash一致。接触SolverやクロスCPU決定性の認証ではない。|
 |Windows x64 / W3 GPU・Reload|最小成立性の固定suiteを検証|[W3 report](../plans/w3-progress.md): Commit `4131fa4`のclean source、RTX 4070 Laptop GPU、CoreCLR/AOT各17描画/交換検査、Shader再現compile、CoreCLR method更新/拒否診断。source72件/生成物160件の独立hash監査。window/swapchain/他GPU未検証。|
 |Windows x64 / W3 hosted CI|CPU経路の再現成功、GPU未検証|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851): `4131fa4`、Shader再現/実method更新と非対応診断/描画CoreCLR・AOT build成功。GPU requested=false/status=unverified。|
+|Windows x64 / W4〜W10|Windows限定suiteを保存Sourceから検証|[Windows核の進捗](../plans/windows-foundation-progress.md): `3e2f836`のfresh clone、空NuGet cache/新SDK・Slang展開、両Runtime。Compute、正規Scene/ECS/CLI、Win32操作/実GPUの1軸GameView、Component生成、Runtime編集/Reset成功。3D/manual UI/他GPU未検証。|
+|Windows x64 / W4〜W10 hosted CI|CPU/生成/buildの再現成功、GPU/GUI操作未検証|[CI run 36811598262](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36811598262): `095ad25`は`3e2f836`からartifact保存設定1行だけ変更。両Runtimeの数値/Scene/ECS/CLI/Component/Runtime編集、Shader/Component再生成、GameView build。source205/生成物638のhash実照合、欠落0、共有204 sourceとCPU State/生成物全文一致。|
 |その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
 
 記録は以下の意味で区別する。
