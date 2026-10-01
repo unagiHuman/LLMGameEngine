@@ -295,7 +295,7 @@ function Confirm-DevConsole([string]$CaseName, [string]$Directory, [string]$Comm
             foreach ($taskTx in $taskAfter.transactions) { $taskTxRows.Add([ordered]@{ processId = $taskLaunch.processId; replyFile = [IO.Path]::GetRelativePath($Directory, $taskReplyPath); txId = $taskTx.txId; undoOf = $taskTx.undoOf; appliedTick = $taskTx.appliedTick; beforeRevision = $taskTx.beforeRevision; afterRevision = $taskTx.afterRevision; changes = $taskTx.changes }) }
             $taskCategory = $(if ($taskRequest.action -ceq 'method' -and $taskAfter.codeUpdate.applied -eq $true) { 'compile-apply' } elseif ($taskRequest.action -ceq 'asset' -and $taskAfter.assetUpdate.applied -eq $true) { 'GPU-upload-fence-draw' } elseif (@($taskAfter.transactions).Count -gt 0) { 'data-accepted-boundary' } else { 'control-stdio-capture' })
             $taskMeasurements.Add([ordered]@{ category = $taskCategory; case = $CaseName; runtime = $Runtime; processId = $taskLaunch.processId; action = $taskRequest.action; status = $taskAfter.status; started = $taskExchange.started; completed = $taskExchange.completed; frequency = $taskExchange.frequency; milliseconds = ($taskExchange.completed - $taskExchange.started) * 1000.0 / $taskExchange.frequency; replyFile = $taskReplyPath })
-            $taskBefore = $taskAfter; $taskBeforeRaw = $taskAfterRaw; $taskObservationCount++
+            $taskBefore = $taskAfter; $taskBeforeRaw = $taskAfterRaw; $script:taskObservationCount++
         }
         $taskOperations = Confirm-DevOperations $taskConnection
         Assert-Dev ($taskOperations -ge $taskExchanges.Count) 'all accepted/rejected operations preserve per-operation complete before/after evidence'

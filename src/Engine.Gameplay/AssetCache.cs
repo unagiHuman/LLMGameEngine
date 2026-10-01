@@ -12,6 +12,7 @@ public sealed record AssetCacheResult(bool Hit, string ManifestPath, AssetCacheM
 public sealed class AssetCache
 {
     private readonly string sourceRoot, cacheRoot;
+    internal List<CachePublishAttempt> PublicationAttempts { get; } = [];
     public int ImportCalls { get; private set; }
     public AssetCache(string sourceRoot, string cacheRoot) { this.sourceRoot = Path.GetFullPath(sourceRoot); this.cacheRoot = Path.GetFullPath(cacheRoot); NoReparse(this.sourceRoot); NoReparse(this.cacheRoot); Directory.CreateDirectory(this.cacheRoot); NoReparse(this.cacheRoot); }
     private static void NoReparse(string path)
@@ -54,7 +55,7 @@ public sealed class AssetCache
         string temporaryName = ".pending-" + Guid.NewGuid().ToString("N"); string temporary = SafePath(cacheRoot, temporaryName); Directory.CreateDirectory(temporary);
         // Publish only a fully cooked immutable directory; corrupt entries are rejected, never overwritten by a hit.
         File.WriteAllBytes(SafePath(cacheRoot, temporaryName + "/cooked.bin"), imported); File.WriteAllText(SafePath(cacheRoot, temporaryName + "/manifest.json"), JsonSerializer.Serialize(completed, GameJson.Default.AssetCacheManifest) + "\n", new UTF8Encoding(false));
-        Directory.Move(temporary, directory); return new(false, manifestPath, completed, imported);
+        AtomicCachePublication.Publish(temporary, directory, PublicationAttempts); return new(false, manifestPath, completed, imported);
     }
     public static string CanonicalSettings(string json)
     {

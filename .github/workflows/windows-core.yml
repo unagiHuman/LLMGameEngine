@@ -11,7 +11,9 @@ permissions:
 jobs:
   core-startup:
     runs-on: windows-latest
-    timeout-minutes: 40
+    # Four development-console cases include independent cold builds and real process restoration.
+    # This job envelope does not change the per-operation acceptance/performance budgets.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
