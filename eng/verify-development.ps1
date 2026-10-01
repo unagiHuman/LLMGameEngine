@@ -256,7 +256,7 @@ function Confirm-DevConsole([string]$CaseName, [string]$Directory, [string]$Comm
     Assert-Dev ($taskConsole.runtime -ceq $Runtime -and $taskConsole.gpu -eq [bool]$Gpu) 'requested Console runtime/GPU route'
     foreach ($taskBuild in $taskConsole.builds) { Confirm-DevBuildReceipt $taskBuild }
     Assert-Dev (@($taskConsole.builds | Where-Object cacheHit).Count -gt 0 -and @($taskConsole.builds | Where-Object status -CEQ 'failed').Count -gt 0) 'verified reuse and actual failed build control'
-    $taskRows = [Collections.Generic.List[object]]::new(); $taskTxRows = [Collections.Generic.List[object]]::new(); $taskAcceptedConnections = @{}; $taskRejectedStarts = 0
+    $taskRows = [Collections.Generic.List[object]]::new(); $taskTxRows = [Collections.Generic.List[object]]::new(); $taskAcceptedConnections = [Collections.Generic.List[object]]::new(); $taskRejectedStarts = 0
     $taskLaunchFiles = @(Get-ChildItem -LiteralPath $Directory -Filter launch.json -File -Recurse)
     foreach ($taskLaunchFile in $taskLaunchFiles) {
         $taskConnection = $taskLaunchFile.DirectoryName; $taskLaunch = Read-DevJson $taskLaunchFile.FullName
@@ -273,7 +273,7 @@ function Confirm-DevConsole([string]$CaseName, [string]$Directory, [string]$Comm
         Assert-Dev ($taskReady.status -ceq 'ready' -and $taskReady.sequence -eq 0 -and $taskReady.processId -eq $taskLaunch.processId -and $taskReady.runId -ceq $taskLaunch.runId -and $taskReady.runnerGeneration -eq $taskLaunch.runnerGeneration -and $taskReady.sourceIdentity.sourceRevision -ceq $taskRevision -and $taskReady.sourceIdentity.sourceScopeSha256 -ceq $taskLaunch.sourceScopeSha256 -and $taskReady.sourceIdentity.goalCompiledSourceSha256 -ceq $taskLaunch.goalCompiledSourceSha256 -and $taskReady.buildIdentity.buildHash -ceq $taskLaunch.buildHash) 'Ready launch/Source/build binding'
         Confirm-DevBuildFiles $taskReady.buildIdentity (Split-Path $taskLaunch.runner -Parent) $Runtime $taskLaunch.launcher $taskLaunch.processId
         $taskBeforeRaw = Confirm-DevSnapshot $taskReady; Confirm-DevFrame $taskReady $taskBeforeRaw
-        $taskAcceptedConnections[[int]$taskLaunch.processId] = [ordered]@{ launch = $taskLaunch; ready = $taskReady; directory = $taskConnection }
+        $taskAcceptedConnections.Add([ordered]@{ launch = $taskLaunch; ready = $taskReady; observation = $taskObserved; directory = $taskConnection })
         if ($null -ne $taskLaunch.snapshotPath) {
             $taskInputText = [IO.File]::ReadAllText($taskLaunch.snapshotPath, $taskUtf8).TrimEnd("`n", "`r")
             $taskReadyText = Get-DevRaw ([IO.File]::ReadAllText($taskReadyPath, $taskUtf8)) @('snapshot')
@@ -305,8 +305,10 @@ function Confirm-DevConsole([string]$CaseName, [string]$Directory, [string]$Comm
     foreach ($taskSwitch in $taskConsole.switches) {
         Assert-Dev ($taskSwitch.frequency -gt 0 -and $taskSwitch.completed -ge $taskSwitch.started) 'actual restore-switch timing'
         if ($taskSwitch.status -ceq 'passed') {
-            Assert-Dev ($taskSwitch.oldProcessId -ne $taskSwitch.newProcessId -and $taskAcceptedConnections.ContainsKey([int]$taskSwitch.newProcessId)) 'new PID ready before accepted process switch'
-            $taskNewReady = $taskAcceptedConnections[[int]$taskSwitch.newProcessId].ready
+            # Windows may reuse an exited PID. Select the unique actual launch/Ready inside this switch's clock interval.
+            $taskReadyMatches = @($taskAcceptedConnections | Where-Object { $_.launch.processId -eq $taskSwitch.newProcessId -and $_.observation.frequency -eq $taskSwitch.frequency -and $_.observation.started -ge $taskSwitch.started -and $_.observation.completed -le $taskSwitch.completed })
+            Assert-Dev ($taskSwitch.oldProcessId -ne $taskSwitch.newProcessId -and $taskReadyMatches.Count -eq 1) 'unique actual new Runner launch/Ready inside accepted process switch'
+            $taskNewReady = $taskReadyMatches[0].ready
             Assert-Dev ($taskNewReady.snapshot.contentSha256 -ceq $taskSwitch.afterSnapshotSha256) 'switch actual Ready whole snapshot binding'
             if ($taskSwitch.mode -ceq 'exact') { Assert-Dev ($taskSwitch.beforeSnapshotSha256 -ceq $taskSwitch.afterSnapshotSha256) 'same logic switch entire snapshot content equality' }
         } else { Assert-Dev ($taskSwitch.status -ceq 'failed' -and $taskSwitch.beforeSnapshotSha256 -ceq $taskSwitch.afterSnapshotSha256 -and $taskSwitch.newProcessId -eq 0) 'failed build/restore preserves old accepted process pair' }
