@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "revision": "7",
+  "sceneId": "10000000-0000-4000-8000-000000000001",
+  "numericContract": "fix64-q32.32-rne-checked-v1-prototype",
+  "entities": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "name": "Fixture Sphere",
+      "position": "0",
+      "velocity": "1",
+      "radius": "0.5",
+      "reference": null
+    }
+  ]
+}

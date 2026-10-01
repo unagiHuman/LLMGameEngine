@@ -218,7 +218,7 @@ internal static class CourseProbe
                 bundle.GetProperty("pngSha256").GetString()!=FrameBundle.Hash(File.ReadAllBytes(Path.Combine(directory,"frame.png")))||
                 bundle.GetProperty("savedSourceSha256").GetString()!=FrameBundle.Hash(source)||!source.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory,"scene.jsonc")))||
                 bundle.GetProperty("inputSha256").GetString()!=FrameBundle.Hash(File.ReadAllBytes(input))||!File.ReadAllBytes(input).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory,"input.json")))||
-                bundle.GetProperty("boxes").GetArrayLength()!=7||bundle.GetProperty("appArtifacts").GetArrayLength()!=(RuntimeFeature.IsDynamicCodeSupported?10:1)||
+                bundle.GetProperty("boxes").GetArrayLength()!=7||bundle.GetProperty("appArtifacts").GetArrayLength()!=(RuntimeFeature.IsDynamicCodeSupported?11:1)||
                 bundle.GetProperty("appBuildHash").GetString()!=FrameBundle.BuildHash(host.Bundle.AppArtifacts)||bundle.GetProperty("runtimeHost").ValueKind!=JsonValueKind.Object||
                 bundle.GetProperty("depthTestEnabled").GetBoolean()!=true||bundle.GetProperty("depthWriteEnabled").GetBoolean()!=true)return false;
         }

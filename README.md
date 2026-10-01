@@ -2,6 +2,7 @@
 
 独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
 W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理、製品Renderer/Reload、Mobile Hostは未実装。
+W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook、別Runnerの診断Console、Checkpoint/Replay差分を追加した。[実行証拠と残課題](plans/w12-w20-progress.md)を参照する。検索性能とlog負荷、G2の未測定指標は機能受入と分ける。
 
 ## 参照入口
 
@@ -17,6 +18,9 @@ W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Sce
 - [Windows核の受入条件](spec/windows-foundation-acceptance.md)
 - [W11の3Dコース・Scenario・起動](plans/w11-progress.md)
 - [W11の試験前受入](spec/w11-course-acceptance.md)
+- [W12〜W20の検索・診断Alphaの進捗](plans/w12-w20-progress.md)
+- [W12〜W20の試験前受入](spec/w12-w20-windows-acceptance.md)
+- [Repositoryと診断Alphaの使用範囲](spec/repository-diagnostics.md)
 - [Windows初期使用範囲とG0の未検証](adr/0004-windows-foundation-selection.md)
 - [数値候補の契約・試験基準](spec/numeric-prototype.md)
 - [数値候補の採否記録](adr/0002-w2-fixed-point-candidate.md)
@@ -79,6 +83,9 @@ W11の保存Source `e1b2230`も新規clone・実GPU・GitHub CPU CIで確認済�
 |`src/Engine.Generators`|固定SDK RoslynによるComponent定義の限定解析・serializer/schema/registry/source map生成|
 |`src/Engine.Course`|W11別形式の3D box course、固定入力、限定kinematic判定、共通patch/restore/session|
 |`eng/verify-course.ps1` / `eng/open-course.ps1`|W11のheadless/実GPU/Win32受入と、検証済みBuildの可視起動|
+|`src/Engine.Repository` / `src/Engine.Repository.Indexer`|共通query APIと固定SDK CoreCLR Roslyn cooker、再構築可能なIndex|
+|`src/Engine.Diagnostics` / `src/Engine.Diagnostics.Runner`|Telemetry/glTF cook/FrameBundle/Replay/差分と別processのSimulation/GPU Host|
+|`eng/verify-repository.ps1` / `eng/verify-diagnostics.ps1` / `eng/open-diagnostics.ps1`|検索・診断の凍結受入と、検証済みBuildからの可視起動|
 |`assets/shaders/w3`|ソースから再現ビルドするW3 canary Shader|
 |`assets/shaders/w4`|StorageBuffer linear Compute canary|
 |`assets/shaders/w8`|Scene proxy描画のShader|

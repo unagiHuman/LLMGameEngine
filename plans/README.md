@@ -19,6 +19,7 @@
 - 2026-10-01にユーザー許可で[W3の描画・Reload成立性](w3-progress.md)へ進む。Windowsの実GPU画像、Shader再現/交換、CoreCLRメソッド更新を試験する。
 - 2026-10-01にユーザーがW4以降の継続を許可。[Windowsのエンジン核](windows-foundation-progress.md)と[試験前受入](../spec/windows-foundation-acceptance.md)に実装/証拠/未検証を記録する。
 - 同日の「W11進めて」に従い、[最初の3Dコース](w11-progress.md)を実装。Windows両Runtimeの新規clone/実GPU、GitHub CPU CI、独立監査で[W11受入](../spec/w11-course-acceptance.md)を確認した。W12は未着手、他Targetは未検証。
+- 追加の「W20まで進めれるところまで」に従い、[W12〜W20の検索・診断Alpha](w12-w20-progress.md)へ着手。[新しい事前受入](../spec/w12-w20-windows-acceptance.md)を固定し、実行可能なWindows範囲と未測定/他Targetを分ける。
 - 計画書から参照される機械処理用Backlog JSONと過去設計書は、今回提供されていない。
 
 ## 作業時の参照順

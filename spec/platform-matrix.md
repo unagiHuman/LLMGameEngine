@@ -7,7 +7,7 @@
 
 |Target|CPU / RID候補|開発/配布Runtimeの目標|検証時期|現在の証拠・不足|
 |---|---|---|---|---|
-|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|W1〜W10のWindows核に加え、W11の3D course/固定input/復元とVulkan perspective/depthを両Runtimeで確認。[W11](../plans/w11-progress.md)。製品機能/配布品質は未検証。|
+|Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|W1〜W11のWindows核に加え、W12〜W20のRepository検索と限定診断Alphaを実装。保存Source・fresh clone・CIの実行成否は[W20進捗](../plans/w12-w20-progress.md)で区別する。製品機能/配布品質は未検証。|
 |macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|MacとApple署名環境があるとユーザー確認済み。機種/CPU/OS/Xcode/SDK/GPUと起動は未検証。|
 |Linux|x64 / `linux-x64`|CoreCLR開発、CoreCLR/NativeAOT＋Vulkan|月次canary、W63〜64、W102|実機/指定distro/GPU/native build toolsは未確認。|
 |Android|ARM64 / `android-arm64`|検証した.NET for Android Runtimeを選定。固定.NET 10のCoreCLR/NativeAOTはexperimentalの別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|
@@ -48,6 +48,11 @@ W4の[ADR 0004](../adr/0004-windows-foundation-selection.md)で2026-10-01の公�
 |Windows x64 / W3 hosted CI|CPU経路の再現成功、GPU未検証|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851): `4131fa4`、Shader再現/実method更新と非対応診断/描画CoreCLR・AOT build成功。GPU requested=false/status=unverified。|
 |Windows x64 / W4〜W10|Windows限定suiteを保存Sourceから検証|[Windows核の進捗](../plans/windows-foundation-progress.md): `3e2f836`のfresh clone、空NuGet cache/新SDK・Slang展開、両Runtime。Compute、正規Scene/ECS/CLI、Win32操作/実GPUの1軸GameView、Component生成、Runtime編集/Reset成功。3D/manual UI/他GPU未検証。|
 |Windows x64 / W4〜W10 hosted CI|CPU/生成/buildの再現成功、GPU/GUI操作未検証|[CI run 36811598262](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36811598262): `095ad25`は`3e2f836`からartifact保存設定1行だけ変更。両Runtimeの数値/Scene/ECS/CLI/Component/Runtime編集、Shader/Component再生成、GameView build。source205/生成物638のhash実照合、欠落0、共有204 sourceとCPU State/生成物全文一致。|
+|Windows x64 / W11|保存Sourceの同一PC fresh cloneで先行受入|[W11進捗](../plans/w11-progress.md): `e1b2230`、CoreCLR/NativeAOT各116headless・35GPU/UI検査、13 replay・5 course frames・4 depth対照。人間による可視操作、一般接触物理は未検証。|
+|Windows x64 / W11 hosted CI|CPU/生成/build再現成功、GPU/UI未検証|[CI run 36822419084](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36822419084): `e1b2230`、欠落/余剰0と全file hashを独立照合。両Runtimeとローカルの1988 course Stateが一致。|
+|Windows x64 / W13〜W16|限定Repository APIを実装、受入成否は進捗で管理|固定SDK CoreCLR Roslyn cooker、版と全file hash、UTF-16位置、全文/trigram・stale拒否、型付き限定Graph、budget/cursor付きContext、共通APIのMCP。CoreCLR/NativeAOT queryの全文比較と100k LOC p95を[W20進捗](../plans/w12-w20-progress.md)に保存。|
+|Windows x64 / W17〜W20 CPU|限定診断の実装、受入成否は進捗で管理|loss counter付きTelemetry、限定glTF Mesh/Material cook、lossless Replay、prefix再構築Checkpoint、最初のmetadata差Tick0/Gameplay差Tick36、実compiled Build/Source/test/Contextを結ぶ診断Artifact。各Runtimeのlog負荷を機能成否と分ける。|
+|Windows x64 / W19〜W20 GPU/UI|別Runnerの実装、受入成否は進捗で管理|Runner processがSimulation/GPUを所有し、versioned IPC/readbackをConsoleへ返す。実Kill後のhidden HWND応答/paint・最終State/Frame/log保持と同Build/Shader/Device bindingを検証する。fresh cloneとhosted CPU CIは[W20進捗](../plans/w12-w20-progress.md)で別証拠とする。|
 |その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
 
 記録は以下の意味で区別する。
@@ -63,3 +68,5 @@ W4の[ADR 0004](../adr/0004-windows-foundation-selection.md)で2026-10-01の公�
 各実行証拠には日付、source revision、SDK/runtime、OS/CPU/RID、コマンド、対象機/Build、終了結果、Reportへのリンクを付ける。CoreCLRとNativeAOT、AndroidとQuestを一つの成功ラベルでまとめない。
 
 2026-10-01のユーザー指示によりWindowsを先行し、実機詳細と他CPU実行は後回し。共有C#設計・fixture・raw比較経路を維持し、未実行Targetは未検証と記録する。
+
+W12〜W20は[Windows先行の凍結受入](w12-w20-windows-acceptance.md)を用いる。G2の実モデル/token/介入時間/初回原因特定時間/失敗率、未公開30課題、Context全dumpとの比較は未測定。検索p95≤1s/log負荷≤5%の測定目標を機能成功で置き換えない。Roslynの一般MSBuild/全Source Generator binding、Prefab一般Graph、glTF描画、任意ECS/RNGの直接Snapshot、可視human UI/DPI/keyboard、他GPU、ARM64/Mobile、一般接触物理はこのAlphaの受入範囲に含めない。

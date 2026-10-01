@@ -181,7 +181,8 @@ try {
                     ($taskBundle.camera.target -join ',') -ceq '1,0,0' -and $taskBundle.camera.aspect -eq 1 -and
                     [Math]::Abs($taskBundle.camera.verticalFovRadians - [Math]::PI/4) -lt 0.000001 -and $taskBundle.runtimeHost.sha256.Length -eq 64
                 ) @{state=$taskBundle.stateSha256;rgba=$taskBundle.rgbaSha256;tick=$taskBundle.tick;revision=$taskBundle.sceneRevision}
-                $taskExpectedAppCount=$(if($taskMode -eq 'CoreCLR'){10}else{1})
+                # W19 adds the actual Engine.Diagnostics dependency to the Console build.
+                $taskExpectedAppCount=$(if($taskMode -eq 'CoreCLR'){11}else{1})
                 Confirm-CourseCheck ($taskId+'-'+$taskName+'-actual-build-file-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount) $taskExpectedAppCount
                 $taskBuildLines=@($taskBundle.appArtifacts | Sort-Object {$_.path | Split-Path -Leaf} -CaseSensitive | ForEach-Object {
                     if ((Get-CourseHash $_.path) -cne $_.sha256) {throw 'Actual course application file hash differs.'}

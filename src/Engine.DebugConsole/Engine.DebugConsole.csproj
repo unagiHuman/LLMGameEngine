@@ -5,6 +5,7 @@
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Engine.Diagnostics/Engine.Diagnostics.csproj" />
     <ProjectReference Include="../Engine.Commands/Engine.Commands.csproj" />
     <ProjectReference Include="../Engine.Course/Engine.Course.csproj" />
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />

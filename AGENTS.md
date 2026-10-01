@@ -24,7 +24,8 @@ Unityのプロフェッショナル
 W2の実装・数値試験・残る比較は[W2進捗](plans/w2-progress.md)で確認する。
 W3の描画・Reload試作は[W3進捗](plans/w3-progress.md)、試験前基準は[W3仕様](spec/rendering-reload-prototype.md)で確認する。
 W11の3Dコースと固定入力・復元は[W11進捗](plans/w11-progress.md)、[W11受入](spec/w11-course-acceptance.md)、[ADR 0005](adr/0005-w11-kinematic-course.md)で確認する。旧1軸Scene契約と限定course形式を混同しない。
-W11の保存Source `e1b2230`はWindows両Runtime/実GPUのfresh cloneとhosted CPU CIで先行受入を確認済み。可視UIの人間操作、一般接触物理、ARM64/Mobileは未検証。W12のタスク凍結・基準測定はまだ実行していない。
+W11の保存Source `e1b2230`はWindows両Runtime/実GPUのfresh cloneとhosted CPU CIで先行受入を確認済み。可視UIの人間操作、一般接触物理、ARM64/Mobileは未検証。
+ユーザーの「W20まで進めれるところまで」によりW12〜W20へ着手。引継ぎは[W12〜W20進捗](plans/w12-w20-progress.md)、[試験前受入](spec/w12-w20-windows-acceptance.md)、[使用範囲](spec/repository-diagnostics.md)を確認する。W12の3公開smoke課題を実装前に凍結したが、実LLM token/人間時間などの取得不能指標をnull理由のまま残しG2全体を完了扱いしない。検索速度/log overheadの測定目標とfunctional試験の成否も分ける。
 
 2026-10-01のユーザー指示でW2へ着手する。他Platformを意識した共有C#設計を維持しつつ、Windowsを基点に進める。実機詳細の棚卸しは後回しでよい。ARM64や他Platformの未実行は明示して残し、Windowsの成功をクロスCPUの受入完了として扱わない。数値候補と試験前の基準は[W2数値試作](spec/numeric-prototype.md)を参照する。
 

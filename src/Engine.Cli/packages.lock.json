@@ -41,6 +41,9 @@
           "Engine.Core": "[1.0.0, )"
         }
       },
+      "engine.repository": {
+        "type": "Project"
+      },
       "engine.simulation": {
         "type": "Project",
         "dependencies": {

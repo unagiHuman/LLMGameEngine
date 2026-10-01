@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "roots": [
+    "src",
+    "tests",
+    "assets",
+    "spec",
+    "eng"
+  ],
+  "extensions": [
+    ".cs",
+    ".csproj",
+    ".json",
+    ".jsonc",
+    ".md",
+    ".ps1",
+    ".slnx",
+    ".props",
+    ".slang",
+    ".txt",
+    ".yml"
+  ],
+  "rootFiles": [
+    "global.json",
+    "Directory.Build.props",
+    "NuGet.Config",
+    "LLMGameEngine.slnx"
+  ],
+  "projects": [
+    {
+      "id": "core",
+      "assemblyName": "Engine.Core",
+      "sourceDirectories": [
+        "src/Engine.Core"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [],
+      "implicitUsings": [
+        "System",
+        "System.Collections.Generic",
+        "System.IO",
+        "System.Linq",
+        "System.Net.Http",
+        "System.Threading",
+        "System.Threading.Tasks"
+      ],
+      "defines": [
+        "NET",
+        "NET10_0",
+        "NETCOREAPP",
+        "NET10_0_OR_GREATER",
+        "NETCOREAPP3_1_OR_GREATER"
+      ],
+      "allowUnsafe": false
+    },
+    {
+      "id": "contracts",
+      "assemblyName": "Engine.Contracts",
+      "sourceDirectories": [
+        "src/Engine.Contracts"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [],
+      "implicitUsings": [
+        "System",
+        "System.Collections.Generic",
+        "System.IO",
+        "System.Linq",
+        "System.Net.Http",
+        "System.Threading",
+        "System.Threading.Tasks"
+      ],
+      "defines": [
+        "NET",
+        "NET10_0",
+        "NETCOREAPP",
+        "NET10_0_OR_GREATER",
+        "NETCOREAPP3_1_OR_GREATER"
+      ],
+      "allowUnsafe": false
+    },
+    {
+      "id": "authoring",
+      "assemblyName": "Engine.Authoring",
+      "sourceDirectories": [
+        "src/Engine.Authoring"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [
+        "core",
+        "contracts"
+      ],
+      "implicitUsings": [
+        "System",
+        "System.Collections.Generic",
+        "System.IO",
+        "System.Linq",
+        "System.Net.Http",
+        "System.Threading",
+        "System.Threading.Tasks"
+      ],
+      "defines": [
+        "NET",
+        "NET10_0",
+        "NETCOREAPP",
+        "NET10_0_OR_GREATER",
+        "NETCOREAPP3_1_OR_GREATER"
+      ],
+      "allowUnsafe": false
+    },
+    {
+      "id": "simulation",
+      "assemblyName": "Engine.Simulation",
+      "sourceDirectories": [
+        "src/Engine.Simulation"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [
+        "core",
+        "contracts"
+      ],
+      "implicitUsings": [
+        "System",
+        "System.Collections.Generic",
+        "System.IO",
+        "System.Linq",
+        "System.Net.Http",
+        "System.Threading",
+        "System.Threading.Tasks"
+      ],
+      "defines": [
+        "NET",
+        "NET10_0",
+        "NETCOREAPP",
+        "NET10_0_OR_GREATER",
+        "NETCOREAPP3_1_OR_GREATER"
+      ],
+      "allowUnsafe": false
+    },
+    {
+      "id": "course",
+      "assemblyName": "Engine.Course",
+      "sourceDirectories": [
+        "src/Engine.Course"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [
+        "core",
+        "contracts"
+      ],
+      "implicitUsings": [
+        "System",
+        "System.Collections.Generic",
+        "System.IO",
+        "System.Linq",
+        "System.Net.Http",
+        "System.Threading",
+        "System.Threading.Tasks"
+      ],
+      "defines": [
+        "NET",
+        "NET10_0",
+        "NETCOREAPP",
+        "NET10_0_OR_GREATER",
+        "NETCOREAPP3_1_OR_GREATER"
+      ],
+      "allowUnsafe": false
+    }
+  ],
+  "sourceMaps": [
+    "src/Engine.Contracts/Generated/MotionComponent.source-map.json"
+  ],
+  "sceneRoots": [
+    "tests/authoring",
+    "tests/commands",
+    "tests/course"
+  ],
+  "scenarioManifests": [
+    "tests/authoring/vectors-scene-v1.json",
+    "tests/ecs/vectors-ecs-v1.json",
+    "tests/commands/vectors-commands-v1.json",
+    "tests/course/vectors-course-v1.json"
+  ],
+  "domainBindings": [
+    {
+      "kind": "component-system",
+      "domainId": "component:30000000-0000-4000-8000-000000000001",
+      "projectId": "simulation",
+      "qualifiedSymbol": "Engine.Simulation.DeterministicWorld.AdvanceCandidate"
+    },
+    {
+      "kind": "course-rule-code",
+      "domainId": "course-rule:kinematic-course-v1",
+      "projectId": "course",
+      "qualifiedSymbol": "Engine.Course.CourseSession.Step"
+    }
+  ]
+}

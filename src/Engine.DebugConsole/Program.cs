@@ -12,6 +12,7 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if(args.Contains("--diagnostic",StringComparer.Ordinal))return DiagnosticProbe.Run(args);
         if (args.Contains("--course", StringComparer.Ordinal)) return CourseProbe.Run(args);
         if (args.Length == 1 && args[0] == "--help")
         {

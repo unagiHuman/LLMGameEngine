@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w13-w16-repository-v1",
+  "workspace": "workspace",
+  "profile": "profile.json",
+  "expectedSymbolIds": [
+    "fixture|RepositoryFixture|T:Fixture.A.Agent",
+    "fixture|RepositoryFixture|M:Fixture.A.Agent.Ping",
+    "fixture|RepositoryFixture|T:Fixture.B.Agent",
+    "fixture|RepositoryFixture|M:Fixture.B.Agent.Ping",
+    "fixture|RepositoryFixture|T:Fixture.Shared.Base",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Base.Work",
+    "fixture|RepositoryFixture|T:Fixture.Shared.Derived",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Derived.Work",
+    "fixture|RepositoryFixture|T:Fixture.Shared.Overloads",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.M(System.Int32)",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.M(System.String)",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.Go",
+    "fixture|RepositoryFixture|T:Fixture.Shared.Constants",
+    "fixture|RepositoryFixture|F:Fixture.Shared.Constants.Large"
+  ],
+  "expectedCallPairs": [
+    "fixture|RepositoryFixture|M:Fixture.Shared.Derived.Work→fixture|RepositoryFixture|M:Fixture.Shared.Base.Work",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.Go→fixture|RepositoryFixture|M:Fixture.Shared.Overloads.M(System.Int32)",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.Go→fixture|RepositoryFixture|M:Fixture.Shared.Overloads.M(System.String)",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.Go→fixture|RepositoryFixture|M:Fixture.A.Agent.Ping",
+    "fixture|RepositoryFixture|M:Fixture.Shared.Overloads.Go→fixture|RepositoryFixture|M:Fixture.B.Agent.Ping"
+  ],
+  "expectedHierarchyPairs": [
+    "inherits:fixture|RepositoryFixture|T:Fixture.Shared.Derived→fixture|RepositoryFixture|T:Fixture.Shared.Base",
+    "overrides:fixture|RepositoryFixture|M:Fixture.Shared.Derived.Work→fixture|RepositoryFixture|M:Fixture.Shared.Base.Work"
+  ],
+  "requiredSourceFiles": [
+    "src/Engine.Contracts/Components/MotionComponent.cs",
+    "src/Engine.Contracts/Generated/MotionComponent.generated.cs",
+    "src/Engine.Contracts/Generated/MotionComponent.schema.json",
+    "src/Engine.Contracts/Generated/MotionComponent.source-map.json"
+  ]
+}

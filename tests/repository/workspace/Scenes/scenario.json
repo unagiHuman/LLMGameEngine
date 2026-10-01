@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w15-domain-fixture-v1",
+  "scene": "scene.jsonc",
+  "cases": [
+    {
+      "id": "motion",
+      "file": "scene.jsonc"
+    }
+  ]
+}

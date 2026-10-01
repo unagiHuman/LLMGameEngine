@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "telemetry-canonical-v1",
+  "rawCases": [
+    {"value":null,"accepted":true},
+    {"value":"0","accepted":true},
+    {"value":"1","accepted":true},
+    {"value":"-1","accepted":true},
+    {"value":"9223372036854775807","accepted":true},
+    {"value":"-9223372036854775808","accepted":true},
+    {"value":"-0","accepted":false},
+    {"value":"+1","accepted":false},
+    {"value":"01","accepted":false},
+    {"value":"-01","accepted":false},
+    {"value":"9223372036854775808","accepted":false},
+    {"value":"-9223372036854775809","accepted":false},
+    {"value":"","accepted":false},
+    {"value":" ","accepted":false},
+    {"value":" 1","accepted":false},
+    {"value":"1 ","accepted":false},
+    {"value":"1.0","accepted":false},
+    {"value":"1e0","accepted":false},
+    {"value":"١","accepted":false},
+    {"value":"１","accepted":false},
+    {"value":"−1","accepted":false}
+  ],
+  "uuidCases": [
+    {"value":"60000000-0000-4000-8000-00000000000a","accepted":true},
+    {"value":"00000000-0000-0000-0000-000000000000","accepted":true},
+    {"value":"60000000-0000-4000-8000-00000000000A","accepted":false},
+    {"value":"6000000000004000800000000000000a","accepted":false},
+    {"value":"{60000000-0000-4000-8000-00000000000a}","accepted":false},
+    {"value":" 60000000-0000-4000-8000-00000000000a","accepted":false},
+    {"value":"60000000-0000-4000-8000-00000000000a ","accepted":false},
+    {"value":"60000000_0000-4000-8000-00000000000a","accepted":false},
+    {"value":"60000000-0000-4000-8000-00000000000g","accepted":false},
+    {"value":"60000000-0000-4000-8000-00000000000ａ","accepted":false},
+    {"value":"","accepted":false}
+  ],
+  "nullRunAccepted": false,
+  "nullEntityAccepted": true
+}

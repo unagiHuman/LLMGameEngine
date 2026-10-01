@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "roots": [
+    "Code",
+    "Partial",
+    "Scenes",
+    "src"
+  ],
+  "extensions": [
+    ".cs",
+    ".json",
+    ".jsonc"
+  ],
+  "rootFiles": [
+    "profile.json"
+  ],
+  "projects": [
+    {
+      "id": "fixture",
+      "assemblyName": "RepositoryFixture",
+      "sourceDirectories": [
+        "Code"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [],
+      "implicitUsings": [
+        "System"
+      ],
+      "defines": [
+        "REPOSITORY_FIXTURE"
+      ],
+      "allowUnsafe": false
+    },
+    {
+      "id": "partial",
+      "assemblyName": "RepositoryPartial",
+      "sourceDirectories": [
+        "Partial"
+      ],
+      "sourceFiles": [],
+      "projectReferences": [],
+      "implicitUsings": [],
+      "defines": [],
+      "allowUnsafe": false
+    }
+  ],
+  "sourceMaps": [
+    "src/Engine.Contracts/Generated/MotionComponent.source-map.json"
+  ],
+  "sceneRoots": [
+    "Scenes"
+  ],
+  "scenarioManifests": [
+    "Scenes/scenario.json"
+  ],
+  "domainBindings": [
+    {
+      "kind": "component-system",
+      "domainId": "component:30000000-0000-4000-8000-000000000001",
+      "projectId": "fixture",
+      "qualifiedSymbol": "Fixture.Shared.Overloads.Go"
+    }
+  ]
+}

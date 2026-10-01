@@ -1,0 +1,1 @@
+{"schemaVersion":1,"suiteVersion":"w17-w20-diagnostics-v1","course":"../course/course.jsonc","input":"../course/input.json","patch":"../course/fix.json","bridgePatch":"../course/bridge-only.json","asset":"triangle.gltf"}

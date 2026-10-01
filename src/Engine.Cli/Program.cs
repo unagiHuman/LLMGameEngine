@@ -18,6 +18,7 @@ internal static class Program
     {
         try
         {
+            if (args.Length > 0 && args[0] is "code" or "project" or "context" or "repository" or "mcp") return RepositoryCli.Run(args);
             if (args.Length > 0 && args[0] == "course") return CourseCli.Run(args[1..]);
             if (args.Length == 1 && args[0] == "--help")
             {
@@ -26,7 +27,7 @@ internal static class Program
                         "test --commands <vectors.json> --output <newdir>", "test --scene <file> --ticks <0..600>",
                         "capture --scene <file> --ticks <0..600> --kind state --output <newdir>",
                         "runtime --scene <file> --entity <UUID> --expectedTick <integer> --output <newdir> [--position <decimal>] [--velocity <decimal>] [--radius <decimal>]",
-                        "test --runtime <vectors.json> --output <newdir>"] }); return 0;
+                        "test --runtime <vectors.json> --output <newdir>", "code --help", "project --help", "context --help", "repository --help", "mcp --help"] }); return 0;
             }
             if (args.Length < 1 || (args.Length - 1) % 2 != 0) return Usage("CLI requires a command and exact option/value pairs.");
             string command = args[0]; var options = new Dictionary<string, string>(StringComparer.Ordinal);

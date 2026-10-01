@@ -83,7 +83,8 @@ try {
                     $taskBundle.pngSha256 -ceq (Get-FileHash -LiteralPath (Join-Path $taskFramePath 'frame.png') -Algorithm SHA256).Hash.ToLowerInvariant()
                 ) @{stateSha256=$taskBundle.stateSha256;rgbaSha256=$taskBundle.rgbaSha256;appBuildHash=$taskBundle.appBuildHash}
                 # W11 adds Engine.Course as an actual DebugConsole dependency. Keep every app byte in provenance.
-                $taskExpectedAppCount=$(if ($taskMode -eq 'CoreCLR') {10} else {1})
+                # W19 adds the actual Engine.Diagnostics dependency to the Console build.
+                $taskExpectedAppCount=$(if ($taskMode -eq 'CoreCLR') {11} else {1})
                 Confirm-GameViewCheck ($taskId+'-'+$taskCaptureName+'-app-artifact-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount) $taskExpectedAppCount
                 $taskBuildLines=@($taskBundle.appArtifacts | Sort-Object {$_.path | Split-Path -Leaf} -CaseSensitive | ForEach-Object {
                     $taskAppHash=(Get-FileHash -LiteralPath $_.path -Algorithm SHA256).Hash.ToLowerInvariant()

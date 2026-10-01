@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "w12-public-smoke-tasks-v1",
+  "frozenBeforeImplementation": true,
+  "baselineSourceRevision": "632f572e58777dd640b5b253780b8b8f9cc7fe16",
+  "classification": "three public implementation smoke tasks; not an unseen-task model benchmark",
+  "tasks": [
+    {
+      "id": "scene-legal-fix-and-restore",
+      "operationKind": "saved-scene-edit",
+      "scene": "tests/course/course.jsonc",
+      "input": "tests/course/input.json",
+      "patch": "tests/course/fix.json",
+      "expectedBefore": "FALL:17",
+      "expectedAfter": "SUCCESS:55",
+      "expectedRestore": "FALL:17:all-canonical-states-equal",
+      "evidence": ["new-source-copy", "exact-patch-result", "run-states", "same-frame-state-bundle", "restored-source-all-bytes"]
+    },
+    {
+      "id": "code-limited-asset-importer",
+      "operationKind": "csharp-source-edit-build-test",
+      "expected": "bounded glTF2 triangle POSITION/index/baseColorFactor import and deterministic rejection of malformed assets",
+      "evidence": ["source-diff", "locked-build", "exact-vertex-index-material-oracle", "negative-cases", "fresh-cook-byte-equality"]
+    },
+    {
+      "id": "diagnose-closed-door",
+      "operationKind": "search-replay-context-diagnosis",
+      "fault": "bridge width patched; door remains closed",
+      "reference": "legal two-field patch with open door",
+      "expectedFault": "DOOR:36",
+      "expectedReference": "SUCCESS:55",
+      "expectedFirstCanonicalMetadataDifference": "0",
+      "expectedFirstGameplayDifference": "36",
+      "evidence": ["same-input-hash", "source-field-diff", "full-state-traces", "gpu-frame-state-bundles", "source-symbol", "related-scenario", "bounded-context-pack"]
+    }
+  ],
+  "measurements": {
+    "commandWallClock": "measure actual commands separately from LLM work",
+    "failureRate": "publish all task-level trials that are measured; do not infer from test-case counts",
+    "actualModelId": "null unless exposed by execution metadata",
+    "actualLlmTokens": "null unless exposed by execution metadata",
+    "humanInterventionSeconds": "null unless actually measured",
+    "timeToFirstCauseSeconds": "null unless actually measured"
+  }
+}

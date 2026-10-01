@@ -43,13 +43,16 @@ function Invoke-RecordedCommand {
     param([string]$Name, [string]$Executable, [string[]]$Arguments, [int]$ExpectedExitCode = 0)
     $taskLog = Join-Path $taskOutput ($Name + '.log')
     Write-Host ('Running ' + $Name)
+    $taskClock = [System.Diagnostics.Stopwatch]::StartNew()
     $taskLines = @(& $Executable @Arguments 2>&1 | ForEach-Object { $_.ToString() })
     $taskExit = $LASTEXITCODE
+    $taskClock.Stop()
     $taskLines | Set-Content -LiteralPath $taskLog -Encoding utf8
     $taskSteps.Add([ordered]@{
         name = $Name; executable = $Executable; arguments = $Arguments
         exitCode = $taskExit; expectedExitCode = $ExpectedExitCode
         passed = ($taskExit -eq $ExpectedExitCode); log = ($Name + '.log')
+        wallClockMilliseconds = $taskClock.Elapsed.TotalMilliseconds
     })
     if ($taskExit -ne $ExpectedExitCode) {
         throw ($Name + ' exited ' + $taskExit + '. See ' + $taskLog)
@@ -101,6 +104,12 @@ function Confirm-Numeric {
 
 Push-Location $taskRoot
 try {
+    $taskDevelopmentFixture='tests/development-loop/tasks-v1.json'
+    $taskFrozenHash=(Get-FileHash -LiteralPath $taskDevelopmentFixture -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($taskFrozenHash -cne '07a2368ff9fafd6d9bb674a3b7066738edf1fcf12c8e939f699fbb35da58141e' -or
+        (Get-FileHash -LiteralPath 'spec/w12-w20-windows-acceptance.md' -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'b4b47d63d711aa667a4377db7a537055e2f2a03bad6e08b34010995722b54b87') {
+        throw 'The W12 task set or W12-W20 pre-implementation acceptance bytes changed.'
+    }
     $taskSdk = Invoke-RecordedCommand 'sdk-version' $taskDotnet @('--version')
     $taskExpectedSdk = (Get-Content -LiteralPath 'global.json' -Raw | ConvertFrom-Json).sdk.version
     if ($taskSdk.Trim() -ne $taskExpectedSdk) { throw 'SDK does not match global.json.' }
@@ -201,6 +210,41 @@ try {
     $taskCourseReport=Get-Content -LiteralPath (Join-Path $taskOutput 'course/report.json') -Raw | ConvertFrom-Json
     if ($taskCourseReport.status -cne 'passed' -or ($Gpu -and $taskCourseReport.gpuStatus -cne 'passed')) {throw 'W11 Course verification failed.'}
     $taskChecks.Add([ordered]@{name='w11-course';passed=$true;observed=@{gpuStatus=$taskCourseReport.gpuStatus;checks=@($taskCourseReport.checks).Count}})
+    $taskRepositoryArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-repository.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'repository'),
+        '-CliCoreClrDirectory',(Join-Path $taskOutput 'foundation/cli-coreclr'),'-CliExecutable',(Join-Path $taskOutput 'foundation/cli-native/Engine.Cli.exe'))
+    if ($UpdateLocks) { $taskRepositoryArguments += '-UpdateLocks' }
+    $null=Invoke-RecordedCommand 'repository' $taskPwsh $taskRepositoryArguments
+    $taskRepositoryReport=Get-Content -LiteralPath (Join-Path $taskOutput 'repository/report.json') -Raw | ConvertFrom-Json
+    if ($taskRepositoryReport.status -cne 'passed') { throw 'W13-W16 Repository verification failed.' }
+    $taskChecks.Add([ordered]@{name='w13-w16-repository';passed=$true;observed=@{checks=@($taskRepositoryReport.checks).Count;performanceStatus=$taskRepositoryReport.performanceStatus}})
+    $taskDiagnosticArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-diagnostics.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'diagnostics'),
+        '-ShaderDirectory',(Join-Path $taskOutput 'w3/shaders/a'),'-ConsoleCoreClrDirectory',(Join-Path $taskOutput 'gameview/coreclr'),
+        '-ConsoleNativeExecutable',(Join-Path $taskOutput 'gameview/native/Engine.DebugConsole.exe'),'-RepositoryDirectory',(Join-Path $taskOutput 'repository'))
+    if ($UpdateLocks) { $taskDiagnosticArguments += '-UpdateLocks' }
+    if ($Gpu) { $taskDiagnosticArguments += '-Gpu' }
+    $null=Invoke-RecordedCommand 'diagnostics' $taskPwsh $taskDiagnosticArguments
+    $taskDiagnosticReport=Get-Content -LiteralPath (Join-Path $taskOutput 'diagnostics/report.json') -Raw | ConvertFrom-Json
+    if ($taskDiagnosticReport.status -cne 'passed' -or ($Gpu -and $taskDiagnosticReport.gpuStatus -cne 'passed')) { throw 'W17-W20 diagnostics verification failed.' }
+    $taskChecks.Add([ordered]@{name='w17-w20-diagnostics';passed=$true;observed=@{gpuStatus=$taskDiagnosticReport.gpuStatus;checks=@($taskDiagnosticReport.checks).Count;performanceStatus=$taskDiagnosticReport.performanceStatus}})
+    $taskFrozenTasks=Get-Content -LiteralPath $taskDevelopmentFixture -Raw | ConvertFrom-Json
+    $taskOperationEvidence=@(
+        @{id='scene-legal-fix-and-restore';commands=@('course');reports=@('course/report.json')},
+        @{id='code-limited-asset-importer';commands=@('diagnostics');reports=@('diagnostics/report.json')},
+        @{id='diagnose-closed-door';commands=@('repository','diagnostics');reports=@('repository/report.json','diagnostics/report.json')}
+    )
+    $taskOperationTrials=@(foreach($taskOperation in $taskOperationEvidence) {
+        $taskMeasuredCommands=@($taskSteps | Where-Object {$_.name -in $taskOperation.commands})
+        if ($taskMeasuredCommands.Count -ne $taskOperation.commands.Count) { throw 'Missing measured development-loop operation.' }
+        [ordered]@{id=$taskOperation.id;status='passed';measurementKind='one integrated command invocation, not an independent LLM trial';
+            measuredCommands=$taskMeasuredCommands;reports=@(foreach($taskRelativeReport in $taskOperation.reports) {
+                [ordered]@{path=$taskRelativeReport;sha256=(Get-FileHash -LiteralPath (Join-Path $taskOutput $taskRelativeReport) -Algorithm SHA256).Hash.ToLowerInvariant()}
+            })}
+    })
+    [ordered]@{schemaVersion=1;suiteVersion=$taskFrozenTasks.suiteVersion;frozenTaskSha256=$taskFrozenHash;baselineSourceRevision=$taskFrozenTasks.baselineSourceRevision;
+        operations=$taskOperationTrials;gpuRequested=[bool]$Gpu;actualModelId=$null;actualLlmTokens=$null;humanInterventionSeconds=$null;timeToFirstCauseSeconds=$null;llmTaskFailureRate=$null;
+        unavailableReason='The execution API does not expose actual model/token metadata, human intervention and first-cause time were not measured, and complete independent LLM trial records are unavailable.';
+        g2Status='partial';scope='Three frozen public smoke operations. Command wall times can overlap across operations and are not LLM work time. Unit-check counts are not task success rates. No unseen-task or model-comparison benchmark.'
+    } | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath (Join-Path $taskOutput 'development-loop.json') -Encoding utf8
     $taskStatus = 'passed'
 } catch {
     $taskFailure = $_.Exception.Message
@@ -238,7 +282,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 5; task = 'Windows-engine-foundation'
+        schemaVersion = 6; task = 'Windows-engine-foundation'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -256,7 +300,7 @@ try {
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
         gpuRequested = [bool]$Gpu
-        scope = 'Windows x64 W1-W11 startup/numerics, shader build/reload/render/compute, authoring/ECS/CLI/runtime and kinematic 3D course with exact source rollback. GPU and hidden native UI only with -Gpu. ARM64/mobile/other GPUs, manual usability and general physics remain unverified.'
+        scope = 'Windows x64 W1-W20 functional startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository queries/context, structured telemetry, limited glTF cooking, separate diagnostic Runner, validated prefix checkpoints and replay diffs. GPU and hidden native UI only with -Gpu. Performance goals are reported separately. G2 actual LLM metrics, ARM64/mobile/other GPUs, manual usability and general physics remain unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

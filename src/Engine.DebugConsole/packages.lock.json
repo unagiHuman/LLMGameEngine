@@ -68,6 +68,12 @@
           "Engine.Core": "[1.0.0, )"
         }
       },
+      "engine.diagnostics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Course": "[1.0.0, )"
+        }
+      },
       "engine.rendering.vulkan": {
         "type": "Project",
         "dependencies": {

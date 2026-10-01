@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Repository/Engine.Repository.csproj" />
+    <ProjectReference Include="../Engine.Authoring/Engine.Authoring.csproj" />
+    <ProjectReference Include="../Engine.Course/Engine.Course.csproj" />
+    <Reference Include="Microsoft.CodeAnalysis">
+      <HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp">
+      <HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private>
+    </Reference>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>CompilerSdkVersion</_Parameter1><_Parameter2>$(NETCoreSdkVersion)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <Target Name="CheckRepositoryIndexerCompiler" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(PublishAot)' == 'true'" Text="Repository cooker uses Roslyn and is CoreCLR only; query library supports NativeAOT." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="Repository cooker requires SDK 10.0.401." />
+  </Target>
+</Project>

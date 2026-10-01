@@ -13,4 +13,8 @@
   <Project Path="src/Engine.Generators/Engine.Generators.csproj" />
   <Project Path="src/Engine.DebugConsole/Engine.DebugConsole.csproj" />
   <Project Path="src/Engine.Course/Engine.Course.csproj" />
+  <Project Path="src/Engine.Repository/Engine.Repository.csproj" />
+  <Project Path="src/Engine.Repository.Indexer/Engine.Repository.Indexer.csproj" />
+  <Project Path="src/Engine.Diagnostics/Engine.Diagnostics.csproj" />
+  <Project Path="src/Engine.Diagnostics.Runner/Engine.Diagnostics.Runner.csproj" />
 </Solution>
