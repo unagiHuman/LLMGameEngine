@@ -14,7 +14,7 @@
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
-|Commit/CI|[指定リポジトリ](https://github.com/unagiHuman/LLMGameEngine)へoriginを接続。既存のMIT LICENSEと履歴を保持してローカル統合済み。初回pushは送信承認待ち、GitHub CIは未実行|
+|Commit/CI|[指定リポジトリ](https://github.com/unagiHuman/LLMGameEngine)へ初回push済み。初回CIは両Runtime起動成功。checkoutの改行変換によるsource hash差を修正して再確認中|
 
 ## 次に進める作業
 

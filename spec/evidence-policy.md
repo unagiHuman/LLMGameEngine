@@ -8,6 +8,7 @@
 - ソース、計画、要件、ADR、SDK指定、NuGet lock、検証/CI script、引継ぎをGitへ保存する。
 - 受入確認と差分レビュー後、関連する変更をローカルCommitにまとめる。Commitは作業保存点であり、週全体や製品完成の判定とは分ける。
 - Build/SDK/package cache、署名鍵、環境secretをCommitに含めない。依存取得元とhashは文書・lockへ記録する。
+- `.gitattributes`でcheckout時の改行変換を無効にし、Commit内のバイト列を保持する。source hashは対象Commitの実体と照合する。
 - ユーザー指定のGitHub保存先へremote/CIを接続する。既存LICENSEと履歴を保持し、通常のpushで同期する。外部公開は別の依頼範囲として扱う。
 
 ## 実行証拠
