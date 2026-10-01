@@ -21,6 +21,9 @@ Unityのプロフェッショナル
 2026-09-30にユーザー依頼でW1 / Day 1へ着手した。全工程の暦日・週区切りは未固定。
 作業を引き継ぐ際は[README](README.md)と[現在の週](plans/current-week.md)を先に確認する。
 実装済み範囲・証拠・未確認Targetは[Day 1報告](plans/day1-report.md)、[W1の追加作業](plans/w1-progress.md)、[対応表](spec/platform-matrix.md)で確認する。
+W2の実装・数値試験・残る比較は[W2進捗](plans/w2-progress.md)で確認する。
+
+2026-10-01のユーザー指示でW2へ着手する。他Platformを意識した共有C#設計を維持しつつ、Windowsを基点に進める。実機詳細の棚卸しは後回しでよい。ARM64や他Platformの未実行は明示して残し、Windowsの成功をクロスCPUの受入完了として扱わない。数値候補と試験前の基準は[W2数値試作](spec/numeric-prototype.md)を参照する。
 
 - CPU側所有コードと物理をC#とし、Unity等をHostにしないという計画上の境界に従う。
 - Simulationへ描画/MLのfloat結果を直接戻さない。数値形式などの共有契約は試験前に確定済みと扱わない。

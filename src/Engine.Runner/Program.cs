@@ -3,16 +3,22 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Engine.Core;
+using Engine.Runner.Verification;
 
 if (args is ["--help"])
 {
-    Console.WriteLine("Engine.Runner --smoke");
+    Console.WriteLine("Engine.Runner --smoke | --numeric-probe <fixturepath>");
     return 0;
+}
+
+if (args is ["--numeric-probe", var fixturePath])
+{
+    return NumericProbe.Execute(fixturePath);
 }
 
 if (args is not ["--smoke"])
 {
-    Console.Error.WriteLine("Usage: Engine.Runner --smoke");
+    Console.Error.WriteLine("Usage: Engine.Runner --smoke | --numeric-probe <fixturepath>");
     return 2;
 }
 

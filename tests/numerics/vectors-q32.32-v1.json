@@ -1,0 +1,767 @@
+{
+  "schemaVersion": 1,
+  "contractId": "fix64-q32.32-rne-checked-v1-prototype",
+  "seed": "9e3779b9",
+  "randomPairs": 512,
+  "roundTripSamples": 256,
+  "decimalSamples": 256,
+  "benchmarkIterations": 100000,
+  "cases": [
+    {
+      "id": "parse-zero",
+      "operation": "parse",
+      "a": "0",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-neg-zero",
+      "operation": "parse",
+      "a": "-0.0000",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-one",
+      "operation": "parse",
+      "a": "1",
+      "b": null,
+      "expectedRaw": "4294967296",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-leading-zero",
+      "operation": "parse",
+      "a": "00001.500",
+      "b": null,
+      "expectedRaw": "6442450944",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-tenth",
+      "operation": "parse",
+      "a": "0.1",
+      "b": null,
+      "expectedRaw": "429496730",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-neg-tenth",
+      "operation": "parse",
+      "a": "-0.1",
+      "b": null,
+      "expectedRaw": "-429496730",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-half-lsb",
+      "operation": "parse",
+      "a": "0.000000000116415321826934814453125",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-three-half-lsb",
+      "operation": "parse",
+      "a": "0.000000000349245965480804443359375",
+      "b": null,
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-five-half-lsb",
+      "operation": "parse",
+      "a": "0.000000000582076609134674072265625",
+      "b": null,
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-neg-half-lsb",
+      "operation": "parse",
+      "a": "-0.000000000116415321826934814453125",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-neg-three-half-lsb",
+      "operation": "parse",
+      "a": "-0.000000000349245965480804443359375",
+      "b": null,
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-neg-five-half-lsb",
+      "operation": "parse",
+      "a": "-0.000000000582076609134674072265625",
+      "b": null,
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-max",
+      "operation": "parse",
+      "a": "2147483647.99999999976716935634613037109375",
+      "b": null,
+      "expectedRaw": "9223372036854775807",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-min",
+      "operation": "parse",
+      "a": "-2147483648",
+      "b": null,
+      "expectedRaw": "-9223372036854775808",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-min-outside-tie",
+      "operation": "parse",
+      "a": "-2147483648.000000000116415321826934814453125",
+      "b": null,
+      "expectedRaw": "-9223372036854775808",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-max-outside-tie",
+      "operation": "parse",
+      "a": "2147483647.999999999883584678173065185546875",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "parse-min-outside-one-lsb",
+      "operation": "parse",
+      "a": "-2147483648.00000000023283064365386962890625",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "parse-huge",
+      "operation": "parse",
+      "a": "999999999999999999999",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-0",
+      "operation": "parse",
+      "a": "+1",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-1",
+      "operation": "parse",
+      "a": "1e0",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-2",
+      "operation": "parse",
+      "a": "1.",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-3",
+      "operation": "parse",
+      "a": ".5",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-4",
+      "operation": "parse",
+      "a": " 1",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-5",
+      "operation": "parse",
+      "a": "1 ",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-6",
+      "operation": "parse",
+      "a": "1,2",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-7",
+      "operation": "parse",
+      "a": "--1",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-8",
+      "operation": "parse",
+      "a": "١",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-9",
+      "operation": "parse",
+      "a": "NaN",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "grammar-10",
+      "operation": "parse",
+      "a": "",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "parse-null",
+      "operation": "parse",
+      "a": null,
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "ArgumentNullException",
+      "expectedText": null
+    },
+    {
+      "id": "parse-128-digits",
+      "operation": "parse",
+      "a": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "parse-129-digits",
+      "operation": "parse",
+      "a": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "FormatException",
+      "expectedText": null
+    },
+    {
+      "id": "int-zero",
+      "operation": "fromInt64",
+      "a": "0",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "int-max",
+      "operation": "fromInt64",
+      "a": "2147483647",
+      "b": null,
+      "expectedRaw": "9223372032559808512",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "int-min",
+      "operation": "fromInt64",
+      "a": "-2147483648",
+      "b": null,
+      "expectedRaw": "-9223372036854775808",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "int-max-overflow",
+      "operation": "fromInt64",
+      "a": "2147483648",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "int-min-overflow",
+      "operation": "fromInt64",
+      "a": "-2147483649",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "add-basic",
+      "operation": "add",
+      "a": "4294967296",
+      "b": "2147483648",
+      "expectedRaw": "6442450944",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "add-overflow",
+      "operation": "add",
+      "a": "9223372036854775807",
+      "b": "1",
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "add-cancel",
+      "operation": "add",
+      "a": "-9223372036854775808",
+      "b": "9223372036854775807",
+      "expectedRaw": "-1",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "sub-basic",
+      "operation": "sub",
+      "a": "0",
+      "b": "1",
+      "expectedRaw": "-1",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "sub-overflow",
+      "operation": "sub",
+      "a": "-9223372036854775808",
+      "b": "1",
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "neg-zero",
+      "operation": "neg",
+      "a": "0",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "neg-one-lsb",
+      "operation": "neg",
+      "a": "1",
+      "b": null,
+      "expectedRaw": "-1",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "neg-min",
+      "operation": "neg",
+      "a": "-9223372036854775808",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "mul-tie-1",
+      "operation": "mul",
+      "a": "1",
+      "b": "2147483648",
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-tie-3",
+      "operation": "mul",
+      "a": "3",
+      "b": "2147483648",
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-tie-5",
+      "operation": "mul",
+      "a": "5",
+      "b": "2147483648",
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-tie--1",
+      "operation": "mul",
+      "a": "-1",
+      "b": "2147483648",
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-tie--3",
+      "operation": "mul",
+      "a": "-3",
+      "b": "2147483648",
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-tie--5",
+      "operation": "mul",
+      "a": "-5",
+      "b": "2147483648",
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-neg-denominator",
+      "operation": "mul",
+      "a": "-3",
+      "b": "-2147483648",
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-min-one",
+      "operation": "mul",
+      "a": "-9223372036854775808",
+      "b": "4294967296",
+      "expectedRaw": "-9223372036854775808",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-max-one",
+      "operation": "mul",
+      "a": "9223372036854775807",
+      "b": "4294967296",
+      "expectedRaw": "9223372036854775807",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-underflow",
+      "operation": "mul",
+      "a": "1",
+      "b": "1",
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "mul-overflow",
+      "operation": "mul",
+      "a": "9223372036854775807",
+      "b": "8589934592",
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "mul-min-minus-one",
+      "operation": "mul",
+      "a": "-9223372036854775808",
+      "b": "-4294967296",
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "div-tie-1",
+      "operation": "div",
+      "a": "1",
+      "b": "8589934592",
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-tie-3",
+      "operation": "div",
+      "a": "3",
+      "b": "8589934592",
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-tie-5",
+      "operation": "div",
+      "a": "5",
+      "b": "8589934592",
+      "expectedRaw": "2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-tie--1",
+      "operation": "div",
+      "a": "-1",
+      "b": "8589934592",
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-tie--3",
+      "operation": "div",
+      "a": "-3",
+      "b": "8589934592",
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-tie--5",
+      "operation": "div",
+      "a": "-5",
+      "b": "8589934592",
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-negative",
+      "operation": "div",
+      "a": "3",
+      "b": "-8589934592",
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-large-negative",
+      "operation": "div",
+      "a": "4294967296",
+      "b": "-9223372036854775808",
+      "expectedRaw": "-2",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-max-one",
+      "operation": "div",
+      "a": "9223372036854775807",
+      "b": "4294967296",
+      "expectedRaw": "9223372036854775807",
+      "expectedError": null,
+      "expectedText": null
+    },
+    {
+      "id": "div-zero",
+      "operation": "div",
+      "a": "1",
+      "b": "0",
+      "expectedRaw": null,
+      "expectedError": "DivideByZeroException",
+      "expectedText": null
+    },
+    {
+      "id": "div-min-minus-one",
+      "operation": "div",
+      "a": "-9223372036854775808",
+      "b": "-4294967296",
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    },
+    {
+      "id": "format-zero",
+      "operation": "format",
+      "a": "0",
+      "b": null,
+      "expectedRaw": "0",
+      "expectedError": null,
+      "expectedText": "0"
+    },
+    {
+      "id": "format-one-lsb",
+      "operation": "format",
+      "a": "1",
+      "b": null,
+      "expectedRaw": "1",
+      "expectedError": null,
+      "expectedText": "0.00000000023283064365386962890625"
+    },
+    {
+      "id": "format-min",
+      "operation": "format",
+      "a": "-9223372036854775808",
+      "b": null,
+      "expectedRaw": "-9223372036854775808",
+      "expectedError": null,
+      "expectedText": "-2147483648"
+    },
+    {
+      "id": "format-max",
+      "operation": "format",
+      "a": "9223372036854775807",
+      "b": null,
+      "expectedRaw": "9223372036854775807",
+      "expectedError": null,
+      "expectedText": "2147483647.99999999976716935634613037109375"
+    },
+    {
+      "id": "format-tenth",
+      "operation": "format",
+      "a": "429496730",
+      "b": null,
+      "expectedRaw": "429496730",
+      "expectedError": null,
+      "expectedText": "0.1000000000931322574615478515625"
+    },
+    {
+      "id": "motion-dt-zero",
+      "operation": "motion-invalid-dt",
+      "a": "0",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "ArgumentOutOfRangeException",
+      "expectedText": null
+    },
+    {
+      "id": "motion-dt-negative",
+      "operation": "motion-invalid-dt",
+      "a": "-1",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "ArgumentOutOfRangeException",
+      "expectedText": null
+    },
+    {
+      "id": "motion-radius-zero",
+      "operation": "motion-invalid-radius",
+      "a": "0",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "ArgumentOutOfRangeException",
+      "expectedText": null
+    },
+    {
+      "id": "motion-radius-negative",
+      "operation": "motion-invalid-radius",
+      "a": "-1",
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "ArgumentOutOfRangeException",
+      "expectedText": null
+    },
+    {
+      "id": "motion-intermediate-overflow",
+      "operation": "motion-intermediate-overflow",
+      "a": null,
+      "b": null,
+      "expectedRaw": null,
+      "expectedError": "OverflowException",
+      "expectedText": null
+    }
+  ],
+  "motions": [
+    {
+      "id": "constant-velocity",
+      "position": "0",
+      "velocity": "3",
+      "radius": "0.5",
+      "acceleration": "0",
+      "dt": "0.125",
+      "ticks": 16,
+      "positionToleranceRaw": "0",
+      "velocityToleranceRaw": "0",
+      "expectedFinalPositionRaw": "25769803776",
+      "expectedFinalVelocityRaw": "12884901888"
+    },
+    {
+      "id": "exact-free-fall",
+      "position": "10",
+      "velocity": "0",
+      "radius": "0.5",
+      "acceleration": "-8",
+      "dt": "0.125",
+      "ticks": 16,
+      "positionToleranceRaw": "0",
+      "velocityToleranceRaw": "0",
+      "expectedFinalPositionRaw": "-25769803776",
+      "expectedFinalVelocityRaw": "-68719476736"
+    },
+    {
+      "id": "quantized-acceleration",
+      "position": "10",
+      "velocity": "0",
+      "radius": "0.5",
+      "acceleration": "-9.8",
+      "dt": "0.125",
+      "ticks": 8,
+      "positionToleranceRaw": "5",
+      "velocityToleranceRaw": "3",
+      "expectedFinalPositionRaw": "21904333205",
+      "expectedFinalVelocityRaw": "-42090679504"
+    },
+    {
+      "id": "sixty-hz-free-fall",
+      "position": "10",
+      "velocity": "0",
+      "radius": "0.5",
+      "acceleration": "-9.81",
+      "dt": "0.01666666666666666666666666666667",
+      "ticks": 600,
+      "positionToleranceRaw": "42950",
+      "velocityToleranceRaw": "4295",
+      "expectedFinalPositionRaw": null,
+      "expectedFinalVelocityRaw": null
+    }
+  ]
+}

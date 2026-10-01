@@ -46,6 +46,7 @@ SDK ZIPだけ既存downloadから再利用し、SHA512を再検証して新規�
 
 ## W1に残ること
 
+- 2026-10-01の最新ユーザー指示で下記の棚卸し詳細は後回しとし、Windows基点で[W2](w2-progress.md)へ進む。
 - Quest 3/Android/iPhone/Macの型番・OSと、MacのCPU/Xcode、接続/開発者設定・Apple署名環境の棚卸しを補完する。所有と署名環境の存在は確認済み。未確認の詳細は未検証と記録する。
 
 原計画W1の最低受入（Windows CoreCLR/NativeAOTの空Core起動と実機・署名環境の確保状況の記録）は達成済み。GitHubへのpush・CI・証拠保存も完了した。型番や開発環境などの棚卸し詳細は、未確認を残して補完する。

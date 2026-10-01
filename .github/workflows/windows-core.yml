@@ -1,4 +1,4 @@
-name: Windows Core startup
+name: Windows Core verification
 
 on:
   push:
@@ -19,14 +19,14 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
-      - name: Build and execute CoreCLR and NativeAOT
+      - name: Verify startup and numeric prototype on CoreCLR and NativeAOT
         shell: pwsh
         run: ./eng/verify.ps1 -OutputDirectory artifacts/ci
       - name: Preserve execution evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: windows-core-startup
+          name: windows-core-verification
           path: artifacts/ci/
           if-no-files-found: warn
           retention-days: 14

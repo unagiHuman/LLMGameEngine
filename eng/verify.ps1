@@ -2,13 +2,13 @@
 [CmdletBinding()]
 param(
     [switch]$UpdateLocks,
-    [string]$OutputDirectory = ('artifacts/w1/run-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
+    [string]$OutputDirectory = ('artifacts/w2/run-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 )
 
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
 $taskSafeGitRoot = $taskRoot.Replace('\', '/')
-$taskOutput = [System.IO.Path]::GetFullPath((Join-Path $taskRoot $OutputDirectory))
+$taskOutput = [System.IO.Path]::GetFullPath($(if ([System.IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $taskRoot $OutputDirectory }))
 if (-not $taskOutput.StartsWith($taskRoot + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Verification output must be inside the workspace.'
 }
@@ -34,6 +34,9 @@ $taskFailure = $null
 $taskSdk = $null
 $taskRunner = 'src/Engine.Runner/Engine.Runner.csproj'
 $taskExpectedRuntime = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dependencies.json') -Raw | ConvertFrom-Json).sdk.runtimeVersion
+$taskFixture = Join-Path $taskRoot 'tests/numerics/vectors-q32.32-v1.json'
+$taskFixtureData = Get-Content -LiteralPath $taskFixture -Raw | ConvertFrom-Json
+$taskFixtureHash = (Get-FileHash -LiteralPath $taskFixture -Algorithm SHA256).Hash.ToLowerInvariant()
 
 function Invoke-RecordedCommand {
     param([string]$Name, [string]$Executable, [string[]]$Arguments, [int]$ExpectedExitCode = 0)
@@ -66,6 +69,33 @@ function Confirm-Startup {
         $taskStartup.dynamicCodeSupported -eq ($ExpectedMode -eq 'CoreCLR')
     $taskChecks.Add([ordered]@{ name = $Name; passed = $taskPassed; observed = $taskStartup })
     if (-not $taskPassed) { throw ($Name + ' startup metadata did not match the requested runtime.') }
+}
+
+function Confirm-Numeric {
+    param([string]$Name, [string]$Json, [string]$ExpectedMode)
+    $taskNumeric = $Json | ConvertFrom-Json
+    $taskMinimumObservations = @($taskFixtureData.cases).Count + 5 * $taskFixtureData.randomPairs +
+        $taskFixtureData.roundTripSamples + $taskFixtureData.decimalSamples + 1
+    $taskPassed = $taskNumeric.event -eq 'engine.numeric.probe' -and
+        $taskNumeric.suiteVersion -eq 'w2-numeric-probe-v1' -and
+        $taskNumeric.status -eq 'passed' -and $taskNumeric.failedCases -eq 0 -and
+        $taskNumeric.contractId -eq $taskFixtureData.contractId -and
+        $taskNumeric.fixtureSha256 -eq $taskFixtureHash -and
+        $taskNumeric.mode -eq $ExpectedMode -and $taskNumeric.architecture -eq 'X64' -and
+        $taskNumeric.runtimeIdentifier -eq 'win-x64' -and $taskNumeric.runtimeVersion -eq $taskExpectedRuntime -and
+        @($taskNumeric.observations).Count -ge $taskMinimumObservations -and
+        @($taskNumeric.motions).Count -eq @($taskFixtureData.motions).Count -and
+        @($taskNumeric.observations | Where-Object { -not $_.passed }).Count -eq 0
+    $taskChecks.Add([ordered]@{
+        name = $Name; passed = $taskPassed
+        observed = [ordered]@{
+            mode = $taskNumeric.mode; runtimeVersion = $taskNumeric.runtimeVersion
+            status = $taskNumeric.status; passedCases = $taskNumeric.passedCases; failedCases = $taskNumeric.failedCases
+            observationCount = @($taskNumeric.observations).Count; motionCount = @($taskNumeric.motions).Count
+            fixtureSha256 = $taskNumeric.fixtureSha256; rawFingerprint = $taskNumeric.rawFingerprint
+        }
+    })
+    if (-not $taskPassed) { throw ($Name + ' numeric evidence did not match the requested suite/runtime.') }
 }
 
 Push-Location $taskRoot
@@ -101,6 +131,38 @@ try {
     $taskNativeJson = Invoke-RecordedCommand 'nativeaot-startup' $taskNativeExe @('--smoke')
     Confirm-Startup 'nativeaot-startup-metadata' $taskNativeJson 'NativeAOT'
     $null = Invoke-RecordedCommand 'nativeaot-invalid-argument' $taskNativeExe @('--invalid') 2
+    $taskCoreClrNumeric = Invoke-RecordedCommand 'coreclr-numeric-probe' $taskDotnet @($taskManagedDll, '--numeric-probe', $taskFixture)
+    $taskCoreClrNumeric | Set-Content -LiteralPath (Join-Path $taskOutput 'numeric-coreclr.json') -Encoding utf8
+    Confirm-Numeric 'coreclr-numeric-metadata' $taskCoreClrNumeric 'CoreCLR'
+    $taskNativeNumeric = Invoke-RecordedCommand 'nativeaot-numeric-probe' $taskNativeExe @('--numeric-probe', $taskFixture)
+    $taskNativeNumeric | Set-Content -LiteralPath (Join-Path $taskOutput 'numeric-nativeaot.json') -Encoding utf8
+    Confirm-Numeric 'nativeaot-numeric-metadata' $taskNativeNumeric 'NativeAOT'
+    $taskMissingFixture = Join-Path $taskOutput 'missing-fixture.json'
+    $null = Invoke-RecordedCommand 'coreclr-missing-numeric-fixture' $taskDotnet @($taskManagedDll, '--numeric-probe', $taskMissingFixture) 1
+    $null = Invoke-RecordedCommand 'nativeaot-missing-numeric-fixture' $taskNativeExe @('--numeric-probe', $taskMissingFixture) 1
+    $taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
+    $null = Invoke-RecordedCommand 'numeric-payload-comparison' $taskPwsh @(
+        '-NoProfile', '-File', (Join-Path $PSScriptRoot 'compare-numeric.ps1'),
+        '-LeftReport', (Join-Path $taskOutput 'numeric-coreclr.json'),
+        '-RightReport', (Join-Path $taskOutput 'numeric-nativeaot.json'),
+        '-OutputPath', (Join-Path $taskOutput 'numeric-comparison.json'))
+    $taskNegativeRoot = Join-Path $taskOutput 'negative-controls'
+    New-Item -ItemType Directory -Path $taskNegativeRoot | Out-Null
+    foreach ($taskControl in @('invalid-fingerprint', 'different-payload')) {
+        $taskTamperedProbe = $taskNativeNumeric | ConvertFrom-Json
+        $taskTamperedProbe | Add-Member -NotePropertyName testControl -NotePropertyValue 'Synthetic invalid evidence; expected rejection, not an execution result.'
+        $taskTamperedProbe.rawPayload += "negative-control`n"
+        if ($taskControl -eq 'different-payload') {
+            $taskTamperedProbe.rawFingerprint = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData(
+                [System.Text.Encoding]::UTF8.GetBytes($taskTamperedProbe.rawPayload))).ToLowerInvariant()
+        }
+        $taskTamperedPath = Join-Path $taskNegativeRoot ($taskControl + '.json')
+        $taskTamperedProbe | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $taskTamperedPath -Encoding utf8
+        $null = Invoke-RecordedCommand ('numeric-reject-' + $taskControl) $taskPwsh @(
+            '-NoProfile', '-File', (Join-Path $PSScriptRoot 'compare-numeric.ps1'),
+            '-LeftReport', (Join-Path $taskOutput 'numeric-coreclr.json'), '-RightReport', $taskTamperedPath,
+            '-OutputPath', (Join-Path $taskNegativeRoot ($taskControl + '-comparison.json'))) 1
+    }
     $taskStatus = 'passed'
 } catch {
     $taskFailure = $_.Exception.Message
@@ -109,7 +171,8 @@ try {
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' })
     $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'eng') -File -Recurse |
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' })
-    $taskSourceFiles += @('global.json', 'Directory.Build.props', 'NuGet.Config', 'LLMGameEngine.slnx') |
+    $taskSourceFiles += @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'tests') -File -Recurse)
+    $taskSourceFiles += @('global.json', 'Directory.Build.props', 'NuGet.Config', 'LLMGameEngine.slnx', '.gitattributes', '.github/workflows/windows-core.yml') |
         ForEach-Object { Get-Item -LiteralPath (Join-Path $taskRoot $_) }
     $taskSourceHashes = @($taskSourceFiles | Sort-Object FullName | ForEach-Object {
         [ordered]@{
@@ -134,7 +197,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 1; task = 'W1-Windows-Core-startup'
+        schemaVersion = 2; task = 'W2-Windows-numeric-prototype'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -151,7 +214,7 @@ try {
         workingTreeChanges = $taskWorkingTree
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
-        scope = 'Empty Core startup only; no ECS, rendering, physics or cross-platform validation.'
+        scope = 'Windows x64 CoreCLR/NativeAOT startup and W2 numeric/motion prototype; ARM64 and other platforms unverified, no collision solver or rendering.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

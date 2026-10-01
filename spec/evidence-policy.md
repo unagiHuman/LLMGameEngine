@@ -15,6 +15,7 @@
 
 - 各runは新しいフォルダを使い、失敗runも保存する。既存log、exe、reportを上書きして新しい結果と混ぜない。
 - 通常確認は`eng/verify.ps1`。exact SDK、locked restore、CoreCLR build/起動、AOT publish/起動、負の入力を確認する。
+- W2から数値候補の独立reference・解析運動・CoreCLR/AOT raw比較を追加。golden/閾値を試験結果に合わせて変更しない。Runtime/時間/性能をraw payloadに含めず、負の対照は合成データとして明示する。
 - `report.json`にsource Commit/変更状態、source file hash、Build hash、SDK/runtime/OS/CPU、コマンドとexit code、観測・判定を保存する。
 - UIがない段階はFrameBundle不要。実描画や物理が入った段階で対象の画像/State/Tickを追加する。
 - W1の同一PC上の再現確認は`eng/verify-clean.ps1`。保存したCommitをGit bundleへまとめ、新規clone、空NuGet cache、新しく展開したSDKを使う。SDK ZIPの再利用はSHA512確認後だけ許可し、その事実をreportへ記録する。
@@ -22,7 +23,7 @@
 
 ## 保管とCI
 
-- 生の証拠は`artifacts/w1/`、新規clone/cacheは`.cache/repro/`へ置く。両方Git管理対象外。
+- 生の証拠は週ごとの`artifacts/w1/`・`artifacts/w2/`、新規clone/cacheは`.cache/repro/`へ置く。Git管理対象外。
 - この段階の受入runはlog/report/実行BuildをまとめたZIPとSHA256もローカル保存し、移動できる形にする。
 - SDK/cacheを証拠ZIPへ含めない。正規ソースはGit Commitを指定して再構築する。
 - 生の証拠やcloneの自動削除はまだ設けない。リモート証拠の長期保管・バックアップは別途未整備。

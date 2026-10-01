@@ -16,7 +16,7 @@ if ($LASTEXITCODE -ne 0 -or $taskChanges.Count -ne 0) {
 }
 $taskRunName = 'clean-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
 $taskCloneRoot = Join-Path $taskRoot ('.cache/repro/' + $taskRunName)
-$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w1/' + $taskRunName)
+$taskEvidenceRoot = Join-Path $taskRoot ('artifacts/w2/' + $taskRunName)
 $taskBundle = Join-Path $taskEvidenceRoot 'source.bundle'
 if ((Test-Path -LiteralPath $taskCloneRoot) -or (Test-Path -LiteralPath $taskEvidenceRoot)) {
     throw 'Use a fresh clone and evidence directory for each reproduction check.'
@@ -76,7 +76,7 @@ try {
     $taskFailure = $_.Exception.Message
 } finally {
     [ordered]@{
-        schemaVersion = 1; task = 'W1-isolated-source-reproduction'
+        schemaVersion = 2; task = 'W2-isolated-source-reproduction'
         observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         status = $taskStatus; sourceRevision = $taskRevision.Trim()
         sourceBundle = 'source.bundle'

@@ -1,27 +1,32 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W1の最低受入・ローカル再現・GitHub hosted CI確認済み。実機の詳細棚卸しを補完待ち。
+更新日: 2026-10-01（日本時間）。現在: W2。Windowsの数値候補・raw比較を検証済み。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
 |---|---|
 |W1の主目的|要件・C#所有境界・SDK/依存・Target/実機・CIを整理し、Windowsで空Coreを実起動する|
-|W1全体|最低受入達成。実機の詳細棚卸しは補完待ち|
+|実装方針|他Platformを意識しつつWindowsを基点に進める。実機詳細の棚卸しは後回し|
+|W1全体|最低受入達成。GitHub CIと証拠保存完了、実機詳細は後回し|
+|W2|Windows x64の試作を検証。各Runtime3155検査とraw一致。ARM64を含む原計画の全受入は未完了|
 |Day 1受入|完了。Windows x64 CoreCLR/NativeAOTの空Core起動、locked restore、引数拒否、証拠を確認|
-|現在の実装|`Engine.Core`＋共通`Engine.Runner`のbootstrapのみ|
+|現在の実装|空Core＋Runner、Q32.32数値試作、1軸球運動、数値検証CLI|
+|数値候補|Int128中間演算、nearest ties-to-even、checked overflow。正式採否はW4|
 |SDK|10.0.401固定 / runtime 10.0.12 / net10.0 / C#14|
 |実行証拠|[Day 1報告](day1-report.md) / [W1の追加作業](w1-progress.md)とそこから辿るreport/log/生成物|
+|W2証拠|[W2進捗](w2-progress.md) / [試作契約](../spec/numeric-prototype.md) / [採否記録](../adr/0002-w2-fixed-point-candidate.md)|
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
-|Commit/CI|[指定リポジトリ](https://github.com/unagiHuman/LLMGameEngine)へ同期済み。[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609)、Commit `25d9ccf`で両Runtime起動成功。source 16件・生成物9件のhash一致|
+|W1 Commit/CI|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609)、Commit `25d9ccf`で両Runtime起動成功|
+|W2 Commit/CI|[指定リポジトリ](https://github.com/unagiHuman/LLMGameEngine)へW2変更のCommit/同期とhosted CI確認を進める|
 
 ## 次に進める作業
 
-W1の残作業は実機棚卸しの補完。GitHubへのpush・hosted CI・証拠保存は完了。詳細は[W1の残作業](w1-progress.md#w1に残ること)。最低OS/GPU条件の確定と各端末アプリ起動は後続週で検証する。
+W2の実装をCommitし、hosted CIで同じ試験と証拠を確認する。実機棚卸しの詳細とARM64実行は後回し。最低OS/GPU条件の確定と各端末アプリ起動は後続週で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
-W2の数値形式試作へ進む際は、raw比較方法とARM64実行経路を先に整理する。
+他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。
 
 ## 再現コマンド
 
@@ -32,5 +37,5 @@ pwsh -File .\eng\bootstrap.ps1
 pwsh -File .\eng\verify.ps1
 ```
 
-共有契約の詳細はまだ未固定。数値形式はW2比較→W4判断、初期描画BackendはW3試験→W4判断。
+新規結果は`artifacts/w2/run-<UTC時刻>/`へ保存。共有契約の詳細はまだ未固定。数値形式はW2比較→W4判断、初期描画BackendはW3試験→W4判断。
 長期計画書の原本は変更せず、現在の実装・成否・次の作業をこのファイルとDay報告へ記録する。

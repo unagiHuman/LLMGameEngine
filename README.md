@@ -1,6 +1,6 @@
 # C# LLM-first Game Engine
 
-独立したC#ゲームエンジンの開発リポジトリ。現在はW1の空Core起動、同一Windows PCの新規cloneでの再現、GitHub hosted CIでのCoreCLR/NativeAOT起動を確認済み。
+独立したC#ゲームエンジンの開発リポジトリ。W2のQ32.32数値候補、1軸球運動、Windows CoreCLR/NativeAOTのraw比較まで確認済み。他Platformを意識しつつWindowsを基点に進める。
 ECS・物理・描画・GameView・Mobile Hostはまだ実装していない。
 
 ## 参照入口
@@ -9,6 +9,9 @@ ECS・物理・描画・GameView・Mobile Hostはまだ実装していない。
 - [現在の週・次の作業](plans/current-week.md)
 - [Day 1の結果と残課題](plans/day1-report.md)
 - [W1の追加作業](plans/w1-progress.md)
+- [W2の数値試作と検証](plans/w2-progress.md)
+- [数値候補の契約・試験基準](spec/numeric-prototype.md)
+- [数値候補の採否記録](adr/0002-w2-fixed-point-candidate.md)
 - [v1要件](spec/requirements.md)
 - [Platformの目標と実測状態](spec/platform-matrix.md)
 - [依存候補と未検証項目](spec/dependency-candidates.md)
@@ -27,10 +30,10 @@ pwsh -File .\eng\verify.ps1
 
 `bootstrap.ps1`は固定した.NET SDKを`.tools/dotnet`へダウンロードし、Microsoftのリリース情報にあるSHA512を確認して展開する。
 既存のシステムSDKやPATHは変更しない。
-`verify.ps1`はWindows SDKライブラリとRunnerをlocked restoreし、CoreCLRでbuild/起動、NativeAOTでpublish/起動、不正引数の拒否を確認する。
+`verify.ps1`はWindows SDKライブラリとRunnerをlocked restoreし、CoreCLRでbuild/起動、NativeAOTでpublish/起動、不正引数の拒否、各3155数値検査とraw一致、比較器の負の対照を確認する。
 NativeAOT用のWindows SDKは復元専用projectに分離し、EngineのRuntime依存に加えない。
 
-結果は毎回、新しい`artifacts/w1/run-<UTC時刻>/`に保存する。同じ証拠フォルダは再利用しない。Day1の証拠は旧パスで保存されている。
+結果は毎回、新しい`artifacts/w2/run-<UTC時刻>/`に保存する。同じ証拠フォルダは再利用しない。Day1/W1の証拠は旧パスで保持する。
 `report.json`に実行コマンド、終了結果、起動metadata、ソースと生成物のSHA256を記録する。
 Commitが無い場合、sourceRevisionはnullと理由を記録する。
 
@@ -44,14 +47,18 @@ pwsh -File .\eng\verify-clean.ps1
 ```
 
 この確認では保存済みCommitをGit bundleへまとめてからcloneし、NuGetのpackages/HTTP/scratch/plugins cacheとbuild生成物を引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
-証拠は`artifacts/w1/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。
+証拠は`artifacts/w2/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。
+
+数値試験はBuild済みRunnerに`--numeric-probe tests/numerics/vectors-q32.32-v1.json`を渡して実行する。rawはJSON文字列で保存する。ARM64比較と正式な数値形式の採否は後続作業。
 
 ## 現在の構成
 
 |パス|役割|
 |---|---|
-|`src/Engine.Core`|C#空Coreの起動入口|
-|`src/Engine.Runner`|同じCoreをCoreCLR/NativeAOTで起動する最小Host|
+|`src/Engine.Core`|C#起動入口、Q32.32と1軸運動のW2 prototype|
+|`src/Engine.Runner`|CoreCLR/NativeAOTのHostと数値検証CLI|
+|`tests/numerics`|凍結したgolden・固定seed・motionのfixture|
+|`eng/compare-numeric.ps1`|数値reportのpayload/hashを照合|
 |`eng/WindowsSdk`|リンク用Windows SDKを取得する復元専用project。build/配布しない|
 |`eng/dependencies.json`|SDK取得元、SHA512、Toolchain観測、ライセンス情報|
 |`global.json`|SDK `10.0.401`を固定|
