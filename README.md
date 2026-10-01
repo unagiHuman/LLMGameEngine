@@ -27,6 +27,7 @@ P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、As
 - [Reload Alphaの事前受入](spec/w21-w28-windows-acceptance.md)
 - [Reload Alphaの公開経路・使用範囲](spec/reload-alpha.md)
 - [P6の制作基盤・Gravity Gate・実行証拠](plans/p6-progress.md)
+- [新ゲームの開発Console・Reload統合](plans/p6-development-progress.md)
 - [P6の事前受入](spec/p6-windows-acceptance.md)
 - [Windows初期使用範囲とG0の未検証](adr/0004-windows-foundation-selection.md)
 - [数値候補の契約・試験基準](spec/numeric-prototype.md)

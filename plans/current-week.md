@@ -33,6 +33,8 @@
 
 ## 次に進める作業
 
+追加依頼「新ゲームの開発Console・Reload統合も次の段階でやってね」に従い、Gravity GateとSDK v2生成ゲームへ別Runner開発Console、Data/Undo、Asset/Shader更新、CoreCLR method更新、再ビルド/全State復元を接続する。[追加統合の進捗](p6-development-progress.md)を参照。現在は新しい一括検証を実行中で、正式Sourceのfresh cloneとCPU CIは後続。既存のP6受入をこの追加条件の成功として扱わない。
+
 今回の範囲はユーザーが指定したP6 W65〜W76のWindows先行分。[P6進捗](p6-progress.md)へ週別実装・実行・制限を記録する。W29〜W64、P7 MLは今回の依頼から着手済みと扱わない。人間の可視操作/可聴性、実controller/touch、他GPU・Metal/Mobile/XR、一般Physicsとgame独自State schema拡張は後続。旧残務のG2実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layout、Course/Consoleへの一般Reload統合、watcher/OS native callbackも残す。旧1軸proxy・kinematic Course・限定Reload Host・新1sphere Physicsを区別し、各run内のactual Build/State/raw/hashとcross-host同一性の範囲を分ける。全Target G0/G5/G6/G7は未認証。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動も後続。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。

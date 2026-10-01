@@ -12,6 +12,10 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+#if ENABLE_GAME_DEVELOPMENT
+        if(args.Contains("--development-transport-control",StringComparer.Ordinal))return DevelopmentTransportControl.Run(args);
+        if(args.Contains("--game-development",StringComparer.Ordinal))return DevelopmentConsole.Run(args);
+#endif
         if(args.Contains("--diagnostic",StringComparer.Ordinal))return DiagnosticProbe.Run(args);
         if (args.Contains("--course", StringComparer.Ordinal)) return CourseProbe.Run(args);
         if (args.Length == 1 && args[0] == "--help")

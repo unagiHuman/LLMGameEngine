@@ -13,8 +13,11 @@ public sealed class GameSession
     private InputTape tape;
     private readonly bool liveInput;
     public GameSession(IGameModule module, InputTape inputTape, bool liveInput = false)
+        : this(module, module.CreateScene(), inputTape, liveInput) { }
+    /// <summary>Explicit validated Scene for the development host; no implicit source reread.</summary>
+    public GameSession(IGameModule module, GameScene initialScene, InputTape inputTape, bool liveInput = false)
     {
-        this.module = module; scene = ScenePrefab.ValidateAndClone(module.CreateScene());
+        this.module = module; scene = ScenePrefab.ValidateAndClone(initialScene);
         InputRouter.ValidateTape(inputTape); tape = CloneTape(inputTape); this.liveInput = liveInput;
         state = Initial(tape.BindingSha256, InputRouter.TapeHash(tape)); Validate(state);
     }
@@ -133,7 +136,9 @@ public sealed class GameSession
         SpherePhysics.ValidateRest(candidate.Body,module.Colliders(candidateScene,candidate)); if (candidate.Phase == "goal" && !module.IsGoal(candidate.Body)) throw new GameException("SAVE_BODY");
     }
     public GameSave Snapshot() { Owner(); string canonical = GameFormat.Canonical(state); var save = new GameSave(2, state, InputTape, liveInput, Pending, GameFormat.Hash(canonical), ""); return save with { ContentSha256 = GameFormat.SaveHash(save) }; }
-    public GameResult Restore(GameSave save)
+    public GameResult Restore(GameSave save) => RestoreScene(scene, save);
+    /// <summary>Validate the complete Scene/save/input/pending candidate before exchanging any live reference.</summary>
+    public GameResult RestoreScene(GameScene candidateScene, GameSave save)
     {
         Owner();
         try
@@ -142,7 +147,8 @@ public sealed class GameSession
             if (save.StateSha256 != GameFormat.Hash(GameFormat.Canonical(save.State)) || save.ContentSha256 != GameFormat.SaveHash(save)) throw new GameException("SAVE_HASH");
             InputRouter.ValidateTape(save.InputTape);
             if (save.LiveInput != liveInput || save.State.BindingSha256 != state.BindingSha256 || save.InputTape.BindingSha256 != save.State.BindingSha256 || InputRouter.TapeHash(save.InputTape) != save.State.InputTapeSha256 || !liveInput && save.State.InputTapeSha256 != state.InputTapeSha256) throw new GameException("SAVE_BINDING");
-            Validate(save.State); long seq = save.State.InputSequence, tick = save.State.Tick;
+            var restoredScene = ScenePrefab.ValidateAndClone(candidateScene);
+            Validate(save.State, restoredScene); long seq = save.State.InputSequence, tick = save.State.Tick;
             if(save.State.Tick>save.InputTape.Frames.Length)throw new GameException("SAVE_INPUT_CURSOR");
             long inputSequence=0,held=0;bool gate=false;
             foreach(var frame in save.InputTape.Frames.Take(checked((int)save.State.Tick)))foreach(var e in frame.Events){inputSequence=e.Sequence;if(e.Action=="drive")held=e.ValueRaw;else if(e.Edge=="down"&&e.ValueRaw!=0)gate=!gate;}
@@ -150,7 +156,7 @@ public sealed class GameSession
             if(liveInput&&(save.InputTape.Frames.Length>save.State.Tick+1||save.Pending.Length!=save.InputTape.Frames.Length-save.State.Tick))throw new GameException("SAVE_LIVE_PENDING");
             foreach (var frame in save.Pending) { if (frame is null || frame.Tick != ++tick) throw new GameException("INPUT_FRAME_SEQUENCE"); ValidateFrame(frame, seq); MatchTapeFrame(frame, save.InputTape); if (frame.Events.Length != 0) seq = frame.Events[^1].Sequence; }
             var frames = save.Pending.Select(Clone).ToArray(); var restoredTape = CloneTape(save.InputTape); var restoredPending = new Queue<InputFrame>(frames);
-            state = save.State; tape = restoredTape; pending = restoredPending; return Result(true, null);
+            scene = restoredScene; state = save.State; tape = restoredTape; pending = restoredPending; return Result(true, null);
         }
         catch (GameException error) { return Result(false, error.Code); }
     }

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 5,
+  "suite": "p6-development-deterministic-undo-id-additive-v5",
+  "v4Sha256": "b70726f0b12a9403304b9ae1a0e98a0b29f6e4ff23084d17c3fa2aa3ed39c786",
+  "writtenAfterSourceAdditionStarted": true,
+  "numericalAndImageCriteriaChanged": false,
+  "undoRequest": {
+    "undoTxId": "66000000-0000-4000-8000-000000000001",
+    "meaning": "original applied transaction ID"
+  },
+  "inverseIdDerivation": {
+    "utf8Prefix": "p6-development-undo-v1\n",
+    "separator": "\n",
+    "suffixLf": false,
+    "revisionInvariantDecimal": "1",
+    "inputUtf8Hex": "70362d646576656c6f706d656e742d756e646f2d76310a36363030303030302d303030302d343030302d383030302d3030303030303030303030310a31",
+    "sha256": "6d77dee877cb3e1b2ba7c15e27099cca7e27b74aa8fb9f64d08c459bdfb9f479",
+    "first32HexVersionIndex12": "8",
+    "first32HexVariantIndex16": "10 binary high bits; original low 2 bits retained",
+    "inverseTxId": "6d77dee8-77cb-8e1b-aba7-c15e27099cca",
+    "uuidFormat": "lowercase D canonical text; no Guid byte-array endian permutation"
+  },
+  "requiredJoins": [
+    "undo request originalTxId",
+    "deterministic inverseId",
+    "pending transaction",
+    "DataJournal UndoOf",
+    "exact restore/replay ID"
+  ],
+  "replacedV1InverseLiteral": "66000000-0000-4000-8000-000000000002"
+}

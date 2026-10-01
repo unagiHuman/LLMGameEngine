@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 2,
+  "id": "gravity-gate-public-sdk-development-v2",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "GameRegistry.GravityGate",
+  "serializer": "Engine.Gameplay.Development.DevelopmentJson.Default.DevRuntimeState",
+  "saveMigration": "Engine.Gameplay.Development.DevelopmentSession.Restore:exact-or-explicit-code-change",
+  "sourceFiles": [
+    "GravityGateModule.cs.template",
+    "GravityGatePresentation.cs.template",
+    "GameRegistry.g.cs.template",
+    "GameInspector.cs.template",
+    "Program.cs.template",
+    "GravityGateGoalRule.cs.template",
+    "DevelopmentRuleDispatcher.cs.template",
+    "DevelopmentCoreClrCodeProvider.cs.template",
+    "DevelopmentProgram.cs.template",
+    "DevelopmentPresentation.cs.template"
+  ],
+  "contentFiles": [
+    "Content/gravity-gate-material.gltf",
+    "Content/gravity-gate-prefab.json",
+    "Content/manifest.json",
+    "Content/sound-cues.json"
+  ],
+  "publicProjects": [
+    "Engine.Gameplay",
+    "Engine.Gameplay.Windows",
+    "Engine.Rendering",
+    "Engine.Rendering.Vulkan",
+    "Engine.Gameplay.Development"
+  ],
+  "shaderFiles": [
+    "forward.vert.spv",
+    "forward.vert.spv.reflection.json",
+    "forward.frag.spv",
+    "forward.frag.spv.reflection.json",
+    "shadow.vert.spv",
+    "shadow.vert.spv.reflection.json",
+    "ui.vert.spv",
+    "ui.vert.spv.reflection.json",
+    "ui.frag.spv",
+    "ui.frag.spv.reflection.json",
+    "development/forward-original.payload.json",
+    "development/forward-swap-rb.payload.json"
+  ]
+}

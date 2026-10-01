@@ -13,6 +13,11 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
         if (!info.Exists || info.Length < 20 || info.Length > 1024 * 1024 || info.Length % 4 != 0)
             throw new InvalidDataException("SPIRV_SIZE: expected 20..1048576 bytes aligned to 4 bytes.");
         byte[] bytes = File.ReadAllBytes(path);
+        return Decode(bytes,executionModel,System.IO.Path.GetFullPath(path));
+    }
+    internal static SpirvAsset Decode(byte[] bytes,uint executionModel,string provenance)
+    {
+        if(bytes.Length<20||bytes.Length>1024*1024||bytes.Length%4!=0)throw new InvalidDataException("SPIRV_SIZE");
         var words = new uint[bytes.Length / 4];
         for (int i = 0; i < words.Length; i++)
             words[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i * 4, 4));
@@ -44,6 +49,6 @@ internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
             i += count;
         }
         if (!entryFound) throw new InvalidDataException("SPIRV_ENTRY: required stage entry point main was not found.");
-        return new(System.IO.Path.GetFullPath(path), Convert.ToHexStringLower(SHA256.HashData(bytes)), words);
+        return new(provenance, Convert.ToHexStringLower(SHA256.HashData(bytes)), words);
     }
 }

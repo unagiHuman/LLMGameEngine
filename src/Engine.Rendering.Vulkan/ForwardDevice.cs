@@ -86,6 +86,7 @@ public sealed unsafe partial class ForwardRenderer
         int length = 0;
         while (length < 256 && deviceNamePointer[length] != 0) length++;
         deviceName = Encoding.UTF8.GetString(new ReadOnlySpan<byte>(deviceNamePointer, length));
+        _subPixelPrecisionBits = selectedProperties.Limits.SubPixelPrecisionBits;
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
             VersionText(loaderVersion), selectedFamily, "1.1.0", [], "not-enabled-unverified",

@@ -31,10 +31,12 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private readonly PreparedRenderWorld _prepared=new(4096);
     private readonly List<ForwardBarrierExecution> _executedBarriers=[];
     private readonly List<ForwardSubmission> _submissions=[];
-    private readonly SpirvAsset _vertex,_fragment,_shadow,_uiVertex,_uiFragment;
+    private readonly SpirvAsset _vertex,_shadow,_uiVertex,_uiFragment;
+    private SpirvAsset _fragment;
     private readonly int _ownerThread=Environment.CurrentManagedThreadId;
     private long _created,_destroyed,_allocation,_peakAllocation,_submitted,_completed;
     private bool _disposed,_poisoned;private string? _poisonReason;private float _timestampPeriod;private uint _timestampBits;
+    private uint _subPixelPrecisionBits;
     public VulkanDeviceInfo DeviceInfo{get;private set;}=null!;
     public string ShaderLayoutJson{get;private set;}="";
     private sealed class NativeBuffer{public VkBuffer Handle;public DeviceMemory Memory;public ulong Bytes,Allocation;}
@@ -112,19 +114,20 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");_disposed=true;
         if(_device.Handle!=0)
         {
-            Result result=_vk.DeviceWaitIdle(_device);if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}_completed=_submitted;
+            Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}
             if(_forwardFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_forwardFramebuffer,null);Destroyed();}
             foreach(var pipeline in new[]{_forwardPipeline,_shadowPipeline,_uiPipeline})if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}
+            foreach(var pipeline in _reloadPipelineQuarantine)if(pipeline.Handle!=0){_vk.DestroyPipeline(_device,pipeline,null);Destroyed();}
             foreach(var layout in new[]{_pipelineLayout,_uiLayout})if(layout.Handle!=0){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}
             foreach(var pass in new[]{_forwardPass,_shadowPass})if(pass.Handle!=0){_vk.DestroyRenderPass(_device,pass,null);Destroyed();}
             foreach(var layout in new[]{_frameLayout,_materialLayout})if(layout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}
             if(_sampler.Handle!=0){_vk.DestroySampler(_device,_sampler,null);Destroyed();}
             if(_queries.Handle!=0){_vk.DestroyQueryPool(_device,_queries,null);Destroyed();}
             if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_commandPool.Handle!=0){_vk.DestroyCommandPool(_device,_commandPool,null);Destroyed();}
-            foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);_vk.DestroyDevice(_device,null);Destroyed();
+            foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
         }
         if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
     }

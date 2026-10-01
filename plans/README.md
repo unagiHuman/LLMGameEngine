@@ -25,6 +25,8 @@
 
 ## 作業時の参照順
 
+P6 W75〜W76には、ユーザー追加依頼による[新ゲームの開発操作・Reload統合の受入条件](../spec/p6-development-integration-acceptance.md)も適用する。[追加統合の進捗と起動](p6-development-progress.md)に実装・検証を記録する。正式受入は検証中であり、既存のP6受入とは区別する。
+
 2026-10-01の追加依頼で[P6 W65〜W76](p6-progress.md)へ着手。[事前受入](../spec/p6-windows-acceptance.md)・[詳細補遺](../spec/p6-contract-details-v1.md)を凍結した。W29〜64の未達ゲートを残したWindows先行実装であり、全TargetのG7認証とは区別する。
 
 1. 長期計画書の関連仕様とv1完成条件を確認する。

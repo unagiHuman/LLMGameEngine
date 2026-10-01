@@ -25,7 +25,9 @@ public static class SpherePhysics
         Validate(body);if(body.Position.YRaw<body.RadiusRaw-2||body.Grounded&&(Int128.Abs((Int128)body.Position.YRaw-body.RadiusRaw)>2||body.Velocity.YRaw!=0))throw new GameException("PHYSICS_REST");
         if(body.LastContactId=="floor"&&Int128.Abs((Int128)body.Position.YRaw-body.RadiusRaw)>2)throw new GameException("PHYSICS_CONTACT_ID");
         bool known=body.LastContactId is null or "floor";
-        foreach(var box in boxes){Validate(box);if(!box.Enabled)continue;if(box.Id==body.LastContactId)known=true;if((Int128)SqrtNearest(SquaredDistance(body.Position,Closest(body.Position,box)))<body.RadiusRaw-2)throw new GameException("PHYSICS_STATIC_CONFLICT");}
+        // LastContactId describes the previous accepted Tick, so an existing disabled collider is still a known historic ID.
+        // Penetration validation remains restricted to currently enabled colliders.
+        foreach(var box in boxes){Validate(box);if(box.Id==body.LastContactId)known=true;if(!box.Enabled)continue;if((Int128)SqrtNearest(SquaredDistance(body.Position,Closest(body.Position,box)))<body.RadiusRaw-2)throw new GameException("PHYSICS_STATIC_CONFLICT");}
         if(!known)throw new GameException("PHYSICS_CONTACT_ID");
     }
     public static PhysicsStep Advance(in SphereBody body, ReadOnlySpan<StaticBox> boxes, long driveRaw)

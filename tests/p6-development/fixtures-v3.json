@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 3,
+  "suite": "p6-development-control-tick-step-additive-v3",
+  "v2Sha256": "df60af6d2ef1adb636c04313c1766b23ac688538eb4809bd5ab158a1837d6ca3",
+  "writtenAfterSourceAdditionStarted": true,
+  "numericalAndImageCriteriaChanged": false,
+  "tick": {"payload": null, "requiredDevRunMode": "playing", "requiredGamePhase": "playing", "tickDelta": 1, "inputCursorDelta": 1, "nextDevRunMode": "playing"},
+  "step": {"payload": null, "requiredDevRunMode": "paused", "requiredGamePhase": "playing", "tickDelta": 1, "inputCursorDelta": 1, "nextDevRunMode": "paused"},
+  "rejectedOtherModeOrPhasePreserves": ["GameSave", "pendingInput", "pendingData", "allEpochs"],
+  "simulationDtRaw": "67108864",
+  "simulationDtSeconds": "1/64",
+  "consoleWallClockScope": "schedule child tick requests only",
+  "acceptedCommandRecordCountDelta": 1
+}

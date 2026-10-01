@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 4,
+  "suite": "p6-development-data-boundary-additive-v4",
+  "v3Sha256": "3914f4fe9422e521702d05f939fc2a77caf7f82433aa153bd5a921b74d2a2dc4",
+  "writtenAfterSourceAdditionStarted": true,
+  "numericalAndImageCriteriaChanged": false,
+  "quiescentApplyData": {"tickDelta": 0, "inputCursorDelta": 0, "appliedTick": "current accepted Tick", "disableAtTick": 32, "undoAtTick": 40, "physicsComparedAtTicks": [33,41]},
+  "queueThenAdvance": {"tickDelta": 1, "inputCursorDelta": 1, "appliedTick": "next accepted Tick", "disableAppliedTick": 33, "undoAppliedTick": 41, "atomicCandidate": ["Data", "input", "physics"]},
+  "dataRevisionDeltaPerAcceptedBoundary": 1,
+  "goalCompiledSourceIdentity": "actual Build receipt source identity, distinct from hot active source and later rebuilt initial identity",
+  "sameLogicRebuild": {"beforeThresholdRaw": "12884901888", "afterThresholdRaw": "12884901888", "fullSuffixEqual": true},
+  "changedLogicRebuild": {"beforeThresholdRaw": "12884901888", "afterThresholdRaw": "17179869184", "restoredPhysicalGameSaveEntireBytesEqual": true, "newBranchCountDelta": 1, "expectedFirstClearTick": 128}
+}

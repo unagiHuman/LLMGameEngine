@@ -1,0 +1,5 @@
+# P6 development contract details v6 — fixture syntax correction
+
+This additive transfer fixes only the leading literal `+` before `{` in frozen `tests/p6-development/fixtures-v5.json`. The v5 file and its freeze remain unchanged. `tests/p6-development/fixtures-v6.json` is exactly the original v5 bytes after removing that first single ASCII byte; its internal schema/version and every transaction, inverse ID, formula and expected value remain identical. Consumers use the corrected v6 path for strict JSON parsing. This is a tooling correction and adds no acceptance scope or budget changes.
+
+The authoritative implementation-before-integration criterion remains coordinator `p6-dev-adopted-preimplementation-20261001-163543-907/freeze-v2.json` with subsequent explicitly recorded ABI concretizations. Integration Source exists at the time of this correction; this supplemental record does not claim to predate Source edits. It was created before the final verification driver consumes this fixture.

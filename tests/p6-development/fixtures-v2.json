@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "suite": "p6-development-integration-adopted-dto-supplement-v2",
+  "supersedesOnlyDeclaredFieldsOf": "fixtures-v1.json",
+  "v1Sha256": "35d4fb12e157c3ea6128a6d232eed233a996c35ce5a89e66caf11281105c789a",
+  "authoritativePreimplementationFreeze": "artifacts/windows-foundation/p6-dev-adopted-preimplementation-20261001-163543-907/freeze-v2.json",
+  "writtenAfterImplementationStarted": true,
+  "numericalAndImageCriteriaChanged": false,
+  "dataChange": {
+    "targetId": "65000000-0000-4000-8000-000000000002",
+    "fieldId": 4,
+    "valueType": "bool",
+    "acceptedBoolValues": [false, true],
+    "rawValue": null,
+    "unsupportedRawValueNegative": "2"
+  },
+  "runModes": ["paused", "playing", "stopped"],
+  "ipc": {"requestMaxUtf8Bytes": 4194304, "replyMaxUtf8Bytes": 4194304, "delimiter": "LF"},
+  "persistedSnapshotExcludes": ["processId", "runtimeHostPath", "runtimeHostSha256", "buildIdentity", "requestSequence"],
+  "observationRequires": ["OSobservedProcessId", "runtimeHostIdentity", "actualDiskBuildHash", "actualApplicationFiles", "sourceIdentity", "activeCodeIdentity", "acceptedFrameIdentity"],
+  "resetBranch": {"changeTick": "parent pre-reset Tick", "childStartTick": "inferred from new GameState.Tick=0", "requiresNewStartTickMember": false},
+  "commandJournal": {
+    "runtimeStateMember": "CommandJournal",
+    "fields": ["Ordinal", "Action", "Reason", "AppliedTick", "BeforeGameStateSHA", "AfterGameStateSHA", "DetailsJson"],
+    "initialCount": 0,
+    "ordinalPolicy": "unique contiguous accepted mutation order within persisted journal",
+    "appendOnceFor": "accepted state mutation",
+    "doNotAppendFor": ["reject", "no-op", "snapshot", "capture", "select"],
+    "forbiddenRecursiveOrTransientIdentity": ["PID", "Build", "selfFullStateSHA"],
+    "sameLogicRestoreEntireBytes": true,
+    "codeChange": {"branchCountDelta": 1, "commandRecordCountDelta": 1},
+    "reset": {"childGameTick": 0, "dataRevisionDelta": 1, "commandRecordCountDelta": 1, "lossDetails": ["pendingInputCount", "pendingInputCanonicalSHA", "pendingDataCount", "pendingDataCanonicalSHA"]}
+  }
+}

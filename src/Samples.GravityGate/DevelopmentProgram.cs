@@ -1,0 +1,111 @@
+using Engine.Gameplay;
+using Engine.Gameplay.Development;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Samples.GravityGate;
+
+public sealed record DevelopmentSuiteReport(string Status, int ProcessId, GameBuildIdentity BuildIdentity, DevSourceIdentity SourceIdentity,
+    GameCheck[] Checks, string[] OperationDirectories, string Scope);
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(DevelopmentSuiteReport))]
+public partial class DevelopmentSampleJson : JsonSerializerContext;
+
+public static class DevelopmentProgram
+{
+    private static string? Option(string[] args, string name) { int index = Array.IndexOf(args, name); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
+    private static string Required(string[] args, string name) => Option(args, name) ?? throw new GameException("DEV_CLI_ARGUMENT_" + name);
+    private static IDevCodeProvider Code(GravityGateModule module, string evidence, DevSnapshot? restored, string restoreMode)
+    {
+        string path = Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs");
+#if !NATIVE_AOT_GAME_DEVELOPMENT
+        return new DevelopmentCoreClrCodeProvider(path, evidence, restoreMode == "exact" ? restored?.State.Goal : null);
+#else
+        return new DevelopmentNativeCodeProvider(path);
+#endif
+    }
+    public static int Run(string[] args)
+    {
+        try
+        {
+            var module = (GravityGateModule)GameRegistry.GravityGate.Factory();
+            string output = Required(args, "--output"), input = Required(args, "--input"), shaders = Required(args, "--shaders"), developmentShaders = Required(args, "--development-shaders");
+            var source = new DevSourceIdentity(Required(args, "--source-revision"), Required(args, "--source-scope-sha"), DevelopmentCompiledIdentity.GoalSourceSha256, [Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs")]);
+            if (!GameFormat.IsHash(source.SourceScopeSha256)) throw new GameException("DEV_SOURCE_SCOPE_HASH");
+            if (args.Contains("--development-suite")) { Suite(module, input, shaders, developmentShaders, source, output); return 0; }
+            var tape = InputRouter.Read(input); string mode = Option(args, "--restore-mode") ?? "exact";
+            if (mode is not ("exact" or "code-change")) throw new GameException("DEV_RESTORE_MODE");
+            DevSnapshot? snapshot = Option(args, "--snapshot") is { } path ? DevelopmentFormat.ReadSnapshot(path) : null;
+            using var code = Code(module, Path.Combine(output, "code-evidence"), snapshot, mode);
+            using var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(output, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
+            GameScene editedScene = Option(args, "--scene") is { } scenePath ? ReadScene(scenePath) : module.CreateScene();
+            var session = new DevelopmentSession(module, editedScene, snapshot?.State.Game.InputTape ?? tape, code.Identity, presentation.InitialVisual, snapshot?.State.Game.LiveInput ?? false);
+            if (snapshot is not null) session.Restore(snapshot, mode == "exact" ? DevRestoreMode.Exact : DevRestoreMode.CodeChange, code.Identity);
+            string runId = Required(args, "--run-id"); int generation = int.Parse(Required(args, "--generation"), System.Globalization.CultureInfo.InvariantCulture);
+            // Server's output directory is a fresh sibling, while code/renderer observations keep their own new directories.
+            var server = new DevelopmentServer(session, code, args.Contains("--cpu") ? null : presentation, GameEvidence.Identity(), source, runId, generation, Path.Combine(output, "operations"));
+            server.Serve(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0;
+        }
+        catch (Exception error) { Console.Error.WriteLine(error is GameException game ? game.Code : error.ToString()); return 1; }
+    }
+    private static GameScene ReadScene(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path); using var document = GameFormat.ParseStrict(bytes);
+        var scene = JsonSerializer.Deserialize(bytes, GameJson.Default.GameScene) ?? throw new GameException("DEV_SCENE_JSON"); return ScenePrefab.ValidateAndClone(scene);
+    }
+    private static void Suite(GravityGateModule module, string input, string shaders, string developmentShaders, DevSourceIdentity source, string output)
+    {
+        GameFormat.NewDirectory(output); var checks = new List<GameCheck>(); var directories = new List<string>(); var tape = InputRouter.Read(input);
+        void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_SUITE_" + name); }
+        (DevelopmentSession Session, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation) Scenario(string name, InputTape? selectedTape = null)
+        {
+            string directory = Path.Combine(output, name); Directory.CreateDirectory(directory); directories.Add(directory);
+            var provider = Code(module, Path.Combine(directory, "code-evidence"), null, "exact");
+            var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(directory, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
+            var session = new DevelopmentSession(module, module.CreateScene(), selectedTape ?? tape, provider.Identity, presentation.InitialVisual);
+            var server = new DevelopmentServer(session, provider, null, GameEvidence.Identity(), source, "65000000-0000-4000-8000-000000000099", 1, Path.Combine(directory, "operations"));
+            _ = server.Ready(); return (session, server, provider, presentation);
+        }
+        var data = Scenario("data", GravityGateModule.Tape("closed")); using (data.Code) using (data.Presentation)
+        {
+            int sequence = 0; DevReply Send(string action, DevDataTransaction? tx = null, string? undo = null) => data.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, tx, undo));
+            Check("play", Send("play").Status == "ok"); for (int i = 0; i < 32; i++) Check("tick-" + i, Send("tick").Status == "ok"); _ = Send("pause");
+            var transaction = new DevDataTransaction("65000000-0000-4000-8000-000000000001", 0, "gate-disabled", [new(GravityGateModule.GateId, 4, "bool", false)]);
+            Check("queue-data", Send("queueData", transaction).Status == "ok"); var step = Send("step"); Check("data-boundary33", step.Transactions is [{ AppliedTick: 33, BeforeRevision: 0, AfterRevision: 1 }] && step.Snapshot.State.Game.State.Tick == 33);
+            for (int i = 33; i < 40; i++) Check("step-" + i, Send("step").Status == "ok"); Check("queue-undo", Send("undo", undo: transaction.TxId).Status == "ok");
+            var undone = Send("step"); Check("undo-boundary41", undone.Transactions is [{ AppliedTick: 41, AfterRevision: 2 }] && undone.Snapshot.State.RuntimeScene.Boxes.Single(x => x.Id == GravityGateModule.GateId).Enabled);
+            string before = data.Session.CanonicalState; var bad = Send("queueData", transaction with { TxId = "65000000-0000-4000-8000-000000000003", ExpectedRevision = 2, Changes = [new(GravityGateModule.GateId, 4, "bool", null, "2")] }); Check("raw-bool-reject-hold", bad.Status == "rejected" && before == data.Session.CanonicalState);
+            var forbidden = data.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, "pause", transaction)); Check("forbidden-payload-hold", forbidden.Status == "rejected" && before == data.Session.CanonicalState); Check("sequence-after-rejection", Send("snapshot").Status == "ok");
+            var reset = Send("reset"); Check("reset-preserves-history", reset.Snapshot.State.DataRevision == 3 && reset.Snapshot.State.Game.State.Tick == 0 && reset.Snapshot.State.RuntimeScene.SceneSha256 == reset.Snapshot.State.EditedScene.SceneSha256 && reset.Snapshot.State.DataJournal.Length == 2);
+        }
+        var contact = Scenario("contact64", GravityGateModule.Tape("closed")); using (contact.Code) using (contact.Presentation)
+        {
+            int sequence = 0; DevReply Send(string action, DevDataTransaction? tx = null, string? undo = null) => contact.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, tx, undo));
+            _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("contact-prefix-" + i, Send("step").Status == "ok");
+            Check("real-last-contact-gate", contact.Session.Snapshot().State.Game.State.Body.LastContactId == GravityGateModule.GateId);
+            var tx = new DevDataTransaction("66000000-0000-4000-8000-000000000001", 0, "gate-disabled-after-contact", [new(GravityGateModule.GateId, 4, "bool", false)]);
+            Check("disable-existing-contact", Send("queueData", tx).Status == "ok"); var advanced = Send("step"); Check("disabled65-effect", advanced.Status == "ok" && advanced.Snapshot.State.Game.State.Body.Position.XRaw == -2139095040 && advanced.Snapshot.State.Game.State.Body.Velocity.XRaw == 536870912);
+            string held = contact.Session.CanonicalState; var rejected = Send("undo", undo: tx.TxId); Check("reenable-overlap-hold", rejected.Status == "rejected" && held == contact.Session.CanonicalState);
+            var body = advanced.Snapshot.State.Game.State.Body with { LastContactId = "66000000-0000-4000-8000-000000000099" };
+            try { SpherePhysics.ValidateRest(body, advanced.Snapshot.State.RuntimeScene.Boxes); Check("missing-contact-reject", false); } catch (GameException error) { Check("missing-contact-reject", error.Code == "PHYSICS_CONTACT_ID"); }
+        }
+        var method = Scenario("method"); using (method.Code) using (method.Presentation)
+        {
+            int sequence = 0; DevReply Send(string action, DevMethodCandidate? candidate = null) => method.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, MethodCandidate: candidate));
+            _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("method-prefix-" + i, Send("step").Status == "ok");
+            var before = method.Session.Snapshot(); Check("pending65", before.State.Game.Pending is [{ Tick: 65 }]);
+            byte[] bytes = DevelopmentFormat.Utf8.GetBytes(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold));
+            var candidate = new DevMethodCandidate(Convert.ToBase64String(bytes), GameFormat.Hash(bytes), 1, "goal-threshold-4"); var changed = Send("method", candidate);
+            if (method.Code.MethodUpdateSupported)
+            {
+                Check("actual-method-applied", changed.Status == "ok" && changed.CodeUpdate is { Applied: true, Classification: "method-body-applied" } && changed.Snapshot.State.CodeEpoch == 2 && changed.Snapshot.State.SimEpoch == 2 && JsonSerializer.Serialize(before.State.Game, GameJson.Default.GameSave) == JsonSerializer.Serialize(changed.Snapshot.State.Game, GameJson.Default.GameSave));
+                for (int i = 64; i < 128; i++) { var advanced = Send("step"); Check("method-suffix-" + i, advanced.Status == "ok"); if (i == 111) Check("threshold4-still-playing112", advanced.Snapshot.State.Game.State.Phase == "playing"); }
+                var final = method.Session.Snapshot(); Check("threshold4-goal128", final.State.Game.State.Tick == 128 && final.State.Game.State.Phase == "goal" && final.State.Game.State.Body.Position.XRaw == 17314086912 && final.State.Game.State.InputSequence == 3 && final.State.Game.State.HeldDriveRaw == 0);
+                string held = method.Session.CanonicalState; byte[] invalid = DevelopmentFormat.Utf8.GetBytes("public static class ReloadGameplay { public static long Step(long stateRaw,long deltaRaw) => ; }"); var failed = Send("method", candidate with { SourceUtf8Base64 = Convert.ToBase64String(invalid), SourceSha256 = GameFormat.Hash(invalid), ExpectedCodeEpoch = 2 }); Check("actual-compile-failure-hold", failed.Status == "rejected" && failed.CodeUpdate?.Classification == "compile-failed" && held == method.Session.CanonicalState);
+            }
+            else Check("native-method-explicit-unsupported", changed.Status == "rejected" && changed.Code == "DEV_METHOD_UNSUPPORTED_RUNTIME" && DevelopmentFormat.SnapshotJson(before) == DevelopmentFormat.SnapshotJson(method.Session.Snapshot()));
+            DevelopmentFormat.WriteSnapshot(Path.Combine(output, "method-final-snapshot.json"), method.Session.Snapshot());
+        }
+        GameEvidence.Write(Path.Combine(output, "report.json"), new DevelopmentSuiteReport("passed", Environment.ProcessId, GameEvidence.Identity(), source, checks.ToArray(), directories.ToArray(), "CPU data/actual CoreCLR method subset; actual GPU/rebuild process tests are external"), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
+    }
+}

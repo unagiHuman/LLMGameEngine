@@ -74,4 +74,6 @@ internal static partial class NativeWindow
     internal static partial int DeleteObject(nint value);
     [LibraryImport("gdi32.dll", EntryPoint = "BitBlt")]
     internal static partial int Copy(nint dc, int x, int y, int width, int height, nint source, int sourceX, int sourceY, uint operation);
+    [LibraryImport("gdi32.dll", EntryPoint = "GdiFlush")]
+    internal static partial int Flush();
 }

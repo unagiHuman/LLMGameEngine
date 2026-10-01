@@ -1,0 +1,9 @@
+# P6 新ゲーム開発統合 — Data境界補遺 v4
+
+2026-10-01。既存v1〜v3を変更しない。coordinatorが既存PrepareBoundary(bool advance)設計を具体化した追加契約の転記であり、Source追加開始後、当該runtime実装・試験前に保存する。
+
+`applyData` はaccepted現在Tickのquiescent boundaryで全queuedData候補を検証して適用する。Tick/inputcursor/physicsは進めず、DataJournal.AppliedTickはその現在Tickである。閉gate fixtureの停止Tick32でdisableをapplyDataした場合AppliedTick32、Tick40でUndoした場合AppliedTick40。独立物理期待はその後のTick33/41で検査する。
+
+`queueData` → `step`/`tick` は次TickのData・input・physicsを一つのcandidateとして検証する。受理時DataJournal.AppliedTickはadvance先Tick33/41となる。どちらもDataRevision一回+1、実old/new値・reason・TxId・UndoOfを保存する。Data失敗時は入力を消費せず元GameSave/入力pending/Revision/code/assets/epochs/accepted frameを保持する。診断の拒否記録と失敗pendingData取消は別欄で扱う。
+
+GoalCompiledSourceSHAは実Build receiptにあるcompiled Goal sourceのidentityであり、hot ActiveSourceSHAや新rebuildの初期identityと混同しない。sameLogic3→3実rebuildは全suffix同一、旧3から新4へのcode-change復元は交換時physical GameSave全bytes一致と新branch・独立Goal128を検査する。

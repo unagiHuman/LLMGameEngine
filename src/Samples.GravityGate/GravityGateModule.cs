@@ -30,7 +30,13 @@ public class GravityGateModule : IGameModule
         return ScenePrefab.Instantiate(prefab, SceneId, ContentHash, []);
     }
     public StaticBox[] Colliders(GameScene scene, GameState state) => scene.Boxes.Select(box => box.Id == GateId ? box with { Enabled = box.Enabled && !state.GateOpen } : box).ToArray();
-    public bool IsGoal(in SphereBody body) => body.Position.XRaw >= 3 * Fix64.Scale && body.Position.YRaw >= Fix64.Scale / 4 && body.Position.YRaw <= Fix64.Scale / 2 && Int128.Abs(body.Position.ZRaw) <= Fix64.Scale / 2;
+    public bool IsGoal(in SphereBody body) =>
+#if ENABLE_GAME_DEVELOPMENT
+        DevelopmentRuleDispatcher.IsGoalX(body.Position.XRaw) &&
+#else
+        body.Position.XRaw >= 3 * Fix64.Scale &&
+#endif
+        body.Position.YRaw >= Fix64.Scale / 4 && body.Position.YRaw <= Fix64.Scale / 2 && Int128.Abs(body.Position.ZRaw) <= Fix64.Scale / 2;
     public UiElement[] DescribeUi(GameState state) => state.Phase switch
     {
         "title" => [new(101, "button", "Start", "start"), new(102, "button", "Options", "options"), new(108, "button", "Load save", "load")],

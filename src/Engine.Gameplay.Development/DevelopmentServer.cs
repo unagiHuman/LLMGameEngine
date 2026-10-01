@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace Engine.Gameplay.Development;
+
+public sealed class DevCodeRejectedException(DevCodeResult result) : Exception(result.Code)
+{
+    public DevCodeResult Result { get; } = result;
+}
+public sealed record DevOperationObservation(int Ordinal, DevRequest Request, DevSnapshot BeforeSnapshot,
+    DevReply Reply, DevSnapshot AfterSnapshot, string BeforeCanonicalState, string AfterCanonicalState);
+public sealed record DevOperationIndex(int Ordinal, string File, string Sha256, string Action, string Status,
+    string BeforeStateSha256, string AfterStateSha256, long Tick);
+
+/// <summary>Actual JSONL Runner protocol. No renderer object or delegate crosses the full State graph.</summary>
+public sealed class DevelopmentServer
+{
+    private readonly DevelopmentSession session;
+    private readonly IDevCodeProvider code;
+    private readonly IDevAssetProvider? assets;
+    private readonly GameBuildIdentity build;
+    private readonly DevSourceIdentity source;
+    private readonly string runId, output;
+    private readonly int generation, owner = Environment.CurrentManagedThreadId;
+    private int sequence;
+    private long frameSequence;
+    private DevFrameBundle? acceptedFrame;
+    private readonly List<DevOperationIndex> observations = [];
+    public DevelopmentServer(DevelopmentSession session, IDevCodeProvider code, IDevAssetProvider? assets,
+        GameBuildIdentity build, DevSourceIdentity source, string runId, int generation, string output)
+    {
+        if (!Guid.TryParseExact(runId, "D", out _) || generation is < 1 or > 10000 || build.ProcessId != Environment.ProcessId) throw new GameException("DEV_RUNNER_IDENTITY");
+        this.session = session; this.code = code; this.assets = assets; this.build = build with { ApplicationFiles = [..build.ApplicationFiles] }; this.source = source with { GoalSourceFiles = [..source.GoalSourceFiles] };
+        this.runId = runId; this.generation = generation; this.output = output;
+        GameFormat.NewDirectory(output);
+    }
+    private void Owner() { if (Environment.CurrentManagedThreadId != owner) throw new GameException("DEV_WRONG_EXECUTION_THREAD"); }
+    private DevCaptureContext Context(int requestSequence) => new(runId, generation, Environment.ProcessId, requestSequence, frameSequence + 1, build, source);
+    private DevCapabilities Capabilities => new(true, code.MethodUpdateSupported, assets is not null, assets is not null, true,
+        ["Single execution owner; fixed Gravity Gate goal ABI and gate Enabled Field4 subset.", "CPU-only mode does not certify GPU frames or visual asset reload.", "Other platforms, general physics, native method hot update are outside this Windows subset."]);
+    public DevReply Ready()
+    {
+        Owner(); var snapshot = session.Snapshot();
+        if (assets is not null) { acceptedFrame = Capture(Context(0), snapshot); frameSequence++; }
+        return Reply(0, "ready", null, [], null, null, []);
+    }
+    private DevFrameBundle Capture(DevCaptureContext context, DevSnapshot snapshot)
+    {
+        var frame = assets!.Capture(context, snapshot); ValidateFrame(frame, context, snapshot); return CloneFrame(frame);
+    }
+    public DevReply Execute(DevRequest request)
+    {
+        Owner(); var before = session.Snapshot(); var clock = Stopwatch.StartNew();
+        DevReply reply; DevCodeResult? codeResult = null; DevAssetResult? assetResult = null; DevDataResult[] results = [];
+        bool uncertain = false;
+        try
+        {
+            ValidateRequest(request);
+            DevPreparedState prepared;
+            if (request.Action == "method")
+            {
+                if (!code.MethodUpdateSupported) throw new GameException("DEV_METHOD_UNSUPPORTED_RUNTIME");
+                if (request.MethodCandidate!.ExpectedCodeEpoch != before.State.CodeEpoch) throw new GameException("DEV_CODE_EPOCH");
+                var identity = code.Prepare(request.MethodCandidate); prepared = session.PrepareGoal(identity, request.MethodCandidate.Reason);
+                if (prepared.Snapshot.StateSha256 == before.StateSha256) return Observe(request, before, Reply(request.Sequence, "ok", null, [], null, null, []));
+                uncertain = true; codeResult = code.Apply(request.MethodCandidate, Path.Combine(output, "method-" + request.Sequence.ToString("D6", System.Globalization.CultureInfo.InvariantCulture)));
+                if (!codeResult.Applied) { uncertain = false; throw new DevCodeRejectedException(codeResult); }
+                if (code.Identity.ActiveCodeSha256 != identity.ActiveCodeSha256) throw new GameException("DEV_METHOD_RESULT_IDENTITY");
+            }
+            else if (request.Action == "asset")
+            {
+                if (assets is null) throw new GameException("DEV_ASSET_UNSUPPORTED_RUNTIME");
+                var visual = assets.Prepare(request.AssetCandidate!, before); prepared = session.PrepareVisual(visual, before.State.RenderEpoch + 1);
+                // Whole State and command history are validated before any irreversible native work.
+                var candidate = prepared.Snapshot; var context = Context(request.Sequence);
+                uncertain = true; var result = assets.Apply(context, before, candidate, request.AssetCandidate!);
+                assetResult = result.Result;
+                if (!result.Result.Applied) { uncertain = false; throw new GameException(result.Result.Code ?? "DEV_ASSET_REJECTED"); }
+                ValidateFrame(result.Frame, context, candidate); acceptedFrame = CloneFrame(result.Frame); frameSequence++;
+                session.CommitPrepared(prepared); uncertain = false; clock.Stop();
+                return Observe(request, before, Reply(request.Sequence, "ok", null, [], null, assetResult, [new(request.Action, clock.Elapsed.TotalMilliseconds, "prepare, real frame, whole-State publication")]));
+            }
+            else prepared = session.PrepareCommand(request.Action, request.Transaction, request.UndoTxId);
+            var after = prepared.Snapshot;
+            if (after.StateSha256 == before.StateSha256)
+            {
+                uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, [], codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "validated cached accepted State/frame")]);
+            }
+            else
+            {
+                // Successful queue/pause/data actions also capture the exact new full envelope.
+                DevFrameBundle? frame = null;
+                if (assets is not null) { uncertain = true; frame = Capture(Context(request.Sequence), after); }
+                session.CommitPrepared(prepared); results = prepared.Transactions;
+                if (frame is not null) { acceptedFrame = frame; frameSequence++; }
+                uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, results, codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "whole-State candidate and accepted frame publication")]);
+            }
+        }
+        catch (DevCodeRejectedException error) when (!uncertain)
+        {
+            clock.Stop(); reply = Reply(request?.Sequence ?? sequence, "rejected", error.Result.Code ?? "DEV_METHOD_COMPILE", [], error.Result, null, [new("method", clock.Elapsed.TotalMilliseconds, "actual candidate compiler; no live method publication")]);
+        }
+        catch (GameException error) when (!uncertain)
+        {
+            clock.Stop(); reply = Reply(request?.Sequence ?? sequence, "rejected", error.Code, [], codeResult, assetResult, [new(request?.Action ?? "invalid", clock.Elapsed.TotalMilliseconds, "old full State/frame retained")]);
+        }
+        // An exception after actual method/native mutation is deliberately not reported as rollback.
+        return Observe(request!, before, reply);
+    }
+    private DevReply Observe(DevRequest request, DevSnapshot before, DevReply reply)
+    {
+        var after = session.Snapshot(); int ordinal = observations.Count + 1; string file = "operation-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json";
+        var row = new DevOperationObservation(ordinal, request, before, reply, after, DevelopmentFormat.Canonical(before.State), DevelopmentFormat.Canonical(after.State));
+        byte[] bytes = DevelopmentFormat.Utf8.GetBytes(JsonSerializer.Serialize(row, DevelopmentJson.Default.DevOperationObservation) + "\n"); File.WriteAllBytes(Path.Combine(output, file), bytes);
+        observations.Add(new(ordinal, file, GameFormat.Hash(bytes), request.Action, reply.Status, before.StateSha256, after.StateSha256, after.State.Game.State.Tick));
+        File.WriteAllText(Path.Combine(output, "operation-observations.json"), JsonSerializer.Serialize(observations.ToArray(), DevelopmentJson.Default.DevOperationIndexArray) + "\n", DevelopmentFormat.Utf8);
+        DevelopmentFormat.WriteSnapshot(Path.Combine(output, "last-snapshot.json"), after); return reply;
+    }
+    private DevReply Reply(int requestSequence, string status, string? error, DevDataResult[] transactions, DevCodeResult? method, DevAssetResult? asset, DevTiming[] timings)
+    {
+        var snapshot = session.Snapshot(); return new(1, requestSequence, runId, generation, status, error, Environment.ProcessId, build, source, Capabilities, snapshot, DevelopmentFormat.Canonical(snapshot.State), snapshot.StateSha256, transactions, method, asset, acceptedFrame is null ? null : CloneFrame(acceptedFrame), timings);
+    }
+    public void Serve(Stream input, Stream outputStream)
+    {
+        Owner(); Write(outputStream, Ready());
+        while (true)
+        {
+            byte[]? line = ReadLine(input); if (line is null) break;
+            var request = DevelopmentFormat.Parse(line, DevelopmentJson.Default.DevRequest); var reply = Execute(request); Write(outputStream, reply);
+            if (reply.Status != "rejected" && request.Action == "exit") break;
+        }
+    }
+    private static byte[]? ReadLine(Stream input)
+    {
+        using var line = new MemoryStream();
+        while (true) { int value = input.ReadByte(); if (value < 0) return line.Length == 0 ? null : throw new GameException("DEV_IPC_TRUNCATED"); if (value == 10) break; if (line.Length >= DevelopmentFormat.MaximumBytes) throw new GameException("DEV_IPC_BOUNDS"); line.WriteByte((byte)value); }
+        return line.ToArray();
+    }
+    private static void Write(Stream stream, DevReply reply)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(reply, DevelopmentJson.Default.DevReply); if (bytes.Length > DevelopmentFormat.MaximumBytes) throw new GameException("DEV_IPC_BOUNDS"); stream.Write(bytes); stream.WriteByte(10); stream.Flush();
+    }
+    private void ValidateRequest(DevRequest request)
+    {
+        if (request is null || request.SchemaVersion != 1 || request.Sequence != sequence + 1 || request.RunId != runId || request.RunnerGeneration != generation) throw new GameException("DEV_IPC_REQUEST");
+        sequence++; // A valid envelope consumes its sequence even when semantic payload validation rejects it.
+        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "reset" or "method" or "asset")) throw new GameException("DEV_IPC_ACTION");
+        if ((request.Action == "queueData") != (request.Transaction is not null) || (request.Action == "undo") != (request.UndoTxId is not null) || (request.Action == "method") != (request.MethodCandidate is not null) || (request.Action == "asset") != (request.AssetCandidate is not null)) throw new GameException("DEV_IPC_PAYLOAD");
+        if (request.MethodCandidate is { } method && (!DevelopmentSession.Reason(method.Reason) || !GameFormat.IsHash(method.SourceSha256) || GameFormat.Hash(DevelopmentSession.Decode(method.SourceUtf8Base64, 65536)) != method.SourceSha256)) throw new GameException("DEV_METHOD_CANDIDATE");
+        if (request.AssetCandidate is { } asset && (!DevelopmentSession.Reason(asset.Reason) || !Guid.TryParseExact(asset.TxId, "D", out _))) throw new GameException("DEV_ASSET_CANDIDATE");
+    }
+    public static DevFrameBundle CloneFrame(DevFrameBundle frame) => DevelopmentFormat.Parse(JsonSerializer.SerializeToUtf8Bytes(frame, DevelopmentJson.Default.DevFrameBundle), DevelopmentJson.Default.DevFrameBundle);
+    public static void ValidateFrame(DevFrameBundle frame, DevCaptureContext context, DevSnapshot snapshot)
+    {
+        if (frame is null || frame.Key is null || frame.Width is < 1 or > 512 || frame.Height is < 1 or > 512 || frame.CanonicalFullState != DevelopmentFormat.Canonical(snapshot.State) || frame.CanonicalGameState != GameFormat.Canonical(snapshot.State.Game.State)) throw new GameException("DEV_FRAME_STATE");
+        var key = frame.Key;
+        if (key.RunId != context.RunId || key.RunnerGeneration != context.RunnerGeneration || key.ProcessId != context.ProcessId || key.RequestSequence != context.RequestSequence || key.FrameSequence != context.FrameSequence || key.Tick != snapshot.State.Game.State.Tick || key.FullStateSha256 != snapshot.StateSha256 || key.GameStateSha256 != snapshot.State.Game.StateSha256 || key.BuildHash != context.Build.BuildHash || key.ActiveCodeSha256 != snapshot.State.Goal.ActiveCodeSha256 || key.CodeEpoch != snapshot.State.CodeEpoch || key.SimEpoch != snapshot.State.SimEpoch || key.RenderEpoch != snapshot.State.RenderEpoch || key.VisualManifestSha256 != snapshot.State.Visual.ManifestSha256) throw new GameException("DEV_FRAME_KEY");
+        int expected = checked(frame.Width * frame.Height * 4);
+        foreach (var plane in new[] { (frame.ColorRgbaBase64, key.ColorSha256), (frame.DepthFloat32LittleEndianBase64, key.DepthSha256), (frame.ObjectIdsUInt32LittleEndianBase64, key.ObjectIdsSha256) }) { byte[] bytes = DevelopmentSession.Decode(plane.Item1, 512 * 512 * 4); if (bytes.Length != expected || GameFormat.Hash(bytes) != plane.Item2) throw new GameException("DEV_FRAME_PLANE"); }
+        if (frame.Objects is null || frame.Passes is null || frame.RendererObservationJson is null) throw new GameException("DEV_FRAME_OBSERVATIONS");
+    }
+}

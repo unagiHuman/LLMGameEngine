@@ -1,0 +1,192 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Engine.Gameplay;
+using Engine.Gameplay.Development;
+using Engine.Rendering;
+
+namespace Engine.DebugConsole;
+
+internal sealed class DevelopmentGameViewHost : IDisposable
+{
+    internal const int PlayId=401, PauseId=402, StepId=403, ResetId=404, CaptureId=405, RestartId=406,
+        HotId=407, RebuildId=408, GateId=409, UndoId=410, TextureId=411, MeshId=412, ShaderId=413,
+        KillId=414, PingId=415, SourceId=416, SelectSphereId=417, SelectGateId=418, SelectGoalId=419, OpenId=420;
+    private static readonly Dictionary<nint, DevelopmentGameViewHost> Hosts=[];
+    private readonly Dictionary<int,nint> controls=[];
+    private readonly string className="LlmGameDevelopment-"+Guid.NewGuid().ToString("N");
+    private readonly nint module;
+    private readonly DevelopmentConfiguration config;
+    private readonly bool automaticTicks;
+    private nint window, inspector, sourceEditor, projectEditor;
+    private Task? pending;
+    private DevReply? accepted;
+    private bool playing, disposed;
+    private bool pauseRequested;
+    private DevelopmentController? nextController;
+    private uint selected=1;
+    private int captures, openedGames;
+    private string? undo;
+    internal DevelopmentController Controller {get; private set;}
+    internal string? LastError {get; private set;}
+    internal DevReply Accepted => accepted ?? throw new GameException("DEV_UI_NOT_READY");
+    internal int PingCount {get; private set;}
+    internal int PaintCalls {get; private set;}
+    internal int GdiScanlines {get; private set;}
+    internal bool HasNativeWindow => window!=0 && NativeWindow.IsWindow(window)!=0;
+    internal int ControlCount => controls.Count+3;
+    internal List<int> Routes {get;}=[];
+    internal List<string> Captures {get;}=[];
+    internal unsafe DevelopmentGameViewHost(DevelopmentConfiguration config, DevelopmentController controller, bool hidden)
+    {
+        this.config=config; automaticTicks=!hidden; Controller=controller; module=NativeWindow.Module(null); nint name=Marshal.StringToHGlobalUni(className);
+        try
+        {
+            var cls=new NativeWindow.WindowClass {Procedure=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nuint,nint,nint>)&Procedure,Instance=module,ClassName=name,Background=(nint)6};
+            if(NativeWindow.Register(ref cls)==0)throw new GameException("DEV_UI_REGISTER");
+            window=NativeWindow.Create(hidden?0x08000000u:0,className,"C# Game Development Console",0x02cf0000,80,50,1420,960,0,0,module,0);
+            if(window==0)throw new GameException("DEV_UI_CREATE"); Hosts.Add(window,this);
+            string[] buttons=["Play","Pause","Step","Reset","Capture","Restart","Hot goal 4","Build goal 4","Gate enabled","Undo gate","Texture B","Mesh B","Shader B","Stop Runner","Ping UI","Jump source","Sphere","Gate","Goal","Open game"];
+            for(int i=0;i<buttons.Length;i++) controls.Add(PlayId+i,Child("BUTTON",buttons[i],10+(i%10)*137,8+(i/10)*40,130,34,PlayId+i));
+            projectEditor=Child("EDIT",config.Project,550,95,825,26,430,0x00800000);
+            inspector=Child("EDIT","",550,130,825,320,431,0x00200844);
+            sourceEditor=Child("EDIT","Select an object and jump to its verified source.",550,465,825,410,432,0x00300844);
+            Publish(); if(!hidden){NativeWindow.Show(window,1);NativeWindow.SetTimer(window,1,16,0);NativeWindow.Update(window);}
+        }
+        catch{Dispose();throw;}finally{Marshal.FreeHGlobal(name);}
+    }
+    private nint Child(string type,string text,int x,int y,int width,int height,int id,uint extra=0)
+    {nint child=NativeWindow.Create(0,type,text,0x50000000|extra,x,y,width,height,window,(nint)id,module,0);if(child==0)throw new GameException("DEV_UI_CONTROL");return child;}
+    private void Begin(Func<Task> action)
+    {if(pending is not null)throw new GameException("DEV_UI_BUSY");LastError=null;pending=action();}
+    private async Task Request(string action,DevDataTransaction? transaction=null,string? undoId=null,DevMethodCandidate? method=null,DevAssetCandidate? asset=null)
+    {await Controller.Client.Request(action,transaction,undoId,method,asset);}
+    private void Publish()
+    {accepted=Controller.Client.Accepted;UpdateInspector();NativeWindow.Invalidate(window,0,0);}
+    private void Poll()
+    {
+        if(pending is not null&&pending.IsCompleted)
+        {var task=pending;pending=null;try{task.GetAwaiter().GetResult();if(nextController is not null){var old=Controller;Controller=nextController;nextController=null;try{old.Dispose();}catch(Exception error){File.WriteAllText(Path.Combine(config.Output,"old-game-retirement.log"),error.ToString(),DevelopmentFormat.Utf8);}}Publish();}catch(Exception error){LastError=error.GetType().Name+":"+error.Message;playing=false;Publish();}}
+        if(pauseRequested&&pending is null&&!Controller.Client.Exited){pauseRequested=false;Begin(()=>Request("pause"));}
+        if(Controller.Client.Exited){playing=false;UpdateInspector();return;}
+        if(automaticTicks&&playing&&pending is null&&Accepted.Snapshot.State.RunMode=="playing"&&Accepted.Snapshot.State.Game.State.Phase=="playing")Begin(()=>Request("tick"));
+        else if(pending is null&&Accepted.Snapshot.State.Game.State.Phase=="goal")playing=false;
+    }
+    internal void WaitPending()
+    {var watch=System.Diagnostics.Stopwatch.StartNew();while(pending is not null){NativeWindow.Send(window,NativeWindow.Timer,1,0);if(watch.Elapsed>TimeSpan.FromMinutes(12))throw new GameException("DEV_UI_TIMEOUT");Thread.Sleep(5);}if(LastError is not null)throw new GameException(LastError);}
+    internal void Click(int id){NativeWindow.Send(controls[id],NativeWindow.ButtonClick,0,0);if(id!=PlayId)WaitPending();}
+    internal void TimerMessage()=>NativeWindow.Send(window,NativeWindow.Timer,1,0);
+    internal void PaintMessage()=>NativeWindow.Send(window,NativeWindow.Paint,0,0);
+    private void QueueRebuild(string source,string mode)
+    {playing=false;Begin(async()=>{var result=await Controller.Rebuild(source,mode);if(result.Status!="passed")throw new GameException(result.Diagnostic??"DEV_REBUILD_FAILED");});}
+    internal void RebuildForProbe(string source)=>QueueRebuild(source,"exact");
+    internal void SetProject(string project)=>NativeWindow.Text(projectEditor,project);
+    internal string InspectorText=>ReadText(inspector);
+    internal string SourceText=>ReadText(sourceEditor);
+    private static unsafe string ReadText(nint handle){char[] chars=new char[65536];fixed(char* pointer=chars){int count=NativeWindow.GetText(handle,pointer,chars.Length);return new string(chars,0,count);}}
+    private void Route(int id)
+    {
+        Routes.Add(id);
+        if(id==PingId){PingCount++;return;}
+        if(id is SelectSphereId or SelectGateId or SelectGoalId){selected=id==SelectSphereId?1u:id==SelectGateId?3u:4u;UpdateInspector();return;}
+        if(id==SourceId){JumpSource();return;}
+        if(id==PauseId&&pending is not null){playing=false;pauseRequested=true;return;}
+        if(pending is not null)return;
+        switch(id)
+        {
+            case PlayId:playing=true;Begin(async()=>{await Controller.Play();});break;
+            case PauseId:playing=false;Begin(()=>Request("pause"));break;
+            case StepId:playing=false;Begin(()=>Request("step"));break;
+            case ResetId:playing=false;Begin(()=>Request("reset"));break;
+            case CaptureId:string path=Path.Combine(config.Output,"capture-"+(++captures).ToString("D4",CultureInfo.InvariantCulture));CaptureAccepted(path);Captures.Add(path);break;
+            case RestartId:QueueRebuild(DevelopmentGoalSource.Create(Accepted.Snapshot.State.Goal.GoalThresholdRaw),"exact");break;
+            case HotId:playing=false;Begin(async()=>{await Controller.Client.Request("pause");await Request("method",method:Method(Controller.Client.Accepted.Snapshot.State.CodeEpoch));});break;
+            case RebuildId:QueueRebuild(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold),Accepted.Snapshot.State.Goal.GoalThresholdRaw==DevelopmentGoalSource.ChangedThreshold?"exact":"code-change");break;
+            case GateId:undo=Guid.NewGuid().ToString("D");bool enabled=!Accepted.Snapshot.State.RuntimeScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled;
+                var transaction=new DevDataTransaction(undo,Accepted.Snapshot.State.DataRevision,"Console gate Enabled edit",[new("65000000-0000-4000-8000-000000000002",4,"bool",enabled)]);
+                Begin(async()=>{var queued=await Controller.Client.Request("queueData",transaction);if(queued.Status=="ok")await Controller.Client.Request("applyData");});break;
+            case UndoId:if(undo is null)throw new GameException("DEV_UI_UNDO_MISSING");Begin(async()=>{var queued=await Controller.Client.Request("undo",undo:undo);if(queued.Status=="ok")await Controller.Client.Request("applyData");});break;
+            case TextureId:Begin(()=>Request("asset",asset:Asset("texture","gltf-material-0",[224,64,32,255],"Console opaque RGBA texel B")));break;
+            case MeshId:byte[] mesh=ForwardReloadPayload.EncodeMesh(ForwardReloadPayload.FixtureQuad("game-sphere",.75f));Begin(()=>Request("asset",asset:Asset("mesh","game-sphere",mesh,"Console FMV1 quad B")));break;
+            case ShaderId:byte[] shader=File.ReadAllBytes(Path.Combine(config.DevelopmentShaders,"forward-swap-rb.payload.json"));Begin(()=>Request("asset",asset:Asset("forward-fragment","forward-fragment",shader,"Console pinned fragment R/B exchange",ForwardReloadPayload.SwapSourceSha256)));break;
+            case KillId:playing=false;Controller.Client.Kill();UpdateInspector();break;
+            case OpenId:playing=false;string project=Path.GetFullPath(ReadText(projectEditor));Begin(async()=>{var next=new DevelopmentController(config with{Project=project,Output=Path.Combine(config.Output,"game-"+(++openedGames).ToString("D4",CultureInfo.InvariantCulture))});Directory.CreateDirectory(Path.Combine(config.Output,"game-"+openedGames.ToString("D4",CultureInfo.InvariantCulture)));try{await next.Start();nextController=next;}catch{next.Dispose();throw;}});break;
+        }
+        UpdateInspector();
+    }
+    internal static DevMethodCandidate Method(long epoch)
+    {byte[] bytes=DevelopmentFormat.Utf8.GetBytes(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold));return new(Convert.ToBase64String(bytes),GameFormat.Hash(bytes),epoch,"Console goal x >= 4");}
+    private DevAssetCandidate Asset(string kind,string id,byte[] bytes,string reason,string? source=null)=>new(Guid.NewGuid().ToString("D"),kind,id,1,source??GameFormat.Hash(bytes),GameFormat.Hash(bytes),bytes.Length,reason,Convert.ToBase64String(bytes),Accepted.Snapshot.State.RenderEpoch,reason);
+    private void UpdateInspector()
+    {
+        if(accepted is null)return;var state=accepted.Snapshot.State;var item=accepted.Frame?.Objects.SingleOrDefault(o=>o.ObjectId==selected);
+        string fields=item?.FieldProvenanceJson??"CPU mode: GPU object selection unavailable";
+        string passes=accepted.Frame is null?"GPU unverified":string.Join("\r\n",accepted.Frame.Passes.Select(p=>$"{p.PassId}: CPU record {p.CpuRecordMilliseconds:F4} ms, GPU {(p.GpuMilliseconds is null?p.GpuUnavailableReason:p.GpuMilliseconds.Value.ToString("F4",CultureInfo.InvariantCulture)+" ms")}"));
+        NativeWindow.Text(inspector,$"Game: {state.Game.State.GameId}   Runner PID {accepted.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nMode {state.RunMode} / {state.Game.State.Phase}   Tick {state.Game.State.Tick}   Input cursor {state.Game.State.InputCursor}\r\nCode/Sim/Render {state.CodeEpoch}/{state.SimEpoch}/{state.RenderEpoch}   Data {state.DataRevision}\r\nFull State {accepted.StateSha256}\r\nBuild {accepted.BuildIdentity.BuildHash}\r\nVisual {state.Visual.ManifestSha256}\r\nSelected {selected}: {item?.Name} / {item?.EntityId}\r\nSaved gate {state.EditedScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}, runtime gate {state.RuntimeScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}\r\n{fields}\r\nRenderGraph / Profiler\r\n{passes}\r\nLast operation: {accepted.Status} {accepted.Code}\r\n{LastError}");
+    }
+    private void JumpSource()
+    {
+        var item=Accepted.Frame?.Objects.SingleOrDefault(o=>o.ObjectId==selected)??throw new GameException("DEV_UI_OBJECT_NOT_VISIBLE");DevelopmentClient.ValidatePlanesAndSource(Accepted.Frame!);
+        string text=File.ReadAllText(item.SourcePath,DevelopmentFormat.Utf8).Replace("\r\n","\n",StringComparison.Ordinal);NativeWindow.Text(sourceEditor,text.Replace("\n","\r\n",StringComparison.Ordinal));
+        string[] lines=text.Split('\n');int start=lines.Take(item.SourceLine-1).Sum(l=>l.Length+2);int end=start+lines[item.SourceLine-1].Length;
+        NativeWindow.Send(sourceEditor,0x00b1,(nuint)start,(nint)end);NativeWindow.Send(sourceEditor,0x00b7,0,0);
+    }
+    private void CaptureAccepted(string path)
+    {
+        // This copy is the UI's accepted pair; a worker completion cannot replace half of it.
+        GameFormat.NewDirectory(path);var reply=Accepted;DevelopmentFormat.WriteSnapshot(Path.Combine(path,"snapshot.json"),reply.Snapshot);
+        File.WriteAllText(Path.Combine(path,"reply.json"),JsonSerializer.Serialize(reply,DevelopmentJson.Default.DevReply)+"\n",DevelopmentFormat.Utf8);
+        if(reply.Frame is null)return;
+        foreach(var plane in new[]{("color.rgba",reply.Frame.ColorRgbaBase64),("depth.f32",reply.Frame.DepthFloat32LittleEndianBase64),("object-ids.u32",reply.Frame.ObjectIdsUInt32LittleEndianBase64)})File.WriteAllBytes(Path.Combine(path,plane.Item1),Convert.FromBase64String(plane.Item2));
+        File.WriteAllText(Path.Combine(path,"bundle.json"),JsonSerializer.Serialize(reply.Frame,DevelopmentJson.Default.DevFrameBundle)+"\n",DevelopmentFormat.Utf8);
+        CaptureWindow(Path.Combine(path,"console.bmp"));
+    }
+    private unsafe void Draw(nint dc)
+    {
+        if(accepted?.Frame is not{} frame)return;byte[] bgra=Convert.FromBase64String(frame.ColorRgbaBase64);for(int i=0;i<bgra.Length;i+=4)(bgra[i],bgra[i+2])=(bgra[i+2],bgra[i]);
+        var bitmap=new NativeWindow.BitmapInfo{Size=40,Width=frame.Width,Height=-frame.Height,Planes=1,Bits=32,ImageBytes=(uint)bgra.Length};int copied;
+        fixed(byte* pointer=bgra)copied=NativeWindow.Stretch(dc,10,100,512,512,0,0,frame.Width,frame.Height,pointer,ref bitmap,0,0x00cc0020);
+        if(copied<=0)throw new GameException("DEV_UI_PAINT");GdiScanlines+=copied;
+    }
+    private void Paint()
+    {nint dc=NativeWindow.BeginPaint(window,out var paint);PaintCalls++;try{if(dc==0)throw new GameException("DEV_UI_DC");Draw(dc);}finally{NativeWindow.EndPaint(window,ref paint);}}
+    internal void CaptureWindow(string path)
+    {
+        const int width=1400,height=900;var bitmap=new NativeWindow.BitmapInfo{Size=40,Width=width,Height=-height,Planes=1,Bits=32,ImageBytes=width*height*4};nint dc=NativeWindow.CreateDc(0);if(dc==0)throw new GameException("DEV_UI_CAPTURE");nint dib=NativeWindow.CreateBitmap(dc,ref bitmap,0,out nint bits,0,0);if(dib==0){NativeWindow.DeleteDc(dc);throw new GameException("DEV_UI_CAPTURE");}nint old=NativeWindow.SelectObject(dc,dib);
+        try
+        {
+            NativeWindow.Send(window,0x0318,(nuint)dc,0x00000004|0x00000010); // WM_PRINTCLIENT: real canvas and native children.
+            // Each actual child paints at its native client coordinates into a temporary DC, then copies to the parent.
+            for(int i=0;i<controls.Count;i++)PrintChild(controls[PlayId+i],dc,10+(i%10)*137,8+(i/10)*40,130,34);
+            PrintChild(projectEditor,dc,550,95,825,26);PrintChild(inspector,dc,550,130,825,320);PrintChild(sourceEditor,dc,550,465,825,410);
+            if(NativeWindow.Flush()==0)throw new GameException("DEV_UI_GDI_FLUSH");
+            byte[] pixels=new byte[width*height*4];Marshal.Copy(bits,pixels,0,pixels.Length);byte[] result=new byte[54+pixels.Length];result[0]=(byte)'B';result[1]=(byte)'M';BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(2),result.Length);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(10),54);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(14),40);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(18),width);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(22),-height);BinaryPrimitives.WriteInt16LittleEndian(result.AsSpan(26),1);BinaryPrimitives.WriteInt16LittleEndian(result.AsSpan(28),32);pixels.CopyTo(result,54);File.WriteAllBytes(path,result);
+        }
+        finally{NativeWindow.SelectObject(dc,old);NativeWindow.DeleteObject(dib);NativeWindow.DeleteDc(dc);}
+    }
+    private static void PrintChild(nint child,nint parent,int x,int y,int width,int height)
+    {
+        nint dc=NativeWindow.CreateDc(parent);if(dc==0)throw new GameException("DEV_UI_CHILD_CAPTURE");var bitmap=new NativeWindow.BitmapInfo{Size=40,Width=width,Height=-height,Planes=1,Bits=32,ImageBytes=(uint)(width*height*4)};nint dib=NativeWindow.CreateBitmap(dc,ref bitmap,0,out _,0,0);if(dib==0){NativeWindow.DeleteDc(dc);throw new GameException("DEV_UI_CHILD_CAPTURE");}nint old=NativeWindow.SelectObject(dc,dib);
+        try{NativeWindow.Send(child,0x0317,(nuint)dc,4);if(NativeWindow.Copy(parent,x,y,width,height,dc,0,0,0x00cc0020)==0)throw new GameException("DEV_UI_CHILD_COPY");}
+        finally{NativeWindow.SelectObject(dc,old);NativeWindow.DeleteObject(dib);NativeWindow.DeleteDc(dc);}
+    }
+    [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
+    private static nint Procedure(nint window,uint message,nuint wParam,nint lParam)
+    {
+        if(!Hosts.TryGetValue(window,out var host))return NativeWindow.Default(window,message,wParam,lParam);
+        try
+        {
+            if(message==NativeWindow.Command&&(wParam>>16)==0){host.Route((int)(wParam&0xffff));return 0;}
+            if(message==NativeWindow.Timer){host.Poll();return 0;}if(message==NativeWindow.Paint){host.Paint();return 0;}
+            if(message==0x0318){host.Draw((nint)wParam);return 0;}if(message==NativeWindow.Destroy){NativeWindow.Quit(0);return 0;}
+            if(message==0x0201&&host.accepted?.Frame is{} frame)
+            {int x=(short)(lParam.ToInt64()&0xffff),y=(short)((lParam.ToInt64()>>16)&0xffff);if(x>=10&&x<522&&y>=100&&y<612){byte[] ids=Convert.FromBase64String(frame.ObjectIdsUInt32LittleEndianBase64);uint id=BinaryPrimitives.ReadUInt32LittleEndian(ids.AsSpan((((y-100)/2)*frame.Width+(x-10)/2)*4));if(id!=0){host.selected=id;host.UpdateInspector();}}return 0;}
+        }
+        catch(Exception error){host.LastError=error.GetType().Name+":"+error.Message;host.playing=false;host.UpdateInspector();}
+        return NativeWindow.Default(window,message,wParam,lParam);
+    }
+    internal void MessageLoop(){while(true){int result=NativeWindow.GetMessage(out var message,0,0,0);if(result==0)break;if(result<0)throw new GameException("DEV_UI_MESSAGE_LOOP");NativeWindow.Translate(ref message);NativeWindow.Dispatch(ref message);}}
+    public void Dispose(){if(disposed)return;disposed=true;playing=false;if(pending is not null){try{pending.GetAwaiter().GetResult();}catch{}}try{if(window!=0){NativeWindow.KillTimer(window,1);NativeWindow.DestroyWindow(window);Hosts.Remove(window);window=0;}NativeWindow.Unregister(className,module);}finally{try{nextController?.Dispose();nextController=null;}finally{Controller.Dispose();}}}
+}

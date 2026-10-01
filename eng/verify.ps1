@@ -240,6 +240,13 @@ try {
     $taskP6Report=Get-Content -LiteralPath (Join-Path $taskOutput 'p6/report.json') -Raw | ConvertFrom-Json
     if ($taskP6Report.status -cne 'passed' -or ($Gpu -and $taskP6Report.gpuStatus -cne 'passed')) {throw 'P6 Windows production-foundation verification failed.'}
     $taskChecks.Add([ordered]@{name='p6-windows-production-foundation';passed=$true;observed=@{gpuStatus=$taskP6Report.gpuStatus;checks=@($taskP6Report.checks).Count;gameStatus=$taskP6Report.gameStatus;performanceStatus=$taskP6Report.performanceStatus}})
+    $taskGameDevelopmentArguments=@('-NoProfile','-File',(Join-Path $PSScriptRoot 'verify-development.ps1'),'-OutputDirectory',(Join-Path $taskOutput 'game-development'))
+    if ($UpdateLocks) {$taskGameDevelopmentArguments += '-UpdateLocks'}
+    if ($Gpu) {$taskGameDevelopmentArguments += '-Gpu'}
+    $null=Invoke-RecordedCommand 'p6-game-development-integration' $taskPwsh $taskGameDevelopmentArguments
+    $taskGameDevelopmentReport=Get-Content -LiteralPath (Join-Path $taskOutput 'game-development/report.json') -Raw | ConvertFrom-Json
+    if ($taskGameDevelopmentReport.status -cne 'passed' -or ($Gpu -and $taskGameDevelopmentReport.gpuStatus -cne 'passed')) {throw 'P6 Windows game development integration verification failed.'}
+    $taskChecks.Add([ordered]@{name='p6-windows-game-development-integration';passed=$true;observed=@{gpuStatus=$taskGameDevelopmentReport.gpuStatus;checks=@($taskGameDevelopmentReport.checks).Count;cases=@($taskGameDevelopmentReport.cases).Count;validatedOperationCount=$taskGameDevelopmentReport.validatedOperationCount;performanceStatus=$taskGameDevelopmentReport.performanceStatus}})
     $taskFrozenTasks=Get-Content -LiteralPath $taskDevelopmentFixture -Raw | ConvertFrom-Json
     $taskOperationEvidence=@(
         @{id='scene-legal-fix-and-restore';commands=@('course');reports=@('course/report.json')},
@@ -296,7 +303,7 @@ try {
         } catch { $taskRevision = $null }
     }
     $taskReport = [ordered]@{
-        schemaVersion = 8; task = 'Windows-engine-foundation'
+        schemaVersion = 9; task = 'Windows-engine-foundation'
         generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [ordered]@{
             os = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
@@ -314,7 +321,7 @@ try {
         sourceFiles = $taskSourceHashes; artifacts = $taskArtifactHashes
         commands = @($taskSteps.ToArray()); checks = @($taskChecks.ToArray()); failure = $taskFailure
         gpuRequested = [bool]$Gpu
-        scope = 'Windows x64 W1-W28 plus P6 production foundation: startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository/diagnostics, limited reload and real restart/restore, new forward Graph/PBR/shadow/skin/instancing/Color-Depth-ObjectId, limited sphere gameplay/input/save/content/SDK/template. GPU, hidden native UI and audio adapter only with -Gpu. Performance goals are reported separately. W29-W64 general Physics/G5 and other Hosts/G6, all-target G7, G2 actual LLM metrics, ARM64/mobile/other GPUs and human usability remain unverified.'
+        scope = 'Windows x64 W1-W28 plus P6 production foundation and opt-in game development integration: startup/numerics, shader/render/compute, authoring/ECS/CLI, course rollback, repository/diagnostics, limited reload and real restart/restore, forward Graph/PBR/shadow/skin/instancing/Color-Depth-ObjectId, limited sphere gameplay/input/save/content/SDK/template; separate Runner Console, Tick-boundary typed Data/Undo, CoreCLR real method update, actual rebuild/full-state restore, public SDK v2. GPU, hidden native UI, native asset exchange and audio adapter only with -Gpu. Performance goals are reported separately. W29-W64 general Physics/G5 and other Hosts/G6, all-target G7, G2 actual LLM metrics, ARM64/mobile/other GPUs and human usability remain unverified.'
     }
     $taskReport | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $taskOutput 'report.json') -Encoding utf8
     Pop-Location

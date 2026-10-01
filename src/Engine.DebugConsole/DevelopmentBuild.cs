@@ -1,0 +1,170 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Xml.Linq;
+using Engine.Gameplay;
+using Engine.Gameplay.Development;
+
+namespace Engine.DebugConsole;
+
+internal sealed record DevelopmentSourceFile(string Path, string Sha256, long Bytes);
+internal sealed record DevelopmentBuildAttempt(string Status, string Runtime, string Project, string Runner,
+    string SourceScopeSha256, string GoalSourceSha256, DevelopmentSourceFile[] SourceFiles,
+    bool CacheHit, int RestoreExitCode, int BuildExitCode, long Started, long Completed, long Frequency,
+    string? Diagnostic);
+internal sealed record DevelopmentSwitch(string Status, int OldProcessId, int NewProcessId, string Mode,
+    string BeforeSnapshotSha256, string AfterSnapshotSha256, long Started, long Completed, long Frequency, string? Diagnostic);
+
+internal sealed class DevelopmentBuild
+{
+    private readonly DevelopmentConfiguration config;
+    private readonly Dictionary<string, DevelopmentBuildAttempt> cache = new(StringComparer.Ordinal);
+    private int ordinal;
+    internal List<DevelopmentBuildAttempt> Attempts { get; } = [];
+    internal DevelopmentBuild(DevelopmentConfiguration config) => this.config = config;
+    internal bool SourcesMatch(DevelopmentBuildAttempt attempt)=>SourceFiles(config.Root,Path.GetDirectoryName(config.Project)!).SequenceEqual(attempt.SourceFiles.Where(f=>!f.Path.StartsWith("candidate/",StringComparison.Ordinal)));
+    internal bool ProductsMatch(DevelopmentBuildAttempt attempt)=>VerifyCached(attempt);
+    internal async Task<DevelopmentBuildAttempt> Build(string? goalSource = null)
+    {
+        long started = Stopwatch.GetTimestamp(); string sourceDirectory = Path.GetDirectoryName(config.Project)!;
+        var sourceFiles = SourceFiles(config.Root, sourceDirectory); string key = GameFormat.Hash(string.Join("\n", sourceFiles.Select(f => f.Path + "=" + f.Sha256)) + "\n" + config.Runtime + "\n" + goalSource+"\n"+GameFormat.Hash(File.ReadAllBytes(config.Dotnet)));
+        if (cache.TryGetValue(key, out var existing) && VerifyCached(existing))
+        {
+            var reused = existing with { CacheHit = true, Started = started, Completed = Stopwatch.GetTimestamp() }; Attempts.Add(reused); Save(); return reused;
+        }
+        string output = Path.Combine(config.Output, "build-" + (++ordinal).ToString("D4", System.Globalization.CultureInfo.InvariantCulture)); GameFormat.NewDirectory(output);
+        string staged = Path.Combine(output, "project"); Directory.CreateDirectory(staged);
+        foreach (string file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories).Where(p => !GeneratedPath(Path.GetRelativePath(sourceDirectory, p))))
+        {
+            string target = Path.Combine(staged, Path.GetRelativePath(sourceDirectory, file)); Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.Copy(file, target, false);
+        }
+        string project = Path.Combine(staged, Path.GetFileName(config.Project)); var xml = XDocument.Load(project);
+        foreach (var element in xml.Descendants().Where(e => e.Name.LocalName is "ProjectReference" or "Content" or "None"))
+        {
+            var include = element.Attribute("Include"); if (include is null || include.Value.Contains("$(", StringComparison.Ordinal) || Path.IsPathRooted(include.Value)) continue;
+            string original = Path.GetFullPath(include.Value, sourceDirectory);
+            if (!original.StartsWith(sourceDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) include.Value = original;
+        }
+        xml.Save(project);
+        string goalPath = Path.Combine(staged, "GravityGateGoalRule.cs"); if (!File.Exists(goalPath)) throw new GameException("DEV_CONSOLE_GOAL_SOURCE_MISSING");
+        if (goalSource is not null) File.WriteAllText(goalPath, goalSource, DevelopmentFormat.Utf8);
+        string copiedGoal = Path.Combine(staged,"Content","GravityGateGoalRule.cs");
+        if(File.Exists(copiedGoal))File.WriteAllBytes(copiedGoal,File.ReadAllBytes(goalPath));
+        string goalHash = GameFormat.Hash(File.ReadAllBytes(goalPath));
+        var stagedFiles = Directory.EnumerateFiles(staged, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(p => new DevelopmentSourceFile("candidate/" + Path.GetRelativePath(staged, p).Replace('\\', '/'), GameFormat.Hash(File.ReadAllBytes(p)), new FileInfo(p).Length)).ToArray();
+        var combined = sourceFiles.Concat(stagedFiles).OrderBy(f => f.Path, StringComparer.Ordinal).ToArray();
+        string scopeHash = GameFormat.Hash(string.Join("\n", combined.Select(f => f.Path + "=" + f.Sha256)));
+        string products = Path.Combine(output, "products"); bool native = config.Runtime == "NativeAOT"; int restore = -1, build = -1;
+        string runner = Path.Combine(products, Path.GetFileNameWithoutExtension(project) + (native ? ".exe" : ".dll")); string? diagnostic = null;
+        try
+        {
+            restore = await Invoke(output, "restore", ["restore", project, "-r", "win-x64", "-p:PublishAot=" + native.ToString().ToLowerInvariant(), "-p:EnableGameDevelopment=true", "--locked-mode"]);
+            if (restore == 0) build = await Invoke(output, "compile", [native ? "publish" : "build", project, "-c", "Release", "-r", "win-x64", "--no-restore", "-p:EnableGameDevelopment=true", "-p:PublishAot=" + native.ToString().ToLowerInvariant(), "-o", products]);
+            if (restore != 0 || build != 0 || !File.Exists(runner)) diagnostic = restore != 0 ? "DEV_BUILD_RESTORE" : "DEV_BUILD_COMPILE";
+        }
+        catch (Exception error) { diagnostic = error.GetType().Name + ":" + error.Message; }
+        var attempt = new DevelopmentBuildAttempt(diagnostic is null ? "passed" : "failed", config.Runtime, project, runner, scopeHash, goalHash, combined, false,
+            restore, build, started, Stopwatch.GetTimestamp(), Stopwatch.Frequency, diagnostic); Attempts.Add(attempt);
+        File.WriteAllText(Path.Combine(output, "receipt.json"), JsonSerializer.Serialize(attempt, DevelopmentConsoleJson.Default.DevelopmentBuildAttempt) + "\n", DevelopmentFormat.Utf8);
+        if (diagnostic is null)
+        {
+            string file = Path.Combine(output, "products-manifest.json"); var productsManifest = Directory.EnumerateFiles(products, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(p => new DevelopmentSourceFile(Path.GetRelativePath(products, p), GameFormat.Hash(File.ReadAllBytes(p)), new FileInfo(p).Length)).ToArray();
+            File.WriteAllText(file, JsonSerializer.Serialize(productsManifest, DevelopmentConsoleJson.Default.DevelopmentSourceFileArray) + "\n", DevelopmentFormat.Utf8); cache[key] = attempt;
+        }
+        Save(); return attempt;
+    }
+    private bool VerifyCached(DevelopmentBuildAttempt attempt)
+    {
+        string root = Path.GetDirectoryName(attempt.Runner)!; string manifest = Path.Combine(Path.GetDirectoryName(root)!, "products-manifest.json");
+        if (!File.Exists(manifest)) return false; var files = DevelopmentFormat.Parse(File.ReadAllBytes(manifest), DevelopmentConsoleJson.Default.DevelopmentSourceFileArray);
+        string[] actual = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(root,p)).Order(StringComparer.Ordinal).ToArray();
+        return actual.SequenceEqual(files.Select(f => f.Path).Order(StringComparer.Ordinal)) && files.All(f => File.Exists(Path.Combine(root, f.Path)) && new FileInfo(Path.Combine(root, f.Path)).Length == f.Bytes && GameFormat.Hash(File.ReadAllBytes(Path.Combine(root, f.Path))) == f.Sha256);
+    }
+    private static bool GeneratedPath(string path) => path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(p => p is "bin" or "obj" or ".git" or ".cache" or "artifacts");
+    internal static DevelopmentSourceFile[] SourceFiles(string root, string gameDirectory)
+    {
+        var files = new List<string>();
+        foreach (string name in new[] {"src", "eng", "assets", "tests", "spec", "third_party"})
+        { string directory = Path.Combine(root, name); if (Directory.Exists(directory)) files.AddRange(Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Where(p => !GeneratedPath(Path.GetRelativePath(root, p)))); }
+        foreach (string name in new[] {"Directory.Build.props", "Directory.Build.targets", "global.json", "NuGet.Config", "LLMGameEngine.slnx", ".gitattributes", ".github/workflows/windows-core.yml"}) if (File.Exists(Path.Combine(root, name))) files.Add(Path.Combine(root, name));
+        // Generated games may live under artifacts; their original Source still belongs to the build cache key.
+        files.AddRange(Directory.EnumerateFiles(gameDirectory, "*", SearchOption.AllDirectories).Where(p => !GeneratedPath(Path.GetRelativePath(gameDirectory, p))));
+        return files.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).Select(p => new DevelopmentSourceFile(Path.GetRelativePath(root, p).Replace('\\', '/'), GameFormat.Hash(File.ReadAllBytes(p)), new FileInfo(p).Length)).ToArray();
+    }
+    private async Task<int> Invoke(string output, string name, string[] args)
+    {
+        var start = new ProcessStartInfo(config.Dotnet) { WorkingDirectory = config.Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in args) start.ArgumentList.Add(argument);
+        start.Environment["DOTNET_CLI_HOME"] = Path.Combine(config.Root, ".cache", "dotnet-home"); start.Environment["NUGET_PACKAGES"] = Path.Combine(config.Root, ".cache", "nuget", "packages");
+        using var process = Process.Start(start) ?? throw new GameException("DEV_BUILD_START"); var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
+        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(10)); }
+        catch { if (!process.HasExited) process.Kill(true); throw; }
+        File.WriteAllText(Path.Combine(output, name + ".stdout.log"), await stdout, DevelopmentFormat.Utf8); File.WriteAllText(Path.Combine(output, name + ".stderr.log"), await stderr, DevelopmentFormat.Utf8);
+        return process.ExitCode;
+    }
+    private void Save() => File.WriteAllText(Path.Combine(config.Output, "build-attempts.json"), JsonSerializer.Serialize(Attempts.ToArray(), DevelopmentConsoleJson.Default.DevelopmentBuildAttemptArray) + "\n", DevelopmentFormat.Utf8);
+}
+
+/// <summary>Console-internal controller. The UI's single pending operation owns requests and rebuilds.</summary>
+internal sealed class DevelopmentController : IDisposable
+{
+    private readonly DevelopmentConfiguration config;
+    private readonly DevelopmentBuild builds;
+    private readonly string runId = Guid.NewGuid().ToString("D");
+    private int generation;
+    private DevelopmentBuildAttempt? currentBuild;
+    internal DevelopmentClient Client { get; private set; } = null!;
+    internal List<DevelopmentSwitch> Switches { get; } = [];
+    internal DevelopmentBuild Builds => builds;
+    internal DevelopmentController(DevelopmentConfiguration config) { this.config = config; builds = new(config); }
+    internal async Task Start()
+    {
+        var attempt = await builds.Build(); if (attempt.Status != "passed") throw new GameException(attempt.Diagnostic ?? "DEV_BUILD_FAILED");
+        Client = await Launch(attempt, null, "exact");currentBuild=attempt;
+    }
+    private Task<DevelopmentClient> Launch(DevelopmentBuildAttempt attempt, string? snapshot, string mode) => DevelopmentClient.Start(config, attempt.Runner, attempt.SourceScopeSha256, attempt.GoalSourceSha256, ++generation, runId,
+        Path.Combine(config.Output, "connection-" + generation.ToString("D4", System.Globalization.CultureInfo.InvariantCulture)), snapshot, mode);
+    internal async Task<DevReply> Play()
+    {
+        if(currentBuild is null)throw new GameException("DEV_PLAY_BUILD_MISSING");
+        if(!builds.SourcesMatch(currentBuild)||!builds.ProductsMatch(currentBuild)||Client.Exited)
+        {
+            string goalPath=Path.Combine(Path.GetDirectoryName(config.Project)!,"GravityGateGoalRule.cs");
+            string path=Path.GetRelativePath(config.Root,goalPath).Replace('\\','/');string? prior=currentBuild.SourceFiles.SingleOrDefault(f=>f.Path==path)?.Sha256;
+            string hash=GameFormat.Hash(File.ReadAllBytes(goalPath));string mode=hash!=prior&&hash!=Client.Accepted.Snapshot.State.Goal.ActiveSourceSha256?"code-change":"exact";
+            string? preservedGoal=hash==prior?DevelopmentGoalSource.Create(Client.Accepted.Snapshot.State.Goal.GoalThresholdRaw):null;
+            var switched=await Rebuild(preservedGoal,mode);if(switched.Status!="passed")throw new GameException(switched.Diagnostic??"DEV_PLAY_BUILD_FAILED");
+        }
+        return await Client.Request("play");
+    }
+    internal async Task<DevelopmentClient> StartPeer(DevSnapshot snapshot)
+    {
+        var attempt=await builds.Build();if(attempt.Status!="passed")throw new GameException(attempt.Diagnostic??"DEV_PEER_BUILD");
+        string path=Path.Combine(config.Output,"peer-input-"+(generation+1).ToString("D4",System.Globalization.CultureInfo.InvariantCulture)+".json");DevelopmentFormat.WriteSnapshot(path,snapshot);
+        return await Launch(attempt,path,"exact");
+    }
+    internal async Task<DevelopmentSwitch> Rebuild(string? source, string mode, DevSnapshot? candidateSnapshot=null)
+    {
+        if (!Client.Exited && Client.Accepted.Snapshot.State.RunMode == "playing") await Client.Request("pause");
+        var before = Client.Accepted.Snapshot; int oldPid = Client.ProcessId; long started = Stopwatch.GetTimestamp();
+        string snapshot = Path.Combine(config.Output, "switch-input-" + (Switches.Count + 1).ToString("D4", System.Globalization.CultureInfo.InvariantCulture) + ".json"); DevelopmentFormat.WriteSnapshot(snapshot, candidateSnapshot??before);
+        DevelopmentClient? candidate = null; string? diagnostic = null; int newPid = 0; string afterSha = before.ContentSha256;
+        try
+        {
+            var attempt = await builds.Build(source); if (attempt.Status != "passed") throw new GameException(attempt.Diagnostic ?? "DEV_BUILD_FAILED");
+            started = Stopwatch.GetTimestamp(); // Build has its own receipt; restore/switch budget starts here.
+            candidate = await Launch(attempt, snapshot, mode); newPid = candidate.ProcessId;
+            if (newPid == oldPid) throw new GameException("DEV_SWITCH_PID");
+            afterSha = candidate.Accepted.Snapshot.ContentSha256;
+            if (mode == "exact" && DevelopmentFormat.SnapshotJson(candidate.Accepted.Snapshot) != DevelopmentFormat.SnapshotJson(before)) throw new GameException("DEV_SWITCH_EXACT_STATE");
+            if (JsonSerializer.Serialize(candidate.Accepted.Snapshot.State.Game, GameJson.Default.GameSave) != JsonSerializer.Serialize(before.State.Game, GameJson.Default.GameSave)) throw new GameException("DEV_SWITCH_GAME_STATE");
+            // The old paused process remains alive through compile, restore and actual candidate GPU validation.
+            var old = Client; Client = candidate; candidate = null;currentBuild=attempt;
+            try { if (!old.Exited) await old.Request("exit"); } catch { /* This only affects old-process retirement after the accepted switch. */ }
+            try { old.Dispose(); } catch (Exception retirementError) { File.WriteAllText(Path.Combine(config.Output,"old-retirement-"+oldPid+".log"),retirementError.ToString(),DevelopmentFormat.Utf8); }
+        }
+        catch (Exception error) { diagnostic = error.GetType().Name + ":" + error.Message; candidate?.Dispose(); }
+        var result = new DevelopmentSwitch(diagnostic is null ? "passed" : "failed", oldPid, newPid, mode, before.ContentSha256, afterSha, started, Stopwatch.GetTimestamp(), Stopwatch.Frequency, diagnostic); Switches.Add(result);
+        File.WriteAllText(Path.Combine(config.Output, "switches.json"), JsonSerializer.Serialize(Switches.ToArray(), DevelopmentConsoleJson.Default.DevelopmentSwitchArray) + "\n", DevelopmentFormat.Utf8); return result;
+    }
+    public void Dispose() { if (Client is not null) Client.Dispose(); }
+}
