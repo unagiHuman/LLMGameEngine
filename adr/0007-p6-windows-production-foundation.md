@@ -1,6 +1,6 @@
 # ADR 0007: P6のWindows制作基盤と限定ゲーム
 
-2026-10-01、状態: Windows先行の実装・候補受入済、保存Sourceの新規clone/hosted CIは未確認。ユーザーがP6 W65〜W76への着手を指定した。
+2026-10-01作成、2026-10-02（日本時間）更新。状態: Windows先行の実装受入と証拠保存を完了。保存Source `7cb0996` の新規clone両Runtime/実GPU・同Source hosted CPU CI、独立監査・証拠ZIP全entryの再展開照合が成功した。ユーザーがP6 W65〜W76への着手を指定した。全Target G7は未認証。
 
 W1〜W28の保存Source `4f2dfd4`を基点に、描画・ゲーム基盤を新公開moduleへ分ける。既存renderer/Course/Reloadのgoldenを維持する。CPU Engine.RenderingはGraph/材料/mesh/skin/extractionの契約、Vulkanは実描画、Engine.GameplayはQ32.32のState/input/save/UI/asset契約、Windows adapterはOS入力/PCM/controlを持つ。ゲームSampleだけがraw Stateをfloatへ変換する。
 

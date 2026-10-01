@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: P6 W65〜W76のWindows制作基盤を実装し、最終候補502検査・両Runtime実GPU/ゲーム/配布版を確認した。保存Source `a5ff4df` のfresh cloneとhosted CIを確認中。[P6進捗](p6-progress.md)・[事前受入](../spec/p6-windows-acceptance.md)を参照。W29〜64の汎用Physics/G5・他Host/G6と全Target G7は未達として残す。直前のW21〜W28はSource `4f2dfd4`のfresh clone両Runtime/実GPU、hosted CPU CI、独立84,979検査・保存物43,571検査・全ZIP照合を確認済み。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-02（日本時間）。現在: P6 W65〜W76のWindows制作基盤を実装し、保存Source `7cb0996` のfresh clone両Runtime/実GPU/ゲーム/配布版502検査と[同Source CPU CI 36881989751](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)成功を確認した。独立P6監査60,503・旧回帰/保存物監査85,272検査、4 ZIP全19,713file再展開照合まで完了。[P6進捗・起動](p6-progress.md)・[事前受入](../spec/p6-windows-acceptance.md)を参照。W29〜64の汎用Physics/G5・他Host/G6と全Target G7は未達として残す。直前のW21〜W28はSource `4f2dfd4`のfresh clone両Runtime/実GPU、hosted CPU CI、独立84,979検査・保存物43,571検査・全ZIP照合を確認済み。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -29,7 +29,7 @@
 |W11保存点/CI|Source `e1b2230`の[CI run 36822419084](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36822419084)成功。CPU/Shader生成を確認。CIのGPU/UIは未検証、詳細の照合と保存物は[W11進捗](w11-progress.md)|
 |W12〜W20|[検索・診断の進捗](w12-w20-progress.md)と[事前受入](../spec/w12-w20-windows-acceptance.md)。`bae20ca`のfresh実GPU/CPU CI成功。検索87/診断82統合、各Runtime CPU52/UI19。検索p95達成、log≤5%/G2未達。CI欠落/余剰0、独立22,399検査成功|
 |W21〜W28|[Reload Alpha進捗](w21-w28-progress.md)と[使用範囲](../spec/reload-alpha.md)。`4f2dfd4`のfresh実GPU/[CI 36853234079](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36853234079)成功。100実method更新、各Runtime100別process再起動/各資源100GPU交換、移行・失敗復帰を確認。Source313件/保存物欠落余剰0。一般World Snapshot・可視操作・他Targetは未認証|
-|P6 W65〜W76|[Windows制作基盤・Gravity Gate](p6-progress.md)。Graph/PBR/shadow/skin/instancing、Input/UI/audio、Scene/Prefab/save/migration/cache、固定State SDK template、画像candidate/Inspector、独立物理パズルとNativeAOT配布候補を実装。新規clone/CI・証拠保存を確認中|
+|P6 W65〜W76|[Windows制作基盤・Gravity Gate](p6-progress.md)。Graph/PBR/shadow/skin/instancing、Input/UI/audio、Scene/Prefab/save/migration/cache、固定State SDK template、画像candidate/Inspector、独立物理パズルとNativeAOT配布候補を実装。Source `7cb0996` の新規clone実GPU/同Source CPU CI成功、独立監査・ZIP照合・保存完了|
 
 ## 次に進める作業
 

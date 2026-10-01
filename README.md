@@ -4,7 +4,7 @@
 W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理とMobile Hostは未実装。
 W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook、別Runnerの診断Console、Checkpoint/Replay差分を追加した。[実行証拠と残課題](plans/w12-w20-progress.md)を参照する。検索性能とlog負荷、G2の未測定指標は機能受入と分ける。
 W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible ALC、実CoreCLR/NativeAOT再起動、GPU Mesh/Texture/Shaderの交換・Fence回収を追加した。Source `4f2dfd4`のfresh clone両Runtime/実GPU・同SourceのGitHub CPU CIで100cycle受入、独立監査と証拠ZIP保存を確認した。[進捗と残課題](plans/w21-w28-progress.md)と[使用範囲](spec/reload-alpha.md)を参照する。単一実行Threadの限定Reload Alphaで、一般World Snapshot・可視操作・他Targetの認証は後続。
-P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、Asset cache、Input/UI/audio、Scene/Prefab/保存移行、固定Stateの公開APIテンプレート、画像比較候補、Inspectorを追加した。独立した小型ゲームGravity Gateは、新しい1球対floor/static AABBのQ32.32物理を使う。[進捗・起動・検証範囲](plans/p6-progress.md)を参照する。W29〜W64の汎用Physics/G5、Metal/Mobile/XR/G6、全Target G7は未認証。
+P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、Asset cache、Input/UI/audio、Scene/Prefab/保存移行、固定Stateの公開APIテンプレート、画像比較候補、Inspectorを追加した。独立した小型ゲームGravity Gateは、新しい1球対floor/static AABBのQ32.32物理を使う。Source `7cb0996` のfresh clone両Runtime/実GPU/ゲーム/配布版と[同Source CPU CI](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)が成功した。[進捗・起動・検証範囲](plans/p6-progress.md)を参照する。W29〜W64の汎用Physics/G5、Metal/Mobile/XR/G6、全Target G7は未認証。
 
 ## 参照入口
 
