@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W11の3Dコースを実装し、WindowsのCPU/実GPU候補受入に成功。保存Commitのfresh cloneとCIを確認中。W4〜W10の保存証拠も維持する。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W11のWindows先行受入完了。保存Sourceのfresh clone・両Runtime・実GPUとGitHub CPU CIを確認済み。W4〜W10の保存証拠も維持する。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -18,7 +18,7 @@
 |W2証拠|[W2進捗](w2-progress.md) / [試作契約](../spec/numeric-prototype.md) / [採否記録](../adr/0002-w2-fixed-point-candidate.md)|
 |W3証拠|[W3進捗](w3-progress.md) / [試作仕様](../spec/rendering-reload-prototype.md) / [判断記録](../adr/0003-w3-vulkan-and-reload-feasibility.md)|
 |W4以降|[Windows核の進捗](windows-foundation-progress.md) / [試験前受入](../spec/windows-foundation-acceptance.md) / [使用範囲の判断](../adr/0004-windows-foundation-selection.md)|
-|W11|[3Dコースの進捗・起動](w11-progress.md) / [受入](../spec/w11-course-acceptance.md) / [判断](../adr/0005-w11-kinematic-course.md)。復元ガード強化後、各Runtime116headless/35GPU-UI検査、13 replay/5 course frames/4 depth対照が成功|
+|W11|[3Dコースの進捗・起動](w11-progress.md) / [受入](../spec/w11-course-acceptance.md) / [判断](../adr/0005-w11-kinematic-course.md)。Source `e1b2230`のfresh cloneで各Runtime116headless/35GPU-UI検査、13 replay/5 course frames/4 depth対照が成功。独立282検査成功|
 |v1要件/Target状態|[要件](../spec/requirements.md) / [対応表](../spec/platform-matrix.md)|
 |人間時間|週20時間は計画仮定。実績は未計測|
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
@@ -26,10 +26,11 @@
 |W2 Commit/CI|[CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436)成功、実装Commit `0826bab`。各3155検査、source23件/生成物16件のhash一致、ローカル/hosted raw全文一致|
 |W3 Commit/CI|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851)成功、実装Commit `4131fa4`。ローカルGPU/Shader交換・CoreCLR更新確認。CIはGPU未検証|
 |W4〜W10保存点/CI|実装`3e2f836`のfreshclone実GPU成功。保存設定だけを直した`095ad25`の[CI run 36811598262](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36811598262)成功、artifact欠落0。共有204 source/CPU全文一致、原計画の全ゲート完了ではない|
+|W11保存点/CI|Source `e1b2230`の[CI run 36822419084](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36822419084)成功。CPU/Shader生成を確認。CIのGPU/UIは未検証、詳細の照合と保存物は[W11進捗](w11-progress.md)|
 
 ## 次に進める作業
 
-ユーザーの「W11進めて」で実際の3Dコースと固定入力による失敗→合法Scene変更→成功→復元を実装し、Windows両Runtimeの候補受入を確認した。保存Sourceの新規clone/CI/独立監査を確認中。次はW12の3種以上のLLM開発タスクと基準測定。旧1軸proxyと新3D course契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
+ユーザーの「W11進めて」で実際の3Dコースと固定入力による失敗→合法Scene変更→成功→復元を実装し、Windows先行受入を保存Sourceの新規clone/CI/独立監査で確認した。次はW12の3種以上のLLM開発タスクと基準測定（未着手）。旧1軸proxyと新3D course契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

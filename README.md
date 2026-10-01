@@ -39,7 +39,7 @@ pwsh -File .\eng\verify.ps1 -Gpu
 
 `bootstrap.ps1`は固定した.NET SDKを`.tools/dotnet`へダウンロードし、Microsoftのリリース情報にあるSHA512を確認して展開する。
 既存のシステムSDKやPATHは変更しない。
-`verify.ps1`はlocked restore、CoreCLR/NativeAOT起動、各3155数値検査とraw一致、Shader/Component再生成、CoreCLRメソッド更新、Scene/ECS/保存Transaction/Runtime編集を確認する。`-Gpu`で実GPU三角形/Shader交換、Compute、実Win32操作とGameView画像・Stateの対応を検証する。GPU不在のCIではGPU/UI操作を省略し、未検証と記録する。
+`verify.ps1`はlocked restore、CoreCLR/NativeAOT起動、各3155数値検査とraw一致、Shader/Component再生成、CoreCLRメソッド更新、Scene/ECS/保存Transaction/Runtime編集、W11の固定入力3Dコース・合法変更・復元を確認する。`-Gpu`で実GPU三角形/Shader交換、Compute、実Win32操作とGameView画像・State、3D perspective/depth対照を検証する。GPU不在のCIではGPU/UI操作を省略し、未検証と記録する。
 NativeAOT用のWindows SDKは復元専用projectに分離し、EngineのRuntime依存に加えない。
 
 Shader compilerは公式Slang 2026.19をworkspaceへ取得しarchive SHA256を固定する。実binとarchiveのbyte一致もbuild時に確認する。システムのcompiler/PATHを変更しない。
@@ -58,6 +58,7 @@ pwsh -File .\eng\verify-clean.ps1 -Gpu
 
 この確認では保存済みCommitをGit bundleへまとめてからcloneし、NuGetのpackages/HTTP/scratch/plugins cacheとbuild生成物を引き継がない。既存の公式SDK ZIPがある場合はコピーし、SHA512を再検証して新しいSDKとして展開する。
 Slang archiveも固定hashを再確認して新しく展開する。証拠は`artifacts/windows-foundation/clean-<UTC時刻>/`。同じPCのOS/native toolchainを利用するため、別PCやhosted CIの検証とは分ける。W4〜W10の保存Source `3e2f836`で実GPUを含む拡張版の新規clone再現を確認済み。詳細は[Windows核の進捗](plans/windows-foundation-progress.md)。
+W11の保存Source `e1b2230`も新規clone・実GPU・GitHub CPU CIで確認済み。固定入力は初期FALL Tick17、橋と扉の変更後SUCCESS Tick55、復元後は初期の全State一致。[起動手順と証拠](plans/w11-progress.md)を参照する。
 
 数値試験はBuild済みRunnerに`--numeric-probe tests/numerics/vectors-q32.32-v1.json`を渡して実行する。rawはJSON文字列で保存する。ARM64比較と正式な数値形式の採否は後続作業。
 
