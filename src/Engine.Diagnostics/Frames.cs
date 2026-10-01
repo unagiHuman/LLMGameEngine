@@ -11,7 +11,7 @@ public static class DiagnosticBuild
 {
     public static BuildFile[] Files(string directory,bool coreClr)
     {
-        string[] names=coreClr?["Engine.Diagnostics.Runner.dll","Engine.Diagnostics.dll","Engine.Course.dll","Engine.Core.dll","Engine.Contracts.dll","Engine.Rendering.Vulkan.dll","Silk.NET.Vulkan.dll","Silk.NET.Core.dll"]:["Engine.Diagnostics.Runner.exe"];
+        string[] names=coreClr?["Engine.Diagnostics.Runner.dll","Engine.Diagnostics.dll","Engine.Course.dll","Engine.Core.dll","Engine.Contracts.dll","Engine.Rendering.dll","Engine.Rendering.Vulkan.dll","Silk.NET.Vulkan.dll","Silk.NET.Core.dll"]:["Engine.Diagnostics.Runner.exe"];
         return names.OrderBy(name=>name,StringComparer.Ordinal).Select(name=>new BuildFile(name,DiagnosticFiles.Hash(DiagnosticFiles.Read(Path.Combine(directory,name),64*1024*1024)))).ToArray();
     }
     public static string Hash(BuildFile[] files)=>DiagnosticFiles.Hash(string.Join("\n",files.OrderBy(file=>file.Name,StringComparer.Ordinal).Select(file=>file.Name+"="+file.Sha256))+"\n");
