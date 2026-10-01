@@ -152,11 +152,11 @@ internal sealed class DevelopmentController : IDisposable
         {
             var attempt = await builds.Build(source); if (attempt.Status != "passed") throw new GameException(attempt.Diagnostic ?? "DEV_BUILD_FAILED");
             started = Stopwatch.GetTimestamp(); // Build has its own receipt; restore/switch budget starts here.
-            candidate = await Launch(attempt, snapshot, mode); newPid = candidate.ProcessId;
-            if (newPid == oldPid) throw new GameException("DEV_SWITCH_PID");
-            afterSha = candidate.Accepted.Snapshot.ContentSha256;
+            candidate = await Launch(attempt, snapshot, mode);
+            if (candidate.ProcessId == oldPid) throw new GameException("DEV_SWITCH_PID");
             if (mode == "exact" && DevelopmentFormat.SnapshotJson(candidate.Accepted.Snapshot) != DevelopmentFormat.SnapshotJson(before)) throw new GameException("DEV_SWITCH_EXACT_STATE");
             if (JsonSerializer.Serialize(candidate.Accepted.Snapshot.State.Game, GameJson.Default.GameSave) != JsonSerializer.Serialize(before.State.Game, GameJson.Default.GameSave)) throw new GameException("DEV_SWITCH_GAME_STATE");
+            newPid = candidate.ProcessId; afterSha = candidate.Accepted.Snapshot.ContentSha256;
             // The old paused process remains alive through compile, restore and actual candidate GPU validation.
             var old = Client; Client = candidate; candidate = null;currentBuild=attempt;
             try { if (!old.Exited) await old.Request("exit"); } catch { /* This only affects old-process retirement after the accepted switch. */ }

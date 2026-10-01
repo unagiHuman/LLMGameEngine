@@ -273,7 +273,7 @@ function Confirm-DevConsole([string]$CaseName, [string]$Directory, [string]$Comm
         Assert-Dev ($taskReady.status -ceq 'ready' -and $taskReady.sequence -eq 0 -and $taskReady.processId -eq $taskLaunch.processId -and $taskReady.runId -ceq $taskLaunch.runId -and $taskReady.runnerGeneration -eq $taskLaunch.runnerGeneration -and $taskReady.sourceIdentity.sourceRevision -ceq $taskRevision -and $taskReady.sourceIdentity.sourceScopeSha256 -ceq $taskLaunch.sourceScopeSha256 -and $taskReady.sourceIdentity.goalCompiledSourceSha256 -ceq $taskLaunch.goalCompiledSourceSha256 -and $taskReady.buildIdentity.buildHash -ceq $taskLaunch.buildHash) 'Ready launch/Source/build binding'
         Confirm-DevBuildFiles $taskReady.buildIdentity (Split-Path $taskLaunch.runner -Parent) $Runtime $taskLaunch.launcher $taskLaunch.processId
         $taskBeforeRaw = Confirm-DevSnapshot $taskReady; Confirm-DevFrame $taskReady $taskBeforeRaw
-        $taskAcceptedConnections[$taskLaunch.processId] = [ordered]@{ launch = $taskLaunch; ready = $taskReady; directory = $taskConnection }
+        $taskAcceptedConnections[[int]$taskLaunch.processId] = [ordered]@{ launch = $taskLaunch; ready = $taskReady; directory = $taskConnection }
         if ($null -ne $taskLaunch.snapshotPath) {
             $taskInputText = [IO.File]::ReadAllText($taskLaunch.snapshotPath, $taskUtf8).TrimEnd("`n", "`r")
             $taskReadyText = Get-DevRaw ([IO.File]::ReadAllText($taskReadyPath, $taskUtf8)) @('snapshot')
