@@ -29,5 +29,6 @@
 最初の保存Source `524a7d5` の新規clone `clean-20261001-141925-103` と [CPU CI 36875373542](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36875373542) は旧W3のlocked restoreでNU1004となった。新共有Rendering参照を追加した旧4projectのlockへの反映漏れを修正し、package版は変更せずProject dependencyだけ更新する。Diagnostic RunnerのBuild metadataにも実transitive Rendering.dllを含めた。失敗runを保存し、修正したSourceのfresh clone/CPU CIで再確認する。
 修正Source `a5ff4df` のclone `clean-20261001-142631-902` はW3/数値/Foundation成功、旧GameView harnessのapp file数11という旧期待で停止した。実12fileを要求し、追加Rendering.dllの必須存在と全実byte hashを維持する。CourseとDiagnostic harnessの同様の宣言も対応し、旧画像/State goldenや性能目標は変更しない。
 `b40b724` のclone `clean-20261001-143626-903` はapp全12fileのhashを通した後、harnessのculture sortとproducerのOrdinal sortの違いでBuild aggregate hashが不一致となった。新旧Rendering名で初めて順序差が生じたため、validatorをproducerと同じOrdinal比較に統一し、duplicate名も拒否する。原hash preimageや保存物を正規化しない。
+`9a330a5` のclean checkpointからのclone `clean-20261001-145845-076` はGameViewまで成功し、Course内の旧app file数11の自己検査で停止した。Course内部も12fileと必須Rendering.dllを要求するよう修正する。全State/画像/depth試験は元の値を維持する。別途編集中の資料を保持するため、保存commitだけのclean checkpointを起点にし、原verify-cleanを変更せず新規Source bundle/SDK展開/空cacheで再現する。
 
 W29〜W64の汎用Physics/G5、Metal/Mobile/XR/G6は未実装・未認証。P6のWindows先行結果と全Target G7は分ける。[技術判断](../adr/0007-p6-windows-production-foundation.md)を参照する。旧G2の実LLM/token/人間/first-cause指標、log負荷≤5%未達、他Target・可視人間操作も引き継ぐ。
