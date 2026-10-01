@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: ユーザー依頼でW12〜W20の検索・診断Alphaへ着手。W11はWindows先行受入完了、保存Sourceのfresh clone・両Runtime・実GPUとGitHub CPU CIを確認済み。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W20までのWindows検索・診断Alphaを先行受入。Source `bae20ca`のfresh clone・両Runtime・実GPUとGitHub CPU CI成功。G2の未測定指標とlog負荷5%目標は未達。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -11,7 +11,7 @@
 |W2|Windows x64の試作を検証。各Runtime3155検査とraw一致。ARM64を含む原計画の全受入は未完了|
 |W3|Windows最小受入完了。Commit4131fa4で両Runtimeの実GPU三角形・Shader交換、CoreCLR method更新、hosted CPU CI成功。既存Shader資産は未提供|
 |Day 1受入|完了。Windows x64 CoreCLR/NativeAOTの空Core起動、locked restore、引数拒否、証拠を確認|
-|現在の実装|Core＋Runner、Q32.32/1軸球運動、Vulkan描画/Compute、正規Scene/ECS/CLI、Win32 GameView、Component生成、Runtime限定編集、W11別形式3Dコース/固定入力/復元/perspective/depth|
+|現在の実装|Core＋Runner、Q32.32/1軸球運動、Vulkan描画/Compute、正規Scene/ECS/CLI、Win32 GameView、Component生成、Runtime限定編集、3Dコース、Repository/Roslyn/Context/MCP、Telemetry/glTF cook/別Runner/Checkpoint/Replay差分|
 |数値候補|Int128中間演算、nearest ties-to-even、checked overflow。ADR0004でWindows初期使用。ARM64/正式性能予算は未検証|
 |SDK|10.0.401固定 / runtime 10.0.12 / net10.0 / C#14|
 |実行証拠|[Day 1報告](day1-report.md) / [W1の追加作業](w1-progress.md)とそこから辿るreport/log/生成物|
@@ -27,11 +27,11 @@
 |W3 Commit/CI|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851)成功、実装Commit `4131fa4`。ローカルGPU/Shader交換・CoreCLR更新確認。CIはGPU未検証|
 |W4〜W10保存点/CI|実装`3e2f836`のfreshclone実GPU成功。保存設定だけを直した`095ad25`の[CI run 36811598262](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36811598262)成功、artifact欠落0。共有204 source/CPU全文一致、原計画の全ゲート完了ではない|
 |W11保存点/CI|Source `e1b2230`の[CI run 36822419084](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36822419084)成功。CPU/Shader生成を確認。CIのGPU/UIは未検証、詳細の照合と保存物は[W11進捗](w11-progress.md)|
-|W12〜W20|[検索・診断の進捗](w12-w20-progress.md)と[事前受入](../spec/w12-w20-windows-acceptance.md)。検索/Roslyn/Contextとtelemetry/import/Runner/replayを2系統で実装中。W12の取得不能指標と未達G2を残す|
+|W12〜W20|[検索・診断の進捗](w12-w20-progress.md)と[事前受入](../spec/w12-w20-windows-acceptance.md)。`bae20ca`のfresh実GPU/CPU CI成功。検索87/診断82統合、各Runtime CPU52/UI19。検索p95達成、log≤5%/G2未達。CI欠落/余剰0、独立22,399検査成功|
 
 ## 次に進める作業
 
-ユーザーの「W20まで進めれるところまで」に従い、W12の3公開smoke課題を凍結し、W13〜W20のWindows検索・診断基盤へ進む。LLM token/人間時間等の未測定を推測値で埋めない。旧1軸proxyと新3D course契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
+ユーザーの「W20まで進めれるところまで」のWindows先行実装と受入を終えた。残務はG2の実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般Snapshotと他Target。次の拡張候補はW21のData Hot Reload。W21はまだ実行していない。旧1軸proxyと新3D course契約を区別する。G0全体のMobile/ARM64依存は達成していない。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動は後続で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。
