@@ -30,6 +30,7 @@ $taskPerformance=[Collections.Generic.List[object]]::new()
 $taskExpectedRuntime=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dependencies.json') -Raw|ConvertFrom-Json).sdk.runtimeVersion
 $taskCore=Join-Path $taskOutput 'coreclr';$taskNative=Join-Path $taskOutput 'native'
 $taskRequiredClr=@('Engine.Contracts.dll','Engine.Core.dll','Engine.Course.dll','Engine.Diagnostics.Runner.dll','Engine.Diagnostics.dll','Engine.Rendering.dll','Engine.Rendering.Vulkan.dll','Silk.NET.Core.dll','Silk.NET.Vulkan.dll')
+[Array]::Sort($taskRequiredClr,[StringComparer]::Ordinal)
 $taskExpectedSuite=@(
  'frozen-scenes-created-by-shared-handler','bounded-ring-rate-exact-counters','telemetry-allowlist-rejects-arbitrary-content','telemetry-repeat-canonical-equal',
  'gltf-two-cooks-exact','gltf-positive-independent-fixed-values','gltf-duplicate-property','gltf-uri-escape','gltf-network-uri','gltf-unsupported-texture','gltf-accessor-bounds','gltf-alignment','gltf-index-range','gltf-binary-nonfinite','gltf-buffer-truncated',

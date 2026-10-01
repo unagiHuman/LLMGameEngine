@@ -185,7 +185,9 @@ try {
                 # P6 adds the actual shared Engine.Rendering dependency; every app byte remains hash-bound below.
                 $taskExpectedAppCount=$(if($taskMode -eq 'CoreCLR'){12}else{1})
                 Confirm-CourseCheck ($taskId+'-'+$taskName+'-actual-build-file-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount -and ($taskMode -cne 'CoreCLR' -or @($taskBundle.appArtifacts | Where-Object {(Split-Path $_.path -Leaf) -ceq 'Engine.Rendering.dll'}).Count -eq 1)) $taskExpectedAppCount
-                $taskBuildLines=@($taskBundle.appArtifacts | Sort-Object {$_.path | Split-Path -Leaf} -CaseSensitive | ForEach-Object {
+                $taskBuildFiles=[Collections.Generic.SortedDictionary[string,object]]::new([StringComparer]::Ordinal)
+                foreach($taskBuildArtifact in $taskBundle.appArtifacts){$taskBuildFiles.Add((Split-Path $taskBuildArtifact.path -Leaf),$taskBuildArtifact)}
+                $taskBuildLines=@($taskBuildFiles.Values | ForEach-Object {
                     if ((Get-CourseHash $_.path) -cne $_.sha256) {throw 'Actual course application file hash differs.'}
                     (Split-Path $_.path -Leaf)+'='+$_.sha256
                 })

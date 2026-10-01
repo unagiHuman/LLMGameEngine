@@ -87,7 +87,9 @@ try {
                 # P6 adds the actual shared Engine.Rendering dependency. Require it as well as the complete count.
                 $taskExpectedAppCount=$(if ($taskMode -eq 'CoreCLR') {12} else {1})
                 Confirm-GameViewCheck ($taskId+'-'+$taskCaptureName+'-app-artifact-count') (@($taskBundle.appArtifacts).Count -eq $taskExpectedAppCount -and ($taskMode -cne 'CoreCLR' -or @($taskBundle.appArtifacts | Where-Object {(Split-Path $_.path -Leaf) -ceq 'Engine.Rendering.dll'}).Count -eq 1)) $taskExpectedAppCount
-                $taskBuildLines=@($taskBundle.appArtifacts | Sort-Object {$_.path | Split-Path -Leaf} -CaseSensitive | ForEach-Object {
+                $taskBuildFiles=[Collections.Generic.SortedDictionary[string,object]]::new([StringComparer]::Ordinal)
+                foreach($taskBuildArtifact in $taskBundle.appArtifacts){$taskBuildFiles.Add((Split-Path $taskBuildArtifact.path -Leaf),$taskBuildArtifact)}
+                $taskBuildLines=@($taskBuildFiles.Values | ForEach-Object {
                     $taskAppHash=(Get-FileHash -LiteralPath $_.path -Algorithm SHA256).Hash.ToLowerInvariant()
                     if ($taskAppHash -cne $_.sha256) {throw 'FrameBundle application hash differs from the actual build.'}
                     (Split-Path $_.path -Leaf)+'='+$taskAppHash
