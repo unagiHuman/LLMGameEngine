@@ -1,6 +1,6 @@
 # C# LLM-first Game Engine
 
-独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、W2数値試作とW3 Vulkan三角形・Shader交換・CoreCLRメソッド更新を検証している。他Platformを意識し、未実行Targetは未検証とする。
+独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、W2数値試作とW3 Vulkan三角形・Shader交換・CoreCLRメソッド更新を確認済み。他Platformを意識し、未実行Targetは未検証とする。
 ECS・接触物理・製品Renderer/Reload・GameView・Mobile Hostはまだ実装していない。
 
 ## 参照入口
@@ -80,3 +80,5 @@ Slang archiveも固定hashを再確認して新しく展開する。証拠は`ar
 W1保存点`2df6116`の同一PC再現と、W1 hosted CIの起動証拠は[W1報告](plans/w1-progress.md)に保持。W2は[GitHubリポジトリ](https://github.com/unagiHuman/LLMGameEngine)へpush済み。[CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436)でCommit `0826bab`の各Runtime3155検査、source23件・生成物16件のhash一致、ローカルとのraw全文一致を確認した。詳細は[W2進捗](plans/w2-progress.md)。
 `.tools`、`.cache`、`artifacts`、`bin`、`obj`はGit管理対象外。CI証拠はGitHubで14日保存し、取得したlog/report/BuildのZIPとSHA256もローカル保存。リモート証拠の長期保管は未整備。
 指定リポジトリにあった[MIT License](LICENSE)を既存履歴ごと保持する。SDKや外部依存のライセンスとは分けて扱う。
+
+W3はCommit `4131fa4`でWindows最小受入を完了。[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851)も成功した。実GPU描画はローカルのCoreCLR/AOT各17検査と実PNG/rawで確認し、hosted CIはGPU未検証。既存Shader資産は未提供で移行未検証。証拠は[W3進捗](plans/w3-progress.md)へまとめる。

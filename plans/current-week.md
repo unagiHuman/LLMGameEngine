@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-01（日本時間）。現在: W3。Windowsの描画・Reload候補を検証、対応Commit/CIの最終保存作業中。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-01（日本時間）。現在: W3。Windows最小受入、対応Commit/CI、独立監査・証拠保存まで完了。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -9,7 +9,7 @@
 |実装方針|他Platformを意識しつつWindowsを基点に進める。実機詳細の棚卸しは後回し|
 |W1全体|最低受入達成。GitHub CIと証拠保存完了、実機詳細は後回し|
 |W2|Windows x64の試作を検証。各Runtime3155検査とraw一致。ARM64を含む原計画の全受入は未完了|
-|W3|候補runで両Runtimeの実GPU三角形・Shader交換、CoreCLR method更新を確認。最終証拠保存中|
+|W3|Windows最小受入完了。Commit4131fa4で両Runtimeの実GPU三角形・Shader交換、CoreCLR method更新、hosted CPU CI成功。既存Shader資産は未提供|
 |Day 1受入|完了。Windows x64 CoreCLR/NativeAOTの空Core起動、locked restore、引数拒否、証拠を確認|
 |現在の実装|Core＋Runner、Q32.32/1軸球運動、Vulkan offscreen描画probe、CoreCLR method更新probe|
 |数値候補|Int128中間演算、nearest ties-to-even、checked overflow。正式採否はW4|
@@ -22,10 +22,11 @@
 |再現/保存点|`2df6116`からGit bundle経由の新規cloneで両Runtime起動確認。空NuGet cache・新SDK展開、証拠ZIP保存|
 |W1 Commit/CI|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609)、Commit `25d9ccf`で両Runtime起動成功|
 |W2 Commit/CI|[CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436)成功、実装Commit `0826bab`。各3155検査、source23件/生成物16件のhash一致、ローカル/hosted raw全文一致|
+|W3 Commit/CI|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851)成功、実装Commit `4131fa4`。ローカルGPU/Shader交換・CoreCLR更新確認。CIはGPU未検証|
 
 ## 次に進める作業
 
-W3のWindows候補検証は成功し、Commitしたclean sourceでの最終検証・CI・証拠保存を進める。W2のARM64実行と実機詳細は後回し。正式採否・最低OS/GPU条件・各端末の起動は後続週で検証する。
+W3のWindows最小受入と証拠の監査・保存は完了。既存Shader資産の移行は提供後に検証する。W2のARM64実行と実機詳細は後回し。次の計画はW4のリスク判定・Compute経路・Backend/数値形式の採否だが、まだ着手していない。正式採否・最低OS/GPU条件・各端末の起動は後続週で検証する。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

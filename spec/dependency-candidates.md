@@ -3,7 +3,9 @@
 確認日: 2026-09-30（日本時間）。対象は長期計画書§1・12・13・15・16と週次計画W1・W3・W4・W8・W18。
 これは次の成立性試験へ進むための候補一覧であり、採用決定、dependency lock、配布物のSBOMではない。
 各役割を1候補に絞った。追加の候補比較は、この候補の試験で具体的な不足が出たときに行う。
-今回行ったのは公式資料の確認のみ。NuGet追加、compiler導入、GPU/実機操作は行っておらず、全候補のEngineでの実行状態は**未検証**。
+W1当日に行ったのは公式資料の確認のみで、当時は全候補のEngine実行が未検証だった。以下の公開情報はその時点の調査記録。
+
+2026-10-01更新: W3でSilk.NET.Vulkan/Core 2.23.0とSlang2026.19を固定し、Windows最小三角形・Shader再現/交換をCoreCLR/AOTで確認した。[実行証拠](../plans/w3-progress.md)、[判断記録](../adr/0003-w3-vulkan-and-reload-feasibility.md)、[依存lock記録](../eng/dependencies.json)を参照。実取得したlicense/noticesは`third_party/`へ保持する。window/他CPU・OS、OpenXR/UI/Importerは引き続き未検証。正式なBackend採用はW4。
 
 ## 評価する候補と出所
 

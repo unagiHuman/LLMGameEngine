@@ -4,7 +4,7 @@
 
 ## 現在の受入
 
-Windows候補の実GPU描画・Shader交換・CoreCLRメソッド更新を確認した。対応Commitでの最終runとhosted CIの保存は作業中。W3は成立性試験で、製品Renderer/Reloadの完成ではない。正式な数値形式・初期Backend採否はW4。
+Windowsの最小受入を完了した。Commit `4131fa4bb35a4282b62b6b40ed934430c7cf2b1e`のclean sourceで実GPU描画・Shader交換・CoreCLRメソッド更新を検証し、hosted CIも成功。既存Shader資産は未提供のため、その移行試験は未検証。W3は成立性試験で、製品Renderer/Reloadの完成ではない。正式な数値形式・初期Backend採否はW4。
 
 |W3項目|実装・状態|
 |---|---|
@@ -14,10 +14,36 @@ Windows候補の実GPU描画・Shader交換・CoreCLRメソッド更新を確認
 |失敗Shader|壊れたSPIR-Vをdriverへ渡す前に拒否。旧pipelineで再描画し、全RGBA一致・epoch2維持|
 |CoreCLRコード更新|実metadata/IL/PDB deltaをApplyUpdate。同一process/delegateで+1→+3へ変更、Host state42保持|
 |非対応コード変更|署名変更をW3RELOAD001、compile失敗をCS1525で適用前に拒否。+3の継続実行を確認|
-|既存Shader資産|現repoに移行対象なし、ユーザーへpathを確認中。新規canaryの成功と区別する|
+|既存Shader資産|現repoに移行対象なし、path未回答。提供後の移行試験は未検証。新規canaryの成功と区別する|
 |他Platform/CPU・window|未検証。window/swapchain、Metal/OpenXR/Android/Questを成功扱いにしない|
 
 受入条件は実行前に[W3試作仕様](../spec/rendering-reload-prototype.md)へ記録した。判断の理由・NativeAOT loader修正は[ADR 0003](../adr/0003-w3-vulkan-and-reload-feasibility.md)。原計画書は変更していない。
+
+## Commit対応の最終受入
+
+[最終report](../artifacts/w3/run-20261001-014139-736/report.json)、[独立監査](../artifacts/w3/run-20261001-014139-736/independent-validation.json)。Commit `4131fa4`、作業ツリー変更0。外側18コマンド/5検査、W3内16コマンド/9検査が成功。Source72件は対象CommitのGit blobの全byte、生成物160件とW3内125件は保存した実ファイルのSHA256と一致。元の数値fixtureと3 lockは変更なし。
+
+|実行|結果・証拠|
+|---|---|
+|CoreCLR GPU|PID38992、17検査成功。[初期PNG](../artifacts/w3/run-20261001-014139-736/w3/gpu-coreclr/initial.png) / [交換PNG](../artifacts/w3/run-20261001-014139-736/w3/gpu-coreclr/replacement.png) / [拒否後PNG](../artifacts/w3/run-20261001-014139-736/w3/gpu-coreclr/after-invalid.png)|
+|NativeAOT GPU|PID10936、17検査成功。[report](../artifacts/w3/run-20261001-014139-736/w3/gpu-nativeaot/report.json)。同じGPUの各rawはCoreCLRと全byte一致|
+|CoreCLR更新|PID40640、6tick成功、ApplyUpdate1回。`40→41→42→45→48→51→54`。state42/PID/delegate維持、拒否2件は未適用。[report](../artifacts/w3/run-20261001-014139-736/w3/reload/report.json)|
+|Shader|公式archive/実bin11件を照合。3stage×2生成物の全byte一致、無効source拒否。[report](../artifacts/w3/run-20261001-014139-736/w3/shaders/report.json)|
+
+独立監査で6 PNGの署名・CRC・zlib展開がraw全byteと一致し、別の幾何実装でも各63372画素の不一致0、被覆13778、未知色0を確認した。epochは各Runtimeで1→2→2。baseline PEの+1とIL deltaの+3をmetadataから確認し、fixture4件はCommit内容と一致する。
+
+最終report SHA256: `2ac60d2eed0602dab567a960bfd8c1b2f34a0a03bb4f582f7450ac95fb37b717`。
+[保存ZIP](../artifacts/w3/run-20261001-014139-736.zip)は26,048,736 bytes、SHA256 `2717421f5e909c658ea5526edbbd1432aad8a1fdf9954e43e1a1081edb30400e`。Build/log/report/画像/delta/独立監査を含み、SDK/cacheを含めない。
+
+## Hosted CI
+
+[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851)はCommit `4131fa4`で成功。Windows Server 2025 / build26100 / x64 / PowerShell7.6.6、SDK10.0.401/runtime10.0.12。外側18コマンド/5検査、W3内14コマンド/4検査。W1起動、W2各3155検査、Shader再現、CoreCLR更新/拒否、描画両Runtime buildを実行した。
+
+[CI report](../artifacts/w3/github-run-36802347851/execution/report.json)、[独立監査](../artifacts/w3/github-run-36802347851/validation.json)。GPUはrequested=false/status=unverifiedで、hostedでの描画成功を主張しない。CI source72件・生成物144件・W3内109件のhash監査が成功、sourceはCommit blobと一致した。
+ローカル/hostedのShader3組とW2 raw payloadは全byte一致。Reloadは各run内の生成物hash/実更新を検証し、跨runのdelta全byte一致を受入条件にしない。9生成物中fixture/baseline/ILの7件は同hash、metadata/PDB deltaの2件はhash差を観測した。差はmetadataの#GUID第3項目16byteとPDBの#Pdb冒頭17byteに限定され、原因は断定していない。両runで同じ+3実更新とHost状態維持を確認し、実行結果と生成物の来歴を別に記録する。
+
+CI report SHA256: `079e03417301096a6360c4867573c0101364355d6c39af4710458b59bd1c9418`。
+[保存ZIP](../artifacts/w3/github-run-36802347851.zip)は25,320,460 bytes、SHA256 `cfcac573c77746a7060af3a1c94b4e9d644869c31401b9a270297542a9b59c46`。GitHubのartifactは14日保存、取得したBuild/log/report/metadata/監査はローカルZIPへ保管する。リモート証拠の長期保管は未整備。
 
 ## 候補検証
 
@@ -43,4 +69,4 @@ pwsh -File .\eng\verify.ps1 -Gpu
 
 ## 残る境界
 
-既存Shader資産の提供/移行試験、window/swapchain、validation layer、他GPU/CPU/OSの試験は未検証。CoreCLR任意編集・製品Epoch/ALC/状態移行・100回交換/リークはW22〜28。W2 ARM64 raw/性能比較は保留を維持する。W4はまだ着手していない。
+既存Shader資産の提供/移行試験、window/swapchain、validation layer、他GPU/CPU/OSの試験は未検証。CoreCLR任意編集・製品Epoch/ALC/状態移行・100回交換/リークはW22〜28。W2 ARM64 raw/性能比較は保留を維持する。W4はまだ着手していない。記録を更新するdoc-only Commit後も、検証対象のコード/Shader/lock/検証script/CI設定は`4131fa4`と同じ内容に維持する。

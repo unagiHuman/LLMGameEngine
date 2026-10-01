@@ -42,7 +42,8 @@ Android NativeAOTの正式対応は外部依存として分離する。計画書
 |Windows x64 / 新規clone再現|同一PC上で確認済み（空Core）|[W1 report](../plans/w1-progress.md): source `2df6116`、新SDK展開、全NuGet cache隔離、両Runtime起動。別PC/hosted CIではない。|
 |Windows x64 / GitHub hosted CI|boots（空Core）、hosted環境で確認済み|[CI run 36795773609](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36795773609): source `25d9ccf`、Windows Server 2025、SDK 10.0.401/runtime 10.0.12、両Runtime起動と負の入力確認。source 16件・生成物9件のhash一致。|
 |Windows x64 / W2数値候補|Q32.32試作をCoreCLR/AOTで検証|[W2 report](../plans/w2-progress.md) / [CI run 36799122436](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36799122436): source `0826bab`、各3155検査、全観測/全Tick rawがRuntime間とローカル/hosted間で一致。source23件・生成物16件のhash一致。接触SolverやクロスCPU決定性の認証ではない。|
-|Windows x64 / W3 GPU・Reload候補|成立性probeの候補runで成功|[W3 report](../plans/w3-progress.md): RTX 4070 Laptop GPU、CoreCLR/AOT各17描画/交換検査、Shader再現compile、CoreCLR method更新/拒否診断。対応Commit/CI最終証拠は保存作業中。window/swapchain/他GPU未検証。|
+|Windows x64 / W3 GPU・Reload|最小成立性の固定suiteを検証|[W3 report](../plans/w3-progress.md): Commit `4131fa4`のclean source、RTX 4070 Laptop GPU、CoreCLR/AOT各17描画/交換検査、Shader再現compile、CoreCLR method更新/拒否診断。source72件/生成物160件の独立hash監査。window/swapchain/他GPU未検証。|
+|Windows x64 / W3 hosted CI|CPU経路の再現成功、GPU未検証|[CI run 36802347851](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36802347851): `4131fa4`、Shader再現/実method更新と非対応診断/描画CoreCLR・AOT build成功。GPU requested=false/status=unverified。|
 |その他の目標構成|未検証|実機・SDK・署名棚卸しとcanary待ち。|
 
 記録は以下の意味で区別する。
