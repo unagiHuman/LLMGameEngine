@@ -105,7 +105,7 @@ internal static class ProjectCli
         string root = EngineRoot(options.GetValueOrDefault("--engine-root") ?? descriptor?.EngineRoot ?? sdk?.EngineRoot);
         if (descriptor is not null && !Path.TrimEndingDirectorySeparator(Path.GetFullPath(descriptor.EngineRoot)).Equals(root, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The project descriptor references a different engine checkout.");
-        string sample = Path.Combine(root, "src/Samples.GravityGate/Samples.GravityGate.csproj");
+        string sample = Path.Combine(root, "src", "Samples.GravityGate", "Samples.GravityGate.csproj");
         bool isSample = selectedProject is not null && selectedProject.Equals(sample, StringComparison.OrdinalIgnoreCase);
         if (!isSample)
         {
