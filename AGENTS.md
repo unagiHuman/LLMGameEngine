@@ -18,6 +18,8 @@ Unityのプロフェッショナル
 
 ## 現在の実装と検証
 
+2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。
+
 2026-10-02の追加依頼で、新ゲームの開発Console・Reload統合をSource `03c3186` に実装し、WindowsのGravity Gate/SDK v2×CoreCLR/NativeAOTのfresh clone・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路を確認した。[進捗・起動・制約](plans/p6-development-progress.md)を参照する。重大な機能不具合は今回の範囲で検出なし。初回Data p95 219.3158ms未達と今回CoreCLR197.6913ms/予算200msの余裕不足は改善Backlogに保持する。ユーザー指示で追加の全保存監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回し。新GPU監査フォルダは凍結済みで追記しない。実装済み・主要経路確認済みと、追加保存点の正式受入済みを区別し、下記の検証範囲方針に従って次の開発へ進む。
 
 2026-10-01のユーザー依頼でP6 W65〜W76へ着手。2026-10-02（日本時間）に保存Source `7cb0996` の新規clone両Runtime/実GPUと[同Source CPU CI 36881989751](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)成功を確認。独立P6監査60,503・旧回帰/保存物監査85,272検査、4 ZIP全19,713file再展開照合と保存も完了。[P6進捗・起動](plans/p6-progress.md)、[事前受入](spec/p6-windows-acceptance.md)、[詳細補遺](spec/p6-contract-details-v1.md)、[ADR 0007](adr/0007-p6-windows-production-foundation.md)を参照する。新Rendering/Gameplay/Vulkan/Windows/Sample公開境界と限定sphere physics、固定StateのSDK templateを実装した。2つの新独立auditフォルダーも凍結済みで追記しない。未実装W29〜64/G5/G6・他Targetを今回の先行成功で認証済みにしない。初回visualはcandidate baselineで、compareとadoptionを分ける。別途追記された開発Console/Reload統合資料は保存Sourceの受入と区別し、未commitの共有編集を無断で戻さない。

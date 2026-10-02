@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Gameplay;
+using Engine.Gameplay.SdkGenerator;
+
+namespace Engine.Cli;
+
+internal sealed record EngineProject(int SchemaVersion, string Name, string ProjectFile, string EngineRoot, string TemplateId, string DefaultRuntime);
+internal sealed record ProjectReply(string Event, bool Success, string Status, string? Name = null, string? Project = null,
+    string? EngineRoot = null, string? Runtime = null, int? ProcessId = null, string? Session = null, string? Diagnostic = null, string[]? Help = null);
+internal sealed record LaunchReceipt(int SchemaVersion, string Status, int? ProcessId, string? Project, string? Runtime,
+    string? Output, string? ConsoleOutput, string? Message, string? ObservedAtUtc);
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(EngineProject))]
+[JsonSerializable(typeof(ProjectReply))]
+[JsonSerializable(typeof(LaunchReceipt))]
+internal partial class ProjectJson : JsonSerializerContext;
+
+internal static class ProjectCli
+{
+    private const string DescriptorName = "engine-project.json";
+    internal static int Run(string[] args)
+    {
+        string command = args.Length > 0 ? args[0] : "help";
+        try
+        {
+            if (args.Length == 0 || args.Length == 1 && args[0] == "--help" || args.Length == 2 && args[1] == "--help")
+                return Reply(new("engine.project.help", true, "supported", Help: [
+                    "project create --name <CSharpName> --path <new-directory> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
+                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
+                    "project impact --root <directory> --index <index-directory> --id <symbol-id> [--pageSize <1..128>] [--cursor <cursor>]"
+                ]));
+            if (args.Length < 1 || (args.Length - 1) % 2 != 0) return Usage(command, "Use exact option/value pairs. See project --help.");
+            var options = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 1; i < args.Length; i += 2)
+                if (!options.TryAdd(args[i], args[i + 1])) return Usage(command, "Duplicate option: " + args[i]);
+            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime"] : ["--path", "--engine-root", "--runtime"];
+            if (command is not ("create" or "open") || options.Keys.Except(allowed).Any() || !options.ContainsKey("--path") || command == "create" && !options.ContainsKey("--name"))
+                return Usage(command, "Unknown command or incorrect option set. See project --help.");
+            if (options.Values.Any(string.IsNullOrWhiteSpace)) return Usage(command, "Option values must not be empty.");
+            string? runtime = options.GetValueOrDefault("--runtime");
+            if (runtime is not (null or "CoreCLR" or "NativeAOT")) return Usage(command, "runtime must be CoreCLR or NativeAOT.");
+            return command == "create" ? Create(options, runtime ?? "CoreCLR") : Open(options, runtime);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or JsonException or GameException or System.ComponentModel.Win32Exception)
+        {
+            string message = e is GameException game ? game.Code : e.Message;
+            Console.Error.WriteLine(message);
+            return Reply(new("engine.project." + command, false, "rejected", Diagnostic: message), 1);
+        }
+    }
+
+    private static int Create(Dictionary<string, string> options, string runtime)
+    {
+        string root = EngineRoot(options.GetValueOrDefault("--engine-root"));
+        string destination = Path.GetFullPath(options["--path"]);
+        string name = options["--name"];
+        string device = name.Split('.')[0].ToUpperInvariant();
+        if (device is "CON" or "PRN" or "AUX" or "NUL" || Enumerable.Range(1, 9).Any(n => device == "COM" + n || device == "LPT" + n))
+            throw new ArgumentException("The project name is reserved by Windows.");
+        if (File.Exists(destination) || Directory.Exists(destination)) throw new IOException("The project destination already exists. Use a new directory.");
+        string parent = Path.GetDirectoryName(destination) ?? throw new ArgumentException("Use a project directory below a parent directory.");
+        Directory.CreateDirectory(parent);
+        string stage = Path.Combine(parent, ".engine-create-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Engine.Gameplay.SdkGenerator.Program.Generate(Path.Combine(root, "assets/templates/gravity-gate-development"), root, name, stage);
+            TemplateManifest sdk = ReadSdk(stage);
+            var descriptor = new EngineProject(1, name, name + ".csproj", root, sdk.TemplateId, runtime);
+            File.WriteAllText(Path.Combine(stage, DescriptorName), JsonSerializer.Serialize(descriptor, ProjectJson.Default.EngineProject) + "\n", DevelopmentUtf8);
+            File.WriteAllText(Path.Combine(stage, ".gitignore"), "bin/\nobj/\n.engine/\n", DevelopmentUtf8);
+            // A sibling staging directory keeps a failed generation out of the destination.
+            // Directory.Move also rejects a destination created concurrently.
+            Directory.Move(stage, destination);
+            return Reply(new("engine.project.create", true, "created", name, Path.Combine(destination, name + ".csproj"), root, runtime));
+        }
+        finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
+    }
+
+    private static int Open(Dictionary<string, string> options, string? runtime)
+    {
+        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Project open currently supports Windows x64 development Console.");
+        string path = Path.GetFullPath(options["--path"]);
+        string directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!;
+        if (!Directory.Exists(directory) || !Directory.Exists(path) && !File.Exists(path)) throw new IOException("The selected project does not exist.");
+        string? selectedProject = File.Exists(path) && Path.GetExtension(path).Equals(".csproj", StringComparison.OrdinalIgnoreCase) ? path : null;
+        if (File.Exists(path) && selectedProject is null && Path.GetFileName(path) != DescriptorName)
+            throw new ArgumentException("Select a project directory, engine-project.json, or .csproj.");
+        EngineProject? descriptor = null;
+        string descriptorPath = Path.Combine(directory, DescriptorName);
+        if (File.Exists(descriptorPath))
+        {
+            byte[] bytes = File.ReadAllBytes(descriptorPath); using var strict = GameFormat.ParseStrict(bytes);
+            descriptor = JsonSerializer.Deserialize(bytes, ProjectJson.Default.EngineProject) ?? throw new JsonException("Missing project descriptor.");
+            if (descriptor.SchemaVersion != 1 || string.IsNullOrWhiteSpace(descriptor.Name) || string.IsNullOrWhiteSpace(descriptor.EngineRoot) || string.IsNullOrWhiteSpace(descriptor.TemplateId) || descriptor.DefaultRuntime is not ("CoreCLR" or "NativeAOT") ||
+                string.IsNullOrWhiteSpace(descriptor.ProjectFile) || Path.GetFileName(descriptor.ProjectFile) != descriptor.ProjectFile || !descriptor.ProjectFile.EndsWith(".csproj", StringComparison.Ordinal))
+                throw new JsonException("Unsupported or invalid engine-project.json.");
+            string declared = Path.Combine(directory, descriptor.ProjectFile);
+            if (selectedProject is not null && !selectedProject.Equals(declared, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The selected .csproj differs from engine-project.json.");
+            selectedProject = declared;
+        }
+        string manifestPath = Path.Combine(directory, "game-sdk-manifest.json");
+        TemplateManifest? sdk = File.Exists(manifestPath) ? ReadSdk(directory) : null;
+        string root = EngineRoot(options.GetValueOrDefault("--engine-root") ?? descriptor?.EngineRoot ?? sdk?.EngineRoot);
+        if (descriptor is not null && !Path.TrimEndingDirectorySeparator(Path.GetFullPath(descriptor.EngineRoot)).Equals(root, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The project descriptor references a different engine checkout.");
+        string sample = Path.Combine(root, "src/Samples.GravityGate/Samples.GravityGate.csproj");
+        bool isSample = selectedProject is not null && selectedProject.Equals(sample, StringComparison.OrdinalIgnoreCase);
+        if (!isSample)
+        {
+            if (sdk is null || sdk.SchemaVersion != 2 || string.IsNullOrWhiteSpace(sdk.GameName)) throw new ArgumentException("Open requires a generated SDK v2 development project or the Gravity Gate sample .csproj.");
+            string sdkProject = Path.Combine(directory, sdk.GameName + ".csproj");
+            if (Path.GetFileName(sdk.GameName) != sdk.GameName || selectedProject is not null && !selectedProject.Equals(sdkProject, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Project identity differs from the SDK manifest.");
+            selectedProject = sdkProject;
+            if (descriptor is not null && (descriptor.Name != sdk.GameName || descriptor.TemplateId != sdk.TemplateId)) throw new JsonException("Project descriptor differs from the SDK manifest.");
+            if (!Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk.EngineRoot)).Equals(root, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("This project references a different engine checkout. Open with its recorded engine root.");
+        }
+        if (selectedProject is null || !File.Exists(selectedProject)) throw new IOException("The project .csproj is missing.");
+        runtime ??= descriptor?.DefaultRuntime ?? "CoreCLR";
+        string session = Path.Combine(root, "artifacts/development-console/project-open-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N")[..8]);
+        // The script owns the session directory; launcher logs live alongside it.
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        string receiptPath = session + ".launch.json";
+        // Shell activation does not inherit the caller's anonymous pipe handles.
+        // Hidden applies to the helper's terminal; the Console shows its own HWND.
+        var info = new ProcessStartInfo("pwsh") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = root };
+        foreach (string arg in new[] { "-NoProfile", "-File", Path.Combine(root, "eng/launch-project.ps1"), "-Game", isSample ? "Sample" : "SdkV2", "-Runtime", runtime, "-OutputDirectory", session, "-LaunchReceipt", receiptPath }) info.ArgumentList.Add(arg);
+        if (!isSample) { info.ArgumentList.Add("-SdkProject"); info.ArgumentList.Add(selectedProject); }
+        using var launcher = Process.Start(info) ?? throw new InvalidOperationException("Cannot start the project launcher.");
+        // The detached script owns logging and waits for the Console to close.
+        var timer = Stopwatch.StartNew(); LaunchReceipt? receipt = null;
+        Console.Error.WriteLine("Preparing and opening the development Console. Session: " + session);
+        while (timer.Elapsed < TimeSpan.FromMinutes(15))
+        {
+            if (File.Exists(receiptPath))
+            {
+                receipt = JsonSerializer.Deserialize(File.ReadAllText(receiptPath), ProjectJson.Default.LaunchReceipt) ?? throw new JsonException("Invalid launch receipt.");
+                if (receipt.Status == "failed") throw new InvalidOperationException(receipt.Message ?? "Project preparation failed. See " + session);
+                if (receipt.Status == "started" && receipt.ProcessId is > 0)
+                {
+                    using var console = Process.GetProcessById(receipt.ProcessId.Value);
+                    string ready = Path.Combine(session, "console-session", "connection-0001", "ready-observation.json");
+                    if (!console.HasExited && console.MainWindowHandle != IntPtr.Zero && File.Exists(ready))
+                        return Reply(new("engine.project.open", true, "opened", descriptor?.Name ?? sdk?.GameName ?? "GravityGate", selectedProject, root, runtime, console.Id, session));
+                }
+            }
+            if (launcher.HasExited)
+            {
+                throw new InvalidOperationException("Project launcher exited before the Console was ready. See " + session + ".launcher.log");
+            }
+            Thread.Sleep(100);
+        }
+        launcher.Kill(true);
+        throw new InvalidOperationException("Project preparation timed out. See " + session);
+    }
+
+    private static readonly System.Text.UTF8Encoding DevelopmentUtf8 = new(false);
+    private static TemplateManifest ReadSdk(string directory)
+    {
+        byte[] bytes = File.ReadAllBytes(Path.Combine(directory, "game-sdk-manifest.json")); using var strict = GameFormat.ParseStrict(bytes);
+        return JsonSerializer.Deserialize(bytes, SdkJson.Default.TemplateManifest) ?? throw new JsonException("Invalid SDK manifest.");
+    }
+    private static string EngineRoot(string? requested)
+    {
+        if (requested is not null)
+        {
+            string root = Path.GetFullPath(requested);
+            if (!File.Exists(Path.Combine(root, "eng/open-development.ps1")) || !File.Exists(Path.Combine(root, "assets/templates/gravity-gate-development/sdk-template.json")))
+                throw new ArgumentException("The engine root must name an LLMGameEngine source checkout.");
+            return Path.TrimEndingDirectorySeparator(root);
+        }
+        for (DirectoryInfo? directory = new(Environment.CurrentDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "eng/open-development.ps1"))) return EngineRoot(directory.FullName);
+        throw new ArgumentException("Specify --engine-root <engine-checkout>.");
+    }
+    private static int Usage(string command, string diagnostic) { Console.Error.WriteLine(diagnostic); return Reply(new("engine.project." + command, false, "invalid-arguments", Diagnostic: diagnostic), 2); }
+    private static int Reply(ProjectReply reply, int code = 0) { Console.WriteLine(JsonSerializer.Serialize(reply, ProjectJson.Default.ProjectReply)); return code; }
+}

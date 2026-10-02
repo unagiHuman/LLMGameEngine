@@ -8,6 +8,7 @@
     <ProjectReference Include="../Engine.Simulation/Engine.Simulation.csproj" />
     <ProjectReference Include="../Engine.Course/Engine.Course.csproj" />
     <ProjectReference Include="../Engine.Repository/Engine.Repository.csproj" />
+    <ProjectReference Include="../Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj" />
   </ItemGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
     <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>

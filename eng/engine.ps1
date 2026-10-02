@@ -1,0 +1,38 @@
+#Requires -Version 7.0
+# Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
+$ErrorActionPreference = 'Stop'
+$taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+$taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+$taskProducts = Join-Path $taskRoot '.cache/engine-cli'
+$env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
+$env:NUGET_PACKAGES = Join-Path $taskRoot '.cache/nuget/packages'
+$env:NUGET_HTTP_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/http'
+$env:NUGET_SCRATCH = Join-Path $taskRoot '.cache/nuget/scratch'
+$env:NUGET_PLUGINS_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/plugins'
+$env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'; $env:DOTNET_MULTILEVEL_LOOKUP = '0'
+function Invoke-EnginePreparation([string]$Executable, [string[]]$Arguments) {
+    $taskInfo = [Diagnostics.ProcessStartInfo]::new(); $taskInfo.FileName = $Executable; $taskInfo.WorkingDirectory = $taskRoot
+    $taskInfo.UseShellExecute = $false; $taskInfo.CreateNoWindow = $true; $taskInfo.RedirectStandardOutput = $true; $taskInfo.RedirectStandardError = $true
+    foreach ($taskArgument in $Arguments) { $taskInfo.ArgumentList.Add($taskArgument) }
+    $taskProcess = [Diagnostics.Process]::Start($taskInfo)
+    try {
+        $taskStdout = $taskProcess.StandardOutput.ReadToEndAsync(); $taskStderr = $taskProcess.StandardError.ReadToEndAsync()
+        $taskProcess.WaitForExit()
+        [Console]::Error.Write($taskStdout.GetAwaiter().GetResult()); [Console]::Error.Write($taskStderr.GetAwaiter().GetResult())
+        if ($taskProcess.ExitCode -ne 0) { throw ('CLI preparation exited with code ' + $taskProcess.ExitCode) }
+    } finally { $taskProcess.Dispose() }
+}
+try {
+    if (-not (Test-Path -LiteralPath $taskDotnet -PathType Leaf)) { Invoke-EnginePreparation 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap.ps1')) }
+    $taskCli = Join-Path $taskRoot 'src/Engine.Cli/Engine.Cli.csproj'
+    Invoke-EnginePreparation $taskDotnet @('restore', $taskCli, '-r', 'win-x64', '-p:PublishAot=true', '--locked-mode')
+    Invoke-EnginePreparation $taskDotnet @('build', $taskCli, '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:PublishAot=false', '-o', $taskProducts)
+    # Preserve the caller's cwd so relative --path values refer to their directory.
+    # Project commands also find the checkout when invoked outside it.
+    $taskCliArguments = @($args)
+    if ($taskCliArguments.Count -gt 1 -and $taskCliArguments[0] -ceq 'project' -and $taskCliArguments[1] -in @('create', 'open') -and '--engine-root' -notin $taskCliArguments -and '--help' -notin $taskCliArguments) {
+        $taskCliArguments += @('--engine-root', $taskRoot)
+    }
+    & $taskDotnet (Join-Path $taskProducts 'Engine.Cli.dll') @taskCliArguments
+    exit $LASTEXITCODE
+} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }

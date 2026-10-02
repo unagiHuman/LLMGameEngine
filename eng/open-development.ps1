@@ -5,33 +5,27 @@ param(
     [ValidateSet('Sample', 'SdkV2')][string]$Game = 'Sample',
     [string]$SdkProject,
     [string]$InputFile,
+    [string]$LaunchReceipt,
     [string]$OutputDirectory = ('artifacts/development-console/open-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 )
 
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskUtf8 = [Text.UTF8Encoding]::new($false, $true)
-function Resolve-DevelopmentPath([string]$Path) {
+function Resolve-DevelopmentPath([string]$Path, [switch]$WorkspaceOnly) {
     $taskPath = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $taskRoot $Path }))
-    if (-not $taskPath.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Use a project, input and new output directory inside this workspace.' }
+    if ($WorkspaceOnly -and -not $taskPath.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Use a new output directory and launch receipt inside this engine workspace.' }
     $taskPath
 }
-$taskOutput = Resolve-DevelopmentPath $OutputDirectory
-if (Test-Path -LiteralPath $taskOutput) { throw 'Use a new output directory; existing runs are preserved.' }
-if ($SdkProject -and $Game -cne 'SdkV2') { throw '-SdkProject requires -Game SdkV2.' }
-if ($SdkProject) { $taskProject = Resolve-DevelopmentPath $SdkProject; if (-not (Test-Path -LiteralPath $taskProject -PathType Leaf) -or [IO.Path]::GetExtension($taskProject) -cne '.csproj') { throw 'SdkProject must name an existing public SDK v2 .csproj.' }; $taskManifest = Get-Content -LiteralPath (Join-Path (Split-Path $taskProject -Parent) 'game-sdk-manifest.json') -Raw | ConvertFrom-Json; if ($taskManifest.schemaVersion -ne 2) { throw 'The selected project is not a generated SDK v2 project.' } }
-if ($InputFile) { $taskInput = Resolve-DevelopmentPath $InputFile; if (-not (Test-Path -LiteralPath $taskInput -PathType Leaf)) { throw 'The recorded input file does not exist.' } }
-New-Item -ItemType Directory -Path $taskOutput | Out-Null
-$taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
-$taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
-$env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
-$env:NUGET_PACKAGES = Join-Path $taskRoot '.cache/nuget/packages'
-$env:NUGET_HTTP_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/http'
-$env:NUGET_SCRATCH = Join-Path $taskRoot '.cache/nuget/scratch'
-$env:NUGET_PLUGINS_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/plugins'
-$env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'; $env:DOTNET_MULTILEVEL_LOOKUP = '0'
+$taskOutput = $null; $taskReceipt = $null; $taskProject = $null; $taskConsoleOutput = $null; $taskLocationPushed = $false; $taskOutputOwned = $false
 $taskCommands = [Collections.Generic.List[object]]::new()
 function Write-DevelopmentJson([string]$Path, $Value) { [IO.File]::WriteAllText($Path, (ConvertTo-Json -InputObject $Value -Depth 30) + "`n", $taskUtf8) }
+function Write-DevelopmentLaunchReceipt([string]$Status, $ProcessId, [string]$Message) {
+    if (-not $taskReceipt) { return }
+    $taskReceiptTemporary = $taskReceipt + '.tmp-' + [Guid]::NewGuid().ToString('N')
+    Write-DevelopmentJson $taskReceiptTemporary ([ordered]@{ schemaVersion = 1; status = $Status; processId = $ProcessId; project = $taskProject; runtime = $Runtime; output = $taskOutput; consoleOutput = $taskConsoleOutput; message = $Message; observedAtUtc = [DateTimeOffset]::UtcNow.ToString('o') })
+    [IO.File]::Move($taskReceiptTemporary, $taskReceipt, $true)
+}
 function Invoke-DevelopmentPreparation([string]$Name, [string]$Executable, [string[]]$Arguments, [switch]$VisibleConsole) {
     $taskInfo = [Diagnostics.ProcessStartInfo]::new(); $taskInfo.FileName = $Executable; $taskInfo.WorkingDirectory = $taskRoot
     # The Console creates its own visible HWND. Suppress only the extra terminal window.
@@ -45,7 +39,11 @@ function Invoke-DevelopmentPreparation([string]$Name, [string]$Executable, [stri
         $taskRecord = [ordered]@{ name = $Name; processId = $taskPid; executable = $Executable; executableSha256 = (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash.ToLowerInvariant(); arguments = $Arguments; started = $taskStart; startedAtUtc = $taskStartUtc; frequency = [Diagnostics.Stopwatch]::Frequency; visibleGameConsole = [bool]$VisibleConsole }
         Write-DevelopmentJson (Join-Path $taskOutput ($Name + '-start.json')) $taskRecord
         $taskStdout = $taskProcess.StandardOutput.ReadToEndAsync(); $taskStderr = $taskProcess.StandardError.ReadToEndAsync()
-        if ($VisibleConsole) { Write-Host ('Console PID ' + $taskPid + '. Evidence: ' + $taskOutput); $taskProcess.WaitForExit() }
+        if ($VisibleConsole) {
+            # Process.Start is separate from actual runner Ready/window readiness, which the CLI observes.
+            Write-DevelopmentLaunchReceipt 'started' $taskPid $null
+            Write-Host ('Console PID ' + $taskPid + '. Evidence: ' + $taskOutput); $taskProcess.WaitForExit()
+        }
         elseif (-not $taskProcess.WaitForExit(900000)) { $taskProcess.Kill($true); $taskProcess.WaitForExit(); throw ('Preparation timed out: ' + $Name) }
         $taskExit = $taskProcess.ExitCode
         [IO.File]::WriteAllText((Join-Path $taskOutput ($Name + '.stdout.log')), $taskStdout.GetAwaiter().GetResult(), $taskUtf8)
@@ -64,9 +62,36 @@ function Build-DevelopmentTool([string]$Project) {
     Join-Path $taskProducts ($Project + '.dll')
 }
 
-Push-Location $taskRoot
 try {
-    $taskOriginalLocks = @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src'), (Join-Path $taskRoot 'eng') -Filter 'packages*.lock.json' -File -Recurse | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | ForEach-Object { [ordered]@{ path = $_.FullName; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } })
+    if ($LaunchReceipt) {
+        $taskReceiptCandidate = Resolve-DevelopmentPath $LaunchReceipt -WorkspaceOnly
+        if (Test-Path -LiteralPath $taskReceiptCandidate) { throw 'Use a new launch receipt; existing results are preserved.' }
+        if (-not (Test-Path -LiteralPath (Split-Path $taskReceiptCandidate -Parent) -PathType Container)) { throw 'The launch receipt parent directory must already exist.' }
+        $taskReceipt = $taskReceiptCandidate
+    }
+    $taskOutput = Resolve-DevelopmentPath $OutputDirectory -WorkspaceOnly
+    if (Test-Path -LiteralPath $taskOutput) { throw 'Use a new output directory; existing runs are preserved.' }
+    if ($SdkProject -and $Game -cne 'SdkV2') { throw '-SdkProject requires -Game SdkV2.' }
+    if ($SdkProject) {
+        $taskProject = Resolve-DevelopmentPath $SdkProject
+        if (-not (Test-Path -LiteralPath $taskProject -PathType Leaf) -or [IO.Path]::GetExtension($taskProject) -ine '.csproj') { throw 'SdkProject must name an existing public SDK v2 .csproj.' }
+        $taskManifest = Get-Content -LiteralPath (Join-Path (Split-Path $taskProject -Parent) 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+        if ($taskManifest.schemaVersion -ne 2 -or $taskManifest.gameName -cne [IO.Path]::GetFileNameWithoutExtension($taskProject) -or -not [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($taskManifest.engineRoot)).Equals($taskRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'The selected project is not a generated SDK v2 project for this engine workspace.' }
+    }
+    if ($InputFile) { $taskInput = Resolve-DevelopmentPath $InputFile; if (-not (Test-Path -LiteralPath $taskInput -PathType Leaf)) { throw 'The recorded input file does not exist.' } }
+    New-Item -ItemType Directory -Path $taskOutput | Out-Null; $taskOutputOwned = $true
+    $taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
+    $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+    $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
+    $env:NUGET_PACKAGES = Join-Path $taskRoot '.cache/nuget/packages'
+    $env:NUGET_HTTP_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/http'
+    $env:NUGET_SCRATCH = Join-Path $taskRoot '.cache/nuget/scratch'
+    $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/plugins'
+    $env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'; $env:DOTNET_MULTILEVEL_LOOKUP = '0'
+    Push-Location $taskRoot; $taskLocationPushed = $true
+    $taskLockDirectories = @((Join-Path $taskRoot 'src'), (Join-Path $taskRoot 'eng'))
+    if ($SdkProject) { $taskLockDirectories += (Split-Path $taskProject -Parent) }
+    $taskOriginalLocks = @(Get-ChildItem -LiteralPath $taskLockDirectories -Filter 'packages*.lock.json' -File -Recurse | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName -Unique | ForEach-Object { [ordered]@{ path = $_.FullName; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } })
     Invoke-DevelopmentPreparation 'fixed-sdk-bootstrap' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap.ps1'))
     Invoke-DevelopmentPreparation 'fixed-shader-bootstrap' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap-shaders.ps1'))
     $taskShaders = Join-Path $taskOutput 'shaders'; $taskDevelopmentShaders = Join-Path $taskOutput 'development-shaders'
@@ -82,9 +107,14 @@ try {
         $taskGenerator = Build-DevelopmentTool 'Engine.Gameplay.SdkGenerator'; $taskGenerated = Join-Path $taskOutput 'public-sdk-v2'
         Invoke-DevelopmentPreparation 'generate-public-sdk-v2' $taskDotnet @($taskGenerator, '--template', (Join-Path $taskRoot 'assets/templates/gravity-gate-development'), '--engineRoot', $taskRoot, '--name', 'DevelopmentGate', '--output', $taskGenerated)
         $taskProject = Join-Path $taskGenerated 'DevelopmentGate.csproj'
+    }
+    if ($Game -ceq 'SdkV2') {
         foreach ($taskAot in @('false', 'true')) {
-            # Only a newly generated project creates initial locks; original projects remain locked.
-            Invoke-DevelopmentPreparation ('generated-first-lock-' + $taskAot) $taskDotnet @('restore', $taskProject, '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--force-evaluate')
+            $taskLockName = $(if ($taskAot -ceq 'true') { 'packages.development-native.lock.json' } else { 'packages.development-coreclr.lock.json' })
+            if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $taskProject -Parent) $taskLockName) -PathType Leaf)) {
+                # A generated game owns these initial locks. Preserve all existing game and engine locks.
+                Invoke-DevelopmentPreparation ('generated-first-lock-' + $taskAot) $taskDotnet @('restore', $taskProject, '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--force-evaluate')
+            }
             Invoke-DevelopmentPreparation ('generated-locked-restore-' + $taskAot) $taskDotnet @('restore', $taskProject, '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--locked-mode')
         }
     }
@@ -102,6 +132,10 @@ try {
     if ($Runtime -ceq 'CoreCLR') { $taskArguments = @((Join-Path $taskConsoleProducts 'Engine.DebugConsole.dll')) + $taskArguments }
     Write-DevelopmentJson (Join-Path $taskOutput 'selection.json') @{ runtime = $Runtime; game = $Game; project = $taskProject; input = $taskInput; inputSha256 = (Get-FileHash -LiteralPath $taskInput -Algorithm SHA256).Hash.ToLowerInvariant(); sourceRevision = $taskHead[0].Trim(); consoleOutput = $taskConsoleOutput; interactive = $true }
     Invoke-DevelopmentPreparation 'visible-development-console' $taskExecutable $taskArguments -VisibleConsole
-} catch { Write-DevelopmentJson (Join-Path $taskOutput 'failure.json') @{ status = 'failed'; message = $_.Exception.Message }; throw }
-finally { Pop-Location }
+} catch {
+    if ($taskOutputOwned) { Write-DevelopmentJson (Join-Path $taskOutput 'failure.json') @{ status = 'failed'; message = $_.Exception.Message } }
+    Write-DevelopmentLaunchReceipt 'failed' $null $_.Exception.Message
+    throw
+}
+finally { if ($taskLocationPushed) { Pop-Location } }
 Write-Output ('Console closed. Session files: ' + $taskOutput)

@@ -18,7 +18,7 @@ public static class Program
     {
         try{Generate(Arg(args,"--template"),Arg(args,"--engineRoot"),Arg(args,"--name"),Arg(args,"--output"));return 0;}catch(Exception e){Console.Error.WriteLine(e is GameException g?g.Code:e.ToString());return 1;}
     }
-    private static void Generate(string template,string engineRoot,string name,string output)
+    public static void Generate(string template,string engineRoot,string name,string output)
     {
         const string reserved="abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while Program";
         if(name.Length is <1 or >64 || !char.IsAsciiLetter(name[0]) || name.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_') || reserved.Split(' ').Contains(name,StringComparer.Ordinal))throw new GameException("SDK_GAME_NAME");

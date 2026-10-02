@@ -18,6 +18,7 @@ internal static class Program
     {
         try
         {
+            if (args.Length > 0 && args[0] == "project" && (args.Length == 1 || args[1] is "create" or "open" or "--help")) return ProjectCli.Run(args[1..]);
             if (args.Length > 0 && args[0] is "code" or "project" or "context" or "repository" or "mcp") return RepositoryCli.Run(args);
             if (args.Length > 0 && args[0] == "course") return CourseCli.Run(args[1..]);
             if (args.Length == 1 && args[0] == "--help")

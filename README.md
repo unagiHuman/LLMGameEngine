@@ -42,6 +42,15 @@ P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、As
 
 ## Windowsでの再現手順
 
+新規ゲームの作成と既存ゲームのオープンはエンジンCLIから行える。
+
+```powershell
+pwsh -File .\eng\engine.ps1 project create --name MyGame --path .\games\MyGame
+pwsh -File .\eng\engine.ps1 project open --path .\games\MyGame
+```
+
+Windows x64の開発SDK v2テンプレートを生成し、オープンすると開発Consoleを起動する。フォルダ・`engine-project.json`・`.csproj`で選択でき、CLI終了後もConsoleは動作する。Runtimeの選択、初回lock、制約は[プロジェクトCLI](spec/project-cli.md)を参照する。
+
 PowerShell 7以上、Visual StudioのC++ x64 tools、公式NuGetへの接続が必要。
 プロジェクトルートで実行する。
 

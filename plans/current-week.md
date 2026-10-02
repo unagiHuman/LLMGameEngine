@@ -33,6 +33,8 @@
 
 ## 次に進める作業
 
+最新のユーザー依頼は、エンジンCLIからの新規プロジェクト作成・既存プロジェクトオープン。`project create` / `project open` をSDK v2と開発Consoleへ接続し、CLI両Runtimeの作成とCoreCLRゲームの実オープン・CLI終了後の継続・正常終了を確認済み。[コマンド・今回の確認範囲](../spec/project-cli.md)を参照する。P7への着手はこの追加機能と別に判断する。
+
 追加依頼「新ゲームの開発Console・Reload統合も次の段階でやってね」に従い、Gravity GateとSDK v2生成ゲームへ別Runner開発Console、Data/Undo、Asset/Shader更新、CoreCLR method更新、再ビルド/全State復元を接続した。Source `03c3186` のfresh clone両Runtime・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路確認済み。[追加統合の進捗・起動](p6-development-progress.md)を参照。現在の確認範囲で重大な機能不具合は検出していない。初回Data p95 219.3158msの未達と今回CoreCLR197.6913msの余裕不足は改善Backlogとして保持する。
 
 2026-10-02のユーザー合意により、追加の全保存物監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回しとする。通常は変更範囲の主要経路を確認して次の実装へ進み、性能超過だけで全開発を停止しない。既存のP6正式保存点と今回の主要経路確認を区別する。計画順の次はW77のML効果・モデル契約選定。P7のモデル/重み/実推論はまだ実装・検証していない。
