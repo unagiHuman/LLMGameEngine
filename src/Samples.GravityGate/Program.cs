@@ -8,7 +8,7 @@ public static class Program
     public static int Main(string[] args)
     {
 #if ENABLE_GAME_DEVELOPMENT
-        if (args.Contains("--serve-development") || args.Contains("--development-suite") || args.Contains("--development-advance-suite")) return DevelopmentProgram.Run(args);
+        if (args.Contains("--serve-development") || args.Contains("--development-suite") || args.Contains("--development-advance-suite") || args.Contains("--development-preview-suite")) return DevelopmentProgram.Run(args);
 #endif
         try {var module=(GravityGateModule)GameRegistry.GravityGate.Factory();if(args.Contains("--headless")){Headless(module,args);return 0;} string shaders=Option(args,"--shaders")??Path.Combine(AppContext.BaseDirectory,"shaders");string output=Option(args,"--output")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LLMGameEngine","GravityGate");if(args.Contains("--ui-probe")){GameFormat.NewDirectory(output);UiProbe(module,shaders,output);return 0;} Directory.CreateDirectory(output);using var presentation=new GravityGatePresentation(module,shaders,"interactive-"+Environment.ProcessId);using var view=new WindowsGameView(module,s=>{var f=presentation.Capture(s);return new(f.Width,f.Height,f.ColorRgba);},Path.Combine(output,"live-save.json"),true,(id,jump)=>{var frame=presentation.LastCapture??throw new GameException("INSPECTOR_NO_FRAME");return GameInspector.Describe(GameInspector.Select(frame,id,jump),frame);});view.Run();return 0; }
         catch(Exception e){Console.Error.WriteLine(e is GameException g?g.Code:e.ToString());return 1;}

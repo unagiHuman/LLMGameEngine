@@ -32,6 +32,7 @@ public static class DevelopmentProgram
             string output = Required(args, "--output"), input = Required(args, "--input"), shaders = Required(args, "--shaders"), developmentShaders = Required(args, "--development-shaders");
             var source = new DevSourceIdentity(Required(args, "--source-revision"), Required(args, "--source-scope-sha"), DevelopmentCompiledIdentity.GoalSourceSha256, [Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs")]);
             if (!GameFormat.IsHash(source.SourceScopeSha256)) throw new GameException("DEV_SOURCE_SCOPE_HASH");
+            if (args.Contains("--development-preview-suite")) { PreviewSuite(module, shaders, developmentShaders, source, output); return 0; }
             if (args.Contains("--development-advance-suite")) { AdvanceSuite(module, shaders, developmentShaders, source, output); return 0; }
             if (args.Contains("--development-suite")) { Suite(module, input, shaders, developmentShaders, source, output); return 0; }
             var tape = InputRouter.Read(input); string mode = Option(args, "--restore-mode") ?? "exact";
@@ -129,6 +130,76 @@ public static class DevelopmentProgram
         Check("old-request-json-preserved", !JsonSerializer.Serialize(new DevRequest(1, 1, runId, 1, "snapshot"), DevelopmentJson.Default.DevRequest).Contains("tickCount", StringComparison.Ordinal));
         GameEvidence.Write(Path.Combine(output, "report.json"), new DevelopmentSuiteReport("passed", Environment.ProcessId, GameEvidence.Identity(), source, checks.ToArray(), directories.ToArray(),
             "Bounded CPU advance path; exact full-state/per-tick journal equivalence and compact observation. GPU/GUI timing is verified separately."), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
+    }
+    private static void PreviewSuite(GravityGateModule module, string shaders, string developmentShaders, DevSourceIdentity source, string output)
+    {
+        GameFormat.NewDirectory(output); var checks = new List<GameCheck>(); var directories = new List<string>();
+        const string runId = "65000000-0000-4000-8000-000000000099";
+        void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_PREVIEW_SUITE_" + name); }
+        (DevelopmentSession Strict, DevelopmentSession Preview, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation) Scenario(string name, InputTape tape)
+        {
+            string directory = Path.Combine(output, name); Directory.CreateDirectory(directory); directories.Add(directory);
+            var provider = Code(module, Path.Combine(directory, "code-evidence"), null, "exact");
+            var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(directory, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
+            var scene = module.CreateScene(); var strict = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
+            var preview = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
+            var server = new DevelopmentServer(preview, provider, null, GameEvidence.Identity(), source, runId, 1, Path.Combine(directory, "operations"));
+            Check(name + "-capability", server.Ready().Capabilities.LightweightPreview == true);
+            return (strict, preview, server, provider, presentation);
+        }
+        bool Equal(DevelopmentSession strict, DevelopmentSession preview) => DevelopmentFormat.SnapshotJson(strict.Snapshot()) == DevelopmentFormat.SnapshotJson(preview.Snapshot());
+        var closed = Scenario("closed", GravityGateModule.Tape("closed")); using (closed.Code) using (closed.Presentation)
+        {
+            int sequence = 0; DevReply Full(string action, DevDataTransaction? tx = null) => closed.Server.Execute(new(1, ++sequence, runId, 1, action, Transaction: tx));
+            DevPreviewReply Preview(int count) => closed.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: count));
+            closed.Strict.CommitPrepared(closed.Strict.PrepareCommand("play")); Check("closed-play", Full("play").Status == "ok");
+            foreach (int count in new[] { 1, 7, 16, 16, 16, 8 })
+            {
+                string before = closed.Preview.PreviewState().GameStateSha256;
+                closed.Strict.CommitPrepared(closed.Strict.PrepareTicks(count)); var reply = Preview(count);
+                Check("closed-equal-" + reply.View.Game.Tick, reply.Status == "ok" && reply.BeforeGameStateSha256 == before && reply.Timings.Single().ActualAdvancedTicks == count && Equal(closed.Strict, closed.Preview));
+                byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(reply, DevelopmentJson.Default.DevPreviewReply);
+                var parsed = DevelopmentFormat.Parse(bytes, DevelopmentJson.Default.DevPreviewReply);
+                Check("closed-compact-" + reply.View.Game.Tick, bytes.Length < 65536 && parsed.View == reply.View && parsed.Frame is null && !DevelopmentFormat.Utf8.GetString(bytes).Contains("\"snapshot\":", StringComparison.Ordinal));
+            }
+            var tx = new DevDataTransaction("65000000-0000-4000-8000-000000000001", 0, "preview-gate-disabled", [new(GravityGateModule.GateId, 4, "bool", false)]);
+            closed.Strict.CommitPrepared(closed.Strict.PrepareCommand("queueData", tx)); Check("queued-data", Full("queueData", tx).Status == "ok");
+            closed.Strict.CommitPrepared(closed.Strict.PrepareTicks(7)); var data = Preview(7);
+            Check("data-fallback-identical65", data.Status == "ok" && data.View.DataRevision == 1 && Equal(closed.Strict, closed.Preview) && closed.Preview.Snapshot().State.DataJournal is [{ AppliedTick: 65 }]);
+            string held = closed.Preview.CanonicalState;
+            foreach (int count in new[] { 0, 17 })
+            { var rejected = Preview(count); Check("count-reject-" + count, rejected.Status == "rejected" && rejected.Code == "DEV_ADVANCE_BOUNDS" && held == closed.Preview.CanonicalState); }
+            var misplaced = closed.Server.Execute(new(1, ++sequence, runId, 1, "pause", TickCount: 1));
+            Check("other-action-count-reject", misplaced.Status == "rejected" && held == closed.Preview.CanonicalState);
+            var checkpoint = Full("snapshot"); Check("strict-checkpoint-latest", checkpoint.Status == "ok" && DevelopmentFormat.SnapshotJson(checkpoint.Snapshot) == DevelopmentFormat.SnapshotJson(closed.Strict.Snapshot()));
+            var stale = closed.Preview.PreparePreviewTicks(1); Check("prepare-no-publication", held == closed.Preview.CanonicalState);
+            _ = Full("pause"); string paused = closed.Preview.CanonicalState;
+            try { closed.Preview.CommitPreview(stale); Check("stale-candidate-reject", false); }
+            catch (GameException error) { Check("stale-candidate-reject", error.Code == "DEV_CANDIDATE_STALE" && paused == closed.Preview.CanonicalState); }
+        }
+        var goal = Scenario("goal", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation)
+        {
+            int sequence = 0; goal.Strict.CommitPrepared(goal.Strict.PrepareCommand("play"));
+            Check("goal-play", goal.Server.Execute(new(1, ++sequence, runId, 1, "play")).Status == "ok");
+            DevPreviewReply? final = null;
+            for (int i = 0; i < 8; i++)
+            {
+                goal.Strict.CommitPrepared(goal.Strict.PrepareTicks(15));
+                final = goal.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: 15));
+                Check("goal-equal-" + i, final.Status == "ok" && Equal(goal.Strict, goal.Preview));
+            }
+            Check("goal-partial7-stops112", final!.Timings.Single().ActualAdvancedTicks == 7 && final.View.Game is { Tick: 112, Phase: "goal" });
+        }
+        var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation)
+        {
+            int sequence = 0; end.Strict.CommitPrepared(end.Strict.PrepareCommand("play")); _ = end.Server.Execute(new(1, ++sequence, runId, 1, "play"));
+            end.Strict.CommitPrepared(end.Strict.PrepareTicks(16)); var partial = end.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: 16));
+            Check("end-partial10-identical", partial.Status == "ok" && partial.Timings.Single().ActualAdvancedTicks == 10 && Equal(end.Strict, end.Preview));
+            string held = end.Preview.CanonicalState; var empty = end.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: 16));
+            Check("end-no-invented-tick", empty.Status == "ok" && empty.Timings.Single().ActualAdvancedTicks == 0 && held == end.Preview.CanonicalState);
+        }
+        GameEvidence.Write(Path.Combine(output, "report.json"), new DevelopmentSuiteReport("passed", Environment.ProcessId, GameEvidence.Identity(), source, checks.ToArray(), directories.ToArray(),
+            "CPU typed lightweight preview; exact complete snapshot/journal equivalence with strict advance, bounded preview JSON and checkpoint safety. GPU/color timing verified separately."), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
     }
     private static void Suite(GravityGateModule module, string input, string shaders, string developmentShaders, DevSourceIdentity source, string output)
     {

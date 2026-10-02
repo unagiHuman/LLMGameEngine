@@ -11,6 +11,8 @@ public static class DevelopmentFormat
     public const string GoalAbi = "p6-goal-x-static-int64-int64-to-int64-v1";
     public static readonly UTF8Encoding Utf8 = new(false, true);
     public static string Canonical(DevRuntimeState state) => JsonSerializer.Serialize(state, DevelopmentJson.Default.DevRuntimeState);
+    public static string PreviewCanonical(DevPreviewState view) => JsonSerializer.Serialize(view, DevelopmentJson.Default.DevPreviewState);
+    public static string PreviewHash(DevPreviewState view) => GameFormat.Hash("p6-preview-state-v1\n" + PreviewCanonical(view));
     public static string SnapshotJson(DevSnapshot snapshot) => JsonSerializer.Serialize(snapshot, DevelopmentJson.Default.DevSnapshot);
     public static DevSnapshot Seal(DevRuntimeState state)
     {
@@ -49,4 +51,8 @@ public static class DevelopmentFormat
 [JsonSerializable(typeof(DevOperationObservation[]))]
 [JsonSerializable(typeof(DevOperationIndex[]))]
 [JsonSerializable(typeof(DevAdvanceObservation))]
+[JsonSerializable(typeof(DevPreviewState))]
+[JsonSerializable(typeof(DevPreviewReply))]
+[JsonSerializable(typeof(DevPreviewFrame))]
+[JsonSerializable(typeof(DevPreviewObservation))]
 public partial class DevelopmentJson : JsonSerializerContext;

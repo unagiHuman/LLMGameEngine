@@ -15,6 +15,17 @@ public sealed class DevPreparedState
     internal DevPreparedState(DevRuntimeState state, string before, DevDataResult[] transactions, int advancedTicks = 0) { State = DevelopmentSession.Copy(state); BeforeSha = before; this.transactions = transactions.Select(x => x with { Changes = [..x.Changes] }).ToArray(); AdvancedTicks = advancedTicks; }
     public DevSnapshot Snapshot => DevelopmentFormat.Seal(DevelopmentSession.Copy(State));
 }
+public sealed class DevPreparedPreview
+{
+    internal DevRuntimeState Before { get; }
+    internal DevRuntimeState State { get; }
+    internal DevPreparedState? Strict { get; }
+    public int AdvancedTicks { get; }
+    public DevPreviewState View => DevelopmentSession.Preview(State);
+    public GameScene Scene => ScenePrefab.ValidateAndClone(State.RuntimeScene);
+    internal DevPreparedPreview(DevRuntimeState before, DevRuntimeState state, int ticks, DevPreparedState? strict = null)
+    { Before = before; State = state; AdvancedTicks = ticks; Strict = strict; }
+}
 
 /// <summary>Single-owner, Host-owned complete primitive DTO graph. Runtime compiler/renderer services are external.</summary>
 public sealed class DevelopmentSession
@@ -38,6 +49,43 @@ public sealed class DevelopmentSession
     public string CanonicalState { get { Owner(); return DevelopmentFormat.Canonical(state); } }
     public string StateSha256 => GameFormat.Hash(CanonicalState);
     public string RunMode { get { Owner(); return state.RunMode; } }
+    internal static DevPreviewState Preview(DevRuntimeState value) => new(value.Game.State, value.Game.StateSha256,
+        value.RunMode, value.DataRevision, value.CodeEpoch, value.SimEpoch, value.RenderEpoch, value.BranchId,
+        value.Goal.ActiveCodeSha256, value.Goal.GoalThresholdRaw, value.Visual.ManifestSha256);
+    public DevPreviewState PreviewState() { Owner(); return Preview(state); }
+    public DevPreparedPreview PreparePreviewTicks(int count)
+    {
+        Owner(); if (count is < 1 or > MaximumAdvanceTicks) throw new GameException("DEV_ADVANCE_BOUNDS");
+        if (state.RunMode != "playing") throw new GameException("DEV_RUN_MODE");
+        if (state.Game.State.Phase != "playing") throw new GameException("DEV_GAME_NOT_PLAYING");
+        if (state.PendingData.Length != 0)
+        {
+            var strict = PrepareTicks(count); return new(state, strict.State, strict.AdvancedTicks, strict);
+        }
+        // All shared graph nodes are private and immutable between strict publications. A local GameSession
+        // preserves atomic failure safety without copying/rehashing unrelated visual payloads or old history.
+        var next = state; GameSession? game = null; int ticks = 0;
+        while (ticks < count && next.Game.State.Phase == "playing")
+        {
+            if (next.Game.Pending.Length == 0 && next.Game.State.Tick >= next.Game.InputTape.Frames.Length) break;
+            if (next.CommandJournal.Length >= 16384) throw new GameException("DEV_COMMAND_JOURNAL");
+            game ??= Game(next); var previous = next.Game;
+            if (previous.Pending.Length == 0) game.Queue(previous.InputTape.Frames[checked((int)previous.State.Tick)]);
+            var result = game.Advance(); if (!result.Applied) throw new GameException(result.Code!);
+            var save = QueueNext(game);
+            next = next with { Game = save, CommandJournal = [..next.CommandJournal,
+                new(next.CommandJournal.Length + 1L, "tick", "tick", save.State.Tick,
+                    previous.StateSha256, save.StateSha256, "{}")] };
+            ticks++;
+        }
+        return new(state, next, ticks);
+    }
+    public void CommitPreview(DevPreparedPreview candidate)
+    {
+        Owner(); if (candidate is null || !ReferenceEquals(candidate.Before, state)) throw new GameException("DEV_CANDIDATE_STALE");
+        if (candidate.Strict is not null) { CommitPrepared(candidate.Strict); return; }
+        state = candidate.State;
+    }
     public DevPreparedState PrepareCommand(string action, DevDataTransaction? transaction = null, string? undoTxId = null)
     {
         Owner(); var next = Copy(state); DevDataResult[] transactions = [];

@@ -6,6 +6,7 @@ namespace Engine.DebugConsole;
 internal static partial class NativeWindow
 {
     internal const uint Command = 0x111, Timer = 0x113, Paint = 0x0f, Destroy = 2;
+    internal const uint WorkCompleted = 0x8001;
     internal const uint ButtonClick = 0xf5, ListAdd = 0x180, ListReset = 0x184, ListSetSelection = 0x186, ListGetSelection = 0x188;
     [StructLayout(LayoutKind.Sequential)] internal struct WindowClass
     { internal uint Style; internal nint Procedure; internal int ClassExtra, WindowExtra; internal nint Instance, Icon, Cursor, Background, Menu, ClassName; }
@@ -41,6 +42,8 @@ internal static partial class NativeWindow
     internal static unsafe partial int GetText(nint window, char* text, int maximum);
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     internal static partial nint Send(nint window, uint message, nuint wParam, nint lParam);
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    internal static partial int Post(nint window, uint message, nuint wParam, nint lParam);
     [LibraryImport("user32.dll", EntryPoint = "InvalidateRect")]
     internal static partial int Invalidate(nint window, nint rect, int erase);
     [LibraryImport("user32.dll", EntryPoint = "BeginPaint")]

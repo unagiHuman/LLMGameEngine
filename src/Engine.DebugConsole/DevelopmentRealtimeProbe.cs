@@ -7,7 +7,7 @@ namespace Engine.DebugConsole;
 
 internal sealed record DevelopmentRealtimeReport(string Runtime, long Ticks, double Seconds,
     double TicksPerSecond, int UniquePreviewPaints, double PreviewPaintsPerSecond, long MaximumTickDebt,
-    bool WithinOneBatchOfRealtime, string Scope);
+    bool WithinOneBatchOfRealtime, string Scope, int PreviewReplies, double MeanPreviewReplyBytes, int MaximumPreviewReplyBytes);
 
 /// <summary>Scoped native UI/actual Runner check; performance observations are separate from correctness.</summary>
 internal static class DevelopmentRealtimeProbe
@@ -32,24 +32,45 @@ internal static class DevelopmentRealtimeProbe
         }
         int paintStart=host.UniqueFramePaints;
         host.Click(DevelopmentGameViewHost.PlayId);
-        Until(()=>host.Accepted.Snapshot.State.Game.State.Phase=="goal");
+        Until(()=>host.CurrentGameState.Phase=="goal");
         // Process the final completion before measuring the stopped play clock.
         host.TimerMessage();host.PumpMessages();
         long ticks=host.RealtimeTicks;double seconds=host.RealtimeSeconds;
         int paints=host.UniqueFramePaints-paintStart;
-        Check("fixed-goal112",host.Accepted.Snapshot.State.Game.State is{Tick:112,Phase:"goal"},"No fixed physics tick/input was skipped; existing goal boundary preserved.");
+        Check("fixed-goal112",host.CurrentGameState is{Tick:112,Phase:"goal"},"No fixed physics tick/input was skipped; existing goal boundary preserved.");
         Check("actual-preview",config.Cpu||paints>0,"Counts unique WM_PAINT frame pairs, not monitor presentation FPS.");
         var report=new DevelopmentRealtimeReport(config.Runtime,ticks,seconds,ticks/seconds,paints,paints/seconds,host.MaximumTickDebt,
             seconds<=ticks/64.0+DevelopmentSession.MaximumAdvanceTicks/64.0,
-            "Actual visible Win32 Console + separate Runner; fixed64Hz simulation and unique preview paints measured independently. Physical display FPS and long-session performance unverified.");
+            "Actual visible Win32 Console + separate Runner; play clock stops on accepted goal preview. Full diagnostic acquisition happens outside this playback interval. Unique WM_PAINT counts are not physical display FPS; long-session performance unverified.",
+            controller.Client.PreviewExchanges.Count,controller.Client.PreviewExchanges.Count==0?0:controller.Client.PreviewExchanges.Average(x=>x.ReplyBytes),
+            controller.Client.PreviewExchanges.Count==0?0:controller.Client.PreviewExchanges.Max(x=>x.ReplyBytes));
         File.WriteAllText(Path.Combine(config.Output,"realtime-report.json"),JsonSerializer.Serialize(report,DevelopmentConsoleJson.Default.DevelopmentRealtimeReport)+"\n",DevelopmentFormat.Utf8);
 
+        var goalPreview=host.Preview;host.Click(DevelopmentGameViewHost.CaptureId);
+        Check("goal-full-checkpoint",host.Preview is null&&host.Accepted.Snapshot.State.Game.State is{Tick:112,Phase:"goal"}&&
+            (goalPreview?.Frame is null||host.Accepted.Frame?.Key.ColorSha256==goalPreview.Frame.Key.ColorSha256),"Latest preview is reacquired as a real complete Snapshot/frame, never reconstructed from a display receipt.");
         host.Click(DevelopmentGameViewHost.ResetId);host.Click(DevelopmentGameViewHost.PlayId);
-        Until(()=>host.Accepted.Snapshot.State.Game.State.Tick>=32);
+        Until(()=>host.CurrentGameState.Tick>=32);
+        host.StopAutomaticForProbe();
+        if(controller.Client.Preview is not null)
+        {
+            PreviewControls(controller.Client,Check);
+            foreach(int invalidTicks in new[]{0,-1,DevelopmentSession.MaximumAdvanceTicks+1})
+            {
+                var heldPreview=controller.Client.Preview;bool rejected=false;
+                try{controller.Client.AdvancePlayback(invalidTicks).GetAwaiter().GetResult();}catch(GameException error){rejected=error.Code=="DEV_ADVANCE_BOUNDS";}
+                Check("preview-real-rejection-keeps-runner-"+invalidTicks,rejected&&!controller.Client.Exited&&ReferenceEquals(heldPreview,controller.Client.Preview),"Actual invalid count is rejected; current preview/checkpoint and original Runner remain available.");
+            }
+        }
         host.Click(DevelopmentGameViewHost.PauseId);var paused=host.Accepted;
         Check("pause-batch-boundary",paused.Snapshot.State.RunMode=="paused"&&paused.Snapshot.State.Game.State.Phase=="playing","Pause waits at most the current bounded batch; no concurrent Simulation/GPU owner.");
         var hold=Stopwatch.StartNew();while(hold.ElapsedMilliseconds<120){host.PumpMessages();Thread.Sleep(1);}
         Check("pause-held",host.Accepted.StateSha256==paused.StateSha256,"No automatic catch-up while paused.");
+        if(!config.Cpu)
+        {
+            host.Click(DevelopmentGameViewHost.SelectSphereId);host.Click(DevelopmentGameViewHost.SourceId);
+            Check("selection-current-diagnostics",host.Preview is null&&host.SourceText.Contains("namespace",StringComparison.Ordinal)&&host.Accepted.Frame?.Key.Tick==paused.Snapshot.State.Game.State.Tick,"Selection/source uses current strict ObjectIds and provenance, not old IDs paired with a preview color.");
+        }
         host.Click(DevelopmentGameViewHost.CaptureId);captures.AddRange(host.Captures);
         var saved=DevelopmentFormat.ReadSnapshot(Path.Combine(host.Captures.Last(),"snapshot.json"));
         Check("capture-pair",saved.StateSha256==paused.StateSha256&&(paused.Frame is null||paused.Frame.Key.Tick==saved.State.Game.State.Tick),"Capture uses the accepted whole State/frame boundary.");
@@ -61,5 +82,33 @@ internal static class DevelopmentRealtimeProbe
         }
         var before=host.Accepted;host.Click(DevelopmentGameViewHost.RestartId);var after=host.Accepted;
         Check("restart-latest-batch",before.ProcessId!=after.ProcessId&&DevelopmentFormat.SnapshotJson(before.Snapshot)==DevelopmentFormat.SnapshotJson(after.Snapshot)&&(before.Frame is null||before.Frame.Key.ColorSha256==after.Frame!.Key.ColorSha256),"Real rebuild/new PID restores latest accepted batch, pending input, journal and visual state.");
+        var failed=controller.Rebuild(DevelopmentGoalSource.Create(after.Snapshot.State.Goal.GoalThresholdRaw)+"\n#error expected preview rebuild failure control\n","exact").GetAwaiter().GetResult();
+        Check("failed-rebuild-old-game-held",failed.Status=="failed"&&!controller.Client.Exited&&controller.Client.ProcessId==after.ProcessId&&controller.Client.Accepted.StateSha256==after.StateSha256,"Actual failing build preserves the current complete Snapshot/frame and old process.");
+    }
+    private static void PreviewControls(DevelopmentClient client,Action<string,bool,string> check)
+    {
+        var old=client.Preview!;var game=old.View.Game with{Tick=old.View.Game.Tick+1,InputCursor=old.View.Game.InputCursor+1};
+        var view=old.View with{Game=game,GameStateSha256=GameFormat.Hash(GameFormat.Canonical(game))};
+        int sequence=old.Sequence+1;
+        var frame=old.Frame is null?null:old.Frame with{Key=old.Frame.Key with{RequestSequence=sequence,
+            PreviewFrameSequence=old.Frame.Key.PreviewFrameSequence+1,Tick=game.Tick,GameStateSha256=view.GameStateSha256,
+            PreviewStateSha256=DevelopmentFormat.PreviewHash(view)}};
+        var valid=old with{Sequence=sequence,BeforeGameStateSha256=old.View.GameStateSha256,View=view,Frame=frame,
+            Timings=[new("previewAdvance",0,"synthetic validation control; never executed",1)]};
+        string held=client.Accepted.StateSha256;client.ValidatePreviewControl(valid,sequence,1);
+        check("preview-control-positive",ReferenceEquals(client.Preview,old)&&client.Accepted.StateSha256==held,"Plausible synthetic receipt passes binding validation without publishing state; it is not GPU/Physics execution evidence.");
+        var controls=new List<DevPreviewReply>{valid with{RunId=Guid.NewGuid().ToString("D")},valid with{ProcessId=valid.ProcessId+1},
+            valid with{Sequence=sequence-1},valid with{BuildHash=new string('0',64)},valid with{SourceScopeSha256=new string('0',64)},
+            valid with{BeforeGameStateSha256=new string('0',64)},valid with{View=view with{GameStateSha256=new string('0',64)}},
+            valid with{View=view with{RenderEpoch=view.RenderEpoch+1}}};
+        if(frame is not null)controls.AddRange([valid with{Frame=frame with{Key=frame.Key with{ActiveCodeSha256=new string('0',64)}}},
+            valid with{Frame=frame with{ColorRgbaBase64=Convert.ToBase64String(new byte[frame.Width*frame.Height*4])}},
+            valid with{Frame=frame with{Key=frame.Key with{PreviewFrameSequence=frame.Key.PreviewFrameSequence+1}}}]);
+        int n=0;foreach(var candidate in controls)
+        {
+            bool rejected=false;try{client.ValidatePreviewControl(candidate,sequence,1);}catch(GameException){rejected=true;}
+            check("preview-binding-control-"+(++n),rejected&&ReferenceEquals(client.Preview,old)&&client.Accepted.StateSha256==held,
+                "Synthetic stale/mixed/hash-invalid receipt rejected without changing preview or full checkpoint.");
+        }
     }
 }

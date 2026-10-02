@@ -106,3 +106,25 @@ CoreCLRの初回再生では返信約2.9MB、全要求約94〜156ms、Serverの�
 初回`realtime-20261002-batch-v1`は専用CPUスクリプトのCoreCLR Hot Reload環境変数不足で停止した。既存Consoleと同じ`DOTNET_MODIFIABLE_ASSEMBLIES=debug`を子プロセスへ設定し、別runのv2で確認した。失敗結果は保持した。実行は基点HEAD `903d629`上の変更を含む作業ツリーBuildで、各SourceScope hash/実Buildをrunに記録した。通常の主要経路確認であり、fresh clone/hosted CI/全旧回帰/正式保存点の受入は今回実行していない。
 
 再現は `pwsh -NoProfile -File eng/verify-realtime.ps1 -Gpu -SdkV2`。次のCLI `project open`では今回のConsole再生方式を使用する。
+
+## 2026-10-03：通常プレビューの転送・検証量を削減
+
+ユーザー依頼「次よろしく」により、通常再生専用の`previewAdvance`と`DevPreviewReply`を追加した。GameStateとColor、識別子・hash・timingだけを返し、Visual payload、入力Tape/journal、Depth/ObjectId、Source/provenance、全native観測の返信を操作時へ移した。Rendererは検証済みのMesh/MaterialをVisual manifest/RenderEpochごとに保持する。単一RunnerによるSimulation/GPU所有を維持し、描画スレッドを増やさずに行った。Consoleは返信完了通知でUIを更新し、BGRA変換を画像受理時の1回へまとめた。詳細は[軽量プレビューの契約・復元上の注意](../spec/development-preview.md)。
+
+Pause・Capture・編集・Reload・オブジェクト選択/Sourceは最新の完全Snapshot/frameへ同期してから実行する。Previewは別hash domainとframe counterで保持し、完全Checkpointとして復元しない。Renderer内部のDepth/ObjectId/shadow readbackは既存経路のまま。新規SDK v2 glueを更新し、非対応の既存glueは従来advanceへ戻る。
+
+[主要経路run](../artifacts/development-console/preview-20261003-v1/report.json)は成功。新CPUの全Snapshot・履歴一致、Data fallback、goal/入力終端、範囲・拒否・候補独立性が両Runtime各36項目、共有経路の従来advanceも各30項目成功した。実GPUはSample CoreCLR/NativeAOTとSDK v2 CoreCLRの各23項目で、実Win32再生、完全取得、Pause/Capture/Source・選択、Texture交換、実再起動の全状態保持、意図的なcompile失敗で旧ゲーム保持を確認した。不正返信11種と正常対照は純粋なbinding検証で、実Physics/GPU実行の証拠とは分ける。
+
+|条件|112 Tickの実時間|Simulation TPS|新フレームのWM_PAINT/秒|遅延最大Tick|平均Preview返信bytes|
+|---|---:|---:|---:|---:|---:|
+|Sample CoreCLR|1.8028秒|62.13|30.51|5|353,067|
+|Sample NativeAOT|1.7834秒|62.80|31.40|3|353,069|
+|SDK v2 CoreCLR|1.7852秒|62.74|30.25|5|353,068|
+
+返信は前回の約2.9MBから約0.35MBへ減った。描画回数は前回の約8〜10回/秒から約30〜31回/秒へ改善したが、60FPSは未達。今回の計時はgoalのPreview受理までで、完全診断取得は区間外。前回の最終完全返信までの計時とは条件差がある。同じ112 Tick入力の短時間観測であり、持続64 TPS・モニターのPresent FPS・長時間性能を認証しない。
+
+限定レビューで、内部Clientへ負のTick数を渡すと拒否返信を通信異常扱いしてRunnerを止める端の挙動を見つけた。拒否の進行数0と保持状態を独立に検証するよう修正し、[別runのCoreCLR実GPU](../artifacts/development-console/preview-20261003-bounds/gpu-sample-coreclr/report.json)で0/-1/17の実拒否と旧Runner保持を含む25項目が成功した。Backend/Renderer/SDK templateは追加修正していない。この最後のClient境界修正をNativeAOT/SDK v2で再実行したとは扱わない。追加runの同じ計測は1.8114秒・61.83 TPS・30.92 WM_PAINT/秒・最大遅延6 Tick・平均353,064 bytesで、初回を置き換えず併記する。
+
+実行は基点HEAD `19eb509`上の変更を含む作業ツリーBuild。CPU SourceScopeは`a6151a083daa8c3f18b2a2626bcaad81bdc28359e8d2b504b734bc1e61c8bd34`、各ゲームの実Build/Sourceと通信原本をrunへ保存した。通常の主要経路確認であり、fresh clone/hosted CI/全旧回帰/正式保存点受入は追加していない。
+
+再現は `pwsh -NoProfile -File eng/verify-preview.ps1 -Gpu -SdkV2`。次にCLIでゲームを開いた際はこの軽量再生を使用する。残る性能候補はColor専用readback、JSON/Base64転送・コピー削減、共有画像バッファ/Texture。完全取得前のRunner終了では最新Previewから全履歴・pendingを復元できない点も維持する。これらの追加実装・測定を今回の完了条件へ際限なく追加しない。

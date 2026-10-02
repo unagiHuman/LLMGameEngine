@@ -3,7 +3,8 @@
 param(
     [string]$OutputDirectory = ('artifacts/development-console/realtime-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')),
     [switch]$Gpu,
-    [switch]$SdkV2
+    [switch]$SdkV2,
+    [switch]$Preview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,7 +68,7 @@ function Get-RealtimeSourceScope {
         $taskDirectory = Join-Path $taskRoot $taskName
         if (Test-Path -LiteralPath $taskDirectory) {
             foreach ($taskFile in Get-ChildItem -LiteralPath $taskDirectory -File -Recurse) {
-                if ([IO.Path]::GetRelativePath($taskRoot, $taskFile.FullName) -notmatch '(^|[\/])(bin|obj|\.git|\.cache|artifacts)([\/]|$)') { $taskFiles.Add($taskFile.FullName) }
+                if ([IO.Path]::GetRelativePath($taskRoot, $taskFile.FullName) -notmatch '(^|[\\/])(bin|obj|\.git|\.cache|artifacts)([\\/]|$)') { $taskFiles.Add($taskFile.FullName) }
             }
         }
     }
@@ -101,7 +102,7 @@ try {
     $taskHead = @(& git -c ('safe.directory=' + $taskRoot.Replace('\', '/')) -C $taskRoot rev-parse --verify HEAD 2>$null)
     if ($LASTEXITCODE -ne 0 -or $taskHead.Count -ne 1 -or $taskHead[0] -notmatch '^[0-9a-f]{40}$') { throw 'An actual Git source revision is required.' }
     $taskRevision = $taskHead[0].Trim(); $taskScopeHash = Get-RealtimeSourceScope
-    Write-RealtimeJson (Join-Path $taskOutput 'selection.json') @{ sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; input = $taskInput; inputSha256 = Get-RealtimeHash $taskInput; shaders = (Join-Path $taskShaders 'a'); developmentShaders = (Join-Path $taskDevelopmentShaders 'a'); gpuRequested = [bool]$Gpu; sdkV2Requested = [bool]$SdkV2 }
+    Write-RealtimeJson (Join-Path $taskOutput 'selection.json') @{ sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; input = $taskInput; inputSha256 = Get-RealtimeHash $taskInput; shaders = (Join-Path $taskShaders 'a'); developmentShaders = (Join-Path $taskDevelopmentShaders 'a'); gpuRequested = [bool]$Gpu; sdkV2Requested = [bool]$SdkV2; previewRequested = [bool]$Preview }
     $null = Invoke-Realtime 'locked-windows-sdk' $taskDotnet @('restore', (Join-Path $PSScriptRoot 'WindowsSdk/WindowsSdk.csproj'), '--locked-mode')
     $taskSampleProject = Join-Path $taskRoot 'src/Samples.GravityGate/Samples.GravityGate.csproj'
     $taskConsoleProject = Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
@@ -112,13 +113,17 @@ try {
             $null = Invoke-Realtime ($taskBuild.name + '-' + $taskMode + '-locked-restore') $taskDotnet @('restore', $taskBuild.project, '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--locked-mode')
             $null = Invoke-Realtime ($taskBuild.name + '-' + $taskMode + '-build') $taskDotnet @($(if ($taskNative) { 'publish' } else { 'build' }), $taskBuild.project, '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '-o', $taskProducts)
         }
-        $taskCpuOutput = Join-Path $taskOutput ('cpu-' + $taskMode)
-        $taskExecutable = $(if ($taskNative) { Join-Path $taskOutput 'sample-native/Samples.GravityGate.exe' } else { $taskDotnet })
-        $taskArguments = @('--development-advance-suite', '--input', $taskInput, '--shaders', (Join-Path $taskShaders 'a'), '--development-shaders', (Join-Path $taskDevelopmentShaders 'a'), '--source-revision', $taskRevision, '--source-scope-sha', $taskScopeHash, '--output', $taskCpuOutput)
-        if (-not $taskNative) { $taskArguments = @((Join-Path $taskOutput 'sample-coreclr/Samples.GravityGate.dll')) + $taskArguments }
-        $taskPid = Invoke-Realtime ('cpu-' + $taskMode + '-advance-suite') $taskExecutable $taskArguments -ModifiableAssemblies:(-not $taskNative)
-        $taskReport = Confirm-RealtimeReport ('cpu-' + $taskMode + '-main-paths') (Join-Path $taskCpuOutput 'report.json') $taskPid $taskRuntime
-        $taskCases.Add([ordered]@{ name = ('cpu-' + $taskMode); runtime = $taskRuntime; gpu = $false; report = (Join-Path $taskCpuOutput 'report.json'); checks = @($taskReport.checks).Count })
+        $taskSuites = @(@{ name = ('cpu-' + $taskMode); action = '--development-advance-suite' })
+        if ($Preview) { $taskSuites += @{ name = ('cpu-preview-' + $taskMode); action = '--development-preview-suite' } }
+        foreach ($taskSuite in $taskSuites) {
+            $taskCpuOutput = Join-Path $taskOutput $taskSuite.name
+            $taskExecutable = $(if ($taskNative) { Join-Path $taskOutput 'sample-native/Samples.GravityGate.exe' } else { $taskDotnet })
+            $taskArguments = @($taskSuite.action, '--input', $taskInput, '--shaders', (Join-Path $taskShaders 'a'), '--development-shaders', (Join-Path $taskDevelopmentShaders 'a'), '--source-revision', $taskRevision, '--source-scope-sha', $taskScopeHash, '--output', $taskCpuOutput)
+            if (-not $taskNative) { $taskArguments = @((Join-Path $taskOutput 'sample-coreclr/Samples.GravityGate.dll')) + $taskArguments }
+            $taskPid = Invoke-Realtime ($taskSuite.name + '-suite') $taskExecutable $taskArguments -ModifiableAssemblies:(-not $taskNative)
+            $taskReport = Confirm-RealtimeReport ($taskSuite.name + '-main-paths') (Join-Path $taskCpuOutput 'report.json') $taskPid $taskRuntime
+            $taskCases.Add([ordered]@{ name = $taskSuite.name; runtime = $taskRuntime; gpu = $false; suite = $taskSuite.action; report = (Join-Path $taskCpuOutput 'report.json'); checks = @($taskReport.checks).Count })
+        }
     }
     if ($Gpu) {
         $taskGames = [Collections.Generic.List[object]]::new(); $taskGames.Add(@{ name = 'sample'; project = $taskSampleProject; runtimes = @('CoreCLR', 'NativeAOT') })
@@ -149,7 +154,7 @@ try {
     $taskStatus = 'passed'
 } catch { $taskFailure = $_.Exception.Message }
 finally {
-    Write-RealtimeJson (Join-Path $taskOutput 'report.json') @{ schemaVersion = 1; task = 'development-console-realtime-main-paths'; status = $taskStatus; generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; gpuRequested = [bool]$Gpu; gpuStatus = $(if ($Gpu -and $taskStatus -ceq 'passed') { 'passed' } else { 'unverified' }); cases = $taskCases.ToArray(); checks = $taskChecks.ToArray(); failure = $taskFailure; unverified = @('Other OS/CPU/GPU and physical input.', 'Human usability, full legacy regression and formal save-point acceptance.', '60 display FPS is not certified by fixed simulation Tick frequency; see distinct realtime measurements.') }
+    Write-RealtimeJson (Join-Path $taskOutput 'report.json') @{ schemaVersion = 1; task = $(if ($Preview) { 'development-console-lightweight-preview-main-paths' } else { 'development-console-realtime-main-paths' }); status = $taskStatus; generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; previewRequested = [bool]$Preview; gpuRequested = [bool]$Gpu; gpuStatus = $(if ($Gpu -and $taskStatus -ceq 'passed') { 'passed' } else { 'unverified' }); cases = $taskCases.ToArray(); checks = $taskChecks.ToArray(); failure = $taskFailure; unverified = @('Other OS/CPU/GPU and physical input.', 'Human usability, full legacy regression and formal save-point acceptance.', '60 display FPS is not certified by fixed simulation Tick frequency; see distinct realtime measurements.') }
     Pop-Location
 }
 if ($taskStatus -cne 'passed') { throw $taskFailure }

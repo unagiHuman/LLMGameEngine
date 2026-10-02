@@ -10,6 +10,9 @@ internal sealed record DevelopmentConfiguration(string Root, string Dotnet, stri
     string Input, string Shaders, string DevelopmentShaders, string Output, string SourceRevision, bool Cpu);
 internal sealed record DevelopmentExchange(int Sequence, string Action, long Started, long Completed, long Frequency,
     string RequestFile, string ReplyFile, string Status, string BeforeStateSha256, string AfterStateSha256);
+internal sealed record DevelopmentPreviewExchange(int Sequence, long Started, long Completed, long Frequency,
+    string RequestFile, string ReplyFile, string Status, string BeforeGameStateSha256, string AfterGameStateSha256,
+    int AdvancedTicks, int ReplyBytes, string Scope);
 internal sealed record DevelopmentLaunch(int ProcessId,string RunId,int RunnerGeneration,string Launcher,string LauncherSha256,string Runner,string BuildHash,string SourceScopeSha256,string GoalCompiledSourceSha256,string? SnapshotPath,string RestoreMode);
 internal sealed record DevelopmentProcessObservation(int ProcessId,long Started,long Completed,long Frequency,bool Exited,int? ExitCode,string? StateSha256,string Operation);
 
@@ -31,6 +34,9 @@ internal sealed class DevelopmentClient : IDisposable
     internal int ProcessId => child.Id;
     internal bool Exited => child.HasExited;
     internal DevReply Accepted { get; private set; } = null!;
+    internal DevPreviewReply? Preview { get; private set; }
+    internal List<DevelopmentPreviewExchange> PreviewExchanges { get; } = [];
+    internal DevPreviewState CurrentView => Preview?.View ?? ViewOf(Accepted);
     internal List<DevelopmentExchange> Exchanges { get; } = [];
     internal string RunnerOutput { get; }
     private DevelopmentClient(DevelopmentConfiguration config, string runner, string scopeHash, string goalHash, int generation,
@@ -70,20 +76,107 @@ internal sealed class DevelopmentClient : IDisposable
         if (Interlocked.CompareExchange(ref inFlight, 1, 0) != 0) throw new GameException("DEV_CONSOLE_BUSY");
         try
         {
-            int next = checked(++sequence); var request = new DevRequest(1, next, RunId, Generation, action, transaction, undo, method, asset, ticks);
-            string json = JsonSerializer.Serialize(request, DevelopmentJson.Default.DevRequest);
-            byte[] bytes = DevelopmentFormat.Utf8.GetBytes(json + "\n"); if (bytes.Length > DevelopmentFormat.MaximumBytes) throw new GameException("DEV_CONSOLE_REQUEST_SIZE");
-            string requestName = "request-" + next.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json";
-            File.WriteAllBytes(Path.Combine(output, requestName), bytes); string before = Accepted.StateSha256; long started = Stopwatch.GetTimestamp();
-            await child.StandardInput.BaseStream.WriteAsync(bytes); await child.StandardInput.BaseStream.FlushAsync();
-            var reply = await Read(next, false); long completed = Stopwatch.GetTimestamp();
-            Exchanges.Add(new(next, action, started, completed, Stopwatch.Frequency, requestName, "reply-" + next.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json", reply.Status, before, reply.StateSha256));
-            File.WriteAllText(Path.Combine(output, "exchanges.json"), JsonSerializer.Serialize(Exchanges.ToArray(), DevelopmentConsoleJson.Default.DevelopmentExchangeArray) + "\n", DevelopmentFormat.Utf8);
-            Accepted = reply; return reply;
+            // A preview is a display receipt, not a complete checkpoint. Refresh before strict operations.
+            if (Preview is not null && action != "snapshot") await RequestFull("snapshot");
+            return await RequestFull(action, transaction, undo, method, asset, ticks);
         }
         catch { disconnected = true; Kill(); throw; }
         finally { Volatile.Write(ref inFlight, 0); }
     }
+    internal Task<DevReply> Synchronize() => Request("snapshot");
+    internal static DevPreviewState ViewOf(DevReply reply)
+    {
+        var s=reply.Snapshot.State;
+        return new(s.Game.State,s.Game.StateSha256,s.RunMode,s.DataRevision,s.CodeEpoch,s.SimEpoch,s.RenderEpoch,
+            s.BranchId,s.Goal.ActiveCodeSha256,s.Goal.GoalThresholdRaw,s.Visual.ManifestSha256);
+    }
+    private async Task<(int Sequence,string File,long Started)> WriteRequest(string action,string prefix,
+        DevDataTransaction? transaction=null,string? undo=null,DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
+    {
+        int next=checked(++sequence);var request=new DevRequest(1,next,RunId,Generation,action,transaction,undo,method,asset,ticks);
+        byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(request,DevelopmentJson.Default.DevRequest);
+        if(bytes.Length>=DevelopmentFormat.MaximumBytes)throw new GameException("DEV_CONSOLE_REQUEST_SIZE");
+        string file=prefix+next.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
+        File.WriteAllBytes(Path.Combine(output,file),[..bytes,(byte)'\n']);long started=Stopwatch.GetTimestamp();
+        await child.StandardInput.BaseStream.WriteAsync(bytes);await child.StandardInput.BaseStream.WriteAsync(new byte[]{(byte)'\n'});await child.StandardInput.BaseStream.FlushAsync();
+        return(next,file,started);
+    }
+    private async Task<DevReply> RequestFull(string action,DevDataTransaction? transaction=null,string? undo=null,
+        DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
+    {
+        var previousPreview=Preview;string before=Accepted.StateSha256;
+        var request=await WriteRequest(action,"request-",transaction,undo,method,asset,ticks);
+        var reply=await Read(request.Sequence,false);long completed=Stopwatch.GetTimestamp();
+        if(previousPreview is not null&&action=="snapshot"&&reply.Status=="ok")
+        {
+            if(ViewOf(reply)!=previousPreview.View||previousPreview.Frame is{} frame&&reply.Frame?.Key.ColorSha256!=frame.Key.ColorSha256)
+                throw new GameException("DEV_CONSOLE_PREVIEW_CHECKPOINT");
+        }
+        Exchanges.Add(new(request.Sequence,action,request.Started,completed,Stopwatch.Frequency,request.File,
+            "reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json",reply.Status,before,reply.StateSha256));
+        File.WriteAllText(Path.Combine(output,"exchanges.json"),JsonSerializer.Serialize(Exchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentExchangeArray)+"\n",DevelopmentFormat.Utf8);
+        Accepted=reply;Preview=null;return reply;
+    }
+    internal async Task AdvancePlayback(int ticks)
+    {
+        if(Accepted.Capabilities.LightweightPreview!=true)
+        {var full=await Request("advance",ticks:ticks);if(full.Status!="ok")throw new GameException(full.Code??"DEV_ADVANCE_FAILED");return;}
+        if(disconnected||child.HasExited)throw new GameException("DEV_CONSOLE_DISCONNECTED");
+        if(Interlocked.CompareExchange(ref inFlight,1,0)!=0)throw new GameException("DEV_CONSOLE_BUSY");
+        string? rejected=null;
+        try
+        {
+            var request=await WriteRequest("previewAdvance","preview-request-",ticks:ticks);
+            string file="preview-reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
+            byte[] bytes=await ReadLine(replies,Path.Combine(output,file+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));
+            File.WriteAllBytes(Path.Combine(output,file),[..bytes,(byte)'\n']);
+            var reply=DevelopmentFormat.Parse(bytes,DevelopmentJson.Default.DevPreviewReply);
+            ValidatePreview(reply,request.Sequence,ticks);long completed=Stopwatch.GetTimestamp();
+            PreviewExchanges.Add(new(request.Sequence,request.Started,completed,Stopwatch.Frequency,request.File,file,reply.Status,
+                reply.BeforeGameStateSha256,reply.View.GameStateSha256,reply.Timings.Single().ActualAdvancedTicks??0,bytes.Length,
+                "preview GameState/color receipt; no complete Snapshot or restoration checkpoint"));
+            File.WriteAllText(Path.Combine(output,"preview-exchanges.json"),JsonSerializer.Serialize(PreviewExchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentPreviewExchangeArray)+"\n",DevelopmentFormat.Utf8);
+            if(reply.Status!="ok")rejected=reply.Code??"DEV_PREVIEW_FAILED";
+            else{Preview=reply;if(reply.Frame is{} acceptedFrame)lastPreviewFrame=acceptedFrame.Key.PreviewFrameSequence;}
+        }
+        catch{disconnected=true;Kill();throw;}
+        finally{Volatile.Write(ref inFlight,0);}
+        if(rejected is not null)throw new GameException(rejected);
+    }
+    internal void ValidatePreviewControl(DevPreviewReply reply,int expected,int ticks)=>ValidatePreview(reply,expected,ticks);
+    private void ValidatePreview(DevPreviewReply reply,int expected,int requestedTicks)
+    {
+        var before=CurrentView;var view=reply.View;
+        if(reply.SchemaVersion!=1||reply.Sequence!=expected||reply.RunId!=RunId||reply.RunnerGeneration!=Generation||reply.ProcessId!=child.Id||
+            reply.BuildHash!=buildHash||reply.SourceRevision!=expectedRevision||reply.SourceScopeSha256!=sourceHash||
+            reply.Status is not("ok" or "rejected")||reply.BeforeGameStateSha256!=before.GameStateSha256)
+            throw new GameException("DEV_CONSOLE_PREVIEW_BINDING");
+        if(view is null||view.Game is null||view.GameStateSha256!=GameFormat.Hash(GameFormat.Canonical(view.Game))||
+            view.Game.GameId!=before.Game.GameId||view.Game.LogicId!=before.Game.LogicId||view.Game.PhysicsContract!=before.Game.PhysicsContract||
+            view.Game.InputTapeSha256!=before.Game.InputTapeSha256||view.Game.BindingSha256!=before.Game.BindingSha256||
+            view.CodeEpoch!=before.CodeEpoch||view.SimEpoch!=before.SimEpoch||view.RenderEpoch!=before.RenderEpoch||view.BranchId!=before.BranchId||
+            view.ActiveCodeSha256!=before.ActiveCodeSha256||view.GoalThresholdRaw!=before.GoalThresholdRaw||view.VisualManifestSha256!=before.VisualManifestSha256||
+            view.DataRevision<before.DataRevision||view.DataRevision>10000||view.RunMode!=before.RunMode||view.Game.InputCursor!=view.Game.Tick||view.Game.Tick is<0 or>4096||
+            view.Game.Phase is not("playing" or "goal"))throw new GameException("DEV_CONSOLE_PREVIEW_STATE");
+        if(reply.Timings is not{Length:1}||reply.Timings[0].Operation!="previewAdvance"||reply.Timings[0].ActualAdvancedTicks is not{} count||
+            count<0||reply.Status=="ok"&&(requestedTicks is<1 or>DevelopmentSession.MaximumAdvanceTicks||count>requestedTicks)||
+            view.Game.Tick-before.Game.Tick!=count||reply.Status=="rejected"&&(count!=0||view!=before))
+            throw new GameException("DEV_CONSOLE_PREVIEW_FRONTIER");
+        if(count>0&&before.Game.Phase!="playing"||count==0&&reply.Status=="ok"&&before.Game.Tick<Accepted.Snapshot.State.Game.InputTape.Frames.Length)
+            throw new GameException("DEV_CONSOLE_PREVIEW_PROGRESS");
+        if(cpu){if(reply.Frame is not null)throw new GameException("DEV_CONSOLE_CPU_PREVIEW");return;}
+        if(reply.Status=="rejected")
+        {
+            if(JsonSerializer.Serialize(reply.Frame,DevelopmentJson.Default.DevPreviewFrame)!=JsonSerializer.Serialize(Preview?.Frame,DevelopmentJson.Default.DevPreviewFrame))
+                throw new GameException("DEV_CONSOLE_PREVIEW_REJECTED_FRAME");
+            return;
+        }
+        var frame=reply.Frame??throw new GameException("DEV_CONSOLE_PREVIEW_FRAME");
+        DevelopmentServer.ValidatePreviewFrame(frame,new(RunId,Generation,child.Id,expected,frame.Key.PreviewFrameSequence,buildHash,sourceHash),view);
+        long prior=Preview?.Frame?.Key.PreviewFrameSequence??lastPreviewFrame;
+        if(frame.Key.PreviewFrameSequence!=prior+1)throw new GameException("DEV_CONSOLE_PREVIEW_SEQUENCE");
+    }
+    private long lastPreviewFrame;
     private async Task<DevReply> Read(int expected, bool ready)
     {
         byte[] bytes = await ReadLine(replies,Path.Combine(output,"reply-"+expected.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));

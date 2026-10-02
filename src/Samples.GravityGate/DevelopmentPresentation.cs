@@ -10,7 +10,7 @@ using Engine.Rendering.Vulkan;
 namespace Samples.GravityGate;
 
 /// <summary>Opt-in sample glue. Full fixed-point DTOs are read only; presentation floats never return to gameplay.</summary>
-public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider
+public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevPreviewProvider
 {
     private readonly GravityGateModule _module;
     private readonly ForwardShaderPaths _paths;
@@ -19,6 +19,10 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider
     private readonly string _compiledModuleSourceSha256,_contentManifestSha256;
     private ForwardRenderer? _renderer;
     private DevFrameBundle? _lastFrame;
+    private string? _cachedVisualHash;
+    private long _cachedRenderEpoch;
+    private ForwardMesh[]? _cachedMeshes;
+    private ForwardMaterial[]? _cachedMaterials;
     private bool _disposed;
     public DevVisualContract InitialVisual{get;}
     public ForwardNativeResources? Resources=>_renderer?.Resources();
@@ -52,7 +56,7 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider
         if(_renderer is null||_lastFrame is null||_lastFrame.Key.FullStateSha256!=before.StateSha256)throw new GameException("DEV_ASSET_FRAME_NOT_READY");
         var input=Extract(context,prepared);byte[] bytes=Convert.FromBase64String(candidate.PayloadBase64);var native=_renderer.TryReload(new(candidate.Kind,candidate.StableId,candidate.EncodingVersion,candidate.SourceSha256,candidate.CookedSha256,bytes,candidate.ExpectedRenderEpoch),input);
         string observation=JsonSerializer.Serialize(native.Observation,ForwardReloadJson.Default.ForwardReloadObservation);string exchangeObservation=JsonSerializer.Serialize(native.Observation with{ShadowDepthFloat32LittleEndianBase64=null},ForwardReloadJson.Default.ForwardReloadObservation);
-        if(!native.Observation.Accepted)return new(new(false,native.Observation.Code,candidate.TxId,before.State.Visual,before.State.RenderEpoch,exchangeObservation),CopyFrame(_lastFrame));
+        if(!native.Observation.Accepted){CacheVisual(before.State.Visual,before.State.RenderEpoch);return new(new(false,native.Observation.Code,candidate.TxId,before.State.Visual,before.State.RenderEpoch,exchangeObservation),CopyFrame(_lastFrame));}
         if(native.Capture is null)throw new GameException("DEV_ASSET_CAPTURE_MISSING");var bundle=Bundle(context,prepared,native.Capture,observation);_lastFrame=bundle;return new(new(true,null,candidate.TxId,prepared.State.Visual,prepared.State.RenderEpoch,exchangeObservation),CopyFrame(bundle));
     }
     public DevFrameBundle Capture(DevCaptureContext context,DevSnapshot snapshot)
@@ -64,10 +68,38 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider
     private ForwardFrameInput Extract(DevCaptureContext context,DevSnapshot snapshot)
     {
         if(context is null||context.Build is null||context.Source is null||context.ProcessId!=Environment.ProcessId||context.Build.ProcessId!=Environment.ProcessId||context.RunnerGeneration<=0||context.RequestSequence<0||context.FrameSequence<=0||!GameFormat.IsHash(context.Build.BuildHash))throw new GameException("DEV_CAPTURE_CONTEXT");
-        var state=snapshot.State.Game.State;var scene=snapshot.State.RuntimeScene;var assets=snapshot.State.Visual.Assets;ForwardMesh[] meshes=new[]{"game-sphere","game-cube","game-ground"}.Select(id=>{var asset=assets.Single(a=>a.Kind=="mesh"&&a.StableId==id);return ForwardReloadPayload.DecodeMesh(id,Convert.FromBase64String(asset.PayloadBase64),asset.SourceSha256);}).ToArray();ForwardMaterial[] materials=_baseMaterials.Select(material=>{var asset=assets.Single(a=>a.Kind=="texture"&&a.StableId==material.Id);return material with{BaseColorSrgbRgba=Convert.FromBase64String(asset.PayloadBase64),AssetSha256=asset.CookedSha256,ImportTextureSha256=asset.CookedSha256};}).ToArray();
-        var p=state.Body.Position;float radius=Float(state.Body.RadiusRaw);float goal=Float(GameFormat.Raw(snapshot.State.Goal.GoalThresholdRaw));var instances=new List<ForwardInstance>{new(1,0,0,Matrix4x4.CreateScale(radius)*Matrix4x4.CreateTranslation(Float(p.XRaw),Float(p.YRaw),Float(p.ZRaw)),true,GravityGateModule.SphereId),new(2,2,1,Matrix4x4.CreateScale(2,1,1),false,"65000000-0000-4000-8000-000000000005"),new(4,1,3,Matrix4x4.CreateScale(.2f,.05f,1)*Matrix4x4.CreateTranslation(goal+.3f,.026f,0),false,"65000000-0000-4000-8000-000000000006")};
+        CacheVisual(snapshot.State.Visual,snapshot.State.RenderEpoch);var state=snapshot.State.Game.State;
+        string canonical=DevelopmentFormat.Canonical(snapshot.State);var binding=new ForwardBinding(context.RunId,context.Build.BuildHash,canonical,snapshot.StateSha256,snapshot.State.Visual.ManifestSha256,checked((int)state.Tick),checked((uint)snapshot.State.SimEpoch),checked((uint)snapshot.State.RenderEpoch));
+        return Input(state,snapshot.State.RuntimeScene,snapshot.State.Goal.GoalThresholdRaw,binding);
+    }
+    private void CacheVisual(DevVisualContract visual,long renderEpoch)
+    {
+        if(_cachedVisualHash==visual.ManifestSha256&&_cachedRenderEpoch==renderEpoch)return;
+        var assets=visual.Assets;
+        var meshes=new[]{"game-sphere","game-cube","game-ground"}.Select(id=>{var asset=assets.Single(a=>a.Kind=="mesh"&&a.StableId==id);return ForwardReloadPayload.DecodeMesh(id,Convert.FromBase64String(asset.PayloadBase64),asset.SourceSha256);}).ToArray();
+        var materials=_baseMaterials.Select(material=>{var asset=assets.Single(a=>a.Kind=="texture"&&a.StableId==material.Id);return material with{BaseColorSrgbRgba=Convert.FromBase64String(asset.PayloadBase64),AssetSha256=asset.CookedSha256,ImportTextureSha256=asset.CookedSha256};}).ToArray();
+        _cachedMeshes=meshes;_cachedMaterials=materials;_cachedVisualHash=visual.ManifestSha256;_cachedRenderEpoch=renderEpoch;
+    }
+    public DevPreviewFrame CapturePreview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene)
+    {
+        ObjectDisposedException.ThrowIf(_disposed,this);
+        if(context is null||view is null||scene is null||context.ProcessId!=Environment.ProcessId||context.RunnerGeneration<=0||context.RequestSequence<=0||context.PreviewFrameSequence<=0||!GameFormat.IsHash(context.BuildHash)||!GameFormat.IsHash(context.SourceScopeSha256))throw new GameException("DEV_PREVIEW_CONTEXT");
+        if(_renderer is null||_cachedMeshes is null||_cachedMaterials is null||_cachedVisualHash!=view.VisualManifestSha256||_cachedRenderEpoch!=view.RenderEpoch)throw new GameException("DEV_PREVIEW_STATIC_CACHE");
+        if(scene.SceneSha256!=view.Game.SceneSha256||scene.AssetManifestSha256!=_contentManifestSha256||view.Game.AssetManifestSha256!=_contentManifestSha256||view.GameStateSha256!=GameFormat.Hash(GameFormat.Canonical(view.Game)))throw new GameException("DEV_PREVIEW_STATE");
+        string canonical="p6-preview-state-v1\n"+DevelopmentFormat.PreviewCanonical(view),hash=DevelopmentFormat.PreviewHash(view);
+        var binding=new ForwardBinding(context.RunId,context.BuildHash,canonical,hash,view.VisualManifestSha256,checked((int)view.Game.Tick),checked((uint)view.SimEpoch),checked((uint)view.RenderEpoch));
+        var capture=_renderer.CaptureDevelopment(Input(view.Game,scene,view.GoalThresholdRaw,binding));
+        if(capture.Binding.CanonicalState!=canonical||capture.Binding.StateSha256!=hash||capture.Binding.AssetHash!=view.VisualManifestSha256||capture.Binding.Tick!=view.Game.Tick||capture.Binding.SimEpoch!=view.SimEpoch||capture.Binding.RenderEpoch!=view.RenderEpoch)throw new GameException("DEV_PREVIEW_NATIVE_BINDING");
+        var key=new DevPreviewKey(context.RunId,context.RunnerGeneration,context.ProcessId,context.RequestSequence,context.PreviewFrameSequence,view.Game.Tick,hash,view.GameStateSha256,context.BuildHash,context.SourceScopeSha256,view.ActiveCodeSha256,view.CodeEpoch,view.SimEpoch,view.RenderEpoch,view.VisualManifestSha256,GameFormat.Hash(capture.ColorRgba));
+        // Renderer-private readback currently still includes auxiliary planes. Only color and timings leave
+        // this adapter; no full Snapshot/provenance/source-file scan is performed for normal preview.
+        return new(key,capture.Width,capture.Height,Convert.ToBase64String(capture.ColorRgba),capture.PassTimings.Select(p=>new DevFramePass(p.PassId,p.CpuRecordMilliseconds,p.GpuMilliseconds,p.GpuUnavailableReason)).ToArray());
+    }
+    private ForwardFrameInput Input(GameState state,GameScene scene,string goalRaw,ForwardBinding binding)
+    {
+        var p=state.Body.Position;float radius=Float(state.Body.RadiusRaw);float goal=Float(GameFormat.Raw(goalRaw));var instances=new List<ForwardInstance>{new(1,0,0,Matrix4x4.CreateScale(radius)*Matrix4x4.CreateTranslation(Float(p.XRaw),Float(p.YRaw),Float(p.ZRaw)),true,GravityGateModule.SphereId),new(2,2,1,Matrix4x4.CreateScale(2,1,1),false,"65000000-0000-4000-8000-000000000005"),new(4,1,3,Matrix4x4.CreateScale(.2f,.05f,1)*Matrix4x4.CreateTranslation(goal+.3f,.026f,0),false,"65000000-0000-4000-8000-000000000006")};
         foreach(var box in scene.Boxes)if(box.Enabled&&!state.GateOpen)instances.Add(new(3,1,2,Matrix4x4.CreateScale(Float(box.Half.XRaw),Float(box.Half.YRaw),Float(box.Half.ZRaw))*Matrix4x4.CreateTranslation(Float(box.Center.XRaw),Float(box.Center.YRaw),Float(box.Center.ZRaw)),true,box.Id));
-        UiQuad[] ui=state.Phase is "title" or "paused" or "options"?[new(.02f,.02f,.3f,.04f,new(.08f,.12f,.2f,1))]:state.Phase=="goal"?[new(.02f,.02f,.3f,.04f,new(.05f,.8f,.12f,1))]:[];string canonical=DevelopmentFormat.Canonical(snapshot.State);var binding=new ForwardBinding(context.RunId,context.Build.BuildHash,canonical,snapshot.StateSha256,snapshot.State.Visual.ManifestSha256,checked((int)state.Tick),checked((uint)snapshot.State.SimEpoch),checked((uint)snapshot.State.RenderEpoch));return new(binding,new(meshes,materials,instances.ToArray(),ForwardCamera.Game),state.Settings.QualityProfile,true,true,ui);
+        UiQuad[] ui=state.Phase is "title" or "paused" or "options"?[new(.02f,.02f,.3f,.04f,new(.08f,.12f,.2f,1))]:state.Phase=="goal"?[new(.02f,.02f,.3f,.04f,new(.05f,.8f,.12f,1))]:[];return new(binding,new(_cachedMeshes!,_cachedMaterials!,instances.ToArray(),ForwardCamera.Game),state.Settings.QualityProfile,true,true,ui);
     }
     private void ValidateSnapshot(DevSnapshot snapshot)
     {

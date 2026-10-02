@@ -10,6 +10,10 @@ public interface IDevAssetProvider
     DevVisualContract Prepare(DevAssetCandidate candidate, DevSnapshot before);
     DevAssetApply Apply(DevCaptureContext context, DevSnapshot before, DevSnapshot prepared, DevAssetCandidate candidate);
 }
+public interface IDevPreviewProvider
+{
+    DevPreviewFrame CapturePreview(DevPreviewCaptureContext context, DevPreviewState view, GameScene scene);
+}
 
 /// <summary>The owner validates all State before Apply. An uncertain post-Apply failure must poison the Runner.</summary>
 public interface IDevCodeProvider : IDisposable

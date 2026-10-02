@@ -264,6 +264,7 @@ internal static class DevelopmentConsole
 }
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(DevelopmentExchange[]))]
+[JsonSerializable(typeof(DevelopmentPreviewExchange[]))]
 [JsonSerializable(typeof(DevelopmentLaunch))]
 [JsonSerializable(typeof(DevelopmentProcessObservation))]
 [JsonSerializable(typeof(DevelopmentPairedState[]))]

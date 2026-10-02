@@ -1,6 +1,6 @@
 # 現在の週と引継ぎ
 
-更新日: 2026-10-02（日本時間）。現在: P6 W65〜W76のWindows制作基盤を実装し、保存Source `7cb0996` のfresh clone両Runtime/実GPU/ゲーム/配布版502検査と[同Source CPU CI 36881989751](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)成功を確認した。独立P6監査60,503・旧回帰/保存物監査85,272検査、4 ZIP全19,713file再展開照合まで完了。[P6進捗・起動](p6-progress.md)・[事前受入](../spec/p6-windows-acceptance.md)を参照。W29〜64の汎用Physics/G5・他Host/G6と全Target G7は未達として残す。直前のW21〜W28はSource `4f2dfd4`のfresh clone両Runtime/実GPU、hosted CPU CI、独立84,979検査・保存物43,571検査・全ZIP照合を確認済み。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
+更新日: 2026-10-03（日本時間）。現在: P6 W65〜W76のWindows制作基盤を実装し、保存Source `7cb0996` のfresh clone両Runtime/実GPU/ゲーム/配布版502検査と[同Source CPU CI 36881989751](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)成功を確認した。独立P6監査60,503・旧回帰/保存物監査85,272検査、4 ZIP全19,713file再展開照合まで完了。[P6進捗・起動](p6-progress.md)・[事前受入](../spec/p6-windows-acceptance.md)を参照。W29〜64の汎用Physics/G5・他Host/G6と全Target G7は未達として残す。直前のW21〜W28はSource `4f2dfd4`のfresh clone両Runtime/実GPU、hosted CPU CI、独立84,979検査・保存物43,571検査・全ZIP照合を確認済み。W20のG2未測定/log負荷5%未達と他Target未検証は引き継ぐ。実機詳細とARM64比較はユーザー指示で後回し。
 全104週の暦日や週末を固定したものではない。
 
 |項目|状態|
@@ -33,7 +33,7 @@
 
 ## 次に進める作業
 
-最新のユーザー依頼は、開発Consoleの毎Tick描画・画像転送・検証待ちの改善。64Hz目標の経過時間を最大16 Tickずつ進め、最終状態だけを描画・転送する経路を実装した。[方式・復元上の注意](../spec/development-realtime.md)と[今回の主要経路・性能結果](p6-development-progress.md)を参照する。両RuntimeのCPU各30項目、Sample両Runtime/SDK v2 CoreCLRの実GPU各7項目成功。短い記録入力の平均約58〜61 TPS、プレビュー約8〜10 WM_PAINT/秒。60FPS表示は未達で、軽い通常プレビュー転送を改善候補に残す。描画スレッドは増やしていない。
+最新のユーザー依頼「次よろしく」により、固定Tick再生の後続として[軽量プレビュー](../spec/development-preview.md)を実装した。通常再生はGameState/Colorの専用返信を使い、Pause/Capture/編集/Reload/選択・Sourceの前に完全Snapshot/frameを取得する。両Runtimeの新CPU各36項目と従来advance各30項目、Sample両Runtime/SDK v2 CoreCLRの実GPU各23項目が成功。Consoleの不正Tick数拒否を追加修正し、CoreCLR実GPUの限定再確認25項目も成功した。[今回の結果・条件](p6-development-progress.md)を参照。返信は約0.35MB、短い記録入力の平均約62 TPS、新画像の描画は約30〜31 WM_PAINT/秒。60FPS表示は未達で、GPU内部の全plane readback・JSON Color転送が改善候補に残る。描画スレッドは増やしていない。Previewは完全な復元Checkpointではなく、完全取得前のRunner終了時は最後の完全Snapshotからのみ全履歴を復元できる。
 
 前のユーザー依頼による`project create` / `project open` はSDK v2と開発Consoleへ接続し、CLI両Runtimeの作成とCoreCLRゲームの実オープン・CLI終了後の継続・正常終了を確認済み。[コマンド・確認範囲](../spec/project-cli.md)を参照する。P7への着手はこれらの追加機能と別に判断する。
 

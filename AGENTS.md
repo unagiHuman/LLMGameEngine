@@ -18,6 +18,8 @@ Unityのプロフェッショナル
 
 ## 現在の実装と検証
 
+2026-10-03のユーザー追加依頼「次よろしく」で、固定Tick再生の後続となる[軽量プレビュー](spec/development-preview.md)を実装。GameState/Colorの専用返信を使い、Pause/Capture/編集/Reload/選択・Source時は完全Snapshot/frameへ同期する。Previewは全履歴を復元できるCheckpointではない。両Runtime CPU各36＋従来advance各30、Sample両Runtime/SDK v2 CoreCLR実GPU各23を主要経路確認。最後のClient不正Tick数拒否の境界修正はCoreCLR実GPU25項目で追加確認し、NativeAOT/SDK v2の再実行とは扱わない。[結果・条件・残課題](plans/p6-development-progress.md)を参照。約30〜31 WM_PAINT/秒で60FPS未達、GPU内部の全plane readbackは残る。日常確認は`eng/verify-preview.ps1`（実GPUは`-Gpu`、生成ゲームも含める場合は`-SdkV2`）。全旧回帰/正式保存点と区別する。
+
 2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。
 
 2026-10-02の追加依頼で、新ゲームの開発Console・Reload統合をSource `03c3186` に実装し、WindowsのGravity Gate/SDK v2×CoreCLR/NativeAOTのfresh clone・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路を確認した。[進捗・起動・制約](plans/p6-development-progress.md)を参照する。重大な機能不具合は今回の範囲で検出なし。初回Data p95 219.3158ms未達と今回CoreCLR197.6913ms/予算200msの余裕不足は改善Backlogに保持する。ユーザー指示で追加の全保存監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回し。新GPU監査フォルダは凍結済みで追記しない。実装済み・主要経路確認済みと、追加保存点の正式受入済みを区別し、下記の検証範囲方針に従って次の開発へ進む。

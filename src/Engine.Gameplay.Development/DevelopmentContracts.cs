@@ -54,7 +54,8 @@ public sealed record DevAssetResult(bool Applied, string? Code, string TxId,
 public sealed record DevTiming(string Operation, double Milliseconds, string Scope,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActualAdvancedTicks = null);
 public sealed record DevCapabilities(bool DataTransactions, bool MethodUpdate,
-    bool ActualGpuFrame, bool AssetReload, bool SeparateProcessRestore, string[] Limitations);
+    bool ActualGpuFrame, bool AssetReload, bool SeparateProcessRestore, string[] Limitations,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LightweightPreview = null);
 
 public sealed record DevSourceIdentity(string SourceRevision, string SourceScopeSha256,
     string GoalCompiledSourceSha256, string[] GoalSourceFiles);
@@ -80,6 +81,23 @@ public sealed record DevCaptureContext(string RunId, int RunnerGeneration, int P
     int RequestSequence, long FrameSequence, GameBuildIdentity Build,
     DevSourceIdentity Source);
 public delegate DevFrameBundle DevFrameProvider(DevCaptureContext context, DevSnapshot snapshot);
+
+// Preview has a distinct hash/key domain; it never claims to be a complete persisted snapshot.
+public sealed record DevPreviewState(GameState Game, string GameStateSha256, string RunMode,
+    long DataRevision, long CodeEpoch, long SimEpoch, long RenderEpoch, string BranchId,
+    string ActiveCodeSha256, string GoalThresholdRaw, string VisualManifestSha256);
+public sealed record DevPreviewKey(string RunId, int RunnerGeneration, int ProcessId,
+    int RequestSequence, long PreviewFrameSequence, long Tick, string PreviewStateSha256,
+    string GameStateSha256, string BuildHash, string SourceScopeSha256, string ActiveCodeSha256,
+    long CodeEpoch, long SimEpoch, long RenderEpoch, string VisualManifestSha256, string ColorSha256);
+public sealed record DevPreviewFrame(DevPreviewKey Key, int Width, int Height,
+    string ColorRgbaBase64, DevFramePass[] Passes);
+public sealed record DevPreviewCaptureContext(string RunId, int RunnerGeneration, int ProcessId,
+    int RequestSequence, long PreviewFrameSequence, string BuildHash, string SourceScopeSha256);
+public sealed record DevPreviewReply(int SchemaVersion, int Sequence, string RunId,
+    int RunnerGeneration, string Status, string? Code, int ProcessId, string BuildHash,
+    string SourceRevision, string SourceScopeSha256, string BeforeGameStateSha256,
+    DevPreviewState View, DevPreviewFrame? Frame, DevTiming[] Timings);
 
 // root Console and renderer adapter must use this exact camelCase schema, source-generated only.
 public sealed record DevRequest(int SchemaVersion, int Sequence, string RunId,

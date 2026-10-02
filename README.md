@@ -8,6 +8,8 @@ P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、As
 
 追加の開発Console・Reload統合はSource `03c3186` でGravity Gateと公開SDK v2生成ゲームへ接続し、Windows両Runtimeのfresh clone・実GPUと[同Source CPU CI](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路を確認した。Play/Pause/Step/Reset、Data/Undo、Asset更新、CoreCLR method更新、NativeAOT再ビルド/全State復元を利用できる。[起動手順・結果・制約](plans/p6-development-progress.md)を参照する。追加の保存監査・再梱包はユーザー指示で後回しとし、通常開発は変更範囲の検証後に次へ進む。
 
+通常再生は[軽量プレビュー](spec/development-preview.md)でGameStateとColorを転送し、完全Snapshot/診断情報は操作時に取得する。Windowsの短い記録入力では約62 TPS・約30〜31 WM_PAINT/秒を観測した。60FPS表示・長時間性能は未達/未検証として残す。[主要経路と測定条件](plans/p6-development-progress.md)を参照。
+
 ## 参照入口
 
 - [計画書](plans/README.md)
