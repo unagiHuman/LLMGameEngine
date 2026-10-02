@@ -27,6 +27,8 @@
 
 2026-10-02の追加依頼「CLIコマンド経由で新規プロジェクト作成、既存プロジェクトオープン」に従い、[プロジェクトCLI](../spec/project-cli.md)を追加する。SDK v2と開発Consoleの既存経路を使用する。原計画の次週への着手とは分ける。
 
+同日の「毎Tickの描画・画像転送・検証待ちを改善」により、[固定Tick再生](../spec/development-realtime.md)を追加。最大16 Tickごとに最終状態を描画・転送し、単一Runner所有を維持する。[主要経路とTPS/プレビュー測定](p6-development-progress.md)を記録。60FPS表示は未達として残す。
+
 P6 W75〜W76には、ユーザー追加依頼による[新ゲームの開発操作・Reload統合の受入条件](../spec/p6-development-integration-acceptance.md)も適用する。Source `03c3186` でWindows両Runtime・実GPU・同Source CPU CIの主要経路を確認した。[追加統合の進捗と起動](p6-development-progress.md)を参照。追加の全保存監査・複製・ZIPは2026-10-02のユーザー指示で後回しにした。主要経路確認済みと、保存点の正式受入済みを区別する。
 
 2026-10-01の追加依頼で[P6 W65〜W76](p6-progress.md)へ着手。[事前受入](../spec/p6-windows-acceptance.md)・[詳細補遺](../spec/p6-contract-details-v1.md)を凍結した。W29〜64の未達ゲートを残したWindows先行実装であり、全TargetのG7認証とは区別する。

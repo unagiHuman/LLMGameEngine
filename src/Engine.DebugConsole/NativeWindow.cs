@@ -49,6 +49,8 @@ internal static partial class NativeWindow
     internal static partial int EndPaint(nint window, ref PaintData paint);
     [LibraryImport("user32.dll", EntryPoint = "GetMessageW")]
     internal static partial int GetMessage(out Message message, nint window, uint minimum, uint maximum);
+    [LibraryImport("user32.dll", EntryPoint = "PeekMessageW")]
+    internal static partial int PeekMessage(out Message message, nint window, uint minimum, uint maximum, uint remove);
     [LibraryImport("user32.dll", EntryPoint = "TranslateMessage")]
     internal static partial int Translate(ref Message message);
     [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")]

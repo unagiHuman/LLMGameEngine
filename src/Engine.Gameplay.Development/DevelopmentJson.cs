@@ -48,4 +48,5 @@ public static class DevelopmentFormat
 [JsonSerializable(typeof(DevDataTransaction[]))]
 [JsonSerializable(typeof(DevOperationObservation[]))]
 [JsonSerializable(typeof(DevOperationIndex[]))]
+[JsonSerializable(typeof(DevAdvanceObservation))]
 public partial class DevelopmentJson : JsonSerializerContext;

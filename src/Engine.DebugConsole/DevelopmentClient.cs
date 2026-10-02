@@ -64,13 +64,13 @@ internal sealed class DevelopmentClient : IDisposable
         try { client.Accepted = await client.Read(0, true);client.ObserveProcess("ready-observation.json",client.launchStarted,"ready"); return client; } catch(Exception error) { File.WriteAllText(Path.Combine(output,"startup-failure.log"),error.ToString(),DevelopmentFormat.Utf8);client.Dispose(); throw; }
     }
     internal async Task<DevReply> Request(string action, DevDataTransaction? transaction = null, string? undo = null,
-        DevMethodCandidate? method = null, DevAssetCandidate? asset = null)
+        DevMethodCandidate? method = null, DevAssetCandidate? asset = null, int? ticks = null)
     {
         if (disconnected || child.HasExited) throw new GameException("DEV_CONSOLE_DISCONNECTED");
         if (Interlocked.CompareExchange(ref inFlight, 1, 0) != 0) throw new GameException("DEV_CONSOLE_BUSY");
         try
         {
-            int next = checked(++sequence); var request = new DevRequest(1, next, RunId, Generation, action, transaction, undo, method, asset);
+            int next = checked(++sequence); var request = new DevRequest(1, next, RunId, Generation, action, transaction, undo, method, asset, ticks);
             string json = JsonSerializer.Serialize(request, DevelopmentJson.Default.DevRequest);
             byte[] bytes = DevelopmentFormat.Utf8.GetBytes(json + "\n"); if (bytes.Length > DevelopmentFormat.MaximumBytes) throw new GameException("DEV_CONSOLE_REQUEST_SIZE");
             string requestName = "request-" + next.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json";

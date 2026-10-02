@@ -32,6 +32,7 @@ public static class DevelopmentProgram
             string output = Required(args, "--output"), input = Required(args, "--input"), shaders = Required(args, "--shaders"), developmentShaders = Required(args, "--development-shaders");
             var source = new DevSourceIdentity(Required(args, "--source-revision"), Required(args, "--source-scope-sha"), DevelopmentCompiledIdentity.GoalSourceSha256, [Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs")]);
             if (!GameFormat.IsHash(source.SourceScopeSha256)) throw new GameException("DEV_SOURCE_SCOPE_HASH");
+            if (args.Contains("--development-advance-suite")) { AdvanceSuite(module, shaders, developmentShaders, source, output); return 0; }
             if (args.Contains("--development-suite")) { Suite(module, input, shaders, developmentShaders, source, output); return 0; }
             var tape = InputRouter.Read(input); string mode = Option(args, "--restore-mode") ?? "exact";
             if (mode is not ("exact" or "code-change")) throw new GameException("DEV_RESTORE_MODE");
@@ -52,6 +53,82 @@ public static class DevelopmentProgram
     {
         byte[] bytes = File.ReadAllBytes(path); using var document = GameFormat.ParseStrict(bytes);
         var scene = JsonSerializer.Deserialize(bytes, GameJson.Default.GameScene) ?? throw new GameException("DEV_SCENE_JSON"); return ScenePrefab.ValidateAndClone(scene);
+    }
+    private static void AdvanceSuite(GravityGateModule module, string shaders, string developmentShaders, DevSourceIdentity source, string output)
+    {
+        GameFormat.NewDirectory(output); var checks = new List<GameCheck>(); var directories = new List<string>();
+        const string runId = "65000000-0000-4000-8000-000000000099";
+        void Check(string name, bool passed, string detail = "") { checks.Add(new(name, passed, detail)); if (!passed) throw new GameException("DEV_ADVANCE_SUITE_" + name); }
+        (DevelopmentSession Strict, DevelopmentSession Batched, DevelopmentServer Server, IDevCodeProvider Code, DevelopmentPresentation Presentation, string Directory) Scenario(string name, InputTape tape)
+        {
+            string directory = Path.Combine(output, name); Directory.CreateDirectory(directory); directories.Add(directory);
+            var provider = Code(module, Path.Combine(directory, "code-evidence"), null, "exact");
+            var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(directory, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
+            var scene = module.CreateScene(); var strict = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
+            var batched = new DevelopmentSession(module, scene, tape, provider.Identity, presentation.InitialVisual);
+            var server = new DevelopmentServer(batched, provider, null, GameEvidence.Identity(), source, runId, 1, Path.Combine(directory, "operations"));
+            _ = server.Ready(); return (strict, batched, server, provider, presentation, directory);
+        }
+        void StrictTicks(DevelopmentSession session, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var state = session.Snapshot().State.Game;
+                if (state.State.Phase != "playing" || state.Pending.Length == 0 && state.State.Tick >= state.InputTape.Frames.Length) break;
+                session.CommitPrepared(session.PrepareCommand("tick"));
+            }
+        }
+        var closed = Scenario("closed-equivalence", GravityGateModule.Tape("closed")); using (closed.Code) using (closed.Presentation)
+        {
+            int sequence = 0;
+            DevReply Send(string action, int? count = null, DevDataTransaction? transaction = null) => closed.Server.Execute(new(1, ++sequence, runId, 1, action, Transaction: transaction, TickCount: count));
+            closed.Strict.CommitPrepared(closed.Strict.PrepareCommand("play")); Check("closed-play", Send("play").Status == "ok");
+            foreach (int count in new[] { 1, 7, 16, 16, 16, 8 })
+            {
+                StrictTicks(closed.Strict, count); var reply = Send("advance", count);
+                Check("closed-full-state-" + reply.Snapshot.State.Game.State.Tick, reply.Status == "ok" && reply.Timings.Single().ActualAdvancedTicks == count && closed.Strict.CanonicalState == closed.Batched.CanonicalState,
+                    "Complete input/pending, raw physics, data and per-tick journal equivalence.");
+            }
+            var tx = new DevDataTransaction("65000000-0000-4000-8000-000000000001", 0, "gate-disabled-before-next-batch", [new(GravityGateModule.GateId, 4, "bool", false)]);
+            closed.Strict.CommitPrepared(closed.Strict.PrepareCommand("queueData", tx)); Check("queue-before-batch", Send("queueData", transaction: tx).Status == "ok");
+            StrictTicks(closed.Strict, 7); var data = Send("advance", 7);
+            Check("queued-data-first-tick65", data.Transactions is [{ AppliedTick: 65, BeforeRevision: 0, AfterRevision: 1 }] && closed.Strict.CanonicalState == closed.Batched.CanonicalState);
+            string before = closed.Batched.CanonicalState;
+            foreach (int count in new[] { 0, 17 })
+            {
+                var rejected = Send("advance", count);
+                Check("reject-count-" + count, rejected.Status == "rejected" && rejected.Code == "DEV_ADVANCE_BOUNDS" && rejected.Timings.Single().ActualAdvancedTicks == 0 && before == closed.Batched.CanonicalState);
+            }
+            var forbidden = Send("pause", 1); Check("forbid-count-other-action", forbidden.Status == "rejected" && forbidden.Code == "DEV_IPC_PAYLOAD" && before == closed.Batched.CanonicalState);
+            var index = DevelopmentFormat.Parse(File.ReadAllBytes(Path.Combine(closed.Directory, "operations", "operation-observations.json")), DevelopmentJson.Default.DevOperationIndexArray);
+            var advances = index.Where(x => x.Action == "advance").ToArray();
+            Check("compact-index", advances.Length == 9 && advances.All(x => x.File.StartsWith("advance-", StringComparison.Ordinal)));
+            var first = advances[0]; byte[] bytes = File.ReadAllBytes(Path.Combine(closed.Directory, "operations", first.File));
+            var observation = DevelopmentFormat.Parse(bytes, DevelopmentJson.Default.DevAdvanceObservation);
+            Check("compact-bounded-binding", bytes.Length < 65536 && GameFormat.Hash(bytes) == first.Sha256 && observation.ActualAdvancedTicks == 1 && observation.BeforeTick == 0 && observation.AfterTick == 1 && observation.AfterStateSha256 == first.AfterStateSha256 && observation.FrameKey is null);
+            Check("compact-no-whole-copy", !DevelopmentFormat.Utf8.GetString(bytes).Contains("beforeSnapshot", StringComparison.Ordinal) && !DevelopmentFormat.Utf8.GetString(bytes).Contains("canonicalState", StringComparison.Ordinal));
+        }
+        var goal = Scenario("goal-partial-batch", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation)
+        {
+            int sequence = 0; DevReply Send(string action, int? count = null) => goal.Server.Execute(new(1, ++sequence, runId, 1, action, TickCount: count));
+            goal.Strict.CommitPrepared(goal.Strict.PrepareCommand("play")); Check("goal-play", Send("play").Status == "ok");
+            for (int i = 0; i < 7; i++) { StrictTicks(goal.Strict, 15); Check("goal-prefix-" + i, Send("advance", 15).Status == "ok"); }
+            StrictTicks(goal.Strict, 15); var final = Send("advance", 15);
+            Check("goal-stops112-after7", final.Status == "ok" && final.Timings.Single().ActualAdvancedTicks == 7 && final.Snapshot.State.Game.State is { Tick: 112, Phase: "goal" } && goal.Strict.CanonicalState == goal.Batched.CanonicalState);
+        }
+        var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation)
+        {
+            int sequence = 0; DevReply Send(string action, int? count = null) => end.Server.Execute(new(1, ++sequence, runId, 1, action, TickCount: count));
+            end.Strict.CommitPrepared(end.Strict.PrepareCommand("play")); Check("end-play", Send("play").Status == "ok"); StrictTicks(end.Strict, 16);
+            var partial = Send("advance", 16); Check("input-end-after10", partial.Status == "ok" && partial.Timings.Single().ActualAdvancedTicks == 10 && end.Strict.CanonicalState == end.Batched.CanonicalState);
+            string before = end.Batched.CanonicalState; var empty = Send("advance", 16);
+            Check("input-end-no-invented-tick", empty.Status == "ok" && empty.Timings.Single().ActualAdvancedTicks == 0 && before == end.Batched.CanonicalState);
+            Check("pause-after-batch", Send("pause").Status == "ok"); before = end.Batched.CanonicalState;
+            var paused = Send("advance", 1); Check("paused-rejection-held", paused.Status == "rejected" && paused.Code == "DEV_RUN_MODE" && before == end.Batched.CanonicalState);
+        }
+        Check("old-request-json-preserved", !JsonSerializer.Serialize(new DevRequest(1, 1, runId, 1, "snapshot"), DevelopmentJson.Default.DevRequest).Contains("tickCount", StringComparison.Ordinal));
+        GameEvidence.Write(Path.Combine(output, "report.json"), new DevelopmentSuiteReport("passed", Environment.ProcessId, GameEvidence.Identity(), source, checks.ToArray(), directories.ToArray(),
+            "Bounded CPU advance path; exact full-state/per-tick journal equivalence and compact observation. GPU/GUI timing is verified separately."), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
     }
     private static void Suite(GravityGateModule module, string input, string shaders, string developmentShaders, DevSourceIdentity source, string output)
     {

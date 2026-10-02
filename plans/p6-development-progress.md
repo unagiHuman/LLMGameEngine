@@ -86,3 +86,23 @@ pwsh -NoProfile -File .\eng\open-development.ps1 -Runtime NativeAOT
 既存SDK v2 projectは`-Game SdkV2 -SdkProject <workspace内のcsproj>`、既存入力Tapeは`-InputFile <workspace内のjson>`で選ぶ。入力指定を省略すると固定試験Tapeを生成し、Play後にその記録入力を進める。Console上のProject欄とOpen gameでも対象を切り替えられる。Inspectorのgate操作はRuntimeのEnabled編集、Undoは直前の対応transactionを逆適用する。Resetは保存した編集Sceneへ戻す。Hot goal 4はCoreCLRの対応method変更、Build goal 4は実再ビルド/復元を行う。NativeAOTのHot操作は非対応診断を返す。
 
 追加範囲だけの確認は新しい出力先を指定して `eng/verify-development.ps1 -OutputDirectory <新run>` を使い、GPU確認が必要なら `-Gpu` を付ける。段階の節目では一括 `eng/verify.ps1 -Gpu` に含める。通常はlock更新を行わない。
+
+## 2026-10-02：毎Tickの描画・転送待ちの改善
+
+ユーザー依頼により、Consoleの再生を実時間の64Hz目標で最大16 Tickずつ進める`advance`へ変更した。全Tickの入力・raw物理・command journalを保持し、最後の状態だけを描画・転送する。Simulation/GPUは引き続きRunnerの単一所有スレッド。詳細・記録形式・復元上の注意は[固定Tick再生](../spec/development-realtime.md)を参照する。
+
+[今回の結果](../artifacts/development-console/realtime-20261002-batch-v2/report.json)で、単独Tickとの全状態・履歴一致、Data、goal/入力終端、範囲・拒否保持の専用CPU確認が両Runtime各30項目成功。実GPUはSample CoreCLR/NativeAOTとSDK v2 CoreCLRの3経路、各7項目で再生、Pause、Capture、Texture更新、実再ビルドと最新バッチSnapshot/frame復元を確認した。
+
+|条件|112 Tickの実時間|Simulation TPS|新フレームのWM_PAINT/秒|遅延最大Tick|
+|---|---:|---:|---:|---:|
+|Sample CoreCLR|1.8318秒|61.14|7.64|13|
+|Sample NativeAOT|1.9236秒|58.22|10.40|9|
+|SDK v2 CoreCLR|1.8686秒|59.94|8.03|11|
+
+目標のSimulation時間は112/64=1.75秒。最後の状態を描画・転送・受信して停止するまでの時間を含む短い記録入力再生の測定であり、持続64 TPSや物理モニターのPresent FPSを認証したものではない。以前の既存Sampleセッションは連続tick返信約9.66回/秒でゲーム時間も同じ速度だった。条件の異なるセッションを同一の厳密benchmarkとは扱わない。今回ゲーム時間の遅れは縮小したが、60FPS表示は未達。
+
+CoreCLRの初回再生では返信約2.9MB、全要求約94〜156ms、Serverの候補・描画・公開区間約39〜87msだった。表示側には全Visual payload/状態/画像のJSONコピー、画像readback、転送と完全検証が残る。次の性能改善候補は通常プレビューの転送・診断量を減らし、完全取得を明示操作へ寄せる設計。描画スレッド追加だけではこの負荷はなくならない。今回追加の実装・再測定はここまでとし、性能Backlogとして残す。
+
+初回`realtime-20261002-batch-v1`は専用CPUスクリプトのCoreCLR Hot Reload環境変数不足で停止した。既存Consoleと同じ`DOTNET_MODIFIABLE_ASSEMBLIES=debug`を子プロセスへ設定し、別runのv2で確認した。失敗結果は保持した。実行は基点HEAD `903d629`上の変更を含む作業ツリーBuildで、各SourceScope hash/実Buildをrunに記録した。通常の主要経路確認であり、fresh clone/hosted CI/全旧回帰/正式保存点の受入は今回実行していない。
+
+再現は `pwsh -NoProfile -File eng/verify-realtime.ps1 -Gpu -SdkV2`。次のCLI `project open`では今回のConsole再生方式を使用する。

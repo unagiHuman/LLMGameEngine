@@ -33,7 +33,9 @@
 
 ## 次に進める作業
 
-最新のユーザー依頼は、エンジンCLIからの新規プロジェクト作成・既存プロジェクトオープン。`project create` / `project open` をSDK v2と開発Consoleへ接続し、CLI両Runtimeの作成とCoreCLRゲームの実オープン・CLI終了後の継続・正常終了を確認済み。[コマンド・今回の確認範囲](../spec/project-cli.md)を参照する。P7への着手はこの追加機能と別に判断する。
+最新のユーザー依頼は、開発Consoleの毎Tick描画・画像転送・検証待ちの改善。64Hz目標の経過時間を最大16 Tickずつ進め、最終状態だけを描画・転送する経路を実装した。[方式・復元上の注意](../spec/development-realtime.md)と[今回の主要経路・性能結果](p6-development-progress.md)を参照する。両RuntimeのCPU各30項目、Sample両Runtime/SDK v2 CoreCLRの実GPU各7項目成功。短い記録入力の平均約58〜61 TPS、プレビュー約8〜10 WM_PAINT/秒。60FPS表示は未達で、軽い通常プレビュー転送を改善候補に残す。描画スレッドは増やしていない。
+
+前のユーザー依頼による`project create` / `project open` はSDK v2と開発Consoleへ接続し、CLI両Runtimeの作成とCoreCLRゲームの実オープン・CLI終了後の継続・正常終了を確認済み。[コマンド・確認範囲](../spec/project-cli.md)を参照する。P7への着手はこれらの追加機能と別に判断する。
 
 同日の「既存のゲームを起動してみてください」で、サンプル判定のWindowsパス区切り文字比較を修正した。CLIから既存`Samples.GravityGate.csproj`をCoreCLRで開き、可視Consoleと別ゲームPIDのReadyを確認し、ユーザー操作用に開いたままにした。[起動選択](../artifacts/development-console/project-open-20261002-021551-569-d01b8e1a/selection.json)・[ゲームReady](../artifacts/development-console/project-open-20261002-021551-569-d01b8e1a/console-session/connection-0001/ready-observation.json)を保存。初期状態はpaused/title、Playで記録済み入力の再生を開始する。描画・ゲーム内部は変更せず、この起動経路に確認を限定した。
 

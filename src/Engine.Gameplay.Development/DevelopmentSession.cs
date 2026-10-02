@@ -10,14 +10,16 @@ public sealed class DevPreparedState
     internal DevRuntimeState State { get; }
     internal string BeforeSha { get; }
     private readonly DevDataResult[] transactions;
+    public int AdvancedTicks { get; }
     public DevDataResult[] Transactions => transactions.Select(x => x with { Changes = [..x.Changes] }).ToArray();
-    internal DevPreparedState(DevRuntimeState state, string before, DevDataResult[] transactions) { State = DevelopmentSession.Copy(state); BeforeSha = before; this.transactions = transactions.Select(x => x with { Changes = [..x.Changes] }).ToArray(); }
+    internal DevPreparedState(DevRuntimeState state, string before, DevDataResult[] transactions, int advancedTicks = 0) { State = DevelopmentSession.Copy(state); BeforeSha = before; this.transactions = transactions.Select(x => x with { Changes = [..x.Changes] }).ToArray(); AdvancedTicks = advancedTicks; }
     public DevSnapshot Snapshot => DevelopmentFormat.Seal(DevelopmentSession.Copy(State));
 }
 
 /// <summary>Single-owner, Host-owned complete primitive DTO graph. Runtime compiler/renderer services are external.</summary>
 public sealed class DevelopmentSession
 {
+    public const int MaximumAdvanceTicks = 16;
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly IGameModule module;
     private DevRuntimeState state;
@@ -86,6 +88,41 @@ public sealed class DevelopmentSession
         }
         next = Record(next, action, action == "reset" ? "explicit-reset" : action);
         Validate(next); return new(next, StateSha256, transactions);
+    }
+    /// <summary>Integrate every fixed physics tick on the same owner, publishing only the batch boundary.</summary>
+    public DevPreparedState PrepareTicks(int count)
+    {
+        Owner(); if (count is < 1 or > MaximumAdvanceTicks) throw new GameException("DEV_ADVANCE_BOUNDS");
+        if (state.RunMode != "playing") throw new GameException("DEV_RUN_MODE");
+        if (state.Game.State.Phase != "playing") throw new GameException("DEV_GAME_NOT_PLAYING");
+        string beforeSha = StateSha256; var next = Copy(state); var results = new List<DevDataResult>();
+        GameSession? game = null; int advancedTicks = 0;
+        while (advancedTicks < count && next.Game.State.Phase == "playing")
+        {
+            // A finite input tape can end before a whole requested batch. Retain pending data then,
+            // exactly as a rejected single tick would; no physics tick or input is invented.
+            if (next.Game.Pending.Length == 0 && next.Game.State.Tick >= next.Game.InputTape.Frames.Length) break;
+            var previous = next;
+            if (game is null)
+            {
+                foreach (var change in next.PendingData)
+                {
+                    var applied = Apply(next, change, next.Game.State.Tick + 1, validateGame: false);
+                    next = applied.State; results.Add(applied.Result);
+                }
+                next = next with { PendingData = [] };
+                game = Game(next);
+            }
+            if (next.Game.Pending.Length == 0) game.Queue(next.Game.InputTape.Frames[checked((int)next.Game.State.Tick)]);
+            var advanced = game.Advance(); if (!advanced.Applied) throw new GameException(advanced.Code!);
+            next = next with { Game = QueueNext(game) };
+            // Preserve the exact single-tick journal, including the pre-data first-tick hash.
+            next = next with { CommandJournal = [..next.CommandJournal, new(next.CommandJournal.Length + 1L,
+                "tick", "tick", next.Game.State.Tick, GameFormat.Hash(GameFormat.Canonical(previous.Game.State)),
+                next.Game.StateSha256, "{}")] };
+            advancedTicks++;
+        }
+        Validate(next); return new(next, beforeSha, results.ToArray(), advancedTicks);
     }
     public DevPreparedState PrepareGoal(DevGoalIdentity goal, string reason)
     {
@@ -167,7 +204,7 @@ public sealed class DevelopmentSession
         var original = journal.LastOrDefault(x => x.TxId == tx.UndoOf);
         if (original is null || original.UndoOf is not null || original.AfterRevision != revision || tx.TxId != UndoTransactionId(original.TxId, revision) || tx.Changes.Length != original.Changes.Length || !tx.Changes.Select(x => x.BoolValue).SequenceEqual(original.Changes.Select(x => (bool?)x.OldBoolValue))) throw new GameException("DEV_UNDO_STALE");
     }
-    private (DevRuntimeState State, DevDataResult Result) Apply(DevRuntimeState value, DevDataTransaction tx, long appliedTick)
+    private (DevRuntimeState State, DevDataResult Result) Apply(DevRuntimeState value, DevDataTransaction tx, long appliedTick, bool validateGame = true)
     {
         if (tx.ExpectedRevision != value.DataRevision) throw new GameException("DEV_DATA_REVISION");
         var scene = value.RuntimeScene; var boxes = scene.Boxes.ToArray(); var fields = new List<DevAppliedField>();
@@ -180,7 +217,7 @@ public sealed class DevelopmentSession
         var gameState = value.Game.State with { SceneSha256 = scene.SceneSha256 }; var save = value.Game with { State = gameState, StateSha256 = GameFormat.Hash(GameFormat.Canonical(gameState)), ContentSha256 = "" }; save = save with { ContentSha256 = GameFormat.SaveHash(save) };
         var result = new DevDataResult(tx.TxId, true, null, tx.Reason, appliedTick, value.DataRevision, checked(value.DataRevision + 1), fields.ToArray(), tx.UndoOf);
         var next = value with { Game = save, RuntimeScene = scene, DataRevision = result.AfterRevision, DataJournal = [..value.DataJournal, result] };
-        _ = Game(next); return (next, result);
+        if (validateGame) _ = Game(next); return (next, result);
     }
     public static void ValidateGoal(DevGoalIdentity goal)
     {

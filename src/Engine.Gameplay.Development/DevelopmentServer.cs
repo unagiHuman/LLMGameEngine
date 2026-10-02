@@ -11,6 +11,12 @@ public sealed record DevOperationObservation(int Ordinal, DevRequest Request, De
     DevReply Reply, DevSnapshot AfterSnapshot, string BeforeCanonicalState, string AfterCanonicalState);
 public sealed record DevOperationIndex(int Ordinal, string File, string Sha256, string Action, string Status,
     string BeforeStateSha256, string AfterStateSha256, long Tick);
+public sealed record DevAdvanceObservation(int SchemaVersion, int Ordinal, DevRequest Request,
+    int ActualAdvancedTicks, long BeforeTick, long AfterTick, string Status, string? Code,
+    string BeforeStateSha256, string AfterStateSha256, string BeforeGameStateSha256,
+    string AfterGameStateSha256, int ProcessId, string BuildHash, string SourceRevision,
+    string SourceScopeSha256, string ActiveCodeSha256, long CodeEpoch, long SimEpoch, long RenderEpoch,
+    string RunMode, string GamePhase, DevFrameKey? FrameKey, DevTiming[] Timings);
 
 /// <summary>Actual JSONL Runner protocol. No renderer object or delegate crosses the full State graph.</summary>
 public sealed class DevelopmentServer
@@ -80,11 +86,12 @@ public sealed class DevelopmentServer
                 session.CommitPrepared(prepared); uncertain = false; clock.Stop();
                 return Observe(request, before, Reply(request.Sequence, "ok", null, [], null, assetResult, [new(request.Action, clock.Elapsed.TotalMilliseconds, "prepare, real frame, whole-State publication")]));
             }
-            else prepared = session.PrepareCommand(request.Action, request.Transaction, request.UndoTxId);
+            else prepared = request.Action == "advance" ? session.PrepareTicks(request.TickCount!.Value)
+                : session.PrepareCommand(request.Action, request.Transaction, request.UndoTxId);
             var after = prepared.Snapshot;
             if (after.StateSha256 == before.StateSha256)
             {
-                uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, [], codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "validated cached accepted State/frame")]);
+                uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, [], codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "validated cached accepted State/frame", request.Action == "advance" ? prepared.AdvancedTicks : null)], request.Action == "advance" ? after : null);
             }
             else
             {
@@ -93,7 +100,7 @@ public sealed class DevelopmentServer
                 if (assets is not null) { uncertain = true; frame = Capture(Context(request.Sequence), after); }
                 session.CommitPrepared(prepared); results = prepared.Transactions;
                 if (frame is not null) { acceptedFrame = frame; frameSequence++; }
-                uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, results, codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "whole-State candidate and accepted frame publication")]);
+                uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, results, codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "whole-State candidate and accepted frame publication", request.Action == "advance" ? prepared.AdvancedTicks : null)], request.Action == "advance" ? after : null);
             }
         }
         catch (DevCodeRejectedException error) when (!uncertain)
@@ -102,13 +109,14 @@ public sealed class DevelopmentServer
         }
         catch (GameException error) when (!uncertain)
         {
-            clock.Stop(); reply = Reply(request?.Sequence ?? sequence, "rejected", error.Code, [], codeResult, assetResult, [new(request?.Action ?? "invalid", clock.Elapsed.TotalMilliseconds, "old full State/frame retained")]);
+            clock.Stop(); reply = Reply(request?.Sequence ?? sequence, "rejected", error.Code, [], codeResult, assetResult, [new(request?.Action ?? "invalid", clock.Elapsed.TotalMilliseconds, "old full State/frame retained", request?.Action == "advance" ? 0 : null)], request?.Action == "advance" ? before : null);
         }
         // An exception after actual method/native mutation is deliberately not reported as rollback.
         return Observe(request!, before, reply);
     }
     private DevReply Observe(DevRequest request, DevSnapshot before, DevReply reply)
     {
+        if (request.Action == "advance") return ObserveAdvance(request, before, reply);
         var after = session.Snapshot(); int ordinal = observations.Count + 1; string file = "operation-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json";
         var row = new DevOperationObservation(ordinal, request, before, reply, after, DevelopmentFormat.Canonical(before.State), DevelopmentFormat.Canonical(after.State));
         byte[] bytes = DevelopmentFormat.Utf8.GetBytes(JsonSerializer.Serialize(row, DevelopmentJson.Default.DevOperationObservation) + "\n"); File.WriteAllBytes(Path.Combine(output, file), bytes);
@@ -116,9 +124,28 @@ public sealed class DevelopmentServer
         File.WriteAllText(Path.Combine(output, "operation-observations.json"), JsonSerializer.Serialize(observations.ToArray(), DevelopmentJson.Default.DevOperationIndexArray) + "\n", DevelopmentFormat.Utf8);
         DevelopmentFormat.WriteSnapshot(Path.Combine(output, "last-snapshot.json"), after); return reply;
     }
-    private DevReply Reply(int requestSequence, string status, string? error, DevDataResult[] transactions, DevCodeResult? method, DevAssetResult? asset, DevTiming[] timings)
+    private DevReply ObserveAdvance(DevRequest request, DevSnapshot before, DevReply reply)
     {
-        var snapshot = session.Snapshot(); return new(1, requestSequence, runId, generation, status, error, Environment.ProcessId, build, source, Capabilities, snapshot, DevelopmentFormat.Canonical(snapshot.State), snapshot.StateSha256, transactions, method, asset, acceptedFrame is null ? null : CloneFrame(acceptedFrame), timings);
+        // Playback has one complete reply/capture at the batch boundary. Keep only bounded identity
+        // and timing evidence here; explicit snapshot/capture/reload operations retain their full audit.
+        var after = reply.Snapshot; int ordinal = observations.Count + 1;
+        string file = "advance-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json";
+        var row = new DevAdvanceObservation(1, ordinal, request, reply.Timings.Single().ActualAdvancedTicks ?? 0,
+            before.State.Game.State.Tick, after.State.Game.State.Tick, reply.Status, reply.Code,
+            before.StateSha256, after.StateSha256, before.State.Game.StateSha256, after.State.Game.StateSha256,
+            reply.ProcessId, reply.BuildIdentity.BuildHash, reply.SourceIdentity.SourceRevision,
+            reply.SourceIdentity.SourceScopeSha256, after.State.Goal.ActiveCodeSha256, after.State.CodeEpoch,
+            after.State.SimEpoch, after.State.RenderEpoch, after.State.RunMode, after.State.Game.State.Phase,
+            reply.Frame?.Key, reply.Timings);
+        byte[] bytes = DevelopmentFormat.Utf8.GetBytes(JsonSerializer.Serialize(row, DevelopmentJson.Default.DevAdvanceObservation) + "\n");
+        File.WriteAllBytes(Path.Combine(output, file), bytes);
+        observations.Add(new(ordinal, file, GameFormat.Hash(bytes), request.Action, reply.Status, before.StateSha256, after.StateSha256, after.State.Game.State.Tick));
+        File.WriteAllText(Path.Combine(output, "operation-observations.json"), JsonSerializer.Serialize(observations.ToArray(), DevelopmentJson.Default.DevOperationIndexArray) + "\n", DevelopmentFormat.Utf8);
+        return reply;
+    }
+    private DevReply Reply(int requestSequence, string status, string? error, DevDataResult[] transactions, DevCodeResult? method, DevAssetResult? asset, DevTiming[] timings, DevSnapshot? acceptedSnapshot = null)
+    {
+        var snapshot = acceptedSnapshot ?? session.Snapshot(); return new(1, requestSequence, runId, generation, status, error, Environment.ProcessId, build, source, Capabilities, snapshot, DevelopmentFormat.Canonical(snapshot.State), snapshot.StateSha256, transactions, method, asset, acceptedFrame is null ? null : CloneFrame(acceptedFrame), timings);
     }
     public void Serve(Stream input, Stream outputStream)
     {
@@ -144,8 +171,10 @@ public sealed class DevelopmentServer
     {
         if (request is null || request.SchemaVersion != 1 || request.Sequence != sequence + 1 || request.RunId != runId || request.RunnerGeneration != generation) throw new GameException("DEV_IPC_REQUEST");
         sequence++; // A valid envelope consumes its sequence even when semantic payload validation rejects it.
-        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "reset" or "method" or "asset")) throw new GameException("DEV_IPC_ACTION");
+        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "advance" or "reset" or "method" or "asset")) throw new GameException("DEV_IPC_ACTION");
         if ((request.Action == "queueData") != (request.Transaction is not null) || (request.Action == "undo") != (request.UndoTxId is not null) || (request.Action == "method") != (request.MethodCandidate is not null) || (request.Action == "asset") != (request.AssetCandidate is not null)) throw new GameException("DEV_IPC_PAYLOAD");
+        if (request.Action == "advance" && request.TickCount is not (>= 1 and <= DevelopmentSession.MaximumAdvanceTicks)) throw new GameException("DEV_ADVANCE_BOUNDS");
+        if (request.Action != "advance" && request.TickCount is not null) throw new GameException("DEV_IPC_PAYLOAD");
         if (request.MethodCandidate is { } method && (!DevelopmentSession.Reason(method.Reason) || !GameFormat.IsHash(method.SourceSha256) || GameFormat.Hash(DevelopmentSession.Decode(method.SourceUtf8Base64, 65536)) != method.SourceSha256)) throw new GameException("DEV_METHOD_CANDIDATE");
         if (request.AssetCandidate is { } asset && (!DevelopmentSession.Reason(asset.Reason) || !Guid.TryParseExact(asset.TxId, "D", out _))) throw new GameException("DEV_ASSET_CANDIDATE");
     }

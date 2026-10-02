@@ -1,5 +1,6 @@
 using Engine.Gameplay;
 using Engine.Reload;
+using System.Text.Json.Serialization;
 
 namespace Engine.Gameplay.Development;
 
@@ -50,7 +51,8 @@ public sealed record DevCodeResult(string Classification, bool Applied, string? 
     double ApplyMilliseconds, DevCompilerDiagnostic[] Diagnostics, string NextAction);
 public sealed record DevAssetResult(bool Applied, string? Code, string TxId,
     DevVisualContract Visual, long RenderEpoch, string RetirementObservationJson);
-public sealed record DevTiming(string Operation, double Milliseconds, string Scope);
+public sealed record DevTiming(string Operation, double Milliseconds, string Scope,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActualAdvancedTicks = null);
 public sealed record DevCapabilities(bool DataTransactions, bool MethodUpdate,
     bool ActualGpuFrame, bool AssetReload, bool SeparateProcessRestore, string[] Limitations);
 
@@ -83,7 +85,8 @@ public delegate DevFrameBundle DevFrameProvider(DevCaptureContext context, DevSn
 public sealed record DevRequest(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Action,
     DevDataTransaction? Transaction = null, string? UndoTxId = null,
-    DevMethodCandidate? MethodCandidate = null, DevAssetCandidate? AssetCandidate = null);
+    DevMethodCandidate? MethodCandidate = null, DevAssetCandidate? AssetCandidate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TickCount = null);
 public sealed record DevReply(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Status, string? Code, int ProcessId,
     GameBuildIdentity BuildIdentity, DevSourceIdentity SourceIdentity,
