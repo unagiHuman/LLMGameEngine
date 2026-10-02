@@ -18,6 +18,8 @@ Unityのプロフェッショナル
 
 ## 現在の実装と検証
 
+2026-10-02の追加依頼で、新ゲームの開発Console・Reload統合をSource `03c3186` に実装し、WindowsのGravity Gate/SDK v2×CoreCLR/NativeAOTのfresh clone・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路を確認した。[進捗・起動・制約](plans/p6-development-progress.md)を参照する。重大な機能不具合は今回の範囲で検出なし。初回Data p95 219.3158ms未達と今回CoreCLR197.6913ms/予算200msの余裕不足は改善Backlogに保持する。ユーザー指示で追加の全保存監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回し。新GPU監査フォルダは凍結済みで追記しない。実装済み・主要経路確認済みと、追加保存点の正式受入済みを区別し、下記の検証範囲方針に従って次の開発へ進む。
+
 2026-10-01のユーザー依頼でP6 W65〜W76へ着手。2026-10-02（日本時間）に保存Source `7cb0996` の新規clone両Runtime/実GPUと[同Source CPU CI 36881989751](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)成功を確認。独立P6監査60,503・旧回帰/保存物監査85,272検査、4 ZIP全19,713file再展開照合と保存も完了。[P6進捗・起動](plans/p6-progress.md)、[事前受入](spec/p6-windows-acceptance.md)、[詳細補遺](spec/p6-contract-details-v1.md)、[ADR 0007](adr/0007-p6-windows-production-foundation.md)を参照する。新Rendering/Gameplay/Vulkan/Windows/Sample公開境界と限定sphere physics、固定StateのSDK templateを実装した。2つの新独立auditフォルダーも凍結済みで追記しない。未実装W29〜64/G5/G6・他Targetを今回の先行成功で認証済みにしない。初回visualはcandidate baselineで、compareとadoptionを分ける。別途追記された開発Console/Reload統合資料は保存Sourceの受入と区別し、未commitの共有編集を無断で戻さない。
 
 2026-10-01のユーザー指示「W21〜W28まで進めてください」に従い、Source `4f2dfd4`でWindows x64限定Reload Alpha／G4先行受入を確認。fresh clone両Runtime/実GPU、同Sourceのhosted CPU CI成功、独立84,979検査・別保存物43,571検査・全entry照合ZIP保存を完了した。引継ぎは[W21〜W28進捗](plans/w21-w28-progress.md)、[事前受入](spec/w21-w28-windows-acceptance.md)、[使用範囲](spec/reload-alpha.md)、[ADR 0007](adr/0007-w28-windows-reload-alpha.md)を参照する。新しい限定raw Host/Snapshot契約は旧course prefix checkpointや一般ECS World Snapshotと区別する。NativeAOTは実rebuild/restartで扱い、動的コード更新の成功としない。100再起動は2版の事前Buildを交互使用し、100Buildと称さない。実Build hash・EnC/PDB識別子・transaction UUIDのcross-host差は原本と参照結合を保存して分類する。独立フォルダとCI監査helperは最終凍結済みで追記しない。既存計画/旧golden/保存済み証拠は保持する。一般World/jobs/native callback/watcher/可視操作/他TargetとW20 G2/log5%目標は未認証・未達を引き継ぐ。今回の範囲はW28まで、W29は未着手。
@@ -40,7 +42,19 @@ W11の保存Source `e1b2230`はWindows両Runtime/実GPUのfresh cloneとhosted C
 - 試験・baseline・性能予算を実装に合わせて無断で緩めない。未検証は明示する。
 - 作業を小さい受入範囲に分け、変更・実行証拠・既知問題・次の作業を残す。
 - 実装の並行作業は最大2系統、独立レビューは必要時。GPU/実機操作は排他とする。
-- 確認はPowerShell 7の`eng/verify.ps1`を使う。通常はlocked restore、依存更新時だけlockを意図的に更新する。
-- W3から先に`eng/bootstrap-shaders.ps1`で固定Shader compilerを用意する。実GPUの受入には`eng/verify.ps1 -Gpu`を使う。省略時のGPU未実行を成功扱いにしない。
+- 確認はPowerShell 7で、変更範囲に対応する`eng/verify-*.ps1`を使う。全体確認には`eng/verify.ps1`を使う。通常はlocked restore、依存更新時だけlockを意図的に更新する。
+- W3から先に`eng/bootstrap-shaders.ps1`で固定Shader compilerを用意する。描画・GPU資源寿命の変更は対象の実GPU検証を行い、全体の実GPU受入には`eng/verify.ps1 -Gpu`を使う。省略時のGPU未実行を成功扱いにしない。
 - 実行証拠は新しいrunフォルダへ保存する。既存runと新しいBuild/Stateを混ぜない。
 - 同じPC上の新規cloneの再現は`eng/verify-clean.ps1`。SourceをCommitし作業ツリーをcleanにしてから実行する。別PC・hosted CIの検証とは区別する。
+
+## 検証の範囲と完了判断
+
+2026-10-02のユーザー合意。通常開発では変更の影響と失敗時の重大さに応じて検証を選ぶ。日常の機能確認と、リリース・保存点確定時の正式受入を分ける。この方針を、既存資料から毎回の網羅検証が必要と解釈する運用より優先する。
+
+- 着手時に今回確認する主要経路を決め、変更箇所と直接影響する範囲を検証する。文書だけの変更は差分確認で足りる。無関係な旧機能の全体再検証を毎回行わない。
+- Console・Reloadの通常確認は、主要操作、更新・再起動後の状態保持、失敗時の旧ゲーム保持、変更に関係するGPU資源の安全な回収を中心とする。RuntimeやSDK生成ゲームに影響する変更では、対応する経路も確認する。
+- 全旧機能の回帰、新規cloneでの全体再現、独立した全状態・全画素監査、保存物の多重コピー・全ファイルhash照合・ZIP再展開は、リリースや保存点の正式受入時にまとめる。通常開発へ追加するのは、具体的な不具合・影響範囲の不確実性・ユーザーの明示依頼がある場合に限り、目的と範囲を示す。
+- 関連する確認が通過したら、使える機能と既知の制約を報告して次の開発へ進む。新しい変更・失敗・未解決の懸念がなければ、同じ検証を繰り返したり、保存・監査を際限なく追加したりしない。
+- 性能予算やbaselineは緩めない。性能未達は実測値・条件・影響を記録して改善Backlogへ残す。性能目標の超過だけを理由に開発全体を止めず、状態破損・重大な資源漏れ・実用上の支障など、継続を妨げる問題を優先して直す。成功するまで再測定して失敗結果を置き換えない。
+- 証拠は今回の変更・実行結果・既知問題・次の作業を追える量を保存する。既存runは保持し、通常開発で網羅的な証拠複製やアーカイブを必須にしない。
+- 「実装済み」「主要経路確認済み」「正式受入済み」を区別する。省略した検証や未確認Targetを成功扱いにせず、正式受入を宣言する際は該当する事前条件を満たす。

@@ -2,7 +2,9 @@
 
 2026-10-02（日本時間）。ユーザーの追加依頼で、P6のGravity Gateと公開SDK生成ゲームへ開発操作・Reloadを接続する。[追加受入](../spec/p6-development-integration-acceptance.md)と詳細補遺v1〜v6を実装前または該当変更前に固定した。既存P6の保存Source `7cb0996` と旧検証は保持する。
 
-現在は実装と作業ツリーでの試作検証まで。保存Sourceのfresh clone・同Source hosted CPU CIによる正式受入は準備中。以下を実装したが、正式結果と性能の全達成をまだ主張しない。
+保存Source `03c31864ca45334f20d5c69367f7d7bbc43a38b2` で、Windows x64のfresh clone両Runtime・実GPU・開発Consoleと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)が成功した。現在の確認範囲で進行を止める重大な機能不具合は検出していない。
+
+2026-10-02のユーザー指示「重要なバグや懸念点がなければ次に進みたい」に従い、追加の全保存物再監査・複製・統合凍結・ZIP作成は後回しにした。機能確認の成功と、未完の追加保存監査を区別する。以下の開発操作を使える。
 
 - 別Runnerを操作するWin32開発Console。対象project、Play/Pause/Step/Reset/Capture、Object ID選択、Inspector、Source jump、RenderGraphとPass時間を表示する。
 - 完全なGameSave、入力Tape/pending、編集Scene、実行Scene、Data/Code/Render epoch、journalを含むSnapshot。旧Runnerを保持したまま候補を構築・復元・検証して切り替える。
@@ -11,11 +13,65 @@
 - 対応Mesh、1texel Texture、固定Forward Shaderの実Vulkan更新。Fence完了後に旧資源を回収する。不正なSPIR-V/reflection/mesh/texture、実Shader compile失敗を拒否する。
 - SDK v2の生成ゲームを公開ProjectReferenceから構築し、同じ開発経路で操作する。既存SDK v1と通常Buildは維持する。
 
-作業ツリーの先行試験では、CoreCLRの実GPU/Win32操作と505検査が成功した。後続NativeAOT試験では、実再ビルド、別PIDへの同入力48Tickの全Snapshot一致、失敗復元の旧Runner保持まで確認したが、更新反復の同一asset候補を誤って要求したためrun全体は失敗した。反復を実際のA/B変更へ修正し、新しいrunで再検証する。過去の成功・失敗runは上書きしない。
+先行試作ではCoreCLRの505検査が成功し、NativeAOTの反復で同一asset候補を誤って要求して失敗した。その後A/B変更へ修正した。候補CIのPID key型不一致・OSのPID再利用を取り違えるdriverも修正し、PID・generation・launch/Ready clockでinstanceを結合した。旧成功・失敗・reader修正の履歴は保持する。
 
-正式検証では、旧fixtureと受入SHA、実PID・全Build file SHA、Source scope、request/replyと各操作のbefore/after、raw clock、GPU planes・native resource ledger・Frame key、実BMPを保存する。Data/Asset/Code反復は20warmupと32測定sample、build・候補復元は別scope。既存性能予算を維持し、sample不足・予算未達を機能結果と分ける。
+旧fixtureと受入SHA、実PID・全Build file SHA、Source scope、request/replyと各操作のbefore/after、raw clock、GPU planes・native resource ledger・Frame key、実BMPを保存した。候補を完全復元してReadyを確認してから切り替え、compile/契約不一致時に旧Runnerを保持する。自己整合していても別modeの候補を拒否する対照も確認した。
 
-Windows x64の限定契約が対象。人間の可視操作性、実controller/touch、音の可聴評価、他GPU、Metal/Mobile/ARM64/XR、一般World Snapshot・game独自State schema、W29〜W64の汎用Physics/G5・他Host/G6、全Target G7は後続。
+## 機能確認の結果
+
+同Sourceの新規clone `clean-20261001-232711-252` で一括 `eng/verify.ps1 -Gpu` が成功した。全体は27 commands / 14 checks / 28,331保存artifact。追加統合は26 commands / 72 checks / 3,144通信観測を記録した。機能reportと性能reportは別判定。
+
+|ゲーム / Runtime|実GPU・Console検査|結果|
+|---|---:|---|
+|Gravity Gate / CoreCLR|1,033|成功|
+|Gravity Gate / NativeAOT|925|成功|
+|SDK v2 / CoreCLR|1,033|成功|
+|SDK v2 / NativeAOT|925|成功|
+
+- 全4ケースの独立State/physics/history/Code/Source/PID監査は4,588,486検査、同Source CIの4ケースは2,803,704検査で失敗0。各ローカルケースの59 Readyを全て対象にした。
+- 実GPU保存物の監査は3,380フレーム、221,511,680 plane pixels、32 groups、Asset要求248件（正常232・拒否16）で欠落0。通常終了時のlive資源0と、意図的なprocess終了でowner Disposeを観測できない場合を区別する。
+- 保存raw clockからの性能再計算は7,852検査で失敗0。旧P6の36 raw rolesは27,979検査、ローカルW28の既存helperは34,193検査で失敗0。
+- CPU CIはsuccess。アップロード保存物21,766 files / 6,336,509,319 bytes、Source473 filesと報告artifactのSHA/size照合に差異0。CIのGPU/UI/audioは未実行。
+
+## 性能と改善課題
+
+操作・ゲーム・Runtimeごとに20warmupを除外し、32以上のsampleからnearest-rank p95を求めた。以下は事前に固定した負荷条件での同PCの1回の再現結果であり、あらゆる並行負荷での保証ではない。
+
+|ゲーム / Runtime|Data p95 ms|Asset p95 ms|Code p95 ms|復元・切替 p95 ms|
+|---|---:|---:|---:|---:|
+|Gravity Gate / CoreCLR|197.6913|173.6540|220.8211|2163.1162|
+|Gravity Gate / NativeAOT|132.3916|183.7757|非対応|932.7512|
+|SDK v2 / CoreCLR|154.5125|162.4292|177.3744|1877.9822|
+|SDK v2 / NativeAOT|174.4985|174.2635|非対応|910.5974|
+|事前予算|200|2000|5000|15000|
+
+対応14区分は予算内。Dataは37、Assetは38、CoreCLR Codeは33、復元・切替は35測定sample。NativeAOTの動的Code更新2区分が非対応なので総合performanceStatusは `partial` を維持する。Build/publish、cache reuse、CPU modeで省略するGPU操作、sample不足のCode系列は別scopeであり、上表へ成功として加えない。
+
+最初の同Source fresh run `clean-20261001-212812-796` は機能確認を通過したが、Gravity Gate NativeAOTのData p95が219.3158msで200ms予算を超過した。原因は未特定。そのrawと独立監査の未達判定を保持する。Source・fixture・ケース順・warmup・最低sample数・予算を変更せず、重い並行監査を止めた再現を1回だけ事前記録して実行した。初回の置換や原因特定とは扱わない。今回のCoreCLR Dataも197.6913msと余裕が小さく、改善Backlogに残す。
+
+Asset cacheのatomic `Directory.Move` がAccess deniedで失敗したため、Windowsの限定HRESULT5/32/33のみ最大6試行とした。要求sleep合計は775ms。全試行が失敗すれば構造化失敗としてpendingを残し、既存cacheを保持する。key/manifest/cooked bytesは変更しない。実HANDLE対照でWin32 32からの回復・6試行打切り・既存target183の即時拒否を実測した。5/33の実回復と元失敗の原因は未証明。775msはIO/OSを含む実時間上限ではない。属性読取のみの最初のHANDLE対照はrenameを妨げず失敗し、そのrawも保持した。
+
+## 保存と後回しにした作業
+
+原記録は上書きせず、次の場所で保持する。以下の監査/保存フォルダは `artifacts/windows-foundation/` 以下。
+
+|場所|内容|
+|---|---|
+|`clean-20261001-232711-252/`|同Source bundleとfresh cloneの親記録・実行保存物。実行原本は `.cache/repro/clean-20261001-232711-252/artifacts/reproduction/`|
+|`p6-dev-ci-36928867563/`|成功CI metadata、全ダウンロード保存物と照合結果|
+|`p6-dev-independent-20261001-160611/`|新runの `controlled-03c3-232711-*` 独立結果と旧失敗/reader修正履歴|
+|`p6-dev-gpu-formal-controlled-03c3186-20261001-232911-340/`|凍結済みGPU監査。summary SHA `419350c171cd2261270e2b34a89a6dee41a1f4f2fa06880479bd35bca34f33d7`、freeze SHA `0bd0a40a5d344bf538e5278e8870dbcfccb73413726e01cf0e721a1622b8c984`|
+|`p6-dev-regression-20261001-200208-755/`|旧helper・原raw回帰結果・パス置換計画と失敗履歴|
+|`p6-dev-controlled-fresh-preparation-03c3186-20261001-224733-895/`|再現開始前の条件固定。SHA `7626684eaffc70b4e8f50caaa72841240b21811934aed3219f09e22666b5571e`|
+|`p6-dev-clean-20261001-212812-796/`|初回性能未達を含む原byte保存。新runの採用先とは区別|
+
+ユーザー指示で、新runの全tree/Git/artifact再監査、追加stable copy、CI bundleの最終結合、最新counterの独立全join、旧whole回帰の残り、統合formal freezeと4 ZIP作成は未完のまま後回しにした。CI W28 readerの未生成top読取によるENOENTと、停止した監査も保持し、Runtime不具合や完了として扱わない。ローカル保存は外部バックアップ完了を意味しない。
+
+## 今後の検証運用
+
+通常は変更に対応する受入scriptを1回実行し、状態破損・重大な資源漏れ・実用上の支障がなければ次の実装へ進む。性能未達は条件・実測値・影響を改善Backlogへ残し、超過だけを理由に開発全体を止めない。一括 `eng/verify.ps1 -Gpu` とfresh cloneは広い変更や段階の節目で実行する。全SHA再監査・複製・ZIP再作成を毎回の進行条件にしない。既存証拠を保持し、未実行は明示する。「実装済み」「主要経路確認済み」「正式受入済み」を区別する。
+
+Windows x64の限定契約が対象。人間の可視操作性、DPI/accessibility、実controller/touch、音の可聴評価、他GPU、Metal/Mobile/ARM64/XR、一般World Snapshot・game独自State schema、W29〜W64の汎用Physics/G5・他Host/G6、全Target G7は後続。DeviceLost・Fence待機失敗の故障経路は未実測。W20の実LLM/token/人間時間/first-cause指標とlog負荷≤5%も未達を引き継ぐ。
 
 ## Consoleの起動
 
@@ -29,4 +85,4 @@ pwsh -NoProfile -File .\eng\open-development.ps1 -Runtime NativeAOT
 
 既存SDK v2 projectは`-Game SdkV2 -SdkProject <workspace内のcsproj>`、既存入力Tapeは`-InputFile <workspace内のjson>`で選ぶ。入力指定を省略すると固定試験Tapeを生成し、Play後にその記録入力を進める。Console上のProject欄とOpen gameでも対象を切り替えられる。Inspectorのgate操作はRuntimeのEnabled編集、Undoは直前の対応transactionを逆適用する。Resetは保存した編集Sceneへ戻す。Hot goal 4はCoreCLRの対応method変更、Build goal 4は実再ビルド/復元を行う。NativeAOTのHot操作は非対応診断を返す。
 
-機能確認は`eng/verify.ps1 -Gpu`へ含める。追加範囲だけの確認は新しい出力先を指定して`eng/verify-development.ps1 -Gpu -OutputDirectory <新run>`を使う。通常はlock更新を行わない。
+追加範囲だけの確認は新しい出力先を指定して `eng/verify-development.ps1 -OutputDirectory <新run>` を使い、GPU確認が必要なら `-Gpu` を付ける。段階の節目では一括 `eng/verify.ps1 -Gpu` に含める。通常はlock更新を行わない。

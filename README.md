@@ -6,6 +6,8 @@ W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook
 W21〜W28では限定HostのData/Undo/FieldId移行、CoreCLR method/collectible ALC、実CoreCLR/NativeAOT再起動、GPU Mesh/Texture/Shaderの交換・Fence回収を追加した。Source `4f2dfd4`のfresh clone両Runtime/実GPU・同SourceのGitHub CPU CIで100cycle受入、独立監査と証拠ZIP保存を確認した。[進捗と残課題](plans/w21-w28-progress.md)と[使用範囲](spec/reload-alpha.md)を参照する。単一実行Threadの限定Reload Alphaで、一般World Snapshot・可視操作・他Targetの認証は後続。
 P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、Asset cache、Input/UI/audio、Scene/Prefab/保存移行、固定Stateの公開APIテンプレート、画像比較候補、Inspectorを追加した。独立した小型ゲームGravity Gateは、新しい1球対floor/static AABBのQ32.32物理を使う。Source `7cb0996` のfresh clone両Runtime/実GPU/ゲーム/配布版と[同Source CPU CI](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36881989751)が成功した。[進捗・起動・検証範囲](plans/p6-progress.md)を参照する。W29〜W64の汎用Physics/G5、Metal/Mobile/XR/G6、全Target G7は未認証。
 
+追加の開発Console・Reload統合はSource `03c3186` でGravity Gateと公開SDK v2生成ゲームへ接続し、Windows両Runtimeのfresh clone・実GPUと[同Source CPU CI](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路を確認した。Play/Pause/Step/Reset、Data/Undo、Asset更新、CoreCLR method更新、NativeAOT再ビルド/全State復元を利用できる。[起動手順・結果・制約](plans/p6-development-progress.md)を参照する。追加の保存監査・再梱包はユーザー指示で後回しとし、通常開発は変更範囲の検証後に次へ進む。
+
 ## 参照入口
 
 - [計画書](plans/README.md)

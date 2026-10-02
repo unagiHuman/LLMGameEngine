@@ -33,7 +33,9 @@
 
 ## 次に進める作業
 
-追加依頼「新ゲームの開発Console・Reload統合も次の段階でやってね」に従い、Gravity GateとSDK v2生成ゲームへ別Runner開発Console、Data/Undo、Asset/Shader更新、CoreCLR method更新、再ビルド/全State復元を接続する。[追加統合の進捗](p6-development-progress.md)を参照。現在は新しい一括検証を実行中で、正式Sourceのfresh cloneとCPU CIは後続。既存のP6受入をこの追加条件の成功として扱わない。
+追加依頼「新ゲームの開発Console・Reload統合も次の段階でやってね」に従い、Gravity GateとSDK v2生成ゲームへ別Runner開発Console、Data/Undo、Asset/Shader更新、CoreCLR method更新、再ビルド/全State復元を接続した。Source `03c3186` のfresh clone両Runtime・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路確認済み。[追加統合の進捗・起動](p6-development-progress.md)を参照。現在の確認範囲で重大な機能不具合は検出していない。初回Data p95 219.3158msの未達と今回CoreCLR197.6913msの余裕不足は改善Backlogとして保持する。
+
+2026-10-02のユーザー合意により、追加の全保存物監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回しとする。通常は変更範囲の主要経路を確認して次の実装へ進み、性能超過だけで全開発を停止しない。既存のP6正式保存点と今回の主要経路確認を区別する。計画順の次はW77のML効果・モデル契約選定。P7のモデル/重み/実推論はまだ実装・検証していない。
 
 今回の範囲はユーザーが指定したP6 W65〜W76のWindows先行分。[P6進捗](p6-progress.md)へ週別実装・実行・制限を記録する。W29〜W64、P7 MLは今回の依頼から着手済みと扱わない。人間の可視操作/可聴性、実controller/touch、他GPU・Metal/Mobile/XR、一般Physicsとgame独自State schema拡張は後続。旧残務のG2実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layout、Course/Consoleへの一般Reload統合、watcher/OS native callbackも残す。旧1軸proxy・kinematic Course・限定Reload Host・新1sphere Physicsを区別し、各run内のactual Build/State/raw/hashとcross-host同一性の範囲を分ける。全Target G0/G5/G6/G7は未認証。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動も後続。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
