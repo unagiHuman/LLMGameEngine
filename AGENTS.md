@@ -18,6 +18,8 @@ Unityのプロフェッショナル
 
 ## 現在の実装と検証
 
+2026-10-03の追加依頼「次に改善候補を試して」で、通常PreviewをColor専用GPU readbackへ接続した。独立型ForwardColorCaptureとGraphでcopy/mapをColor先頭262,144 bytesに限定し、完全診断は4planeへ戻す。同じコードのfull対照と、ColorのSample両Runtime/SDK v2 CoreCLRでConsole各25項目・script115項目成功、8 Rendererの正常Disposeでlive資源0。前回Client拒否境界修正も3経路で確認した。[結果と条件](plans/p6-development-progress.md)を参照。短時間約55〜63 WM_PAINT/秒で、CoreCLR60回/秒表示は未達、長時間/Presentは未認証。新GPU資源は増やさず、allocation量は減らしていない。主要確認は`eng/verify-color-readback.ps1 -SdkV2`。直接Renderer APIのReloadでもpreview後は先に完全Captureを取得する。CPU/全旧回帰/fresh clone/CI/正式受入は今回追加していない。
+
 2026-10-03のユーザー追加依頼「次よろしく」で、固定Tick再生の後続となる[軽量プレビュー](spec/development-preview.md)を実装。GameState/Colorの専用返信を使い、Pause/Capture/編集/Reload/選択・Source時は完全Snapshot/frameへ同期する。Previewは全履歴を復元できるCheckpointではない。両Runtime CPU各36＋従来advance各30、Sample両Runtime/SDK v2 CoreCLR実GPU各23を主要経路確認。最後のClient不正Tick数拒否の境界修正はCoreCLR実GPU25項目で追加確認し、NativeAOT/SDK v2の再実行とは扱わない。[結果・条件・残課題](plans/p6-development-progress.md)を参照。約30〜31 WM_PAINT/秒で60FPS未達、GPU内部の全plane readbackは残る。日常確認は`eng/verify-preview.ps1`（実GPUは`-Gpu`、生成ゲームも含める場合は`-SdkV2`）。全旧回帰/正式保存点と区別する。
 
 2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。

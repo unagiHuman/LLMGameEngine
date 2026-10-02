@@ -73,4 +73,11 @@ public static class RenderGraphCompiler
          new("forward-pass","GGX forward / instances / UI",[new("shadow","sampled-read"),new("color","color-write"),new("depth","depth-write"),new("objectId","color-write")],["shadow-pass"],"ForwardRenderer.RecordForward",forwardShader),
          new("readback-pass","Color / Depth / ObjectId / Shadow copy",[new("color","transfer-read"),new("depth","transfer-read"),new("objectId","transfer-read"),new("shadow","transfer-read"),new("readback","transfer-write")],["forward-pass"],"ForwardRenderer.RecordReadback",""),
          new("host-pass","Fence / host readback",[new("readback","host-read")],["readback-pass"],"ForwardRenderer.Capture","")]));
+    /// <summary>Identical Forward attachments and shadow sampling, with only the color image exported to the host.</summary>
+    public static CompiledRenderGraph ForwardPreview(string shadowShader,string forwardShader)=>Compile(new(
+        [new("shadow","depth","D32_SFLOAT",false,null),new("color","color","RGBA8_UNORM",false,null),new("depth","depth","D32_SFLOAT",false,null),new("objectId","color","R32_UINT",false,null),new("readback","buffer","packed",false,null)],
+        [new("shadow-pass","Directional shadow depth",[new("shadow","depth-write")],[],"ForwardRenderer.RecordShadow",shadowShader),
+         new("forward-pass","GGX forward / instances / UI",[new("shadow","sampled-read"),new("color","color-write"),new("depth","depth-write"),new("objectId","color-write")],["shadow-pass"],"ForwardRenderer.RecordForward",forwardShader),
+         new("readback-pass","Color preview copy",[new("color","transfer-read"),new("readback","transfer-write")],["forward-pass"],"ForwardRenderer.RecordReadback",""),
+         new("host-pass","Fence / color host readback",[new("readback","host-read")],["readback-pass"],"ForwardRenderer.CaptureDevelopmentPreview","")]));
 }

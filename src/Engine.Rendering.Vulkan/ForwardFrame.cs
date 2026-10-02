@@ -35,14 +35,29 @@ public sealed unsafe partial class ForwardRenderer
     }
     public ForwardFrameCapture Capture(ForwardFrameInput input)
     {
+        var recorded=RecordFrame(input,false);byte[] raw=Readback(_readback.Bytes);int pixels=checked((int)(Width*Height));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(recorded.ShadowSize*recorded.ShadowSize*DepthBytes)));
+        if(depth.Any(value=>!float.IsFinite(value)||value is <0 or >1)||shadowDepth.Any(value=>!float.IsFinite(value)||value is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");
+        var passTimings=PassTimings(recorded,out var timestampRecords);
+        var provenance=input.Scene.Instances.Select(instance=>new ForwardObjectProvenance(instance.ObjectId,instance.SourceEntityId,input.Scene.Meshes[instance.MeshIndex].Id,input.Scene.Materials[instance.MaterialIndex].Id,input.Scene.Meshes[instance.MeshIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].SourceSymbol)).ToArray();
+        return new((int)Width,(int)Height,color,depth,ids,shadowDepth,_depthFormat.ToString(),input.Binding,input.Profile,recorded.Graph,passTimings,provenance,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),"vulkan-gpu-attachment-readback","Opaque GGX / directional shadow / CPU skin vertex buffers / actual indexed instancing / UI rectangles. Single queue synchronous frame; last512 submission history bounded. Depth D16 uses normalized u16/65535 if D32 unavailable. Aggregate mesh/material IDs <=128 per renderer session; new IDs beyond cap rejected, arbitrary GPU streaming unsupported. Light components/intensity/ambient/exposure bounded <=10000. No general glTF, transparent materials, IBL, Metal/mobile hardware, physics feedback or driver-internal memory proof.") {ExecutedBarriers=_executedBarriers.ToArray(),Submissions=_submissions.ToArray(),NativeBindings=NativeBindings(input.Scene),GpuTimestamps=timestampRecords};
+    }
+    private ForwardColorCapture CaptureColor(ForwardFrameInput input)
+    {
+        var recorded=RecordFrame(input,true);byte[] color=Readback((ulong)Width*Height*4);var passTimings=PassTimings(recorded,out var timestampRecords);
+        return new((int)Width,(int)Height,color,input.Binding,input.Profile,recorded.Graph,passTimings,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),LastReadbackObservation()!,"vulkan-gpu-color-attachment-readback","Forward color preview only. Shadow drawing/sampling, depth and object ID attachments are retained. Only RGBA8 color is copied into the existing buffer and mapped after the completed fence; diagnostic planes require a full capture.") {ExecutedBarriers=_executedBarriers.ToArray(),GpuTimestamps=timestampRecords};
+    }
+    private sealed record FrameRecording(CompiledRenderGraph Graph,double[] CpuRecordMilliseconds,uint ShadowSize,int DrawCalls,int InstanceDrawCalls);
+    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly)
+    {
         Own();ForwardFrameValidation.Validate(input);
         if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
         Wait();foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);
+        // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
         WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);
-        var graph=RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};
-        var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();Begin();if(_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
+        var graph=colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};
+        var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();Begin();if(_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
         for(int p=0;p<graph.Passes.Length;p++)
         {
             string pass=graph.Passes[p].Id;var watch=Stopwatch.StartNew();if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
@@ -51,15 +66,15 @@ public sealed unsafe partial class ForwardRenderer
             {
                 case "shadow-pass":RecordShadow(input,shadowTarget,instances);break;
                 case "forward-pass":RecordForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);break;
-                case "readback-pass":RecordReadback(shadowTarget);break;
+                case "readback-pass":RecordReadback(shadowTarget,colorOnly);break;
             }
             if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
         }
-        Submit();byte[] raw=Readback();int pixels=checked((int)(Width*Height));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(shadowSize*shadowSize*DepthBytes)));
-        if(depth.Any(value=>!float.IsFinite(value)||value is <0 or >1)||shadowDepth.Any(value=>!float.IsFinite(value)||value is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");
-        double?[] timings=GpuTimings(graph,out var timestampRecords);var passTimings=graph.Passes.Select((pass,index)=>new ForwardPassTiming(pass.Id,cpu[index],timings[index],timings[index] is null?"Queue timestamp support or query results unavailable; CPU record time is separate.":null)).ToArray();
-        var provenance=input.Scene.Instances.Select(instance=>new ForwardObjectProvenance(instance.ObjectId,instance.SourceEntityId,input.Scene.Meshes[instance.MeshIndex].Id,input.Scene.Materials[instance.MaterialIndex].Id,input.Scene.Meshes[instance.MeshIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].SourceSymbol)).ToArray();
-        return new((int)Width,(int)Height,color,depth,ids,shadowDepth,_depthFormat.ToString(),input.Binding,input.Profile,graph,passTimings,provenance,_prepared.VisibleCount,_prepared.CulledCount,draws,instanceDraws,Resources(),"vulkan-gpu-attachment-readback","Opaque GGX / directional shadow / CPU skin vertex buffers / actual indexed instancing / UI rectangles. Single queue synchronous frame; last512 submission history bounded. Depth D16 uses normalized u16/65535 if D32 unavailable. Aggregate mesh/material IDs <=128 per renderer session; new IDs beyond cap rejected, arbitrary GPU streaming unsupported. Light components/intensity/ambient/exposure bounded <=10000. No general glTF, transparent materials, IBL, Metal/mobile hardware, physics feedback or driver-internal memory proof.") {ExecutedBarriers=_executedBarriers.ToArray(),Submissions=_submissions.ToArray(),NativeBindings=NativeBindings(input.Scene),GpuTimestamps=timestampRecords};
+        Submit();return new(graph,cpu,shadowSize,draws,instanceDraws);
+    }
+    private ForwardPassTiming[] PassTimings(FrameRecording recorded,out ForwardGpuTimestamp[] timestampRecords)
+    {
+        double?[] timings=GpuTimings(recorded.Graph,out timestampRecords);return recorded.Graph.Passes.Select((pass,index)=>new ForwardPassTiming(pass.Id,recorded.CpuRecordMilliseconds[index],timings[index],timings[index] is null?"Queue timestamp support or query results unavailable; CPU record time is separate.":null)).ToArray();
     }
     private void WriteUniform(ForwardFrameInput input,uint shadowSize)
     {
@@ -116,10 +131,27 @@ public sealed unsafe partial class ForwardRenderer
     private static ImageLayout Layout(string value)=>value switch{"depth-attachment"=>ImageLayout.DepthStencilAttachmentOptimal,"depth-read-only"=>ImageLayout.DepthStencilReadOnlyOptimal,"shader-read-only"=>ImageLayout.ShaderReadOnlyOptimal,"color-attachment"=>ImageLayout.ColorAttachmentOptimal,"transfer-source"=>ImageLayout.TransferSrcOptimal,"transfer-destination"=>ImageLayout.TransferDstOptimal,_=>ImageLayout.Undefined};
     private static PipelineStageFlags Stage(string value)=>value switch{"early-late-fragment-tests"=>PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,"color-output"=>PipelineStageFlags.ColorAttachmentOutputBit,"fragment"=>PipelineStageFlags.FragmentShaderBit,"transfer"=>PipelineStageFlags.TransferBit,"host"=>PipelineStageFlags.HostBit,_=>PipelineStageFlags.TopOfPipeBit};
     private static AccessFlags Mask(string value)=>value switch{"depth-write"=>AccessFlags.DepthStencilAttachmentWriteBit,"color-write"=>AccessFlags.ColorAttachmentWriteBit,"shader-read"=>AccessFlags.ShaderReadBit,"transfer-read"=>AccessFlags.TransferReadBit,"transfer-write"=>AccessFlags.TransferWriteBit,"host-read"=>AccessFlags.HostReadBit,_=>0};
-    private void RecordReadback(ShadowTarget shadow)
-    {ulong color=0,depth=Width*Height*4,ids=Width*Height*(4+DepthBytes),shadowOffset=Width*Height*(8+DepthBytes);Copy(_color,color);Copy(_depth,depth);Copy(_ids,ids);Copy(shadow.Image,shadowOffset);}
-    private void Copy(NativeImage image,ulong offset){var copy=new BufferImageCopy{BufferOffset=offset,ImageSubresource=new(image.Aspect,0,0,1),ImageExtent=new(image.Width,image.Height,1)};_vk.CmdCopyImageToBuffer(_command,image.Handle,ImageLayout.TransferSrcOptimal,_readback.Handle,1,in copy);}
-    private byte[] Readback(){void* mapped=null;Check(_vk.MapMemory(_device,_readback.Memory,0,_readback.Bytes,0,ref mapped),"MapReadback");try{return new ReadOnlySpan<byte>(mapped,(int)_readback.Bytes).ToArray();}finally{_vk.UnmapMemory(_device,_readback.Memory);}}
+    private void RecordReadback(ShadowTarget shadow,bool colorOnly)
+    {
+        Copy("color",_color,0,(ulong)Width*Height*4);
+        if(colorOnly)return;
+        ulong depth=Width*Height*4,ids=Width*Height*(4+DepthBytes),shadowOffset=Width*Height*(8+DepthBytes);
+        Copy("depth",_depth,depth,(ulong)Width*Height*DepthBytes);Copy("objectId",_ids,ids,(ulong)Width*Height*4);Copy("shadow",shadow.Image,shadowOffset,(ulong)shadow.Image.Width*shadow.Image.Height*DepthBytes);
+    }
+    private void Copy(string resourceId,NativeImage image,ulong offset,ulong bytes)
+    {
+        var copy=new BufferImageCopy{BufferOffset=offset,ImageSubresource=new(image.Aspect,0,0,1),ImageExtent=new(image.Width,image.Height,1)};_vk.CmdCopyImageToBuffer(_command,image.Handle,ImageLayout.TransferSrcOptimal,_readback.Handle,1,in copy);_frameCopies.Add(new(resourceId,offset,bytes));
+    }
+    private byte[] Readback(ulong bytes)
+    {
+        if(bytes==0||bytes>_readback.Bytes)throw new RenderContractException("GPU_READBACK_BOUNDS");
+        void* mapped=null;Check(_vk.MapMemory(_device,_readback.Memory,0,bytes,0,ref mapped),"MapReadback");
+        try
+        {
+            byte[] raw=new ReadOnlySpan<byte>(mapped,checked((int)bytes)).ToArray();_lastReadbackObservation=new(_frameCopies.ToArray(),bytes,_submitted,_completed);return raw;
+        }
+        finally{_vk.UnmapMemory(_device,_readback.Memory);}
+    }
     private float[] Depth(ReadOnlySpan<byte> raw){var depth=new float[raw.Length/(int)DepthBytes];for(int i=0;i<depth.Length;i++)depth[i]=DepthBytes==4?BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(raw.Slice(i*4,4))):BinaryPrimitives.ReadUInt16LittleEndian(raw.Slice(i*2,2))/65535f;return depth;}
     private double?[] GpuTimings(CompiledRenderGraph graph,out ForwardGpuTimestamp[] records)
     {

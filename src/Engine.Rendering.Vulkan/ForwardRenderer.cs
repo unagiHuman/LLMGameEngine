@@ -30,6 +30,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private readonly List<NativeImage> _images=[];private readonly List<NativeBuffer> _buffers=[];
     private readonly PreparedRenderWorld _prepared=new(4096);
     private readonly List<ForwardBarrierExecution> _executedBarriers=[];
+    private readonly List<ForwardReadbackCopy> _frameCopies=[];
+    private ForwardReadbackObservation? _lastReadbackObservation;
     private readonly List<ForwardSubmission> _submissions=[];
     private readonly SpirvAsset _vertex,_shadow,_uiVertex,_uiFragment;
     private SpirvAsset _fragment;
@@ -73,6 +75,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Own(){ObjectDisposedException.ThrowIf(_disposed,this);if(_poisoned)throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");}
     public ForwardNativeResources Resources()=>new(_created,_destroyed,_created-_destroyed,_allocation,_peakAllocation,_submitted,_completed,_poisoned,_poisonReason);
     public ForwardSubmission[] SubmissionLedger(){if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");return _submissions.ToArray();}
+    public ForwardReadbackObservation? LastReadbackObservation()
+    {
+        if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
+        return _lastReadbackObservation is null?null:_lastReadbackObservation with{Copies=_lastReadbackObservation.Copies.ToArray()};
+    }
     private uint MemoryType(uint permitted,MemoryPropertyFlags required)
     {_vk.GetPhysicalDeviceMemoryProperties(_physical,out var memory);for(uint i=0;i<memory.MemoryTypeCount;i++)if((permitted&(1u<<(int)i))!=0&&(memory.MemoryTypes[(int)i].PropertyFlags&required)==required)return i;throw new NotSupportedException("GPU_MEMORY_TYPE");}
     private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage)

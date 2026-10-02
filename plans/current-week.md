@@ -33,7 +33,7 @@
 
 ## 次に進める作業
 
-最新のユーザー依頼「次よろしく」により、固定Tick再生の後続として[軽量プレビュー](../spec/development-preview.md)を実装した。通常再生はGameState/Colorの専用返信を使い、Pause/Capture/編集/Reload/選択・Sourceの前に完全Snapshot/frameを取得する。両Runtimeの新CPU各36項目と従来advance各30項目、Sample両Runtime/SDK v2 CoreCLRの実GPU各23項目が成功。Consoleの不正Tick数拒否を追加修正し、CoreCLR実GPUの限定再確認25項目も成功した。[今回の結果・条件](p6-development-progress.md)を参照。返信は約0.35MB、短い記録入力の平均約62 TPS、新画像の描画は約30〜31 WM_PAINT/秒。60FPS表示は未達で、GPU内部の全plane readback・JSON Color転送が改善候補に残る。描画スレッドは増やしていない。Previewは完全な復元Checkpointではなく、完全取得前のRunner終了時は最後の完全Snapshotからのみ全履歴を復元できる。
+最新のユーザー依頼「次に改善候補を試して」により、[軽量プレビュー](../spec/development-preview.md)の通常再生をColor専用GPU readbackへ接続した。同じ新コードのfull対照1回と、ColorのSample両Runtime/SDK v2 CoreCLR各1回で、Console各25項目とscript115項目が成功。copy/map量は1,835,008→262,144 bytes、短い固定入力でCoreCLR約55・NativeAOT約63・SDK CoreCLR約55 WM_PAINT/秒を観測した。[結果・条件・制約](p6-development-progress.md)を参照。CoreCLRの60回/秒表示は未達、長時間/物理モニターPresentは未認証。完全Capture・選択・編集・Reloadは診断4planeを取得し、描画スレッド/新GPU資源は増やしていない。Previewは完全な復元Checkpointではなく、完全取得前のRunner終了時は最後の完全Snapshotからのみ全履歴を復元できる。次候補は1byteずつのJSON行受信と画像転送・コピーの削減。P7への着手とは区別する。
 
 前のユーザー依頼による`project create` / `project open` はSDK v2と開発Consoleへ接続し、CLI両Runtimeの作成とCoreCLRゲームの実オープン・CLI終了後の継続・正常終了を確認済み。[コマンド・確認範囲](../spec/project-cli.md)を参照する。P7への着手はこれらの追加機能と別に判断する。
 

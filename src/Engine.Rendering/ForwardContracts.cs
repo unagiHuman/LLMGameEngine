@@ -75,6 +75,17 @@ public sealed record ForwardBarrierExecution(GraphBarrier Plan,ulong ImageHandle
 public sealed record ForwardSubmission(long Serial,ulong FenceHandle,int WaitResult,bool Completed);
 public sealed record ForwardGpuTimestamp(string PassId,ulong QueryPoolHandle,uint StartQuery,uint EndQuery,ulong? StartTicks,ulong? EndTicks,float PeriodNanoseconds,uint ValidBits,int? QueryResult);
 public sealed record ForwardAssetNativeBinding(string AssetId,string Kind,string ContentSha256,ulong PrimaryHandle,ulong SecondaryHandle,ulong DescriptorPoolHandle,ulong DescriptorSetHandle,ulong LogicalBytes);
+public sealed record ForwardReadbackCopy(string ResourceId,ulong BufferOffset,ulong Bytes);
+/// <summary>The most recent completed attachment copies and the actual host mapping range; no submission history is retained here.</summary>
+public sealed record ForwardReadbackObservation(ForwardReadbackCopy[] Copies,ulong HostMappedBytes,long SubmittedSerial,long CompletedSerial);
+/// <summary>Color-only preview capture. Depth, object IDs and shadow depth remain GPU attachments and are not diagnostic readback planes.</summary>
+public sealed record ForwardColorCapture(int Width,int Height,byte[] ColorRgba,ForwardBinding Binding,string Profile,
+    CompiledRenderGraph Graph,ForwardPassTiming[] PassTimings,int VisibleCount,int CulledCount,int DrawCalls,int InstanceDrawCalls,
+    ForwardNativeResources Resources,ForwardReadbackObservation Readback,string Origin,string Scope)
+{
+    public ForwardBarrierExecution[] ExecutedBarriers{get;init;}=[];
+    public ForwardGpuTimestamp[] GpuTimestamps{get;init;}=[];
+}
 public sealed record ForwardFrameCapture(int Width,int Height,byte[] ColorRgba,float[] Depth,uint[] ObjectIds,float[] ShadowDepth,string DepthFormat,
     ForwardBinding Binding,string Profile,CompiledRenderGraph Graph,ForwardPassTiming[] PassTimings,ForwardObjectProvenance[] Objects,int VisibleCount,int CulledCount,int DrawCalls,int InstanceDrawCalls,ForwardNativeResources Resources,
     string Origin,string Scope)

@@ -128,3 +128,24 @@ Pause・Capture・編集・Reload・オブジェクト選択/Sourceは最新の�
 実行は基点HEAD `19eb509`上の変更を含む作業ツリーBuild。CPU SourceScopeは`a6151a083daa8c3f18b2a2626bcaad81bdc28359e8d2b504b734bc1e61c8bd34`、各ゲームの実Build/Sourceと通信原本をrunへ保存した。通常の主要経路確認であり、fresh clone/hosted CI/全旧回帰/正式保存点受入は追加していない。
 
 再現は `pwsh -NoProfile -File eng/verify-preview.ps1 -Gpu -SdkV2`。次にCLIでゲームを開いた際はこの軽量再生を使用する。残る性能候補はColor専用readback、JSON/Base64転送・コピー削減、共有画像バッファ/Texture。完全取得前のRunner終了では最新Previewから全履歴・pendingを復元できない点も維持する。これらの追加実装・測定を今回の完了条件へ際限なく追加しない。
+
+## 2026-10-03：Color専用GPU readbackを採用
+
+追加依頼「次に改善候補を試して」で、通常再生の`CaptureDevelopmentPreview`を独立型`ForwardColorCapture`へ接続した。shadow描画・samplingとDepth/ObjectId attachmentは維持し、GPUからのcopy/mapとCPU側の補助plane変換・複製を省く。描画Graph、Fence完了、単一所有、完全Capture/Asset更新の診断契約は保つ。既存readback bufferを使い、新GPU資源は増やさない。直接Renderer APIでReloadする利用者も、preview後は先に完全Captureを取得する必要がある。
+
+[今回の実GPUrun](../artifacts/development-console/color-readback-20261003-v1/report.json)は成功。同じ新コードの従来full readback対照を先に1回、ColorのSample CoreCLR/NativeAOTとSDK v2 CoreCLRを続けて各1回実行した。各Console25項目、script側115項目で、完全取得時の色・状態一致、Pause/Capture/選択・Source、Texture交換、実再起動/全状態復元、0/-1/17拒否後の旧Runner保持、compile失敗時保持、full↔preview切替、実copy/map範囲・Fence・正常Disposeを確認した。前回のClient境界修正もNativeAOT/SDK v2で確認した形になる。変更していないSimulationのCPU同値試験は再実行せず、前回の証拠を保持した。
+
+実Vulkan観測では、Desktop D32のfullは4copy/map 1,835,008 bytes、Colorは1copy/map 262,144 bytesで、約86%削減した。Sample CoreCLRのtracked GPU allocationはどちらの経路も4,475,976 bytesを保持しており、GPU確保メモリ削減とは扱わない。8個の正常終了したRendererでlive資源0を確認。DevReadback ledgerはmode/epoch切替だけを最大64件保持し、毎frameの診断JSON保存を増やさない。
+
+|条件|112 Tickの実時間|Simulation TPS|新フレームのWM_PAINT/秒|要求往復平均ms|Server区間平均ms|遅延最大Tick|
+|---|---:|---:|---:|---:|---:|---:|
+|Sample CoreCLR / full対照|1.7980秒|62.29|29.48|22.81|16.14|5|
+|Sample CoreCLR / Color|1.7717秒|63.21|55.31|10.66|4.98|7|
+|Sample NativeAOT / Color|1.7681秒|63.35|62.78|7.50|2.76|2|
+|SDK v2 CoreCLR / Color|1.8088秒|61.92|54.73|10.37|4.85|3|
+
+[比較の要約](../artifacts/development-console/color-readback-20261003-v1/comparison.json)は初回goal再生だけを対象とし、後のmanual操作を混ぜない。返信サイズは全条件約353KBで、転送形式・解像度を変更していない。対照/ColorのSample goal GameState hashとColor hashは一致した。CoreCLRの平均Server区間は約69%短縮、描画回数は約1.88倍。最初の描画/JITなどの影響で最大遅延Tickは5→7となり、全ての指標が改善したとはしない。各1回・約1.8秒の固定入力観測なので、因果の厳密な統計試験・長時間安定性能・モニターPresent FPSは未認証。CoreCLRの60回/秒表示は未達、NativeAOTの短時間WM_PAINT観測だけが60回/秒を超えた。
+
+実行は基点HEAD `8de190d`上の変更を含む作業ツリーBuildで、SourceScopeは`49b3438348d362f7bdc8c6a6932e9adbe85d57daa2d774e61b0fdb531e3936d9`。各ゲームの実Build/Source、通信原本、copy/mapと資源回収を新runへ保存。fresh clone/hosted CI/全旧回帰/正式保存点受入は今回追加していない。対照は試験用環境変数でのみ選ぶ。再現は `pwsh -NoProfile -File eng/verify-color-readback.ps1 -SdkV2`。
+
+今回の改善を通常再生の既定にした。完全取得前のRunner終了ではPreviewだけから全履歴/pendingを復元できない制約は変わらない。次の候補はConsoleの1byteずつのJSON行受信をblock読みへ変更することと、画像転送・コピー量の削減。これらの追加実装は今回の範囲へ広げず、主要経路が通った時点で検証を区切る。

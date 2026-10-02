@@ -45,7 +45,17 @@ public sealed unsafe partial class ForwardRenderer
             if(replace){if(_poisoned)_reloadPipelineQuarantine.Add(oldPipeline);else{FreePipeline(_forwardPipeline);_forwardPipeline=oldPipeline;_fragment=oldFragment;ShaderLayoutJson=oldLayout;}}throw;
         }
     }
-    /// <summary>Prepared full-state input and candidate must be copied and validated before any native allocation. Public epoch/manifest/frame change only after draw/readback completes.</summary>
+    /// <summary>Color-only preview after a complete initial capture. Asset/epoch validation and fence ownership match full captures; the last full diagnostic frame remains a full frame.</summary>
+    public ForwardColorCapture CaptureDevelopmentPreview(ForwardFrameInput input)
+    {
+        Own();if(_developmentInput is null||_developmentFrame is null)throw new RenderContractException("RELOAD_PREVIEW_NOT_READY");
+        var copied=CopyInput(input);ForwardFrameValidation.Validate(copied);
+        if(copied.Binding.RenderEpoch!=_developmentEpoch||copied.Binding.AssetHash!=_developmentManifest)throw new RenderContractException("RELOAD_BINDING_EPOCH");
+        ValidateSameAssets(_developmentInput.Scene,copied.Scene);
+        var capture=CaptureColor(copied);SyncRegistry(copied.Scene);_assetRegistry.MarkUsed(_submitted);_developmentInput=copied;
+        return capture with{Resources=Resources()};
+    }
+    /// <summary>Prepared full-state input and candidate must be copied and validated before any native allocation. Public epoch/manifest/frame change only after draw/readback completes. After color previews, first use CaptureDevelopment to bind the current full state so a rejected result carries current diagnostic planes.</summary>
     public ForwardReloadResult TryReload(ForwardReloadCandidate candidate,ForwardFrameInput preparedInput)
     {
         Own();long start=Stopwatch.GetTimestamp();long beforeEpoch=_developmentEpoch;string beforeManifest=_developmentManifest;
