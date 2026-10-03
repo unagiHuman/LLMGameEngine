@@ -38,7 +38,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             var capture=Capture(copied);
             if(replace){var old=new ForwardAssetResource("forward-fragment","forward-fragment",oldFragment.Sha256,[new("pipeline",oldPipeline.Handle,0)],0);FreePipeline(oldPipeline);_assetRegistry.Retire(old,_completed,_fence.Handle,0);}
-            SyncRegistry(copied.Scene);_assetRegistry.MarkUsed(_submitted);_developmentInput=copied;_developmentFrame=capture with{Resources=Resources()};_developmentEpoch=copied.Binding.RenderEpoch;_developmentManifest=copied.Binding.AssetHash;return CopyCapture(_developmentFrame);
+            SyncRegistry(copied.Scene);_assetRegistry.MarkUsed(_submitted);_developmentInput=copied;_developmentFrame=capture with{Resources=Resources()};_developmentEpoch=copied.Binding.RenderEpoch;_developmentManifest=copied.Binding.AssetHash;
+            if(_preparedPreview is not null&&!_preparedPreview.Assets.Matches(copied.Binding))_preparedPreview=null;
+            return CopyCapture(_developmentFrame);
         }
         catch
         {
@@ -53,6 +55,31 @@ public sealed unsafe partial class ForwardRenderer
         if(copied.Binding.RenderEpoch!=_developmentEpoch||copied.Binding.AssetHash!=_developmentManifest)throw new RenderContractException("RELOAD_BINDING_EPOCH");
         ValidateSameAssets(_developmentInput.Scene,copied.Scene);
         var capture=CaptureColor(copied);SyncRegistry(copied.Scene);_assetRegistry.MarkUsed(_submitted);_developmentInput=copied;
+        if(_preparedPreview is not null&&!_preparedPreview.Assets.Matches(copied.Binding))_preparedPreview=null;
+        return capture with{Resources=Resources()};
+    }
+    /// <summary>Prepare private validated mesh/material copies once for the current successful full capture or accepted asset epoch. No native allocation is performed.</summary>
+    public ForwardPreparedPreview PrepareDevelopmentPreview()
+    {
+        Own();if(_developmentInput is null||_developmentFrame is null)throw new RenderContractException("RELOAD_PREVIEW_NOT_READY");
+        if(_preparedPreview is not null&&_preparedPreview.Assets.Matches(_developmentInput.Binding))return _preparedPreview;
+        var assets=ForwardPreviewAssets.Prepare(_developmentInput);
+        var input=assets.Bind(new(_developmentInput.Binding,_developmentInput.Scene.Camera,_developmentInput.Scene.Instances,_developmentInput.Profile,_developmentInput.ShadowEnabled,_developmentInput.Instanced,_developmentInput.Ui));
+        // Public Capture can replace native assets independently of Development. A prepared handle must bind the already uploaded private asset bytes, not merely matching manifest text.
+        foreach(var mesh in input.Scene.Meshes)
+        {
+            byte[] vertices=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray(),indices=MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();string hash=ForwardReloadPayload.Hash(vertices.Concat(indices).ToArray());
+            if(!_meshes.TryGetValue(mesh.Id,out var native)||native.Hash!=hash)throw new RenderContractException("RELOAD_PREVIEW_STATIC_RESOURCES");
+        }
+        foreach(var material in input.Scene.Materials)if(!_materials.TryGetValue(material.Id,out var native)||native.Hash!=ForwardReloadPayload.Hash(material.BaseColorSrgbRgba))throw new RenderContractException("RELOAD_PREVIEW_STATIC_RESOURCES");
+        return _preparedPreview=new(this,assets);
+    }
+    /// <summary>Validate/copy dynamic data against renderer-owned immutable static assets. Untrusted full inputs keep the separate input-only validation path.</summary>
+    public ForwardColorCapture CaptureDevelopmentPreview(ForwardPreparedPreview handle,ForwardPreviewFrameInput frame)
+    {
+        Own();if(handle is null||!ReferenceEquals(handle.Owner,this)||!ReferenceEquals(handle,_preparedPreview)||_developmentInput is null||_developmentFrame is null||!handle.Assets.Matches(_developmentInput.Binding))throw new RenderContractException("RELOAD_PREVIEW_HANDLE");
+        var copied=handle.Assets.Bind(frame);var capture=CaptureColor(copied,true);
+        _assetRegistry.MarkUsed(_submitted);_developmentInput=copied;
         return capture with{Resources=Resources()};
     }
     /// <summary>Prepared full-state input and candidate must be copied and validated before any native allocation. Public epoch/manifest/frame change only after draw/readback completes. After color previews, first use CaptureDevelopment to bind the current full state so a rejected result carries current diagnostic planes.</summary>
@@ -78,7 +105,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             installed=true;var capture=Capture(prepared);if(_completed<retired.LastUseSerial)throw new RenderContractException("RELOAD_RETIREMENT_FENCE");
             if(oldMesh is not null){Free(oldMesh.Vertices);Free(oldMesh.Indices);}if(oldMaterial is not null){FreeMaterialDescriptors(oldMaterial);Free(oldMaterial.Image);}if(candidate.Kind=="forward-fragment")FreePipeline(oldPipeline);
-            if(candidateMaterial is not null)_materialCandidates.Remove(candidateMaterial);_assetRegistry.Retire(retired,_completed,_fence.Handle,0);SyncRegistry(prepared.Scene);_assetRegistry.MarkUsed(_submitted);_developmentEpoch=prepared.Binding.RenderEpoch;_developmentManifest=prepared.Binding.AssetHash;_developmentInput=prepared;_developmentFrame=capture with{Resources=Resources()};
+            if(candidateMaterial is not null)_materialCandidates.Remove(candidateMaterial);_assetRegistry.Retire(retired,_completed,_fence.Handle,0);SyncRegistry(prepared.Scene);_assetRegistry.MarkUsed(_submitted);_developmentEpoch=prepared.Binding.RenderEpoch;_developmentManifest=prepared.Binding.AssetHash;_developmentInput=prepared;_developmentFrame=capture with{Resources=Resources()};_preparedPreview=null;
             long end=Stopwatch.GetTimestamp();var observation=Observe(true,null,beforeEpoch,beforeManifest,(end-start)*1000.0/Stopwatch.Frequency) with{StartTicks=start,EndTicks=end};return new(observation,CopyCapture(_developmentFrame));
         }
         catch(Exception error)when(error is RenderContractException or InvalidDataException)

@@ -34,6 +34,10 @@ internal sealed class DevelopmentGameViewHost : IDisposable
     private bool resumeClock;
     private (int ProcessId, long Sequence, bool Preview) paintedFrame = (-1, -1, false);
     internal int UniqueFramePaints { get; private set; }
+    private List<long>? paintTimingTimestamps;
+    internal IReadOnlyList<long> PaintTimingTimestamps => paintTimingTimestamps is { } timestamps ? timestamps : Array.Empty<long>();
+    internal bool PaintTimingCapacityExceeded { get; private set; }
+    internal void EnablePaintTimingForProbe() { paintTimingTimestamps = new(4096); PaintTimingCapacityExceeded = false; }
     internal long MaximumTickDebt { get; private set; }
     internal double RealtimeSeconds => realtime.Elapsed.TotalSeconds;
     internal long RealtimeTicks => accepted is null ? 0 : CurrentGameState.Tick - realtimeStartTick;
@@ -89,7 +93,10 @@ internal sealed class DevelopmentGameViewHost : IDisposable
     {
         accepted=Controller.Client.Accepted;preview=Controller.Client.Preview;
         string? color=preview?.Frame?.ColorRgbaBase64??accepted.Frame?.ColorRgbaBase64;
-        displayedBgra=color is null?null:Convert.FromBase64String(color);
+        byte[]? raw=preview?.Frame?.ColorRgbaBytes;
+        int bytes=raw?.Length??(color is null?0:checked((preview?.Frame?.Width??accepted.Frame!.Width)*(preview?.Frame?.Height??accepted.Frame!.Height)*4));
+        if(bytes==0)displayedBgra=null;
+        else{if(displayedBgra?.Length!=bytes)displayedBgra=new byte[bytes];if(raw is not null)raw.CopyTo(displayedBgra,0);else if(!Convert.TryFromBase64String(color!,displayedBgra,out int written)||written!=bytes)throw new GameException("DEV_UI_COLOR");}
         if(displayedBgra is{} pixels)for(int i=0;i<pixels.Length;i+=4)(pixels[i],pixels[i+2])=(pixels[i+2],pixels[i]);
         UpdateInspector();NativeWindow.Invalidate(window,0,0);
     }
@@ -198,7 +205,7 @@ internal sealed class DevelopmentGameViewHost : IDisposable
         if(copied<=0)throw new GameException("DEV_UI_PAINT");GdiScanlines+=copied;
     }
     private void Paint()
-    {nint dc=NativeWindow.BeginPaint(window,out var paint);PaintCalls++;try{if(dc==0)throw new GameException("DEV_UI_DC");Draw(dc);var current=preview?.Frame is{} p?(preview.ProcessId,p.Key.PreviewFrameSequence,true):accepted?.Frame is{} full?(accepted.ProcessId,full.Key.FrameSequence,false):paintedFrame;if(current!=paintedFrame){paintedFrame=current;UniqueFramePaints++;}}finally{NativeWindow.EndPaint(window,ref paint);}}
+    {nint dc=NativeWindow.BeginPaint(window,out var paint);PaintCalls++;try{if(dc==0)throw new GameException("DEV_UI_DC");Draw(dc);var current=preview?.Frame is{} p?(preview.ProcessId,p.Key.PreviewFrameSequence,true):accepted?.Frame is{} full?(accepted.ProcessId,full.Key.FrameSequence,false):paintedFrame;if(current!=paintedFrame){paintedFrame=current;UniqueFramePaints++;if(paintTimingTimestamps is{} timestamps){if(timestamps.Count<8192)timestamps.Add(Stopwatch.GetTimestamp());else PaintTimingCapacityExceeded=true;}}}finally{NativeWindow.EndPaint(window,ref paint);}}
     internal void CaptureWindow(string path)
     {
         const int width=1400,height=900;var bitmap=new NativeWindow.BitmapInfo{Size=40,Width=width,Height=-height,Planes=1,Bits=32,ImageBytes=width*height*4};nint dc=NativeWindow.CreateDc(0);if(dc==0)throw new GameException("DEV_UI_CAPTURE");nint dib=NativeWindow.CreateBitmap(dc,ref bitmap,0,out nint bits,0,0);if(dib==0){NativeWindow.DeleteDc(dc);throw new GameException("DEV_UI_CAPTURE");}nint old=NativeWindow.SelectObject(dc,dib);

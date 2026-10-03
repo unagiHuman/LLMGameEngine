@@ -53,10 +53,24 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 {
     public void Validate()
     {
+        ValidateShape();foreach(var mesh in Meshes)mesh.Validate();foreach(var material in Materials)material.Validate();ValidateDynamicCore(true);
+    }
+    private void ValidateShape()
+    {
         if(Meshes is not {Length:>=1 and <=128}||Materials is not {Length:>=1 and <=128}||Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
         if(Camera is null||Meshes.Any(m=>m is null)||Materials.Any(m=>m is null)||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
-        foreach(var mesh in Meshes)mesh.Validate();foreach(var material in Materials)material.Validate();Camera.Validate();
-        if(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length)throw new RenderContractException("ASSET_DUPLICATE_ID");
+    }
+    internal void ValidateDynamic()
+    {
+        // Static arrays here belong to ForwardPreviewAssets and were validated when its private copy was prepared.
+        if(Instances is not {Length:>=1 and <=4096})throw new RenderContractException("SCENE_BOUNDS");
+        if(Camera is null||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
+        ValidateDynamicCore(false);
+    }
+    private void ValidateDynamicCore(bool validateAssetIds)
+    {
+        Camera.Validate();
+        if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
         var ids=new HashSet<uint>();foreach(var instance in Instances)
         {
             if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
@@ -68,6 +82,8 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 ColorLinear);
 public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
 public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui);
+/// <summary>Dynamic preview input. Static mesh/material arrays are supplied only by the renderer's private prepared assets.</summary>
+public sealed record ForwardPreviewFrameInput(ForwardBinding Binding,ForwardCamera Camera,ForwardInstance[] Instances,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui);
 public sealed record ForwardPassTiming(string PassId,double CpuRecordMilliseconds,double? GpuMilliseconds,string? GpuUnavailableReason);
 public sealed record ForwardObjectProvenance(uint ObjectId,string SourceEntityId,string MeshId,string MaterialId,string MeshAssetSha256,string MaterialAssetSha256,string SourceSymbol);
 public sealed record ForwardNativeResources(long Created,long Destroyed,long Live,long AllocationBytes,long PeakAllocationBytes,long SubmittedSerial,long CompletedSerial,bool Poisoned,string? PoisonReason);

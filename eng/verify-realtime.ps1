@@ -5,7 +5,8 @@ param(
     [switch]$Gpu,
     [switch]$SdkV2,
     [switch]$Preview,
-    [switch]$ColorReadback
+    [switch]$ColorReadback,
+    [switch]$Performance
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,7 @@ $taskOutput = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($OutputDirect
 if (-not $taskOutput.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $taskOutput)) { throw 'Use a new realtime evidence directory inside this workspace.' }
 if ($SdkV2 -and -not $Gpu) { throw '-SdkV2 adds the generated-game GPU main path and requires -Gpu.' }
 if ($ColorReadback -and -not $Gpu) { throw '-ColorReadback checks actual GPU copies and requires -Gpu.' }
+if ($Performance -and $Gpu) { $ColorReadback = $true }
 New-Item -ItemType Directory -Path $taskOutput | Out-Null
 $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
@@ -34,12 +36,14 @@ function Write-RealtimeJson([string]$Path, $Value) { [IO.File]::WriteAllText($Pa
 function Confirm-Realtime([string]$Name, [bool]$Passed) {
     $taskChecks.Add([ordered]@{ name = $Name; passed = $Passed }); if (-not $Passed) { throw ('Realtime check failed: ' + $Name) }
 }
-function Invoke-Realtime([string]$Name, [string]$Executable, [string[]]$Arguments, [int]$TimeoutSeconds = 900, [switch]$ModifiableAssemblies, [ValidateSet('color', 'full')][string]$PreviewReadback = 'color') {
+function Invoke-Realtime([string]$Name, [string]$Executable, [string[]]$Arguments, [int]$TimeoutSeconds = 900, [switch]$ModifiableAssemblies, [ValidateSet('color', 'full')][string]$PreviewReadback = 'color', [ValidateSet('binary','legacy')][string]$PreviewTransport='binary', [ValidateSet('prepared','legacy')][string]$PreviewPrepare='prepared') {
     Write-Host ('Running realtime ' + $Name)
     $taskInfo = [Diagnostics.ProcessStartInfo]::new(); $taskInfo.FileName = $Executable; $taskInfo.WorkingDirectory = $taskRoot
     $taskInfo.UseShellExecute = $false; $taskInfo.CreateNoWindow = $true; $taskInfo.RedirectStandardOutput = $true; $taskInfo.RedirectStandardError = $true
     if ($ModifiableAssemblies) { $taskInfo.Environment['DOTNET_MODIFIABLE_ASSEMBLIES'] = 'debug' }
     $taskInfo.Environment['ENGINE_DEVELOPMENT_PREVIEW_READBACK'] = $PreviewReadback
+    $taskInfo.Environment['ENGINE_DEVELOPMENT_PREVIEW_TRANSPORT'] = $PreviewTransport
+    $taskInfo.Environment['ENGINE_DEVELOPMENT_PREVIEW_PREPARE'] = $PreviewPrepare
     foreach ($taskArgument in $Arguments) { $taskInfo.ArgumentList.Add($taskArgument) }
     $taskProcess = [Diagnostics.Process]::new(); $taskProcess.StartInfo = $taskInfo
     $taskPid = $null; $taskExit = $null; $taskTimedOut = $false; $taskStarted = [DateTimeOffset]::UtcNow.ToString('o'); $taskClock = [Diagnostics.Stopwatch]::StartNew()
@@ -52,7 +56,7 @@ function Invoke-Realtime([string]$Name, [string]$Executable, [string[]]$Argument
         [IO.File]::WriteAllText((Join-Path $taskOutput ($Name + '.stderr.log')), $taskStderr.GetAwaiter().GetResult(), $taskUtf8)
     } finally {
         $taskClock.Stop(); $taskProcess.Dispose()
-        $taskCommands.Add([ordered]@{ name = $Name; executable = $Executable; arguments = $Arguments; processId = $taskPid; exitCode = $taskExit; timedOut = $taskTimedOut; startedAtUtc = $taskStarted; elapsedMilliseconds = $taskClock.Elapsed.TotalMilliseconds; modifiableAssemblies = $(if ($ModifiableAssemblies) { 'debug' } else { $null }); previewReadback = $PreviewReadback; stdout = ($Name + '.stdout.log'); stderr = ($Name + '.stderr.log') })
+        $taskCommands.Add([ordered]@{ name = $Name; executable = $Executable; arguments = $Arguments; processId = $taskPid; exitCode = $taskExit; timedOut = $taskTimedOut; startedAtUtc = $taskStarted; elapsedMilliseconds = $taskClock.Elapsed.TotalMilliseconds; modifiableAssemblies = $(if ($ModifiableAssemblies) { 'debug' } else { $null }); previewReadback = $PreviewReadback; previewTransport=$PreviewTransport; previewPreparation=$PreviewPrepare; stdout = ($Name + '.stdout.log'); stderr = ($Name + '.stderr.log') })
         Write-RealtimeJson (Join-Path $taskOutput 'commands.json') $taskCommands.ToArray()
     }
     Confirm-Realtime ($Name + '-exit') ($taskExit -eq 0 -and -not $taskTimedOut)
@@ -131,7 +135,7 @@ try {
     $taskHead = @(& git -c ('safe.directory=' + $taskRoot.Replace('\', '/')) -C $taskRoot rev-parse --verify HEAD 2>$null)
     if ($LASTEXITCODE -ne 0 -or $taskHead.Count -ne 1 -or $taskHead[0] -notmatch '^[0-9a-f]{40}$') { throw 'An actual Git source revision is required.' }
     $taskRevision = $taskHead[0].Trim(); $taskScopeHash = Get-RealtimeSourceScope
-    Write-RealtimeJson (Join-Path $taskOutput 'selection.json') @{ sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; input = $taskInput; inputSha256 = Get-RealtimeHash $taskInput; shaders = (Join-Path $taskShaders 'a'); developmentShaders = (Join-Path $taskDevelopmentShaders 'a'); gpuRequested = [bool]$Gpu; sdkV2Requested = [bool]$SdkV2; previewRequested = [bool]$Preview; colorReadbackRequested = [bool]$ColorReadback; comparisonOrder = $(if ($ColorReadback) { 'Sample CoreCLR full readback first, then color readback CoreCLR/NativeAOT, then SDK v2 CoreCLR; one fixed 112 Tick play observation each. No performance pass threshold or rerun-until-fast.' } else { $null }) }
+    Write-RealtimeJson (Join-Path $taskOutput 'selection.json') @{ sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; input = $taskInput; inputSha256 = Get-RealtimeHash $taskInput; shaders = (Join-Path $taskShaders 'a'); developmentShaders = (Join-Path $taskDevelopmentShaders 'a'); gpuRequested = [bool]$Gpu; sdkV2Requested = [bool]$SdkV2; previewRequested = [bool]$Preview; colorReadbackRequested = [bool]$ColorReadback; performanceRequested=[bool]$Performance; longObservation='5s warmup +55s measured with4096 idle tape frames; no forced GC; 60 unique WM_PAINT/s remains the target, not physical Present FPS'; comparisonOrder = $(if ($Performance) { 'CoreCLR legacy JSON/static preparation then binary/prepared Sample both Runtimes and SDK v2 CoreCLR; one112 Tick observation and one60s observation per optimized case, no rerun-until-fast.' } elseif ($ColorReadback) { 'Sample CoreCLR full readback first, then color readback CoreCLR/NativeAOT, then SDK v2 CoreCLR; one fixed 112 Tick play observation each. No performance pass threshold or rerun-until-fast.' } else { $null }) }
     $null = Invoke-Realtime 'locked-windows-sdk' $taskDotnet @('restore', (Join-Path $PSScriptRoot 'WindowsSdk/WindowsSdk.csproj'), '--locked-mode')
     $taskSampleProject = Join-Path $taskRoot 'src/Samples.GravityGate/Samples.GravityGate.csproj'
     $taskConsoleProject = Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
@@ -143,10 +147,11 @@ try {
             $null = Invoke-Realtime ($taskBuild.name + '-' + $taskMode + '-build') $taskDotnet @($(if ($taskNative) { 'publish' } else { 'build' }), $taskBuild.project, '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '-o', $taskProducts)
         }
         $taskSuites = @()
-        if (-not $ColorReadback) {
+        if (-not $ColorReadback -and -not $Performance) {
             $taskSuites = @(@{ name = ('cpu-' + $taskMode); action = '--development-advance-suite' })
             if ($Preview) { $taskSuites += @{ name = ('cpu-preview-' + $taskMode); action = '--development-preview-suite' } }
         }
+        if($Performance){$taskSuites=@(@{name=('cpu-compact-'+$taskMode);action='--development-compact-suite'})}
         foreach ($taskSuite in $taskSuites) {
             $taskCpuOutput = Join-Path $taskOutput $taskSuite.name
             $taskExecutable = $(if ($taskNative) { Join-Path $taskOutput 'sample-native/Samples.GravityGate.exe' } else { $taskDotnet })
@@ -156,10 +161,33 @@ try {
             $taskReport = Confirm-RealtimeReport ($taskSuite.name + '-main-paths') (Join-Path $taskCpuOutput 'report.json') $taskPid $taskRuntime
             $taskCases.Add([ordered]@{ name = $taskSuite.name; runtime = $taskRuntime; gpu = $false; suite = $taskSuite.action; report = (Join-Path $taskCpuOutput 'report.json'); checks = @($taskReport.checks).Count })
         }
+        if ($Performance) {
+            foreach($taskCpuName in @('stream','preview-assets')) {
+                $taskCpuOutput=Join-Path $taskOutput ('cpu-'+$taskCpuName+'-'+$taskMode)
+                if($taskCpuName -ceq 'stream') {
+                    $taskExecutable=$(if($taskNative){Join-Path $taskOutput 'console-native/Engine.DebugConsole.exe'}else{$taskDotnet})
+                    $taskArguments=@('--development-stream-suite','--output',$taskCpuOutput)
+                    if(-not $taskNative){$taskArguments=@((Join-Path $taskOutput 'console-coreclr/Engine.DebugConsole.dll'))+$taskArguments}
+                } else {
+                    $taskRendererProject=Join-Path $taskRoot 'src/Engine.Rendering.DevelopmentProbe/Engine.Rendering.DevelopmentProbe.csproj';$taskRendererProducts=Join-Path $taskOutput ('renderer-'+$taskMode)
+                    # This probe keeps one AOT-inclusive lock for both build modes, like Build-RealtimeTool.
+                    $null=Invoke-Realtime ('renderer-'+$taskMode+'-locked-restore') $taskDotnet @('restore',$taskRendererProject,'-r','win-x64','-p:PublishAot=true','--locked-mode')
+                    $null=Invoke-Realtime ('renderer-'+$taskMode+'-build') $taskDotnet @($(if($taskNative){'publish'}else{'build'}),$taskRendererProject,'-c','Release','-r','win-x64','--no-restore',('-p:PublishAot='+$taskAot),'-o',$taskRendererProducts)
+                    $taskExecutable=$(if($taskNative){Join-Path $taskRendererProducts 'Engine.Rendering.DevelopmentProbe.exe'}else{$taskDotnet})
+                    $taskArguments=@('--preview-assets','--output',$taskCpuOutput)
+                    if(-not $taskNative){$taskArguments=@((Join-Path $taskRendererProducts 'Engine.Rendering.DevelopmentProbe.dll'))+$taskArguments}
+                }
+                $taskPid=Invoke-Realtime ('cpu-'+$taskCpuName+'-'+$taskMode) $taskExecutable $taskArguments
+                $taskReport=Get-Content -LiteralPath (Join-Path $taskCpuOutput 'report.json') -Raw|ConvertFrom-Json -Depth 60
+                Confirm-Realtime ('cpu-'+$taskCpuName+'-'+$taskMode+'-checks') ($taskReport.status -ceq 'passed' -and $taskReport.processId -eq $taskPid -and @($taskReport.checks).Count -gt 0 -and @($taskReport.checks|Where-Object{-not $_.passed}).Count -eq 0)
+                $taskCases.Add([ordered]@{name=('cpu-'+$taskCpuName+'-'+$taskMode);runtime=$taskRuntime;gpu=$false;report=(Join-Path $taskCpuOutput 'report.json');checks=@($taskReport.checks).Count})
+            }
+        }
     }
     if ($Gpu) {
         $taskGames = [Collections.Generic.List[object]]::new()
-        if ($ColorReadback) { $taskGames.Add(@{ name = 'sample-full'; project = $taskSampleProject; runtimes = @('CoreCLR'); readback = 'full' }) }
+        if ($Performance) { $taskGames.Add(@{ name = 'sample-legacy'; project = $taskSampleProject; runtimes = @('CoreCLR'); readback = 'color' }) }
+        elseif ($ColorReadback) { $taskGames.Add(@{ name = 'sample-full'; project = $taskSampleProject; runtimes = @('CoreCLR'); readback = 'full' }) }
         $taskGames.Add(@{ name = 'sample'; project = $taskSampleProject; runtimes = @('CoreCLR', 'NativeAOT'); readback = 'color' })
         if ($SdkV2) {
             $taskGenerator = Build-RealtimeTool 'Engine.Gameplay.SdkGenerator'; $taskGenerated = Join-Path $taskOutput 'sdk-v2-project'
@@ -177,19 +205,29 @@ try {
                 $taskExecutable = $(if ($taskNative) { Join-Path $taskOutput 'console-native/Engine.DebugConsole.exe' } else { $taskDotnet })
                 $taskArguments = @('--game-development', '--realtime-probe', '--root', $taskRoot, '--dotnet', $taskDotnet, '--project', $taskGame.project, '--runtime', $taskRuntime, '--input', $taskInput, '--shaders', (Join-Path $taskShaders 'a'), '--development-shaders', (Join-Path $taskDevelopmentShaders 'a'), '--output', $taskCaseOutput, '--source-revision', $taskRevision)
                 if (-not $taskNative) { $taskArguments = @((Join-Path $taskOutput 'console-coreclr/Engine.DebugConsole.dll')) + $taskArguments }
-                $taskPid = Invoke-Realtime ($taskCaseName + '-realtime-probe') $taskExecutable $taskArguments -PreviewReadback $taskGame.readback
+                $taskLegacy=$taskGame.name -ceq 'sample-legacy';$taskTransport=$(if($taskLegacy){'legacy'}else{'binary'});$taskPrepare=$(if($taskLegacy){'legacy'}else{'prepared'})
+                $taskPid = Invoke-Realtime ($taskCaseName + '-realtime-probe') $taskExecutable $taskArguments -PreviewReadback $taskGame.readback -PreviewTransport $taskTransport -PreviewPrepare $taskPrepare
                 $taskReport = Confirm-RealtimeReport ($taskCaseName + '-main-paths') (Join-Path $taskCaseOutput 'report.json') $taskPid $taskRuntime -Console
                 $taskRealtime = Get-Content -LiteralPath (Join-Path $taskCaseOutput 'realtime-report.json') -Raw | ConvertFrom-Json -Depth 60
                 Confirm-Realtime ($taskCaseName + '-realtime-report') ($taskRealtime.runtime -ceq $taskRuntime -and $taskRealtime.ticks -eq 112 -and $taskRealtime.seconds -gt 0 -and $taskRealtime.uniquePreviewPaints -gt 0)
                 if ($ColorReadback) { Confirm-Readback $taskCaseName $taskCaseOutput $taskGame.readback }
-                $taskCases.Add([ordered]@{ name = $taskCaseName; runtime = $taskRuntime; gpu = $true; readbackMode = $taskGame.readback; report = (Join-Path $taskCaseOutput 'report.json'); realtimeReport = (Join-Path $taskCaseOutput 'realtime-report.json'); measurements = $taskRealtime })
+                $taskCases.Add([ordered]@{ name = $taskCaseName; runtime = $taskRuntime; gpu = $true; readbackMode = $taskGame.readback; transport=$taskTransport; preparation=$taskPrepare; report = (Join-Path $taskCaseOutput 'report.json'); realtimeReport = (Join-Path $taskCaseOutput 'realtime-report.json'); measurements = $taskRealtime })
+                if($Performance -and -not $taskLegacy) {
+                    $taskLongName='long-'+$taskGame.name+'-'+$taskMode;$taskLongOutput=Join-Path $taskOutput $taskLongName
+                    $taskLongArguments=@($taskArguments|ForEach-Object{if($_ -ceq '--realtime-probe'){'--long-realtime-probe'}elseif($_ -ceq $taskCaseOutput){$taskLongOutput}else{$_}})
+                    $taskLongPid=Invoke-Realtime $taskLongName $taskExecutable $taskLongArguments
+                    $taskLongReport=Confirm-RealtimeReport ($taskLongName+'-main-paths') (Join-Path $taskLongOutput 'report.json') $taskLongPid $taskRuntime -Console
+                    Confirm-Readback $taskLongName $taskLongOutput 'color'
+                    $taskLongMeasurements=Get-Content -LiteralPath (Join-Path $taskLongOutput 'long-realtime-report.json') -Raw|ConvertFrom-Json -Depth 60
+                    $taskCases.Add([ordered]@{name=$taskLongName;runtime=$taskRuntime;gpu=$true;report=(Join-Path $taskLongOutput 'report.json');measurements=$taskLongMeasurements})
+                }
             }
         }
     }
     $taskStatus = 'passed'
 } catch { $taskFailure = $_.Exception.Message }
 finally {
-    Write-RealtimeJson (Join-Path $taskOutput 'report.json') @{ schemaVersion = 1; task = $(if ($ColorReadback) { 'development-console-color-readback-main-paths-and-comparison' } elseif ($Preview) { 'development-console-lightweight-preview-main-paths' } else { 'development-console-realtime-main-paths' }); status = $taskStatus; generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; previewRequested = [bool]$Preview; colorReadbackRequested = [bool]$ColorReadback; gpuRequested = [bool]$Gpu; gpuStatus = $(if ($Gpu -and $taskStatus -ceq 'passed') { 'passed' } else { 'unverified' }); cases = $taskCases.ToArray(); checks = $taskChecks.ToArray(); failure = $taskFailure; unverified = @('Other OS/CPU/GPU and physical input.', 'Human usability, full legacy regression and formal save-point acceptance.', '60 display FPS is not certified by fixed simulation Tick frequency; see distinct realtime measurements.', 'ColorReadback mode leaves unchanged Simulation CPU equivalence suites to the existing preview runs; it does not rerun them.') }
+    Write-RealtimeJson (Join-Path $taskOutput 'report.json') @{ schemaVersion = 1; task = $(if ($Performance) { 'development-console-preview-transport-preparation-and-long-session' } elseif ($ColorReadback) { 'development-console-color-readback-main-paths-and-comparison' } elseif ($Preview) { 'development-console-lightweight-preview-main-paths' } else { 'development-console-realtime-main-paths' }); status = $taskStatus; generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; previewRequested = [bool]$Preview; colorReadbackRequested = [bool]$ColorReadback; performanceRequested=[bool]$Performance; gpuRequested = [bool]$Gpu; gpuStatus = $(if ($Gpu -and $taskStatus -ceq 'passed') { 'passed' } else { 'unverified' }); cases = $taskCases.ToArray(); checks = $taskChecks.ToArray(); failure = $taskFailure; unverified = @('Other OS/CPU/GPU and physical input.', 'Human usability, full legacy regression and formal save-point acceptance.', '60 display FPS is not certified by fixed simulation Tick frequency; see distinct realtime measurements.', 'ColorReadback mode leaves unchanged Simulation CPU equivalence suites to the existing preview runs; it does not rerun them.') }
     Pop-Location
 }
 if ($taskStatus -cne 'passed') { throw $taskFailure }

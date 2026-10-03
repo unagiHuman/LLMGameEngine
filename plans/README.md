@@ -33,6 +33,8 @@
 
 同日の「次に改善候補を試して」で、通常PreviewをColor専用GPU readbackへ接続した。同じコードのfull対照との比較と、Sample両Runtime/SDK v2 CoreCLRの主要経路を確認。約55〜63 WM_PAINT/秒を観測し、Colorを既定にした。[実測・未達・制約](p6-development-progress.md)を参照。完全診断とGPU確保量は維持し、長時間/Present/他Targetは未認証。
 
+同日の「4つとも対応して」により、block受信・画像binary転送・static描画準備のcache・継続計測を追加した。約1分後の完全返信が4MiBを超える不具合も、全履歴と予算を保持して修正した。修正版の両Runtime/SDK v2 CoreCLRで完全Capture/別process復元とGC・メモリ推移を確認。[結果と次の改善](p6-development-progress.md)を参照。継続観測の表示は約58〜59回/秒で60未達、Present・無期限・他Targetは未認証。
+
 P6 W75〜W76には、ユーザー追加依頼による[新ゲームの開発操作・Reload統合の受入条件](../spec/p6-development-integration-acceptance.md)も適用する。Source `03c3186` でWindows両Runtime・実GPU・同Source CPU CIの主要経路を確認した。[追加統合の進捗と起動](p6-development-progress.md)を参照。追加の全保存監査・複製・ZIPは2026-10-02のユーザー指示で後回しにした。主要経路確認済みと、保存点の正式受入済みを区別する。
 
 2026-10-01の追加依頼で[P6 W65〜W76](p6-progress.md)へ着手。[事前受入](../spec/p6-windows-acceptance.md)・[詳細補遺](../spec/p6-contract-details-v1.md)を凍結した。W29〜64の未達ゲートを残したWindows先行実装であり、全TargetのG7認証とは区別する。

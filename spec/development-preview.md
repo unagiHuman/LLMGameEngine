@@ -35,3 +35,19 @@ Preview非対応の既存SDK v2 glueは能力情報で判断し、従来の`adva
 測定は同じ固定入力の112 Tick。目標64HzのSimulation TPS、WM_PAINTで新しい画像を描いた回数、Preview返信量を別々に記録する。再生時間はgoalのPreviewが受理された時点までで、完全診断の取得は区間外。前回の最終完全返信までの時間とは取得条件の差がある。性能未達を成功値へ置き換えず、モニターのPresent FPS・長時間・他Targetをこの確認だけで認証しない。
 
 Color専用試行の主要経路は`eng/verify-color-readback.ps1 -SdkV2`で確認する。Sample CoreCLRのfull対照を先に1回実行し、次にColorのSample CoreCLR/NativeAOTとSDK v2 CoreCLRを各1回実行する。色と全状態の完全取得時の一致、full↔preview切替、編集・再起動・失敗保持、実copy/map・Fence・正常Disposeを確認する。Colorは256×256×4=262,144 bytesを1planeだけcopy/mapし、完全取得は4planeへ戻る必要がある。変更しないSimulationのCPU同値試験、旧全回帰、正式保存点監査は追加しない。性能比較は結果を記録し、60FPSを合格へ緩めたり成功するまで測り直したりしない。
+
+## 返信・画像転送・描画準備と継続計測
+
+2026-10-03の追加依頼「4つとも対応して」に対応する。Consoleの返信読み取りは持続する64KiB bufferで行い、JSONの改行より後の読み込み済みbytesを次の返信に保持する。完全診断は既存JSONLを使う。通常previewは能力`binaryPreview`がある場合に`previewAdvanceBinary`を使う。
+
+バイナリ返信はmagic `P6PVB001` 8bytes、metadata長int32LE、RGBA長int32LEの16byte prefix、その直後のUTF-8 JSON metadata、RGBA本体の順とする。末尾改行はない。metadataは1〜65,536bytes、RGBAは最大512×512×4bytes、Frameなしでは0、FrameありではWidth×Height×4と厳密一致する。metadataのBase64は空、raw bytesはJSONから除外する。識別子・前後State・Color SHA検証に通過してから公開する。拒否返信の保持画像も検証する。応答の期限はprefixからbody完了まで共通30秒。途中EOF・不正長・hash・期限切れでは接続を終了し、途中から再同期しない。旧能力/glueは従来経路へ戻す。`ENGINE_DEVELOPMENT_PREVIEW_TRANSPORT=legacy`は同Build比較用である。
+
+UI用BGRA bufferを再利用し、受理したRGBAを直接書き換えない。通常previewの証拠はmetadataとrequestを残し、最初の4つだけRGBAを別ファイルに保存する。画像本体は全返信で長さ・SHAを検証するが、全画像を保存した監査とはしない。preview exchange一覧は完全取得・終了時にまとめて保存し、各返信で累積一覧を書き直さない。
+
+Vulkan Rendererは完全Capture/成功Asset交換後の検証済みstatic Mesh/Materialをprivate copyとして保持する。Rendererが発行したprepared handleで、通常previewのdynamic Camera/Instances/UI/Bindingだけをコピー・検証する。handleの所有Renderer・run/build/manifest/epochは固定し、native Mesh/Texture変更や成功Asset交換で旧handleを失効する。一般の全入力Capture APIは従来の完全検証を維持する。Instance upload bufferのClearは実使用部分とpaddingに限定する。`ENGINE_DEVELOPMENT_PREVIEW_PREPARE=legacy`は静的再検証の対照経路である。
+
+試験前の確認範囲は`eng/verify-preview-performance.ps1`。両Runtimeでblock readerの断片化・連結・body内LF・EOF・長さ・共通期限と、prepared staticのprivate copy/identity/dynamic検証を確認する。`-Gpu -SdkV2`では従来JSON/準備のSample CoreCLR対照を先に1回、最適化したSample両Runtime/SDK v2 CoreCLRの主要操作を各1回確認する。各最適化経路で5秒warmup＋55秒計測を1回行い、4096 Tickの既存契約内に収めるため4096 frameのidle入力を使う。112 Tickの移動/goal確認も別途保持する。
+
+継続計測は平均・5秒窓のSimulation TPS/unique WM_PAINT頻度、返信/Server時間、画面間隔p95/max・100ms超停止、両processのallocated/managed heap/Gen0〜2/working set/private bytesを保存する。強制GCを測定区間へ入れない。目標は60 unique WM_PAINT/秒、Simulation 64Hzで、達成可否は性能観測として報告する。機能整合性・Pause後の完全State/Color一致・資源Fence/正常Disposeは必須である。性能未達を機能成功に混ぜず、目標を緩めず、成功まで再測定しない。4096 frame Tapeとjournal/receiptの意図した増加を記録し、短いTapeとの条件差や物理モニターPresent、より長時間・他Target未確認を明記する。
+
+最初の継続実GPU確認で、約1分の全tick journalにより完全Frame/Replyの重複canonical JSONが既存4MiB境界を超え、完全取得時にRunnerが終了した。4096入力・全履歴を保持するため、境界を広げず完全返信のwireだけをcompact化する。能力`compactFullReply`がある場合、Full requestは`compactReply=true`とし、返信のCanonicalState/Frame.CanonicalFullStateを空にする。Snapshotの全State・hash・履歴、Color/Depth/ObjectId、shadowを含むnative観測は保持する。ConsoleはSnapshotから双方のcanonicalを決定的に再計算してから従来の全検証を行う。wire原本を`reply-*.json.wire.json`、再展開した完全返信を`reply-*.json`へ保存する。初回/復元ReadyはClientの`ENGINE_DEVELOPMENT_COMPACT_READY=1`要求に応じ同方式を選ぶ。旧Runnerは環境変数を無視し、能力なしでは従来完全返信を用いる。最大wire/State bytesは4MiBのまま。既に検証したFrameのローカル複製はimmutable DTOと独立したObjects/Passes配列を使い、転送制限をローカルコピーへ適用しない。4096最大shapeのCPU予算確認と、長時間後のPause/Capture/別process完全復元を追加してから採用する。

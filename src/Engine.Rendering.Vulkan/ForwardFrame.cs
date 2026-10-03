@@ -18,12 +18,14 @@ public sealed unsafe partial class ForwardRenderer
     {
         byte[] vertices=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray(),indices=MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();string hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));
         if(_meshes.TryGetValue(mesh.Id,out var old)&&old.Hash==hash)return;
+        _preparedPreview=null;
         var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,Vertices=Buffer((ulong)vertices.Length,BufferUsageFlags.VertexBufferBit),Indices=Buffer((ulong)indices.Length,BufferUsageFlags.IndexBufferBit)};Write(target.Vertices,vertices);Write(target.Indices,indices);
         if(old is not null){Free(old.Vertices);Free(old.Indices);}_meshes[mesh.Id]=target;
     }
     private void EnsureMaterial(ForwardMaterial material)
     {
         string hash=Convert.ToHexStringLower(SHA256.HashData(material.BaseColorSrgbRgba));if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash)return;
+        _preparedPreview=null;
         var target=new MaterialTarget{Hash=hash};_materialCandidates.Add(target);target.Image=Image(1,1,Format.R8G8B8A8Unorm,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit);
         NativeBuffer staging=Buffer(4,BufferUsageFlags.TransferSrcBit);Write(staging,material.BaseColorSrgbRgba);Begin();Transition(target.Image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit,0,AccessFlags.TransferWriteBit);
         var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(1,1,1)};_vk.CmdCopyBufferToImage(_command,staging.Handle,target.Image.Handle,ImageLayout.TransferDstOptimal,1,in copy);Transition(target.Image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();Free(staging);
@@ -41,17 +43,21 @@ public sealed unsafe partial class ForwardRenderer
         var provenance=input.Scene.Instances.Select(instance=>new ForwardObjectProvenance(instance.ObjectId,instance.SourceEntityId,input.Scene.Meshes[instance.MeshIndex].Id,input.Scene.Materials[instance.MaterialIndex].Id,input.Scene.Meshes[instance.MeshIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].AssetSha256,input.Scene.Materials[instance.MaterialIndex].SourceSymbol)).ToArray();
         return new((int)Width,(int)Height,color,depth,ids,shadowDepth,_depthFormat.ToString(),input.Binding,input.Profile,recorded.Graph,passTimings,provenance,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),"vulkan-gpu-attachment-readback","Opaque GGX / directional shadow / CPU skin vertex buffers / actual indexed instancing / UI rectangles. Single queue synchronous frame; last512 submission history bounded. Depth D16 uses normalized u16/65535 if D32 unavailable. Aggregate mesh/material IDs <=128 per renderer session; new IDs beyond cap rejected, arbitrary GPU streaming unsupported. Light components/intensity/ambient/exposure bounded <=10000. No general glTF, transparent materials, IBL, Metal/mobile hardware, physics feedback or driver-internal memory proof.") {ExecutedBarriers=_executedBarriers.ToArray(),Submissions=_submissions.ToArray(),NativeBindings=NativeBindings(input.Scene),GpuTimestamps=timestampRecords};
     }
-    private ForwardColorCapture CaptureColor(ForwardFrameInput input)
+    private ForwardColorCapture CaptureColor(ForwardFrameInput input,bool preparedAssets=false)
     {
-        var recorded=RecordFrame(input,true);byte[] color=Readback((ulong)Width*Height*4);var passTimings=PassTimings(recorded,out var timestampRecords);
+        var recorded=RecordFrame(input,true,preparedAssets);byte[] color=Readback((ulong)Width*Height*4);var passTimings=PassTimings(recorded,out var timestampRecords);
         return new((int)Width,(int)Height,color,input.Binding,input.Profile,recorded.Graph,passTimings,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),LastReadbackObservation()!,"vulkan-gpu-color-attachment-readback","Forward color preview only. Shadow drawing/sampling, depth and object ID attachments are retained. Only RGBA8 color is copied into the existing buffer and mapped after the completed fence; diagnostic planes require a full capture.") {ExecutedBarriers=_executedBarriers.ToArray(),GpuTimestamps=timestampRecords};
     }
     private sealed record FrameRecording(CompiledRenderGraph Graph,double[] CpuRecordMilliseconds,uint ShadowSize,int DrawCalls,int InstanceDrawCalls);
-    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly)
+    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false)
     {
-        Own();ForwardFrameValidation.Validate(input);
-        if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
-        Wait();foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);
+        Own();
+        if(!preparedAssets)
+        {
+            ForwardFrameValidation.Validate(input);
+            if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+        }
+        Wait();if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
@@ -83,7 +89,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void WriteInstances(ForwardScene scene,List<ForwardInstance> instances)
     {
-        _instanceBytes.AsSpan().Clear();for(int i=0;i<instances.Count;i++)
+        _instanceBytes.AsSpan(0,checked(instances.Count*160)).Clear();for(int i=0;i<instances.Count;i++)
         {
             var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);Vector(data,16,new(normal.M11,normal.M12,normal.M13,0));Vector(data,20,new(normal.M21,normal.M22,normal.M23,0));Vector(data,24,new(normal.M31,normal.M32,normal.M33,0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,material.BaseColorLinear);Vector(data,32,new(material.Metallic,material.Roughness,0,0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
         }

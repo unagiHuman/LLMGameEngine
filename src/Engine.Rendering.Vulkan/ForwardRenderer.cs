@@ -11,6 +11,17 @@ using VkBuffer=Silk.NET.Vulkan.Buffer;
 namespace Engine.Rendering.Vulkan;
 
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson);
+/// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
+public sealed class ForwardPreparedPreview
+{
+    internal ForwardRenderer Owner{get;}
+    internal ForwardPreviewAssets Assets{get;}
+    public string RunId=>Assets.RunId;
+    public string BuildHash=>Assets.BuildHash;
+    public string AssetHash=>Assets.AssetHash;
+    public uint RenderEpoch=>Assets.RenderEpoch;
+    internal ForwardPreparedPreview(ForwardRenderer owner,ForwardPreviewAssets assets){Owner=owner;Assets=assets;}
+}
 /// <summary>Bounded opaque Forward/PBR backend. All captured pixels/depth/IDs originate from GPU attachments.</summary>
 public sealed unsafe partial class ForwardRenderer:IDisposable
 {
@@ -32,6 +43,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private readonly List<ForwardBarrierExecution> _executedBarriers=[];
     private readonly List<ForwardReadbackCopy> _frameCopies=[];
     private ForwardReadbackObservation? _lastReadbackObservation;
+    private ForwardPreparedPreview? _preparedPreview;
     private readonly List<ForwardSubmission> _submissions=[];
     private readonly SpirvAsset _vertex,_shadow,_uiVertex,_uiFragment;
     private SpirvAsset _fragment;

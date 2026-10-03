@@ -17,7 +17,7 @@ internal sealed record DevelopmentReadbackEvidence(int ProcessId,long Tick,long 
 internal partial class DevelopmentReadbackJson:JsonSerializerContext;
 
 /// <summary>Opt-in sample glue. Full fixed-point DTOs are read only; presentation floats never return to gameplay.</summary>
-public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevPreviewProvider
+public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevRawPreviewProvider
 {
     private readonly GravityGateModule _module;
     private readonly ForwardShaderPaths _paths;
@@ -31,6 +31,8 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevPr
     private ForwardMesh[]? _cachedMeshes;
     private ForwardMaterial[]? _cachedMaterials;
     private readonly bool _fullPreviewReadback=PreviewReadbackMode();
+    private readonly bool _legacyPreparation=PreviewPreparationMode();
+    private ForwardPreparedPreview? _preparedPreview;
     private readonly List<DevelopmentReadbackEvidence> _readbacks=[];
     private string? _lastReadbackMode;
     private long _lastReadbackEpoch=-1;
@@ -68,13 +70,13 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevPr
         var input=Extract(context,prepared);byte[] bytes=Convert.FromBase64String(candidate.PayloadBase64);var native=_renderer.TryReload(new(candidate.Kind,candidate.StableId,candidate.EncodingVersion,candidate.SourceSha256,candidate.CookedSha256,bytes,candidate.ExpectedRenderEpoch),input);
         string observation=JsonSerializer.Serialize(native.Observation,ForwardReloadJson.Default.ForwardReloadObservation);string exchangeObservation=JsonSerializer.Serialize(native.Observation with{ShadowDepthFloat32LittleEndianBase64=null},ForwardReloadJson.Default.ForwardReloadObservation);
         if(!native.Observation.Accepted){CacheVisual(before.State.Visual,before.State.RenderEpoch);return new(new(false,native.Observation.Code,candidate.TxId,before.State.Visual,before.State.RenderEpoch,exchangeObservation),CopyFrame(_lastFrame));}
-        if(native.Capture is null)throw new GameException("DEV_ASSET_CAPTURE_MISSING");RecordReadback("full",prepared.State.Game.State.Tick,prepared.State.RenderEpoch,native.Capture.ColorRgba);var bundle=Bundle(context,prepared,native.Capture,observation);_lastFrame=bundle;return new(new(true,null,candidate.TxId,prepared.State.Visual,prepared.State.RenderEpoch,exchangeObservation),CopyFrame(bundle));
+        if(native.Capture is null)throw new GameException("DEV_ASSET_CAPTURE_MISSING");_preparedPreview=_renderer.PrepareDevelopmentPreview();RecordReadback("full",prepared.State.Game.State.Tick,prepared.State.RenderEpoch,native.Capture.ColorRgba);var bundle=Bundle(context,prepared,native.Capture,observation);_lastFrame=bundle;return new(new(true,null,candidate.TxId,prepared.State.Visual,prepared.State.RenderEpoch,exchangeObservation),CopyFrame(bundle));
     }
     public DevFrameBundle Capture(DevCaptureContext context,DevSnapshot snapshot)
     {
         ObjectDisposedException.ThrowIf(_disposed,this);ValidateSnapshot(snapshot);var input=Extract(context,snapshot);bool initial=_renderer is null;
         if(initial){if(GameFormat.Hash(File.ReadAllBytes(_paths.Fragment))!=ForwardReloadPayload.OriginalSpirvSha256)throw new GameException("DEV_BASE_FRAGMENT_HASH");_renderer=new(_paths);}
-        var shader=snapshot.State.Visual.Assets.Single(a=>a.Kind=="forward-fragment");var capture=_renderer!.CaptureDevelopment(input,initial?Convert.FromBase64String(shader.PayloadBase64):null,initial?shader.SourceSha256:null);RecordReadback("full",snapshot.State.Game.State.Tick,snapshot.State.RenderEpoch,capture.ColorRgba);string observation=JsonSerializer.Serialize(_renderer.DevelopmentObservation(),ForwardReloadJson.Default.ForwardReloadObservation);var bundle=Bundle(context,snapshot,capture,observation);_lastFrame=bundle;return CopyFrame(bundle);
+        var shader=snapshot.State.Visual.Assets.Single(a=>a.Kind=="forward-fragment");var capture=_renderer!.CaptureDevelopment(input,initial?Convert.FromBase64String(shader.PayloadBase64):null,initial?shader.SourceSha256:null);_preparedPreview=_renderer.PrepareDevelopmentPreview();RecordReadback("full",snapshot.State.Game.State.Tick,snapshot.State.RenderEpoch,capture.ColorRgba);string observation=JsonSerializer.Serialize(_renderer.DevelopmentObservation(),ForwardReloadJson.Default.ForwardReloadObservation);var bundle=Bundle(context,snapshot,capture,observation);_lastFrame=bundle;return CopyFrame(bundle);
     }
     private ForwardFrameInput Extract(DevCaptureContext context,DevSnapshot snapshot)
     {
@@ -91,7 +93,9 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevPr
         var materials=_baseMaterials.Select(material=>{var asset=assets.Single(a=>a.Kind=="texture"&&a.StableId==material.Id);return material with{BaseColorSrgbRgba=Convert.FromBase64String(asset.PayloadBase64),AssetSha256=asset.CookedSha256,ImportTextureSha256=asset.CookedSha256};}).ToArray();
         _cachedMeshes=meshes;_cachedMaterials=materials;_cachedVisualHash=visual.ManifestSha256;_cachedRenderEpoch=renderEpoch;
     }
-    public DevPreviewFrame CapturePreview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene)
+    public DevPreviewFrame CapturePreview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene)=>Preview(context,view,scene,false);
+    public DevPreviewFrame CaptureRawPreview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene)=>Preview(context,view,scene,true);
+    private DevPreviewFrame Preview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene,bool raw)
     {
         ObjectDisposedException.ThrowIf(_disposed,this);
         if(context is null||view is null||scene is null||context.ProcessId!=Environment.ProcessId||context.RunnerGeneration<=0||context.RequestSequence<=0||context.PreviewFrameSequence<=0||!GameFormat.IsHash(context.BuildHash)||!GameFormat.IsHash(context.SourceScopeSha256))throw new GameException("DEV_PREVIEW_CONTEXT");
@@ -103,15 +107,19 @@ public sealed class DevelopmentPresentation:IDisposable,IDevAssetProvider,IDevPr
         ForwardBinding capturedBinding;byte[] color;int width,height;ForwardPassTiming[] timings;
         if(_fullPreviewReadback)
         {var capture=_renderer.CaptureDevelopment(input);capturedBinding=capture.Binding;color=capture.ColorRgba;width=capture.Width;height=capture.Height;timings=capture.PassTimings;}
-        else
+        else if(_legacyPreparation)
         {var capture=_renderer.CaptureDevelopmentPreview(input);capturedBinding=capture.Binding;color=capture.ColorRgba;width=capture.Width;height=capture.Height;timings=capture.PassTimings;}
+        else
+        {var handle=_preparedPreview??throw new GameException("DEV_PREVIEW_PREPARED_MISSING");var dynamic=new ForwardPreviewFrameInput(input.Binding,input.Scene.Camera,input.Scene.Instances,input.Profile,input.ShadowEnabled,input.Instanced,input.Ui);var capture=_renderer.CaptureDevelopmentPreview(handle,dynamic);capturedBinding=capture.Binding;color=capture.ColorRgba;width=capture.Width;height=capture.Height;timings=capture.PassTimings;}
         if(capturedBinding.CanonicalState!=canonical||capturedBinding.StateSha256!=hash||capturedBinding.AssetHash!=view.VisualManifestSha256||capturedBinding.Tick!=view.Game.Tick||capturedBinding.SimEpoch!=view.SimEpoch||capturedBinding.RenderEpoch!=view.RenderEpoch)throw new GameException("DEV_PREVIEW_NATIVE_BINDING");
         RecordReadback(_fullPreviewReadback?"preview-full":"preview-color",view.Game.Tick,view.RenderEpoch,color);
         var key=new DevPreviewKey(context.RunId,context.RunnerGeneration,context.ProcessId,context.RequestSequence,context.PreviewFrameSequence,view.Game.Tick,hash,view.GameStateSha256,context.BuildHash,context.SourceScopeSha256,view.ActiveCodeSha256,view.CodeEpoch,view.SimEpoch,view.RenderEpoch,view.VisualManifestSha256,GameFormat.Hash(color));
-        return new(key,width,height,Convert.ToBase64String(color),timings.Select(p=>new DevFramePass(p.PassId,p.CpuRecordMilliseconds,p.GpuMilliseconds,p.GpuUnavailableReason)).ToArray());
+        return new(key,width,height,raw?"":Convert.ToBase64String(color),timings.Select(p=>new DevFramePass(p.PassId,p.CpuRecordMilliseconds,p.GpuMilliseconds,p.GpuUnavailableReason)).ToArray()){ColorRgbaBytes=raw?color:null};
     }
     private static bool PreviewReadbackMode()=>Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_READBACK") switch
     {null or "color"=>false,"full"=>true,_=>throw new GameException("DEV_PREVIEW_READBACK_MODE")};
+    private static bool PreviewPreparationMode()=>Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_PREPARE") switch
+    {null or "prepared"=>false,"legacy"=>true,_=>throw new GameException("DEV_PREVIEW_PREPARATION_MODE")};
     private void RecordReadback(string mode,long tick,long epoch,byte[] color)
     {
         // Keep a bounded mode/epoch transition ledger. No per-frame diagnostic file I/O on the play path.

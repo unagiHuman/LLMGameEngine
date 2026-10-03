@@ -14,6 +14,10 @@ public interface IDevPreviewProvider
 {
     DevPreviewFrame CapturePreview(DevPreviewCaptureContext context, DevPreviewState view, GameScene scene);
 }
+public interface IDevRawPreviewProvider : IDevPreviewProvider
+{
+    DevPreviewFrame CaptureRawPreview(DevPreviewCaptureContext context, DevPreviewState view, GameScene scene);
+}
 
 /// <summary>The owner validates all State before Apply. An uncertain post-Apply failure must poison the Runner.</summary>
 public interface IDevCodeProvider : IDisposable

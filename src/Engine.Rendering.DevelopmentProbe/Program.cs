@@ -14,6 +14,7 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if(args.Length==3&&args[0]=="--preview-assets"&&args[1]=="--output")return PreviewAssetsSuite.Run(args[2]);
         if(args.Length!=7||args[0]!="--validate"||args[1]!="--original"||args[3]!="--swap"||args[5]!="--output")return 2;string output=Path.GetFullPath(args[6]);if(Directory.Exists(output)||File.Exists(output))return 2;Directory.CreateDirectory(output);var checks=new List<ReloadCheck>();var files=new List<ReloadFile>();string? failure=null;
         void Check(string name,bool passed,string detail)=>checks.Add(new(name,passed,detail));
         void Reject(string name,Action action){bool rejected=false;string code="none";try{action();}catch(RenderContractException error){rejected=true;code=error.Code;}Check(name,rejected,"Candidate rejected before native allocation; actual code="+code);}

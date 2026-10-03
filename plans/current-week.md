@@ -33,7 +33,7 @@
 
 ## 次に進める作業
 
-最新のユーザー依頼「次に改善候補を試して」により、[軽量プレビュー](../spec/development-preview.md)の通常再生をColor専用GPU readbackへ接続した。同じ新コードのfull対照1回と、ColorのSample両Runtime/SDK v2 CoreCLR各1回で、Console各25項目とscript115項目が成功。copy/map量は1,835,008→262,144 bytes、短い固定入力でCoreCLR約55・NativeAOT約63・SDK CoreCLR約55 WM_PAINT/秒を観測した。[結果・条件・制約](p6-development-progress.md)を参照。CoreCLRの60回/秒表示は未達、長時間/物理モニターPresentは未認証。完全Capture・選択・編集・Reloadは診断4planeを取得し、描画スレッド/新GPU資源は増やしていない。Previewは完全な復元Checkpointではなく、完全取得前のRunner終了時は最後の完全Snapshotからのみ全履歴を復元できる。次候補は1byteずつのJSON行受信と画像転送・コピーの削減。P7への着手とは区別する。
+最新のユーザー依頼「4つとも対応して」により、[軽量プレビュー](../spec/development-preview.md)へ持続block受信・Color binary wire・static描画準備cache・5秒warmup＋55秒継続観測を追加した。両Runtimeでstream17/prepared23/4096Tick compact23、実GPU4経路各27、継続3経路各9とscript195項目を確認。履歴増加後の完全取得で4MiB超過によりRunnerが終了する不具合を検出し、重複canonicalだけをwireから省く修正で、全履歴/診断plane/nativeShadow/4MiB予算を維持した。長時間後のPause/Capture/別process完全復元と14 Rendererの正常Disposeを確認した。継続観測では約64 TPS、約58〜59 WM_PAINT/秒で60目標は未達、NativeAOTの100ms超表示間隔2回・GC頻度/大量allocationをBacklogへ残す。[結果・失敗run・測定条件](p6-development-progress.md)を参照。日常確認は `eng/verify-preview-performance.ps1 -Gpu -SdkV2`。Previewは完全Checkpointではなく、完全取得前の終了では最後の完全Snapshotからのみ全履歴を復元できる。無期限/物理Present/他Target、全旧回帰/fresh clone/CI/正式保存点は今回未検証。P7への着手とは区別する。
 
 前のユーザー依頼による`project create` / `project open` はSDK v2と開発Consoleへ接続し、CLI両Runtimeの作成とCoreCLRゲームの実オープン・CLI終了後の継続・正常終了を確認済み。[コマンド・確認範囲](../spec/project-cli.md)を参照する。P7への着手はこれらの追加機能と別に判断する。
 

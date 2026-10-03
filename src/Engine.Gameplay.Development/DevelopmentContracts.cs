@@ -55,7 +55,9 @@ public sealed record DevTiming(string Operation, double Milliseconds, string Sco
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ActualAdvancedTicks = null);
 public sealed record DevCapabilities(bool DataTransactions, bool MethodUpdate,
     bool ActualGpuFrame, bool AssetReload, bool SeparateProcessRestore, string[] Limitations,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LightweightPreview = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LightweightPreview = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BinaryPreview = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactFullReply = null);
 
 public sealed record DevSourceIdentity(string SourceRevision, string SourceScopeSha256,
     string GoalCompiledSourceSha256, string[] GoalSourceFiles);
@@ -91,20 +93,35 @@ public sealed record DevPreviewKey(string RunId, int RunnerGeneration, int Proce
     string GameStateSha256, string BuildHash, string SourceScopeSha256, string ActiveCodeSha256,
     long CodeEpoch, long SimEpoch, long RenderEpoch, string VisualManifestSha256, string ColorSha256);
 public sealed record DevPreviewFrame(DevPreviewKey Key, int Width, int Height,
-    string ColorRgbaBase64, DevFramePass[] Passes);
+    string ColorRgbaBase64, DevFramePass[] Passes)
+{
+    // Local owned bytes, excluded from metadata JSON. The framed wire format carries them separately.
+    [JsonIgnore] public byte[]? ColorRgbaBytes { get; init; }
+}
 public sealed record DevPreviewCaptureContext(string RunId, int RunnerGeneration, int ProcessId,
     int RequestSequence, long PreviewFrameSequence, string BuildHash, string SourceScopeSha256);
 public sealed record DevPreviewReply(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Status, string? Code, int ProcessId, string BuildHash,
     string SourceRevision, string SourceScopeSha256, string BeforeGameStateSha256,
-    DevPreviewState View, DevPreviewFrame? Frame, DevTiming[] Timings);
+    DevPreviewState View, DevPreviewFrame? Frame, DevTiming[] Timings)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public DevProcessMemory? Memory {get;init;}
+}
+public sealed record DevProcessMemory(long AllocatedBytes,long ManagedBytes,int Gen0,int Gen1,int Gen2);
+
+public static class DevelopmentPreviewWire
+{
+    public static ReadOnlySpan<byte> Magic=>"P6PVB001"u8;
+    public const int HeaderBytes=16,MaximumMetadataBytes=65536,MaximumColorBytes=512*512*4;
+}
 
 // root Console and renderer adapter must use this exact camelCase schema, source-generated only.
 public sealed record DevRequest(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Action,
     DevDataTransaction? Transaction = null, string? UndoTxId = null,
     DevMethodCandidate? MethodCandidate = null, DevAssetCandidate? AssetCandidate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TickCount = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TickCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactReply = null);
 public sealed record DevReply(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Status, string? Code, int ProcessId,
     GameBuildIdentity BuildIdentity, DevSourceIdentity SourceIdentity,

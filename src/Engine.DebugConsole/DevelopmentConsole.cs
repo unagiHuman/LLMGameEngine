@@ -15,10 +15,10 @@ internal static class DevelopmentConsole
 {
     internal static int Run(string[] args)
     {
-        var options=new Dictionary<string,string>(StringComparer.Ordinal);bool probe=false,cpu=false,realtimeProbe=false;
+        var options=new Dictionary<string,string>(StringComparer.Ordinal);bool probe=false,cpu=false,realtimeProbe=false,longRealtimeProbe=false;
         for(int i=0;i<args.Length;i++)
         {
-            if(args[i]=="--game-development")continue;if(args[i]=="--probe"){probe=true;continue;}if(args[i]=="--realtime-probe"){realtimeProbe=true;continue;}if(args[i]=="--cpu"){cpu=true;continue;}
+            if(args[i]=="--game-development")continue;if(args[i]=="--probe"){probe=true;continue;}if(args[i]=="--realtime-probe"){realtimeProbe=true;continue;}if(args[i]=="--long-realtime-probe"){longRealtimeProbe=true;continue;}if(args[i]=="--cpu"){cpu=true;continue;}
             if(i+1>=args.Length||!new[]{"--root","--dotnet","--project","--runtime","--input","--closed-input","--shaders","--development-shaders","--output","--source-revision"}.Contains(args[i],StringComparer.Ordinal)||!options.TryAdd(args[i],args[++i]))return 2;
         }
         if(!new[]{"--root","--dotnet","--project","--input","--shaders","--development-shaders","--output"}.All(options.ContainsKey))return 2;
@@ -31,8 +31,10 @@ internal static class DevelopmentConsole
             var config=new DevelopmentConfiguration(Path.GetFullPath(options["--root"]),Path.GetFullPath(options["--dotnet"]),Path.GetFullPath(options["--project"]),runtime,
                 Path.GetFullPath(options["--input"]),Path.GetFullPath(options["--shaders"]),Path.GetFullPath(options["--development-shaders"]),output,options.GetValueOrDefault("--source-revision","working-tree-preflight"),cpu);
             if(!output.StartsWith(config.Root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new GameException("DEV_CONSOLE_OUTPUT_WORKSPACE");
+            if(longRealtimeProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
             controller=new(config);controller.Start().GetAwaiter().GetResult();
-            if(realtimeProbe) DevelopmentRealtimeProbe.Run(controller,config,checks,captures);
+            if(longRealtimeProbe) DevelopmentLongRealtimeProbe.Run(controller,config,checks,captures);
+            else if(realtimeProbe) DevelopmentRealtimeProbe.Run(controller,config,checks,captures);
             else if(probe)
             {
                 Probe(controller,config,checks,captures).GetAwaiter().GetResult();
@@ -47,7 +49,7 @@ internal static class DevelopmentConsole
         }
         catch(Exception error){failure=error.GetType().Name+":"+error.Message;}
         finally {if(controller is not null&&builds.Count==0){builds.AddRange(controller.Builds.Attempts);switches.AddRange(controller.Switches);}dataController?.Dispose();controller?.Dispose();}
-        string status=failure is null&&checks.All(c=>c.Passed)?probe||realtimeProbe?"passed":"closed":"failed";
+        string status=failure is null&&checks.All(c=>c.Passed)?probe||realtimeProbe||longRealtimeProbe?"passed":"closed":"failed";
         var report=new DevelopmentConsoleReport(status,"P6 public opt-in game development / actual separate process",Environment.ProcessId,runtime,!cpu,checks.ToArray(),builds.ToArray(),switches.ToArray(),captures.ToArray(),failure,
             ["Human-visible usability, physical input, DPI/accessibility and audibility remain unverified.","Windows x64 subset; other CPU/platform/GPU and general physics are unverified.","NativeAOT method update is unsupported; changes use real compile and process restore."]);
         string json=JsonSerializer.Serialize(report,DevelopmentConsoleJson.Default.DevelopmentConsoleReport);if(owned)File.WriteAllText(Path.Combine(output,"report.json"),json+"\n",DevelopmentFormat.Utf8);Console.WriteLine(json);return status is "passed" or "closed"?0:1;
@@ -274,4 +276,6 @@ internal static class DevelopmentConsole
 [JsonSerializable(typeof(DevelopmentSwitch[]))]
 [JsonSerializable(typeof(DevelopmentConsoleReport))]
 [JsonSerializable(typeof(DevelopmentRealtimeReport))]
+[JsonSerializable(typeof(DevelopmentLongRealtimeReport))]
+[JsonSerializable(typeof(DevelopmentStreamReport))]
 internal partial class DevelopmentConsoleJson:JsonSerializerContext;

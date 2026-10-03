@@ -79,6 +79,9 @@ internal static class DevelopmentRealtimeProbe
             string game=JsonSerializer.Serialize(paused.Snapshot.State.Game,GameJson.Default.GameSave);
             host.Click(DevelopmentGameViewHost.TextureId);var changed=host.Accepted;
             Check("asset-after-batch",changed.Status=="ok"&&changed.Frame!.Key.ColorSha256!=paused.Frame!.Key.ColorSha256&&JsonSerializer.Serialize(changed.Snapshot.State.Game,GameJson.Default.GameSave)==game,"Actual texture replacement retains Simulation; strict frame/resource checks remain active.");
+            host.Click(DevelopmentGameViewHost.PlayId);Until(()=>host.CurrentGameState.Tick>changed.Snapshot.State.Game.State.Tick);host.StopAutomaticForProbe();
+            var refreshedPreview=host.Preview;host.Click(DevelopmentGameViewHost.PauseId);
+            Check("asset-updated-prepared-preview",refreshedPreview?.Frame is{} refreshedFrame&&host.Accepted.Frame?.Key.ColorSha256==refreshedFrame.Key.ColorSha256,"After asset replacement the new prepared preview cache renders and matches the complete checkpoint at the same tick.");
         }
         var before=host.Accepted;host.Click(DevelopmentGameViewHost.RestartId);var after=host.Accepted;
         Check("restart-latest-batch",before.ProcessId!=after.ProcessId&&DevelopmentFormat.SnapshotJson(before.Snapshot)==DevelopmentFormat.SnapshotJson(after.Snapshot)&&(before.Frame is null||before.Frame.Key.ColorSha256==after.Frame!.Key.ColorSha256),"Real rebuild/new PID restores latest accepted batch, pending input, journal and visual state.");
@@ -97,12 +100,20 @@ internal static class DevelopmentRealtimeProbe
             Timings=[new("previewAdvance",0,"synthetic validation control; never executed",1)]};
         string held=client.Accepted.StateSha256;client.ValidatePreviewControl(valid,sequence,1);
         check("preview-control-positive",ReferenceEquals(client.Preview,old)&&client.Accepted.StateSha256==held,"Plausible synthetic receipt passes binding validation without publishing state; it is not GPU/Physics execution evidence.");
+        if(old.Frame is{} heldFrame)
+        {
+            var rejected=old with{Sequence=sequence,Status="rejected",Code="DEV_ADVANCE_BOUNDS",BeforeGameStateSha256=old.View.GameStateSha256,Timings=[new("previewAdvance",0,"synthetic rejected receipt",0)]};
+            client.ValidatePreviewControl(rejected,sequence,0);bool corruptionRejected=false;
+            var invalid=heldFrame with{ColorRgbaBase64=heldFrame.ColorRgbaBytes is null?Convert.ToBase64String(new byte[heldFrame.Width*heldFrame.Height*4]):"",ColorRgbaBytes=heldFrame.ColorRgbaBytes is null?null:new byte[heldFrame.Width*heldFrame.Height*4]};
+            try{client.ValidatePreviewControl(rejected with{Frame=invalid},sequence,0);}catch(GameException){corruptionRejected=true;}
+            check("preview-rejected-body-validation",corruptionRejected&&ReferenceEquals(client.Preview,old)&&client.Accepted.StateSha256==held,"Even a rejected receipt must contain the held color bytes matching its SHA; invalid raw body is never ignored.");
+        }
         var controls=new List<DevPreviewReply>{valid with{RunId=Guid.NewGuid().ToString("D")},valid with{ProcessId=valid.ProcessId+1},
             valid with{Sequence=sequence-1},valid with{BuildHash=new string('0',64)},valid with{SourceScopeSha256=new string('0',64)},
             valid with{BeforeGameStateSha256=new string('0',64)},valid with{View=view with{GameStateSha256=new string('0',64)}},
             valid with{View=view with{RenderEpoch=view.RenderEpoch+1}}};
         if(frame is not null)controls.AddRange([valid with{Frame=frame with{Key=frame.Key with{ActiveCodeSha256=new string('0',64)}}},
-            valid with{Frame=frame with{ColorRgbaBase64=Convert.ToBase64String(new byte[frame.Width*frame.Height*4])}},
+            valid with{Frame=frame with{ColorRgbaBase64=frame.ColorRgbaBytes is null?Convert.ToBase64String(new byte[frame.Width*frame.Height*4]):"",ColorRgbaBytes=frame.ColorRgbaBytes is null?null:new byte[frame.Width*frame.Height*4]}},
             valid with{Frame=frame with{Key=frame.Key with{PreviewFrameSequence=frame.Key.PreviewFrameSequence+1}}}]);
         int n=0;foreach(var candidate in controls)
         {

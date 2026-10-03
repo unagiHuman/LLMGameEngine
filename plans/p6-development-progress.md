@@ -149,3 +149,43 @@ Pause・Capture・編集・Reload・オブジェクト選択/Sourceは最新の�
 実行は基点HEAD `8de190d`上の変更を含む作業ツリーBuildで、SourceScopeは`49b3438348d362f7bdc8c6a6932e9adbe85d57daa2d774e61b0fdb531e3936d9`。各ゲームの実Build/Source、通信原本、copy/mapと資源回収を新runへ保存。fresh clone/hosted CI/全旧回帰/正式保存点受入は今回追加していない。対照は試験用環境変数でのみ選ぶ。再現は `pwsh -NoProfile -File eng/verify-color-readback.ps1 -SdkV2`。
 
 今回の改善を通常再生の既定にした。完全取得前のRunner終了ではPreviewだけから全履歴/pendingを復元できない制約は変わらない。次の候補はConsoleの1byteずつのJSON行受信をblock読みへ変更することと、画像転送・コピー量の削減。これらの追加実装は今回の範囲へ広げず、主要経路が通った時点で検証を区切る。
+
+## 2026-10-03：4つの改善と継続計測
+
+追加依頼「4つとも対応して」により、次を実装・確認した。契約・試験前の範囲は[軽量プレビュー仕様](../spec/development-preview.md)。
+
+1. Consoleのstdout受信を持続64KiB bufferへ変更。JSONの改行より後のbytesを保持し、同じbufferでbinary返信を読む。全応答の30秒期限、EOF・長さ・hash・binding拒否後の切断を維持する。
+2. 通常ColorはJSON metadata＋長さ付きRGBAへ変更。Base64/大きなJSON文字列を通常経路から省き、UIは独立した再利用BGRA bufferへコピーする。metadata/requestを保存し、最初の4返信だけRGBAを別保存する。全bodyは長さ・SHAを確認するが、全画素原本を保存した正式監査とはしない。累積preview exchange一覧の毎frame書き直しも省いた。
+3. Renderer所有のprepared handleとprivate static Mesh/Materialを使い、通常previewではCamera/Instance/UI/Bindingのみコピー・検証する。成功Asset交換・native資源変更で旧handleを失効する。一般の全入力Captureの完全検証は保持する。Instance bufferのClearも使用部分＋paddingへ限定した。単一Runner所有・GPU確保量は維持する。
+4. 4096 frameのidle入力で5秒warmup＋55秒観測を追加。11個の5秒窓のTPS/描画/返信・Server時間、表示間隔、両processのallocation/GC/managed heap/working set/private bytesを保存する。Pause/Capture/別process完全復元は計測区間外で行う。
+
+最初の実継続runでは、約1分後の完全取得で`JSON_BOUNDS`によりRunnerが終了した。全tick journalが増えると、同じcanonical StateをSnapshot・Reply・Frameに重複して載せたJSONが4MiBを超える不具合だった。GameSave自体の1MiB制限ではない。上限や全履歴を減らさず、能力対応したFull wireだけから重複canonical文字列を省き、ConsoleでSnapshotから決定的に再計算して従来検証へ渡す修正を追加した。完全Snapshot・hash・Color/Depth/ObjectId・nativeShadowは保持する。typed Frame copyはObjects/Passesの配列を独立させ、既に検証したローカルFrameへwire上限を適用しない。
+
+両Runtimeの本物4096 Tick CPU回帰では、Play/Pauseを含む全4098 journalを保持した。CoreCLRのfull Stateは1,328,921 bytes、従来Frameは4,522,253 bytes、従来Replyは7,763,216 bytes。compact JSONLは3,949,989 bytesで、4,194,304 bytes予算の残り244,315 bytes。256²の3planeと512² shadow・512 submission rowsはCPUの合成形状であり、実GPU証拠とは区別する。4MiB超のローカルFrame複製、全文再展開同値、Snapshot/Capture/Restore、改変拒否・配列独立を確認した。最大512² Frame全般の予算達成とはしない。
+
+[修正版の主要経路run](../artifacts/development-console/preview-performance-20261003-v4/report.json)は成功。両Runtimeそれぞれstream17・prepared23・compact23、実GPUの従来JSON/static準備対照と最適化Sample両Runtime/SDK v2 CoreCLRの各27、継続3経路の各9とscript195項目を確認した。資産更新後の新prepared preview→完全Color一致、拒否body検証、Pause/Capture/選択・Source、実再ビルドと失敗時保持も確認した。14 Rendererの正常Disposeでlive0、copy/map範囲と実Fence完了を確認した。継続後の実Full wire最大はSample CoreCLR3,841,042、NativeAOT3,837,112、SDK3,840,476 bytesで4MiB以内。完全Snapshot/全履歴・Colorを別processへ復元した。
+
+|短い移動/goal112入力|Simulation TPS|WM_PAINT/秒|平均wire bytes|往復平均ms|Server平均ms|
+|---|---:|---:|---:|---:|---:|
+|CoreCLR / 従来JSON・static準備|63.14|60.32|353,142|8.13|4.32|
+|CoreCLR / binary・prepared|63.25|60.99|265,564|4.43|2.64|
+|NativeAOT / binary・prepared|63.14|62.58|265,564|3.31|1.95|
+|SDK v2 CoreCLR / binary・prepared|63.13|58.62|265,564|4.94|2.88|
+
+[集計と条件](../artifacts/development-console/preview-performance-20261003-v4/comparison.json)は最初の112 Tickだけを対象とし、manual操作を含めない。従来対照も新block readerを使い、`ENGINE_DEVELOPMENT_PREVIEW_TRANSPORT=legacy`/`ENGINE_DEVELOPMENT_PREVIEW_PREPARE=legacy`だけを切り替えた。CoreCLRのwireは約24.8%減、往復平均は8.13→4.43ms、Server区間は4.32→2.64ms。goalのGameState/Color SHAは対照と一致し、両Runtime/SDKも同じ値だった。各1回の短い比較なので、全差分を単独要因の厳密な因果・統計効果と扱わない。
+
+|継続観測（warmup5秒＋計測55秒）|TPS|WM_PAINT/秒|最小5秒窓/秒|表示間隔p95/max ms|100ms超の間隔|Gen2増加 Console/Runner|
+|---|---:|---:|---:|---:|---:|---:|
+|Sample CoreCLR|63.990|57.99|55.13|31.16 / 81.73|0|136 / 533|
+|Sample NativeAOT|63.996|58.94|56.13|30.48 / 124.92|2|153 / 1048|
+|SDK v2 CoreCLR|64.031|58.19|53.40|31.03 / 82.90|0|139 / 531|
+
+長時間の60 WM_PAINT/秒は3経路とも未達。実表示Present FPSではなく、unique frame keyを描いたWin32 WM_PAINTの頻度である。idleでも毎frameの実GPU描画・転送・検証を行い、固定Tickを飛ばしていない。長いTapeの再hash/コピー/検証とjournal増加があるため、160 frameの短い移動入力と同じ負荷ではない。各1回・約1分の範囲であり、無期限・実操作・他Targetの性能証明ではない。
+
+GC/メモリは全サンプルを各long reportへ保存。55秒の累積allocationはConsole約1.04GB、Runner約11.7〜11.9GBで、GC頻度が高い。測定終了までに全processのprivate bytesはwarmup境界より減少し、CoreCLR Runnerのmanaged heapは約32.8→46.5MiB、NativeAOT14.9→19.7MiB、SDK CoreCLR43.6→31.3MiBだった。履歴・receiptの増加と一時配列を含み、強制GCはしていない。無期限の漏れなしを認証せず、5秒サンプルの最大を連続ピークとはしない。NativeAOTの2表示停止がGCに由来するかは未追跡。残る改善候補は検証済みTapeのhash/copy再利用、preview bodyの安全なcopy削減、表示停止のprofiling。状態破損やGPU資源漏れは今回の範囲で検出せず、同じ計測を成功まで繰り返さない。
+
+失敗runは保持した。`preview-performance-20261003-v1`は制限下のNuGet脆弱性データ取得失敗、v2は新helperの既存AOT-inclusive lockに合わないrestore設定で停止（lock変更せず設定を修正）。v3はCPU/短いCoreCLR主要経路を通過後、継続の完全取得サイズ不具合を検出した。v3の55秒CoreCLR観測は64.003 TPS/58.97 WM_PAINT秒だが、完全取得失敗を含むrunであり成功へ置き換えない。v4は不具合を修正したSourceで全主要経路を確認した。
+
+実行は基点HEAD `8155099`上の作業ツリーBuild、CPU SourceScope `2cb7a23536035072ea5dfa5f2bddcb0a6084afda792b794ba8d25f4c9c6469fb`。各実Build/PID/Source・通信原本・shader・snapshot・GPU回収を保存した。compact Fullの`*.json.wire.json`が転送制限内の原本で、`reply-*.json`/Capture bundleは再展開したderived fullとして4MiBを超え得る。完全Snapshotファイル自体は4MiB以内で従来ReadSnapshotに対応する。
+
+通常の確認は `pwsh -NoProfile -File eng/verify-preview-performance.ps1`、今回同等の実GPU/SDK生成・継続確認は `pwsh -NoProfile -File eng/verify-preview-performance.ps1 -Gpu -SdkV2`。旧全回帰、fresh clone、hosted CI、全画素/保存物監査、正式保存点受入は追加していない。従来のShader/Renderer全CPU回帰やSimulationの既存36/30同値確認は前runの証拠を保持し、今回再実行したとはしない。実装済み・今回の主要経路確認済みであり、全Targetの認証ではない。

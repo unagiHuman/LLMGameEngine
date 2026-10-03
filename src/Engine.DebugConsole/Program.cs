@@ -13,6 +13,7 @@ internal static class Program
     private static int Main(string[] args)
     {
 #if ENABLE_GAME_DEVELOPMENT
+        if(args.Contains("--development-stream-suite",StringComparer.Ordinal))return DevelopmentStreamSuite.Run(args);
         if(args.Contains("--development-transport-control",StringComparer.Ordinal))return DevelopmentTransportControl.Run(args);
         if(args.Contains("--game-development",StringComparer.Ordinal))return DevelopmentConsole.Run(args);
 #endif
