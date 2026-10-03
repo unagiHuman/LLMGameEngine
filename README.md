@@ -15,6 +15,8 @@ Consoleのメタデータ出力とprivate画像バッファの再利用も追加
 
 ログ出力も改善した。Preview原本を3本の追記ログへまとめ、Telemetryの数値を内部で保持し、旧Runnerの履歴は返信前に差分commitを保存する。両Runtime/SDK生成ゲームの主要経路、実Kill復元を確認済み。約1分のPreviewログファイルは前回約1.1万から3本へ削減し、全行を保持する。CoreCLRのlog負荷5%目標と安定60表示は未達を保持。[結果・条件・確認コマンド](plans/log-output-progress.md)を参照。
 
+追加で、旧Diagnostics返信をTelemetryのprivate ringから直接UTF-8出力し、Consoleの要求JSON+LFも非同期送信の完了まで保持する領域へ再利用した。両Runtime CPUとSample両Runtime/SDK v2 CoreCLRの短い実GPU主要経路を確認済み。限定したencoding部品の一時確保削減であり、全engineのzero allocationやW20の5%/安定60達成とは区別する。[結果・日常確認](plans/log-output-progress.md)を参照。
+
 ## 参照入口
 
 - [計画書](plans/README.md)

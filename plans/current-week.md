@@ -33,6 +33,8 @@
 
 ## 次に進める作業
 
+追加の「1と2」は実装済み・主要経路確認済み。旧Diagnostics返信はprivate Telemetryから直接UTF-8出力し、Console要求JSON+LFは非同期送信完了までprivate領域を保持して再利用する。両Runtimeの診断CPU各32と要求writer各78、Sample両Runtime/SDK v2 CoreCLRの短い実GPU各29に成功。限定encoding確保は返信64回338,432→0、要求128回32,768→0bytesで、全engineのGCや60表示の達成とは区別する。確認は`eng/verify-request-buffers.ps1`（実GPU/SDKは`-Gpu -SdkV2`）と`eng/verify-log-output.ps1`。[結果・条件](log-output-progress.md)を参照。長時間・W20負荷・旧Diagnostics実GPU返信・正式保存点は再実行していない。
+
 最新のログ改善3点は実装済み・主要経路確認済み。Previewの要求/返信/観測は接続ごと3本へまとめ、64KiBと追記中250ms、strict/拒否/失敗/終了境界でFlushする。typed Telemetryは座標を内部Int64のまま記録し、旧Runnerは全観測Stateの差分commitを返信前に保存する。両RuntimeのCPU・実Kill復旧、Sample両Runtime/SDK v2 CoreCLR実GPU各29・継続各10を確認。CoreCLR総合log負荷12.3928%で5%未達、3経路の表示平均61.38〜61.82 WM_PAINT/秒で全5秒窓60は未達。元の予算とlossless/完全Snapshot契約は維持する。[結果・未達・日常確認](log-output-progress.md)を参照。全旧回帰/fresh clone/CI/正式保存点・物理Present/他Targetは追加していない。
 
 最新のConsoleメタデータ/画像バッファ改善は実装済み・主要経路確認済み。sourcegen UTF-8 writerとprivate Color/受信領域を再利用し、公開画像だけ必要時に独立コピーする。両Runtime各92、実GPU3経路各27、継続各9・script166項目成功。拒否ログのdefault展開に対するstream fallback修正後はwriter CPU各43を別runで確認。Console55秒allocationは約85%減、Runner約59〜60%減、平均61.9〜62.7 WM_PAINT/秒。全5秒窓60以上はSample CoreCLRのみ、NativeAOT/SDKと物理Presentは未認証。[結果・次の候補](p6-development-progress.md)を参照。通常確認はeng/verify-preview-buffers.ps1、実GPU/SDK/継続は-Gpu -SdkV2。旧回帰/fresh clone/CI/正式保存点は追加していない。

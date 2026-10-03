@@ -6,6 +6,7 @@ using Engine.Course;
 namespace Engine.Diagnostics;
 
 public sealed record LogAllocation(long LegacyRecordBytes,long TypedRecordBytes,int ReplayCount,int EventAttempts,string Scope);
+public sealed record ReplyAllocation(long LegacyBytes,long DirectUtf8Bytes,int ReplyCount,string Scope);
 public sealed class LogOutputReport
 {
     public string Event {get;set;}="engine.diagnostics.log-output.suite";
@@ -14,6 +15,7 @@ public sealed class LogOutputReport
     public List<DiagnosticCheck> Checks {get;set;}=[];
     public LogTiming? LogTiming {get;set;}
     public LogAllocation? Allocation {get;set;}
+    public ReplyAllocation? ReplyAllocation {get;set;}
     public string? Failure {get;set;}
 }
 public static class LogOutputSuite
@@ -35,6 +37,7 @@ public static class LogOutputSuite
             Check("same-fixed-corrected-scene",patched.Success&&patched.Diff.Length==2,"Same shared W20 fixed scene/input and patch.");
             var scene=CourseCompiler.RequireScene(DiagnosticFiles.Utf8.GetString(File.ReadAllBytes(scenePath)));var tape=CourseCompiler.CompileInput(DiagnosticFiles.Utf8.GetString(input));var states=CourseSession.Run(scene,tape);
             var context=new CourseTelemetryContext(run,scene.Player.Id.ToString(),build);
+            VerifyReplyWriter(report,context,states,File.ReadAllBytes(scenePath),input,Check);
             Check("existing-108-canonical-boundaries",DiagnosticSuite.TelemetryBoundaries(DiagnosticFiles.Read(Path.Combine(fixtureRoot,"telemetry-canonical-v1.json"),8192),build),"Existing frozen raw/GUID acceptance and rejected/dropped counters are unchanged.");
             Check("context-canonical-validation",Reject(()=>_=new CourseTelemetryContext("AAAAAAAA-0000-4000-8000-000000000003",context.EntityId,build),"TELEMETRY_CONTEXT")&&Reject(()=>_=new CourseTelemetryContext(run,"invalid",build),"TELEMETRY_CONTEXT")&&Reject(()=>_=new CourseTelemetryContext(run,context.EntityId,build.ToUpperInvariant()),"TELEMETRY_CONTEXT"),"Immutable run context uses the same canonical GUID/hash validators before recording.");
             var legacy=new TelemetryRecorder(4,2);var typed=new TelemetryRecorder(4,2);
@@ -84,6 +87,67 @@ public static class LogOutputSuite
         if(owns)File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,DiagnosticJsonContext.Default.LogOutputReport)+"\n",DiagnosticFiles.Utf8);return report;
     }
     private static TelemetryEvent Event(CourseTelemetryContext context,CourseState state)=>new(1,"course.step",context.RunId,state.Tick,"CourseSession.Step",context.EntityId,"src/Engine.Course/CourseSession.cs:Step",context.BuildHash,"Course step completed.",new(state.Status,state.Player.X.ToString(CultureInfo.InvariantCulture),state.Player.Y.ToString(CultureInfo.InvariantCulture),state.Player.Z.ToString(CultureInfo.InvariantCulture)));
+    private static void VerifyReplyWriter(LogOutputReport report,CourseTelemetryContext context,IReadOnlyList<CourseState> states,byte[] source,byte[] input,Action<string,bool,string> check)
+    {
+        var telemetry=new TelemetryRecorder();_=telemetry.RecordCourseStep(context,1,"RUNNING",long.MinValue,long.MaxValue,0);
+        var identity=new DiagnosticReplyIdentity(context.RunId,context.BuildHash,report.Mode,"C:\\テスト\\run\"ner.exe",context.BuildHash,123,[new("Engine.\"診断\\Runner.dll",context.BuildHash)])
+            {RuntimeVersion="10.0.12",Architecture="X64",RuntimeIdentifier="win-x64"};
+        var value=new DiagnosticReplyValue(1,"ok",null,states[1].CanonicalJson,states[1].Sha256,null,null,"No GPU; CPU control.");
+        RunnerReply PublicReply(DiagnosticReplyValue current)=>new(1,current.Sequence,identity.RunId,current.Status,current.ErrorCode,identity.BuildHash,identity.Mode,identity.RuntimeHostPath,identity.RuntimeHostSha256,identity.ProcessId,identity.BuildFiles,current.CanonicalState,current.StateSha256,current.Frame,current.Checkpoint,telemetry.Snapshot(),current.FrameUnavailableReason)
+            {RuntimeVersion=identity.RuntimeVersion,Architecture=identity.Architecture,RuntimeIdentifier=identity.RuntimeIdentifier};
+        byte[] Expected(DiagnosticReplyValue current)=>JsonSerializer.SerializeToUtf8Bytes(PublicReply(current),DiagnosticJsonContext.Default.RunnerReply);
+        bool Exact(byte[] output,byte[] expected)=>output.Length==expected.Length+1&&output[^1]==10&&output.AsSpan(0,expected.Length).SequenceEqual(expected);
+        using var writer=new DiagnosticReplyWriter(identity);using var destination=new MemoryStream();writer.Write(destination,value,telemetry);
+        byte[] expected=Expected(value);
+        check("reply-direct-cpu-canonical-exact",Exact(destination.ToArray(),expected),"Every existing RunnerReply field/property order/escaping/null and Int64 telemetry raw string matches source-generated UTF-8 bytes, plus one LF.");
+        var parsed=DiagnosticIpc.ParseReply(DiagnosticFiles.Utf8.GetString(destination.GetBuffer().AsSpan(0,checked((int)destination.Length-1))));
+        check("reply-direct-public-schema-roundtrip",parsed.Sequence==value.Sequence&&parsed.StateSha256==value.StateSha256&&parsed.Telemetry.Events[0].Observation.XRaw==long.MinValue.ToString(CultureInfo.InvariantCulture)&&parsed.Telemetry.Events[0].Observation.YRaw==long.MaxValue.ToString(CultureInfo.InvariantCulture),"The unchanged existing reply reader consumes direct output.");
+        var reference=ReplayDiagnostics.Run(source,input,context.BuildHash);var checkpoint=ReplayDiagnostics.Checkpoint(reference,1);
+        var frame=new DiagnosticFrame(1,context.RunId,2,1,1,context.BuildHash,reference.SourceSha256,reference.InputSha256,value.CanonicalState,value.StateSha256,context.BuildHash,context.BuildHash,context.BuildHash,"{\"unicode\":\"診断\"}","[]","{}","AQID",context.BuildHash,"AQIDBA==",context.BuildHash,"synthetic-writer-control","CPU bytes/fields only; no GPU rendering claimed.")
+            {SourceCommit="0123456789abcdef",InterpolationAlpha=.125,GpuMilliseconds=1.25,XrPredictedTime=2.5,LiveTraceKind="verified-reconstructed-prefix-plus-observed-suffix",LiveTraceComplete=false,SourceRevision="12"};
+        var nested=value with{Sequence=2,Frame=frame,Checkpoint=checkpoint,FrameUnavailableReason=null};destination.SetLength(0);writer.Write(destination,nested,telemetry);
+        check("reply-direct-nested-frame-checkpoint-exact",Exact(destination.ToArray(),Expected(nested)),"All optional frame/checkpoint fields remain source-generated, including derived/null fields and canonical string data.");
+        var rejected=value with{Sequence=3,Status="rejected",ErrorCode="CHECKPOINT_BUILD"};destination.SetLength(0);writer.Write(destination,rejected,telemetry);
+        check("reply-direct-rejection-exact",Exact(destination.ToArray(),Expected(rejected)),"Rejected status/code and retained canonical State keep the previous wire schema.");
+        destination.SetLength(0);writer.Write(destination,value,telemetry);writer.Write(destination,nested,telemetry);writer.Write(destination,rejected,telemetry);
+        using(var reader=new StringReader(DiagnosticFiles.Utf8.GetString(destination.GetBuffer().AsSpan(0,checked((int)destination.Length)))))
+        {
+            var first=DiagnosticIpc.ParseReply(DiagnosticIpc.ReadLine(reader,DiagnosticIpc.ReplyBytes)!);var second=DiagnosticIpc.ParseReply(DiagnosticIpc.ReadLine(reader,DiagnosticIpc.ReplyBytes)!);var third=DiagnosticIpc.ParseReply(DiagnosticIpc.ReadLine(reader,DiagnosticIpc.ReplyBytes)!);
+            check("reply-direct-consecutive-lf-reset",first.Sequence==1&&second.Sequence==2&&third.Sequence==3&&DiagnosticIpc.ReadLine(reader,DiagnosticIpc.ReplyBytes) is null,"Three continuous replies have one LF each and no bytes from a prior payload.");
+        }
+        using(var flushProbe=new FlushReplyStream())
+        {writer.Write(flushProbe,value,telemetry);writer.Write(flushProbe,rejected,telemetry);check("reply-direct-immediate-flush-per-reply",flushProbe.FlushCalls==2,"Each complete reply plus its LF is immediately flushed before the Runner can acknowledge another request.");}
+        var emptyReason=value with{FrameUnavailableReason=""};int emptyLength=Expected(emptyReason).Length;
+        var exactLimit=emptyReason with{FrameUnavailableReason=new string('x',DiagnosticIpc.ReplyBytes-emptyLength)};destination.SetLength(0);writer.Write(destination,exactLimit,telemetry);
+        check("reply-direct-exact-one-mib-accepted",destination.Length==DiagnosticIpc.ReplyBytes+1&&Exact(destination.ToArray(),Expected(exactLimit)),"The existing 1MiB JSON bound excludes the single LF delimiter; worst-case reservation does not reject valid exact-bound bytes.");
+        var oversized=exactLimit with{FrameUnavailableReason=exactLimit.FrameUnavailableReason+"x"};destination.SetLength(0);bool sizeRejected=false;try{writer.Write(destination,oversized,telemetry);}catch(DiagnosticException error){sizeRejected=error.Code=="IPC_SIZE";}
+        check("reply-direct-over-bound-no-partial-output",sizeRejected&&destination.Length==0&&writer.RetainedCapacity<=DiagnosticReplyWriter.MaximumRetainedBytes,"One byte over the original bound publishes neither JSON nor LF; separately bounded staging memory is retained for reuse.");
+        destination.SetLength(0);writer.Write(destination,value,telemetry);check("reply-direct-reuse-after-bounds",Exact(destination.ToArray(),expected),"A rejected large reply does not contaminate the next valid serialization.");
+        destination.SetLength(0);bool serializationRejected=false;try{writer.Write(destination,nested with{Frame=frame with{GpuMilliseconds=double.NaN}},telemetry);}catch(ArgumentException){serializationRejected=true;}
+        bool noPartial=destination.Length==0;writer.Write(destination,value,telemetry);check("reply-direct-reuse-after-serialization-failure",serializationRejected&&noPartial&&Exact(destination.ToArray(),expected),"Nonfinite nested JSON fails before output publication and the same writer can serialize the next valid reply.");
+        using(var failure=new FailingReplyStream())
+        {
+            bool failed=false;try{writer.Write(failure,value,telemetry);}catch(IOException){failed=true;}destination.SetLength(0);writer.Write(destination,value,telemetry);
+            check("reply-direct-reuse-after-output-failure",failed&&Exact(destination.ToArray(),expected),"Stream write failure releases the writer span; a fresh output stream receives only the next payload.");
+        }
+        var ownedFiles=identity.BuildFiles.ToArray();identity.BuildFiles[0]=new("changed",new string('0',64));destination.SetLength(0);writer.Write(destination,value,telemetry);identity.BuildFiles[0]=ownedFiles[0];
+        check("reply-direct-private-build-array",Exact(destination.ToArray(),expected),"Mutating the constructor's BuildFiles array cannot rewrite the private process identity.");
+        for(int i=0;i<4;i++){_=JsonSerializer.Serialize(PublicReply(value),DiagnosticJsonContext.Default.RunnerReply);writer.Write(Stream.Null,value,telemetry);}
+        long start=GC.GetAllocatedBytesForCurrentThread();int consumed=0;for(int i=0;i<64;i++)consumed+=JsonSerializer.Serialize(PublicReply(value),DiagnosticJsonContext.Default.RunnerReply).Length;long legacyBytes=GC.GetAllocatedBytesForCurrentThread()-start;
+        start=GC.GetAllocatedBytesForCurrentThread();for(int i=0;i<64;i++)writer.Write(Stream.Null,value,telemetry);long directBytes=GC.GetAllocatedBytesForCurrentThread()-start;
+        report.ReplyAllocation=new(legacyBytes,directBytes,64,"Steady CPU replies with identical typed telemetry and fields. Legacy includes public Snapshot export + JSON string; direct writes UTF-8/LF/Flush to Stream.Null. Context/identity/writer setup and GPU frame construction excluded; original W20 timing unchanged.");
+        check("reply-direct-steady-allocation-reduced",consumed>0&&directBytes<legacyBytes,"64 warmed replies compare the old Snapshot/string path against direct private-ring UTF-8 output.");
+        writer.Dispose();bool disposedRejected=false;try{writer.Write(destination,value,telemetry);}catch(ObjectDisposedException){disposedRejected=true;}
+        check("reply-direct-dispose-releases-buffer",disposedRejected&&writer.RetainedCapacity==0,"Explicit Dispose drops private staging and rejects reuse.");
+    }
+    private sealed class FailingReplyStream:Stream
+    {
+        public override bool CanRead=>false;public override bool CanSeek=>false;public override bool CanWrite=>true;public override long Length=>0;public override long Position{get=>0;set=>throw new NotSupportedException();}
+        public override void Flush(){}public override int Read(byte[] buffer,int offset,int count)=>throw new NotSupportedException();public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();public override void SetLength(long value)=>throw new NotSupportedException();
+        public override void Write(byte[] buffer,int offset,int count)=>throw new IOException("controlled-output-failure");public override void Write(ReadOnlySpan<byte> buffer)=>throw new IOException("controlled-output-failure");
+    }
+    private sealed class FlushReplyStream:MemoryStream
+    {internal int FlushCalls {get;private set;}public override void Flush(){FlushCalls++;base.Flush();}}
     private static LogAllocation MeasureAllocation(CourseTelemetryContext context,IReadOnlyList<CourseState> states)
     {
         void Work(TelemetryRecorder[] recorders,bool typed){foreach(var recorder in recorders)foreach(var state in states){if(typed)_=recorder.RecordCourseStep(context,state.Tick,state.Status,state.Player.X,state.Player.Y,state.Player.Z);else _=recorder.Record(Event(context,state));}}

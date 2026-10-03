@@ -33,6 +33,7 @@ internal sealed class DevelopmentClient : IDisposable
     private readonly long launchStarted;
     private bool disconnected, disposed;
     private DevelopmentLogJournal? previewRequests, previewReplies;
+    private readonly DevelopmentUtf8Writer requestWriter = new();
     internal string RunId { get; }
     internal int Generation { get; }
     internal int ProcessId => child.Id;
@@ -103,21 +104,24 @@ internal sealed class DevelopmentClient : IDisposable
         DevDataTransaction? transaction=null,string? undo=null,DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
     {
         int next=checked(++sequence);var request=new DevRequest(1,next,RunId,Generation,action,transaction,undo,method,asset,ticks,prefix=="request-"&&Accepted.Capabilities.CompactFullReply==true?true:null);
-        byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(request,DevelopmentJson.Default.DevRequest);
-        if(bytes.Length>=DevelopmentFormat.MaximumBytes)throw new GameException("DEV_CONSOLE_REQUEST_SIZE");
-        string file; DevelopmentLogSlice slice;
-        if(prefix=="preview-request-")
+        var line=requestWriter.StageJsonLine(request,DevelopmentJson.Default.DevRequest,DevelopmentFormat.MaximumBytes-1,"DEV_CONSOLE_REQUEST_SIZE");
+        try
         {
-            file="preview-requests.ndjson";previewRequests??=new(Path.Combine(output,file));slice=previewRequests.Append(bytes);
+            string file; DevelopmentLogSlice slice;
+            if(prefix=="preview-request-")
+            {
+                file="preview-requests.ndjson";previewRequests??=new(Path.Combine(output,file));slice=previewRequests.Append(line.Span[..^1]);
+            }
+            else
+            {
+                FlushPreviewLogs();file=prefix+next.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
+                File.WriteAllBytes(Path.Combine(output,file),line.Span);slice=new(0,line.Length-1);
+            }
+            long started=Stopwatch.GetTimestamp();
+            await child.StandardInput.BaseStream.WriteAsync(line);await child.StandardInput.BaseStream.FlushAsync();
+            return(next,file,started,slice);
         }
-        else
-        {
-            FlushPreviewLogs();file=prefix+next.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
-            File.WriteAllBytes(Path.Combine(output,file),[..bytes,(byte)'\n']);slice=new(0,bytes.Length);
-        }
-        long started=Stopwatch.GetTimestamp();
-        await child.StandardInput.BaseStream.WriteAsync(bytes);await child.StandardInput.BaseStream.WriteAsync(new byte[]{(byte)'\n'});await child.StandardInput.BaseStream.FlushAsync();
-        return(next,file,started,slice);
+        finally { requestWriter.ReleaseStagedJson(); }
     }
     private async Task<DevReply> RequestFull(string action,DevDataTransaction? transaction=null,string? undo=null,
         DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)

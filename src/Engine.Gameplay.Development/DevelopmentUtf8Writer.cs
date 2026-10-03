@@ -17,6 +17,7 @@ internal sealed class DevelopmentUtf8Writer
     private readonly BoundedBuffer buffer = new();
     private readonly Utf8JsonWriter writer;
     private readonly int observationStagingBytes;
+    private bool staged;
     internal int RetainedCapacity => buffer.Capacity;
 
     internal DevelopmentUtf8Writer(int observationStagingBytes = MaximumObservationBytes)
@@ -27,6 +28,7 @@ internal sealed class DevelopmentUtf8Writer
 
     internal void WriteJson<T>(Stream stream, T value, JsonTypeInfo<T> type, int maximumBytes, string boundsCode)
     {
+        RequireIdle();
         try
         {
             Serialize(value, type, maximumBytes, boundsCode);
@@ -37,6 +39,7 @@ internal sealed class DevelopmentUtf8Writer
 
     internal void WriteJsonFile<T>(string path, T value, JsonTypeInfo<T> type)
     {
+        RequireIdle();
         try
         {
             try { Serialize(value, type, observationStagingBytes, "DEV_OBSERVATION_BOUNDS"); }
@@ -58,6 +61,7 @@ internal sealed class DevelopmentUtf8Writer
 
     internal void AppendJson<T>(DevelopmentLogJournal journal, T value, JsonTypeInfo<T> type)
     {
+        RequireIdle();
         try
         {
             try { Serialize(value, type, observationStagingBytes, "DEV_OBSERVATION_BOUNDS"); }
@@ -70,6 +74,7 @@ internal sealed class DevelopmentUtf8Writer
 
     internal void WriteBinaryPreview(Stream stream, DevPreviewReply reply)
     {
+        RequireIdle();
         byte[] color = reply.Frame?.ColorRgbaBytes ?? (reply.Frame is { } frame
             ? DevelopmentSession.Decode(frame.ColorRgbaBase64, DevelopmentPreviewWire.MaximumColorBytes) : []);
         if (color.Length > DevelopmentPreviewWire.MaximumColorBytes) throw new GameException("DEV_BINARY_BOUNDS");
@@ -85,6 +90,29 @@ internal sealed class DevelopmentUtf8Writer
             stream.Write(header); stream.Write(buffer.WrittenSpan); stream.Write(color); stream.Flush();
         }
         finally { Reset(); }
+    }
+
+    /// <summary>Borrowed JSON + LF. Keep staged until every asynchronous consumer completes.</summary>
+    internal ReadOnlyMemory<byte> StageJsonLine<T>(T value, JsonTypeInfo<T> type, int maximumBytes, string boundsCode)
+    {
+        RequireIdle(); staged = true;
+        try
+        {
+            Serialize(value, type, maximumBytes, boundsCode); buffer.AppendLineFeed();
+            return buffer.WrittenMemory;
+        }
+        catch { ReleaseStagedJson(); throw; }
+    }
+
+    internal void ReleaseStagedJson()
+    {
+        if (!staged) throw new InvalidOperationException("No staged JSON payload.");
+        try { Reset(); } finally { staged = false; }
+    }
+
+    private void RequireIdle()
+    {
+        if (staged) throw new GameException("DEV_WRITER_BUSY");
     }
 
     private void Serialize<T>(T value, JsonTypeInfo<T> type, int maximumBytes, string boundsCode)
@@ -109,6 +137,13 @@ internal sealed class DevelopmentUtf8Writer
         internal int WrittenCount { get; private set; }
         internal int Capacity => bytes.Length;
         internal ReadOnlySpan<byte> WrittenSpan => bytes.AsSpan(0, WrittenCount);
+        internal ReadOnlyMemory<byte> WrittenMemory => bytes.AsMemory(0, WrittenCount);
+
+        internal void AppendLineFeed()
+        {
+            // LF is framing and is excluded from the JSON payload limit.
+            Ensure(1); bytes[WrittenCount++] = 10;
+        }
 
         internal void Begin(int maximum, string code)
         {

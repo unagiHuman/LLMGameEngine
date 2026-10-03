@@ -34,7 +34,8 @@ function Verify-LogRunner([string]$Id,[string]$Executable,[string[]]$Prefix,[str
             $taskConversation.Add([ordered]@{request=$taskRequest;reply=$taskLine});return $taskReply
         }
         $taskHello=Exchange-Log 'hello';$taskInitialHash=Get-LogHash (Join-Path $taskDirectory 'live-prefix.json');$taskInitialLogHash=Get-LogHash (Join-Path $taskDirectory 'telemetry.json');$taskOne=Exchange-Log 'step';$taskTwo=Exchange-Log 'step'
-        Check-Log ($Id+'-step-appends-without-full-rewrite') ((Get-LogHash (Join-Path $taskDirectory 'live-prefix.json'))-ceq$taskInitialHash-and(Get-LogHash (Join-Path $taskDirectory 'telemetry.json'))-ceq$taskInitialLogHash-and(Get-Content -LiteralPath (Join-Path $taskDirectory 'live-prefix.ndjson')).Count-eq10) 'Tick0 complete base remains; 2 State/attempt pairs and 3 request commits append.'
+        $taskJournalRows=@(Get-Content -LiteralPath (Join-Path $taskDirectory 'live-prefix.ndjson'));$taskLastCommit=$taskJournalRows[-1]|ConvertFrom-Json
+        Check-Log ($Id+'-step-appends-without-full-rewrite') ((Get-LogHash (Join-Path $taskDirectory 'live-prefix.json'))-ceq$taskInitialHash-and(Get-LogHash (Join-Path $taskDirectory 'telemetry.json'))-ceq$taskInitialLogHash-and$taskJournalRows.Count-eq10-and$taskLastCommit.action-ceq'commit'-and$taskLastCommit.sequence-eq$taskTwo.sequence) 'Tick0 complete base remains; 2 State/attempt pairs and 3 request commits append and flush before the last reply.'
         $taskCheckpoint=(Exchange-Log 'checkpoint').checkpoint;$taskStrict=Get-Content -LiteralPath (Join-Path $taskDirectory 'live-prefix.json') -Raw|ConvertFrom-Json
         Check-Log ($Id+'-strict-checkpoint-full-compatible') ($taskCheckpoint.tick-eq2-and$taskStrict.states.Count-eq3-and$taskStrict.states[-1].sha256-ceq$taskTwo.stateSha256-and-not$taskStrict.complete) $taskStrict.states.Count
         $taskTerminal=Exchange-Log 'run';$taskTerminalLive=Get-Content -LiteralPath (Join-Path $taskDirectory 'live-prefix.json') -Raw|ConvertFrom-Json
@@ -75,11 +76,11 @@ try{
         $taskReferenceDirectory=$(if($taskMode-ceq'CoreCLR'){$CoreTimingReferenceDirectory}else{$NativeTimingReferenceDirectory})
         if(-not[string]::IsNullOrEmpty($taskReferenceDirectory)){$taskSuiteArguments+=@('--skip-log-timing')}
         $taskSuite=(Invoke-Log ($taskId+'-suite') $taskExecutable $taskSuiteArguments)|ConvertFrom-Json
-        Check-Log ($taskId+'-suite-major-paths') ($taskSuite.status-ceq'passed'-and$taskSuite.mode-ceq$taskMode-and$taskSuite.checks.Count-eq18-and@($taskSuite.checks|Where-Object{-not$_.passed}).Count-eq0) $taskSuite.checks.Count
+        Check-Log ($taskId+'-suite-major-paths') ($taskSuite.status-ceq'passed'-and$taskSuite.mode-ceq$taskMode-and$taskSuite.checks.Count-eq32-and@($taskSuite.checks|Where-Object{-not$_.passed}).Count-eq0) $taskSuite.checks.Count
         $taskTiming=$taskSuite.logTiming
         if(-not[string]::IsNullOrEmpty($taskReferenceDirectory)){$taskReferencePath=Join-Path ([IO.Path]::GetFullPath($taskReferenceDirectory)) ('suite-'+$taskId+'/report.json');$taskTiming=(Get-Content -LiteralPath $taskReferencePath -Raw|ConvertFrom-Json).logTiming;$taskTimingReference=[ordered]@{path=$taskReferencePath;sha256=Get-LogHash $taskReferencePath;scope='Earlier unchanged Telemetry/MeasureLogs implementation measurement retained; current journal-only repair does not trigger another performance sample.'}}
         Check-Log ($taskId+'-fixed-log-measurement-retained') ($taskTiming.offMilliseconds.Count-eq7-and$taskTiming.onMilliseconds.Count-eq7-and$taskTiming.targetMet-eq($taskTiming.overheadPercent-le5)-and$taskTiming.method.StartsWith('3 warmup pairs;7 alternating ON/OFF samples;20 complete fixed course replays per sample;',[StringComparison]::Ordinal)) $taskTiming
-        $taskPerformance.Add([ordered]@{mode=$taskMode;allocation=$taskSuite.allocation;fixedLogOverhead=$taskTiming;timingReference=$taskTimingReference})
+        $taskPerformance.Add([ordered]@{mode=$taskMode;allocation=$taskSuite.allocation;replyAllocation=$taskSuite.replyAllocation;fixedLogOverhead=$taskTiming;timingReference=$taskTimingReference})
         Verify-LogRunner $taskId $taskExecutable $taskPrefix $taskMode (Join-Path $taskSuiteDirectory 'corrected.jsonc') (Join-Path $taskSuiteDirectory 'input.json')
     }
     $taskSourceAfter=@(Get-LogSource);[IO.File]::WriteAllText((Join-Path $taskOutput 'source-after.json'),(ConvertTo-Json -Depth 8 -InputObject $taskSourceAfter)+"`n",$taskUtf8);Check-Log 'tested-source-unchanged' ((ConvertTo-Json -Compress -InputObject $taskSourceBefore)-ceq(ConvertTo-Json -Compress -InputObject $taskSourceAfter)) $taskSourceAfter.Count

@@ -20,6 +20,7 @@ namespace Engine.Diagnostics;
 [JsonSerializable(typeof(BoxSnapshot[]))]
 [JsonSerializable(typeof(RunnerRequest))]
 [JsonSerializable(typeof(RunnerReply))]
+[JsonSerializable(typeof(BuildFile[]))]
 [JsonSerializable(typeof(FailureArtifact))]
 [JsonSerializable(typeof(DiagnosticSuiteReport))]
 [JsonSerializable(typeof(DiagnosisReferences))]

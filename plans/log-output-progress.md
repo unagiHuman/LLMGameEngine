@@ -46,3 +46,24 @@ component確保量はcontext/ring構築と公開Snapshot exportを含まず、�
 Preview診断ログは最大64KiBの未Flush末尾が外部からのprocess終了で失われ得る。Consoleの明示KillはConsole側ログを先にFlushする。書き込み失敗後は曖昧なbytesを再書き込みせず失敗扱いにする。不完全行を完全receiptと扱わない。Replay入力/全State/完全Checkpointのlossless契約は維持し、OS-visible Flushを停電durabilityと呼ばない。
 
 `eng/verify-preview-logs.ps1`（実GPU/生成ゲームは`-Gpu -SdkV2`）と`eng/verify-log-output.ps1`を使う。新しい依存、GC設定、物理/描画所有thread、性能目標は変更していない。全旧回帰・fresh clone・hosted CI・全保存物監査/ZIP・正式保存点、物理Present・無期限・他Targetは今回追加していない。
+
+## 返信UTF-8出力とConsole要求バッファ（2026-10-03）
+
+追加依頼「1と2」に対応した。旧Diagnostics Runnerは固定identityと小さい値型の返信情報から、Telemetryのprivate ringを含む全fieldを再利用UTF-8 writerへ出力する。毎返信の公開Snapshot・RunnerReply object・JSON文字列生成を省き、公開API/schema/property順序/null/escaping/Int64 Raw、1MiB payload上限、LF/即時Flushとcommit-before-ackを維持する。Frame/Checkpointは既存sourcegen metadataを使う。予約用領域は最大6×ReplyBytes＋4096、Disposeで解放する。
+
+ConsoleはPreview/完全操作の要求JSON+LFをprivate writerへ構築し、原本を保存してから同じ領域をIPCへ送る。WriteAsyncとFlushAsyncの完了/失敗まで領域を保持し、finallyでreleaseする。staging中の再構築を拒否し、既存のin-flight排他も維持する。要求payloadの4MiB未満という排他的上限、原本の全byte/locator、各要求の即時Flushを保つ。release後の常駐領域は64KiB以下で、今回の通常要求では4KiB。
+
+|部品単位の確保量・両Runtime同値|従来|今回|条件|
+|---|---:|---:|---|
+|診断返信64回|338,432 bytes|0 bytes|warmed CPU返信、同じTelemetry/field。identity/writer準備・GPU frame構築を除外し、直接出力先はStream.Null|
+|Preview要求encoding128回|32,768 bytes|0 bytes|227-byte要求、16 warmup。同じ不変DTO。再利用側はJSON+LF/counting sinkを含む。DTO構築・非同期IPC・ログI/Oを除外|
+
+全engineのzero allocationや、この比率のTPS/FPS改善を意味しない。GC設定やログスレッドは変更していない。
+
+[Diagnostics v1](../artifacts/diagnostics/reply-utf8-20261003-v1/report.json)は両Runtime CPU各32項目（追加14＋既存18/108 canonical観測）、script25項目成功。全public sourcegen bytes、入れ子Frame/Checkpoint/拒否/Int64、ちょうど1MiBと1 byte超過時の出力0、連続LF/即時Flush、NaN・I/O失敗後reset、identity配列隔離/Disposeを確認。実別processのStep/Checkpoint/Restore拒否/Reset/terminal全State/Kill復元/正常EOFも成功。担当Source23fileは前後変更0（一覧SHA256 `5458c497a1d7dcabf61997912b28560c3530a806122f9869450f590fa0570992`）。旧Diagnosticsの実GPU返信は今回再実行せず、optional Frameのbyte同値はCPU合成確認である。
+
+[Console要求 v1](../artifacts/development-console/request-buffers-20261003-v1/report.json)は両Runtime CPU各78項目（新規要求17＋既存writer/journal61）、Sample両Runtime/SDK v2 CoreCLRの短い実GPU主要経路各29、script108項目成功。要求のUnicode/Data/Method byte同値、再利用後も保持された全原本locator、遅延非同期Write中の領域保持、4MiB−1と4MiBの境界、失敗後reset/巨大領域解放を確認した。実GPUでは112 Tick、完全Pause/Capture、Data/Undo/Asset/Code、実再Buildと別process全State復元、失敗時の旧ゲーム保持、全Previewログの対応を確認。6 Rendererの正常Disposeはlive0/poisoned=false/deviceDestroyed=true（[要約](../artifacts/development-console/request-buffers-20261003-v1/main-path-summary.json)）。
+
+主runは基点HEAD `71fd88e`上の今回変更を含むBuild、CPU SourceScope `b300fcc79110af951f69bdc4945b702565c9d2f9394570a7ea93938911f073e6`。全ケース終了後、一覧507 Source fileの照合で変更0（[範囲付き確認](../artifacts/development-console/request-buffers-20261003-v1/source-after-check.json)）。Diagnosticsの23file確認とは対象範囲を区別する。今回は失敗runなし。
+
+確認は`eng/verify-request-buffers.ps1`（実GPU/SDKは`-Gpu -SdkV2`）と`eng/verify-log-output.ps1`。要求encodingの変更範囲に合わせて短い主要経路を選び、長時間/安定60表示・全旧回帰/fresh clone/CI/正式保存点・他Targetは追加しない。W20のMeasureLogs/public Snapshot作業量は変更せず、JSON/ディスクI/Oを含まない旧性能原本を参照した。CoreCLRの12.3928%/5%未達は保持し、今回の返信改善で達成済みとしない。Diagnostics reportのtimingReference.scopeには旧journal-only文言が残るが、今回は返信writer変更であり、実際には同じMeasureLogs対象を再測定していないことを示す。

@@ -8,8 +8,11 @@ namespace Samples.GravityGate;
 
 public sealed record DevelopmentBufferAllocation(int Iterations, int MetadataBytes, long LegacyAllocatedBytes,
     long ReusedAllocatedBytes, int RetainedWriterBytes, string Scope);
+public sealed record DevelopmentRequestAllocation(int Iterations, int RequestBytes, long LegacyAllocatedBytes,
+    long ReusedAllocatedBytes, int RetainedWriterBytes, string Scope);
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(DevelopmentBufferAllocation))]
+[JsonSerializable(typeof(DevelopmentRequestAllocation))]
 [JsonSerializable(typeof(string))]
 internal partial class DevelopmentBufferJson : JsonSerializerContext;
 
@@ -59,6 +62,7 @@ internal static class DevelopmentBufferSuite
         Check("observation-exact-legacy-jsonlf", observationBytes.AsSpan().SequenceEqual(DevelopmentFormat.Utf8.GetBytes(JsonSerializer.Serialize(observation, DevelopmentJson.Default.DevPreviewObservation) + "\n")));
         Check("observation-mixed-records-in-one-file", observation.Ordinal == 3 && DevelopmentLogJournal.ReadLines(observationPath).Count() == 3 && Directory.GetFiles(operations, "preview-*.json").Length == 0);
         CheckJournal(output, Check);
+        CheckRequests(output, Check);
 
         var writer = new DevelopmentUtf8Writer();
         string escapedEvidence = new('<', DevelopmentFormat.MaximumBytes / 6 + 1);
@@ -190,6 +194,99 @@ internal static class DevelopmentBufferSuite
             checks.ToArray(), [operations], "Source-generated metadata byte equality, payload bounds/reset/retention, real Server protocol and public reply/provider isolation with synthetic color. No GPU."), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
     }
 
+    private static void CheckRequests(string output, Action<string, bool, string> check)
+    {
+        void Check(string name, bool passed) => check(name, passed, "Request JSON/LF, bounded private staging and borrowed asynchronous lifetime; no GPU.");
+        var writer = new DevelopmentUtf8Writer();
+        const string runId = "65000000-0000-4000-8000-000000000099";
+        var preview = new DevRequest(1, 1, runId, 1, "previewAdvanceBinary", TickCount: 16);
+        var strict = new DevRequest(1, 2, runId, 1, "data", new("transaction", 0, "日本語・🔎\n引用\"",
+            [new("target", 4, "bool", true)]), CompactReply: true);
+        var method = new DevRequest(1, 3, runId, 1, "method", MethodCandidate: new("AA==", "hash", 1, "変更理由"));
+        string path = Path.Combine(output, "request-staging.ndjson");
+        var slices = new List<DevelopmentLogSlice>(); var expectedRows = new List<byte[]>();
+        using (var journal = new DevelopmentLogJournal(path))
+        {
+            foreach (var request in new[] { preview, strict, method })
+            {
+                byte[] expected = JsonSerializer.SerializeToUtf8Bytes(request, DevelopmentJson.Default.DevRequest);
+                var line = writer.StageJsonLine(request, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE");
+                try
+                {
+                    Check("request-exact-jsonlf-" + request.Sequence, line.Span.SequenceEqual([..expected, (byte)10]));
+                    slices.Add(journal.Append(line.Span[..^1])); expectedRows.Add(expected);
+                    string file = Path.Combine(output, "staged-request-" + request.Sequence + ".json");
+                    File.WriteAllBytes(file, line.Span);
+                    Check("request-strict-file-exact-" + request.Sequence, File.ReadAllBytes(file).AsSpan().SequenceEqual(line.Span));
+                }
+                finally { writer.ReleaseStagedJson(); }
+            }
+            journal.Flush();
+            Check("request-journal-owned-through-reuse", Enumerable.Range(0, slices.Count).All(i =>
+                DevelopmentLogJournal.ReadRecord(path, slices[i].Offset, slices[i].Length).AsSpan().SequenceEqual(expectedRows[i])));
+        }
+        var held = writer.StageJsonLine(strict, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE");
+        using (var delayed = new DeferredRequestStream())
+        {
+            var pending = delayed.WriteAsync(held).AsTask();
+            bool busy = false;
+            try { writer.StageJsonLine(preview, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE"); }
+            catch (GameException error) { busy = error.Code == "DEV_WRITER_BUSY"; }
+            Check("request-stage-kept-while-write-pending", busy && !pending.IsCompleted);
+            using var untouched = new MemoryStream(); busy = false;
+            try { writer.WriteJson(untouched, preview, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE"); }
+            catch (GameException error) { busy = error.Code == "DEV_WRITER_BUSY"; }
+            Check("request-held-stage-blocks-other-writer-path", busy && untouched.Length == 0);
+            try
+            {
+                delayed.Complete(); pending.GetAwaiter().GetResult();
+                Check("request-delayed-consumer-exact", delayed.ToArray().AsSpan().SequenceEqual(held.Span));
+            }
+            finally { writer.ReleaseStagedJson(); }
+        }
+        var blank = preview with { UndoTxId = "" };
+        int padding = DevelopmentFormat.MaximumBytes - 1 - JsonSerializer.SerializeToUtf8Bytes(blank, DevelopmentJson.Default.DevRequest).Length;
+        var atLimit = blank with { UndoTxId = new string('x', padding) };
+        var limitLine = writer.StageJsonLine(atLimit, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE");
+        try { Check("request-existing-exclusive-payload-limit", limitLine.Length == DevelopmentFormat.MaximumBytes && limitLine.Span[^1] == 10); }
+        finally { writer.ReleaseStagedJson(); }
+        Check("request-large-staging-not-retained", writer.RetainedCapacity <= DevelopmentUtf8Writer.MaximumRetainedBytes);
+        bool rejected = false;
+        try { writer.StageJsonLine(atLimit with { UndoTxId = atLimit.UndoTxId + "x" }, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE"); }
+        catch (GameException error) { rejected = error.Code == "DEV_CONSOLE_REQUEST_SIZE"; }
+        Check("request-limit-plus-one-rejected", rejected);
+        var afterFailure = writer.StageJsonLine(preview, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE");
+        try { Check("request-stage-recovers-after-size-failure", afterFailure.Span.SequenceEqual([..JsonSerializer.SerializeToUtf8Bytes(preview, DevelopmentJson.Default.DevRequest), (byte)10])); }
+        finally { writer.ReleaseStagedJson(); }
+        using (var failed = new FailingStream())
+        {
+            var line = writer.StageJsonLine(preview, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE");
+            bool failedWrite = false;
+            try { failed.Write(line.Span); } catch (IOException) { failedWrite = true; }
+            finally { writer.ReleaseStagedJson(); }
+            Check("request-send-failure-releases-stage", failedWrite);
+        }
+        const int iterations = 128;
+        var sink = new CountingStream();
+        void Reused()
+        {
+            var line = writer.StageJsonLine(preview, DevelopmentJson.Default.DevRequest, DevelopmentFormat.MaximumBytes - 1, "DEV_CONSOLE_REQUEST_SIZE");
+            try { sink.Write(line.Span); } finally { writer.ReleaseStagedJson(); }
+        }
+        for (int i = 0; i < 16; i++) { _ = JsonSerializer.SerializeToUtf8Bytes(preview, DevelopmentJson.Default.DevRequest); Reused(); }
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++) _ = JsonSerializer.SerializeToUtf8Bytes(preview, DevelopmentJson.Default.DevRequest);
+        long legacy = GC.GetAllocatedBytesForCurrentThread() - start;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++) Reused();
+        long reused = GC.GetAllocatedBytesForCurrentThread() - start;
+        var allocation = new DevelopmentRequestAllocation(iterations, JsonSerializer.SerializeToUtf8Bytes(preview, DevelopmentJson.Default.DevRequest).Length,
+            legacy, reused, writer.RetainedCapacity, "Same immutable preview request; 16 warmup and 128 measured encodings. Reused includes JSON+LF and counting sink. Excludes DTO construction, asynchronous IPC, log I/O and full engine allocation; no forced GC.");
+        GameEvidence.Write(Path.Combine(output, "request-allocation.json"), allocation, DevelopmentBufferJson.Default.DevelopmentRequestAllocation);
+        Check("request-steady-staging-allocation-lower", reused < legacy);
+        Check("request-normal-staging-retention-bounded", writer.RetainedCapacity <= DevelopmentUtf8Writer.MaximumRetainedBytes);
+    }
+
     private static void CheckJournal(string output, Action<string, bool, string> check)
     {
         void Check(string name, bool passed) => check(name, passed, "Bounded synchronous log staging; no GPU or IPC buffering.");
@@ -254,6 +351,14 @@ internal static class DevelopmentBufferSuite
     {
         internal bool Fail { get; set; } = true;
         public override void Write(ReadOnlySpan<byte> buffer) { if (Fail) throw new IOException("Synthetic log sink failure"); base.Write(buffer); }
+    }
+
+    private sealed class DeferredRequestStream : MemoryStream
+    {
+        private readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal void Complete() => gate.SetResult();
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        { await gate.Task.WaitAsync(cancellationToken); base.Write(buffer.Span); }
     }
 
     private sealed class SyntheticPreviewProvider(DevVisualContract visual) : IDevAssetProvider, IDevRawPreviewProvider

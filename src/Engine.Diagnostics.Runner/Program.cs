@@ -58,6 +58,8 @@ internal static class Program
         var session=new PrefixCheckpointSession(scenePath,inputPath,build);var live=new List<TraceState>{State(session)};
         string liveKind="observed-lossless-prefix";var telemetry=new TelemetryRecorder();int sequence=0,frameNumber=0,epoch=1;
         var telemetryContext=new CourseTelemetryContext(run,session.Session.Scene.Player.Id.ToString(),build);
+        using var replyWriter=new DiagnosticReplyWriter(new(run,build,RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",runtimeHost,runtimeHash,Environment.ProcessId,files));
+        using var replyStream=Console.OpenStandardOutput();
         using var journal=new LivePrefixJournal(output);
         using BoxSceneRenderer? renderer=gpu?new(options["--vertex"],options["--fragment"]):null;
         LiveRunEvidence Evidence()=>new(1,run,build,reference.SourceSha256,reference.InputSha256,liveKind,session.Session.State.Status!="RUNNING",live.ToArray(),LivePrefixJournal.Scope);
@@ -106,8 +108,8 @@ internal static class Program
                 FrameBinding.Validate(frame,reference,build,run,sequence-1,expectedVertexSha256:renderer.VertexSha256,expectedFragmentSha256:renderer.ActiveFragmentSha256);
                 File.WriteAllBytes(Path.Combine(output,"last-frame.rgba"),rgba);File.WriteAllBytes(Path.Combine(output,"last-frame.png"),png);File.WriteAllText(Path.Combine(output,"last-frame.json"),JsonSerializer.Serialize(frame,DiagnosticJsonContext.Default.DiagnosticFrame)+"\n",DiagnosticFiles.Utf8);
             }
-            var reply=new RunnerReply(1,sequence,run,status,code,build,RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",runtimeHost,runtimeHash,Environment.ProcessId,files,session.Session.State.CanonicalJson,session.Session.State.Sha256,frame,checkpoint,telemetry.Snapshot(),gpu?null:"GPU was explicitly omitted; CPU State is not GPU/frame evidence.");
-            string json=JsonSerializer.Serialize(reply,DiagnosticJsonContext.Default.RunnerReply);if(DiagnosticFiles.Utf8.GetByteCount(json)>DiagnosticIpc.ReplyBytes)throw new DiagnosticException("IPC_SIZE");Console.WriteLine(json);Console.Out.Flush();if(request.Action=="exit")break;
+            var reply=new DiagnosticReplyValue(sequence,status,code,session.Session.State.CanonicalJson,session.Session.State.Sha256,frame,checkpoint,gpu?null:"GPU was explicitly omitted; CPU State is not GPU/frame evidence.");
+            replyWriter.Write(replyStream,reply,telemetry);if(request.Action=="exit")break;
         }
         SaveLive();
         return 0;

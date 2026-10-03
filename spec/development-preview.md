@@ -82,6 +82,14 @@ Consoleの明示KillはConsole側の追記を先にFlushする。外部からpro
 
 今回の確認は`eng/verify-preview-logs.ps1`。CPUはborrowedコピー、正確なbyte順序、容量/追記中の時間境界、巨大観測fallback、拒否/EOF/Dispose、途中末尾/locator/書き込み失敗を確認する。実GPUは`-Gpu -SdkV2`でSample両RuntimeとSDK v2 CoreCLRの主要操作、全ログのbinding/件数/Color原本、5秒warmup＋55秒継続と完全Pause/Capture/別process復元を各1回確認する。従来preview-buffers-v1は履歴対照であり、同時交互測定の厳密な単独効果とは扱わない。60 unique WM_PAINT/秒、64Hz Simulation、元のwire/State/hash契約は維持し、性能未達ならそのまま記録する。旧Diagnosticsのtyped Telemetryとlossless履歴追記は[ログ出力仕様](log-output.md)の別経路である。
 
+## Console要求JSONの再利用（2026-10-03）
+
+追加依頼「1と2」により、Consoleもsourcegen要求JSONをprivate UTF-8 stagingへ構築する。要求は従来と同じJSON bytesと末尾LFで、payloadは4MiB未満、LFはpayload長へ含めない。Preview原本のjournal Appendは送信前に所有コピーを終え、完全要求の個別ファイルは同じJSON+LFを保存する。IPCは同じ領域のJSON+LFを1回のWriteAsyncで送り、従来通り各要求でFlushAsyncを完了する。
+
+借用した領域は非同期Write/Flushの完了または失敗まで保持し、finallyでreleaseする。staging中の再構築や他writer操作は拒否し、接続の既存in-flight排他も維持する。サイズ超過は原本保存・IPC出力前に拒否し、writerをresetする。大きい編集要求の一時領域を常時保持せず、release後の容量は64KiB以下とする。公開DTO/画像/完全Snapshotの所有契約、Renderer/GPU資源、Replay journalの保存契約は変更しない。
+
+確認は`eng/verify-request-buffers.ps1`（実GPU/生成ゲームの主要経路は`-Gpu -SdkV2`）。両Runtime CPUでpreview/Unicode Data/Methodのbyte同値、全原本のlocator、遅延Write中の領域保持、既存の排他的4MiB境界、失敗後resetと巨大領域の解放を確認する。同じpreview要求の16 warmup＋128 encodingで一時確保を比較し、DTO構築・非同期IPC・ログI/O・全engineのallocationとは区別する。実GPUはSample両RuntimeとSDK v2 CoreCLRの112 Tick、strict同期、編集・実再起動/失敗保持、ログ同値と正常Disposeを各1回確認する。今回は要求encodingの変更に対応する短い主要経路を選び、長時間観測・W20 log負荷・全旧回帰・正式保存点を再測定しない。性能目標を緩めず、過去の未達を保持する。
+
 今回の確認はeng/verify-preview-buffers.ps1。両Runtimeのmetadata byte同値・Unicode・境界/拒否後reset・公開旧返信/改変隔離・同期Serve連続返信を確認し、compact完全wireの既存予算確認を行う。受信CPUでは断片化/連結/body LF/EOF/失敗原本に加え、private publish/owned export/後続readの寿命を確認する。同じ256x256画像の16 warmup+64返信でbuffered受信の累積確保がowned対照の25%未満かを確認する。これは画像exportを毎回要求しない内部受信経路の比較であり、全エンジンzero allocationではない。
 
 -Gpu -SdkV2ではSample CoreCLR/NativeAOT・生成SDK v2 CoreCLRの主要操作、Pause/Capture/全State復元、実再起動/失敗保持と正常Disposeを確認し、各1回の5秒warmup+55秒観測で前回preview-state-v2の同条件とallocation/GCを比較する。Simulation64Hz・60 unique WM_PAINT/秒の目標と全履歴・4MiB予算は変えない。別runとの履歴比較は単独要因の厳密な因果効果とはしない。全旧回帰/fresh clone/CI/正式保存点、物理Present・無期限・他Targetは追加しない。

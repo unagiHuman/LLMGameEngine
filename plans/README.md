@@ -25,6 +25,8 @@
 
 ## 作業時の参照順
 
+2026-10-03の追加依頼「1と2」で、旧Diagnostics返信の直接UTF-8出力とConsole要求JSONバッファ再利用を追加した。[同値・寿命・確保量・主要経路](log-output-progress.md)を参照。確認は`eng/verify-request-buffers.ps1`（実GPU/SDKは`-Gpu -SdkV2`）と`eng/verify-log-output.ps1`。部品の一時確保削減と、W20 log負荷/安定60表示/正式保存点の達成を区別する。
+
 2026-10-03のログ改善依頼により、Previewのまとめ書き、typed Telemetry、旧Runnerの差分履歴とKill復旧を実装・主要経路確認した。[ログ出力の進捗](log-output-progress.md)、[Preview仕様](../spec/development-preview.md)、[Diagnostics仕様](../spec/log-output.md)を参照。全行/全Stateを保持し、CoreCLRのlog負荷5%と安定60表示は未達として残す。
 
 2026-10-03のConsoleメタデータ/画像バッファ改善で、sourcegen UTF-8 writer・内部Color/受信領域を再利用し、公開画像の独立性を保持した。55秒のConsole累積allocationは約85%減、Runner約59〜60%減、平均61.9〜62.7 WM_PAINT/秒。全5秒窓60以上はSample CoreCLRのみ。[主要経路・例外ログ修正・条件](p6-development-progress.md)を参照。確認はeng/verify-preview-buffers.ps1。
