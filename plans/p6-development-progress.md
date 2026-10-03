@@ -189,3 +189,27 @@ GC/メモリは全サンプルを各long reportへ保存。55秒の累積allocat
 実行は基点HEAD `8155099`上の作業ツリーBuild、CPU SourceScope `2cb7a23536035072ea5dfa5f2bddcb0a6084afda792b794ba8d25f4c9c6469fb`。各実Build/PID/Source・通信原本・shader・snapshot・GPU回収を保存した。compact Fullの`*.json.wire.json`が転送制限内の原本で、`reply-*.json`/Capture bundleは再展開したderived fullとして4MiBを超え得る。完全Snapshotファイル自体は4MiB以内で従来ReadSnapshotに対応する。
 
 通常の確認は `pwsh -NoProfile -File eng/verify-preview-performance.ps1`、今回同等の実GPU/SDK生成・継続確認は `pwsh -NoProfile -File eng/verify-preview-performance.ps1 -Gpu -SdkV2`。旧全回帰、fresh clone、hosted CI、全画素/保存物監査、正式保存点受入は追加していない。従来のShader/Renderer全CPU回帰やSimulationの既存36/30同値確認は前runの証拠を保持し、今回再実行したとはしない。実装済み・今回の主要経路確認済みであり、全Targetの認証ではない。
+
+## 入力記録ハッシュの再利用・完全Snapshotの遅延構築（2026-10-03）
+
+ユーザー追加依頼「入力記録のハッシュを再利用し、毎Tickの完全Snapshotコピーを減らす」に対応した。GameSessionは検証済みのprivate TapeとSHAを所有し、不変の録画入力では毎Tickの全Tape JSON/hashを省く。liveの追記・BindRecording・Restoreは全候補の検証後にTape/hash/State/pendingを交換する。公開Tape/Pending/Snapshotは独立コピーを維持する。
+
+通常のrecorded previewは、小さなprivate GameSession候補をforkし、Tapeだけを共有する。Scene/pendingは独立、全TickのGameState/hash/journal差分を保持し、履歴配列を毎Tick全コピーしない。完全GameSaveのTapeコピーとContentSha計算はSnapshot/Canonical/StateShaやPause/Capture/編集/Reloadのstrict境界まで遅らせる。未sealedなSaveは公開しない。失敗・放棄した候補は旧gameとpending/journalを保持する。読み取りsealではpublication tokenを変えず、同じ実行状態からの候補を有効に保つ。成功Commit/Restoreではtokenを交換し、古い候補を拒否する。queued Data/liveは従来strictへ戻す。完全Save/Snapshotの形式・hash・全履歴・4MiB wire予算、固定64Hzの物理は変更していない。
+
+[主要経路run](../artifacts/development-console/preview-state-20261003-v2/report.json)は成功。両Runtime各141項目（advance30/preview36/compact23/入力cache・fork30/遅延State22）、実GPUのSample両Runtime/SDK v2 CoreCLRと既存full-readback短時間対照の各27、継続4ケース各9、script226項目を確認した。4096 Tickを完全取得なしで蓄積し、独立したsingle Tick列の全journal/GameSave/完全Stateとの全文一致、読み取りseal中の候補保持、公開コピー改変の隔離、部分batch失敗、goal112/有限入力/queued Data、Pause/Capture/別process完全復元を確認。16 Rendererの正常Disposeとlive0も既存helperで確認した。GPUを変更していないが、変わったState公開からColor/完全復元までを実GPUで確認した。短いgoalのGameState/Color SHAは前回と3経路すべて一致した。
+
+同じ4096 frame、32 warmup＋64 timed TickのCPU比較では、CoreCLRの候補準備/Commitのallocationが147,869,312→619,024 bytes（99.58%減）、NativeAOT147,933,344→622,096 bytes（99.58%減）。両対照の完全State SHAは同一。必須の最後の完全sealは別計測し、CoreCLR4,455,560→4,944,544 bytes/9.50→8.31ms、NativeAOT4,452,536→4,944,584 bytes/3.35→3.83ms。sealの費用を定常区間へ隠していない。legacy対照も今回のTape hash cacheを使うため、旧Source全体の代用とはしない。GameSession単体の追加観測でも、64 Stepの再hash対照約20.7MBに対してcache約0.33MB、32候補の完全Snapshot/Restore約58.1MBに対してprivate fork約0.18MB。これらはCPUの限定区間で、エンジン全体の99.58%減や0 allocationを主張しない。[集計と条件](../artifacts/development-console/preview-state-20261003-v2/comparison.json)を参照。
+
+|5秒warmup＋55秒観測|Runner累積確保量 前回→今回（GB、10進）|減少率|Runner Gen2 前回→今回|今回TPS|今回WM_PAINT/秒|最小5秒窓/秒|100ms超の表示間隔|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|Sample CoreCLR|11.739→2.879|75.48%|533→157|64.003|59.69|56.60|0|
+|Sample NativeAOT|11.934→2.864|76.00%|1048→225|64.032|59.43|54.67|1|
+|SDK v2 CoreCLR|11.762→2.863|75.66%|531→119|64.013|59.45|52.89|0|
+
+前回performance-v4と同じ4096 idle frame、5秒warmup＋55秒観測で、各1回の履歴比較。すべて同じPCの別実行なので、全差分を単独要因の厳密な因果・統計効果と扱わない。平均・各5秒窓の60 unique WM_PAINT/秒目標は3経路とも未達。物理Present FPSではない。Consoleの累積確保量は今回も約1.05〜1.07GBで、前回から大きく減っていない。NativeAOTには124.25msの表示間隔が1回残り、GC停止との直接対応は未追跡。全processのprivate bytesは観測の終了時にwarmup境界より減少した。Runner managed heap終値はCoreCLR約36.5MiB、NativeAOT17.5MiB、SDK36.1MiB。強制GCは計測していない。無期限の漏れなしや0定常allocationは認証しない。
+
+主3経路の最後の完全wire最大は3,840,460/3,836,257/3,840,432 bytesで既存4MiB以内。完全sealing/Capture/別process復元は性能計測の外にあり、全履歴・次のpendingとColorを保存・復元した。既存helperから継承されたfull-readback短時間対照と、追加CoreCLR color継続観測もrunに保持した（継続59.43 WM_PAINT/秒、Runner2.861GB/Gen2 118）。主3経路の結果をこの追加観測で置き換えない。
+
+最初のv1は、整理したHTTP cacheの再取得で制限下のNuGet脆弱性情報取得に失敗（NU1900）。依存lock/監査設定を緩めず、必要なネットワークを使ったv2で主要経路を実行した。v1を成功へ上書きしていない。実行基点HEADはf93b1d0、変更を含むCPU SourceScopeは `9d451e9bf654c66e69e67807a4e79a87278abbefbecd4db9cbe7a43c4c0c9ebd`。終了後の495 sourcefile照合で変更0。通常確認は `eng/verify-preview-state.ps1`、実GPU/SDK生成/今回の継続確認は `eng/verify-preview-state.ps1 -Gpu -SdkV2`。無関係な全旧回帰・fresh clone・hosted CI・独立全画素監査・ZIP・正式保存点受入は追加していない。
+
+今回の入力記録/Snapshot改善は実装済み・主要経路確認済み。残る改善候補は、所有権を保ったColor readback/reply/body配列の再利用・copy削減、Console側の一時JSON/metadata/UI確保、表示停止とGC/スケジューリングのprofiling。GC設定や性能目標は変更していない。機能整合性と資源回収が通ったため、同じ性能測定や保存監査を繰り返さない。

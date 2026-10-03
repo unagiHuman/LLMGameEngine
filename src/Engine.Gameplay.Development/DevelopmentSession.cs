@@ -17,14 +17,20 @@ public sealed class DevPreparedState
 }
 public sealed class DevPreparedPreview
 {
-    internal DevRuntimeState Before { get; }
-    internal DevRuntimeState State { get; }
+    internal object BeforeToken { get; }
+    internal GameSession? Game { get; }
+    internal DevCommandRecord[] Commands { get; }
     internal DevPreparedState? Strict { get; }
+    internal DevRuntimeState? LegacyState { get; }
+    private readonly DevPreviewState view;
+    private readonly GameScene scene;
     public int AdvancedTicks { get; }
-    public DevPreviewState View => DevelopmentSession.Preview(State);
-    public GameScene Scene => ScenePrefab.ValidateAndClone(State.RuntimeScene);
-    internal DevPreparedPreview(DevRuntimeState before, DevRuntimeState state, int ticks, DevPreparedState? strict = null)
-    { Before = before; State = state; AdvancedTicks = ticks; Strict = strict; }
+    public DevPreviewState View => view;
+    public GameScene Scene => ScenePrefab.ValidateAndClone(scene);
+    internal DevPreparedPreview(object token, DevRuntimeState metadata, GameSession? game,
+        DevCommandRecord[] commands, int ticks, DevPreviewState view, DevPreparedState? strict = null, DevRuntimeState? legacy = null)
+    { BeforeToken = token; Game = game; Commands = commands; AdvancedTicks = ticks; this.view = view;
+        scene = game?.Scene ?? ScenePrefab.ValidateAndClone(metadata.RuntimeScene); Strict = strict; LegacyState = legacy; }
 }
 
 /// <summary>Single-owner, Host-owned complete primitive DTO graph. Runtime compiler/renderer services are external.</summary>
@@ -34,6 +40,14 @@ public sealed class DevelopmentSession
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly IGameModule module;
     private DevRuntimeState state;
+    private GameSession? previewGame;
+    private string? previewGameHash;
+    private readonly List<DevCommandRecord> previewCommands = [];
+    private bool previewDirty;
+    private object publicationToken = new();
+    private readonly bool legacyPreviewState = PreviewStateMode();
+    private static bool PreviewStateMode() => Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_STATE") switch
+    { null or "cached" => false, "legacy" => true, _ => throw new GameException("DEV_PREVIEW_STATE_MODE") };
     public DevelopmentSession(IGameModule module, GameScene editedScene, InputTape tape,
         DevGoalIdentity goal, DevVisualContract visual, bool liveInput = false)
     {
@@ -43,25 +57,57 @@ public sealed class DevelopmentSession
             "paused", 0, 1, 1, 1, "branch-000000", [new("branch-000000", null, 0, goal.ActiveCodeSha256, "initial")], [], [], goal, visual, []));
         Validate(state);
     }
-    private void Owner() { if (Environment.CurrentManagedThreadId != owner) throw new GameException("DEV_WRONG_EXECUTION_THREAD"); }
+    private void Owner(bool seal = true)
+    { if (Environment.CurrentManagedThreadId != owner) throw new GameException("DEV_WRONG_EXECUTION_THREAD"); if (seal) SealPreview(); }
+    private void SealPreview()
+    {
+        if (!previewDirty) return;
+        // Only the private fork and append ledger are authoritative during preview. No unsealed Save is exported.
+        var save = previewGame!.Snapshot();
+        var sealedState = state with { Game = save, CommandJournal = [..state.CommandJournal, ..previewCommands] };
+        state = sealedState; previewCommands.Clear(); previewDirty = false;
+        // Sealing changes representation only: a candidate prepared from this simulation state stays valid.
+    }
+    private void ClearPreview()
+    { previewGame = null; previewGameHash = null; previewCommands.Clear(); previewDirty = false; publicationToken = new(); }
     internal static DevRuntimeState Copy(DevRuntimeState value) => DevelopmentFormat.Parse(JsonSerializer.SerializeToUtf8Bytes(value, DevelopmentJson.Default.DevRuntimeState), DevelopmentJson.Default.DevRuntimeState);
     public DevSnapshot Snapshot() { Owner(); return DevelopmentFormat.Seal(Copy(state)); }
     public string CanonicalState { get { Owner(); return DevelopmentFormat.Canonical(state); } }
     public string StateSha256 => GameFormat.Hash(CanonicalState);
-    public string RunMode { get { Owner(); return state.RunMode; } }
-    internal static DevPreviewState Preview(DevRuntimeState value) => new(value.Game.State, value.Game.StateSha256,
+    public string RunMode { get { Owner(false); return state.RunMode; } }
+    internal static DevPreviewState Preview(DevRuntimeState value, GameState? game = null, string? gameHash = null) => new(game ?? value.Game.State, gameHash ?? value.Game.StateSha256,
         value.RunMode, value.DataRevision, value.CodeEpoch, value.SimEpoch, value.RenderEpoch, value.BranchId,
         value.Goal.ActiveCodeSha256, value.Goal.GoalThresholdRaw, value.Visual.ManifestSha256);
-    public DevPreviewState PreviewState() { Owner(); return Preview(state); }
+    public DevPreviewState PreviewState() { Owner(false); return Preview(state, previewGame?.State, previewGameHash); }
     public DevPreparedPreview PreparePreviewTicks(int count)
     {
-        Owner(); if (count is < 1 or > MaximumAdvanceTicks) throw new GameException("DEV_ADVANCE_BOUNDS");
+        Owner(false); if (count is < 1 or > MaximumAdvanceTicks) throw new GameException("DEV_ADVANCE_BOUNDS");
         if (state.RunMode != "playing") throw new GameException("DEV_RUN_MODE");
-        if (state.Game.State.Phase != "playing") throw new GameException("DEV_GAME_NOT_PLAYING");
-        if (state.PendingData.Length != 0)
+        if ((previewGame?.State ?? state.Game.State).Phase != "playing") throw new GameException("DEV_GAME_NOT_PLAYING");
+        if (state.PendingData.Length != 0 || state.Game.LiveInput)
         {
-            var strict = PrepareTicks(count); return new(state, strict.State, strict.AdvancedTicks, strict);
+            var strict = PrepareTicks(count); return new(publicationToken, strict.State, null, [], strict.AdvancedTicks, Preview(strict.State), strict);
         }
+        if (legacyPreviewState) return PrepareLegacyPreview(count);
+        var game = (previewGame ?? Game(state)).ForkForDevelopment();
+        string beforeHash = previewGameHash ?? state.Game.StateSha256;
+        var commands = new List<DevCommandRecord>(count); int ticks = 0;
+        while (ticks < count && game.State.Phase == "playing")
+        {
+            if (game.PendingCountForDevelopment == 0 && game.State.Tick >= game.RecordedFrameCountForDevelopment) break;
+            int ordinal = checked(state.CommandJournal.Length + previewCommands.Count + commands.Count);
+            if (ordinal >= 16384) throw new GameException("DEV_COMMAND_JOURNAL");
+            game.QueueNextRecordedForDevelopment();
+            var advanced = game.Advance(); if (!advanced.Applied) throw new GameException(advanced.Code!);
+            game.QueueNextRecordedForDevelopment();
+            commands.Add(new(ordinal + 1L, "tick", "tick", game.State.Tick, beforeHash, advanced.StateSha256, "{}"));
+            beforeHash = advanced.StateSha256; ticks++;
+        }
+        return new(publicationToken, state, game, commands.ToArray(), ticks, Preview(state, game.State, beforeHash));
+    }
+    private DevPreparedPreview PrepareLegacyPreview(int count)
+    {
+        SealPreview();
         // All shared graph nodes are private and immutable between strict publications. A local GameSession
         // preserves atomic failure safety without copying/rehashing unrelated visual payloads or old history.
         var next = state; GameSession? game = null; int ticks = 0;
@@ -78,13 +124,18 @@ public sealed class DevelopmentSession
                     previous.StateSha256, save.StateSha256, "{}")] };
             ticks++;
         }
-        return new(state, next, ticks);
+        // Legacy control retains complete per-tick Save copies; GameSession still uses its validated Tape cache.
+        return new(publicationToken, next, null, [], ticks, Preview(next), legacy: next);
     }
     public void CommitPreview(DevPreparedPreview candidate)
     {
-        Owner(); if (candidate is null || !ReferenceEquals(candidate.Before, state)) throw new GameException("DEV_CANDIDATE_STALE");
+        Owner(false); if (candidate is null || !ReferenceEquals(candidate.BeforeToken, publicationToken)) throw new GameException("DEV_CANDIDATE_STALE");
         if (candidate.Strict is not null) { CommitPrepared(candidate.Strict); return; }
-        state = candidate.State;
+        if (candidate.LegacyState is not null) { state = candidate.LegacyState; ClearPreview(); return; }
+        if (candidate.Game is null) throw new GameException("DEV_PREVIEW_CANDIDATE");
+        previewCommands.EnsureCapacity(checked(previewCommands.Count + candidate.Commands.Length));
+        previewCommands.AddRange(candidate.Commands); previewGame = candidate.Game; previewGameHash = candidate.View.GameStateSha256;
+        previewDirty = true; publicationToken = new();
     }
     public DevPreparedState PrepareCommand(string action, DevDataTransaction? transaction = null, string? undoTxId = null)
     {
@@ -193,7 +244,7 @@ public sealed class DevelopmentSession
     {
         Owner(); if (candidate is null || candidate.BeforeSha != StateSha256) throw new GameException("DEV_CANDIDATE_STALE");
         // Validate a final independent copy before publishing any authoritative reference.
-        var copy = Copy(candidate.State); Validate(copy); state = copy;
+        var copy = Copy(candidate.State); Validate(copy); state = copy; ClearPreview();
     }
     public void Restore(DevSnapshot snapshot, DevRestoreMode mode, DevGoalIdentity effectiveGoal)
     {
@@ -207,7 +258,7 @@ public sealed class DevelopmentSession
         {
             copy = Copy(PrepareGoalFrom(copy, effectiveGoal, "actual-rebuild-code-change").State);
         }
-        Validate(copy); state = copy;
+        Validate(copy); state = copy; ClearPreview();
     }
     private GameSession Game(DevRuntimeState value)
     {

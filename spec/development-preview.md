@@ -51,3 +51,13 @@ Vulkan Rendererは完全Capture/成功Asset交換後の検証済みstatic Mesh/M
 継続計測は平均・5秒窓のSimulation TPS/unique WM_PAINT頻度、返信/Server時間、画面間隔p95/max・100ms超停止、両processのallocated/managed heap/Gen0〜2/working set/private bytesを保存する。強制GCを測定区間へ入れない。目標は60 unique WM_PAINT/秒、Simulation 64Hzで、達成可否は性能観測として報告する。機能整合性・Pause後の完全State/Color一致・資源Fence/正常Disposeは必須である。性能未達を機能成功に混ぜず、目標を緩めず、成功まで再測定しない。4096 frame Tapeとjournal/receiptの意図した増加を記録し、短いTapeとの条件差や物理モニターPresent、より長時間・他Target未確認を明記する。
 
 最初の継続実GPU確認で、約1分の全tick journalにより完全Frame/Replyの重複canonical JSONが既存4MiB境界を超え、完全取得時にRunnerが終了した。4096入力・全履歴を保持するため、境界を広げず完全返信のwireだけをcompact化する。能力`compactFullReply`がある場合、Full requestは`compactReply=true`とし、返信のCanonicalState/Frame.CanonicalFullStateを空にする。Snapshotの全State・hash・履歴、Color/Depth/ObjectId、shadowを含むnative観測は保持する。ConsoleはSnapshotから双方のcanonicalを決定的に再計算してから従来の全検証を行う。wire原本を`reply-*.json.wire.json`、再展開した完全返信を`reply-*.json`へ保存する。初回/復元ReadyはClientの`ENGINE_DEVELOPMENT_COMPACT_READY=1`要求に応じ同方式を選ぶ。旧Runnerは環境変数を無視し、能力なしでは従来完全返信を用いる。最大wire/State bytesは4MiBのまま。既に検証したFrameのローカル複製はimmutable DTOと独立したObjects/Passes配列を使い、転送制限をローカルコピーへ適用しない。4096最大shapeのCPU予算確認と、長時間後のPause/Capture/別process完全復元を追加してから採用する。
+
+## 入力記録の再利用と遅延完全Snapshot（2026-10-03）
+
+今回の追加依頼では、不変の録画TapeをGameSessionのprivate検証済みコピーとして所有し、そのSHAを通常Tickで再利用する。liveの追記・BindRecording・Restoreでは候補を完全検証してから、Tape・hash・State・pendingを同時交換する。公開InputTape/Pending/Snapshotは独立コピーを返す。内部のpreview候補Forkだけがprivate Tapeを共有し、Scene/pendingは独立する。
+
+通常のrecorded previewでは、軽量GameSession候補と各TickのGameState/hash/journal差分を保持する。完全GameSaveのTapeコピー・ContentSha計算はSnapshot/Canonical/StateShaまたはPause/Capture/編集/Reloadなどstrict境界で行う。全履歴、次のpending、Save/Snapshotの正規形式とhash契約は維持し、未sealedなGameSaveは公開しない。候補の失敗・放棄は旧game/journalを保持し、publication tokenはstrict/previewの成功CommitとRestoreで交換する。読み取りだけの完全sealではtokenを変えず、同じ状態から準備した候補は有効とする。queued Dataとlive入力は既存strict経路へ戻す。
+
+試験用ENGINE_DEVELOPMENT_PREVIEW_STATE=legacy|cachedは録画previewの保存構築経路だけを切り替え、既定cached、不明値は拒否する。legacy対照もGameSessionのTape hash再利用を使うため、旧Source全体の代用とはしない。CPUでは同じ4096 frame・32 warmup＋64 timed Tickで候補準備/Commitのallocationを1回ずつ観測し、cachedはlegacyの20%以下を確認する。必要な最後の完全sealのallocation/timeは別計測し、定常0 allocationを主張しない。
+
+確認範囲はeng/verify-preview-state.ps1。両Runtimeの入力cache/fork・live失敗/Restore・入力と公開コピーの改変、4096 Tickを完全取得なしで蓄積した全履歴/full State同値、strict single Tick同値、候補stale/読み取りseal/部分batch失敗、finite入力/goal、従来preview/advance、compact full返信を確認する。実GPUはSample両Runtime/SDK v2 CoreCLRの主要操作と5秒warmup＋55秒観測を各1回確認し、前回performance-v4の同じ4096 idle条件とallocation/GCを比較する。履歴・Color・完全復元と4MiB予算、Simulation64Hz・60 unique WM_PAINT/秒の目標は変えない。独立run1回ずつの履歴比較であり、全差を単独要因の厳密な因果効果と扱わない。新しい不具合がない限り再測定を繰り返さない。
