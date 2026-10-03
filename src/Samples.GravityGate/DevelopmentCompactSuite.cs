@@ -75,7 +75,7 @@ public static class DevelopmentCompactSuite
 
         var build = GameEvidence.Identity();
         const string runId = "65000000-0000-4000-8000-000000000099";
-        var server = new DevelopmentServer(session, code, null, build, source, runId, 1, Path.Combine(output, "operations"));
+        using var server = new DevelopmentServer(session, code, null, build, source, runId, 1, Path.Combine(output, "operations"));
         var ready = server.Ready();
         var context = new DevCaptureContext(runId, 1, Environment.ProcessId, 0, 1, build, source);
         var frame = DiagnosticFrame(module, context, snapshot);

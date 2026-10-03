@@ -39,7 +39,7 @@ internal static class DevelopmentBufferSuite
         }
         var session = Session(); var synthetic = new SyntheticPreviewProvider(presentation.InitialVisual);
         string operations = Path.Combine(output, "public-operations");
-        var server = new DevelopmentServer(session, provider, synthetic, build, source, runId, 1, operations);
+        using var server = new DevelopmentServer(session, provider, synthetic, build, source, runId, 1, operations);
         var ready = server.Ready();
         DevRequest Request(int sequence, int count) => new(1, sequence, runId, 1, "previewAdvanceBinary", TickCount: count);
         var first = server.ExecutePreview(Request(1, 1)); var firstBytes = first.Frame!.ColorRgbaBytes!.ToArray();
@@ -52,10 +52,13 @@ internal static class DevelopmentBufferSuite
         var next = server.ExecutePreview(Request(3, 1));
         Check("public-reply-arrays-independent", !ReferenceEquals(first.Frame.ColorRgbaBytes, rejected.Frame.ColorRgbaBytes) && !ReferenceEquals(next.Frame!.ColorRgbaBytes, rejected.Frame.ColorRgbaBytes) && !ReferenceEquals(first.Frame.Passes, rejected.Frame.Passes));
         Check("held-reply-stable-after-next-success", rejected.Frame.ColorRgbaBytes!.AsSpan().SequenceEqual(firstBytes) && rejected.Frame.Passes[0] == firstPass && next.Frame!.Key.Tick == first.Frame.Key.Tick + 1);
-        var observationPath = Path.Combine(operations, "preview-000003.json");
-        var observationBytes = File.ReadAllBytes(observationPath);
+        server.FlushEvidence();
+        var observationPath = Path.Combine(operations, "previews.ndjson");
+        var observationBytes = DevelopmentFormat.Utf8.GetBytes(DevelopmentLogJournal.ReadLines(observationPath).Last() + "\n");
         var observation = DevelopmentFormat.Parse(observationBytes, DevelopmentJson.Default.DevPreviewObservation);
         Check("observation-exact-legacy-jsonlf", observationBytes.AsSpan().SequenceEqual(DevelopmentFormat.Utf8.GetBytes(JsonSerializer.Serialize(observation, DevelopmentJson.Default.DevPreviewObservation) + "\n")));
+        Check("observation-mixed-records-in-one-file", observation.Ordinal == 3 && DevelopmentLogJournal.ReadLines(observationPath).Count() == 3 && Directory.GetFiles(operations, "preview-*.json").Length == 0);
+        CheckJournal(output, Check);
 
         var writer = new DevelopmentUtf8Writer();
         string escapedEvidence = new('<', DevelopmentFormat.MaximumBytes / 6 + 1);
@@ -84,6 +87,10 @@ internal static class DevelopmentBufferSuite
         fallbackWriter.WriteJsonFile(fallbackPath, typedDefaults, DevelopmentJson.Default.DevRequest);
         Check("typed-default-fallback-exact-jsonlf", File.ReadAllBytes(fallbackPath).AsSpan().SequenceEqual(typedDefaultExpected));
         Check("fallback-staging-retention-bounded", fallbackWriter.RetainedCapacity <= DevelopmentUtf8Writer.MaximumRetainedBytes);
+        string fallbackJournalPath = Path.Combine(output, "typed-default-observations.ndjson");
+        using (var journal = new DevelopmentLogJournal(fallbackJournalPath))
+        { fallbackWriter.AppendJson(journal, typedDefaults, DevelopmentJson.Default.DevRequest); }
+        Check("journal-expanded-fallback-exact-jsonlf", File.ReadAllBytes(fallbackJournalPath).AsSpan().SequenceEqual(typedDefaultExpected));
         using (var stream = new MemoryStream())
         {
             fallbackWriter.WriteBinaryPreview(stream, unicode);
@@ -139,7 +146,7 @@ internal static class DevelopmentBufferSuite
             Check("json-reset-after-rejection", stream.ToArray().AsSpan().SequenceEqual([..JsonSerializer.SerializeToUtf8Bytes("小", DevelopmentBufferJson.Default.String), (byte)10]));
         }
 
-        var served = new DevelopmentServer(Session(), provider, new SyntheticPreviewProvider(presentation.InitialVisual), build, source,
+        using var served = new DevelopmentServer(Session(), provider, new SyntheticPreviewProvider(presentation.InitialVisual), build, source,
             runId, 1, Path.Combine(output, "serve-operations"));
         using (var inputStream = new MemoryStream())
         using (var stream = new MemoryStream())
@@ -160,6 +167,9 @@ internal static class DevelopmentBufferSuite
             Check("served-no-trailing-newline", offset == all.Length);
             Check("served-rejected-retains-private-image", captures[1].Reply.Status == "rejected" && captures[0].Color.AsSpan().SequenceEqual(captures[1].Color));
             Check("served-next-success-has-new-image", !captures[0].Color.AsSpan().SequenceEqual(captures[2].Color) && captures[2].Reply.View.Game.Tick == captures[0].Reply.View.Game.Tick + 1);
+            Check("served-eof-flushes-all-observations", File.ReadLines(Path.Combine(output, "serve-operations", "previews.ndjson")).Count() == 3);
+            bool disposedRejected=false;try{served.ExecutePreview(Request(4,1));}catch(ObjectDisposedException){disposedRejected=true;}
+            Check("served-disposed-owner-cannot-reopen-log",disposedRejected);
         }
 
         const int iterations = 128;
@@ -180,17 +190,70 @@ internal static class DevelopmentBufferSuite
             checks.ToArray(), [operations], "Source-generated metadata byte equality, payload bounds/reset/retention, real Server protocol and public reply/provider isolation with synthetic color. No GPU."), DevelopmentSampleJson.Default.DevelopmentSuiteReport);
     }
 
-    private sealed class CountingStream : Stream
+    private static void CheckJournal(string output, Action<string, bool, string> check)
     {
+        void Check(string name, bool passed) => check(name, passed, "Bounded synchronous log staging; no GPU or IPC buffering.");
+        byte[] original = DevelopmentFormat.Utf8.GetBytes("{\"message\":\"日本語・\\n\",\"ordinal\":1}");
+        byte[] borrowed = original.ToArray(); string path = Path.Combine(output, "log-slices.ndjson");
+        DevelopmentLogSlice first, second;
+        using (var journal = new DevelopmentLogJournal(path))
+        {
+            first = journal.Append(borrowed); borrowed[0] = 0;
+            second = journal.Append(original);
+            Check("journal-copies-borrowed-bytes", journal.BufferedBytes == (original.Length + 1) * 2 && new FileInfo(path).Length == 0);
+            journal.Flush();
+            Check("journal-exact-first-slice", DevelopmentLogJournal.ReadRecord(path, first.Offset, first.Length).AsSpan().SequenceEqual(original));
+            Check("journal-exact-second-slice", second.Offset == first.Length + 1 && DevelopmentLogJournal.ReadRecord(path, second.Offset, second.Length).AsSpan().SequenceEqual(original));
+            Check("journal-one-flush-for-two-records", journal.Records == 2 && journal.Flushes == 1 && journal.BufferedBytes == 0);
+        }
+        bool invalid = false; try { DevelopmentLogJournal.ReadRecord(path, 1, first.Length); } catch (GameException error) { invalid = error.Code == "DEV_LOG_LOCATOR"; }
+        Check("journal-nonboundary-locator-rejected", invalid);
+        File.WriteAllBytes(Path.Combine(output, "torn-log.ndjson"), original);
+        invalid = false; try { DevelopmentLogJournal.ReadRecord(Path.Combine(output, "torn-log.ndjson"), 0, original.Length); } catch (GameException error) { invalid = error.Code == "DEV_LOG_INCOMPLETE_RECORD"; }
+        Check("journal-torn-tail-is-not-complete", invalid);
+        invalid=false;try{_ = DevelopmentLogJournal.ReadLines(Path.Combine(output,"torn-log.ndjson")).ToArray();}catch(GameException error){invalid=error.Code=="DEV_LOG_INCOMPLETE_RECORD";}
+        Check("journal-line-reader-rejects-torn-tail",invalid);
+        using var sink = new CountingStream(); long time = 0;
+        using (var journal = new DevelopmentLogJournal(sink, timestamp: () => time))
+        {
+            for (int i = 0; i < 256; i++) journal.Append(original);
+            Check("journal-size-bounded-and-batched", journal.BufferedBytes <= DevelopmentLogJournal.MaximumBufferBytes && sink.Writes == 0);
+            time = System.Diagnostics.Stopwatch.Frequency / 4; journal.Append(original);
+            Check("journal-active-time-flush", sink.Writes == 1 && journal.BufferedBytes == 0);
+            journal.Append(new byte[DevelopmentLogJournal.MaximumBufferBytes]);
+            Check("journal-large-record-streamed-immediately", journal.BufferedBytes == 0 && journal.Records == 258);
+            for (int i = 0; i < 4096; i++) journal.Append(original);
+            Check("journal-size-flushes-with-fixed-storage", sink.Writes > 2 && journal.BufferedBytes <= DevelopmentLogJournal.MaximumBufferBytes);
+        }
+        string disposePath = Path.Combine(output, "disposed-log.ndjson");
+        using (var journal = new DevelopmentLogJournal(disposePath)) journal.Append(original);
+        Check("journal-dispose-flushes-final-record", File.ReadAllBytes(disposePath).AsSpan().SequenceEqual([..original, (byte)10]));
+        using var failing = new FailingStream(); using var failureJournal = new DevelopmentLogJournal(failing);
+        failureJournal.Append(original); invalid = false;
+        try { failureJournal.Flush(); } catch (IOException) { invalid = true; }
+        Check("journal-flush-failure-is-visible", invalid && failureJournal.BufferedBytes == original.Length + 1);
+        invalid = false; try { failureJournal.Append(original); } catch (GameException error) { invalid = error.Code == "DEV_LOG_WRITE_FAILED"; }
+        Check("journal-failed-sink-never-retries-ambiguous-bytes", invalid);
+    }
+
+    private class CountingStream : Stream
+    {
+        internal int Writes { get; private set; }
         public override bool CanRead => false; public override bool CanSeek => false; public override bool CanWrite => true;
         public override long Length => 0; public override long Position { get => 0; set => throw new NotSupportedException(); }
         public override void Flush() { }
         public override void Write(byte[] buffer, int offset, int count) { }
-        public override void Write(ReadOnlySpan<byte> buffer) { }
+        public override void Write(ReadOnlySpan<byte> buffer) { Writes++; }
         public override void WriteByte(byte value) { }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    private sealed class FailingStream : CountingStream
+    {
+        internal bool Fail { get; set; } = true;
+        public override void Write(ReadOnlySpan<byte> buffer) { if (Fail) throw new IOException("Synthetic log sink failure"); base.Write(buffer); }
     }
 
     private sealed class SyntheticPreviewProvider(DevVisualContract visual) : IDevAssetProvider, IDevRawPreviewProvider

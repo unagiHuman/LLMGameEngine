@@ -74,6 +74,7 @@ internal static class DevelopmentRealtimeProbe
         host.Click(DevelopmentGameViewHost.CaptureId);captures.AddRange(host.Captures);
         var saved=DevelopmentFormat.ReadSnapshot(Path.Combine(host.Captures.Last(),"snapshot.json"));
         Check("capture-pair",saved.StateSha256==paused.StateSha256&&(paused.Frame is null||paused.Frame.Key.Tick==saved.State.Game.State.Tick),"Capture uses the accepted whole State/frame boundary.");
+        Check("preview-log-journals",true,controller.Client.VerifyPreviewLogs());
         if(!config.Cpu)
         {
             string game=JsonSerializer.Serialize(paused.Snapshot.State.Game,GameJson.Default.GameSave);
@@ -83,6 +84,7 @@ internal static class DevelopmentRealtimeProbe
             var refreshedPreview=host.Preview;host.Click(DevelopmentGameViewHost.PauseId);
             Check("asset-updated-prepared-preview",refreshedPreview?.Frame is{} refreshedFrame&&host.Accepted.Frame?.Key.ColorSha256==refreshedFrame.Key.ColorSha256,"After asset replacement the new prepared preview cache renders and matches the complete checkpoint at the same tick.");
         }
+        Check("preview-log-journals-before-restart",true,controller.Client.VerifyPreviewLogs());
         var before=host.Accepted;host.Click(DevelopmentGameViewHost.RestartId);var after=host.Accepted;
         Check("restart-latest-batch",before.ProcessId!=after.ProcessId&&DevelopmentFormat.SnapshotJson(before.Snapshot)==DevelopmentFormat.SnapshotJson(after.Snapshot)&&(before.Frame is null||before.Frame.Key.ColorSha256==after.Frame!.Key.ColorSha256),"Real rebuild/new PID restores latest accepted batch, pending input, journal and visual state.");
         var failed=controller.Rebuild(DevelopmentGoalSource.Create(after.Snapshot.State.Goal.GoalThresholdRaw)+"\n#error expected preview rebuild failure control\n","exact").GetAwaiter().GetResult();

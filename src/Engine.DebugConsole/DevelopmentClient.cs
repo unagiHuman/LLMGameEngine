@@ -12,7 +12,8 @@ internal sealed record DevelopmentExchange(int Sequence, string Action, long Sta
     string RequestFile, string ReplyFile, string Status, string BeforeStateSha256, string AfterStateSha256);
 internal sealed record DevelopmentPreviewExchange(int Sequence, long Started, long Completed, long Frequency,
     string RequestFile, string ReplyFile, string Status, string BeforeGameStateSha256, string AfterGameStateSha256,
-    int AdvancedTicks, int ReplyBytes, string Scope);
+    int AdvancedTicks, int ReplyBytes, string Scope, long RequestOffset = 0, int RequestBytes = 0,
+    long ReplyOffset = 0, int ReplyMetadataBytes = 0);
 internal sealed record DevelopmentLaunch(int ProcessId,string RunId,int RunnerGeneration,string Launcher,string LauncherSha256,string Runner,string BuildHash,string SourceScopeSha256,string GoalCompiledSourceSha256,string? SnapshotPath,string RestoreMode);
 internal sealed record DevelopmentProcessObservation(int ProcessId,long Started,long Completed,long Frequency,bool Exited,int? ExitCode,string? StateSha256,string Operation);
 
@@ -31,6 +32,7 @@ internal sealed class DevelopmentClient : IDisposable
     private int sequence, inFlight;
     private readonly long launchStarted;
     private bool disconnected, disposed;
+    private DevelopmentLogJournal? previewRequests, previewReplies;
     internal string RunId { get; }
     internal int Generation { get; }
     internal int ProcessId => child.Id;
@@ -97,16 +99,25 @@ internal sealed class DevelopmentClient : IDisposable
         return new(s.Game.State,s.Game.StateSha256,s.RunMode,s.DataRevision,s.CodeEpoch,s.SimEpoch,s.RenderEpoch,
             s.BranchId,s.Goal.ActiveCodeSha256,s.Goal.GoalThresholdRaw,s.Visual.ManifestSha256);
     }
-    private async Task<(int Sequence,string File,long Started)> WriteRequest(string action,string prefix,
+    private async Task<(int Sequence,string File,long Started,DevelopmentLogSlice Slice)> WriteRequest(string action,string prefix,
         DevDataTransaction? transaction=null,string? undo=null,DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
     {
         int next=checked(++sequence);var request=new DevRequest(1,next,RunId,Generation,action,transaction,undo,method,asset,ticks,prefix=="request-"&&Accepted.Capabilities.CompactFullReply==true?true:null);
         byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(request,DevelopmentJson.Default.DevRequest);
         if(bytes.Length>=DevelopmentFormat.MaximumBytes)throw new GameException("DEV_CONSOLE_REQUEST_SIZE");
-        string file=prefix+next.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
-        File.WriteAllBytes(Path.Combine(output,file),[..bytes,(byte)'\n']);long started=Stopwatch.GetTimestamp();
+        string file; DevelopmentLogSlice slice;
+        if(prefix=="preview-request-")
+        {
+            file="preview-requests.ndjson";previewRequests??=new(Path.Combine(output,file));slice=previewRequests.Append(bytes);
+        }
+        else
+        {
+            FlushPreviewLogs();file=prefix+next.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
+            File.WriteAllBytes(Path.Combine(output,file),[..bytes,(byte)'\n']);slice=new(0,bytes.Length);
+        }
+        long started=Stopwatch.GetTimestamp();
         await child.StandardInput.BaseStream.WriteAsync(bytes);await child.StandardInput.BaseStream.WriteAsync(new byte[]{(byte)'\n'});await child.StandardInput.BaseStream.FlushAsync();
-        return(next,file,started);
+        return(next,file,started,slice);
     }
     private async Task<DevReply> RequestFull(string action,DevDataTransaction? transaction=null,string? undo=null,
         DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
@@ -135,21 +146,24 @@ internal sealed class DevelopmentClient : IDisposable
         {
             bool binary=!legacyPreview&&Accepted.Capabilities.BinaryPreview==true;
             var request=await WriteRequest(binary?"previewAdvanceBinary":"previewAdvance","preview-request-",ticks:ticks);
-            string file="preview-reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
+            string file="preview-replies.ndjson";
+            string individual="preview-reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
             ReadOnlyMemory<byte> bytes;DevPreviewReply reply;int wireBytes;
             if(binary)
-            {var decoded=await reader.ReadBinaryBuffered(Path.Combine(output,file+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));bytes=decoded.Metadata;reply=decoded.Reply;wireBytes=decoded.WireBytes;}
-            else{bytes=await reader.ReadJson(Path.Combine(output,file+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));reply=DevelopmentFormat.Parse(bytes,DevelopmentJson.Default.DevPreviewReply);wireBytes=bytes.Length+1;}
+            {var decoded=await reader.ReadBinaryBuffered(Path.Combine(output,individual+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));bytes=decoded.Metadata;reply=decoded.Reply;wireBytes=decoded.WireBytes;}
+            else{bytes=await reader.ReadJson(Path.Combine(output,individual+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));reply=DevelopmentFormat.Parse(bytes,DevelopmentJson.Default.DevPreviewReply);wireBytes=bytes.Length+1;}
             ValidatePreview(reply,request.Sequence,ticks);long completed=Stopwatch.GetTimestamp();
-            File.WriteAllBytes(Path.Combine(output,file),bytes.Span);
-            if(binary&&PreviewExchanges.Count<4&&reply.Frame?.ColorRgbaBytes is{} selectedColor)File.WriteAllBytes(Path.Combine(output,file+".rgba"),selectedColor);
+            previewReplies??=new(Path.Combine(output,file));var slice=previewReplies.Append(bytes.Span);
+            if(binary&&PreviewExchanges.Count<4&&reply.Frame?.ColorRgbaBytes is{} selectedColor)File.WriteAllBytes(Path.Combine(output,individual+".rgba"),selectedColor);
             PreviewExchanges.Add(new(request.Sequence,request.Started,completed,Stopwatch.Frequency,request.File,file,reply.Status,
                 reply.BeforeGameStateSha256,reply.View.GameStateSha256,reply.Timings.Single().ActualAdvancedTicks??0,wireBytes,
-                binary?"binary preview metadata receipt; first4 colors saved only, all bodies validated in process; not full checkpoint":"legacy JSON preview receipt; not full checkpoint"));
+                binary?"binary preview metadata receipt in NDJSON byte slice; first4 colors saved only, all bodies validated in process; not full checkpoint":"legacy JSON preview receipt in NDJSON byte slice; not full checkpoint",
+                request.Slice.Offset,request.Slice.Length,slice.Offset,slice.Length));
+            if(reply.Status=="rejected")FlushPreviewExchanges();
             if(reply.Status!="ok")rejected=reply.Code??"DEV_PREVIEW_FAILED";
             else{previewStore.PublishValidated(reply);if(reply.Frame is{} acceptedFrame)lastPreviewFrame=acceptedFrame.Key.PreviewFrameSequence;}
         }
-        catch{FlushPreviewExchanges();disconnected=true;Kill();throw;}
+        catch{disconnected=true;Kill();throw;}
         finally{Volatile.Write(ref inFlight,0);}
         if(rejected is not null)throw new GameException(rejected);
     }
@@ -189,7 +203,43 @@ internal sealed class DevelopmentClient : IDisposable
         if(frame.Key.PreviewFrameSequence!=prior+1)throw new GameException("DEV_CONSOLE_PREVIEW_SEQUENCE");
     }
     private long lastPreviewFrame;
-    private void FlushPreviewExchanges()=>File.WriteAllText(Path.Combine(output,"preview-exchanges.json"),JsonSerializer.Serialize(PreviewExchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentPreviewExchangeArray)+"\n",DevelopmentFormat.Utf8);
+    internal void FlushPreviewLogs(){try{previewRequests?.Flush();}finally{previewReplies?.Flush();}}
+    private void FlushPreviewExchanges()
+    {
+        FlushPreviewLogs();
+        File.WriteAllText(Path.Combine(output,"preview-exchanges.json"),JsonSerializer.Serialize(PreviewExchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentPreviewExchangeArray)+"\n",DevelopmentFormat.Utf8);
+    }
+    internal byte[] ReadPreviewReceipt(DevelopmentPreviewExchange exchange)=>DevelopmentLogJournal.ReadRecord(
+        Path.Combine(output,exchange.ReplyFile),exchange.ReplyOffset,exchange.ReplyMetadataBytes);
+    internal string VerifyPreviewLogs()
+    {
+        FlushPreviewLogs();
+        var observations = DevelopmentLogJournal.ReadLines(Path.Combine(RunnerOutput,"operations","previews.ndjson"))
+            .Select(line=>DevelopmentFormat.Parse(DevelopmentFormat.Utf8.GetBytes(line),DevelopmentJson.Default.DevPreviewObservation)).ToArray();
+        if(observations.Length!=PreviewExchanges.Count)throw new GameException("DEV_LOG_RECORD_COUNT");
+        long requestEnd=0,replyEnd=0;int colors=0;
+        for(int index=0;index<PreviewExchanges.Count;index++)
+        {
+            var exchange=PreviewExchanges[index];
+            if(exchange.RequestFile!="preview-requests.ndjson"||exchange.ReplyFile!="preview-replies.ndjson"||exchange.RequestOffset!=requestEnd||exchange.ReplyOffset!=replyEnd)throw new GameException("DEV_LOG_LOCATOR_ORDER");
+            var request=DevelopmentFormat.Parse(DevelopmentLogJournal.ReadRecord(Path.Combine(output,exchange.RequestFile),exchange.RequestOffset,exchange.RequestBytes),DevelopmentJson.Default.DevRequest);
+            var reply=DevelopmentFormat.Parse(ReadPreviewReceipt(exchange),DevelopmentJson.Default.DevPreviewReply);
+            var row=observations[index];
+            if(request.Sequence!=exchange.Sequence||request.RunId!=RunId||request.RunnerGeneration!=Generation||
+                reply.Sequence!=exchange.Sequence||reply.ProcessId!=child.Id||reply.RunId!=RunId||reply.RunnerGeneration!=Generation||reply.Status!=exchange.Status||
+                reply.BuildHash!=buildHash||reply.SourceScopeSha256!=sourceHash||reply.BeforeGameStateSha256!=exchange.BeforeGameStateSha256||reply.View.GameStateSha256!=exchange.AfterGameStateSha256||
+                row.Ordinal!=index+1||row.Request!=request||row.Status!=reply.Status||row.View!=reply.View||row.FrameKey!=reply.Frame?.Key)throw new GameException("DEV_LOG_RECORD_BINDING");
+            requestEnd+=exchange.RequestBytes+1;replyEnd+=exchange.ReplyMetadataBytes+1;
+            if(index<4&&request.Action=="previewAdvanceBinary"&&reply.Frame is{} frame)
+            {
+                string color=Path.Combine(output,"preview-reply-"+exchange.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json.rgba");
+                if(GameFormat.Hash(File.ReadAllBytes(color))!=frame.Key.ColorSha256)throw new GameException("DEV_LOG_COLOR_BINDING");colors++;
+            }
+        }
+        if(new FileInfo(Path.Combine(output,"preview-requests.ndjson")).Length!=requestEnd||new FileInfo(Path.Combine(output,"preview-replies.ndjson")).Length!=replyEnd||
+            Directory.GetFiles(output,"preview-request-*.json").Length!=0||Directory.GetFiles(output,"preview-reply-*.json").Length!=0)throw new GameException("DEV_LOG_STORAGE_SHAPE");
+        return $"{PreviewExchanges.Count} ordered exact byte slices in 2 Console journals + 1 Runner journal; {colors} initial Color files retained; strict boundary flushed before read.";
+    }
     private async Task<DevReply> Read(int expected, bool ready, bool compact=false)
     {
         byte[] bytes = await reader.ReadJson(Path.Combine(output,"reply-"+expected.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));
@@ -259,7 +309,12 @@ internal sealed class DevelopmentClient : IDisposable
             File.WriteAllBytes(Path.Combine(directory, "object-ids.u32"), Convert.FromBase64String(reply.Frame.ObjectIdsUInt32LittleEndianBase64));
         }
     }
-    internal void Kill() { disconnected = true; if (!child.HasExited) { child.Kill(true); if (!child.WaitForExit(5000)) throw new GameException("DEV_CONSOLE_KILL_TIMEOUT"); } }
+    internal void Kill()
+    {
+        disconnected=true;
+        try{FlushPreviewExchanges();}
+        finally{if(!child.HasExited){child.Kill(true);if(!child.WaitForExit(5000))throw new GameException("DEV_CONSOLE_KILL_TIMEOUT");}}
+    }
     private void ObserveProcess(string file,long started,string operation)=>File.WriteAllText(Path.Combine(output,file),JsonSerializer.Serialize(new DevelopmentProcessObservation(child.Id,started,Stopwatch.GetTimestamp(),Stopwatch.Frequency,child.HasExited,child.HasExited?child.ExitCode:null,Accepted?.StateSha256,operation),DevelopmentConsoleJson.Default.DevelopmentProcessObservation)+"\n",DevelopmentFormat.Utf8);
     public void Dispose()
     {
@@ -276,6 +331,14 @@ internal sealed class DevelopmentClient : IDisposable
             File.WriteAllText(Path.Combine(output, "runner.stderr.log"), stderr.GetAwaiter().GetResult(), DevelopmentFormat.Utf8);
             ObserveProcess("shutdown.json",shutdownStarted,disconnected?"kill or disconnected":"graceful exit");
         }
-        finally { FlushPreviewExchanges();replies.Dispose(); child.Dispose(); }
+        finally
+        {
+            try{FlushPreviewExchanges();}
+            finally
+            {
+                try{previewRequests?.Dispose();}
+                finally{try{previewReplies?.Dispose();}finally{replies.Dispose();child.Dispose();}}
+            }
+        }
     }
 }

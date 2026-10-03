@@ -22,7 +22,7 @@ public sealed record DevPreviewObservation(int SchemaVersion, int Ordinal, DevRe
     DevPreviewKey? FrameKey, DevTiming[] Timings);
 
 /// <summary>Actual JSONL Runner protocol. No renderer object or delegate crosses the full State graph.</summary>
-public sealed class DevelopmentServer
+public sealed class DevelopmentServer : IDisposable
 {
     private readonly DevelopmentSession session;
     private readonly IDevCodeProvider code;
@@ -38,6 +38,8 @@ public sealed class DevelopmentServer
     private DevPreviewFrame? acceptedPreviewFrame;
     private int previewObservationOrdinal;
     private readonly DevelopmentUtf8Writer metadataWriter = new();
+    private DevelopmentLogJournal? previewLog;
+    private bool disposed;
     private readonly List<DevOperationIndex> observations = [];
     public DevelopmentServer(DevelopmentSession session, IDevCodeProvider code, IDevAssetProvider? assets,
         GameBuildIdentity build, DevSourceIdentity source, string runId, int generation, string output)
@@ -47,7 +49,7 @@ public sealed class DevelopmentServer
         this.runId = runId; this.generation = generation; this.output = output;
         GameFormat.NewDirectory(output);
     }
-    private void Owner() { if (Environment.CurrentManagedThreadId != owner) throw new GameException("DEV_WRONG_EXECUTION_THREAD"); }
+    private void Owner() { ObjectDisposedException.ThrowIf(disposed,this); if (Environment.CurrentManagedThreadId != owner) throw new GameException("DEV_WRONG_EXECUTION_THREAD"); }
     private DevCaptureContext Context(int requestSequence) => new(runId, generation, Environment.ProcessId, requestSequence, frameSequence + 1, build, source);
     private DevCapabilities Capabilities => new(true, code.MethodUpdateSupported, assets is not null, assets is not null, true,
         ["Single execution owner; fixed Gravity Gate goal ABI and gate Enabled Field4 subset.", "CPU-only mode does not certify GPU frames or visual asset reload.", "Other platforms, general physics, native method hot update are outside this Windows subset."], assets is null || assets is IDevPreviewProvider, assets is null || assets is IDevRawPreviewProvider, true);
@@ -63,6 +65,7 @@ public sealed class DevelopmentServer
     }
     public DevReply Execute(DevRequest request)
     {
+        FlushEvidence();
         Owner(); var before = session.Snapshot(); var clock = Stopwatch.StartNew();
         DevReply reply; DevCodeResult? codeResult = null; DevAssetResult? assetResult = null; DevDataResult[] results = [];
         bool uncertain = false;
@@ -168,8 +171,9 @@ public sealed class DevelopmentServer
         int ordinal = ++previewObservationOrdinal;
         var row = new DevPreviewObservation(1, ordinal, request!, reply.Status, reply.Code, before.GameStateSha256,
             reply.View, reply.Frame?.Key, reply.Timings);
-        metadataWriter.WriteJsonFile(Path.Combine(output, "preview-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json"),
-            row, DevelopmentJson.Default.DevPreviewObservation);
+        previewLog ??= new(Path.Combine(output, "previews.ndjson"));
+        metadataWriter.AppendJson(previewLog, row, DevelopmentJson.Default.DevPreviewObservation);
+        if (reply.Status == "rejected") previewLog.Flush();
         return reply;
     }
     private DevPreviewReply PreviewReply(int requestSequence, string status, string? error, string beforeGameHash,
@@ -231,15 +235,26 @@ public sealed class DevelopmentServer
     }
     public void Serve(Stream input, Stream outputStream)
     {
-        Owner(); var ready=Ready();Write(outputStream,Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_COMPACT_READY")=="1"?CompactReply(ready):ready);
-        while (true)
+        try
         {
-            byte[]? line = ReadLine(input); if (line is null) break;
-            var request = DevelopmentFormat.Parse(line, DevelopmentJson.Default.DevRequest);
-            if (request.Action is "previewAdvance" or "previewAdvanceBinary") { var preview=ExecutePreviewCore(request,false);if(request.Action=="previewAdvanceBinary")WriteBinaryPreview(outputStream,preview);else WritePreview(outputStream,preview);continue; }
-            var reply = Execute(request); Write(outputStream, request.CompactReply==true?CompactReply(reply):reply);
-            if (reply.Status != "rejected" && request.Action == "exit") break;
+            Owner(); var ready=Ready();Write(outputStream,Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_COMPACT_READY")=="1"?CompactReply(ready):ready);
+            while (true)
+            {
+                byte[]? line = ReadLine(input); if (line is null) break;
+                var request = DevelopmentFormat.Parse(line, DevelopmentJson.Default.DevRequest);
+                if (request.Action is "previewAdvance" or "previewAdvanceBinary") { var preview=ExecutePreviewCore(request,false);if(request.Action=="previewAdvanceBinary")WriteBinaryPreview(outputStream,preview);else WritePreview(outputStream,preview);continue; }
+                var reply = Execute(request); Write(outputStream, request.CompactReply==true?CompactReply(reply):reply);
+                if (reply.Status != "rejected" && request.Action == "exit") break;
+            }
         }
+        finally { Dispose(); }
+    }
+    public void FlushEvidence() { Owner(); previewLog?.Flush(); }
+    public void Dispose()
+    {
+        if(disposed)return;Owner();
+        try{previewLog?.Dispose();}
+        finally{previewLog=null;disposed=true;}
     }
     private static byte[]? ReadLine(Stream input)
     {

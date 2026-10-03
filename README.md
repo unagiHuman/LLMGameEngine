@@ -13,6 +13,8 @@ P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、As
 録画入力のprivate Tape hashを再利用し、通常previewは軽量候補とTick履歴だけを蓄積して、完全Snapshotをstrict操作時に組み立てる。両Runtime/SDK v2 CoreCLRの主要経路を確認し、55秒のゲーム側累積allocationは前回比約75〜76%減。表示は約59.4〜59.7 WM_PAINT/秒で60目標は未達。[結果・GC負荷・残課題](plans/p6-development-progress.md)を参照。今回の確認は`eng/verify-preview-state.ps1 -Gpu -SdkV2`。
 Consoleのメタデータ出力とprivate画像バッファの再利用も追加した。両Runtime/SDK v2 CoreCLRの主要経路を確認し、55秒のConsole累積allocationは前回比約85%減、Runner約59〜60%減。平均61.9〜62.7 WM_PAINT/秒、全5秒窓60以上はSample CoreCLRだけで、NativeAOT/SDKの安定60回/秒・物理Presentは未認証。[結果・条件](plans/p6-development-progress.md)を参照。日常確認は`eng/verify-preview-buffers.ps1 -Gpu -SdkV2`。
 
+ログ出力も改善した。Preview原本を3本の追記ログへまとめ、Telemetryの数値を内部で保持し、旧Runnerの履歴は返信前に差分commitを保存する。両Runtime/SDK生成ゲームの主要経路、実Kill復元を確認済み。約1分のPreviewログファイルは前回約1.1万から3本へ削減し、全行を保持する。CoreCLRのlog負荷5%目標と安定60表示は未達を保持。[結果・条件・確認コマンド](plans/log-output-progress.md)を参照。
+
 ## 参照入口
 
 - [計画書](plans/README.md)

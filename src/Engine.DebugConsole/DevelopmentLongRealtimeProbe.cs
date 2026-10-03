@@ -118,6 +118,7 @@ internal static class DevelopmentLongRealtimeProbe
             var captured = DevelopmentFormat.ReadSnapshot(Path.Combine(host.Captures.Last(), "snapshot.json"));
             Check("long-capture-checkpoint", captured.StateSha256 == checkpointHash,
                 "Explicit final Capture saves the same strict paused checkpoint; full acquisition and file export are outside playback timing.");
+            Check("long-preview-log-journals",true,controller.Client.VerifyPreviewLogs());
             using(var peer=controller.StartPeer(paused.Snapshot).GetAwaiter().GetResult())
                 Check("long-new-process-full-restore",peer.ProcessId!=controller.Client.ProcessId&&DevelopmentFormat.SnapshotJson(peer.Accepted.Snapshot)==DevelopmentFormat.SnapshotJson(paused.Snapshot)&&
                     (config.Cpu||peer.Accepted.Frame?.Key.ColorSha256==paused.Frame?.Key.ColorSha256),
@@ -172,9 +173,10 @@ internal static class DevelopmentLongRealtimeProbe
         }
         (DevelopmentPreviewExchange Exchange, double ServerMilliseconds)[] ReceiptTimings()
         {
+            controller.Client.FlushPreviewLogs();
             return receiptCache ??= controller.Client.PreviewExchanges.Select(exchange =>
             {
-                var reply = DevelopmentFormat.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(controller.Client.RunnerOutput)!, exchange.ReplyFile)), DevelopmentJson.Default.DevPreviewReply);
+                var reply = DevelopmentFormat.Parse(controller.Client.ReadPreviewReceipt(exchange), DevelopmentJson.Default.DevPreviewReply);
                 if (reply.Sequence != exchange.Sequence || reply.ProcessId != runnerProcess.Id || reply.Status != "ok") throw new GameException("DEV_LONG_REALTIME_RECEIPT");
                 return (exchange, reply.Timings.Single().Milliseconds);
             }).ToArray();

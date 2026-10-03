@@ -49,7 +49,7 @@ public static class DevelopmentProgram
             if (snapshot is not null) session.Restore(snapshot, mode == "exact" ? DevRestoreMode.Exact : DevRestoreMode.CodeChange, code.Identity);
             string runId = Required(args, "--run-id"); int generation = int.Parse(Required(args, "--generation"), System.Globalization.CultureInfo.InvariantCulture);
             // Server's output directory is a fresh sibling, while code/renderer observations keep their own new directories.
-            var server = new DevelopmentServer(session, code, args.Contains("--cpu") ? null : presentation, GameEvidence.Identity(), source, runId, generation, Path.Combine(output, "operations"));
+            using var server = new DevelopmentServer(session, code, args.Contains("--cpu") ? null : presentation, GameEvidence.Identity(), source, runId, generation, Path.Combine(output, "operations"));
             server.Serve(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error is GameException game ? game.Code : error.ToString()); return 1; }
@@ -83,7 +83,7 @@ public static class DevelopmentProgram
                 session.CommitPrepared(session.PrepareCommand("tick"));
             }
         }
-        var closed = Scenario("closed-equivalence", GravityGateModule.Tape("closed")); using (closed.Code) using (closed.Presentation)
+        var closed = Scenario("closed-equivalence", GravityGateModule.Tape("closed")); using (closed.Code) using (closed.Presentation) using (closed.Server)
         {
             int sequence = 0;
             DevReply Send(string action, int? count = null, DevDataTransaction? transaction = null) => closed.Server.Execute(new(1, ++sequence, runId, 1, action, Transaction: transaction, TickCount: count));
@@ -113,7 +113,7 @@ public static class DevelopmentProgram
             Check("compact-bounded-binding", bytes.Length < 65536 && GameFormat.Hash(bytes) == first.Sha256 && observation.ActualAdvancedTicks == 1 && observation.BeforeTick == 0 && observation.AfterTick == 1 && observation.AfterStateSha256 == first.AfterStateSha256 && observation.FrameKey is null);
             Check("compact-no-whole-copy", !DevelopmentFormat.Utf8.GetString(bytes).Contains("beforeSnapshot", StringComparison.Ordinal) && !DevelopmentFormat.Utf8.GetString(bytes).Contains("canonicalState", StringComparison.Ordinal));
         }
-        var goal = Scenario("goal-partial-batch", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation)
+        var goal = Scenario("goal-partial-batch", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation) using (goal.Server)
         {
             int sequence = 0; DevReply Send(string action, int? count = null) => goal.Server.Execute(new(1, ++sequence, runId, 1, action, TickCount: count));
             goal.Strict.CommitPrepared(goal.Strict.PrepareCommand("play")); Check("goal-play", Send("play").Status == "ok");
@@ -121,7 +121,7 @@ public static class DevelopmentProgram
             StrictTicks(goal.Strict, 15); var final = Send("advance", 15);
             Check("goal-stops112-after7", final.Status == "ok" && final.Timings.Single().ActualAdvancedTicks == 7 && final.Snapshot.State.Game.State is { Tick: 112, Phase: "goal" } && goal.Strict.CanonicalState == goal.Batched.CanonicalState);
         }
-        var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation)
+        var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation) using (end.Server)
         {
             int sequence = 0; DevReply Send(string action, int? count = null) => end.Server.Execute(new(1, ++sequence, runId, 1, action, TickCount: count));
             end.Strict.CommitPrepared(end.Strict.PrepareCommand("play")); Check("end-play", Send("play").Status == "ok"); StrictTicks(end.Strict, 16);
@@ -152,7 +152,7 @@ public static class DevelopmentProgram
             return (strict, preview, server, provider, presentation);
         }
         bool Equal(DevelopmentSession strict, DevelopmentSession preview) => DevelopmentFormat.SnapshotJson(strict.Snapshot()) == DevelopmentFormat.SnapshotJson(preview.Snapshot());
-        var closed = Scenario("closed", GravityGateModule.Tape("closed")); using (closed.Code) using (closed.Presentation)
+        var closed = Scenario("closed", GravityGateModule.Tape("closed")); using (closed.Code) using (closed.Presentation) using (closed.Server)
         {
             int sequence = 0; DevReply Full(string action, DevDataTransaction? tx = null) => closed.Server.Execute(new(1, ++sequence, runId, 1, action, Transaction: tx));
             DevPreviewReply Preview(int count) => closed.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: count));
@@ -181,7 +181,7 @@ public static class DevelopmentProgram
             try { closed.Preview.CommitPreview(stale); Check("stale-candidate-reject", false); }
             catch (GameException error) { Check("stale-candidate-reject", error.Code == "DEV_CANDIDATE_STALE" && paused == closed.Preview.CanonicalState); }
         }
-        var goal = Scenario("goal", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation)
+        var goal = Scenario("goal", GravityGateModule.Tape("open")); using (goal.Code) using (goal.Presentation) using (goal.Server)
         {
             int sequence = 0; goal.Strict.CommitPrepared(goal.Strict.PrepareCommand("play"));
             Check("goal-play", goal.Server.Execute(new(1, ++sequence, runId, 1, "play")).Status == "ok");
@@ -194,7 +194,7 @@ public static class DevelopmentProgram
             }
             Check("goal-partial7-stops112", final!.Timings.Single().ActualAdvancedTicks == 7 && final.View.Game is { Tick: 112, Phase: "goal" });
         }
-        var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation)
+        var end = Scenario("input-end", GravityGateModule.Tape("closed", 10)); using (end.Code) using (end.Presentation) using (end.Server)
         {
             int sequence = 0; end.Strict.CommitPrepared(end.Strict.PrepareCommand("play")); _ = end.Server.Execute(new(1, ++sequence, runId, 1, "play"));
             end.Strict.CommitPrepared(end.Strict.PrepareTicks(16)); var partial = end.Server.ExecutePreview(new(1, ++sequence, runId, 1, "previewAdvance", TickCount: 16));
@@ -218,7 +218,7 @@ public static class DevelopmentProgram
             var server = new DevelopmentServer(session, provider, null, GameEvidence.Identity(), source, "65000000-0000-4000-8000-000000000099", 1, Path.Combine(directory, "operations"));
             _ = server.Ready(); return (session, server, provider, presentation);
         }
-        var data = Scenario("data", GravityGateModule.Tape("closed")); using (data.Code) using (data.Presentation)
+        var data = Scenario("data", GravityGateModule.Tape("closed")); using (data.Code) using (data.Presentation) using (data.Server)
         {
             int sequence = 0; DevReply Send(string action, DevDataTransaction? tx = null, string? undo = null) => data.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, tx, undo));
             Check("play", Send("play").Status == "ok"); for (int i = 0; i < 32; i++) Check("tick-" + i, Send("tick").Status == "ok"); _ = Send("pause");
@@ -230,7 +230,7 @@ public static class DevelopmentProgram
             var forbidden = data.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, "pause", transaction)); Check("forbidden-payload-hold", forbidden.Status == "rejected" && before == data.Session.CanonicalState); Check("sequence-after-rejection", Send("snapshot").Status == "ok");
             var reset = Send("reset"); Check("reset-preserves-history", reset.Snapshot.State.DataRevision == 3 && reset.Snapshot.State.Game.State.Tick == 0 && reset.Snapshot.State.RuntimeScene.SceneSha256 == reset.Snapshot.State.EditedScene.SceneSha256 && reset.Snapshot.State.DataJournal.Length == 2);
         }
-        var contact = Scenario("contact64", GravityGateModule.Tape("closed")); using (contact.Code) using (contact.Presentation)
+        var contact = Scenario("contact64", GravityGateModule.Tape("closed")); using (contact.Code) using (contact.Presentation) using (contact.Server)
         {
             int sequence = 0; DevReply Send(string action, DevDataTransaction? tx = null, string? undo = null) => contact.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, tx, undo));
             _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("contact-prefix-" + i, Send("step").Status == "ok");
@@ -241,7 +241,7 @@ public static class DevelopmentProgram
             var body = advanced.Snapshot.State.Game.State.Body with { LastContactId = "66000000-0000-4000-8000-000000000099" };
             try { SpherePhysics.ValidateRest(body, advanced.Snapshot.State.RuntimeScene.Boxes); Check("missing-contact-reject", false); } catch (GameException error) { Check("missing-contact-reject", error.Code == "PHYSICS_CONTACT_ID"); }
         }
-        var method = Scenario("method"); using (method.Code) using (method.Presentation)
+        var method = Scenario("method"); using (method.Code) using (method.Presentation) using (method.Server)
         {
             int sequence = 0; DevReply Send(string action, DevMethodCandidate? candidate = null) => method.Server.Execute(new(1, ++sequence, "65000000-0000-4000-8000-000000000099", 1, action, MethodCandidate: candidate));
             _ = Send("play"); _ = Send("pause"); for (int i = 0; i < 64; i++) Check("method-prefix-" + i, Send("step").Status == "ok");

@@ -68,6 +68,8 @@ internal sealed class DiagnosticClient:IDisposable
         File.WriteAllBytes(Path.Combine(directory,"frame.rgba"),Convert.FromBase64String(frame.RgbaBase64));File.WriteAllBytes(Path.Combine(directory,"frame.png"),Convert.FromBase64String(frame.PngBase64));
         File.WriteAllText(Path.Combine(directory,"state.json"),frame.CanonicalState,DiagnosticFiles.Utf8);File.WriteAllText(Path.Combine(directory,"bundle.json"),JsonSerializer.Serialize(frame,DiagnosticJsonContext.Default.DiagnosticFrame)+"\n",DiagnosticFiles.Utf8);
         File.WriteAllBytes(Path.Combine(directory,"scene.jsonc"),Convert.FromBase64String(Reference.SourceBase64));File.WriteAllBytes(Path.Combine(directory,"input.json"),Convert.FromBase64String(Reference.InputBase64));
+        // The latest flushed journal commit can be newer than the last strict full snapshot.
+        _=LivePrefixJournal.Materialize(ChildOutput,Reference,RunId);
         if(File.Exists(Path.Combine(ChildOutput,"telemetry.json")))File.Copy(Path.Combine(ChildOutput,"telemetry.json"),Path.Combine(directory,"telemetry.json"),false);
         if(File.Exists(Path.Combine(ChildOutput,"live-prefix.json")))File.Copy(Path.Combine(ChildOutput,"live-prefix.json"),Path.Combine(directory,"live-prefix.json"),false);
     }
@@ -75,6 +77,7 @@ internal sealed class DiagnosticClient:IDisposable
     {
         poisoned=true;
         if(!child.HasExited){child.Kill(entireProcessTree:true);if(!child.WaitForExit(5000))throw new DiagnosticException("RUNNER_KILL_TIMEOUT");}SaveStderr();
+        if(LastReply is not null&&File.Exists(Path.Combine(ChildOutput,LivePrefixJournal.FileName)))_=LivePrefixJournal.Materialize(ChildOutput,Reference,RunId);
     }
     internal void SaveStderr()
     {if(!stderrSaved&&child.HasExited){File.WriteAllText(Path.Combine(output,"runner.stderr.log"),stderr.GetAwaiter().GetResult(),DiagnosticFiles.Utf8);stderrSaved=true;}}

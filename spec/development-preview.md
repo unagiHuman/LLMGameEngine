@@ -72,6 +72,16 @@ Consoleのbinary受信はprefix/metadata/Colorのprivate作業領域を再利用
 
 Runnerもprivate acceptedのColorを再利用し、同期Serveの書き込み/Flush完了までに限って借用する。公開ExecutePreviewは独立した画像/Passesコピーを返す。Renderer/providerの公開Color captureは従来通り独立した配列を返し、GPU資源・Fence・スレッド所有を変更しない。
 
+## Previewログの追記とまとめ書き（2026-10-03）
+
+通常Previewの要求原本はConsoleの`preview-requests.ndjson`、返信metadata原本は`preview-replies.ndjson`、Runnerのtyped観測は`operations/previews.ndjson`へ順番通り追記する。従来のJSON内容・識別子・全成功/拒否観測を保持し、間引かない。`preview-exchanges.json`の各行はファイル名と`requestOffset/requestBytes/replyOffset/replyMetadataBytes`で原本のbyte範囲を指す（長さは末尾LFを含まない）。完全操作の要求/返信、Snapshot/Capture/Reload保存物と最初4枚のbinary Colorは従来の個別ファイルを維持する。古いrunの個別Previewファイルは変更せず、この新しいlocator形式と区別する。
+
+各writerは単一実行ownerで最大64KiBを所有し、借用metadataはAppendの戻り前にコピーする。buffer容量または継続追記中の250ms経過でまとめてFlushし、64KiB以上の行は同期stream書き込みする。Pause/Capture/編集/Reloadなど完全操作の前、拒否、通信失敗、明示Kill、正常EOF/終了/DisposeでもFlushする。待機中の250msタイマーや別ログスレッドは追加せず、IPCの要求・返信は引き続き毎回直ちにFlushする。例外的なtyped-default展開は観測streamへ直接出力でき、転送予算を拡大しない。writerの書き込みが失敗した場合は曖昧な末尾を再書き込みせず接続を失敗扱いにして資源を閉じる。
+
+Consoleの明示KillはConsole側の追記を先にFlushする。外部からprocessを強制終了した場合、そのprocessの最後の未Flush buffer（最大64KiB未満）は失われ得る。読み取り側はLF未完尾部や不正なoffset/lengthを完全記録として扱わない。これらは診断/表示receiptの保証であり、Replay入力・全State journalの保持や完全Checkpointの契約を変更しない。OSへのFlushを電源断時の永続性保証とは呼ばない。
+
+今回の確認は`eng/verify-preview-logs.ps1`。CPUはborrowedコピー、正確なbyte順序、容量/追記中の時間境界、巨大観測fallback、拒否/EOF/Dispose、途中末尾/locator/書き込み失敗を確認する。実GPUは`-Gpu -SdkV2`でSample両RuntimeとSDK v2 CoreCLRの主要操作、全ログのbinding/件数/Color原本、5秒warmup＋55秒継続と完全Pause/Capture/別process復元を各1回確認する。従来preview-buffers-v1は履歴対照であり、同時交互測定の厳密な単独効果とは扱わない。60 unique WM_PAINT/秒、64Hz Simulation、元のwire/State/hash契約は維持し、性能未達ならそのまま記録する。旧Diagnosticsのtyped Telemetryとlossless履歴追記は[ログ出力仕様](log-output.md)の別経路である。
+
 今回の確認はeng/verify-preview-buffers.ps1。両Runtimeのmetadata byte同値・Unicode・境界/拒否後reset・公開旧返信/改変隔離・同期Serve連続返信を確認し、compact完全wireの既存予算確認を行う。受信CPUでは断片化/連結/body LF/EOF/失敗原本に加え、private publish/owned export/後続readの寿命を確認する。同じ256x256画像の16 warmup+64返信でbuffered受信の累積確保がowned対照の25%未満かを確認する。これは画像exportを毎回要求しない内部受信経路の比較であり、全エンジンzero allocationではない。
 
 -Gpu -SdkV2ではSample CoreCLR/NativeAOT・生成SDK v2 CoreCLRの主要操作、Pause/Capture/全State復元、実再起動/失敗保持と正常Disposeを確認し、各1回の5秒warmup+55秒観測で前回preview-state-v2の同条件とallocation/GCを比較する。Simulation64Hz・60 unique WM_PAINT/秒の目標と全履歴・4MiB予算は変えない。別runとの履歴比較は単独要因の厳密な因果効果とはしない。全旧回帰/fresh clone/CI/正式保存点、物理Present・無期限・他Targetは追加しない。

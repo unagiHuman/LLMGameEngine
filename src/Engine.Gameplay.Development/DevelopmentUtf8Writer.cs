@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
 [assembly: InternalsVisibleTo("Samples.GravityGate")]
+[assembly: InternalsVisibleTo("Engine.DebugConsole")]
 
 namespace Engine.Gameplay.Development;
 
@@ -51,6 +52,18 @@ internal sealed class DevelopmentUtf8Writer
             }
             using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
             stream.Write(buffer.WrittenSpan); stream.WriteByte(10);
+        }
+        finally { Reset(); }
+    }
+
+    internal void AppendJson<T>(DevelopmentLogJournal journal, T value, JsonTypeInfo<T> type)
+    {
+        try
+        {
+            try { Serialize(value, type, observationStagingBytes, "DEV_OBSERVATION_BOUNDS"); }
+            catch (GameException error) when (error.Code == "DEV_OBSERVATION_BOUNDS")
+            { Reset(); journal.AppendExpanded(value, type); return; }
+            journal.Append(buffer.WrittenSpan);
         }
         finally { Reset(); }
     }

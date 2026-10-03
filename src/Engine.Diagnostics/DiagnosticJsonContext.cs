@@ -5,6 +5,11 @@ namespace Engine.Diagnostics;
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(TelemetrySnapshot))]
+[JsonSerializable(typeof(TelemetryEvent))]
+[JsonSerializable(typeof(LiveRunEvidence))]
+[JsonSerializable(typeof(LiveJournalRecord))]
+[JsonSerializable(typeof(LiveJournalRecovery))]
+[JsonSerializable(typeof(LogOutputReport))]
 [JsonSerializable(typeof(CookedMesh))]
 [JsonSerializable(typeof(AssetCook))]
 [JsonSerializable(typeof(ReplayTrace))]

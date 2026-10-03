@@ -120,7 +120,7 @@ public static class DiagnosticSuite
         if(owns)File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,DiagnosticJsonContext.Default.DiagnosticSuiteReport)+"\n",DiagnosticFiles.Utf8);return report;
     }
     private static TelemetryEvent Sample(int tick,string build)=>new(1,"test.sample","60000000-0000-4000-8000-000000000001",tick,"Diagnostics.Suite",null,"tests/diagnostics:telemetry",build,"Fixed telemetry sample.",new("RUNNING"));
-    private static bool TelemetryBoundaries(byte[] fixture,string build)
+    internal static bool TelemetryBoundaries(byte[] fixture,string build)
     {
         if(DiagnosticFiles.Hash(fixture)!="257fceb88c7f27184823ea7c22c81ceb0c5a5a1737fde8060bd8700db41d48fd")throw new DiagnosticException("FIXTURE_VERSION");
         using var document=DiagnosticFiles.Parse(fixture,8192);var root=document.RootElement;DiagnosticFiles.Object(root,"schemaVersion","suiteVersion","rawCases","uuidCases","nullRunAccepted","nullEntityAccepted");
@@ -184,11 +184,11 @@ public static class DiagnosticSuite
         byte[] mixed=rgba.ToArray();mixed[100]=1;
         check("frame-png-raw-mismatch-rejected",reject(()=>FrameBinding.Validate(frame with{RgbaBase64=Convert.ToBase64String(mixed),RgbaSha256=DiagnosticFiles.Hash(mixed)},trace,build,run,0,"synthetic-codec-test",expectedVertexSha256:build,expectedFragmentSha256:build),"FRAME_PNG_MISMATCH"),"Valid but different RGBA and PNG bytes cannot be mixed into one frame.");
     }
-    private static LogTiming MeasureLogs(CourseScene scene,CourseInputTape tape,string build)
+    internal static LogTiming MeasureLogs(CourseScene scene,CourseInputTape tape,string build)
     {
         void Work(bool enabled)
         {
-            var states=CourseSession.Run(scene,tape);if(!enabled)return;var recorder=new TelemetryRecorder();foreach(var state in states)recorder.Record(new(1,"course.step","60000000-0000-4000-8000-000000000003",state.Tick,"CourseSession.Step",scene.Player.Id.ToString(),"src/Engine.Course/CourseSession.cs:Step",build,"Course step completed.",new(state.Status,state.Player.X.ToString(System.Globalization.CultureInfo.InvariantCulture),state.Player.Y.ToString(System.Globalization.CultureInfo.InvariantCulture),state.Player.Z.ToString(System.Globalization.CultureInfo.InvariantCulture))));_ = recorder.Snapshot();
+            var states=CourseSession.Run(scene,tape);if(!enabled)return;var recorder=new TelemetryRecorder();var context=new CourseTelemetryContext("60000000-0000-4000-8000-000000000003",scene.Player.Id.ToString(),build);foreach(var state in states)recorder.RecordCourseStep(context,state.Tick,state.Status,state.Player.X,state.Player.Y,state.Player.Z);_ = recorder.Snapshot();
         }
         for(int i=0;i<3;i++){Work(false);Work(true);}double[] off=new double[7],on=new double[7];
         double Measure(bool enabled){var watch=Stopwatch.StartNew();for(int i=0;i<20;i++)Work(enabled);return watch.Elapsed.TotalMilliseconds;}
