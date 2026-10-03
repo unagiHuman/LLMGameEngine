@@ -61,3 +61,17 @@ Vulkan Rendererは完全Capture/成功Asset交換後の検証済みstatic Mesh/M
 試験用ENGINE_DEVELOPMENT_PREVIEW_STATE=legacy|cachedは録画previewの保存構築経路だけを切り替え、既定cached、不明値は拒否する。legacy対照もGameSessionのTape hash再利用を使うため、旧Source全体の代用とはしない。CPUでは同じ4096 frame・32 warmup＋64 timed Tickで候補準備/Commitのallocationを1回ずつ観測し、cachedはlegacyの20%以下を確認する。必要な最後の完全sealのallocation/timeは別計測し、定常0 allocationを主張しない。
 
 確認範囲はeng/verify-preview-state.ps1。両Runtimeの入力cache/fork・live失敗/Restore・入力と公開コピーの改変、4096 Tickを完全取得なしで蓄積した全履歴/full State同値、strict single Tick同値、候補stale/読み取りseal/部分batch失敗、finite入力/goal、従来preview/advance、compact full返信を確認する。実GPUはSample両Runtime/SDK v2 CoreCLRの主要操作と5秒warmup＋55秒観測を各1回確認し、前回performance-v4の同じ4096 idle条件とallocation/GCを比較する。履歴・Color・完全復元と4MiB予算、Simulation64Hz・60 unique WM_PAINT/秒の目標は変えない。独立run1回ずつの履歴比較であり、全差を単独要因の厳密な因果効果と扱わない。新しい不具合がない限り再測定を繰り返さない。
+
+## メタデータ出力と内部画像バッファの再利用（2026-10-03）
+
+REDoxの再利用writer・必要時の展開という設計を参考に、既存のSystem.Text.Json source generationを使う。新しい依存は追加しない。通常previewのmetadataと観測JSONは再利用UTF-8 writerへ直接出力し、P6PVB001のbyte形式・LF・SHA・65,536byte metadata/4MiB完全返信の上限を維持する。完全Snapshot/Saveの正規JSON・hashを変更しない。writerは大きいstrict出力の後も巨大bufferを常時保持しない。
+
+拒否要求の観測は入力DTOの既定値展開により転送JSONより大きくなることがある。通常の証拠staging上限を超えた場合だけ、観測ファイルへsourcegen JSONをstream出力する。wire予算を観測ファイルへ誤適用してRunnerを終了させない。修正後のwriterだけを確認する場合は`eng/verify-preview-buffers.ps1 -MetadataOnly`で両Runtime CPUを行い、GPU/継続観測とは別runにする。
+
+Consoleのbinary受信はprefix/metadata/Colorのprivate作業領域を再利用する。借用したmetadataは次のread前にParse・証拠保存を終え、Colorは全binding/長さ/SHA検証の成功後だけprivate accepted領域へコピーする。UIはprivate acceptedから既存BGRA領域へコピーし、公開用のPreview取得時だけ独立したRGBAを構築する。公開した過去画像は後続read/再生で変わらず、呼び出し側の画像・配列改変はprivate acceptedを変えない。失敗・拒否では旧画像/復元点を保持する。timeoutが内部ReadAsyncを直ちに止めないため、読取中の領域をpoolへ返さず接続ごとの固定bufferとして所有する。
+
+Runnerもprivate acceptedのColorを再利用し、同期Serveの書き込み/Flush完了までに限って借用する。公開ExecutePreviewは独立した画像/Passesコピーを返す。Renderer/providerの公開Color captureは従来通り独立した配列を返し、GPU資源・Fence・スレッド所有を変更しない。
+
+今回の確認はeng/verify-preview-buffers.ps1。両Runtimeのmetadata byte同値・Unicode・境界/拒否後reset・公開旧返信/改変隔離・同期Serve連続返信を確認し、compact完全wireの既存予算確認を行う。受信CPUでは断片化/連結/body LF/EOF/失敗原本に加え、private publish/owned export/後続readの寿命を確認する。同じ256x256画像の16 warmup+64返信でbuffered受信の累積確保がowned対照の25%未満かを確認する。これは画像exportを毎回要求しない内部受信経路の比較であり、全エンジンzero allocationではない。
+
+-Gpu -SdkV2ではSample CoreCLR/NativeAOT・生成SDK v2 CoreCLRの主要操作、Pause/Capture/全State復元、実再起動/失敗保持と正常Disposeを確認し、各1回の5秒warmup+55秒観測で前回preview-state-v2の同条件とallocation/GCを比較する。Simulation64Hz・60 unique WM_PAINT/秒の目標と全履歴・4MiB予算は変えない。別runとの履歴比較は単独要因の厳密な因果効果とはしない。全旧回帰/fresh clone/CI/正式保存点、物理Present・無期限・他Targetは追加しない。

@@ -33,6 +33,8 @@
 
 ## 次に進める作業
 
+最新のConsoleメタデータ/画像バッファ改善は実装済み・主要経路確認済み。sourcegen UTF-8 writerとprivate Color/受信領域を再利用し、公開画像だけ必要時に独立コピーする。両Runtime各92、実GPU3経路各27、継続各9・script166項目成功。拒否ログのdefault展開に対するstream fallback修正後はwriter CPU各43を別runで確認。Console55秒allocationは約85%減、Runner約59〜60%減、平均61.9〜62.7 WM_PAINT/秒。全5秒窓60以上はSample CoreCLRのみ、NativeAOT/SDKと物理Presentは未認証。[結果・次の候補](p6-development-progress.md)を参照。通常確認はeng/verify-preview-buffers.ps1、実GPU/SDK/継続は-Gpu -SdkV2。旧回帰/fresh clone/CI/正式保存点は追加していない。
+
 最新の追加依頼「入力記録のハッシュを再利用し、毎Tickの完全Snapshotコピーを減らす」に対応。private Tape SHA再利用、軽量候補Fork、全Tick journal差分を使い、完全Saveはstrict境界でsealedにする。両Runtime各141・実GPU4経路各27・継続4経路各9とscript226項目成功。4096 Tick完全履歴/正規State/hash同値、失敗/放棄保持、公開コピー隔離、Pause/Capture/別process復元を確認した。主3経路の55秒Runner累積確保量は約11.7〜11.9GBから2.86〜2.88GBへ約75〜76%減、約64TPS・59.4〜59.7 WM_PAINT/秒で60目標は未達。Console約1GB/55秒、Color/bodyのcopyとNativeの100ms超表示間隔1回は残る。[最新結果・条件・後続](p6-development-progress.md)を参照。今回の確認は`eng/verify-preview-state.ps1 -Gpu -SdkV2`。固定物理と完全Snapshot契約/全履歴/4MiB予算は維持。全旧回帰/fresh clone/CI/正式保存点、無期限/Present/他Targetは追加確認していない。P7への着手とは区別する。
 
 先のユーザー依頼「4つとも対応して」により、[軽量プレビュー](../spec/development-preview.md)へ持続block受信・Color binary wire・static描画準備cache・5秒warmup＋55秒継続観測を追加した。両Runtimeでstream17/prepared23/4096Tick compact23、実GPU4経路各27、継続3経路各9とscript195項目を確認。履歴増加後の完全取得で4MiB超過によりRunnerが終了する不具合を検出し、重複canonicalだけをwireから省く修正で、全履歴/診断plane/nativeShadow/4MiB予算を維持した。長時間後のPause/Capture/別process完全復元と14 Rendererの正常Disposeを確認した。継続観測では約64 TPS、約58〜59 WM_PAINT/秒で60目標は未達、NativeAOTの100ms超表示間隔2回・GC頻度/大量allocationをBacklogへ残す。[結果・失敗run・測定条件](p6-development-progress.md)を参照。日常確認は `eng/verify-preview-performance.ps1 -Gpu -SdkV2`。Previewは完全Checkpointではなく、完全取得前の終了では最後の完全Snapshotからのみ全履歴を復元できる。無期限/物理Present/他Target、全旧回帰/fresh clone/CI/正式保存点は今回未検証。P7への着手とは区別する。

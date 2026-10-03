@@ -213,3 +213,25 @@ GC/メモリは全サンプルを各long reportへ保存。55秒の累積allocat
 最初のv1は、整理したHTTP cacheの再取得で制限下のNuGet脆弱性情報取得に失敗（NU1900）。依存lock/監査設定を緩めず、必要なネットワークを使ったv2で主要経路を実行した。v1を成功へ上書きしていない。実行基点HEADはf93b1d0、変更を含むCPU SourceScopeは `9d451e9bf654c66e69e67807a4e79a87278abbefbecd4db9cbe7a43c4c0c9ebd`。終了後の495 sourcefile照合で変更0。通常確認は `eng/verify-preview-state.ps1`、実GPU/SDK生成/今回の継続確認は `eng/verify-preview-state.ps1 -Gpu -SdkV2`。無関係な全旧回帰・fresh clone・hosted CI・独立全画素監査・ZIP・正式保存点受入は追加していない。
 
 今回の入力記録/Snapshot改善は実装済み・主要経路確認済み。残る改善候補は、所有権を保ったColor readback/reply/body配列の再利用・copy削減、Console側の一時JSON/metadata/UI確保、表示停止とGC/スケジューリングのprofiling。GC設定や性能目標は変更していない。機能整合性と資源回収が通ったため、同じ性能測定や保存監査を繰り返さない。
+
+## Consoleメタデータ・内部画像バッファの再利用（2026-10-03）
+
+ユーザーの追加依頼に対応し、[REDox](https://github.com/CAPCOM-TD-OSS/REDox)の再利用writer・必要時の展開を設計参考にした。依存を追加せず、既存System.Text.Json source generationで通常metadata/JSONL/観測JSONを再利用UTF-8 writerへ直接出力する。保持bufferは64KiB以下とし、大きいstrict出力後に巨大領域を残さない。binary metadata 65,536bytes、full wire 4MiB、正規Save/Snapshot/hashと全履歴は維持する。
+
+Runnerはprivate accepted Colorを再利用し、書込/Flush後に次の要求を読む同期Serveでは公開用Colorコピーを省く。公開ExecutePreviewとRenderer/providerのColor captureは独立配列を維持する。Consoleもprefix/metadata/Colorのprivate受信領域を再利用し、binding/長さ/SHA検証成功後だけprivate acceptedへコピーする。UIは既存BGRAへコピーし、公開Previewの画像/Passes/Timingsは取得時に独立コピーを構築する。公開した過去画像の保持、provider/caller改変の隔離、不正body/拒否時の旧画像保持を確認した。GPU資源/Fence/所有thread、GC設定は変更していない。
+
+[主要run](../artifacts/development-console/preview-buffers-20261003-v1/report.json)は成功。両Runtime各92項目（writer39/compact23/受信30）、実GPUのSample両Runtime・SDK v2 CoreCLR各27、継続各9、script166項目を確認した。metadataのbyte同値・Unicode・上限前後/reset、断片化/連結/body LF/EOF/失敗原本、全履歴の完全取得・Pause/Capture/別process復元、実再Build/失敗保持を確認。12 Rendererの正常Dispose live0、copy/mapとFence完了を確認した。goal112のGameState/Color SHAは3経路とも前回と一致。主3経路の完全wire最大は3,840,202/3,836,272/3,840,713 bytesで4MiB以内。
+
+CPU限定比較では、16 warmup後の64返信（256x256）のConsole受信/非公開publication allocationがCoreCLR17,104,384→263,168 bytes、NativeAOT17,119,752→263,168 bytes、約98.46%減。公開画像を毎返信exportしない内部経路の比較であり、UI/全エンジンの減少率ではない。metadata単体の128返信ではCoreCLR1,519,616→83,968 bytes、NativeAOT1,520,640→83,968 bytes、約94.47%減（同じsourcegen、16 warmup、11KiBの合成metadata、counting sink、再利用側はheader/stream書込も含む）。zero allocationを主張しない。
+
+|5秒warmup＋55秒計測|Console累積確保 GB 前回→今回|Runner累積確保 GB 前回→今回|Gen2 Console / Runner 前回→今回|TPS|平均WM_PAINT/秒|最小5秒窓/秒|100ms超間隔|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|Sample CoreCLR|1.069→0.159（85.08%減）|2.879→1.170（59.34%減）|143→1 / 157→30|63.994|62.61|61.25|0|
+|Sample NativeAOT|1.052→0.160（84.78%減）|2.864→1.174（59.02%減）|110→1 / 225→29|64.012|62.70|58.39|0|
+|SDK v2 CoreCLR|1.052→0.158（85.01%減）|2.863→1.157（59.57%減）|57→1 / 119→29|63.996|61.90|58.13|0|
+
+[比較原本と条件](../artifacts/development-console/preview-buffers-20261003-v1/comparison.json)。前回preview-state-v2と同じ4096 idle Tape・各1回の別run比較で、全差分を単独要因の厳密な因果効果としない。強制GCはしていない。平均60目標は3経路で超えたが、全5秒窓が60以上なのはSample CoreCLRだけ。NativeAOT/SDKは安定60回/秒が未達で、物理モニターPresent FPS・無期限/他Targetは未認証。表示間隔p95/maxはCoreCLR16.79/83.42ms、NativeAOT16.92/68.39ms、SDK17.01/63.65ms。100ms超の間隔は今回0で、GC停止との直接対応をprofilingした結果ではない。NativeAOT Consoleのprivate bytesはwarmup→終了で約0.61MiB増、他processは減少。累積確保量は常駐メモリ量と異なる。履歴/receipt増加、Rendererの公開Color新規配列・Parse/DTO/UI等の確保は残る。
+
+追加レビューで、拒否要求のDTO既定値展開により観測JSONがstaging上限を超える場合を確認した。観測だけ大きい場合にsourcegen stream出力へ切り替え、通常writer/全wireの上限を維持する修正を加えた。[修正後の限定CPU run](../artifacts/development-console/preview-buffers-20261003-observation-fix/report.json)で両Runtime writer各43（小さいdefault展開でfallbackを再現する4項目を追加）・script18項目を確認。通常のGPU経路に影響しないこの例外ログ境界修正のために、GPU/性能測定を繰り返していない。
+
+実行基点HEADは6b5613c上の作業ツリー。主runのSourceScopeは84f4a250946ba4abcf06d4ce21f2430b1c99daa500ada960c28dfd59d994322f、最後のログ修正CPUはadd65c37390858331319e6e7bc3d3d5761cc29aa189ebb909c7cfc0ea377d388。各run終了後の499 sourcefile照合で変更0を確認し、異なるBuild/Stateを混ぜていない。通常確認はeng/verify-preview-buffers.ps1、実GPU/生成ゲーム/継続は-Gpu -SdkV2、writerだけの境界修正は-MetadataOnly。無関係な全旧回帰・fresh clone・CI・保存物複製/ZIP・正式保存点は追加していない。今回の変更は実装済み・主要経路確認済み。次の改善候補はRenderer公開Colorを保持するAPIの所有設計、残るParse/DTO/UI確保、NativeAOT/SDKの低い5秒窓とGC/スケジューリングのprofiling。

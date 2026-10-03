@@ -8,6 +8,9 @@ namespace Engine.DebugConsole;
 internal sealed class DevelopmentReplyReader(Stream stream)
 {
     private readonly byte[] buffer=new byte[65536];
+    private readonly byte[] prefix=new byte[DevelopmentPreviewWire.HeaderBytes],metadata=new byte[DevelopmentPreviewWire.MaximumMetadataBytes];
+    private byte[] color=[];
+    private int prefixReceived,metadataReceived,colorReceived;
     private int offset,count;
     private async Task Fill()
     {if(offset<count)return;offset=0;count=await stream.ReadAsync(buffer);}
@@ -26,39 +29,51 @@ internal sealed class DevelopmentReplyReader(Stream stream)
         }
         catch{SaveFailure(failedRaw,data);throw;}
     }
-    private async Task<byte[]> Exact(int bytes,MemoryStream trace,bool record=true)
+    private async Task Exact(Memory<byte> destination,int section)
     {
-        byte[] result=new byte[bytes];int received=0;
-        try
+        int received=0;
+        while(received<destination.Length)
         {
-            while(received<bytes)
-            {
-                await Fill();if(count==0)throw new GameException("DEV_CONSOLE_PARTIAL_EOF");
-                int take=Math.Min(bytes-received,count-offset);buffer.AsSpan(offset,take).CopyTo(result.AsSpan(received));offset+=take;received+=take;
-            }
-            if(record)trace.Write(result);return result;
+            await Fill();if(count==0)throw new GameException("DEV_CONSOLE_PARTIAL_EOF");
+            int take=Math.Min(destination.Length-received,count-offset);buffer.AsMemory(offset,take).CopyTo(destination[received..]);offset+=take;received+=take;
+            if(section==0)prefixReceived=received;else if(section==1)metadataReceived=received;else colorReceived=received;
         }
-        catch{trace.Write(result.AsSpan(0,received));throw;}
     }
+    // Owned compatibility result: callers may retain or mutate it across subsequent reads.
     internal async Task<(DevPreviewReply Reply,byte[] Metadata,int WireBytes)> ReadBinary(string? failedRaw=null)
     {
-        using var trace=new MemoryStream();
+        var borrowed=await ReadBinaryBuffered(failedRaw);
+        var reply=borrowed.Reply;
+        if(reply.Frame is{} frame)reply=reply with{Frame=frame with{ColorRgbaBytes=frame.ColorRgbaBytes!.ToArray()}};
+        return(reply,borrowed.Metadata.ToArray(),borrowed.WireBytes);
+    }
+    // Private workspace is valid only until the next read. The Client validates, saves metadata,
+    // and copies a successful color into its private publication store before starting another read.
+    internal async Task<(DevPreviewReply Reply,ReadOnlyMemory<byte> Metadata,int WireBytes)> ReadBinaryBuffered(string? failedRaw=null)
+    {
+        prefixReceived=metadataReceived=colorReceived=0;
         try
         {
-            byte[] prefix=await Exact(DevelopmentPreviewWire.HeaderBytes,trace);
+            await Exact(prefix,0);
             if(!prefix.AsSpan(0,8).SequenceEqual(DevelopmentPreviewWire.Magic))throw new GameException("DEV_BINARY_MAGIC");
             int metadataBytes=BinaryPrimitives.ReadInt32LittleEndian(prefix.AsSpan(8)),colorBytes=BinaryPrimitives.ReadInt32LittleEndian(prefix.AsSpan(12));
             if(metadataBytes is<1 or>DevelopmentPreviewWire.MaximumMetadataBytes||colorBytes is<0 or>DevelopmentPreviewWire.MaximumColorBytes)throw new GameException("DEV_BINARY_BOUNDS");
-            byte[] metadata=await Exact(metadataBytes,trace);var reply=DevelopmentFormat.Parse(metadata,DevelopmentJson.Default.DevPreviewReply);
+            await Exact(metadata.AsMemory(0,metadataBytes),1);var reply=DevelopmentFormat.Parse(metadata.AsMemory(0,metadataBytes),DevelopmentJson.Default.DevPreviewReply);
             var frame=reply.Frame;int expected=0;
             if(frame is not null)
             {if(frame.Width is<1 or>512||frame.Height is<1 or>512||frame.ColorRgbaBase64!="")throw new GameException("DEV_BINARY_FRAME");expected=checked(frame.Width*frame.Height*4);}
             if(colorBytes!=expected)throw new GameException("DEV_BINARY_COLOR_SIZE");
-            byte[] color=await Exact(colorBytes,trace,false);
+            if(color.Length!=colorBytes)color=new byte[colorBytes];
+            await Exact(color,2);
             if(frame is not null)reply=reply with{Frame=frame with{ColorRgbaBytes=color}};
-            return(reply,metadata,checked(DevelopmentPreviewWire.HeaderBytes+metadataBytes+colorBytes));
+            return(reply,metadata.AsMemory(0,metadataBytes),checked(DevelopmentPreviewWire.HeaderBytes+metadataBytes+colorBytes));
         }
-        catch{SaveFailure(failedRaw,trace);throw;}
+        catch
+        {
+            if(failedRaw is not null)
+            {using var trace=File.Create(failedRaw);trace.Write(prefix.AsSpan(0,prefixReceived));trace.Write(metadata.AsSpan(0,metadataReceived));trace.Write(color.AsSpan(0,colorReceived));}
+            throw;
+        }
     }
     private static void SaveFailure(string? file,MemoryStream data)
     {if(file is not null)File.WriteAllBytes(file,data.ToArray());}

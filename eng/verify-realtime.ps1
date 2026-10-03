@@ -7,7 +7,9 @@ param(
     [switch]$Preview,
     [switch]$ColorReadback,
     [switch]$Performance,
-    [switch]$SimulationCache
+    [switch]$SimulationCache,
+    [switch]$Buffers,
+    [switch]$MetadataOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +18,7 @@ $taskOutput = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($OutputDirect
 if (-not $taskOutput.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $taskOutput)) { throw 'Use a new realtime evidence directory inside this workspace.' }
 if ($SdkV2 -and -not $Gpu) { throw '-SdkV2 adds the generated-game GPU main path and requires -Gpu.' }
 if ($ColorReadback -and -not $Gpu) { throw '-ColorReadback checks actual GPU copies and requires -Gpu.' }
+if ($MetadataOnly -and (-not $Buffers -or $Gpu -or $SdkV2)) { throw '-MetadataOnly selects the buffer writer CPU suite without GPU/SDK cases.' }
 if (($Performance -or $SimulationCache) -and $Gpu) { $ColorReadback = $true }
 New-Item -ItemType Directory -Path $taskOutput | Out-Null
 $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
@@ -143,18 +146,27 @@ try {
         $taskSelection['comparisonOrder'] = 'Private Tape hash/cache/fork CPU controls and lazy full sealing, then one binary/prepared/color short and 5s+55s observation per Sample Runtime and SDK v2 CoreCLR. Earlier performance-v4 run is the historical GPU allocation baseline; no rerun-until-fast.'
         Write-RealtimeJson (Join-Path $taskOutput 'selection.json') $taskSelection
     }
+    if ($Buffers) {
+        $taskSelection = Get-Content -LiteralPath (Join-Path $taskOutput 'selection.json') -Raw | ConvertFrom-Json -AsHashtable
+        $taskSelection['buffersRequested'] = $true
+        $taskSelection['metadataOnlyRequested'] = [bool]$MetadataOnly
+        $taskSelection['comparisonOrder'] = 'Reusable UTF8 writer, owned public previews, private image publication and mixed framed reader CPU controls; then one binary/prepared/color short and 5s+55s observation for Sample CoreCLR/NativeAOT and optional SDK v2 CoreCLR. Previous preview-state-v2 is a historical baseline; no rerun-until-fast.'
+        if($MetadataOnly){$taskSelection['comparisonOrder']='Writer CPU suites only, both Runtimes; focused rejected-request observation streaming fallback follow-up. Main GPU/performance Source and evidence retained separately; no GPU/long replay in this run.'}
+        Write-RealtimeJson (Join-Path $taskOutput 'selection.json') $taskSelection
+    }
     $null = Invoke-Realtime 'locked-windows-sdk' $taskDotnet @('restore', (Join-Path $PSScriptRoot 'WindowsSdk/WindowsSdk.csproj'), '--locked-mode')
     $taskSampleProject = Join-Path $taskRoot 'src/Samples.GravityGate/Samples.GravityGate.csproj'
     $taskConsoleProject = Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
     foreach ($taskRuntime in @('CoreCLR', 'NativeAOT')) {
         $taskNative = $taskRuntime -ceq 'NativeAOT'; $taskMode = $(if ($taskNative) { 'native' } else { 'coreclr' }); $taskAot = $taskNative.ToString().ToLowerInvariant()
-        foreach ($taskBuild in @(@{ name = 'console'; project = $taskConsoleProject }, @{ name = 'sample'; project = $taskSampleProject })) {
+        $taskSelectedBuilds = $(if($MetadataOnly){@(@{name='sample';project=$taskSampleProject})}else{@(@{ name = 'console'; project = $taskConsoleProject }, @{ name = 'sample'; project = $taskSampleProject })})
+        foreach ($taskBuild in $taskSelectedBuilds) {
             $taskProducts = Join-Path $taskOutput ($taskBuild.name + '-' + $taskMode)
             $null = Invoke-Realtime ($taskBuild.name + '-' + $taskMode + '-locked-restore') $taskDotnet @('restore', $taskBuild.project, '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--locked-mode')
             $null = Invoke-Realtime ($taskBuild.name + '-' + $taskMode + '-build') $taskDotnet @($(if ($taskNative) { 'publish' } else { 'build' }), $taskBuild.project, '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '-o', $taskProducts)
         }
         $taskSuites = @()
-        if (-not $ColorReadback -and -not $Performance) {
+        if (-not $ColorReadback -and -not $Performance -and -not $Buffers) {
             $taskSuites = @(@{ name = ('cpu-' + $taskMode); action = '--development-advance-suite' })
             if ($Preview) { $taskSuites += @{ name = ('cpu-preview-' + $taskMode); action = '--development-preview-suite' } }
         }
@@ -165,6 +177,10 @@ try {
             @{name=('cpu-compact-'+$taskMode);action='--development-compact-suite'},
             @{name=('cpu-game-session-'+$taskMode);action='--development-game-session-suite'},
             @{name=('cpu-preview-state-'+$taskMode);action='--development-preview-state-suite'})}
+        if($Buffers){$taskSuites=@(
+            @{name=('cpu-buffer-'+$taskMode);action='--development-buffer-suite'},
+            @{name=('cpu-compact-'+$taskMode);action='--development-compact-suite'})}
+        if($MetadataOnly){$taskSuites=@(@{name=('cpu-buffer-'+$taskMode);action='--development-buffer-suite'})}
         foreach ($taskSuite in $taskSuites) {
             $taskCpuOutput = Join-Path $taskOutput $taskSuite.name
             $taskExecutable = $(if ($taskNative) { Join-Path $taskOutput 'sample-native/Samples.GravityGate.exe' } else { $taskDotnet })
@@ -174,8 +190,8 @@ try {
             $taskReport = Confirm-RealtimeReport ($taskSuite.name + '-main-paths') (Join-Path $taskCpuOutput 'report.json') $taskPid $taskRuntime
             $taskCases.Add([ordered]@{ name = $taskSuite.name; runtime = $taskRuntime; gpu = $false; suite = $taskSuite.action; report = (Join-Path $taskCpuOutput 'report.json'); checks = @($taskReport.checks).Count })
         }
-        if ($Performance) {
-            foreach($taskCpuName in @('stream','preview-assets')) {
+        if (($Performance -or $Buffers) -and -not $MetadataOnly) {
+            foreach($taskCpuName in $(if($Buffers){@('stream')}else{@('stream','preview-assets')})) {
                 $taskCpuOutput=Join-Path $taskOutput ('cpu-'+$taskCpuName+'-'+$taskMode)
                 if($taskCpuName -ceq 'stream') {
                     $taskExecutable=$(if($taskNative){Join-Path $taskOutput 'console-native/Engine.DebugConsole.exe'}else{$taskDotnet})
@@ -223,9 +239,9 @@ try {
                 $taskReport = Confirm-RealtimeReport ($taskCaseName + '-main-paths') (Join-Path $taskCaseOutput 'report.json') $taskPid $taskRuntime -Console
                 $taskRealtime = Get-Content -LiteralPath (Join-Path $taskCaseOutput 'realtime-report.json') -Raw | ConvertFrom-Json -Depth 60
                 Confirm-Realtime ($taskCaseName + '-realtime-report') ($taskRealtime.runtime -ceq $taskRuntime -and $taskRealtime.ticks -eq 112 -and $taskRealtime.seconds -gt 0 -and $taskRealtime.uniquePreviewPaints -gt 0)
-                if ($ColorReadback) { Confirm-Readback $taskCaseName $taskCaseOutput $taskGame.readback }
+                if ($ColorReadback -or $Buffers) { Confirm-Readback $taskCaseName $taskCaseOutput $taskGame.readback }
                 $taskCases.Add([ordered]@{ name = $taskCaseName; runtime = $taskRuntime; gpu = $true; readbackMode = $taskGame.readback; transport=$taskTransport; preparation=$taskPrepare; report = (Join-Path $taskCaseOutput 'report.json'); realtimeReport = (Join-Path $taskCaseOutput 'realtime-report.json'); measurements = $taskRealtime })
-                if(($Performance -or $SimulationCache) -and -not $taskLegacy) {
+                if(($Performance -or $SimulationCache -or $Buffers) -and -not $taskLegacy) {
                     $taskLongName='long-'+$taskGame.name+'-'+$taskMode;$taskLongOutput=Join-Path $taskOutput $taskLongName
                     $taskLongArguments=@($taskArguments|ForEach-Object{if($_ -ceq '--realtime-probe'){'--long-realtime-probe'}elseif($_ -ceq $taskCaseOutput){$taskLongOutput}else{$_}})
                     $taskLongPid=Invoke-Realtime $taskLongName $taskExecutable $taskLongArguments
@@ -240,7 +256,7 @@ try {
     $taskStatus = 'passed'
 } catch { $taskFailure = $_.Exception.Message }
 finally {
-    Write-RealtimeJson (Join-Path $taskOutput 'report.json') @{ schemaVersion = 1; task = $(if ($SimulationCache) { 'development-preview-private-tape-cache-and-lazy-full-state' } elseif ($Performance) { 'development-console-preview-transport-preparation-and-long-session' } elseif ($ColorReadback) { 'development-console-color-readback-main-paths-and-comparison' } elseif ($Preview) { 'development-console-lightweight-preview-main-paths' } else { 'development-console-realtime-main-paths' }); status = $taskStatus; generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; previewRequested = [bool]$Preview; colorReadbackRequested = [bool]$ColorReadback; performanceRequested=[bool]$Performance; simulationCacheRequested=[bool]$SimulationCache; gpuRequested = [bool]$Gpu; gpuStatus = $(if ($Gpu -and $taskStatus -ceq 'passed') { 'passed' } else { 'unverified' }); cases = $taskCases.ToArray(); checks = $taskChecks.ToArray(); failure = $taskFailure; unverified = @('Other OS/CPU/GPU and physical input.', 'Human usability, full legacy regression and formal save-point acceptance.', '60 display FPS is not certified by fixed simulation Tick frequency; see distinct realtime measurements.', 'CPU checks are scoped to the selected mode; no unrelated full legacy recertification.') }
+    Write-RealtimeJson (Join-Path $taskOutput 'report.json') @{ schemaVersion = 1; task = $(if ($Buffers) { 'development-console-reusable-utf8-metadata-and-private-image-buffers' } elseif ($SimulationCache) { 'development-preview-private-tape-cache-and-lazy-full-state' } elseif ($Performance) { 'development-console-preview-transport-preparation-and-long-session' } elseif ($ColorReadback) { 'development-console-color-readback-main-paths-and-comparison' } elseif ($Preview) { 'development-console-lightweight-preview-main-paths' } else { 'development-console-realtime-main-paths' }); status = $taskStatus; generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); sourceRevision = $taskRevision; cpuSourceScopeSha256 = $taskScopeHash; previewRequested = [bool]$Preview; colorReadbackRequested = [bool]$ColorReadback; performanceRequested=[bool]$Performance; simulationCacheRequested=[bool]$SimulationCache; buffersRequested=[bool]$Buffers; gpuRequested = [bool]$Gpu; gpuStatus = $(if ($Gpu -and $taskStatus -ceq 'passed') { 'passed' } else { 'unverified' }); cases = $taskCases.ToArray(); checks = $taskChecks.ToArray(); failure = $taskFailure; unverified = @('Other OS/CPU/GPU and physical input.', 'Human usability, full legacy regression and formal save-point acceptance.', '60 display FPS is not certified by fixed simulation Tick frequency; see distinct realtime measurements.', 'CPU checks are scoped to the selected mode; no unrelated full legacy recertification.') }
     Pop-Location
 }
 if ($taskStatus -cne 'passed') { throw $taskFailure }

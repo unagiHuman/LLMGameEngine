@@ -33,6 +33,7 @@ public static class DevelopmentProgram
             var source = new DevSourceIdentity(Required(args, "--source-revision"), Required(args, "--source-scope-sha"), DevelopmentCompiledIdentity.GoalSourceSha256, [Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs")]);
             if (!GameFormat.IsHash(source.SourceScopeSha256)) throw new GameException("DEV_SOURCE_SCOPE_HASH");
             if(args.Contains("--development-game-session-suite")){DevelopmentGameSessionSuite.Run(module,input,source,output);return 0;}
+            if(args.Contains("--development-buffer-suite")){DevelopmentBufferSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
             if(args.Contains("--development-preview-state-suite")){DevelopmentPreviewStateSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
             if(args.Contains("--development-compact-suite")){DevelopmentCompactSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
             if (args.Contains("--development-preview-suite")) { PreviewSuite(module, shaders, developmentShaders, source, output); return 0; }

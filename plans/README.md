@@ -25,6 +25,8 @@
 
 ## 作業時の参照順
 
+2026-10-03のConsoleメタデータ/画像バッファ改善で、sourcegen UTF-8 writer・内部Color/受信領域を再利用し、公開画像の独立性を保持した。55秒のConsole累積allocationは約85%減、Runner約59〜60%減、平均61.9〜62.7 WM_PAINT/秒。全5秒窓60以上はSample CoreCLRのみ。[主要経路・例外ログ修正・条件](p6-development-progress.md)を参照。確認はeng/verify-preview-buffers.ps1。
+
 2026-10-02の追加依頼「CLIコマンド経由で新規プロジェクト作成、既存プロジェクトオープン」に従い、[プロジェクトCLI](../spec/project-cli.md)を追加する。SDK v2と開発Consoleの既存経路を使用する。原計画の次週への着手とは分ける。
 
 同日の「毎Tickの描画・画像転送・検証待ちを改善」により、[固定Tick再生](../spec/development-realtime.md)を追加。最大16 Tickごとに最終状態を描画・転送し、単一Runner所有を維持する。[主要経路とTPS/プレビュー測定](p6-development-progress.md)を記録。60FPS表示は未達として残す。

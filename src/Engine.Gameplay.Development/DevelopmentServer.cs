@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Buffers.Binary;
 using System.Text.Json;
 
 namespace Engine.Gameplay.Development;
@@ -38,6 +37,7 @@ public sealed class DevelopmentServer
     private DevFrameBundle? acceptedFrame;
     private DevPreviewFrame? acceptedPreviewFrame;
     private int previewObservationOrdinal;
+    private readonly DevelopmentUtf8Writer metadataWriter = new();
     private readonly List<DevOperationIndex> observations = [];
     public DevelopmentServer(DevelopmentSession session, IDevCodeProvider code, IDevAssetProvider? assets,
         GameBuildIdentity build, DevSourceIdentity source, string runId, int generation, string output)
@@ -134,7 +134,8 @@ public sealed class DevelopmentServer
         if (assets is not null && acceptedFrame?.Key.FullStateSha256 != snapshot.StateSha256)
         { acceptedFrame = Capture(Context(requestSequence), snapshot); frameSequence++; }
     }
-    public DevPreviewReply ExecutePreview(DevRequest request)
+    public DevPreviewReply ExecutePreview(DevRequest request) => ExecutePreviewCore(request, true);
+    private DevPreviewReply ExecutePreviewCore(DevRequest request, bool exportCopy)
     {
         Owner(); var before = session.PreviewState(); var clock = Stopwatch.StartNew();
         DevPreviewReply reply; bool uncertain = false;
@@ -154,34 +155,47 @@ public sealed class DevelopmentServer
                 ValidatePreviewFrame(frame, context, view);
             }
             session.CommitPreview(prepared);
-            if (frame is not null) { acceptedPreviewFrame = ClonePreview(frame); previewFrameSequence++; }
+            if (frame is not null) { StoreAcceptedPreview(frame); previewFrameSequence++; }
             uncertain = false; clock.Stop(); reply = PreviewReply(request.Sequence, "ok", null, before.GameStateSha256, view,
-                [new("previewAdvance", clock.Elapsed.TotalMilliseconds, "fixed ticks and color preview publication; no full snapshot claim", prepared.AdvancedTicks)]);
+                [new("previewAdvance", clock.Elapsed.TotalMilliseconds, "fixed ticks and color preview publication; no full snapshot claim", prepared.AdvancedTicks)], exportCopy);
         }
         catch (GameException error) when (!uncertain)
         {
             clock.Stop(); reply = PreviewReply(request?.Sequence ?? sequence, "rejected", error.Code, before.GameStateSha256,
-                before, [new("previewAdvance", clock.Elapsed.TotalMilliseconds, "authoritative state retained", 0)]);
+                before, [new("previewAdvance", clock.Elapsed.TotalMilliseconds, "authoritative state retained", 0)], exportCopy);
         }
         // Native/capture failures after touching the renderer poison the runner rather than claiming rollback.
         int ordinal = ++previewObservationOrdinal;
         var row = new DevPreviewObservation(1, ordinal, request!, reply.Status, reply.Code, before.GameStateSha256,
             reply.View, reply.Frame?.Key, reply.Timings);
-        File.WriteAllText(Path.Combine(output, "preview-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json"),
-            JsonSerializer.Serialize(row, DevelopmentJson.Default.DevPreviewObservation) + "\n", DevelopmentFormat.Utf8);
+        metadataWriter.WriteJsonFile(Path.Combine(output, "preview-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json"),
+            row, DevelopmentJson.Default.DevPreviewObservation);
         return reply;
     }
     private DevPreviewReply PreviewReply(int requestSequence, string status, string? error, string beforeGameHash,
-        DevPreviewState view, DevTiming[] timings)
+        DevPreviewState view, DevTiming[] timings, bool exportCopy)
     {
         var frame = acceptedPreviewFrame;
         if (frame is not null && frame.Key.PreviewStateSha256 != DevelopmentFormat.PreviewHash(view)) frame = null;
         return new(1, requestSequence, runId, generation, status, error, Environment.ProcessId, build.BuildHash,
             source.SourceRevision, source.SourceScopeSha256, beforeGameHash, view,
-            frame is null ? null : ClonePreview(frame), timings)
+            frame is null ? null : exportCopy ? ClonePreview(frame) : frame, timings)
             {Memory=new(GC.GetTotalAllocatedBytes(false),GC.GetTotalMemory(false),GC.CollectionCount(0),GC.CollectionCount(1),GC.CollectionCount(2))};
     }
     private static DevPreviewFrame ClonePreview(DevPreviewFrame frame)=>frame with{Passes=[..frame.Passes],ColorRgbaBytes=frame.ColorRgbaBytes?.ToArray()};
+    private void StoreAcceptedPreview(DevPreviewFrame frame)
+    {
+        byte[]? owned = null;
+        if (frame.ColorRgbaBytes is { } incoming)
+        {
+            owned = acceptedPreviewFrame?.ColorRgbaBytes is { } previous && previous.Length == incoming.Length
+                ? previous : new byte[incoming.Length];
+            incoming.AsSpan().CopyTo(owned);
+        }
+        // This storage never crosses the public ExecutePreview boundary. Serve consumes it synchronously
+        // and flushes before reading the next request, so later success may safely overwrite its bytes.
+        acceptedPreviewFrame = frame with { Passes = [..frame.Passes], ColorRgbaBytes = owned };
+    }
     private DevReply Observe(DevRequest request, DevSnapshot before, DevReply reply)
     {
         if (request.Action == "advance") return ObserveAdvance(request, before, reply);
@@ -222,7 +236,7 @@ public sealed class DevelopmentServer
         {
             byte[]? line = ReadLine(input); if (line is null) break;
             var request = DevelopmentFormat.Parse(line, DevelopmentJson.Default.DevRequest);
-            if (request.Action is "previewAdvance" or "previewAdvanceBinary") { var preview=ExecutePreview(request);if(request.Action=="previewAdvanceBinary")WriteBinaryPreview(outputStream,preview);else WritePreview(outputStream,preview);continue; }
+            if (request.Action is "previewAdvance" or "previewAdvanceBinary") { var preview=ExecutePreviewCore(request,false);if(request.Action=="previewAdvanceBinary")WriteBinaryPreview(outputStream,preview);else WritePreview(outputStream,preview);continue; }
             var reply = Execute(request); Write(outputStream, request.CompactReply==true?CompactReply(reply):reply);
             if (reply.Status != "rejected" && request.Action == "exit") break;
         }
@@ -233,9 +247,9 @@ public sealed class DevelopmentServer
         while (true) { int value = input.ReadByte(); if (value < 0) return line.Length == 0 ? null : throw new GameException("DEV_IPC_TRUNCATED"); if (value == 10) break; if (line.Length >= DevelopmentFormat.MaximumBytes) throw new GameException("DEV_IPC_BOUNDS"); line.WriteByte((byte)value); }
         return line.ToArray();
     }
-    private static void Write(Stream stream, DevReply reply)
+    private void Write(Stream stream, DevReply reply)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(reply, DevelopmentJson.Default.DevReply); if (bytes.Length > DevelopmentFormat.MaximumBytes) throw new GameException("DEV_IPC_BOUNDS"); stream.Write(bytes); stream.WriteByte(10); stream.Flush();
+        metadataWriter.WriteJson(stream, reply, DevelopmentJson.Default.DevReply, DevelopmentFormat.MaximumBytes, "DEV_IPC_BOUNDS");
     }
     public static DevReply CompactReply(DevReply reply)=>reply with{CanonicalState="",Frame=reply.Frame is{} frame?frame with{CanonicalFullState=""}:null};
     public static DevReply ExpandCompactReply(DevReply reply)
@@ -244,22 +258,12 @@ public sealed class DevelopmentServer
         string canonical=DevelopmentFormat.Canonical(reply.Snapshot.State);
         return reply with{CanonicalState=canonical,Frame=reply.Frame is{} frame?frame with{CanonicalFullState=canonical}:null};
     }
-    private static void WritePreview(Stream stream, DevPreviewReply reply)
+    private void WritePreview(Stream stream, DevPreviewReply reply)
     {
         if(reply.Frame?.ColorRgbaBytes is{} raw)reply=reply with{Frame=reply.Frame with{ColorRgbaBase64=Convert.ToBase64String(raw),ColorRgbaBytes=null}};
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(reply, DevelopmentJson.Default.DevPreviewReply);
-        if (bytes.Length > DevelopmentFormat.MaximumBytes) throw new GameException("DEV_IPC_BOUNDS"); stream.Write(bytes); stream.WriteByte(10); stream.Flush();
+        metadataWriter.WriteJson(stream, reply, DevelopmentJson.Default.DevPreviewReply, DevelopmentFormat.MaximumBytes, "DEV_IPC_BOUNDS");
     }
-    private static void WriteBinaryPreview(Stream stream,DevPreviewReply reply)
-    {
-        byte[] color=reply.Frame?.ColorRgbaBytes??(reply.Frame is{} frame?DevelopmentSession.Decode(frame.ColorRgbaBase64,DevelopmentPreviewWire.MaximumColorBytes):[]);
-        var metadata=reply with{Frame=reply.Frame is{} value?value with{ColorRgbaBase64="",ColorRgbaBytes=null}:null};
-        byte[] json=JsonSerializer.SerializeToUtf8Bytes(metadata,DevelopmentJson.Default.DevPreviewReply);
-        if(json.Length is<1 or>DevelopmentPreviewWire.MaximumMetadataBytes||color.Length>DevelopmentPreviewWire.MaximumColorBytes)throw new GameException("DEV_BINARY_BOUNDS");
-        Span<byte> header=stackalloc byte[DevelopmentPreviewWire.HeaderBytes];DevelopmentPreviewWire.Magic.CopyTo(header);
-        BinaryPrimitives.WriteInt32LittleEndian(header[8..],json.Length);BinaryPrimitives.WriteInt32LittleEndian(header[12..],color.Length);
-        stream.Write(header);stream.Write(json);stream.Write(color);stream.Flush();
-    }
+    private void WriteBinaryPreview(Stream stream, DevPreviewReply reply) => metadataWriter.WriteBinaryPreview(stream, reply);
     private void ValidateRequest(DevRequest request)
     {
         if (request is null || request.SchemaVersion != 1 || request.Sequence != sequence + 1 || request.RunId != runId || request.RunnerGeneration != generation) throw new GameException("DEV_IPC_REQUEST");

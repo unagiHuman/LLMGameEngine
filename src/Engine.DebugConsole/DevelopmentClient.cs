@@ -36,9 +36,12 @@ internal sealed class DevelopmentClient : IDisposable
     internal int ProcessId => child.Id;
     internal bool Exited => child.HasExited;
     internal DevReply Accepted { get; private set; } = null!;
-    internal DevPreviewReply? Preview { get; private set; }
+    private readonly DevelopmentPreviewStore previewStore=new();
+    internal DevPreviewReply? Preview => previewStore.Export;
+    internal DevPreviewReply? PreviewMetadata => previewStore.Metadata;
+    internal void CopyPreviewColorTo(DevPreviewReply expected,Span<byte> destination)=>previewStore.CopyColorTo(expected,destination);
     internal List<DevelopmentPreviewExchange> PreviewExchanges { get; } = [];
-    internal DevPreviewState CurrentView => Preview?.View ?? ViewOf(Accepted);
+    internal DevPreviewState CurrentView => PreviewMetadata?.View ?? ViewOf(Accepted);
     internal List<DevelopmentExchange> Exchanges { get; } = [];
     internal string RunnerOutput { get; }
     private DevelopmentClient(DevelopmentConfiguration config, string runner, string scopeHash, string goalHash, int generation,
@@ -81,7 +84,7 @@ internal sealed class DevelopmentClient : IDisposable
         try
         {
             // A preview is a display receipt, not a complete checkpoint. Refresh before strict operations.
-            if (Preview is not null && action != "snapshot") await RequestFull("snapshot");
+            if (PreviewMetadata is not null && action != "snapshot") await RequestFull("snapshot");
             return await RequestFull(action, transaction, undo, method, asset, ticks);
         }
         catch { disconnected = true; Kill(); throw; }
@@ -108,7 +111,7 @@ internal sealed class DevelopmentClient : IDisposable
     private async Task<DevReply> RequestFull(string action,DevDataTransaction? transaction=null,string? undo=null,
         DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
     {
-        var previousPreview=Preview;string before=Accepted.StateSha256;
+        var previousPreview=PreviewMetadata;string before=Accepted.StateSha256;
         var request=await WriteRequest(action,"request-",transaction,undo,method,asset,ticks);
         var reply=await Read(request.Sequence,false,Accepted.Capabilities.CompactFullReply==true);long completed=Stopwatch.GetTimestamp();
         if(previousPreview is not null&&action=="snapshot"&&reply.Status=="ok")
@@ -119,7 +122,7 @@ internal sealed class DevelopmentClient : IDisposable
         Exchanges.Add(new(request.Sequence,action,request.Started,completed,Stopwatch.Frequency,request.File,
             "reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json",reply.Status,before,reply.StateSha256));
         File.WriteAllText(Path.Combine(output,"exchanges.json"),JsonSerializer.Serialize(Exchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentExchangeArray)+"\n",DevelopmentFormat.Utf8);
-        Accepted=reply;Preview=null;FlushPreviewExchanges();return reply;
+        Accepted=reply;previewStore.Clear();FlushPreviewExchanges();return reply;
     }
     internal async Task AdvancePlayback(int ticks)
     {
@@ -133,18 +136,18 @@ internal sealed class DevelopmentClient : IDisposable
             bool binary=!legacyPreview&&Accepted.Capabilities.BinaryPreview==true;
             var request=await WriteRequest(binary?"previewAdvanceBinary":"previewAdvance","preview-request-",ticks:ticks);
             string file="preview-reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json";
-            byte[] bytes;DevPreviewReply reply;int wireBytes;
+            ReadOnlyMemory<byte> bytes;DevPreviewReply reply;int wireBytes;
             if(binary)
-            {var decoded=await reader.ReadBinary(Path.Combine(output,file+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));bytes=decoded.Metadata;reply=decoded.Reply;wireBytes=decoded.WireBytes;}
+            {var decoded=await reader.ReadBinaryBuffered(Path.Combine(output,file+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));bytes=decoded.Metadata;reply=decoded.Reply;wireBytes=decoded.WireBytes;}
             else{bytes=await reader.ReadJson(Path.Combine(output,file+".failed.raw")).WaitAsync(TimeSpan.FromSeconds(30));reply=DevelopmentFormat.Parse(bytes,DevelopmentJson.Default.DevPreviewReply);wireBytes=bytes.Length+1;}
             ValidatePreview(reply,request.Sequence,ticks);long completed=Stopwatch.GetTimestamp();
-            File.WriteAllBytes(Path.Combine(output,file),bytes);
+            File.WriteAllBytes(Path.Combine(output,file),bytes.Span);
             if(binary&&PreviewExchanges.Count<4&&reply.Frame?.ColorRgbaBytes is{} selectedColor)File.WriteAllBytes(Path.Combine(output,file+".rgba"),selectedColor);
             PreviewExchanges.Add(new(request.Sequence,request.Started,completed,Stopwatch.Frequency,request.File,file,reply.Status,
                 reply.BeforeGameStateSha256,reply.View.GameStateSha256,reply.Timings.Single().ActualAdvancedTicks??0,wireBytes,
                 binary?"binary preview metadata receipt; first4 colors saved only, all bodies validated in process; not full checkpoint":"legacy JSON preview receipt; not full checkpoint"));
             if(reply.Status!="ok")rejected=reply.Code??"DEV_PREVIEW_FAILED";
-            else{Preview=reply;if(reply.Frame is{} acceptedFrame)lastPreviewFrame=acceptedFrame.Key.PreviewFrameSequence;}
+            else{previewStore.PublishValidated(reply);if(reply.Frame is{} acceptedFrame)lastPreviewFrame=acceptedFrame.Key.PreviewFrameSequence;}
         }
         catch{FlushPreviewExchanges();disconnected=true;Kill();throw;}
         finally{Volatile.Write(ref inFlight,0);}
@@ -176,13 +179,13 @@ internal sealed class DevelopmentClient : IDisposable
         {
             if(reply.Frame is{} rejectedFrame)
                 DevelopmentServer.ValidatePreviewFrame(rejectedFrame,new(RunId,Generation,child.Id,rejectedFrame.Key.RequestSequence,rejectedFrame.Key.PreviewFrameSequence,buildHash,sourceHash),view);
-            if(JsonSerializer.Serialize(reply.Frame,DevelopmentJson.Default.DevPreviewFrame)!=JsonSerializer.Serialize(Preview?.Frame,DevelopmentJson.Default.DevPreviewFrame))
+            if(JsonSerializer.Serialize(reply.Frame,DevelopmentJson.Default.DevPreviewFrame)!=JsonSerializer.Serialize(PreviewMetadata?.Frame,DevelopmentJson.Default.DevPreviewFrame))
                 throw new GameException("DEV_CONSOLE_PREVIEW_REJECTED_FRAME");
             return;
         }
         var frame=reply.Frame??throw new GameException("DEV_CONSOLE_PREVIEW_FRAME");
         DevelopmentServer.ValidatePreviewFrame(frame,new(RunId,Generation,child.Id,expected,frame.Key.PreviewFrameSequence,buildHash,sourceHash),view);
-        long prior=Preview?.Frame?.Key.PreviewFrameSequence??lastPreviewFrame;
+        long prior=PreviewMetadata?.Frame?.Key.PreviewFrameSequence??lastPreviewFrame;
         if(frame.Key.PreviewFrameSequence!=prior+1)throw new GameException("DEV_CONSOLE_PREVIEW_SEQUENCE");
     }
     private long lastPreviewFrame;

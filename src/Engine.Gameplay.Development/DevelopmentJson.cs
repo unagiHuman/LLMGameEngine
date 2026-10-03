@@ -26,8 +26,10 @@ public static class DevelopmentFormat
         return visual with { ManifestSha256 = VisualHash(visual) };
     }
     public static T Parse<T>(byte[] bytes, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
+        => Parse((ReadOnlyMemory<byte>)bytes, type);
+    public static T Parse<T>(ReadOnlyMemory<byte> bytes, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
     {
-        try { _ = Utf8.GetString(bytes); using var document = GameFormat.ParseStrict(bytes, MaximumBytes); return JsonSerializer.Deserialize(bytes, type) ?? throw new GameException("DEV_JSON_NULL"); }
+        try { _ = Utf8.GetCharCount(bytes.Span); using var document = GameFormat.ParseStrict(bytes, MaximumBytes); return JsonSerializer.Deserialize(bytes.Span, type) ?? throw new GameException("DEV_JSON_NULL"); }
         catch (JsonException) { throw new GameException("DEV_JSON_SCHEMA"); }
         catch (DecoderFallbackException) { throw new GameException("DEV_JSON_UTF8"); }
     }

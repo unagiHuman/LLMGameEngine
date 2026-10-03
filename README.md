@@ -11,6 +11,8 @@ P6 W65〜W76では、Graph・opaque PBR・shadow・CPU skin・実instancing、As
 通常再生は[軽量プレビュー](spec/development-preview.md)でGameStateとColorを転送し、GPU readbackもColorだけを取得する。返信のblock読み取り、画像のバイナリ転送、描画準備のstatic cacheを使い、完全Snapshot/診断情報は操作時に取得する。履歴増加後の完全返信は重複canonicalだけを省いて4MiBのwire上限を維持する。Windowsの短い記録入力では約59〜63 WM_PAINT/秒、5秒warmup＋55秒の継続観測では約64 TPS・約58〜59 WM_PAINT/秒。長時間60回/秒の目標は未達、物理モニターPresent性能とさらに長いセッションは未検証。[主要経路・GC/メモリ・条件](plans/p6-development-progress.md)を参照。日常確認は`eng/verify-preview-performance.ps1 -Gpu -SdkV2`。
 
 録画入力のprivate Tape hashを再利用し、通常previewは軽量候補とTick履歴だけを蓄積して、完全Snapshotをstrict操作時に組み立てる。両Runtime/SDK v2 CoreCLRの主要経路を確認し、55秒のゲーム側累積allocationは前回比約75〜76%減。表示は約59.4〜59.7 WM_PAINT/秒で60目標は未達。[結果・GC負荷・残課題](plans/p6-development-progress.md)を参照。今回の確認は`eng/verify-preview-state.ps1 -Gpu -SdkV2`。
+Consoleのメタデータ出力とprivate画像バッファの再利用も追加した。両Runtime/SDK v2 CoreCLRの主要経路を確認し、55秒のConsole累積allocationは前回比約85%減、Runner約59〜60%減。平均61.9〜62.7 WM_PAINT/秒、全5秒窓60以上はSample CoreCLRだけで、NativeAOT/SDKの安定60回/秒・物理Presentは未認証。[結果・条件](plans/p6-development-progress.md)を参照。日常確認は`eng/verify-preview-buffers.ps1 -Gpu -SdkV2`。
+
 ## 参照入口
 
 - [計画書](plans/README.md)

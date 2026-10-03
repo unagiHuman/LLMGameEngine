@@ -26,6 +26,7 @@ internal sealed class DevelopmentGameViewHost : IDisposable
     private Action? pendingCompleted, diagnosticRequested;
     private DevReply? accepted;
     private DevPreviewReply? preview;
+    private DevPreviewReply? exportedPreview;
     private byte[]? displayedBgra;
     private bool playing, disposed;
     private bool pauseRequested;
@@ -42,7 +43,23 @@ internal sealed class DevelopmentGameViewHost : IDisposable
     internal double RealtimeSeconds => realtime.Elapsed.TotalSeconds;
     internal long RealtimeTicks => accepted is null ? 0 : CurrentGameState.Tick - realtimeStartTick;
     internal GameState CurrentGameState => CurrentView.Game;
-    internal DevPreviewReply? Preview => preview;
+    internal DevPreviewReply? Preview
+    {
+        get
+        {
+            if(preview is null)return null;
+            if(exportedPreview is not null)return exportedPreview;
+            DevPreviewFrame? owned=null;
+            if(preview.Frame is{} frame)
+            {
+                byte[]? rgba=null;
+                if(frame.ColorRgbaBase64=="")
+                {rgba=(displayedBgra??throw new GameException("DEV_UI_COLOR")).ToArray();for(int i=0;i<rgba.Length;i+=4)(rgba[i],rgba[i+2])=(rgba[i+2],rgba[i]);}
+                owned=frame with{ColorRgbaBytes=rgba,Passes=[..frame.Passes]};
+            }
+            return exportedPreview=preview with{Frame=owned,Timings=[..preview.Timings]};
+        }
+    }
     private DevPreviewState CurrentView => preview?.View ?? DevelopmentClient.ViewOf(Accepted);
     private DevelopmentController? nextController;
     private uint selected=1;
@@ -91,12 +108,14 @@ internal sealed class DevelopmentGameViewHost : IDisposable
     {await Controller.Client.Request(action,transaction,undoId,method,asset);}
     private void Publish()
     {
-        accepted=Controller.Client.Accepted;preview=Controller.Client.Preview;
+        accepted=Controller.Client.Accepted;var nextPreview=Controller.Client.PreviewMetadata;
+        if(!ReferenceEquals(preview,nextPreview))exportedPreview=null;
+        preview=nextPreview;
         string? color=preview?.Frame?.ColorRgbaBase64??accepted.Frame?.ColorRgbaBase64;
-        byte[]? raw=preview?.Frame?.ColorRgbaBytes;
-        int bytes=raw?.Length??(color is null?0:checked((preview?.Frame?.Width??accepted.Frame!.Width)*(preview?.Frame?.Height??accepted.Frame!.Height)*4));
+        bool raw=preview?.Frame is{ColorRgbaBase64:""};
+        int bytes=color is null?0:checked((preview?.Frame?.Width??accepted.Frame!.Width)*(preview?.Frame?.Height??accepted.Frame!.Height)*4);
         if(bytes==0)displayedBgra=null;
-        else{if(displayedBgra?.Length!=bytes)displayedBgra=new byte[bytes];if(raw is not null)raw.CopyTo(displayedBgra,0);else if(!Convert.TryFromBase64String(color!,displayedBgra,out int written)||written!=bytes)throw new GameException("DEV_UI_COLOR");}
+        else{if(displayedBgra?.Length!=bytes)displayedBgra=new byte[bytes];if(raw)Controller.Client.CopyPreviewColorTo(preview!,displayedBgra);else if(!Convert.TryFromBase64String(color!,displayedBgra,out int written)||written!=bytes)throw new GameException("DEV_UI_COLOR");}
         if(displayedBgra is{} pixels)for(int i=0;i<pixels.Length;i+=4)(pixels[i],pixels[i+2])=(pixels[i+2],pixels[i]);
         UpdateInspector();NativeWindow.Invalidate(window,0,0);
     }
