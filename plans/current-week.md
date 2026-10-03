@@ -33,6 +33,8 @@
 
 ## 次に進める作業
 
+2026-10-03の追加依頼「1-3の順に実装」で、可変解像度/Graph接続→HDR/Bloom/色調整/FXAA→実学習済みFSRCNN-small x2の順にWindowsへ追加。両Runtime各132検査と実GPU主要経路、各9 Rendererのlive0を確認した。[起動・結果・範囲](render-pipeline-progress.md)を参照。Neural短時間GPU p95約2.9〜3.8msだが今回の画質はbilinearが上で選択式。公開API/CLIで利用でき、既存Console/Reloadへの新pipeline統合と他Target/P7全受入は後続。原計画全工程完了とはしない。
+
 追加の「1と2」は実装済み・主要経路確認済み。旧Diagnostics返信はprivate Telemetryから直接UTF-8出力し、Console要求JSON+LFは非同期送信完了までprivate領域を保持して再利用する。両Runtimeの診断CPU各32と要求writer各78、Sample両Runtime/SDK v2 CoreCLRの短い実GPU各29に成功。限定encoding確保は返信64回338,432→0、要求128回32,768→0bytesで、全engineのGCや60表示の達成とは区別する。確認は`eng/verify-request-buffers.ps1`（実GPU/SDKは`-Gpu -SdkV2`）と`eng/verify-log-output.ps1`。[結果・条件](log-output-progress.md)を参照。長時間・W20負荷・旧Diagnostics実GPU返信・正式保存点は再実行していない。
 
 最新のログ改善3点は実装済み・主要経路確認済み。Previewの要求/返信/観測は接続ごと3本へまとめ、64KiBと追記中250ms、strict/拒否/失敗/終了境界でFlushする。typed Telemetryは座標を内部Int64のまま記録し、旧Runnerは全観測Stateの差分commitを返信前に保存する。両RuntimeのCPU・実Kill復旧、Sample両Runtime/SDK v2 CoreCLR実GPU各29・継続各10を確認。CoreCLR総合log負荷12.3928%で5%未達、3経路の表示平均61.38〜61.82 WM_PAINT/秒で全5秒窓60は未達。元の予算とlossless/完全Snapshot契約は維持する。[結果・未達・日常確認](log-output-progress.md)を参照。全旧回帰/fresh clone/CI/正式保存点・物理Present/他Targetは追加していない。
@@ -49,9 +51,9 @@
 
 追加依頼「新ゲームの開発Console・Reload統合も次の段階でやってね」に従い、Gravity GateとSDK v2生成ゲームへ別Runner開発Console、Data/Undo、Asset/Shader更新、CoreCLR method更新、再ビルド/全State復元を接続した。Source `03c3186` のfresh clone両Runtime・実GPU4ケースと[同Source CPU CI 36928867563](https://github.com/unagiHuman/LLMGameEngine/actions/runs/36928867563)で主要経路確認済み。[追加統合の進捗・起動](p6-development-progress.md)を参照。現在の確認範囲で重大な機能不具合は検出していない。初回Data p95 219.3158msの未達と今回CoreCLR197.6913msの余裕不足は改善Backlogとして保持する。
 
-2026-10-02のユーザー合意により、追加の全保存物監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回しとする。通常は変更範囲の主要経路を確認して次の実装へ進み、性能超過だけで全開発を停止しない。既存のP6正式保存点と今回の主要経路確認を区別する。計画順の次はW77のML効果・モデル契約選定。P7のモデル/重み/実推論はまだ実装・検証していない。
+2026-10-02のユーザー合意により、追加の全保存物監査・stable copy・CI bundle結合・残る旧whole回帰・統合freeze/ZIPは後回しとする。通常は変更範囲の主要経路を確認して次の実装へ進み、性能超過だけで全開発を停止しない。既存のP6正式保存点と追加の主要経路確認を区別する。その時点ではP7未着手だったが、2026-10-03に上記の限定モデル/Windows実推論を追加した。P7全Target正式受入は未達。
 
-今回の範囲はユーザーが指定したP6 W65〜W76のWindows先行分。[P6進捗](p6-progress.md)へ週別実装・実行・制限を記録する。W29〜W64、P7 MLは今回の依頼から着手済みと扱わない。人間の可視操作/可聴性、実controller/touch、他GPU・Metal/Mobile/XR、一般Physicsとgame独自State schema拡張は後続。旧残務のG2実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layout、Course/Consoleへの一般Reload統合、watcher/OS native callbackも残す。旧1軸proxy・kinematic Course・限定Reload Host・新1sphere Physicsを区別し、各run内のactual Build/State/raw/hashとcross-host同一性の範囲を分ける。全Target G0/G5/G6/G7は未認証。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動も後続。
+P6保存点の範囲はユーザーが指定したW65〜W76のWindows先行分。[P6進捗](p6-progress.md)へ週別実装・実行・制限を記録する。その保存点はW29〜W64/P7 MLを認証しない。2026-10-03の追加指示による限定Windows Neuralは別の[進捗](render-pipeline-progress.md)を参照。人間の可視操作/可聴性、実controller/touch、他GPU・Metal/Mobile/XR、一般Physicsとgame独自State schema拡張は後続。旧残務のG2実LLM/token/人間/first-cause測定、log負荷≤5%、partial semantic binding、一般ECS Snapshot/layout、Course/Consoleへの一般Reload統合、watcher/OS native callbackも残す。旧1軸proxy・kinematic Course・限定Reload Host・新1sphere Physicsを区別し、各run内のactual Build/State/raw/hashとcross-host同一性の範囲を分ける。全Target G0/G5/G6/G7は未認証。既存Shader資産の移行は提供後に検証する。最低OS/GPU条件・各端末の起動も後続。
 型番・OS・署名環境の回答が揃うまで、未確認のTargetを成功・非対応と断定しない。
 Quest 3/iPhone/Androidに加え、MacとApple署名環境はユーザー確認済み。GitHub保存先は決定済み。最後のADB棚卸しでは接続0台。
 他CPUでも同じfixtureとCLIを使い、`eng/compare-numeric.ps1`でrawを照合できる経路を維持する。未実行Targetを認証済みとして扱わない。

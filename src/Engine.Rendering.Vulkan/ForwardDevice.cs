@@ -38,6 +38,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.GetPhysicalDeviceFormatProperties(candidate, Format.R8G8B8A8Unorm, out FormatProperties format);
             var requiredFormat = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit;
             if ((format.OptimalTilingFeatures & requiredFormat) != requiredFormat) continue;
+            if(_pipelineSettings is not null){_vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var hdr);if((hdr.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit))!=(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit)||properties.Limits.MaxStorageBufferRange<64*1024*1024||properties.Limits.MaxComputeWorkGroupInvocations<64)continue;}
             _vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32Uint,out var idProperties);
             if((idProperties.OptimalTilingFeatures&requiredFormat)!=requiredFormat||properties.Limits.MaxColorAttachments<2)continue;
             if (properties.Limits.MaxPushConstantsSize < 80) continue;
@@ -57,7 +58,7 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.GetPhysicalDeviceQueueFamilyProperties(candidate, ref familiesCount, pointer);
             for (uint family = 0; family < familiesCount; family++)
             {
-                if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0) continue;
+                if (families[family].QueueCount == 0 || (families[family].QueueFlags & QueueFlags.GraphicsBit) == 0||_pipelineSettings is not null&&(families[family].QueueFlags&QueueFlags.ComputeBit)==0) continue;
                 int rank = properties.DeviceType == PhysicalDeviceType.DiscreteGpu ? 2 : 1;
                 if (rank > selectedRank)
                 {

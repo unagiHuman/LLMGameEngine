@@ -2,6 +2,11 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'capture'){
+    $taskRenderArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'render.ps1') @taskRenderArguments
+    exit $LASTEXITCODE
+}
 $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $taskProducts = Join-Path $taskRoot '.cache/engine-cli'
 $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'

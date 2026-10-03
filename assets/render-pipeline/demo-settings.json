@@ -1,0 +1,13 @@
+{
+  "renderWidth": 128,
+  "renderHeight": 128,
+  "outputWidth": 256,
+  "outputHeight": 256,
+  "bloom": true,
+  "bloomThreshold": 1,
+  "bloomIntensity": 0.3,
+  "exposure": 1,
+  "contrast": 1,
+  "saturation": 1,
+  "fxaa": true
+}

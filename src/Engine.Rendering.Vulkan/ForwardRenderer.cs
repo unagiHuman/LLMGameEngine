@@ -26,6 +26,7 @@ public sealed class ForwardPreparedPreview
 public sealed unsafe partial class ForwardRenderer:IDisposable
 {
     public const uint Width=256,Height=256;
+    private readonly uint _renderWidth=Width,_renderHeight=Height;
     private readonly SystemVulkanContext _context;
     private readonly Vk _vk;
     private Instance _instance;private PhysicalDevice _physical;private Device _device;private Queue _queue;private Format _depthFormat;
@@ -59,21 +60,27 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";}
     private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public string Hash="";}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
-    public ForwardRenderer(ForwardShaderPaths paths)
+    public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
+    public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null)
     {
+        if((settings is null)!=(pipelinePaths is null))throw new RenderContractException("PIPELINE_ARGUMENTS");
+        settings?.Validate();_pipelineSettings=settings;_pipelinePaths=pipelinePaths;
+        if(model is not null&&(settings is null||pipelinePaths?.NeuralCompute is null||settings.RenderWidth>256||settings.RenderHeight>256||settings.OutputWidth!=settings.RenderWidth*2||settings.OutputHeight!=settings.RenderHeight*2))throw new RenderContractException("NEURAL_PIPELINE_SHAPE");_neuralModel=model;
+        if(settings is not null){_renderWidth=(uint)settings.RenderWidth;_renderHeight=(uint)settings.RenderHeight;}
         _vertex=SpirvAsset.Read(paths.Vertex,0);_fragment=SpirvAsset.Read(paths.Fragment,4);_shadow=SpirvAsset.Read(paths.ShadowVertex,0);_uiVertex=SpirvAsset.Read(paths.UiVertex,0);_uiFragment=SpirvAsset.Read(paths.UiFragment,4);
         ShaderLayoutJson=File.ReadAllText(paths.ReflectionJson);if(ShaderLayoutJson.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);
         _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
         try
         {
             CreateDevice();CreateCommands();CreateLayouts();
-            _color=Image(Width,Height,Format.R8G8B8A8Unorm,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
-            _ids=Image(Width,Height,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
-            _depth=Image(Width,Height,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
+            _color=Image(_renderWidth,_renderHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit);
+            _ids=Image(_renderWidth,_renderHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
+            _depth=Image(_renderWidth,_renderHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
             _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(Width*Height*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             CreatePasses();CreateShadow(512);CreateShadow(128);_forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);_shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);_uiPipeline=Pipeline(_uiVertex,_uiFragment,_forwardPass,_uiLayout,false,true);
             if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=8};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
+            if(settings is not null)CreateRenderPipeline();
         }
         catch{Dispose();throw;}
     }
@@ -135,6 +142,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
+            DestroyRenderPipeline();
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}
             if(_forwardFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_forwardFramebuffer,null);Destroyed();}

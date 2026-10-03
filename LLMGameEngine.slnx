@@ -23,6 +23,7 @@
   <Project Path="src/Engine.Reload.AssetProbe/Engine.Reload.AssetProbe.csproj" />
   <Project Path="src/Engine.Rendering/Engine.Rendering.csproj" />
   <Project Path="src/Engine.Rendering.ForwardProbe/Engine.Rendering.ForwardProbe.csproj" />
+  <Project Path="src/Engine.Rendering.PipelineProbe/Engine.Rendering.PipelineProbe.csproj" />
   <Project Path="src/Engine.Gameplay/Engine.Gameplay.csproj" />
   <Project Path="src/Engine.Gameplay.Development/Engine.Gameplay.Development.csproj" />
   <Project Path="src/Engine.Rendering.DevelopmentProbe/Engine.Rendering.DevelopmentProbe.csproj" />

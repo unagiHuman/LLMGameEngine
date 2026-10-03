@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "modelId": "fsrcnn-small-x2",
+  "scale": 2,
+  "tensorLayout": "NHWC",
+  "kernelLayout": "HWIO",
+  "padding": "SAME-zero",
+  "inputColorSpace": "sRGB-encoded SDR",
+  "inputLuma": [
+    0.299,
+    0.587,
+    0.114
+  ],
+  "outputAdapter": "learned-Y plus bilinear RGB-minus-Y; clamp0..1 alpha1",
+  "weights": {
+    "file": "weights.f32",
+    "dtype": "float32",
+    "byteOrder": "little",
+    "floats": 1622,
+    "bytes": 6488,
+    "sha256": "1da689a636a969ad095c6c467a0b45f3a629f938e2b95c908e0de3e59aec50e8"
+  },
+  "upstream": {
+    "repository": "https://github.com/Saafke/FSRCNN_Tensorflow",
+    "commit": "6a4812c4ef1c4f5947d79beafa32a05a6eb4a94d",
+    "file": "original.pb",
+    "sha256": "429e4793d049c1ae16ddbbc322fd11c3c08831c0c20137390b4d098976a2b0d9",
+    "bytes": 9595,
+    "frozenGraphNodes": 56,
+    "inputNode": "IteratorGetNext",
+    "outputNode": "NHWC_output",
+    "sourceFile": "upstream-fsrcnn.py.txt",
+    "sourceSha256": "a1c22221ca47e7a6a48a9fddc9d9bb31170f5d155f6189f117f565e5e035caff"
+  },
+  "license": {
+    "id": "Apache-2.0",
+    "file": "LICENSE",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "attribution": "FSRCNN TensorFlow implementation and trained model by Saafke, from the pinned upstream repository."
+  },
+  "conversion": {
+    "tool": "eng/compile-neural-model.py",
+    "format": "engine-fsrcnn-small-v1",
+    "operations": [
+      "Abs",
+      "Add",
+      "BiasAdd",
+      "Const",
+      "Conv2D",
+      "DepthToSpace",
+      "Mul",
+      "Placeholder",
+      "Relu",
+      "Sub",
+      "Transpose"
+    ],
+    "note": "Frozen constants copied to little-endian float32 HWIO. Original GraphDef/license preserved. RGB adapter uses bilinear chroma differences instead of upstream bicubic YCrCb. No TensorFlow code is executed."
+  },
+  "layers": [
+    {
+      "index": 0,
+      "name": "conv1",
+      "kernelSize": 5,
+      "inputChannels": 1,
+      "outputChannels": 32,
+      "weightOffset": 0,
+      "biasOffset": 800,
+      "alphaOffset": 832
+    },
+    {
+      "index": 1,
+      "name": "conv2",
+      "kernelSize": 1,
+      "inputChannels": 32,
+      "outputChannels": 5,
+      "weightOffset": 864,
+      "biasOffset": 1024,
+      "alphaOffset": 1029
+    },
+    {
+      "index": 2,
+      "name": "conv3",
+      "kernelSize": 3,
+      "inputChannels": 5,
+      "outputChannels": 5,
+      "weightOffset": 1034,
+      "biasOffset": 1259,
+      "alphaOffset": 1264
+    },
+    {
+      "index": 3,
+      "name": "conv4",
+      "kernelSize": 1,
+      "inputChannels": 5,
+      "outputChannels": 32,
+      "weightOffset": 1269,
+      "biasOffset": 1429,
+      "alphaOffset": 1461
+    },
+    {
+      "index": 4,
+      "name": "conv5",
+      "kernelSize": 1,
+      "inputChannels": 32,
+      "outputChannels": 4,
+      "weightOffset": 1493,
+      "biasOffset": -1,
+      "alphaOffset": -1
+    }
+  ],
+  "outputBiasOffset": 1621
+}

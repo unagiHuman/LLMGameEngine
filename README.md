@@ -19,8 +19,11 @@ Consoleのメタデータ出力とprivate画像バッファの再利用も追加
 
 ## 参照入口
 
+可変解像度・HDR・Bloom・色調整・FXAA・実学習済みFSRCNN x2のopt-in描画API/CLIも追加した。Windows両Runtimeで各132検査と実GPU主要経路に成功。Neuralは今回の画像で通常拡大より画質/時間が不利なため選択式。既存Consoleの既定描画へはまだ接続していない。[起動・結果・制限](plans/render-pipeline-progress.md)を参照。
+
 - [計画書](plans/README.md)
 - [現在の週・次の作業](plans/current-week.md)
+- [描画パイプライン・Neuralの起動と進捗](plans/render-pipeline-progress.md)
 - [Day 1の結果と残課題](plans/day1-report.md)
 - [W1の追加作業](plans/w1-progress.md)
 - [W2の数値試作と検証](plans/w2-progress.md)

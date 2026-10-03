@@ -37,6 +37,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     public ForwardFrameCapture Capture(ForwardFrameInput input)
     {
+        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
         var recorded=RecordFrame(input,false);byte[] raw=Readback(_readback.Bytes);int pixels=checked((int)(Width*Height));byte[] color=raw.AsSpan(0,pixels*4).ToArray();float[] depth=Depth(raw.AsSpan(pixels*4,pixels*(int)DepthBytes));uint[] ids=new uint[pixels];int idOffset=pixels*(4+(int)DepthBytes);for(int i=0;i<pixels;i++)ids[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));float[] shadowDepth=Depth(raw.AsSpan(pixels*(8+(int)DepthBytes),(int)(recorded.ShadowSize*recorded.ShadowSize*DepthBytes)));
         if(depth.Any(value=>!float.IsFinite(value)||value is <0 or >1)||shadowDepth.Any(value=>!float.IsFinite(value)||value is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");
         var passTimings=PassTimings(recorded,out var timestampRecords);
@@ -52,6 +53,7 @@ public sealed unsafe partial class ForwardRenderer
     private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false)
     {
         Own();
+        if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
         if(!preparedAssets)
         {
             ForwardFrameValidation.Validate(input);
@@ -101,7 +103,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
     }
-    private void Viewport(uint size){var viewport=new Viewport(0,0,size,size,0,1);var scissor=new Rect2D(new(0,0),new(size,size));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
+    private void Viewport(uint size)=>Viewport(size,size);
+    private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
     private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances)
     {
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(target.Image.Width,target.Image.Height)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(target.Image.Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
@@ -110,7 +113,7 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
         ClearValue* clears=stackalloc ClearValue[3];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[2]=new(){DepthStencil=new(1,0)};
-        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(Width,Height)),ClearValueCount=3,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight)),ClearValueCount=3,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         for(int i=0;i<_prepared.VisibleCount;)
         {
             int count=1;if(input.Instanced)while(i+count<_prepared.VisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
