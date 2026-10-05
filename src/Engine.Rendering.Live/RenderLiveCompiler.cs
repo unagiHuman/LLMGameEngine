@@ -1,0 +1,233 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Engine.Rendering.Live;
+
+/// <summary>Resident CoreCLR authoring compiler. It caches references, syntax trees and emitted bytes, never the accepted module.</summary>
+public sealed class RenderLiveCompiler : IDisposable
+{
+    public const int MaximumSourceFiles = 16;
+    public const int MaximumSourceBytes = 1024 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp14);
+    private const string ImplicitUsings = "global using System;\nglobal using System.Collections.Generic;\nglobal using System.IO;\nglobal using System.Linq;\nglobal using System.Net.Http;\nglobal using System.Threading;\nglobal using System.Threading.Tasks;\n";
+    private readonly object gate = new();
+    private readonly string[] sourcePaths;
+    private readonly string typeName;
+    private readonly Dictionary<string, SourceState> sources = new(StringComparer.OrdinalIgnoreCase);
+    private MetadataReference[] references;
+    private CSharpCompilation? compilation;
+    private Emission? emission;
+    private bool disposed;
+    private int parseCount, emitCount;
+
+    public int ParseCount { get { lock (gate) return parseCount; } }
+    public int EmitCount { get { lock (gate) return emitCount; } }
+
+    private sealed record SourceState(byte[] Bytes, SyntaxTree Tree);
+    private sealed record SourceInput(string Path, byte[] Bytes, string Text);
+    private sealed record Emission(string SourceSha256, bool Succeeded, byte[] Image, byte[] Symbols,
+        RenderLiveDiagnostic[] Diagnostics);
+
+    public RenderLiveCompiler(string[] sourcePaths, string fullyQualifiedTypeName)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+            throw new NotSupportedException("LIVE_DYNAMIC_CODE_UNSUPPORTED: CoreCLR dynamic code is required.");
+        ArgumentNullException.ThrowIfNull(sourcePaths);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
+        if (sourcePaths.Length is < 1 or > MaximumSourceFiles)
+            throw new ArgumentException("LIVE_SOURCE_COUNT: Supply between 1 and 16 C# source files.", nameof(sourcePaths));
+        this.sourcePaths = sourcePaths.Select(path =>
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            return Path.GetFullPath(path);
+        }).Order(StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal).ToArray();
+        if (this.sourcePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != this.sourcePaths.Length)
+            throw new ArgumentException("LIVE_SOURCE_DUPLICATE: A source file can only be declared once.", nameof(sourcePaths));
+        typeName = fullyQualifiedTypeName;
+        references = ReferencePaths().Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+        var globals = CSharpSyntaxTree.ParseText(SourceText.From(ImplicitUsings, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, "<implicit-usings>");
+        compilation = CSharpCompilation.Create("EngineRenderLiveAuthoring", [globals], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug,
+                allowUnsafe: true, deterministic: true, nullableContextOptions: NullableContextOptions.Enable,
+                generalDiagnosticOption: ReportDiagnostic.Error));
+    }
+
+    /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
+    public RenderLiveCompilationResult Compile(string buildIdentity)
+    {
+        ArgumentNullException.ThrowIfNull(buildIdentity);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var clock = Stopwatch.StartNew(); string sourceSha256 = "";
+            try
+            {
+                var input = sourcePaths.Select(ReadSource).ToArray();
+                sourceSha256 = SourceHash(input);
+                bool reused = emission?.SourceSha256 == sourceSha256;
+                if (!reused)
+                {
+                    foreach (var file in input)
+                    {
+                        if (sources.TryGetValue(file.Path, out var prior) && prior.Bytes.AsSpan().SequenceEqual(file.Bytes)) continue;
+                        var tree = CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, file.Path);
+                        parseCount++;
+                        compilation = prior is null ? compilation!.AddSyntaxTrees(tree) : compilation!.ReplaceSyntaxTree(prior.Tree, tree);
+                        sources[file.Path] = new(file.Bytes, tree);
+                    }
+                    using var pe = new MemoryStream(); using var pdb = new MemoryStream();
+                    // Emit produces compiler diagnostics too. Do not perform another full GetDiagnostics/Emit pass.
+                    var emitted = compilation!.Emit(pe, pdb, options: new EmitOptions(
+                        debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: "EngineRenderLiveAuthoring.pdb"));
+                    emitCount++;
+                    emission = new(sourceSha256, emitted.Success, emitted.Success ? pe.ToArray() : [],
+                        emitted.Success ? pdb.ToArray() : [], emitted.Diagnostics.Select(ToDiagnostic).ToArray());
+                }
+                clock.Stop();
+                var current = emission!;
+                if (!current.Succeeded) return new(false, current.Diagnostics.ToArray(), clock.Elapsed.TotalMilliseconds, sourceSha256, null, reused);
+                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused);
+            }
+            catch (Exception error) when (Recoverable(error))
+            {
+                clock.Stop();
+                string code = error is SourceException source ? source.Code : "LIVE_COMPILER_FAILURE";
+                string? file = error is SourceException input ? input.SourcePath : null;
+                return new(false, [Failure(code, error.Message, file)], clock.Elapsed.TotalMilliseconds, sourceSha256, null, false);
+            }
+        }
+    }
+
+    /// <summary>Optionally save the last successful full emission, including one whose module constructor was rejected.</summary>
+    public void SaveLastEmission(string directory)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+            if (emission is not { Succeeded: true })
+                throw new InvalidOperationException("LIVE_EMISSION_UNAVAILABLE: No successful full emission is available.");
+            Directory.CreateDirectory(directory);
+            using (var stream = new FileStream(Path.Combine(directory, "module.dll"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.Write(emission.Image);
+            using (var stream = new FileStream(Path.Combine(directory, "module.pdb"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.Write(emission.Symbols);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private RenderLiveCompilationResult LoadCandidate(Emission product, string buildIdentity, double compileMilliseconds, bool reused)
+    {
+        var clock = Stopwatch.StartNew(); var context = new SharedAuthoringContext();
+        var weak = new WeakReference(context, trackResurrection: true);
+        try
+        {
+            using var pe = new MemoryStream(product.Image, writable: false);
+            using var pdb = new MemoryStream(product.Symbols, writable: false);
+            var assembly = context.LoadFromStream(pe, pdb);
+            var type = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
+            if (type is null) throw new ModuleException("LIVE_MODULE_TYPE", "Module type '" + typeName + "' was not found.");
+            if (!type.IsVisible || type.IsAbstract || type.ContainsGenericParameters || !typeof(IRenderLiveModule).IsAssignableFrom(type))
+                throw new ModuleException("LIVE_MODULE_CONTRACT", "The entry must be a public concrete IRenderLiveModule using the shared engine contract.");
+            var constructor = type.GetConstructor([typeof(string)]);
+            if (constructor is null) throw new ModuleException("LIVE_MODULE_CONSTRUCTOR", "The entry requires a public constructor(string identity).");
+            var instance = (IRenderLiveModule)constructor.Invoke([buildIdentity]);
+            var candidate = new RenderLiveCandidate(context, assembly, instance, product.Image, product.Symbols, product.SourceSha256);
+            clock.Stop();
+            return new(true, product.Diagnostics.ToArray(), compileMilliseconds, product.SourceSha256, candidate, reused, clock.Elapsed.TotalMilliseconds);
+        }
+        catch (Exception error) when (Recoverable(error))
+        {
+            context.Unload(); clock.Stop();
+            var cause = error is TargetInvocationException { InnerException: { } inner } ? inner : error;
+            string code = error is ModuleException module ? module.Code : error is TargetInvocationException ? "LIVE_MODULE_CONSTRUCTOR_FAILED" : "LIVE_MODULE_LOAD";
+            return new(false, [..product.Diagnostics, Failure(code, cause.GetType().Name + ": " + cause.Message)],
+                compileMilliseconds, product.SourceSha256, null, reused, clock.Elapsed.TotalMilliseconds, weak);
+        }
+    }
+
+    private static SourceInput ReadSource(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length > MaximumSourceBytes) throw new SourceException("LIVE_SOURCE_SIZE", path, "Each source file must be at most 1MiB.");
+            byte[] bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1) throw new SourceException("LIVE_SOURCE_CHANGED", path, "The source grew during its bounded read; retry the saved version.");
+            var textBytes = bytes.AsSpan();
+            if (textBytes.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) textBytes = textBytes[3..];
+            return new(path, bytes, Utf8.GetString(textBytes));
+        }
+        catch (DecoderFallbackException error) { throw new SourceException("LIVE_SOURCE_UTF8", path, "Source must be valid UTF-8: " + error.Message); }
+        catch (IOException error) when (error is not SourceException) { throw new SourceException("LIVE_SOURCE_READ", path, error.Message); }
+        catch (UnauthorizedAccessException error) { throw new SourceException("LIVE_SOURCE_READ", path, error.Message); }
+    }
+
+    private string SourceHash(SourceInput[] input)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Utf8.GetBytes("engine-render-live-v1\nCSharp14\nDebug\nNullableEnable\n" + typeName + "\n" + ImplicitUsings));
+        Span<byte> length = stackalloc byte[8];
+        foreach (var source in input)
+        {
+            var path = Utf8.GetBytes(source.Path.Replace('\\', '/'));
+            BinaryPrimitives.WriteInt64LittleEndian(length, path.Length); hash.AppendData(length); hash.AppendData(path);
+            BinaryPrimitives.WriteInt64LittleEndian(length, source.Bytes.Length); hash.AppendData(length); hash.AppendData(source.Bytes);
+        }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    private static IEnumerable<string> ReferencePaths()
+    {
+        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not string trusted)
+            throw new NotSupportedException("LIVE_RUNTIME_REFERENCES: CoreCLR runtime references are unavailable.");
+        var required = new[] { typeof(IRenderLiveModule).Assembly.Location, typeof(RenderAuthoringComposer).Assembly.Location,
+            typeof(RenderSceneFrame).Assembly.Location };
+        if (required.Any(string.IsNullOrEmpty)) throw new NotSupportedException("LIVE_REFERENCE_LOCATION: Shared engine assemblies must have file locations.");
+        return trusted.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Concat(required)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
+    }
+
+    private static RenderLiveDiagnostic ToDiagnostic(Diagnostic value)
+    {
+        var location = value.Location.IsInSource ? value.Location.GetLineSpan() : default;
+        return new(value.Id, value.Severity.ToString(), value.GetMessage(CultureInfo.InvariantCulture),
+            value.Location.IsInSource ? location.Path : null,
+            value.Location.IsInSource ? location.StartLinePosition.Line + 1 : 0,
+            value.Location.IsInSource ? location.StartLinePosition.Character + 1 : 0);
+    }
+    private static RenderLiveDiagnostic Failure(string code, string message, string? file = null) => new(code, "Error", message, file, 0, 0);
+    private static bool Recoverable(Exception error) => error is not (OutOfMemoryException or StackOverflowException or AccessViolationException);
+    private sealed class SourceException(string code, string path, string message) : IOException(message)
+    { public string Code { get; } = code; public string SourcePath { get; } = path; }
+    private sealed class ModuleException(string code, string message) : Exception(message)
+    { public string Code { get; } = code; }
+
+    private sealed class SharedAuthoringContext() : AssemblyLoadContext("render-live-" + Guid.NewGuid().ToString("N"), isCollectible: true)
+    {
+        // Load only the candidate image in this context. Contract, engine and framework dependencies are shared with the host.
+        protected override Assembly? Load(AssemblyName name) => Default.LoadFromAssemblyName(name);
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true; compilation = null; emission = null; sources.Clear(); references = [];
+        }
+    }
+}

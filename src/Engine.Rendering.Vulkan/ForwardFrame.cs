@@ -24,14 +24,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void EnsureMaterial(ForwardMaterial material)
     {
-        string hash=Convert.ToHexStringLower(SHA256.HashData(material.BaseColorSrgbRgba));if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash)return;
+        string hash=MaterialNativeHash(material);if(_materials.TryGetValue(material.Id,out var old)&&old.Hash==hash){UpdateMaterialProgramUniforms(old,material);return;}
         _preparedPreview=null;
-        var target=new MaterialTarget{Hash=hash};_materialCandidates.Add(target);target.Image=Image(1,1,Format.R8G8B8A8Unorm,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit);
-        NativeBuffer staging=Buffer(4,BufferUsageFlags.TransferSrcBit);Write(staging,material.BaseColorSrgbRgba);Begin();Transition(target.Image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit,0,AccessFlags.TransferWriteBit);
-        var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(1,1,1)};_vk.CmdCopyBufferToImage(_command,staging.Handle,target.Image.Handle,ImageLayout.TransferDstOptimal,1,in copy);Transition(target.Image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();Free(staging);
-        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[2];sizes[0]=new(DescriptorType.SampledImage,1);sizes[1]=new(DescriptorType.Sampler,1);var create=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=2,PPoolSizes=sizes};Check(_vk.CreateDescriptorPool(_device,in create,null,out target.Pool),"CreateMaterialPool");Created();
-        DescriptorSetLayout layout=_materialLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.Pool,DescriptorSetCount=1,PSetLayouts=&layout};Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Set),"AllocateMaterialSet");Created();
-        DescriptorImageInfo* images=stackalloc DescriptorImageInfo[2];images[0]=new(){ImageView=target.Image.View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};images[1]=new(){Sampler=_sampler};WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[2];writes[0]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=0,DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[0]};writes[1]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Set,DstBinding=1,DescriptorCount=1,DescriptorType=DescriptorType.Sampler,PImageInfo=&images[1]};_vk.UpdateDescriptorSets(_device,2,writes,0,null);
+        var target=CreateMaterialTarget(material);
         _materials[material.Id]=target;_materialCandidates.Remove(target);
         if(old is not null){FreeMaterialDescriptors(old);Free(old.Image);}
     }
@@ -50,7 +45,7 @@ public sealed unsafe partial class ForwardRenderer
         return new((int)Width,(int)Height,color,input.Binding,input.Profile,recorded.Graph,passTimings,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),LastReadbackObservation()!,"vulkan-gpu-color-attachment-readback","Forward color preview only. Shadow drawing/sampling, depth and object ID attachments are retained. Only RGBA8 color is copied into the existing buffer and mapped after the completed fence; diagnostic planes require a full capture.") {ExecutedBarriers=_executedBarriers.ToArray(),GpuTimestamps=timestampRecords};
     }
     private sealed record FrameRecording(CompiledRenderGraph Graph,double[] CpuRecordMilliseconds,uint ShadowSize,int DrawCalls,int InstanceDrawCalls);
-    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false)
+    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false,bool gpuOnly=false)
     {
         Own();
         if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED");
@@ -59,16 +54,17 @@ public sealed unsafe partial class ForwardRenderer
             ForwardFrameValidation.Validate(input);
             if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
         }
+        ValidateMaterialPrograms(input.Scene);
         Wait();if(!preparedAssets){foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);foreach(var material in input.Scene.Materials)EnsureMaterial(material);}
         // Every attachment is cleared after the previous completed fence. Its contents can be discarded from Undefined even when the preceding frame used the other readback mode.
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
-        WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);
-        var graph=colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};
+        WriteUniform(input,shadowSize);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
+        var graph=colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
         var cpu=new double[4];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();Begin();if(_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,8);
         for(int p=0;p<graph.Passes.Length;p++)
         {
-            string pass=graph.Passes[p].Id;var watch=Stopwatch.StartNew();if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
+            string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;var watch=Stopwatch.StartNew();if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
             foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))Apply(barrier,shadowTarget);
             switch(pass)
             {
@@ -78,7 +74,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             if(_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
         }
-        Submit();return new(graph,cpu,shadowSize,draws,instanceDraws);
+        ProfileMark("graph-command-record");Submit();ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();return new(graph,cpu,shadowSize,draws,instanceDraws);
     }
     private ForwardPassTiming[] PassTimings(FrameRecording recorded,out ForwardGpuTimestamp[] timestampRecords)
     {
@@ -93,7 +89,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         _instanceBytes.AsSpan(0,checked(instances.Count*160)).Clear();for(int i=0;i<instances.Count;i++)
         {
-            var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);Vector(data,16,new(normal.M11,normal.M12,normal.M13,0));Vector(data,20,new(normal.M21,normal.M22,normal.M23,0));Vector(data,24,new(normal.M31,normal.M32,normal.M33,0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,material.BaseColorLinear);Vector(data,32,new(material.Metallic,material.Roughness,0,0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
+            var instance=instances[i];Span<float> data=MemoryMarshal.Cast<byte,float>(_instanceBytes.AsSpan(i*160,160));Matrix(data,0,instance.World);Matrix4x4.Invert(instance.World,out var inverse);var normal=Matrix4x4.Transpose(inverse);Vector(data,16,new(normal.M11,normal.M12,normal.M13,0));Vector(data,20,new(normal.M21,normal.M22,normal.M23,0));Vector(data,24,new(normal.M31,normal.M32,normal.M33,0));var material=scene.Materials[instance.MaterialIndex];Vector(data,28,material.BaseColorLinear);Vector(data,32,new(material.Metallic,material.Roughness,material.BaseTexture?.Filter==TextureFilter.Linear?1:0,material.BaseTexture?.Address==TextureAddress.Repeat?1:0));BinaryPrimitives.WriteUInt32LittleEndian(_instanceBytes.AsSpan(i*160+144),instance.ObjectId);
         }
         Write(_instances,_instanceBytes.AsSpan(0,instances.Count*160));
     }
@@ -108,16 +104,18 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances)
     {
         var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=target.Framebuffer,RenderArea=new(new(0,0),new(target.Image.Width,target.Image.Height)),ClearValueCount=1,PClearValues=&clear};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(target.Image.Width);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_shadowPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
-        if(input.ShadowEnabled)for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow)Draw(input.Scene,instances[i],i,1);_vk.CmdEndRenderPass(_command);
+        _materialProgramsDrawnShadow.Clear();
+        if(input.ShadowEnabled)for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow){if(_materialProgramLibrary is not null){string id=input.Scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[id],target.Set,true);_materialProgramsDrawnShadow.Add(id);}Draw(input.Scene,instances[i],i,1);}_vk.CmdEndRenderPass(_command);
     }
     private void RecordForward(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint uiCount,ref int draws,ref int instanceDraws)
     {
-        ClearValue* clears=stackalloc ClearValue[3];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[2]=new(){DepthStencil=new(1,0)};
-        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight)),ClearValueCount=3,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
+        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight)),ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
+        _materialProgramsDrawnForward.Clear();
         for(int i=0;i<_prepared.VisibleCount;)
         {
             int count=1;if(input.Instanced)while(i+count<_prepared.VisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
-            DescriptorSet material=_materials[input.Scene.Materials[instances[i].MaterialIndex].Id].Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            var materialTarget=_materials[input.Scene.Materials[instances[i].MaterialIndex].Id];if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(input.Scene.Materials[instances[i].MaterialIndex].Id);}else{DescriptorSet material=materialTarget.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
         }
         if(uiCount>0){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_uiPipeline);VkBuffer buffer=_ui.Handle;ulong offset=0;_vk.CmdBindVertexBuffers(_command,0,1,in buffer,in offset);_vk.CmdDraw(_command,uiCount,1,0,0);draws++;}_vk.CmdEndRenderPass(_command);
     }
@@ -129,16 +127,31 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(barrier.ResourceId=="readback")
         {if(barrier.NextAccess=="host-read"){var memory=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,1,in memory,0,null,0,null);_executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)PipelineStageFlags.TransferBit,(uint)PipelineStageFlags.HostBit,(uint)AccessFlags.TransferWriteBit,(uint)AccessFlags.HostReadBit,"vkCmdPipelineBarrier-memory"));}else _executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"undefined-buffer-write-after-completed-fence: no prior access dependency"));return;}
-        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,"color"=>_color,"depth"=>_depth,"objectId"=>_ids,_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));
+        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,"color"=>_color,"depth"=>_depth,"objectId"=>_ids,"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image"));
     }
     private ForwardAssetNativeBinding[] NativeBindings(ForwardScene scene)
     {
-        var bindings=new List<ForwardAssetNativeBinding>();foreach(var asset in scene.Meshes){var mesh=_meshes[asset.Id];bindings.Add(new(asset.Id,"mesh",mesh.Hash,mesh.Vertices.Handle.Handle,mesh.Indices.Handle.Handle,0,0,mesh.Vertices.Bytes+mesh.Indices.Bytes));}foreach(var asset in scene.Materials){var material=_materials[asset.Id];bindings.Add(new(asset.Id,"texture",material.Hash,material.Image.Handle.Handle,material.Image.View.Handle,material.Pool.Handle,material.Set.Handle,4));}return bindings.ToArray();
+        var bindings=new List<ForwardAssetNativeBinding>();
+        foreach(var asset in scene.Meshes){var mesh=_meshes[asset.Id];bindings.Add(new(asset.Id,"mesh",mesh.Hash,mesh.Vertices.Handle.Handle,mesh.Indices.Handle.Handle,0,0,mesh.Vertices.Bytes+mesh.Indices.Bytes));}
+        foreach(var asset in scene.Materials)
+        {
+            var material=_materials[asset.Id];bindings.Add(new(asset.Id,"texture",material.Hash,material.Image.Handle.Handle,material.Image.View.Handle,material.Pool.Handle,material.Set.Handle,material.LogicalBytes));
+            if(material.ProgramUniform is{} uniform)bindings.Add(new(asset.Id,"material-program-uniform",material.ValueHash,uniform.Handle.Handle,uniform.Memory.Handle,material.ProgramPool.Handle,material.ProgramSet.Handle,uniform.Bytes));
+            if(material.ProgramLights is{} lights)bindings.Add(new(asset.Id,"material-program-lights",material.Binding!.Lighting!.ContentSha256,lights.Handle.Handle,lights.Memory.Handle,material.ProgramPool.Handle,material.ProgramSet.Handle,lights.Bytes));
+            foreach(var pair in material.ProgramImages)
+            {
+                string hash;ulong bytes;string kind;
+                if(material.Binding!.Cubes.TryGetValue(pair.Key,out var cube)){hash=cube.ContentSha256;bytes=(ulong)cube.LogicalBytes;kind="material-program-cube";}
+                else{var texture=material.Binding.Textures[pair.Key];hash=texture.ContentSha256;bytes=(ulong)texture.LogicalBytes;kind="material-program-texture";}
+                bindings.Add(new(asset.Id+":"+pair.Key,kind,hash,pair.Value.Handle.Handle,pair.Value.View.Handle,material.ProgramPool.Handle,material.ProgramSet.Handle,bytes));
+            }
+        }
+        return bindings.ToArray();
     }
     private void Transition(NativeImage image,ImageLayout before,ImageLayout after,PipelineStageFlags src,PipelineStageFlags dst,AccessFlags srcMask,AccessFlags dstMask)
-    {var barrier=new ImageMemoryBarrier{SType=StructureType.ImageMemoryBarrier,OldLayout=before,NewLayout=after,SrcAccessMask=srcMask,DstAccessMask=dstMask,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Image=image.Handle,SubresourceRange=new(image.Aspect,0,1,0,1)};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,0,null,1,in barrier);}
+    {var barrier=new ImageMemoryBarrier{SType=StructureType.ImageMemoryBarrier,OldLayout=before,NewLayout=after,SrcAccessMask=srcMask,DstAccessMask=dstMask,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Image=image.Handle,SubresourceRange=new(image.Aspect,0,image.MipLevels,0,image.Layers)};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,0,null,1,in barrier);}
     private static ImageLayout Layout(string value)=>value switch{"depth-attachment"=>ImageLayout.DepthStencilAttachmentOptimal,"depth-read-only"=>ImageLayout.DepthStencilReadOnlyOptimal,"shader-read-only"=>ImageLayout.ShaderReadOnlyOptimal,"color-attachment"=>ImageLayout.ColorAttachmentOptimal,"transfer-source"=>ImageLayout.TransferSrcOptimal,"transfer-destination"=>ImageLayout.TransferDstOptimal,_=>ImageLayout.Undefined};
-    private static PipelineStageFlags Stage(string value)=>value switch{"early-late-fragment-tests"=>PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,"color-output"=>PipelineStageFlags.ColorAttachmentOutputBit,"fragment"=>PipelineStageFlags.FragmentShaderBit,"transfer"=>PipelineStageFlags.TransferBit,"host"=>PipelineStageFlags.HostBit,_=>PipelineStageFlags.TopOfPipeBit};
+    private static PipelineStageFlags Stage(string value)=>value switch{"early-late-fragment-tests"=>PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,"color-output"=>PipelineStageFlags.ColorAttachmentOutputBit,"fragment"=>PipelineStageFlags.FragmentShaderBit,"compute"=>PipelineStageFlags.ComputeShaderBit,"transfer"=>PipelineStageFlags.TransferBit,"host"=>PipelineStageFlags.HostBit,_=>PipelineStageFlags.TopOfPipeBit};
     private static AccessFlags Mask(string value)=>value switch{"depth-write"=>AccessFlags.DepthStencilAttachmentWriteBit,"color-write"=>AccessFlags.ColorAttachmentWriteBit,"shader-read"=>AccessFlags.ShaderReadBit,"transfer-read"=>AccessFlags.TransferReadBit,"transfer-write"=>AccessFlags.TransferWriteBit,"host-read"=>AccessFlags.HostReadBit,_=>0};
     private void RecordReadback(ShadowTarget shadow,bool colorOnly)
     {

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 4,
+  "id": "physics-walk-v2",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "PhysicsWalkEcsGame",
+  "serializer": "DEVHOST1/PWECDEV1",
+  "saveMigration": "version1-strict-no-layout-migration",
+  "sourceFiles": [
+    "PhysicsWalkScene.cs.template",
+    "PhysicsWalkGame.cs.template",
+    "PhysicsWalkPresentation.cs.template",
+    "NativeWalk.cs.template",
+    "PhysicsWalkWindow.cs.template",
+    "PhysicsWalkChecks.cs.template",
+    "Program.cs.template",
+    "PngCapture.cs.template",
+    "DevelopmentEcsGame.cs.template",
+    "DevelopmentCode.cs.template",
+    "DevelopmentProgram.cs.template",
+    "DevelopmentChecks.cs.template",
+    "PhysicsWalkLogic.cs.template"
+  ],
+  "contentFiles": [],
+  "publicProjects": [
+    "Engine.Contracts",
+    "Engine.Core",
+    "Engine.Physics",
+    "Engine.Physics.Session",
+    "Engine.Simulation",
+    "Engine.Rendering",
+    "Engine.Rendering.Vulkan",
+    "Engine.Development"
+  ],
+  "shaderFiles": [
+    "forward.vert.spv",
+    "forward.frag.spv",
+    "shadow.vert.spv",
+    "ui.vert.spv",
+    "ui.frag.spv",
+    "forward.frag.spv.reflection.json"
+  ]
+}

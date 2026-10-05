@@ -1,0 +1,181 @@
+using System.Numerics;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Engine.Rendering;
+
+public static partial class MaterialShaderAuthoring
+{
+    /// <summary>Opaque surface presets built through the same public multi-output API used by game-side authoring.</summary>
+    public static ShaderProgram SurfaceFragment(string preset="surface-default")
+    {
+        if(preset is not("surface-default" or "surface-glow" or "surface-invalid"))throw new RenderContractException("MATERIAL_PRESET");
+        var b=new ShaderGraphBuilder();
+        var color=b.Multiply(b.Input<ShaderFloat4>("sampled",ShaderSemantic.LinearColor),b.Uniform<ShaderFloat4>("factor",ShaderSemantic.LinearColor));
+        var metallic=b.Uniform<ShaderFloat>("metallic");var roughness=b.Uniform<ShaderFloat>("roughness");
+        var emission=b.Constant(Vector3.Zero,ShaderSemantic.LinearColor);var normal=b.Input<ShaderFloat3>("worldNormal",ShaderSemantic.WorldNormal);
+        if(preset=="surface-glow")
+        {
+            metallic=b.Saturate(b.Add(metallic,b.Constant(.25f)));
+            roughness=b.Max(b.Multiply(roughness,b.Constant(.5f)),b.Constant(.1f));
+            emission=b.Scale(b.Rgb(color),b.Constant(1.5f));
+        }
+        if(preset=="surface-invalid")metallic=b.Saturate(b.Divide(metallic,b.Constant(0f)));
+        return b.BuildSurface("engineSurfaceMaterial",new ShaderMaterialSurface(color,metallic,roughness,emission,normal));
+    }
+
+    private static void ValidateSurface(ShaderProgram fragment,ShaderProgram vertex)
+    {
+        if(vertex.Resources.Length!=0||TextureResources(fragment).Length>MaterialProgramBinding.MaximumTextures||ShadowResources(fragment).Length>RenderDirectionalShadow.MaximumMaps||fragment.Resources.Any(r=>r.Kind!="sceneLights"&&!RenderShadowSampling.IsShadow(r.Kind)&&(r.Kind is not("texture2D" or "textureCube")||r.Type!=ShaderValueType.Float4||r.Semantic is not(ShaderSemantic.LinearColor or ShaderSemantic.None))))throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
+        if(UserUniforms(fragment).Length>MaterialProgramBinding.MaximumUniforms)throw new RenderContractException("MATERIAL_UNIFORM_CAPACITY");
+        if(fragment.Stage!=ShaderStage.Fragment||fragment.SurfaceOutputs is null||fragment.OutputSemantic!=ShaderSemantic.LinearColor||
+            vertex.Stage!=ShaderStage.Vertex||vertex.EntryPoint!="engineVertex"||vertex.OutputSemantic!=ShaderSemantic.None||vertex.SurfaceOutputs is not null)
+            throw new RenderContractException("MATERIAL_SHADER_CONTRACT");
+        bool Reserved(string name)=>SurfaceReserved.Contains(name)||name.StartsWith("_engine",StringComparison.Ordinal);
+        if(Reserved(fragment.EntryPoint)||fragment.NativeFunctions.Any(f=>Reserved(f.Name)))throw new RenderContractException("MATERIAL_SHADER_RESERVED_SYMBOL");
+        foreach(var p in fragment.Parameters)
+        {
+            bool valid=p.Name switch
+            {
+                "sampled"=>p.Kind=="input"&&p.Type==ShaderValueType.Float4&&p.Semantic==ShaderSemantic.LinearColor,
+                "factor"=>p.Kind=="uniform"&&p.Type==ShaderValueType.Float4&&p.Semantic==ShaderSemantic.LinearColor,
+                "uv"=>p.Kind=="input"&&p.Type==ShaderValueType.Float2&&p.Semantic==ShaderSemantic.None,
+                "metallic" or "roughness"=>p.Kind=="uniform"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
+                "worldNormal"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
+                "worldPosition"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
+                "worldTangent" or "worldBitangent"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                "worldViewDirection"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                _=>p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
+            };
+            if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
+        }
+        foreach(var p in vertex.Parameters)if(p.Name!="position"||p.Kind!="input"||p.Type!=ShaderValueType.Float3||p.Semantic!=ShaderSemantic.None)throw new RenderContractException("MATERIAL_VERTEX_PARAMETER");
+    }
+    private static readonly HashSet<string> SurfaceReserved=new(StringComparer.Ordinal)
+    {
+        "FrameParameters","frame","shadowMap","shadowSampler","baseMap","baseSampler","VertexInput","VertexOutput","FragmentOutput",
+        "transformRows","normalizedOr","decodeSrgb","encodeSrgb","visibility","vertexMain","shadowMain","fragmentMain","fragmentHdrMain",
+        "engineVertex","engineMaterial","engineAddressTexel","engineSampleLevel","engineSampleMaterial",
+        "sampled","factor","uv","metallic","roughness","worldNormal","worldPosition","worldTangent","worldBitangent","geometricNormal",
+        "i","o","invalid","base","rough","n","v","l","h","nv","nl","nh","vh","alpha","a2","denom","d","k","g",
+        "f0","one","f","diffuse","specular","linear","mapped","local","world"
+    };
+
+    private static string SurfaceHelpers(bool radiance=false)
+    {
+        var text=new StringBuilder("""
+        static bool _engineSurfaceInvalid;
+        bool _engineSurfaceFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;}
+        bool _engineSurfaceFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}
+        bool _engineSurfaceFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}
+        bool _engineSurfaceFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}
+        """+"\n");
+        for(int components=1;components<=4;components++)
+        {
+            string type=components==1?"float":"float"+components;
+            string zero=components==1?"((asuint(b)&0x7fffffffu)==0)":"any((asuint(b)&0x7fffffffu)==0)";
+            text.AppendLine($"{type} _engineSurfaceDivide({type} a,{type} b){{if(!_engineSurfaceFinite(a)||!_engineSurfaceFinite(b)||{zero}){{_engineSurfaceInvalid=true;return {type}(0);}}{type} q=a/b;if(!_engineSurfaceFinite(q)){{_engineSurfaceInvalid=true;return {type}(0);}}return q;}}");
+        }
+        text.AppendLine("""
+        bool _engineSurfaceValid(_engineSurface s)
+        {
+            if(_engineSurfaceInvalid||!_engineSurfaceFinite(s.baseColor)||!_engineSurfaceFinite(s.metallic)||!_engineSurfaceFinite(s.roughness)||!_engineSurfaceFinite(s.emission)||!_engineSurfaceFinite(s.normal))return false;
+            if(s.baseColor.w!=1||any(s.baseColor.rgb<0)||s.metallic<0||s.metallic>1||s.roughness<0||s.roughness>1||any(s.emission<0))return false;
+            float normSquared=dot(s.normal,s.normal);return _engineSurfaceFinite(normSquared)&&normSquared>=1e-8;
+        }
+        """);
+        return radiance?text.ToString().Replace("float normSquared=dot(s.normal,s.normal);","if(!_engineSurfaceFinite(s.lightingRadiance)||any(s.lightingRadiance<0))return false;float normSquared=dot(s.normal,s.normal);",StringComparison.Ordinal):text.ToString();
+    }
+    private const string SurfaceSampling="""
+        int2 engineAddressTexel(int2 p,int2 size,bool repeat)
+        { return repeat ? int2(p.x<0?p.x+size.x:(p.x>=size.x?p.x-size.x:p.x),p.y<0?p.y+size.y:(p.y>=size.y?p.y-size.y:p.y)) : clamp(p,int2(0),size-1); }
+        float4 engineSampleLevel(float2 uv,int level,bool linear,bool repeat)
+        {
+            uint w,h,count;baseMap.GetDimensions(level,w,h,count);int2 size=int2(w,h);
+            uv=repeat?frac(uv):saturate(uv);
+            if(!linear)return baseMap.Load(int3(engineAddressTexel(int2(floor(uv*float2(size))),size,repeat),level));
+            float2 p=uv*float2(size)-.5;int2 low=int2(floor(p));float2 f=frac(p);
+            float4 a=baseMap.Load(int3(engineAddressTexel(low,size,repeat),level));
+            float4 b=baseMap.Load(int3(engineAddressTexel(low+int2(1,0),size,repeat),level));
+            float4 c=baseMap.Load(int3(engineAddressTexel(low+int2(0,1),size,repeat),level));
+            float4 d=baseMap.Load(int3(engineAddressTexel(low+int2(1,1),size,repeat),level));
+            return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
+        }
+        float4 engineSampleMaterial(float2 uv,float filter,float address)
+        {
+            uint w,h,count;baseMap.GetDimensions(0,w,h,count);
+            float2 dx=ddx(uv*float2(w,h)),dy=ddy(uv*float2(w,h));
+            float lod=clamp(log2(max(max(length(dx),length(dy)),1e-20)),0,float(count-1));
+            bool linear=filter>0,repeat=address>0;
+            if(!linear)return engineSampleLevel(uv,int(floor(lod+.5)),false,repeat);
+            int low=int(floor(lod));return lerp(engineSampleLevel(uv,low,true,repeat),engineSampleLevel(uv,min(low+1,int(count-1)),true,repeat),frac(lod));
+        }
+        """;
+
+    private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource)
+    {
+        ValidateSurface(fragment,vertex);
+        var fs=ShaderCompiler.Generate(fragment,bindingAbi:AbiFor(fragment));var vs=ShaderCompiler.Generate(vertex,bindingAbi:AbiFor(fragment));
+        if(!fs.Success||!vs.Success)throw new RenderContractException("MATERIAL_SHADER_GENERATION");
+        string Scope(string source,ShaderProgram program,string prefix)
+        {
+            source=source.Replace("_engineEncodeSrgb","_engine"+prefix+"EncodeSrgb");
+            foreach(var function in program.NativeFunctions)source=Regex.Replace(source,"\\b"+Regex.Escape(function.Name)+"\\b","_engine"+prefix+"Native_"+function.Name);
+            return source;
+        }
+        string Once(string source,string original,string replacement)
+        {
+            if(source.Split(original).Length!=2)throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+            return source.Replace(original,replacement);
+        }
+        string args=string.Join(",",fragment.Parameters.Select(p=>p.Name switch
+        {
+            "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
+            "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
+            "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
+            "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
+            _=>BoundArgument(fragment,p)
+        }));
+        const string invalid="FragmentOutput invalid;invalid.color=asfloat(uint4(0x7fc00000u));invalid.objectId=i.objectId;return invalid;";
+        const string prefix="float3 base=decodeSrgb(baseMap.Sample(baseSampler,i.uv).rgb)*i.color.rgb;float metallic=i.material.x,rough=max(i.material.y,.045);float3 n=normalizedOr(i.normal,float3(0,0,1)),v=";
+        bool tangents=fragment.Parameters.Any(p=>p.Name is "worldTangent" or "worldBitangent");
+        string authored="_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+(tangents?TangentBasis:"")+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if(!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n=_engineAuthoredSurface.normal*rsqrt(dot(_engineAuthoredSurface.normal,_engineAuthoredSurface.normal)),v=";
+        string Body(string source,bool hdr)
+        {
+            source=Once(source,prefix,authored);
+            source=Once(source,"+base*frame.lightColorAmbient.w)*frame.eyeExposure.w;","+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
+            if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
+            string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
+            return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+tail);
+        }
+        const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
+        string forward=fixedForwardSource.Replace("\r\n","\n");
+        // These are per-instance bindings. Smooth interpolation can change an exact opaque alpha of one.
+        forward=Once(forward,"[[vk::location(3)]] float4 color:COLOR0;","[[vk::location(3)]] nointerpolation float4 color:COLOR0;");
+        forward=Once(forward,"[[vk::location(4)]] float4 material:TEXCOORD3;","[[vk::location(4)]] nointerpolation float4 material:TEXCOORD3;");
+        if(forward.Split(vertexExpression).Length!=3)throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+        string vertexArgs=string.Join(",",vertex.Parameters.Select(_=>"i.position"));
+        forward=forward.Replace(vertexExpression,"float4 local=engineVertex("+vertexArgs+");float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
+        forward=Body(forward,false);
+        const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
+        forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")+insertion);
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null)+forward;
+        if(fixedHdrSource is not null)
+        {
+            string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
+            result+=Body(hdr,true);
+        }
+        return result;
+    }
+    private const string TangentBasis="""
+        float3 _engineDx=ddx(i.world),_engineDy=ddy(i.world);float2 _engineUvDx=ddx(i.uv),_engineUvDy=ddy(i.uv);
+        float _engineDet=_engineUvDx.x*_engineUvDy.y-_engineUvDx.y*_engineUvDy.x;
+        float3 _engineRawT=_engineSurfaceDivide(_engineDx*_engineUvDy.y-_engineDy*_engineUvDx.y,float3(_engineDet));
+        float3 _engineRawB=_engineSurfaceDivide(_engineDy*_engineUvDx.x-_engineDx*_engineUvDy.x,float3(_engineDet));
+        float3 _engineProjectedT=_engineRawT-geometricNormal*dot(geometricNormal,_engineRawT);
+        float _engineTNorm=dot(_engineProjectedT,_engineProjectedT),_engineHand=dot(cross(geometricNormal,_engineProjectedT),_engineRawB);
+        if(!_engineSurfaceFinite(_engineTNorm)||!_engineSurfaceFinite(_engineHand)||_engineTNorm<1e-12||abs(_engineHand)<1e-12)_engineSurfaceInvalid=true;
+        float3 _engineTangent=_engineProjectedT*rsqrt(max(_engineTNorm,1e-12));
+        float3 _engineBitangent=cross(geometricNormal,_engineTangent)*sign(_engineHand);
+        """;
+}

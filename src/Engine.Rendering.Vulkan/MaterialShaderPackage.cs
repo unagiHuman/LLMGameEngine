@@ -1,0 +1,85 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed record MaterialShaderProduct(string Name,string Entry,string Stage,string BinarySha256,string ReflectionSha256);
+public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha256,string BindingAbi,string FragmentIrSha256,string VertexIrSha256,string SourceSha256,MaterialShaderProduct[] Products,string CacheKey)
+{[JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? SurfaceSourceSha256 {get;init;}}
+
+/// <summary>Validated owned graphics products. Cooked developer shaders are not a hostile-code GPU sandbox.</summary>
+public sealed class MaterialShaderPackage
+{
+    public const string FixedHdrSha256="7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a";
+    private readonly MaterialShaderManifest manifest;
+    private readonly Dictionary<string,SpirvAsset> assets;
+    private readonly Dictionary<string,byte[]> ownedFiles;
+    /// <summary>Independent owned files suitable for portable storage; editing the returned bytes cannot change this package.</summary>
+    public Dictionary<string,byte[]> ExportFiles()=>ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
+    public string PackagePath { get; }
+    public ShaderProgram Fragment { get; }
+    public ShaderProgram Vertex { get; }
+    public bool HasScreenData=>manifest.SchemaVersion==2;
+    public MaterialShaderManifest Manifest=>manifest with{Products=manifest.Products.ToArray()};
+    internal string Reflection { get; }
+    internal SpirvAsset Asset(string name)=>assets[name];
+    private MaterialShaderPackage(string path,MaterialShaderManifest m,ShaderProgram fragment,ShaderProgram vertex,Dictionary<string,SpirvAsset> binaries,string reflection,Dictionary<string,byte[]> files)
+    {PackagePath=path;manifest=m;Fragment=fragment;Vertex=vertex;assets=binaries;Reflection=reflection;ownedFiles=files;}
+    public static MaterialShaderPackage Load(string path)
+    {
+        try{return LoadCore(path,null);}
+        catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException){throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");}
+    }
+    internal static MaterialShaderPackage LoadFiles(IReadOnlyDictionary<string,byte[]> files)
+    {
+        try{return LoadCore("portable-material/package.json",files);}
+        catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException){throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");}
+    }
+    private static MaterialShaderPackage LoadCore(string path,IReadOnlyDictionary<string,byte[]>? files)
+    {
+        path=Path.GetFullPath(path);string folder=Path.GetDirectoryName(path)!;
+        var owned=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        byte[] ReadOwned(string file,int maximum=1048576)
+        {
+            string name=Path.GetFileName(file);byte[] value=files is null?Read(file,maximum):files.TryGetValue(name,out var supplied)?supplied.ToArray():throw new RenderContractException("MATERIAL_PACKAGE_FILE");
+            if(value.Length is <=0||value.Length>maximum)throw new RenderContractException("MATERIAL_PACKAGE_SIZE");owned.Add(name,value);return value;
+        }
+        var m=JsonSerializer.Deserialize(ReadOwned(path,65536),MaterialPackageJson.Default.MaterialShaderManifest)??throw new RenderContractException("MATERIAL_PACKAGE_SCHEMA");
+        if(m.SchemaVersion is not(1 or 2)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi)||m.Products is null||m.Products.Length!=(m.SchemaVersion==2?5:4)||m.SchemaVersion==1&&m.SurfaceSourceSha256 is not null||m.SchemaVersion==2&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+        byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json")),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json")),source=ReadOwned(Path.Combine(folder,"material.slang")),fixedSource=ReadOwned(Path.Combine(folder,"fixed-forward.slang")),hdrSource=ReadOwned(Path.Combine(folder,"fixed-hdr.slang"));
+        if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||PostShaderPackage.Hash(hdrSource)!=FixedHdrSha256||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+        var fragment=ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes));var vertex=ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
+        if(m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+        if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||MaterialShaderAuthoring.Wrap(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))!=Encoding.UTF8.GetString(source))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+        if(m.SchemaVersion==2)
+        {
+            byte[] surface=ReadOwned(Path.Combine(folder,"surface.slang"));
+            if(PostShaderPackage.Hash(surface)!=m.SurfaceSourceSha256||Encoding.UTF8.GetString(surface)!=MaterialShaderAuthoring.WrapScreenData(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource)))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");
+        }
+        var assets=new Dictionary<string,SpirvAsset>(StringComparer.Ordinal);string reflection="";
+        var expected=new[]{("vertex","vertexMain","vertex",0u),("fragment","fragmentMain","fragment",4u),("shadow","shadowMain","vertex",0u),("hdr","fragmentHdrMain","fragment",4u)};
+        if(m.SchemaVersion==2)expected=[..expected,("surface","fragmentSurfaceMain","fragment",4u)];
+        for(int i=0;i<expected.Length;i++)
+        {
+            var (name,entry,stage,execution)=expected[i];var product=m.Products[i];
+            if(product is null||product.Name!=name||product.Entry!=entry||product.Stage!=stage)throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
+            byte[] binary=ReadOwned(Path.Combine(folder,name+".spv")),layout=ReadOwned(Path.Combine(folder,name+".reflection.json"));
+            if(PostShaderPackage.Hash(binary)!=product.BinarySha256||PostShaderPackage.Hash(layout)!=product.ReflectionSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+            string layoutText=Encoding.UTF8.GetString(layout);MaterialShaderAuthoring.ValidateReflection(layoutText,fragment);
+            using var doc=JsonDocument.Parse(layout);var entries=doc.RootElement.GetProperty("entryPoints");
+            if(entries.GetArrayLength()!=1||entries[0].GetProperty("name").GetString()!=entry||entries[0].GetProperty("stage").GetString()!=stage)throw new RenderContractException("MATERIAL_PACKAGE_ENTRY");
+            assets.Add(name,SpirvAsset.Decode(binary,execution,path));if(name=="fragment")reflection=layoutText;
+        }
+        return new(path,m,fragment,vertex,assets,reflection,owned);
+    }
+    private static byte[] Read(string path,int maximum=1048576)
+    {var info=new FileInfo(path);if(!info.Exists||info.Length is <=0||info.Length>maximum)throw new RenderContractException("MATERIAL_PACKAGE_SIZE");var bytes=File.ReadAllBytes(path);if(bytes.Length is <=0||bytes.Length>maximum)throw new RenderContractException("MATERIAL_PACKAGE_SIZE");return bytes;}
+    public static string ComputeKey(MaterialShaderManifest m)=>PostShaderPackage.Hash(Encoding.UTF8.GetBytes(string.Join('\n',m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerSha256,m.BindingAbi,m.FragmentIrSha256,m.VertexIrSha256,m.SourceSha256,string.Join('\n',m.Products.Select(p=>p.Name+":"+p.Entry+":"+p.Stage+":"+p.BinarySha256+":"+p.ReflectionSha256)))+(m.SchemaVersion==2?"\n"+m.SurfaceSourceSha256:"")));
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(MaterialShaderManifest))]
+public partial class MaterialPackageJson:JsonSerializerContext;

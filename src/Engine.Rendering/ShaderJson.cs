@@ -1,0 +1,186 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Engine.Rendering;
+
+/// <summary>Explicit schema writers avoid reflective serialization and dynamic code in CoreCLR and NativeAOT.</summary>
+internal static class ShaderJson
+{
+    private static string Json(Action<Utf8JsonWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream)) { write(writer); writer.Flush(); }
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
+    }
+    internal static string Write(ShaderProgram program) => Json(writer =>
+    {
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.IrSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
+        writer.WriteString("entryPoint", program.EntryPoint); writer.WriteNumber("outputNodeId", program.OutputNodeId);
+        if(program.SurfaceOutputs is {} s)
+        {writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);writer.WriteEndObject();}
+        if (program.ResourceData.Length != 0 || program.IrSchemaVersion is 7 or 12)
+        {
+            writer.WriteStartArray("resources");
+            foreach (var resource in program.ResourceData)
+            {
+                writer.WriteStartObject(); writer.WriteString("name", resource.Name); writer.WriteString("kind", resource.Kind);
+                writer.WriteString("type", resource.Type.ToString()); writer.WriteString("semantic", resource.Semantic.ToString()); writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteStartArray("nodes");
+        foreach (ShaderNode node in program.NodeData)
+        {
+            writer.WriteStartObject(); writer.WriteNumber("id", node.Id); writer.WriteString("operation", node.Operation.ToString());
+            writer.WriteString("type", node.Type.ToString()); writer.WriteString("semantic", node.Semantic.ToString());
+            writer.WriteStartArray("arguments"); foreach (int argument in node.Arguments) writer.WriteNumberValue(argument); writer.WriteEndArray();
+            writer.WriteStartArray("values"); foreach (float value in node.Values) writer.WriteNumberValue(value); writer.WriteEndArray();
+            if (node.Name is null) writer.WriteNull("name"); else writer.WriteString("name", node.Name);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray(); writer.WriteStartArray("nativeFunctions");
+        foreach (ShaderNativeFunction function in program.NativeData)
+        {
+            writer.WriteStartObject(); writer.WriteString("name", function.Name); writer.WriteString("returnType", function.ReturnType.ToString());
+            writer.WriteString("returnSemantic", function.ReturnSemantic.ToString()); writer.WriteStartArray("parameters");
+            foreach (ShaderNativeParameter parameter in function.Parameters)
+            { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteEndObject(); }
+            writer.WriteEndArray(); writer.WriteString("expression", function.Expression); writer.WriteStartArray("stages");
+            foreach (ShaderStage stage in function.Stages.Order()) writer.WriteStringValue(stage.ToString()); writer.WriteEndArray();
+            writer.WriteStartArray("requiredCapabilities"); foreach (string capability in function.RequiredCapabilities.Order(StringComparer.Ordinal)) writer.WriteStringValue(capability); writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray(); writer.WriteEndObject();
+    });
+    internal static ShaderProgram Read(string json)
+    {
+        try
+        {
+            if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
+            using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
+            int schema=root.GetProperty("schemaVersion").GetInt32();string stageText=String(root,"stage");
+            if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 17 are supported.");
+            if(schema is 5 or 7 or 8 or 13 || schema==15&&stageText=="fragment")Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","resources","nodes","nativeFunctions");
+            else if(schema is 4 or 5)Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","nodes","nativeFunctions");
+            else if (schema is 3 or 6 or 10 or 11 or 12 or 14 or 15 or 16 or 17 || schema==9&&root.TryGetProperty("resources",out _)) Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "resources", "nodes", "nativeFunctions");
+            else Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "nodes", "nativeFunctions");
+            ShaderStage stage=stageText switch{"compute" when schema is 1 or 3 or 6 or 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17=>ShaderStage.Compute,"vertex" when schema==2=>ShaderStage.Vertex,"fragment" when schema is 2 or 4 or 5 or 7 or 8 or 13 or 15=>ShaderStage.Fragment,_=>throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Shader stage and schema version disagree.")};
+            string entry = String(root, "entryPoint");
+            // Validate before copying the entry into per-node provenance. A bounded JSON file must not amplify an oversized name by node count.
+            if (!ShaderTypes.Identifier(entry)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "The entry point must be a bounded nonreserved ASCII identifier.", actual: entry.Length > 64 ? "length:" + entry.Length : entry);
+            var resources = new List<ShaderResourceBinding>();
+            if (schema is 3 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 || schema==9&&root.TryGetProperty("resources",out _))
+            {
+                var resourceArray = root.GetProperty("resources"); Array(resourceArray, schema is 7 or 12?0:1, ShaderGraphBuilder.MaximumResources);
+                foreach (var item in resourceArray.EnumerateArray())
+                {
+                    Keys(item, "name", "kind", "type", "semantic");
+                    var resource = new ShaderResourceBinding(String(item, "name"), String(item, "kind"),
+                        EnumValue<ShaderValueType>(item, "type"), EnumValue<ShaderSemantic>(item, "semantic"));
+                    ShaderValidation.Resource(resource);
+                    if (RenderSurfaceSampling.IsSurfaceResource(resource.Kind) && schema is not(6 or 9 or 10 or 11 or 12 or 16 or 17)) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Surface sampling requires schema 6 or coordinate/motion/identity schema 9/10/11.");
+                    resources.Add(resource);
+                }
+            }
+            var nodeArray = root.GetProperty("nodes"); Array(nodeArray, 1, ShaderGraphBuilder.MaximumNodes);
+            if (schema is not(9 or 10 or 11 or 12 or 16 or 17)&&(schema == 6) != resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)))
+                throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Schema 6 requires a Forward surface data resource.");
+            var nodes = new ShaderNode[nodeArray.GetArrayLength()];
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var item = nodeArray[i]; Keys(item, "id", "operation", "type", "semantic", "arguments", "values", "name");
+                var arguments = item.GetProperty("arguments"); var values = item.GetProperty("values"); Array(arguments, 0, 16); Array(values, 0, 4);
+                int[] ids = arguments.EnumerateArray().Select(value => value.GetInt32()).ToArray(); float[] literals = values.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+                if (literals.Any(value => !float.IsFinite(value))) throw ShaderErrors.Fail("SHADER_CONSTANT_NONFINITE", "Constants must be finite float32 values.");
+                string? name = item.GetProperty("name").ValueKind == JsonValueKind.Null ? null : String(item, "name");
+                nodes[i] = new(item.GetProperty("id").GetInt32(), EnumValue<ShaderOperation>(item, "operation"), EnumValue<ShaderValueType>(item, "type"),
+                    EnumValue<ShaderSemantic>(item, "semantic"), ids, literals, name, new("<shader-asset>", 0, 0, entry + "/node/" + i));
+            }
+            var functionArray = root.GetProperty("nativeFunctions"); Array(functionArray, 0, ShaderGraphBuilder.MaximumNativeFunctions);
+            var functions = new List<ShaderNativeFunction>();
+            foreach (JsonElement item in functionArray.EnumerateArray())
+            {
+                Keys(item, "name", "returnType", "returnSemantic", "parameters", "expression", "stages", "requiredCapabilities");
+                var parameters = item.GetProperty("parameters"); var stages = item.GetProperty("stages"); var capabilities = item.GetProperty("requiredCapabilities");
+                Array(parameters, 0, 16); Array(stages, 1, 3); Array(capabilities, 0, 32);
+                var parsedParameters = new List<ShaderNativeParameter>();
+                foreach (JsonElement parameter in parameters.EnumerateArray())
+                { Keys(parameter, "name", "type", "semantic"); parsedParameters.Add(new(String(parameter, "name"), EnumValue<ShaderValueType>(parameter, "type"), EnumValue<ShaderSemantic>(parameter, "semantic"))); }
+                functions.Add(new(String(item, "name"), EnumValue<ShaderValueType>(item, "returnType"), EnumValue<ShaderSemantic>(item, "returnSemantic"), parsedParameters.ToArray(),
+                    String(item, "expression"), stages.EnumerateArray().Select(value => EnumText<ShaderStage>(value.GetString())).ToArray(),
+                    capabilities.EnumerateArray().Select(value => value.GetString() ?? throw ShaderErrors.Fail("SHADER_ASSET_JSON", "A capability is not a string.")).ToArray()));
+            }
+            ShaderSurfaceOutputs? surface=null;
+            if(schema is 4 or 5 or 7 or 8 or 13 || schema==15&&stage==ShaderStage.Fragment){var s=root.GetProperty("surfaceOutputs");bool hasLight=s.TryGetProperty("lightingRadiance",out var light);if(schema==7||(schema is 8 or 13 or 15)&&hasLight)Keys(s,"baseColor","metallic","roughness","emission","normal","lightingRadiance");else Keys(s,"baseColor","metallic","roughness","emission","normal");surface=new(s.GetProperty("baseColor").GetInt32(),s.GetProperty("metallic").GetInt32(),s.GetProperty("roughness").GetInt32(),s.GetProperty("emission").GetInt32(),s.GetProperty("normal").GetInt32(),hasLight?light.GetInt32():null);}
+            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface);
+            ShaderValidation.Program(result);
+            if(schema!=17&&(schema==15)!=RenderShadowSampling.RequiresCascades(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Directional cascades require schema 15.");
+            if(schema is not(14 or 15 or 17)&&(schema==13)!=RenderShadowSampling.RequiresShadow(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Directional shadow resources require schema 13, G-buffer schema 14 or cascades schema 15.");
+            if(schema is not(15 or 17)&&(schema==14)!=RenderGBufferSampling.RequiresGBuffer(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","G-buffer Surface resources require schema 14 or cascade schema 15.");
+            if(schema is not(12 or 16 or 17)&&(schema==11)!=RenderMotionSampling.RequiresSurfaceIdentity(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Surface identity operations require schema 11.");
+            if(schema is not(12 or 16 or 17)&&(schema is 10 or 11)!=RenderMotionSampling.RequiresMotion(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Motion resources require schema 10 or 11 or 12.");
+            if(schema is not(10 or 11 or 12 or 16 or 17)&&(schema==9)!=RenderViewShader.RequiresCoordinates(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Coordinate View operations require schema 9.");
+            if(schema is not(16 or 17)&&(schema==12)!=result.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Conditional sampling and depth monotonicity require schema 12.");
+            if(schema!=17&&(schema==16)!=RenderSurfaceSampling.RequiresBuffer(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Buffer Surface guides require schema 16.");
+            if((schema==17)!=RenderShadowSampling.IsGeneric(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Generic Shadow Compute requires schema 17.");
+            return result;
+        }
+        catch (ShaderBuildException) { throw; }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or ArgumentException)
+        { throw ShaderErrors.Fail("SHADER_ASSET_JSON", "The shader asset does not match its declared schema: " + error.Message); }
+    }
+    internal static string Manifest(ShaderPackageManifest manifest) => Json(writer =>
+    {
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", manifest.SchemaVersion); writer.WriteString("irSha256", manifest.IrSha256);
+        writer.WriteString("sourceSha256", manifest.SourceSha256); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("compilerId", manifest.CompilerId);
+        writer.WriteString("backend", manifest.Backend); writer.WriteString("profile", manifest.Profile); writer.WriteString("bindingAbi", manifest.BindingAbi);
+        writer.WriteString("entryPoint", manifest.EntryPoint); writer.WriteString("stage", manifest.Stage); writer.WriteString("outputSemantic", manifest.OutputSemantic.ToString());
+        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);writer.WriteEndObject();}
+        writer.WriteStartArray("parameters"); foreach (ShaderParameter parameter in manifest.Parameters)
+        { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteString("kind", parameter.Kind); writer.WriteEndObject(); }
+        writer.WriteEndArray(); writer.WriteStartArray("capabilities"); foreach (string capability in manifest.Capabilities) writer.WriteStringValue(capability); writer.WriteEndArray(); writer.WriteEndObject();
+    });
+    internal static string Diagnostics(ShaderDiagnostic[] diagnostics) => Json(writer =>
+    {
+        writer.WriteStartArray(); foreach (ShaderDiagnostic diagnostic in diagnostics)
+        {
+            writer.WriteStartObject(); writer.WriteString("code", diagnostic.Code); writer.WriteString("severity", diagnostic.Severity); writer.WriteString("message", diagnostic.Message);
+            if (diagnostic.NodeId.HasValue) writer.WriteNumber("nodeId", diagnostic.NodeId.Value); else writer.WriteNull("nodeId");
+            writer.WritePropertyName("source"); Source(writer, diagnostic.Source); writer.WriteString("expected", diagnostic.Expected); writer.WriteString("actual", diagnostic.Actual); writer.WriteString("hint", diagnostic.Hint); writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    });
+    internal static string SourceMap(ShaderSourceMapEntry[] map) => Json(writer =>
+    {
+        writer.WriteStartArray(); foreach (ShaderSourceMapEntry item in map)
+        { writer.WriteStartObject(); writer.WriteNumber("generatedLineStart", item.GeneratedLineStart); writer.WriteNumber("generatedLineEnd", item.GeneratedLineEnd); if (item.NodeId.HasValue) writer.WriteNumber("nodeId", item.NodeId.Value); else writer.WriteNull("nodeId"); writer.WritePropertyName("source"); Source(writer, item.Source); writer.WriteEndObject(); }
+        writer.WriteEndArray();
+    });
+    private static void Source(Utf8JsonWriter writer, ShaderSourceSpan? source)
+    {
+        if (source is null) { writer.WriteNullValue(); return; }
+        writer.WriteStartObject(); writer.WriteString("file", source.File); writer.WriteNumber("line", source.Line); writer.WriteNumber("column", source.Column); writer.WriteString("symbol", source.Symbol); writer.WriteEndObject();
+    }
+    private static string String(JsonElement item, string name) => item.GetProperty(name).GetString() ?? throw ShaderErrors.Fail("SHADER_ASSET_JSON", "A required field is not a string.", actual: name);
+    private static T EnumValue<T>(JsonElement item, string name) where T : struct, Enum => EnumText<T>(String(item, name));
+    private static T EnumText<T>(string? text) where T : struct, Enum => text is not null && Enum.TryParse(text, false, out T value) && Enum.IsDefined(value) && value.ToString() == text
+        ? value : throw ShaderErrors.Fail("SHADER_ENUM", "An enum value is unknown.", actual: text);
+    private static void Array(JsonElement element, int minimum, int maximum)
+    { if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() < minimum || element.GetArrayLength() > maximum) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "An array exceeds its schema bounds."); }
+    private static void Keys(JsonElement element, params string[] names)
+    {
+        if (element.ValueKind != JsonValueKind.Object) throw ShaderErrors.Fail("SHADER_ASSET_JSON", "Expected an object.");
+        var actual = element.EnumerateObject().Select(property => property.Name).ToArray();
+        if (actual.Length != names.Length || actual.Any(name => !names.Contains(name, StringComparer.Ordinal))) throw ShaderErrors.Fail("SHADER_ASSET_FIELD", "Missing or unknown shader asset field.");
+    }
+    private static void Unique(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JsonProperty property in element.EnumerateObject())
+            { if (!names.Add(property.Name)) throw ShaderErrors.Fail("SHADER_ASSET_DUPLICATE", "Duplicate shader asset fields are not allowed.", actual: property.Name); Unique(property.Value); }
+        }
+        else if (element.ValueKind == JsonValueKind.Array) foreach (JsonElement value in element.EnumerateArray()) Unique(value);
+    }
+}

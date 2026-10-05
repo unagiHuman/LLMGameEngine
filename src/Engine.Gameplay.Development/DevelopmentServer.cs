@@ -22,7 +22,7 @@ public sealed record DevPreviewObservation(int SchemaVersion, int Ordinal, DevRe
     DevPreviewKey? FrameKey, DevTiming[] Timings);
 
 /// <summary>Actual JSONL Runner protocol. No renderer object or delegate crosses the full State graph.</summary>
-public sealed class DevelopmentServer : IDisposable
+public sealed partial class DevelopmentServer : IDisposable
 {
     private readonly DevelopmentSession session;
     private readonly IDevCodeProvider code;
@@ -42,21 +42,25 @@ public sealed class DevelopmentServer : IDisposable
     private bool disposed;
     private readonly List<DevOperationIndex> observations = [];
     public DevelopmentServer(DevelopmentSession session, IDevCodeProvider code, IDevAssetProvider? assets,
-        GameBuildIdentity build, DevSourceIdentity source, string runId, int generation, string output)
+        GameBuildIdentity build, DevSourceIdentity source, string runId, int generation, string output,bool deferInitialDiagnostics=false)
     {
+        this.deferInitialDiagnostics=deferInitialDiagnostics;
         if (!Guid.TryParseExact(runId, "D", out _) || generation is < 1 or > 10000 || build.ProcessId != Environment.ProcessId) throw new GameException("DEV_RUNNER_IDENTITY");
         this.session = session; this.code = code; this.assets = assets; this.build = build with { ApplicationFiles = [..build.ApplicationFiles] }; this.source = source with { GoalSourceFiles = [..source.GoalSourceFiles] };
         this.runId = runId; this.generation = generation; this.output = output;
         GameFormat.NewDirectory(output);
     }
     private void Owner() { ObjectDisposedException.ThrowIf(disposed,this); if (Environment.CurrentManagedThreadId != owner) throw new GameException("DEV_WRONG_EXECUTION_THREAD"); }
-    private DevCaptureContext Context(int requestSequence) => new(runId, generation, Environment.ProcessId, requestSequence, frameSequence + 1, build, source);
+    private bool compactResponse;
+    private DevCaptureContext Context(int requestSequence,DevDataResult[]? transactions=null,DevCodeResult? method=null,DevTiming[]? timings=null)
+        => new(runId, generation, Environment.ProcessId, requestSequence, frameSequence + 1, build, source)
+        {ReplyCompactWire=compactResponse,ReplyCapabilities=Capabilities,ReplyTransactions=transactions??[],ReplyCodeUpdate=method,ReplyTimings=timings??[]};
     private DevCapabilities Capabilities => new(true, code.MethodUpdateSupported, assets is not null, assets is not null, true,
-        ["Single execution owner; fixed Gravity Gate goal ABI and gate Enabled Field4 subset.", "CPU-only mode does not certify GPU frames or visual asset reload.", "Other platforms, general physics, native method hot update are outside this Windows subset."], assets is null || assets is IDevPreviewProvider, assets is null || assets is IDevRawPreviewProvider, true);
+        ["Single execution owner; fixed Gravity Gate goal ABI and gate Enabled Field4 subset.", "CPU-only mode does not certify GPU frames or visual asset reload.", "Other platforms, general physics, native method hot update are outside this Windows subset."], assets is null || assets is IDevPreviewProvider, assets is null || assets is IDevRawPreviewProvider, true,deferInitialDiagnostics?true:null);
     public DevReply Ready()
     {
-        Owner(); var snapshot = session.Snapshot();
-        if (assets is not null) { acceptedFrame = Capture(Context(0), snapshot); frameSequence++; }
+        Owner();compactResponse=Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_COMPACT_READY")=="1"; var snapshot = session.Snapshot();
+        if (assets is not null&&!deferInitialDiagnostics) { acceptedFrame = Capture(Context(0), snapshot); frameSequence++; }
         return Reply(0, "ready", null, [], null, null, []);
     }
     private DevFrameBundle Capture(DevCaptureContext context, DevSnapshot snapshot)
@@ -71,7 +75,7 @@ public sealed class DevelopmentServer : IDisposable
         bool uncertain = false;
         try
         {
-            ValidateRequest(request);
+            ValidateRequest(request);compactResponse=request.CompactReply==true;
             DevPreparedState prepared;
             if (request.Action == "method")
             {
@@ -113,7 +117,14 @@ public sealed class DevelopmentServer : IDisposable
             {
                 // Successful queue/pause/data actions also capture the exact new full envelope.
                 DevFrameBundle? frame = null;
-                if (assets is not null) { uncertain = true; frame = Capture(Context(request.Sequence), after); }
+                if (assets is not null)
+                {
+                    uncertain = true;
+                    try{frame=Capture(Context(request.Sequence,prepared.Transactions,codeResult,
+                        [new(request.Action,clock.Elapsed.TotalMilliseconds,"whole-State candidate and accepted frame publication",request.Action=="advance"?prepared.AdvancedTicks:null)]),after);}
+                    catch(GameException error)when(error.Code=="DEV_PIPELINE_REPLY_BUDGET"&&codeResult is not{Applied:true})
+                    {uncertain=false;throw;}
+                }
                 session.CommitPrepared(prepared); results = prepared.Transactions;
                 if (frame is not null) { acceptedFrame = frame; frameSequence++; }
                 uncertain = false; clock.Stop(); reply = Reply(request.Sequence, "ok", null, results, codeResult, null, [new(request.Action, clock.Elapsed.TotalMilliseconds, "whole-State candidate and accepted frame publication", request.Action == "advance" ? prepared.AdvancedTicks : null)], request.Action == "advance" ? after : null);
@@ -242,6 +253,7 @@ public sealed class DevelopmentServer : IDisposable
             {
                 byte[]? line = ReadLine(input); if (line is null) break;
                 var request = DevelopmentFormat.Parse(line, DevelopmentJson.Default.DevRequest);
+                if(request.Action.StartsWith("gpu",StringComparison.Ordinal)){metadataWriter.WriteJson(outputStream,ExecuteGpu(request),DevelopmentJson.Default.DevGpuReply,65536,"DEV_GPU_METADATA_BOUNDS");continue;}
                 if (request.Action is "previewAdvance" or "previewAdvanceBinary") { var preview=ExecutePreviewCore(request,false);if(request.Action=="previewAdvanceBinary")WriteBinaryPreview(outputStream,preview);else WritePreview(outputStream,preview);continue; }
                 var reply = Execute(request); Write(outputStream, request.CompactReply==true?CompactReply(reply):reply);
                 if (reply.Status != "rejected" && request.Action == "exit") break;
@@ -249,11 +261,11 @@ public sealed class DevelopmentServer : IDisposable
         }
         finally { Dispose(); }
     }
-    public void FlushEvidence() { Owner(); previewLog?.Flush(); }
+    public void FlushEvidence() { Owner(); gpuLog?.Flush();previewLog?.Flush(); }
     public void Dispose()
     {
         if(disposed)return;Owner();
-        try{previewLog?.Dispose();}
+        try{gpuLog?.Dispose();gpuLog=null;previewLog?.Dispose();}
         finally{previewLog=null;disposed=true;}
     }
     private static byte[]? ReadLine(Stream input)
@@ -283,11 +295,12 @@ public sealed class DevelopmentServer : IDisposable
     {
         if (request is null || request.SchemaVersion != 1 || request.Sequence != sequence + 1 || request.RunId != runId || request.RunnerGeneration != generation) throw new GameException("DEV_IPC_REQUEST");
         sequence++; // A valid envelope consumes its sequence even when semantic payload validation rejects it.
-        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "advance" or "previewAdvance" or "previewAdvanceBinary" or "reset" or "method" or "asset")) throw new GameException("DEV_IPC_ACTION");
+        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "advance" or "previewAdvance" or "previewAdvanceBinary" or "reset" or "method" or "asset" or "gpuConnect" or "gpuImported" or "gpuFrame" or "gpuAdvance" or "gpuDisconnect" or "gpuPlay" or "gpuPause")) throw new GameException("DEV_IPC_ACTION");
         if ((request.Action == "queueData") != (request.Transaction is not null) || (request.Action == "undo") != (request.UndoTxId is not null) || (request.Action == "method") != (request.MethodCandidate is not null) || (request.Action == "asset") != (request.AssetCandidate is not null)) throw new GameException("DEV_IPC_PAYLOAD");
-        if (request.Action is "advance" or "previewAdvance" or "previewAdvanceBinary" && request.TickCount is not (>= 1 and <= DevelopmentSession.MaximumAdvanceTicks)) throw new GameException("DEV_ADVANCE_BOUNDS");
-        if (request.Action is not ("advance" or "previewAdvance" or "previewAdvanceBinary") && request.TickCount is not null) throw new GameException("DEV_IPC_PAYLOAD");
+        if (request.Action is "advance" or "previewAdvance" or "previewAdvanceBinary" or "gpuAdvance" && request.TickCount is not (>= 1 and <= DevelopmentSession.MaximumAdvanceTicks)) throw new GameException("DEV_ADVANCE_BOUNDS");
+        if (request.Action is not ("advance" or "previewAdvance" or "previewAdvanceBinary" or "gpuAdvance") && request.TickCount is not null) throw new GameException("DEV_IPC_PAYLOAD");
         if(request.CompactReply is not null&&request.Action is("previewAdvance" or "previewAdvanceBinary"))throw new GameException("DEV_IPC_PAYLOAD");
+        if((request.Action=="gpuConnect")!=(request.GpuConnect is not null)||(request.Action=="gpuImported")!=(request.GpuToken is not null)||request.GpuReleaseJson is not null&&request.Action is not("gpuAdvance" or "gpuFrame" or "gpuDisconnect")||request.GpuReleaseJson is{Length:>4096}||request.GpuToken is{Length:>64})throw new GameException("DEV_IPC_PAYLOAD");
         if (request.MethodCandidate is { } method && (!DevelopmentSession.Reason(method.Reason) || !GameFormat.IsHash(method.SourceSha256) || GameFormat.Hash(DevelopmentSession.Decode(method.SourceUtf8Base64, 65536)) != method.SourceSha256)) throw new GameException("DEV_METHOD_CANDIDATE");
         if (request.AssetCandidate is { } asset && (!DevelopmentSession.Reason(asset.Reason) || !Guid.TryParseExact(asset.TxId, "D", out _))) throw new GameException("DEV_ASSET_CANDIDATE");
     }

@@ -8,18 +8,22 @@ public sealed record RenderGraphDefinition(GraphResource[] Resources,GraphPass[]
 public sealed record GraphBarrier(string BeforePass,string ResourceId,string PreviousAccess,string NextAccess,string OldLayout,string NewLayout,string SourceStage,string DestinationStage,string SourceMask,string DestinationMask);
 public sealed record GraphLifetime(string ResourceId,int FirstPass,int LastPass,string? LastWriter);
 public sealed record CompiledRenderGraph(GraphResource[] Resources,GraphPass[] Passes,GraphBarrier[] Barriers,GraphLifetime[] Lifetimes,string Scope);
+public enum RenderGraphCapacity { Standard, Extended }
 
 public static class RenderGraphCompiler
 {
     private static readonly HashSet<string> Reads=["sampled-read","transfer-read","host-read","compute-read","compute-sampled-read"];
     private static readonly HashSet<string> Writes=["depth-write","color-write","transfer-write","compute-write","host-write"];
-    public static CompiledRenderGraph Compile(RenderGraphDefinition definition)
+    public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity=RenderGraphCapacity.Standard)
     {
-        if(definition.Resources is not {Length:>=1 and <=64}||definition.Passes is not {Length:>=1 and <=32})throw new RenderContractException("GRAPH_BOUNDS");
+        if(!Enum.IsDefined(capacity)||definition.Resources is null||definition.Passes is null||definition.Resources.Length<1||definition.Passes.Length<1||definition.Resources.Length>(capacity==RenderGraphCapacity.Extended?96:64)||definition.Passes.Length>(capacity==RenderGraphCapacity.Extended?48:32))throw new RenderContractException("GRAPH_BOUNDS");
+        // Compilation owns the declaration arrays. A caller editing authoring arrays
+        // after compilation cannot change the validated dependency/access plan.
+        definition=new(definition.Resources.ToArray(),definition.Passes.Select(p=>p with{Accesses=p.Accesses.ToArray(),After=p.After.ToArray()}).ToArray());
         var resources=new Dictionary<string,GraphResource>(StringComparer.Ordinal);foreach(var resource in definition.Resources)
         {
             if(string.IsNullOrEmpty(resource.Id)||!resources.TryAdd(resource.Id,resource))throw new RenderContractException("GRAPH_RESOURCE_ID");
-            if(resource.Kind switch{"color"=>resource.Format is not("RGBA8_UNORM" or "RGBA32_SFLOAT" or "R32_UINT"),"depth"=>resource.Format is not("D32_SFLOAT" or "D16_UNORM"),"buffer"=>resource.Format is not("packed" or "float32" or "uint32"),_=>true})throw new RenderContractException("GRAPH_RESOURCE_FORMAT");
+            if(resource.Kind switch{"color"=>resource.Format is not("RGBA8_UNORM" or "RGBA8_SRGB" or "RGBA32_SFLOAT" or "RG32_SFLOAT" or "R32_SFLOAT" or "R32_UINT"),"depth"=>resource.Format is not("D32_SFLOAT" or "D16_UNORM"),"buffer"=>resource.Format is not("packed" or "float32" or "uint32"),_=>true})throw new RenderContractException("GRAPH_RESOURCE_FORMAT");
             if(resource.Imported?(resource.InitialAccess=="undefined"||!ValidAccess(resource,resource.InitialAccess)):resource.InitialAccess!="undefined")throw new RenderContractException("GRAPH_IMPORT_INITIAL_ACCESS");
         }
         var passes=new Dictionary<string,GraphPass>(StringComparer.Ordinal);foreach(var pass in definition.Passes)if(string.IsNullOrEmpty(pass.Id)||!passes.TryAdd(pass.Id,pass))throw new RenderContractException("GRAPH_PASS_ID");
@@ -64,12 +68,12 @@ public static class RenderGraphCompiler
         "depth-write"=>("depth-attachment","early-late-fragment-tests","depth-write"),"color-write"=>("color-attachment","color-output","color-write"),
         "sampled-read"=>(kind=="depth"?"depth-read-only":"shader-read-only","fragment","shader-read"),"transfer-read"=>(kind=="buffer"?"buffer":"transfer-source","transfer","transfer-read"),
         "compute-read"=>("buffer","compute","shader-read"),"compute-write"=>("buffer","compute","shader-write"),
-        "compute-sampled-read"=>("shader-read-only","compute","shader-read"),
+        "compute-sampled-read"=>(kind=="depth"?"depth-read-only":"shader-read-only","compute","shader-read"),
         "host-write"=>("buffer","host","host-write"),
         "transfer-write"=>(kind=="buffer"?"buffer":"transfer-destination","transfer","transfer-write"),"host-read"=>("buffer","host","host-read"),_=>(kind=="buffer"?"buffer":"undefined","top","none")
     };
     private static bool ValidAccess(GraphResource resource,string access)=>access switch
-    {"depth-write"=>resource.Kind=="depth","color-write"=>resource.Kind=="color","host-read" or "host-write" or "compute-read" or "compute-write"=>resource.Kind=="buffer","compute-sampled-read"=>resource.Kind=="color","sampled-read"=>resource.Kind is "color" or "depth","transfer-read" or "transfer-write"=>true,_=>false};
+    {"depth-write"=>resource.Kind=="depth","color-write"=>resource.Kind=="color","host-read" or "host-write" or "compute-read" or "compute-write"=>resource.Kind=="buffer","compute-sampled-read"=>resource.Kind is "color" or "depth","sampled-read"=>resource.Kind is "color" or "depth","transfer-read" or "transfer-write"=>true,_=>false};
     public static CompiledRenderGraph Forward(string shadowShader,string forwardShader)=>Compile(new(
         [new("shadow","depth","D32_SFLOAT",false,null),new("color","color","RGBA8_UNORM",false,null),new("depth","depth","D32_SFLOAT",false,null),new("objectId","color","R32_UINT",false,null),new("readback","buffer","packed",false,null)],
         [new("shadow-pass","Directional shadow depth",[new("shadow","depth-write")],[],"ForwardRenderer.RecordShadow",shadowShader),

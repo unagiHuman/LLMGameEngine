@@ -1,0 +1,29 @@
+# 一般ECS・Physics Walk Console / Reload v1
+
+2026-10-04「一般ECSとSDKのConsole／Reload接続」。長期8/9/11章、W44〜W47の接続。旧60Hz World、PHYSES10、PHYWALK1、GravityGate SDK schema1/2と旧4MiB wireを維持する追加profile。
+
+## ECS
+
+Host所有の安定ComponentId/FieldIdとprimitive値による型別storageを追加する。最大256 Entity/16 schema、UUID順Query、slot/generation・最小free再利用、FIFO create/destroy/add/remove/set、宣言Reads/Writesによるアクセス検査、固定整数RNGとcursor、schema/allocator/pending/全Componentを完全保存する。Reload対象のType/instance/codec delegateを永続storageに載せない。構造batchとStepは候補を全検査してからpublishし、失敗時はpendingを含む全状態を保持する。
+
+Physics adapterはTick0の既存PhysicsSessionの全rootをpinned Bindingで接続し、保存済みadapterは任意の保存TickからLoadする。poseは物理由来のmirrorにする。非physics Entityとゲーム側Componentの構造変更に対応する。固定physics rootの削除・Binding/Pose直接変更は具体的に拒否する。rigidbody topology生成/削除や一般mutable物理Worldまでの完成とは扱わない。PHYSES10とECSは64Hz/Tickを一致させ、Load時にも鏡像・topology・pendingを検査する。
+
+## 開発境界
+
+公開game owner/明示codecから、完全保存bytes、profile/contract/TickHz/Tick、readonly Entity/Component/Field情報、versioned raw commandsを渡す。Game候補で入力/構造/Step/Loadを実行し、全Save・返信予算・State/Frame binding検査後に一括commitする。ゲームのpendingをauthorityにする。受理済みStateの内部copyはoptional IDevelopmentGameForkの所有Forkを使い、profile/contract/TickHz/全Save bytes一致を検査する。外部Loadのcodec・全履歴検査を省略しない。
+
+新DPDEV002 binary framingは固定24byte header、strict UTF-8 JSON metadata、raw完全checkpoint、rawRGBA、SHA256を持つ。metadata最大512KiB、checkpoint最大64MiB、画像は0または256×256×4、全wire最大66MiB。旧4MiB JSONLの予算を変更しない。Checkpointはversion1/24byte header、最大48MiBのstrict metadata、最大16MiBのgame bytes、SHA256、総64MiB。code別branchの開始完全Stateと全適用commandを所有保存し、Replayは現在SimEpochのbranchを再実行する。旧branchも完全checkpoint内に保持し、予算超過はpublish前に拒否する。
+
+GPU Frameは小さいcanonical commitmentに完全checkpoint SHA/profile/Tick/epoch/buildを持ち、別raw全Saveと結合する。float/GPU/壁時計をSimulationへ戻さない。Vulkan readback→Win32表示で、GPU直接Presentや長期性能は本受入ではない。
+
+## Reload
+
+CoreCLRは既存のstateless `long Step(long,long)` ABIによる実Method deltaを使い、同PID/MVIDと新ロジックの結果を確認する。layout/signature変更はrestartへ分類し、停止・lease解除・collectible context回収を確認する。StateはHost所有bytesに閉じる。Compile失敗は旧State/コードを維持し、適用後の不確実な失敗はRunnerをpoisonする。
+
+NativeAOTは実publishと別PID候補の完全保存復元で扱う。旧Runnerをpauseで維持したままBuild/Restore/GPU候補を検査してからswitchし、Build/Restore失敗は旧Runnerを保持する。code変更時は同じgame全bytesを新branchへ持ち込み、epoch/branch metadataの変更と物理State変更を区別する。動的code更新とは称さない。Nativeも既知Step型のfield/property/event/constructor/nested type・署名を検査し、Stateを持つABIは復元候補で拒否する。ゲーム作者のSystemとbusiness logicはraw Stateと入力に基づく決定論的な処理を実装する契約で、任意C#コード全体の決定性を自動証明する機構ではない。
+
+Sampleと生成SDKの両game Runtimeで、複数Component/構造変更/slot再利用/アクセス拒否/RNG、保留入力・保留ECSコマンド・段差途中の別PID再開、全Save/State/画像binding、実Console control、methodまたは実Build switch、失敗保持、正常資源回収を受入とする。一般parallel/archetype/SIMD・rigidbody spawn・任意layout移行・他Target/G5・全旧回帰/fresh clone/CI/正式保存点は追加認証しない。
+
+受理済みbranchの開始Stateは内部の所有copyとして保持し、内部Replayはそのcopyから全commandを再実行する。開始copyの全Saveと保存metadataのInitialGameを検査し、現在Stateの全Saveとも照合する。外部Loadは現在Stateと全旧branchの開始bytesをcodecで検査し、現在branchを改めて再実行する。内部cacheは保存形式へ追加せず、外部Loadの検査を省略しない。
+
+CPU fixtureでは全128TickのSave/mirror/raw eventを比較し、current branch Replayは16Tickのbranchを閉じる直前・pending checkpoint・別PID開始・最終で検査する。現在gameの外部codecを16Tick境界で、全旧branchを含む外部strict Loadをcheckpoint・別PID開始・最終で検査する。同Sourceのbranch分割は検査時間を抑えるepoch分割であり、IL更新回数には数えない。所有Forkは初期Sceneを作り直さず受理済みSession・初期bytes・適用tapeの所有copyを構築する。SDK v4はPhysicsWalkDevelopment、SampleのConsoleはphysics consoleかproject open --consoleを使う。Build試行にはRunner世代と独立した番号を使い、失敗後に修正Sourceで再Buildできる。

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ResolveAssemblyReferencesFindRelatedSatellites>false</ResolveAssemblyReferencesFindRelatedSatellites>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Rendering.Live/Engine.Rendering.Live.csproj" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcase.cs" Link="GraphicsShowcase.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseScene.cs" Link="GraphicsShowcaseScene.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcasePipeline.cs" Link="GraphicsShowcasePipeline.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/NativeDemo.cs" Link="NativeDemo.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/PngCapture.cs" Link="PngCapture.cs" />
+  </ItemGroup>
+  <Target Name="RejectLiveAot" BeforeTargets="PrepareForBuild" Condition="'$(PublishAot)' == 'true'">
+    <Error Text="RENDER_LIVE_CORECLR_ONLY: Cook the accepted rendering plan for NativeAOT shipping." />
+  </Target>
+</Project>

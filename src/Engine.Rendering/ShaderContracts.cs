@@ -1,0 +1,194 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Engine.Rendering;
+
+// These tags describe GPU values. They do not run C# arithmetic on the GPU.
+public readonly struct ShaderFloat { }
+public readonly struct ShaderFloat2 { }
+public readonly struct ShaderFloat3 { }
+public readonly struct ShaderFloat4 { }
+public readonly struct ShaderBool { }
+
+public enum ShaderValueType { Float, Float2, Float3, Float4, Bool }
+public enum ShaderSemantic { None, LinearColor, SrgbColor, WorldPosition, ViewPosition, WorldNormal, ViewNormal, WorldDirection, TangentNormal }
+public enum ShaderStage { Compute, Vertex, Fragment }
+public sealed record ShaderSourceSpan(string File, int Line = 0, int Column = 0, string Symbol = "");
+public sealed record ShaderDiagnostic(string Code, string Severity, string Message, int? NodeId = null,
+    ShaderSourceSpan? Source = null, string? Expected = null, string? Actual = null, string? Hint = null);
+public sealed record ShaderSourceMapEntry(int GeneratedLineStart, int GeneratedLineEnd, int? NodeId, ShaderSourceSpan Source);
+public sealed record ShaderParameter(string Name, ShaderValueType Type, ShaderSemantic Semantic, string Kind);
+/// <summary>An explicitly bound sampled resource, separate from function parameters. Kinds include texture2D/colorBuffer/storageBuffer/depth2D and current Forward normal2D/roughness2D.</summary>
+public sealed record ShaderResourceBinding(string Name, string Kind, ShaderValueType Type, ShaderSemantic Semantic);
+public sealed record ShaderNativeParameter(string Name, ShaderValueType Type, ShaderSemantic Semantic = ShaderSemantic.None);
+
+/// <summary>Opaque builder-owned resource handle. Sample uses explicit UV/LOD; there is no implicit derivative or CLR resource access.</summary>
+public sealed class ShaderSampled2D
+{
+    internal ShaderGraphBuilder Owner { get; }
+    internal ShaderResourceBinding Binding { get; }
+    public string Name => Binding.Name;
+    public string Kind => Binding.Kind;
+    public ShaderValueType Type => Binding.Type;
+    public ShaderSemantic Semantic => Binding.Semantic;
+    internal ShaderSampled2D(ShaderGraphBuilder owner, ShaderResourceBinding binding) { Owner = owner; Binding = binding; }
+}
+/// <summary>Owned linear HDR cube radiance resource; direction sampling is explicit.</summary>
+public sealed class ShaderSampledCube
+{
+    internal ShaderGraphBuilder Owner{get;}internal ShaderResourceBinding Binding{get;}
+    public string Name=>Binding.Name;public ShaderSemantic Semantic=>Binding.Semantic;
+    internal ShaderSampledCube(ShaderGraphBuilder owner,ShaderResourceBinding binding){Owner=owner;Binding=binding;}
+}
+
+/// <summary>Native functions have an explicit pure expression signature. Resource declarations and statement bodies are unsupported in this first ABI.</summary>
+public sealed record ShaderNativeFunction(string Name, ShaderValueType ReturnType, ShaderSemantic ReturnSemantic,
+    ShaderNativeParameter[] Parameters, string Expression, ShaderStage[] Stages, string[] RequiredCapabilities)
+{
+    public ShaderSourceSpan? Source { get; init; }
+}
+
+public sealed class ShaderBuildException : Exception
+{
+    public ShaderDiagnostic Diagnostic { get; }
+    public ShaderBuildException(ShaderDiagnostic diagnostic) : base(diagnostic.Code + ": " + diagnostic.Message) => Diagnostic = diagnostic;
+}
+
+public readonly struct ShaderExpr<T> where T : struct
+{
+    internal readonly ShaderGraphBuilder? Builder;
+    public int NodeId { get; }
+    internal ShaderExpr(ShaderGraphBuilder builder, int id) { Builder = builder; NodeId = id; }
+    public ShaderValueType Type => ShaderTypes.Type<T>();
+    public ShaderSemantic Semantic => Owner.Node(NodeId).Semantic;
+    private ShaderGraphBuilder Owner => Builder ?? throw ShaderErrors.Fail("SHADER_EXPRESSION_DEFAULT", "The expression has no owning graph.");
+    public static ShaderExpr<T> operator +(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Add(a, b);
+    public static ShaderExpr<T> operator -(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Subtract(a, b);
+    public static ShaderExpr<T> operator *(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Multiply(a, b);
+    public static ShaderExpr<T> operator /(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Divide(a, b);
+}
+
+internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed }
+internal sealed record ShaderNode(int Id, ShaderOperation Operation, ShaderValueType Type, ShaderSemantic Semantic,
+    int[] Arguments, float[] Values, string? Name, ShaderSourceSpan Source);
+public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueType Type, ShaderSemantic Semantic,
+    int[] Arguments, float[] Values, string? Name, ShaderSourceSpan Source);
+
+/// <summary>Five typed opaque Surface fields from one builder; Normal is explicitly in world space.</summary>
+public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,ShaderExpr<ShaderFloat> Metallic,
+    ShaderExpr<ShaderFloat> Roughness,ShaderExpr<ShaderFloat3> Emission,ShaderExpr<ShaderFloat3> Normal)
+{ public ShaderExpr<ShaderFloat3>? LightingRadiance {get;init;} }
+/// <summary>Owned immutable field-to-node mapping retained in canonical IR and package inspection.</summary>
+public sealed record ShaderSurfaceOutputs(int BaseColor,int Metallic,int Roughness,int Emission,int Normal,[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]int? LightingRadiance=null);
+/// <summary>CPU expression values before lighting and before normal normalization.</summary>
+public readonly record struct MaterialSurfaceValue(Vector4 BaseColor,float Metallic,float Roughness,Vector3 Emission,Vector3 Normal)
+{public Vector3? LightingRadiance {get;init;}}
+
+/// <summary>An owned, validated expression program. Returned graph data is isolated from the compiled program.</summary>
+public sealed class ShaderProgram
+{
+    private readonly ShaderNode[] nodes;
+    private readonly ShaderNativeFunction[] nativeFunctions;
+    private readonly ShaderParameter[] parameters;
+    private readonly ShaderResourceBinding[] resources;
+    public const int SchemaVersion = 1;
+    public string EntryPoint { get; }
+    public ShaderStage Stage { get; }
+    public int IrSchemaVersion => RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
+    public ShaderSurfaceOutputs? SurfaceOutputs {get;}
+    public int OutputNodeId { get; }
+    public ShaderSemantic OutputSemantic => nodes[OutputNodeId].Semantic;
+    public string CanonicalJson { get; }
+    public string IrSha256 { get; }
+    public ShaderParameter[] Parameters => [.. parameters];
+    public ShaderNodeInspection[] Nodes => nodes.Select(node => new ShaderNodeInspection(node.Id, node.Operation.ToString(), node.Type,
+        node.Semantic, [.. node.Arguments], [.. node.Values], node.Name, node.Source)).ToArray();
+    public ShaderNativeFunction[] NativeFunctions => nativeFunctions.Select(ShaderTypes.Copy).ToArray();
+    public ShaderResourceBinding[] Resources => [.. resources];
+    internal ReadOnlySpan<ShaderNode> NodeData => nodes;
+    internal ReadOnlySpan<ShaderNativeFunction> NativeData => nativeFunctions;
+    internal ReadOnlySpan<ShaderResourceBinding> ResourceData => resources;
+    internal ShaderProgram(string entry, int output, ShaderNode[] nodes, ShaderNativeFunction[] functions,ShaderStage stage=ShaderStage.Compute,
+        ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null)
+    {
+        if(!Enum.IsDefined(stage))throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Unknown Shader stage.");
+        EntryPoint = entry; OutputNodeId = output;Stage=stage;SurfaceOutputs=surfaceOutputs;
+        this.nodes = nodes.Select(node => node with { Arguments = [.. node.Arguments], Values = [.. node.Values] }).ToArray();
+        nativeFunctions = functions.Select(ShaderTypes.Copy).ToArray();
+        this.resources = resources is null ? [] : resources.OrderBy(resource => resource.Name, StringComparer.Ordinal).ToArray();
+        parameters = this.nodes.Where(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
+            .Select(node => new ShaderParameter(node.Name!, node.Type, node.Semantic, node.Operation == ShaderOperation.Input ? "input" : "uniform")).ToArray();
+        CanonicalJson = ShaderJson.Write(this); IrSha256 = ShaderTypes.Hash(CanonicalJson);
+    }
+    public static ShaderProgram ParseJson(string json) => ShaderJson.Read(json);
+}
+
+public sealed record ShaderTargetProfile(string CompilerId = "slang-2026.19", string Backend = "spirv", string Profile = "spirv_1_3",
+    string[]? Capabilities = null);
+public sealed record ShaderPackageManifest(int SchemaVersion, string IrSha256, string SourceSha256, string CacheKey,
+    string CompilerId, string Backend, string Profile, string BindingAbi, string EntryPoint, string Stage,
+    ShaderSemantic OutputSemantic, ShaderParameter[] Parameters, string[] Capabilities)
+{public ShaderSurfaceOutputs? SurfaceOutputs{get;init;}}
+
+/// <summary>Generation evidence, not a claim that a compiler, Reflection or GPU execution has succeeded.</summary>
+public sealed class ShaderBuildResult
+{
+    private readonly ShaderDiagnostic[] diagnostics;
+    private readonly ShaderSourceMapEntry[] sourceMap;
+    private readonly ShaderPackageManifest? manifest;
+    public bool Success => manifest is not null && diagnostics.All(diagnostic => diagnostic.Severity != "error");
+    public string GeneratedSource { get; }
+    public ShaderDiagnostic[] Diagnostics => [.. diagnostics];
+    public ShaderSourceMapEntry[] SourceMap => [.. sourceMap];
+    public ShaderPackageManifest? Manifest => manifest is null ? null : manifest with { Parameters = [.. manifest.Parameters], Capabilities = [.. manifest.Capabilities] };
+    internal ShaderBuildResult(string source, ShaderSourceMapEntry[] map, ShaderDiagnostic[] diagnostics, ShaderPackageManifest? manifest)
+    { GeneratedSource = source; sourceMap = [.. map]; this.diagnostics = [.. diagnostics]; this.manifest = manifest; }
+    public ShaderDiagnostic CompilerDiagnostic(string message, int generatedLine, string code = "SHADER_COMPILER")
+    {
+        ShaderSourceMapEntry? origin = sourceMap.FirstOrDefault(item => generatedLine >= item.GeneratedLineStart && generatedLine <= item.GeneratedLineEnd);
+        return ShaderErrors.Diagnostic(code, message, origin?.NodeId, origin?.Source,
+            hint: "Inspect the generated line and its original C# node. The active package must remain unchanged.");
+    }
+    public string ManifestJson => manifest is null ? "null" : ShaderJson.Manifest(manifest);
+    public string DiagnosticsJson => ShaderJson.Diagnostics(diagnostics);
+    public string SourceMapJson => ShaderJson.SourceMap(sourceMap);
+}
+
+internal static class ShaderTypes
+{
+    internal static ShaderValueType Type<T>() where T : struct => typeof(T) == typeof(ShaderFloat) ? ShaderValueType.Float
+        : typeof(T) == typeof(ShaderFloat2) ? ShaderValueType.Float2 : typeof(T) == typeof(ShaderFloat3) ? ShaderValueType.Float3
+        : typeof(T) == typeof(ShaderFloat4) ? ShaderValueType.Float4 : typeof(T) == typeof(ShaderBool) ? ShaderValueType.Bool
+        : throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED", "This CLR type is not a supported GPU value tag.", actual: typeof(T).Name);
+    internal static string Slang(ShaderValueType type) => type switch
+    { ShaderValueType.Float => "float", ShaderValueType.Float2 => "float2", ShaderValueType.Float3 => "float3", ShaderValueType.Float4 => "float4", ShaderValueType.Bool => "bool", _ => throw ShaderErrors.Fail("SHADER_TYPE_UNSUPPORTED", "Unknown value type.") };
+    internal static bool Numeric(ShaderValueType type) => type != ShaderValueType.Bool;
+    internal static int Components(ShaderValueType type) => type switch { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, ShaderValueType.Float4 => 4, _ => 1 };
+    internal static bool Identifier(string? value) => value is { Length: > 0 and <= 64 } && (char.IsAsciiLetter(value[0]) || value[0] == '_') && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '_')
+        && !value.StartsWith("_engine", StringComparison.Ordinal) && !Reserved.Contains(value);
+    private static readonly HashSet<string> Reserved = ["float", "float2", "float3", "float4", "bool", "int", "uint", "void", "return", "if", "else", "for", "while", "struct", "true", "false", "cbuffer", "register", "groupshared", "static", "const", "uniform", "in", "out", "inout", "texture", "sampler", "discard", "switch", "case", "break", "continue"];
+    internal static bool Capability(string? value) => value is { Length: > 0 and <= 64 } && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+    internal static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    internal static ShaderNativeFunction Copy(ShaderNativeFunction value) => value with { Parameters = [.. value.Parameters], Stages = [.. value.Stages], RequiredCapabilities = [.. value.RequiredCapabilities] };
+}
+
+internal static class ShaderErrors
+{
+    internal static ShaderBuildException Fail(string code, string message, ShaderNode? node = null, string? expected = null, string? actual = null,
+        string? hint = null) => new(Diagnostic(code, message, node?.Id, node?.Source, expected, actual, hint));
+    internal static ShaderDiagnostic Diagnostic(string code, string message, int? nodeId = null, ShaderSourceSpan? source = null,
+        string? expected = null, string? actual = null, string? hint = null)
+    {
+        ShaderSourceSpan? boundedSource = source is null ? null : new(Clip(source.File, 4096) ?? "<unknown>", Math.Max(0, source.Line),
+            Math.Max(0, source.Column), Clip(source.Symbol, 4096) ?? "");
+        return new(Clip(code, 64)!, "error", Clip(message, 4096)!, nodeId, boundedSource, Clip(expected, 1024), Clip(actual, 1024), Clip(hint, 4096));
+    }
+    private static string? Clip(string? value, int limit)
+    {
+        if (value is null || value.Length <= limit) return value;
+        int end = limit - 1; if (char.IsHighSurrogate(value[end - 1])) end--;
+        return value[..end] + "…";
+    }
+}

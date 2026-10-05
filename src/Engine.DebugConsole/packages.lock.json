@@ -68,10 +68,22 @@
           "Engine.Core": "[1.0.0, )"
         }
       },
+      "engine.development": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )"
+        }
+      },
       "engine.diagnostics": {
         "type": "Project",
         "dependencies": {
           "Engine.Course": "[1.0.0, )"
+        }
+      },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
         }
       },
       "engine.rendering": {

@@ -27,6 +27,7 @@ public sealed record PipelineFrameCapture(int RenderWidth, int RenderHeight, int
     public ForwardBarrierExecution[] ExecutedBarriers { get; init; } = [];
     public ForwardGpuTimestamp[] GpuTimestamps { get; init; } = [];
     public string? ModelHash { get; init; }
+    public string? PostShaderHash { get; init; }
 }
 
 /// <summary>CPU image oracles, float4 AoS/pixel, top-left row order. No image is mutated or fed back to physics.</summary>

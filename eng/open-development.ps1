@@ -5,6 +5,8 @@ param(
     [ValidateSet('Sample', 'SdkV2')][string]$Game = 'Sample',
     [string]$SdkProject,
     [string]$InputFile,
+    [string]$Pipeline,
+    [switch]$GpuGameView,
     [string]$LaunchReceipt,
     [string]$OutputDirectory = ('artifacts/development-console/open-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 )
@@ -128,6 +130,8 @@ try {
     if ($LASTEXITCODE -ne 0 -or $taskHead.Count -ne 1 -or $taskHead[0] -notmatch '^[0-9a-f]{40}$') { throw 'An actual Git source revision is required.' }
     $taskConsoleOutput = Join-Path $taskOutput 'console-session'
     $taskArguments = @('--game-development', '--root', $taskRoot, '--dotnet', $taskDotnet, '--project', $taskProject, '--runtime', $Runtime, '--input', $taskInput, '--shaders', (Join-Path $taskShaders 'a'), '--development-shaders', (Join-Path $taskDevelopmentShaders 'a'), '--output', $taskConsoleOutput, '--source-revision', $taskHead[0].Trim())
+    if($GpuGameView){$taskArguments+=@("--gpu-game-view")}
+    if($Pipeline){$taskArguments+=@('--pipeline',(Resolve-DevelopmentPath $Pipeline))}
     $taskExecutable = $(if ($Runtime -ceq 'CoreCLR') { $taskDotnet } else { Join-Path $taskConsoleProducts 'Engine.DebugConsole.exe' })
     if ($Runtime -ceq 'CoreCLR') { $taskArguments = @((Join-Path $taskConsoleProducts 'Engine.DebugConsole.dll')) + $taskArguments }
     Write-DevelopmentJson (Join-Path $taskOutput 'selection.json') @{ runtime = $Runtime; game = $Game; project = $taskProject; input = $taskInput; inputSha256 = (Get-FileHash -LiteralPath $taskInput -Algorithm SHA256).Hash.ToLowerInvariant(); sourceRevision = $taskHead[0].Trim(); consoleOutput = $taskConsoleOutput; interactive = $true }

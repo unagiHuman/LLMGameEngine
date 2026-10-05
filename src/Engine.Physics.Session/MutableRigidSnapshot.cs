@@ -1,0 +1,315 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using Engine.Contracts;
+using Engine.Simulation;
+
+namespace Engine.Physics.Session;
+
+public sealed partial class MutableRigidSession
+{
+    private const int MaximumBodyAuthoringBytes = 1024 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static byte[] Fingerprint => SHA256.HashData(Utf8.GetBytes(ContractId + "|" + RigidDynamicsWorld.BodyTopologyContractId + "|" + EcsWorld.ContractId));
+    private static byte[] JointFingerprint => SHA256.HashData([.. Fingerprint, .. Utf8.GetBytes(JointContractId + "|" + RigidDynamicsWorld.JointTopologyContractId + "|" + RigidDynamicsWorld.ContactManifoldCcdContractId)]);
+    private static byte[] AuthoringFingerprint => SHA256.HashData([.. JointFingerprint, .. Utf8.GetBytes(AuthoringContractId + "|"
+        + RigidDynamicsWorld.TerrainTopologyContractId + "|" + RigidDynamicsWorld.BodyDefinitionContractId)]);
+
+    private static byte[] EncodeBody(BodyTopologyAddition addition)
+    {
+        uint id = addition.Body.State.Definition.Id;
+        if (addition.Filter is { } filter && filter.Id != id) throw new EcsException("MUTABLE_BODY_FILTER");
+        var authoring = new RigidDynamicsWorld([addition.Body], continuousBodies: addition.Continuous ? [id] : [],
+            collision: addition.Filter is { } f ? new([f]) : null, kinematicBodies: addition.Body.IsKinematic ? [id] : []);
+        if (authoring.Bodies[0] != addition.Body) throw new EcsException("MUTABLE_BODY_CANONICAL");
+        var bytes = authoring.Save();
+        if (bytes.Length > MaximumBodyAuthoringBytes) throw new EcsException("MUTABLE_BODY_SIZE");
+        _ = DecodeBody(bytes); return bytes;
+    }
+    private static BodyTopologyAddition DecodeBody(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length > MaximumBodyAuthoringBytes) throw new EcsException("MUTABLE_BODY_SIZE");
+        var world = RigidDynamicsWorld.Load(bytes);
+        var collision = world.CollisionConfiguration;
+        if (world.Tick != 0 || world.Bodies.Length != 1 || world.Planes.Length != 0 || world.Meshes.Length != 0
+            || world.Joints.Length != 0 || world.ContactCache.Length != 0 || world.TriggerPairs.Length != 0
+            || world.PendingKinematicTargets.Length != 0 || world.SleepConfiguration is not null || world.Settings != default
+            || collision?.DisabledPairs.Length > 0 || collision is not null && collision.Filters.Length != 1)
+            throw new EcsException("MUTABLE_BODY_AUTHORING");
+        if (!world.Save().AsSpan().SequenceEqual(bytes)) throw new EcsException("MUTABLE_BODY_CANONICAL");
+        return new(world.Bodies[0], world.ContinuousBodies.Length != 0, collision is null ? null : collision.Filters.Single());
+    }
+
+    public byte[] Save() { Outside(); Validate(_ecs, _physics); return SaveCandidate(_ecs, _physics, _pending); }
+    private byte[] SaveCandidate(EcsWorld ecs, RigidDynamicsWorld physics, Command[] pending,
+        Dictionary<uint, ulong>? jointLifetimes = null, ulong? nextJointGeneration = null)
+    {
+        var lifetimes = jointLifetimes ?? _jointLifetimes; ulong next = nextJointGeneration ?? _nextJointGeneration;
+        ValidateJointLifetimes(ecs, physics, lifetimes, next);
+        if (pending.Length > MaximumPendingCommands) throw new EcsException("MUTABLE_PENDING_COUNT");
+        ValidateAuthoringPending(pending);
+        var state = ecs.Save(); var body = physics.Save();
+        using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Utf8, true);
+        w.Write(_authoringTopology ? "RIGSES14"u8 : _jointTopology ? "RIGSES13"u8 : "RIGSES12"u8);
+        w.Write(_authoringTopology ? 14u : _jointTopology ? 13u : 12u);
+        w.Write(_authoringTopology ? AuthoringFingerprint : _jointTopology ? JointFingerprint : Fingerprint); w.Write(_lineage);
+        w.Write(_fixedBindings.Length); w.Write(state.Length); w.Write(body.Length); w.Write(pending.Length);
+        foreach (var root in _fixedBindings) { WriteId(w, root.EntityId.ToString()); w.Write(root.ColliderId); }
+        w.Write(state); w.Write(body);
+        if (_jointTopology)
+        {
+            w.Write(next); w.Write(lifetimes.Count);
+            foreach (var lifetime in lifetimes.OrderBy(p => p.Key)) { w.Write(lifetime.Key); w.Write(lifetime.Value); }
+        }
+        foreach (var command in pending)
+        {
+            w.Write((uint)command.Kind); var c = command.Ecs;
+            if (command.Kind == Kind.CreateJoint)
+            {
+                w.Write(c.Handle.Index); w.Write(c.Handle.Generation); w.Write(command.EndpointB.Index); w.Write(command.EndpointB.Generation);
+                WriteJoint(w, command.Joint);
+            }
+            else if (command.Kind == Kind.DestroyJoint) { w.Write(command.JointHandle.Id); w.Write(command.JointHandle.Generation); }
+            else if (command.Kind == Kind.EditBody)
+            {
+                w.Write(c.Handle.Index); w.Write(c.Handle.Generation);
+                WritePrimitive(w, command.Expected); WritePrimitive(w, command.Replacement);
+            }
+            else if (command.Kind is Kind.CreatePlane or Kind.CreateMesh)
+            {
+                WriteEntity(w, c.Entity!); w.Write(command.Body!.Length); w.Write(command.Body);
+            }
+            else if (command.Kind is Kind.CreateBody or Kind.Create)
+            {
+                WriteEntity(w, c.Entity!);
+                if (command.Kind == Kind.CreateBody) { w.Write(command.Body!.Length); w.Write(command.Body); }
+            }
+            else
+            {
+                w.Write(c.Handle.Index); w.Write(c.Handle.Generation);
+                if (command.Kind is Kind.Add or Kind.Set) WriteComponent(w, c.Component!);
+                else if (command.Kind == Kind.Remove) WriteId(w, c.ComponentId.ToString());
+            }
+            if (stream.Length + 32 > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
+        }
+        w.Flush(); var payload = stream.ToArray();
+        if (payload.Length + 32 > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
+        return [.. payload, .. SHA256.HashData(payload)];
+    }
+    public static MutableRigidSession Load(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); return Load(bytes.AsSpan()); }
+    public static MutableRigidSession Load(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 124 || bytes.Length > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
+        if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new EcsException("MUTABLE_SNAPSHOT_HASH");
+        var r = new SnapshotReader(bytes[..^32]);
+        var magic = r.Bytes(8); bool authoringTopology = magic.SequenceEqual("RIGSES14"u8);
+        bool jointTopology = authoringTopology || magic.SequenceEqual("RIGSES13"u8);
+        if (!jointTopology && !magic.SequenceEqual("RIGSES12"u8) || r.UInt() != (authoringTopology ? 14u : jointTopology ? 13u : 12u)
+            || !r.Bytes(32).SequenceEqual(authoringTopology ? AuthoringFingerprint : jointTopology ? JointFingerprint : Fingerprint))
+            throw new EcsException("MUTABLE_SNAPSHOT_FORMAT");
+        var lineage = r.Bytes(32).ToArray();
+        int count = r.Count(96), ecsLength = r.Count(EcsWorld.MaximumSnapshotBytes), physicsLength = r.Count(MaximumSnapshotBytes), np = r.Count(MaximumPendingCommands);
+        var fixedBindings = new PhysicsEntityBinding[count]; EntityId previous = default;
+        for (int i = 0; i < count; i++)
+        {
+            var id = EntityId.Parse(r.Id());
+            if (!id.IsValid || i != 0 && id.CompareTo(previous) <= 0) throw new EcsException("MUTABLE_SNAPSHOT_ORDER");
+            fixedBindings[i] = new(id, r.UInt()); previous = id;
+        }
+        var ecs = EcsWorld.Load(r.Bytes(ecsLength)); var physics = RigidDynamicsWorld.Load(r.Bytes(physicsLength));
+        var lifetimes = new Dictionary<uint, ulong>(); ulong nextGeneration = 1;
+        if (jointTopology)
+        {
+            nextGeneration = r.ULong(); int length = r.Count(RigidDynamicsWorld.MaximumJoints); uint previousJoint = 0;
+            for (int i = 0; i < length; i++)
+            {
+                uint id = r.UInt(); ulong generation = r.ULong();
+                if (id <= previousJoint) throw new EcsException("MUTABLE_JOINT_LIFETIMES");
+                lifetimes.Add(id, generation); previousJoint = id;
+            }
+        }
+        var pending = new Command[np];
+        for (int i = 0; i < np; i++)
+        {
+            var kind = (Kind)r.UInt();
+            if (!jointTopology && kind is Kind.CreateJoint or Kind.DestroyJoint) throw new EcsException("MUTABLE_JOINT_PROFILE");
+            if (kind == Kind.CreateJoint)
+            {
+                var a = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
+                var b = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
+                pending[i] = new(kind, new(EcsCommandKind.Set, a), Joint: ReadJoint(ref r), EndpointB: b);
+            }
+            else if (kind == Kind.DestroyJoint) pending[i] = new(kind, new(EcsCommandKind.Destroy), JointHandle: new(r.UInt(), r.ULong()));
+            else if (authoringTopology && kind is Kind.CreatePlane or Kind.CreateMesh)
+            {
+                var entity = ReadEntity(ref r); var authoring = r.Bytes(r.Count(MaximumTerrainAuthoringBytes)).ToArray();
+                if (kind == Kind.CreatePlane) _ = DecodePlane(authoring); else _ = DecodeMesh(authoring);
+                pending[i] = new(kind, new(EcsCommandKind.Create, Entity: entity), authoring);
+            }
+            else if (authoringTopology && kind == Kind.EditBody)
+            {
+                var handle = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
+                pending[i] = new(kind, new(EcsCommandKind.Set, handle), Expected: ReadPrimitive(ref r), Replacement: ReadPrimitive(ref r));
+            }
+            else if (kind is Kind.CreateBody or Kind.Create)
+            {
+                var entity = ReadEntity(ref r); byte[]? body = null;
+                if (kind == Kind.CreateBody) { body = r.Bytes(r.Count(MaximumBodyAuthoringBytes)).ToArray(); _ = DecodeBody(body); }
+                pending[i] = new(kind, new(EcsCommandKind.Create, Entity: entity), body);
+            }
+            else
+            {
+                var handle = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
+                pending[i] = kind switch
+                {
+                    Kind.Destroy => new(kind, new(EcsCommandKind.Destroy, handle)),
+                    Kind.Add => new(kind, new(EcsCommandKind.Add, handle, Component: ReadComponent(ref r))),
+                    Kind.Set => new(kind, new(EcsCommandKind.Set, handle, Component: ReadComponent(ref r))),
+                    Kind.Remove => new(kind, new(EcsCommandKind.Remove, handle, ComponentId: ComponentId.Parse(r.Id()))),
+                    Kind.DestroyTerrain when authoringTopology => new(kind, new(EcsCommandKind.Destroy, handle)),
+                    _ => throw new EcsException("MUTABLE_COMMAND_KIND")
+                };
+            }
+        }
+        if (r.Remaining != 0) throw new EcsException("MUTABLE_SNAPSHOT_TRAILING");
+        var session = new MutableRigidSession(ecs, physics, fixedBindings, lineage, pending, jointTopology, lifetimes, nextGeneration, authoringTopology);
+        session.ValidateAuthoringPending(pending);
+        foreach (var command in pending) session.ValidateCommand(command);
+        if (!session.Save().AsSpan().SequenceEqual(bytes)) throw new EcsException("MUTABLE_SNAPSHOT_CANONICAL");
+        return session;
+    }
+    /// <summary>Restore allocator, body lifetimes and pending commands within the same initial session lineage.</summary>
+    public void Restore(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); Restore(bytes.AsSpan()); }
+    public void Restore(ReadOnlySpan<byte> bytes)
+    {
+        Outside(); var candidate = Load(bytes);
+        if (_authoringTopology != candidate._authoringTopology || _jointTopology != candidate._jointTopology || !_lineage.AsSpan().SequenceEqual(candidate._lineage)
+            || !_fixedBindings.AsSpan().SequenceEqual(candidate._fixedBindings)
+            || !FixedContractSame(_physics, candidate._physics, _jointTopology, _authoringTopology)) throw new EcsException("MUTABLE_RESTORE_PROFILE");
+        var protectedIds = _fixedBindings.Select(b => b.ColliderId)
+            .Concat(_jointTopology ? [] : _physics.Joints.SelectMany(j => new[] { j.BodyA, j.BodyB })).ToHashSet();
+        var owners = BindingOwners(_ecs); var restoredOwners = BindingOwners(candidate._ecs);
+        foreach (uint id in protectedIds)
+            if (owners[id] != restoredOwners[id]) throw new EcsException("MUTABLE_RESTORE_PROTECTED_OWNER");
+        var ecs = EcsWorld.Load(_ecs.Save()); ecs.Restore(candidate._ecs.Save());
+        Validate(ecs, candidate._physics); _ = SaveCandidate(ecs, candidate._physics, candidate._pending, candidate._jointLifetimes, candidate._nextJointGeneration);
+        _ecs = ecs; _physics = candidate._physics; _pending = candidate._pending;
+        _jointLifetimes = candidate._jointLifetimes; _nextJointGeneration = candidate._nextJointGeneration;
+    }
+    private static bool FixedContractSame(RigidDynamicsWorld a, RigidDynamicsWorld b, bool jointTopology, bool authoringTopology = false)
+    {
+        if (authoringTopology)
+            return a.ContactManifoldCcdProfile == b.ContactManifoldCcdProfile && a.Settings == b.Settings && a.SleepConfiguration == b.SleepConfiguration;
+        if (a.ContactManifoldCcdProfile != b.ContactManifoldCcdProfile || a.Settings != b.Settings || a.SleepConfiguration != b.SleepConfiguration || !a.Planes.SequenceEqual(b.Planes)
+            || !a.Meshes.SequenceEqual(b.Meshes) || !jointTopology && !a.Joints.SequenceEqual(b.Joints)) return false;
+        var protectedIds = a.Planes.Select(p => p.Id).Concat(a.Meshes.Select(m => m.Id))
+            .Concat(jointTopology ? [] : a.Joints.SelectMany(j => new[] { j.BodyA, j.BodyB })).ToHashSet();
+        foreach (uint id in protectedIds)
+        {
+            ColliderCollisionFilter Metadata(RigidDynamicsWorld world) => world.CollisionConfiguration?.Filters.FirstOrDefault(f => f.Id == id)
+                is { Id: not 0 } f ? f : new(id, 1, uint.MaxValue);
+            if (Metadata(a) != Metadata(b)) return false;
+        }
+        var ap = (a.CollisionConfiguration?.DisabledPairs ?? []).Where(p => protectedIds.Contains(p.ColliderA) && protectedIds.Contains(p.ColliderB));
+        var bp = (b.CollisionConfiguration?.DisabledPairs ?? []).Where(p => protectedIds.Contains(p.ColliderA) && protectedIds.Contains(p.ColliderB));
+        if (!ap.SequenceEqual(bp)) return false;
+        var ab = a.Bodies.Where(x => protectedIds.Contains(x.State.Definition.Id)).Select(ProtectedBody);
+        var bb = b.Bodies.Where(x => protectedIds.Contains(x.State.Definition.Id)).Select(ProtectedBody);
+        return ab.SequenceEqual(bb) && a.ContinuousBodies.Where(protectedIds.Contains).SequenceEqual(b.ContinuousBodies.Where(protectedIds.Contains));
+    }
+    private static (RigidBodyDefinition, bool, bool, RigidGeometry?, PhysicsVector3, PhysicsQuaternion) ProtectedBody(ContactBody b)
+        => (b.State.Definition, b.IsStatic, b.IsKinematic, b.Geometry,
+            b.IsStatic && !b.IsKinematic ? b.State.Position : default, b.IsStatic ? b.State.Orientation : default);
+
+    private static void WriteId(BinaryWriter w, string value) => w.Write(Encoding.ASCII.GetBytes(value));
+    private static void WriteJoint(BinaryWriter w, JointDefinition j)
+    {
+        w.Write(j.Id); w.Write((uint)j.Kind); w.Write(j.BodyA); w.Write(j.BodyB);
+        foreach (var v in new[] { j.LocalAnchorA, j.LocalAnchorB, j.LocalAxisA, j.LocalAxisB, j.LocalReferenceA, j.LocalReferenceB })
+        { w.Write(v.XRaw); w.Write(v.YRaw); w.Write(v.ZRaw); }
+        w.Write(j.LowerAngleRaw); w.Write(j.UpperAngleRaw); w.Write(j.MotorSpeedRaw); w.Write(j.MaximumMotorTorqueRaw);
+        w.Write(j.LimitEnabled); w.Write(j.MotorEnabled);
+    }
+    private static JointDefinition ReadJoint(ref SnapshotReader r)
+    {
+        uint id = r.UInt(); var kind = (JointKind)r.UInt(); uint a = r.UInt(), b = r.UInt();
+        var v = new PhysicsVector3[6]; for (int i = 0; i < v.Length; i++) v[i] = new(r.Raw(), r.Raw(), r.Raw());
+        return new(id, kind, a, b, v[0], v[1], v[2], v[3], v[4], v[5], r.Raw(), r.Raw(), r.Raw(), r.Raw(), r.Flag(), r.Flag());
+    }
+    private static void WriteString(BinaryWriter w, string value) { var data = Utf8.GetBytes(value); w.Write(data.Length); w.Write(data); }
+    private static void WriteEntity(BinaryWriter w, EcsEntityDefinition entity)
+    {
+        WriteId(w, entity.Id.ToString()); WriteString(w, entity.Name); var components = entity.Components; w.Write(components.Length);
+        foreach (var component in components) WriteComponent(w, component);
+    }
+    private static void WriteComponent(BinaryWriter w, EcsComponent component)
+    {
+        WriteId(w, component.ComponentId.ToString()); var fields = component.Fields; w.Write(fields.Length);
+        foreach (var field in fields)
+        {
+            WriteId(w, field.FieldId.ToString()); var v = field.Value; w.Write((uint)v.Kind);
+            switch (v.Kind)
+            {
+                case EcsValueKind.Int64: w.Write(v.Raw); break;
+                case EcsValueKind.Boolean: w.Write((byte)v.Raw); break;
+                case EcsValueKind.String: WriteString(w, v.Text!); break;
+                case EcsValueKind.EntityReference:
+                    w.Write(v.Reference is null ? (byte)0 : (byte)1); if (v.Reference is { } id) WriteId(w, id.ToString()); break;
+                default: throw new EcsException("MUTABLE_VALUE_KIND");
+            }
+        }
+    }
+    private static EcsEntityDefinition ReadEntity(ref SnapshotReader r)
+    {
+        var id = EntityId.Parse(r.Id()); string name = r.String(512); int count = r.Count(EcsWorld.MaximumSchemas);
+        var components = new EcsComponent[count]; for (int i = 0; i < count; i++) components[i] = ReadComponent(ref r);
+        return new(id, name, components);
+    }
+    private static EcsComponent ReadComponent(ref SnapshotReader r)
+    {
+        var id = ComponentId.Parse(r.Id()); int count = r.Count(EcsWorld.MaximumFields); var fields = new EcsFieldValue[count];
+        for (int i = 0; i < count; i++)
+        {
+            var field = FieldId.Parse(r.Id()); var kind = (EcsValueKind)r.UInt();
+            var value = kind switch
+            {
+                EcsValueKind.Int64 => EcsValue.FromInt64(r.Raw()),
+                EcsValueKind.Boolean => EcsValue.FromBoolean(r.Flag()),
+                EcsValueKind.String => EcsValue.FromString(r.String(1024)),
+                EcsValueKind.EntityReference => EcsValue.FromEntity(r.Flag() ? EntityId.Parse(r.Id()) : null),
+                _ => throw new EcsException("MUTABLE_VALUE_KIND")
+            };
+            fields[i] = new(field, value);
+        }
+        return new(id, fields);
+    }
+    private ref struct SnapshotReader(ReadOnlySpan<byte> data)
+    {
+        private ReadOnlySpan<byte> _data = data;
+        public readonly int Remaining => _data.Length;
+        public ReadOnlySpan<byte> Bytes(int count)
+        { if (count < 0 || count > _data.Length) throw new EcsException("MUTABLE_SNAPSHOT_LENGTH"); var result = _data[..count]; _data = _data[count..]; return result; }
+        public uint UInt() => BinaryPrimitives.ReadUInt32LittleEndian(Bytes(4));
+        public ulong ULong() => BinaryPrimitives.ReadUInt64LittleEndian(Bytes(8));
+        public int Count(int maximum) { uint n = UInt(); if (n > maximum) throw new EcsException("MUTABLE_SNAPSHOT_COUNT"); return (int)n; }
+        public long Raw() => BinaryPrimitives.ReadInt64LittleEndian(Bytes(8));
+        public bool Flag() => Bytes(1)[0] switch { 0 => false, 1 => true, _ => throw new EcsException("MUTABLE_SNAPSHOT_FLAG") };
+        public string Id()
+        {
+            var data = Bytes(36);
+            for (int i = 0; i < data.Length; i++)
+            {
+                byte c = data[i];
+                if (i is 8 or 13 or 18 or 23 ? c != (byte)'-' : c is not (>= (byte)'0' and <= (byte)'9') and not (>= (byte)'a' and <= (byte)'f'))
+                    throw new EcsException("MUTABLE_SNAPSHOT_UUID");
+            }
+            if (!Guid.TryParseExact(Encoding.ASCII.GetString(data), "D", out var id) || id == Guid.Empty) throw new EcsException("MUTABLE_SNAPSHOT_UUID");
+            return Encoding.ASCII.GetString(data);
+        }
+        public string String(int max)
+        {
+            try { return Utf8.GetString(Bytes(Count(max))); }
+            catch (DecoderFallbackException) { throw new EcsException("MUTABLE_SNAPSHOT_UNICODE"); }
+        }
+    }
+}

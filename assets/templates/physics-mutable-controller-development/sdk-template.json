@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 8,
+  "id": "physics-mutable-controller-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "PhysicsMutableControllerGame",
+  "serializer": "DEVHOST1/MUTCGM01",
+  "saveMigration": "version1-strict-no-layout-migration",
+  "sourceFiles": [
+    "MutableControllerScene.cs.template",
+    "MutableControllerGame.cs.template",
+    "MutableControllerCommands.cs.template",
+    "MutableControllerGameSnapshot.cs.template",
+    "MutableControllerInspect.cs.template",
+    "PhysicsMutableControllerPresentation.cs.template",
+    "PhysicsMutableControllerCapture.cs.template",
+    "PhysicsMutableControllerLogic.cs.template",
+    "DevelopmentCode.cs.template",
+    "DevelopmentProgram.cs.template",
+    "ControllerGameChecks.cs.template",
+    "ControllerGameContinuation.cs.template",
+    "Program.cs.template"
+  ],
+  "contentFiles": [],
+  "publicProjects": ["Engine.Contracts", "Engine.Core", "Engine.Physics", "Engine.Physics.Session", "Engine.Simulation", "Engine.Rendering", "Engine.Rendering.Vulkan", "Engine.Development"],
+  "shaderFiles": ["forward.vert.spv", "forward.frag.spv", "shadow.vert.spv", "ui.vert.spv", "ui.frag.spv", "forward.frag.spv.reflection.json"]
+}

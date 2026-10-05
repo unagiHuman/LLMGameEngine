@@ -1,0 +1,158 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed record DirectionalShadowObservation(string Id,string SceneId,string LightId,string ContentSha256,int Size,
+    ulong Image,ulong ImageView,ulong Framebuffer,ulong FrameUniform,ulong DescriptorSet,string ResourceId,string PassId,int CasterDraws,long CompletedSubmission)
+{
+    public int CascadeIndex{get;init;}
+    public string MapId{get;init;}="";
+    public float? NearDepth{get;init;}
+    public float? FarDepth{get;init;}
+    public long AllocationBytes{get;init;}
+    public float[] ViewProjection{get;init;}=[];
+    public long ValuesRevision{get;init;}=1;
+    public string DrawnContentSha256{get;init;}="";
+    public bool ValuesPending{get;init;}
+}
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private sealed class DirectionalShadowMapTarget
+    {
+        public ShadowTarget Depth=new();
+        public NativeBuffer? Uniform;
+        public DescriptorPool Pool;
+        public int CasterDraws;
+        public string DrawnContentSha256="";
+    }
+    private sealed class DirectionalShadowTarget
+    {
+        public required RenderDirectionalShadow Definition;
+        public required RenderDirectionalShadow Declaration;
+        public DirectionalShadowMapTarget[] Maps=[];
+    }
+    private readonly Dictionary<string,DirectionalShadowTarget> _directionalShadows=new(StringComparer.Ordinal);
+    private NativeBuffer? _directionalShadowReadback;
+    private ForwardReadbackObservation? _directionalShadowReadbackObservation;
+    private static int ShadowMapCount(RenderDirectionalShadow definition)=>definition.CascadeCount;
+    private static int ShadowMapSize(RenderDirectionalShadow definition,int index)=>definition.IsCascaded?definition.Cascades[index].Size:definition.Size;
+    private static Matrix4x4 ShadowMapProjection(RenderDirectionalShadow definition,int index)=>definition.IsCascaded?definition.Cascades[index].ViewProjection:definition.ViewProjection;
+    private static string ShadowMapId(RenderDirectionalShadow definition,int index)=>definition.IsCascaded?definition.Cascades[index].Id:definition.Id;
+    private static string ShadowResource(RenderDirectionalShadow definition,int index)=>"directional-shadow-"+definition.Id+(definition.IsCascaded?"-cascade-"+ShadowMapId(definition,index):"");
+    private static string ShadowPass(RenderDirectionalShadow definition,int index)=>"directional-shadow-pass-"+definition.Id+(definition.IsCascaded?"-cascade-"+ShadowMapId(definition,index):"");
+    private void CreateDirectionalShadows()
+    {
+        var declarations=(_materialProgramLibrary?.DeclaredShadows.Values??Enumerable.Empty<RenderDirectionalShadow>()).Concat(IsDeferred?[]:GenericShadowDefinitions()).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
+        if(declarations.Length>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");foreach(var group in declarations)if(group.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1)throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
+        _vk.GetPhysicalDeviceProperties(_physical,out var properties);
+        foreach(var definition in declarations.Select(g=>g.First()))
+        {
+            if(_pipelinePaths?.ColorPipeline?.Composition?.SceneId!=definition.SceneId)throw new RenderContractException("RENDER_SHADOW_SCENE");
+            if(!Capabilities.DepthAttachmentSampled)throw new RenderContractException("RENDER_SHADOW_DEPTH_UNSUPPORTED");
+            int count=ShadowMapCount(definition);
+            if(properties.Limits.MaxUniformBufferRange<208)throw new RenderContractException("RENDER_SHADOW_GPU_LIMIT");
+            for(int index=0;index<count;index++)if((uint)ShadowMapSize(definition,index)>properties.Limits.MaxImageDimension2D)throw new RenderContractException("RENDER_SHADOW_GPU_LIMIT");
+            var target=new DirectionalShadowTarget{Definition=definition,Declaration=definition,Maps=Enumerable.Range(0,count).Select(_=>new DirectionalShadowMapTarget()).ToArray()};
+            _directionalShadows.Add(definition.Id,target);
+            for(int index=0;index<count;index++)CreateDirectionalShadowMap(target.Maps[index],ShadowMapSize(definition,index));
+        }
+    }
+    private void CreateDirectionalShadowMap(DirectionalShadowMapTarget target,int mapSize)
+    {
+        uint size=(uint)mapSize;
+        target.Depth.Image=Image(size,size,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
+        ImageView view=target.Depth.Image.View;var framebuffer=new FramebufferCreateInfo{SType=StructureType.FramebufferCreateInfo,RenderPass=_shadowPass,AttachmentCount=1,PAttachments=&view,Width=size,Height=size,Layers=1};
+        Check(_vk.CreateFramebuffer(_device,in framebuffer,null,out target.Depth.Framebuffer),"CreateDirectionalShadowFramebuffer");Created();
+        target.Uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3]{new(DescriptorType.UniformBuffer,1),new(DescriptorType.SampledImage,1),new(DescriptorType.Sampler,1)};
+        var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=1,PoolSizeCount=3,PPoolSizes=sizes};Check(_vk.CreateDescriptorPool(_device,in pool,null,out target.Pool),"CreateDirectionalShadowPool");Created();
+        DescriptorSetLayout layout=_frameLayout;var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=target.Pool,DescriptorSetCount=1,PSetLayouts=&layout};
+        Check(_vk.AllocateDescriptorSets(_device,in allocate,out target.Depth.Set),"AllocateDirectionalShadowFrameSet");Created();
+        var uniform=new DescriptorBufferInfo(target.Uniform.Handle,0,208);
+        DescriptorImageInfo* images=stackalloc DescriptorImageInfo[2]{new(){ImageView=view,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal},new(){Sampler=_sampler}};
+        WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[3]{
+            new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Depth.Set,DstBinding=0,DescriptorType=DescriptorType.UniformBuffer,DescriptorCount=1,PBufferInfo=&uniform},
+            new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Depth.Set,DstBinding=1,DescriptorType=DescriptorType.SampledImage,DescriptorCount=1,PImageInfo=&images[0]},
+            new(){SType=StructureType.WriteDescriptorSet,DstSet=target.Depth.Set,DstBinding=2,DescriptorType=DescriptorType.Sampler,DescriptorCount=1,PImageInfo=&images[1]}};
+        _vk.UpdateDescriptorSets(_device,3,writes,0,null);
+    }
+    private void ValidateDirectionalShadows(ForwardScene scene,RenderDirectionalShadow? pendingShadow=null)
+    {
+        foreach(var target in _directionalShadows.Values)ValidateDirectionalShadowScene(CurrentDirectionalShadow(target.Definition,pendingShadow),scene);
+        if(_deferredLighting is not null)foreach(var definition in GBufferLighting(_deferredLighting).Binding.Shadows.Values)ValidateDirectionalShadowScene(CurrentDirectionalShadow(definition,pendingShadow),scene,"GBUFFER_LIGHTING_SHADOW_GEOMETRY");
+    }
+    private void WriteDirectionalShadowUniforms()
+    {
+        Span<byte> bytes=stackalloc byte[208];
+        foreach(var target in _directionalShadows.Values)for(int index=0;index<target.Maps.Length;index++)
+        {
+            _uniformBytes.CopyTo(bytes);Matrix(MemoryMarshal.Cast<byte,float>(bytes),16,ShadowMapProjection(target.Definition,index));Write(target.Maps[index].Uniform!,bytes);
+        }
+    }
+    private bool RecordDirectionalShadow(string passId,ForwardFrameInput input,List<ForwardInstance> instances)
+    {
+        foreach(var target in _directionalShadows.Values)for(int index=0;index<target.Maps.Length;index++)
+        {
+            if(ShadowPass(target.Definition,index)!=passId)continue;
+            var map=target.Maps[index];RecordDirectionalShadowMap(map,input.Scene,instances);map.DrawnContentSha256=target.Definition.ContentSha256;return true;
+        }
+        return false;
+    }
+    private void RecordDirectionalShadowMap(DirectionalShadowMapTarget target,ForwardScene scene,List<ForwardInstance> instances)
+    {
+        var depth=target.Depth;var clear=new ClearValue{DepthStencil=new(1,0)};var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_shadowPass,Framebuffer=depth.Framebuffer,RenderArea=new(new(0,0),new(depth.Image.Width,depth.Image.Height)),ClearValueCount=1,PClearValues=&clear};
+        _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(depth.Image.Width);target.CasterDraws=0;
+        for(int i=0;i<instances.Count;i++)if(instances[i].CastShadow)
+        {
+            string material=scene.Materials[instances[i].MaterialIndex].Id;BindMaterialProgram(_materials[material],depth.Set,true);Draw(scene,instances[i],i,1);target.CasterDraws++;_materialProgramsDrawnShadow.Add(material);
+        }
+        _vk.CmdEndRenderPass(_command);
+    }
+    private bool ApplyDirectionalShadowBarrier(GraphBarrier barrier)
+    {
+        foreach(var target in _directionalShadows.Values)for(int index=0;index<target.Maps.Length;index++)
+        {
+            if(ShadowResource(target.Definition,index)!=barrier.ResourceId)continue;
+            var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var sa=Mask(barrier.SourceMask);var da=Mask(barrier.DestinationMask);var image=target.Maps[index].Depth.Image;
+            Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,sa,da);_executedBarriers.Add(new(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-image"));return true;
+        }
+        return false;
+    }
+    private void DestroyDirectionalShadowMap(DirectionalShadowMapTarget target,bool freeBuffersAndImage)
+    {
+        if(target.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,target.Pool,null);Destroyed();target.Pool=default;if(target.Depth.Set.Handle!=0){Destroyed();target.Depth.Set=default;}}
+        if(target.Depth.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Depth.Framebuffer,null);Destroyed();target.Depth.Framebuffer=default;}
+        if(freeBuffersAndImage){if(target.Uniform is not null){Free(target.Uniform);target.Uniform=null;}if(target.Depth.Image is not null)Free(target.Depth.Image);}
+    }
+    private void DestroyDirectionalShadows()
+    {foreach(var target in _directionalShadows.Values)foreach(var map in target.Maps)DestroyDirectionalShadowMap(map,false);}
+    public DirectionalShadowObservation[] InspectDirectionalShadows()
+    {
+        Own();return _directionalShadows.Values.OrderBy(t=>t.Definition.Id,StringComparer.Ordinal).SelectMany(t=>t.Maps.Select((map,index)=>ShadowObservation(t.Definition,map,index,ShadowResource(t.Definition,index),ShadowPass(t.Definition,index)))).ToArray();
+    }
+    private DirectionalShadowObservation ShadowObservation(RenderDirectionalShadow definition,DirectionalShadowMapTarget map,int index,string resource,string pass)
+    {
+        var cascade=definition.IsCascaded?definition.Cascades[index]:null;
+        var projection=ShadowMapProjection(definition,index);
+        return new(definition.Id,definition.SceneId,definition.LightId,definition.ContentSha256,ShadowMapSize(definition,index),map.Depth.Image.Handle.Handle,map.Depth.Image.View.Handle,map.Depth.Framebuffer.Handle,map.Uniform?.Handle.Handle??0,map.Depth.Set.Handle,resource,pass,map.CasterDraws,_completed)
+        {CascadeIndex=index,MapId=ShadowMapId(definition,index),NearDepth=cascade?.NearDepth,FarDepth=cascade?.FarDepth,AllocationBytes=checked((long)map.Depth.Image.Allocation+(long)(map.Uniform?.Allocation??0)),ViewProjection=[projection.M11,projection.M12,projection.M13,projection.M14,projection.M21,projection.M22,projection.M23,projection.M24,projection.M31,projection.M32,projection.M33,projection.M34,projection.M41,projection.M42,projection.M43,projection.M44],ValuesRevision=_directionalShadowValueRevisions.GetValueOrDefault(definition.Id,1),DrawnContentSha256=map.DrawnContentSha256,ValuesPending=map.DrawnContentSha256!=definition.ContentSha256};
+    }
+    /// <summary>Explicit export of one retained independent map. No rendering or History advance.</summary>
+    public float[] ReadDirectionalShadow(string id)=>ReadDirectionalShadow(id,0);
+    public float[] ReadDirectionalShadow(string id,int cascadeIndex)
+    {
+        Own();if(!_directionalShadows.TryGetValue(id,out var target))throw new RenderContractException("RENDER_SHADOW_ID");if(cascadeIndex<0||cascadeIndex>=target.Maps.Length)throw new RenderContractException("RENDER_SHADOW_CASCADE_INDEX");if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");Wait();
+        var image=target.Maps[cascadeIndex].Depth.Image;ulong bytes=(ulong)image.Width*image.Height*DepthBytes;
+        if(_directionalShadowReadback is null||_directionalShadowReadback.Bytes<bytes){if(_directionalShadowReadback is{} old)Free(old);_directionalShadowReadback=Buffer(bytes,BufferUsageFlags.TransferDstBit);}
+        Begin();Transition(image,ImageLayout.DepthStencilReadOnlyOptimal,ImageLayout.TransferSrcOptimal,(PipelineStageFlags.FragmentShaderBit|PipelineStageFlags.ComputeShaderBit),PipelineStageFlags.TransferBit,AccessFlags.ShaderReadBit,AccessFlags.TransferReadBit);
+        var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.DepthBit,0,0,1),ImageExtent=new(image.Width,image.Height,1)};_vk.CmdCopyImageToBuffer(_command,image.Handle,ImageLayout.TransferSrcOptimal,_directionalShadowReadback.Handle,1,in copy);
+        Transition(image,ImageLayout.TransferSrcOptimal,ImageLayout.DepthStencilReadOnlyOptimal,PipelineStageFlags.TransferBit,(PipelineStageFlags.FragmentShaderBit|PipelineStageFlags.ComputeShaderBit),AccessFlags.TransferReadBit,AccessFlags.ShaderReadBit);
+        var host=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,Buffer=_directionalShadowReadback.Handle,Size=bytes,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,0,null,1,in host,0,null);Submit();
+        _directionalShadowReadbackObservation=new([new(ShadowResource(target.Definition,cascadeIndex),0,bytes)],bytes,_submitted,_completed);var values=Depth(ReadPipelineBuffer(_directionalShadowReadback,checked((int)bytes)));if(values.Any(v=>!float.IsFinite(v)||v is <0 or >1))throw new RenderContractException("GPU_DEPTH_INVALID");return values;
+    }
+    public ForwardReadbackObservation? LastDirectionalShadowReadback(){Own();return _directionalShadowReadbackObservation is{} value?value with{Copies=value.Copies.ToArray()}:null;}
+}

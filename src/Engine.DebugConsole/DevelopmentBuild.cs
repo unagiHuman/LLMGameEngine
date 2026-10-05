@@ -134,7 +134,7 @@ internal sealed class DevelopmentController : IDisposable
             string? preservedGoal=hash==prior?DevelopmentGoalSource.Create(Client.Accepted.Snapshot.State.Goal.GoalThresholdRaw):null;
             var switched=await Rebuild(preservedGoal,mode);if(switched.Status!="passed")throw new GameException(switched.Diagnostic??"DEV_PLAY_BUILD_FAILED");
         }
-        return await Client.Request("play");
+        if(config.GpuDisplay){await Client.GpuCommand("gpuPlay");return Client.Accepted;}return await Client.Request("play");
     }
     internal async Task<DevelopmentClient> StartPeer(DevSnapshot snapshot)
     {
@@ -144,6 +144,7 @@ internal sealed class DevelopmentController : IDisposable
     }
     internal async Task<DevelopmentSwitch> Rebuild(string? source, string mode, DevSnapshot? candidateSnapshot=null)
     {
+        if(!Client.Exited&&Client.GpuReply is not null)await Client.Synchronize();
         if (!Client.Exited && Client.Accepted.Snapshot.State.RunMode == "playing") await Client.Request("pause");
         var before = Client.Accepted.Snapshot; int oldPid = Client.ProcessId; long started = Stopwatch.GetTimestamp();
         string snapshot = Path.Combine(config.Output, "switch-input-" + (Switches.Count + 1).ToString("D4", System.Globalization.CultureInfo.InvariantCulture) + ".json"); DevelopmentFormat.WriteSnapshot(snapshot, candidateSnapshot??before);
@@ -153,6 +154,7 @@ internal sealed class DevelopmentController : IDisposable
             var attempt = await builds.Build(source); if (attempt.Status != "passed") throw new GameException(attempt.Diagnostic ?? "DEV_BUILD_FAILED");
             started = Stopwatch.GetTimestamp(); // Build has its own receipt; restore/switch budget starts here.
             candidate = await Launch(attempt, snapshot, mode);
+            if(config.GpuDisplay)await candidate.Synchronize();
             if (candidate.ProcessId == oldPid) throw new GameException("DEV_SWITCH_PID");
             if (mode == "exact" && DevelopmentFormat.SnapshotJson(candidate.Accepted.Snapshot) != DevelopmentFormat.SnapshotJson(before)) throw new GameException("DEV_SWITCH_EXACT_STATE");
             if (JsonSerializer.Serialize(candidate.Accepted.Snapshot.State.Game, GameJson.Default.GameSave) != JsonSerializer.Serialize(before.State.Game, GameJson.Default.GameSave)) throw new GameException("DEV_SWITCH_GAME_STATE");

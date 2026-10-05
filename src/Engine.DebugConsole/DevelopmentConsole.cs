@@ -15,11 +15,13 @@ internal static class DevelopmentConsole
 {
     internal static int Run(string[] args)
     {
-        var options=new Dictionary<string,string>(StringComparer.Ordinal);bool probe=false,cpu=false,realtimeProbe=false,longRealtimeProbe=false;
+        var options=new Dictionary<string,string>(StringComparer.Ordinal);bool probe=false,cpu=false,realtimeProbe=false,longRealtimeProbe=false,textureProbe=false,gpuDisplay=false,gpuProbe=false,gpuPerformance=false,gpuProfile=false,gpuProfileLocal=false,gpuMemoryProbe=false,screenPipelineProbe=false,deferredPipelineProbe=false,deferredPerformanceProbe=false;
         for(int i=0;i<args.Length;i++)
         {
-            if(args[i]=="--game-development")continue;if(args[i]=="--probe"){probe=true;continue;}if(args[i]=="--realtime-probe"){realtimeProbe=true;continue;}if(args[i]=="--long-realtime-probe"){longRealtimeProbe=true;continue;}if(args[i]=="--cpu"){cpu=true;continue;}
-            if(i+1>=args.Length||!new[]{"--root","--dotnet","--project","--runtime","--input","--closed-input","--shaders","--development-shaders","--output","--source-revision"}.Contains(args[i],StringComparer.Ordinal)||!options.TryAdd(args[i],args[++i]))return 2;
+            if(args[i]=="--deferred-performance-probe"){gpuDisplay=true;deferredPerformanceProbe=true;continue;}
+            if(args[i]=="--deferred-pipeline-probe"){gpuDisplay=true;screenPipelineProbe=true;deferredPipelineProbe=true;continue;}
+            if(args[i]=="--screen-pipeline-probe"){gpuDisplay=true;screenPipelineProbe=true;continue;}if(args[i]=="--gpu-pipeline-memory-probe"){gpuDisplay=true;gpuMemoryProbe=true;continue;}if(args[i]=="--gpu-profile-local-buffers"){gpuProfileLocal=true;continue;}if(args[i]=="--gpu-game-view-profile"){gpuDisplay=true;gpuProfile=true;continue;}if(args[i]=="--gpu-game-view-performance"){gpuDisplay=true;gpuProbe=true;gpuPerformance=true;continue;}if(args[i]=="--gpu-game-view"){gpuDisplay=true;continue;}if(args[i]=="--gpu-game-view-probe"){gpuDisplay=true;gpuProbe=true;continue;}if(args[i]=="--game-development")continue;if(args[i]=="--probe"){probe=true;continue;}if(args[i]=="--realtime-probe"){realtimeProbe=true;continue;}if(args[i]=="--long-realtime-probe"){longRealtimeProbe=true;continue;}if(args[i]=="--texture-probe"){textureProbe=true;continue;}if(args[i]=="--cpu"){cpu=true;continue;}
+            if(i+1>=args.Length||!new[]{"--root","--dotnet","--project","--runtime","--input","--closed-input","--shaders","--development-shaders","--output","--source-revision","--pipeline","--pipeline-probe","--pipeline-settings-probe","--pipeline-failure-probe"}.Contains(args[i],StringComparer.Ordinal)||!options.TryAdd(args[i],args[++i]))return 2;
         }
         if(!new[]{"--root","--dotnet","--project","--input","--shaders","--development-shaders","--output"}.All(options.ContainsKey))return 2;
         string runtime=options.GetValueOrDefault("--runtime","CoreCLR");if(runtime is not("CoreCLR" or "NativeAOT"))return 2;
@@ -29,11 +31,24 @@ internal static class DevelopmentConsole
         {
             GameFormat.NewDirectory(output);owned=true;
             var config=new DevelopmentConfiguration(Path.GetFullPath(options["--root"]),Path.GetFullPath(options["--dotnet"]),Path.GetFullPath(options["--project"]),runtime,
-                Path.GetFullPath(options["--input"]),Path.GetFullPath(options["--shaders"]),Path.GetFullPath(options["--development-shaders"]),output,options.GetValueOrDefault("--source-revision","working-tree-preflight"),cpu);
+                Path.GetFullPath(options["--input"]),Path.GetFullPath(options["--shaders"]),Path.GetFullPath(options["--development-shaders"]),output,options.GetValueOrDefault("--source-revision","working-tree-preflight"),cpu){GpuDisplay=gpuDisplay};
+            if(gpuDisplay&&cpu)throw new GameException("DEV_GPU_DISPLAY_REQUIRES_GPU");
             if(!output.StartsWith(config.Root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new GameException("DEV_CONSOLE_OUTPUT_WORKSPACE");
+            if(gpuProbe||gpuProfile||gpuMemoryProbe||deferredPerformanceProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
+            if(gpuProfileLocal&&!gpuProfile)throw new GameException("DEV_GPU_PROFILE_LOCAL_REQUIRES_PROFILE");
+            if(gpuProfile){Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",Path.Combine(output,"timing"));Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS",gpuProfileLocal?"1":null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LEGACY_BUFFERS",null);}
+            if(deferredPerformanceProbe){Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",Path.Combine(output,"timing"));Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS",null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LEGACY_BUFFERS",null);}
             if(longRealtimeProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
+            if(gpuMemoryProbe){Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS",null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LEGACY_BUFFERS",null);}
             controller=new(config);controller.Start().GetAwaiter().GetResult();
-            if(longRealtimeProbe) DevelopmentLongRealtimeProbe.Run(controller,config,checks,captures);
+            if(deferredPerformanceProbe)DevelopmentDeferredPerformanceProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"));
+            else if(screenPipelineProbe)DevelopmentScreenPipelineProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"),deferredPipelineProbe).GetAwaiter().GetResult();
+            else if(gpuMemoryProbe)DevelopmentGpuPipelineMemoryProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"));
+            else if(gpuProfile)DevelopmentGpuFrameProfileProbe.Run(controller,config,checks,options.GetValueOrDefault("--pipeline"));
+            else if(gpuProbe)DevelopmentGpuGameViewProbe.Run(controller,config,checks,captures,gpuPerformance,options.GetValueOrDefault("--pipeline"));
+            else if(options.TryGetValue("--pipeline-probe",out string? pipelineProbe))DevelopmentPipelineProbe.Run(controller,config,pipelineProbe,options.GetValueOrDefault("--pipeline-settings-probe"),options.GetValueOrDefault("--pipeline-failure-probe"),checks,captures).GetAwaiter().GetResult();
+            else if(textureProbe)DevelopmentTextureProbe.Run(controller,config,checks,captures).GetAwaiter().GetResult();
+            else if(longRealtimeProbe) DevelopmentLongRealtimeProbe.Run(controller,config,checks,captures);
             else if(realtimeProbe) DevelopmentRealtimeProbe.Run(controller,config,checks,captures);
             else if(probe)
             {
@@ -44,12 +59,12 @@ internal static class DevelopmentConsole
                     dataController.Start().GetAwaiter().GetResult();DataProbe(dataController,checks).GetAwaiter().GetResult();builds.AddRange(dataController.Builds.Attempts);switches.AddRange(dataController.Switches);
                 }
             }
-            else {using var host=new DevelopmentGameViewHost(config,controller,false);host.MessageLoop();if(host.LastError is not null)failure=host.LastError;}
+            else {if(options.TryGetValue("--pipeline",out string? pipeline)){if(cpu)throw new GameException("DEV_PIPELINE_GPU_REQUIRED");var reply=controller.Client.Request("asset",asset:DevelopmentPipelineProbe.Candidate(DevelopmentPipelineProbe.ReadPayload(pipeline),controller.Client.Accepted.Snapshot.State.RenderEpoch)).GetAwaiter().GetResult();if(reply.Status!="ok")throw new GameException(reply.Code??"DEV_PIPELINE_APPLY");}using var host=new DevelopmentGameViewHost(config,controller,false);host.MessageLoop();if(host.LastError is not null)failure=host.LastError;}
             builds.AddRange(controller.Builds.Attempts);switches.AddRange(controller.Switches);
         }
-        catch(Exception error){failure=error.GetType().Name+":"+error.Message;}
+        catch(Exception error){failure=error.GetType().Name+":"+error.Message;if(owned)File.WriteAllText(Path.Combine(output,"failure.log"),error.ToString(),DevelopmentFormat.Utf8);}
         finally {if(controller is not null&&builds.Count==0){builds.AddRange(controller.Builds.Attempts);switches.AddRange(controller.Switches);}dataController?.Dispose();controller?.Dispose();}
-        string status=failure is null&&checks.All(c=>c.Passed)?probe||realtimeProbe||longRealtimeProbe?"passed":"closed":"failed";
+        string status=failure is null&&checks.All(c=>c.Passed)?probe||realtimeProbe||longRealtimeProbe||textureProbe||gpuProbe||gpuProfile||gpuMemoryProbe||screenPipelineProbe||deferredPerformanceProbe||options.ContainsKey("--pipeline-probe")?"passed":"closed":"failed";
         var report=new DevelopmentConsoleReport(status,"P6 public opt-in game development / actual separate process",Environment.ProcessId,runtime,!cpu,checks.ToArray(),builds.ToArray(),switches.ToArray(),captures.ToArray(),failure,
             ["Human-visible usability, physical input, DPI/accessibility and audibility remain unverified.","Windows x64 subset; other CPU/platform/GPU and general physics are unverified.","NativeAOT method update is unsupported; changes use real compile and process restore."]);
         string json=JsonSerializer.Serialize(report,DevelopmentConsoleJson.Default.DevelopmentConsoleReport);if(owned)File.WriteAllText(Path.Combine(output,"report.json"),json+"\n",DevelopmentFormat.Utf8);Console.WriteLine(json);return status is "passed" or "closed"?0:1;

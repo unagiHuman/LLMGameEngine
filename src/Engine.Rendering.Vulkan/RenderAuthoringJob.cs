@@ -1,0 +1,178 @@
+using Engine.Rendering;
+using System.Numerics;
+
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>Convenient authoring uses the same public graph and owned Cook products as advanced composition.</summary>
+public sealed class RenderAuthoringComposer
+{
+    private readonly ShaderDevelopmentCooker cooker;
+    private readonly CancellationToken cancellation;
+    private readonly ShaderProgram? defaultSurface;
+    private RenderDeferredPipelineDefinition? deferred;
+    private readonly Dictionary<string, MaterialShaderPackage> programs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RenderDirectionalShadow> shadows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RenderDirectionalShadow> materialShadows = new(StringComparer.Ordinal);
+    internal string? Subject { get; private set; }
+    public RenderTargetCompositionBuilder Graph { get; } = new();
+    public ColorPipelineBuilder Resources => Graph.Colors;
+    internal RenderAuthoringComposer(ShaderDevelopmentCooker cooker, CancellationToken cancellation,ShaderProgram? defaultSurface=null)
+    { this.cooker = cooker; this.cancellation = cancellation;this.defaultSurface=defaultSurface; }
+    public RenderForwardOutputs Forward(string id, string sceneId, string viewId) => Graph.Forward(id, sceneId, viewId);
+    /// <summary>Cook registered lighting-free Material surfaces and connect explicit same-pixel HDR lighting. Register Material programs before calling this producer.</summary>
+    public RenderDeferredOutputs Deferred(string id,string sceneId,string viewId,RenderGBufferLightingDefinition lighting,
+        long memoryBudget=RenderDeferredPipelineDefinition.DefaultMemoryBudget,ShaderProgram? defaultSurface=null)
+    {
+        ArgumentNullException.ThrowIfNull(lighting);Subject="deferred:"+id;
+        foreach(var shadow in lighting.Binding.Shadows.Values)
+            if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
+        var geometry=cooker.CookGBuffer(defaultSurface??this.defaultSurface??MaterialShaderAuthoring.SurfaceFragment(),lighting.Layout,cancellation:cancellation).Package;
+        var named=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
+        foreach(var program in programs)named.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,lighting.Layout,cancellation:cancellation).Package);
+        var light=cooker.CookGBufferLighting(lighting,cancellation).Package;
+        var guides=cooker.CookGBufferLighting(RenderDeferredGuidesAuthoring.Definition(lighting.Layout),cancellation).Package;
+        var definition=new RenderDeferredPipelineDefinition(id,sceneId,viewId,geometry,light,lighting.Binding,named,memoryBudget,guides);
+        var result=Graph.Deferred(id,sceneId,viewId,definition);deferred=definition;return result;
+    }
+    /// <summary>Declare an owned depth producer. Bind its typed handle in Material, Color or numerical Compute.</summary>
+    public RenderDirectionalShadow DirectionalShadow(string id,string sceneId,RenderLight light,Matrix4x4 viewProjection,int size,float depthBias=.001f,int pcfRadius=1)
+    {
+        Subject="shadow:"+id;
+        var shadow=new RenderDirectionalShadow(id,sceneId,light,viewProjection,size,depthBias,pcfRadius);
+        if(shadows.ContainsKey(id))throw new RenderContractException("RENDER_SHADOW_ID");
+        if(shadows.Count>=1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
+        shadows.Add(id,shadow);return shadow;
+    }
+    /// <summary>Declare one owned directional producer with independent depth maps and an explicit selection View. Refit and apply a candidate when changing that View.</summary>
+    public RenderDirectionalShadow DirectionalCascades(string id,string sceneId,RenderLight light,ForwardCamera selectionView,
+        IReadOnlyList<RenderShadowCascade> cascades,float blendFraction=.1f)
+    {
+        Subject="shadow:"+id;
+        var shadow=new RenderDirectionalShadow(id,sceneId,light,selectionView,cascades,blendFraction);
+        if(shadows.ContainsKey(id))throw new RenderContractException("RENDER_SHADOW_ID");
+        if(shadows.Count>=RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
+        shadows.Add(id,shadow);return shadow;
+    }
+    public RenderColor Color(string id, RenderColor input, RenderShaderDefinition shader, RenderColor? auxiliary = null)
+    {
+        Subject = "pass:user-" + id;
+        if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        ValidateSampleShadows(shader);var package = cooker.Cook(shader, cancellation).Package;
+        return Resources.Shader(id, input, package, shader.Uniforms, auxiliary, shader.Samples);
+    }
+    public void Compute(string id, RenderStorageBuffer output, RenderShaderDefinition shader)
+    {
+        Subject = "pass:user-" + id;
+        if (shader.Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        ValidateSampleShadows(shader);var package = cooker.Cook(shader, output.Format,cancellation).Package;
+        Resources.Compute(id, package, output, shader.Uniforms, shader.Samples);
+    }
+    public MaterialProgramBinding Material(string id, RenderShaderDefinition shader)
+    {
+        Subject = "material-program:" + id;
+        if(deferred is not null)throw new RenderContractException("DEFERRED_MATERIAL_REGISTRATION_ORDER");
+        if (shader.Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        // Validate the public ID and binding before invoking the compiler.
+        var binding = shader.MaterialBinding(id);
+        foreach(var shadow in binding.Shadows.Values)
+            if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
+        if (programs.ContainsKey(id)) throw new RenderContractException("MATERIAL_PROGRAM_ID");
+        if (programs.Count >= MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+        programs.Add(id, cooker.CookMaterial(shader.Program, cancellation: cancellation,screenData:true).Package);
+        foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
+        return binding;
+    }
+    // Deferred owns its lighting maps in Definition.Binding. Do not also create legacy Forward shadow producers for those maps.
+    internal MaterialProgramLibrary? Programs => programs.Count == 0 ? null : new(programs,shadows:deferred is null?shadows:materialShadows);
+    private void ValidateSampleShadows(RenderShaderDefinition shader)
+    {foreach(var sample in shader.Samples.Values)if(sample.ShadowProducer is {} shadow&&(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow)))throw new RenderContractException("RENDER_SHADOW_OWNER");}
+    internal void ValidateShadows(ColorPipelinePlan plan)
+    {
+        foreach(var shadow in shadows.Values)
+            if(plan.Composition?.SceneId!=shadow.SceneId)throw new RenderContractException("RENDER_SHADOW_SCENE");
+        if(shadows.Count>0&&programs.Count==0&&plan.Deferred is null&&!plan.UsesGenericShadows)throw new RenderContractException("RENDER_SHADOW_PROGRAM_REQUIRED");
+    }
+}
+
+public sealed record RenderAuthoringBuildResult(bool Succeeded, ColorPipelinePlan? Plan, MaterialProgramLibrary? MaterialPrograms,
+    RenderingAuthoringDiagnostic[] Diagnostics, int CookCount, int CacheHits)
+{
+    public ColorPipelinePlan RequirePlan() => Plan ?? throw new RenderContractException(Diagnostics.FirstOrDefault()?.Code ?? "AUTHORING_PLAN_MISSING");
+}
+public sealed record RenderAuthoringApplyResult(bool Applied, long Revision, RenderAuthoringBuildResult? Build,
+    PipelineApplyResult? Application, RenderingAuthoringDiagnostic[] Diagnostics);
+
+/// <summary>Synchronous one-owner development operation; no Compiler or LLM dependency is added to Runtime restore.</summary>
+public sealed class RenderAuthoringJob
+{
+    private readonly int owner = Environment.CurrentManagedThreadId;
+    private readonly ShaderDevelopmentCooker cooker;
+    public RenderAuthoringJob(ShaderDevelopmentCooker cooker) { ArgumentNullException.ThrowIfNull(cooker); this.cooker = cooker; }
+    private void Own() { if (Environment.CurrentManagedThreadId != owner) throw new RenderContractException("AUTHORING_THREAD"); }
+    public PipelineDevelopmentSession CreateSession(ForwardShaderPaths basePaths, RenderPipelineSettings settings, RenderPipelineShaderPaths effects)
+    {
+        Own(); var material = basePaths.MaterialPackage ?? cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment(),screenData:true).Package;
+        return new(basePaths with { MaterialPackage = material }, settings, effects);
+    }
+    public RenderAuthoringBuildResult Build(Func<RenderAuthoringComposer, RenderColor> compose, RenderTargetProfile profile,
+        RenderDeviceCapabilities capabilities, IEnumerable<RenderRequirement>? requirements = null, CancellationToken cancellation = default,
+        ShaderProgram? defaultSurface = null)
+    {
+        Own(); ArgumentNullException.ThrowIfNull(compose); int cooked = cooker.CookCount, hits = cooker.CacheHits;
+        var builder = new RenderAuthoringComposer(cooker, cancellation,defaultSurface);
+        try
+        {
+            cancellation.ThrowIfCancellationRequested(); var output = compose(builder); cancellation.ThrowIfCancellationRequested();
+            var plan = builder.Graph.Compile(output, profile, capabilities, requirements);builder.ValidateShadows(plan); var programs = builder.Programs;
+            return new(true, plan, programs, [], cooker.CookCount - cooked, cooker.CacheHits - hits);
+        }
+        catch (Exception e) when (Recoverable(e))
+        {
+            var diagnostic = RenderingAuthoringDiagnostics.FromException(e, builder.Subject, target: profile.Target,
+                connectionPath: builder.Subject is { } subject ? [subject] : []);
+            return new(false, null, null, [diagnostic], cooker.CookCount - cooked, cooker.CacheHits - hits);
+        }
+    }
+    public RenderAuthoringApplyResult TryApply(PipelineDevelopmentSession session, long expectedRevision, RenderSceneFrame scene,
+        string sceneId, RenderPipelineSettings settings, RenderPipelineShaderPaths effects,
+        Func<RenderAuthoringComposer, RenderColor> compose, RenderTargetProfile profile,
+        IEnumerable<RenderRequirement>? requirements = null, CancellationToken cancellation = default)
+    {
+        Own(); if (expectedRevision != session.Revision)
+            return new(false, session.Revision, null, null, [RenderingAuthoringDiagnostics.Create("PIPELINE_REVISION_CONFLICT",
+                "The active rendering revision changed; inspect it before applying this candidate.", expected: expectedRevision.ToString(),
+                actual: session.Revision.ToString(), revision: session.Revision)]);
+        var build = Build(compose, profile, session.Capabilities, requirements, cancellation,session.MaterialPackage?.Fragment);
+        if (!build.Succeeded) return new(false, session.Revision, build, null, build.Diagnostics);
+        if (cancellation.IsCancellationRequested)
+            return new(false, session.Revision, build, null, [RenderingAuthoringDiagnostics.Create("AUTHORING_CANCELLED", "Candidate was cancelled before GPU application.", revision: session.Revision)]);
+        var applied = session.TryApplyAuthoring(expectedRevision, build.RequirePlan(), settings, effects, scene, sceneId, build.MaterialPrograms);
+        var diagnostics = applied.Applied ? Array.Empty<RenderingAuthoringDiagnostic>() : applied.AuthoringDiagnostics.Length>0?applied.AuthoringDiagnostics:[RenderingAuthoringDiagnostics.Create(applied.Code ?? "AUTHORING_APPLY_FAILED",
+            "The candidate was rejected. The previous renderer and warm History were retained.", subject: sceneId, revision: applied.Revision,
+            target: profile.Target, connectionPath: ["scene:" + sceneId])];
+        return new(applied.Applied, applied.Revision, build, applied, diagnostics);
+    }
+    /// <summary>Validated value update: the identical program/ABI is required. This does not evaluate arbitrary shader outputs.</summary>
+    public long SetParameters(PipelineDevelopmentSession session, long expectedRevision, string passId, RenderShaderDefinition values)
+    { Own(); return session.SetParameters(expectedRevision, passId, values); }
+    public long SetDeferredLighting(PipelineDevelopmentSession session,long expectedRevision,RenderGBufferLightingDefinition values)
+    {Own();return session.SetDeferredLighting(expectedRevision,values);}
+    /// <summary>Explicit current Shadow value update; the existing compiled programs and native map layout remain accepted.</summary>
+    public long SetDirectionalShadowValues(PipelineDevelopmentSession session,long expectedRevision,RenderDirectionalShadow values,RenderSceneFrame? frame=null)
+    {Own();return session.SetDirectionalShadowValues(expectedRevision,values,frame);}
+    /// <summary>Save the current accepted program library and current values, not the originally authored defaults.</summary>
+    public byte[] SaveCurrent(PipelineDevelopmentSession session, RenderPipelineSettings settings, ForwardShaderPaths basePaths, string effectsPath)
+    {
+        Own(); if (settings != session.Settings) throw new RenderContractException("AUTHORING_SAVE_SETTINGS");
+        var active=session.ActiveForward;
+        if (basePaths.Vertex!=active.Vertex||basePaths.Fragment!=active.Fragment||basePaths.ShadowVertex!=active.ShadowVertex
+            ||basePaths.UiVertex!=active.UiVertex||basePaths.UiFragment!=active.UiFragment||basePaths.ReflectionJson!=active.ReflectionJson
+            ||effectsPath!=session.ActiveEffects.EffectsCompute) throw new RenderContractException("AUTHORING_SAVE_RESOURCES");
+        var material = session.MaterialPackage ?? throw new RenderContractException("AUTHORING_SAVE_MATERIAL_REQUIRED");
+        return DevelopmentPipelinePackage.CreateAccepted(material, settings, active, session.ActiveEffects, session.ExportColorPipeline(), session.MaterialPrograms);
+    }
+    public byte[] SaveCurrent(PipelineDevelopmentSession session)
+    { Own(); return SaveCurrent(session, session.Settings, session.ActiveForward, session.ActiveEffects.EffectsCompute); }
+    private static bool Recoverable(Exception e) => e is ShaderBuildException or RenderContractException or IOException or InvalidDataException
+        or System.Text.Json.JsonException or InvalidOperationException or ArgumentException or OperationCanceledException;
+}

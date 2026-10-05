@@ -1,0 +1,166 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed record ColorHistoryState(string Id,string Resource,string Source,ShaderSemantic Space,[property:JsonIgnore]Vector4 Initial,
+    bool Valid,long Frames,long Generation,string ResetReason,ulong ReadBuffer,ulong WriteBuffer,int Width,int Height)
+{ public float[] InitialRgba=>[Initial.X,Initial.Y,Initial.Z,Initial.W]; }
+
+public sealed record ColorHistoryInitializationObservation(string Mode,int TargetBuffers,int NonzeroHistories,int UploadBuffers,
+    ulong TargetBytes,ulong UploadBytes,ulong UploadAllocationBytes,long BeforeAllocationBytes,long WithUploadsAllocationBytes,
+    long AfterAllocationBytes,int CopyCommands,int FillCommands,long CompletedSubmission)
+{
+    public void WriteTo(System.Text.Json.Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();writer.WriteString("mode",Mode);writer.WriteNumber("targetBuffers",TargetBuffers);
+        writer.WriteNumber("nonzeroHistories",NonzeroHistories);writer.WriteNumber("uploadBuffers",UploadBuffers);
+        writer.WriteNumber("targetBytes",TargetBytes);writer.WriteNumber("uploadBytes",UploadBytes);writer.WriteNumber("uploadAllocationBytes",UploadAllocationBytes);
+        writer.WriteNumber("beforeAllocationBytes",BeforeAllocationBytes);writer.WriteNumber("withUploadsAllocationBytes",WithUploadsAllocationBytes);
+        writer.WriteNumber("afterAllocationBytes",AfterAllocationBytes);writer.WriteNumber("copyCommands",CopyCommands);
+        writer.WriteNumber("fillCommands",FillCommands);writer.WriteNumber("completedSubmission",CompletedSubmission);writer.WriteEndObject();
+    }
+}
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private readonly Dictionary<string,ColorHistoryDefinition> _colorHistories=new(StringComparer.Ordinal);
+    private readonly HashSet<string> _historyBufferIds=new(StringComparer.Ordinal);
+    private long _historyFrames,_historyGeneration;
+    private string _historyResetReason="created";
+    private bool _historyValid;
+    private ColorHistoryInitializationObservation? _historyInitialization;
+    private readonly bool _legacyHistoryInitialization=Environment.GetEnvironmentVariable("ENGINE_DEFERRED_LEGACY_HISTORY_INITIALIZATION")=="1";
+    private bool CompactHistoryInitialization=>IsDeferred&&!_legacyHistoryInitialization;
+    public ColorHistoryInitializationObservation? LastColorHistoryInitialization(){Own();return _historyInitialization;}
+    private void CreateColorHistories(ColorPipelinePlan plan)
+    {
+        foreach(var h in plan.Histories)
+        {
+            _colorHistories.Add(h.Id,h);
+            foreach(var id in new[]{h.Resource,h.NextResource})
+            {
+                _historyBufferIds.Add(id);
+                _pipelineBuffers.Add(id,Buffer((ulong)_renderWidth*_renderHeight*16,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
+            }
+        }
+        if(_colorHistories.Count>0)ResetColorHistory("created");
+    }
+    /// <summary>Clear the derived per-renderer cache after a camera cut or simulation branch. Does not change simulation state.</summary>
+    public void ResetColorHistory(string reason="explicit")
+    {
+        Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("COLOR_HISTORY_RESET_REASON");
+        if(_colorHistories.Count==0)throw new RenderContractException("COLOR_HISTORY_NOT_CONFIGURED");
+        Wait();var uploads=new List<NativeBuffer>();bool compact=CompactHistoryInitialization;
+        long beforeAllocation=_allocation,withUploads=beforeAllocation;ulong targetBytes=0,uploadBytes=0,uploadAllocation=0;
+        int copyCommands=0,fillCommands=0,nonzeroHistories=0;
+        try
+        {
+            var data=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);
+            var seeds=new Dictionary<(int,int,int,int),NativeBuffer>();
+            Span<Vector4> initial=stackalloc Vector4[1];
+            foreach(var h in _colorHistories.Values.Where(h=>h.Initial!=Vector4.Zero))
+            {
+                nonzeroHistories++;
+                if(compact)
+                {
+                    var key=(BitConverter.SingleToInt32Bits(h.Initial.X),BitConverter.SingleToInt32Bits(h.Initial.Y),BitConverter.SingleToInt32Bits(h.Initial.Z),BitConverter.SingleToInt32Bits(h.Initial.W));
+                    if(!seeds.TryGetValue(key,out var seed))
+                    {
+                        seed=Buffer(16,BufferUsageFlags.TransferSrcBit);uploads.Add(seed);seeds.Add(key,seed);
+                        initial[0]=h.Initial;Write(seed,MemoryMarshal.AsBytes(initial));
+                    }
+                    data.Add(h.Id,seed);
+                }
+                else
+                {
+                    var values=new Vector4[checked((int)(_renderWidth*_renderHeight))];Array.Fill(values,h.Initial);
+                    var staging=Buffer((ulong)values.Length*16,BufferUsageFlags.TransferSrcBit);uploads.Add(staging);
+                    Write(staging,MemoryMarshal.AsBytes(values.AsSpan()));data.Add(h.Id,staging);
+                }
+            }
+            withUploads=_allocation;uploadBytes=uploads.Aggregate(0UL,(sum,b)=>sum+b.Bytes);uploadAllocation=uploads.Aggregate(0UL,(sum,b)=>sum+b.Allocation);
+            Begin();
+            foreach(var h in _colorHistories.Values)foreach(var id in new[]{h.Resource,h.NextResource})
+            {
+                var target=_pipelineBuffers[id];
+                targetBytes+=target.Bytes;
+                var barrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.MemoryReadBit|AccessFlags.MemoryWriteBit,DstAccessMask=AccessFlags.TransferWriteBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=target.Handle,Size=target.Bytes};
+                _vk.CmdPipelineBarrier(_command,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,0,0,null,1,in barrier,0,null);
+                if(data.TryGetValue(h.Id,out var upload))
+                {
+                    var host=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.HostWriteBit,DstAccessMask=AccessFlags.TransferReadBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=upload.Handle,Size=upload.Bytes};
+                    _vk.CmdPipelineBarrier(_command,PipelineStageFlags.HostBit,PipelineStageFlags.TransferBit,0,0,null,1,in host,0,null);
+                    var copy=new BufferCopy(0,0,compact?16UL:target.Bytes);_vk.CmdCopyBuffer(_command,upload.Handle,target.Handle,1,in copy);copyCommands++;
+                    if(compact)for(ulong written=16;written<target.Bytes;)
+                    {
+                        var readable=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.TransferReadBit|AccessFlags.TransferWriteBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=target.Handle,Size=target.Bytes};
+                        _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.TransferBit,0,0,null,1,in readable,0,null);
+                        ulong count=Math.Min(written,target.Bytes-written);var repeat=new BufferCopy(0,written,count);
+                        _vk.CmdCopyBuffer(_command,target.Handle,target.Handle,1,in repeat);copyCommands++;written+=count;
+                    }
+                }
+                else{_vk.CmdFillBuffer(_command,target.Handle,0,target.Bytes,0);fillCommands++;}
+                var ready=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.ShaderReadBit|AccessFlags.TransferReadBit|AccessFlags.TransferWriteBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=target.Handle,Size=target.Bytes};
+                _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit|PipelineStageFlags.TransferBit,0,0,null,1,in ready,0,null);
+            }
+            Submit();_historyValid=false;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_historyFrames=0;_historyGeneration++;_historyResetReason=reason;if(_usesMotion)ResetMotionState(reason);
+        }
+        // An unsuccessful fence wait leaves resources owned by _buffers until terminal device teardown.
+        finally{if(!_poisoned&&_submitted==_completed)foreach(var upload in uploads)Free(upload);}
+        _historyInitialization=new(compact?"seed-copy":"full-upload-reference",_colorHistories.Count*2,nonzeroHistories,uploads.Count,
+            targetBytes,uploadBytes,uploadAllocation,beforeAllocation,withUploads,_allocation,copyCommands,fillCommands,_completed);
+    }
+    private void BindColorHistories()
+    {
+        foreach(var step in _effectSteps.Where(s=>s.Custom?.Samples.Values.Any(b=>b.HistoryHandle is not null)==true))
+            WriteColorSampleDescriptors(step,_effectSets[step.Id]);
+    }
+    private bool RecordColorHistory(string passId)
+    {
+        foreach(var h in _colorHistories.Values)if(passId=="history-store-"+h.Id)
+        {
+            var source=_pipelineBuffers[h.Source];var target=_pipelineBuffers[h.NextResource];
+            var copy=new BufferCopy(0,0,source.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,target.Handle,1,in copy);return true;
+        }
+        return false;
+    }
+    private void CommitColorHistories()
+    {
+        if(_colorHistories.Count==0)return;
+        foreach(var h in _colorHistories.Values)
+            (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
+        _historyValid=true;_historyFrames++;
+    }
+    public ColorHistoryState[] InspectColorHistory()
+    {
+        Own();return _colorHistories.Values.Select(h=>new ColorHistoryState(h.Id,h.Resource,h.Source,h.Space,h.Initial,
+            _historyValid,_historyFrames,_historyGeneration,_historyResetReason,_pipelineBuffers[h.Resource].Handle.Handle,_pipelineBuffers[h.NextResource].Handle.Handle,(int)_renderWidth,(int)_renderHeight)).ToArray();
+    }
+    /// <summary>Explicit allocating readback of history for the next frame. Never called by normal rendering.</summary>
+    public float[] ReadColorHistory(string id)
+    {
+        Own();if(!_colorHistories.TryGetValue(id,out var h))throw new RenderContractException("COLOR_HISTORY_ID");
+        return ReadColorTensor(_pipelineBuffers[h.Resource],h.Resource);
+    }
+    /// <summary>Owned declaration with current uniform values. GPU history contents are deliberately excluded.</summary>
+    public ColorPipelinePlan ExportColorPipeline()
+    {
+        Own();return ExportColorPipelineCore();
+    }
+    private ColorPipelinePlan ExportColorPipelineCore(RenderDirectionalShadow? pendingShadow=null)
+    {
+        var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("COLOR_PLAN_NOT_CONFIGURED");
+        var passes=plan.Passes.Select(p=>p.Shader is null?p:p with{
+            Uniforms=_colorUniformValues[p.Id].ToDictionary(v=>v.Key,v=>v.Value.ToArray(),StringComparer.Ordinal),UniformValues=ColorPipelineBuilder.ValidateUniforms(p.Shader.Program,_colorUniformValues[p.Id]).Values,
+            Samples=p.Samples.ToDictionary(s=>s.Key,s=>s.Value.ShadowProducer is{} shadow?ColorSampleBinding.Shadow(CurrentDirectionalShadow(shadow,pendingShadow,"COLOR_SHADOW_PRODUCER_REQUIRED")):s.Value,StringComparer.Ordinal)}).ToArray();
+        var deferred=plan.Deferred is{} definition?definition.WithBinding(CurrentLightingShadowBinding(GBufferLighting(_deferredLighting!),GBufferLighting(_deferredLighting!).Binding,pendingShadow)):null;
+        var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile){Deferred=deferred};
+        var composition=plan.Composition;
+        if(composition is not null&&(pendingShadow is not null||_directionalShadowValues.Count>0))composition=new(composition.ForwardId,composition.SceneId,composition.ViewId,composition.Profile,composition.CompiledAgainst,composition.Requirements,valuePlan);
+        return new(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile){Composition=composition,Deferred=deferred};
+    }
+}

@@ -1,0 +1,127 @@
+using System.Numerics;
+
+namespace Engine.Rendering;
+
+/// <summary>Pointwise color programs for composable GPU passes. Bindings are supplied by the public color plan.</summary>
+public static partial class ColorShaderAuthoring
+{
+    public const string BindingAbi = "engine-color-64-v1";
+    public const string SampledBindingAbi = "engine-sampled-color-64-v1";
+    public const string ViewBindingAbi = "engine-view-color-64-v1";
+    public const string ViewSampledBindingAbi = "engine-view-sampled-color-64-v1";
+    public const string SurfaceSampledBindingAbi = "engine-surface-sampled-color-64-v1";
+    public const string SurfaceViewSampledBindingAbi = "engine-surface-view-sampled-color-64-v1";
+    public const string CoordinateBindingAbi = "engine-coordinate-color-64-v1";
+    public const string CoordinateSampledBindingAbi = "engine-coordinate-sampled-color-64-v1";
+    public const string SurfaceCoordinateBindingAbi = "engine-surface-coordinate-sampled-color-64-v1";
+    public const string MotionBindingAbi = "engine-motion-sampled-color-64-v1";
+    public const string SurfaceBufferBindingAbi = "engine-surface-buffer-color-64-v1";
+    public static bool UsesView(ShaderProgram program)=>RenderViewInputs.RequiresView(program);
+    public static string AbiFor(ShaderProgram program)=>RenderShadowSampling.IsGeneric(program)?RenderShadowSampling.ColorBindingAbi:RenderSurfaceSampling.RequiresBuffer(program)?SurfaceBufferBindingAbi:RenderMotionSampling.RequiresMotion(program)?MotionBindingAbi:RenderViewShader.RequiresCoordinates(program)
+        ?RenderSurfaceSampling.RequiresSurface(program)?SurfaceCoordinateBindingAbi:program.Resources.Length==0?CoordinateBindingAbi:CoordinateSampledBindingAbi
+        :RenderSurfaceSampling.RequiresSurface(program)
+        ?UsesView(program)?SurfaceViewSampledBindingAbi:SurfaceSampledBindingAbi
+        :UsesView(program)
+        ?program.Resources.Length==0?ViewBindingAbi:ViewSampledBindingAbi
+        :program.Resources.Length==0?BindingAbi:SampledBindingAbi;
+    public static ShaderProgram Preset(string name)
+    {
+        if(name=="distance-fog")return DistanceFog();
+        var b = new ShaderGraphBuilder();
+        if(name=="nonfinite")
+        {var invalid=b.Divide(b.Constant(Vector2.One),b.Constant(Vector2.Zero));return b.Build("engineColor",b.Sample(b.ColorBuffer("invalidWitness"),invalid,b.Constant(0f)));}
+        var color = b.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+        ShaderExpr<ShaderFloat4> result = name switch
+        {
+            "tint" => b.Multiply(color, b.Uniform<ShaderFloat4>("tint", ShaderSemantic.None)),
+            "mix" => b.Lerp(color, b.Input<ShaderFloat4>("auxColor", ShaderSemantic.LinearColor), b.Uniform<ShaderFloat>("weight")),
+            "fog" => b.Lerp(color, b.Uniform<ShaderFloat4>("fogColor", ShaderSemantic.LinearColor),
+                b.Saturate(b.Multiply(b.Input<ShaderFloat>("depth"), b.Uniform<ShaderFloat>("density")))),
+            "nonfinite" => b.Divide(color, b.Constant(Vector4.Zero)),
+            _ => throw new RenderContractException("COLOR_PRESET")
+        };
+        return b.Build("engineColor", result);
+    }
+    /// <summary>A game-side distance-fog example; background stays unchanged and density is inverse world units.</summary>
+    public static ShaderProgram DistanceFog()
+    {
+        var b=new ShaderGraphBuilder();var color=b.Input<ShaderFloat4>("color",ShaderSemantic.LinearColor);
+        var distance=b.Input<ShaderFloat>(RenderViewInputs.CameraDistanceInput);var valid=b.Input<ShaderBool>(RenderViewInputs.SurfaceValidInput);
+        var amount=b.Saturate(b.Multiply(distance,b.Uniform<ShaderFloat>("density")));
+        var fog=b.Lerp(color,b.Uniform<ShaderFloat4>("fogColor",ShaderSemantic.LinearColor),amount);
+        return b.Build("engineDistanceFog",b.Select(valid,fog,color));
+    }
+    public static ShaderBuildResult Generate(ShaderProgram program)
+        =>Generate(program,false);
+    public static ShaderBuildResult Generate(ShaderProgram program,bool packedBuffers)
+    { Validate(program); return ShaderCompiler.Generate(program, bindingAbi: packedBuffers?ComputeShaderAuthoring.WithPackedBuffers(AbiFor(program)):AbiFor(program)); }
+    public static void Validate(ShaderProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if(RenderGBufferSampling.RequiresGBuffer(program))throw new RenderContractException("COLOR_SHADER_GBUFFER_ABI_REQUIRED");
+        if (program.Stage != ShaderStage.Compute) throw new RenderContractException("COLOR_SHADER_STAGE");
+        bool view=UsesView(program);
+        bool ViewReserved(string name)=>view&&(name.StartsWith("_engineView",StringComparison.Ordinal)||RenderViewInputs.IsViewInput(name));
+        bool Reserved(string name)=>name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p" || name.StartsWith("sampleResource",StringComparison.Ordinal)||ViewReserved(name)||RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal);
+        if(Reserved(program.EntryPoint)||program.NativeFunctions.Any(f=>Reserved(f.Name))||program.Resources.Any(r=>ViewReserved(r.Name)))throw new RenderContractException("COLOR_SHADER_RESERVED_SYMBOL");
+        if (!Color(program.OutputSemantic)) throw new RenderContractException("COLOR_SHADER_OUTPUT_SPACE");
+        foreach (var p in program.Parameters)
+        {
+            bool valid = p.Kind == "uniform" ? p.Type != ShaderValueType.Bool && p.Name is not ("color" or "auxColor" or "depth" or "uv")&&!ViewReserved(p.Name)
+                : p.Name switch
+                {
+                    "color" or "auxColor" => p.Type == ShaderValueType.Float4 && Color(p.Semantic),
+                    "depth" => p.Type == ShaderValueType.Float && p.Semantic == ShaderSemantic.None,
+                    "uv" => p.Type == ShaderValueType.Float2 && p.Semantic == ShaderSemantic.None,
+                    RenderViewInputs.WorldPositionInput => p.Type == ShaderValueType.Float3 && p.Semantic == ShaderSemantic.WorldPosition,
+                    RenderViewInputs.ViewDepthInput or RenderViewInputs.CameraDistanceInput => p.Type == ShaderValueType.Float && p.Semantic == ShaderSemantic.None,
+                    RenderViewInputs.SurfaceValidInput => p.Type == ShaderValueType.Bool && p.Semantic == ShaderSemantic.None,
+                    _ => false
+                };
+            if (!valid) throw new RenderContractException("COLOR_SHADER_PARAMETER");
+        }
+    }
+    private static bool Color(ShaderSemantic value) => value is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor;
+    public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
+        =>Wrap(program,generated,LegacyScalarBufferSampling);
+    internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers)
+    {
+        Validate(program);
+        if (!generated.Success || generated.Manifest!.IrSha256 != program.IrSha256 || ComputeShaderAuthoring.WithoutPackedBuffers(generated.Manifest.BindingAbi) != AbiFor(program))
+            throw new RenderContractException("COLOR_GENERATION_IDENTITY");
+        int offset = 0;
+        string Uniform(ShaderParameter p)
+        {
+            int size = p.Type switch { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, _ => 4 };
+            string value = string.Join(",", Enumerable.Range(offset, size).Select(i => "uniformValues[" + i + "]"));
+            offset += size;
+            return size == 1 ? value : "float" + size + "(" + value + ")";
+        }
+        string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
+        bool sampled=program.Resources.Length>0;
+        if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers);
+        // The generated function remains first so its SourceMap lines keep their original positions.
+        return generated.GeneratedSource + "\n" + """
+        [[vk::binding(0,0)]] Texture2D<float> depthValues;
+        [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
+        """ + "\n" + (sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;") + "\n" + """
+        [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
+        [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
+        """ + "\n" + (sampled?SamplingSource(program,offset,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
+        struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
+        [[vk::push_constant]] ConstantBuffer<Parameters> p;
+        [shader("compute")]
+        [numthreads(8,8,1)]
+        void authoredMain(uint3 tid:SV_DispatchThreadID)
+        {
+            if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+            uint index=(tid.y*p.outWidth+tid.x)*4;
+            float4 color=float4(inputValues[index],inputValues[index+1],inputValues[index+2],inputValues[index+3]);
+            float4 auxColor=float4(auxValues[index],auxValues[index+1],auxValues[index+2],auxValues[index+3]);
+            float depth=depthValues.Load(int3(tid.xy,0));
+            float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
+        """ + "\n" + (sampled?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" +
+        (sampled?"    uint4 bits=(_engineSampleInvalid||!_engineSampleFinite(result))?uint4(0x7fc00000u):asuint(result);\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n":
+        "    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") + "}\n";
+    }
+}

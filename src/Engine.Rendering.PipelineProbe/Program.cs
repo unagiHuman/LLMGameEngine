@@ -10,7 +10,7 @@ using Engine.Rendering.Vulkan;
 
 namespace Engine.Rendering.PipelineProbe;
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly List<PipelineCheck> Checks=[];
     private static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -18,9 +18,72 @@ internal static class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
-        var options=new Dictionary<string,string>(StringComparer.Ordinal);bool gpu=false,verify=false;
-        for(int i=0;i<args.Length;i++){if(args[i]=="--gpu"){gpu=true;continue;}if(args[i]=="--verify"){verify=true;continue;}if(i+1>=args.Length||args[i] is not("--output" or "--shaders" or "--settings" or "--model" or "--oracle")||!options.TryAdd(args[i],args[++i]))return 2;}
-        if(!options.ContainsKey("--output")||gpu&&!options.ContainsKey("--shaders"))return 2;
+        if(args.Length>0&&args[0]=="shader-cache-probe")return ShaderCacheRun(args[1..]);
+        if(args.Length>0&&args[0]=="gpu-profile-output-probe")return GpuProfileOutputRun(args[1..]);
+        if(args.Length>0&&args[0]=="transient-reuse-probe")return TransientReuseRun(args[1..]);
+        if(args.Length>0&&args[0]=="guide-buffer-probe")return GuideBufferRun(args[1..]);
+        if(args.Length>0&&args[0]=="packed-buffer-probe")return PackedBufferRun(args[1..]);
+        if(args.Length>0&&args[0]=="shadow-fog")return ShadowFogRun(args[1..]);
+        if(args.Length>0&&args[0]=="shadow-probe-capture")return ShadowProbeCaptureRun(args[1..]);
+        if(args.Length>0&&args[0]=="shadow-projection-values")return ShadowProjectionRun(args[1..]);
+        if(args.Length>0&&args[0]=="shadow-projection-restore")return ShadowProjectionRestore(args[1..]);
+        if(args.Length>0&&args[0]=="shadow-fog-restore")return ShadowFogRestore(args[1..]);
+        if(args.Length>0&&args[0]=="graphics-showcase")return GraphicsShowcase.Run(args[1..]);
+        if(args.Length>0&&args[0]=="cascade-shadow-probe")return CascadeRun(args[1..]);
+        if(args.Length>0&&args[0]=="cascade-shadow-restore")return CascadeRestore(args[1..]);
+        if(args.Length>0&&args[0]=="volume-fog-probe")return VolumeFogRun(args[1..]);
+        if(args.Length>0&&args[0]=="volume-fog-restore")return VolumeFogRestore(args[1..]);
+        if(args.Length>0&&args[0]=="static-specular-probe")return StaticSpecularRun(args[1..]);
+        if(args.Length>0&&args[0]=="static-specular-probe-restore")return StaticSpecularRestore(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-memory-probe")return DeferredMemoryRun(args[1..]);
+        if(args.Length>0&&args[0]=="vector-sampling-performance-probe")return VectorSamplingPerformanceRun(args[1..]);
+        if(args.Length>0&&args[0] is "image-resource-probe" or "image-resource-restore")return args[0]=="image-resource-probe"?ImageResourceRun(args[1..]):ImageResourceRestore(args[1..]);
+        if(args.Length>0&&args[0] is "combined-environment-probe" or "combined-environment-restore")return args[0]=="combined-environment-probe"?CombinedEnvironmentRun(args[1..]):CombinedEnvironmentRestore(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-float-evidence")return DeferredFloatEvidenceRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-guides-probe")return DeferredGuideRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-guides-restore")return DeferredGuideRestore(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-pipeline-probe")return DeferredPipelineRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-pipeline-restore")return DeferredPipelineRestore(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-lighting-probe")return DeferredRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-lighting-restore")return DeferredRestore(args[1..]);
+        if(args.Length>0&&args[0]=="gbuffer-probe")return GBufferRun(args[1..]);
+        if(args.Length>0&&args[0]=="gbuffer-restore")return GBufferRestore(args[1..]);
+        if(args.Length>0&&args[0]=="directional-shadow-probe")return DirectionalShadowRun(args[1..]);
+        if(args.Length>0&&args[0]=="directional-shadow-restore")return DirectionalShadowRestore(args[1..]);
+        if(args.Length>0&&args[0]=="static-diffuse-probe")return StaticDiffuseProbeRun(args[1..]);
+        if(args.Length>0&&args[0]=="static-diffuse-probe-restore")return StaticDiffuseProbeRestore(args[1..]);
+        if(args.Length>0&&args[0]=="screen-integrated-probe")return ScreenIntegratedRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-integrated-restore")return ScreenIntegratedRestore(args[1..]);
+        if(args.Length>0&&args[0]=="screen-performance-probe")return ScreenPerformanceRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-quality-probe")return ScreenQualityRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-quality-restore")return ScreenQualityRestore(args[1..]);
+        if(args.Length>0&&args[0]=="temporal-effects-probe")return TemporalEffectsRun(args[1..]);
+        if(args.Length>0&&args[0]=="temporal-effects-restore")return TemporalEffectsRestore(args[1..]);
+        if(args.Length>0&&args[0]=="temporal-probe")return TemporalRun(args[1..]);
+        if(args.Length>0&&args[0]=="temporal-restore")return TemporalRestore(args[1..]);
+        if(args.Length>0&&args[0]=="screen-effects-probe")return ScreenEffectsRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-effects-restore")return ScreenEffectsRestore(args[1..]);
+        if(args.Length>0&&args[0]=="material-lighting-probe")return MaterialLightingRun(args[1..]);
+        if(args.Length>0&&args[0]=="material-lighting-restore")return MaterialLightingRestore(args[1..]);
+        if(args.Length>0&&args[0]=="screen-data-probe")return ScreenDataRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-restore")return ScreenRestore(args[1..]);
+        if(args.Length>0&&args[0]=="authoring-probe")return AuthoringRun(args[1..]);
+        if(args.Length>0&&args[0]=="authoring-restore")return AuthoringRestore(args[1..]);
+        if(args.Length>0&&args[0]=="general-pass-probe")return GeneralPassRun(args[1..]);
+        if(args.Length>0&&args[0]=="target-composition-probe")return TargetCompositionRun(args[1..]);
+        if(args.Length>0&&args[0]=="material-program-probe")return MaterialProgramRun(args[1..]);
+        if(args.Length>0&&args[0]=="surface-probe")return SurfaceRun(args[1..]);
+        if(args.Length>0&&args[0]=="view-probe")return ViewRun(args[1..]);
+        if(args.Length>0&&args[0]=="composition-probe")return CompositionRun(args[1..]);
+        if(args.Length>0&&args[0]=="history-probe")return CompositionRun(args[1..].Concat(new[]{"--sampling","--history"}).ToArray());
+        if(args.Length>0&&args[0]=="sampling-probe")return CompositionRun(args[1..].Concat(new[]{"--sampling"}).ToArray());
+        if(args.Length>0&&args[0]=="pipeline-memory-probe")return PipelineMemoryProbe.Run(args[1..]);
+        if(args.Length>0&&args[0]=="gpu-share-probe")return GpuSharingProbe.Run(args[1..]);
+        if(args.Length>0&&args[0] is "--development-pipeline" or "development-pipeline")return DevelopmentPipelineCommands.Run(args[1..]);
+        if(args.Length>0&&args[0]=="--shader")return ShaderCommands.Run(args[1..]);
+        var options=new Dictionary<string,string>(StringComparer.Ordinal);bool gpu=false,verify=false,show=false,authoring=false,expansion=false;
+        for(int i=0;i<args.Length;i++){if(args[i]=="--gpu"){gpu=true;continue;}if(args[i]=="--verify"){verify=true;continue;}if(args[i]=="--verify-expansion"){verify=true;expansion=true;continue;}if(args[i]=="--verify-authoring"){verify=true;authoring=true;continue;}if(args[i]=="--show"){show=true;continue;}if(i+1>=args.Length||args[i] is not("--output" or "--shaders" or "--settings" or "--model" or "--oracle" or "--post" or "--warm-post" or "--material" or "--warm-material" or "--texture" or "--color-plan" or "--material-library")||!options.TryAdd(args[i],args[++i]))return 2;}
+        if(!options.ContainsKey("--output")||(gpu||show)&&!options.ContainsKey("--shaders")||show&&(verify||options.ContainsKey("--settings")))return 2;
         string output=Path.GetFullPath(options["--output"]);if(Directory.Exists(output)||File.Exists(output))return 2;Directory.CreateDirectory(output);
         string host=Environment.ProcessPath!;var report=new PipelineReport{Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",ProcessId=Environment.ProcessId,HostSha256=Hash(File.ReadAllBytes(host)),HostPath=host};
         report.BuildFiles=Directory.EnumerateFiles(AppContext.BaseDirectory).Where(f=>Path.GetExtension(f) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(f=>new PipelineFile(Path.GetFileName(f),Hash(File.ReadAllBytes(f)))).ToArray();
@@ -28,16 +91,32 @@ internal static class Program
         try
         {
             if(verify)CpuChecks();
+            if(authoring||expansion)ShaderCpuChecks();if(expansion)ExpansionCpuChecks();
             FsrcnnModel? model=null;
             if(options.TryGetValue("--model",out var package)){model=FsrcnnModel.Load(package);report.Model=new(model.ModelId,model.WeightSha256,model.OriginalSha256,model.PackageSha256,model.Scale,model.Layers);if(verify)ModelChecks(model,package,options.GetValueOrDefault("--oracle"),output);}
-            if(gpu)
+            if(gpu||show)
             {
                 string shaders=Path.GetFullPath(options["--shaders"]);var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"),Path.Combine(shaders,"neural.comp.spv"));
+                if(options.TryGetValue("--post",out var postPath))effects=effects with{AuthoredPost=PostShaderPackage.Load(postPath)};
+                if(options.TryGetValue("--color-plan",out var colorPlan))effects=effects with{ColorPipeline=ColorPipelineJson.Load(colorPlan)};
+                if(options.TryGetValue("--material",out var materialPath))paths=paths with{MaterialPackage=MaterialShaderPackage.Load(materialPath)};
+                if(options.TryGetValue("--material-library",out var libraryPath))paths=paths with{MaterialPrograms=MaterialProgramLibraryJson.Load(libraryPath)};
+                Texture2DAsset? texture=options.TryGetValue("--texture",out var texturePath)?ShaderCommands.ReadTexturePayload(texturePath):null;
                 report.ShaderFiles=Directory.EnumerateFiles(shaders,"*.spv").Order(StringComparer.Ordinal).Select(f=>new PipelineFile(Path.GetFileName(f),Hash(File.ReadAllBytes(f)))).ToArray();
+                if(show)
+                {
+                    using var demo=new PipelineDemoWindow(paths,effects,model,report.BuildHash,output,texture);
+                    demo.Run();report.Device=demo.Device;report.Teardowns.AddRange(demo.Teardowns);
+                    report.GpuStatus="demo-closed";report.Status="passed";
+                    File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport)+"\n",new UTF8Encoding(false));
+                    Console.WriteLine(JsonSerializer.Serialize(new PipelineCommandResult(report.Status,output,Path.Combine(output,"report.json"),report.Model?.WeightSha256,null),PipelineJson.Default.PipelineCommandResult));return 0;
+                }
                 RenderPipelineSettings[] cases=options.TryGetValue("--settings",out var settingFile)?[JsonSerializer.Deserialize(File.ReadAllBytes(settingFile),PipelineJson.Default.RenderPipelineSettings)??throw new RenderContractException("PIPELINE_SETTINGS")]:verify?[new(32,24,64,48),new(32,24,64,48,true,1,.6f,1.2f,1.1f,.8f,true),new(16,17,31,33,false,1,0,1,1,0,true)]:[new(128,128,256,256,true,1,.3f,1,1,1,true)];
-                for(int i=0;i<cases.Length;i++)RunGpu(paths,effects,cases[i],output,"case-"+i,report,verify,verify?null:model);
+                for(int i=0;i<cases.Length;i++)RunGpu(paths,effects,cases[i],output,"case-"+i,report,verify,verify?null:model,texture);
                 if(verify&&model is not null){RunGpu(paths,effects,cases[0],output,"neural",report,true,model);RunGpu(paths,effects,cases[1],output,"neural-effects",report,true,model);QualityComparison(paths,effects,model,output,report);}
                 if(verify)LegacyGpu(shaders,report);
+                if(authoring)ShaderGpuChecks(paths,effects,options.GetValueOrDefault("--warm-post"),output,report);
+                if(expansion)ExpansionGpuChecks(paths,paths.MaterialPackage??throw new RenderContractException("MATERIAL_VERIFY_PACKAGE"),effects,options.GetValueOrDefault("--warm-material"),report,output);
                 report.GpuStatus="passed";
             }
             report.Status="passed";
@@ -59,19 +138,20 @@ internal static class Program
         Reject("graph-single-writer",()=>RenderGraphCompiler.Compile(new([new("a","buffer","float32",false,null)],[new("w1","w1",[new("a","compute-write")],[],"cpu",""),new("w2","w2",[new("a","compute-write")],[],"cpu","")])));
         Reject("graph-feedback",()=>RenderGraphCompiler.Compile(new([new("a","buffer","float32",false,null)],[new("w1","w1",[new("a","compute-read"),new("a","compute-write")],[],"cpu","")])));
     }
-    private static ForwardFrameInput Input(string build)
+    private static ForwardFrameInput Input(string build,Texture2DAsset? texture=null)
     {
         string state="pipeline-state-v1";var binding=new ForwardBinding("pipeline",build,state,Hash(Encoding.UTF8.GetBytes(state)),new string('a',64),0,1,1);
-        var material=new ForwardMaterial("bright",new(1,.35f,.08f,1),.1f,.6f,[255,255,255,255],new string('b',64),"PipelineProbe.Input");
+        var material=new ForwardMaterial("bright",new(1,.35f,.08f,1),.1f,.6f,[255,255,255,255],texture?.ContentSha256??new string('b',64),"PipelineProbe.Input"){BaseTexture=texture};
+        if(texture is not null)binding=binding with{AssetHash=texture.ContentSha256};
         var scene=new ForwardScene([ForwardGeometry.Quad()],[material],[new(1,0,0,Matrix4x4.CreateRotationZ(.17f),false,"quad")],ForwardCamera.Patch with{Ambient=4,LightIntensity=3});return new(binding,scene,"Desktop",false,true,[]);
     }
-    private static void RunGpu(ForwardShaderPaths paths,RenderPipelineShaderPaths effects,RenderPipelineSettings settings,string output,string name,PipelineReport report,bool verify,FsrcnnModel? model=null)
+    private static void RunGpu(ForwardShaderPaths paths,RenderPipelineShaderPaths effects,RenderPipelineSettings settings,string output,string name,PipelineReport report,bool verify,FsrcnnModel? model=null,Texture2DAsset? texture=null)
     {
         ForwardRenderer? renderer=null;try
         {
-            renderer=new(paths,settings,effects,model);report.Device=renderer.DeviceInfo;if(verify)Reject(name+"-before-frame",()=>renderer.ReadPipelineTensor("extracted"));var input=Input(report.BuildHash);var frame=renderer.CapturePipeline(input);Check(name+"-dimensions",frame.ColorRgba.Length==settings.OutputWidth*settings.OutputHeight*4&&frame.RenderWidth==settings.RenderWidth&&frame.RenderHeight==settings.RenderHeight,"GPU output uses independent non-square extents.");
+            renderer=new(paths,settings,effects,model);report.Device=renderer.DeviceInfo;if(verify)Reject(name+"-before-frame",()=>renderer.ReadPipelineTensor("extracted"));var input=Input(report.BuildHash,texture);var frame=renderer.CapturePipeline(input);Check(name+"-dimensions",frame.ColorRgba.Length==settings.OutputWidth*settings.OutputHeight*4&&frame.RenderWidth==settings.RenderWidth&&frame.RenderHeight==settings.RenderHeight,"GPU output uses independent non-square extents.");
             Check(name+"-binding",frame.Binding==input.Binding,"Rendering leaves authoritative binding unchanged.");Check(name+"-barriers",frame.ExecutedBarriers.Length==frame.Graph.Barriers.Length&&frame.Resources.SubmittedSerial==frame.Resources.CompletedSerial,"All declared barriers executed before completed fence.");Check(name+"-pass-switch",frame.Graph.Passes.Any(p=>p.Id=="bloom-pass")==settings.Bloom&&frame.Graph.Passes.Any(p=>p.Id=="fxaa-pass")==settings.Fxaa,"Optional passes reflect explicit settings.");
-            string stem=Path.Combine(output,name);File.WriteAllBytes(stem+".rgba",frame.ColorRgba);PngCapture.Write(stem+".png",frame.ColorRgba,settings.OutputWidth,settings.OutputHeight);report.Captures.Add(new(name,frame.RenderWidth,frame.RenderHeight,frame.OutputWidth,frame.OutputHeight,Hash(frame.ColorRgba),frame.Settings,frame.Binding,frame.Graph,frame.PassTimings,frame.ExecutedBarriers,frame.GpuTimestamps,frame.Resources){ModelHash=frame.ModelHash});
+            string stem=Path.Combine(output,name);File.WriteAllBytes(stem+".rgba",frame.ColorRgba);PngCapture.Write(stem+".png",frame.ColorRgba,settings.OutputWidth,settings.OutputHeight);report.Captures.Add(new(name,frame.RenderWidth,frame.RenderHeight,frame.OutputWidth,frame.OutputHeight,Hash(frame.ColorRgba),frame.Settings,frame.Binding,frame.Graph,frame.PassTimings,frame.ExecutedBarriers,frame.GpuTimestamps,frame.Resources){ModelHash=frame.ModelHash,History=renderer.InspectColorHistory(),MaterialPrograms=renderer.InspectMaterialPrograms()});
             if(verify)
             {
                 var hdr=renderer.ReadPipelineTensor("extracted");Check(name+"-hdr",hdr.Where((_,i)=>i%4!=3).Max()>1&&hdr.All(float.IsFinite),"Actual shader produces unclipped linear HDR >1.");float[] cpu=hdr;
@@ -115,13 +195,13 @@ internal static class Program
     }
     private static void LegacyGpu(string shaders,PipelineReport report)
     {
-        var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));using var renderer=new ForwardRenderer(paths);var frame=renderer.Capture(Input(report.BuildHash));Check("legacy-full-capture",frame.Width==256&&frame.Height==256&&frame.ColorRgba.Length==262144&&frame.Depth.Length==65536&&frame.ObjectIds.Length==65536&&frame.Graph.Passes.Length==4,"Existing full-plane API retains 256²/four-pass contract.");renderer.Dispose();Check("legacy-dispose",renderer.Resources().Live==0,"Legacy owned resources returned.");report.Teardowns.Add(renderer.Resources());
+        var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));using var renderer=new ForwardRenderer(paths);var frame=renderer.Capture(Input(report.BuildHash));Check("legacy-full-capture",frame.Width==256&&frame.Height==256&&frame.ColorRgba.Length==262144&&frame.Depth.Length==65536&&frame.ObjectIds.Length==65536&&frame.Graph.Passes.Length==4,"Existing full-plane API retains 256ﾂｲ/four-pass contract.");renderer.Dispose();Check("legacy-dispose",renderer.Resources().Live==0,"Legacy owned resources returned.");report.Teardowns.Add(renderer.Resources());
     }
 }
 internal sealed record PipelineCheck(string Name,bool Passed,string Detail);
 internal sealed record PipelineCommandResult(string Status,string OutputDirectory,string ReportPath,string? ModelHash,string? Failure);
 internal sealed record PipelineFile(string Path,string Sha256);
-internal sealed record PipelineCaptureSummary(string Name,int RenderWidth,int RenderHeight,int OutputWidth,int OutputHeight,string ColorSha256,RenderPipelineSettings Settings,ForwardBinding Binding,CompiledRenderGraph Graph,ForwardPassTiming[] Timings,ForwardBarrierExecution[] Barriers,ForwardGpuTimestamp[] Timestamps,ForwardNativeResources Resources){public string? ModelHash{get;init;}}
+internal sealed record PipelineCaptureSummary(string Name,int RenderWidth,int RenderHeight,int OutputWidth,int OutputHeight,string ColorSha256,RenderPipelineSettings Settings,ForwardBinding Binding,CompiledRenderGraph Graph,ForwardPassTiming[] Timings,ForwardBarrierExecution[] Barriers,ForwardGpuTimestamp[] Timestamps,ForwardNativeResources Resources){public string? ModelHash{get;init;} public ColorHistoryState[] History{get;init;}=[]; public RenderViewObservation? View{get;init;} public MaterialProgramObservation[] MaterialPrograms{get;init;}=[];}
 internal sealed record PipelineModelIdentity(string ModelId,string WeightSha256,string OriginalSha256,string PackageSha256,int Scale,FsrcnnLayer[] Layers);
 internal sealed record PipelineQuality(string Mode,double MeanSquaredError,double? PsnrDb,double? GpuP95Milliseconds,double WholeCaptureP95Milliseconds,long PeakOwnedAllocationBytes,string ColorSha256,string? ModelHash,string Scope);
 internal sealed class PipelineReport
@@ -136,4 +216,5 @@ internal sealed class PipelineReport
 [JsonSerializable(typeof(PipelineReport))]
 [JsonSerializable(typeof(RenderPipelineSettings))]
 [JsonSerializable(typeof(PipelineCommandResult))]
+[JsonSerializable(typeof(PipelineDemoState))]
 internal sealed partial class PipelineJson:JsonSerializerContext;

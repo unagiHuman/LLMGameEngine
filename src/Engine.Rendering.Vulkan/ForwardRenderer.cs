@@ -10,7 +10,8 @@ using VkBuffer=Silk.NET.Vulkan.Buffer;
 
 namespace Engine.Rendering.Vulkan;
 
-public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson);
+public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
+{ public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null; }
 /// <summary>Opaque renderer-issued static asset handle. Native resource or asset epoch changes make old handles invalid.</summary>
 public sealed class ForwardPreparedPreview
 {
@@ -27,6 +28,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
 {
     public const uint Width=256,Height=256;
     private readonly uint _renderWidth=Width,_renderHeight=Height;
+    private readonly bool _gpuPresentation;
+    private readonly bool _legacyDeferredAllocations;
+    private bool CompactDeferredAllocations=>IsDeferred&&!_legacyDeferredAllocations;
     private readonly SystemVulkanContext _context;
     private readonly Vk _vk;
     private Instance _instance;private PhysicalDevice _physical;private Device _device;private Queue _queue;private Format _depthFormat;
@@ -34,10 +38,15 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private RenderPass _forwardPass,_shadowPass;private Framebuffer _forwardFramebuffer;private PipelineLayout _pipelineLayout,_uiLayout;private Pipeline _forwardPipeline,_shadowPipeline,_uiPipeline;
     private DescriptorSetLayout _frameLayout,_materialLayout;private DescriptorPool _framePool;private Sampler _sampler;
     private NativeImage _color=null!,_depth=null!,_ids=null!;
+    private readonly bool _usesSurfaceData;
+    private readonly bool _usesMotion;
+    private readonly MaterialShaderPackage? _defaultMaterialPackage;
+    private NativeImage? _surfaceData;
     private readonly Dictionary<uint,ShadowTarget> _shadows=[];
     private NativeBuffer _uniform=null!,_instances=null!,_ui=null!,_readback=null!;
     private readonly Dictionary<string,MeshTarget> _meshes=new(StringComparer.Ordinal);
     private readonly Dictionary<string,MaterialTarget> _materials=new(StringComparer.Ordinal);
+    private string[] _activeMaterialIds=[];
     private readonly List<MaterialTarget> _materialCandidates=[];
     private readonly List<NativeImage> _images=[];private readonly List<NativeBuffer> _buffers=[];
     private readonly PreparedRenderWorld _prepared=new(4096);
@@ -54,33 +63,79 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private uint _subPixelPrecisionBits;
     public VulkanDeviceInfo DeviceInfo{get;private set;}=null!;
     public string ShaderLayoutJson{get;private set;}="";
-    private sealed class NativeBuffer{public VkBuffer Handle;public DeviceMemory Memory;public ulong Bytes,Allocation;}
-    private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height;public Format Format;public ImageAspectFlags Aspect;}
+    private sealed class NativeBuffer{public VkBuffer Handle;public DeviceMemory Memory;public ulong Bytes,Allocation;public uint MemoryTypeIndex;}
+    private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height,MipLevels=1,Layers=1;public Format Format;public ImageAspectFlags Aspect;}
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;}
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";}
-    private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public string Hash="";}
+    private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
-    public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null)
+    public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
     {
+        _profileInitialization=profileInitialization;long initializationStage=InitializationStart();
+        _gpuPresentation=gpuPresentation;
         if((settings is null)!=(pipelinePaths is null))throw new RenderContractException("PIPELINE_ARGUMENTS");
-        settings?.Validate();_pipelineSettings=settings;_pipelinePaths=pipelinePaths;
+        if(paths.MaterialPrograms is not null&&paths.MaterialPackage is null)throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_REQUIRED");
+        if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
+        _materialProgramLibrary=paths.MaterialPrograms;
+        _defaultMaterialPackage=paths.MaterialPackage;
+        if(_materialProgramLibrary?.Programs.Values.Any(p=>p.Fragment.SurfaceOutputs is not null)==true&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");
+        if(paths.MaterialPackage?.Fragment.SurfaceOutputs is not null&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");
+        if(pipelinePaths?.AuthoredPost is {} legacyPost&&legacyPost.Manifest.BindingAbi!=PostShaderPackage.Abi)throw new RenderContractException("POST_PIPELINE_ABI");
+        if(pipelinePaths?.ColorPipeline is not null&&pipelinePaths.AuthoredPost is not null)throw new RenderContractException("COLOR_PLAN_POST_CONFLICT");
+        if(pipelinePaths?.ColorPipeline?.Composition is not null&&model is not null)throw new RenderContractException("TARGET_NEURAL_COMPOSITION_UNSUPPORTED");
+        if(gpuPresentation){if(model is not null)throw new RenderContractException("GPU_PRESENT_NEURAL_UNSUPPORTED");if(settings is not null)(settings with{RenderWidth=256,RenderHeight=256,OutputWidth=256,OutputHeight=256}).Validate();_renderWidth=1920;_renderHeight=1080;if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))throw new RenderContractException("GPU_PRESENT_EXTENT");}else settings?.Validate();_pipelineSettings=settings;_pipelinePaths=pipelinePaths;_hardwareSrgbTextures=paths.HardwareSrgbTextures;
         if(model is not null&&(settings is null||pipelinePaths?.NeuralCompute is null||settings.RenderWidth>256||settings.RenderHeight>256||settings.OutputWidth!=settings.RenderWidth*2||settings.OutputHeight!=settings.RenderHeight*2))throw new RenderContractException("NEURAL_PIPELINE_SHAPE");_neuralModel=model;
         if(settings is not null){_renderWidth=(uint)settings.RenderWidth;_renderHeight=(uint)settings.RenderHeight;}
-        _vertex=SpirvAsset.Read(paths.Vertex,0);_fragment=SpirvAsset.Read(paths.Fragment,4);_shadow=SpirvAsset.Read(paths.ShadowVertex,0);_uiVertex=SpirvAsset.Read(paths.UiVertex,0);_uiFragment=SpirvAsset.Read(paths.UiFragment,4);
-        ShaderLayoutJson=File.ReadAllText(paths.ReflectionJson);if(ShaderLayoutJson.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);
+        if(pipelinePaths?.ColorPipeline is {} general)
+        {
+            if(general.UsesGenericShadows&&general.Composition is null)throw new RenderContractException("COLOR_SHADOW_COMPOSITION_REQUIRED");
+            var shadowOwners=GenericShadowDefinitions().Concat(_materialProgramLibrary?.DeclaredShadows.Values??Enumerable.Empty<RenderDirectionalShadow>()).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
+            if(shadowOwners.Length>1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
+            if(shadowOwners.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
+            long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)buffer.Format*4);}
+            foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)image.Format*8);}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
+        }
+        _usesSurfaceData=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
+        _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;
+        if(!IsDeferred&&pipelinePaths?.ColorPipeline?.UsesBufferGuides==true)throw new RenderContractException("SURFACE_BUFFER_REQUIRES_DEFERRED");
+        _legacyDeferredAllocations=IsDeferred&&Environment.GetEnvironmentVariable("ENGINE_DEFERRED_LEGACY_ALLOCATIONS")=="1";
+        if(UsesForwardSurfaceData&&(paths.MaterialPackage?.HasScreenData!=true||_materialProgramLibrary?.Programs.Values.Any(p=>!p.HasScreenData)==true))throw new RenderContractException("MATERIAL_SCREEN_DATA_REQUIRED");
+        _vertex=paths.MaterialPackage?.Asset("vertex")??SpirvAsset.Read(paths.Vertex,0);_fragment=paths.MaterialPackage?.Asset(UsesForwardSurfaceData?"surface":settings is null?"fragment":"hdr")??SpirvAsset.Read(paths.Fragment,4);_shadow=paths.MaterialPackage?.Asset("shadow")??SpirvAsset.Read(paths.ShadowVertex,0);_uiVertex=paths.OwnedUiVertex??SpirvAsset.Read(paths.UiVertex,0);_uiFragment=paths.OwnedUiFragment??SpirvAsset.Read(paths.UiFragment,4);
+        if(paths.InitialForwardFragmentPayload is{} initialFragment){if(settings is not null)throw new RenderContractException("GPU_PRESENT_FRAGMENT_PIPELINE_CONFLICT");var decoded=ForwardReloadPayload.DecodeFragment(initialFragment.ToArray(),paths.InitialForwardFragmentSourceSha256??"");_fragment=SpirvAsset.Decode(Convert.FromBase64String(decoded.SpirvBase64),4,"initial-known-forward-fragment");}
+        ShaderLayoutJson=paths.MaterialPackage?.Reflection??File.ReadAllText(paths.ReflectionJson);if(ShaderLayoutJson.Length>1024*1024)throw new RenderContractException("REFLECTION_SIZE");ForwardLayout.ValidateReflection(ShaderLayoutJson);ValidateMaterialProgramLibrary();
+        InitializationStage("validation-shader-assets",ref initializationStage);
         _context=new();try{_vk=new(_context);}catch{_context.Dispose();throw;}
+        InitializationStage("vulkan-loader",ref initializationStage);
         try
         {
-            CreateDevice();CreateCommands();CreateLayouts();
-            _color=Image(_renderWidth,_renderHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit);
-            _ids=Image(_renderWidth,_renderHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
-            _depth=Image(_renderWidth,_renderHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
-            _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(512*6*24,BufferUsageFlags.VertexBufferBit);
-            _readback=Buffer(Width*Height*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
+            CreateDevice();pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
+            if(pipelinePaths?.ColorPipeline is {} bufferPlan)
+                foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
+            InitializationStage("device-capabilities",ref initializationStage);
+            CreateDriverPipelineCache(pipelineCacheDirectory);
+            InitializationStage("driver-cache-load",ref initializationStage);
+            CreateCommands();CreateLayouts();
+            InitializationStage("commands-layouts",ref initializationStage);
+            // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
+            // unused Forward attachments; source images and authored lighting shadows stay full size.
+            uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
+            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit);
+            _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
+            if(UsesSurfaceImage)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
+            _depth=Image(forwardWidth,forwardHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
+            _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
+            _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
+            InitializationStage("base-images-buffers",ref initializationStage);
             CreatePasses();CreateShadow(512);CreateShadow(128);_forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);_shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);_uiPipeline=Pipeline(_uiVertex,_uiFragment,_forwardPass,_uiLayout,false,true);
+            InitializationStage("base-passes-pipelines",ref initializationStage);
+            CreateDirectionalShadows();CreateMaterialProgramPipelines();
+            InitializationStage("material-pipelines-shadows",ref initializationStage);
             if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=8};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
             if(settings is not null)CreateRenderPipeline();
+            InitializationStage("render-pipeline",ref initializationStage);
+            SaveDriverPipelineCache();
+            InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
         }
         catch{Dispose();throw;}
     }
@@ -101,29 +156,36 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private uint MemoryType(uint permitted,MemoryPropertyFlags required)
     {_vk.GetPhysicalDeviceMemoryProperties(_physical,out var memory);for(uint i=0;i<memory.MemoryTypeCount;i++)if((permitted&(1u<<(int)i))!=0&&(memory.MemoryTypes[(int)i].PropertyFlags&required)==required)return i;throw new NotSupportedException("GPU_MEMORY_TYPE");}
-    private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage)
+    private enum BufferMemoryRole { CpuMapped,GpuStorage }
+    private NativeBuffer Buffer(ulong bytes,BufferUsageFlags usage,BufferMemoryRole role=BufferMemoryRole.CpuMapped)
     {
         var buffer=new NativeBuffer{Bytes=bytes};_buffers.Add(buffer);
         var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=usage,SharingMode=SharingMode.Exclusive};Check(_vk.CreateBuffer(_device,in create,null,out buffer.Handle),"CreateBuffer");Created();
-        _vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit)};
-        Check(_vk.AllocateMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
+        _vk.GetBufferMemoryRequirements(_device,buffer.Handle,out var requirements);
+        // Upload/readback require CPU mapping. GPU intermediates require device-local memory;
+        // host visibility is not a portable requirement for GPU computation.
+        var required=role==BufferMemoryRole.GpuStorage?MemoryPropertyFlags.DeviceLocalBit:MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+        if(role==BufferMemoryRole.GpuStorage&&_gpuProfileLegacyBuffers)required=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+        else if(role==BufferMemoryRole.GpuStorage&&_gpuPresentation&&_gpuProfileLocalBuffers)required|=MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit;
+        var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,required)};
+        Check(_vk.AllocateMemory(_device,in allocate,null,out buffer.Memory),"AllocateBufferMemory");Created();buffer.MemoryTypeIndex=allocate.MemoryTypeIndex;buffer.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindBufferMemory(_device,buffer.Handle,buffer.Memory,0),"BindBuffer");return buffer;
     }
-    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect)
+    private NativeImage Image(uint width,uint height,Format format,ImageUsageFlags usage,ImageAspectFlags aspect,uint mipLevels=1,bool cube=false)
     {
-        var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect};_images.Add(image);
-        var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=1,ArrayLayers=1,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
+        var image=new NativeImage{Width=width,Height=height,Format=format,Aspect=aspect,MipLevels=mipLevels,Layers=cube?6u:1u};_images.Add(image);
+        var create=new ImageCreateInfo{SType=StructureType.ImageCreateInfo,Flags=cube?ImageCreateFlags.CreateCubeCompatibleBit:0,ImageType=ImageType.Type2D,Format=format,Extent=new(width,height,1),MipLevels=mipLevels,ArrayLayers=image.Layers,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Usage=usage,SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
         Check(_vk.CreateImage(_device,in create,null,out image.Handle),"CreateImage");Created();_vk.GetImageMemoryRequirements(_device,image.Handle,out var requirements);
         var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit)};
         Check(_vk.AllocateMemory(_device,in allocate,null,out image.Memory),"AllocateImageMemory");Created();image.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,image.Handle,image.Memory,0),"BindImage");
-        var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,1,0,1)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();return image;
+        var view=new ImageViewCreateInfo{SType=StructureType.ImageViewCreateInfo,Image=image.Handle,ViewType=cube?ImageViewType.TypeCube:ImageViewType.Type2D,Format=format,SubresourceRange=new(aspect,0,mipLevels,0,image.Layers)};Check(_vk.CreateImageView(_device,in view,null,out image.View),"CreateView");Created();return image;
     }
     private void AddAllocation(ulong bytes){_allocation=checked(_allocation+(long)bytes);_peakAllocation=Math.Max(_allocation,_peakAllocation);}
     private void Free(NativeBuffer buffer)
     {if(buffer.Handle.Handle!=0){_vk.DestroyBuffer(_device,buffer.Handle,null);Destroyed();buffer.Handle=default;}if(buffer.Memory.Handle!=0){_vk.FreeMemory(_device,buffer.Memory,null);Destroyed();_allocation-=(long)buffer.Allocation;buffer.Memory=default;}_buffers.Remove(buffer);}
     private void Free(NativeImage image)
     {if(image.View.Handle!=0){_vk.DestroyImageView(_device,image.View,null);Destroyed();image.View=default;}if(image.Handle.Handle!=0){_vk.DestroyImage(_device,image.Handle,null);Destroyed();image.Handle=default;}if(image.Memory.Handle!=0){_vk.FreeMemory(_device,image.Memory,null);Destroyed();_allocation-=(long)image.Allocation;image.Memory=default;}_images.Remove(image);}
-    private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes)
-    {if((ulong)bytes.Length>buffer.Bytes)throw new RenderContractException("GPU_BUFFER_BOUNDS");void* mapped=null;Check(_vk.MapMemory(_device,buffer.Memory,0,buffer.Bytes,0,ref mapped),"MapWrite");try{bytes.CopyTo(new Span<byte>(mapped,bytes.Length));}finally{_vk.UnmapMemory(_device,buffer.Memory);}}
+    private void Write(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)
+    {if(offset>buffer.Bytes||(ulong)bytes.Length>buffer.Bytes-offset)throw new RenderContractException("GPU_BUFFER_BOUNDS");void* mapped=null;Check(_vk.MapMemory(_device,buffer.Memory,0,buffer.Bytes,0,ref mapped),"MapWrite");try{bytes.CopyTo(new Span<byte>((byte*)mapped+offset,bytes.Length));}finally{_vk.UnmapMemory(_device,buffer.Memory);}}
     private void CreateCommands()
     {
         var create=new CommandPoolCreateInfo{SType=StructureType.CommandPoolCreateInfo,QueueFamilyIndex=DeviceInfo.QueueFamily,Flags=CommandPoolCreateFlags.ResetCommandBufferBit};Check(_vk.CreateCommandPool(_device,in create,null,out _commandPool),"CreateCommandPool");Created();
@@ -134,14 +196,19 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private void Submit()
     {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
     private void Wait()
-    {if(_submitted==0||_submitted==_completed)return;Fence fence=_fence;Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;}
+    {if(_submitted==0||_submitted==_completed)return;long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));}
     public void Dispose()
     {
-        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");_disposed=true;
+        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();_disposed=true;
         if(_device.Handle!=0)
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
+            DestroyGBufferLighting();
+            DestroyGBufferProducers();
+            DestroyMaterialProgramPipelines();
+            DestroyDirectionalShadows();
+            DestroyGpuSharing();
             DestroyRenderPipeline();
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}
@@ -154,10 +221,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_sampler.Handle!=0){_vk.DestroySampler(_device,_sampler,null);Destroyed();}
             if(_queries.Handle!=0){_vk.DestroyQueryPool(_device,_queries,null);Destroyed();}
             if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_commandPool.Handle!=0){_vk.DestroyCommandPool(_device,_commandPool,null);Destroyed();}
-            foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
+            foreach(var buffer in _buffers.ToArray())Free(buffer);foreach(var image in _images.ToArray())Free(image);DestroyDriverPipelineCache();_vk.DestroyDevice(_device,null);Destroyed();_developmentDeviceDestroyed=true;_assetRegistry.ClearActive();
         }
         if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
     }
     private void FreeMaterialDescriptors(MaterialTarget material)
-    {if(material.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,material.Pool,null);Destroyed();material.Pool=default;if(material.Set.Handle!=0){Destroyed();material.Set=default;}}}
+    {FreeMaterialProgramInputs(material);if(material.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,material.Pool,null);Destroyed();material.Pool=default;if(material.Set.Handle!=0){Destroyed();material.Set=default;}}if(material.Sampler.Handle!=0){_vk.DestroySampler(_device,material.Sampler,null);Destroyed();material.Sampler=default;}}
 }

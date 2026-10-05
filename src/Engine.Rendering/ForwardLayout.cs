@@ -4,6 +4,7 @@ namespace Engine.Rendering;
 public static class ForwardLayout
 {
     public const int VertexStride=32,InstanceStride=160,FrameBytes=208;
+    public static void ValidateMaterialReflection(string json,ShaderProgram program)=>MaterialShaderAuthoring.ValidateReflection(json,program);
     public static void ValidateReflection(string json)
     {
         try

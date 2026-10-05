@@ -2,8 +2,48 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
-if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'capture'){
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'showcase'){
+    $taskShowcaseArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'showcase.ps1') @taskShowcaseArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'physics'-and$args[1]-ceq'console'){
+    $taskPhysicsArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'physics-console.ps1') @taskPhysicsArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'physics'-and$args[1]-ceq'game'){
+    $taskPhysicsArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'physics-game.ps1') @taskPhysicsArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'physics'-and$args[1]-ceq'lab'){
+    $taskPhysicsArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'physics-lab.ps1') @taskPhysicsArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'pipeline'){
+    $taskPipelineArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'pipeline.ps1') @taskPipelineArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'shader'){
+    $taskShaderArguments=@($args|Select-Object -Skip 1)
+    & (Join-Path $PSScriptRoot 'shader.ps1') @taskShaderArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-eq2-and$args[0]-ceq'render'-and$args[1]-ceq'capabilities'){
+    & (Join-Path $PSScriptRoot 'shader.ps1') capabilities
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'inspect'){
+    $taskInspectArguments=@('frame')+@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'shader.ps1') @taskInspectArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-cin@('capture','show')){
     $taskRenderArguments=@($args|Select-Object -Skip 2)
+    if($args[1]-ceq'show'){$taskRenderArguments+=@('--show')}
     & (Join-Path $PSScriptRoot 'render.ps1') @taskRenderArguments
     exit $LASTEXITCODE
 }

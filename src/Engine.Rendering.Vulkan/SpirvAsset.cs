@@ -7,6 +7,12 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Bounded structural guard for W3/W4 compiler-owned shaders, not a SPIR-V validator.</summary>
 internal sealed record SpirvAsset(string Path, string Sha256, uint[] Words)
 {
+    internal byte[] Encode()
+    {
+        var bytes=new byte[Words.Length*4];
+        for(int i=0;i<Words.Length;i++)BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(i*4,4),Words[i]);
+        return bytes;
+    }
     internal static SpirvAsset Read(string path, uint executionModel)
     {
         var info = new FileInfo(path);

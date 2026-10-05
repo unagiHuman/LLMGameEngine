@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" />
+    <ProjectReference Include="../Engine.Contracts/Engine.Contracts.csproj" />
+    <ProjectReference Include="../Engine.Simulation/Engine.Simulation.csproj" />
+  </ItemGroup>
+</Project>

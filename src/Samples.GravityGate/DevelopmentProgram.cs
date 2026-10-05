@@ -32,6 +32,7 @@ public static class DevelopmentProgram
             string output = Required(args, "--output"), input = Required(args, "--input"), shaders = Required(args, "--shaders"), developmentShaders = Required(args, "--development-shaders");
             var source = new DevSourceIdentity(Required(args, "--source-revision"), Required(args, "--source-scope-sha"), DevelopmentCompiledIdentity.GoalSourceSha256, [Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs")]);
             if (!GameFormat.IsHash(source.SourceScopeSha256)) throw new GameException("DEV_SOURCE_SCOPE_HASH");
+            if(args.Contains("--development-texture-suite")){DevelopmentTextureSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
             if(args.Contains("--development-game-session-suite")){DevelopmentGameSessionSuite.Run(module,input,source,output);return 0;}
             if(args.Contains("--development-buffer-suite")){DevelopmentBufferSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
             if(args.Contains("--development-preview-state-suite")){DevelopmentPreviewStateSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
@@ -43,13 +44,13 @@ public static class DevelopmentProgram
             if (mode is not ("exact" or "code-change")) throw new GameException("DEV_RESTORE_MODE");
             DevSnapshot? snapshot = Option(args, "--snapshot") is { } path ? DevelopmentFormat.ReadSnapshot(path) : null;
             using var code = Code(module, Path.Combine(output, "code-evidence"), snapshot, mode);
-            using var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(output, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256);
+            using var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(output, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256,args.Contains("--gpu-display"));
             GameScene editedScene = Option(args, "--scene") is { } scenePath ? ReadScene(scenePath) : module.CreateScene();
             var session = new DevelopmentSession(module, editedScene, snapshot?.State.Game.InputTape ?? tape, code.Identity, presentation.InitialVisual, snapshot?.State.Game.LiveInput ?? false);
             if (snapshot is not null) session.Restore(snapshot, mode == "exact" ? DevRestoreMode.Exact : DevRestoreMode.CodeChange, code.Identity);
             string runId = Required(args, "--run-id"); int generation = int.Parse(Required(args, "--generation"), System.Globalization.CultureInfo.InvariantCulture);
             // Server's output directory is a fresh sibling, while code/renderer observations keep their own new directories.
-            using var server = new DevelopmentServer(session, code, args.Contains("--cpu") ? null : presentation, GameEvidence.Identity(), source, runId, generation, Path.Combine(output, "operations"));
+            using var server = new DevelopmentServer(session, code, args.Contains("--cpu") ? null : presentation, GameEvidence.Identity(), source, runId, generation, Path.Combine(output, "operations"),args.Contains("--gpu-display"));
             server.Serve(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error is GameException game ? game.Code : error.ToString()); return 1; }

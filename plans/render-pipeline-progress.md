@@ -4,6 +4,8 @@
 
 ## 使える機能
 
+後続の「次の作業にうつって」で、[Console Pipeline保存統合](development-pipeline-progress.md)を追加した。通常効果・Material/Postは同一extent16〜256のConsole保存／復元へ接続済み。Neuralと独立extentはRenderer APIの範囲であり、Console統合は後続。以下は本資料作成時の試験結果を保持する。
+
 |段階|実装|範囲|
 |---|---|---|
 |1|内部/出力の独立extent、HDR中間Texture、単一RenderGraphの明示Pass接続|各辺16..512、非正方形対応。bufferのCompute/Host accessも追加。単一queue/同期fence、alias/async computeなし|
@@ -26,11 +28,18 @@ pwsh -File eng/engine.ps1 render capture --settings assets/render-pipeline/demo-
 # 実学習済みNeuralを選ぶ。settingsの出力は内部の2倍にする。
 pwsh -File eng/engine.ps1 render capture --settings assets/render-pipeline/demo-settings.json --model assets/models/fsrcnn-small-x2/package.json --output artifacts/my-neural-render
 
+# 実Vulkanの可視比較デモ。--modelを省略するとNeuralボタンなし。
+pwsh -File eng/engine.ps1 render show --output artifacts/my-effects-demo --model assets/models/fsrcnn-small-x2/package.json
+
 # 日常の主要経路。-Gpuなしは実GPU未検証。
 pwsh -File eng/verify-render-pipeline.ps1 -OutputDirectory artifacts/my-pipeline-check -Gpu -Neural
 ```
 
-CLI demoは固定quad Sceneを描く。任意ゲームの起動/Scene編集コマンドではない。新しいゲームでは公開APIへそのゲームの`ForwardFrameInput`を渡す。CLI出力はJSONのstatus/reportPath/modelHash、保存物はPNG/RGBAとGraph/設定/モデル識別を含むreport。
+`render capture`は固定quad Sceneを描く。`render show`は床・球・回転cube・斜めの細い棒を描くWindows比較ウィンドウ。左はHDR/tone mappingの基準、右はBaseline/Bloom/Color/FXAA/All effects/任意Neural x2を切り替える。ボタンまたは1〜6、Spaceで回転停止/再開、Escで閉じる。描画用の回転だけでSimulation stateは変更しない。毎秒30回を上限とする提示デモで、60FPSや物理Presentの性能認証ではない。
+
+任意ゲームの起動/Scene編集コマンドではない。新しいゲームでは公開APIへそのゲームの`ForwardFrameInput`を渡す。captureのCLI出力はJSONのstatus/reportPath/modelHash、保存物はPNG/RGBAとGraph/設定/モデル識別を含むreport。showは起動時の各モードPNG、native window PNG、`demo-state.json`を保存し、終了時にreportを書き出す。
+
+2026-10-03の「描画のエフェクトを確認したい」により比較デモを追加し、CoreCLR build警告/エラー0、実RTX 4070 Laptop GPUで可視起動と回転Sceneを確認。[今回の状態](../artifacts/render-pipeline/demo-v1/live/demo-state.json)、[native表示の起動時capture](../artifacts/render-pipeline/demo-v1/live/window.png)。6モードを同じScene/角度でGPU描画し、Baseline同値と効果モードの画像差、5個の初期一時Renderer Dispose live0/allocation0を確認。通常描画は基準/選択中の2 Rendererを保持し、切り替えはcandidate描画成功後に交換する。起動中の状態fileは更新される。NativeAOTの可視demo、他Target、全旧回帰、fresh clone/CIは今回追加確認していない。エンジン描画資源の変更はなく、既存Console/Reload統合とは別の入口。
 
 ## 学習済みモデルと由来
 

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ResolveAssemblyReferencesFindRelatedSatellites>false</ResolveAssemblyReferencesFindRelatedSatellites>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>CompilerSdkVersion</_Parameter1><_Parameter2>$(NETCoreSdkVersion)</_Parameter2></AssemblyAttribute>
+  </ItemGroup>
+  <Target Name="RejectUnsupportedBuild" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(PublishAot)' == 'true'" Text="Engine.Rendering.Live requires CoreCLR. Shipping uses cooked products without the live compiler." />
+    <Error Condition="'$(NETCoreSdkVersion)' != '10.0.401'" Text="Use fixed SDK 10.0.401 with bundled Roslyn." />
+  </Target>
+</Project>

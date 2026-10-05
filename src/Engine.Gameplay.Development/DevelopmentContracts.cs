@@ -57,7 +57,8 @@ public sealed record DevCapabilities(bool DataTransactions, bool MethodUpdate,
     bool ActualGpuFrame, bool AssetReload, bool SeparateProcessRestore, string[] Limitations,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LightweightPreview = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BinaryPreview = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactFullReply = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactFullReply = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? SharedGpuPresentation = null);
 
 public sealed record DevSourceIdentity(string SourceRevision, string SourceScopeSha256,
     string GoalCompiledSourceSha256, string[] GoalSourceFiles);
@@ -81,7 +82,15 @@ public sealed record DevFrameBundle(DevFrameKey Key, int Width, int Height,
 // Renderer/OS-adapter callback sees a readonly DTO snapshot; it cannot feed float values to Physics.
 public sealed record DevCaptureContext(string RunId, int RunnerGeneration, int ProcessId,
     int RequestSequence, long FrameSequence, GameBuildIdentity Build,
-    DevSourceIdentity Source);
+    DevSourceIdentity Source)
+{
+    // Process-local reply envelope for pre-publication budget checks. Never part of saved State or wire JSON.
+    [JsonIgnore] public bool ReplyCompactWire {get;init;}
+    [JsonIgnore] public DevCapabilities? ReplyCapabilities {get;init;}
+    [JsonIgnore] public DevDataResult[] ReplyTransactions {get;init;}=[];
+    [JsonIgnore] public DevCodeResult? ReplyCodeUpdate {get;init;}
+    [JsonIgnore] public DevTiming[] ReplyTimings {get;init;}=[];
+}
 public delegate DevFrameBundle DevFrameProvider(DevCaptureContext context, DevSnapshot snapshot);
 
 // Preview has a distinct hash/key domain; it never claims to be a complete persisted snapshot.
@@ -121,7 +130,10 @@ public sealed record DevRequest(int SchemaVersion, int Sequence, string RunId,
     DevDataTransaction? Transaction = null, string? UndoTxId = null,
     DevMethodCandidate? MethodCandidate = null, DevAssetCandidate? AssetCandidate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TickCount = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactReply = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactReply = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DevGpuConnect? GpuConnect = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GpuToken = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GpuReleaseJson = null);
 public sealed record DevReply(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Status, string? Code, int ProcessId,
     GameBuildIdentity BuildIdentity, DevSourceIdentity SourceIdentity,

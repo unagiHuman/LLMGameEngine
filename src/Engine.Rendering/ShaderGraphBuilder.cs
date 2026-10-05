@@ -1,0 +1,256 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+namespace Engine.Rendering;
+
+/// <summary>Bounded construction of pure Compute expressions. The object is a development/build-time graph, not frame storage.</summary>
+public sealed partial class ShaderGraphBuilder
+{
+    public const int MaximumNodes = 4096;
+    public const int MaximumParameters = 64;
+    public const int MaximumNativeFunctions = 32;
+    public const int MaximumResources = 8;
+    public const string SampledBindingAbi = "engine-sampled-color-64-v1";
+    private readonly List<ShaderNode> nodes = [];
+    private readonly Dictionary<string, ShaderNativeFunction> functions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ShaderResourceBinding> resources = new(StringComparer.Ordinal);
+    private readonly HashSet<string> symbols = new(StringComparer.Ordinal);
+    private bool frozen;
+    internal ShaderNode Node(int id) => id >= 0 && id < nodes.Count ? nodes[id] : throw ShaderErrors.Fail("SHADER_NODE_REFERENCE", "The node does not exist.");
+    internal ShaderExpr<T> ReuseInput<T>(string name, ShaderSemantic semantic, ShaderSourceSpan? source = null) where T : struct
+    {
+        Mutable();
+        var node=nodes.FirstOrDefault(n=>n.Name==name&&n.Operation is ShaderOperation.Input or ShaderOperation.Uniform);
+        if(node is null)return Input<T>(name,semantic,source);
+        if(node.Operation!=ShaderOperation.Input||node.Type!=ShaderTypes.Type<T>()||node.Semantic!=semantic)throw ShaderErrors.Fail("MATERIAL_INPUT_CONFLICT","The built-in input already has a different contract.",node);
+        return new(this,node.Id);
+    }
+    internal void EnsureNative(ShaderNativeFunction function)
+    {
+        if(functions.TryGetValue(function.Name,out var existing))
+        {
+            if(existing.ReturnType!=function.ReturnType||existing.ReturnSemantic!=function.ReturnSemantic||existing.Expression!=function.Expression||!existing.Parameters.SequenceEqual(function.Parameters)||!existing.Stages.SequenceEqual(function.Stages)||!existing.RequiredCapabilities.SequenceEqual(function.RequiredCapabilities))throw ShaderErrors.Fail("SHADER_NATIVE_CONFLICT","The reusable function name has a different contract.",actual:function.Name);
+        }
+        else RegisterNative(function);
+    }
+
+    public ShaderExpr<T> Input<T>(string name, ShaderSemantic semantic = ShaderSemantic.None, ShaderSourceSpan? source = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : struct
+        => Parameter<T>(ShaderOperation.Input, name, semantic, Source(source, file, line));
+    public ShaderExpr<T> Uniform<T>(string name, ShaderSemantic semantic = ShaderSemantic.None, ShaderSourceSpan? source = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : struct
+        => Parameter<T>(ShaderOperation.Uniform, name, semantic, Source(source, file, line));
+
+    /// <summary>Opaque RGBA8 texture binding. LinearColor means sRGB texture decoding; None is a data texture.</summary>
+    public ShaderSampled2D Texture2D(string name, ShaderSemantic semantic = ShaderSemantic.LinearColor)
+        => Resource(name, "texture2D", ShaderValueType.Float4, semantic);
+    public ShaderSampledCube TextureCube(string name)
+    {var resource=Resource(name,"textureCube",ShaderValueType.Float4,ShaderSemantic.LinearColor);return new(this,resource.Binding);}
+    public ShaderExpr<ShaderFloat4> SampleCube(ShaderSampledCube resource,ShaderExpr<ShaderFloat3> direction,ShaderExpr<ShaderFloat> lod,ShaderSourceSpan? source=null)
+    {
+        if(resource is null||!ReferenceEquals(resource.Owner,this)||!resources.TryGetValue(resource.Name,out var binding)||binding!=resource.Binding)throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","Cube resource belongs to another graph.");
+        return Append<ShaderFloat4>(ShaderOperation.SampleCube,ShaderSemantic.LinearColor,[Own(direction).Id,Own(lod).Id],[],resource.Name,source??new("<ShaderGraphBuilder.SampleCube>",Symbol:resource.Name));
+    }
+    /// <summary>Float4 render-extent color buffer binding. Sampling color space must match its producing pass.</summary>
+    public ShaderSampled2D ColorBuffer(string name, ShaderSemantic semantic = ShaderSemantic.LinearColor)
+        => Resource(name, "colorBuffer", ShaderValueType.Float4, semantic);
+    /// <summary>Float4 numerical data buffer with its own producer extent; sampling declares an explicit read.</summary>
+    public ShaderSampled2D StorageBuffer(string name) => Resource(name, "storageBuffer", ShaderValueType.Float4, ShaderSemantic.None);
+    /// <summary>Scalar device-depth binding; normalized device depth is not linear view distance.</summary>
+    public ShaderSampled2D Depth2D(string name) => Resource(name, "depth2D", ShaderValueType.Float, ShaderSemantic.None);
+    /// <summary>Same-frame final unit World Normal. Background is zero; sample Depth at the same UV to establish validity.</summary>
+    public ShaderSampled2D Normal2D(string name) => Resource(name, RenderSurfaceSampling.NormalKind, ShaderValueType.Float3, ShaderSemantic.WorldNormal);
+    /// <summary>Same-frame authored roughness in [0,1], before the lighting floor. Background is zero.</summary>
+    public ShaderSampled2D Roughness2D(string name) => Resource(name, RenderSurfaceSampling.RoughnessKind, ShaderValueType.Float, ShaderSemantic.None);
+    /// <summary>Same-frame Deferred guide Buffer; explicit nearest/clamp World Normal reader.</summary>
+    public ShaderSampled2D NormalBuffer(string name) => Resource(name, RenderSurfaceSampling.NormalBufferKind, ShaderValueType.Float3, ShaderSemantic.WorldNormal);
+    /// <summary>Same-frame Deferred guide Buffer; explicit nearest/clamp authored roughness reader.</summary>
+    public ShaderSampled2D RoughnessBuffer(string name) => Resource(name, RenderSurfaceSampling.RoughnessBufferKind, ShaderValueType.Float, ShaderSemantic.None);
+    private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic)
+    {
+        Mutable(); Identifier(name);
+        if (symbols.Contains(name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter, function or resource already uses this name.", actual: name);
+        if (resources.Count >= MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "The resource limit is exceeded.");
+        var binding = new ShaderResourceBinding(name, kind, type, semantic); ShaderValidation.Resource(binding);
+        resources.Add(name, binding); symbols.Add(name); return new(this, binding);
+    }
+    public ShaderExpr<ShaderFloat4> Sample(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv, ShaderExpr<ShaderFloat> lod,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(resource);
+        if (binding.Type != ShaderValueType.Float4) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "Use SampleDepth, SampleNormal or SampleRoughness for the declared scalar/vector surface resource.", actual: binding.Kind);
+        return Append<ShaderFloat4>(ShaderOperation.Sample2D, binding.Semantic, [Own(uv).Id, Own(lod).Id], [], binding.Name, Source(source, file, line));
+    }
+    public ShaderExpr<ShaderFloat> SampleDepth(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(resource);
+        if (binding.Kind != "depth2D") throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleDepth requires a depth2D resource.", actual: binding.Kind);
+        int coordinate = Own(uv).Id;
+        return Append<ShaderFloat>(ShaderOperation.Sample2D, ShaderSemantic.None, [coordinate, Constant(0f, source, file, line).NodeId], [], binding.Name, Source(source, file, line));
+    }
+    /// <summary>Nearest/clamp sampling with LOD zero. Normal coordinates remain world space.</summary>
+    public ShaderExpr<ShaderFloat3> SampleNormal(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(resource);
+        if (binding.Kind is not(RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind)) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleNormal requires normal2D or normalBuffer.", actual: binding.Kind);
+        int coordinate = Own(uv).Id;
+        return Append<ShaderFloat3>(ShaderOperation.Sample2D, ShaderSemantic.WorldNormal, [coordinate, Constant(0f, source, file, line).NodeId], [], binding.Name, Source(source, file, line));
+    }
+    /// <summary>Nearest/clamp sampling with LOD zero. Use the same-UV Depth sample for surface validity.</summary>
+    public ShaderExpr<ShaderFloat> SampleRoughness(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(resource);
+        if (binding.Kind is not(RenderSurfaceSampling.RoughnessKind or RenderSurfaceSampling.RoughnessBufferKind)) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleRoughness requires roughness2D or roughnessBuffer.", actual: binding.Kind);
+        int coordinate = Own(uv).Id;
+        return Append<ShaderFloat>(ShaderOperation.Sample2D, ShaderSemantic.None, [coordinate, Constant(0f, source, file, line).NodeId], [], binding.Name, Source(source, file, line));
+    }
+    private ShaderExpr<T> Parameter<T>(ShaderOperation operation, string name, ShaderSemantic semantic, ShaderSourceSpan source) where T : struct
+    {
+        Mutable(); Identifier(name);
+        if (symbols.Contains(name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter or function already uses this name.", actual: name);
+        if (nodes.Count(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform) >= MaximumParameters)
+            throw ShaderErrors.Fail("SHADER_PARAMETER_BOUNDS", "The parameter limit is exceeded.");
+        ShaderExpr<T> result = Append<T>(operation, semantic, [], [], name, source); symbols.Add(name); return result;
+    }
+    public ShaderExpr<ShaderFloat> Constant(float value, ShaderSourceSpan? source = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Append<ShaderFloat>(ShaderOperation.Constant, ShaderSemantic.None, [], [value], null, Source(source, file, line));
+    public ShaderExpr<ShaderFloat2> Constant(Vector2 value, ShaderSourceSpan? source = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Append<ShaderFloat2>(ShaderOperation.Constant, ShaderSemantic.None, [], [value.X, value.Y], null, Source(source, file, line));
+    public ShaderExpr<ShaderFloat3> Constant(Vector3 value, ShaderSemantic semantic = ShaderSemantic.None, ShaderSourceSpan? source = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Append<ShaderFloat3>(ShaderOperation.Constant, semantic, [], [value.X, value.Y, value.Z], null, Source(source, file, line));
+    public ShaderExpr<ShaderFloat4> Constant(Vector4 value, ShaderSemantic semantic = ShaderSemantic.None, ShaderSourceSpan? source = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Append<ShaderFloat4>(ShaderOperation.Constant, semantic, [], [value.X, value.Y, value.Z, value.W], null, Source(source, file, line));
+    public ShaderExpr<ShaderBool> Constant(bool value, ShaderSourceSpan? source = null)
+        => Append<ShaderBool>(ShaderOperation.Constant, ShaderSemantic.None, [], [value ? 1 : 0], null, Source(source, "", 0));
+
+    public ShaderExpr<T> Add<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Add, a, b, source);
+    public ShaderExpr<T> Subtract<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Subtract, a, b, source);
+    public ShaderExpr<T> Multiply<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Multiply, a, b, source);
+    public ShaderExpr<T> Divide<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Divide, a, b, source);
+    public ShaderExpr<T> Max<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Max, a, b, source);
+    public ShaderExpr<T> Min<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source = null) where T : struct => Binary(ShaderOperation.Min, a, b, source);
+    private ShaderExpr<T> Binary<T>(ShaderOperation operation, ShaderExpr<T> a, ShaderExpr<T> b, ShaderSourceSpan? source) where T : struct
+    {
+        ShaderNode left = Own(a), right = Own(b); Numeric(left); Numeric(right); Arithmetic(left); Arithmetic(right);
+        return Append<T>(operation, Merge(left, right), [left.Id, right.Id], [], null, Source(source, "", 0));
+    }
+    public ShaderExpr<T> Scale<T>(ShaderExpr<T> value, ShaderExpr<ShaderFloat> scalar, ShaderSourceSpan? source = null) where T : struct
+    {
+        ShaderNode left = Own(value), right = Own(scalar); Numeric(left); Arithmetic(left);
+        return Append<T>(ShaderOperation.Scale, Merge(left, right), [left.Id, right.Id], [], null, Source(source, "", 0));
+    }
+    public ShaderExpr<ShaderFloat3> Broadcast(ShaderExpr<ShaderFloat> value, ShaderSourceSpan? source = null)
+        => Append<ShaderFloat3>(ShaderOperation.Broadcast, ShaderSemantic.None, [Own(value).Id], [], null, Source(source, "", 0));
+    public ShaderExpr<ShaderFloat3> Rgb(ShaderExpr<ShaderFloat4> value, ShaderSourceSpan? source = null)
+    { ShaderNode node = Own(value); return Append<ShaderFloat3>(ShaderOperation.Rgb, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<ShaderFloat4> Compose(ShaderExpr<ShaderFloat3> rgb, ShaderExpr<ShaderFloat> alpha, ShaderSourceSpan? source = null)
+    { ShaderNode node = Own(rgb); return Append<ShaderFloat4>(ShaderOperation.Compose, node.Semantic, [node.Id, Own(alpha).Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<ShaderFloat> Dot(ShaderExpr<ShaderFloat3> a, ShaderExpr<ShaderFloat3> b, ShaderSourceSpan? source = null)
+    { ShaderNode left = Own(a), right = Own(b); Arithmetic(left); Arithmetic(right); _ = Merge(left, right); return Append<ShaderFloat>(ShaderOperation.Dot, ShaderSemantic.None, [left.Id, right.Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<T> Lerp<T>(ShaderExpr<T> a, ShaderExpr<T> b, ShaderExpr<ShaderFloat> factor, ShaderSourceSpan? source = null) where T : struct
+    { ShaderNode left = Own(a), right = Own(b); Numeric(left); Arithmetic(left); Arithmetic(right); return Append<T>(ShaderOperation.Lerp, Merge(left, right), [left.Id, right.Id, Own(factor).Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<T> Saturate<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct
+    { ShaderNode node = Own(value); Numeric(node); return Append<T>(ShaderOperation.Saturate, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<T> Exp<T>(ShaderExpr<T> value, ShaderSourceSpan? source = null) where T : struct
+    { ShaderNode node = Own(value); Numeric(node); Arithmetic(node); return Append<T>(ShaderOperation.Exp, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<T> Pow<T>(ShaderExpr<T> value, ShaderExpr<ShaderFloat> exponent, ShaderSourceSpan? source = null) where T : struct
+    { ShaderNode node = Own(value); Numeric(node); Arithmetic(node); return Append<T>(ShaderOperation.Pow, node.Semantic, [node.Id, Own(exponent).Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<ShaderBool> Less(ShaderExpr<ShaderFloat> a, ShaderExpr<ShaderFloat> b, ShaderSourceSpan? source = null)
+        => Append<ShaderBool>(ShaderOperation.Less, ShaderSemantic.None, [Own(a).Id, Own(b).Id], [], null, Source(source, "", 0));
+    public ShaderExpr<T> Select<T>(ShaderExpr<ShaderBool> condition, ShaderExpr<T> whenTrue, ShaderExpr<T> whenFalse, ShaderSourceSpan? source = null) where T : struct
+    { ShaderNode left = Own(whenTrue), right = Own(whenFalse); return Append<T>(ShaderOperation.Select, Merge(left, right), [Own(condition).Id, left.Id, right.Id], [], null, Source(source, "", 0)); }
+    public ShaderExpr<ShaderFloat3> LinearToSrgb(ShaderExpr<ShaderFloat3> value, ShaderSourceSpan? source = null)
+    {
+        ShaderNode node = Own(value);
+        if (node.Semantic != ShaderSemantic.LinearColor) throw ShaderErrors.Fail("SHADER_COLOR_SPACE", "sRGB encoding requires explicitly linear RGB.", node, "LinearColor", node.Semantic.ToString());
+        return Append<ShaderFloat3>(ShaderOperation.LinearToSrgb, ShaderSemantic.SrgbColor, [node.Id], [], null, Source(source, "", 0));
+    }
+
+    public void RegisterNative(ShaderNativeFunction function)
+    {
+        Mutable(); ArgumentNullException.ThrowIfNull(function); Identifier(function.Name);
+        if (functions.Count >= MaximumNativeFunctions) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS", "The native-function limit is exceeded.");
+        if (symbols.Contains(function.Name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter or function already uses this name.", actual: function.Name);
+        ShaderValidation.Native(function); functions.Add(function.Name, ShaderTypes.Copy(function)); symbols.Add(function.Name);
+    }
+    public ShaderExpr<T> Call<T>(string name, ShaderSourceSpan? source = null, params ShaderValue[] arguments) where T : struct
+    {
+        if (!functions.TryGetValue(name, out ShaderNativeFunction? function)) throw ShaderErrors.Fail("SHADER_NATIVE_UNDEFINED", "The native function is not registered.", actual: name);
+        if (function.ReturnType != ShaderTypes.Type<T>() || function.Parameters.Length != arguments.Length)
+            throw ShaderErrors.Fail("SHADER_NATIVE_SIGNATURE", "The return type or argument count does not match the declared signature.");
+        var ids = new int[arguments.Length];
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            if (!ReferenceEquals(arguments[i].Builder, this)) throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "Expressions belong to different graphs.");
+            ShaderNode node = Node(arguments[i].NodeId); var parameter = function.Parameters[i];
+            if (node.Type != parameter.Type || node.Semantic != parameter.Semantic)
+                throw ShaderErrors.Fail("SHADER_NATIVE_SIGNATURE", "The argument type or meaning does not match the explicit signature.", node, $"{parameter.Type}/{parameter.Semantic}", $"{node.Type}/{node.Semantic}");
+            ids[i] = node.Id;
+        }
+        return Append<T>(ShaderOperation.Native, function.ReturnSemantic, ids, [], name, Source(source, "", 0));
+    }
+    public ShaderProgram Build(string entry, ShaderExpr<ShaderFloat4> output,ShaderStage stage=ShaderStage.Compute)
+    {
+        Mutable(); Identifier(entry); ShaderNode node = Own(output);
+        if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray());
+        ShaderValidation.Program(program); frozen = true; return program;
+    }
+
+    public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface)
+    {
+        Mutable();Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
+        if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
+        var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
+        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs);
+        ShaderValidation.Program(program);frozen=true;return program;
+    }
+
+    private ShaderNode Own<T>(ShaderExpr<T> value) where T : struct
+    {
+        if (!ReferenceEquals(value.Builder, this)) throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "Expressions belong to different graphs or are default values.");
+        ShaderNode node = Node(value.NodeId);
+        if (node.Type != ShaderTypes.Type<T>()) throw ShaderErrors.Fail("SHADER_TYPE_MISMATCH", "The GPU value tag does not match the node.", node);
+        return node;
+    }
+    private ShaderResourceBinding Own(ShaderSampled2D? resource)
+    {
+        if (resource is null || !ReferenceEquals(resource.Owner, this) || !resources.TryGetValue(resource.Name, out var binding) || binding != resource.Binding)
+            throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER", "The resource belongs to a different graph or is missing.");
+        return binding;
+    }
+    private ShaderExpr<T> Append<T>(ShaderOperation operation, ShaderSemantic semantic, int[] arguments, float[] values, string? name, ShaderSourceSpan source) where T : struct
+    {
+        Mutable(); if (nodes.Count >= MaximumNodes) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "The node limit is exceeded.");
+        var node = new ShaderNode(nodes.Count, operation, ShaderTypes.Type<T>(), semantic, arguments, values, name, source);
+        ShaderValidation.Node(node, nodes, functions, resources); nodes.Add(node); return new(this, node.Id);
+    }
+    private void Mutable() { if (frozen) throw ShaderErrors.Fail("SHADER_GRAPH_FROZEN", "Build completed; construct a separate candidate graph to make changes."); }
+    private static void Identifier(string value) { if (!ShaderTypes.Identifier(value)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "Use a nonreserved ASCII Shader identifier of at most 64 characters.", actual: value); }
+    private static void Numeric(ShaderNode node) { if (!ShaderTypes.Numeric(node.Type)) throw ShaderErrors.Fail("SHADER_NUMERIC_TYPE", "This operation requires a numeric value.", node); }
+    private static void Arithmetic(ShaderNode node) { if (node.Semantic == ShaderSemantic.SrgbColor) throw ShaderErrors.Fail("SHADER_COLOR_SPACE", "Encoded color arithmetic requires an explicit decoding boundary.", node, "LinearColor", "SrgbColor"); }
+    internal static ShaderSemantic Merge(ShaderNode left, ShaderNode right)
+    {
+        if (left.Semantic == ShaderSemantic.None) return right.Semantic;
+        if (right.Semantic == ShaderSemantic.None || left.Semantic == right.Semantic) return left.Semantic;
+        throw ShaderErrors.Fail("SHADER_SEMANTIC_MISMATCH", "Color spaces or coordinate spaces cannot be mixed implicitly.", right, left.Semantic.ToString(), right.Semantic.ToString());
+    }
+    private static ShaderSourceSpan Source(ShaderSourceSpan? source, string file, int line)
+        => source ?? new(string.IsNullOrEmpty(file) ? "<constructed>" : file.Replace('\\', '/'), line);
+}
+
+/// <summary>Type-erased argument solely for an explicitly typed native signature.</summary>
+public readonly struct ShaderValue
+{
+    internal ShaderGraphBuilder? Builder { get; }
+    public int NodeId { get; }
+    private ShaderValue(ShaderGraphBuilder? builder, int id) { Builder = builder; NodeId = id; }
+    public static ShaderValue From<T>(ShaderExpr<T> value) where T : struct => new(value.Builder, value.NodeId);
+}

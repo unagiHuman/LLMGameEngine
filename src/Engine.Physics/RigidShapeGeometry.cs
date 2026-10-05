@@ -1,0 +1,160 @@
+using System.Numerics;
+using Engine.Core.Numerics.Prototypes;
+
+namespace Engine.Physics;
+
+public enum RigidGeometryKind : uint { Sphere = 1, Box = 2, Capsule = 3, Compound = 4 }
+public readonly record struct RigidShapeChild(uint Id, RigidGeometry Geometry, PhysicsVector3 LocalPosition,
+    PhysicsQuaternion LocalOrientation, long WeightRaw);
+
+/// <summary>Owned immutable primitive/flat-compound geometry, with cached unit-mass tensors.</summary>
+public sealed class RigidGeometry : IEquatable<RigidGeometry>
+{
+    public const string ContractId = "physics-owned-capsule-flatcompound-centroid64-q32.32-v2";
+    private const long S = Fix64.Scale;
+    private readonly RigidShapeChild[] _children;
+    public RigidGeometryKind ShapeKind { get; }
+    public PhysicsVector3 Dimensions { get; }
+    public RigidShapeChild[] Children => (RigidShapeChild[])_children.Clone();
+    internal ReadOnlySpan<RigidShapeChild> ChildSpan => _children;
+    public PhysicsMatrix3 UnitInertia { get; }
+    public PhysicsMatrix3 UnitInverseInertia { get; }
+
+    public RigidGeometry(RigidGeometryKind shapeKind, PhysicsVector3 dimensions, IEnumerable<RigidShapeChild>? children = null)
+    {
+        ShapeKind = shapeKind; Dimensions = dimensions;
+        _children = (children ?? []).Take(9).OrderBy(c => c.Id).ToArray();
+        if (shapeKind != RigidGeometryKind.Compound)
+        {
+            bool Extent(long value) => value >= S / 8 && value <= 4 * S;
+            if (_children.Length != 0 || !Extent(dimensions.XRaw)
+                || shapeKind == RigidGeometryKind.Sphere && (dimensions.YRaw != 0 || dimensions.ZRaw != 0)
+                || shapeKind == RigidGeometryKind.Box && (!Extent(dimensions.YRaw) || !Extent(dimensions.ZRaw))
+                || shapeKind == RigidGeometryKind.Capsule && (dimensions.YRaw < 0 || dimensions.YRaw > 4 * S || dimensions.ZRaw != 0)
+                || shapeKind is not (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule))
+                throw new RigidBodyException("SHAPE_DIMENSIONS");
+        }
+        else
+        {
+            if (dimensions != default || _children.Length is < 1 or > 8) throw new RigidBodyException("SHAPE_CHILD_COUNT");
+            BigInteger weight = 0, x = 0, y = 0, z = 0; uint previous = 0;
+            for (int i = 0; i < _children.Length; i++)
+            {
+                var child = _children[i];
+                if (child.Id <= previous || child.Geometry is null || child.Geometry.ShapeKind == RigidGeometryKind.Compound)
+                    throw new RigidBodyException("SHAPE_CHILD_ID_KIND");
+                previous = child.Id;
+                if (child.WeightRaw < S / 8 || child.WeightRaw > 8 * S) throw new RigidBodyException("SHAPE_WEIGHT");
+                DynamicsMath.Bound(child.LocalPosition, 8 * S);
+                try { child = child with { LocalOrientation = child.LocalOrientation.Canonicalize() }; _ = child.LocalOrientation.ToMatrix3(); }
+                catch (ArgumentException) { throw new RigidBodyException("SHAPE_CHILD_ORIENTATION"); }
+                catch (OverflowException) { throw new RigidBodyException("SHAPE_CHILD_ORIENTATION"); }
+                _children[i] = child;
+                long radius = RigidShapeGeometry.BoundingRadiusRaw(child.Geometry);
+                if ((Int128)RigidShapeGeometry.LengthCeiling(child.LocalPosition) + radius > 16 * S)
+                    throw new RigidBodyException("SHAPE_RADIAL_BOUNDS");
+                weight += child.WeightRaw;
+                x += (BigInteger)child.WeightRaw * child.LocalPosition.XRaw;
+                y += (BigInteger)child.WeightRaw * child.LocalPosition.YRaw;
+                z += (BigInteger)child.WeightRaw * child.LocalPosition.ZRaw;
+            }
+            // The authored root remains the COM origin. Only the explicitly
+            // bounded quantization residual is snapped; child poses stay owned.
+            if (BigInteger.Abs(RigidShapeGeometry.Round(x, weight)) > 64 || BigInteger.Abs(RigidShapeGeometry.Round(y, weight)) > 64
+                || BigInteger.Abs(RigidShapeGeometry.Round(z, weight)) > 64) throw new RigidBodyException("SHAPE_CENTROID");
+            var bounds = RigidShapeGeometry.BoundsAuthoring(this);
+            if (bounds.Min.XRaw < -16 * S || bounds.Min.YRaw < -16 * S || bounds.Min.ZRaw < -16 * S
+                || bounds.Max.XRaw > 16 * S || bounds.Max.YRaw > 16 * S || bounds.Max.ZRaw > 16 * S)
+                throw new RigidBodyException("SHAPE_LOCAL_BOUNDS");
+        }
+        UnitInertia = RigidShapeMassProperties.ComputeUnitInertia(this);
+        UnitInverseInertia = RigidShapeMassProperties.Inverse(UnitInertia);
+    }
+
+    public static RigidGeometry Sphere(long radiusRaw) => new(RigidGeometryKind.Sphere, new(radiusRaw, 0, 0));
+    public static RigidGeometry Box(PhysicsVector3 halfExtents) => new(RigidGeometryKind.Box, halfExtents);
+    public static RigidGeometry Capsule(long radiusRaw, long halfSegmentRaw) => new(RigidGeometryKind.Capsule, new(radiusRaw, halfSegmentRaw, 0));
+    public static RigidGeometry Compound(IEnumerable<RigidShapeChild> children)
+    { ArgumentNullException.ThrowIfNull(children); return new(RigidGeometryKind.Compound, default, children); }
+
+    public bool Equals(RigidGeometry? other) => ReferenceEquals(this, other) || other is not null && ShapeKind == other.ShapeKind
+        && Dimensions == other.Dimensions && _children.AsSpan().SequenceEqual(other._children);
+    public override bool Equals(object? obj) => obj is RigidGeometry geometry && Equals(geometry);
+    public override int GetHashCode()
+    {
+        // Hashes are not simulation IDs. A fixed integer combination nevertheless
+        // avoids runtime-randomized object hashing for structural authoring values.
+        uint hash = 2166136261;
+        void Add(long value) { unchecked { hash = (hash ^ (uint)value) * 16777619; hash = (hash ^ (uint)(value >> 32)) * 16777619; } }
+        Add((long)ShapeKind); Add(Dimensions.XRaw); Add(Dimensions.YRaw); Add(Dimensions.ZRaw);
+        foreach (var c in _children)
+        {
+            Add(c.Id); Add(c.Geometry.GetHashCode()); Add(c.LocalPosition.XRaw); Add(c.LocalPosition.YRaw); Add(c.LocalPosition.ZRaw);
+            Add(c.LocalOrientation.XRaw); Add(c.LocalOrientation.YRaw); Add(c.LocalOrientation.ZRaw); Add(c.LocalOrientation.WRaw); Add(c.WeightRaw);
+        }
+        return unchecked((int)hash);
+    }
+}
+
+public static class RigidShapeGeometry
+{
+    private const long S = Fix64.Scale;
+    public static PhysicsAabb BoundsAuthoring(RigidGeometry geometry)
+    { ArgumentNullException.ThrowIfNull(geometry); return TransformedBounds(geometry, default, PhysicsQuaternion.Identity); }
+
+    internal static PhysicsAabb TransformedBounds(RigidGeometry geometry, PhysicsVector3 position, PhysicsQuaternion orientation)
+    {
+        var r = orientation.ToMatrix3();
+        if (geometry.ShapeKind == RigidGeometryKind.Compound)
+        {
+            bool first = true; PhysicsAabb bound = default;
+            foreach (var child in geometry.ChildSpan)
+            {
+                var q = orientation * child.LocalOrientation;
+                if (!q.TryNormalize(out q)) throw new RigidBodyException("SHAPE_CHILD_ORIENTATION");
+                var current = TransformedBounds(child.Geometry, position + r.Transform(child.LocalPosition), q.Canonicalize());
+                bound = first ? current : Union(bound, current); first = false;
+            }
+            return bound;
+        }
+        return PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, orientation);
+    }
+
+    internal static PhysicsAabb PrimitiveBounds(RigidGeometryKind kind, PhysicsVector3 d, PhysicsVector3 position, PhysicsQuaternion orientation)
+    {
+        var r = orientation.ToMatrix3(); PhysicsVector3 extent;
+        if (kind == RigidGeometryKind.Sphere) extent = new(d.XRaw, d.XRaw, d.XRaw);
+        else if (kind == RigidGeometryKind.Capsule)
+            extent = new(checked(d.XRaw + ProductCeiling(Abs(r.M12Raw), d.YRaw)), checked(d.XRaw + ProductCeiling(Abs(r.M22Raw), d.YRaw)),
+                checked(d.XRaw + ProductCeiling(Abs(r.M32Raw), d.YRaw)));
+        else extent = new(RowExtent(r.M11Raw, r.M12Raw, r.M13Raw, d), RowExtent(r.M21Raw, r.M22Raw, r.M23Raw, d), RowExtent(r.M31Raw, r.M32Raw, r.M33Raw, d));
+        return new(position - extent, position + extent);
+    }
+
+    internal static PhysicsAabb Union(PhysicsAabb a, PhysicsAabb b) => new(new(Math.Min(a.Min.XRaw, b.Min.XRaw), Math.Min(a.Min.YRaw, b.Min.YRaw), Math.Min(a.Min.ZRaw, b.Min.ZRaw)),
+        new(Math.Max(a.Max.XRaw, b.Max.XRaw), Math.Max(a.Max.YRaw, b.Max.YRaw), Math.Max(a.Max.ZRaw, b.Max.ZRaw)));
+    internal static long BoundingRadiusRaw(RigidGeometry geometry) => geometry.ShapeKind switch
+    { RigidGeometryKind.Sphere => geometry.Dimensions.XRaw, RigidGeometryKind.Box => LengthCeiling(geometry.Dimensions),
+        RigidGeometryKind.Capsule => checked(geometry.Dimensions.XRaw + geometry.Dimensions.YRaw), _ => throw new RigidBodyException("SHAPE_CHILD_KIND") };
+    internal static long LengthCeiling(PhysicsVector3 vector)
+    {
+        UInt128 square = checked(checked((UInt128)((Int128)vector.XRaw * vector.XRaw) + (UInt128)((Int128)vector.YRaw * vector.YRaw))
+            + (UInt128)((Int128)vector.ZRaw * vector.ZRaw));
+        long root = PhysicsMath.SqrtNearest(square);
+        return (UInt128)root * (UInt128)root < square ? checked(root + 1) : root;
+    }
+    private static long RowExtent(long x, long y, long z, PhysicsVector3 d)
+    {
+        Int128 sum = checked(checked((Int128)Abs(x) * d.XRaw + (Int128)Abs(y) * d.YRaw) + (Int128)Abs(z) * d.ZRaw);
+        return checked((long)((sum + S - 1) / S));
+    }
+    private static long ProductCeiling(long a, long b) => checked((long)(((Int128)a * b + S - 1) / S));
+    private static long Abs(long value) => value < 0 ? checked(-value) : value;
+    internal static long Round(BigInteger numerator, BigInteger denominator)
+    {
+        if (denominator.Sign <= 0) throw new DivideByZeroException();
+        var q = BigInteger.DivRem(BigInteger.Abs(numerator), denominator, out var remainder);
+        if (remainder > denominator - remainder || remainder == denominator - remainder && !q.IsEven) q++;
+        return checked((long)(numerator.Sign < 0 ? -q : q));
+    }
+}

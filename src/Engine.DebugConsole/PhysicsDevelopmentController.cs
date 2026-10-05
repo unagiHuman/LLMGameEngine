@@ -1,0 +1,49 @@
+using Engine.Development;
+
+namespace Engine.DebugConsole;
+
+internal sealed class PhysicsDevelopmentController:IDisposable
+{
+    internal PhysicsDevelopmentClient Client{get;private set;}
+    private readonly string root,project,runtime,output;
+    private readonly string? shaders;
+    private readonly string? gameProfile;
+    private readonly bool controllerProfile;
+    private string program;
+    private int generation;
+    private int reloadAttempt;
+    internal PhysicsDevelopmentController(string root,string project,string runtime,string output,string? shaders,string? program=null,string? snapshot=null,string? gameProfile=null,bool controllerProfile=false)
+    {
+        this.root=root;this.project=project;this.runtime=runtime;this.output=output;this.shaders=shaders;this.gameProfile=gameProfile;this.controllerProfile=controllerProfile;
+        this.program=program??PhysicsDevelopmentBuild.Build(root,project,runtime,Path.Combine(output,"initial-build"));
+        Client=Start(this.program,snapshot,"exact");
+    }
+    private PhysicsDevelopmentClient Start(string executable,string? snapshot,string mode)=>new(Path.Combine(root,".tools","dotnet","dotnet.exe"),executable,Path.Combine(output,"runner-"+(++generation).ToString("D4")),shaders,runtime,snapshot,mode,gameProfile,controllerProfile);
+    internal void Reload(string? source=null)
+    {
+        int attempt=checked(++reloadAttempt);
+        Client.Send("pause");byte[] state=Client.Current.State.ToArray();string saved=Path.Combine(output,"candidate-"+attempt+".devhost");File.WriteAllBytes(saved,state);
+        string candidateProgram=source is null?program:PhysicsDevelopmentBuild.Build(root,project,runtime,Path.Combine(output,"reload-build-"+attempt),source);
+        PhysicsDevelopmentClient? candidate=null;
+        try
+        {
+            candidate=Start(candidateProgram,saved,source is null?"exact":"code-change");
+            if(source is null&&!candidate.Current.State.AsSpan().SequenceEqual(state))throw new DevelopmentException("DEVELOPMENT_RESTART_STATE");
+            if(source is not null)
+            {
+                var old=GameBytes(state);var restored=GameBytes(candidate.Current.State);if(!old.AsSpan().SequenceEqual(restored))throw new DevelopmentException("DEVELOPMENT_RELOAD_GAME_STATE");
+                if(candidate.Reply.SimEpoch!=Client.Reply.SimEpoch+1||DevelopmentOwner.SourceOf(candidate.Current.State)!=source)throw new DevelopmentException("DEVELOPMENT_RELOAD_CODE");
+            }
+            if(!candidate.Current.Image.AsSpan().SequenceEqual(Client.Current.Image))throw new DevelopmentException("DEVELOPMENT_RELOAD_IMAGE");
+            var previous=Client;Client=candidate;candidate=null;program=candidateProgram;
+            try{previous.Stop();}
+            catch(Exception e){File.WriteAllText(Path.Combine(output,"retire-"+generation+".txt"),e.ToString());}
+            finally{previous.Dispose();}
+        }
+        finally{candidate?.Dispose();}
+    }
+    internal static byte[] GameBytes(byte[] state)
+    {int metadata=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(state.AsSpan(12));int length=System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(state.AsSpan(16));return state.AsSpan(24+metadata,length).ToArray();}
+    internal void Close(){Client.Stop();File.WriteAllBytes(Path.Combine(output,"final.devhost"),Client.Current.State);}
+    public void Dispose()=>Client.Dispose();
+}

@@ -1,0 +1,24 @@
+# Console Game ViewのGPU共有・1080p表示 v1
+
+2026-10-03。ユーザー指定の次工程。Windowsの同じGPUで、別RunnerのVulkan画像とbinary SemaphoreをConsoleへ共有する。公式の[共有の概要](https://docs.vulkan.org/tutorial/latest/ML_Inference/Third_Party_Libraries/07_gpu_resource_sharing.html)とVulkan外部memory／semaphore仕様を基点に、capabilityとGPU／driver UUIDを検証する。
+
+実装順は別process共有→Console子窓のSwapchain→1080p／slot／再接続→必要時診断。完了条件は1920×1080の実QueuePresent、通常表示の画像readback／CPU画像転送0、Runner再起動後の再表示、正常終了のnative GPU／NT handle回収。60FPSは5秒warmup＋55秒の実Present回数／間隔で計測し、未達を隠さず残す。WM_PAINTをPresentと数えない。
+
+3個のslotはdevice-local optimal RGBA8 imageとproducer-ready／consumer-released binary Semaphoreを持つ。外部queue familyへrelease／acquireし、NT handleはconsumer PIDへDuplicateHandleする。numeric handleをそのまま別processで使わない。import成功の確認と接続UUID／slot／sequenceのrelease ackを確認し、利用中slotを上書きしない。consumer完了のCPU ackがないslotのreleased Semaphoreをproducerが待たず、kill時のGPU queue deadlockを避ける。未import handleの取消と正常終了のcloseを区別する。
+
+共有資源とsession IDはprocessローカルであり、完全Snapshotへ保存しない。Snapshotには既存Visual・固定Simulation・全入力／journalを保持し、再起動先では共有資源を再生成する。GPU専用metadata返信はrun／generation／PID／Build／VisualHash／epoch／Tickとslotを結び、画像配列・pixel hashを含めない。画像hashと完全Frameは診断取得時にのみ確定する。
+
+表示Rendererは1920×1080で描画する。既存の最大256のConsole診断Rendererを別に所有し、Capture・選択・比較・Snapshot同期時に描画する。表示と診断は同じState／Visual／cameraを用い、選択座標を診断extentへ対応させる。同解像度の画素完全一致とは称さない。1MiB asset／4MiB wire／512KiB DPV1予算を変更しない。保存済みRenderPipelineSettingsのextent制限は維持し、1080p表示はprocess内の表示設定で上書きする。
+
+ResizeはSwapchainを安全に再作成し、表示画像のextentは1080pを維持する。Reload／新Runner／新ゲームでは旧consumer処理完了後に接続を破棄し、新PID・新sessionへimportし直す。旧window／slot／generationを再使用しない。CaptureのGPU窓画像がGDI WM_PRINTCLIENTに自動で入るとはしない。
+
+通常確認はSample CoreCLR、Sample NativeAOT、SDK v2 CoreCLRの直接影響経路。実共有、slot循環、実Present、Resize、Captureと選択、Reload／別PID再接続、失敗時の旧ゲーム保持、consumer／producer回収を対象にする。実GPU操作／Buildは排他。全旧回帰／fresh clone／CI／正式保存点は追加条件としない。他GPU／他Target／SDK NativeAOT／無期限／GPU frame in flightの性能認証は別に残す。
+
+
+通常FIFO Presentはmaintenance1のPresent fenceまで完了を待つ。描画FenceやQueueWaitIdleだけをPresent完了の証拠にしない。接続前に必要なexternal memory/semaphore Win32とsurface/swapchain maintenance1を確認し、未対応なら明示的に失敗する。従来表示はopt-inフラグを外して使用できる。
+
+Release ackは`ReleaseConsumed` receiptで消費を確認する。要求境界の拒否では未消費ackを保持し、同じslotが永久にOutstandingとなることを防ぐ。不正な返信bindingは接続を切断する。import前にconsumerがhandle所有を宣言し、Presenter constructorは成功・失敗の両方で9個の受信handleをcloseする。constructor前の失敗はproducerを停止してから未import handleを回収し、producer側の取消とhandle番号再利用の競合を避ける。
+
+通常のStop Runnerは最新の完全Snapshotを取得してから停止する。外部からの突然のprocess kill/crashは最後の完全checkpointからの再開であり、画像metadataだけで全Tick履歴の復元を保証しない。強制停止したproducerのnative Dispose成功とは称さず、OSによるprocess終了とconsumerの回収を別に記録する。
+
+3 slotでも現版のGPU submit/Presentは直列にFence待ちする。CPU/Simulationと表示の完全な並行実行、複数FrameのGPU同時進行、専用描画thread、physical scanout、安定60FPSの認証を意味しない。

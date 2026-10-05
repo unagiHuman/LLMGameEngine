@@ -8,6 +8,8 @@
   <Project Path="src/Engine.Authoring/Engine.Authoring.csproj" />
   <Project Path="src/Engine.Foundation.Probe/Engine.Foundation.Probe.csproj" />
   <Project Path="src/Engine.Simulation/Engine.Simulation.csproj" />
+  <Project Path="src/Engine.Development/Engine.Development.csproj" />
+  <Project Path="src/Engine.Development.Probe/Engine.Development.Probe.csproj" />
   <Project Path="src/Engine.Commands/Engine.Commands.csproj" />
   <Project Path="src/Engine.Cli/Engine.Cli.csproj" />
   <Project Path="src/Engine.Generators/Engine.Generators.csproj" />
@@ -24,6 +26,9 @@
   <Project Path="src/Engine.Rendering/Engine.Rendering.csproj" />
   <Project Path="src/Engine.Rendering.ForwardProbe/Engine.Rendering.ForwardProbe.csproj" />
   <Project Path="src/Engine.Rendering.PipelineProbe/Engine.Rendering.PipelineProbe.csproj" />
+  <Project Path="src/Engine.GraphicsShowcase/Engine.GraphicsShowcase.csproj" />
+  <Project Path="src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj" />
+  <Project Path="src/Engine.Rendering.Live/Engine.Rendering.Live.csproj" />
   <Project Path="src/Engine.Gameplay/Engine.Gameplay.csproj" />
   <Project Path="src/Engine.Gameplay.Development/Engine.Gameplay.Development.csproj" />
   <Project Path="src/Engine.Rendering.DevelopmentProbe/Engine.Rendering.DevelopmentProbe.csproj" />
@@ -31,4 +36,9 @@
   <Project Path="src/Engine.Gameplay.Probe/Engine.Gameplay.Probe.csproj" />
   <Project Path="src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj" />
   <Project Path="src/Samples.GravityGate/Samples.GravityGate.csproj" />
+  <Project Path="src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj" />
+  <Project Path="src/Engine.Physics/Engine.Physics.csproj" />
+  <Project Path="src/Engine.Physics.Session/Engine.Physics.Session.csproj" />
+  <Project Path="src/Engine.Physics.Probe/Engine.Physics.Probe.csproj" />
+  <Project Path="src/Engine.Physics.Lab/Engine.Physics.Lab.csproj" />
 </Solution>

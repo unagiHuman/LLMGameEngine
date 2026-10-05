@@ -1,0 +1,430 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Engine.Rendering;
+
+public static class ShaderCompiler
+{
+    public static ShaderBuildResult Generate(ShaderProgram program, ShaderTargetProfile? profile = null, string bindingAbi = "engine-shader-function-v1")
+    {
+        ArgumentNullException.ThrowIfNull(program); profile ??= new();
+        try
+        {
+            ShaderValidation.Program(program);
+            string requestedBindingAbi=bindingAbi;
+            bindingAbi=ComputeShaderAuthoring.WithoutPackedBuffers(bindingAbi);
+            bool sampled = program.ResourceData.Length != 0;
+            bool gbuffer = RenderGBufferSampling.RequiresGBuffer(program);
+            bool shadow=RenderShadowSampling.RequiresShadow(program);bool cascades=RenderShadowSampling.RequiresCascades(program);
+            bool storageCompute = ComputeShaderAuthoring.IsBindingAbi(bindingAbi) || gbuffer;
+            if(RenderSurfaceSampling.RequiresBuffer(program)&&bindingAbi!=ColorShaderAuthoring.AbiFor(program)&&bindingAbi!=ComputeShaderAuthoring.AbiFor(program))throw ShaderErrors.Fail("SHADER_SURFACE_BUFFER_ABI","Buffer Surface guides require their explicit Color or Compute ABI.",actual:bindingAbi);
+            if(gbuffer&&bindingAbi!=GBufferLightingShaderAuthoring.AbiFor(program))throw ShaderErrors.Fail("SHADER_GBUFFER_ABI","G-buffer Surface inputs require the dedicated Compute lighting ABI.",actual:bindingAbi);
+            if (RenderSurfaceSampling.RequiresSurface(program) && bindingAbi is not (ColorShaderAuthoring.SurfaceSampledBindingAbi or ColorShaderAuthoring.SurfaceViewSampledBindingAbi or ColorShaderAuthoring.SurfaceCoordinateBindingAbi or ColorShaderAuthoring.MotionBindingAbi or ComputeShaderAuthoring.MotionBindingAbi or ComputeShaderAuthoring.SurfaceBindingAbi or ComputeShaderAuthoring.SurfaceViewBindingAbi or ColorShaderAuthoring.SurfaceBufferBindingAbi or ComputeShaderAuthoring.SurfaceBufferBindingAbi or RenderShadowSampling.ColorBindingAbi or RenderShadowSampling.ComputeBindingAbi))
+                throw ShaderErrors.Fail("SHADER_SURFACE_SAMPLE_ABI", "Forward surface resources require an explicit surface-data sampling ABI.", actual: bindingAbi);
+            bool viewDivision = !sampled && bindingAbi is ColorShaderAuthoring.ViewBindingAbi or ColorShaderAuthoring.CoordinateBindingAbi;
+            if(RenderViewShader.RequiresCoordinates(program)&&bindingAbi!=ColorShaderAuthoring.AbiFor(program)&&bindingAbi!=ComputeShaderAuthoring.AbiFor(program))throw ShaderErrors.Fail("SHADER_VIEW_COORDINATE_ABI","Coordinate View operations require an explicit current-view Color or Compute ABI.");
+            if(RenderMotionSampling.RequiresMotion(program)&&bindingAbi!=ColorShaderAuthoring.AbiFor(program)&&bindingAbi!=ComputeShaderAuthoring.AbiFor(program))throw ShaderErrors.Fail("SHADER_MOTION_ABI","Motion sampling requires the explicit previous-frame Color or Compute ABI.");
+            bool surface=program.SurfaceOutputs is not null;
+            if(shadow&&bindingAbi!=MaterialShaderAuthoring.AbiFor(program)&&!(gbuffer&&bindingAbi==GBufferLightingShaderAuthoring.AbiFor(program))&&!(RenderShadowSampling.IsGeneric(program)&&(bindingAbi==RenderShadowSampling.ColorBindingAbi||bindingAbi==RenderShadowSampling.ComputeBindingAbi)))throw ShaderErrors.Fail("SHADER_SHADOW_ABI","Directional shadow sampling requires the explicit shadow surface ABI or G-buffer lighting ABI.",actual:bindingAbi);
+            if(surface&&bindingAbi is not(MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi))throw ShaderErrors.Fail("SHADER_SURFACE_ABI","Surface output requires the explicit material-surface ABI.");
+            string? divideHelper = surface ? "_engineSurfaceDivide" : sampled || storageCompute ? "_engineSampleDivide" : viewDivision ? "_engineViewDivide" : null;
+            if (sampled && bindingAbi != ShaderGraphBuilder.SampledBindingAbi && bindingAbi != ColorShaderAuthoring.ViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceViewSampledBindingAbi && bindingAbi != ColorShaderAuthoring.CoordinateSampledBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceCoordinateBindingAbi && bindingAbi != ColorShaderAuthoring.MotionBindingAbi && bindingAbi != ColorShaderAuthoring.SurfaceBufferBindingAbi && bindingAbi != RenderShadowSampling.ColorBindingAbi && bindingAbi != MaterialShaderAuthoring.BoundSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ResourceSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.ShadowSurfaceBindingAbi && bindingAbi != MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi && !storageCompute)
+                throw ShaderErrors.Fail("SHADER_SAMPLE_ABI", "Sampled resources require the explicit sampled-color binding ABI.", expected: ShaderGraphBuilder.SampledBindingAbi, actual: bindingAbi);
+            if (profile.Backend != "spirv" || profile.Profile != "spirv_1_3") throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED", "Only Slang SPIR-V 1.3 function generation is implemented.", expected: "spirv/spirv_1_3", actual: profile.Backend + "/" + profile.Profile);
+            if (!ShaderTypes.Capability(profile.CompilerId) || !ShaderTypes.Capability(bindingAbi)) throw ShaderErrors.Fail("SHADER_PACKAGE_IDENTITY", "Compiler and binding ABI identities are required.");
+            string stage=program.Stage.ToString().ToLowerInvariant();
+            string[] capabilities = profile.Capabilities is null ? sampled ? [stage, "float32", "sampled2d-explicit-lod"] : [stage, "float32"] : [.. profile.Capabilities];
+            if(shadow&&profile.Capabilities is null)capabilities=[..capabilities,RenderShadowSampling.Capability];
+            if(cascades&&profile.Capabilities is null)capabilities=[..capabilities,RenderShadowSampling.CascadeCapability];
+            if(gbuffer&&profile.Capabilities is null)capabilities=[..capabilities,RenderGBufferSampling.Capability];
+            if (capabilities.Length > 64 || capabilities.Any(value => !ShaderTypes.Capability(value)) || capabilities.Distinct(StringComparer.Ordinal).Count() != capabilities.Length)
+                throw ShaderErrors.Fail("SHADER_CAPABILITY_DECLARATION", "Capabilities must be unique bounded identifiers.");
+            if (!capabilities.Contains(stage, StringComparer.Ordinal) || !capabilities.Contains("float32", StringComparer.Ordinal))
+                throw ShaderErrors.Fail("SHADER_CAPABILITY_REQUIRED", "The target must support Compute and float32.");
+            if (sampled && !capabilities.Contains("sampled2d-explicit-lod", StringComparer.Ordinal))
+                throw ShaderErrors.Fail("SHADER_CAPABILITY_REQUIRED", "The target must support explicit-LOD sampled 2D resources.", expected: "sampled2d-explicit-lod");
+            if(shadow&&!capabilities.Contains(RenderShadowSampling.Capability,StringComparer.Ordinal))throw ShaderErrors.Fail("SHADER_CAPABILITY_REQUIRED","The target must support explicit directional shadow resources.",expected:RenderShadowSampling.Capability);
+            if(cascades&&!capabilities.Contains(RenderShadowSampling.CascadeCapability,StringComparer.Ordinal))throw ShaderErrors.Fail("SHADER_CAPABILITY_REQUIRED","The target must support directional cascade selection and independent depth maps.",expected:RenderShadowSampling.CascadeCapability);
+            if(gbuffer&&!capabilities.Contains(RenderGBufferSampling.Capability,StringComparer.Ordinal))throw ShaderErrors.Fail("SHADER_CAPABILITY_REQUIRED","The target must support explicit G-buffer lighting.",expected:RenderGBufferSampling.Capability);
+            foreach (ShaderNativeFunction function in program.NativeData)
+            {
+                if (!function.Stages.Contains(program.Stage)) throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED", "A native function does not permit the selected stage.", actual: function.Name);
+                foreach (string requirement in function.RequiredCapabilities)
+                    if (!capabilities.Contains(requirement, StringComparer.Ordinal)) throw ShaderErrors.Fail("SHADER_CAPABILITY_REQUIRED", "The native function requires an unavailable capability.", expected: requirement, actual: function.Name);
+            }
+            var lines = new List<string>(); var map = new List<ShaderSourceMapEntry>();
+            bool coordinates=RenderViewShader.RequiresCoordinates(program);
+            lines.Add(RenderShadowSampling.IsGeneric(program)?"// Generated Shader IR schema 17. General Compute shadow visibility; the owning Pass supplies exact Scene depth maps and row-vector metadata.":cascades?"// Generated Shader IR schema 15. Explicit directional cascades; the owning Pass supplies independent depth maps, captured ViewDepth splits and blend metadata.":gbuffer?"// Generated Shader IR schema 14. Same-pixel G-buffer Surface lighting; the owning Compute Pass supplies the exact layout and captured View.":shadow?"// Generated Shader IR schema 13. Explicit directional shadow visibility; the owning opaque Fragment Pass supplies named device-depth and row-vector projection metadata.":program.IrSchemaVersion==12?"// Generated Shader IR schema 12. Explicit conditional resource fetch; upstream expressions remain eager.":RenderMotionSampling.RequiresSurfaceIdentity(program)?"// Generated Shader IR schema 11. Current Surface identity and rigid Motion; the owning Pass supplies integer attachments and completed-frame metadata.":RenderMotionSampling.RequiresMotion(program)?"// Generated Shader IR schema 10. Rigid Motion function; the owning Pass supplies current attachments and previous completed frame metadata.":coordinates ? "// Generated Shader IR schema 9. Current View coordinate function; the owning Pass supplies explicit resources and runtime camera parameters." : RenderSurfaceSampling.RequiresSurface(program) ? "// Generated Shader IR schema 6. Compute function; the owning Pass supplies current Forward surface resources and parameters." : surface ? "// Generated Shader IR schema 4. Opaque Fragment surface; the owning Pass supplies bindings and lighting." : sampled ? "// Generated Shader IR schema 3. Compute function; the owning Pass supplies explicit sampled resources and parameters."
+                : "// Generated Shader IR schema 1. Pure Compute function; the owning Pass supplies resources and parameters.");
+            if (divideHelper is not null)
+            {
+                foreach (ShaderValueType type in new[] { ShaderValueType.Float, ShaderValueType.Float2, ShaderValueType.Float3, ShaderValueType.Float4 })
+                {
+                    string valueType = ShaderTypes.Slang(type);
+                    lines.Add($"{valueType} {divideHelper}({valueType} a, {valueType} b);");
+                    ShaderNode? divide = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.Divide && node.Type == type);
+                    map.Add(new(lines.Count, lines.Count, divide?.Id, divide?.Source ?? new(surface ? "<surface-divide>" : sampled ? "<sampled-divide>" : "<view-divide>", Symbol: divideHelper)));
+                }
+            }
+            if (storageCompute)
+                foreach (ShaderValueType type in new[] { ShaderValueType.Float, ShaderValueType.Float2, ShaderValueType.Float3, ShaderValueType.Float4 })
+                {lines.Add($"{ShaderTypes.Slang(type)} _engineComputeCheck({ShaderTypes.Slang(type)} v);");lines.Add($"{ShaderTypes.Slang(type)} _engineComputeExp({ShaderTypes.Slang(type)} v);");}
+            if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))
+            {lines.Add("void _engineConditionalCoordinates(float2 uv,float lod);");lines.Add("void _engineConditionalFallback(float v); void _engineConditionalFallback(float4 v);");}
+            foreach (var resource in program.ResourceData)
+            {
+                if(resource.Kind==RenderGBufferSampling.Kind)continue;
+                if(RenderShadowSampling.IsShadow(resource.Kind))
+                {
+                    lines.Add($"float _engineShadowVisibility_{resource.Name}(float3 position);");
+                    ShaderNode? origin=program.NodeData.ToArray().FirstOrDefault(n=>n.Name==resource.Name&&n.Operation is ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed);
+                    map.Add(new(lines.Count,lines.Count,origin?.Id,origin?.Source??new("<shadow-resource>",Symbol:resource.Name)));
+                    if(program.NodeData.ToArray().Any(n=>n.Name==resource.Name&&n.Operation==ShaderOperation.DirectLightingShadowed))
+                    {lines.Add($"float3 _engineDirectLightingShadowed_{resource.Name}(float4 color,float metallic,float roughness,float3 normal,float3 position,float3 viewDirection);");map.Add(new(lines.Count,lines.Count,origin?.Id,origin?.Source??new("<shadow-resource>",Symbol:resource.Name)));}
+                    continue;
+                }
+                lines.Add(resource.Kind=="sceneLights"?"float3 _engineDirectLighting(float4 color,float metallic,float roughness,float3 normal,float3 position,float3 viewDirection);":$"{ShaderTypes.Slang(resource.Type)} _engineSample_{resource.Name}({(resource.Kind=="textureCube"?"float3 direction":"float2 uv")}, float lod);");
+                ShaderNode? sample = program.NodeData.ToArray().FirstOrDefault(node => node.Operation is ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen && node.Name == resource.Name);
+                map.Add(new(lines.Count, lines.Count, sample?.Id, sample?.Source ?? new("<sampled-resource>", Symbol: resource.Name)));
+                var identity=program.NodeData.ToArray().FirstOrDefault(node=>node.Operation==ShaderOperation.SampleSurfaceIdentity&&node.Name==resource.Name);
+                if(identity is not null)
+                {lines.Add($"float4 _engineSurfaceIdentity_{resource.Name}(float2 uv);");map.Add(new(lines.Count,lines.Count,identity.Id,identity.Source));}
+            }
+            if(coordinates)
+            {
+                foreach(var node in program.NodeData.ToArray().Where(n=>RenderViewShader.IsOperation(n.Operation)).GroupBy(n=>n.Operation).Select(g=>g.First()))
+                {
+                    if(ReconstructOperation(node.Operation)||ProjectOperation(node.Operation))continue;
+                    string arguments=node.Operation is ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth or ShaderOperation.ViewDistance or ShaderOperation.ViewValid?"float2 uv,float depth":node.Operation is ShaderOperation.ViewEye or ShaderOperation.ViewTexelSize?"":node.Operation is ShaderOperation.ViewTexelUv or ShaderOperation.ViewDepthMonotonic?"float2 uv":"float3 worldPosition";
+                    lines.Add($"{ShaderTypes.Slang(node.Type)} _engine{node.Operation}({arguments});");map.Add(new(lines.Count,lines.Count,node.Id,node.Source));
+                }
+                var reconstruct=program.NodeData.ToArray().FirstOrDefault(n=>ReconstructOperation(n.Operation));
+                if(reconstruct is not null){lines.Add("void _engineViewReconstruct(float2 uv,float deviceDepth,out float3 worldPosition,out float viewDepth,out float cameraDistance,out bool surfaceValid);");map.Add(new(lines.Count,lines.Count,reconstruct.Id,reconstruct.Source));}
+                var project=program.NodeData.ToArray().FirstOrDefault(n=>ProjectOperation(n.Operation));
+                if(project is not null){lines.Add("void _engineViewProject(float3 position,out float2 uv,out float depth,out bool valid);");map.Add(new(lines.Count,lines.Count,project.Id,project.Source));}
+            }
+            lines.Add("float3 _engineEncodeSrgb(float3 c) { return float3(c.x<=0.0031308?c.x*12.92:1.055*pow(c.x,1.0/2.4)-0.055,c.y<=0.0031308?c.y*12.92:1.055*pow(c.y,1.0/2.4)-0.055,c.z<=0.0031308?c.z*12.92:1.055*pow(c.z,1.0/2.4)-0.055); }");
+            foreach (ShaderNativeFunction function in program.NativeData)
+            {
+                lines.Add($"{ShaderTypes.Slang(function.ReturnType)} {function.Name}({string.Join(", ", function.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))}) {{ return ({function.Expression}); }}");
+                ShaderNode? call = program.NodeData.ToArray().FirstOrDefault(node => node.Operation == ShaderOperation.Native && node.Name == function.Name);
+                map.Add(new(lines.Count, lines.Count, call?.Id, function.Source ?? call?.Source ?? new("<native-expression>", Symbol: function.Name)));
+            }
+            if(surface)lines.Add("struct _engineSurface { float4 baseColor; float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+"};");
+            lines.Add($"{(surface?"_engineSurface":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
+            lines.Add("{");
+            // Schema 9 multi-result camera operations share one guarded call for identical node inputs.
+            // The helper's invalid flag is monotonic, so reusing outputs preserves candidate rejection.
+            var coordinateGroups=new Dictionary<string,int>(StringComparer.Ordinal);
+            foreach (ShaderNode node in program.NodeData)
+            {
+                int lineStart=lines.Count+1;
+                string expression = Expression(node, divideHelper);
+                if(coordinates&&(ReconstructOperation(node.Operation)||ProjectOperation(node.Operation)))
+                {
+                    bool reconstruct=ReconstructOperation(node.Operation);
+                    string key=(reconstruct?"reconstruct:":"project:")+string.Join(",",node.Arguments);
+                    if(!coordinateGroups.TryGetValue(key,out int group))
+                    {
+                        group=node.Id;coordinateGroups.Add(key,group);
+                        string prefix="_engineViewGroup"+group.ToString(CultureInfo.InvariantCulture);
+                        if(reconstruct)
+                        {
+                            lines.Add($"    float3 {prefix}Position; float {prefix}Depth, {prefix}Distance; bool {prefix}Valid;");
+                            lines.Add($"    _engineViewReconstruct(_engineN{node.Arguments[0]}, _engineN{node.Arguments[1]}, {prefix}Position, {prefix}Depth, {prefix}Distance, {prefix}Valid);");
+                        }
+                        else
+                        {
+                            lines.Add($"    float2 {prefix}Uv; float {prefix}Depth; bool {prefix}Valid;");
+                            lines.Add($"    _engineViewProject(_engineN{node.Arguments[0]}, {prefix}Uv, {prefix}Depth, {prefix}Valid);");
+                        }
+                    }
+                    string field=node.Operation switch{ShaderOperation.ViewWorldPosition=>"Position",ShaderOperation.ViewDepth or ShaderOperation.ViewProjectedDepth=>"Depth",ShaderOperation.ViewDistance=>"Distance",ShaderOperation.ViewProjectedUv=>"Uv",_=>"Valid"};
+                    expression="_engineViewGroup"+group.ToString(CultureInfo.InvariantCulture)+field;
+                }
+                if(node.Operation==ShaderOperation.Sample2DWhen)
+                {
+                    string conditionalSample=$"_engineSample_{node.Name}(_engineN{node.Arguments[0]}, _engineN{node.Arguments[1]})";
+                    lines.Add($"    _engineConditionalCoordinates(_engineN{node.Arguments[0]}, _engineN{node.Arguments[1]});");
+                    lines.Add($"    _engineConditionalFallback(_engineN{node.Arguments[3]});");
+                    lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = _engineN{node.Arguments[3]};");
+                    lines.Add($"    [branch] if (_engineN{node.Arguments[2]}) {{ _engineN{node.Id} = {conditionalSample}; }}");
+                    if(storageCompute)lines.Add($"    _engineN{node.Id} = _engineComputeCheck(_engineN{node.Id});");
+                    map.Add(new(lineStart,lines.Count,node.Id,node.Source));continue;
+                }
+                if(storageCompute&&node.Operation==ShaderOperation.Exp)expression="_engineComputeExp(_engineN"+node.Arguments[0].ToString(CultureInfo.InvariantCulture)+")";
+                if(storageCompute && ShaderTypes.Numeric(node.Type)) expression = "_engineComputeCheck(" + expression + ")";
+                lines.Add($"    {ShaderTypes.Slang(node.Type)} _engineN{node.Id} = {expression};");
+                map.Add(new(lineStart, lines.Count, node.Id, node.Source));
+            }
+            if(program.SurfaceOutputs is {} outputs){string resultName=bindingAbi is MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi?"_engineSurfaceResult":"result";lines.Add($"    _engineSurface {resultName}; {resultName}.baseColor=_engineN{outputs.BaseColor};{resultName}.metallic=_engineN{outputs.Metallic};{resultName}.roughness=_engineN{outputs.Roughness};{resultName}.emission=_engineN{outputs.Emission};{resultName}.normal=_engineN{outputs.Normal};"+(outputs.LightingRadiance is {} light?$"{resultName}.lightingRadiance=_engineN{light};":"")+$"return {resultName};");}
+            else lines.Add($"    return _engineN{program.OutputNodeId};");
+            lines.Add("}");
+            string source = string.Join("\n", lines) + "\n";
+            if (Encoding.UTF8.GetByteCount(source) > 1048576) throw ShaderErrors.Fail("SHADER_SOURCE_BOUNDS", "Generated source exceeds the 1 MiB generation limit.");
+            string sourceHash = ShaderTypes.Hash(source);
+            string[] sortedCapabilities = capabilities.Order(StringComparer.Ordinal).ToArray();
+            bindingAbi=requestedBindingAbi;
+            string cacheKey = ShaderTypes.Hash(string.Join("\n", "engine-shader-function-v1", program.IrSha256, sourceHash, profile.CompilerId, profile.Backend, profile.Profile, bindingAbi, string.Join(",", sortedCapabilities)));
+            var manifest = new ShaderPackageManifest(1, program.IrSha256, sourceHash, cacheKey, profile.CompilerId, profile.Backend, profile.Profile,
+                bindingAbi, program.EntryPoint, stage, program.OutputSemantic, program.Parameters, sortedCapabilities){SurfaceOutputs=program.SurfaceOutputs};
+            return new(source, map.ToArray(), [], manifest);
+        }
+        catch (ShaderBuildException error) { return new("", [], [error.Diagnostic], null); }
+    }
+
+    private static bool ReconstructOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth or ShaderOperation.ViewDistance or ShaderOperation.ViewValid;
+    private static bool ProjectOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth or ShaderOperation.ViewProjectedValid;
+
+    private static string Expression(ShaderNode node, string? divideHelper)
+    {
+        string A(int index) => "_engineN" + node.Arguments[index].ToString(CultureInfo.InvariantCulture);
+        string F(float value)
+        {
+            // Keep signed zero and force a float literal, avoiding integer inference at an expression boundary.
+            if (BitConverter.SingleToInt32Bits(value) == int.MinValue) return "-0.0";
+            string text = value.ToString("R", CultureInfo.InvariantCulture);
+            return text.Contains('.') || text.Contains('E') || text.Contains('e') ? text : text + ".0";
+        }
+        return node.Operation switch
+        {
+            ShaderOperation.Input or ShaderOperation.Uniform => node.Name!,
+            ShaderOperation.Constant when node.Type == ShaderValueType.Bool => node.Values[0] == 0 ? "false" : "true",
+            ShaderOperation.Constant when node.Type == ShaderValueType.Float => F(node.Values[0]),
+            ShaderOperation.Constant => ShaderTypes.Slang(node.Type) + "(" + string.Join(",", node.Values.Select(F)) + ")",
+            ShaderOperation.Add => $"({A(0)} + {A(1)})", ShaderOperation.Subtract => $"({A(0)} - {A(1)})",
+            ShaderOperation.Multiply or ShaderOperation.Scale => $"({A(0)} * {A(1)})",
+            ShaderOperation.Divide => divideHelper is not null ? $"{divideHelper}({A(0)}, {A(1)})" : $"({A(0)} / {A(1)})",
+            ShaderOperation.Broadcast => $"float3({A(0)})", ShaderOperation.Rgb => $"{A(0)}.rgb", ShaderOperation.Compose => $"float4({A(0)}, {A(1)})",
+            ShaderOperation.Max => $"max({A(0)}, {A(1)})", ShaderOperation.Min => $"min({A(0)}, {A(1)})", ShaderOperation.Dot => $"dot({A(0)}, {A(1)})",
+            ShaderOperation.Lerp => $"lerp({A(0)}, {A(1)}, {A(2)})", ShaderOperation.Saturate => $"saturate({A(0)})", ShaderOperation.Exp => $"exp({A(0)})",
+            ShaderOperation.Pow => $"pow({A(0)}, {A(1)})", ShaderOperation.Less => $"({A(0)} < {A(1)})",
+            ShaderOperation.Select => $"({A(0)} ? {A(1)} : {A(2)})", ShaderOperation.LinearToSrgb => $"_engineEncodeSrgb({A(0)})",
+            ShaderOperation.Native => node.Name + "(" + string.Join(",", node.Arguments.Select(id => "_engineN" + id.ToString(CultureInfo.InvariantCulture))) + ")",
+            ShaderOperation.Sample2D => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
+            ShaderOperation.Sample2DWhen => $"_engineN{node.Arguments[3]}",
+            ShaderOperation.SampleSurfaceIdentity => $"_engineSurfaceIdentity_{node.Name}({A(0)})",
+            ShaderOperation.DirectLighting => "_engineDirectLighting("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
+            ShaderOperation.DirectLightingShadowed=>"_engineDirectLightingShadowed_"+node.Name+"("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
+            ShaderOperation.ShadowVisibility=>$"_engineShadowVisibility_{node.Name}({A(0)})",
+            ShaderOperation.SampleCube => $"_engineSample_{node.Name}({A(0)}, {A(1)})",
+            _ when RenderViewShader.IsOperation(node.Operation)=>"_engine"+node.Operation+"("+string.Join(",",node.Arguments.Select(id=>"_engineN"+id.ToString(CultureInfo.InvariantCulture)))+")",
+            _ => throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation has no Slang lowering.", node)
+        };
+    }
+}
+
+internal static class ShaderValidation
+{
+    internal static void Program(ShaderProgram program)
+    {
+        bool gbuffer=RenderGBufferSampling.RequiresGBuffer(program);
+        if(gbuffer&&(program.Stage!=ShaderStage.Compute||program.SurfaceOutputs is not null||program.Resources.Count(r=>r.Kind==RenderGBufferSampling.Kind)!=1))throw ShaderErrors.Fail("SHADER_GBUFFER_STAGE","G-buffer Surface inputs require one dedicated Compute lighting resource.",actual:program.Stage.ToString());
+        if(RenderShadowSampling.RequiresShadow(program)&&!gbuffer&&!RenderShadowSampling.IsGeneric(program)&&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null))throw ShaderErrors.Fail("SHADER_SHADOW_STAGE","Directional shadow visibility requires an opaque Fragment Surface or dedicated G-buffer Compute lighting.",actual:program.Stage.ToString());
+        if(program.Resources.Count(r=>RenderShadowSampling.IsShadow(r.Kind))>RenderDirectionalShadow.MaximumMaps)throw ShaderErrors.Fail("SHADER_SHADOW_CAPACITY","This profile supports one explicit directional shadow map.");
+        if(RenderMotionSampling.RequiresMotion(program)&&(program.Stage!=ShaderStage.Compute||program.SurfaceOutputs is not null))throw ShaderErrors.Fail("SHADER_MOTION_STAGE","Motion sampling requires Color or numerical Compute programs.");
+        if(RenderViewShader.RequiresCoordinates(program)&&(program.Stage!=ShaderStage.Compute||program.SurfaceOutputs is not null))throw ShaderErrors.Fail("SHADER_VIEW_STAGE","Coordinate View operations require Color or numerical Compute programs.");
+        if(MaterialLighting.RequiresLights(program)&&!gbuffer&&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null))throw ShaderErrors.Fail("SHADER_LIGHTING_STAGE","Scene lighting requires an opaque Fragment Surface or dedicated G-buffer Compute lighting.");
+        if(program.Resources.Any(r=>r.Kind=="textureCube")&&!gbuffer&&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null))throw ShaderErrors.Fail("SHADER_CUBE_STAGE","Cube sampling requires an opaque Fragment Surface or dedicated G-buffer Compute lighting.");
+        if (!ShaderTypes.Identifier(program.EntryPoint) || program.NodeData.Length is < 1 or > ShaderGraphBuilder.MaximumNodes)
+            throw ShaderErrors.Fail("SHADER_PROGRAM_BOUNDS", "The program entry or node count is invalid.");
+        var functions = new Dictionary<string, ShaderNativeFunction>(StringComparer.Ordinal);
+        var resources = new Dictionary<string, ShaderResourceBinding>(StringComparer.Ordinal);
+        var symbols = new HashSet<string>(StringComparer.Ordinal) { program.EntryPoint };
+        if (program.ResourceData.Length > ShaderGraphBuilder.MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "Too many sampled resources.");
+        if (program.ResourceData.Length != 0 && program.Stage != ShaderStage.Compute && !(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null))
+            throw ShaderErrors.Fail("SHADER_SAMPLE_STAGE", "Explicit resource sampling is currently available only for Compute programs.");
+        foreach (var resource in program.ResourceData)
+        {
+            Resource(resource);
+            if (RenderSurfaceSampling.IsSurfaceResource(resource.Kind) && program.Stage != ShaderStage.Compute)
+                throw ShaderErrors.Fail("SHADER_SURFACE_RESOURCE_STAGE", "Forward surface data sampling is available to Color and numerical Compute programs.", actual: program.Stage.ToString());
+            if (!resources.TryAdd(resource.Name, resource) || !symbols.Add(resource.Name))
+                throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader resource, parameter, function and entry symbols must be unique.");
+        }
+        if (program.NativeData.Length > ShaderGraphBuilder.MaximumNativeFunctions) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS", "Too many native functions.");
+        foreach (ShaderNativeFunction function in program.NativeData)
+        { Native(function); if (!functions.TryAdd(function.Name, function) || !symbols.Add(function.Name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique."); }
+        var previous = new List<ShaderNode>(); int parameters = 0;
+        foreach (ShaderNode node in program.NodeData)
+        {
+            if(node.Operation==ShaderOperation.Sample2DWhen&&program.Stage!=ShaderStage.Compute)
+                throw ShaderErrors.Fail("SHADER_CONDITIONAL_SAMPLE_STAGE","Conditional sampling is available to Color and numerical Compute programs.",node);
+            if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
+            Node(node, previous, functions, resources);
+            if (node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
+            { if (!symbols.Add(node.Name!)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique.", node); parameters++; }
+            previous.Add(node);
+        }
+        if (parameters > ShaderGraphBuilder.MaximumParameters) throw ShaderErrors.Fail("SHADER_PARAMETER_BOUNDS", "Too many parameters.");
+        if (program.OutputNodeId < 0 || program.OutputNodeId >= previous.Count || previous[program.OutputNodeId].Type != ShaderValueType.Float4)
+            throw ShaderErrors.Fail("SHADER_OUTPUT_TYPE", "A Compute post program requires a float4 output.");
+        if(program.SurfaceOutputs is {} s)
+        {
+            if(program.Stage!=ShaderStage.Fragment||program.OutputNodeId!=s.BaseColor)throw ShaderErrors.Fail("SHADER_SURFACE_STAGE","Opaque Surface outputs require Fragment, no sampled resources, and BaseColor as the primary node.");
+            void Output(int id,ShaderValueType type,ShaderSemantic semantic,string name)
+            {if(id<0||id>=previous.Count||previous[id].Type!=type||previous[id].Semantic!=semantic)throw ShaderErrors.Fail("SHADER_SURFACE_OUTPUT","Surface field has invalid node, type or semantic.",expected:name+":"+type+":"+semantic,actual:id.ToString(CultureInfo.InvariantCulture));}
+            Output(s.BaseColor,ShaderValueType.Float4,ShaderSemantic.LinearColor,"BaseColor");Output(s.Metallic,ShaderValueType.Float,ShaderSemantic.None,"Metallic");Output(s.Roughness,ShaderValueType.Float,ShaderSemantic.None,"Roughness");Output(s.Emission,ShaderValueType.Float3,ShaderSemantic.LinearColor,"Emission");Output(s.Normal,ShaderValueType.Float3,ShaderSemantic.WorldNormal,"Normal");
+            if(s.LightingRadiance is {} light)Output(light,ShaderValueType.Float3,ShaderSemantic.LinearColor,"LightingRadiance");
+        }
+    }
+
+    internal static void Node(ShaderNode node, IReadOnlyList<ShaderNode> previous, IReadOnlyDictionary<string, ShaderNativeFunction> functions,
+        IReadOnlyDictionary<string, ShaderResourceBinding>? resources = null)
+    {
+        if (!Enum.IsDefined(node.Operation) || !Enum.IsDefined(node.Type) || !Enum.IsDefined(node.Semantic)) throw ShaderErrors.Fail("SHADER_ENUM", "A node contains an unknown operation, type or semantic.", node);
+        if (node.Source is null || node.Source.File is not { Length: > 0 and <= 4096 } || node.Source.Symbol is not { Length: <= 4096 } || node.Source.Line < 0 || node.Source.Column < 0)
+            throw ShaderErrors.Fail("SHADER_SOURCE_IDENTITY", "Source locations must be bounded and valid.", node);
+        Semantic(node.Type, node.Semantic, node);
+        if (node.Arguments.Any(id => id < 0 || id >= previous.Count)) throw ShaderErrors.Fail("SHADER_NODE_REFERENCE", "A node refers to a missing or later node.", node);
+        if (node.Values.Any(value => !float.IsFinite(value))) throw ShaderErrors.Fail("SHADER_CONSTANT_NONFINITE", "Constants must be finite float32 values.", node);
+        void Require(bool valid, string code = "SHADER_TYPE_MISMATCH") { if (!valid) throw ShaderErrors.Fail(code, "The operation does not match its explicit operands and result.", node); }
+        ShaderNode A(int index) => previous[node.Arguments[index]];
+        void Count(int count) => Require(node.Arguments.Length == count && node.Values.Length == 0, "SHADER_OPERATION_SHAPE");
+        void Arithmetic(ShaderNode value) => Require(value.Semantic != ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE");
+        void Merge(int left, int right) => Require(node.Semantic == ShaderGraphBuilder.Merge(A(left), A(right)), "SHADER_SEMANTIC_MISMATCH");
+        if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Sample2D or ShaderOperation.Sample2DWhen or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
+        switch (node.Operation)
+        {
+            case ShaderOperation.Input: case ShaderOperation.Uniform:
+                Count(0); Require(ShaderTypes.Identifier(node.Name), "SHADER_IDENTIFIER"); break;
+            case ShaderOperation.Constant:
+                Require(node.Arguments.Length == 0 && node.Values.Length == ShaderTypes.Components(node.Type), "SHADER_OPERATION_SHAPE");
+                Require(node.Type != ShaderValueType.Bool || node.Values[0] is 0 or 1); break;
+            case ShaderOperation.Add: case ShaderOperation.Subtract: case ShaderOperation.Multiply: case ShaderOperation.Divide: case ShaderOperation.Max: case ShaderOperation.Min:
+                Count(2); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == node.Type); Arithmetic(A(0)); Arithmetic(A(1)); Merge(0, 1); break;
+            case ShaderOperation.Scale:
+                Count(2); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == ShaderValueType.Float); Arithmetic(A(0)); Merge(0, 1); break;
+            case ShaderOperation.Broadcast:
+                Count(1); Require(node.Type == ShaderValueType.Float3 && A(0).Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None); break;
+            case ShaderOperation.Rgb:
+                Count(1); Require(node.Type == ShaderValueType.Float3 && A(0).Type == ShaderValueType.Float4 && node.Semantic == A(0).Semantic); break;
+            case ShaderOperation.Compose:
+                Count(2); Require(node.Type == ShaderValueType.Float4 && A(0).Type == ShaderValueType.Float3 && A(1).Type == ShaderValueType.Float && node.Semantic == A(0).Semantic); break;
+            case ShaderOperation.Dot:
+                Count(2); Require(node.Type == ShaderValueType.Float && A(0).Type == ShaderValueType.Float3 && A(1).Type == ShaderValueType.Float3 && node.Semantic == ShaderSemantic.None);
+                Arithmetic(A(0)); Arithmetic(A(1)); _ = ShaderGraphBuilder.Merge(A(0), A(1)); break;
+            case ShaderOperation.Lerp:
+                Count(3); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == node.Type && A(2).Type == ShaderValueType.Float); Arithmetic(A(0)); Arithmetic(A(1)); Merge(0, 1); break;
+            case ShaderOperation.Saturate: case ShaderOperation.Exp:
+                Count(1); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && node.Semantic == A(0).Semantic); if (node.Operation == ShaderOperation.Exp) Arithmetic(A(0)); break;
+            case ShaderOperation.Pow:
+                Count(2); Require(ShaderTypes.Numeric(node.Type) && A(0).Type == node.Type && A(1).Type == ShaderValueType.Float && node.Semantic == A(0).Semantic); Arithmetic(A(0)); break;
+            case ShaderOperation.Less:
+                Count(2); Require(node.Type == ShaderValueType.Bool && A(0).Type == ShaderValueType.Float && A(1).Type == ShaderValueType.Float && node.Semantic == ShaderSemantic.None); break;
+            case ShaderOperation.Select:
+                Count(3); Require(A(0).Type == ShaderValueType.Bool && A(1).Type == node.Type && A(2).Type == node.Type); Merge(1, 2); break;
+            case ShaderOperation.LinearToSrgb:
+                Count(1); Require(node.Type == ShaderValueType.Float3 && A(0).Type == ShaderValueType.Float3 && A(0).Semantic == ShaderSemantic.LinearColor && node.Semantic == ShaderSemantic.SrgbColor, "SHADER_COLOR_SPACE"); break;
+            case ShaderOperation.Native:
+                Require(node.Values.Length == 0 && node.Name is not null && functions.ContainsKey(node.Name), "SHADER_NATIVE_UNDEFINED");
+                ShaderNativeFunction function = functions[node.Name!];
+                Require(node.Type == function.ReturnType && node.Semantic == function.ReturnSemantic && node.Arguments.Length == function.Parameters.Length, "SHADER_NATIVE_SIGNATURE");
+                for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
+            case ShaderOperation.Sample2D:
+            case ShaderOperation.Sample2DWhen:
+                Count(node.Operation==ShaderOperation.Sample2DWhen?4:2);
+                if(node.Operation==ShaderOperation.Sample2DWhen)
+                    Require(A(2).Type==ShaderValueType.Bool&&A(2).Semantic==ShaderSemantic.None&&A(3).Type==node.Type&&A(3).Semantic==node.Semantic,"SHADER_CONDITIONAL_SAMPLE_TYPE");
+                if (node.Name is null || resources is null || !resources.TryGetValue(node.Name, out var resource))
+                    throw ShaderErrors.Fail("SHADER_RESOURCE_UNDEFINED", "A sample refers to an undeclared resource.", node, actual: node.Name);
+                Require(resource.Kind is not("sceneLights" or "textureCube" or RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind)&&node.Type == resource.Type && node.Semantic == resource.Semantic, "SHADER_RESOURCE_TYPE");
+                if(node.Operation==ShaderOperation.Sample2DWhen)
+                    Require(resource.Kind is "texture2D" or "colorBuffer" or "storageBuffer" or "depth2D","SHADER_CONDITIONAL_SAMPLE_RESOURCE");
+                Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None &&
+                    A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None);
+                if (resource.Kind == "depth2D" || resource.Kind==RenderMotionSampling.Kind || RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
+                    Require(A(1).Operation == ShaderOperation.Constant && A(1).Values.Length == 1 && A(1).Values[0] == 0, resource.Kind == "depth2D" ? "SHADER_DEPTH_LOD" : "SHADER_SURFACE_LOD");
+                break;
+            case ShaderOperation.SampleSurfaceIdentity:
+                Count(1);
+                if(node.Name is null||resources is null||!resources.TryGetValue(node.Name,out var identityResource))throw ShaderErrors.Fail("SHADER_RESOURCE_UNDEFINED","A Surface identity sample refers to an undeclared resource.",node,actual:node.Name);
+                Require(identityResource.Kind==RenderMotionSampling.Kind&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_RESOURCE_TYPE");
+                Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None);
+                break;
+            case ShaderOperation.DirectLighting:
+            case ShaderOperation.DirectLightingShadowed:
+                Count(6);Require(resources is not null&&resources.TryGetValue("sceneLights",out var lights)&&lights.Kind=="sceneLights"&&node.Type==ShaderValueType.Float3&&node.Semantic==ShaderSemantic.LinearColor);
+                if(node.Operation==ShaderOperation.DirectLighting)Require(node.Name=="sceneLights");
+                else Require(node.Name is not null&&resources!.TryGetValue(node.Name,out var directShadow)&&RenderShadowSampling.IsShadow(directShadow.Kind),"SHADER_SHADOW_RESOURCE");
+                Require(A(0).Type==ShaderValueType.Float4&&A(0).Semantic==ShaderSemantic.LinearColor&&A(1).Type==ShaderValueType.Float&&A(1).Semantic==ShaderSemantic.None&&A(2).Type==ShaderValueType.Float&&A(2).Semantic==ShaderSemantic.None&&A(3).Type==ShaderValueType.Float3&&A(3).Semantic==ShaderSemantic.WorldNormal&&A(4).Type==ShaderValueType.Float3&&A(4).Semantic==ShaderSemantic.WorldPosition&&A(5).Type==ShaderValueType.Float3&&A(5).Semantic==ShaderSemantic.WorldDirection);break;
+            case ShaderOperation.ShadowVisibility:
+                Count(1);Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var shadowResource)&&RenderShadowSampling.IsShadow(shadowResource.Kind)&&node.Type==ShaderValueType.Float&&node.Semantic==ShaderSemantic.None,"SHADER_SHADOW_RESOURCE");
+                Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic==ShaderSemantic.WorldPosition,"SHADER_SHADOW_POSITION");break;
+            case ShaderOperation.SampleCube:
+                Count(2);Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var cube)&&cube.Kind=="textureCube"&&node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.LinearColor);
+                Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic is ShaderSemantic.WorldDirection or ShaderSemantic.WorldNormal&&A(1).Type==ShaderValueType.Float&&A(1).Semantic==ShaderSemantic.None);break;
+            case ShaderOperation.ViewWorldPosition: case ShaderOperation.ViewDepth: case ShaderOperation.ViewDistance: case ShaderOperation.ViewValid:
+                Count(2);Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None&&A(1).Type==ShaderValueType.Float&&A(1).Semantic==ShaderSemantic.None);
+                Require(node.Type==(node.Operation==ShaderOperation.ViewWorldPosition?ShaderValueType.Float3:node.Operation==ShaderOperation.ViewValid?ShaderValueType.Bool:ShaderValueType.Float)&&node.Semantic==(node.Operation==ShaderOperation.ViewWorldPosition?ShaderSemantic.WorldPosition:ShaderSemantic.None));break;
+            case ShaderOperation.ViewProjectedUv: case ShaderOperation.ViewProjectedDepth: case ShaderOperation.ViewProjectedValid:
+                Count(1);Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic==ShaderSemantic.WorldPosition);
+                Require(node.Type==(node.Operation==ShaderOperation.ViewProjectedUv?ShaderValueType.Float2:node.Operation==ShaderOperation.ViewProjectedValid?ShaderValueType.Bool:ShaderValueType.Float)&&node.Semantic==ShaderSemantic.None);break;
+            case ShaderOperation.ViewEye:
+                Count(0);Require(node.Type==ShaderValueType.Float3&&node.Semantic==ShaderSemantic.WorldPosition);break;
+            case ShaderOperation.ViewTexelUv:
+                Count(1);Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None);break;
+            case ShaderOperation.ViewDepthMonotonic:
+                Count(1);Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None&&node.Type==ShaderValueType.Bool&&node.Semantic==ShaderSemantic.None);break;
+            case ShaderOperation.ViewTexelSize:
+                Count(0);Require(node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None);break;
+            case ShaderOperation.ViewIncidentDirection:
+                Count(1);Require(A(0).Type==ShaderValueType.Float3&&A(0).Semantic==ShaderSemantic.WorldPosition&&node.Type==ShaderValueType.Float3&&node.Semantic==ShaderSemantic.WorldDirection);break;
+            default: throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation is not implemented.", node);
+        }
+    }
+    internal static void Resource(ShaderResourceBinding resource)
+    {
+        if (resource is null || !ShaderTypes.Identifier(resource.Name))
+            throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "A sampled resource needs a bounded nonreserved identifier.");
+        bool valid = resource.Kind switch
+        {
+            "texture2D" => resource.Type == ShaderValueType.Float4 && resource.Semantic is ShaderSemantic.LinearColor or ShaderSemantic.None,
+            "sceneLights"=>resource.Name=="sceneLights"&&resource.Type==ShaderValueType.Float3&&resource.Semantic==ShaderSemantic.LinearColor,
+            "textureCube"=>resource.Type==ShaderValueType.Float4&&resource.Semantic==ShaderSemantic.LinearColor,
+            "colorBuffer" => resource.Type == ShaderValueType.Float4 && resource.Semantic is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor,
+            "storageBuffer" => resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.None,
+            RenderGBufferSampling.Kind=>resource.Type==ShaderValueType.Float4&&resource.Semantic==ShaderSemantic.None,
+            RenderMotionSampling.Kind => resource.Type == ShaderValueType.Float4 && resource.Semantic == ShaderSemantic.None,
+            "depth2D" => resource.Type == ShaderValueType.Float && resource.Semantic == ShaderSemantic.None,
+            RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind=>resource.Type==ShaderValueType.Float&&resource.Semantic==ShaderSemantic.None,
+            RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind => resource.Type == ShaderValueType.Float3 && resource.Semantic == ShaderSemantic.WorldNormal,
+            RenderSurfaceSampling.RoughnessKind or RenderSurfaceSampling.RoughnessBufferKind => resource.Type == ShaderValueType.Float && resource.Semantic == ShaderSemantic.None,
+            _ => false
+        };
+        if (!valid) throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "The resource kind, sample type and meaning do not agree.", actual: resource.Kind + "/" + resource.Type + "/" + resource.Semantic);
+    }
+    internal static void Native(ShaderNativeFunction function)
+    {
+        if (!ShaderTypes.Identifier(function.Name) || function.Parameters is not { Length: <= 16 } || function.Expression is not { Length: > 0 and <= 4096 }
+            || function.Stages is not { Length: > 0 and <= 3 } || function.RequiredCapabilities is not { Length: <= 32 }
+            || function.Stages.Any(stage => !Enum.IsDefined(stage)) || function.Stages.Distinct().Count() != function.Stages.Length
+            || function.RequiredCapabilities.Any(value => !ShaderTypes.Capability(value)) || function.RequiredCapabilities.Distinct(StringComparer.Ordinal).Count() != function.RequiredCapabilities.Length)
+            throw ShaderErrors.Fail("SHADER_NATIVE_DECLARATION", "The native declaration exceeds its signature or capability bounds.");
+        if (function.Source is not null && (function.Source.File is not { Length: > 0 and <= 4096 } || function.Source.Symbol is not { Length: <= 4096 } || function.Source.Line < 0 || function.Source.Column < 0))
+            throw ShaderErrors.Fail("SHADER_SOURCE_IDENTITY", "Native source locations must be bounded and valid.");
+        Semantic(function.ReturnType, function.ReturnSemantic, null);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ShaderNativeParameter parameter in function.Parameters)
+        { if (parameter is null || !ShaderTypes.Identifier(parameter.Name) || !names.Add(parameter.Name)) throw ShaderErrors.Fail("SHADER_NATIVE_SIGNATURE", "Native parameter names must be valid and unique."); Semantic(parameter.Type, parameter.Semantic, null); }
+        // Deliberately a pure expression subset. General modules/custom resource access belong to a later Pass ABI.
+        if (function.Expression.IndexOfAny([';', '{', '}', '#', '\n', '\r', '\\', '"', '\'']) >= 0 || function.Expression.Contains("//", StringComparison.Ordinal) || function.Expression.Contains("/*", StringComparison.Ordinal))
+            throw ShaderErrors.Fail("SHADER_NATIVE_EXPRESSION", "Only a single pure native expression is allowed; statements, directives, comments and resources are unsupported.");
+        string scrubbed = Regex.Replace(function.Expression, @"\b(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[fF]?\b", "0", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        foreach (Match token in Regex.Matches(scrubbed, @"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
+        {
+            string value = token.Value;
+            if (!names.Contains(value) && !NativeSymbols.Contains(value) && !(token.Index > 0 && scrubbed[token.Index - 1] == '.' && value.All(character => "xyzwrgba".Contains(character))))
+                throw ShaderErrors.Fail("SHADER_NATIVE_EXPRESSION", "An undeclared or unsupported symbol appears in the native expression.", actual: value);
+        }
+        if (function.Expression.Count(character => character == '(') > 64) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS", "Native expression nesting is bounded.");
+    }
+    private static readonly HashSet<string> NativeSymbols = ["float", "float2", "float3", "float4", "uint3", "asuint", "asfloat", "all", "bool", "true", "false", "abs", "min", "max", "clamp", "saturate", "sqrt", "rsqrt", "exp", "exp2", "log", "log2", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "floor", "ceil", "frac", "round", "trunc", "dot", "length", "normalize", "cross", "lerp", "step", "smoothstep", "sign"];
+    private static void Semantic(ShaderValueType type, ShaderSemantic semantic, ShaderNode? node)
+    {
+        if (!Enum.IsDefined(type) || !Enum.IsDefined(semantic) || (semantic is ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor ? type is not (ShaderValueType.Float3 or ShaderValueType.Float4)
+            : semantic != ShaderSemantic.None && type != ShaderValueType.Float3))
+            throw ShaderErrors.Fail("SHADER_SEMANTIC_TYPE", "The semantic requires a compatible vector type.", node);
+    }
+}

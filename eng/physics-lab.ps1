@@ -1,0 +1,33 @@
+#Requires -Version 7.0
+# Launch the native Windows/Vulkan physics view; simulation remains Engine.Physics fixed-point.
+$ErrorActionPreference='Stop'
+$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+$taskArguments=@($args)
+if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController]';exit 0}
+$taskValid=$taskArguments.Count-ge2-and'--output'-cin$taskArguments
+for($taskIndex=0;$taskIndex-lt$taskArguments.Count;$taskIndex+=2){if($taskArguments[$taskIndex]-cnotin@('--output','--scenario')-or$taskIndex+1-ge$taskArguments.Count){$taskValid=$false;break}}
+if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController]'}
+$taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+$env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
+function Invoke-LabPreparation([string]$Executable,[string[]]$Arguments){
+    $taskInfo=[Diagnostics.ProcessStartInfo]::new();$taskInfo.FileName=$Executable;$taskInfo.WorkingDirectory=$taskRoot;$taskInfo.UseShellExecute=$false;$taskInfo.CreateNoWindow=$true;$taskInfo.RedirectStandardOutput=$true;$taskInfo.RedirectStandardError=$true
+    foreach($taskArg in $Arguments){$taskInfo.ArgumentList.Add($taskArg)}
+    $taskProcess=[Diagnostics.Process]::Start($taskInfo)
+    try{$taskStdout=$taskProcess.StandardOutput.ReadToEndAsync();$taskStderr=$taskProcess.StandardError.ReadToEndAsync();$taskProcess.WaitForExit();[Console]::Error.Write($taskStdout.GetAwaiter().GetResult());[Console]::Error.Write($taskStderr.GetAwaiter().GetResult());if($taskProcess.ExitCode-ne0){throw 'Physics Lab preparation failed.'}}finally{$taskProcess.Dispose()}
+}
+try{
+    $taskSources=@('eng/shader-toolchain.json','assets/shaders/w66-forward/forward.slang','assets/shaders/w66-forward/ui.slang')
+    $taskKey=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($taskSources|ForEach-Object{(Get-FileHash -LiteralPath (Join-Path $taskRoot $_)).Hash})-join"`n")))
+    $taskShaders=Join-Path $taskRoot ('.cache/physics-lab/shaders-'+$taskKey.Substring(0,16))
+    if(-not(Test-Path -LiteralPath (Join-Path $taskShaders 'report.json'))){Invoke-LabPreparation 'pwsh' @('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-p6-shaders.ps1'),'-OutputDirectory',$taskShaders)}
+    $taskProject=Join-Path $taskRoot 'src/Engine.Physics.Lab/Engine.Physics.Lab.csproj'
+    $taskPreparation=Join-Path $taskRoot ('.cache/physics-lab/preparation-'+[Guid]::NewGuid().ToString('N'))
+    $taskProduct=Join-Path $taskPreparation 'products';$taskBuild=Join-Path $taskPreparation 'build'
+    $taskPrivate=@('-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskBuild 'unused-private.lock.json')))
+    Invoke-LabPreparation $taskDotnet (@('restore',$taskProject,'-r','win-x64','-p:PublishAot=false','-p:NuGetAudit=false','--source',$env:NUGET_PACKAGES,'--artifacts-path',$taskBuild)+$taskPrivate)
+    Invoke-LabPreparation $taskDotnet (@('build',$taskProject,'-c','Release','-r','win-x64','-p:PublishAot=false','--no-restore','--artifacts-path',$taskBuild,'-o',$taskProduct)+$taskPrivate)
+    # Rendering path is deliberately visible; preparation helpers remain hidden.
+    & $taskDotnet (Join-Path $taskProduct 'Engine.Physics.Lab.dll') --show --shaders (Join-Path $taskShaders 'a') @taskArguments
+    exit $LASTEXITCODE
+}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}

@@ -1,0 +1,218 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed partial class ShaderDevelopmentCooker
+{
+    private readonly ShaderCookDiskCache? persistentCache;
+    private VerifiedShaderCompiler? compilerSnapshot;
+    private bool disposed;
+    /// <summary>Actual full toolchain byte verifications. Opt-in persistent jobs retain read locks until Dispose.</summary>
+    public int CompilerVerifications { get; private set; }
+    /// <summary>Actual Slang process starts, including any compilation which subsequently fails.</summary>
+    public int CompilerStarts { get; private set; }
+    public double CompilerMilliseconds { get; private set; }
+    public double CompilerVerificationMilliseconds { get; private set; }
+    /// <summary>Validated disk hits. CacheHits retains its existing in-instance memory hit meaning.</summary>
+    public int PersistentCacheHits { get; private set; }
+    public int PersistentCacheMisses { get; private set; }
+    public int PersistentCacheRejected { get; private set; }
+    public int PersistentCacheWrites { get; private set; }
+    public int PersistentCacheWriteFailures { get; private set; }
+    public double PersistentCacheReadMilliseconds { get; private set; }
+    public double PersistentCacheWriteMilliseconds { get; private set; }
+    public string? PersistentCacheLastDiagnostic { get; private set; }
+
+    private void CompilerStarted() => CompilerStarts++;
+    private void CompilerCompleted(double milliseconds) => CompilerMilliseconds += milliseconds;
+    private string CompilerForJob()
+    {
+        if (compilerSnapshot is not null) return compilerSnapshot.CompilerPath;
+        CompilerVerifications++; long start = Stopwatch.GetTimestamp();
+        try
+        {
+            if (persistentCache is null) return VerifyCompiler(engineRoot);
+            compilerSnapshot = VerifiedShaderCompiler.Open(engineRoot); return compilerSnapshot.CompilerPath;
+        }
+        finally { CompilerVerificationMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
+    }
+    private bool TryPersistent<T>(string family, string key, Func<IReadOnlyDictionary<string, byte[]>, T> load,
+        Func<T, bool> matchesRequest, out T? package) where T : class
+    {
+        package = null; if (persistentCache is null) return false;
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            var files = persistentCache.Read(family, key);
+            if (files is null) { PersistentCacheMisses++; return false; }
+            T owned = load(files); // Includes the ordinary package's hash, regenerated source, IR, Reflection and SPIR-V checks.
+            if (!matchesRequest(owned)) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_DEPENDENCY");
+            package = owned; PersistentCacheHits++; return true;
+        }
+        catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
+        {
+            PersistentCacheMisses++; PersistentCacheRejected++;
+            PersistentCacheLastDiagnostic = error is RenderContractException ? error.Message : "AUTHORING_PERSISTENT_CACHE_READ";
+            return false;
+        }
+        finally { PersistentCacheReadMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
+    }
+    private void PublishPersistent(string family, string key, Dictionary<string, byte[]> files)
+    {
+        if (persistentCache is null) return;
+        long start = Stopwatch.GetTimestamp();
+        try { persistentCache.Publish(family, key, files); PersistentCacheWrites++; }
+        catch (Exception error) when (ShaderCookDiskCache.CacheFailure(error))
+        {
+            PersistentCacheWriteFailures++;
+            PersistentCacheLastDiagnostic = error is RenderContractException ? error.Message : "AUTHORING_PERSISTENT_CACHE_WRITE";
+        }
+        finally { PersistentCacheWriteMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds; }
+    }
+    /// <summary>Release the opt-in development Job's compiler read locks. Existing two-argument jobs retain no locks.</summary>
+    public void Dispose()
+    {
+        if (disposed) return; Own(); compilerSnapshot?.Dispose(); compilerSnapshot = null; disposed = true;
+    }
+}
+
+internal sealed record ShaderCookCacheFile(string Name, int Length, string Sha256);
+internal sealed record ShaderCookCacheManifest(int SchemaVersion, string Family, string DependencyKey, string Recipe,
+    string CompilerSha256, string Target, string Profile, string Flags, ShaderCookCacheFile[] Files);
+
+/// <summary>Optional development acceleration. A hit restores owned packages; Shipping does not consult this directory.</summary>
+internal sealed class ShaderCookDiskCache
+{
+    internal const string Recipe = "authoring-cook-v3-O2-persistent-v1";
+    internal const int MaximumPersistentEntries = 256;
+    internal const long MaximumPersistentBytes = 256L * 1024 * 1024;
+    private const int MaximumFiles = 64;
+    private const int MaximumFileBytes = 1048576;
+    private const long MaximumEntryBytes = 32L * 1024 * 1024;
+    private readonly string root;
+    internal ShaderCookDiskCache(string directory)
+    {
+        root = Path.GetFullPath(directory);
+        NoReparseAncestors(root); Directory.CreateDirectory(root); NoReparseAncestors(root);
+    }
+    internal static bool CacheFailure(Exception error) => error is IOException or UnauthorizedAccessException or
+        RenderContractException or ShaderBuildException or JsonException or ArgumentException or InvalidOperationException or FormatException or OverflowException;
+    private string Entry(string family, string key)
+    {
+        if (family is not ("post" or "material" or "gbuffer" or "gbuffer-lighting") || !RenderMath.Hash(key))
+            throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_KEY");
+        return Path.Combine(root, family + "-" + key);
+    }
+    private static void NoReparse(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_PATH");
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+    }
+    private static void NoReparseAncestors(string path)
+    { for (string? p = Path.GetFullPath(path); p is not null; p = Path.GetDirectoryName(p)) NoReparse(p); }
+    private static bool FileName(string? name) => name is { Length: > 0 and <= 100 } && name != "cache.json" &&
+        name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '-') &&
+        name is not ("." or "..") && !name.Contains("..", StringComparison.Ordinal) && Path.GetFileName(name) == name;
+    private static byte[] ReadBounded(string path, int maximum)
+    {
+        NoReparse(path);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length is <= 0 || stream.Length > maximum) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
+        byte[] bytes = new byte[checked((int)stream.Length)]; stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
+        return bytes;
+    }
+    internal Dictionary<string, byte[]>? Read(string family, string key)
+    {
+        NoReparseAncestors(root); string entry = Entry(family, key); NoReparse(entry);
+        if (!Directory.Exists(entry)) return null;
+        var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
+            ?? throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SCHEMA");
+        if (manifest.SchemaVersion != 1 || manifest.Family != family || manifest.DependencyKey != key || manifest.Recipe != Recipe ||
+            manifest.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || manifest.Target != "spirv" || manifest.Profile != "spirv_1_3" || manifest.Flags != "-O2" ||
+            manifest.Files is not { Length: > 0 and <= MaximumFiles }) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CONTRACT");
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); long bytes = 0;
+        foreach (var file in manifest.Files)
+        {
+            if (file is null || !FileName(file.Name) || !RenderMath.Hash(file.Sha256) || file.Length is <= 0 or > MaximumFileBytes || files.ContainsKey(file.Name))
+                throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
+            bytes += file.Length; if (bytes > MaximumEntryBytes) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
+            byte[] value = ReadBounded(Path.Combine(entry, file.Name), file.Length);
+            if (value.Length != file.Length || PostShaderPackage.Hash(value) != file.Sha256) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_HASH");
+            files.Add(file.Name, value);
+        }
+        // Restrict the entry to the declared owned files; a junction or undeclared payload is never followed.
+        if (Directory.EnumerateDirectories(entry).Any() || Directory.EnumerateFiles(entry).Take(MaximumFiles + 2).Count() != files.Count + 1 || !files.ContainsKey("package.json"))
+            throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
+        return files;
+    }
+    internal void Publish(string family, string key, Dictionary<string, byte[]> files)
+    {
+        NoReparseAncestors(root); string entry = Entry(family, key);
+        if (files.Count is <= 0 or > MaximumFiles || files.Any(p => !FileName(p.Key) || p.Value.Length is <= 0 or > MaximumFileBytes))
+            throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_FILE");
+        long bytes = files.Sum(p => (long)p.Value.Length);
+        if (bytes > MaximumEntryBytes) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SIZE");
+        string lockPath = Path.Combine(root, "cache.lock"); NoReparse(lockPath);
+        // A concurrent writer may win. Cache publication is best effort; the newly cooked owned package remains usable.
+        using var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        NoReparseAncestors(root); NoReparse(entry);
+        var directories = Directory.EnumerateDirectories(root).Take(MaximumPersistentEntries + 1).ToArray();
+        if (directories.Length > MaximumPersistentEntries) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+        long retained = 0;
+        foreach (string folder in directories)
+        {
+            NoReparse(folder);
+            if (Directory.EnumerateDirectories(folder).Any()) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_PATH");
+            var entries = Directory.EnumerateFiles(folder).Take(MaximumFiles + 2).ToArray();
+            if (entries.Length > MaximumFiles + 1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+            foreach (string file in entries) { NoReparse(file); retained += new FileInfo(file).Length; }
+        }
+        long replacing = Directory.Exists(entry) ? Directory.EnumerateFiles(entry).Sum(p => new FileInfo(p).Length) : 0;
+        if ((!Directory.Exists(entry) && directories.Length >= MaximumPersistentEntries) || retained - replacing + bytes + 65536 > MaximumPersistentBytes)
+            throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+        string pending = Path.Combine(root, ".pending-" + Guid.NewGuid().ToString("N"));
+        string? retired = null;
+        Directory.CreateDirectory(pending);
+        try
+        {
+            var manifest = new ShaderCookCacheManifest(1, family, key, Recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", "-O2",
+                files.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new ShaderCookCacheFile(p.Key, p.Value.Length, PostShaderPackage.Hash(p.Value))).ToArray());
+            foreach (var file in files) WriteNew(Path.Combine(pending, file.Key), file.Value);
+            WriteNew(Path.Combine(pending, "cache.json"), JsonSerializer.SerializeToUtf8Bytes(manifest, ShaderCookCacheJson.Default.ShaderCookCacheManifest));
+            if (Directory.Exists(entry)) { retired = Path.Combine(root, ".retired-" + Guid.NewGuid().ToString("N")); Directory.Move(entry, retired); }
+            try { Directory.Move(pending, entry); }
+            catch { if (retired is not null && !Directory.Exists(entry)) { Directory.Move(retired, entry); retired = null; } throw; }
+        }
+        finally
+        {
+            DeletePrivateEntry(pending);
+            if (retired is not null) DeletePrivateEntry(retired);
+        }
+    }
+    private static void WriteNew(string path, byte[] value)
+    { using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None); stream.Write(value); stream.Flush(flushToDisk: true); }
+    private void DeletePrivateEntry(string entry)
+    {
+        // Only this publication's fresh GUID paths directly below the configured cache are removed, without recursion.
+        if (Path.GetDirectoryName(entry) != root || !Directory.Exists(entry)) return;
+        NoReparseAncestors(entry); if (Directory.EnumerateDirectories(entry).Any()) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_PATH");
+        string[] files = Directory.EnumerateFiles(entry).Take(MaximumFiles + 2).ToArray();
+        if (files.Length > MaximumFiles + 1) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CAPACITY");
+        foreach (string file in files) NoReparse(file);
+        foreach (string file in files) File.Delete(file);
+        Directory.Delete(entry, recursive: false);
+    }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(ShaderCookCacheManifest))]
+internal partial class ShaderCookCacheJson : JsonSerializerContext;

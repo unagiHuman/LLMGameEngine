@@ -1,0 +1,96 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+namespace Engine.Rendering;
+
+public static partial class MaterialShaderAuthoring
+{
+    public const string BoundSurfaceBindingAbi="engine-opaque-surface-bindings-v3";
+    private static readonly HashSet<string> FixedMaterialInputs=new(StringComparer.Ordinal){"sampled","factor","uv","metallic","roughness","worldNormal","worldPosition","worldTangent","worldBitangent","worldViewDirection"};
+    public static ShaderParameter[] UserUniforms(ShaderProgram program)=>program.Parameters.Where(p=>p.Kind=="uniform"&&!FixedMaterialInputs.Contains(p.Name)).OrderBy(p=>p.Name,StringComparer.Ordinal).ToArray();
+    public static bool IsBound(ShaderProgram program)=>program.SurfaceOutputs is not null&&(program.Resources.Length>0||UserUniforms(program).Length>0);
+    public static void ValidateBinding(ShaderProgram program,MaterialProgramBinding binding)
+    {
+        ArgumentNullException.ThrowIfNull(binding);Validate(program,Vertex());var fields=UserUniforms(program);var values=binding.Uniforms;var textures=binding.Textures;
+        if(values.Count!=fields.Length||fields.Any(p=>!values.ContainsKey(p.Name)))throw new RenderContractException("MATERIAL_UNIFORM_BINDING");
+        foreach(var field in fields){var v=values[field.Name];if(v.Length!=ShaderTypes.Components(field.Type)||v.Any(x=>!float.IsFinite(x))||field.Type==ShaderValueType.Bool&&v[0] is not(0 or 1))throw new RenderContractException("MATERIAL_UNIFORM_TYPE");}
+        var resources=TextureResources(program);
+        if(MaterialLighting.RequiresLights(program)!=(binding.Lighting is not null))throw new RenderContractException("MATERIAL_LIGHTING_BINDING");
+        var shadowResources=ShadowResources(program);var shadows=binding.Shadows;
+        if(shadowResources.Length!=shadows.Count||shadowResources.Any(r=>!shadows.ContainsKey(r.Name)))throw new RenderContractException("MATERIAL_SHADOW_BINDING");
+        ValidateShadowKind(program,shadows,"MATERIAL_SHADOW_KIND");
+        if(binding.Lighting is {} lighting)
+        {
+            var lights=lighting.Lights;
+            foreach(var shadow in shadows.Values)
+            {var light=lights.SingleOrDefault(l=>l.Id==shadow.LightId);if(light is null||light.Type!=RenderLightType.Directional||!light.CastShadow||light.DirectionToLight!=shadow.DirectionToLight)throw new RenderContractException("MATERIAL_SHADOW_LIGHT");}
+            foreach(var light in lights.Where(l=>l.CastShadow))if(!shadows.Values.Any(s=>s.LightId==light.Id))throw new RenderContractException("MATERIAL_SHADOW_REQUIRED");
+        }
+        var cubes=binding.Cubes;
+        if(textures.Count+cubes.Count!=resources.Length||resources.Any(r=>r.Kind=="textureCube"?!cubes.ContainsKey(r.Name):!textures.ContainsKey(r.Name)))throw new RenderContractException("MATERIAL_TEXTURE_BINDING");
+        foreach(var r in resources.Where(r=>r.Kind=="texture2D")){var t=textures[r.Name];if(t.ColorSpace!=(r.Semantic==ShaderSemantic.LinearColor?TextureColorSpace.Srgb:TextureColorSpace.Data))throw new RenderContractException("MATERIAL_TEXTURE_COLOR_SPACE");}
+    }
+    public static byte[] UniformData(ShaderProgram program,MaterialProgramBinding binding)
+    {
+        ValidateBinding(program,binding);var result=new byte[MaterialProgramBinding.UniformBytes];var fields=UserUniforms(program);var values=binding.Uniforms;var textures=binding.Textures;
+        void Put(int slot,int component,float value)=>BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(slot*16+component*4,4),BitConverter.SingleToInt32Bits(value));
+        for(int i=0;i<fields.Length;i++){var v=values[fields[i].Name];for(int c=0;c<v.Length;c++)Put(i,c,v[c]);}
+        var resources=TextureResources(program);for(int i=0;i<resources.Length;i++){if(resources[i].Kind=="textureCube"){Put(16+i,0,binding.Cubes[resources[i].Name].MipCount);continue;}var t=textures[resources[i].Name];Put(16+i,0,t.MipCount);Put(16+i,1,t.Filter==TextureFilter.Linear?1:0);Put(16+i,2,t.Address==TextureAddress.Repeat?1:0);}
+        return result;
+    }
+    private static string BoundArgument(ShaderProgram program,ShaderParameter parameter)
+    {
+        int index=Array.FindIndex(UserUniforms(program),p=>p.Name==parameter.Name);if(index<0)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");string value="_engineMaterialParameters.values["+index+"]";
+        return parameter.Type switch{ShaderValueType.Float=>value+".x",ShaderValueType.Float2=>value+".xy",ShaderValueType.Float3=>value+".xyz",ShaderValueType.Float4=>value,ShaderValueType.Bool=>"("+value+".x!=0)",_=>throw new RenderContractException("MATERIAL_UNIFORM_TYPE")};
+    }
+    private static string BoundHelpers(ShaderProgram program)
+    {
+        var s=new StringBuilder("struct _engineMaterialParameterBlock {float4 values[20];};\n[[vk::binding(0,2)]] ConstantBuffer<_engineMaterialParameterBlock> _engineMaterialParameters;\n");
+        var resources=TextureResources(program);
+        if(resources.Any(r=>r.Kind=="textureCube"))s.AppendLine("[[vk::binding(5,2)]] SamplerState _engineMaterialCubeSampler;");
+        for(int i=0;i<resources.Length;i++)
+        {
+            string texture="_engineMaterialTexture"+i,meta="_engineMaterialParameters.values["+(16+i)+"]",name=resources[i].Name;
+            if(resources[i].Kind=="textureCube")
+            {
+                s.AppendLine($"[[vk::binding({i+1},2)]] TextureCube<float4> {texture};");
+                s.AppendLine($"float4 _engineSample_{name}(float3 direction,float lod){{float lengthSquared=dot(direction,direction);if(!_engineSurfaceFinite(direction)||!_engineSurfaceFinite(lengthSquared)||lengthSquared<1e-12||!_engineSurfaceFinite(lod)||lod<0||lod>{meta}.x-1){{_engineSurfaceInvalid=true;return float4(0);}}float4 value={texture}.SampleLevel(_engineMaterialCubeSampler,direction,lod);if(!_engineSurfaceFinite(value))_engineSurfaceInvalid=true;return value;}}");
+                continue;
+            }
+            s.AppendLine($"[[vk::binding({i+1},2)]] Texture2D<float4> {texture};");
+            s.AppendLine($"float4 _engineMaterialLevel{i}(float2 uv,int level,bool linear,bool repeat){{uint w,h,count;{texture}.GetDimensions(level,w,h,count);int2 size=int2(w,h);uv=repeat?frac(uv):saturate(uv);if(!linear)return {texture}.Load(int3(engineAddressTexel(int2(floor(uv*float2(size))),size,repeat),level));float2 p=uv*float2(size)-.5;int2 low=int2(floor(p));float2 f=frac(p);float4 a={texture}.Load(int3(engineAddressTexel(low,size,repeat),level)),b={texture}.Load(int3(engineAddressTexel(low+int2(1,0),size,repeat),level)),c={texture}.Load(int3(engineAddressTexel(low+int2(0,1),size,repeat),level)),d={texture}.Load(int3(engineAddressTexel(low+int2(1,1),size,repeat),level));return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);}}");
+            s.AppendLine($"float4 _engineSample_{name}(float2 uv,float lod){{float4 metadata={meta};if(!_engineSurfaceFinite(uv)||!_engineSurfaceFinite(lod)||lod<0||lod>metadata.x-1){{_engineSurfaceInvalid=true;return float4(0);}}bool linear=metadata.y>0,repeat=metadata.z>0;int low=int(floor(lod));float4 v=linear?lerp(_engineMaterialLevel{i}(uv,low,true,repeat),_engineMaterialLevel{i}(uv,min(low+1,int(metadata.x-1)),true,repeat),frac(lod)):_engineMaterialLevel{i}(uv,int(floor(lod+.5)),false,repeat);if(!_engineSurfaceFinite(v))_engineSurfaceInvalid=true;return v;}}");
+        }
+        if(MaterialLighting.RequiresLights(program))s.AppendLine(LightingHelpers);
+        if(RenderShadowSampling.RequiresShadow(program))s.AppendLine(ShadowHelpers(program));
+        return s.ToString();
+    }
+    /// <summary>Strict reflection for the fixed frame/base layout plus the bounded set2 extension.</summary>
+    public static void ValidateReflection(string json,ShaderProgram program)
+    {
+        if(!IsBound(program)){ForwardLayout.ValidateReflection(json);return;}
+        try
+        {
+            using var doc=JsonDocument.Parse(json);var parameters=doc.RootElement.GetProperty("parameters");var resources=TextureResources(program);
+            if(parameters.GetArrayLength()!=6+resources.Length+(MaterialLighting.RequiresLights(program)?1:0)+(resources.Any(r=>r.Kind=="textureCube")?1:0)+(RenderShadowSampling.RequiresShadow(program)?1+RenderShadowSampling.MapDescriptorCount(program):0))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
+            using var filtered=new MemoryStream();using(var w=new Utf8JsonWriter(filtered)){w.WriteStartObject();w.WriteStartArray("parameters");foreach(var p in parameters.EnumerateArray().Where(p=>!p.GetProperty("name").GetString()!.StartsWith("_engineMaterial",StringComparison.Ordinal)))p.WriteTo(w);w.WriteEndArray();w.WriteEndObject();}ForwardLayout.ValidateReflection(Encoding.UTF8.GetString(filtered.ToArray()));
+            JsonElement P(string name)=>parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()==name);
+            void Binding(JsonElement p,int index){var b=p.GetProperty("binding");if(b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("space").GetInt32()!=2||b.GetProperty("index").GetInt32()!=index)throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
+            var uniform=P("_engineMaterialParameters");Binding(uniform,0);var t=uniform.GetProperty("type");if(t.GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("MATERIAL_BINDING_REFLECTION");var element=t.GetProperty("elementType");if(element.GetProperty("kind").GetString()!="struct"||element.GetProperty("sizes").EnumerateArray().Single(v=>v.GetProperty("kind").GetString()=="uniform").GetProperty("value").GetInt32()!=320)throw new RenderContractException("MATERIAL_BINDING_REFLECTION");var fields=element.GetProperty("fields");if(fields.GetArrayLength()!=1||fields[0].GetProperty("name").GetString()!="values")throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
+            var field=fields[0];var fb=field.GetProperty("binding");var a=field.GetProperty("type");if(fb.GetProperty("kind").GetString()!="uniform"||fb.GetProperty("offset").GetInt32()!=0||fb.GetProperty("size").GetInt32()!=320||fb.GetProperty("elementStride").GetInt32()!=16||a.GetProperty("kind").GetString()!="array"||a.GetProperty("elementCount").GetInt32()!=20||a.GetProperty("uniformStride").GetInt32()!=16)throw new RenderContractException("MATERIAL_BINDING_REFLECTION");
+            void Float4(JsonElement v){if(v.GetProperty("kind").GetString()!="vector"||v.GetProperty("elementCount").GetInt32()!=4||v.GetProperty("elementType").GetProperty("kind").GetString()!="scalar"||v.GetProperty("elementType").GetProperty("scalarType").GetString()!="float32")throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}Float4(a.GetProperty("elementType"));
+            if(MaterialLighting.RequiresLights(program))
+            {
+                var light=P("_engineMaterialLights");Binding(light,6);var block=light.GetProperty("type");if(block.GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("MATERIAL_LIGHTING_REFLECTION");var e=block.GetProperty("elementType");if(e.GetProperty("sizes").EnumerateArray().Single(v=>v.GetProperty("kind").GetString()=="uniform").GetProperty("value").GetInt32()!=1040)throw new RenderContractException("MATERIAL_LIGHTING_REFLECTION");var f=e.GetProperty("fields");if(f.GetArrayLength()!=1||f[0].GetProperty("name").GetString()!="values")throw new RenderContractException("MATERIAL_LIGHTING_REFLECTION");var b=f[0].GetProperty("binding");var ar=f[0].GetProperty("type");if(b.GetProperty("offset").GetInt32()!=0||b.GetProperty("size").GetInt32()!=1040||b.GetProperty("elementStride").GetInt32()!=16||ar.GetProperty("kind").GetString()!="array"||ar.GetProperty("elementCount").GetInt32()!=65||ar.GetProperty("uniformStride").GetInt32()!=16)throw new RenderContractException("MATERIAL_LIGHTING_REFLECTION");Float4(ar.GetProperty("elementType"));
+            }
+            if(RenderShadowSampling.RequiresShadow(program)&&!RenderShadowSampling.RequiresCascades(program))
+            {
+                var shadow=P("_engineMaterialShadowParameters");Binding(shadow,7);var block=shadow.GetProperty("type");if(block.GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("MATERIAL_SHADOW_REFLECTION");var e=block.GetProperty("elementType");if(e.GetProperty("kind").GetString()!="struct"||e.GetProperty("sizes").EnumerateArray().Single(v=>v.GetProperty("kind").GetString()=="uniform").GetProperty("value").GetInt32()!=80)throw new RenderContractException("MATERIAL_SHADOW_REFLECTION");var f=e.GetProperty("fields");if(f.GetArrayLength()!=1||f[0].GetProperty("name").GetString()!="values")throw new RenderContractException("MATERIAL_SHADOW_REFLECTION");var b=f[0].GetProperty("binding");var ar=f[0].GetProperty("type");if(b.GetProperty("kind").GetString()!="uniform"||b.GetProperty("offset").GetInt32()!=0||b.GetProperty("size").GetInt32()!=80||b.GetProperty("elementStride").GetInt32()!=16||ar.GetProperty("kind").GetString()!="array"||ar.GetProperty("elementCount").GetInt32()!=5||ar.GetProperty("uniformStride").GetInt32()!=16)throw new RenderContractException("MATERIAL_SHADOW_REFLECTION");Float4(ar.GetProperty("elementType"));
+                var map=P("_engineMaterialShadowMap");Binding(map,8);var tmap=map.GetProperty("type");var scalar=tmap.GetProperty("resultType");if(tmap.GetProperty("kind").GetString()!="resource"||tmap.GetProperty("baseShape").GetString()!="texture2D"||scalar.GetProperty("kind").GetString()!="scalar"||scalar.GetProperty("scalarType").GetString()!="float32")throw new RenderContractException("MATERIAL_SHADOW_REFLECTION");var sizes=tmap.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_SHADOW_REFLECTION");
+            }
+            if(RenderShadowSampling.RequiresCascades(program))ValidateCascadeShadowReflection(parameters);
+            if(resources.Any(r=>r.Kind=="textureCube")){var sampler=P("_engineMaterialCubeSampler");Binding(sampler,5);if(sampler.GetProperty("type").GetProperty("kind").GetString()!="samplerState")throw new RenderContractException("MATERIAL_CUBE_REFLECTION");}
+            for(int i=0;i<resources.Length;i++){var p=P("_engineMaterialTexture"+i);Binding(p,i+1);var type=p.GetProperty("type");if(type.GetProperty("kind").GetString()!="resource"||type.GetProperty("baseShape").GetString()!=(resources[i].Kind=="textureCube"?"textureCube":"texture2D"))throw new RenderContractException("MATERIAL_BINDING_REFLECTION");Float4(type.GetProperty("resultType"));var sizes=type.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
+        }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException){throw new RenderContractException("MATERIAL_BINDING_REFLECTION");}
+    }
+}

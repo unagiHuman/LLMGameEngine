@@ -5,11 +5,80 @@
 
 |資料|役割|
 |---|---|
+|[ControllerのLoad応答改善](physics-controller-load-performance-progress.md)|実Console CoreCLR94.0→48.5秒／NativeAOT102.6→53.0秒。受理済み証明の厳密な依存比較とコピー隔離、外部全履歴検査・4別PID128Tick・SDK8を維持。[再利用・計測契約](../spec/physics-controller-load-performance-v1.md)。残る数十秒と限定受入を記録|
+|[Shadow Projection現在値更新とCamera移動](shadow-projection-values-progress.md)|同じMap構成でVP／split／sampling／選択Cameraを明示更新。再Cook・native再確保なし、全読者の現在値／保存、失敗時warm保持。両Runtime各219検査。[制作契約](../spec/shadow-projection-values-v1.md)|
+|[Shadow付き静的Probe Capture](shadow-probe-capture-progress.md)|公開opt-inで単一／Cascade Shadowを6面HDRとDiffuse／GGXへ含める。独立Selection Camera、出所／stale、Forward／Deferred・owned復元。両Runtime各173検査。[制作契約](../spec/shadow-probe-capture-v1.md)。一般品質と次工程を分離|
+|[少チャネルBuffer・Guide直読・一般Shadow](render-packed-guide-shadow-progress.md)|作者が数値R32／RG32とDeferred Guide Buffer直読を選ぶ公開API、同品質の実メモリ削減、一般Color／ComputeのShadow samplingと公開callbackによる影付きFog。[Buffer・Guide契約](../spec/render-packed-buffers-and-guide-v1.md)／[Shadow・Fog契約](../spec/render-generic-shadow-fog-v1.md)。主要結果と残務を分離|
+|[一時Buffer共有と外側計測](render-transient-and-profile-progress.md)|公開FrameTransientの非重複native slot、上書き前全finite検査、実用Deferredで約31.64MiB削減、全保持値一致。再利用UTF8 profile／append handle、試験pipe completion待ち。[共有契約](../spec/render-transient-reuse-v1.md)と性能の範囲|
+|[可変ControllerのGame／Lab／SDK Console](physics-mutable-controller-development-progress.md)|MUTCGM01／PHYLAB15／SDK8、完全owner付き支持地形、地形・Capsule編集、実Console／Reload。独立入力snapshotの2段階で10,248検査・10別PID128Tick、公開CLIは終了処理変更後の別21検査。[制作契約](../spec/physics-mutable-controller-development-v1.md)|
+|[座標一致・Sampling・公開Imageと環境統合](render-resources-and-environment-progress.md)|固定順View数値、同品質float4読取、R32／RG32／RGBA32 Image、明示寿命・Extended Profile、Cascade＋Fog＋Probe＋Temporalの公開構成。[資源契約](../spec/render-image-resources-v1.md)。性能・検証範囲と次工程を区別|
+|[可変地形とCapsule ControllerのSession](physics-mutable-controller-progress.md)|MUTCTL15／唯一のRIGSES14、Ground・段差・保留床targetの完全owner、寿命変更の再probe、FIFO／System失敗時の全保持。両Runtime8,200検査・4別PID128Tick。[限定契約・C#例](../spec/physics-mutable-controller-v15.md)。後続Game／Lab／SDK8は上段の専用進捗|
+|[可変地形・Body編集のLab／SDK Console](physics-mutable-authoring-development-progress.md)|Game3／SDK7／Lab14、完全所有Cook・raw CAS、任意Capsule／Mesh表示Asset候補交換、実Console／Reload。Windows両Runtimeの統合5,400検査・14別PID128Tick・88全bytes比較。[制作契約・C#例](../spec/physics-mutable-authoring-development-v3.md)|
+|[C#描画制作のHot Reload](render-live-authoring-progress.md)|常駐Roslyn／独立ALC候補、Source watcher／位置付き診断、GPU全float検査の16B reduction、同PID／HWNDで実1080p反映。編集Compile約66〜99ms、Cache有の変更後Present約0.54〜0.68秒。[Module契約](../spec/render-live-authoring-v1.md)|
+|[CoreCLRビルド・描画起動の短縮](build-startup-performance-investigation.md)|Shader Cache／Job工具検証共有／CLI製品再利用／制作host分離に、driver Pipeline Cacheを追加。同Source比較でRenderer8.390→0.305秒、first Present10.960→2.877秒、破損修復・GPU PNG全bytes一致・正常回収。最終通常設定はfirst Present2.794秒。[Shader Cache契約](../spec/shader-cook-cache-v1.md)／[Vulkan Cache契約](../spec/vulkan-pipeline-cache-v1.md)|
+|[AUREOLE・1080p描画ショーケース](graphics-showcase-progress.md)|公開C#の259 Instance、PBR／3 Cascade／AO・SSR／Volume Fog／Bloomを組み合わせた実Vulkanデモ。再起動CLI、操作、GPU PNGと確認範囲|
+|[可変JointのSession／Lab／SDK接続](physics-mutable-joints-progress.md)|Joint生成・削除／ulong寿命、完全RIGSES13／MUTGAME2／PHYLAB13／SDK6と初期SAT面CCD。最終統合受入は進捗参照。[限定契約](../spec/physics-mutable-joints-v13.md)、[後続の地形・Body編集案](../spec/physics-mutable-authoring-extension-plan.md)|
+|[可変地形・Body定義の数値／Session](physics-mutable-authoring-progress.md)|Plane／Static Mesh生成・削除、primitive形状／寸法／質量CAS、所有RIGSES14、両Runtime各873検査・別PID128Tick。後続Game3／SDK7／Lab14制作接続は上段の専用進捗。[限定契約・C#例](../spec/physics-mutable-authoring-v14.md)|
+|[Cascade → Volume Fog → Scene反射Probe／GI](graphics-cascade-fog-probe-progress.md)|公開C#の1〜4 Shadow Map、Depth-clipped single scattering、Scene由来のGGX反射とDeferred静的Diffuse。主要経路・容量制約・再現入口と次の拡張を記録|
+|[Deferred全体のGPU時間・メモリ削減](deferred-performance-and-memory-progress.md)|最新3 Cascade＋全Postの1080p実測。Reset一時upload約63.28MiB→16B、診断pool3MiB・通常約72KiB削減。各Runtime内の変更前後は全値一致、Runtime間の完全一致と安定60は未達。初回108.06MiB削減は履歴として保持。[再利用契約v2](../spec/deferred-memory-reuse-v2.md)|
+|[公開DeferredのConsole／SDK・Reload接続](development-deferred-pipeline-progress.md)|DPV5／Plan10の完全診断・実G-buffer出所、Asset Reload／同一codeのRunner再起動、別PID cold復元・共有表示再接続、consumer Resize。Sample両Runtime／SDK v2 CoreCLR各51検査。[統合契約・制作／起動例](../spec/development-deferred-pipeline-v1.md)。性能・変更code Reload等は別確認|
+|[公開Deferred guide・AO／SSR／Temporal](deferred-guides-progress.md)|同G-bufferのDepth／Normal／Roughness／exact Identity／rigid Motion・View、任意packingのowned Guide、既存公開画面効果・4 History、DPV5・別PID復元。両Runtime各128検査・1080p実Present各12回。[制作契約](../spec/deferred-pipeline-v1.md)。後続のConsole／SDK・Reloadは上段の統合進捗を参照|
+|[公開Deferred Pipeline・制作Job・所有保存](deferred-pipeline-progress.md)|DF3／DF4初回のG-buffer→作者照明→Post／UI／1080p実Present、Plan10／DPV5、現在値保存・別PID復元・候補失敗保持。[制作契約・C#例](../spec/deferred-pipeline-v1.md)。主要経路の最終結果と未確認範囲は専用進捗を参照。後続guide・Consoleは上段の進捗を参照|
+|[公開G-buffer読者・DF2独立HDR照明](deferred-lighting-progress.md)|typed CurrentPixel、作者Compute式のDirect／Cube IBL／Directional Shadow、GPU-only HDR・ROI／CLI、両Runtime各141検査と別PID復元。[C#制作例・契約](../spec/deferred-lighting-v1.md)。Post／Present・制作Job／全構成保存の追加は上段のDF3／4進捗を参照|
+|[公開G-buffer DF0／限定DF1](deferred-gbuffer-progress.md)|作者指定のSurface属性packing、実Vulkan Raster、GPU-only Draw／保持ROI read、所有製品・CLI Inspect。両Runtime各57検査。[制作契約・C#例](../spec/deferred-gbuffer-v1.md)。後続のDF2照明は上段の進捗を参照|
+|[公開Directional Shadow](directional-shadow-progress.md)|初回1Mapの名前付きDepth producer、typed visibility／Light別Direct、Nearest／3×3 PCF、実Graph・所有保存・別PID復元。[限定契約](../spec/directional-shadow-v1.md)。Cascadeの追加は上段の最新進捗を参照|
+|[空間・Temporal統合とConsole接続](spatiotemporal-screen-space-progress.md)|公開C#のHi-Z / AO16 / SSR16・4 / 空間filter / 4 History、両Runtimeの1080p実Presentと所有保存、Sample両Runtime / SDKの保存・Reload・再起動。[制作契約](../spec/spatiotemporal-screen-space-v1.md)、[Console契約](../spec/development-screen-pipeline-v1.md)|
+|[Scene-local静的Probe GI](static-diffuse-probe-progress.md)|6方向の実HDR Capture・Diffuse積分、公開Cube / Materialによる1〜2 Probe合成・owned復元。両Runtime各54検査。[契約](../spec/static-diffuse-probe-v1.md)、[次のShadow Resource計画](../spec/shadow-resource-extension-plan.md)|
+|[可変Bodyの可視Lab／SDK Console](physics-mutable-development-progress.md)|Sphere／Box／Capsuleの生成・削除／ID再利用、UUID／完全handleの可視化、MUTGAME1／PHYLAB12、SDK5と実Reload。新Profile両Runtimeの1,828検査・6別PID128Tick・実GPU。[限定契約・起動例](../spec/physics-mutable-development-v1.md)|
+|[可変RigidBodyと一般ECS Session](physics-mutable-session-progress.md)|Body生成・削除、FIFOとEntity generation、warm／JointState保持、構造triggerのUUID対応、完全RIGSES12。両Runtime／repeat各1,155検査、新旧4別PID128Tick。[限定契約](../spec/physics-mutable-session-v12.md)。可視Lab／SDK接続は上段の進捗を参照|
+|[一般ECS・SDK Console / Reload](physics-ecs-development-progress.md)|Host所有schema/安定FieldId、構造コマンド/RNG/完全保存、固定Physics root adapter、SDK v4、汎用Console・両ゲームRuntimeのReload。Sample/SDK各2,507 CPU検査、8別PID128Tick、4 Consoleケース。[契約](../spec/physics-ecs-development-v1.md)|
+|[16ステップ容量削減・1080p実測](screen-capacity-and-1080p-progress.md)|SSR16 / 4の所有保存、DPV4、相対Hi-Z / 明示Buffer予算、実AOを含む1920×1080の別PID Present・GPU Pass時間。[契約と公開API](../spec/screen-capacity-and-1080p-v1.md)|
+|[Physics Walkのゲーム側・SDK接続](physics-walk-game-progress.md)|公開APIの固定6root・64Hzゲーム、入力/pose/完全PHYWALK1、SDK v3生成と専用CLI。Sample/SDK両Runtime各451検査・8別PID再開・実GPU・282Source変更0。[保存契約](../spec/physics-walk-game-v1.md)|
+|[Entity Physics Sessionの可視Lab](physics-session-lab-progress.md)|11番目のEntitySession、Entity入力・pose/UUID出所・pending/適用tapeの完全PHYLAB10。Windows両Runtime各837主要検査・4別PID再開、追加実GPU。並行描画変更によるSource全固定監査failedも記録。[限定契約](../spec/physics-session-lab-v10.md)|
+|[公開Depth階層・SSR精密化・空間フィルター](screen-space-quality-progress.md)|標準C#のmin/max階層・条件付きfetch・一般Cameraの安全判定・同texel精密化・Surface照合3×3フィルター。[限定契約と制作例](../spec/screen-space-quality-v1.md)。GPU・所有保存・残務の記録|
+|[公開Temporal AO・SSR](temporal-screen-space-effects-progress.md)|公開Motion / exact Surface IdentityとDepth / Normal Guideを使い、AOとSSRを別Historyへ蓄積する標準C#の構成。[v1限定契約](../spec/temporal-screen-space-effects-v1.md)。実装・確認状況と残務|
+|[公開Motion・数値History・TAA](temporal-rendering-progress.md)|標準C#のrigid Motion / pixel jitter、前完了frameのCamera・pose、数値Depth History、作者が接続するNearest TAA resolve。[v1限定契約と制作例](../spec/temporal-rendering-v1.md)。実装・確認状況と残務|
+|[固定Entity Physics Session](physics-session-progress.md)|UUIDと全Colliderの固定登録、Entity入力/移動床target、Body/Mesh pose・Ground/Trigger対応、pending/段差途中の完全PHYSES10。[v10限定契約](../spec/physics-session-v10.md)。Windows両Runtime/repeat各55,811検査・15領域別PID再開・120Source変更0|
+|[公開View座標・AO・SSR](screen-space-effects-progress.md)|任意Depthの位置復元 / 投影・Nearest中心、公開AO / SSRの式とColor / Compute構成、現在値の所有保存。[契約・C#例](../spec/screen-space-effects-v1.md)。Windows主要経路と残務|
+|[Normal map・複数Light・静的環境IBL](material-lighting-environment-progress.md)|公開C#のTBN / Directional・Point・Spot / HDR CubeとGGX IBL、合成可能なLightingRadiance、現在Bindingの所有保存・別PID復元。[契約と制作例](../spec/material-lighting-environment-v1.md)。Windows両Runtime各88検査と関連回帰|
+|[公開Normal / Roughnessの画面データ](render-surface-data-progress.md)|標準C#から任意UVのSurfaceを読むschema6、必要時の第三MRT、Color/View/Compute、所有保存・別PID復元。[契約と例](../spec/render-surface-data-v1.md)。Windows両Runtime主要経路|
+|[標準C#描画制作APIの見直し・実装](rendering-authoring-workflow-progress.md)|型付きScene編集、Shader意図・Parameter、開発Cook/Binding生成、GPU候補反映・現在値の所有保存、12契約の探索/修正診断。[契約](../spec/rendering-authoring-workflow-v1.md)。Windows両Runtimeの限定主要経路と残務|
+|[標準C#によるLLM向け描画制作ロードマップ](llm-rendering-authoring-roadmap.md)|現状コード確認と再優先計画。制作工程・変更API・探索／診断・画面データ／一般Resource・材質／照明。[Deferred制作DF0〜DF5](llm-rendering-authoring-roadmap.md#10-deferredを公開cから制作する追加lane)へSurface分離／Raster・MRT／独立HDR照明／保存・評価を追加。設計更新であり新規実装の証拠ではない|
+|[一般Compute・CopyとTarget宣言移植性](general-render-passes-progress.md)|独立extentの数値Buffer→Compute→実GPU Copy→色Shader、所有保存/Console/1080p。[一般Pass契約](../spec/general-render-passes-v1.md)、[Target移植性](../spec/render-target-portability-v2.md)。Linux/Android/Quest3はoffline Compileのみ|
+|[公開Forward・Target構成](render-target-composition-progress.md)|要求・実Device能力・Windows標準/軽量Profile、公開Geometry/Depth→独自Fog→Post、所有保存/候補交換。[実装契約](../spec/render-target-composition-v1.md)、[引継ぎ提案](../spec/render-target-composition-proposal.md)|
+|[公開Material Program / Binding](material-program-bindings-progress.md)|名前付きProgram・材質ごとのnumeric / Texture入力・実Forward/Shadow・所有DPV3・Console/SDK。両Runtime Direct各45検査。[契約と制作例](../spec/material-program-bindings-v3.md)|
+|[静的Mesh CCDとCapsule境界配置](physics-mesh-ccd-progress.md)|有限全primitive回転sweep・Joint同時応答・証明付きCapsule外周退出・PHYMESH6/旧5移行・7番目Lab。[限定契約](../spec/physics-mesh-ccd-v6.md)|
+|[World Query・Filter・Trigger](physics-query-filter-progress.md)|全primitive/有限Mesh Query、mutual Layer/Mask、個別pair除外、Tick終端Trigger・PHYQRY07・8番目Lab。[事前契約](../spec/physics-query-filter-v7.md)|
+|[並進Kinematic・移動床](physics-kinematic-progress.md)|固定姿勢/目標batch・無限mass・相対CCD/摩擦/Joint/wake・pending完全保存PHYKIN08・9番目Lab。[事前契約](../spec/physics-kinematic-v8.md)|
+|[Capsule controller・滑り/段差/移動床](physics-controller-progress.md)|直立Capsule、最大6.25cm段差・低速途中経路/完全保存、serial carry、Jump・10番目Lab。[v9限定契約](../spec/physics-controller-v9.md)。Windows両RuntimeCPU各53,392検査/実GPU Lab各359検査・正常資源0|
+|[公開Opaque Material Surface](material-surface-progress.md)|型付きBaseColor/Metallic/Roughness/Emission/World Normal・schema4・実Forward/HDR。Direct両Runtime各62検査、Core/Native/SDKのConsole保存・1080p共有表示。[限定契約と制作例](../spec/material-surface-v2.md)|
+|[公開View入力とゲーム側の距離Fog](render-view-progress.md)|World位置・深度・距離・validityを公開Shaderへ接続、実GPU/DPV2/Console/SDK/1080p。[契約と制作例](../spec/render-view-inputs-v1.md)|
+|[静的Triangle Mesh / BVHとTerrain Lab](physics-static-mesh-progress.md)|決定論Cook・有限全primitive接触・摩擦/Joint/Sleep・PHYMESH5、6番目のLab。Windows各46,404物理検査・282Lab検査/実GPU、[限定契約](../spec/physics-static-mesh-v5.md)|
+|[History付きPlanのConsole保存](development-history-progress.md)|Plan保存・cold再開、同frame診断、独立1080p共有表示、Core/Native/SDKの実GPU。[契約](../spec/development-history-v1.md)|
+|[公開Historyと描画Planの所有保存](render-history-and-portable-plan-progress.md)|前frame色・二重GPU buffer・Reset/Inspect、HistoryなしDPV2/Console/別Runner復元。Direct両Runtime254検査、[限定契約](../spec/render-history-and-portable-plan-v1.md)|
+|[Joint付き新形状CCD](physics-joint-ccd-progress.md)|Joint closure・projected同時Impulse・limit/Motor cap・PHYCCD04と5番目の可視Lab。Windows両Runtime44,284物理検査・179Lab検査、[限定契約](../spec/physics-joint-ccd-v4.md)|
+|[公開Shader Sampling / Binding](shader-sampling-progress.md)|型付きTexture2D・中間色・Depth参照、所有Binding・実Vulkan・Mip/UV/色空間・候補失敗保持。両Runtime各202検査、[契約と制作例](../spec/shader-sampling-v1.md)|
+|[公開Scene・色Passの構築API](render-composition-progress.md)|Three.js型の自由な制作を基本ルールに置く最初の実装。ID Scene、色DAG、Depth/Uniform、実GPU・CLI・候補交換。契約と残る一般化は[API仕様](../spec/render-composition-v1.md)|
 |[長期仕様・完成ロードマップ](CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)|v1の要求、設計、技術判断、完成条件|
 |[104週の実装計画](CSharp_LLM_First_Engine_Weekly_Plan_104w.md)|各週の作業、受入条件、依存関係、ゲート|
+|[LLMを前提にした描画開発環境](../spec/llm-rendering-development-architecture.md)|2026-10-03追加の長期設計。C# / Three.js・TSL型のShader IR、RenderGraph、開発操作、Targetと拡張境界|
+|[UE機能対応・段階計画](../spec/ue-rendering-capability-roadmap.md)|UE相当を上位目標とする機能領域、現在との差、依存、機能別の受入・隣接エンジン領域|
+|[型付きShader・LLM描画開発基盤の進捗](shader-authoring-progress.md)|実装済みのCompute/Post DSL・Cook・局所Inspect・候補交換と、Windows両Runtimeの実GPU主要経路|
+|[Material/Texture拡張と工程1〜8の残務](rendering-expansion-progress.md)|Vertex/Fragment Cook・Texture/mip・候補交換・Console/SDKへのnearest Texture v2統合と、後続の依存|
+|[ConsoleのMaterial/Post/Pipeline保存・復元](development-pipeline-progress.md)|同一extent16〜256のowned Pipeline asset、完全診断・Color Preview・別PID復元・失敗保持、設定build/verifyとproject open|
+|[決定論的Physics基盤](physics-foundation-progress.md)|複数Sphere/静的AABB、固定Solver・完全Snapshot・Query、両Runtimeのraw同値と残る一般Physics|
+|[C#決定論的Physicsの分岐計画](deterministic-physics-plan.md)|W29〜48の依存・受入分解、独立3D数値候補、限定Sphere基盤レビュー・自由回転剛体と次の接触|
+|[決定論的Physicsの回転剛体](physics-rotation-progress.md)|Quaternion/Matrix/慣性・自由Sphere/Box・force/torque/重心外Impulseと完全再開、Windows両Runtimeの独立oracleと精度|
+|[回転Boxの接触・角Impulse](physics-contacts-progress.md)|15軸SAT/face・edge manifold、normal回転有効質量・接触World/完全再開、Windows独立幾何/物理oracle|
+|[摩擦・warm start・Joint・限定CCD](physics-dynamics-progress.md)|永続接触/完全cache保存、Ball Socket・Hinge/limit/motor、Sphere CCDとWindows両Runtimeの独立解析・別PID再開|
+|[Capsule・Compound・小型ラグドール](physics-shapes-progress.md)|新形状とfull inertia/ChildId/全Snapshot、接触・Jointの連立位置補正、Windows主要経路と失敗条件|
+|[新形状CCD・Sleep/Island・可視Lab](physics-activity-lab-progress.md)|全primitive回転sweep、島単位のsleep/wake、PHYACT03、Win32/Vulkan Labの操作・入力保存/Replay・実GPU主要経路と制約|
 
 ## 現在の位置づけ
 
+- 2026-10-05の「Console／Reload統合 よろしく」で[Deferred Console／SDK統合](development-deferred-pipeline-progress.md)を追加。実G-bufferからの完全診断、保持frame非advance、成功Asset Reload・同一codeのRunner再起動、cold復元・共有表示再接続、不正候補保持、固定1080p producer／consumer Resizeを確認。Sample両Runtime／SDK v2 CoreCLR各51検査・各実Present14回、通常画像CPU転送0。変更codeのReload、全Deferred性能・長期60、他Target／DF5の制作評価は別確認。下記のConsole未接続記述は各時点の履歴で、最新の範囲は[制作ロードマップ10.10](llm-rendering-authoring-roadmap.md)を参照する。
+- 2026-10-05の継続「よろしく」で[Deferred guideの同View／frame接続](deferred-guides-progress.md)を追加。公開C#からG-buffer→作者照明→Hi-Z／AO／SSR／空間・Temporal→Postを組み立て、owned保存・別PID cold復元と実1080p Presentを確認した。次はConsole／SDK／Reload。4serial submissionの全体性能・長期60FPSやLLM制作評価の確認とは分ける。最新の残務は[制作ロードマップ10.9](llm-rendering-authoring-roadmap.md)を参照する。
+- 2026-10-05の「出来るところまでよろしく」で[Deferred PipelineのJob／owned保存](deferred-pipeline-progress.md)へ接続。HDR→作者Color Pass／既存Post／UI／GPU Presentを公開C#から組み立て、旧Forward照明との二重実行を避ける。通常制作例と版付き制限は[公開契約](../spec/deferred-pipeline-v1.md)、残るguide／Console等は[制作ロードマップ10.8](llm-rendering-authoring-roadmap.md#108-df3df4初回の実装現在地)を参照する。
 - 両資料は版1.0の設計提案。2026-09-30にユーザー依頼でW1 / Day 1へ着手。全工程の暦日・週区切りは未固定。
 - 人間1名・週20時間、LLM実装担当最大2系統、104開発週＋26週予備は計画上の仮定。
 - v1はUnity等をHostにしない独立したC#エンジンを対象としている。
@@ -24,6 +93,22 @@
 - 「W21〜W28まで進めてください」に従い、[Reload Alpha](w21-w28-progress.md)を実装。[事前受入](../spec/w21-w28-windows-acceptance.md)を固定し、Source `4f2dfd4`のfresh clone両Runtime/実GPU・同Sourceのhosted CPU CI・独立監査・証拠ZIP保存でWindows限定先行受入を確認。一般World Snapshot・可視操作・他Targetは未認証。W29は未着手。
 
 ## 作業時の参照順
+
+2026-10-04の可視実演で、通常Consoleの固定Tick待機を高解像度Timerへ修正し、実Present FPS表示を追加した。1080p/Bloom/FXAAの通常デスクトップ表示は約64 Present/sを観測。[実画面と待機修正](pipeline-memory-progress.md#2026-10-04-通常起動の実画面と待機修正)を参照。物理scanout・他Target・全時間窓の安定60とは区別する。
+
+2026-10-04の「修正して」は[PipelineのGPU専用メモリ化](pipeline-memory-progress.md)。通常配置を修正し、両Runtimeの画像/Tensor同値・Console再開/Reload・回収を確認。CoreCLRの8秒通常1080p実Presentは64.088回/秒。55秒継続・安定60・他Targetは未認証。
+
+2026-10-03の追加「まず計測」は[GPU Game Viewの時間内訳](development-gpu-frame-profile.md)。非device-local中間Bufferを主因と確認し、測定専用のdevice-local比較で187.914→6.780ms/Frame。通常設定への反映・安定60FPS・画素同値は別の次工程として残す。
+
+2026-10-03の次工程は[Console GPU Game View・1080p表示](development-gpu-game-view-progress.md)。Windows同GPUの別process共有・実Present・Resize/Reload/再起動・要求時診断を主要経路確認した。通常画像readback/CPU画像転送0、1080p Pipelineの代表計測5.836 Present/sで60未達。詳細は専用進捗と[事前範囲](../spec/development-gpu-game-view-v1.md)を参照する。
+
+2026-10-03の追加「次の作業にうつって」で、[Console Pipeline保存統合](development-pipeline-progress.md)を追加した。[事前範囲](../spec/development-pipeline-v1.md)と最終integration-v2、CLIの追跡終了確認を参照。Sample両RuntimeとSDK v2 CoreCLRの実GPU・別PID復元・失敗保持を確認した。同一extent16〜256の範囲であり、Neural／独立extent／Historyは後続。下記の未統合記述は先行実装時の履歴として読む。
+
+2026-10-03の最新指示「1〜8まで出来るところまで」で継続実装を許可された。[新しい描画拡張](rendering-expansion-progress.md)、[Console Texture v2](development-texture-v2-progress.md)、[Physics基盤](physics-foundation-progress.md)を確認する。通常Material/Textureの限定Windows主要経路は追加済みだが、1〜8全体や他Targetの受入ではない。以後は依存を満たす範囲へ進め、文書の未実装と実結果を区別する。
+
+2026-10-03の「設計書を参考に、対応できるところまで実装」により、型付きShader制作から実Vulkan Post、局所診断、候補Sessionまで追加した。[限定仕様](../spec/shader-authoring-v1.md)と[進捗・CLI・結果](shader-authoring-progress.md)を確認する。両Runtime各176検査・実GPU主要経路確認済み。通常Material/GI/反射/Fog/他Target/新Pipelineの既存Console統合は未完了であり、長期設計全体の受入ではない。
+
+2026-10-03の「最終的にはUEの出来ている事は全部」「Three.js + TSLの設計思想でLLMありきの描画開発環境」に従い、上記2資料を追加した。描画関連の設計・実装では、関連節と対応Featureの依存を併せて参照する。UE 5.8を初期比較版とし、エンジン全体の機能相当を長期目標に含める。今回の追加は文書であり、型付きShader DSLやUE全機能の実装完了を示さない。原計画を保存したまま長期目標を拡張し、104週内の全機能完成日程や全工程の一括着手許可として扱わない。
 
 2026-10-03の「1-3の順に実装」は[描画パイプライン・Neural進捗](render-pipeline-progress.md)と[限定仕様](../spec/render-pipeline-v1.md)を参照。Windowsのopt-in API/CLIとしてHDR/基本効果/実学習済みFSRCNNを追加。既存Consoleへの新pipeline接続、他Target、P7全受入とは区別する。
 
@@ -50,7 +135,8 @@ P6 W75〜W76には、ユーザー追加依頼による[新ゲームの開発操�
 
 1. 長期計画書の関連仕様とv1完成条件を確認する。
 2. 週次計画の対象週・依存・受入条件を確認する。
-3. ユーザー依頼の範囲で作業し、実装・試験結果と計画上の予定を区別する。
+3. 描画・Shader・開発環境は追加の長期設計とUE機能対応表、現在の実装進捗も確認する。
+4. ユーザー依頼の範囲で作業し、実装・試験結果と計画上の予定を区別する。
 
 ## 元ファイル
 

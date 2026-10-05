@@ -7,7 +7,8 @@ using Engine.Gameplay.Development;
 namespace Engine.DebugConsole;
 
 internal sealed record DevelopmentConfiguration(string Root, string Dotnet, string Project, string Runtime,
-    string Input, string Shaders, string DevelopmentShaders, string Output, string SourceRevision, bool Cpu);
+    string Input, string Shaders, string DevelopmentShaders, string Output, string SourceRevision, bool Cpu)
+{internal bool GpuDisplay{get;init;}};
 internal sealed record DevelopmentExchange(int Sequence, string Action, long Started, long Completed, long Frequency,
     string RequestFile, string ReplyFile, string Status, string BeforeStateSha256, string AfterStateSha256);
 internal sealed record DevelopmentPreviewExchange(int Sequence, long Started, long Completed, long Frequency,
@@ -18,9 +19,10 @@ internal sealed record DevelopmentLaunch(int ProcessId,string RunId,int RunnerGe
 internal sealed record DevelopmentProcessObservation(int ProcessId,long Started,long Completed,long Frequency,bool Exited,int? ExitCode,string? StateSha256,string Operation);
 
 /// <summary>The child owns Simulation and GPU. Only a complete validated reply becomes the accepted pair.</summary>
-internal sealed class DevelopmentClient : IDisposable
+internal sealed partial class DevelopmentClient : IDisposable
 {
     private readonly Process child;
+    private readonly int processId;
     private readonly Task<string> stderr;
     private readonly Stream replies;
     private readonly DevelopmentReplyReader reader;
@@ -36,21 +38,21 @@ internal sealed class DevelopmentClient : IDisposable
     private readonly DevelopmentUtf8Writer requestWriter = new();
     internal string RunId { get; }
     internal int Generation { get; }
-    internal int ProcessId => child.Id;
-    internal bool Exited => child.HasExited;
+    internal int ProcessId => processId;
+    internal bool Exited => disposed||child.HasExited;
     internal DevReply Accepted { get; private set; } = null!;
     private readonly DevelopmentPreviewStore previewStore=new();
     internal DevPreviewReply? Preview => previewStore.Export;
     internal DevPreviewReply? PreviewMetadata => previewStore.Metadata;
     internal void CopyPreviewColorTo(DevPreviewReply expected,Span<byte> destination)=>previewStore.CopyColorTo(expected,destination);
     internal List<DevelopmentPreviewExchange> PreviewExchanges { get; } = [];
-    internal DevPreviewState CurrentView => PreviewMetadata?.View ?? ViewOf(Accepted);
+    internal DevPreviewState CurrentView => GpuReply?.View ?? PreviewMetadata?.View ?? ViewOf(Accepted);
     internal List<DevelopmentExchange> Exchanges { get; } = [];
     internal string RunnerOutput { get; }
     private DevelopmentClient(DevelopmentConfiguration config, string runner, string scopeHash, string goalHash, int generation,
         string runId, string output, string? snapshot, string restoreMode, string? transportControl)
     {
-        this.output = output; cpu = config.Cpu; sourceHash = scopeHash; RunId = runId; Generation = generation;
+        this.output = output; cpu = config.Cpu;gpuDisplay=config.GpuDisplay; sourceHash = scopeHash; RunId = runId; Generation = generation;
         if(Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_PREVIEW_TRANSPORT") is{} transport&&transport is not("legacy" or "binary"))throw new GameException("DEV_PREVIEW_TRANSPORT_MODE");
         expectedRuntime=config.Runtime;expectedRevision=config.SourceRevision;expectedGoalHash=goalHash;
         GameFormat.NewDirectory(output); RunnerOutput = Path.Combine(output, "runner");
@@ -63,12 +65,12 @@ internal sealed class DevelopmentClient : IDisposable
         if (core) start.ArgumentList.Add(runner);
         foreach (string value in new[] {"--serve-development", "--run-id", RunId, "--generation", generation.ToString(System.Globalization.CultureInfo.InvariantCulture), "--input", config.Input,
             "--output", RunnerOutput, "--source-revision", config.SourceRevision, "--source-scope-sha", scopeHash, "--shaders", config.Shaders, "--development-shaders", config.DevelopmentShaders}) start.ArgumentList.Add(value);
-        if (cpu) start.ArgumentList.Add("--cpu");
+        if (cpu) start.ArgumentList.Add("--cpu");if(gpuDisplay)start.ArgumentList.Add("--gpu-display");
         if (snapshot is not null) foreach (string value in new[] {"--snapshot", snapshot, "--restore-mode", restoreMode}) start.ArgumentList.Add(value);
         if(transportControl is not null){start.ArgumentList.Add("--development-transport-control");start.ArgumentList.Add(transportControl);}
         start.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
         start.Environment["ENGINE_DEVELOPMENT_COMPACT_READY"]="1";
-        launchStarted=Stopwatch.GetTimestamp();child = Process.Start(start) ?? throw new GameException("DEV_CONSOLE_START"); stderr = child.StandardError.ReadToEndAsync(); replies = child.StandardOutput.BaseStream;reader=new(replies);
+        launchStarted=Stopwatch.GetTimestamp();child = Process.Start(start) ?? throw new GameException("DEV_CONSOLE_START"); processId=child.Id;stderr = child.StandardError.ReadToEndAsync(); replies = child.StandardOutput.BaseStream;reader=new(replies);
         File.WriteAllText(Path.Combine(output,"launch.json"),JsonSerializer.Serialize(new DevelopmentLaunch(child.Id,runId,generation,launcher,launcherHash,runner,buildHash,scopeHash,goalHash,snapshot,restoreMode),DevelopmentConsoleJson.Default.DevelopmentLaunch)+"\n",DevelopmentFormat.Utf8);
     }
     internal static async Task<DevelopmentClient> Start(DevelopmentConfiguration config, string runner, string scopeHash, string goalHash,
@@ -87,7 +89,7 @@ internal sealed class DevelopmentClient : IDisposable
         try
         {
             // A preview is a display receipt, not a complete checkpoint. Refresh before strict operations.
-            if (PreviewMetadata is not null && action != "snapshot") await RequestFull("snapshot");
+            if ((PreviewMetadata is not null||GpuReply is not null) && action != "snapshot") await RequestFull("snapshot");
             return await RequestFull(action, transaction, undo, method, asset, ticks);
         }
         catch { disconnected = true; Kill(); throw; }
@@ -137,10 +139,12 @@ internal sealed class DevelopmentClient : IDisposable
         Exchanges.Add(new(request.Sequence,action,request.Started,completed,Stopwatch.Frequency,request.File,
             "reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json",reply.Status,before,reply.StateSha256));
         File.WriteAllText(Path.Combine(output,"exchanges.json"),JsonSerializer.Serialize(Exchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentExchangeArray)+"\n",DevelopmentFormat.Utf8);
-        Accepted=reply;previewStore.Clear();FlushPreviewExchanges();return reply;
+        if(GpuReply is{} gpu&&action=="snapshot"&&reply.Status=="ok"&&ViewOf(reply)!=gpu.View)throw new GameException("DEV_GPU_CHECKPOINT_STATE");
+        Accepted=reply;GpuReply=null;gpuReceipts?.Flush();previewStore.Clear();FlushPreviewExchanges();return reply;
     }
     internal async Task AdvancePlayback(int ticks)
     {
+        if(gpuDisplay){await GpuCommand("gpuAdvance",ticks);return;}
         if(Accepted.Capabilities.LightweightPreview!=true)
         {var full=await Request("advance",ticks:ticks);if(full.Status!="ok")throw new GameException(full.Code??"DEV_ADVANCE_FAILED");return;}
         if(disconnected||child.HasExited)throw new GameException("DEV_CONSOLE_DISCONNECTED");
@@ -271,6 +275,7 @@ internal sealed class DevelopmentClient : IDisposable
         if (reply.Snapshot.StateSha256 != sealedState.StateSha256 || reply.Snapshot.ContentSha256 != sealedState.ContentSha256) throw new GameException("DEV_CONSOLE_SNAPSHOT");
         if (reply.Capabilities.ActualGpuFrame != !cpu || reply.Capabilities.AssetReload != !cpu) throw new GameException("DEV_CONSOLE_CAPABILITY");
         if (cpu) { if (reply.Frame is not null) throw new GameException("DEV_CONSOLE_CPU_FRAME"); return; }
+        if(ready&&gpuDisplay&&reply.Capabilities.SharedGpuPresentation==true&&reply.Frame is null)return;
         var frame = reply.Frame ?? throw new GameException("DEV_CONSOLE_FRAME_MISSING");
         DevelopmentServer.ValidateFrame(frame, new(RunId, Generation, child.Id, frame.Key.RequestSequence, frame.Key.FrameSequence, reply.BuildIdentity, reply.SourceIdentity), reply.Snapshot);
         ValidatePlanesAndSource(frame);
@@ -337,7 +342,7 @@ internal sealed class DevelopmentClient : IDisposable
         }
         finally
         {
-            try{FlushPreviewExchanges();}
+            try{gpuReceipts?.Dispose();FlushPreviewExchanges();}
             finally
             {
                 try{previewRequests?.Dispose();}

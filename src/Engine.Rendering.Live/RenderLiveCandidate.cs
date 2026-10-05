@@ -1,0 +1,50 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+
+namespace Engine.Rendering.Live;
+
+/// <summary>A private candidate. The host decides whether to accept it and stops module calls before disposing it.</summary>
+public sealed class RenderLiveCandidate : IDisposable
+{
+    private AssemblyLoadContext? context;
+    private Assembly? assembly;
+    private IRenderLiveModule? instance;
+    private byte[]? image, symbols;
+
+    public IRenderLiveModule Instance => instance ?? throw new ObjectDisposedException(nameof(RenderLiveCandidate));
+    public bool IsDisposed => assembly is null;
+    public WeakReference LoadContextWeakReference { get; }
+    public string SourceSha256 { get; }
+    public string ModuleVersionId { get; }
+
+    internal RenderLiveCandidate(AssemblyLoadContext context, Assembly assembly, IRenderLiveModule instance,
+        byte[] image, byte[] symbols, string sourceSha256)
+    {
+        this.context = context; this.assembly = assembly; this.instance = instance;
+        this.image = image; this.symbols = symbols; SourceSha256 = sourceSha256;
+        ModuleVersionId = assembly.ManifestModule.ModuleVersionId.ToString();
+        LoadContextWeakReference = new(context, trackResurrection: true);
+    }
+
+    /// <summary>Optional evidence saving before retirement. Existing files are never silently overwritten.</summary>
+    public void SaveArtifacts(string directory)
+    {
+        ObjectDisposedException.ThrowIf(instance is null, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        Directory.CreateDirectory(directory);
+        using (var stream = new FileStream(Path.Combine(directory, "module.dll"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(image!);
+        using (var stream = new FileStream(Path.Combine(directory, "module.pdb"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(symbols!);
+    }
+
+    /// <summary>Unload is cooperative. External module instances, Types, delegates, or callbacks can retain this context.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void Dispose()
+    {
+        instance = null; assembly = null; image = null; symbols = null;
+        var retired = Interlocked.Exchange(ref context, null);
+        retired?.Unload();
+    }
+}

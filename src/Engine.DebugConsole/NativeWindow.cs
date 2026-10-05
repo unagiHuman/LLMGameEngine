@@ -36,6 +36,10 @@ internal static partial class NativeWindow
     internal static partial int Show(nint window, int command);
     [LibraryImport("user32.dll", EntryPoint = "UpdateWindow")]
     internal static partial int Update(nint window);
+    [LibraryImport("user32.dll", EntryPoint = "EnableWindow")]
+    internal static partial int Enable(nint window, int enabled);
+    [LibraryImport("user32.dll", EntryPoint = "IsWindowEnabled")]
+    internal static partial int IsEnabled(nint window);
     [LibraryImport("user32.dll", EntryPoint = "SetWindowTextW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int Text(nint window, string text);
     [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW")]

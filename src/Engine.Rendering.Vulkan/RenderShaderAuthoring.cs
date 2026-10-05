@@ -1,0 +1,218 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+public enum RenderShaderKind { Color, Compute, Material, Post }
+
+/// <summary>A typed uniform in one authoring definition; neither its name nor CLR type grants ownership.</summary>
+public sealed class RenderShaderParameter<T> where T : struct
+{
+    internal object Owner { get; }
+    public string Name { get; }
+    public ShaderExpr<T> Expression { get; }
+    internal RenderShaderParameter(object owner, string name, ShaderExpr<T> expression)
+    { Owner = owner; Name = name; Expression = expression; }
+}
+
+/// <summary>Ordinary C# builds the existing IR, while parameter values and resource connections travel with it.</summary>
+public sealed class RenderShaderBuilder
+{
+    private readonly object owner = new();
+    private readonly Dictionary<string, float[]> uniforms = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ColorSampleBinding> samples = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TextureCubeAsset> cubes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RenderDirectionalShadow> shadows = new(StringComparer.Ordinal);
+    private RenderLighting? lighting;
+    public ShaderGraphBuilder Graph { get; } = new();
+    public RenderShaderKind Kind { get; }
+    public void SetLighting(RenderLighting lighting)
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");ArgumentNullException.ThrowIfNull(lighting);this.lighting=lighting;}
+    public RenderShaderBuilder(RenderShaderKind kind = RenderShaderKind.Color)
+    {
+        if (!Enum.IsDefined(kind)) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        if (kind == RenderShaderKind.Post) throw new RenderContractException("AUTHORING_POST_SETTINGS_REQUIRED");
+        Kind = kind;
+    }
+
+    public RenderShaderParameter<ShaderFloat> Uniform(string name, float value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Parameter(name, [value], () => Graph.Uniform<ShaderFloat>(name, source: new(file, line)));
+    public RenderShaderParameter<ShaderFloat2> Uniform(string name, Vector2 value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Parameter(name, [value.X, value.Y], () => Graph.Uniform<ShaderFloat2>(name, source: new(file, line)));
+    public RenderShaderParameter<ShaderFloat3> Uniform(string name, Vector3 value, ShaderSemantic semantic = ShaderSemantic.None,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Parameter(name, [value.X, value.Y, value.Z], () => Graph.Uniform<ShaderFloat3>(name, semantic, new(file, line)));
+    public RenderShaderParameter<ShaderFloat4> Uniform(string name, Vector4 value, ShaderSemantic semantic = ShaderSemantic.None,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => Parameter(name, [value.X, value.Y, value.Z, value.W], () => Graph.Uniform<ShaderFloat4>(name, semantic, new(file, line)));
+    private RenderShaderParameter<T> Parameter<T>(string name, float[] value, Func<ShaderExpr<T>> expression) where T : struct
+    {
+        if (Kind == RenderShaderKind.Material && name is "factor" or "metallic" or "roughness")
+            throw new RenderContractException("AUTHORING_MATERIAL_FIXED_PARAMETER");
+        if (value.Any(v => !float.IsFinite(v))) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
+        var result = expression(); uniforms.Add(name, value); return new(owner, name, result);
+    }
+    /// <summary>Fixed surface inputs come from the Scene material; custom Uniforms carry separate owned values.</summary>
+    public ShaderMaterialSurface MaterialSurface()
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var color = Graph.Multiply(Graph.Input<ShaderFloat4>("sampled", ShaderSemantic.LinearColor),
+            Graph.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor));
+        return new(color, Graph.Uniform<ShaderFloat>("metallic"), Graph.Uniform<ShaderFloat>("roughness"),
+            Graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor), Graph.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal));
+    }
+    public ShaderSampled2D Texture(string name, Texture2DAsset asset)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        var resource = Graph.Texture2D(name, asset.ColorSpace == TextureColorSpace.Srgb ? ShaderSemantic.LinearColor : ShaderSemantic.None);
+        samples.Add(name, ColorSampleBinding.Texture(asset)); return resource;
+    }
+    public ShaderSampledCube Cube(string name, TextureCubeAsset asset)
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        ArgumentNullException.ThrowIfNull(asset);
+        var resource = Graph.TextureCube(name); cubes.Add(name, asset); return resource;
+    }
+    public ShaderShadowMap2D Shadow(string name,RenderDirectionalShadow shadow)
+    {
+        ArgumentNullException.ThrowIfNull(shadow);
+        var resource=shadow.IsCascaded?Graph.ShadowCascades2D(name):Graph.ShadowMap2D(name);if(Kind==RenderShaderKind.Material)shadows.Add(name,shadow);else samples.Add(name,ColorSampleBinding.Shadow(shadow));return resource;
+    }
+    public ShaderSampled2D Color(string name, RenderColor color, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
+    {
+        var binding = ColorSampleBinding.Color(color, filter, address);
+        var resource = Graph.ColorBuffer(name, color.ColorSpace); samples.Add(name, binding); return resource;
+    }
+    public ShaderSampled2D Buffer(string name, RenderStorageBuffer buffer, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
+    {
+        var binding = ColorSampleBinding.Buffer(buffer, filter, address);
+        var resource = Graph.StorageBuffer(name); samples.Add(name, binding); return resource;
+    }
+    public ShaderSampled2D Image(string name,RenderImage image,TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp)
+    {var binding=ColorSampleBinding.Image(image,filter,address);var resource=Graph.Texture2D(name,image.Semantic);samples.Add(name,binding);return resource;}
+    public ShaderSampled2D Depth(string name, RenderDepth depth)
+    {
+        var binding = ColorSampleBinding.Depth(depth);
+        var resource = Graph.Depth2D(name); samples.Add(name, binding); return resource;
+    }
+    public ShaderSampled2D Normal(string name, RenderNormal normal)
+    {
+        var binding=ColorSampleBinding.Normal(normal);var resource=Graph.Normal2D(name);samples.Add(name,binding);return resource;
+    }
+    public ShaderSampled2D Roughness(string name, RenderRoughness roughness)
+    {
+        var binding=ColorSampleBinding.Roughness(roughness);var resource=Graph.Roughness2D(name);samples.Add(name,binding);return resource;
+    }
+    public ShaderSampled2D NormalBuffer(string name, RenderNormal normal)
+    {var binding=ColorSampleBinding.NormalBuffer(normal);var resource=Graph.NormalBuffer(name);samples.Add(name,binding);return resource;}
+    public ShaderSampled2D RoughnessBuffer(string name, RenderRoughness roughness)
+    {var binding=ColorSampleBinding.RoughnessBuffer(roughness);var resource=Graph.RoughnessBuffer(name);samples.Add(name,binding);return resource;}
+    public ShaderSampled2D Motion(string name,RenderMotion motion)
+    {
+        if(Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var binding=ColorSampleBinding.Motion(motion);var resource=Graph.Motion2D(name);samples.Add(name,binding);return resource;
+    }
+    public ShaderSampled2D History(string name, RenderHistory history, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
+    {
+        var binding = ColorSampleBinding.History(history, filter, address);
+        var resource = Graph.ColorBuffer(name, history.ColorSpace); samples.Add(name, binding); return resource;
+    }
+    public ShaderSampled2D NumericHistory(string name, RenderHistory history, TextureFilter filter = TextureFilter.Nearest, TextureAddress address = TextureAddress.Clamp)
+    {
+        var binding=ColorSampleBinding.NumericHistory(history,filter,address);
+        var resource=Graph.StorageBuffer(name);samples.Add(name,binding);return resource;
+    }
+    public RenderShaderDefinition Build(string entry, ShaderExpr<ShaderFloat4> output)
+    {
+        if (Kind == RenderShaderKind.Material) throw new RenderContractException("AUTHORING_MATERIAL_SURFACE_REQUIRED");
+        return new(owner, Kind, Graph.Build(entry, output), uniforms, samples);
+    }
+    public RenderShaderDefinition BuildSurface(string entry, ShaderMaterialSurface surface)
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        return new(owner, Kind, Graph.BuildSurface(entry, surface), uniforms, samples,lighting,cubes,shadows);
+    }
+}
+
+/// <summary>Owned shader intent. WithParameter changes values, retaining the identical IR and Cook dependency.</summary>
+public sealed class RenderShaderDefinition
+{
+    private readonly object owner;
+    private readonly Dictionary<string, float[]> uniforms;
+    private readonly Dictionary<string, ColorSampleBinding> samples;
+    private readonly Dictionary<string, TextureCubeAsset> cubes;
+    private readonly Dictionary<string, RenderDirectionalShadow> shadows;
+    public ShaderProgram Program { get; }
+    public RenderShaderKind Kind { get; }
+    public RenderLighting? Lighting {get;}
+    public IReadOnlyDictionary<string, float[]> Uniforms => uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, ColorSampleBinding> Samples => new Dictionary<string, ColorSampleBinding>(samples, StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, TextureCubeAsset> Cubes => new Dictionary<string, TextureCubeAsset>(cubes, StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, RenderDirectionalShadow> Shadows => new Dictionary<string, RenderDirectionalShadow>(shadows, StringComparer.Ordinal);
+    internal RenderShaderDefinition(object owner, RenderShaderKind kind, ShaderProgram program,
+        IReadOnlyDictionary<string, float[]> values, IReadOnlyDictionary<string, ColorSampleBinding> resources,RenderLighting? lighting=null,IReadOnlyDictionary<string, TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string, RenderDirectionalShadow>? shadows=null)
+    {
+        this.owner = owner; Kind = kind; Program = program;Lighting=lighting;
+        if(lighting is not null&&kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");
+        uniforms = values.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
+        samples = new(resources, StringComparer.Ordinal);
+        this.cubes = cubes is null ? new(StringComparer.Ordinal) : new(cubes, StringComparer.Ordinal);
+        this.shadows=shadows is null?new(StringComparer.Ordinal):new(shadows,StringComparer.Ordinal);
+        if (this.cubes.Count > 0 && kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        if(this.shadows.Count>0&&kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");
+        switch (kind)
+        {
+            case RenderShaderKind.Color: ColorShaderAuthoring.Validate(program); break;
+            case RenderShaderKind.Compute: ComputeShaderAuthoring.Validate(program); break;
+            case RenderShaderKind.Material: MaterialShaderAuthoring.Validate(program, MaterialShaderAuthoring.Vertex()); break;
+            case RenderShaderKind.Post: PostShaderAuthoring.Validate(program); break;
+            default: throw new RenderContractException("AUTHORING_SHADER_KIND");
+        }
+        if (kind == RenderShaderKind.Material) _ = MaterialBinding("validation");
+        else _ = ColorPipelineBuilder.ValidateUniforms(program, uniforms);
+        var sampledResources = kind == RenderShaderKind.Material ? MaterialShaderAuthoring.TextureResources(program) : program.Resources;
+        if (samples.Count + this.cubes.Count != sampledResources.Length) throw new RenderContractException("COLOR_SAMPLE_BINDINGS");
+        foreach (var resource in sampledResources)
+            if (resource.Kind == "textureCube")
+            {
+                if (!this.cubes.ContainsKey(resource.Name) || resource.Semantic != ShaderSemantic.LinearColor) throw new RenderContractException("MATERIAL_CUBE_BINDING");
+            }
+            else if (!samples.TryGetValue(resource.Name, out var binding) || binding.Kind != resource.Kind || binding.Semantic != resource.Semantic)
+                throw new RenderContractException("COLOR_SAMPLE_KIND");
+    }
+    public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat> parameter, float value) => Change(parameter, [value]);
+    public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat2> parameter, Vector2 value) => Change(parameter, [value.X, value.Y]);
+    public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat3> parameter, Vector3 value) => Change(parameter, [value.X, value.Y, value.Z]);
+    public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat4> parameter, Vector4 value) => Change(parameter, [value.X, value.Y, value.Z, value.W]);
+    public RenderShaderDefinition WithLighting(RenderLighting lighting)
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        ArgumentNullException.ThrowIfNull(lighting);
+        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows);
+    }
+    private RenderShaderDefinition Change<T>(RenderShaderParameter<T> parameter, float[] values) where T : struct
+    {
+        if (parameter is null || !ReferenceEquals(owner, parameter.Owner)) throw new RenderContractException("AUTHORING_PARAMETER_OWNER");
+        var node = Program.Nodes.SingleOrDefault(n => n.Id == parameter.Expression.NodeId);
+        if (node is null || node.Name != parameter.Name || !uniforms.TryGetValue(parameter.Name, out var current) || values.Length != current.Length)
+            throw new RenderContractException("AUTHORING_PARAMETER_BINDING");
+        if (values.Any(v => !float.IsFinite(v))) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
+        var next = uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal); next[parameter.Name] = values;
+        return new(owner, Kind, Program, next, samples,Lighting,cubes,shadows);
+    }
+    public MaterialProgramBinding MaterialBinding(string programId)
+    {
+        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var textures = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
+        foreach (var pair in samples)
+        {
+            if (pair.Value.Asset is not { } texture) throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
+            textures.Add(pair.Key, texture);
+        }
+        var binding = new MaterialProgramBinding(programId, uniforms, textures,Lighting,cubes,shadows);
+        MaterialShaderAuthoring.ValidateBinding(Program, binding); return binding;
+    }
+}

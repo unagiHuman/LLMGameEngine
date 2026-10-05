@@ -1,0 +1,66 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Development;
+
+namespace Engine.DebugConsole;
+
+internal sealed record PhysicsConsoleCheck(string Name,bool Passed);
+internal sealed record PhysicsConsoleReport(string Status,int ProcessId,string Runtime,int Controls,PhysicsConsoleCheck[] Checks,string? Failure);
+internal sealed record PhysicsConsoleReady(int SchemaVersion,string Status,int ProcessId,int RunnerProcessId,string Runtime,string Output,long WindowHandle);
+[JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true)]
+[JsonSerializable(typeof(PhysicsConsoleReport))]
+[JsonSerializable(typeof(PhysicsConsoleReady))]
+internal partial class PhysicsConsoleJson:JsonSerializerContext;
+internal static partial class PhysicsDevelopmentProgram
+{
+    internal static int Run(string[] args)
+    {
+        string? root=null,project=null,output=null,shaders=null,program=null,snapshot=null,ready=null,legacySnapshot=null,gameProfile=null,measureLoad=null;string runtime="CoreCLR",profile="walk";bool verify=false;int loadIterations=3;
+        for(int i=0;i<args.Length;i++)switch(args[i]){case "--physics-development":break;case "--root":root=args[++i];break;case "--project":project=args[++i];break;case "--profile":profile=args[++i];break;case "--game-profile":gameProfile=args[++i];break;case "--output":output=args[++i];break;case "--shaders":shaders=args[++i];break;case "--program":program=args[++i];break;case "--snapshot":snapshot=args[++i];break;case "--ready-file":ready=args[++i];break;case "--legacy-snapshot":legacySnapshot=args[++i];break;case "--runtime":runtime=args[++i];break;case "--verify":verify=true;break;case "--measure-controller-load":measureLoad=args[++i];break;case "--measure-controller-load-iterations":loadIterations=int.Parse(args[++i],System.Globalization.CultureInfo.InvariantCulture);break;default:throw new ArgumentException("Unknown Physics Console option.");}
+        if(root is null||project is null||output is null||Directory.Exists(output)||runtime is not("CoreCLR" or "NativeAOT")||profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Physics Console requires --root --project --output <new>.");
+        if(legacySnapshot is not null&&(!verify||profile!="mutable"))throw new ArgumentException("--legacy-snapshot requires mutable Console verification.");
+        if(measureLoad is not null&&(verify||profile!="controller"||snapshot is not null||loadIterations is <1 or >10)||measureLoad is null&&loadIterations!=3)throw new ArgumentException("--measure-controller-load requires controller without verify/startup snapshot; iterations 1..10.");
+        if(gameProfile is not null&&(profile!="mutable"||gameProfile is not("bodies" or "joints" or "authoring")))throw new ArgumentException("--game-profile requires mutable bodies|joints|authoring.");
+        Directory.CreateDirectory(output);var checks=new List<PhysicsConsoleCheck>();string? failure=null;int controls=0;
+        void Check(string name,bool passed){checks.Add(new(name,passed));if(!passed)throw new DevelopmentException(name);}
+        try
+        {
+            using var controller=new PhysicsDevelopmentController(root,project,runtime,output,shaders,program,snapshot,gameProfile,profile=="controller");
+            if(profile=="controller" ? controller.Client.Reply.Profile!="physics-mutable-controller-v1" : profile=="mutable" ? controller.Client.Reply.Profile is not("physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3") : controller.Client.Reply.Profile!="physics-walk-ecs-v1")throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE");
+            File.WriteAllText(Path.Combine(output,"phase.txt"),"controller-ready");
+            using var window=new PhysicsDevelopmentWindow(controller,output);
+            File.WriteAllText(Path.Combine(output,"phase.txt"),"window-ready");
+            if(ready is not null){File.WriteAllText(ready+".pending",JsonSerializer.Serialize(new PhysicsConsoleReady(1,"started",Environment.ProcessId,controller.Client.Process.Id,runtime,output,(long)window.Handle),PhysicsConsoleJson.Default.PhysicsConsoleReady));File.Move(ready+".pending",ready,true);}
+            if(measureLoad is not null)MeasureControllerLoad(controller,window,output,measureLoad,loadIterations,Check);
+            else if(verify){if(profile=="controller")ControllerSmoke(controller,window,output,Check);else if(controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3")AuthoringSmoke(controller,window,output,Check,legacySnapshot);else if(profile=="mutable")MutableSmoke(controller,window,output,Check,legacySnapshot);else Smoke(controller,window,output,Check);}else window.Run();
+            File.WriteAllText(Path.Combine(output,"phase.txt"),"window-complete");controls=window.Actions;controller.Close();File.WriteAllText(Path.Combine(output,"phase.txt"),"controller-complete");
+        }
+        catch(Exception e){failure=e.ToString();Console.Error.WriteLine(failure);}
+        File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(new PhysicsConsoleReport(failure is null?"passed":"failed",Environment.ProcessId,runtime,controls,checks.ToArray(),failure),PhysicsConsoleJson.Default.PhysicsConsoleReport));return failure is null?0:1;
+    }
+    private static void Smoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)
+    {
+        var first=c.Client.Current.State.ToArray();check("ready-six-entity-inspector",c.Client.Reply.Entities.Length==6);w.Click(3);w.Click(4);w.Click(17);w.NextSpawn("53000000-0000-4000-8000-000000000003");w.Click(13);w.Click(5);var pending=c.Client.Current.State.ToArray();check("pending-full-checkpoint-changed",!pending.AsSpan().SequenceEqual(first));
+        w.Click(1);check("flush-spawn-and-score",c.Client.Reply.Entities.Length==7&&c.Client.Reply.Tick==1);w.Click(6);check("load-pending-exact",c.Client.Current.State.AsSpan().SequenceEqual(pending));w.Click(1);w.Click(7);check("replay-current-branch-exact",c.Client.Reply.Tick==1);
+        string id="53000000-0000-4000-8000-000000000001";c.Client.Send("spawn",[id,"test"]);c.Client.Send("step");w.SelectField(id,"WalkLabel.name","updated");w.Click(12);w.SelectField(id,"WalkLabel.enabled","false");w.Click(12);w.Click(17);w.Click(1);check("two-pending-field-edits-both-applied",c.Client.Reply.Entities.Single(e=>e.Id==id).Fields.Single(f=>f.Name=="WalkLabel.name").Value=="updated"&&c.Client.Reply.Entities.Single(e=>e.Id==id).Fields.Single(f=>f.Name=="WalkLabel.enabled").Value=="false");
+        w.SelectField(id,"WalkLabel.name","updated");w.Click(16);w.Click(1);check("remove-component-control",c.Client.Reply.Entities.Single(e=>e.Id==id).Fields.All(f=>f.Name!="WalkLabel.name"));w.Click(15);w.Click(1);check("add-component-control",c.Client.Reply.Entities.Single(e=>e.Id==id).Fields.Any(f=>f.Name=="WalkLabel.name"));w.SelectField(id,"WalkLabel.name","pickup");w.Click(14);w.Click(1);check("destroy-nonphysics-control",c.Client.Reply.Entities.All(e=>e.Id!=id));
+        var before=c.Client.Current.State.ToArray();var rejection=c.Client.Send("destroy",[c.Client.Reply.Entities.First(e=>e.Fields.Any(f=>!f.Writable)).Id]);check("pinned-physics-rejection-retains-full-state",rejection.Status=="rejected"&&before.AsSpan().SequenceEqual(c.Client.Current.State));
+        w.Click(19);w.Click(4);c.Client.Send("spawn",["53000000-0000-4000-8000-000000000002","pending-restart"]);w.Click(9);check("separate-pid-pending-restart",c.Client.Reply.Status=="ready");
+        string source=DevelopmentOwner.SourceOf(c.Client.Current.State);string changed=source.Replace("stateRaw + deltaRaw","stateRaw + deltaRaw * 2",StringComparison.Ordinal);int pid=c.Client.Process.Id;string mvid=c.Client.Reply.ModuleVersionId;long oldScore=Score(c.Client.Reply);var oldGame=PhysicsDevelopmentController.GameBytes(c.Client.Current.State);
+        // Build pauses before switching. Give Method the same recorded pause/code-change inputs.
+        w.SetSource(changed);if(c.Client.Reply.MethodSupported){c.Client.Send("pause");w.Click(11);}else w.Click(18);
+        check("reload-game-state-preserved",oldGame.AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State)));
+        check("reload-process-semantics",c.Client.Reply.MethodSupported?c.Client.Process.Id==pid&&c.Client.Reply.ModuleVersionId==mvid:c.Client.Process.Id!=pid);
+        w.Click(1);check("actual-new-code-score",Score(c.Client.Reply)==oldScore+2);w.Click(7);check("new-branch-replay",Score(c.Client.Reply)==oldScore+2);
+        var accepted=c.Client.Current.State.ToArray();int acceptedPid=c.Client.Process.Id;var invalid=c.Client.Send("method",source:"invalid C#");check("method-compile-or-runtime-rejection-keeps-state",invalid.Status=="rejected"&&accepted.AsSpan().SequenceEqual(c.Client.Current.State));
+        byte[] corrupt=accepted.ToArray();corrupt[^1]^=1;var restore=c.Client.Send("restore",state:corrupt);check("restore-failure-retains-complete-state",restore.Status=="rejected"&&accepted.AsSpan().SequenceEqual(c.Client.Current.State));
+        try{c.Reload("invalid C#");check("invalid-build-must-reject",false);}catch(DevelopmentException){check("failed-build-retains-paused-runner",c.Client.Process.Id==acceptedPid&&!c.Client.Process.HasExited&&PhysicsDevelopmentController.GameBytes(accepted).AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State)));}
+        c.Client.Send("step");check("accepted-code-continues-after-failure",Score(c.Client.Reply)==oldScore+4);
+        var retryGame=PhysicsDevelopmentController.GameBytes(c.Client.Current.State).ToArray();var retryImage=c.Client.Current.Image.ToArray();long retryEpoch=c.Client.Reply.SimEpoch;int retryPid=c.Client.Process.Id;
+        w.SetSource(changed);w.Click(18);
+        check("corrected-build-retry-adopts-fresh-runner",c.Client.Process.Id!=retryPid&&c.Client.Reply.SimEpoch==retryEpoch+1&&DevelopmentOwner.SourceOf(c.Client.Current.State)==changed);
+        check("corrected-build-retry-retains-game-and-image",retryGame.AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State))&&retryImage.AsSpan().SequenceEqual(c.Client.Current.Image));
+        w.Click(1);check("corrected-build-retry-executes-accepted-code",Score(c.Client.Reply)==oldScore+6);w.Click(5);if(c.Client.Current.Image.Length>0)PngCapture.Write(Path.Combine(output,"console-game.png"),c.Client.Current.Image,256,256);
+    }
+    private static long Score(DevelopmentReply reply)=>long.Parse(reply.Entities.SelectMany(e=>e.Fields).First(f=>f.Name is "WalkScore.value" or "MutableScore.value" or "ControllerScore.value").Value,System.Globalization.CultureInfo.InvariantCulture);
+}

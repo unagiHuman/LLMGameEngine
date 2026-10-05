@@ -39,6 +39,7 @@ public static class DevelopmentFormat
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(DevRequest))]
+[JsonSerializable(typeof(DevGpuReply))]
 [JsonSerializable(typeof(DevReply))]
 [JsonSerializable(typeof(DevRuntimeState))]
 [JsonSerializable(typeof(DevSnapshot))]

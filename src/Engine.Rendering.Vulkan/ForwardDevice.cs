@@ -30,6 +30,7 @@ public sealed unsafe partial class ForwardRenderer
         PhysicalDeviceProperties selectedProperties = default;
         Format selectedDepth = default;
         uint selectedFamily = 0;
+        QueueFlags selectedQueueFlags = 0;
         int selectedRank = -1;
         foreach (PhysicalDevice candidate in devices)
         {
@@ -41,6 +42,14 @@ public sealed unsafe partial class ForwardRenderer
             if(_pipelineSettings is not null){_vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var hdr);if((hdr.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit))!=(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit)||properties.Limits.MaxStorageBufferRange<64*1024*1024||properties.Limits.MaxComputeWorkGroupInvocations<64)continue;}
             _vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32Uint,out var idProperties);
             if((idProperties.OptimalTilingFeatures&requiredFormat)!=requiredFormat||properties.Limits.MaxColorAttachments<2)continue;
+            if(_usesMotion&&(idProperties.OptimalTilingFeatures&FormatFeatureFlags.SampledImageBit)==0)continue;
+            if(_usesSurfaceData)
+            {
+                _vk.GetPhysicalDeviceFeatures(candidate,out var surfaceFeatures);
+                _vk.GetPhysicalDeviceFormatProperties(candidate,Format.R32G32B32A32Sfloat,out var surfaceFormat);
+                var surfaceRequired=FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit;
+                if(properties.Limits.MaxColorAttachments<3||!surfaceFeatures.IndependentBlend||(surfaceFormat.OptimalTilingFeatures&surfaceRequired)!=surfaceRequired)continue;
+            }
             if (properties.Limits.MaxPushConstantsSize < 80) continue;
             Format candidateDepth = default;
             foreach (Format depth in new[] { Format.D32Sfloat, Format.D16Unorm })
@@ -62,12 +71,12 @@ public sealed unsafe partial class ForwardRenderer
                 int rank = properties.DeviceType == PhysicalDeviceType.DiscreteGpu ? 2 : 1;
                 if (rank > selectedRank)
                 {
-                    _physical = candidate; selectedProperties = properties; selectedFamily = family; selectedRank = rank; selectedDepth = candidateDepth;_timestampBits=families[family].TimestampValidBits;_timestampPeriod=properties.Limits.TimestampPeriod;
+                    _physical = candidate; selectedProperties = properties; selectedFamily = family; selectedQueueFlags = families[family].QueueFlags; selectedRank = rank; selectedDepth = candidateDepth;_timestampBits=families[family].TimestampValidBits;_timestampPeriod=properties.Limits.TimestampPeriod;
                 }
                 break;
             }
         }
-        if (selectedRank < 0) throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");
+        if (selectedRank < 0){if(_usesMotion)throw new RenderContractException("MOTION_DEVICE_UNSUPPORTED: current R32_UINT ObjectId sampled/color/transfer and Depth sampling are required.");if(_usesSurfaceData)throw new RenderContractException("SURFACE_DATA_DEVICE_UNSUPPORTED: Vulkan hardware graphics/compute, 3 color attachments, RGBA32F sampled/color/transfer and independentBlend are required.");throw new NotSupportedException("No hardware Vulkan 1.1 graphics device with RGBA8, depth attachment and 80-byte push constants found.");}
         _depthFormat = selectedDepth;
         float priority = 1;
         var queueCreate = new DeviceQueueCreateInfo
@@ -75,11 +84,14 @@ public sealed unsafe partial class ForwardRenderer
             SType = StructureType.DeviceQueueCreateInfo, QueueFamilyIndex = selectedFamily,
             QueueCount = 1, PQueuePriorities = &priority
         };
+        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_usesSurfaceData};
         var deviceCreate = new DeviceCreateInfo
         {
-            SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate
+            SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures
         };
-        Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");
+        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
+        byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension){byte** names=stackalloc byte*[2]{memoryName,semaphoreName};if(_gpuSharingSupported){deviceCreate.EnabledExtensionCount=2;deviceCreate.PpEnabledExtensionNames=names;}Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
         Created();
         _vk.GetDeviceQueue(_device, selectedFamily, 0, out _queue);
         string deviceName;
@@ -90,8 +102,34 @@ public sealed unsafe partial class ForwardRenderer
         _subPixelPrecisionBits = selectedProperties.Limits.SubPixelPrecisionBits;
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
-            VersionText(loaderVersion), selectedFamily, "1.1.0", [], "not-enabled-unverified",
+            VersionText(loaderVersion), selectedFamily, "1.1.0", _gpuSharingSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]:[], "not-enabled-unverified",
             _context.LibraryPath, _context.LibrarySha256);
+        _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R32G32B32A32Sfloat, out var hdrCapabilities);
+        _vk.GetPhysicalDeviceFormatProperties(_physical, selectedDepth, out var depthCapabilities);
+        _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Unorm, out var outputCapabilities);
+        var hdrRequired = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.SampledImageBit;
+        var depthCapabilityRequired = FormatFeatureFlags.DepthStencilAttachmentBit | FormatFeatureFlags.SampledImageBit;
+        var outputRequired = FormatFeatureFlags.TransferSrcBit | FormatFeatureFlags.TransferDstBit;
+        _vk.GetPhysicalDeviceFeatures(_physical,out var physicalFeatures);
+        var surfaceCapabilityRequired=hdrRequired|FormatFeatureFlags.TransferSrcBit;
+        bool surfaceSupported=physicalFeatures.IndependentBlend&&(hdrCapabilities.OptimalTilingFeatures&surfaceCapabilityRequired)==surfaceCapabilityRequired;
+        _vk.GetPhysicalDeviceFormatProperties(_physical,Format.R32Uint,out var motionFormat);bool motionSupported=(motionFormat.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit))==(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit);
+        bool externalSharing = false;
+        if (_gpuSharingSupported && OperatingSystem.IsWindows())
+        {
+            // Read-only physical-device queries. Extensions alone do not prove export/import compatibility.
+            try { SharedGpuNative.ValidateCapabilities(_vk, _physical, 1920, 1080); externalSharing = true; }
+            catch (NotSupportedException) { }
+        }
+        Capabilities = new(deviceName, VersionText(selectedProperties.ApiVersion),
+            (selectedQueueFlags & QueueFlags.GraphicsBit) != 0, (selectedQueueFlags & QueueFlags.ComputeBit) != 0,
+            (hdrCapabilities.OptimalTilingFeatures & hdrRequired) == hdrRequired,
+            (depthCapabilities.OptimalTilingFeatures & depthCapabilityRequired) == depthCapabilityRequired,
+            (outputCapabilities.OptimalTilingFeatures & outputRequired) == outputRequired,
+            selectedProperties.Limits.MaxColorAttachments, selectedProperties.Limits.MaxStorageBufferRange,
+            selectedProperties.Limits.MaxComputeWorkGroupInvocations, selectedProperties.Limits.MaxPushConstantsSize,
+            selectedDepth == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", externalSharing,
+            isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget, surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported);
     }
 
 }

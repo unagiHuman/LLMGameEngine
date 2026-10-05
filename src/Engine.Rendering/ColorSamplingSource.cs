@@ -1,0 +1,79 @@
+using System.Text;
+
+namespace Engine.Rendering;
+
+public static partial class ColorShaderAuthoring
+{
+    internal static bool LegacyScalarBufferSampling=>Environment.GetEnvironmentVariable("ENGINE_SHADER_LEGACY_SCALAR_BUFFER_SAMPLING")=="1";
+    internal static string SamplingSource(ShaderProgram program,int uniformFloats,bool forceGuard=false,bool scalarBuffers=false,bool packedBuffers=false)
+    {
+        if(program.Resources.Length==0&&!forceGuard)return "";
+        var text=new StringBuilder();
+        // Both forms read the same tightly packed float4 pixels. The old scalar form is
+        // retained only for source-generation/GPU comparisons; owned packages keep their
+        // cooked bytes and are unaffected by this switch. Wrapped-source hashing separates
+        // the two products in the development Cook cache.
+        text.AppendLine("static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
+        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
+        for(int components=1;components<=4;components++)
+        {
+            string type=components==1?"float":"float"+components;
+            string zero=components==1?"((asuint(b)&0x7fffffffu)==0)":"any((asuint(b)&0x7fffffffu)==0)";
+            text.AppendLine(forceGuard
+                ?$"{type} _engineSampleDivide({type} a,{type} b){{if(!_engineSampleFinite(a)||!_engineSampleFinite(b)||{zero}){{_engineSampleInvalid=true;return {type}(0);}}{type} q=a/b;if(!_engineSampleFinite(q)){{_engineSampleInvalid=true;return {type}(0);}}return q;}}"
+                :$"{type} _engineSampleDivide({type} a,{type} b){{if(!_engineSampleFinite(a)||!_engineSampleFinite(b)||{zero}){{_engineSampleInvalid=true;return {type}(0);}}return a/b;}}");
+            if(forceGuard)text.AppendLine($"{type} _engineComputeCheck({type} v){{if(!_engineSampleFinite(v)){{_engineSampleInvalid=true;return {type}(0);}}return v;}}");
+            if(forceGuard)text.AppendLine($"{type} _engineComputeExp({type} v){{if(!_engineSampleFinite(v)||{(components==1?"v>88.722839f":"any(v>88.722839f)")}){{_engineSampleInvalid=true;return {type}(0);}}return exp(v);}}");
+        }
+        // UV is normalized before this call, so bilinear taps lie in [-1,size].
+        // Explicit wrapping avoids signed remainder lowering at the negative edge.
+        text.AppendLine("int _engineSampleIndex(int i,int size,bool repeat){return repeat?(i<0?i+size:(i>=size?i-size:i)):clamp(i,0,size-1);}");
+        if(RenderMotionSampling.RequiresMotion(program))text.Append(MotionSource(5+program.Resources.Length));
+        
+        int slot=0;
+        foreach(var resource in program.Resources)
+        {
+            string n=slot.ToString(System.Globalization.CultureInfo.InvariantCulture),v="sampleResource"+n;
+            bool buffer=resource.Kind is "colorBuffer" or "storageBuffer";
+            bool packed=packedBuffers&&resource.Kind=="storageBuffer";
+            string type=RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind=="depth2D"||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
+            text.AppendLine($"[[vk::binding({5+slot},0)]] {type} {v};");
+            int m=uniformFloats+slot*16;
+            // The buffer descriptor starts at byte zero; each producer pixel is four
+            // consecutive float32 values. A 16-byte element replaces four scalar loads
+            // without changing channel order, interpolation, addressing or finite guards.
+            string Read(string x,string y,string level)=>buffer
+                ?(packed?$"_enginePackedRead{n}({y}*width+{x})":scalarBuffers?$"float4({v}[({y}*width+{x})*4],{v}[({y}*width+{x})*4+1],{v}[({y}*width+{x})*4+2],{v}[({y}*width+{x})*4+3])":$"{v}[{y}*width+{x}]")
+                :$"{v}.Load(int3({x},{y},{level}))";
+            if(RenderShadowSampling.IsShadow(resource.Kind)){slot++;continue;}
+            if(packed)text.AppendLine($"float4 _enginePackedRead{n}(int pixel){{int channels=int(uniformValues[{m+5}]);if(channels==0)channels=4;if(channels!=1&&channels!=2&&channels!=4){{_engineSampleInvalid=true;return float4(0);}}int index=pixel*channels;float4 value=float4({v}[index],0,0,0);if(channels>1)value.y={v}[index+1];if(channels>2)value.z={v}[index+2];if(channels>3)value.w={v}[index+3];return value;}}");
+            if(resource.Kind==RenderMotionSampling.Kind)
+            {
+                text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return float4(0);}}if(any(uv<0)||any(uv>1))return float4(0);int2 extent=int2(_engineMotionValues[40],_engineMotionValues[41]);int2 xy=min(int2(uv*float2(extent)),extent-1);float2 center=(float2(xy)+.5)/float2(extent);return _engineMotionReproject({v}.Load(int3(xy,0)),center,depthValues.Load(int3(xy,0)));}}");
+                if(program.NodeData.ToArray().Any(node=>node.Operation==ShaderOperation.SampleSurfaceIdentity&&node.Name==resource.Name))
+                    text.AppendLine($"float4 _engineSurfaceIdentity_{resource.Name}(float2 uv){{if(!_engineSampleFinite(uv)){{_engineSampleInvalid=true;return float4(0);}}if(any(uv<0)||any(uv>1))return float4(0);int2 extent=int2(_engineMotionValues[40],_engineMotionValues[41]);int2 xy=min(int2(uv*float2(extent)),extent-1);float depth=depthValues.Load(int3(xy,0));uint id={v}.Load(int3(xy,0));if(id==0||!_engineSampleFinite(depth)||depth<0||depth>=1)return float4(0);return float4(float(id&0xffffu),float(id>>16),0,1);}}");
+            }
+            else if(RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
+            {
+                string resultType=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
+                string channel=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":"w";
+                string sample=RenderSurfaceSampling.IsBufferResource(resource.Kind)?$"{v}[xy.y*width+xy.x]":$"{v}.Load(int3(xy,0))";
+                text.AppendLine($"{resultType} _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return {resultType}(0);}} int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]); int2 xy=min(int2(saturate(uv)*float2(width,height)),int2(width-1,height-1));return {sample}.{channel};}}");
+            }
+            else if(resource.Kind=="depth2D")
+            {
+                text.AppendLine($"float _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return 0;}} int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]); int2 xy=min(int2(saturate(uv)*float2(width,height)),int2(width-1,height-1));return {v}.Load(int3(xy,0));}}");
+            }
+            else
+            {
+                text.AppendLine($"float4 _engineSampleLevel{n}(float2 uv,int level){{ int width=max(1,int(uniformValues[{m}])>>level),height=max(1,int(uniformValues[{m+1}])>>level); bool repeat=uniformValues[{m+4}]!=0; uv=repeat?frac(uv):saturate(uv);float2 xy=uv*float2(width,height);");
+                text.AppendLine($"if(uniformValues[{m+3}]==0){{int x=_engineSampleIndex(int(floor(xy.x)),width,repeat),y=_engineSampleIndex(int(floor(xy.y)),height,repeat);return {Read("x","y","level")};}}");
+                text.AppendLine("xy-=.5;int2 origin=int2(floor(xy));float2 weight=frac(xy);int x0=_engineSampleIndex(origin.x,width,repeat),x1=_engineSampleIndex(origin.x+1,width,repeat),y0=_engineSampleIndex(origin.y,height,repeat),y1=_engineSampleIndex(origin.y+1,height,repeat);");
+                text.AppendLine($"return lerp(lerp({Read("x0","y0","level")},{Read("x1","y0","level")},weight.x),lerp({Read("x0","y1","level")},{Read("x1","y1","level")},weight.x),weight.y);}}");
+                text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)){{_engineSampleInvalid=true;return float4(0);}}lod=clamp(lod,0,uniformValues[{m+2}]-1);if(uniformValues[{m+3}]==0)return _engineSampleLevel{n}(uv,int(floor(lod+.5))); int lo=int(floor(lod)),hi=min(lo+1,int(uniformValues[{m+2}])-1);return lerp(_engineSampleLevel{n}(uv,lo),_engineSampleLevel{n}(uv,hi),lod-lo);}}");
+            }
+            slot++;
+        }
+        text.Append(MaterialShaderAuthoring.GenericShadowHelpers(program,uniformFloats+program.Resources.Length*16+RenderViewInputs.RequiredUniformFloatCount(program)));return text.ToString();
+    }
+}

@@ -1,0 +1,98 @@
+using System.Numerics;
+using System.Text.Json;
+
+namespace Engine.Rendering;
+
+/// <summary>One independent directional depth map and its half-open Camera ViewDepth interval. The final far endpoint is included.</summary>
+public sealed record RenderShadowCascade(string Id,Matrix4x4 ViewProjection,int Size,float NearDepth,float FarDepth,float DepthBias=.001f,int PcfRadius=1);
+
+public sealed partial class RenderDirectionalShadow
+{
+    public const int MaximumCascades=4,CascadeParameterBytes=384;
+    private readonly RenderShadowCascade[] cascades;
+    public bool IsCascaded {get;}
+    public int CascadeCount=>cascades.Length;
+    public RenderShadowCascade[] Cascades=>cascades.ToArray();
+    /// <summary>Rigid row-vector view used only for selection; ViewDepth is minus its view Z.</summary>
+    public Matrix4x4 SelectionView {get;}
+    public Vector4 ViewDepthPlane {get;}
+    /// <summary>Total transition width is fraction times the shorter adjacent interval; both maps must cover that band.</summary>
+    public float BlendFraction {get;}
+    public long LogicalDepthBytes=>cascades.Sum(c=>(long)c.Size*c.Size*4);
+    public int SamplingMapCount=>IsCascaded?MaximumCascades:1;
+    public int MetadataBytes=>IsCascaded?CascadeParameterBytes:ParameterBytes;
+    public RenderDirectionalShadow(string id,string sceneId,RenderLight light,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> cascades,float blendFraction=.1f)
+        :this(id,sceneId,Light(light).Id,light.DirectionToLight,selectionView,cascades,blendFraction){}
+    public RenderDirectionalShadow(string id,string sceneId,RenderLight light,ForwardCamera camera,IReadOnlyList<RenderShadowCascade> cascades,float blendFraction=.1f)
+        :this(id,sceneId,light,SelectionViewFor(camera),cascades,blendFraction){}
+    public static Matrix4x4 SelectionViewFor(ForwardCamera camera)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        if(!RenderMath.Finite(camera.Eye)||!RenderMath.Finite(camera.ViewDirection)||camera.ViewDirection.LengthSquared()<1e-8f)throw new RenderContractException("RENDER_SHADOW_CASCADE_VIEW");
+        var forward=-Vector3.Normalize(camera.ViewDirection);var up=MathF.Abs(forward.Y)<.95f?Vector3.UnitY:Vector3.UnitX;
+        return Matrix4x4.CreateLookAt(camera.Eye,camera.Eye+forward,up);
+    }
+    private RenderDirectionalShadow(string id,string sceneId,string lightId,Vector3 direction,Matrix4x4 selectionView,IReadOnlyList<RenderShadowCascade> maps,float blendFraction)
+        :this(id,sceneId,lightId,direction,First(maps).ViewProjection,First(maps).Size,First(maps).DepthBias,First(maps).PcfRadius)
+    {
+        ValidateSelectionView(selectionView);
+        if(!float.IsFinite(blendFraction)||blendFraction is <0 or >.5f)throw new RenderContractException("RENDER_SHADOW_CASCADE_BLEND");
+        var copy=maps.ToArray();
+        if(copy.Select(c=>c.Id).Distinct(StringComparer.Ordinal).Count()!=copy.Length)throw new RenderContractException("RENDER_SHADOW_CASCADE_ID");
+        for(int i=0;i<copy.Length;i++)
+        {
+            var map=copy[i];
+            _=new RenderDirectionalShadow(map.Id,sceneId,lightId,direction,map.ViewProjection,map.Size,map.DepthBias,map.PcfRadius);
+            if(!float.IsFinite(map.NearDepth)||!float.IsFinite(map.FarDepth)||map.NearDepth<0||map.FarDepth<=map.NearDepth||i>0&&map.NearDepth!=copy[i-1].FarDepth)throw new RenderContractException("RENDER_SHADOW_CASCADE_SPLITS");
+        }
+        this.cascades=copy;IsCascaded=true;SelectionView=selectionView;ViewDepthPlane=new(-selectionView.M13,-selectionView.M23,-selectionView.M33,-selectionView.M43);BlendFraction=blendFraction;
+        ContentSha256=ShaderTypes.Hash("render-directional-shadow-cascades-v1\n"+ToJson());
+    }
+    private static RenderShadowCascade First(IReadOnlyList<RenderShadowCascade>? maps)
+    {
+        if(maps is null||maps.Count is <1 or >MaximumCascades||maps.Any(c=>c is null))throw new RenderContractException("RENDER_SHADOW_CASCADE_CAPACITY");
+        return maps[0];
+    }
+    private static void ValidateSelectionView(Matrix4x4 view)
+    {
+        if(!RenderMath.Finite(view)||view.M14!=0||view.M24!=0||view.M34!=0||view.M44!=1||!Matrix4x4.Invert(view,out _))throw new RenderContractException("RENDER_SHADOW_CASCADE_VIEW");
+        Vector3 x=new(view.M11,view.M21,view.M31),y=new(view.M12,view.M22,view.M32),z=new(view.M13,view.M23,view.M33);
+        if(MathF.Abs(x.LengthSquared()-1)>1e-5f||MathF.Abs(y.LengthSquared()-1)>1e-5f||MathF.Abs(z.LengthSquared()-1)>1e-5f||MathF.Abs(Vector3.Dot(x,y))>1e-5f||MathF.Abs(Vector3.Dot(x,z))>1e-5f||MathF.Abs(Vector3.Dot(y,z))>1e-5f||Vector3.Dot(Vector3.Cross(x,y),z)<1-1e-5f)throw new RenderContractException("RENDER_SHADOW_CASCADE_VIEW");
+    }
+    public float BlendWidth(int boundary)
+    {
+        if(!IsCascaded||boundary<0||boundary>=cascades.Length-1)throw new RenderContractException("RENDER_SHADOW_CASCADE_BOUNDARY");
+        return BlendFraction*MathF.Min(cascades[boundary].FarDepth-cascades[boundary].NearDepth,cascades[boundary+1].FarDepth-cascades[boundary+1].NearDepth);
+    }
+    /// <summary>Selection is a captured Camera contract. Moving the eye or view direction requires explicit re-fit and a value update or candidate replacement.</summary>
+    public bool MatchesSelectionView(ForwardCamera camera,float tolerance=1e-5f)
+    {
+        ArgumentNullException.ThrowIfNull(camera);if(!IsCascaded)return true;
+        if(!float.IsFinite(tolerance)||tolerance<0||!RenderMath.Finite(camera.Eye)||!RenderMath.Finite(camera.ViewDirection)||camera.ViewDirection.LengthSquared()<1e-8f)return false;
+        var forward=-Vector3.Normalize(camera.ViewDirection);var expected=new Vector4(forward,-Vector3.Dot(camera.Eye,forward));
+        if(!Matrix4x4.Invert(SelectionView,out var inverse))return false;
+        var capturedEye=new Vector3(inverse.M41,inverse.M42,inverse.M43);
+        return Vector3.DistanceSquared(camera.Eye,capturedEye)<=tolerance*tolerance&&Vector4.DistanceSquared(expected,ViewDepthPlane)<=tolerance*tolerance;
+    }
+    private static void Matrix(Utf8JsonWriter writer,string name,Matrix4x4 m)
+    {writer.WriteStartArray(name);foreach(float v in new[]{m.M11,m.M12,m.M13,m.M14,m.M21,m.M22,m.M23,m.M24,m.M31,m.M32,m.M33,m.M34,m.M41,m.M42,m.M43,m.M44})writer.WriteNumberValue(v);writer.WriteEndArray();}
+    private void WriteCascadesTo(Utf8JsonWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);writer.WriteStartObject();writer.WriteNumber("schemaVersion",2);writer.WriteString("id",Id);writer.WriteString("sceneId",SceneId);writer.WriteString("lightId",LightId);
+        writer.WriteStartArray("directionToLight");writer.WriteNumberValue(DirectionToLight.X);writer.WriteNumberValue(DirectionToLight.Y);writer.WriteNumberValue(DirectionToLight.Z);writer.WriteEndArray();
+        Matrix(writer,"selectionView",SelectionView);writer.WriteNumber("blendFraction",BlendFraction);writer.WriteStartArray("cascades");
+        foreach(var map in cascades){writer.WriteStartObject();writer.WriteString("id",map.Id);Matrix(writer,"viewProjection",map.ViewProjection);writer.WriteNumber("size",map.Size);writer.WriteNumber("nearDepth",map.NearDepth);writer.WriteNumber("farDepth",map.FarDepth);writer.WriteNumber("depthBias",map.DepthBias);writer.WriteNumber("pcfRadius",map.PcfRadius);writer.WriteEndObject();}
+        writer.WriteEndArray();writer.WriteEndObject();
+    }
+    private static void Keys(JsonElement value,params string[] keys)
+    {if(value.ValueKind!=JsonValueKind.Object)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");var names=value.EnumerateObject().Select(p=>p.Name).ToArray();if(names.Length!=keys.Length||names.Distinct(StringComparer.Ordinal).Count()!=names.Length||names.Any(n=>!keys.Contains(n,StringComparer.Ordinal)))throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");}
+    private static Matrix4x4 ReadMatrix(JsonElement value)
+    {if(value.ValueKind!=JsonValueKind.Array||value.GetArrayLength()!=16)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");var m=value.EnumerateArray().Select(v=>v.GetSingle()).ToArray();return new(m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],m[12],m[13],m[14],m[15]);}
+    private static RenderDirectionalShadow ParseCascades(JsonElement root)
+    {
+        Keys(root,"schemaVersion","id","sceneId","lightId","directionToLight","selectionView","blendFraction","cascades");var d=root.GetProperty("directionToLight");var maps=root.GetProperty("cascades");
+        if(d.ValueKind!=JsonValueKind.Array||d.GetArrayLength()!=3||maps.ValueKind!=JsonValueKind.Array||maps.GetArrayLength() is <1 or >MaximumCascades)throw new RenderContractException("RENDER_SHADOW_JSON_SCHEMA");
+        var copy=new List<RenderShadowCascade>();foreach(var m in maps.EnumerateArray()){Keys(m,"id","viewProjection","size","nearDepth","farDepth","depthBias","pcfRadius");copy.Add(new(m.GetProperty("id").GetString()??"",ReadMatrix(m.GetProperty("viewProjection")),m.GetProperty("size").GetInt32(),m.GetProperty("nearDepth").GetSingle(),m.GetProperty("farDepth").GetSingle(),m.GetProperty("depthBias").GetSingle(),m.GetProperty("pcfRadius").GetInt32()));}
+        return new(root.GetProperty("id").GetString()??"",root.GetProperty("sceneId").GetString()??"",root.GetProperty("lightId").GetString()??"",new(d[0].GetSingle(),d[1].GetSingle(),d[2].GetSingle()),ReadMatrix(root.GetProperty("selectionView")),copy,root.GetProperty("blendFraction").GetSingle());
+    }
+}

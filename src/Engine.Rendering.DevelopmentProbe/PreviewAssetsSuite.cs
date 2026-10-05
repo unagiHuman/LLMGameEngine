@@ -67,6 +67,6 @@ internal static class PreviewAssetsSuite
         var material=new ForwardMaterial("cpu-material",Vector4.One,0,.5f,[32,96,224,255],new('f',64),"PreviewAssetsSuite.Fixture");
         return new(binding,new([ForwardGeometry.Quad("cpu-mesh")],[material],[new(1,0,0,Matrix4x4.Identity,true,"cpu-entity")],ForwardCamera.Patch),"Desktop",true,true,[new(.1f,.1f,.2f,.2f,Vector4.One)]);
     }
-    private static ForwardPreviewFrameInput Dynamic(ForwardFrameInput input)=>new(input.Binding,input.Scene.Camera,input.Scene.Instances.ToArray(),input.Profile,input.ShadowEnabled,input.Instanced,input.Ui.ToArray());
+    private static ForwardPreviewFrameInput Dynamic(ForwardFrameInput input)=>new(input.Binding,input.Scene.Camera,input.Scene.Instances.ToArray(),input.Profile,input.ShadowEnabled,input.Instanced,input.Ui.ToArray()){DirectionalShadowSelectionCamera=input.Scene.DirectionalShadowSelectionCamera};
     private static bool Same(ForwardFrameInput left,ForwardFrameInput right)=>left.Binding==right.Binding&&left.Profile==right.Profile&&left.ShadowEnabled==right.ShadowEnabled&&left.Instanced==right.Instanced&&left.Scene.Camera==right.Scene.Camera&&left.Scene.Instances.SequenceEqual(right.Scene.Instances)&&left.Ui.SequenceEqual(right.Ui)&&left.Scene.Meshes[0].Vertices.SequenceEqual(right.Scene.Meshes[0].Vertices)&&left.Scene.Meshes[0].Indices.SequenceEqual(right.Scene.Meshes[0].Indices)&&left.Scene.Materials[0].BaseColorSrgbRgba.SequenceEqual(right.Scene.Materials[0].BaseColorSrgbRgba);
 }

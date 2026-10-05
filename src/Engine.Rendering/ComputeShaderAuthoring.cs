@@ -1,0 +1,119 @@
+using System.Globalization;
+
+namespace Engine.Rendering;
+
+/// <summary>Cooked float4 data programs. The owning Pass supplies extent and explicitly declared resource bindings.</summary>
+public static class ComputeShaderAuthoring
+{
+    public const string BindingAbi = "engine-storage-compute-64-v1";
+    public const string SurfaceBindingAbi = "engine-surface-storage-compute-64-v1";
+    public const string ViewBindingAbi = "engine-coordinate-storage-compute-64-v1";
+    public const string SurfaceViewBindingAbi = "engine-surface-coordinate-storage-compute-64-v1";
+    public const string MotionBindingAbi = "engine-motion-storage-compute-64-v1";
+    public const string SurfaceBufferBindingAbi = "engine-surface-buffer-storage-compute-64-v1";
+    private const string PackedSuffix = "-packed-buffer-v1";
+    public static bool UsesPackedBuffers(string? abi)=>abi?.EndsWith(PackedSuffix,StringComparison.Ordinal)==true;
+    public static string WithoutPackedBuffers(string abi)=>UsesPackedBuffers(abi)?abi[..^PackedSuffix.Length]:abi;
+    public static string WithPackedBuffers(string abi)=>UsesPackedBuffers(abi)?abi:abi+PackedSuffix;
+    public static bool IsBindingAbi(string abi) => WithoutPackedBuffers(abi) is BindingAbi or SurfaceBindingAbi or ViewBindingAbi or SurfaceViewBindingAbi or MotionBindingAbi or SurfaceBufferBindingAbi or RenderShadowSampling.ComputeBindingAbi;
+    public static string AbiFor(ShaderProgram program) => RenderShadowSampling.IsGeneric(program)?RenderShadowSampling.ComputeBindingAbi:RenderSurfaceSampling.RequiresBuffer(program)?SurfaceBufferBindingAbi:RenderMotionSampling.RequiresMotion(program)?MotionBindingAbi:RenderViewShader.RequiresCoordinates(program)?RenderSurfaceSampling.RequiresSurface(program)?SurfaceViewBindingAbi:ViewBindingAbi:RenderSurfaceSampling.RequiresSurface(program) ? SurfaceBindingAbi : BindingAbi;
+
+    public static ShaderBuildResult Generate(ShaderProgram program)
+        =>Generate(program,false);
+    public static ShaderBuildResult Generate(ShaderProgram program,bool packedBuffers)
+    { Validate(program); return ShaderCompiler.Generate(program, bindingAbi: packedBuffers?WithPackedBuffers(AbiFor(program)):AbiFor(program)); }
+
+    public static void Validate(ShaderProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if(RenderGBufferSampling.RequiresGBuffer(program))throw new RenderContractException("COMPUTE_SHADER_GBUFFER_ABI_REQUIRED");
+        if (program.Stage != ShaderStage.Compute || program.SurfaceOutputs is not null)
+            throw new RenderContractException("COMPUTE_SHADER_STAGE");
+        if (program.OutputSemantic != ShaderSemantic.None)
+            throw new RenderContractException("COMPUTE_SHADER_OUTPUT_MEANING");
+        bool Reserved(string name) => name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p"
+            || name.StartsWith("sampleResource", StringComparison.Ordinal)
+            || RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal)
+            || RenderViewShader.RequiresCoordinates(program)&&name.StartsWith("_engineView",StringComparison.Ordinal)
+            || RenderViewInputs.IsViewInput(name);
+        if (Reserved(program.EntryPoint) || program.NativeFunctions.Any(f => Reserved(f.Name))
+            || program.Resources.Any(r => Reserved(r.Name)))
+            throw new RenderContractException("COMPUTE_SHADER_RESERVED_SYMBOL");
+        foreach (var parameter in program.Parameters)
+        {
+            bool valid = parameter.Kind == "uniform"
+                ? parameter.Type != ShaderValueType.Bool && parameter.Semantic == ShaderSemantic.None
+                    && parameter.Name is not ("color" or "auxColor" or "depth" or "uv") && !Reserved(parameter.Name)
+                : parameter.Kind == "input" && parameter.Name == "uv" && parameter.Type == ShaderValueType.Float2 && parameter.Semantic == ShaderSemantic.None;
+            if (!valid) throw new RenderContractException("COMPUTE_SHADER_PARAMETER");
+        }
+    }
+
+    public static int UniformFloatCount(ShaderProgram program)
+    { Validate(program); return program.Parameters.Where(p => p.Kind == "uniform").Sum(p => ShaderTypes.Components(p.Type)); }
+
+    /// <summary>Own exact numeric values in declaration order; sampled-resource metadata is supplied separately by the executor.</summary>
+    public static (float[] Values, Dictionary<string, float[]> Owned) FlattenUniforms(ShaderProgram program, IReadOnlyDictionary<string, float[]>? uniforms)
+    {
+        Validate(program);
+        var expected = program.Parameters.Where(p => p.Kind == "uniform").ToArray();
+        if ((uniforms?.Count ?? 0) != expected.Length) throw new RenderContractException("COMPUTE_SHADER_UNIFORMS");
+        var values = new List<float>(); var owned = new Dictionary<string, float[]>(StringComparer.Ordinal);
+        foreach (var parameter in expected)
+        {
+            if (uniforms is null || !uniforms.TryGetValue(parameter.Name, out var value) || value is null
+                || value.Length != ShaderTypes.Components(parameter.Type) || value.Any(v => !float.IsFinite(v)))
+                throw new RenderContractException("COMPUTE_SHADER_UNIFORM_VALUE");
+            owned.Add(parameter.Name, value.ToArray()); values.AddRange(value);
+        }
+        return (values.ToArray(), owned);
+    }
+
+    public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
+        =>Wrap(program,generated,ColorShaderAuthoring.LegacyScalarBufferSampling);
+    internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers)
+    {
+        Validate(program);
+        if (!generated.Success || generated.Manifest!.IrSha256 != program.IrSha256 || WithoutPackedBuffers(generated.Manifest.BindingAbi) != AbiFor(program))
+            throw new RenderContractException("COMPUTE_GENERATION_IDENTITY");
+        int offset = 0;
+        string Uniform(ShaderParameter parameter)
+        {
+            int count = ShaderTypes.Components(parameter.Type);
+            string value = string.Join(",", Enumerable.Range(offset, count).Select(i => "uniformValues[" + i.ToString(CultureInfo.InvariantCulture) + "]"));
+            offset += count;
+            return count == 1 ? value : "float" + count.ToString(CultureInfo.InvariantCulture) + "(" + value + ")";
+        }
+        string arguments = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) : p.Name));
+        // Retain the generated function's source-map positions. Unused compatibility descriptor slots do not imply public graph reads.
+        bool view=RenderViewShader.RequiresCoordinates(program);
+        bool packed=UsesPackedBuffers(generated.Manifest!.BindingAbi);
+        string source=generated.GeneratedSource + "\n" + """
+        [[vk::binding(0,0)]] Texture2D<float> depthValues;
+        [[vk::binding(1,0)]] StructuredBuffer<float> inputValues;
+        [[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;
+        [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
+        [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
+        """ + "\n" + ColorShaderAuthoring.SamplingSource(program, offset, forceGuard:true,scalarBuffers:scalarBuffers,packedBuffers:packed)+(view?ColorShaderAuthoring.ViewSource(program,offset):"") + """
+        struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
+        [[vk::push_constant]] ConstantBuffer<Parameters> p;
+        [shader("compute")]
+        [numthreads(8,8,1)]
+        void authoredMain(uint3 tid:SV_DispatchThreadID)
+        {
+            if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+            uint index=(tid.y*p.outWidth+tid.x)*4;
+            float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
+            _engineSampleInvalid=false;
+        """ + (view?"\n    _engineViewInvalid=false;\n":"") + "\n    float4 _engineComputeResult=" + program.EntryPoint + "(" + arguments + ");\n" +
+            "    uint4 _engineComputeBits=(_engineSampleInvalid||"+(view?"_engineViewInvalid||":"")+"!_engineSampleFinite(_engineComputeResult))?uint4(0x7fc00000u):asuint(_engineComputeResult);\n"+"""
+            outputValues[index]=_engineComputeBits.x;outputValues[index+1]=_engineComputeBits.y;outputValues[index+2]=_engineComputeBits.z;outputValues[index+3]=_engineComputeBits.w;
+        }
+        """ + "\n";
+        if(!packed)return source;
+        // The full authored result is guarded before any channel is discarded. Narrow storage is explicit in the owning Plan.
+        return source.Replace("uint index=(tid.y*p.outWidth+tid.x)*4;","uint channels=p.pad0==0?4:p.pad0; uint index=(tid.y*p.outWidth+tid.x)*channels;",StringComparison.Ordinal)
+            .Replace("outputValues[index]=_engineComputeBits.x;outputValues[index+1]=_engineComputeBits.y;outputValues[index+2]=_engineComputeBits.z;outputValues[index+3]=_engineComputeBits.w;",
+                "outputValues[index]=_engineComputeBits.x;if(channels>1)outputValues[index+1]=_engineComputeBits.y;if(channels>2)outputValues[index+2]=_engineComputeBits.z;if(channels>3)outputValues[index+3]=_engineComputeBits.w;",StringComparison.Ordinal);
+    }
+}

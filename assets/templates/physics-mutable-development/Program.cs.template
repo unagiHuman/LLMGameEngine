@@ -1,0 +1,17 @@
+using System.Globalization;
+
+namespace Samples.PhysicsMutable;
+
+internal static class Program
+{
+    public static int Main(string[] args)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+        if(args.Contains("--authoring-verify",StringComparer.Ordinal)||args.Contains("--authoring-resume",StringComparer.Ordinal))return AuthoringGameChecks.Run(args);
+        if(args.Contains("--development-verify",StringComparer.Ordinal)||args.Contains("--development-resume",StringComparer.Ordinal))return DevelopmentChecks.Run(args);
+        if(args.Contains("--development-runner",StringComparer.Ordinal))return DevelopmentProgram.Run(args);
+        Console.Error.WriteLine("Use --development-verify --output <new>, --development-resume <devhost> --domain normal|legacy --output <new>, or --development-runner.");
+        return 1;
+    }
+}

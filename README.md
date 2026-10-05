@@ -1,5 +1,37 @@
 # C# LLM-first Game Engine
 
+物理の最新追加は[ControllerのLoad応答改善](plans/physics-controller-load-performance-progress.md)。受理済み状態のコピー・保存・保留編集で証明を再利用し、実ConsoleをCoreCLR94.0→48.5秒／NativeAOT102.6→53.0秒へ短縮した。外部の全履歴・幾何検査と完全保存を維持し、両Runtime各132検査、4別PID128Tick、SDK8・画像一致・正常回収を確認。[再利用条件と計測契約](spec/physics-controller-load-performance-v1.md)。全履歴コストが残り、応答は現在も数十秒かかる。以下の証明削減・90秒Loadを「次」とする記述は直前工程の履歴として読む。
+
+物理の最新追加は[可変ControllerのGame／Lab／SDK Console](plans/physics-mutable-controller-development-progress.md)。新Controller sceneにMUTCGM01／PHYLAB15／SDK8、支持地形の完全owner表示、地形・Capsule編集、完全保存／Replay／Reloadを接続した。Windows両Runtime・実GPUは独立入力snapshotの2段階で10,248検査・10別PID128Tick・85全bytes比較、公開SDK8の実起動／復元／通常closeは終了処理変更後の別21検査に成功。旧SDK7の公開起動／通常closeも別33検査で確認。[制作契約](spec/physics-mutable-controller-development-v1.md)を参照。起動は `eng/engine.ps1 physics lab --scenario MutableController --output <new>`、`physics console --profile controller --output <new>`、生成は `project create --template PhysicsMutableControllerDevelopment`。次は証明の重複削減・実操作性能測定、その後にdynamic押し返し／回転床。
+
+前工程の[可変地形とCapsule ControllerのSession](plans/physics-mutable-controller-progress.md)。地形削除・再生成・Body編集時のGround再probeと段差途中経路の解除、完全owner付き保留床target、MUTCTL15の保存・復元を公開C#／一般ECSへ接続した。Windows CoreCLR／NativeAOTの計8,200検査、4別PID128Tick、42全bytes比較が一致。[限定契約とC#例](spec/physics-mutable-controller-v15.md)、確認は `eng/verify-physics-mutable-controller.ps1 -OutputDirectory <new>`。後続の新Controller sceneの可視Lab／Game／SDK Consoleは上記へ接続済み。dynamic押し返し・回転床・長期性能／他Target・G5は残る。以下の「次Controller」等は各工程時点の履歴として読む。
+
+前工程の[可変地形・Body編集のLab／SDK Console接続](plans/physics-mutable-authoring-development-progress.md)。Plane／Mesh生成・削除、Body形状・寸法・質量編集、所有Cook／raw CAS、完全保存・ReplayをGame3／SDK7／Lab14へ接続した。Windows両Runtime・生成SDKを含む5,400検査、14別PID128Tick、88全bytes比較・実GPU候補交換／回収を確認。[公開C#の制作例](spec/physics-mutable-authoring-development-v3.md)を参照。起動は `eng/engine.ps1 physics lab --scenario MutableBodies --output <new>`、`physics console --profile mutable --output <new>`、生成は `project create --template PhysicsMutableDevelopment`。確認は `eng/verify-physics-authoring-development.ps1 -OutputDirectory <new> -Gpu`。次は可変地形とControllerの連携、dynamic押し返し／回転床。長期性能・ARM64／他Target・物理Alpha全体のG5は残る。数値基盤は[Session v14進捗](plans/physics-mutable-authoring-progress.md)。以下の「次制作接続」等は旧工程時点の履歴として読む。
+
+描画の最新追加は[公開Directional Shadow](plans/directional-shadow-progress.md)。ゲーム側の標準C#でDepth producerと型付きVisibilityを構築し、対応LightのDirectだけへ接続できる。Nearest／3×3 PCF、GPU Graph、所有保存・別PID復元を両Runtimeで確認した。[AO／SSR統合](plans/spatiotemporal-screen-space-progress.md)と[静的Probe GI](plans/static-diffuse-probe-progress.md)の公開組み立て方針を維持する。次は[複数Depth ResourceからのCascade](spec/shadow-resource-extension-plan.md)。一般品質／長期性能・UE全体の完成は別工程。
+
+物理の最新追加は[可変JointのSession／Lab／SDK接続](plans/physics-mutable-joints-progress.md)。Ball Socket／Hingeの生成・削除、古い寿命の拒否、完全保存／Replayを可視Lab・Console・SDK6へ接続した。Windows両Runtimeの数値各2,473検査、制作統合3,764検査・14別PID128Tick、公開CLI92検査に成功。起動は `eng/engine.ps1 physics lab --scenario MutableBodies --output <new>` と `physics console --profile mutable --output <new>`、生成は `project create --template PhysicsMutableDevelopment`。地形・Body定義編集は次工程、長期性能・他Target・G5は別確認。以下の一般Joint未接続記述は旧profile時点の履歴として読む。
+
+物理の最新追加は[可変Bodyの可視Lab／SDK Console接続](plans/physics-mutable-development-progress.md)。Sphere／Box／Capsuleの生成・削除・ID再利用、UUIDと完全handleの表示、保留入力を含む保存／Replay、実Method／NativeAOT候補交換を接続した。`eng/engine.ps1 physics lab --scenario MutableBodies --output <new>`、`physics console --profile mutable --output <new>`で起動し、`project create --template PhysicsMutableDevelopment`でSDK5を生成できる。Windows両Runtimeの新Profile統合は1,828検査・6別PID128Tick再開・実GPUに成功。[可変Session基盤](plans/physics-mutable-session-progress.md)と[限定契約](spec/physics-mutable-development-v1.md)を参照し、一般Joint／地形編集、長期性能・G5とは区別する。
+
+SDK／Consoleの物理開発は[一般ECS・SDK Console / Reload](plans/physics-ecs-development-progress.md)。安定ComponentId/FieldIdの複数Component、構造コマンド、RNG、保留状態を含む完全保存を公開し、Entity/Field編集・Save/Load/Replay・Method/Build更新を可視Consoleへ接続した。SDK v4は`project create --template PhysicsWalkDevelopment`、Sampleは`eng/engine.ps1 physics console --output artifacts/physics-ecs-dev/<new>`で起動する。物理rootは固定。WindowsでSample/SDK両Runtime各2,507 CPU検査、8別PID128Tick再開、4 Console/Reloadケースを確認。全Source保存点の認証とは分け、検証結果と範囲はリンク先を参照する。以下の一般ECS/SDK Console未接続の記述は先行profileの履歴として読む。
+
+物理の最新追加は[Physics Walkのゲーム側・SDK接続](plans/physics-walk-game-progress.md)。動く床からCapsuleを歩かせ、段差へ到達する64Hzの最小ゲームを公開C# APIで構築した。歩行/Jump・入力記録・pose描画・保留入力を含む完全Save/Load/Replayを利用できる。Sample/生成SDKのCoreCLR/NativeAOT各451検査・全状態/画像一致・8別PID再開を確認。`pwsh -File eng/engine.ps1 physics game --output artifacts/physics-game/<new>`で起動し、`project create --template PhysicsWalk --name MyWalk --path games/MyWalk`で同じゲームを生成できる。[起動と操作](src/Samples.PhysicsWalk/README.md)を参照。SDK Console/Reload・一般ECS・G5の完成は後続で、以下のSDK未接続記述は履歴として読む。
+
+物理Session基盤: [固定Entity Physics Session](plans/physics-session-progress.md)。Entity宛の入力・移動床target、Body/Mesh姿勢・Ground/Trigger対応、保留入力/段差途中の完全保存を追加。Windows両Runtime/repeat各55,811検査・全17,319行一致。一般ECS/SDK・Console統合は後続。[契約と制作例](spec/physics-session-v10.md)。
+
+描画の最新追加: [16ステップ構成の容量削減と1080p実測](plans/screen-capacity-and-1080p-progress.md)。公開Shader / Pass / ResourceのSSR16 / 4を367,967 Bで保存し、実AOを含む新構成も412,875 Bで所有する。相対Hi-Zと明示Buffer予算を追加し、Windows両Runtimeの6秒実Presentは各84.02回/秒、通常画像転送0。[公開APIと保存契約](spec/screen-capacity-and-1080p-v1.md)。長時間安定60・Console / SDKへの新構成接続は別工程。
+
+2026-10-04、静的Triangle Mesh / BVHを追加。決定論Cookした有限地形にSphere/Box/Capsule/Compoundを接触させ、摩擦・Joint・Sleep・完全保存へ接続した。Windows両Runtime/repeat各46,404検査・14,794行bytes一致、Terrain Lab両Runtime各282検査/実GPU/正常終了後live0を確認。[結果・API・制約](plans/physics-static-mesh-progress.md)を参照。起動は`pwsh -File eng/engine.ps1 physics lab --output artifacts/physics-lab/<new> --scenario Terrain`。Mesh CCDとCapsuleの一部patch外支持は明示拒否し、一般Mesh/G5の完成とは扱わない。以下のMesh未実装記述は各時点の履歴として読む。
+
+History付き描画PlanをConsoleへ所有保存し、再起動後はHistoryを初期化して再蓄積できる。Previewから完全診断を取得してもHistoryを進めず、独立した1920×1080 GPU共有表示にも接続した。[使い方・結果](plans/development-history-progress.md) / [契約](spec/development-history-v1.md)。
+
+2026-10-04、Joint付き新形状CCDを追加。Ball Socket/Hinge・limit/MotorとSphere/Box/Capsule/Compoundを併用し、連結bodyへImpulseを伝播する。Windows CoreCLR/NativeAOT各44,284検査・14,162行bytes一致と別PID128Tick再開、Lab各179検査/実GPU/通常終了後live0を確認。[結果・API・制約](plans/physics-joint-ccd-progress.md)を参照。可視例は`pwsh -File eng/engine.ps1 physics lab --output artifacts/physics-lab/<new> --scenario JointCcd`。最大32拘束行・位置補正予算・近接帯の限定契約で、一般ragdoll全姿勢やG5の完了ではない。下記のJointCCD未実装記述は履歴として読む。
+
+2026-10-04、新形状CCD・Sleep/Island・可視Physics Labを追加した。Sphere/Box/Capsule/Compoundの回転sweep、島単位のsleep/wake、完全保存と入力Replayを利用できる。Windows両Runtime各42,305物理検査・13,785行bytes一致、Lab各160検査/実Vulkan/通常終了後live0を確認。[結果・Lab起動・制約](plans/physics-activity-lab-progress.md)を参照。起動は`pwsh -File eng/engine.ps1 physics lab --output artifacts/physics-lab/<new>`。Joint付き新CCD・Mesh/一般World統合・ARM64/G5/正式保存点は後続。下記の物理未実装記述は各時点の履歴として読む。
+
+2026-10-04の物理分岐では、Capsule・Compound/full慣性・子ID・全保存・小型ラグドールを追加した。Windows両Runtime/repeat各41,715検査、全13,501行と別PID128Tick再開を一致させ、2m落下512Tickの接触/Joint精度を確認。[実装・API・制約](plans/physics-shapes-progress.md)を参照。可視Lab/新形状CCD/Sleep/Island/ARM64/正式受入は後続で、以下の旧進捗は各時点の履歴として読む。
+
 独立したC#ゲームエンジンの開発リポジトリ。Windowsを基点に、固定小数点、Vulkan描画/Compute、正規Scene入力、ECS、CLI、Win32 GameView、Component生成とRuntime限定編集を実装している。他Platformを意識し、未実行Targetは未検証とする。
 W11では橋・扉・障害物の小型3Dコース、固定入力の失敗→Scene変更→成功→復元、perspective/depth付きGameViewを追加した。[W11の進捗と起動](plans/w11-progress.md)を参照する。旧1軸proxyも維持。一般接触物理とMobile Hostは未実装。
 W12〜W20ではRepository検索/Roslyn/Context/MCP、Telemetry、限定glTF cook、別Runnerの診断Console、Checkpoint/Replay差分を追加した。[実行証拠と残課題](plans/w12-w20-progress.md)を参照する。検索性能とlog負荷、G2の未測定指標は機能受入と分ける。
@@ -19,10 +51,35 @@ Consoleのメタデータ出力とprivate画像バッファの再利用も追加
 
 ## 参照入口
 
+[公開Sampling API](spec/shader-sampling-v1.md)を追加し、ゲーム側のC# ShaderからTexture・中間色の任意UV/Mip・同frame Depthを参照できる。名前付きBinding、色空間、GPU依存・寿命、Uniform更新と候補失敗保持を検査する。Windows CoreCLR/NativeAOT各202検査・実GPUと全34 Rendererの回収を確認した。[結果と次の基礎](plans/shader-sampling-progress.md)を参照する。
+
+LLMと人間がThree.jsのように描画全体を公開C#から組み立てることを基本ルールへ追加した。[Scene・色Passの公開APIと実装結果](plans/render-composition-progress.md)、[コード例・CLI・契約](spec/render-composition-v1.md)を参照する。現在は名前付きSceneと、2色/Depth/任意Uniformを使う色Passの分岐・合成を実GPU実行できる。
+
+次の実装で、Material／Post／効果設定を開発ConsoleのVisualへ保存し、Preview・完全Capture・別Runner復元・候補失敗時の旧ペア保持へ接続した。`render pipeline build/verify` と `project open --pipeline` で利用できる。WindowsのSample両Runtime／SDK v2 CoreCLRの実GPU主要経路を確認し、19 Rendererの正常回収を確認した。[使い方・結果・制約](plans/development-pipeline-progress.md)を参照。Consoleは同一extent16〜256、Neural／独立extent／Historyは後続。以下の未接続の記述は各実装時点の履歴である。
+
 可変解像度・HDR・Bloom・色調整・FXAA・実学習済みFSRCNN x2のopt-in描画API/CLIも追加した。Windows両Runtimeで各132検査と実GPU主要経路に成功。Neuralは今回の画像で通常拡大より画質/時間が不利なため選択式。既存Consoleの既定描画へはまだ接続していない。[起動・結果・制限](plans/render-pipeline-progress.md)を参照。
 
+型付きC# Shader DSL→正規IR→Slang→Cook済みPackageを、実VulkanのPostへ接続した。`shader build/inspect`と`render capabilities/inspect`で局所診断でき、公開Session APIで候補の失敗保持・交換・旧資源回収を行える。Windows CoreCLR/NativeAOT各176検査・実GPUの主要経路を確認した。[使い方・結果・残る依存](plans/shader-authoring-progress.md)を参照。
+
+「1〜8まで出来るところまで」の継続指示で、opaque MaterialのVertex/Fragment DSL・Cook、RGBA8 Texture2D/mip/filter、Material候補交換とFrame→Shaderの出所診断を追加した。Windows両Runtime各149検査と実GPUで主要経路を確認し、各14 Rendererのlive0/allocation0。旧Console/SDK v2にはnearest Texture v2交換・Preview・完全Snapshot/別process復元を接続した。[追加機能・CLI・工程別残務](plans/rendering-expansion-progress.md)を参照。新Pipeline全体のConsole統合、GI/反射/Fog、Present/時間方向/大規模World/他Targetは残る。並行した[決定論的Physics基盤](plans/physics-foundation-progress.md)は複数Sphere/静的AABB、接触/摩擦/完全Snapshot/Queryを追加し、両Runtime各265検査と1,344 Tick一致を確認した。
+
 - [計画書](plans/README.md)
+- [LLMを前提にした描画開発環境の長期設計](spec/llm-rendering-development-architecture.md)
+- [UE機能対応・依存・段階計画](spec/ue-rendering-capability-roadmap.md)
+- [型付きShader制作・Cook・描画Inspect・候補交換](plans/shader-authoring-progress.md)
+- [Material/Texture拡張・Console統合と1〜8の残務](plans/rendering-expansion-progress.md)
+- [Console Texture v2のSample/SDK主要経路](plans/development-texture-v2-progress.md)
+- [ConsoleのMaterial/Post/Pipeline保存・復元とCLI](plans/development-pipeline-progress.md)
+- [Console GPU Game View・1080p表示・起動・実測](plans/development-gpu-game-view-progress.md)
+- [複数Sphereの決定論的Physics基盤](plans/physics-foundation-progress.md)
 - [現在の週・次の作業](plans/current-week.md)
+- [C#決定論的Physicsの分岐計画・最小基盤と検証](plans/deterministic-physics-plan.md)
+- [Quaternion/慣性・自由回転剛体の実装と検証](plans/physics-rotation-progress.md)
+- [回転Boxの衝突判定・接触角Impulseと完全再開](plans/physics-contacts-progress.md)
+- [摩擦・warm start・Joint・限定CCDの実装と検証](plans/physics-dynamics-progress.md)
+- [Capsule・Compound・小型ラグドールの実装と検証](plans/physics-shapes-progress.md)
+- [新形状CCD・Sleep/Island・可視Labの起動と検証](plans/physics-activity-lab-progress.md)
+- [静的Triangle Mesh / BVH・Terrain LabのAPIと検証](plans/physics-static-mesh-progress.md)
 - [描画パイプライン・Neuralの起動と進捗](plans/render-pipeline-progress.md)
 - [Day 1の結果と残課題](plans/day1-report.md)
 - [W1の追加作業](plans/w1-progress.md)

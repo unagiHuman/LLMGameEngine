@@ -1,0 +1,62 @@
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering;
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>Authoring import or owned-reference serialization for the same public Material Program library.</summary>
+public static class MaterialProgramLibraryJson
+{
+    public static MaterialProgramLibrary Load(string path)
+    {
+        path=Path.GetFullPath(path);var info=new FileInfo(path);if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_LIBRARY_SIZE");
+        return Read(File.ReadAllBytes(path),Path.GetDirectoryName(path)!);
+    }
+    internal static MaterialProgramLibrary Read(byte[] bytes,string baseDirectory,Func<string,MaterialShaderPackage>? programResolver=null,Func<string,Texture2DAsset>? textureResolver=null,Func<string,TextureCubeAsset>? cubeResolver=null)
+    {
+        programResolver??=p=>MaterialShaderPackage.Load(Path.GetFullPath(p,baseDirectory));textureResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >1048576)throw new RenderContractException("MATERIAL_TEXTURE_SIZE");return ForwardTexturePayload.Decode(File.ReadAllBytes(info.FullName));};
+        cubeResolver??=p=>{var info=new FileInfo(Path.GetFullPath(p,baseDirectory));if(!info.Exists||info.Length is <=0 or >CubePayload.MaximumBytes)throw new RenderContractException("MATERIAL_CUBE_SIZE");return CubePayload.Decode(File.ReadAllBytes(info.FullName));};
+        try
+        {
+            using var doc=JsonDocument.Parse(bytes,new(){MaxDepth=12});var root=doc.RootElement;int version=root.GetProperty("schemaVersion").GetInt32();if(version is not(1 or 2 or 3 or 4))throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
+            Keys(root,version==4?["schemaVersion","programs","defaults","shadows"]:["schemaVersion","programs","defaults"]);
+            var shadows=new Dictionary<string,RenderDirectionalShadow>(StringComparer.Ordinal);
+            if(version==4){var maps=root.GetProperty("shadows");Object(maps,1);foreach(var p in maps.EnumerateObject()){var map=RenderDirectionalShadow.ParseJson(p.Value.GetRawText());if(map.Id!=p.Name)throw new RenderContractException("RENDER_SHADOW_ID");shadows.Add(p.Name,map);}}
+            var programs=new Dictionary<string,MaterialShaderPackage>(StringComparer.Ordinal);var entries=root.GetProperty("programs");Object(entries,8);
+            foreach(var p in entries.EnumerateObject())programs.Add(p.Name,programResolver(p.Value.GetString()??throw new RenderContractException("MATERIAL_LIBRARY_REFERENCE")));
+            var defaults=new Dictionary<string,MaterialProgramBinding>(StringComparer.Ordinal);var assignments=root.GetProperty("defaults");Object(assignments,128);
+            foreach(var assignment in assignments.EnumerateObject())
+            {
+                var value=assignment.Value;bool hasLighting=value.TryGetProperty("lighting",out var lightingValue),hasCubes=value.TryGetProperty("cubes",out var cubeValues),hasShadows=value.TryGetProperty("shadows",out var shadowValues);
+                if(hasLighting&&version<2||hasCubes&&version<3||hasShadows&&version<4)throw new RenderContractException("MATERIAL_LIBRARY_VERSION");
+                var keys=new List<string>{"program","uniforms","textures"};if(hasLighting)keys.Add("lighting");if(hasCubes)keys.Add("cubes");if(hasShadows)keys.Add("shadows");Keys(value,keys.ToArray());var uniformValues=value.GetProperty("uniforms");var textureValues=value.GetProperty("textures");Object(uniformValues,16);Object(textureValues,4);
+                var uniforms=new Dictionary<string,float[]>(StringComparer.Ordinal);foreach(var u in uniformValues.EnumerateObject()){if(u.Value.ValueKind!=JsonValueKind.Array||u.Value.GetArrayLength() is <1 or >4)throw new RenderContractException("MATERIAL_UNIFORM_TYPE");uniforms.Add(u.Name,u.Value.EnumerateArray().Select(v=>v.GetSingle()).ToArray());}
+                var textures=new Dictionary<string,Texture2DAsset>(StringComparer.Ordinal);foreach(var t in textureValues.EnumerateObject()){Keys(t.Value,"path","hash");var asset=textureResolver(t.Value.GetProperty("path").GetString()!);if(asset.ContentSha256!=t.Value.GetProperty("hash").GetString())throw new RenderContractException("MATERIAL_TEXTURE_HASH");textures.Add(t.Name,asset);}
+                var cubes=new Dictionary<string,TextureCubeAsset>(StringComparer.Ordinal);
+                if(hasCubes){Object(cubeValues,4);foreach(var c in cubeValues.EnumerateObject()){Keys(c.Value,"path","hash");var asset=cubeResolver(c.Value.GetProperty("path").GetString()!);if(asset.ContentSha256!=c.Value.GetProperty("hash").GetString())throw new RenderContractException("MATERIAL_CUBE_HASH");cubes.Add(c.Name,asset);}}
+                var bindings=new Dictionary<string,RenderDirectionalShadow>(StringComparer.Ordinal);
+                if(hasShadows){Object(shadowValues,1);foreach(var s in shadowValues.EnumerateObject()){Keys(s.Value,"id","hash");if(!shadows.TryGetValue(s.Value.GetProperty("id").GetString()!,out var map)||map.ContentSha256!=s.Value.GetProperty("hash").GetString())throw new RenderContractException("RENDER_SHADOW_PRODUCER_REQUIRED");bindings.Add(s.Name,map);}}
+                defaults.Add(assignment.Name,new(value.GetProperty("program").GetString()!,uniforms,textures,hasLighting?RenderLighting.ParseJson(lightingValue.GetRawText()):null,cubes,bindings));
+            }
+            return new(programs,defaults,shadows);
+        }catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException){throw new RenderContractException("MATERIAL_LIBRARY_SCHEMA");}
+    }
+    public static string Write(MaterialProgramLibrary library)=>Write(library,p=>p.PackagePath,_=>throw new RenderContractException("MATERIAL_TEXTURE_EXPORT_REQUIRED"));
+    public static string Write(MaterialProgramLibrary library,Func<MaterialShaderPackage,string> programReference,Func<Texture2DAsset,string> textureReference,Func<TextureCubeAsset,string>? cubeReference=null)
+    {
+        cubeReference??=_=>throw new RenderContractException("MATERIAL_CUBE_EXPORT_REQUIRED");
+        using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))
+        {
+            w.WriteStartObject();w.WriteNumber("schemaVersion",library.DeclaredShadows.Count>0?4:library.Defaults.Values.Any(b=>b.Cubes.Count>0)?3:library.Defaults.Values.Any(b=>b.Lighting is not null)?2:1);w.WriteStartObject("programs");foreach(var p in library.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal))w.WriteString(p.Key,programReference(p.Value));w.WriteEndObject();w.WriteStartObject("defaults");
+            foreach(var p in library.Defaults.OrderBy(p=>p.Key,StringComparer.Ordinal))
+            {
+                w.WriteStartObject(p.Key);w.WriteString("program",p.Value.ProgramId);w.WriteStartObject("uniforms");foreach(var u in p.Value.Uniforms.OrderBy(p=>p.Key,StringComparer.Ordinal)){w.WriteStartArray(u.Key);foreach(float f in u.Value)w.WriteNumberValue(f);w.WriteEndArray();}w.WriteEndObject();w.WriteStartObject("textures");foreach(var t in p.Value.Textures.OrderBy(p=>p.Key,StringComparer.Ordinal)){w.WriteStartObject(t.Key);w.WriteString("path",textureReference(t.Value));w.WriteString("hash",t.Value.ContentSha256);w.WriteEndObject();}w.WriteEndObject();if(p.Value.Lighting is {} lighting){w.WritePropertyName("lighting");lighting.WriteTo(w);}
+                if(p.Value.Cubes.Count>0){w.WriteStartObject("cubes");foreach(var c in p.Value.Cubes.OrderBy(c=>c.Key,StringComparer.Ordinal)){w.WriteStartObject(c.Key);w.WriteString("path",cubeReference(c.Value));w.WriteString("hash",c.Value.ContentSha256);w.WriteEndObject();}w.WriteEndObject();}
+                if(p.Value.Shadows.Count>0){w.WriteStartObject("shadows");foreach(var s in p.Value.Shadows.OrderBy(s=>s.Key,StringComparer.Ordinal)){w.WriteStartObject(s.Key);w.WriteString("id",s.Value.Id);w.WriteString("hash",s.Value.ContentSha256);w.WriteEndObject();}w.WriteEndObject();}w.WriteEndObject();
+            }
+            w.WriteEndObject();if(library.DeclaredShadows.Count>0){w.WriteStartObject("shadows");foreach(var s in library.DeclaredShadows.OrderBy(s=>s.Key,StringComparer.Ordinal)){w.WritePropertyName(s.Key);s.Value.WriteTo(w);}w.WriteEndObject();}w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+    private static void Object(JsonElement v,int maximum){if(v.ValueKind!=JsonValueKind.Object||v.EnumerateObject().Count()>maximum||v.EnumerateObject().Select(p=>p.Name).Distinct(StringComparer.Ordinal).Count()!=v.EnumerateObject().Count())throw new RenderContractException("MATERIAL_LIBRARY_SCHEMA");}
+    private static void Keys(JsonElement v,params string[] keys){Object(v,keys.Length);if(v.EnumerateObject().Count()!=keys.Length||v.EnumerateObject().Any(p=>!keys.Contains(p.Name,StringComparer.Ordinal)))throw new RenderContractException("MATERIAL_LIBRARY_SCHEMA");}
+}

@@ -28,7 +28,7 @@ public sealed class ForwardPreviewAssets
         if(!Matches(input.Binding))throw new RenderContractException("PREVIEW_BINDING_STALE");
         if(input.Instances.Length is <1 or >4096)throw new RenderContractException("SCENE_BOUNDS");
         if(input.Ui.Length>512)throw new RenderContractException("FRAME_PROFILE");
-        var copied=new ForwardFrameInput(input.Binding,new(_meshes,_materials,input.Instances.ToArray(),input.Camera),input.Profile,input.ShadowEnabled,input.Instanced,input.Ui.ToArray());
+        var copied=new ForwardFrameInput(input.Binding,new(_meshes,_materials,input.Instances.ToArray(),input.Camera){DirectionalShadowSelectionCamera=input.DirectionalShadowSelectionCamera},input.Profile,input.ShadowEnabled,input.Instanced,input.Ui.ToArray()){TemporalResetReason=input.TemporalResetReason};
         ForwardFrameValidation.ValidatePreview(copied);return copied;
     }
     /// <summary>Diagnostic/CPU-test snapshot. Changing any returned array cannot mutate the prepared assets.</summary>

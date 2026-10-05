@@ -9,6 +9,8 @@
     <ProjectReference Include="../Engine.Commands/Engine.Commands.csproj" />
     <ProjectReference Include="../Engine.Course/Engine.Course.csproj" />
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <ProjectReference Include="../Engine.Development/Engine.Development.csproj" />
+    <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" />
   </ItemGroup>
   <PropertyGroup Condition="'$(EnableGameDevelopment)' == 'true'">
     <DefineConstants>$(DefineConstants);ENABLE_GAME_DEVELOPMENT</DefineConstants>

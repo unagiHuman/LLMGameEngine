@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><EnableGameDevelopment>true</EnableGameDevelopment><OutputType>Exe</OutputType><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <PropertyGroup Condition="'$(EnableGameDevelopment)' == 'true'"><DefineConstants>$(DefineConstants);ENABLE_PHYSICS_DEVELOPMENT</DefineConstants></PropertyGroup>
+  <PropertyGroup Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' == 'true'"><DefineConstants>$(DefineConstants);NATIVE_AOT_PHYSICS_DEVELOPMENT</DefineConstants></PropertyGroup>
+  <ItemGroup Condition="'$(EnableGameDevelopment)' != 'true'"><Compile Remove="Development*.cs;PhysicsMutableControllerLogic.cs" /></ItemGroup>
+  <ItemGroup Condition="'$(EnableGameDevelopment)' == 'true'"><ProjectReference Include="../Engine.Development/Engine.Development.csproj" /><Content Include="PhysicsMutableControllerLogic.cs"><Link>Content/PhysicsMutableControllerLogic.cs</Link><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory><CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory></Content></ItemGroup>
+  <ItemGroup Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' != 'true'"><ProjectReference Include="../Engine.Reload.CoreClr/Engine.Reload.CoreClr.csproj" /><Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference><Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference></ItemGroup>
+  <Target Name="BindPhysicsCompiledSource" BeforeTargets="CoreCompile" Condition="'$(EnableGameDevelopment)' == 'true'">
+    <GetFileHash Files="PhysicsMutableControllerLogic.cs" Algorithm="SHA256"><Output TaskParameter="Items" ItemName="_LogicHash" /></GetFileHash>
+    <PropertyGroup><_LogicIdentityPath>$(IntermediateOutputPath)DevelopmentCompiledIdentity.g.cs</_LogicIdentityPath><_LogicSha>@(_LogicHash->'%(FileHash)')</_LogicSha></PropertyGroup>
+    <WriteLinesToFile File="$(_LogicIdentityPath)" Lines="namespace Samples.PhysicsMutableController%3B public static class DevelopmentCompiledIdentity { public const string LogicSha256 = &quot;$([System.String]::Copy('$(_LogicSha)').ToLowerInvariant())&quot;%3B }" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup><Compile Include="$(_LogicIdentityPath)" /></ItemGroup>
+  </Target>
+  <ItemGroup><ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" /><ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" /></ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
+  <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib')" Text="Restore eng/WindowsSdk/WindowsSdk.csproj before NativeAOT publishing." /></Target>
+</Project>

@@ -17,6 +17,8 @@
 
 Scope is Windows first. Metal, Mobile, XR, temporal history, motion vectors, general ONNX, arbitrary effect plugins and a Universal Render Pipeline clone are outside this addition.
 
+Long-term design added on 2026-10-03: [LLM-first C# / TSL-style rendering environment](llm-rendering-development-architecture.md) and [UE capability roadmap](ue-rendering-capability-roadmap.md). These describe future architecture and the broader user goal; this v1 implementation and acceptance scope stays distinct.
+
 ## Selected Neural contract
 
 Before GPU integration, selected Saafke/FSRCNN_Tensorflow `FSRCNN-small_x2.pb` at commit `6a4812c4ef1c4f5947d79beafa32a05a6eb4a94d`, Apache-2.0. Original SHA256 `429e4793d049c1ae16ddbbc322fd11c3c08831c0c20137390b4d098976a2b0d9`; converted FP32 weight SHA256 `1da689a636a969ad095c6c467a0b45f3a629f938e2b95c908e0de3e59aec50e8`. Preserve original/license/source and modified-package notice. Do not infer a license for an older checkpoint from a subsequently changed repository license.

@@ -1,0 +1,100 @@
+using Engine.Core.Numerics.Prototypes;
+
+namespace Engine.Physics;
+
+public readonly record struct FrictionImpactResult(ContactBody BodyA, ContactBody BodyB, long NormalImpulseRaw, PhysicsVector3 TangentImpulse);
+public readonly record struct PersistentContact(uint BodyA, uint BodyB, ulong FeatureId,
+    PhysicsVector3 LocalAnchorA, PhysicsVector3 LocalAnchorB, PhysicsVector3 Normal,
+    long NormalImpulseRaw, PhysicsVector3 TangentImpulse, uint ChildA = 0, uint ChildB = 0);
+public readonly record struct DynamicsSettings(PhysicsVector3 Gravity, long RestitutionRaw = 0, long FrictionRaw = 0, bool WarmStart = true);
+public readonly record struct DynamicsImpulseEvent(int Substep, RigidContact Contact, long NormalImpulseRaw, PhysicsVector3 TangentImpulse, bool Continuous = false, bool ProximityBand = false);
+
+internal static class DynamicsMath
+{
+    internal static long Divide(Int128 numerator, Int128 denominator)
+    {
+        if (denominator <= 0) throw new RigidBodyException("DYNAMICS_DENOMINATOR");
+        bool negative = numerator < 0;
+        UInt128 n = negative ? (UInt128)(-(numerator + 1)) + 1 : (UInt128)numerator, d = (UInt128)denominator;
+        UInt128 q = n / d, r = n % d;
+        if (r > d - r || r == d - r && (q & 1) != 0) q++;
+        if (negative && q == (UInt128)1 << 63) return long.MinValue;
+        long magnitude = checked((long)q); return negative ? checked(-magnitude) : magnitude;
+    }
+    internal static PhysicsVector3 Unit(PhysicsVector3 v)
+    {
+        long max = Math.Max(Math.Abs(v.XRaw), Math.Max(Math.Abs(v.YRaw), Math.Abs(v.ZRaw)));
+        if (max == 0) throw new RigidBodyException("DYNAMICS_ZERO_AXIS");
+        var scaled = v / Fix64.FromRaw(max); return scaled / scaled.Length();
+    }
+    internal static void Bound(PhysicsVector3 v, long bound)
+    {
+        if (v.XRaw < -bound || v.XRaw > bound || v.YRaw < -bound || v.YRaw > bound || v.ZRaw < -bound || v.ZRaw > bound)
+            throw new RigidBodyException("DYNAMICS_BOUNDS");
+    }
+}
+
+/// <summary>Two tangent directions with a circular accumulated Coulomb constraint.</summary>
+public static class RigidFrictionSolver
+{
+    public const string ContractId = "physics-friction-disk2-rne-v1";
+    private const long S = Fix64.Scale;
+    public static (PhysicsVector3 First, PhysicsVector3 Second) Tangents(PhysicsVector3 normal)
+    {
+        long x = Math.Abs(normal.XRaw), y = Math.Abs(normal.YRaw), z = Math.Abs(normal.ZRaw);
+        var axis = x <= y && x <= z ? PhysicsVector3.UnitX : y <= z ? PhysicsVector3.UnitY : PhysicsVector3.UnitZ;
+        var first = DynamicsMath.Unit(PhysicsVector3.Cross(normal, axis));
+        return (first, DynamicsMath.Unit(PhysicsVector3.Cross(normal, first)));
+    }
+    internal static PhysicsVector3 RelativeVelocity(ContactBody a, ContactBody b, RigidContact c) =>
+        b.State.Velocity + PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(b), c.Point - b.State.Position)
+        - a.State.Velocity - PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(a), c.Point - a.State.Position);
+    internal static long Metric(ContactBody a, ContactBody b, RigidContact c, PhysicsVector3 x, PhysicsVector3 y)
+    {
+        var xa = PhysicsVector3.Cross(c.Point - a.State.Position, x); var xb = PhysicsVector3.Cross(c.Point - b.State.Position, x);
+        var ya = PhysicsVector3.Cross(c.Point - a.State.Position, y); var yb = PhysicsVector3.Cross(c.Point - b.State.Position, y);
+        return ((RigidContactSolver.InverseMass(a) + RigidContactSolver.InverseMass(b)) * PhysicsVector3.Dot(x, y)
+            + PhysicsVector3.Dot(xa, RigidContactSolver.WorldInverseInertia(a, ya))
+            + PhysicsVector3.Dot(xb, RigidContactSolver.WorldInverseInertia(b, yb))).Raw;
+    }
+    internal static PhysicsVector3 Clamp(PhysicsVector3 tangent, PhysicsVector3 normal, long normalRaw, long frictionRaw)
+    {
+        Int128 dot = checked((Int128)tangent.XRaw * normal.XRaw + (Int128)tangent.YRaw * normal.YRaw + (Int128)tangent.ZRaw * normal.ZRaw);
+        Int128 square = checked((Int128)normal.XRaw * normal.XRaw + (Int128)normal.YRaw * normal.YRaw + (Int128)normal.ZRaw * normal.ZRaw);
+        tangent -= new PhysicsVector3(DynamicsMath.Divide(checked((Int128)normal.XRaw * dot), square),
+            DynamicsMath.Divide(checked((Int128)normal.YRaw * dot), square), DynamicsMath.Divide(checked((Int128)normal.ZRaw * dot), square));
+        long radius = (Fix64.FromRaw(normalRaw) * Fix64.FromRaw(frictionRaw)).Raw;
+        long length = tangent.LengthRaw();
+        if (length > radius) tangent = new(DynamicsMath.Divide((Int128)tangent.XRaw * radius, length),
+            DynamicsMath.Divide((Int128)tangent.YRaw * radius, length), DynamicsMath.Divide((Int128)tangent.ZRaw * radius, length));
+        return tangent;
+    }
+    public static PhysicsVector3 ProjectImpulse(PhysicsVector3 tangent, PhysicsVector3 normal, long normalImpulseRaw, long frictionRaw)
+    {
+        if (normalImpulseRaw < 0 || normalImpulseRaw > 512 * S || frictionRaw < 0 || frictionRaw > 2 * S
+            || Int128.Abs((Int128)PhysicsVector3.Dot(normal, normal).Raw - S) > 64) throw new RigidBodyException("DYNAMICS_FRICTION_PROJECTION");
+        DynamicsMath.Bound(tangent, 512 * S); return Clamp(tangent, normal, normalImpulseRaw, frictionRaw);
+    }
+    internal static void Solve(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw, long frictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed = false)
+    {
+        var (x, y) = Tangents(c.Normal); var relative = RelativeVelocity(a, b, c);
+        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        long vx = PhysicsVector3.Dot(relative, x).Raw, vy = PhysicsVector3.Dot(relative, y).Raw;
+        Int128 determinant = checked((Int128)kxx * kyy - (Int128)kxy * kxy);
+        if (determinant <= 0) throw new RigidBodyException("DYNAMICS_TANGENT_MASS");
+        long dx = DynamicsMath.Divide(checked(((Int128)vy * kxy - (Int128)vx * kyy) * S), determinant);
+        long dy = DynamicsMath.Divide(checked(((Int128)vx * kxy - (Int128)vy * kxx) * S), determinant);
+        var next = Clamp(accumulated + x * Fix64.FromRaw(dx) + y * Fix64.FromRaw(dy), c.Normal, normalRaw, frictionRaw);
+        DynamicsMath.Bound(next, 512 * S);
+        var change = next - accumulated;
+        a = RigidContactSolver.Apply(a, -change, c.Point,deferAngularSpeed); b = RigidContactSolver.Apply(b, change, c.Point,deferAngularSpeed); accumulated = next;
+    }
+    public static FrictionImpactResult ResolveImpact(ContactBody a, ContactBody b, RigidContact c, long restitutionRaw, long frictionRaw)
+    {
+        if (frictionRaw < 0 || frictionRaw > 2 * S) throw new RigidBodyException("DYNAMICS_FRICTION");
+        var normal = RigidContactSolver.ResolveImpact(a, b, c, restitutionRaw); a = normal.BodyA; b = normal.BodyB;
+        if (normal.ImpulseRaw > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
+        PhysicsVector3 tangent = default; Solve(ref a, ref b, c, normal.ImpulseRaw, frictionRaw, ref tangent);
+        return new(a, b, normal.ImpulseRaw, tangent);
+    }
+}
