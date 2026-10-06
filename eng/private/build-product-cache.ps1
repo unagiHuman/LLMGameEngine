@@ -54,7 +54,7 @@ function Test-EngineBuildDeclaration([xml]$Xml,[string]$Runtime='CoreCLR',[bool]
         if(@($taskItem.Attributes | Where-Object {$_.LocalName -cnotin (@('Include','Remove','Update','Condition')+@($taskAllowedMetadata))}).Count){throw 'BUILD_CACHE_UNSUPPORTED: item attributes can change project inputs or configuration.'}
     }
 }
-function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,[string]$Runtime='CoreCLR',[bool]$Development=$false,[string]$NativeFingerprint='') {
+function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,[string]$Runtime='CoreCLR',[bool]$Development=$false,[string]$NativeFingerprint='',[ValidateSet('Locked','PrivateOffline')][string]$RestoreMode='Locked',[bool]$CompactPaths=$false) {
     # Reuse bytes only within this graph observation, with read locks until its
     # completion. The independent post-build observation opens/hashes again.
     $taskDigests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -91,6 +91,21 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
             if($taskTarget.Condition -and -not(Test-EngineBuildCondition ([string]$taskTarget.Condition) $Runtime $Development)){continue}
             if($taskTarget.OuterXml.Contains('$([')){throw 'BUILD_CACHE_UNSUPPORTED: active target property function.'}
             $taskGuardErrors=@($taskTarget.SelectNodes('Error'))
+            # This repository guard consumes only the explicit publish profile
+            # and the pinned SDK. Both its project bytes and actual SDK tools are
+            # already part of the graph key. Extra tasks, attributes or nodes are
+            # rejected, including a copied guard in any other project.
+            $taskKnownReloadGuard=$taskPath -ieq (Join-Path $taskRoot 'src/Engine.Reload.CoreClr/Engine.Reload.CoreClr.csproj') -and
+                $taskTarget.Attributes.Count -eq 2 -and [string]$taskTarget.Name -ceq 'RejectUnsupportedBuild' -and
+                [string]$taskTarget.BeforeTargets -ceq 'PrepareForBuild' -and $taskTarget.ChildNodes.Count -eq 2 -and
+                $taskGuardErrors.Count -eq 2 -and $taskGuardErrors[0].Attributes.Count -eq 2 -and
+                $taskGuardErrors[1].Attributes.Count -eq 2 -and $taskGuardErrors[0].ChildNodes.Count -eq 0 -and
+                $taskGuardErrors[1].ChildNodes.Count -eq 0 -and
+                [string]$taskGuardErrors[0].Condition -ceq "'`$(PublishAot)' == 'true'" -and
+                [string]$taskGuardErrors[0].Text -ceq 'Engine.Reload.CoreClr requires CoreCLR. NativeAOT uses actual rebuilt Runner restart.' -and
+                [string]$taskGuardErrors[1].Condition -ceq "'`$(NETCoreSdkVersion)' != '10.0.401'" -and
+                [string]$taskGuardErrors[1].Text -ceq 'Use fixed SDK 10.0.401 with bundled Roslyn.'
+            if($taskKnownReloadGuard){continue}
             $taskGuardConditions=@('!Exists(''$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib'')', '!Exists(''$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib'') or !Exists(''$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib'')')
             # Only the fixed Windows SDK prerequisite guard is known; even an Error
             # task can read an arbitrary external Exists() input and affect acceptance.
@@ -148,18 +163,35 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
         $taskNode | Add-Member -NotePropertyName ClosureKey -NotePropertyValue $taskClosureKey
     }
     $null=$taskGlobal.Add($Dotnet)
-    foreach($taskHelper in @('cli-build-cache.ps1','build-product-cache.ps1','native-build-environment.ps1')){
+    foreach($taskHelper in @('cli-build-cache.ps1','build-product-cache.ps1','native-build-environment.ps1','development-build-cache.ps1')){
         $taskHelperPath=Join-Path $taskRoot ('eng/private/'+$taskHelper); if(Test-Path -LiteralPath $taskHelperPath){$null=$taskGlobal.Add($taskHelperPath)}
     }
     $taskSdk=(Get-Content -LiteralPath (Join-Path $taskRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version
     foreach($taskSdkFile in Get-ChildItem -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($Dotnet)) ('sdk/'+$taskSdk)) -File -Recurse){
         if($taskSdkFile.Extension -cin @('.props','.targets') -or $taskSdkFile.Name -cin @('MSBuild.dll','Microsoft.Build.dll','csc.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll')){$null=$taskGlobal.Add($taskSdkFile.FullName)}
     }
-    $taskEnvironmentKey=Get-EngineBuildHash @(Get-ChildItem Env: | Sort-Object Name | ForEach-Object {$_.Name+'='+$_.Value})
-    $taskGlobalKey=Get-EngineBuildFileKey @($taskGlobal) ('engine-build-v2|Release|win-x64|'+$Runtime+'|development='+$Development+'|audit-off|native='+$NativeFingerprint+'|environment='+$taskEnvironmentKey) $taskDigests
+    $taskEnvironmentItems=[Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+    $taskWindowsEnvironment=[OperatingSystem]::IsWindows()
+    foreach($taskEnvironmentItem in Get-ChildItem Env:){
+        # Windows variable names are case-insensitive. A fresh child may expose
+        # Path as PATH without changing any build input. Preserve every value,
+        # while giving names their platform semantics and a stable ordinal order.
+        $taskEnvironmentName=if($taskWindowsEnvironment){$taskEnvironmentItem.Name.ToUpperInvariant()}else{$taskEnvironmentItem.Name}
+        $taskEnvironmentItems.Add($taskEnvironmentName,$taskEnvironmentItem.Value)
+    }
+    $taskEnvironmentKey=Get-EngineBuildHash @($taskEnvironmentItems.GetEnumerator() | ForEach-Object {$_.Key+'='+$_.Value})
+    # Diagnostics disclose names and one-way digests only, never environment
+    # values. Capture from the same observation that determines the build key.
+    $taskEnvironmentEntries=@($taskEnvironmentItems.GetEnumerator() | ForEach-Object {[pscustomobject]@{name=$_.Key;sha256=(Get-EngineBuildHash @($_.Value))}})
+    $taskEnvironmentNormalization=if($taskWindowsEnvironment){'windows-upper-ordinal-v1'}else{'case-sensitive-ordinal-v1'}
+    $taskModeKey=if($RestoreMode -ceq 'Locked'){''}else{'|restore=PrivateOffline|source='+[IO.Path]::GetFullPath((Join-Path $taskRoot '.cache/nuget/packages'))}
+    if($CompactPaths){$taskModeKey+='|compact-paths=v1'}
+    $taskGlobalKey=Get-EngineBuildFileKey @($taskGlobal) ('engine-build-v2|Release|win-x64|'+$Runtime+'|development='+$Development+'|audit-off|native='+$NativeFingerprint+'|environment-normalization='+$taskEnvironmentNormalization+'|environment='+$taskEnvironmentKey+$taskModeKey) $taskDigests
     $taskInputLines=@($taskGlobalKey)+@($taskProjects.Values | Sort-Object Path | ForEach-Object {$_.Path+':'+$_.InputKey})
     $taskRestoreFiles=@($taskGlobal)+@($taskProjects.Values | ForEach-Object {$_.Files | Where-Object {[IO.Path]::GetExtension($_) -cne '.cs'}})
-    [pscustomobject]@{Projects=@($taskProjects.Values);GlobalKey=$taskGlobalKey;InputKey=(Get-EngineBuildHash $taskInputLines);RestoreKey=(Get-EngineBuildFileKey $taskRestoreFiles ('restore-v2|'+$taskGlobalKey) $taskDigests)}
+    $taskRestoreKey=Get-EngineBuildFileKey $taskRestoreFiles ('restore-v2|'+$taskGlobalKey) $taskDigests
+    $taskGlobalFiles=@($taskGlobal | Sort-Object -CaseSensitive | ForEach-Object {[pscustomobject]@{path=$_;sha256=$taskDigests[$_].Hash.ToLowerInvariant()}})
+    [pscustomobject]@{Projects=@($taskProjects.Values);GlobalKey=$taskGlobalKey;InputKey=(Get-EngineBuildHash $taskInputLines);RestoreKey=$taskRestoreKey;EnvironmentEntries=$taskEnvironmentEntries;GlobalFiles=$taskGlobalFiles}
     }finally{foreach($taskDigest in $taskDigests.Values){$taskDigest.Stream.Dispose()}}
 }
 function Get-EngineCliInputKey([string]$Root,[string]$Project,[string]$Dotnet){(Get-EngineCliInputGraph $Root $Project $Dotnet).InputKey}
@@ -273,22 +305,42 @@ function Invoke-EngineCliBuildStage([string]$Root,[string]$Dotnet,[string[]]$Arg
     if($taskExit -ne 0){throw ('CLI build failed (exit '+$taskExit+').')}
 }
 
+function Assert-EngineBuildCompilerPaths($Graph,[string]$Artifacts,[int]$MaximumLength){
+    if($MaximumLength -le 0){return}
+    foreach($taskNode in $Graph.Projects){
+        # Bound the longest generated file in the fixed, single-framework SDK
+        # profile before any MSBuild call, including a Native tool bootstrap.
+        $taskGeneratedPath=Join-Path $Artifacts ('obj/'+$taskNode.Name+'/release_win-x64/'+$taskNode.Name+'.GeneratedMSBuildEditorConfig.editorconfig')
+        if($taskGeneratedPath.Length -gt $MaximumLength){throw 'BUILD_CACHE_UNSUPPORTED: compiler output path exceeds the bounded Windows build profile.'}
+    }
+}
 function Get-EngineCliProduct {
     param([string]$Root,[string]$Project,[string]$Identity,[string]$Assembly,
-        [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[switch]$GameDevelopment,[string]$CacheDirectory,[string]$EvidenceDirectory)
+        [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[switch]$GameDevelopment,[string]$CacheDirectory,[string]$EvidenceDirectory,
+        [ValidateSet('Locked','PrivateOffline')][string]$RestoreMode='Locked',[switch]$RequireSupported,[switch]$CompactPaths,
+        [ValidateRange(0,32767)][int]$MaximumCompilerPathLength=0)
     if($Identity -cnotmatch '^[a-z][a-z0-9-]{0,63}$' -or $Assembly -cnotmatch '^[A-Za-z][A-Za-z0-9.]{0,127}$'){throw 'Invalid CLI cache identity.'}
+    if($MaximumCompilerPathLength -gt 0 -and -not $RequireSupported){throw 'Compiler path bounds require the supported build profile.'}
     $taskWatch=[Diagnostics.Stopwatch]::StartNew();$taskRoot=[IO.Path]::GetFullPath($Root)
     $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$taskProject=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($Project)){$Project}else{Join-Path $taskRoot $Project}))
     $taskCacheRoot=if($CacheDirectory){[IO.Path]::GetFullPath($CacheDirectory)}else{Join-Path $taskRoot '.cache/cli-build'}
     Assert-EngineBuildDirectory $taskCacheRoot $taskRoot
     $null=New-Item -ItemType Directory -Path $taskCacheRoot -Force
     $taskProfile=$Runtime.ToLowerInvariant()+'-'+[bool]$GameDevelopment
+    if($RestoreMode -ceq 'PrivateOffline'){$taskProfile+='-po'}
+    $taskCompilerArtifacts=Join-Path $taskCacheRoot $(if($CompactPaths){'a'}else{'artifacts/'+$taskProfile})
     $taskLock=$null;$taskLockWatch=[Diagnostics.Stopwatch]::StartNew()
     while(-not $taskLock){
         try{$taskLock=[IO.File]::Open((Join-Path $taskCacheRoot 'build.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
         catch [IO.IOException]{if($taskLockWatch.Elapsed.TotalSeconds -ge 60){throw 'CLI build cache is busy.'};Start-Sleep -Milliseconds 100}
     }
     try{
+        if($RequireSupported -and $Runtime -ceq 'NativeAOT'){
+            # Native discovery may restore missing tool packages. Reject unknown
+            # inputs and long outputs before that first possible MSBuild call.
+            $taskNativePreflight=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) '' $RestoreMode ([bool]$CompactPaths)
+            Assert-EngineBuildCompilerPaths $taskNativePreflight $taskCompilerArtifacts $MaximumCompilerPathLength
+        }
         $taskNative=$null;$taskNativeFingerprint=''
         if($Runtime -ceq 'NativeAOT'){
             . (Join-Path $taskRoot 'eng/private/native-build-environment.ps1')
@@ -299,10 +351,15 @@ function Get-EngineCliProduct {
                 if(-not $taskMissingPath -or -not [IO.Path]::GetFullPath($taskMissingPath).StartsWith([IO.Path]::GetFullPath($env:NUGET_PACKAGES).TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw}
                 # A cold package cache cannot provide a checked Native fingerprint.
                 # Restore pinned tools first, then discover and key the actual tools.
-                $taskBootstrapArtifacts=Join-Path $taskCacheRoot ('bootstrap/'+$taskProfile)
-                $taskBootstrapCommon=@('--locked-mode','-p:NuGetAudit=false','--artifacts-path',$taskBootstrapArtifacts)
-                Invoke-EngineCliBuildStage $taskRoot $taskDotnet (@('restore',(Join-Path $taskRoot 'eng/WindowsSdk/WindowsSdk.csproj'))+$taskBootstrapCommon)
-                $taskBootstrapProject=@('restore',$taskProject,'-r','win-x64','-p:PublishAot=true')+$taskBootstrapCommon
+                $taskBootstrapArtifacts=Join-Path $taskCacheRoot ('bootstrap/'+$(if($CompactPaths){'a'}else{$taskProfile}))
+                $taskBootstrapCommon=@('-p:NuGetAudit=false','--artifacts-path',$taskBootstrapArtifacts)
+                $taskBootstrapRestore=@('--locked-mode')
+                if($RestoreMode -ceq 'PrivateOffline'){
+                    $taskBootstrapCommon+=@('-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskBootstrapArtifacts 'unused-private.lock.json')))
+                    $taskBootstrapRestore=@('--source',(Join-Path $taskRoot '.cache/nuget/packages'))
+                }
+                Invoke-EngineCliBuildStage $taskRoot $taskDotnet (@('restore',(Join-Path $taskRoot 'eng/WindowsSdk/WindowsSdk.csproj'))+$taskBootstrapRestore+$taskBootstrapCommon)
+                $taskBootstrapProject=@('restore',$taskProject,'-r','win-x64','-p:PublishAot=true')+$taskBootstrapRestore+$taskBootstrapCommon
                 if($GameDevelopment){$taskBootstrapProject+='-p:EnableGameDevelopment=true'}
                 Invoke-EngineCliBuildStage $taskRoot $taskDotnet $taskBootstrapProject
                 $taskNative=Get-EngineNativeBuildEnvironment -Root $taskRoot -PackagesRoot $env:NUGET_PACKAGES
@@ -310,9 +367,11 @@ function Get-EngineCliProduct {
             $taskNativeFingerprint=$taskNative.Fingerprint
         }
         $taskUnsupported=$false
-        try{$taskGraph=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint}
-        catch{if(-not $_.Exception.Message.StartsWith('BUILD_CACHE_UNSUPPORTED:')){throw};$taskUnsupported=$true;$taskGraph=$null;[Console]::Error.WriteLine('[startup] '+$_.Exception.Message+' Full build; no reuse.')}
+        try{$taskGraph=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint $RestoreMode ([bool]$CompactPaths)}
+        catch{if($RequireSupported -or -not $_.Exception.Message.StartsWith('BUILD_CACHE_UNSUPPORTED:')){throw};$taskUnsupported=$true;$taskGraph=$null;[Console]::Error.WriteLine('[startup] '+$_.Exception.Message+' Full build; no reuse.')}
+        if($taskGraph){Assert-EngineBuildCompilerPaths $taskGraph $taskCompilerArtifacts $MaximumCompilerPathLength}
         $taskInputMs=$taskWatch.Elapsed.TotalMilliseconds
+        $taskInputDiagnostics=if($taskGraph){[pscustomobject]@{globalKey=$taskGraph.GlobalKey;environmentEntries=$taskGraph.EnvironmentEntries;globalFiles=$taskGraph.GlobalFiles}}else{$null}
         $taskScope=Get-EngineBuildHash @($taskProject)
         $taskReceiptPath=Join-Path $taskCacheRoot ($Identity+'-'+$taskProfile+'-'+$taskScope.Substring(0,12)+'.json')
         $taskSaved=$null
@@ -322,12 +381,12 @@ function Get-EngineCliProduct {
             $taskRequiredNames=if($Runtime -ceq 'CoreCLR'){@(($Assembly+'.dll'),($Assembly+'.deps.json'),($Assembly+'.runtimeconfig.json'))}else{@($Assembly+'.exe')}
             if(@($taskRequiredNames | Where-Object {$_ -cnotin $taskSaved.files.name}).Count -eq 0 -and (Test-EngineBuildTree $taskAccepted $taskSaved.files)){
                 [Console]::Error.WriteLine('[startup] products reused; restore/build skipped')
-                return [pscustomobject]@{Products=$taskAccepted;CacheHit=$true;InputKey=$taskGraph.InputKey;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=0.0;BuildMs=0.0;InvalidatedProjects=@();Runtime=$Runtime;ReuseSupported=$true}
+                return [pscustomobject]@{Products=$taskAccepted;Files=@($taskSaved.files);CacheHit=$true;InputKey=$taskGraph.InputKey;InputDiagnostics=$taskInputDiagnostics;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=0.0;BuildMs=0.0;InvalidatedProjects=@();Runtime=$Runtime;ReuseSupported=$true}
             }
         }
         $taskStateWatch=[Diagnostics.Stopwatch]::StartNew()
-        $taskArtifactScope=if($taskUnsupported){'fallback-'+[Guid]::NewGuid().ToString('N')}else{$taskProfile}
-        $taskArtifacts=Join-Path $taskCacheRoot ('artifacts/'+$taskArtifactScope)
+        $taskArtifactScope=if($taskUnsupported){'fallback-'+[Guid]::NewGuid().ToString('N')}elseif($CompactPaths){'a'}else{$taskProfile}
+        $taskArtifacts=Join-Path $taskCacheRoot $(if($CompactPaths -and -not $taskUnsupported){'a'}else{'artifacts/'+$taskArtifactScope})
         $taskStateRoot=Join-Path $taskCacheRoot ('states/'+$taskArtifactScope);$null=New-Item -ItemType Directory -Path $taskStateRoot -Force
         $taskRestorePath=Join-Path $taskStateRoot ('restore-'+$taskScope+'.json');$taskRestoreSaved=$null
         if(Test-Path -LiteralPath $taskRestorePath){try{$taskRestoreSaved=Get-Content -LiteralPath $taskRestorePath -Raw | ConvertFrom-Json}catch{}}
@@ -344,12 +403,17 @@ function Get-EngineCliProduct {
             }
         }
         $taskCommon=@('-r','win-x64','-p:NuGetAudit=false','--artifacts-path',$taskArtifacts)
+        $taskRestoreArguments=@('--locked-mode')
+        if($RestoreMode -ceq 'PrivateOffline'){
+            $taskCommon+=@('-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskArtifacts 'unused-private.lock.json')))
+            $taskRestoreArguments=@('--source',(Join-Path $taskRoot '.cache/nuget/packages'))
+        }
         if(-not $taskUnsupported -or $GameDevelopment){$taskCommon+=('-p:EnableGameDevelopment='+([bool]$GameDevelopment).ToString().ToLowerInvariant())}
         $taskRestoreAot=$Runtime -ceq 'NativeAOT' -or -not $GameDevelopment
         $taskRestoreMs=0.0;$taskBuildMs=0.0
         if($taskNeedRestore){
             $taskStage=[Diagnostics.Stopwatch]::StartNew()
-            Invoke-EngineCliBuildStage $taskRoot $taskDotnet (@('restore',$taskProject,('-p:PublishAot='+$taskRestoreAot.ToString().ToLowerInvariant()),'--locked-mode')+$taskCommon)
+            Invoke-EngineCliBuildStage $taskRoot $taskDotnet (@('restore',$taskProject,('-p:PublishAot='+$taskRestoreAot.ToString().ToLowerInvariant()))+$taskRestoreArguments+$taskCommon)
             $taskRestoreMs=$taskStage.Elapsed.TotalMilliseconds
             if(-not $taskUnsupported){
                 $taskRestoreProjects=@($taskGraph.Projects | ForEach-Object {[pscustomobject]@{name=$_.Name;files=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$_.Name)) -TopLevelOnly)}})
@@ -397,7 +461,7 @@ function Get-EngineCliProduct {
         Invoke-EngineCliBuildStage $taskRoot $taskDotnet $taskBuildArguments $taskNative $taskLog
         $taskBuildMs=$taskStage.Elapsed.TotalMilliseconds
         $taskPublicationWatch=[Diagnostics.Stopwatch]::StartNew()
-        if(-not $taskUnsupported -and (Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint).InputKey -cne $taskGraph.InputKey){throw 'CLI source changed during build; retry with stable inputs.'}
+        if(-not $taskUnsupported -and (Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint $RestoreMode ([bool]$CompactPaths)).InputKey -cne $taskGraph.InputKey){throw 'CLI source changed during build; retry with stable inputs.'}
         $taskPublicationSourceMs=$taskPublicationWatch.Elapsed.TotalMilliseconds
         $taskPublicationStage=[Diagnostics.Stopwatch]::StartNew()
         $taskRequired=$Assembly+$(if($Runtime -ceq 'NativeAOT'){'.exe'}else{'.dll'})
@@ -433,6 +497,6 @@ function Get-EngineCliProduct {
         $taskPublicationStage.Restart()
         if(-not $taskUnsupported){Write-EngineBuildReceipt $taskReceiptPath ([pscustomobject]@{schema=2;inputKey=$taskGraph.InputKey;assembly=$Assembly;products=$taskRelative;files=$taskAcceptedFiles})}
         $taskReceiptMs=$taskPublicationStage.Elapsed.TotalMilliseconds
-        [pscustomobject]@{Products=$taskAccepted;CacheHit=$false;InputKey=$(if($taskGraph){$taskGraph.InputKey}else{$null});TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=$taskRestoreMs;BuildMs=$taskBuildMs;InputMs=$taskInputMs;StateMs=$taskStateMs;PublicationMs=$taskPublicationWatch.Elapsed.TotalMilliseconds;PublicationSourceMs=$taskPublicationSourceMs;ProductScanMs=$taskProductScanMs;MoveCheckMs=$taskMoveCheckMs;ProjectStateMs=$taskProjectStateMs;ReceiptMs=$taskReceiptMs;InvalidatedProjects=$(if($taskGraph){@($taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)} | ForEach-Object {$_.Name})}else{@()});Runtime=$Runtime;ReuseSupported=(-not $taskUnsupported)}
+        [pscustomobject]@{Products=$taskAccepted;Files=@($taskAcceptedFiles);CacheHit=$false;InputKey=$(if($taskGraph){$taskGraph.InputKey}else{$null});InputDiagnostics=$taskInputDiagnostics;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=$taskRestoreMs;BuildMs=$taskBuildMs;InputMs=$taskInputMs;StateMs=$taskStateMs;PublicationMs=$taskPublicationWatch.Elapsed.TotalMilliseconds;PublicationSourceMs=$taskPublicationSourceMs;ProductScanMs=$taskProductScanMs;MoveCheckMs=$taskMoveCheckMs;ProjectStateMs=$taskProjectStateMs;ReceiptMs=$taskReceiptMs;InvalidatedProjects=$(if($taskGraph){@($taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)} | ForEach-Object {$_.Name})}else{@()});Runtime=$Runtime;ReuseSupported=(-not $taskUnsupported)}
     }finally{$taskLock.Dispose()}
 }
