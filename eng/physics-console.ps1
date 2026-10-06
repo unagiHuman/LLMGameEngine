@@ -23,15 +23,15 @@ if(-not$taskOptions.ContainsKey('--profile')-and$taskOptions.ContainsKey('--proj
 $taskProject=if($taskOptions.ContainsKey('--project')){[IO.Path]::GetFullPath($taskOptions['--project'])}else{Join-Path $taskRoot ('src/'+$(if($taskProfile-ceq'controller'){'Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj'}elseif($taskProfile-ceq'mutable'){'Samples.PhysicsMutable/Samples.PhysicsMutable.csproj'}else{'Samples.PhysicsWalk/Samples.PhysicsWalk.csproj'}))}
 $taskRuntime=if($taskOptions.ContainsKey('--runtime')){$taskOptions['--runtime']}else{'CoreCLR'};if($taskRuntime-cnotin@('CoreCLR','NativeAOT')){throw 'Unsupported runtime.'}
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
-$taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$taskBuild=Join-Path $taskPreparation 'build';$taskProducts=Join-Path $taskPreparation 'products';$taskConsole=Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
-function Invoke-PhysicsConsolePreparation([string]$Name,[string]$Executable,[string[]]$Arguments){
- $taskStart=[Diagnostics.ProcessStartInfo]::new($Executable);$taskStart.WorkingDirectory=$taskRoot;$taskStart.UseShellExecute=$false;$taskStart.CreateNoWindow=$true;$taskStart.RedirectStandardOutput=$true;$taskStart.RedirectStandardError=$true;foreach($taskArgument in $Arguments){$taskStart.ArgumentList.Add($taskArgument)}
- $taskProcess=[Diagnostics.Process]::Start($taskStart);try{$taskStdout=$taskProcess.StandardOutput.ReadToEndAsync();$taskStderr=$taskProcess.StandardError.ReadToEndAsync();$taskProcess.WaitForExit();[IO.File]::WriteAllText((Join-Path $taskPreparation ($Name+'.log')),$taskStdout.GetAwaiter().GetResult()+$taskStderr.GetAwaiter().GetResult());if($taskProcess.ExitCode-ne0){throw ($Name+' failed. See '+$taskPreparation)}}finally{$taskProcess.Dispose()}
-}
-$taskPrivateProperties=@('-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskBuild 'unused-private.lock.json')))
-Invoke-PhysicsConsolePreparation 'restore' $taskDotnet (@('restore',$taskConsole,'-r','win-x64','-p:PublishAot=false','-p:NuGetAudit=false','--source',$env:NUGET_PACKAGES,'--artifacts-path',$taskBuild)+$taskPrivateProperties)
-Invoke-PhysicsConsolePreparation 'build' $taskDotnet (@('build',$taskConsole,'-c','Release','-r','win-x64','-p:PublishAot=false','--no-restore','--artifacts-path',$taskBuild,'-o',$taskProducts)+$taskPrivateProperties)
-$taskShaders=Join-Path $taskPreparation 'shaders';Invoke-PhysicsConsolePreparation 'shaders' 'pwsh' @('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-p6-shaders.ps1'),'-OutputDirectory',$taskShaders)
+$taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$taskConsole=Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
+. (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
+$taskBuilt=Get-EngineCliProduct $taskRoot $taskConsole 'physics-console' 'Engine.DebugConsole'
+$taskProducts=$taskBuilt.Products
+$taskBuilt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $taskPreparation 'build-receipt.json') -Encoding utf8
+. (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
+$taskShaderBuilt=Get-EngineP6ShaderProduct -Root $taskRoot
+$taskShaders=$taskShaderBuilt.Products
+$taskShaderBuilt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskPreparation 'shader-receipt.json') -Encoding utf8
 $taskArguments=@((Join-Path $taskProducts 'Engine.DebugConsole.dll'),'--physics-development','--profile',$taskProfile,'--root',$taskRoot,'--project',$taskProject,'--runtime',$taskRuntime,'--output',$taskOutput,'--shaders',(Join-Path $taskShaders 'a'))
 if($taskVerify){$taskArguments+='--verify'};if($taskOptions.ContainsKey('--save')){$taskArguments+=@('--snapshot',[IO.Path]::GetFullPath($taskOptions['--save']))};if($taskOptions.ContainsKey('--ready-file')){$taskArguments+=@('--ready-file',$taskOptions['--ready-file'])}
 if($taskOptions.ContainsKey('--game-profile')){$taskArguments+=@('--game-profile',$taskOptions['--game-profile'])}

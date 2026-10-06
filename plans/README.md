@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[エンジンBuild高速化](build-performance-progress.md)|内容依存のproject別差分Compile、Restore分離、Native工具環境共有、Physics固定Shader/製品再利用。[Build契約v2](../spec/build-product-cache-v2.md)。同Source比較・失敗時旧製品保持・適格性fallbackと限定範囲|
 |[ControllerのLoad応答改善](physics-controller-load-performance-progress.md)|実Console CoreCLR94.0→48.5秒／NativeAOT102.6→53.0秒。受理済み証明の厳密な依存比較とコピー隔離、外部全履歴検査・4別PID128Tick・SDK8を維持。[再利用・計測契約](../spec/physics-controller-load-performance-v1.md)。残る数十秒と限定受入を記録|
 |[Shadow Projection現在値更新とCamera移動](shadow-projection-values-progress.md)|同じMap構成でVP／split／sampling／選択Cameraを明示更新。再Cook・native再確保なし、全読者の現在値／保存、失敗時warm保持。両Runtime各219検査。[制作契約](../spec/shadow-projection-values-v1.md)|
 |[Shadow付き静的Probe Capture](shadow-probe-capture-progress.md)|公開opt-inで単一／Cascade Shadowを6面HDRとDiffuse／GGXへ含める。独立Selection Camera、出所／stale、Forward／Deferred・owned復元。両Runtime各173検査。[制作契約](../spec/shadow-probe-capture-v1.md)。一般品質と次工程を分離|

@@ -45,7 +45,8 @@ try {
     $taskBroken = $taskOriginal.Clone(); $taskBroken[0] = $taskBroken[0] -bxor 1
     [IO.File]::WriteAllBytes($taskRuntime,$taskBroken); [IO.File]::SetLastWriteTimeUtc($taskRuntime,$taskTime)
     $taskRecovered = Get-EngineCliProduct $taskRoot 'src/Engine.GraphicsShowcase/Engine.GraphicsShowcase.csproj' 'graphics-showcase' 'Engine.GraphicsShowcase'
-    if ($taskRecovered.CacheHit -or -not [Linq.Enumerable]::SequenceEqual[byte]($taskOriginal,[IO.File]::ReadAllBytes($taskRuntime))) { throw 'Corrupt build product was not rebuilt.' }
+    $taskRecoveredRuntime = Join-Path $taskRecovered.Products 'Engine.GraphicsShowcase.runtimeconfig.json'
+    if ($taskRecovered.CacheHit -or -not [Linq.Enumerable]::SequenceEqual[byte]($taskOriginal,[IO.File]::ReadAllBytes($taskRecoveredRuntime)) -or -not [Linq.Enumerable]::SequenceEqual[byte]($taskBroken,[IO.File]::ReadAllBytes($taskRuntime))) { throw 'Product recovery must publish a valid generation and preserve the previous directory.' }
     $taskRecovered | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskRun 'build-recovery.json') -Encoding utf8
     $taskCache = Join-Path $taskRun 'shader-cache'; $taskSeed = Join-Path $taskRun 'seed/report.json'
     foreach ($taskMode in @('seed','warm','repair','malformed','final')) {

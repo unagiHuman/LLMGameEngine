@@ -70,8 +70,9 @@ function Invoke-EnginePreparation([string]$Executable, [string[]]$Arguments) {
 try {
     if (-not (Test-Path -LiteralPath $taskDotnet -PathType Leaf)) { Invoke-EnginePreparation 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap.ps1')) }
     $taskCli = Join-Path $taskRoot 'src/Engine.Cli/Engine.Cli.csproj'
-    Invoke-EnginePreparation $taskDotnet @('restore', $taskCli, '-r', 'win-x64', '-p:PublishAot=true', '--locked-mode')
-    Invoke-EnginePreparation $taskDotnet @('build', $taskCli, '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:PublishAot=false', '-o', $taskProducts)
+    . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
+    $taskBuilt = Get-EngineCliProduct $taskRoot $taskCli 'engine-cli' 'Engine.Cli'
+    $taskProducts = $taskBuilt.Products
     # Preserve the caller's cwd so relative --path values refer to their directory.
     # Project commands also find the checkout when invoked outside it.
     $taskCliArguments = @($args)

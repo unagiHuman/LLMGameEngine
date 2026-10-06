@@ -38,14 +38,26 @@ $taskExpectedRuntime = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'depen
 $taskFixture = Join-Path $taskRoot 'tests/numerics/vectors-q32.32-v1.json'
 $taskFixtureData = Get-Content -LiteralPath $taskFixture -Raw | ConvertFrom-Json
 $taskFixtureHash = (Get-FileHash -LiteralPath $taskFixture -Algorithm SHA256).Hash.ToLowerInvariant()
+. (Join-Path $PSScriptRoot 'private/native-build-environment.ps1')
+$taskNativeBuildEnvironment = $null
 
 function Invoke-RecordedCommand {
     param([string]$Name, [string]$Executable, [string[]]$Arguments, [int]$ExpectedExitCode = 0)
     $taskLog = Join-Path $taskOutput ($Name + '.log')
     Write-Host ('Running ' + $Name)
     $taskClock = [System.Diagnostics.Stopwatch]::StartNew()
-    $taskLines = @(& $Executable @Arguments 2>&1 | ForEach-Object { $_.ToString() })
-    $taskExit = $LASTEXITCODE
+    $taskSharedNativeEnvironment = $null -ne $taskNativeBuildEnvironment -and
+        ($Name -eq 'nativeaot-publish' -or ([IO.Path]::GetFileName($Executable) -ieq 'pwsh.exe'))
+    if ($taskSharedNativeEnvironment) {
+        # The parent holds checked tool read-locks across each nested suite. Its
+        # NativeAOT publishes inherit PATH/LIB and the environmental-tools property.
+        $taskCommand = Invoke-EngineNativeBuildCommand -Environment $taskNativeBuildEnvironment -Executable $Executable -Arguments $Arguments -WorkingDirectory $taskRoot
+        $taskLines = @(($taskCommand.StandardOutput + $taskCommand.StandardError) -split '\r?\n')
+        $taskExit = $taskCommand.ExitCode
+    } else {
+        $taskLines = @(& $Executable @Arguments 2>&1 | ForEach-Object { $_.ToString() })
+        $taskExit = $LASTEXITCODE
+    }
     $taskClock.Stop()
     $taskLines | Set-Content -LiteralPath $taskLog -Encoding utf8
     $taskSteps.Add([ordered]@{
@@ -134,6 +146,15 @@ try {
     Confirm-Startup 'coreclr-startup-metadata' $taskCoreClrJson 'CoreCLR'
     $null = Invoke-RecordedCommand 'coreclr-invalid-argument' $taskDotnet @($taskManagedDll, '--invalid') 2
     $taskNativeDirectory = Join-Path $taskOutput 'native'
+    $taskNativePreparation = [Diagnostics.Stopwatch]::StartNew()
+    $taskNativeBuildEnvironment = Get-EngineNativeBuildEnvironment -Root $taskRoot -PackagesRoot $env:NUGET_PACKAGES
+    $taskNativePreparation.Stop()
+    $taskSteps.Add([ordered]@{
+        name = 'nativeaot-tool-environment'; passed = $true
+        origin = $taskNativeBuildEnvironment.Origin
+        wallClockMilliseconds = $taskNativePreparation.Elapsed.TotalMilliseconds
+        toolPreparationMilliseconds = $taskNativeBuildEnvironment.PreparationMilliseconds
+    })
     $null = Invoke-RecordedCommand 'nativeaot-publish' $taskDotnet @(
         'publish', $taskRunner, '-c', 'Release', '-r', 'win-x64', '--no-restore',
         '-p:PublishAot=true', '-o', $taskNativeDirectory)
