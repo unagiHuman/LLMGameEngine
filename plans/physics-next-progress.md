@@ -1,14 +1,16 @@
-# 物理側の順次作業 2026-10-06
+# 物理側の順次作業 2026-10-07
 
-## 2026-10-07 v6限定G5受入とローカル再現への移行
+## 2026-10-07 v6限定G5受入とローカルclean再現完了
 
 工程7の新G5 `g5-sb6-v1` はpassed。CoreCLR／NativeAOT／repeat各6,518検査、99 report／96新別PID128Tick、2,128全bytes比較／1,461,524,404bytesを確認した。同じ最終Sourceの工程8用親はD16 `d6`（12 report／6再開／715比較）、Yaw `y6`（7／4／444）、Joint `j6`（14／8／1,226）がすべてpassed。4親のsource／lock／製品／raw終端変更0を確認した。clean helperが各親のactual code形状・length／SHA一致を要求し、変更前のv5親を流用できないため、3旧profileの確認はこの保存点に対する1回限りの正式回帰として行った。原本と5採用fileのbefore／after pinは `../../v6-final-parents.json` に記録する。
 
-次はclean Source commit後、このPCで `cr6` のfresh Build／選択保存点再開を行う。`cr6` は未実行で、CIはユーザー指示で使わない。Windows x64の数値安定性・決定性の限定受入とし、64Hz性能・一般G5／全Physics Alpha・ARM64／他Targetは未認証。通常の修正確認は対象を絞り、具体的な変更や失敗なしに全matrixを反復しない。確認を閉じた生成物は再現に必要な親入力・原本reportだけを残し、簡易削除記録へまとめる。以下の「正式G5未確認」等は各時点の履歴として読む。
+ユーザーの「CI使わず、こちらで実行できますか？」に従い、このPCで `cr6` を実行しpassed／completeを確認した。保存点は `44cc63ef01fc605e76e73ffddcf2167817a3c8be`、tree `7df17c0ea05bd8d1722babb1aa4e60f2221adb56`。1,415 tracked fileのGit blob／作業Source／fresh cloneの全bytes照合、独立SDKと明示offline依存、CoreCLR／NativeAOTの12 fresh Build、18新別PIDの各128Tick再開がpassed。74全bytes比較／75,829,862bytesが一致し、Source・入力・tool・製品・解決graph・consumer rawの終端不変確認もpassed。原本は [cr6/report.json](../artifacts/cr6/report.json)、SHA256 `1bd48e184ec96af79d62cff0835e5e1fed2a98fcc1ace8975383a297b552fbd8`。外側の実行記録は `../../v6-local-repro-receipt.json`、CI実行・remote操作は0。
 
-クリーン再現の初回はBuild／consumer開始前に停止した。Gitの安全なディレクトリ指定を各コマンドの正規化パスへ揃え、PowerShellによるnull環境値の空文字化を避けてSDK resolver overrideを実際に削除するようhelperを修正した。環境値の小さい再現で空値時のSDK解決拒否と削除後のnet10.0／独立SDK解決成功を確認した。物理Source・親matrix・fixture／oracle／許容値は変更していない。停止した原本を残し、修正helperを含む新しいclean commitから再実行する。
+これは選択した受入保存点のWindows x64再ビルド・再開であり、長時間matrixを追加反復した結果ではない。工程7の限定数値安定性・決定性と、工程8のローカルclean再現を完了した。64Hz性能、一般G5／全Physics Alpha、ARM64／他Target、新ControllerのGame／Lab／SDK接続は別作業として残る。CIは今回の対象外。通常の修正確認は対象を絞り、具体的な変更や失敗なしに全matrixを反復しない。以下の未実行・修復中の記述は各時点の履歴として読む。
 
-続く `d57727c` の再現は12 fresh Buildと最初のD16 consumerがpassedしたが、終了済みの別G5 consumerのPID34920をWindowsが再利用したため、全過去PIDとの比較が誤拒否した。選択producer36004との相違と新18件内のPID重複禁止を維持し、実OSの起動／終了時刻とreport開始時刻を照合するようhelperを修正する。新18件の終了済みhandleだけを最終closureまで保持し、今回のmatrix内の番号再利用を防ぐ。旧原本はfailedのまま保持し、物理コード・許容値・固定入力の変更や旧G5 matrixの追加実行は行わない。
+検証準備では、Git safe.directoryのパス正規化、空環境値によるSDK解決失敗、Windowsの終了済み過去PID再利用、JSON日時のUTC型、D16 Session固有のscalar検査数／results配列をhelper側で修正した。実OS起動／終了時刻、今回18件内のPID重複禁止、全resultsのbool成功、完全raw比較を維持する。物理Source・固定入力・oracle・許容値は変更していない。5準備失敗はfailedのままで、成功集計へ継承しない。
+
+容量整理はユーザーの最小保持指示に従い、4親の不要生成物9,158file／3,381,993,702bytesと、cr6の私有SDK・NuGet・fresh clone・Build・詳細ログ17,146file／3,829,307,420bytesを削除した。4親は155file／68,258,056bytes、cr6は原本・台帳・18最終保存の43file／19,764,280bytesを保持する。5準備失敗とfocused補助データも48file／20,781,969bytesを削減し、SHA／原因を `../../v6-preparation-failures-history.json` に保存した。削除後に失敗runの詳細rawを再照合できるとは扱わない。共有SDK／NuGet、Source／Git、正式親入力と成功原本は保持。簡易記録は `../../cleanup-summary-20261007.md`、各削除receiptは `../../v6-parent-cleanup.json`／`../../v6-cr6-cleanup.json`／`../../v6-preparation-failures-cleanup.json`。削除byte数には実行中に作成したコピーも含み、ディスク空き容量の純増や性能改善へ換算しない。
 
 ## 2026-10-06 回転Sphere/Box CCDのv6取り込み
 
@@ -56,8 +58,8 @@ v19を配置した同一Sourceで、Joint `jstb-v1`（14 report／8再開）、D
 |4|Controllerからdynamic Bodyを押す|[v16数値／Session限定受入](physics-dynamic-controller-progress.md)。runtime1,923＋helper917検査、715全bytes比較74,173,698bytes・6新別PID128Tickがpassed。旧Physics defaultも両Runtime／repeat各55,811検査・30新別PID128Tickと固定SHAを維持|
 |5|回転床carry|[v17幾何carry限定受入](physics-yaw-carry-progress.md)。各Runtime／repeat16,608検査、4新別PID128Tick、444全bytes比較17,184,514bytes。有限fixedCOM yaw Box／全orbit proof／allstatic Query view。一般Rigid応答・歩行等の同時運用は別工程|
 |6|ControllerとJointの混在Session|[最終Sourceのv5限定受入](physics-joint-controller-progress.md)。jfin-v1は14 report／runtime20,256、8新PID128Tick／1,226比較操作515,719,080bytesがpassed。JNMの2 source同値比較と最終D16／Yaw／旧public回帰も完了。3専用予算境界fixtureは未達でNumeric coverage=falseを保持|
-|7|限定Physics Alpha G5|[固定正式matrixの初回失敗](physics-g5-numeric-progress.md)。g5-f1はCoreCLR主producer1／consumer0で停止、4seed各Rのwarm／sleep条件、D16 Tick238法線残差、J18のwarm／sleep条件に計12failure。固定8入力／oracle／予算を維持し実欠陥を修復中。私有候補のseed1診断は正式成功・旧CID互換の受入にしない|
-|8|ARM64／他Target／CI／clean再現|独立レビュー済みWindows再現helper／CPU CI workflow／specは配置済み・未実行。正式G5の成功親をまだ取得していない。clean Source commitとD16／Yaw／Joint／成功G5の4親manifestから再現を開始する。実hosted CI・ARM64／他Targetは未認証|
+|7|限定Physics Alpha G5|[v19-v6の限定数値安定性・決定性](physics-g5-numeric-progress.md)がpassed。3 producer各6,518検査・96新別PID128Tick・2,128全bytes比較。性能・一般G5／全Alphaは別受入|
+|8|ARM64／他Target／CI／clean再現|Windows x64のローカルcr6がpassed。保存点44cc63e、12 fresh Build／18新PID128Tick／74全bytes比較。CIは今回対象外、ARM64／他Targetは未実行の別作業|
 
 ## 2026-10-06 最終Sourceの回帰と残る工程
 

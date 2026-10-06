@@ -4,7 +4,7 @@
 
 Sphere/Boxの回転接触を追加の全区間norm下限証明で修復し、World／Proof CIDとFingerprintを改訂した最終Sourceで、新原本 `artifacts/g5-sb6-v1/report.json` がpassed（SHA256 `8ca2eb10a6b6cde6d0740e77469aa8187f4a48983c78a3b26e6bb478f2426b21`）。固定fixture／oracle／許容値／反復予算を維持し、3 producer各6,518検査、99 report／96新別PID128Tick、2,128全bytes比較／1,461,524,404bytesを確認した。133入力・27 private製品とsource／lock／製品／rawの終端変更は0。Windows x64の限定数値安定性・matrix決定性がpassedであり、性能予算・環境適格性・一般G5／全Physics Alpha・ARM64は認証しない。旧 `g5-f1`／`g5-stb-v1` のfailed履歴を上書きしない。
 
-同SourceのD16 `d6`、Yaw `y6`、Joint `j6` も各1回passed。次は4親とclean Source保存点に基づくローカル `cr6` の再ビルド・選択保存再開で、まだ未実行。ユーザー指示に従いCIを使わない。以下の修復中・未採用・failedは各時点の履歴である。
+同SourceのD16 `d6`、Yaw `y6`、Joint `j6` も各1回passed。4親とclean Source保存点 `44cc63ef01fc605e76e73ffddcf2167817a3c8be` に基づくローカル `cr6` もpassed。12 fresh Build／18新別PID128Tick／74全bytes比較75,829,862bytesと終端不変確認が成功した（原本SHA256 `1bd48e184ec96af79d62cff0835e5e1fed2a98fcc1ace8975383a297b552fbd8`）。CIは使用せず、長時間G5 matrixの再実行でもない。詳細と残作業は[現在の工程](physics-next-progress.md)を参照。以下の修復中・未採用・failedは各時点の履歴である。
 
 ## 2026-10-06 新G5の失敗と短い対象診断
 

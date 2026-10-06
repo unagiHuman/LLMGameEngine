@@ -1,6 +1,6 @@
 # Windows physics source reproducibility subset v1 — draft
 
-This is an unexecuted contract proposal for the next physics verification stage. It follows the physics-next plan after D16, Y17, J18 and scoped G5 numeric acceptance. It does not modify the existing `verify-clean.ps1`, foundation CI, public physics profiles or any solver budgets. Planning references after placement: [physics-next progress](../plans/physics-next-progress.md), [104-week plan, W43–48/G5](../plans/CSharp_LLM_First_Engine_Weekly_Plan_104w.md).
+This contract is implemented by `eng/verify-physics-source-repro.ps1`. The local Windows x64 run `artifacts/cr6/report.json` passed on 2026-10-07 after D16, Y17, J18 and scoped G5 numeric acceptance. Its committed source is `44cc63ef01fc605e76e73ffddcf2167817a3c8be`; the original report SHA256 is `1bd48e184ec96af79d62cff0835e5e1fed2a98fcc1ace8975383a297b552fbd8`. It completed 12 fresh Builds, 18 new-process 128-Tick consumers and 74 full comparisons totaling 75,829,862 bytes, including final immutable closure. CI was excluded at the user's request. This does not modify the existing `verify-clean.ps1`, foundation CI, public physics profiles or any solver budgets. References: [physics-next progress](../plans/physics-next-progress.md), [104-week plan, W43–48/G5](../plans/CSharp_LLM_First_Engine_Weekly_Plan_104w.md).
 
 ## Authority and inputs
 
