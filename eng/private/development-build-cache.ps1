@@ -171,11 +171,34 @@ function Assert-DevelopmentInheritedControls([string]$OriginalDirectory,[string]
         $taskParent=[IO.Path]::GetDirectoryName($taskParent)
     }
 }
+function Get-DevelopmentTreePaths([string]$Directory){
+    if(-not(Test-Path -LiteralPath $Directory -PathType Container)){return @()}
+    Assert-EngineBuildDirectory $Directory $Directory -SkipSubtree
+    $taskTreeRoot=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Directory))
+    $taskDirectories=[Collections.Generic.Stack[IO.DirectoryInfo]]::new();$taskDirectories.Push([IO.DirectoryInfo]::new($taskTreeRoot))
+    $taskPaths=[Collections.Generic.List[string]]::new()
+    while($taskDirectories.Count){
+        $taskDirectory=$taskDirectories.Pop()
+        foreach($taskEntry in $taskDirectory.EnumerateFileSystemInfos()){
+            # Include hidden/system entries and reject redirects before traversal.
+            if($taskEntry.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Build cache entry must not be redirected.'}
+            if($taskEntry.Attributes -band [IO.FileAttributes]::Directory){$taskDirectories.Push([IO.DirectoryInfo]$taskEntry)}
+            else{$taskPaths.Add($taskEntry.FullName)}
+        }
+    }
+    $taskPaths.Sort([StringComparer]::Ordinal)
+    return $taskPaths.ToArray()
+}
 
 $taskWatch=[Diagnostics.Stopwatch]::StartNew();$taskLock=$null;$taskOutputReady=$false
 $taskStreams=[Collections.Generic.Dictionary[string,IO.FileStream]]::new([StringComparer]::OrdinalIgnoreCase)
 $taskWildcardRoots=[Collections.Generic.List[object]]::new()
-$taskReceipt=[ordered]@{schema=1;status='failed';products=$null;files=@();cacheHit=$false;inputKey=$null;inputDiagnostics=$null;totalMs=0.0;restoreMs=0.0;buildMs=0.0;runtime=$Runtime;restoreMode=$RestoreMode;reuseSupported=$false;actualBuildProject=$null;transformation=$null;diagnostic=$null}
+$taskAdapterTiming=[ordered]@{validationMs=0.0;lockWaitMs=0.0;mirrorPrepareMs=0.0;candidateObservationMs=0.0;transformationMs=0.0;mirrorUpdateMs=0.0;productMs=0.0;postSourceVerificationMs=0.0;receiptPreparationMs=0.0;finalizationMs=0.0}
+# Mirror preparation includes its candidate, transformation and update stages.
+# Retain every watch so a failure also records the interrupted stage's time.
+$taskAdapterWatches=[ordered]@{validationMs=[Diagnostics.Stopwatch]::StartNew();lockWaitMs=$null;mirrorPrepareMs=$null;candidateObservationMs=$null;transformationMs=$null;mirrorUpdateMs=$null;productMs=$null;postSourceVerificationMs=$null;receiptPreparationMs=$null;finalizationMs=$null}
+$taskProductTiming=[ordered]@{inputMs=$null;stateMs=$null;publicationMs=$null;publicationSourceMs=$null;productScanMs=$null;moveCheckMs=$null;projectStateMs=$null;receiptMs=$null;nativePreparationMs=$null;preflightMs=$null;inputGraphCount=$null;nativeEnvironmentOrigin=$null}
+$taskReceipt=[ordered]@{schema=1;status='failed';products=$null;files=@();cacheHit=$false;inputKey=$null;inputDiagnostics=$null;totalMs=0.0;restoreMs=0.0;buildMs=0.0;productTiming=$taskProductTiming;adapterTiming=$taskAdapterTiming;runtime=$Runtime;restoreMode=$RestoreMode;reuseSupported=$false;actualBuildProject=$null;transformation=$null;diagnostic=$null}
 $taskExit=1
 try{
     $taskRoot=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root))
@@ -192,18 +215,29 @@ try{
     Assert-DevelopmentInheritedControls ([IO.Path]::GetDirectoryName($taskOriginal)) $taskRoot
     Assert-DevelopmentInheritedControls $taskCandidateDirectory $taskRoot
     $null=New-Item -ItemType Directory -Path $taskCacheRoot,$taskOutput -Force
+    $taskAdapterWatches.validationMs.Stop()
     $taskLockWatch=[Diagnostics.Stopwatch]::StartNew()
+    $taskAdapterWatches.lockWaitMs=$taskLockWatch
     while(-not $taskLock){
         try{$taskLock=[IO.File]::Open((Join-Path $taskCacheRoot 'transaction.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
         catch [IO.IOException]{if($taskLockWatch.Elapsed.TotalSeconds -ge 60){throw 'Console build cache is busy.'};Start-Sleep -Milliseconds 100}
     }
-    $taskBefore=@(Get-EngineBuildTree $taskCandidateDirectory)
-    if($taskBefore.Count -eq 0 -or $taskBefore.Count -gt 4096 -or @($taskBefore | Where-Object {$_.name -match '(^|[\\/])(bin|obj)([\\/]|$)' -or [IO.Path]::GetFileName($_.name) -ieq 'DevelopmentCompiledIdentity.g.cs'}).Count){throw 'BUILD_CACHE_UNSUPPORTED: candidate snapshot contains generated outputs.'}
-    foreach($taskFile in $taskBefore){
-        $taskPath=Join-Path $taskCandidateDirectory $taskFile.name
+    $taskAdapterWatches.lockWaitMs.Stop()
+    $taskAdapterWatches.mirrorPrepareMs=[Diagnostics.Stopwatch]::StartNew()
+    $taskAdapterWatches.candidateObservationMs=[Diagnostics.Stopwatch]::StartNew()
+    $taskCandidatePaths=@(Get-DevelopmentTreePaths $taskCandidateDirectory)
+    if($taskCandidatePaths.Count -eq 0 -or $taskCandidatePaths.Count -gt 4096 -or @($taskCandidatePaths | Where-Object {[IO.Path]::GetRelativePath($taskCandidateDirectory,$_) -match '(^|[\\/])(bin|obj)([\\/]|$)' -or [IO.Path]::GetFileName($_) -ieq 'DevelopmentCompiledIdentity.g.cs'}).Count){throw 'BUILD_CACHE_UNSUPPORTED: candidate snapshot contains generated outputs.'}
+    $taskCandidateManifest=[Collections.Generic.List[object]]::new()
+    foreach($taskPath in $taskCandidatePaths){
+        Assert-EngineBuildDirectory $taskPath $taskCandidateDirectory -SkipSubtree
         $taskStream=[IO.File]::Open($taskPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);$taskStreams.Add($taskPath,$taskStream)
-        if($taskStream.Length -ne $taskFile.bytes -or [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($taskStream)) -cne $taskFile.sha256){throw 'Candidate source changed before mirror copy.'}
+        # The first digest is taken under the same retained handle used to copy.
+        # Later source inventories still verify this complete names/bytes proof.
+        $taskCandidateManifest.Add([pscustomobject]@{name=[IO.Path]::GetRelativePath($taskCandidateDirectory,$taskPath);bytes=$taskStream.Length;sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($taskStream))})
     }
+    $taskBefore=$taskCandidateManifest.ToArray()
+    $taskAdapterWatches.candidateObservationMs.Stop()
+    $taskAdapterWatches.transformationMs=[Diagnostics.Stopwatch]::StartNew()
     [xml]$taskXml=Get-Content -LiteralPath $taskCandidate -Raw
     $taskProfile=Get-DevelopmentIdentityProfile $taskXml $taskOriginal
     $taskScope=Get-EngineBuildHash @('console-source-v1',$taskOriginal,$Runtime,$RestoreMode)
@@ -224,6 +258,8 @@ try{
     }
     $taskIdentity=if($taskProfile.Gravity){'namespace '+$taskProfile.Namespace+'; public static class DevelopmentCompiledIdentity { public const string GoalSourceSha256 = "'+$taskSourceHashes['GravityGateGoalRule.cs']+'"; public const string ModuleSourceSha256 = "'+$taskSourceHashes['GravityGateModule.cs']+'"; }'}else{'namespace '+$taskProfile.Namespace+'; public static class DevelopmentCompiledIdentity { public const string LogicSha256 = "'+$taskSourceHashes[$taskProfile.Sources[0]]+'"; }'}
     $null=$taskProfile.Target.ParentNode.RemoveChild($taskProfile.Target)
+    $taskAdapterWatches.transformationMs.Stop()
+    $taskAdapterWatches.mirrorUpdateMs=[Diagnostics.Stopwatch]::StartNew()
     $taskExpectedFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($taskFile in $taskBefore){
         $null=$taskExpectedFiles.Add($taskFile.name)
@@ -234,13 +270,15 @@ try{
         Write-DevelopmentBytes (Join-Path $taskMirror $taskFile.name) $taskBytes $taskMirror
     }
     $null=$taskExpectedFiles.Add('DevelopmentCompiledIdentity.g.cs')
-    foreach($taskOld in @(Get-EngineBuildTree $taskMirror)){
-        if(-not $taskExpectedFiles.Contains($taskOld.name)){$taskOldPath=[IO.Path]::GetFullPath((Join-Path $taskMirror $taskOld.name));Assert-EngineBuildDirectory $taskOldPath $taskMirror;Remove-Item -LiteralPath $taskOldPath -Force}
+    foreach($taskOldPath in @(Get-DevelopmentTreePaths $taskMirror)){
+        $taskOldName=[IO.Path]::GetRelativePath($taskMirror,$taskOldPath)
+        if(-not $taskExpectedFiles.Contains($taskOldName)){Assert-EngineBuildDirectory $taskOldPath $taskMirror;Remove-Item -LiteralPath $taskOldPath -Force}
     }
     Write-DevelopmentBytes (Join-Path $taskMirror 'DevelopmentCompiledIdentity.g.cs') ([Text.Encoding]::UTF8.GetBytes($taskIdentity+"`n")) $taskMirror
     $taskMirrorProject=Join-Path $taskMirror ([IO.Path]::GetFileName($taskCandidate))
     Write-DevelopmentBytes $taskMirrorProject ([Text.Encoding]::UTF8.GetBytes($taskXml.OuterXml)) $taskMirror
     $taskMirrorBefore=@(Get-EngineBuildTree $taskMirror)
+    $taskAdapterWatches.mirrorUpdateMs.Stop()
     $taskReceipt.actualBuildProject=$taskMirrorProject
     $taskReceipt.transformation=[ordered]@{schema=1;scopeKey=$taskScope;compactPaths=$true;originalProject=$taskOriginal;candidateProject=$taskCandidate;namespace=$taskProfile.Namespace;boundSourceSha256=$taskSourceHashes;identitySourceSha256=(Get-EngineBuildHash @($taskIdentity+"`n"));expandedContent=$taskExpanded;wildcardRoots=$taskWildcardRoots.ToArray();candidateBefore=$taskBefore;candidateAfter=$null;mirrorBefore=$taskMirrorBefore;mirrorAfter=$null;sourceStable=$false}
     $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
@@ -248,7 +286,15 @@ try{
     # The helper rejects unknown declarations and checks compiler path bounds
     # before its first possible MSBuild call. Reuse its actual graph diagnostics
     # instead of hashing the same complete graph a third time in this adapter.
-    $taskProduct=Get-EngineCliProduct -Root $taskRoot -Project $taskMirrorProject -Identity 'game' -Assembly $taskAssembly -Runtime $Runtime -GameDevelopment -RestoreMode $RestoreMode -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -CacheDirectory $taskProductCache -EvidenceDirectory (Join-Path $taskOutput 'cache-build')
+    $taskAdapterWatches.mirrorPrepareMs.Stop()
+    $taskAdapterWatches.productMs=[Diagnostics.Stopwatch]::StartNew()
+    $taskProduct=Get-EngineCliProduct -Root $taskRoot -Project $taskMirrorProject -Identity 'game' -Assembly $taskAssembly -Runtime $Runtime -GameDevelopment -RestoreMode $RestoreMode -RequireSupported -CompactPaths -CacheNativeEnvironment:($Runtime -ceq 'NativeAOT') -MaximumCompilerPathLength 260 -CacheDirectory $taskProductCache -EvidenceDirectory (Join-Path $taskOutput 'cache-build')
+    $taskAdapterWatches.productMs.Stop()
+    foreach($taskTimingName in @($taskProductTiming.Keys)){
+        $taskTimingProperty=$taskProduct.PSObject.Properties[$taskTimingName]
+        if($null -ne $taskTimingProperty){$taskProductTiming[$taskTimingName]=$taskTimingProperty.Value}
+    }
+    $taskAdapterWatches.postSourceVerificationMs=[Diagnostics.Stopwatch]::StartNew()
     $taskAfter=@(Get-EngineBuildTree $taskCandidateDirectory);$taskMirrorAfter=@(Get-EngineBuildTree $taskMirror)
     $taskReceipt.transformation.candidateAfter=$taskAfter;$taskReceipt.transformation.mirrorAfter=$taskMirrorAfter
     if(-not(Test-EngineBuildManifest $taskAfter $taskBefore) -or -not(Test-EngineBuildManifest $taskMirrorAfter $taskMirrorBefore)){throw 'Development source changed during cached build; previous products remain available.'}
@@ -258,6 +304,8 @@ try{
         if(-not $taskWildcardRoot.stable){throw 'Wildcard content list or bytes changed during cached build; previous products remain available.'}
     }
     if(-not $taskProduct.ReuseSupported){throw 'BUILD_CACHE_UNSUPPORTED: product profile changed after preflight.'}
+    $taskAdapterWatches.postSourceVerificationMs.Stop()
+    $taskAdapterWatches.receiptPreparationMs=[Diagnostics.Stopwatch]::StartNew()
     $taskReceipt.transformation.sourceStable=$true
     $taskReceipt.status='passed';$taskReceipt.products=$taskProduct.Products;$taskReceipt.cacheHit=$taskProduct.CacheHit;$taskReceipt.inputKey=$taskProduct.InputKey
     $taskReceipt.inputDiagnostics=$taskProduct.InputDiagnostics
@@ -265,11 +313,15 @@ try{
     # mutable products. Callers compare their copied bytes to this fixed proof.
     $taskReceipt.files=@($taskProduct.Files | ForEach-Object {[pscustomobject]@{path=$_.name;bytes=$_.bytes;sha256=$_.sha256}})
     $taskReceipt.restoreMs=$taskProduct.RestoreMs;$taskReceipt.buildMs=$taskProduct.BuildMs;$taskReceipt.reuseSupported=$true;$taskExit=0
+    $taskAdapterWatches.receiptPreparationMs.Stop()
 }catch{
     $taskReceipt.diagnostic=$_.Exception.Message
     if($_.Exception.Message.StartsWith('BUILD_CACHE_UNSUPPORTED:')){$taskReceipt.status='unsupported';$taskExit=3}
     [Console]::Error.WriteLine($_.Exception.Message)
 }finally{
+    # Stop interrupted stages before timing final wildcard evidence and release.
+    foreach($taskTimingWatch in $taskAdapterWatches.Values){if($null -ne $taskTimingWatch -and $taskTimingWatch.IsRunning){$taskTimingWatch.Stop()}}
+    $taskAdapterWatches.finalizationMs=[Diagnostics.Stopwatch]::StartNew()
     foreach($taskWildcardRoot in $taskWildcardRoots){
         if($null -eq $taskWildcardRoot.after){
             try{
@@ -280,6 +332,10 @@ try{
     }
     foreach($taskStream in $taskStreams.Values){$taskStream.Dispose()}
     if($taskLock){$taskLock.Dispose()}
+    $taskAdapterWatches.finalizationMs.Stop()
+    foreach($taskTimingName in $taskAdapterWatches.Keys){
+        if($null -ne $taskAdapterWatches[$taskTimingName]){$taskAdapterTiming[$taskTimingName]=$taskAdapterWatches[$taskTimingName].Elapsed.TotalMilliseconds}
+    }
     $taskReceipt.totalMs=$taskWatch.Elapsed.TotalMilliseconds
     if($taskOutputReady){Write-EngineBuildReceipt (Join-Path $taskOutput 'build-cache.json') ([pscustomobject]$taskReceipt)}
 }

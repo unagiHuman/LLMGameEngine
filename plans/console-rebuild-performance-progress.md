@@ -1,5 +1,7 @@
 # Console内のゲーム再ビルド高速化
 
+最新の追加工程は[入力検査・工具準備の削減](console-rebuild-validation-performance-progress.md)。以下は0b31c93までの実装・測定履歴として保持する。
+
 2026-10-06。「Console内のゲーム再ビルドの高速化」に対応する。前工程`88d3d69`から`codex/console-rebuild-speed`を分けた。実装範囲はBuild準備と製品コピーで、ゲームの保存形式・状態移行・描画APIは変更しない。[契約](../spec/console-build-cache-v1.md)を参照する。
 
 索引と長期計画の§11、104週計画W23〜28を確認した。再CompileとRunner交換の状態保持に関する改善であり、W28全受入・100 Build・他Targetを完了したと扱わない。

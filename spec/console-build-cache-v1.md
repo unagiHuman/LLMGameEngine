@@ -26,9 +26,15 @@ GravityGateは既存Locked restoreを維持する。Physicsは既存のPrivateOf
 
 adapter専用CompactPathsでWindowsの長い出力パスを避ける。通常CLIの既定pathは変更しない。範囲を超えるパスはunsupportedとして直接Buildへ戻す。
 
-adapterはgeneric cacheへ`RequireSupported`と`MaximumCompilerPathLength=260`を渡す。CoreCLRは最初の入力Graphで既知profileとpathを検査し、cache hit／Restore／Buildより前に拒否する。NativeAOTでは工具bootstrap前のGraph／path検査も保持する。adapterの重複Graphをなくし、Build前の全Graph検査をCoreCLR 1回、NativeAOT 2回とする。Build後の独立GraphとCandidate／Mirror／Content前後照合は維持する。通常CLIの新option既定はoff／0である。
+adapterはgeneric cacheへ`RequireSupported`と`MaximumCompilerPathLength=260`を渡す。CoreCLRは最初の入力Graphで既知profileとpathを検査し、cache hit／Restore／Buildより前に拒否する。NativeAOTでは工具bootstrap前のGraph／path検査も保持する。Native工具探索が正常ならBuild前の全Graph検査をCoreCLR／NativeAOTとも1回とする。工具探索失敗時は、bootstrapまたは元工具errorより前の追加Graph／path判定を保持する。Build後の独立GraphとCandidate／Mirror／Content前後照合は維持する。通常CLIの新option既定はoff／0である。
 
-adapterの`build-cache.json`（schema 1）はactual mirror Project、full scope key、input key、Runtime、Restore方式、Source変換前後、固定accepted製品manifest、cache hit、Restore／Build／全準備時間を保存する。Consoleはcache製品を各attemptの新しいproductsへコピーし、その全file集合・長さ・SHA256を固定manifestへ照合する。P6は元の全Source観測もBuild成功後に再照合する。
+adapterのNativeAOTだけ、scope内の`native-environment.json`を利用する。全環境値・Root・Native helperと設定のhashで分離し、保存stateのhashと実fingerprintを照合する。既存のinherited-checked経路で現在のVS選択・工具全bytes・library等のdirectory metadataを毎回検査し、無効なsnapshotは元環境で再探索する。`RequireExistingState`は不正な一時環境のまま再探索しないための内部optionで、通常探索の既定は変更しない。工具のBuild前後照合・read lockは維持する。library全bytesの新しい認証ではない。
+
+一時的な4工具環境は、未定義／空文字／非空まで復元してから入力GraphとBuildを行う。profileとpath受理後だけsnapshotを保存する。generic cacheの`CacheNativeEnvironment`は既定off。破損・schema不一致・環境値変更・工具変更は再探索し、旧製品を無条件に追認しない。
+
+製品／中間物の並列検査は全entryの列挙・祖先／reparse拒否・Ordinal順・全bytes hashを.NET側で行う。最大4 workerで、TopLevelOnlyでも除外subtreeのlinkを拒否し、失敗時も全streamを解放する。Candidateの最初の観測は保持read handleで一度hashし、そのhandleからmirrorへコピーする。mirrorの不要file一覧は名前だけ観測し、Candidate／Mirror／wildcardの独立した後照合を保持する。
+
+adapterの`build-cache.json`（schema 1）はactual mirror Project、full scope key、input key、Runtime、Restore方式、Source変換前後、固定accepted製品manifest、cache hit、Restore／Build／全準備時間、adapter段階別時間・Native準備／preflight／入力Graph回数／工具originを保存する。内訳は親段階に含まれるため重複加算しない。Consoleはcache製品を各attemptの新しいproductsへコピーし、その全file集合・長さ・SHA256を固定manifestへ照合する。P6は元の全Source観測もBuild成功後に再照合する。
 
 コピーは最大4 workerで行い、書込み先handleを全workerと全tree検査の完了まで排他で保持する。失敗時も全handleを解放する。`build-cache-copy.json`はhelper processとコピーのwallを分けて保存する。P6のproducts-manifestはadapterの固定manifestを転記し、変更済み製品を新しいhashで追認しない。
 
@@ -39,6 +45,9 @@ adapterの`build-cache.json`（schema 1）はactual mirror Project、full scope 
 ```powershell
 pwsh -NoProfile -File eng/verify-console-build-cache.ps1 -OutputDirectory artifacts/console-build-new -Native -Sdk
 pwsh -NoProfile -File eng/verify-console-build-adapter.ps1 -OutputDirectory artifacts/console-adapter-new
+pwsh -NoProfile -File eng/verify-console-build-validation.ps1 -OutputDirectory artifacts/console-validation-new
+pwsh -NoProfile -File eng/verify-console-build-native-failure.ps1 -OutputDirectory artifacts/console-native-failure-new
+pwsh -NoProfile -File eng/verify-console-build-native-environment.ps1 -OutputDirectory artifacts/console-native-env-new
 ```
 
 前者は実Console builderとPhysics CPU Runnerの別PID交換を確認する。GPU／UI操作／全履歴suiteは別検証。計測結果と残務は[進捗](../plans/console-rebuild-performance-progress.md)に記録する。

@@ -208,21 +208,60 @@ function Assert-EngineBuildDirectory([string]$Directory,[string]$Boundary,[switc
     }
 }
 function Get-EngineBuildParallelDigests([string[]]$Paths){
-    # Only fresh post-build trees use workers. Warm hits avoid compiler/runspace
-    # preparation, and every worker still opens/hashes the complete file bytes.
-    if(-not('EngineBuildPublicationScannerV1' -as [type])){
+    # Parallel callers validate the complete layout and bytes in managed code.
+    # Sequential warm callers still avoid loading the compiler for Add-Type.
+    if(-not('EngineBuildPublicationScannerV2' -as [type])){
         Add-Type -TypeDefinition @'
 using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
-public static class EngineBuildPublicationScannerV1
+public static class EngineBuildPublicationScannerV2
 {
     public sealed class Digest
     {
         public string Path { get; set; }
+        public string Name { get; set; }
         public long Bytes { get; set; }
         public string Sha256 { get; set; }
+    }
+    private static void RejectLinkAncestors(string root)
+    {
+        for (string path = root; path != null; path = System.IO.Path.GetDirectoryName(path))
+        {
+            try
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Build cache path must not be redirected.");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+    }
+    public static Digest[] Tree(string directory, bool topLevelOnly)
+    {
+        string root = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(directory));
+        RejectLinkAncestors(root);
+        if (!Directory.Exists(root)) return Array.Empty<Digest>();
+        var pending = new System.Collections.Generic.Stack<DirectoryInfo>();
+        var paths = new System.Collections.Generic.List<string>();
+        pending.Push(new DirectoryInfo(root));
+        while (pending.Count != 0)
+        {
+            var current = pending.Pop();
+            foreach (var entry in current.EnumerateFileSystemInfos())
+            {
+                var attributes = entry.Attributes;
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Build cache entry must not be redirected.");
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push((DirectoryInfo)entry);
+                else if (!topLevelOnly || current.FullName.Equals(root, StringComparison.Ordinal)) paths.Add(entry.FullName);
+            }
+        }
+        paths.Sort(StringComparer.Ordinal);
+        var digests = Scan(paths.ToArray());
+        foreach (var digest in digests) digest.Name = System.IO.Path.GetRelativePath(root, digest.Path);
+        return digests;
     }
     public static Digest[] Scan(string[] paths)
     {
@@ -242,10 +281,18 @@ public static class EngineBuildPublicationScannerV1
 }
 '@
     }
-    [EngineBuildPublicationScannerV1]::Scan($Paths)
+    [EngineBuildPublicationScannerV2]::Scan($Paths)
 }
 function Get-EngineBuildTree([string]$Directory,[switch]$TopLevelOnly,[switch]$Parallel){
     if(-not(Test-Path -LiteralPath $Directory -PathType Container)){return @()}
+    if($Parallel){
+        # Load once; the complete managed scan uses one bounded worker pool.
+        if(-not('EngineBuildPublicationScannerV2' -as [type])){$null=Get-EngineBuildParallelDigests @()}
+        foreach($taskDigest in [EngineBuildPublicationScannerV2]::Tree($Directory,[bool]$TopLevelOnly)){
+            [pscustomobject]@{name=$taskDigest.Name;bytes=$taskDigest.Bytes;sha256=$taskDigest.Sha256}
+        }
+        return
+    }
     Assert-EngineBuildDirectory $Directory $Directory -SkipSubtree
     $taskTreeRoot=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Directory))
     $taskDirectories=[Collections.Generic.Stack[IO.DirectoryInfo]]::new();$taskDirectories.Push([IO.DirectoryInfo]::new($taskTreeRoot))
@@ -260,12 +307,7 @@ function Get-EngineBuildTree([string]$Directory,[switch]$TopLevelOnly,[switch]$P
         }
     }
     $taskPaths.Sort([StringComparer]::Ordinal)
-    if($Parallel -and $taskPaths.Count -ge 4){
-        foreach($taskDigest in Get-EngineBuildParallelDigests $taskPaths.ToArray()){
-            [pscustomobject]@{name=[IO.Path]::GetRelativePath($taskTreeRoot,$taskDigest.Path);bytes=$taskDigest.Bytes;sha256=$taskDigest.Sha256}
-        }
-        return
-    }
+
     foreach($taskPath in $taskPaths){
         $taskStream=[IO.File]::Open($taskPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
         try{[pscustomobject]@{name=[IO.Path]::GetRelativePath($taskTreeRoot,$taskPath);bytes=$taskStream.Length;sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($taskStream))}}
@@ -314,10 +356,82 @@ function Assert-EngineBuildCompilerPaths($Graph,[string]$Artifacts,[int]$Maximum
         if($taskGeneratedPath.Length -gt $MaximumLength){throw 'BUILD_CACHE_UNSUPPORTED: compiler output path exceeds the bounded Windows build profile.'}
     }
 }
+function Get-EngineBuildNativeSnapshotKey([string]$Root){
+    $taskEntries=[Collections.Generic.List[string]]::new()
+    foreach($taskVariable in [Environment]::GetEnvironmentVariables().GetEnumerator()){
+        $taskName=[string]$taskVariable.Key;if($IsWindows){$taskName=$taskName.ToUpperInvariant()}
+        $taskEntries.Add($taskName+':'+(Get-EngineBuildHash @([string]$taskVariable.Value)))
+    }
+    $taskOrdered=$taskEntries.ToArray();[Array]::Sort($taskOrdered,[StringComparer]::Ordinal)
+    $taskLines=@('console-native-tools-v1',$Root)+$taskOrdered
+    foreach($taskRelative in @('eng/private/native-build-environment.ps1','eng/dependencies.json','Directory.Build.props')){
+        $taskPath=Join-Path $Root $taskRelative
+        $taskLines+=($taskRelative+':'+(Get-FileHash -LiteralPath $taskPath -Algorithm SHA256).Hash)
+    }
+    Get-EngineBuildHash $taskLines
+}
+function Get-EngineBuildNativeSnapshotHash($Snapshot){
+    Get-EngineBuildHash @('console-native-tools-v1',[string]$Snapshot.inputKey,[string]$Snapshot.fingerprint,[string]$Snapshot.state)
+}
+function Get-EngineBuildNativeEnvironment([string]$Root,[string]$SnapshotPath,[string]$SnapshotKey){
+    $taskSnapshot=$null
+    if(Test-Path -LiteralPath $SnapshotPath){
+        if((Get-Item -LiteralPath $SnapshotPath).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'BUILD_CACHE_UNSUPPORTED: redirected Native tool snapshot.'}
+        try{
+            $taskStream=[IO.File]::Open($SnapshotPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            try{
+                if($taskStream.Length -gt 524288){throw 'Native tool snapshot exceeds its bound.'}
+                $taskReader=[IO.StreamReader]::new($taskStream,[Text.Encoding]::UTF8,$true,1024,$true)
+                try{$taskSnapshot=$taskReader.ReadToEnd() | ConvertFrom-Json}finally{$taskReader.Dispose()}
+            }finally{$taskStream.Dispose()}
+            if($taskSnapshot -isnot [pscustomobject] -or $taskSnapshot.state -isnot [string] -or
+                $taskSnapshot.inputKey -isnot [string] -or $taskSnapshot.fingerprint -isnot [string] -or
+                ($taskSnapshot.schema -isnot [int] -and $taskSnapshot.schema -isnot [long]) -or
+                $taskSnapshot.sha256 -isnot [string] -or $taskSnapshot.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+                $taskSnapshot.schema -ne 1 -or $taskSnapshot.inputKey -cne $SnapshotKey -or
+                $taskSnapshot.fingerprint -cnotmatch '^[0-9a-f]{64}$' -or
+                $taskSnapshot.sha256 -cne (Get-EngineBuildNativeSnapshotHash $taskSnapshot)){$taskSnapshot=$null}
+        }catch{$taskSnapshot=$null}
+    }
+    if($null -ne $taskSnapshot){
+        $taskNames=@('ENGINE_NATIVE_BUILD_ENVIRONMENT_V1','PATH','LIB','IlcUseEnvironmentalTools')
+        $taskOriginal=@{};foreach($taskName in $taskNames){$taskOriginal[$taskName]=[Environment]::GetEnvironmentVariable($taskName)}
+        $taskResumed=$null
+        try{
+            $taskState=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$taskSnapshot.state)) | ConvertFrom-Json
+            [Environment]::SetEnvironmentVariable('ENGINE_NATIVE_BUILD_ENVIRONMENT_V1',[string]$taskSnapshot.state)
+            [Environment]::SetEnvironmentVariable('PATH',([string]$taskState.ToolsDirectory+';'+$taskOriginal.PATH))
+            [Environment]::SetEnvironmentVariable('LIB',[string]$taskState.LibraryPath)
+            [Environment]::SetEnvironmentVariable('IlcUseEnvironmentalTools','true')
+            # A rejected snapshot must never discover under temporary values.
+            $taskResumed=Get-EngineNativeBuildEnvironment -Root $Root -PackagesRoot $env:NUGET_PACKAGES -RequireExistingState
+            if($taskResumed.Fingerprint -cne $taskSnapshot.fingerprint){
+                $null=$script:taskNativeBuildEnvironments.Remove($taskResumed.Key);$taskResumed=$null
+            }
+        }catch{$taskResumed=$null}
+        finally{
+            foreach($taskName in $taskNames){
+                if($null -eq $taskOriginal[$taskName]){Remove-Item -LiteralPath ('Env:\'+$taskName) -ErrorAction SilentlyContinue}
+                else{[Environment]::SetEnvironmentVariable($taskName,$taskOriginal[$taskName])}
+            }
+        }
+        if($null -ne $taskResumed){$taskResumed.Origin='checked-snapshot';return $taskResumed}
+    }
+    Get-EngineNativeBuildEnvironment -Root $Root -PackagesRoot $env:NUGET_PACKAGES
+}
+function Save-EngineBuildNativeSnapshot([string]$Path,[string]$InputKey,$Native){
+    if($Native.Origin -ceq 'checked-snapshot'){return}
+    $taskState=$script:taskNativeBuildEnvironments[$Native.Key]
+    if($null -eq $taskState){throw 'Native environment lost its checked state.'}
+    $taskSnapshot=[pscustomobject]@{schema=1;inputKey=$InputKey;fingerprint=$Native.Fingerprint;
+        state=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($taskState | ConvertTo-Json -Depth 8 -Compress)));sha256=''}
+    $taskSnapshot.sha256=Get-EngineBuildNativeSnapshotHash $taskSnapshot
+    Write-EngineBuildReceipt $Path $taskSnapshot
+}
 function Get-EngineCliProduct {
     param([string]$Root,[string]$Project,[string]$Identity,[string]$Assembly,
         [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[switch]$GameDevelopment,[string]$CacheDirectory,[string]$EvidenceDirectory,
-        [ValidateSet('Locked','PrivateOffline')][string]$RestoreMode='Locked',[switch]$RequireSupported,[switch]$CompactPaths,
+        [ValidateSet('Locked','PrivateOffline')][string]$RestoreMode='Locked',[switch]$RequireSupported,[switch]$CompactPaths,[switch]$CacheNativeEnvironment,
         [ValidateRange(0,32767)][int]$MaximumCompilerPathLength=0)
     if($Identity -cnotmatch '^[a-z][a-z0-9-]{0,63}$' -or $Assembly -cnotmatch '^[A-Za-z][A-Za-z0-9.]{0,127}$'){throw 'Invalid CLI cache identity.'}
     if($MaximumCompilerPathLength -gt 0 -and -not $RequireSupported){throw 'Compiler path bounds require the supported build profile.'}
@@ -334,21 +448,33 @@ function Get-EngineCliProduct {
         try{$taskLock=[IO.File]::Open((Join-Path $taskCacheRoot 'build.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
         catch [IO.IOException]{if($taskLockWatch.Elapsed.TotalSeconds -ge 60){throw 'CLI build cache is busy.'};Start-Sleep -Milliseconds 100}
     }
+    $taskPreflightMs=0.0;$taskNativePreparationMs=0.0;$taskInputGraphCount=0;$taskNativeEnvironmentOrigin=$null
     try{
-        if($RequireSupported -and $Runtime -ceq 'NativeAOT'){
-            # Native discovery may restore missing tool packages. Reject unknown
-            # inputs and long outputs before that first possible MSBuild call.
-            $taskNativePreflight=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) '' $RestoreMode ([bool]$CompactPaths)
-            Assert-EngineBuildCompilerPaths $taskNativePreflight $taskCompilerArtifacts $MaximumCompilerPathLength
-        }
         $taskNative=$null;$taskNativeFingerprint=''
         if($Runtime -ceq 'NativeAOT'){
-            . (Join-Path $taskRoot 'eng/private/native-build-environment.ps1')
-            try{$taskNative=Get-EngineNativeBuildEnvironment -Root $taskRoot -PackagesRoot $env:NUGET_PACKAGES}
+            $taskNativePreparationWatch=[Diagnostics.Stopwatch]::StartNew()
+            $taskNativeSnapshot=Join-Path $taskCacheRoot 'native-environment.json';$taskNativeSnapshotKey=$null
+            try{
+                . (Join-Path $taskRoot 'eng/private/native-build-environment.ps1')
+                if($CacheNativeEnvironment){
+                    $taskNativeSnapshotKey=Get-EngineBuildNativeSnapshotKey $taskRoot
+                    $taskNative=Get-EngineBuildNativeEnvironment $taskRoot $taskNativeSnapshot $taskNativeSnapshotKey
+                }else{$taskNative=Get-EngineNativeBuildEnvironment -Root $taskRoot -PackagesRoot $env:NUGET_PACKAGES}
+            }
             catch{
-                $taskMissingMessage=$_.Exception.Message
+                $taskNativeFailure=$_
+                # Discovery is read-only. Only a possible tool bootstrap needs
+                # an extra graph before MSBuild. Also preserve unsupported-first
+                # diagnostics if discovery itself failed for another reason.
+                if($RequireSupported){
+                    $taskPreflightWatch=[Diagnostics.Stopwatch]::StartNew()
+                    $taskNativePreflight=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) '' $RestoreMode ([bool]$CompactPaths);$taskInputGraphCount++
+                    Assert-EngineBuildCompilerPaths $taskNativePreflight $taskCompilerArtifacts $MaximumCompilerPathLength
+                    $taskPreflightMs=$taskPreflightWatch.Elapsed.TotalMilliseconds
+                }
+                $taskMissingMessage=$taskNativeFailure.Exception.Message
                 $taskMissingPath=if($taskMissingMessage.StartsWith('NativeAOT tool prerequisite missing: ')){$taskMissingMessage.Substring(37)}elseif($taskMissingMessage.StartsWith('NativeAOT directory disappeared: ')){$taskMissingMessage.Substring(33)}else{''}
-                if(-not $taskMissingPath -or -not [IO.Path]::GetFullPath($taskMissingPath).StartsWith([IO.Path]::GetFullPath($env:NUGET_PACKAGES).TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw}
+                if(-not $taskMissingPath -or -not [IO.Path]::GetFullPath($taskMissingPath).StartsWith([IO.Path]::GetFullPath($env:NUGET_PACKAGES).TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw $taskNativeFailure}
                 # A cold package cache cannot provide a checked Native fingerprint.
                 # Restore pinned tools first, then discover and key the actual tools.
                 $taskBootstrapArtifacts=Join-Path $taskCacheRoot ('bootstrap/'+$(if($CompactPaths){'a'}else{$taskProfile}))
@@ -365,11 +491,14 @@ function Get-EngineCliProduct {
                 $taskNative=Get-EngineNativeBuildEnvironment -Root $taskRoot -PackagesRoot $env:NUGET_PACKAGES
             }
             $taskNativeFingerprint=$taskNative.Fingerprint
+            $taskNativePreparationMs=$taskNativePreparationWatch.Elapsed.TotalMilliseconds-$taskPreflightMs
+            $taskNativeEnvironmentOrigin=$taskNative.Origin
         }
         $taskUnsupported=$false
-        try{$taskGraph=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint $RestoreMode ([bool]$CompactPaths)}
+        try{$taskGraph=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint $RestoreMode ([bool]$CompactPaths);$taskInputGraphCount++}
         catch{if($RequireSupported -or -not $_.Exception.Message.StartsWith('BUILD_CACHE_UNSUPPORTED:')){throw};$taskUnsupported=$true;$taskGraph=$null;[Console]::Error.WriteLine('[startup] '+$_.Exception.Message+' Full build; no reuse.')}
         if($taskGraph){Assert-EngineBuildCompilerPaths $taskGraph $taskCompilerArtifacts $MaximumCompilerPathLength}
+        if($CacheNativeEnvironment -and $taskGraph -and $taskNative){Save-EngineBuildNativeSnapshot $taskNativeSnapshot $taskNativeSnapshotKey $taskNative}
         $taskInputMs=$taskWatch.Elapsed.TotalMilliseconds
         $taskInputDiagnostics=if($taskGraph){[pscustomobject]@{globalKey=$taskGraph.GlobalKey;environmentEntries=$taskGraph.EnvironmentEntries;globalFiles=$taskGraph.GlobalFiles}}else{$null}
         $taskScope=Get-EngineBuildHash @($taskProject)
@@ -381,7 +510,7 @@ function Get-EngineCliProduct {
             $taskRequiredNames=if($Runtime -ceq 'CoreCLR'){@(($Assembly+'.dll'),($Assembly+'.deps.json'),($Assembly+'.runtimeconfig.json'))}else{@($Assembly+'.exe')}
             if(@($taskRequiredNames | Where-Object {$_ -cnotin $taskSaved.files.name}).Count -eq 0 -and (Test-EngineBuildTree $taskAccepted $taskSaved.files)){
                 [Console]::Error.WriteLine('[startup] products reused; restore/build skipped')
-                return [pscustomobject]@{Products=$taskAccepted;Files=@($taskSaved.files);CacheHit=$true;InputKey=$taskGraph.InputKey;InputDiagnostics=$taskInputDiagnostics;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=0.0;BuildMs=0.0;InvalidatedProjects=@();Runtime=$Runtime;ReuseSupported=$true}
+                return [pscustomobject]@{Products=$taskAccepted;Files=@($taskSaved.files);CacheHit=$true;InputKey=$taskGraph.InputKey;InputDiagnostics=$taskInputDiagnostics;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=0.0;BuildMs=0.0;InputMs=$taskInputMs;PreflightMs=$taskPreflightMs;NativePreparationMs=$taskNativePreparationMs;InputGraphCount=$taskInputGraphCount;NativeEnvironmentOrigin=$taskNativeEnvironmentOrigin;InvalidatedProjects=@();Runtime=$Runtime;ReuseSupported=$true}
             }
         }
         $taskStateWatch=[Diagnostics.Stopwatch]::StartNew()
@@ -497,6 +626,6 @@ function Get-EngineCliProduct {
         $taskPublicationStage.Restart()
         if(-not $taskUnsupported){Write-EngineBuildReceipt $taskReceiptPath ([pscustomobject]@{schema=2;inputKey=$taskGraph.InputKey;assembly=$Assembly;products=$taskRelative;files=$taskAcceptedFiles})}
         $taskReceiptMs=$taskPublicationStage.Elapsed.TotalMilliseconds
-        [pscustomobject]@{Products=$taskAccepted;Files=@($taskAcceptedFiles);CacheHit=$false;InputKey=$(if($taskGraph){$taskGraph.InputKey}else{$null});InputDiagnostics=$taskInputDiagnostics;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=$taskRestoreMs;BuildMs=$taskBuildMs;InputMs=$taskInputMs;StateMs=$taskStateMs;PublicationMs=$taskPublicationWatch.Elapsed.TotalMilliseconds;PublicationSourceMs=$taskPublicationSourceMs;ProductScanMs=$taskProductScanMs;MoveCheckMs=$taskMoveCheckMs;ProjectStateMs=$taskProjectStateMs;ReceiptMs=$taskReceiptMs;InvalidatedProjects=$(if($taskGraph){@($taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)} | ForEach-Object {$_.Name})}else{@()});Runtime=$Runtime;ReuseSupported=(-not $taskUnsupported)}
+        [pscustomobject]@{Products=$taskAccepted;Files=@($taskAcceptedFiles);CacheHit=$false;InputKey=$(if($taskGraph){$taskGraph.InputKey}else{$null});InputDiagnostics=$taskInputDiagnostics;TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=$taskRestoreMs;BuildMs=$taskBuildMs;InputMs=$taskInputMs;PreflightMs=$taskPreflightMs;NativePreparationMs=$taskNativePreparationMs;InputGraphCount=$taskInputGraphCount;NativeEnvironmentOrigin=$taskNativeEnvironmentOrigin;StateMs=$taskStateMs;PublicationMs=$taskPublicationWatch.Elapsed.TotalMilliseconds;PublicationSourceMs=$taskPublicationSourceMs;ProductScanMs=$taskProductScanMs;MoveCheckMs=$taskMoveCheckMs;ProjectStateMs=$taskProjectStateMs;ReceiptMs=$taskReceiptMs;InvalidatedProjects=$(if($taskGraph){@($taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)} | ForEach-Object {$_.Name})}else{@()});Runtime=$Runtime;ReuseSupported=(-not $taskUnsupported)}
     }finally{$taskLock.Dispose()}
 }

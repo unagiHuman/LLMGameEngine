@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Console Buildの入力検査・工具準備削減](console-rebuild-validation-performance-progress.md)|工具snapshotの毎回照合、正常Nativeの入力Graph1回、全hash検査の.NET化。Native変更後24.599→20.405秒・同Source6.253→3.581秒（3交互中央値）。失敗復旧と適用範囲は進捗参照。[Build契約](../spec/console-build-cache-v1.md)|
 |[Console内のゲーム再ビルド高速化](console-rebuild-performance-progress.md)|実Console builderの固定mirror・Restore／差分Compile・製品再利用、CoreCLRのmemory hit維持、固定manifestに照合する並列コピー。両ゲームRuntime／生成SDKと失敗時旧Runner保持。[Build契約](../spec/console-build-cache-v1.md)|
 |[Build成果物検証の高速化](build-publication-performance-progress.md)|移動後manifest共有、read-lock付き入力digest共有、完全bytes検査の最大4 worker、工程別計測とfresh PowerShell比較。破損・移動直後変更・旧世代保持を確認。[Build契約v2](../spec/build-product-cache-v2.md)|
 |[エンジンBuild高速化](build-performance-progress.md)|内容依存のproject別差分Compile、Restore分離、Native工具環境共有、Physics固定Shader/製品再利用。[Build契約v2](../spec/build-product-cache-v2.md)。同Source比較・失敗時旧製品保持・適格性fallbackと限定範囲|

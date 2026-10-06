@@ -124,7 +124,8 @@ function Test-EngineNativeEnvironmentState {
 
 function Get-EngineNativeBuildEnvironment {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$PackagesRoot)
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$PackagesRoot,
+        [switch]$RequireExistingState)
     if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
         throw 'Shared NativeAOT tool discovery currently supports a Windows x64 build process only.'
     }
@@ -171,6 +172,7 @@ function Get-EngineNativeBuildEnvironment {
         } catch { $taskState = $null }
     }
     if (-not $taskState) {
+        if ($RequireExistingState) { throw 'NativeAOT checked environment unavailable; rediscover.' }
         $taskOrigin = 'discovery'
         # Match the pinned ILCompiler's two-line tools-directory# / LIB protocol.
         if ($taskDiscovery -match '["%\^&|<>!\r\n]') { throw 'Invalid NativeAOT discovery path.' }
