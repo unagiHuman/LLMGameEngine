@@ -25,6 +25,7 @@ $taskOutputCreated = $false
 $taskChecks = [Collections.Generic.List[object]]::new(); $taskCommands = [Collections.Generic.List[object]]::new()
 $taskBuilds = [Collections.Generic.List[object]]::new(); $taskConsumers = [Collections.Generic.List[object]]::new()
 $taskConsumerAttempts = [Collections.Generic.List[object]]::new()
+$taskConsumerHandles = [Collections.Generic.List[Diagnostics.Process]]::new()
 $taskCapacity = [Collections.Generic.List[object]]::new()
 $taskComparisons = [Collections.Generic.List[object]]::new(); $taskBridges = [Collections.Generic.List[object]]::new()
 $taskInputPins = @{}; $taskPrograms = @{}; $taskParents = @{}; $taskParentPids = [Collections.Generic.HashSet[int]]::new()
@@ -116,15 +117,21 @@ function Start-Repro([string]$Executable, [string[]]$Arguments, [string]$Working
 }
 function Invoke-Repro([string]$Name, [string]$Executable, [string[]]$Arguments, [string]$WorkingDirectory = $taskRoot) {
     $watch = [Diagnostics.Stopwatch]::StartNew(); $process = Start-Repro $Executable $Arguments $WorkingDirectory
-    $pidValue = $process.Id; $stdoutTask = $process.StandardOutput.ReadToEndAsync(); $stderrTask = $process.StandardError.ReadToEndAsync()
+    $pidValue = $process.Id; $osStartedUtc = $process.StartTime.ToUniversalTime().ToString('o')
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync(); $stderrTask = $process.StandardError.ReadToEndAsync()
     $timeout = [Threading.CancellationTokenSource]::new([TimeSpan]::FromMinutes(30)); $timedOut = $false
     try { $process.WaitForExitAsync($timeout.Token).GetAwaiter().GetResult() }
     catch { $timedOut = $true; try { $process.Kill($true); $process.WaitForExit() } catch { }; }
     $stdout = $stdoutTask.GetAwaiter().GetResult(); $stderr = $stderrTask.GetAwaiter().GetResult()
     $record = [ordered]@{ name = $Name; executable = $Executable; arguments = $Arguments; processId = $pidValue
-        exitCode = $process.ExitCode; timedOut = $timedOut; elapsedMilliseconds = $watch.Elapsed.TotalMilliseconds }
+        exitCode = $process.ExitCode; timedOut = $timedOut; elapsedMilliseconds = $watch.Elapsed.TotalMilliseconds
+        osStartedUtc = $osStartedUtc; osExitedUtc = $process.ExitTime.ToUniversalTime().ToString('o') }
     [IO.File]::WriteAllText((Join-Path $taskOutput ($Name + '.log')), $stdout + "`n" + $stderr, $taskUtf8)
-    $taskCommands.Add($record); $timeout.Dispose(); $process.Dispose()
+    $taskCommands.Add($record); $timeout.Dispose()
+    # Hold these at most 18 exited-process handles until closure so Windows
+    # cannot recycle a numeric PID within this consumer matrix.
+    if ($Name.StartsWith('consume-', [StringComparison]::Ordinal)) { $taskConsumerHandles.Add($process) }
+    else { $process.Dispose() }
     if ($record.exitCode -ne 0 -or $timedOut) { throw ('Command failed: ' + $Name) }
     [pscustomobject]@{ stdout = $stdout; processId = $pidValue; record = $record }
 }
@@ -478,7 +485,12 @@ function Consume-Repro([string]$Key, [string]$Runtime, $Parent, [string]$Prefix,
     if ($report.PSObject.Properties['architecture']) { Check-Repro 'consumer-x64' ($report.architecture -ceq 'X64') }
     if ($report.PSObject.Properties['resumeInputSha256']) { Check-Repro 'consumer-report-input-sha' ($report.resumeInputSha256 -ceq (Hash-Repro $input)) }
     if ($Key -in @('jn', 'js', 'g5')) { Check-Repro 'consumer-execution-contract' ($report.executionContract -ceq $Parent.report.executionContract) }
-    Check-Repro 'distinct-actual-consumer-PID' (-not $taskParentPids.Contains($run.processId) -and $taskConsumerPids.Add($run.processId))
+    # A PID from an unrelated, completed historical run can be recycled.
+    # Bind this report to the actual new process lifetime instead.
+    $consumerStartedUtc = [DateTimeOffset]::Parse($report.startedUtc)
+    Check-Repro 'actual-consumer-report-within-process-lifetime' ($consumerStartedUtc -ge [DateTimeOffset]::Parse($run.record.osStartedUtc) -and
+        $consumerStartedUtc -le [DateTimeOffset]::Parse($run.record.osExitedUtc))
+    Check-Repro 'distinct-actual-consumer-PID' ($run.processId -ne $main.processId -and $taskConsumerPids.Add($run.processId))
     for ($i = 0; $i -lt $expectedNames.Count; $i++) { Equal-Repro ($label + '-' + $actualNames[$i]) $expectedFiles[$i] (Join-Path $directory $actualNames[$i]) }
     for ($i = 0; $i -lt $extraNames.Count; $i++) { Equal-Repro ($label + '-' + $extraNames[$i]) $extraExpected[$i] (Join-Path $directory $extraNames[$i]) }
     $found = @(Get-ChildItem -LiteralPath $directory -File -Recurse | Where-Object { $_.Extension -in @('.bin', '.tsv') } |
@@ -497,7 +509,9 @@ function Consume-Repro([string]$Key, [string]$Runtime, $Parent, [string]$Prefix,
             $consumer.producerRuntime -ceq 'CoreCLR' -and $consumer.pendingInputOrTarget -is [bool] -and $consumer.pendingInputOrTarget -eq $receipt.pendingInputOrTarget) }
     }
     $taskConsumers.Add([ordered]@{ name = $label; runtime = $Runtime; actualPid = $run.processId; parentPid = $main.processId; input = $input; inputSha256 = Hash-Repro $input
-        finalSha256 = $finalHash; startTick = $start; endTick = $start + 128; ticks = 128; reportSha256 = Hash-Repro (Join-Path $directory 'report.json'); startup = 'fresh built product and public full Load' })
+        finalSha256 = $finalHash; startTick = $start; endTick = $start + 128; ticks = 128; reportSha256 = Hash-Repro (Join-Path $directory 'report.json')
+        osStartedUtc = $run.record.osStartedUtc; osExitedUtc = $run.record.osExitedUtc; reportStartedUtc = $report.startedUtc
+        startup = 'fresh built product and public full Load' })
     $taskConsumerRawPins[$directory] = @(Files-Repro $directory)
     Source-Guard-Repro ($label + '-end') $taskClone; Tool-Guard-Repro ($label + '-end'); Raw-Guard-Repro ($label + '-end')
     Check-Repro 'private-products-fixed-after-consumer' (Same-Rows-Repro $taskProducts @(Products-Repro))
@@ -619,6 +633,7 @@ try {
     foreach ($attempt in $taskConsumerAttempts) { if ($attempt.status -cne 'passed') { $attempt.status = 'failed'; $attempt.failure = $taskFailure } }
 }
 finally {
+    foreach ($process in $taskConsumerHandles) { $process.Dispose() }
     foreach ($name in $taskEnvironment.Keys) {
         if ($null -eq $taskEnvironment[$name]) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
         else { [Environment]::SetEnvironmentVariable($name, $taskEnvironment[$name], 'Process') }

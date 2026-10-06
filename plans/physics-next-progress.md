@@ -8,6 +8,8 @@
 
 クリーン再現の初回はBuild／consumer開始前に停止した。Gitの安全なディレクトリ指定を各コマンドの正規化パスへ揃え、PowerShellによるnull環境値の空文字化を避けてSDK resolver overrideを実際に削除するようhelperを修正した。環境値の小さい再現で空値時のSDK解決拒否と削除後のnet10.0／独立SDK解決成功を確認した。物理Source・親matrix・fixture／oracle／許容値は変更していない。停止した原本を残し、修正helperを含む新しいclean commitから再実行する。
 
+続く `d57727c` の再現は12 fresh Buildと最初のD16 consumerがpassedしたが、終了済みの別G5 consumerのPID34920をWindowsが再利用したため、全過去PIDとの比較が誤拒否した。選択producer36004との相違と新18件内のPID重複禁止を維持し、実OSの起動／終了時刻とreport開始時刻を照合するようhelperを修正する。新18件の終了済みhandleだけを最終closureまで保持し、今回のmatrix内の番号再利用を防ぐ。旧原本はfailedのまま保持し、物理コード・許容値・固定入力の変更や旧G5 matrixの追加実行は行わない。
+
 ## 2026-10-06 回転Sphere/Box CCDのv6取り込み
 
 候補のtight norm certificateを本実装へ取り込み、World／Proof CIDをv19-v6に改訂した。Solver・binary family19・旧default保存は維持。元の全区間証明・許容値・反復予算を保ち、追加norm下限を証明できた場合だけ誤差包絡を精密化する。未受入の旧v5 mode保存はFingerprintで拒否する。
