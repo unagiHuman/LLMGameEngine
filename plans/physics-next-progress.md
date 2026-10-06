@@ -6,6 +6,8 @@
 
 次はclean Source commit後、このPCで `cr6` のfresh Build／選択保存点再開を行う。`cr6` は未実行で、CIはユーザー指示で使わない。Windows x64の数値安定性・決定性の限定受入とし、64Hz性能・一般G5／全Physics Alpha・ARM64／他Targetは未認証。通常の修正確認は対象を絞り、具体的な変更や失敗なしに全matrixを反復しない。確認を閉じた生成物は再現に必要な親入力・原本reportだけを残し、簡易削除記録へまとめる。以下の「正式G5未確認」等は各時点の履歴として読む。
 
+クリーン再現の初回はBuild／consumer開始前に停止した。Gitの安全なディレクトリ指定を各コマンドの正規化パスへ揃え、PowerShellによるnull環境値の空文字化を避けてSDK resolver overrideを実際に削除するようhelperを修正した。環境値の小さい再現で空値時のSDK解決拒否と削除後のnet10.0／独立SDK解決成功を確認した。物理Source・親matrix・fixture／oracle／許容値は変更していない。停止した原本を残し、修正helperを含む新しいclean commitから再実行する。
+
 ## 2026-10-06 回転Sphere/Box CCDのv6取り込み
 
 候補のtight norm certificateを本実装へ取り込み、World／Proof CIDをv19-v6に改訂した。Solver・binary family19・旧default保存は維持。元の全区間証明・許容値・反復予算を保ち、追加norm下限を証明できた場合だけ誤差包絡を精密化する。未受入の旧v5 mode保存はFingerprintで拒否する。

@@ -129,7 +129,7 @@ function Invoke-Repro([string]$Name, [string]$Executable, [string[]]$Arguments, 
     [pscustomobject]@{ stdout = $stdout; processId = $pidValue; record = $record }
 }
 function Git-Bytes-Repro([string]$Root, [string[]]$Arguments) {
-    $process = Start-Repro 'git' (@('-c', ('safe.directory=' + $Root)) + $Arguments) $Root
+    $process = Start-Repro 'git' (@('-c', ('safe.directory=' + $Root.Replace('\', '/'))) + $Arguments) $Root
     $memory = [IO.MemoryStream]::new(); $errorTask = $process.StandardError.ReadToEndAsync()
     try {
         $process.StandardOutput.BaseStream.CopyTo($memory); $process.WaitForExit(); $errorText = $errorTask.GetAwaiter().GetResult()
@@ -154,7 +154,7 @@ function Blob-Manifest-Repro([string]$Root, $Rows) {
     # A single raw cat-file process. No PowerShell text pipeline touches blob bytes.
     $info = [Diagnostics.ProcessStartInfo]::new('git'); $info.UseShellExecute = $false; $info.CreateNoWindow = $true
     $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true; $info.WorkingDirectory = $Root
-    foreach ($arg in @('-c', ('safe.directory=' + $Root), 'cat-file', '--batch')) { $info.ArgumentList.Add($arg) }
+    foreach ($arg in @('-c', ('safe.directory=' + $Root.Replace('\', '/')), 'cat-file', '--batch')) { $info.ArgumentList.Add($arg) }
     $process = [Diagnostics.Process]::Start($info); $errors = $process.StandardError.ReadToEndAsync(); $stream = $process.StandardOutput.BaseStream
     $buffer = [byte[]]::new(1024 * 1024)
     try {
@@ -528,10 +528,10 @@ try {
     $taskScope = Under-Repro $taskRoot 'eng/fixtures/physics-stabilization-g5-v19/scope-manifest.json'
     Pin-Repro $taskScope $taskParents.G5.report.manifestSha256
     $taskStage = 'bundle-clone-whole-source-proof'
-    $null = Invoke-Repro 'bundle' 'git' @('-c', ('safe.directory=' + $taskRoot), 'bundle', 'create', $taskBundle, 'HEAD')
+    $null = Invoke-Repro 'bundle' 'git' @('-c', ('safe.directory=' + $taskRoot.Replace('\', '/')), 'bundle', 'create', $taskBundle, 'HEAD')
     Pin-Repro $taskBundle
     $null = Invoke-Repro 'clone' 'git' @('clone', '--config', 'core.autocrlf=false', '--no-checkout', '--no-local', '--no-hardlinks', $taskBundle, $taskClone)
-    $null = Invoke-Repro 'checkout' 'git' @('-c', ('safe.directory=' + $taskClone), '-c', 'core.autocrlf=false', 'checkout', '--detach', $taskCommit) $taskClone
+    $null = Invoke-Repro 'checkout' 'git' @('-c', ('safe.directory=' + $taskClone.Replace('\', '/')), '-c', 'core.autocrlf=false', 'checkout', '--detach', $taskCommit) $taskClone
     Check-Repro 'clone-core-autocrlf-false' ((Git-Text-Repro $taskClone @('config', '--get', 'core.autocrlf')) -ceq 'false')
     Source-Guard-Repro 'clone-before-tools' $taskClone
     $cloneBlobs = @(Blob-Manifest-Repro $taskClone @(Tracked-Repro $taskClone $taskCommit))
@@ -548,7 +548,9 @@ try {
         'DOTNET_NOLOGO', 'DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER', 'DOTNET_MULTILEVEL_LOOKUP', 'DOTNET_SKIP_FIRST_TIME_EXPERIENCE') + $resolverOverrides)) {
         $taskEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
     }
-    foreach ($name in $resolverOverrides) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
+    # PowerShell converts a null string argument to an empty environment value.
+    # An empty MSBuildSDKsPath overrides SDK discovery, so remove the entry.
+    foreach ($name in $resolverOverrides) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
     $taskCache = Join-Path $taskClone '.cache/nuget/packages'
     $env:DOTNET_ROOT = Join-Path $taskClone '.tools/dotnet'; $env:DOTNET_CLI_HOME = Join-Path $taskOutput 'h'; $env:NUGET_PACKAGES = $taskCache
     $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
@@ -617,7 +619,10 @@ try {
     foreach ($attempt in $taskConsumerAttempts) { if ($attempt.status -cne 'passed') { $attempt.status = 'failed'; $attempt.failure = $taskFailure } }
 }
 finally {
-    foreach ($name in $taskEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $taskEnvironment[$name], 'Process') }
+    foreach ($name in $taskEnvironment.Keys) {
+        if ($null -eq $taskEnvironment[$name]) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($name, $taskEnvironment[$name], 'Process') }
+    }
     if ($taskOutputCreated) {
         Json-Repro (Join-Path $taskOutput 'accepted-input-pins.json') @($taskInputPins.Values)
         if (Test-Path -LiteralPath $taskRawRoot -PathType Container) { Json-Repro (Join-Path $taskOutput 'consumer-raw-files.json') @(Files-Repro $taskRawRoot) }
