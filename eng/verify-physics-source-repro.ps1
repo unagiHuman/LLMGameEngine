@@ -478,9 +478,16 @@ function Consume-Repro([string]$Key, [string]$Runtime, $Parent, [string]$Prefix,
         $attempt.status = 'failed'; $attempt.failure = $_.Exception.ToString(); throw
     }
     $report = Read-Repro (Join-Path $directory 'report.json')
+    $reportedChecks = $report.checks
+    if ($Key -ceq 'ds') {
+        # D16 Session reports a scalar tally and the explicit results separately.
+        Check-Repro 'D16-session-check-count-matches-results' (($report.checks -is [int] -or $report.checks -is [long]) -and
+            $report.checks -gt 0 -and $report.checks -eq (Count-Repro $report.results))
+        $reportedChecks = $report.results
+    }
     Check-Repro 'actual-consumer-runtime-PID-status-contract' ($report.status -ceq 'passed' -and $report.processId -eq $run.processId -and $report.runtime -ceq $Runtime -and
-        $report.contract -ceq $main.contract -and (Count-Repro $report.failures) -eq 0 -and (Count-Repro $report.checks) -gt 0 -and
-        @($report.checks | Where-Object { $_.passed -isnot [bool] -or -not $_.passed }).Count -eq 0)
+        $report.contract -ceq $main.contract -and (Count-Repro $report.failures) -eq 0 -and (Count-Repro $reportedChecks) -gt 0 -and
+        @($reportedChecks | Where-Object { $_.passed -isnot [bool] -or -not $_.passed }).Count -eq 0)
     if ($report.PSObject.Properties['mode']) { Check-Repro 'consumer-report-role' ($report.mode -ceq 'consumer') }
     if ($report.PSObject.Properties['architecture']) { Check-Repro 'consumer-x64' ($report.architecture -ceq 'X64') }
     if ($report.PSObject.Properties['resumeInputSha256']) { Check-Repro 'consumer-report-input-sha' ($report.resumeInputSha256 -ceq (Hash-Repro $input)) }
