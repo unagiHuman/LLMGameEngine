@@ -38,6 +38,8 @@ public sealed partial class RigidDynamicsWorld
         if (joints.Length > MaximumJoints) throw new RigidBodyException("JOINT_TOPOLOGY_COUNT");
         var candidate = new RigidDynamicsWorld(_bodies, _planes, _settings, joints, _continuousBodies,
             _sleepSettings, _meshes, _collision, _kinematicBodies, ContactManifoldCcdProfile);
+        candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
+        candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(_bodies)) throw new RigidBodyException("JOINT_TOPOLOGY_BODY_CANONICAL");
         candidate.Tick = Tick;
         var priorStates = _jointStates.ToDictionary(s => s.JointId);

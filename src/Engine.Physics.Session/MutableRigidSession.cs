@@ -279,6 +279,7 @@ public sealed partial class MutableRigidSession
     private void Outside() { if (_busy) throw new EcsException("MUTABLE_REENTRANT"); }
     private void Validate(EcsWorld ecs, RigidDynamicsWorld physics)
     {
+        if (physics.StabilizationV19Enabled) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
         if (physics.ContactManifoldCcdProfile != _jointTopology) throw new EcsException("MUTABLE_CCD_PROFILE");
         if (ecs.Tick != physics.Tick || ecs.PendingCount != 0) throw new EcsException("MUTABLE_TICK");
         if (physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");

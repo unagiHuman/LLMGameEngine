@@ -90,6 +90,8 @@ public sealed partial class RigidDynamicsWorld
         }
         var candidate = new RigidDynamicsWorld(_bodies, planes, _settings, _joints, _continuousBodies,
             _sleepSettings, meshes, collision, _kinematicBodies, ContactManifoldCcdProfile);
+        candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
+        candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(_bodies)) throw new RigidBodyException("TERRAIN_TOPOLOGY_BODY_CANONICAL");
         if (!candidate._planes.SequenceEqual(planes) || !candidate._meshes.SequenceEqual(meshes)
             || !candidate._joints.SequenceEqual(_joints) || !candidate._continuousBodies.SequenceEqual(_continuousBodies)

@@ -107,6 +107,8 @@ public sealed partial class RigidDynamicsWorld
         }
         var candidate = new RigidDynamicsWorld(bodies, _planes, _settings, _joints, continuous,
             _sleepSettings, _meshes, collision, kinematic, ContactManifoldCcdProfile);
+        candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
+        candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(bodies))
             throw new RigidBodyException("TOPOLOGY_BODY_CANONICAL");
         candidate.Tick = Tick;

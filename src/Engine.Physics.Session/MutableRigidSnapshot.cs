@@ -30,6 +30,7 @@ public sealed partial class MutableRigidSession
     {
         if (bytes.Length > MaximumBodyAuthoringBytes) throw new EcsException("MUTABLE_BODY_SIZE");
         var world = RigidDynamicsWorld.Load(bytes);
+        if (world.StabilizationV19Enabled) throw new EcsException("MUTABLE_BODY_STABILIZATION_UNSUPPORTED");
         var collision = world.CollisionConfiguration;
         if (world.Tick != 0 || world.Bodies.Length != 1 || world.Planes.Length != 0 || world.Meshes.Length != 0
             || world.Joints.Length != 0 || world.ContactCache.Length != 0 || world.TriggerPairs.Length != 0

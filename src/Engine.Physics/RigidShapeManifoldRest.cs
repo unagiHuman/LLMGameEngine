@@ -5,11 +5,41 @@ namespace Engine.Physics;
 
 public static partial class RigidShapeSweep
 {
-    private static ShapeSweepHit? InitialFaceImpact(Motion a,Motion? b,Leaf la,Leaf lb,RigidPlane? plane,bool startedOverlap)
+    private static long ControllerProjectedSpeed(Motion a,Motion? b,PhysicsVector3 normal)
+    {
+        var relative=(b is null||b.Body.IsStatic&&!b.Body.IsKinematic?default:b.Body.State.Velocity)
+            -(a.Body.IsStatic&&!a.Body.IsKinematic?default:a.Body.State.Velocity);
+        Int128 projection=ExactDot(relative,normal);
+        // A lower bound on |normal| keeps inward projection outward-rounded.
+        long divisor=Math.Max(1,RigidShapeGeometry.LengthCeiling(normal)-2);
+        long inward=projection>=0?0:checked((long)((-projection+divisor-1)/divisor));
+        return checked(inward+RotationSpeed(a,true)+(b is null?0:RotationSpeed(b,true)));
+    }
+    private static bool CertifiedFixedSupportRest(Motion a,Motion? b,Leaf la,Leaf lb,
+        RigidPlane? plane,PhysicsVector3 normal,long duration)
+    {
+        // Sphere spin leaves its support unchanged. For every other leaf the
+        // existing support-rate bound must be exactly zero. A fixed support
+        // plane then moves only with relative COM translation; tangential speed
+        // cannot consume the normal separation budget.
+        if(RotationSpeed(a,true)+(b is null?0:RotationSpeed(b,true))!=0)return false;
+        long gap=SupportGap(a,b,la,lb,plane,normal);
+        var relative=(b is null||b.Body.IsStatic&&!b.Body.IsKinematic?default:b.Body.State.Velocity)
+            -(a.Body.IsStatic&&!a.Body.IsKinematic?default:a.Body.State.Velocity);
+        Int128 projection=ExactDot(relative,normal);
+        long inward=projection>=0?0:checked((long)((-projection+S-1)/S));
+        // Outward rounding and the unchanged guard cover support/dot and pose
+        // quantization for the entire remaining path, including tiny negative
+        // normal rates left by the contact solve. No processed pair is skipped.
+        return checked(Math.Max(0,-gap)+DistanceGuardRaw+Travel(inward,duration))
+            <=ContactBandRaw-DistanceGuardRaw;
+    }
+    private static ShapeSweepHit? InitialFaceImpact(Motion a,Motion? b,Leaf la,Leaf lb,RigidPlane? plane,bool startedOverlap,bool controller=false)
     {
         var hit=new ShapeSweepHit(a.Body.State.Definition.Id,b?.Body.State.Definition.Id??lb.Id,
             la.Id,b is null?0:lb.Id,0,0,0,default,default,startedOverlap,true);
-        var contacts=RigidShapeCollision.PrimitiveCcdContacts(a.Body,b?.Body,plane,hit);
+        var contacts=controller?RigidShapeCollision.ControllerCcdContacts(a.Body,b?.Body,plane,hit)
+            :RigidShapeCollision.PrimitiveCcdContacts(a.Body,b?.Body,plane,hit);
         var target=b?.Body??new ContactBody(new(new(lb.Id,RigidShape.Sphere,S,new(S/8,0,0)),default,default,PhysicsQuaternion.Identity,default),true);
         foreach(var contact in contacts)
         {

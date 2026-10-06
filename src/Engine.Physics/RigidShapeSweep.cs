@@ -107,7 +107,11 @@ public static partial class RigidShapeSweep
         => BetweenCandidatesCore(first,second,durationRaw,true);
     internal static ShapeSweepHit[] BetweenManifoldCandidates(ContactBody first,ContactBody second,long durationRaw)
         => BetweenCandidatesCore(first,second,durationRaw,true,true);
-    private static ShapeSweepHit[] BetweenCandidatesCore(ContactBody first,ContactBody second,long durationRaw,bool boundedRest,bool manifoldRest=false)
+    internal static ShapeSweepHit[] BetweenControllerCandidates(ContactBody first,ContactBody second,long durationRaw)
+        => BetweenCandidatesCore(first,second,durationRaw,true,true,true);
+    internal static ShapeSweepHit[] BetweenStabilizedCandidates(ContactBody first,ContactBody second,long durationRaw,bool controllerRest)
+        => BetweenCandidatesCore(first,second,durationRaw,true,true,controllerRest,true);
+    private static ShapeSweepHit[] BetweenCandidatesCore(ContactBody first,ContactBody second,long durationRaw,bool boundedRest,bool manifoldRest=false,bool controllerRest=false,bool stabilizationProfile=false)
     {
         Duration(durationRaw); var a = new Motion(first); var b = new Motion(second);
         if (first.State.Definition.Id == second.State.Definition.Id) throw new RigidBodyException("SHAPE_SWEEP_ID");
@@ -123,8 +127,18 @@ public static partial class RigidShapeSweep
                 first.State.Definition.Id < second.State.Definition.Id ? c.ChildA == la.Id && c.ChildB == lb.Id : c.ChildB == la.Id && c.ChildA == lb.Id)
                 .Select(c => c.PenetrationRaw).DefaultIfEmpty(0).Max();
             var hit = Advance(a, b, la, lb, durationRaw, speed, Sample, InitialDepth,boundedRest,
-                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,b,la,lb,null,durationRaw) : null,
-                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,b,la,lb,null,started) : null);
+                projectedSpeed: controllerRest ? (_,_,normal) => ControllerProjectedSpeed(a,b,normal) : null,
+                controllerProfile: controllerRest,
+                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,b,la,lb,null,durationRaw)
+                    || controllerRest && CertifiedFixedSupportRest(a,b,la,lb,null,Sample(0,durationRaw).Normal,durationRaw) : null,
+                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,b,la,lb,null,started,controllerRest) : null,
+                controllerBandRecovery: controllerRest || stabilizationProfile ? started =>
+                {
+                    ShapeSweepHit? continuation = null;
+                    bool proved = controllerRest && TryControllerYawBoxRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    if (stabilizationProfile && !proved) proved=TryControllerSphereBoxSeparatedRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    return(proved,continuation);
+                } : null, stabilizationProfile: stabilizationProfile);
             if (hit is { } value) hits.Add(value);
         }
         return Ordered(hits);
@@ -142,7 +156,11 @@ public static partial class RigidShapeSweep
         => AgainstPlaneCandidatesCore(body,plane,durationRaw,true);
     internal static ShapeSweepHit[] AgainstPlaneManifoldCandidates(ContactBody body,RigidPlane plane,long durationRaw)
         => AgainstPlaneCandidatesCore(body,plane,durationRaw,true,true);
-    private static ShapeSweepHit[] AgainstPlaneCandidatesCore(ContactBody body,RigidPlane plane,long durationRaw,bool boundedRest,bool manifoldRest=false)
+    internal static ShapeSweepHit[] AgainstPlaneControllerCandidates(ContactBody body,RigidPlane plane,long durationRaw)
+        => AgainstPlaneCandidatesCore(body,plane,durationRaw,true,true,true);
+    internal static ShapeSweepHit[] AgainstPlaneStabilizedCandidates(ContactBody body,RigidPlane plane,long durationRaw,bool controllerRest)
+        => AgainstPlaneCandidatesCore(body,plane,durationRaw,true,true,controllerRest,true);
+    private static ShapeSweepHit[] AgainstPlaneCandidatesCore(ContactBody body,RigidPlane plane,long durationRaw,bool boundedRest,bool manifoldRest=false,bool controllerRest=false,bool stabilizationProfile=false)
     {
         Duration(durationRaw); var a = new Motion(body); RigidCollision.ValidatePlane(plane);
         if (body.State.Definition.Id == plane.Id) throw new RigidBodyException("SHAPE_SWEEP_ID");
@@ -160,18 +178,32 @@ public static partial class RigidShapeSweep
             long InitialDepth() => RigidShapeCollision.AgainstPlane(body, plane).Where(c => c.ChildA == leaf.Id).Select(c => c.PenetrationRaw).DefaultIfEmpty(0).Max();
             var other = new Leaf(plane.Id, 0, default, default, PhysicsQuaternion.Identity);
             var hit = Advance(a, null, leaf, other, durationRaw, speed, Sample, InitialDepth,boundedRest,
-                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,null,leaf,other,plane,durationRaw) : null,
-                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,null,leaf,other,plane,started) : null);
+                projectedSpeed: controllerRest ? (_,_,normal) => ControllerProjectedSpeed(a,null,normal) : null,
+                controllerProfile: controllerRest,
+                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,null,leaf,other,plane,durationRaw)
+                    || controllerRest && CertifiedFixedSupportRest(a,null,leaf,other,plane,-n,durationRaw)
+                    || stabilizationProfile && CertifiedControllerBoxPlaneBand(a,leaf,plane,durationRaw,InitialDepth()) : null,
+                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,null,leaf,other,plane,started,controllerRest) : null,
+                controllerBandRecovery: stabilizationProfile ? started =>
+                {
+                    bool proved=TryControllerBoxPlanePrefixRecovery(a,leaf,other,plane,durationRaw,started,Sample,InitialDepth,out var continuation);
+                    return(proved,continuation);
+                } : null, stabilizationProfile: stabilizationProfile);
             if (hit is { } value) hits.Add(value);
         }
         return Ordered(hits);
     }
 
     private static ShapeSweepHit[] Ordered(List<ShapeSweepHit> hits) => hits.OrderBy(h => h.FractionRaw).ThenBy(h => h.ChildA).ThenBy(h => h.ChildB).ThenBy(h => h.FeatureId).ToArray();
-    private static ShapeSweepHit? Advance(Motion a, Motion? b, Leaf la, Leaf lb, long duration, long speed, Func<long, long, Distance> sample, Func<long> initialDepth,bool boundedRest, Func<long,long,PhysicsVector3,long>? projectedSpeed = null,Func<bool>? certifiedFaceRest=null,Func<bool,ShapeSweepHit?>? initialFaceImpact=null)
+    private static ShapeSweepHit? Advance(Motion a, Motion? b, Leaf la, Leaf lb, long duration, long speed, Func<long, long, Distance> sample, Func<long> initialDepth,bool boundedRest, Func<long,long,PhysicsVector3,long>? projectedSpeed = null,Func<bool>? certifiedFaceRest=null,Func<bool,ShapeSweepHit?>? initialFaceImpact=null,Func<bool,(bool Proved,ShapeSweepHit? Hit)>? controllerBandRecovery=null,bool controllerProfile=false,bool stabilizationProfile=false)
     {
         long time = 0, previous = 0; Distance distance = sample(0, duration); (long Time, Distance Distance)? band = null;
         bool startedOverlap = distance.Inside;
+        // A rotating face can certify a separated full path without the slow
+        // fixed-axis advance approaching its numerical band. Closing initial
+        // contacts still go through the independent manifold impact test below.
+        if(!distance.Inside && distance.Upper>ContactBandRaw
+            && controllerBandRecovery?.Invoke(false) is {Proved:true} separated)return separated.Hit;
         if (distance.Upper <= ContactBandRaw || distance.Inside)
         {
             // A rounded GJK witness need not be a closing face vertex. Inspect
@@ -196,9 +228,21 @@ public static partial class RigidShapeSweep
                 // profile-specific check never ignores a previous-hit pair.
                 if(boundedRest && checked(initialDepth()+Travel(speed,duration))<=ContactBandRaw-DistanceGuardRaw)return null;
                 if(boundedRest && certifiedFaceRest?.Invoke()==true)return null;
+                if(controllerBandRecovery?.Invoke(startedOverlap) is {Proved:true} recovered)return recovered.Hit;
+                if (stabilizationProfile && boundedRest && CertifiedControllerSphereBoxBand(a,b,la,lb,duration,initialDepth(),fixedNormal:distance.Normal)) return null;
+                if (stabilizationProfile && boundedRest && b is not null
+                    && TryControllerSphereBoxPrefixRecovery(a,b,la,lb,duration,startedOverlap,sample,initialDepth,out var prefixHit))
+                    return prefixHit;
                 if (boundedRest?RotationSpeed(a,true)+(b is null?0:RotationSpeed(b,true))!=0:a.Omega != default || b is not null && b.Omega != default)
                     throw new RigidBodyException("SHAPE_SWEEP_INITIAL_ROTATION_PROXIMITY",boundedRest?$"pair={a.Body.State.Definition.Id}/{b?.Body.State.Definition.Id??lb.Id},duration={duration},vn={PhysicsVector3.Dot(vb-va,distance.Normal).Raw},depth={initialDepth()},travel={Travel(speed,duration)},aV={a.Body.State.Velocity},bV={b?.Body.State.Velocity},aOmega={a.Omega},bOmega={b?.Omega}":null);
             }
+            // The independently recovered first closing manifold is tested above.
+            // This final band proof uses the same rounded midpoint as Drift.Select.
+            if (stabilizationProfile && boundedRest && b is not null
+                && CertifiedControllerSphereBoxBand(a,b,la,lb,duration,initialDepth(),fixedNormal:distance.Normal)
+                && RigidContactSolver.NormalVelocity(a.Body,b.Body,new(a.Body.State.Definition.Id,b.Body.State.Definition.Id,
+                    distance.Feature,Midpoint(distance.A,distance.B),distance.Normal,0,la.Id,lb.Id)).Raw >= -S/65536)
+                return null;
             if (startedOverlap) return Hit(a, b, la, lb, duration, 0, 0, distance, true, true);
         }
         if (duration == 0 || speed == 0) return band is { } start ? Hit(a, b, la, lb, duration, start.Time, start.Time, start.Distance, false, true) : null;
@@ -222,6 +266,7 @@ public static partial class RigidShapeSweep
             long stepSpeed = remaining == 0 || projectedSpeed is null ? speed : Math.Min(speed, projectedSpeed(time,remaining,distance.Normal));
             if (remaining == 0 || distance.Lower > Travel(stepSpeed, remaining))
                 return band is { } last ? Hit(a, b, la, lb, duration, last.Time, last.Time, last.Distance, false, true) : null;
+            if(controllerProfile && stepSpeed==0)throw new RigidBodyException("SHAPE_SWEEP_PROJECTED_UNCERTAIN");
             long step;
             if (band is not null)
             {

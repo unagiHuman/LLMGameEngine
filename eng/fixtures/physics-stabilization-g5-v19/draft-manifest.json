@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "stage": "OUTER v19 opt-in preparation only; uncompiled/unexecuted; final production CID freeze pending",
+  "profile": "physics-g5-stabilization-v19-numeric-win-x64-single-v2-draft",
+  "scopeManifestSha256": "210cb63925bcb1c76052df0670ca2588879134b11869b33059acd94c08ae8442",
+  "reviews": [
+    "Read-only peer review pending; no runtime success anticipated"
+  ],
+  "remaining": [
+    "final actual v19 mode/math/CID source freeze and fixed helper identity binding",
+    "private Build/smoke then unchanged full fixture witnesses",
+    "serial 3 producer and Core-parent96 actual-PID128 suffix acceptance",
+    "external-work/kernel/original G5/performance/environment gaps remain explicit"
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 6992,
+      "sha256": "5db762bfafcad1908d2e6547b60ae8698c38dd4172b1d14f8413f8e072989984"
+    },
+    {
+      "path": "scope-manifest.json",
+      "bytes": 5850,
+      "sha256": "210cb63925bcb1c76052df0670ca2588879134b11869b33059acd94c08ae8442"
+    },
+    {
+      "path": "tests/Engine.Physics.Stabilization.G5.Probe/Engine.Physics.Stabilization.G5.Probe.csproj",
+      "bytes": 1302,
+      "sha256": "01299629f19adb900049808a079aceb662b096588c2f253728edee168e40ef36"
+    },
+    {
+      "path": "tests/Engine.Physics.Stabilization.G5.Probe/Fixtures.cs",
+      "bytes": 11722,
+      "sha256": "8446d07aeedef35a55447a4096664b947fab2ade842d2f7a4ae9d4590b0707df"
+    },
+    {
+      "path": "tests/Engine.Physics.Stabilization.G5.Probe/Oracles.cs",
+      "bytes": 18082,
+      "sha256": "cafedd805f2f3e565e0c7387be3ece3b272b29f653e92aad05fb0dbe10012b94"
+    },
+    {
+      "path": "tests/Engine.Physics.Stabilization.G5.Probe/Performance.cs",
+      "bytes": 3938,
+      "sha256": "86baf851329a8622a29850d24d2d5c032148d393c9183286ca95bd238ba7740b"
+    },
+    {
+      "path": "tests/Engine.Physics.Stabilization.G5.Probe/Program.cs",
+      "bytes": 25375,
+      "sha256": "846de3c56ef39990068cd25a81f6dec29495afca22aae4d91b72c5605f055923"
+    },
+    {
+      "path": "tests/Engine.Physics.Stabilization.G5.Probe/Raw.cs",
+      "bytes": 8968,
+      "sha256": "c15a801310280679089a69b4de6eba27912041da97f48dc049b3584b41292596"
+    }
+  ]
+}

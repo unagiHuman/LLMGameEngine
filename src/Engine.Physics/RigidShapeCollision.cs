@@ -50,6 +50,8 @@ public static class RigidShapeCollision
         return Sort(result);
     }
     public static RigidContact[] AgainstPlane(ContactBody body, RigidPlane plane)
+        => AgainstPlaneCore(body,plane,Skin);
+    private static RigidContact[] AgainstPlaneCore(ContactBody body,RigidPlane plane,long margin)
     {
         RigidContactSolver.Validate(body); RigidCollision.ValidatePlane(plane);
         if (body.State.Definition.Id == plane.Id) throw new RigidBodyException("RIGID_CONTACT_ID");
@@ -58,7 +60,7 @@ public static class RigidShapeCollision
         foreach (var child in Leaves(body))
         {
             if (child.Kind != RigidGeometryKind.Capsule)
-                result.AddRange(RigidCollision.AgainstPlaneUnchecked(child.Legacy, plane).Select(c => c with { ChildA = child.Child }));
+                result.AddRange(RigidCollision.AgainstPlaneUnchecked(child.Legacy, plane,margin).Select(c => c with { ChildA = child.Child }));
             else
             {
                 var n = Unit(plane.Normal);
@@ -68,7 +70,7 @@ public static class RigidShapeCollision
                 for (int i = 0; i < 2; i++)
                 {
                     long gap = checked(Dot(n, points[i]) - offset - child.Dimensions.XRaw);
-                    if (gap > Skin) continue;
+                    if (gap > margin) continue;
                     var witness = points[i] - n * Fix64.FromRaw(child.Dimensions.XRaw);
                     result.Add(Contact(child, plane.Id, (9UL << 56) | (uint)i, witness, witness - n * Fix64.FromRaw(gap), -n, gap));
                 }
@@ -103,6 +105,21 @@ public static class RigidShapeCollision
         if(contacts.Any(c=>c.PenetrationRaw>RigidShapeSweep.ContactBandRaw))return [];
         return contacts.Select(c=>c with {PenetrationRaw=0}).ToArray();
     }
+    internal static RigidContact[] ControllerCcdContacts(ContactBody a,ContactBody? b,RigidPlane? plane,ShapeSweepHit hit)
+    {
+        // Wider collection belongs to the Dynamic16 and Joint18 controller execution policies.
+        // Default discrete queries and legacy manifold CCD keep their margins.
+        var contacts=new List<RigidContact>();
+        if(plane is {} p)contacts.AddRange(AgainstPlaneCore(a,p,RigidShapeSweep.ContactBandRaw)
+            .Where(c=>c.ChildA==hit.ChildA));
+        else if(b is {} other)
+            foreach(var first in Leaves(a).Where(c=>c.Child==hit.ChildA))
+                foreach(var second in Leaves(other).Where(c=>c.Child==hit.ChildB))
+                    contacts.AddRange(Primitive(first,second,RigidShapeSweep.ContactBandRaw)
+                        .Select(c=>c with {ChildA=first.Child,ChildB=second.Child}));
+        if(contacts.Any(c=>c.PenetrationRaw>RigidShapeSweep.ContactBandRaw))return [];
+        return Sort(contacts.Select(c=>c with {PenetrationRaw=0}).ToList());
+    }
     internal static RigidContact[] PrimitiveCcdContacts(ContactBody a, ContactBody? b, RigidPlane? plane, ShapeSweepHit hit)
     {
         const long band = RigidShapeSweep.ContactBandRaw;
@@ -133,13 +150,13 @@ public static class RigidShapeCollision
     }
     private static bool Overlap(PhysicsAabb a, PhysicsAabb b) => a.Min.XRaw <= b.Max.XRaw && b.Min.XRaw <= a.Max.XRaw
         && a.Min.YRaw <= b.Max.YRaw && b.Min.YRaw <= a.Max.YRaw && a.Min.ZRaw <= b.Max.ZRaw && b.Min.ZRaw <= a.Max.ZRaw;
-    private static RigidContact[] Primitive(Leaf a, Leaf b)
+    private static RigidContact[] Primitive(Leaf a, Leaf b,long margin=Skin)
     {
         if (a.Kind != RigidGeometryKind.Capsule && b.Kind != RigidGeometryKind.Capsule)
-            return RigidCollision.BetweenUnchecked(a.Legacy, b.Legacy);
+            return RigidCollision.BetweenUnchecked(a.Legacy, b.Legacy,margin);
         if (a.Kind == RigidGeometryKind.Capsule)
-            return b.Kind == RigidGeometryKind.Capsule ? CapsuleCapsule(a, b) : b.Kind == RigidGeometryKind.Sphere ? CapsuleSphere(a, b) : CapsuleBox(a, b);
-        return (a.Kind == RigidGeometryKind.Sphere ? CapsuleSphere(b, a) : CapsuleBox(b, a))
+            return b.Kind == RigidGeometryKind.Capsule ? CapsuleCapsule(a, b,margin) : b.Kind == RigidGeometryKind.Sphere ? CapsuleSphere(a, b,margin) : CapsuleBox(a, b,margin);
+        return (a.Kind == RigidGeometryKind.Sphere ? CapsuleSphere(b, a,margin) : CapsuleBox(b, a,margin))
             .Select(c => c with { BodyA = a.Body, BodyB = b.Body, Normal = -c.Normal }).ToArray();
     }
     private static (PhysicsVector3 Start, PhysicsVector3 End) Segment(Leaf leaf)
@@ -147,17 +164,17 @@ public static class RigidShapeCollision
         var offset = leaf.Orientation.Rotate(new(0, leaf.Dimensions.YRaw, 0));
         return (leaf.Position - offset, leaf.Position + offset);
     }
-    private static RigidContact[] CapsuleSphere(Leaf capsule, Leaf sphere)
+    private static RigidContact[] CapsuleSphere(Leaf capsule, Leaf sphere,long margin=Skin)
     {
         var segment = Segment(capsule); var t = PointParameter(sphere.Position, segment.Start, segment.End);
         var closest = At(segment.Start, segment.End, t); var delta = sphere.Position - closest;
         long gap = checked(delta.LengthRaw() - capsule.Dimensions.XRaw - sphere.Dimensions.XRaw);
-        if (gap > Skin) return [];
+        if (gap > margin) return [];
         var normal = delta == default ? Perpendicular(segment.End - segment.Start) : Unit(delta);
         return [Contact(capsule, sphere.Body, (6UL << 56) | t.Location, closest + normal * Fix64.FromRaw(capsule.Dimensions.XRaw),
             sphere.Position - normal * Fix64.FromRaw(sphere.Dimensions.XRaw), normal, gap)];
     }
-    private static RigidContact[] CapsuleCapsule(Leaf a, Leaf b)
+    private static RigidContact[] CapsuleCapsule(Leaf a, Leaf b,long margin=Skin)
     {
         var sa = Segment(a); var sb = Segment(b); var da = sa.End - sa.Start; var db = sb.End - sb.Start;
         var pairs = new List<(Fraction A, Fraction B)>();
@@ -180,14 +197,14 @@ public static class RigidShapeCollision
         {
             var pair = pairs[i]; var pa = At(sa.Start, sa.End, pair.A); var pb = At(sb.Start, sb.End, pair.B);
             var delta = pb - pa; long gap = checked(delta.LengthRaw() - a.Dimensions.XRaw - b.Dimensions.XRaw);
-            if (gap > Skin) continue;
+            if (gap > margin) continue;
             var normal = delta == default ? CoincidentNormal(da, db, b.Position - a.Position) : Unit(delta);
             ulong feature = (7UL << 56) | (ulong)pair.A.Location << 8 | (ulong)pair.B.Location << 12 | (uint)i;
             result.Add(Contact(a, b.Body, feature, pa + normal * Fix64.FromRaw(a.Dimensions.XRaw), pb - normal * Fix64.FromRaw(b.Dimensions.XRaw), normal, gap));
         }
         return Unique(result);
     }
-    private static RigidContact[] CapsuleBox(Leaf capsule, Leaf box)
+    private static RigidContact[] CapsuleBox(Leaf capsule, Leaf box,long margin=Skin)
     {
         var segment = Segment(capsule); var rotation = box.Orientation.ToMatrix3();
         var start = rotation.Transpose().Transform(segment.Start - box.Position);
@@ -227,7 +244,7 @@ public static class RigidShapeCollision
             {
                 var t = minima[i].Fraction; var center = At(segment.Start, segment.End, t); var local = At(start, end, t);
                 var closest = ClampBox(local, box.Dimensions); var witness = box.Position + rotation.Transform(closest); var delta = witness - center;
-                long gap = checked(delta.LengthRaw() - capsule.Dimensions.XRaw); if (gap > Skin) continue;
+                long gap = checked(delta.LengthRaw() - capsule.Dimensions.XRaw); if (gap > margin) continue;
                 var normal = delta == default ? Perpendicular(segment.End - segment.Start) : Unit(delta);
                 uint code = 0;
                 for (int axis = 0; axis < 3; axis++) code |= (Component(local, axis) < -Component(box.Dimensions, axis) ? 1u

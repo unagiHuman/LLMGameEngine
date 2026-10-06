@@ -43,15 +43,33 @@ public sealed partial class RigidDynamicsWorld
             long dq=Math.Min(Difference(false),Difference(true));
             // Four times the quaternion L1 difference bounds the matrix path
             // for these near-unit authored quaternions, with outward RNE guard.
-            long rotation=checked((long)(((Int128)4*dq*radius+S-1)/S));
-            long travel=checked(RigidShapeGeometry.LengthCeiling(b.State.Position-a.State.Position)+rotation);
+            // A pure COM-centred Sphere has exactly orientation-independent
+            // support and bounds. Its Joint anchors still rotate and retain
+            // their separate residual/velocity/omega checks; CCD geometry only
+            // travels by its COM. Compound/off-centre children are not spheres.
+            bool invariantSphere = _controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && _joints.Length != 0
+                && (a.Geometry is { ShapeKind: RigidGeometryKind.Sphere }
+                    || a.Geometry is null && a.State.Definition.Shape == RigidShape.Sphere);
+            long rotation=invariantSphere ? 0 : checked((long)(((Int128)4*dq*radius+S-1)/S));
+            long translation=RigidShapeGeometry.LengthCeiling(b.State.Position-a.State.Position);
+            long travel=checked(translation+rotation);
             long total=checked(_ccdPositionPath[index]+travel);
-            if(total>RigidContactWorld.SlopRaw)throw new RigidBodyException("JOINT_CCD_POSITION_PATH",$"tick={Tick},body={id},pathRaw={total},limitRaw={RigidContactWorld.SlopRaw}");
+            if(total>RigidContactWorld.SlopRaw)throw new RigidBodyException("JOINT_CCD_POSITION_PATH",$"tick={Tick},body={id},pathRaw={total},limitRaw={RigidContactWorld.SlopRaw},priorPathRaw={_ccdPositionPath[index]},translationRaw={translation},rotationRaw={rotation},quaternionL1Raw={dq}");
             _ccdPositionPath[index]=total;
         }
     }
+    // Explicit v19 public-Step primitive scope. Controller/default routes retain
+    // their original scopes; static Compound and every kinematic world are excluded.
+    private bool StabilizedPublicPrimitiveContactScope(ContactBody[] bodies) =>
+        _stabilizationV19Enabled && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy
+        && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0
+        && _settings.FrictionRaw != 0 && _kinematicBodies.Length == 0
+        && bodies.All(body => (body.Geometry?.ShapeKind ?? (RigidGeometryKind)body.State.Definition.Shape)
+            is RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule);
     private int DriftJointShapes(ContactBody[] bodies,long duration,int substep,List<DynamicsImpulseEvent> events,BodySleepState[]? activity,JointState[] states)
     {
+        bool stabilizedPublicPrimitiveRecovery = StabilizedPublicPrimitiveContactScope(bodies);
+        bool recoverContacts = _controllerContactRecovery || stabilizedPublicPrimitiveRecovery;
         int batches=0,impacts=0;var enabled=JointClosure(bodies,ContinuousSeedsFor(bodies));enabled.UnionWith(_kinematicBodies);
         while(true)
         {
@@ -76,10 +94,12 @@ public sealed partial class RigidDynamicsWorld
                 {
                     var b=bodies[j];uint bid=b.State.Definition.Id;
                     if(a.IsStatic&&b.IsStatic||!enabled.Contains(aid)&&!enabled.Contains(bid)||!PhysicalPairAllowed(aid,bid)||ConstraintSleeping(activity,aid,bid))continue;
-                    foreach(var hit in ContactManifoldCcdProfile ? RigidShapeSweep.BetweenManifoldCandidates(a,b,duration) : RigidShapeSweep.BetweenJointCandidates(a,b,duration))Select(hit);
+                    foreach(var hit in _stabilizationV19Enabled ? RigidShapeSweep.BetweenStabilizedCandidates(a,b,duration,recoverContacts) : _controllerContactRecovery ? RigidShapeSweep.BetweenControllerCandidates(a,b,duration)
+                        : ContactManifoldCcdProfile ? RigidShapeSweep.BetweenManifoldCandidates(a,b,duration) : RigidShapeSweep.BetweenJointCandidates(a,b,duration))Select(hit);
                 }
                 if(a.IsStatic||!enabled.Contains(aid)||Sleeping(activity,_indices,aid))continue;
-                foreach(var plane in _planes)if(PhysicalPairAllowed(aid,plane.Id))foreach(var hit in ContactManifoldCcdProfile ? RigidShapeSweep.AgainstPlaneManifoldCandidates(a,plane,duration) : RigidShapeSweep.AgainstPlaneJointCandidates(a,plane,duration))Select(hit);
+                foreach(var plane in _planes)if(PhysicalPairAllowed(aid,plane.Id))foreach(var hit in _stabilizationV19Enabled ? RigidShapeSweep.AgainstPlaneStabilizedCandidates(a,plane,duration,recoverContacts) : _controllerContactRecovery ? RigidShapeSweep.AgainstPlaneControllerCandidates(a,plane,duration)
+                    : ContactManifoldCcdProfile ? RigidShapeSweep.AgainstPlaneManifoldCandidates(a,plane,duration) : RigidShapeSweep.AgainstPlaneJointCandidates(a,plane,duration))Select(hit);
                 foreach(var mesh in _meshes)if(PhysicalPairAllowed(aid,mesh.Id))foreach(var hit in RigidShapeSweep.AgainstMeshCandidates(a,mesh,duration))Select(hit);
             }
             if(hits.Count==0){PoseDrift(bodies,duration,activity);break;}
@@ -89,9 +109,13 @@ public sealed partial class RigidDynamicsWorld
             var simultaneous=ordered.Where(h=>h.FractionRaw==fraction).ToArray();
             long advance=(Fix64.FromRaw(duration)*Fix64.FromRaw(fraction)).Raw;
             PoseDrift(bodies,advance,activity);duration-=advance;
-            var affected=JointClosure(bodies,simultaneous.SelectMany(h=>new[]{h.BodyA,h.BodyB}));enabled.UnionWith(affected);
-            if(KinematicProfile)_kinematicCcdResponders!.UnionWith(affected);
-            WakeComponents(bodies,activity,affected);
+            var affected=JointClosure(bodies,simultaneous.SelectMany(h=>new[]{h.BodyA,h.BodyB}));
+            if(!recoverContacts)
+            {
+                enabled.UnionWith(affected);
+                if(KinematicProfile)_kinematicCcdResponders!.UnionWith(affected);
+                WakeStabilizedSupportComponents(bodies,activity,affected,simultaneous,_stabilizationV19Enabled);
+            }
             var contacts=simultaneous.Select(h=>new RigidContact(h.BodyA,h.BodyB,h.FeatureId,h.Point,h.Normal,0,h.ChildA,h.ChildB)).ToArray();
             if (MeshCcdProfile || ContactManifoldCcdProfile)
             {
@@ -104,9 +128,14 @@ public sealed partial class RigidDynamicsWorld
                     var mesh = _meshes.FirstOrDefault(m=>m.Id==hit.BodyB);
                     if (mesh.Mesh is null)
                     {
-                        var face = ContactManifoldCcdProfile ? RigidShapeCollision.CertifiedCcdFaceContacts(Read(bodies, hit.BodyA),
-                            _indices.ContainsKey(hit.BodyB) ? Read(bodies,hit.BodyB) : null,
-                            _planes.Any(p=>p.Id==hit.BodyB) ? _planes.First(p=>p.Id==hit.BodyB) : null, hit) : [];
+                        var face = recoverContacts
+                            ? RigidShapeCollision.ControllerCcdContacts(Read(bodies,hit.BodyA),
+                                _indices.ContainsKey(hit.BodyB)?Read(bodies,hit.BodyB):null,
+                                _planes.Any(p=>p.Id==hit.BodyB)?_planes.First(p=>p.Id==hit.BodyB):null,hit)
+                            : ContactManifoldCcdProfile ? RigidShapeCollision.CertifiedCcdFaceContacts(Read(bodies, hit.BodyA),
+                                _indices.ContainsKey(hit.BodyB) ? Read(bodies,hit.BodyB) : null,
+                                _planes.Any(p=>p.Id==hit.BodyB) ? _planes.First(p=>p.Id==hit.BodyB) : null, hit) : [];
+                        if(recoverContacts)face=face.Select(c=>c with {PenetrationRaw=0}).ToArray();
                         if (face.Length != 0) expanded.AddRange(face);
                         else expanded.Add(new(hit.BodyA,hit.BodyB,hit.FeatureId,hit.Point,hit.Normal,0,hit.ChildA,hit.ChildB));
                         continue;
@@ -118,26 +147,97 @@ public sealed partial class RigidDynamicsWorld
                 contacts = expanded.OrderBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.FeatureId)
                     .GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal)).Select(g=>g.First()).ToArray();
             }
+            var impactRows=recoverContacts
+                ? contacts.Select(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal)).ToHashSet() : null;
+            if(recoverContacts)
+            {
+                // A new impact can close an already resting neighbour. Solve
+                // the current finite band contacts together instead of
+                // alternating zero-time pair impacts. Static/kinematic endpoints
+                // supply constraints but never bridge unrelated dynamic groups.
+                contacts=_controllerExecutionPolicy==ControllerExecutionPolicy.Joint18
+                    ?RecoverJointControllerCcdContacts(bodies,contacts,affected)
+                    :RecoverControllerCcdContacts(bodies,contacts,affected);
+                enabled.UnionWith(affected);
+                if(KinematicProfile)_kinematicCcdResponders!.UnionWith(affected);
+                WakeStabilizedSupportComponents(bodies,activity,affected,simultaneous,_stabilizationV19Enabled,contacts);
+            }
             var normal=new long[contacts.Length];var tangent=new PhysicsVector3[contacts.Length];
-            var target=contacts.Select(c=>Math.Max(0,(-Fix64.FromRaw(_settings.RestitutionRaw)*RigidContactSolver.NormalVelocity(Read(bodies,c.BodyA),Read(bodies,c.BodyB),c)).Raw)).ToArray();
+            // Added resting rows oppose renewed closure without rebouncing.
+            // Restitution belongs to the newly selected impact manifold only.
+            var target=contacts.Select(c=>impactRows is not null
+                &&!impactRows.Contains((c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal))?0
+                :Math.Max(0,(-Fix64.FromRaw(_settings.RestitutionRaw)*RigidContactSolver.NormalVelocity(Read(bodies,c.BodyA),Read(bodies,c.BodyB),c)).Raw)).ToArray();
             var joints=Enumerable.Range(0,_joints.Length).Where(i=>affected.Contains(_joints[i].BodyA)||affected.Contains(_joints[i].BodyB)).ToArray();
             var local=bodies.Where(b=>b.IsStatic||affected.Contains(b.State.Definition.Id)).ToArray();
+            bool independentDynamicImpact = _stabilizationV19Enabled
+                && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || stabilizedPublicPrimitiveRecovery)
+                && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0 && _settings.FrictionRaw != 0
+                && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB));
+            if(_controllerExecutionPolicy==ControllerExecutionPolicy.Joint18)
+            {
+                var localIds=local.Select(b=>b.State.Definition.Id).ToHashSet();
+                foreach(int index in joints)
+                {
+                    var joint=_joints[index];
+                    foreach(uint endpoint in new[]{joint.BodyA,joint.BodyB})
+                        if(!Read(bodies,endpoint).IsStatic&&!localIds.Contains(endpoint))
+                            throw new RigidBodyException("JNTCTL_CLOSURE_ENDPOINT",$"joint={joint.Id},body={endpoint}");
+                }
+            }
             if(!RigidShapeJointProjection.TryCreate(local,joints.Select(j=>_joints[j]).ToArray(),out var metric,velocityMetric:true))
                 throw new RigidBodyException("JOINT_CCD_METRIC");
             var allContacts=contacts;var allTargets=target;
-            if(MeshCcdProfile || ContactManifoldCcdProfile)
+            long[]? controllerBaseTargets=_controllerContactRecovery?(long[])target.Clone():null;
+            int[]? controllerRows=null;
+            if((MeshCcdProfile || ContactManifoldCcdProfile) && !independentDynamicImpact)
             {
                 var basis=metric!.IndependentNormalIndices(local,contacts);
+                if(_controllerContactRecovery)controllerRows=basis;
                 contacts=basis.Select(i=>allContacts[i]).ToArray();target=basis.Select(i=>allTargets[i]).ToArray();
                 normal=new long[contacts.Length];tangent=new PhysicsVector3[contacts.Length];
             }
+            // Retained contact order and pose stay fixed inside these twelve
+            // velocity passes. Every new TOI owns a new memo; keys exclude V/L.
+            RigidShapeJointProjection.Projection.NormalMetricMemo? normalMetricMemo =
+                _controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && joints.Length != 0 && contacts.Length != 0
+                    ? new() : null;
             for(int iteration=0;iteration<VelocityIterations;iteration++)
             {
+                if ((_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && joints.Length != 0 || independentDynamicImpact) && iteration != 0)
+                {
+                    metric!.ResetJointControllerTangents(local, states, contacts, normal, tangent);
+                    foreach (var body in local) Store(bodies, body);
+                }
                 foreach(int j in joints)
                 {var d=_joints[j];var a=Read(bodies,d.BodyA);var b=Read(bodies,d.BodyB);RigidJointSolver.SolveVelocityCcd(d,ref a,ref b,ref states[j],duration);Store(bodies,a);Store(bodies,b);}
                 for(int i=0;i<local.Length;i++)local[i]=Read(bodies,local[i].State.Definition.Id);
                 metric!.CorrectVelocity(local,states);
-                metric.SolveContactNormals(local,states,contacts,target,normal);
+                if(_controllerContactRecovery)
+                {
+                    // Restitution and predictive numerical stabilization are
+                    // separate policies. Recompute from the current solve state;
+                    // the ensuing sweep must still certify the complete path.
+                    for(int row=0;row<allContacts.Length;row++)
+                    {
+                        var c=allContacts[row];
+                        var a=local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyA)];
+                        var b=_indices.ContainsKey(c.BodyB)?local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyB)]:Read(bodies,c.BodyB);
+                        allTargets[row]=Math.Max(controllerBaseTargets![row],ControllerPredictiveNormalTarget(a,b,c,duration));
+                    }
+                    for(int row=0;row<target.Length;row++)target[row]=allTargets[controllerRows is null?row:controllerRows[row]];
+                }
+                if (normalMetricMemo is not null)
+                    metric.SolveContactNormals(local,states,contacts,target,normal,normalMetricMemo);
+                else
+                    metric.SolveContactNormals(local,states,contacts,target,normal,allNormalConstraints:independentDynamicImpact);
+                if (independentDynamicImpact)
+                    metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
+                        allContacts, allTargets, _settings.FrictionRaw, allowQuantizedRest: true);
+                else if (_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && joints.Length != 0)
+                    metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
+                        allContacts, allTargets, _settings.FrictionRaw);
+                else
                 for(int i=0;i<contacts.Length;i++)
                 {
                     var c=contacts[i];var a=local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyA)];var b=_indices.ContainsKey(c.BodyB)?local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyB)]:Read(bodies,c.BodyB);
@@ -184,6 +284,15 @@ public sealed partial class RigidDynamicsWorld
                     throw new RigidBodyException("JOINT_CCD_VELOCITY_RESIDUAL",$"tick={Tick},joint={d.Id},velocityRaw={error},remainingRaw={duration}");
             }
             bool progress=false;
+            if(_controllerContactRecovery)
+            {
+                for(int row=0;row<allContacts.Length;row++)
+                {
+                    var c=allContacts[row];
+                    allTargets[row]=Math.Max(controllerBaseTargets![row],ControllerPredictiveNormalTarget(Read(bodies,c.BodyA),Read(bodies,c.BodyB),c,duration));
+                }
+                for(int row=0;row<target.Length;row++)target[row]=allTargets[controllerRows is null?row:controllerRows[row]];
+            }
             if(MeshCcdProfile || ContactManifoldCcdProfile)for(int i=0;i<allContacts.Length;i++)
             {
                 var c=allContacts[i];
@@ -202,6 +311,102 @@ public sealed partial class RigidDynamicsWorld
             if(!progress)throw new RigidBodyException("DYNAMICS_CCD_NO_PROGRESS");
         }
         return impacts;
+    }
+    private RigidContact[] RecoverControllerCcdContacts(ContactBody[] bodies,RigidContact[] impacts,HashSet<uint> affected)
+    {
+        // Joint-connected recovery is a separate policy, requiring an explicit
+        // contract and closure certificate before this scope can support it.
+        if(_joints.Length!=0)throw new RigidBodyException("DYNCTL_JOINT_UNSUPPORTED");
+        // DYNCTL16 validates primitive-only body geometry before enabling this
+        // ephemeral recovery scope, so every owned primitive has child key 0.
+        // Each pair is inspected at this unchanged certified TOI pose once;
+        // only dynamic endpoints extend the transitive response closure.
+        var collected=new List<RigidContact>(impacts);
+        var visited=new HashSet<(uint,uint)>();
+        bool changed;
+        do
+        {
+            changed=false;
+            for(int i=0;i<bodies.Length;i++)
+            {
+                var a=bodies[i];uint aid=a.State.Definition.Id;
+                for(int j=i+1;j<bodies.Length;j++)
+                {
+                    var b=bodies[j];uint bid=b.State.Definition.Id;
+                    if(a.IsStatic&&b.IsStatic||!affected.Contains(aid)&&!affected.Contains(bid)
+                        ||!PhysicalPairAllowed(aid,bid)||!visited.Add((aid,bid)))continue;
+                    var hit=new ShapeSweepHit(aid,bid,0,0,0,0,0,default,default,false,true);
+                    var current=RigidShapeCollision.ControllerCcdContacts(a,b,null,hit);
+                    if(current.Length==0)continue;
+                    collected.AddRange(current.Select(c=>c with {PenetrationRaw=0}));
+                    if(!a.IsStatic)changed|=affected.Add(aid);
+                    if(!b.IsStatic)changed|=affected.Add(bid);
+                }
+                if(a.IsStatic||!affected.Contains(aid))continue;
+                foreach(var plane in _planes)
+                {
+                    if(!PhysicalPairAllowed(aid,plane.Id)||!visited.Add((aid,plane.Id)))continue;
+                    var hit=new ShapeSweepHit(aid,plane.Id,0,0,0,0,0,default,default,false,true);
+                    collected.AddRange(RigidShapeCollision.ControllerCcdContacts(a,null,plane,hit)
+                        .Select(c=>c with {PenetrationRaw=0}));
+                }
+            }
+        }while(changed);
+        // Mesh contacts keep the existing finite mesh impact path above. This
+        // recovery adds primitive pairs/planes only, never broad discrete Skin
+        // contacts, remembered pairs, or unverified remote mesh constraints.
+        var contacts=collected.OrderBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId)
+            .GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal)).Select(g=>g.First()).ToArray();
+        if(contacts.Length>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+        return contacts;
+    }
+    private RigidContact[] RecoverJointControllerCcdContacts(ContactBody[] bodies,RigidContact[] impacts,HashSet<uint> affected)
+    {
+        if(_controllerExecutionPolicy!=ControllerExecutionPolicy.Joint18)
+            throw new RigidBodyException("JNTCTL_EXECUTION_POLICY");
+        // The new v18 profile guarantees owned primitive geometry. Keep every
+        // inspection at this same certified TOI pose; only dynamic endpoints
+        // extend the closure. Static/kinematic constraints are never bridges.
+        var collected=new List<RigidContact>(impacts);
+        var visited=new HashSet<(uint,uint)>();
+        bool changed;
+        do
+        {
+            int priorCount=affected.Count;
+            affected.UnionWith(JointClosure(bodies,affected));
+            changed=affected.Count!=priorCount;
+            for(int i=0;i<bodies.Length;i++)
+            {
+                var a=bodies[i];uint aid=a.State.Definition.Id;
+                for(int j=i+1;j<bodies.Length;j++)
+                {
+                    var b=bodies[j];uint bid=b.State.Definition.Id;
+                    if(a.IsStatic&&b.IsStatic||!affected.Contains(aid)&&!affected.Contains(bid)
+                        ||!PhysicalPairAllowed(aid,bid)||!visited.Add((aid,bid)))continue;
+                    var hit=new ShapeSweepHit(aid,bid,0,0,0,0,0,default,default,false,true);
+                    var current=RigidShapeCollision.ControllerCcdContacts(a,b,null,hit);
+                    if(current.Length==0)continue;
+                    collected.AddRange(current.Select(c=>c with {PenetrationRaw=0}));
+                    if(!a.IsStatic)changed|=affected.Add(aid);
+                    if(!b.IsStatic)changed|=affected.Add(bid);
+                }
+                if(a.IsStatic||!affected.Contains(aid))continue;
+                foreach(var plane in _planes)
+                {
+                    if(!PhysicalPairAllowed(aid,plane.Id)||!visited.Add((aid,plane.Id)))continue;
+                    var hit=new ShapeSweepHit(aid,plane.Id,0,0,0,0,0,default,default,false,true);
+                    collected.AddRange(RigidShapeCollision.ControllerCcdContacts(a,null,plane,hit)
+                        .Select(c=>c with {PenetrationRaw=0}));
+                }
+            }
+        }while(changed);
+        // A rest neighbour can reveal another Joint group. The next fixed-point
+        // pass closes that group before responders, wake, local and metric are
+        // finalized. Meshes retain only their existing finite impact manifold.
+        var contacts=collected.OrderBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId)
+            .GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal)).Select(g=>g.First()).ToArray();
+        if(contacts.Length>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
+        return contacts;
     }
     private static bool MeshBandContact(RigidContact c,RigidStaticMeshCollider mesh)
     {

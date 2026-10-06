@@ -7,7 +7,7 @@ namespace Engine.Physics;
 /// All data are sub-iteration-local; velocity, angular momentum and warm state
 /// are never modified. A rank/count fallback is decided before any pose change.
 /// </summary>
-internal static class RigidShapeJointProjection
+internal static partial class RigidShapeJointProjection
 {
     internal const string ContractId = "physics-shape-joint-nullspace-row32-ldl64-inv4096-fullprojection-commoncap025-q32.32-v2";
     internal const int MaximumJointRows = 32;
@@ -65,7 +65,7 @@ internal static class RigidShapeJointProjection
         projection = new(ids, indices, mass, jacobian, responses, inverse,poseGuard,owners.ToArray()); return true;
     }
 
-    internal sealed class Projection
+    internal sealed partial class Projection
     {
         private readonly uint[] _ids;
         private readonly Dictionary<uint, int> _indices;
@@ -134,11 +134,81 @@ internal static class RigidShapeJointProjection
             }
             selected.Sort();return selected.ToArray();
         }
-        internal void SolveContactNormals(ContactBody[] bodies,JointState[] states,RigidContact[] contacts,long[] target,long[] normal)
+        // A single Joint18 CCD TOI owns this optional memo. It never enters a
+        // World, codec, ordinary solve, independent basis, or friction metric.
+        internal sealed class NormalMetricMemo
+        {
+            private readonly record struct BodyKey(RigidBodyDefinition Definition,
+                PhysicsVector3 Position, PhysicsQuaternion Orientation, bool IsStatic,
+                bool IsKinematic, RigidGeometry? Geometry);
+            private Projection? _owner;
+            private BodyKey[]? _bodyKeys;
+            private RigidContact[]? _contacts;
+            private long[,]? _directed;
+            private bool[,]? _valid;
+            private bool _discarded;
+
+            // Called only after the existing contact-count guard and only for
+            // n>0. Keys perform raw equality, never validation or row math.
+            internal bool TryBind(Projection owner, ContactBody[] bodies, RigidContact[] contacts)
+            {
+                if (_discarded) return false;
+                if (_owner is null)
+                {
+                    var keys = new BodyKey[bodies.Length];
+                    for (int i = 0; i < bodies.Length; i++)
+                    {
+                        var b = bodies[i];
+                        keys[i] = new(b.State.Definition, b.State.Position, b.State.Orientation,
+                            b.IsStatic, b.IsKinematic, b.Geometry);
+                    }
+                    var rows = (RigidContact[])contacts.Clone();
+                    var directed = new long[contacts.Length, contacts.Length];
+                    var valid = new bool[contacts.Length, contacts.Length];
+                    _bodyKeys = keys; _contacts = rows; _directed = directed; _valid = valid;
+                    _owner = owner;
+                    return true;
+                }
+                var boundKeys = _bodyKeys!; var boundContacts = _contacts!;
+                if (!ReferenceEquals(_owner, owner) || boundKeys.Length != bodies.Length
+                    || boundContacts.Length != contacts.Length) return Discard();
+                for (int i = 0; i < contacts.Length; i++)
+                    if (boundContacts[i] != contacts[i]) return Discard();
+                for (int i = 0; i < bodies.Length; i++)
+                {
+                    var key = boundKeys[i]; var b = bodies[i];
+                    if (key.Definition != b.State.Definition || key.Position != b.State.Position
+                        || key.Orientation != b.State.Orientation || key.IsStatic != b.IsStatic
+                        || key.IsKinematic != b.IsKinematic || !ReferenceEquals(key.Geometry, b.Geometry))
+                        return Discard();
+                }
+                return true;
+            }
+            private bool Discard()
+            {
+                _discarded = true; _owner = null; _bodyKeys = null; _contacts = null;
+                _directed = null; _valid = null;
+                return false;
+            }
+            internal long Read(ContactBody[] bodies, RigidContact[] contacts, int i, int j)
+            {
+                if (_valid![i, j]) return _directed![i, j];
+                // Preserve the original y-row/Response/Dot/Solve/Combine/x-row
+                // evaluation and RNE. Failed evaluations are never memoized.
+                long value = _owner!.VelocityMetric(bodies, contacts[i], contacts[i].Normal,
+                    contacts[j].Normal, contacts[j]);
+                _directed![i, j] = value; _valid![i, j] = true;
+                return value;
+            }
+        }
+        internal void SolveContactNormals(ContactBody[] bodies,JointState[] states,RigidContact[] contacts,long[] target,long[] normal,NormalMetricMemo? memo=null,bool allNormalConstraints=false)
         {
             int n=contacts.Length;if(n>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
-            var k=new long[n,n];for(int i=0;i<n;i++)for(int j=0;j<n;j++)
-                k[i,j]=VelocityMetric(bodies,contacts[i],contacts[i].Normal,contacts[j].Normal,contacts[j]);
+            var k=new long[n,n];
+            bool reuse=n!=0 && memo is not null && memo.TryBind(this,bodies,contacts);
+            for(int i=0;i<n;i++)for(int j=0;j<n;j++)
+                k[i,j]=reuse ? memo!.Read(bodies,contacts,i,j)
+                    :VelocityMetric(bodies,contacts[i],contacts[i].Normal,contacts[j].Normal,contacts[j]);
             // Use one symmetric metric, just as in the bilateral certificate.
             for(int i=0;i<n;i++)for(int j=0;j<i;j++)k[i,j]=k[j,i]=DynamicsMath.Divide((Int128)k[i,j]+k[j,i],2);
             var velocity=bodies.Select(b=>new Motion(b.State.Velocity,RigidContactSolver.AngularVelocity(b))).ToArray();
@@ -147,7 +217,7 @@ internal static class RigidShapeJointProjection
                 Int128 sum=0;for(int j=0;j<n;j++)sum+=(Int128)k[i,j]*normal[j];
                 rhs[i]=checked(target[i]-Dot(ContactRow(bodies,contacts[i],contacts[i].Normal),velocity)+PhysicsMath.RoundProductSum(sum));
             }
-            var active=Enumerable.Range(0,n).ToList();var next=new long[n];bool solved=false;
+            var active=(allNormalConstraints ? IndependentNormalIndices(bodies,contacts) : Enumerable.Range(0,n)).ToList();var next=new long[n];bool solved=false;
             for(int trial=0;trial<64;trial++)
             {
                 Array.Clear(next);
@@ -156,6 +226,7 @@ internal static class RigidShapeJointProjection
                 var amounts=Solve(inverse,active.Select(i=>rhs[i]).ToArray());
                 int remove=-1;long lowest=0;for(int i=0;i<active.Count;i++){next[active[i]]=amounts[i];if(amounts[i]<lowest){lowest=amounts[i];remove=i;}}
                 if(remove>=0){active.RemoveAt(remove);continue;}
+                if(allNormalConstraints){int zero=Array.FindIndex(amounts,x=>x==0);if(zero>=0){active.RemoveAt(zero);continue;}}
                 int add=-1;for(int i=0;i<n;i++)
                 {
                     if(active.Contains(i))continue;Int128 sum=0;for(int j=0;j<n;j++)sum+=(Int128)k[i,j]*next[j];

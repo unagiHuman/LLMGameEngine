@@ -24,7 +24,7 @@ public sealed partial class RigidDynamicsWorld
             || settings.AngularThresholdRaw < 0 || settings.AngularThresholdRaw > S / 16 || settings.QuietTicks is 0 or > 4096))
             throw new RigidBodyException("ACTIVITY_SETTINGS");
     }
-    private uint[][] BuildIslands(ContactBody[] bodies)
+    private uint[][] BuildIslands(ContactBody[] bodies, RigidContact[]? contacts = null)
     {
         var parent = Enumerable.Range(0, bodies.Length).ToArray();
         int Find(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
@@ -35,7 +35,7 @@ public sealed partial class RigidDynamicsWorld
             if (bodies[ar].State.Definition.Id < bodies[br].State.Definition.Id) parent[br] = ar; else parent[ar] = br;
         }
         foreach (var joint in _joints) Join(joint.BodyA, joint.BodyB);
-        foreach (var contact in ContactsFor(bodies)) Join(contact.BodyA, contact.BodyB);
+        foreach (var contact in contacts ?? ContactsFor(bodies)) Join(contact.BodyA, contact.BodyB);
         return Enumerable.Range(0, bodies.Length).Where(i => !bodies[i].IsStatic).GroupBy(Find)
             .Select(g => g.Select(i => bodies[i].State.Definition.Id).Order().ToArray()).OrderBy(g => g[0]).ToArray();
     }
@@ -44,13 +44,21 @@ public sealed partial class RigidDynamicsWorld
     private bool ConstraintSleeping(BodySleepState[]? state, uint a, uint b)
         => state is not null && (!_indices.TryGetValue(a, out int ai) || _bodies[ai].IsStatic && !ActiveKinematic(a) || state[ai].IsSleeping)
             && (!_indices.TryGetValue(b, out int bi) || _bodies[bi].IsStatic && !ActiveKinematic(b) || state[bi].IsSleeping);
-    private void WakeComponents(ContactBody[] bodies, BodySleepState[]? state, IEnumerable<uint>? requested = null)
+    private uint[][]? WakeComponents(ContactBody[] bodies, BodySleepState[]? state, IEnumerable<uint>? requested = null,
+        bool reusePositionGeometry = false)
     {
-        if (state is null) return;
+        if (state is null) return null;
         var wake = requested is null ? new HashSet<uint>() : requested.ToHashSet();
-        if(KinematicProfile)wake.UnionWith(KinematicAffected(bodies));
+        RigidContact[]? contacts = null;
+        if (KinematicProfile)
+        {
+            // Joint18 position prefix only: no body or geometry changes precede the graph consumer.
+            if (reusePositionGeometry) contacts = ContactsFor(bodies);
+            wake.UnionWith(KinematicAffected(bodies, contacts));
+        }
         foreach (var joint in _joints) if (joint.MotorEnabled && joint.MaximumMotorTorqueRaw > 0) { wake.Add(joint.BodyA); wake.Add(joint.BodyB); }
-        foreach (var ids in BuildIslands(bodies))
+        var islands = BuildIslands(bodies, contacts);
+        foreach (var ids in islands)
         {
             bool hasSleep = ids.Any(id => state[_indices[id]].IsSleeping);
             bool hasAwake = ids.Any(id => !state[_indices[id]].IsSleeping);
@@ -58,6 +66,7 @@ public sealed partial class RigidDynamicsWorld
             if (!ids.Any(wake.Contains) && !(hasSleep && hasAwake) && !changed) continue;
             foreach (uint id in ids) state[_indices[id]] = new(id, ids[0], 0, false);
         }
+        return islands;
     }
     private uint ConstraintIsland(BodySleepState[] state, uint a, uint b)
     {
@@ -82,9 +91,9 @@ public sealed partial class RigidDynamicsWorld
             }
         }
     }
-    private void PositionActivityIteration(ContactBody[] candidate, BodySleepState[] state)
+    private void PositionActivityIteration(ContactBody[] candidate, BodySleepState[] state, uint[][]? samePoseIslands = null)
     {
-        foreach (var ids in BuildIslands(candidate))
+        foreach (var ids in samePoseIslands ?? BuildIslands(candidate))
         {
             if (ids.All(id => state[_indices[id]].IsSleeping)) continue;
             var members = ids.ToHashSet();

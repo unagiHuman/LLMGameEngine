@@ -63,7 +63,7 @@ public sealed partial class PhysicsMutableControllerGame : IDevelopmentGameFork
     public MutableControllerStepResult? LastStep => last is { } result ? CloneResult(result) : null;
     public IDevelopmentGame Fork()
     {
-        var copy = new PhysicsMutableControllerGame(MutableControllerSession.Load(AcceptedSessionBytes.AsSpan()),initial.ToArray(),
+        var copy = new PhysicsMutableControllerGame(session.Fork(),initial.ToArray(),
             tape.Select(p=>p with{Command=Clone(p.Command)}).ToList(),effective.ToDictionary(p=>p.Key,p=>p.Value));
         copy.acceptedSessionBytes=acceptedSessionBytes;copy.acceptedGameBytes=acceptedGameBytes;
         copy.last = last is {} result ? CloneResult(result) : null; return copy;

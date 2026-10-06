@@ -195,6 +195,15 @@ public sealed partial class RigidDynamicsWorld
                 }
             }
             else for (int j = 0; j < states.Length; j++) states[j] = new(_joints[j].Id, default, default, 0, 0);
+            if (_stabilizationV19Enabled && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || StabilizedPublicPrimitiveContactScope(candidate))
+                && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0 && _settings.FrictionRaw != 0
+                && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB)))
+                SolveStabilizedDynamicVelocityPhase(candidate,states,contacts,target,normal,tangent);
+            else if(_controllerExecutionPolicy==ControllerExecutionPolicy.Joint18 && _joints.Length!=0)
+                SolveJointControllerVelocityPhase(candidate,states,contacts,target,normal,tangent,jointOrder,
+                    ref warmCount,ref coldContactCount);
+            else
+            {
             for (int iteration = 0; iteration < VelocityIterations; iteration++)
             {
                 for (int i = 0; i < contacts.Length; i++)
@@ -212,6 +221,7 @@ public sealed partial class RigidDynamicsWorld
                   if(shapeMode) RigidJointSolver.SolveVelocityCandidate(d,ref a,ref b,ref states[j],HRaw);
                   else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[j], HRaw); Store(candidate, a); Store(candidate, b); }
             }
+            }
             if(shapeMode) foreach(var body in candidate)
             {
                 try { RigidContactSolver.Validate(body); }
@@ -226,7 +236,7 @@ public sealed partial class RigidDynamicsWorld
             }
             continuousCount += Drift(candidate, HRaw, substep, events,activity,states);
             WakeComponents(candidate,activity);
-            PositionSolve(candidate,activity);
+            PositionSolve(candidate,activity,substep,events,forces,kicks);
             if(activity is not null || JointCcdProfile)RefreshActivityLimits(candidate,states);
             var refreshed = new List<PersistentContact>();
             foreach (var c in ContactsFor(candidate))
@@ -245,12 +255,27 @@ public sealed partial class RigidDynamicsWorld
         _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++; return result;
     }
 
-    private void PositionSolve(ContactBody[] candidate,BodySleepState[]? activity=null)
+    private void PositionSolve(ContactBody[] candidate,BodySleepState[]? activity=null,
+        int substep=-1,List<DynamicsImpulseEvent>? events=null,BodyWrench[]? forces=null,BodyImpulse[]? kicks=null)
     {
         _ccdPositionPath = JointCcdProfile || MeshCcdProfile || ManifoldCcdActive ? new long[candidate.Length] : null;
+        if (_stabilizationV19Enabled) SettleQuietPlaneSupports(candidate,activity,substep,events,forces,kicks);
         for (int iteration = 0; iteration < PositionIterations; iteration++)
         {
-            if(activity is not null){WakeComponents(candidate,activity);PositionActivityIteration(candidate,activity);continue;}
+            if (activity is not null)
+            {
+                if (_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && _joints.Length != 0)
+                {
+                    var samePoseIslands = WakeComponents(candidate, activity, reusePositionGeometry: true);
+                    PositionActivityIteration(candidate, activity, samePoseIslands);
+                }
+                else
+                {
+                    WakeComponents(candidate, activity);
+                    PositionActivityIteration(candidate, activity);
+                }
+                continue;
+            }
             if (_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null))
             {
                 RigidShapeJointProjection.Projection? projection=null;

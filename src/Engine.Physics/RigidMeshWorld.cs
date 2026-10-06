@@ -13,7 +13,36 @@ public sealed partial class RigidDynamicsWorld
     private readonly RigidStaticMeshCollider[] _meshes;
     public RigidStaticMeshCollider[] Meshes => (RigidStaticMeshCollider[])_meshes.Clone();
     public bool MeshCcdProfile => _meshes.Length != 0 && (_continuousBodies.Length != 0 || KinematicProfile);
-    private long MeshPositionActivation(RigidContact c)=>MeshCcdProfile&&_meshes.Any(m=>m.Id==c.BodyB)?0:RigidContactWorld.SlopRaw;
+    private long MeshPositionActivation(RigidContact c)
+    {
+        long activation = MeshCcdProfile && _meshes.Any(m => m.Id == c.BodyB) ? 0 : RigidContactWorld.SlopRaw;
+        if (_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && _joints.Length != 0)
+        {
+            // Actor contacts must remain inside the existing CCD band after
+            // Joint projection, including the next full-path yaw proof.
+            bool actor = _kinematicBodies.Contains(c.BodyA) || _kinematicBodies.Contains(c.BodyB);
+            // CorrectContact applies the full depth after activation. Waiting
+            // for depth > the CCD path limit makes its first floor correction
+            // exceed that limit. Correct Joint-bound pure Sphere supports early
+            // within the same sixteen passes and unchanged cumulative budget.
+            bool sphereSupport = _indices.TryGetValue(c.BodyA, out int i) && !_bodies[i].IsStatic
+                && (_bodies[i].Geometry is { ShapeKind: RigidGeometryKind.Sphere }
+                    || _bodies[i].Geometry is null && _bodies[i].State.Definition.Shape == RigidShape.Sphere)
+                && _joints.Any(j => j.BodyA == c.BodyA || j.BodyB == c.BodyA)
+                && _planes.Any(p => p.Id == c.BodyB && p.Normal == PhysicsVector3.UnitY);
+            if (actor || sphereSupport) return Math.Min(activation, 1024);
+        }
+        if (_stabilizationV19Enabled && _controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 && _joints.Length == 0 && _meshes.Length == 0
+            && _indices.TryGetValue(c.BodyA,out int ai) && _indices.TryGetValue(c.BodyB,out int bi)
+            && !_bodies[ai].IsStatic && !_bodies[bi].IsStatic)
+        {
+            RigidShape Kind(ContactBody body) => body.Geometry is {} geometry ? (RigidShape)geometry.ShapeKind : body.State.Definition.Shape;
+            var aKind=Kind(_bodies[ai]);var bKind=Kind(_bodies[bi]);
+            if (aKind == RigidShape.Sphere && bKind == RigidShape.Box || aKind == RigidShape.Box && bKind == RigidShape.Sphere)
+                return Math.Min(activation,RigidShapeSweep.DistanceGuardRaw);
+        }
+        return activation;
+    }
     private static byte[] MeshFingerprint => SHA256.HashData(Encoding.UTF8.GetBytes(MeshWorldContractId + "|" + RigidStaticMesh.ContractId + "|" + RigidMeshCollision.ContractId + "|" + RigidShapeSweep.MeshContractId + "|" + RigidShapePositionSolver.ContractId + "|" + RigidShapeJointProjection.ContractId + "|" + Convert.ToHexString(ActivityFingerprint) + "|" + Convert.ToHexString(JointCcdFingerprint)));
     private static byte[] LegacyMeshFingerprint => SHA256.HashData(Encoding.UTF8.GetBytes("physics-staticmesh16-finite-allprimitive-discrete-sub4-pos16-target8192-warm-fullsave-v5|" + RigidStaticMesh.ContractId + "|physics-finitetri-sphere-capsuleprism-coplanar2-finitepatch-owner-or-reject-boxsat13-clip4-areacentre-zerofacet-frontwitness-seams-v1|" + RigidShapePositionSolver.ContractId + "|" + RigidShapeJointProjection.ContractId + "|" + Convert.ToHexString(ActivityFingerprint) + "|" + Convert.ToHexString(JointCcdFingerprint)));
     private long MeshCorrectionDepth(RigidContact contact,long depth)
