@@ -487,7 +487,10 @@ function Consume-Repro([string]$Key, [string]$Runtime, $Parent, [string]$Prefix,
     if ($Key -in @('jn', 'js', 'g5')) { Check-Repro 'consumer-execution-contract' ($report.executionContract -ceq $Parent.report.executionContract) }
     # A PID from an unrelated, completed historical run can be recycled.
     # Bind this report to the actual new process lifetime instead.
-    $consumerStartedUtc = [DateTimeOffset]::Parse($report.startedUtc)
+    # ConvertFrom-Json can return a DateTime; parsing its culture string would
+    # discard its UTC kind and fractional seconds. Preserve either representation.
+    $consumerStartedUtc = $(if ($report.startedUtc -is [DateTime]) { [DateTimeOffset]$report.startedUtc }
+        else { [DateTimeOffset]::Parse($report.startedUtc) })
     Check-Repro 'actual-consumer-report-within-process-lifetime' ($consumerStartedUtc -ge [DateTimeOffset]::Parse($run.record.osStartedUtc) -and
         $consumerStartedUtc -le [DateTimeOffset]::Parse($run.record.osExitedUtc))
     Check-Repro 'distinct-actual-consumer-PID' ($run.processId -ne $main.processId -and $taskConsumerPids.Add($run.processId))
