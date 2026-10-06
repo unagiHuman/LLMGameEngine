@@ -2,6 +2,8 @@
 
 2026-10-06の「両方」と「改善に順次取り掛かってください。ブランチを分けて」の依頼。専用branch `codex/build-speed`、基点 `cdba8f3b09aec8a28ee9fc997b071376f875726c` の独立worktreeで実装した。元checkoutの未確定変更は取り込まず保持する。
 
+続く「1を最優先でどうぞ」の成果物検証改善は、`codex/build-speed-validation`の[専用進捗](build-publication-performance-progress.md)を参照する。以下は前工程の実装・測定履歴。
+
 入口は[計画索引](README.md)、関連は[既存の起動短縮](build-startup-performance-investigation.md)、長期計画の制作/Reload/CoreCLR・NativeAOT、週計画W23/W27/W73/W101。[今回の契約](../spec/build-product-cache-v2.md)では、日常変更、工具探索、固定Shader準備を分ける。
 
 ## 実装

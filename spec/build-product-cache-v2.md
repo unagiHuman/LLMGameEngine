@@ -16,6 +16,12 @@
 
 Source/cacheのredirected pathを拒否する。共有read-only `.tools` は内容照合で読む。NuGetの通常の復元済みpackage cacheと固定SDKを前提とし、全package・全SDK fileの改竄認証は提供しない。SourceのBuild前後照合は、外部編集者が検査間だけ変更して元に戻す場合の完全なsnapshot証明ではない。
 
+2026-10-06の成果物検証改善では、同じInputGraph観測内のdigestだけを共有し、観測終了まで`FileShare.Read`のstreamを保持する。成功・拒否ともfinallyで解放する。Build後は新しい観測でSource・工具を再hashする。Sourceの変更をmtime/sizeだけで判断しない。
+
+成果物treeはhidden/systemを含む一回の列挙でfile/directoryのreparseを下降・open前に拒否し、Ordinal順の相対path、stream長、SHA256を記録する。Restoreはobjルートfileだけをhashするが、全subtreeのreparse検査は残す。ビルド後の新しいtreeだけ最大4 workerで全file bytesを読む。型の準備は遅延し、warm製品hitの検査は準備を要求しない。worker失敗時は完全manifestを受理しない。
+
+移動後の完全manifestを移動前と比較し、その検査済み観測をaccepted receiptとCoreCLR rootのbin証明へ共有する。Native compiler binと依存libraryのobj/binは別に再観測する。別transactionのmanifestを流用せず、新しい呼出しのhit検査も省かない。返り値には`PublicationSourceMs`、`ProductScanMs`、`MoveCheckMs`、`ProjectStateMs`、`ReceiptMs`を追加し、従来の`PublicationMs`を分解する。
+
 世代は自動削除しない。実行中の旧製品保持を優先し、cache容量管理は後続工程とする。生成Gameの出力はproject Source directoryの外へ置く。Source directory内の成果物も保守的に入力へ数えるため、その配置では再利用率が下がる。
 
 ## NativeAOTの工具環境

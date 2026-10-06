@@ -2,9 +2,19 @@
 function Get-EngineBuildHash([string[]]$Lines) {
     [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Lines -join "`n")))
 }
-function Get-EngineBuildFileKey([string[]]$Files, [string]$Prefix) {
+function Get-EngineBuildFileKey([string[]]$Files, [string]$Prefix, $Digests=$null) {
     $taskLines=[Collections.Generic.List[string]]::new(); $taskLines.Add($Prefix)
-    foreach($taskFile in ($Files | Sort-Object -Unique -CaseSensitive)){$taskLines.Add($taskFile+':'+(Get-FileHash -LiteralPath $taskFile -Algorithm SHA256).Hash)}
+    foreach($taskFile in ($Files | Sort-Object -Unique -CaseSensitive)){
+        if($null -ne $Digests -and $Digests.ContainsKey($taskFile)){$taskDigest=$Digests[$taskFile].Hash}
+        else{
+            $taskStream=[IO.File]::Open($taskFile,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            try{
+                $taskDigest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($taskStream))
+                if($null -ne $Digests){$Digests.Add($taskFile,[pscustomobject]@{Hash=$taskDigest;Stream=$taskStream});$taskStream=$null}
+            }finally{if($null -ne $taskStream){$taskStream.Dispose()}}
+        }
+        $taskLines.Add($taskFile+':'+$taskDigest)
+    }
     Get-EngineBuildHash $taskLines.ToArray()
 }
 function Test-EngineBuildCondition([string]$Condition,[string]$Runtime,[bool]$Development) {
@@ -45,6 +55,10 @@ function Test-EngineBuildDeclaration([xml]$Xml,[string]$Runtime='CoreCLR',[bool]
     }
 }
 function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,[string]$Runtime='CoreCLR',[bool]$Development=$false,[string]$NativeFingerprint='') {
+    # Reuse bytes only within this graph observation, with read locks until its
+    # completion. The independent post-build observation opens/hashes again.
+    $taskDigests=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    try{
     $taskRoot=[IO.Path]::GetFullPath($Root)
     $taskGlobal=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $taskProjects=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -124,7 +138,7 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
             }
             $taskParent=[IO.Path]::GetDirectoryName($taskParent)
         }
-        $taskProjects.Add($taskPath,[pscustomobject]@{Path=$taskPath;Name=$taskName;Files=@($taskFiles);References=$taskRefs.ToArray();InputKey=(Get-EngineBuildFileKey @($taskFiles) 'project-source-v2')})
+        $taskProjects.Add($taskPath,[pscustomobject]@{Path=$taskPath;Name=$taskName;Files=@($taskFiles);References=$taskRefs.ToArray();InputKey=(Get-EngineBuildFileKey @($taskFiles) 'project-source-v2' $taskDigests)})
     }
     foreach($taskNode in $taskProjects.Values){
         $taskClosure=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -142,40 +156,101 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
         if($taskSdkFile.Extension -cin @('.props','.targets') -or $taskSdkFile.Name -cin @('MSBuild.dll','Microsoft.Build.dll','csc.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll')){$null=$taskGlobal.Add($taskSdkFile.FullName)}
     }
     $taskEnvironmentKey=Get-EngineBuildHash @(Get-ChildItem Env: | Sort-Object Name | ForEach-Object {$_.Name+'='+$_.Value})
-    $taskGlobalKey=Get-EngineBuildFileKey @($taskGlobal) ('engine-build-v2|Release|win-x64|'+$Runtime+'|development='+$Development+'|audit-off|native='+$NativeFingerprint+'|environment='+$taskEnvironmentKey)
+    $taskGlobalKey=Get-EngineBuildFileKey @($taskGlobal) ('engine-build-v2|Release|win-x64|'+$Runtime+'|development='+$Development+'|audit-off|native='+$NativeFingerprint+'|environment='+$taskEnvironmentKey) $taskDigests
     $taskInputLines=@($taskGlobalKey)+@($taskProjects.Values | Sort-Object Path | ForEach-Object {$_.Path+':'+$_.InputKey})
     $taskRestoreFiles=@($taskGlobal)+@($taskProjects.Values | ForEach-Object {$_.Files | Where-Object {[IO.Path]::GetExtension($_) -cne '.cs'}})
-    [pscustomobject]@{Projects=@($taskProjects.Values);GlobalKey=$taskGlobalKey;InputKey=(Get-EngineBuildHash $taskInputLines);RestoreKey=(Get-EngineBuildFileKey $taskRestoreFiles ('restore-v2|'+$taskGlobalKey))}
+    [pscustomobject]@{Projects=@($taskProjects.Values);GlobalKey=$taskGlobalKey;InputKey=(Get-EngineBuildHash $taskInputLines);RestoreKey=(Get-EngineBuildFileKey $taskRestoreFiles ('restore-v2|'+$taskGlobalKey) $taskDigests)}
+    }finally{foreach($taskDigest in $taskDigests.Values){$taskDigest.Stream.Dispose()}}
 }
 function Get-EngineCliInputKey([string]$Root,[string]$Project,[string]$Dotnet){(Get-EngineCliInputGraph $Root $Project $Dotnet).InputKey}
 
-function Assert-EngineBuildDirectory([string]$Directory,[string]$Boundary){
+function Assert-EngineBuildDirectory([string]$Directory,[string]$Boundary,[switch]$SkipSubtree){
     $taskChecked=[IO.Path]::GetFullPath($Directory);$taskBoundary=[IO.Path]::GetFullPath($Boundary)
     if($taskChecked -ine $taskBoundary -and -not $taskChecked.StartsWith($taskBoundary+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Build cache path escaped its boundary.'}
     while($taskChecked){
         if((Test-Path -LiteralPath $taskChecked) -and ((Get-Item -LiteralPath $taskChecked).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Build cache path must not be redirected.'}
         $taskChecked=[IO.Path]::GetDirectoryName($taskChecked)
     }
-    if(Test-Path -LiteralPath $Directory -PathType Container){
+    if(-not $SkipSubtree -and (Test-Path -LiteralPath $Directory -PathType Container)){
         foreach($taskSubdirectory in Get-ChildItem -LiteralPath $Directory -Directory -Recurse -Force){if($taskSubdirectory.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Build cache subtree must not be redirected.'}}
     }
 }
-function Get-EngineBuildTree([string]$Directory){
+function Get-EngineBuildParallelDigests([string[]]$Paths){
+    # Only fresh post-build trees use workers. Warm hits avoid compiler/runspace
+    # preparation, and every worker still opens/hashes the complete file bytes.
+    if(-not('EngineBuildPublicationScannerV1' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+public static class EngineBuildPublicationScannerV1
+{
+    public sealed class Digest
+    {
+        public string Path { get; set; }
+        public long Bytes { get; set; }
+        public string Sha256 { get; set; }
+    }
+    public static Digest[] Scan(string[] paths)
+    {
+        var digests = new Digest[paths.Length];
+        Parallel.For(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, index =>
+        {
+            string path = paths[index];
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Build cache file must not be redirected.");
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            long bytes = stream.Length;
+            string hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            digests[index] = new Digest { Path = path, Bytes = bytes, Sha256 = hash };
+        });
+        return digests;
+    }
+}
+'@
+    }
+    [EngineBuildPublicationScannerV1]::Scan($Paths)
+}
+function Get-EngineBuildTree([string]$Directory,[switch]$TopLevelOnly,[switch]$Parallel){
     if(-not(Test-Path -LiteralPath $Directory -PathType Container)){return @()}
-    Assert-EngineBuildDirectory $Directory $Directory
-    @(Get-ChildItem -LiteralPath $Directory -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
-        if($_.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Build cache file must not be redirected.'}
-        [pscustomobject]@{name=[IO.Path]::GetRelativePath($Directory,$_.FullName);bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
-    })
+    Assert-EngineBuildDirectory $Directory $Directory -SkipSubtree
+    $taskTreeRoot=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Directory))
+    $taskDirectories=[Collections.Generic.Stack[IO.DirectoryInfo]]::new();$taskDirectories.Push([IO.DirectoryInfo]::new($taskTreeRoot))
+    $taskPaths=[Collections.Generic.List[string]]::new()
+    while($taskDirectories.Count){
+        $taskDirectory=$taskDirectories.Pop()
+        foreach($taskEntry in $taskDirectory.EnumerateFileSystemInfos()){
+            # Check before traversing/opening, including hidden and system entries.
+            if($taskEntry.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Build cache entry must not be redirected.'}
+            if($taskEntry.Attributes -band [IO.FileAttributes]::Directory){$taskDirectories.Push([IO.DirectoryInfo]$taskEntry)}
+            elseif(-not $TopLevelOnly -or $taskDirectory.FullName -ceq $taskTreeRoot){$taskPaths.Add($taskEntry.FullName)}
+        }
+    }
+    $taskPaths.Sort([StringComparer]::Ordinal)
+    if($Parallel -and $taskPaths.Count -ge 4){
+        foreach($taskDigest in Get-EngineBuildParallelDigests $taskPaths.ToArray()){
+            [pscustomobject]@{name=[IO.Path]::GetRelativePath($taskTreeRoot,$taskDigest.Path);bytes=$taskDigest.Bytes;sha256=$taskDigest.Sha256}
+        }
+        return
+    }
+    foreach($taskPath in $taskPaths){
+        $taskStream=[IO.File]::Open($taskPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try{[pscustomobject]@{name=[IO.Path]::GetRelativePath($taskTreeRoot,$taskPath);bytes=$taskStream.Length;sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($taskStream))}}
+        finally{$taskStream.Dispose()}
+    }
+}
+function Test-EngineBuildManifest($Actual,$Expected){
+    $taskActual=@($Actual);$taskExpected=@($Expected)
+    if(-not $taskExpected.Count -or $taskActual.Count -ne $taskExpected.Count){return $false}
+    for($taskIndex=0;$taskIndex -lt $taskActual.Count;$taskIndex++){
+        if($taskActual[$taskIndex].name -cne $taskExpected[$taskIndex].name -or $taskActual[$taskIndex].bytes -ne $taskExpected[$taskIndex].bytes -or $taskActual[$taskIndex].sha256 -cne $taskExpected[$taskIndex].sha256){return $false}
+    }
+    return $true
 }
 function Test-EngineBuildTree([string]$Directory,$Files){
     try{
-        $taskActual=@(Get-EngineBuildTree $Directory);$taskExpected=@($Files)
-        if(-not $taskExpected.Count -or $taskActual.Count -ne $taskExpected.Count){return $false}
-        for($taskIndex=0;$taskIndex -lt $taskActual.Count;$taskIndex++){
-            if($taskActual[$taskIndex].name -cne $taskExpected[$taskIndex].name -or $taskActual[$taskIndex].bytes -ne $taskExpected[$taskIndex].bytes -or $taskActual[$taskIndex].sha256 -cne $taskExpected[$taskIndex].sha256){return $false}
-        }
-        return $true
+        Test-EngineBuildManifest @(Get-EngineBuildTree $Directory) $Files
     }catch{return $false}
 }
 function Write-EngineBuildReceipt([string]$Path,$Receipt){
@@ -264,7 +339,7 @@ function Get-EngineCliProduct {
         }
         if(-not $taskNeedRestore){
             foreach($taskRestoreProject in $taskRestoreSaved.projects){
-                $taskActualRestore=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$taskRestoreProject.name)) | Where-Object {$_.name -notmatch '[\\/]'})
+                $taskActualRestore=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$taskRestoreProject.name)) -TopLevelOnly)
                 if('project.assets.json' -cnotin $taskActualRestore.name -or ($taskActualRestore | ConvertTo-Json -Depth 4 -Compress) -cne ($taskRestoreProject.files | ConvertTo-Json -Depth 4 -Compress)){$taskNeedRestore=$true;break}
             }
         }
@@ -277,7 +352,7 @@ function Get-EngineCliProduct {
             Invoke-EngineCliBuildStage $taskRoot $taskDotnet (@('restore',$taskProject,('-p:PublishAot='+$taskRestoreAot.ToString().ToLowerInvariant()),'--locked-mode')+$taskCommon)
             $taskRestoreMs=$taskStage.Elapsed.TotalMilliseconds
             if(-not $taskUnsupported){
-                $taskRestoreProjects=@($taskGraph.Projects | ForEach-Object {[pscustomobject]@{name=$_.Name;files=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$_.Name)) | Where-Object {$_.name -notmatch '[\\/]'})}})
+                $taskRestoreProjects=@($taskGraph.Projects | ForEach-Object {[pscustomobject]@{name=$_.Name;files=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$_.Name)) -TopLevelOnly)}})
                 Write-EngineBuildReceipt $taskRestorePath ([pscustomobject]@{key=$taskGraph.RestoreKey;projects=$taskRestoreProjects})
             }
         }
@@ -323,11 +398,15 @@ function Get-EngineCliProduct {
         $taskBuildMs=$taskStage.Elapsed.TotalMilliseconds
         $taskPublicationWatch=[Diagnostics.Stopwatch]::StartNew()
         if(-not $taskUnsupported -and (Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet $Runtime ([bool]$GameDevelopment) $taskNativeFingerprint).InputKey -cne $taskGraph.InputKey){throw 'CLI source changed during build; retry with stable inputs.'}
+        $taskPublicationSourceMs=$taskPublicationWatch.Elapsed.TotalMilliseconds
+        $taskPublicationStage=[Diagnostics.Stopwatch]::StartNew()
         $taskRequired=$Assembly+$(if($Runtime -ceq 'NativeAOT'){'.exe'}else{'.dll'})
         if(-not(Test-Path -LiteralPath (Join-Path $taskStageProducts $taskRequired) -PathType Leaf)){throw 'Build product is missing.'}
         if($Runtime -ceq 'CoreCLR'){foreach($taskSuffix in @('.deps.json','.runtimeconfig.json')){if(-not(Test-Path -LiteralPath (Join-Path $taskStageProducts ($Assembly+$taskSuffix)) -PathType Leaf)){throw 'Required executable metadata is missing.'}}}
-        $taskFiles=@(Get-EngineBuildTree $taskStageProducts)
+        $taskFiles=@(Get-EngineBuildTree $taskStageProducts -Parallel)
         if(-not $taskFiles.Count -or $taskFiles.Count -gt 4096){throw 'Build product manifest is out of bounds.'}
+        $taskProductScanMs=$taskPublicationStage.Elapsed.TotalMilliseconds
+        $taskPublicationStage.Restart()
         $taskRelative='products/'+$Identity+'/'+[Guid]::NewGuid().ToString('N');$taskAccepted=Join-Path $taskCacheRoot $taskRelative
         $null=New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($taskAccepted)) -Force
         Assert-EngineBuildDirectory $taskStageProducts $taskCacheRoot
@@ -336,15 +415,24 @@ function Get-EngineCliProduct {
         # proof follows this immutable generation. MSBuild recreates its root bin
         # on the next miss from checked obj/dependency outputs.
         [IO.Directory]::Move($taskStageProducts,$taskAccepted)
-        if(-not(Test-EngineBuildTree $taskAccepted $taskFiles)){throw 'Build candidate changed during publication.'}
+        $taskAcceptedFiles=@(Get-EngineBuildTree $taskAccepted -Parallel)
+        if(-not(Test-EngineBuildManifest $taskAcceptedFiles $taskFiles)){throw 'Build candidate changed during publication.'}
+        $taskMoveCheckMs=$taskPublicationStage.Elapsed.TotalMilliseconds
+        $taskPublicationStage.Restart()
         if(-not $taskUnsupported){
             foreach($taskNode in $taskGraph.Projects){
                 $taskRootGeneration=if($Runtime -ceq 'CoreCLR' -and $taskNode.Path -ceq $taskProject){$taskRelative}else{$null}
                 $taskNodeBin=if($taskRootGeneration){$taskAccepted}else{Join-Path $taskArtifacts ('bin/'+$taskNode.Name)}
-                Write-EngineBuildReceipt (Join-Path $taskStateRoot ($taskNode.Name+'.json')) ([pscustomobject]@{project=$taskNode.Path;globalKey=$taskGraph.GlobalKey;inputKey=$taskNode.InputKey;closureKey=$taskNode.ClosureKey;obj=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$taskNode.Name)));binGeneration=$taskRootGeneration;bin=@(Get-EngineBuildTree $taskNodeBin)})
+                # The destination was checked above. Reuse only that observation,
+                # never a pre-build artifact tree or a previous transaction.
+                $taskNodeBinFiles=if($taskRootGeneration){$taskAcceptedFiles}else{@(Get-EngineBuildTree $taskNodeBin -Parallel)}
+                Write-EngineBuildReceipt (Join-Path $taskStateRoot ($taskNode.Name+'.json')) ([pscustomobject]@{project=$taskNode.Path;globalKey=$taskGraph.GlobalKey;inputKey=$taskNode.InputKey;closureKey=$taskNode.ClosureKey;obj=@(Get-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$taskNode.Name)) -Parallel);binGeneration=$taskRootGeneration;bin=@($taskNodeBinFiles)})
             }
-            Write-EngineBuildReceipt $taskReceiptPath ([pscustomobject]@{schema=2;inputKey=$taskGraph.InputKey;assembly=$Assembly;products=$taskRelative;files=$taskFiles})
         }
-        [pscustomobject]@{Products=$taskAccepted;CacheHit=$false;InputKey=$(if($taskGraph){$taskGraph.InputKey}else{$null});TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=$taskRestoreMs;BuildMs=$taskBuildMs;InputMs=$taskInputMs;StateMs=$taskStateMs;PublicationMs=$taskPublicationWatch.Elapsed.TotalMilliseconds;InvalidatedProjects=$(if($taskGraph){@($taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)} | ForEach-Object {$_.Name})}else{@()});Runtime=$Runtime;ReuseSupported=(-not $taskUnsupported)}
+        $taskProjectStateMs=$taskPublicationStage.Elapsed.TotalMilliseconds
+        $taskPublicationStage.Restart()
+        if(-not $taskUnsupported){Write-EngineBuildReceipt $taskReceiptPath ([pscustomobject]@{schema=2;inputKey=$taskGraph.InputKey;assembly=$Assembly;products=$taskRelative;files=$taskAcceptedFiles})}
+        $taskReceiptMs=$taskPublicationStage.Elapsed.TotalMilliseconds
+        [pscustomobject]@{Products=$taskAccepted;CacheHit=$false;InputKey=$(if($taskGraph){$taskGraph.InputKey}else{$null});TotalMs=$taskWatch.Elapsed.TotalMilliseconds;RestoreMs=$taskRestoreMs;BuildMs=$taskBuildMs;InputMs=$taskInputMs;StateMs=$taskStateMs;PublicationMs=$taskPublicationWatch.Elapsed.TotalMilliseconds;PublicationSourceMs=$taskPublicationSourceMs;ProductScanMs=$taskProductScanMs;MoveCheckMs=$taskMoveCheckMs;ProjectStateMs=$taskProjectStateMs;ReceiptMs=$taskReceiptMs;InvalidatedProjects=$(if($taskGraph){@($taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)} | ForEach-Object {$_.Name})}else{@()});Runtime=$Runtime;ReuseSupported=(-not $taskUnsupported)}
     }finally{$taskLock.Dispose()}
 }

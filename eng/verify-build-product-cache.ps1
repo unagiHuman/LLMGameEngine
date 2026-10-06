@@ -51,6 +51,9 @@ try{
     Invoke-EngineCliBuildStage $taskRoot $taskDotnet @('restore',$taskProject,'-r','win-x64','-p:PublishAot=true','-p:NuGetAudit=false','--artifacts-path',(Join-Path $taskOutput 'initial-lock'))
     $taskCold=Run-BuildCacheCase 'cold'
     Confirm-BuildCache 'cold-compiles-three-projects' (-not $taskCold.Result.CacheHit -and $taskCold.Csc -eq 3 -and $taskCold.Output -ceq 'one:leaf1')
+    $taskRootProof=Get-Content (Join-Path $taskCache 'states/coreclr-False/CacheApp.json') -Raw | ConvertFrom-Json
+    $taskAcceptedProof=Get-Content (@(Get-ChildItem $taskCache -File -Filter 'cache-fixture-coreclr-*.json')[0].FullName) -Raw | ConvertFrom-Json
+    Confirm-BuildCache 'core-root-state-shares-checked-accepted-manifest' ($taskRootProof.binGeneration -ceq $taskAcceptedProof.products -and (Test-EngineBuildManifest $taskRootProof.bin $taskAcceptedProof.files))
     $taskWarm=Run-BuildCacheCase 'warm'
     Confirm-BuildCache 'unchanged-skips-restore-and-build' ($taskWarm.Result.CacheHit -and $taskWarm.Result.RestoreMs -eq 0 -and $taskWarm.Result.BuildMs -eq 0)
     $taskEnvironmentBefore=Get-EngineCliInputGraph $taskRoot $taskProject $taskDotnet
@@ -85,6 +88,48 @@ try{
     Set-PreservedSource $taskHost 'Console.WriteLine(MidValue.Value + ":leaf5");'
     $taskRestoreRepair=Run-BuildCacheCase 'restore-receipt-incomplete'
     Confirm-BuildCache 'incomplete-restore-receipt-runs-locked-restore' ($taskRestoreRepair.Result.RestoreMs -gt 0 -and $taskRestoreRepair.Output -ceq 'two:leaf5')
+    # Mutate a candidate after Directory.Move, before its destination scan. These
+    # hooks exercise the actual publication failure/retention boundary.
+    $script:taskOriginalScanner=${function:Get-EngineBuildTree}
+    $script:taskProtectedProducts=$taskRestoreRepair.Result.Products
+    $taskPublicationReceiptHash=(Get-FileHash $taskReceipt).Hash
+    $taskProtectedFiles=@(Get-EngineBuildTree $script:taskProtectedProducts)
+    foreach($taskAttack in @('bytes','add','delete')){
+        Set-PreservedSource $taskHost ('Console.WriteLine(MidValue.Value + ":leaf5"); // publication '+$taskAttack)
+        $script:taskAttackMode=$taskAttack;$script:taskAttackApplied=$false
+        function Get-EngineBuildTree([string]$Directory,[switch]$TopLevelOnly,[switch]$Parallel){
+            if($script:taskAttackMode -and $Directory -ine $script:taskProtectedProducts -and $Directory -match '[\\/]products[\\/]cache-fixture[\\/][a-f0-9]{32}$'){
+                $taskMode=$script:taskAttackMode;$script:taskAttackMode=$null;$script:taskAttackApplied=$true
+                if($taskMode -ceq 'bytes'){
+                    $taskFile=Join-Path $Directory 'CacheApp.dll';$taskTime=[IO.File]::GetLastWriteTimeUtc($taskFile)
+                    $taskBytes=[IO.File]::ReadAllBytes($taskFile);$taskBytes[0]=$taskBytes[0] -bxor 1
+                    [IO.File]::WriteAllBytes($taskFile,$taskBytes);[IO.File]::SetLastWriteTimeUtc($taskFile,$taskTime)
+                }elseif($taskMode -ceq 'add'){[IO.File]::WriteAllText((Join-Path $Directory 'unexpected.txt'),'unexpected')}
+                else{[IO.File]::Delete((Join-Path $Directory 'CacheApp.runtimeconfig.json'))}
+            }
+            & $script:taskOriginalScanner $Directory -TopLevelOnly:$TopLevelOnly -Parallel:$Parallel
+        }
+        $taskPublicationRejected=$false
+        try{$null=Run-BuildCacheCase ('post-move-'+$taskAttack)}catch{$taskPublicationRejected=$_.Exception.Message -ceq 'Build candidate changed during publication.'}
+        finally{Set-Item Function:Get-EngineBuildTree $script:taskOriginalScanner;$script:taskAttackMode=$null}
+        Confirm-BuildCache ('post-move-'+$taskAttack+'-rejects-and-retains-old-generation') ($script:taskAttackApplied -and $taskPublicationRejected -and (Get-FileHash $taskReceipt).Hash -ceq $taskPublicationReceiptHash -and (Test-EngineBuildTree $script:taskProtectedProducts $taskProtectedFiles))
+    }
+    $taskPublicationRetry=Run-BuildCacheCase 'post-move-failure-retry'
+    Confirm-BuildCache 'publication-failure-retry-accepts-fresh-generation' ($taskPublicationRetry.Output -ceq 'two:leaf5' -and $taskPublicationRetry.Result.Products -cne $script:taskProtectedProducts)
+    $script:taskOriginalBuildStage=${function:Invoke-EngineCliBuildStage}
+    $taskSourceReceiptHash=(Get-FileHash $taskReceipt).Hash
+    $taskBeforeSourceRace=@(Get-EngineBuildTree $taskPublicationRetry.Result.Products)
+    Set-PreservedSource $taskHost 'Console.WriteLine(MidValue.Value + ":leaf5"); // before-build'
+    function Invoke-EngineCliBuildStage([string]$Root,[string]$Dotnet,[string[]]$Arguments,$NativeEnvironment=$null,[string]$Log=$null){
+        & $script:taskOriginalBuildStage $Root $Dotnet $Arguments $NativeEnvironment $Log
+        if($Arguments[0] -ceq 'build'){Set-PreservedSource $taskHost 'Console.WriteLine(MidValue.Value + ":leaf5"); // changed-during-build'}
+    }
+    $taskSourceRaceRejected=$false
+    try{$null=Run-BuildCacheCase 'source-change-during-build'}catch{$taskSourceRaceRejected=$_.Exception.Message -ceq 'CLI source changed during build; retry with stable inputs.'}
+    finally{Set-Item Function:Invoke-EngineCliBuildStage $script:taskOriginalBuildStage}
+    Confirm-BuildCache 'independent-post-build-source-check-retains-old-generation' ($taskSourceRaceRejected -and (Get-FileHash $taskReceipt).Hash -ceq $taskSourceReceiptHash -and (Test-EngineBuildTree $taskPublicationRetry.Result.Products $taskBeforeSourceRace))
+    $taskSourceRaceRetry=Run-BuildCacheCase 'source-change-retry'
+    Confirm-BuildCache 'stable-source-retry-after-rejected-build' ($taskSourceRaceRetry.Output -ceq 'two:leaf5')
     if($Native){
         $taskNative=Run-BuildCacheCase 'native-cold' 'NativeAOT';$taskNativeWarm=Run-BuildCacheCase 'native-warm' 'NativeAOT'
         Confirm-BuildCache 'native-runtime-output-and-checked-cache-hit' ($taskNative.Output -ceq $taskRestoreRepair.Output -and $taskNativeWarm.Result.CacheHit -and $taskNativeWarm.Output -ceq $taskNative.Output)
