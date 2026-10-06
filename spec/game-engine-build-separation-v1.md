@@ -1,0 +1,31 @@
+# Consoleのゲーム・エンジンBuild分離 v1
+
+2026-10-07。既知Sample／生成SDKのConsole Buildで、エンジンの事前BuildとゲームのBuildを分ける。ゲームの公開C# API、原本Project、Source identity、State保存とRunner交換の契約を維持する。検証現在地は[進捗](../plans/game-engine-build-separation-progress.md)を参照する。
+
+## 境界
+
+Console adapterは元の固定ProjectReference閉包と宣言・pathをBuild前に検査する。その後、ゲームSourceを含まない固定aggregate projectから、Release／win-x64／CoreCLR developmentのエンジンIL製品を準備する。原本ゲームProjectのProjectReferenceは保持し、私有mirrorだけを全エンジンDLLの明示Referenceへ変換する。対応するSampleと生成SDKは同じエンジン閉包を共有する。
+
+ゲーム変更では既存のengine製品を完全manifest照合して再利用する。engine Source、固定工具、宣言、依存packageの入力が変わった場合はengine候補を再生成し、ゲーム入力を新しいengine keyへ結合する。package閉包の一覧／全bytes、engineのDLL／製品を読み取り保持し、ゲームBuild後にも別観測で照合する。未知の宣言や資産を無視しない。
+
+CoreCLRではgame BuildからengineのMSBuild project処理を除く。NativeAOTでは同じ方式で事前CompileしたAOT-compatible ILを渡すが、最終の全体ILC／linkと実Runner再起動は維持する。独立したnative engine DLL、managed動的ロード、C ABI、一般ALCの新契約は追加しない。明示NativeAOTをCoreCLRへ代替しない。
+
+## 依存と受理
+
+全engine DLLと実行時の推移依存を引き継ぐ。CoreCLR専用Reload／固定RoslynはNative閉包から除外する。固定SDKのguardを維持し、単に旧DLLが存在することを現在Sourceの証拠としない。
+
+GravityのゲームRestoreはLockedを維持する。私有lockの既知engine Project entriesを取り除き、engine由来の明示packageをDirectへ昇格する。元のresolved version、contentHash、package依存を保持する。PhysicsのPrivateOfflineは従来のscopeと分け、生成SDKに原本lockがない形も受理する。Lockedでのlock欠落はengine Build前に拒否する。原本lockを書き換えない。
+
+ゲーム候補の完全manifest、source identity、失敗時の旧製品／旧Runner／完全State保持を維持する。cache key、engine key、engine準備時間と再利用の有無をreceiptへ追加する。工程の時間は重なるため合算しない。
+
+bundle準備はgeneric cacheが受理したsource／toolの観測を使い、package全bytesの読み取りhandleをゲームBuild終了まで保持する。bundle準備後にpackage root／lock identity／全file namesを再列挙し、ゲームBuild後に別handleでsource／tool／package全bytesと製品manifestを再検査する。受理後に宣言・lockが読めなくなった場合は整合性失敗にし、通常Buildへのfallbackへ逃がさない。通常のunsupported宣言は従来のfallback対象とする。
+
+engine DLLのHintPathは正規化済み絶対pathにする。相対pathでは正規化前の長さが260文字を超える既存Windows環境を観測した。private mirrorのstamp `_DevelopmentEngineBundle.json` は予約し、原本candidateからの注入を拒否する。engine cacheは `.cache/engine-build`、game cacheは `.cache/console-build` に置く。
+
+## 適用範囲
+
+既知のWindows Sample／生成SDKのConsole adapterが対象。通常CLIの任意MSBuild解析、独立配布するbinary SDK、nativeエンジンの別link製品、他Target、GPU／UI・全履歴suiteは別受入。成功と失敗の検証原本を残し、不要な生成物と重複ログは作業完了後に整理する。
+
+全package payloadの照合はadapterを実行する経路に適用する。従来のGravity CoreCLRの同process memory hitはSource／工具／製品の既存契約を維持し、新しいpackage照合を毎回実行したとはしない。SDK照合はgeneric cacheの選択したprops／targets／工具DLLで、全installed SDK／runtime／reference packの証明ではない。
+
+今回の分離ではgame MSBuildからengine project評価を除去したが、追加検査を含む総待ち時間は増えた。性能値は進捗に記録する。NativeAOTの全体変換・linkを省けるとはしない（[公式NativeAOT説明](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/)）。

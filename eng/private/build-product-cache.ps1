@@ -136,7 +136,7 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
             $taskHintPath=[string]$taskHint.InnerText
             if($taskHintPath -cin @('$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll','$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll')){continue}
             if($taskHintPath -match '\$\(|[?*;]'){throw 'BUILD_CACHE_UNSUPPORTED: unresolved reference input.'}
-            $null=$taskFiles.Add([IO.Path]::GetFullPath((Join-Path $taskDirectory $taskHintPath)))
+            $null=$taskFiles.Add([IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($taskHintPath)){$taskHintPath}else{Join-Path $taskDirectory $taskHintPath})))
         }
         $taskParent=$taskDirectory
         while($taskParent){
@@ -163,7 +163,7 @@ function Get-EngineCliInputGraph([string]$Root,[string]$Project,[string]$Dotnet,
         $taskNode | Add-Member -NotePropertyName ClosureKey -NotePropertyValue $taskClosureKey
     }
     $null=$taskGlobal.Add($Dotnet)
-    foreach($taskHelper in @('cli-build-cache.ps1','build-product-cache.ps1','native-build-environment.ps1','development-build-cache.ps1')){
+    foreach($taskHelper in @('cli-build-cache.ps1','build-product-cache.ps1','native-build-environment.ps1','development-build-cache.ps1','development-engine-bundle.ps1')){
         $taskHelperPath=Join-Path $taskRoot ('eng/private/'+$taskHelper); if(Test-Path -LiteralPath $taskHelperPath){$null=$taskGlobal.Add($taskHelperPath)}
     }
     $taskSdk=(Get-Content -LiteralPath (Join-Path $taskRoot 'global.json') -Raw | ConvertFrom-Json).sdk.version

@@ -11,6 +11,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'build-product-cache.ps1')
+. (Join-Path $PSScriptRoot 'development-engine-bundle.ps1')
 
 function Get-DevelopmentXmlKey([Xml.XmlNode]$Node){
     if($Node.NodeType -eq [Xml.XmlNodeType]::Element){
@@ -190,7 +191,8 @@ function Get-DevelopmentTreePaths([string]$Directory){
     return $taskPaths.ToArray()
 }
 
-$taskWatch=[Diagnostics.Stopwatch]::StartNew();$taskLock=$null;$taskOutputReady=$false
+$taskWatch=[Diagnostics.Stopwatch]::StartNew();$taskLock=$null;$taskOutputReady=$false;$taskEngineBundle=$null
+$taskEngineStreams=[Collections.Generic.List[IDisposable]]::new()
 $taskStreams=[Collections.Generic.Dictionary[string,IO.FileStream]]::new([StringComparer]::OrdinalIgnoreCase)
 $taskWildcardRoots=[Collections.Generic.List[object]]::new()
 $taskAdapterTiming=[ordered]@{validationMs=0.0;lockWaitMs=0.0;mirrorPrepareMs=0.0;candidateObservationMs=0.0;transformationMs=0.0;mirrorUpdateMs=0.0;productMs=0.0;postSourceVerificationMs=0.0;receiptPreparationMs=0.0;finalizationMs=0.0}
@@ -198,7 +200,7 @@ $taskAdapterTiming=[ordered]@{validationMs=0.0;lockWaitMs=0.0;mirrorPrepareMs=0.
 # Retain every watch so a failure also records the interrupted stage's time.
 $taskAdapterWatches=[ordered]@{validationMs=[Diagnostics.Stopwatch]::StartNew();lockWaitMs=$null;mirrorPrepareMs=$null;candidateObservationMs=$null;transformationMs=$null;mirrorUpdateMs=$null;productMs=$null;postSourceVerificationMs=$null;receiptPreparationMs=$null;finalizationMs=$null}
 $taskProductTiming=[ordered]@{inputMs=$null;stateMs=$null;publicationMs=$null;publicationSourceMs=$null;productScanMs=$null;moveCheckMs=$null;projectStateMs=$null;receiptMs=$null;nativePreparationMs=$null;preflightMs=$null;inputGraphCount=$null;nativeEnvironmentOrigin=$null}
-$taskReceipt=[ordered]@{schema=1;status='failed';products=$null;files=@();cacheHit=$false;inputKey=$null;inputDiagnostics=$null;totalMs=0.0;restoreMs=0.0;buildMs=0.0;productTiming=$taskProductTiming;adapterTiming=$taskAdapterTiming;runtime=$Runtime;restoreMode=$RestoreMode;reuseSupported=$false;actualBuildProject=$null;transformation=$null;diagnostic=$null}
+$taskReceipt=[ordered]@{schema=1;status='failed';products=$null;files=@();cacheHit=$false;inputKey=$null;inputDiagnostics=$null;totalMs=0.0;restoreMs=0.0;buildMs=0.0;productTiming=$taskProductTiming;adapterTiming=$taskAdapterTiming;engineBundle=$null;runtime=$Runtime;restoreMode=$RestoreMode;reuseSupported=$false;actualBuildProject=$null;transformation=$null;diagnostic=$null}
 $taskExit=1
 try{
     $taskRoot=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root))
@@ -226,7 +228,7 @@ try{
     $taskAdapterWatches.mirrorPrepareMs=[Diagnostics.Stopwatch]::StartNew()
     $taskAdapterWatches.candidateObservationMs=[Diagnostics.Stopwatch]::StartNew()
     $taskCandidatePaths=@(Get-DevelopmentTreePaths $taskCandidateDirectory)
-    if($taskCandidatePaths.Count -eq 0 -or $taskCandidatePaths.Count -gt 4096 -or @($taskCandidatePaths | Where-Object {[IO.Path]::GetRelativePath($taskCandidateDirectory,$_) -match '(^|[\\/])(bin|obj)([\\/]|$)' -or [IO.Path]::GetFileName($_) -ieq 'DevelopmentCompiledIdentity.g.cs'}).Count){throw 'BUILD_CACHE_UNSUPPORTED: candidate snapshot contains generated outputs.'}
+    if($taskCandidatePaths.Count -eq 0 -or $taskCandidatePaths.Count -gt 4096 -or @($taskCandidatePaths | Where-Object {[IO.Path]::GetRelativePath($taskCandidateDirectory,$_) -match '(^|[\\/])(bin|obj)([\\/]|$)' -or [IO.Path]::GetFileName($_) -iin @('DevelopmentCompiledIdentity.g.cs','_DevelopmentEngineBundle.json')}).Count){throw 'BUILD_CACHE_UNSUPPORTED: candidate snapshot contains generated outputs.'}
     $taskCandidateManifest=[Collections.Generic.List[object]]::new()
     foreach($taskPath in $taskCandidatePaths){
         Assert-EngineBuildDirectory $taskPath $taskCandidateDirectory -SkipSubtree
@@ -277,12 +279,27 @@ try{
     Write-DevelopmentBytes (Join-Path $taskMirror 'DevelopmentCompiledIdentity.g.cs') ([Text.Encoding]::UTF8.GetBytes($taskIdentity+"`n")) $taskMirror
     $taskMirrorProject=Join-Path $taskMirror ([IO.Path]::GetFileName($taskCandidate))
     Write-DevelopmentBytes $taskMirrorProject ([Text.Encoding]::UTF8.GetBytes($taskXml.OuterXml)) $taskMirror
+    $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
+    $env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+    # Refuse unknown declarations and long compiler paths before preparing any engine product.
+    $taskPreflightGraph=Get-EngineCliInputGraph $taskRoot $taskMirrorProject (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') $Runtime $true '' $RestoreMode $true
+    Assert-EngineBuildCompilerPaths $taskPreflightGraph (Join-Path $taskProductCache 'a') 260
+    $taskEngineWatch=[Diagnostics.Stopwatch]::StartNew()
+    $taskEngineBundle=Get-DevelopmentEngineBundle -Root $taskRoot -Xml $taskXml -MirrorDirectory $taskMirror -Runtime $Runtime -RestoreMode $RestoreMode -EvidenceDirectory (Join-Path $taskOutput 'engine-build')
+    foreach($taskStream in $taskEngineBundle.Streams){$taskEngineStreams.Add($taskStream)}
+    foreach($taskFile in $taskEngineBundle.Files){
+        $taskEngineStreams.Add([IO.File]::Open((Join-Path $taskEngineBundle.Products $taskFile.name),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
+    }
+    if(-not(Test-EngineBuildTree $taskEngineBundle.Products $taskEngineBundle.Files)){throw 'Engine bundle changed before game build.'}
+    Apply-DevelopmentEngineReferences -Xml $taskXml -Bundle $taskEngineBundle -MirrorDirectory $taskMirror
+    Write-DevelopmentBytes $taskMirrorProject ([Text.Encoding]::UTF8.GetBytes($taskXml.OuterXml)) $taskMirror
+    $taskEngineStamp=[ordered]@{schema=1;inputKey=$taskEngineBundle.InputKey;engineProjects=$taskEngineBundle.EngineProjects;runtime=$Runtime}
+    Write-DevelopmentBytes (Join-Path $taskMirror '_DevelopmentEngineBundle.json') ([Text.Encoding]::UTF8.GetBytes(($taskEngineStamp | ConvertTo-Json -Depth 8 -Compress))) $taskMirror
+    $taskReceipt.engineBundle=[ordered]@{schema=1;inputKey=$taskEngineBundle.InputKey;products=$taskEngineBundle.Products;cacheHit=$taskEngineBundle.CacheHit;engineProjects=$taskEngineBundle.EngineProjects;files=$taskEngineBundle.Files;prepareMs=$taskEngineWatch.Elapsed.TotalMilliseconds;compileProfile='CoreCLR development IL';nativeWholeProgram=($Runtime -ceq 'NativeAOT')}
     $taskMirrorBefore=@(Get-EngineBuildTree $taskMirror)
     $taskAdapterWatches.mirrorUpdateMs.Stop()
     $taskReceipt.actualBuildProject=$taskMirrorProject
     $taskReceipt.transformation=[ordered]@{schema=1;scopeKey=$taskScope;compactPaths=$true;originalProject=$taskOriginal;candidateProject=$taskCandidate;namespace=$taskProfile.Namespace;boundSourceSha256=$taskSourceHashes;identitySourceSha256=(Get-EngineBuildHash @($taskIdentity+"`n"));expandedContent=$taskExpanded;wildcardRoots=$taskWildcardRoots.ToArray();candidateBefore=$taskBefore;candidateAfter=$null;mirrorBefore=$taskMirrorBefore;mirrorAfter=$null;sourceStable=$false}
-    $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
-    $env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
     # The helper rejects unknown declarations and checks compiler path bounds
     # before its first possible MSBuild call. Reuse its actual graph diagnostics
     # instead of hashing the same complete graph a third time in this adapter.
@@ -296,6 +313,8 @@ try{
     }
     $taskAdapterWatches.postSourceVerificationMs=[Diagnostics.Stopwatch]::StartNew()
     $taskAfter=@(Get-EngineBuildTree $taskCandidateDirectory);$taskMirrorAfter=@(Get-EngineBuildTree $taskMirror)
+    Test-DevelopmentEngineBundleCurrent -Root $taskRoot -Bundle $taskEngineBundle
+    if(-not(Test-EngineBuildTree $taskEngineBundle.Products $taskEngineBundle.Files)){throw 'Engine bundle changed during game build.'}
     $taskReceipt.transformation.candidateAfter=$taskAfter;$taskReceipt.transformation.mirrorAfter=$taskMirrorAfter
     if(-not(Test-EngineBuildManifest $taskAfter $taskBefore) -or -not(Test-EngineBuildManifest $taskMirrorAfter $taskMirrorBefore)){throw 'Development source changed during cached build; previous products remain available.'}
     foreach($taskWildcardRoot in $taskWildcardRoots){
@@ -331,6 +350,7 @@ try{
         }
     }
     foreach($taskStream in $taskStreams.Values){$taskStream.Dispose()}
+    foreach($taskStream in $taskEngineStreams){$taskStream.Dispose()}
     if($taskLock){$taskLock.Dispose()}
     $taskAdapterWatches.finalizationMs.Stop()
     foreach($taskTimingName in $taskAdapterWatches.Keys){
