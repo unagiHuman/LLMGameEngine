@@ -30,6 +30,12 @@ public sealed partial class MutableRigidSession
                 foreach(var actor in actors)ValidateJointControllerJoint(_physics,new(actor.Settings.BodyId,actor.Settings.SkinRaw),command.Joint);
                 if(!joints.TryAdd(command.Joint.Id,command.Joint))throw new EcsException("JOINT_TOPOLOGY_ID_CONFLICT");
             }
+            if(command.Kind==Kind.EditJoint)
+            {
+                foreach(var actor in actors)ValidateJointControllerJoint(_physics,new(actor.Settings.BodyId,actor.Settings.SkinRaw),command.Joint);
+                if(!joints.TryGetValue(command.JointHandle.Id,out var current)||current!=command.ExpectedJoint)throw new EcsException("MUTABLE_JOINT_CAS");
+                joints[command.JointHandle.Id]=command.Joint;
+            }
             if(command.Kind==Kind.DestroyJoint)joints.Remove(command.JointHandle.Id);
             ValidateJointControllerRowBudget(joints.Values);
         }

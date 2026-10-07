@@ -42,7 +42,7 @@ public static class IntegratedCapsuleController
             if(a.IsKinematic || b.IsKinematic)throw new RigidBodyException("INTEGRATED_JOINT_KINEMATIC_ENDPOINT");
             if(world.CollisionConfiguration?.For(joint.BodyA).IsTrigger==true || world.CollisionConfiguration?.For(joint.BodyB).IsTrigger==true)
                 throw new RigidBodyException("INTEGRATED_JOINT_TRIGGER_ENDPOINT");
-            RigidJointSolver.Validate(joint,a,b); rows=checked(rows+(joint.Kind==JointKind.BallSocket?3:6));
+            RigidJointSolver.Validate(joint,a,b); rows=checked(rows+RigidJointSolver.MaximumConstraintRows(joint));
             if(rows>RigidShapeJointProjection.MaximumJointRows)throw new RigidBodyException("INTEGRATED_JOINT_ROW_BUDGET");
         }
         if(world.Contacts.Any(c=>c.PenetrationRaw>RigidContactWorld.MaximumResidualRaw))throw new RigidBodyException("INTEGRATED_CONTACT_RESIDUAL");

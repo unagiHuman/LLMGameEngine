@@ -34,6 +34,13 @@ internal static partial class RigidShapeJointProjection
             if (!indices.TryGetValue(d.BodyA, out int ai) || !indices.TryGetValue(d.BodyB, out int bi) || ai == bi)
                 throw new RigidBodyException("DYNAMICS_POSITION_BODY");
             var a = bodies[ai]; var b = bodies[bi]; RigidJointSolver.Validate(d, a, b);
+            if (RigidJointSolver.AdvancedKind(d.Kind))
+            {
+                foreach (var item in RigidJointSolver.AdvancedProjectionRows(d,a,b,velocityMetric))
+                { var r=item.Row;rows.Add(new(ai,bi,r.LinearA,r.AngularA,r.LinearB,r.AngularB,item.Error));owners.Add((d.Id,10+r.Axis)); }
+                if(rows.Count>MaximumJointRows)return false;
+                continue;
+            }
             var ra = a.State.Orientation.Rotate(d.LocalAnchorA); var rb = b.State.Orientation.Rotate(d.LocalAnchorB);
             var error = b.State.Position + rb - a.State.Position - ra;
             foreach (var axis in new[] { PhysicsVector3.UnitX, PhysicsVector3.UnitY, PhysicsVector3.UnitZ })
@@ -274,7 +281,7 @@ internal static partial class RigidShapeJointProjection
             {
                 int j=Array.FindIndex(pending,s=>s.JointId==_owners[i].Id);if(j<0)throw new RigidBodyException("JOINT_CCD_STATE");
                 var amount=Fix64.FromRaw(lambda[i]);var s=pending[j];
-                pending[j]=_owners[i].Channel switch
+                pending[j]=_owners[i].Channel>=10?RigidJointSolver.AddAdvancedHardImpulse(s,_owners[i].Channel-10,lambda[i]):_owners[i].Channel switch
                 {0=>s with{LinearImpulse=s.LinearImpulse+_rows[i].LinearB*amount},1=>s with{AlignmentImpulse=s.AlignmentImpulse+_rows[i].AngularB*amount},_=>s with{LimitImpulseRaw=checked(s.LimitImpulseRaw+lambda[i])}};
                 DynamicsMath.Bound(pending[j].LinearImpulse,512*S);DynamicsMath.Bound(pending[j].AlignmentImpulse,512*S);
                 if(Int128.Abs(pending[j].LimitImpulseRaw)>512*(Int128)S)throw new RigidBodyException("JOINT_STATE_BOUNDS");

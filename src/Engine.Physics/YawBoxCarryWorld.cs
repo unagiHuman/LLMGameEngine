@@ -82,6 +82,7 @@ public sealed partial class YawBoxCarryWorld
 
     private static void ValidateProfile(RigidDynamicsWorld world, YawBoxCarrySettings settings)
     {
+        if(world.JointTypesProfileEnabled)throw new RigidBodyException("YAW_CARRY_JOINT_TYPES_PROFILE");
         if (world.Planes.Length != 0) throw new RigidBodyException("YAW_PLANE_UNSUPPORTED");
         if (world.Meshes.Length != 0) throw new RigidBodyException("YAW_MESH_UNSUPPORTED");
         if (world.Tick != 0 || world.ContactManifoldCcdProfile || world.KinematicBodies.Length != 0

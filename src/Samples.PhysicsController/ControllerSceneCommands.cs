@@ -55,19 +55,50 @@ public sealed partial class PhysicsControllerGame
     {
         var a=Handle(entityA);var b=Handle(entityB);
         if(Scene().GetColliderId(entityA)!=d.BodyA||Scene().GetColliderId(entityB)!=d.BodyB)throw new DevelopmentException("CONTROLLER_GAME_JOINT_ENDPOINT");
+        if(SupportsJointTypes)return new("joint-spawn28",[Text(d.Id),entityA.ToString(),Text(a.Index),Text(a.Generation),entityB.ToString(),Text(b.Index),Text(b.Generation),JointDescriptor(d)]);
+        if(d.Advanced is not null||d.Kind is not(JointKind.BallSocket or JointKind.Hinge))throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_REQUIRED");
         string[] V(PhysicsVector3 v)=>[Text(v.XRaw),Text(v.YRaw),Text(v.ZRaw)];
         return new("joint-spawn",[Text(d.Id),d.Kind.ToString(),entityA.ToString(),Text(a.Index),Text(a.Generation),entityB.ToString(),Text(b.Index),Text(b.Generation),..V(d.LocalAnchorA),..V(d.LocalAnchorB),..V(d.LocalAxisA),..V(d.LocalAxisB),..V(d.LocalReferenceA),..V(d.LocalReferenceB),Text(d.LowerAngleRaw),Text(d.UpperAngleRaw),Text(d.MotorSpeedRaw),Text(d.MaximumMotorTorqueRaw),d.LimitEnabled?"true":"false",d.MotorEnabled?"true":"false"]);
     }
     public DevelopmentCommand JointDestroyCommand(uint id)
     {var handle=Scene().GetJointHandle(id);return new("joint-destroy",[Text(id),handle.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)]);}
-    private DevelopmentCommand JointPreset(uint id,string kind,EntityId entityA,EntityId entityB)
+    public static string JointDescriptor(JointDefinition definition)=>Convert.ToBase64String(JointDefinitionCodec.Save(definition));
+    private static JointDefinition ParseJointDescriptor(string text)
+    {
+        if(text.Length is 0 or >5464)throw new DevelopmentException("CONTROLLER_GAME_JOINT_SIZE");
+        byte[] bytes;try{bytes=Convert.FromBase64String(text);}catch(FormatException){throw new DevelopmentException("CONTROLLER_GAME_JOINT_BASE64");}
+        var d=JointDefinitionCodec.Load(bytes);if(JointDescriptor(d)!=text)throw new DevelopmentException("CONTROLLER_GAME_JOINT_CANONICAL");return d;
+    }
+    public DevelopmentCommand JointEditCommand(uint id,JointDefinition replacement)
+    {
+        if(!SupportsJointTypes)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_REQUIRED");
+        var j=Scene().JointBindings.Single(j=>j.Handle.Id==id);
+        return new("joint-edit28",[Text(id),j.Handle.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture),j.EntityA.ToString(),Text(j.HandleA.Index),Text(j.HandleA.Generation),j.EntityB.ToString(),Text(j.HandleB.Index),Text(j.HandleB.Generation),JointDescriptor(j.Definition),JointDescriptor(replacement)]);
+    }
+    public JointDefinition JointPresetDefinition(uint id,JointKind kind,EntityId entityA,EntityId entityB)
     {
         var world=Scene().Physics;uint idA=Scene().GetColliderId(entityA),idB=Scene().GetColliderId(entityB);
         var a=world.Bodies.Single(b=>b.State.Definition.Id==idA);var b=world.Bodies.Single(b=>b.State.Definition.Id==idB);
-        var jointKind=JointType(kind);var anchor=a.State.Orientation.Conjugate().Rotate(b.State.Position-a.State.Position);
-        var axis=jointKind==JointKind.Hinge?PhysicsVector3.UnitZ:default;var reference=jointKind==JointKind.Hinge?PhysicsVector3.UnitX:default;
-        return CreateJointCommand(new(id,jointKind,idA,idB,anchor,default,a.State.Orientation.Conjugate().Rotate(axis),b.State.Orientation.Conjugate().Rotate(axis),a.State.Orientation.Conjugate().Rotate(reference),b.State.Orientation.Conjugate().Rotate(reference)),entityA,entityB);
+        var anchor=a.State.Orientation.Conjugate().Rotate(b.State.Position-a.State.Position);
+        if(kind is JointKind.BallSocket or JointKind.Hinge)
+        {
+            var axis=kind==JointKind.Hinge?PhysicsVector3.UnitZ:default;var reference=kind==JointKind.Hinge?PhysicsVector3.UnitX:default;
+            return new(id,kind,idA,idB,anchor,default,a.State.Orientation.Conjugate().Rotate(axis),b.State.Orientation.Conjugate().Rotate(axis),a.State.Orientation.Conjugate().Rotate(reference),b.State.Orientation.Conjugate().Rotate(reference));
+        }
+        if(!SupportsJointTypes)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_REQUIRED");
+        long s=ControllerScene.S,rest=(b.State.Position-a.State.Position).LengthRaw();
+        var fa=a.State.Orientation.Conjugate();var fb=b.State.Orientation.Conjugate();
+        var advanced=kind switch{
+            JointKind.Fixed=>JointAdvancedSettings.Fixed(fa,fb),
+            JointKind.Distance=>JointAdvancedSettings.Distance(rest),
+            JointKind.Slider=>JointAdvancedSettings.Slider(fa,fb,new(JointAxisMotion.Limited,-s,s)),
+            JointKind.Spring=>JointAdvancedSettings.Spring(rest,8*s,s,16*s),
+            JointKind.SixDof=>JointAdvancedSettings.SixDof(fa,fb,new(JointAxisMotion.Limited,-s,s),new(JointAxisMotion.Locked),new(JointAxisMotion.Locked),default,default,default),
+            _=>throw new DevelopmentException("CONTROLLER_GAME_JOINT_KIND")};
+        return new(id,kind,idA,idB,kind is JointKind.Distance or JointKind.Spring?default:anchor,default,default,default,default,default){Advanced=advanced};
     }
+    private DevelopmentCommand JointPreset(uint id,string kind,EntityId entityA,EntityId entityB)
+        =>CreateJointCommand(JointPresetDefinition(id,JointType(kind),entityA,entityB),entityA,entityB);
     private DevelopmentCommand ExpandSceneCommand(DevelopmentCommand command)
     {
         var a=command.Arguments;
@@ -75,6 +106,12 @@ public sealed partial class PhysicsControllerGame
         {
             var body=BodyPresetCommand(EntityId.Parse(a[0]),UInt(a[1]),Kind(a[2]),Vector(a,3));
             if(locomotionOwner is not null)body.Arguments[10]="static"; return body;
+        }
+        if(command.Action=="joint-edit-preset")
+        {
+            Count(a,10);if(!SupportsJointTypes)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_REQUIRED");
+            var expected=ParseJointDescriptor(a[8]);var replacement=JointPresetDefinition(UInt(a[0]),JointType(a[9]),EntityId.Parse(a[2]),EntityId.Parse(a[5]));
+            return new("joint-edit28",[..a[..9],JointDescriptor(replacement)]);
         }
         if(command.Action=="joint-preset"){Count(a,4);return JointPreset(UInt(a[0]),a[1],EntityId.Parse(a[2]),EntityId.Parse(a[3]));}
         if(command.Action=="terrain-preset")
@@ -128,6 +165,16 @@ public sealed partial class PhysicsControllerGame
             case "terrain-spawn":Count(a,7);if(a[2]!="Plane")throw new DevelopmentException("CONTROLLER_GAME_TERRAIN_KIND");scene.QueueCreatePlane(new(EntityId.Parse(a[0]),"Plane/"+a[1],[]),new(new(UInt(a[1]),Vector(a,3),Raw(a[6]))));break;
             case "mesh-spawn":Count(a,7);scene.QueueCreateMesh(new(EntityId.Parse(a[0]),"Mesh/"+a[1],[]),new(new(UInt(a[1]),DecodeMesh(a[5],a[6]),Vector(a,2))));break;
             case "terrain-destroy":Count(a,3);scene.QueueDestroyTerrain(OwnedHandle(a,0));break;
+            case "joint-spawn28":
+                Count(a,8);if(!SupportsJointTypes)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_REQUIRED");
+                var newJoint=ParseJointDescriptor(a[7]);var newA=OwnedHandle(a,1);var newB=OwnedHandle(a,4);
+                if(newJoint.Id!=UInt(a[0])||newJoint.BodyA!=scene.GetColliderId(EntityId.Parse(a[1]))||newJoint.BodyB!=scene.GetColliderId(EntityId.Parse(a[4])))throw new DevelopmentException("CONTROLLER_GAME_JOINT_ENDPOINT");
+                coupledOwner!.QueueCreateJoint(newJoint,newA,newB);break;
+            case "joint-edit28":
+                Count(a,10);if(!SupportsJointTypes)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_REQUIRED");
+                var editA=OwnedHandle(a,2);var editB=OwnedHandle(a,5);var expectedJoint=ParseJointDescriptor(a[8]);var replacementJoint=ParseJointDescriptor(a[9]);
+                if(expectedJoint.BodyA!=scene.GetColliderId(EntityId.Parse(a[2]))||expectedJoint.BodyB!=scene.GetColliderId(EntityId.Parse(a[5])))throw new DevelopmentException("CONTROLLER_GAME_JOINT_ENDPOINT");
+                coupledOwner!.QueueEditJoint(new(UInt(a[0]),Generation(a[1])),editA,editB,expectedJoint,replacementJoint);break;
             case "joint-spawn":Count(a,32);var handleA=OwnedHandle(a,2);var handleB=OwnedHandle(a,5);scene.QueueCreateJoint(new(UInt(a[0]),JointType(a[1]),scene.GetColliderId(EntityId.Parse(a[2])),scene.GetColliderId(EntityId.Parse(a[5])),Vector(a,8),Vector(a,11),Vector(a,14),Vector(a,17),Vector(a,20),Vector(a,23),Raw(a[26]),Raw(a[27]),Raw(a[28]),Raw(a[29]),Bool(a[30]),Bool(a[31])),handleA,handleB);break;
             case "joint-destroy":Count(a,2);if(!ulong.TryParse(a[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ulong generation)||generation.ToString(System.Globalization.CultureInfo.InvariantCulture)!=a[1])throw new DevelopmentException("CONTROLLER_GAME_GENERATION");scene.QueueDestroyJoint(new(UInt(a[0]),generation));break;
             case "clear-commands":Count(a,0);scene.ClearCommands();break;
@@ -145,11 +192,13 @@ public sealed partial class PhysicsControllerGame
             default:throw new DevelopmentException("CONTROLLER_GAME_COMMAND");
         }
     }
+    private static ulong Generation(string value)
+    {if(!ulong.TryParse(value,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var v)||v.ToString(System.Globalization.CultureInfo.InvariantCulture)!=value)throw new DevelopmentException("CONTROLLER_GAME_GENERATION");return v;}
     private static uint UInt(string value)=>checked((uint)Raw(value));
     private static PhysicsVector3 Vector(string[] a,int start)=>new(Raw(a[start]),Raw(a[start+1]),Raw(a[start+2]));
     private static RigidPrimitiveDefinition Primitive(string[] a,int start)=>new(Kind(a[start]),Vector(a,start+1),Raw(a[start+4]));
     private static RigidGeometryKind Kind(string value)=>value switch{"Sphere"=>RigidGeometryKind.Sphere,"Box"=>RigidGeometryKind.Box,"Capsule"=>RigidGeometryKind.Capsule,_=>throw new DevelopmentException("CONTROLLER_GAME_SHAPE")};
-    private static JointKind JointType(string value)=>value switch{"BallSocket"=>JointKind.BallSocket,"Hinge"=>JointKind.Hinge,_=>throw new DevelopmentException("CONTROLLER_GAME_JOINT_KIND")};
+    private static JointKind JointType(string value)=>value switch{"BallSocket"=>JointKind.BallSocket,"Hinge"=>JointKind.Hinge,"Fixed"=>JointKind.Fixed,"Distance"=>JointKind.Distance,"Slider"=>JointKind.Slider,"Spring"=>JointKind.Spring,"SixDof"=>JointKind.SixDof,_=>throw new DevelopmentException("CONTROLLER_GAME_JOINT_KIND")};
     private static RigidStaticMesh DecodeMesh(string first,string second)
     {
         if(first.Length is 0 or >MeshChunkCharacters||second.Length>MaximumMeshBase64Characters-MeshChunkCharacters||first.Length%4!=0||second.Length%4!=0||second.Length!=0&&first.Length!=MeshChunkCharacters)throw new DevelopmentException("CONTROLLER_GAME_MESH_CHUNKS");

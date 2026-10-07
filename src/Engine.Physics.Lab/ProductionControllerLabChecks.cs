@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static void VerifyProductionControllerLab(string build,string output,PhysicsControllerProfile profile,bool stabilized,ControllerReplayHistory history,bool editableScene=false)
     {
+        if(profile==PhysicsControllerProfile.Joint28){VerifyProductionJointTypesLab(build,output,history);return;}
         if(profile==PhysicsControllerProfile.Material27){VerifyProductionMaterialLab(build,output,history);return;}
         if(profile==PhysicsControllerProfile.Coupled26){VerifyProductionCoupledLab(build,output,history);return;}
         if(profile==PhysicsControllerProfile.Route25){VerifyProductionRouteLab(build,output,history);return;}

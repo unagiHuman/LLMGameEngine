@@ -97,6 +97,7 @@ public sealed partial class JointCapsuleControllerWorld
     private ContactBody Actor(RigidDynamicsWorld world) => world.Bodies.Single(b => b.State.Definition.Id == Settings.BodyId);
     private void ValidateProfile(RigidDynamicsWorld world)
     {
+        if(world.JointTypesProfileEnabled)throw new RigidBodyException("JNTCTL_JOINT_TYPES_PROFILE");
         var bodies = world.Bodies;
         if (!world.ContactManifoldCcdProfile) throw new RigidBodyException("JNTCTL_MANIFOLD_CCD_REQUIRED");
         if (!world.KinematicBodies.AsSpan().SequenceEqual(new[] { Settings.BodyId }))
@@ -137,7 +138,7 @@ public sealed partial class JointCapsuleControllerWorld
             if (a.IsStatic && b.IsStatic)
                 throw new RigidBodyException("JNTCTL_JOINT_STATIC_ENDPOINTS", $"joint={joint.Id}");
             RigidJointSolver.Validate(joint, a, b);
-            rows = checked(rows + (joint.Kind == JointKind.BallSocket ? 3 : 6));
+            rows = checked(rows + RigidJointSolver.MaximumConstraintRows(joint));
             if (rows > RigidShapeJointProjection.MaximumJointRows)
                 throw new RigidBodyException("JNTCTL_JOINT_ROW_BUDGET", $"rows={rows},limit=32");
         }

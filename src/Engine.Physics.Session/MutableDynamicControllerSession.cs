@@ -75,7 +75,7 @@ public sealed partial class MutableDynamicControllerSession
     private void Outside() { if (_busy) throw new EcsException("MUTDYN_REENTRANT"); }
     private void Validate()
     {
-        if (_session.MaterialsEnabled) throw new EcsException("CONTROLLER_MATERIAL_PROFILE_UNSUPPORTED");
+        if (_session.MaterialsEnabled || _session.JointTypesEnabled) throw new EcsException("CONTROLLER_MATERIAL_PROFILE_UNSUPPORTED");
         if (!_session.AuthoringTopologyEnabled || !ControllerEntity.IsValid || _lineage.Length != 32
             || _session.Get(_controllerHandle).Id != ControllerEntity
             || _session.GetColliderId(ControllerEntity) != Settings.BodyId)

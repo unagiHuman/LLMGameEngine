@@ -21,6 +21,9 @@ public sealed partial class MutableRigidSession
     private static byte[] MaterialFingerprint => SHA256.HashData([.. EditableControllerFingerprint,
         .. Utf8.GetBytes(MaterialContractId + "|" + RigidDynamicsWorld.MaterialContractId)]);
 
+    private static byte[] JointTypesFingerprint => SHA256.HashData([.. MaterialFingerprint,
+        .. Utf8.GetBytes(JointTypesContractId + "|" + RigidDynamicsWorld.JointTypesContractId)]);
+
     private static byte[] EncodeBody(BodyTopologyAddition addition)
     {
         uint id = addition.Body.State.Definition.Id;
@@ -37,6 +40,7 @@ public sealed partial class MutableRigidSession
         if (bytes.Length > MaximumBodyAuthoringBytes) throw new EcsException("MUTABLE_BODY_SIZE");
         var world = RigidDynamicsWorld.Load(bytes);
         if (world.StabilizationV19Enabled) throw new EcsException("MUTABLE_BODY_STABILIZATION_UNSUPPORTED");
+        if (world.JointTypesProfileEnabled) throw new EcsException("MUTABLE_BODY_JOINT_TYPES_PAYLOAD_UNSUPPORTED");
         if (world.MaterialProfileEnabled) throw new EcsException("MUTABLE_BODY_MATERIAL_PAYLOAD_UNSUPPORTED");
         var collision = world.CollisionConfiguration;
         if (world.Tick != 0 || world.Bodies.Length != 1 || world.Planes.Length != 0 || world.Meshes.Length != 0
@@ -58,10 +62,11 @@ public sealed partial class MutableRigidSession
         ValidateAuthoringPending(pending);
         var state = ecs.Save(); var body = physics.Save();
         using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Utf8, true);
-        w.Write(MaterialsEnabled ? "RIGSES27"u8 : _editableController ? "RIGSES22"u8 : _authoringTopology ? "RIGSES14"u8 : _jointTopology ? "RIGSES13"u8 : "RIGSES12"u8);
-        w.Write(MaterialsEnabled ? 27u : _editableController ? 22u : _authoringTopology ? 14u : _jointTopology ? 13u : 12u);
-        w.Write(MaterialsEnabled ? MaterialFingerprint : _editableController ? EditableControllerFingerprint : _authoringTopology ? AuthoringFingerprint : _jointTopology ? JointFingerprint : Fingerprint); w.Write(_lineage);
-        if (MaterialsEnabled) w.Write(_editableController);
+        w.Write(JointTypesEnabled ? "RIGSES28"u8 : MaterialsEnabled ? "RIGSES27"u8 : _editableController ? "RIGSES22"u8 : _authoringTopology ? "RIGSES14"u8 : _jointTopology ? "RIGSES13"u8 : "RIGSES12"u8);
+        w.Write(JointTypesEnabled ? 28u : MaterialsEnabled ? 27u : _editableController ? 22u : _authoringTopology ? 14u : _jointTopology ? 13u : 12u);
+        w.Write(JointTypesEnabled ? JointTypesFingerprint : MaterialsEnabled ? MaterialFingerprint : _editableController ? EditableControllerFingerprint : _authoringTopology ? AuthoringFingerprint : _jointTopology ? JointFingerprint : Fingerprint); w.Write(_lineage);
+        if (JointTypesEnabled) { w.Write(_editableController); w.Write(MaterialsEnabled); }
+        else if (MaterialsEnabled) w.Write(_editableController);
         w.Write(_fixedBindings.Length); w.Write(state.Length); w.Write(body.Length); w.Write(pending.Length);
         foreach (var root in _fixedBindings) { WriteId(w, root.EntityId.ToString()); w.Write(root.ColliderId); }
         w.Write(state); w.Write(body);
@@ -76,7 +81,13 @@ public sealed partial class MutableRigidSession
             if (command.Kind == Kind.CreateJoint)
             {
                 w.Write(c.Handle.Index); w.Write(c.Handle.Generation); w.Write(command.EndpointB.Index); w.Write(command.EndpointB.Generation);
-                WriteJoint(w, command.Joint);
+                if (JointTypesEnabled) WriteJoint28(w, command.Joint); else WriteJoint(w, command.Joint);
+            }
+            else if (command.Kind == Kind.EditJoint)
+            {
+                w.Write(command.JointHandle.Id); w.Write(command.JointHandle.Generation);
+                w.Write(c.Handle.Index); w.Write(c.Handle.Generation); w.Write(command.EndpointB.Index); w.Write(command.EndpointB.Generation);
+                WriteJoint28(w, command.ExpectedJoint); WriteJoint28(w, command.Joint);
             }
             else if (command.Kind == Kind.DestroyJoint) { w.Write(command.JointHandle.Id); w.Write(command.JointHandle.Generation); }
             else if (command.Kind == Kind.EditBody)
@@ -116,15 +127,16 @@ public sealed partial class MutableRigidSession
         if (bytes.Length < 124 || bytes.Length > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new EcsException("MUTABLE_SNAPSHOT_HASH");
         var r = new SnapshotReader(bytes[..^32]);
-        var magic = r.Bytes(8); bool materials = magic.SequenceEqual("RIGSES27"u8);
+        var magic = r.Bytes(8); bool jointTypes = magic.SequenceEqual("RIGSES28"u8); bool materials = magic.SequenceEqual("RIGSES27"u8);
         bool editableController = magic.SequenceEqual("RIGSES22"u8);
-        bool authoringTopology = materials || editableController || magic.SequenceEqual("RIGSES14"u8);
+        bool authoringTopology = jointTypes || materials || editableController || magic.SequenceEqual("RIGSES14"u8);
         bool jointTopology = authoringTopology || magic.SequenceEqual("RIGSES13"u8);
-        if (!jointTopology && !magic.SequenceEqual("RIGSES12"u8) || r.UInt() != (materials ? 27u : editableController ? 22u : authoringTopology ? 14u : jointTopology ? 13u : 12u)
-            || !r.Bytes(32).SequenceEqual(materials ? MaterialFingerprint : editableController ? EditableControllerFingerprint : authoringTopology ? AuthoringFingerprint : jointTopology ? JointFingerprint : Fingerprint))
+        if (!jointTopology && !magic.SequenceEqual("RIGSES12"u8) || r.UInt() != (jointTypes ? 28u : materials ? 27u : editableController ? 22u : authoringTopology ? 14u : jointTopology ? 13u : 12u)
+            || !r.Bytes(32).SequenceEqual(jointTypes ? JointTypesFingerprint : materials ? MaterialFingerprint : editableController ? EditableControllerFingerprint : authoringTopology ? AuthoringFingerprint : jointTopology ? JointFingerprint : Fingerprint))
             throw new EcsException("MUTABLE_SNAPSHOT_FORMAT");
         var lineage = r.Bytes(32).ToArray();
-        if (materials) editableController = r.Flag();
+        if (jointTypes) { editableController = r.Flag(); materials = r.Flag(); }
+        else if (materials) editableController = r.Flag();
         int count = r.Count(96), ecsLength = r.Count(EcsWorld.MaximumSnapshotBytes), physicsLength = r.Count(MaximumSnapshotBytes), np = r.Count(MaximumPendingCommands);
         var fixedBindings = new PhysicsEntityBinding[count]; EntityId previous = default;
         for (int i = 0; i < count; i++)
@@ -134,6 +146,7 @@ public sealed partial class MutableRigidSession
             fixedBindings[i] = new(id, r.UInt()); previous = id;
         }
         var ecs = EcsWorld.Load(r.Bytes(ecsLength)); var physics = RigidDynamicsWorld.Load(r.Bytes(physicsLength));
+        if (jointTypes != physics.JointTypesProfileEnabled) throw new EcsException("MUTABLE_JOINT_TYPES_PROFILE");
         if (materials != physics.MaterialProfileEnabled) throw new EcsException("MUTABLE_MATERIAL_PROFILE");
         var lifetimes = new Dictionary<uint, ulong>(); ulong nextGeneration = 1;
         if (jointTopology)
@@ -155,7 +168,15 @@ public sealed partial class MutableRigidSession
             {
                 var a = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
                 var b = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
-                pending[i] = new(kind, new(EcsCommandKind.Set, a), Joint: ReadJoint(ref r), EndpointB: b);
+                pending[i] = new(kind, new(EcsCommandKind.Set, a), Joint: jointTypes ? ReadJoint28(ref r) : ReadJoint(ref r), EndpointB: b);
+            }
+            else if (jointTypes && kind == Kind.EditJoint)
+            {
+                var joint = new MutableJointHandle(r.UInt(), r.ULong());
+                var a = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
+                var b = new EcsEntityHandle(r.Count(EcsWorld.MaximumEntities - 1), r.UInt());
+                var expected = ReadJoint28(ref r); var replacement = ReadJoint28(ref r);
+                pending[i] = new(kind, new(EcsCommandKind.Set, a), Joint: replacement, EndpointB: b, JointHandle: joint, ExpectedJoint: expected);
             }
             else if (kind == Kind.DestroyJoint) pending[i] = new(kind, new(EcsCommandKind.Destroy), JointHandle: new(r.UInt(), r.ULong()));
             else if (authoringTopology && kind is Kind.CreatePlane or Kind.CreateMesh)
@@ -221,7 +242,7 @@ public sealed partial class MutableRigidSession
     }
     private static bool FixedContractSame(RigidDynamicsWorld a, RigidDynamicsWorld b, bool jointTopology, bool authoringTopology = false)
     {
-        if (a.StabilizationV19Enabled != b.StabilizationV19Enabled || a.MaterialProfileEnabled != b.MaterialProfileEnabled) return false;
+        if (a.StabilizationV19Enabled != b.StabilizationV19Enabled || a.MaterialProfileEnabled != b.MaterialProfileEnabled || a.JointTypesProfileEnabled != b.JointTypesProfileEnabled) return false;
         if (authoringTopology)
             return a.ContactManifoldCcdProfile == b.ContactManifoldCcdProfile && a.Settings == b.Settings && a.SleepConfiguration == b.SleepConfiguration;
         if (a.ContactManifoldCcdProfile != b.ContactManifoldCcdProfile || a.Settings != b.Settings || a.SleepConfiguration != b.SleepConfiguration || !a.Planes.SequenceEqual(b.Planes)
@@ -246,6 +267,10 @@ public sealed partial class MutableRigidSession
             b.IsStatic && !b.IsKinematic ? b.State.Position : default, b.IsStatic ? b.State.Orientation : default);
 
     private static void WriteId(BinaryWriter w, string value) => w.Write(Encoding.ASCII.GetBytes(value));
+    private static void WriteJoint28(BinaryWriter w, JointDefinition j)
+    { var bytes = JointDefinitionCodec.Save(j); w.Write(bytes.Length); w.Write(bytes); }
+    private static JointDefinition ReadJoint28(ref SnapshotReader r)
+        => JointDefinitionCodec.Load(r.Bytes(r.Count(4096)));
     private static void WriteJoint(BinaryWriter w, JointDefinition j)
     {
         w.Write(j.Id); w.Write((uint)j.Kind); w.Write(j.BodyA); w.Write(j.BodyB);

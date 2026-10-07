@@ -107,7 +107,7 @@ public sealed partial class RigidDynamicsWorld
         }
         var candidate = new RigidDynamicsWorld(bodies, _planes, _settings, _joints, continuous,
             _sleepSettings, _meshes, collision, kinematic, ContactManifoldCcdProfile,
-            _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null);
+            _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null, _jointTypesProfileEnabled);
         candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
         candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(bodies))

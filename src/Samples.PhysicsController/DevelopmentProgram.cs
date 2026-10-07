@@ -16,7 +16,7 @@ internal partial class DevelopmentReportJson:JsonSerializerContext;
 internal static class DevelopmentProgram
 {
     internal static PhysicsControllerProfile ParseProfile(string value)=>value switch
-    { "dynamic16"=>PhysicsControllerProfile.Dynamic16,"joint18"=>PhysicsControllerProfile.Joint18,"yaw17"=>PhysicsControllerProfile.Yaw17,"locomotion23"=>PhysicsControllerProfile.Locomotion23,"integrated24"=>PhysicsControllerProfile.Integrated24,"route25"=>PhysicsControllerProfile.Route25,"coupled26"=>PhysicsControllerProfile.Coupled26,"material27"=>PhysicsControllerProfile.Material27,_=>throw new DevelopmentException("CONTROLLER_GAME_PROFILE") };
+    { "dynamic16"=>PhysicsControllerProfile.Dynamic16,"joint18"=>PhysicsControllerProfile.Joint18,"yaw17"=>PhysicsControllerProfile.Yaw17,"locomotion23"=>PhysicsControllerProfile.Locomotion23,"integrated24"=>PhysicsControllerProfile.Integrated24,"route25"=>PhysicsControllerProfile.Route25,"coupled26"=>PhysicsControllerProfile.Coupled26,"joint28"=>PhysicsControllerProfile.Joint28,"material27"=>PhysicsControllerProfile.Material27,_=>throw new DevelopmentException("CONTROLLER_GAME_PROFILE") };
     internal static bool ParseMode(string value)=>value switch
     { "true"=>true,"false"=>false,_=>throw new DevelopmentException("CONTROLLER_GAME_MODE") };
     internal static int Run(string[] args)
@@ -32,7 +32,7 @@ internal static class DevelopmentProgram
             case "--scene-editing":sceneEditing=ParseMode(args[++i]);break;
             default:throw new ArgumentException("Unknown development option "+args[i]);
         }
-        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> [--game-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27 require true)] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu). Omitted profile defaults to Dynamic16 or inherits the snapshot profile.");
+        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> [--game-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu). Omitted profile defaults to Dynamic16 or inherits the snapshot profile.");
         if(sceneEditing==true&&profile==PhysicsControllerProfile.Yaw17)throw new DevelopmentException("CONTROLLER_GAME_YAW_SCENE_EDIT_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Locomotion23&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_STABILIZATION_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Locomotion23&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_SCENE_EDIT_REQUIRED");
@@ -42,6 +42,8 @@ internal static class DevelopmentProgram
         if(profile==PhysicsControllerProfile.Route25&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_ROUTE_SCENE_EDIT_REQUIRED");
         if(profile==PhysicsControllerProfile.Coupled26&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_COUPLED_STABILIZATION_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Coupled26&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_COUPLED_SCENE_EDIT_REQUIRED");
+        if(profile==PhysicsControllerProfile.Joint28&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_STABILIZATION_UNSUPPORTED");
+        if(profile==PhysicsControllerProfile.Joint28&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_JOINT_TYPES_SCENE_EDIT_REQUIRED");
         if(profile==PhysicsControllerProfile.Material27&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_STABILIZATION_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Material27&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_SCENE_EDIT_REQUIRED");
         output=Path.GetFullPath(output); if(Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);

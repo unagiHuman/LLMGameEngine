@@ -56,7 +56,7 @@ public sealed partial class RigidDynamicsWorld
             if (reusePositionGeometry) contacts = ContactsFor(bodies);
             wake.UnionWith(KinematicAffected(bodies, contacts));
         }
-        foreach (var joint in _joints) if (joint.MotorEnabled && joint.MaximumMotorTorqueRaw > 0) { wake.Add(joint.BodyA); wake.Add(joint.BodyB); }
+        foreach (var joint in _joints) if (RigidJointSolver.HasActiveDrive(joint)) { wake.Add(joint.BodyA); wake.Add(joint.BodyB); }
         var islands = BuildIslands(bodies, contacts);
         foreach (var ids in islands)
         {
@@ -78,6 +78,8 @@ public sealed partial class RigidDynamicsWorld
     {
         for(int i=0;i<_joints.Length;i++)
         {
+            if(RigidJointSolver.AdvancedKind(_joints[i].Kind))
+            { var advancedDefinition=_joints[i];RigidJointSolver.RefreshAdvancedLimits(advancedDefinition,Read(bodies,advancedDefinition.BodyA),Read(bodies,advancedDefinition.BodyB),ref states[i]);continue; }
             if(states[i].LimitImpulseRaw==0)continue;
             var d=_joints[i];var a=Read(bodies,d.BodyA);var b=Read(bodies,d.BodyB);
             try{RigidJointSolver.ValidateState(d,states[i],a,b,HRaw);}
@@ -126,7 +128,7 @@ public sealed partial class RigidDynamicsWorld
                 && state.Count(s => s.IslandId == ids[0]) == ids.Length;
             bool quiet = ids.All(id => bodies[_indices[id]].State.Velocity.LengthRaw() <= _sleepSettings.LinearThresholdRaw
                 && RigidContactSolver.AngularVelocity(bodies[_indices[id]]).LengthRaw() <= _sleepSettings.AngularThresholdRaw)
-                && !ids.Any(driven.Contains) && !_joints.Any(j => j.MotorEnabled && j.MaximumMotorTorqueRaw > 0 && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)));
+                && !ids.Any(driven.Contains) && !_joints.Any(j => RigidJointSolver.HasActiveDrive(j) && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)));
             // Sleep removes the outgoing velocity certificate used by one-way
             // curve CCD. Do not freeze a body while that certificate is still
             // required to pass through the back of a mesh.
@@ -162,11 +164,11 @@ public sealed partial class RigidDynamicsWorld
                     || s.IsSleeping && (b.State.Velocity != default || b.State.AngularMomentum != default)
                     || s.QuietTicks > 0 && (b.State.Velocity.LengthRaw() > _sleepSettings.LinearThresholdRaw || RigidContactSolver.AngularVelocity(b).LengthRaw() > _sleepSettings.AngularThresholdRaw)) throw new RigidBodyException("ACTIVITY_STATE");
             }
-            if (first.QuietTicks > 0 && _joints.Any(j => j.MotorEnabled && j.MaximumMotorTorqueRaw > 0 && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)))) throw new RigidBodyException("ACTIVITY_MOTOR_STATE");
+            if (first.QuietTicks > 0 && _joints.Any(j => RigidJointSolver.HasActiveDrive(j) && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)))) throw new RigidBodyException("ACTIVITY_MOTOR_STATE");
             if(KinematicProfile&&first.QuietTicks>0&&ids.Any(KinematicAffected(bodies).Contains))throw new RigidBodyException("ACTIVITY_KINEMATIC_STATE");
             if (MeshCcdProfile && first.QuietTicks > 0 && !MeshStoppedIslandSupported(bodies,ids)) throw new RigidBodyException("ACTIVITY_MESH_STOP");
         }
         for (int i = 0; i < bodies.Length; i++) if (bodies[i].IsStatic && state[i] != new BodySleepState(bodies[i].State.Definition.Id, 0, 0, false)) throw new RigidBodyException("ACTIVITY_STATIC");
-        if ((cache??_cache).Any(p => ConstraintSleeping(state,p.BodyA,p.BodyB)) || (jointStates??_jointStates).Where((s,i)=>ConstraintSleeping(state,_joints[i].BodyA,_joints[i].BodyB)).Any(s=>s.LinearImpulse!=default||s.AlignmentImpulse!=default||s.LimitImpulseRaw!=0||s.MotorImpulseRaw!=0)) throw new RigidBodyException("ACTIVITY_SLEEP_ACCUMULATOR");
+        if ((cache??_cache).Any(p => ConstraintSleeping(state,p.BodyA,p.BodyB)) || (jointStates??_jointStates).Where((s,i)=>ConstraintSleeping(state,_joints[i].BodyA,_joints[i].BodyB)).Any(s=>s.LinearImpulse!=default||s.AlignmentImpulse!=default||s.LimitImpulseRaw!=0||s.MotorImpulseRaw!=0||s.Advanced!=default)) throw new RigidBodyException("ACTIVITY_SLEEP_ACCUMULATOR");
     }
 }

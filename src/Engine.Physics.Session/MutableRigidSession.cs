@@ -25,11 +25,12 @@ public sealed partial class MutableRigidSession
     private Command[] _pending = [];
     private bool _busy;
     private enum Kind : uint { CreateBody = 1, Create = 2, Destroy = 3, Add = 4, Set = 5, Remove = 6, CreateJoint = 7, DestroyJoint = 8,
-        CreatePlane = 9, CreateMesh = 10, DestroyTerrain = 11, EditBody = 12, EditMaterial = 13 }
+        CreatePlane = 9, CreateMesh = 10, DestroyTerrain = 11, EditBody = 12, EditMaterial = 13, EditJoint = 14 }
     private sealed record Command(Kind Kind, EcsCommand Ecs, byte[]? Body = null,
         JointDefinition Joint = default, EcsEntityHandle EndpointB = default, MutableJointHandle JointHandle = default,
         RigidPrimitiveDefinition Expected = default, RigidPrimitiveDefinition Replacement = default,
-        PhysicsMaterial? ExpectedMaterial = null, PhysicsMaterial? ReplacementMaterial = null);
+        PhysicsMaterial? ExpectedMaterial = null, PhysicsMaterial? ReplacementMaterial = null,
+        JointDefinition ExpectedJoint = default);
 
     public long Tick => _physics.Tick;
     public int PendingCount => _pending.Length;
@@ -46,7 +47,7 @@ public sealed partial class MutableRigidSession
         bool editableController = false)
     {
         ArgumentNullException.ThrowIfNull(physics); ArgumentNullException.ThrowIfNull(bindings);
-        _editableController = editableController; authoringTopology |= editableController || physics.MaterialProfileEnabled;
+        _editableController = editableController; authoringTopology |= editableController || physics.MaterialProfileEnabled || physics.JointTypesProfileEnabled;
         _authoringTopology = authoringTopology; jointTopology |= authoringTopology;
         _physics = jointTopology ? physics.WithContactManifoldCcd() : RigidDynamicsWorld.Load(physics.Save());
         _jointTopology = jointTopology;
@@ -104,6 +105,8 @@ public sealed partial class MutableRigidSession
         if (_authoringTopology && command.Kind == Kind.EditBody
             && _pending.Any(c => c.Kind == Kind.EditBody && c.Ecs.Handle == command.Ecs.Handle))
             throw new EcsException("MUTABLE_BODY_EDIT_PENDING");
+        if (command.Kind == Kind.EditJoint && _pending.Any(c => c.Kind == Kind.EditJoint && c.JointHandle == command.JointHandle))
+            throw new EcsException("MUTABLE_JOINT_EDIT_PENDING");
         ValidateCommand(command); var pending = _pending.Append(command).ToArray();
         ValidateAuthoringPending(pending);
         _ = SaveCandidate(_ecs, _physics, pending); _pending = pending;
@@ -130,7 +133,7 @@ public sealed partial class MutableRigidSession
             case Kind.Set: Protect(c.Component!.ComponentId); world.QueueSet(c.Handle, c.Component); break;
             case Kind.Remove: Protect(c.ComponentId); world.QueueRemove(c.Handle, c.ComponentId); break;
             case Kind.CreateJoint:
-                RequireJointTopology(); ValidateJointEndpoints(world, _physics, command);
+                RequireJointTopology(); ValidateJointProfile(_physics, command.Joint); ValidateJointEndpoints(world, _physics, command);
                 RigidJointSolver.Validate(command.Joint, _physics.Bodies.Single(b => b.State.Definition.Id == command.Joint.BodyA),
                     _physics.Bodies.Single(b => b.State.Definition.Id == command.Joint.BodyB)); break;
             case Kind.DestroyJoint: RequireJointTopology(); RequireJointHandle(command.JointHandle, _jointLifetimes); break;
@@ -140,6 +143,8 @@ public sealed partial class MutableRigidSession
                 RequireAuthoringTopology(); ValidateBodyEdit(world, _physics, command); break;
             case Kind.EditMaterial:
                 RequireMaterials(); ValidateMaterialEdit(world, _physics, command); break;
+            case Kind.EditJoint:
+                ValidateJointEdit(world, _physics, command, _jointLifetimes); break;
             default: throw new EcsException("MUTABLE_COMMAND_KIND");
         }
     }
@@ -218,6 +223,11 @@ public sealed partial class MutableRigidSession
                 var owners = BindingOwners(ecs); MapEvents(change.TriggerEvents, owners, owners, events);
                 physics = change.World; break;
             }
+            case Kind.EditJoint:
+            {
+                ValidateJointEdit(ecs, physics, command, jointLifetimes);
+                physics = physics.WithJointDefinitionChanges([new(command.JointHandle.Id, command.ExpectedJoint, command.Joint)]); break;
+            }
             case Kind.DestroyJoint:
             {
                 RequireJointTopology(); RequireJointHandle(command.JointHandle, jointLifetimes);
@@ -292,6 +302,8 @@ public sealed partial class MutableRigidSession
     {
         if (physics.StabilizationV19Enabled && !_editableController) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
         if (_editableController && (!_jointTopology || !_authoringTopology)) throw new EcsException("MUTABLE_EDITABLE_CONTROLLER_PROFILE");
+        if (physics.JointTypesProfileEnabled != _physics.JointTypesProfileEnabled || physics.JointTypesProfileEnabled && !_authoringTopology)
+            throw new EcsException("MUTABLE_JOINT_TYPES_PROFILE");
         if (physics.MaterialProfileEnabled != _physics.MaterialProfileEnabled || physics.MaterialProfileEnabled && !_authoringTopology)
             throw new EcsException("MUTABLE_MATERIAL_PROFILE");
         if (physics.ContactManifoldCcdProfile != _jointTopology) throw new EcsException("MUTABLE_CCD_PROFILE");

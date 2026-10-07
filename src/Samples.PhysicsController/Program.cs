@@ -10,6 +10,7 @@ internal static class Program
         try
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Any(a=>a is "--verify-joint-types" or "--resume-joint-types"))return JointTypesVerification.Run(args);
             if(args.Any(a=>a is "--verify-materials" or "--resume-materials"))return MaterialVerification.Run(args);
             if(args.Any(a=>a is "--verify-coupled" or "--resume-coupled"))return ControllerCoupledChecks.Run(args);
             if(args.Any(a=>a is "--verify-routes" or "--resume-routes"))return ControllerRouteChecks.Run(args);

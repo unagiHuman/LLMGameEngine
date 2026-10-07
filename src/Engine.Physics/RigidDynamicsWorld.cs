@@ -38,9 +38,10 @@ public sealed partial class RigidDynamicsWorld
     public JointDiagnostic[] JointDiagnostics => _joints.Select(j => RigidJointSolver.Evaluate(j, Read(_bodies, j.BodyA), Read(_bodies, j.BodyB))).ToArray();
 
     public RigidDynamicsWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes = null,
-        DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false, IEnumerable<ColliderMaterialBinding>? materials = null)
+        DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false, IEnumerable<ColliderMaterialBinding>? materials = null, bool jointTypes = false)
     {
         ContactManifoldCcdProfile = contactManifoldCcd;
+        _jointTypesProfileEnabled = jointTypes;
         // Reuse v0 authoring validation, without changing its schema or integration.
         var authored = PrepareKinematicBodies(bodies, kinematicBodies, out _kinematicBodies);
         var baseline = new RigidContactWorld(authored, planes, new(settings.Gravity, settings.RestitutionRaw), true);
@@ -55,6 +56,7 @@ public sealed partial class RigidDynamicsWorld
         _connected = []; uint previous = 0;
         foreach (var joint in _joints)
         {
+            if (!jointTypes && RigidJointSolver.AdvancedKind(joint.Kind)) throw new RigidBodyException("JOINT_TYPES_PROFILE_REQUIRED");
             if (joint.Id <= previous || !_indices.ContainsKey(joint.BodyA) || !_indices.ContainsKey(joint.BodyB)) throw new RigidBodyException("DYNAMICS_JOINT_ID");
             previous = joint.Id; RigidJointSolver.Validate(joint, Read(_bodies, joint.BodyA), Read(_bodies, joint.BodyB));
             _connected.Add((Math.Min(joint.BodyA, joint.BodyB), Math.Max(joint.BodyA, joint.BodyB)));
@@ -238,7 +240,7 @@ public sealed partial class RigidDynamicsWorld
             continuousCount += Drift(candidate, HRaw, substep, events,activity,states);
             WakeComponents(candidate,activity);
             PositionSolve(candidate,activity,substep,events,forces,kicks);
-            if(activity is not null || JointCcdProfile)RefreshActivityLimits(candidate,states);
+            if(activity is not null || JointCcdProfile || _jointTypesProfileEnabled)RefreshActivityLimits(candidate,states);
             var refreshed = new List<PersistentContact>();
             foreach (var c in ContactsFor(candidate))
             {

@@ -109,8 +109,7 @@ public sealed partial class MutableRigidSession
         int rows = 0;
         foreach (var joint in joints)
         {
-            rows = checked(rows + (joint.Kind switch
-            { JointKind.BallSocket => 3, JointKind.Hinge => 6, _ => throw new EcsException("MUTJNT_JOINT_KIND") }));
+            rows = checked(rows + RigidJointSolver.MaximumConstraintRows(joint));
             if (rows > 32) throw new EcsException("MUTJNT_JOINT_ROW_BUDGET");
         }
     }

@@ -2,20 +2,23 @@ using Engine.Core.Numerics.Prototypes;
 
 namespace Engine.Physics;
 
-public enum JointKind : uint { BallSocket = 1, Hinge = 2 }
+public enum JointKind : uint { BallSocket = 1, Hinge = 2, Fixed = 3, Distance = 4, Slider = 5, Spring = 6, SixDof = 7 }
 public readonly record struct JointDefinition(uint Id, JointKind Kind, uint BodyA, uint BodyB,
     PhysicsVector3 LocalAnchorA, PhysicsVector3 LocalAnchorB,
     PhysicsVector3 LocalAxisA, PhysicsVector3 LocalAxisB,
     PhysicsVector3 LocalReferenceA, PhysicsVector3 LocalReferenceB,
     long LowerAngleRaw = 0, long UpperAngleRaw = 0, long MotorSpeedRaw = 0,
-    long MaximumMotorTorqueRaw = 0, bool LimitEnabled = false, bool MotorEnabled = false);
+    long MaximumMotorTorqueRaw = 0, bool LimitEnabled = false, bool MotorEnabled = false)
+{ public JointAdvancedSettings? Advanced { get; init; } }
 /// <summary>World-space accumulated impulses; limit is positive at the lower and negative at the upper bound.</summary>
 public readonly record struct JointState(uint JointId, PhysicsVector3 LinearImpulse,
-    PhysicsVector3 AlignmentImpulse, long LimitImpulseRaw, long MotorImpulseRaw);
-public readonly record struct JointDiagnostic(uint JointId, long AnchorErrorRaw, long AxisErrorRaw, long AngleRaw);
+    PhysicsVector3 AlignmentImpulse, long LimitImpulseRaw, long MotorImpulseRaw)
+{ public JointAdvancedState Advanced { get; init; } }
+public readonly record struct JointDiagnostic(uint JointId, long AnchorErrorRaw, long AxisErrorRaw, long AngleRaw)
+{ public long SoftErrorRaw { get; init; } public PhysicsVector3 LinearCoordinate { get; init; } public PhysicsVector3 AngularCoordinate { get; init; } }
 
 /// <summary>Fixed-order ball socket and hinge constraints; no floating point or hidden persistent state.</summary>
-public static class RigidJointSolver
+public static partial class RigidJointSolver
 {
     public const string ContractId = "physics-joint-ball-hinge-cordic-gauss-q32.32-v1";
     public const string ShapeVelocityContractId = "physics-shape-joint-atomic-world-substep-omega16-gate-v2";
@@ -31,6 +34,8 @@ public static class RigidJointSolver
     public static void Validate(JointDefinition definition, ContactBody a, ContactBody b) => ValidateCore(definition,a,b,true);
     private static void ValidateCore(JointDefinition definition, ContactBody a, ContactBody b,bool validateAngularSpeed)
     {
+        if (AdvancedKind(definition.Kind)) { ValidateAdvanced(definition, a, b, validateAngularSpeed); return; }
+        if (definition.Advanced is not null) throw new RigidBodyException("JOINT_ADVANCED_LEGACY_DEFINITION");
         RigidContactSolver.Validate(a,validateAngularSpeed); RigidContactSolver.Validate(b,validateAngularSpeed);
         if (definition.Id == 0 || definition.BodyA != a.State.Definition.Id || definition.BodyB != b.State.Definition.Id
             || definition.BodyA == definition.BodyB || a.IsStatic && b.IsStatic)
@@ -58,6 +63,8 @@ public static class RigidJointSolver
 
     public static void ValidateState(JointDefinition definition, JointState state, ContactBody a, ContactBody b, long hRaw)
     {
+        if (AdvancedKind(definition.Kind)) { ValidateAdvancedState(definition, state, a, b, hRaw); return; }
+        if (state.Advanced != default) throw new RigidBodyException("JOINT_ADVANCED_LEGACY_STATE");
         Validate(definition, a, b); StepSize(hRaw);
         if (state.JointId != definition.Id) throw new RigidBodyException("JOINT_STATE_ID");
         Bound(state.LinearImpulse, MaximumAccumulator); Bound(state.AlignmentImpulse, MaximumAccumulator);
@@ -81,6 +88,7 @@ public static class RigidJointSolver
 
     public static JointDiagnostic Evaluate(JointDefinition definition, ContactBody a, ContactBody b)
     {
+        if (AdvancedKind(definition.Kind)) return EvaluateAdvanced(definition, a, b);
         Validate(definition, a, b);
         var f = MakeFrame(definition, a, b);
         return new(definition.Id, f.Error.LengthRaw(), definition.Kind == JointKind.Hinge ? (f.AxisA - f.AxisB).LengthRaw() : 0, f.AngleRaw);
@@ -92,10 +100,11 @@ public static class RigidJointSolver
     /// endpoint-distance ties choose the lower endpoint. Locked endpoints are
     /// bilateral and -pi/+pi denote the same direction.
     /// </summary>
-    public static long LimitViolationRaw(JointDefinition definition, long angleRaw) => Abs(GeometricLimit(definition, angleRaw).Error);
+    public static long LimitViolationRaw(JointDefinition definition, long angleRaw) => AdvancedKind(definition.Kind) ? 0 : Abs(GeometricLimit(definition, angleRaw).Error);
 
     public static void WarmStart(JointDefinition definition, ref ContactBody a, ref ContactBody b, ref JointState state, long hRaw)
     {
+        if (AdvancedKind(definition.Kind)) { WarmAdvanced(definition, ref a, ref b, ref state, hRaw); return; }
         Validate(definition, a, b); StepSize(hRaw);
         if (state.JointId != definition.Id) throw new RigidBodyException("JOINT_STATE_ID");
         var ca = a; var cb = b; var next = state; var f = MakeFrame(definition, ca, cb);
@@ -133,6 +142,7 @@ public static class RigidJointSolver
     }
     private static void SolveVelocityCore(JointDefinition definition,ref ContactBody a,ref ContactBody b,ref JointState state,long hRaw,bool worldCandidate,long? limitTime=null,bool solveMotor=true)
     {
+        if (AdvancedKind(definition.Kind)) { SolveAdvancedVelocity(definition, ref a, ref b, ref state, hRaw, worldCandidate, limitTime ?? hRaw, solveMotor); return; }
         ValidateCore(definition, a, b,!worldCandidate); StepSize(hRaw);
         if (state.JointId != definition.Id) throw new RigidBodyException("JOINT_STATE_ID");
         var ca = a; var cb = b; var next = state; var f = MakeFrame(definition, ca, cb);
@@ -185,6 +195,7 @@ public static class RigidJointSolver
 
     public static void SolvePosition(JointDefinition definition, ref ContactBody a, ref ContactBody b)
     {
+        if (AdvancedKind(definition.Kind)) { SolveAdvancedPosition(definition, ref a, ref b); return; }
         Validate(definition, a, b); var ca = a; var cb = b; var f = MakeFrame(definition, ca, cb);
         var relaxation=Fix64.FromRaw(ca.Geometry is not null||cb.Geometry is not null?S:3*S/4);
         var correction = ClampLength(-f.Error * relaxation, S / 4);
@@ -235,6 +246,7 @@ public static class RigidJointSolver
     private static bool IsFullRange(JointDefinition d) => d.LowerAngleRaw == -PiRaw && d.UpperAngleRaw == PiRaw;
     internal static void ValidateVelocityCcd(JointDefinition d,ContactBody a,ContactBody b,JointState state,long remainingRaw)
     {
+        if (AdvancedKind(d.Kind)) { ValidateAdvancedVelocityCcd(d, a, b, remainingRaw); return; }
         if(d.Kind!=JointKind.Hinge||!d.LimitEnabled)return;
         var f=MakeFrame(d,a,b);long speed=Dot(f.AxisA,RigidContactSolver.AngularVelocity(b)-RigidContactSolver.AngularVelocity(a));
         var limit=VelocityLimit(d,f.AngleRaw,speed,Math.Max(1,remainingRaw),state.LimitImpulseRaw);

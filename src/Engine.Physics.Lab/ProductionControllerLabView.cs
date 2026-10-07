@@ -44,6 +44,11 @@ internal sealed partial class LabView
         string identity(ControllerMirror m)=>$"{m.Entity} [{m.Index}:{m.Generation}]";
         string roster=string.Join("\r\n",state.CoupledControllers.Select((c,i)=>$"{(i==owner.SelectedControllerIndex?">":" ")} Actor {c.Settings.BodyId} [{c.Handle.Index}:{c.Handle.Generation}] ground {c.State.GroundId} | input {c.PendingInput is not null}"));
         var body=ProductionControllerSceneAuthoring.Body(game);var terrain=ProductionControllerSceneAuthoring.Terrain(game);
+        if(game.SupportsJointTypes)return $"Controller Joint28 / 64Hz / Tick {game.Tick} / {(session.Paused?"PAUSED":"RUNNING")}\r\n{roster}\r\n"+
+            $"Selected Actor {id} [{selected.Handle.Index}:{selected.Handle.Generation}] / ground {selected.State.GroundId}\r\nPosition raw {vector(actor.Position)}\r\nCarry raw {vector(selected.State.Carry)}\r\n"+
+            $"Platforms {state.CoupledPlatformMotions.Length} | 3D rates {state.CoupledPlatformMotions.Count(m=>m.AngularVelocity!=default)} | impulses {game.CoupledSession.PendingBodyImpulses.Length}\r\n"+
+            $"History {PhysicsControllerHistory.Text(game.History)} | ticks {game.HistoryStartTick}..{game.Tick}\r\nBody selection {(body is null?"none":body.ColliderId.ToString())} / Terrain {(terrain is null?"none":terrain.ColliderId.ToString())}\r\n"+
+            $"{state.JointBindings.Length} Joints | {owner.SaveMagic} | pending FIFO {game.PendingCount}\r\n"+ProductionControllerJointTypesAuthoring.Summary(owner)+"\r\n"+ProductionControllerMaterialAuthoring.Summary(owner);
         return $"Controller {game.ControllerProfile} / 64Hz / Tick {game.Tick}\r\n"+
             $"Mode Legacy / {(session.Paused?"PAUSED":"RUNNING")} / {state.CoupledControllers.Length} Actors\r\n{roster}\r\n"+
             $"Selected Actor {id} / {identity(state.Mirror(id))}\r\nGround {selected.State.GroundId} / {(selected.State.GroundId==0?"air":identity(state.Mirror(selected.State.GroundId)))}\r\n"+
@@ -54,6 +59,6 @@ internal sealed partial class LabView
             $"Start sequence {game.HistoryStartSequence} | retained ticks {game.RetainedHistoryTicks}\r\n"+
             $"Body selection {(body is null?"none":identity(body))}\r\nTerrain selection {(terrain is null?"none":identity(terrain))}\r\n"+
             $"Joint {state.JointBindings.Length} | ECS full handles / {owner.SaveMagic} / pending FIFO {game.PendingCount}\r\n"+
-            (game.SupportsMaterials?ProductionControllerMaterialAuthoring.Summary(owner)+"\r\n":"")+$"Controller CID sha256 {Hash(game.ActiveControllerContract)[..24]}\r\nExecution CID sha256 {Hash(game.ActiveExecutionContract)[..24]}";
+            (game.SupportsMaterials?ProductionControllerMaterialAuthoring.Summary(owner)+"\r\n":"")+(game.SupportsJointTypes?ProductionControllerJointTypesAuthoring.Summary(owner)+"\r\n":"")+$"Controller CID sha256 {Hash(game.ActiveControllerContract)[..24]}\r\nExecution CID sha256 {Hash(game.ActiveExecutionContract)[..24]}";
     }
 }

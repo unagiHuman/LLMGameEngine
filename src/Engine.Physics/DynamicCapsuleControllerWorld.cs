@@ -91,6 +91,7 @@ public sealed partial class DynamicCapsuleControllerWorld
     private ContactBody Actor(RigidDynamicsWorld world) => world.Bodies.Single(b => b.State.Definition.Id == Settings.BodyId);
     private void ValidateProfile(RigidDynamicsWorld world)
     {
+        if(world.JointTypesProfileEnabled)throw new RigidBodyException("DYNCTL_JOINT_TYPES_PROFILE");
         var bodies = world.Bodies;
         if (!world.ContactManifoldCcdProfile) throw new RigidBodyException("DYNCTL_MANIFOLD_CCD_REQUIRED");
         if (world.Joints.Length != 0) throw new RigidBodyException("DYNCTL_JOINT_UNSUPPORTED");

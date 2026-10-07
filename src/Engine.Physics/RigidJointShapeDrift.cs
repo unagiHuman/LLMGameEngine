@@ -281,11 +281,7 @@ public sealed partial class RigidDynamicsWorld
             {
                 var d=_joints[j];var a=Read(bodies,d.BodyA);var b=Read(bodies,d.BodyB);
                 RigidJointSolver.ValidateVelocityCcd(d,a,b,states[j],duration);
-                var wa=RigidContactSolver.AngularVelocity(a);var wb=RigidContactSolver.AngularVelocity(b);
-                var va=a.State.Velocity+PhysicsVector3.Cross(wa,a.State.Orientation.Rotate(d.LocalAnchorA));
-                var vb=b.State.Velocity+PhysicsVector3.Cross(wb,b.State.Orientation.Rotate(d.LocalAnchorB));
-                long error=(va-vb).LengthRaw();
-                if(d.Kind==JointKind.Hinge)error=Math.Max(error,PhysicsVector3.Cross(wb-wa,a.State.Orientation.Rotate(d.LocalAxisA)).LengthRaw());
+                long error=RigidJointSolver.HardVelocityResidual(d,a,b);
                 if((Fix64.FromRaw(error)*Fix64.FromRaw(duration)).Raw>RigidContactWorld.SlopRaw)
                     throw new RigidBodyException("JOINT_CCD_VELOCITY_RESIDUAL",$"tick={Tick},joint={d.Id},velocityRaw={error},remainingRaw={duration}");
             }

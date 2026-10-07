@@ -22,6 +22,7 @@ public sealed record CoupledControllerStepResult(CoupledControllerActorState[] C
 public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
 {
     public const string ContractId="coupled-controller-roster-fullhandle-rigidsingle-ecs-single-dynamicsupport-vectoromega-atomic-v26";
+    public const string JointTypesContractId="coupled-controller-jointtypes-cas-fullhandle-fullsave-v28";
     public const string MaterialContractId="coupled-controller-material-fullhandle-cas-fullsave-v27";
     public const int MaximumControllers=64, MaximumMotionDurationTicks=65536;
     private const long S=Fix64.Scale;
@@ -36,6 +37,8 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
     public long Tick=>_session.Tick;
     public int PendingCount=>_session.PendingCount;
     public int PendingInputCount=>_controllers.Count(c=>c.PendingInput is not null);
+    public bool JointTypesEnabled=>_session.JointTypesEnabled;
+    public MutableRigidJointEdit[] PendingJointEdits=>_session.PendingJointEdits;
     public bool MaterialsEnabled=>_session.MaterialsEnabled;
     public MutableRigidMaterialEdit[] PendingMaterialEdits=>_session.PendingMaterialEdits;
     public int MaximumPlatformMotions=>64-_controllers.Length;
@@ -200,6 +203,8 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
     public void QueueEditBody(EcsEntityHandle handle,RigidPrimitiveDefinition expected,RigidPrimitiveDefinition replacement)=>Edit(c=>c._session.QueueEditBody(handle,expected,replacement));
     public void QueueEditMaterial(EcsEntityHandle handle,PhysicsMaterial? expected,PhysicsMaterial? replacement)=>Edit(c=>c._session.QueueEditMaterial(handle,expected,replacement));
     public void QueueCreateJoint(JointDefinition definition,EcsEntityHandle a,EcsEntityHandle b)=>Edit(c=>c._session.QueueCreateJoint(definition,a,b));
+    public void QueueEditJoint(MutableJointHandle joint,EcsEntityHandle a,EcsEntityHandle b,JointDefinition expected,JointDefinition replacement)
+        =>Edit(c=>c._session.QueueEditJoint(joint,a,b,expected,replacement));
     public void QueueDestroyJoint(MutableJointHandle handle)=>Edit(c=>c._session.QueueDestroyJoint(handle));
     public void QueueCreate(EcsEntityDefinition entity)=>Edit(c=>c._session.QueueCreate(entity));
     public void QueueAdd(EcsEntityHandle handle,EcsComponent component)=>Edit(c=>c._session.QueueAdd(handle,component));

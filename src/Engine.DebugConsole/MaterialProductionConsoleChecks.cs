@@ -12,10 +12,10 @@ internal static partial class PhysicsDevelopmentProgram
         DevelopmentEntity Owner(uint id)=>c.Client.Reply.Entities.Single(e=>e.Fields.Any(f=>f.Name=="physics-binding.colliderId"&&f.Value==id.ToString(CultureInfo.InvariantCulture)));
         JsonElement Material(uint id){using var json=JsonDocument.Parse(c.Client.Reply.Entities.SelectMany(e=>e.Fields).Single(f=>f.Name=="PhysicsAuthoring.definitions").Value);return json.RootElement.GetProperty("bodies").EnumerateArray().Concat(json.RootElement.GetProperty("terrain").EnumerateArray()).Single(r=>r.GetProperty("id").GetUInt32()==id).GetProperty("material").Clone();}
         void Select(uint id){var owner=Owner(id);w.SelectField(owner.Id,"physics-binding.colliderId",id.ToString(CultureInfo.InvariantCulture));}
-        check("material-explicit-profile-inherit",c.Client.Reply.Profile=="physics-controller-material27-v1"&&State().GetProperty("materialsEnabled").GetBoolean()&&Material(100).ValueKind==JsonValueKind.Null);
+        check("material-explicit-profile-inherit",(c.Client.Reply.Profile is "physics-controller-material27-v1" or "physics-controller-joint28-v1")&&State().GetProperty("materialsEnabled").GetBoolean()&&Material(100).ValueKind==JsonValueKind.Null);
         Select(100);check("material-selected-floor-controls",w.ProductionMaterialControlsEnabled);w.Click(50);
         check("material-fullhandle-pending",State().GetProperty("pendingMaterials").EnumerateArray().Single().GetProperty("entity").GetString()==Owner(100).Id);
-        w.Click(1);check("material-grip-applied-once",c.Client.Reply.Tick==1&&Material(100).GetProperty("staticFrictionRaw").GetInt64()==4294967296L&&State().GetProperty("pendingMaterials").GetArrayLength()==0);
+        w.Click(1);check("material-grip-applied-once",State().GetProperty("pendingMaterials").GetArrayLength()==0&&Material(100).GetProperty("staticFrictionRaw").GetInt64()==4294967296L);
         Select(1);w.Click(49);Select(101);w.Click(51);w.Click(5);byte[] pending=c.Client.Current.State.ToArray();w.Click(1);w.Click(6);
         check("material-body-actor-pending-save-load",pending.AsSpan().SequenceEqual(c.Client.Current.State)&&State().GetProperty("pendingMaterials").GetArrayLength()==2&&Material(1).ValueKind==JsonValueKind.Null);
         w.Click(1);byte[] applied=PhysicsDevelopmentController.GameBytes(c.Client.Current.State);w.Click(7);

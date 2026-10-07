@@ -12,6 +12,7 @@ public sealed partial class CoupledControllerSession
     private static readonly UTF8Encoding Utf8=new(false,true);
     private static byte[] Fingerprint=>SHA256.HashData(Utf8.GetBytes(ContractId+"|"+CoupledCapsuleControllers.ContractId+"|"+MutableRigidSession.EditableControllerContractId));
     private static byte[] MaterialFingerprint=>SHA256.HashData([..Fingerprint,..Utf8.GetBytes(MaterialContractId+"|"+MutableRigidSession.MaterialContractId+"|"+RigidDynamicsWorld.MaterialContractId)]);
+    private static byte[] JointTypesFingerprint=>SHA256.HashData([..MaterialFingerprint,..Utf8.GetBytes(JointTypesContractId+"|"+MutableRigidSession.JointTypesContractId+"|"+RigidDynamicsWorld.JointTypesContractId)]);
     private byte[] InitialLineage()
     {
         using var stream=new MemoryStream();using var w=new BinaryWriter(stream,Utf8,true);w.Write(_session.Save());
@@ -22,7 +23,7 @@ public sealed partial class CoupledControllerSession
     private byte[] EncodeSnapshot()
     {
         using var stream=new MemoryStream();using var w=new BinaryWriter(stream,Utf8,true);
-        w.Write(MaterialsEnabled?"CPLSES27"u8:"CPLSES26"u8);w.Write(MaterialsEnabled?27u:26u);w.Write(MaterialsEnabled?MaterialFingerprint:Fingerprint);w.Write(_lineage);w.Write(_controllers.Length);
+        w.Write(JointTypesEnabled?"CPLSES28"u8:MaterialsEnabled?"CPLSES27"u8:"CPLSES26"u8);w.Write(JointTypesEnabled?28u:MaterialsEnabled?27u:26u);w.Write(JointTypesEnabled?JointTypesFingerprint:MaterialsEnabled?MaterialFingerprint:Fingerprint);w.Write(_lineage);if(JointTypesEnabled)w.Write(MaterialsEnabled);w.Write(_controllers.Length);
         foreach(var a in _controllers)
         {WriteEntity(w,a.Entity);WriteHandle(w,a.Handle);WriteSettings(w,a.Settings);WriteState(w,a.State);w.Write(a.PendingInput is not null);if(a.PendingInput is {} input){WriteVector(w,input.Translation);w.Write(input.Jump);}}
         w.Write(_motions.Length);foreach(var m in _motions)
@@ -37,9 +38,9 @@ public sealed partial class CoupledControllerSession
     {
         if(bytes.Length is <500 or >MaximumSnapshotBytes)throw new EcsException("CPLCTL_SNAPSHOT_SIZE");
         if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes[..^32]),bytes[^32..]))throw new EcsException("CPLCTL_SNAPSHOT_HASH");
-        var r=new CoupledReader(bytes[..^32]);var magic=r.Bytes(8);bool materials=magic.SequenceEqual("CPLSES27"u8);
-        if(!materials&&!magic.SequenceEqual("CPLSES26"u8)||r.UInt()!=(materials?27u:26u)||!r.Bytes(32).SequenceEqual(materials?MaterialFingerprint:Fingerprint))throw new EcsException("CPLCTL_SNAPSHOT_FORMAT");
-        var lineage=r.Bytes(32).ToArray();var actors=new CoupledControllerActorState[r.Count(64)];
+        var r=new CoupledReader(bytes[..^32]);var magic=r.Bytes(8);bool jointTypes=magic.SequenceEqual("CPLSES28"u8);bool materials=magic.SequenceEqual("CPLSES27"u8);
+        if(!jointTypes&&!materials&&!magic.SequenceEqual("CPLSES26"u8)||r.UInt()!=(jointTypes?28u:materials?27u:26u)||!r.Bytes(32).SequenceEqual(jointTypes?JointTypesFingerprint:materials?MaterialFingerprint:Fingerprint))throw new EcsException("CPLCTL_SNAPSHOT_FORMAT");
+        var lineage=r.Bytes(32).ToArray();if(jointTypes)materials=r.Flag();var actors=new CoupledControllerActorState[r.Count(64)];
         for(int i=0;i<actors.Length;i++)
         {var entity=r.Entity();var handle=r.Handle();var settings=r.Settings();var state=r.State();CapsuleControllerInput? input=r.Flag()?new(r.Vector(),r.Flag()):null;actors[i]=new(entity,handle,settings,state,input);}
         var motions=new CoupledPlatformMotion[r.Count(64)];
@@ -48,6 +49,7 @@ public sealed partial class CoupledControllerSession
         var impulses=new CoupledBodyImpulse[r.Count(64)];for(int i=0;i<impulses.Length;i++)impulses[i]=new(r.Entity(),r.Handle(),r.Vector(),r.Vector());
         int length=r.Count(MutableRigidSession.MaximumSnapshotBytes);if(r.Remaining!=length)throw new EcsException("CPLCTL_SNAPSHOT_LENGTH");
         var session=MutableRigidSession.Load(r.Bytes(length));
+        if(jointTypes!=session.JointTypesEnabled)throw new EcsException("CPLCTL_JOINT_TYPES_PROFILE");
         if(materials!=session.MaterialsEnabled)throw new EcsException("CPLCTL_MATERIAL_PROFILE");
         var result=new CoupledControllerSession(session,actors,motions,targets,impulses,lineage);
         if(!result._acceptedSnapshot.AsSpan().SequenceEqual(bytes))throw new EcsException("CPLCTL_SNAPSHOT_CANONICAL");return result;
@@ -59,7 +61,7 @@ public sealed partial class CoupledControllerSession
         try
         {
             var decoded=Load(bytes);
-            if(MaterialsEnabled!=decoded.MaterialsEnabled||!_lineage.AsSpan().SequenceEqual(decoded._lineage)||!_controllers.Select(a=>(a.Entity,a.Handle,a.Settings)).SequenceEqual(decoded._controllers.Select(a=>(a.Entity,a.Handle,a.Settings))))throw new EcsException("CPLCTL_RESTORE_PROFILE");
+            if(JointTypesEnabled!=decoded.JointTypesEnabled||MaterialsEnabled!=decoded.MaterialsEnabled||!_lineage.AsSpan().SequenceEqual(decoded._lineage)||!_controllers.Select(a=>(a.Entity,a.Handle,a.Settings)).SequenceEqual(decoded._controllers.Select(a=>(a.Entity,a.Handle,a.Settings))))throw new EcsException("CPLCTL_RESTORE_PROFILE");
             var session=MutableRigidSession.Load(_session.Save());session.Restore(decoded._session.Save());
             Commit(new(session,decoded._controllers,decoded._motions,decoded._targets,decoded._impulses,_lineage));
         }
