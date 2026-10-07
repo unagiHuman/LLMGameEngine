@@ -6,10 +6,10 @@ namespace Engine.Physics.Lab;
 
 internal static partial class Program
 {
-    private static void VerifyProductionControllerLab(string build,string output,PhysicsControllerProfile profile,bool stabilized)
+    private static void VerifyProductionControllerLab(string build,string output,PhysicsControllerProfile profile,bool stabilized,ControllerReplayHistory history)
     {
-        var lab=new LabSession();lab.SelectProductionController(profile,stabilized);var owner=lab.ProductionControllerOwner;
-        Check("production-lab-explicit-profile",owner.Game.ControllerProfile==profile&&owner.Game.Stabilized==stabilized&&lab.Save().AsSpan(0,8).SequenceEqual("PHYLAB20"u8),"Explicit Game profile/mode is retained by the complete Lab envelope.");
+        var lab=new LabSession();lab.SelectProductionController(profile,stabilized,history);var owner=lab.ProductionControllerOwner;
+        Check("production-lab-explicit-profile",owner.Game.ControllerProfile==profile&&owner.Game.Stabilized==stabilized&&owner.Game.History==history&&lab.Save().AsSpan(0,8).SequenceEqual("PHYLAB21"u8),"Explicit Game profile, mode and replay history policy are retained by the complete Lab envelope.");
         bool yaw=profile==PhysicsControllerProfile.Yaw17;
         if(yaw)owner.Yaw(false);else owner.Walk(false);
         var pending=lab.Save();var restored=new LabSession();restored.Load(pending);
@@ -22,7 +22,7 @@ internal static partial class Program
         var active=lab.Save();File.WriteAllBytes(Path.Combine(output,"production-resume.phylab"),active);
         var consumer=new LabSession();consumer.Load(active);AdvanceProductionControllerLab(consumer,output,"production-resume-expected");
         var frame=new LabView(build,"production-lab").Initial(lab);frame.Scene.Validate();
-        Check("production-lab-frame",frame.Binding.Tick==lab.Tick&&frame.Binding.CanonicalState.StartsWith("PHYLAB20/",StringComparison.Ordinal)&&frame.Scene.Instances.Length>=lab.World.Bodies.Length,"Fixed UUID mirrors and the owner Tick reach the shared public presentation.");
+        Check("production-lab-frame",frame.Binding.Tick==lab.Tick&&frame.Binding.CanonicalState.StartsWith("PHYLAB21/",StringComparison.Ordinal)&&frame.Scene.Instances.Length>=lab.World.Bodies.Length,"Fixed UUID mirrors and the owner Tick reach the shared public presentation.");
         var hold=lab.Save();var malformed=hold.ToArray();malformed[^1]^=1;bool rejected=false;
         try{lab.Load(malformed);}catch(InvalidDataException){rejected=true;}
         Check("production-lab-failed-load-retains-owner",rejected&&hold.AsSpan().SequenceEqual(lab.Save()),"Malformed complete envelope retains mode, pending input and authority.");
@@ -32,8 +32,8 @@ internal static partial class Program
         try{LabAuthoringCapture.Apply(lab,s=>s.Step(),new(build,"production-lab"),_=>throw new InvalidDataException("fixture-capture-failure"));}
         catch(LabCaptureExchangeException e){captureRejected=!e.Uncertain;}
         Check("production-lab-capture-failure-retains-owner",captureRejected&&hold.AsSpan().SequenceEqual(lab.Save()),"Isolated pre-commit display failure holds the complete numeric owner.");
-        lab.Replay();Check("production-lab-replay",hold.AsSpan().SequenceEqual(lab.Save()),"Game tape replay reproduces the complete Lab authority.");
-        lab.Reset();Check("production-lab-reset-profile",lab.Tick==0&&lab.ProductionControllerOwner.Game.ControllerProfile==profile&&lab.ProductionControllerOwner.Game.Stabilized==stabilized,"Reset preserves the explicitly chosen profile and stabilization mode.");
+        lab.Replay();Check("production-lab-replay",hold.AsSpan().SequenceEqual(lab.Save()),"Replay from the saved checkpoint reproduces the complete Lab authority.");
+        lab.Reset();Check("production-lab-reset-profile",lab.Tick==0&&lab.ProductionControllerOwner.Game.ControllerProfile==profile&&lab.ProductionControllerOwner.Game.Stabilized==stabilized&&lab.ProductionControllerOwner.Game.History==history,"Reset preserves the explicitly chosen profile, stabilization mode and replay history policy.");
         hold=lab.Save();bool badMode=false;try{lab.SelectProductionController(PhysicsControllerProfile.Yaw17,true);}catch(DevelopmentException){badMode=true;}
         Check("production-lab-rejected-mode-retains-owner",badMode&&hold.AsSpan().SequenceEqual(lab.Save()),"Unsupported Yaw plus Stabilization19 cannot replace the previous owner.");
         var old=new LabSession(LabScenario.MutableController);Check("production-lab-old-format-retained",old.Save().AsSpan(0,8).SequenceEqual("PHYLAB15"u8),"Existing v15 remains independent and is not automatically migrated.");
@@ -53,7 +53,7 @@ internal static partial class Program
     private static void ResumeProductionControllerLab(string input,string output)
     {
         var lab=new LabSession();lab.Load(File.ReadAllBytes(input));
-        Check("production-lab-distinct-pid-load",lab.ProductionControllerEditing,"Strict PHYLAB20 selects the saved Game profile and mode before the short resume.");
+        Check("production-lab-distinct-pid-load",lab.ProductionControllerEditing,"Strict PHYLAB21 restores the saved Game profile, mode and replay history policy before the short resume.");
         AdvanceProductionControllerLab(lab,output,"production-resume-actual");
     }
 }

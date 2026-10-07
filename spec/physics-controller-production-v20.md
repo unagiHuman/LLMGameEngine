@@ -1,5 +1,7 @@
 # 新Controllerの制作接続 v20
 
+2026-10-07の長時間化で、保存・履歴・hostとCLIの最新契約を[checkpointと直近履歴 v21](physics-controller-history-v21.md)へ更新した。以下のv20保存・4096Tick・全tapeの記述は当時の契約であり、v21の説明には使用しない。数値Controllerの対応範囲・既存制作接続の履歴として保持する。
+
 D16のDynamic Capsule、J18のJoint付きCapsule、Yaw17の回転床carryを、公開C#のGame・可視Lab・SDK9／Consoleへ接続する。Windows x64の初回範囲。数値ownerと既存の保存形式・CID・許容値・固定検証器は変更しない。
 
 ## 公開Gameと作者Scene

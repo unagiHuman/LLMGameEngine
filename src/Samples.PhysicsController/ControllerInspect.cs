@@ -22,6 +22,9 @@ public sealed partial class PhysicsControllerGame
         writer.WriteString("controllerContract",ActiveControllerContract); writer.WriteString("executionContract",ActiveExecutionContract);
         writer.WriteString("identityKind","fixed-presentation-mirror"); writer.WriteNumber("tick",Tick); writer.WriteNumber("actorId",ActorId); writer.WriteNumber("groundId",o.GroundId);
         writer.WriteString("groundEntity",o.Mirror(o.GroundId).Entity.ToString()); writer.WriteNumber("score",Score); writer.WriteNumber("acceptedCommands",TapeCount);
+        writer.WriteString("history",PhysicsControllerHistory.Text(History)); writer.WriteNumber("historyStartTick",HistoryStartTick);
+        writer.WriteNumber("historyStartSequence",HistoryStartSequence); writer.WriteNumber("retainedHistoryTicks",RetainedHistoryTicks);
+        writer.WriteNumber("replayWindowTicks",ReplayWindowTicks); writer.WriteNumber("acceptedCommandSequence",AcceptedCommandSequence);
         Vector(writer,"groundNormal",o.GroundNormal); Vector(writer,"displacement",o.Displacement); Vector(writer,"carry",o.Carry);
         if(o.PendingInput is {} input) { writer.WriteStartObject("pendingInput"); Vector(writer,"translation",input.Translation); writer.WriteBoolean("jump",input.Jump); writer.WriteEndObject(); } else writer.WriteNull("pendingInput");
         if(o.PendingTarget is {} target) { writer.WriteStartObject("pendingTarget"); Quaternion(writer,"orientation",target.Orientation); writer.WriteNumber("durationTicks",target.DurationTicks); writer.WriteEndObject(); } else writer.WriteNull("pendingTarget");

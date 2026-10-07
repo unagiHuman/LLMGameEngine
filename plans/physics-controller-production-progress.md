@@ -1,5 +1,7 @@
 # 新Controller・安定化モードのGame／Lab／SDK接続
 
+最新の時間・履歴方針は[checkpointと直近履歴の進捗](physics-controller-history-progress.md)／[v21契約](../spec/physics-controller-history-v21.md)を参照する。以下のPHYCGM20／PHYLAB20・4096Tick・完全tapeの記述と結果は各時点の履歴として残す。
+
 2026-10-07の「制作環境への接続」に対応した。公開契約・C#例・CLIは [v20](../spec/physics-controller-production-v20.md)。
 
 ## 2026-10-07: 試遊・通常テストのログ切替

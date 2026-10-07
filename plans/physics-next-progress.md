@@ -1,5 +1,7 @@
 # 物理側の順次作業 2026-10-07
 
+最新の制作保存は[Controller直近履歴v21](physics-controller-history-progress.md)へ進んだ。既定1秒以上のcheckpoint＋lossless入力保持で旧4096Tick上限を外し、Game／Lab／SDKの対象CPU確認とNativeAOT短い再開を終えた。下記のv20以前の全履歴・時間上限は各時点の履歴として読む。
+
 ## 2026-10-07 新Controller・安定化の制作接続
 
 [制作接続進捗](physics-controller-production-progress.md)と[公開v20契約](../spec/physics-controller-production-v20.md)を追加。Game／Lab／SDK9・ConsoleへDynamic16／Joint18／Yaw17を接続し、Dynamic／Jointの明示Stabilization19、作者Scene・pending・完全保存／再生・Reloadを維持する。旧v15／SDK8／Session codec・物理数学は不変。

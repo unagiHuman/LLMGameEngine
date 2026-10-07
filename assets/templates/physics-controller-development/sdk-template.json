@@ -4,11 +4,11 @@
   "targetFramework": "net10.0",
   "runtime": "win-x64",
   "factory": "PhysicsControllerGame",
-  "serializer": "DEVHOST1/PHYCGM20",
-  "saveMigration": "version20-strict-no-profile-or-layout-migration",
+  "serializer": "DEVHOST1/PHYCGM21",
+  "saveMigration": "version21-strict-no-profile-or-layout-migration",
   "sourceFiles": [
     "ControllerScene.cs.template", "PhysicsControllerGame.cs.template", "ControllerGameSnapshot.cs.template", "ControllerObservation.cs.template", "ControllerInspect.cs.template",
-    "PhysicsControllerPresentation.cs.template", "PhysicsControllerCapture.cs.template", "PhysicsControllerLogic.cs.template", "DevelopmentCode.cs.template", "DevelopmentProgram.cs.template", "ControllerProductionChecks.cs.template", "Program.cs.template"
+    "PhysicsControllerPresentation.cs.template", "PhysicsControllerCapture.cs.template", "PhysicsControllerLogic.cs.template", "ControllerReplayHistory.cs.template", "DevelopmentCode.cs.template", "DevelopmentProgram.cs.template", "ControllerProductionChecks.cs.template", "Program.cs.template"
   ],
   "contentFiles": [],
   "publicProjects": ["Engine.Contracts", "Engine.Core", "Engine.Physics", "Engine.Rendering", "Engine.Rendering.Vulkan", "Engine.Development"],

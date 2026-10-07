@@ -16,13 +16,15 @@ byte[] save = game.Save();
 var restored = PhysicsControllerGame.FromSave(save);
 ```
 
-渡されたowner／ObservationのPhysics／返却保存bytesは独立コピーです。Gameの外部Loadは作者の初期numeric Sceneと全accepted command tapeを再実行し、現在のnumeric全bytesとScoreを照合します。live Loadは同じprofile／mode／初期Sceneを要求します。入力・Yaw target・logic・保存の失敗は受理済みGameを保持します。
+渡されたowner／ObservationのPhysics／返却保存bytesは独立コピーです。Gameの外部Loadは完全numeric checkpointから保持区間のaccepted command tapeを再実行し、現在のnumeric全bytesとScoreを照合します。checkpoint以前の全到達履歴は再証明しません。live Loadは同じprofile／mode／初期Scene／保持policyを要求します。入力・Yaw target・logic・保存の失敗は受理済みGameを保持します。
 
-Runnerは `--development-runner --output <new> --game-profile dynamic16|joint18|yaw17 --stabilized true|false --shaders <directory>` で起動します。GPUを使わない操作には `--cpu` を指定します。`--snapshot <DEVHOST1>` と `--restore-mode exact|code-change` で選択profile／modeを保った再起動を行います。CoreCLRは `PhysicsControllerLogic.cs` の実Method Reload、NativeAOTは実publish後の新Runnerへ完全保存を復元します。
+Runnerは `--development-runner --output <new> --game-profile dynamic16|joint18|yaw17 --stabilized true|false [--history 1s|5s|10s|full] --shaders <directory>` で起動します。GPUを使わない操作には `--cpu` を指定します。`--snapshot <DEVHOST1>` と `--restore-mode exact|code-change` で選択profile／modeを保った再起動を行います。CoreCLRは `PhysicsControllerLogic.cs` の実Method Reload、NativeAOTは実publish後の新Runnerへ完全保存を復元します。
 
 ログは `--log-level play|test|detailed` で起動時に選びます。既定の `test` は短い操作・結果・状態hashを最大256KiB×2fileに保存し、`play` は操作ログを省き、`detailed` は各操作の完全な状態・画像packetを保存します。どのレベルも最新の完全保存とGameの再生履歴を維持します。公開Consoleは `physics console --profile joint18 --stabilized true --log-level play --output <new>`、SDK9は `project open --path <project> --log-level play` で選択でき、同じConsoleからのRestart／Buildでも選択を保持します。旧SDKのConsoleにこの指定を渡すと具体的に拒否します。
 
-操作は `right`／`left`／`forward`／`back`／`stop`、rawの `input`、`clear-input`、`step`、`yaw-left`／`yaw-right`、rawの `yaw-target`、`clear-target`、`reset` です。歩行はDynamic16／Joint18だけ、Yaw targetはYaw17だけです。resetは作者の初期Scene・選択profile・modeへ戻します。
+履歴はログとは独立した `--history 1s|5s|10s|full` で選びます。既定1sは64Hzで直近64～127Tickを完全入力とcheckpointで保持し、4096Tickの旧上限を外します。5s／10sは長い再現区間、fullはReset以後の全入力を8192command／16MiB以内で保持します。新保存はPHYCGM21で旧20を自動移行しません。snapshot起動でhistory省略時は保存policyを採用し、明示値の不一致は拒否します。詳細はエンジンの `spec/physics-controller-history-v21.md` を参照します。
+
+操作は `right`／`left`／`forward`／`back`／`stop`、rawの `input`、`clear-input`、`step`、`yaw-left`／`yaw-right`、rawの `yaw-target`、`clear-target`、`reset` です。歩行はDynamic16／Joint18だけ、Yaw targetはYaw17だけです。resetは作者の初期Scene・選択profile・modeへ戻り、保持policyを維持して履歴を区切ります。
 
 Inspectはprofile／mode／active CID／raw pose／Ground／pending input・target／Yaw plan／Joint診断を表示します。UUIDとindex:generationは固定numeric topologyの表示mirrorであり、可変ECSの寿命や構造編集権限を表しません。Yaw17のQueryWorldはTick0の観測用Worldで、時間はGameの外側Tickを使います。GPU float値はSimulationへ戻しません。
 

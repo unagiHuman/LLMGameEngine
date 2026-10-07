@@ -4,21 +4,26 @@ using Engine.Physics;
 
 namespace Samples.PhysicsController;
 
-/// <summary>Owns one public numeric Controller and a complete accepted command tape. Fixed UUID mirrors describe presentation identity; they are not mutable ECS lifetimes.</summary>
-public sealed partial class PhysicsControllerGame : IDevelopmentGameFork
+/// <summary>Owns one numeric Controller and a checkpoint with a lossless retained suffix. Fixed UUID mirrors are presentation identities.</summary>
+public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevelopmentGameBoundedHistory
 {
-    public const string ContractId = "controller-production-ownednumeric-fixeduuid-primarytape-score-fullsave-v20";
-    public const int MaximumTicks = 4096, MaximumCommands = 8192, MaximumSaveBytes = DevelopmentFormat.MaximumGameBytes;
+    public const string ContractId = "controller-production-ownednumeric-fixeduuid-checkpoint-retainedsuffix-score-v21";
+    public const long MaximumTicks = long.MaxValue - 1;
+    public const int MaximumCommands = 8192, MaximumSaveBytes = DevelopmentFormat.MaximumGameBytes;
     private DynamicCapsuleControllerWorld? dynamicOwner;
     private JointCapsuleControllerWorld? jointOwner;
     private YawBoxCarryWorld? yawOwner;
     private readonly byte[] initial;
     private List<Applied> tape = [];
+    private Checkpoint checkpoint = null!, latestCheckpoint = null!;
+    private long acceptedSequence;
     private long score;
     private bool busy;
     private byte[]? saved;
     private sealed record Applied(long Sequence, long TickBefore, DevelopmentCommand Command, long LogicBefore, long LogicAfter);
-    public PhysicsControllerGame(PhysicsControllerProfile profile = PhysicsControllerProfile.Dynamic16, bool stabilized = false)
+    private sealed record Checkpoint(long Tick, long Score, long Sequence, byte[] Numeric);
+    public PhysicsControllerGame(PhysicsControllerProfile profile = PhysicsControllerProfile.Dynamic16, bool stabilized = false,
+        ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
     {
         if(profile == PhysicsControllerProfile.Yaw17 && stabilized) throw new DevelopmentException("CONTROLLER_GAME_YAW_STABILIZATION_UNSUPPORTED");
         switch(profile)
@@ -28,22 +33,30 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork
             case PhysicsControllerProfile.Yaw17: yawOwner = ControllerScene.Yaw(); break;
             default: throw new DevelopmentException("CONTROLLER_GAME_PROFILE");
         }
-        ControllerProfile = profile; initial = NumericSave(); Validate();
+        ControllerProfile = profile; History = history; initial = NumericSave(); InitializeHistory(); Validate();
     }
-    public PhysicsControllerGame(DynamicCapsuleControllerWorld owner)
-    { ArgumentNullException.ThrowIfNull(owner); dynamicOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Dynamic16; initial = NumericSave(); Validate(); }
-    public PhysicsControllerGame(JointCapsuleControllerWorld owner)
-    { ArgumentNullException.ThrowIfNull(owner); jointOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Joint18; initial = NumericSave(); Validate(); }
-    public PhysicsControllerGame(YawBoxCarryWorld owner)
-    { ArgumentNullException.ThrowIfNull(owner); yawOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Yaw17; initial = NumericSave(); Validate(); }
-    private PhysicsControllerGame(PhysicsControllerProfile profile, byte[] initialBytes)
-    { ControllerProfile=profile; initial=initialBytes; }
+    public PhysicsControllerGame(DynamicCapsuleControllerWorld owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
+    { ArgumentNullException.ThrowIfNull(owner); dynamicOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Dynamic16; History = history; initial = NumericSave(); InitializeHistory(); Validate(); }
+    public PhysicsControllerGame(JointCapsuleControllerWorld owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
+    { ArgumentNullException.ThrowIfNull(owner); jointOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Joint18; History = history; initial = NumericSave(); InitializeHistory(); Validate(); }
+    public PhysicsControllerGame(YawBoxCarryWorld owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
+    { ArgumentNullException.ThrowIfNull(owner); yawOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Yaw17; History = history; initial = NumericSave(); InitializeHistory(); Validate(); }
+    private PhysicsControllerGame(PhysicsControllerProfile profile, byte[] initialBytes, ControllerReplayHistory history)
+    { ControllerProfile=profile; initial=initialBytes; History=history; }
     public PhysicsControllerProfile ControllerProfile { get; }
+    public ControllerReplayHistory History { get; }
+    public int ReplayWindowTicks => PhysicsControllerHistory.WindowTicks(History);
+    public long HistoryStartTick => checkpoint.Tick;
+    public long HistoryStartSequence => checkpoint.Sequence;
+    public long RetainedHistoryTicks => Tick - checkpoint.Tick;
+    public long AcceptedCommandSequence => acceptedSequence;
+    public bool UsesBoundedHistory => History != ControllerReplayHistory.Full;
+    public long HistoryCheckpointSequence => checkpoint.Sequence;
     public bool Stabilized => dynamicOwner?.StabilizationV19Enabled ?? jointOwner?.StabilizationV19Enabled ?? false;
     public string Profile => ControllerProfile switch { PhysicsControllerProfile.Dynamic16 => "physics-controller-dynamic16-v1", PhysicsControllerProfile.Joint18 => "physics-controller-joint18-v1", _ => "physics-controller-yaw17-v1" };
     public string ActiveControllerContract => dynamicOwner?.ActiveContractId ?? jointOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
     public string ActiveExecutionContract => jointOwner?.ActiveExecutionContractId ?? dynamicOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
-    public string Contract => ContractId + "|" + ActiveControllerContract + "|" + ActiveExecutionContract;
+    public string Contract => ContractId + "|history=" + PhysicsControllerHistory.Text(History) + "|" + ActiveControllerContract + "|" + ActiveExecutionContract;
     public int TickHz => 64;
     public long Tick => dynamicOwner?.Tick ?? jointOwner?.Tick ?? yawOwner!.Tick;
     public long Score => score;
@@ -57,15 +70,17 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork
     private byte[] NumericSave() => dynamicOwner?.Save() ?? jointOwner?.Save() ?? yawOwner!.Save();
     public IDevelopmentGame Fork()
     {
-        var copy = new PhysicsControllerGame(ControllerProfile, initial);
+        var copy = new PhysicsControllerGame(ControllerProfile, initial, History);
         copy.dynamicOwner = dynamicOwner?.Fork(); copy.jointOwner = jointOwner?.Fork(); copy.yawOwner = yawOwner?.Fork();
-        copy.score = score; copy.tape = tape.Select(x => x with { Command = Clone(x.Command) }).ToList(); copy.saved = saved; return copy;
+        copy.score = score; copy.tape = tape.Select(x => x with { Command = Clone(x.Command) }).ToList(); copy.saved = saved;
+        copy.checkpoint = checkpoint; copy.latestCheckpoint = latestCheckpoint; copy.acceptedSequence = acceptedSequence; return copy;
     }
-    private static PhysicsControllerGame FromNumeric(PhysicsControllerProfile profile, ReadOnlySpan<byte> bytes) => profile switch
+    private static PhysicsControllerGame FromNumeric(PhysicsControllerProfile profile, ReadOnlySpan<byte> bytes,
+        ControllerReplayHistory history = ControllerReplayHistory.Recent1Second) => profile switch
     {
-        PhysicsControllerProfile.Dynamic16 => new(DynamicCapsuleControllerWorld.Load(bytes)),
-        PhysicsControllerProfile.Joint18 => new(JointCapsuleControllerWorld.Load(bytes)),
-        PhysicsControllerProfile.Yaw17 => new(YawBoxCarryWorld.Load(bytes)),
+        PhysicsControllerProfile.Dynamic16 => new(DynamicCapsuleControllerWorld.Load(bytes),history),
+        PhysicsControllerProfile.Joint18 => new(JointCapsuleControllerWorld.Load(bytes),history),
+        PhysicsControllerProfile.Yaw17 => new(YawBoxCarryWorld.Load(bytes),history),
         _ => throw new DevelopmentException("CONTROLLER_GAME_PROFILE")
     };
     public static DevelopmentCommand InputCommand(CapsuleControllerInput input) => new("input", [Text(input.Translation.XRaw), Text(input.Translation.YRaw), Text(input.Translation.ZRaw), input.Jump ? "true" : "false"]);
@@ -74,15 +89,18 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork
     {
         if(busy) throw new DevelopmentException("CONTROLLER_GAME_REENTRANT");
         ArgumentNullException.ThrowIfNull(logic); DevelopmentFormat.ValidateCommand(command);
-        if(tape.Count >= MaximumCommands) throw new DevelopmentException("CONTROLLER_GAME_COMMAND_LIMIT");
+        if(tape.Count >= MaximumCommands && command.Action != "reset") throw new DevelopmentException("CONTROLLER_GAME_COMMAND_LIMIT");
         busy = true;
         try
         {
             var candidate = (PhysicsControllerGame)Fork(); long beforeTick = candidate.Tick;
             var primary = candidate.Expand(Clone(command)); var result = candidate.Apply(primary, logic);
-            candidate.tape.Add(new(candidate.tape.Count + 1L, beforeTick, Clone(primary), result.Before, result.After));
+            candidate.acceptedSequence = checked(candidate.acceptedSequence + 1);
+            candidate.tape.Add(new(candidate.acceptedSequence, beforeTick, Clone(primary), result.Before, result.After));
+            candidate.UpdateHistory(primary.Action == "reset");
             _ = candidate.Save(); dynamicOwner = candidate.dynamicOwner; jointOwner = candidate.jointOwner; yawOwner = candidate.yawOwner;
             score = candidate.score; tape = candidate.tape; saved = candidate.saved;
+            checkpoint = candidate.checkpoint; latestCheckpoint = candidate.latestCheckpoint; acceptedSequence = candidate.acceptedSequence;
         }
         finally { busy = false; }
     }
@@ -110,7 +128,7 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork
         {
             case "step":
                 Count(args,0); if(Tick >= MaximumTicks) throw new DevelopmentException("CONTROLLER_GAME_TICK_LIMIT");
-                before = score; after = logic(before,1); if(after is < 0 or > 100000) throw new DevelopmentException("CONTROLLER_GAME_SCORE_LIMIT");
+                before = score; after = logic(before,1); if(after < 0) throw new DevelopmentException("CONTROLLER_GAME_SCORE_LIMIT");
                 if(dynamicOwner is {} d) _ = d.Step(); else if(jointOwner is {} j) _ = j.Step(); else _ = yawOwner!.Step(); score = after; break;
             case "input":
                 Count(args,4); if(yawOwner is not null) throw new DevelopmentException("CONTROLLER_GAME_YAW_WALK_UNSUPPORTED");
@@ -125,15 +143,51 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork
             case "clear-target":
                 Count(args,0); if(yawOwner is null) throw new DevelopmentException("CONTROLLER_GAME_YAW_PROFILE_REQUIRED"); yawOwner.ClearTarget(); break;
             case "reset":
-                Count(args,0); var reset = FromNumeric(ControllerProfile,initial); dynamicOwner=reset.dynamicOwner; jointOwner=reset.jointOwner; yawOwner=reset.yawOwner; score=0; break;
+                Count(args,0); var reset = FromNumeric(ControllerProfile,initial,History); dynamicOwner=reset.dynamicOwner; jointOwner=reset.jointOwner; yawOwner=reset.yawOwner; score=0; break;
             default: throw new DevelopmentException("CONTROLLER_GAME_COMMAND");
         }
-        Validate(); return(before,after);
+        ValidateNumeric(); return(before,after);
+    }
+    private void InitializeHistory()
+    { _ = ReplayWindowTicks; checkpoint = latestCheckpoint = new(Tick,score,acceptedSequence,NumericSave()); }
+    private void UpdateHistory(bool reset)
+    {
+        if(reset) { tape.Clear(); checkpoint = latestCheckpoint = new(Tick,score,acceptedSequence,NumericSave()); return; }
+        int interval = ReplayWindowTicks;
+        if(interval == 0 || Tick - latestCheckpoint.Tick < interval) return;
+        checkpoint = latestCheckpoint;
+        latestCheckpoint = new(Tick,score,acceptedSequence,NumericSave());
+        tape.RemoveAll(item => item.Sequence <= checkpoint.Sequence);
+    }
+    private void RestoreNumeric(ReadOnlySpan<byte> bytes)
+    {
+        if(dynamicOwner is {} d) d.Restore(bytes);
+        else if(jointOwner is {} j) j.Restore(bytes);
+        else yawOwner!.Restore(bytes);
+    }
+    private void ValidateNumeric()
+    {
+        if(Tick is < 0 or > MaximumTicks || score < 0) throw new DevelopmentException("CONTROLLER_GAME_LIMIT");
+        if((dynamicOwner is not null ? 1 : 0)+(jointOwner is not null ? 1 : 0)+(yawOwner is not null ? 1 : 0)!=1) throw new DevelopmentException("CONTROLLER_GAME_OWNER");
     }
     private void Validate()
     {
-        if(Tick is < 0 or > MaximumTicks || tape.Count > MaximumCommands || score is < 0 or > 100000) throw new DevelopmentException("CONTROLLER_GAME_LIMIT");
-        if((dynamicOwner is not null ? 1 : 0)+(jointOwner is not null ? 1 : 0)+(yawOwner is not null ? 1 : 0)!=1) throw new DevelopmentException("CONTROLLER_GAME_OWNER");
+        ValidateNumeric(); int interval = ReplayWindowTicks;
+        if(tape.Count > MaximumCommands || acceptedSequence < 0 || checkpoint.Score < 0 || latestCheckpoint.Score < 0
+            || checkpoint.Sequence < 0 || checkpoint.Sequence > latestCheckpoint.Sequence || latestCheckpoint.Sequence > acceptedSequence
+            || checkpoint.Tick < 0 || checkpoint.Tick > latestCheckpoint.Tick || latestCheckpoint.Tick > Tick
+            || acceptedSequence - checkpoint.Sequence != tape.Count)
+            throw new DevelopmentException("CONTROLLER_GAME_HISTORY_STATE");
+        if(interval == 0)
+        {
+            if(checkpoint != latestCheckpoint) throw new DevelopmentException("CONTROLLER_GAME_HISTORY_STATE");
+        }
+        else
+        {
+            long gap = latestCheckpoint.Tick - checkpoint.Tick;
+            if(gap != 0 && gap != interval || Tick - latestCheckpoint.Tick >= interval || Tick - checkpoint.Tick >= 2L * interval)
+                throw new DevelopmentException("CONTROLLER_GAME_HISTORY_WINDOW");
+        }
     }
     private static DevelopmentCommand Clone(DevelopmentCommand value) => new(value.Action,value.Arguments.ToArray());
     private static void Count(string[] args,int count) { if(args.Length != count) throw new DevelopmentException("CONTROLLER_GAME_ARGUMENTS"); }

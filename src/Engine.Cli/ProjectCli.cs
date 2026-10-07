@@ -28,7 +28,7 @@ internal static class ProjectCli
             if (args.Length == 0 || args.Length == 1 && args[0] == "--help" || args.Length == 2 && args[1] == "--help")
                 return Reply(new("engine.project.help", true, "supported", Help: [
                     "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment|PhysicsControllerDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
-                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv1>] [--gpu-game-view] [--console] [--save <complete-save>] [--controller-profile dynamic16|joint18|yaw17] [--stabilized true|false] [--log-level play|test|detailed (SDK9/production)]",
+                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv1>] [--gpu-game-view] [--console] [--save <complete-save>] [--controller-profile dynamic16|joint18|yaw17] [--stabilized true|false] [--log-level play|test|detailed (SDK9/production)] [--history 1s|5s|10s|full (PHYCGM21)]",
                     "project impact --root <directory> --index <index-directory> --id <symbol-id> [--pageSize <1..128>] [--cursor <cursor>]"
                 ]));
             args=args.SelectMany(a=>a is "--gpu-game-view" or "--console"?new[]{a,"true"}:new[]{a}).ToArray();
@@ -36,7 +36,7 @@ internal static class ProjectCli
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 1; i < args.Length; i += 2)
                 if (!options.TryAdd(args[i], args[i + 1])) return Usage(command, "Duplicate option: " + args[i]);
-            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--gpu-game-view", "--save","--console","--controller-profile","--stabilized","--log-level"];
+            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--gpu-game-view", "--save","--console","--controller-profile","--stabilized","--log-level","--history"];
             if (command is not ("create" or "open") || options.Keys.Except(allowed).Any() || !options.ContainsKey("--path") || command == "create" && !options.ContainsKey("--name"))
                 return Usage(command, "Unknown command or incorrect option set. See project --help.");
             if (options.Values.Any(string.IsNullOrWhiteSpace)) return Usage(command, "Option values must not be empty.");
@@ -115,9 +115,10 @@ internal static class ProjectCli
         bool controllerSample=selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         if(sdk?.SchemaVersion is 4 or 5 or 6 or 7 or 8 or 9||mutableSample||controllerSample||productionSample||options.ContainsKey("--console")&&selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj"),StringComparison.OrdinalIgnoreCase)==true)
             return OpenPhysicsDevelopment(options,descriptor,sdk,root,directory,selectedProject,runtime);
-        if(options.ContainsKey("--console"))throw new ArgumentException("--console requires a physics development sample or SDK v4 through v8.");
+        if(options.ContainsKey("--console"))throw new ArgumentException("--console requires a physics development sample or SDK v4 through v9.");
         if(options.ContainsKey("--controller-profile")||options.ContainsKey("--stabilized"))throw new ArgumentException("Controller options require SDK9 or Samples.PhysicsController.");
         if(options.ContainsKey("--log-level"))throw new ArgumentException("--log-level requires SDK9 or Samples.PhysicsController.");
+        if(options.ContainsKey("--history"))throw new ArgumentException("--history requires PHYCGM21 SDK9 or Samples.PhysicsController.");
         if(sdk?.SchemaVersion==3||selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj"),StringComparison.OrdinalIgnoreCase)==true)
             return OpenPhysics(options,descriptor,sdk,root,directory,selectedProject,runtime);
         if(options.ContainsKey("--save"))throw new ArgumentException("--save is supported by PhysicsWalk only.");
@@ -182,6 +183,8 @@ internal static class ProjectCli
         string selectedController=options.GetValueOrDefault("--controller-profile")??"dynamic16",selectedMode=options.GetValueOrDefault("--stabilized")??"false";
         if(production&&(selectedController is not("dynamic16" or "joint18" or "yaw17")||selectedMode is not("true" or "false")||selectedController=="yaw17"&&selectedMode=="true")||!production&&(options.ContainsKey("--controller-profile")||options.ContainsKey("--stabilized")))throw new ArgumentException("Use Dynamic16/Joint18 for stabilization; Controller options require SDK9.");
         if(!production&&options.ContainsKey("--log-level"))throw new ArgumentException("--log-level requires SDK9 or Samples.PhysicsController.");
+        string? history=options.GetValueOrDefault("--history");
+        if(history is not null&&(!production||history is not("1s" or "5s" or "10s" or "full")||sdk?.Serializer=="DEVHOST1/PHYCGM20"))throw new ArgumentException("--history requires PHYCGM21 SDK9 or Samples.PhysicsController and exact 1s|5s|10s|full.");
         string selectedLogLevel=options.GetValueOrDefault("--log-level")??"test";
         if(production&&selectedLogLevel is not("play" or "test" or "detailed"))throw new ArgumentException("DEVELOPMENT_LOG_LEVEL");
         bool controller=sdk?.SchemaVersion==8||project?.Equals(Path.Combine(root,"src/Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
@@ -193,11 +196,12 @@ internal static class ProjectCli
                 (6, "physics-mutable-v2", "DEVHOST1/MUTGAME2/RIGSES13") or
                 (7, "physics-mutable-v3", "DEVHOST1/MUTGAME3/RIGSES14") or
                 (8, "physics-mutable-controller-v1", "DEVHOST1/MUTCGM01") or
-                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM20");
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM20") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21");
             if(!validVersion||Path.GetFileName(sdk.GameName)!=sdk.GameName||!Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk.EngineRoot)).Equals(root,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Invalid physics development SDK.");
             if(sdk.SchemaVersion==7&&(sdk.SaveMigration!="version3-strict-legacy-v1-v2-no-layout-migration"||sdk.Factory!="Generated."+sdk.GameName+".PhysicsMutableGame"))throw new ArgumentException("Invalid SDK7 authoring factory contract.");
             if(sdk.SchemaVersion==8&&(sdk.SaveMigration!="version1-strict-no-layout-migration"||sdk.Factory!="Generated."+sdk.GameName+".PhysicsMutableControllerGame"))throw new ArgumentException("Invalid SDK8 controller factory contract.");
-            if(sdk.SchemaVersion==9&&(sdk.SaveMigration!="version20-strict-no-profile-or-layout-migration"||sdk.Factory!="Generated."+sdk.GameName+".PhysicsControllerGame"))throw new ArgumentException("Invalid SDK9 controller factory contract.");
+            if(sdk.SchemaVersion==9&&((sdk.Serializer,sdk.SaveMigration) is not(("DEVHOST1/PHYCGM20","version20-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21","version21-strict-no-profile-or-layout-migration"))||sdk.Factory!="Generated."+sdk.GameName+".PhysicsControllerGame"))throw new ArgumentException("Invalid SDK9 controller factory contract.");
             string expected=Path.Combine(directory,sdk.GameName+".csproj");if(project is not null&&!project.Equals(expected,StringComparison.OrdinalIgnoreCase)||descriptor is not null&&(descriptor.Name!=sdk.GameName||descriptor.TemplateId!=sdk.TemplateId))throw new ArgumentException("Physics development project identity.");project=expected;
         }
         if(project is null||!File.Exists(project))throw new IOException("Physics development project missing.");runtime??=descriptor?.DefaultRuntime??"CoreCLR";
@@ -206,6 +210,7 @@ internal static class ProjectCli
         foreach(string a in new[]{"-NoProfile","-File",Path.Combine(root,"eng/launch-physics-console.ps1"),"-Runtime",runtime,"-ProjectPath",project,"-OutputDirectory",session,"-LaunchReceipt",receipt})start.ArgumentList.Add(a);
         start.ArgumentList.Add("-Profile");start.ArgumentList.Add(production?selectedController:controller?"controller":mutable?"mutable":"walk");
         if(production){start.ArgumentList.Add("-Stabilized");start.ArgumentList.Add(selectedMode);start.ArgumentList.Add("-LogLevel");start.ArgumentList.Add(selectedLogLevel);}
+        if(history is not null){start.ArgumentList.Add("-History");start.ArgumentList.Add(history);}
         if(options.TryGetValue("--save",out string? save)){string path=Path.GetFullPath(save);if(!File.Exists(path)||new FileInfo(path).Length>64*1024*1024)throw new ArgumentException("Use a bounded DEVHOST1 save.");start.ArgumentList.Add("-SavePath");start.ArgumentList.Add(path);}
         using var launcher=Process.Start(start)!;var timer=Stopwatch.StartNew();while(timer.Elapsed<TimeSpan.FromMinutes(15))
         {

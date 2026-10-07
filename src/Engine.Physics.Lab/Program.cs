@@ -31,9 +31,10 @@ internal static partial class Program
     {bool rejected=false;try{action();}catch(Exception e)when(e is InvalidDataException or RigidBodyException or OverflowException){rejected=true;}Check(name,rejected,"Malformed input rejected before Session exchange.");}
     public static int Main(string[] args)
     {
-        string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false;
+        string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false,historyOnly=false,historyOptions=false;
         DevelopmentLogLevel logLevel=DevelopmentLogLevel.Test;
         PhysicsControllerProfile controllerProfile=PhysicsControllerProfile.Dynamic16;
+        ControllerReplayHistory history=ControllerReplayHistory.Recent1Second;
         var scenario=LabScenario.Ragdoll;
         try
         {
@@ -51,8 +52,10 @@ internal static partial class Program
                 case "--production-controller-only":verify=true;productionOnly=true;scenario=LabScenario.ControllerProduction;break;
                 case "--production-controller-gpu-smoke":smokeOnly=true;gpu=true;productionGpu=true;scenario=LabScenario.ControllerProduction;break;
                 case "--production-logging-only":verify=true;loggingOnly=true;scenario=LabScenario.ControllerProduction;break;
+                case "--production-history-only":verify=true;historyOnly=true;scenario=LabScenario.ControllerProduction;break;
                 case "--resume-production-controller":resumeProduction=Value(args,ref i);break;
                 case "--log-level":loggingOptions=true;logLevel=DevelopmentLogging.Parse(Value(args,ref i));break;
+                case "--history":historyOptions=true;history=PhysicsControllerHistory.Parse(Value(args,ref i));break;
                 case "--controller-profile":controllerOptions=true;if(!Enum.TryParse(Value(args,ref i),true,out controllerProfile)||!Enum.IsDefined(controllerProfile))throw new ArgumentException("Unknown Controller profile.");break;
                 case "--stabilized":controllerOptions=true;if(!bool.TryParse(Value(args,ref i),out stabilized))throw new ArgumentException("--stabilized requires true or false.");break;
                 case "--output":output=Value(args,ref i);break;case "--shaders":shaders=Value(args,ref i);break;
@@ -62,11 +65,13 @@ internal static partial class Program
                 default:throw new ArgumentException("Unknown option: "+args[i]);
             }
             int resumes=(resumeEntity is null?0:1)+(resumeMutable is null?0:1)+(resumeController is null?0:1)+(resumeProduction is null?0:1);
-            if(scenario==LabScenario.ControllerProduction){productionOnly|=verify&&!loggingOnly;productionGpu|=gpu&&!show;}
+            if(scenario==LabScenario.ControllerProduction){productionOnly|=verify&&!loggingOnly&&!historyOnly;productionGpu|=gpu&&!show;}
             if(output is null||resumes>1||resumes>0&&(verify||show||gpu)||resumes==0&&!verify&&!show&&!smokeOnly||smokeOnly&&(verify||show)||(mutableOnly?1:0)+(authoringOnly?1:0)+(controllerOnly?1:0)+(productionOnly?1:0)>1||(mutableGpu?1:0)+(authoringGpu?1:0)+(controllerGpu?1:0)+(productionGpu?1:0)>1)throw new ArgumentException("Use one verification/show/resume mode and a new --output directory.");
             if(controllerOptions&&(scenario!=LabScenario.ControllerProduction||resumes!=0))throw new ArgumentException("Controller options require the ControllerProduction scenario; resume restores its saved profile and mode.");
+            if(historyOptions&&(scenario!=LabScenario.ControllerProduction||resumes!=0))throw new ArgumentException("--history requires ControllerProduction; resume restores its saved history policy.");
             if(loggingOptions&&scenario!=LabScenario.ControllerProduction&&resumeProduction is null)throw new ArgumentException("--log-level requires ControllerProduction.");
-            if(loggingOnly&&(scenario!=LabScenario.ControllerProduction||gpu||show||productionOnly||controllerOnly||mutableOnly||authoringOnly||resumes!=0))throw new ArgumentException("Use --production-logging-only without other modes.");
+            if(loggingOnly&&(scenario!=LabScenario.ControllerProduction||gpu||show||productionOnly||controllerOnly||mutableOnly||authoringOnly||historyOnly||resumes!=0))throw new ArgumentException("Use --production-logging-only without other modes.");
+            if(historyOnly&&(scenario!=LabScenario.ControllerProduction||gpu||show||productionOnly||controllerOnly||mutableOnly||authoringOnly||loggingOnly||resumes!=0||history!=ControllerReplayHistory.Recent1Second))throw new ArgumentException("Use --production-history-only with the default 1s history and no other modes.");
             if(stabilized&&controllerProfile==PhysicsControllerProfile.Yaw17)throw new ArgumentException("Yaw17 does not support Stabilization19.");
             output=Path.GetFullPath(output);if(Directory.Exists(output)||File.Exists(output))throw new ArgumentException("Output must be a new directory.");Directory.CreateDirectory(output);
         }
@@ -81,8 +86,9 @@ internal static partial class Program
         try
         {
             if(loggingOnly)VerifyProductionLogging(output!);
+            else if(historyOnly)VerifyProductionHistory(build,output!,controllerProfile,stabilized);
             else if(resumeProduction is not null)ResumeProductionControllerLab(resumeProduction,output!);
-            else if(productionOnly)VerifyProductionControllerLab(build,output!,controllerProfile,stabilized);
+            else if(productionOnly)VerifyProductionControllerLab(build,output!,controllerProfile,stabilized,history);
             else if(resumeController is not null)ResumeControllerLab(resumeController,output!);
             else if(controllerOnly)VerifyControllerLab(build,output!);
             else if(resumeEntity is not null)ResumeEntityLab(resumeEntity,output!);
@@ -95,7 +101,7 @@ internal static partial class Program
                 if(!OperatingSystem.IsWindows()||shaders is null)throw new ArgumentException("Visible Vulkan verification requires Windows and --shaders.");
                 shaders=Path.GetFullPath(shaders);var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
                 var lab=new LabSession(scenario,mutableGpu?PhysicsMutableProfile.Joints:PhysicsMutableProfile.Authoring);
-                if(scenario==LabScenario.ControllerProduction)lab.SelectProductionController(controllerProfile,stabilized);
+                if(scenario==LabScenario.ControllerProduction)lab.SelectProductionController(controllerProfile,stabilized,history);
                 if(logging is not null)ordinaryLab=lab;
                 using var window=new LabWindow(paths,lab,build,output!,logging);
                 if(show){window.Run();if(logging is not null)logging.SaveLatest(lab.Save());window.Dispose();observation=window.Observation();gpuStatus="closed";}
@@ -121,7 +127,7 @@ internal static partial class Program
             else
             {
             var report=new LabReport(failure is null?"passed":"failed",runtime,Environment.ProcessId,build,buildFiles,Checks.ToArray(),gpuStatus,observation,failure,
-                (loggingOnly?"Production logging output policy only; no GPU or physics fixture suite. ":"")+(productionOnly||productionGpu||resumeProduction is not null?"Explicit ControllerProduction PHYLAB20 profile only; fixed UUID mirrors are not owned ECS lifetimes. ":"")+(controllerOnly||controllerGpu||resumeController is not null?"Controller PHYLAB15 profile only. ":"")+(smokeOnly?"GPU-only smoke; CPU fixture suite and separate-PID resume are not rerun. ":"")+(authoringOnly||authoringGpu?"Authoring v14 profile only; legacy Lab fixtures are not rerun. ":mutableOnly||mutableGpu||resumeMutable is not null?"Mutable Body profile only; previous eleven Lab fixtures are not rerun. ":"")+"Windows x64 Physics Lab: fixed raw commands and complete Session Replay; Vulkan Color readback displayed by Win32/GDI. No direct GPU Present, frame-rate/G5 certification, other CPUs/Targets, fresh clone or CI acceptance.",
+                (loggingOnly?"Production logging output policy only; no GPU or physics fixture suite. ":"")+(historyOnly?"Production rolling replay integration only; no GPU or legacy physics fixture suite. ":"")+(productionOnly||productionGpu||historyOnly||resumeProduction is not null?"Explicit ControllerProduction PHYLAB21 checkpoint and saved replay retention policy; fixed UUID mirrors are not owned ECS lifetimes. ":"")+(controllerOnly||controllerGpu||resumeController is not null?"Controller PHYLAB15 profile only. ":"")+(smokeOnly?"GPU-only smoke; CPU fixture suite and separate-PID resume are not rerun. ":"")+(authoringOnly||authoringGpu?"Authoring v14 profile only; legacy Lab fixtures are not rerun. ":mutableOnly||mutableGpu||resumeMutable is not null?"Mutable Body profile only; previous eleven Lab fixtures are not rerun. ":"")+"Windows x64 Physics Lab: fixed raw commands and complete Session Replay; Vulkan Color readback displayed by Win32/GDI. No direct GPU Present, frame-rate/G5 certification, other CPUs/Targets, fresh clone or CI acceptance.",
                 logging?.Level.ToString().ToLowerInvariant()??"detailed",logging?.DiscardedEvents??0);
             File.WriteAllText(Path.Combine(output!,"report.json"),JsonSerializer.Serialize(report,LabJson.Default.LabReport)+"\n");
             File.WriteAllLines(Path.Combine(output!,"states.tsv"),States);

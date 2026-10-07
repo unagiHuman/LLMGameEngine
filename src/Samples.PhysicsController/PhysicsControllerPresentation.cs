@@ -54,7 +54,9 @@ public sealed class PhysicsControllerPresentation
         foreach(var mesh in world.Meshes)Instance(Register(Cook(mesh.Mesh)),session.GroundId==mesh.Id?2:3,Matrix4x4.CreateTranslation(V(mesh.Position)),true,Source(mesh.Id,"mesh"));
         foreach(var joint in world.Joints){var a=world.Bodies.Single(b=>b.State.Definition.Id==joint.BodyA);var b=world.Bodies.Single(b=>b.State.Definition.Id==joint.BodyB);Line(V(a.State.Position+a.State.Orientation.Rotate(joint.LocalAnchorA)),V(b.State.Position+b.State.Orientation.Rotate(joint.LocalAnchorB)),4,"controller-production/joint/"+joint.Id+"/fixed-topology");}
         string canonical=Convert.ToBase64String(game.Save()),assets=Hash(Encoding.UTF8.GetBytes(string.Join('|',meshes.Select(m=>m.Id+":"+m.AssetSha256).Concat(materials.Select(m=>m.Id+":"+m.AssetSha256)))));
-        var binding=new ForwardBinding("physics-controller-production",build,canonical,Hash(Encoding.UTF8.GetBytes(canonical)),assets,checked((int)game.Tick),1,1);
+        // The rendering ABI has a 32-bit presentation counter. Authority keeps
+        // the absolute 64-bit Tick in canonical Game bytes and host metadata.
+        var binding=new ForwardBinding("physics-controller-production",build,canonical,Hash(Encoding.UTF8.GetBytes(canonical)),assets,(int)(game.Tick % int.MaxValue),1,1);
         var ui=new UiQuad[]{new(.03f,.03f,.01f+.002f*(game.Score%100),.02f,new(.2f,.8f,.3f,1)),new(.03f,.065f,.08f,.015f,game.Stabilized?new(.1f,.8f,.2f,1):new(.25f,.3f,.4f,1)),new(.12f,.065f,.06f,.015f,session.PendingInput is null&&session.PendingTarget is null?new(.25f,.3f,.4f,1):new(1,.8f,.05f,1))};
         var frame=new ForwardFrameInput(binding,new(meshes.ToArray(),materials,instances.ToArray(),camera),"Desktop",true,true,ui);frame.Scene.Validate();return frame;
     }

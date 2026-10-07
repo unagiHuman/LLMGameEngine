@@ -21,22 +21,23 @@ internal static class DevelopmentProgram
     { "true"=>true,"false"=>false,_=>throw new DevelopmentException("CONTROLLER_GAME_MODE") };
     internal static int Run(string[] args)
     {
-        string? output=null,shaders=null,snapshot=null; bool cpu=false,stabilized=false; string mode="exact"; var profile=PhysicsControllerProfile.Dynamic16; var logLevel=DevelopmentLogLevel.Test;
+        string? output=null,shaders=null,snapshot=null; bool cpu=false,stabilized=false; string mode="exact"; var profile=PhysicsControllerProfile.Dynamic16; var logLevel=DevelopmentLogLevel.Test; ControllerReplayHistory? history=null;
         for(int i=0;i<args.Length;i++) switch(args[i])
         {
             case "--development-runner":break; case "--output":output=args[++i];break; case "--shaders":shaders=args[++i];break;
             case "--snapshot":snapshot=args[++i];break; case "--restore-mode":mode=args[++i];break; case "--cpu":cpu=true;break;
             case "--game-profile":profile=ParseProfile(args[++i]);break; case "--stabilized":stabilized=ParseMode(args[++i]);break;
             case "--log-level":logLevel=DevelopmentLogging.Parse(args[++i]);break;
+            case "--history":history=PhysicsControllerHistory.Parse(args[++i]);break;
             default:throw new ArgumentException("Unknown development option "+args[i]);
         }
-        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> --game-profile dynamic16|joint18|yaw17 [--stabilized true|false] [--log-level play|test|detailed] --shaders <directory> (or --cpu).");
+        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> --game-profile dynamic16|joint18|yaw17 [--stabilized true|false] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu).");
         output=Path.GetFullPath(output); if(Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
         PhysicsControllerCapture? capture=null; IDevelopmentCode? code=null; string? failure=null; string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
         string build=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(AppContext.BaseDirectory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
         try
         {
-            var factory=new PhysicsControllerGame(profile,stabilized);
+            var factory=new PhysicsControllerGame(profile,stabilized,history??ControllerReplayHistory.Recent1Second);
             string source=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Content","PhysicsControllerLogic.cs"),DevelopmentFormat.Utf8);
             if(DevelopmentFormat.Hash(source)!=DevelopmentCompiledIdentity.LogicSha256) throw new DevelopmentException("CONTROLLER_GAME_COMPILED_LOGIC_IDENTITY");
             byte[]? saved=snapshot is null?null:File.ReadAllBytes(snapshot);
@@ -46,6 +47,7 @@ internal static class DevelopmentProgram
                 int metadataLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(12)), gameLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(16));
                 factory=PhysicsControllerGame.FromSave(saved.AsSpan(24+metadataLength,gameLength));
                 if(factory.ControllerProfile!=profile || factory.Stabilized!=stabilized) throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_PROFILE");
+                if(history is not null&&factory.History!=history)throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_HISTORY");
             }
 #if NATIVE_AOT_PHYSICS_DEVELOPMENT
             if(saved is not null && mode=="exact" && DevelopmentOwner.SourceOf(saved)!=source) throw new DevelopmentException("CONTROLLER_GAME_NATIVE_RESTORE_CODE");

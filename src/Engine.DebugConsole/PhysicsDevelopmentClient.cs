@@ -14,7 +14,7 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
     private bool disposed;
     internal DevelopmentPacket Current{get;private set;}=null!;
     internal DevelopmentReply Reply=>DevelopmentRunner.ReadReply(Current);
-    internal PhysicsDevelopmentClient(string dotnet,string program,string output,string? shaders,string expectedRuntime,string? snapshot=null,string mode="exact",string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null)
+    internal PhysicsDevelopmentClient(string dotnet,string program,string output,string? shaders,string expectedRuntime,string? snapshot=null,string mode="exact",string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null,string? history=null)
     {
         string directory=Path.GetDirectoryName(Path.GetFullPath(program))!;
         string expectedBuild=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(directory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
@@ -26,6 +26,7 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
         if(gameProfile is not null){start.ArgumentList.Add("--game-profile");start.ArgumentList.Add(gameProfile);}
         if(stabilized is {} modeFlag){start.ArgumentList.Add("--stabilized");start.ArgumentList.Add(modeFlag?"true":"false");}
         if(logLevel is {} level){start.ArgumentList.Add("--log-level");start.ArgumentList.Add(level.ToString().ToLowerInvariant());}
+        if(history is not null){start.ArgumentList.Add("--history");start.ArgumentList.Add(history);}
         start.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"]="debug";
         Process=Process.Start(start)??throw new DevelopmentException("DEVELOPMENT_START");error=Process.StandardError.ReadToEndAsync();
         try{Current=Read(controllerProfile&&snapshot is not null);if(Reply.Sequence!=0||Reply.Status!="ready"||Reply.ProcessId!=Process.Id||Reply.Runtime!=expectedRuntime||Reply.BuildHash!=expectedBuild)throw new DevelopmentException("DEVELOPMENT_READY");}

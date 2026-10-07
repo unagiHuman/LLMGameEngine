@@ -5,7 +5,7 @@ namespace Engine.Physics.Lab;
 internal sealed record ProductionLabRunSummary(string Status,string Runtime,int ProcessId,string LogLevel,
     string ControllerProfile,bool Stabilized,long Tick,int Frames,long UiEvents,long DiscardedUiEvents,
     LabUiEvent[] Events,string? Failure,string? LatestCheckpointSha256,
-    string Scope="UI events are diagnostics, not a complete replay trace. Latest preserves the current Lab save; PHYLAB20 retains the complete authoritative Game replay tape.");
+    string Scope="UI events are diagnostics, not replay input. Latest preserves the complete current Lab owner; PHYLAB21 retains numeric checkpoints and authoritative replay input according to its saved history policy.");
 
 /// <summary>Ordinary production Lab diagnostics; explicit saves and verification evidence are separate.</summary>
 internal sealed class ProductionLabLogging
@@ -29,7 +29,7 @@ internal sealed class ProductionLabLogging
         if(Level==DevelopmentLogLevel.Play)return;
         if(Level==DevelopmentLogLevel.Test)
         {
-            // Diagnostics have a bounded tail; this does not truncate the Game replay tape.
+            // Diagnostic retention is independent of the Game checkpoint and replay window.
             if(Events.Count==MaximumTestEvents)Events.RemoveAt(0);
             entry=entry with{Failure=Limit(entry.Failure)};
         }

@@ -32,7 +32,8 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
     private void RefreshProductionController()
     {
         var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);
-        NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · fixed presentation UUIDs · Tick {state.GetProperty("tick").GetInt64()}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
+        string retention=state.TryGetProperty("history",out var history)?$" · History {history.GetString()} · replay Tick {state.GetProperty("historyStartTick").GetInt64()}..{state.GetProperty("tick").GetInt64()}":"";
+        NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · fixed presentation UUIDs · Tick {state.GetProperty("tick").GetInt64()}{retention}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
     }
     internal string ProductionControllerText=>ReadText(productionStatus);
 }

@@ -3,14 +3,19 @@
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskArguments=@($args)
-if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17] [--stabilized true|false] [--log-level play|test|detailed (ControllerProduction; default test)]';exit 0}
+if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17] [--stabilized true|false] [--history 1s|5s|10s|full (ControllerProduction; default 1s)] [--log-level play|test|detailed (ControllerProduction; default test)]';exit 0}
 $taskValid=$taskArguments.Count-ge2-and'--output'-cin$taskArguments
-for($taskIndex=0;$taskIndex-lt$taskArguments.Count;$taskIndex+=2){if($taskArguments[$taskIndex]-cnotin@('--output','--scenario','--controller-profile','--stabilized','--log-level')-or$taskIndex+1-ge$taskArguments.Count){$taskValid=$false;break}}
-if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17] [--stabilized true|false] [--log-level play|test|detailed]'}
+for($taskIndex=0;$taskIndex-lt$taskArguments.Count;$taskIndex+=2){if($taskArguments[$taskIndex]-cnotin@('--output','--scenario','--controller-profile','--stabilized','--log-level','--history')-or$taskIndex+1-ge$taskArguments.Count){$taskValid=$false;break}}
+if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17] [--stabilized true|false] [--history 1s|5s|10s|full] [--log-level play|test|detailed]'}
 $taskLogIndex=[Array]::IndexOf($taskArguments,'--log-level')
 if($taskLogIndex-ge0){
  $taskScenarioIndex=[Array]::IndexOf($taskArguments,'--scenario')
  if($taskArguments[$taskLogIndex+1]-cnotin@('play','test','detailed')-or$taskScenarioIndex-lt0-or$taskArguments[$taskScenarioIndex+1]-ine'ControllerProduction'){throw '--log-level requires ControllerProduction and exact play|test|detailed.'}
+}
+$taskHistoryIndex=[Array]::IndexOf($taskArguments,'--history')
+if($taskHistoryIndex-ge0){
+ $taskScenarioIndex=[Array]::IndexOf($taskArguments,'--scenario')
+ if($taskArguments[$taskHistoryIndex+1]-cnotin@('1s','5s','10s','full')-or$taskScenarioIndex-lt0-or$taskArguments[$taskScenarioIndex+1]-ine'ControllerProduction'){throw '--history requires ControllerProduction and exact 1s|5s|10s|full.'}
 }
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'

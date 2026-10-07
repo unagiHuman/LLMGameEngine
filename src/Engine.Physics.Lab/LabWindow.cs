@@ -95,7 +95,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
         {
             if(captureUncertain&&id!=SaveId)throw new InvalidOperationException("LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED");
             if(authoringCapture is not null||session.VariableAssets||id==NextId&&session.Scenario is LabScenario.EntitySession or LabScenario.MutableBodies
-                ||id==LoadId&&(ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB14"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB15"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB20"u8)))
+                ||id==LoadId&&(ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB14"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB15"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB21"u8)))
             {
                 if(id==SaveId)WriteSave();else CaptureAction(s=>ApplyAuthoringAction(s,id));
                 if(id is PauseId or StepId or ResetId or LoadId or ReplayId or NextId)scheduled=clock.Elapsed.TotalSeconds;
