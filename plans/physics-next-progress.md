@@ -1,5 +1,13 @@
 # 物理側の順次作業 2026-10-07
 
+## 2026-10-07 新Controller・安定化の制作接続
+
+[制作接続進捗](physics-controller-production-progress.md)と[公開v20契約](../spec/physics-controller-production-v20.md)を追加。Game／Lab／SDK9・ConsoleへDynamic16／Joint18／Yaw17を接続し、Dynamic／Jointの明示Stabilization19、作者Scene・pending・完全保存／再生・Reloadを維持する。旧v15／SDK8／Session codec・物理数学は不変。
+
+短い5profile Game188確認、Native別PID8Tick、SDK9、Lab2形態・別PID16Tickと実GPU、Console3経路・公開CLIを確認した。12成功receipt、完全bytes比較3件／7,942bytes、正常GPU11 ownerで1,143／1,143・live0／allocation0。[原本](../artifacts/cp20-summary/acceptance.json)。準備失敗と重複確認は成功数へ含めず、全旧G5やclean cloneを反復しない。生成物5,236file／1,163,556,565bytesを整理し、必須記録45file／273,796bytesと小さい集約receiptだけを保持した。
+
+今回の制作接続は完了。live可変ECSのv19 Session／CRUD、Yawと歩行の合成、64Hz性能・一般品質、他Target、SDK9 Native独立受入・全Alphaは別。以下は各保存点の履歴として読む。
+
 ## 2026-10-07 Stepの重複準備・CCD係数計算の削減
 
 受理済みWorldのID順・index map・Planeを接触生成へ直接渡し、接触を再生成するたびのWorld構築・sort・配列コピーを減らした。BodyのCanonicalize→Validateと、現在poseからの全contacts生成・順序・count拒否は維持する。Topology不一致は元constructorへ戻り、Body／Plane／Mesh編集・Loadは従来の新World検査を通る。新しい永続cacheは作らない。

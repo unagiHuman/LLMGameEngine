@@ -1,0 +1,72 @@
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Development;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Samples.PhysicsController;
+
+internal sealed record DevelopmentExit(string Status,int ProcessId,string Runtime,string BuildHash,string? Failure,
+    ForwardNativeResources? Resources,PhysicsControllerCaptureObservation[]? Captures);
+[JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true)]
+[JsonSerializable(typeof(DevelopmentExit))]
+internal partial class DevelopmentReportJson:JsonSerializerContext;
+internal static class DevelopmentProgram
+{
+    internal static PhysicsControllerProfile ParseProfile(string value)=>value switch
+    { "dynamic16"=>PhysicsControllerProfile.Dynamic16,"joint18"=>PhysicsControllerProfile.Joint18,"yaw17"=>PhysicsControllerProfile.Yaw17,_=>throw new DevelopmentException("CONTROLLER_GAME_PROFILE") };
+    internal static bool ParseMode(string value)=>value switch
+    { "true"=>true,"false"=>false,_=>throw new DevelopmentException("CONTROLLER_GAME_MODE") };
+    internal static int Run(string[] args)
+    {
+        string? output=null,shaders=null,snapshot=null; bool cpu=false,stabilized=false; string mode="exact"; var profile=PhysicsControllerProfile.Dynamic16;
+        for(int i=0;i<args.Length;i++) switch(args[i])
+        {
+            case "--development-runner":break; case "--output":output=args[++i];break; case "--shaders":shaders=args[++i];break;
+            case "--snapshot":snapshot=args[++i];break; case "--restore-mode":mode=args[++i];break; case "--cpu":cpu=true;break;
+            case "--game-profile":profile=ParseProfile(args[++i]);break; case "--stabilized":stabilized=ParseMode(args[++i]);break;
+            default:throw new ArgumentException("Unknown development option "+args[i]);
+        }
+        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> --game-profile dynamic16|joint18|yaw17 [--stabilized true|false] --shaders <directory> (or --cpu).");
+        output=Path.GetFullPath(output); if(Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
+        PhysicsControllerCapture? capture=null; IDevelopmentCode? code=null; string? failure=null; string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
+        string build=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(AppContext.BaseDirectory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
+        try
+        {
+            var factory=new PhysicsControllerGame(profile,stabilized);
+            string source=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Content","PhysicsControllerLogic.cs"),DevelopmentFormat.Utf8);
+            if(DevelopmentFormat.Hash(source)!=DevelopmentCompiledIdentity.LogicSha256) throw new DevelopmentException("CONTROLLER_GAME_COMPILED_LOGIC_IDENTITY");
+            byte[]? saved=snapshot is null?null:File.ReadAllBytes(snapshot);
+            if(saved is not null)
+            {
+                _=DevelopmentOwner.ControlOf(saved);
+                int metadataLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(12)), gameLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(16));
+                factory=PhysicsControllerGame.FromSave(saved.AsSpan(24+metadataLength,gameLength));
+                if(factory.ControllerProfile!=profile || factory.Stabilized!=stabilized) throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_PROFILE");
+            }
+#if NATIVE_AOT_PHYSICS_DEVELOPMENT
+            if(saved is not null && mode=="exact" && DevelopmentOwner.SourceOf(saved)!=source) throw new DevelopmentException("CONTROLLER_GAME_NATIVE_RESTORE_CODE");
+            code=new DevelopmentNativeCode(source);
+#else
+            if(saved is not null && mode=="exact") source=DevelopmentOwner.SourceOf(saved); code=new DevelopmentCoreCode(source,output);
+#endif
+            var owner=saved is null?new DevelopmentOwner(factory,source):DevelopmentOwner.Load(saved,factory,code.Step,mode=="exact");
+            if(saved is not null && mode=="code-change") owner=owner.PrepareCode(source);
+            DevelopmentRunner runner;
+            if(!cpu) { capture=new(ShaderPaths(shaders!),build); runner=new(owner,code,capture,output,build,runtime); }
+            else runner=new(owner,code,(_,_,_)=>[],output,build,runtime);
+            runner.Run(Console.OpenStandardInput(),Console.OpenStandardOutput());
+        }
+        catch(Exception e) { failure=e.ToString(); Console.Error.WriteLine(failure); }
+        finally
+        {
+            try { capture?.Dispose(); } catch(Exception e) { failure??=e.ToString(); Console.Error.WriteLine(e); }
+            try { code?.Dispose(); } catch(Exception e) { failure??=e.ToString(); Console.Error.WriteLine(e); }
+            File.WriteAllBytes(Path.Combine(output,"exit.json"),JsonSerializer.SerializeToUtf8Bytes(new DevelopmentExit(failure is null?"passed":"failed",Environment.ProcessId,runtime,build,failure,capture?.Resources(),capture?.Observations),DevelopmentReportJson.Default.DevelopmentExit));
+        }
+        return failure is null?0:1;
+    }
+    internal static ForwardShaderPaths ShaderPaths(string directory)=>new(Path.Combine(directory,"forward.vert.spv"),Path.Combine(directory,"forward.frag.spv"),Path.Combine(directory,"shadow.vert.spv"),Path.Combine(directory,"ui.vert.spv"),Path.Combine(directory,"ui.frag.spv"),Path.Combine(directory,"forward.frag.spv.reflection.json"));
+}

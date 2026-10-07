@@ -13,7 +13,7 @@ internal static class PhysicsDevelopmentBuild
         string stage=Path.Combine(output,"source");Directory.CreateDirectory(stage);string parent=Path.GetDirectoryName(project)!;
         foreach(string file in Directory.GetFiles(parent,"*.cs"))File.Copy(file,Path.Combine(stage,Path.GetFileName(file)));
         foreach(string file in Directory.GetFiles(parent,"packages*.lock.json"))File.Copy(file,Path.Combine(stage,Path.GetFileName(file)));
-        string logic=File.Exists(Path.Combine(stage,"PhysicsMutableControllerLogic.cs"))?"PhysicsMutableControllerLogic.cs":File.Exists(Path.Combine(stage,"PhysicsMutableLogic.cs"))?"PhysicsMutableLogic.cs":"PhysicsWalkLogic.cs";
+        string logic=File.Exists(Path.Combine(stage,"PhysicsControllerLogic.cs"))?"PhysicsControllerLogic.cs":File.Exists(Path.Combine(stage,"PhysicsMutableControllerLogic.cs"))?"PhysicsMutableControllerLogic.cs":File.Exists(Path.Combine(stage,"PhysicsMutableLogic.cs"))?"PhysicsMutableLogic.cs":"PhysicsWalkLogic.cs";
         if(source is not null)File.WriteAllText(Path.Combine(stage,logic),source,DevelopmentFormat.Utf8);
         var xml=XDocument.Load(project);foreach(var reference in xml.Descendants("ProjectReference")){var attr=reference.Attribute("Include")!;attr.Value=Path.GetFullPath(attr.Value,parent);}
         string staged=Path.Combine(stage,Path.GetFileName(project));xml.Save(staged);

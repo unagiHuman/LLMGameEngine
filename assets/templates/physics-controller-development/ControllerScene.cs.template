@@ -1,0 +1,41 @@
+using Engine.Core.Numerics.Prototypes;
+using Engine.Physics;
+
+namespace Samples.PhysicsController;
+
+public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18 }
+
+/// <summary>Small authored examples using only public numeric factories. Game constructors also accept any compatible owned numeric scene.</summary>
+public static class ControllerScene
+{
+    public const long S = Fix64.Scale;
+    public const uint ActorId = 1, GroundId = 100;
+    public static DynamicCapsuleControllerWorld Dynamic(bool stabilized = false)
+    {
+        var world = PushWorld(false);
+        return stabilized ? DynamicCapsuleControllerWorld.CreateStabilized(world, new(ActorId)) : new(world, new(ActorId));
+    }
+    public static JointCapsuleControllerWorld Joint(bool stabilized = false)
+    {
+        var world = PushWorld(true);
+        return stabilized ? JointCapsuleControllerWorld.CreateStabilized(world, new(ActorId)) : new(world, new(ActorId));
+    }
+    private static RigidDynamicsWorld PushWorld(bool joint)
+    {
+        var actor = RigidShapeMassProperties.CreateBody(ActorId, S, RigidGeometry.Capsule(S / 8, S / 4), new(0, 3 * S / 8 + S / 4096, 0), isStatic: true);
+        long x = S / 4 + S / 128;
+        var a = RigidShapeMassProperties.CreateBody(2, S, RigidGeometry.Sphere(S / 8), new(x, actor.State.Position.YRaw, 0));
+        var b = RigidShapeMassProperties.CreateBody(3, 2 * S, RigidGeometry.Sphere(S / 8), new(x + S / 4, actor.State.Position.YRaw, 0));
+        return new(joint ? [actor, a, b] : [actor, a], [new(GroundId, PhysicsVector3.UnitY, 0)], new(default, 0, 0, true),
+            joint ? [new(10, JointKind.BallSocket, 2, 3, new(S / 8, 0, 0), new(-S / 8, 0, 0), default, default, default, default)] : [],
+            continuousBodies: joint ? [2, 3] : [2], kinematicBodies: [ActorId], contactManifoldCcd: true);
+    }
+    public static YawBoxCarryWorld Yaw()
+    {
+        const long halfY = S / 8;
+        var actor = RigidShapeMassProperties.CreateBody(ActorId, S, RigidGeometry.Capsule(S / 8, S / 4),
+            new(S, halfY + 3 * S / 8 + S / 4096, 0), isStatic: true);
+        var floor = RigidShapeMassProperties.CreateBody(GroundId, S, RigidGeometry.Box(new(2 * S, halfY, 2 * S)), default, isStatic: true);
+        return new(new([actor, floor], settings: new(default, 0, 0, true)), new(ActorId, GroundId, new(S, 0, 0)));
+    }
+}

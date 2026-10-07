@@ -5,12 +5,13 @@
 
 |資料|役割|
 |---|---|
+|[新Controller・安定化のGame／Lab／SDK9](physics-controller-production-progress.md)|Dynamic16／Joint18／Yaw17と明示Stabilization19、PHYCGM20／PHYLAB20／SDK9。12成功receipt・短い保存／再生／Reload・実Lab／Console・公開CLI、正常GPU11 owner 1,143／1,143・live0／allocation0。[v20制作契約](../spec/physics-controller-production-v20.md)。live可変ECS／64Hz／他Target／全Alphaは後続|
 |[Joint付きControllerと限定Session](physics-joint-controller-progress.md)|DYNJNT18／MUTJNT18、Joint-contact閉包・唯一Rigid積分・共同FIFOと完全寿命保存。最終Source jfin-v1は14 report／20,256検査・8別PID128Tick・1,226比較操作、最終D16／Yaw／旧public回帰もpassed。[v18契約](../spec/physics-joint-controller-v18.md)。Numericの3専用境界gapはfalseを保持、性能・制作接続は別受入|
 |[G5 numeric検証](physics-g5-numeric-progress.md)|v19-v6のg5-sb6-v1がpassed。3 producer各6,518検査、99 report／96新別PID128Tick、2,128全bytes比較／1,461,524,404bytes。Windows x64の限定数値安定性・決定性受入で、性能・一般G5／全Alpha・ARM64は未認証。旧failed原本は履歴として保持|
 |[有限yaw Box床の幾何carry](physics-yaw-carry-progress.md)|YAWCTL17、absolute Tick／finite support／Actor・床の全orbit proof／完全所有保存。各Runtime／repeat16,608検査・4別PID128Tick・444全bytes比較。[v17契約](../spec/physics-yaw-carry-v17.md)。一般Rigid応答・同時歩行・制作接続は別工程|
 |[Dynamic Body押し返しと限定Session](physics-dynamic-controller-progress.md)|DYNCTL16／MUTCTL16、水平kin Capsule・primitive CCD・同じRigid積分、原子所有保存。Windows両Runtime／repeat・6別PID128Tick・715全bytes比較。[v16契約](../spec/physics-dynamic-controller-v16.md)。旧共通物理回帰と後続制作接続を区別|
 |[Controllerの追加proof削減・操作計測](physics-controller-proof-performance-progress.md)|2 Capsule sourceの私有proof再利用。実Console3経路の限定短縮、18 report・77全bytes比較・4新別PID128Tick。CPU時間の変動と事後tooling移設を区別。[v2契約](../spec/physics-controller-proof-performance-v2.md)|
-|[物理側の順次作業と統合回帰](physics-next-progress.md)|v19-v6の限定G5と[Windows clean再現](../spec/physics-source-repro-v1.md)cr6を受入。直近の接触準備／CCD係数共通化でStep平均割当をJoint約7%／D16約3%削減、2Runtime・20全bytes比較一致。時間変動により速度改善率は保留。CIは使用せず、64Hz・他Target・制作接続・全Alphaは別作業|
+|[物理側の順次作業と統合回帰](physics-next-progress.md)|v19-v6の限定G5と[Windows clean再現](../spec/physics-source-repro-v1.md)cr6を受入。直近の接触準備／CCD係数共通化でStep平均割当をJoint約7%／D16約3%削減、2Runtime・20全bytes比較一致。時間変動により速度改善率は保留。制作接続は上段v20へ。CIは使用せず、64Hz・他Target・全Alphaは別作業|
 |[ControllerのLoad応答改善](physics-controller-load-performance-progress.md)|実Console CoreCLR94.0→48.5秒／NativeAOT102.6→53.0秒。受理済み証明の厳密な依存比較とコピー隔離、外部全履歴検査・4別PID128Tick・SDK8を維持。[再利用・計測契約](../spec/physics-controller-load-performance-v1.md)。残る数十秒と限定受入を記録|
 |[Shadow Projection現在値更新とCamera移動](shadow-projection-values-progress.md)|同じMap構成でVP／split／sampling／選択Cameraを明示更新。再Cook・native再確保なし、全読者の現在値／保存、失敗時warm保持。両Runtime各219検査。[制作契約](../spec/shadow-projection-values-v1.md)|
 |[Shadow付き静的Probe Capture](shadow-probe-capture-progress.md)|公開opt-inで単一／Cascade Shadowを6面HDRとDiffuse／GGXへ含める。独立Selection Camera、出所／stale、Forward／Deferred・owned復元。両Runtime各173検査。[制作契約](../spec/shadow-probe-capture-v1.md)。一般品質と次工程を分離|

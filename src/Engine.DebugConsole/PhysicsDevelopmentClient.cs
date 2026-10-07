@@ -14,7 +14,7 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
     private bool disposed;
     internal DevelopmentPacket Current{get;private set;}=null!;
     internal DevelopmentReply Reply=>DevelopmentRunner.ReadReply(Current);
-    internal PhysicsDevelopmentClient(string dotnet,string program,string output,string? shaders,string expectedRuntime,string? snapshot=null,string mode="exact",string? gameProfile=null,bool controllerProfile=false)
+    internal PhysicsDevelopmentClient(string dotnet,string program,string output,string? shaders,string expectedRuntime,string? snapshot=null,string mode="exact",string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null)
     {
         string directory=Path.GetDirectoryName(Path.GetFullPath(program))!;
         string expectedBuild=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(directory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
@@ -24,6 +24,7 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
         if(shaders is null)start.ArgumentList.Add("--cpu");else{start.ArgumentList.Add("--shaders");start.ArgumentList.Add(shaders);}
         if(snapshot is not null){start.ArgumentList.Add("--snapshot");start.ArgumentList.Add(snapshot);start.ArgumentList.Add("--restore-mode");start.ArgumentList.Add(mode);}
         if(gameProfile is not null){start.ArgumentList.Add("--game-profile");start.ArgumentList.Add(gameProfile);}
+        if(stabilized is {} modeFlag){start.ArgumentList.Add("--stabilized");start.ArgumentList.Add(modeFlag?"true":"false");}
         start.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"]="debug";
         Process=Process.Start(start)??throw new DevelopmentException("DEVELOPMENT_START");error=Process.StandardError.ReadToEndAsync();
         try{Current=Read(controllerProfile&&snapshot is not null);if(Reply.Sequence!=0||Reply.Status!="ready"||Reply.ProcessId!=Process.Id||Reply.Runtime!=expectedRuntime||Reply.BuildHash!=expectedBuild)throw new DevelopmentException("DEVELOPMENT_READY");}
@@ -42,7 +43,7 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
     {
         if(disposed)throw new ObjectDisposedException(nameof(PhysicsDevelopmentClient));var before=Reply;
         var request=new DevelopmentRequest(++sequence,action,args??[],source);DevelopmentWire.Write(Process.StandardInput.BaseStream,new(1,JsonSerializer.SerializeToUtf8Bytes(request,DevelopmentJson.Default.DevelopmentRequest),state??[],[]));
-        var packet=Read(before.Profile=="physics-mutable-controller-v1"&&(action is "restore" or "replay"),action);var reply=DevelopmentRunner.ReadReply(packet);
+        var packet=Read((before.Profile=="physics-mutable-controller-v1"||before.Profile.StartsWith("physics-controller-",StringComparison.Ordinal))&&(action is "restore" or "replay"),action);var reply=DevelopmentRunner.ReadReply(packet);
         if(reply.Sequence!=sequence||reply.ProcessId!=Process.Id||reply.BuildHash!=before.BuildHash||reply.Profile!=before.Profile)throw new DevelopmentException("DEVELOPMENT_RESPONSE_IDENTITY");
         Current=packet;return reply;
     }

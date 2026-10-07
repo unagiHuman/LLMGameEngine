@@ -3,10 +3,10 @@
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskArguments=@($args)
-if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController]';exit 0}
+if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17] [--stabilized true|false]';exit 0}
 $taskValid=$taskArguments.Count-ge2-and'--output'-cin$taskArguments
-for($taskIndex=0;$taskIndex-lt$taskArguments.Count;$taskIndex+=2){if($taskArguments[$taskIndex]-cnotin@('--output','--scenario')-or$taskIndex+1-ge$taskArguments.Count){$taskValid=$false;break}}
-if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController]'}
+for($taskIndex=0;$taskIndex-lt$taskArguments.Count;$taskIndex+=2){if($taskArguments[$taskIndex]-cnotin@('--output','--scenario','--controller-profile','--stabilized')-or$taskIndex+1-ge$taskArguments.Count){$taskValid=$false;break}}
+if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17] [--stabilized true|false]'}
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
 $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'

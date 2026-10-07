@@ -60,7 +60,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
             for(int i=0;i<jointNames.Length;i++)controls[116+i]=Child("BUTTON",jointNames[i],552+i*116,544,110,32,116+i);
             string[] authoringNames=["Select Body","Select Terrain","Plane Wall","Mesh Flat","Mesh Ramp","Delete Terrain","Reuse Terrain","Stale Terrain","Edit Shape","Edit Size","Edit Mass","Stale Edit"];
             for(int i=0;i<authoringNames.Length;i++)controls[120+i]=Child("BUTTON",authoringNames[i],552+(i%4)*116,672+(i/4)*40,110,32,120+i);
-            CreateControllerControls();
+            CreateControllerControls();CreateProductionControllerControls();
             help=Child("STATIC","Space: run/pause | N: step | R: reset | I: jump/impulse | W/F: Entity walk/floor\r\nS/L: save/load | P: replay | Tab: scene",12,624,1008,46,0);
             if(NativeLab.ClientRect(window,out var client)==0||client.Right<1024||client.Bottom<682)throw new InvalidOperationException("LAB_CONTROL_LAYOUT_CLIPPED");
             Refresh();NativeLab.Show(window,5);NativeLab.Update(window);NativeLab.Foreground(window);wasVisible=NativeLab.Visible(window)!=0;if(!wasVisible)throw new InvalidOperationException("LAB_WINDOW_NOT_VISIBLE");
@@ -87,16 +87,16 @@ internal sealed unsafe partial class LabWindow : IDisposable
     }
     private void Action(int id)
     {
-        long before=session.World.Tick;string action=id switch{PauseId=>"pause/run",StepId=>"step",ResetId=>"reset",ImpulseId=>"impulse",SaveId=>"save",LoadId=>"load",ReplayId=>"replay",NextId=>"scenario",WalkId=>"entity-walk",FloorId=>"entity-floor",SphereId=>"body-spawn-sphere",BoxId=>"body-spawn-box",CapsuleId=>"body-spawn-capsule",DeleteId=>"body-destroy",ReuseId=>"body-reuse",StaleId=>"body-stale-rejected",BallId=>"joint-spawn-ball",HingeId=>"joint-spawn-hinge",DeleteJointId=>"joint-destroy",StaleJointId=>"joint-stale-rejected",SelectBodyId=>"select-body",SelectTerrainId=>"select-terrain",PlaneId=>"terrain-spawn-plane",FlatId=>"terrain-spawn-flat",RampId=>"terrain-spawn-ramp",DeleteTerrainId=>"terrain-destroy",ReuseTerrainId=>"terrain-reuse",StaleTerrainId=>"terrain-stale-rejected",EditShapeId=>"body-edit-shape",EditSizeId=>"body-edit-size",EditMassId=>"body-edit-mass",StaleEditId=>"body-edit-stale-rejected",>=132 and <=140=>"controller-topology",_=>"unknown"};
+        long before=session.Tick;string action=id switch{PauseId=>"pause/run",StepId=>"step",ResetId=>"reset",ImpulseId=>"impulse",SaveId=>"save",LoadId=>"load",ReplayId=>"replay",NextId=>"scenario",WalkId=>"entity-walk",FloorId=>"entity-floor",SphereId=>"body-spawn-sphere",BoxId=>"body-spawn-box",CapsuleId=>"body-spawn-capsule",DeleteId=>"body-destroy",ReuseId=>"body-reuse",StaleId=>"body-stale-rejected",BallId=>"joint-spawn-ball",HingeId=>"joint-spawn-hinge",DeleteJointId=>"joint-destroy",StaleJointId=>"joint-stale-rejected",SelectBodyId=>"select-body",SelectTerrainId=>"select-terrain",PlaneId=>"terrain-spawn-plane",FlatId=>"terrain-spawn-flat",RampId=>"terrain-spawn-ramp",DeleteTerrainId=>"terrain-destroy",ReuseTerrainId=>"terrain-reuse",StaleTerrainId=>"terrain-stale-rejected",EditShapeId=>"body-edit-shape",EditSizeId=>"body-edit-size",EditMassId=>"body-edit-mass",StaleEditId=>"body-edit-stale-rejected",ProductionRightId=>"controller-walk-right",ProductionLeftId=>"controller-walk-left",ProductionClearId=>"controller-clear",ProductionYawRightId=>"controller-yaw-right",ProductionYawLeftId=>"controller-yaw-left",>=132 and <=140=>"controller-topology",_=>"unknown"};
         try
         {
             if(captureUncertain&&id!=SaveId)throw new InvalidOperationException("LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED");
             if(authoringCapture is not null||session.VariableAssets||id==NextId&&session.Scenario is LabScenario.EntitySession or LabScenario.MutableBodies
-                ||id==LoadId&&(ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB14"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB15"u8)))
+                ||id==LoadId&&(ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB14"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB15"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB20"u8)))
             {
                 if(id==SaveId)WriteSave();else CaptureAction(s=>ApplyAuthoringAction(s,id));
                 if(id is PauseId or StepId or ResetId or LoadId or ReplayId or NextId)scheduled=clock.Elapsed.TotalSeconds;
-                runSuspended=captureUncertain;failure=captureUncertain?"LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED":null;events.Add(new(id,action,before,session.World.Tick,true,null));Refresh();NativeLab.Invalidate(window,0,0);NativeLab.Update(window);return;
+                runSuspended=captureUncertain;failure=captureUncertain?"LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED":null;events.Add(new(id,action,before,session.Tick,true,null));Refresh();NativeLab.Invalidate(window,0,0);NativeLab.Update(window);return;
             }
             switch(id)
             {
@@ -124,12 +124,13 @@ internal sealed unsafe partial class LabWindow : IDisposable
             }
             // Every discontinuity establishes a fresh wall-clock origin. Pause never creates simulation debt.
             if(id is PauseId or StepId or ResetId or LoadId or ReplayId or NextId)scheduled=clock.Elapsed.TotalSeconds;
-            failure=null;events.Add(new(id,action,before,session.World.Tick,true,null));Draw();
+            failure=null;events.Add(new(id,action,before,session.Tick,true,null));Draw();
         }
-        catch(Exception e){if(authoringCapture is not null||session.AuthoringEditing)runSuspended=true;else if(id!=LoadId)session.Pause(true);scheduled=clock.Elapsed.TotalSeconds;failure=e.Message;events.Add(new(id,action,before,session.World.Tick,false,e.Message));Refresh();}
+        catch(Exception e){if(authoringCapture is not null||session.AuthoringEditing)runSuspended=true;else if(id!=LoadId)session.Pause(true);scheduled=clock.Elapsed.TotalSeconds;failure=e.Message;events.Add(new(id,action,before,session.Tick,false,e.Message));Refresh();}
     }
     private void ApplyAuthoringAction(LabSession target,int id)
     {
+        if(target.ProductionControllerEditing){ApplyProductionControllerAction(target,id);return;}
         if(target.ControllerEditing){ApplyControllerAction(target,id);return;}
         switch(id)
         {
@@ -162,7 +163,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
         NativeLab.Text(hud,LabView.Hud(session));
         NativeLab.Enable(controls[WalkId],session.Scenario is LabScenario.EntitySession or LabScenario.MutableController?1:0);NativeLab.Enable(controls[FloorId],session.Scenario is LabScenario.EntitySession or LabScenario.MutableController?1:0);
         bool mutable=session.Scenario==LabScenario.MutableBodies;bool ready=session.PendingCount==0||session.CommandCount==0;
-        NativeLab.Show(controls[WalkId],mutable?0:5);NativeLab.Show(controls[FloorId],mutable?0:5);NativeLab.Enable(controls[ImpulseId],mutable?0:1);
+        NativeLab.Show(controls[WalkId],mutable||session.ProductionControllerEditing?0:5);NativeLab.Show(controls[FloorId],mutable||session.ProductionControllerEditing?0:5);NativeLab.Enable(controls[ImpulseId],mutable||session.ProductionControllerEditing?0:1);
         for(int i=110;i<=115;i++)
         {
             bool available=mutable&&ready&&(i<114||session.MutableDeleted is not null);
@@ -196,10 +197,10 @@ internal sealed unsafe partial class LabWindow : IDisposable
             if(i==StaleEditId)available&=session.CanRejectStaleEdit;
             NativeLab.Show(controls[i],session.AuthoringEditing?5:0);NativeLab.Enable(controls[i],available?1:0);
         }
-        RefreshControllerControls();
+        RefreshControllerControls();RefreshProductionControllerControls();
         if(captureUncertain)foreach(var c in controls.Where(c=>c.Key!=SaveId))NativeLab.Enable(c.Value,0);
         NativeLab.Text(controls[ImpulseId],session.ControllerEditing||session.Controller is not null?"Jump":"Impulse");
-        string hints=session.ControllerEditing?"Walk / Jump / Floor: owned pending input\r\nDelete Ground / Step: owned lifetime\r\nCapsule / terrain: owned definitions" :session.Scenario==LabScenario.QueryTriggers
+        string hints=session.ProductionControllerEditing?"Walk +/-: prescribed horizontal input\r\nYaw +/-: finite geometric carry only\r\nClear: pending input/target | Save/Load/Replay":session.ControllerEditing?"Walk / Jump / Floor: owned pending input\r\nDelete Ground / Step: owned lifetime\r\nCapsule / terrain: owned definitions" :session.Scenario==LabScenario.QueryTriggers
             ?"Cyan: ray / outward normal\r\nGreen: overlap volume\r\nPurple: cast / hit point\r\nYellow wire box: trigger\r\nSave/Load/Replay: full raw State"
             :session.Scenario==LabScenario.KinematicPlatforms
             ?"Yellow: moving floor / joint anchor\r\nOrange/purple: dynamic bodies\r\nRed: contact normals\r\nTargets: fixed integer Tick schedule\r\nSave/Load/Replay: full raw State"
@@ -256,7 +257,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
         // Buttons are sent through the actual window procedure and the same Action path as human input.
         Pump();Click(PauseId);Click(PauseId);Click(ImpulseId);Click(SaveId);
         for(int i=0;i<8;i++)Click(StepId);Click(LoadId);
-        if(session.World.Tick!=0||session.PendingCount!=1)throw new InvalidOperationException("LAB_UI_PENDING_RESTORE");
+        if(session.Tick!=0||session.PendingCount!=1)throw new InvalidOperationException("LAB_UI_PENDING_RESTORE");
         for(int i=0;i<96;i++)Click(StepId);var before=session.StateBytes;Click(ReplayId);
         if(!before.AsSpan().SequenceEqual(session.StateBytes))throw new InvalidOperationException("LAB_UI_REPLAY");
         Capture("ragdoll-window.png");Click(ResetId);Click(NextId);

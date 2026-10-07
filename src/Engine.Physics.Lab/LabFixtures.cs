@@ -4,7 +4,7 @@ using Engine.Physics.Session;
 
 namespace Engine.Physics.Lab;
 
-internal enum LabScenario : uint { Ragdoll = 1, RestingIslands = 2, CapsuleCcd = 3, CompoundCcd = 4, JointCcd = 5, Terrain = 6, MeshCcd = 7, QueryTriggers = 8, KinematicPlatforms = 9, CapsuleController = 10, EntitySession = 11, MutableBodies = 12, MutableController = 13 }
+internal enum LabScenario : uint { Ragdoll = 1, RestingIslands = 2, CapsuleCcd = 3, CompoundCcd = 4, JointCcd = 5, Terrain = 6, MeshCcd = 7, QueryTriggers = 8, KinematicPlatforms = 9, CapsuleController = 10, EntitySession = 11, MutableBodies = 12, MutableController = 13, ControllerProduction = 14 }
 
 internal static class LabFixtures
 {
@@ -34,7 +34,7 @@ internal static class LabFixtures
         return RigidStaticMesh.Cook(triangles, RigidMeshSidedness.FrontOnly);
     }
     internal static string Name(LabScenario s) => s switch
-    { LabScenario.Ragdoll => "Ragdoll / 6 bodies, 5 joints", LabScenario.RestingIslands => "Resting islands / sleep and wake", LabScenario.CapsuleCcd => "Rotating capsule CCD", LabScenario.CompoundCcd => "Rotating compound CCD",LabScenario.JointCcd=>"Joint CCD / linked capsules", LabScenario.Terrain=>"Terrain / finite mesh, ramp and gap",LabScenario.MeshCcd=>"Mesh CCD / finite triangles and linked capsules",LabScenario.QueryTriggers=>"Queries / filters and sampled triggers",LabScenario.KinematicPlatforms=>"Kinematic / friction platform and moving joint anchor",LabScenario.CapsuleController=>"Capsule controller / sliding, steps and platform carry",LabScenario.EntitySession=>"Entity Session / typed input, trigger and full replay",LabScenario.MutableBodies=>"Mutable Body / topology, generation and full replay", LabScenario.MutableController=>"Mutable Controller / owned support and full replay", _ => throw new InvalidDataException("LAB_SCENARIO") };
+    { LabScenario.Ragdoll => "Ragdoll / 6 bodies, 5 joints", LabScenario.RestingIslands => "Resting islands / sleep and wake", LabScenario.CapsuleCcd => "Rotating capsule CCD", LabScenario.CompoundCcd => "Rotating compound CCD",LabScenario.JointCcd=>"Joint CCD / linked capsules", LabScenario.Terrain=>"Terrain / finite mesh, ramp and gap",LabScenario.MeshCcd=>"Mesh CCD / finite triangles and linked capsules",LabScenario.QueryTriggers=>"Queries / filters and sampled triggers",LabScenario.KinematicPlatforms=>"Kinematic / friction platform and moving joint anchor",LabScenario.CapsuleController=>"Capsule controller / sliding, steps and platform carry",LabScenario.EntitySession=>"Entity Session / typed input, trigger and full replay",LabScenario.MutableBodies=>"Mutable Body / topology, generation and full replay", LabScenario.MutableController=>"Mutable Controller / owned support and full replay", LabScenario.ControllerProduction=>"Controller Production / explicit D16, J18, Y17 and mode", _ => throw new InvalidDataException("LAB_SCENARIO") };
     internal static long R(string text) => Fix64.Parse(text).Raw;
     private static ContactBody Body(uint id, RigidGeometry geometry, PhysicsVector3 p, long mass = S,
         PhysicsVector3 velocity = default, PhysicsQuaternion? q = null, PhysicsVector3 momentum = default, bool isStatic = false)

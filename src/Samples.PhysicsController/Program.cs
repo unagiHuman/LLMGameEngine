@@ -1,0 +1,18 @@
+using System.Globalization;
+
+namespace Samples.PhysicsController;
+
+internal static class Program
+{
+    public static int Main(string[] args)
+    {
+        CultureInfo.CurrentCulture=CultureInfo.InvariantCulture; CultureInfo.CurrentUICulture=CultureInfo.InvariantCulture;
+        try
+        {
+            if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Any(a=>a is "--verify" or "--resume")) return ControllerProductionChecks.Run(args);
+            Console.Error.WriteLine("Use --verify --output <new>, --resume <pending.game> --output <new>, or --development-runner --game-profile dynamic16|joint18|yaw17 [--stabilized true|false]."); return 1;
+        }
+        catch(Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+}

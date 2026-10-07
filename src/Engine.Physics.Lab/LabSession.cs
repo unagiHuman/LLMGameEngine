@@ -25,8 +25,12 @@ internal sealed partial class LabSession
     private EntityLabOwner? entityOwner;
     private MutableLabOwner? mutableOwner;
     private ControllerLabOwner? controllerOwner;
+    private ProductionControllerLabOwner? productionOwner;
+    internal bool ProductionControllerEditing=>productionOwner is not null;
+    internal ProductionControllerLabOwner ProductionControllerOwner=>productionOwner??throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SCENARIO");
+    internal long Tick=>productionOwner?.Game.Tick??World.Tick;
     internal bool ControllerEditing=>controllerOwner is not null;
-    internal bool VariableAssets=>AuthoringEditing||ControllerEditing;
+    internal bool VariableAssets=>AuthoringEditing||ControllerEditing||ProductionControllerEditing;
     internal ControllerLabOwner ControllerOwner=>controllerOwner??throw new InvalidDataException("LAB_CONTROLLER_SCENARIO");
     internal CapsuleControllerWorld? Controller { get=>controllerOwner?.Game.Session.Controller??entityOwner?.Controller??controller; private set=>controller=value; }
     internal PhysicsSession? EntitySession=>entityOwner?.Session;
@@ -52,38 +56,45 @@ internal sealed partial class LabSession
     internal BodyEditObservation? EditWitness=>mutableOwner?.EditWitness;
     internal BodyEditObservation? PendingBodyEdit=>mutableOwner?.PendingBodyEdit;
     internal bool CanRejectStaleEdit=>mutableOwner?.CanRejectStaleEdit??false;
-    internal RigidDynamicsWorld World => controllerOwner?.World??mutableOwner?.World??entityOwner?.World??Controller?.World ?? ordinaryWorld;
-    internal byte[] StateBytes => controllerOwner?.StateBytes??mutableOwner?.StateBytes??entityOwner?.StateBytes??Controller?.Save() ?? ordinaryWorld.Save();
+    internal RigidDynamicsWorld World => productionOwner?.World??controllerOwner?.World??mutableOwner?.World??entityOwner?.World??Controller?.World ?? ordinaryWorld;
+    internal byte[] StateBytes => productionOwner?.StateBytes??controllerOwner?.StateBytes??mutableOwner?.StateBytes??entityOwner?.StateBytes??Controller?.Save() ?? ordinaryWorld.Save();
     internal DynamicsStepResult LastStep { get; private set; }
-    internal int PendingCount => controllerOwner?.Game.PendingCount??mutableOwner?.PendingCount??entityOwner?.PendingCount??commands.Count - cursor;
-    internal int CommandCount => controllerOwner?.Game.TapeCount??mutableOwner?.TapeCount??entityOwner?.TapeCount??commands.Count;
+    internal int PendingCount => productionOwner?.Game.PendingCount??controllerOwner?.Game.PendingCount??mutableOwner?.PendingCount??entityOwner?.PendingCount??commands.Count - cursor;
+    internal int CommandCount => productionOwner?.Game.TapeCount??controllerOwner?.Game.TapeCount??mutableOwner?.TapeCount??entityOwner?.TapeCount??commands.Count;
     internal LabSession(LabScenario scenario = LabScenario.Ragdoll,PhysicsMutableProfile mutableProfile=PhysicsMutableProfile.Authoring) => Select(scenario,mutableProfile);
     internal void Pause(bool paused) => Paused = paused;
     internal void TogglePause() => Paused = !Paused;
     internal void Reset()
     {
+        if(productionOwner is not null){productionOwner.Reset();Paused=true;LastStep=default;return;}
         if(mutableOwner is not null)
         {mutableOwner=new(mutableOwner.SelectedProfile);ordinaryWorld=mutableOwner.World;Paused=true;LastStep=default;return;}
         Select(Scenario);
     }
     internal void Select(LabScenario scenario,PhysicsMutableProfile mutableProfile=PhysicsMutableProfile.Authoring)
     {
+        if(scenario==LabScenario.ControllerProduction){SelectProductionController();return;}
         if(scenario==LabScenario.MutableController)
-        {var owner=new ControllerLabOwner();Scenario=scenario;controllerOwner=owner;ordinaryWorld=owner.World;this.controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=true;LastStep=default;return;}
+        {var owner=new ControllerLabOwner();var world=owner.World;Scenario=scenario;controllerOwner=owner;productionOwner=null;ordinaryWorld=world;this.controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=true;LastStep=default;return;}
         if(scenario==LabScenario.MutableBodies)
         {
             var candidateOwner=new MutableLabOwner(mutableProfile);var candidateWorld=candidateOwner.World;
-            Scenario=scenario;ordinaryWorld=candidateWorld;this.controller=null;entityOwner=null;mutableOwner=candidateOwner;controllerOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=true;LastStep=default;return;
+            Scenario=scenario;ordinaryWorld=candidateWorld;this.controller=null;entityOwner=null;mutableOwner=candidateOwner;controllerOwner=null;productionOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=true;LastStep=default;return;
         }
         if(scenario==LabScenario.EntitySession)
         {
             var candidateOwner=new EntityLabOwner();var candidateWorld=candidateOwner.World;var emptyCommands=new List<LabCommand>();
-            Scenario=scenario;ordinaryWorld=candidateWorld;this.controller=null;entityOwner=candidateOwner;mutableOwner=null;controllerOwner=null;initial=[];commands=emptyCommands;cursor=0;nextSequence=1;Paused=true;LastStep=default;return;
+            Scenario=scenario;ordinaryWorld=candidateWorld;this.controller=null;entityOwner=candidateOwner;mutableOwner=null;controllerOwner=null;productionOwner=null;initial=[];commands=emptyCommands;cursor=0;nextSequence=1;Paused=true;LastStep=default;return;
         }
         var candidate = LabFixtures.Create(scenario);
         var controller = scenario == LabScenario.CapsuleController ? new CapsuleControllerWorld(candidate, new(1)) : null;
         var bytes = controller?.Save() ?? candidate.Save();
-        Scenario = scenario; ordinaryWorld = candidate; Controller = controller; entityOwner=null;mutableOwner=null;controllerOwner=null;initial = bytes; commands = []; cursor = 0; nextSequence = 1; Paused = true; LastStep = default;
+        Scenario = scenario; ordinaryWorld = candidate; Controller = controller; entityOwner=null;mutableOwner=null;controllerOwner=null;productionOwner=null;initial = bytes; commands = []; cursor = 0; nextSequence = 1; Paused = true; LastStep = default;
+    }
+    internal void SelectProductionController(Samples.PhysicsController.PhysicsControllerProfile profile=Samples.PhysicsController.PhysicsControllerProfile.Dynamic16,bool stabilized=false)
+    {
+        var owner=new ProductionControllerLabOwner(profile,stabilized);var world=owner.World;
+        Scenario=LabScenario.ControllerProduction;productionOwner=owner;ordinaryWorld=world;controller=null;entityOwner=null;mutableOwner=null;controllerOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=true;LastStep=default;
     }
     private EntityLabOwner RequireEntity()=>entityOwner??throw new InvalidDataException("LAB_ENTITY_SCENARIO");
     internal void QueueEntityInput(CapsuleControllerInput input)=>RequireEntity().QueueInput(input);
@@ -109,6 +120,7 @@ internal sealed partial class LabSession
     // A GUI candidate is independent before any native capture. Adopt performs assignments only.
     internal LabSession Fork()
     {
+        if(productionOwner is not null){var copy=(LabSession)MemberwiseClone();copy.productionOwner=productionOwner.Fork();copy.ordinaryWorld=copy.productionOwner.World;return copy;}
         if(controllerOwner is not null){var copy=(LabSession)MemberwiseClone();copy.controllerOwner=controllerOwner.Fork();copy.ordinaryWorld=copy.controllerOwner.World;return copy;}
         if(mutableOwner is not null){var copy=(LabSession)MemberwiseClone();copy.mutableOwner=mutableOwner.Fork();copy.ordinaryWorld=copy.mutableOwner.World;return copy;}
         var candidate=new LabSession();candidate.Load(Save());candidate.LastStep=LastStep;return candidate;
@@ -116,7 +128,7 @@ internal sealed partial class LabSession
     internal void Adopt(LabSession candidate)
     {
         Scenario=candidate.Scenario;Paused=candidate.Paused;ordinaryWorld=candidate.ordinaryWorld;controller=candidate.controller;
-        entityOwner=candidate.entityOwner;mutableOwner=candidate.mutableOwner;controllerOwner=candidate.controllerOwner;initial=candidate.initial;commands=candidate.commands;
+        entityOwner=candidate.entityOwner;mutableOwner=candidate.mutableOwner;controllerOwner=candidate.controllerOwner;productionOwner=candidate.productionOwner;initial=candidate.initial;commands=candidate.commands;
         cursor=candidate.cursor;nextSequence=candidate.nextSequence;LastStep=candidate.LastStep;
     }
     internal void QueueImpulse(uint bodyId = 1)
@@ -133,6 +145,7 @@ internal sealed partial class LabSession
     }
     internal void Step()
     {
+        if(productionOwner is not null){productionOwner.Step();LastStep=default;return;}
         if(controllerOwner is not null){LastStep=controllerOwner.Step().Controller.Dynamics;return;}
         if(mutableOwner is not null){LastStep=mutableOwner.Step().Dynamics;return;}
         if(entityOwner is not null){var entityResult=entityOwner.Step();LastStep=entityResult.Controller.Dynamics;return;}
@@ -148,6 +161,7 @@ internal sealed partial class LabSession
     }
     internal bool Replay()
     {
+        if(productionOwner is not null){productionOwner.Replay();LastStep=default;Paused=true;return true;}
         if(controllerOwner is not null){controllerOwner.Replay();LastStep=default;Paused=true;return true;}
         if(mutableOwner is not null){mutableOwner.Replay();LastStep=default;Paused=true;return true;}
         if(entityOwner is not null){entityOwner.Replay();LastStep=default;Paused=true;return true;}
@@ -172,6 +186,7 @@ internal sealed partial class LabSession
     {if(Controller is not null)Controller.Restore(bytes);else ordinaryWorld.Restore(bytes);}
     internal byte[] Save()
     {
+        if(productionOwner is not null)return productionOwner.Save(Paused);
         if(controllerOwner is not null)return controllerOwner.Save(Paused);
         if(mutableOwner is not null)return mutableOwner.Save(Paused);
         if(entityOwner is not null)return entityOwner.Save(Paused);
@@ -185,24 +200,26 @@ internal sealed partial class LabSession
     }
     internal void Load(ReadOnlySpan<byte> bytes)
     {
+        if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYLAB20"u8))
+        {var loaded=ProductionControllerLabOwner.Load(bytes);var world=loaded.Owner.World;Scenario=LabScenario.ControllerProduction;ordinaryWorld=world;productionOwner=loaded.Owner;controllerOwner=null;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYLAB15"u8))
-        {var loaded=ControllerLabOwner.Load(bytes);Scenario=LabScenario.MutableController;ordinaryWorld=loaded.Owner.World;controllerOwner=loaded.Owner;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}
+        {var loaded=ControllerLabOwner.Load(bytes);var world=loaded.Owner.World;Scenario=LabScenario.MutableController;ordinaryWorld=world;controllerOwner=loaded.Owner;productionOwner=null;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}
         if(bytes.Length>=8&&(bytes[..8].SequenceEqual("PHYLAB12"u8)||bytes[..8].SequenceEqual("PHYLAB13"u8)||bytes[..8].SequenceEqual("PHYLAB14"u8)))
         {
             var loaded=MutableLabOwner.Load(bytes);var candidateWorld=loaded.Owner.World;
-            Scenario=LabScenario.MutableBodies;ordinaryWorld=candidateWorld;controller=null;entityOwner=null;mutableOwner=loaded.Owner;controllerOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;
+            Scenario=LabScenario.MutableBodies;ordinaryWorld=candidateWorld;controller=null;entityOwner=null;mutableOwner=loaded.Owner;controllerOwner=null;productionOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;
         }
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYLAB10"u8))
         {
             var loaded=EntityLabOwner.Load(bytes);var candidateWorld=loaded.Owner.World;var emptyCommands=new List<LabCommand>();
-            Scenario=LabScenario.EntitySession;ordinaryWorld=candidateWorld;controller=null;entityOwner=loaded.Owner;mutableOwner=null;controllerOwner=null;initial=[];commands=emptyCommands;cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;
+            Scenario=LabScenario.EntitySession;ordinaryWorld=candidateWorld;controller=null;entityOwner=loaded.Owner;mutableOwner=null;controllerOwner=null;productionOwner=null;initial=[];commands=emptyCommands;cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;
         }
         if (bytes.Length is < 73 or > MaximumSaveBytes || !SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new InvalidDataException("LAB_SAVE_HASH");
         var r = new Reader(bytes[..^32]);
         var magic=r.Bytes(8);uint version=r.UInt();bool controllerFormat=magic.SequenceEqual("PHYLAB09"u8)&&version==9;
         if (!controllerFormat&&!(magic.SequenceEqual("PHYLAB01"u8)&&version==1)) throw new InvalidDataException("LAB_SAVE_VERSION");
         var scenario = (LabScenario)r.UInt(); if (!Enum.IsDefined(scenario)) throw new InvalidDataException("LAB_SAVE_SCENARIO");
-        if(scenario is LabScenario.EntitySession or LabScenario.MutableBodies or LabScenario.MutableController||controllerFormat!=(scenario==LabScenario.CapsuleController))throw new InvalidDataException("LAB_SAVE_VERSION");
+        if(scenario is LabScenario.EntitySession or LabScenario.MutableBodies or LabScenario.MutableController or LabScenario.ControllerProduction||controllerFormat!=(scenario==LabScenario.CapsuleController))throw new InvalidDataException("LAB_SAVE_VERSION");
         bool paused = r.Flag(); long sequence = r.Long(); int savedCursor = r.Count(MaximumCommands), count = r.Count(MaximumCommands);
         int initialLength = r.Count(MaximumWorldBytes), currentLength = r.Count(MaximumWorldBytes);
         if (initialLength == 0 || currentLength == 0 || savedCursor > count) throw new InvalidDataException("LAB_SAVE_COUNTS");
@@ -222,7 +239,7 @@ internal sealed partial class LabSession
         if (!r.End || sequence != count + 1L || savedCursor != expectedCursor) throw new InvalidDataException("LAB_SAVE_TRAILING_OR_CURSOR");
         // A rehashed file must also agree with its initial state and complete applied input tape.
         if (!ReplayOwner(scenario,start, tape, candidate.World.Tick).StateBytes.AsSpan().SequenceEqual(current)) throw new InvalidDataException("LAB_SAVE_REPLAY");
-        Scenario = scenario; ordinaryWorld=candidate.ordinaryWorld;Controller=candidate.Controller;entityOwner=null;mutableOwner=null;controllerOwner=null;initial = start; commands = tape; cursor = savedCursor; nextSequence = sequence; Paused = paused; LastStep = default;
+        Scenario = scenario; ordinaryWorld=candidate.ordinaryWorld;Controller=candidate.Controller;entityOwner=null;mutableOwner=null;controllerOwner=null;productionOwner=null;initial = start; commands = tape; cursor = savedCursor; nextSequence = sequence; Paused = paused; LastStep = default;
     }
     private static void Bound(PhysicsVector3 v, long limit)
     { if (v.XRaw < -limit || v.XRaw > limit || v.YRaw < -limit || v.YRaw > limit || v.ZRaw < -limit || v.ZRaw > limit) throw new InvalidDataException("LAB_SAVE_INPUT_RANGE"); }
