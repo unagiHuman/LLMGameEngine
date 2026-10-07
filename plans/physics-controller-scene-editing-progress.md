@@ -1,5 +1,7 @@
 # 新Controllerと動的Scene編集の統合
 
+2026-10-07の後続「Controllerと移動床の汎用化」は[Locomotion23進捗](physics-controller-platforms-progress.md)へ追加。任意Scene・Jump／空中・段差・並進床と制作Game／Lab／SDKを接続し、D16／J18やYawとの数値合成は別工程とする。以下はv22時点の実装と検証。
+
 2026-10-07の依頼へ対応。[公開契約・C#／起動例](../spec/physics-controller-scene-editing-v22.md)。[直近履歴](physics-controller-history-progress.md)の次工程で、テスト制作向けの接続と必要な主要経路確認を完了した。
 
 ## 実装済み

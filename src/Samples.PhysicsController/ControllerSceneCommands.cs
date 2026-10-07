@@ -9,7 +9,7 @@ namespace Samples.PhysicsController;
 public sealed partial class PhysicsControllerGame
 {
     public const int MeshChunkCharacters=65536, MaximumMeshBase64Characters=103880;
-    private EditableControllerSession Scene()=>sceneOwner??throw new DevelopmentException("CONTROLLER_GAME_SCENE_EDIT_DISABLED");
+    private IControllerSceneAuthoring Scene()=>(IControllerSceneAuthoring?)locomotionOwner??sceneOwner??throw new DevelopmentException("CONTROLLER_GAME_SCENE_EDIT_DISABLED");
     public EcsEntityHandle Handle(EntityId entity)=>Scene().Get(entity).Handle;
     private EcsEntityHandle OwnedHandle(string[] a,int start)
     {
@@ -28,8 +28,8 @@ public sealed partial class PhysicsControllerGame
         string[] P(RigidPrimitiveDefinition p)=>[p.Kind.ToString(),Text(p.Dimensions.XRaw),Text(p.Dimensions.YRaw),Text(p.Dimensions.ZRaw),Text(p.MassRaw)];
         return new("body-edit",[entity.ToString(),Text(handle.Index),Text(handle.Generation),..P(expected),..P(replacement)]);
     }
-    public static DevelopmentCommand CreateBodyCommand(EntityId entity,uint collider,RigidPrimitiveDefinition definition,PhysicsVector3 position,bool isStatic=false)
-        =>new("body-spawn",[entity.ToString(),Text(collider),definition.Kind.ToString(),Text(definition.Dimensions.XRaw),Text(definition.Dimensions.YRaw),Text(definition.Dimensions.ZRaw),Text(definition.MassRaw),Text(position.XRaw),Text(position.YRaw),Text(position.ZRaw),isStatic?"static":"dynamic"]);
+    public static DevelopmentCommand CreateBodyCommand(EntityId entity,uint collider,RigidPrimitiveDefinition definition,PhysicsVector3 position,bool isStatic=false,bool kinematic=false)
+        =>new("body-spawn",[entity.ToString(),Text(collider),definition.Kind.ToString(),Text(definition.Dimensions.XRaw),Text(definition.Dimensions.YRaw),Text(definition.Dimensions.ZRaw),Text(definition.MassRaw),Text(position.XRaw),Text(position.YRaw),Text(position.ZRaw),kinematic?"kinematic":isStatic?"static":"dynamic"]);
     public static DevelopmentCommand BodyPresetCommand(EntityId entity,uint collider,RigidGeometryKind kind,PhysicsVector3 position)
     {
         long s=ControllerScene.S;var dims=kind switch{RigidGeometryKind.Sphere=>new PhysicsVector3(s/8,0,0),RigidGeometryKind.Box=>new(s/8,s/8,s/8),RigidGeometryKind.Capsule=>new(s/8,s/4,0),_=>throw new DevelopmentException("CONTROLLER_GAME_SHAPE")};
@@ -62,7 +62,11 @@ public sealed partial class PhysicsControllerGame
     private DevelopmentCommand ExpandSceneCommand(DevelopmentCommand command)
     {
         var a=command.Arguments;
-        if(command.Action=="body-spawn"&&a.Length==6)return BodyPresetCommand(EntityId.Parse(a[0]),UInt(a[1]),Kind(a[2]),Vector(a,3));
+        if(command.Action=="body-spawn"&&a.Length==6)
+        {
+            var body=BodyPresetCommand(EntityId.Parse(a[0]),UInt(a[1]),Kind(a[2]),Vector(a,3));
+            if(locomotionOwner is not null)body.Arguments[10]="static"; return body;
+        }
         if(command.Action=="joint-preset"){Count(a,4);return JointPreset(UInt(a[0]),a[1],EntityId.Parse(a[2]),EntityId.Parse(a[3]));}
         if(command.Action=="terrain-preset")
         {
@@ -71,6 +75,14 @@ public sealed partial class PhysicsControllerGame
         }
         return command;
     }
+    private LocomotionControllerSession Locomotion()=>locomotionOwner??throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_REQUIRED");
+    public DevelopmentCommand PlatformMotionCommand(EntityId entity,PhysicsVector3 target,int durationTicks)
+    { var handle=Handle(entity);return new("platform-motion",[entity.ToString(),Text(handle.Index),Text(handle.Generation),Text(target.XRaw),Text(target.YRaw),Text(target.ZRaw),Text(durationTicks)]); }
+    public DevelopmentCommand PlatformStopCommand(EntityId entity)=>OwnedCommand("platform-stop",entity);
+    public DevelopmentCommand PlatformTargetCommand(EntityId entity,PhysicsVector3 target,PhysicsQuaternion orientation)
+    {var handle=Handle(entity);return new("platform-target",[entity.ToString(),Text(handle.Index),Text(handle.Generation),Text(target.XRaw),Text(target.YRaw),Text(target.ZRaw),Text(orientation.XRaw),Text(orientation.YRaw),Text(orientation.ZRaw),Text(orientation.WRaw)]);}
+    private void ClearPlatforms()
+    {var owner=Locomotion();owner.SetKinematicTargets([]);foreach(var motion in owner.PlatformMotions)owner.ClearPlatformMotion(motion.Entity,motion.Handle);}
     private static RigidStaticMesh EditableMesh(bool ramp=false)
     {long h=ControllerScene.S/2,r=ramp?ControllerScene.S/4:0;return RigidStaticMesh.Cook([new(1,new(-h,0,-h),new(-h,0,h),new(h,r,-h)),new(2,new(h,r,-h),new(-h,0,h),new(h,r,h))],RigidMeshSidedness.FrontOnly);}
     private void ApplySceneCommand(DevelopmentCommand command)
@@ -79,8 +91,9 @@ public sealed partial class PhysicsControllerGame
         switch(command.Action)
         {
             case "body-spawn":
-                Count(a,11);if(a[10] is not("static" or "dynamic"))throw new DevelopmentException("CONTROLLER_GAME_BODY_MODE");
-                uint id=UInt(a[1]);var body=RigidShapeMassProperties.CreateBody(id,Raw(a[6]),new(Kind(a[2]),Vector(a,3)),Vector(a,7),isStatic:a[10]=="static");
+                Count(a,11);if(a[10] is not("static" or "dynamic" or "kinematic"))throw new DevelopmentException("CONTROLLER_GAME_BODY_MODE");
+                uint id=UInt(a[1]);var body=a[10]=="kinematic"?RigidShapeMassProperties.CreateKinematicBody(id,Raw(a[6]),new(Kind(a[2]),Vector(a,3)),Vector(a,7))
+                    :RigidShapeMassProperties.CreateBody(id,Raw(a[6]),new(Kind(a[2]),Vector(a,3)),Vector(a,7),isStatic:a[10]=="static");
                 scene.QueueCreateBody(new(EntityId.Parse(a[0]),"Body/"+a[1],[]),new(body,Continuous:a[10]=="dynamic"));break;
             case "body-destroy":Count(a,3);scene.QueueDestroy(OwnedHandle(a,0));break;
             case "body-edit":Count(a,13);scene.QueueEditBody(OwnedHandle(a,0),Primitive(a,3),Primitive(a,8));break;
@@ -90,6 +103,9 @@ public sealed partial class PhysicsControllerGame
             case "joint-spawn":Count(a,32);var handleA=OwnedHandle(a,2);var handleB=OwnedHandle(a,5);scene.QueueCreateJoint(new(UInt(a[0]),JointType(a[1]),scene.GetColliderId(EntityId.Parse(a[2])),scene.GetColliderId(EntityId.Parse(a[5])),Vector(a,8),Vector(a,11),Vector(a,14),Vector(a,17),Vector(a,20),Vector(a,23),Raw(a[26]),Raw(a[27]),Raw(a[28]),Raw(a[29]),Bool(a[30]),Bool(a[31])),handleA,handleB);break;
             case "joint-destroy":Count(a,2);if(!ulong.TryParse(a[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ulong generation)||generation.ToString(System.Globalization.CultureInfo.InvariantCulture)!=a[1])throw new DevelopmentException("CONTROLLER_GAME_GENERATION");scene.QueueDestroyJoint(new(UInt(a[0]),generation));break;
             case "clear-commands":Count(a,0);scene.ClearCommands();break;
+            case "platform-motion":Count(a,7);var motionHandle=OwnedHandle(a,0);Locomotion().SetPlatformMotion(EntityId.Parse(a[0]),motionHandle,Vector(a,3),checked((int)Raw(a[6])));break;
+            case "platform-stop":Count(a,3);var stopHandle=OwnedHandle(a,0);Locomotion().ClearPlatformMotion(EntityId.Parse(a[0]),stopHandle);break;
+            case "platform-target":Count(a,10);var targetHandle=OwnedHandle(a,0);var targetEntity=EntityId.Parse(a[0]);var owner=Locomotion();owner.SetKinematicTargets(owner.PendingKinematicTargets.Where(t=>t.Entity!=targetEntity).Append(new(targetEntity,targetHandle,Vector(a,3),new(Raw(a[6]),Raw(a[7]),Raw(a[8]),Raw(a[9])))));break;
             default:throw new DevelopmentException("CONTROLLER_GAME_COMMAND");
         }
     }

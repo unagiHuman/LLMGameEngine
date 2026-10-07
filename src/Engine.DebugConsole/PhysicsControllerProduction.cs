@@ -5,26 +5,44 @@ namespace Engine.DebugConsole;
 
 internal sealed unsafe partial class PhysicsDevelopmentWindow
 {
-    private bool ProductionController=>controller.Client.Reply.Profile is "physics-controller-dynamic16-v1" or "physics-controller-joint18-v1" or "physics-controller-yaw17-v1";
+    private bool ProductionController=>controller.Client.Reply.Profile is "physics-controller-dynamic16-v1" or "physics-controller-joint18-v1" or "physics-controller-yaw17-v1" or "physics-controller-locomotion23-v1";
     private bool ProductionYaw=>controller.Client.Reply.Profile=="physics-controller-yaw17-v1";
-    private bool ProductionSceneEditing=>ProductionController&&PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply).TryGetProperty("sceneEditing",out var scene)&&scene.GetBoolean();
+    private bool ProductionLocomotion=>controller.Client.Reply.Profile=="physics-controller-locomotion23-v1";
+    private bool ProductionSceneEditing=>ProductionCapability("sceneEditing");
+    private bool ProductionCapability(string name)
+    {
+        if(!ProductionController)return false;
+        var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);
+        if(state.TryGetProperty("capabilities",out var capabilities))return capabilities.TryGetProperty(name,out var enabled)&&enabled.GetBoolean();
+        // Existing SDK20/21/22 declarations predate explicit capability Inspect.
+        return name switch{"sceneEditing"=>state.TryGetProperty("sceneEditing",out var editable)&&editable.GetBoolean(),"walk"=>!ProductionYaw,"joints"=>controller.Client.Reply.Profile=="physics-controller-joint18-v1",_=>false};
+    }
     private nint productionStatus;
     private void CreateProductionControllerControls()
     {
-        productionStatus=Control("STATIC","",0x50000000,10,ProductionSceneEditing?958:745,1120,95,0);
+        productionStatus=Control("STATIC","",0x50000000,10,ProductionLocomotion?1010:ProductionSceneEditing?958:745,1120,95,0);
         foreach(int id in new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],id==14&&ProductionSceneEditing?1:0);
-        NativeWindow.Text(buttons[3],ProductionSceneEditing?"Spawn Sphere":"Jump");NativeWindow.Text(buttons[4],ProductionSceneEditing?"Spawn Box":"Clear Pending");
-        NativeWindow.Enable(buttons[3],ProductionSceneEditing?1:0);
+        NativeWindow.Text(buttons[3],ProductionCapability("jump")?"Jump":ProductionSceneEditing?"Spawn Sphere":"Jump");NativeWindow.Text(buttons[4],ProductionSceneEditing?ProductionLocomotion?"Static Box":"Spawn Box":"Clear Pending");
+        NativeWindow.Enable(buttons[3],ProductionCapability("jump")||ProductionSceneEditing?1:0);
         NativeWindow.Text(buttons[19],ProductionYaw?"Yaw +90°":"Move right");
         NativeWindow.Text(buttons[20],ProductionYaw?"Yaw -90°":"Move left");
         NativeWindow.Text(buttons[21],"Clear Pending");
+        if(ProductionLocomotion)
+        {
+            Control("STATIC","Selected kinematic platform · current UUID and full handle · 1/64 m translation over 8 ticks",0x50000000,10,958,1110,22,0);
+            Button(35,"Floor +X",10,982,120);Button(36,"Floor -X",135,982,120);Button(37,"Floor Up",260,982,120);Button(38,"Floor Stop",385,982,120);
+            var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);uint ground=state.GetProperty("groundId").GetUInt32();
+            var owner=controller.Client.Reply.Entities.SingleOrDefault(e=>e.Fields.Any(f=>f.Name=="physics-binding.colliderId"&&f.Value==Raw(ground)));
+            if(owner is not null)entitySelection=new(owner.Id,owner.Index,owner.Generation);
+        }
     }
     private void ProductionControllerAction(int id)
     {
-        if(ProductionSceneEditing&&id is 3 or 4){SpawnBody(id==3?"Sphere":"Box");return;}
-        if(id is 4 or 21){controller.Client.Send(ProductionYaw?"clear-target":"clear-input");if(ProductionSceneEditing)controller.Client.Send("clear-commands");return;}
+        if(ProductionLocomotion&&id is >=35 and <=38){ProductionPlatformAction(id);return;}
+        if(ProductionSceneEditing&&(id==4||id==3&&!ProductionCapability("jump"))){SpawnBody(id==3?"Sphere":"Box");return;}
+        if(id is 4 or 21){controller.Client.Send(ProductionYaw?"clear-target":"clear-input");if(ProductionLocomotion)controller.Client.Send("clear-target");if(ProductionSceneEditing)controller.Client.Send("clear-commands");return;}
         if(id is 19 or 20){controller.Client.Send(ProductionYaw?(id==19?"yaw-right":"yaw-left"):(id==19?"right":"left"));return;}
-        if(id==3&&!ProductionYaw)
+        if(id==3&&ProductionCapability("jump"))
         {
             var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);var pending=state.GetProperty("pendingInput");
             string RawValue(string name)=>pending.ValueKind==JsonValueKind.Null?"0":Raw(pending.GetProperty(name).GetInt64());
@@ -36,8 +54,34 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
         var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);
         string retention=state.TryGetProperty("history",out var history)?$" · History {history.GetString()} · replay Tick {state.GetProperty("historyStartTick").GetInt64()}..{state.GetProperty("tick").GetInt64()}":"";
         NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · {(ProductionSceneEditing?"ECS UUID / full handle":"fixed presentation UUIDs")} · Tick {state.GetProperty("tick").GetInt64()}{retention}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
+        if(ProductionLocomotion)RefreshProductionPlatforms();
+    }
+    private DevelopmentEntity ProductionPlatformOwner()
+    {
+        if(!ProductionCapability("translationPlatforms"))throw new DevelopmentException("CONSOLE_PLATFORM_CAPABILITY");
+        var owner=Selected();var body=BodyView(owner);
+        if(body.GetProperty("pinned").GetBoolean()||!body.GetProperty("kinematic").GetBoolean())throw new DevelopmentException("CONSOLE_PLATFORM_SELECTION");
+        return owner;
+    }
+    private void RefreshProductionPlatforms()
+    {
+        if(!ProductionLocomotion)return;bool enabled=true;
+        try{_=ProductionPlatformOwner();}catch(Exception e)when(e is DevelopmentException or JsonException or KeyNotFoundException or InvalidOperationException){enabled=false;}
+        foreach(int id in new[]{35,36,37,38})NativeWindow.Enable(buttons[id],enabled?1:0);
+    }
+    private void ProductionPlatformAction(int id)
+    {
+        var owner=ProductionPlatformOwner();string[] handle=[owner.Id,Raw(owner.Index),Raw(owner.Generation)];
+        if(id==38){controller.Client.Send("platform-stop",handle);return;}
+        var field=owner.Fields.Single(f=>f.Name=="Controller.pose"&&f.Kind=="Json"&&!f.Writable);
+        using var pose=JsonDocument.Parse(field.Value);var p=pose.RootElement;const long delta=4294967296L/64;
+        long x=p.GetProperty("positionXRaw").GetInt64(),y=p.GetProperty("positionYRaw").GetInt64(),z=p.GetProperty("positionZRaw").GetInt64();
+        if(id==35)x=checked(x+delta);else if(id==36)x=checked(x-delta);else if(id==37)y=checked(y+delta);else throw new DevelopmentException("CONSOLE_PLATFORM_ACTION");
+        controller.Client.Send("platform-motion",[..handle,Raw(x),Raw(y),Raw(z),"8"]);
     }
     internal string ProductionControllerText=>ReadText(productionStatus);
+    internal bool ProductionJumpEnabled=>NativeWindow.IsEnabled(buttons[3])!=0;
+    internal bool ProductionFloorControlsEnabled=>buttons.TryGetValue(35,out nint button)&&NativeWindow.IsEnabled(button)!=0;
 }
 
 internal static partial class PhysicsDevelopmentProgram
@@ -51,6 +95,7 @@ internal static partial class PhysicsDevelopmentProgram
     }
     private static void ProductionControllerSmoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,bool stabilized,Action<string,bool> check)
     {
+        if(c.Client.Reply.Profile=="physics-controller-locomotion23-v1"){LocomotionProductionSmoke(c,w,output,check);return;}
         if(ProductionState(c.Client.Reply).TryGetProperty("sceneEditing",out var editable)&&editable.GetBoolean()){EditableProductionSmoke(c,w,output,stabilized,check);return;}
         bool yaw=c.Client.Reply.Profile=="physics-controller-yaw17-v1";string profile=c.Client.Reply.Profile;
         check("selected-profile-mode-inspect",ProductionState(c.Client.Reply).GetProperty("stabilized").GetBoolean()==stabilized&&w.ProductionControllerText.Contains("fixed presentation UUIDs",StringComparison.Ordinal));

@@ -5,7 +5,7 @@ using Engine.Physics.Session;
 
 namespace Samples.PhysicsController;
 
-public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18 }
+public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23 }
 
 /// <summary>Small authored examples using only public numeric factories. Game constructors also accept any compatible owned numeric scene.</summary>
 public static class ControllerScene
@@ -34,6 +34,14 @@ public static class ControllerScene
         return new(joint ? [actor, a, b] : [actor, a], [new(GroundId, PhysicsVector3.UnitY, 0)], new(default, 0, 0, true),
             joint ? [new(10, JointKind.BallSocket, 2, 3, new(S / 8, 0, 0), new(-S / 8, 0, 0), default, default, default, default)] : [],
             continuousBodies: joint ? [2, 3] : [2], kinematicBodies: [ActorId], contactManifoldCcd: true);
+    }
+    /// <summary>An authored finite floor; callers may instead supply their own World, UUIDs and settings.</summary>
+    public static LocomotionControllerSession Locomotion()
+    {
+        var actor=RigidShapeMassProperties.CreateBody(ActorId,S,RigidGeometry.Capsule(S/8,S/4),new(0,S/8+3*S/8+S/4096,0),isStatic:true);
+        var floor=RigidShapeMassProperties.CreateBody(GroundId,S,RigidGeometry.Box(new(2*S,S/8,2*S)),default,isStatic:true);
+        var world=new RigidDynamicsWorld([actor,floor],settings:new(default,0,0,true),kinematicBodies:[ActorId,GroundId]);
+        return new(world,Bindings(world),Entity(ActorId),new(ActorId));
     }
     public static YawBoxCarryWorld Yaw()
     {

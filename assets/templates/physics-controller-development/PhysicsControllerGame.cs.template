@@ -15,6 +15,7 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     private JointCapsuleControllerWorld? jointOwner;
     private YawBoxCarryWorld? yawOwner;
     private EditableControllerSession? sceneOwner;
+    private LocomotionControllerSession? locomotionOwner;
     private readonly byte[] initial;
     private List<Applied> tape = [];
     private Checkpoint checkpoint = null!, latestCheckpoint = null!;
@@ -31,12 +32,15 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
         if(profile == PhysicsControllerProfile.Yaw17 && stabilized) throw new DevelopmentException("CONTROLLER_GAME_YAW_STABILIZATION_UNSUPPORTED");
         switch(profile)
         {
+            case PhysicsControllerProfile.Locomotion23:
+                if(stabilized) throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_STABILIZATION_UNSUPPORTED");
+                locomotionOwner = ControllerScene.Locomotion(); break;
             case PhysicsControllerProfile.Dynamic16: dynamicOwner = ControllerScene.Dynamic(stabilized); break;
             case PhysicsControllerProfile.Joint18: jointOwner = ControllerScene.Joint(stabilized); break;
             case PhysicsControllerProfile.Yaw17: yawOwner = ControllerScene.Yaw(); break;
             default: throw new DevelopmentException("CONTROLLER_GAME_PROFILE");
         }
-        ControllerProfile = profile; History = history; if(editableScene) EnableSceneEditing(); initial = NumericSave(); InitializeHistory(); Validate();
+        ControllerProfile = profile; History = history; if(editableScene && locomotionOwner is null) EnableSceneEditing(); initial = NumericSave(); InitializeHistory(); Validate();
     }
     public PhysicsControllerGame(DynamicCapsuleControllerWorld owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second, bool editableScene = false)
     { ArgumentNullException.ThrowIfNull(owner); dynamicOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Dynamic16; History = history; if(editableScene) EnableSceneEditing(); initial = NumericSave(); InitializeHistory(); Validate(); }
@@ -46,11 +50,16 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     { ArgumentNullException.ThrowIfNull(owner); yawOwner = owner.Fork(); ControllerProfile = PhysicsControllerProfile.Yaw17; History = history; initial = NumericSave(); InitializeHistory(); Validate(); }
     public PhysicsControllerGame(EditableControllerSession owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
     { ArgumentNullException.ThrowIfNull(owner);if(owner.Systems.Length!=0)throw new DevelopmentException("CONTROLLER_GAME_CUSTOM_SYSTEMS_UNSUPPORTED");sceneOwner=owner.Fork(); ControllerProfile=owner.Profile==EditableControllerProfile.Dynamic16?PhysicsControllerProfile.Dynamic16:PhysicsControllerProfile.Joint18; History=history; initial=NumericSave(); InitializeHistory(); Validate(); }
+    public PhysicsControllerGame(LocomotionControllerSession owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
+    { ArgumentNullException.ThrowIfNull(owner); if(owner.Systems.Length!=0) throw new DevelopmentException("CONTROLLER_GAME_CUSTOM_SYSTEMS_UNSUPPORTED"); locomotionOwner=owner.Fork(); ControllerProfile=PhysicsControllerProfile.Locomotion23; History=history; initial=NumericSave(); InitializeHistory(); Validate(); }
     private PhysicsControllerGame(PhysicsControllerProfile profile, byte[] initialBytes, ControllerReplayHistory history)
     { ControllerProfile=profile; initial=initialBytes; History=history; }
     public PhysicsControllerProfile ControllerProfile { get; }
     public ControllerReplayHistory History { get; }
-    public bool SceneEditing => sceneOwner is not null;
+    public bool SceneEditing => sceneOwner is not null || locomotionOwner is not null;
+    public ControllerCapabilities Capabilities => (ControllerProfile switch { PhysicsControllerProfile.Locomotion23 => ControllerCapabilities.Locomotion, PhysicsControllerProfile.Dynamic16 => ControllerCapabilities.Dynamic, PhysicsControllerProfile.Joint18 => ControllerCapabilities.Joint, _ => ControllerCapabilities.YawCarry }) with { SceneEditing = SceneEditing };
+    public LocomotionControllerSession LocomotionSession => locomotionOwner?.Fork() ?? throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_REQUIRED");
+    public int StructuralPendingCount => locomotionOwner?.PendingCount ?? sceneOwner?.PendingCount ?? 0;
     public EditableControllerSession EditableSession => sceneOwner?.Fork() ?? throw new DevelopmentException("CONTROLLER_GAME_SCENE_EDIT_DISABLED");
     public int ReplayWindowTicks => PhysicsControllerHistory.WindowTicks(History);
     public long HistoryStartTick => checkpoint.Tick;
@@ -60,22 +69,23 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     public bool UsesBoundedHistory => History != ControllerReplayHistory.Full;
     public long HistoryCheckpointSequence => checkpoint.Sequence;
     public bool Stabilized => sceneOwner?.StabilizationV19Enabled ?? dynamicOwner?.StabilizationV19Enabled ?? jointOwner?.StabilizationV19Enabled ?? false;
-    public string Profile => ControllerProfile switch { PhysicsControllerProfile.Dynamic16 => "physics-controller-dynamic16-v1", PhysicsControllerProfile.Joint18 => "physics-controller-joint18-v1", _ => "physics-controller-yaw17-v1" };
-    public string ActiveControllerContract => sceneOwner?.ActiveControllerContract ?? dynamicOwner?.ActiveContractId ?? jointOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
-    public string ActiveExecutionContract => sceneOwner?.ActiveExecutionContract ?? jointOwner?.ActiveExecutionContractId ?? dynamicOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
-    public string Contract => (SceneEditing?"controller-production-editablescene-fullhandle-checkpoint-retainedsuffix-v22":ContractId) + "|history=" + PhysicsControllerHistory.Text(History) + "|" + ActiveControllerContract + "|" + ActiveExecutionContract;
+    public string Profile => ControllerProfile switch { PhysicsControllerProfile.Locomotion23 => "physics-controller-locomotion23-v1", PhysicsControllerProfile.Dynamic16 => "physics-controller-dynamic16-v1", PhysicsControllerProfile.Joint18 => "physics-controller-joint18-v1", _ => "physics-controller-yaw17-v1" };
+    public string ActiveControllerContract => locomotionOwner is not null ? CapsuleControllerWorld.ContractId : sceneOwner?.ActiveControllerContract ?? dynamicOwner?.ActiveContractId ?? jointOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
+    public string ActiveExecutionContract => locomotionOwner is not null ? LocomotionControllerSession.ContractId : sceneOwner?.ActiveExecutionContract ?? jointOwner?.ActiveExecutionContractId ?? dynamicOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
+    public string Contract => (locomotionOwner is not null?"controller-production-locomotion-platformplans-fullhandle-checkpoint-retainedsuffix-v23":SceneEditing?"controller-production-editablescene-fullhandle-checkpoint-retainedsuffix-v22":ContractId) + "|history=" + PhysicsControllerHistory.Text(History) + "|" + ActiveControllerContract + "|" + ActiveExecutionContract;
     public int TickHz => 64;
-    public long Tick => sceneOwner?.Tick ?? dynamicOwner?.Tick ?? jointOwner?.Tick ?? yawOwner!.Tick;
+    public long Tick => locomotionOwner?.Tick ?? sceneOwner?.Tick ?? dynamicOwner?.Tick ?? jointOwner?.Tick ?? yawOwner!.Tick;
     public long Score => score;
     public int TapeCount => tape.Count;
-    public int PendingCount => (sceneOwner?.PendingCount ?? 0) + ((sceneOwner?.PendingInput ?? dynamicOwner?.PendingInput ?? jointOwner?.PendingInput) is not null || yawOwner?.PendingTarget is not null ? 1 : 0);
-    public uint ActorId => sceneOwner?.ActorId ?? dynamicOwner?.Settings.BodyId ?? jointOwner?.Settings.BodyId ?? yawOwner!.Settings.ActorId;
+    public int PendingCount => StructuralPendingCount + (locomotionOwner?.PlatformMotions.Length ?? 0) + (locomotionOwner?.PendingKinematicTargets.Length ?? 0) + ((locomotionOwner?.PendingInput ?? sceneOwner?.PendingInput ?? dynamicOwner?.PendingInput ?? jointOwner?.PendingInput) is not null || yawOwner?.PendingTarget is not null ? 1 : 0);
+    public uint ActorId => locomotionOwner?.Settings.BodyId ?? sceneOwner?.ActorId ?? dynamicOwner?.Settings.BodyId ?? jointOwner?.Settings.BodyId ?? yawOwner!.Settings.ActorId;
     public byte[] NumericBytes => NumericSave();
-    public PhysicsControllerObservation Observe() => sceneOwner is {} s ? new(this,s.Physics,s.GroundId,s.GroundNormal,s.Displacement,default,s.PendingInput,null,null,s.PhysicsBindings,s.Entities,s.JointBindings)
+    public PhysicsControllerObservation Observe() => locomotionOwner is {} l ? new(this,l.Physics,l.State.GroundId,l.State.GroundNormal,l.State.Displacement,l.State.Carry,l.PendingInput,null,null,l.PhysicsBindings,l.Entities,[],l.State,l.PlatformMotions,l.PendingKinematicTargets)
+        : sceneOwner is {} s ? new(this,s.Physics,s.GroundId,s.GroundNormal,s.Displacement,default,s.PendingInput,null,null,s.PhysicsBindings,s.Entities,s.JointBindings)
         : dynamicOwner is {} d ? new(this, d.World, d.State.GroundId, d.State.GroundNormal, d.State.Displacement, default, d.PendingInput, null, null)
         : jointOwner is {} j ? new(this, j.World, j.State.GroundId, j.State.GroundNormal, j.State.Displacement, default, j.PendingInput, null, null)
         : new(this, yawOwner!.QueryWorld, yawOwner.State.GroundId, yawOwner.State.GroundNormal, yawOwner.State.Carry, yawOwner.State.Carry, null, yawOwner.PendingTarget, yawOwner.Plan);
-    private byte[] NumericSave() => sceneOwner?.Save() ?? dynamicOwner?.Save() ?? jointOwner?.Save() ?? yawOwner!.Save();
+    private byte[] NumericSave() => locomotionOwner?.Save() ?? sceneOwner?.Save() ?? dynamicOwner?.Save() ?? jointOwner?.Save() ?? yawOwner!.Save();
     private void EnableSceneEditing()
     {
         if(dynamicOwner is {} d){sceneOwner=new(d.World,ControllerScene.Bindings(d.World),ControllerScene.Entity(d.Settings.BodyId),d.Settings);if(d.PendingInput is {} input)sceneOwner.SetInput(sceneOwner.ControllerHandle,input);}
@@ -87,7 +97,7 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     {
         var copy = new PhysicsControllerGame(ControllerProfile, initial, History);
         copy.dynamicOwner = dynamicOwner?.Fork(); copy.jointOwner = jointOwner?.Fork(); copy.yawOwner = yawOwner?.Fork();
-        copy.sceneOwner=sceneOwner?.Fork();
+        copy.sceneOwner=sceneOwner?.Fork(); copy.locomotionOwner=locomotionOwner?.Fork();
         copy.score = score; copy.tape = tape.Select(x => x with { Command = Clone(x.Command) }).ToList(); copy.saved = saved;
         copy.checkpoint = checkpoint; copy.latestCheckpoint = latestCheckpoint; copy.acceptedSequence = acceptedSequence; return copy;
     }
@@ -95,6 +105,7 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
         ControllerReplayHistory history = ControllerReplayHistory.Recent1Second) => bytes.Length>=8 && bytes[..8].SequenceEqual("MUTEDT22"u8)
         ? FromEditable(profile,bytes,history) : profile switch
     {
+        PhysicsControllerProfile.Locomotion23 => new(LocomotionControllerSession.Load(bytes),history),
         PhysicsControllerProfile.Dynamic16 => new(DynamicCapsuleControllerWorld.Load(bytes),history),
         PhysicsControllerProfile.Joint18 => new(JointCapsuleControllerWorld.Load(bytes),history),
         PhysicsControllerProfile.Yaw17 => new(YawBoxCarryWorld.Load(bytes),history),
@@ -121,7 +132,7 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
             candidate.tape.Add(new(candidate.acceptedSequence, beforeTick, Clone(primary), result.Before, result.After));
             candidate.UpdateHistory(primary.Action == "reset");
             _ = candidate.Save(); dynamicOwner = candidate.dynamicOwner; jointOwner = candidate.jointOwner; yawOwner = candidate.yawOwner;
-            sceneOwner=candidate.sceneOwner;
+            sceneOwner=candidate.sceneOwner; locomotionOwner=candidate.locomotionOwner;
             score = candidate.score; tape = candidate.tape; saved = candidate.saved;
             checkpoint = candidate.checkpoint; latestCheckpoint = candidate.latestCheckpoint; acceptedSequence = candidate.acceptedSequence;
         }
@@ -152,21 +163,21 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
             case "step":
                 Count(args,0); if(Tick >= MaximumTicks) throw new DevelopmentException("CONTROLLER_GAME_TICK_LIMIT");
                 before = score; after = logic(before,1); if(after < 0) throw new DevelopmentException("CONTROLLER_GAME_SCORE_LIMIT");
-                if(sceneOwner is {} s) _=s.Step(); else if(dynamicOwner is {} d) _ = d.Step(); else if(jointOwner is {} j) _ = j.Step(); else _ = yawOwner!.Step(); score = after; break;
+                if(locomotionOwner is {} l) _=l.Step(); else if(sceneOwner is {} s) _=s.Step(); else if(dynamicOwner is {} d) _ = d.Step(); else if(jointOwner is {} j) _ = j.Step(); else _ = yawOwner!.Step(); score = after; break;
             case "input":
                 Count(args,4); if(yawOwner is not null) throw new DevelopmentException("CONTROLLER_GAME_YAW_WALK_UNSUPPORTED");
                 var input = new CapsuleControllerInput(new(Raw(args[0]),Raw(args[1]),Raw(args[2])), Bool(args[3]));
-                if(sceneOwner is {} inputS) inputS.SetInput(inputS.ControllerHandle,input); else if(dynamicOwner is {} inputD) inputD.SetInput(input); else jointOwner!.SetInput(input); break;
+                if(locomotionOwner is {} inputL) inputL.SetInput(inputL.ControllerHandle,input); else if(sceneOwner is {} inputS) inputS.SetInput(inputS.ControllerHandle,input); else if(dynamicOwner is {} inputD) inputD.SetInput(input); else jointOwner!.SetInput(input); break;
             case "clear-input":
                 Count(args,0); if(yawOwner is not null) throw new DevelopmentException("CONTROLLER_GAME_YAW_WALK_UNSUPPORTED");
-                if(sceneOwner is {} clearS) clearS.ClearInput(clearS.ControllerHandle); else if(dynamicOwner is {} clearD) clearD.ClearInput(); else jointOwner!.ClearInput(); break;
+                if(locomotionOwner is {} clearL) clearL.ClearInput(clearL.ControllerHandle); else if(sceneOwner is {} clearS) clearS.ClearInput(clearS.ControllerHandle); else if(dynamicOwner is {} clearD) clearD.ClearInput(); else jointOwner!.ClearInput(); break;
             case "yaw-target":
                 Count(args,5); if(yawOwner is null) throw new DevelopmentException("CONTROLLER_GAME_YAW_PROFILE_REQUIRED");
                 yawOwner.SetTarget(new(new(Raw(args[0]),Raw(args[1]),Raw(args[2]),Raw(args[3])), checked((int)Raw(args[4])))); break;
             case "clear-target":
-                Count(args,0); if(yawOwner is null) throw new DevelopmentException("CONTROLLER_GAME_YAW_PROFILE_REQUIRED"); yawOwner.ClearTarget(); break;
+                Count(args,0); if(locomotionOwner is not null) ClearPlatforms(); else if(yawOwner is null) throw new DevelopmentException("CONTROLLER_GAME_YAW_PROFILE_REQUIRED"); else yawOwner.ClearTarget(); break;
             case "reset":
-                Count(args,0); var reset = FromNumeric(ControllerProfile,initial,History); dynamicOwner=reset.dynamicOwner; jointOwner=reset.jointOwner; yawOwner=reset.yawOwner; sceneOwner=reset.sceneOwner; score=0; break;
+                Count(args,0); var reset = FromNumeric(ControllerProfile,initial,History); dynamicOwner=reset.dynamicOwner; jointOwner=reset.jointOwner; yawOwner=reset.yawOwner; sceneOwner=reset.sceneOwner; locomotionOwner=reset.locomotionOwner; score=0; break;
             default: ApplySceneCommand(command); break;
         }
         ValidateNumeric(); return(before,after);
@@ -184,7 +195,7 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     }
     private void RestoreNumeric(ReadOnlySpan<byte> bytes)
     {
-        if(sceneOwner is {} s) s.Restore(bytes);
+        if(locomotionOwner is {} l) l.Restore(bytes); else if(sceneOwner is {} s) s.Restore(bytes);
         else if(dynamicOwner is {} d) d.Restore(bytes);
         else if(jointOwner is {} j) j.Restore(bytes);
         else yawOwner!.Restore(bytes);
@@ -192,7 +203,8 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     private void ValidateNumeric()
     {
         if(Tick is < 0 or > MaximumTicks || score < 0) throw new DevelopmentException("CONTROLLER_GAME_LIMIT");
-        if((sceneOwner is not null ? 1 : 0)+(dynamicOwner is not null ? 1 : 0)+(jointOwner is not null ? 1 : 0)+(yawOwner is not null ? 1 : 0)!=1) throw new DevelopmentException("CONTROLLER_GAME_OWNER");
+        if(locomotionOwner is {} l && l.PlatformMotions.Any(m=>m.StartTick>MaximumTicks-m.DurationTicks)) throw new DevelopmentException("CONTROLLER_GAME_TICK_LIMIT");
+        if((locomotionOwner is not null ? 1 : 0)+(sceneOwner is not null ? 1 : 0)+(dynamicOwner is not null ? 1 : 0)+(jointOwner is not null ? 1 : 0)+(yawOwner is not null ? 1 : 0)!=1) throw new DevelopmentException("CONTROLLER_GAME_OWNER");
     }
     private void Validate()
     {

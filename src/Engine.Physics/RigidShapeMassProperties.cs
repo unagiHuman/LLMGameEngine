@@ -91,6 +91,13 @@ public static class RigidShapeMassProperties
             (orientation ?? PhysicsQuaternion.Identity).Canonicalize(), angularMomentum), isStatic, geometry);
         RigidContactSolver.Validate(b); return b;
     }
+    /// <summary>Create a fixed-orientation, translation-only kinematic body for public topology authoring.</summary>
+    public static ContactBody CreateKinematicBody(uint id, long massRaw, RigidGeometry geometry, PhysicsVector3 position,
+        PhysicsQuaternion? orientation = null)
+    {
+        var body = CreateBody(id, massRaw, geometry, position, orientation: orientation, isStatic: true) with { IsKinematic = true };
+        RigidContactSolver.Validate(body); return body;
+    }
     internal static void Validate(ContactBody body, bool validateAngularSpeed = true)
     {
         var state = body.State; var d = state.Definition; var g = body.Geometry!;

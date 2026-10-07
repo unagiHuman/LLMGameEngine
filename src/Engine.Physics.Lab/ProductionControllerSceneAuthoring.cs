@@ -20,7 +20,7 @@ internal static class ProductionControllerSceneAuthoring
     internal static ControllerMirror? Body(PhysicsControllerGame game)
     {
         var state=game.Observe();var world=state.Physics;var connected=world.Joints.SelectMany(j=>new[]{j.BodyA,j.BodyB}).ToHashSet();
-        uint body=world.Bodies.Where(b=>!b.IsStatic&&b.State.Definition.Id!=game.ActorId&&!connected.Contains(b.State.Definition.Id)).OrderByDescending(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
+        uint body=world.Bodies.Where(b=>(!b.IsStatic||game.Capabilities.TranslationPlatforms)&&b.State.Definition.Id!=game.ActorId&&b.State.Definition.Id!=state.GroundId&&!connected.Contains(b.State.Definition.Id)).OrderByDescending(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
         return body==0?null:state.Mirror(body);
     }
     internal static ControllerMirror? Terrain(PhysicsControllerGame game)
@@ -48,14 +48,14 @@ internal static class ProductionControllerSceneAuthoring
     {
         var game=owner.Game;if(!game.SceneEditing)throw new InvalidDataException("LAB_PRODUCTION_SCENE_DISABLED");
         if(action==ProductionSceneAction.ClearCommands){owner.Execute("clear-commands");return;}
-        if(game.EditableSession.PendingCount!=0)throw new InvalidDataException("LAB_PRODUCTION_SCENE_PENDING_STEP_OR_CLEAR");
+        if(game.StructuralPendingCount!=0)throw new InvalidDataException("LAB_PRODUCTION_SCENE_PENDING_STEP_OR_CLEAR");
         switch(action)
         {
             case ProductionSceneAction.Sphere:
             case ProductionSceneAction.Box:
             case ProductionSceneAction.Capsule:
                 uint collider=Collider(game);var kind=action==ProductionSceneAction.Sphere?RigidGeometryKind.Sphere:action==ProductionSceneAction.Box?RigidGeometryKind.Box:RigidGeometryKind.Capsule;
-                owner.Execute(PhysicsControllerGame.BodyPresetCommand(Entity(game),collider,kind,new(-S,3*S/8+S/4096,checked((collider-100L)*S/2))));break;
+                var spawn=PhysicsControllerGame.BodyPresetCommand(Entity(game),collider,kind,new(-S,3*S/8+S/4096,checked((collider-100L)*S/2)));if(game.Capabilities.TranslationPlatforms)spawn.Arguments[10]="static";owner.Execute(spawn);break;
             case ProductionSceneAction.DeleteBody:
                 owner.Execute(game.BodyDestroyCommand((Body(game)??throw new InvalidDataException("LAB_PRODUCTION_NO_FREE_BODY")).Entity));break;
             case ProductionSceneAction.Shape:

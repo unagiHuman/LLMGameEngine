@@ -22,9 +22,9 @@ public sealed partial class PhysicsControllerGame
         var o=Observe(); using var stream=new MemoryStream(); using var writer=new Utf8JsonWriter(stream);
         writer.WriteStartObject(); writer.WriteString("profile",ControllerProfile.ToString()); writer.WriteBoolean("stabilized",Stabilized);
         writer.WriteString("controllerContract",ActiveControllerContract); writer.WriteString("executionContract",ActiveExecutionContract);
-        writer.WriteBoolean("sceneEditing",SceneEditing);writer.WriteNumber("pendingCommands",sceneOwner?.PendingCount??0);
+        writer.WriteBoolean("sceneEditing",SceneEditing);writer.WriteNumber("pendingCommands",StructuralPendingCount);
         writer.WriteString("identityKind",SceneEditing?"ecs-fullhandle-owner":"fixed-presentation-mirror"); writer.WriteNumber("tick",Tick); writer.WriteNumber("actorId",ActorId); writer.WriteNumber("groundId",o.GroundId);
-        writer.WriteString("groundEntity",o.Mirror(o.GroundId).Entity.ToString()); writer.WriteNumber("score",Score); writer.WriteNumber("acceptedCommands",TapeCount);
+        if(o.GroundId!=0)writer.WriteString("groundEntity",o.Mirror(o.GroundId).Entity.ToString());else writer.WriteNull("groundEntity"); writer.WriteNumber("score",Score); writer.WriteNumber("acceptedCommands",TapeCount);
         writer.WriteString("history",PhysicsControllerHistory.Text(History)); writer.WriteNumber("historyStartTick",HistoryStartTick);
         writer.WriteNumber("historyStartSequence",HistoryStartSequence); writer.WriteNumber("retainedHistoryTicks",RetainedHistoryTicks);
         writer.WriteNumber("replayWindowTicks",ReplayWindowTicks); writer.WriteNumber("acceptedCommandSequence",AcceptedCommandSequence);
@@ -32,6 +32,11 @@ public sealed partial class PhysicsControllerGame
         if(o.PendingInput is {} input) { writer.WriteStartObject("pendingInput"); Vector(writer,"translation",input.Translation); writer.WriteBoolean("jump",input.Jump); writer.WriteEndObject(); } else writer.WriteNull("pendingInput");
         if(o.PendingTarget is {} target) { writer.WriteStartObject("pendingTarget"); Quaternion(writer,"orientation",target.Orientation); writer.WriteNumber("durationTicks",target.DurationTicks); writer.WriteEndObject(); } else writer.WriteNull("pendingTarget");
         if(o.YawPlan is {} plan) { writer.WriteStartObject("yawPlan"); Quaternion(writer,"source",plan.Source); Quaternion(writer,"target",plan.Target); writer.WriteNumber("startedTick",plan.StartedTick); writer.WriteNumber("durationTicks",plan.DurationTicks); writer.WriteEndObject(); } else writer.WriteNull("yawPlan");
+        writer.WriteStartObject("capabilities"); var caps=Capabilities;
+        writer.WriteBoolean("walk",caps.Walk);writer.WriteBoolean("jump",caps.Jump);writer.WriteBoolean("steps",caps.Steps);writer.WriteBoolean("translationPlatforms",caps.TranslationPlatforms);writer.WriteBoolean("yawPlatforms",caps.YawPlatforms);writer.WriteBoolean("dynamicPush",caps.DynamicPush);writer.WriteBoolean("joints",caps.Joints);writer.WriteBoolean("sceneEditing",caps.SceneEditing);writer.WriteEndObject();
+        if(o.LocomotionState is {} state){writer.WriteBoolean("grounded",state.Grounded);writer.WriteNumber("verticalSpeedRaw",state.VerticalSpeedRaw);writer.WriteBoolean("stepped",state.Stepped);}else writer.WriteBoolean("grounded",o.GroundId!=0);
+        writer.WriteStartArray("platformMotions");foreach(var m in o.PlatformMotions){writer.WriteStartObject();writer.WriteString("entity",m.Entity.ToString());writer.WriteNumber("index",m.Handle.Index);writer.WriteNumber("generation",m.Handle.Generation);writer.WriteNumber("colliderId",m.ColliderId);writer.WriteNumber("startTick",m.StartTick);writer.WriteNumber("durationTicks",m.DurationTicks);Vector(writer,"start",m.StartPosition);Vector(writer,"target",m.TargetPosition);Quaternion(writer,"orientation",m.Orientation);writer.WriteEndObject();}writer.WriteEndArray();
+        writer.WriteStartArray("platformTargets");foreach(var t in o.PlatformTargets){writer.WriteStartObject();writer.WriteString("entity",t.Entity.ToString());writer.WriteNumber("index",t.Handle.Index);writer.WriteNumber("generation",t.Handle.Generation);Vector(writer,"position",t.Position);Quaternion(writer,"orientation",t.Orientation);writer.WriteEndObject();}writer.WriteEndArray();
         writer.WriteStartArray("joints"); foreach(var joint in o.Physics.JointDiagnostics) { writer.WriteStartObject(); writer.WriteNumber("id",joint.JointId); writer.WriteNumber("anchorErrorRaw",joint.AnchorErrorRaw); writer.WriteNumber("axisErrorRaw",joint.AxisErrorRaw); writer.WriteEndObject(); } writer.WriteEndArray();
         writer.WriteEndObject(); writer.Flush(); return DevelopmentFormat.Utf8.GetString(stream.ToArray());
     }

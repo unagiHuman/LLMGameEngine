@@ -16,7 +16,7 @@ public sealed record EditableControllerStepResult(long Tick,uint GroundId,Physic
 
 /// <summary>Editable primitive scene with one pinned horizontal Capsule. RIGSES22
 /// owns the only persistent physics/ECS authority; numeric Controllers are private Step candidates.</summary>
-public sealed partial class EditableControllerSession
+public sealed partial class EditableControllerSession : IControllerSceneAuthoring
 {
     public const string ContractId="editable-controller-pinned-fullhandle-explicit-v19-bodyterraincas-jointfifo64-atomic-fullsave-v22";
     public const string SupportContractId="editable-controller-planeowner-fullhandle-filter-disabledpairs-v22";

@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static void VerifyProductionControllerLab(string build,string output,PhysicsControllerProfile profile,bool stabilized,ControllerReplayHistory history,bool editableScene=false)
     {
+        if(profile==PhysicsControllerProfile.Locomotion23){VerifyProductionLocomotionLab(build,output,history);return;}
         if(editableScene){VerifyProductionSceneLab(build,output,profile,stabilized,history);return;}
         var lab=new LabSession();lab.SelectProductionController(profile,stabilized,history);var owner=lab.ProductionControllerOwner;
         Check("production-lab-explicit-profile",owner.Game.ControllerProfile==profile&&owner.Game.Stabilized==stabilized&&owner.Game.History==history&&lab.Save().AsSpan(0,8).SequenceEqual("PHYLAB21"u8),"Explicit Game profile, mode and replay history policy are retained by the complete Lab envelope.");
