@@ -24,6 +24,7 @@ public sealed partial class RigidDynamicsWorld
         }while(changed);
         return result;
     }
+    private bool CcdPositionGuardActive => _ccdPositionPath is not null && (JointCcdProfile || MeshCcdProfile || ManifoldCcdActive);
     private void GuardCcdPosition(ContactBody[] before,ContactBody[] after)
     {
         if(!(JointCcdProfile || MeshCcdProfile || ManifoldCcdActive) || _ccdPositionPath is null)return;

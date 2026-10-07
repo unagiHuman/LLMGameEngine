@@ -22,7 +22,12 @@ public sealed partial class RigidDynamicsWorld
         return a is null && b is null ? fallback : PhysicsMaterial.Combine(a ?? fallback, b ?? fallback);
     }
     private PhysicsMaterial ContactMaterial(RigidContact contact) => ResolveContactMaterial(contact.BodyA, contact.BodyB);
-    private bool AuthoredContactMaterial(RigidContact contact) => _materialBindings.Any(b => b.ColliderId == contact.BodyA || b.ColliderId == contact.BodyB);
+    private bool AuthoredContactMaterial(RigidContact contact)
+    {
+        foreach (var binding in _materialBindings)
+            if (binding.ColliderId == contact.BodyA || binding.ColliderId == contact.BodyB) return true;
+        return false;
+    }
     private PhysicsMaterial[]? ContactMaterials(RigidContact[] contacts) => _materialProfileEnabled ? contacts.Select(ContactMaterial).ToArray() : null;
     private bool AnyContactFriction => _settings.FrictionRaw != 0 || _materialBindings.Any(b => b.Material.StaticFrictionRaw != 0);
     private bool NoContactRestitution => _settings.RestitutionRaw == 0 && _materialBindings.All(b => b.Material.RestitutionRaw == 0);
@@ -36,6 +41,18 @@ public sealed partial class RigidDynamicsWorld
                 material.DynamicFrictionRaw, ref tangent, deferAngularSpeed);
         }
         else RigidFrictionSolver.Solve(ref a, ref b, contact, normal, _settings.FrictionRaw, ref tangent, deferAngularSpeed);
+    }
+    private void SolveContactFrictionPrepared(ref ContactBody a, ref ContactBody b, RigidContact contact,
+        long normal, ref PhysicsVector3 tangent, bool deferAngularSpeed, ref RigidFrictionSolver.PreparedMetric prepared)
+    {
+        if (AuthoredContactMaterial(contact))
+        {
+            var material = ContactMaterial(contact);
+            RigidFrictionSolver.SolveMaterial(ref a, ref b, contact, normal, material.StaticFrictionRaw,
+                material.DynamicFrictionRaw, ref tangent, deferAngularSpeed, ref prepared);
+        }
+        else RigidFrictionSolver.Solve(ref a, ref b, contact, normal, _settings.FrictionRaw,
+            ref tangent, deferAngularSpeed, ref prepared);
     }
     private FrictionImpactResult ResolveMaterialImpact(ContactBody a, ContactBody b, RigidContact contact)
     {

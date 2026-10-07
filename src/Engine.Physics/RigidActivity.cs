@@ -113,7 +113,7 @@ public sealed partial class RigidDynamicsWorld
             else foreach (var j in joints)
             {
                 int ai = Array.FindIndex(local, b => b.State.Definition.Id == j.BodyA), bi = Array.FindIndex(local, b => b.State.Definition.Id == j.BodyB);
-                var a = local[ai]; var b = local[bi]; var prior=new[]{a,b};RigidJointSolver.SolvePosition(j, ref a, ref b);GuardCcdPosition(prior,[a,b]); local[ai] = a; local[bi] = b;
+                var a = local[ai]; var b = local[bi]; var prior=CcdPositionGuardActive?new[]{a,b}:null;RigidJointSolver.SolvePosition(j, ref a, ref b);if(prior is not null)GuardCcdPosition(prior,[a,b]); local[ai] = a; local[bi] = b;
             }
             foreach (var b in local) Store(candidate, b);
             PositionSolveShapesIteration(candidate, projection, members, projection is null ? null : local);

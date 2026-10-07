@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[ラグドール制作・接触Solver](physics-ragdoll-and-contact-solver-progress.md)|15骨／14Joint recipe、fixed骨とCOM v/L、切替／復帰／完全RAGPOSE1・Inspect・実GPU skin。明示discrete position64、旧16／32rowとguard維持。Box約43%／Hull約37%削減・全104Tick状態一致／64Tick全event一致。[公開C#](../spec/physics-ragdoll-authoring-v1.md)。共有Game／Lab／Console統合・密接触64Hzは後続|
 |[物理の性能・Test256](physics-performance-scale-progress.md)|接触準備の完全一致再利用・Island件数更新、明示256Body／flat PHYSCL31・一般Mutable RIGSES31、旧64既定維持。[公開C#・測定条件](../spec/physics-performance-scale-v31.md)。対象CoreCLR83確認、短い64／256Body計測。Controller Game／Labの大規模化・接触Solver費用は後続|
 |[Controller・Compound Hull](physics-hull-controller-progress.md)|Coupled26／Material27／Joint28のHull障害物・面支持・並進床・非回転Dynamic支持／push、flat Compound Hull子・限定面CCD、CPLSES30／PHYCVX30／PHYCGM30／PHYLAB30・source SDK9／可視Lab。[公開C#・限界](../spec/physics-hull-controller-v30.md)。対象63項目、一般回転Hull支持は後続|
 |[ConvexHull](physics-convex-hull-progress.md)|単体凸solidの決定論的Cook／体積慣性・接触／Query／限定CCD・PHYCVX29、一般ECS pending生成・source SDK9・可視Lab。[公開C#・限界](../spec/physics-convex-hull-v29.md)。Compound子／Controllerは上段v30、頂点編集UIは後続|

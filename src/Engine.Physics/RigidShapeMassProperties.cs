@@ -73,8 +73,10 @@ public static class RigidShapeMassProperties
         ? Scale(g.UnitInertia, Fix64.FromRaw(body.State.Definition.MassRaw), false)
         : LegacyInertia(body.State.Definition);
     public static PhysicsMatrix3 BodyInverseInertia(ContactBody body) => body.Geometry is { } g
-        ? Scale(g.UnitInverseInertia, Fix64.FromRaw(body.State.Definition.MassRaw), true)
+        ? g.InverseInertiaForMass(body.State.Definition.MassRaw)
         : LegacyInverse(body.State.Definition);
+    internal static PhysicsMatrix3 ScaleInverseInertia(RigidGeometry geometry, long massRaw)
+        => Scale(geometry.UnitInverseInertia, Fix64.FromRaw(massRaw), true);
     private static PhysicsMatrix3 LegacyInertia(RigidBodyDefinition d) { var v = FreeRigidBodyWorld.BodyInertia(d); return PhysicsMatrix3.Diagonal(v.XRaw, v.YRaw, v.ZRaw); }
     private static PhysicsMatrix3 LegacyInverse(RigidBodyDefinition d) { var v = FreeRigidBodyWorld.BodyInverseInertia(d); return PhysicsMatrix3.Diagonal(v.XRaw, v.YRaw, v.ZRaw); }
     private static PhysicsMatrix3 Scale(PhysicsMatrix3 value, Fix64 scalar, bool divide)
@@ -104,9 +106,16 @@ public static class RigidShapeMassProperties
         var state = body.State; var d = state.Definition; var g = body.Geometry!;
         if (d.Id == 0 || d.MassRaw < S || d.MassRaw > 16 * S || d.Shape != (RigidShape)g.ShapeKind || d.Dimensions != g.Dimensions) throw new RigidBodyException("SHAPE_BODY_DEFINITION");
         DynamicsMath.Bound(state.Position, 1024 * S); DynamicsMath.Bound(state.Velocity, 32 * S); DynamicsMath.Bound(state.AngularMomentum, 4096 * S);
-        try { _ = state.Orientation.ToMatrix3(); if (state.Orientation != state.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION"); }
+        PhysicsMatrix3 rotation;
+        try { rotation = state.Orientation.ToMatrix3(); if (state.Orientation != state.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION"); }
         catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
         // Even a static body must not author a nonzero velocity/momentum (checked by caller).
-        if (validateAngularSpeed && state.AngularMomentum != default && RigidContactSolver.WorldInverseInertia(body with { IsStatic = false }, state.AngularMomentum).LengthRaw() > 16 * S) throw new RigidBodyException("RIGID_ANGULAR_SPEED");
+        if (validateAngularSpeed && state.AngularMomentum != default)
+        {
+            // Reuse only the matrix just validated for this exact immutable State.
+            // Keep the three rounded transforms; do not reassociate a world tensor.
+            var omega = rotation.Transform(BodyInverseInertia(body).Transform(rotation.Transpose().Transform(state.AngularMomentum)));
+            if (omega.LengthRaw() > 16 * S) throw new RigidBodyException("RIGID_ANGULAR_SPEED");
+        }
     }
 }

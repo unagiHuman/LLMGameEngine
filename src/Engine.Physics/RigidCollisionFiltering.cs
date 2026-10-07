@@ -74,7 +74,13 @@ public sealed partial class RigidDynamicsWorld
     private TriggerPair[] _triggerPairs = [];
     public RigidCollisionConfiguration? CollisionConfiguration => _collision;
     public TriggerPair[] TriggerPairs => (TriggerPair[])_triggerPairs.Clone();
-    private bool KnownCollider(uint id) => _indices.ContainsKey(id) || _planes.Any(p => p.Id == id) || _meshes.Any(m => m.Id == id);
+    private bool KnownCollider(uint id)
+    {
+        if (_indices.ContainsKey(id)) return true;
+        foreach (var plane in _planes) if (plane.Id == id) return true;
+        foreach (var mesh in _meshes) if (mesh.Id == id) return true;
+        return false;
+    }
     private ColliderCollisionFilter Metadata(uint id) => _collision?.For(id) ?? new(id,1,uint.MaxValue);
     private bool FilterPair(uint a, uint b)
     {

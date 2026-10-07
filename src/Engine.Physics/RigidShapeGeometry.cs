@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Threading;
 using Engine.Core.Numerics.Prototypes;
 
 namespace Engine.Physics;
@@ -13,6 +14,8 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
     public const string ContractId = "physics-owned-capsule-flatcompound-centroid64-q32.32-v2";
     private const long S = Fix64.Scale;
     private readonly RigidShapeChild[] _children;
+    private sealed record InverseInertiaMemo(long MassRaw, PhysicsMatrix3 Tensor);
+    private InverseInertiaMemo? _inverseInertiaMemo;
     public RigidGeometryKind ShapeKind { get; }
     public PhysicsVector3 Dimensions { get; }
     public RigidConvexHull? Hull { get; }
@@ -22,6 +25,17 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
     internal ReadOnlySpan<RigidShapeChild> ChildSpan => _children;
     public PhysicsMatrix3 UnitInertia { get; }
     public PhysicsMatrix3 UnitInverseInertia { get; }
+
+    internal PhysicsMatrix3 InverseInertiaForMass(long massRaw)
+    {
+        // Geometry is immutable and may be shared by independent World owners.
+        // Publish one complete successful result; it is not a Body validation receipt.
+        var memo = Volatile.Read(ref _inverseInertiaMemo);
+        if (memo is not null && memo.MassRaw == massRaw) return memo.Tensor;
+        var tensor = RigidShapeMassProperties.ScaleInverseInertia(this, massRaw);
+        Volatile.Write(ref _inverseInertiaMemo, new InverseInertiaMemo(massRaw, tensor));
+        return tensor;
+    }
 
     public RigidGeometry(RigidGeometryKind shapeKind, PhysicsVector3 dimensions, IEnumerable<RigidShapeChild>? children = null)
     {

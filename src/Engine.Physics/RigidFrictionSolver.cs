@@ -46,6 +46,15 @@ public static class RigidFrictionSolver
         var first = DynamicsMath.Unit(PhysicsVector3.Cross(normal, axis));
         return (first, DynamicsMath.Unit(PhysicsVector3.Cross(normal, first)));
     }
+    // These values live only in one velocity phase: impulses preserve pose and mass.
+    internal readonly record struct PreparedMetric(PhysicsVector3 X, PhysicsVector3 Y,
+        long Kxx, long Kyy, long Kxy, Int128 Determinant);
+    private static PreparedMetric PrepareMetric(ContactBody a, ContactBody b, RigidContact c,
+        PhysicsVector3 x, PhysicsVector3 y)
+    {
+        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        return new(x, y, kxx, kyy, kxy, 0);
+    }
     internal static PhysicsVector3 RelativeVelocity(ContactBody a, ContactBody b, RigidContact c) =>
         b.State.Velocity + PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(b), c.Point - b.State.Position)
         - a.State.Velocity - PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(a), c.Point - a.State.Position);
@@ -91,13 +100,21 @@ public static class RigidFrictionSolver
     internal static void SolveMaterial(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw,
         long staticFrictionRaw, long dynamicFrictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed = false)
     {
+        PreparedMetric prepared = default; SolveMaterial(ref a, ref b, c, normalRaw, staticFrictionRaw, dynamicFrictionRaw, ref accumulated, deferAngularSpeed, ref prepared);
+    }
+    internal static void SolveMaterial(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw,
+        long staticFrictionRaw, long dynamicFrictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed, ref PreparedMetric prepared)
+    {
         if (staticFrictionRaw == dynamicFrictionRaw)
-        { Solve(ref a, ref b, c, normalRaw, staticFrictionRaw, ref accumulated, deferAngularSpeed); return; }
-        var (x, y) = Tangents(c.Normal); var relative = RelativeVelocity(a, b, c);
-        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        { Solve(ref a, ref b, c, normalRaw, staticFrictionRaw, ref accumulated, deferAngularSpeed, ref prepared); return; }
+        var (x, y) = prepared.Determinant == 0 ? Tangents(c.Normal) : (prepared.X, prepared.Y);
+        var relative = RelativeVelocity(a, b, c);
+        var metric = prepared.Determinant == 0 ? PrepareMetric(a, b, c, x, y) : prepared;
+        long kxx = metric.Kxx, kyy = metric.Kyy, kxy = metric.Kxy;
         long vx = PhysicsVector3.Dot(relative, x).Raw, vy = PhysicsVector3.Dot(relative, y).Raw;
-        Int128 determinant = checked((Int128)kxx * kyy - (Int128)kxy * kxy);
+        Int128 determinant = prepared.Determinant == 0 ? checked((Int128)kxx * kyy - (Int128)kxy * kxy) : prepared.Determinant;
         if (determinant <= 0) throw new RigidBodyException("DYNAMICS_TANGENT_MASS");
+        prepared = metric with { Determinant = determinant };
         long dx = DynamicsMath.Divide(checked(((Int128)vy * kxy - (Int128)vx * kyy) * S), determinant);
         long dy = DynamicsMath.Divide(checked(((Int128)vx * kxy - (Int128)vy * kxx) * S), determinant);
         var next = ClampMaterial(accumulated + x * Fix64.FromRaw(dx) + y * Fix64.FromRaw(dy), c.Normal, normalRaw, staticFrictionRaw, dynamicFrictionRaw);
@@ -115,11 +132,18 @@ public static class RigidFrictionSolver
     }
     internal static void Solve(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw, long frictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed = false)
     {
-        var (x, y) = Tangents(c.Normal); var relative = RelativeVelocity(a, b, c);
-        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        PreparedMetric prepared = default; Solve(ref a, ref b, c, normalRaw, frictionRaw, ref accumulated, deferAngularSpeed, ref prepared);
+    }
+    internal static void Solve(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw, long frictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed, ref PreparedMetric prepared)
+    {
+        var (x, y) = prepared.Determinant == 0 ? Tangents(c.Normal) : (prepared.X, prepared.Y);
+        var relative = RelativeVelocity(a, b, c);
+        var metric = prepared.Determinant == 0 ? PrepareMetric(a, b, c, x, y) : prepared;
+        long kxx = metric.Kxx, kyy = metric.Kyy, kxy = metric.Kxy;
         long vx = PhysicsVector3.Dot(relative, x).Raw, vy = PhysicsVector3.Dot(relative, y).Raw;
-        Int128 determinant = checked((Int128)kxx * kyy - (Int128)kxy * kxy);
+        Int128 determinant = prepared.Determinant == 0 ? checked((Int128)kxx * kyy - (Int128)kxy * kxy) : prepared.Determinant;
         if (determinant <= 0) throw new RigidBodyException("DYNAMICS_TANGENT_MASS");
+        prepared = metric with { Determinant = determinant };
         long dx = DynamicsMath.Divide(checked(((Int128)vy * kxy - (Int128)vx * kyy) * S), determinant);
         long dy = DynamicsMath.Divide(checked(((Int128)vx * kxy - (Int128)vy * kxx) * S), determinant);
         var next = Clamp(accumulated + x * Fix64.FromRaw(dx) + y * Fix64.FromRaw(dy), c.Normal, normalRaw, frictionRaw);

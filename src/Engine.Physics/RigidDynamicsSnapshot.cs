@@ -9,7 +9,7 @@ public sealed partial class RigidDynamicsWorld
 {
     private static readonly byte[] Magic = "PHYDYN01"u8.ToArray();
     private static byte[] Fingerprint => SHA256.HashData(Encoding.UTF8.GetBytes(ContractId + "|" + RigidFrictionSolver.ContractId + "|" + RigidJointSolver.ContractId + "|" + RigidSweep.ContractId + "|" + RigidContactWorld.ContractId + "|" + PhysicsMath.ContractId + "|" + PhysicsQuaternion.ContractId));
-    public byte[] Save() => ScaleProfileEnabled ? SaveScale() : _jointTypesProfileEnabled ? SaveJointTypes() : _materialProfileEnabled ? SaveMaterials() : SaveWithoutMaterials();
+    public byte[] Save() => _discreteJointPosition64Enabled ? SaveDiscreteJointPosition64() : ScaleProfileEnabled ? SaveScale() : _jointTypesProfileEnabled ? SaveJointTypes() : _materialProfileEnabled ? SaveMaterials() : SaveWithoutMaterials();
     private byte[] SaveWithoutMaterials()
         => _stabilizationV19Enabled ? SaveStabilizationV19() : ContactManifoldCcdProfile ? SaveContactManifoldCcd() : SaveLegacyProfile();
     private byte[] SaveLegacyProfile() => KinematicProfile ? SaveKinematics() : SaveWithoutKinematics();
@@ -59,8 +59,20 @@ public sealed partial class RigidDynamicsWorld
         internal bool Flag() => Bytes(1)[0] switch { 0 => false, 1 => true, _ => throw new RigidBodyException("DYNAMICS_SNAPSHOT_FLAG") };
         internal PhysicsVector3 Vector() => new(Raw(), Raw(), Raw());
     }
+    [ThreadStatic] private static int _snapshotLoadDepth;
     public static RigidDynamicsWorld Load(ReadOnlySpan<byte> bytes)
     {
+        // Joint64 is always the outermost complete profile. Reject before recursively
+        // decoding an authenticated old wrapper containing another Joint64 envelope.
+        if (_snapshotLoadDepth != 0 && bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYJP641"u8))
+            throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_NESTED");
+        _snapshotLoadDepth++;
+        try { return LoadProfiles(bytes); }
+        finally { _snapshotLoadDepth--; }
+    }
+    private static RigidDynamicsWorld LoadProfiles(ReadOnlySpan<byte> bytes)
+    {
+        if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYJP641"u8))return LoadDiscreteJointPosition64(bytes);
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYSCL31"u8))return LoadScale(bytes);
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYJNT28"u8))return LoadJointTypes(bytes);
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYMTL27"u8))return LoadMaterials(bytes);
@@ -124,7 +136,7 @@ public sealed partial class RigidDynamicsWorld
     public void Restore(ReadOnlySpan<byte> bytes)
     {
         var candidate = Load(bytes);
-        if (_scaleProfile != candidate._scaleProfile || _jointTypesProfileEnabled != candidate._jointTypesProfileEnabled || _materialProfileEnabled != candidate._materialProfileEnabled || !_materialBindings.SequenceEqual(candidate._materialBindings) || _stabilizationV19Enabled != candidate._stabilizationV19Enabled || ContactManifoldCcdProfile != candidate.ContactManifoldCcdProfile || !_kinematicBodies.SequenceEqual(candidate._kinematicBodies) || (_collision is null) != (candidate._collision is null) || _collision is not null && !_collision.Same(candidate._collision!) || _settings != candidate._settings || _sleepSettings != candidate._sleepSettings || !_planes.SequenceEqual(candidate._planes) || !_meshes.SequenceEqual(candidate._meshes) || !_joints.SequenceEqual(candidate._joints) || !_continuousBodies.SequenceEqual(candidate._continuousBodies)
+        if (_discreteJointPosition64Enabled != candidate._discreteJointPosition64Enabled || _scaleProfile != candidate._scaleProfile || _jointTypesProfileEnabled != candidate._jointTypesProfileEnabled || _materialProfileEnabled != candidate._materialProfileEnabled || !_materialBindings.SequenceEqual(candidate._materialBindings) || _stabilizationV19Enabled != candidate._stabilizationV19Enabled || ContactManifoldCcdProfile != candidate.ContactManifoldCcdProfile || !_kinematicBodies.SequenceEqual(candidate._kinematicBodies) || (_collision is null) != (candidate._collision is null) || _collision is not null && !_collision.Same(candidate._collision!) || _settings != candidate._settings || _sleepSettings != candidate._sleepSettings || !_planes.SequenceEqual(candidate._planes) || !_meshes.SequenceEqual(candidate._meshes) || !_joints.SequenceEqual(candidate._joints) || !_continuousBodies.SequenceEqual(candidate._continuousBodies)
             || !_bodies.Select(Topology).SequenceEqual(candidate._bodies.Select(Topology))) throw new RigidBodyException("DYNAMICS_SNAPSHOT_TOPOLOGY");
         _bodies = candidate._bodies; _jointStates = candidate._jointStates; _cache = candidate._cache; _sleepStates=candidate._sleepStates; _triggerPairs=candidate._triggerPairs; _pendingKinematicTargets=candidate._pendingKinematicTargets; Tick = candidate.Tick;
     }

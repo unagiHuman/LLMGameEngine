@@ -92,6 +92,7 @@ public sealed partial class DynamicCapsuleControllerWorld
     private void ValidateProfile(RigidDynamicsWorld world)
     {
         if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
+        if (world.DiscreteJointPosition64Enabled) throw new RigidBodyException("CONTROLLER_JOINT_POSITION64_UNSUPPORTED");
         if(world.JointTypesProfileEnabled)throw new RigidBodyException("DYNCTL_JOINT_TYPES_PROFILE");
         var bodies = world.Bodies;
         if (!world.ContactManifoldCcdProfile) throw new RigidBodyException("DYNCTL_MANIFOLD_CCD_REQUIRED");
