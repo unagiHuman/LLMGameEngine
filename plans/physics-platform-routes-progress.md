@@ -1,5 +1,7 @@
 # 保存・再開できる移動床経路
 
+一般3D回転床・Dynamic支持・複数Controllerは[Coupled26進捗](physics-coupled-controllers-progress.md)で別profileとして追加した。旧25の経路は維持し、26への経路合成は後続。
+
 2026-10-07の「次すすめて」で、試用制作の次工程としてRoute25を追加した。[公開C#・命令契約](../spec/physics-platform-routes-v25.md)。索引と原W43のController／kinematic、W44の完全保存・pending／寿命、W47のLab制作を確認した。日常開発の対象確認で、出荷の正式受入とは分ける。
 
 ## 実装

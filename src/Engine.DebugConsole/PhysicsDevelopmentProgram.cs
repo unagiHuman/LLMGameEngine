@@ -38,13 +38,13 @@ internal static partial class PhysicsDevelopmentProgram
             if(File.Exists(manifest)){using var json=JsonDocument.Parse(File.ReadAllBytes(manifest));controllerProject|=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var id)&&id.GetString()=="physics-controller-development-v1";}
             profile=controllerProject?"dynamic16":"walk";
         }
-        bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25";
+        bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26";
         if(!production&&profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Unsupported Physics Console profile.");
-        if(stabilized is not null&&!production||(profile is "yaw17" or "locomotion23" or "integrated24" or "route25")&&stabilized==true)throw new ArgumentException("Stabilization requires Dynamic16 or Joint18.");
-        if(sceneEditing is not null&&!production||profile=="yaw17"&&sceneEditing==true||(profile is "locomotion23" or "integrated24" or "route25")&&sceneEditing==false)throw new ArgumentException("--scene-editing requires PHYCGM22/23/24/25; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25 require true.");
+        if(stabilized is not null&&!production||(profile is "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26")&&stabilized==true)throw new ArgumentException("Stabilization requires Dynamic16 or Joint18.");
+        if(sceneEditing is not null&&!production||profile=="yaw17"&&sceneEditing==true||(profile is "locomotion23" or "integrated24" or "route25" or "coupled26")&&sceneEditing==false)throw new ArgumentException("--scene-editing requires PHYCGM22/23/24/25/26; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25/Coupled26 require true.");
         if(logLevel is not null&&!production)throw new ArgumentException("--log-level requires production Console.");
         if(history is not null&&(!production||history is not("1s" or "5s" or "10s" or "full")))throw new ArgumentException("--history requires PHYCGM21 production Console and exact 1s|5s|10s|full.");
-        if(history is not null||sceneEditing is not null||profile is "locomotion23" or "integrated24" or "route25")
+        if(history is not null||sceneEditing is not null||profile is "locomotion23" or "integrated24" or "route25" or "coupled26")
         {
             string manifest=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!,"game-sdk-manifest.json");
             if(File.Exists(manifest))
@@ -53,7 +53,8 @@ internal static partial class PhysicsDevelopmentProgram
                 if(history is not null&&json.RootElement.TryGetProperty("serializer",out var serializer)&&serializer.GetString()=="DEVHOST1/PHYCGM20")throw new ArgumentException("--history requires PHYCGM21; existing SDK9 PHYCGM20 does not support retention selection.");
                 bool identity=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var template)&&template.GetString()=="physics-controller-development-v1";
                 string? codecs=json.RootElement.TryGetProperty("serializer",out var declared)?declared.GetString():null,migration=json.RootElement.TryGetProperty("saveMigration",out var declaredMigration)?declaredMigration.GetString():null;
-                bool route=identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-strict-no-profile-or-layout-migration");
+                bool coupled=identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-strict-no-profile-or-layout-migration");
+                bool route=coupled||identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-strict-no-profile-or-layout-migration");
                 bool integrated=route||identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24","version21-fixed-version22-editable-version23-locomotion-version24-integrated-strict-no-profile-or-layout-migration");
                 bool locomotion=integrated||identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23","version21-fixed-version22-editable-version23-locomotion-strict-no-profile-or-layout-migration");
                 bool editable=locomotion||identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22","version21-fixed-version22-editable-strict-no-profile-or-layout-migration");
@@ -61,6 +62,7 @@ internal static partial class PhysicsDevelopmentProgram
                 if(profile=="locomotion23"&&!locomotion)throw new ArgumentException("Locomotion23 requires PHYCGM23-capable SDK9 or Samples.PhysicsController.");
                 if(profile=="integrated24"&&!integrated)throw new ArgumentException("Integrated24 requires PHYCGM24-capable SDK9 or Samples.PhysicsController.");
                 if(profile=="route25"&&!route)throw new ArgumentException("Route25 requires PHYCGM25-capable SDK9 or Samples.PhysicsController.");
+                if(profile=="coupled26"&&!coupled)throw new ArgumentException("Coupled26 requires PHYCGM26-capable SDK9 or Samples.PhysicsController.");
             }
         }
         if(production)logLevel??=DevelopmentLogLevel.Test;
@@ -86,7 +88,7 @@ internal static partial class PhysicsDevelopmentProgram
     }
     private static string ConsoleProfile(string savedProfile)=>savedProfile switch
     {
-        "physics-controller-dynamic16-v1"=>"dynamic16","physics-controller-joint18-v1"=>"joint18","physics-controller-yaw17-v1"=>"yaw17","physics-controller-locomotion23-v1"=>"locomotion23","physics-controller-integrated24-v1"=>"integrated24","physics-controller-route25-v1"=>"route25",
+        "physics-controller-dynamic16-v1"=>"dynamic16","physics-controller-joint18-v1"=>"joint18","physics-controller-yaw17-v1"=>"yaw17","physics-controller-locomotion23-v1"=>"locomotion23","physics-controller-integrated24-v1"=>"integrated24","physics-controller-route25-v1"=>"route25","physics-controller-coupled26-v1"=>"coupled26",
         "physics-mutable-controller-v1"=>"controller","physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3"=>"mutable","physics-walk-ecs-v1"=>"walk",_=>throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE")
     };
     private static void Smoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)

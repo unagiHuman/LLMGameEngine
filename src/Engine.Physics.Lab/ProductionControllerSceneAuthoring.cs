@@ -20,18 +20,19 @@ internal static class ProductionControllerSceneAuthoring
     internal static ControllerMirror? Body(PhysicsControllerGame game)
     {
         var state=game.Observe();var world=state.Physics;var connected=world.Joints.SelectMany(j=>new[]{j.BodyA,j.BodyB}).ToHashSet();
-        uint body=world.Bodies.Where(b=>(!b.IsStatic||game.Capabilities.TranslationPlatforms)&&b.State.Definition.Id!=game.ActorId&&b.State.Definition.Id!=state.GroundId&&!connected.Contains(b.State.Definition.Id)).OrderByDescending(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
+        var supports=state.CoupledControllers.Select(c=>c.State.GroundId).Append(state.GroundId).ToHashSet();
+        uint body=world.Bodies.Where(b=>(!b.IsStatic||game.Capabilities.TranslationPlatforms)&&!game.IsController(b.State.Definition.Id)&&!supports.Contains(b.State.Definition.Id)&&!connected.Contains(b.State.Definition.Id)).OrderByDescending(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
         return body==0?null:state.Mirror(body);
     }
     internal static ControllerMirror? Terrain(PhysicsControllerGame game)
     {
-        var state=game.Observe();return state.Entities.Where(m=>(m.Kind is "Plane" or "Mesh")&&m.ColliderId!=state.GroundId).OrderByDescending(m=>m.ColliderId).FirstOrDefault();
+        var state=game.Observe();var supports=state.CoupledControllers.Select(c=>c.State.GroundId).Append(state.GroundId).ToHashSet();return state.Entities.Where(m=>(m.Kind is "Plane" or "Mesh")&&!supports.Contains(m.ColliderId)).OrderByDescending(m=>m.ColliderId).FirstOrDefault();
     }
     internal static (ControllerMirror A,ControllerMirror B)? JointEndpoints(PhysicsControllerGame game)
     {
         var selected=Body(game);if(selected is null)return null;var state=game.Observe();
         if(!state.Physics.Bodies.Any(b=>b.State.Definition.Id==selected.ColliderId&&!b.IsStatic&&!b.IsKinematic))return null;
-        uint other=state.Physics.Bodies.Where(b=>b.State.Definition.Id!=state.ActorId&&b.State.Definition.Id!=selected.ColliderId&&!b.IsStatic&&!b.IsKinematic).OrderBy(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
+        uint other=state.Physics.Bodies.Where(b=>!game.IsController(b.State.Definition.Id)&&b.State.Definition.Id!=selected.ColliderId&&!b.IsStatic&&!b.IsKinematic).OrderBy(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
         return other==0?null:(state.Mirror(other),selected);
     }
     private static EntityId Entity(PhysicsControllerGame game)

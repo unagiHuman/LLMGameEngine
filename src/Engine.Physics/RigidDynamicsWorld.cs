@@ -254,6 +254,8 @@ public sealed partial class RigidDynamicsWorld
         var result = new DynamicsStepResult(events.ToArray(), warmCount, continuousCount, coldJointCount,coldContactCount) { TriggerEvents = TriggerChanges(triggerPairs) };
         if(_controllerExecutionPolicy==ControllerExecutionPolicy.Integrated24)
             for(int i=0;i<candidate.Length;i++)candidate[i]=candidate[i] with { KinematicYawRateRaw=0 };
+        if(_controllerExecutionPolicy==ControllerExecutionPolicy.Coupled26)
+            for(int i=0;i<candidate.Length;i++)candidate[i]=candidate[i] with { KinematicAngularVelocity=default, CoupledControllerContext=false };
         _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++; return result;
     }
 

@@ -7,6 +7,7 @@ internal sealed unsafe partial class LabWindow
     private bool ProductionSceneEditing=>session.ProductionControllerEditing&&session.ProductionControllerOwner.Game.SceneEditing;
     private bool ProductionPlatformYaw=>session.ProductionControllerEditing&&session.ProductionControllerOwner.Game.Capabilities.TranslationPlatforms&&session.ProductionControllerOwner.Game.Capabilities.YawPlatforms;
     private bool ProductionRoutes=>session.ProductionControllerEditing&&session.ProductionControllerOwner.Game.SupportsPlatformRoutes;
+    private bool ProductionCoupled=>session.ProductionControllerEditing&&session.ProductionControllerOwner.Game.SupportsCoupledControllers;
     private const int ProductionRightId=141,ProductionLeftId=142,ProductionClearId=143,ProductionYawRightId=144,ProductionYawLeftId=145;
     private void CreateProductionControllerControls()
     {
@@ -14,6 +15,7 @@ internal sealed unsafe partial class LabWindow
         for(int i=0;i<names.Length;i++)controls[141+i]=Child("BUTTON",names[i],552+(i%3)*154,632+(i/3)*40,148,32,141+i);
         string[] locomotion=["Jump","Floor +X","Floor -X","Floor Up","Floor Stop","Floor Yaw +","Floor Yaw -"];for(int i=0;i<locomotion.Length;i++)controls[161+i]=Child("BUTTON",locomotion[i],552+(i%4)*116,788+(i/4)*36,110,32,161+i);
         string[] routes=["Floor Shuttle","Floor Loop","Floor Spin Loop"];for(int i=0;i<routes.Length;i++)controls[168+i]=Child("BUTTON",routes[i],552+i*116,864,110,32,168+i);
+        string[] coupled=["Actor Next","Floor Pitch +","Floor Pitch -","Floor Roll +","Floor Roll -","Dynamic Kick +","Dynamic Kick -"];for(int i=0;i<coupled.Length;i++)controls[171+i]=Child("BUTTON",coupled[i],552+(i%4)*116,864+(i/4)*36,110,32,171+i);
         string[] editing=["Spawn Sphere","Spawn Box","Spawn Capsule","Delete Body","Body Shape","Body Size","Body Mass","Plane Wall","Mesh Flat","Mesh Ramp","Delete Terrain","Ball Socket","Hinge","Delete Joint","Clear Commands"];
         for(int i=0;i<editing.Length;i++)controls[146+i]=Child("BUTTON",editing[i],552+(i%4)*116,640+(i/4)*36,110,32,146+i);
     }
@@ -37,6 +39,12 @@ internal sealed unsafe partial class LabWindow
             bool available=ProductionRoutes;
             if(available){var selectedGame=session.ProductionControllerOwner.Game;available=selectedGame.StructuralPendingCount==0&&ProductionControllerLocomotionAuthoring.Platform(selectedGame) is not null&&!ProductionControllerRouteAuthoring.Active(selectedGame)&&(i!=170||ProductionControllerLocomotionAuthoring.CanYaw(selectedGame));}
             NativeLab.Show(controls[i],ProductionRoutes?5:0);NativeLab.Enable(controls[i],available?1:0);
+        }
+        for(int i=171;i<=177;i++)
+        {
+            bool available=ProductionCoupled;
+            if(available){var selectedGame=session.ProductionControllerOwner.Game;available=i==171||i>=176&&ProductionControllerCoupledAuthoring.DynamicSupport(selectedGame) is not null||i is >=172 and <=175&&ProductionControllerLocomotionAuthoring.CanYaw(selectedGame);}
+            NativeLab.Show(controls[i],ProductionCoupled?5:0);NativeLab.Enable(controls[i],available?1:0);
         }
         if(!ProductionSceneEditing){for(int i=146;i<=160;i++)NativeLab.Show(controls[i],0);return;}
         var game=session.ProductionControllerOwner.Game;var state=game.Observe();var world=state.Physics;
@@ -63,6 +71,7 @@ internal sealed unsafe partial class LabWindow
         for(int i=146;i<=160;i++)Move(controls[i],552+(i-146)%4*116,640+(i-146)/4*36,110,32,1);
         for(int i=161;i<=167;i++)Move(controls[i],ProductionPlatformYaw?552+(i-161)%4*116:552+(i-161)*92,ProductionPlatformYaw?788+(i-161)/4*36:788,ProductionPlatformYaw?110:88,32,1);
         for(int i=168;i<=170;i++)Move(controls[i],552+(i-168)*116,864,110,32,1);
+        for(int i=171;i<=177;i++)Move(controls[i],552+(i-171)%4*116,864+(i-171)/4*36,110,32,1);
     }
     private void ApplyProductionControllerAction(LabSession target,int id)
     {
@@ -76,6 +85,7 @@ internal sealed unsafe partial class LabWindow
             case ProductionClearId:owner.Clear();break;case ProductionYawRightId:owner.Yaw(false);break;case ProductionYawLeftId:owner.Yaw(true);break;
             case >=161 and <=167:ProductionControllerLocomotionAuthoring.Queue(owner,id);break;
             case >=168 and <=170:ProductionControllerRouteAuthoring.Queue(owner,id);break;
+            case >=171 and <=177:ProductionControllerCoupledAuthoring.Queue(owner,id);break;
             case >=146 and <=160:ProductionControllerSceneAuthoring.Queue(owner,(ProductionSceneAction)id);break;
             default:throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_CONTROL");
         }

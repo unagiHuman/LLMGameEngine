@@ -1,9 +1,12 @@
 # Controller制作Sample／SDK9
 
-PhysicsControllerGameは作者の公開numeric ownerまたは完全Scene Sessionを所有する。新しい試用の入口はRoute25。Integrated24の歩行・Jump・Dynamic／Joint応答へ、保存される任意の折れ線・往復・ループ床を追加する。対応機能をCapabilitiesとController.state.capabilities、経路対応をSupportsPlatformRoutesへ公開する。
+PhysicsControllerGameは作者の公開numeric ownerまたは完全Scene Sessionを所有する。複数Controller・一般3D回転床・Dynamic支持の試用入口はCoupled26。経路制作はRoute25を使う。対応機能をCapabilitiesとController.state.capabilities、複数Controller対応をSupportsCoupledControllers、経路対応をSupportsPlatformRoutesへ公開する。
+
+Coupled26は任意World／全bindingとCoupledControllerDefinitionの固定rosterを受けるCoupledControllerSessionを所有する。SetInputは各Actorのfullhandle、SetPlatformMotionは世界XYZ角速度、QueueBodyImpulseはDynamic ownerを指定する。全Actorを同じ開始Worldから計画し、Rigid／ECSを各一回だけStepする。Dynamic床の実速度・角速度・有限質量・Joint応答を維持し、実終端の支持へ再probeする。詳細と短いC#例はspec/physics-coupled-controllers-v26.md。
 
 |モード|用途|Scene|
 |---|---|---|
+|Coupled26|固定rosterの直立Capsule、世界XYZ回転Box床、Dynamic支持とImpulse|常に編集可能|
 |Route25|Integrated24の機能＋Once／Loop／PingPong経路、継続Y軸回転|常に編集可能|
 |Integrated24|歩行／Jump／段差、Dynamic／Joint応答、並進＋Y軸回転床|常に編集可能|
 |Locomotion23|歩行／Jump／段差、並進移動床|常に編集可能、static／kinematicのみ|
@@ -52,14 +55,18 @@ pwsh eng/engine.ps1 physics lab --scenario ControllerProduction --controller-pro
 pwsh eng/engine.ps1 project open --path <SDK9-project> --console --controller-profile route25 --log-level play
 ```
 
-Runnerは--development-runner --game-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25 --output <new> --shaders <directory>。GPU不要の操作は--cpu。23／24／25の--scene-editing false／--stabilized trueは準備前に拒否する。profileの起動省略は既存Dynamic16を維持し、snapshot起動は保存値を継承する。
+Runnerは--development-runner --game-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26 --output <new> --shaders <directory>。GPU不要の操作は--cpu。23／24／25／26の--scene-editing false／--stabilized trueは準備前に拒否する。profileの起動省略は既存Dynamic16を維持し、snapshot起動は保存値を継承する。
+
+Coupled26のConsoleはActorを選択してWalk／Jump、kinematic Boxを選択してPitch／Roll／XYZ、Dynamicを選択してImpulseを操作する。LabはActor Nextで入力先を切り替える。`--profile coupled26`、Labの`--controller-profile Coupled26`、SDK project openの`--controller-profile coupled26`で起動する。Inspectorのcontrollers／platformAngularRates／bodyImpulsesは全員の所有者・支持・入力・実角速度planを表示する。
 
 Route25のLab／Consoleには往復／正方形Loop／Spin Loopの3操作があり、床の現在位置から距離1/16m・各leg16Tick、Spinは0.25rad/sを宣言する。Floor Stopで解除する。Jump／床単発並進・Yaw ±／Dynamic Body・Joint生成も共用し、Consoleの全文命令欄から任意raw経路を送れる。
 
-保存は固定PHYCGM21、editable D16／J18 PHYCGM22、Locomotion PHYCGM23、Integrated PHYCGM24、Route PHYCGM25。Lab25はPHYLAB25、新SDK9はDEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25を明示する。Route25には25対応SDKが必要で、旧24のpairや形式を暗黙移行しない。profile／Scene／historyを省略したsnapshot起動は保存値を継承し、CoreCLR Method Reload／exact Restartで進行中の経路と現在subplanを保持する。
+保存は固定PHYCGM21、editable D16／J18 PHYCGM22、Locomotion PHYCGM23、Integrated PHYCGM24、Route PHYCGM25。Lab25はPHYLAB25、Route25時点のSDK9はDEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25を明示する。Route25には25対応SDKが必要で、旧24のpairや形式を暗黙移行しない。profile／Scene／historyを省略したsnapshot起動は保存値を継承し、CoreCLR Method Reload／exact Restartで進行中の経路と現在subplanを保持する。
+
+Coupled26はCPLSES26／PHYCGM26／PHYLAB26と26対応SDK9を使う。新serializerはDEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26。Lab26は選択Actorも保存する。全Actor＋床targetの合計64、角速度norm4rad/s、Body primitive／全Dynamic CCD／Joint32rowの限定で、Actorの応答質量は無限。roster実行時登録・有限質量Actor、26でのLoop／PingPong経路合成は後続。段差中・動く支持上のActor競合など実経路を証明できないTickは旧全状態を保持して拒否する。
 
 --history 1s|5s|10s|fullは保存・再生区間で、既定1sは64〜127Tickの完全checkpoint＋入力suffix。--log-level play|test|detailedは診断保存量で独立する。playは操作logなし、testは短い結果2file・合計512KiB以内、detailedは完全packet。すべて最新完全保存を維持する。
 
 Game Load／Replayは保持入力を再実行し、全保存bytes・Scoreを照合する。live Loadは同じprofile／mode／初期lineage／履歴policyを要求する。返却Session／Observation／保存bytesは独立コピー。custom ECS systemの作者はSessionを直接Stepする。
 
-経路の公開契約はspec/physics-platform-routes-v25.md、数値側はspec/physics-integrated-controller-v24.md、並進制作はspec/physics-controller-platforms-v23.md、旧編集はspec/physics-controller-scene-editing-v22.md。25も単一直立kinematic Actor・primitive Dynamic CCD・Ball／Hinge・static／kinematic支持の限定統合を使う。折れ線だけが通れる段差等は実Rigidの直線を証明できなければ拒否する。一般3D回転床、dynamic支持／有限質量Actor、複数Controller、NativeAOT全25／他Target／長期64Hz・出荷受入は別工程。
+経路の公開契約はspec/physics-platform-routes-v25.md、数値側はspec/physics-integrated-controller-v24.md、並進制作はspec/physics-controller-platforms-v23.md、旧編集はspec/physics-controller-scene-editing-v22.md。25は単一直立kinematic Actor・primitive Dynamic CCD・Ball／Hinge・static／kinematic支持の限定統合を維持する。折れ線だけが通れる段差等は実Rigidの直線を証明できなければ拒否する。NativeAOT全26／他Target／一般配置・大人数性能／長期64Hz・出荷受入は別工程。

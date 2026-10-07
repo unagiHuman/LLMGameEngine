@@ -70,7 +70,7 @@ public static partial class RigidShapeSweep
         {
             if (time == 0 || Body.IsStatic && !Body.IsKinematic) return Body;
             var state = Body.State; var h = Fix64.FromRaw(time);
-            if(Body.IsKinematic && Body.KinematicYawRateRaw==0)return Body with { State=state with { Position=state.Position+state.Velocity*h } };
+            if(Body.IsKinematic && Body.KinematicYawRateRaw==0 && Body.KinematicAngularVelocity==default)return Body with { State=state with { Position=state.Position+state.Velocity*h } };
             var derivative = new PhysicsQuaternion(Omega.XRaw, Omega.YRaw, Omega.ZRaw, 0) * state.Orientation;
             var q = state.Orientation + derivative * (h / Fix64.FromInt64(2));
             if (!q.TryNormalize(out q)) throw new RigidBodyException("SHAPE_SWEEP_ORIENTATION");
@@ -113,6 +113,7 @@ public static partial class RigidShapeSweep
         => BetweenCandidatesCore(first,second,durationRaw,true,true,controllerRest,true);
     private static ShapeSweepHit[] BetweenCandidatesCore(ContactBody first,ContactBody second,long durationRaw,bool boundedRest,bool manifoldRest=false,bool controllerRest=false,bool stabilizationProfile=false)
     {
+        bool coupled = first.CoupledControllerContext && second.CoupledControllerContext;
         Duration(durationRaw); var a = new Motion(first); var b = new Motion(second);
         if (first.State.Definition.Id == second.State.Definition.Id) throw new RigidBodyException("SHAPE_SWEEP_ID");
         long speed = Speed(a, b,boundedRest); var hits = new List<ShapeSweepHit>();
@@ -136,9 +137,10 @@ public static partial class RigidShapeSweep
                 {
                     ShapeSweepHit? continuation = null;
                     bool proved = controllerRest && TryControllerYawBoxRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
-                    if (stabilizationProfile && !proved) proved=TryControllerSphereBoxSeparatedRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    if (coupled && !proved) proved=TryCoupledCapsuleBoxRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    if ((stabilizationProfile || coupled) && !proved) proved=TryControllerSphereBoxSeparatedRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
                     return(proved,continuation);
-                } : null, stabilizationProfile: stabilizationProfile);
+                } : null, stabilizationProfile: stabilizationProfile || coupled);
             if (hit is { } value) hits.Add(value);
         }
         return Ordered(hits);

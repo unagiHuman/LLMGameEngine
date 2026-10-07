@@ -172,7 +172,8 @@ public static partial class RigidShapeSweep
     }
 
     private static bool ControllerBandCenteredPrimitive(Motion motion, Leaf leaf, RigidGeometryKind kind) =>
-        !motion.Body.IsStatic && !motion.Body.IsKinematic && motion.Leaves.Length == 1
+        (!motion.Body.IsStatic && !motion.Body.IsKinematic
+            || motion.Body.CoupledControllerContext && motion.Body.IsKinematic && kind == RigidGeometryKind.Box) && motion.Leaves.Length == 1
         && leaf.Kind == kind && leaf.Id == 0 && leaf.LocalPosition == default
         && leaf.LocalOrientation == PhysicsQuaternion.Identity
         && (motion.Body.Geometry is null || motion.Body.Geometry.ShapeKind == kind);

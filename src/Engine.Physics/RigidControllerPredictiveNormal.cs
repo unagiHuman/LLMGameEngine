@@ -10,6 +10,8 @@ public sealed partial class RigidDynamicsWorld
     private static long ControllerPredictiveNormalTarget(ContactBody a, ContactBody b,
         RigidContact contact, long remaining)
     {
+        if (a.CoupledControllerContext && b.CoupledControllerContext)
+            return CoupledPredictiveNormalTarget(a, b, contact, remaining);
         if (remaining <= 0 || remaining > S / 256
             || contact.BodyA != a.State.Definition.Id || contact.BodyB != b.State.Definition.Id
             || contact.ChildA != 0 || contact.ChildB != 0 || contact.Normal.YRaw != 0) return 0;
@@ -64,4 +66,39 @@ public sealed partial class RigidDynamicsWorld
 
     private static BigInteger ControllerPredictiveCeil(BigInteger numerator, BigInteger denominator)
         => (numerator + denominator - 1) / denominator;
+
+    private static long CoupledPredictiveNormalTarget(ContactBody a, ContactBody b, RigidContact contact, long remaining)
+    {
+        if (remaining <= 0 || remaining > S / 256 || contact.BodyA != a.State.Definition.Id
+            || contact.BodyB != b.State.Definition.Id || contact.ChildA != 0 || contact.ChildB != 0) return 0;
+        ContactBody box, round;
+        if (a.Geometry?.ShapeKind == RigidGeometryKind.Box && b.Geometry?.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule) { box = a; round = b; }
+        else if (b.Geometry?.ShapeKind == RigidGeometryKind.Box && a.Geometry?.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule) { box = b; round = a; }
+        else return 0;
+        if (round.Geometry!.ShapeKind == RigidGeometryKind.Capsule
+            && (round.State.Orientation != PhysicsQuaternion.Identity || RigidContactSolver.AngularVelocity(round) != default)) return 0;
+        var omega = RigidContactSolver.AngularVelocity(box); if (omega == default) return 0;
+        var matrix = box.State.Orientation.ToMatrix3();
+        bool Aligned(PhysicsVector3 column)
+        {
+            if (!column.TryNormalize(out var n)) return false;
+            BigInteger x = (BigInteger)contact.Normal.YRaw * n.ZRaw - (BigInteger)contact.Normal.ZRaw * n.YRaw;
+            BigInteger y = (BigInteger)contact.Normal.ZRaw * n.XRaw - (BigInteger)contact.Normal.XRaw * n.ZRaw;
+            BigInteger z = (BigInteger)contact.Normal.XRaw * n.YRaw - (BigInteger)contact.Normal.YRaw * n.XRaw;
+            BigInteger dot = (BigInteger)contact.Normal.XRaw * n.XRaw + (BigInteger)contact.Normal.YRaw * n.YRaw + (BigInteger)contact.Normal.ZRaw * n.ZRaw;
+            return BigInteger.Abs(x) <= 64 * (BigInteger)S && BigInteger.Abs(y) <= 64 * (BigInteger)S
+                && BigInteger.Abs(z) <= 64 * (BigInteger)S && BigInteger.Abs(BigInteger.Abs(dot) - (BigInteger)S * S) <= 128 * (BigInteger)S;
+        }
+        if (!Aligned(new(matrix.M11Raw, matrix.M21Raw, matrix.M31Raw))
+            && !Aligned(new(matrix.M12Raw, matrix.M22Raw, matrix.M32Raw))
+            && !Aligned(new(matrix.M13Raw, matrix.M23Raw, matrix.M33Raw))) return 0;
+        BigInteger speed = RigidShapeGeometry.LengthCeiling(round.State.Velocity - box.State.Velocity);
+        BigInteger separation = RigidShapeGeometry.LengthCeiling(round.State.Position - box.State.Position)
+            + (round.Geometry.ShapeKind == RigidGeometryKind.Capsule ? round.Geometry.Dimensions.YRaw : 0);
+        BigInteger angular = RigidShapeGeometry.LengthCeiling(omega), scale = S;
+        BigInteger travel = ControllerPredictiveCeil(speed * remaining, scale);
+        BigInteger acceleration = ControllerPredictiveCeil(2 * speed * angular * scale
+            + 2 * (separation + travel) * angular * angular, scale * scale);
+        return checked((long)ControllerPredictiveCeil(acceleration * remaining, scale));
+    }
 }

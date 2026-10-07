@@ -8,6 +8,8 @@ public readonly record struct ContactBody(FreeRigidBody State, bool IsStatic = f
     // Candidate-only velocity of the explicit Integrated24 execution policy.
     // Cleared before authority is published; old snapshots never encode it.
     internal long KinematicYawRateRaw { get; init; }
+    internal PhysicsVector3 KinematicAngularVelocity { get; init; }
+    internal bool CoupledControllerContext { get; init; }
 }
 public readonly record struct ContactSettings(PhysicsVector3 Gravity, long RestitutionRaw = 0);
 public readonly record struct ContactImpulseResult(ContactBody BodyA, ContactBody BodyB, long ImpulseRaw, long EffectiveMassRaw);
@@ -18,7 +20,8 @@ public static class RigidContactSolver
 {
     public const string ContractId = "physics-contact-normal-angular-sub4-iter8-pos16-v0";
     private const long S = Fix64.Scale;
-    public static PhysicsVector3 AngularVelocity(ContactBody body) => body.IsKinematic && body.KinematicYawRateRaw != 0
+    public static PhysicsVector3 AngularVelocity(ContactBody body) => body.IsKinematic && body.KinematicAngularVelocity != default
+        ? body.KinematicAngularVelocity : body.IsKinematic && body.KinematicYawRateRaw != 0
         ? new(0, body.KinematicYawRateRaw, 0) : body.IsStatic ? default : body.Geometry is null
         ? FreeRigidBodyWorld.AngularVelocity(body.State) : WorldInverseInertia(body, body.State.AngularMomentum);
     public static PhysicsVector3 WorldInverseInertia(ContactBody body, PhysicsVector3 vector)
@@ -42,6 +45,9 @@ public static class RigidContactSolver
         if (b.KinematicYawRateRaw != 0 && (!b.IsKinematic || b.Geometry?.ShapeKind != RigidGeometryKind.Box
             || b.State.Orientation.XRaw != 0 || b.State.Orientation.ZRaw != 0
             || Int128.Abs((Int128)b.KinematicYawRateRaw) > 4 * S)) throw new RigidBodyException("INTEGRATED_YAW_RATE");
+        if (b.KinematicAngularVelocity != default && (!b.CoupledControllerContext || !b.IsKinematic
+            || b.Geometry?.ShapeKind != RigidGeometryKind.Box || RigidShapeGeometry.LengthCeiling(b.KinematicAngularVelocity) > 4 * S))
+            throw new RigidBodyException("COUPLED_ANGULAR_RATE");
         if(b.IsKinematic && (Int128.Abs((Int128)b.State.Velocity.XRaw)>8*S || Int128.Abs((Int128)b.State.Velocity.YRaw)>8*S || Int128.Abs((Int128)b.State.Velocity.ZRaw)>8*S
             || b.State.Velocity.XRaw%64!=0 || b.State.Velocity.YRaw%64!=0 || b.State.Velocity.ZRaw%64!=0))throw new RigidBodyException("KINEMATIC_VELOCITY");
         if (b.IsStatic && ((!b.IsKinematic && b.State.Velocity != default) || b.State.AngularMomentum != default)) throw new RigidBodyException("CONTACT_STATIC_STATE");

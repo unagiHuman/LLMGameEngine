@@ -1,5 +1,7 @@
 # Dynamic／Joint応答と回転床の統合
 
+一般3D回転床・Dynamic支持・複数Controllerは[Coupled26進捗](physics-coupled-controllers-progress.md)へ進んだ。旧24／25の契約と以下の時点の記録は維持する。
+
 現在の移動床経路制作は[Route25進捗](physics-platform-routes-progress.md)へ進んだ。Once／Loop／PingPongと継続YawのGame／Lab／SDK Console操作を追加し、ここで示すv24数値solver・保存契約は維持する。以下はv24受入時点の記録。
 
 2026-10-07の依頼で実装。入口は[v24公開C#・制作契約](../spec/physics-integrated-controller-v24.md)。原W43のController／kinematic、W44の完全保存・pending／寿命、W47のLab制作に関係する限定統合。テスト制作段階として、Physics Alphaや出荷の完成とは扱わない。

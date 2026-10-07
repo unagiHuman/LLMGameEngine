@@ -41,7 +41,7 @@ public sealed class PhysicsControllerPresentation
                 var half=V(g.Dimensions);var corners=Enumerable.Range(0,8).Select(i=>Vector3.Transform(new Vector3((i&1)==0?-half.X:half.X,(i&2)==0?-half.Y:half.Y,(i&4)==0?-half.Z:half.Z),pose)).ToArray();
                 for(int i=0;i<8;i++)foreach(int axis in new[]{1,2,4})if(i<(i^axis))Line(corners[i],corners[i^axis],4,source+"/trigger/"+i+"/"+axis);continue;
             }
-            int material=d.Id==session.ActorId?0:session.GroundId==d.Id?2:body.IsStatic?3:1;
+            int material=(session.CoupledControllers.Any(c=>c.Settings.BodyId==d.Id)||d.Id==session.ActorId)?0:session.GroundId==d.Id?2:body.IsStatic?3:1;
             switch(g.ShapeKind)
             {
                 case RigidGeometryKind.Box:Instance(0,material,Matrix4x4.CreateScale(V(g.Dimensions))*pose,true,source);break;
@@ -58,7 +58,8 @@ public sealed class PhysicsControllerPresentation
         // the absolute 64-bit Tick in canonical Game bytes and host metadata.
         var binding=new ForwardBinding("physics-controller-production",build,canonical,Hash(Encoding.UTF8.GetBytes(canonical)),assets,(int)(game.Tick % int.MaxValue),1,1);
         var ui=new UiQuad[]{new(.03f,.03f,.01f+.002f*(game.Score%100),.02f,new(.2f,.8f,.3f,1)),new(.03f,.065f,.08f,.015f,game.Stabilized?new(.1f,.8f,.2f,1):new(.25f,.3f,.4f,1)),new(.12f,.065f,.06f,.015f,session.PendingInput is null&&session.PendingTarget is null?new(.25f,.3f,.4f,1):new(1,.8f,.05f,1))};
-        var frame=new ForwardFrameInput(binding,new(meshes.ToArray(),materials,instances.ToArray(),camera),"Desktop",true,true,ui);frame.Scene.Validate();return frame;
+        var selectedCamera=game.SupportsCoupledControllers?ForwardCamera.Create(new(8,5,8),new(2,.6f,0),new(5,8,4),new(0,1,0)):camera;
+        var frame=new ForwardFrameInput(binding,new(meshes.ToArray(),materials,instances.ToArray(),selectedCamera),"Desktop",true,true,ui);frame.Scene.Validate();return frame;
     }
     private static float F(long value)=>(float)((double)value/Fix64.Scale);
     private static Vector3 V(PhysicsVector3 value)=>new(F(value.XRaw),F(value.YRaw),F(value.ZRaw));

@@ -62,15 +62,18 @@ public sealed partial class RigidDynamicsWorld
         _kinematicStepMoving=[];
         _kinematicCcdResponders=[];
         _kinematicStarts=new PhysicsVector3[candidate.Length];_kinematicDeltas=new PhysicsVector3[candidate.Length];_kinematicElapsed=0;
+        if (_controllerExecutionPolicy == ControllerExecutionPolicy.Coupled26)
+            for (int i = 0; i < candidate.Length; i++) candidate[i] = candidate[i] with { CoupledControllerContext = true };
         foreach(uint id in _kinematicBodies)
         {
             int i=_indices[id];var b=candidate[i];_kinematicStarts[i]=b.State.Position;
             var target=_pendingKinematicTargets.FirstOrDefault(t=>t.BodyId==id);
             var delta=target.BodyId==0?default:target.Position-b.State.Position;_kinematicDeltas[i]=delta;
             long yaw = _integratedYawRates.FirstOrDefault(r => r.BodyId == id).YawRateRaw;
-            if(delta!=default || yaw!=0)_kinematicStepMoving.Add(id);
-            candidate[i]=b with { KinematicYawRateRaw=yaw, State=b.State with { Velocity=new(checked(delta.XRaw*64),checked(delta.YRaw*64),checked(delta.ZRaw*64)) } };
-            if(yaw!=0)RigidContactSolver.Validate(candidate[i]);
+            var angular = _coupledAngularRates.FirstOrDefault(r => r.BodyId == id).AngularVelocity;
+            if(delta!=default || yaw!=0 || angular!=default)_kinematicStepMoving.Add(id);
+            candidate[i]=b with { KinematicYawRateRaw=yaw, KinematicAngularVelocity=angular, State=b.State with { Velocity=new(checked(delta.XRaw*64),checked(delta.YRaw*64),checked(delta.ZRaw*64)) } };
+            if(yaw!=0 || angular!=default)RigidContactSolver.Validate(candidate[i]);
         }
     }
     private void AdvanceKinematic(ContactBody[] bodies,long duration)
@@ -83,6 +86,14 @@ public sealed partial class RigidDynamicsWorld
         {
             int i=_indices[id];var b=bodies[i];
             var orientation=b.State.Orientation;
+            if(b.KinematicAngularVelocity!=default)
+            {
+                var omega=b.KinematicAngularVelocity;
+                var derivative=new PhysicsQuaternion(omega.XRaw,omega.YRaw,omega.ZRaw,0)*orientation;
+                var next=orientation+derivative*(Fix64.FromRaw(duration)/Fix64.FromInt64(2));
+                if(!next.TryNormalize(out orientation))throw new RigidBodyException("COUPLED_ANGULAR_ORIENTATION");
+                orientation=orientation.Canonicalize();
+            }
             if(b.KinematicYawRateRaw!=0)
             {
                 var derivative=new PhysicsQuaternion(0,b.KinematicYawRateRaw,0,0)*orientation;
@@ -95,7 +106,7 @@ public sealed partial class RigidDynamicsWorld
         }
     }
     private uint[] ContinuousSeedsFor(ContactBody[] bodies) => _continuousBodies.Concat(_kinematicBodies).Concat(KinematicAffected(bodies)).Concat(_kinematicCcdResponders??[]).Distinct().Order().ToArray();
-    private bool KinematicMoving(ContactBody[] bodies,uint id)=>_indices.TryGetValue(id,out int i)&&bodies[i].IsKinematic&&(bodies[i].State.Velocity!=default || bodies[i].KinematicYawRateRaw!=0);
+    private bool KinematicMoving(ContactBody[] bodies,uint id)=>_indices.TryGetValue(id,out int i)&&bodies[i].IsKinematic&&(bodies[i].State.Velocity!=default || bodies[i].KinematicYawRateRaw!=0 || bodies[i].KinematicAngularVelocity!=default);
     private bool ActiveKinematic(uint id)=>_kinematicStepMoving is null?KinematicMoving(_bodies,id):_kinematicStepMoving.Contains(id);
     private HashSet<uint> KinematicAffected(ContactBody[] bodies,RigidContact[]? contacts=null)
     {

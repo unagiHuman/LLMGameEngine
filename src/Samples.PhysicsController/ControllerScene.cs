@@ -5,7 +5,7 @@ using Engine.Physics.Session;
 
 namespace Samples.PhysicsController;
 
-public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23, Integrated24 = 24, Route25 = 25 }
+public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23, Integrated24 = 24, Route25 = 25, Coupled26 = 26 }
 
 /// <summary>Small authored examples using only public numeric factories. Game constructors also accept any compatible owned numeric scene.</summary>
 public static class ControllerScene
@@ -55,6 +55,17 @@ public static class ControllerScene
         return new(world,Bindings(world),Entity(ActorId),new(ActorId));
     }
     public static RoutedControllerSession Routed() => new(Integrated());
+    public static CoupledControllerSession Coupled()
+    {
+        var a=RigidShapeMassProperties.CreateKinematicBody(1,S,RigidGeometry.Capsule(S/8,S/4),new(S/4,S/2+S/4096,S/4));
+        var b=RigidShapeMassProperties.CreateKinematicBody(4,S,RigidGeometry.Capsule(S/8,S/4),new(-S/2,S/2+S/4096,S/4));
+        var c=RigidShapeMassProperties.CreateKinematicBody(5,S,RigidGeometry.Capsule(S/8,S/4),new(4*S+S/4,S/2+S/4096,0));
+        var floor=RigidShapeMassProperties.CreateKinematicBody(100,S,RigidGeometry.Box(new(2*S,S/8,2*S)),default);
+        var support=RigidShapeMassProperties.CreateBody(101,16*S,RigidGeometry.Box(new(S,S/8,S)),new(4*S,0,0));
+        support=support with{State=support.State with{Velocity=new(S/4,0,0)}};
+        var world=new RigidDynamicsWorld([a,b,c,floor,support],settings:new(default,0,0,true),continuousBodies:[101],kinematicBodies:[1,4,5,100],contactManifoldCcd:true);
+        return new(world,Bindings(world),[new(Entity(1),new(1)),new(Entity(4),new(4)),new(Entity(5),new(5))]);
+    }
     public static YawBoxCarryWorld Yaw()
     {
         const long halfY = S / 8;

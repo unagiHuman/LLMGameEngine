@@ -78,7 +78,8 @@ public static partial class RigidShapeSweep
         var projection=ExactDot(relative,normal);
         long outward=checked((long)(projection/S));
         if(projection<0&&projection%S!=0)outward=checked(outward-1);
-        bool integratedYaw=a.Body.KinematicYawRateRaw!=0 || b is not null && b.Body.KinematicYawRateRaw!=0;
+        bool integratedYaw=a.Body.KinematicYawRateRaw!=0 || b is not null && b.Body.KinematicYawRateRaw!=0
+            || a.Body.CoupledControllerContext || b is not null && b.Body.CoupledControllerContext;
         long angular=checked(FaceNormalRotationSpeed(a,la,normal,duration,integratedYaw)
             +(b is null?0:FaceNormalRotationSpeed(b,lb,normal,duration,integratedYaw)));
         long rate=Math.Max(0,checked(angular-outward));
