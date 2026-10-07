@@ -7,6 +7,7 @@ Unityのプロフェッショナル
 ## 計画書の参照
 
 - 入口: [plans/README.md](plans/README.md)
+- 独立ゲーム用バイナリSDK・AI参照ソース: [進捗](plans/binary-game-sdk-progress.md) / [契約](spec/binary-game-sdk-v1.md)。配布DLL／local feedと参照sourcesを分離する。既存source Console経路、全体NativeAOT link、受入範囲は進捗に従う。
 - Consoleのゲーム・エンジンBuild分離: [進捗](plans/game-engine-build-separation-progress.md) / [契約](spec/game-engine-build-separation-v1.md)。共有engine IL・game-only MSBuildを両Runtime／SDKで確認。追加照合で総待ち時間は増加しており、高速化達成とはしない。
 - 長期仕様・完成条件: [長期計画書](plans/CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)
 - 週ごとの作業・依存・受入条件: [104週実装計画](plans/CSharp_LLM_First_Engine_Weekly_Plan_104w.md)

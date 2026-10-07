@@ -6,7 +6,8 @@ using System.Text.Json.Serialization;
 namespace Engine.Gameplay.SdkGenerator;
 public sealed record TemplateDescriptor(int SchemaVersion,string Id,string TargetFramework,string Runtime,string Factory,string Serializer,string SaveMigration,string[] SourceFiles,string[] ContentFiles,string[] PublicProjects,string[] ShaderFiles);
 public sealed record GeneratedFile(string Path,string Sha256,long Bytes);
-public sealed record TemplateManifest(int SchemaVersion,string GameName,string TemplateId,string TemplateSha256,string EngineRoot,string[] PublicProjectReferences,string Factory,string Serializer,string SaveMigration,string[] ShaderFiles,GeneratedFile[] Files,string Scope);
+public sealed record TemplateManifest(int SchemaVersion,string GameName,string TemplateId,string TemplateSha256,string EngineRoot,string[] PublicProjectReferences,string Factory,string Serializer,string SaveMigration,string[] ShaderFiles,GeneratedFile[] Files,string Scope,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GeneratedBinarySdkBinding? BinarySdk=null);
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true)]
 [JsonSerializable(typeof(TemplateDescriptor))]
 [JsonSerializable(typeof(TemplateManifest))]
@@ -16,21 +17,45 @@ public static class Program
     private static string Arg(string[] args,string key){int i=Array.IndexOf(args,key);return i>=0&&i+1<args.Length?args[i+1]:throw new GameException("SDK_ARGUMENT");}
     public static int Main(string[] args)
     {
-        try{Generate(Arg(args,"--template"),Arg(args,"--engineRoot"),Arg(args,"--name"),Arg(args,"--output"));return 0;}catch(Exception e){Console.Error.WriteLine(e is GameException g?g.Code:e.ToString());return 1;}
+        try
+        {
+            if(args.Contains("--verify-binary-sdk",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--verify-binary-sdk","--profile","--manifest-sha256"]);
+                _=BinarySdkBinding.Load(Arg(args,"--verify-binary-sdk"),OptionalArg(args,"--profile"),OptionalArg(args,"--manifest-sha256"));
+                return 0;
+            }
+            string? binary=OptionalArg(args,"--binarySdk");
+            if(binary is not null)ValidateBinaryArguments(args,["--binarySdk","--template","--engineRoot","--name","--output"]);
+            Generate(Arg(args,"--template"),binary??Arg(args,"--engineRoot"),Arg(args,"--name"),Arg(args,"--output"),binary);
+            return 0;
+        }
+        catch(Exception e){Console.Error.WriteLine(e is GameException g?g.Code:e.ToString());return 1;}
     }
-    public static void Generate(string template,string engineRoot,string name,string output)
+    private static string? OptionalArg(string[] args,string key)=>args.Contains(key,StringComparer.Ordinal)?Arg(args,key):null;
+    private static void ValidateBinaryArguments(string[] args,string[] allowed)
+    {
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        if(args.Length%2!=0)throw new GameException("SDK_ARGUMENT");
+        for(int i=0;i<args.Length;i+=2)if(!allowed.Contains(args[i],StringComparer.Ordinal)||!seen.Add(args[i])||string.IsNullOrWhiteSpace(args[i+1]))throw new GameException("SDK_ARGUMENT");
+    }
+    public static void Generate(string template,string engineRoot,string name,string output)=>Generate(template,engineRoot,name,output,null);
+    public static void Generate(string template,string engineRoot,string name,string output,string? binarySdk)
     {
         const string reserved="abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while Program";
         if(name.Length is <1 or >64 || !char.IsAsciiLetter(name[0]) || name.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_') || reserved.Split(' ').Contains(name,StringComparer.Ordinal))throw new GameException("SDK_GAME_NAME");
-        template=Path.GetFullPath(template);engineRoot=Path.GetFullPath(engineRoot);output=Path.GetFullPath(output);GameFormat.NewDirectory(output);byte[] bytes=File.ReadAllBytes(AssetCache.SafePath(template,"sdk-template.json"));using var strict=GameFormat.ParseStrict(bytes);var descriptor=JsonSerializer.Deserialize(bytes,SdkJson.Default.TemplateDescriptor)??throw new GameException("SDK_TEMPLATE");
-        if(descriptor.SchemaVersion==8){PhysicsMutableControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
-        if(descriptor.SchemaVersion is 5 or 6 or 7){PhysicsMutableDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
-        if(descriptor.SchemaVersion==4){PhysicsWalkDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
-        if(descriptor.SchemaVersion==3){PhysicsWalkTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
+        BinarySdkBinding? binary=binarySdk is null?null:BinarySdkBinding.Load(binarySdk);
+        template=Path.GetFullPath(template);engineRoot=binary?.Root??Path.GetFullPath(engineRoot);output=Path.GetFullPath(output);if(binary is null)GameFormat.NewDirectory(output);byte[] bytes=File.ReadAllBytes(AssetCache.SafePath(template,"sdk-template.json"));using var strict=GameFormat.ParseStrict(bytes);var descriptor=JsonSerializer.Deserialize(bytes,SdkJson.Default.TemplateDescriptor)??throw new GameException("SDK_TEMPLATE");
+        binary?.SelectProfile(descriptor.Id,descriptor.PublicProjects);
+        binary?.PrepareOutput(output);
+        if(descriptor.SchemaVersion==8){PhysicsMutableControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion is 5 or 6 or 7){PhysicsMutableDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==4){PhysicsWalkDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==3){PhysicsWalkTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         bool development=descriptor.SchemaVersion==2;
         if(descriptor.SchemaVersion is not(1 or 2)||descriptor.TargetFramework!="net10.0"||descriptor.Runtime!="win-x64"||descriptor.SourceFiles is null||!(development?descriptor.SourceFiles.Length is 10 or 11:descriptor.SourceFiles.Length==5)||descriptor.ContentFiles is not {Length:4}||descriptor.PublicProjects is null||descriptor.PublicProjects.Length!=(development?5:4)||descriptor.ShaderFiles is null||descriptor.ShaderFiles.Length!=(development?12:10))throw new GameException("SDK_TEMPLATE_SCHEMA");
         string[] allowed=development?["Engine.Gameplay","Engine.Gameplay.Windows","Engine.Rendering","Engine.Rendering.Vulkan","Engine.Gameplay.Development"]:["Engine.Gameplay","Engine.Gameplay.Windows","Engine.Rendering","Engine.Rendering.Vulkan"]; if(!descriptor.PublicProjects.SequenceEqual(allowed))throw new GameException("SDK_PUBLIC_API");
-        var references=allowed.Select(p=>AssetCache.SafePath(engineRoot,"src/"+p+"/"+p+".csproj")).ToArray();foreach(string path in references)if(!File.Exists(path))throw new GameException("SDK_ENGINE_MISSING");
+        var references=allowed.Select(p=>AssetCache.SafePath(engineRoot,"src/"+p+"/"+p+".csproj")).ToArray();foreach(string path in references)if(binary is null&&!File.Exists(path))throw new GameException("SDK_ENGINE_MISSING");
         foreach(string source in descriptor.SourceFiles){string text=File.ReadAllText(AssetCache.SafePath(template,source));string file=Path.GetFileName(source).Replace(".template","",StringComparison.Ordinal);File.WriteAllText(AssetCache.SafePath(output,file),text.Replace("namespace Samples.GravityGate;","namespace Generated."+name+";",StringComparison.Ordinal),new UTF8Encoding(false));}
         Directory.CreateDirectory(Path.Combine(output,"Content"));foreach(string content in descriptor.ContentFiles){File.WriteAllBytes(AssetCache.SafePath(output,"Content/"+Path.GetFileName(content)),File.ReadAllBytes(AssetCache.SafePath(template,content)));}
         File.WriteAllBytes(AssetCache.SafePath(output,"Content/GravityGateModule.cs"),File.ReadAllBytes(AssetCache.SafePath(output,"GravityGateModule.cs")));
@@ -65,8 +90,8 @@ public static class Program
 """;
             project=project.Replace("</Project>",extra.Replace("__COMPILER_PROJECT__",compilerProject,StringComparison.Ordinal).Replace("__GAME_NAME__",name,StringComparison.Ordinal)+"\n</Project>",StringComparison.Ordinal);
         }
-        File.WriteAllText(Path.Combine(output,name+".csproj"),project,new UTF8Encoding(false));
-        var files=Directory.EnumerateFiles(output,"*",SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(path=>new GeneratedFile(Path.GetRelativePath(output,path).Replace('\\','/'),GameFormat.Hash(File.ReadAllBytes(path)),new FileInfo(path).Length)).ToArray();
-        GameEvidence.Write(Path.Combine(output,"game-sdk-manifest.json"),new TemplateManifest(descriptor.SchemaVersion,name,descriptor.Id,GameFormat.Hash(bytes),engineRoot,references,"Generated."+name+".GameRegistry.GravityGate",descriptor.Serializer,descriptor.SaveMigration,descriptor.ShaderFiles,files,development?"Windows x64 development opt-in public API template; CoreCLR provider excluded from NativeAOT; actual compiled Goal and Module source binding":"Windows x64 public-API template, static factory/JsonTypeInfo/save migration; native shaders must be distributed next to executable by pack tool"),SdkJson.Default.TemplateManifest);
+        if(binary is null)File.WriteAllText(Path.Combine(output,name+".csproj"),project,new UTF8Encoding(false));else binary.WriteProject(output,name,project);
+        var files=(binary?.GameFiles(output)??Directory.EnumerateFiles(output,"*",SearchOption.AllDirectories)).Order(StringComparer.Ordinal).Select(path=>new GeneratedFile(Path.GetRelativePath(output,path).Replace('\\','/'),GameFormat.Hash(File.ReadAllBytes(path)),new FileInfo(path).Length)).ToArray();
+        GameEvidence.Write(Path.Combine(output,"game-sdk-manifest.json"),new TemplateManifest(descriptor.SchemaVersion,name,descriptor.Id,GameFormat.Hash(bytes),binary is null?engineRoot:"",binary is null?references:[],"Generated."+name+".GameRegistry.GravityGate",descriptor.Serializer,descriptor.SaveMigration,descriptor.ShaderFiles,files,development?"Windows x64 development opt-in public API template; CoreCLR provider excluded from NativeAOT; actual compiled Goal and Module source binding":"Windows x64 public-API template, static factory/JsonTypeInfo/save migration; native shaders must be distributed next to executable by pack tool",binary?.Describe(output)),SdkJson.Default.TemplateManifest);
     }
 }
