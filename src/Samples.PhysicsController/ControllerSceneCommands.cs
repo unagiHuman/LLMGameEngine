@@ -9,7 +9,7 @@ namespace Samples.PhysicsController;
 public sealed partial class PhysicsControllerGame
 {
     public const int MeshChunkCharacters=65536, MaximumMeshBase64Characters=103880;
-    private IControllerSceneAuthoring Scene()=>(IControllerSceneAuthoring?)integratedOwner??(IControllerSceneAuthoring?)locomotionOwner??sceneOwner??throw new DevelopmentException("CONTROLLER_GAME_SCENE_EDIT_DISABLED");
+    private IControllerSceneAuthoring Scene()=>(IControllerSceneAuthoring?)routeOwner??(IControllerSceneAuthoring?)integratedOwner??(IControllerSceneAuthoring?)locomotionOwner??sceneOwner??throw new DevelopmentException("CONTROLLER_GAME_SCENE_EDIT_DISABLED");
     public EcsEntityHandle Handle(EntityId entity)=>Scene().Get(entity).Handle;
     private EcsEntityHandle OwnedHandle(string[] a,int start)
     {
@@ -79,11 +79,25 @@ public sealed partial class PhysicsControllerGame
     public DevelopmentCommand PlatformMotionCommand(EntityId entity,PhysicsVector3 target,int durationTicks)
     { var handle=Handle(entity);return new("platform-motion",[entity.ToString(),Text(handle.Index),Text(handle.Generation),Text(target.XRaw),Text(target.YRaw),Text(target.ZRaw),Text(durationTicks)]); }
     public DevelopmentCommand PlatformYawCommand(EntityId entity,EcsEntityHandle handle,long yawSpeedRaw,int durationTicks)=>new("platform-yaw",[entity.ToString(),Text(handle.Index),Text(handle.Generation),Text(yawSpeedRaw),Text(durationTicks)]);
+    public DevelopmentCommand PlatformRouteCommand(EntityId entity,EcsEntityHandle handle,IEnumerable<PlatformRouteLeg> legs,PlatformRouteMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(legs);var rows=legs.Take(9).ToArray();
+        if(rows.Length is <1 or >8 || mode is not (PlatformRouteMode.Once or PlatformRouteMode.Loop or PlatformRouteMode.PingPong))throw new DevelopmentException("CONTROLLER_GAME_ROUTE_ARGUMENTS");
+        string packed=string.Join(';',rows.Select(l=>string.Join(',',Text(l.TargetPosition.XRaw),Text(l.TargetPosition.YRaw),Text(l.TargetPosition.ZRaw),Text(l.DurationTicks),Text(l.YawSpeedRaw))));
+        return new("platform-route",[entity.ToString(),Text(handle.Index),Text(handle.Generation),mode.ToString().ToLowerInvariant(),packed]);
+    }
+    private static PlatformRouteMode RouteMode(string mode)=>mode switch{"once"=>PlatformRouteMode.Once,"loop"=>PlatformRouteMode.Loop,"pingpong"=>PlatformRouteMode.PingPong,_=>throw new DevelopmentException("CONTROLLER_GAME_ROUTE_MODE")};
+    private static PlatformRouteLeg[] RouteLegs(string packed)
+    {
+        if(packed.Length is <1 or >2048)throw new DevelopmentException("CONTROLLER_GAME_ROUTE_ARGUMENTS");
+        var rows=packed.Split(';');if(rows.Length is <1 or >8)throw new DevelopmentException("CONTROLLER_GAME_ROUTE_ARGUMENTS");
+        return rows.Select(row=>{var f=row.Split(',');Count(f,5);long duration=Raw(f[3]);if(duration is <1 or >65536)throw new DevelopmentException("CONTROLLER_GAME_ROUTE_DURATION");return new PlatformRouteLeg(Vector(f,0),(int)duration,Raw(f[4]));}).ToArray();
+    }
     public DevelopmentCommand PlatformStopCommand(EntityId entity)=>OwnedCommand("platform-stop",entity);
     public DevelopmentCommand PlatformTargetCommand(EntityId entity,PhysicsVector3 target,PhysicsQuaternion orientation)
     {var handle=Handle(entity);return new("platform-target",[entity.ToString(),Text(handle.Index),Text(handle.Generation),Text(target.XRaw),Text(target.YRaw),Text(target.ZRaw),Text(orientation.XRaw),Text(orientation.YRaw),Text(orientation.ZRaw),Text(orientation.WRaw)]);}
     private void ClearPlatforms()
-    {if(integratedOwner is {} i){i.SetKinematicTargets([]);foreach(var motion in i.PlatformMotions)i.ClearPlatformMotion(motion.Entity,motion.Handle);return;}var owner=Locomotion();owner.SetKinematicTargets([]);foreach(var motion in owner.PlatformMotions)owner.ClearPlatformMotion(motion.Entity,motion.Handle);}
+    {if(routeOwner is {} r){r.ClearAllPlatformMotions();return;}if(integratedOwner is {} i){i.SetKinematicTargets([]);foreach(var motion in i.PlatformMotions)i.ClearPlatformMotion(motion.Entity,motion.Handle);return;}var owner=Locomotion();owner.SetKinematicTargets([]);foreach(var motion in owner.PlatformMotions)owner.ClearPlatformMotion(motion.Entity,motion.Handle);}
     private static RigidStaticMesh EditableMesh(bool ramp=false)
     {long h=ControllerScene.S/2,r=ramp?ControllerScene.S/4:0;return RigidStaticMesh.Cook([new(1,new(-h,0,-h),new(-h,0,h),new(h,r,-h)),new(2,new(h,r,-h),new(-h,0,h),new(h,r,h))],RigidMeshSidedness.FrontOnly);}
     private void ApplySceneCommand(DevelopmentCommand command)
@@ -104,11 +118,12 @@ public sealed partial class PhysicsControllerGame
             case "joint-spawn":Count(a,32);var handleA=OwnedHandle(a,2);var handleB=OwnedHandle(a,5);scene.QueueCreateJoint(new(UInt(a[0]),JointType(a[1]),scene.GetColliderId(EntityId.Parse(a[2])),scene.GetColliderId(EntityId.Parse(a[5])),Vector(a,8),Vector(a,11),Vector(a,14),Vector(a,17),Vector(a,20),Vector(a,23),Raw(a[26]),Raw(a[27]),Raw(a[28]),Raw(a[29]),Bool(a[30]),Bool(a[31])),handleA,handleB);break;
             case "joint-destroy":Count(a,2);if(!ulong.TryParse(a[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ulong generation)||generation.ToString(System.Globalization.CultureInfo.InvariantCulture)!=a[1])throw new DevelopmentException("CONTROLLER_GAME_GENERATION");scene.QueueDestroyJoint(new(UInt(a[0]),generation));break;
             case "clear-commands":Count(a,0);scene.ClearCommands();break;
-            case "platform-motion":Count(a,7);var motionHandle=OwnedHandle(a,0);if(integratedOwner is {} motionI)motionI.SetPlatformMotion(EntityId.Parse(a[0]),motionHandle,Vector(a,3),checked((int)Raw(a[6])));else Locomotion().SetPlatformMotion(EntityId.Parse(a[0]),motionHandle,Vector(a,3),checked((int)Raw(a[6])));break;
-            case "platform-yaw":Count(a,5);var yawHandle=OwnedHandle(a,0);var yawEntity=EntityId.Parse(a[0]);var yawI=integratedOwner??throw new DevelopmentException("CONTROLLER_GAME_INTEGRATED_REQUIRED");var floor=yawI.Physics.Bodies.Single(b=>b.State.Definition.Id==yawI.GetColliderId(yawEntity));yawI.SetPlatformMotion(yawEntity,yawHandle,floor.State.Position,checked((int)Raw(a[4])),Raw(a[3]));break;
-            case "platform-motion-yaw":Count(a,8);var combinedHandle=OwnedHandle(a,0);(integratedOwner??throw new DevelopmentException("CONTROLLER_GAME_INTEGRATED_REQUIRED")).SetPlatformMotion(EntityId.Parse(a[0]),combinedHandle,Vector(a,3),checked((int)Raw(a[6])),Raw(a[7]));break;
-            case "platform-stop":Count(a,3);var stopHandle=OwnedHandle(a,0);if(integratedOwner is {} stopI)stopI.ClearPlatformMotion(EntityId.Parse(a[0]),stopHandle);else Locomotion().ClearPlatformMotion(EntityId.Parse(a[0]),stopHandle);break;
-            case "platform-target":Count(a,10);var targetHandle=OwnedHandle(a,0);var targetEntity=EntityId.Parse(a[0]);var target=new MutableControllerKinematicTarget(targetEntity,targetHandle,Vector(a,3),new(Raw(a[6]),Raw(a[7]),Raw(a[8]),Raw(a[9])));if(integratedOwner is {} targetI)targetI.SetKinematicTargets(targetI.PendingKinematicTargets.Where(t=>t.Entity!=targetEntity).Append(target));else{var owner=Locomotion();owner.SetKinematicTargets(owner.PendingKinematicTargets.Where(t=>t.Entity!=targetEntity).Append(target));}break;
+            case "platform-motion":Count(a,7);var motionHandle=OwnedHandle(a,0);if(routeOwner is {} motionR)motionR.SetPlatformMotion(EntityId.Parse(a[0]),motionHandle,Vector(a,3),checked((int)Raw(a[6])));else if(integratedOwner is {} motionI)motionI.SetPlatformMotion(EntityId.Parse(a[0]),motionHandle,Vector(a,3),checked((int)Raw(a[6])));else Locomotion().SetPlatformMotion(EntityId.Parse(a[0]),motionHandle,Vector(a,3),checked((int)Raw(a[6])));break;
+            case "platform-yaw":Count(a,5);var yawHandle=OwnedHandle(a,0);var yawEntity=EntityId.Parse(a[0]);var floor=scene.Physics.Bodies.Single(b=>b.State.Definition.Id==scene.GetColliderId(yawEntity));if(routeOwner is {} yawR)yawR.SetPlatformMotion(yawEntity,yawHandle,floor.State.Position,checked((int)Raw(a[4])),Raw(a[3]));else(integratedOwner??throw new DevelopmentException("CONTROLLER_GAME_INTEGRATED_REQUIRED")).SetPlatformMotion(yawEntity,yawHandle,floor.State.Position,checked((int)Raw(a[4])),Raw(a[3]));break;
+            case "platform-route":Count(a,5);var routeHandle=OwnedHandle(a,0);(routeOwner??throw new DevelopmentException("CONTROLLER_GAME_ROUTE_REQUIRED")).SetPlatformRoute(EntityId.Parse(a[0]),routeHandle,RouteLegs(a[4]),RouteMode(a[3]));break;
+            case "platform-motion-yaw":Count(a,8);var combinedHandle=OwnedHandle(a,0);if(routeOwner is {} combinedR)combinedR.SetPlatformMotion(EntityId.Parse(a[0]),combinedHandle,Vector(a,3),checked((int)Raw(a[6])),Raw(a[7]));else(integratedOwner??throw new DevelopmentException("CONTROLLER_GAME_INTEGRATED_REQUIRED")).SetPlatformMotion(EntityId.Parse(a[0]),combinedHandle,Vector(a,3),checked((int)Raw(a[6])),Raw(a[7]));break;
+            case "platform-stop":Count(a,3);var stopHandle=OwnedHandle(a,0);if(routeOwner is {} stopR)stopR.ClearPlatformMotion(EntityId.Parse(a[0]),stopHandle);else if(integratedOwner is {} stopI)stopI.ClearPlatformMotion(EntityId.Parse(a[0]),stopHandle);else Locomotion().ClearPlatformMotion(EntityId.Parse(a[0]),stopHandle);break;
+            case "platform-target":Count(a,10);var targetHandle=OwnedHandle(a,0);var targetEntity=EntityId.Parse(a[0]);var target=new MutableControllerKinematicTarget(targetEntity,targetHandle,Vector(a,3),new(Raw(a[6]),Raw(a[7]),Raw(a[8]),Raw(a[9])));if(routeOwner is {} targetR)targetR.SetKinematicTargets(targetR.PendingKinematicTargets.Where(t=>t.Entity!=targetEntity).Append(target));else if(integratedOwner is {} targetI)targetI.SetKinematicTargets(targetI.PendingKinematicTargets.Where(t=>t.Entity!=targetEntity).Append(target));else{var owner=Locomotion();owner.SetKinematicTargets(owner.PendingKinematicTargets.Where(t=>t.Entity!=targetEntity).Append(target));}break;
             default:throw new DevelopmentException("CONTROLLER_GAME_COMMAND");
         }
     }

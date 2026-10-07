@@ -5,7 +5,7 @@ using Engine.Physics.Session;
 
 namespace Samples.PhysicsController;
 
-public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23, Integrated24 = 24 }
+public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23, Integrated24 = 24, Route25 = 25 }
 
 /// <summary>Small authored examples using only public numeric factories. Game constructors also accept any compatible owned numeric scene.</summary>
 public static class ControllerScene
@@ -54,6 +54,7 @@ public static class ControllerScene
         var world=new RigidDynamicsWorld([actor,a,b,floor],settings:new(default,0,0,true),joints:[joint],continuousBodies:[2,3],kinematicBodies:[ActorId,GroundId],contactManifoldCcd:true);
         return new(world,Bindings(world),Entity(ActorId),new(ActorId));
     }
+    public static RoutedControllerSession Routed() => new(Integrated());
     public static YawBoxCarryWorld Yaw()
     {
         const long halfY = S / 8;

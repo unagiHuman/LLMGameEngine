@@ -200,7 +200,7 @@ internal sealed partial class LabSession
     }
     internal void Load(ReadOnlySpan<byte> bytes)
     {
-        if(bytes.Length>=8&&(bytes[..8].SequenceEqual("PHYLAB21"u8)||bytes[..8].SequenceEqual("PHYLAB22"u8)||bytes[..8].SequenceEqual("PHYLAB23"u8)||bytes[..8].SequenceEqual("PHYLAB24"u8)))
+        if(bytes.Length>=8&&(bytes[..8].SequenceEqual("PHYLAB21"u8)||bytes[..8].SequenceEqual("PHYLAB22"u8)||bytes[..8].SequenceEqual("PHYLAB23"u8)||bytes[..8].SequenceEqual("PHYLAB24"u8)||bytes[..8].SequenceEqual("PHYLAB25"u8)))
         {var loaded=ProductionControllerLabOwner.Load(bytes);var world=loaded.Owner.World;Scenario=LabScenario.ControllerProduction;ordinaryWorld=world;productionOwner=loaded.Owner;controllerOwner=null;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYLAB15"u8))
         {var loaded=ControllerLabOwner.Load(bytes);var world=loaded.Owner.World;Scenario=LabScenario.MutableController;ordinaryWorld=world;controllerOwner=loaded.Owner;productionOwner=null;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}

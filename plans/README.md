@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[保存・再開できる移動床経路](physics-platform-routes-progress.md)|Route25、唯一Integrated24＋ROUSES25、Once／Loop／PingPong・継続pure-Y yaw、PHYCGM25／PHYLAB25／SDK9。Game／Lab／Consoleの経路操作・Reload／Restartを対象確認。[公開C#・命令](../spec/physics-platform-routes-v25.md)。一般3D回転・dynamic支持・出荷受入は後続|
 |[Dynamic／Joint応答と回転床の統合](physics-integrated-controller-progress.md)|Integrated24、唯一RIGSES22＋INTSES24、PHYCGM24／PHYLAB24／SDK9。歩行／Jump／段差・primitive Dynamic／Ball／Hinge・pure-Y yaw床を一つのRigid Tickへ接続。[公開C#・命令](../spec/physics-integrated-controller-v24.md)。限定テスト制作で、一般3D回転・dynamic支持・複数Controller・出荷受入は後続|
 |[Controllerと移動床の汎用制作](physics-controller-platforms-progress.md)|任意World／Actor UUID／settings、Locomotion23のJump／段差／並進床・fullhandle plan、LOCSES23／PHYCGM23／PHYLAB23／SDK9。[公開C#・命令](../spec/physics-controller-platforms-v23.md)。対象CPU・実Console GPU確認。dynamic／Joint／pure-Y yaw合成は新v24、複数Actor・一般品質は後続|
 |[新Controllerと動的Scene編集](physics-controller-scene-editing-progress.md)|MUTEDT22／RIGSES22／PHYCGM22／PHYLAB22、D16／J18のBody CAS・terrain／Joint FIFO、実ECS世代、1秒履歴とLab／Console／SDK9接続。[v22契約](../spec/physics-controller-scene-editing-v22.md)。主要CPU・生成SDK実GPU確認。Yaw／stabilized Mesh・custom systemのGame実行は未対応|

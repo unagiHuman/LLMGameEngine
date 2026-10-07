@@ -19,6 +19,7 @@ internal sealed partial class LabView
         string vector(PhysicsVector3 v)=>$"{v.XRaw}, {v.YRaw}, {v.ZRaw}";
         string identity(ControllerMirror m)=>m.Entity+(game.SceneEditing?$" [{m.Index}:{m.Generation}]":"");
         string selection="";
+        string routes=game.SupportsPlatformRoutes?"Routes "+state.PlatformRoutes.Length+"\r\n"+string.Join("",state.PlatformRoutes.Take(2).Select(r=>$"Route {r.Mode} | legs {r.Legs.Length} | start Tick {r.StartTick}\r\n")):"";
         if(game.SceneEditing)
         {
             var body=ProductionControllerSceneAuthoring.Body(game);var terrain=ProductionControllerSceneAuthoring.Terrain(game);
@@ -29,7 +30,7 @@ internal sealed partial class LabView
             $"Mode {(game.Stabilized?"Stabilization19":"Legacy")} / {(session.Paused?"PAUSED":"RUNNING")}\r\n"+
             $"Actor {state.ActorId} / {identity(state.Mirror(state.ActorId))}\r\nGround {state.GroundId} / {(state.GroundId==0?"air":identity(state.Mirror(state.GroundId)))}\r\n"+
             $"Position raw {vector(actor.Position)}\r\nDisplacement raw {vector(state.Displacement)}\r\nCarry raw {vector(state.Carry)}\r\n"+
-            $"Platform plans {state.PlatformMotions.Length} | airborne {state.LocomotionState is {Grounded:false}}\r\nPending input {state.PendingInput is not null} | target {state.PendingTarget is not null||state.PlatformTargets.Length!=0}\r\nYaw plans {(state.YawPlan is null?0:1)+state.IntegratedPlatformMotions.Count(m=>m.YawSpeedRaw!=0)} | retained commands {game.TapeCount}\r\n"+
+            $"Platform plans {state.PlatformMotions.Length} | airborne {state.LocomotionState is {Grounded:false}}\r\n"+routes+$"Pending input {state.PendingInput is not null} | target {state.PendingTarget is not null||state.PlatformTargets.Length!=0}\r\nYaw plans {(state.YawPlan is null?0:1)+state.IntegratedPlatformMotions.Count(m=>m.YawSpeedRaw!=0)} | retained commands {game.TapeCount}\r\n"+
             $"History {PhysicsControllerHistory.Text(game.History)} | replay ticks {game.HistoryStartTick}..{game.Tick}\r\n"+
             $"Start sequence {game.HistoryStartSequence} | retained ticks {game.RetainedHistoryTicks}\r\n{joints}\r\n"+selection+
             $"{(game.SceneEditing?"ECS full handles":"Fixed UUID pose mirrors")} / {session.ProductionControllerOwner.SaveMagic} / pending FIFO {game.PendingCount}\r\nController CID sha256 {Hash(game.ActiveControllerContract)[..24]}\r\nExecution CID sha256 {Hash(game.ActiveExecutionContract)[..24]}";

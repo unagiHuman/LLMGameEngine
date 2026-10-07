@@ -40,7 +40,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         nint name=Marshal.StringToHGlobalUni("Engine.PhysicsDevelopment.Console");
         var wc=new NativeWindow.WindowClass{Instance=NativeWindow.Module(null),Procedure=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nuint,nint,nint>)&Procedure,ClassName=name,Background=6};
         try{if(NativeWindow.Register(ref wc)==0)throw new InvalidOperationException("Register Console");}finally{Marshal.FreeHGlobal(name);}
-        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",ProductionController?"Controller D16 / J18 / Yaw17 / Locomotion23 / Integrated24 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,ProductionPlatforms?1210:ProductionSceneEditing?1120:Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
+        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",ProductionController?"Controller D16 / J18 / Yaw17 / Locomotion23 / Integrated24 / Route25 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,ProductionRoutes?1270:ProductionPlatforms?1210:ProductionSceneEditing?1120:Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
         if(window==0)throw new InvalidOperationException("Create Console");
         entities=Control("LISTBOX","",0x50a00101,10,75,235,285,301);
         fields=Control("LISTBOX","",0x50a00101,255,75,450,285,302);
@@ -48,7 +48,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         int x=10;foreach(var item in new[]{(1,"Step"),(2,"Play / Pause"),(3,Mutable?"Sphere":"Jump"),(4,Mutable?"Box":"Floor"),(5,"Save"),(6,"Load"),(7,"Replay"),(8,"Reset"),(9,"Restart")}){Button(item.Item1,item.Item2,x,10,item.Item1==2?110:80);x+=item.Item1==2?115:85;}
         Button(13,"Spawn entity",10,365,115);Button(14,"Destroy entity",130,365,115);Button(15,"Add label",10,400,115);Button(16,"Remove label",130,400,115);Button(17,"RNG",255,400,80);
         Button(19,Mutable?"Capsule":"Move right",345,400,110);Button(20,Mutable?"Reuse body ID":"Move left",460,400,110);Button(21,Mutable?"Stale handle":"Stop move",575,400,130);
-        Control("STATIC",ProductionPlatforms?ProductionCapability("yawPlatforms")?"Commands: input / platform-motion / platform-yaw / platform-stop / platform-target (full handle)":"Commands: input / platform-motion / platform-stop / platform-target (full handle)":ProductionController?"Commands: right / left / clear-input; Yaw: yaw-right / yaw-left / clear-target":ControllerMutable?"Full command (JSON string array; input: UUID, slot, generation, dx, dy, dz, jump)":Mutable?"Body command: [\"body-spawn\",\"UUID\",\"ID\",\"Sphere\",\"0\",\"4294967296\",\"0\"]":"Full command (JSON string array, e.g. [\"input\",\"67108864\",\"0\",\"0\",\"false\"])",0x50000000,10,440,695,22,0);
+        Control("STATIC",ProductionRoutes?"Commands: input / platform-route / platform-yaw / platform-stop (UUID,index,generation)":ProductionPlatforms?ProductionCapability("yawPlatforms")?"Commands: input / platform-motion / platform-yaw / platform-stop / platform-target (full handle)":"Commands: input / platform-motion / platform-stop / platform-target (full handle)":ProductionController?"Commands: right / left / clear-input; Yaw: yaw-right / yaw-left / clear-target":ControllerMutable?"Full command (JSON string array; input: UUID, slot, generation, dx, dy, dz, jump)":Mutable?"Body command: [\"body-spawn\",\"UUID\",\"ID\",\"Sphere\",\"0\",\"4294967296\",\"0\"]":"Full command (JSON string array, e.g. [\"input\",\"67108864\",\"0\",\"0\",\"false\"])",0x50000000,10,440,695,22,0);
         command=Control("EDIT","[\"step\"]",0x50800080,10,466,565,30,304);Button(10,"Execute",585,466,120);
         NativeWindow.Send(command,0xc5,MaximumCommandBytes,0);
         Control("STATIC",(ProductionController?"PhysicsControllerLogic.cs":ControllerMutable?"PhysicsMutableControllerLogic.cs":Mutable?"PhysicsMutableLogic.cs":"PhysicsWalkLogic.cs")+" — CoreCLR Method / build and restored process switch",0x50000000,10,510,695,22,0);
@@ -169,7 +169,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     }
     private void Invoke(int id)
     {
-        if(ProductionPlatforms&&id is >=35 and <=40){Begin(()=>ProductionControllerAction(id));return;}
+        if(ProductionPlatforms&&id is >=35 and <=43){Begin(()=>ProductionControllerAction(id));return;}
         if(ProductionController&&id is 3 or 4 or 19 or 20 or 21){Begin(()=>ProductionControllerAction(id));return;}if(ProductionController&&(id is 12 or 13 or 15 or 16 or 17||id==14&&!ProductionSceneEditing)){error="CONSOLE_CONTROLLER_READ_ONLY";return;}if(ControllerMutable&&id>=35&&id<=43){Begin(()=>ControllerAction(id));return;}
         if(work is not null)return;
         if(id is >=27 and <=34&&!AuthoringEditing){error="CONSOLE_AUTHORING_LEGACY_DISABLED";return;}

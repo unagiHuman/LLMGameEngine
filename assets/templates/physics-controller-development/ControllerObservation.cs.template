@@ -14,12 +14,13 @@ public sealed class PhysicsControllerObservation
     private readonly byte[] physics;
     private readonly ControllerMirror[] mirrors;
     private readonly MutableJointBinding[] joints;
+    private readonly PlatformRoutePlan[] routes;
     internal PhysicsControllerObservation(PhysicsControllerGame game, RigidDynamicsWorld world, uint groundId,
         PhysicsVector3 groundNormal, PhysicsVector3 displacement, PhysicsVector3 carry, CapsuleControllerInput? input,
-        YawBoxCarryTarget? target, YawBoxCarryPlan? plan, PhysicsEntityBinding[]? bindings=null,EcsEntityState[]? entities=null,MutableJointBinding[]? jointBindings=null,CapsuleControllerState? locomotionState=null,LocomotionPlatformMotion[]? platformMotions=null,MutableControllerKinematicTarget[]? platformTargets=null,IntegratedPlatformMotion[]? integratedMotions=null)
+        YawBoxCarryTarget? target, YawBoxCarryPlan? plan, PhysicsEntityBinding[]? bindings=null,EcsEntityState[]? entities=null,MutableJointBinding[]? jointBindings=null,CapsuleControllerState? locomotionState=null,LocomotionPlatformMotion[]? platformMotions=null,MutableControllerKinematicTarget[]? platformTargets=null,IntegratedPlatformMotion[]? integratedMotions=null,PlatformRoutePlan[]? platformRoutes=null)
     {
         physics=world.Save(); ActorId=game.ActorId; GroundId=groundId; GroundNormal=groundNormal; Displacement=displacement; Carry=carry;
-        LocomotionState=locomotionState; PlatformMotions=platformMotions?.ToArray()??[]; PlatformTargets=platformTargets?.ToArray()??[]; IntegratedPlatformMotions=integratedMotions?.ToArray()??[];
+        LocomotionState=locomotionState; PlatformMotions=platformMotions?.ToArray()??[]; PlatformTargets=platformTargets?.ToArray()??[]; IntegratedPlatformMotions=integratedMotions?.ToArray()??[]; routes=platformRoutes?.Select(r=>r with { Legs=r.Legs.ToArray() }).ToArray()??[];
         PendingInput=input; PendingTarget=target; YawPlan=plan; Tick=game.Tick; ControllerProfile=game.ControllerProfile; Stabilized=game.Stabilized;
         ActiveControllerContract=game.ActiveControllerContract; ActiveExecutionContract=game.ActiveExecutionContract;
         var ids=world.Bodies.Select(b=>(b.State.Definition.Id,"Body")).Concat(world.Planes.Select(p=>(p.Id,"Plane"))).Concat(world.Meshes.Select(m=>(m.Id,"Mesh"))).OrderBy(x=>x.Id).ToArray();
@@ -40,6 +41,7 @@ public sealed class PhysicsControllerObservation
     public CapsuleControllerState? LocomotionState { get; }
     public LocomotionPlatformMotion[] PlatformMotions { get; }
     public IntegratedPlatformMotion[] IntegratedPlatformMotions { get; }
+    public PlatformRoutePlan[] PlatformRoutes => routes.Select(r=>r with { Legs=r.Legs.ToArray() }).ToArray();
     public MutableControllerKinematicTarget[] PlatformTargets { get; }
     public YawBoxCarryTarget? PendingTarget { get; }
     public YawBoxCarryPlan? YawPlan { get; }

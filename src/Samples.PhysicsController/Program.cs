@@ -10,6 +10,7 @@ internal static class Program
         try
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Any(a=>a is "--verify-routes" or "--resume-routes"))return ControllerRouteChecks.Run(args);
             if(args.Any(a=>a is "--verify-integrated" or "--verify-integrated-side" or "--resume-integrated"))return ControllerIntegratedChecks.Run(args);
             if(args.Any(a=>a is "--verify-locomotion" or "--resume-locomotion"))return ControllerLocomotionChecks.Run(args);
             if(args.Any(a=>a is "--verify-scene-editing" or "--resume-scene-editing"))return ControllerSceneEditChecks.Run(args);
