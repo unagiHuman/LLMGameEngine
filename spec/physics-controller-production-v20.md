@@ -58,3 +58,30 @@ Console profileは小文字 `dynamic16|joint18|yaw17`、Labはenum表記 `Dynami
 再現入口は `eng/verify-physics-controller-production.ps1 -OutputDirectory artifacts/<new>`。短い5profile／mode確認、Native8Tick再開、SDK9、Lab2形態／16Tick再開、Lab短い実GPU操作、Console3経路だけを行う。復旧用 `-PreparedDirectory <checked-run>` はそのrunの検査済みCPU／SDK／Lab製品を再利用してConsoleだけ確認する。Sourceを変更した場合は通常入口から対象のBuildを行う。
 
 live Body／Joint／地形のCRUDとv19可変Session統合、混合Yaw／walk、旧保存の移行、一般品質・64Hz性能、全旧G5回帰、他CPU／Target、SDK9 NativeAOT独立受入、direct GPU Present、CIは後続。現在の表示はVulkan Color readbackとWin32/GDIの制作プレビュー。今回の主経路確認を物理Alpha全体の完成・長期性能認証と扱わない。
+
+## 試遊・通常テスト・詳細調査のログ
+
+新ControllerのSample／SDK9／Consoleと、通常表示のLab `ControllerProduction` は、起動時に `--log-level play|test|detailed` を選ぶ。既定は `test`。ConsoleのRestart／Build Reloadでは選択を引き継ぐ。保存内のSimulation設定ではなく、起動側の診断設定である。
+
+|値|Console／Sample／SDK9|通常表示のLab|
+|---|---|---|
+|`play`|操作ファイルを保存せず、最新の完全checkpointと短い終了結果を残す|操作履歴を保存せず、短い終了結果と正常終了時の最新保存を残す|
+|`test`（既定）|状態bytes・画像・Inspector・Sourceを含まない短いNDJSON。各256KiB以下の2本を入れ替える|短い終了結果と直近256件のUI操作を残す|
+|`detailed`|従来の各操作の完全State／画像を含む `.packet` を全件保存|従来の詳細Reportと全UI操作履歴を残す。毎操作のPNG保存は追加しない|
+
+TestのConsoleログは `operations/test.ndjson` と `test.previous.ndjson`。正常採用後の合計上限は512KiBで、準備中の `.pending` は別に存在する。操作番号・Action・結果・Tick・エラー・State／画像hashと累積 `discardedOperations` を記録する。長いAction／エラーは切詰めを明示する。Labの `run-summary.json` は `discardedUiEvents` を記録する。これらは診断用の末尾であり、完全Replayの入力記録として扱わない。
+
+Consoleの `last-checkpoint.devhost`、Game内のlossless一次入力tape、通信返信、Save／Load／Replayの検査は全levelで維持する。Labの正常終了時 `latest.phylab` は現在の完全Lab保存を上書きし、ユーザーが明示Saveした `session.phylab` は保持する。異常終了からのLab復旧を保証するものではない。途中でScenarioを変更した場合は、現在のScenarioの保存と診断を残す。
+
+```powershell
+# 実際の試遊
+pwsh -File eng/engine.ps1 physics console --profile joint18 --stabilized true --log-level play --output artifacts/controller-play
+# 普段の動作テスト
+pwsh -File eng/engine.ps1 physics lab --scenario ControllerProduction --controller-profile Joint18 --stabilized true --log-level test --output artifacts/controller-test
+# SDK9の不具合調査
+pwsh -File eng/engine.ps1 project open --path games/MyController --controller-profile dynamic16 --log-level detailed
+```
+
+公開C#の `DevelopmentRunner` は末尾引数 `logLevel: DevelopmentLogLevel.Play` などで指定できる。旧callerの省略値は互換維持のためDetailed。新制作経路が明示Testを選ぶ。旧制作profileへのCLI指定や未知の値は拒否する。明示的なCPU／GPU検証のReport・比較用保存・画像はログlevelとは別の検証成果物として維持する。
+
+この設定はGameの4096Tick／8192command／16MiB上限を変更しない。必要な次工程は試遊時間の上限と履歴の保存方針の見直しである。

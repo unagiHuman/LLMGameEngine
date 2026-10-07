@@ -32,7 +32,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
     private void RefreshProductionController()
     {
         var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);
-        NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · fixed presentation UUIDs · Tick {state.GetProperty("tick").GetInt64()}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
+        NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · fixed presentation UUIDs · Tick {state.GetProperty("tick").GetInt64()}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
     }
     internal string ProductionControllerText=>ReadText(productionStatus);
 }

@@ -10,15 +10,17 @@ public sealed class DevelopmentRunner
     private readonly Func<IDevelopmentGame,string,long,byte[]>? capture;
     private readonly IDevelopmentCapture? stagedCapture;
     private readonly string output,build,runtime;
+    private readonly DevelopmentOperationLogStore operationLogs;
     private int sequence;
     private byte[] lastImage=[];
     private string lastCanonical="";
     private bool poisoned;
+    public DevelopmentLogLevel LogLevel {get;}
     public DevelopmentOwner Owner=>DevelopmentOwner.Load(owner.Save(),owner.Game,code.Step);
-    public DevelopmentRunner(DevelopmentOwner owner,IDevelopmentCode code,Func<IDevelopmentGame,string,long,byte[]> capture,string output,string build,string runtime)
-    {this.owner=owner;this.code=code;this.capture=capture;this.output=output;this.build=build;this.runtime=runtime;if(code.Source!=owner.ActiveSource)throw new DevelopmentException("DEVELOPMENT_CODE_SOURCE");}
-    public DevelopmentRunner(DevelopmentOwner owner,IDevelopmentCode code,IDevelopmentCapture capture,string output,string build,string runtime)
-    {this.owner=owner;this.code=code;stagedCapture=capture;this.output=output;this.build=build;this.runtime=runtime;if(code.Source!=owner.ActiveSource)throw new DevelopmentException("DEVELOPMENT_CODE_SOURCE");}
+    public DevelopmentRunner(DevelopmentOwner owner,IDevelopmentCode code,Func<IDevelopmentGame,string,long,byte[]> capture,string output,string build,string runtime,DevelopmentLogLevel logLevel=DevelopmentLogLevel.Detailed)
+    {DevelopmentLogging.Validate(logLevel);this.owner=owner;this.code=code;this.capture=capture;this.output=output;this.build=build;this.runtime=runtime;LogLevel=logLevel;operationLogs=new(output,logLevel);if(code.Source!=owner.ActiveSource)throw new DevelopmentException("DEVELOPMENT_CODE_SOURCE");}
+    public DevelopmentRunner(DevelopmentOwner owner,IDevelopmentCode code,IDevelopmentCapture capture,string output,string build,string runtime,DevelopmentLogLevel logLevel=DevelopmentLogLevel.Detailed)
+    {DevelopmentLogging.Validate(logLevel);this.owner=owner;this.code=code;stagedCapture=capture;this.output=output;this.build=build;this.runtime=runtime;LogLevel=logLevel;operationLogs=new(output,logLevel);if(code.Source!=owner.ActiveSource)throw new DevelopmentException("DEVELOPMENT_CODE_SOURCE");}
     public DevelopmentPacket Ready()
     {
         EnsureHealthy();
@@ -82,12 +84,12 @@ public sealed class DevelopmentRunner
                 else {staged=stagedCapture.Prepare(candidate.Game,canonical,candidate.Control.SimEpoch);captureStarted=true;image=ValidateImage(staged.Capture());}
                 var reply=Reply(sequence,status,error,update,candidate,canonical,image);
                 using(var validation=new MemoryStream())DevelopmentWire.Write(validation,reply);
-                string checkpoint=PrepareCheckpoint(saved),operation=PrepareOperation(request,reply);
+                string checkpoint=PrepareCheckpoint(saved);var operation=operationLogs.Prepare(request,reply);
                 // After this point failure is uncertain. Disk promotion and native
                 // reference publication are not claimed to be one crash transaction.
                 publicationStarted=true;staged?.Commit();File.Move(checkpoint,CheckpointPath,true);
                 owner=candidate;lastCanonical=canonical;lastImage=image;
-                File.Move(operation,OperationPath(request.Sequence),true);return reply;
+                DevelopmentOperationLogStore.Promote(operation);return reply;
             }
             catch(Exception e) when(e is not OutOfMemoryException)
             {
@@ -146,9 +148,6 @@ public sealed class DevelopmentRunner
     {string pending=CheckpointPath+".pending";File.WriteAllBytes(pending,bytes);return pending;}
     private void SaveCheckpoint(byte[] bytes)
     {File.Move(PrepareCheckpoint(bytes),CheckpointPath,true);}
-    private string OperationPath(int seq)=>Path.Combine(output,"operations",seq.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".packet");
-    private string PrepareOperation(DevelopmentRequest request,DevelopmentPacket response)
-    {Directory.CreateDirectory(Path.Combine(output,"operations"));string pending=OperationPath(request.Sequence)+".pending";using(var stream=File.Create(pending))DevelopmentWire.Write(stream,response);return pending;}
     private void SaveOperation(DevelopmentRequest request,DevelopmentPacket response)
-    {File.Move(PrepareOperation(request,response),OperationPath(request.Sequence),true);}
+    {DevelopmentOperationLogStore.Promote(operationLogs.Prepare(request,response));}
 }

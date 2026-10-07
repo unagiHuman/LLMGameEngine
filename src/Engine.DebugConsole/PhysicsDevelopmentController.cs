@@ -10,16 +10,18 @@ internal sealed class PhysicsDevelopmentController:IDisposable
     private readonly string? gameProfile;
     private readonly bool controllerProfile;
     private readonly bool? stabilized;
+    private readonly DevelopmentLogLevel? logLevel;
+    internal DevelopmentLogLevel LogLevel=>logLevel??DevelopmentLogLevel.Detailed;
     private string program;
     private int generation;
     private int reloadAttempt;
-    internal PhysicsDevelopmentController(string root,string project,string runtime,string output,string? shaders,string? program=null,string? snapshot=null,string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null)
+    internal PhysicsDevelopmentController(string root,string project,string runtime,string output,string? shaders,string? program=null,string? snapshot=null,string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null)
     {
-        this.root=root;this.project=project;this.runtime=runtime;this.output=output;this.shaders=shaders;this.gameProfile=gameProfile;this.controllerProfile=controllerProfile;this.stabilized=stabilized;
+        this.root=root;this.project=project;this.runtime=runtime;this.output=output;this.shaders=shaders;this.gameProfile=gameProfile;this.controllerProfile=controllerProfile;this.stabilized=stabilized;this.logLevel=logLevel??(gameProfile is "dynamic16" or "joint18" or "yaw17"?DevelopmentLogLevel.Test:(DevelopmentLogLevel?)null);
         this.program=program??PhysicsDevelopmentBuild.Build(root,project,runtime,Path.Combine(output,"initial-build"));
         Client=Start(this.program,snapshot,"exact");
     }
-    private PhysicsDevelopmentClient Start(string executable,string? snapshot,string mode)=>new(Path.Combine(root,".tools","dotnet","dotnet.exe"),executable,Path.Combine(output,"runner-"+(++generation).ToString("D4")),shaders,runtime,snapshot,mode,gameProfile,controllerProfile,stabilized);
+    private PhysicsDevelopmentClient Start(string executable,string? snapshot,string mode)=>new(Path.Combine(root,".tools","dotnet","dotnet.exe"),executable,Path.Combine(output,"runner-"+(++generation).ToString("D4")),shaders,runtime,snapshot,mode,gameProfile,controllerProfile,stabilized,logLevel);
     internal void Reload(string? source=null)
     {
         int attempt=checked(++reloadAttempt);

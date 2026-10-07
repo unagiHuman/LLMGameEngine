@@ -19,12 +19,13 @@ internal static partial class Program
     private const string Source1="probe-add-one",Source2="probe-add-two";
     private static int Main(string[] args)
     {
-        output=args.Length==2&&args[0]=="--output"?Path.GetFullPath(args[1]):
-            args.Length==0?Path.GetFullPath(Path.Combine("artifacts","development-probe","run-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Environment.ProcessId.ToString(CultureInfo.InvariantCulture))):"";
-        if(output.Length==0){Console.Error.WriteLine("Usage: Engine.Development.Probe [--output <fresh-directory>]");return 2;}
+        bool loggingOnly=args.Length>0&&args[0]=="--logging-only";string[] parameters=loggingOnly?args[1..]:args;
+        output=parameters.Length==2&&parameters[0]=="--output"?Path.GetFullPath(parameters[1]):
+            parameters.Length==0?Path.GetFullPath(Path.Combine("artifacts","development-probe","run-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Environment.ProcessId.ToString(CultureInfo.InvariantCulture))):"";
+        if(output.Length==0){Console.Error.WriteLine("Usage: Engine.Development.Probe [--logging-only] [--output <fresh-directory>]");return 2;}
         if(Directory.Exists(output)||File.Exists(output)){Console.Error.WriteLine("Output must be a fresh directory.");return 2;}
         Directory.CreateDirectory(output);var start=DateTime.UtcNow;string? failure=null;
-        try { OwnerChecks();ForkChecks();CachedReplayChecks();WireChecks();RunnerChecks();StagedCaptureChecks(); }
+        try { if(loggingOnly)LoggingChecks();else{OwnerChecks();ForkChecks();CachedReplayChecks();WireChecks();RunnerChecks();StagedCaptureChecks();LoggingChecks();} }
         catch(Exception e){failure=e.ToString();Console.Error.WriteLine(failure);}
         string payload=string.Join('\n',Rows)+"\n";byte[] bytes=DevelopmentFormat.Utf8.GetBytes(payload);
         File.WriteAllBytes(Path.Combine(output,"payload.tsv"),bytes);

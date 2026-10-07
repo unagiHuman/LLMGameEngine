@@ -1,11 +1,11 @@
 #Requires -Version 7.0
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
-if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17] [--stabilized true|false] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
+if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17] [--stabilized true|false] [--log-level play|test|detailed (production/SDK9; default test)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
 $taskOptions=@{};$taskVerify=$false
 for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
  if($args[$taskIndex]-ceq'--verify'){if($taskVerify){throw 'Duplicate --verify.'};$taskVerify=$true;continue}
- $taskKey=$args[$taskIndex];if($taskKey-cnotin@('--output','--profile','--stabilized','--game-profile','--project','--runtime','--save','--ready-file')-or$taskOptions.ContainsKey($taskKey)){throw 'Use supported exact option/value pairs.'}
+ $taskKey=$args[$taskIndex];if($taskKey-cnotin@('--output','--profile','--stabilized','--log-level','--game-profile','--project','--runtime','--save','--ready-file')-or$taskOptions.ContainsKey($taskKey)){throw 'Use supported exact option/value pairs.'}
  $taskIndex++;if($taskIndex-ge$args.Count){throw 'Missing option value.'};$taskOptions[$taskKey]=$args[$taskIndex]
 }
 if(-not$taskOptions.ContainsKey('--output')){throw '--output is required.'}
@@ -28,6 +28,7 @@ $taskProduction=$taskProfile-cin@('dynamic16','joint18','yaw17')
 if($taskOptions.ContainsKey('--stabilized')){
  if(-not$taskProduction-or$taskOptions['--stabilized']-cnotin@('true','false')-or$taskProfile-ceq'yaw17'-and$taskOptions['--stabilized']-ceq'true'){throw 'Stabilization requires dynamic16 or joint18; use exact true|false.'}
 }
+if($taskOptions.ContainsKey('--log-level')-and(-not$taskProduction-or$taskOptions['--log-level']-cnotin@('play','test','detailed'))){throw '--log-level requires production/SDK9 and exact play|test|detailed.'}
 if($taskOptions.ContainsKey('--game-profile')-and($taskProfile-cne'mutable'-or$taskOptions['--game-profile']-cnotin@('bodies','joints','authoring'))){throw '--game-profile requires mutable bodies|joints|authoring.'}
 $taskSample=if($taskProduction){'Samples.PhysicsController'}elseif($taskProfile-ceq'controller'){'Samples.PhysicsMutableController'}elseif($taskProfile-ceq'mutable'){'Samples.PhysicsMutable'}else{'Samples.PhysicsWalk'}
 $taskProject=if($taskOptions.ContainsKey('--project')){[IO.Path]::GetFullPath($taskOptions['--project'])}else{Join-Path $taskRoot ('src/'+$taskSample+'/'+$taskSample+'.csproj')}
@@ -52,4 +53,5 @@ if($taskOptions.ContainsKey('--save')){$taskArguments+=@('--snapshot',[IO.Path]:
 if($taskOptions.ContainsKey('--ready-file')){$taskArguments+=@('--ready-file',$taskOptions['--ready-file'])}
 if($taskOptions.ContainsKey('--game-profile')){$taskArguments+=@('--game-profile',$taskOptions['--game-profile'])}
 if($taskOptions.ContainsKey('--stabilized')){$taskArguments+=@('--stabilized',$taskOptions['--stabilized'])}
+if($taskProduction){$taskArguments+=@('--log-level',$(if($taskOptions.ContainsKey('--log-level')){$taskOptions['--log-level']}else{'test'}))}
 & $taskDotnet @taskArguments;exit $LASTEXITCODE

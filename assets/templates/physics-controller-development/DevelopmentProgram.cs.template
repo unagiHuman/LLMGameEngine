@@ -21,15 +21,16 @@ internal static class DevelopmentProgram
     { "true"=>true,"false"=>false,_=>throw new DevelopmentException("CONTROLLER_GAME_MODE") };
     internal static int Run(string[] args)
     {
-        string? output=null,shaders=null,snapshot=null; bool cpu=false,stabilized=false; string mode="exact"; var profile=PhysicsControllerProfile.Dynamic16;
+        string? output=null,shaders=null,snapshot=null; bool cpu=false,stabilized=false; string mode="exact"; var profile=PhysicsControllerProfile.Dynamic16; var logLevel=DevelopmentLogLevel.Test;
         for(int i=0;i<args.Length;i++) switch(args[i])
         {
             case "--development-runner":break; case "--output":output=args[++i];break; case "--shaders":shaders=args[++i];break;
             case "--snapshot":snapshot=args[++i];break; case "--restore-mode":mode=args[++i];break; case "--cpu":cpu=true;break;
             case "--game-profile":profile=ParseProfile(args[++i]);break; case "--stabilized":stabilized=ParseMode(args[++i]);break;
+            case "--log-level":logLevel=DevelopmentLogging.Parse(args[++i]);break;
             default:throw new ArgumentException("Unknown development option "+args[i]);
         }
-        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> --game-profile dynamic16|joint18|yaw17 [--stabilized true|false] --shaders <directory> (or --cpu).");
+        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> --game-profile dynamic16|joint18|yaw17 [--stabilized true|false] [--log-level play|test|detailed] --shaders <directory> (or --cpu).");
         output=Path.GetFullPath(output); if(Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
         PhysicsControllerCapture? capture=null; IDevelopmentCode? code=null; string? failure=null; string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
         string build=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(AppContext.BaseDirectory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
@@ -55,8 +56,8 @@ internal static class DevelopmentProgram
             var owner=saved is null?new DevelopmentOwner(factory,source):DevelopmentOwner.Load(saved,factory,code.Step,mode=="exact");
             if(saved is not null && mode=="code-change") owner=owner.PrepareCode(source);
             DevelopmentRunner runner;
-            if(!cpu) { capture=new(ShaderPaths(shaders!),build); runner=new(owner,code,capture,output,build,runtime); }
-            else runner=new(owner,code,(_,_,_)=>[],output,build,runtime);
+            if(!cpu) { capture=new(ShaderPaths(shaders!),build); runner=new(owner,code,capture,output,build,runtime,logLevel:logLevel); }
+            else runner=new(owner,code,(_,_,_)=>[],output,build,runtime,logLevel:logLevel);
             runner.Run(Console.OpenStandardInput(),Console.OpenStandardOutput());
         }
         catch(Exception e) { failure=e.ToString(); Console.Error.WriteLine(failure); }

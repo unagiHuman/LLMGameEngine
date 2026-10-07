@@ -20,6 +20,8 @@ var restored = PhysicsControllerGame.FromSave(save);
 
 Runnerは `--development-runner --output <new> --game-profile dynamic16|joint18|yaw17 --stabilized true|false --shaders <directory>` で起動します。GPUを使わない操作には `--cpu` を指定します。`--snapshot <DEVHOST1>` と `--restore-mode exact|code-change` で選択profile／modeを保った再起動を行います。CoreCLRは `PhysicsControllerLogic.cs` の実Method Reload、NativeAOTは実publish後の新Runnerへ完全保存を復元します。
 
+ログは `--log-level play|test|detailed` で起動時に選びます。既定の `test` は短い操作・結果・状態hashを最大256KiB×2fileに保存し、`play` は操作ログを省き、`detailed` は各操作の完全な状態・画像packetを保存します。どのレベルも最新の完全保存とGameの再生履歴を維持します。公開Consoleは `physics console --profile joint18 --stabilized true --log-level play --output <new>`、SDK9は `project open --path <project> --log-level play` で選択でき、同じConsoleからのRestart／Buildでも選択を保持します。旧SDKのConsoleにこの指定を渡すと具体的に拒否します。
+
 操作は `right`／`left`／`forward`／`back`／`stop`、rawの `input`、`clear-input`、`step`、`yaw-left`／`yaw-right`、rawの `yaw-target`、`clear-target`、`reset` です。歩行はDynamic16／Joint18だけ、Yaw targetはYaw17だけです。resetは作者の初期Scene・選択profile・modeへ戻します。
 
 Inspectはprofile／mode／active CID／raw pose／Ground／pending input・target／Yaw plan／Joint診断を表示します。UUIDとindex:generationは固定numeric topologyの表示mirrorであり、可変ECSの寿命や構造編集権限を表しません。Yaw17のQueryWorldはTick0の観測用Worldで、時間はGameの外側Tickを使います。GPU float値はSimulationへ戻しません。

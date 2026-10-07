@@ -25,6 +25,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
     private readonly ForwardPreparedPreview? preview;private readonly string output,build;private readonly ForwardShaderPaths paths;
     private PhysicsMutableCapture? authoringCapture;
     private readonly List<LabUiEvent> events=[];
+    private readonly ProductionLabLogging? productionLogging;
     private readonly List<nint> children=[];
     private readonly Stopwatch clock=Stopwatch.StartNew();private double scheduled,nextFrame;
     private nint window,hud,status,help;private byte[] bgra=[],rgba=[];private int frames,paintCalls;
@@ -36,9 +37,11 @@ internal sealed unsafe partial class LabWindow : IDisposable
         BallId=116,HingeId=117,DeleteJointId=118,StaleJointId=119,
         SelectBodyId=120,SelectTerrainId=121,PlaneId=122,FlatId=123,RampId=124,DeleteTerrainId=125,ReuseTerrainId=126,StaleTerrainId=127,
         EditShapeId=128,EditSizeId=129,EditMassId=130,StaleEditId=131;
-    internal LabWindow(ForwardShaderPaths paths,LabSession session,string build,string output)
+    internal LabWindow(ForwardShaderPaths paths,LabSession session,string build,string output,ProductionLabLogging? productionLogging=null)
     {
-        this.session=session;this.output=output;this.paths=paths;this.build=build;view=new(build,"physics-lab");
+        this.session=session;this.output=output;this.paths=paths;this.build=build;this.productionLogging=productionLogging;
+        if(productionLogging is not null)events=productionLogging.Events;
+        view=new(build,"physics-lab");
         try
         {
             if(session.VariableAssets)
@@ -96,7 +99,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
             {
                 if(id==SaveId)WriteSave();else CaptureAction(s=>ApplyAuthoringAction(s,id));
                 if(id is PauseId or StepId or ResetId or LoadId or ReplayId or NextId)scheduled=clock.Elapsed.TotalSeconds;
-                runSuspended=captureUncertain;failure=captureUncertain?"LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED":null;events.Add(new(id,action,before,session.Tick,true,null));Refresh();NativeLab.Invalidate(window,0,0);NativeLab.Update(window);return;
+                runSuspended=captureUncertain;failure=captureUncertain?"LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED":null;RecordEvent(new(id,action,before,session.Tick,true,null));Refresh();NativeLab.Invalidate(window,0,0);NativeLab.Update(window);return;
             }
             switch(id)
             {
@@ -124,10 +127,12 @@ internal sealed unsafe partial class LabWindow : IDisposable
             }
             // Every discontinuity establishes a fresh wall-clock origin. Pause never creates simulation debt.
             if(id is PauseId or StepId or ResetId or LoadId or ReplayId or NextId)scheduled=clock.Elapsed.TotalSeconds;
-            failure=null;events.Add(new(id,action,before,session.Tick,true,null));Draw();
+            failure=null;RecordEvent(new(id,action,before,session.Tick,true,null));Draw();
         }
-        catch(Exception e){if(authoringCapture is not null||session.AuthoringEditing)runSuspended=true;else if(id!=LoadId)session.Pause(true);scheduled=clock.Elapsed.TotalSeconds;failure=e.Message;events.Add(new(id,action,before,session.Tick,false,e.Message));Refresh();}
+        catch(Exception e){if(authoringCapture is not null||session.AuthoringEditing)runSuspended=true;else if(id!=LoadId)session.Pause(true);scheduled=clock.Elapsed.TotalSeconds;failure=e.Message;RecordEvent(new(id,action,before,session.Tick,false,e.Message));Refresh();}
     }
+    private void RecordEvent(LabUiEvent entry)
+    {if(productionLogging is not null)productionLogging.Record(entry);else events.Add(entry);}
     private void ApplyAuthoringAction(LabSession target,int id)
     {
         if(target.ProductionControllerEditing){ApplyProductionControllerAction(target,id);return;}

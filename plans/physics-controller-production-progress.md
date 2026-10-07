@@ -2,6 +2,23 @@
 
 2026-10-07の「制作環境への接続」に対応した。公開契約・C#例・CLIは [v20](../spec/physics-controller-production-v20.md)。
 
+## 2026-10-07: 試遊・通常テストのログ切替
+
+新Sample／SDK9／Consoleと通常表示のControllerProduction Labに `--log-level play|test|detailed` を追加した。既定Test、Console Restart／Reloadは選択を引き継ぐ。Playは操作ログを作らず、TestはConsoleで各256KiBのNDJSONを2本、Labで直近256件のUI操作を保持する。破棄件数を明示し、Detailedは従来の完全診断を残す。Lab通常表示は以前から毎操作のState／PNGを保存しておらず、その方式は追加しない。
+
+Game／DEVHOSTの完全入力tape、wire、Save／Load／Replayは維持する。Consoleの最新checkpoint、Lab正常終了時の `latest.phylab` を残し、Labの明示 `session.phylab` を上書きしない。ログ設定はSimulation保存外に置く。4096Tick上限は維持しており、長い試遊のための時間・履歴方針は次工程。
+
+必要なCPU確認だけを実施した。集約は [acceptance.json](../artifacts/log-levels-summary/acceptance.json)。
+
+- CoreCLR／NativeAOTの公開Runnerで各62確認。3levelの完全wire／checkpoint一致、拒否時の旧owner／画像保持、2回のrotationと累積破棄件数、長いエラー、準備IO失敗の保持・poisonを確認。Fake game/codeのhost確認で、実GPU／IL更新の代用ではない。
+- 実Sampleと生成SDK9のCoreCLR Runnerで各80確認。Joint18＋安定化、各level／省略Test、入力・2Step・失敗保持、完全保存一致、別PIDのexact再開。専用入口は `eng/verify-physics-controller-logs.ps1 -ProgramPath <built.dll> -OutputDirectory <new>`。
+- Lab専用 `--production-logging-only` の17確認。Play／Test／DetailedのUI履歴、最新保存の完全bytes／上書き、明示Save保持、保存失敗の扱い。物理Step／GPUは実行しない。
+- Sample／SDK9／CLI／Console／Labの対象Build、5 PowerShell parse、compiled CLI／Consoleと公開Labの5件の不正・非対応設定拒否を確認。新Sampleのproject open識別で区切りが混在していた箇所も修正した。
+
+検証用RunnerのReload有効化環境変数漏れ、Windows故障注入で返るUnauthorizedAccessExceptionの未捕捉、Console起動前の不正設定の未捕捉を修正した。失敗履歴は小さい集約へ残す。CLIはログ文字列の検査・転送だけを担い、新しいruntime依存・lock変更は追加しない。
+
+GPU描画・物理数学・保存schemaの変更はなく、今回GPU／全旧G5／長期seed／clean clone／CIは追加実行していない。検証製品・生成SDKコピー・dotnet-home・詳細packet／rawログは整理し、短いreportと再開に必要な保存だけを残す。削除量は [cleanup.json](../artifacts/log-levels-summary/cleanup.json) に記録する。
+
 ## 実装した範囲
 
 `Samples.PhysicsController` とSDK9の `PhysicsControllerDevelopment` を追加。Dynamic16、Joint18、Yaw17から一つを明示選択し、Dynamic／JointではStabilization19を有効化できる。Yaw＋安定化は明示拒否する。選択は起動時固定で、Reset・保存・Restore・Reloadでも保持する。公開numeric ownerを受け取るconstructorで作者の初期Sceneを保持する。
