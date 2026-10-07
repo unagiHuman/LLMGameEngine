@@ -2,6 +2,10 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+if($args.Count-ge1-and$args[0]-ceq'sdk'){
+    & (Join-Path $PSScriptRoot 'sdk.ps1') @($args | Select-Object -Skip 1)
+    exit $LASTEXITCODE
+}
 if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'showcase'){
     $taskShowcaseArguments=@($args|Select-Object -Skip 2)
     & (Join-Path $PSScriptRoot 'showcase.ps1') @taskShowcaseArguments

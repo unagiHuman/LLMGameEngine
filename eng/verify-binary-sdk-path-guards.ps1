@@ -119,7 +119,7 @@ try{
     $taskForeignSentinel=Join-Path $taskForeign 'Foreign.md';[IO.File]::WriteAllText($taskForeignSentinel,'Foreign target must remain unchanged.');$taskForeignHash=Get-PathGuardHash $taskForeignSentinel
     $taskGame=Assert-PathGuardPrivatePath (Join-Path $OutputDirectory 'game');$null=[IO.Directory]::CreateDirectory($taskGame)
     $taskDummyProject=Join-Path $taskGame 'Dummy.csproj';[IO.File]::WriteAllText($taskDummyProject,'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
-    [IO.File]::WriteAllText((Join-Path $taskGame 'game-sdk-manifest.json'),'{}')
+    [IO.File]::WriteAllText((Join-Path $taskGame 'game-sdk-manifest.json'),'{"gameName":"Dummy"}')
     $taskToolMarker=Join-Path $OutputDirectory 'tool-invocations.txt';$taskToolSpy=Join-Path $OutputDirectory 'dotnet-spy.ps1'
     [IO.File]::WriteAllText($taskToolSpy,"[IO.File]::AppendAllText((Join-Path `$PSScriptRoot 'tool-invocations.txt'),'unexpected tool invocation');exit 86")
     $taskHeldSdk=Assert-PathGuardPrivatePath (Join-Path $OutputDirectory 'held-sdk-like');$null=[IO.Directory]::CreateDirectory($taskHeldSdk)

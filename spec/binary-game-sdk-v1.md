@@ -68,6 +68,8 @@ wrapper は Restore 前にゲームの binding と SDK root を照合し、固�
 
 ## 使用例
 
+通常の操作は[ビルド操作ガイド](build-workflow-v1.md)を参照する。初回 `eng/engine.ps1 sdk setup`、配布Buildは `eng/engine.ps1 sdk build`。SDK exportとゲーム製品は出力先の省略時に新しい世代を自動採番し、絶対pathを表示する。ゲーム生成はNameだけ、ゲームBuildはmanifestを持つdirectoryまたは現在位置から選べる。以下の明示指定も維持する。
+
 source checkout の root で、未使用の出力先へ export する。exportには checkout の固定工具／packageを用意する通常の前提があり、必要時に engine、generator、固定 Shader を準備する。配布 SDK を使う側のゲーム Build には元の engine project は不要。
 
 ```powershell

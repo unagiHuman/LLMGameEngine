@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param([string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
@@ -16,7 +16,10 @@ foreach($name in @('Write-DevelopmentBytes','Assert-DevelopmentInheritedControls
 }
 
 function Get-SdkReferencePaths([string]$Root){
-    foreach($base in @('src','spec','plans')){
+    $bases=@('src','spec','plans')
+    $skillBase='.agents/skills/llmgameengine-build'
+    if([IO.Directory]::Exists((Join-Path $Root $skillBase))){$bases+=$skillBase}
+    foreach($base in $bases){
         $basePath=Join-Path $Root $base
         Assert-EngineBuildDirectory $basePath $basePath -SkipSubtree
         $queue=[Collections.Generic.Queue[string]]::new();$queue.Enqueue($basePath)
@@ -116,6 +119,7 @@ function Write-SdkFamilyProps([string]$Family,$Core,$Native){
     Write-SdkText ('build/'+$Family+'.props') $builder.ToString()
 }
 
+if(-not $OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/binary-sdk/EngineSdk-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))}
 $script:SdkOutput=[IO.Path]::GetFullPath($OutputDirectory)
 if(-not $script:SdkOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'SDK output must stay in this workspace.'}
 $taskOutputFirst=[IO.Path]::GetRelativePath($taskRoot,$script:SdkOutput).Split([IO.Path]::DirectorySeparatorChar)[0]
@@ -126,6 +130,7 @@ $null=[IO.Directory]::CreateDirectory($script:SdkOutput)
 $taskEvidence=Join-Path $taskRoot ('artifacts/binary-sdk-export/'+[Guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($taskEvidence)
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+if(-not [IO.File]::Exists($taskDotnet)){throw 'Run pwsh -File eng/engine.ps1 sdk setup once before building the SDK.'}
 $taskNugetTools=@()
 foreach($name in @('NuGet.Common','NuGet.Versioning','NuGet.Frameworks','NuGet.Packaging')){
     $path=Join-Path $taskRoot ('.tools/dotnet/sdk/10.0.401/'+$name+'.dll')
@@ -228,6 +233,7 @@ try{
     Write-SdkText 'build/Engine.BinarySdk.props' $common
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-game.ps1') 'new-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') 'build/framework-downloads.json'
     Copy-SdkFile (Join-Path $taskRoot 'global.json') 'global.json'
     foreach($name in @('LICENSE.txt','ThirdPartyNotices.txt')){Copy-SdkFile (Join-Path ([IO.Path]::GetDirectoryName($taskDotnet)) $name) ('notices/dotnet/'+$name)}
@@ -240,9 +246,11 @@ try{
 
 Install .NET SDK 10.0.401 and PowerShell 7. NativeAOT also requires Visual Studio C++ tools. The SDK contains engine IL DLLs, fixed dependency packages, templates and the game generator. NativeAOT still converts and links engine and game together.
 
-Create: `pwsh -File new-game.ps1 -Template physics-walk-development -Name MyGame -OutputDirectory ../MyGame`.
-Build: `pwsh -File build-game.ps1 -Project ../MyGame/MyGame.csproj -Runtime CoreCLR -OutputDirectory ../Products`.
-Use `-Runtime NativeAOT` to publish the native game. `-Dotnet <dotnet.exe>` selects an installed .NET host. Direct `dotnet build` / `dotnet publish` also work with the generated project.
+From the SDK's parent directory, create: `pwsh -File ./EngineSdk/new-game.ps1 -Name MyGame`.
+Build: `pwsh -File ./EngineSdk/build-game.ps1 -Project ./MyGame`.
+Use your actual SDK directory name in place of `EngineSdk`. The default template is gravity-gate-development; select another with `-Template`.
+From inside MyGame, `-Project` can be omitted. Products go to a new sibling `.build/MyGame/CoreCLR-*` directory; the final line prints its absolute path. Repeating the same build command preserves old products.
+Use `-Runtime NativeAOT` to publish the native game. The wrappers find an existing .NET SDK 10.0.401 host in ancestor `.tools/dotnet/`, `DOTNET_ROOT`, or PATH; they do not install it. `-Dotnet <dotnet.exe>` selects a host explicitly. Direct `dotnet build` / `dotnet publish` also work with the generated project when using the fixed SDK host.
 The fixed template shader files are in `shaders/`; pass this path to the standalone game's shader option for graphical execution. CPU checks do not require GPU or shader compilation.
 
 AI reference: read `sources/README.md` and `sources/source-manifest.json`, then `sources/src/Engine.*` and `sources/spec`. These are reference snapshots and are excluded from game compilation and SDK binary verification. Engine edits require a source checkout and a new SDK export. Never treat an edited reference file as the implementation inside the distributed DLLs.
