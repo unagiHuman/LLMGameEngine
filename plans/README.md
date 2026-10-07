@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[物理Queryの制作API](physics-query-usability-progress.md)|World／所有Session／SDK9の最近傍・有無・全hit、簡単な形状、Trigger／Source寿命Filter、明示overflow付きbuffer、現在Entity対応。[公開C#・使用例](../spec/physics-query-usability-v1.md)。v7判定・保存を維持、対象CPU確認|
 |[Jointの種類](physics-joint-types-progress.md)|Joint28、Fixed／Distance／Slider／Spring／SixDof、軸別limit／soft drive・所有定義CAS・CCD／Controller、PHYJNT28／RIGSES28／CPLSES28／PHYCGM28／PHYLAB28／SDK9。[公開C#・命令](../spec/physics-joint-types-v28.md)。対象確認と出荷受入を区別|
 |[物理Material](physics-materials-progress.md)|Material27、Collider別静止／動摩擦・反発・combine、所有者付きnullable CAS、通常／CCD／Joint、PHYMTL27／RIGSES27／CPLSES27／PHYCGM27／PHYLAB27／SDK9。[公開C#・命令](../spec/physics-materials-v27.md)。対象CPU・生成SDK Consoleを確認、child／triangle別・異方性・出荷受入は後続|
 |[3D回転床・Dynamic支持・複数Controller](physics-coupled-controllers-progress.md)|Coupled26、一つのRigid／ECS Tick、固定rosterの全fullhandle input、世界XYZ角速度Box床、有限質量Dynamic支持の実応答・終端probe、CPLSES26／PHYCGM26／PHYLAB26／SDK9。[公開C#・命令](../spec/physics-coupled-controllers-v26.md)。旧24／25を維持、有限質量Actor・実行時roster・26経路合成は後続|

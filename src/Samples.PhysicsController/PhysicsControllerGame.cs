@@ -84,6 +84,15 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     public ControllerCapabilities Capabilities => (ControllerProfile switch { PhysicsControllerProfile.Joint28 or PhysicsControllerProfile.Material27 or PhysicsControllerProfile.Coupled26 or PhysicsControllerProfile.Route25 or PhysicsControllerProfile.Integrated24 => ControllerCapabilities.Integrated, PhysicsControllerProfile.Locomotion23 => ControllerCapabilities.Locomotion, PhysicsControllerProfile.Dynamic16 => ControllerCapabilities.Dynamic, PhysicsControllerProfile.Joint18 => ControllerCapabilities.Joint, _ => ControllerCapabilities.YawCarry }) with { SceneEditing = SceneEditing };
     public LocomotionControllerSession LocomotionSession => locomotionOwner?.Fork() ?? throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_REQUIRED");
     public bool SupportsJointTypes => coupledOwner?.JointTypesEnabled==true;
+    public bool SupportsEntityQueries => SceneEditing;
+    public EntityPhysicsQueries PhysicsQueries => EntityPhysicsQueries.Follow(CurrentPhysicsQueries);
+    private EntityPhysicsQueries CurrentPhysicsQueries()
+    {
+        if (busy) throw new DevelopmentException("CONTROLLER_GAME_REENTRANT");
+        return coupledOwner?.PhysicsQueries ?? routeOwner?.PhysicsQueries ?? integratedOwner?.PhysicsQueries
+            ?? locomotionOwner?.PhysicsQueries ?? sceneOwner?.PhysicsQueries
+            ?? throw new DevelopmentException("CONTROLLER_GAME_ENTITY_QUERY_REQUIRES_SCENE_OWNER");
+    }
     public bool SupportsMaterials => coupledOwner?.MaterialsEnabled==true;
     public bool SupportsCoupledControllers => coupledOwner is not null;
     public CoupledControllerSession CoupledSession => coupledOwner?.Fork() ?? throw new DevelopmentException("CONTROLLER_GAME_COUPLED_REQUIRED");

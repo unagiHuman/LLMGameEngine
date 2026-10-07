@@ -24,6 +24,14 @@ public sealed partial class PhysicsControllerGame
         writer.WriteStartObject(); writer.WriteString("profile",ControllerProfile.ToString()); writer.WriteBoolean("stabilized",Stabilized);
         writer.WriteString("controllerContract",ActiveControllerContract); writer.WriteString("executionContract",ActiveExecutionContract);
         writer.WriteBoolean("sceneEditing",SceneEditing);writer.WriteNumber("pendingCommands",StructuralPendingCount);
+        writer.WriteStartObject("queries"); writer.WriteString("geometryContract",RigidDynamicsWorld.QueryContractId);
+        writer.WriteString("convenienceContract",EntityPhysicsQueries.ContractId); writer.WriteBoolean("entityOwners",SupportsEntityQueries);
+        writer.WriteString("readScene","committed-current-pose-pending-not-applied"); writer.WriteString("distanceUnit","Q32.32-metres");
+        writer.WriteNumber("maximumRayDistanceRaw",64*ControllerScene.S); writer.WriteNumber("maximumCastComponentRaw",ControllerScene.S/8);
+        writer.WriteNumber("maximumHits",RigidDynamicsWorld.MaximumQueryHits); writer.WriteBoolean("rotatingCast",false);
+        writer.WriteBoolean("internalAllocation",true); writer.WriteString("castAccuracy","noninitial-proximity-band4096raw");
+        writer.WriteStartArray("shapes"); foreach(var shape in new[]{"Sphere","Box","Capsule","FromBody"})writer.WriteStringValue(shape); writer.WriteEndArray();
+        writer.WriteStartArray("collectors"); foreach(var collector in new[]{"All","TryNearest","Any","Write"})writer.WriteStringValue(collector); writer.WriteEndArray(); writer.WriteEndObject();
         writer.WriteString("identityKind",SceneEditing?"ecs-fullhandle-owner":"fixed-presentation-mirror"); writer.WriteNumber("tick",Tick); writer.WriteNumber("actorId",ActorId); writer.WriteNumber("groundId",o.GroundId);
         if(o.GroundId!=0)writer.WriteString("groundEntity",o.Mirror(o.GroundId).Entity.ToString());else writer.WriteNull("groundEntity"); writer.WriteNumber("score",Score); writer.WriteNumber("acceptedCommands",TapeCount);
         writer.WriteString("history",PhysicsControllerHistory.Text(History)); writer.WriteNumber("historyStartTick",HistoryStartTick);

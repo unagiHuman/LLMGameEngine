@@ -2,7 +2,23 @@ namespace Engine.Physics;
 
 public readonly record struct ColliderCollisionFilter(uint Id, uint Layer, uint Mask, bool IsTrigger = false);
 public readonly record struct DisabledCollisionPair(uint ColliderA, uint ColliderB);
-public readonly record struct RigidQueryFilter(uint Layer, uint Mask, uint SourceId = 0, bool IncludeTriggers = true);
+public readonly record struct RigidQueryFilter(uint Layer, uint Mask, uint SourceId = 0, bool IncludeTriggers = true)
+{
+    /// <summary>Exclude triggers; the default Layer1/Maskall behavior otherwise matches v7.</summary>
+    public static RigidQueryFilter Solid(uint layer = 1, uint mask = uint.MaxValue) => Create(layer, mask, 0, false);
+    public static RigidQueryFilter IncludingTriggers(uint layer = 1, uint mask = uint.MaxValue) => Create(layer, mask, 0, true);
+    /// <summary>Exclude this existing collider ID and its disabled pairs; triggers are excluded by default. The World checks source identity on every query.</summary>
+    public static RigidQueryFilter Excluding(uint sourceId, uint layer = 1, uint mask = uint.MaxValue, bool includeTriggers = false)
+    {
+        if (sourceId == 0) throw new RigidBodyException("QUERY_FILTER_SOURCE");
+        return Create(layer, mask, sourceId, includeTriggers);
+    }
+    private static RigidQueryFilter Create(uint layer, uint mask, uint sourceId, bool includeTriggers)
+    {
+        if (layer == 0 || (layer & (layer - 1)) != 0) throw new RigidBodyException("QUERY_FILTER_LAYER");
+        return new(layer, mask, sourceId, includeTriggers);
+    }
+}
 public enum TriggerEventKind : uint { Enter = 1, Stay = 2, Exit = 3 }
 public readonly record struct TriggerPair(uint ColliderA, uint ColliderB);
 public readonly record struct TriggerEvent(long Tick, TriggerPair Pair, TriggerEventKind Kind);
