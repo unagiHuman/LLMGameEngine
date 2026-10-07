@@ -10,6 +10,8 @@ internal static class Program
         try
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Contains("--benchmark-physics-scale",StringComparer.Ordinal))return PhysicsScaleBenchmark.Run(args);
+            if(args.Any(a=>a is "--verify-physics-scale" or "--resume-physics-scale"))return PhysicsScaleChecks.Run(args);
             if(args.Contains("--verify-query-usability",StringComparer.Ordinal))return QueryUsabilityVerification.Run(args);
             if(args.Any(a=>a is "--verify-convex-hull" or "--resume-convex-hull"))return ConvexHullVerification.Run(args);
             if(args.Any(a=>a is "--verify-hull-controller" or "--resume-hull-controller"))return HullControllerVerification.Run(args);

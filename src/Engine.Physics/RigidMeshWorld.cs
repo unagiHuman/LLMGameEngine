@@ -67,9 +67,10 @@ public sealed partial class RigidDynamicsWorld
         }
         return targets;
     }
-    private RigidContact[] ContactsFor(ContactBody[] bodies)
+    private RigidContact[] ComputeContactsFor(ContactBody[] bodies)
     {
-        var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded);
+        var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded, BodyCapacity);
+        if (ScaleProfileEnabled && baseline.Length > MaximumCache) throw new RigidBodyException("WORLD_SCALE_CONTACT_COUNT");
         if (_meshes.Length == 0) return baseline;
         if (baseline.Length > MaximumCache) throw new RigidBodyException("MESH_CONTACT_COUNT");
         var merged = new List<RigidContact>(baseline);

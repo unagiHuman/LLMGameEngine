@@ -68,6 +68,7 @@ public sealed partial class MutableRigidSession
     private static void ValidateJointControllerPhysics(RigidDynamicsWorld physics,
         JointCapsuleControllerSettings settings)
     {
+        if (physics.ScaleProfileEnabled) throw new EcsException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
         if (!physics.ContactManifoldCcdProfile) throw new EcsException("MUTJNT_MANIFOLD_CCD_REQUIRED");
         if (!physics.KinematicBodies.AsSpan().SequenceEqual(new[] { settings.BodyId }))
             throw new EcsException("MUTJNT_KINEMATIC_PROFILE");

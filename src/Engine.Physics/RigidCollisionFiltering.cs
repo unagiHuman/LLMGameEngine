@@ -27,17 +27,22 @@ public readonly record struct TriggerEvent(long Tick, TriggerPair Pair, TriggerE
 public sealed class RigidCollisionConfiguration
 {
     public const int MaximumColliders = 96, MaximumPairs = 4560;
+    public RigidWorldScaleProfile? ScaleProfile { get; }
+    public int ColliderCapacity => RigidDynamicsWorld.ScaleBodyCapacity(ScaleProfile) + 32;
+    public int PairCapacity => ScaleProfile is null ? MaximumPairs : 41328;
     private readonly ColliderCollisionFilter[] _filters;
     private readonly DisabledCollisionPair[] _disabled;
     public ColliderCollisionFilter[] Filters => (ColliderCollisionFilter[])_filters.Clone();
     public DisabledCollisionPair[] DisabledPairs => (DisabledCollisionPair[])_disabled.Clone();
-    public RigidCollisionConfiguration(IEnumerable<ColliderCollisionFilter>? filters = null, IEnumerable<DisabledCollisionPair>? disabledPairs = null)
+    public RigidCollisionConfiguration(IEnumerable<ColliderCollisionFilter>? filters = null, IEnumerable<DisabledCollisionPair>? disabledPairs = null, RigidWorldScaleProfile? scaleProfile = null)
     {
-        _filters = (filters ?? []).Take(MaximumColliders + 1).OrderBy(f => f.Id).ToArray();
-        _disabled = (disabledPairs ?? []).Take(MaximumPairs + 1)
+        ScaleProfile = scaleProfile;
+        _ = RigidDynamicsWorld.ScaleBodyCapacity(scaleProfile);
+        _filters = (filters ?? []).Take(ColliderCapacity + 1).OrderBy(f => f.Id).ToArray();
+        _disabled = (disabledPairs ?? []).Take(PairCapacity + 1)
             .Select(p => new DisabledCollisionPair(Math.Min(p.ColliderA, p.ColliderB), Math.Max(p.ColliderA, p.ColliderB)))
             .OrderBy(p => p.ColliderA).ThenBy(p => p.ColliderB).ToArray();
-        if (_filters.Length > MaximumColliders || _disabled.Length > MaximumPairs) throw new RigidBodyException("FILTER_COUNT");
+        if (_filters.Length > ColliderCapacity || _disabled.Length > PairCapacity) throw new RigidBodyException("FILTER_COUNT");
         uint previous = 0;
         foreach (var f in _filters)
         {
@@ -53,7 +58,7 @@ public sealed class RigidCollisionConfiguration
     }
     internal ColliderCollisionFilter For(uint id) => Array.Find(_filters, f => f.Id == id) is { Id: not 0 } found ? found : new(id, 1, uint.MaxValue);
     internal bool Disabled(uint a, uint b) => Array.BinarySearch(_disabled, new DisabledCollisionPair(Math.Min(a,b),Math.Max(a,b)), PairComparer.Instance) >= 0;
-    internal bool Same(RigidCollisionConfiguration other) => _filters.SequenceEqual(other._filters) && _disabled.SequenceEqual(other._disabled);
+    internal bool Same(RigidCollisionConfiguration other) => ScaleProfile == other.ScaleProfile && _filters.SequenceEqual(other._filters) && _disabled.SequenceEqual(other._disabled);
     private sealed class PairComparer : IComparer<DisabledCollisionPair>
     {
         internal static readonly PairComparer Instance = new();
@@ -116,6 +121,7 @@ public sealed partial class RigidDynamicsWorld
             foreach (var p in _planes) if (Eligible(id,p.Id) && QueryOverlaps(a,p)) Add(id,p.Id);
             foreach (var m in _meshes) if (Eligible(id,m.Id) && QueryOverlaps(a,m)) Add(id,m.Id);
         }
+        if (ScaleProfileEnabled && pairs.Count > CollisionPairCapacity) throw new RigidBodyException("WORLD_SCALE_TRIGGER_COUNT");
         return pairs.OrderBy(p => p.ColliderA).ThenBy(p => p.ColliderB).ToArray();
     }
     private TriggerEvent[] TriggerChanges(TriggerPair[] current)

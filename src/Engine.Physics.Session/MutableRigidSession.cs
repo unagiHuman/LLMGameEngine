@@ -40,6 +40,7 @@ public sealed partial class MutableRigidSession
     public EcsComponentSchema[] Schemas => _ecs.Schemas;
     public EcsSystemDefinition[] Systems => _ecs.Systems;
     public PhysicsEntityBinding[] PhysicsBindings { get { Outside(); return Bindings(_ecs); } }
+    public RigidWorldScaleProfile? ScaleProfile => _physics.ScaleProfile;
 
     public MutableRigidSession(RigidDynamicsWorld physics, IEnumerable<PhysicsEntityBinding> bindings,
         IEnumerable<EcsComponentSchema>? extraSchemas = null, ulong seed = 1,
@@ -54,8 +55,10 @@ public sealed partial class MutableRigidSession
         if (jointTopology) foreach (var joint in _physics.Joints) _jointLifetimes.Add(joint.Id, _nextJointGeneration++);
         if (_physics.Tick != 0) throw new EcsException("MUTABLE_INITIAL_TICK");
         if (_physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");
-        var roots = bindings.Take(97).OrderBy(r => r.EntityId).ToArray();
+        var roots = bindings.Take((_physics.ScaleProfileEnabled ? EcsWorld.MaximumEntities : 96) + 1).OrderBy(r => r.EntityId).ToArray();
         var all = ColliderIds(_physics);
+        if (_physics.ScaleProfileEnabled && (all.Length > EcsWorld.MaximumEntities || roots.Length > EcsWorld.MaximumEntities))
+            throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
         if (roots.Length != all.Length || roots.Any(r => !r.EntityId.IsValid)
             || roots.Select(r => r.EntityId).Distinct().Count() != roots.Length
             || !roots.Select(r => r.ColliderId).Order().SequenceEqual(all)) throw new EcsException("MUTABLE_BINDINGS");
@@ -300,6 +303,8 @@ public sealed partial class MutableRigidSession
     private void Outside() { if (_busy) throw new EcsException("MUTABLE_REENTRANT"); }
     private void Validate(EcsWorld ecs, RigidDynamicsWorld physics)
     {
+        if (physics.ScaleProfile != _physics.ScaleProfile) throw new EcsException("MUTABLE_SCALE_PROFILE");
+        if (physics.ScaleProfileEnabled && ColliderIds(physics).Length > EcsWorld.MaximumEntities) throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
         if (physics.StabilizationV19Enabled && !_editableController) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
         if (_editableController && (!_jointTopology || !_authoringTopology)) throw new EcsException("MUTABLE_EDITABLE_CONTROLLER_PROFILE");
         if (physics.JointTypesProfileEnabled != _physics.JointTypesProfileEnabled || physics.JointTypesProfileEnabled && !_authoringTopology)

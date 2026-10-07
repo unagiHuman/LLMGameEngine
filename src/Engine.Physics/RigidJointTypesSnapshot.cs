@@ -37,6 +37,7 @@ public sealed partial class RigidDynamicsWorld
         for(int i=0;i<count;i++){definitions[i]=JointDefinitionCodec.Load(r.Bytes(r.Count(JointDefinitionCodec.MaximumBytes)));if(definitions[i].Id<=previous)throw new RigidBodyException("JOINT_TYPES_SNAPSHOT_ORDER");previous=definitions[i].Id;}
         for(int i=0;i<count;i++)states[i]=new(r.UInt(),r.Vector(),r.Vector(),r.Raw(),r.Raw()){Advanced=new(r.Vector(),r.Vector(),r.Vector(),r.Vector())};
         var nested=r.Bytes(length);if(r.Remaining!=0||nested.Length>=8&&nested[..8].SequenceEqual("PHYJNT28"u8))throw new RigidBodyException("JOINT_TYPES_SNAPSHOT_NESTED");
+        if(nested.Length>=8&&nested[..8].SequenceEqual("PHYSCL31"u8))throw new RigidBodyException("WORLD_SCALE_LEGACY_NESTED");
         var world=Load(nested);if(world._jointTypesProfileEnabled||!world.Save().AsSpan().SequenceEqual(nested)||world._joints.Length!=count)throw new RigidBodyException("JOINT_TYPES_SNAPSHOT_CANONICAL");
         for(int i=0;i<count;i++)
         {

@@ -45,8 +45,8 @@ public sealed partial class RigidDynamicsWorld
     }
     private ColliderMaterialBinding[] ValidateMaterialBindings(IEnumerable<ColliderMaterialBinding>? bindings)
     {
-        var owned = (bindings ?? []).Take(RigidCollisionConfiguration.MaximumColliders + 1).OrderBy(b => b.ColliderId).ToArray();
-        if (owned.Length > RigidCollisionConfiguration.MaximumColliders) throw new RigidBodyException("MATERIAL_COUNT");
+        var owned = (bindings ?? []).Take(ColliderCapacity + 1).OrderBy(b => b.ColliderId).ToArray();
+        if (owned.Length > ColliderCapacity) throw new RigidBodyException("MATERIAL_COUNT");
         uint previous = 0;
         foreach (var binding in owned)
         {
@@ -60,8 +60,8 @@ public sealed partial class RigidDynamicsWorld
     public RigidDynamicsWorld WithMaterialChanges(IEnumerable<ColliderMaterialChange> changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        var requested = changes.Take(RigidCollisionConfiguration.MaximumColliders + 1).OrderBy(c => c.ColliderId).ToArray();
-        if (requested.Length > RigidCollisionConfiguration.MaximumColliders) throw new RigidBodyException("MATERIAL_CHANGE_COUNT");
+        var requested = changes.Take(ColliderCapacity + 1).OrderBy(c => c.ColliderId).ToArray();
+        if (requested.Length > ColliderCapacity) throw new RigidBodyException("MATERIAL_CHANGE_COUNT");
         uint previous = 0; var changed = new HashSet<uint>();
         var bindings = _materialBindings.ToDictionary(b => b.ColliderId, b => b.Material);
         foreach (var change in requested)

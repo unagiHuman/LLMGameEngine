@@ -73,6 +73,7 @@ public sealed partial class CapsuleControllerWorld
         => world.Bodies.Single(b => b.State.Definition.Id == Settings.BodyId);
     private void ValidateProfile(RigidDynamicsWorld world)
     {
+        if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
         if(world.JointTypesProfileEnabled)throw new RigidBodyException("CONTROLLER_JOINT_TYPES_PROFILE");
         if (world.StabilizationV19Enabled) throw new RigidBodyException("CONTROLLER_STABILIZATION_UNSUPPORTED");
         var bodies = world.Bodies;

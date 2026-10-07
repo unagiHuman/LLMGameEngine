@@ -18,12 +18,12 @@ public sealed partial class RigidDynamicsWorld
     private long _kinematicElapsed;
     private HashSet<uint>? _kinematicStepMoving;
     private HashSet<uint>? _kinematicCcdResponders;
-    private static ContactBody[] PrepareKinematicBodies(IEnumerable<ContactBody> bodies, IEnumerable<uint>? ids, out uint[] modes)
+    private static ContactBody[] PrepareKinematicBodies(IEnumerable<ContactBody> bodies, IEnumerable<uint>? ids, out uint[] modes, int bodyCapacity = RigidContactWorld.MaximumBodies)
     {
         ArgumentNullException.ThrowIfNull(bodies);
-        modes=(ids??[]).Take(65).Order().ToArray();
-        if(modes.Length>64 || modes.Any(id=>id==0) || modes.Distinct().Count()!=modes.Length) throw new RigidBodyException("KINEMATIC_ID");
-        var authored=bodies.Take(65).ToArray();
+        modes=(ids??[]).Take(bodyCapacity+1).Order().ToArray();
+        if(modes.Length>bodyCapacity || modes.Any(id=>id==0) || modes.Distinct().Count()!=modes.Length) throw new RigidBodyException("KINEMATIC_ID");
+        var authored=bodies.Take(bodyCapacity+1).ToArray();
         foreach(uint id in modes)
         {
             int i=Array.FindIndex(authored,b=>b.State.Definition.Id==id);
@@ -39,12 +39,12 @@ public sealed partial class RigidDynamicsWorld
     public void SetKinematicTargets(IEnumerable<KinematicTarget> targets)
     {
         ArgumentNullException.ThrowIfNull(targets);
-        var pending=targets.Take(65).OrderBy(t=>t.BodyId).ToArray();
+        var pending=targets.Take(BodyCapacity+1).OrderBy(t=>t.BodyId).ToArray();
         ValidateKinematicTargets(pending); _pendingKinematicTargets=pending;
     }
     private void ValidateKinematicTargets(KinematicTarget[] targets)
     {
-        if(targets.Length>64) throw new RigidBodyException("KINEMATIC_TARGET_COUNT");
+        if(targets.Length>BodyCapacity) throw new RigidBodyException("KINEMATIC_TARGET_COUNT");
         uint prior=0;
         foreach(var t in targets)
         {

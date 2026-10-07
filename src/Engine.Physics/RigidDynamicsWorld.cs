@@ -34,17 +34,20 @@ public sealed partial class RigidDynamicsWorld
     public PersistentContact[] ContactCache => (PersistentContact[])_cache.Clone();
     public uint[] ContinuousBodies => (uint[])_continuousBodies.Clone();
     public DynamicsSettings Settings => _settings;
-    public RigidContact[] Contacts => ContactsFor(_bodies);
+    public RigidContact[] Contacts => (RigidContact[])ContactsFor(_bodies).Clone();
     public JointDiagnostic[] JointDiagnostics => _joints.Select(j => RigidJointSolver.Evaluate(j, Read(_bodies, j.BodyA), Read(_bodies, j.BodyB))).ToArray();
 
     public RigidDynamicsWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes = null,
-        DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false, IEnumerable<ColliderMaterialBinding>? materials = null, bool jointTypes = false)
+        DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false, IEnumerable<ColliderMaterialBinding>? materials = null, bool jointTypes = false, RigidWorldScaleProfile? scaleProfile = null)
     {
+        _scaleProfile = scaleProfile;
+        int bodyCapacity = ScaleBodyCapacity(scaleProfile);
+        if (!ScaleProfileEnabled && collision?.ScaleProfile is not null) throw new RigidBodyException("WORLD_SCALE_PROFILE_REQUIRED");
         ContactManifoldCcdProfile = contactManifoldCcd;
         _jointTypesProfileEnabled = jointTypes;
         // Reuse v0 authoring validation, without changing its schema or integration.
-        var authored = PrepareKinematicBodies(bodies, kinematicBodies, out _kinematicBodies);
-        var baseline = new RigidContactWorld(authored, planes, new(settings.Gravity, settings.RestitutionRaw), true);
+        var authored = PrepareKinematicBodies(bodies, kinematicBodies, out _kinematicBodies, bodyCapacity);
+        var baseline = new RigidContactWorld(authored, planes, new(settings.Gravity, settings.RestitutionRaw), true, bodyCapacity);
         if (settings.FrictionRaw < 0 || settings.FrictionRaw > 2 * S) throw new RigidBodyException("DYNAMICS_FRICTION");
         _bodies = baseline.Bodies; _planes = baseline.Planes; _settings = settings; ValidateSleepSettings(sleep); _sleepSettings=sleep;
         _indices = _bodies.Select((b, i) => (b.State.Definition.Id, i)).ToDictionary(x => x.Id, x => x.i);
@@ -63,9 +66,9 @@ public sealed partial class RigidDynamicsWorld
         }
         _jointStates = _joints.Select(j => new JointState(j.Id, default, default, 0, 0)).ToArray();
         _physicalExcluded = BuildPhysicalExclusions();
-        _continuousBodies = (continuousBodies ?? []).Take(65).Order().ToArray(); previous = 0;
+        _continuousBodies = (continuousBodies ?? []).Take(bodyCapacity + 1).Order().ToArray(); previous = 0;
         bool shapeCcd = _meshes.Length != 0 || _bodies.Any(b => b.Geometry is not null);
-        if (_continuousBodies.Length > 64) throw new RigidBodyException("DYNAMICS_CCD_BODY");
+        if (_continuousBodies.Length > bodyCapacity) throw new RigidBodyException("DYNAMICS_CCD_BODY");
         foreach (uint id in _continuousBodies)
         {
             if (id <= previous || !_indices.TryGetValue(id, out int i) || _bodies[i].IsStatic || !shapeCcd && _bodies[i].State.Definition.Shape != RigidShape.Sphere)
@@ -115,8 +118,8 @@ public sealed partial class RigidDynamicsWorld
     private DynamicsStepResult StepCandidate(IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses)
     {
         if (Tick == long.MaxValue) throw new RigidBodyException("DYNAMICS_TICK");
-        var forces = (wrenches ?? []).Take(65).OrderBy(x => x.BodyId).ToArray(); var kicks = (impulses ?? []).Take(65).OrderBy(x => x.BodyId).ToArray();
-        if (forces.Length > 64 || kicks.Length > 64) throw new RigidBodyException("DYNAMICS_INPUT_COUNT");
+        var forces = (wrenches ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray(); var kicks = (impulses ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray();
+        if (forces.Length > BodyCapacity || kicks.Length > BodyCapacity) throw new RigidBodyException("DYNAMICS_INPUT_COUNT");
         uint previous = 0;
         foreach (var f in forces)
         {

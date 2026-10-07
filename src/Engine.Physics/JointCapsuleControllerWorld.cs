@@ -97,6 +97,7 @@ public sealed partial class JointCapsuleControllerWorld
     private ContactBody Actor(RigidDynamicsWorld world) => world.Bodies.Single(b => b.State.Definition.Id == Settings.BodyId);
     private void ValidateProfile(RigidDynamicsWorld world)
     {
+        if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
         if(world.JointTypesProfileEnabled)throw new RigidBodyException("JNTCTL_JOINT_TYPES_PROFILE");
         var bodies = world.Bodies;
         if (!world.ContactManifoldCcdProfile) throw new RigidBodyException("JNTCTL_MANIFOLD_CCD_REQUIRED");

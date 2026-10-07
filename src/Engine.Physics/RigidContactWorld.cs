@@ -18,6 +18,7 @@ public sealed partial class RigidContactWorld
     private readonly RigidPlane[] _planes;
     private readonly ContactSettings _settings;
     private readonly Dictionary<uint, int> _indices;
+    private readonly int _bodyCapacity;
     public long Tick { get; private set; }
     public ContactBody[] Bodies => (ContactBody[])_bodies.Clone();
     public RigidPlane[] Planes => (RigidPlane[])_planes.Clone();
@@ -28,12 +29,13 @@ public sealed partial class RigidContactWorld
 
     public RigidContactWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes = null, ContactSettings settings = default)
         : this(bodies, planes, settings, false) { }
-    internal RigidContactWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes, ContactSettings settings, bool allowKinematic)
+    internal RigidContactWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes, ContactSettings settings, bool allowKinematic, int bodyCapacity = MaximumBodies)
     {
         ArgumentNullException.ThrowIfNull(bodies);
-        _bodies = bodies.Take(MaximumBodies + 1).OrderBy(x => x.State.Definition.Id).ToArray();
+        _bodyCapacity = bodyCapacity;
+        _bodies = bodies.Take(bodyCapacity + 1).OrderBy(x => x.State.Definition.Id).ToArray();
         _planes = (planes ?? []).Take(MaximumPlanes + 1).OrderBy(x => x.Id).ToArray();
-        if (_bodies.Length > MaximumBodies || _planes.Length > MaximumPlanes) throw new RigidBodyException("CONTACT_COUNT");
+        if (_bodies.Length > bodyCapacity || _planes.Length > MaximumPlanes) throw new RigidBodyException("CONTACT_COUNT");
         Bound(settings.Gravity, 16 * S);
         if (settings.RestitutionRaw < 0 || settings.RestitutionRaw > S) throw new RigidBodyException("CONTACT_RESTITUTION");
         _settings = settings; _indices = new(); var ids = new HashSet<uint>();
@@ -57,11 +59,11 @@ public sealed partial class RigidContactWorld
     // current pose, velocity and momentum still receive every original check.
     // No input body array escapes or is modified, and no geometry is cached.
     internal static RigidContact[] ContactsForAcceptedTopology(ContactBody[] bodies,
-        RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded)
+        RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded, int bodyCapacity = MaximumBodies)
     {
         // A subset, reordered ID array, or new topology must keep the original
         // complete construction/validation path and its diagnostic order.
-        bool acceptedOrder = bodies.Length <= MaximumBodies && planes.Length <= MaximumPlanes
+        bool acceptedOrder = bodies.Length <= bodyCapacity && planes.Length <= MaximumPlanes
             && indices.Count == bodies.Length;
         uint previous = 0;
         for (int i = 0; acceptedOrder && i < bodies.Length; i++)
@@ -71,7 +73,7 @@ public sealed partial class RigidContactWorld
             previous = id;
         }
         if (!acceptedOrder)
-            return new RigidContactWorld(bodies, planes, default, true).ContactsExcluding(excluded);
+            return new RigidContactWorld(bodies, planes, default, true, bodyCapacity).ContactsExcluding(excluded);
 
         var canonical = bodies;
         for (int i = 0; i < bodies.Length; i++)
@@ -156,9 +158,9 @@ public sealed partial class RigidContactWorld
     {
         if (_bodies.Any(b => b.Geometry is not null)) throw new RigidBodyException("CONTACT_NEW_SHAPE_USE_DYNAMICS");
         if (Tick == long.MaxValue) throw new RigidBodyException("CONTACT_TICK");
-        var forces = (wrenches ?? []).Take(MaximumBodies + 1).OrderBy(x => x.BodyId).ToArray();
-        var kicks = (impulses ?? []).Take(MaximumBodies + 1).OrderBy(x => x.BodyId).ToArray();
-        if (forces.Length > MaximumBodies || kicks.Length > MaximumBodies) throw new RigidBodyException("CONTACT_INPUT_COUNT");
+        var forces = (wrenches ?? []).Take(_bodyCapacity + 1).OrderBy(x => x.BodyId).ToArray();
+        var kicks = (impulses ?? []).Take(_bodyCapacity + 1).OrderBy(x => x.BodyId).ToArray();
+        if (forces.Length > _bodyCapacity || kicks.Length > _bodyCapacity) throw new RigidBodyException("CONTACT_INPUT_COUNT");
         uint previous = 0;
         foreach (var input in forces)
         {

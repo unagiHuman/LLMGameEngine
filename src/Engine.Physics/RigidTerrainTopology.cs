@@ -21,7 +21,7 @@ public sealed partial class RigidDynamicsWorld
     /// </summary>
     /// <remarks>
     /// Additions are bounded to 16 of each terrain kind and removals to 32; resulting Plane/Mesh counts
-    /// remain 16 each and the complete collider namespace remains 96. Duplicate IDs, unknown removal,
+    /// remain 16 each; the complete collider namespace is 96 by default or 288 in Test256. Duplicate IDs, unknown removal,
     /// Body removal, ID collision, same-batch ID reuse, and mismatched filter IDs are rejected.
     /// Removed terrain loses its contact cache, sparse filter, and disabled pairs; unrelated warm cache
     /// remains exact. Body-only kinematic targets cannot name a removed terrain ID and are copied intact.
@@ -75,7 +75,7 @@ public sealed partial class RigidDynamicsWorld
         var meshes = _meshes.Where(m => !removedIds.Contains(m.Id)).Concat(ownedMeshes).OrderBy(m => m.Id).ToArray();
         if (planes.Length > RigidContactWorld.MaximumPlanes) throw new RigidBodyException("TERRAIN_TOPOLOGY_PLANE_COUNT");
         if (meshes.Length > MaximumMeshColliders) throw new RigidBodyException("TERRAIN_TOPOLOGY_MESH_COUNT");
-        if (_bodies.Length + planes.Length + meshes.Length > RigidCollisionConfiguration.MaximumColliders)
+        if (_bodies.Length + planes.Length + meshes.Length > ColliderCapacity)
             throw new RigidBodyException("TERRAIN_TOPOLOGY_COLLIDER_COUNT");
 
         RigidCollisionConfiguration? collision = _collision;
@@ -86,11 +86,11 @@ public sealed partial class RigidDynamicsWorld
                 .Concat(addedMeshes.Where(a => a.Filter is not null).Select(a => a.Filter!.Value));
             var disabled = (_collision?.DisabledPairs ?? [])
                 .Where(p => !removedIds.Contains(p.ColliderA) && !removedIds.Contains(p.ColliderB));
-            collision = new(filters, disabled);
+            collision = new(filters, disabled, _scaleProfile);
         }
         var candidate = new RigidDynamicsWorld(_bodies, planes, _settings, _joints, _continuousBodies,
             _sleepSettings, meshes, collision, _kinematicBodies, ContactManifoldCcdProfile,
-            _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null, _jointTypesProfileEnabled);
+            _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null, _jointTypesProfileEnabled, _scaleProfile);
         candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
         candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(_bodies)) throw new RigidBodyException("TERRAIN_TOPOLOGY_BODY_CANONICAL");

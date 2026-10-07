@@ -41,6 +41,7 @@ public sealed partial class MutableRigidSession
 
     private static void ValidateControllerPhysics(RigidDynamicsWorld physics, CapsuleControllerSettings settings)
     {
+        if (physics.ScaleProfileEnabled) throw new EcsException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
         if (physics.Bodies.Any(b => !b.IsStatic)) throw new EcsException("MUTCTL_DYNAMIC_BODY");
         if (physics.Joints.Length != 0) throw new EcsException("MUTCTL_JOINT_PROFILE");
         var actor = physics.Bodies.Where(b => b.State.Definition.Id == settings.BodyId).ToArray();

@@ -58,13 +58,14 @@ public sealed partial class RigidDynamicsWorld
         }
         foreach (var joint in _joints) if (RigidJointSolver.HasActiveDrive(joint)) { wake.Add(joint.BodyA); wake.Add(joint.BodyB); }
         var islands = BuildIslands(bodies, contacts);
+        var memberCounts = ActivityMemberCounts(state);
         foreach (var ids in islands)
         {
             bool hasSleep = ids.Any(id => state[_indices[id]].IsSleeping);
             bool hasAwake = ids.Any(id => !state[_indices[id]].IsSleeping);
-            bool changed = ids.Any(id => state[_indices[id]].IslandId != ids[0]) || state.Count(s => s.IslandId == ids[0]) != ids.Length;
+            bool changed = ids.Any(id => state[_indices[id]].IslandId != ids[0]) || memberCounts.GetValueOrDefault(ids[0]) != ids.Length;
             if (!ids.Any(wake.Contains) && !(hasSleep && hasAwake) && !changed) continue;
-            foreach (uint id in ids) state[_indices[id]] = new(id, ids[0], 0, false);
+            foreach (uint id in ids) StoreActivityMember(state, _indices[id], new(id, ids[0], 0, false), memberCounts);
         }
         return islands;
     }
@@ -122,10 +123,11 @@ public sealed partial class RigidDynamicsWorld
     {
         if (state is null || _sleepSettings is null) return;
         var driven=KinematicProfile?KinematicAffected(bodies):[];
+        var memberCounts = ActivityMemberCounts(state);
         foreach (var ids in BuildIslands(bodies))
         {
             bool sameMembers = ids.All(id => state[_indices[id]].IslandId == ids[0])
-                && state.Count(s => s.IslandId == ids[0]) == ids.Length;
+                && memberCounts.GetValueOrDefault(ids[0]) == ids.Length;
             bool quiet = ids.All(id => bodies[_indices[id]].State.Velocity.LengthRaw() <= _sleepSettings.LinearThresholdRaw
                 && RigidContactSolver.AngularVelocity(bodies[_indices[id]]).LengthRaw() <= _sleepSettings.AngularThresholdRaw)
                 && !ids.Any(driven.Contains) && !_joints.Any(j => RigidJointSolver.HasActiveDrive(j) && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)));
@@ -138,7 +140,7 @@ public sealed partial class RigidDynamicsWorld
             bool asleep = count == _sleepSettings.QuietTicks;
             foreach (uint id in ids)
             {
-                int i = _indices[id]; state[i] = new(id, ids[0], count, asleep);
+                int i = _indices[id]; StoreActivityMember(state, i, new(id, ids[0], count, asleep), memberCounts);
                 if (asleep) bodies[i] = bodies[i] with { State = bodies[i].State with { Velocity = default, AngularMomentum = default } };
             }
         }

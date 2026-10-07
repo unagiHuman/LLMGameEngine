@@ -25,6 +25,7 @@ public static class IntegratedCapsuleController
     // the public Integrated24 primitive contract remains unchanged.
     internal static void ValidateProfile(RigidDynamicsWorld world,CapsuleControllerSettings settings,bool convexTerrain)
     {
+        if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
         ArgumentNullException.ThrowIfNull(world); CapsuleControllerWorld.ValidateIntegratedSettings(settings);
         if(!world.ContactManifoldCcdProfile)throw new RigidBodyException("INTEGRATED_MANIFOLD_CCD_REQUIRED");
         var bodies=world.Bodies;

@@ -36,7 +36,7 @@ public sealed partial class RigidDynamicsWorld
     /// succeed before a candidate is returned. Failure leaves this world intact.
     /// </remarks>
     /// <exception cref="RigidBodyException">
-    /// TOPOLOGY_BATCH_COUNT: more than 64 additions or removals;
+    /// TOPOLOGY_BATCH_COUNT: more than BodyCapacity additions or removals (64 by default, 256 in Test256);
     /// TOPOLOGY_BODY_ID: zero addition ID;
     /// TOPOLOGY_ADD_DUPLICATE / TOPOLOGY_REMOVE_DUPLICATE: duplicate batch ID;
     /// TOPOLOGY_FIXED_COLLIDER: requested Plane or Mesh removal;
@@ -45,7 +45,7 @@ public sealed partial class RigidDynamicsWorld
     /// TOPOLOGY_ID_CONFLICT: addition collides with a surviving collider;
     /// TOPOLOGY_JOINT_DEPENDENCY: removal names a Joint endpoint;
     /// TOPOLOGY_FILTER_ID: addition filter names another ID;
-    /// TOPOLOGY_BODY_COUNT: resulting body count exceeds 64;
+    /// TOPOLOGY_BODY_COUNT: resulting body count exceeds BodyCapacity;
     /// TOPOLOGY_EMPTY_BODY: the last body cannot be removed in this profile;
     /// TOPOLOGY_BODY_CANONICAL: candidate construction would change raw body state;
     /// TOPOLOGY_SNAPSHOT_CANONICAL: complete candidate does not round-trip exactly.
@@ -57,9 +57,9 @@ public sealed partial class RigidDynamicsWorld
     {
         ArgumentNullException.ThrowIfNull(additions);
         ArgumentNullException.ThrowIfNull(removals);
-        var added = additions.Take(RigidContactWorld.MaximumBodies + 1).ToArray();
-        var removed = removals.Take(RigidContactWorld.MaximumBodies + 1).ToArray();
-        if (added.Length > RigidContactWorld.MaximumBodies || removed.Length > RigidContactWorld.MaximumBodies)
+        var added = additions.Take(BodyCapacity + 1).ToArray();
+        var removed = removals.Take(BodyCapacity + 1).ToArray();
+        if (added.Length > BodyCapacity || removed.Length > BodyCapacity)
             throw new RigidBodyException("TOPOLOGY_BATCH_COUNT");
         if (added.Length == 0 && removed.Length == 0)
             return new(Load(Save()), []);
@@ -88,7 +88,7 @@ public sealed partial class RigidDynamicsWorld
 
         var bodies = _bodies.Where(b => !removedIds.Contains(b.State.Definition.Id))
             .Concat(added.Select(a => a.Body)).OrderBy(b => b.State.Definition.Id).ToArray();
-        if (bodies.Length > RigidContactWorld.MaximumBodies)
+        if (bodies.Length > BodyCapacity)
             throw new RigidBodyException("TOPOLOGY_BODY_COUNT");
         if (bodies.Length == 0)
             throw new RigidBodyException("TOPOLOGY_EMPTY_BODY");
@@ -103,11 +103,11 @@ public sealed partial class RigidDynamicsWorld
                 .Concat(added.Where(a => a.Filter is not null).Select(a => a.Filter!.Value));
             var disabled = (_collision?.DisabledPairs ?? [])
                 .Where(p => !removedIds.Contains(p.ColliderA) && !removedIds.Contains(p.ColliderB));
-            collision = new(filters, disabled);
+            collision = new(filters, disabled, _scaleProfile);
         }
         var candidate = new RigidDynamicsWorld(bodies, _planes, _settings, _joints, continuous,
             _sleepSettings, _meshes, collision, kinematic, ContactManifoldCcdProfile,
-            _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null, _jointTypesProfileEnabled);
+            _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null, _jointTypesProfileEnabled, _scaleProfile);
         candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
         candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(bodies))
