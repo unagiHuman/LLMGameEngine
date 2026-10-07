@@ -92,7 +92,7 @@ public static class RigidMeshCollision
                     RigidGeometryKind.Sphere => Sphere(leaf, collider, triangle,continuousSeams),
                     RigidGeometryKind.Capsule => Capsule(leaf, collider, triangle,continuousSeams),
                     RigidGeometryKind.Box => BoxTriangle(new(leaf, leaf.Orientation.ToMatrix3()), collider, triangle),
-                    RigidGeometryKind.ConvexHull => RigidConvexCollision.Mesh(leaf.Body,new(leaf.Child,leaf.Kind,leaf.Dimensions,leaf.Position,leaf.Orientation,leaf.Hull),collider,triangle,Skin),
+                    RigidGeometryKind.ConvexHull => RigidConvexCollision.Mesh(leaf.Body,new(leaf.Child,leaf.Kind,leaf.Dimensions,leaf.Position,leaf.Orientation,leaf.Hull),collider,triangle,Skin).Select(c=>c with{ChildA=leaf.Child}).ToArray(),
                     _ => throw new RigidBodyException("MESH_SHAPE")
                 };
                 foreach (var c in contacts)

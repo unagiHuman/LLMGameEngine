@@ -20,11 +20,15 @@ public static class IntegratedCapsuleController
     public const long MaximumYawRateRaw=4*Fix64.Scale;
     private const long S=Fix64.Scale;
     public static void ValidateProfile(RigidDynamicsWorld world,CapsuleControllerSettings settings)
+        =>ValidateProfile(world,settings,false);
+    // Convex terrain belongs to the separately fingerprinted Coupled30 policy;
+    // the public Integrated24 primitive contract remains unchanged.
+    internal static void ValidateProfile(RigidDynamicsWorld world,CapsuleControllerSettings settings,bool convexTerrain)
     {
         ArgumentNullException.ThrowIfNull(world); CapsuleControllerWorld.ValidateIntegratedSettings(settings);
         if(!world.ContactManifoldCcdProfile)throw new RigidBodyException("INTEGRATED_MANIFOLD_CCD_REQUIRED");
         var bodies=world.Bodies;
-        if(bodies.Any(b=>b.Geometry is null || b.Geometry.ShapeKind is not (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule)))
+        if(bodies.Any(b=>b.Geometry is null || !(convexTerrain?CoupledCapsuleControllers.SupportsTerrainGeometry(b.Geometry):b.Geometry.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule)))
             throw new RigidBodyException("INTEGRATED_PRIMITIVE_PROFILE");
         var actor=bodies.SingleOrDefault(b=>b.State.Definition.Id==settings.BodyId);
         if(!actor.IsStatic || !actor.IsKinematic || actor.Geometry?.ShapeKind!=RigidGeometryKind.Capsule

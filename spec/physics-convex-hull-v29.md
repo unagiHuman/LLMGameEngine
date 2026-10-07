@@ -1,5 +1,7 @@
 # 決定論的 ConvexHull v29
 
+2026-10-08の続きで[Controller・Compound Hull v30](physics-hull-controller-v30.md)を追加した。以下は単体Hull29の契約と当時の限定範囲を記録する。
+
 2026-10-07。テスト制作向けの単体凸剛体。Managed C# / Q32.32 と整数有理演算を使い、Sphere／Box／Capsule／Plane／静的Triangle Meshとの既存物理へ接続する。Cylinder・Heightfield・動的凹Meshは今回の対象外。
 
 ## 制作API

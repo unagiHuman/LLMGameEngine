@@ -74,8 +74,8 @@ internal static class ConvexHullVerification
         Check(Refused(()=>RigidConvexHull.Cook([default,new(S,0,0),new(0,S,0),new(S,S,0)]))
             &&Refused(()=>RigidConvexHull.Cook(Enumerable.Repeat(default(PhysicsVector3),33)))
             &&Refused(()=>RigidConvexHull.Cook([new(5*S,0,0),new(0,S,0),new(0,0,S),default])),"cook-degenerate-count-and-coordinate-refusal");
-        Check(Refused(()=>RigidGeometry.Compound([new(1,Cube(),default,PhysicsQuaternion.Identity,S)]))
-            &&Refused(()=>new RigidGeometry(RigidGeometryKind.ConvexHull,default)),"hull-requires-owned-cook-and-compound-child-refused");
+        Check(RigidGeometry.Compound([new(1,Cube(),default,PhysicsQuaternion.Identity,S)]).ContainsConvexHull
+            &&Refused(()=>new RigidGeometry(RigidGeometryKind.ConvexHull,default)),"hull-requires-owned-cook-and-compound-child-supported");
     }
     private static void ContactsAndQueries()
     {

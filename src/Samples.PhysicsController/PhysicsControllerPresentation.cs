@@ -32,9 +32,33 @@ public sealed class PhysicsControllerPresentation
             =>instances.Add(new(checked((uint)instances.Count+1),mesh,material,transform,shadow,source){MotionIdentity=source});
         void Line(Vector3 a,Vector3 b,int material,string source)
         {var d=b-a;float length=d.Length();if(length<1e-6f)return;Instance(0,material,Matrix4x4.CreateScale(.005f,length/2,.005f)*Matrix4x4.CreateFromQuaternion(FromY(d/length))*Matrix4x4.CreateTranslation((a+b)/2),false,source);}
+        void Geometry(RigidGeometry g,Matrix4x4 pose,int material,string source,bool trigger)
+        {
+            if(g.ShapeKind==RigidGeometryKind.Compound)
+            {foreach(var c in g.Children)Geometry(c.Geometry,Matrix4x4.CreateFromQuaternion(Q(c.LocalOrientation))*Matrix4x4.CreateTranslation(V(c.LocalPosition))*pose,material,source+"/child/"+c.Id,trigger);return;}
+            if(trigger&&g.Hull is {} wire)
+            {
+                var ids=wire.Vertices.Select((v,i)=>(v,i)).ToDictionary(p=>p.v,p=>p.i);var edges=new HashSet<(int,int)>();
+                foreach(var t in wire.Triangles)foreach(var pair in new[]{(t.A,t.B),(t.B,t.C),(t.C,t.A)})
+                {int a=ids[pair.Item1],b=ids[pair.Item2];if(edges.Add((Math.Min(a,b),Math.Max(a,b))))Line(Vector3.Transform(V(pair.Item1),pose),Vector3.Transform(V(pair.Item2),pose),4,source+"/edge/"+Math.Min(a,b)+"/"+Math.Max(a,b));}
+                return;
+            }
+            if(trigger)
+            {var half=V(g.Dimensions);var corners=Enumerable.Range(0,8).Select(i=>Vector3.Transform(new Vector3((i&1)==0?-half.X:half.X,(i&2)==0?-half.Y:half.Y,(i&4)==0?-half.Z:half.Z),pose)).ToArray();for(int i=0;i<8;i++)foreach(int axis in new[]{1,2,4})if(i<(i^axis))Line(corners[i],corners[i^axis],4,source+"/trigger/"+i+"/"+axis);return;}
+            switch(g.ShapeKind)
+            {
+                case RigidGeometryKind.ConvexHull:Instance(Register(Hull(g.Hull!)),material,pose,true,source);break;
+                case RigidGeometryKind.Box:Instance(0,material,Matrix4x4.CreateScale(V(g.Dimensions))*pose,true,source);break;
+                case RigidGeometryKind.Sphere:Instance(1,material,Matrix4x4.CreateScale(F(g.Dimensions.XRaw))*pose,true,source);break;
+                case RigidGeometryKind.Capsule:Instance(Register(Capsule(g.Dimensions.XRaw,g.Dimensions.YRaw)),material,pose,true,source);break;
+                default:throw new RenderContractException("CONTROLLER_GAME_RENDER_SHAPE");
+            }
+        }
         foreach(var body in world.Bodies)
         {
             var d=body.State.Definition;var g=body.Geometry??new((RigidGeometryKind)d.Shape,d.Dimensions);var pose=Matrix4x4.CreateFromQuaternion(Q(body.State.Orientation))*Matrix4x4.CreateTranslation(V(body.State.Position));string source=Source(d.Id,"body");
+            if(g.ContainsConvexHull)
+            {int m=body.IsStatic?3:1;Geometry(g,pose,m,source,world.CollisionConfiguration?.Filters.Any(f=>f.Id==d.Id&&f.IsTrigger)==true);continue;}
             // Current owner identity describes this topology. Triggers are visible boundaries.
             if(world.CollisionConfiguration?.Filters.Any(f=>f.Id==d.Id&&f.IsTrigger)==true)
             {
@@ -81,4 +105,6 @@ public sealed class PhysicsControllerPresentation
         return Owned($"plane/{normal.XRaw}/{normal.YRaw}/{normal.ZRaw}",[new(-u-v,n,new(0,0)),new(-u+v,n,new(0,1)),new(u-v,n,new(1,0)),new(u+v,n,new(1,1))],[0,1,2,2,1,3]);}
     private static ForwardMesh Cook(RigidStaticMesh mesh)
     {var vertices=new List<ForwardVertex>();var indices=new List<uint>();foreach(var t in mesh.Triangles){var a=V(t.A);var b=V(t.B);var c=V(t.C);var n=Vector3.Normalize(Vector3.Cross(b-a,c-a));uint start=checked((uint)vertices.Count);vertices.AddRange([new(a,n,new(0,0)),new(b,n,new(0,1)),new(c,n,new(1,0))]);indices.AddRange([start,start+1,start+2]);}return Owned("mesh/"+mesh.AssetHash,vertices.ToArray(),indices.ToArray());}
+    private static ForwardMesh Hull(RigidConvexHull hull)
+    {var vertices=new List<ForwardVertex>();var indices=new List<uint>();foreach(var t in hull.Triangles){var a=V(t.A);var b=V(t.B);var c=V(t.C);var n=Vector3.Normalize(Vector3.Cross(b-a,c-a));uint start=(uint)vertices.Count;vertices.AddRange([new(a,n,new(0,0)),new(b,n,new(0,1)),new(c,n,new(1,0))]);indices.AddRange([start,start+1,start+2]);}return Owned("hull/"+Hash(hull.Save()),vertices.ToArray(),indices.ToArray());}
 }

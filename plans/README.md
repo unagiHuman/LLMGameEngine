@@ -5,7 +5,8 @@
 
 |資料|役割|
 |---|---|
-|[ConvexHull](physics-convex-hull-progress.md)|単体凸solidの決定論的Cook／体積慣性・接触／Query／限定CCD・PHYCVX29、一般ECS pending生成・source SDK9・可視Lab。[公開C#・限界](../spec/physics-convex-hull-v29.md)。Compound子／Controller／頂点編集UIは後続|
+|[Controller・Compound Hull](physics-hull-controller-progress.md)|Coupled26／Material27／Joint28のHull障害物・面支持・並進床・非回転Dynamic支持／push、flat Compound Hull子・限定面CCD、CPLSES30／PHYCVX30／PHYCGM30／PHYLAB30・source SDK9／可視Lab。[公開C#・限界](../spec/physics-hull-controller-v30.md)。対象63項目、一般回転Hull支持は後続|
+|[ConvexHull](physics-convex-hull-progress.md)|単体凸solidの決定論的Cook／体積慣性・接触／Query／限定CCD・PHYCVX29、一般ECS pending生成・source SDK9・可視Lab。[公開C#・限界](../spec/physics-convex-hull-v29.md)。Compound子／Controllerは上段v30、頂点編集UIは後続|
 |[物理Queryの制作API](physics-query-usability-progress.md)|World／所有Session／SDK9の最近傍・有無・全hit、簡単な形状、Trigger／Source寿命Filter、明示overflow付きbuffer、現在Entity対応。[公開C#・使用例](../spec/physics-query-usability-v1.md)。v7判定・保存を維持、対象CPU確認|
 |[Jointの種類](physics-joint-types-progress.md)|Joint28、Fixed／Distance／Slider／Spring／SixDof、軸別limit／soft drive・所有定義CAS・CCD／Controller、PHYJNT28／RIGSES28／CPLSES28／PHYCGM28／PHYLAB28／SDK9。[公開C#・命令](../spec/physics-joint-types-v28.md)。対象確認と出荷受入を区別|
 |[物理Material](physics-materials-progress.md)|Material27、Collider別静止／動摩擦・反発・combine、所有者付きnullable CAS、通常／CCD／Joint、PHYMTL27／RIGSES27／CPLSES27／PHYCGM27／PHYLAB27／SDK9。[公開C#・命令](../spec/physics-materials-v27.md)。対象CPU・生成SDK Consoleを確認、child／triangle別・異方性・出荷受入は後続|

@@ -121,7 +121,7 @@ public static partial class RigidShapeSweep
         {
             Distance Sample(long time, long remaining)
             {
-                try { return ConvexDistance(a.Place(la, time), b.Place(lb, time), Travel(speed, remaining)); }
+                try { return ConvexDistance(a.Place(la, time), b.Place(lb, time), Travel(speed, remaining), controllerRest && coupled); }
                 catch (RigidBodyException ex) { throw new RigidBodyException(ex.Code, $"body={first.State.Definition.Id}/{second.State.Definition.Id};child={la.Id}/{lb.Id};time={time};remaining={remaining};{ex.Message}"); }
             }
             long InitialDepth() => RigidShapeCollision.Between(first, second).Where(c =>
@@ -297,10 +297,10 @@ public static partial class RigidShapeSweep
     private static bool Earlier(ShapeSweepHit hit, ShapeSweepHit? prior) => prior is not { } p ||
         (hit.FractionRaw, hit.ChildA, hit.ChildB, hit.FeatureId).CompareTo((p.FractionRaw, p.ChildA, p.ChildB, p.FeatureId)) < 0;
 
-    private static Distance ConvexDistance(Placed a, Placed b, long remainingTravel)
+    private static Distance ConvexDistance(Placed a, Placed b, long remainingTravel, bool controllerHullCurve = false)
     {
         var direction = b.Position - a.Position; if (direction == default) direction = PhysicsVector3.UnitX;
-        var seed = FeatureDistance(a,b);
+        var seed = (controllerHullCurve ? ControllerHullCurveDistance(a,b) : null) ?? FeatureDistance(a,b);
         if(seed is { } feature)
         {
             if(feature.Inside||feature.Upper<=ContactBandRaw||feature.Upper-feature.Lower<=DistanceIntervalRaw||feature.Lower>remainingTravel)return feature;
@@ -337,6 +337,35 @@ public static partial class RigidShapeSweep
         // usable; this does not increase either iteration or distance budget.
         if (bestBand is { } near) return near;
         throw new RigidBodyException("SHAPE_SWEEP_DISTANCE_LIMIT", $"iterations={MaximumDistanceIterations};lower={last?.Lower};upper={last?.Upper};simplex={simplex.Count};kind={a.Leaf.Kind}/{b.Leaf.Kind};position={a.Position}/{b.Position};orientation={a.Orientation}/{b.Orientation}");
+    }
+    private static Distance? ControllerHullCurveDistance(Placed a,Placed b)
+    {
+        bool ac=a.Leaf.Kind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule;
+        bool bc=b.Leaf.Kind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule;
+        if(!(ac&&b.Leaf.Kind==RigidGeometryKind.ConvexHull||bc&&a.Leaf.Kind==RigidGeometryKind.ConvexHull))return null;
+        var curve=QueryPrimitive(ac?a:b);var poly=RigidConvexGeometry.Of(QueryPrimitive(ac?b:a));
+        var (start,end)=RigidQueryGeometry.Segment(curve);
+        var pair=RigidConvexGeometry.SegmentBoundary(poly,start,end);
+        var delta=pair.B-pair.A;var towardHull=RigidQueryGeometry.Unit(delta);
+        if(towardHull==default)
+        {
+            var fallback=(ac?b.Position-a.Position:a.Position-b.Position);
+            towardHull=Unit(fallback==default?PhysicsVector3.UnitX:fallback);
+        }
+        long radius=curve.Dimensions.XRaw;
+        var witnessCurve=pair.A.Rounded+towardHull*Fix64.FromRaw(radius);var witnessHull=pair.B.Rounded;
+        var normal=ac?towardHull:-towardHull;
+        var witnessA=ac?witnessCurve:witnessHull;var witnessB=ac?witnessHull:witnessCurve;
+        bool inside=RigidConvexGeometry.SegmentIntersects(poly,start,end)
+            ||pair.Square.CompareTo(RigidQueryGeometry.Fraction.Of(radius)*RigidQueryGeometry.Fraction.Of(radius))<=0;
+        // Enumerated exact-affine face/edge/vertex minima give finite witness
+        // points. The unchanged RNE guard covers their coordinate and radial
+        // rounding. A separately evaluated support plane certifies the lower
+        // bound; a closest-point result never certifies resting contact.
+        long upper=inside?DistanceGuardRaw:checked(RigidShapeGeometry.LengthCeiling(witnessB-witnessA)+DistanceGuardRaw);
+        Int128 projection=ExactDot(Minkowski(a,b,normal).Difference,normal);
+        long lower=inside?0:projection<0?Math.Max(0,checked((long)(-projection/RigidShapeGeometry.LengthCeiling(normal))-DistanceGuardRaw)):0;
+        return new(lower,upper,witnessA,witnessB,normal,Feature(a.Leaf.Kind,b.Leaf.Kind,0,0),inside);
     }
     private static Distance? FeatureDistance(Placed a,Placed b)
     {

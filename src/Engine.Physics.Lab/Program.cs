@@ -31,7 +31,7 @@ internal static partial class Program
     {bool rejected=false;try{action();}catch(Exception e)when(e is InvalidDataException or RigidBodyException or OverflowException){rejected=true;}Check(name,rejected,"Malformed input rejected before Session exchange.");}
     public static int Main(string[] args)
     {
-        string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false,historyOnly=false,historyOptions=false,sceneEditing=false,sceneOptions=false;
+        string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool hullControllerOnly=false,hullControllerGpu=false;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false,historyOnly=false,historyOptions=false,sceneEditing=false,sceneOptions=false;
         DevelopmentLogLevel logLevel=DevelopmentLogLevel.Test;
         PhysicsControllerProfile controllerProfile=PhysicsControllerProfile.Dynamic16;
         ControllerReplayHistory history=ControllerReplayHistory.Recent1Second;
@@ -42,6 +42,8 @@ internal static partial class Program
             {
                 case "--verify":verify=true;break;case "--gpu":gpu=true;break;case "--show":show=true;gpu=true;break;
                 case "--gpu-smoke":smokeOnly=true;gpu=true;break;
+                case "--hull-controller-only":hullControllerOnly=true;verify=true;scenario=LabScenario.ControllerProduction;controllerProfile=PhysicsControllerProfile.Coupled26;sceneEditing=true;break;
+                case "--hull-controller-gpu-smoke":hullControllerGpu=true;gpu=true;smokeOnly=true;scenario=LabScenario.ControllerProduction;controllerProfile=PhysicsControllerProfile.Coupled26;sceneEditing=true;break;
                 case "--convex-only":verify=true;scenario=LabScenario.ConvexHull;break;
                 case "--mutable-only":verify=true;mutableOnly=true;scenario=LabScenario.MutableBodies;break;
                 case "--mutable-gpu-smoke":smokeOnly=true;gpu=true;mutableGpu=true;scenario=LabScenario.MutableBodies;break;
@@ -69,6 +71,7 @@ internal static partial class Program
             int resumes=(resumeEntity is null?0:1)+(resumeMutable is null?0:1)+(resumeController is null?0:1)+(resumeProduction is null?0:1);
             if(args.Contains("--convex-only",StringComparer.Ordinal)&&(scenario!=LabScenario.ConvexHull||gpu||show||resumes!=0
                 ||mutableOnly||authoringOnly||controllerOnly||productionOnly||loggingOnly||historyOnly))throw new ArgumentException("--convex-only requires the ConvexHull CPU scenario without other modes.");
+            if((hullControllerOnly||hullControllerGpu)&&(hullControllerOnly&&hullControllerGpu||show||resumes!=0||controllerProfile!=PhysicsControllerProfile.Coupled26))throw new ArgumentException("Use one targeted Hull Controller mode with Coupled26.");
             if(scenario==LabScenario.ControllerProduction){productionOnly|=verify&&!loggingOnly&&!historyOnly;productionGpu|=gpu&&!show;}
             if(output is null||resumes>1||resumes>0&&(verify||show||gpu)||resumes==0&&!verify&&!show&&!smokeOnly||smokeOnly&&(verify||show)||(mutableOnly?1:0)+(authoringOnly?1:0)+(controllerOnly?1:0)+(productionOnly?1:0)>1||(mutableGpu?1:0)+(authoringGpu?1:0)+(controllerGpu?1:0)+(productionGpu?1:0)>1)throw new ArgumentException("Use one verification/show/resume mode and a new --output directory.");
             if(controllerOptions&&(scenario!=LabScenario.ControllerProduction||resumes!=0))throw new ArgumentException("Controller options require the ControllerProduction scenario; resume restores its saved profile and mode.");
@@ -96,6 +99,7 @@ internal static partial class Program
             if(loggingOnly)VerifyProductionLogging(output!);
             else if(historyOnly)VerifyProductionHistory(build,output!,controllerProfile,stabilized);
             else if(resumeProduction is not null)ResumeProductionControllerLab(resumeProduction,output!);
+            else if(hullControllerOnly)VerifyHullControllerLab(build);
             else if(productionOnly)VerifyProductionControllerLab(build,output!,controllerProfile,stabilized,history,sceneEditing);
             else if(resumeController is not null)ResumeControllerLab(resumeController,output!);
             else if(controllerOnly)VerifyControllerLab(build,output!);
@@ -116,7 +120,7 @@ internal static partial class Program
                 if(show){window.Run();if(logging is not null)logging.SaveLatest(lab.Save());window.Dispose();observation=window.Observation();gpuStatus="closed";}
                 else
                 {
-                    observation=scenario==LabScenario.ConvexHull?window.SmokeConvexHull():productionGpu?window.SmokeProductionController():controllerGpu?window.SmokeController():authoringGpu?window.SmokeAuthoring():mutableGpu?window.SmokeMutable():window.Smoke();Check("gpu-visible-window",observation.WasVisible&&observation.WindowHandle!=0,"Actual Win32 HWND reported visible.");
+                    observation=hullControllerGpu?window.SmokeHullController():scenario==LabScenario.ConvexHull?window.SmokeConvexHull():productionGpu?window.SmokeProductionController():controllerGpu?window.SmokeController():authoringGpu?window.SmokeAuthoring():mutableGpu?window.SmokeMutable():window.Smoke();Check("gpu-visible-window",observation.WasVisible&&observation.WindowHandle!=0,"Actual Win32 HWND reported visible.");
                     int minimumFrames=productionGpu||scenario==LabScenario.ConvexHull?8:100;
                     Check("gpu-multiple-ticks-controls",observation.Events.Count(e=>e.Applied&&e.Action=="step")>=minimumFrames&&observation.Frames>=minimumFrames&&observation.PaintCalls>0,"Scripted WM_COMMAND uses actual controls, including pending Save/Load and raw Replay.");
                     Check("gpu-image-evidence",observation.GpuRgbaSha256.Length==64&&observation.ScreenshotSha256.Length==64&&File.Exists(Path.Combine(output!,"gpu-final.png")),"Actual Vulkan Color and native window capture saved as PNG.");

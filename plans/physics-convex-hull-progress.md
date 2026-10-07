@@ -1,5 +1,7 @@
 # ConvexHull の進捗
 
+2026-10-08の続きは[Controller・Compound Hullの進捗](physics-hull-controller-progress.md)。Compound子／Coupled Controller・制作接続をv30へ追加し、対象63項目を確認した。以下の未対応記述は単体Hull29の時点の記録として読む。
+
 2026-10-07開始、2026-10-08確認。「形状の種類」に対する範囲回答「ConvexHullを優先する」へ対応。ブランチ`codex/physics-controller-next`。長期計画9.3の任意凸形状追加工程、週33〜35・43〜44を参照し、既存[Query](physics-query-usability-progress.md)の公開入口を使う。
 
 ## 今回の範囲

@@ -17,7 +17,7 @@ public sealed partial class PhysicsControllerGame
         if(Scene().Get(handle).Id!=entity)throw new DevelopmentException("CONTROLLER_GAME_OWNER");return handle;
     }
     public RigidPrimitiveDefinition BodyDefinition(EntityId entity)
-    {var body=Scene().Physics.Bodies.Single(b=>b.State.Definition.Id==Scene().GetColliderId(entity));return new(body.Geometry?.ShapeKind??(RigidGeometryKind)body.State.Definition.Shape,body.State.Definition.Dimensions,body.State.Definition.MassRaw);}
+    {var body=Scene().Physics.Bodies.Single(b=>b.State.Definition.Id==Scene().GetColliderId(entity));if(body.Geometry?.ContainsConvexHull==true)throw new DevelopmentException("CONTROLLER_GAME_HULL_PRIMITIVE_EDIT_UNSUPPORTED");return new(body.Geometry?.ShapeKind??(RigidGeometryKind)body.State.Definition.Shape,body.State.Definition.Dimensions,body.State.Definition.MassRaw);}
     public PhysicsMaterial? MaterialOf(EntityId entity)
     {if(!SupportsMaterials)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_REQUIRED");return Scene().Physics.MaterialFor(Scene().GetColliderId(entity));}
     public DevelopmentCommand MaterialEditCommand(EntityId entity,PhysicsMaterial? replacement)=>MaterialEditCommand(entity,Handle(entity),MaterialOf(entity),replacement);
@@ -41,6 +41,8 @@ public sealed partial class PhysicsControllerGame
         =>new("body-spawn",[entity.ToString(),Text(collider),definition.Kind.ToString(),Text(definition.Dimensions.XRaw),Text(definition.Dimensions.YRaw),Text(definition.Dimensions.ZRaw),Text(definition.MassRaw),Text(position.XRaw),Text(position.YRaw),Text(position.ZRaw),kinematic?"kinematic":isStatic?"static":"dynamic"]);
     public static DevelopmentCommand BodyPresetCommand(EntityId entity,uint collider,RigidGeometryKind kind,PhysicsVector3 position)
     {
+        if(kind is RigidGeometryKind.ConvexHull or RigidGeometryKind.Compound)
+            return CreateBodyCommand(entity,RigidShapeMassProperties.CreateBody(collider,ControllerScene.S,HullPresetGeometry(kind==RigidGeometryKind.Compound),position));
         long s=ControllerScene.S;var dims=kind switch{RigidGeometryKind.Sphere=>new PhysicsVector3(s/8,0,0),RigidGeometryKind.Box=>new(s/8,s/8,s/8),RigidGeometryKind.Capsule=>new(s/8,s/4,0),_=>throw new DevelopmentException("CONTROLLER_GAME_SHAPE")};
         return CreateBodyCommand(entity,collider,new(kind,dims,s),position);
     }
@@ -104,7 +106,9 @@ public sealed partial class PhysicsControllerGame
         var a=command.Arguments;
         if(command.Action=="body-spawn"&&a.Length==6)
         {
-            var body=BodyPresetCommand(EntityId.Parse(a[0]),UInt(a[1]),Kind(a[2]),Vector(a,3));
+            var kind=a[2] switch{"ConvexHull"=>RigidGeometryKind.ConvexHull,"Compound"=>RigidGeometryKind.Compound,_=>Kind(a[2])};
+            if((kind is RigidGeometryKind.ConvexHull or RigidGeometryKind.Compound)&&!SupportsHullBodies)throw new DevelopmentException("CONTROLLER_GAME_HULL_PROFILE_REQUIRED");
+            var body=BodyPresetCommand(EntityId.Parse(a[0]),UInt(a[1]),kind,Vector(a,3));
             if(locomotionOwner is not null)body.Arguments[10]="static"; return body;
         }
         if(command.Action=="joint-edit-preset")
@@ -154,6 +158,9 @@ public sealed partial class PhysicsControllerGame
         var scene=Scene();var a=command.Arguments;
         switch(command.Action)
         {
+            case "hull-body-spawn":
+                Count(a,2);if(!SupportsHullBodies)throw new DevelopmentException("CONTROLLER_GAME_HULL_PROFILE_REQUIRED");
+                var hullBody=ParseHullBody(a[1]);scene.QueueCreateBody(new(EntityId.Parse(a[0]),"Hull/"+hullBody.State.Definition.Id,[]),new(hullBody,Continuous:!hullBody.IsStatic&&!hullBody.IsKinematic));break;
             case "body-spawn":
                 Count(a,11);if(a[10] is not("static" or "dynamic" or "kinematic"))throw new DevelopmentException("CONTROLLER_GAME_BODY_MODE");
                 uint id=UInt(a[1]);var body=a[10]=="kinematic"?RigidShapeMassProperties.CreateKinematicBody(id,Raw(a[6]),new(Kind(a[2]),Vector(a,3)),Vector(a,7))

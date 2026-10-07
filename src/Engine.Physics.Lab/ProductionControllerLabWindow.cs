@@ -19,6 +19,7 @@ internal sealed unsafe partial class LabWindow
         string[] locomotion=["Jump","Floor +X","Floor -X","Floor Up","Floor Stop","Floor Yaw +","Floor Yaw -"];for(int i=0;i<locomotion.Length;i++)controls[161+i]=Child("BUTTON",locomotion[i],552+(i%4)*116,788+(i/4)*36,110,32,161+i);
         string[] routes=["Floor Shuttle","Floor Loop","Floor Spin Loop"];for(int i=0;i<routes.Length;i++)controls[168+i]=Child("BUTTON",routes[i],552+i*116,864,110,32,168+i);
         string[] coupled=["Actor Next","Floor Pitch +","Floor Pitch -","Floor Roll +","Floor Roll -","Dynamic Kick +","Dynamic Kick -"];for(int i=0;i<coupled.Length;i++)controls[171+i]=Child("BUTTON",coupled[i],552+(i%4)*116,864+(i/4)*36,110,32,171+i);
+        controls[186]=Child("BUTTON","Hull + Pair",900,900,110,32,186);
         string[] materials=["Material Ice","Material Grip","Material Bounce","Inherit World"];for(int i=0;i<materials.Length;i++)controls[178+i]=Child("BUTTON",materials[i],552+i*116,936,110,32,178+i);
         controls[182]=NativeLab.Create(0,"COMBOBOX","",0x50210003,552,976,140,230,window,182,instance,0);if(controls[182]==0)throw new InvalidOperationException("LAB_JOINT_KIND_CONTROL");children.Add(controls[182]);
         foreach(var kind in ProductionControllerJointTypesAuthoring.Kinds){nint text=System.Runtime.InteropServices.Marshal.StringToHGlobalUni(kind.ToString());try{NativeLab.Send(controls[182],0x143,0,text);}finally{System.Runtime.InteropServices.Marshal.FreeHGlobal(text);}}
@@ -53,6 +54,7 @@ internal sealed unsafe partial class LabWindow
             if(available){var selectedGame=session.ProductionControllerOwner.Game;available=i==171||i>=176&&ProductionControllerCoupledAuthoring.DynamicSupport(selectedGame) is not null||i is >=172 and <=175&&ProductionControllerLocomotionAuthoring.CanYaw(selectedGame);}
             NativeLab.Show(controls[i],ProductionCoupled?5:0);NativeLab.Enable(controls[i],available?1:0);
         }
+        NativeLab.Show(controls[186],ProductionCoupled?5:0);NativeLab.Enable(controls[186],ProductionCoupled&&session.ProductionControllerOwner.Game.StructuralPendingCount==0&&session.World.Bodies.Length<=62?1:0);
         for(int i=178;i<=181;i++){bool available=ProductionMaterials&&ProductionControllerMaterialAuthoring.Target(session.ProductionControllerOwner) is not null;NativeLab.Show(controls[i],ProductionMaterials?5:0);NativeLab.Enable(controls[i],available?1:0);}
         for(int i=182;i<=185;i++){bool available=ProductionJointTypes;if(available){var owner=session.ProductionControllerOwner;available=i<=183||owner.Game.StructuralPendingCount==0&&(i==184?owner.World.Joints.Length<64&&ProductionControllerJointTypesAuthoring.Endpoints(owner.Game) is not null:owner.SelectedJoint is not null);}NativeLab.Show(controls[i],ProductionJointTypes?5:0);NativeLab.Enable(controls[i],available?1:0);}
         if(!ProductionSceneEditing){for(int i=146;i<=160;i++)NativeLab.Show(controls[i],0);return;}
@@ -63,6 +65,7 @@ internal sealed unsafe partial class LabWindow
             bool available=ready;
             if(i is >=146 and <=148)available&=world.Bodies.Length<64;
             if(i is >=149 and <=152)available&=body;
+            if(i is >=150 and <=152&&ProductionControllerSceneAuthoring.Body(game) is {} selected)available&=!game.BodyGeometry(selected.Entity).ContainsConvexHull;
             if(i==153)available&=world.Planes.Length<16;
             if(i is 154 or 155)available&=!game.Stabilized&&world.Meshes.Length<16;
             if(i==156)available&=terrain;
@@ -97,6 +100,7 @@ internal sealed unsafe partial class LabWindow
             case >=161 and <=167:ProductionControllerLocomotionAuthoring.Queue(owner,id);break;
             case >=168 and <=170:ProductionControllerRouteAuthoring.Queue(owner,id);break;
             case >=178 and <=181:ProductionControllerMaterialAuthoring.Queue(owner,id);break;
+            case 186:HullControllerLabAuthoring.Spawn(owner);break;
             case 183:owner.SelectNextJoint();break;
             case 184:ProductionControllerJointTypesAuthoring.Create(owner,productionJointKind);break;
             case 185:ProductionControllerJointTypesAuthoring.Apply(owner,productionJointKind);break;

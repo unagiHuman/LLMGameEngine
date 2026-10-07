@@ -43,7 +43,7 @@ public static partial class RigidShapeSweep
             if (RigidQueryGeometry.Intersects(QueryPrimitive(a.Place(x, 0)), QueryPrimitive(b.Place(y, 0))))
             { hits.Add(QueryInitial(a, target.State.Definition.Id, x, y.Id, Feature(x.Kind, y.Kind, 0, 0))); continue; }
             if (source.State.Velocity == default) continue;
-            Distance Sample(long time, long remaining) => ConvexDistance(QueryPlace(a, x, time), b.Place(y, 0), Travel(speed, remaining));
+            Distance Sample(long time, long remaining) => ConvexDistance(QueryPlace(a, x, time), b.Place(y, 0), Travel(speed, remaining), separatedPath);
             if (separatedPath && QuerySeparatedPath(Sample(0, duration), source.State.Velocity, duration)) continue;
             // This initial-depth delegate never calls contact manifold code.
             // Exact overlap has already been returned at time zero above.

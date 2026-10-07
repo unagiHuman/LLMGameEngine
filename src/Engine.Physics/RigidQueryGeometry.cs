@@ -66,7 +66,7 @@ internal static class RigidQueryGeometry
         {
             var q = state.Orientation * c.LocalOrientation;
             if (!q.TryNormalize(out q)) throw new RigidBodyException("QUERY_ORIENTATION");
-            return new Primitive(c.Id, c.Geometry.ShapeKind, c.Geometry.Dimensions, state.Position + state.Orientation.Rotate(c.LocalPosition), q.Canonicalize());
+            return new Primitive(c.Id, c.Geometry.ShapeKind, c.Geometry.Dimensions, state.Position + state.Orientation.Rotate(c.LocalPosition), q.Canonicalize(),c.Geometry.Hull);
         }).ToArray();
     }
     internal static (Point A, Point B) Segment(Primitive p)

@@ -130,7 +130,7 @@ public static class RigidShapeCollision
         foreach (var childA in Leaves(a).Where(c => c.Child == hit.ChildA))
         {
             if(plane is {} hullPlane && childA.Hull is not null)
-                contacts.AddRange(RigidConvexCollision.Plane(childA.Body,new(childA.Child,childA.Kind,childA.Dimensions,childA.Position,childA.Orientation,childA.Hull),hullPlane,band));
+                contacts.AddRange(RigidConvexCollision.Plane(childA.Body,new(childA.Child,childA.Kind,childA.Dimensions,childA.Position,childA.Orientation,childA.Hull),hullPlane,band).Select(c=>c with{ChildA=childA.Child}));
             else if (plane is { } p && childA.Kind == RigidGeometryKind.Box)
                 contacts.AddRange(RigidCollision.AgainstPlaneUnchecked(childA.Legacy, p, band).Select(c => c with { ChildA = childA.Child }));
             else if (b is { } other)

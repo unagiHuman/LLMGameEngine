@@ -24,6 +24,7 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
     public const string ContractId="coupled-controller-roster-fullhandle-rigidsingle-ecs-single-dynamicsupport-vectoromega-atomic-v26";
     public const string JointTypesContractId="coupled-controller-jointtypes-cas-fullhandle-fullsave-v28";
     public const string MaterialContractId="coupled-controller-material-fullhandle-cas-fullsave-v27";
+    public const string ConvexHullContractId="coupled-controller-convex-sticky-successful-owned-create-fullgeometry-support-witness-fullsave-v30";
     public const int MaximumControllers=64, MaximumMotionDurationTicks=65536;
     private const long S=Fix64.Scale;
     private MutableRigidSession _session;
@@ -34,6 +35,9 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
     private readonly byte[] _lineage;
     private byte[] _acceptedSnapshot=null!;
     private bool _busy;
+    private bool _convexHullEnabled;
+    public bool ConvexHullEnabled=>_convexHullEnabled;
+    public string ConvexHullExecutionContractId=>_convexHullEnabled?ConvexHullContractId+"|"+CoupledCapsuleControllers.ConvexHullContractId+"|"+RigidDynamicsWorld.CompoundHullContractId:string.Empty;
     public long Tick=>_session.Tick;
     public int PendingCount=>_session.PendingCount;
     public int PendingInputCount=>_controllers.Count(c=>c.PendingInput is not null);
@@ -62,6 +66,7 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
         ArgumentNullException.ThrowIfNull(world);ArgumentNullException.ThrowIfNull(controllers);
         if(world.PendingKinematicTargets.Length!=0)throw new EcsException("CPLCTL_INITIAL_TARGETS_USE_SESSION_API");
         _session=new(world,bindings,extraSchemas,seed,systems,editableController:true);
+        _convexHullEnabled=world.ConvexHullProfileEnabled;
         var definitions=controllers.Take(65).OrderBy(c=>c.Entity).ToArray();
         if(definitions.Length is <1 or >64)throw new EcsException("CPLCTL_ROSTER_COUNT");
         var settings=definitions.Select(c=>c.Settings).ToArray();CoupledCapsuleControllers.ValidateProfile(_session.Physics,settings);
@@ -70,17 +75,18 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
         _lineage=InitialLineage();Validate();_acceptedSnapshot=EncodeSnapshot();
     }
     private CoupledControllerSession(MutableRigidSession session,CoupledControllerActorState[] controllers,
-        CoupledPlatformMotion[] motions,MutableControllerKinematicTarget[] targets,CoupledBodyImpulse[] impulses,byte[] lineage)
-    {_session=session;_controllers=controllers.ToArray();_motions=motions.ToArray();_targets=targets.ToArray();_impulses=impulses.ToArray();_lineage=lineage.ToArray();Validate();_acceptedSnapshot=EncodeSnapshot();}
+        CoupledPlatformMotion[] motions,MutableControllerKinematicTarget[] targets,CoupledBodyImpulse[] impulses,byte[] lineage,bool convexHullEnabled=false)
+    {_session=session;_controllers=controllers.ToArray();_motions=motions.ToArray();_targets=targets.ToArray();_impulses=impulses.ToArray();_lineage=lineage.ToArray();_convexHullEnabled=convexHullEnabled;Validate();_acceptedSnapshot=EncodeSnapshot();}
     private CoupledControllerSession(CoupledControllerSession accepted)
-    {_session=MutableRigidSession.Load(accepted._session.Save());_controllers=accepted._controllers.ToArray();_motions=accepted._motions.ToArray();_targets=accepted._targets.ToArray();_impulses=accepted._impulses.ToArray();_lineage=accepted._lineage;_acceptedSnapshot=accepted._acceptedSnapshot;}
+    {_session=MutableRigidSession.Load(accepted._session.Save());_controllers=accepted._controllers.ToArray();_motions=accepted._motions.ToArray();_targets=accepted._targets.ToArray();_impulses=accepted._impulses.ToArray();_lineage=accepted._lineage;_acceptedSnapshot=accepted._acceptedSnapshot;_convexHullEnabled=accepted._convexHullEnabled;}
     private void Outside(){if(_busy)throw new EcsException("CPLCTL_REENTRANT");}
     private void Commit(CoupledControllerSession candidate)
-    {_session=candidate._session;_controllers=candidate._controllers;_motions=candidate._motions;_targets=candidate._targets;_impulses=candidate._impulses;_acceptedSnapshot=candidate._acceptedSnapshot;}
+    {_session=candidate._session;_controllers=candidate._controllers;_motions=candidate._motions;_targets=candidate._targets;_impulses=candidate._impulses;_acceptedSnapshot=candidate._acceptedSnapshot;_convexHullEnabled=candidate._convexHullEnabled;}
     private void Edit(Action<CoupledControllerSession> edit)
-    {Outside();_busy=true;try{var c=new CoupledControllerSession(this);edit(c);c.Validate();c._acceptedSnapshot=c.EncodeSnapshot();Commit(c);}finally{_busy=false;}}
+    {Outside();_busy=true;try{var c=new CoupledControllerSession(this);edit(c);c._convexHullEnabled|=c._session.CoupledConvexHullProfileEnabled;c.Validate();c._acceptedSnapshot=c.EncodeSnapshot();Commit(c);}finally{_busy=false;}}
     private void Validate()
     {
+        if(!_convexHullEnabled&&_session.CoupledConvexHullProfileEnabled)throw new EcsException("CPLCTL_CONVEX_HULL_PROFILE");
         if(_lineage.Length!=32||_controllers.Length is <1 or >64
             ||!_controllers.Select(c=>c.Entity).SequenceEqual(_controllers.Select(c=>c.Entity).Order())
             ||_controllers.Select(c=>c.Entity).Distinct().Count()!=_controllers.Length
@@ -162,6 +168,7 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
     {
         if(m.StartTick<0||m.StartTick>Tick||m.DurationTicks is <1 or >MaximumMotionDurationTicks||m.StartTick>long.MaxValue-m.DurationTicks||Tick>EndTick(m)||!terminal&&Tick==EndTick(m))throw new EcsException("CPLCTL_MOTION_TIME");
         var b=PlatformBody(m.Entity,m.Handle);
+        if(m.AngularVelocity!=default&&b.Geometry?.ContainsConvexHull==true)throw new EcsException("CPLCTL_HULL_ANGULAR_PLATFORM_UNSUPPORTED");
         if(b.State.Definition.Id!=m.ColliderId||b.State.Position!=Sample(m,Tick)||b.State.Orientation!=m.Orientation)throw new EcsException("CPLCTL_MOTION_STATE");
         void Axis(long a,long z){var d=Int128.Abs((Int128)z-a);if(Int128.Abs((Int128)a)>1024*S||Int128.Abs((Int128)z)>1024*S||(d+m.DurationTicks-1)/m.DurationTicks>S/8)throw new EcsException("CPLCTL_MOTION_DISTANCE");}
         Axis(m.StartPosition.XRaw,m.TargetPosition.XRaw);Axis(m.StartPosition.YRaw,m.TargetPosition.YRaw);Axis(m.StartPosition.ZRaw,m.TargetPosition.ZRaw);
@@ -181,12 +188,18 @@ public sealed partial class CoupledControllerSession : IControllerSceneAuthoring
         Outside();if(id==0)return null;var binding=_session.PhysicsBindings.Single(b=>b.ColliderId==id);var world=_session.Physics;
         var body=world.Bodies.Where(b=>b.State.Definition.Id==id).ToArray();var kind=body.Length!=0?PhysicsEntityColliderKind.Body:world.Planes.Any(p=>p.Id==id)?PhysicsEntityColliderKind.Plane:PhysicsEntityColliderKind.Mesh;
         using var stream=new MemoryStream();using var writer=new BinaryWriter(stream,Utf8,true);writer.Write("coupled-support-definition-v26"u8);writer.Write(id);writer.Write((uint)kind);
-        if(body.Length!=0){var b=body[0];writer.Write((uint)b.State.Definition.Shape);writer.Write(b.State.Definition.MassRaw);WriteVector(writer,b.State.Definition.Dimensions);writer.Write(b.IsStatic);writer.Write(b.IsKinematic);if(b.IsStatic&&!b.IsKinematic){WriteVector(writer,b.State.Position);WriteQuaternion(writer,b.State.Orientation);}}
+        if(body.Length!=0){var b=body[0];writer.Write((uint)b.State.Definition.Shape);writer.Write(b.State.Definition.MassRaw);WriteVector(writer,b.State.Definition.Dimensions);writer.Write(b.IsStatic);writer.Write(b.IsKinematic);if(b.IsStatic&&!b.IsKinematic){WriteVector(writer,b.State.Position);WriteQuaternion(writer,b.State.Orientation);}if(b.Geometry?.ContainsConvexHull==true){writer.Write("convex-support-complete-geometry-v30"u8);WriteSupportGeometry(writer,b.Geometry);}}
         else if(kind==PhysicsEntityColliderKind.Plane){var p=world.Planes.Single(p=>p.Id==id);WriteVector(writer,p.Normal);writer.Write(p.OffsetRaw);}
         else{var m=world.Meshes.Single(m=>m.Id==id);WriteVector(writer,m.Position);writer.Write(Convert.FromHexString(m.Mesh.AssetHash));}
         var f=world.CollisionConfiguration?.Filters.SingleOrDefault(f=>f.Id==id)??default;if(f.Id==0)f=new ColliderCollisionFilter(id,1,uint.MaxValue);writer.Write(f.Layer);writer.Write(f.Mask);writer.Write(f.IsTrigger);
         var disabled=(world.CollisionConfiguration?.DisabledPairs??[]).Where(p=>p.ColliderA==id||p.ColliderB==id).ToArray();writer.Write(disabled.Length);foreach(var p in disabled){writer.Write(p.ColliderA);writer.Write(p.ColliderB);}writer.Flush();
         return new(binding.EntityId,_session.Get(binding.EntityId).Handle,id,kind,Convert.ToHexStringLower(SHA256.HashData(stream.ToArray())));
+    }
+    private static void WriteSupportGeometry(BinaryWriter writer,RigidGeometry geometry)
+    {
+        writer.Write((uint)geometry.ShapeKind);WriteVector(writer,geometry.Dimensions);
+        var vertices=geometry.Hull?.Vertices??[];writer.Write(vertices.Length);foreach(var vertex in vertices)WriteVector(writer,vertex);
+        var children=geometry.Children;writer.Write(children.Length);foreach(var child in children){writer.Write(child.Id);WriteSupportGeometry(writer,child.Geometry);WriteVector(writer,child.LocalPosition);WriteQuaternion(writer,child.LocalOrientation);writer.Write(child.WeightRaw);}
     }
     public bool TryGetHandle(EntityId entity,out EcsEntityHandle handle){Outside();return _session.TryGetHandle(entity,out handle);}
     public EcsEntityState Get(EntityId entity){Outside();return _session.Get(entity);}

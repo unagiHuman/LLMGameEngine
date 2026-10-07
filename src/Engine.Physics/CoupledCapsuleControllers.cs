@@ -14,6 +14,9 @@ public static class CoupledCapsuleControllers
 {
     public const string ContractId = "physics-coupled-controller26-batch64-upright-infinite-response-general-rate4-box-plane-splitproof-startvelocitycarry-postsupport-oneworld-v1|"
         + RigidDynamicsWorld.CoupledControllerCcdContractId;
+    public const string ConvexHullContractId = ContractId+"|controller-convex30-owned-solid-flat-hull-static-obstacle-face-support-prescribedtranslation-dynamic-nonrotating-support-explicitangularreject-finiteboundary-seed-guard1024-v2|"+RigidDynamicsWorld.ConvexHullQueryContractId+"|"+RigidDynamicsWorld.ConvexHullSweepContractId;
+    /// <summary>Actor geometry remains upright Capsule. Convex geometry is admitted only as terrain or finite-mass response bodies.</summary>
+    public static bool SupportsTerrainGeometry(RigidGeometry? geometry)=>geometry is not null&&(geometry.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule||geometry.ContainsConvexHull);
     public const int MaximumControllers = 64;
     public const long MaximumAngularSpeedRaw = 4 * Fix64.Scale;
     private const long S = Fix64.Scale, TickDuration = S / 64;
@@ -28,7 +31,7 @@ public static class CoupledCapsuleControllers
     {
         ArgumentNullException.ThrowIfNull(world); var rows = Settings(settings);
         if (world.StabilizationV19Enabled) throw new RigidBodyException("COUPLED_STABILIZATION_UNSUPPORTED");
-        foreach (var row in rows) IntegratedCapsuleController.ValidateProfile(world, row);
+        foreach (var row in rows) IntegratedCapsuleController.ValidateProfile(world, row,world.ConvexHullProfileEnabled);
         var actors = rows.Select(r => Body(world, r.BodyId)).ToArray();
         for (int i = 0; i < actors.Length; i++) for (int j = i + 1; j < actors.Length; j++)
             if (world.QueryAllows(actors[j].State.Definition.Id, Filter(world, actors[i].State.Definition.Id))
@@ -44,8 +47,10 @@ public static class CoupledCapsuleControllers
         foreach (var rate in result)
         {
             var found = world.Bodies.Where(b => b.State.Definition.Id == rate.BodyId).ToArray();
+            if(found.Length==1&&found[0].Geometry?.ContainsConvexHull==true&&rate.AngularVelocity!=default)
+                throw new RigidBodyException("COUPLED_HULL_ANGULAR_RATE_UNSUPPORTED",$"collider={rate.BodyId}");
             if (rate.BodyId == 0 || ids.Contains(rate.BodyId) || found.Length != 1 || !found[0].IsKinematic
-                || found[0].Geometry?.ShapeKind != RigidGeometryKind.Box
+                || !(found[0].Geometry?.ShapeKind == RigidGeometryKind.Box||rate.AngularVelocity==default&&found[0].Geometry?.ContainsConvexHull==true)
                 || RigidShapeGeometry.LengthCeiling(rate.AngularVelocity) > MaximumAngularSpeedRaw)
                 throw new RigidBodyException("COUPLED_ANGULAR_RATE");
             if (world.CollisionConfiguration?.For(rate.BodyId).IsTrigger == true) throw new RigidBodyException("COUPLED_ANGULAR_TRIGGER");
@@ -104,6 +109,8 @@ public static class CoupledCapsuleControllers
                 {
                     var body = support[0]; var next = future.Single(b => b.State.Definition.Id == body.State.Definition.Id);
                     var omega = body.IsKinematic ? angular.FirstOrDefault(r => r.BodyId == body.State.Definition.Id).AngularVelocity : RigidContactSolver.AngularVelocity(body);
+                    if(body.Geometry?.ContainsConvexHull==true&&omega!=default)
+                        throw new RigidBodyException("COUPLED_HULL_ROTATING_SUPPORT_UNSUPPORTED",$"actor={row.Settings.BodyId};collider={body.State.Definition.Id}");
                     var translation = body.IsKinematic && terrainTargets.TryGetValue(body.State.Definition.Id, out var target)
                         ? target.Position - body.State.Position : body.IsStatic ? default : body.State.Velocity * Fix64.FromRaw(TickDuration);
                     carry = translation + PhysicsVector3.Cross(omega, initial.State.Position - body.State.Position) * Fix64.FromRaw(TickDuration);

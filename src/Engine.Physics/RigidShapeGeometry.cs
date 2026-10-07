@@ -16,6 +16,8 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
     public RigidGeometryKind ShapeKind { get; }
     public PhysicsVector3 Dimensions { get; }
     public RigidConvexHull? Hull { get; }
+    /// <summary>True for a single hull or a flat compound with at least one hull child.</summary>
+    public bool ContainsConvexHull => Hull is not null || _children.Any(c=>c.Geometry.Hull is not null);
     public RigidShapeChild[] Children => (RigidShapeChild[])_children.Clone();
     internal ReadOnlySpan<RigidShapeChild> ChildSpan => _children;
     public PhysicsMatrix3 UnitInertia { get; }
@@ -42,7 +44,7 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
             for (int i = 0; i < _children.Length; i++)
             {
                 var child = _children[i];
-                if (child.Id <= previous || child.Geometry is null || child.Geometry.ShapeKind is RigidGeometryKind.Compound or RigidGeometryKind.ConvexHull)
+                if (child.Id <= previous || child.Geometry is null || child.Geometry.ShapeKind == RigidGeometryKind.Compound)
                     throw new RigidBodyException("SHAPE_CHILD_ID_KIND");
                 previous = child.Id;
                 if (child.WeightRaw < S / 8 || child.WeightRaw > 8 * S) throw new RigidBodyException("SHAPE_WEIGHT");

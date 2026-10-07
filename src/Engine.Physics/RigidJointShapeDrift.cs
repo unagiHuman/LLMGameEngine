@@ -190,9 +190,15 @@ public sealed partial class RigidDynamicsWorld
             if(!RigidShapeJointProjection.TryCreate(local,joints.Select(j=>_joints[j]).ToArray(),out var metric,velocityMetric:true))
                 throw new RigidBodyException("JOINT_CCD_METRIC");
             var allContacts=contacts;var allTargets=target;
+            // A compound's independent geometric basis may lie entirely on
+            // one child. Its unilateral impulse cone need not cover another
+            // child's omitted inequalities. The v30 profile keeps every row
+            // available to the existing active-set solver; its initial basis,
+            // row cap, iteration budget and complete residual checks stay fixed.
+            bool allNormalConstraints=independentDynamicImpact||CompoundHullProfileEnabled;
             long[]? controllerBaseTargets=_controllerContactRecovery?(long[])target.Clone():null;
             int[]? controllerRows=null;
-            if((MeshCcdProfile || ContactManifoldCcdProfile) && !independentDynamicImpact)
+            if((MeshCcdProfile || ContactManifoldCcdProfile) && !allNormalConstraints)
             {
                 var basis=metric!.IndependentNormalIndices(local,contacts);
                 if(_controllerContactRecovery)controllerRows=basis;
@@ -230,9 +236,9 @@ public sealed partial class RigidDynamicsWorld
                     for(int row=0;row<target.Length;row++)target[row]=allTargets[controllerRows is null?row:controllerRows[row]];
                 }
                 if (normalMetricMemo is not null)
-                    metric.SolveContactNormals(local,states,contacts,target,normal,normalMetricMemo);
+                    metric.SolveContactNormals(local,states,contacts,target,normal,normalMetricMemo,allNormalConstraints:allNormalConstraints);
                 else
-                    metric.SolveContactNormals(local,states,contacts,target,normal,allNormalConstraints:independentDynamicImpact);
+                    metric.SolveContactNormals(local,states,contacts,target,normal,allNormalConstraints:allNormalConstraints);
                 if (independentDynamicImpact)
                     metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
                         allContacts, allTargets, _settings.FrictionRaw, allowQuantizedRest: true, materials: ContactMaterials(contacts));

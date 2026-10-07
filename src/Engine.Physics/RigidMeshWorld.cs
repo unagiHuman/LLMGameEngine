@@ -115,7 +115,7 @@ public sealed partial class RigidDynamicsWorld
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new RigidBodyException("MESH_SNAPSHOT_HASH");
         var r = new DynamicsReader(bytes[..^32]);
         if (!r.Bytes(8).SequenceEqual(legacy ? "PHYMESH5"u8 : "PHYMESH6"u8) || r.UInt() != (legacy ? 5u : 6u) || !r.Bytes(32).SequenceEqual(legacy ? LegacyMeshFingerprint : MeshFingerprint)) throw new RigidBodyException("MESH_SNAPSHOT_FORMAT");
-        int count = r.Count(MaximumMeshColliders), nestedLength = r.Count(MaximumActivitySnapshotBytes);
+        int count = r.Count(MaximumMeshColliders), nestedLength = r.Count(MaximumCompoundHullActivitySnapshotBytes);
         if (count == 0 || r.Remaining < checked(count * 32 + nestedLength)) throw new RigidBodyException("MESH_SNAPSHOT_LENGTH");
         var meshes = new RigidStaticMeshCollider[count]; uint previous = 0;
         for (int i = 0; i < count; i++)
@@ -126,7 +126,9 @@ public sealed partial class RigidDynamicsWorld
             RigidMeshCollision.ValidateCollider(meshes[i]);
         }
         if (r.Remaining != nestedLength) throw new RigidBodyException("MESH_SNAPSHOT_LENGTH");
-        var world = LoadCore(r.Bytes(nestedLength), meshes, collision,kinematics);
+        var nestedBytes=r.Bytes(nestedLength);
+        if(nestedLength>(IsCompoundHullSnapshot(nestedBytes)?MaximumCompoundHullActivitySnapshotBytes:MaximumActivitySnapshotBytes))throw new RigidBodyException("MESH_SNAPSHOT_LENGTH");
+        var world = LoadCore(nestedBytes, meshes, collision,kinematics);
         if (legacy && world._continuousBodies.Length != 0) throw new RigidBodyException("MESH_LEGACY_CCD");
         if (!world.SaveMeshes(legacy).AsSpan().SequenceEqual(bytes)) throw new RigidBodyException("MESH_SNAPSHOT_CANONICAL");
         return world;
