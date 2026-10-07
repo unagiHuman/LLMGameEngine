@@ -5,7 +5,7 @@ namespace Engine.Physics.Lab;
 internal sealed record ProductionLabRunSummary(string Status,string Runtime,int ProcessId,string LogLevel,
     string ControllerProfile,bool Stabilized,long Tick,int Frames,long UiEvents,long DiscardedUiEvents,
     LabUiEvent[] Events,string? Failure,string? LatestCheckpointSha256,
-    string Scope="UI events are diagnostics, not replay input. Latest preserves the complete current Lab owner; PHYLAB21 retains numeric checkpoints and authoritative replay input according to its saved history policy.");
+    string Scope="UI events are diagnostics, not replay input. Latest preserves the complete current Lab owner; PHYLAB21/22 retains numeric checkpoints and authoritative replay input according to its saved history policy.");
 
 /// <summary>Ordinary production Lab diagnostics; explicit saves and verification evidence are separate.</summary>
 internal sealed class ProductionLabLogging

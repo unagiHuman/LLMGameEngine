@@ -11,16 +11,19 @@ public sealed partial class PhysicsControllerGame
     public DevelopmentEntity[] Inspect()
     {
         var observation=Observe(); var world=observation.Physics;
-        return observation.Entities.Select(m=>new DevelopmentEntity(m.Entity.ToString(),m.Index,m.Generation,"fixed-mirror/"+m.Kind+"/"+m.ColliderId.ToString(CultureInfo.InvariantCulture),
-            (m.ColliderId==ActorId ? new[]{new DevelopmentField(InspectComponent,StateField,"Controller.state","Json",StateInspectJson(),false)} : [])
+        return observation.Entities.Select(m=>new DevelopmentEntity(m.Entity.ToString(),m.Index,m.Generation,(SceneEditing?"editable-owner/":"fixed-mirror/")+m.Kind+"/"+m.ColliderId.ToString(CultureInfo.InvariantCulture),
+            (m.ColliderId==ActorId ? StateFields() : [])
+            .Concat(SceneEditing?new[]{new DevelopmentField(InspectComponent,"7e200000-0000-4000-8000-000000000003","physics-binding.colliderId","UInt32",m.ColliderId.ToString(CultureInfo.InvariantCulture),false)}:[])
             .Concat(world.Bodies.Where(b=>b.State.Definition.Id==m.ColliderId).Select(b=>new DevelopmentField(InspectComponent,PoseField,"Controller.pose","Json",PoseJson(b),false))).ToArray())).ToArray();
     }
+    private DevelopmentField[] StateFields()=>SceneEditing?[new(InspectComponent,StateField,"Controller.state","Json",StateInspectJson(),false),new("77000000-0000-4000-8000-000000000004","77100000-0000-4000-8000-000000000006","PhysicsAuthoring.definitions","Json",AuthoringInspectJson(),false),new("77000000-0000-4000-8000-000000000003","77100000-0000-4000-8000-000000000005","PhysicsJoints.bindings","Json",JointInspectJson(),false)]:[new(InspectComponent,StateField,"Controller.state","Json",StateInspectJson(),false)];
     public string StateInspectJson()
     {
         var o=Observe(); using var stream=new MemoryStream(); using var writer=new Utf8JsonWriter(stream);
         writer.WriteStartObject(); writer.WriteString("profile",ControllerProfile.ToString()); writer.WriteBoolean("stabilized",Stabilized);
         writer.WriteString("controllerContract",ActiveControllerContract); writer.WriteString("executionContract",ActiveExecutionContract);
-        writer.WriteString("identityKind","fixed-presentation-mirror"); writer.WriteNumber("tick",Tick); writer.WriteNumber("actorId",ActorId); writer.WriteNumber("groundId",o.GroundId);
+        writer.WriteBoolean("sceneEditing",SceneEditing);writer.WriteNumber("pendingCommands",sceneOwner?.PendingCount??0);
+        writer.WriteString("identityKind",SceneEditing?"ecs-fullhandle-owner":"fixed-presentation-mirror"); writer.WriteNumber("tick",Tick); writer.WriteNumber("actorId",ActorId); writer.WriteNumber("groundId",o.GroundId);
         writer.WriteString("groundEntity",o.Mirror(o.GroundId).Entity.ToString()); writer.WriteNumber("score",Score); writer.WriteNumber("acceptedCommands",TapeCount);
         writer.WriteString("history",PhysicsControllerHistory.Text(History)); writer.WriteNumber("historyStartTick",HistoryStartTick);
         writer.WriteNumber("historyStartSequence",HistoryStartSequence); writer.WriteNumber("retainedHistoryTicks",RetainedHistoryTicks);
@@ -31,6 +34,18 @@ public sealed partial class PhysicsControllerGame
         if(o.YawPlan is {} plan) { writer.WriteStartObject("yawPlan"); Quaternion(writer,"source",plan.Source); Quaternion(writer,"target",plan.Target); writer.WriteNumber("startedTick",plan.StartedTick); writer.WriteNumber("durationTicks",plan.DurationTicks); writer.WriteEndObject(); } else writer.WriteNull("yawPlan");
         writer.WriteStartArray("joints"); foreach(var joint in o.Physics.JointDiagnostics) { writer.WriteStartObject(); writer.WriteNumber("id",joint.JointId); writer.WriteNumber("anchorErrorRaw",joint.AnchorErrorRaw); writer.WriteNumber("axisErrorRaw",joint.AxisErrorRaw); writer.WriteEndObject(); } writer.WriteEndArray();
         writer.WriteEndObject(); writer.Flush(); return DevelopmentFormat.Utf8.GetString(stream.ToArray());
+    }
+    public string AuthoringInspectJson()
+    {
+        var scene=Scene();var physics=scene.Physics;var owners=scene.PhysicsBindings.ToDictionary(b=>b.ColliderId,b=>scene.Get(b.EntityId));
+        using var stream=new MemoryStream();using var writer=new Utf8JsonWriter(stream);
+        void Owner(uint id,string kind){var o=owners[id];writer.WriteNumber("id",id);writer.WriteString("kind",kind);writer.WriteString("entity",o.Id.ToString());writer.WriteNumber("index",o.Handle.Index);writer.WriteNumber("generation",o.Handle.Generation);}
+        writer.WriteStartObject();writer.WriteStartArray("bodies");foreach(var body in physics.Bodies){var d=body.State.Definition;writer.WriteStartObject();Owner(d.Id,(body.Geometry?.ShapeKind??(RigidGeometryKind)d.Shape).ToString());Vector(writer,"dimensions",d.Dimensions);writer.WriteNumber("massRaw",d.MassRaw);writer.WriteBoolean("static",body.IsStatic);writer.WriteBoolean("kinematic",body.IsKinematic);writer.WriteBoolean("continuous",physics.ContinuousBodies.Contains(d.Id));writer.WriteBoolean("pinned",d.Id==ActorId);var inertia=RigidShapeMassProperties.BodyInertia(body);writer.WriteNumber("inertiaXXRaw",inertia.M11Raw);writer.WriteNumber("inertiaYYRaw",inertia.M22Raw);writer.WriteNumber("inertiaZZRaw",inertia.M33Raw);writer.WriteEndObject();}writer.WriteEndArray();
+        writer.WriteStartArray("terrain");foreach(var p in physics.Planes){writer.WriteStartObject();Owner(p.Id,"Plane");Vector(writer,"normal",p.Normal);writer.WriteNumber("offsetRaw",p.OffsetRaw);writer.WriteEndObject();}foreach(var m in physics.Meshes){writer.WriteStartObject();Owner(m.Id,"Mesh");Vector(writer,"position",m.Position);writer.WriteString("cookHash",m.Mesh.AssetHash);writer.WriteNumber("triangleCount",m.Mesh.Triangles.Length);writer.WriteString("sidedness",m.Mesh.Sidedness.ToString());writer.WriteEndObject();}writer.WriteEndArray();writer.WriteEndObject();writer.Flush();return DevelopmentFormat.Utf8.GetString(stream.ToArray());
+    }
+    private string JointInspectJson()
+    {
+        var scene=Scene();var diagnostics=scene.Physics.JointDiagnostics;using var stream=new MemoryStream();using var writer=new Utf8JsonWriter(stream);writer.WriteStartArray();foreach(var b in scene.JointBindings){writer.WriteStartObject();writer.WriteNumber("id",b.Handle.Id);writer.WriteNumber("generation",b.Handle.Generation);writer.WriteString("kind",b.Definition.Kind.ToString());writer.WriteString("entityA",b.EntityA.ToString());writer.WriteNumber("indexA",b.HandleA.Index);writer.WriteNumber("generationA",b.HandleA.Generation);writer.WriteString("entityB",b.EntityB.ToString());writer.WriteNumber("indexB",b.HandleB.Index);writer.WriteNumber("generationB",b.HandleB.Generation);var d=diagnostics.SingleOrDefault(d=>d.JointId==b.Handle.Id);writer.WriteNumber("anchorErrorRaw",d.AnchorErrorRaw);writer.WriteNumber("axisErrorRaw",d.AxisErrorRaw);writer.WriteNumber("angleRaw",d.AngleRaw);writer.WriteEndObject();}writer.WriteEndArray();writer.Flush();return DevelopmentFormat.Utf8.GetString(stream.ToArray());
     }
     private static string PoseJson(ContactBody body)
     {

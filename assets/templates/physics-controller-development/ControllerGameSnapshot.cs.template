@@ -11,7 +11,7 @@ public sealed partial class PhysicsControllerGame
         if(saved is {} bytes) return bytes.ToArray();
         Validate(); byte[] current=NumericSave();
         using var stream=new MemoryStream(); using var writer=new BinaryWriter(stream,DevelopmentFormat.Utf8,true);
-        writer.Write("PHYCGM21"u8); writer.Write(21); writer.Write((int)ControllerProfile); writer.Write(Stabilized);
+        writer.Write(SceneEditing?"PHYCGM22"u8:"PHYCGM21"u8); writer.Write(SceneEditing?22:21); writer.Write((int)ControllerProfile); writer.Write(Stabilized);
         writer.Write((int)History); writer.Write(score); writer.Write(acceptedSequence);
         WriteCheckpoint(writer,checkpoint); WriteCheckpoint(writer,latestCheckpoint);
         writer.Write(tape.Count); writer.Write(initial.Length); writer.Write(current.Length);
@@ -39,7 +39,8 @@ public sealed partial class PhysicsControllerGame
         if(bytes.Length is < 137 or > MaximumSaveBytes) throw new DevelopmentException("CONTROLLER_GAME_SAVE_SIZE");
         if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes[..^32]),bytes[^32..])) throw new DevelopmentException("CONTROLLER_GAME_SAVE_HASH");
         var reader=new SaveReader(bytes[..^32]);
-        if(!reader.Bytes(8).SequenceEqual("PHYCGM21"u8) || reader.Int()!=21) throw new DevelopmentException("CONTROLLER_GAME_SAVE_VERSION");
+        var magic=reader.Bytes(8); bool editable=magic.SequenceEqual("PHYCGM22"u8);
+        if(!editable&&!magic.SequenceEqual("PHYCGM21"u8) || reader.Int()!=(editable?22:21)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_VERSION");
         var profile=(PhysicsControllerProfile)reader.Int(); byte mode=reader.Bytes(1)[0]; if(mode>1 || profile==PhysicsControllerProfile.Yaw17 && mode!=0) throw new DevelopmentException("CONTROLLER_GAME_SAVE_MODE");
         var history=(ControllerReplayHistory)reader.Int(); int interval=PhysicsControllerHistory.WindowTicks(history);
         long score=reader.Long(), sequenceEnd=reader.Long();
@@ -52,7 +53,7 @@ public sealed partial class PhysicsControllerGame
         var latestNumeric=reader.Bytes(latestLength).ToArray(); var current=reader.Bytes(second).ToArray();
         var owner=FromNumeric(profile,initial,history); var decoded=FromNumeric(profile,current,history);
         long initialTick=owner.Tick;
-        if(owner.Stabilized!=(mode!=0) || decoded.Stabilized!=owner.Stabilized) throw new DevelopmentException("CONTROLLER_GAME_SAVE_MODE");
+        if(owner.SceneEditing!=editable || decoded.SceneEditing!=editable || owner.Stabilized!=(mode!=0) || decoded.Stabilized!=owner.Stabilized) throw new DevelopmentException("CONTROLLER_GAME_SAVE_MODE");
         if(!owner.NumericSave().AsSpan().SequenceEqual(initial) || !decoded.NumericSave().AsSpan().SequenceEqual(current)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_NUMERIC");
         owner.RestoreNumeric(baseNumeric);
         if(owner.Tick!=baseTick || !owner.NumericSave().AsSpan().SequenceEqual(baseNumeric)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_CHECKPOINT");
@@ -101,7 +102,7 @@ public sealed partial class PhysicsControllerGame
     public bool Replay()
     {
         if(busy) throw new DevelopmentException("CONTROLLER_GAME_REENTRANT"); busy=true;
-        try { var owner=FromSave(Save()); dynamicOwner=owner.dynamicOwner; jointOwner=owner.jointOwner; yawOwner=owner.yawOwner; score=owner.score; tape=owner.tape; saved=owner.saved;
+        try { var owner=FromSave(Save()); dynamicOwner=owner.dynamicOwner; jointOwner=owner.jointOwner; yawOwner=owner.yawOwner; sceneOwner=owner.sceneOwner; score=owner.score; tape=owner.tape; saved=owner.saved;
             checkpoint=owner.checkpoint; latestCheckpoint=owner.latestCheckpoint; acceptedSequence=owner.acceptedSequence; return true; }
         finally { busy=false; }
     }

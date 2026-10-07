@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[新Controllerと動的Scene編集](physics-controller-scene-editing-progress.md)|MUTEDT22／RIGSES22／PHYCGM22／PHYLAB22、D16／J18のBody CAS・terrain／Joint FIFO、実ECS世代、1秒履歴とLab／Console／SDK9接続。[v22契約](../spec/physics-controller-scene-editing-v22.md)。主要CPU・生成SDK実GPU確認。Yaw／stabilized Mesh・custom systemのGame実行は未対応|
 |[Controllerの長時間実行・直近履歴](physics-controller-history-progress.md)|PHYCGM21／PHYLAB21、既定1sのcheckpoint＋64〜127Tick lossless入力、5s／10s／Full、単一Source host v2とcutoff。ログ独立、Full8192command／16MiB・旧20拒否。[v21契約](../spec/physics-controller-history-v21.md)。対象CoreCLR・4097Tick／6,195bytes・NativeAOT短い再開一致。長期品質／64Hz／他Target／全Alphaは別|
 |[新Controller・安定化のGame／Lab／SDK9](physics-controller-production-progress.md)|Dynamic16／Joint18／Yaw17、PHYCGM20／PHYLAB20／SDK9。試遊／通常テスト／詳細のログ切替、Console診断512KiB・Lab256UI操作と完全再生保存。ログ変更は対象CPU確認、既存の制作接続12成功receipt／GPU証拠と区別する。[v20制作契約](../spec/physics-controller-production-v20.md)。試遊時間・live可変ECS／64Hz／他Target／全Alphaは後続|
 |[Joint付きControllerと限定Session](physics-joint-controller-progress.md)|DYNJNT18／MUTJNT18、Joint-contact閉包・唯一Rigid積分・共同FIFOと完全寿命保存。最終Source jfin-v1は14 report／20,256検査・8別PID128Tick・1,226比較操作、最終D16／Yaw／旧public回帰もpassed。[v18契約](../spec/physics-joint-controller-v18.md)。Numericの3専用境界gapはfalseを保持、性能・制作接続は別受入|

@@ -1,5 +1,7 @@
 # Controllerの長時間実行・直近履歴
 
+動的SceneのBody／Joint／地形編集との統合は、後続の[v22進捗](physics-controller-scene-editing-progress.md)／[公開契約](../spec/physics-controller-scene-editing-v22.md)を参照。以下はfixed21の実装・確認時点の記録である。
+
 2026-10-07の「履歴は1秒前からでよい」「ではこれで進めてください」に対応した。公開契約・保存の信頼境界・C#／CLI例は[v21](../spec/physics-controller-history-v21.md)。[v20制作接続](physics-controller-production-progress.md)と[ログ切替](physics-controller-production-progress.md#2026-10-07-試遊通常テストのログ切替)の次工程として扱い、旧結果は履歴として残す。
 
 ## 現在地

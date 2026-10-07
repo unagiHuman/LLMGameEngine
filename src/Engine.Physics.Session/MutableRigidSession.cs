@@ -19,6 +19,7 @@ public sealed partial class MutableRigidSession
     private readonly byte[] _lineage;
     private readonly bool _jointTopology;
     private readonly bool _authoringTopology;
+    private readonly bool _editableController;
     private Dictionary<uint, ulong> _jointLifetimes = [];
     private ulong _nextJointGeneration = 1;
     private Command[] _pending = [];
@@ -40,9 +41,11 @@ public sealed partial class MutableRigidSession
 
     public MutableRigidSession(RigidDynamicsWorld physics, IEnumerable<PhysicsEntityBinding> bindings,
         IEnumerable<EcsComponentSchema>? extraSchemas = null, ulong seed = 1,
-        IEnumerable<EcsSystemDefinition>? systems = null, bool jointTopology = false, bool authoringTopology = false)
+        IEnumerable<EcsSystemDefinition>? systems = null, bool jointTopology = false, bool authoringTopology = false,
+        bool editableController = false)
     {
         ArgumentNullException.ThrowIfNull(physics); ArgumentNullException.ThrowIfNull(bindings);
+        _editableController = editableController; authoringTopology |= editableController;
         _authoringTopology = authoringTopology; jointTopology |= authoringTopology;
         _physics = jointTopology ? physics.WithContactManifoldCcd() : RigidDynamicsWorld.Load(physics.Save());
         _jointTopology = jointTopology;
@@ -64,9 +67,9 @@ public sealed partial class MutableRigidSession
     }
     private MutableRigidSession(EcsWorld ecs, RigidDynamicsWorld physics, PhysicsEntityBinding[] fixedBindings,
         byte[] lineage, Command[] pending, bool jointTopology = false, Dictionary<uint, ulong>? jointLifetimes = null, ulong nextJointGeneration = 1,
-        bool authoringTopology = false)
+        bool authoringTopology = false, bool editableController = false)
     { _ecs = ecs; _physics = physics; _fixedBindings = fixedBindings; _lineage = lineage; _pending = pending;
-      _jointTopology = jointTopology; _authoringTopology = authoringTopology;
+      _jointTopology = jointTopology; _authoringTopology = authoringTopology; _editableController = editableController;
       _jointLifetimes = jointLifetimes ?? []; _nextJointGeneration = nextJointGeneration; Validate(ecs, physics); }
 
     public bool TryGetHandle(EntityId id, out EcsEntityHandle handle) { Outside(); return _ecs.TryGetHandle(id, out handle); }
@@ -279,7 +282,8 @@ public sealed partial class MutableRigidSession
     private void Outside() { if (_busy) throw new EcsException("MUTABLE_REENTRANT"); }
     private void Validate(EcsWorld ecs, RigidDynamicsWorld physics)
     {
-        if (physics.StabilizationV19Enabled) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
+        if (physics.StabilizationV19Enabled && !_editableController) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
+        if (_editableController && (!_jointTopology || !_authoringTopology)) throw new EcsException("MUTABLE_EDITABLE_CONTROLLER_PROFILE");
         if (physics.ContactManifoldCcdProfile != _jointTopology) throw new EcsException("MUTABLE_CCD_PROFILE");
         if (ecs.Tick != physics.Tick || ecs.PendingCount != 0) throw new EcsException("MUTABLE_TICK");
         if (physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");

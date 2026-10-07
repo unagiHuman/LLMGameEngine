@@ -7,20 +7,22 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
 {
     private bool ProductionController=>controller.Client.Reply.Profile is "physics-controller-dynamic16-v1" or "physics-controller-joint18-v1" or "physics-controller-yaw17-v1";
     private bool ProductionYaw=>controller.Client.Reply.Profile=="physics-controller-yaw17-v1";
+    private bool ProductionSceneEditing=>ProductionController&&PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply).TryGetProperty("sceneEditing",out var scene)&&scene.GetBoolean();
     private nint productionStatus;
     private void CreateProductionControllerControls()
     {
-        productionStatus=Control("STATIC","",0x50000000,10,745,1120,95,0);
-        foreach(int id in new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],0);
-        NativeWindow.Text(buttons[3],"Jump");NativeWindow.Text(buttons[4],"Clear Pending");
-        NativeWindow.Enable(buttons[3],0);
+        productionStatus=Control("STATIC","",0x50000000,10,ProductionSceneEditing?958:745,1120,95,0);
+        foreach(int id in new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],id==14&&ProductionSceneEditing?1:0);
+        NativeWindow.Text(buttons[3],ProductionSceneEditing?"Spawn Sphere":"Jump");NativeWindow.Text(buttons[4],ProductionSceneEditing?"Spawn Box":"Clear Pending");
+        NativeWindow.Enable(buttons[3],ProductionSceneEditing?1:0);
         NativeWindow.Text(buttons[19],ProductionYaw?"Yaw +90°":"Move right");
         NativeWindow.Text(buttons[20],ProductionYaw?"Yaw -90°":"Move left");
         NativeWindow.Text(buttons[21],"Clear Pending");
     }
     private void ProductionControllerAction(int id)
     {
-        if(id is 4 or 21){controller.Client.Send(ProductionYaw?"clear-target":"clear-input");return;}
+        if(ProductionSceneEditing&&id is 3 or 4){SpawnBody(id==3?"Sphere":"Box");return;}
+        if(id is 4 or 21){controller.Client.Send(ProductionYaw?"clear-target":"clear-input");if(ProductionSceneEditing)controller.Client.Send("clear-commands");return;}
         if(id is 19 or 20){controller.Client.Send(ProductionYaw?(id==19?"yaw-right":"yaw-left"):(id==19?"right":"left"));return;}
         if(id==3&&!ProductionYaw)
         {
@@ -33,7 +35,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
     {
         var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);
         string retention=state.TryGetProperty("history",out var history)?$" · History {history.GetString()} · replay Tick {state.GetProperty("historyStartTick").GetInt64()}..{state.GetProperty("tick").GetInt64()}":"";
-        NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · fixed presentation UUIDs · Tick {state.GetProperty("tick").GetInt64()}{retention}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
+        NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · {(ProductionSceneEditing?"ECS UUID / full handle":"fixed presentation UUIDs")} · Tick {state.GetProperty("tick").GetInt64()}{retention}\r\n{state.GetProperty("controllerContract").GetString()}\r\nPending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}");
     }
     internal string ProductionControllerText=>ReadText(productionStatus);
 }
@@ -49,6 +51,7 @@ internal static partial class PhysicsDevelopmentProgram
     }
     private static void ProductionControllerSmoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,bool stabilized,Action<string,bool> check)
     {
+        if(ProductionState(c.Client.Reply).TryGetProperty("sceneEditing",out var editable)&&editable.GetBoolean()){EditableProductionSmoke(c,w,output,stabilized,check);return;}
         bool yaw=c.Client.Reply.Profile=="physics-controller-yaw17-v1";string profile=c.Client.Reply.Profile;
         check("selected-profile-mode-inspect",ProductionState(c.Client.Reply).GetProperty("stabilized").GetBoolean()==stabilized&&w.ProductionControllerText.Contains("fixed presentation UUIDs",StringComparison.Ordinal));
         check("pose-and-state-read-only",c.Client.Reply.Entities.SelectMany(e=>e.Fields).All(f=>!f.Writable));

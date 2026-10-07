@@ -28,4 +28,10 @@ Runnerは `--development-runner --output <new> --game-profile dynamic16|joint18|
 
 Inspectはprofile／mode／active CID／raw pose／Ground／pending input・target／Yaw plan／Joint診断を表示します。UUIDとindex:generationは固定numeric topologyの表示mirrorであり、可変ECSの寿命や構造編集権限を表しません。Yaw17のQueryWorldはTick0の観測用Worldで、時間はGameの外側Tickを使います。GPU float値はSimulationへ戻しません。
 
-SDK9はこのSourceを `assets/templates/physics-controller-development` から生成します。live Body／Joint CRUD、Yawと歩行の合成、一般Controller品質、ARM64・他Target、64Hz性能の認証はこの接続範囲に含みません。
+`editableScene: true` または `--scene-editing true` はDynamic16／Joint18を動的Sceneへ接続します。Body生成・削除／raw CAS、Plane／所有Cook済みMesh、Joint18のJoint生成・削除が次StepのFIFOへ入り、実UUID／full handleとJoint世代を保存・表示します。現在の支持Plane交換は同高さで新支持を同じStepへ用意します。Actor削除・Yaw編集・Stabilization19とMeshの組合せは拒否します。
+
+編集可能なGameはPHYCGM22／MUTEDT22、固定Sceneの既定値はPHYCGM21です。新SDK9は `DEVHOST1/PHYCGM21+PHYCGM22` を宣言し、方式を自動移行しません。snapshot起動でScene／mode／history指定省略時は保存値を使い、明示不一致はready前に拒否します。構造命令・CAS expected・Cook全bytesも直近履歴へ含めます。Consoleのauthoring controlsは編集時に有効となり、Clear Pendingは入力と構造FIFOを消します。通常の構造FIFOは公開命令 `clear-commands` だけでも消せます。
+
+作者が登録したcustom ECS systemはSessionを直接Stepします。制作GameにそのSessionを渡すと `CONTROLLER_GAME_CUSTOM_SYSTEMS_UNSUPPORTED` を返します。詳細はエンジンの `spec/physics-controller-scene-editing-v22.md` と進捗を参照してください。
+
+SDK9はこのSourceを `assets/templates/physics-controller-development` から生成します。Yawと歩行／Scene編集の合成、Jump・段差・移動床と新応答の合成、一般Controller品質、NativeAOTの新v22全制作接続、ARM64・他Target、64Hz性能の認証はこの接続範囲に含みません。

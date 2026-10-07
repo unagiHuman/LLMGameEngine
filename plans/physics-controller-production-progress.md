@@ -1,5 +1,7 @@
 # 新Controller・安定化モードのGame／Lab／SDK接続
 
+動的Scene編集の後続は[v22進捗](physics-controller-scene-editing-progress.md)／[公開契約](../spec/physics-controller-scene-editing-v22.md)を参照。fixed21保存と新editable22を区別する。
+
 最新の時間・履歴方針は[checkpointと直近履歴の進捗](physics-controller-history-progress.md)／[v21契約](../spec/physics-controller-history-v21.md)を参照する。以下のPHYCGM20／PHYLAB20・4096Tick・完全tapeの記述と結果は各時点の履歴として残す。
 
 2026-10-07の「制作環境への接続」に対応した。公開契約・C#例・CLIは [v20](../spec/physics-controller-production-v20.md)。

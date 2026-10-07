@@ -29,7 +29,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
     private readonly List<nint> children=[];
     private readonly Stopwatch clock=Stopwatch.StartNew();private double scheduled,nextFrame;
     private nint window,hud,status,help;private byte[] bgra=[],rgba=[];private int frames,paintCalls;
-    private bool authoringLayout,layoutReady,runSuspended,captureUncertain;
+    private bool authoringLayout,productionEditableLayout,layoutReady,runSuspended,captureUncertain;
     private bool registered,disposed,closed,wasVisible;private long handle;private string? failure;
     private string screenshotHash="";private readonly Dictionary<int,nint> controls=[];
     internal const int PauseId=100,StepId=101,ResetId=102,ImpulseId=103,SaveId=104,LoadId=105,ReplayId=106,NextId=107,WalkId=108,FloorId=109,
@@ -90,12 +90,12 @@ internal sealed unsafe partial class LabWindow : IDisposable
     }
     private void Action(int id)
     {
-        long before=session.Tick;string action=id switch{PauseId=>"pause/run",StepId=>"step",ResetId=>"reset",ImpulseId=>"impulse",SaveId=>"save",LoadId=>"load",ReplayId=>"replay",NextId=>"scenario",WalkId=>"entity-walk",FloorId=>"entity-floor",SphereId=>"body-spawn-sphere",BoxId=>"body-spawn-box",CapsuleId=>"body-spawn-capsule",DeleteId=>"body-destroy",ReuseId=>"body-reuse",StaleId=>"body-stale-rejected",BallId=>"joint-spawn-ball",HingeId=>"joint-spawn-hinge",DeleteJointId=>"joint-destroy",StaleJointId=>"joint-stale-rejected",SelectBodyId=>"select-body",SelectTerrainId=>"select-terrain",PlaneId=>"terrain-spawn-plane",FlatId=>"terrain-spawn-flat",RampId=>"terrain-spawn-ramp",DeleteTerrainId=>"terrain-destroy",ReuseTerrainId=>"terrain-reuse",StaleTerrainId=>"terrain-stale-rejected",EditShapeId=>"body-edit-shape",EditSizeId=>"body-edit-size",EditMassId=>"body-edit-mass",StaleEditId=>"body-edit-stale-rejected",ProductionRightId=>"controller-walk-right",ProductionLeftId=>"controller-walk-left",ProductionClearId=>"controller-clear",ProductionYawRightId=>"controller-yaw-right",ProductionYawLeftId=>"controller-yaw-left",>=132 and <=140=>"controller-topology",_=>"unknown"};
+        long before=session.Tick;string action=id switch{PauseId=>"pause/run",StepId=>"step",ResetId=>"reset",ImpulseId=>"impulse",SaveId=>"save",LoadId=>"load",ReplayId=>"replay",NextId=>"scenario",WalkId=>"entity-walk",FloorId=>"entity-floor",SphereId=>"body-spawn-sphere",BoxId=>"body-spawn-box",CapsuleId=>"body-spawn-capsule",DeleteId=>"body-destroy",ReuseId=>"body-reuse",StaleId=>"body-stale-rejected",BallId=>"joint-spawn-ball",HingeId=>"joint-spawn-hinge",DeleteJointId=>"joint-destroy",StaleJointId=>"joint-stale-rejected",SelectBodyId=>"select-body",SelectTerrainId=>"select-terrain",PlaneId=>"terrain-spawn-plane",FlatId=>"terrain-spawn-flat",RampId=>"terrain-spawn-ramp",DeleteTerrainId=>"terrain-destroy",ReuseTerrainId=>"terrain-reuse",StaleTerrainId=>"terrain-stale-rejected",EditShapeId=>"body-edit-shape",EditSizeId=>"body-edit-size",EditMassId=>"body-edit-mass",StaleEditId=>"body-edit-stale-rejected",ProductionRightId=>"controller-walk-right",ProductionLeftId=>"controller-walk-left",ProductionClearId=>"controller-clear",ProductionYawRightId=>"controller-yaw-right",ProductionYawLeftId=>"controller-yaw-left",>=132 and <=140=>"controller-topology",>=146 and <=160=>"controller-scene-"+((ProductionSceneAction)id).ToString().ToLowerInvariant(),_=>"unknown"};
         try
         {
             if(captureUncertain&&id!=SaveId)throw new InvalidOperationException("LAB_CAPTURE_UNCERTAIN_RESTART_REQUIRED");
             if(authoringCapture is not null||session.VariableAssets||id==NextId&&session.Scenario is LabScenario.EntitySession or LabScenario.MutableBodies
-                ||id==LoadId&&(ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB14"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB15"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB21"u8)))
+                ||id==LoadId&&(ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB14"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB15"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB21"u8)||ReadSave().AsSpan(0,8).SequenceEqual("PHYLAB22"u8)))
             {
                 if(id==SaveId)WriteSave();else CaptureAction(s=>ApplyAuthoringAction(s,id));
                 if(id is PauseId or StepId or ResetId or LoadId or ReplayId or NextId)scheduled=clock.Elapsed.TotalSeconds;
@@ -205,7 +205,7 @@ internal sealed unsafe partial class LabWindow : IDisposable
         RefreshControllerControls();RefreshProductionControllerControls();
         if(captureUncertain)foreach(var c in controls.Where(c=>c.Key!=SaveId))NativeLab.Enable(c.Value,0);
         NativeLab.Text(controls[ImpulseId],session.ControllerEditing||session.Controller is not null?"Jump":"Impulse");
-        string hints=session.ProductionControllerEditing?"Walk +/-: prescribed horizontal input\r\nYaw +/-: finite geometric carry only\r\nClear: pending input/target | Save/Load/Replay":session.ControllerEditing?"Walk / Jump / Floor: owned pending input\r\nDelete Ground / Step: owned lifetime\r\nCapsule / terrain: owned definitions" :session.Scenario==LabScenario.QueryTriggers
+        string hints=ProductionSceneEditing?"Latest free Body / latest non-support Terrain. Step applies FIFO.\r\n"+(session.ProductionControllerOwner.Game.Stabilized?"Stabilization19: static Mesh edits unsupported. ":"")+(session.ProductionControllerOwner.Game.ControllerProfile!=Samples.PhysicsController.PhysicsControllerProfile.Joint18?"Joints require Joint18.":"Joint: two non-controller Rigid Bodies."):session.ProductionControllerEditing?"Walk +/-: prescribed horizontal input\r\nYaw +/-: finite geometric carry only\r\nClear: pending input/target | Save/Load/Replay":session.ControllerEditing?"Walk / Jump / Floor: owned pending input\r\nDelete Ground / Step: owned lifetime\r\nCapsule / terrain: owned definitions" :session.Scenario==LabScenario.QueryTriggers
             ?"Cyan: ray / outward normal\r\nGreen: overlap volume\r\nPurple: cast / hit point\r\nYellow wire box: trigger\r\nSave/Load/Replay: full raw State"
             :session.Scenario==LabScenario.KinematicPlatforms
             ?"Yellow: moving floor / joint anchor\r\nOrange/purple: dynamic bodies\r\nRed: contact normals\r\nTargets: fixed integer Tick schedule\r\nSave/Load/Replay: full raw State"
@@ -225,14 +225,15 @@ internal sealed unsafe partial class LabWindow : IDisposable
     [LibraryImport("user32.dll",EntryPoint="MoveWindow")]private static partial int Move(nint h,int x,int y,int width,int height,int repaint);
     private void Layout(bool authoring)
     {
-        if(layoutReady&&authoringLayout==authoring)return;layoutReady=true;authoringLayout=authoring;
-        if(NativeLab.WindowRect(window,out var rect)==0||Move(window,rect.Left,rect.Top,1050,authoring?920:730,1)==0)throw new InvalidOperationException("LAB_CONTROL_LAYOUT");
+        if(layoutReady&&authoringLayout==authoring&&productionEditableLayout==ProductionSceneEditing)return;layoutReady=true;authoringLayout=authoring;productionEditableLayout=ProductionSceneEditing;
+        if(NativeLab.WindowRect(window,out var rect)==0||Move(window,rect.Left,rect.Top,1050,ProductionSceneEditing?960:authoring?920:730,1)==0)throw new InvalidOperationException("LAB_CONTROL_LAYOUT");
         Move(hud,552,96,460,authoring?410:340,1);Move(status,552,authoring?516:449,460,authoring?72:84,1);
         for(int i=110;i<=115;i++)Move(controls[i],552+(i-110)*78,authoring?592:584,74,32,1);
         Move(controls[WalkId],552,authoring?592:584,210,32,1);Move(controls[FloorId],782,authoring?592:584,210,32,1);
         for(int i=116;i<=119;i++)Move(controls[i],552+(i-116)*116,authoring?632:544,110,32,1);
-        Move(help,12,authoring?800:624,1008,46,1);
-        if(NativeLab.ClientRect(window,out var client)==0||client.Right<1024||client.Bottom<(authoring?854:682))throw new InvalidOperationException("LAB_CONTROL_LAYOUT_CLIPPED");
+        Move(help,12,ProductionSceneEditing?840:authoring?800:624,1008,46,1);
+        LayoutProductionSceneEditing();
+        if(NativeLab.ClientRect(window,out var client)==0||client.Right<1024||client.Bottom<(ProductionSceneEditing?894:authoring?854:682))throw new InvalidOperationException("LAB_CONTROL_LAYOUT_CLIPPED");
     }
     private void Draw()
     {if(authoringCapture is not null){if(captureUncertain)return;CaptureAction(_=>{});}else{var frame=renderer!.CaptureDevelopmentPreview(preview!,view.Frame(session));rgba=frame.ColorRgba;bgra=Bgra(rgba);frames++;}Refresh();NativeLab.Invalidate(window,0,0);NativeLab.Update(window);}

@@ -4,11 +4,14 @@ namespace Engine.Physics.Lab;
 
 internal sealed unsafe partial class LabWindow
 {
+    private bool ProductionSceneEditing=>session.ProductionControllerEditing&&session.ProductionControllerOwner.Game.SceneEditing;
     private const int ProductionRightId=141,ProductionLeftId=142,ProductionClearId=143,ProductionYawRightId=144,ProductionYawLeftId=145;
     private void CreateProductionControllerControls()
     {
         string[] names=["Walk +X","Walk -X","Clear Pending","Yaw +90","Yaw -90"];
         for(int i=0;i<names.Length;i++)controls[141+i]=Child("BUTTON",names[i],552+(i%3)*154,632+(i/3)*40,148,32,141+i);
+        string[] editing=["Spawn Sphere","Spawn Box","Spawn Capsule","Delete Body","Body Shape","Body Size","Body Mass","Plane Wall","Mesh Flat","Mesh Ramp","Delete Terrain","Ball Socket","Hinge","Delete Joint","Clear Commands"];
+        for(int i=0;i<editing.Length;i++)controls[146+i]=Child("BUTTON",editing[i],552+(i%4)*116,640+(i/4)*36,110,32,146+i);
     }
     private void RefreshProductionControllerControls()
     {
@@ -16,8 +19,31 @@ internal sealed unsafe partial class LabWindow
         {
             bool available=session.ProductionControllerEditing;
             if(available){bool yaw=session.ProductionControllerOwner.Game.ControllerProfile==PhysicsControllerProfile.Yaw17;available=i==ProductionClearId||(i>=ProductionYawRightId)==yaw;}
-            NativeLab.Show(controls[i],session.ProductionControllerEditing?5:0);NativeLab.Enable(controls[i],available?1:0);
+            NativeLab.Show(controls[i],session.ProductionControllerEditing&&!(ProductionSceneEditing&&i>=ProductionYawRightId)?5:0);NativeLab.Enable(controls[i],available?1:0);
         }
+        if(!ProductionSceneEditing){for(int i=146;i<=160;i++)NativeLab.Show(controls[i],0);return;}
+        var game=session.ProductionControllerOwner.Game;var state=game.Observe();var world=state.Physics;
+        bool ready=game.EditableSession.PendingCount==0,body=ProductionControllerSceneAuthoring.Body(game) is not null,terrain=ProductionControllerSceneAuthoring.Terrain(game) is not null;
+        for(int i=146;i<=160;i++)
+        {
+            bool available=ready;
+            if(i is >=146 and <=148)available&=world.Bodies.Length<64;
+            if(i is >=149 and <=152)available&=body;
+            if(i==153)available&=world.Planes.Length<16;
+            if(i is 154 or 155)available&=!game.Stabilized&&world.Meshes.Length<16;
+            if(i==156)available&=terrain;
+            if(i is 157 or 158)available&=game.ControllerProfile==PhysicsControllerProfile.Joint18&&ProductionControllerSceneAuthoring.JointEndpoints(game) is not null&&world.Joints.Length<64;
+            if(i==159)available&=game.ControllerProfile==PhysicsControllerProfile.Joint18&&world.Joints.Length>0;
+            if(i==160)available=game.EditableSession.PendingCount>0;
+            NativeLab.Show(controls[i],5);NativeLab.Enable(controls[i],available?1:0);
+        }
+    }
+    private void LayoutProductionSceneEditing()
+    {
+        for(int i=141;i<=145;i++)Move(controls[i],552+(i-141)%3*154,ProductionSceneEditing?600+(i-141)/3*40:632+(i-141)/3*40,148,32,1);
+        if(!ProductionSceneEditing)return;
+        Move(hud,552,96,460,432,1);Move(status,552,536,460,60,1);
+        for(int i=146;i<=160;i++)Move(controls[i],552+(i-146)%4*116,640+(i-146)/4*36,110,32,1);
     }
     private void ApplyProductionControllerAction(LabSession target,int id)
     {
@@ -29,6 +55,7 @@ internal sealed unsafe partial class LabWindow
             case NextId:target.Select(LabScenario.Ragdoll);break;
             case ProductionRightId:owner.Walk(false);break;case ProductionLeftId:owner.Walk(true);break;
             case ProductionClearId:owner.Clear();break;case ProductionYawRightId:owner.Yaw(false);break;case ProductionYawLeftId:owner.Yaw(true);break;
+            case >=146 and <=160:ProductionControllerSceneAuthoring.Queue(owner,(ProductionSceneAction)id);break;
             default:throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_CONTROL");
         }
     }

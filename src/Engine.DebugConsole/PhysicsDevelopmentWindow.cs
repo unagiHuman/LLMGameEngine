@@ -30,9 +30,9 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     private const int MaximumCommandBytes=256*1024;
     private readonly record struct EntitySelection(string Id,int Index,uint Generation);
     private readonly record struct JointView(uint Id,ulong Generation,string Kind,string EntityA,int IndexA,uint GenerationA,string EntityB,int IndexB,uint GenerationB,string Summary);
-    private bool Mutable=>controller.Client.Reply.Profile is "physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
-    private bool JointEditing=>controller.Client.Reply.Profile is "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
-    private bool AuthoringEditing=>controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3";
+    private bool Mutable=>ProductionSceneEditing||controller.Client.Reply.Profile is "physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
+    private bool JointEditing=>ProductionSceneEditing&&controller.Client.Reply.Profile=="physics-controller-joint18-v1"||controller.Client.Reply.Profile is "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
+    private bool AuthoringEditing=>ProductionSceneEditing||controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3";
     internal int Actions{get;private set;}
     internal PhysicsDevelopmentWindow(PhysicsDevelopmentController controller,string output)
     {
@@ -40,7 +40,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         nint name=Marshal.StringToHGlobalUni("Engine.PhysicsDevelopment.Console");
         var wc=new NativeWindow.WindowClass{Instance=NativeWindow.Module(null),Procedure=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nuint,nint,nint>)&Procedure,ClassName=name,Background=6};
         try{if(NativeWindow.Register(ref wc)==0)throw new InvalidOperationException("Register Console");}finally{Marshal.FreeHGlobal(name);}
-        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",ProductionController?"Controller D16 / J18 / Yaw17 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
+        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",ProductionController?"Controller D16 / J18 / Yaw17 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,ProductionSceneEditing?1120:Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
         if(window==0)throw new InvalidOperationException("Create Console");
         entities=Control("LISTBOX","",0x50a00101,10,75,235,285,301);
         fields=Control("LISTBOX","",0x50a00101,255,75,450,285,302);
@@ -146,6 +146,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         var bodies=all.Where(e=>e.Id!=floor&&e.Id!=trigger&&e.Fields.Any(f=>f.Name=="physics-binding.colliderId")&&(eligible is null||eligible.Contains(e.Id))).ToArray();
         var a=all.SingleOrDefault(e=>e.Id==floor&&e.Fields.Any(f=>f.Name=="physics-binding.colliderId"&&f.Value=="100"));
         var b=reuse is {} old?bodies.SingleOrDefault(e=>e.Id==old.EntityB):bodies.SingleOrDefault(e=>e.Id==(selectedEndpoint??Entity()));
+        if(ProductionSceneEditing)a=reuse is {} previous?bodies.SingleOrDefault(e=>e.Id==previous.EntityA):bodies.FirstOrDefault(e=>e.Id!=b?.Id);
         if(a is null||b is null)throw new DevelopmentException("CONSOLE_JOINT_ENDPOINTS");
         // A shortcut refers to both original endpoint lifetimes, even when a UUID is reused.
         if(reuse is {} token&&(token.EntityA!=a.Id||token.IndexA!=a.Index||token.GenerationA!=a.Generation||token.EntityB!=b.Id||token.IndexB!=b.Index||token.GenerationB!=b.Generation))throw new DevelopmentException("CONSOLE_JOINT_ENDPOINT_LIFETIME");
@@ -168,7 +169,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     }
     private void Invoke(int id)
     {
-        if(ProductionController&&id is 3 or 4 or 19 or 20 or 21){Begin(()=>ProductionControllerAction(id));return;}if(ProductionController&&id is 12 or 13 or 14 or 15 or 16 or 17){error="CONSOLE_CONTROLLER_READ_ONLY";return;}if(ControllerMutable&&id>=35&&id<=43){Begin(()=>ControllerAction(id));return;}
+        if(ProductionController&&id is 3 or 4 or 19 or 20 or 21){Begin(()=>ProductionControllerAction(id));return;}if(ProductionController&&(id is 12 or 13 or 15 or 16 or 17||id==14&&!ProductionSceneEditing)){error="CONSOLE_CONTROLLER_READ_ONLY";return;}if(ControllerMutable&&id>=35&&id<=43){Begin(()=>ControllerAction(id));return;}
         if(work is not null)return;
         if(id is >=27 and <=34&&!AuthoringEditing){error="CONSOLE_AUTHORING_LEGACY_DISABLED";return;}
         if(id is >=22 and <=26&&!JointEditing){error="CONSOLE_JOINT_LEGACY_DISABLED";return;}

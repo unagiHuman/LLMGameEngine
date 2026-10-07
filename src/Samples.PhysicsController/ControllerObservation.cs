@@ -1,29 +1,35 @@
 using System.Globalization;
 using Engine.Contracts;
 using Engine.Physics;
+using Engine.Physics.Session;
+using Engine.Simulation;
 
 namespace Samples.PhysicsController;
 
-/// <summary>Stable presentation identifiers for this fixed numeric topology. Index/generation are display mirrors, not an ECS allocator or editable lifetime.</summary>
+/// <summary>Fixed presentation mirror, or an actual ECS lifetime when SceneEditing is enabled.</summary>
 public sealed record ControllerMirror(EntityId Entity, int Index, uint Generation, uint ColliderId, string Kind);
 
 public sealed class PhysicsControllerObservation
 {
     private readonly byte[] physics;
     private readonly ControllerMirror[] mirrors;
+    private readonly MutableJointBinding[] joints;
     internal PhysicsControllerObservation(PhysicsControllerGame game, RigidDynamicsWorld world, uint groundId,
         PhysicsVector3 groundNormal, PhysicsVector3 displacement, PhysicsVector3 carry, CapsuleControllerInput? input,
-        YawBoxCarryTarget? target, YawBoxCarryPlan? plan)
+        YawBoxCarryTarget? target, YawBoxCarryPlan? plan, PhysicsEntityBinding[]? bindings=null,EcsEntityState[]? entities=null,MutableJointBinding[]? jointBindings=null)
     {
         physics=world.Save(); ActorId=game.ActorId; GroundId=groundId; GroundNormal=groundNormal; Displacement=displacement; Carry=carry;
         PendingInput=input; PendingTarget=target; YawPlan=plan; Tick=game.Tick; ControllerProfile=game.ControllerProfile; Stabilized=game.Stabilized;
         ActiveControllerContract=game.ActiveControllerContract; ActiveExecutionContract=game.ActiveExecutionContract;
         var ids=world.Bodies.Select(b=>(b.State.Definition.Id,"Body")).Concat(world.Planes.Select(p=>(p.Id,"Plane"))).Concat(world.Meshes.Select(m=>(m.Id,"Mesh"))).OrderBy(x=>x.Id).ToArray();
-        mirrors=ids.Select((x,i)=>new ControllerMirror(EntityId.Parse("7e000000-0000-4000-8000-"+x.Id.ToString("x12",CultureInfo.InvariantCulture)),i,1,x.Id,x.Item2)).ToArray();
+        SceneEditing=game.SceneEditing;joints=jointBindings?.ToArray()??[];
+        mirrors=ids.Select((x,i)=>{var owner=bindings is null?null:entities!.Single(e=>e.Id==bindings.Single(b=>b.ColliderId==x.Id).EntityId);return owner is null?new ControllerMirror(EntityId.Parse("7e000000-0000-4000-8000-"+x.Id.ToString("x12",CultureInfo.InvariantCulture)),i,1,x.Id,x.Item2):new ControllerMirror(owner.Id,owner.Handle.Index,owner.Handle.Generation,x.Id,x.Item2);}).ToArray();
     }
     public RigidDynamicsWorld Physics=>RigidDynamicsWorld.Load(physics.AsSpan());
     public ControllerMirror[] Entities=>mirrors.ToArray();
     public ControllerMirror Mirror(uint collider)=>mirrors.Single(x=>x.ColliderId==collider);
+    public MutableJointBinding[] JointBindings=>joints.ToArray();
+    public bool SceneEditing {get;}
     public uint ActorId { get; }
     public uint GroundId { get; }
     public PhysicsVector3 GroundNormal { get; }

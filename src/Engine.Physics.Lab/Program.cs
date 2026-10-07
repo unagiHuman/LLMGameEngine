@@ -31,7 +31,7 @@ internal static partial class Program
     {bool rejected=false;try{action();}catch(Exception e)when(e is InvalidDataException or RigidBodyException or OverflowException){rejected=true;}Check(name,rejected,"Malformed input rejected before Session exchange.");}
     public static int Main(string[] args)
     {
-        string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false,historyOnly=false,historyOptions=false;
+        string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false,historyOnly=false,historyOptions=false,sceneEditing=false,sceneOptions=false;
         DevelopmentLogLevel logLevel=DevelopmentLogLevel.Test;
         PhysicsControllerProfile controllerProfile=PhysicsControllerProfile.Dynamic16;
         ControllerReplayHistory history=ControllerReplayHistory.Recent1Second;
@@ -55,6 +55,7 @@ internal static partial class Program
                 case "--production-history-only":verify=true;historyOnly=true;scenario=LabScenario.ControllerProduction;break;
                 case "--resume-production-controller":resumeProduction=Value(args,ref i);break;
                 case "--log-level":loggingOptions=true;logLevel=DevelopmentLogging.Parse(Value(args,ref i));break;
+                case "--scene-editing":sceneOptions=true;sceneEditing=Value(args,ref i) switch{"true"=>true,"false"=>false,_=>throw new ArgumentException("--scene-editing requires true|false.")};break;
                 case "--history":historyOptions=true;history=PhysicsControllerHistory.Parse(Value(args,ref i));break;
                 case "--controller-profile":controllerOptions=true;if(!Enum.TryParse(Value(args,ref i),true,out controllerProfile)||!Enum.IsDefined(controllerProfile))throw new ArgumentException("Unknown Controller profile.");break;
                 case "--stabilized":controllerOptions=true;if(!bool.TryParse(Value(args,ref i),out stabilized))throw new ArgumentException("--stabilized requires true or false.");break;
@@ -72,6 +73,8 @@ internal static partial class Program
             if(loggingOptions&&scenario!=LabScenario.ControllerProduction&&resumeProduction is null)throw new ArgumentException("--log-level requires ControllerProduction.");
             if(loggingOnly&&(scenario!=LabScenario.ControllerProduction||gpu||show||productionOnly||controllerOnly||mutableOnly||authoringOnly||historyOnly||resumes!=0))throw new ArgumentException("Use --production-logging-only without other modes.");
             if(historyOnly&&(scenario!=LabScenario.ControllerProduction||gpu||show||productionOnly||controllerOnly||mutableOnly||authoringOnly||loggingOnly||resumes!=0||history!=ControllerReplayHistory.Recent1Second))throw new ArgumentException("Use --production-history-only with the default 1s history and no other modes.");
+            if(sceneOptions&&(scenario!=LabScenario.ControllerProduction||resumes!=0||historyOnly||loggingOnly))throw new ArgumentException("--scene-editing requires ControllerProduction; resume restores saved Scene ownership.");
+            if(sceneEditing&&controllerProfile==PhysicsControllerProfile.Yaw17)throw new ArgumentException("Yaw17 does not support Scene editing.");
             if(stabilized&&controllerProfile==PhysicsControllerProfile.Yaw17)throw new ArgumentException("Yaw17 does not support Stabilization19.");
             output=Path.GetFullPath(output);if(Directory.Exists(output)||File.Exists(output))throw new ArgumentException("Output must be a new directory.");Directory.CreateDirectory(output);
         }
@@ -88,7 +91,7 @@ internal static partial class Program
             if(loggingOnly)VerifyProductionLogging(output!);
             else if(historyOnly)VerifyProductionHistory(build,output!,controllerProfile,stabilized);
             else if(resumeProduction is not null)ResumeProductionControllerLab(resumeProduction,output!);
-            else if(productionOnly)VerifyProductionControllerLab(build,output!,controllerProfile,stabilized,history);
+            else if(productionOnly)VerifyProductionControllerLab(build,output!,controllerProfile,stabilized,history,sceneEditing);
             else if(resumeController is not null)ResumeControllerLab(resumeController,output!);
             else if(controllerOnly)VerifyControllerLab(build,output!);
             else if(resumeEntity is not null)ResumeEntityLab(resumeEntity,output!);
@@ -101,7 +104,7 @@ internal static partial class Program
                 if(!OperatingSystem.IsWindows()||shaders is null)throw new ArgumentException("Visible Vulkan verification requires Windows and --shaders.");
                 shaders=Path.GetFullPath(shaders);var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
                 var lab=new LabSession(scenario,mutableGpu?PhysicsMutableProfile.Joints:PhysicsMutableProfile.Authoring);
-                if(scenario==LabScenario.ControllerProduction)lab.SelectProductionController(controllerProfile,stabilized,history);
+                if(scenario==LabScenario.ControllerProduction)lab.SelectProductionController(controllerProfile,stabilized,history,sceneEditing);
                 if(logging is not null)ordinaryLab=lab;
                 using var window=new LabWindow(paths,lab,build,output!,logging);
                 if(show){window.Run();if(logging is not null)logging.SaveLatest(lab.Save());window.Dispose();observation=window.Observation();gpuStatus="closed";}
@@ -127,7 +130,7 @@ internal static partial class Program
             else
             {
             var report=new LabReport(failure is null?"passed":"failed",runtime,Environment.ProcessId,build,buildFiles,Checks.ToArray(),gpuStatus,observation,failure,
-                (loggingOnly?"Production logging output policy only; no GPU or physics fixture suite. ":"")+(historyOnly?"Production rolling replay integration only; no GPU or legacy physics fixture suite. ":"")+(productionOnly||productionGpu||historyOnly||resumeProduction is not null?"Explicit ControllerProduction PHYLAB21 checkpoint and saved replay retention policy; fixed UUID mirrors are not owned ECS lifetimes. ":"")+(controllerOnly||controllerGpu||resumeController is not null?"Controller PHYLAB15 profile only. ":"")+(smokeOnly?"GPU-only smoke; CPU fixture suite and separate-PID resume are not rerun. ":"")+(authoringOnly||authoringGpu?"Authoring v14 profile only; legacy Lab fixtures are not rerun. ":mutableOnly||mutableGpu||resumeMutable is not null?"Mutable Body profile only; previous eleven Lab fixtures are not rerun. ":"")+"Windows x64 Physics Lab: fixed raw commands and complete Session Replay; Vulkan Color readback displayed by Win32/GDI. No direct GPU Present, frame-rate/G5 certification, other CPUs/Targets, fresh clone or CI acceptance.",
+                (loggingOnly?"Production logging output policy only; no GPU or physics fixture suite. ":"")+(historyOnly?"Production rolling replay integration only; no GPU or legacy physics fixture suite. ":"")+(productionOnly||productionGpu||historyOnly||resumeProduction is not null?"Explicit ControllerProduction PHYLAB21 fixed mirrors / PHYLAB22 editable full handles, checkpoint and saved replay retention policy. ":"")+(controllerOnly||controllerGpu||resumeController is not null?"Controller PHYLAB15 profile only. ":"")+(smokeOnly?"GPU-only smoke; CPU fixture suite and separate-PID resume are not rerun. ":"")+(authoringOnly||authoringGpu?"Authoring v14 profile only; legacy Lab fixtures are not rerun. ":mutableOnly||mutableGpu||resumeMutable is not null?"Mutable Body profile only; previous eleven Lab fixtures are not rerun. ":"")+"Windows x64 Physics Lab: fixed raw commands and complete Session Replay; Vulkan Color readback displayed by Win32/GDI. No direct GPU Present, frame-rate/G5 certification, other CPUs/Targets, fresh clone or CI acceptance.",
                 logging?.Level.ToString().ToLowerInvariant()??"detailed",logging?.DiscardedEvents??0);
             File.WriteAllText(Path.Combine(output!,"report.json"),JsonSerializer.Serialize(report,LabJson.Default.LabReport)+"\n");
             File.WriteAllLines(Path.Combine(output!,"states.tsv"),States);

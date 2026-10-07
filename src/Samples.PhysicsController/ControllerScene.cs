@@ -1,5 +1,7 @@
 using Engine.Core.Numerics.Prototypes;
 using Engine.Physics;
+using Engine.Contracts;
+using Engine.Physics.Session;
 
 namespace Samples.PhysicsController;
 
@@ -10,6 +12,9 @@ public static class ControllerScene
 {
     public const long S = Fix64.Scale;
     public const uint ActorId = 1, GroundId = 100;
+    public static EntityId Entity(uint collider) => EntityId.Parse("7e000000-0000-4000-8000-"+collider.ToString("x12",System.Globalization.CultureInfo.InvariantCulture));
+    public static PhysicsEntityBinding[] Bindings(RigidDynamicsWorld world) => world.Bodies.Select(b=>b.State.Definition.Id)
+        .Concat(world.Planes.Select(p=>p.Id)).Concat(world.Meshes.Select(m=>m.Id)).Order().Select(id=>new PhysicsEntityBinding(Entity(id),id)).ToArray();
     public static DynamicCapsuleControllerWorld Dynamic(bool stabilized = false)
     {
         var world = PushWorld(false);

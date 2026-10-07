@@ -1,0 +1,109 @@
+using Engine.Contracts;
+using Engine.Development;
+using Engine.Physics;
+using Engine.Physics.Session;
+using Engine.Simulation;
+
+namespace Samples.PhysicsController;
+
+public sealed partial class PhysicsControllerGame
+{
+    public const int MeshChunkCharacters=65536, MaximumMeshBase64Characters=103880;
+    private EditableControllerSession Scene()=>sceneOwner??throw new DevelopmentException("CONTROLLER_GAME_SCENE_EDIT_DISABLED");
+    public EcsEntityHandle Handle(EntityId entity)=>Scene().Get(entity).Handle;
+    private EcsEntityHandle OwnedHandle(string[] a,int start)
+    {
+        var entity=EntityId.Parse(a[start]);var handle=new EcsEntityHandle(checked((int)Raw(a[start+1])),UInt(a[start+2]));
+        if(Scene().Get(handle).Id!=entity)throw new DevelopmentException("CONTROLLER_GAME_OWNER");return handle;
+    }
+    public RigidPrimitiveDefinition BodyDefinition(EntityId entity)
+    {var body=Scene().Physics.Bodies.Single(b=>b.State.Definition.Id==Scene().GetColliderId(entity));return new(body.Geometry?.ShapeKind??(RigidGeometryKind)body.State.Definition.Shape,body.State.Definition.Dimensions,body.State.Definition.MassRaw);}
+    public DevelopmentCommand BodyDestroyCommand(EntityId entity)=>OwnedCommand("body-destroy",entity);
+    public DevelopmentCommand TerrainDestroyCommand(EntityId entity)=>OwnedCommand("terrain-destroy",entity);
+    private DevelopmentCommand OwnedCommand(string action,EntityId entity)
+    {var handle=Handle(entity);return new(action,[entity.ToString(),Text(handle.Index),Text(handle.Generation)]);}
+    public DevelopmentCommand BodyEditCommand(EntityId entity,RigidPrimitiveDefinition replacement)=>BodyEditCommand(entity,Handle(entity),BodyDefinition(entity),replacement);
+    public static DevelopmentCommand BodyEditCommand(EntityId entity,EcsEntityHandle handle,RigidPrimitiveDefinition expected,RigidPrimitiveDefinition replacement)
+    {
+        string[] P(RigidPrimitiveDefinition p)=>[p.Kind.ToString(),Text(p.Dimensions.XRaw),Text(p.Dimensions.YRaw),Text(p.Dimensions.ZRaw),Text(p.MassRaw)];
+        return new("body-edit",[entity.ToString(),Text(handle.Index),Text(handle.Generation),..P(expected),..P(replacement)]);
+    }
+    public static DevelopmentCommand CreateBodyCommand(EntityId entity,uint collider,RigidPrimitiveDefinition definition,PhysicsVector3 position,bool isStatic=false)
+        =>new("body-spawn",[entity.ToString(),Text(collider),definition.Kind.ToString(),Text(definition.Dimensions.XRaw),Text(definition.Dimensions.YRaw),Text(definition.Dimensions.ZRaw),Text(definition.MassRaw),Text(position.XRaw),Text(position.YRaw),Text(position.ZRaw),isStatic?"static":"dynamic"]);
+    public static DevelopmentCommand BodyPresetCommand(EntityId entity,uint collider,RigidGeometryKind kind,PhysicsVector3 position)
+    {
+        long s=ControllerScene.S;var dims=kind switch{RigidGeometryKind.Sphere=>new PhysicsVector3(s/8,0,0),RigidGeometryKind.Box=>new(s/8,s/8,s/8),RigidGeometryKind.Capsule=>new(s/8,s/4,0),_=>throw new DevelopmentException("CONTROLLER_GAME_SHAPE")};
+        return CreateBodyCommand(entity,collider,new(kind,dims,s),position);
+    }
+    public static DevelopmentCommand CreatePlaneCommand(EntityId entity,RigidPlane plane)=>new("terrain-spawn",[entity.ToString(),Text(plane.Id),"Plane",Text(plane.Normal.XRaw),Text(plane.Normal.YRaw),Text(plane.Normal.ZRaw),Text(plane.OffsetRaw)]);
+    public static DevelopmentCommand CreateMeshCommand(EntityId entity,RigidStaticMeshCollider collider)
+    {
+        var bytes=collider.Mesh.Save();if(!RigidStaticMesh.Load(bytes).Save().AsSpan().SequenceEqual(bytes))throw new DevelopmentException("CONTROLLER_GAME_MESH_CANONICAL");
+        string encoded=Convert.ToBase64String(bytes);int split=Math.Min(encoded.Length,MeshChunkCharacters);
+        return new("mesh-spawn",[entity.ToString(),Text(collider.Id),Text(collider.Position.XRaw),Text(collider.Position.YRaw),Text(collider.Position.ZRaw),encoded[..split],encoded[split..]]);
+    }
+    public DevelopmentCommand CreateJointCommand(JointDefinition d,EntityId entityA,EntityId entityB)
+    {
+        var a=Handle(entityA);var b=Handle(entityB);
+        if(Scene().GetColliderId(entityA)!=d.BodyA||Scene().GetColliderId(entityB)!=d.BodyB)throw new DevelopmentException("CONTROLLER_GAME_JOINT_ENDPOINT");
+        string[] V(PhysicsVector3 v)=>[Text(v.XRaw),Text(v.YRaw),Text(v.ZRaw)];
+        return new("joint-spawn",[Text(d.Id),d.Kind.ToString(),entityA.ToString(),Text(a.Index),Text(a.Generation),entityB.ToString(),Text(b.Index),Text(b.Generation),..V(d.LocalAnchorA),..V(d.LocalAnchorB),..V(d.LocalAxisA),..V(d.LocalAxisB),..V(d.LocalReferenceA),..V(d.LocalReferenceB),Text(d.LowerAngleRaw),Text(d.UpperAngleRaw),Text(d.MotorSpeedRaw),Text(d.MaximumMotorTorqueRaw),d.LimitEnabled?"true":"false",d.MotorEnabled?"true":"false"]);
+    }
+    public DevelopmentCommand JointDestroyCommand(uint id)
+    {var handle=Scene().GetJointHandle(id);return new("joint-destroy",[Text(id),handle.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)]);}
+    private DevelopmentCommand JointPreset(uint id,string kind,EntityId entityA,EntityId entityB)
+    {
+        var world=Scene().Physics;uint idA=Scene().GetColliderId(entityA),idB=Scene().GetColliderId(entityB);
+        var a=world.Bodies.Single(b=>b.State.Definition.Id==idA);var b=world.Bodies.Single(b=>b.State.Definition.Id==idB);
+        var jointKind=JointType(kind);var anchor=a.State.Orientation.Conjugate().Rotate(b.State.Position-a.State.Position);
+        var axis=jointKind==JointKind.Hinge?PhysicsVector3.UnitZ:default;var reference=jointKind==JointKind.Hinge?PhysicsVector3.UnitX:default;
+        return CreateJointCommand(new(id,jointKind,idA,idB,anchor,default,a.State.Orientation.Conjugate().Rotate(axis),b.State.Orientation.Conjugate().Rotate(axis),a.State.Orientation.Conjugate().Rotate(reference),b.State.Orientation.Conjugate().Rotate(reference)),entityA,entityB);
+    }
+    private DevelopmentCommand ExpandSceneCommand(DevelopmentCommand command)
+    {
+        var a=command.Arguments;
+        if(command.Action=="body-spawn"&&a.Length==6)return BodyPresetCommand(EntityId.Parse(a[0]),UInt(a[1]),Kind(a[2]),Vector(a,3));
+        if(command.Action=="joint-preset"){Count(a,4);return JointPreset(UInt(a[0]),a[1],EntityId.Parse(a[2]),EntityId.Parse(a[3]));}
+        if(command.Action=="terrain-preset")
+        {
+            Count(a,3);var entity=EntityId.Parse(a[0]);uint id=UInt(a[1]);long s=ControllerScene.S;
+            return a[2] switch{"Wall"=>CreatePlaneCommand(entity,new(id,PhysicsVector3.UnitX,-2*s)),"Flat"=>CreateMeshCommand(entity,new(id,EditableMesh(),new(-2*s,s/4,-2*s))),"Ramp"=>CreateMeshCommand(entity,new(id,EditableMesh(true),new(-2*s,s/4,-2*s))),_=>throw new DevelopmentException("CONTROLLER_GAME_TERRAIN_PRESET")};
+        }
+        return command;
+    }
+    private static RigidStaticMesh EditableMesh(bool ramp=false)
+    {long h=ControllerScene.S/2,r=ramp?ControllerScene.S/4:0;return RigidStaticMesh.Cook([new(1,new(-h,0,-h),new(-h,0,h),new(h,r,-h)),new(2,new(h,r,-h),new(-h,0,h),new(h,r,h))],RigidMeshSidedness.FrontOnly);}
+    private void ApplySceneCommand(DevelopmentCommand command)
+    {
+        var scene=Scene();var a=command.Arguments;
+        switch(command.Action)
+        {
+            case "body-spawn":
+                Count(a,11);if(a[10] is not("static" or "dynamic"))throw new DevelopmentException("CONTROLLER_GAME_BODY_MODE");
+                uint id=UInt(a[1]);var body=RigidShapeMassProperties.CreateBody(id,Raw(a[6]),new(Kind(a[2]),Vector(a,3)),Vector(a,7),isStatic:a[10]=="static");
+                scene.QueueCreateBody(new(EntityId.Parse(a[0]),"Body/"+a[1],[]),new(body,Continuous:a[10]=="dynamic"));break;
+            case "body-destroy":Count(a,3);scene.QueueDestroy(OwnedHandle(a,0));break;
+            case "body-edit":Count(a,13);scene.QueueEditBody(OwnedHandle(a,0),Primitive(a,3),Primitive(a,8));break;
+            case "terrain-spawn":Count(a,7);if(a[2]!="Plane")throw new DevelopmentException("CONTROLLER_GAME_TERRAIN_KIND");scene.QueueCreatePlane(new(EntityId.Parse(a[0]),"Plane/"+a[1],[]),new(new(UInt(a[1]),Vector(a,3),Raw(a[6]))));break;
+            case "mesh-spawn":Count(a,7);scene.QueueCreateMesh(new(EntityId.Parse(a[0]),"Mesh/"+a[1],[]),new(new(UInt(a[1]),DecodeMesh(a[5],a[6]),Vector(a,2))));break;
+            case "terrain-destroy":Count(a,3);scene.QueueDestroyTerrain(OwnedHandle(a,0));break;
+            case "joint-spawn":Count(a,32);var handleA=OwnedHandle(a,2);var handleB=OwnedHandle(a,5);scene.QueueCreateJoint(new(UInt(a[0]),JointType(a[1]),scene.GetColliderId(EntityId.Parse(a[2])),scene.GetColliderId(EntityId.Parse(a[5])),Vector(a,8),Vector(a,11),Vector(a,14),Vector(a,17),Vector(a,20),Vector(a,23),Raw(a[26]),Raw(a[27]),Raw(a[28]),Raw(a[29]),Bool(a[30]),Bool(a[31])),handleA,handleB);break;
+            case "joint-destroy":Count(a,2);if(!ulong.TryParse(a[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ulong generation)||generation.ToString(System.Globalization.CultureInfo.InvariantCulture)!=a[1])throw new DevelopmentException("CONTROLLER_GAME_GENERATION");scene.QueueDestroyJoint(new(UInt(a[0]),generation));break;
+            case "clear-commands":Count(a,0);scene.ClearCommands();break;
+            default:throw new DevelopmentException("CONTROLLER_GAME_COMMAND");
+        }
+    }
+    private static uint UInt(string value)=>checked((uint)Raw(value));
+    private static PhysicsVector3 Vector(string[] a,int start)=>new(Raw(a[start]),Raw(a[start+1]),Raw(a[start+2]));
+    private static RigidPrimitiveDefinition Primitive(string[] a,int start)=>new(Kind(a[start]),Vector(a,start+1),Raw(a[start+4]));
+    private static RigidGeometryKind Kind(string value)=>value switch{"Sphere"=>RigidGeometryKind.Sphere,"Box"=>RigidGeometryKind.Box,"Capsule"=>RigidGeometryKind.Capsule,_=>throw new DevelopmentException("CONTROLLER_GAME_SHAPE")};
+    private static JointKind JointType(string value)=>value switch{"BallSocket"=>JointKind.BallSocket,"Hinge"=>JointKind.Hinge,_=>throw new DevelopmentException("CONTROLLER_GAME_JOINT_KIND")};
+    private static RigidStaticMesh DecodeMesh(string first,string second)
+    {
+        if(first.Length is 0 or >MeshChunkCharacters||second.Length>MaximumMeshBase64Characters-MeshChunkCharacters||first.Length%4!=0||second.Length%4!=0||second.Length!=0&&first.Length!=MeshChunkCharacters)throw new DevelopmentException("CONTROLLER_GAME_MESH_CHUNKS");
+        string encoded=first+second;if(encoded.Length>MaximumMeshBase64Characters)throw new DevelopmentException("CONTROLLER_GAME_MESH_SIZE");
+        byte[] bytes;try{bytes=Convert.FromBase64String(encoded);}catch(FormatException){throw new DevelopmentException("CONTROLLER_GAME_MESH_BASE64");}
+        if(bytes.Length is <84 or >RigidStaticMesh.MaximumSnapshotBytes||Convert.ToBase64String(bytes)!=encoded)throw new DevelopmentException("CONTROLLER_GAME_MESH_BASE64");
+        var mesh=RigidStaticMesh.Load(bytes);if(!mesh.Save().AsSpan().SequenceEqual(bytes))throw new DevelopmentException("CONTROLLER_GAME_MESH_CANONICAL");return mesh;
+    }
+}

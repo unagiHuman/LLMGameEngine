@@ -9,7 +9,7 @@ using Engine.Rendering;
 
 namespace Samples.PhysicsController;
 
-/// <summary>Owned current dimensions/Cook and fixed UUID mirrors drive rendering. Float values never return to Simulation.</summary>
+/// <summary>Owned current dimensions/Cook and the selected fixed or ECS lifetime identities drive rendering. Float values never return to Simulation.</summary>
 public sealed class PhysicsControllerPresentation
 {
     public const string AssetRecipe="controller-production-capsule16x24-cooktri-finiteplanehalf2-support-v1";
@@ -35,7 +35,7 @@ public sealed class PhysicsControllerPresentation
         foreach(var body in world.Bodies)
         {
             var d=body.State.Definition;var g=body.Geometry??new((RigidGeometryKind)d.Shape,d.Dimensions);var pose=Matrix4x4.CreateFromQuaternion(Q(body.State.Orientation))*Matrix4x4.CreateTranslation(V(body.State.Position));string source=Source(d.Id,"body");
-            // Fixed mirror identity describes this owned topology. Triggers are visible boundaries.
+            // Current owner identity describes this topology. Triggers are visible boundaries.
             if(world.CollisionConfiguration?.Filters.Any(f=>f.Id==d.Id&&f.IsTrigger)==true)
             {
                 var half=V(g.Dimensions);var corners=Enumerable.Range(0,8).Select(i=>Vector3.Transform(new Vector3((i&1)==0?-half.X:half.X,(i&2)==0?-half.Y:half.Y,(i&4)==0?-half.Z:half.Z),pose)).ToArray();
@@ -52,7 +52,7 @@ public sealed class PhysicsControllerPresentation
         }
         foreach(var plane in world.Planes)Instance(Register(Plane(plane.Normal)),session.GroundId==plane.Id?2:3,Matrix4x4.CreateTranslation(V(plane.Normal*Fix64.FromRaw(plane.OffsetRaw))),false,Source(plane.Id,"plane")+"/finite-display-half2");
         foreach(var mesh in world.Meshes)Instance(Register(Cook(mesh.Mesh)),session.GroundId==mesh.Id?2:3,Matrix4x4.CreateTranslation(V(mesh.Position)),true,Source(mesh.Id,"mesh"));
-        foreach(var joint in world.Joints){var a=world.Bodies.Single(b=>b.State.Definition.Id==joint.BodyA);var b=world.Bodies.Single(b=>b.State.Definition.Id==joint.BodyB);Line(V(a.State.Position+a.State.Orientation.Rotate(joint.LocalAnchorA)),V(b.State.Position+b.State.Orientation.Rotate(joint.LocalAnchorB)),4,"controller-production/joint/"+joint.Id+"/fixed-topology");}
+        foreach(var joint in world.Joints){var a=world.Bodies.Single(b=>b.State.Definition.Id==joint.BodyA);var b=world.Bodies.Single(b=>b.State.Definition.Id==joint.BodyB);string source="controller-production/joint/"+joint.Id+"/fixed-topology";if(game.SceneEditing){var owner=session.JointBindings.Single(b=>b.Handle.Id==joint.Id);source=$"controller-production/joint/{owner.Handle.Id}/{owner.Handle.Generation}/a/{owner.EntityA}/{owner.HandleA.Index}/{owner.HandleA.Generation}/b/{owner.EntityB}/{owner.HandleB.Index}/{owner.HandleB.Generation}";}Line(V(a.State.Position+a.State.Orientation.Rotate(joint.LocalAnchorA)),V(b.State.Position+b.State.Orientation.Rotate(joint.LocalAnchorB)),4,source);}
         string canonical=Convert.ToBase64String(game.Save()),assets=Hash(Encoding.UTF8.GetBytes(string.Join('|',meshes.Select(m=>m.Id+":"+m.AssetSha256).Concat(materials.Select(m=>m.Id+":"+m.AssetSha256)))));
         // The rendering ABI has a 32-bit presentation counter. Authority keeps
         // the absolute 64-bit Tick in canonical Game bytes and host metadata.

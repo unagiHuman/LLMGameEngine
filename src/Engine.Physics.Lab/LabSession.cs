@@ -91,9 +91,9 @@ internal sealed partial class LabSession
         var bytes = controller?.Save() ?? candidate.Save();
         Scenario = scenario; ordinaryWorld = candidate; Controller = controller; entityOwner=null;mutableOwner=null;controllerOwner=null;productionOwner=null;initial = bytes; commands = []; cursor = 0; nextSequence = 1; Paused = true; LastStep = default;
     }
-    internal void SelectProductionController(Samples.PhysicsController.PhysicsControllerProfile profile=Samples.PhysicsController.PhysicsControllerProfile.Dynamic16,bool stabilized=false,Samples.PhysicsController.ControllerReplayHistory history=Samples.PhysicsController.ControllerReplayHistory.Recent1Second)
+    internal void SelectProductionController(Samples.PhysicsController.PhysicsControllerProfile profile=Samples.PhysicsController.PhysicsControllerProfile.Dynamic16,bool stabilized=false,Samples.PhysicsController.ControllerReplayHistory history=Samples.PhysicsController.ControllerReplayHistory.Recent1Second,bool editableScene=false)
     {
-        var owner=new ProductionControllerLabOwner(profile,stabilized,history);var world=owner.World;
+        var owner=new ProductionControllerLabOwner(profile,stabilized,history,editableScene);var world=owner.World;
         Scenario=LabScenario.ControllerProduction;productionOwner=owner;ordinaryWorld=world;controller=null;entityOwner=null;mutableOwner=null;controllerOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=true;LastStep=default;
     }
     private EntityLabOwner RequireEntity()=>entityOwner??throw new InvalidDataException("LAB_ENTITY_SCENARIO");
@@ -200,7 +200,7 @@ internal sealed partial class LabSession
     }
     internal void Load(ReadOnlySpan<byte> bytes)
     {
-        if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYLAB21"u8))
+        if(bytes.Length>=8&&(bytes[..8].SequenceEqual("PHYLAB21"u8)||bytes[..8].SequenceEqual("PHYLAB22"u8)))
         {var loaded=ProductionControllerLabOwner.Load(bytes);var world=loaded.Owner.World;Scenario=LabScenario.ControllerProduction;ordinaryWorld=world;productionOwner=loaded.Owner;controllerOwner=null;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYLAB15"u8))
         {var loaded=ControllerLabOwner.Load(bytes);var world=loaded.Owner.World;Scenario=LabScenario.MutableController;ordinaryWorld=world;controllerOwner=loaded.Owner;productionOwner=null;controller=null;entityOwner=null;mutableOwner=null;initial=[];commands=[];cursor=0;nextSequence=1;Paused=loaded.Paused;LastStep=default;return;}

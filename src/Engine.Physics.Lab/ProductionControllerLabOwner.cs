@@ -5,18 +5,19 @@ using Samples.PhysicsController;
 
 namespace Engine.Physics.Lab;
 
-/// <summary>Complete Game authority and Lab scheduling. Fixed UUID mirrors do not claim ECS lifetimes.</summary>
+/// <summary>Complete Game authority and Lab scheduling for fixed mirrors or explicitly editable ECS lifetimes.</summary>
 internal sealed class ProductionControllerLabOwner
 {
     internal const int MaximumSaveBytes=16*1024*1024;
     internal PhysicsControllerGame Game {get;private set;}
-    internal ProductionControllerLabOwner(PhysicsControllerProfile profile=PhysicsControllerProfile.Dynamic16,bool stabilized=false,ControllerReplayHistory history=ControllerReplayHistory.Recent1Second)
-        :this(new PhysicsControllerGame(profile,stabilized,history)){}
+    internal ProductionControllerLabOwner(PhysicsControllerProfile profile=PhysicsControllerProfile.Dynamic16,bool stabilized=false,ControllerReplayHistory history=ControllerReplayHistory.Recent1Second,bool editableScene=false)
+        :this(new PhysicsControllerGame(profile,stabilized,history,editableScene)){}
     private ProductionControllerLabOwner(PhysicsControllerGame game)=>Game=game;
     internal RigidDynamicsWorld World=>Game.Observe().Physics;
     internal byte[] StateBytes=>Game.NumericBytes;
     internal ProductionControllerLabOwner Fork()=>new((PhysicsControllerGame)Game.Fork());
     internal void Execute(string action)=>Game.Execute(new DevelopmentCommand(action,[]),static(s,d)=>checked(s+d));
+    internal void Execute(DevelopmentCommand command)=>Game.Execute(command,static(s,d)=>checked(s+d));
     internal void Step()=>Execute("step");
     internal void Reset()=>Execute("reset");
     internal void Walk(bool reverse)=>Execute(reverse?"left":"right");
@@ -26,13 +27,13 @@ internal sealed class ProductionControllerLabOwner
     internal byte[] Save(bool paused)
     {
         var game=Game.Save();using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
-        writer.Write("PHYLAB21"u8);writer.Write(21u);writer.Write(paused);writer.Write(game.Length);writer.Write(game);writer.Flush();
+        writer.Write(Game.SceneEditing?"PHYLAB22"u8:"PHYLAB21"u8);writer.Write(Game.SceneEditing?22u:21u);writer.Write(paused);writer.Write(game.Length);writer.Write(game);writer.Flush();
         var payload=stream.ToArray();if(payload.Length+32>MaximumSaveBytes)throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SIZE");
         return[..payload,..SHA256.HashData(payload)];
     }
     internal static (ProductionControllerLabOwner Owner,bool Paused) Load(ReadOnlySpan<byte> bytes)
     {
-        if(bytes.Length is <49 or >MaximumSaveBytes||!bytes[..8].SequenceEqual("PHYLAB21"u8)||BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])!=21||bytes[12]>1||BinaryPrimitives.ReadInt32LittleEndian(bytes[13..])!=bytes.Length-49||!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..]))throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SAVE");
+        if(bytes.Length is <49 or >MaximumSaveBytes||!(bytes[..8].SequenceEqual("PHYLAB21"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==21||bytes[..8].SequenceEqual("PHYLAB22"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==22)||bytes[12]>1||BinaryPrimitives.ReadInt32LittleEndian(bytes[13..])!=bytes.Length-49||!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..]))throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SAVE");
         var owner=new ProductionControllerLabOwner(PhysicsControllerGame.FromSave(bytes[17..^32]));bool paused=bytes[12]!=0;
         if(!owner.Save(paused).AsSpan().SequenceEqual(bytes))throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_CANONICAL");return(owner,paused);
     }

@@ -10,6 +10,7 @@ internal static class Program
         try
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Any(a=>a is "--verify-scene-editing" or "--resume-scene-editing"))return ControllerSceneEditChecks.Run(args);
             if(args.Any(a=>a is "--verify" or "--resume")) return ControllerProductionChecks.Run(args);
             Console.Error.WriteLine("Use --verify --output <new>, --resume <pending.game> --output <new>, or --development-runner --game-profile dynamic16|joint18|yaw17 [--stabilized true|false]."); return 1;
         }

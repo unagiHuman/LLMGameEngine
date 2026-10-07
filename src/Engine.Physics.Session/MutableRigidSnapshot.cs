@@ -14,6 +14,10 @@ public sealed partial class MutableRigidSession
     private static byte[] JointFingerprint => SHA256.HashData([.. Fingerprint, .. Utf8.GetBytes(JointContractId + "|" + RigidDynamicsWorld.JointTopologyContractId + "|" + RigidDynamicsWorld.ContactManifoldCcdContractId)]);
     private static byte[] AuthoringFingerprint => SHA256.HashData([.. JointFingerprint, .. Utf8.GetBytes(AuthoringContractId + "|"
         + RigidDynamicsWorld.TerrainTopologyContractId + "|" + RigidDynamicsWorld.BodyDefinitionContractId)]);
+    public const string EditableControllerContractId = "rigid-ecs-editable-controller-explicit-v19-primitivecas-terrain-joint-fullsave-v22";
+    public bool EditableControllerEnabled => _editableController;
+    private static byte[] EditableControllerFingerprint => SHA256.HashData([.. AuthoringFingerprint,
+        .. Utf8.GetBytes(EditableControllerContractId + "|" + RigidDynamicsWorld.StabilizationV19ContractId)]);
 
     private static byte[] EncodeBody(BodyTopologyAddition addition)
     {
@@ -51,9 +55,9 @@ public sealed partial class MutableRigidSession
         ValidateAuthoringPending(pending);
         var state = ecs.Save(); var body = physics.Save();
         using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Utf8, true);
-        w.Write(_authoringTopology ? "RIGSES14"u8 : _jointTopology ? "RIGSES13"u8 : "RIGSES12"u8);
-        w.Write(_authoringTopology ? 14u : _jointTopology ? 13u : 12u);
-        w.Write(_authoringTopology ? AuthoringFingerprint : _jointTopology ? JointFingerprint : Fingerprint); w.Write(_lineage);
+        w.Write(_editableController ? "RIGSES22"u8 : _authoringTopology ? "RIGSES14"u8 : _jointTopology ? "RIGSES13"u8 : "RIGSES12"u8);
+        w.Write(_editableController ? 22u : _authoringTopology ? 14u : _jointTopology ? 13u : 12u);
+        w.Write(_editableController ? EditableControllerFingerprint : _authoringTopology ? AuthoringFingerprint : _jointTopology ? JointFingerprint : Fingerprint); w.Write(_lineage);
         w.Write(_fixedBindings.Length); w.Write(state.Length); w.Write(body.Length); w.Write(pending.Length);
         foreach (var root in _fixedBindings) { WriteId(w, root.EntityId.ToString()); w.Write(root.ColliderId); }
         w.Write(state); w.Write(body);
@@ -103,10 +107,11 @@ public sealed partial class MutableRigidSession
         if (bytes.Length < 124 || bytes.Length > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new EcsException("MUTABLE_SNAPSHOT_HASH");
         var r = new SnapshotReader(bytes[..^32]);
-        var magic = r.Bytes(8); bool authoringTopology = magic.SequenceEqual("RIGSES14"u8);
+        var magic = r.Bytes(8); bool editableController = magic.SequenceEqual("RIGSES22"u8);
+        bool authoringTopology = editableController || magic.SequenceEqual("RIGSES14"u8);
         bool jointTopology = authoringTopology || magic.SequenceEqual("RIGSES13"u8);
-        if (!jointTopology && !magic.SequenceEqual("RIGSES12"u8) || r.UInt() != (authoringTopology ? 14u : jointTopology ? 13u : 12u)
-            || !r.Bytes(32).SequenceEqual(authoringTopology ? AuthoringFingerprint : jointTopology ? JointFingerprint : Fingerprint))
+        if (!jointTopology && !magic.SequenceEqual("RIGSES12"u8) || r.UInt() != (editableController ? 22u : authoringTopology ? 14u : jointTopology ? 13u : 12u)
+            || !r.Bytes(32).SequenceEqual(editableController ? EditableControllerFingerprint : authoringTopology ? AuthoringFingerprint : jointTopology ? JointFingerprint : Fingerprint))
             throw new EcsException("MUTABLE_SNAPSHOT_FORMAT");
         var lineage = r.Bytes(32).ToArray();
         int count = r.Count(96), ecsLength = r.Count(EcsWorld.MaximumSnapshotBytes), physicsLength = r.Count(MaximumSnapshotBytes), np = r.Count(MaximumPendingCommands);
@@ -173,7 +178,7 @@ public sealed partial class MutableRigidSession
             }
         }
         if (r.Remaining != 0) throw new EcsException("MUTABLE_SNAPSHOT_TRAILING");
-        var session = new MutableRigidSession(ecs, physics, fixedBindings, lineage, pending, jointTopology, lifetimes, nextGeneration, authoringTopology);
+        var session = new MutableRigidSession(ecs, physics, fixedBindings, lineage, pending, jointTopology, lifetimes, nextGeneration, authoringTopology, editableController);
         session.ValidateAuthoringPending(pending);
         foreach (var command in pending) session.ValidateCommand(command);
         if (!session.Save().AsSpan().SequenceEqual(bytes)) throw new EcsException("MUTABLE_SNAPSHOT_CANONICAL");
@@ -184,7 +189,7 @@ public sealed partial class MutableRigidSession
     public void Restore(ReadOnlySpan<byte> bytes)
     {
         Outside(); var candidate = Load(bytes);
-        if (_authoringTopology != candidate._authoringTopology || _jointTopology != candidate._jointTopology || !_lineage.AsSpan().SequenceEqual(candidate._lineage)
+        if (_editableController != candidate._editableController || _authoringTopology != candidate._authoringTopology || _jointTopology != candidate._jointTopology || !_lineage.AsSpan().SequenceEqual(candidate._lineage)
             || !_fixedBindings.AsSpan().SequenceEqual(candidate._fixedBindings)
             || !FixedContractSame(_physics, candidate._physics, _jointTopology, _authoringTopology)) throw new EcsException("MUTABLE_RESTORE_PROFILE");
         var protectedIds = _fixedBindings.Select(b => b.ColliderId)
@@ -199,6 +204,7 @@ public sealed partial class MutableRigidSession
     }
     private static bool FixedContractSame(RigidDynamicsWorld a, RigidDynamicsWorld b, bool jointTopology, bool authoringTopology = false)
     {
+        if (a.StabilizationV19Enabled != b.StabilizationV19Enabled) return false;
         if (authoringTopology)
             return a.ContactManifoldCcdProfile == b.ContactManifoldCcdProfile && a.Settings == b.Settings && a.SleepConfiguration == b.SleepConfiguration;
         if (a.ContactManifoldCcdProfile != b.ContactManifoldCcdProfile || a.Settings != b.Settings || a.SleepConfiguration != b.SleepConfiguration || !a.Planes.SequenceEqual(b.Planes)
