@@ -60,6 +60,9 @@ public sealed class RigidQueryShape
     /// The body's ID does not imply self-exclusion; use a filter SourceId.
     /// </summary>
     public static RigidQueryShape FromBody(ContactBody body) => new(body);
+    /// <summary>A cooked solid posed about its centre of mass.</summary>
+    public static RigidQueryShape ConvexHull(PhysicsVector3 center, RigidConvexHull hull, PhysicsQuaternion? orientation = null)
+        => Create(center,RigidGeometry.ConvexHull(hull),orientation);
 
     private static RigidQueryShape Create(PhysicsVector3 center, RigidGeometry geometry, PhysicsQuaternion? orientation)
     {

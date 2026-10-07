@@ -11,6 +11,7 @@ internal static class Program
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
             if(args.Contains("--verify-query-usability",StringComparer.Ordinal))return QueryUsabilityVerification.Run(args);
+            if(args.Any(a=>a is "--verify-convex-hull" or "--resume-convex-hull"))return ConvexHullVerification.Run(args);
             if(args.Any(a=>a is "--verify-joint-types" or "--resume-joint-types"))return JointTypesVerification.Run(args);
             if(args.Any(a=>a is "--verify-materials" or "--resume-materials"))return MaterialVerification.Run(args);
             if(args.Any(a=>a is "--verify-coupled" or "--resume-coupled"))return ControllerCoupledChecks.Run(args);

@@ -37,7 +37,8 @@ public sealed partial class RigidDynamicsWorld
         var nested = LoadCore(nestedBytes, meshContext, collision,kinematics); var continuous = new uint[count]; uint previous = 0;
         for (int i = 0; i < count; i++) { continuous[i] = r.UInt(); if (continuous[i] <= previous) throw new RigidBodyException("ACTIVITY_SNAPSHOT_ORDER"); previous = continuous[i]; }
         // Legacy nested formats already own their CCD list; a shape v2 nested payload cannot.
-        if (!nestedBytes[..8].SequenceEqual("PHYSHAP2"u8) && !continuous.SequenceEqual(nested._continuousBodies)) throw new RigidBodyException("ACTIVITY_SNAPSHOT_CCD");
+        if (!nestedBytes[..8].SequenceEqual("PHYSHAP2"u8) && !nestedBytes[..8].SequenceEqual("PHYCVX29"u8)
+            && !continuous.SequenceEqual(nested._continuousBodies)) throw new RigidBodyException("ACTIVITY_SNAPSHOT_CCD");
         SleepSettings? settings = null; BodySleepState[] states = [];
         if (r.Flag())
         {

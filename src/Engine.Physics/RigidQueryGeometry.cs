@@ -38,7 +38,7 @@ internal static class RigidQueryGeometry
         public static Point operator *(Point a, Fraction t) => new(a.X * t, a.Y * t, a.Z * t);
         internal PhysicsVector3 Rounded => new(RigidShapeGeometry.Round(X.N, X.D), RigidShapeGeometry.Round(Y.N, Y.D), RigidShapeGeometry.Round(Z.N, Z.D));
     }
-    internal readonly record struct Primitive(uint ChildId, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation);
+    internal readonly record struct Primitive(uint ChildId, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation, RigidConvexHull? Hull = null);
     internal readonly record struct RayResult(Fraction Fraction, bool Inside, PhysicsVector3 Normal);
     internal static Fraction Dot(Point a, Point b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     internal static Point Cross(Point a, Point b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
@@ -61,7 +61,7 @@ internal static class RigidQueryGeometry
         var state = body.State;
         if (body.Geometry is not { } geometry)
             return [new(0, (RigidGeometryKind)state.Definition.Shape, state.Definition.Dimensions, state.Position, state.Orientation)];
-        if (geometry.ShapeKind != RigidGeometryKind.Compound) return [new(0, geometry.ShapeKind, geometry.Dimensions, state.Position, state.Orientation)];
+        if (geometry.ShapeKind != RigidGeometryKind.Compound) return [new(0, geometry.ShapeKind, geometry.Dimensions, state.Position, state.Orientation, geometry.Hull)];
         return geometry.Children.Select(c =>
         {
             var q = state.Orientation * c.LocalOrientation;
@@ -76,7 +76,12 @@ internal static class RigidQueryGeometry
     }
     internal static Point[] Vertices(Primitive p)
     {
-        var m = p.Orientation.ToMatrix3(); var result = new Point[8];
+        var m = p.Orientation.ToMatrix3();
+        if(p.Hull is {} hull)return hull.VertexData.Select(v=>Point.Of(p.Position)+new Point(
+            Fraction.Make((BigInteger)m.M11Raw*v.XRaw+(BigInteger)m.M12Raw*v.YRaw+(BigInteger)m.M13Raw*v.ZRaw,S),
+            Fraction.Make((BigInteger)m.M21Raw*v.XRaw+(BigInteger)m.M22Raw*v.YRaw+(BigInteger)m.M23Raw*v.ZRaw,S),
+            Fraction.Make((BigInteger)m.M31Raw*v.XRaw+(BigInteger)m.M32Raw*v.YRaw+(BigInteger)m.M33Raw*v.ZRaw,S))).ToArray();
+        var result = new Point[8];
         for (int i = 0; i < 8; i++)
         {
             BigInteger x = (i & 1) == 0 ? -p.Dimensions.XRaw : p.Dimensions.XRaw;
@@ -176,6 +181,13 @@ internal static class RigidQueryGeometry
     private static IEnumerable<Point> FaceAxes(Point[] v) => Faces.Take(1).Concat(Faces.Skip(2).Take(1)).Concat(Faces.Skip(4).Take(1)).Select(f => Cross(v[f[1]] - v[f[0]], v[f[2]] - v[f[0]]));
     internal static bool Intersects(Primitive a, Primitive b)
     {
+        if(a.Kind==RigidGeometryKind.ConvexHull||b.Kind==RigidGeometryKind.ConvexHull)
+        {
+            bool ap=a.Kind is RigidGeometryKind.Box or RigidGeometryKind.ConvexHull;
+            bool bp=b.Kind is RigidGeometryKind.Box or RigidGeometryKind.ConvexHull;
+            if(ap&&bp)return RigidConvexGeometry.Intersects(RigidConvexGeometry.Of(a),RigidConvexGeometry.Of(b));
+            return RigidConvexGeometry.CurveIntersects(RigidConvexGeometry.Of(ap?a:b),ap?b:a);
+        }
         if (a.Kind != RigidGeometryKind.Box && b.Kind != RigidGeometryKind.Box)
         {
             var x = Segment(a); var y = Segment(b); long radius = checked(a.Dimensions.XRaw + b.Dimensions.XRaw);
@@ -196,6 +208,7 @@ internal static class RigidQueryGeometry
     }
     internal static bool Intersects(Primitive p, RigidMeshTriangle t)
     {
+        if(p.Hull is not null)return RigidConvexGeometry.Intersects(RigidConvexGeometry.Of(p),RigidConvexGeometry.Triangle(t));
         Point[] triangle = [Point.Of(t.A), Point.Of(t.B), Point.Of(t.C)];
         if (p.Kind != RigidGeometryKind.Box)
         {
@@ -207,14 +220,14 @@ internal static class RigidQueryGeometry
     internal static bool Intersects(Primitive p, RigidPlane plane)
     {
         var n = Point.Of(plane.Normal); var offset = Fraction.Make((BigInteger)plane.OffsetRaw * S, 1);
-        if (p.Kind == RigidGeometryKind.Box) return Vertices(p).Any(v => Leq(Dot(n, v), offset));
+        if (p.Kind is RigidGeometryKind.Box or RigidGeometryKind.ConvexHull) return Vertices(p).Any(v => Leq(Dot(n, v), offset));
         var axis = Segment(p); var side = new[] { Dot(n, axis.A) - offset, Dot(n, axis.B) - offset }.Min();
         return side.N.Sign <= 0 || Leq(side * side, Square(n) * Fraction.Make((BigInteger)p.Dimensions.XRaw * p.Dimensions.XRaw, 1));
     }
     internal static PhysicsAabb Bounds(Primitive p)
     {
-        Point[] points = p.Kind == RigidGeometryKind.Box ? Vertices(p) : [Segment(p).A, Segment(p).B];
-        long radius = p.Kind == RigidGeometryKind.Box ? 0 : p.Dimensions.XRaw;
+        Point[] points = p.Kind is RigidGeometryKind.Box or RigidGeometryKind.ConvexHull ? Vertices(p) : [Segment(p).A, Segment(p).B];
+        long radius = p.Kind is RigidGeometryKind.Box or RigidGeometryKind.ConvexHull ? 0 : p.Dimensions.XRaw;
         long Floor(Fraction value) { var q = BigInteger.DivRem(value.N, value.D, out var r); return checked((long)(r.Sign < 0 ? q - 1 : q)); }
         long Ceil(Fraction value) => checked(-Floor(-value));
         return new(new(checked(Floor(points.Min(v => v.X)) - radius), checked(Floor(points.Min(v => v.Y)) - radius), checked(Floor(points.Min(v => v.Z)) - radius)),
@@ -242,6 +255,7 @@ internal static class RigidQueryGeometry
     }
     internal static RayResult? Ray(Primitive p, PhysicsVector3 origin, PhysicsVector3 travel)
     {
+        if(p.Hull is not null)return RigidConvexGeometry.Ray(RigidConvexGeometry.Of(p),origin,travel);
         var a = Point.Of(origin); var v = Point.Of(travel);
         if (p.Kind == RigidGeometryKind.Box)
         {

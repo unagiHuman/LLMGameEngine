@@ -42,6 +42,7 @@ internal static partial class Program
             {
                 case "--verify":verify=true;break;case "--gpu":gpu=true;break;case "--show":show=true;gpu=true;break;
                 case "--gpu-smoke":smokeOnly=true;gpu=true;break;
+                case "--convex-only":verify=true;scenario=LabScenario.ConvexHull;break;
                 case "--mutable-only":verify=true;mutableOnly=true;scenario=LabScenario.MutableBodies;break;
                 case "--mutable-gpu-smoke":smokeOnly=true;gpu=true;mutableGpu=true;scenario=LabScenario.MutableBodies;break;
                 case "--authoring-only":verify=true;authoringOnly=true;scenario=LabScenario.MutableBodies;break;
@@ -66,6 +67,8 @@ internal static partial class Program
                 default:throw new ArgumentException("Unknown option: "+args[i]);
             }
             int resumes=(resumeEntity is null?0:1)+(resumeMutable is null?0:1)+(resumeController is null?0:1)+(resumeProduction is null?0:1);
+            if(args.Contains("--convex-only",StringComparer.Ordinal)&&(scenario!=LabScenario.ConvexHull||gpu||show||resumes!=0
+                ||mutableOnly||authoringOnly||controllerOnly||productionOnly||loggingOnly||historyOnly))throw new ArgumentException("--convex-only requires the ConvexHull CPU scenario without other modes.");
             if(scenario==LabScenario.ControllerProduction){productionOnly|=verify&&!loggingOnly&&!historyOnly;productionGpu|=gpu&&!show;}
             if(output is null||resumes>1||resumes>0&&(verify||show||gpu)||resumes==0&&!verify&&!show&&!smokeOnly||smokeOnly&&(verify||show)||(mutableOnly?1:0)+(authoringOnly?1:0)+(controllerOnly?1:0)+(productionOnly?1:0)>1||(mutableGpu?1:0)+(authoringGpu?1:0)+(controllerGpu?1:0)+(productionGpu?1:0)>1)throw new ArgumentException("Use one verification/show/resume mode and a new --output directory.");
             if(controllerOptions&&(scenario!=LabScenario.ControllerProduction||resumes!=0))throw new ArgumentException("Controller options require the ControllerProduction scenario; resume restores its saved profile and mode.");
@@ -100,6 +103,7 @@ internal static partial class Program
             else if(resumeMutable is not null)ResumeMutableLab(resumeMutable,output!);
             else if(mutableOnly)VerifyMutableLab(build,output!);
             else if(authoringOnly)VerifyAuthoringLab(build,output!);
+            else if(verify && args.Contains("--convex-only",StringComparer.Ordinal))VerifyConvexLab(build);
             else if(verify)Verify(build,output!);
             if(gpu)
             {
@@ -112,8 +116,9 @@ internal static partial class Program
                 if(show){window.Run();if(logging is not null)logging.SaveLatest(lab.Save());window.Dispose();observation=window.Observation();gpuStatus="closed";}
                 else
                 {
-                    observation=productionGpu?window.SmokeProductionController():controllerGpu?window.SmokeController():authoringGpu?window.SmokeAuthoring():mutableGpu?window.SmokeMutable():window.Smoke();Check("gpu-visible-window",observation.WasVisible&&observation.WindowHandle!=0,"Actual Win32 HWND reported visible.");
-                    Check("gpu-multiple-ticks-controls",observation.Events.Count(e=>e.Applied&&e.Action=="step")>=(productionGpu?8:100)&&observation.Frames>=(productionGpu?8:100)&&observation.PaintCalls>0,"Scripted WM_COMMAND uses actual controls, including pending Save/Load and raw Replay.");
+                    observation=scenario==LabScenario.ConvexHull?window.SmokeConvexHull():productionGpu?window.SmokeProductionController():controllerGpu?window.SmokeController():authoringGpu?window.SmokeAuthoring():mutableGpu?window.SmokeMutable():window.Smoke();Check("gpu-visible-window",observation.WasVisible&&observation.WindowHandle!=0,"Actual Win32 HWND reported visible.");
+                    int minimumFrames=productionGpu||scenario==LabScenario.ConvexHull?8:100;
+                    Check("gpu-multiple-ticks-controls",observation.Events.Count(e=>e.Applied&&e.Action=="step")>=minimumFrames&&observation.Frames>=minimumFrames&&observation.PaintCalls>0,"Scripted WM_COMMAND uses actual controls, including pending Save/Load and raw Replay.");
                     Check("gpu-image-evidence",observation.GpuRgbaSha256.Length==64&&observation.ScreenshotSha256.Length==64&&File.Exists(Path.Combine(output!,"gpu-final.png")),"Actual Vulkan Color and native window capture saved as PNG.");
                     Check("gpu-normal-close-resource-zero",observation.Resources.Live==0&&observation.Resources.AllocationBytes==0,"Normal WM_CLOSE and completed-fence Dispose return all Vulkan resources.");gpuStatus="passed";
                 }

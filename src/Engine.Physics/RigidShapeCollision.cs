@@ -7,9 +7,10 @@ namespace Engine.Physics;
 public static class RigidShapeCollision
 {
     public const string ContractId = "physics-capsule-compound-childmanifold-q32.32-v2";
+    public const string ConvexHullContractId = RigidConvexCollision.ContractId;
     public const int MaximumPairContacts = 256;
     private const long S = Fix64.Scale, Skin = RigidCollision.ContactMarginRaw;
-    private readonly record struct Leaf(uint Body, uint Child, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation)
+    private readonly record struct Leaf(uint Body, uint Child, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation, RigidConvexHull? Hull = null)
     {
         public FreeRigidBody Legacy => new(new(Body, Kind == RigidGeometryKind.Sphere ? RigidShape.Sphere : RigidShape.Box, S, Dimensions),
             Position, default, Orientation, default);
@@ -59,7 +60,9 @@ public static class RigidShapeCollision
         var result = new List<RigidContact>();
         foreach (var child in Leaves(body))
         {
-            if (child.Kind != RigidGeometryKind.Capsule)
+            if(child.Hull is not null)
+                result.AddRange(RigidConvexCollision.Plane(child.Body,new(child.Child,child.Kind,child.Dimensions,child.Position,child.Orientation,child.Hull),plane,margin).Select(c=>c with{ChildA=child.Child}));
+            else if (child.Kind != RigidGeometryKind.Capsule)
                 result.AddRange(RigidCollision.AgainstPlaneUnchecked(child.Legacy, plane,margin).Select(c => c with { ChildA = child.Child }));
             else
             {
@@ -85,7 +88,7 @@ public static class RigidShapeCollision
         if (body.Geometry is not { } geometry) return [new(state.Definition.Id, 0, (RigidGeometryKind)state.Definition.Shape, state.Definition.Dimensions, state.Position, state.Orientation)];
         Leaf Make(uint id, RigidGeometry g, PhysicsVector3 p, PhysicsQuaternion q) => new(state.Definition.Id, id,
             g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? RigidGeometryKind.Sphere : g.ShapeKind,
-            g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? new(g.Dimensions.XRaw, 0, 0) : g.Dimensions, p, q);
+            g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? new(g.Dimensions.XRaw, 0, 0) : g.Dimensions, p, q, g.Hull);
         if (geometry.ShapeKind != RigidGeometryKind.Compound) return [Make(0, geometry, state.Position, state.Orientation)];
         var result = new Leaf[geometry.ChildSpan.Length]; int index = 0;
         foreach (var child in geometry.ChildSpan)
@@ -126,11 +129,15 @@ public static class RigidShapeCollision
         var contacts = new List<RigidContact>();
         foreach (var childA in Leaves(a).Where(c => c.Child == hit.ChildA))
         {
-            if (plane is { } p && childA.Kind == RigidGeometryKind.Box)
+            if(plane is {} hullPlane && childA.Hull is not null)
+                contacts.AddRange(RigidConvexCollision.Plane(childA.Body,new(childA.Child,childA.Kind,childA.Dimensions,childA.Position,childA.Orientation,childA.Hull),hullPlane,band));
+            else if (plane is { } p && childA.Kind == RigidGeometryKind.Box)
                 contacts.AddRange(RigidCollision.AgainstPlaneUnchecked(childA.Legacy, p, band).Select(c => c with { ChildA = childA.Child }));
             else if (b is { } other)
                 foreach (var childB in Leaves(other).Where(c => c.Child == hit.ChildB))
-                    if (childA.Kind != RigidGeometryKind.Capsule && childB.Kind != RigidGeometryKind.Capsule
+                    if(childA.Hull is not null||childB.Hull is not null)
+                        contacts.AddRange(Primitive(childA,childB,band).Select(c=>c with{ChildA=childA.Child,ChildB=childB.Child}));
+                    else if (childA.Kind != RigidGeometryKind.Capsule && childB.Kind != RigidGeometryKind.Capsule
                         && (childA.Kind == RigidGeometryKind.Box || childB.Kind == RigidGeometryKind.Box))
                         contacts.AddRange(RigidCollision.BetweenUnchecked(childA.Legacy, childB.Legacy, band)
                             .Select(c => c with { ChildA = c.BodyA == a.State.Definition.Id ? childA.Child : childB.Child,
@@ -145,13 +152,15 @@ public static class RigidShapeCollision
     }
     private static PhysicsAabb LeafBounds(Leaf leaf)
     {
-        var b = RigidShapeGeometry.PrimitiveBounds(leaf.Kind, leaf.Dimensions, leaf.Position, leaf.Orientation);
+        var b = leaf.Hull is {} hull ? RigidQueryGeometry.Bounds(new(leaf.Child,leaf.Kind,leaf.Dimensions,leaf.Position,leaf.Orientation,hull))
+            : RigidShapeGeometry.PrimitiveBounds(leaf.Kind, leaf.Dimensions, leaf.Position, leaf.Orientation);
         var margin = new PhysicsVector3(Skin, Skin, Skin); return new(b.Min - margin, b.Max + margin);
     }
     private static bool Overlap(PhysicsAabb a, PhysicsAabb b) => a.Min.XRaw <= b.Max.XRaw && b.Min.XRaw <= a.Max.XRaw
         && a.Min.YRaw <= b.Max.YRaw && b.Min.YRaw <= a.Max.YRaw && a.Min.ZRaw <= b.Max.ZRaw && b.Min.ZRaw <= a.Max.ZRaw;
     private static RigidContact[] Primitive(Leaf a, Leaf b,long margin=Skin)
     {
+        if(a.Hull is not null||b.Hull is not null)return RigidConvexCollision.Between(a.Body,new(a.Child,a.Kind,a.Dimensions,a.Position,a.Orientation,a.Hull),b.Body,new(b.Child,b.Kind,b.Dimensions,b.Position,b.Orientation,b.Hull),margin);
         if (a.Kind != RigidGeometryKind.Capsule && b.Kind != RigidGeometryKind.Capsule)
             return RigidCollision.BetweenUnchecked(a.Legacy, b.Legacy,margin);
         if (a.Kind == RigidGeometryKind.Capsule)

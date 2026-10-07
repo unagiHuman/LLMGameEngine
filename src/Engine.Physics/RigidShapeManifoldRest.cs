@@ -113,6 +113,12 @@ public static partial class RigidShapeSweep
             rate=checked(rate+Axis(PhysicsVector3.UnitX,leaf.Dimensions.XRaw)
                 +Axis(PhysicsVector3.UnitY,leaf.Dimensions.YRaw)+Axis(PhysicsVector3.UnitZ,leaf.Dimensions.ZRaw));
         else if(leaf.Kind==RigidGeometryKind.Capsule)rate=checked(rate+Axis(PhysicsVector3.UnitY,leaf.Dimensions.YRaw));
+        else if(leaf.Kind==RigidGeometryKind.ConvexHull)
+            // A different hull vertex may become the support during this drift.
+            // Bound every vertex's instantaneous projected arm speed, rather
+            // than only the currently clipped/reduced contact points. The
+            // existing radius term below bounds its change over the full drift.
+            rate=checked(rate+leaf.Hull!.VertexData.Max(v=>Projection(placed.Orientation.Rotate(v))));
         // Normalized Euler follows a fixed angular axis with angular speed at
         // most |omega|. The projected support derivative changes by at most
         // 2*radius*|omega|^2*t, including the change in that angular speed.

@@ -17,6 +17,7 @@ internal sealed partial class LabView
     internal string AssetHash { get; }
     private readonly Dictionary<(long Radius,long Half),int> capsuleMeshes = [];
     private readonly Dictionary<string,int> terrainMeshes = [];
+    private readonly int convexMesh;
     private readonly string build, run;
     internal LabView(string build, string run)
     {
@@ -26,6 +27,7 @@ internal sealed partial class LabView
         { var key=(geometry.Dimensions.XRaw,geometry.Dimensions.YRaw);capsuleMeshes[key]=meshes.Count;meshes.Add(Capsule(key.Item1,key.Item2)); }
         terrainMeshes[LabFixtures.Terrain.AssetHash]=meshes.Count; meshes.Add(TerrainMesh(LabFixtures.Terrain));
         terrainMeshes[LabFixtures.CcdWall.AssetHash]=meshes.Count; meshes.Add(TerrainMesh(LabFixtures.CcdWall));
+        convexMesh=meshes.Count; meshes.Add(ConvexMesh(LabFixtures.Convex));
         Meshes=meshes.ToArray();
         Vector3[] palette=[new(.23f,.65f,.95f),new(.95f,.42f,.22f),new(.38f,.82f,.38f),new(.76f,.38f,.9f),new(.95f,.75f,.15f),new(.2f,.8f,.76f),new(.85f,.36f,.62f),new(.65f,.63f,.35f)];
         var materials=new List<ForwardMaterial>();
@@ -73,6 +75,7 @@ internal sealed partial class LabView
             if(geometry.ShapeKind==RigidGeometryKind.Box){mesh=0;scale=V(geometry.Dimensions);}
             else if(geometry.ShapeKind==RigidGeometryKind.Sphere){mesh=1;scale=new((float)(geometry.Dimensions.XRaw/S));}
             else if(geometry.ShapeKind==RigidGeometryKind.Capsule){mesh=capsuleMeshes[(geometry.Dimensions.XRaw,geometry.Dimensions.YRaw)];scale=Vector3.One;}
+            else if(geometry.ShapeKind==RigidGeometryKind.ConvexHull && geometry.Hull!.Equals(LabFixtures.Convex)){mesh=convexMesh;scale=Vector3.One;}
             else throw new InvalidDataException("LAB_RENDER_GEOMETRY");
             instances.Add(new(next++,mesh,material,Matrix4x4.CreateScale(scale)*pose,true,source));
         }

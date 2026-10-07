@@ -28,7 +28,7 @@ public static partial class RigidShapeSweep
     public const int MaximumDistanceIterations = 64, MaximumAdvanceIterations = 64, MaximumBisectionIterations = 32;
     public const long ContactBandRaw = 4096, FractionBracketRaw = 4096, DistanceGuardRaw = 1024, DistanceIntervalRaw = 3072;
     private const long S = Fix64.Scale, H = S / 256;
-    private readonly record struct Leaf(uint Id, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 LocalPosition, PhysicsQuaternion LocalOrientation);
+    private readonly record struct Leaf(uint Id, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 LocalPosition, PhysicsQuaternion LocalOrientation, RigidConvexHull? Hull = null);
     private readonly record struct Placed(Leaf Leaf, PhysicsVector3 Position, PhysicsQuaternion Orientation, PhysicsVector3 RootPosition, PhysicsVector3 Velocity, PhysicsVector3 Omega);
     private readonly record struct SupportPoint(PhysicsVector3 Point, uint Feature);
     private readonly record struct Vertex(PhysicsVector3 A, PhysicsVector3 B, uint FeatureA, uint FeatureB)
@@ -61,9 +61,9 @@ public static partial class RigidShapeSweep
             if ((!body.IsStatic || body.IsKinematic) && Int128.Abs((Int128)Norm(body.State.Orientation) - S) > 8) throw new RigidBodyException("SHAPE_SWEEP_UNIT_INPUT");
             Body = body; Omega = RigidContactSolver.AngularVelocity(body); Leaves = ReadLeaves(body);
             Radius = body.Geometry is { ShapeKind: RigidGeometryKind.Compound } compound
-                ? compound.Children.Max(c => checked(RigidShapeGeometry.LengthCeiling(c.LocalPosition) + LeafRadius(c.Geometry.ShapeKind, c.Geometry.Dimensions)))
+                ? compound.Children.Max(c => checked(RigidShapeGeometry.LengthCeiling(c.LocalPosition) + LeafRadius(c.Geometry.ShapeKind, c.Geometry.Dimensions,c.Geometry.Hull)))
                 : body.State.Definition.Shape switch
-            { RigidShape.Sphere => body.State.Definition.Dimensions.XRaw, RigidShape.Capsule => checked(body.State.Definition.Dimensions.XRaw + body.State.Definition.Dimensions.YRaw),
+            { RigidShape.ConvexHull => body.Geometry!.Hull!.RadiusRaw, RigidShape.Sphere => body.State.Definition.Dimensions.XRaw, RigidShape.Capsule => checked(body.State.Definition.Dimensions.XRaw + body.State.Definition.Dimensions.YRaw),
                 _ => RigidShapeGeometry.LengthCeiling(body.State.Definition.Dimensions) };
         }
         internal ContactBody At(long time)
@@ -450,6 +450,12 @@ public static partial class RigidShapeSweep
     private static SupportPoint Support(Placed shape, PhysicsVector3 direction)
     {
         var kind = shape.Leaf.Kind; var d = shape.Leaf.Dimensions;
+        if(shape.Leaf.Hull is {} hull)
+        {
+            var matrix=shape.Orientation.ToMatrix3();int selected=0;var point=shape.Position+matrix.Transform(hull.VertexData[0]);var best=BigDot(point,direction);
+            for(int i=1;i<hull.VertexData.Length;i++){var p=shape.Position+matrix.Transform(hull.VertexData[i]);var projection=BigDot(p,direction);if(projection>best){selected=i;point=p;best=projection;}}
+            return new(point,(uint)selected);
+        }
         if (kind == RigidGeometryKind.Sphere) return new(shape.Position + Unit(direction) * Fix64.FromRaw(d.XRaw), 0);
         var r = shape.Orientation.ToMatrix3(); var axes = new[] { new PhysicsVector3(r.M11Raw, r.M21Raw, r.M31Raw), new(r.M12Raw, r.M22Raw, r.M32Raw), new(r.M13Raw, r.M23Raw, r.M33Raw) };
         int Sign(int axis)
@@ -521,8 +527,8 @@ public static partial class RigidShapeSweep
     private static Leaf[] ReadLeaves(ContactBody body)
     {
         if (body.Geometry is not { ShapeKind: RigidGeometryKind.Compound } compound)
-            return [new(0, (RigidGeometryKind)body.State.Definition.Shape, body.State.Definition.Dimensions, default, PhysicsQuaternion.Identity)];
-        return compound.Children.Select(c => new Leaf(c.Id, c.Geometry.ShapeKind, c.Geometry.Dimensions, c.LocalPosition, c.LocalOrientation)).ToArray();
+            return [new(0, (RigidGeometryKind)body.State.Definition.Shape, body.State.Definition.Dimensions, default, PhysicsQuaternion.Identity,body.Geometry?.Hull)];
+        return compound.Children.Select(c => new Leaf(c.Id, c.Geometry.ShapeKind, c.Geometry.Dimensions, c.LocalPosition, c.LocalOrientation,c.Geometry.Hull)).ToArray();
     }
     private static long Speed(Motion a, Motion? b,bool jointProfile=false)
     {
@@ -537,7 +543,7 @@ public static partial class RigidShapeSweep
         // of a capsule is invariant too; only its centreline rotates. Compound
         // offsets still contribute, including offset sphere children.
         long Radius(Leaf leaf)=>checked(RigidShapeGeometry.LengthCeiling(leaf.LocalPosition)+(leaf.Kind switch
-            {RigidGeometryKind.Sphere=>0,RigidGeometryKind.Capsule=>leaf.Dimensions.YRaw,_=>RigidShapeGeometry.LengthCeiling(leaf.Dimensions)}));
+            {RigidGeometryKind.Sphere=>0,RigidGeometryKind.Capsule=>leaf.Dimensions.YRaw,RigidGeometryKind.ConvexHull=>leaf.Hull!.RadiusRaw,_=>RigidShapeGeometry.LengthCeiling(leaf.Dimensions)}));
         long radius=motion.Leaves.Max(Radius);
         return radius==0?0:checked((long)(((Int128)RigidShapeGeometry.LengthCeiling(motion.Omega)*checked(radius+ContactBandRaw)+S-1)/S));
     }
@@ -553,8 +559,8 @@ public static partial class RigidShapeSweep
         long rate = checked(angularRate + guardRate);
         return separation >= rate;
     }
-    private static long LeafRadius(RigidGeometryKind kind, PhysicsVector3 d) => kind switch
-    { RigidGeometryKind.Sphere => d.XRaw, RigidGeometryKind.Capsule => checked(d.XRaw + d.YRaw), _ => RigidShapeGeometry.LengthCeiling(d) };
+    private static long LeafRadius(RigidGeometryKind kind, PhysicsVector3 d, RigidConvexHull? hull=null) => kind switch
+    { RigidGeometryKind.Sphere => d.XRaw, RigidGeometryKind.Capsule => checked(d.XRaw + d.YRaw), RigidGeometryKind.ConvexHull=>hull!.RadiusRaw, _ => RigidShapeGeometry.LengthCeiling(d) };
     private static long Travel(long speed, long time) => checked((long)(((Int128)speed * time + S - 1) / S));
     private static long Fraction(long time, long duration) => duration == 0 ? 0 : DynamicsMath.Divide((Int128)time * S, duration);
     private static long FractionSpan(long lo, long hi, long duration) => checked(Fraction(hi, duration) - Fraction(lo, duration));

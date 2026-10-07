@@ -4,7 +4,7 @@ namespace Engine.Physics;
 
 public static partial class RigidShapeSweep
 {
-    private static RigidQueryGeometry.Primitive QueryPrimitive(Placed p) => new(p.Leaf.Id, p.Leaf.Kind, p.Leaf.Dimensions, p.Position, p.Orientation);
+    private static RigidQueryGeometry.Primitive QueryPrimitive(Placed p) => new(p.Leaf.Id, p.Leaf.Kind, p.Leaf.Dimensions, p.Position, p.Orientation,p.Leaf.Hull);
     private static Placed QueryPlace(Motion motion, Leaf leaf, long time)
     {
         var first = motion.Place(leaf, 0); var displacement = first.Velocity * Fix64.FromRaw(time);

@@ -17,6 +17,7 @@ public static class RigidShapeMassProperties
     }
     internal static PhysicsMatrix3 ComputeUnitInertia(RigidGeometry geometry)
     {
+        if(geometry.Hull is {} hull)return hull.UnitInertia;
         var d = geometry.Dimensions; BigInteger r = d.XRaw, h = d.YRaw;
         if (geometry.ShapeKind == RigidGeometryKind.Sphere)
         {

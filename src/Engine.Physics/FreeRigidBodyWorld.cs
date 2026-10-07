@@ -5,7 +5,7 @@ using Engine.Core.Numerics.Prototypes;
 
 namespace Engine.Physics;
 
-public enum RigidShape : uint { Sphere = 1, Box = 2, Capsule = 3, Compound = 4 }
+public enum RigidShape : uint { Sphere = 1, Box = 2, Capsule = 3, Compound = 4, ConvexHull = 5 }
 /// <summary>Sphere dimensions=(radius,0,0); Box dimensions are half extents, in metres.</summary>
 public readonly record struct RigidBodyDefinition(uint Id, RigidShape Shape, long MassRaw, PhysicsVector3 Dimensions);
 /// <summary>Orientation maps local to world; AngularMomentum is in world space.</summary>

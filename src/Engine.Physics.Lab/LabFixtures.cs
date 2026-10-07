@@ -4,11 +4,13 @@ using Engine.Physics.Session;
 
 namespace Engine.Physics.Lab;
 
-internal enum LabScenario : uint { Ragdoll = 1, RestingIslands = 2, CapsuleCcd = 3, CompoundCcd = 4, JointCcd = 5, Terrain = 6, MeshCcd = 7, QueryTriggers = 8, KinematicPlatforms = 9, CapsuleController = 10, EntitySession = 11, MutableBodies = 12, MutableController = 13, ControllerProduction = 14 }
+internal enum LabScenario : uint { Ragdoll = 1, RestingIslands = 2, CapsuleCcd = 3, CompoundCcd = 4, JointCcd = 5, Terrain = 6, MeshCcd = 7, QueryTriggers = 8, KinematicPlatforms = 9, CapsuleController = 10, EntitySession = 11, MutableBodies = 12, MutableController = 13, ControllerProduction = 14, ConvexHull = 15 }
 
 internal static class LabFixtures
 {
     internal const long S = Fix64.Scale;
+    internal static readonly RigidConvexHull Convex = RigidConvexHull.Cook([
+        new(S/2,0,0),new(0,S/2,0),new(0,0,S/2),new(-S/2,-S/2,-S/2)]);
     internal static readonly PhysicsQuaternion RootQ = new PhysicsQuaternion(0, 0, 1672539045, 3955926847).Canonicalize();
     internal static readonly PhysicsQuaternion ChildQ = new PhysicsQuaternion(0, 0, 514160015, 4264080622).Canonicalize();
     internal static readonly PhysicsQuaternion ArmQ = new PhysicsQuaternion(0, 0, 3037000500, 3037000500).Canonicalize();
@@ -33,7 +35,7 @@ internal static class LabFixtures
         Quad(new(S/2,0,-2*S),new(S/2,0,2*S),new(4*S,S/2,2*S),new(4*S,S/2,-2*S));
         return RigidStaticMesh.Cook(triangles, RigidMeshSidedness.FrontOnly);
     }
-    internal static string Name(LabScenario s) => s switch
+    internal static string Name(LabScenario s) => s == LabScenario.ConvexHull ? "Convex Hull / cooked solid, contacts and full replay" : s switch
     { LabScenario.Ragdoll => "Ragdoll / 6 bodies, 5 joints", LabScenario.RestingIslands => "Resting islands / sleep and wake", LabScenario.CapsuleCcd => "Rotating capsule CCD", LabScenario.CompoundCcd => "Rotating compound CCD",LabScenario.JointCcd=>"Joint CCD / linked capsules", LabScenario.Terrain=>"Terrain / finite mesh, ramp and gap",LabScenario.MeshCcd=>"Mesh CCD / finite triangles and linked capsules",LabScenario.QueryTriggers=>"Queries / filters and sampled triggers",LabScenario.KinematicPlatforms=>"Kinematic / friction platform and moving joint anchor",LabScenario.CapsuleController=>"Capsule controller / sliding, steps and platform carry",LabScenario.EntitySession=>"Entity Session / typed input, trigger and full replay",LabScenario.MutableBodies=>"Mutable Body / topology, generation and full replay", LabScenario.MutableController=>"Mutable Controller / owned support and full replay", LabScenario.ControllerProduction=>"Controller Production / explicit D16, J18, Y17 and mode", _ => throw new InvalidDataException("LAB_SCENARIO") };
     internal static long R(string text) => Fix64.Parse(text).Raw;
     private static ContactBody Body(uint id, RigidGeometry geometry, PhysicsVector3 p, long mass = S,
@@ -42,6 +44,11 @@ internal static class LabFixtures
     internal static RigidDynamicsWorld Create(LabScenario scenario)
     {
         if (!Enum.IsDefined(scenario)) throw new InvalidDataException("LAB_SCENARIO");
+        if (scenario == LabScenario.ConvexHull)
+            return new([Body(1,RigidGeometry.ConvexHull(Convex),new(0,S,0),q:RootQ),
+                Body(2,RigidGeometry.Sphere(S/4),new(3*S/2,S/4,0))],
+                [new(100,PhysicsVector3.UnitY,0)],new(new(0,-2*S,0),0,S/2,true),
+                sleep:new SleepSettings());
         if(scenario==LabScenario.EntitySession)
         {
             var original=Create(LabScenario.CapsuleController);

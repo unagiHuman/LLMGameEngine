@@ -10,7 +10,7 @@ public static class RigidMeshCollision
     public const int MaximumContacts = 8192;
     private const long S = Fix64.Scale, Skin = RigidCollision.ContactMarginRaw;
     private const ulong FeaturePrefix = 0xD5UL << 56;
-    private readonly record struct Leaf(uint Body, uint Child, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation);
+    private readonly record struct Leaf(uint Body, uint Child, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation, RigidConvexHull? Hull = null);
     private readonly record struct Fraction(BigInteger N, BigInteger D) : IComparable<Fraction>
     {
         public static Fraction Make(BigInteger n, BigInteger d)
@@ -69,7 +69,8 @@ public static class RigidMeshCollision
         var result = new List<RigidContact>(); var margin = new PhysicsVector3(Skin, Skin, Skin);
         foreach (var leaf in Leaves(body))
         {
-            var bounds = RigidShapeGeometry.PrimitiveBounds(leaf.Kind, leaf.Dimensions, leaf.Position, leaf.Orientation);
+            var bounds = leaf.Hull is {} hull ? RigidQueryGeometry.Bounds(new(leaf.Child,leaf.Kind,leaf.Dimensions,leaf.Position,leaf.Orientation,hull))
+                : RigidShapeGeometry.PrimitiveBounds(leaf.Kind, leaf.Dimensions, leaf.Position, leaf.Orientation);
             var local = new PhysicsAabb(bounds.Min - collider.Position - margin, bounds.Max - collider.Position + margin);
             var attemptedPatches = new HashSet<int>(); var handledPatches = new HashSet<int>();
             foreach (uint id in collider.Mesh.CandidateTriangleIds(local))
@@ -91,6 +92,7 @@ public static class RigidMeshCollision
                     RigidGeometryKind.Sphere => Sphere(leaf, collider, triangle,continuousSeams),
                     RigidGeometryKind.Capsule => Capsule(leaf, collider, triangle,continuousSeams),
                     RigidGeometryKind.Box => BoxTriangle(new(leaf, leaf.Orientation.ToMatrix3()), collider, triangle),
+                    RigidGeometryKind.ConvexHull => RigidConvexCollision.Mesh(leaf.Body,new(leaf.Child,leaf.Kind,leaf.Dimensions,leaf.Position,leaf.Orientation,leaf.Hull),collider,triangle,Skin),
                     _ => throw new RigidBodyException("MESH_SHAPE")
                 };
                 foreach (var c in contacts)
@@ -240,7 +242,7 @@ public static class RigidMeshCollision
         var state = body.State;
         if (body.Geometry is not { } geometry) return [new(state.Definition.Id, 0, (RigidGeometryKind)state.Definition.Shape, state.Definition.Dimensions, state.Position, state.Orientation)];
         Leaf Make(uint child, RigidGeometry g, PhysicsVector3 p, PhysicsQuaternion q) => new(state.Definition.Id, child,
-            g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? RigidGeometryKind.Sphere : g.ShapeKind, g.Dimensions, p, q);
+            g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? RigidGeometryKind.Sphere : g.ShapeKind, g.Dimensions, p, q, g.Hull);
         if (geometry.ShapeKind != RigidGeometryKind.Compound) return [Make(0, geometry, state.Position, state.Orientation)];
         var result = new Leaf[geometry.ChildSpan.Length]; int i = 0;
         foreach (var child in geometry.ChildSpan)

@@ -87,7 +87,7 @@ public sealed partial class RigidDynamicsWorld
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYQRY07"u8)) throw new RigidBodyException("FILTER_SNAPSHOT_NESTED");
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYACT03"u8)) return LoadActivity(bytes, meshContext, collision,kinematics);
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYCCD04"u8)) return LoadActivity(bytes, meshContext, collision,kinematics);
-        if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYSHAP2"u8)) return LoadShapes(bytes, meshContext, collision,kinematics);
+        if (bytes.Length >= 8 && (bytes[..8].SequenceEqual("PHYSHAP2"u8) || bytes[..8].SequenceEqual("PHYCVX29"u8))) return LoadShapes(bytes, meshContext, collision,kinematics);
         if(kinematics is not null)throw new RigidBodyException("KINEMATIC_SNAPSHOT_GEOMETRY");
         if (bytes.Length < 325 || bytes.Length > 1100000) throw new RigidBodyException("DYNAMICS_SNAPSHOT_FORMAT");
         Span<byte> digest = stackalloc byte[32]; SHA256.HashData(bytes[..^32], digest);
