@@ -199,7 +199,7 @@ public sealed partial class RigidDynamicsWorld
                 && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0 && _settings.FrictionRaw != 0
                 && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB)))
                 SolveStabilizedDynamicVelocityPhase(candidate,states,contacts,target,normal,tangent);
-            else if(_controllerExecutionPolicy==ControllerExecutionPolicy.Joint18 && _joints.Length!=0)
+            else if(_jointControllerContactRecovery && _joints.Length!=0)
                 SolveJointControllerVelocityPhase(candidate,states,contacts,target,normal,tangent,jointOrder,
                     ref warmCount,ref coldContactCount);
             else
@@ -252,6 +252,8 @@ public sealed partial class RigidDynamicsWorld
         if(activity is not null)ValidateActivity(candidate,activity,checked(Tick+1),cache,states);
         var triggerPairs = FindTriggerPairs(candidate);
         var result = new DynamicsStepResult(events.ToArray(), warmCount, continuousCount, coldJointCount,coldContactCount) { TriggerEvents = TriggerChanges(triggerPairs) };
+        if(_controllerExecutionPolicy==ControllerExecutionPolicy.Integrated24)
+            for(int i=0;i<candidate.Length;i++)candidate[i]=candidate[i] with { KinematicYawRateRaw=0 };
         _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++; return result;
     }
 
@@ -264,7 +266,7 @@ public sealed partial class RigidDynamicsWorld
         {
             if (activity is not null)
             {
-                if (_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && _joints.Length != 0)
+                if (_jointControllerContactRecovery && _joints.Length != 0)
                 {
                     var samePoseIslands = WakeComponents(candidate, activity, reusePositionGeometry: true);
                     PositionActivityIteration(candidate, activity, samePoseIslands);

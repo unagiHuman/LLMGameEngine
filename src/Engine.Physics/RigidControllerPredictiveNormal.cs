@@ -2,8 +2,8 @@ using System.Numerics;
 
 namespace Engine.Physics;
 
-// DYNCTL16 numerical
-// contact stabilization policy, not restitution or a standalone path proof.
+// Controller numerical contact stabilization, not restitution or a standalone
+// path proof. Integrated24 adds prescribed-yaw Box/dynamic Sphere side contacts.
 public sealed partial class RigidDynamicsWorld
 {
     // Caller must gate this pure helper with _controllerContactRecovery.
@@ -14,15 +14,16 @@ public sealed partial class RigidDynamicsWorld
             || contact.BodyA != a.State.Definition.Id || contact.BodyB != b.State.Definition.Id
             || contact.ChildA != 0 || contact.ChildB != 0 || contact.Normal.YRaw != 0) return 0;
         ContactBody box, capsule;
-        if (a.State.Definition.Shape == RigidShape.Box && b.State.Definition.Shape == RigidShape.Capsule)
+        if (a.State.Definition.Shape == RigidShape.Box && (b.State.Definition.Shape == RigidShape.Capsule || b.State.Definition.Shape == RigidShape.Sphere && a.KinematicYawRateRaw!=0))
         { box = a; capsule = b; }
-        else if (b.State.Definition.Shape == RigidShape.Box && a.State.Definition.Shape == RigidShape.Capsule)
+        else if (b.State.Definition.Shape == RigidShape.Box && (a.State.Definition.Shape == RigidShape.Capsule || a.State.Definition.Shape == RigidShape.Sphere && b.KinematicYawRateRaw!=0))
         { box = b; capsule = a; }
         else return 0;
-        if (box.IsStatic || box.IsKinematic || !capsule.IsStatic || !capsule.IsKinematic
-            || capsule.Geometry is not { ShapeKind: RigidGeometryKind.Capsule }
-            || capsule.State.Orientation != PhysicsQuaternion.Identity
-            || box.Geometry is { } geometry && geometry.ShapeKind != RigidGeometryKind.Box
+        bool legacyPair=!box.IsStatic && !box.IsKinematic && capsule.IsStatic && capsule.IsKinematic
+            && capsule.Geometry is {ShapeKind:RigidGeometryKind.Capsule} && capsule.State.Orientation==PhysicsQuaternion.Identity;
+        bool integratedPair=box.IsKinematic && box.KinematicYawRateRaw!=0 && !capsule.IsStatic
+            && capsule.Geometry is {ShapeKind:RigidGeometryKind.Sphere};
+        if ((!legacyPair && !integratedPair) || box.Geometry is { } geometry && geometry.ShapeKind != RigidGeometryKind.Box
             || box.State.Orientation.XRaw != 0 || box.State.Orientation.ZRaw != 0) return 0;
         var omega = RigidContactSolver.AngularVelocity(box);
         if (omega.XRaw != 0 || omega.ZRaw != 0 || omega.YRaw == 0) return 0;

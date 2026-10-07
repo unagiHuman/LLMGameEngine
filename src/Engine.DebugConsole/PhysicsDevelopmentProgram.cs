@@ -21,15 +21,30 @@ internal static partial class PhysicsDevelopmentProgram
     }
     private static int RunCore(string[] args)
     {
-        string? root=null,project=null,output=null,shaders=null,program=null,snapshot=null,ready=null,legacySnapshot=null,gameProfile=null,measureLoad=null,history=null;string runtime="CoreCLR",profile="walk";bool verify=false;bool? stabilized=null,sceneEditing=null;int loadIterations=3;DevelopmentLogLevel? logLevel=null;
+        string? root=null,project=null,output=null,shaders=null,program=null,snapshot=null,ready=null,legacySnapshot=null,gameProfile=null,measureLoad=null,history=null,profile=null;string runtime="CoreCLR";bool verify=false;bool? stabilized=null,sceneEditing=null;int loadIterations=3;DevelopmentLogLevel? logLevel=null;
         for(int i=0;i<args.Length;i++)switch(args[i]){case "--physics-development":break;case "--root":root=args[++i];break;case "--project":project=args[++i];break;case "--profile":profile=args[++i];break;case "--game-profile":gameProfile=args[++i];break;case "--stabilized":stabilized=args[++i] switch{"true"=>true,"false"=>false,_=>throw new ArgumentException("Use --stabilized true|false.")};break;case "--scene-editing":sceneEditing=args[++i] switch{"true"=>true,"false"=>false,_=>throw new ArgumentException("Use --scene-editing true|false.")};break;case "--log-level":logLevel=DevelopmentLogging.Parse(args[++i]);break;case "--history":history=args[++i];break;case "--output":output=args[++i];break;case "--shaders":shaders=args[++i];break;case "--program":program=args[++i];break;case "--snapshot":snapshot=args[++i];break;case "--ready-file":ready=args[++i];break;case "--legacy-snapshot":legacySnapshot=args[++i];break;case "--runtime":runtime=args[++i];break;case "--verify":verify=true;break;case "--measure-controller-load":measureLoad=args[++i];break;case "--measure-controller-load-iterations":loadIterations=int.Parse(args[++i],System.Globalization.CultureInfo.InvariantCulture);break;default:throw new ArgumentException("Unknown Physics Console option.");}
-        bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23";
-        if(root is null||project is null||output is null||Directory.Exists(output)||runtime is not("CoreCLR" or "NativeAOT")||!production&&profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Physics Console requires --root --project --output <new>.");
-        if(stabilized is not null&&!production||(profile is "yaw17" or "locomotion23")&&stabilized==true)throw new ArgumentException("Stabilization requires Dynamic16 or Joint18.");
-        if(sceneEditing is not null&&!production||profile=="yaw17"&&sceneEditing==true||profile=="locomotion23"&&sceneEditing==false)throw new ArgumentException("--scene-editing requires PHYCGM22/23; editable Yaw17 is unsupported and Locomotion23 requires true.");
-        if(logLevel is not null&&!production)throw new ArgumentException("--log-level requires Dynamic16, Joint18, Yaw17 or Locomotion23 production Console.");
+        if(root is null||project is null||output is null||Directory.Exists(output)||runtime is not("CoreCLR" or "NativeAOT"))throw new ArgumentException("Physics Console requires --root --project --output <new>.");
+        if(snapshot is not null)
+        {
+            if(new FileInfo(snapshot).Length>DevelopmentFormat.MaximumCheckpointBytes)throw new DevelopmentException("DEVELOPMENT_CHECKPOINT_LENGTH");
+            string savedProfile=ConsoleProfile(DevelopmentOwner.ControlOf(File.ReadAllBytes(snapshot)).Profile);
+            if(profile is not null&&profile!=savedProfile)throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_PROFILE");
+            profile??=savedProfile;
+        }
+        if(profile is null)
+        {
+            string manifest=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!,"game-sdk-manifest.json");
+            bool controllerProject=Path.GetFullPath(project).Equals(Path.Combine(Path.GetFullPath(root),"src","Samples.PhysicsController","Samples.PhysicsController.csproj"),StringComparison.OrdinalIgnoreCase);
+            if(File.Exists(manifest)){using var json=JsonDocument.Parse(File.ReadAllBytes(manifest));controllerProject|=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var id)&&id.GetString()=="physics-controller-development-v1";}
+            profile=controllerProject?"dynamic16":"walk";
+        }
+        bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24";
+        if(!production&&profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Unsupported Physics Console profile.");
+        if(stabilized is not null&&!production||(profile is "yaw17" or "locomotion23" or "integrated24")&&stabilized==true)throw new ArgumentException("Stabilization requires Dynamic16 or Joint18.");
+        if(sceneEditing is not null&&!production||profile=="yaw17"&&sceneEditing==true||(profile is "locomotion23" or "integrated24")&&sceneEditing==false)throw new ArgumentException("--scene-editing requires PHYCGM22/23/24; editable Yaw17 is unsupported and Locomotion23/Integrated24 require true.");
+        if(logLevel is not null&&!production)throw new ArgumentException("--log-level requires production Console.");
         if(history is not null&&(!production||history is not("1s" or "5s" or "10s" or "full")))throw new ArgumentException("--history requires PHYCGM21 production Console and exact 1s|5s|10s|full.");
-        if(history is not null||sceneEditing is not null||profile=="locomotion23")
+        if(history is not null||sceneEditing is not null||profile is "locomotion23" or "integrated24")
         {
             string manifest=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!,"game-sdk-manifest.json");
             if(File.Exists(manifest))
@@ -38,10 +53,12 @@ internal static partial class PhysicsDevelopmentProgram
                 if(history is not null&&json.RootElement.TryGetProperty("serializer",out var serializer)&&serializer.GetString()=="DEVHOST1/PHYCGM20")throw new ArgumentException("--history requires PHYCGM21; existing SDK9 PHYCGM20 does not support retention selection.");
                 bool identity=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var template)&&template.GetString()=="physics-controller-development-v1";
                 string? codecs=json.RootElement.TryGetProperty("serializer",out var declared)?declared.GetString():null,migration=json.RootElement.TryGetProperty("saveMigration",out var declaredMigration)?declaredMigration.GetString():null;
-                bool locomotion=identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23","version21-fixed-version22-editable-version23-locomotion-strict-no-profile-or-layout-migration");
+                bool integrated=identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24","version21-fixed-version22-editable-version23-locomotion-version24-integrated-strict-no-profile-or-layout-migration");
+                bool locomotion=integrated||identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23","version21-fixed-version22-editable-version23-locomotion-strict-no-profile-or-layout-migration");
                 bool editable=locomotion||identity&&(codecs,migration)==("DEVHOST1/PHYCGM21+PHYCGM22","version21-fixed-version22-editable-strict-no-profile-or-layout-migration");
                 if(sceneEditing is not null&&!editable)throw new ArgumentException("--scene-editing requires PHYCGM22/23-capable SDK9; this SDK does not support scene editing selection.");
                 if(profile=="locomotion23"&&!locomotion)throw new ArgumentException("Locomotion23 requires PHYCGM23-capable SDK9 or Samples.PhysicsController.");
+                if(profile=="integrated24"&&!integrated)throw new ArgumentException("Integrated24 requires PHYCGM24-capable SDK9 or Samples.PhysicsController.");
             }
         }
         if(production)logLevel??=DevelopmentLogLevel.Test;
@@ -65,6 +82,11 @@ internal static partial class PhysicsDevelopmentProgram
         catch(Exception e){failure=e.ToString();Console.Error.WriteLine(failure);}
         File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(new PhysicsConsoleReport(failure is null?"passed":"failed",Environment.ProcessId,runtime,controls,checks.ToArray(),failure),PhysicsConsoleJson.Default.PhysicsConsoleReport));return failure is null?0:1;
     }
+    private static string ConsoleProfile(string savedProfile)=>savedProfile switch
+    {
+        "physics-controller-dynamic16-v1"=>"dynamic16","physics-controller-joint18-v1"=>"joint18","physics-controller-yaw17-v1"=>"yaw17","physics-controller-locomotion23-v1"=>"locomotion23","physics-controller-integrated24-v1"=>"integrated24",
+        "physics-mutable-controller-v1"=>"controller","physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3"=>"mutable","physics-walk-ecs-v1"=>"walk",_=>throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE")
+    };
     private static void Smoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)
     {
         var first=c.Client.Current.State.ToArray();check("ready-six-entity-inspector",c.Client.Reply.Entities.Length==6);w.Click(3);w.Click(4);w.Click(17);w.NextSpawn("53000000-0000-4000-8000-000000000003");w.Click(13);w.Click(5);var pending=c.Client.Current.State.ToArray();check("pending-full-checkpoint-changed",!pending.AsSpan().SequenceEqual(first));

@@ -70,7 +70,7 @@ public static partial class RigidShapeSweep
         {
             if (time == 0 || Body.IsStatic && !Body.IsKinematic) return Body;
             var state = Body.State; var h = Fix64.FromRaw(time);
-            if(Body.IsKinematic)return Body with { State=state with { Position=state.Position+state.Velocity*h } };
+            if(Body.IsKinematic && Body.KinematicYawRateRaw==0)return Body with { State=state with { Position=state.Position+state.Velocity*h } };
             var derivative = new PhysicsQuaternion(Omega.XRaw, Omega.YRaw, Omega.ZRaw, 0) * state.Orientation;
             var q = state.Orientation + derivative * (h / Fix64.FromInt64(2));
             if (!q.TryNormalize(out q)) throw new RigidBodyException("SHAPE_SWEEP_ORIENTATION");
@@ -281,7 +281,13 @@ public static partial class RigidShapeSweep
             previous = time; time = checked(time + Math.Min(step, remaining)); distance = sample(time, duration - time);
         }
         if (band is { } provedNear) return Hit(a, b, la, lb, duration, provedNear.Time, provedNear.Time, provedNear.Distance, false, true);
-        throw new RigidBodyException("SHAPE_SWEEP_ADVANCE_LIMIT");
+        string? detail=null;
+        if(a.Body.KinematicYawRateRaw!=0 || b is not null && b.Body.KinematicYawRateRaw!=0)
+        {
+            string other=b is null ? "plane" : $"id={b.Body.State.Definition.Id};v={b.Body.State.Velocity};omega={b.Omega}";
+            detail=$"id={a.Body.State.Definition.Id};v={a.Body.State.Velocity};omega={a.Omega};other={other};time={time};duration={duration};distanceLower={distance.Lower};distanceUpper={distance.Upper};normal={distance.Normal};speed={speed}";
+        }
+        throw new RigidBodyException("SHAPE_SWEEP_ADVANCE_LIMIT",detail);
     }
     private static ShapeSweepHit Hit(Motion a, Motion? b, Leaf la, Leaf lb, long duration, long time, long lower, Distance distance, bool started, bool proximity) =>
         new(a.Body.State.Definition.Id, b?.Body.State.Definition.Id ?? lb.Id, la.Id, b is null ? 0 : lb.Id, distance.Feature,

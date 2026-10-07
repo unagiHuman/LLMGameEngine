@@ -5,7 +5,8 @@
 
 |資料|役割|
 |---|---|
-|[Controllerと移動床の汎用制作](physics-controller-platforms-progress.md)|任意World／Actor UUID／settings、Locomotion23のJump／段差／並進床・fullhandle plan、LOCSES23／PHYCGM23／PHYLAB23／SDK9。[公開C#・命令](../spec/physics-controller-platforms-v23.md)。対象CPU・実Console GPU確認、dynamic／Joint／yaw合成・複数Actor・一般品質は後続|
+|[Dynamic／Joint応答と回転床の統合](physics-integrated-controller-progress.md)|Integrated24、唯一RIGSES22＋INTSES24、PHYCGM24／PHYLAB24／SDK9。歩行／Jump／段差・primitive Dynamic／Ball／Hinge・pure-Y yaw床を一つのRigid Tickへ接続。[公開C#・命令](../spec/physics-integrated-controller-v24.md)。限定テスト制作で、一般3D回転・dynamic支持・複数Controller・出荷受入は後続|
+|[Controllerと移動床の汎用制作](physics-controller-platforms-progress.md)|任意World／Actor UUID／settings、Locomotion23のJump／段差／並進床・fullhandle plan、LOCSES23／PHYCGM23／PHYLAB23／SDK9。[公開C#・命令](../spec/physics-controller-platforms-v23.md)。対象CPU・実Console GPU確認。dynamic／Joint／pure-Y yaw合成は新v24、複数Actor・一般品質は後続|
 |[新Controllerと動的Scene編集](physics-controller-scene-editing-progress.md)|MUTEDT22／RIGSES22／PHYCGM22／PHYLAB22、D16／J18のBody CAS・terrain／Joint FIFO、実ECS世代、1秒履歴とLab／Console／SDK9接続。[v22契約](../spec/physics-controller-scene-editing-v22.md)。主要CPU・生成SDK実GPU確認。Yaw／stabilized Mesh・custom systemのGame実行は未対応|
 |[Controllerの長時間実行・直近履歴](physics-controller-history-progress.md)|PHYCGM21／PHYLAB21、既定1sのcheckpoint＋64〜127Tick lossless入力、5s／10s／Full、単一Source host v2とcutoff。ログ独立、Full8192command／16MiB・旧20拒否。[v21契約](../spec/physics-controller-history-v21.md)。対象CoreCLR・4097Tick／6,195bytes・NativeAOT短い再開一致。長期品質／64Hz／他Target／全Alphaは別|
 |[新Controller・安定化のGame／Lab／SDK9](physics-controller-production-progress.md)|Dynamic16／Joint18／Yaw17、PHYCGM20／PHYLAB20／SDK9。試遊／通常テスト／詳細のログ切替、Console診断512KiB・Lab256UI操作と完全再生保存。ログ変更は対象CPU確認、既存の制作接続12成功receipt／GPU証拠と区別する。[v20制作契約](../spec/physics-controller-production-v20.md)。試遊時間・live可変ECS／64Hz／他Target／全Alphaは後続|

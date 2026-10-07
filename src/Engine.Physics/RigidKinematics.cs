@@ -67,8 +67,10 @@ public sealed partial class RigidDynamicsWorld
             int i=_indices[id];var b=candidate[i];_kinematicStarts[i]=b.State.Position;
             var target=_pendingKinematicTargets.FirstOrDefault(t=>t.BodyId==id);
             var delta=target.BodyId==0?default:target.Position-b.State.Position;_kinematicDeltas[i]=delta;
-            if(delta!=default)_kinematicStepMoving.Add(id);
-            candidate[i]=b with { State=b.State with { Velocity=new(checked(delta.XRaw*64),checked(delta.YRaw*64),checked(delta.ZRaw*64)) } };
+            long yaw = _integratedYawRates.FirstOrDefault(r => r.BodyId == id).YawRateRaw;
+            if(delta!=default || yaw!=0)_kinematicStepMoving.Add(id);
+            candidate[i]=b with { KinematicYawRateRaw=yaw, State=b.State with { Velocity=new(checked(delta.XRaw*64),checked(delta.YRaw*64),checked(delta.ZRaw*64)) } };
+            if(yaw!=0)RigidContactSolver.Validate(candidate[i]);
         }
     }
     private void AdvanceKinematic(ContactBody[] bodies,long duration)
@@ -80,12 +82,20 @@ public sealed partial class RigidDynamicsWorld
         foreach(uint id in _kinematicBodies)
         {
             int i=_indices[id];var b=bodies[i];
-            bodies[i]=b with { State=b.State with { Position=_kinematicStarts[i]+_kinematicDeltas[i]*fraction } };
+            var orientation=b.State.Orientation;
+            if(b.KinematicYawRateRaw!=0)
+            {
+                var derivative=new PhysicsQuaternion(0,b.KinematicYawRateRaw,0,0)*orientation;
+                var next=orientation+derivative*(Fix64.FromRaw(duration)/Fix64.FromInt64(2));
+                if(!next.TryNormalize(out orientation))throw new RigidBodyException("INTEGRATED_YAW_ORIENTATION");
+                orientation=orientation.Canonicalize();
+            }
+            bodies[i]=b with { State=b.State with { Position=_kinematicStarts[i]+_kinematicDeltas[i]*fraction, Orientation=orientation } };
             RigidContactSolver.Validate(bodies[i]);
         }
     }
     private uint[] ContinuousSeedsFor(ContactBody[] bodies) => _continuousBodies.Concat(_kinematicBodies).Concat(KinematicAffected(bodies)).Concat(_kinematicCcdResponders??[]).Distinct().Order().ToArray();
-    private bool KinematicMoving(ContactBody[] bodies,uint id)=>_indices.TryGetValue(id,out int i)&&bodies[i].IsKinematic&&bodies[i].State.Velocity!=default;
+    private bool KinematicMoving(ContactBody[] bodies,uint id)=>_indices.TryGetValue(id,out int i)&&bodies[i].IsKinematic&&(bodies[i].State.Velocity!=default || bodies[i].KinematicYawRateRaw!=0);
     private bool ActiveKinematic(uint id)=>_kinematicStepMoving is null?KinematicMoving(_bodies,id):_kinematicStepMoving.Contains(id);
     private HashSet<uint> KinematicAffected(ContactBody[] bodies,RigidContact[]? contacts=null)
     {

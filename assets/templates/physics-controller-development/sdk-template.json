@@ -4,8 +4,8 @@
   "targetFramework": "net10.0",
   "runtime": "win-x64",
   "factory": "PhysicsControllerGame",
-  "serializer": "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23",
-  "saveMigration": "version21-fixed-version22-editable-version23-locomotion-strict-no-profile-or-layout-migration",
+  "serializer": "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24",
+  "saveMigration": "version21-fixed-version22-editable-version23-locomotion-version24-integrated-strict-no-profile-or-layout-migration",
   "sourceFiles": [
     "ControllerScene.cs.template", "ControllerSceneCommands.cs.template", "PhysicsControllerGame.cs.template", "ControllerGameSnapshot.cs.template", "ControllerObservation.cs.template", "ControllerInspect.cs.template",
     "PhysicsControllerPresentation.cs.template", "PhysicsControllerCapture.cs.template", "PhysicsControllerLogic.cs.template", "ControllerReplayHistory.cs.template", "DevelopmentCode.cs.template", "DevelopmentProgram.cs.template", "ControllerProductionChecks.cs.template", "Program.cs.template"

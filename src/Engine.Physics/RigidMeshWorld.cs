@@ -16,7 +16,7 @@ public sealed partial class RigidDynamicsWorld
     private long MeshPositionActivation(RigidContact c)
     {
         long activation = MeshCcdProfile && _meshes.Any(m => m.Id == c.BodyB) ? 0 : RigidContactWorld.SlopRaw;
-        if (_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && _joints.Length != 0)
+        if (_jointControllerContactRecovery && _joints.Length != 0)
         {
             // Actor contacts must remain inside the existing CCD band after
             // Joint projection, including the next full-path yaw proof.

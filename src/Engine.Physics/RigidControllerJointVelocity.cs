@@ -9,7 +9,7 @@ public sealed partial class RigidDynamicsWorld
         RigidContact[] allContacts, long[] baseTargets, long[] allNormal,
         PhysicsVector3[] allTangent, int[] jointOrder, ref int warmCount, ref int coldContactCount)
     {
-        if (_controllerExecutionPolicy != ControllerExecutionPolicy.Joint18 || _joints.Length == 0)
+        if (!_jointControllerContactRecovery || _joints.Length == 0)
             throw new RigidBodyException("JNTCTL_EXECUTION_POLICY");
         var connectedBodies = new HashSet<uint>();
         foreach (int j in jointOrder)

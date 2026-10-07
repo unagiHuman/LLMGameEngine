@@ -16,12 +16,12 @@ internal partial class DevelopmentReportJson:JsonSerializerContext;
 internal static class DevelopmentProgram
 {
     internal static PhysicsControllerProfile ParseProfile(string value)=>value switch
-    { "dynamic16"=>PhysicsControllerProfile.Dynamic16,"joint18"=>PhysicsControllerProfile.Joint18,"yaw17"=>PhysicsControllerProfile.Yaw17,"locomotion23"=>PhysicsControllerProfile.Locomotion23,_=>throw new DevelopmentException("CONTROLLER_GAME_PROFILE") };
+    { "dynamic16"=>PhysicsControllerProfile.Dynamic16,"joint18"=>PhysicsControllerProfile.Joint18,"yaw17"=>PhysicsControllerProfile.Yaw17,"locomotion23"=>PhysicsControllerProfile.Locomotion23,"integrated24"=>PhysicsControllerProfile.Integrated24,_=>throw new DevelopmentException("CONTROLLER_GAME_PROFILE") };
     internal static bool ParseMode(string value)=>value switch
     { "true"=>true,"false"=>false,_=>throw new DevelopmentException("CONTROLLER_GAME_MODE") };
     internal static int Run(string[] args)
     {
-        string? output=null,shaders=null,snapshot=null; bool cpu=false; bool? stabilized=null,sceneEditing=null; string mode="exact"; var profile=PhysicsControllerProfile.Dynamic16; var logLevel=DevelopmentLogLevel.Test; ControllerReplayHistory? history=null;
+        string? output=null,shaders=null,snapshot=null; bool cpu=false; bool? stabilized=null,sceneEditing=null; string mode="exact"; PhysicsControllerProfile? profile=null; var logLevel=DevelopmentLogLevel.Test; ControllerReplayHistory? history=null;
         for(int i=0;i<args.Length;i++) switch(args[i])
         {
             case "--development-runner":break; case "--output":output=args[++i];break; case "--shaders":shaders=args[++i];break;
@@ -32,28 +32,31 @@ internal static class DevelopmentProgram
             case "--scene-editing":sceneEditing=ParseMode(args[++i]);break;
             default:throw new ArgumentException("Unknown development option "+args[i]);
         }
-        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> --game-profile dynamic16|joint18|yaw17|locomotion23 [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23 requires true)] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu).");
+        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> [--game-profile dynamic16|joint18|yaw17|locomotion23|integrated24] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24 require true)] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu). Omitted profile defaults to Dynamic16 or inherits the snapshot profile.");
         if(sceneEditing==true&&profile==PhysicsControllerProfile.Yaw17)throw new DevelopmentException("CONTROLLER_GAME_YAW_SCENE_EDIT_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Locomotion23&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_STABILIZATION_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Locomotion23&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_SCENE_EDIT_REQUIRED");
+        if(profile==PhysicsControllerProfile.Integrated24&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_INTEGRATED_STABILIZATION_UNSUPPORTED");
+        if(profile==PhysicsControllerProfile.Integrated24&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_INTEGRATED_SCENE_EDIT_REQUIRED");
         output=Path.GetFullPath(output); if(Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
         PhysicsControllerCapture? capture=null; IDevelopmentCode? code=null; string? failure=null; string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
         string build=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(AppContext.BaseDirectory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
         try
         {
-            var factory=new PhysicsControllerGame(profile,stabilized??false,history??ControllerReplayHistory.Recent1Second,sceneEditing??false);
             string source=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Content","PhysicsControllerLogic.cs"),DevelopmentFormat.Utf8);
             if(DevelopmentFormat.Hash(source)!=DevelopmentCompiledIdentity.LogicSha256) throw new DevelopmentException("CONTROLLER_GAME_COMPILED_LOGIC_IDENTITY");
             byte[]? saved=snapshot is null?null:File.ReadAllBytes(snapshot);
+            PhysicsControllerGame factory;
             if(saved is not null)
             {
                 _=DevelopmentOwner.ControlOf(saved);
                 int metadataLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(12)), gameLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(16));
                 factory=PhysicsControllerGame.FromSave(saved.AsSpan(24+metadataLength,gameLength));
-                if(factory.ControllerProfile!=profile || stabilized is not null&&factory.Stabilized!=stabilized) throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_PROFILE");
+                if(profile is not null&&factory.ControllerProfile!=profile || stabilized is not null&&factory.Stabilized!=stabilized) throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_PROFILE");
                 if(history is not null&&factory.History!=history)throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_HISTORY");
                 if(sceneEditing is not null&&factory.SceneEditing!=sceneEditing)throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_SCENE_EDITING");
             }
+            else factory=new PhysicsControllerGame(profile??PhysicsControllerProfile.Dynamic16,stabilized??false,history??ControllerReplayHistory.Recent1Second,sceneEditing??false);
 #if NATIVE_AOT_PHYSICS_DEVELOPMENT
             if(saved is not null && mode=="exact" && DevelopmentOwner.SourceOf(saved)!=source) throw new DevelopmentException("CONTROLLER_GAME_NATIVE_RESTORE_CODE");
             code=new DevelopmentNativeCode(source);

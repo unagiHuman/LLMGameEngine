@@ -47,7 +47,7 @@ public sealed partial class RigidDynamicsWorld
             // support and bounds. Its Joint anchors still rotate and retain
             // their separate residual/velocity/omega checks; CCD geometry only
             // travels by its COM. Compound/off-centre children are not spheres.
-            bool invariantSphere = _controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && _joints.Length != 0
+            bool invariantSphere = _jointControllerContactRecovery && _joints.Length != 0
                 && (a.Geometry is { ShapeKind: RigidGeometryKind.Sphere }
                     || a.Geometry is null && a.State.Definition.Shape == RigidShape.Sphere);
             long rotation=invariantSphere ? 0 : checked((long)(((Int128)4*dq*radius+S-1)/S));
@@ -82,7 +82,9 @@ public sealed partial class RigidDynamicsWorld
                 if(RigidContactSolver.NormalVelocity(a,b,c).Raw>=-S/65536)
                 {
                     if(duration>0&&hit.FractionRaw<S&&(RigidShapeSweep.JointSupportRotates(a)||RigidShapeSweep.JointSupportRotates(b)))
-                        throw new RigidBodyException("SHAPE_SWEEP_NONCLOSING_ROTATION_PROXIMITY");
+                        throw new RigidBodyException("SHAPE_SWEEP_NONCLOSING_ROTATION_PROXIMITY",
+                            _controllerExecutionPolicy==ControllerExecutionPolicy.Integrated24
+                                ? $"pair={hit.BodyA}/{hit.BodyB};substep={substep};fraction={hit.FractionRaw};duration={duration};normal={hit.Normal};point={hit.Point};vn={RigidContactSolver.NormalVelocity(a,b,c).Raw};vA={a.State.Velocity};vB={b.State.Velocity};omegaA={RigidContactSolver.AngularVelocity(a)};omegaB={RigidContactSolver.AngularVelocity(b)}" : null);
                     return;
                 }
                 hits.Add(hit);
@@ -155,7 +157,7 @@ public sealed partial class RigidDynamicsWorld
                 // the current finite band contacts together instead of
                 // alternating zero-time pair impacts. Static/kinematic endpoints
                 // supply constraints but never bridge unrelated dynamic groups.
-                contacts=_controllerExecutionPolicy==ControllerExecutionPolicy.Joint18
+                contacts=_jointControllerContactRecovery
                     ?RecoverJointControllerCcdContacts(bodies,contacts,affected)
                     :RecoverControllerCcdContacts(bodies,contacts,affected);
                 enabled.UnionWith(affected);
@@ -174,7 +176,7 @@ public sealed partial class RigidDynamicsWorld
                 && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || stabilizedPublicPrimitiveRecovery)
                 && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0 && _settings.FrictionRaw != 0
                 && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB));
-            if(_controllerExecutionPolicy==ControllerExecutionPolicy.Joint18)
+            if(_jointControllerContactRecovery)
             {
                 var localIds=local.Select(b=>b.State.Definition.Id).ToHashSet();
                 foreach(int index in joints)
@@ -200,11 +202,11 @@ public sealed partial class RigidDynamicsWorld
             // Retained contact order and pose stay fixed inside these twelve
             // velocity passes. Every new TOI owns a new memo; keys exclude V/L.
             RigidShapeJointProjection.Projection.NormalMetricMemo? normalMetricMemo =
-                _controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && joints.Length != 0 && contacts.Length != 0
+                _jointControllerContactRecovery && joints.Length != 0 && contacts.Length != 0
                     ? new() : null;
             for(int iteration=0;iteration<VelocityIterations;iteration++)
             {
-                if ((_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && joints.Length != 0 || independentDynamicImpact) && iteration != 0)
+                if ((_jointControllerContactRecovery && joints.Length != 0 || independentDynamicImpact) && iteration != 0)
                 {
                     metric!.ResetJointControllerTangents(local, states, contacts, normal, tangent);
                     foreach (var body in local) Store(bodies, body);
@@ -234,7 +236,7 @@ public sealed partial class RigidDynamicsWorld
                 if (independentDynamicImpact)
                     metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
                         allContacts, allTargets, _settings.FrictionRaw, allowQuantizedRest: true);
-                else if (_controllerExecutionPolicy == ControllerExecutionPolicy.Joint18 && joints.Length != 0)
+                else if (_jointControllerContactRecovery && joints.Length != 0)
                     metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
                         allContacts, allTargets, _settings.FrictionRaw);
                 else
@@ -362,7 +364,7 @@ public sealed partial class RigidDynamicsWorld
     }
     private RigidContact[] RecoverJointControllerCcdContacts(ContactBody[] bodies,RigidContact[] impacts,HashSet<uint> affected)
     {
-        if(_controllerExecutionPolicy!=ControllerExecutionPolicy.Joint18)
+        if(!_jointControllerContactRecovery)
             throw new RigidBodyException("JNTCTL_EXECUTION_POLICY");
         // The new v18 profile guarantees owned primitive geometry. Keep every
         // inspection at this same certified TOI pose; only dynamic endpoints

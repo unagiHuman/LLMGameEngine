@@ -78,15 +78,23 @@ public static partial class RigidShapeSweep
         var projection=ExactDot(relative,normal);
         long outward=checked((long)(projection/S));
         if(projection<0&&projection%S!=0)outward=checked(outward-1);
-        long angular=checked(FaceNormalRotationSpeed(a,la,normal,duration)
-            +(b is null?0:FaceNormalRotationSpeed(b,lb,normal,duration)));
+        bool integratedYaw=a.Body.KinematicYawRateRaw!=0 || b is not null && b.Body.KinematicYawRateRaw!=0;
+        long angular=checked(FaceNormalRotationSpeed(a,la,normal,duration,integratedYaw)
+            +(b is null?0:FaceNormalRotationSpeed(b,lb,normal,duration,integratedYaw)));
         long rate=Math.Max(0,checked(angular-outward));
         // Reserve the unchanged distance guard for raw support/dot quantization.
         return checked(Math.Max(0,-gap)+DistanceGuardRaw+Travel(rate,duration))<=ContactBandRaw-DistanceGuardRaw;
     }
-    private static long FaceNormalRotationSpeed(Motion motion,Leaf leaf,PhysicsVector3 normal,long duration)
+    private static long FaceNormalRotationSpeed(Motion motion,Leaf leaf,PhysicsVector3 normal,long duration,bool integratedYaw=false)
     {
-        if(motion.Body.IsStatic||motion.Omega==default)return 0;
+        if(motion.Body.IsStatic&&!motion.Body.IsKinematic||motion.Omega==default)return 0;
+        // Integrated24 only: a primitive sphere is rotation invariant. Pure-yaw
+        // upright primitives also have exactly unchanged support on the Y axis,
+        // including the actual rounded normalized Euler quaternion matrices.
+        if(integratedYaw && leaf.LocalPosition==default && leaf.LocalOrientation==PhysicsQuaternion.Identity
+            && (leaf.Kind==RigidGeometryKind.Sphere || normal.XRaw==0 && normal.ZRaw==0
+                && Int128.Abs((Int128)normal.YRaw)==S && motion.Omega.XRaw==0 && motion.Omega.ZRaw==0
+                && motion.Body.State.Orientation.XRaw==0 && motion.Body.State.Orientation.ZRaw==0))return 0;
         var placed=motion.Place(leaf,0);
         long Projection(PhysicsVector3 arm)
         {

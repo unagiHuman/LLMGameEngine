@@ -2,14 +2,24 @@ namespace Engine.Physics;
 
 public sealed partial class RigidDynamicsWorld
 {
-    // Execution policies of DYNCTL16 and DYNJNT18, rather than a change to PHYPAT13 or public
+    // Execution policies of DYNCTL16, DYNJNT18 and Integrated24, rather than a change to PHYPAT13 or public
     // RigidDynamicsWorld.Step. The outer controller fingerprint owns this policy.
     internal const string ControllerCcdContractId = "controllerccd-primitive-bandclosure-predictiveyaw-bernstein-path-v1";
     internal const string JointControllerCcdContractId = "controllerccd-joint18-fixedpoint32-contact32-ordinaryjointislandschur12-actor1024-jointsphereplane1024-sphererotation0-predictiveyaw-fullpath-v5|"
         + RigidShapeJointProjection.JointControllerFrictionContractId;
-    private enum ControllerExecutionPolicy { Legacy, Dynamic16, Joint18 }
+    private enum ControllerExecutionPolicy { Legacy, Dynamic16, Joint18, Integrated24 }
     private ControllerExecutionPolicy _controllerExecutionPolicy;
     private bool _controllerContactRecovery => _controllerExecutionPolicy != ControllerExecutionPolicy.Legacy;
+    private bool _jointControllerContactRecovery => _controllerExecutionPolicy is ControllerExecutionPolicy.Joint18 or ControllerExecutionPolicy.Integrated24;
+    private KinematicYawRate[] _integratedYawRates = [];
+    internal const string IntegratedControllerCcdContractId = "controllerccd-integrated24-prescribed-linearactor-pureyaw-rate4-normalizedeuler-pointvelocity-toprest-predictive-bernsteinside-v1|" + JointControllerCcdContractId;
+    internal DynamicsStepResult StepWithIntegratedControllerContacts(KinematicYawRate[] yawRates)
+    {
+        if (_controllerContactRecovery) throw new RigidBodyException("INTEGRATED_REENTRANT");
+        _integratedYawRates = yawRates; _controllerExecutionPolicy = ControllerExecutionPolicy.Integrated24;
+        try { return Step(); }
+        finally { _integratedYawRates = []; _controllerExecutionPolicy = ControllerExecutionPolicy.Legacy; }
+    }
     internal DynamicsStepResult StepWithControllerContacts()
     {
         if (_controllerContactRecovery) throw new RigidBodyException("DYNCTL_REENTRANT");

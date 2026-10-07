@@ -30,7 +30,8 @@ internal static class ProductionControllerSceneAuthoring
     internal static (ControllerMirror A,ControllerMirror B)? JointEndpoints(PhysicsControllerGame game)
     {
         var selected=Body(game);if(selected is null)return null;var state=game.Observe();
-        uint other=state.Physics.Bodies.Where(b=>b.State.Definition.Id!=state.ActorId&&b.State.Definition.Id!=selected.ColliderId&&!b.IsKinematic).OrderBy(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
+        if(!state.Physics.Bodies.Any(b=>b.State.Definition.Id==selected.ColliderId&&!b.IsStatic&&!b.IsKinematic))return null;
+        uint other=state.Physics.Bodies.Where(b=>b.State.Definition.Id!=state.ActorId&&b.State.Definition.Id!=selected.ColliderId&&!b.IsStatic&&!b.IsKinematic).OrderBy(b=>b.State.Definition.Id).Select(b=>b.State.Definition.Id).FirstOrDefault();
         return other==0?null:(state.Mirror(other),selected);
     }
     private static EntityId Entity(PhysicsControllerGame game)
@@ -55,7 +56,7 @@ internal static class ProductionControllerSceneAuthoring
             case ProductionSceneAction.Box:
             case ProductionSceneAction.Capsule:
                 uint collider=Collider(game);var kind=action==ProductionSceneAction.Sphere?RigidGeometryKind.Sphere:action==ProductionSceneAction.Box?RigidGeometryKind.Box:RigidGeometryKind.Capsule;
-                var spawn=PhysicsControllerGame.BodyPresetCommand(Entity(game),collider,kind,new(-S,3*S/8+S/4096,checked((collider-100L)*S/2)));if(game.Capabilities.TranslationPlatforms)spawn.Arguments[10]="static";owner.Execute(spawn);break;
+                var spawn=PhysicsControllerGame.BodyPresetCommand(Entity(game),collider,kind,new(-S,3*S/8+S/4096,checked((collider-100L)*S/2)));if(!game.Capabilities.DynamicPush)spawn.Arguments[10]="static";owner.Execute(spawn);break;
             case ProductionSceneAction.DeleteBody:
                 owner.Execute(game.BodyDestroyCommand((Body(game)??throw new InvalidDataException("LAB_PRODUCTION_NO_FREE_BODY")).Entity));break;
             case ProductionSceneAction.Shape:
@@ -75,7 +76,7 @@ internal static class ProductionControllerSceneAuthoring
                 owner.Execute(game.TerrainDestroyCommand((Terrain(game)??throw new InvalidDataException("LAB_PRODUCTION_NO_EXTRA_TERRAIN")).Entity));break;
             case ProductionSceneAction.Ball:
             case ProductionSceneAction.Hinge:
-                if(game.ControllerProfile!=PhysicsControllerProfile.Joint18)throw new DevelopmentException("EDITCTL_JOINT_UNSUPPORTED");
+                if(!game.Capabilities.Joints)throw new DevelopmentException("EDITCTL_JOINT_UNSUPPORTED");
                 var state=game.Observe();var world=state.Physics;var endpoints=JointEndpoints(game)??throw new InvalidDataException("LAB_PRODUCTION_NO_JOINT_ENDPOINTS");
                 // Controller Capsule endpoints are unsupported; use two owned, non-kinematic Rigid Bodies.
                 uint joint=checked(world.Joints.Select(j=>j.Id).DefaultIfEmpty().Max()+1);

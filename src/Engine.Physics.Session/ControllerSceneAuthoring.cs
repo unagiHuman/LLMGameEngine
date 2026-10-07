@@ -31,6 +31,7 @@ public sealed record ControllerCapabilities(bool Walk, bool Jump, bool Steps, bo
     bool YawPlatforms, bool DynamicPush, bool Joints, bool SceneEditing)
 {
     public static ControllerCapabilities Locomotion { get; } = new(true, true, true, true, false, false, false, true);
+    public static ControllerCapabilities Integrated { get; } = new(true, true, true, true, true, true, true, true);
     public static ControllerCapabilities Dynamic { get; } = new(true, false, false, false, false, true, false, true);
     public static ControllerCapabilities Joint { get; } = new(true, false, false, false, false, true, true, true);
     public static ControllerCapabilities YawCarry { get; } = new(false, false, false, false, true, false, false, false);

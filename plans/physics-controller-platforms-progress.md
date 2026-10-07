@@ -2,6 +2,8 @@
 
 2026-10-07の依頼で実装。入口は[v23公開C#・制作契約](../spec/physics-controller-platforms-v23.md)。原W43のController／kinematic、W44の完全保存・allocator／pending、W47のLab制作に関係する限定接続。テスト制作段階とし、各週全体やPhysics Alpha／出荷の完成とは扱わない。
 
+2026-10-07の後続統合は[Integrated24の進捗](physics-integrated-controller-progress.md)／[公開契約](../spec/physics-integrated-controller-v24.md)を参照する。以下はv23受入時点の記録。Dynamic／Joint応答とpure-Y yaw床の限定合成は新modeへ接続し、v23自体の契約は維持する。
+
 ## 実装
 
 公開LocomotionControllerSessionが任意World・全binding・Actor UUID・Capsule settingsを受ける。既存MUTCTL15を唯一の永続物理／ECS権威とし、Jump／空中・段差・有限支持・並進carryを制作Gameへ接続した。新LOCSES23はfullhandleの床planを所有し、絶対TickのInt128整数補間、終点exact、同床plan置換、手動target競合、終端時も含む旧寿命検査を行う。構造FIFO・late ECS／RNG・crush失敗ではinput／plan／target／queue／全bytesを保持する。

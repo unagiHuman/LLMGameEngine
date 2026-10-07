@@ -3,7 +3,8 @@ using Engine.Core.Numerics.Prototypes;
 
 namespace Engine.Physics;
 
-// This proof is invoked only by the DYNCTL16 execution policy.
+// Controller-policy yaw rest/prefix proof. The legacy dynamic Box/kinematic
+// Capsule route is unchanged; Integrated24 adds prescribed Box/dynamic rounds.
 public static partial class RigidShapeSweep
 {
     // Return false: unchanged rejection/CCD path remains authoritative.
@@ -18,14 +19,17 @@ public static partial class RigidShapeSweep
         continuation = null;
         if (duration <= 0 || duration > H) return false;
         Motion box, capsule; Leaf boxLeaf, capsuleLeaf;
-        if (la.Kind == RigidGeometryKind.Box && lb.Kind == RigidGeometryKind.Capsule)
+        if (la.Kind == RigidGeometryKind.Box && (lb.Kind == RigidGeometryKind.Capsule || lb.Kind == RigidGeometryKind.Sphere && a.Body.KinematicYawRateRaw!=0))
         { box = a; boxLeaf = la; capsule = b; capsuleLeaf = lb; }
-        else if (lb.Kind == RigidGeometryKind.Box && la.Kind == RigidGeometryKind.Capsule)
+        else if (lb.Kind == RigidGeometryKind.Box && (la.Kind == RigidGeometryKind.Capsule || la.Kind == RigidGeometryKind.Sphere && b.Body.KinematicYawRateRaw!=0))
         { box = b; boxLeaf = lb; capsule = a; capsuleLeaf = la; }
         else return false;
-        if (box.Body.IsStatic || box.Body.IsKinematic || !capsule.Body.IsKinematic
-            || !capsule.Body.IsStatic || capsule.Body.State.Orientation != PhysicsQuaternion.Identity
-            || capsule.Omega != default || box.Omega.XRaw != 0 || box.Omega.ZRaw != 0
+        bool legacyPair=!box.Body.IsStatic && !box.Body.IsKinematic && capsule.Body.IsKinematic
+            && capsule.Body.IsStatic && capsule.Body.State.Orientation==PhysicsQuaternion.Identity && capsule.Omega==default;
+        bool integratedPair=box.Body.IsKinematic && box.Body.KinematicYawRateRaw!=0 && !capsule.Body.IsStatic
+            && (capsuleLeaf.Kind==RigidGeometryKind.Sphere
+                || capsule.Body.State.Orientation==PhysicsQuaternion.Identity && capsule.Omega==default);
+        if ((!legacyPair && !integratedPair) || box.Omega.XRaw != 0 || box.Omega.ZRaw != 0
             || box.Body.State.Orientation.XRaw != 0 || box.Body.State.Orientation.ZRaw != 0
             || boxLeaf.Id != 0 || capsuleLeaf.Id != 0
             || boxLeaf.LocalPosition != default || capsuleLeaf.LocalPosition != default
@@ -51,12 +55,58 @@ public static partial class RigidShapeSweep
         BigInteger budget = ContactBandRaw - DistanceGuardRaw - geometryError;
         if (budget.Sign <= 0) return false;
 
+        // Integrated24 may start separated and approach, then retreat, without
+        // ever touching. A nonmonotone gap cannot use the old monotone rest
+        // shortcut. Prove strict positive separation on the ORIGINAL complete
+        // rounded motion instead: every ideal gap must exceed all geometry
+        // uncertainty. An allowed-band certificate is insufficient here.
+        if(integratedPair)
+            for(int face=0;face<4;face++)
+                if(YawGapProof(box,capsule,boxLeaf,capsuleLeaf,dq,duration,face,-geometryError-1,false))return true;
+
         // Each of four horizontal Box faces is a valid supporting plane at all
         // times, even if the finite closest feature switches to an edge/corner.
         // A fixed normal/endpoint/chord test is deliberately not used.
         for (int face = 0; face < 4; face++)
             if (YawGapProof(box, capsule, boxLeaf, capsuleLeaf, dq, duration, face, budget,
                 requireNondecreasing: true)) return true;
+
+        if(integratedPair)
+        {
+            // InitialFaceImpact already recovered every real closing finite
+            // manifold before this initial-band branch. A full original-path
+            // gap certificate may keep the remainder inside the SAME existing
+            // band; a separated starting pose cannot use that null result.
+            var initial=sample(0,duration);
+            bool ProvedPrefix(long prefixTime)
+            {
+                for(int face=0;face<4;face++)
+                    if(YawGapProof(box,capsule,boxLeaf,capsuleLeaf,dq,prefixTime,face,budget,false))return true;
+                return false;
+            }
+            bool fullPrefix=ProvedPrefix(duration);
+            if((initial.Inside || initial.Upper<=ContactBandRaw) && fullPrefix)return true;
+            // Seek the greatest original safe prefix, rather than repeatedly
+            // halving away from a future near interval. The actual finite face
+            // manifold owns the closing witness; GJK's rounded midpoint need
+            // not have the same closing surface-point velocity.
+            long lower=0,upper=duration;
+            for(int iteration=0;iteration<MaximumBisectionIterations && upper-lower>1;iteration++)
+            {
+                long candidateTime=lower+(upper-lower)/2;
+                if(!ProvedPrefix(candidateTime)){upper=candidateTime;continue;}
+                lower=candidateTime;
+                long fraction=Fraction(candidateTime,duration);
+                if(fraction<=0 || (Engine.Core.Numerics.Prototypes.Fix64.FromRaw(duration)*Engine.Core.Numerics.Prototypes.Fix64.FromRaw(fraction)).Raw!=candidateTime)continue;
+                var distance=sample(candidateTime,duration-candidateTime);
+                if(!distance.Inside && distance.Upper>ContactBandRaw)continue;
+                var atA=new Motion(a.At(candidateTime));var atB=new Motion(b.At(candidateTime));
+                var closing=InitialFaceImpact(atA,atB,la,lb,null,startedOverlap,true);
+                if(closing is not {} actual)continue;
+                continuation=actual with {FractionRaw=fraction,LowerFractionRaw=fraction};return true;
+            }
+            return false;
+        }
 
         // Keep the old 32-iteration numerical limit. Each accepted prefix is
         // positive and is certified over the entire interval by a polynomial
@@ -75,7 +125,7 @@ public static partial class RigidShapeSweep
             // actual rounded finite-feature/GJK result owns point/normal/feature.
             if (!atPrefix.Inside && atPrefix.Upper > ContactBandRaw) return false;
             if (Fraction(prefix, duration) <= 0) return false;
-            continuation = Hit(a, b, la, lb, duration, prefix, prefix, atPrefix, startedOverlap, true);
+            continuation=Hit(a,b,la,lb,duration,prefix,prefix,atPrefix,startedOverlap,true);
             return true;
         }
         return false;

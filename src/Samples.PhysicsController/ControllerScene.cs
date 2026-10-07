@@ -5,7 +5,7 @@ using Engine.Physics.Session;
 
 namespace Samples.PhysicsController;
 
-public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23 }
+public enum PhysicsControllerProfile { Dynamic16 = 16, Yaw17 = 17, Joint18 = 18, Locomotion23 = 23, Integrated24 = 24 }
 
 /// <summary>Small authored examples using only public numeric factories. Game constructors also accept any compatible owned numeric scene.</summary>
 public static class ControllerScene
@@ -41,6 +41,17 @@ public static class ControllerScene
         var actor=RigidShapeMassProperties.CreateBody(ActorId,S,RigidGeometry.Capsule(S/8,S/4),new(0,S/8+3*S/8+S/4096,0),isStatic:true);
         var floor=RigidShapeMassProperties.CreateBody(GroundId,S,RigidGeometry.Box(new(2*S,S/8,2*S)),default,isStatic:true);
         var world=new RigidDynamicsWorld([actor,floor],settings:new(default,0,0,true),kinematicBodies:[ActorId,GroundId]);
+        return new(world,Bindings(world),Entity(ActorId),new(ActorId));
+    }
+    public static IntegratedControllerSession Integrated()
+    {
+        var actor=RigidShapeMassProperties.CreateBody(ActorId,S,RigidGeometry.Capsule(S/8,S/4),new(0,S/2+S/4096,0),isStatic:true);
+        var floor=RigidShapeMassProperties.CreateKinematicBody(GroundId,S,RigidGeometry.Box(new(2*S,S/8,2*S)),default);
+        long x=S/4+S/128;
+        var a=RigidShapeMassProperties.CreateBody(2,S,RigidGeometry.Sphere(S/8),new(x,actor.State.Position.YRaw,0));
+        var b=RigidShapeMassProperties.CreateBody(3,2*S,RigidGeometry.Sphere(S/8),new(x+S/4,actor.State.Position.YRaw,0));
+        var joint=new JointDefinition(10,JointKind.BallSocket,2,3,new(S/8,0,0),new(-S/8,0,0),default,default,default,default);
+        var world=new RigidDynamicsWorld([actor,a,b,floor],settings:new(default,0,0,true),joints:[joint],continuousBodies:[2,3],kinematicBodies:[ActorId,GroundId],contactManifoldCcd:true);
         return new(world,Bindings(world),Entity(ActorId),new(ActorId));
     }
     public static YawBoxCarryWorld Yaw()
