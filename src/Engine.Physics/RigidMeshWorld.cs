@@ -69,7 +69,7 @@ public sealed partial class RigidDynamicsWorld
     }
     private RigidContact[] ContactsFor(ContactBody[] bodies)
     {
-        var baseline = new RigidContactWorld(bodies, _planes, default, true).ContactsExcluding(_physicalExcluded);
+        var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded);
         if (_meshes.Length == 0) return baseline;
         if (baseline.Length > MaximumCache) throw new RigidBodyException("MESH_CONTACT_COUNT");
         var merged = new List<RigidContact>(baseline);

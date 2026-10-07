@@ -52,6 +52,43 @@ public sealed partial class RigidContactWorld
         }
     }
 
+    // This entry point is only for a RigidDynamicsWorld's private, accepted
+    // topology. IDs/indices and planes are owned immutable authoring values;
+    // current pose, velocity and momentum still receive every original check.
+    // No input body array escapes or is modified, and no geometry is cached.
+    internal static RigidContact[] ContactsForAcceptedTopology(ContactBody[] bodies,
+        RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded)
+    {
+        // A subset, reordered ID array, or new topology must keep the original
+        // complete construction/validation path and its diagnostic order.
+        bool acceptedOrder = bodies.Length <= MaximumBodies && planes.Length <= MaximumPlanes
+            && indices.Count == bodies.Length;
+        uint previous = 0;
+        for (int i = 0; acceptedOrder && i < bodies.Length; i++)
+        {
+            uint id = bodies[i].State.Definition.Id;
+            acceptedOrder = id > previous && indices.TryGetValue(id, out int index) && index == i;
+            previous = id;
+        }
+        if (!acceptedOrder)
+            return new RigidContactWorld(bodies, planes, default, true).ContactsExcluding(excluded);
+
+        var canonical = bodies;
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            var body = bodies[i];
+            var orientation = body.State.Orientation.Canonicalize();
+            body = body with { State = body.State with { Orientation = orientation } };
+            RigidContactSolver.Validate(body);
+            if (orientation != bodies[i].State.Orientation)
+            {
+                if (ReferenceEquals(canonical, bodies)) canonical = (ContactBody[])bodies.Clone();
+                canonical[i] = body;
+            }
+        }
+        return BuildContacts(canonical, planes, indices, excluded);
+    }
+
     private static void ValidatePlane(RigidPlane plane)
     {
         if (plane.OffsetRaw < -1024 * S || plane.OffsetRaw > 1024 * S || Int128.Abs((Int128)PhysicsVector3.Dot(plane.Normal, plane.Normal).Raw - S) > 64)
@@ -93,17 +130,20 @@ public sealed partial class RigidContactWorld
         return pairs.OrderBy(x => x.BodyA).ThenBy(x => x.BodyB).ToArray();
     }
     private RigidContact[] BuildContacts(ContactBody[] bodies, IReadOnlySet<(uint, uint)>? excluded = null)
+        => BuildContacts(bodies, _planes, _indices, excluded);
+    private static RigidContact[] BuildContacts(ContactBody[] bodies, RigidPlane[] planes,
+        Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)>? excluded)
     {
         var contacts = new List<RigidContact>();
         bool boundedShapes = bodies.Any(b=>b.Geometry is not null);
         foreach (var pair in Pairs(bodies))
         {
             if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
-            var a = bodies[_indices[pair.BodyA]]; var b = bodies[_indices[pair.BodyB]];
+            var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
             contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.Between(a, b));
             if (boundedShapes && contacts.Count > RigidDynamicsWorld.MaximumCache) throw new RigidBodyException("SHAPE_CONTACT_COUNT");
         }
-        foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in _planes)
+        foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in planes)
         {
             if (excluded?.Contains((Math.Min(body.State.Definition.Id,plane.Id),Math.Max(body.State.Definition.Id,plane.Id))) == true) continue;
             contacts.AddRange(body.Geometry is null ? RigidCollision.AgainstPlane(body.State, plane) : RigidShapeCollision.AgainstPlane(body, plane));

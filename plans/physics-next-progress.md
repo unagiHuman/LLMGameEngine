@@ -1,5 +1,17 @@
 # 物理側の順次作業 2026-10-07
 
+## 2026-10-07 Stepの重複準備・CCD係数計算の削減
+
+受理済みWorldのID順・index map・Planeを接触生成へ直接渡し、接触を再生成するたびのWorld構築・sort・配列コピーを減らした。BodyのCanonicalize→Validateと、現在poseからの全contacts生成・順序・count拒否は維持する。Topology不一致は元constructorへ戻り、Body／Plane／Mesh編集・Loadは従来の新World検査を通る。新しい永続cacheは作らない。
+
+Sphere/Boxの固定法線証明では、8頂点に共通するCOMと回転列の法線射影を一度だけ計算する。exact BigIntegerの分配法則による全係数同値で、degree-three配列長・頂点順・全区間証明・誤差包絡・拒否・反復予算・CID・保存形式は維持した。
+
+既存G5 Probeと固定manifest／oracleを変更せず、J18 seed1とD16 seed `0x2468ACE1` を各256Tickだけ比較した。最終候補はCoreCLR／NativeAOT各2ケースを通過し、initial／final／state／event／snapshotの20全bytes比較、7,491,560bytesが一致。warm Tick129〜256のpublic Step平均割当はJointで6.68%／6.98%、D16で3.11%／3.21%減った。原本は [perf7/compare3.json](../artifacts/perf7/compare3.json)、詳細と残務は [G5進捗](physics-g5-numeric-progress.md)。既存正式G5・clean再現は以前の保存点の受入で、今回の限定比較へ検査数を加算しない。
+
+未変更CoreCLR D16の再実行も平均57.038→963.746msへ大きく変動したため、速度改善率を採用しない。64Hz性能予算・一般G5／全Alpha・他Targetは引き続き未受入。小さい係数配列再利用の最初の案は効果が弱く撤回し、測定で割当が減った上記3ファイルだけを採用した。全matrix・clean SDK複製・全環境監査は追加していない。
+
+比較後、再生成可能なSource copy／Build／製品／逐次raw・ログ／専用cacheと候補copyを計1,871file／719,364,403bytes削除した。perf7は初期入力2・最終保存4と簡易原本を含む29file／227,671bytesだけ保持。共有SDK／NuGetと正式受入の親は保持する。削除したstate／event／snapshotの逐次rawを現在再照合できるとは扱わず、比較原本に結果を残す。簡易記録は `../../cleanup-summary-20261007.md` と `../../perf7-final-cleanup.json`。
+
 ## 2026-10-07 v6限定G5受入とローカルclean再現完了
 
 工程7の新G5 `g5-sb6-v1` はpassed。CoreCLR／NativeAOT／repeat各6,518検査、99 report／96新別PID128Tick、2,128全bytes比較／1,461,524,404bytesを確認した。同じ最終Sourceの工程8用親はD16 `d6`（12 report／6再開／715比較）、Yaw `y6`（7／4／444）、Joint `j6`（14／8／1,226）がすべてpassed。4親のsource／lock／製品／raw終端変更0を確認した。clean helperが各親のactual code形状・length／SHA一致を要求し、変更前のv5親を流用できないため、3旧profileの確認はこの保存点に対する1回限りの正式回帰として行った。原本と5採用fileのbefore／after pinは `../../v6-final-parents.json` に記録する。

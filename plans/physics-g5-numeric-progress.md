@@ -1,5 +1,28 @@
 # G5初回numeric検証の進捗
 
+## 2026-10-07 Stepの割当削減と時間評価の保留
+
+性能改善依頼で、接触生成の受理済みTopology再利用と、Sphere/Box固定法線証明の共通係数計算を採用した。接触生成はID/count/map一致を確認し、受理済みPlaneの再検査・World再構築を省く。BodyのCanonicalize→Validate、接触とmeshの全再生成、sort／拒否順は維持し、不一致は元constructorへ戻る。Worldの編集・Load・owned forkは検査済みの私有Topologyを構築し、既存map／Planeをin-place更新しない。
+
+固定法線の旧射影は `P = Σr n[r](relative[r]D + S Σj C[j,r]v[j])`。共通 `B = Σr n[r]relative[r]D`、`A[j] = Σr n[r]C[j,r]` を一度だけ作り、各頂点を `P = B + S Σj A[j]v[j]` で生成する。全てexact BigIntegerなので全係数同値。degree-threeのlength4をtrimせず、頂点0〜7と各Bernstein検査・拒否を維持する。norm／error／budget・丸め・反復上限・CID・保存形式を変えない。
+
+固定J18 seed1／D16 seed `0x2468ACE1` の256Tick、各warm128 public Stepで次の平均割当を観測した。D16のbeforeは最終候補の直前に既存製品を再実行した値。queue／getter／oracle／Save／raw IOはStep測定に含まない。
+
+|Runtime・ケース|before bytes/Step|after bytes/Step|削減|
+|---|---:|---:|---:|
+|CoreCLR J18|5,796,170|5,408,850|6.68%|
+|NativeAOT J18|5,901,235|5,489,075|6.98%|
+|CoreCLR D16|59,100,502|57,261,111|3.11%|
+|NativeAOT D16|60,434,045|58,492,278|3.21%|
+
+最終候補4ケースは数値確認passed。各Runtime内のinitial／final／states／events／snapshotsの20全bytes比較、7,491,560bytesが一致。原本 [perf7/compare3.json](../artifacts/perf7/compare3.json)、SHA256 `96e30b34d36d181f8955c3bb8d9577898e6299c891ec96821d0b22578600e3dd`。今回のSourceは改行だけを既存ファイルへ合わせ、測定copyとの内容一致を確認した。
+
+最初のJoint momentum cache／Bernstein scratch案は割当0.04〜0.16%減に留まり、時間改善なしで撤回した。続くCOM積再利用を上記factorへ置換。既存beforeを使い、3候補で8 Build・18短い実行、各256Tickに限定した。最後のD16だけ時間変動を確認するため両Runtimeの未変更製品を再実行した。全matrix／clean SDK clone／全環境監査／新PID再開の追加は行っていない。
+
+未変更CoreCLR D16も平均57.038→963.746ms、NativeAOTは105.458→214.300msへ変動した。候補との時間差を速度改善率として採用せず、原因も特定していない。今回確認できた成果は割当削減と限定ケースの完全同値。64Hz性能予算は未受入で、数十MB/StepのD16割当・大きいStep尾部が残る。次の性能工程は残るCCD証明の再試行費用を絞ることと、時間差を評価できる条件での短い比較。以前の正式G5／clean受入・一般G5／全Alpha・他Targetの認証と区別する。
+
+確認後は29file／227,671bytesの簡易結果・初期入力2・最終保存4だけをperf7に残した。Build／製品／Source copy・逐次raw／timing・専用cacheと候補copyは削除済み。[順次進捗](physics-next-progress.md)と `../../perf7-final-cleanup.json` に整理結果を記録する。過去の比較は生成時の記録であり、削除済みrawが現在残るとは扱わない。
+
 ## 2026-10-07 v19-v6の限定G5 numeric受入
 
 Sphere/Boxの回転接触を追加の全区間norm下限証明で修復し、World／Proof CIDとFingerprintを改訂した最終Sourceで、新原本 `artifacts/g5-sb6-v1/report.json` がpassed（SHA256 `8ca2eb10a6b6cde6d0740e77469aa8187f4a48983c78a3b26e6bb478f2426b21`）。固定fixture／oracle／許容値／反復予算を維持し、3 producer各6,518検査、99 report／96新別PID128Tick、2,128全bytes比較／1,461,524,404bytesを確認した。133入力・27 private製品とsource／lock／製品／rawの終端変更は0。Windows x64の限定数値安定性・matrix決定性がpassedであり、性能予算・環境適格性・一般G5／全Physics Alpha・ARM64は認証しない。旧 `g5-f1`／`g5-stb-v1` のfailed履歴を上書きしない。

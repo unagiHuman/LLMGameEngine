@@ -96,21 +96,36 @@ public static partial class RigidShapeSweep
             BigInteger[][] relative=[[(BigInteger)S*delta.XRaw+(BigInteger)velocity.XRaw*startTime,(BigInteger)velocity.XRaw*duration],
                 [(BigInteger)S*delta.YRaw+(BigInteger)velocity.YRaw*startTime,(BigInteger)velocity.YRaw*duration],
                 [(BigInteger)S*delta.ZRaw+(BigInteger)velocity.ZRaw*startTime,(BigInteger)velocity.ZRaw*duration]];
+            // All coefficients are exact integers. Project the common COM and
+            // three rotation columns onto the fixed raw normal once, then form
+            // each corner with its signed extents. Keep the degree-three array
+            // length even when its highest coefficient is zero.
+            BigInteger[][]? projectedColumns=null;
+            BigInteger[]? comProjection=null;
+            BigInteger[]? thresholdProduct=null;
             for (int corner=0;corner<8;corner++)
             {
                 BigInteger[] vertex=[(corner&1)==0?-boxLeaf.Dimensions.XRaw:boxLeaf.Dimensions.XRaw,
                     (corner&2)==0?-boxLeaf.Dimensions.YRaw:boxLeaf.Dimensions.YRaw,
                     (corner&4)==0?-boxLeaf.Dimensions.ZRaw:boxLeaf.Dimensions.ZRaw];
-                BigInteger[] projection=[0];
-                for (int row=0;row<3;row++)
+                if(projectedColumns is null)
                 {
-                    var rotated=YawAdd(YawAdd(YawScale(columns[row],vertex[0]),
-                        YawScale(columns[3+row],vertex[1])),YawScale(columns[6+row],vertex[2]));
-                    var coordinate=YawAdd(YawMultiply(relative[row],denominator),YawScale(rotated,S));
-                    projection=YawAdd(projection,YawScale(coordinate,Component(n,row)));
+                    BigInteger[] nextCom=[0];
+                    for(int row=0;row<3;row++)
+                        nextCom=YawAdd(nextCom,YawScale(YawMultiply(relative[row],denominator),Component(n,row)));
+                    var nextColumns=new BigInteger[3][];
+                    for(int axis=0;axis<3;axis++)
+                        nextColumns[axis]=YawAdd(YawAdd(YawScale(columns[axis*3],n.XRaw),
+                            YawScale(columns[axis*3+1],n.YRaw)),YawScale(columns[axis*3+2],n.ZRaw));
+                    comProjection=nextCom;
+                    projectedColumns=nextColumns;
                 }
+                var rotated=YawAdd(YawAdd(YawScale(projectedColumns[0],vertex[0]),
+                    YawScale(projectedColumns[1],vertex[1])),YawScale(projectedColumns[2],vertex[2]));
+                var projection=YawAdd(comProjection!,YawScale(rotated,S));
                 // gap projection = projection/(S*S*D) - radiusProjection.
-                var gapProof=YawAdd(projection,YawScale(denominator,-threshold*S*S));
+                var bandProduct=thresholdProduct??=YawScale(denominator,-threshold*S*S);
+                var gapProof=YawAdd(projection,bandProduct);
                 if (!YawBernsteinNonnegative(gapProof)) return false;
             }
             return true;
