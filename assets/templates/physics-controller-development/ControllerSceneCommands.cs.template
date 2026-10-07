@@ -18,6 +18,15 @@ public sealed partial class PhysicsControllerGame
     }
     public RigidPrimitiveDefinition BodyDefinition(EntityId entity)
     {var body=Scene().Physics.Bodies.Single(b=>b.State.Definition.Id==Scene().GetColliderId(entity));return new(body.Geometry?.ShapeKind??(RigidGeometryKind)body.State.Definition.Shape,body.State.Definition.Dimensions,body.State.Definition.MassRaw);}
+    public PhysicsMaterial? MaterialOf(EntityId entity)
+    {if(!SupportsMaterials)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_REQUIRED");return Scene().Physics.MaterialFor(Scene().GetColliderId(entity));}
+    public DevelopmentCommand MaterialEditCommand(EntityId entity,PhysicsMaterial? replacement)=>MaterialEditCommand(entity,Handle(entity),MaterialOf(entity),replacement);
+    public static DevelopmentCommand MaterialEditCommand(EntityId entity,EcsEntityHandle handle,PhysicsMaterial? expected,PhysicsMaterial? replacement)
+        =>new("material-edit",[entity.ToString(),Text(handle.Index),Text(handle.Generation),MaterialDescriptor(expected),MaterialDescriptor(replacement)]);
+    public static string MaterialDescriptor(PhysicsMaterial? material)
+    {if(material is not {} m)return "inherit";m.Validate();return string.Join(',',Text(m.StaticFrictionRaw),Text(m.DynamicFrictionRaw),Text(m.RestitutionRaw),m.FrictionCombine.ToString(),m.RestitutionCombine.ToString());}
+    private static PhysicsMaterial? ParseMaterial(string descriptor)
+    {if(descriptor=="inherit")return null;var a=descriptor.Split(',');Count(a,5);PhysicsMaterialCombine Mode(string value)=>value switch{"Average"=>PhysicsMaterialCombine.Average,"Minimum"=>PhysicsMaterialCombine.Minimum,"Multiply"=>PhysicsMaterialCombine.Multiply,"Maximum"=>PhysicsMaterialCombine.Maximum,_=>throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_COMBINE")};var m=new PhysicsMaterial(Raw(a[0]),Raw(a[1]),Raw(a[2]),Mode(a[3]),Mode(a[4]));m.Validate();if(MaterialDescriptor(m)!=descriptor)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_CANONICAL");return m;}
     public DevelopmentCommand BodyDestroyCommand(EntityId entity)=>OwnedCommand("body-destroy",entity);
     public DevelopmentCommand TerrainDestroyCommand(EntityId entity)=>OwnedCommand("terrain-destroy",entity);
     private DevelopmentCommand OwnedCommand(string action,EntityId entity)
@@ -114,6 +123,7 @@ public sealed partial class PhysicsControllerGame
                     :RigidShapeMassProperties.CreateBody(id,Raw(a[6]),new(Kind(a[2]),Vector(a,3)),Vector(a,7),isStatic:a[10]=="static");
                 scene.QueueCreateBody(new(EntityId.Parse(a[0]),"Body/"+a[1],[]),new(body,Continuous:a[10]=="dynamic"));break;
             case "body-destroy":Count(a,3);scene.QueueDestroy(OwnedHandle(a,0));break;
+            case "material-edit":Count(a,5);if(!SupportsMaterials)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_REQUIRED");coupledOwner!.QueueEditMaterial(OwnedHandle(a,0),ParseMaterial(a[3]),ParseMaterial(a[4]));break;
             case "body-edit":Count(a,13);scene.QueueEditBody(OwnedHandle(a,0),Primitive(a,3),Primitive(a,8));break;
             case "terrain-spawn":Count(a,7);if(a[2]!="Plane")throw new DevelopmentException("CONTROLLER_GAME_TERRAIN_KIND");scene.QueueCreatePlane(new(EntityId.Parse(a[0]),"Plane/"+a[1],[]),new(new(UInt(a[1]),Vector(a,3),Raw(a[6]))));break;
             case "mesh-spawn":Count(a,7);scene.QueueCreateMesh(new(EntityId.Parse(a[0]),"Mesh/"+a[1],[]),new(new(UInt(a[1]),DecodeMesh(a[5],a[6]),Vector(a,2))));break;

@@ -20,6 +20,8 @@ public sealed partial class RigidDynamicsWorld
         _bodies = (ContactBody[])accepted._bodies.Clone();
         _planes = (RigidPlane[])accepted._planes.Clone();
         _settings = accepted._settings;
+        _materialProfileEnabled = accepted._materialProfileEnabled;
+        _materialBindings = (ColliderMaterialBinding[])accepted._materialBindings.Clone();
         _joints = (JointDefinition[])accepted._joints.Clone();
         _jointStates = (JointState[])accepted._jointStates.Clone();
         _cache = (PersistentContact[])accepted._cache.Clone();

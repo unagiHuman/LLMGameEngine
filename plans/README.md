@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[物理Material](physics-materials-progress.md)|Material27、Collider別静止／動摩擦・反発・combine、所有者付きnullable CAS、通常／CCD／Joint、PHYMTL27／RIGSES27／CPLSES27／PHYCGM27／PHYLAB27／SDK9。[公開C#・命令](../spec/physics-materials-v27.md)。対象CPU・生成SDK Consoleを確認、child／triangle別・異方性・出荷受入は後続|
 |[3D回転床・Dynamic支持・複数Controller](physics-coupled-controllers-progress.md)|Coupled26、一つのRigid／ECS Tick、固定rosterの全fullhandle input、世界XYZ角速度Box床、有限質量Dynamic支持の実応答・終端probe、CPLSES26／PHYCGM26／PHYLAB26／SDK9。[公開C#・命令](../spec/physics-coupled-controllers-v26.md)。旧24／25を維持、有限質量Actor・実行時roster・26経路合成は後続|
 |[保存・再開できる移動床経路](physics-platform-routes-progress.md)|Route25、唯一Integrated24＋ROUSES25、Once／Loop／PingPong・継続pure-Y yaw、PHYCGM25／PHYLAB25／SDK9。Game／Lab／Consoleの経路操作・Reload／Restartを対象確認。[公開C#・命令](../spec/physics-platform-routes-v25.md)。一般3D回転・dynamic支持・出荷受入は後続|
 |[Dynamic／Joint応答と回転床の統合](physics-integrated-controller-progress.md)|Integrated24、唯一RIGSES22＋INTSES24、PHYCGM24／PHYLAB24／SDK9。歩行／Jump／段差・primitive Dynamic／Ball／Hinge・pure-Y yaw床を一つのRigid Tickへ接続。[公開C#・命令](../spec/physics-integrated-controller-v24.md)。限定テスト制作で、一般3D回転・dynamic支持・複数Controller・出荷受入は後続|

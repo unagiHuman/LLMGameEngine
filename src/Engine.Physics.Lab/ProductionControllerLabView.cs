@@ -44,7 +44,7 @@ internal sealed partial class LabView
         string identity(ControllerMirror m)=>$"{m.Entity} [{m.Index}:{m.Generation}]";
         string roster=string.Join("\r\n",state.CoupledControllers.Select((c,i)=>$"{(i==owner.SelectedControllerIndex?">":" ")} Actor {c.Settings.BodyId} [{c.Handle.Index}:{c.Handle.Generation}] ground {c.State.GroundId} | input {c.PendingInput is not null}"));
         var body=ProductionControllerSceneAuthoring.Body(game);var terrain=ProductionControllerSceneAuthoring.Terrain(game);
-        return $"Controller Coupled26 / 64Hz / Tick {game.Tick}\r\n"+
+        return $"Controller {game.ControllerProfile} / 64Hz / Tick {game.Tick}\r\n"+
             $"Mode Legacy / {(session.Paused?"PAUSED":"RUNNING")} / {state.CoupledControllers.Length} Actors\r\n{roster}\r\n"+
             $"Selected Actor {id} / {identity(state.Mirror(id))}\r\nGround {selected.State.GroundId} / {(selected.State.GroundId==0?"air":identity(state.Mirror(selected.State.GroundId)))}\r\n"+
             $"Position raw {vector(actor.Position)}\r\nDisplacement raw {vector(selected.State.Displacement)}\r\nCarry raw {vector(selected.State.Carry)}\r\n"+
@@ -53,7 +53,7 @@ internal sealed partial class LabView
             $"History {PhysicsControllerHistory.Text(game.History)} | replay ticks {game.HistoryStartTick}..{game.Tick}\r\n"+
             $"Start sequence {game.HistoryStartSequence} | retained ticks {game.RetainedHistoryTicks}\r\n"+
             $"Body selection {(body is null?"none":identity(body))}\r\nTerrain selection {(terrain is null?"none":identity(terrain))}\r\n"+
-            $"Joint {state.JointBindings.Length} | ECS full handles / PHYLAB26 / pending FIFO {game.PendingCount}\r\n"+
-            $"Controller CID sha256 {Hash(game.ActiveControllerContract)[..24]}\r\nExecution CID sha256 {Hash(game.ActiveExecutionContract)[..24]}";
+            $"Joint {state.JointBindings.Length} | ECS full handles / {owner.SaveMagic} / pending FIFO {game.PendingCount}\r\n"+
+            (game.SupportsMaterials?ProductionControllerMaterialAuthoring.Summary(owner)+"\r\n":"")+$"Controller CID sha256 {Hash(game.ActiveControllerContract)[..24]}\r\nExecution CID sha256 {Hash(game.ActiveExecutionContract)[..24]}";
     }
 }

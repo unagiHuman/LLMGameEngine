@@ -102,6 +102,7 @@ public sealed partial class EditableControllerSession : IControllerSceneAuthorin
     private void Outside(){if(_busy)throw new EcsException("EDITCTL_REENTRANT");}
     private void Validate()
     {
+        if (_session.MaterialsEnabled) throw new EcsException("CONTROLLER_MATERIAL_PROFILE_UNSUPPORTED");
         var physics=_session.Physics;
         if(!_session.EditableControllerEnabled||!ControllerEntity.IsValid||_lineage.Length!=32||physics.StabilizationV19Enabled!=StabilizationV19Enabled
             ||_session.Get(_controllerHandle).Id!=ControllerEntity||_session.GetColliderId(ControllerEntity)!=ActorId)throw new EcsException("EDITCTL_CONTROLLER_OWNER");

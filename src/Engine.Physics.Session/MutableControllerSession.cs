@@ -132,6 +132,7 @@ public sealed partial class MutableControllerSession
     private void Outside() { if (_busy) throw new EcsException("MUTCTL_REENTRANT"); }
     private void Validate()
     {
+        if (_session.MaterialsEnabled) throw new EcsException("CONTROLLER_MATERIAL_PROFILE_UNSUPPORTED");
         ValidateOwnerAndCommands();
         _ = CapsuleControllerWorld.Resume(_session.Physics, Settings, _state, _input);
         ValidateWitnesses();

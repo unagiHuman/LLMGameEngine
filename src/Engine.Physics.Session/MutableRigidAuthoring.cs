@@ -46,9 +46,14 @@ public sealed partial class MutableRigidSession
     {
         if (!_authoringTopology) return;
         var edited = new HashSet<EcsEntityHandle>();
+        var materials = new HashSet<EcsEntityHandle>();
         foreach (var command in pending)
+        {
             if (command.Kind == Kind.EditBody && !edited.Add(command.Ecs.Handle))
                 throw new EcsException("MUTABLE_BODY_EDIT_PENDING");
+            if (command.Kind == Kind.EditMaterial && (!MaterialsEnabled || !materials.Add(command.Ecs.Handle)))
+                throw new EcsException("MUTABLE_MATERIAL_EDIT_PENDING");
+        }
     }
     private static bool IsTerrain(EcsWorld ecs, RigidDynamicsWorld physics, EcsEntityHandle handle)
     {

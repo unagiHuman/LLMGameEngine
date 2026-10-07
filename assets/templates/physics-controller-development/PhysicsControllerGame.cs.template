@@ -35,6 +35,9 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
         if(profile == PhysicsControllerProfile.Yaw17 && stabilized) throw new DevelopmentException("CONTROLLER_GAME_YAW_STABILIZATION_UNSUPPORTED");
         switch(profile)
         {
+            case PhysicsControllerProfile.Material27:
+                if(stabilized) throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_STABILIZATION_UNSUPPORTED");
+                coupledOwner=ControllerScene.Material();break;
             case PhysicsControllerProfile.Coupled26:
                 if(stabilized) throw new DevelopmentException("CONTROLLER_GAME_COUPLED_STABILIZATION_UNSUPPORTED");
                 coupledOwner=ControllerScene.Coupled();break;
@@ -69,14 +72,15 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     public PhysicsControllerGame(RoutedControllerSession owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
     { ArgumentNullException.ThrowIfNull(owner); if(owner.Systems.Length!=0) throw new DevelopmentException("CONTROLLER_GAME_CUSTOM_SYSTEMS_UNSUPPORTED"); routeOwner=owner.Fork(); ControllerProfile=PhysicsControllerProfile.Route25; History=history; initial=NumericSave(); InitializeHistory(); Validate(); }
     public PhysicsControllerGame(CoupledControllerSession owner, ControllerReplayHistory history = ControllerReplayHistory.Recent1Second)
-    { ArgumentNullException.ThrowIfNull(owner); if(owner.Systems.Length!=0) throw new DevelopmentException("CONTROLLER_GAME_CUSTOM_SYSTEMS_UNSUPPORTED"); coupledOwner=owner.Fork(); ControllerProfile=PhysicsControllerProfile.Coupled26; History=history; initial=NumericSave(); InitializeHistory(); Validate(); }
+    { ArgumentNullException.ThrowIfNull(owner); if(owner.Systems.Length!=0) throw new DevelopmentException("CONTROLLER_GAME_CUSTOM_SYSTEMS_UNSUPPORTED"); coupledOwner=owner.Fork(); ControllerProfile=owner.MaterialsEnabled?PhysicsControllerProfile.Material27:PhysicsControllerProfile.Coupled26; History=history; initial=NumericSave(); InitializeHistory(); Validate(); }
     private PhysicsControllerGame(PhysicsControllerProfile profile, byte[] initialBytes, ControllerReplayHistory history)
     { ControllerProfile=profile; initial=initialBytes; History=history; }
     public PhysicsControllerProfile ControllerProfile { get; }
     public ControllerReplayHistory History { get; }
     public bool SceneEditing => sceneOwner is not null || locomotionOwner is not null || integratedOwner is not null || routeOwner is not null || coupledOwner is not null;
-    public ControllerCapabilities Capabilities => (ControllerProfile switch { PhysicsControllerProfile.Coupled26 or PhysicsControllerProfile.Route25 or PhysicsControllerProfile.Integrated24 => ControllerCapabilities.Integrated, PhysicsControllerProfile.Locomotion23 => ControllerCapabilities.Locomotion, PhysicsControllerProfile.Dynamic16 => ControllerCapabilities.Dynamic, PhysicsControllerProfile.Joint18 => ControllerCapabilities.Joint, _ => ControllerCapabilities.YawCarry }) with { SceneEditing = SceneEditing };
+    public ControllerCapabilities Capabilities => (ControllerProfile switch { PhysicsControllerProfile.Material27 or PhysicsControllerProfile.Coupled26 or PhysicsControllerProfile.Route25 or PhysicsControllerProfile.Integrated24 => ControllerCapabilities.Integrated, PhysicsControllerProfile.Locomotion23 => ControllerCapabilities.Locomotion, PhysicsControllerProfile.Dynamic16 => ControllerCapabilities.Dynamic, PhysicsControllerProfile.Joint18 => ControllerCapabilities.Joint, _ => ControllerCapabilities.YawCarry }) with { SceneEditing = SceneEditing };
     public LocomotionControllerSession LocomotionSession => locomotionOwner?.Fork() ?? throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_REQUIRED");
+    public bool SupportsMaterials => coupledOwner?.MaterialsEnabled==true;
     public bool SupportsCoupledControllers => coupledOwner is not null;
     public CoupledControllerSession CoupledSession => coupledOwner?.Fork() ?? throw new DevelopmentException("CONTROLLER_GAME_COUPLED_REQUIRED");
     private CoupledControllerActorState PrimaryCoupled => coupledOwner!.Controllers[0];
@@ -94,10 +98,10 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
     public bool UsesBoundedHistory => History != ControllerReplayHistory.Full;
     public long HistoryCheckpointSequence => checkpoint.Sequence;
     public bool Stabilized => sceneOwner?.StabilizationV19Enabled ?? dynamicOwner?.StabilizationV19Enabled ?? jointOwner?.StabilizationV19Enabled ?? false;
-    public string Profile => ControllerProfile switch { PhysicsControllerProfile.Coupled26 => "physics-controller-coupled26-v1", PhysicsControllerProfile.Route25 => "physics-controller-route25-v1", PhysicsControllerProfile.Integrated24 => "physics-controller-integrated24-v1", PhysicsControllerProfile.Locomotion23 => "physics-controller-locomotion23-v1", PhysicsControllerProfile.Dynamic16 => "physics-controller-dynamic16-v1", PhysicsControllerProfile.Joint18 => "physics-controller-joint18-v1", _ => "physics-controller-yaw17-v1" };
-    public string ActiveControllerContract => coupledOwner is not null ? CoupledCapsuleControllers.ContractId : routeOwner is not null ? IntegratedCapsuleController.ContractId : integratedOwner is not null ? IntegratedCapsuleController.ContractId : locomotionOwner is not null ? CapsuleControllerWorld.ContractId : sceneOwner?.ActiveControllerContract ?? dynamicOwner?.ActiveContractId ?? jointOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
-    public string ActiveExecutionContract => coupledOwner is not null ? CoupledControllerSession.ContractId : routeOwner is not null ? RoutedControllerSession.ContractId : integratedOwner is not null ? IntegratedControllerSession.ContractId : locomotionOwner is not null ? LocomotionControllerSession.ContractId : sceneOwner?.ActiveExecutionContract ?? jointOwner?.ActiveExecutionContractId ?? dynamicOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
-    public string Contract => (coupledOwner is not null?"controller-production-coupled-roster-vectorplatforms-dynamic-support-v26":routeOwner is not null?"controller-production-routed-platforms-fullhandle-checkpoint-v25":integratedOwner is not null?"controller-production-integrated-platform-yaw-joint-fullhandle-checkpoint-v24":locomotionOwner is not null?"controller-production-locomotion-platformplans-fullhandle-checkpoint-retainedsuffix-v23":SceneEditing?"controller-production-editablescene-fullhandle-checkpoint-retainedsuffix-v22":ContractId) + "|history=" + PhysicsControllerHistory.Text(History) + "|" + ActiveControllerContract + "|" + ActiveExecutionContract;
+    public string Profile => ControllerProfile switch { PhysicsControllerProfile.Material27 => "physics-controller-material27-v1", PhysicsControllerProfile.Coupled26 => "physics-controller-coupled26-v1", PhysicsControllerProfile.Route25 => "physics-controller-route25-v1", PhysicsControllerProfile.Integrated24 => "physics-controller-integrated24-v1", PhysicsControllerProfile.Locomotion23 => "physics-controller-locomotion23-v1", PhysicsControllerProfile.Dynamic16 => "physics-controller-dynamic16-v1", PhysicsControllerProfile.Joint18 => "physics-controller-joint18-v1", _ => "physics-controller-yaw17-v1" };
+    public string ActiveControllerContract => coupledOwner is not null ? CoupledCapsuleControllers.ContractId+(SupportsMaterials?"|"+RigidDynamicsWorld.MaterialContractId:"") : routeOwner is not null ? IntegratedCapsuleController.ContractId : integratedOwner is not null ? IntegratedCapsuleController.ContractId : locomotionOwner is not null ? CapsuleControllerWorld.ContractId : sceneOwner?.ActiveControllerContract ?? dynamicOwner?.ActiveContractId ?? jointOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
+    public string ActiveExecutionContract => coupledOwner is not null ? CoupledControllerSession.ContractId+(SupportsMaterials?"|"+CoupledControllerSession.MaterialContractId:"") : routeOwner is not null ? RoutedControllerSession.ContractId : integratedOwner is not null ? IntegratedControllerSession.ContractId : locomotionOwner is not null ? LocomotionControllerSession.ContractId : sceneOwner?.ActiveExecutionContract ?? jointOwner?.ActiveExecutionContractId ?? dynamicOwner?.ActiveContractId ?? YawBoxCarryWorld.ContractId;
+    public string Contract => (SupportsMaterials?"controller-production-ownedmaterials-staticdynamic-combine-cas-v27":coupledOwner is not null?"controller-production-coupled-roster-vectorplatforms-dynamic-support-v26":routeOwner is not null?"controller-production-routed-platforms-fullhandle-checkpoint-v25":integratedOwner is not null?"controller-production-integrated-platform-yaw-joint-fullhandle-checkpoint-v24":locomotionOwner is not null?"controller-production-locomotion-platformplans-fullhandle-checkpoint-retainedsuffix-v23":SceneEditing?"controller-production-editablescene-fullhandle-checkpoint-retainedsuffix-v22":ContractId) + "|history=" + PhysicsControllerHistory.Text(History) + "|" + ActiveControllerContract + "|" + ActiveExecutionContract;
     public int TickHz => 64;
     public long Tick => coupledOwner?.Tick ?? routeOwner?.Tick ?? integratedOwner?.Tick ?? locomotionOwner?.Tick ?? sceneOwner?.Tick ?? dynamicOwner?.Tick ?? jointOwner?.Tick ?? yawOwner!.Tick;
     public long Score => score;
@@ -133,7 +137,8 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
         ControllerReplayHistory history = ControllerReplayHistory.Recent1Second) => bytes.Length>=8 && bytes[..8].SequenceEqual("MUTEDT22"u8)
         ? FromEditable(profile,bytes,history) : profile switch
     {
-        PhysicsControllerProfile.Coupled26 => new(CoupledControllerSession.Load(bytes),history),
+        PhysicsControllerProfile.Material27 => new(LoadCoupledProfile(bytes,true),history),
+        PhysicsControllerProfile.Coupled26 => new(LoadCoupledProfile(bytes,false),history),
         PhysicsControllerProfile.Route25 => new(RoutedControllerSession.Load(bytes),history),
         PhysicsControllerProfile.Integrated24 => new(IntegratedControllerSession.Load(bytes),history),
         PhysicsControllerProfile.Locomotion23 => new(LocomotionControllerSession.Load(bytes),history),
@@ -169,6 +174,8 @@ public sealed partial class PhysicsControllerGame : IDevelopmentGameFork, IDevel
         }
         finally { busy = false; }
     }
+    private static CoupledControllerSession LoadCoupledProfile(ReadOnlySpan<byte> bytes,bool materials)
+    {var owner=CoupledControllerSession.Load(bytes);if(owner.MaterialsEnabled!=materials)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_PROFILE");return owner;}
     private DevelopmentCommand Expand(DevelopmentCommand command)
     {
         if(command.Action is "right" or "left" or "forward" or "back" or "stop")

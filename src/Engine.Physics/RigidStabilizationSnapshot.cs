@@ -30,6 +30,7 @@ public sealed partial class RigidDynamicsWorld
         if (!_stabilizationV19Enabled) return;
         if (!ContactManifoldCcdProfile) throw new RigidBodyException("STABILIZATION_V19_MANIFOLD");
         if (_meshes.Length != 0) throw new RigidBodyException("STABILIZATION_V19_MESH");
+        if (_materialBindings.Any(b => b.Material.RestitutionRaw != 0)) throw new RigidBodyException("MATERIAL_STABILIZATION_RESTITUTION");
         if (_settings.RestitutionRaw != 0) throw new RigidBodyException("STABILIZATION_V19_RESTITUTION");
         foreach (var body in _bodies)
         {

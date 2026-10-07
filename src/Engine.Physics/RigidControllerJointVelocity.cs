@@ -92,7 +92,7 @@ public sealed partial class RigidDynamicsWorld
                 var impulse = c.Normal * Fix64.FromRaw(next - allNormal[i]); allNormal[i] = next;
                 a = RigidContactSolver.Apply(a, -impulse, c.Point, true);
                 b = RigidContactSolver.Apply(b, impulse, c.Point, true);
-                RigidFrictionSolver.Solve(ref a, ref b, c, next, _settings.FrictionRaw, ref allTangent[i], true);
+                SolveContactFriction(ref a, ref b, c, next, ref allTangent[i], true);
                 Store(bodies, a); Store(bodies, b);
             }
             foreach (int j in jointOrder)
@@ -123,7 +123,7 @@ public sealed partial class RigidDynamicsWorld
             RefreshTargets();
             metric.SolveContactNormals(bodies, states, contacts, target, normal);
             metric.SolveJointControllerFriction(bodies, states, contacts, target, normal, tangent,
-                connectedContacts, coupledRows.Select(i => allTargets[i]).ToArray(), _settings.FrictionRaw);
+                connectedContacts, coupledRows.Select(i => allTargets[i]).ToArray(), _settings.FrictionRaw, materials: ContactMaterials(contacts));
         }
 
         // A dependent connected contact is omitted only from the solve basis.

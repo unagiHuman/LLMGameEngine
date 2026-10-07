@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
-if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26 require true)] [--log-level play|test|detailed (production/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
+if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27 require true)] [--log-level play|test|detailed (production/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
 $taskOptions=@{};$taskVerify=$false
 for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
  if($args[$taskIndex]-ceq'--verify'){if($taskVerify){throw 'Duplicate --verify.'};$taskVerify=$true;continue}
@@ -10,20 +10,23 @@ for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
 }
 if(-not$taskOptions.ContainsKey('--output')){throw '--output is required.'}
 $taskProfile=if($taskOptions.ContainsKey('--profile')){$taskOptions['--profile']}else{'walk'}
-if($taskProfile-cnotin@('walk','mutable','controller','dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26')){throw 'Unsupported physics profile.'}
+if($taskProfile-cnotin@('walk','mutable','controller','dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27')){throw 'Unsupported physics profile.'}
 $taskLegacyProduction=$false
 $taskUnsupportedSceneEditing=$false
 $taskUnsupportedLocomotion=$false
 $taskUnsupportedIntegrated=$false
 $taskUnsupportedRoute=$false
 $taskUnsupportedCoupled=$false
+$taskUnsupportedMaterials=$false
 if($taskOptions.ContainsKey('--project')){
  $taskProjectPath=[IO.Path]::GetFullPath($taskOptions['--project'])
  $taskManifestPath=Join-Path (Split-Path $taskProjectPath -Parent) 'game-sdk-manifest.json'
  if(Test-Path -LiteralPath $taskManifestPath){
   $taskManifest=Get-Content -LiteralPath $taskManifestPath -Raw|ConvertFrom-Json
   $taskLegacyProduction=$taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-ceq'DEVHOST1/PHYCGM20'
-  $taskCoupled=$taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-ceq'DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26'-and$taskManifest.saveMigration-ceq'version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-strict-no-profile-or-layout-migration'
+  $taskMaterials=$taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-ceq'DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27'-and$taskManifest.saveMigration-ceq'version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-version27-material-strict-no-profile-or-layout-migration'
+  $taskUnsupportedMaterials=-not$taskMaterials
+  $taskCoupled=$taskMaterials-or($taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-ceq'DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26'-and$taskManifest.saveMigration-ceq'version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-strict-no-profile-or-layout-migration')
   $taskUnsupportedCoupled=-not$taskCoupled
   $taskRoute=$taskCoupled-or($taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-ceq'DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25'-and$taskManifest.saveMigration-ceq'version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-strict-no-profile-or-layout-migration')
   $taskUnsupportedRoute=-not$taskRoute
@@ -35,7 +38,7 @@ if($taskOptions.ContainsKey('--project')){
   if(-not$taskOptions.ContainsKey('--profile')){
    if(($taskManifest.schemaVersion-eq5-and$taskManifest.templateId-ceq'physics-mutable-v1'-and$taskManifest.serializer-ceq'DEVHOST1/MUTGAME1/RIGSES12')-or($taskManifest.schemaVersion-eq6-and$taskManifest.templateId-ceq'physics-mutable-v2'-and$taskManifest.serializer-ceq'DEVHOST1/MUTGAME2/RIGSES13')-or($taskManifest.schemaVersion-eq7-and$taskManifest.templateId-ceq'physics-mutable-v3'-and$taskManifest.serializer-ceq'DEVHOST1/MUTGAME3/RIGSES14')){$taskProfile='mutable'}
    if($taskManifest.schemaVersion-eq8-and$taskManifest.templateId-ceq'physics-mutable-controller-v1'-and$taskManifest.serializer-ceq'DEVHOST1/MUTCGM01'){$taskProfile='controller'}
-   if($taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-cin@('DEVHOST1/PHYCGM20','DEVHOST1/PHYCGM21','DEVHOST1/PHYCGM21+PHYCGM22','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26')){$taskProfile='dynamic16'}
+   if($taskManifest.schemaVersion-eq9-and$taskManifest.templateId-ceq'physics-controller-development-v1'-and$taskManifest.serializer-cin@('DEVHOST1/PHYCGM20','DEVHOST1/PHYCGM21','DEVHOST1/PHYCGM21+PHYCGM22','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26','DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27')){$taskProfile='dynamic16'}
   }
  }
  if(-not$taskOptions.ContainsKey('--profile')){
@@ -55,23 +58,24 @@ if($taskOptions.ContainsKey('--save')){
  if([Convert]::ToHexString($taskExpectedHash)-cne[Convert]::ToHexString([byte[]]$taskSaveBytes[($taskSaveBytes.Length-32)..($taskSaveBytes.Length-1)])){throw 'DEVELOPMENT_CHECKPOINT_HASH'}
  $taskControl=[Text.UTF8Encoding]::new($false,$true).GetString($taskSaveBytes,24,$taskMetadataLength)|ConvertFrom-Json
  $taskSavedProfile=switch -CaseSensitive($taskControl.profile){
-  'physics-controller-dynamic16-v1'{'dynamic16'} 'physics-controller-joint18-v1'{'joint18'} 'physics-controller-yaw17-v1'{'yaw17'} 'physics-controller-locomotion23-v1'{'locomotion23'} 'physics-controller-integrated24-v1'{'integrated24'} 'physics-controller-route25-v1'{'route25'} 'physics-controller-coupled26-v1'{'coupled26'}
+  'physics-controller-dynamic16-v1'{'dynamic16'} 'physics-controller-joint18-v1'{'joint18'} 'physics-controller-yaw17-v1'{'yaw17'} 'physics-controller-locomotion23-v1'{'locomotion23'} 'physics-controller-integrated24-v1'{'integrated24'} 'physics-controller-route25-v1'{'route25'} 'physics-controller-coupled26-v1'{'coupled26'} 'physics-controller-material27-v1'{'material27'}
   'physics-mutable-controller-v1'{'controller'} 'physics-mutable-ecs-v1'{'mutable'} 'physics-mutable-ecs-joints-v2'{'mutable'} 'physics-mutable-ecs-authoring-v3'{'mutable'} 'physics-walk-ecs-v1'{'walk'} default{throw 'Unsupported saved physics profile.'}
  }
  if($taskOptions.ContainsKey('--profile')-and$taskProfile-cne$taskSavedProfile){throw 'CONTROLLER_GAME_LAUNCH_PROFILE'}
  $taskProfile=$taskSavedProfile;$taskSaveBytes=$null;$taskControl=$null
 }
-$taskProduction=$taskProfile-cin@('dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26')
+$taskProduction=$taskProfile-cin@('dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27')
 if($taskProfile-ceq'locomotion23'-and$taskUnsupportedLocomotion){throw 'Locomotion23 requires PHYCGM23-capable SDK9 or Samples.PhysicsController.'}
 if($taskProfile-ceq'integrated24'-and$taskUnsupportedIntegrated){throw 'Integrated24 requires PHYCGM24-capable SDK9 or Samples.PhysicsController.'}
 if($taskProfile-ceq'route25'-and$taskUnsupportedRoute){throw 'Route25 requires PHYCGM25-capable SDK9 or Samples.PhysicsController.'}
+if($taskProfile-ceq'material27'-and$taskUnsupportedMaterials){throw 'Material27 requires PHYCGM27-capable SDK9 or Samples.PhysicsController.'}
 if($taskProfile-ceq'coupled26'-and$taskUnsupportedCoupled){throw 'Coupled26 requires PHYCGM26-capable SDK9 or Samples.PhysicsController.'}
 if($taskOptions.ContainsKey('--stabilized')){
- if(-not$taskProduction-or$taskOptions['--stabilized']-cnotin@('true','false')-or$taskProfile-cin@('yaw17','locomotion23','integrated24','route25','coupled26')-and$taskOptions['--stabilized']-ceq'true'){throw 'Stabilization requires dynamic16 or joint18; use exact true|false.'}
+ if(-not$taskProduction-or$taskOptions['--stabilized']-cnotin@('true','false')-or$taskProfile-cin@('yaw17','locomotion23','integrated24','route25','coupled26','material27')-and$taskOptions['--stabilized']-ceq'true'){throw 'Stabilization requires dynamic16 or joint18; use exact true|false.'}
 }
 if($taskOptions.ContainsKey('--log-level')-and(-not$taskProduction-or$taskOptions['--log-level']-cnotin@('play','test','detailed'))){throw '--log-level requires production/SDK9 and exact play|test|detailed.'}
 if($taskOptions.ContainsKey('--history')-and(-not$taskProduction-or$taskLegacyProduction-or$taskOptions['--history']-cnotin@('1s','5s','10s','full'))){throw '--history requires PHYCGM21 production/SDK9 and exact 1s|5s|10s|full.'}
-if($taskOptions.ContainsKey('--scene-editing')-and(-not$taskProduction-or$taskUnsupportedSceneEditing-or$taskOptions['--scene-editing']-cnotin@('true','false')-or$taskProfile-ceq'yaw17'-and$taskOptions['--scene-editing']-ceq'true'-or$taskProfile-cin@('locomotion23','integrated24','route25','coupled26')-and$taskOptions['--scene-editing']-ceq'false')){throw '--scene-editing requires PHYCGM22/23/24/25/26-capable production/SDK9 and exact true|false; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25/Coupled26 require true.'}
+if($taskOptions.ContainsKey('--scene-editing')-and(-not$taskProduction-or$taskUnsupportedSceneEditing-or$taskOptions['--scene-editing']-cnotin@('true','false')-or$taskProfile-ceq'yaw17'-and$taskOptions['--scene-editing']-ceq'true'-or$taskProfile-cin@('locomotion23','integrated24','route25','coupled26','material27')-and$taskOptions['--scene-editing']-ceq'false')){throw '--scene-editing requires PHYCGM22/23/24/25/26/27-capable production/SDK9 and exact true|false; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25/Coupled26/Material27 require true.'}
 if($taskOptions.ContainsKey('--game-profile')-and($taskProfile-cne'mutable'-or$taskOptions['--game-profile']-cnotin@('bodies','joints','authoring'))){throw '--game-profile requires mutable bodies|joints|authoring.'}
 $taskSample=if($taskProduction){'Samples.PhysicsController'}elseif($taskProfile-ceq'controller'){'Samples.PhysicsMutableController'}elseif($taskProfile-ceq'mutable'){'Samples.PhysicsMutable'}else{'Samples.PhysicsWalk'}
 $taskProject=if($taskOptions.ContainsKey('--project')){[IO.Path]::GetFullPath($taskOptions['--project'])}else{Join-Path $taskRoot ('src/'+$taskSample+'/'+$taskSample+'.csproj')}

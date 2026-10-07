@@ -86,6 +86,7 @@ public sealed partial class IntegratedControllerSession : IControllerSceneAuthor
     }
     private void Validate()
     {
+        if (_session.MaterialsEnabled) throw new EcsException("CONTROLLER_MATERIAL_PROFILE_UNSUPPORTED");
         if (_lineage.Length != 32 || !_session.EditableControllerEnabled || !ControllerEntity.IsValid
             || _session.Get(_controllerHandle).Id != ControllerEntity || _session.GetColliderId(ControllerEntity) != Settings.BodyId)
             throw new EcsException("INTCTL_CONTROLLER_OWNER");

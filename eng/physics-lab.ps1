@@ -3,10 +3,10 @@
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskArguments=@($args)
-if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17|Locomotion23|Integrated24|Route25|Coupled26] [--stabilized true|false] [--scene-editing true|false (Dynamic16/Joint18; Locomotion23/Integrated24/Route25/Coupled26 always true)] [--history 1s|5s|10s|full (ControllerProduction; default 1s)] [--log-level play|test|detailed (ControllerProduction; default test)]';exit 0}
+if('-h'-in$taskArguments-or'--help'-in$taskArguments){Write-Host 'physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17|Locomotion23|Integrated24|Route25|Coupled26|Material27] [--stabilized true|false] [--scene-editing true|false (Dynamic16/Joint18; Locomotion23/Integrated24/Route25/Coupled26/Material27 always true)] [--history 1s|5s|10s|full (ControllerProduction; default 1s)] [--log-level play|test|detailed (ControllerProduction; default test)]';exit 0}
 $taskValid=$taskArguments.Count-ge2-and'--output'-cin$taskArguments
 for($taskIndex=0;$taskIndex-lt$taskArguments.Count;$taskIndex+=2){if($taskArguments[$taskIndex]-cnotin@('--output','--scenario','--controller-profile','--stabilized','--log-level','--history','--scene-editing')-or$taskIndex+1-ge$taskArguments.Count){$taskValid=$false;break}}
-if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17|Locomotion23|Integrated24|Route25|Coupled26] [--stabilized true|false] [--scene-editing true|false (Dynamic16/Joint18; Locomotion23/Integrated24/Route25/Coupled26 always true)] [--history 1s|5s|10s|full] [--log-level play|test|detailed]'}
+if(-not$taskValid){throw 'Usage: physics lab --output <new-directory> [--scenario Ragdoll|RestingIslands|CapsuleCcd|CompoundCcd|JointCcd|Terrain|MeshCcd|QueryTriggers|KinematicPlatforms|CapsuleController|EntitySession|MutableBodies|MutableController|ControllerProduction] [--controller-profile Dynamic16|Joint18|Yaw17|Locomotion23|Integrated24|Route25|Coupled26|Material27] [--stabilized true|false] [--scene-editing true|false (Dynamic16/Joint18; Locomotion23/Integrated24/Route25/Coupled26/Material27 always true)] [--history 1s|5s|10s|full] [--log-level play|test|detailed]'}
 $taskLogIndex=[Array]::IndexOf($taskArguments,'--log-level')
 if($taskLogIndex-ge0){
  $taskScenarioIndex=[Array]::IndexOf($taskArguments,'--scenario')
@@ -18,10 +18,10 @@ if($taskHistoryIndex-ge0){
  if($taskArguments[$taskHistoryIndex+1]-cnotin@('1s','5s','10s','full')-or$taskScenarioIndex-lt0-or$taskArguments[$taskScenarioIndex+1]-ine'ControllerProduction'){throw '--history requires ControllerProduction and exact 1s|5s|10s|full.'}
 }
 $taskControllerIndex=[Array]::IndexOf($taskArguments,'--controller-profile')
-if($taskControllerIndex-ge0-and$taskArguments[$taskControllerIndex+1]-iin@('Locomotion23','Integrated24','Route25','Coupled26')){
+if($taskControllerIndex-ge0-and$taskArguments[$taskControllerIndex+1]-iin@('Locomotion23','Integrated24','Route25','Coupled26','Material27')){
  $taskStabilizedIndex=[Array]::IndexOf($taskArguments,'--stabilized');$taskSceneIndex=[Array]::IndexOf($taskArguments,'--scene-editing')
- if($taskStabilizedIndex-ge0-and$taskArguments[$taskStabilizedIndex+1]-ceq'true'){throw 'Locomotion23/Integrated24/Route25/Coupled26 do not support Stabilization19.'}
- if($taskSceneIndex-ge0-and$taskArguments[$taskSceneIndex+1]-ceq'false'){throw 'Locomotion23/Integrated24/Route25/Coupled26 require Scene editing.'}
+ if($taskStabilizedIndex-ge0-and$taskArguments[$taskStabilizedIndex+1]-ceq'true'){throw 'Locomotion23/Integrated24/Route25/Coupled26/Material27 do not support Stabilization19.'}
+ if($taskSceneIndex-ge0-and$taskArguments[$taskSceneIndex+1]-ceq'false'){throw 'Locomotion23/Integrated24/Route25/Coupled26/Material27 require Scene editing.'}
 }
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'

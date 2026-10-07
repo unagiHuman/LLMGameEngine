@@ -11,7 +11,7 @@ public sealed partial class PhysicsControllerGame
         if(saved is {} bytes) return bytes.ToArray();
         Validate(); byte[] current=NumericSave();
         using var stream=new MemoryStream(); using var writer=new BinaryWriter(stream,DevelopmentFormat.Utf8,true);
-        writer.Write(coupledOwner is not null?"PHYCGM26"u8:routeOwner is not null?"PHYCGM25"u8:integratedOwner is not null?"PHYCGM24"u8:locomotionOwner is not null?"PHYCGM23"u8:SceneEditing?"PHYCGM22"u8:"PHYCGM21"u8); writer.Write(coupledOwner is not null?26:routeOwner is not null?25:integratedOwner is not null?24:locomotionOwner is not null?23:SceneEditing?22:21); writer.Write((int)ControllerProfile); writer.Write(Stabilized);
+        writer.Write(SupportsMaterials?"PHYCGM27"u8:coupledOwner is not null?"PHYCGM26"u8:routeOwner is not null?"PHYCGM25"u8:integratedOwner is not null?"PHYCGM24"u8:locomotionOwner is not null?"PHYCGM23"u8:SceneEditing?"PHYCGM22"u8:"PHYCGM21"u8); writer.Write(SupportsMaterials?27:coupledOwner is not null?26:routeOwner is not null?25:integratedOwner is not null?24:locomotionOwner is not null?23:SceneEditing?22:21); writer.Write((int)ControllerProfile); writer.Write(Stabilized);
         writer.Write((int)History); writer.Write(score); writer.Write(acceptedSequence);
         WriteCheckpoint(writer,checkpoint); WriteCheckpoint(writer,latestCheckpoint);
         writer.Write(tape.Count); writer.Write(initial.Length); writer.Write(current.Length);
@@ -39,10 +39,10 @@ public sealed partial class PhysicsControllerGame
         if(bytes.Length is < 137 or > MaximumSaveBytes) throw new DevelopmentException("CONTROLLER_GAME_SAVE_SIZE");
         if(!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes[..^32]),bytes[^32..])) throw new DevelopmentException("CONTROLLER_GAME_SAVE_HASH");
         var reader=new SaveReader(bytes[..^32]);
-        var magic=reader.Bytes(8); bool coupled=magic.SequenceEqual("PHYCGM26"u8); bool routed=magic.SequenceEqual("PHYCGM25"u8); bool integrated=magic.SequenceEqual("PHYCGM24"u8); bool locomotion=magic.SequenceEqual("PHYCGM23"u8); bool editable=coupled||routed||integrated||locomotion||magic.SequenceEqual("PHYCGM22"u8);
-        if(!editable&&!magic.SequenceEqual("PHYCGM21"u8) || reader.Int()!=(coupled?26:routed?25:integrated?24:locomotion?23:editable?22:21)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_VERSION");
+        var magic=reader.Bytes(8); bool materials=magic.SequenceEqual("PHYCGM27"u8); bool coupled=magic.SequenceEqual("PHYCGM26"u8); bool routed=magic.SequenceEqual("PHYCGM25"u8); bool integrated=magic.SequenceEqual("PHYCGM24"u8); bool locomotion=magic.SequenceEqual("PHYCGM23"u8); bool editable=materials||coupled||routed||integrated||locomotion||magic.SequenceEqual("PHYCGM22"u8);
+        if(!editable&&!magic.SequenceEqual("PHYCGM21"u8) || reader.Int()!=(materials?27:coupled?26:routed?25:integrated?24:locomotion?23:editable?22:21)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_VERSION");
         var profile=(PhysicsControllerProfile)reader.Int(); byte mode=reader.Bytes(1)[0]; if(mode>1 || profile==PhysicsControllerProfile.Yaw17 && mode!=0) throw new DevelopmentException("CONTROLLER_GAME_SAVE_MODE");
-        if(coupled!=(profile==PhysicsControllerProfile.Coupled26)||routed!=(profile==PhysicsControllerProfile.Route25)||integrated!=(profile==PhysicsControllerProfile.Integrated24)||locomotion!=(profile==PhysicsControllerProfile.Locomotion23)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_PROFILE");
+        if(materials!=(profile==PhysicsControllerProfile.Material27)||coupled!=(profile==PhysicsControllerProfile.Coupled26)||routed!=(profile==PhysicsControllerProfile.Route25)||integrated!=(profile==PhysicsControllerProfile.Integrated24)||locomotion!=(profile==PhysicsControllerProfile.Locomotion23)) throw new DevelopmentException("CONTROLLER_GAME_SAVE_PROFILE");
         var history=(ControllerReplayHistory)reader.Int(); int interval=PhysicsControllerHistory.WindowTicks(history);
         long score=reader.Long(), sequenceEnd=reader.Long();
         long baseTick=reader.Long(), baseScore=reader.Long(), baseSequence=reader.Long(); int baseLength=reader.Count(MaximumSaveBytes);

@@ -11,12 +11,12 @@ internal static partial class RigidShapeJointProjection
         // candidate, and after its only refusals were positive work or rounded
         // zero impulses. This reads the unchanged, feasible zero-tangent start.
         private bool JointFrictionQuantizedRest64(ContactBody[] bodies, RigidContact[] contacts,
-            int[] active, Motion[] beforeVelocity, long[] normal, long frictionRaw)
+            int[] active, Motion[] beforeVelocity, long[] normal, long frictionRaw, long[]? coefficients = null)
         {
             if (active.Length == 0) return false;
             foreach (int index in active)
                 if (!JointFrictionContactRest64OrConeQuantum1(bodies, contacts[index],
-                    beforeVelocity, normal[index], frictionRaw)) return false;
+                    beforeVelocity, normal[index], coefficients?[index] ?? frictionRaw)) return false;
             return true;
         }
 

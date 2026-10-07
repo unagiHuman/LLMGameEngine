@@ -50,11 +50,11 @@ public sealed partial class RigidDynamicsWorld
                 if(next>512*S)throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
                 var impulse=c.Normal*Fix64.FromRaw(next-allNormal[i]);allNormal[i]=next;
                 a=RigidContactSolver.Apply(a,-impulse,c.Point,true);b=RigidContactSolver.Apply(b,impulse,c.Point,true);
-                RigidFrictionSolver.Solve(ref a,ref b,c,next,_settings.FrictionRaw,ref allTangent[i],true);
+                SolveContactFriction(ref a,ref b,c,next,ref allTangent[i],true);
                 Store(bodies,a);Store(bodies,b);
             }
             metric.SolveContactNormals(bodies,states,contacts,target,normal,allNormalConstraints:true);
-            metric.SolveJointControllerFriction(bodies,states,contacts,target,normal,tangent,contacts,target,_settings.FrictionRaw,allowQuantizedRest:true);
+            metric.SolveJointControllerFriction(bodies,states,contacts,target,normal,tangent,contacts,target,_settings.FrictionRaw,allowQuantizedRest:true, materials: ContactMaterials(contacts));
         }
         for(int i=0;i<contacts.Length;i++)
         {

@@ -14,9 +14,9 @@ internal sealed class ProductionControllerLabOwner
     internal int SelectedControllerIndex {get;private set;}
     internal CoupledControllerActorState SelectedController=>Game.Observe().CoupledControllers[SelectedControllerIndex];
     internal string SaveMagic=>Game.ControllerProfile switch
-    {PhysicsControllerProfile.Coupled26=>"PHYLAB26",PhysicsControllerProfile.Route25=>"PHYLAB25",PhysicsControllerProfile.Integrated24=>"PHYLAB24",PhysicsControllerProfile.Locomotion23=>"PHYLAB23",_=>Game.SceneEditing?"PHYLAB22":"PHYLAB21"};
+    {PhysicsControllerProfile.Material27=>"PHYLAB27",PhysicsControllerProfile.Coupled26=>"PHYLAB26",PhysicsControllerProfile.Route25=>"PHYLAB25",PhysicsControllerProfile.Integrated24=>"PHYLAB24",PhysicsControllerProfile.Locomotion23=>"PHYLAB23",_=>Game.SceneEditing?"PHYLAB22":"PHYLAB21"};
     private uint SaveVersion=>Game.ControllerProfile switch
-    {PhysicsControllerProfile.Coupled26=>26u,PhysicsControllerProfile.Route25=>25u,PhysicsControllerProfile.Integrated24=>24u,PhysicsControllerProfile.Locomotion23=>23u,_=>Game.SceneEditing?22u:21u};
+    {PhysicsControllerProfile.Material27=>27u,PhysicsControllerProfile.Coupled26=>26u,PhysicsControllerProfile.Route25=>25u,PhysicsControllerProfile.Integrated24=>24u,PhysicsControllerProfile.Locomotion23=>23u,_=>Game.SceneEditing?22u:21u};
     internal ProductionControllerLabOwner(PhysicsControllerProfile profile=PhysicsControllerProfile.Dynamic16,bool stabilized=false,ControllerReplayHistory history=ControllerReplayHistory.Recent1Second,bool editableScene=false)
         :this(new PhysicsControllerGame(profile,stabilized,history,editableScene)){}
     private ProductionControllerLabOwner(PhysicsControllerGame game,int selectedControllerIndex=0)
@@ -46,8 +46,8 @@ internal sealed class ProductionControllerLabOwner
     }
     internal static (ProductionControllerLabOwner Owner,bool Paused) Load(ReadOnlySpan<byte> bytes)
     {
-        if(bytes.Length is <49 or >MaximumSaveBytes||!(bytes[..8].SequenceEqual("PHYLAB21"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==21||bytes[..8].SequenceEqual("PHYLAB22"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==22||bytes[..8].SequenceEqual("PHYLAB23"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==23||bytes[..8].SequenceEqual("PHYLAB24"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==24||bytes[..8].SequenceEqual("PHYLAB25"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==25||bytes[..8].SequenceEqual("PHYLAB26"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==26)||bytes[12]>1||!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..]))throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SAVE");
-        bool coupled=bytes[..8].SequenceEqual("PHYLAB26"u8);int header=coupled?21:17;
+        if(bytes.Length is <49 or >MaximumSaveBytes||!(bytes[..8].SequenceEqual("PHYLAB21"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==21||bytes[..8].SequenceEqual("PHYLAB22"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==22||bytes[..8].SequenceEqual("PHYLAB23"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==23||bytes[..8].SequenceEqual("PHYLAB24"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==24||bytes[..8].SequenceEqual("PHYLAB25"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==25||bytes[..8].SequenceEqual("PHYLAB26"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==26||bytes[..8].SequenceEqual("PHYLAB27"u8)&&BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..])==27)||bytes[12]>1||!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..]))throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SAVE");
+        bool coupled=bytes[..8].SequenceEqual("PHYLAB26"u8)||bytes[..8].SequenceEqual("PHYLAB27"u8);int header=coupled?21:17;
         if(bytes.Length<header+32||BinaryPrimitives.ReadInt32LittleEndian(bytes[(header-4)..])!=bytes.Length-header-32)throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_SAVE");
         var owner=new ProductionControllerLabOwner(PhysicsControllerGame.FromSave(bytes[header..^32]),coupled?BinaryPrimitives.ReadInt32LittleEndian(bytes[13..]):0);bool paused=bytes[12]!=0;
         if(!owner.Save(paused).AsSpan().SequenceEqual(bytes))throw new InvalidDataException("LAB_PRODUCTION_CONTROLLER_CANONICAL");return(owner,paused);

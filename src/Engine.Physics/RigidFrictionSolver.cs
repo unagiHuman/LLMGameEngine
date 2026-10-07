@@ -75,6 +75,44 @@ public static class RigidFrictionSolver
             || Int128.Abs((Int128)PhysicsVector3.Dot(normal, normal).Raw - S) > 64) throw new RigidBodyException("DYNAMICS_FRICTION_PROJECTION");
         DynamicsMath.Bound(tangent, 512 * S); return Clamp(tangent, normal, normalImpulseRaw, frictionRaw);
     }
+    // A trial that can cancel slip inside the static cone sticks. Otherwise
+    // the accumulated trial is projected into the smaller dynamic cone.
+    internal static PhysicsVector3 ClampMaterial(PhysicsVector3 proposal, PhysicsVector3 normal, long normalRaw,
+        long staticFrictionRaw, long dynamicFrictionRaw)
+    {
+        if (staticFrictionRaw == dynamicFrictionRaw) return Clamp(proposal, normal, normalRaw, staticFrictionRaw);
+        Int128 dot = checked((Int128)proposal.XRaw * normal.XRaw + (Int128)proposal.YRaw * normal.YRaw + (Int128)proposal.ZRaw * normal.ZRaw);
+        Int128 square = checked((Int128)normal.XRaw * normal.XRaw + (Int128)normal.YRaw * normal.YRaw + (Int128)normal.ZRaw * normal.ZRaw);
+        proposal -= new PhysicsVector3(DynamicsMath.Divide(checked((Int128)normal.XRaw * dot), square),
+            DynamicsMath.Divide(checked((Int128)normal.YRaw * dot), square), DynamicsMath.Divide(checked((Int128)normal.ZRaw * dot), square));
+        long capacity = (Fix64.FromRaw(normalRaw) * Fix64.FromRaw(staticFrictionRaw)).Raw;
+        return Clamp(proposal, normal, normalRaw, proposal.LengthRaw() <= capacity ? staticFrictionRaw : dynamicFrictionRaw);
+    }
+    internal static void SolveMaterial(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw,
+        long staticFrictionRaw, long dynamicFrictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed = false)
+    {
+        if (staticFrictionRaw == dynamicFrictionRaw)
+        { Solve(ref a, ref b, c, normalRaw, staticFrictionRaw, ref accumulated, deferAngularSpeed); return; }
+        var (x, y) = Tangents(c.Normal); var relative = RelativeVelocity(a, b, c);
+        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        long vx = PhysicsVector3.Dot(relative, x).Raw, vy = PhysicsVector3.Dot(relative, y).Raw;
+        Int128 determinant = checked((Int128)kxx * kyy - (Int128)kxy * kxy);
+        if (determinant <= 0) throw new RigidBodyException("DYNAMICS_TANGENT_MASS");
+        long dx = DynamicsMath.Divide(checked(((Int128)vy * kxy - (Int128)vx * kyy) * S), determinant);
+        long dy = DynamicsMath.Divide(checked(((Int128)vx * kxy - (Int128)vy * kxx) * S), determinant);
+        var next = ClampMaterial(accumulated + x * Fix64.FromRaw(dx) + y * Fix64.FromRaw(dy), c.Normal, normalRaw, staticFrictionRaw, dynamicFrictionRaw);
+        DynamicsMath.Bound(next, 512 * S); var change = next - accumulated;
+        a = RigidContactSolver.Apply(a, -change, c.Point, deferAngularSpeed); b = RigidContactSolver.Apply(b, change, c.Point, deferAngularSpeed); accumulated = next;
+    }
+    public static FrictionImpactResult ResolveMaterialImpact(ContactBody a, ContactBody b, RigidContact c, PhysicsMaterial material)
+    {
+        material.Validate(); var normal = RigidContactSolver.ResolveImpact(a, b, c, material.RestitutionRaw);
+        a = normal.BodyA; b = normal.BodyB;
+        if (normal.ImpulseRaw > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
+        PhysicsVector3 tangent = default;
+        SolveMaterial(ref a, ref b, c, normal.ImpulseRaw, material.StaticFrictionRaw, material.DynamicFrictionRaw, ref tangent);
+        return new(a, b, normal.ImpulseRaw, tangent);
+    }
     internal static void Solve(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw, long frictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed = false)
     {
         var (x, y) = Tangents(c.Normal); var relative = RelativeVelocity(a, b, c);

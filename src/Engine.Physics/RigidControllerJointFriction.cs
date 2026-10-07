@@ -63,7 +63,7 @@ internal static partial class RigidShapeJointProjection
 
         internal void SolveJointControllerFriction(ContactBody[] bodies, JointState[] states,
             RigidContact[] contacts, long[] targets, long[] normal, PhysicsVector3[] tangent,
-            RigidContact[] allContacts, long[] allTargets, long frictionRaw, bool allowQuantizedRest = false)
+            RigidContact[] allContacts, long[] allTargets, long frictionRaw, bool allowQuantizedRest = false, PhysicsMaterial[]? materials = null)
         {
             CheckIndices(bodies);
             int count = contacts.Length;
@@ -71,18 +71,21 @@ internal static partial class RigidShapeJointProjection
                 || targets.Length != count || tangent.Length != count || allTargets.Length != allContacts.Length)
                 throw new RigidBodyException("JNTCTL_FRICTION_LAYOUT");
             if (frictionRaw < 0 || frictionRaw > 2 * S) throw new RigidBodyException("DYNAMICS_FRICTION");
+            if (materials is not null && materials.Length != count) throw new RigidBodyException("MATERIAL_FRICTION_LAYOUT");
+            if (materials is not null) foreach (var material in materials) material.Validate();
+            var coefficients = materials is null ? null : materials.Select(m => m.StaticFrictionRaw).ToArray();
             // One batch starts from the zero-cone interior after reset and the
             // existing Joint/normal solve. An earlier coordinate reaching its
             // cone boundary cannot block a later coordinate's counter normal.
             if (tangent.Any(t => t != default)) throw new RigidBodyException("JNTCTL_FRICTION_NOT_RESET");
             if (!JointFrictionFeasible(bodies, contacts, targets, normal, tangent,
-                allContacts, allTargets, frictionRaw)) throw new RigidBodyException("JNTCTL_FRICTION_START");
+                allContacts, allTargets, frictionRaw, coefficients)) throw new RigidBodyException("JNTCTL_FRICTION_START");
             // Explicit v19 full-normal/combined-work is D/public no-Joint only.
             // Body identity/layout has already been checked. A Joint reaction
             // must not escape the actual combined contact-row work certificate.
             if (allowQuantizedRest && (_rows.Length != 0 || states.Length != 0))
                 throw new RigidBodyException("STB19_FRICTION_JOINT_SCOPE");
-            if (frictionRaw == 0 || count == 0) return; // Authored zero, never a fallback.
+            if (count == 0 || (coefficients is null ? frictionRaw == 0 : coefficients.All(f => f == 0))) return; // Authored zero, never a fallback.
 
             var active = Enumerable.Range(0, count).Where(i => normal[i] > 0).ToArray();
             var normals = active.Select(i => ContactRow(bodies, contacts[i], contacts[i].Normal)).ToArray();
@@ -140,12 +143,22 @@ internal static partial class RigidShapeJointProjection
                     dy = DynamicsMath.Divide(checked(-((Int128)xy * vx + (Int128)yy * vy) * S), checked((Int128)trace * trace));
                 }
                 proposal[index] = x * Fix64.FromRaw(dx) + y * Fix64.FromRaw(dy);
+                if (materials is not null && materials[index].StaticFrictionRaw != materials[index].DynamicFrictionRaw)
+                {
+                    var material = materials[index];
+                    long capacity = (Fix64.FromRaw(material.StaticFrictionRaw) * Fix64.FromRaw(normal[index])).Raw;
+                    if (proposal[index].LengthRaw() > capacity)
+                    {
+                        coefficients![index] = material.DynamicFrictionRaw;
+                        proposal[index] = RigidFrictionSolver.Clamp(proposal[index], c.Normal, normal[index], material.DynamicFrictionRaw);
+                    }
+                }
                 if(allowQuantizedRest)
                 {
                     // Private v19 proposal uses the existing cone64 shell.
                     // This quantized shell differs from the strict authored mu*N disk.
                     // Final exact cones and both actual-work guards remain authority.
-                    long capacity=checked((Fix64.FromRaw(frictionRaw)*Fix64.FromRaw(normal[index])).Raw+64);
+                    long capacity=checked((Fix64.FromRaw(coefficients?[index] ?? frictionRaw)*Fix64.FromRaw(normal[index])).Raw+64);
                     long length=RigidShapeGeometry.LengthCeiling(proposal[index]);
                     if(length>capacity)
                         proposal[index]=proposal[index]*Fix64.FromRaw(DynamicsMath.Divide(checked((Int128)capacity*S),length));
@@ -191,7 +204,7 @@ internal static partial class RigidShapeJointProjection
                     for (int i = 0; i < active.Length; i++)
                         nextNormal[active[i]] = checked(nextNormal[active[i]] + counter[i]);
                 }
-                if (!JointFrictionCones(contacts, nextNormal, delta, frictionRaw)) { coneRefusals++; return false; }
+                if (!JointFrictionCones(contacts, nextNormal, delta, frictionRaw, coefficients)) { coneRefusals++; return false; }
 
                 Row[] rows;
                 if (allowQuantizedRest)
@@ -214,12 +227,12 @@ internal static partial class RigidShapeJointProjection
                 // not catch metrics/layout/overflow or reinterpret them as idle.
                 ApplyVelocity(nextBodies, nextStates, reaction, rows);
                 if (!JointFrictionFeasible(nextBodies, contacts, targets, nextNormal, delta,
-                    allContacts, allTargets, frictionRaw)) { normalRefusals++; return false; }
+                    allContacts, allTargets, frictionRaw, coefficients)) { normalRefusals++; return false; }
                 var afterVelocity = JointFrictionVelocities(nextBodies);
                 if (skippedRest is not null)
                     for (int i = 0; i < count; i++)
                         if (skippedRest![i] && !JointFrictionContactRest64OrConeQuantum1(
-                            nextBodies, contacts[i], afterVelocity, nextNormal[i], frictionRaw))
+                            nextBodies, contacts[i], afterVelocity, nextNormal[i], coefficients?[i] ?? frictionRaw))
                         { restRefusals++; return false; }
                 foreach (var row in _rows)
                     if (Int128.Abs(checked((Int128)Dot(row, afterVelocity) - Dot(row, beforeVelocity))) > JointFrictionVelocityResidualRaw)
@@ -287,7 +300,7 @@ internal static partial class RigidShapeJointProjection
                     for (int i = 0; i < count; i++)
                         if (normal[i] > 0 && proposal[i] != default
                             && JointFrictionContactRest64OrConeQuantum1(
-                                bodies, contacts[i], beforeVelocity, normal[i], frictionRaw))
+                                bodies, contacts[i], beforeVelocity, normal[i], coefficients?[i] ?? frictionRaw))
                         {
                             skippedRest[i] = true;
                             proposal[i] = default;
@@ -309,16 +322,16 @@ internal static partial class RigidShapeJointProjection
                 if (allowQuantizedRest && active.Length > 0 && workRefusals > 0
                     && coneRefusals == 0 && normalRefusals == 0 && jointRefusals == 0 && restRefusals == 0
                     && tangent.All(t => t == default)
-                    && JointFrictionQuantizedRest64(bodies, contacts, active, beforeVelocity, normal, frictionRaw)
+                    && JointFrictionQuantizedRest64(bodies, contacts, active, beforeVelocity, normal, frictionRaw, coefficients)
                     && JointFrictionFeasible(bodies, contacts, targets, normal, tangent,
-                        allContacts, allTargets, frictionRaw)) return;
+                        allContacts, allTargets, frictionRaw, coefficients)) return;
                 throw new RigidBodyException("JNTCTL_FRICTION_ALPHA_PROGRESS",
                 $"contacts={count},active={active.Length},roundedZero={roundedZeroRefusals},cone={coneRefusals},normal={normalRefusals},joint={jointRefusals},work={workRefusals}");
             }
             Array.Copy(selectedBodies!, bodies, bodies.Length); Array.Copy(selectedStates!, states, states.Length);
             Array.Copy(selectedNormal!, normal, count); Array.Copy(selectedTangent!, tangent, count);
             if (!JointFrictionFeasible(bodies, contacts, targets, normal, tangent,
-                allContacts, allTargets, frictionRaw)) throw new RigidBodyException("JNTCTL_FRICTION_FINAL");
+                allContacts, allTargets, frictionRaw, coefficients)) throw new RigidBodyException("JNTCTL_FRICTION_FINAL");
         }
 
         private Motion[] JointFrictionProjectedResponse(Row row)
@@ -347,14 +360,14 @@ internal static partial class RigidShapeJointProjection
             bodies.Select(b => new Motion(b.State.Velocity, RigidContactSolver.AngularVelocity(b))).ToArray();
 
         private static bool JointFrictionCones(RigidContact[] contacts, long[] normal,
-            PhysicsVector3[] tangent, long frictionRaw)
+            PhysicsVector3[] tangent, long frictionRaw, long[]? coefficients = null)
         {
             for (int i = 0; i < normal.Length; i++)
             {
                 long n = normal[i]; var t = tangent[i];
                 if (n < 0 || n > 512 * S || t.XRaw < -512 * S || t.XRaw > 512 * S
                     || t.YRaw < -512 * S || t.YRaw > 512 * S || t.ZRaw < -512 * S || t.ZRaw > 512 * S) return false;
-                long radius = checked((Fix64.FromRaw(n) * Fix64.FromRaw(frictionRaw)).Raw + 64);
+                long radius = checked((Fix64.FromRaw(n) * Fix64.FromRaw(coefficients?[i] ?? frictionRaw)).Raw + 64);
                 Int128 square = checked((Int128)t.XRaw * t.XRaw + (Int128)t.YRaw * t.YRaw + (Int128)t.ZRaw * t.ZRaw);
                 // Existing cache cone64 and orthogonality64. Exact raw squares
                 // avoid an additional inward-rounded length allowance.
@@ -376,9 +389,9 @@ internal static partial class RigidShapeJointProjection
 
         private bool JointFrictionFeasible(ContactBody[] bodies, RigidContact[] contacts,
             long[] targets, long[] normal, PhysicsVector3[] tangent,
-            RigidContact[] allContacts, long[] allTargets, long frictionRaw)
+            RigidContact[] allContacts, long[] allTargets, long frictionRaw, long[]? coefficients = null)
         {
-            if (!JointFrictionCones(contacts, normal, tangent, frictionRaw)) return false;
+            if (!JointFrictionCones(contacts, normal, tangent, frictionRaw, coefficients)) return false;
             for (int i = 0; i < allContacts.Length; i++)
                 if ((Int128)JointFrictionNormalVelocity(bodies, allContacts[i]) < (Int128)allTargets[i] - JointFrictionVelocityResidualRaw) return false;
             for (int i = 0; i < contacts.Length; i++)

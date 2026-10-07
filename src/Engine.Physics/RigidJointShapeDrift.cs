@@ -62,8 +62,8 @@ public sealed partial class RigidDynamicsWorld
     // their original scopes; static Compound and every kinematic world are excluded.
     private bool StabilizedPublicPrimitiveContactScope(ContactBody[] bodies) =>
         _stabilizationV19Enabled && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy
-        && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0
-        && _settings.FrictionRaw != 0 && _kinematicBodies.Length == 0
+        && _joints.Length == 0 && _meshes.Length == 0 && NoContactRestitution
+        && AnyContactFriction && _kinematicBodies.Length == 0
         && bodies.All(body => (body.Geometry?.ShapeKind ?? (RigidGeometryKind)body.State.Definition.Shape)
             is RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule);
     private int DriftJointShapes(ContactBody[] bodies,long duration,int substep,List<DynamicsImpulseEvent> events,BodySleepState[]? activity,JointState[] states)
@@ -169,12 +169,12 @@ public sealed partial class RigidDynamicsWorld
             // Restitution belongs to the newly selected impact manifold only.
             var target=contacts.Select(c=>impactRows is not null
                 &&!impactRows.Contains((c.BodyA,c.BodyB,c.ChildA,c.ChildB,c.Point,c.Normal))?0
-                :Math.Max(0,(-Fix64.FromRaw(_settings.RestitutionRaw)*RigidContactSolver.NormalVelocity(Read(bodies,c.BodyA),Read(bodies,c.BodyB),c)).Raw)).ToArray();
+                :Math.Max(0,(-Fix64.FromRaw(ContactMaterial(c).RestitutionRaw)*RigidContactSolver.NormalVelocity(Read(bodies,c.BodyA),Read(bodies,c.BodyB),c)).Raw)).ToArray();
             var joints=Enumerable.Range(0,_joints.Length).Where(i=>affected.Contains(_joints[i].BodyA)||affected.Contains(_joints[i].BodyB)).ToArray();
             var local=bodies.Where(b=>b.IsStatic||affected.Contains(b.State.Definition.Id)).ToArray();
             bool independentDynamicImpact = _stabilizationV19Enabled
                 && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || stabilizedPublicPrimitiveRecovery)
-                && _joints.Length == 0 && _meshes.Length == 0 && _settings.RestitutionRaw == 0 && _settings.FrictionRaw != 0
+                && _joints.Length == 0 && _meshes.Length == 0 && NoContactRestitution && AnyContactFriction
                 && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB));
             if(_jointControllerContactRecovery)
             {
@@ -235,16 +235,16 @@ public sealed partial class RigidDynamicsWorld
                     metric.SolveContactNormals(local,states,contacts,target,normal,allNormalConstraints:independentDynamicImpact);
                 if (independentDynamicImpact)
                     metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
-                        allContacts, allTargets, _settings.FrictionRaw, allowQuantizedRest: true);
+                        allContacts, allTargets, _settings.FrictionRaw, allowQuantizedRest: true, materials: ContactMaterials(contacts));
                 else if (_jointControllerContactRecovery && joints.Length != 0)
                     metric.SolveJointControllerFriction(local, states, contacts, target, normal, tangent,
-                        allContacts, allTargets, _settings.FrictionRaw);
+                        allContacts, allTargets, _settings.FrictionRaw, materials: ContactMaterials(contacts));
                 else
                 for(int i=0;i<contacts.Length;i++)
                 {
                     var c=contacts[i];var a=local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyA)];var b=_indices.ContainsKey(c.BodyB)?local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyB)]:Read(bodies,c.BodyB);
                     long next=normal[i];
-                    if(_settings.FrictionRaw!=0)
+                    if(ContactMaterial(c).StaticFrictionRaw!=0)
                     {
                         a=local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyA)];b=_indices.ContainsKey(c.BodyB)?local[Array.FindIndex(local,x=>x.State.Definition.Id==c.BodyB)]:Read(bodies,c.BodyB);
                         var(x,y)=RigidFrictionSolver.Tangents(c.Normal);var relative=RigidFrictionSolver.RelativeVelocity(a,b,c);
@@ -264,7 +264,11 @@ public sealed partial class RigidDynamicsWorld
                             if(trace<=64){dx=dy=0;}
                             else {dx=DynamicsMath.Divide(-((Int128)xx*vx+(Int128)xy*vy)*S,(Int128)trace*trace);dy=DynamicsMath.Divide(-((Int128)xy*vx+(Int128)yy*vy)*S,(Int128)trace*trace);}
                         }
-                        var t=RigidFrictionSolver.Clamp(tangent[i]+x*Fix64.FromRaw(dx)+y*Fix64.FromRaw(dy),c.Normal,next,_settings.FrictionRaw);
+                        var material = ContactMaterial(c);
+                        var proposal = tangent[i]+x*Fix64.FromRaw(dx)+y*Fix64.FromRaw(dy);
+                        var t = AuthoredContactMaterial(c)
+                            ? RigidFrictionSolver.ClampMaterial(proposal,c.Normal,next,material.StaticFrictionRaw,material.DynamicFrictionRaw)
+                            : RigidFrictionSolver.Clamp(proposal,c.Normal,next,_settings.FrictionRaw);
                         DynamicsMath.Bound(t,512*S);
                         metric.ContactVelocityImpulse(local,states,c,t-tangent[i]);tangent[i]=t;
                     }

@@ -6,6 +6,7 @@ Coupled26は任意World／全bindingとCoupledControllerDefinitionの固定roste
 
 |モード|用途|Scene|
 |---|---|---|
+|Material27|Coupled26＋Collider別静止／動摩擦・反発・combine・owned Material CAS|常に編集可能|
 |Coupled26|固定rosterの直立Capsule、世界XYZ回転Box床、Dynamic支持とImpulse|常に編集可能|
 |Route25|Integrated24の機能＋Once／Loop／PingPong経路、継続Y軸回転|常に編集可能|
 |Integrated24|歩行／Jump／段差、Dynamic／Joint応答、並進＋Y軸回転床|常に編集可能|
@@ -70,3 +71,5 @@ Coupled26はCPLSES26／PHYCGM26／PHYLAB26と26対応SDK9を使う。新serializ
 Game Load／Replayは保持入力を再実行し、全保存bytes・Scoreを照合する。live Loadは同じprofile／mode／初期lineage／履歴policyを要求する。返却Session／Observation／保存bytesは独立コピー。custom ECS systemの作者はSessionを直接Stepする。
 
 経路の公開契約はspec/physics-platform-routes-v25.md、数値側はspec/physics-integrated-controller-v24.md、並進制作はspec/physics-controller-platforms-v23.md、旧編集はspec/physics-controller-scene-editing-v22.md。25は単一直立kinematic Actor・primitive Dynamic CCD・Ball／Hinge・static／kinematic支持の限定統合を維持する。折れ線だけが通れる段差等は実Rigidの直線を証明できなければ拒否する。NativeAOT全26／他Target／一般配置・大人数性能／長期64Hz・出荷受入は別工程。
+
+Material27: `--game-profile material27` / Console `--profile material27` / Lab `--controller-profile Material27`. Per-collider static and dynamic friction, restitution and deterministic combine modes use nullable authored Material CAS (`inherit` or raw coefficients and combine names). `MaterialEditCommand(entity, handle, expected, replacement)` owns a complete ECS lifetime. Body, Plane and Mesh are supported; compound child and per-triangle materials are outside this profile. Scene editing is required and Stabilization19 is unsupported. PHYCGM27 preserves applied and pending values through Save, Replay and exact Restart; earlier profile codecs remain available. Console edits the selected collider; Lab material controls target the selected Actor support shown in the HUD.

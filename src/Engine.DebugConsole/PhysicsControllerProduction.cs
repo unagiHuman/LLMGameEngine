@@ -5,7 +5,7 @@ namespace Engine.DebugConsole;
 
 internal sealed unsafe partial class PhysicsDevelopmentWindow
 {
-    private bool ProductionController=>controller.Client.Reply.Profile is "physics-controller-dynamic16-v1" or "physics-controller-joint18-v1" or "physics-controller-yaw17-v1" or "physics-controller-locomotion23-v1" or "physics-controller-integrated24-v1" or "physics-controller-route25-v1" or "physics-controller-coupled26-v1";
+    private bool ProductionController=>controller.Client.Reply.Profile is "physics-controller-dynamic16-v1" or "physics-controller-joint18-v1" or "physics-controller-yaw17-v1" or "physics-controller-locomotion23-v1" or "physics-controller-integrated24-v1" or "physics-controller-route25-v1" or "physics-controller-coupled26-v1" or "physics-controller-material27-v1";
     private bool ProductionYaw=>controller.Client.Reply.Profile=="physics-controller-yaw17-v1";
     private bool ProductionPlatforms=>ProductionCapability("translationPlatforms");
     private bool ProductionRoutes=>ProductionController&&PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply).TryGetProperty("platformRoutesEnabled",out var enabled)&&enabled.GetBoolean();
@@ -21,7 +21,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
     private nint productionStatus;
     private void CreateProductionControllerControls()
     {
-        productionStatus=Control("STATIC","",0x50000000,10,ProductionRoutes||ProductionCoupled?1070:ProductionPlatforms?1010:ProductionSceneEditing?958:745,1120,95,0);
+        productionStatus=Control("STATIC","",0x50000000,10,ProductionMaterials?1190:ProductionRoutes||ProductionCoupled?1070:ProductionPlatforms?1010:ProductionSceneEditing?958:745,1120,95,0);
         foreach(int id in new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],id==14&&ProductionSceneEditing?1:0);
         NativeWindow.Text(buttons[3],ProductionCapability("jump")?"Jump":ProductionSceneEditing?"Spawn Sphere":"Jump");NativeWindow.Text(buttons[4],ProductionSceneEditing?ProductionPlatforms&&!ProductionCapability("dynamicPush")?"Static Box":"Spawn Box":"Clear Pending");
         NativeWindow.Enable(buttons[3],ProductionCapability("jump")||ProductionSceneEditing?1:0);
@@ -39,6 +39,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
                 Button(41,"Floor PingPong",10,1042,145);Button(42,"Floor Loop",160,1042,130);Button(43,"Floor Yaw Loop",295,1042,145);
             }
             if(ProductionCoupled)CreateCoupledControls();
+            if(ProductionMaterials)CreateMaterialControls();
             var state=PhysicsDevelopmentProgram.ProductionState(controller.Client.Reply);uint ground=state.GetProperty("groundId").GetUInt32();
             var owner=controller.Client.Reply.Entities.SingleOrDefault(e=>e.Fields.Any(f=>f.Name=="physics-binding.colliderId"&&f.Value==Raw(ground)));
             if(owner is not null)entitySelection=new(owner.Id,owner.Index,owner.Generation);
@@ -65,6 +66,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow
         string retention=state.TryGetProperty("history",out var history)?$" · History {history.GetString()} · replay Tick {state.GetProperty("historyStartTick").GetInt64()}..{state.GetProperty("tick").GetInt64()}":"";
         NativeWindow.Text(productionStatus,$"{state.GetProperty("profile").GetString()} · Stabilized {state.GetProperty("stabilized").GetBoolean()} · Log {controller.LogLevel.ToString().ToLowerInvariant()} · {(ProductionSceneEditing?"ECS UUID / full handle":"fixed presentation UUIDs")} · Tick {state.GetProperty("tick").GetInt64()}{retention}\r\n{state.GetProperty("controllerContract").GetString()}\r\n"+(ProductionCoupled?CoupledControllerSummary():$"Pending {state.GetProperty(ProductionYaw?"pendingTarget":"pendingInput").GetRawText()} · Ground {state.GetProperty("groundId").GetUInt32()} · Joints {state.GetProperty("joints").GetArrayLength()}"));
         if(ProductionPlatforms)RefreshProductionPlatforms();
+        if(ProductionMaterials)RefreshMaterialControls();
     }
     private DevelopmentEntity ProductionPlatformOwner()
     {
@@ -130,6 +132,7 @@ internal static partial class PhysicsDevelopmentProgram
     }
     private static void ProductionControllerSmoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,bool stabilized,Action<string,bool> check)
     {
+        if(c.Client.Reply.Profile=="physics-controller-material27-v1"){MaterialProductionSmoke(c,w,output,check);return;}
         if(c.Client.Reply.Profile=="physics-controller-coupled26-v1"){CoupledProductionSmoke(c,w,output,check);return;}
         if(c.Client.Reply.Profile=="physics-controller-route25-v1"){RouteProductionSmoke(c,w,output,check);return;}
         if(c.Client.Reply.Profile is "physics-controller-locomotion23-v1" or "physics-controller-integrated24-v1"){LocomotionProductionSmoke(c,w,output,check);return;}
