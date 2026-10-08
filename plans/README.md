@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-08、描画のmain統合 `095e02a` をpush後、`codex/render-thread` で[専用レンダースレッドの初回範囲](render-thread-progress.md)を実装・確認した。[公開C#・GPU所有・immutable packet・有界FIFO・完了契約](../spec/render-thread-v1.md)。Frame2、制御32＋Close別枠、非同期exact Release、Reload／ALC前drainをLive opt-inへ接続。最終CoreCLR2Build・CPU23／GPU親30／Reload5確認passed、同Source各96frameの画像一致・通常画像転送0・回収を確認した。短期host返信throughput62.327→70.229FPSだがp95 22.156msで安定60未達。次はConsole接続→Frame別GPU所有→Job System統合後のCPU Jobs、異常consumer回収。海の品質計画は維持し、以下の過去の「次」は各工程の履歴として読む。
+
 2026-10-08、参照動画との品質差を再調査し、[海の参照品質ロードマップ](ocean-reference-quality-roadmap.md)を追加した。実装現在地は10.59のまま。波高上限1.2mを実波高と混同せず、主波・浅瀬減衰／遡上・細泡・Scene反射／caustics・材質と空・連続水中視点を代表動画で評価する。次はQ0の診断とQ1の主波／素材・照明、その後Q2の遡上／引き波。既存能力の未接続と新しい一般APIを区別し、性能・容量と公開C#制作を各工程で維持する。以下の旧「次」は各時点の履歴。
 
 2026-10-08の描画現在地は10.59。[Material field・沿岸の湿り保持と性能](material-fields-and-coast-progress.md) / [公開C#契約](../spec/material-fields-and-coast-v1.md)。同ownerのCompute field→MaterialをDeferred前へ接続し、1沿岸Historyで泡と湿り保持／乾燥を構成する。Tidal Coveへ接続、Windows CoreCLRのfocused19／CPU Catalog92、1080p Profile180／true NoProfile600、4History・通常画像転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、短期throughput66.764FPSだがreply p95 20.026msで安定60未達。旧GPU stage二重計上を訂正した。次は遡上／引き波の品質、性能は雲・反射→Temporal／出力帯域→host／Present待ち。以下は各工程時点の履歴。
@@ -65,6 +67,7 @@
 
 |資料|役割|
 |---|---|
+|[専用レンダースレッド](render-thread-progress.md)|専用GPU所有、Scene／値の所有packet、Frame2／制御32＋Close別枠1の共通FIFO。FenceとPresent Releaseを分け、Live opt-inで初回着手。[契約](../spec/render-thread-v1.md)。thread機能の確認は未記録|
 |[描画機能のmain統合](rendering-main-integration-progress.md)|10.59と参照品質計画を固定し、mainのBuild／SDK更新を保持して統合。別チャットのQ0／Q1、LearningWalk、ログを除外。確認の範囲とCamera差は専用記録を参照|
 |[独立ゲーム用バイナリSDK](binary-game-sdk-progress.md)|DLL／固定依存／生成toolsを配布し、AI参照sourcesをBuildから除外する。Windows x64・8テンプレート・両Runtime。[SDK契約](../spec/binary-game-sdk-v1.md)。受入結果は専用進捗を参照|
 |[ビルド操作とスキル](build-interface-progress.md)|人間向けのSDK setup／build、ゲーム生成／単体Buildを整理。[操作ガイド](../spec/build-workflow-v1.md)／[スキル](../.agents/skills/llmgameengine-build/SKILL.md)|

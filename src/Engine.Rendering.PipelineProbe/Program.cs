@@ -18,6 +18,7 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="render-thread-api-probe")return RenderThreadApiRun();
         if(args.Length>0&&args[0]=="material-fields")return MaterialFieldRun(args[1..]);
         if(args.Length>0&&args[0]=="water-appearance")return WaterAppearanceRun(args[1..]);
         if(args.Length>0&&args[0]=="foam-motion")return FoamMotionRun(args[1..]);

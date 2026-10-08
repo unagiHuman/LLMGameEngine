@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-08、描画10.59と参照品質計画をmain `095e02a` へ統合・push後、独立checkout `artifacts/worktrees/render-thread/` の `codex/render-thread` で専用レンダースレッドの初回範囲を実装した。[進捗・原本・性能・次](plans/render-thread-progress.md) / [公開C#・GPU所有・packet・FIFO・完了契約](spec/render-thread-v1.md)。既定／LiveのFrame2、制御32＋Close別枠、immutable入力、非同期exact Release、Reload／ALC前drainを接続した。Windows CoreCLRの最終2Buildは警告0／error0、CPU23／GPU親30／私有Reload5確認passed。同Source各96frameの1080p producer／1440×810縮小共有Present・画像一致・通常画像転送0・正常回収を確認。短期host返信throughput62.327→70.229FPS、CPU入力完成の前GPU Fenceとの重なり79／79だがreply p95 22.156msで安定60未達。Liveは `ENGINE_SHOWCASE_RENDER_THREAD=1` のopt-inで、ownerの既存Fence待ちは維持する。次はConsole接続→Frame別GPU所有→既存Job System統合後のCPU Jobs、consumer異常終了回収。統合CPU92をthread認証へ合算しない。元checkoutのLearningWalkと別チャットの海Q0／Q1を変更せず、以下の過去の「次」は履歴として読む。
+
 2026-10-08のユーザー依頼で、[海の参照映像に向けた品質ロードマップ](plans/ocean-reference-quality-roadmap.md)を追加。実装現在地は10.59のまま。現行計画の機能一覧だけで参考動画の見た目を保証しない。実波高と浅瀬減衰、岸の水位／遡上、微細泡、Scene反射／caustics、素材とSky、連続水中視点の不足を調査した。次はQ0の診断・Q1の主波と素材／照明、続いてQ2の遡上／引き波。下記の過去の「次」は履歴として読む。既存FFT／2帯域／Normal mapping／SSR／Probe等を未実装として再開せず、不足する一般公開APIだけ追加する。各品質工程に性能・容量・Temporal・保存を接続し、代表動画の画質を数値検査passedと分けて判定する。
 
 2026-10-08の描画現在地は10.59。[Material field・沿岸の湿り保持と性能](plans/material-fields-and-coast-progress.md) / [公開C#・所有・時間契約](spec/material-fields-and-coast-v1.md)。一般ComputeのRetained RGBA32F fieldをMaterial Surfaceへ接続し、fused Deferredのmain／背景Layer前に依存閉包を実行する。泡と湿りを1 Historyへ同居し、Tidal Coveの砂の色／Roughnessを湿り保持・乾燥で更新する。Windows CoreCLRのfocused19／CPU Catalog92、最終1080p Profile180／true NoProfile600、4History保持・通常画像転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、短期host throughput66.764FPSだがreply p95 20.026msで安定60未達。旧GPU stageのSource二重計上と再利用fieldの公開Graph順序を修正し、原本を保持する。次の品質は十分な遡上／引き波、性能は雲・反射→Temporal／出力帯域→host／Present待ち。高品質Sceneの大容量owned／Console統合、一般品質／他Targetは後続。以下は各工程時点の履歴。
@@ -29,6 +31,7 @@ Unityのプロフェッショナル
 ## 計画書の参照
 
 - 海の参照映像との品質差・追加制作順（2026-10-08、計画更新）: [調査・公開API依存・動画受入・性能予算](plans/ocean-reference-quality-roadmap.md)
+- 専用レンダースレッド（2026-10-08、初回実装着手）: [進捗](plans/render-thread-progress.md) / [専用GPU所有・packet・FIFO・完了契約](spec/render-thread-v1.md)
 - 入口: [plans/README.md](plans/README.md)
 - 独立ゲーム用バイナリSDK・AI参照ソース: [進捗](plans/binary-game-sdk-progress.md) / [契約](spec/binary-game-sdk-v1.md)。配布DLL／local feedと参照sourcesを分離する。既存source Console経路、全体NativeAOT link、受入範囲は進捗に従う。
 - エンジンSDK／ゲームの通常ビルド: [操作](spec/build-workflow-v1.md) / [スキル](.agents/skills/llmgameengine-build/SKILL.md) / [確認](plans/build-interface-progress.md)。日常Buildに全回帰suiteを混ぜない。
