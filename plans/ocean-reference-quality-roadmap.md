@@ -1,8 +1,10 @@
 # 海の参照映像に向けた品質ロードマップ
 
-2026-10-08、10.59実装後のユーザー依頼「今の計画通りに海を実装したら、Xの参考動画ぐらいの見た目になるのか」に対応する追加調査・計画。実装現在地は10.59のまま。本資料は[Tidal Coveの従来の品質順](tidal-cove-progress.md#画質目標と次の制作順2026-10-08)を具体化し、今後の制作順と品質の完了条件を更新する。
+2026-10-08、10.59実装後のユーザー依頼「今の計画通りに海を実装したら、Xの参考動画ぐらいの見た目になるのか」に対応する追加調査・計画。計画追加時点の実装現在地は10.59。本資料は[Tidal Coveの従来の品質順](tidal-cove-progress.md#画質目標と次の制作順2026-10-08)を具体化し、今後の制作順と品質の完了条件を更新する。
 
 ## 判断
+
+2026-10-08の追加対応（10.64）: ユーザーの可視太陽の依頼により、Q1の空・照明を補う。[可視太陽円盤の進捗](visible-sun-progress.md) / [公開C#契約](../spec/visible-sun-v1.md)。既存円盤の画面外を構図で修正し、表示角直径・limb darkening・pixel edge filterを公開する。同SourceのSky／Sun／IBL／Shadow／Cloudと水面反射を維持する。太陽表示とQ1全体・海の参照品質の完成を区別する。
 
 **従来の機能一覧を実装するだけでは、参照映像の見た目に届くとは言えない。** FFT、屈折、泡、湿り、Physical Sky、Motion／Temporalは土台として再利用できるが、現在の接続・設定では波形、岸での水の運動、微細な泡、材質と景観、浅瀬／水中の光が不足する。これらを「初回機能あり」から「近景・移動視点で説得力がある」へ進める工程が必要である。
 
@@ -45,7 +47,13 @@ Sourceの対応箇所は[Sceneの波設定・clamp](../assets/showcase/tidal-cov
 
 ## 実装順と各工程の成果物
 
-状態は全て「追加計画」。既存実装を未着手へ戻すものではない。景観・照明の制作と性能調整は水面工程と並行できるが、単一Productの最終比較では全てを同じSource・時刻・Cameraへ揃える。
+10.63で水際・泡の時間品質改善からQ4の反射・屈折・局所causticsまで初回を接続した。[進捗・費用・残務](water-time-and-optics-progress.md) / [公開C#契約](../spec/water-time-and-optics-v1.md)。連続Film Geometry／coverage、既存HDR donorへのappearance confidence、同Viewのwater receiver／背景Layer SSR、同NormalのSnell方向、既存FFTのHessianと同Sun／地形／Shadowから集光増分を構成する。一般Deferred Material Shadowの実行と借用を補い、32 Native／23Pass／4Historyを維持して20秒の1080p移動共有表示を確認した。GPU中央値13.1788ms、通常短期51.8016FPSで安定60は未達。Q4のphysical照射・一般SSR品質、Q2の固定格子とQ3の泡粒子対応、参考動画品質は未完了。次は反射の評価予算と水際・細泡の動画品質を整え、その後Q5の連続水中へ進む。以下の旧「次」は各時点の履歴。
+
+10.62でQ3の泡の描画用伸長・分裂・細部を接続した。[結果・残務](foam-detail-q3-progress.md) / [公開C#契約](../spec/foam-detail-v1.md)。同Passの現在flow、world固定cellular patch／bubble、二位相の移流・erosionとMip／footprintを使う。20秒の移動Camera・1080p共有表示・4History保持を確認し、明示clear背景合成で24→23Passへ減らした。折れ返る波頭や透明spray、持続的な個々の泡、Q2の水際の角・Q3最終品質受入は未完了。次は水際・泡のTemporal／時間品質、その後Q4。以下の実装順の旧「次」は各時点の履歴。
+
+10.61で光学mask／fallback診断と大きな色境界の修正、Q2のbounded authored初回を接続した。[結果・残務](coastal-runup-progress.md) / [公開C#契約](../spec/coastal-runup-v1.md)。signed三角地形と共通水位／厚さ／接触／flowをGeometry・Coastへ接続し、薄膜の出入りを20秒の実GPU動画で確認した。Q2の品質受入、保存的SWE、実breakingは未完了。次は格子の水際・薄膜／Temporal・到着phase、続いてQ3。Q4では実shading normalを使う屈折seed光路、Scene反射・causticsを補う。既存3視点にRunup近景を追加する。
+
+10.60でQ0の波診断・代表CameraとQ1の初回制作を実GPUへ接続した。[結果と残務](ocean-reference-quality-foundation-progress.md)。10.60時点ではQ0の全光学診断／Q1の品質受入は未完了、Q2以降は「追加計画」だった。10.61の色境界修正・Q2初回実装は上記の最新結果を参照する。既存実装を未着手へ戻すものではない。景観・照明の制作と性能調整は水面工程と並行できるが、単一Productの最終比較では全てを同じSource・時刻・Cameraへ揃える。
 
 | 順 | 制作するもの | 依存・公開API | 完了判断 |
 |---|---|---|---|
@@ -58,7 +66,7 @@ Sourceの対応箇所は[Sceneの波設定・clamp](../assets/showcase/tidal-cov
 | Q6 | 景観の仕上げと必要な演出 | Q1から作った地形・材質を完成し、植生／魚／鳥／泡の気泡／水滴を追加。実際に必要な表現だけ一般APIを拡張 | 浜辺と水中の情報量を参照に近づける。低品質な小物の数で水と岸の不足を隠さない |
 | Q7 | 全品質のConsole／Reload／保存・性能受入 | 大容量owned bundle、明示品質Profile、必要なGraph融合／寿命共有と前時刻appearance。各工程でも先に必要範囲を接続する | 同じ完成Sceneを再起動・編集して再現でき、動くCameraの1080p実表示と品質・費用を記録する |
 
-次の着手はQ0＋Q1。従来の次工程である遡上／引き波はQ2として維持し、波がほぼ平坦な設定と素材・照明の問題を先に切り分ける。Q7までTemporal／保存を放置せず、追加資源・反復処理・前時刻データが必要になった工程で一般基盤を整える。
+計画追加時点の最初の着手はQ0＋Q1。10.60の次は色境界のair-side mask／屈折fallback診断と修正、その後Q2。従来の次工程である遡上／引き波はQ2として維持し、波がほぼ平坦な設定と素材・照明の問題を先に切り分ける。Q7までTemporal／保存を放置せず、追加資源・反復処理・前時刻データが必要になった工程で一般基盤を整える。
 
 ### 沿岸モデルの選び方
 
@@ -108,4 +116,4 @@ solver導入時はCFLに従うsubstep、wet／dry境界、非負水深、質量�
 
 全工程は標準C#のScene／Material／Shader／Pass／Resource／History、型付き入出力、Capabilityと所有検査の上で制作する。recipeの入替え・パラメータ編集・最小例・Catalog／Inspect・必要時Capture・候補失敗旧版保持へ接続する。新しい表現のためにエンジン内部のTidal Cove専用分岐を増やさない。制作工程と機能の追加を、LLM制作評価の成功率・手数改善として未測定のまま宣言しない。
 
-今回行ったのは参照映像の再確認、Source／既存成果物の調査、既存公開BuildのCPU数値観測と独立計算、および計画更新。描画コード変更・エンジンBuild・新しいGPU suite／通常runは行っていない。
+初回の計画追加時点に行ったのは参照映像の再確認、Source／既存成果物の調査、既存公開BuildのCPU数値観測と独立計算、および計画更新。描画コード変更・エンジンBuild・新しいGPU suite／通常runは行っていない。

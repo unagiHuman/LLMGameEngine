@@ -1,5 +1,47 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-08の描画現在地は10.67。[影の比較結果補間・進捗](plans/shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](spec/shadow-interpolation-v1.md)。公開`RenderShadowFilter`／`WithFilter`でtexel中心のbilinear比較結果補間を明示し、radius0は最大4、radius1は重複をまとめて最大16texelを読む。Nearestの旧JSON1／2・IR・生成Source hashを維持し、新しいFilterはJSON3／4・IR22と明示Capabilityへ接続する。Filter変更は候補Cookを要し、投影・Cascade値更新／RefitはFilterを保持。Single／Cascade、Material／G-buffer／Color／Computeを同じ所有契約で扱う。
+
+Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179変更・1920×1080 producer→1440×810共有Present、4History世代1・通常画像転送0を確認。producer709／709・consumer23／23・NT9／9の回収、native peak857,786,768bytesは10.66と同じ。新helperだけで重み加算の丸めを0〜1へclampし、causticsの厳密な入力検査は維持する。Catalog v64／21契約・raw32,737bytesで32,768bytes内。独立oracle／性能の確定結果は専用進捗を参照。Slope bias／contact shadow／一般Cascade・Temporal品質、Native／SDK／他Target・安定60は後続。以下は各時点の履歴。
+
+2026-10-08の描画現在地は10.66。[沿岸Sceneの空気輸送・進捗](plans/coastal-air-progress.md) / [公開C#・同View契約](spec/coastal-air-v1.md)。既存公開APIの1 HDR Color Passで、最前面の同View DepthへRGB大気と明示低層mistを合成し、同Sun／Shadow／近似Sky ambientを使う。24Pass／4Historyと既存上限を維持。同じ実Shadow mapがGraphで重複する問題をexact Scene／ID／hashの照合で訂正した。focused GPU41 passed、最終180frame／Camera179変更・1920×1080 producer→1440×810共有Present・通常画像転送0、producer709／709・consumer23／23・NT9／9の回収を確認。
+
+追加Air Pass GPU中央値2.04288ms／p95 4.24929ms、同条件の短いA/Bで全GPU中央値13.266→17.038ms、native peakは33,177,984bytes（約31.64MiB）増。次は低解像度／LUT等による費用削減と時間品質。一般joint transport／反射光路／広域品質／全Console／安定60、新しい基盤機能全体やLLM制作評価の完成とは区別する。以下は各時点の履歴。
+
+2026-10-08の描画現在地は10.65。[海SceneのShadow投影精度](plans/shadow-aliasing-progress.md)。ゲーム側の公開C#で全静的頂点と動く海の宣言済みBoundsへ2048の投影を一度だけfitし、縦100→24.6176m（texel精度約4.06倍）へ改善。Material caustics／main／LayerのShadowを共有し、可視率診断・Source clip範囲を公開。180frameの移動・1080p共有表示・通常転送0・同じnative peak・回収を確認。既存エンジンProductを再利用し、ABI／Pass／History／容量上限は維持。整数PCFの細かい段差、一般自動fit・Slope bias・反射や水際のaliasingは残務。以下は各時点の履歴。
+
+2026-10-08の描画現在地は10.64。[可視太陽円盤・海Scene](plans/visible-sun-progress.md) / [公開C#・表示とエネルギー契約](spec/visible-sun-v1.md)。画面外のSunを構図で修正し、表示角直径・正規化limb darkening・pixel edge filter・任意の芸術的Flareを公開Sky Passへ接続した。旧入口のIRと既存Pass／Resource／History／保存上限を維持し、同SourceのSky／Sun／IBL／Shadow／水面／Cloudを保つ。CoreCLR API93／代表GPU14・6秒の1080p描画／縮小共有Present・通常転送0・回収を確認。全HDRP／UE Sky、一般lens flare、photometric exposure、海の参照品質・安定60とは区別する。Source／Product・途中失敗の原本と範囲は専用進捗へ。以下の現在地・次は各時点の履歴として読む。
+
+2026-10-08の描画現在地は10.63。[水際・泡の時間品質とQ4光学](plans/water-time-and-optics-progress.md) / [公開C#・同ViewとShadow契約](spec/water-time-and-optics-v1.md)。連続Film Geometry／coverage、既存HDR Historyへのappearance confidence、同Viewのwater receiver／背景donor SSR、同shading NormalのSnell fallback、同FFT／Sun／地形のbounded causticsをゲーム側の公開APIへ接続した。一般Deferred MaterialのShadowをmain／Layer／Lightingで共有し、同frameの順序・所有・候補失敗旧版保持へ接続。実Sceneは23Pass／4History、移動Camera20秒・1080p共有表示・通常転送0・正常回収を確認。Shader32 Native上限は維持し、明示Cloud compact構成とcausticsの宣言削減で収めた。GPU中央値13.1788ms／短期true NoProfile51.8016FPSで安定60は未達。水際の格子／泡粒子の時間対応、physical caustics／breaking／spray／連続水中、参考映像品質・大容量owned／全Consoleは未完成。focused結果とSource／Product条件は専用進捗へ。以下の現在地・次は各時点の履歴として読む。
+
+2026-10-08の描画現在地は10.62。[Q3の泡の伸長・分裂・細部](plans/foam-detail-q3-progress.md) / [公開C#契約](spec/foam-detail-v1.md)。現在のCoast flowを同Passの第二出力へ公開し、owned Data／Mipのcellular patch・bubble、inverse stretch・二位相移流・coverage erosionを公開Shaderから構成。CPU48・代表GPU27確認passed、20秒／1200frameの1080p共有表示・移動・4History保持・通常転送0・回収を確認した。明示clear背景合成で23Passへ削減し、容量上限を維持する。水際の格子・泡の時間品質、実breaking／spray、参照映像品質と安定60は未完成。性能とSource／Product条件は専用進捗へ。以下の現在地・次は各時点の履歴。
+
+2026-10-08の描画現在地は10.61。[色境界修正・Q2の初回接続](plans/coastal-runup-progress.md) / [公開C#契約](spec/coastal-runup-v1.md)。水Color内の光学診断、明示fallback光路／輝度、signed三角地形、共通遡上・厚さ・接触／可変flowをGeometryとCoastへ接続。CPU91・代表GPU15確認passed、20秒／1200frameの実1080p共有表示・移動・4History・通常転送0・回収を確認。水際の格子／薄膜・泡の品質、SWE／質量保存、実Scene反射／caustics、参照映像品質は未完成。最終性能・Source／Product条件は専用進捗へ。24Pass／4History・旧容量／保存上限を維持し、次はQ2の水際品質→Q3の細泡・砕波。以下の「次」は各時点の履歴。
+
+2026-10-08の描画現在地は10.60。[参照品質Q0・Q1の初回制作](plans/ocean-reference-quality-foundation-progress.md) / [公開C#・波統計／footprint／Source診断](spec/ocean-reference-quality-foundation-v1.md)。RMS制作・係数診断、Fragment明示mip、CPU-only Live inspection、主波／素材／雲と3代表Cameraを追加。CPU31確認、1080p共有表示・移動600／1200frame・4History保持・通常画像転送0・回収を確認。GPU中央値10.839／p95 13.097ms、true NoProfile短期62.095FPSだがreply p95 21.753msで安定60未達。Q0全診断／Q1品質受入と参考動画品質は未完成。次は色境界のmask／屈折fallback切り分け→Q2の遡上・薄い水膜・引き波。24Pass／4History・旧保存／容量上限と公開C#組立てを維持し、以下は各時点の履歴として読む。
+
+2026-10-08のユーザー依頼で、[海の参照映像に向けた品質ロードマップ](plans/ocean-reference-quality-roadmap.md)を追加。実装現在地は10.59のまま。現行計画の機能一覧だけで参考動画の見た目を保証しない。実波高と浅瀬減衰、岸の水位／遡上、微細泡、Scene反射／caustics、素材とSky、連続水中視点の不足を調査した。次はQ0の診断・Q1の主波と素材／照明、続いてQ2の遡上／引き波。下記の過去の「次」は履歴として読む。既存FFT／2帯域／Normal mapping／SSR／Probe等を未実装として再開せず、不足する一般公開APIだけ追加する。各品質工程に性能・容量・Temporal・保存を接続し、代表動画の画質を数値検査passedと分けて判定する。
+
+2026-10-08の描画現在地は10.59。[Material field・沿岸の湿り保持と性能](plans/material-fields-and-coast-progress.md) / [公開C#・所有・時間契約](spec/material-fields-and-coast-v1.md)。一般ComputeのRetained RGBA32F fieldをMaterial Surfaceへ接続し、fused Deferredのmain／背景Layer前に依存閉包を実行する。泡と湿りを1 Historyへ同居し、Tidal Coveの砂の色／Roughnessを湿り保持・乾燥で更新する。Windows CoreCLRのfocused19／CPU Catalog92、最終1080p Profile180／true NoProfile600、4History保持・通常画像転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、短期host throughput66.764FPSだがreply p95 20.026msで安定60未達。旧GPU stageのSource二重計上と再利用fieldの公開Graph順序を修正し、原本を保持する。次の品質は十分な遡上／引き波、性能は雲・反射→Temporal／出力帯域→host／Present待ち。高品質Sceneの大容量owned／Console統合、一般品質／他Targetは後続。以下は各工程時点の履歴。
+
+2026-10-08の描画現在地は10.58、Tidal Cove画質制作の1・2の初回改善と4の照明接続。[進捗・結果・次の依存](plans/tidal-cove-progress.md) / [公開水面制作API](spec/water-surface-appearance-v1.md)。公開C#の法線／泡callback・confidence屈折、FFT64／細波、同Source雲照明LUT／低解像度輸送、太陽Shadowを追加。最終1080pの180frame・24Pass／4History世代保持・通常画像転送0・回収を確認、GPU stage中央値14.379ms／p95 18.541ms。参照映像品質と安定60は未達。高品質SceneはDPV512KiBへ収まらないためSample保存は明示opt-in、完全owned大容量bundleは残務。次は一般Compute field→Materialの公開binding／Deferred前依存、泡と湿りを同居する沿岸History、遡上／引き波・湿り保持／乾燥。固定damp材質を湿りHistory完成としない。以下は各工程時点の履歴。
+
+2026-10-08の現在地は10.57、海の統合Scene Tidal Coveの主要経路確認済み（Windows CoreCLR）。[海の統合Scene（10.57）](plans/tidal-cove-progress.md) / [公開Live数値更新](spec/render-live-parameters-v1.md)。公開C#で岸・FFT32・wake・world泡・同Source Sky／Sun／Cloud反射・屈折・変形Motion／4 History Temporalを一つのSceneへ接続し、別構成の平均平面水中視点を追加した。最終180frameの1080p producer／1440×810縮小共有表示でCamera179変更・通常画像転送0・4 History世代保持、GPU stage中央値9.682ms／p95 12.740msを確認。owned485,448bytesは既存512KiB内。C# Reload失敗旧版保持と回収は同hostの調整前Sceneで確認。長期60FPS・全海構成のGravityGate Console統合・一般clipmap／breaking／TIR／caustics／spray・Native全GPU／SDK／他Targetは後続。以下の10.56以前は各時点の履歴。
+
+2026-10-08、PC再起動後に既存Productから10.56のConsole最終確認を再開し、`console-v4`の37確認passed／failed0と正常回収まで完了した。対象354 sourceは確認前hashと差分0。[泡＋Motionの確定結果・残務](plans/foam-motion-console-progress.md)を参照する。成功済み`api-v2`（88確認）／`gpu-v3`（38確認）／`cost-v1`の原本と中断した`console-v3`を維持し、成功済みsuiteは再実行していない。
+
+描画の現在地は2026-10-08の10.56。**泡＋Motionの容量削減とConsole統合、主要経路確認済み（Windows CoreCLR）**。[詳細結果・残務](plans/foam-motion-console-progress.md) / [公開C#・精度・寿命とConsole契約](spec/foam-motion-console-v1.md)を参照する。公開Shader／Pass／Resource／Historyの構成で、world泡・旧頂点・packed Surface・HDRの4 History、明示FrameTransient、完全owned PipelineのConsole接続を追加した。代表1080p条件でproducer native peakを31.6406MiB削減。API88／代表GPU38／実Console37確認passed、実1920×1080共有Present・通常画像転送0・完全Reload／cold Restart・失敗旧版保持・正常回収を確認した。回収台帳の件数は重複し得る観測数で、独立した資源寿命総数へ合算しない。長期60FPS、全海構成のConsole統合、Native全GPU／SDK／他Target、一般動画品質は未認証。以下の10.55以前は各時点の履歴として維持する。
+
+描画の現在地は2026-10-08の10.55。[海の描画・優先順の追加実装](plans/ocean-rendering-priority-progress.md) / [公開C#・制作と所有契約](spec/ocean-rendering-priority-v1.md)を参照する。choppy FFT／Jacobian泡、2帯域・固定格子LOD、同Source Sky／Sun／反射ray Cloudの優先1～3は実GPU確認済み。限定world格子の旧頂点Motion／Temporal、owned海底深度・勾配付き波減衰／岸泡、平均平面RGB水中輸送、有限event ripple／短いwakeの4～7は実装と代表GPU確認済み。再開後のproduct-v7／motion-v3は24確認、cost-v1は13確認passed。固定Time／CameraのMotion＋Temporal代表構成で実1920×1080共有Presentを短時間計測し、通常画像転送0・両process正常回収を確認した。標準C#の公開Shader／Pass／Resource／Historyを基礎に構成し、旧schema／既存容量・保存上限を維持する。全海構成のConsole統合／1080p動画・動く海／長期60、一般clipmap／実breaking／physical caustics／透明sprayは未認証。確定結果は専用進捗へ追記し、以下の10.54以前は各時点の履歴として読む。
+
+描画の現在地は2026-10-08の10.54。[World泡の蓄積・大規模FFT](plans/water-foam-and-large-fft-progress.md) / [公開C#・時刻・所有契約](spec/water-foam-and-large-fft-v1.md)を参照する。公開Compute／NumericHistoryでworld泡の生成・減衰・移流を構成し、同時刻は保持、rewind／長いgapは空から再開始する。HistoryClockUniformを保存・Inspectへ接続し、Clockを含むPlanだけ22。MotionなしのHistoryでもRun／Build／Asset／epochを成功Bindingで照合する。FFTはN8〜256、描画格子を独立に選べ、N256は10 Compute。CoreCLR代表149確認（CPU85含む）／実Console25確認passed、N256／格子64／泡64の実1080p共有Present、Reload、cold Restart、通常画像転送0、正常回収を確認した。旧容量・保存上限を維持する。次はchoppy水平変位・Jacobian泡、cascade／LOD、前変形Motionと一般品質。短いDraw中央値5.0535msは長期60の証明ではない。以下の10.53以前は各時点の履歴として読む。
+
+描画の現在地は2026-10-08の10.52。[屈折・水深の色・泡・GPU FFT](plans/water-surface-and-fft-progress.md) / [公開C#・同View Layer・所有と保存契約](spec/water-surface-and-fft-v1.md)を参照する。同Scene／同Viewの選択Layerから背景Color／名前付きDepthを公開し、空気側のscreen-space屈折、Beer–Lambert減衰、浅瀬・法線勾配の瞬間的な泡、N8／16のGPU radix-2 FFTを公開C#で組み立てる。Layer使用時だけPlan21／Deferred JSON4とし、旧schemaと既存上限を維持する。Windows CoreCLRのAPI85／代表run69確認、owned cold・失敗旧版保持・正常回収を確認。192×128の短時間Draw中央値1.5075msは1080p／実Present／安定60の証明ではない。2つのStandard G-buffer＋2HDRは1080pで284.77MiBとなり既存256MiBを超える。次は背景の軽量化・容量削減、Console／Reload／共有表示、その後に泡History・choppy FFT・cascade／LOD。水中、前変形Motion、Native全GPU／SDK／他Targetは別工程。以下の10.51以前の「現在地」「次」は各時点の履歴として読む。
+
+描画の現在地は2026-10-07の10.51。[一般Compute→GeometryとGerstner海面](plans/compute-geometry-and-ocean-progress.md) / [公開C#・GPU検査・所有と保存契約](spec/compute-geometry-and-ocean-v1.md)を参照する。公開`GeometryVertices`からRetained RGBA32Floatの頂点Bufferを同frameのForward／fused Deferred／Shadowへ接続し、GPU guardと通常Fence後の小さい検査metadataで候補失敗時の旧版保持を扱う。少数Gerstner波・解析Normal・Time Uniformによる反射する不透明海面はR27の限定着手。Plan20は使用時だけで旧schema・既存上限を維持する。FFT／屈折／泡／前変形Motion／水中／LOD／Console全面統合は後続で、検証結果と費用は専用進捗を参照する。以下の10.50以前の「現在地」「次」は各時点の履歴として読む。
+
+描画の現在地は2026-10-07の10.50。[Console大気統合・雲影・Cloud Temporal](plans/development-atmosphere-and-cloud-progress.md) / [公開C#・所有と保存契約](spec/development-atmosphere-and-cloud-v1.md)を参照する。完全大気Assetのstaged更新、選択Sunの地表雲影、static-world midpointを旧Cameraへ再投影する低解像度3 Historyを追加。IR21／Plan19は新操作使用時だけで旧schema・既存上限を維持する。風／変形密度・一般Shadow世代・連続Source政策・一般動画品質／安定60の完成と区別し、下記の旧「次」は各時点の履歴として読む。
+
 2026-10-08のユーザー依頼で、[海の参照映像に向けた品質ロードマップ](plans/ocean-reference-quality-roadmap.md)を追加。実装現在地は10.59のまま。現行計画の機能一覧だけで参考動画の見た目を保証しない。実波高と浅瀬減衰、岸の水位／遡上、微細泡、Scene反射／caustics、素材とSky、連続水中視点の不足を調査した。次はQ0の診断・Q1の主波と素材／照明、続いてQ2の遡上／引き波。下記の過去の「次」は履歴として読む。既存FFT／2帯域／Normal mapping／SSR／Probe等を未実装として再開せず、不足する一般公開APIだけ追加する。各品質工程に性能・容量・Temporal・保存を接続し、代表動画の画質を数値検査passedと分けて判定する。
 
 2026-10-08の描画現在地は10.59。[Material field・沿岸の湿り保持と性能](plans/material-fields-and-coast-progress.md) / [公開C#・所有・時間契約](spec/material-fields-and-coast-v1.md)。一般ComputeのRetained RGBA32F fieldをMaterial Surfaceへ接続し、fused Deferredのmain／背景Layer前に依存閉包を実行する。泡と湿りを1 Historyへ同居し、Tidal Coveの砂の色／Roughnessを湿り保持・乾燥で更新する。Windows CoreCLRのfocused19／CPU Catalog92、最終1080p Profile180／true NoProfile600、4History保持・通常画像転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、短期host throughput66.764FPSだがreply p95 20.026msで安定60未達。旧GPU stageのSource二重計上と再利用fieldの公開Graph順序を修正し、原本を保持する。次の品質は十分な遡上／引き波、性能は雲・反射→Temporal／出力帯域→host／Present待ち。高品質Sceneの大容量owned／Console統合、一般品質／他Targetは後続。以下は各工程時点の履歴。
@@ -26,7 +68,16 @@ Unityのプロフェッショナル
 エンジニアであり、プランナーであり、デザイナーである。
 レベルデザイン、UIデザイン、プログラミングの領域に精通している。
 
+## エンジンスキル
+
+2026-10-07のユーザー依頼により、プロジェクト固有のエンジンスキル置き場をrepository rootの `.agents/skills/` と定義する。追加方法と一覧は[エンジンスキル索引](.agents/skills/README.md)を参照する。
+
+- 物理Controllerの試遊・通常テスト・詳細調査のログ切替: [llmgameengine-physics-logging](.agents/skills/llmgameengine-physics-logging/SKILL.md)。Console／Lab／SDK9のログ運用に適用する。
+- スキルの配置先と実装checkoutは別に確認する。別作業中のbranchを切り替えず、対応する既存worktreeを再利用する。スキル文書は全手順の実行許可を意味しない。
+
 ## 計画書の参照
+
+- 水際・泡の時間品質とQ4反射／屈折／caustics（10.63）: [進捗・性能・残務](plans/water-time-and-optics-progress.md) / [公開C#・同View／Shadow契約](spec/water-time-and-optics-v1.md)
 
 - 海の参照映像との品質差・追加制作順（2026-10-08、計画更新）: [調査・公開API依存・動画受入・性能予算](plans/ocean-reference-quality-roadmap.md)
 - 入口: [plans/README.md](plans/README.md)

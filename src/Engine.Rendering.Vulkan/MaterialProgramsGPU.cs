@@ -337,6 +337,16 @@ public sealed unsafe partial class ForwardRenderer
         }
         return RenderGraphCompiler.Compile(new(resources,passes.ToArray()),_pipelinePaths?.ColorPipeline is null?RenderGraphCapacity.Standard:PipelineGraphCapacity);
     }
+    private CompiledRenderGraph AddGBufferMaterialShadowGraphInputs(GBufferTarget target,CompiledRenderGraph graph)
+    {
+        var maps=GBufferMaterialShadowTargets(target).SelectMany(t=>Enumerable.Range(0,t.Maps.Length).Select(index=>(Target:t,Index:index))).ToArray();
+        if(maps.Length==0)return graph;
+        bool layer=IsDeferredLayerGBuffer(target);
+        var resources=graph.Resources.Concat(maps.Select(m=>new GraphResource(ShadowResource(m.Target.Definition,m.Index),"depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",layer,null){InitialAccess=layer?"sampled-read":"undefined"})).ToArray();
+        GraphPass[] shadowPasses=layer?[]:maps.Select(m=>new GraphPass(ShadowPass(m.Target.Definition,m.Index),"Same-frame Material directional shadow: "+m.Target.Definition.Id+" / "+ShadowMapId(m.Target.Definition,m.Index),[new(ShadowResource(m.Target.Definition,m.Index),"depth-write")],[],"ForwardRenderer.RecordGBufferMaterialShadows",m.Target.Definition.ContentSha256)).ToArray();
+        var passes=shadowPasses.Concat(graph.Passes.Select(p=>p.SourceSymbol!="ForwardRenderer.DrawGBuffer"?p:p with{Accesses=p.Accesses.Concat(maps.Select(m=>new GraphAccess(ShadowResource(m.Target.Definition,m.Index),"sampled-read"))).ToArray()})).ToArray();
+        return RenderGraphCompiler.Compile(new(resources,passes),_pipelinePaths?.ColorPipeline is null?RenderGraphCapacity.Standard:PipelineGraphCapacity);
+    }
     private void CreateShadowMaterialProgramLayout()
     {
         if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0&&!RenderShadowSampling.RequiresCascades(p.Fragment))!=true)return;

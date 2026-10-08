@@ -25,7 +25,9 @@ public sealed partial class ShaderGraphBuilder
         if(node.Operation!=ShaderOperation.Input||node.Type!=ShaderTypes.Type<T>()||node.Semantic!=semantic)throw ShaderErrors.Fail("MATERIAL_INPUT_CONFLICT","The built-in input already has a different contract.",node);
         return new(this,node.Id);
     }
-    internal void EnsureNative(ShaderNativeFunction function)
+    /// <summary>Register a reusable explicit function once. Repeating its identical contract is allowed;
+    /// a different type, meaning, expression, stage or capability under that name is rejected.</summary>
+    public void EnsureNative(ShaderNativeFunction function)
     {
         if(functions.TryGetValue(function.Name,out var existing))
         {
@@ -190,7 +192,9 @@ public sealed partial class ShaderGraphBuilder
     public void RegisterNative(ShaderNativeFunction function)
     {
         Mutable(); ArgumentNullException.ThrowIfNull(function); Identifier(function.Name);
-        if (functions.Count >= MaximumNativeFunctions) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS", "The native-function limit is exceeded.");
+        if (functions.Count >= MaximumNativeFunctions) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS",
+            "The native-function limit " + MaximumNativeFunctions + " is exceeded while registering " + function.Name + ".",
+            expected: MaximumNativeFunctions.ToString(System.Globalization.CultureInfo.InvariantCulture), actual: function.Name);
         if (symbols.Contains(function.Name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter or function already uses this name.", actual: function.Name);
         ShaderValidation.Native(function); functions.Add(function.Name, ShaderTypes.Copy(function)); symbols.Add(function.Name);
     }

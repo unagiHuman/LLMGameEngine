@@ -1,4 +1,13 @@
 {
   "type": "Samples.TidalCove.TidalCoveLiveModule",
-  "files": ["Scene.cs", "Pipeline.cs", "Module.cs"]
+  "files": [
+    "Scene.cs",
+    "Pipeline.cs",
+    "Module.cs",
+    "AppearanceAssets.cs",
+    "AtmosphereAppearance.cs",
+    "CoastalRecipe.cs",
+    "CausticsRecipe.cs",
+    "AirRecipe.cs"
+  ]
 }

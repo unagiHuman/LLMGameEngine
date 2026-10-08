@@ -215,7 +215,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                     throw new RenderContractException("AUTHORING_COOK_TIMEOUT");
                 }
             }
-            string log = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult(); File.WriteAllText(logPath, log, new UTF8Encoding(false));
+            string log = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
+            if (process.ExitCode != 0 && string.IsNullOrWhiteSpace(log))
+                log = $"Shader compiler exited with code {process.ExitCode} (0x{unchecked((uint)process.ExitCode):X8}) without stdout/stderr. Entry={entry}; stage={stage}; source={Path.GetFileName(source)}.";
+            File.WriteAllText(logPath, log, new UTF8Encoding(false));
             cancellation.ThrowIfCancellationRequested(); if (process.ExitCode == 0) return;
             var match = Regex.Match(log, Regex.Escape(Path.GetFileName(source)) + @"(?::(\d+):\d+|\((\d+)(?:,\d+)?\))", RegexOptions.IgnoreCase);
             string number = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;

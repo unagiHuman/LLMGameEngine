@@ -188,7 +188,7 @@ public sealed partial class OceanFftDefinition
 }
 
 /// <summary>Deterministic bounded spectral ocean using public resources. No full-spectrum per-frame CPU synthesis or direct-DFT runtime shader.</summary>
-public static class OceanFftAuthoring
+public static partial class OceanFftAuthoring
 {
     public static OceanFftDefinition Build(OceanFftSettings settings, float initialTime = 0f)
     {

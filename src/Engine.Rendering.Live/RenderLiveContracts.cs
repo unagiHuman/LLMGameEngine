@@ -19,6 +19,20 @@ public interface IRenderLiveParameters
     IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed);
 }
 
+/// <summary>Optional CPU authoring inspection for a compiled and instantiated source candidate.
+/// The implementation returns declared settings/statistics without Compose, Cook, Device creation or frame execution.
+/// This is source evidence, not GPU output or proof that a rendering candidate has been accepted.</summary>
+public interface IRenderLiveSourceInspection
+{
+    RenderLiveSourceInspection InspectSource();
+}
+
+/// <summary>Machine-readable source scalars and descriptive metadata. View identifies the authored view/recipe.
+/// Scalar names may group settings and statistics; values must be finite and metadata states units and meanings.
+/// No arbitrary CLR object, GPU handle or image is part of this contract.</summary>
+public sealed record RenderLiveSourceInspection(string View,
+    IReadOnlyDictionary<string, double> Scalars, IReadOnlyDictionary<string, string> Metadata);
+
 public sealed record RenderLiveParameterUpdate(string PassId, RenderShaderDefinition Values);
 
 public sealed record RenderLiveDiagnostic(string Code, string Severity, string Message,

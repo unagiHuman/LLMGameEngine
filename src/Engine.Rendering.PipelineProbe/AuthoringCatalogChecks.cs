@@ -90,8 +90,10 @@ internal static partial class Program
         Check("catalog-gbuffer-half-known-precision",MathF.Abs(halfNormalSquared-1)>.0005f&&MathF.Abs(halfNormalSquared-1)<.002f
             &&Half.IsFinite((Half)65504f)&&!Half.IsFinite((Half)70000f),
             "An independently rounded diagonal demonstrates half normal quantization beyond the float32 guard; 65504 remains finite while a finite float32 value of 70000 overflows half storage.");
-        Check("catalog-directional-shadow-registration",RenderingAuthoringCatalog.ApiVersion=="render-authoring-v57"&&entries.Length==21&&
-            shadowContract.ResourceKinds.SequenceEqual(new[]{RenderShadowSampling.Kind,RenderShadowSampling.CascadeKind})&&shadowContract.Stages.Contains("G-buffer Lighting Compute")&&
+        // Version/schema/size are checked independently by catalog-version-bounded above.
+        // Directional Shadow remains valid when unrelated authoring APIs advance the catalog version.
+        Check("catalog-directional-shadow-registration",entries.Length==21&&
+            shadowContract.ResourceKinds.SequenceEqual(new[]{RenderShadowSampling.Kind,RenderShadowSampling.CascadeKind,RenderShadowSampling.InterpolatedKind,RenderShadowSampling.InterpolatedCascadeKind})&&shadowContract.Stages.Contains("G-buffer Lighting Compute")&&
             shadowContract.RequiredCapabilities.Contains(RenderShadowSampling.CascadeCapability)&&shadowContract.PublicApi.Contains("RenderAuthoringComposer.DirectionalShadow/DirectionalCascades")&&
             shadowContract.PublicApi.Contains("ShaderGraphBuilder.ShadowVisibility")&&shadowContract.PublicApi.Contains("ColorSampleBinding.Shadow")&&shadowContract.Stages.Contains("Color")&&shadowContract.Stages.Contains("Compute")&&shadowContract.Unsupported.Contains("MATERIAL_SHADOW_LIGHT")&&
             shadowContract.Limits.Single(l=>l.Name=="cascades").Value==RenderDirectionalShadow.MaximumCascades&&

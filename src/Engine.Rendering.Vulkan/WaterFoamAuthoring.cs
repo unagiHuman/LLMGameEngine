@@ -16,6 +16,9 @@ public sealed record WaterFoamOptions
     public Vector3 AxisV { get; init; } = Vector3.UnitZ;
     public Vector2 Size { get; init; } = new(8);
     public Vector2 Flow { get; init; }
+    /// <summary>Component-wise metres/second envelope for an explicitly supplied per-texel flow callback.
+    /// The fixed Flow path does not consume this value and retains its previous shader declaration.</summary>
+    public float MaximumFlowSpeed { get; init; } = 1000;
     public float ProductionRate { get; init; } = 4;
     public float DecayRate { get; init; } = .5f;
     public float MaximumDeltaSeconds { get; init; } = .25f;
@@ -33,6 +36,7 @@ public sealed record WaterFoamOptions
             || MathF.Abs(AxisV.LengthSquared() - 1) > .0001f || MathF.Abs(Vector3.Dot(AxisU, AxisV)) > .0001f
             || !Range(Size.X, .001f, 100000) || !Range(Size.Y, .001f, 100000)
             || !Range(Flow.X, -1000, 1000) || !Range(Flow.Y, -1000, 1000)
+            || !Range(MaximumFlowSpeed, 0, 1000)
             || !Range(ProductionRate, 0, 100) || !Range(DecayRate, 0, 100)
             || !Range(MaximumDeltaSeconds, .0001f, 1) || !Range(InitialDeltaSeconds, 0, MaximumDeltaSeconds)
             || !Enum.IsDefined(Boundary)) throw new RenderContractException("WATER_FOAM_OPTIONS");
@@ -44,26 +48,41 @@ public sealed record WaterFoamOptions
 public delegate ShaderExpr<ShaderFloat> WaterFoamSource(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat2> fieldUv, ShaderExpr<ShaderFloat3> worldPosition);
 
+/// <summary>Same-frame, same-owner numerical Float2 velocity at the current field texel, in metres/second
+/// along the explicitly declared WaterFoamOptions.AxisU/AxisV plane. World XZ flow needs an explicit basis conversion
+/// when that plane differs. Each component must be finite and within Options.MaximumFlowSpeed.</summary>
+public delegate ShaderExpr<ShaderFloat2> WaterFoamFlowSource(RenderShaderBuilder shader,
+    ShaderExpr<ShaderFloat2> fieldUv, ShaderExpr<ShaderFloat3> worldPosition);
+
 /// <summary>A camera-independent numerical field. RGBA=(coverage, absolute completed clock, reserved zero, valid).
 /// GPU cache contents are not persisted; owned plans restart cold. Repeating the same clock copies coverage exactly.</summary>
 public sealed class WaterFoamComposition
 {
     public WaterFoamOptions Options { get; }
     public RenderStorageBuffer Field { get; }
+    /// <summary>Optional current instantaneous velocity, RG=(AxisU,AxisV metres/second), B=0, A=1.
+    /// This same-pass output is not History; repeated clocks hold coverage but still publish the current supplied flow.</summary>
+    public RenderStorageBuffer? FlowField { get; }
     public RenderHistory History { get; }
     public string PassId { get; }
     public RenderShaderDefinition Shader { get; }
     public RenderShaderParameter<ShaderFloat> Time { get; }
     public bool ContainsWetness { get; }
     internal WaterFoamComposition(WaterFoamOptions options, RenderStorageBuffer field, RenderHistory history,
-        string passId, RenderShaderDefinition shader, RenderShaderParameter<ShaderFloat> time, bool containsWetness=false)
-    { Options = options; Field = field; History = history; PassId = passId; Shader = shader; Time = time; ContainsWetness=containsWetness; }
+        string passId, RenderShaderDefinition shader, RenderShaderParameter<ShaderFloat> time, bool containsWetness=false,
+        RenderStorageBuffer? flowField=null)
+    { Options = options; Field = field; History = history; PassId = passId; Shader = shader; Time = time; ContainsWetness=containsWetness; FlowField=flowField; }
     public RenderShaderDefinition WithTime(float seconds)
     { WaterFoamAuthoring.ValidateTime(seconds); return Shader.WithParameter(Time, seconds); }
     /// <summary>Sample the resolved world field at a current surface point; no Camera or rigid/deformed Motion is consulted.</summary>
     public ShaderExpr<ShaderFloat> Sample(RenderShaderBuilder shader, ShaderExpr<ShaderFloat3> worldPosition,
         string bindingName = "waterAccumulatedFoam")
         => WaterFoamAuthoring.Sample(shader, this, worldPosition, bindingName);
+    /// <summary>Sample the same completed pass's current instantaneous flow in the declared AxisU/AxisV basis.
+    /// Clear domains return zero outside; repeat domains wrap. A WorldPosition from the receiving shader is required.</summary>
+    public ShaderExpr<ShaderFloat2> SampleFlow(RenderShaderBuilder shader, ShaderExpr<ShaderFloat3> worldPosition,
+        string bindingName = "waterFoamFlow")
+        => WaterFoamAuthoring.SampleFlow(shader, this, worldPosition, bindingName);
 }
 
 /// <summary>One public Compute Pass, one retained field and one numerical History.
@@ -88,21 +107,32 @@ public static partial class WaterFoamAuthoring
     public static WaterFoamComposition Build(RenderAuthoringComposer composer, string id, WaterFoamSource source,
         WaterFoamOptions? options = null, float initialTime = 0)
         =>BuildCore(composer,id,source,options,initialTime);
+    /// <summary>Explicit per-texel flow replaces the fixed Flow velocity while retaining the same completed-clock and History rules.</summary>
+    public static WaterFoamComposition Build(RenderAuthoringComposer composer, string id, WaterFoamSource source,
+        WaterFoamOptions? options, float initialTime, WaterFoamFlowSource flowSource)
+    {
+        ArgumentNullException.ThrowIfNull(flowSource);
+        return BuildCore(composer,id,source,options,initialTime,flowSource:flowSource);
+    }
     private static WaterFoamComposition BuildCore(RenderAuthoringComposer composer,string id,WaterFoamSource source,
-        WaterFoamOptions? options,float initialTime,WaterFoamSource? wetSource=null,float wettingRate=0,float dryingRate=0)
+        WaterFoamOptions? options,float initialTime,WaterFoamSource? wetSource=null,float wettingRate=0,float dryingRate=0,
+        WaterFoamFlowSource? flowSource=null,bool exportFlowField=false)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(source);
         options ??= new(); options.Validate(); ValidateTime(initialTime); RenderCompositionDeclaration.Id(id);
         if (id.Length > 32) throw new RenderContractException("WATER_FOAM_ID");
+        if(exportFlowField&&flowSource is null)throw new RenderContractException("WATER_COAST_FLOW_SOURCE_REQUIRED");
         var extent = new RenderBufferExtent(options.Resolution, options.Resolution);
         var history = composer.Resources.NumericHistory(id + "-history", extent);
         var field = composer.Resources.StorageBuffer(id + "-field", extent);
+        var flowField=exportFlowField?composer.Resources.StorageBuffer(id+"-flow",extent):null;
         var shader = new RenderShaderBuilder(RenderShaderKind.Compute); var g = shader.Graph;
         var uv = g.Input<ShaderFloat2>("uv");
         var time = shader.HistoryClockUniform("waterFoamTime", initialTime);
         var world = PlaneWorld(g, uv, options);
         var injection = source(shader, uv, world);
         var wetting=wetSource is null?default:wetSource(shader,uv,world);
+        var flow=flowSource is null?default:flowSource(shader,uv,world);
         string Valid(string v)=>wetSource is null?RecordValid(v):CoastRecordValid(v);
         var old = shader.NumericHistory("waterFoamPrevious", history, TextureFilter.Nearest);
         var current = g.Sample(old, uv, g.Constant(0f));
@@ -111,10 +141,18 @@ public static partial class WaterFoamAuthoring
             + "(v.w==0.0?initial:(time>=v.y&&time-v.y<=maximum?time-v.y:0.0)):" + Invalid + ")");
         var delta = g.Call<ShaderFloat>("waterFoamDelta", Source, ShaderValue.From(current), ShaderValue.From(time.Expression),
             ShaderValue.From(g.Constant(options.MaximumDeltaSeconds)), ShaderValue.From(g.Constant(options.InitialDeltaSeconds)));
-        Native(g, "waterFoamDonorUv", ShaderValueType.Float2,
-            [new("uv", ShaderValueType.Float2), new("flow", ShaderValueType.Float2), new("size", ShaderValueType.Float2), F("dt")], "uv-flow*dt/size");
-        var donorUv = g.Call<ShaderFloat2>("waterFoamDonorUv", Source, ShaderValue.From(uv), ShaderValue.From(g.Constant(options.Flow)),
-            ShaderValue.From(g.Constant(options.Size)), ShaderValue.From(delta));
+        ShaderExpr<ShaderFloat2> donorUv;
+        if(flowSource is null)
+        {
+            Native(g, "waterFoamDonorUv", ShaderValueType.Float2,
+                [new("uv", ShaderValueType.Float2), new("flow", ShaderValueType.Float2), new("size", ShaderValueType.Float2), F("dt")], "uv-flow*dt/size");
+            donorUv = g.Call<ShaderFloat2>("waterFoamDonorUv", Source, ShaderValue.From(uv), ShaderValue.From(g.Constant(options.Flow)),
+                ShaderValue.From(g.Constant(options.Size)), ShaderValue.From(delta));
+        }
+        else
+        {
+            donorUv=PerTexelDonorUv(shader,uv,flow,delta,options);
+        }
         var advected = shader.NumericHistory("waterFoamAdvected", history, TextureFilter.Linear,
             options.Boundary == WaterFoamBoundary.Repeat ? TextureAddress.Repeat : TextureAddress.Clamp);
         var donor = g.Sample(advected, donorUv, g.Constant(0f));
@@ -138,9 +176,37 @@ public static partial class WaterFoamAuthoring
             result=g.Call<ShaderFloat4>("waterCoastAdvance",Source,ShaderValue.From(current),ShaderValue.From(result),ShaderValue.From(wetting),
                 ShaderValue.From(time.Expression),ShaderValue.From(delta),ShaderValue.From(g.Constant(options.MaximumDeltaSeconds)),ShaderValue.From(g.Constant(wettingRate)),ShaderValue.From(g.Constant(dryingRate)));
         }
-        var definition = shader.Build(wetSource is null?"waterFoamFieldMain":"waterCoastFieldMain", result);
-        composer.Compute(id + "-field", field, definition); composer.Resources.StoreHistory(history, field);
-        return new(options, field, history, "user-" + id + "-field", definition, time,wetSource is not null);
+        string entry=wetSource is null?"waterFoamFieldMain":"waterCoastFieldMain";
+        var definition=flowField is null?shader.Build(entry,result):shader.BuildComputePair(entry,
+            new("coast",result),new("flow",PackFlow(shader,flow,options.MaximumFlowSpeed)));
+        if(flowField is null)composer.Compute(id+"-field",field,definition);
+        else composer.ComputePair(id+"-field",definition,new("coast",field),new("flow",flowField));
+        composer.Resources.StoreHistory(history, field);
+        return new(options, field, history, "user-" + id + "-field", definition, time,wetSource is not null,flowField);
+    }
+
+    internal static ShaderExpr<ShaderFloat4> PackFlow(RenderShaderBuilder shader,ShaderExpr<ShaderFloat2> flow,float maximumFlowSpeed)
+    {
+        ArgumentNullException.ThrowIfNull(shader);
+        if(shader.Kind!=RenderShaderKind.Compute)throw new RenderContractException("WATER_FOAM_SHADER_KIND");
+        if(!float.IsFinite(maximumFlowSpeed)||maximumFlowSpeed is <0 or >1000)throw new RenderContractException("WATER_FOAM_FLOW_ENVELOPE");
+        var g=shader.Graph;
+        Native(g,"waterCoastFlowRecord",ShaderValueType.Float4,[new("flow",ShaderValueType.Float2),F("maximumFlow")],
+            "("+Finite("flow")+"&&all(abs(flow)<=maximumFlow)?float4(flow,0.0,1.0):float4("+Invalid+"))");
+        return g.Call<ShaderFloat4>("waterCoastFlowRecord",Source,ShaderValue.From(flow),ShaderValue.From(g.Constant(maximumFlowSpeed)));
+    }
+
+    internal static ShaderExpr<ShaderFloat2> PerTexelDonorUv(RenderShaderBuilder shader,ShaderExpr<ShaderFloat2> uv,
+        ShaderExpr<ShaderFloat2> flow,ShaderExpr<ShaderFloat> delta,WaterFoamOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(shader);ArgumentNullException.ThrowIfNull(options);options.Validate();
+        if(shader.Kind!=RenderShaderKind.Compute)throw new RenderContractException("WATER_FOAM_SHADER_KIND");
+        var g=shader.Graph;
+        Native(g,"waterFoamDonorUv",ShaderValueType.Float2,
+            [new("uv",ShaderValueType.Float2),new("flow",ShaderValueType.Float2),new("size",ShaderValueType.Float2),F("dt"),F("maximumFlow")],
+            "("+Finite("flow")+"&&all(abs(flow)<=maximumFlow)?uv-flow*dt/size:float2("+Invalid+"))");
+        return g.Call<ShaderFloat2>("waterFoamDonorUv",Source,ShaderValue.From(uv),ShaderValue.From(flow),
+            ShaderValue.From(g.Constant(options.Size)),ShaderValue.From(delta),ShaderValue.From(g.Constant(options.MaximumFlowSpeed)));
     }
 
     /// <summary>Use the completed FFT height/slope producer as a world-grid crest source. RGBA must be height real/imaginary, slope X/Z.</summary>

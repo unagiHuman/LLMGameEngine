@@ -9,7 +9,8 @@ public sealed class ShaderShadowMap2D
     internal ShaderGraphBuilder Owner {get;}
     internal ShaderResourceBinding Binding {get;}
     public string Name=>Binding.Name;
-    public bool IsCascaded=>Binding.Kind==RenderShadowSampling.CascadeKind;
+    public bool IsCascaded=>RenderShadowSampling.IsCascaded(Binding.Kind);
+    public RenderShadowFilter Filter=>RenderShadowSampling.IsInterpolated(Binding.Kind)?RenderShadowFilter.Interpolated:RenderShadowFilter.Nearest;
     internal ShaderShadowMap2D(ShaderGraphBuilder owner,ShaderResourceBinding binding){Owner=owner;Binding=binding;}
 }
 
@@ -20,32 +21,41 @@ public static class RenderShadowSampling
     public const string Kind="directionalShadow2D";
     public const string Capability="directional-shadow-v1";
     public const string CascadeKind="directionalShadowCascades2D",CascadeCapability="directional-shadow-cascades-v1";
-    public static bool IsShadow(string kind)=>kind is Kind or CascadeKind;
+    public const string InterpolatedKind="directionalShadowInterpolated2D",InterpolatedCascadeKind="directionalShadowInterpolatedCascades2D";
+    public const string InterpolatedCapability="directional-shadow-interpolated-v1";
+    public static bool IsShadow(string kind)=>kind is Kind or CascadeKind or InterpolatedKind or InterpolatedCascadeKind;
+    public static bool IsCascaded(string kind)=>kind is CascadeKind or InterpolatedCascadeKind;
+    public static bool IsInterpolated(string kind)=>kind is InterpolatedKind or InterpolatedCascadeKind;
+    public static string KindFor(RenderDirectionalShadow shadow)
+    {ArgumentNullException.ThrowIfNull(shadow);return shadow.Filter==RenderShadowFilter.Interpolated?shadow.IsCascaded?InterpolatedCascadeKind:InterpolatedKind:shadow.IsCascaded?CascadeKind:Kind;}
     public static bool RequiresShadow(ShaderProgram program)=>program.Resources.Any(r=>IsShadow(r.Kind));
-    public static bool RequiresCascades(ShaderProgram program)=>program.Resources.Any(r=>r.Kind==CascadeKind);
+    public static bool RequiresCascades(ShaderProgram program)=>program.Resources.Any(r=>IsCascaded(r.Kind));
+    public static bool RequiresInterpolated(ShaderProgram program)=>program.Resources.Any(r=>IsInterpolated(r.Kind));
     public static int MapDescriptorCount(ShaderProgram program)=>RequiresCascades(program)?RenderDirectionalShadow.MaximumCascades:RequiresShadow(program)?1:0;
     public static int ParameterBytes(ShaderProgram program)=>RequiresCascades(program)?RenderDirectionalShadow.CascadeParameterBytes:RenderDirectionalShadow.ParameterBytes;
 }
 
 public sealed partial class ShaderGraphBuilder
 {
-    public ShaderShadowMap2D ShadowMap2D(string name)
+    public ShaderShadowMap2D ShadowMap2D(string name,RenderShadowFilter filter=RenderShadowFilter.Nearest)
     {
+        if(!Enum.IsDefined(filter))throw ShaderErrors.Fail("SHADER_SHADOW_FILTER","The shadow filter must be Nearest or Interpolated.");
         if(resources.Values.Any(r=>RenderShadowSampling.IsShadow(r.Kind)))throw ShaderErrors.Fail("SHADER_SHADOW_CAPACITY","This profile supports one explicit directional shadow producer.");
-        var resource=Resource(name,RenderShadowSampling.Kind,ShaderValueType.Float,ShaderSemantic.None);return new(this,resource.Binding);
+        var resource=Resource(name,filter==RenderShadowFilter.Interpolated?RenderShadowSampling.InterpolatedKind:RenderShadowSampling.Kind,ShaderValueType.Float,ShaderSemantic.None);return new(this,resource.Binding);
     }
     /// <summary>One owner with 1–4 independent depth maps, captured ViewDepth splits and an explicit boundary blend.</summary>
-    public ShaderShadowMap2D ShadowCascades2D(string name)
+    public ShaderShadowMap2D ShadowCascades2D(string name,RenderShadowFilter filter=RenderShadowFilter.Nearest)
     {
+        if(!Enum.IsDefined(filter))throw ShaderErrors.Fail("SHADER_SHADOW_FILTER","The shadow filter must be Nearest or Interpolated.");
         if(resources.Values.Any(r=>RenderShadowSampling.IsShadow(r.Kind)))throw ShaderErrors.Fail("SHADER_SHADOW_CAPACITY","This profile supports one explicit directional shadow producer.");
-        var resource=Resource(name,RenderShadowSampling.CascadeKind,ShaderValueType.Float,ShaderSemantic.None);return new(this,resource.Binding);
+        var resource=Resource(name,filter==RenderShadowFilter.Interpolated?RenderShadowSampling.InterpolatedCascadeKind:RenderShadowSampling.CascadeKind,ShaderValueType.Float,ShaderSemantic.None);return new(this,resource.Binding);
     }
     private ShaderResourceBinding Own(ShaderShadowMap2D? resource)
     {
         if(resource is null||!ReferenceEquals(resource.Owner,this)||!resources.TryGetValue(resource.Name,out var binding)||binding!=resource.Binding)throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER","The shadow resource belongs to a different graph or is missing.");
         return binding;
     }
-    /// <summary>Nearest or declared 3x3 PCF visibility. UV is half-open [0,1); device depth is [0,1]. Outside receivers/taps are lit.</summary>
+    /// <summary>Declared nearest or comparison-interpolated visibility, with radius 0/1. UV is half-open [0,1); device depth is [0,1]. Outside receivers/taps are lit.</summary>
     public ShaderExpr<ShaderFloat> ShadowVisibility(ShaderShadowMap2D resource,ShaderExpr<ShaderFloat3> worldPosition,ShaderSourceSpan? source=null)
     {
         var binding=Own(resource);return Append<ShaderFloat>(ShaderOperation.ShadowVisibility,ShaderSemantic.None,[Own(worldPosition).Id],[],binding.Name,source??new("<ShaderGraphBuilder.ShadowVisibility>",Symbol:binding.Name));
@@ -98,6 +108,7 @@ public static partial class MaterialShaderAuthoring
     }
     private static string ShadowHelpers(ShaderProgram program)
     {
+        if(RenderShadowSampling.RequiresInterpolated(program))return InterpolatedShadowHelpers(program);
         if(RenderShadowSampling.RequiresCascades(program))return CascadeShadowHelpers(program);
         var resource=ShadowResources(program).Single();string name=resource.Name;
         var text=new StringBuilder("struct _engineMaterialShadowBlock{float4 values[5];};\n[[vk::binding(7,2)]] ConstantBuffer<_engineMaterialShadowBlock> _engineMaterialShadowParameters;\n[[vk::binding(8,2)]] Texture2D<float> _engineMaterialShadowMap;\n");

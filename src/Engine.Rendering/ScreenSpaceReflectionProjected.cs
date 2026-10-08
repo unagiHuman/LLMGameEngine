@@ -12,6 +12,28 @@ public static class ScreenSpaceReflectionProjected
     public static ShaderScreenReflection Trace(ShaderGraphBuilder graph,ShaderSampled2D color,ShaderSampled2D depth,
         ShaderSampled2D normal,ShaderSampled2D roughness,ShaderExpr<ShaderFloat> maxDistance,
         ShaderExpr<ShaderFloat> thickness,ShaderExpr<ShaderFloat> maxRoughness,int steps=32,int refinementSteps=4)
+        =>TraceCore(graph,color,depth,()=>
+        {
+            var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);
+            return (RenderViewShader.Reconstruct(graph,RenderViewShader.TexelUv(graph,uv),graph.SampleDepth(depth,uv)),
+                graph.SampleNormal(normal,uv),graph.SampleRoughness(roughness,uv));
+        },maxDistance,thickness,maxRoughness,steps,refinementSteps);
+
+    /// <summary>Trace from an explicitly reconstructed receiver with authored shading normal and roughness
+    /// into a separate same-view donor Depth/LinearColor. The caller owns the receiver eligibility and exclusion.
+    /// No Pass, buffer, filtering or History is allocated; the old same-source overload retains its graph.
+    /// The normal must be finite and unit length, roughness finite [0,1], on this graph.</summary>
+    public static ShaderScreenReflection Trace(ShaderGraphBuilder graph,ShaderSampled2D donorColor,ShaderSampled2D donorDepth,
+        ShaderViewSurface receiver,ShaderExpr<ShaderFloat3> shadingNormal,ShaderExpr<ShaderFloat> roughness,
+        ShaderExpr<ShaderFloat> maxDistance,ShaderExpr<ShaderFloat> thickness,ShaderExpr<ShaderFloat> maxRoughness,
+        int steps=32,int refinementSteps=4)
+        =>TraceCore(graph,donorColor,donorDepth,()=> (receiver,shadingNormal,roughness),
+            maxDistance,thickness,maxRoughness,steps,refinementSteps);
+
+    private static ShaderScreenReflection TraceCore(ShaderGraphBuilder graph,ShaderSampled2D color,ShaderSampled2D depth,
+        Func<(ShaderViewSurface Center,ShaderExpr<ShaderFloat3> Normal,ShaderExpr<ShaderFloat> Roughness)> receiver,
+        ShaderExpr<ShaderFloat> maxDistance,ShaderExpr<ShaderFloat> thickness,ShaderExpr<ShaderFloat> maxRoughness,
+        int steps,int refinementSteps)
     {
         ArgumentNullException.ThrowIfNull(graph);
         if(steps is <8 or >64)throw new RenderContractException("SCREEN_SSR_STEPS");
@@ -52,9 +74,7 @@ public static class ScreenSpaceReflectionProjected
         var validSettings=graph.Divide(graph.Call<ShaderFloat>("projectedSsrSettings",null,
             ShaderValue.From(graph.Call<ShaderFloat3>("projectedSsrSettingsRecord",null,ShaderValue.From(maxDistance),ShaderValue.From(thickness),ShaderValue.From(maxRoughness)))),graph.Constant(1f));
         var maximum=graph.Multiply(maxDistance,validSettings);
-        var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);
-        var center=RenderViewShader.Reconstruct(graph,RenderViewShader.TexelUv(graph,uv),graph.SampleDepth(depth,uv));
-        var n=graph.SampleNormal(normal,uv);var rough=graph.SampleRoughness(roughness,uv);
+        var (center,n,rough)=receiver();
         var direction=graph.Call<ShaderFloat3>("screenReflectionDirection",null,ShaderValue.From(RenderViewShader.IncidentDirection(graph,center.WorldPosition)),ShaderValue.From(n));
         var origin=graph.Call<ShaderFloat3>("screenNormalOffset",null,ShaderValue.From(center.WorldPosition),ShaderValue.From(n),
             ShaderValue.From(graph.Min(graph.Scale(thickness,graph.Constant(.5f)),graph.Scale(maximum,graph.Constant(.01f)))));

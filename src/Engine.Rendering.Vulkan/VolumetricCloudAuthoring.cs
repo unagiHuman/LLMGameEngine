@@ -23,6 +23,10 @@ public sealed record VolumetricCloudOptions
 public delegate VolumetricCloudDensityBuilder VolumetricCloudDensityFactory(RenderShaderBuilder shader);
 public delegate VolumetricCloudSolarTransmissionBuilder VolumetricCloudSolarTransmissionFactory(RenderShaderBuilder shader);
 public delegate VolumetricCloudWorldShadowBuilder VolumetricCloudWorldShadowFactory(RenderShaderBuilder shader);
+/// <summary>Explicit local diffuse incident radiance, already accounting for the author's environment/occlusion approximation.
+/// Returns nonnegative finite numeric RGB (ShaderSemantic.None) in linear radiance units;
+/// separate from solar irradiance and its directional phase/self-shadow.</summary>
+public delegate VolumetricCloudAmbientRadianceBuilder VolumetricCloudAmbientRadianceFactory(RenderShaderBuilder shader);
 public sealed record VolumetricCloudPass(string Id, RenderShaderDefinition Definition);
 
 /// <summary>One Color Pass with inspectable Shader, owned values and typed update handles. No render-extent numerical buffer is allocated.</summary>
@@ -104,10 +108,11 @@ public static class VolumetricCloudAuthoring
     public static VolumetricCloudComposition Build(RenderAuthoringComposer composer, IRenderScreenOutputs source,
         string prefix, VolumetricCloudOptions options, VolumetricCloudDensityFactory? density = null,
         VolumetricCloudSolarTransmissionFactory? solarTransmission = null, VolumetricCloudWorldShadowFactory? worldShadow = null,
-        VolumetricCloudLightingLutComposition? lightingLut = null)
+        VolumetricCloudLightingLutComposition? lightingLut = null,
+        VolumetricCloudAmbientRadianceFactory? ambientRadiance = null)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return Build(composer, source, source.Color, prefix, options, density, solarTransmission, worldShadow, lightingLut);
+        return Build(composer, source, source.Color, prefix, options, density, solarTransmission, worldShadow, lightingLut, ambientRadiance);
     }
 
     /// <summary>
@@ -120,7 +125,8 @@ public static class VolumetricCloudAuthoring
     public static VolumetricCloudComposition Build(RenderAuthoringComposer composer, IRenderScreenOutputs source, RenderColor input,
         string prefix, VolumetricCloudOptions options, VolumetricCloudDensityFactory? density = null,
         VolumetricCloudSolarTransmissionFactory? solarTransmission = null, VolumetricCloudWorldShadowFactory? worldShadow = null,
-        VolumetricCloudLightingLutComposition? lightingLut = null)
+        VolumetricCloudLightingLutComposition? lightingLut = null,
+        VolumetricCloudAmbientRadianceFactory? ambientRadiance = null)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(options);
@@ -151,6 +157,7 @@ public static class VolumetricCloudAuthoring
         else samples = density(shader) ?? throw new RenderContractException("CLOUD_DENSITY_REQUIRED");
         var air = solarTransmission is null ? null : solarTransmission(shader) ?? throw new RenderContractException("CLOUD_SOLAR_TRANSMISSION_REQUIRED");
         var shadow = worldShadow is null ? null : worldShadow(shader) ?? throw new RenderContractException("CLOUD_SHADOW_REQUIRED");
+        var ambient = ambientRadiance is null ? null : ambientRadiance(shader) ?? throw new RenderContractException("CLOUD_AMBIENT_RADIANCE_REQUIRED");
         VolumetricCloudSelfTransmissionBuilder? selfTransmission = null;
         if (lightingLut is not null)
         {
@@ -163,7 +170,7 @@ public static class VolumetricCloudAuthoring
         var ray = VolumeFogShader.Ray(graph, uv, depth, start.Expression, maximum.Expression);
         var values = new ShaderVolumetricCloudParameters(minimum.Expression, maximumBounds.Expression, extinction.Expression, albedo.Expression,
             sun.Expression, solar.Expression, phase.Expression, coverage.Expression);
-        var result = VolumetricCloudShader.Integrate(graph, ray, values, samples, options.Steps, air, shadow, selfTransmission);
+        var result = VolumetricCloudShader.Integrate(graph, ray, values, samples, options.Steps, air, shadow, selfTransmission, ambient);
         var definition = shader.Build("volumetricCloudColor", VolumetricCloudShader.Composite(graph, color, result));
         var output = composer.Color(prefix + "-cloud", input, definition);
         return new(prefix, options, source, input, output, new("user-" + prefix + "-cloud", definition), start, maximum,

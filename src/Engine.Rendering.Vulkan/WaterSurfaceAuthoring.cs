@@ -93,6 +93,8 @@ public static partial class WaterSurfaceAuthoring
         WaterSurfaceOptions? options = null, RenderColor? reflection = null, RenderColor? backgroundColour = null)
     {
         ArgumentNullException.ThrowIfNull(appearance); appearance.Validate();
+        if(appearance.CompositeClearBackground&&backgroundColour is null)
+            throw new RenderContractException("WATER_CLEAR_BACKGROUND_REQUIRED");
         return BuildCore(composer, surface, background, id, options, reflection, backgroundColour, accumulatedFoam, signalLifetime, appearance);
     }
 
@@ -184,6 +186,7 @@ public static partial class WaterSurfaceAuthoring
         var reflected = reflectionSample is null ? input : h.Sample(reflectionSample, pixelUv, h.Constant(0f));
         var position = RenderViewShader.Reconstruct(h, pixelUv, h.SampleDepth(mainDepth, pixelUv));
         var unitNormal = h.Call<ShaderFloat3>("waterUnitNormal", null, ShaderValue.From(h.SampleNormal(mainNormal, pixelUv)));
+        var geometricColourNormal = unitNormal;
         if (appearance?.Normal is { } colourNormal) unitNormal = AppearanceNormal(c, colourNormal, position.WorldPosition,
             h.Select(active, unitNormal, h.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal)));
         var cos = h.Call<ShaderFloat>("waterFacing", null, ShaderValue.From(RenderViewShader.IncidentDirection(h, position.WorldPosition)), ShaderValue.From(unitNormal));
@@ -191,8 +194,21 @@ public static partial class WaterSurfaceAuthoring
             ShaderValue.From(scattering.Expression), ShaderValue.From(foamColour.Expression), ShaderValue.From(colourIor.Expression), ShaderValue.From(cos), ShaderValue.From(convention.Expression));
         if (appearance is not null) colour = AuthoredRefraction(c, appearance, surface, background, pixelUv, refractedUv,
             active, position, unitNormal, signal, transmitted, reflected, backgroundSample, options,
-            absorption.Expression, scattering.Expression, foamColour.Expression, colourIor.Expression, convention.Expression);
-        var compositeShader = c.Build("waterCompositeMain", h.Select(active, colour, input));
+            absorption.Expression, scattering.Expression, foamColour.Expression, colourIor.Expression, convention.Expression,
+            geometricColourNormal, appearance.DiagnosticView == WaterSurfaceDiagnosticView.None ? default : h.SampleDepth(mainDepth, pixelUv));
+        var composite=appearance is { DiagnosticView: not WaterSurfaceDiagnosticView.None }
+            ?colour:h.Select(active,colour,input);
+        if(appearance?.SurfaceCoverage is {} surfaceCoverage)
+        {
+            // Keep the callback's finite/range guard in every candidate, even when visibility or diagnostics hide it.
+            var surfaceCoverageValue=AppearanceCoverage(c,surfaceCoverage,position.WorldPosition,geometricColourNormal);
+            if(appearance.DiagnosticView==WaterSurfaceDiagnosticView.None)
+                composite=h.Select(active,h.Lerp(h.Sample(backgroundSample,pixelUv,h.Constant(0f)),colour,surfaceCoverageValue),composite);
+        }
+        if(appearance?.CompositeClearBackground==true)
+            composite=h.Select(h.Less(h.SampleDepth(mainDepth,pixelUv),h.Constant(1f)),composite,
+                h.Sample(backgroundSample,pixelUv,h.Constant(0f)));
+        var compositeShader = c.Build("waterCompositeMain",composite);
         var output = composer.Color(compositeId, surface.Color, compositeShader);
         return new(output, buffer, signalId, compositeId, signalShader, compositeShader,
             next => signalShader.WithParameter(ior, next.IndexOfRefraction).WithParameter(strength, next.RefractionStrength)

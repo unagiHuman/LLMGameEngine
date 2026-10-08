@@ -59,9 +59,12 @@ public static class TemporalSurfaceHistoryAuthoring
     /// including Half storage. A supplied numerical Motion is used with same-view exact current identity; null uses rigid Motion.
     /// The resulting packed Surface source stays Retained for StoreHistory, while Motion may be FrameTransient.
     /// Add geometry-vertex and world-foam History outside this helper to use the existing four-slot capacity.
+    /// The optional appearanceConfidence callback compares/weights the existing nearest HDR donor before
+    /// its ordinary 3x3 clamp. It adds no History/Pass/resource and never relaxes geometry acceptance.
     /// </summary>
     public static TemporalSurfaceHistoryComposition Build(RenderAuthoringComposer composer, RenderDeferredOutputs view,
-        RenderColor inputColor, string id, RenderStorageBuffer? deformationMotion = null, TemporalSurfaceHistoryOptions? options = null)
+        RenderColor inputColor, string id, RenderStorageBuffer? deformationMotion = null, TemporalSurfaceHistoryOptions? options = null,
+        TemporalSurfaceAppearanceFactory? appearanceConfidence = null)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(view); ArgumentNullException.ThrowIfNull(inputColor);
         options ??= new(); options.Validate();
@@ -122,8 +125,17 @@ public static class TemporalSurfaceHistoryAuthoring
         var normalThreshold = resolveBuilder.Uniform("normalCosThreshold", options.NormalCosThreshold);
         var surface = PackedTemporalSurfaceHistory.ReprojectMotion(rg, motion, identity, resolveGuide, resolveBuilder.NumericHistory("oldPackedSurface", surfaceHistory),
             depthTolerance.Expression, normalThreshold.Expression);
-        var temporal = TemporalAntiAliasing.ResolveSurface(rg, rg.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor),
-            resolveBuilder.Color("currentColor", inputColor, TextureFilter.Nearest), resolveBuilder.History("previousColor", colorHistory, TextureFilter.Nearest), surface, weight.Expression);
+        var currentColor = rg.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+        var currentSource = resolveBuilder.Color("currentColor", inputColor, TextureFilter.Nearest);
+        var previousColor = resolveBuilder.History("previousColor", colorHistory, TextureFilter.Nearest);
+        var effectiveWeight = weight.Expression;
+        if (appearanceConfidence is not null)
+        {
+            var previous = rg.Sample(previousColor, surface.HistoryUv, rg.Constant(0f));
+            var confidence = appearanceConfidence(resolveBuilder, new(currentColor, previous, uv, surface.HistoryUv, resolveGuide, surface.HistoryAccepted));
+            effectiveWeight = TemporalAppearanceAuthoring.ScaleHistoryWeight(resolveBuilder, effectiveWeight, confidence);
+        }
+        var temporal = TemporalAntiAliasing.ResolveSurface(rg, currentColor, currentSource, previousColor, surface, effectiveWeight);
         var resolveShader = resolveBuilder.Build("packedTemporalResolveMain", temporal.Color);
         var color = composer.Color(resolveId, inputColor, resolveShader);
         composer.Resources.StoreHistory(surfaceHistory, packed); composer.Resources.StoreHistory(colorHistory, color);

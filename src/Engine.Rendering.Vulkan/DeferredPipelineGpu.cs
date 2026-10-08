@@ -64,6 +64,7 @@ public sealed unsafe partial class ForwardRenderer
             +(_deferredGuides is null?0:GBufferLighting(_deferredGuides).LogicalBytes)
             +_deferredOutputs.Values.Sum(p=>GBufferLighting(p).LogicalBytes)
             +_deferredLayers.Values.Sum(layer=>GBuffer(layer.Geometry).LogicalBytes+GBufferLighting(layer.Lighting).LogicalBytes)
+            +_directionalShadows.Values.Sum(shadow=>Enumerable.Range(0,shadow.Maps.Length).Sum(index=>checked((long)ShadowMapSize(shadow.Definition,index)*ShadowMapSize(shadow.Definition,index)*DepthBytes+208)))
             +(_deferredLayers.Count>0?208:0)
             +(_usesSurfaceData&&UsesSurfaceImage&&!UsesDirectDeferredGuide?(long)s.RenderWidth*s.RenderHeight*16:0));
         if(dedicated>definition.MemoryBudget)throw new RenderContractException("DEFERRED_MEMORY_BUDGET");
@@ -157,7 +158,25 @@ public sealed unsafe partial class ForwardRenderer
         var outputAliases=_deferredOutputs.ToDictionary(p=>"gbuffer-lighting-"+p.Value.Id+"-hdr",p=>_deferredOutputDefinitions[p.Key].ResourceId,StringComparer.Ordinal);
         var layerAliases=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var layer in _deferredLayers.Values){layerAliases.Add("gbuffer-lighting-"+layer.Lighting.Id+"-hdr",layer.Definition.ColorResourceId);layerAliases.Add("gbuffer-"+layer.Geometry.Id+"-depth",layer.Definition.DepthResourceId);}
-        string Alias(string id)=>id==hdr?"extracted":id==guideHdr?DeferredGuideBuffer:outputAliases.TryGetValue(id,out var output)?output:layerAliases.TryGetValue(id,out var layerResource)?layerResource:UsesDeferredScreenGuides&&id==root+"-depth"?"depth":UsesDeferredScreenGuides&&id==root+"-objectId"?"objectId":UsesSurfaceImage&&id==DirectDeferredGuideResource?"surface-data":id;
+        var shadowAliases=new Dictionary<string,string>(StringComparer.Ordinal);
+        if(_pipelinePaths?.ColorPipeline is {} shadowPlan&&shadowPlan.UsesGenericShadows)
+        {
+            var shadowOwner=GBufferLighting(_deferredLighting!);
+            foreach(var shadow in GenericShadowDefinitions())
+            {
+                var binding=ColorSampleBinding.Shadow(shadow);
+                // Descriptor binding already borrows these exact maps. Preserve its strict Scene/Id/hash
+                // proof when naming the graph resource, including a Material-owned map shared by Lighting.
+                _=GenericShadowImages(binding);
+                var generic=GenericShadowResources(binding,shadowPlan);
+                for(int index=0;index<generic.Length;index++)
+                {
+                    string actual=GBufferShadowResource(shadowOwner,index);
+                    if(generic[index]!=actual)shadowAliases.Add(generic[index],actual);
+                }
+            }
+        }
+        string Alias(string id)=>id==hdr?"extracted":id==guideHdr?DeferredGuideBuffer:outputAliases.TryGetValue(id,out var output)?output:layerAliases.TryGetValue(id,out var layerResource)?layerResource:shadowAliases.TryGetValue(id,out var shadowResource)?shadowResource:UsesDeferredScreenGuides&&id==root+"-depth"?"depth":UsesDeferredScreenGuides&&id==root+"-objectId"?"objectId":UsesSurfaceImage&&id==DirectDeferredGuideResource?"surface-data":id;
         var resources=graphs.SelectMany(g=>g.Resources).Select(r=>r with{Id=Alias(r.Id)}).GroupBy(r=>r.Id,StringComparer.Ordinal).Select(g=>g.First()).ToArray();
         var passes=graphs.SelectMany(g=>g.Passes).Select(p=>p with{Accesses=p.Accesses.Select(a=>a with{ResourceId=Alias(a.ResourceId)}).ToArray()}).ToArray();
         // Reused retained results have no current writer edge to move their preparation
@@ -165,8 +184,15 @@ public sealed unsafe partial class ForwardRenderer
         if(HasPreSourceCompute)passes=passes.Where(p=>IsSourcePrepass(p.Id)).Concat(passes.Where(p=>!IsSourcePrepass(p.Id))).ToArray();
         string scope=_deferredGuides is null?"Deferred Geometry → authored Lighting → Post; two ordered submissions in batched-source mode (legacy source: three). Opt-in source-stage GPU profiling measures Geometry and Lighting (with separate Shadow when present); ordinary capture timestamps cover Post only.":"Deferred Geometry → authored Lighting → typed numeric Surface guides → Post; two ordered submissions in batched-source mode (legacy source: four). Opt-in source-stage GPU profiling measures Geometry, Lighting (with separate Shadow when present) and Guides; ordinary capture timestamps cover Post including guide image copy only.";
         if(_deferredOutputs.Count>0)scope="Deferred Geometry → authored Lighting / "+_deferredOutputs.Count+" declared HDR outputs"+(_deferredGuides is null?"":" / typed numeric Surface guides")+" → Post; two ordered submissions in batched-source mode (legacy: "+(3+(_deferredGuides is null?0:1)+_deferredOutputs.Count)+"). Each output owns Cube/Light/Shadow metadata, borrows declared main Shadow maps and shares the same completed G-buffer revision. Opt-in source-stage GPU profiling includes every output; ordinary capture timestamps cover Post only.";
-        if(FusedDeferredFrame)scope="Deferred Geometry → authored Lighting / declared HDR outputs / guides → Post in one owner Submit/Fence. Source frame Uniform is isolated from Post options; instance order is shared exactly. Source-stage and Post QueryPools are read only after the common Fence. Optional shared copy belongs to the same submission; explicit History initialization and diagnostics remain separate.";
-        return RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity) with{Scope=scope};
+        if(FusedDeferredFrame)scope="Deferred Geometry → authored Lighting / declared HDR outputs / guides → Post in one owner Submit/Fence. Explicit Material Shadows are produced before Surface raster and included in Geometry GPU time; an exact matching Lighting declaration borrows those maps without another draw/allocation. Source frame Uniform is isolated from Post options; instance order is shared exactly. Source-stage and Post QueryPools are read only after the common Fence. Optional shared copy belongs to the same submission; explicit History initialization and diagnostics remain separate.";
+        try{return RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity) with{Scope=scope};}
+        catch(RenderContractException error) when(error.Code=="GRAPH_BOUNDS")
+        {
+            error.Data["resourceCount"]=resources.Length;error.Data["passCount"]=passes.Length;
+            error.Data["resourceLimit"]=PipelineGraphCapacity==RenderGraphCapacity.Extended?96:64;
+            error.Data["passLimit"]=PipelineGraphCapacity==RenderGraphCapacity.Extended?48:32;
+            throw;
+        }
     }
     private void RecordDeferredGuideCopy()
     {

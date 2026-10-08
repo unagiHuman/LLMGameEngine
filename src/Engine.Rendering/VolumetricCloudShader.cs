@@ -53,16 +53,19 @@ public delegate ShaderExpr<ShaderFloat3> VolumetricCloudSolarTransmissionBuilder
 public delegate ShaderExpr<ShaderFloat> VolumetricCloudWorldShadowBuilder(ShaderExpr<ShaderFloat3> worldPosition);
 /// <summary>Explicit RGB cloud-to-sun self-transmission in [0,1], separate from atmospheric solar transmission.</summary>
 public delegate ShaderExpr<ShaderFloat3> VolumetricCloudSelfTransmissionBuilder(ShaderExpr<ShaderFloat3> worldPosition);
+/// <summary>Explicit numerical RGB (None semantic) diffuse ambient radiance at a world point, validated finite and nonnegative.
+/// The author supplies any Sky or occlusion approximation; no solar phase or self-shadow is applied.</summary>
+public delegate ShaderExpr<ShaderFloat3> VolumetricCloudAmbientRadianceBuilder(ShaderExpr<ShaderFloat3> worldPosition);
 
-/// <summary>Bounded single scattering: 8/16 view segments and 4 sun segments inside one box. No multiple scattering, temporal cache or cloud Shadow map is implied.</summary>
+/// <summary>Bounded single scattering: 8/16/32 view segments and 4 sun segments inside one box. No multiple scattering, temporal cache or cloud Shadow map is implied.</summary>
 public static class VolumetricCloudShader
 {
-    public const int MinimumSteps = 8, MaximumSteps = 16, SunSteps = 4;
+    public const int MinimumSteps = 8, MaximumSteps = 32, SunSteps = 4;
     private const string NaN = "asfloat(2143289344)";
     private static readonly ShaderSourceSpan Source = new("<VolumetricCloudShader>", Symbol: "VolumetricCloudShader");
 
     public static void ValidateSteps(int steps)
-    { if (steps is not (MinimumSteps or MaximumSteps)) throw new RenderContractException("CLOUD_STEPS"); }
+    { if (steps is not (8 or 16 or 32)) throw new RenderContractException("CLOUD_STEPS"); }
 
     /// <summary>Soft ellipsoid in the layer, modulated by bounded analytic sine detail. Density itself is [0,1]; coverage is applied by Integrate.</summary>
     public static ShaderExpr<ShaderFloat> AnalyticDensity(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat3> worldPosition,
@@ -138,17 +141,39 @@ public static class VolumetricCloudShader
         ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density,
         int steps = MinimumSteps, VolumetricCloudSolarTransmissionBuilder? solarTransmission = null,
         VolumetricCloudWorldShadowBuilder? worldShadow = null,
-        VolumetricCloudSelfTransmissionBuilder? selfTransmission = null)
+        VolumetricCloudSelfTransmissionBuilder? selfTransmission = null,
+        VolumetricCloudAmbientRadianceBuilder? ambientRadiance = null)
+        => IntegrateCore(graph, ray, parameters, density, steps, solarTransmission, worldShadow, selfTransmission, false, ambientRadiance);
+
+    /// <summary>Explicitly share identical unit-scalar guards and fold the numeric Sun validation into phase.
+    /// Compact declarations require an external cloud-only self-transmission callback. The same density, Sun,
+    /// atmospheric transmission, world visibility and finite/range guards remain eager; no Pass is removed.
+    /// False preserves the former declarations, node order and IR. This opt-in saves three Native declarations.</summary>
+    public static ShaderVolumetricCloudResult Integrate(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
+        ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density, bool compactDeclarations,
+        int steps = MinimumSteps, VolumetricCloudSolarTransmissionBuilder? solarTransmission = null,
+        VolumetricCloudWorldShadowBuilder? worldShadow = null,
+        VolumetricCloudSelfTransmissionBuilder? selfTransmission = null,
+        VolumetricCloudAmbientRadianceBuilder? ambientRadiance = null)
+        => IntegrateCore(graph, ray, parameters, density, steps, solarTransmission, worldShadow, selfTransmission, compactDeclarations, ambientRadiance);
+
+    private static ShaderVolumetricCloudResult IntegrateCore(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
+        ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density, int steps,
+        VolumetricCloudSolarTransmissionBuilder? solarTransmission, VolumetricCloudWorldShadowBuilder? worldShadow,
+        VolumetricCloudSelfTransmissionBuilder? selfTransmission, bool compactDeclarations,
+        VolumetricCloudAmbientRadianceBuilder? ambientRadiance)
     {
         ArgumentNullException.ThrowIfNull(graph); ArgumentNullException.ThrowIfNull(ray);
         ArgumentNullException.ThrowIfNull(parameters); ArgumentNullException.ThrowIfNull(density); ValidateSteps(steps);
-        RegisterTransport(graph);
-        var sun = graph.Call<ShaderFloat3>("cloudSunDirection", Source, ShaderValue.From(parameters.SunDirection));
+        if (compactDeclarations && selfTransmission is null) throw new RenderContractException("CLOUD_COMPACT_SELF_TRANSMISSION_REQUIRED");
+        RegisterTransport(graph, compactDeclarations);
+        var sun = compactDeclarations ? default : graph.Call<ShaderFloat3>("cloudSunDirection", Source, ShaderValue.From(parameters.SunDirection));
         var extinction = graph.Call<ShaderFloat3>("cloudExtinction", Source, ShaderValue.From(parameters.ExtinctionPerWorldUnit));
         var albedo = graph.Call<ShaderFloat3>("cloudUnitRgb", Source, ShaderValue.From(parameters.SingleScatteringAlbedo));
         var solar = VolumeFogShader.LinearRadiance(graph, parameters.SolarIrradiance);
         var coverage = graph.Call<ShaderFloat>("cloudUnitScalar", Source, ShaderValue.From(parameters.Coverage));
-        var phase = graph.Call<ShaderFloat>("cloudPhase", Source, ShaderValue.From(ray.Direction), ShaderValue.From(sun), ShaderValue.From(parameters.Anisotropy));
+        var phase = graph.Call<ShaderFloat>(compactDeclarations ? "cloudSharedGuardPhase" : "cloudPhase", Source,
+            ShaderValue.From(ray.Direction), ShaderValue.From(compactDeclarations ? parameters.SunDirection : sun), ShaderValue.From(parameters.Anisotropy));
         var clipped = selfTransmission is null
             ? ClipToLayer(graph, ray, parameters.LayerMinimum, parameters.LayerMaximum)
             : ClipToLayerCompact(graph, ray, parameters.LayerMinimum, parameters.LayerMaximum);
@@ -158,7 +183,7 @@ public static class VolumetricCloudShader
         for (int i = 0; i < steps; i++)
         {
             var position = Point(graph, clipped.Origin, clipped.Direction, graph.Scale(delta, graph.Constant(i + .5f, Source), Source));
-            var rho = Density(graph, density(position), coverage);
+            var rho = Density(graph, density(position), coverage, compactDeclarations);
             ShaderExpr<ShaderFloat3> self;
             if (selfTransmission is null)
             {
@@ -183,6 +208,13 @@ public static class VolumetricCloudShader
             var visibility = graph.Call<ShaderFloat>("cloudUnitScalar", Source, ShaderValue.From(worldShadow?.Invoke(position) ?? graph.Constant(1f, Source)));
             var illumination = graph.Scale(graph.Multiply(graph.Multiply(graph.Multiply(solar, albedo, Source), self, Source), air, Source),
                 graph.Multiply(phase, visibility, Source), Source);
+            if (ambientRadiance is not null)
+            {
+                // Explicit authored diffuse fill, independent of direct Sun phase, air transmission,
+                // self-transmission and world Shadow. Density/opacity and front-to-back T still apply.
+                var ambient = VolumeFogShader.LinearRadiance(graph, ambientRadiance(position));
+                illumination = graph.Add(illumination, graph.Multiply(albedo, ambient, Source), Source);
+            }
             var tau = graph.Scale(extinction, graph.Multiply(rho, delta, Source), Source);
             var opacity = graph.Call<ShaderFloat3>("cloudOpacity", Source, ShaderValue.From(tau));
             scattering = graph.Add(scattering, graph.Multiply(graph.Multiply(illumination, opacity, Source), transmission, Source), Source);
@@ -279,21 +311,22 @@ public static class VolumetricCloudShader
         return graph.Call<ShaderFloat4>("cloudComposite", Source, ShaderValue.From(color), ShaderValue.From(result.ScatteringRadiance), ShaderValue.From(result.Transmittance));
     }
 
-    private static ShaderExpr<ShaderFloat> Density(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> density, ShaderExpr<ShaderFloat> coverage)
-        => graph.Multiply(graph.Call<ShaderFloat>("cloudDensity", Source, ShaderValue.From(density)), coverage, Source);
+    private static ShaderExpr<ShaderFloat> Density(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat> density, ShaderExpr<ShaderFloat> coverage,
+        bool sharedGuard = false)
+        => graph.Multiply(graph.Call<ShaderFloat>(sharedGuard ? "cloudUnitScalar" : "cloudDensity", Source, ShaderValue.From(density)), coverage, Source);
     private static ShaderExpr<ShaderFloat3> Point(ShaderGraphBuilder graph, ShaderExpr<ShaderFloat3> origin, ShaderExpr<ShaderFloat3> direction, ShaderExpr<ShaderFloat> distance)
         => graph.Call<ShaderFloat3>("cloudPoint", Source, ShaderValue.From(origin), ShaderValue.From(direction), ShaderValue.From(distance));
-    private static void RegisterTransport(ShaderGraphBuilder graph)
+    private static void RegisterTransport(ShaderGraphBuilder graph, bool sharedGuards = false)
     {
-        Function(graph, "cloudDistance", ShaderValueType.Float, ShaderSemantic.None, [new("value", ShaderValueType.Float)], "(" + Finite("value") + "&&value>=0.0&&value<=1000000.0?value:" + NaN + ")");
+        if (!sharedGuards) Function(graph, "cloudDistance", ShaderValueType.Float, ShaderSemantic.None, [new("value", ShaderValueType.Float)], "(" + Finite("value") + "&&value>=0.0&&value<=1000000.0?value:" + NaN + ")");
         Function(graph, "cloudPoint", ShaderValueType.Float3, ShaderSemantic.WorldPosition,
             [new("origin", ShaderValueType.Float3, ShaderSemantic.WorldPosition), new("direction", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("distance", ShaderValueType.Float)],
             "(" + Finite("origin") + "&&" + Finite("direction") + "&&abs(dot(direction,direction)-1.0)<=0.0001"
             + "&&" + Finite("distance") + "&&distance>=0.0&&distance<=1000000.0&&" + Finite("origin+direction*distance")
             + "?origin+direction*distance:float3(" + NaN + "))");
-        Function(graph, "cloudSunDirection", ShaderValueType.Float3, ShaderSemantic.WorldDirection, [new("value", ShaderValueType.Float3)],
+        if (!sharedGuards) Function(graph, "cloudSunDirection", ShaderValueType.Float3, ShaderSemantic.WorldDirection, [new("value", ShaderValueType.Float3)],
             "(" + Finite("value") + "&&abs(dot(value,value)-1.0)<=0.0001?value:float3(" + NaN + "))");
-        Function(graph, "cloudDensity", ShaderValueType.Float, ShaderSemantic.None, [new("value", ShaderValueType.Float)],
+        if (!sharedGuards) Function(graph, "cloudDensity", ShaderValueType.Float, ShaderSemantic.None, [new("value", ShaderValueType.Float)],
             "(" + Finite("value") + "&&value>=0.0&&value<=1.0?value:" + NaN + ")");
         Function(graph, "cloudUnitScalar", ShaderValueType.Float, ShaderSemantic.None, [new("value", ShaderValueType.Float)],
             "(" + Finite("value") + "&&value>=0.0&&value<=1.0?value:" + NaN + ")");
@@ -301,8 +334,9 @@ public static class VolumetricCloudShader
             "(" + Finite("value") + "&&all(value>=0.0)&&all(value<=1.0)?value:float3(" + NaN + "))");
         Function(graph, "cloudExtinction", ShaderValueType.Float3, ShaderSemantic.None, [new("value", ShaderValueType.Float3)],
             "(" + Finite("value") + "&&all(value>=0.0)&&all(value<=1000.0)?value:float3(" + NaN + "))");
-        Function(graph, "cloudPhase", ShaderValueType.Float, ShaderSemantic.None,
-            [new("direction", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("sun", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("anisotropy", ShaderValueType.Float)],
+        Function(graph, sharedGuards ? "cloudSharedGuardPhase" : "cloudPhase", ShaderValueType.Float, ShaderSemantic.None,
+            [new("direction", ShaderValueType.Float3, ShaderSemantic.WorldDirection),
+                new("sun", ShaderValueType.Float3, sharedGuards ? ShaderSemantic.None : ShaderSemantic.WorldDirection), new("anisotropy", ShaderValueType.Float)],
             "(" + Finite("direction") + "&&abs(dot(direction,direction)-1.0)<=0.0001"
             + "&&" + Finite("sun") + "&&abs(dot(sun,sun)-1.0)<=0.0001&&" + Finite("dot(direction,sun)")
             + "&&" + Finite("anisotropy") + "&&abs(anisotropy)<=0.95"
@@ -323,7 +357,7 @@ public sealed record VolumetricCloudSample(Vector3 ScatteringRadiance, Vector3 T
     public Vector4 Composite(Vector4 linearColor) => new(new Vector3(linearColor.X, linearColor.Y, linearColor.Z) * Transmittance + ScatteringRadiance, linearColor.W);
 }
 
-/// <summary>Separate trusted CPU midpoint reference. Custom CPU density/transmittance callbacks are explicit and are not inferred from Native Shader expressions.</summary>
+/// <summary>Separate trusted CPU midpoint reference. Custom CPU density/transmittance/ambient callbacks are explicit and are not inferred from Native Shader expressions.</summary>
 public static class VolumetricCloudReference
 {
     public static float AnalyticDensity(VolumetricCloudParameters medium, Vector3 position)
@@ -336,7 +370,8 @@ public static class VolumetricCloudReference
     }
     public static VolumetricCloudSample Evaluate(VolumetricCloudParameters medium, Vector3 origin, Vector3 direction,
         float distance, int steps = VolumetricCloudShader.MinimumSteps, Func<Vector3, float>? density = null,
-        Func<Vector3, Vector3>? solarTransmission = null, Func<Vector3, float>? worldShadow = null)
+        Func<Vector3, Vector3>? solarTransmission = null, Func<Vector3, float>? worldShadow = null,
+        Func<Vector3, Vector3>? ambientRadiance = null)
     {
         ArgumentNullException.ThrowIfNull(medium); medium.Validate(); VolumetricCloudShader.ValidateSteps(steps);
         if (!VolumetricCloudParameters.Finite(origin) || !VolumetricCloudParameters.Finite(direction) || MathF.Abs(direction.LengthSquared() - 1f) > .0001f
@@ -362,6 +397,12 @@ public static class VolumetricCloudReference
             if (!VolumetricCloudParameters.Positive(air) || air.X > 1f || air.Y > 1f || air.Z > 1f || !float.IsFinite(visibility) || visibility is < 0f or > 1f)
                 throw new RenderContractException("CLOUD_REFERENCE_LIGHT");
             var illumination = medium.SolarIrradiance * medium.SingleScatteringAlbedo * Exp(-medium.ExtinctionPerWorldUnit * opticalLength) * air * (phase * visibility);
+            if (ambientRadiance is not null)
+            {
+                var ambient = ambientRadiance(position);
+                if (!VolumetricCloudParameters.Positive(ambient)) throw new RenderContractException("CLOUD_REFERENCE_SOURCE");
+                illumination += medium.SingleScatteringAlbedo * ambient;
+            }
             var tau = medium.ExtinctionPerWorldUnit * (rho * delta);
             scatter += transmittance * new Vector3(Opacity(tau.X), Opacity(tau.Y), Opacity(tau.Z)) * illumination;
             transmittance *= Exp(-tau);

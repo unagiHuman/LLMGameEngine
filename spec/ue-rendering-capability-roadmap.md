@@ -1,5 +1,25 @@
 # UE相当機能へ向かう能力ロードマップ
 
+2026-10-08の追加（10.67）: [影の比較結果補間・進捗](../plans/shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](shadow-interpolation-v1.md)。`RenderShadowFilter`／`WithFilter`でtexel中心のbilinear比較結果補間を公開し、Single／Cascade、Material／G-buffer／Color／Computeへ同じ所有・Capability検査で接続する。radius0は最大4、radius1は重複をまとめて最大16texel。Nearestの旧JSON1／2・IR・生成Source hashは維持し、補間使用時だけJSON3／4・IR22とする。Filter変更は候補Cookを要し、投影・Cascade値更新／Refitは保持する。
+
+Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179変更・1920×1080 producer→1440×810共有Present、4History世代1・通常画像転送0を確認。producer709／709・consumer23／23・NT9／9の回収、native peak857,786,768bytesは10.66と同じ。新helperの重み加算だけを0〜1へclampし、厳密なcaustics入力検査を維持。Catalog v64／21契約・raw32,737bytesで従来容量内。独立oracle／性能の確定結果は専用進捗へ。UE Shadow全体、Slope bias／contact shadow／一般Cascade・Temporal品質、Native／SDK／他Target・安定60の完成とは区別する。以下は各時点の履歴。
+
+2026-10-08の描画現在地は10.66。[沿岸Sceneの空気輸送・進捗](../plans/coastal-air-progress.md) / [公開C#・同View契約](coastal-air-v1.md)。既存公開APIの1 HDR Color Passで、最前面の同View DepthへRGB大気と明示低層mistを合成し、同Sun／Shadow／近似Sky ambientを使う。24Pass／4Historyと既存上限を維持。同じ実Shadow mapがGraphで重複する問題をexact Scene／ID／hashの照合で訂正した。focused GPU41 passed、最終180frame／Camera179変更・1920×1080 producer→1440×810共有Present・通常画像転送0、producer709／709・consumer23／23・NT9／9の回収を確認。
+
+追加Air Pass GPU中央値2.04288ms／p95 4.24929ms、同条件の短いA/Bで全GPU中央値13.266→17.038ms、native peakは33,177,984bytes（約31.64MiB）増。次は低解像度／LUT等による費用削減と時間品質。一般joint transport／反射光路／広域品質／全Console／安定60、新しい基盤機能全体やLLM制作評価の完成とは区別する。以下は各時点の履歴。
+
+2026-10-08の追加（10.65）: [海SceneのShadow精度改善](../plans/shadow-aliasing-progress.md)。R27の低高度Sunを既存2048 mapで扱い、実形状＋動的海envelopeへ公開C#でfitして縦texel精度を約4.06倍にする。実GPU比較と移動共有表示を確認し、容量は同じ。一般の連続PCF／斜面bias／安定Cascadeは残務で、UE Shadow全体の完成と区別する。
+
+2026-10-08、10.64: [可視太陽円盤](../plans/visible-sun-progress.md) / [公開契約](visible-sun-v1.md)を空・海の品質制作へ追加。表示角直径・limb・pixel filter・任意Flareを同Source Sky Passへ公開し、同View Depth／Cloud遮蔽・照明／水面反射を維持する。API93／代表GPU14・6秒の1080p描画と共有表示／回収を確認。一般lens flare／photometric exposure／全SkyやR27品質の完成とは区別する。以下は各時点の履歴。
+
+2026-10-08、10.63：R27の[水際・泡の時間品質とQ4光学](../plans/water-time-and-optics-progress.md) / [公開C#契約](water-time-and-optics-v1.md)。連続Film／coverageとappearance confidence、実Sceneの同View SSR／Snell方向fallback、同FFT・Sun・地形のbounded局所causticsを追加。一般Deferred Materialの同frame Shadowを実GPU・共有所有へ接続した。23Pass／4History、移動20秒の1080p共有表示と正常回収を確認。GPU中央値13.1788ms／短期51.8016FPSで安定60未達。UE Water全品質・physical caustics・連続水中・breaking／spray／参考映像品質は未完成。以下は各時点の履歴。
+
+2026-10-08、10.62：R27／参照品質Q3の泡の描画用伸長・分裂・細部を公開C#へ接続。[進捗](../plans/foam-detail-q3-progress.md) / [契約](foam-detail-v1.md)。現在flowの同Pass出力、Data／Mipのcellular patch／bubble、erosionと明示footprintを使い、clear背景合成で23Pass／4Historyとする。CPU48／GPU27と20秒の1080p共有表示を確認。物理的な砕波・透明spray、海上／水中の連続横断、参照動画品質・安定60は未完成。Q2の水際／泡の時間品質を整え、Q4の実Scene反射／屈折seed／causticsへ進む。以下は各時点の履歴。
+
+2026-10-08の描画現在地は10.61、R27の[色境界修正とQ2初回](../plans/coastal-runup-progress.md) / [公開C#契約](coastal-runup-v1.md)。signed三角地形、共通水位・厚さ・接触・flow、Geometry／泡／湿りを組み立て、明示光学fallbackを接続した。CPU91・代表GPU15と20秒の実1080p移動共有表示を確認。範囲を制限した描画用swash近似で、SWE・質量保存・実砕波・UE Water全体／参考動画品質は未完成。次は水際／薄膜品質→細泡・砕波のQ3。以下は各時点の履歴。
+
+2026-10-08の描画現在地は10.60。R27水面の参照品質Q0・Q1に、波RMS制作／係数診断、Fragment footprint、CPU-only Source inspectionと実Sceneの主波／素材／雲を追加。[結果・品質残務](../plans/ocean-reference-quality-foundation-progress.md) / [公開契約](ocean-reference-quality-foundation-v1.md)。3視点の1080p共有表示と移動Historyは確認したが、参考動画品質・安定60は未達。次は色境界の診断→遡上・水膜・引き波。全て公開C#／Shader／Pass／Resource／Historyから構成する。
+
 2026-10-08、R27の機能部品と参照品質の差を[海の参照品質ロードマップ](../plans/ocean-reference-quality-roadmap.md)で再評価した。実装現在地は10.59のまま。主波の実振幅・波頭、浅水変形／遡上、泡の細部、同Sceneの反射／集光、素材・Sky、連続水面横断／水中、appearance Temporalを品質の追加工程へ置く。初回FFT／湿り／RGB輸送の確認を、UE Water全体や参考動画の見た目の完成へ拡張しない。Q0・Q1を次に進め、遡上／引き波はQ2として維持する。公開Shader／Pass／Resource／History、明示品質予算・所有保存・診断と動画での受入を全工程の基礎に置く。
 
 2026-10-08の現在地は10.59、R27の[Material field・沿岸の湿り保持と性能](../plans/material-fields-and-coast-progress.md)。[公開C#契約](material-fields-and-coast-v1.md)から一般Compute fieldをMaterial Surfaceへ渡し、同frameのDeferred前依存、泡と湿りの共有History、砂の色／粗さを構成する。公開宣言・Cook・保存・旧版保持・Inspectを維持した限定Windows初回。focused19／CPU Catalog92、1080p Profile180／true NoProfile600、4History・通常転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、短期66.764FPSだがreply p95 20.026msで安定60未達。十分な遡上／引き波・UE Water／参照映像品質・大容量owned／Console統合は残る。性能は雲・反射、Temporal／出力帯域、host／Present待ちの順。旧10.58のGPU stage重複計上を訂正し、以下の原数値・次工程は時点の履歴として維持する。
@@ -249,7 +269,7 @@ Shader表現は「一画素/一頂点/一tensor要素の計算」を、RenderGra
 |R24|[Nanite相当のvirtual geometry](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine)|未|D2/D3/D4/D5/D9|cluster/streaming/LOD、極小triangle/遮蔽、材質/変形/影との対応、品質・disk/VRAM/timeを比較|
 |R25|[Landscape](https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-outdoor-terrain-in-unreal-engine)、地形layer/LOD/displacement/spline|未|D1/D4/D5/D9/D10|作成/paint/import、境界・LOD・collision連携、広域streaming、保存/再編集を通す|
 |R26|foliage/grass、procedural配置、風/変形、密度/LOD|未|D1/D4/D5/D9/D10|大量植生の配置/再生成、seed/出所、遮蔽・影・時間安定性、品質profile別の実測|
-|R27|[Water](https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine)：川/湖/海、波、反射/屈折|限定追加（10.55）: [公開C#の海制作契約](ocean-rendering-priority-v1.md) / [進捗](../plans/ocean-rendering-priority-progress.md)。choppy／Jacobian泡、2帯域・固定格子LOD、同Source Sky／Sun／反射ray CloudはGPU確認済み。限定前変形Motion／Temporal、owned海底深度・勾配付き減衰／岸泡、平均平面水中RGB輸送、有限event ripple／短いwakeは実装と代表GPU確認済み。固定Motion＋Temporal構成の1080p共有Present／短時間費用と回収も確認。既存world泡・N256 FFT・屈折・半精度・旧1080p Console／Reloadと容量上限を維持|D1/D3/D4/D5/D6/D8/D10|全海構成のConsole統合／1080p動画・動く海／長期60、一般clipmap／実breaking／physical caustics／透明sprayは未認証。一般品質・川/湖制作は後続。流れとGame側浮力入力は描画と別契約|
+|R27|[Water](https://dev.epicgames.com/documentation/en-us/unreal-engine/water-system-in-unreal-engine)：川/湖/海、波、反射/屈折|限定追加（10.63）: [公開C#・Q4光学契約](water-time-and-optics-v1.md) / [進捗](../plans/water-time-and-optics-progress.md)。既存FFT／choppy／world泡／屈折／水中RGB輸送を維持。連続Film、appearance confidence、同View SSRと環境fallback、同Normal Snell光路、局所FFT Hessian causticsとMaterial Shadowを接続。実1080p移動20秒・23Pass／4History・通常転送0・正常回収を確認|D1/D3/D4/D5/D6/D8/D10|水際の固定格子・泡粒子対応、physical caustics／光束保存、連続水中exit／TIR、実breaking／spray／広域clipmap、川／湖制作、高品質Sceneの全Console／大容量owned・参照品質・安定60は未完成。流れとGame側浮力は描画と別契約|
 |R28|skeletal skin/morph/deformer、animation描画LOD|CPU skin/blend参照のみの限定範囲|D1/D4/D5/D9|bind/pose/morphの独立対照、GPU結果、shadow/Motion整合、履歴・LOD・大量characterを確認|
 |R29|[Groom/hair](https://dev.epicgames.com/documentation/en-us/unreal-engine/hair-rendering-and-simulation-in-unreal-engine)、cloth/soft-bodyの見た目|未|D1/D2/D3/D4/D5、関連Physics|strand/cards/LOD、影/透明・動きの見た目、データ作成→binding→実行とTarget差を評価|
 |R30|[Niagara相当VFX](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-niagara-effects-for-unreal-engine)：CPU/GPU粒子、ribbon/mesh/fluid|未|D1/D2/D3/D4/D5/D10|作成/parameter/event/preview、実computeと描画、衝突/並べ替え/大量粒子、runtime変更の出所を追う|
@@ -292,6 +312,8 @@ FSRCNNを追加したことをTSR、時間方向upscaler、汎用ONNX、Neural�
 GUIのnode editorを作ること自体をA03/A04の完成条件としない。型付きC#表現をShader計算の主な記述の入口とし、構造とsource mapを表示できる構成を先に検討する。最終的にはGUIでしかできない素材・Scene操作を残さず、必要な可視確認もCLIのcaptureへ結びつける。
 
 ## エンジン全体の隣接能力
+
+LLMがC#・Scene・素材を生成する場合の着手優先順は、2026-10-08の[LLMゲーム生成ロードマップ](../plans/llm-game-generation-roadmap.md)へ接続する。E01／E02／E17／E18の共通制作・SDK、A15／A18の探索・診断・制作評価、E09／E10／E11の最小ゲーム基盤を先行候補にし、E05／E06のAnimation／NavigationやVFX・広域World・通信・他Targetは作品に応じて追加する。下表の長期Backlogは保持する。既存ECS・物理・描画・Reloadと別checkoutの追加成果を未実装として再開せず、実装済みと共通製品への統合済みを区別する。
 
 「UE全機能」の上位目標は描画だけで閉じない。下表も長期Backlogに保持する。C# ECS/固定Tickを採用する場合も、UEの[Gameplay Framework](https://dev.epicgames.com/documentation/en-us/unreal-engine/gameplay-framework-in-unreal-engine)と[MassEntity](https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-mass-entity-in-unreal-engine)を一つの仕組みとして扱わず、利用者が解決する課題に翻訳する。
 

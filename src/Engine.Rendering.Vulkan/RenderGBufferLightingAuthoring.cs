@@ -25,7 +25,7 @@ public sealed class RenderGBufferLightingBuilder
     public ShaderSampledCube Cube(string name, TextureCubeAsset asset)
     { ArgumentNullException.ThrowIfNull(asset); var resource = Graph.TextureCube(name); cubes.Add(name, asset); return resource; }
     public ShaderShadowMap2D Shadow(string name, RenderDirectionalShadow shadow)
-    { ArgumentNullException.ThrowIfNull(shadow); var resource = shadow.IsCascaded?Graph.ShadowCascades2D(name):Graph.ShadowMap2D(name); shadows.Add(name, shadow); return resource; }
+    { ArgumentNullException.ThrowIfNull(shadow); var resource = shadow.IsCascaded?Graph.ShadowCascades2D(name,shadow.Filter):Graph.ShadowMap2D(name,shadow.Filter); shadows.Add(name, shadow); return resource; }
     public RenderShaderParameter<ShaderFloat> Uniform(string name, float value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => Parameter(name, [value], () => Graph.Uniform<ShaderFloat>(name, source: new(file, line)));
     public RenderShaderParameter<ShaderFloat2> Uniform(string name, Vector2 value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)

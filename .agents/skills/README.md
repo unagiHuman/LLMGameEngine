@@ -1,0 +1,23 @@
+# エンジンスキル置き場
+
+このプロジェクト固有のエンジン操作スキルは、repository rootの `.agents/skills/` を正本とする。個人用の共通スキルとは分け、Sourceと一緒に管理する。
+
+```text
+.agents/skills/
+  README.md
+  <skill-name>/
+    SKILL.md
+    agents/openai.yaml
+```
+
+各フォルダ名は `SKILL.md` の `name` と同じ小文字・数字・ハイフンにする。手順はSKILL.md、表示名と起動promptは任意のagents/openai.yamlへ置く。補助script／参照資料は必要になった場合だけ追加し、runログ・cache・Build成果物はここへ置かない。追加時はこの索引とrootのAGENTS.mdから参照する。
+
+|スキル|使う場面|
+|---|---|
+|[llmgameengine-physics-logging](llmgameengine-physics-logging/SKILL.md)|物理ControllerのConsole／Lab／SDK9で、試遊・通常テスト・詳細調査のログ量を選ぶ|
+
+呼出し例：`$llmgameengine-physics-logging 普段のテスト用にLabを起動してください`。
+
+branch／worktreeごとに実装の対応範囲が異なる。スキルの配置先とエンジン実行先を区別し、対応するcheckoutを確認してから実行する。スキルの存在だけで全手順の実行を依頼されたとは扱わない。
+
+Codexのrepositoryスキル配置規約は[公式ドキュメント](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)に従う。スキル一覧へ反映されない場合はCodexを再起動する。

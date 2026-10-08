@@ -174,8 +174,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         foreach(var s in _geometryStreams.Values)
         {
-            var graph=frame.Geometry.Graph;string raster="gbuffer-"+frame.GeometryTarget.Handle.Id+"-raster";
-            var barrier=graph.Barriers.Single(b=>b.BeforePass==raster&&b.ResourceId==GeometrySafeResource(s.Index));
+            var graph=frame.Geometry.Graph;
+            // A Surface Material may consume a freshly generated caster's Shadow map.
+            // Its depth producer is then the first vertex reader, before Surface raster.
+            var barrier=graph.Barriers.First(b=>b.ResourceId==GeometrySafeResource(s.Index)&&b.NextAccess=="vertex-input-read");
             ApplyPipelineBarrier(barrier,_shadows[128]);
         }
     }

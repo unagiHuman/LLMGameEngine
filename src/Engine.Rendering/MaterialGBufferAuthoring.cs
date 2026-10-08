@@ -6,7 +6,7 @@ namespace Engine.Rendering;
 public static partial class MaterialShaderAuthoring
 {
     public const string GBufferFragmentEntry = "fragmentGBufferMain";
-    /// <summary>The first producer evaluates Surface attributes only. Light-dependent Surface recipes require an explicit later lighting stage.</summary>
+    /// <summary>Evaluates Surface attributes, including explicitly declared same-frame Shadow samples. LightingRadiance, Scene lights and environment Cubes still require a later lighting stage.</summary>
     public static void ValidateGBuffer(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout)
     {
         ArgumentNullException.ThrowIfNull(fragment); ArgumentNullException.ThrowIfNull(vertex); ArgumentNullException.ThrowIfNull(layout);
@@ -15,11 +15,11 @@ public static partial class MaterialShaderAuthoring
             "Move the authored lighting recipe to an explicit lighting pass; the Surface producer cannot discard LightingRadiance.",
             fragment.NodeData[radiance],"Surface attributes without LightingRadiance","LightingRadiance",
             "Keep BaseColor/Metallic/Roughness/Emission/Normal in the producer and evaluate lighting in its consumer.");
-        if (fragment.Resources.FirstOrDefault(r => r.Kind is "sceneLights" or "textureCube" || RenderShadowSampling.IsShadow(r.Kind)) is {} resource)
+        if (fragment.Resources.FirstOrDefault(r => r.Kind is "sceneLights" or "textureCube") is {} resource)
             throw ShaderErrors.Fail("GBUFFER_RESOURCE_STAGE_UNSUPPORTED",
                 "The Surface raster producer cannot read this lighting resource: "+resource.Name,
-                fragment.NodeData.ToArray().FirstOrDefault(n=>n.Name==resource.Name),"Texture2D / numeric Uniform in Surface Fragment",resource.Name+" / "+resource.Kind,
-                "Bind Light/Cube/Shadow in an explicit later lighting pass; no implicit replacement is performed.");
+                fragment.NodeData.ToArray().FirstOrDefault(n=>n.Name==resource.Name),"Texture2D / numeric Uniform / explicit Shadow in Surface Fragment",resource.Name+" / "+resource.Kind,
+                "Bind Scene lights and environment Cubes in an explicit later lighting pass; no implicit replacement is performed.");
         if (vertex.IrSha256 != Vertex().IrSha256) throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED");
         Validate(fragment, vertex);
         if (fragment.EntryPoint == GBufferFragmentEntry || fragment.NativeFunctions.Any(f => f.Name == GBufferFragmentEntry)) throw new RenderContractException("GBUFFER_RESERVED_SYMBOL");

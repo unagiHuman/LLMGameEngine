@@ -8,7 +8,7 @@ public static partial class MaterialShaderAuthoring
     internal static void ValidateShadowKind(ShaderProgram program,IReadOnlyDictionary<string,RenderDirectionalShadow> shadows,string code)
     {
         foreach(var resource in ShadowResources(program))
-            if(!shadows.TryGetValue(resource.Name,out var shadow)||shadow.IsCascaded!=(resource.Kind==RenderShadowSampling.CascadeKind))throw new RenderContractException(code);
+            if(!shadows.TryGetValue(resource.Name,out var shadow)||resource.Kind!=RenderShadowSampling.KindFor(shadow))throw new RenderContractException(code);
     }
     internal static byte[] CascadeShadowData(RenderDirectionalShadow shadow,int lightOrdinal)
     {

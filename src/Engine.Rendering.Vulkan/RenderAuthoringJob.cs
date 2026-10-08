@@ -60,20 +60,26 @@ public sealed class RenderAuthoringComposer
         var result=Graph.Deferred(id,sceneId,viewId,definition);deferred=definition;return result;
     }
     /// <summary>Declare an owned depth producer. Bind its typed handle in Material, Color or numerical Compute.</summary>
-    public RenderDirectionalShadow DirectionalShadow(string id,string sceneId,RenderLight light,Matrix4x4 viewProjection,int size,float depthBias=.001f,int pcfRadius=1)
+    public RenderDirectionalShadow DirectionalShadow(string id,string sceneId,RenderLight light,Matrix4x4 viewProjection,int size,float depthBias=.001f,int pcfRadius=1,RenderShadowFilter filter=RenderShadowFilter.Nearest)
     {
-        Subject="shadow:"+id;
-        var shadow=new RenderDirectionalShadow(id,sceneId,light,viewProjection,size,depthBias,pcfRadius);
-        if(shadows.ContainsKey(id))throw new RenderContractException("RENDER_SHADOW_ID");
+        var shadow=new RenderDirectionalShadow(id,sceneId,light,viewProjection,size,depthBias,pcfRadius,filter);
+        return DirectionalShadow(shadow);
+    }
+    /// <summary>Register the author's immutable directional shadow declaration, shared by Scene material
+    /// bindings and same-view lighting. Binding an equal but different instance is still refused.</summary>
+    public RenderDirectionalShadow DirectionalShadow(RenderDirectionalShadow shadow)
+    {
+        ArgumentNullException.ThrowIfNull(shadow);Subject="shadow:"+shadow.Id;
+        if(shadows.ContainsKey(shadow.Id))throw new RenderContractException("RENDER_SHADOW_ID");
         if(shadows.Count>=1)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
-        shadows.Add(id,shadow);return shadow;
+        shadows.Add(shadow.Id,shadow);return shadow;
     }
     /// <summary>Declare one owned directional producer with independent depth maps and an explicit selection View. Refit and apply a candidate when changing that View.</summary>
     public RenderDirectionalShadow DirectionalCascades(string id,string sceneId,RenderLight light,ForwardCamera selectionView,
-        IReadOnlyList<RenderShadowCascade> cascades,float blendFraction=.1f)
+        IReadOnlyList<RenderShadowCascade> cascades,float blendFraction=.1f,RenderShadowFilter filter=RenderShadowFilter.Nearest)
     {
         Subject="shadow:"+id;
-        var shadow=new RenderDirectionalShadow(id,sceneId,light,selectionView,cascades,blendFraction);
+        var shadow=new RenderDirectionalShadow(id,sceneId,light,selectionView,cascades,blendFraction,filter);
         if(shadows.ContainsKey(id))throw new RenderContractException("RENDER_SHADOW_ID");
         if(shadows.Count>=RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         shadows.Add(id,shadow);return shadow;

@@ -32,6 +32,25 @@ ProducerはRetained／WhenInputsChange。通常Camera移動、太陽energy、pha
 
 格子補間は新しい近似であり、直接積分との画質・費用が常に同じとはしない。風で密度を毎Frame変更すれば毎Frame生成する。地表へ落ちる雲影、3D weather Texture、multiple scattering、Temporalや大気とのjoint transportは別の残務。
 
+### 外部自己透過率とNative宣言の共有
+
+複数の効果を同じShaderへ組み立てる場合、明示opt-inの追加overloadで3つのNative宣言を減らせる。
+
+```csharp
+var table = lighting.Bind(shader, "cloudLighting");
+var cloud = VolumetricCloudShader.Integrate(shader.Graph, ray, parameters,
+    density(shader), compactDeclarations: true, steps: 8,
+    selfTransmission: point => VolumetricCloudLightingLutShader.Transmittance(
+        shader.Graph, table, point, parameters.LayerMinimum,
+        parameters.LayerMaximum, lighting.Settings));
+```
+
+`Bind`はconsumerのShaderにつき一度宣言し、rayのsample callbackでは同じhandleを再利用する。sampleごとに`lighting.Transmittance(shader, ...)`を呼ぶと同名resourceを再宣言するため、`SHADER_SYMBOL_DUPLICATE`で拒否される。
+
+`compactDeclarations: true`は外部の雲自身のRGB透過率callbackを必須とし、無い場合は`CLOUD_COMPACT_SELF_TRANSMISSION_REQUIRED`で拒否する。未使用distance宣言を除き、densityとcoverage／visibilityの同一unit-scalar guardを共有し、Sunのfinite／unit検査を同じphase式へまとめる。密度、Box、Sun、外部大気透過、world Shadowと自己透過率の意味・数値積分・finite／範囲検査を維持する。LUT読取や作者Passを削除せず、32 Native／4096ノードなどの既存上限を増やさない。通常の入口と明示falseは旧署名・宣言・IRを維持する。
+
+Tidal Coveの反射だけがこのopt-inを使い、同じ細波法線、Sky／Sun／Cloud fallbackと5関数のScene SSRを1 Passに組み立てる。小さいCPU比較は`cloud-compact-api`、32×24のfalse／true GPU S/T比較・zero-ray不正入力・回収は`cloud-compact-gpu --output NEWDIR --engine-root . --shaders DIR`から実行できる。比較の実結果は進捗資料へ記録し、宣言削減だけを品質・性能改善済みの証拠としない。
+
 ## 完全大気世代の背景GPU準備
 
 初回は既存`AtmosphereRuntimeAuthoring.TryApply`で完全な構成を受理する。その後の同extent／固定GPU製品を持つ更新では以下を使う。

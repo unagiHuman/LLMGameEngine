@@ -66,7 +66,7 @@ public sealed class PostShaderPackage
             if(entries.GetArrayLength()!=1)throw new RenderContractException("POST_ENTRY");var entry=entries[0];
             if(entry.GetProperty("name").GetString()!="authoredMain"||entry.GetProperty("stage").GetString()!="compute"||!entry.GetProperty("threadGroupSize").EnumerateArray().Select(v=>v.GetInt32()).SequenceEqual(new[]{8,8,1}))throw new RenderContractException("POST_ENTRY");
             int resourceCount=resources?.Length??0;
-            bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int shadowExtra=resources?.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)==true?3:0;bool cube=resources?.Any(r=>r.Kind=="textureCube")==true;
+            bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int shadowExtra=resources?.Any(r=>RenderShadowSampling.IsCascaded(r.Kind))==true?3:0;bool cube=resources?.Any(r=>r.Kind=="textureCube")==true;
             var parameters=root.GetProperty("parameters");if(parameters.GetArrayLength()!=(color?6:3)+resourceCount+(motion?1:0)+shadowExtra+(cube?1:0)||parameters.EnumerateArray().Select(p=>p.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count()!=parameters.GetArrayLength())throw new RenderContractException("POST_DESCRIPTOR");
             for(int i=0;i<resourceCount;i++)
             {

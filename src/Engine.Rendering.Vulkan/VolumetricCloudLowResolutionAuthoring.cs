@@ -40,11 +40,12 @@ public static class VolumetricCloudLowResolutionAuthoring
         VolumeTransportResolutionOptions resolutionOptions, VolumetricCloudDensityFactory? density = null,
         VolumetricCloudSolarTransmissionFactory? solarTransmission = null,
         VolumetricCloudWorldShadowFactory? worldShadow = null,
-        VolumetricCloudLightingLutComposition? lightingLut = null, CloudTemporalOptions? temporal = null)
+        VolumetricCloudLightingLutComposition? lightingLut = null, CloudTemporalOptions? temporal = null,
+        VolumetricCloudAmbientRadianceFactory? ambientRadiance = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         return Build(composer, source, source.Color, prefix, options, resolutionOptions,
-            density, solarTransmission, worldShadow, lightingLut, temporal);
+            density, solarTransmission, worldShadow, lightingLut, temporal, ambientRadiance);
     }
 
     /// <summary>
@@ -59,7 +60,8 @@ public static class VolumetricCloudLowResolutionAuthoring
         VolumeTransportResolutionOptions resolutionOptions, VolumetricCloudDensityFactory? density = null,
         VolumetricCloudSolarTransmissionFactory? solarTransmission = null,
         VolumetricCloudWorldShadowFactory? worldShadow = null,
-        VolumetricCloudLightingLutComposition? lightingLut = null, CloudTemporalOptions? temporal = null)
+        VolumetricCloudLightingLutComposition? lightingLut = null, CloudTemporalOptions? temporal = null,
+        VolumetricCloudAmbientRadianceFactory? ambientRadiance = null)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(input); ArgumentNullException.ThrowIfNull(options);
@@ -101,6 +103,8 @@ public static class VolumetricCloudLowResolutionAuthoring
                 : solarTransmission(shader) ?? throw new RenderContractException("CLOUD_SOLAR_TRANSMISSION_REQUIRED");
             var shadow = worldShadow is null ? null
                 : worldShadow(shader) ?? throw new RenderContractException("CLOUD_SHADOW_REQUIRED");
+            var ambient = ambientRadiance is null ? null
+                : ambientRadiance(shader) ?? throw new RenderContractException("CLOUD_AMBIENT_RADIANCE_REQUIRED");
             VolumetricCloudSelfTransmissionBuilder? selfTransmission = null;
             if (lightingLut is not null)
             {
@@ -116,7 +120,7 @@ public static class VolumetricCloudLowResolutionAuthoring
             var ray = VolumeFogShader.Ray(graph, uv, depth, start.Expression, maximum.Expression);
             var values = new ShaderVolumetricCloudParameters(minimum.Expression, maximumBounds.Expression,
                 extinction.Expression, albedo.Expression, sun.Expression, solar.Expression, phase.Expression, coverage.Expression);
-            var result = VolumetricCloudShader.Integrate(graph, ray, values, samples, options.Steps, air, shadow, selfTransmission);
+            var result = VolumetricCloudShader.Integrate(graph, ray, values, samples, options.Steps, air, shadow, selfTransmission, ambient);
             return new ShaderVolumeTransportEvaluation(new(result.ScatteringRadiance, result.Transmittance), depth);
         });
         var history = temporal is null ? null : CloudTemporalAuthoring.Build(composer, source, transport, prefix, options, temporal);

@@ -52,6 +52,7 @@ public sealed unsafe partial class ForwardRenderer
         public ForwardFrameInput? Frame;
         public byte[] FrameUniform=[];
         public CompiledRenderGraph? Graph;
+        public string GraphShadowHash="";
     }
     private readonly Dictionary<string,GBufferTarget> _gBuffers=new(StringComparer.Ordinal);
     private readonly bool _legacyDeferredDraws=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_DEFERRED_DRAWS")=="1";
@@ -98,7 +99,7 @@ public sealed unsafe partial class ForwardRenderer
             target.Pipelines.Add("",Pipeline(defaultPackage.Asset("vertex"),defaultPackage.Asset("gbuffer"),target.Pass,_pipelineLayout,false,false,surfaceAttachmentCount:(uint)(colorCount+1)));
             foreach(var pair in named)
             {
-                var layout=MaterialShaderAuthoring.IsBound(pair.Value.Fragment)?_programPipelineLayout:_pipelineLayout;
+                var layout=_materialProgramPipelines[pair.Key].Layout;
                 target.Pipelines.Add(pair.Key,Pipeline(pair.Value.Asset("vertex"),pair.Value.Asset("gbuffer"),target.Pass,layout,false,false,surfaceAttachmentCount:(uint)(colorCount+1)));
             }
             _gBuffers.Add(id,target);return target.Handle;
@@ -149,7 +150,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!ReferenceEquals(producer.Owner,this)||!_gBuffers.TryGetValue(producer.Id,out var target)||!ReferenceEquals(target.Handle,producer))throw new RenderContractException("GBUFFER_OWNER");
         return target;
     }
-    /// <summary>Rasterizes Surface fields without Forward lighting, Shadow, UI, or image readback.</summary>
+    /// <summary>Rasterizes Surface fields and their explicitly declared same-frame Shadow inputs, without Forward lighting, UI or image readback.</summary>
     public GBufferDrawObservation DrawGBuffer(RenderGBufferProducer producer,RenderSceneFrame scene,string sceneId)
     {
         Own();var target=GBuffer(producer);ArgumentNullException.ThrowIfNull(scene);
@@ -191,12 +192,14 @@ public sealed unsafe partial class ForwardRenderer
         var visible=new bool[instances.Count];
         for(int i=0;i<instances.Count;i++)visible[i]=_legacyDeferredDraws||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id)||PreparedRenderWorld.IsVisible(input.Scene,instances[i],1e-5f);
         ProfileMark("deferred-geometry-culling");ProfileMark("deferred-geometry-prepare");
-        return new(input,instances,graph,_uniformBytes.ToArray(),visible);
+        var uniform=_uniformBytes.ToArray();PrepareGBufferMaterialShadows(target,input,uniform);
+        return new(input,instances,graph,uniform,visible);
     }
     private int RecordGBufferDraw(GBufferTarget target,PreparedGBufferDraw prepared)
     {
         var producer=target.Handle;var input=prepared.Input;var instances=prepared.Instances;
         ResetDeferredStageQueries(target.TimingQueries,2);WriteDeferredStageTimestamp(target.TimingQueries,0,false);
+        RecordGBufferMaterialShadows(target,prepared);
         foreach(var image in target.Colors.Append(target.Ids!).Append(target.Depth!))
             Transition(image,ImageLayout.Undefined,image==target.Depth?ImageLayout.DepthStencilAttachmentOptimal:ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TopOfPipeBit,image==target.Depth?PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit:PipelineStageFlags.ColorAttachmentOutputBit,0,image==target.Depth?AccessFlags.DepthStencilAttachmentWriteBit:AccessFlags.ColorAttachmentWriteBit);
         ClearValue* clears=stackalloc ClearValue[10];int n=target.Colors.Length;
@@ -212,7 +215,7 @@ public sealed unsafe partial class ForwardRenderer
             if(input.Instanced&&!_legacyDeferredDraws)
                 while(i+count<instances.Count&&prepared.Visible[i+count]&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
             var material=input.Scene.Materials[instances[i].MaterialIndex];var gpu=_materials[material.Id];var binding=gpu.Binding;
-            var layout=binding is not null&&gpu.Program!.Bound?_programPipelineLayout:_pipelineLayout;
+            var layout=binding is not null?gpu.Program!.Layout:_pipelineLayout;
             _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,target.Pipelines[binding?.ProgramId??""]);
             sets[0]=frame;sets[1]=gpu.Set;sets[2]=gpu.ProgramSet;
             _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,binding is not null&&gpu.Program!.Bound?3u:2u,sets,0,null);
@@ -231,17 +234,20 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark(_deferredFramePendingSubmission>0?"deferred-frame-submit-and-fence":"deferred-geometry-submit-and-fence");
         target.GpuTimings=_gpuProfileActive?ReadDeferredStageQueries(target.TimingQueries,target.Revision+1,("geometry","gbuffer-"+producer.Id+"-raster")):[];
         ProfileMark("deferred-geometry-timestamp-results");
+        CompleteGBufferMaterialShadows(target,prepared);
         target.Revision++;target.SourceCompletedSubmission=_completed;target.DrawCalls=draws;target.Frame=prepared.Input;target.FrameUniform=prepared.Uniform;_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
     }
     private CompiledRenderGraph GBufferGraph(GBufferTarget target)
     {
-        if(!_legacyFrameMetadata&&target.Graph is {} cached)return cached;
+        string shadowHash=string.Join("/",GBufferMaterialShadowTargets(target).OrderBy(s=>s.Definition.Id,StringComparer.Ordinal).Select(s=>s.Definition.ContentSha256));
+        if(!_legacyFrameMetadata&&target.Graph is {} cached&&target.GraphShadowHash==shadowHash)return cached;
+        target.GraphShadowHash=shadowHash;
         string Prefix(string name)=>"gbuffer-"+target.Handle.Id+"-"+name;
         var resources=target.Handle.Layout.Attachments.Select(a=>new GraphResource(Prefix(a.Id),"color",a.Format,false,null)).ToList();
         resources.Add(new(Prefix("objectId"),"color","R32_UINT",false,null));resources.Add(new(Prefix("depth"),"depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",false,null));
         var writes=resources.Select(r=>new GraphAccess(r.Id,r.Kind=="depth"?"depth-write":"color-write")).ToArray();
         var reads=resources.Select(r=>new GraphAccess(r.Id,"compute-sampled-read")).ToArray();
-        return target.Graph=AddMaterialSourceGraphInputs(AddGeometrySourceGraphInputs(RenderGraphCompiler.Compile(new(resources.ToArray(),[new(Prefix("raster"),"Surface attributes, no lighting",writes,[],"ForwardRenderer.DrawGBuffer",target.Default.Manifest.CacheKey),new(Prefix("retain"),"Retain shader-readable attachments",reads,[],"ForwardRenderer.GBufferRetain","")]))));
+        return target.Graph=AddGeometrySourceGraphInputs(AddGBufferMaterialShadowGraphInputs(target,AddMaterialSourceGraphInputs(RenderGraphCompiler.Compile(new(resources.ToArray(),[new(Prefix("raster"),"Surface attributes, no lighting",writes,[],"ForwardRenderer.DrawGBuffer",target.Default.Manifest.CacheKey),new(Prefix("retain"),"Retain shader-readable attachments",reads,[],"ForwardRenderer.GBufferRetain","")])))));
     }
     /// <summary>Explicit retained attachment/ROI export. The producer is not redrawn and rendering History does not advance.</summary>
     public GBufferPlaneCapture ReadGBuffer(RenderGBufferProducer producer,string attachmentId,int x=0,int y=0,int width=0,int height=0)

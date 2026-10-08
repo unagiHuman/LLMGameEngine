@@ -18,6 +18,27 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="shadow-interpolation")return ShadowInterpolationRun(args[1..]);
+        if(args.Length==1&&args[0]=="visible-sun-api")return CoastalFocusedRun(()=>{VisibleSunCpuChecks();AuthoringCatalogCpuChecks();});
+        if(args.Length>0&&args[0]=="visible-sun-gpu")return VisibleSunGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-material-shadow")return DeferredMaterialShadowRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-time-quality-api")return CoastalFocusedRun(()=>{Checks.AddRange(WaterFilmApiChecks.Run());Checks.AddRange(TemporalAppearanceApiChecks.Run());});
+        if(args.Length>0&&args[0]=="water-time-quality-gpu")return WaterTimeQualityGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-caustics-api")return CoastalFocusedRun(()=>Checks.AddRange(WaterCausticsChecks.Run()));
+        if(args.Length>0&&args[0]=="water-caustics-gpu")return WaterCausticsGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-scene-optics-api")return CoastalFocusedRun(WaterSceneOpticsCpuChecks);
+        if(args.Length>0&&args[0]=="water-scene-optics-gpu")return WaterSceneOpticsGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="cloud-compact-api")return CoastalFocusedRun(CloudCompactCpuChecks);
+        if(args.Length>0&&args[0]=="cloud-compact-gpu")return CloudCompactGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="coast-flow-api")return CoastalFocusedRun(WaterCoastFlowCpuChecks);
+        if(args.Length==1&&args[0]=="coastal-runup-api")return CoastalRunupApiRun();
+        if(args.Length>0&&args[0]=="coastal-runup-gpu")return CoastalRunupGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="water-foam-detail-gpu")return FoamDetailGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="world-terrain-height-api")return WorldTerrainHeightApiRun();
+        if(args.Length==1&&args[0]=="water-optical-diagnostic-api")return WaterOpticalDiagnosticRun();
+        if(args.Length==1&&args[0]=="ocean-spectrum-api")return OceanSpectrumRun();
+        if(args.Length==1&&args[0]=="water-foam-detail-api")return WaterFoamDetailApiRun();
+        if(args.Length==1&&args[0]=="texture-footprint-api")return TextureFootprintRun();
         if(args.Length>0&&args[0]=="material-fields")return MaterialFieldRun(args[1..]);
         if(args.Length>0&&args[0]=="water-appearance")return WaterAppearanceRun(args[1..]);
         if(args.Length>0&&args[0]=="foam-motion")return FoamMotionRun(args[1..]);

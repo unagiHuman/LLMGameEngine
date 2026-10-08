@@ -101,7 +101,7 @@ public sealed class RenderShaderBuilder
     public ShaderShadowMap2D Shadow(string name,RenderDirectionalShadow shadow)
     {
         ArgumentNullException.ThrowIfNull(shadow);
-        var resource=shadow.IsCascaded?Graph.ShadowCascades2D(name):Graph.ShadowMap2D(name);if(Kind==RenderShaderKind.Material)shadows.Add(name,shadow);else samples.Add(name,ColorSampleBinding.Shadow(shadow));return resource;
+        var resource=shadow.IsCascaded?Graph.ShadowCascades2D(name,shadow.Filter):Graph.ShadowMap2D(name,shadow.Filter);if(Kind==RenderShaderKind.Material)shadows.Add(name,shadow);else samples.Add(name,ColorSampleBinding.Shadow(shadow));return resource;
     }
     public ShaderSampled2D Color(string name, RenderColor color, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {

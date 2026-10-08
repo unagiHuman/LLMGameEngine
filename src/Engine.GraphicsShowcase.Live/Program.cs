@@ -10,19 +10,21 @@ using Engine.Rendering.Vulkan;
 
 namespace Engine.Rendering.PipelineProbe;
 
-internal static class LiveShowcaseProgram
+internal static partial class LiveShowcaseProgram
 {
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "graphics-showcase") args = args[1..];
         if (args.Length == 3 && args[0] == "compiler-check" && args[1] == "--output") return LiveCompilerChecks.Run(args[2]);
-        if (args.Contains("--consumer")) return GraphicsShowcase.Run(args);
+        if (args.Contains("--consumer")) return args.Contains("--inspect-source") ? 2 : GraphicsShowcase.Run(args);
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--watch") continue;
+            if (args[i] is "--watch" or "--inspect-source") continue;
             if (i + 1 >= args.Length || !options.TryAdd(args[i], args[++i])) return 2;
         }
+        if (args.Contains("--inspect-source"))
+            return options.ContainsKey("--output") && options.ContainsKey("--engine-root") ? InspectSource(options) : 2;
         if (!options.ContainsKey("--output") || !options.ContainsKey("--engine-root") || !options.ContainsKey("--shaders")) return 2;
         int status = Run(options, out var report, out var retired);
         if (status == 2) return status;
