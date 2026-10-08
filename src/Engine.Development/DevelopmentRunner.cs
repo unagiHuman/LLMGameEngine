@@ -51,6 +51,13 @@ public sealed class DevelopmentRunner
                 // a legacy factory result, but Restore cannot change its live profile.
                 if(loaded.Profile!=accepted.Profile||loaded.Contract!=accepted.Contract||loaded.TickHz!=accepted.TickHz)throw new DevelopmentException("DEVELOPMENT_RESTORE_PROFILE");
             }
+            else if(request.Action=="fixed-step")
+            {
+                if(request.Source is not null||restored is {Length:>0}||request.Arguments.Length!=1
+                    ||!int.TryParse(request.Arguments[0],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int count)
+                    ||count.ToString(System.Globalization.CultureInfo.InvariantCulture)!=request.Arguments[0])throw new DevelopmentException("DEVELOPMENT_FIXED_STEP_ARGUMENTS");
+                candidate=owner.PrepareFixedSteps(count,code.Step);
+            }
             else if(request.Action=="method")
             {
                 if(request.Arguments.Length!=0||restored is {Length:>0}||request.Source is null)throw new DevelopmentException("DEVELOPMENT_ARGUMENTS");

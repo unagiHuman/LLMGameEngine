@@ -19,13 +19,13 @@ internal static partial class Program
     private const string Source1="probe-add-one",Source2="probe-add-two";
     private static int Main(string[] args)
     {
-        bool loggingOnly=args.Length>0&&args[0]=="--logging-only",historyOnly=args.Length>0&&args[0]=="--bounded-history-only";string[] parameters=loggingOnly||historyOnly?args[1..]:args;
+        bool loggingOnly=args.Length>0&&args[0]=="--logging-only",historyOnly=args.Length>0&&args[0]=="--bounded-history-only",fixedStepOnly=args.Length>0&&args[0]=="--fixed-step-only";string[] parameters=loggingOnly||historyOnly||fixedStepOnly?args[1..]:args;
         output=parameters.Length==2&&parameters[0]=="--output"?Path.GetFullPath(parameters[1]):
             parameters.Length==0?Path.GetFullPath(Path.Combine("artifacts","development-probe","run-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Environment.ProcessId.ToString(CultureInfo.InvariantCulture))):"";
-        if(output.Length==0){Console.Error.WriteLine("Usage: Engine.Development.Probe [--logging-only|--bounded-history-only] [--output <fresh-directory>]");return 2;}
+        if(output.Length==0){Console.Error.WriteLine("Usage: Engine.Development.Probe [--logging-only|--bounded-history-only|--fixed-step-only] [--output <fresh-directory>]");return 2;}
         if(Directory.Exists(output)||File.Exists(output)){Console.Error.WriteLine("Output must be a fresh directory.");return 2;}
         Directory.CreateDirectory(output);var start=DateTime.UtcNow;string? failure=null;
-        try { if(loggingOnly)LoggingChecks();else if(historyOnly)BoundedHistoryChecks();else{OwnerChecks();ForkChecks();CachedReplayChecks();BoundedHistoryChecks();WireChecks();RunnerChecks();StagedCaptureChecks();LoggingChecks();} }
+        try { if(loggingOnly)LoggingChecks();else if(historyOnly)BoundedHistoryChecks();else if(fixedStepOnly)FixedStepChecks();else{OwnerChecks();ForkChecks();CachedReplayChecks();BoundedHistoryChecks();WireChecks();RunnerChecks();StagedCaptureChecks();LoggingChecks();FixedStepChecks();} }
         catch(Exception e){failure=e.ToString();Console.Error.WriteLine(failure);}
         string payload=string.Join('\n',Rows)+"\n";byte[] bytes=DevelopmentFormat.Utf8.GetBytes(payload);
         File.WriteAllBytes(Path.Combine(output,"payload.tsv"),bytes);

@@ -10,6 +10,7 @@ internal static class Program
         try
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Contains("--verify-fixed-step-loop",StringComparer.Ordinal))return FixedStepLoopChecks.Run(args);
             if(args.Contains("--benchmark-cost",StringComparer.Ordinal))return RagdollCostChecks.Run(args);
             if(args.Contains("--verify-ragdoll-game",StringComparer.Ordinal))return RagdollGameChecks.Run(args);
             if(args.Any(a=>a is "--verify-ragdoll-mixed" or "--verify-ragdoll-mixed-converged"))return RagdollMixedChecks.Run(args);

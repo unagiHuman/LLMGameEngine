@@ -1,11 +1,11 @@
 #Requires -Version 7.0
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
-if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll|ragdoll-mixed|ragdoll-mixed-converged (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (production/ragdoll/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
+if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll|ragdoll-mixed|ragdoll-mixed-converged (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (production/ragdoll/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--max-catch-up-steps 1..32 (default 8)] [--verify]';exit 0}
 $taskOptions=@{};$taskVerify=$false
 for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
  if($args[$taskIndex]-ceq'--verify'){if($taskVerify){throw 'Duplicate --verify.'};$taskVerify=$true;continue}
- $taskKey=$args[$taskIndex];if($taskKey-cnotin@('--output','--profile','--stabilized','--scene-editing','--log-level','--history','--game-profile','--project','--runtime','--save','--ready-file')-or$taskOptions.ContainsKey($taskKey)){throw 'Use supported exact option/value pairs.'}
+ $taskKey=$args[$taskIndex];if($taskKey-cnotin@('--output','--profile','--stabilized','--scene-editing','--log-level','--history','--game-profile','--project','--runtime','--save','--ready-file','--max-catch-up-steps')-or$taskOptions.ContainsKey($taskKey)){throw 'Use supported exact option/value pairs.'}
  $taskIndex++;if($taskIndex-ge$args.Count){throw 'Missing option value.'};$taskOptions[$taskKey]=$args[$taskIndex]
 }
 if(-not$taskOptions.ContainsKey('--output')){throw '--output is required.'}
@@ -88,6 +88,7 @@ if(-not(Test-Path -LiteralPath $taskProject -PathType Leaf)){throw 'Project is m
 $taskRuntime=if($taskOptions.ContainsKey('--runtime')){$taskOptions['--runtime']}else{'CoreCLR'}
 if($taskRuntime-cnotin@('CoreCLR','NativeAOT')){throw 'Unsupported runtime.'}
 $taskOutput=[IO.Path]::GetFullPath($taskOptions['--output']);if(Test-Path -LiteralPath $taskOutput){throw 'Output must be new.'}
+if($taskOptions.ContainsKey('--max-catch-up-steps')-and$taskOptions['--max-catch-up-steps']-cnotmatch'^(?:[1-9]|[12][0-9]|3[0-2])$'){throw '--max-catch-up-steps requires an integer 1..32.'}
 $taskPreparation=$taskOutput+'.prepare';if(Test-Path -LiteralPath $taskPreparation){throw 'Preparation exists.'};New-Item -ItemType Directory -Path $taskPreparation|Out-Null
 $env:DOTNET_CLI_HOME=Join-Path $taskPreparation 'dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$taskBuild=Join-Path $taskPreparation 'build';$taskProducts=Join-Path $taskPreparation 'products';$taskConsole=Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
@@ -101,6 +102,7 @@ Invoke-PhysicsConsolePreparation 'build' $taskDotnet (@('build',$taskConsole,'-c
 $taskShaders=Join-Path $taskPreparation 'shaders';Invoke-PhysicsConsolePreparation 'shaders' 'pwsh' @('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-p6-shaders.ps1'),'-OutputDirectory',$taskShaders)
 $taskArguments=@((Join-Path $taskProducts 'Engine.DebugConsole.dll'),'--physics-development','--profile',$taskProfile,'--root',$taskRoot,'--project',$taskProject,'--runtime',$taskRuntime,'--output',$taskOutput,'--shaders',(Join-Path $taskShaders 'a'))
 if($taskVerify){$taskArguments+='--verify'}
+if($taskOptions.ContainsKey('--max-catch-up-steps')){$taskArguments+=@('--max-catch-up-steps',$taskOptions['--max-catch-up-steps'])}
 if($taskOptions.ContainsKey('--save')){$taskArguments+=@('--snapshot',[IO.Path]::GetFullPath($taskOptions['--save']))}
 if($taskOptions.ContainsKey('--ready-file')){$taskArguments+=@('--ready-file',$taskOptions['--ready-file'])}
 if($taskOptions.ContainsKey('--game-profile')){$taskArguments+=@('--game-profile',$taskOptions['--game-profile'])}

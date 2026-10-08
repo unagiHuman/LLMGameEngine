@@ -41,6 +41,15 @@ public sealed class DevelopmentOwner
         }
         var result=new DevelopmentOwner(candidate,metadata,start);Validate(metadata,candidate);_=result.Save();return result;
     }
+    /// <summary>Prepares a bounded play batch using the same fixed Step and journal as manual stepping.</summary>
+    public DevelopmentOwner PrepareFixedSteps(int count,Func<long,long,long> logic)
+    {
+        if(count is <1 or >32)throw new DevelopmentException("DEVELOPMENT_FIXED_STEP_COUNT");
+        if(control.RunMode!="playing")throw new DevelopmentException("DEVELOPMENT_FIXED_STEP_PAUSED");
+        var candidate=this;
+        for(int i=0;i<count;i++)candidate=candidate.Prepare(new("step",[]),logic);
+        return candidate;
+    }
     public DevelopmentOwner PrepareCode(string source)
     {
         var branches=Control.Branches;long epoch=checked(control.SimEpoch+1);
