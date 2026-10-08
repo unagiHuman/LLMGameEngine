@@ -29,6 +29,15 @@ public static class RigidShapeCollision
 
     public static PhysicsAabb Bounds(ContactBody body)
     {
+        var timing = RigidNarrowTimingScope.Current;
+        if (timing is null) return BoundsCore(body);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return BoundsCore(body); }
+        finally { timing.RecordBounds(started); }
+    }
+
+    private static PhysicsAabb BoundsCore(ContactBody body)
+    {
         RigidContactSolver.Validate(body);
         if (body.Geometry is null) return RigidCollision.Bounds(body.State);
         var bounds = RigidShapeGeometry.TransformedBounds(body.Geometry, body.State.Position, body.State.Orientation);
@@ -54,6 +63,15 @@ public static class RigidShapeCollision
         => AgainstPlaneCore(body,plane,Skin);
     private static RigidContact[] AgainstPlaneCore(ContactBody body,RigidPlane plane,long margin)
     {
+        var timing = RigidNarrowTimingScope.Current;
+        if (timing is null) return AgainstPlaneUntimed(body, plane, margin);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return AgainstPlaneUntimed(body, plane, margin); }
+        finally { timing.RecordPlane(started); }
+    }
+
+    private static RigidContact[] AgainstPlaneUntimed(ContactBody body,RigidPlane plane,long margin)
+    {
         RigidContactSolver.Validate(body); RigidCollision.ValidatePlane(plane);
         if (body.State.Definition.Id == plane.Id) throw new RigidBodyException("RIGID_CONTACT_ID");
         if (body.Geometry is null) return RigidCollision.AgainstPlane(body.State, plane);
@@ -66,8 +84,7 @@ public static class RigidShapeCollision
                 result.AddRange(RigidCollision.AgainstPlaneUnchecked(child.Legacy, plane,margin).Select(c => c with { ChildA = child.Child }));
             else
             {
-                var n = Unit(plane.Normal);
-                long offset = (Fix64.FromRaw(plane.OffsetRaw) / plane.Normal.Length()).Raw;
+                var (n, offset) = CapsulePlaneTerms(plane);
                 var ends = Segment(child);
                 PhysicsVector3[] points = [ends.Start, ends.End];
                 for (int i = 0; i < 2; i++)
@@ -80,6 +97,25 @@ public static class RigidShapeCollision
             }
         }
         return Sort(result);
+    }
+
+    private sealed record CapsulePlaneMemo(RigidPlane Plane, PhysicsVector3 Normal, long OffsetRaw);
+    private static CapsulePlaneMemo? _capsulePlaneMemo;
+    private static (PhysicsVector3 Normal, long OffsetRaw) CapsulePlaneTerms(RigidPlane plane)
+    {
+        // Called lazily only from a capsule leaf after Body/Plane validation and
+        // complete Leaves generation. This receipt covers the same successful math,
+        // never validation of either owner. The full immutable plane value is the key.
+        if (!RigidSolverPreparationPolicy.Legacy)
+        {
+            var memo = System.Threading.Volatile.Read(ref _capsulePlaneMemo);
+            if (memo is not null && memo.Plane == plane) return (memo.Normal, memo.OffsetRaw);
+        }
+        var normal = Unit(plane.Normal);
+        long offset = (Fix64.FromRaw(plane.OffsetRaw) / plane.Normal.Length()).Raw;
+        if (!RigidSolverPreparationPolicy.Legacy)
+            System.Threading.Volatile.Write(ref _capsulePlaneMemo, new CapsulePlaneMemo(plane, normal, offset));
+        return (normal, offset);
     }
 
     private static Leaf[] Leaves(ContactBody body)
@@ -175,6 +211,15 @@ public static class RigidShapeCollision
     }
     private static RigidContact[] CapsuleSphere(Leaf capsule, Leaf sphere,long margin=Skin)
     {
+        var timing = RigidNarrowTimingScope.Current;
+        if (timing is null) return CapsuleSphereCore(capsule, sphere, margin);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return CapsuleSphereCore(capsule, sphere, margin); }
+        finally { timing.RecordSphere(started); }
+    }
+
+    private static RigidContact[] CapsuleSphereCore(Leaf capsule, Leaf sphere,long margin)
+    {
         var segment = Segment(capsule); var t = PointParameter(sphere.Position, segment.Start, segment.End);
         var closest = At(segment.Start, segment.End, t); var delta = sphere.Position - closest;
         long gap = checked(delta.LengthRaw() - capsule.Dimensions.XRaw - sphere.Dimensions.XRaw);
@@ -185,19 +230,49 @@ public static class RigidShapeCollision
     }
     private static RigidContact[] CapsuleCapsule(Leaf a, Leaf b,long margin=Skin)
     {
+        var timing = RigidNarrowTimingScope.Current;
+        if (timing is null) return CapsuleCapsuleCore(a, b, margin);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return CapsuleCapsuleCore(a, b, margin); }
+        finally { timing.RecordCapsule(started); }
+    }
+
+    private static RigidContact[] CapsuleCapsuleCore(Leaf a, Leaf b,long margin)
+    {
         var sa = Segment(a); var sb = Segment(b); var da = sa.End - sa.Start; var db = sb.End - sb.Start;
         var pairs = new List<(Fraction A, Fraction B)>();
-        if (ZeroCross(da, db) && ExactDot(da, da) > 0 && ExactDot(db, db) > 0)
+        bool legacy = RigidSolverPreparationPolicy.Legacy;
+        BigInteger squareA = 0, squareB = 0;
+        bool parallel;
+        if (legacy) parallel = ZeroCross(da, db) && ExactDot(da, da) > 0 && ExactDot(db, db) > 0;
+        else
         {
-            var t0 = Fraction.Make(ExactDot(sb.Start - sa.Start, da), ExactDot(da, da));
-            var t1 = Fraction.Make(ExactDot(sb.End - sa.Start, da), ExactDot(da, da));
+            // Preserve the original short-circuit order, retaining only complete
+            // successful exact dots for these immutable segment endpoints.
+            parallel = ZeroCross(da, db);
+            if (parallel)
+            {
+                squareA = ExactDot(da, da);
+                if (squareA > 0) { squareB = ExactDot(db, db); parallel = squareB > 0; }
+                else parallel = false;
+            }
+        }
+        if (parallel)
+        {
+            var t0 = Fraction.Make(ExactDot(sb.Start - sa.Start, da), legacy ? ExactDot(da, da) : squareA);
+            var t1 = Fraction.Make(ExactDot(sb.End - sa.Start, da), legacy ? ExactDot(da, da) : squareA);
             var lo = t0.CompareTo(t1) < 0 ? t0 : t1; var hi = t0.CompareTo(t1) < 0 ? t1 : t0;
             if (lo.CompareTo(Fraction.Zero) < 0) lo = Fraction.Zero;
             if (hi.CompareTo(Fraction.One) > 0) hi = Fraction.One;
             if (lo.CompareTo(hi) <= 0)
             {
-                pairs.Add((lo, PointParameter(At(sa.Start, sa.End, lo), sb.Start, sb.End)));
-                if (lo.CompareTo(hi) < 0) pairs.Add((hi, PointParameter(At(sa.Start, sa.End, hi), sb.Start, sb.End)));
+                var first = At(sa.Start, sa.End, lo);
+                pairs.Add((lo, legacy ? PointParameter(first, sb.Start, sb.End) : PointParameterKnownSquare(first, sb.Start, sb.End, squareB)));
+                if (lo.CompareTo(hi) < 0)
+                {
+                    var last = At(sa.Start, sa.End, hi);
+                    pairs.Add((hi, legacy ? PointParameter(last, sb.Start, sb.End) : PointParameterKnownSquare(last, sb.Start, sb.End, squareB)));
+                }
             }
         }
         if (pairs.Count == 0) pairs.Add(ClosestParameters(sa.Start, sa.End, sb.Start, sb.End));
@@ -214,6 +289,15 @@ public static class RigidShapeCollision
         return Unique(result);
     }
     private static RigidContact[] CapsuleBox(Leaf capsule, Leaf box,long margin=Skin)
+    {
+        var timing = RigidNarrowTimingScope.Current;
+        if (timing is null) return CapsuleBoxCore(capsule, box, margin);
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return CapsuleBoxCore(capsule, box, margin); }
+        finally { timing.RecordBox(started); }
+    }
+
+    private static RigidContact[] CapsuleBoxCore(Leaf capsule, Leaf box,long margin)
     {
         var segment = Segment(capsule); var rotation = box.Orientation.ToMatrix3();
         var start = rotation.Transpose().Transform(segment.Start - box.Position);
@@ -321,8 +405,39 @@ public static class RigidShapeCollision
         return new(t, square, t.D * t.D);
     }
     private static Fraction PointParameter(PhysicsVector3 point, PhysicsVector3 start, PhysicsVector3 end)
+    {
+        if (RigidSolverPreparationPolicy.Legacy) return PointParameterLegacy(point, start, end);
+        var d = end - start; var square = ExactDot(d, d);
+        return square.IsZero ? Fraction.Zero : ClampedParameter(ExactDot(point - start, d), square);
+    }
+    private static Fraction PointParameterLegacy(PhysicsVector3 point, PhysicsVector3 start, PhysicsVector3 end)
     { var d = end - start; var square = ExactDot(d, d); return square.IsZero ? Fraction.Zero : Fraction.Make(ExactDot(point - start, d), square).Clamped(); }
+    private static Fraction PointParameterKnownSquare(PhysicsVector3 point, PhysicsVector3 start, PhysicsVector3 end, BigInteger square)
+    {
+        var d = end - start;
+        return square.IsZero ? Fraction.Zero : ClampedParameter(ExactDot(point - start, d), square);
+    }
     private static (Fraction A, Fraction B) ClosestParameters(PhysicsVector3 p, PhysicsVector3 endP, PhysicsVector3 q, PhysicsVector3 endQ)
+    {
+        if (RigidSolverPreparationPolicy.Legacy) return ClosestParametersLegacy(p, endP, q, endQ);
+        // Retain checked vector differences and the five exact dots in their
+        // original order. Only the later positive-denominator ratio work changes.
+        var d = endP - p; var e = endQ - q; var r = p - q;
+        BigInteger dd = ExactDot(d, d), ee = ExactDot(e, e), de = ExactDot(d, e), dr = ExactDot(d, r), er = ExactDot(e, r);
+        if (dd.IsZero) return (Fraction.Zero, PointParameter(p, q, endQ));
+        if (ee.IsZero) return (PointParameter(q, p, endP), Fraction.Zero);
+        BigInteger determinant = dd * ee - de * de;
+        var s = determinant > 0 ? ClampedParameter(de * er - dr * ee, determinant) : Fraction.Zero;
+        BigInteger numerator = de * s.N + er * s.D, denominator = ee * s.D;
+        Fraction t;
+        // A positive GCD cannot change sign or interval membership. Endpoint
+        // ratios need no GCD/division; interior fractions retain exact reduction.
+        if (numerator.Sign < 0) { t = Fraction.Zero; s = ClampedParameter(-dr, dd); }
+        else if (numerator > denominator) { t = Fraction.One; s = ClampedParameter(de - dr, dd); }
+        else t = ClampedParameter(numerator, denominator);
+        return (s, t);
+    }
+    private static (Fraction A, Fraction B) ClosestParametersLegacy(PhysicsVector3 p, PhysicsVector3 endP, PhysicsVector3 q, PhysicsVector3 endQ)
     {
         var d = endP - p; var e = endQ - q; var r = p - q;
         BigInteger dd = ExactDot(d, d), ee = ExactDot(e, e), de = ExactDot(d, e), dr = ExactDot(d, r), er = ExactDot(e, r);
@@ -335,7 +450,23 @@ public static class RigidShapeCollision
         else if (t.N > t.D) { t = Fraction.One; s = Fraction.Make(de - dr, dd).Clamped(); }
         return (s, t);
     }
-    private static PhysicsVector3 At(PhysicsVector3 a, PhysicsVector3 b, Fraction t) => new(
+    private static Fraction ClampedParameter(BigInteger numerator, BigInteger denominator)
+    {
+        if (denominator.Sign <= 0) throw new DivideByZeroException();
+        if (numerator.Sign <= 0) return Fraction.Zero;
+        if (numerator >= denominator) return Fraction.One;
+        return Fraction.Make(numerator, denominator);
+    }
+    private static PhysicsVector3 At(PhysicsVector3 a, PhysicsVector3 b, Fraction t)
+    {
+        if (RigidSolverPreparationPolicy.Legacy) return AtLegacy(a, b, t);
+        // Every internal Fraction has a positive denominator. The exact rational
+        // interpolation reduces to its endpoint with no intermediate rounding.
+        if (t.N.IsZero) return a;
+        if (t.N == t.D) return b;
+        return AtLegacy(a, b, t);
+    }
+    private static PhysicsVector3 AtLegacy(PhysicsVector3 a, PhysicsVector3 b, Fraction t) => new(
         RigidShapeGeometry.Round((BigInteger)a.XRaw * t.D + ((BigInteger)b.XRaw - a.XRaw) * t.N, t.D),
         RigidShapeGeometry.Round((BigInteger)a.YRaw * t.D + ((BigInteger)b.YRaw - a.YRaw) * t.N, t.D),
         RigidShapeGeometry.Round((BigInteger)a.ZRaw * t.D + ((BigInteger)b.ZRaw - a.ZRaw) * t.N, t.D));
@@ -365,7 +496,16 @@ public static class RigidShapeCollision
     private static PhysicsVector3 Canonical(PhysicsVector3 v) => (v.XRaw != 0 ? v.XRaw : v.YRaw != 0 ? v.YRaw : v.ZRaw) < 0 ? -v : v;
     private static bool ZeroCross(PhysicsVector3 a, PhysicsVector3 b) => checked((Int128)a.YRaw * b.ZRaw - (Int128)a.ZRaw * b.YRaw) == 0
         && checked((Int128)a.ZRaw * b.XRaw - (Int128)a.XRaw * b.ZRaw) == 0 && checked((Int128)a.XRaw * b.YRaw - (Int128)a.YRaw * b.XRaw) == 0;
-    private static RigidContact Contact(Leaf a, uint b, ulong feature, PhysicsVector3 first, PhysicsVector3 second, PhysicsVector3 normal, long gap) =>
+    private static RigidContact Contact(Leaf a, uint b, ulong feature, PhysicsVector3 first, PhysicsVector3 second, PhysicsVector3 normal, long gap)
+    {
+        if (RigidSolverPreparationPolicy.Legacy) return ContactLegacy(a, b, feature, first, second, normal, gap);
+        // Two signed long inputs sum within Int128; their RNE average remains
+        // within long. Preserve the same signed nearest-even midpoint as before.
+        return new(a.Body, b, feature, new(DynamicsMath.Divide((Int128)first.XRaw + second.XRaw, 2),
+            DynamicsMath.Divide((Int128)first.YRaw + second.YRaw, 2), DynamicsMath.Divide((Int128)first.ZRaw + second.ZRaw, 2)),
+            normal, gap < 0 ? checked(-gap) : 0, a.Child, 0);
+    }
+    private static RigidContact ContactLegacy(Leaf a, uint b, ulong feature, PhysicsVector3 first, PhysicsVector3 second, PhysicsVector3 normal, long gap) =>
         new(a.Body, b, feature, new(RigidShapeGeometry.Round((BigInteger)first.XRaw + second.XRaw, 2),
             RigidShapeGeometry.Round((BigInteger)first.YRaw + second.YRaw, 2), RigidShapeGeometry.Round((BigInteger)first.ZRaw + second.ZRaw, 2)),
             normal, gap < 0 ? checked(-gap) : 0, a.Child, 0);
@@ -375,7 +515,23 @@ public static class RigidShapeCollision
     private static PhysicsVector3 Column(PhysicsMatrix3 m, int axis) => axis switch { 0 => new(m.M11Raw, m.M21Raw, m.M31Raw), 1 => new(m.M12Raw, m.M22Raw, m.M32Raw), _ => new(m.M13Raw, m.M23Raw, m.M33Raw) };
     private static PhysicsVector3 WithComponent(PhysicsVector3 p, int axis, long raw) => axis switch { 0 => p with { XRaw = raw }, 1 => p with { YRaw = raw }, _ => p with { ZRaw = raw } };
     private static long Component(PhysicsVector3 p, int axis) => axis switch { 0 => p.XRaw, 1 => p.YRaw, _ => p.ZRaw };
-    private static BigInteger ExactDot(PhysicsVector3 a, PhysicsVector3 b) => (BigInteger)a.XRaw * b.XRaw + (BigInteger)a.YRaw * b.YRaw + (BigInteger)a.ZRaw * b.ZRaw;
+    private static BigInteger ExactDot(PhysicsVector3 a, PhysicsVector3 b)
+    {
+        if (RigidSolverPreparationPolicy.Legacy) return ExactDotLegacy(a, b);
+        try
+        {
+            Int128 sum = checked((Int128)a.XRaw * b.XRaw + (Int128)a.YRaw * b.YRaw);
+            sum = checked(sum + (Int128)a.ZRaw * b.ZRaw);
+            return (BigInteger)sum;
+        }
+        catch (OverflowException)
+        {
+            // The original dot is unbounded, including intermediate cancellation.
+            // A wide prefix therefore falls back rather than becoming a new guard.
+            return ExactDotLegacy(a, b);
+        }
+    }
+    private static BigInteger ExactDotLegacy(PhysicsVector3 a, PhysicsVector3 b) => (BigInteger)a.XRaw * b.XRaw + (BigInteger)a.YRaw * b.YRaw + (BigInteger)a.ZRaw * b.ZRaw;
     private static long Dot(PhysicsVector3 a, PhysicsVector3 b) => PhysicsVector3.Dot(a, b).Raw;
     private static long Abs(long x) => x < 0 ? checked(-x) : x;
 }

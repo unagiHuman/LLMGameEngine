@@ -22,7 +22,8 @@ public static class RagdollMixedScene
     public static bool IsBox(uint id) => id is >= 1 and <= 3;
     public static bool IsBone(uint id) => id is >= 100 and < 115;
 
-    public static RagdollEcsSession Create()
+    public static RagdollEcsSession Create() => Create(false);
+    public static RagdollEcsSession Create(bool converged)
     {
         ContactBody Box(uint id, PhysicsVector3 position) => RigidShapeMassProperties.CreateBody(id, 2*S,
             RigidGeometry.Box(new(S/4, S/4, S/4)), position);
@@ -30,6 +31,7 @@ public static class RagdollMixedScene
             Box(1, new(0, S/4, -3*S/4)), Box(2, new(3*S/2, S/4, S)), Box(3, new(-3*S/2, S/4, S)) }),
             [new(10000, PhysicsVector3.UnitY, 0)], new(new(0, -2*S, 0), FrictionRaw:S/2),
             Recipe.Joints, collision:Recipe.CollisionConfiguration).WithDiscreteJointPosition64();
+        if (converged) world = world.WithConvergedJointPosition64();
         var bridge = RagdollPoseBridge.CreateSharedWorld(world, Recipe.BoneBindings, Recipe.InstanceId);
         EcsComponentSchema[] schemas = [
             new(SpeedComponent, "body-speed", 1, [new(SpeedField, "axis-speed-sum", EcsValueKind.Int64, EcsValue.FromInt64(0))]),

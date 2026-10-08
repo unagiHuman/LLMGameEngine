@@ -19,7 +19,7 @@ internal sealed class PhysicsDevelopmentController:IDisposable
     private int reloadAttempt;
     internal PhysicsDevelopmentController(string root,string project,string runtime,string output,string? shaders,string? program=null,string? snapshot=null,string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null,string? history=null,bool? sceneEditing=null)
     {
-        this.root=root;this.project=project;this.runtime=runtime;this.output=output;this.shaders=shaders;this.gameProfile=gameProfile;this.controllerProfile=controllerProfile;this.stabilized=stabilized;this.logLevel=logLevel??(gameProfile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28" or "ragdoll" or "ragdoll-mixed"?DevelopmentLogLevel.Test:(DevelopmentLogLevel?)null);this.history=history;this.sceneEditing=sceneEditing;
+        this.root=root;this.project=project;this.runtime=runtime;this.output=output;this.shaders=shaders;this.gameProfile=gameProfile;this.controllerProfile=controllerProfile;this.stabilized=stabilized;this.logLevel=logLevel??(gameProfile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28" or "ragdoll" or "ragdoll-mixed" or "ragdoll-mixed-converged"?DevelopmentLogLevel.Test:(DevelopmentLogLevel?)null);this.history=history;this.sceneEditing=sceneEditing;
         this.program=program??PhysicsDevelopmentBuild.Build(root,project,runtime,Path.Combine(output,"initial-build"));
         Client=Start(this.program,snapshot,"exact");
     }

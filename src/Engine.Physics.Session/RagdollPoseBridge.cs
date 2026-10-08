@@ -236,7 +236,8 @@ public sealed partial class RagdollPoseBridge
         var candidate = new RigidDynamicsWorld(bodies, _prototype.Planes, _prototype.Settings,
             _prototype.Joints, collision: _prototype.CollisionConfiguration,
             materials: _prototype.MaterialProfileEnabled ? _prototype.MaterialBindings : null, scaleProfile: _prototype.ScaleProfile);
-        return _prototype.DiscreteJointPosition64Enabled ? candidate.WithDiscreteJointPosition64() : candidate;
+        return _prototype.ConvergedJointPosition64Enabled ? candidate.WithConvergedJointPosition64()
+            : _prototype.DiscreteJointPosition64Enabled ? candidate.WithDiscreteJointPosition64() : candidate;
     }
 
     internal static FixedBoneState[] Capture(ContactBody[] bodies, RagdollBoneBinding[] bindings)
@@ -292,6 +293,7 @@ public sealed partial class RagdollPoseBridge
         if (collisionSame && _prototype.CollisionConfiguration is { } pc && world.CollisionConfiguration is { } wc)
             collisionSame = pc.ScaleProfile == wc.ScaleProfile && pc.Filters.SequenceEqual(wc.Filters) && pc.DisabledPairs.SequenceEqual(wc.DisabledPairs);
         if (world.ScaleProfile != _prototype.ScaleProfile || world.DiscreteJointPosition64Enabled != _prototype.DiscreteJointPosition64Enabled
+            || world.ConvergedJointPosition64Enabled != _prototype.ConvergedJointPosition64Enabled
             || world.Settings != _prototype.Settings || !world.Planes.SequenceEqual(_prototype.Planes)
             || !world.Joints.SequenceEqual(_prototype.Joints) || !collisionSame || world.MaterialProfileEnabled != _prototype.MaterialProfileEnabled
             || !world.MaterialBindings.SequenceEqual(_prototype.MaterialBindings) || a.Length != b.Length)

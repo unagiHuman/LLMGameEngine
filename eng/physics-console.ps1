@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
-if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll|ragdoll-mixed (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (production/ragdoll/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
+if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll|ragdoll-mixed|ragdoll-mixed-converged (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (production/ragdoll/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
 $taskOptions=@{};$taskVerify=$false
 for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
  if($args[$taskIndex]-ceq'--verify'){if($taskVerify){throw 'Duplicate --verify.'};$taskVerify=$true;continue}
@@ -10,7 +10,7 @@ for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
 }
 if(-not$taskOptions.ContainsKey('--output')){throw '--output is required.'}
 $taskProfile=if($taskOptions.ContainsKey('--profile')){$taskOptions['--profile']}else{'walk'}
-if($taskProfile-cnotin@('walk','mutable','controller','dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27','joint28','ragdoll','ragdoll-mixed')){throw 'Unsupported physics profile.'}
+if($taskProfile-cnotin@('walk','mutable','controller','dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27','joint28','ragdoll','ragdoll-mixed','ragdoll-mixed-converged')){throw 'Unsupported physics profile.'}
 $taskLegacyProduction=$false
 $taskUnsupportedSceneEditing=$false
 $taskUnsupportedLocomotion=$false
@@ -62,13 +62,13 @@ if($taskOptions.ContainsKey('--save')){
  $taskControl=[Text.UTF8Encoding]::new($false,$true).GetString($taskSaveBytes,24,$taskMetadataLength)|ConvertFrom-Json
  $taskSavedProfile=switch -CaseSensitive($taskControl.profile){
   'physics-controller-dynamic16-v1'{'dynamic16'} 'physics-controller-joint18-v1'{'joint18'} 'physics-controller-yaw17-v1'{'yaw17'} 'physics-controller-locomotion23-v1'{'locomotion23'} 'physics-controller-integrated24-v1'{'integrated24'} 'physics-controller-route25-v1'{'route25'} 'physics-controller-coupled26-v1'{'coupled26'} 'physics-controller-material27-v1'{'material27'} 'physics-controller-joint28-v1'{'joint28'}
-  'physics-ragdoll-v1'{'ragdoll'} 'physics-ragdoll-mixed-v1'{'ragdoll-mixed'} 'physics-mutable-controller-v1'{'controller'} 'physics-mutable-ecs-v1'{'mutable'} 'physics-mutable-ecs-joints-v2'{'mutable'} 'physics-mutable-ecs-authoring-v3'{'mutable'} 'physics-walk-ecs-v1'{'walk'} default{throw 'Unsupported saved physics profile.'}
+  'physics-ragdoll-v1'{'ragdoll'} 'physics-ragdoll-mixed-v1'{'ragdoll-mixed'} 'physics-ragdoll-mixed-converged-v1'{'ragdoll-mixed-converged'} 'physics-mutable-controller-v1'{'controller'} 'physics-mutable-ecs-v1'{'mutable'} 'physics-mutable-ecs-joints-v2'{'mutable'} 'physics-mutable-ecs-authoring-v3'{'mutable'} 'physics-walk-ecs-v1'{'walk'} default{throw 'Unsupported saved physics profile.'}
  }
  if($taskOptions.ContainsKey('--profile')-and$taskProfile-cne$taskSavedProfile){throw 'CONTROLLER_GAME_LAUNCH_PROFILE'}
  $taskProfile=$taskSavedProfile;$taskSaveBytes=$null;$taskControl=$null
 }
 $taskProduction=$taskProfile-cin@('dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27','joint28')
-$taskRagdoll=$taskProfile-cin@('ragdoll','ragdoll-mixed')
+$taskRagdoll=$taskProfile-cin@('ragdoll','ragdoll-mixed','ragdoll-mixed-converged')
 if($taskProfile-ceq'locomotion23'-and$taskUnsupportedLocomotion){throw 'Locomotion23 requires PHYCGM23-capable SDK9 or Samples.PhysicsController.'}
 if($taskProfile-ceq'integrated24'-and$taskUnsupportedIntegrated){throw 'Integrated24 requires PHYCGM24-capable SDK9 or Samples.PhysicsController.'}
 if($taskProfile-ceq'route25'-and$taskUnsupportedRoute){throw 'Route25 requires PHYCGM25-capable SDK9 or Samples.PhysicsController.'}

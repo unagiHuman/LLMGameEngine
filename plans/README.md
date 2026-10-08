@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[混在ラグドールの64Hz性能改善](physics-ragdoll-64hz-progress.md)|旧結果完全一致の重複処理削減と、明示Converged PGS／PHYJP642。通常短窓の共有ECSは約6.4ms、接触集中96Tickの最大約41msで安定64Hzは未達。Game／Lab／Consoleの選択・保存・再開。[公開C#・計測](../spec/physics-ragdoll-64hz-v1.md)|
 |[共有World・混在ラグドール](physics-shared-ragdoll-progress.md)|床／Dynamic箱3個／15骨を一つのWorld Tickで解決。subset骨map、全BodyのECS一括Pose同期、Game／Lab／Console、完全pair保存。[公開C#・操作](../spec/physics-shared-ragdoll-v2.md)。Recoveryでも数値World継続、実get-up・任意rig・複数ragdollは後続|
 |[物理Solver・Island並列化](physics-island-jobs-progress.md)|通常接触／Joint速度と条件付き接触位置の独立成分Job、MutableRigidSessionの物理＋ECS接続。worker1／2／4の全保存／イベント560確認・旧56Tick一致。64独立Boxの4worker中央値14.37→9.94ms、割当増加あり。[公開C#・fallback](../spec/physics-island-jobs-v1.md)。Sleep／Joint／Mesh／CCD位置などは逐次|
 |[決定論的Jobs・ECS接続](deterministic-jobs-progress.md)|専用worker1〜32／依存Graph／固定ParallelFor、一般ECSと可変Rigid・固定Physicsの明示StepJobs。worker1／2／4の完全保存・失敗保持、初回CoreCLR199確認。[公開C#](../spec/deterministic-jobs-v1.md)。物理Islandの後続実装は上段、Game／Lab自動設定・他Targetは後続|

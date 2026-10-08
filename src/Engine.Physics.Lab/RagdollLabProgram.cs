@@ -20,22 +20,24 @@ internal partial class RagdollLabJson : JsonSerializerContext;
 
 internal static class RagdollLabProgram
 {
-    internal static bool Handles(string[] args)=>args.Any(a=>a is "--ragdoll-only" or "--ragdoll-gpu-smoke" or "--ragdoll-show" or "--ragdoll-mixed-only" or "--ragdoll-mixed-gpu-smoke" or "--ragdoll-mixed-show");
+    internal static bool Handles(string[] args)=>args.Any(a=>a is "--ragdoll-only" or "--ragdoll-gpu-smoke" or "--ragdoll-show" or "--ragdoll-mixed-only" or "--ragdoll-mixed-gpu-smoke" or "--ragdoll-mixed-show" or "--ragdoll-mixed-converged-only" or "--show-ragdoll-mixed-converged");
     internal static int Run(string[] args)
     {
-        string? output=null,shaders=null,input=null;bool verify=false,smoke=false,show=false,mixed=false;int launchModes=0;DevelopmentLogLevel level=DevelopmentLogLevel.Test;
+        string? output=null,shaders=null,input=null;bool verify=false,smoke=false,show=false,mixed=false,converged=false;int launchModes=0;DevelopmentLogLevel level=DevelopmentLogLevel.Test;
         try
         {
             for(int i=0;i<args.Length;i++)switch(args[i])
             {
                 case "--ragdoll-only":verify=true;launchModes++;break;case "--ragdoll-gpu-smoke":smoke=true;launchModes++;break;case "--ragdoll-show":show=true;launchModes++;break;
                 case "--ragdoll-mixed-only":verify=true;mixed=true;launchModes++;break;case "--ragdoll-mixed-gpu-smoke":smoke=true;mixed=true;launchModes++;break;case "--ragdoll-mixed-show":show=true;mixed=true;launchModes++;break;
+                case "--ragdoll-mixed-converged-only":verify=true;mixed=true;converged=true;launchModes++;break;
+                case "--show-ragdoll-mixed-converged":show=true;mixed=true;converged=true;launchModes++;break;
                 case "--output":output=Value(args,ref i);break;case "--shaders":shaders=Value(args,ref i);break;
                 case "--ragdoll-load":input=Value(args,ref i);break;case "--log-level":level=DevelopmentLogging.Parse(Value(args,ref i));break;
                 default:throw new ArgumentException("Unknown ragdoll Lab option: "+args[i]);
             }
             if(launchModes!=1||output is null||verify&&input is not null||smoke&&input is not null)
-                throw new ArgumentException("Use one --ragdoll[-mixed]-only|--ragdoll[-mixed]-gpu-smoke|--ragdoll[-mixed]-show and a new --output. --ragdoll-load is for the matching --ragdoll[-mixed]-show.");
+                throw new ArgumentException("Use one --ragdoll[-mixed]-only|--ragdoll[-mixed]-gpu-smoke|--ragdoll[-mixed]-show|--ragdoll-mixed-converged-only|--show-ragdoll-mixed-converged and a new --output. --ragdoll-load is for the matching show mode.");
             if(!verify&&(!OperatingSystem.IsWindows()||shaders is null))throw new ArgumentException("Visible ragdoll Lab requires Windows and --shaders.");
             output=Path.GetFullPath(output);if(Directory.Exists(output)||File.Exists(output))throw new ArgumentException("Output must be a new directory.");Directory.CreateDirectory(output);
         }
@@ -45,7 +47,7 @@ internal static class RagdollLabProgram
             .OrderBy(p=>Path.GetFileName(p),StringComparer.Ordinal).Select(p=>new LabBuildFile(Path.GetFileName(p),Hash(File.ReadAllBytes(p)))).ToArray();
         string build=DevelopmentFormat.Hash(string.Join('\n',buildFiles.Select(f=>f.Path+":"+f.Sha256)));
         string? failure=null;LabWindowObservation? observation=null;string gpuStatus=verify?"unverified":"failed";
-        var logging=new ProductionLabLogging(output!,level);using var jobs=mixed?new JobScheduler(4):null;var session=new RagdollLabSession(mixed);session.UseJobs(jobs);
+        var logging=new ProductionLabLogging(output!,level);using var jobs=mixed?new JobScheduler(4):null;var session=new RagdollLabSession(mixed,converged);session.UseJobs(jobs);
         try
         {
             if(input is not null)
@@ -71,7 +73,7 @@ internal static class RagdollLabProgram
             checks.ToArray(),gpuStatus,show&&level!=DevelopmentLogLevel.Detailed?null:observation,level.ToString().ToLowerInvariant(),logging.TotalEvents,logging.DiscardedEvents,
             logging.Events.ToArray(),session.Game.Tick,session.Game.Mode.ToString(),session.Game.SimulationGeneration,
             File.Exists(latest)?Hash(File.ReadAllBytes(latest)):null,failure,
-            mixed?"Shared rigid World and ECS + PHYLABR2 pause and bone selection. Partial ragdoll map, live boxes in all modes, pending impulses and caller-owned4 worker pool; atomic candidate capture and one current checkpoint. Visible Win32/GDI presents Vulkan Color readback. Test fixture skin and explicit controls; no imported rig, direct GPU Present, full solver parallelization or 64Hz skin performance certification.":"Standalone complete ragdoll Game + PHYLABR1 pause and bone selection. Fixed Animation/Physics/Recovery, atomic candidate capture, one current checkpoint; Play retains no UI events, Test retains at most256, Detailed explicit diagnostics. Visible Win32/GDI presents Vulkan Color readback; test skin recreates renderer on asset changes. No shared Game world subset mapping, imported rig, direct GPU Present or 64Hz skin performance certification.");
+            mixed?(converged?"Explicit converged Joint position64 solver; full residual certification and nested World mode preservation. ":"")+"Shared rigid World and ECS + PHYLABR2 pause and bone selection. Partial ragdoll map, live boxes in all modes, pending impulses and caller-owned4 worker pool; atomic candidate capture and one current checkpoint. Visible Win32/GDI presents Vulkan Color readback. Test fixture skin and explicit controls; no imported rig, direct GPU Present, full solver parallelization or 64Hz skin performance certification.":"Standalone complete ragdoll Game + PHYLABR1 pause and bone selection. Fixed Animation/Physics/Recovery, atomic candidate capture, one current checkpoint; Play retains no UI events, Test retains at most256, Detailed explicit diagnostics. Visible Win32/GDI presents Vulkan Color readback; test skin recreates renderer on asset changes. No shared Game world subset mapping, imported rig, direct GPU Present or 64Hz skin performance certification.");
         File.WriteAllText(Path.Combine(output!,show&&level!=DevelopmentLogLevel.Detailed?"run-summary.json":"report.json"),JsonSerializer.Serialize(report,RagdollLabJson.Default.RagdollLabReport)+"\n");
         return failure is null?0:1;
     }
@@ -81,7 +83,7 @@ internal static class RagdollLabProgram
         if(owner.Game.Mixed)
         {
             owner.Execute("box-hit");owner.Execute("ragdoll-hit");byte[] pending=owner.Save();var pendingCopy=RagdollLabSession.FromSave(pending);
-            Check(checks,"mixed-ragdoll-lab-pending-load",pending.AsSpan().SequenceEqual(pendingCopy.Save())&&pendingCopy.Game.Mixed,"The mixed envelope preserves queued next-tick impulses and the shared owner.");
+            Check(checks,"mixed-ragdoll-lab-pending-load",pending.AsSpan().SequenceEqual(pendingCopy.Save())&&pendingCopy.Game.Mixed&&pendingCopy.Game.Converged==owner.Game.Converged,"The mixed envelope preserves queued next-tick impulses, the solver mode and the shared owner.");
         }
         owner.Execute("step","8");owner.Execute("ragdoll-recovery");owner.Execute("ragdoll-blend",(Fix64.Scale/4).ToString(System.Globalization.CultureInfo.InvariantCulture));
         byte[] mid=owner.Save();var restored=RagdollLabSession.FromSave(mid);
@@ -117,7 +119,7 @@ internal static class RagdollLabProgram
         var game=session.Game;var physics=game.Physics;var bindings=game.BoneBindings;
         using var stream=new MemoryStream();using(var writer=new Utf8JsonWriter(stream,new(){Indented=true}))
         {
-            writer.WriteStartObject();writer.WriteString("contract",game.Contract);writer.WriteString("saveMagic",session.SaveMagic);writer.WriteString("saveSha256",Hash(session.Save()));writer.WriteBoolean("mixed",game.Mixed);writer.WriteNumber("runtimeWorkerCount",game.WorkerCount);writer.WriteBoolean("paused",session.Paused);writer.WriteNumber("selectedBoneId",session.SelectedBoneId);writer.WriteNumber("gameTick",game.Tick);writer.WriteNumber("physicsTick",game.PhysicsTick);writer.WriteString("mode",game.Mode.ToString());writer.WriteNumber("generation",game.SimulationGeneration);writer.WriteNumber("recoveryWeightRaw",game.RecoveryWeight.Raw);
+            writer.WriteStartObject();writer.WriteString("contract",game.Contract);writer.WriteString("saveMagic",session.SaveMagic);writer.WriteString("saveSha256",Hash(session.Save()));writer.WriteBoolean("mixed",game.Mixed);writer.WriteBoolean("convergedJointPosition64",game.Converged);writer.WriteNumber("runtimeWorkerCount",game.WorkerCount);writer.WriteBoolean("paused",session.Paused);writer.WriteNumber("selectedBoneId",session.SelectedBoneId);writer.WriteNumber("gameTick",game.Tick);writer.WriteNumber("physicsTick",game.PhysicsTick);writer.WriteString("mode",game.Mode.ToString());writer.WriteNumber("generation",game.SimulationGeneration);writer.WriteNumber("recoveryWeightRaw",game.RecoveryWeight.Raw);
             writer.WriteStartArray("presentationBones");foreach(var bone in game.WorldBoneStates){var binding=bindings.Single(b=>b.BoneId==bone.BoneId);writer.WriteStartObject();writer.WriteNumber("boneId",bone.BoneId);writer.WriteNumber("parentBoneId",binding.ParentBoneId);writer.WriteNumber("bodyId",binding.BodyId);Vector(writer,"positionRaw",bone.WorldPose.Position);Quaternion(writer,"orientationRaw",bone.WorldPose.Orientation);Vector(writer,"boneOriginVelocityRaw",bone.WorldLinearVelocity);Vector(writer,"angularVelocityRaw",bone.WorldAngularVelocity);writer.WriteEndObject();}writer.WriteEndArray();
             writer.WriteStartArray("physicsBodies");foreach(var body in physics.Bodies){writer.WriteStartObject();writer.WriteNumber("bodyId",body.State.Definition.Id);Vector(writer,"comPositionRaw",body.State.Position);Quaternion(writer,"orientationRaw",body.State.Orientation);Vector(writer,"comVelocityRaw",body.State.Velocity);Vector(writer,"worldAngularMomentumRaw",body.State.AngularMomentum);writer.WriteEndObject();}writer.WriteEndArray();
             writer.WriteStartArray("joints");foreach(var joint in physics.JointDiagnostics){writer.WriteStartObject();writer.WriteNumber("jointId",joint.JointId);writer.WriteNumber("anchorErrorRaw",joint.AnchorErrorRaw);writer.WriteNumber("axisErrorRaw",joint.AxisErrorRaw);writer.WriteNumber("angleRaw",joint.AngleRaw);writer.WriteEndObject();}writer.WriteEndArray();

@@ -68,6 +68,10 @@ public sealed partial class RigidDynamicsWorld
     {
         var normalMetrics = new Fix64[contacts.Length];
         var frictionMetrics = new RigidFrictionSolver.PreparedMetric[contacts.Length];
+        var jointPreparations = shapeMode && jointOrder.Length != 0 && !RigidSolverPreparationPolicy.Legacy
+            && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy && !_jointTypesProfileEnabled
+            && _continuousBodies.Length == 0 && !CcdPositionGuardActive
+            ? new RigidJointSolver.VelocityPreparation?[jointOrder.Length] : null;
         var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;
         bool unchangedIteration = false;
         for (int iteration = 0; iteration < VelocityIterations; iteration++)
@@ -87,10 +91,15 @@ public sealed partial class RigidDynamicsWorld
                 a = RigidContactSolver.Apply(a, -impulse, c.Point, shapeMode); b = RigidContactSolver.Apply(b, impulse, c.Point, shapeMode);
                 SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]); Store(candidate, a); Store(candidate, b);
             }
-            foreach (int j in jointOrder)
+            for (int jointRow = 0; jointRow < jointOrder.Length; jointRow++)
             {
+                int j = jointOrder[jointRow];
                 var d = _joints[j]; var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB);
-                if (shapeMode) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[j], HRaw);
+                if (shapeMode)
+                {
+                    if (jointPreparations is null) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[j], HRaw);
+                    else RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[j], HRaw, ref jointPreparations[jointRow]);
+                }
                 else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[j], HRaw);
                 Store(candidate, a); Store(candidate, b);
             }

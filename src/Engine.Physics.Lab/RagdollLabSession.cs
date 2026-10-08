@@ -18,12 +18,12 @@ internal sealed class RagdollLabSession
     internal bool Paused { get; private set; } = true;
     internal uint SelectedBoneId { get; private set; } = 1;
     internal string SaveMagic => Game.Mixed ? "PHYLABR2" : "PHYLABR1";
-    internal RagdollLabSession(bool mixed = false) => Game = new(mixed);
+    internal RagdollLabSession(bool mixed = false, bool converged = false) => Game = new(mixed, converged);
     private RagdollLabSession(RagdollGame game, bool paused, uint selected)
     { Game = game; Paused = paused; SelectedBoneId = selected; ValidateSelection(); }
     internal void Pause(bool paused) => Paused = paused;
     internal void UseJobs(JobScheduler? scheduler) { jobs = scheduler; Game.UseJobs(scheduler); }
-    internal void Reset() { Game = new(Game.Mixed); Game.UseJobs(jobs); Paused = true; SelectedBoneId = 1; }
+    internal void Reset() { Game = new(Game.Mixed, Game.Converged); Game.UseJobs(jobs); Paused = true; SelectedBoneId = 1; }
     internal void SelectNextBone()
     {
         var bones = Game.WorldBoneStates; int index = Array.FindIndex(bones, b => b.BoneId == SelectedBoneId);
@@ -72,7 +72,7 @@ internal sealed class RagdollLabSession
     internal void Load(ReadOnlySpan<byte> bytes)
     {
         var candidate = FromSave(bytes);
-        if (candidate.Game.Mixed != Game.Mixed) throw new InvalidDataException("LAB_RAGDOLL_PROFILE");
+        if (candidate.Game.Mixed != Game.Mixed || candidate.Game.Converged != Game.Converged) throw new InvalidDataException("LAB_RAGDOLL_PROFILE");
         Adopt(candidate);
     }
     private void ValidateSelection()

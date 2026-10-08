@@ -216,8 +216,9 @@ public readonly struct Fix64 : IEquatable<Fix64>, IComparable<Fix64>, IComparabl
             denominator = -denominator;
         }
 
-        var quotient = numerator / denominator;
-        var remainder = numerator % denominator;
+        // Compute the same signed quotient/remainder together; two independent
+        // 128-bit divisions are unnecessary before nearest-even rounding.
+        var (quotient, remainder) = Int128.DivRem(numerator, denominator);
         var remainderMagnitude = remainder < 0 ? -remainder : remainder;
         var doubledRemainder = remainderMagnitude * 2;
         if (doubledRemainder > denominator ||

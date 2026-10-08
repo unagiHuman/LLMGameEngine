@@ -40,6 +40,14 @@ public static class RigidContactSolver
     internal static Fix64 InverseMass(ContactBody b) => b.IsStatic ? Fix64.Zero : Fix64.One / Fix64.FromRaw(b.State.Definition.MassRaw);
     internal static void Validate(ContactBody b, bool validateAngularSpeed = true)
     {
+        var receipt = RigidBodyValidationReceipt.Current;
+        if (receipt?.TryReuse(b, validateAngularSpeed) == true) return;
+        ValidateCore(b, validateAngularSpeed);
+        receipt?.Remember(b, validateAngularSpeed);
+    }
+
+    private static void ValidateCore(ContactBody b, bool validateAngularSpeed)
+    {
         if (b.Geometry is null) FreeRigidBodyWorld.Validate(b.State,validateAngularSpeed); else RigidShapeMassProperties.Validate(b,validateAngularSpeed);
         if (b.IsKinematic && (!b.IsStatic || b.Geometry is null || b.State.AngularMomentum != default)) throw new RigidBodyException("KINEMATIC_BODY");
         if (b.KinematicYawRateRaw != 0 && (!b.IsKinematic || b.Geometry?.ShapeKind != RigidGeometryKind.Box

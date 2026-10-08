@@ -5,7 +5,7 @@ using Engine.Physics;
 
 namespace Samples.PhysicsController;
 
-// Independent exact-integer oracle for changed constant-scale quantization.
+// Independent exact-integer oracles for quantization, division and nearest integer roots.
 internal static class DenseNumericChecks
 {
     internal static int Run(string output)
@@ -36,6 +36,9 @@ internal static class DenseNumericChecks
             {
                 long a = Next(), b = Next();
                 Verify(() => Fix64.FromRaw(a) * Fix64.FromRaw(b), () => Round((BigInteger)a * b), ref expectedOverflows); products++;
+                long denominator = b == 0 ? 1 : b;
+                Verify(() => Fix64.FromRaw(a) / Fix64.FromRaw(denominator), () => denominator < 0
+                    ? Ratio(-(BigInteger)a * s, -(BigInteger)denominator) : Ratio((BigInteger)a * s, denominator), ref expectedOverflows); divisions++;
                 var x = new PhysicsVector3(Next(), Next(), Next()); var y = new PhysicsVector3(Next(), Next(), Next());
                 Verify(() => PhysicsVector3.Dot(x, y), () => Dot(x, y), ref expectedOverflows); vectors++;
             }
@@ -62,6 +65,28 @@ internal static class DenseNumericChecks
                 (UInt128)long.MaxValue * (UInt128)long.MaxValue, UInt128.MaxValue];
             foreach (var v in radicands)
             { Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++; }
+            foreach (ulong r in new ulong[] { 1, 2, 1UL << 31, 1UL << 32, (ulong)long.MaxValue })
+            {
+                UInt128 square = (UInt128)r * r;
+                foreach (int delta in new[] { -1, 0, 1 })
+                {
+                    UInt128 v = delta < 0 ? square - 1 : square + (uint)delta;
+                    Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++;
+                    // The exact integer rounding boundary is r^2+r: +1 rounds up.
+                    UInt128 threshold = square + r;
+                    v = delta < 0 ? threshold - 1 : threshold + (uint)delta;
+                    Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++;
+                    threshold = square - r + 1;
+                    v = delta < 0 ? threshold - 1 : threshold + (uint)delta;
+                    Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++;
+                }
+            }
+            for (int bit = 0; bit < 128; bit++)
+            {
+                UInt128 power = (UInt128)1 << bit;
+                foreach (var v in new UInt128[] { power - 1, power, power + 1 })
+                { Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++; }
+            }
             for (int i = 0; i < 128; i++)
             {
                 UInt128 v = ((UInt128)(ulong)Next() << 64) | (ulong)Next();
@@ -97,7 +122,7 @@ internal static class DenseNumericChecks
         writer.WriteNumber("divisionCases", divisions); writer.WriteNumber("matrixCases", matrices);
         writer.WriteNumber("vectorCases", vectors); writer.WriteNumber("rootCases", roots);
         writer.WriteNumber("projectionCases", projections); writer.WriteNumber("expectedOverflowCases", expectedOverflows);
-        writer.WriteString("oracle", "BigInteger exact products, sequential Int128 prefix bounds, signed nearest-even then Int64 bounds; Newton integer root and exact friction projection");
+        writer.WriteString("oracle", "BigInteger exact products/division, sequential Int128 prefix bounds, signed nearest-even then Int64 bounds; independent square-comparison binary-search floor root plus nearest rounding and exact friction projection");
         writer.WriteString("failure", failure); writer.WriteEndObject();
         return failure is null ? 0 : 1;
     }
@@ -119,8 +144,13 @@ internal static class DenseNumericChecks
     private static long Root(BigInteger value)
     {
         if (value.IsZero) return 0;
-        BigInteger root = BigInteger.One << checked((int)((value.GetBitLength() + 1) / 2));
-        while (true) { var next = (root + value / root) / 2; if (next >= root) break; root = next; }
+        BigInteger root = BigInteger.Zero, upper = BigInteger.One << checked((int)((value.GetBitLength() + 1) / 2));
+        // Search by exact square comparisons, independently of the runtime's Newton division.
+        while (upper - root > 1)
+        {
+            var middle = (root + upper) >> 1;
+            if (middle * middle <= value) root = middle; else upper = middle;
+        }
         if (value - root * root > root) root++;
         return checked((long)root);
     }

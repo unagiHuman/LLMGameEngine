@@ -1,5 +1,7 @@
 # 共有World・混在ラグドールSceneの進捗
 
+後続の[64Hz性能改善](physics-ragdoll-64hz-progress.md)で重複計算の削減と明示Converged PGSを追加した。以下の約101msや「次」は共有World統合時点の履歴として保持する。最新の条件別計測・新旧modeと未達の接触集中ピークは後続資料を参照する。
+
 2026-10-08のユーザー依頼「共有Worldへの接続／混在テストSceneの制作／必要な確認と性能改善、ECSと絡めて高速化」。物理用`codex/physics-controller-next`、開始点`e9e0d83cd92f4f986467bc71bd9cc9b68694cffb`。長期8章とW46／W47の固定順・代表Scene確認に対応する。テスト制作向けで、出荷受入ではない。[公開契約と操作](../spec/physics-shared-ragdoll-v2.md)。
 
 ## 実装

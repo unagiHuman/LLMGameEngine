@@ -23,6 +23,37 @@ public static class PhysicsMath
     /// exact halfway root; results beyond positive Int64 range throw OverflowException.
     /// </summary>
     public static long SqrtNearest(UInt128 value)
+        => RigidSolverPreparationPolicy.Legacy ? SqrtNearestLegacyRestoring(value) : SqrtNearestNewton(value);
+
+    private static long SqrtNearestNewton(UInt128 value)
+    {
+        if (value == 0) return 0;
+        // Unit-length vectors and small quaternion corrections often round to
+        // exactly Scale. These inclusive integer bounds prove that result:
+        // nearestRoot(n) == r iff r*r-r+1 <= n <= r*r+r (integer n, r > 0).
+        UInt128 unitSquare = (UInt128)1 << 64;
+        if (value >= unitSquare - (UInt128)Fix64.Scale + 1
+            && value <= unitSquare + (UInt128)Fix64.Scale) return Fix64.Scale;
+        ulong high = (ulong)(value >> 64);
+        int highest = high != 0 ? 64 + System.Numerics.BitOperations.Log2(high)
+            : System.Numerics.BitOperations.Log2((ulong)value);
+        // An integer upper bound. The largest initial root is 2^64, so its
+        // square must not be evaluated until Newton has reached the floor root.
+        UInt128 root = (UInt128)1 << ((highest + 2) / 2);
+        while (true)
+        {
+            UInt128 next = (root + value / root) >> 1;
+            // Integer Newton can alternate between floor and ceiling (e.g. 3).
+            // Stop at the first nondecrease, retaining the exact floor root.
+            if (next >= root) break;
+            root = next;
+        }
+        UInt128 remainder = value - root * root;
+        if (remainder > root) root++;
+        return checked((long)root);
+    }
+
+    private static long SqrtNearestLegacyRestoring(UInt128 value)
     {
         if (value == 0) return 0;
         ulong high = (ulong)(value >> 64);

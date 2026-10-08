@@ -22,6 +22,8 @@ public sealed partial class RigidDynamicsWorld
         _settings = accepted._settings;
         _scaleProfile = accepted._scaleProfile;
         _discreteJointPosition64Enabled = accepted._discreteJointPosition64Enabled;
+        _convergedJointPosition64Enabled = accepted._convergedJointPosition64Enabled;
+        LastConvergedPositionIterationCount = accepted.LastConvergedPositionIterationCount;
         _jointTypesProfileEnabled = accepted._jointTypesProfileEnabled;
         _materialProfileEnabled = accepted._materialProfileEnabled;
         _materialBindings = (ColliderMaterialBinding[])accepted._materialBindings.Clone();
@@ -34,6 +36,7 @@ public sealed partial class RigidDynamicsWorld
         ContactManifoldCcdProfile = accepted.ContactManifoldCcdProfile;
         _stabilizationV19Enabled = accepted._stabilizationV19Enabled;
         Tick = accepted.Tick;
+        _stepTimingEnabled = accepted._stepTimingEnabled; LastStepTiming = accepted.LastStepTiming;
 
         // Geometry, Mesh, CollisionConfiguration and SleepSettings are sealed
         // immutable owned values. Their containing mutable arrays/sets are not

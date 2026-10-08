@@ -140,7 +140,7 @@ public static class RigidShapeGeometry
 
     internal static PhysicsAabb TransformedBounds(RigidGeometry geometry, PhysicsVector3 position, PhysicsQuaternion orientation)
     {
-        var r = orientation.ToMatrix3();
+        var r = RigidSolverPreparationPolicy.Legacy ? orientation.ToMatrix3() : geometry.MatrixForOrientation(orientation);
         if (geometry.ShapeKind == RigidGeometryKind.Compound)
         {
             bool first = true; PhysicsAabb bound = default;
@@ -160,13 +160,20 @@ public static class RigidShapeGeometry
             return new(new(points.Min(v=>v.XRaw)-1,points.Min(v=>v.YRaw)-1,points.Min(v=>v.ZRaw)-1),
                 new(points.Max(v=>v.XRaw)+1,points.Max(v=>v.YRaw)+1,points.Max(v=>v.ZRaw)+1));
         }
-        return PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, orientation);
+        return RigidSolverPreparationPolicy.Legacy
+            ? PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, orientation)
+            : PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, r);
     }
 
     internal static PhysicsAabb PrimitiveBounds(RigidGeometryKind kind, PhysicsVector3 d, PhysicsVector3 position, PhysicsQuaternion orientation)
     {
         if(kind==RigidGeometryKind.ConvexHull)throw new RigidBodyException("HULL_GEOMETRY_REQUIRED");
-        var r = orientation.ToMatrix3(); PhysicsVector3 extent;
+        return PrimitiveBounds(kind, d, position, orientation.ToMatrix3());
+    }
+
+    private static PhysicsAabb PrimitiveBounds(RigidGeometryKind kind, PhysicsVector3 d, PhysicsVector3 position, PhysicsMatrix3 r)
+    {
+        PhysicsVector3 extent;
         if (kind == RigidGeometryKind.Sphere) extent = new(d.XRaw, d.XRaw, d.XRaw);
         else if (kind == RigidGeometryKind.Capsule)
             extent = new(checked(d.XRaw + ProductCeiling(Abs(r.M12Raw), d.YRaw)), checked(d.XRaw + ProductCeiling(Abs(r.M22Raw), d.YRaw)),

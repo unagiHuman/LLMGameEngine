@@ -4,8 +4,8 @@ namespace Engine.DebugConsole;
 
 internal sealed unsafe partial class PhysicsDevelopmentWindow
 {
-    private bool Ragdoll => controller.Client.Reply.Profile is "physics-ragdoll-v1" or "physics-ragdoll-mixed-v1";
-    private bool MixedRagdoll => controller.Client.Reply.Profile=="physics-ragdoll-mixed-v1";
+    private bool Ragdoll => controller.Client.Reply.Profile is "physics-ragdoll-v1" or "physics-ragdoll-mixed-v1" or "physics-ragdoll-mixed-converged-v1";
+    private bool MixedRagdoll => controller.Client.Reply.Profile is "physics-ragdoll-mixed-v1" or "physics-ragdoll-mixed-converged-v1";
     private void RefreshRagdollControls()
     {
         var fields=controller.Client.Reply.Entities.SelectMany(e=>e.Fields).ToArray();
@@ -68,12 +68,13 @@ internal static partial class PhysicsDevelopmentProgram
     private static void MixedRagdollSmoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)
     {
         long PhysicsTick()=>long.Parse(RagdollField(c.Client.Reply,"Ragdoll.physicsTick"),System.Globalization.CultureInfo.InvariantCulture);
-        check("ragdoll-mixed-ready-shared-world-jobs",c.Client.Reply.Profile=="physics-ragdoll-mixed-v1"&&c.Client.Reply.Entities.Length==19&&RagdollField(c.Client.Reply,"Ragdoll.mode")=="Animation"&&RagdollField(c.Client.Reply,"Mixed.workerCount")=="4");
+        string profile=c.Client.Reply.Profile;
+        check("ragdoll-mixed-ready-shared-world-jobs",(profile is "physics-ragdoll-mixed-v1" or "physics-ragdoll-mixed-converged-v1")&&c.Client.Reply.Entities.Length==19&&RagdollField(c.Client.Reply,"Ragdoll.mode")=="Animation"&&RagdollField(c.Client.Reply,"Mixed.workerCount")=="4");
         w.Click(3);w.Click(13);w.Click(14);w.Click(5);
         var pending=c.Client.Current.State.ToArray();var pendingImage=c.Client.Current.Image.ToArray();
         check("ragdoll-mixed-controls-queue-next-step-hits",RagdollField(c.Client.Reply,"Ragdoll.mode")=="Physics"&&RagdollField(c.Client.Reply,"Mixed.pendingImpulses")=="2"&&PhysicsTick()==0);
         int pendingPid=c.Client.Process.Id;w.Click(9);
-        check("ragdoll-mixed-pending-restart-game-image-jobs",c.Client.Process.Id!=pendingPid&&PhysicsDevelopmentController.GameBytes(pending).AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State))&&pendingImage.AsSpan().SequenceEqual(c.Client.Current.Image)&&RagdollField(c.Client.Reply,"Mixed.pendingImpulses")=="2"&&RagdollField(c.Client.Reply,"Mixed.workerCount")=="4");
+        check("ragdoll-mixed-pending-restart-game-image-jobs",c.Client.Process.Id!=pendingPid&&c.Client.Reply.Profile==profile&&PhysicsDevelopmentController.GameBytes(pending).AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State))&&pendingImage.AsSpan().SequenceEqual(c.Client.Current.Image)&&RagdollField(c.Client.Reply,"Mixed.pendingImpulses")=="2"&&RagdollField(c.Client.Reply,"Mixed.workerCount")=="4");
         w.Click(1);w.Click(6);
         check("ragdoll-mixed-pending-load-exact",pending.AsSpan().SequenceEqual(c.Client.Current.State)&&pendingImage.AsSpan().SequenceEqual(c.Client.Current.Image));
         w.Click(22);w.Click(22);
