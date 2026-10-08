@@ -26,8 +26,9 @@ public sealed partial class RigidContactWorld
     public ContactSettings Settings => _settings;
     public RigidContact[] Contacts => BuildContacts(_bodies);
     internal RigidContact[] ContactsExcluding(IReadOnlySet<(uint, uint)> excluded,
-        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null)
-        => BuildContacts(_bodies, excluded, physicalAllowed, index);
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null,
+        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue)
+        => BuildContacts(_bodies, excluded, physicalAllowed, index, contactCapacity, candidateCapacity);
     public CollisionPair[] CandidatePairs
     { get { ValidatePairBodies(_bodies); _bodySpatialIndex.Sync(_bodies); return _bodySpatialIndex.Pairs(); } }
 
@@ -64,7 +65,8 @@ public sealed partial class RigidContactWorld
     // No input body array escapes or is modified, and no geometry is cached.
     internal static RigidContact[] ContactsForAcceptedTopology(ContactBody[] bodies,
         RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded, int bodyCapacity = MaximumBodies,
-        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null)
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null,
+        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue)
     {
         // A subset, reordered ID array, or new topology must keep the original
         // complete construction/validation path and its diagnostic order.
@@ -78,7 +80,7 @@ public sealed partial class RigidContactWorld
             previous = id;
         }
         if (!acceptedOrder)
-            return new RigidContactWorld(bodies, planes, default, true, bodyCapacity).ContactsExcluding(excluded, physicalAllowed, index);
+            return new RigidContactWorld(bodies, planes, default, true, bodyCapacity).ContactsExcluding(excluded, physicalAllowed, index, contactCapacity, candidateCapacity);
 
         var canonical = bodies;
         for (int i = 0; i < bodies.Length; i++)
@@ -93,7 +95,7 @@ public sealed partial class RigidContactWorld
                 canonical[i] = body;
             }
         }
-        return BuildContacts(canonical, planes, indices, excluded, physicalAllowed, index, validatedBodies: true);
+        return BuildContacts(canonical, planes, indices, excluded, physicalAllowed, index, validatedBodies: true, contactCapacity, candidateCapacity);
     }
 
     private static void ValidatePlane(RigidPlane plane)
@@ -137,29 +139,33 @@ public sealed partial class RigidContactWorld
         return pairs.OrderBy(x => x.BodyA).ThenBy(x => x.BodyB).ToArray();
     }
     private RigidContact[] BuildContacts(ContactBody[] bodies, IReadOnlySet<(uint, uint)>? excluded = null,
-        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null)
-        => BuildContacts(bodies, _planes, _indices, excluded, physicalAllowed, index ?? _bodySpatialIndex);
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null,
+        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue)
+        => BuildContacts(bodies, _planes, _indices, excluded, physicalAllowed, index ?? _bodySpatialIndex, false, contactCapacity, candidateCapacity);
     private static RigidContact[] BuildContacts(ContactBody[] bodies, RigidPlane[] planes,
         Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)>? excluded,
-        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null, bool validatedBodies = false)
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null, bool validatedBodies = false,
+        int contactCapacity = RigidDynamicsWorld.MaximumCache, int candidateCapacity = int.MaxValue)
     {
         var contacts = new List<RigidContact>();
         bool boundedShapes = bodies.Any(b=>b.Geometry is not null);
         if (!validatedBodies) ValidatePairBodies(bodies);
         index ??= new RigidSpatialIndex(); index.Sync(bodies);
-        foreach (var pair in index.Pairs(physicalAllowed))
+        foreach (var pair in index.PairsBounded(physicalAllowed, false, candidateCapacity))
         {
             if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
             var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
             contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.BetweenOverlappingRoots(a, b));
-            if (boundedShapes && contacts.Count > RigidDynamicsWorld.MaximumCache) throw new RigidBodyException("SHAPE_CONTACT_COUNT");
+            if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
+                throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
         }
         foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in planes)
         {
             if (excluded?.Contains((Math.Min(body.State.Definition.Id,plane.Id),Math.Max(body.State.Definition.Id,plane.Id))) == true) continue;
             if (physicalAllowed is not null && !physicalAllowed(Math.Min(body.State.Definition.Id, plane.Id), Math.Max(body.State.Definition.Id, plane.Id))) continue;
             contacts.AddRange(body.Geometry is null ? RigidCollision.AgainstPlane(body.State, plane) : RigidShapeCollision.AgainstPlane(body, plane));
-            if (boundedShapes && contacts.Count > RigidDynamicsWorld.MaximumCache) throw new RigidBodyException("SHAPE_CONTACT_COUNT");
+            if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
+                throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
         }
         return contacts.OrderBy(x => x.BodyA).ThenBy(x => x.BodyB).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).ToArray();
     }

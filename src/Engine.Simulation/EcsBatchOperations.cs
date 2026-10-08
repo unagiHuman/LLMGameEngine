@@ -13,8 +13,8 @@ public sealed partial class EcsWorld
         Outside(); ArgumentNullException.ThrowIfNull(entities); _executing = true;
         try
         {
-            var owned = entities.Take(MaximumEntities + 1).ToArray();
-            if (owned.Length > MaximumEntities) throw new EcsException("ECS_ENTITY_COUNT");
+            var owned = entities.Take(EntityCapacity + 1).ToArray();
+            if (owned.Length > EntityCapacity) throw new EcsException("ECS_ENTITY_COUNT");
             var candidate = _state.Copy(); var handles = new EcsEntityHandle[owned.Length];
             for (int i = 0; i < owned.Length; i++)
             {
@@ -41,7 +41,7 @@ public sealed partial class EcsWorld
         Outside(); ArgumentNullException.ThrowIfNull(commands); _executing = true;
         try
         {
-            var owned = commands.Take(MaximumPendingCommands - _state.Pending.Count + 1).ToArray();
+            var owned = commands.Take(PendingCapacity - _state.Pending.Count + 1).ToArray();
             var candidate = _state.Copy();
             foreach (var command in owned)
             {

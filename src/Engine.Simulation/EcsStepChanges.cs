@@ -24,7 +24,7 @@ public sealed partial class EcsWorld
     internal EcsStepChangesResult ChangesFromAccepted(EcsWorld prior)
     {
         Outside(); prior.Outside();
-        if (!_registryBytes.AsSpan().SequenceEqual(prior._registryBytes) || _state.Seed != prior._state.Seed)
+        if (_scaleProfile != prior._scaleProfile || !_registryBytes.AsSpan().SequenceEqual(prior._registryBytes) || _state.Seed != prior._state.Seed)
             throw new EcsException("ECS_RESTORE_SCHEMA");
         return CaptureChanges(prior._state, _state);
     }

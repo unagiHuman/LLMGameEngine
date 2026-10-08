@@ -73,7 +73,7 @@ public sealed partial class RigidDynamicsWorld
     private static RigidDynamicsWorld LoadProfiles(ReadOnlySpan<byte> bytes)
     {
         if(IsJointPosition64Snapshot(bytes))return LoadDiscreteJointPosition64(bytes);
-        if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYSCL31"u8))return LoadScale(bytes);
+        if(IsScaleSnapshot(bytes))return LoadScale(bytes);
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYJNT28"u8))return LoadJointTypes(bytes);
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYMTL27"u8))return LoadMaterials(bytes);
         if(bytes.Length>=8&&bytes[..8].SequenceEqual("PHYSTB19"u8))return LoadStabilizationV19(bytes);
@@ -96,7 +96,7 @@ public sealed partial class RigidDynamicsWorld
     }
     private static RigidDynamicsWorld LoadCore(ReadOnlySpan<byte> bytes, RigidStaticMeshCollider[]? meshContext, RigidCollisionConfiguration? collision = null,KinematicBodyMode[]? kinematics=null)
     {
-        if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYSCL31"u8)) throw new RigidBodyException("WORLD_SCALE_LEGACY_NESTED");
+        if (IsScaleSnapshot(bytes)) throw new RigidBodyException("WORLD_SCALE_LEGACY_NESTED");
         if (bytes.Length >= 8 && (bytes[..8].SequenceEqual("PHYMESH5"u8) || bytes[..8].SequenceEqual("PHYMESH6"u8))) throw new RigidBodyException("MESH_SNAPSHOT_NESTED");
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYQRY07"u8)) throw new RigidBodyException("FILTER_SNAPSHOT_NESTED");
         if (bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYACT03"u8)) return LoadActivity(bytes, meshContext, collision,kinematics);

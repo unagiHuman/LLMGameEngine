@@ -97,13 +97,15 @@ internal sealed class RigidSpatialIndex
 
     internal PhysicsAabb BoundsFor(uint id) => _state.Tight[_state.Ids[id]];
     internal CollisionPair[] Pairs(Func<uint, uint, bool>? allowed = null, bool includeStaticPairs = false)
+        => PairsBounded(allowed, includeStaticPairs, int.MaxValue);
+    internal CollisionPair[] PairsBounded(Func<uint, uint, bool>? allowed, bool includeStaticPairs, int capacity)
     {
         var pairs = new List<CollisionPair>(); var counts = new TraversalCounts();
         for (int source = 0; source < _state.Witnesses.Length; source++)
         {
             if (!includeStaticPairs && _state.Witnesses[source].IsStatic) continue;
-            AddPairs(_state.Stationary, _state.Stationary.Root, source, includeStaticPairs, allowed, pairs, ref counts);
-            AddPairs(_state.Moving, _state.Moving.Root, source, includeStaticPairs, allowed, pairs, ref counts);
+            AddPairs(_state.Stationary, _state.Stationary.Root, source, includeStaticPairs, allowed, capacity, pairs, ref counts);
+            AddPairs(_state.Moving, _state.Moving.Root, source, includeStaticPairs, allowed, capacity, pairs, ref counts);
         }
         var result = pairs.OrderBy(p => p.BodyA).ThenBy(p => p.BodyB).ToArray();
         Statistics = Statistics with { BranchTests = counts.Branches, LeafTests = counts.Leaves, PairCount = result.Length };
@@ -120,15 +122,15 @@ internal sealed class RigidSpatialIndex
     }
     private struct TraversalCounts { internal int Branches, Leaves; }
     private void AddPairs(Tree tree, int nodeIndex, int source, bool includeStatic,
-        Func<uint, uint, bool>? allowed, List<CollisionPair> pairs, ref TraversalCounts counts)
+        Func<uint, uint, bool>? allowed, int capacity, List<CollisionPair> pairs, ref TraversalCounts counts)
     {
         if (nodeIndex < 0) return;
         var node = tree.Nodes[nodeIndex]; counts.Branches++;
         if (!Overlap(_state.Tight[source], node.Box)) return;
         if (!node.Leaf)
         {
-            AddPairs(tree, node.Left, source, includeStatic, allowed, pairs, ref counts);
-            AddPairs(tree, node.Right, source, includeStatic, allowed, pairs, ref counts); return;
+            AddPairs(tree, node.Left, source, includeStatic, allowed, capacity, pairs, ref counts);
+            AddPairs(tree, node.Right, source, includeStatic, allowed, capacity, pairs, ref counts); return;
         }
         int target = node.Body; if (target == source) return;
         var a = _state.Witnesses[source]; var b = _state.Witnesses[target];
@@ -137,7 +139,11 @@ internal sealed class RigidSpatialIndex
         counts.Leaves++;
         if (!Overlap(_state.Tight[source], _state.Tight[target])) return;
         uint x = Math.Min(a.Definition.Id, b.Definition.Id), y = Math.Max(a.Definition.Id, b.Definition.Id);
-        if (allowed is null || allowed(x, y)) pairs.Add(new(x, y));
+        if (allowed is null || allowed(x, y))
+        {
+            if (pairs.Count >= capacity) throw new RigidBodyException("WORLD_SCALE_CANDIDATE_COUNT");
+            pairs.Add(new(x, y));
+        }
     }
     private void QueryTree(Tree tree, int nodeIndex, PhysicsAabb bounds, List<uint> ids, ref TraversalCounts counts)
     {

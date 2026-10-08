@@ -27,9 +27,11 @@ public sealed partial class EcsWorld
     public EcsCommand[] PendingCommands { get { Outside(); return _state.Pending.ToArray(); } }
     public EcsEntityState[] Entities { get { Outside(); return CaptureEntities(_state); } }
 
-    public EcsWorld(IEnumerable<EcsComponentSchema> schemas, IEnumerable<EcsSystemDefinition>? systems = null, ulong seed = 1)
+    public EcsWorld(IEnumerable<EcsComponentSchema> schemas, IEnumerable<EcsSystemDefinition>? systems = null, ulong seed = 1,
+        EcsScaleProfile? scaleProfile = null)
     {
         ArgumentNullException.ThrowIfNull(schemas);
+        _scaleLimits = GetScaleLimits(scaleProfile); _scaleProfile = scaleProfile;
         _schemas = schemas.Take(MaximumSchemas + 1).OrderBy(s => s?.Id).ToArray()!;
         _systems = (systems ?? []).Take(MaximumSystems + 1).ToArray();
         if (_schemas.Length is < 1 or > MaximumSchemas || _schemas.Any(s => s is null)
@@ -42,6 +44,7 @@ public sealed partial class EcsWorld
         _state = new Storage(seed);
         _registryBytes = SerializeRegistry(_schemas, _systems);
         _fingerprint = System.Security.Cryptography.SHA256.HashData(_registryBytes);
+        _scaleFingerprint = scaleProfile is { } profile ? ComputeScaleFingerprint(profile, _scaleLimits, _fingerprint) : null;
     }
     public bool TryGetHandle(EntityId id, out EcsEntityHandle handle)
     {
@@ -130,7 +133,7 @@ public sealed partial class EcsWorld
     {
         ValidateDefinition(entity);
         if (storage.ById.ContainsKey(entity.Id)) throw new EcsException("ECS_ENTITY_DUPLICATE");
-        if (storage.Identities.Count >= MaximumEntities) throw new EcsException("ECS_ENTITY_COUNT");
+        if (storage.Identities.Count >= EntityCapacity) throw new EcsException("ECS_ENTITY_COUNT");
         int index;
         if (storage.Free.Count != 0) { index = storage.Free.Min; storage.Free.Remove(index); }
         else { index = storage.Generations.Count; storage.Generations.Add(1); }
@@ -206,10 +209,10 @@ public sealed partial class EcsWorld
                 Schema(command.ComponentId); break;
             default: throw new EcsException("ECS_COMMAND");
         }
-        if (command.Kind != EcsCommandKind.Create && (command.Handle.Index < 0 || command.Handle.Index >= MaximumEntities || command.Handle.Generation == 0)) throw new EcsException("ECS_COMMAND_HANDLE");
+        if (command.Kind != EcsCommandKind.Create && (command.Handle.Index < 0 || command.Handle.Index >= EntityCapacity || command.Handle.Generation == 0)) throw new EcsException("ECS_COMMAND_HANDLE");
     }
-    private static void Enqueue(Storage storage, EcsCommand command)
-    { if (storage.Pending.Count >= MaximumPendingCommands) throw new EcsException("ECS_COMMAND_COUNT"); storage.Pending.Add(command); }
+    private void Enqueue(Storage storage, EcsCommand command)
+    { if (storage.Pending.Count >= PendingCapacity) throw new EcsException("ECS_COMMAND_COUNT"); storage.Pending.Add(command); }
     private void Apply(Storage storage, EcsCommand command)
     {
         switch (command.Kind)
@@ -223,8 +226,8 @@ public sealed partial class EcsWorld
     }
     private void ValidateStorage(Storage storage)
     {
-        if (storage.Tick < 0 || storage.Generations.Count > MaximumEntities || storage.Identities.Count > MaximumEntities
-            || storage.Pending.Count > MaximumPendingCommands || storage.ById.Count != storage.Identities.Count
+        if (storage.Tick < 0 || storage.Generations.Count > EntityCapacity || storage.Identities.Count > EntityCapacity
+            || storage.Pending.Count > PendingCapacity || storage.ById.Count != storage.Identities.Count
             || storage.RngState != RandomStateAt(storage.Seed, storage.RngCursor)) throw new EcsException("ECS_STATE");
         for (int i = 0; i < storage.Generations.Count; i++)
         {

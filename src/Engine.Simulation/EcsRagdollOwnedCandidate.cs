@@ -60,9 +60,11 @@ public sealed partial class EcsWorld
 
     private int ValidateSnapshotSize(Storage storage)
     {
-        // Exact ECSWRL01 v1 length, including registry, slot flags, free list and SHA256.
+        // Exact ECSWRL01 v1 / ECSWRL02 v2 length, including the optional profile
+        // header, registry, slot flags, free list and SHA256.
         // Values and owner/reference relationships have already passed ValidateStorage.
-        long size = 124L + _registryBytes.Length + 5L * storage.Generations.Count + 4L * storage.Free.Count;
+        long size = 124L + (_scaleProfile is null ? 0 : ScaleSnapshotHeaderBytes)
+            + _registryBytes.Length + 5L * storage.Generations.Count + 4L * storage.Free.Count;
         foreach (var identity in storage.Identities)
         {
             size += 44L + EcsValidation.Utf8.GetByteCount(identity.Value.Name);
@@ -85,7 +87,7 @@ public sealed partial class EcsWorld
                 else if (command.Kind == EcsCommandKind.Remove) size += 36;
             }
         }
-        if (size > MaximumSnapshotBytes) throw new EcsException("ECS_SNAPSHOT_SIZE");
+        if (size > SnapshotByteCapacity) throw new EcsException("ECS_SNAPSHOT_SIZE");
         return checked((int)size);
     }
     private static long EncodedComponentSize(EcsComponent component)

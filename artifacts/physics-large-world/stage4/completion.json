@@ -1,0 +1,25 @@
+{
+  "beforeBuildWarnings": 0,
+  "remaining": "Contiguous large destroy/recreate costs5.7s and6GB; repair before Stage5",
+  "afterChecks": 176,
+  "baseline": "3ac0842",
+  "afterBuildWarnings": 0,
+  "status": "passed",
+  "diagnosticFiles": 12,
+  "stage": 4,
+  "scope": "4000 constructor/Load plus64 create/destroy, no 64Hz certification",
+  "beforeChecks": 6,
+  "legacySaveHashes": "three exact",
+  "legacyManifest": "six scenes exact",
+  "newRejections": 71,
+  "cleanup": {
+    "cacheRemoved": true,
+    "bytes": 30729480.0,
+    "files": 780
+  },
+  "largeTrace": "1000 Bodies 128 Tick, Tick64 pending RNG resume exact",
+  "recordsBeforeCompletion": {
+    "files": 3,
+    "bytes": 117329.0
+  }
+}

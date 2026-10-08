@@ -13,15 +13,15 @@ public sealed partial class RigidDynamicsWorld
     internal int MeasureSnapshotLength()
     {
         if (!ScaleProfileEnabled || _discreteJointPosition64Enabled) return Save().Length;
-        using var stream = new SnapshotCountingStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
+        using var stream = new SnapshotCountingStream(ScaleSnapshotByteCapacity - 32); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         WriteScalePayload(writer); writer.Flush(); long length = stream.Length + 32;
-        if (length > MaximumScaleSnapshotBytes) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
+        if (length > ScaleSnapshotByteCapacity) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
         return checked((int)length);
     }
 }
 
 /// <summary>Counts bytes through the real codec writer without retaining its output.</summary>
-internal sealed class SnapshotCountingStream : Stream
+internal sealed class SnapshotCountingStream(long maximum = long.MaxValue) : Stream
 {
     private long _length;
     public override bool CanRead => false;
@@ -33,6 +33,7 @@ internal sealed class SnapshotCountingStream : Stream
     {
         if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
         _length = checked(_length + count);
+        if (_length > maximum) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
     }
     public override void Flush() { }
     public override void Write(byte[] buffer, int offset, int count)
@@ -46,4 +47,13 @@ internal sealed class SnapshotCountingStream : Stream
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
+}
+
+internal sealed class ScaleSnapshotBudgetStream(int maximum) : MemoryStream
+{
+    private void Check(int count)
+    { if (count < 0 || Position > maximum - (long)count) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH"); }
+    public override void Write(byte[] buffer, int offset, int count) { Check(count); base.Write(buffer, offset, count); }
+    public override void Write(ReadOnlySpan<byte> buffer) { Check(buffer.Length); base.Write(buffer); }
+    public override void WriteByte(byte value) { Check(1); base.WriteByte(value); }
 }

@@ -56,6 +56,8 @@ public sealed partial class RigidDynamicsWorld
         _scaleProfile = scaleProfile;
         int bodyCapacity = ScaleBodyCapacity(scaleProfile);
         if (!ScaleProfileEnabled && collision?.ScaleProfile is not null) throw new RigidBodyException("WORLD_SCALE_PROFILE_REQUIRED");
+        if (collision?.ScaleProfile is { } collisionProfile && collisionProfile != scaleProfile)
+            throw new RigidBodyException("WORLD_SCALE_COLLISION_PROFILE");
         ContactManifoldCcdProfile = contactManifoldCcd;
         _jointTypesProfileEnabled = jointTypes;
         // Reuse v0 authoring validation, without changing its schema or integration.
@@ -632,7 +634,7 @@ public sealed partial class RigidDynamicsWorld
     private void ValidateState(ContactBody[] bodies, PersistentContact[] cache, JointState[] states)
     {
         foreach (var b in bodies) RigidContactSolver.Validate(b);
-        if (cache.Length > MaximumCache || states.Length != _joints.Length) throw new RigidBodyException("DYNAMICS_STATE_COUNT");
+        if (cache.Length > ContactCacheCapacity || states.Length != _joints.Length) throw new RigidBodyException("DYNAMICS_STATE_COUNT");
         var geometry = ContactsFor(bodies); (uint, uint, uint, uint, ulong)? previous = null;
         var geometryIdentity = new RigidContactIdentityLookup(geometry);
         foreach (var p in cache)

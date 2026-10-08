@@ -16,7 +16,7 @@ public sealed partial class MutableRigidSession
         WriteSnapshotPayload(writer, physics, pending, ecsLength, physicsLength,
             _ => { stream.Advance(ecsLength); stream.Advance(physicsLength); }, lifetimes, next);
         writer.Flush(); long length = stream.Length + 32;
-        if (length > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
+        if (length > SnapshotByteCapacity) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
         return checked((int)length);
     }
 }

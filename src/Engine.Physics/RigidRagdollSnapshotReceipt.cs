@@ -94,13 +94,13 @@ public sealed partial class RigidDynamicsWorld
         long innerLength = completeLength;
         if (_discreteJointPosition64Enabled)
         {
-            if (completeLength > MaximumDiscreteJointPositionSnapshotBytes)
+            if (completeLength > (LargeScaleProfileEnabled ? MaximumLargeDiscreteJointPositionSnapshotBytes : MaximumDiscreteJointPositionSnapshotBytes))
                 throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
             innerLength -= 80;
         }
         if (ScaleProfileEnabled)
         {
-            if (innerLength > MaximumScaleSnapshotBytes)
+            if (innerLength > ScaleSnapshotByteCapacity)
                 throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
         }
         else if (_materialProfileEnabled && innerLength > MaximumMaterialSnapshotBytes)

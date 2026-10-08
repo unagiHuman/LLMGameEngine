@@ -51,7 +51,7 @@ public sealed partial class RigidDynamicsWorld
         for (int i = 0; i < cacheCount; i++)
             cache[i] = new(reader.UInt(), reader.UInt(), (ulong)reader.Raw(), reader.Vector(), reader.Vector(), reader.Vector(), reader.Raw(), reader.Vector(), reader.UInt(), reader.UInt());
         var nested = reader.Bytes(nestedLength);
-        if (nested.Length >= 8 && nested[..8].SequenceEqual("PHYSCL31"u8)) throw new RigidBodyException("WORLD_SCALE_LEGACY_NESTED");
+        if (IsScaleSnapshot(nested)) throw new RigidBodyException("WORLD_SCALE_LEGACY_NESTED");
         if (reader.Remaining != 0 || nested.Length >= 8 && (nested[..8].SequenceEqual("PHYMTL27"u8) || nested[..8].SequenceEqual("PHYJNT28"u8))) throw new RigidBodyException("MATERIAL_SNAPSHOT_NESTED");
         var world = Load(nested);
         if (world._cache.Length != 0 || !world.SaveWithoutMaterials().AsSpan().SequenceEqual(nested)) throw new RigidBodyException("MATERIAL_SNAPSHOT_CANONICAL");

@@ -91,3 +91,23 @@ Sleep時間は平均が悪化、最大は25.242→21.486ms。新側Tick4／6は1
 初回は診断のreflection JSON出力で停止した。明示writerへ修正し、同じ診断を両productへ適用して成功した。製品Runtime設定を変更していない。小さい失敗記録と成功結果・source／product hashは `artifacts/physics-large-world/stage3/` に保持する。次は工程4の専用1024／4096 World、2048／8192 ECS、FIFOと内外保存予算を接続し、まず1,000個の作成・Step・削除・Loadを確認する。
 
 工程3の私有source／Build／CLI cacheは774file・30,200,624bytesを削除済み。診断source12fileの全hashを両productで照合し、小さいJSON5個と共有工具を維持する。
+
+## 工程4: 明示容量と保存予算
+
+基準は工程3コミット `3ac0842`。[専用profileとcodec](../spec/physics-large-scale-v37.md)。WorldのTest1024／Test4096、ECSのTest2048／Test8192、MutableのFIFO1024／4096とpending payload4／8MiBを接続した。新World16MiB／ECS8・16MiB／Session32・48MiBを独立に検査し、新headerのprofile・容量表・fingerprintをLoadで照合する。候補262,144、接触・warm・Trigger65,536はBody数とは別に制限し、候補・Trigger・保留payloadは追加・配列確保前に拒否する。旧codec・fingerprint・旧容量は維持した。Game／checkpoint／wire／metadataは既存境界であり、このSession合格から外側の対応完了を推定しない。
+
+旧／新最小Release CoreCLR buildは警告・error0。同一診断sourceの旧6／新176確認、新71拒否。旧World／ECS／Sessionの3完全保存hashと従来6fixture manifestが一致。新1,000 Bodyの生成・999削除／再生成、full handle世代、遅いJobs失敗のRNG／FIFO／完全保存保持、固定seed128TickとTick64のpending付き再開を確認した。全TickのeventとTick96／128完全保存が一致。4,000 Bodyは構築・canonical Loadと64個の生成／削除までで、密集4,000や全破棄を試していない。
+
+|単発の操作|時間ms|coordinator割当MB|
+|---|---:|---:|
+|1,000個にする999生成受付／実行|52.495／66.029|45.190／52.211|
+|999削除受付／実行|4.748／5,658.504|3.176／6,334.452|
+|999再生成受付／実行|27.777／5,787.885|45.279／6,599.567|
+|4,000個構築／Save／Load|88.392／14.642／99.660|133.240／46.283／153.645|
+|4,000個で64生成／削除実行|106.245／2,981.158|119.482／3,204.689|
+
+1,000個の短い通常StepChangesはwarm2後の4Tickで16.011〜17.539ms、21.766MB/Tick。1,000個Sessionは909,296bytes、4,000個は3,621,227bytesだった。単発・短窓なのでp95／p99、長期64Hz、retained peak・worker割当の証明にはしない。
+
+大規模化で露出した削除・Tick0以外の生成の逐次構造費用を、Sleep工程より先に限定改善する。中間のTrigger／warm／wake・参照寿命・最初の拒否を保存し、条件を満たさなければ従来の各境界へ戻す。一般journalが完了したとは扱わない。
+
+結果・source／product hashは `artifacts/physics-large-world/stage4/` の小さいJSON4個。両productの診断12fileを照合し、私有source／Build／CLI cache780file・30,729,480bytesを削除した。共有工具・package cacheを維持する。次はこの構造費用、工程5のSleep／Island、工程6の接触・CCD、工程7の制作接続の順。

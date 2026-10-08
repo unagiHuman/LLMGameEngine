@@ -58,19 +58,21 @@ public sealed partial class MutableRigidSession
         // An externally supplied World has not acquired this owner's acceptance
         // receipt. Preserve the complete canonical codec checks at this entrance.
         _physics = jointTopology ? physics.WithContactManifoldCcd() : RigidDynamicsWorld.Load(physics.Save());
+        _scaleLimits = GetScaleLimits(_physics.ScaleProfile);
         _jointTopology = jointTopology;
         if (jointTopology) foreach (var joint in _physics.Joints) _jointLifetimes.Add(joint.Id, _nextJointGeneration++);
         if (_physics.Tick != 0) throw new EcsException("MUTABLE_INITIAL_TICK");
         if (_physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");
-        var roots = bindings.Take((_physics.ScaleProfileEnabled ? EcsWorld.MaximumEntities : 96) + 1).OrderBy(r => r.EntityId).ToArray();
+        var roots = bindings.Take((_physics.ScaleProfileEnabled ? EntityCapacity : 96) + 1).OrderBy(r => r.EntityId).ToArray();
         var all = ColliderIds(_physics);
-        if (_physics.ScaleProfileEnabled && (all.Length > EcsWorld.MaximumEntities || roots.Length > EcsWorld.MaximumEntities))
+        if (_physics.ScaleProfileEnabled && (all.Length > EntityCapacity || roots.Length > EntityCapacity))
             throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
         if (roots.Length != all.Length || roots.Any(r => !r.EntityId.IsValid)
             || roots.Select(r => r.EntityId).Distinct().Count() != roots.Length
             || !roots.Select(r => r.ColliderId).Order().SequenceEqual(all)) throw new EcsException("MUTABLE_BINDINGS");
         var extra = (extraSchemas ?? []).Take(EcsWorld.MaximumSchemas + 1).ToArray();
-        _ecs = new EcsWorld(new[] { EcsPhysicsSession.BindingSchema, EcsPhysicsSession.PoseSchema }.Concat(extra), systems, seed);
+        _ecs = new EcsWorld(new[] { EcsPhysicsSession.BindingSchema, EcsPhysicsSession.PoseSchema }.Concat(extra), systems, seed,
+            EcsProfileFor(_physics.ScaleProfile));
         var mirror = new PhysicsMirror(_physics);
         _ecs.CreateEntities(roots.Select(root => RootEntity(root.EntityId,
             "physics/" + root.ColliderId.ToString(System.Globalization.CultureInfo.InvariantCulture), root.ColliderId, mirror, [])));
@@ -81,7 +83,7 @@ public sealed partial class MutableRigidSession
     private MutableRigidSession(EcsWorld ecs, RigidDynamicsWorld physics, PhysicsEntityBinding[] fixedBindings,
         byte[] lineage, Command[] pending, bool jointTopology = false, Dictionary<uint, ulong>? jointLifetimes = null, ulong nextJointGeneration = 1,
         bool authoringTopology = false, bool editableController = false)
-    { _ecs = ecs; _physics = physics; _fixedBindings = fixedBindings; _lineage = lineage; _pending = pending;
+    { _ecs = ecs; _physics = physics; _scaleLimits = GetScaleLimits(physics.ScaleProfile); _fixedBindings = fixedBindings; _lineage = lineage; _pending = pending;
       _jointTopology = jointTopology; _authoringTopology = authoringTopology; _editableController = editableController;
       _jointLifetimes = jointLifetimes ?? []; _nextJointGeneration = nextJointGeneration; Validate(ecs, physics); }
 
@@ -99,7 +101,7 @@ public sealed partial class MutableRigidSession
         Outside(); ArgumentNullException.ThrowIfNull(entity); ProtectDefinition(entity);
         Queue(new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: entity), EncodeBody(addition)));
     }
-    /// <summary>Atomically accepts an input-ordered batch into the existing 64-command FIFO.
+    /// <summary>Atomically accepts an input-ordered batch into this profile's bounded FIFO.
     /// Each creation keeps the same structural boundary as QueueCreateBody. Resolve new
     /// handles by entity UUID after a successful Step.</summary>
     public void QueueCreateBodies(IEnumerable<MutableRigidBodyCreation> creations)
@@ -107,13 +109,17 @@ public sealed partial class MutableRigidSession
         Outside(); ArgumentNullException.ThrowIfNull(creations); _busy = true;
         try
         {
-            var owned = creations.Take(MaximumPendingCommands - _pending.Length + 1).ToArray();
-            if (owned.Length > MaximumPendingCommands - _pending.Length) throw new EcsException("MUTABLE_PENDING_COUNT");
+            var owned = creations.Take(PendingCapacity - _pending.Length + 1).ToArray();
+            if (owned.Length > PendingCapacity - _pending.Length) throw new EcsException("MUTABLE_PENDING_COUNT");
             var commands = new Command[owned.Length];
+            long payloadLength = LargeScaleProfileEnabled ? PendingPayloadLength(_pending) : 0;
             for (int i = 0; i < owned.Length; i++)
             {
                 var creation = owned[i]; ArgumentNullException.ThrowIfNull(creation.Entity); ProtectDefinition(creation.Entity);
                 commands[i] = new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: creation.Entity), EncodeBody(creation.Addition));
+                // Stop before authoring the next body once this accepted-prefix
+                // budget is exceeded; a rejected batch never publishes its prefix.
+                if (LargeScaleProfileEnabled) { payloadLength += PendingCommandLength(commands[i]); CheckPendingPayloadLength(payloadLength); }
             }
             QueueCommands(commands);
         }
@@ -123,15 +129,15 @@ public sealed partial class MutableRigidSession
     { Outside(); ArgumentNullException.ThrowIfNull(entity); ProtectDefinition(entity); Queue(new(Kind.Create, new(EcsCommandKind.Create, Entity: entity))); }
     public void QueueDestroy(EcsEntityHandle handle)
     { Outside(); Queue(new(Kind.Destroy, new(EcsCommandKind.Destroy, handle))); }
-    /// <summary>Atomically accepts current full handles in input order. The 64-command
-    /// limit and each removal's generation, trigger and wake boundary are unchanged.</summary>
+    /// <summary>Atomically accepts current full handles in input order. The profile's
+    /// FIFO limit and each removal's generation, trigger and wake boundary are preserved.</summary>
     public void QueueDestroyBodies(IEnumerable<EcsEntityHandle> handles)
     {
         Outside(); ArgumentNullException.ThrowIfNull(handles); _busy = true;
         try
         {
-            var owned = handles.Take(MaximumPendingCommands - _pending.Length + 1).ToArray();
-            if (owned.Length > MaximumPendingCommands - _pending.Length) throw new EcsException("MUTABLE_PENDING_COUNT");
+            var owned = handles.Take(PendingCapacity - _pending.Length + 1).ToArray();
+            if (owned.Length > PendingCapacity - _pending.Length) throw new EcsException("MUTABLE_PENDING_COUNT");
             QueueCommands(owned.Select(handle => new Command(Kind.Destroy, new(EcsCommandKind.Destroy, handle))).ToArray());
         }
         finally { _busy = false; }
@@ -147,7 +153,7 @@ public sealed partial class MutableRigidSession
     private void QueueCommands(Command[] commands)
     {
         if (commands.Length == 0) return;
-        if (_pending.Length + commands.Length > MaximumPendingCommands) throw new EcsException("MUTABLE_PENDING_COUNT");
+        if (_pending.Length + commands.Length > PendingCapacity) throw new EcsException("MUTABLE_PENDING_COUNT");
         var pending = _pending.Concat(commands).ToArray();
         foreach (var command in commands)
         {
@@ -158,7 +164,12 @@ public sealed partial class MutableRigidSession
                 throw new EcsException("MUTABLE_JOINT_EDIT_PENDING");
         }
         var world = _ecs.Fork(); var ecsCommands = new List<EcsCommand>();
-        foreach (var command in commands) ValidateCommand(command, world, ecsCommands);
+        long payloadLength = LargeScaleProfileEnabled ? PendingPayloadLength(_pending) : 0;
+        foreach (var command in commands)
+        {
+            ValidateCommand(command, world, ecsCommands);
+            if (LargeScaleProfileEnabled) { payloadLength += PendingCommandLength(command); CheckPendingPayloadLength(payloadLength); }
+        }
         if (ecsCommands.Count != 0) world.QueueCommands(ecsCommands);
         ValidateAuthoringPending(pending);
         _ = ValidateSnapshotSizeCandidate(_ecs, _physics, pending); _pending = pending;
@@ -471,7 +482,8 @@ public sealed partial class MutableRigidSession
     {
         mirror ??= new PhysicsMirror(physics);
         if (physics.ScaleProfile != _physics.ScaleProfile) throw new EcsException("MUTABLE_SCALE_PROFILE");
-        if (physics.ScaleProfileEnabled && mirror.ColliderIds.Length > EcsWorld.MaximumEntities) throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
+        if (ecs.ScaleProfile != EcsProfileFor(physics.ScaleProfile)) throw new EcsException("MUTABLE_ECS_SCALE_PROFILE");
+        if (physics.ScaleProfileEnabled && mirror.ColliderIds.Length > EntityCapacity) throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
         if (physics.StabilizationV19Enabled && !_editableController) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
         if (_editableController && (!_jointTopology || !_authoringTopology)) throw new EcsException("MUTABLE_EDITABLE_CONTROLLER_PROFILE");
         if (physics.JointTypesProfileEnabled != _physics.JointTypesProfileEnabled || physics.JointTypesProfileEnabled && !_authoringTopology)

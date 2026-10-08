@@ -29,7 +29,7 @@ public sealed class RigidCollisionConfiguration
     public const int MaximumColliders = 96, MaximumPairs = 4560;
     public RigidWorldScaleProfile? ScaleProfile { get; }
     public int ColliderCapacity => RigidDynamicsWorld.ScaleBodyCapacity(ScaleProfile) + 32;
-    public int PairCapacity => ScaleProfile is null ? MaximumPairs : 41328;
+    public int PairCapacity => RigidDynamicsWorld.GetScaleLimits(ScaleProfile).DisabledPairs;
     private readonly ColliderCollisionFilter[] _filters;
     private readonly DisabledCollisionPair[] _disabled;
     private readonly Dictionary<uint, ColliderCollisionFilter> _metadata;
@@ -126,9 +126,14 @@ public sealed partial class RigidDynamicsWorld
         if (_collision is null || !_collision.Filters.Any(f => f.IsTrigger)) return [];
         var pairs = new List<TriggerPair>();
         bool Eligible(uint a,uint b) => (Metadata(a).IsTrigger || Metadata(b).IsTrigger) && FilterPair(a,b);
-        void Add(uint a,uint b) => pairs.Add(new(Math.Min(a,b),Math.Max(a,b)));
+        void Add(uint a,uint b)
+        {
+            if (LargeScaleProfileEnabled && pairs.Count >= TriggerCapacity) throw new RigidBodyException("WORLD_SCALE_TRIGGER_COUNT");
+            pairs.Add(new(Math.Min(a,b),Math.Max(a,b)));
+        }
         _queryBodyIndex.Sync(bodies);
-        foreach (var pair in _queryBodyIndex.Pairs(Eligible, includeStaticPairs: true))
+        foreach (var pair in _queryBodyIndex.PairsBounded(Eligible, includeStaticPairs: true,
+            capacity: LargeScaleProfileEnabled ? CandidateCapacity : int.MaxValue))
         {
             var a = bodies[_indices[pair.BodyA]]; var b = bodies[_indices[pair.BodyB]];
             if (QueryOverlaps(a,b)) Add(pair.BodyA,pair.BodyB);
