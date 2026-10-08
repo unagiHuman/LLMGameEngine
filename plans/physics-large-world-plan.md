@@ -53,6 +53,8 @@
 
 手を付ける順序はこの表とし、最初の実装単位は1の「Mutableのbatch生成・削除とPose一括同期」。page化の前でも、同じ候補を1体ごとに作り直す費用を除ける。1,000個の主要経路が成立してから4,000個へ広げ、各段階の必要な確認が通れば次へ進む。計画作成時は保存だけだったが、その後のユーザー依頼により順次実装を開始した。[現在地と実測](physics-large-world-progress.md)を参照し、計画の記載を全工程の実行済みという意味にはしない。
 
+2026-10-09の工程6の分割は、6.1の限定raw Sphere CCD候補、6.2の明示Large共有Ragdoll／ECS、6.3の固定terrainに限定した単一Capsule Controllerの容量・保存接続の順とする。6.3の初回はactor以外のDynamic／kinematic、Joint／CCD／Sleep等を追加せず、既存Controllerの旧拒否を保持する明示入口で扱う。一般Dynamic／回転支持／Joint Controller、Shape／Joint／Mesh CCD、Capsule／Hull／Compoundの大規模混在と密な最大Islandは残る項目として記録する。工程5の一般active中心処理と全体copy／graphも残り、限定改善を全工程の受入としない。性能目標の超過だけで後続の制作接続を停止せず、各対応範囲・失敗保持・保存互換性を確認して工程7へ進む。
+
 ## 大量生成と状態の所有
 
 公開APIはbatchの入力と結果handleをまとめて受け渡し、既存単体操作も維持する。生成EntityId・BodyId、入力順、slot/generation、Joint endpoint lifetimeを検査する。callerの配列や可変参照をaccepted storageに保持しない。

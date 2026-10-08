@@ -4,11 +4,14 @@
 
 |工程|現在地|残る作業|
 |---:|---|---|
-|0|Test256の基準観測・所有／保存境界の整理済み|大規模profileの最終byte予算は4のcodec実装時に実測照合|
-|1|batch受付、私有Fork、Pose一括同期、一般Mutableの遅延保存、限定Tick0生成を実装・短時間確認済み|進行中の一般生成／削除・混在FIFOのjournal集約|
+|0|Test256基準観測・所有／保存境界を整理し、工程4で大規模byte予算も照合済み|昇格時の通常JIT・自然GCの長い計測|
+|1|batch受付、私有Fork、Pose一括同期、遅延保存、限定Tick0生成と状態なし連続生成／削除を確認済み|状態のある一般生成／削除・混在FIFOのjournal集約|
 |2|ECS component page、compact Step、Bodyの受理page／dense adapterを実装・短時間確認済み|Solver denseの全copy・全page比較・二重保持、allocator copyは残る|
-|3|Body空間index・候補filter・Ray／Overlap／Triggerを実装・短時間確認済み|Cast／CCDのswept候補は旧走査を維持。索引copy・全witness検査は残る|
-|4～7|未着手|明示容量→Sleep／Island→密なSolver／CCD→制作接続|
+|3|Body空間index・候補filter・Ray／Overlap／Triggerを確認済み。工程6.1でraw Sphere CCD候補を限定接続|一般Cast／Shape／Joint／Mesh CCD、索引copy・全witness検査|
+|4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
+|5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
+|6|限定raw Sphere CCDと明示Large共有Ragdoll／ECSの完全状態・短窓を確認済み|固定terrain限定Capsule Controllerを次に実装。密な最大Island／Jointの局所費用、新形状・一般Controller／CCDも残る|
+|7|未着手|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
 
 ## 初回の変更と証拠
 
@@ -220,3 +223,20 @@ Tick内数値receiptは入力全検査／全Sleep判定後に開始し、exact B
 各版各cell warm1／測定2の1窓で、終端完全Session／Physics Save・event・長が一致。正常Tickの実観測はtree構築4／query128／selfを含む候補128／Body Narrowphase0。全Sphereのtree構築とSessionの全体準備は残る。構築・公開Saveを計測外にした疎な非衝突配置であり、全Body CCD・密な衝突・一般Shape／Joint／Controller CCD・p95／p99・長期64Hzの保証ではない。
 
 次は工程6.2として、明示Large共有RagdollとECSの容量・新codecを接続する。旧factoryと旧bytesを維持し、新経路だけ子profile／保存予算を照合する。その後に残る新形状／Controllerと制作接続へ進む。旧5.x suite／128Tick／header／burst／GPUを繰り返していない。小さい4JSONは `artifacts/physics-large-world/stage6-sphere-ccd/`。両版診断18fileのhashを照合し、私有source／Build／CLI cache801file・32,616,013bytesを削除済み。
+
+## 工程6.2: 明示Large共有Ragdoll・ECS
+
+基準は工程6.1コミット `51e4b31`。[公開契約と容量](../spec/physics-large-ragdoll-v37.md)。`CreateLargeSharedWorld`だけが大規模共有flagと新`RAGSHR37`を選び、`RagdollEcsSession`は対応ECS2048／8192と新`RAGECS37`を使う。初期rootは一括生成、全Colliderと骨subsetの保護・共通Tick・完全pair公開を維持。旧factoryで受理される小さいLarge Worldは旧`RAGSHR01`、旧`RAGECS01`で受理される小さい`ECSWRL02`子も維持し、new matching規則を後付けしなかった。
+
+World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytesの明示header／fingerprintを実装。count／byte／profileをarray前にchecked longで検査し、全外部Loadは意味検査とcanonical reencodeを行う。Fork／Restoreはnew flagとprofileを照合する。既存のRagdoll高速保存長receiptをLargeへ拡張せず、完全writer fallbackを維持した。
+
+両版最小buildは警告・error0、旧14／新74focused。共通8 authority hashが一致し、新codec自己検査5hashを保持。実Humanoidの元JP64／RAGPOSE1とPhysics・Recovery、混在旧codec、旧小Large factoryと実際に受理される旧pairの新ECS子を確認。1,000／4,000 rootは独立のpublic World＋明示profile ECSの手動mirrorを参照とし、各2Tickの完全子Save・Entity／handle／component・RNG／FIFO・event、骨15／BallSocket14、完全Load／Restore suffixが一致した。新小sceneでworker1／2／4、Fork双方、後段ECS失敗のdrain・RNG／pending保持、header／profile／count／子byte／Restore mismatch拒否を確認した。
+
+|新しい実RagdollEcsSessionのみ|平均／最大ms|coordinator MB/Tick|完全pair保存bytes|
+|---|---:|---:|---:|
+|1,000 root|17.490／18.344|12.613|1,124,125|
+|4,000 root|71.829／77.101|43.505|4,421,125|
+
+各cell warm1／測定2のserial1窓、自然GCを含む。15骨は接触のない整列Sphere／Box、全Body同速度1/64、重力0で、実Humanoidの一般床接触品質とは別。構築・イベントhash・終端公開Save／Loadは計測外だが、Step内のLarge完全保存長fallbackは含む。旧版に大規模pairがないため、参照経路の時間から旧→新改善率を作らない。一般密集／長期64HzとGame／Lab／Console／SDKは未認証。
+
+次は工程6.3の固定terrain限定Capsule Controllerの明示Large入口と保存・Query profile引継ぎへ進む。一般Dynamic／回転支持／Joint Controller、Capsule／Hull／Compound混在、Shape／Joint／Mesh CCD、最大Island費用は後続として残す。旧5.x suite／128Tick／GPU／hostを繰り返していない。小さい4JSONは `artifacts/physics-large-world/stage6-ragdoll-ecs/`。両版診断19fileのhashを照合し、私有source／Build／CLI cache806file・32,992,642bytesを削除済み。

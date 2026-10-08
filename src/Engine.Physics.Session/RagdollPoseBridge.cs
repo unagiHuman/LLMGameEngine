@@ -84,14 +84,16 @@ public sealed partial class RagdollPoseBridge
         => new(worldAtTickZero, bindings, instanceId, true);
 
     private RagdollPoseBridge(RigidDynamicsWorld worldAtTickZero, IEnumerable<RagdollBoneBinding> bindings,
-        uint instanceId, bool sharedWorldEnabled)
+        uint instanceId, bool sharedWorldEnabled, bool largeSharedWorldEnabled = false)
     {
         ArgumentNullException.ThrowIfNull(worldAtTickZero); ArgumentNullException.ThrowIfNull(bindings);
         if (instanceId == 0) throw new RigidBodyException("RAGDOLL_INSTANCE_ID");
         ValidateProfile(worldAtTickZero);
+        if (largeSharedWorldEnabled) _ = LargeSharedBodyCapacity(worldAtTickZero.ScaleProfile);
         if (worldAtTickZero.Tick != 0) throw new RigidBodyException("RAGDOLL_INITIAL_TICK");
         _bindings = bindings.Take(MaximumBones + 1).OrderBy(b => b.BoneId).ToArray();
         _sharedWorldEnabled = sharedWorldEnabled;
+        _largeSharedWorldEnabled = largeSharedWorldEnabled;
         ValidateBindings(worldAtTickZero, _bindings, sharedWorldEnabled);
         InstanceId = instanceId; _prototype = worldAtTickZero.Fork();
         _physics = worldAtTickZero.Fork();
@@ -110,6 +112,7 @@ public sealed partial class RagdollPoseBridge
         // Prototype is private, never stepped or replaced, and exposes no mutable authority.
         _prototype = accepted._prototype; _prototypeSnapshot = accepted._prototypeSnapshot;
         _sharedWorldEnabled = accepted._sharedWorldEnabled;
+        _largeSharedWorldEnabled = accepted._largeSharedWorldEnabled;
         _physics = accepted._physics.ForkAcceptedRagdollCandidate(); _animation = accepted._animation;
         _recoverySource = accepted._recoverySource;
         _recoveryTarget = accepted._recoveryTarget; _recoveryWeight = accepted._recoveryWeight;
@@ -366,6 +369,12 @@ public sealed partial class RagdollPoseBridge
     }
     private void ValidateComplete(bool usePrototypeSnapshot = true)
     {
+        if (_largeSharedWorldEnabled)
+        {
+            _ = LargeSharedBodyCapacity(_prototype.ScaleProfile);
+            if (!_sharedWorldEnabled || _physics.ScaleProfile != _prototype.ScaleProfile)
+                throw new RigidBodyException("RAGDOLL_SCALE_PROFILE");
+        }
         if (!_prototypeValidated)
         {
             ValidateProfile(_prototype); ValidateProfile(_physics); ValidateBindings(_prototype, _bindings, _sharedWorldEnabled);
