@@ -46,11 +46,14 @@ public sealed partial class RigidDynamicsWorld
                 && (_beforeActivity is null ? activity is null
                     : activity is not null && _beforeActivity.AsSpan().SequenceEqual(activity));
 
-        internal bool TryRepeat(ContactBody[] bodies, BodySleepState[]? activity)
+        internal bool TrySkipRemaining(ContactBody[] bodies, BodySleepState[]? activity, int remainingIterations)
         {
-            // Recheck the full input, even when the same candidate array is used.
+            // Recheck the full input once at the next pass boundary, even when
+            // the same candidate array is used. The remaining private passes
+            // have no writes, callbacks or scheduling after this match: each
+            // would repeat this same successful no-change certificate.
             if (!_unchanged || !Same(bodies, activity)) return false;
-            SkippedIterationCount++;
+            SkippedIterationCount += remainingIterations;
             return true;
         }
 

@@ -156,7 +156,12 @@ public sealed partial class RigidDynamicsWorld
             if (k.BodyId <= previous) throw new RigidBodyException("DYNAMICS_INPUT_ID"); previous = k.BodyId; _ = DynamicIndex(k.BodyId);
             DynamicsMath.Bound(k.Impulse, 32 * S); DynamicsMath.Bound(k.WorldOffset, 16 * S);
         }
-        if (forces.Length == 0 && kicks.Length == 0 && TrySkipIdleTick(timing, out var idleResult)) return idleResult;
+        if (forces.Length == 0 && kicks.Length == 0 && TrySkipIdleTick(timing, out var idleResult))
+        {
+            LastPlaneContactRowBuildCount = LastPlaneContactRowReuseCount = 0;
+            return idleResult;
+        }
+        _planeContactRowBuildCount = _planeContactRowReuseCount = 0;
         bool largePrimitivePreparation = LargePrimitivePreparationProfile();
         // Only exact successful Body arithmetic is reused. Global geometry,
         // activity, warm state and final residual checks retain their old calls.
@@ -313,6 +318,8 @@ public sealed partial class RigidDynamicsWorld
         LastConvergedPositionIterationCount = convergedPositionIterations;
         LastCoupledPositionFallbackCount = _coupledPositionFallbacks;
         LastNoChangePositionIterationCount = noChangePositionMemo?.SkippedIterationCount ?? 0;
+        LastPlaneContactRowBuildCount = _planeContactRowBuildCount;
+        LastPlaneContactRowReuseCount = _planeContactRowReuseCount;
         _lastTickValidationReceiptUsed = tickValidationReceipt is not null;
         if(timing is not null)
         {
@@ -367,12 +374,20 @@ public sealed partial class RigidDynamicsWorld
         }
         int iterationCount = 0;
         var coupledSymbolic = _coupledJointPosition64Enabled ? workspace?.Coupled.Symbolic ?? new RigidShapeJointProjection.CoupledSymbolicMemo() : null;
-        for (int iteration = 0; iteration < (_discreteJointPosition64Enabled ? 64 : PositionIterations); iteration++)
+        int iterationBudget = _discreteJointPosition64Enabled ? 64 : PositionIterations;
+        for (int iteration = 0; iteration < iterationBudget; iteration++)
         {
-            iterationCount++;
             // Preserve the logical iteration budget. Serial/activity passes do
             // not Schedule inside position; no scheduler check is hidden here.
-            if (noChangeMemo?.TryRepeat(candidate, activity) == true) continue;
+            // After one full reinput match, no private writes occur between the
+            // remaining no-op passes. Final residual checks still follow below.
+            int remainingIterations = iterationBudget - iteration;
+            if (noChangeMemo?.TrySkipRemaining(candidate, activity, remainingIterations) == true)
+            {
+                iterationCount += remainingIterations;
+                break;
+            }
+            iterationCount++;
             noChangeMemo?.Begin(candidate, activity);
             // The explicit coupled mode accepts an already valid current pose
             // without introducing unnecessary correction or factorization.

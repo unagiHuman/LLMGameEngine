@@ -188,3 +188,20 @@ Tick内数値receiptは入力全検査／全Sleep判定後に開始し、exact B
 全Sleepはwarm2／測定4、部分activeはwarm1／測定2の各1窓。完全終端Save・event・保存長が一致。旧側のGC外れ値を保持し、前工程との違うrunの比率を合算しない。前のfocused suite／cold4,000／burst／header／床測定は繰り返していない。比較microとSession費用を分け、p95／p99・長期64Hzは未認証。
 
 次は工程5.3で、全Bodyが変わらない位置反復の残り回数をまとめて省き、静止BodyとPlaneの成功接触行をexact witnessで再利用する。全体の検査・残差・wakeを維持し、全数geometry準備を限定して減らす。工程6／7は引き続き未着手分が残る。小さい結果とsource／product hashは `artifacts/physics-large-world/stage5-id-order/` の6JSONに保存する。診断16fileのhashを両版で照合し、私有source／Build／CLI cache794file・32,021,117bytesを削除済み。
+
+## 工程5.3: Plane行と残りの無変更反復
+
+基準は工程5.2コミット `90a0acb`。[限定再利用の契約](../spec/physics-sleep-island-v1.md)。単純Sphere／Box／PlaneのLarge2/3で、coordinatorの成功接触行を完全Body値・Geometry参照・全flag・Plane値で再利用する。空行も対象とし、旧全Body検査・filter／除外・Plane検査／ID guard・総数上限・接触順・最終残差を維持した。Body×Plane以下の表はimmutable行とFork別wrapperで所有し、最初の成功書込で辞書を分離する。workerへproviderを共有しない。全入力が変わらなかった完全成功passの次入口で一度再照合し、残りの無変更位置反復を一括して省く。logical16と終端検査は維持する。
+
+最小build両版は警告・error0。旧57／新88focused、16完全保存・event・接触等hashと3拒否が一致。primitive／明示Geometryの空行・接触、skin／slop境界、velocity／momentum・mass・Material・Plane offset／filter・削除ID再利用、Fork双方とcaller配列、Sleep wake、worker1／2／4、遅いECS失敗のdrain・RNG／FIFO保持を確認した。独立のpublic全Body×Plane Narrowphaseをoracleに使い、Legacyの別ALCも同じ結果だった。
+
+初回の検証は、無変更Tickでも行providerを必ず呼ぶと仮定して停止した。実際には既存の接触全体cacheが先に返し、Build／Reuse0が合法である。製品を変えず、変化する入力trace全体で採用を確認する診断へ修正した。実観測はmixed無変更0／0、次Tick実計算8／再利用24、その次16／16。Sleep traceも24／16／8行を再利用し、serialとSleep Jobsで無変更60pass省略、SleepなしJobsは省略0を維持した。
+
+|4,000 Body Session|旧→新平均ms|旧→新最大ms|旧→新coordinator MB/Tick|
+|---|---:|---:|---:|
+|active128|50.868→44.275|51.175→46.429|55.277→41.333|
+|active256|58.015→38.987|65.218→39.511|55.618→42.179|
+
+各版各cell warm1／測定2の1窓、終端完全Save／event／長が一致。GCを含む短窓の変動を保持し、active128と256の単調な費用関係やp95／p99を推定しない。全Sleep／cold4,000／床性能／burst／header／128Tickを繰り返していない。全Body検査・dense copy・Sleep graph／全ECS mirrorと、Forkごとの行辞書copyは残る。一般active中心の処理・15.625ms予算・長期64Hzは未達で、この限定改善を工程5全体の受入完了としない。
+
+次は工程6で限定Sphere CCDの保守的移動候補、接触／Joint・新形状と少数ragdoll／Controllerの大規模profile接続を順に扱う。工程5の残る全体準備はbacklogとして維持し、性能目標の超過だけで他の制作機能を止めない。小さい5JSONは `artifacts/physics-large-world/stage5-plane/`。両版診断17fileのhashを照合し、私有source／Build／CLI cache797file・32,291,358bytesを削除済み。

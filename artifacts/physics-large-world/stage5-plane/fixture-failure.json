@@ -1,0 +1,8 @@
+{
+  "status": "diagnostic-fixture-failure",
+  "baseline": "90a0acb",
+  "run": "initial",
+  "failure": "mixed-plane-tick1-successful-plane-row-observation",
+  "reason": "The unchanged initial zero-impulse/gravity0 fixture can use the existing complete prepared-contact cache; Plane-row provider invocation is not required on every Tick. Successful zero counters are legal. Verify reuse only on a genuinely changed later input.",
+  "productionChangedForRepair": false
+}

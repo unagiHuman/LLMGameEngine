@@ -46,6 +46,7 @@ public sealed partial class RigidDynamicsWorld
         _physicalExcluded = accepted._physicalExcluded;
         _physicalBodyIndex = accepted._physicalBodyIndex.Fork();
         _queryBodyIndex = accepted._queryBodyIndex.Fork();
+        _planeContactRows = accepted._planeContactRows?.Fork();
         _triggerPairs = accepted._triggerPairs;
         _sleepSettings = accepted._sleepSettings;
         _sleepStates = (BodySleepState[])accepted._sleepStates.Clone();

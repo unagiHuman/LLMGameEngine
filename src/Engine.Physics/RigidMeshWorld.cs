@@ -71,7 +71,7 @@ public sealed partial class RigidDynamicsWorld
     {
         var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded,
             BodyCapacity, PhysicalPairAllowed, _physicalBodyIndex, ContactCapacity,
-            LargeScaleProfileEnabled ? CandidateCapacity : int.MaxValue);
+            LargeScaleProfileEnabled ? CandidateCapacity : int.MaxValue, PlaneContactRowProvider());
         if (ScaleProfileEnabled && baseline.Length > ContactCapacity) throw new RigidBodyException("WORLD_SCALE_CONTACT_COUNT");
         if (_meshes.Length == 0) return baseline;
         if (baseline.Length > ContactCapacity) throw new RigidBodyException("MESH_CONTACT_COUNT");

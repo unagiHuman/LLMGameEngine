@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程5.3のPlane行・残り無変更反復まで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-sleep-island-v1.md)。限定Large2/3 primitiveでfull Body＋Geometry参照＋flags＋Planeの成功行をCOW再利用、bulk反復省略でもlogical16／終端残差維持。旧57／新88focused、16完全保存／接触／event hash・3拒否・worker1／2／4・Legacy一致。4,000 active128/256平均50.868→44.275／58.015→38.987ms、割当約55→41／42MB/Tick。初回のcounter仮定はfixture修正として記録、cache797file・32.29MB削除済み。次は工程6の限定Sphere CCD候補、その後の接触／Joint・新形状／ragdoll／Controllerと制作接続。工程5の全体copy／graphと一般active中心・長期64Hzは残る。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程5.2のUUID比較まで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-sleep-island-v1.md)。3種類のidentityを旧D形式Ordinal順と同じGuid比較へ接続し、比較文字列を除去。63,075比較、18完全保存／event等hash・worker1／2／4一致、比較実割当0。4,000全Sleep Session平均17.484→6.383ms・45.559→4.364MB、active128は68.583→49.602ms・96.691→55.276MB。char formatting案のCPU悪化は不採用記録として保持。次は工程5.3の無変更反復・Plane行再利用。その後の接触／CCD・制作接続、一般active中心処理、長期64Hzは残る。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程5.1の同値位置反復・Tick数値検査まで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-sleep-island-v1.md)。Large2/3の限定primitive、serial／Sleep位置passでBody全raw＋Sleep全fieldが変わらない完全成功passを再利用。論理16反復・終端検査・元scheduler経路を維持。旧54／新181focused、20完全保存／event hash・3拒否・worker1／2／4・Legacy対照一致。4,000 active128/256平均96.236→54.967／104.601→57.808ms、約208→97MB/Tick。次は工程5.2のUUID比較文字列の削減。全体geometry／graph／copy、接触／CCD・制作接続と長期64Hzは残る。以下は工程時点の履歴。

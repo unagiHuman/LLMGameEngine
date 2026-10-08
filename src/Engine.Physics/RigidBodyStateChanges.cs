@@ -18,6 +18,8 @@ public sealed partial class RigidDynamicsWorld
         var fork = new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics,
             LastIdleTickSkipped = LastIdleTickSkipped, LastSnapshotLengthReused = LastSnapshotLengthReused,
             LastNoChangePositionIterationCount = LastNoChangePositionIterationCount,
+            LastPlaneContactRowBuildCount = LastPlaneContactRowBuildCount,
+            LastPlaneContactRowReuseCount = LastPlaneContactRowReuseCount,
             _lastTickValidationReceiptUsed = _lastTickValidationReceiptUsed };
         fork.InheritIdleTickProof(this);
         return fork;
