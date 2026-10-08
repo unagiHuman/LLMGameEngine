@@ -70,6 +70,8 @@ long successfulPositionReplays = world.PositionIterationReuses;
 
 ## 必要なCPU確認
 
+2026-10-08の後続[整数kernel・接触割当の削減](../plans/physics-ragdoll-small-kernels-progress.md)は既存modeのexact改善。小さい分子／radicandにUInt64整数経路、root Capsuleの遅延成功matrix、0〜2接触の安定Sort、通常位置phaseのGeometry参照identity＋完全Quaternionによるbounded struct receiptを使う。Body検査とは独立し、失敗・容量超・Legacy／scope外の従来経路、RNE／overflow、PGS順・残差・保存schemaを維持する。位置Localはchecked共役と点差分の順を保ち、共役matrixとexact一致する転置を使う。固定JIT集中窓の共有ECS中央値は約25ms、通常96Tick最大は逐次36.06／4worker35.18msで安定64Hzは未達。
+
 2026-10-08の後続[接触集中の準備削減](../plans/physics-ragdoll-contact-cost-progress.md)では、現在のBroadphaseで成功したGeometry付きsingle primitive pairだけ、同一のleaf bounds再計算を省く。公開Between／両Body検査・Skin・固定順・接触上限を維持し、Compound／Hull／nullは従来経路。Joint Frameは同一Quaternionの成功matrix memoを再利用する。新しい保存版や誤差仕様ではない。専用公開Narrow phase oracleと、元のTick112／旧Tick64 suffix、128Tick完全hashで照合する。
 
 ```powershell

@@ -26,6 +26,20 @@ internal static class DenseNumericChecks
                 { Verify(() => Fix64.FromRaw(a) / Fix64.FromRaw(b), () => b < 0 ? Ratio(-(BigInteger)a * s, -(BigInteger)b) : Ratio((BigInteger)a * s, b), ref expectedOverflows); divisions++; }
             }
             try { _ = Fix64.Zero / Fix64.Zero; throw new InvalidOperationException("Zero denominator accepted"); } catch (DivideByZeroException) { }
+            // UInt64 numerator eligibility, signed-result bounds, and exact
+            // halfway ratios on each side of even/odd quotient rounding.
+            long[] smallDivisionNumerators = [-(long)uint.MaxValue - 1, -(long)uint.MaxValue,
+                -(long)uint.MaxValue + 1, -s / 2 - 1, -s / 2, -s / 2 + 1, -5, -3, -1,
+                1, 3, 5, s / 2 - 1, s / 2, s / 2 + 1,
+                (long)uint.MaxValue - 1, uint.MaxValue, (long)uint.MaxValue + 1];
+            long[] smallDivisionDenominators = [long.MinValue, long.MinValue + 1, long.MaxValue,
+                -2 * s - 1, -2 * s, -2 * s + 1, -s - 1, -s + 1, -3, -2, -1,
+                1, 2, 3, s - 1, s + 1, 2 * s - 1, 2 * s, 2 * s + 1];
+            foreach (long a in smallDivisionNumerators) foreach (long b in smallDivisionDenominators)
+            {
+                Verify(() => Fix64.FromRaw(a) / Fix64.FromRaw(b), () => b < 0
+                    ? Ratio(-(BigInteger)a * s, -(BigInteger)b) : Ratio((BigInteger)a * s, b), ref expectedOverflows); divisions++;
+            }
             // Positive/negative halfway values with both even and odd quotients.
             foreach (long a in new long[] { 1, 3, 5, -1, -3, -5 })
                 foreach (long b in new long[] { s / 2 - 1, s / 2, s / 2 + 1 })
@@ -41,6 +55,15 @@ internal static class DenseNumericChecks
                     ? Ratio(-(BigInteger)a * s, -(BigInteger)denominator) : Ratio((BigInteger)a * s, denominator), ref expectedOverflows); divisions++;
                 var x = new PhysicsVector3(Next(), Next(), Next()); var y = new PhysicsVector3(Next(), Next(), Next());
                 Verify(() => PhysicsVector3.Dot(x, y), () => Dot(x, y), ref expectedOverflows); vectors++;
+            }
+            ulong smallSeed = 0x069c05a71d4382eb;
+            long SmallNext() { smallSeed = unchecked(smallSeed * 6364136223846793005 + 1442695040888963407); return unchecked((long)smallSeed); }
+            for (int i = 0; i < 512; i++)
+            {
+                long a = unchecked((uint)SmallNext()); if ((SmallNext() & 1) != 0) a = -a;
+                long b = SmallNext(); if ((i & 1) != 0) b %= 4 * s; if (b == 0) b = 1;
+                Verify(() => Fix64.FromRaw(a) / Fix64.FromRaw(b), () => b < 0
+                    ? Ratio(-(BigInteger)a * s, -(BigInteger)b) : Ratio((BigInteger)a * s, b), ref expectedOverflows); divisions++;
             }
             foreach (long a in edges)
             {
@@ -65,7 +88,7 @@ internal static class DenseNumericChecks
                 (UInt128)long.MaxValue * (UInt128)long.MaxValue, UInt128.MaxValue];
             foreach (var v in radicands)
             { Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++; }
-            foreach (ulong r in new ulong[] { 1, 2, 1UL << 31, 1UL << 32, (ulong)long.MaxValue })
+            foreach (ulong r in new ulong[] { 1, 2, (1UL << 16) - 1, 1UL << 16, 1UL << 31, uint.MaxValue, 1UL << 32, (ulong)long.MaxValue })
             {
                 UInt128 square = (UInt128)r * r;
                 foreach (int delta in new[] { -1, 0, 1 })
@@ -90,6 +113,13 @@ internal static class DenseNumericChecks
             for (int i = 0; i < 128; i++)
             {
                 UInt128 v = ((UInt128)(ulong)Next() << 64) | (ulong)Next();
+                Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++;
+            }
+            ulong rootSeed = 0x935c4a163b0d28ef;
+            for (int i = 0; i < 128; i++)
+            {
+                rootSeed = unchecked(rootSeed * 6364136223846793005 + 1442695040888963407);
+                UInt128 v = rootSeed;
                 Verify(() => Fix64.FromRaw(PhysicsMath.SqrtNearest(v)), () => Root((BigInteger)v), ref expectedOverflows); roots++;
             }
             PhysicsVector3[] normals = [PhysicsVector3.UnitX, PhysicsVector3.UnitY, PhysicsVector3.UnitZ,

@@ -412,8 +412,8 @@ public sealed partial class RigidDynamicsWorld
             (PhysicsVector3 A,PhysicsVector3 B,long Depth) Witness(RigidContact c,ContactBody ca,ContactBody cb)
             {
                 if(witnessMemo is not null && witnessMemo.TryRead(c,originalA,originalB,ca,cb,out var held))return held;
-                var pa=ca.State.Position+ca.State.Orientation.Rotate(Local(originalA,c.Point));
-                var pb=cb.State.Position+cb.State.Orientation.Rotate(Local(originalB,c.Point));
+                var pa=ca.State.Position+PositionRotate(ca,PositionLocal(originalA,c.Point));
+                var pb=cb.State.Position+PositionRotate(cb,PositionLocal(originalB,c.Point));
                 var result=(pa,pb,MeshCorrectionDepth(c,checked(c.PenetrationRaw-PhysicsVector3.Dot(pb-pa,c.Normal).Raw)));
                 witnessMemo?.Remember(c,originalA,originalB,ca,cb,result);return result;
             }
@@ -438,6 +438,21 @@ public sealed partial class RigidDynamicsWorld
         if(projection is null && island is null && projectedBodies is null)witnessMemo?.RememberIteration(originals,candidate);
         FinishPositionTiming(correctionStarted, ref _positionCorrectionTicks);
     }
+    private static PhysicsVector3 PositionLocal(ContactBody body, PhysicsVector3 point)
+    {
+        // Retain the checked conjugation and point difference in their original
+        // order. For the same quaternion, its conjugate matrix is exactly the
+        // transpose: every signed polynomial and nearest-even result agrees.
+        var inverse = body.State.Orientation.Conjugate();
+        var relative = point - body.State.Position;
+        return !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
+            ? geometry.MatrixForOrientation(body.State.Orientation).Transpose().Transform(relative)
+            : inverse.Rotate(relative);
+    }
+    private static PhysicsVector3 PositionRotate(ContactBody body, PhysicsVector3 local)
+        => !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
+            ? geometry.MatrixForOrientation(body.State.Orientation).Transform(local)
+            : body.State.Orientation.Rotate(local);
     private void PoseDrift(ContactBody[] candidate, long duration,BodySleepState[]? activity=null)
     {
         if (duration == 0) return;

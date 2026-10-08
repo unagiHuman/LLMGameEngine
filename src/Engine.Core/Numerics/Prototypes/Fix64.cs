@@ -170,6 +170,24 @@ public readonly struct Fix64 : IEquatable<Fix64>, IComparable<Fix64>, IComparabl
         if (right.Raw == Scale) return left;
         if (right.Raw == -Scale) return -left;
 
+        // This exact numerator fits in UInt64. Keep the general Int128 path
+        // for larger inputs, and preserve signed nearest-even rounding and
+        // the inclusive negative Int64 boundary after the unsigned division.
+        if (left.Raw >= -(long)uint.MaxValue && left.Raw <= uint.MaxValue)
+        {
+            ulong magnitude = (ulong)(left.Raw < 0 ? -left.Raw : left.Raw) << FractionalBits;
+            ulong denominator = right.Raw < 0 ? (ulong)(-(right.Raw + 1)) + 1 : (ulong)right.Raw;
+            var (quotient, remainder) = ulong.DivRem(magnitude, denominator);
+            // Compare r against d-r rather than doubling r: d may be 2^63
+            // when the original denominator is Int64.MinValue.
+            ulong remaining = denominator - remainder;
+            if (remainder > remaining || remainder == remaining && (quotient & 1) != 0) quotient++;
+            bool negative = (left.Raw < 0) != (right.Raw < 0);
+            if (negative && quotient == 1UL << 63) return MinValue;
+            long raw = checked((long)quotient);
+            return FromRaw(negative ? checked(-raw) : raw);
+        }
+
         var numerator = (Int128)left.Raw * Scale;
         return FromRaw(checked((long)RoundQuotient(numerator, right.Raw)));
     }

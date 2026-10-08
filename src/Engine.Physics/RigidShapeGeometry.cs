@@ -41,6 +41,23 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
 
     internal PhysicsMatrix3 MatrixForOrientation(PhysicsQuaternion orientation)
     {
+        // An ordinary position phase owns bounded struct receipts. Replacing
+        // its latest exact orientation needs no heap memo or shared write.
+        // The matrix receipt never certifies any other Body state field.
+        var phase = RigidSolverPreparationPolicy.Legacy ? null : RigidBodyValidationReceipt.Current;
+        if (phase is not null)
+        {
+            if (phase.TryReadOrientationMatrix(this, orientation, out var held, out bool canRemember)) return held;
+            if (canRemember)
+            {
+                var shared = Volatile.Read(ref _orientationMatrixMemo);
+                var computed = shared is not null && shared.Orientation == orientation
+                    ? shared.Matrix : orientation.ToMatrix3();
+                phase.RememberOrientationMatrix(this, orientation, computed);
+                return computed;
+            }
+        }
+
         // The complete raw quaternion is the key. A hit certifies only the
         // same successful ToMatrix3 calculation, never Body validation.
         var memo = Volatile.Read(ref _orientationMatrixMemo);

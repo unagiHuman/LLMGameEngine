@@ -10,7 +10,8 @@ public static class RigidShapeCollision
     public const string ConvexHullContractId = RigidConvexCollision.ContractId;
     public const int MaximumPairContacts = 256;
     private const long S = Fix64.Scale, Skin = RigidCollision.ContactMarginRaw;
-    private readonly record struct Leaf(uint Body, uint Child, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation, RigidConvexHull? Hull = null)
+    private readonly record struct Leaf(uint Body, uint Child, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 Position, PhysicsQuaternion Orientation,
+        RigidConvexHull? Hull = null, RigidGeometry? RootGeometry = null)
     {
         public FreeRigidBody Legacy => new(new(Body, Kind == RigidGeometryKind.Sphere ? RigidShape.Sphere : RigidShape.Box, S, Dimensions),
             Position, default, Orientation, default);
@@ -160,7 +161,7 @@ public static class RigidShapeCollision
         => new(body, child,
             geometry.ShapeKind == RigidGeometryKind.Capsule && geometry.Dimensions.YRaw == 0 ? RigidGeometryKind.Sphere : geometry.ShapeKind,
             geometry.ShapeKind == RigidGeometryKind.Capsule && geometry.Dimensions.YRaw == 0 ? new(geometry.Dimensions.XRaw, 0, 0) : geometry.Dimensions,
-            position, orientation, geometry.Hull);
+            position, orientation, geometry.Hull, child == 0 && SinglePrimitive(geometry) ? geometry : null);
     // Only the opt-in CCD profile calls this at an already certified TOI pose.
     // The wider collection margin does not alter discrete collision or queries.
     internal static RigidContact[] CertifiedCcdFaceContacts(ContactBody a, ContactBody? b, RigidPlane? plane, ShapeSweepHit hit)
@@ -232,7 +233,12 @@ public static class RigidShapeCollision
     }
     private static (PhysicsVector3 Start, PhysicsVector3 End) Segment(Leaf leaf)
     {
-        var offset = leaf.Orientation.Rotate(new(0, leaf.Dimensions.YRaw, 0));
+        // Only an owned single root can reuse its complete successful matrix.
+        // Keep this at the original Rotate evaluation point; child/null paths
+        // retain their original calculation and no preparation moves ahead.
+        var local = new PhysicsVector3(0, leaf.Dimensions.YRaw, 0);
+        var offset = !RigidSolverPreparationPolicy.Legacy && leaf.RootGeometry is { } geometry
+            ? geometry.MatrixForOrientation(leaf.Orientation).Transform(local) : leaf.Orientation.Rotate(local);
         return (leaf.Position - offset, leaf.Position + offset);
     }
     private static RigidContact[] CapsuleSphere(Leaf capsule, Leaf sphere,long margin=Skin)
@@ -325,7 +331,9 @@ public static class RigidShapeCollision
 
     private static RigidContact[] CapsuleBoxCore(Leaf capsule, Leaf box,long margin)
     {
-        var segment = Segment(capsule); var rotation = box.Orientation.ToMatrix3();
+        var segment = Segment(capsule);
+        var rotation = !RigidSolverPreparationPolicy.Legacy && box.RootGeometry is { } geometry
+            ? geometry.MatrixForOrientation(box.Orientation) : box.Orientation.ToMatrix3();
         var start = rotation.Transpose().Transform(segment.Start - box.Position);
         var end = rotation.Transpose().Transform(segment.End - box.Position);
         var minima = SegmentBoxMinima(start, end, box.Dimensions);
@@ -535,8 +543,44 @@ public static class RigidShapeCollision
         new(a.Body, b, feature, new(RigidShapeGeometry.Round((BigInteger)first.XRaw + second.XRaw, 2),
             RigidShapeGeometry.Round((BigInteger)first.YRaw + second.YRaw, 2), RigidShapeGeometry.Round((BigInteger)first.ZRaw + second.ZRaw, 2)),
             normal, gap < 0 ? checked(-gap) : 0, a.Child, 0);
-    private static RigidContact[] Unique(List<RigidContact> contacts) => contacts.GroupBy(c => c.Point).Select(g => g.OrderBy(c => c.FeatureId).First()).OrderBy(c => c.FeatureId).ToArray();
-    private static RigidContact[] Sort(List<RigidContact> contacts) => contacts.OrderBy(c => c.BodyA).ThenBy(c => c.BodyB).ThenBy(c => c.ChildA).ThenBy(c => c.ChildB).ThenBy(c => c.FeatureId).ToArray();
+    private static RigidContact[] Unique(List<RigidContact> contacts)
+    {
+        if (!RigidSolverPreparationPolicy.Legacy)
+        {
+            if (contacts.Count == 0) return [];
+            if (contacts.Count == 1) return [contacts[0]];
+            if (contacts.Count == 2)
+            {
+                var first = contacts[0]; var second = contacts[1];
+                // GroupBy keeps first appearance; each stable Feature ordering
+                // also keeps the first contact on a tie, including equal points.
+                if (first.Point == second.Point) return [second.FeatureId < first.FeatureId ? second : first];
+                return second.FeatureId < first.FeatureId ? [second, first] : [first, second];
+            }
+        }
+        return contacts.GroupBy(c => c.Point).Select(g => g.OrderBy(c => c.FeatureId).First()).OrderBy(c => c.FeatureId).ToArray();
+    }
+    private static RigidContact[] Sort(List<RigidContact> contacts)
+    {
+        if (!RigidSolverPreparationPolicy.Legacy)
+        {
+            if (contacts.Count == 0) return [];
+            if (contacts.Count == 1) return [contacts[0]];
+            if (contacts.Count == 2)
+            {
+                var first = contacts[0]; var second = contacts[1];
+                return CompareIdentity(second, first) < 0 ? [second, first] : [first, second];
+            }
+        }
+        return contacts.OrderBy(c => c.BodyA).ThenBy(c => c.BodyB).ThenBy(c => c.ChildA).ThenBy(c => c.ChildB).ThenBy(c => c.FeatureId).ToArray();
+    }
+    private static int CompareIdentity(RigidContact a, RigidContact b)
+    {
+        int comparison = a.BodyA.CompareTo(b.BodyA); if (comparison != 0) return comparison;
+        comparison = a.BodyB.CompareTo(b.BodyB); if (comparison != 0) return comparison;
+        comparison = a.ChildA.CompareTo(b.ChildA); if (comparison != 0) return comparison;
+        comparison = a.ChildB.CompareTo(b.ChildB); return comparison != 0 ? comparison : a.FeatureId.CompareTo(b.FeatureId);
+    }
     private static PhysicsVector3 ClampBox(PhysicsVector3 p, PhysicsVector3 d) => new(Math.Clamp(p.XRaw, -d.XRaw, d.XRaw), Math.Clamp(p.YRaw, -d.YRaw, d.YRaw), Math.Clamp(p.ZRaw, -d.ZRaw, d.ZRaw));
     private static PhysicsVector3 Column(PhysicsMatrix3 m, int axis) => axis switch { 0 => new(m.M11Raw, m.M21Raw, m.M31Raw), 1 => new(m.M12Raw, m.M22Raw, m.M32Raw), _ => new(m.M13Raw, m.M23Raw, m.M33Raw) };
     private static PhysicsVector3 WithComponent(PhysicsVector3 p, int axis, long raw) => axis switch { 0 => p with { XRaw = raw }, 1 => p with { YRaw = raw }, _ => p with { ZRaw = raw } };
