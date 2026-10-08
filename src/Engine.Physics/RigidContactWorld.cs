@@ -19,13 +19,17 @@ public sealed partial class RigidContactWorld
     private readonly ContactSettings _settings;
     private readonly Dictionary<uint, int> _indices;
     private readonly int _bodyCapacity;
+    private readonly RigidSpatialIndex _bodySpatialIndex = new();
     public long Tick { get; private set; }
     public ContactBody[] Bodies => (ContactBody[])_bodies.Clone();
     public RigidPlane[] Planes => (RigidPlane[])_planes.Clone();
     public ContactSettings Settings => _settings;
     public RigidContact[] Contacts => BuildContacts(_bodies);
-    internal RigidContact[] ContactsExcluding(IReadOnlySet<(uint, uint)> excluded) => BuildContacts(_bodies,excluded);
-    public CollisionPair[] CandidatePairs => Pairs(_bodies);
+    internal RigidContact[] ContactsExcluding(IReadOnlySet<(uint, uint)> excluded,
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null)
+        => BuildContacts(_bodies, excluded, physicalAllowed, index);
+    public CollisionPair[] CandidatePairs
+    { get { ValidatePairBodies(_bodies); _bodySpatialIndex.Sync(_bodies); return _bodySpatialIndex.Pairs(); } }
 
     public RigidContactWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes = null, ContactSettings settings = default)
         : this(bodies, planes, settings, false) { }
@@ -59,7 +63,8 @@ public sealed partial class RigidContactWorld
     // current pose, velocity and momentum still receive every original check.
     // No input body array escapes or is modified, and no geometry is cached.
     internal static RigidContact[] ContactsForAcceptedTopology(ContactBody[] bodies,
-        RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded, int bodyCapacity = MaximumBodies)
+        RigidPlane[] planes, Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)> excluded, int bodyCapacity = MaximumBodies,
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null)
     {
         // A subset, reordered ID array, or new topology must keep the original
         // complete construction/validation path and its diagnostic order.
@@ -69,11 +74,11 @@ public sealed partial class RigidContactWorld
         for (int i = 0; acceptedOrder && i < bodies.Length; i++)
         {
             uint id = bodies[i].State.Definition.Id;
-            acceptedOrder = id > previous && indices.TryGetValue(id, out int index) && index == i;
+            acceptedOrder = id > previous && indices.TryGetValue(id, out int slot) && slot == i;
             previous = id;
         }
         if (!acceptedOrder)
-            return new RigidContactWorld(bodies, planes, default, true, bodyCapacity).ContactsExcluding(excluded);
+            return new RigidContactWorld(bodies, planes, default, true, bodyCapacity).ContactsExcluding(excluded, physicalAllowed, index);
 
         var canonical = bodies;
         for (int i = 0; i < bodies.Length; i++)
@@ -88,7 +93,7 @@ public sealed partial class RigidContactWorld
                 canonical[i] = body;
             }
         }
-        return BuildContacts(canonical, planes, indices, excluded);
+        return BuildContacts(canonical, planes, indices, excluded, physicalAllowed, index, validatedBodies: true);
     }
 
     private static void ValidatePlane(RigidPlane plane)
@@ -131,14 +136,18 @@ public sealed partial class RigidContactWorld
         }
         return pairs.OrderBy(x => x.BodyA).ThenBy(x => x.BodyB).ToArray();
     }
-    private RigidContact[] BuildContacts(ContactBody[] bodies, IReadOnlySet<(uint, uint)>? excluded = null)
-        => BuildContacts(bodies, _planes, _indices, excluded);
+    private RigidContact[] BuildContacts(ContactBody[] bodies, IReadOnlySet<(uint, uint)>? excluded = null,
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null)
+        => BuildContacts(bodies, _planes, _indices, excluded, physicalAllowed, index ?? _bodySpatialIndex);
     private static RigidContact[] BuildContacts(ContactBody[] bodies, RigidPlane[] planes,
-        Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)>? excluded)
+        Dictionary<uint, int> indices, IReadOnlySet<(uint, uint)>? excluded,
+        Func<uint, uint, bool>? physicalAllowed = null, RigidSpatialIndex? index = null, bool validatedBodies = false)
     {
         var contacts = new List<RigidContact>();
         bool boundedShapes = bodies.Any(b=>b.Geometry is not null);
-        foreach (var pair in Pairs(bodies))
+        if (!validatedBodies) ValidatePairBodies(bodies);
+        index ??= new RigidSpatialIndex(); index.Sync(bodies);
+        foreach (var pair in index.Pairs(physicalAllowed))
         {
             if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
             var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
@@ -148,10 +157,22 @@ public sealed partial class RigidContactWorld
         foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in planes)
         {
             if (excluded?.Contains((Math.Min(body.State.Definition.Id,plane.Id),Math.Max(body.State.Definition.Id,plane.Id))) == true) continue;
+            if (physicalAllowed is not null && !physicalAllowed(Math.Min(body.State.Definition.Id, plane.Id), Math.Max(body.State.Definition.Id, plane.Id))) continue;
             contacts.AddRange(body.Geometry is null ? RigidCollision.AgainstPlane(body.State, plane) : RigidShapeCollision.AgainstPlane(body, plane));
             if (boundedShapes && contacts.Count > RigidDynamicsWorld.MaximumCache) throw new RigidBodyException("SHAPE_CONTACT_COUNT");
         }
         return contacts.OrderBy(x => x.BodyA).ThenBy(x => x.BodyB).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).ToArray();
+    }
+    private static void ValidatePairBodies(ContactBody[] bodies)
+    {
+        foreach (var body in bodies)
+        {
+            // The old bounds sweep validated every current raw Body, even when
+            // only velocity or momentum changed. Cached spatial witnesses prove
+            // pose/geometry bounds and cannot replace those numeric checks.
+            var canonical = body with { State = body.State with { Orientation = body.State.Orientation.Canonicalize() } };
+            RigidContactSolver.Validate(canonical);
+        }
     }
 
     public ContactImpulseEvent[] Step(IEnumerable<BodyWrench>? wrenches = null, IEnumerable<BodyImpulse>? impulses = null)

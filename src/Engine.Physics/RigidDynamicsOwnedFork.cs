@@ -44,6 +44,8 @@ public sealed partial class RigidDynamicsWorld
         // and therefore remain detached above/below. Scratch is always fresh.
         _collision = accepted._collision;
         _physicalExcluded = accepted._physicalExcluded;
+        _physicalBodyIndex = accepted._physicalBodyIndex.Fork();
+        _queryBodyIndex = accepted._queryBodyIndex.Fork();
         _triggerPairs = accepted._triggerPairs;
         _sleepSettings = accepted._sleepSettings;
         _sleepStates = (BodySleepState[])accepted._sleepStates.Clone();

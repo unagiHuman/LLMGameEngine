@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程3まで初回実装・確認済み。[進捗](plans/physics-large-world-progress.md)／[空間索引契約](spec/physics-spatial-index-v1.md)。Body Static／moving AABB tree、候補filter、Ray／Overlap／Triggerを追加。旧129／新205focused、21 semantic hash＋既存manifest一致。255同X全対32,385に対しbranch4,799・leaf0、mask0除外集合32,640→0。短窓同X Step6.720→3.999msだが床82.240→86.544msは悪化して保持。Cast／CCD、Sleep代理、1,000／4,000の容量と安定64Hzは未認証。次は工程4の明示profile／ECS／FIFO／専用保存予算。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程2の初回まで。[進捗](plans/physics-large-world-progress.md)／[page・変更分Step契約](spec/physics-owned-pages-v1.md)。ECS32slot COW、同値Pose省略、Body32受理page＋frozen Fork、新StepChanges／Jobsを追加。旧36／新67focused、worker1／2／4のECS wave／失敗保持、Body/ECSの1page変更・2page共有、完全保存・event・再開manifest一致。短窓255疎配置の割当6.159→4.662MB、Sleep19.600→16.926MBだがSleep平均時間11.201→13.151msは悪化して保持。dense全copy・page照合／二重保持・allocator copyは残り、安定64Hz／数千Bodyは未認証。次は空間index・候補filter・Trigger／Query。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画はユーザー依頼で順次実行中。[現在地・実測・残務](plans/physics-large-world-progress.md)／[batch・Pose・保存契約](spec/physics-mutable-batch-v1.md)。初回はTest256内の基準測定、一般Mutableの一括受付・私有Fork・Pose一括同期・正確な容量検査と遅延保存、限定Tick0生成を追加。旧／新完全Save・event・再開一致、旧25／新52focused確認。短窓255疎配置のSession平均50.944→5.378ms、Sleep50.610→10.662ms。255床Boxは81.952ms、64Boxの時間悪化、削除の逐次構造費用を保持し、数千Body／安定64Hzの完成としない。次はcomponent page・compact Step・Body所有、空間検索。以後の各段階は専用進捗へ記録する。

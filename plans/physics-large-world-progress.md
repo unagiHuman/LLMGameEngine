@@ -7,7 +7,8 @@
 |0|Test256の基準観測・所有／保存境界の整理済み|大規模profileの最終byte予算は4のcodec実装時に実測照合|
 |1|batch受付、私有Fork、Pose一括同期、一般Mutableの遅延保存、限定Tick0生成を実装・短時間確認済み|進行中の一般生成／削除・混在FIFOのjournal集約|
 |2|ECS component page、compact Step、Bodyの受理page／dense adapterを実装・短時間確認済み|Solver denseの全copy・全page比較・二重保持、allocator copyは残る|
-|3～7|未着手|空間検索→明示容量→Sleep／Island→密なSolver／CCD→制作接続|
+|3|Body空間index・候補filter・Ray／Overlap／Triggerを実装・短時間確認済み|Cast／CCDのswept候補は旧走査を維持。索引copy・全witness検査は残る|
+|4～7|未着手|明示容量→Sleep／Island→密なSolver／CCD→制作接続|
 
 ## 初回の変更と証拠
 
@@ -70,3 +71,23 @@ Sleep時間は平均が悪化、最大は25.242→21.486ms。新側Tick4／6は1
 結果・source／product hashは `artifacts/physics-large-world/stage2/`。次は同X疎配置でも全対を避ける空間検索、候補時filter、Trigger／Queryの順に進める。Cast／CCDの拒否・swept契約は旧経路を維持しながら個別に接続する。
 
 工程2の私有source／Build／CLI cacheは766file・29,600,547bytesを削除済み。小さい結果4JSONと共有工具を維持する。
+
+## 工程3: 空間検索と候補filter
+
+基準は工程2コミット `64bcf1b`。[索引・Queryの契約](../spec/physics-spatial-index-v1.md)。Staticとmovingのmedian AABB tree、tight／fat bounds、移動leafのrefitと決定論的rebuild、Fork後のfirst-write分離を追加した。filter／Trigger属性は候補時に照合し、全Colliderの禁止pair表を廃止する。Ray／OverlapとTriggerには既存exact rational leaf boundsを使い、Static Trigger同士、Plane／Mesh、旧hit順と各拒否を維持する。ShapeCast／Controller Cast／CCDの全走査は後続に残す。
+
+旧／新最小Release CoreCLR buildは警告0・error0。同一診断sourceの旧129／新205focused確認、21 semantic hashと従来6fixtureの完全Save／event／raw／Jobs4／途中再開manifestが一致した。期待側は全unordered Body pair・全Narrowphase・全Query leaf／Mesh triangleを列挙し、Body treeを使用しない。skin境界、回転Capsule／Box／Hull／Compound、Static Trigger、kinematic、filter／Joint、Fork双方の変更、refit後の遅いJob失敗・RNG／FIFO保持、BodyId再利用を確認した。
+
+同X疎配置255 Bodyの全対数32,385に対し、索引のbranch検査4,799・leaf判定0・返却pair0を実観測した。mask0設定では、旧Body255＋Plane1の除外集合32,640が新0になり、物理結果は一致する。filter構築を通常Step測定へ含めた改善率として扱わない。
+
+|255 Body・完全Session Step|平均ms 旧→新|最大ms 旧→新|coordinator MB/Tick 旧→新|
+|---|---:|---:|---:|
+|同X疎Sphere|6.720→3.999|7.233→4.297|4.661→4.109|
+|mask0疎Sphere|6.278→3.630|6.835→4.304|3.745→3.193|
+|独立Box床|82.240→86.544|88.055→93.702|34.959→34.831|
+
+各cell各product8sample、warm2／測定4をAB／BAの2組。従来13cellの時間測定を繰り返していない。床接触の時間悪化を保持し、索引だけでNarrowphase／Solver費用を解消したとはしない。計測外の完全Save／event照合が後のGCへ影響し得る。p95／p99、1,000／4,000 Body、安定64Hzは未認証。
+
+初回は診断のreflection JSON出力で停止した。明示writerへ修正し、同じ診断を両productへ適用して成功した。製品Runtime設定を変更していない。小さい失敗記録と成功結果・source／product hashは `artifacts/physics-large-world/stage3/` に保持する。次は工程4の専用1024／4096 World、2048／8192 ECS、FIFOと内外保存予算を接続し、まず1,000個の作成・Step・削除・Loadを確認する。
+
+工程3の私有source／Build／CLI cacheは774file・30,200,624bytesを削除済み。診断source12fileの全hashを両productで照合し、小さいJSON5個と共有工具を維持する。

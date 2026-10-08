@@ -67,11 +67,15 @@ public sealed partial class RigidDynamicsWorld
             var point = (RigidQueryGeometry.Point.Of(origin) + RigidQueryGeometry.Point.Of(travel) * ray.Fraction).Rounded;
             AddQuery(hits, new(id, child, triangle, 0, triangle, fraction, distance, point, ray.Normal, ray.Inside, false));
         }
-        foreach (var body in _bodies) if (QueryAllows(body.State.Definition.Id, filter))
-            foreach (var leaf in RigidQueryGeometry.Leaves(body)) Add(body.State.Definition.Id, leaf.ChildId, 0, RigidQueryGeometry.Ray(leaf, origin, travel));
-        foreach (var plane in _planes) if (QueryAllows(plane.Id, filter)) Add(plane.Id, 0, 0, RigidQueryGeometry.Ray(plane, origin, travel));
         var bounds = new PhysicsAabb(new(Math.Min(origin.XRaw, origin.XRaw + travel.XRaw), Math.Min(origin.YRaw, origin.YRaw + travel.YRaw), Math.Min(origin.ZRaw, origin.ZRaw + travel.ZRaw)),
             new(Math.Max(origin.XRaw, origin.XRaw + travel.XRaw), Math.Max(origin.YRaw, origin.YRaw + travel.YRaw), Math.Max(origin.ZRaw, origin.ZRaw + travel.ZRaw)));
+        foreach (uint bodyId in QueryBodyCandidates(bounds))
+        {
+            var body = _bodies[_indices[bodyId]];
+            if (!QueryAllows(bodyId, filter)) continue;
+            foreach (var leaf in RigidQueryGeometry.Leaves(body)) Add(body.State.Definition.Id, leaf.ChildId, 0, RigidQueryGeometry.Ray(leaf, origin, travel));
+        }
+        foreach (var plane in _planes) if (QueryAllows(plane.Id, filter)) Add(plane.Id, 0, 0, RigidQueryGeometry.Ray(plane, origin, travel));
         foreach (var mesh in _meshes) if (QueryAllows(mesh.Id, filter))
             foreach (uint id in mesh.Mesh.CandidateTriangleIds(new(bounds.Min - mesh.Position, bounds.Max - mesh.Position)))
                 Add(mesh.Id, 0, id, RigidQueryGeometry.Ray(QueryTriangle(mesh, id), mesh.Mesh.Sidedness, origin, travel));
@@ -85,9 +89,13 @@ public sealed partial class RigidDynamicsWorld
     {
         ValidateQueryFilter(filter); var source = RigidQueryGeometry.Leaves(shape); var hits = new List<RigidQueryHit>();
         void Add(uint target, uint child, uint triangle, uint sourceChild) => AddQuery(hits, new(target, child, triangle, sourceChild, triangle, 0, 0, default, default, true, false));
-        foreach (var body in _bodies) if (QueryAllows(body.State.Definition.Id, filter))
+        foreach (uint bodyId in QueryBodyCandidates(QueryBounds(source)))
+        {
+            var body = _bodies[_indices[bodyId]];
+            if (!QueryAllows(bodyId, filter)) continue;
             foreach (var x in source) foreach (var y in RigidQueryGeometry.Leaves(body))
                 if (RigidQueryGeometry.Intersects(x, y)) Add(body.State.Definition.Id, y.ChildId, 0, x.ChildId);
+        }
         foreach (var plane in _planes) if (QueryAllows(plane.Id, filter)) foreach (var leaf in source)
             if (RigidQueryGeometry.Intersects(leaf, plane)) Add(plane.Id, 0, 0, leaf.ChildId);
         foreach (var mesh in _meshes) if (QueryAllows(mesh.Id, filter)) foreach (var leaf in source) foreach (uint id in QueryTriangles(leaf, mesh))

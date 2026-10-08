@@ -32,6 +32,7 @@ public sealed class RigidCollisionConfiguration
     public int PairCapacity => ScaleProfile is null ? MaximumPairs : 41328;
     private readonly ColliderCollisionFilter[] _filters;
     private readonly DisabledCollisionPair[] _disabled;
+    private readonly Dictionary<uint, ColliderCollisionFilter> _metadata;
     public ColliderCollisionFilter[] Filters => (ColliderCollisionFilter[])_filters.Clone();
     public DisabledCollisionPair[] DisabledPairs => (DisabledCollisionPair[])_disabled.Clone();
     public RigidCollisionConfiguration(IEnumerable<ColliderCollisionFilter>? filters = null, IEnumerable<DisabledCollisionPair>? disabledPairs = null, RigidWorldScaleProfile? scaleProfile = null)
@@ -55,8 +56,9 @@ public sealed class RigidCollisionConfiguration
             if (p.ColliderA == 0 || p.ColliderA == p.ColliderB || p == prior) throw new RigidBodyException("FILTER_PAIR");
             prior = p;
         }
+        _metadata = _filters.ToDictionary(filter => filter.Id);
     }
-    internal ColliderCollisionFilter For(uint id) => Array.Find(_filters, f => f.Id == id) is { Id: not 0 } found ? found : new(id, 1, uint.MaxValue);
+    internal ColliderCollisionFilter For(uint id) => _metadata.TryGetValue(id, out var found) ? found : new(id, 1, uint.MaxValue);
     internal bool Disabled(uint a, uint b) => Array.BinarySearch(_disabled, new DisabledCollisionPair(Math.Min(a,b),Math.Max(a,b)), PairComparer.Instance) >= 0;
     internal bool Same(RigidCollisionConfiguration other) => ScaleProfile == other.ScaleProfile && _filters.SequenceEqual(other._filters) && _disabled.SequenceEqual(other._disabled);
     private sealed class PairComparer : IComparer<DisabledCollisionPair>
@@ -87,16 +89,22 @@ public sealed partial class RigidDynamicsWorld
         var x = Metadata(a); var y = Metadata(b);
         return (x.Layer & y.Mask) != 0 && (y.Layer & x.Mask) != 0 && _collision?.Disabled(a,b) != true;
     }
-    private bool PhysicalPairAllowed(uint a, uint b) => !_physicalExcluded.Contains((Math.Min(a,b),Math.Max(a,b)));
+    private bool PhysicalPairAllowed(uint a, uint b)
+    {
+        if (_physicalExcluded.Contains((Math.Min(a,b),Math.Max(a,b)))) return false;
+        if (_collision is null) return true;
+        var x = Metadata(a); var y = Metadata(b);
+        return !x.IsTrigger && !y.IsTrigger && (x.Layer & y.Mask) != 0 && (y.Layer & x.Mask) != 0;
+    }
     private HashSet<(uint,uint)> BuildPhysicalExclusions()
     {
         if (_collision is null) return _connected;
         var excluded = new HashSet<(uint,uint)>(_connected);
-        var ids = _bodies.Select(b => b.State.Definition.Id).Concat(_planes.Select(p => p.Id)).Concat(_meshes.Select(m => m.Id)).Order().ToArray();
         foreach (var f in _collision.Filters) if (!KnownCollider(f.Id)) throw new RigidBodyException("FILTER_UNKNOWN_ID");
         foreach (var p in _collision.DisabledPairs) if (!KnownCollider(p.ColliderA) || !KnownCollider(p.ColliderB)) throw new RigidBodyException("FILTER_UNKNOWN_ID");
-        for (int i=0;i<ids.Length;i++) for (int j=i+1;j<ids.Length;j++)
-            if (!FilterPair(ids[i],ids[j]) || Metadata(ids[i]).IsTrigger || Metadata(ids[j]).IsTrigger) excluded.Add((ids[i],ids[j]));
+        // Mask/trigger eligibility is tested only at nearby candidates. The
+        // explicit disabled and connected sets stay sparse at large capacities.
+        foreach (var p in _collision.DisabledPairs) excluded.Add((p.ColliderA,p.ColliderB));
         return excluded;
     }
     internal void ValidateQueryFilter(RigidQueryFilter? filter)
@@ -119,11 +127,15 @@ public sealed partial class RigidDynamicsWorld
         var pairs = new List<TriggerPair>();
         bool Eligible(uint a,uint b) => (Metadata(a).IsTrigger || Metadata(b).IsTrigger) && FilterPair(a,b);
         void Add(uint a,uint b) => pairs.Add(new(Math.Min(a,b),Math.Max(a,b)));
+        _queryBodyIndex.Sync(bodies);
+        foreach (var pair in _queryBodyIndex.Pairs(Eligible, includeStaticPairs: true))
+        {
+            var a = bodies[_indices[pair.BodyA]]; var b = bodies[_indices[pair.BodyB]];
+            if (QueryOverlaps(a,b)) Add(pair.BodyA,pair.BodyB);
+        }
         for (int i=0;i<bodies.Length;i++)
         {
             var a = bodies[i]; uint id = a.State.Definition.Id;
-            for (int j=i+1;j<bodies.Length;j++)
-                if (Eligible(id,bodies[j].State.Definition.Id) && QueryOverlaps(a,bodies[j])) Add(id,bodies[j].State.Definition.Id);
             foreach (var p in _planes) if (Eligible(id,p.Id) && QueryOverlaps(a,p)) Add(id,p.Id);
             foreach (var m in _meshes) if (Eligible(id,m.Id) && QueryOverlaps(a,m)) Add(id,m.Id);
         }
