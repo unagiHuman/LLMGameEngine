@@ -39,6 +39,13 @@ internal static partial class Program
         if(args.Length==1&&args[0]=="ocean-spectrum-api")return OceanSpectrumRun();
         if(args.Length==1&&args[0]=="water-foam-detail-api")return WaterFoamDetailApiRun();
         if(args.Length==1&&args[0]=="texture-footprint-api")return TextureFootprintRun();
+        if(args.Length==1&&args[0]=="render-uniform-preparation-api-probe")return RenderUniformPreparationApiRun();
+        if(args.Length==1&&args[0]=="render-frame-allocation-api-probe")return RenderFrameAllocationApiRun();
+        if(args.Length==1&&args[0]=="render-host-publication-api-probe")return RenderHostPublicationApiRun();
+        if(args.Length==1&&args[0]=="render-cpu-jobs-api-probe")return RenderCpuJobsApiRun();
+        if(args.Length==1&&args[0]=="render-thread-api-probe")return RenderThreadApiRun();
+        if(args.Length==1&&args[0]=="render-temporal-inflight-api-probe")return RenderTemporalInFlightApiRun();
+        if(args.Length>0&&args[0]=="render-temporal-guard-probe")return RenderTemporalGuardRun(args[1..]);
         if(args.Length>0&&args[0]=="material-fields")return MaterialFieldRun(args[1..]);
         if(args.Length>0&&args[0]=="water-appearance")return WaterAppearanceRun(args[1..]);
         if(args.Length>0&&args[0]=="foam-motion")return FoamMotionRun(args[1..]);

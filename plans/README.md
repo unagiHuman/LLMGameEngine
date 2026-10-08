@@ -82,6 +82,20 @@ Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179�
 
 前工程の描画制作基盤: [影付き追加出力・照明一括Reload・1080p guide再利用](surface-lighting-residual-progress.md) / [公開C#・CLI](../spec/surface-lighting-reload-and-memory-v1.md)。主出力のShadow共有、関連出力の明示一括更新、既存G-buffer Imageを読む容量削減を追加。計測と未確認範囲は進捗を参照。
 
+2026-10-08の最新追加は[Uniform準備の再利用と背景Reload監視](render-uniform-watch-progress.md)／[公開契約](../spec/render-uniform-watch-v1.md)。`codex/render-thread` のCoreCLR CPU32＋32／同製品3条件96／限定Reload20確認passed。全Pass再送と旧版保持を維持しUniform packing68,094→15,153、process割当1.285→1.193GB。ソースhashを専用workerへ移し、通知集約・2秒完全照合・fresh forced Reload・joinを確認。画像一致・4History保持・通常転送0・回収passed。別GPU実行重複とFPS82.939→76.974→70.288を残し、高速化・安定60は認証しない。次は残るMaterial／asset／packet準備とMain採用・native／Present。main再統合／故障回収／他Target／映像品質は別工程。以下の旧「次」は履歴。
+
+2026-10-08の最新追加は[Time値更新・GPU upload割当削減](render-frame-allocation-progress.md)／[公開契約](../spec/render-frame-allocation-v1.md)。`codex/render-thread` のCoreCLR focused CPU80／同製品6000通常Frame比較45確認passed。検査済みimmutable Shader宣言とFrame別CPU arenaを再利用し、process累積割当6.704→3.160GB（52.9%減）、upload配列確保195,872→6回。画像一致・4History保持・通常転送0・回収を確認。reply p95 27.466→18.095msだが平均FPS68.376→67.306／16.667ms超762→967で全体高速化・安定60は未認証。次は残るexport／packet／owner準備の割当とwatcher／native・Present cadence。成功済みGPU2／Console、main再統合・故障同process回収・他Target・海の画質は別工程。以下の旧「次」は履歴。
+
+2026-10-08の最新追加は[owner直接通知・私有Mesh再利用](render-host-publication-progress.md)／[公開契約](../spec/render-host-publication-v1.md)。`codex/render-thread` のCoreCLR focused CPU39／同製品6000通常Frame比較36確認passed、通知p95 .0745→.0105ms、両modeのpayload copy1.516MB／process総割当約6.70GB。全体throughput80.793→76.772FPSで、通知短縮を全体高速化としない。画像一致・4History保持・通常転送0・回収を確認。次は値更新とupload snapshotの割当、CPU準備の外れ値とnative／Present待ち。成功済み工程・主branch再統合・故障回収・他Target・映像品質は別工程。以下の旧「次」は履歴。
+
+2026-10-08の最新追加は[host／Presentの長め計測とCPU Jobs](render-host-tail-progress.md)／[公開C#・所有・失敗／join・計測契約](../spec/render-cpu-jobs-v1.md)。`codex/render-thread`で同条件6000通常frameのJobs0／2比較と、私有Mesh重複copy削減・共通CPU Job System接続を実施。focused CPU40／最終比較30確認passed、画像一致・4History世代保持・通常転送0・正常回収を確認した。総割当15.981→11.346GB（Jobs0）。Jobsの性能差は試行間で逆転したため既定worker0を維持し、長期安定60／高速化は未認証。次はMainへの完了伝達／採用・consumerのcopy Fence待ちとwatcher／CPU準備。成功済みGPU2とConsole工程、main再統合・故障同process回収・NativeAOT／SDK／他Target・映像品質は別工程とする。以下の旧「次」は履歴。
+
+2026-10-08の最新追加は[History／Motionを含むGPU2とConsole非同期](render-temporal-inflight-progress.md)。`codex/render-thread` の共通fused Deferred／PostへFrame別Descriptor／Geometry guardとscheduled／completedのHistory・Motion・cacheを接続し、Consoleは未Releaseを含め最大2枠の受付／完了に分離した。最終CoreCLR4製品Build警告0／error0、API5／海最終46／guard22／Console78確認passed。4 History・移動CameraのGPU1／2画像一致、通常画像転送0、Reload／2 Restart／Complete中Closeと正常回収を確認。Submit後guard失敗の未出版共有資源はprocess exitまで保持し、通常回収とは区別する。短期host throughput50.625→77.349FPSだがreply p95 18.041msで長期安定60未認証。一般Forward／ProfileのGPU2、CPU Jobs、異常consumer、NativeAOT／SDK／他Targetは後続。以下の未対応と旧「次」は各時点の履歴。
+
+2026-10-08の追加は[Console接続・Frame別GPU所有の進捗](render-thread-inflight-progress.md)。`codex/render-thread` で専用Console GPU ownerと、限定stateless Deferred／Postのnative容量2を実装した。最終CoreCLR4Buildは警告0／error0、CPU24／3mode親47／Temporal拒否6／Console50確認passed。4 HistoryのConsoleで1080p共有表示・Reload・2 Restart・失敗旧版保持・回収を確認し、旧Runner終了前のexact Release不足を修正した。GPU2のHistory／Motion／generated Geometry／cache／Profile、Console IPCの非同期化、海の長期60FPSは後続。以下の初回と過去の「次」は履歴として読む。
+
+2026-10-08、描画のmain統合 `095e02a` をpush後、`codex/render-thread` で[専用レンダースレッドの初回範囲](render-thread-progress.md)を実装・確認した。[公開C#・GPU所有・immutable packet・有界FIFO・完了契約](../spec/render-thread-v1.md)。Frame2、制御32＋Close別枠、非同期exact Release、Reload／ALC前drainをLive opt-inへ接続。最終CoreCLR2Build・CPU23／GPU親30／Reload5確認passed、同Source各96frameの画像一致・通常画像転送0・回収を確認した。短期host返信throughput62.327→70.229FPSだがp95 22.156msで安定60未達。次はConsole接続→Frame別GPU所有→Job System統合後のCPU Jobs、異常consumer回収。海の品質計画は維持し、以下の過去の「次」は各工程の履歴として読む。
+
 2026-10-08、参照動画との品質差を再調査し、[海の参照品質ロードマップ](ocean-reference-quality-roadmap.md)を追加した。実装現在地は10.59のまま。波高上限1.2mを実波高と混同せず、主波・浅瀬減衰／遡上・細泡・Scene反射／caustics・材質と空・連続水中視点を代表動画で評価する。次はQ0の診断とQ1の主波／素材・照明、その後Q2の遡上／引き波。既存能力の未接続と新しい一般APIを区別し、性能・容量と公開C#制作を各工程で維持する。以下の旧「次」は各時点の履歴。
 
 2026-10-08の描画現在地は10.59。[Material field・沿岸の湿り保持と性能](material-fields-and-coast-progress.md) / [公開C#契約](../spec/material-fields-and-coast-v1.md)。同ownerのCompute field→MaterialをDeferred前へ接続し、1沿岸Historyで泡と湿り保持／乾燥を構成する。Tidal Coveへ接続、Windows CoreCLRのfocused19／CPU Catalog92、1080p Profile180／true NoProfile600、4History・通常画像転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、短期throughput66.764FPSだがreply p95 20.026msで安定60未達。旧GPU stage二重計上を訂正した。次は遡上／引き波の品質、性能は雲・反射→Temporal／出力帯域→host／Present待ち。以下は各工程時点の履歴。
@@ -147,6 +161,9 @@ Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179�
 
 |資料|役割|
 |---|---|
+|[History／MotionのGPU2・Console非同期](render-temporal-inflight-progress.md)|共通scheduled／completed、Frame別Descriptor／Geometry guard／Compute receipt、2枠IPC。4 History画像比較・後Fence失敗／Reset・実Consoleと回収・短期性能の確定範囲|
+|[Console接続・Frame別GPU所有](render-thread-inflight-progress.md)|前工程のConsole GPU1／直列IPCとstateless native容量2の結果・原本。History／Motionと非同期IPCの追加結果は上記へ|
+|[専用レンダースレッドの初回](render-thread-progress.md)|専用GPU所有、Scene／値の所有packet、Frame2／制御32＋Close別枠1の共通FIFO。初回CPU23／GPU親30／Reload5確認。[最新契約](../spec/render-thread-v1.md)。追加工程の結果は上記へ|
 |[毎Tickの保存データを遅延生成](physics-deferred-snapshots-progress.md)|一般ECSと共有Ragdoll Stepの保存byte・SHAをSave時へ移動。容量は公開前検査、126境界確認、未保存128Tickと毎Tick保存／2・4worker／再開一致。短窓ECS4平均12.73→10.67ms・割当3.22→2.04MB/Tick。Game command末Save・独立Bridge Stepはeager維持|
 |[Coupled接触準備の限定Job化](physics-coupled-contact-jobs-progress.md)|16接触以上・2 worker以上で応答と全方向metric準備だけJob化。PGS／Applyは逐次。新43＋既存54、128Tickの逐次／2・4worker／再開448pair/event一致。最終ECS4平均11.032→10.387ms、割当約71KB増、初回悪化も保持し長期64Hzは未認証|
 |[疎行列分解・接触準備・Body配列再利用](physics-preparation-cost-progress.md)|3段階の元計算順・所有を維持。新境界64種類、既存54、128Tick／並列／再開320pair/event一致。最終共有ECS平均14.922→13.170／12.957→11.433ms、割当約29KB/Tick減。中間の悪化も保持し、安定64Hzは未達|

@@ -14,7 +14,7 @@ internal sealed record DevelopmentBuildAttempt(string Status, string Runtime, st
 internal sealed record DevelopmentSwitch(string Status, int OldProcessId, int NewProcessId, string Mode,
     string BeforeSnapshotSha256, string AfterSnapshotSha256, long Started, long Completed, long Frequency, string? Diagnostic);
 
-internal sealed class DevelopmentBuild
+internal sealed partial class DevelopmentBuild
 {
     private readonly DevelopmentConfiguration config;
     private readonly Dictionary<string, DevelopmentBuildAttempt> cache = new(StringComparer.Ordinal);
@@ -27,6 +27,7 @@ internal sealed class DevelopmentBuild
     internal bool ProductsMatch(DevelopmentBuildAttempt attempt)=>VerifyCached(attempt);
     internal async Task<DevelopmentBuildAttempt> Build(string? goalSource = null)
     {
+        if(config.BuiltRunner is not null)return FixedProducts(goalSource);
         long started = Stopwatch.GetTimestamp(); string sourceDirectory = Path.GetDirectoryName(config.Project)!;
         var sourceFiles = SourceFiles(config.Root, sourceDirectory);
         // Keep the existing in-process CoreCLR fast path, while observing the
@@ -159,9 +160,11 @@ internal sealed class DevelopmentController : IDisposable
     private readonly string runId = Guid.NewGuid().ToString("D");
     private int generation;
     private DevelopmentBuildAttempt? currentBuild;
+    private readonly HashSet<DevelopmentClient> pendingGpuRetirements=[];
     internal DevelopmentClient Client { get; private set; } = null!;
     internal List<DevelopmentSwitch> Switches { get; } = [];
     internal DevelopmentBuild Builds => builds;
+    internal int PendingGpuRetirementCount=>pendingGpuRetirements.Count;
     internal DevelopmentController(DevelopmentConfiguration config) { this.config = config; builds = new(config); }
     internal async Task Start()
     {
@@ -208,12 +211,29 @@ internal sealed class DevelopmentController : IDisposable
             newPid = candidate.ProcessId; afterSha = candidate.Accepted.Snapshot.ContentSha256;
             // The old paused process remains alive through compile, restore and actual candidate GPU validation.
             var old = Client; Client = candidate; candidate = null;currentBuild=attempt;
-            try { if (!old.Exited) await old.Request("exit"); } catch { /* This only affects old-process retirement after the accepted switch. */ }
-            try { old.Dispose(); } catch (Exception retirementError) { File.WriteAllText(Path.Combine(config.Output,"old-retirement-"+oldPid+".log"),retirementError.ToString(),DevelopmentFormat.Utf8); }
+            // A successful candidate does not prove consumer imports/Present are retired.
+            // Keep the old connected Runner alive until the UI owner destroys imports
+            // and sends its exact pending Release with gpuDisconnect.
+            if(old.HasGpuConnection&&!old.Exited)pendingGpuRetirements.Add(old);
+            else
+            {
+                try { if (!old.Exited) await old.Request("exit"); } catch { /* This only affects old-process retirement after the accepted switch. */ }
+                try { old.Dispose(); } catch (Exception retirementError) { File.WriteAllText(Path.Combine(config.Output,"old-retirement-"+oldPid+".log"),retirementError.ToString(),DevelopmentFormat.Utf8); }
+            }
         }
         catch (Exception error) { diagnostic = error.GetType().Name + ":" + error.Message; candidate?.Dispose(); }
         var result = new DevelopmentSwitch(diagnostic is null ? "passed" : "failed", oldPid, newPid, mode, before.ContentSha256, afterSha, started, Stopwatch.GetTimestamp(), Stopwatch.Frequency, diagnostic); Switches.Add(result);
         File.WriteAllText(Path.Combine(config.Output, "switches.json"), JsonSerializer.Serialize(Switches.ToArray(), DevelopmentConsoleJson.Default.DevelopmentSwitchArray) + "\n", DevelopmentFormat.Utf8); return result;
     }
-    public void Dispose() { if (Client is not null) Client.Dispose(); }
+    internal void CompleteGpuRetirement(DevelopmentClient client)
+    {
+        if(!pendingGpuRetirements.Contains(client))return;
+        if(!client.Exited&&client.HasGpuConnection)throw new GameException("DEV_GPU_RETIRE_DISCONNECT_REQUIRED");
+        client.Dispose();pendingGpuRetirements.Remove(client);
+    }
+    public void Dispose()
+    {
+        foreach(var old in pendingGpuRetirements.ToArray())CompleteGpuRetirement(old);
+        if(Client is not null)Client.Dispose();
+    }
 }

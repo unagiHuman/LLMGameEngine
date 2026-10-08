@@ -30,8 +30,17 @@ public sealed unsafe partial class ForwardRenderer
         internal bool Valid,Execute;
         internal string LastReason="created",PendingReason="created";
     }
+    private sealed record ComputeReuseFrameEntry(ComputeReuseState State,int[] UniformBits,int[] View,long[] Producers,
+        bool Execute,long Generation,string Reason);
+    private sealed class ComputeReuseFrameReceipt(ComputeReuseFrameEntry[] entries)
+    {
+        internal readonly ComputeReuseFrameEntry[] Entries=entries;
+    }
     private readonly Dictionary<string,ComputeReuseState> _computeReuse=new(StringComparer.Ordinal);
     private readonly List<ComputeReuseState> _computeReuseOrder=[];
+    // Only accepted submissions are eligible as the next ordered GPU frame's retained-input baseline.
+    // Entries own their input arrays: Prepare for a later frame must not rewrite a pending receipt.
+    private ComputeReuseFrameReceipt? _scheduledComputeReuse;
     // At most one current variant for each of the three existing Draw/Capture graphs. Do not accumulate 2^N masks.
     private readonly Dictionary<CompiledRenderGraph,(uint Mask,CompiledRenderGraph Graph)> _computeReuseGraphs=new();
 
@@ -47,7 +56,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("RENDER_COMPUTE_REUSE_RESET_REASON");
         if(_computeReuse.Count==0)throw new RenderContractException("RENDER_COMPUTE_REUSE_NOT_CONFIGURED");
-        Wait();foreach(var state in _computeReuseOrder){state.Valid=false;state.Execute=false;state.LastReason="reset:"+reason;}
+        Wait();_scheduledComputeReuse=null;foreach(var state in _computeReuseOrder){state.Valid=false;state.Execute=false;state.LastReason="reset:"+reason;}
         _pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
     }
 
@@ -101,12 +110,14 @@ public sealed unsafe partial class ForwardRenderer
                 MemoryMarshal.Cast<float,int>(payload[..state.PendingView.Length]).CopyTo(state.PendingView);
             }
             for(int i=0;i<state.Producers.Length;i++)state.PendingProducers[i]=state.Producers[i].PendingGeneration;
-            bool uniform=!state.UniformBits.AsSpan().SequenceEqual(state.CompletedUniformBits);
-            bool camera=!state.PendingView.AsSpan().SequenceEqual(state.CompletedView);
-            bool producer=!state.PendingProducers.AsSpan().SequenceEqual(state.CompletedProducers);
-            state.Execute=!state.Valid||uniform||camera||producer;
-            state.PendingGeneration=state.Generation+(state.Execute?1:0);
-            state.PendingReason=!state.Valid?state.LastReason:uniform?"uniform-input-changed":camera?"view-input-changed":producer?"producer-generation-changed":"inputs-unchanged";
+            var scheduled=_scheduledComputeReuse?.Entries[state.Index];
+            bool valid=scheduled is not null||state.Valid;
+            bool uniform=!state.UniformBits.AsSpan().SequenceEqual(scheduled?.UniformBits??state.CompletedUniformBits);
+            bool camera=!state.PendingView.AsSpan().SequenceEqual(scheduled?.View??state.CompletedView);
+            bool producer=!state.PendingProducers.AsSpan().SequenceEqual(scheduled?.Producers??state.CompletedProducers);
+            state.Execute=!valid||uniform||camera||producer;
+            state.PendingGeneration=(scheduled?.Generation??state.Generation)+(state.Execute?1:0);
+            state.PendingReason=!valid?state.LastReason:uniform?"uniform-input-changed":camera?"view-input-changed":producer?"producer-generation-changed":"inputs-unchanged";
         }
     }
 
@@ -141,28 +152,43 @@ public sealed unsafe partial class ForwardRenderer
 
     private bool SkipComputeDispatch(string passId)=>_computeReuse.TryGetValue(passId,out var state)&&!state.Execute;
 
-    private void CommitComputeReuse()
+    private ComputeReuseFrameReceipt CaptureComputeReuse()
+        =>new(_computeReuseOrder.Select(state=>new ComputeReuseFrameEntry(state,state.UniformBits.ToArray(),
+            state.PendingView.ToArray(),state.PendingProducers.ToArray(),state.Execute,state.PendingGeneration,state.PendingReason)).ToArray());
+
+    private void ScheduleComputeReuse(ComputeReuseFrameReceipt receipt)=>_scheduledComputeReuse=receipt;
+
+    private void CommitComputeReuse(ComputeReuseFrameReceipt receipt)
     {
-        // Submit has waited for the successful frame fence. Commit every dependency's pending generation together.
-        foreach(var state in _computeReuseOrder)
+        // A successful FIFO fence commits the snapshot for that frame, even if Prepare has since changed Pending.
+        foreach(var entry in receipt.Entries)
         {
-            if(state.Execute)
+            var state=entry.State;
+            if(entry.Execute)
             {
-                state.Generation=state.PendingGeneration;state.Executions++;state.Valid=true;
-                state.UniformBits.CopyTo(state.CompletedUniformBits,0);
-                state.PendingView.CopyTo(state.CompletedView,0);state.PendingProducers.CopyTo(state.CompletedProducers,0);
+                state.Generation=entry.Generation;state.Executions++;state.Valid=true;
+                entry.UniformBits.CopyTo(state.CompletedUniformBits,0);
+                entry.View.CopyTo(state.CompletedView,0);entry.Producers.CopyTo(state.CompletedProducers,0);
             }
             else state.Reuses++;
-            state.LastReason=state.PendingReason;state.Execute=false;
+            state.LastReason=entry.Reason;
         }
+        // An older completion must leave the latest accepted submission as the preparation baseline.
+        if(ReferenceEquals(_scheduledComputeReuse,receipt))_scheduledComputeReuse=null;
+    }
+
+    private void CommitComputeReuse()
+    {
+        CommitComputeReuse(CaptureComputeReuse());
+        foreach(var state in _computeReuseOrder)state.Execute=false;
     }
 
     private void AbortComputeReuse()
     {
         foreach(var state in _computeReuseOrder)
         {
-            if(state.Execute){state.Valid=false;state.LastReason="frame-failed";}
-            state.Execute=false;state.PendingGeneration=state.Generation;
+            // An unsubmitted preparation has not overwritten GPU results. Preserve prior accepted and completed state.
+            state.Execute=false;state.PendingGeneration=_scheduledComputeReuse?.Entries[state.Index].Generation??state.Generation;
         }
     }
 }

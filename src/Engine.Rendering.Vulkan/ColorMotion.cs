@@ -78,15 +78,15 @@ public sealed unsafe partial class ForwardRenderer
     private string? TemporalDiscontinuity(ForwardFrameInput input,byte[]? appearance)
     {
         if(input.TemporalResetReason is {} reason)return reason;
-        if(_completedTemporalBinding is {} previous)
+        if(TemporalBindingPrevious is {} previous)
         {
             var a=input.Binding;var b=previous;
             if(a.RunId!=b.RunId)return "run-change";
             if(a.BuildHash!=b.BuildHash||a.AssetHash!=b.AssetHash||a.RenderEpoch!=b.RenderEpoch)return "render-identity-change";
             if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return "simulation-discontinuity";
         }
-        if(_motionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic)return "projection-mode-change";
-        if(_motionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline?.UsesGeometryWorldGrid==true)
+        if(TemporalMotionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic)return "projection-mode-change";
+        if(TemporalMotionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline?.UsesGeometryWorldGrid==true)
         {
             foreach(var geometry in _pipelinePaths.ColorPipeline.GeometryInputs.Where(g=>g.WorldGrid is not null))
             {
@@ -96,7 +96,7 @@ public sealed unsafe partial class ForwardRenderer
                     return "geometry-correspondence-change";
             }
         }
-        if(appearance is not null&&_completedAppearance is not null&&!appearance.AsSpan().SequenceEqual(_completedAppearance))return "appearance-change";
+        if(appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&!appearance.AsSpan().SequenceEqual(oldAppearance))return "appearance-change";
         return null;
     }
     private RenderMotionFrame? PrepareMotionFrame(ForwardFrameInput input)
@@ -121,11 +121,11 @@ public sealed unsafe partial class ForwardRenderer
         if(input.Scene.Instances.Any(i=>i.World.M14!=0||i.World.M24!=0||i.World.M34!=0||i.World.M44!=1))throw new RenderContractException("MOTION_WORLD_AFFINE");
     }
     private RenderMotionTable? PrepareMotionTable(RenderMotionFrame? frame,bool allowPrevious)
-        =>frame is null?null:RenderMotionTable.Create(frame,_motionPrevious,(int)_renderWidth,(int)_renderHeight,allowPrevious);
+        =>frame is null?null:RenderMotionTable.Create(frame,TemporalMotionPrevious,(int)_renderWidth,(int)_renderHeight,allowPrevious);
     private void WriteMotionTable(RenderMotionTable? table)
     {if(table is null)return;Write(_pipelineBuffers[RenderMotionSampling.TableResourceId],MemoryMarshal.AsBytes(table.Data));}
     private void ResetMotionState(string reason)
-    {_motionPrevious=null;_motionObservation=null;_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;}
+    {_motionPrevious=null;_motionObservation=null;_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
     public void ResetTemporalHistory(string reason="explicit")
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");

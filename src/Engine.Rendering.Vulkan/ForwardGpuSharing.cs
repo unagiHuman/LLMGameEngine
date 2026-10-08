@@ -108,7 +108,14 @@ public sealed unsafe partial class ForwardRenderer
         var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=1,PSignalSemaphores=&ready,
             WaitSemaphoreCount=slot.Initialized?1u:0u,PWaitSemaphores=slot.Initialized?&released:null,PWaitDstStageMask=slot.Initialized?&stage:null};
         long latencySubmit=LatencySubmitStart();var sharedResult=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);Check(sharedResult,"SharedSubmit");
-        _submitted++;_sharedCopySubmitted=_submitted;Wait();
+        _submitted++;_sharedCopySubmitted=_submitted;
+        if(_recordingGpuFrame is{} pending)
+        {
+            pending.Serial=_submitted;pending.Submitted=true;pending.SubmittedAt=FrameTimingClock();
+            slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
+            _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;
+        }
+        else Wait();
     }
     private SharedGpuFrame CommitSharedGpuPublication(SharedGpuPublication publication)
     {

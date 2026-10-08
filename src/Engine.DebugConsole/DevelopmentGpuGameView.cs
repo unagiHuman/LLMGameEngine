@@ -135,6 +135,7 @@ internal sealed partial class DevelopmentGameViewHost
             if(retiringGpuReplacement is{} retiring)client.GpuCommand("gpuReplaceRetire",retiredConnection:retiring.ToString("D")).GetAwaiter().GetResult();
             client.GpuCommand("gpuDisconnect").GetAwaiter().GetResult();
         }
+        if(gpuClient is{} retiredClient)Controller.CompleteGpuRetirement(retiredClient);
         pendingGpuReplacement=null;retiringGpuReplacement=null;gpuClient=null;
     }
     private void PickGpu(int x,int y)

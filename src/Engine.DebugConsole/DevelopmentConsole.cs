@@ -15,11 +15,12 @@ internal static class DevelopmentConsole
 {
     internal static int Run(string[] args)
     {
-        bool waterProbe=false;
+        bool waterProbe=false,renderThreadProbe=false;
         var options=new Dictionary<string,string>(StringComparer.Ordinal);bool probe=false,cpu=false,realtimeProbe=false,longRealtimeProbe=false,textureProbe=false,gpuDisplay=false,gpuProbe=false,gpuPerformance=false,gpuProfile=false,gpuProfileLocal=false,gpuMemoryProbe=false,screenPipelineProbe=false,deferredPipelineProbe=false,deferredPerformanceProbe=false,probePipelineProbe=false,probeAuthoringProbe=false,probeBackgroundProbe=false,automaticGiProbe=false,atmosphereProbe=false;
         for(int i=0;i<args.Length;i++)
         {
             if(args[i]=="--gpu-recreate-consumer"){options["--gpu-recreate-consumer"]="true";continue;}
+            if(args[i]=="--render-thread-console-probe"){gpuDisplay=true;renderThreadProbe=true;probe=true;continue;}
             if(args[i]=="--water-probe"){gpuDisplay=true;waterProbe=true;probe=true;continue;}
             if(args[i]=="--atmosphere-probe"){gpuDisplay=true;atmosphereProbe=true;continue;}
             if(args[i]=="--automatic-gi-probe"){gpuDisplay=true;automaticGiProbe=true;continue;}
@@ -30,10 +31,11 @@ internal static class DevelopmentConsole
             if(args[i]=="--deferred-performance-probe"){gpuDisplay=true;deferredPerformanceProbe=true;continue;}
             if(args[i]=="--deferred-pipeline-probe"){gpuDisplay=true;screenPipelineProbe=true;deferredPipelineProbe=true;continue;}
             if(args[i]=="--screen-pipeline-probe"){gpuDisplay=true;screenPipelineProbe=true;continue;}if(args[i]=="--gpu-pipeline-memory-probe"){gpuDisplay=true;gpuMemoryProbe=true;continue;}if(args[i]=="--gpu-profile-local-buffers"){gpuProfileLocal=true;continue;}if(args[i]=="--gpu-game-view-profile"){gpuDisplay=true;gpuProfile=true;continue;}if(args[i]=="--gpu-game-view-performance"){gpuDisplay=true;gpuProbe=true;gpuPerformance=true;continue;}if(args[i]=="--gpu-game-view"){gpuDisplay=true;continue;}if(args[i]=="--gpu-game-view-probe"){gpuDisplay=true;gpuProbe=true;continue;}if(args[i]=="--game-development")continue;if(args[i]=="--probe"){probe=true;continue;}if(args[i]=="--realtime-probe"){realtimeProbe=true;continue;}if(args[i]=="--long-realtime-probe"){longRealtimeProbe=true;continue;}if(args[i]=="--texture-probe"){textureProbe=true;continue;}if(args[i]=="--cpu"){cpu=true;continue;}
-            if(i+1>=args.Length||!new[]{"--root","--dotnet","--project","--runtime","--input","--closed-input","--shaders","--development-shaders","--output","--source-revision","--pipeline","--pipeline-probe","--pipeline-settings-probe","--pipeline-failure-probe","--gpu-present-contexts","--probe-file","--probe-baseline-file","--probe-pipeline-update","--visibility-file","--visibility-baseline-file","--probe-authoring","--automatic-gi","--atmosphere","--water","--pipeline-reload"}.Contains(args[i],StringComparer.Ordinal)||!options.TryAdd(args[i],args[++i]))return 2;
+            if(i+1>=args.Length||!new[]{"--root","--dotnet","--project","--runtime","--input","--closed-input","--shaders","--development-shaders","--output","--source-revision","--pipeline","--pipeline-probe","--pipeline-settings-probe","--pipeline-failure-probe","--gpu-present-contexts","--probe-file","--probe-baseline-file","--probe-pipeline-update","--visibility-file","--visibility-baseline-file","--probe-authoring","--automatic-gi","--atmosphere","--water","--pipeline-reload","--built-runner"}.Contains(args[i],StringComparer.Ordinal)||!options.TryAdd(args[i],args[++i]))return 2;
         }
         if(!new[]{"--root","--dotnet","--project","--input","--shaders","--development-shaders","--output"}.All(options.ContainsKey))return 2;
         string runtime=options.GetValueOrDefault("--runtime","CoreCLR");if(runtime is not("CoreCLR" or "NativeAOT"))return 2;
+        if(options.ContainsKey("--built-runner")&&!renderThreadProbe||renderThreadProbe&&(runtime!="CoreCLR"||cpu||!options.ContainsKey("--built-runner")||!options.ContainsKey("--pipeline")))return 2;
         int presentContexts=options.GetValueOrDefault("--gpu-present-contexts") switch{null=>0,"2"=>2,"3"=>3,_=>-1};
         if(presentContexts<0||presentContexts!=0&&(!gpuDisplay||cpu))return 2;
         if(options.ContainsKey("--probe-file")&&(!gpuDisplay||cpu||!options.ContainsKey("--pipeline")))return 2;
@@ -57,7 +59,8 @@ internal static class DevelopmentConsole
             var config=new DevelopmentConfiguration(Path.GetFullPath(options["--root"]),Path.GetFullPath(options["--dotnet"]),Path.GetFullPath(options["--project"]),runtime,
                 Path.GetFullPath(options["--input"]),Path.GetFullPath(options["--shaders"]),Path.GetFullPath(options["--development-shaders"]),output,options.GetValueOrDefault("--source-revision","working-tree-preflight"),cpu){GpuDisplay=gpuDisplay,GpuPresentContexts=presentContexts,ReuseGpuConnection=!options.ContainsKey("--gpu-recreate-consumer"),AutomaticGi=options.TryGetValue("--automatic-gi",out var gi)?Path.GetFullPath(gi):null,Atmosphere=options.TryGetValue("--atmosphere",out var atmosphere)?Path.GetFullPath(atmosphere):null};
             config=config with{Water=options.TryGetValue("--water",out var water)?Path.GetFullPath(water):null,
-                PipelineReloadPath=options.TryGetValue("--pipeline-reload",out var reload)?Path.GetFullPath(reload):waterProbe?Path.GetFullPath(options["--pipeline-settings-probe"]):null};
+                PipelineReloadPath=options.TryGetValue("--pipeline-reload",out var reload)?Path.GetFullPath(reload):waterProbe?Path.GetFullPath(options["--pipeline-settings-probe"]):renderThreadProbe?Path.GetFullPath(options["--pipeline"]):null,
+                BuiltRunner=renderThreadProbe?Path.GetFullPath(options["--built-runner"]):null};
             if(gpuDisplay&&cpu)throw new GameException("DEV_GPU_DISPLAY_REQUIRES_GPU");
             if(options.ContainsKey("--probe-file"))
             {
@@ -66,14 +69,15 @@ internal static class DevelopmentConsole
             }
             if(!output.StartsWith(config.Root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new GameException("DEV_CONSOLE_OUTPUT_WORKSPACE");
             if(gpuProbe||gpuProfile||gpuMemoryProbe||deferredPerformanceProbe||probeBackgroundProbe||automaticGiProbe||atmosphereProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
-            if(waterProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
+            if(waterProbe||renderThreadProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
             if(gpuProfileLocal&&!gpuProfile)throw new GameException("DEV_GPU_PROFILE_LOCAL_REQUIRES_PROFILE");
             if(gpuProfile){Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",Path.Combine(output,"timing"));Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS",gpuProfileLocal?"1":null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LEGACY_BUFFERS",null);}
             if(deferredPerformanceProbe){Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",Path.Combine(output,"timing"));Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS",null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LEGACY_BUFFERS",null);}
             if(longRealtimeProbe)config=DevelopmentLongRealtimeProbe.PrepareConfiguration(config);
             if(gpuMemoryProbe){Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LOCAL_BUFFERS",null);Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_LEGACY_BUFFERS",null);}
             controller=new(config);controller.Start().GetAwaiter().GetResult();
-            if(waterProbe)DevelopmentWaterProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"),options.GetValueOrDefault("--pipeline-settings-probe"));
+            if(renderThreadProbe)DevelopmentRenderThreadProbe.Run(controller,config,checks,captures,options["--pipeline"]);
+            else if(waterProbe)DevelopmentWaterProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"),options.GetValueOrDefault("--pipeline-settings-probe"));
             else if(atmosphereProbe)DevelopmentAtmosphereProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"));
             else if(automaticGiProbe)DevelopmentAutomaticGiProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"));
             else if(probeBackgroundProbe)DevelopmentProbeBackgroundProbe.Run(controller,config,checks,captures,options.GetValueOrDefault("--pipeline"),options.GetValueOrDefault("--probe-authoring"));

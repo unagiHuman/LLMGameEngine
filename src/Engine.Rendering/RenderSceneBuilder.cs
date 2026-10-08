@@ -268,7 +268,9 @@ public sealed partial class RenderSceneBuilder
                 LightColor = light.Color, LightIntensity = light.Intensity };
         }
         var privateMeshes=meshes.Values.ToArray();
-        var meshArray = privateMeshes.Select(CopyMesh).ToArray();
+        // Registration/replacement owns these arrays and never mutates them in place. The private
+        // frame may retain them; public export and the renderer bridge still copy their storage.
+        var meshArray = privateMeshes;
         var materialArray = materials.Values.Select(entry =>
         {
             var material = CopyMaterial(entry.Material);
@@ -382,11 +384,11 @@ public sealed class RenderSceneFrame
     }
 
     public ForwardFrameInput ToForwardFrameInput() => CopyInput();
-    private ForwardFrameInput CopyInput() => input with
+    private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => input with
     {
         Scene = input.Scene with
         {
-            Meshes = input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray(),
+            Meshes = copyMeshes is null?input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray():copyMeshes(input.Scene.Meshes),
             Materials = input.Scene.Materials.Select(RenderSceneBuilder.CopyMaterial).ToArray(),
             Instances = input.Scene.Instances.ToArray()
         },
@@ -398,13 +400,13 @@ public sealed class RenderSceneFrame
     {
         internal ForwardFrameInput Input { get; }
         private RenderInput(ForwardFrameInput input) => Input = input;
-        internal static RenderInput Copy(RenderSceneFrame frame) => new(frame.CopyInput());
+        internal static RenderInput Copy(RenderSceneFrame frame,Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => new(frame.CopyInput(copyMeshes));
         internal void Require(ForwardFrameInput candidate)
         {
             if (!ReferenceEquals(Input, candidate)) throw new RenderContractException("CPU_PREPARATION_INPUT");
         }
     }
-    internal RenderInput CopyForRendering() => RenderInput.Copy(this);
+    internal RenderInput CopyForRendering(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => RenderInput.Copy(this,copyMeshes);
     public RenderSceneFrame WithTemporalReset(string reason)
     {var next=input with{TemporalResetReason=reason};return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
     /// <summary>Keep a declared Cascade selection view separate from this snapshot's raster camera. Null restores the raster-camera contract.</summary>

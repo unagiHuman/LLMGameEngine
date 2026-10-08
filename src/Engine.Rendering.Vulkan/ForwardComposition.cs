@@ -19,7 +19,7 @@ public sealed unsafe partial class ForwardRenderer
         Own();var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         ValidateCompositionFrame(plan,scene,sceneId);
         if(_legacyCpuPreparation)return gpuOnly?DrawPipeline(scene.ToForwardFrameInput()):CapturePipeline(scene.ToForwardFrameInput());
-        var prepared=scene.CopyForRendering();
+        var prepared=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);
         var frame=ExecutePipelineCore(prepared.Input,false,gpuOnly,true,preparedFrame:prepared)!;
         if(gpuOnly&&IsDeferred&&(_colorHistories.Count>0||_usesMotion))
         {_pipelineRetainedInput=prepared.Input;_pipelineDevelopmentCapture=CopyPipelineCapture(frame);_pipelineDevelopmentNeedsDiagnostics=true;}

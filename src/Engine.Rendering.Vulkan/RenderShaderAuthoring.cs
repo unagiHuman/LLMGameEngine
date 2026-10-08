@@ -174,19 +174,29 @@ public sealed class RenderShaderDefinition
     private readonly Dictionary<string, TextureCubeAsset> cubes;
     private readonly Dictionary<string, RenderDirectionalShadow> shadows;
     private readonly string[] historyClocks;
+    private readonly bool legacyValueUpdates;
     public ShaderProgram Program { get; }
     public RenderShaderKind Kind { get; }
     public RenderLighting? Lighting {get;}
+    /// <summary>Constructor-fixed policy used by future WithParameter calls, not the initial declaration validation.</summary>
+    public string ValueUpdateMode => legacyValueUpdates ? "legacy-declaration" : "validated-values";
     public IReadOnlyDictionary<string, float[]> Uniforms => uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
     public IReadOnlyDictionary<string, ColorSampleBinding> Samples => new Dictionary<string, ColorSampleBinding>(samples, StringComparer.Ordinal);
     public IReadOnlyDictionary<string, TextureCubeAsset> Cubes => new Dictionary<string, TextureCubeAsset>(cubes, StringComparer.Ordinal);
     public IReadOnlyDictionary<string, RenderDirectionalShadow> Shadows => new Dictionary<string, RenderDirectionalShadow>(shadows, StringComparer.Ordinal);
     /// <summary>Explicit animation clock Uniforms excluded only from the temporal appearance signature.</summary>
     public IReadOnlyList<string> HistoryClockUniforms => Array.AsReadOnly(historyClocks.ToArray());
+    // Engine-only read access to immutable private values. No array or mutable container is returned.
+    internal int OwnedUniformCount=>uniforms.Count;
+    internal ReadOnlySpan<float> OwnedUniformValue(string name)=>uniforms.TryGetValue(name,out var value)?value:ReadOnlySpan<float>.Empty;
+    internal int OwnedSampleCount=>samples.Count;
+    internal bool TryGetOwnedSample(string name,out ColorSampleBinding value)=>samples.TryGetValue(name,out value!);
+    internal ReadOnlySpan<string> OwnedHistoryClockUniforms=>historyClocks;
     internal RenderShaderDefinition(object owner, RenderShaderKind kind, ShaderProgram program,
-        IReadOnlyDictionary<string, float[]> values, IReadOnlyDictionary<string, ColorSampleBinding> resources,RenderLighting? lighting=null,IReadOnlyDictionary<string, TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string, RenderDirectionalShadow>? shadows=null,IEnumerable<string>? historyClocks=null)
+        IReadOnlyDictionary<string, float[]> values, IReadOnlyDictionary<string, ColorSampleBinding> resources,RenderLighting? lighting=null,IReadOnlyDictionary<string, TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string, RenderDirectionalShadow>? shadows=null,IEnumerable<string>? historyClocks=null,bool? legacyValueUpdates=null)
     {
         this.owner = owner; Kind = kind; Program = program;Lighting=lighting;
+        this.legacyValueUpdates = legacyValueUpdates ?? Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_SHADER_VALUE_UPDATES") == "1";
         if(lighting is not null&&kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");
         uniforms = values.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
         samples = new(resources, StringComparer.Ordinal);
@@ -217,6 +227,15 @@ public sealed class RenderShaderDefinition
             else if (!samples.TryGetValue(resource.Name, out var binding) || binding.Kind != resource.Kind || binding.Semantic != resource.Semantic)
                 throw new RenderContractException("COLOR_SAMPLE_KIND");
     }
+    // Only Change may enter here, after checking one typed Uniform in the already validated
+    // immutable declaration. Shared private arrays and resource dictionaries are never mutated;
+    // public exports still copy every mutable container. Structural edits use the full constructor.
+    private RenderShaderDefinition(RenderShaderDefinition source, Dictionary<string, float[]> values)
+    {
+        owner = source.owner; Kind = source.Kind; Program = source.Program; Lighting = source.Lighting;
+        uniforms = values; samples = source.samples; cubes = source.cubes; shadows = source.shadows;
+        historyClocks = source.historyClocks; legacyValueUpdates = source.legacyValueUpdates;
+    }
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat> parameter, float value) => Change(parameter, [value]);
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat2> parameter, Vector2 value) => Change(parameter, [value.X, value.Y]);
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat3> parameter, Vector3 value) => Change(parameter, [value.X, value.Y, value.Z]);
@@ -225,17 +244,41 @@ public sealed class RenderShaderDefinition
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ArgumentNullException.ThrowIfNull(lighting);
-        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows,historyClocks);
+        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows,historyClocks,legacyValueUpdates);
     }
     private RenderShaderDefinition Change<T>(RenderShaderParameter<T> parameter, float[] values) where T : struct
     {
         if (parameter is null || !ReferenceEquals(owner, parameter.Owner)) throw new RenderContractException("AUTHORING_PARAMETER_OWNER");
-        var node = Program.Nodes.SingleOrDefault(n => n.Id == parameter.Expression.NodeId);
-        if (node is null || node.Name != parameter.Name || !uniforms.TryGetValue(parameter.Name, out var current) || values.Length != current.Length)
+        int nodeId = parameter.Expression.NodeId;
+        bool bound;
+        if (legacyValueUpdates)
+        {
+            var node = Program.Nodes.SingleOrDefault(n => n.Id == nodeId);
+            bound = node is not null && node.Operation == nameof(ShaderOperation.Uniform)
+                && node.Name == parameter.Name && node.Type == parameter.Expression.Type;
+        }
+        else
+        {
+            // ShaderProgram validation guarantees contiguous immutable IDs. Avoid exporting
+            // the whole graph (including every Arguments/Values array) for a value-only edit.
+            var nodes = Program.NodeData;
+            bound = (uint)nodeId < (uint)nodes.Length && nodes[nodeId].Id == nodeId
+                && nodes[nodeId].Operation == ShaderOperation.Uniform
+                && nodes[nodeId].Name == parameter.Name && nodes[nodeId].Type == parameter.Expression.Type;
+        }
+        int width = parameter.Expression.Type switch
+        { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, ShaderValueType.Float4 => 4, _ => 0 };
+        if (!bound || !uniforms.TryGetValue(parameter.Name, out var current) || current.Length != width || values.Length != width)
             throw new RenderContractException("AUTHORING_PARAMETER_BINDING");
-        if (values.Any(v => !float.IsFinite(v))) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
-        var next = uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal); next[parameter.Name] = values;
-        return new(owner, Kind, Program, next, samples,Lighting,cubes,shadows,historyClocks);
+        foreach (float value in values)
+            if (!float.IsFinite(value)) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
+        if (legacyValueUpdates)
+        {
+            var copied = uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal); copied[parameter.Name] = values;
+            return new(owner, Kind, Program, copied, samples,Lighting,cubes,shadows,historyClocks,legacyValueUpdates);
+        }
+        var next = new Dictionary<string, float[]>(uniforms, StringComparer.Ordinal) { [parameter.Name] = values };
+        return new(this, next);
     }
     public MaterialProgramBinding MaterialBinding(string programId)
     {

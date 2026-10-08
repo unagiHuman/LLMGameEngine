@@ -15,6 +15,9 @@ internal sealed partial class DevelopmentClient
         if (action == "automaticAssetPoll" && Accepted.Capabilities.AutomaticAssetReload != true) throw new GameException("DEV_AUTOMATIC_ASSET_UNSUPPORTED");
         if (Accepted.Capabilities.StagedAssetReload != true) throw new GameException("DEV_STAGED_ASSET_UNSUPPORTED");
         if (disconnected || child.HasExited) throw new GameException("DEV_CONSOLE_DISCONNECTED");
+        if(PendingGpuFrames!=0)throw new GameException("DEV_GPU_PENDING_DRAIN_REQUIRED");
+        if(AsyncGpuFrames)await FlushGpuReleases();
+        if(OutstandingGpuFrames!=0)throw new GameException("DEV_GPU_PENDING_DRAIN_REQUIRED");
         if (Interlocked.CompareExchange(ref inFlight, 1, 0) != 0) throw new GameException("DEV_CONSOLE_BUSY");
         try
         {

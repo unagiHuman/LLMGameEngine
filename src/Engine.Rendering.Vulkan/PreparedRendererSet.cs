@@ -97,6 +97,22 @@ public sealed class PreparedRendererSet : IDisposable
             var renderer = entry.Candidate.Renderer; renderer.AdoptIdle(entry.Candidate); entry.Candidate = null; entry.Taken = renderer; return renderer;
         }
     }
+    /// <summary>Move a ready unshared idle candidate directly to a permanent render owner.
+    /// Successful admission transfers cleanup responsibility to the host, including adoption failures.</summary>
+    public Task<RenderThreadRenderer> TakeRenderThreadCandidateAsync(int index, RenderThreadHost host,int gpuFramesInFlight=1)
+    {
+        Own(); ArgumentNullException.ThrowIfNull(host);
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this); var entry = EntryAt(index);
+            if (closing || terminal || cancellation.IsCancellationRequested || creatorFailure is not null)
+                throw new RenderContractException("RENDER_BACKGROUND_CANDIDATE_CLOSED");
+            if (!Ready || entry.Candidate is null || entry.Taken is not null || entry.Resolved)
+                throw new RenderContractException("RENDER_BACKGROUND_CANDIDATE_PENDING_OR_CONSUMED");
+            var admitted = host.AdoptIdleAsync(entry.Candidate,gpuFramesInFlight);
+            entry.Candidate = null; entry.Resolved = entry.Accepted = true; decision.Set(); return admitted;
+        }
+    }
     /// <summary>Transfers the taken candidate permanently to its creator. The previous owner remains
     /// creator-owned until CommitRetire receives its consumer retirement acknowledgment. Dispose cannot reclaim the active candidate.</summary>
     public void AcceptCandidate(int index)

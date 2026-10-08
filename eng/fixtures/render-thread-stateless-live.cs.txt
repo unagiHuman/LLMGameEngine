@@ -1,0 +1,54 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using Engine.Rendering;
+using Engine.Rendering.Live;
+using Engine.Rendering.Vulkan;
+
+namespace RenderThread.Fixtures;
+
+// Copied into a private verification output before compiling. This fixture intentionally
+// has no History, Motion, generated Geometry, retained cache or GPU query profiling.
+public sealed class StatelessLiveModule : IRenderLiveModule, IRenderLiveParameters
+{
+    private readonly ForwardBinding binding;
+    private readonly ForwardMesh mesh=ForwardGeometry.Quad("fixtureQuad");
+    private readonly Texture2DAsset texture=new(2,2,[255,255,255,255,40,160,255,255,255,120,30,255,120,40,200,255]);
+    private readonly RenderGBufferLightingDefinition lighting;
+    private readonly RenderShaderDefinition grade;
+    private readonly RenderShaderParameter<ShaderFloat> gainA,gainB;
+    public string SceneId=>"world";
+
+    public StatelessLiveModule(string identity)
+    {
+        const string state="render-thread-stateless-fixture";
+        binding=new("renderThreadFixture",identity,state,Hash(state),Hash("render-thread-fixed-assets"),0,1,1);
+        var light=new RenderGBufferLightingBuilder(RenderGBufferLayout.StandardHalf);
+        lighting=light.BuildRadiance("frameLighting",light.Graph.Scale(light.Graph.Rgb(light.Surface.BaseColor),light.Graph.Constant(1.4f)),addEmission:false);
+        var shader=new RenderShaderBuilder();gainA=shader.Uniform("gainA",1f);gainB=shader.Uniform("gainB",1f);
+        grade=shader.Build("frameGrade",shader.Graph.Scale(shader.Graph.Input<ShaderFloat4>("color",ShaderSemantic.LinearColor),shader.Graph.Multiply(gainA.Expression,gainB.Expression)));
+    }
+    private static string Hash(string value)=>Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static int Step(float elapsed)=>Math.Max(0,(int)MathF.Round(elapsed*60f));
+    public RenderSceneFrame Frame(float elapsed)
+    {
+        int step=Step(elapsed);float turn=MathF.Sin(elapsed*2f),rise=MathF.Cos(elapsed*1.7f);
+        var view=Matrix4x4.Identity;view.M41=.04f*turn;view.M42=.025f*rise;
+        var camera=ForwardCamera.Patch with{ViewProjection=view,Eye=new(.06f*turn,.04f*rise,4f),Ambient=1f};
+        var ui=step%2==0?new Vector4(1f,.08f,.12f,1f):new Vector4(.08f,1f,.16f,1f);
+        var factor=new Vector4(.65f,.55f,.35f,1f);
+        return new RenderSceneBuilder().AddMesh(mesh).AddTexture("fixtureTexture",texture)
+            .AddOpaqueMaterial("fixtureMaterial",factor,metallic:.15f,roughness:.45f,textureId:"fixtureTexture")
+            .AddInstance("fixtureObject","fixtureQuad","fixtureMaterial",Matrix4x4.CreateRotationZ(.12f*turn)*Matrix4x4.CreateTranslation(.13f*turn,.05f*rise,0),1,false)
+            .AddCamera("view",camera).AddUi(new(.02f,.02f,.16f,.045f,ui))
+            .BuildFrame(binding with{Tick=step},"view",shadowEnabled:false);
+    }
+    public RenderColor Compose(RenderAuthoringComposer composer)
+        =>composer.Color("grade",composer.Deferred("fixtureGeometry","world","view",lighting,
+            memoryBudget:256L*1024*1024,guideStorage:RenderDeferredGuideStorage.GBufferImage).Color,grade);
+    public IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed)
+    {
+        int step=Step(elapsed);float a=step%2==0?.55f:1.05f;float b=step%3==0?.7f:step%3==1?1.2f:.9f;
+        yield return new("user-grade",grade.WithParameter(gainA,a).WithParameter(gainB,b));
+    }
+}
