@@ -1,0 +1,16 @@
+{
+  "scope": "Explicit restricted Large Controller capacity/full-save/topology/query inheritance, old09 complete bytes/errors preserved. Remote Layer2 excluded by Layer1 controller. New-only filtered terrain short window65.5/435.1ms, no old large rate or general4000 narrowphase guarantee. Initial fixture wrong refusal expectation repaired only in diagnostic.",
+  "rejections": 7,
+  "newCodecHashes": 3,
+  "diagnosticFiles": 20,
+  "semanticHashes": 6,
+  "privateCleanup": {
+    "files": 811,
+    "removed": true,
+    "bytes": 33333193.0
+  },
+  "status": "passed",
+  "focusedAfter": 70,
+  "focusedBefore": 20,
+  "baseline": "17b326c"
+}

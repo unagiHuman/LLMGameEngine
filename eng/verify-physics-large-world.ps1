@@ -4,7 +4,7 @@ param(
     [ValidateSet('BeforeBuild','CurrentBuild','Baseline','Compare')][string]$Action='Compare',
     [string]$BaselineCommit='2042da8',
     [string]$OutputDirectory='artifacts/physics-large-world/stage1',
-    [ValidateSet('mutable-scale','mutable-pages','mutable-spatial','mutable-large','mutable-burst','mutable-sleep','mutable-position-reuse','mutable-id-order','mutable-plane-reuse','large-sphere-ccd','large-ragdoll-ecs')][string]$DiagnosticMode='mutable-scale',
+    [ValidateSet('mutable-scale','mutable-pages','mutable-spatial','mutable-large','mutable-burst','mutable-sleep','mutable-position-reuse','mutable-id-order','mutable-plane-reuse','large-sphere-ccd','large-ragdoll-ecs','large-capsule-controller')][string]$DiagnosticMode='mutable-scale',
     [string]$RunName='final'
 )
 $ErrorActionPreference='Stop'

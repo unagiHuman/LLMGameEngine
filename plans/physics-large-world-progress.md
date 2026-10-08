@@ -10,7 +10,7 @@
 |3|Body空間index・候補filter・Ray／Overlap／Triggerを確認済み。工程6.1でraw Sphere CCD候補を限定接続|一般Cast／Shape／Joint／Mesh CCD、索引copy・全witness検査|
 |4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
-|6|限定raw Sphere CCDと明示Large共有Ragdoll／ECSの完全状態・短窓を確認済み|固定terrain限定Capsule Controllerを次に実装。密な最大Island／Jointの局所費用、新形状・一般Controller／CCDも残る|
+|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerの容量・完全状態・短窓を確認済み|Controllerの空位置反復を次に削減。密な最大Island／Jointの局所費用、新形状・一般Controller／CCDも残る|
 |7|未着手|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
 
 ## 初回の変更と証拠
@@ -240,3 +240,22 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 各cell warm1／測定2のserial1窓、自然GCを含む。15骨は接触のない整列Sphere／Box、全Body同速度1/64、重力0で、実Humanoidの一般床接触品質とは別。構築・イベントhash・終端公開Save／Loadは計測外だが、Step内のLarge完全保存長fallbackは含む。旧版に大規模pairがないため、参照経路の時間から旧→新改善率を作らない。一般密集／長期64HzとGame／Lab／Console／SDKは未認証。
 
 次は工程6.3の固定terrain限定Capsule Controllerの明示Large入口と保存・Query profile引継ぎへ進む。一般Dynamic／回転支持／Joint Controller、Capsule／Hull／Compound混在、Shape／Joint／Mesh CCD、最大Island費用は後続として残す。旧5.x suite／128Tick／GPU／hostを繰り返していない。小さい4JSONは `artifacts/physics-large-world/stage6-ragdoll-ecs/`。両版診断19fileのhashを照合し、私有source／Build／CLI cache806file・32,992,642bytesを削除済み。
+
+## 工程6.3: 固定terrainの単一Large Capsule Controller
+
+基準は工程6.2コミット `17b326c`。[公開契約](../spec/physics-large-controller-v37.md)。明示 `CreateLargeWorld`／`ResumeLarge` だけがTest1024／4096の単一upright Capsuleと固定Sphere／Box／Planeを受理する。成功Step・Load・topology候補・RestoreでLarge flagとprofileを保持し、Query用Worldとsupport除外filterも元容量を引き継ぐ。旧constructor／Resume、PHYCTL09のbytes・拒否順は維持した。新PHYCTL37にはprofile・Body上限・子16MiB・全体16MiB＋512bytesを認証して保存する。
+
+最小build両版は警告・error0。旧20／新70focused、共通6 authority hashと7拒否が一致し、新codec自己検査3hashを保持。旧小Sceneのground／wall／Jump・公的step certificate・pending suffix、旧Test256拒否、1,000／4,000 Bodyの同じ近傍terrainとのState／hits／event一致、完全Load／Restore／ResumeLarge、独立getter／topology copy、強制reprobe、profile／flag／認証header不一致拒否を確認した。
+
+初回は境界fixtureがDYNAMICS_BOUNDSを期待したため停止した。実際はControllerShapeCastのendpoint QueryBoundが先にQUERY_BOUNDSを返す。製品を変えず、合法初期位置1024m−1/64mから+1/32mの移動で越境する診断と期待値を修正した。失敗理由を小さいJSONに残す。
+
+|新Controllerのみ・総Body数|平均／最大ms|coordinator MB/Tick|完全保存bytes|
+|---|---:|---:|---:|
+|1,000（固定terrain999）|65.535／66.479|29.289|160,548|
+|4,000（固定terrain3,999）|435.109／436.091|104.248|640,548|
+
+各cell warm1／測定2のserial1窓。遠隔BodyはLayer2／Mask2でController Layer1／Mask1から除外され、近傍Box／Sphere／PlaneだけがQuery対象になる。これは容量・filtered terrainの費用で、4,000候補の一般narrowphase性能ではない。入力代入・構築／Load・hash・終端公開Saveは計測外。旧大規模ownerがないため改善率を作らず、自然GC・実割当と未達予算を保持する。
+
+次は工程6.3.1として、Largeの全Static・serial・物理接触空の完全証明に限定して残りのposition passを省略する。最終残差・kinematic検査・Triggerと旧Jobs経路を維持する。その後は既存LargeのCapsule／Hull／Compound混在確認、制作接続へ進む。一般Dynamic／回転支持／Joint／複数Controller、一般Cast高速化と64Hzは残る。旧5.x suite／128Tick／GPU／hostは繰り返していない。
+
+小さい5JSONは `artifacts/physics-large-world/stage6-capsule-controller/`。両版診断20fileのhashを照合し、私有source／Build／CLI cache811file・33,333,193bytesを削除済み。
