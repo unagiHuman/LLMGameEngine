@@ -65,11 +65,12 @@ public sealed class RenderForwardFramePacket
 public sealed class RenderFramePacket
 {
     private readonly RenderShaderParameterUpdate[] updates;
+    private readonly IReadOnlyList<RenderShaderParameterUpdate> ownedUpdates;
     public RenderSceneFrame Scene { get; }
     public string SceneId { get; }
     public long Sequence { get; }
     public RenderShaderParameterUpdate[] ParameterUpdates => updates.ToArray();
-    internal IReadOnlyList<RenderShaderParameterUpdate> OwnedParameterUpdates => Array.AsReadOnly(updates);
+    internal IReadOnlyList<RenderShaderParameterUpdate> OwnedParameterUpdates => ownedUpdates;
     public RenderFramePacket(RenderSceneFrame scene, string sceneId, long sequence,
         IEnumerable<RenderShaderParameterUpdate>? parameterUpdates = null)
     {
@@ -77,6 +78,7 @@ public sealed class RenderFramePacket
         if (sceneId.Length > 128 || sequence <= 0) throw new RenderContractException("RENDER_THREAD_FRAME_IDENTITY");
         Scene = scene; SceneId = sceneId; Sequence = sequence;
         updates = (parameterUpdates ?? []).Take(129).ToArray();
+        ownedUpdates = Array.AsReadOnly(updates);
         if (updates.Length > 128 || updates.Any(u => u is null || u.Values is null || string.IsNullOrWhiteSpace(u.PassId) || u.PassId.Length > 128))
             throw new RenderContractException("RENDER_THREAD_PARAMETERS");
     }
