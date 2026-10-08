@@ -44,6 +44,20 @@ public static class RigidShapeCollision
         var margin = new PhysicsVector3(Skin, Skin, Skin); return new(bounds.Min - margin, bounds.Max + margin);
     }
     public static RigidContact[] Between(ContactBody first, ContactBody second)
+        => BetweenCore(first, second, false);
+
+    // Only the contact world's current-pose Pairs collection may use this entry.
+    // For two owned single primitives its successful root bounds are exactly the
+    // leaf bounds, including Skin. Public queries and other geometry keep their
+    // own leaf test; this receipt never replaces validation of either Body.
+    internal static RigidContact[] BetweenOverlappingRoots(ContactBody first, ContactBody second)
+        => BetweenCore(first, second, !RigidSolverPreparationPolicy.Legacy
+            && SinglePrimitive(first.Geometry) && SinglePrimitive(second.Geometry));
+
+    private static bool SinglePrimitive(RigidGeometry? geometry)
+        => geometry?.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule;
+
+    private static RigidContact[] BetweenCore(ContactBody first, ContactBody second, bool acceptedSingleRoots)
     {
         RigidContactSolver.Validate(first); RigidContactSolver.Validate(second);
         if (first.State.Definition.Id == second.State.Definition.Id) throw new RigidBodyException("RIGID_CONTACT_ID");
@@ -51,10 +65,18 @@ public static class RigidShapeCollision
         var a = first.State.Definition.Id < second.State.Definition.Id ? first : second;
         var b = first.State.Definition.Id < second.State.Definition.Id ? second : first;
         var result = new List<RigidContact>();
-        foreach (var childA in Leaves(a)) foreach (var childB in Leaves(b))
+        if (acceptedSingleRoots)
         {
-            if (!Overlap(LeafBounds(childA), LeafBounds(childB))) continue;
+            var childA = SingleRootLeaf(a); var childB = SingleRootLeaf(b);
             foreach (var contact in Primitive(childA, childB)) result.Add(contact with { ChildA = childA.Child, ChildB = childB.Child });
+        }
+        else
+        {
+            foreach (var childA in Leaves(a)) foreach (var childB in Leaves(b))
+            {
+                if (!Overlap(LeafBounds(childA), LeafBounds(childB))) continue;
+                foreach (var contact in Primitive(childA, childB)) result.Add(contact with { ChildA = childA.Child, ChildB = childB.Child });
+            }
         }
         if (result.Count > MaximumPairContacts) throw new RigidBodyException("SHAPE_CONTACT_COUNT");
         return Sort(result);
@@ -122,19 +144,23 @@ public static class RigidShapeCollision
     {
         var state = body.State;
         if (body.Geometry is not { } geometry) return [new(state.Definition.Id, 0, (RigidGeometryKind)state.Definition.Shape, state.Definition.Dimensions, state.Position, state.Orientation)];
-        Leaf Make(uint id, RigidGeometry g, PhysicsVector3 p, PhysicsQuaternion q) => new(state.Definition.Id, id,
-            g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? RigidGeometryKind.Sphere : g.ShapeKind,
-            g.ShapeKind == RigidGeometryKind.Capsule && g.Dimensions.YRaw == 0 ? new(g.Dimensions.XRaw, 0, 0) : g.Dimensions, p, q, g.Hull);
-        if (geometry.ShapeKind != RigidGeometryKind.Compound) return [Make(0, geometry, state.Position, state.Orientation)];
+        if (geometry.ShapeKind != RigidGeometryKind.Compound) return [SingleRootLeaf(body)];
         var result = new Leaf[geometry.ChildSpan.Length]; int index = 0;
         foreach (var child in geometry.ChildSpan)
         {
             var q = state.Orientation * child.LocalOrientation;
             if (!q.TryNormalize(out q)) throw new RigidBodyException("SHAPE_CHILD_ORIENTATION");
-            result[index++] = Make(child.Id, child.Geometry, state.Position + state.Orientation.Rotate(child.LocalPosition), q.Canonicalize());
+            result[index++] = MakeLeaf(state.Definition.Id, child.Id, child.Geometry, state.Position + state.Orientation.Rotate(child.LocalPosition), q.Canonicalize());
         }
         return result;
     }
+    private static Leaf SingleRootLeaf(ContactBody body)
+        => MakeLeaf(body.State.Definition.Id, 0, body.Geometry!, body.State.Position, body.State.Orientation);
+    private static Leaf MakeLeaf(uint body, uint child, RigidGeometry geometry, PhysicsVector3 position, PhysicsQuaternion orientation)
+        => new(body, child,
+            geometry.ShapeKind == RigidGeometryKind.Capsule && geometry.Dimensions.YRaw == 0 ? RigidGeometryKind.Sphere : geometry.ShapeKind,
+            geometry.ShapeKind == RigidGeometryKind.Capsule && geometry.Dimensions.YRaw == 0 ? new(geometry.Dimensions.XRaw, 0, 0) : geometry.Dimensions,
+            position, orientation, geometry.Hull);
     // Only the opt-in CCD profile calls this at an already certified TOI pose.
     // The wider collection margin does not alter discrete collision or queries.
     internal static RigidContact[] CertifiedCcdFaceContacts(ContactBody a, ContactBody? b, RigidPlane? plane, ShapeSweepHit hit)

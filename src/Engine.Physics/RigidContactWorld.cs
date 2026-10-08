@@ -142,7 +142,7 @@ public sealed partial class RigidContactWorld
         {
             if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
             var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
-            contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.Between(a, b));
+            contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.BetweenOverlappingRoots(a, b));
             if (boundedShapes && contacts.Count > RigidDynamicsWorld.MaximumCache) throw new RigidBodyException("SHAPE_CONTACT_COUNT");
         }
         foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in planes)

@@ -19,6 +19,7 @@ internal static class Program
             if(args.Any(a=>a is "--verify-ragdoll" or "--resume-ragdoll" or "--verify-ragdoll-skin" or "--verify-ragdoll-profile"))return RagdollVerification.Run(args);
             if(args.Contains("--verify-contact-preparation",StringComparer.Ordinal))
             {ContactSolverPreparationChecks.Run(args.SkipWhile(a=>a!="--output").Skip(1).First());return 0;}
+            if(args.Contains("--verify-contact-broadphase",StringComparer.Ordinal))return ContactBroadphasePreparationChecks.Run(args);
             if(args.Contains("--benchmark-physics-scale",StringComparer.Ordinal))return PhysicsScaleBenchmark.Run(args);
             if(args.Any(a=>a is "--verify-physics-scale" or "--resume-physics-scale"))return PhysicsScaleChecks.Run(args);
             if(args.Contains("--verify-query-usability",StringComparer.Ordinal))return QueryUsabilityVerification.Run(args);

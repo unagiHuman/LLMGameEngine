@@ -235,11 +235,14 @@ public static partial class RigidJointSolver
     private static Frame MakeFrame(JointDefinition d, ContactBody a, ContactBody b)
     {
         if (RigidSolverPreparationPolicy.Legacy) return MakeFrameLegacy(d, a, b);
-        // Each body keeps the same quaternion throughout this frame. Reuse its
-        // exact matrix while retaining the original transform/validation order.
-        var rotationA = a.State.Orientation.ToMatrix3();
+        // Geometry keeps only a complete successful ToMatrix3 result for this
+        // exact quaternion. Reuse that pure calculation, retaining each body's
+        // validation and the original matrix/transform evaluation order.
+        var rotationA = a.Geometry is { } geometryA
+            ? geometryA.MatrixForOrientation(a.State.Orientation) : a.State.Orientation.ToMatrix3();
         var ra = rotationA.Transform(d.LocalAnchorA);
-        var rotationB = b.State.Orientation.ToMatrix3();
+        var rotationB = b.Geometry is { } geometryB
+            ? geometryB.MatrixForOrientation(b.State.Orientation) : b.State.Orientation.ToMatrix3();
         var rb = rotationB.Transform(d.LocalAnchorB);
         var error = b.State.Position + rb - a.State.Position - ra;
         if (d.Kind == JointKind.BallSocket) return new(ra, rb, error, default, default, default, default, 0);

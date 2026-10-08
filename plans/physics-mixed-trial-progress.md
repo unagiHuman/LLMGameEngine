@@ -43,6 +43,8 @@ BuildとShader準備後、Lab DLLに`--ragdoll-mixed-converged-gpu-smoke --shade
 
 ## 次の性能対象
 
+後続の[接触集中区間の準備削減](physics-ragdoll-contact-cost-progress.md)で、下記root AABB／Joint行列の重複計算を削減し、同mode保存／event一致と短い性能比較を確認した。以下の両案未実装という記述は本工程時点の履歴。接触集中最大36.53msの観測はあるが、安定64Hzは引き続き未達。
+
 接触集中時の位置Joint／接触の連成を短いTick112窓で改善する。read-only auditでは、primitive Sphere／Box／Capsuleの受理済みbroadphase AABBと重複するleaf AABB計算、Joint FrameのQuaternion行列と既存immutable Geometry成功memoの重複が候補となった。両案は未実装・未計測。公開Body検査、Compound／Hullの子境界、接触順、同mode hash・残差上限・失敗時保持を維持し、受理済み同mode原本と比較してから採用する。
 
 実get-up、任意rig／複数ragdoll、完全横倒しの試験条件、長期／描画込み64Hz、Lab自動固定更新・Pose描画補間、Native／他Target・SDK全exportは別工程。

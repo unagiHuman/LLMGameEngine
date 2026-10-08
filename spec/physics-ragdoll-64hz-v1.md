@@ -70,6 +70,8 @@ long successfulPositionReplays = world.PositionIterationReuses;
 
 ## 必要なCPU確認
 
+2026-10-08の後続[接触集中の準備削減](../plans/physics-ragdoll-contact-cost-progress.md)では、現在のBroadphaseで成功したGeometry付きsingle primitive pairだけ、同一のleaf bounds再計算を省く。公開Between／両Body検査・Skin・固定順・接触上限を維持し、Compound／Hull／nullは従来経路。Joint Frameは同一Quaternionの成功matrix memoを再利用する。新しい保存版や誤差仕様ではない。専用公開Narrow phase oracleと、元のTick112／旧Tick64 suffix、128Tick完全hashで照合する。
+
 ```powershell
 pwsh -File eng/verify-ragdoll-64hz.ps1 `
   -Midpoint C:/absolute/accepted/midpoint.ragecs `

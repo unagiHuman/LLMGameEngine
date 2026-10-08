@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[接触集中区間の準備削減](physics-ragdoll-contact-cost-progress.md)|成功済みprimitive root boundsとJoint行列のexact再利用。集中短窓ECS中央値逐次36.30→30.13／4worker36.30→28.55ms、通常Scene最大37.04／36.53msを観測。元の保存／event一致、64Hz未達|
 |[混在ラグドールの試用確認](physics-mixed-trial-progress.md)|依頼4項目の現在地。未確認だったConverged可視Lab20操作／Console20確認と固定時間Play、保存／cold Restart・GPU回収を確認。接触集中約41msと実get-upは残る|
 |[物理Consoleの固定時間更新](physics-fixed-timestep-loop-progress.md)|Playの実時間accumulator、固定64Hz、既定8Tickまでの追いつきと超過時間破棄。手動Stepを維持し、batchと完全保存一致、Pause／Loadの時計設定し直し。[公開C#・契約](../spec/physics-fixed-timestep-loop-v1.md)|
 |[混在ラグドールの64Hz性能改善](physics-ragdoll-64hz-progress.md)|旧結果完全一致の重複処理削減と、明示Converged PGS／PHYJP642。通常短窓の共有ECSは約6.4ms、接触集中96Tickの最大約41msで安定64Hzは未達。Game／Lab／Consoleの選択・保存・再開。[公開C#・計測](../spec/physics-ragdoll-64hz-v1.md)|
