@@ -31,7 +31,7 @@ internal sealed record ColorHistoryDefinition(string Id,string Resource,string N
 {public RenderBufferExtent Extent {get;init;}=RenderBufferExtent.Render;}
 public sealed record ColorPassInspection(string Id, string Kind, string Input, string? AuxiliaryInput, string Output,
     ShaderSemantic OutputSpace, string? ShaderCacheKey, bool ReadsDepth, Dictionary<string, float[]> Uniforms)
-{ public ColorSampleInspection[] Samples { get; init; } = []; public string[] ViewInputs {get;init;}=[]; public bool ReadsSurface {get;init;} public string[] ViewOperations {get;init;}=[]; public int ViewUniformFloats {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public bool ReadsMotion {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderComputeUpdateMode UpdateMode {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public RenderComputeOutputInspection[]? ComputeOutputs {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? HistoryClockUniforms {get;init;} }
+{ public ColorSampleInspection[] Samples { get; init; } = []; public string[] ViewInputs {get;init;}=[]; public bool ReadsSurface {get;init;} public string[] ViewOperations {get;init;}=[]; public int ViewUniformFloats {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public bool ReadsMotion {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderComputeUpdateMode UpdateMode {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public RenderComputeOutputInspection[]? ComputeOutputs {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? HistoryClockUniforms {get;init;} [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]public string[]? NumericHistoryInputUniforms {get;init;} }
 public sealed record ColorSampleInspection(string Name, string Kind, string Resource, ShaderSemantic Semantic, string? ContentSha256, TextureFilter Filter, TextureAddress Address);
 /// <summary>Immutable sampled resource binding. Color handles must belong to the composing builder.</summary>
 public sealed class ColorSampleBinding
@@ -99,6 +99,7 @@ internal sealed record ColorPassDefinition(string Id, string Kind, string Input,
     internal RenderComputeUpdateMode UpdateMode {get;init;}
     internal ComputePairBindingDefinition? ComputePair {get;init;}
     internal string[] HistoryClockUniforms {get;init;}=[];
+    internal string[] NumericHistoryInputUniforms {get;init;}=[];
     internal string[] OutputResources=>ComputePair is {} pair?[Output,pair.SecondResource]:[Output];
     internal bool Writes(string resource)=>Output==resource||ComputePair?.SecondResource==resource;
     internal bool ReadsDepth => Shader is not null&&(RenderViewInputs.RequiresView(Shader.Program)||Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")) || Samples.Values.Any(s=>s.Kind is "depth2D" or RenderMotionSampling.Kind);
@@ -108,6 +109,7 @@ internal sealed record ColorPassDefinition(string Id, string Kind, string Input,
 /// <summary>Owned color DAG at render extent. The final encoded color feeds the existing scale/UI/GPU output.</summary>
 public sealed partial class ColorPipelinePlan
 {
+    public const string NumericHistoryInputCapability="numeric-history-input-v1";
     private readonly ColorPassDefinition[] passes;
     private readonly ColorHistoryDefinition[] histories;
     private readonly RenderStorageBufferDefinition[] buffers;
@@ -122,6 +124,7 @@ public sealed partial class ColorPipelinePlan
     public bool UsesComputePairOutputs=>passes.Any(p=>p.ComputePair is not null);
     public bool UsesExtentHistory=>histories.Any(h=>h.Extent!=RenderBufferExtent.Render);
     public bool UsesHistoryClocks=>passes.Any(p=>p.HistoryClockUniforms.Length>0);
+    public bool UsesNumericHistoryInputs=>passes.Any(p=>p.NumericHistoryInputUniforms.Length>0);
     public bool UsesDeferredAttachments=>passes.Any(p=>p.Samples.Values.Any(s=>s.ImageProducer?.DeferredAttachment is not null));
     private readonly RenderImageDefinition[] images;
     internal IReadOnlyList<RenderImageDefinition> Images=>images;
@@ -134,7 +137,23 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<ColorHistoryDefinition> Histories => histories;
     internal IReadOnlyList<RenderStorageBufferDefinition> Buffers => buffers;
     internal ColorPipelinePlan(IEnumerable<ColorPassDefinition> definitions, string output,IEnumerable<ColorHistoryDefinition>? histories=null,IEnumerable<RenderStorageBufferDefinition>? buffers=null,long storageBufferBudget=ColorPipelineBuilder.DefaultStorageBufferBudget,IEnumerable<RenderImageDefinition>? images=null,RenderResourceProfile resourceProfile=RenderResourceProfile.Standard,IEnumerable<RenderGeometryBufferInput>? geometryInputs=null,IEnumerable<RenderMaterialFieldInput>? materialInputs=null)
-    { ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs(); }
+    { ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs(); }
+    private void ValidateNumericHistoryInputs()
+    {
+        if(!UsesNumericHistoryInputs)return;
+        if(histories.Any(h=>h.Space!=ShaderSemantic.None))throw new RenderContractException("NUMERIC_HISTORY_INPUT_COLOR_HISTORY_UNSUPPORTED");
+        foreach(var pass in passes.Where(p=>p.NumericHistoryInputUniforms.Length>0))
+        {
+            if(pass.Kind!="compute"||pass.OutputSpace!=ShaderSemantic.None||pass.Shader is null)
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED");
+            _=ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(pass.Shader.Program,pass.NumericHistoryInputUniforms);
+            if(pass.NumericHistoryInputUniforms.Intersect(pass.HistoryClockUniforms,StringComparer.Ordinal).Any())
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
+            if(!pass.Samples.Values.Any(s=>s.Kind=="storageBuffer"&&s.HistoryHandle?.ColorSpace==ShaderSemantic.None
+                &&histories.Any(h=>h.Resource==s.Resource&&h.Space==ShaderSemantic.None)))
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED");
+        }
+    }
     public RenderBufferInspection[] InspectBuffers()=>buffers.Select(b=>new RenderBufferInspection(b.Id,b.Resource,b.Extent,b.Usage){Lifetime=b.Lifetime,Format=b.Format}).ToArray();
     public PostShaderPackage ShaderPackage(string passId)=>passes.SingleOrDefault(p=>p.Id==passId)?.Shader??throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
     /// <summary>Recover the immutable authored HDR Cube input from an accepted or restored owned Plan.</summary>
@@ -143,7 +162,7 @@ public sealed partial class ColorPipelinePlan
     public ColorPassInspection[] Inspect() => passes.Select(p => new ColorPassInspection(p.Id, p.Kind, p.Kind=="compute"?string.Empty:p.Input, p.AuxiliaryInput,
         p.Output, p.OutputSpace, p.Shader?.Manifest.CacheKey, p.ReadsDepth, p.Uniforms.ToDictionary(v => v.Key, v => v.Value.ToArray(), StringComparer.Ordinal))
         { Samples=p.Samples.Select(s=>new ColorSampleInspection(s.Key,s.Value.Kind,s.Value.Resource,s.Value.Semantic,s.Value.ContentSha256,s.Value.Filter,s.Value.Address)).ToArray(),ViewInputs=p.Shader?.Program.Parameters.Where(v=>v.Kind=="input"&&RenderViewInputs.IsViewInput(v.Name)).Select(v=>v.Name).ToArray()??[],ReadsSurface=p.ReadsSurface,
-            ViewOperations=p.Shader?.Program.NodeData.ToArray().Where(n=>RenderViewShader.IsOperation(n.Operation)).Select(n=>n.Operation.ToString()).Distinct(StringComparer.Ordinal).ToArray()??[],ViewUniformFloats=p.Shader is null?0:RenderViewInputs.RequiredUniformFloatCount(p.Shader.Program),ReadsMotion=p.ReadsMotion,UpdateMode=p.UpdateMode,ComputeOutputs=p.ComputePair is {} pair?[new(pair.FirstName,p.Output),new(pair.SecondName,pair.SecondResource)]:null,HistoryClockUniforms=p.HistoryClockUniforms.Length==0?null:p.HistoryClockUniforms.ToArray() }).ToArray();
+            ViewOperations=p.Shader?.Program.NodeData.ToArray().Where(n=>RenderViewShader.IsOperation(n.Operation)).Select(n=>n.Operation.ToString()).Distinct(StringComparer.Ordinal).ToArray()??[],ViewUniformFloats=p.Shader is null?0:RenderViewInputs.RequiredUniformFloatCount(p.Shader.Program),ReadsMotion=p.ReadsMotion,UpdateMode=p.UpdateMode,ComputeOutputs=p.ComputePair is {} pair?[new(pair.FirstName,p.Output),new(pair.SecondName,pair.SecondResource)]:null,HistoryClockUniforms=p.HistoryClockUniforms.Length==0?null:p.HistoryClockUniforms.ToArray(),NumericHistoryInputUniforms=p.NumericHistoryInputUniforms.Length==0?null:p.NumericHistoryInputUniforms.ToArray() }).ToArray();
 }
 /// <summary>Compose built-in and authored color passes without modifying the renderer's private pass list.</summary>
 public sealed partial class ColorPipelineBuilder
@@ -191,6 +210,8 @@ public sealed partial class ColorPipelineBuilder
         if(index<0||passes[index].Shader is null||passes[index].Kind is not("shader" or "compute"))
             throw new RenderContractException("COLOR_HISTORY_CLOCK_PASS");
         var pass=passes[index];
+        if(pass.NumericHistoryInputUniforms.Contains(uniformName,StringComparer.Ordinal))
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
         if(pass.HistoryClockUniforms.Contains(uniformName,StringComparer.Ordinal))
             throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE");
         var clocks=ValidateHistoryClockUniforms(pass.Shader!.Program,pass.HistoryClockUniforms.Append(uniformName));
@@ -208,6 +229,35 @@ public sealed partial class ColorPipelineBuilder
                 throw new RenderContractException("COLOR_HISTORY_CLOCK_UNIFORM");
         }
         return clocks.OrderBy(n=>n,StringComparer.Ordinal).ToArray();
+    }
+    /// <summary>Mark an existing Compute Pass's finite semantic-None Uniform as a numerical state input.
+    /// passId includes user-. The Plan must contain only numerical Histories; the pass must sample one.</summary>
+    public void NumericHistoryInput(string passId,string uniformName)
+    {
+        int index=passes.FindIndex(p=>p.Id==passId);
+        if(index<0||passes[index].Shader is null||passes[index].Kind!="compute"||passes[index].OutputSpace!=ShaderSemantic.None)
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED");
+        var pass=passes[index];
+        if(!pass.Samples.Values.Any(s=>s.Kind=="storageBuffer"&&s.HistoryHandle?.ColorSpace==ShaderSemantic.None))
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED");
+        if(pass.NumericHistoryInputUniforms.Contains(uniformName,StringComparer.Ordinal))
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_DUPLICATE");
+        if(pass.HistoryClockUniforms.Contains(uniformName,StringComparer.Ordinal))
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
+        passes[index]=pass with{NumericHistoryInputUniforms=ValidateNumericHistoryInputUniforms(pass.Shader!.Program,pass.NumericHistoryInputUniforms.Append(uniformName))};
+    }
+    internal static string[] ValidateNumericHistoryInputUniforms(ShaderProgram program,IEnumerable<string> names)
+    {
+        var inputs=names.ToArray();
+        if(inputs.Length>64||inputs.Distinct(StringComparer.Ordinal).Count()!=inputs.Length)
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_DUPLICATE");
+        foreach(var name in inputs)
+        {
+            var parameter=program.Parameters.SingleOrDefault(p=>p.Name==name);
+            if(parameter is null||parameter.Kind!="uniform"||parameter.Type is not(ShaderValueType.Float or ShaderValueType.Float2 or ShaderValueType.Float3 or ShaderValueType.Float4)||parameter.Semantic!=ShaderSemantic.None)
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_UNIFORM");
+        }
+        return inputs.OrderBy(n=>n,StringComparer.Ordinal).ToArray();
     }
     public RenderColor ToneMap(string id, RenderColor input) => Builtin(id, input, "tone", ShaderSemantic.LinearColor, ShaderSemantic.SrgbColor);
     public RenderColor Fxaa(string id, RenderColor input) => Builtin(id, input, "fxaa", ShaderSemantic.SrgbColor, ShaderSemantic.SrgbColor);

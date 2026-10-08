@@ -86,7 +86,7 @@ public sealed class RenderDeviceCapabilities
         if (color)
         {
             if(Target=="windows"&&features.Contains("forward-additive-hdr-v1",StringComparer.Ordinal))compatible.Add("forward-additive-hdr-v1");
-            if(Target=="windows")compatible.AddRange(["compute-geometry-v1","compute-geometry-history-v1"]);
+            if(Target=="windows")compatible.AddRange(["compute-geometry-v1","compute-geometry-history-v1",ColorPipelinePlan.NumericHistoryInputCapability]);
             compatible.AddRange(["color-shader-v1", "tone-v1", "bloom-v1", "fxaa-v1", "history-v1", "numeric-compute-v1", "numeric-compute-pair-v1", "buffer-copy-v1", "sampled-image-v1"]);
             // Initial Deferred uses at least three RGBA32F Surface planes plus a uint identity attachment.
             // Layout-specific format/extent and total attachment queries still run before GPU resource creation.

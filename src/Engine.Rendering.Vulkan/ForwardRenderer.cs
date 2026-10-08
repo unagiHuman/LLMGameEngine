@@ -110,6 +110,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         try
         {
             CreateDevice();pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
+            if(pipelinePaths?.ColorPipeline?.UsesNumericHistoryInputs==true&&!Capabilities.Supports(ColorPipelinePlan.NumericHistoryInputCapability))
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_DEVICE_UNSUPPORTED");
             if(pipelinePaths?.ColorPipeline is {} bufferPlan)
                 foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
             InitializationStage("device-capabilities",ref initializationStage);

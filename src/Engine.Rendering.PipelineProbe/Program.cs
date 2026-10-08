@@ -18,6 +18,7 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="vfx-emitters")return VfxEmittersRun(args[1..]);
         if(args.Length>0&&args[0]=="vfx-particles")return VfxParticlesRun(args[1..]);
         if(args.Length>0&&args[0]=="shadow-interpolation")return ShadowInterpolationRun(args[1..]);
         if(args.Length==1&&args[0]=="visible-sun-api")return CoastalFocusedRun(()=>{VisibleSunCpuChecks();AuthoringCatalogCpuChecks();});

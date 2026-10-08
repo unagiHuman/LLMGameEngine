@@ -27,7 +27,7 @@ public static class ColorPipelineJson
         try
         {
             using var doc = JsonDocument.Parse(json, new() { MaxDepth = 12 }); var root = doc.RootElement;
-            int version=root.GetProperty("schemaVersion").GetInt32();if(version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25))throw new RenderContractException("COLOR_PLAN_JSON_VERSION");
+            int version=root.GetProperty("schemaVersion").GetInt32();if(version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26))throw new RenderContractException("COLOR_PLAN_JSON_VERSION");
             if(version==4&&!root.TryGetProperty("composition",out _))throw new RenderContractException("COLOR_PLAN_JSON_SCHEMA");
             if(version>=24)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","materialInputs","output");else if(version>=20)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","geometryInputs","output");else if(version>=11)Fields(root,"schemaVersion","resourceProfile","deferred","composition","buffers","storageBufferBudget","histories","passes","output");else if(version==10){Fields(root,"schemaVersion","deferred","composition","buffers","storageBufferBudget","histories","passes","output");if(!root.TryGetProperty("deferred",out _))throw new RenderContractException("COLOR_PLAN_JSON_SCHEMA");}else if(version==9)Fields(root,"schemaVersion","composition","buffers","storageBufferBudget","histories","passes","output");else if(version>=5)Fields(root,"schemaVersion","composition","buffers","histories","passes","output");else if(version==4)Fields(root,"schemaVersion","composition","histories","passes","output");else if(version==3)Fields(root,"schemaVersion","histories","passes","output");else Fields(root, "schemaVersion", "passes", "output");
             var profile=RenderResourceProfile.Standard;if(version>=11&&root.TryGetProperty("resourceProfile",out var profileField)&&(!Enum.TryParse<RenderResourceProfile>(profileField.GetString(),false,out profile)||!Enum.IsDefined(profile)))throw new RenderContractException("RENDER_RESOURCE_PROFILE");var builder = new ColorPipelineBuilder(profile);var images=new Dictionary<string,RenderImage>(StringComparer.Ordinal); var handles = new Dictionary<string, RenderColor>(StringComparer.Ordinal) { ["scene"] = builder.SceneColor };
@@ -95,7 +95,7 @@ public static class ColorPipelineJson
                 bool compute=kind=="compute"&&version>=5;
                 bool paired=pass.TryGetProperty("outputs",out var pairOutputs);
                 if(paired&&(!compute||version<18))throw new RenderContractException("RENDER_COMPUTE_PAIR_JSON_VERSION");
-                if(compute&&version>=22)Fields(pass,"id","kind","output","outputs","package","uniforms","samples","updateMode","historyClocks");else if(compute&&version>=18)Fields(pass,"id","kind","output","outputs","package","uniforms","samples","updateMode");else if(compute&&version==17)Fields(pass,"id","kind","output","package","uniforms","samples","updateMode");else if(compute)Fields(pass,"id","kind","output","package","uniforms","samples");else if(version>=22)Fields(pass,"id","kind","input","auxiliary","package","uniforms","samples","historyClocks");else if(version==1)Fields(pass,"id","kind","input","auxiliary","package","uniforms");else Fields(pass,"id","kind","input","auxiliary","package","uniforms","samples");
+                if(compute&&version>=26)Fields(pass,"id","kind","output","outputs","package","uniforms","samples","updateMode","historyClocks","numericHistoryInputs");else if(compute&&version>=22)Fields(pass,"id","kind","output","outputs","package","uniforms","samples","updateMode","historyClocks");else if(compute&&version>=18)Fields(pass,"id","kind","output","outputs","package","uniforms","samples","updateMode");else if(compute&&version==17)Fields(pass,"id","kind","output","package","uniforms","samples","updateMode");else if(compute)Fields(pass,"id","kind","output","package","uniforms","samples");else if(version>=26)Fields(pass,"id","kind","input","auxiliary","package","uniforms","samples","historyClocks","numericHistoryInputs");else if(version>=22)Fields(pass,"id","kind","input","auxiliary","package","uniforms","samples","historyClocks");else if(version==1)Fields(pass,"id","kind","input","auxiliary","package","uniforms");else Fields(pass,"id","kind","input","auxiliary","package","uniforms","samples");
                 string[] clocks=[];
                 if(pass.TryGetProperty("historyClocks",out var clockNames))
                 {
@@ -103,6 +103,15 @@ public static class ColorPipelineJson
                         throw new RenderContractException("COLOR_HISTORY_CLOCK_JSON_VERSION");
                     clocks=clockNames.EnumerateArray().Select(c=>c.GetString()??throw new RenderContractException("COLOR_HISTORY_CLOCK_UNIFORM")).ToArray();
                     if(clocks.Distinct(StringComparer.Ordinal).Count()!=clocks.Length)throw new RenderContractException("COLOR_HISTORY_CLOCK_DUPLICATE");
+                }
+                string[] numericInputs=[];
+                if(pass.TryGetProperty("numericHistoryInputs",out var inputNames))
+                {
+                    if(version<26||inputNames.ValueKind!=JsonValueKind.Array||inputNames.GetArrayLength() is <1 or >64)
+                        throw new RenderContractException("NUMERIC_HISTORY_INPUT_JSON_VERSION");
+                    if(!compute)throw new RenderContractException("NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED");
+                    numericInputs=inputNames.EnumerateArray().Select(c=>c.GetString()??throw new RenderContractException("NUMERIC_HISTORY_INPUT_UNIFORM")).ToArray();
+                    if(numericInputs.Distinct(StringComparer.Ordinal).Count()!=numericInputs.Length)throw new RenderContractException("NUMERIC_HISTORY_INPUT_DUPLICATE");
                 }
                 var updateMode=RenderComputeUpdateMode.EveryFrame;
                 if(pass.TryGetProperty("updateMode",out var updateField)
@@ -135,7 +144,7 @@ public static class ColorPipelineJson
                             if(version>=21)Fields(item.Value,"kind","path","hash","source","filter","address","declaration","resource");else Fields(item.Value,"kind","path","hash","source","filter","address","declaration");string sampleKind=item.Value.GetProperty("kind").GetString()??"";
                             ColorSampleBinding binding;
                             if(RenderShadowSampling.IsShadow(sampleKind))
-                            {if(version is not(13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25))throw new RenderContractException("COLOR_SHADOW_JSON_VERSION");Fields(item.Value,"kind","hash","declaration");var shadow=RenderDirectionalShadow.ParseJson(item.Value.GetProperty("declaration").GetRawText());if(shadow.ContentSha256!=item.Value.GetProperty("hash").GetString()||sampleKind!=RenderShadowSampling.KindFor(shadow))throw new RenderContractException("COLOR_SHADOW_JSON_HASH");binding=ColorSampleBinding.Shadow(shadow);}
+                            {if(version is not(13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26))throw new RenderContractException("COLOR_SHADOW_JSON_VERSION");Fields(item.Value,"kind","hash","declaration");var shadow=RenderDirectionalShadow.ParseJson(item.Value.GetProperty("declaration").GetRawText());if(shadow.ContentSha256!=item.Value.GetProperty("hash").GetString()||sampleKind!=RenderShadowSampling.KindFor(shadow))throw new RenderContractException("COLOR_SHADOW_JSON_HASH");binding=ColorSampleBinding.Shadow(shadow);}
                             else if(sampleKind=="image2D"&&version>=11){Fields(item.Value,"kind","source","filter","address");if(!images.TryGetValue(item.Value.GetProperty("source").GetString()??"",out var image)||!Enum.TryParse<TextureFilter>(item.Value.GetProperty("filter").GetString(),false,out var imageFilter)||!Enum.TryParse<TextureAddress>(item.Value.GetProperty("address").GetString(),false,out var imageAddress))throw new RenderContractException("RENDER_IMAGE_REFERENCE");binding=ColorSampleBinding.Image(image,imageFilter,imageAddress);}
                             else if(sampleKind=="deferredAttachment"&&version>=23)
                             {
@@ -153,7 +162,7 @@ public static class ColorPipelineJson
                             }
                             else if(sampleKind=="textureCube")
                             {
-                                if(version is not(16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25))throw new RenderContractException("COLOR_CUBE_JSON_VERSION");
+                                if(version is not(16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26))throw new RenderContractException("COLOR_CUBE_JSON_VERSION");
                                 Fields(item.Value,"kind","path","hash");binding=cubeResolver(item.Value.GetProperty("path").GetString()??throw new RenderContractException("COLOR_SAMPLE_CUBE_REFERENCE_REQUIRED"));
                                 if(binding.Kind!="textureCube"||binding.CubeAsset is null)throw new RenderContractException("COLOR_SAMPLE_KIND");
                                 if(binding.CubeAsset.ContentSha256!=item.Value.GetProperty("hash").GetString())throw new RenderContractException("COLOR_SAMPLE_CUBE_HASH");
@@ -184,7 +193,7 @@ public static class ColorPipelineJson
                             else if(sampleKind==RenderMotionSampling.Kind){if(version<8)throw new RenderContractException("COLOR_MOTION_JSON_VERSION");Fields(item.Value,"kind");binding=ColorSampleBinding.Motion(builder.SceneMotion);}
                             else if(RenderSurfaceSampling.IsSurfaceResource(sampleKind))
                             {
-                                if(version is not(6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25))throw new RenderContractException("COLOR_SURFACE_JSON_VERSION");
+                                if(version is not(6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26))throw new RenderContractException("COLOR_SURFACE_JSON_VERSION");
                                 Fields(item.Value,"kind","source","filter","address");
                                 if(RenderSurfaceSampling.IsBufferResource(sampleKind)&&version<12)throw new RenderContractException("COLOR_SURFACE_BUFFER_JSON_VERSION");
                                 if(item.Value.GetProperty("source").GetString()!=(RenderSurfaceSampling.IsBufferResource(sampleKind)?RenderSurfaceSampling.BufferResourceId:RenderSurfaceSampling.ResourceId))throw new RenderContractException("COLOR_SURFACE_REFERENCE");
@@ -206,6 +215,7 @@ public static class ColorPipelineJson
                         }
                         else builder.Compute(id,loaded,BufferReference(pass.GetProperty("output").GetString()),updateMode,uniforms,samples);
                         foreach(var clock in clocks)builder.HistoryClock("user-"+id,clock);
+                        foreach(var numericInput in numericInputs)builder.NumericHistoryInput("user-"+id,numericInput);
                         continue;
                     }
                     value = builder.Shader(id, input, loaded, uniforms, pass.TryGetProperty("auxiliary", out var aux) ? Reference(aux.GetString()) : null,samples);
@@ -252,7 +262,8 @@ public static class ColorPipelineJson
                 }
             }
             var plan=builder.Build(Reference(root.GetProperty("output").GetString()));
-            if((version==25)!=plan.UsesGeometryHistory)throw new RenderContractException("GEOMETRY_HISTORY_JSON_VERSION");
+            if((version==26)!=plan.UsesNumericHistoryInputs)throw new RenderContractException("NUMERIC_HISTORY_INPUT_JSON_VERSION");
+            if(version<26&&(version==25)!=plan.UsesGeometryHistory)throw new RenderContractException("GEOMETRY_HISTORY_JSON_VERSION");
             if(version<25&&(version==24)!=plan.UsesMaterialFields)throw new RenderContractException("MATERIAL_FIELD_JSON_VERSION");
             if(version<24&&(version==23)!=(plan.UsesGeometryWorldGrid||plan.UsesDeferredAttachments))throw new RenderContractException("GEOMETRY_WORLD_GRID_JSON_VERSION");
             if(version<23&&(version==22)!=plan.UsesHistoryClocks)throw new RenderContractException("COLOR_HISTORY_CLOCK_JSON_VERSION");
@@ -291,7 +302,7 @@ public static class ColorPipelineJson
         string Name(string resource) => resource == "extracted" ? "scene" : resource.StartsWith("deferred-layer-",StringComparison.Ordinal)&&resource.EndsWith("-hdr",StringComparison.Ordinal)?"@layer:"+resource["deferred-layer-".Length..^4]: resource.StartsWith("deferred-lighting-output-",StringComparison.Ordinal)?"@lighting:"+resource["deferred-lighting-output-".Length..]: resource.StartsWith("user-image-",StringComparison.Ordinal)?resource["user-image-".Length..]:resource.StartsWith("user-buffer-",StringComparison.Ordinal)?resource["user-buffer-".Length..]:resource["user-color-".Length..];
         using var memory = new MemoryStream(); using (var writer = new Utf8JsonWriter(memory, new() { Indented = true }))
         {
-            writer.WriteStartObject(); writer.WriteNumber("schemaVersion",plan.UsesGeometryHistory?25:plan.UsesMaterialFields?24:plan.UsesGeometryWorldGrid||plan.UsesDeferredAttachments?23:plan.UsesHistoryClocks?22:plan.Deferred?.Layers.Count>0?21:plan.UsesComputeGeometry?20:plan.UsesExtentHistory?19:plan.UsesComputePairOutputs?18:plan.UsesComputeReuse?17:plan.UsesCubes?16:plan.Deferred is{} d&&(d.GuideStorage!=RenderDeferredGuideStorage.Decoded||d.Outputs.Values.Any(o=>o.Binding.Shadows.Count>0))?15:plan.Deferred?.Outputs.Count>0?14:plan.UsesGenericShadows?13:plan.UsesPackedBuffers||plan.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresBuffer(p.Shader.Program))?12:plan.UsesNewResources?11:plan.Deferred is not null?10:plan.Buffers.Any(b=>b.Extent.RelativeLevel!=0)||plan.StorageBufferBudget!=ColorPipelineBuilder.DefaultStorageBufferBudget?9: plan.Histories.Any(h=>h.Space==ShaderSemantic.None)||plan.Passes.Any(p=>p.ReadsMotion)?8:plan.Passes.Any(p=>p.Shader is not null&&RenderViewShader.RequiresCoordinates(p.Shader.Program))?7:plan.Passes.Any(p=>p.ReadsSurface)?6:plan.Buffers.Any()?5:plan.Composition is not null?4:plan.Histories.Any()?3:plan.Passes.Any(p=>p.Samples.Count>0)?2:1);
+            writer.WriteStartObject(); writer.WriteNumber("schemaVersion",plan.UsesNumericHistoryInputs?26:plan.UsesGeometryHistory?25:plan.UsesMaterialFields?24:plan.UsesGeometryWorldGrid||plan.UsesDeferredAttachments?23:plan.UsesHistoryClocks?22:plan.Deferred?.Layers.Count>0?21:plan.UsesComputeGeometry?20:plan.UsesExtentHistory?19:plan.UsesComputePairOutputs?18:plan.UsesComputeReuse?17:plan.UsesCubes?16:plan.Deferred is{} d&&(d.GuideStorage!=RenderDeferredGuideStorage.Decoded||d.Outputs.Values.Any(o=>o.Binding.Shadows.Count>0))?15:plan.Deferred?.Outputs.Count>0?14:plan.UsesGenericShadows?13:plan.UsesPackedBuffers||plan.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresBuffer(p.Shader.Program))?12:plan.UsesNewResources?11:plan.Deferred is not null?10:plan.Buffers.Any(b=>b.Extent.RelativeLevel!=0)||plan.StorageBufferBudget!=ColorPipelineBuilder.DefaultStorageBufferBudget?9: plan.Histories.Any(h=>h.Space==ShaderSemantic.None)||plan.Passes.Any(p=>p.ReadsMotion)?8:plan.Passes.Any(p=>p.Shader is not null&&RenderViewShader.RequiresCoordinates(p.Shader.Program))?7:plan.Passes.Any(p=>p.ReadsSurface)?6:plan.Buffers.Any()?5:plan.Composition is not null?4:plan.Histories.Any()?3:plan.Passes.Any(p=>p.Samples.Count>0)?2:1);
             if(plan.ResourceProfile!=RenderResourceProfile.Standard)writer.WriteString("resourceProfile",plan.ResourceProfile.ToString());
             if(plan.Deferred is {} deferred){deferred.ValidatePlan(plan);writer.WritePropertyName("deferred");using var declaration=JsonDocument.Parse(deferredWriter(deferred),new(){MaxDepth=12});declaration.RootElement.WriteTo(writer);}
             if(plan.StorageBufferBudget!=ColorPipelineBuilder.DefaultStorageBufferBudget)writer.WriteNumber("storageBufferBudget",plan.StorageBufferBudget);
@@ -340,6 +351,7 @@ public static class ColorPipelineJson
                 if (p.Shader is {} shader)
                 {
                     if(p.HistoryClockUniforms.Length>0){writer.WriteStartArray("historyClocks");foreach(var clock in p.HistoryClockUniforms)writer.WriteStringValue(clock);writer.WriteEndArray();}
+                    if(p.NumericHistoryInputUniforms.Length>0){writer.WriteStartArray("numericHistoryInputs");foreach(var numericInput in p.NumericHistoryInputUniforms)writer.WriteStringValue(numericInput);writer.WriteEndArray();}
                     writer.WriteString("package", packageReference(shader)); writer.WriteStartObject("uniforms");
                     foreach (var u in p.Uniforms.OrderBy(v => v.Key, StringComparer.Ordinal)) { writer.WriteStartArray(u.Key); foreach (float f in u.Value) writer.WriteNumberValue(f); writer.WriteEndArray(); }
                     writer.WriteEndObject();

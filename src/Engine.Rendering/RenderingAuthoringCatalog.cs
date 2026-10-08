@@ -19,8 +19,8 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v65";
-    public const int ColorPlanSchemaVersion = 25;
+    public const string ApiVersion = "render-authoring-v66";
+    public const int ColorPlanSchemaVersion = 26;
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
@@ -198,6 +198,18 @@ public static class RenderingAuthoringCatalog
             ["spec/vfx-gpu-particles-v1.md", "plans/vfx-gpu-particles-progress.md"],
             "GpuParticleAuthoring.BuildBurst(c,\"burst\",\"mesh\",options);",
             "Fixed tetrahedra; two NumericHistory; conditional JSON25. Forward HDR RGB One+One; alpha/Depth/ID/Surface preserved; CastShadow=false. Clock idempotent; rewind/gap reset. Save clock/declarations, load cold. Device HDR blend/independentBlend required; no normal particle readback."),
+        new("vfx.gpu-emitter", "authoring", "implemented-limited",
+            "Finite ring emitter; GPU presentation state.",
+            ["GpuParticleEmitterAuthoring.BuildEmitter/CreateMesh", "GpuParticleEmitterOptions", "GpuParticleEmitterComposition.WithFrame", "GpuParticleEmitterController.Start/Stop/Burst/Move/Kill", "GpuParticleEmitterController.Pause/Resume/Step/Seek/Reset", "GpuParticleEmitterController.Save/Restore", "GpuParticleEmitterSnapshotJson.Write/Parse", "RenderShaderBuilder.NumericHistoryInputUniform", "ColorPipelineBuilder.NumericHistoryInput", "ColorPipelinePlan.UsesNumericHistoryInputs"],
+            ["clock/epoch", "rate phase; 16 finite sections", "identified bursts/origins/kill cursors"],
+            ["birth origin/time", "initial velocity/generation", "HDR tetrahedra"],
+            ["Compute", "Geometry", "Forward Fragment"], ["storageBuffer", "NumericHistory"],
+            ["forward-v1", "forward-additive-hdr-v1", "compute-geometry-history-v1", "numeric-history-input-v1"],
+            [new("sections",16,"per epoch"),new("generation",16777215,"exact Float32 integer"),new("numericHistories",3,"per emitter")],
+            ["alpha smoke/billboard", "atomic/compaction/indirect", "color History with input role", "GPU checkpoint/Gameplay feedback", "Forward GPU2"],
+            ["spec/vfx-gpu-emitters-v1.md", "plans/vfx-gpu-emitters-progress.md"],
+            "GpuParticleEmitterAuthoring.BuildEmitter(c,\"rain\",\"mesh\",options,controller.Frame());",
+            "Clock holds packet bits; other same-clock input waits for advance; epoch resets. Burst ID replay is idempotent. Stop retains live births; Kill cursor is timed. Replace oldest at ordinal%capacity. Owned finite timeline reconstructs cold; no particle readback."),
         new("pipeline.history", "declaration", "implemented-limited",
             "History/TAA.",
             ["ColorPipelineBuilder.History/NumericHistory/StoreHistory", "RenderShaderBuilder.History/NumericHistory/Motion", "RenderShaderBuilder.HistoryClockUniform", "RenderMotionShader.Sample", "CameraJitter.Halton8/ApplyPixels", "TemporalAntiAliasing.Resolve/DepthRecord", "ForwardRenderer.ResetTemporalHistory/InspectRenderMotion/InspectColorHistory", "RenderPreviousViewShader.Project", "ColorPipelineBuilder.NumericHistory(id,extent,initial)", "GeometryDeformationMotionAuthoring.Build", "RenderMotionBufferShader.Sample", "TemporalScreenSpaceEffects.ReprojectMotion", "TemporalAntiAliasing.ResolveMotion/ResolveSurface", "PackedTemporalSurfaceHistory.Record/ReprojectMotion/Encode/Decode", "TemporalSurfaceHistoryAuthoring.Build", "TemporalSurfaceHistoryComposition.WithOptions", "TemporalAppearanceAuthoring.ColorConfidence/ReactiveConfidence"],
@@ -291,8 +303,8 @@ public static class RenderingAuthoringCatalog
     {
         writer.WriteStartObject(); writer.WriteString("id", entry.Id); writer.WriteString("layer", entry.Layer); writer.WriteString("status", entry.Status);
         writer.WriteString("purpose", entry.Purpose);
-        bool shortened = !complete && entry.PublicApi.Length > 8;
-        Array(writer, "publicApi", shortened ? entry.PublicApi.Take(4).Concat(entry.PublicApi.TakeLast(4)) : entry.PublicApi);
+        bool shortened = !complete && entry.PublicApi.Length > 4;
+        Array(writer, "publicApi", shortened ? entry.PublicApi.Take(2).Concat(entry.PublicApi.TakeLast(2)) : entry.PublicApi);
         writer.WriteBoolean("publicApiComplete", !shortened); writer.WriteNumber("publicApiCount", entry.PublicApi.Length);
         if (shortened) writer.WriteString("apiDetailsCommand", "--shader catalog --id " + entry.Id);
         Array(writer, "inputs", entry.Inputs);

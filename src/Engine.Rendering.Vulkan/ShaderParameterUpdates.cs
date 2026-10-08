@@ -5,7 +5,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     /// <summary>Update numeric values of the same accepted Shader/Pass/resource declaration.
-    /// Changes to IR, samples or History clock declarations require a complete candidate.</summary>
+    /// Changes to IR, samples or History clock/state-input declarations require a complete candidate.</summary>
     public void SetShaderParameters(string passId, RenderShaderDefinition values)
     {
         Own(); ArgumentNullException.ThrowIfNull(values);
@@ -21,7 +21,7 @@ public sealed unsafe partial class ForwardRenderer
             ??throw new RenderContractException("COLOR_PLAN_PASS");
         var shader=pass.Shader??throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
         var exported=RenderUniformPreparationState.ExportLegacyBinding(shader.Program,pass.Kind=="compute",pass.Samples,
-            pass.HistoryClockUniforms,values,_uniformShadowValidation??=SameAcceptedShadowSample);
+            pass.HistoryClockUniforms,pass.NumericHistoryInputUniforms,values,_uniformShadowValidation??=SameAcceptedShadowSample);
         _uniformLegacyExports++;SetColorUniforms(pass.Id,exported);
         _uniformDefinitionUpdates++;
     }

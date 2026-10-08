@@ -64,12 +64,18 @@ internal sealed class RenderUniformPreparationState
     internal static IReadOnlyDictionary<string,float[]> ExportLegacyBinding(ShaderProgram program,bool compute,
         Dictionary<string,ColorSampleBinding> samples,string[] historyClocks,RenderShaderDefinition values,
         Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
+        =>ExportLegacyBinding(program,compute,samples,historyClocks,[],values,sameAcceptedShadow);
+    internal static IReadOnlyDictionary<string,float[]> ExportLegacyBinding(ShaderProgram program,bool compute,
+        Dictionary<string,ColorSampleBinding> samples,string[] historyClocks,string[] numericHistoryInputs,RenderShaderDefinition values,
+        Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
     {
         if(values.Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
         if(program.IrSha256!=values.Program.IrSha256||(compute!=(values.Kind==RenderShaderKind.Compute)))
             throw new RenderContractException("AUTHORING_PARAMETER_PROGRAM");
         if(!historyClocks.SequenceEqual(values.HistoryClockUniforms,StringComparer.Ordinal))
             throw new RenderContractException("AUTHORING_PARAMETER_HISTORY_CLOCKS_CHANGED");
+        if(!numericHistoryInputs.SequenceEqual(values.NumericHistoryInputUniforms,StringComparer.Ordinal))
+            throw new RenderContractException("AUTHORING_PARAMETER_NUMERIC_HISTORY_INPUTS_CHANGED");
         var nextSamples=values.Samples;
         if(samples.Count!=nextSamples.Count||samples.Any(p=>!nextSamples.TryGetValue(p.Key,out var next)
             ||p.Value.Kind!=next.Kind||p.Value.Resource!=next.Resource||p.Value.Semantic!=next.Semantic
@@ -93,17 +99,23 @@ internal sealed class RenderUniformPreparationState
         Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
     {
         var shader=pass.Shader??throw new RenderContractException("COLOR_PLAN_SHADER_PASS");
-        ValidateBinding(shader.Program,pass.Kind=="compute",pass.Samples,pass.HistoryClockUniforms,values,sameAcceptedShadow);
+        ValidateBinding(shader.Program,pass.Kind=="compute",pass.Samples,pass.HistoryClockUniforms,pass.NumericHistoryInputUniforms,values,sameAcceptedShadow);
     }
 
     internal static void ValidateBinding(ShaderProgram program,bool compute,Dictionary<string,ColorSampleBinding> samples,
         ReadOnlySpan<string> historyClocks,RenderShaderDefinition values,Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
+        =>ValidateBinding(program,compute,samples,historyClocks,[],values,sameAcceptedShadow);
+    internal static void ValidateBinding(ShaderProgram program,bool compute,Dictionary<string,ColorSampleBinding> samples,
+        ReadOnlySpan<string> historyClocks,ReadOnlySpan<string> numericHistoryInputs,RenderShaderDefinition values,
+        Func<ColorSampleBinding,ColorSampleBinding,bool> sameAcceptedShadow)
     {
         if(values.Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
         if(program.IrSha256!=values.Program.IrSha256||(compute!=(values.Kind==RenderShaderKind.Compute)))
             throw new RenderContractException("AUTHORING_PARAMETER_PROGRAM");
         if(!values.OwnedHistoryClockUniforms.SequenceEqual(historyClocks))
             throw new RenderContractException("AUTHORING_PARAMETER_HISTORY_CLOCKS_CHANGED");
+        if(!values.OwnedNumericHistoryInputUniforms.SequenceEqual(numericHistoryInputs))
+            throw new RenderContractException("AUTHORING_PARAMETER_NUMERIC_HISTORY_INPUTS_CHANGED");
         if(samples.Count!=values.OwnedSampleCount)throw new RenderContractException("AUTHORING_PARAMETER_RESOURCES_CHANGED");
         foreach(var pair in samples)
         {

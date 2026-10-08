@@ -30,12 +30,12 @@ internal static partial class Program
         Check("catalog-summary-api-bound",entries.All(entry=>
         {
             var contract=RenderingAuthoringCatalog.Get(entry.GetProperty("id").GetString()!);
-            var expected=contract.PublicApi.Length>8?contract.PublicApi.Take(4).Concat(contract.PublicApi.TakeLast(4)):contract.PublicApi;
-            return entry.GetProperty("publicApi").GetArrayLength()<=8
+            var expected=contract.PublicApi.Length>4?contract.PublicApi.Take(2).Concat(contract.PublicApi.TakeLast(2)):contract.PublicApi;
+            return entry.GetProperty("publicApi").GetArrayLength()<=4
                 &&entry.GetProperty("publicApi").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(expected)
-                &&entry.GetProperty("publicApiComplete").GetBoolean()==(contract.PublicApi.Length<=8)
+                &&entry.GetProperty("publicApiComplete").GetBoolean()==(contract.PublicApi.Length<=4)
                 &&entry.GetProperty("unsupported").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(contract.Unsupported);
-        }),"Overview keeps at most eight API names, discloses omissions and retains every unsupported case.");
+        }),"Overview keeps at most four API names, discloses omissions and retains every unsupported case.");
         Check("catalog-summary-documentation-disclosure",entries.All(entry=>
         {
             var contract=RenderingAuthoringCatalog.Get(entry.GetProperty("id").GetString()!);bool shortened=contract.Documentation.Length>4;
@@ -50,8 +50,19 @@ internal static partial class Program
         var imageContract=RenderingAuthoringCatalog.Get("resource.image");
         Check("catalog-image-resource-registration",selectedImage.RootElement.GetProperty("entryCount").GetInt32()==1&&Encoding.UTF8.GetByteCount(selectedImage.RootElement.GetRawText())<8192&&
             imageContract.PublicApi.Contains("ColorPipelineBuilder.Image")&&imageContract.PublicApi.Contains("ForwardRenderer.ReadPipelineImage")&&imageContract.RequiredCapabilities.Contains("sampled-image-v1")&&
-            imageContract.Limits.Single(l=>l.Name=="images").Value==8&&imageContract.Limits.Single(l=>l.Name=="extended-passes").Value==24&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==25,
+            imageContract.Limits.Single(l=>l.Name=="images").Value==8&&imageContract.Limits.Single(l=>l.Name=="extended-passes").Value==24&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==26,
             "The new Image producer, retained readback, Device capability and explicit capacity limits are available as bounded local context.");
+        var emitter=RenderingAuthoringCatalog.Get("vfx.gpu-emitter");
+        using var selectedEmitter=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson(emitter.Id));
+        Check("catalog-vfx-emitter-discovery",entries.Any(entry=>entry.GetProperty("id").GetString()==emitter.Id)
+            &&emitter.PublicApi.Contains("GpuParticleEmitterComposition.WithFrame")
+            &&emitter.PublicApi.Contains("GpuParticleEmitterController.Save/Restore")
+            &&emitter.RequiredCapabilities.Contains("numeric-history-input-v1")
+            &&emitter.Limits.Single(limit=>limit.Name=="sections").Value==16
+            &&emitter.Limits.Single(limit=>limit.Name=="numericHistories").Value==3
+            &&selectedEmitter.RootElement.GetProperty("entries")[0].GetProperty("publicApiComplete").GetBoolean()
+            &&Encoding.UTF8.GetByteCount(selectedEmitter.RootElement.GetRawText())<8192,
+            "Finite emitter controls, state-input role, owned restart and explicit bounds are discoverable in complete local context.");
         var buffer=RenderingAuthoringCatalog.Get("pipeline.numeric-buffer");var material=RenderingAuthoringCatalog.Get("material.program-binding");
         var vfx=RenderingAuthoringCatalog.Get("vfx.gpu-burst");
         using var selectedVfx=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson("vfx.gpu-burst"));

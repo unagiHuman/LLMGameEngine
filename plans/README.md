@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-09のVFX現在地はV2：[有限GPU Emitter・進捗と性能](vfx-gpu-emitters-progress.md) / [公開C#・入力と保存](../spec/vfx-gpu-emitters-v1.md) / [火花・雨・粉塵の制作例](../assets/showcase/vfx-emitter-lab/README.md)。rate／burst／開始停止／Move／Kill／pause-step、有限ring再利用、3 NumericHistoryとJSON26の明示入力役割を追加。focused34・別process復元2・旧V1回帰32・既存API90確認passed、1080p共有火花600／雨180／粉塵180frame、通常画像転送0と回収を確認した。次はV3のbillboard／alpha透明／煙。Color Historyとの混在／Forward GPU2／最大負荷・安定60／NativeAOT／SDK／他Targetは後続。以下は各工程の履歴。
+
 2026-10-09のVFX現在地: [GPUパーティクル・追加計画](vfx-gpu-particles-plan.md) / [限定V1進捗・検証台帳](vfx-gpu-particles-progress.md) / [公開C#契約](../spec/vfx-gpu-particles-v1.md)。各セッションをmainへ統合して分岐したcodex/vfxで、Windows CoreCLR／HDR Forward／GPU受付容量1（GPU1）を対象に、固定tetrahedral GPU火花・2 NumericHistory・JSON25／Geometry前依存・AdditiveをSource実装した。必要featureをLive Profileへ明示し、GPU state保存はcold再開始とする。Forward GPU2は未対応、focused32／既存API89確認passed、1080p共有180frame・通常画像転送0・回収とNoProfile600frameを確認。安定60／NativeAOT／SDK／他Targetは未認証。Emitter／保存拡張→煙と透明の時間品質→大量粒子→ribbon／Scene連携は後続で、描画10.67・物理・RenderThreadの既存成果を再利用する。
 
 LLMでゲームを生成する開発の優先順: [共通制作基盤・生成→試遊→修正のロードマップ](llm-game-generation-roadmap.md)。2026-10-08の議論を反映した追加計画。共通SDK／公開API、探索・診断・自動反復、汎用入力・UI・音、必要素材の取り込み、小型ゲーム制作pilotを優先し、Animation／Navigation／VFX・広域World・通信・他Targetは作品に応じて進める。既存実装と別checkoutの成果を再利用し、原長期／104週計画・描画現在地は維持する。

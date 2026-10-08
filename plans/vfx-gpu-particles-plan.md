@@ -1,5 +1,7 @@
 # VFX・GPUパーティクル開発計画
 
+2026-10-09の追加現在地はV2：[有限GPU Emitter進捗](vfx-gpu-emitters-progress.md) / [公開入力・保存契約](../spec/vfx-gpu-emitters-v1.md)。固定ringへrate／端数phase／識別burst／開始停止／Move／timed Kill／pause-stepを接続し、3 NumericHistoryと一般NumericHistoryInputUniformをJSON26／Capabilityへ追加した。finite timelineからの解析cold再構成、別process復元、同clock保留入力とepoch切替を確認。focused34・復元2・V1回帰32・既存API90、実共有火花600／雨180／加算粉塵180frame・通常画像転送0・回収を確認した。初回は全NumericHistory限定、動的rate／無限queue／Color History混在／GPU2は後続。次の実装はV3のbillboard・alpha透明・soft intersection・sort・煙。以下のV1と作成時の全体計画／「次」は履歴として読む。
+
 2026-10-09の追加現在地: Windows CoreCLRのHDR Forward／GPU受付容量1（GPU1）を対象に、固定capacityのtetrahedral GPU火花、2 NumericHistoryからのGeometry前依存、Additiveを限定V1としてSource実装した。[公開C#・clock／layout／cold保存契約](../spec/vfx-gpu-particles-v1.md) / [進捗・検証台帳](vfx-gpu-particles-progress.md)。Liveは`IRenderLiveTargetProfile`で`windows-vfx`／`forward-additive-hdr-v1`を明示し、同clockはstateを保持する。GPU checkpointを保存せず、新ownerはcoldから再開始する。Forward GPU2は未対応。focused32確認・既存API89確認passed、2,048粒子の1080p共有Present180frame／Camera179変更・通常画像転送0・回収を確認した。NoProfile600frameも完走。費用は進捗に確定し、安定60／NativeAOT／SDK／他Targetは未認証。以下は実装前の全体計画と統合時点の履歴で、V2以降とR30／A12全体は後続。
 
 作成: 2026-10-09（日本時間）。ユーザー依頼により各セッションの開発成果をmainへ統合し、そのmainから `codex/vfx` を作成した。このチャットではVFXを扱う。作成時点の本資料は追加計画であり、当時のGPUパーティクルの実装済み・受入済みを示さない。描画の機能現在地10.67と、既存の検証結果・残務を維持する。

@@ -26,8 +26,9 @@ public sealed unsafe partial class ForwardRenderer
     // Hash already accepted small value/asset identities, never Texture/Cube pixels, meshes or pose arrays.
     // Raster camera and rigid World changes remain eligible for point reprojection. Lighting changes are
     // conservative: invalidate the complete derived temporal cache, including arbitrary authored Uniforms.
-    // Only explicitly declared scalar History clocks are excluded. They still participate in dispatch
-    // dependency/reuse validation, and their consumers own elapsed-time and correspondence checks.
+    // Explicit History clocks and numerical state inputs are excluded. State inputs are restricted
+    // to Compute with NumericHistory, on Plans without color History. All still participate in
+    // dispatch dependency/reuse validation; consumers own time, event and correspondence checks.
     private byte[]? PrepareMotionAppearance(ForwardFrameInput input)
     {
         if(!_usesMotion&&_colorHistories.Count==0)return null;
@@ -66,10 +67,12 @@ public sealed unsafe partial class ForwardRenderer
         Integer(_colorUniformValues.Count);
         foreach(var pass in _colorUniformValues)
         {
-            var clocks=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key)?.HistoryClockUniforms;
-            Text(pass.Key);Integer(pass.Value.Count-(clocks?.Length??0));
+            var declaration=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key);
+            var clocks=declaration?.HistoryClockUniforms;
+            var inputs=declaration?.NumericHistoryInputUniforms;
+            Text(pass.Key);Integer(pass.Value.Count-(clocks?.Length??0)-(inputs?.Length??0));
             foreach(var uniform in pass.Value)
-                if(clocks?.Contains(uniform.Key,StringComparer.Ordinal)!=true){Text(uniform.Key);Floats(uniform.Value);}
+                if(clocks?.Contains(uniform.Key,StringComparer.Ordinal)!=true&&inputs?.Contains(uniform.Key,StringComparer.Ordinal)!=true){Text(uniform.Key);Floats(uniform.Value);}
         }
         Integer(_directionalShadowValues.Count);
         foreach(var shadow in _directionalShadowValues){Text(shadow.Key);Text(shadow.Value.ContentSha256);}

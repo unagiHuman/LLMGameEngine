@@ -1,5 +1,7 @@
 # 標準C#によるLLM向け描画制作 — 現状確認と再優先ロードマップ
 
+2026-10-09のVFX追加（V2）：[有限Emitter進捗・性能](vfx-gpu-emitters-progress.md) / [公開C#・入力と保存契約](../spec/vfx-gpu-emitters-v1.md)。汎用NumericHistoryInputUniformの明示役割を公開し、ゲーム側の継続rate／burst／開始停止／Move／Kill／pause-stepと3 NumericHistoryを接続した。JSON26は使用時だけ、旧V1 JSON25／普通のUniform reset／既存容量を維持する。focused34・別process復元2・V1回帰32・既存API90、1080p共有火花600／雨180／加算粉塵180frame・通常画像転送0・回収を確認。有限ringと解析cold再構成の初回範囲。Color History混在／GPU2／alpha煙・billboard／大量粒子・LLM制作評価は後続。通常制作でengine内のSample分岐を追加せず、公開C#から異なる効果を構成する。
+
 ゲーム制作全体の追加優先順は[LLMゲーム生成ロードマップ](llm-game-generation-roadmap.md)を参照する。2026-10-08の議論により、生成物を受け入れる共通SDK／公開API、実装と一致する探索・診断、生成→Build→試遊→観測→修正、汎用入力・UI・音、必要素材の取り込みを先行候補にする。本書の公開描画・四層・自由なPass／Resource構成を再利用し、Animation／Navigation／VFX等は作品に応じて追加する。制作pilotの評価と各描画機能の実GPU・品質・性能確認は区別する。これは追加計画であり、以下の実装現在地・元の長期計画を変更しない。
 
 2026-10-08の追加（10.67）: [影の比較結果補間・進捗](shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](../spec/shadow-interpolation-v1.md)。`RenderShadowFilter`／`WithFilter`を制作入口にし、Single／Cascade、Material／G-buffer／Color／Computeの同じ公開Shader・所有・Capability検査へ接続した。texel中心のbilinear比較結果を使い、radius0は最大4、radius1は重複をまとめて最大16texel。Nearestの旧JSON1／2・IR・生成Source hashを維持し、補間使用時だけJSON3／4・IR22へ進める。Filter変更は候補Cookが必要で、通常の投影・Cascade値更新／Refitでは保持する。
