@@ -168,6 +168,23 @@ Tick内数値receiptは入力全検査／全Sleep判定後に開始し、exact B
 
 各版各cell warm1／測定2の1窓。前工程の同じcanonical Sleep fixtureと外乱を使用し、終端完全Save・event・長が一致。初期構築・証明成立・wake・Saveは計測外。測定ownerの新counterは推測せず、小fixtureの正常ownerで採用を観測した。旧全Sleep／cold4,000／burst／128Tick／header／床性能は再実行していない。短窓なのでp95／p99・長期64Hz・一般active中心の処理は未認証。
 
-次は工程5.2のID比較を直す。`EntityId.CompareTo`が比較ごとGUID文字列2本を作り、4,001 EntityのsortをSession StepChangesで6回行うため、全Sleepでも数十MBを割り当てている。旧Ordinal順を保つ固定36charの比較へ移し、その後に残るgeometry・graph・copyと工程6／7へ進む。
+次は工程5.2のID比較を直す。`EntityId.CompareTo`が比較ごとGUID文字列2本を作り、4,001 EntityのsortをSession StepChangesで6回行うため、全Sleepでも数十MBを割り当てている。旧Ordinal順を保つ割当なしの比較を確認し、その後に残るgeometry・graph・copyと工程6／7へ進む。
 
 結果とsource／product hashは `artifacts/physics-large-world/stage5-position/`。診断15fileを両productで照合し、私有source／Build／CLI cache791file・31,740,347bytesを削除した。小さい4JSONと共有工具を残す。
+
+## 工程5.2: UUID比較の文字列割当削減
+
+基準は工程5.1コミット `1b726d9`。EntityId／ComponentId／FieldIdのCompareToをGuid.CompareToへ接続した。固定幅の小文字D形式はa／b／c／d..k順に出力され、その数値順とOrdinal順が一致する。[.NET 10の一次実装](https://raw.githubusercontent.com/dotnet/runtime/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Guid.cs)でも順を確認した。Guid.Empty・符号境界を含む順と同値0を維持し、戻り値はIComparableの符号契約で使う。Parse／表示／hash／codec／registry fingerprintは変更していない。
+
+最初の36char×2 stackalloc＋TryFormat＋SequenceCompareTo案は、割当0・完全結果一致でもCPUが悪化した。65,536比較が旧約2～3msに対して約20ms、4,000全Sleep Sessionは平均18.191→76.627msだったため採用しなかった。悪化した候補の小さい結果・product hashを残し、最終方式を同じ診断で再確認した。
+
+最終最小buildは警告・error0。旧39／新39focused、18 authority hashが一致。145入力×145入力×3型の63,075比較を旧D文字列のOrdinal oracleと照合し、逆順入力、既定無効値、7fff／8000等、ECS schema／field／entity、Fork双方、RNG／FIFO、worker1／2／4、Mutable Triggerの順と完全Saveを確認した。新比較は各型65,536呼出で実割当0、約0.20ms。旧は各型12,582,912bytes・1.726～3.142msだった。
+
+|4,000 Body Session|旧→新平均ms|旧→新最大ms|旧→新coordinator MB/Tick|
+|---|---:|---:|---:|
+|全Sleep|17.484→6.383|29.920→6.528|45.559→4.364|
+|active128|68.583→49.602|69.688→50.422|96.691→55.276|
+
+全Sleepはwarm2／測定4、部分activeはwarm1／測定2の各1窓。完全終端Save・event・保存長が一致。旧側のGC外れ値を保持し、前工程との違うrunの比率を合算しない。前のfocused suite／cold4,000／burst／header／床測定は繰り返していない。比較microとSession費用を分け、p95／p99・長期64Hzは未認証。
+
+次は工程5.3で、全Bodyが変わらない位置反復の残り回数をまとめて省き、静止BodyとPlaneの成功接触行をexact witnessで再利用する。全体の検査・残差・wakeを維持し、全数geometry準備を限定して減らす。工程6／7は引き続き未着手分が残る。小さい結果とsource／product hashは `artifacts/physics-large-world/stage5-id-order/` の6JSONに保存する。診断16fileのhashを両版で照合し、私有source／Build／CLI cache794file・32,021,117bytesを削除済み。

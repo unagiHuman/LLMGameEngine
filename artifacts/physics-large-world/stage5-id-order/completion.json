@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "baseline": "1b726d9",
+  "diagnosticFiles": 16,
+  "focusedBefore": 39,
+  "focusedAfter": 39,
+  "semanticHashes": 18,
+  "ordinalComparisons": 63075,
+  "workerCounts": [
+    1,
+    2,
+    4
+  ],
+  "comparisonAllocatedBytes": 0,
+  "abandonedCandidate": "36char stackalloc/TryFormat/SequenceCompareTo: order exact and allocation0, but CPU regressed; char-candidate.json and product-char-candidate.json retained",
+  "privateCleanup": {
+    "files": 794,
+    "bytes": 32021117.0,
+    "removed": true
+  },
+  "scope": "Only same-source ID ordinal/order/Fork/RNG/FIFO/Trigger focused checks, comparison micro and two4000 Session short windows. Final Guid.CompareTo candidate exact; no tail/64Hz certification."
+}

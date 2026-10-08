@@ -39,3 +39,7 @@ Tick内の数値検査receiptは入力列の全検査と全Sleep判定の後に�
 大規模WorldでJointがなく、完全接触検査の結果が空の場合、Activityの位置反復は候補を変更しないため、その反復のIsland別処理を省く。接触があれば従来の各Island順へ戻り、先行Islandの補正後のgeometryを再計算する。Sleep graph、分裂・合流・wake、最終残差の全検査は維持する。
 
 部分activeでは全Bodyのdense copy、数値検査、Sleep graph、全体の保存整合・ECS mirrorなどがまだ残る。全Sleepの短縮を、active数だけに比例する一般Solverや接触集中時の高速化の証明にはしない。Joint／CCD／Controllerの大規模化、密な接触、Game／Lab／Console／SDK接続と長時間の64Hzは別の受入である。
+
+### ECS identityの順
+
+EntityId／ComponentId／FieldIdの比較は、固定幅小文字UUID D形式のOrdinal順を維持する。Guidのa／b／cの数値順と後続byte順は同じ順序で、比較ごとの文字列生成を要しない。Guid.Emptyを含む同値0と比較の符号を保持する。Parse／表示・等値・hash・registry fingerprint・保存形式は従来どおり。変更pageの選択、RNG／FIFO、TriggerやQueryの物理ID順の変更には使わない。
