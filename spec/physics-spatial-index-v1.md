@@ -16,10 +16,22 @@ Query側は既存のexact rational leaf boundsを外向きに丸めてunionす�
 
 TriggerのBody候補はStatic同士も含む。root pairだけを重複除去し、従来のBody–Plane／Body–Meshを加えてTick終端のEnter／Stay／Exitを生成する。Plane–Meshなどの新しい対象は追加しない。索引へ一時候補のposeを入れた後も、次の問い合わせで受理poseと照合する。
 
-ShapeCast／Controller CastとCCDの全走査は今回は維持する。これらの保守的swept boundsと既存の証明拒否を確認してから工程6で個別に接続する。Queryの索引化をCCDの完了とはしない。
+工程3ではShapeCast／Controller CastとCCDの全走査を維持した。工程6.1で接続する限定raw Sphere CCDは下記とし、それ以外は引き続き既存経路を使う。Queryの索引化を一般CCDの完了とはしない。
+
+## 限定raw Sphere CCDの移動候補
+
+明示Test1024／Test4096、CCDあり、raw Sphere／Box、Joint／Geometry／Mesh／kinematic／Manifold／安定化／Controllerの特殊政策なしの通常経路を対象とする。旧profileとLegacy preparationは全探索を維持する。CCD0や全continuous BodyがSleepの場合は新しいtreeを作らない。
+
+各impact区間で、最初の処理対象continuous Bodyがあるときだけ新しい私有索引を作る。全Sphereについて現在位置と残り時間×速度の終点を含む閉AABBを半径分広げる。Staticは変位0、CCD無効のDynamicも移動を含める。問い合わせ側を既存の接触band4096raw分広げ、近いSphere IDとすべてのBox IDを旧ID順にmergeする。self／filter後に旧Sweepを呼び、Box・Planeの検査を維持する。
+
+旧Sphere SweepのEnteringRootは整数sqrtを切り捨てた分子が真の根以上となる。その分子が区間上限以下なら、真の接触も区間内にあり、上記の閉Boundsで必ず残る。丸めたTOIのwitness位置を候補保持の根拠にしない。通常raw Stepの先行数値検査とstrictな速度／pose／impact更新が現在状態を保証し、残り変位は軸ごと最大S/8で既存Sweep範囲内である。終点を将来のBody状態としてValidateして、旧PoseDriftより前に新しい拒否を加えない。
+
+衝突後は位置・速度・残り時間が変わるため、次区間で索引を新しく作る。速度を含まない既存pose witnessをTickやimpact間で再利用しない。旧closing判定、TOI／moving ID／target IDの同率順、duration0の同時衝突、impact8／no-progress拒否を維持する。
+
+`LastRawSphereCcdIndexBuildCount`／`LastRawSphereCcdQueryCount`／`LastRawSphereCcdCandidateCount`／`LastRawSphereCcdNarrowPhaseCount`は正常Tickだけ確定し、保存には含めない。CandidateCountはself／filter前のmergeしたID数、NarrowPhaseCountはこの候補経路のBody Sweep数でPlaneを含まない。fallbackでは0、公開Forkは観測値をコピーする。新しい索引の全Sphere構築費用は残り、32CCDの疎配置測定を全Body CCDや密な衝突へ一般化しない。
 
 ## 確認と残務
 
 全探索によるtight AABB oracle、旧／新の接触・完全Save・event・途中再開、同Xの疎配置、skin境界、回転形状、Static Trigger、Fork双方の移動、生成削除後のproxy更新を小さいfixtureで確認する。索引の実branch／leaf検査数は診断として観測し、返したpair数だけで全対走査回避を主張しない。
 
-現在の索引はSyncの全witness照合、first-writeの索引配列copy、tree traversalと最終sortを行う。Sleep代理／active集合、全Bodyの検査receipt、swept CCD、大規模profileの独立candidate予算は後続。結果と短い性能比較は[進捗](../plans/physics-large-world-progress.md)へ記録する。
+現在の索引はSyncの全witness照合、first-writeの索引配列copy、tree traversalと最終sortを行う。一般active集合、Shape／Joint／Mesh CCDやController Castの候補改善は後続。結果と短い性能比較は[進捗](../plans/physics-large-world-progress.md)へ記録する。

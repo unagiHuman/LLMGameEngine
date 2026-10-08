@@ -20,6 +20,10 @@ public sealed partial class RigidDynamicsWorld
             LastNoChangePositionIterationCount = LastNoChangePositionIterationCount,
             LastPlaneContactRowBuildCount = LastPlaneContactRowBuildCount,
             LastPlaneContactRowReuseCount = LastPlaneContactRowReuseCount,
+            LastRawSphereCcdIndexBuildCount = LastRawSphereCcdIndexBuildCount,
+            LastRawSphereCcdQueryCount = LastRawSphereCcdQueryCount,
+            LastRawSphereCcdCandidateCount = LastRawSphereCcdCandidateCount,
+            LastRawSphereCcdNarrowPhaseCount = LastRawSphereCcdNarrowPhaseCount,
             _lastTickValidationReceiptUsed = _lastTickValidationReceiptUsed };
         fork.InheritIdleTickProof(this);
         return fork;

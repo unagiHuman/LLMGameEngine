@@ -159,9 +159,11 @@ public sealed partial class RigidDynamicsWorld
         if (forces.Length == 0 && kicks.Length == 0 && TrySkipIdleTick(timing, out var idleResult))
         {
             LastPlaneContactRowBuildCount = LastPlaneContactRowReuseCount = 0;
+            ResetRawSphereCcdCounters(); PublishRawSphereCcdCounters();
             return idleResult;
         }
         _planeContactRowBuildCount = _planeContactRowReuseCount = 0;
+        ResetRawSphereCcdCounters();
         bool largePrimitivePreparation = LargePrimitivePreparationProfile();
         // Only exact successful Body arithmetic is reused. Global geometry,
         // activity, warm state and final residual checks retain their old calls.
@@ -320,6 +322,7 @@ public sealed partial class RigidDynamicsWorld
         LastNoChangePositionIterationCount = noChangePositionMemo?.SkippedIterationCount ?? 0;
         LastPlaneContactRowBuildCount = _planeContactRowBuildCount;
         LastPlaneContactRowReuseCount = _planeContactRowReuseCount;
+        PublishRawSphereCcdCounters();
         _lastTickValidationReceiptUsed = tickValidationReceipt is not null;
         if(timing is not null)
         {
@@ -629,11 +632,13 @@ public sealed partial class RigidDynamicsWorld
     {
         if(JointCcdProfile || MeshCcdProfile || ManifoldCcdActive) return DriftJointShapes(candidate,duration,substep,events,activity,jointStates!);
         if ((_continuousBodies.Length != 0 || KinematicProfile) && (_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null))) return DriftShapes(candidate,duration,substep,events,activity);
+        bool pruneSphereCandidates = RawSphereCcdCandidateProfile(candidate);
         int count = 0;
         // Also resolve simultaneous closing impacts at the final endpoint.
         // An event consuming the last raw unit of time must not hide later IDs.
         while (true)
         {
+            RigidRawSphereCcdCandidates? sweptCandidates = null;
             (uint Moving, SweepHit Hit)? earliest = null; var time = Fix64.FromRaw(duration);
             foreach (uint id in _continuousBodies)
             {
@@ -648,9 +653,25 @@ public sealed partial class RigidDynamicsWorld
                     if (PhysicsVector3.Dot(target.State.Velocity - moving.State.Velocity, s.Normal).Raw >= -S / 65536) return;
                     if (earliest is not { } e || s.FractionRaw < e.Hit.FractionRaw || s.FractionRaw == e.Hit.FractionRaw && (id < e.Moving || id == e.Moving && s.TargetId < e.Hit.TargetId)) earliest = (id, s);
                 }
-                foreach (var b in candidate)
+                uint[]? candidateIds = null;
+                if (pruneSphereCandidates)
                 {
+                    // Build lazily: CCD0 and all-sleep movers create no tree.
+                    // Every impact round starts fresh, including duration zero.
+                    if (sweptCandidates is null)
+                    {
+                        sweptCandidates = new RigidRawSphereCcdCandidates(candidate, duration);
+                        IncrementPreparationCounter(ref _rawSphereCcdIndexBuildCount);
+                    }
+                    candidateIds = sweptCandidates.QueryTargets(moving);
+                    IncrementPreparationCounter(ref _rawSphereCcdQueryCount);
+                    _rawSphereCcdCandidateCount += candidateIds.Length;
+                }
+                for (int targetIndex = 0; targetIndex < (candidateIds?.Length ?? candidate.Length); targetIndex++)
+                {
+                    var b = candidateIds is null ? candidate[targetIndex] : candidate[_indices[candidateIds[targetIndex]]];
                     if (b.State.Definition.Id == id || !PhysicalPairAllowed(id,b.State.Definition.Id)) continue;
+                    if (candidateIds is not null) IncrementPreparationCounter(ref _rawSphereCcdNarrowPhaseCount);
                     if (b.State.Definition.Shape == RigidShape.Sphere) Select(RigidSweep.SphereAgainstSphere(moving.State, displacement, b.State, b.IsStatic ? default : b.State.Velocity * time));
                     else Select(RigidSweep.SphereAgainstStaticBox(moving.State, displacement, b.State));
                 }

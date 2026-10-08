@@ -205,3 +205,18 @@ Tick内数値receiptは入力全検査／全Sleep判定後に開始し、exact B
 各版各cell warm1／測定2の1窓、終端完全Save／event／長が一致。GCを含む短窓の変動を保持し、active128と256の単調な費用関係やp95／p99を推定しない。全Sleep／cold4,000／床性能／burst／header／128Tickを繰り返していない。全Body検査・dense copy・Sleep graph／全ECS mirrorと、Forkごとの行辞書copyは残る。一般active中心の処理・15.625ms予算・長期64Hzは未達で、この限定改善を工程5全体の受入完了としない。
 
 次は工程6で限定Sphere CCDの保守的移動候補、接触／Joint・新形状と少数ragdoll／Controllerの大規模profile接続を順に扱う。工程5の残る全体準備はbacklogとして維持し、性能目標の超過だけで他の制作機能を止めない。小さい5JSONは `artifacts/physics-large-world/stage5-plane/`。両版診断17fileのhashを照合し、私有source／Build／CLI cache797file・32,291,358bytesを削除済み。
+
+## 工程6.1: 限定raw Sphere CCDの移動候補
+
+基準は工程5.3コミット `eb86d72`。[移動候補の契約](../spec/physics-spatial-index-v1.md)。Large2/3のraw Sphere／Box通常CCDに限定し、各impact区間で全Sphereの現在位置・残り時間・速度から保守的なtreeを作る。CCD無効Dynamicの移動も含め、band4096rawの候補とすべてのBoxを旧ID順にmergeする。未来のBody数値検査を旧PoseDriftより先に加えず、旧Sweep／Plane検査、closing・同率順、duration0、impact8／no-progress拒否を維持した。Geometry／Joint／Mesh／kinematic／特殊modeと旧profile／Legacyは元経路。
+
+両版の最小buildは警告・error0。旧33／新61focused、22完全保存・event・全探索Sweep等hash、3拒否が一致。相対移動する非CCD target、bandと257raw終点の±1境界、同時終点衝突とID順、同poseで速度だけ変更、遠いBox、filter／Material、Fork双方・worker1／2／4、impact上限と遅いECS失敗のdrain・RNG／FIFO保持を確認した。候補oracleは公開Sphere Sweepによる全探索を使い、新counterはauthority hashと分ける。安価な合法no-progress fixtureは今回追加しておらず、その新確認を主張しない。
+
+|疎配置・CCD32個のSession|旧→新平均ms|旧→新最大ms|旧→新coordinator MB/Tick|
+|---|---:|---:|---:|
+|1,000 Body|216.814→15.611|217.409→16.312|154.091→5.528|
+|4,000 Body|841.756→66.815|846.859→67.777|600.245→20.644|
+
+各版各cell warm1／測定2の1窓で、終端完全Session／Physics Save・event・長が一致。正常Tickの実観測はtree構築4／query128／selfを含む候補128／Body Narrowphase0。全Sphereのtree構築とSessionの全体準備は残る。構築・公開Saveを計測外にした疎な非衝突配置であり、全Body CCD・密な衝突・一般Shape／Joint／Controller CCD・p95／p99・長期64Hzの保証ではない。
+
+次は工程6.2として、明示Large共有RagdollとECSの容量・新codecを接続する。旧factoryと旧bytesを維持し、新経路だけ子profile／保存予算を照合する。その後に残る新形状／Controllerと制作接続へ進む。旧5.x suite／128Tick／header／burst／GPUを繰り返していない。小さい4JSONは `artifacts/physics-large-world/stage6-sphere-ccd/`。両版診断18fileのhashを照合し、私有source／Build／CLI cache801file・32,616,013bytesを削除済み。
