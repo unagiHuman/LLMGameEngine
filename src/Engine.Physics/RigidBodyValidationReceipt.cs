@@ -1,7 +1,8 @@
 namespace Engine.Physics;
 
-// A private ordinary position phase owns this successful-validation receipt.
-// No receipt crosses the phase, worker thread, load, or snapshot boundary.
+// A private ordinary position phase or restricted large primitive Tick owns
+// this successful-validation receipt. No receipt crosses that owner scope,
+// worker thread, load, or snapshot boundary; nested scopes restore Current.
 internal sealed class RigidBodyValidationReceipt : IDisposable
 {
     [ThreadStatic] private static RigidBodyValidationReceipt? _current;

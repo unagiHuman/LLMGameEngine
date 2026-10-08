@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "baseline": "b9bce15",
+  "diagnosticFiles": 15,
+  "focusedBefore": 54,
+  "focusedAfter": 181,
+  "semanticHashes": 20,
+  "rejections": 3,
+  "workerCounts": [
+    1,
+    2,
+    4
+  ],
+  "legacyControl": "passed",
+  "privateCleanup": {
+    "files": 791,
+    "bytes": 31740347.0,
+    "removed": true
+  },
+  "scope": "Limited exact no-change position pass / Tick successful validation scope. Two partial4000 Session short windows; ~55/58ms remains, no tail or64Hz certification."
+}

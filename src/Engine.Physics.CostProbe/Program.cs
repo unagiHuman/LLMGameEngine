@@ -30,7 +30,7 @@ internal static class Program
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 >= args.Length || !options.TryAdd(args[i], args[i + 1])) throw new ArgumentException("Use complete unique options.");
-            if (options.GetValueOrDefault("--mode") is "mutable-scale" or "mutable-pages" or "mutable-spatial" or "mutable-large" or "mutable-burst" or "mutable-sleep")
+            if (options.GetValueOrDefault("--mode") is "mutable-scale" or "mutable-pages" or "mutable-spatial" or "mutable-large" or "mutable-burst" or "mutable-sleep" or "mutable-position-reuse")
             {
                 foreach (var key in new[] { "--before", "--output" })
                     if (!options.TryGetValue(key, out var path) || !Path.IsPathFullyQualified(path))
@@ -45,6 +45,7 @@ internal static class Program
                     "mutable-large" => MutableScaleRunner.RunLarge(options["--before"], afterPath, options["--output"]),
                     "mutable-burst" => MutableScaleRunner.RunBurst(options["--before"], afterPath, options["--output"]),
                     "mutable-sleep" => MutableScaleRunner.RunSleep(options["--before"], afterPath, options["--output"]),
+                    "mutable-position-reuse" => MutableScaleRunner.RunPositionReuse(options["--before"], afterPath, options["--output"]),
                     _ => MutableScaleRunner.Run(options["--before"], afterPath, options["--output"])
                 };
             }

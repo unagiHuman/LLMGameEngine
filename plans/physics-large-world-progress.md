@@ -152,3 +152,22 @@ Island scratchをDynamicと拘束endpointだけに縮小し、全World長map初�
 部分activeは全数値検査・graph・位置反復・dense copy・ECS所有／mirrorが残る。工程5の受入はまだ途中で、次は同値位置反復とTick内の成功数値検査を限定再利用する。その後に工程6の接触・CCD・新形状／Controller、工程7の制作接続へ進む。前工程burst／128Tick／headerと旧13sceneは繰り返していない。
 
 小さい結果・fixture失敗理由・source／product hashは `artifacts/physics-large-world/stage5/` の5JSON。診断15fileを両productで照合し、task専用source／Build／CLI cache787fileを削除済み。正確な削除byte数は未記録。共有工具・package cacheは維持する。
+
+## 工程5.1: 完全同値の位置反復・Tick数値検査
+
+基準は工程5コミット `b9bce15`。[同値位置反復の契約](../spec/physics-sleep-island-v1.md)。明示Test1024／4096の単純Sphere／Box／Planeへ限定し、位置passの前後と次入力で全Body raw・Geometry参照・追加flags・Sleep全fieldを照合する。完全成功で無変更なら実計算を省く。各substepで証明を失効し、私有bufferだけ4substepで再利用する。logical16反復・最終残差・warm／Activity／Trigger・全体容量検査を維持。Sleepなし位置Jobsは元経路、serial／Sleep位置のみmemoを使い、scheduler診断を省略・追加しない。
+
+Tick内数値receiptは入力全検査／全Sleep判定後に開始し、exact Bodyと厳密Angular検査成功を保持する。変更値は全検査へ戻り、workerはThreadStaticで別検査、成功／例外で破棄する。外部Load／公開Save／入力iterator／後続ECSへ持ち越さない。正常Stepの`LastNoChangePositionIterationCount`で省略数を観測でき、Saveには含めない。Legacy preparationでは両追加を使わない。
+
+両版最小buildは警告・error0。旧54／新54＋新観測127focused、20完全保存・event hashと3拒否が一致。primitiveと明示GeometryのSphere／Box、補正が動くpass、slop+1／2／3／5raw境界、Sleep wake、worker1／2／4、深いoverlap・locked chain最終残差の拒否、遅いECS失敗のRNG／FIFO／drain・receipt破棄を確認。独立ALCのLegacy2caseもauthority hashが一致した。小さい疎配置serialで60pass省略、SleepなしJobsの省略0を実観測した。
+
+|4,000 Body Session|旧→新平均ms|旧→新最大ms|旧→新coordinator MB/Tick|
+|---|---:|---:|---:|
+|active128|96.236→54.967|97.580→55.451|208.232→96.691|
+|active256|104.601→57.808|112.124→58.039|208.792→97.251|
+
+各版各cell warm1／測定2の1窓。前工程の同じcanonical Sleep fixtureと外乱を使用し、終端完全Save・event・長が一致。初期構築・証明成立・wake・Saveは計測外。測定ownerの新counterは推測せず、小fixtureの正常ownerで採用を観測した。旧全Sleep／cold4,000／burst／128Tick／header／床性能は再実行していない。短窓なのでp95／p99・長期64Hz・一般active中心の処理は未認証。
+
+次は工程5.2のID比較を直す。`EntityId.CompareTo`が比較ごとGUID文字列2本を作り、4,001 EntityのsortをSession StepChangesで6回行うため、全Sleepでも数十MBを割り当てている。旧Ordinal順を保つ固定36charの比較へ移し、その後に残るgeometry・graph・copyと工程6／7へ進む。
+
+結果とsource／product hashは `artifacts/physics-large-world/stage5-position/`。診断15fileを両productで照合し、私有source／Build／CLI cache791file・31,740,347bytesを削除した。小さい4JSONと共有工具を残す。

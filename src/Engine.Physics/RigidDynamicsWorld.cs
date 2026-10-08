@@ -157,6 +157,15 @@ public sealed partial class RigidDynamicsWorld
             DynamicsMath.Bound(k.Impulse, 32 * S); DynamicsMath.Bound(k.WorldOffset, 16 * S);
         }
         if (forces.Length == 0 && kicks.Length == 0 && TrySkipIdleTick(timing, out var idleResult)) return idleResult;
+        bool largePrimitivePreparation = LargePrimitivePreparationProfile();
+        // Only exact successful Body arithmetic is reused. Global geometry,
+        // activity, warm state and final residual checks retain their old calls.
+        // This scope ends on every return/exception; workers have a separate
+        // ThreadStatic Current and keep the original complete validation.
+        using var tickValidationReceipt = largePrimitivePreparation
+            ? RigidBodyValidationReceipt.Begin(BodyCapacity + RigidContactWorld.MaximumPlanes) : null;
+        var noChangePositionMemo = largePrimitivePreparation && (scheduler is null || _sleepSettings is not null)
+            ? new NoChangePositionMemo(_bodies.Length, _sleepSettings is not null) : null;
         var candidate = _bodyPages.DetachDense(); var states = (JointState[])_jointStates.Clone(); var cache = (PersistentContact[])_cache.Clone();
         PrepareKinematicStep(candidate);
         var activity=_sleepSettings is null?null:(BodySleepState[])_sleepStates.Clone();
@@ -272,7 +281,7 @@ public sealed partial class RigidDynamicsWorld
             continuousCount += Drift(candidate, HRaw, substep, events,activity,states);
             WakeComponents(candidate,activity);
             timing?.Boundary(StepTimingPhase.Drift);
-            int positionIterations = PositionSolve(candidate,activity,substep,events,forces,kicks,scheduler,jobStatistics,positionWorkspace);
+            int positionIterations = PositionSolve(candidate,activity,substep,events,forces,kicks,scheduler,jobStatistics,positionWorkspace,noChangePositionMemo);
             if (_convergedJointPosition64Enabled) convergedPositionIterations += positionIterations;
             timing?.Boundary(StepTimingPhase.Position);
             if(activity is not null || JointCcdProfile || _jointTypesProfileEnabled || _discreteJointPosition64Enabled)RefreshActivityLimits(candidate,states);
@@ -303,6 +312,8 @@ public sealed partial class RigidDynamicsWorld
         _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++;
         LastConvergedPositionIterationCount = convergedPositionIterations;
         LastCoupledPositionFallbackCount = _coupledPositionFallbacks;
+        LastNoChangePositionIterationCount = noChangePositionMemo?.SkippedIterationCount ?? 0;
+        _lastTickValidationReceiptUsed = tickValidationReceipt is not null;
         if(timing is not null)
         {
             timing.Boundary(StepTimingPhase.Validation);
@@ -325,8 +336,10 @@ public sealed partial class RigidDynamicsWorld
 
     private int PositionSolve(ContactBody[] candidate,BodySleepState[]? activity=null,
         int substep=-1,List<DynamicsImpulseEvent>? events=null,BodyWrench[]? forces=null,BodyImpulse[]? kicks=null,
-        JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null,TickPositionWorkspace? workspace=null)
+        JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null,TickPositionWorkspace? workspace=null,
+        NoChangePositionMemo? noChangeMemo=null)
     {
+        noChangeMemo?.ResetPhase();
         _ccdPositionPath = JointCcdProfile || MeshCcdProfile || ManifoldCcdActive ? new long[candidate.Length] : null;
         if (_stabilizationV19Enabled) SettleQuietPlaneSupports(candidate,activity,substep,events,forces,kicks);
         var witnessMemo = activity is null && _meshes.Length == 0 && !CcdPositionGuardActive ? new PositionWitnessMemo() : null;
@@ -357,6 +370,10 @@ public sealed partial class RigidDynamicsWorld
         for (int iteration = 0; iteration < (_discreteJointPosition64Enabled ? 64 : PositionIterations); iteration++)
         {
             iterationCount++;
+            // Preserve the logical iteration budget. Serial/activity passes do
+            // not Schedule inside position; no scheduler check is hidden here.
+            if (noChangeMemo?.TryRepeat(candidate, activity) == true) continue;
+            noChangeMemo?.Begin(candidate, activity);
             // The explicit coupled mode accepts an already valid current pose
             // without introducing unnecessary correction or factorization.
             bool coupledJointsCertified = false; RigidContact[]? coupledContacts = null;
@@ -371,7 +388,8 @@ public sealed partial class RigidDynamicsWorld
                     if (coupledContacts.All(contact => contact.PenetrationRaw <= RigidContactWorld.MaximumResidualRaw)) break;
                 }
             }
-            if(scheduler is not null && TrySolvePositionJobs(scheduler,candidate,activity,witnessMemo,jobStatistics!))continue;
+            if(scheduler is not null && TrySolvePositionJobs(scheduler,candidate,activity,witnessMemo,jobStatistics!))
+            { noChangeMemo?.Complete(candidate, activity); continue; }
             if(jobStatistics is not null)jobStatistics.SerialPositionIterations++;
             if (iterationMemo?.TryReplay(candidate) == true)
             {
@@ -392,6 +410,7 @@ public sealed partial class RigidDynamicsWorld
                     WakeComponents(candidate, activity);
                     PositionActivityIteration(candidate, activity);
                 }
+                noChangeMemo?.Complete(candidate, activity);
                 continue;
             }
             if (_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null))
@@ -453,6 +472,7 @@ public sealed partial class RigidDynamicsWorld
                     PositionSolveShapesIteration(candidate, witnessMemo: witnessMemo,workspace:workspace);
                 }
                 iterationMemo?.CompleteIteration(candidate);
+                noChangeMemo?.Complete(candidate, activity);
                 if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
                 continue;
             }
@@ -460,6 +480,7 @@ public sealed partial class RigidDynamicsWorld
             foreach (var d in _joints)
             { var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB); var prior = ManifoldCcdActive ? new[] { a,b } : null; RigidJointSolver.SolvePosition(d, ref a, ref b); if(prior is not null)GuardCcdPosition(prior,[a,b]); Store(candidate, a); Store(candidate, b); }
             iterationMemo?.CompleteIteration(candidate);
+            noChangeMemo?.Complete(candidate, activity);
             if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
         }
         var residual=ContactsFor(candidate).FirstOrDefault(c=>c.PenetrationRaw>RigidContactWorld.MaximumResidualRaw);

@@ -82,6 +82,7 @@ public sealed partial class RigidDynamicsWorld
         // Allocate the complete result and successor evidence before publishing.
         _bodyPages = pages; _idleStateToken = token; Tick = nextTick; _idleTickProof = successor;
         LastConvergedPositionIterationCount = 0; LastCoupledPositionFallbackCount = 0;
+        LastNoChangePositionIterationCount = 0; _lastTickValidationReceiptUsed = false;
         LastIdleTickSkipped = true; LastSnapshotLengthReused = false;
         if (completedTiming is { } observed) LastStepTiming = observed;
         StampRagdollSnapshotReceipt();

@@ -16,7 +16,9 @@ public sealed partial class RigidDynamicsWorld
         if (_controllerExecutionPolicy != ControllerExecutionPolicy.Legacy)
             throw new RigidBodyException("DYNAMICS_FORK_EXECUTING");
         var fork = new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics,
-            LastIdleTickSkipped = LastIdleTickSkipped, LastSnapshotLengthReused = LastSnapshotLengthReused };
+            LastIdleTickSkipped = LastIdleTickSkipped, LastSnapshotLengthReused = LastSnapshotLengthReused,
+            LastNoChangePositionIterationCount = LastNoChangePositionIterationCount,
+            _lastTickValidationReceiptUsed = _lastTickValidationReceiptUsed };
         fork.InheritIdleTickProof(this);
         return fork;
     }

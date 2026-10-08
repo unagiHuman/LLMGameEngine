@@ -28,6 +28,14 @@ Test1024／Test4096の16以上の独立Islandは、最大worker数の連続区�
 
 ## 部分activeと限界
 
+### 同値位置反復とTick内の数値検査
+
+Test1024／Test4096の単純Sphere／Box／Plane、Joint／CCD／kinematic／Mesh／安定化／Controller／JP64／JointTypesなしに限定し、既存Legacy preparation切替が無効な場合に適用する。位置memoはserialかSleepありの経路だけで、Sleepなしの位置Jobsは従来経路を維持する。これにより元のscheduler検査を省略・追加しない。
+
+私有Tick bufferを4substepで使い回すが、各PositionSolve入口で証明を失効する。元の位置passが完全成功した後、全BodyのDefinition・位置・回転・速度・角運動量・Geometry参照・Static／kinematic・追加rate／contextとSleep全fieldの前後一致を確認する。同じ完全入力の後続passだけ実計算を省き、論理16反復と最終の接触／Joint残差検査は維持する。`LastNoChangePositionIterationCount`は正常Tickで省略した実passの数で、保存状態には含めない。Jobsの`SerialPositionIterations`は実行したpassを数え、省略分はこの新counterで別に示す。
+
+Tick内の数値検査receiptは入力列の全検査と全Sleep判定の後に開始し、成功した完全Body値と厳密Angular検査の有無を保持する。変更Bodyは再検査し、厳密Angular検査を未完了のentryを厳密問い合わせへ流用しない。ThreadStaticでworkerの検査とは分離し、成功・例外のどちらでもStep終了時に破棄する。外部Load・公開Save、入力iteratorや後続ECS callbackへ持ち越さない。接触・warm・Activity・Trigger・全体容量の検査は従来どおり行う。
+
 大規模WorldでJointがなく、完全接触検査の結果が空の場合、Activityの位置反復は候補を変更しないため、その反復のIsland別処理を省く。接触があれば従来の各Island順へ戻り、先行Islandの補正後のgeometryを再計算する。Sleep graph、分裂・合流・wake、最終残差の全検査は維持する。
 
 部分activeでは全Bodyのdense copy、数値検査、Sleep graph、全体の保存整合・ECS mirrorなどがまだ残る。全Sleepの短縮を、active数だけに比例する一般Solverや接触集中時の高速化の証明にはしない。Joint／CCD／Controllerの大規模化、密な接触、Game／Lab／Console／SDK接続と長時間の64Hzは別の受入である。
