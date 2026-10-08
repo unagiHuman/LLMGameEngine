@@ -41,6 +41,7 @@ public sealed partial class RigidDynamicsWorld
         ArgumentNullException.ThrowIfNull(targets);
         var pending=targets.Take(BodyCapacity+1).OrderBy(t=>t.BodyId).ToArray();
         ValidateKinematicTargets(pending); _pendingKinematicTargets=pending;
+        ClearIdleTickProof();
     }
     private void ValidateKinematicTargets(KinematicTarget[] targets)
     {

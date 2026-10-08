@@ -22,7 +22,12 @@ public enum RigidSolverJobFallback
 /// <summary>Derived observations from the last successful StepJobs; not part of saved state.</summary>
 public readonly record struct RigidSolverJobStatistics(int WorkerCount, int VelocityIslandJobs,
     int PositionIslandJobs, int MaxIslandCount, int SerialVelocityPhases, int SerialPositionIterations,
-    RigidSolverJobFallback FallbackReasons);
+    RigidSolverJobFallback FallbackReasons)
+{
+    /// <summary>Actual scheduled jobs; a large-world job can solve several independent islands.</summary>
+    public int VelocityJobRanges { get; init; }
+    public int PositionJobRanges { get; init; }
+}
 
 public sealed partial class RigidDynamicsWorld
 {
@@ -52,12 +57,14 @@ public sealed partial class RigidDynamicsWorld
     private sealed class SolverJobStatisticsBuilder(int workerCount)
     {
         internal int VelocityIslandJobs, PositionIslandJobs, MaxIslandCount;
+        internal int VelocityJobRanges, PositionJobRanges;
         internal int SerialVelocityPhases, SerialPositionIterations;
         internal RigidSolverJobFallback FallbackReasons;
         internal void SerialVelocity(RigidSolverJobFallback reason = RigidSolverJobFallback.None)
         { SerialVelocityPhases++; FallbackReasons |= reason; }
         internal RigidSolverJobStatistics Build() => new(workerCount, VelocityIslandJobs, PositionIslandJobs,
-            MaxIslandCount, SerialVelocityPhases, SerialPositionIterations, FallbackReasons);
+            MaxIslandCount, SerialVelocityPhases, SerialPositionIterations, FallbackReasons)
+            { VelocityJobRanges = VelocityJobRanges, PositionJobRanges = PositionJobRanges };
     }
 
     // This exact loop is shared by the original serial route and each private island job.
@@ -124,6 +131,7 @@ public sealed partial class RigidDynamicsWorld
         }
         var graph = new JobGraph();
         var outputs = new VelocityIslandOutput[islands.Length];
+        var jobs = new Action[islands.Length];
         for (int i = 0; i < islands.Length; i++)
         {
             var island = islands[i];
@@ -136,9 +144,10 @@ public sealed partial class RigidDynamicsWorld
                 island.ContactIndices.Select(index => tangent[index]).ToArray(), layout);
             outputs[i] = output;
             var workspace = workspaces?.Island(i);
-            graph.Add(() => SolveOrdinaryVelocityPhase(output.Bodies, output.States, localContacts, localTarget,
-                output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace, layout: layout));
+            jobs[i] = () => SolveOrdinaryVelocityPhase(output.Bodies, output.States, localContacts, localTarget,
+                output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace, layout: layout);
         }
+        int jobRanges = AddSolverIslandJobs(graph, jobs, scheduler.WorkerCount);
         CompleteSolverGraph(scheduler, graph);
         // Stable minimum body ID order, merging only each island's dynamic authority and rows.
         for (int i = 0; i < islands.Length; i++)
@@ -154,6 +163,7 @@ public sealed partial class RigidDynamicsWorld
             }
         }
         statistics.VelocityIslandJobs += islands.Length;
+        statistics.VelocityJobRanges += jobRanges;
         return true;
     }
 
@@ -190,21 +200,24 @@ public sealed partial class RigidDynamicsWorld
         }
         var before = shapes && witnessMemo is not null ? (ContactBody[])candidate.Clone() : null;
         var graph = new JobGraph(); var outputs = new IslandBodyLayout[islands.Length];
+        var jobs = new Action[islands.Length];
         for (int i = 0; i < islands.Length; i++)
         {
             var island = islands[i]; var layout = CreateIslandBodyLayout(candidate, island, contacts); outputs[i] = layout;
             var rows = island.ContactIndices.Select(index => contacts[index]).ToArray();
-            graph.Add(() =>
+            jobs[i] = () =>
             {
                 if (shapes) PositionSolveShapesIteration(layout.Bodies, suppliedContacts: rows, layout: layout);
                 else PositionSolvePrimitiveContacts(layout.Bodies, rows, layout);
-            });
+            };
         }
+        int jobRanges = AddSolverIslandJobs(graph, jobs, scheduler.WorkerCount);
         CompleteSolverGraph(scheduler, graph);
         for (int i = 0; i < islands.Length; i++)
             foreach (int bodyIndex in islands[i].BodyIndices) candidate[bodyIndex] = outputs[i].Bodies[outputs[i].LocalIndex(bodyIndex)];
         if (before is not null) witnessMemo!.RememberIteration(before, candidate);
         statistics.PositionIslandJobs += islands.Length;
+        statistics.PositionJobRanges += jobRanges;
         return true;
     }
 
@@ -231,45 +244,57 @@ public sealed partial class RigidDynamicsWorld
 
     // Explicit private indexing accompanies every compact candidate, including
     // its originals copy. No World field changes meaning while jobs are active.
-    private sealed class IslandBodyLayout(ContactBody[] bodies, int[] worldToLocal)
+    private sealed class IslandBodyLayout(ContactBody[] bodies, int[] localWorldIndices)
     {
         internal ContactBody[] Bodies { get; } = bodies;
         internal int LocalIndex(int worldIndex)
         {
-            if ((uint)worldIndex >= (uint)worldToLocal.Length || worldToLocal[worldIndex] < 0)
-                throw new RigidBodyException("DYNAMICS_ISLAND_CLOSURE");
-            return worldToLocal[worldIndex];
+            int local = Array.BinarySearch(localWorldIndices, worldIndex);
+            if (local < 0) throw new RigidBodyException("DYNAMICS_ISLAND_CLOSURE");
+            return local;
         }
     }
 
     private IslandBodyLayout CreateIslandBodyLayout(ContactBody[] candidate, SolverIsland island, RigidContact[] contacts)
     {
-        var worldToLocal = new int[candidate.Length];
-        Array.Fill(worldToLocal, -1);
-        foreach (int worldIndex in island.BodyIndices) worldToLocal[worldIndex] = 0;
+        var members = new HashSet<int>(island.BodyIndices);
         void Include(uint id)
         {
             // Plane and Mesh proxies retain their original synthesis in Read.
             // Every rigid endpoint, including a shared Static, is copied here.
-            if (_indices.TryGetValue(id, out int worldIndex)) worldToLocal[worldIndex] = 0;
+            if (_indices.TryGetValue(id, out int worldIndex)) members.Add(worldIndex);
         }
         foreach (int contactIndex in island.ContactIndices)
         { var contact = contacts[contactIndex]; Include(contact.BodyA); Include(contact.BodyB); }
         foreach (int jointIndex in island.JointIndices)
         { var joint = _joints[jointIndex]; Include(joint.BodyA); Include(joint.BodyB); }
-        int count = 0;
-        foreach (int localIndex in worldToLocal) if (localIndex >= 0) count++;
-        var bodies = new ContactBody[count];
+        var localWorldIndices = members.Order().ToArray();
+        var bodies = new ContactBody[localWorldIndices.Length];
         // The coordinator candidate has the accepted canonical Body ID order
-        // indexed by _indices. Retaining that order needs no sorting scratch.
-        int next = 0;
-        for (int worldIndex = 0; worldIndex < candidate.Length; worldIndex++)
+        // indexed by _indices. Sorting just the closure retains that same order.
+        for (int local = 0; local < localWorldIndices.Length; local++)
+            bodies[local] = candidate[localWorldIndices[local]];
+        return new(bodies, localWorldIndices);
+    }
+
+    private int AddSolverIslandJobs(JobGraph graph, Action[] jobs, int workerCount)
+    {
+        if (!LargeScaleProfileEnabled || jobs.Length < 16)
         {
-            if (worldToLocal[worldIndex] < 0) continue;
-            worldToLocal[worldIndex] = next;
-            bodies[next++] = candidate[worldIndex];
+            foreach (var job in jobs) graph.Add(job);
+            return jobs.Length;
         }
-        return new(bodies, worldToLocal);
+        // Canonical islands are independent. Contiguous ranges retain the first
+        // failing island's order both within a job and across scheduler job IDs.
+        // Every range drains before the coordinator merges any numeric output.
+        int ranges = Math.Min(workerCount, jobs.Length);
+        for (int range = 0; range < ranges; range++)
+        {
+            int begin = range * jobs.Length / ranges;
+            int end = (range + 1) * jobs.Length / ranges;
+            graph.Add(() => { for (int i = begin; i < end; i++) jobs[i](); });
+        }
+        return ranges;
     }
 
     private SolverIsland[] SolverIslands(ContactBody[] bodies, RigidContact[] contacts, int[] jointOrder, out bool unowned)

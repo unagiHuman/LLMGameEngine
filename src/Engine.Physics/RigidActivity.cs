@@ -96,6 +96,10 @@ public sealed partial class RigidDynamicsWorld
     }
     private void PositionActivityIteration(ContactBody[] candidate, BodySleepState[] state, uint[][]? samePoseIslands = null)
     {
+        // With no Joint rows and no contacts the entire iteration is a no-op.
+        // Keep the full contact validation, and never reuse nonempty contacts
+        // across island corrections that can change later geometry.
+        if (LargeScaleProfileEnabled && _joints.Length == 0 && ContactsFor(candidate).Length == 0) return;
         foreach (var ids in samePoseIslands ?? BuildIslands(candidate))
         {
             if (ids.All(id => state[_indices[id]].IsSleeping)) continue;

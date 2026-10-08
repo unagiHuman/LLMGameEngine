@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程5の全Sleep証明・compact Island初回まで確認済み。[進捗](plans/physics-large-world-progress.md)／[Sleep・Island契約](spec/physics-sleep-island-v1.md)。正常Stepのexact所有証明から全Sleep Tickと内部保存長を再利用し、公開Save／外部Loadは全検査を維持。Island scratchをendpointだけへ縮小、16以上は連続Job区間へまとめた。旧126／新196focused、41保存・event hashと11拒否、worker1／2／4一致。4,000全Sleep Session平均107.428→12.474ms、active128／256は約2.1／3.8秒→約100msだが、全体準備・コピーが残る。次は工程5.1の同値位置反復・Tick数値検査の限定再利用。その後の接触／CCD・制作接続、一般active中心処理、長期64Hzは未完了。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程4.1の稼働時batchまで確認済み。[進捗](plans/physics-large-world-progress.md)／[batch契約](spec/physics-mutable-batch-v1.md)。flat31/37・状態のないprimitiveへ限定し、連続生成／Body削除のWorld・ECS再構築を一度にした。各prefixの参照・世代と先頭診断・旧FIFOを維持。旧18／新24focused・大規模15確認、全Save／event／RNG／FIFO一致。999削除5,259.208→15.553ms／再生成6,181.886→41.764ms、通常Stepは改善未認証。私有cache約31MB削除。次は工程5のSleep／Islandで、状態のある一般journal・接触／CCD・Game／Console／SDK・長期64Hzは残る。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程4の容量・保存まで確認済み。[進捗](plans/physics-large-world-progress.md)／[明示大規模profile契約](spec/physics-large-scale-v37.md)。Test1024／4096 World、Test2048／8192 ECS、専用FIFO・pending・保存予算と新codecを追加し、旧形式・旧容量を維持。新176確認・71拒否、旧3保存hash＋6fixture一致、1,000個128Tick／Tick64再開、4,000個構築・Load＋64生成削除がpassed。ただし1,000個削除／再生成は各約5.7秒・約6GB割当。一般FIFOの構造再構築を先に限定改善し、その後Sleep／Islandへ進む。Game／Console／SDKと長期64Hzは未認証。私有cache780file・30,729,480bytes削除済み。以下は工程時点の履歴。

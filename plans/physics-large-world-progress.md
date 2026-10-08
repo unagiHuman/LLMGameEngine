@@ -129,3 +129,26 @@ ECSの`DestroyEntities`は入力順のfull handle・世代更新・重複拒否�
 各burst各product1回。受付は削除5.111→5.600ms・再生成27.582→28.610msで、改善の主対象は実行時の再構築である。初期生成の前工程66.029msとの差や短い通常Stepの変動を保持する。通常Step4sample平均17.917→18.612ms・約21.766MB/Tickで、定常速度の改善としない。100ms初期受付・実行目標、p95／p99、長期64Hzは未認証。
 
 前工程128Tick・4,000個・header・既存6scene時間は再実行していない。結果4JSONは `artifacts/physics-large-world/stage4-burst/`。同一診断13fileを照合し、私有cache784file・31,044,331bytesを削除済み。次は工程5のSleep／Islandへ進む。
+
+## 工程5: 全Sleep証明とcompact Islandの初回
+
+基準は工程4.1コミット `7dc1248`。[Sleep・Island契約](../spec/physics-sleep-island-v1.md)。正常Stepの完全検査後に、全Dynamic Sleep・飽和quiet・速度と角運動量0・warm0のexact owner証明を発行する。空入力の後続Tickと、完全writerで測定済みの内部保存長だけを再利用する。公開Forkの正常所有コピーは継承、外部Load／Restore／内部編集は失効、公開Saveは全検査を維持する。Joint／CCD／kinematic／Mesh／Controller等は対象外。
+
+Island scratchをDynamicと拘束endpointだけに縮小し、全World長map初期化と各Islandの全World走査を除いた。大規模profileの16以上の独立Islandは最大worker数の連続区間Jobへまとめ、旧順の実行・最小失敗Island・全完了後mergeを維持する。論理Island作業数と実Job区間数を別々に公開する。大規模・Jointなし・完全検査の接触0の場合、Activity位置反復のIsland別無変更処理も省く。
+
+旧／新最小buildは警告・error0。同一診断sourceで旧126／新126＋新API70focused、41完全保存・event hashと11拒否が一致。15／16／17 Island境界、shared Static・非連続ID、worker1／2／4、両側Fork wake、Load／Restore／編集の失効、Trigger Stay、Tick上限、scheduler寿命・busy・再入、内部長と公開Save、遅いECS失敗のdrain・RNG／FIFO保持を確認した。初回は検証fixtureの直接Tick変更とECS canonical byte cacheが食い違って停止した。公開Restoreでfixtureを修正し、製品Runtimeを変更せず両版の同一診断で再確認した。
+
+|Scene・Step|旧→新平均ms|旧→新coordinator MB/Tick|
+|---|---:|---:|
+|1,000全Sleep raw|21.639→0.000588|57.822→0.000672|
+|1,000全Sleep Session|24.851→2.898|68.331→9.194|
+|4,000全Sleep raw|86.845→0.010762|220.523→0.000672|
+|4,000全Sleep Session|107.428→12.474|271.251→45.559|
+|4,000・active128 Session|2,088.496→100.699|6,587.850→208.232|
+|4,000・active256 Session|3,806.413→98.631|12,891.634→208.792|
+
+全Sleepは各product8sample、部分activeは各2sample。canonicalな既存Sleep fixtureをLoadして正常Stepで証明を得た後の短窓で、構築・wake・完全Saveは計測外。rawには公開Forkを含む前準備を行った。新全Sleep Session最大13.096ms。新側だけの4,000 awakeから2正常Tickは72.628／79.878ms・各約143.554MBで、旧版との改善率ではない。全Sleepの結果をactive中心の一般処理、接触集中、p95／p99・長期64Hzへ広げない。
+
+部分activeは全数値検査・graph・位置反復・dense copy・ECS所有／mirrorが残る。工程5の受入はまだ途中で、次は同値位置反復とTick内の成功数値検査を限定再利用する。その後に工程6の接触・CCD・新形状／Controller、工程7の制作接続へ進む。前工程burst／128Tick／headerと旧13sceneは繰り返していない。
+
+小さい結果・fixture失敗理由・source／product hashは `artifacts/physics-large-world/stage5/` の5JSON。診断15fileを両productで照合し、task専用source／Build／CLI cache787fileを削除済み。正確な削除byte数は未記録。共有工具・package cacheは維持する。

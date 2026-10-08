@@ -140,6 +140,7 @@ public sealed partial class RigidDynamicsWorld
             || !_bodies.Select(Topology).SequenceEqual(candidate._bodies.Select(Topology))) throw new RigidBodyException("DYNAMICS_SNAPSHOT_TOPOLOGY");
         _bodies = candidate._bodies; _jointStates = candidate._jointStates; _cache = candidate._cache; _sleepStates=candidate._sleepStates; _triggerPairs=candidate._triggerPairs; _pendingKinematicTargets=candidate._pendingKinematicTargets; Tick = candidate.Tick;
         ClearRagdollSnapshotReceipt();
+        ClearIdleTickProof();
     }
     private static (RigidBodyDefinition, bool, PhysicsVector3, PhysicsQuaternion, RigidGeometry?) Topology(ContactBody b) =>
         (b.State.Definition, b.IsStatic, b.IsStatic && !b.IsKinematic ? b.State.Position : default, b.IsStatic ? b.State.Orientation : default, b.Geometry);

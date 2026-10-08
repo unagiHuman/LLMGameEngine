@@ -22,7 +22,7 @@ public sealed partial class RigidDynamicsWorld
     private ContactBody[] _bodies
     {
         get => _bodyPages.Dense;
-        set => _bodyPages = FrozenBodyPages.Accept(value, _bodyPages);
+        set { _bodyPages = FrozenBodyPages.Accept(value, _bodyPages); ClearIdleTickProof(); }
     }
     private readonly RigidPlane[] _planes;
     private readonly DynamicsSettings _settings;
@@ -156,6 +156,7 @@ public sealed partial class RigidDynamicsWorld
             if (k.BodyId <= previous) throw new RigidBodyException("DYNAMICS_INPUT_ID"); previous = k.BodyId; _ = DynamicIndex(k.BodyId);
             DynamicsMath.Bound(k.Impulse, 32 * S); DynamicsMath.Bound(k.WorldOffset, 16 * S);
         }
+        if (forces.Length == 0 && kicks.Length == 0 && TrySkipIdleTick(timing, out var idleResult)) return idleResult;
         var candidate = _bodyPages.DetachDense(); var states = (JointState[])_jointStates.Clone(); var cache = (PersistentContact[])_cache.Clone();
         PrepareKinematicStep(candidate);
         var activity=_sleepSettings is null?null:(BodySleepState[])_sleepStates.Clone();
@@ -317,6 +318,8 @@ public sealed partial class RigidDynamicsWorld
                 ShapeBoundsMilliseconds = narrowTiming.BoundsMilliseconds };
         }
         StampRagdollSnapshotReceipt();
+        LastIdleTickSkipped = false; LastSnapshotLengthReused = false;
+        StampIdleTickProof();
         return result;
     }
 

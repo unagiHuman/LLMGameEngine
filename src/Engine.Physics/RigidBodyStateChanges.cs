@@ -15,7 +15,10 @@ public sealed partial class RigidDynamicsWorld
     {
         if (_controllerExecutionPolicy != ControllerExecutionPolicy.Legacy)
             throw new RigidBodyException("DYNAMICS_FORK_EXECUTING");
-        return new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics };
+        var fork = new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics,
+            LastIdleTickSkipped = LastIdleTickSkipped, LastSnapshotLengthReused = LastSnapshotLengthReused };
+        fork.InheritIdleTickProof(this);
+        return fork;
     }
 
     /// <summary>
@@ -48,8 +51,8 @@ public sealed partial class RigidDynamicsWorld
             var replacement = body with { State = change.Replacement };
             RigidContactSolver.Validate(replacement); bodies[index] = replacement;
         }
-        if (requested.Length == 0) return new(Fork(), []);
-        var candidate = Fork(); candidate._bodies = bodies;
+        if (requested.Length == 0) return new(new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics }, []);
+        var candidate = new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics }; candidate._bodies = bodies;
         candidate._cache = _cache.Where(contact => !touched.Contains(contact.BodyA) && !touched.Contains(contact.BodyB)).ToArray();
         candidate._jointStates = _joints.Select((joint, index) => touched.Contains(joint.BodyA) || touched.Contains(joint.BodyB)
             ? new JointState(joint.Id, default, default, 0, 0) : _jointStates[index]).ToArray();
