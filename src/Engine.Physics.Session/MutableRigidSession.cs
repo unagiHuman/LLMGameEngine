@@ -273,7 +273,7 @@ public sealed partial class MutableRigidSession
             var ecs = _ecs.Fork(); var physics = _physics.Fork();
             var jointLifetimes = new Dictionary<uint, ulong>(_jointLifetimes); ulong nextJointGeneration = _nextJointGeneration;
             var structural = new List<MutableRigidTopologyEvent>();
-            ApplyPending(ecs, ref physics, structural, jointLifetimes, ref nextJointGeneration);
+            ApplyPending(ref ecs, ref physics, structural, jointLifetimes, ref nextJointGeneration);
             var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
             var mirror = MirrorPoses(ecs, physics);
             EcsStepResult? result = null;
@@ -285,32 +285,42 @@ public sealed partial class MutableRigidSession
         }
         finally { _busy = false; }
     }
-    private void ApplyPending(EcsWorld ecs, ref RigidDynamicsWorld physics, List<MutableRigidTopologyEvent> events,
+    private void ApplyPending(ref EcsWorld ecs, ref RigidDynamicsWorld physics, List<MutableRigidTopologyEvent> events,
         Dictionary<uint, ulong> jointLifetimes, ref ulong nextJointGeneration)
     {
         for (int i = 0; i < _pending.Length;)
         {
             int end = i;
-            while (end < _pending.Length && _pending[end].Kind == Kind.CreateBody) end++;
-            if (end - i > 1 && TryApplyInitialCreations(ecs, ref physics, i, end)) { i = end; continue; }
+            if (_pending[i].Kind == Kind.CreateBody)
+            {
+                while (end < _pending.Length && _pending[end].Kind == Kind.CreateBody) end++;
+                if (end - i > 1 && TryApplyBodyCreations(ref ecs, ref physics, i, end)) { i = end; continue; }
+            }
+            else if (_pending[i].Kind == Kind.Destroy)
+            {
+                while (end < _pending.Length && _pending[end].Kind == Kind.Destroy) end++;
+                if (end - i > 1 && TryApplyBodyDestructions(ref ecs, ref physics, i, end)) { i = end; continue; }
+            }
             Apply(ecs, ref physics, _pending[i++], events, jointLifetimes, ref nextJointGeneration);
         }
     }
-    private bool TryApplyInitialCreations(EcsWorld ecs, ref RigidDynamicsWorld physics, int begin, int end)
+    private bool TryApplyBodyCreations(ref EcsWorld ecs, ref RigidDynamicsWorld physics, int begin, int end)
     {
-        // A Tick-zero sphere/box creation prefix has no trigger events. Existing
-        // contact and Joint warm state is preserved by the add-only boundary.
-        // No CCD mode transition, Mesh contact validation or sleeping-island
-        // transition may be repaired by a later input in this limited proof.
-        if (physics.Tick != 0 || physics.ContinuousBodies.Length != 0 || physics.KinematicProfile
+        // Retain the initial Tick-zero proof. At later Ticks require a flat
+        // codec and no stateful contact/trigger/activity boundary. Then primitive
+        // additions only increase the canonical counts and encoded lengths.
+        var bodies = physics.Bodies;
+        if (physics.ContinuousBodies.Length != 0 || physics.KinematicProfile
             || physics.SleepConfiguration is not null || physics.Meshes.Length != 0
-            || physics.Bodies.Any(body => !InitialCreationPrimitive(body))) return false;
+            || bodies.Any(body => !InitialCreationPrimitive(body))
+            || physics.Tick != 0 && !CanBatchPrimitiveBoundary(physics, bodies)) return false;
         var additions = new BodyTopologyAddition[end - begin];
         for (int i = begin; i < end; i++)
         {
             additions[i - begin] = DecodeBody(_pending[i].Body!);
             if (additions[i - begin].Continuous || additions[i - begin].Body.IsKinematic
-                || !InitialCreationPrimitive(additions[i - begin].Body)) return false;
+                || !InitialCreationPrimitive(additions[i - begin].Body)
+                || physics.Tick != 0 && additions[i - begin].Filter is { IsTrigger: true }) return false;
         }
         try
         {
@@ -318,19 +328,55 @@ public sealed partial class MutableRigidSession
             // conflicts; CreateEntities checks UUID/reference lifetime in order.
             // Their candidates remain private until both complete checks pass.
             var changed = physics.WithBodyChanges(additions, []);
+            if (changed.TriggerEvents.Length != 0) return false;
             var mirror = new PhysicsMirror(changed.World);
             var entities = Enumerable.Range(begin, end - begin).Select(i => RootEntity(_pending[i].Ecs.Entity!.Id,
                 _pending[i].Ecs.Entity!.Name, additions[i - begin].Body.State.Definition.Id, mirror,
                 _pending[i].Ecs.Entity!.Components)).ToArray();
-            ecs.CreateEntities(entities); physics = changed.World; return true;
+            var trialEcs = ecs.Fork(); trialEcs.CreateEntities(entities);
+            ecs = trialEcs; physics = changed.World; return true;
         }
-        catch (Exception failure) when (failure is EcsException or RigidBodyException)
+        catch (Exception failure) when (failure is EcsException or RigidBodyException or ArithmeticException)
         {
             // Invalid input returns to the old per-command boundaries. This keeps
             // the first failing command and exact old diagnostic precedence.
             return false;
         }
     }
+    private bool TryApplyBodyDestructions(ref EcsWorld ecs, ref RigidDynamicsWorld physics, int begin, int end)
+    {
+        var bodies = physics.Bodies;
+        if (!CanBatchPrimitiveBoundary(physics, bodies) || ecs.AcceptedHasEntityReferencesForOwner()) return false;
+        try
+        {
+            var bodyIds = bodies.Select(body => body.State.Definition.Id).ToHashSet();
+            var bindings = ecs.AcceptedComponentsForOwner(EcsPhysicsSession.BindingComponentId).ToDictionary(entry => entry.Handle);
+            var handles = new EcsEntityHandle[end - begin]; var removed = new uint[handles.Length];
+            for (int i = begin; i < end; i++)
+            {
+                var handle = _pending[i].Ecs.Handle;
+                if (!bindings.TryGetValue(handle, out var binding)) return false;
+                uint collider = ColliderId(binding.Component);
+                if (!bodyIds.Contains(collider) || _fixedBindings.Any(fixedBinding => fixedBinding.EntityId == binding.EntityId)) return false;
+                handles[i - begin] = handle; removed[i - begin] = collider;
+            }
+            // Both trials remain private. Any duplicate, stale generation, last
+            // Body removal or later error returns to the original FIFO boundaries.
+            var changed = physics.WithBodyChanges([], removed);
+            if (changed.TriggerEvents.Length != 0) return false;
+            var trialEcs = ecs.Fork(); trialEcs.DestroyEntities(handles);
+            ecs = trialEcs; physics = changed.World; return true;
+        }
+        catch (Exception failure) when (failure is EcsException or RigidBodyException or ArithmeticException)
+        { return false; }
+    }
+    private static bool CanBatchPrimitiveBoundary(RigidDynamicsWorld physics, ContactBody[] bodies)
+        => physics.ScaleProfileEnabled && physics.ContinuousBodies.Length == 0 && !physics.KinematicProfile
+            && physics.PendingKinematicTargets.Length == 0 && physics.SleepConfiguration is null && physics.Meshes.Length == 0
+            && physics.Joints.Length == 0 && physics.JointStates.Length == 0 && physics.ContactCache.Length == 0
+            && physics.TriggerPairs.Length == 0 && !physics.ContactManifoldCcdProfile && !physics.StabilizationV19Enabled
+            && physics.CollisionConfiguration?.Filters.Any(filter => filter.IsTrigger) != true
+            && bodies.All(InitialCreationPrimitive);
     private static bool InitialCreationPrimitive(ContactBody body) => body.State.Definition.Shape is RigidShape.Sphere or RigidShape.Box
         && (body.Geometry is null || body.Geometry.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Box);
     private void Apply(EcsWorld ecs, ref RigidDynamicsWorld physics, Command command, List<MutableRigidTopologyEvent> events,

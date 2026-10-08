@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程4.1の稼働時batchまで確認済み。[進捗](plans/physics-large-world-progress.md)／[batch契約](spec/physics-mutable-batch-v1.md)。flat31/37・状態のないprimitiveへ限定し、連続生成／Body削除のWorld・ECS再構築を一度にした。各prefixの参照・世代と先頭診断・旧FIFOを維持。旧18／新24focused・大規模15確認、全Save／event／RNG／FIFO一致。999削除5,259.208→15.553ms／再生成6,181.886→41.764ms、通常Stepは改善未認証。私有cache約31MB削除。次は工程5のSleep／Islandで、状態のある一般journal・接触／CCD・Game／Console／SDK・長期64Hzは残る。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程4の容量・保存まで確認済み。[進捗](plans/physics-large-world-progress.md)／[明示大規模profile契約](spec/physics-large-scale-v37.md)。Test1024／4096 World、Test2048／8192 ECS、専用FIFO・pending・保存予算と新codecを追加し、旧形式・旧容量を維持。新176確認・71拒否、旧3保存hash＋6fixture一致、1,000個128Tick／Tick64再開、4,000個構築・Load＋64生成削除がpassed。ただし1,000個削除／再生成は各約5.7秒・約6GB割当。一般FIFOの構造再構築を先に限定改善し、その後Sleep／Islandへ進む。Game／Console／SDKと長期64Hzは未認証。私有cache780file・30,729,480bytes削除済み。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程3まで初回実装・確認済み。[進捗](plans/physics-large-world-progress.md)／[空間索引契約](spec/physics-spatial-index-v1.md)。Body Static／moving AABB tree、候補filter、Ray／Overlap／Triggerを追加。旧129／新205focused、21 semantic hash＋既存manifest一致。255同X全対32,385に対しbranch4,799・leaf0、mask0除外集合32,640→0。短窓同X Step6.720→3.999msだが床82.240→86.544msは悪化して保持。Cast／CCD、Sleep代理、1,000／4,000の容量と安定64Hzは未認証。次は工程4の明示profile／ECS／FIFO／専用保存予算。以下は工程時点の履歴。

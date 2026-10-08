@@ -111,3 +111,21 @@ Sleep時間は平均が悪化、最大は25.242→21.486ms。新側Tick4／6は1
 大規模化で露出した削除・Tick0以外の生成の逐次構造費用を、Sleep工程より先に限定改善する。中間のTrigger／warm／wake・参照寿命・最初の拒否を保存し、条件を満たさなければ従来の各境界へ戻す。一般journalが完了したとは扱わない。
 
 結果・source／product hashは `artifacts/physics-large-world/stage4/` の小さいJSON4個。両productの診断12fileを照合し、私有source／Build／CLI cache780file・30,729,480bytesを削除した。共有工具・package cacheを維持する。次はこの構造費用、工程5のSleep／Island、工程6の接触・CCD、工程7の制作接続の順。
+
+## 工程4.1: 稼働時の連続生成・削除
+
+基準は工程4コミット `080d3b6`。[batch契約](../spec/physics-mutable-batch-v1.md)。flat31／37・Sphere／Box、全filter非Trigger、実warm cache／Trigger pair／Sleep／Joint／kinematic／CCD／Mesh／安定化なしに限定して、Tick進行後の連続CreateBodyとBody削除を一括化した。別Kindの区間を跨がず、ECSとPhysicsの別候補が両方成功した場合だけ採用する。試行拒否は元の単体FIFOへ戻り、先頭診断を保持する。参照付きMutable削除や状態のある構造境界は従来経路に残る。
+
+ECSの`DestroyEntities`は入力順のfull handle・世代更新・重複拒否を維持する。非null Entity参照があると各削除後に参照整合を検査し、後の削除による修復を許さない。参照なしではallocator copyと公開前検査を一度にする。
+
+最小build両版は警告・error0。旧18／新18＋新API6focused、両版の1,000個15確認。途中の未来参照、重複削除、参照target先削除、最初のECS／Body conflict、混在FIFO・同UUID再生成、公開Fork、iterator失敗・empty・reference prefixを確認した。完全Save／event／世代／RNG／FIFO hash、保存長と拒否列が一致した。
+
+|1,000個Scene・999操作|旧→新実行ms|旧→新coordinator MB|
+|---|---:|---:|
+|削除|5,259.208→15.553|6,335.382→5.845|
+|再生成|6,181.886→41.764|6,600.828→52.078|
+|Tick0生成|150.224→145.964|52.183→52.174|
+
+各burst各product1回。受付は削除5.111→5.600ms・再生成27.582→28.610msで、改善の主対象は実行時の再構築である。初期生成の前工程66.029msとの差や短い通常Stepの変動を保持する。通常Step4sample平均17.917→18.612ms・約21.766MB/Tickで、定常速度の改善としない。100ms初期受付・実行目標、p95／p99、長期64Hzは未認証。
+
+前工程128Tick・4,000個・header・既存6scene時間は再実行していない。結果4JSONは `artifacts/physics-large-world/stage4-burst/`。同一診断13fileを照合し、私有cache784file・31,044,331bytesを削除済み。次は工程5のSleep／Islandへ進む。
