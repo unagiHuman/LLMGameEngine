@@ -32,6 +32,21 @@ public static class DevelopmentProgram
             string output = Required(args, "--output"), input = Required(args, "--input"), shaders = Required(args, "--shaders"), developmentShaders = Required(args, "--development-shaders");
             var source = new DevSourceIdentity(Required(args, "--source-revision"), Required(args, "--source-scope-sha"), DevelopmentCompiledIdentity.GoalSourceSha256, [Path.Combine(module.ContentRoot, "GravityGateGoalRule.cs")]);
             if (!GameFormat.IsHash(source.SourceScopeSha256)) throw new GameException("DEV_SOURCE_SCOPE_HASH");
+            if(args.Contains("--development-automatic-gi-contracts"))
+            {
+                var value = new DevAutomaticAssetObservation("Ready", null, 7, 3, new string('a',64), new string('b',64), 10, true);
+                string wire = JsonSerializer.Serialize(value, DevelopmentJson.Default.DevAutomaticAssetObservation);
+                if (JsonSerializer.Deserialize(wire, DevelopmentJson.Default.DevAutomaticAssetObservation) != value) throw new GameException("DEV_AUTOMATIC_GI_JSON_ROUNDTRIP");
+                var config = new DevelopmentAutomaticGiConfiguration("capture.dpv", [2,3], new() { ["floor"]="room",["gate"]="door" },ReuseCaptureDevice:false);
+                var copy = JsonSerializer.Deserialize(JsonSerializer.Serialize(config, DevelopmentAutomaticGiJson.Default.DevelopmentAutomaticGiConfiguration),
+                    DevelopmentAutomaticGiJson.Default.DevelopmentAutomaticGiConfiguration)!;
+                if (!copy.ObjectIds.SequenceEqual(config.ObjectIds) || copy.MaterialRoles["gate"] != "door" || copy.MaximumSourceAgeMilliseconds != 0 || copy.ReuseCaptureDevice)
+                    throw new GameException("DEV_AUTOMATIC_GI_CONFIG_ROUNDTRIP");
+                var replacement=new DevRequest(1,2,Guid.NewGuid().ToString("D"),1,"gpuReplaceCommit",GpuToken:Guid.NewGuid().ToString("D"),GpuRetiredConnectionId:Guid.NewGuid().ToString("D"));
+                if(JsonSerializer.Deserialize(JsonSerializer.Serialize(replacement,DevelopmentJson.Default.DevRequest),DevelopmentJson.Default.DevRequest)!=replacement)
+                    throw new GameException("DEV_GPU_REPLACEMENT_JSON_ROUNDTRIP");
+                Console.WriteLine("automatic-gi sourcegen contracts passed"); return 0;
+            }
             if(args.Contains("--development-texture-suite")){DevelopmentTextureSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
             if(args.Contains("--development-game-session-suite")){DevelopmentGameSessionSuite.Run(module,input,source,output);return 0;}
             if(args.Contains("--development-buffer-suite")){DevelopmentBufferSuite.Run(module,input,shaders,developmentShaders,source,output);return 0;}
@@ -45,6 +60,9 @@ public static class DevelopmentProgram
             DevSnapshot? snapshot = Option(args, "--snapshot") is { } path ? DevelopmentFormat.ReadSnapshot(path) : null;
             using var code = Code(module, Path.Combine(output, "code-evidence"), snapshot, mode);
             using var presentation = new DevelopmentPresentation(module, shaders, developmentShaders, Path.Combine(output, "renderer-evidence"), DevelopmentCompiledIdentity.ModuleSourceSha256,args.Contains("--gpu-display"));
+            if (Option(args, "--automatic-gi") is { } gi) presentation.EnableAutomaticGi(gi);
+            if (Option(args, "--atmosphere") is { } atmosphere) presentation.EnableAtmosphere(atmosphere);
+            if (Option(args, "--water") is { } water) presentation.EnableWater(water);
             GameScene editedScene = Option(args, "--scene") is { } scenePath ? ReadScene(scenePath) : module.CreateScene();
             var session = new DevelopmentSession(module, editedScene, snapshot?.State.Game.InputTape ?? tape, code.Identity, presentation.InitialVisual, snapshot?.State.Game.LiveInput ?? false);
             if (snapshot is not null) session.Restore(snapshot, mode == "exact" ? DevRestoreMode.Exact : DevRestoreMode.CodeChange, code.Identity);

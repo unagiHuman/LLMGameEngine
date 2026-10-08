@@ -1,0 +1,20 @@
+{
+  "contract": "learning-walk-pilot-v1",
+  "horizon": 16,
+  "trainSeeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+  "validationSeeds": [100, 101, 102, 103, 104, 105, 106, 107],
+  "testSeeds": [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007],
+  "trainingSeeds": [17, 29, 43],
+  "epochs": 120,
+  "batchSize": 128,
+  "learningRate": 0.003,
+  "width": 32,
+  "heads": 4,
+  "layers": 2,
+  "feedForward": 64,
+  "cpuThreads": 2,
+  "checkpointSelection": "minimum validation cross entropy; test never selects",
+  "tokenizer": "fixed-4-instruction-chars, remaining/step, grounded, x/(S/512), z/(S/512), ACT; integer rounding; v1",
+  "primaryMetric": "closed-loop success at tick 16, balanced paired instructions",
+  "scope": "two fixed instructions, privileged numeric observations, one fixed goal distance; pilot only"
+}

@@ -14,7 +14,7 @@ public static partial class ColorShaderAuthoring
         // cooked bytes and are unaffected by this switch. Wrapped-source hashing separates
         // the two products in the development Cook cache.
         text.AppendLine("static bool _engineSampleInvalid; bool _engineSampleFinite(float v){return (asuint(v)&0x7f800000u)!=0x7f800000u;} bool _engineSampleFinite(float2 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float3 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);} bool _engineSampleFinite(float4 v){return all((asuint(v)&0x7f800000u)!=0x7f800000u);}");
-        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
+        if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))text.AppendLine("void _engineConditionalCoordinates(float2 uv,float lod){if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod))_engineSampleInvalid=true;} void _engineConditionalFallback(float v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;} void _engineConditionalFallback(float4 v){if(!_engineSampleFinite(v))_engineSampleInvalid=true;}");
         for(int components=1;components<=4;components++)
         {
             string type=components==1?"float":"float"+components;
@@ -29,6 +29,8 @@ public static partial class ColorShaderAuthoring
         // Explicit wrapping avoids signed remainder lowering at the negative edge.
         text.AppendLine("int _engineSampleIndex(int i,int size,bool repeat){return repeat?(i<0?i+size:(i>=size?i-size:i)):clamp(i,0,size-1);}");
         if(RenderMotionSampling.RequiresMotion(program))text.Append(MotionSource(5+program.Resources.Length));
+        if(RenderPreviousViewShader.RequiresPreviousView(program))text.Append(PreviousViewSource());
+        if(RenderCubeSampling.RequiresCube(program))text.AppendLine($"[[vk::binding({RenderCubeSampling.SamplerBinding(program)},0)]] SamplerState _engineColorCubeSampler;");
         
         int slot=0;
         foreach(var resource in program.Resources)
@@ -36,9 +38,14 @@ public static partial class ColorShaderAuthoring
             string n=slot.ToString(System.Globalization.CultureInfo.InvariantCulture),v="sampleResource"+n;
             bool buffer=resource.Kind is "colorBuffer" or "storageBuffer";
             bool packed=packedBuffers&&resource.Kind=="storageBuffer";
-            string type=RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind=="depth2D"||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
+            string type=resource.Kind=="textureCube"?"TextureCube<float4>":RenderSurfaceSampling.IsBufferResource(resource.Kind)?"StructuredBuffer<float4>":buffer?(scalarBuffers||packed?"StructuredBuffer<float>":"StructuredBuffer<float4>"):resource.Kind==RenderMotionSampling.Kind?"Texture2D<uint>":resource.Kind=="depth2D"||RenderShadowSampling.IsShadow(resource.Kind)?"Texture2D<float>":"Texture2D<float4>";
             text.AppendLine($"[[vk::binding({5+slot},0)]] {type} {v};");
             int m=uniformFloats+slot*16;
+            if(resource.Kind=="textureCube")
+            {
+                text.AppendLine($"float4 _engineSample_{resource.Name}(float3 direction,float lod){{float lengthSquared=dot(direction,direction);if(!_engineSampleFinite(direction)||!_engineSampleFinite(lengthSquared)||lengthSquared<1e-12||!_engineSampleFinite(lod)||lod<0||lod>uniformValues[{m+2}]-1){{_engineSampleInvalid=true;return float4(0);}}float4 value={v}.SampleLevel(_engineColorCubeSampler,direction,lod);if(!_engineSampleFinite(value)){{_engineSampleInvalid=true;return float4(0);}}return value;}}");
+                slot++;continue;
+            }
             // The buffer descriptor starts at byte zero; each producer pixel is four
             // consecutive float32 values. A 16-byte element replaces four scalar loads
             // without changing channel order, interpolation, addressing or finite guards.
@@ -47,6 +54,8 @@ public static partial class ColorShaderAuthoring
                 :$"{v}.Load(int3({x},{y},{level}))";
             if(RenderShadowSampling.IsShadow(resource.Kind)){slot++;continue;}
             if(packed)text.AppendLine($"float4 _enginePackedRead{n}(int pixel){{int channels=int(uniformValues[{m+5}]);if(channels==0)channels=4;if(channels!=1&&channels!=2&&channels!=4){{_engineSampleInvalid=true;return float4(0);}}int index=pixel*channels;float4 value=float4({v}[index],0,0,0);if(channels>1)value.y={v}[index+1];if(channels>2)value.z={v}[index+2];if(channels>3)value.w={v}[index+3];return value;}}");
+            if(program.NodeData.ToArray().Any(node=>node.Operation==ShaderOperation.SampleBufferTexel&&node.Name==resource.Name))
+                text.AppendLine($"float4 _engineLoadBufferTexel_{resource.Name}(float2 texel){{int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]);if(!_engineSampleFinite(texel)||any(texel<0)||any(texel!=floor(texel))||texel.x>=float(width)||texel.y>=float(height)){{_engineSampleInvalid=true;return float4(0);}}int x=int(texel.x),y=int(texel.y);float4 value={Read("x","y","0")};if(!_engineSampleFinite(value)){{_engineSampleInvalid=true;return float4(0);}}return value;}}");
             if(resource.Kind==RenderMotionSampling.Kind)
             {
                 text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return float4(0);}}if(any(uv<0)||any(uv>1))return float4(0);int2 extent=int2(_engineMotionValues[40],_engineMotionValues[41]);int2 xy=min(int2(uv*float2(extent)),extent-1);float2 center=(float2(xy)+.5)/float2(extent);return _engineMotionReproject({v}.Load(int3(xy,0)),center,depthValues.Load(int3(xy,0)));}}");

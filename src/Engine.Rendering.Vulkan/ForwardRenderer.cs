@@ -57,7 +57,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private readonly List<ForwardSubmission> _submissions=[];
     private readonly SpirvAsset _vertex,_shadow,_uiVertex,_uiFragment;
     private SpirvAsset _fragment;
-    private readonly int _ownerThread=Environment.CurrentManagedThreadId;
+    private int _ownerThread=Environment.CurrentManagedThreadId;
     private long _created,_destroyed,_allocation,_peakAllocation,_submitted,_completed;
     private bool _disposed,_poisoned;private string? _poisonReason;private float _timestampPeriod;private uint _timestampBits;
     private uint _subPixelPrecisionBits;
@@ -66,7 +66,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class NativeBuffer{public VkBuffer Handle;public DeviceMemory Memory;public ulong Bytes,Allocation;public uint MemoryTypeIndex;}
     private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height,MipLevels=1,Layers=1;public Format Format;public ImageAspectFlags Aspect;}
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;}
-    private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";}
+    private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];}
     private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
@@ -122,7 +122,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
             _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:Format.R32G32B32A32Sfloat,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit,ImageAspectFlags.ColorBit);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
-            if(UsesSurfaceImage)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
+            if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
             _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
@@ -194,12 +194,12 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     }
     private void Begin(){Check(_vk.ResetCommandBuffer(_command,0),"ResetCommandBuffer");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};Check(_vk.BeginCommandBuffer(_command,in begin),"BeginCommandBuffer");}
     private void Submit()
-    {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
+    {Check(_vk.EndCommandBuffer(_command),"EndCommandBuffer");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"ResetFence");CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command};long latencySubmit=LatencySubmitStart();Result result=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);if(result!=Result.Success){Poison("QueueSubmit: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_submitted++;Wait();}
     private void Wait()
-    {if(_submitted==0||_submitted==_completed)return;long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));}
+    {if(_submitted==0||_submitted==_completed)return;long profileStart=_gpuProfileActive?Stopwatch.GetTimestamp():0;Fence fence=_fence;long latencyFence=LatencyFenceStart();Result result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;if(_gpuProfileActive)_gpuProfileFenceWaits.Add(new(_gpuProfileSubmission,GpuProfileOutput.Milliseconds(profileStart,Stopwatch.GetTimestamp())));}
     public void Dispose()
     {
-        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();_disposed=true;
+        if(_disposed)return;if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");DisposeGpuProfileOutput();ReleaseCpuPreparationData();_disposed=true;
         if(_device.Handle!=0)
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");

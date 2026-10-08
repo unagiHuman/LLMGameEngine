@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -12,6 +13,9 @@ public sealed unsafe partial class ForwardRenderer
     private RenderMotionObservation? _motionObservation;
     private long _motionFrames,_motionGeneration;
     private string _motionResetReason="created";
+    private byte[]? _completedAppearance;
+    private readonly record struct CompletedTemporalBinding(string RunId,string BuildHash,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
+    private CompletedTemporalBinding? _completedTemporalBinding;
     private void CreateMotionState()
     {
         if(!_usesMotion)return;
@@ -19,15 +23,80 @@ public sealed unsafe partial class ForwardRenderer
         _pipelineBuffers.Add(RenderMotionSampling.TableResourceId,buffer);_colorUniformIds.Add(RenderMotionSampling.TableResourceId);
         var empty=new float[RenderMotionTable.HeaderFloatCount];empty[40]=_renderWidth;empty[41]=_renderHeight;Write(buffer,MemoryMarshal.AsBytes(empty.AsSpan()));
     }
-    private string? TemporalDiscontinuity(ForwardFrameInput input)
+    // Hash already accepted small value/asset identities, never Texture/Cube pixels, meshes or pose arrays.
+    // Raster camera and rigid World changes remain eligible for point reprojection. Lighting changes are
+    // conservative: invalidate the complete derived temporal cache, including arbitrary authored Uniforms.
+    // Only explicitly declared scalar History clocks are excluded. They still participate in dispatch
+    // dependency/reuse validation, and their consumers own elapsed-time and correspondence checks.
+    private byte[]? PrepareMotionAppearance(ForwardFrameInput input)
+    {
+        if(!_usesMotion&&_colorHistories.Count==0)return null;
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Integer(int value)
+        {Span<int> data=stackalloc int[1];data[0]=value;hash.AppendData(MemoryMarshal.AsBytes(data));}
+        void Text(string value)
+        {Integer(value.Length);hash.AppendData(MemoryMarshal.AsBytes(value.AsSpan()));}
+        void Floats(ReadOnlySpan<float> values)
+        {Integer(values.Length);hash.AppendData(MemoryMarshal.AsBytes(values));}
+        void Lighting(RenderGBufferLightingProducer producer)
+        {var target=GBufferLighting(producer);Text(target.Handle.Id);Text(target.Binding.ContentSha256);}
+        Text("render-temporal-appearance-v1");
+        var camera=input.Scene.Camera;
+        Floats([camera.DirectionToLight.X,camera.DirectionToLight.Y,camera.DirectionToLight.Z,
+            camera.LightColor.X,camera.LightColor.Y,camera.LightColor.Z,camera.LightIntensity,camera.Ambient,camera.Exposure]);
+        Span<System.Numerics.Matrix4x4> projection=stackalloc System.Numerics.Matrix4x4[1];projection[0]=camera.LightViewProjection;
+        hash.AppendData(MemoryMarshal.AsBytes(projection));Integer(input.ShadowEnabled?1:0);
+        Integer(input.Scene.Materials.Length);
+        foreach(var material in input.Scene.Materials)
+        {
+            Text(material.Id);Floats([material.BaseColorLinear.X,material.BaseColorLinear.Y,material.BaseColorLinear.Z,
+                material.BaseColorLinear.W,material.Metallic,material.Roughness]);
+            var accepted=_materials[material.Id];Text(accepted.Hash);Text(accepted.ValueHash);
+        }
+        Integer(input.Scene.Instances.Length);
+        Span<int> assignment=stackalloc int[3];
+        foreach(var instance in input.Scene.Instances)
+        {
+            assignment[0]=unchecked((int)instance.ObjectId);assignment[1]=instance.MaterialIndex;assignment[2]=instance.CastShadow?1:0;
+            hash.AppendData(MemoryMarshal.AsBytes(assignment));
+        }
+        Integer(_deferredLighting is null?0:1);if(_deferredLighting is {} main)Lighting(main);
+        Integer(_deferredOutputs.Count);foreach(var output in _deferredOutputs)Lighting(output.Value);
+        if(_deferredLayers.Count>0){Text("deferred-layers");Integer(_deferredLayers.Count);foreach(var layer in _deferredLayers)Lighting(layer.Value.Lighting);}
+        Integer(_colorUniformValues.Count);
+        foreach(var pass in _colorUniformValues)
+        {
+            var clocks=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key)?.HistoryClockUniforms;
+            Text(pass.Key);Integer(pass.Value.Count-(clocks?.Length??0));
+            foreach(var uniform in pass.Value)
+                if(clocks?.Contains(uniform.Key,StringComparer.Ordinal)!=true){Text(uniform.Key);Floats(uniform.Value);}
+        }
+        Integer(_directionalShadowValues.Count);
+        foreach(var shadow in _directionalShadowValues){Text(shadow.Key);Text(shadow.Value.ContentSha256);}
+        return hash.GetHashAndReset();
+    }
+    private string? TemporalDiscontinuity(ForwardFrameInput input,byte[]? appearance)
     {
         if(input.TemporalResetReason is {} reason)return reason;
-        if(_motionPrevious is not {} previous)return null;
-        var a=input.Binding;var b=previous.Binding;
-        if(a.RunId!=b.RunId)return "run-change";
-        if(a.BuildHash!=b.BuildHash||a.AssetHash!=b.AssetHash||a.RenderEpoch!=b.RenderEpoch)return "render-identity-change";
-        if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return "simulation-discontinuity";
-        if(input.Scene.Camera.Orthographic!=previous.Camera.Orthographic)return "projection-mode-change";
+        if(_completedTemporalBinding is {} previous)
+        {
+            var a=input.Binding;var b=previous;
+            if(a.RunId!=b.RunId)return "run-change";
+            if(a.BuildHash!=b.BuildHash||a.AssetHash!=b.AssetHash||a.RenderEpoch!=b.RenderEpoch)return "render-identity-change";
+            if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return "simulation-discontinuity";
+        }
+        if(_motionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic)return "projection-mode-change";
+        if(_motionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline?.UsesGeometryWorldGrid==true)
+        {
+            foreach(var geometry in _pipelinePaths.ColorPipeline.GeometryInputs.Where(g=>g.WorldGrid is not null))
+            {
+                uint id=geometry.WorldGrid!.ObjectId;
+                var instance=input.Scene.Instances.Single(i=>i.ObjectId==id);var previousObject=oldFrame.Objects.SingleOrDefault(o=>o.ObjectId==id);
+                if(previousObject is null||previousObject.SourceEntityId!=instance.SourceEntityId||previousObject.MotionIdentity!=instance.MotionIdentity)
+                    return "geometry-correspondence-change";
+            }
+        }
+        if(appearance is not null&&_completedAppearance is not null&&!appearance.AsSpan().SequenceEqual(_completedAppearance))return "appearance-change";
         return null;
     }
     private RenderMotionFrame? PrepareMotionFrame(ForwardFrameInput input)
@@ -39,6 +108,9 @@ public sealed unsafe partial class ForwardRenderer
             ?deferred is null?_materialProgramLibrary!.Programs[binding.ProgramId].Manifest.Products.Single(p=>p.Name=="vertex").BinarySha256
                 :deferred.GeometryPrograms[binding.ProgramId].Asset("vertex").Sha256:defaultVertex,StringComparer.Ordinal);
         var hashes=input.Scene.Meshes.ToDictionary(m=>m.Id,m=>_meshes.TryGetValue(m.Id,out var native)&&native.Hash.Length>0?native.Hash:"",StringComparer.Ordinal);
+        // A CPU Mesh hash does not prove GPU-deformed surface correspondence. Never
+        // match these objects until a previous deformation stream is a public input.
+        foreach(var id in _geometryStreams.Keys)if(hashes.ContainsKey(id))hashes[id]="gpu-deformed-frame-"+(_submitted+1);
         return RenderMotionFrame.CaptureValidated(input,defaultVertex,hashes,vertices);
     }
     private void ValidateMotionInput(ForwardFrameInput input)
@@ -59,8 +131,12 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");
         if(_colorHistories.Count>0)ResetColorHistory(reason);else if(_usesMotion){Wait();ResetMotionState(reason);}else throw new RenderContractException("TEMPORAL_NOT_CONFIGURED");
     }
-    private void CommitMotionFrame(RenderMotionFrame? frame,RenderMotionTable? table)
+    private void CommitMotionFrame(RenderMotionFrame? frame,RenderMotionTable? table,ForwardBinding binding)
     {
+        // Retain only small identity fields, not CanonicalState. Publish after the successful frame
+        // Fence for both world-field History and rigid Motion; failed work never becomes a baseline.
+        if(_usesMotion||_colorHistories.Count>0)
+            _completedTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
         if(frame is null||table is null)return;
         var current=new float[16];RenderMotionTable.WriteMatrix(current,0,frame.Camera.ViewProjection);
         float[]? previous=null;if(_motionPrevious is {} old){previous=new float[16];RenderMotionTable.WriteMatrix(previous,0,old.Camera.ViewProjection);}

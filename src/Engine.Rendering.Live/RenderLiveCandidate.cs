@@ -9,16 +9,19 @@ public sealed class RenderLiveCandidate : IDisposable
 {
     private AssemblyLoadContext? context;
     private Assembly? assembly;
-    private IRenderLiveModule? instance;
+    private object? instance;
     private byte[]? image, symbols;
 
-    public IRenderLiveModule Instance => instance ?? throw new ObjectDisposedException(nameof(RenderLiveCandidate));
+    public IRenderLiveModule Instance => RequireModule<IRenderLiveModule>();
+    /// <summary>Get the explicitly selected shared authoring contract; no automatic interface substitution.</summary>
+    public T RequireModule<T>() where T : class => instance is null ? throw new ObjectDisposedException(nameof(RenderLiveCandidate))
+        : instance as T ?? throw new InvalidOperationException("LIVE_MODULE_CONTRACT: Candidate does not implement " + typeof(T).FullName);
     public bool IsDisposed => assembly is null;
     public WeakReference LoadContextWeakReference { get; }
     public string SourceSha256 { get; }
     public string ModuleVersionId { get; }
 
-    internal RenderLiveCandidate(AssemblyLoadContext context, Assembly assembly, IRenderLiveModule instance,
+    internal RenderLiveCandidate(AssemblyLoadContext context, Assembly assembly, object instance,
         byte[] image, byte[] symbols, string sourceSha256)
     {
         this.context = context; this.assembly = assembly; this.instance = instance;

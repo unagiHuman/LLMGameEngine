@@ -8,23 +8,33 @@ namespace Engine.Rendering;
 public enum RenderGBufferChannel
 {
     Zero, BaseColorR, BaseColorG, BaseColorB, Metallic, NormalX, NormalY, NormalZ,
-    Roughness, EmissionR, EmissionG, EmissionB, Coverage
+    Roughness, EmissionR, EmissionG, EmissionB, Coverage, SurfaceUvX, SurfaceUvY
 }
 
-/// <summary>One owned RGBA32F attachment. RGB color and scalar data retain their individual meanings.</summary>
+/// <summary>Explicit Surface attachment storage; shader inputs and outputs remain float32.</summary>
+public enum RenderGBufferAttachmentFormat { Rgba32Float, Rgba16Float, Rg32Float }
+
+/// <summary>One owned floating-point RGBA attachment. Half storage is an explicit precision choice.</summary>
 public sealed class RenderGBufferAttachment
 {
     private readonly RenderGBufferChannel[] channels;
     public string Id { get; }
-    public string Format => "RGBA32_SFLOAT";
+    public RenderGBufferAttachmentFormat StorageFormat { get; }
+    public string Format => StorageFormat switch { RenderGBufferAttachmentFormat.Rgba16Float => "RGBA16_SFLOAT", RenderGBufferAttachmentFormat.Rg32Float => "RG32_SFLOAT", _ => "RGBA32_SFLOAT" };
+    public int BytesPerPixel => StorageFormat == RenderGBufferAttachmentFormat.Rgba32Float ? 16 : 8;
     public Vector4 Clear => Vector4.Zero;
     public RenderGBufferChannel[] Channels => channels.ToArray();
     public RenderGBufferAttachment(string id, params RenderGBufferChannel[] channels)
+        : this(id, RenderGBufferAttachmentFormat.Rgba32Float, channels) { }
+    public RenderGBufferAttachment(string id, RenderGBufferAttachmentFormat format, params RenderGBufferChannel[] channels)
     {
         RenderGBufferLayout.ValidateId(id);
+        if (!Enum.IsDefined(format)) throw new RenderContractException("GBUFFER_FORMAT");
         if (channels is not { Length: 4 } || channels.Any(c => !Enum.IsDefined(c)))
             throw new RenderContractException("GBUFFER_CHANNEL_TYPE");
-        Id = id; this.channels = channels.ToArray();
+        if (format == RenderGBufferAttachmentFormat.Rg32Float && (channels[2] != RenderGBufferChannel.Zero || channels[3] != RenderGBufferChannel.Zero))
+            throw new RenderContractException("GBUFFER_RG_PADDING");
+        Id = id; StorageFormat = format; this.channels = channels.ToArray();
     }
     public RenderGBufferChannel Channel(int component)
         => component is >= 0 and < 4 ? channels[component] : throw new RenderContractException("GBUFFER_CHANNEL_COMPONENT");
@@ -36,7 +46,8 @@ public sealed class RenderGBufferLayout
     public const int MaximumAttachments = 8;
     private readonly RenderGBufferAttachment[] attachments;
     public string Id { get; }
-    public int Version => 1;
+    public int Version => UsesSurfaceUv || attachments.Any(a => a.StorageFormat == RenderGBufferAttachmentFormat.Rg32Float) ? 3 : attachments.Any(a => a.StorageFormat == RenderGBufferAttachmentFormat.Rgba16Float) ? 2 : 1;
+    public bool UsesSurfaceUv => attachments.Any(a => a.Channels.Contains(RenderGBufferChannel.SurfaceUvX));
     public RenderGBufferAttachment[] Attachments => attachments.ToArray();
     public int ColorAttachmentCount => attachments.Length;
     public int ObjectIdLocation => attachments.Length;
@@ -55,9 +66,11 @@ public sealed class RenderGBufferLayout
             throw new RenderContractException("GBUFFER_ATTACHMENT_ID_DUPLICATE");
         var fields = this.attachments.SelectMany(a => a.Channels).Where(c => c != RenderGBufferChannel.Zero).ToArray();
         if (fields.Distinct().Count() != fields.Length) throw new RenderContractException("GBUFFER_FIELD_DUPLICATE");
-        if (Enum.GetValues<RenderGBufferChannel>().Where(c => c != RenderGBufferChannel.Zero).Any(c => !fields.Contains(c)))
+        if (Enum.GetValues<RenderGBufferChannel>().Where(c => c is not (RenderGBufferChannel.Zero or RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY)).Any(c => !fields.Contains(c)))
             throw new RenderContractException("GBUFFER_FIELD_MISSING");
-        Id = id; ContentSha256 = ShaderTypes.Hash("gbuffer-layout-v1\n" + ToJson());
+        if (fields.Contains(RenderGBufferChannel.SurfaceUvX) != fields.Contains(RenderGBufferChannel.SurfaceUvY))
+            throw new RenderContractException("GBUFFER_SURFACE_UV_PAIR");
+        Id = id; ContentSha256 = ShaderTypes.Hash("gbuffer-layout-v" + Version + "\n" + ToJson());
     }
     internal static void ValidateId(string id)
     {
@@ -68,6 +81,14 @@ public sealed class RenderGBufferLayout
         new("base-metal", RenderGBufferChannel.BaseColorR, RenderGBufferChannel.BaseColorG, RenderGBufferChannel.BaseColorB, RenderGBufferChannel.Metallic),
         new("normal-rough", RenderGBufferChannel.NormalX, RenderGBufferChannel.NormalY, RenderGBufferChannel.NormalZ, RenderGBufferChannel.Roughness),
         new("emission-coverage", RenderGBufferChannel.EmissionR, RenderGBufferChannel.EmissionG, RenderGBufferChannel.EmissionB, RenderGBufferChannel.Coverage)]);
+    /// <summary>Three RGBA16F planes. Values must remain finite and representable in [-65504,65504]; ObjectId/depth retain their native precision.</summary>
+    public static RenderGBufferLayout StandardHalf => new("surface-standard-half", [
+        new("base-metal", RenderGBufferAttachmentFormat.Rgba16Float, RenderGBufferChannel.BaseColorR, RenderGBufferChannel.BaseColorG, RenderGBufferChannel.BaseColorB, RenderGBufferChannel.Metallic),
+        new("normal-rough", RenderGBufferAttachmentFormat.Rgba16Float, RenderGBufferChannel.NormalX, RenderGBufferChannel.NormalY, RenderGBufferChannel.NormalZ, RenderGBufferChannel.Roughness),
+        new("emission-coverage", RenderGBufferAttachmentFormat.Rgba16Float, RenderGBufferChannel.EmissionR, RenderGBufferChannel.EmissionG, RenderGBufferChannel.EmissionB, RenderGBufferChannel.Coverage)]);
+    /// <summary>Standard Half Surface plus two full-precision perspective-correct raster UV channels (eight bytes per pixel).</summary>
+    public static RenderGBufferLayout StandardHalfWithSurfaceUv => new("surface-standard-half-uv", [.. StandardHalf.Attachments,
+        new("surface-uv", RenderGBufferAttachmentFormat.Rg32Float, RenderGBufferChannel.SurfaceUvX, RenderGBufferChannel.SurfaceUvY, RenderGBufferChannel.Zero, RenderGBufferChannel.Zero)]);
     public (int Attachment, int Component) Find(RenderGBufferChannel field)
     {
         if (!Enum.IsDefined(field) || field == RenderGBufferChannel.Zero) throw new RenderContractException("GBUFFER_FIELD");
@@ -83,12 +104,13 @@ public sealed class RenderGBufferLayout
         RenderGBufferChannel.Metallic => "metallic-zero-to-one",
         RenderGBufferChannel.Roughness => "authored-roughness-zero-to-one-before-lighting-floor",
         RenderGBufferChannel.Coverage => "opaque-coverage-one-background-zero",
+        RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY => "perspective-correct-raster-surface-uv",
         _ => throw new RenderContractException("GBUFFER_CHANNEL_TYPE")
     };
     public long LogicalBytes(int width, int height, int depthBytes = 4)
     {
         if (width < 1 || height < 1 || depthBytes is not (2 or 4)) throw new RenderContractException("GBUFFER_EXTENT");
-        try { return checked((long)width * height * (attachments.Length * 16 + 4 + depthBytes)); }
+        try { return checked((long)width * height * (attachments.Sum(a => a.BytesPerPixel) + 4 + depthBytes)); }
         catch (OverflowException) { throw new RenderContractException("GBUFFER_MEMORY_BUDGET"); }
     }
     public string ToJson()
@@ -98,7 +120,7 @@ public sealed class RenderGBufferLayout
     }
     public void WriteTo(Utf8JsonWriter writer)
     {
-        ArgumentNullException.ThrowIfNull(writer); writer.WriteStartObject(); writer.WriteNumber("schemaVersion", 1); writer.WriteString("id", Id);
+        ArgumentNullException.ThrowIfNull(writer); writer.WriteStartObject(); writer.WriteNumber("schemaVersion", Version); writer.WriteString("id", Id);
         writer.WriteStartArray("attachments");
         foreach (var a in attachments)
         {
@@ -116,21 +138,30 @@ public sealed class RenderGBufferLayout
         {
             using var doc = JsonDocument.Parse(json, new() { MaxDepth = 5 }); var root = doc.RootElement;
             Fields(root, "schemaVersion", "id", "attachments", "objectIdLocation", "objectIdFormat", "objectIdClear", "depthMeaning", "depthClear");
-            if (root.GetProperty("schemaVersion").GetInt32() != 1) throw new RenderContractException("GBUFFER_JSON_VERSION");
+            int version = root.GetProperty("schemaVersion").GetInt32();
+            if (version is not (1 or 2 or 3)) throw new RenderContractException("GBUFFER_JSON_VERSION");
             var values = root.GetProperty("attachments"); if (values.ValueKind != JsonValueKind.Array || values.GetArrayLength() is < 1 or > MaximumAttachments) throw new RenderContractException("GBUFFER_ATTACHMENTS");
             var list = new List<RenderGBufferAttachment>();
             foreach (var item in values.EnumerateArray())
             {
                 Fields(item, "id", "format", "channels", "clear");
-                if (item.GetProperty("format").GetString() != "RGBA32_SFLOAT") throw new RenderContractException("GBUFFER_FORMAT");
+                var format = item.GetProperty("format").GetString() switch
+                {
+                    "RGBA32_SFLOAT" => RenderGBufferAttachmentFormat.Rgba32Float,
+                    "RGBA16_SFLOAT" when version >= 2 => RenderGBufferAttachmentFormat.Rgba16Float,
+                    "RG32_SFLOAT" when version == 3 => RenderGBufferAttachmentFormat.Rg32Float,
+                    _ => throw new RenderContractException("GBUFFER_FORMAT")
+                };
                 var channels = item.GetProperty("channels"); var clear = item.GetProperty("clear");
                 if (channels.ValueKind != JsonValueKind.Array || channels.GetArrayLength() != 4 || clear.ValueKind != JsonValueKind.Array || clear.GetArrayLength() != 4 || clear.EnumerateArray().Any(v => v.GetSingle() != 0)) throw new RenderContractException("GBUFFER_JSON_SCHEMA");
                 var parsed = new List<RenderGBufferChannel>();
                 foreach (var c in channels.EnumerateArray())
                 { string name = c.GetString() ?? ""; if (!Enum.TryParse<RenderGBufferChannel>(name, false, out var field) || !Enum.IsDefined(field) || name != field.ToString()) throw new RenderContractException("GBUFFER_CHANNEL_TYPE"); parsed.Add(field); }
-                list.Add(new(item.GetProperty("id").GetString() ?? "", parsed.ToArray()));
+                if (version < 3 && parsed.Any(c => c is RenderGBufferChannel.SurfaceUvX or RenderGBufferChannel.SurfaceUvY)) throw new RenderContractException("GBUFFER_JSON_VERSION");
+                list.Add(new(item.GetProperty("id").GetString() ?? "", format, parsed.ToArray()));
             }
             var result = new RenderGBufferLayout(root.GetProperty("id").GetString() ?? "", list);
+            if (result.Version != version) throw new RenderContractException("GBUFFER_JSON_VERSION");
             if (root.GetProperty("objectIdLocation").GetInt32() != result.ObjectIdLocation || root.GetProperty("objectIdFormat").GetString() != result.ObjectIdFormat || root.GetProperty("objectIdClear").GetUInt32() != 0 || root.GetProperty("depthMeaning").GetString() != result.DepthMeaning || root.GetProperty("depthClear").GetSingle() != 1) throw new RenderContractException("GBUFFER_JSON_SCHEMA");
             return result;
         }

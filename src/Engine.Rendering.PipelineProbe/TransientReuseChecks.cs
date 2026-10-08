@@ -11,7 +11,7 @@ internal static partial class Program
 {
     // A custom game recipe, with no engine effect branches. Nonoverlapping copies share a slot;
     // a late read extends an earlier lifetime and must prevent that reuse.
-    private static RenderColor TransientCompose(RenderAuthoringComposer c,bool transient,bool invalid=false,bool lateRead=false)
+    private static RenderColor TransientCompose(RenderAuthoringComposer c,bool transient,bool invalid=false,bool lateRead=false,bool invalidTail=false)
     {
         var scene=c.Forward("geometry","main-scene","main-view");
         c.Resources.StorageBudget(256L*1024*1024);
@@ -22,13 +22,13 @@ internal static partial class Program
         {
             var temporary=c.Resources.StorageBuffer("temporary-"+i,RenderBufferExtent.Render,
                 lifetime:transient?RenderResourceLifetime.FrameTransient:RenderResourceLifetime.Retained);
-            if(i==0&&invalid)c.Compute("temporary-invalid",temporary,ImageDataDefinition(invalid:true));
+            if(i==0&&invalid||i==2&&invalidTail)c.Compute("temporary-invalid-"+i,temporary,ImageDataDefinition(invalid:true));
             else c.Resources.Copy("temporary-copy-"+i,source,temporary);
             if(i==1)continue; // Deliberately finite diagnostic-only intermediate; it still participates in validation.
             var kept=c.Resources.StorageBuffer("kept-"+i,RenderBufferExtent.Render);
             // For the failing candidate a later finite producer overwrites the entire slot, including NaN.
             // Do not propagate that NaN to retained outputs: only the inline transient scan can reject it.
-            if(i==0&&invalid)c.Resources.Copy("kept-copy-"+i,source,kept);
+            if(i==0&&invalid||i==2&&invalidTail)c.Resources.Copy("kept-copy-"+i,source,kept);
             else c.Resources.Copy("kept-copy-"+i,temporary,kept);
             first??=temporary;last=kept;
         }
@@ -113,6 +113,9 @@ internal static partial class Program
                         if(bad.Application?.CandidateTeardown is {} rejected)report.Teardowns.Add(rejected);
                         Check("transient-overwritten-nan-rejected",!bad.Applied&&session.Revision==revision&&bad.Diagnostics.Any(d=>d.Code.Contains("NONFINITE",StringComparison.Ordinal)),"Transient NaN is rejected even though later finite producers overwrite its slot and every retained output is finite.");
                         Check("transient-old-warm-history-kept",history.SequenceEqual(session.InspectColorHistory())&&MemoryMarshal.AsBytes(before.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(session.ReadColorHistory("checkpoint").AsSpan())),"Candidate failure retains the original Renderer, revision, History metadata and all warm pixels.");
+                        var badTail=job.TryApply(session,revision,scene,"main-scene",settings,effects,c=>TransientCompose(c,true,invalidTail:true),RenderTargetProfile.WindowsLight);
+                        if(badTail.Application?.CandidateTeardown is {} tailRejected)report.Teardowns.Add(tailRejected);
+                        Check("transient-final-occupant-nan-rejected",!badTail.Applied&&session.Revision==revision&&badTail.Diagnostics.Any(d=>d.Code.Contains("NONFINITE",StringComparison.Ordinal))&&history.SequenceEqual(session.InspectColorHistory()),"Final slot is not scanned inline but complete candidate validation still rejects it before exchange.");
                         var late=job.TryApply(session,revision,scene,"main-scene",settings,effects,c=>TransientCompose(c,true,lateRead:true),RenderTargetProfile.WindowsLight);
                         if(late.Application?.PreviousTeardown is {} previous)report.Teardowns.Add(previous);
                         Check("transient-late-read-prevents-reuse",late.Applied&&session.InspectTransientBufferReuse() is{LogicalBuffers:3,PhysicalBuffers:2},"A declared late consumer prevents aliasing across the extended lifetime.");

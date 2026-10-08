@@ -18,6 +18,162 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="shadow-interpolation")return ShadowInterpolationRun(args[1..]);
+        if(args.Length==1&&args[0]=="visible-sun-api")return CoastalFocusedRun(()=>{VisibleSunCpuChecks();AuthoringCatalogCpuChecks();});
+        if(args.Length>0&&args[0]=="visible-sun-gpu")return VisibleSunGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-material-shadow")return DeferredMaterialShadowRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-time-quality-api")return CoastalFocusedRun(()=>{Checks.AddRange(WaterFilmApiChecks.Run());Checks.AddRange(TemporalAppearanceApiChecks.Run());});
+        if(args.Length>0&&args[0]=="water-time-quality-gpu")return WaterTimeQualityGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-caustics-api")return CoastalFocusedRun(()=>Checks.AddRange(WaterCausticsChecks.Run()));
+        if(args.Length>0&&args[0]=="water-caustics-gpu")return WaterCausticsGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-scene-optics-api")return CoastalFocusedRun(WaterSceneOpticsCpuChecks);
+        if(args.Length>0&&args[0]=="water-scene-optics-gpu")return WaterSceneOpticsGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="cloud-compact-api")return CoastalFocusedRun(CloudCompactCpuChecks);
+        if(args.Length>0&&args[0]=="cloud-compact-gpu")return CloudCompactGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="coast-flow-api")return CoastalFocusedRun(WaterCoastFlowCpuChecks);
+        if(args.Length==1&&args[0]=="coastal-runup-api")return CoastalRunupApiRun();
+        if(args.Length>0&&args[0]=="coastal-runup-gpu")return CoastalRunupGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="water-foam-detail-gpu")return FoamDetailGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="world-terrain-height-api")return WorldTerrainHeightApiRun();
+        if(args.Length==1&&args[0]=="water-optical-diagnostic-api")return WaterOpticalDiagnosticRun();
+        if(args.Length==1&&args[0]=="ocean-spectrum-api")return OceanSpectrumRun();
+        if(args.Length==1&&args[0]=="water-foam-detail-api")return WaterFoamDetailApiRun();
+        if(args.Length==1&&args[0]=="texture-footprint-api")return TextureFootprintRun();
+        if(args.Length>0&&args[0]=="material-fields")return MaterialFieldRun(args[1..]);
+        if(args.Length>0&&args[0]=="water-appearance")return WaterAppearanceRun(args[1..]);
+        if(args.Length>0&&args[0]=="foam-motion")return FoamMotionRun(args[1..]);
+        if(args.Length>0&&args[0]=="ocean-priority")return OceanPriorityRun(args[1..]);
+        if(args.Length>0&&args[0]=="water-foam-fft")return WaterFoamFftRun(args[1..]);
+        if(args.Length>0&&args[0]=="water-1080p")return Water1080Run(args[1..]);
+        if(args.Length>0&&args[0]=="water-surface")return WaterSurfaceRun(args[1..]);
+        if(args.Length==1&&args[0]=="water-api-probe")
+        {
+            var waterApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{WaterSurfaceCpuChecks();OceanFftCpuChecks();AuthoringCatalogCpuChecks();waterApiReport.Status="passed";}
+            catch(Exception error){waterApiReport.Status="failed";waterApiReport.Failure=error.ToString();}
+            waterApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(waterApiReport,PipelineJson.Default.PipelineReport));return waterApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="compute-ocean")return ComputeOceanRun(args[1..]);
+        if(args.Length==1&&args[0]=="compute-ocean-api-probe")
+        {
+            var oceanApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{ComputeOceanCpuChecks();AuthoringCatalogCpuChecks();oceanApiReport.Status="passed";}
+            catch(Exception error){oceanApiReport.Status="failed";oceanApiReport.Failure=error.ToString();}
+            oceanApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(oceanApiReport,PipelineJson.Default.PipelineReport));return oceanApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="cloud-ground-shadow-probe")return CloudGroundShadowRun(args[1..]);
+        if(args.Length>0&&args[0]=="cloud-temporal-gpu-probe")return CloudTemporalGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="atmosphere-followup-api-probe")
+        {
+            var followup=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{PreviousViewCpuChecks();CloudGroundShadowCpuChecks();CloudTemporalCpuChecks();CloudLightingLutCpuChecks();ComputePairCpuChecks();AuthoringCatalogCpuChecks();followup.Status="passed";}
+            catch(Exception error){followup.Status="failed";followup.Failure=error.ToString();}
+            followup.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(followup,PipelineJson.Default.PipelineReport));return followup.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="cloud-lighting-lut-gpu-probe")return CloudLightingLutGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="atmosphere-background-gpu-probe")return AtmosphereBackgroundGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="cloud-lighting-lut-api-probe")
+        {
+            var cloudLutApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{CloudLightingLutCpuChecks();VolumetricCloudCpuChecks();ComputePairCpuChecks();AuthoringCatalogCpuChecks();cloudLutApiReport.Status="passed";}
+            catch(Exception e){cloudLutApiReport.Status="failed";cloudLutApiReport.Failure=e.ToString();}
+            cloudLutApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(cloudLutApiReport,PipelineJson.Default.PipelineReport));return cloudLutApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="moving-camera-preparation-probe")return MovingCameraPreparationRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-frame-submission-probe")return DeferredFrameSubmissionRun(args[1..]);
+        if(args.Length>0&&args[0]=="material-validation-reuse-probe")return MaterialValidationReuseRun(args[1..]);
+        if(args.Length>0&&args[0]=="scene-frame-preparation-probe")return RenderSceneFramePreparationRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-spatial-center-probe")return ScreenSpatialCenterRun(args[1..]);
+        if(args.Length>0&&args[0]=="compute-pair-probe")return ComputePairRun(args[1..]);
+        if(args.Length>0&&args[0]=="shared-copy-submission-probe")return SharedCopySubmissionRun(args[1..]);
+        if(args.Length>0&&args[0]=="cpu-preparation-gpu-probe")return CpuPreparationGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="volume-resolution-gpu-probe")return VolumeResolutionGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="volume-precision-gpu-probe")return VolumeTransportPrecisionGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="atmosphere-low-gpu-probe")return AtmosphereLowResolutionGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="compute-reuse-probe")return ComputeReuseRun(args[1..]);
+        if(args.Length==1&&args[0]=="atmosphere-low-api-probe")
+        {
+            var lowApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{AtmosphereLowResolutionCpuChecks();AuthoringCatalogCpuChecks();lowApiReport.Status="passed";}
+            catch(Exception e){lowApiReport.Status="failed";lowApiReport.Failure=e.ToString();}
+            lowApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(lowApiReport,PipelineJson.Default.PipelineReport));return lowApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length==1&&args[0]=="atmosphere-api-probe")
+        {
+            var atmosphereApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{AtmosphereCpuChecks();AtmosphereMultipleScatteringCpuChecks();AtmosphereRuntimeCpuChecks();VolumetricCloudCpuChecks();AtmosphereCubeApiChecks();AuthoringCatalogCpuChecks();atmosphereApiReport.Status="passed";}
+            catch(Exception e){atmosphereApiReport.Status="failed";atmosphereApiReport.Failure=e.ToString();}
+            atmosphereApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(atmosphereApiReport,PipelineJson.Default.PipelineReport));return atmosphereApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="atmosphere-gpu-probe")return AtmosphereGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="atmosphere-transport-gpu-probe")return AtmosphereTransportGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="atmosphere-lookup-gpu-probe")return AtmosphereLookupGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="cloud-gpu-probe")return VolumetricCloudGpuRun(args[1..]);
+        if(args.Length>0&&args[0]=="atmosphere-runtime-gpu-probe")return AtmosphereRuntimeGpuRun(args[1..]);
+        if(args.Length==1&&args[0]=="dynamic-gi-runtime-api-probe")
+        {
+            var runtimeGiApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{DynamicGiRuntimeCpu();AuthoringCatalogCpuChecks();runtimeGiApiReport.Status="passed";}
+            catch(Exception e){runtimeGiApiReport.Status="failed";runtimeGiApiReport.Failure=e.ToString();}
+            runtimeGiApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(runtimeGiApiReport,PipelineJson.Default.PipelineReport));return runtimeGiApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="probe-dynamic-gi-runtime")return DynamicGiRuntimeRun(args[1..]);
+        if(args.Length==1&&args[0]=="dynamic-probe-hitch-api-probe")
+        {
+            var hitchApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{DynamicProbeHitchCpu();AuthoringCatalogCpuChecks();hitchApiReport.Status="passed";}
+            catch(Exception e){hitchApiReport.Status="failed";hitchApiReport.Failure=e.ToString();}
+            hitchApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(hitchApiReport,PipelineJson.Default.PipelineReport));return hitchApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="probe-dynamic-gi-hitch")return DynamicProbeHitchRun(args[1..]);
+        if(args.Length==1&&args[0]=="dynamic-probe-api-probe")
+        {
+            var dynamicApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{DynamicProbeUpdateCpu();AuthoringCatalogCpuChecks();dynamicApiReport.Status="passed";}
+            catch(Exception e){dynamicApiReport.Status="failed";dynamicApiReport.Failure=e.ToString();}
+            dynamicApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(dynamicApiReport,PipelineJson.Default.PipelineReport));return dynamicApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length>0&&args[0]=="probe-dynamic-gi")return DynamicProbeUpdateRun(args[1..]);
+        if(args.Length==1&&args[0]=="ssr-temporal-api-probe")
+        {
+            var temporalApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{ScreenReflectionTemporalCpu();AuthoringCatalogCpuChecks();temporalApiReport.Status="passed";}
+            catch(Exception e){temporalApiReport.Status="failed";temporalApiReport.Failure=e.ToString();}
+            temporalApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(temporalApiReport,PipelineJson.Default.PipelineReport));return temporalApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length==1&&args[0]=="ssr-ggx-api-probe")
+        {
+            var ggxApiReport=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
+            try{ScreenReflectionGgxCpu();AuthoringCatalogCpuChecks();ggxApiReport.Status="passed";}
+            catch(Exception e){ggxApiReport.Status="failed";ggxApiReport.Failure=e.ToString();}
+            ggxApiReport.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(ggxApiReport,PipelineJson.Default.PipelineReport));return ggxApiReport.Status=="passed"?0:1;
+        }
+        if(args.Length==1&&args[0]=="surface-lighting-api-probe")
+        {
+            SurfaceLightingAuthoringCpu();AuthoringCatalogCpuChecks();
+            Console.WriteLine(JsonSerializer.Serialize(new PipelineReport{Status="passed",GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",Checks=Checks.ToArray()},PipelineJson.Default.PipelineReport));return 0;
+        }
+        if(args.Length>0&&args[0]=="probe-lighting-authoring")return SurfaceLightingAuthoringRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-lighting-residuals")return SurfaceLightingResidualRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-ssr-temporal")return ScreenReflectionTemporalRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-ssr-ggx")return ScreenReflectionGgxRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-ssr-quality")return ScreenProbeQualityRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-ssr-source-cost")return ReflectionSourcePerformanceRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-ssr-hybrid")return ScreenProbeHybridRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-depth-parallax")return ProbeDepthParallaxRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-reflection-placement")return StaticProbeReflectionPlacementRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-colour-decomposition")return StaticProbeColourDecompositionRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-reflection-quality")return StaticProbeReflectionQualityRun(args[1..]);
+        if(args.Length>0&&args[0] is "probe-scene-tuning" or "probe-shared-capture")return StaticProbeSceneTuningRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-visibility-pipeline-probe")return StaticProbeVisibilityPipelineRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-visibility-probe")return StaticProbeVisibilityRun(args[1..]);
+        if(args.Length>0&&args[0]=="probe-quality-probe")return StaticProbeQualityRun(args[1..]);
+        if(args.Length>0&&args[0]=="static-probe-pipeline-probe")return StaticProbePipelineRun(args[1..]);
+        if(args.Length>0&&args[0] is "static-probe-asset" or "probe-asset-inspect")return args[0]=="static-probe-asset"?StaticProbeAssetRun(args[1..]):StaticProbeAssetInspectRun(args[1..]);
+        if(args.Length>0&&args[0]=="present-throughput-probe"){var fixture=new DeferredGuideFixture(Hash("present-ring-fixture"u8),true);int tick=0;return GpuSharingProbe.Run(args[1..],()=>fixture.Frame(++tick).ToForwardFrameInput());}
+        if(args.Length>0&&args[0]=="frame-throughput-probe")return FrameThroughputRun(args[1..]);
+        if(args.Length>0&&args[0]=="screen-fetch-probe")return ScreenFetchRun(args[1..]);
+        if(args.Length>0&&args[0]=="deferred-throughput-probe")return DeferredThroughputRun(args[1..]);
         if(args.Length>0&&args[0]=="shader-cache-probe")return ShaderCacheRun(args[1..]);
         if(args.Length>0&&args[0]=="gpu-profile-output-probe")return GpuProfileOutputRun(args[1..]);
         if(args.Length>0&&args[0]=="transient-reuse-probe")return TransientReuseRun(args[1..]);

@@ -9,10 +9,18 @@ public static class ScreenSpaceAmbientOcclusion
     /// <summary>World radius and normal bias are explicit. Off-screen and background samples contribute no occlusion.</summary>
     public static ShaderExpr<ShaderFloat> Visibility(ShaderGraphBuilder graph,ShaderSampled2D depth,ShaderSampled2D normal,
         ShaderExpr<ShaderFloat> radius,ShaderExpr<ShaderFloat> bias,int samples=16)
+        =>Visibility(graph,depth,normal,radius,bias,samples,conditionalDepthFetch:false);
+
+    /// <summary>Optionally skip irrelevant Depth fetches while retaining every upstream expression, sample and addition.</summary>
+    public static ShaderExpr<ShaderFloat> Visibility(ShaderGraphBuilder graph,ShaderSampled2D depth,ShaderSampled2D normal,
+        ShaderExpr<ShaderFloat> radius,ShaderExpr<ShaderFloat> bias,int samples,bool conditionalDepthFetch)
     {
         ArgumentNullException.ThrowIfNull(graph);
         if(samples is <8 or >MaximumSamples)throw new RenderContractException("SCREEN_AO_SAMPLES");
         ScreenSpaceShaderFunctions.Register(graph);
+        if(conditionalDepthFetch)graph.EnsureNative(new("screenAoReadDepth",ShaderValueType.Bool,ShaderSemantic.None,
+            [new("center",ShaderValueType.Bool),new("projected",ShaderValueType.Bool)],"center&&projected",[ShaderStage.Compute],["float32"])
+            {Source=new("<ScreenSpaceEffects>",Symbol:"screenAoReadDepth")});
         var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);
         var center=RenderViewShader.Reconstruct(graph,RenderViewShader.TexelUv(graph,uv),graph.SampleDepth(depth,uv));
         var n=graph.SampleNormal(normal,uv);var sum=graph.Constant(0f);
@@ -25,7 +33,9 @@ public static class ScreenSpaceAmbientOcclusion
             var distance=graph.Multiply(radius,graph.Constant(.25f+.75f*z));
             var probe=ScreenSpaceShaderFunctions.Shift(graph,center.WorldPosition,direction,distance);
             var projected=RenderViewShader.Project(graph,probe);
-            var sampledDepth=graph.SampleDepth(depth,projected.Uv);
+            var sampledDepth=conditionalDepthFetch?graph.SampleDepthWhen(depth,projected.Uv,
+                graph.Call<ShaderBool>("screenAoReadDepth",null,ShaderValue.From(center.Valid),ShaderValue.From(projected.Valid)),graph.Constant(1f))
+                :graph.SampleDepth(depth,projected.Uv);
             var neighbor=RenderViewShader.Reconstruct(graph,RenderViewShader.TexelUv(graph,projected.Uv),sampledDepth);
             var contribution=graph.Call<ShaderFloat>("screenAoContribution",null,
                 ShaderValue.From(center.Valid),ShaderValue.From(projected.Valid),ShaderValue.From(neighbor.Valid),

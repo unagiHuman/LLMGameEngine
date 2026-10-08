@@ -92,14 +92,24 @@ public sealed class StaticSpecularProbeBakeJob
         if(System.Environment.CurrentManagedThreadId!=owner)throw new RenderContractException("AUTHORING_THREAD");
         ArgumentNullException.ThrowIfNull(capturePackage);ArgumentNullException.ThrowIfNull(options);var capture=options.CaptureOptions();
         if(capturePackage.Deferred is not null)throw new RenderContractException("PROBE_CAPTURE_PIPELINE");
-        var captured=new StaticDiffuseProbeBakeJob().Bake(capturePackage,source,capture,cancellation);
+        var prepared=StaticProbeCapture.Prepare(capturePackage,source,capture,cancellation);
+        var captured=StaticProbeCapture.Run(prepared,radiance:true,depth:false,cancellation);
+        var probe=FromCapture(captured,options,cancellation);
+        return new(probe,captured.Radiance!,6,checked(6L*capture.CaptureSize*capture.CaptureSize*16),captured.Teardown);
+    }
+
+    internal static StaticSpecularProbe FromCapture(StaticProbeCaptureResult captured,StaticSpecularProbeCaptureOptions options,
+        CancellationToken cancellation)
+    {
         cancellation.ThrowIfCancellationRequested();
-        var environment=EnvironmentLighting.Bake(captured.CapturedRadiance,options.DiffuseSize,options.SpecularSize,options.Samples);
+        // One unchanged EnvironmentLighting integral provides both Cubes. The former diffuse-only integral and unused six direct samples are unnecessary.
+        var environment=EnvironmentLighting.Bake(captured.Radiance!,options.DiffuseSize,options.SpecularSize,options.Samples);
         cancellation.ThrowIfCancellationRequested();
-        var provenance=new StaticSpecularProbeProvenance(captured.Probe.Provenance,StaticSpecularProbe.SourceHash(captured.Probe.Provenance,options),
+        var diffuse=StaticDiffuseProbeBakeJob.FromCapture(captured,environment.DiffuseCube);
+        var provenance=new StaticSpecularProbeProvenance(diffuse.Provenance,StaticSpecularProbe.SourceHash(diffuse.Provenance,options),
             options.SpecularSize,environment.SpecularCube.ContentSha256,environment.ContentSha256);
-        var probe=new StaticSpecularProbe(captured.Probe,environment,options.ParallaxBox,provenance);
-        return new(probe,captured.CapturedRadiance,captured.CapturedFaces,captured.ExplicitLinearTensorReadbackBytes,captured.Teardown);
+        var probe=new StaticSpecularProbe(diffuse,environment,options.ParallaxBox,provenance);
+        cancellation.ThrowIfCancellationRequested();return probe;
     }
     /// <summary>Explicit edit invalidation. Geometry, lighting, capture, prefilter and box changes require a new creation job; no implicit rebake occurs.</summary>
     public static void RequireCurrentSource(StaticSpecularProbe probe,DevelopmentPipelinePackage capturePackage,

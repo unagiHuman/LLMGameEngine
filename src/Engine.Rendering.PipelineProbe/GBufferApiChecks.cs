@@ -72,7 +72,9 @@ internal static class GBufferApiChecks
         Reject("cube-stage", "GBUFFER_RESOURCE_STAGE_UNSUPPORTED", () => MaterialShaderAuthoring.ValidateGBuffer(cubeProgram, vertex, standard));
         var shadow = new ShaderGraphBuilder(); var shadowSurface = Surface(shadow); var shadowMap = shadow.ShadowMap2D("shadow");
         var shadowProgram = shadow.BuildSurface("shadowSurface", shadowSurface with { Roughness = shadow.ShadowVisibility(shadowMap, shadow.Constant(Vector3.Zero, ShaderSemantic.WorldPosition)) });
-        Reject("shadow-stage", "GBUFFER_RESOURCE_STAGE_UNSUPPORTED", () => MaterialShaderAuthoring.ValidateGBuffer(shadowProgram, vertex, standard));
+        MaterialShaderAuthoring.ValidateGBuffer(shadowProgram, vertex, standard);
+        string shadowSource=MaterialShaderAuthoring.WrapGBuffer(shadowProgram,vertex,fixedSource,standard);
+        Check("shadow-stage-explicit",shadowSource.Contains("shadow",StringComparison.Ordinal)&&shadowProgram.Resources.Any(r=>RenderShadowSampling.IsShadow(r.Kind)),"Explicit Shadow resources retain their sampling expression and descriptor ABI in the Surface product; the backend must produce that map before raster.");
         return checks.ToArray();
     }
     private static ShaderMaterialSurface Surface(ShaderGraphBuilder b) => new(b.Constant(Vector4.One, ShaderSemantic.LinearColor),

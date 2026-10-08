@@ -25,7 +25,7 @@ public sealed class RenderGBufferLightingBuilder
     public ShaderSampledCube Cube(string name, TextureCubeAsset asset)
     { ArgumentNullException.ThrowIfNull(asset); var resource = Graph.TextureCube(name); cubes.Add(name, asset); return resource; }
     public ShaderShadowMap2D Shadow(string name, RenderDirectionalShadow shadow)
-    { ArgumentNullException.ThrowIfNull(shadow); var resource = shadow.IsCascaded?Graph.ShadowCascades2D(name):Graph.ShadowMap2D(name); shadows.Add(name, shadow); return resource; }
+    { ArgumentNullException.ThrowIfNull(shadow); var resource = shadow.IsCascaded?Graph.ShadowCascades2D(name,shadow.Filter):Graph.ShadowMap2D(name,shadow.Filter); shadows.Add(name, shadow); return resource; }
     public RenderShaderParameter<ShaderFloat> Uniform(string name, float value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => Parameter(name, [value], () => Graph.Uniform<ShaderFloat>(name, source: new(file, line)));
     public RenderShaderParameter<ShaderFloat2> Uniform(string name, Vector2 value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
@@ -65,6 +65,8 @@ public sealed class RenderGBufferLightingDefinition
     public RenderGBufferLightingDefinition WithLighting(RenderLighting? lighting) => new(owner, Program, Layout, Binding.WithLighting(lighting));
     public RenderGBufferLightingDefinition WithCubes(IReadOnlyDictionary<string, TextureCubeAsset> cubes) => new(owner, Program, Layout, Binding.WithCubes(cubes));
     public RenderGBufferLightingDefinition WithShadows(IReadOnlyDictionary<string, RenderDirectionalShadow> shadows) => new(owner, Program, Layout, Binding.WithShadows(shadows));
+    /// <summary>Replace a complete immutable value binding atomically, including related Light/Shadow changes.</summary>
+    public RenderGBufferLightingDefinition WithBinding(RenderGBufferLightingBinding binding) => new(owner, Program, Layout, binding);
     public RenderGBufferLightingDefinition WithParameter(RenderShaderParameter<ShaderFloat> parameter, float value) => Change(parameter, [value]);
     public RenderGBufferLightingDefinition WithParameter(RenderShaderParameter<ShaderFloat2> parameter, Vector2 value) => Change(parameter, [value.X, value.Y]);
     public RenderGBufferLightingDefinition WithParameter(RenderShaderParameter<ShaderFloat3> parameter, Vector3 value) => Change(parameter, [value.X, value.Y, value.Z]);

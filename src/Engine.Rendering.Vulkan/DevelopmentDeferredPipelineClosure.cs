@@ -13,6 +13,8 @@ public sealed partial class DevelopmentPipelinePackage
     private static readonly string[] GBufferNames = ["package.json", "layout.json", "fragment.ir.json", "vertex.ir.json", "gbuffer.slang", "fixed-forward.slang", "vertex.spv", "vertex.reflection.json", "gbuffer.spv", "gbuffer.reflection.json"];
     private static readonly string[] GBufferLightingNames = ["package.json", "layout.json", "program.ir.json", "lighting.slang", "lighting.spv", "lighting.reflection.json"];
     private static string DeferredGeometryFolder(int index) => "deferred/geometry" + index.ToString("D2", CultureInfo.InvariantCulture) + "/";
+    private static string DeferredOutputFolder(int index) => "deferred/output" + index.ToString("D2", CultureInfo.InvariantCulture) + "/";
+    private static string DeferredLayerFolder(int index) => "deferred/layer" + index.ToString("D2", CultureInfo.InvariantCulture) + "/";
     private static string DeferredCubeName(int index) => "deferred/cube" + index.ToString("D3", CultureInfo.InvariantCulture) + ".cube";
     private static byte[] CreateDeferred(MaterialShaderPackage material, RenderPipelineSettings settings, ForwardShaderPaths basePaths,
         string effectsPath, ColorPipelinePlan plan, MaterialProgramLibrary? library, Func<string, byte[]>? fixedResolver = null)
@@ -36,15 +38,28 @@ public sealed partial class DevelopmentPipelinePackage
         for (int i = 0; i < geometryProducts.Length; i++) { string folder = DeferredGeometryFolder(i); Add(folder, geometryProducts[i].ExportFiles()); geometryReferences.Add(geometryProducts[i].Manifest.CacheKey, folder + "package.json"); }
         Add("deferred/lighting/", deferred.Lighting.ExportFiles());
         if (deferred.Guides is { } guides) Add("deferred/guides/", guides.ExportFiles());
-        var lightingCubes = deferred.Binding.Cubes.Values.DistinctBy(c => c.ContentSha256).OrderBy(c => c.ContentSha256, StringComparer.Ordinal).ToArray(); var lightingCubeReferences = new Dictionary<string, string>(StringComparer.Ordinal);
+        var outputReferences=new Dictionary<string,string>(StringComparer.Ordinal){[deferred.Lighting.Manifest.CacheKey]="deferred/lighting/package.json"};
+        if(deferred.Guides is {} guideReference)outputReferences[guideReference.Manifest.CacheKey]="deferred/guides/package.json";
+        int outputIndex=0;foreach(var o in deferred.Outputs.OrderBy(p=>p.Key,StringComparer.Ordinal))
+        {
+            if(outputReferences.ContainsKey(o.Value.Package.Manifest.CacheKey))continue;
+            string folder=DeferredOutputFolder(outputIndex++);Add(folder,o.Value.Package.ExportFiles());outputReferences.Add(o.Value.Package.Manifest.CacheKey,folder+"package.json");
+        }
+        int layerIndex=0;foreach(var layer in deferred.Layers.OrderBy(p=>p.Key,StringComparer.Ordinal))
+        {
+            if(outputReferences.ContainsKey(layer.Value.Package.Manifest.CacheKey))continue;
+            string folder=DeferredLayerFolder(layerIndex++);Add(folder,layer.Value.Package.ExportFiles());outputReferences.Add(layer.Value.Package.Manifest.CacheKey,folder+"package.json");
+        }
+        var lightingCubes = deferred.Binding.Cubes.Values.Concat(deferred.Outputs.Values.SelectMany(o=>o.Binding.Cubes.Values)).Concat(deferred.Layers.Values.SelectMany(layer=>layer.Binding.Cubes.Values)).DistinctBy(c => c.ContentSha256).OrderBy(c => c.ContentSha256, StringComparer.Ordinal).ToArray(); var lightingCubeReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < lightingCubes.Length; i++) { string name = DeferredCubeName(i); files.Add(name, CubePayload.Encode(lightingCubes[i])); lightingCubeReferences.Add(lightingCubes[i].ContentSha256, name); }
         var shaders = plan.Passes.Where(p => p.Shader is not null).Select(p => p.Shader!).DistinctBy(p => p.Manifest.CacheKey).OrderBy(p => p.Manifest.CacheKey, StringComparer.Ordinal).ToArray(); var shaderReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < shaders.Length; i++) { string folder = ShaderFolder(i); Add(folder, shaders[i].ExportFiles()); shaderReferences.Add(shaders[i].Manifest.CacheKey, folder + "package.json"); }
         var colorTextures = plan.Passes.SelectMany(p => p.Samples.Values).Where(p => p.Asset is not null).Select(p => p.Asset!).DistinctBy(t => t.ContentSha256).OrderBy(t => t.ContentSha256, StringComparer.Ordinal).ToArray(); var colorReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < colorTextures.Length; i++) { string name = TextureName(i); files.Add(name, ForwardTexturePayload.Encode(colorTextures[i])); colorReferences.Add(colorTextures[i].ContentSha256, name); }
+        var colorCubeReferences=AddColorCubes(files,plan);
         AddImagePacking(files,effectsPath,plan,fixedResolver);
-        files.Add(ColorPlanName, Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan, p => shaderReferences[p.Manifest.CacheKey], s => colorReferences[s.Asset!.ContentSha256],
-            d => RenderDeferredPipelineJson.Write(d, p => geometryReferences[p.Manifest.CacheKey], p => ReferenceEquals(p, d.Guides) ? "deferred/guides/package.json" : "deferred/lighting/package.json", c => lightingCubeReferences[c.ContentSha256]))));
+        files.Add(ColorPlanName, Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan, p => shaderReferences[p.Manifest.CacheKey], s => s.CubeAsset is{} cube?colorCubeReferences[cube.ContentSha256]:colorReferences[s.Asset!.ContentSha256],
+            d => RenderDeferredPipelineJson.Write(d, p => geometryReferences[p.Manifest.CacheKey], p => outputReferences.TryGetValue(p.Manifest.CacheKey,out var outputReference) ? outputReference : ReferenceEquals(p, d.Guides) ? "deferred/guides/package.json" : "deferred/lighting/package.json", c => lightingCubeReferences[c.ContentSha256]))));
         byte[] configuration = JsonSerializer.SerializeToUtf8Bytes(settings, DevelopmentPipelineJson.Default.RenderPipelineSettings);
         long rawLength = 8L + configuration.Length + files.Sum(p => 2L + Encoding.UTF8.GetByteCount(p.Key) + 4 + p.Value.Length);
         if (rawLength > MaximumExpandedBytes || files.Count > 768) throw new RenderContractException("DEV_PIPELINE_EXPANDED_SIZE");
@@ -103,13 +118,13 @@ public sealed partial class DevelopmentPipelinePackage
             ColorSampleBinding ColorTexture(string reference) { if (colorTextureCache.TryGetValue(reference, out var cached)) return cached; if (!Enumerable.Range(0, 14).Any(i => reference == TextureName(i))) throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE"); var result = ColorSampleBinding.Texture(ForwardTexturePayload.Decode(Read(reference))); colorTextureCache.Add(reference, result); return result; }
             var geometryCache = new Dictionary<string, RenderGBufferPackage>(StringComparer.Ordinal);
             RenderGBufferPackage Geometry(string reference) { if (geometryCache.TryGetValue(reference, out var cached)) return cached; if (!Enumerable.Range(0, 9).Any(i => reference == DeferredGeometryFolder(i) + "package.json")) throw new RenderContractException("DEV_PIPELINE_DEFERRED_REFERENCE"); var result = RenderGBufferPackage.LoadFiles(GBufferNames.ToDictionary(n => n, n => Read(reference[..^"package.json".Length] + n), StringComparer.Ordinal)); geometryCache.Add(reference, result); return result; }
-            RenderGBufferLightingPackage Lighting(string reference) { if (reference is not ("deferred/lighting/package.json" or "deferred/guides/package.json")) throw new RenderContractException("DEV_PIPELINE_DEFERRED_REFERENCE"); string folder = reference[..^"package.json".Length]; return RenderGBufferLightingPackage.LoadFiles(GBufferLightingNames.ToDictionary(n => n, n => Read(folder + n), StringComparer.Ordinal)); }
+            RenderGBufferLightingPackage Lighting(string reference) { if (reference is not ("deferred/lighting/package.json" or "deferred/guides/package.json") && !Enumerable.Range(0,RenderDeferredLightingOutput.MaximumOutputs).Any(i=>reference==DeferredOutputFolder(i)+"package.json") && !Enumerable.Range(0,RenderDeferredLayerDefinition.MaximumLayers).Any(i=>reference==DeferredLayerFolder(i)+"package.json")) throw new RenderContractException("DEV_PIPELINE_DEFERRED_REFERENCE"); string folder = reference[..^"package.json".Length]; return RenderGBufferLightingPackage.LoadFiles(GBufferLightingNames.ToDictionary(n => n, n => Read(folder + n), StringComparer.Ordinal)); }
             var lightingCubeCache = new Dictionary<string, TextureCubeAsset>(StringComparer.Ordinal);
-            TextureCubeAsset LightingCube(string reference) { if (lightingCubeCache.TryGetValue(reference, out var cached)) return cached; if (!Enumerable.Range(0, 4).Any(i => reference == DeferredCubeName(i))) throw new RenderContractException("DEV_PIPELINE_DEFERRED_REFERENCE"); var result = CubePayload.Decode(Read(reference)); lightingCubeCache.Add(reference, result); return result; }
-            var plan = ColorPipelineJson.Read(Read(ColorPlanName), "", Shader, ColorTexture, d => RenderDeferredPipelineJson.Read(d, "", Geometry, Lighting, LightingCube));
+            TextureCubeAsset LightingCube(string reference) { if (lightingCubeCache.TryGetValue(reference, out var cached)) return cached; if (!Enumerable.Range(0, 4*(1+RenderDeferredLightingOutput.MaximumOutputs+RenderDeferredLayerDefinition.MaximumLayers)).Any(i => reference == DeferredCubeName(i))) throw new RenderContractException("DEV_PIPELINE_DEFERRED_REFERENCE"); var result = CubePayload.Decode(Read(reference)); lightingCubeCache.Add(reference, result); return result; }
+            var plan = ColorPipelineJson.Read(Read(ColorPlanName), "", Shader, ColorTexture, d => RenderDeferredPipelineJson.Read(d, "", Geometry, Lighting, LightingCube),ColorCubeResolver(Read));
             if (plan.Deferred is null) throw new RenderContractException("DEV_PIPELINE_DEFERRED_REQUIRED");
             var effects = SpirvAsset.Decode(Read("effects.comp.spv"), 5, "portable-effects"); var vertex = SpirvAsset.Decode(Read("ui.vert.spv"), 0, "portable-ui-vertex"); var fragment = SpirvAsset.Decode(Read("ui.frag.spv"), 4, "portable-ui-fragment");
-            var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);if (used.Count != files.Count) throw new RenderContractException("DEV_PIPELINE_DEFERRED_UNUSED_FILE"); return new(settings, material, null, effects, vertex, fragment, PostShaderPackage.Hash(owned), plan, library,packing,validator);
+            var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);var geometryValidator=ReadGeometryValidation(plan,Read);if (used.Count != files.Count) throw new RenderContractException("DEV_PIPELINE_DEFERRED_UNUSED_FILE"); return new(settings, material, null, effects, vertex, fragment, PostShaderPackage.Hash(owned), plan, library,packing,validator,geometryValidator);
         }
         catch (Exception error) when (error is EndOfStreamException or JsonException or DecoderFallbackException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException or OverflowException)
         { throw new RenderContractException("DEV_PIPELINE_DEFERRED_SCHEMA"); }

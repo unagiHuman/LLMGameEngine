@@ -1,5 +1,87 @@
 # 標準C#によるLLM向け描画制作 — 現状確認と再優先ロードマップ
 
+ゲーム制作全体の追加優先順は[LLMゲーム生成ロードマップ](llm-game-generation-roadmap.md)を参照する。2026-10-08の議論により、生成物を受け入れる共通SDK／公開API、実装と一致する探索・診断、生成→Build→試遊→観測→修正、汎用入力・UI・音、必要素材の取り込みを先行候補にする。本書の公開描画・四層・自由なPass／Resource構成を再利用し、Animation／Navigation／VFX等は作品に応じて追加する。制作pilotの評価と各描画機能の実GPU・品質・性能確認は区別する。これは追加計画であり、以下の実装現在地・元の長期計画を変更しない。
+
+2026-10-08の追加（10.67）: [影の比較結果補間・進捗](shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](../spec/shadow-interpolation-v1.md)。`RenderShadowFilter`／`WithFilter`を制作入口にし、Single／Cascade、Material／G-buffer／Color／Computeの同じ公開Shader・所有・Capability検査へ接続した。texel中心のbilinear比較結果を使い、radius0は最大4、radius1は重複をまとめて最大16texel。Nearestの旧JSON1／2・IR・生成Source hashを維持し、補間使用時だけJSON3／4・IR22へ進める。Filter変更は候補Cookが必要で、通常の投影・Cascade値更新／Refitでは保持する。
+
+Runupの実画面でShadow段差の改善、Beach180frame・Camera179変更・1920×1080 producer→1440×810共有Present、4History世代1・通常画像転送0・正常回収を確認。producer709／709・consumer23／23・NT9／9、native peak857,786,768bytesは10.66と同じ。重みの丸めは新helperの出力だけを0〜1へclampし、厳密なconsumer検査を維持する。Catalog v64／21契約・raw32,737bytesで従来容量内。独立oracle／性能の確定結果は専用進捗へ記録する。LLM制作評価、一般Cascade／Temporal品質・Slope bias／contact shadow、Native／SDK／他Target・安定60は後続。以下は各時点の履歴。
+
+2026-10-08の追加（10.66）: [沿岸Sceneの空気輸送・進捗](coastal-air-progress.md) / [公開C#・同View契約](../spec/coastal-air-v1.md)。既存公開APIの1 HDR Color Passで、最前面の同View DepthへRGB大気と明示低層mistを合成し、同Sun／Shadow／近似Sky ambientを使う。24Pass／4Historyと既存上限を維持。同じ実Shadow mapがGraphで重複する問題をexact Scene／ID／hashの照合で訂正した。focused GPU41 passed、最終180frame／Camera179変更・1920×1080 producer→1440×810共有Present・通常画像転送0、producer709／709・consumer23／23・NT9／9の回収を確認。
+
+追加Air Pass GPU中央値2.04288ms／p95 4.24929ms、同条件の短いA/Bで全GPU中央値13.266→17.038ms、native peakは33,177,984bytes（約31.64MiB）増。次は低解像度／LUT等による費用削減と時間品質。一般joint transport／反射光路／広域品質／全Console／安定60、新しい基盤機能全体やLLM制作評価の完成とは区別する。以下は各時点の履歴。
+
+2026-10-08の追加（10.65）: [Shadow投影精度改善](shadow-aliasing-progress.md)。公開WithProjection／HasSameLayout／WithShadows／SetMaterialで、実形状と共通Geometry Boundsに基づくゲーム側の一度きりfitを制作。Source inspectionのcoverage／world texel／clip範囲と、公開G-buffer／ShadowVisibilityの可視率表示を追加し、反射と影の問題を切り分ける。既存Productで実移動表示を確認。一般Scene自動fit・連続PCF／斜面bias・LLM制作評価は未完成。
+
+2026-10-08の追加（10.64）: [可視太陽円盤・海Scene](visible-sun-progress.md) / [公開C#契約](../spec/visible-sun-v1.md)。Sunの表示角直径・limb・pixel filter・任意Flareを公開設定へ置き、既存Sky Passへ生成する。Source inspectionでSun高度・表示角直径・投影UV・画面内判定を取得でき、画面外と遮蔽を推測せず切り分ける。API93／代表GPU14・実1080p描画の移動表示／回収を確認した。LLM制作評価・全Sky品質・安定60の完成とは区別する。以下は各工程時点の履歴。
+
+2026-10-08、10.63：[水際・泡の時間品質とQ4光学](water-time-and-optics-progress.md) / [公開C#・同View／Shadow契約](../spec/water-time-and-optics-v1.md)。Film Geometry／coverage、明示appearance confidence、receiver／donor SSR、同NormalのSnell fallback、波Hessianと受光面のbounded causticsを公開Shaderから組み立てる。一般Deferred Material Shadowの実行／共有を補い、既存32 Native内へCloud compact opt-inとcausticsの宣言を整理。実Scene23Pass／4History・移動20秒・1080p共有表示・通常転送0・回収を確認。API／Catalog／実GPUの接続は成立したが、LLM制作成功率と参照品質の完成とは分ける。GPU中央値13.1788ms／通常短期51.8016FPSで安定60未達。次は反射の評価予算と水際・細泡の一般動画品質、その後Q5。以下は各時点の履歴。
+
+2026-10-08、10.62：[Q3のworld泡・現在flow・細部](foam-detail-q3-progress.md) / [公開C#契約](../spec/foam-detail-v1.md)。同Passの二出力とowned Data／Mipからflow stretch・二位相移流・erosion／bubbleを構成する。明示clear背景合成でSampleの別Passを減らし、既存Graph／History／保存上限を維持。CPU48／GPU27確認、20秒の1080p共有表示・移動・4History・通常転送0・回収を確認。制作API／Catalogは接続したが、LLM制作の手数・成功率を未測定のまま改善済みとしない。次の品質・性能残務は専用進捗へ。以下は各時点の履歴。
+
+2026-10-08の現在地は10.61。[光学色境界とQ2の初回接続](coastal-runup-progress.md) / [公開契約](../spec/coastal-runup-v1.md)。signed三角地形と共通水位／厚さ／接触／flowをGeometry・Coastへ接続し、光学診断と明示fallbackを公開。Native契約の安全な再利用もゲームへ公開した。CPU91・代表GPU15・20秒の移動共有表示と回収を確認。次は水際の格子・薄膜の品質→Q3の細泡、Q4ではdonor欠落から検索できる明示屈折seed／Scene反射・caustics。参照品質、保存的solver、安定60、大容量owned／Consoleは完成扱いしない。以下は工程時点の履歴。
+
+2026-10-08の現在地は10.60。[海の参照品質の最初の制作基盤](ocean-reference-quality-foundation-progress.md) / [標準C#の公開契約](../spec/ocean-reference-quality-foundation-v1.md)。CPU係数RMS制作／診断、Fragment footprint、有限scalarのSource-only Live inspectionを追加し、実Sceneの波・素材・雲と3視点へ接続した。CPU31確認・1080p共有表示・20秒の移動と4History保持を確認。Q0全光学診断／Q1の参照品質は未認証。次は色境界の診断・修正、その後Q2。
+
+2026-10-08の海の品質再調査: [参照映像に向けた追加ロードマップ](ocean-reference-quality-roadmap.md)。実装は10.59のまま、機能完成と画質完成を分ける。Q0の波高・成分診断→Q1の主波／細波配分と素材・照明→Q2の沿岸水位／遡上・引き波→Q3の砕波・細泡→Q4のScene反射／caustics→Q5の連続水中視点→Q6の景観仕上げ→Q7の全体統合を追加。Temporal／性能・容量・owned保存は必要になった工程から接続する。既存FFT／2帯域／Normal mapping／SSR／Probeを未実装として再開せず、field velocity、receiver／donor guide、appearance History、反復state等の不足だけ一般の公開C#契約へ追加する。代表動画の品質が未達なら数値passedで完成扱いしない。
+
+2026-10-08の現在地は10.59。[一般Material field・沿岸Historyと性能](material-fields-and-coast-progress.md) / [公開C#・所有・時間契約](../spec/material-fields-and-coast-v1.md)。標準C#の同owner Compute→Material Surfaceを宣言／実行／Cook／所有保存／候補交換／Inspect／Catalogへ接続した。Windows fused Deferredの限定初回で、湿りを泡と同じHistoryへ保持し砂の色・粗さを両Layerへ反映する。focused19／CPU Catalog92、1080pのProfile180／true NoProfile600・通常転送0・回収を確認。GPU中央値10.404ms／p95 12.111ms、host短期66.764FPSだがp95 20.026msで安定60未達。一般の制作APIを先に整備し、専用Postによる色だけの代替は使わない。次は十分な遡上／引き波と、実測に沿った雲・反射／画像帯域／Present待ちの改善。以下は各工程時点の履歴。
+
+2026-10-08の現在地は10.58。[Tidal Coveの品質制作・結果と次の依存](tidal-cove-progress.md) / [公開水面の法線・泡／屈折confidence](../spec/water-surface-appearance-v1.md)。標準C#の組み立てAPIから品質順1・2の初回改善と4の照明接続を実装。FFT64／細波、同Source雲LUT・低解像度輸送、太陽Shadowを接続した。GPU stage中央値14.379ms／p95 18.541ms、4History／通常画像転送0／回収を確認。参照品質・安定60・高品質Sceneの大容量owned保存は未完。次は一般Compute field→Materialの公開bindingとCompute→Deferred依存、同world沿岸fieldの湿り保持／乾燥。現行Materialのnumeric field不足を、postの見かけだけで完了にしない。以下は各工程時点の履歴。
+
+2026-10-08の現在地は10.57、海の統合Scene Tidal Coveの主要経路確認済み（Windows CoreCLR）。[海の統合Scene（10.57）](tidal-cove-progress.md) / [公開Live数値更新](../spec/render-live-parameters-v1.md)。公開C#で岸・FFT32・wake・world泡・同Source Sky／Sun／Cloud反射・屈折・変形Motion／4 History Temporalを一つのSceneへ接続し、別構成の平均平面水中視点を追加した。最終180frameの1080p producer／1440×810縮小共有表示でCamera179変更・通常画像転送0・4 History世代保持、GPU stage中央値9.682ms／p95 12.740msを確認。owned485,448bytesは既存512KiB内。C# Reload失敗旧版保持と回収は同hostの調整前Sceneで確認。長期60FPS・全海構成のGravityGate Console統合・一般clipmap／breaking／TIR／caustics／spray・Native全GPU／SDK／他Targetは後続。以下の10.56以前は各時点の履歴。
+
+2026-10-08の現在地は10.56。**泡＋Motionの容量削減とConsole統合、主要経路確認済み（Windows CoreCLR）**。[詳細結果・残務](foam-motion-console-progress.md) / [公開C#・精度・寿命とConsole契約](../spec/foam-motion-console-v1.md)。公開制作APIからworld泡・旧頂点・packed Surface・HDRの4 History、明示FrameTransientと完全owned Console Pipelineを組み立てた。代表1080p条件でproducer native peakを31.6406MiB削減。API88／代表GPU38／実Console37確認passed、実1920×1080共有Present・通常画像転送0・完全Reload／cold Restart・失敗旧版保持・正常回収を確認した。長期60FPS、全海構成のConsole統合、Native全GPU／SDK／他Target、一般動画品質は未認証。以下の10.55以前は各時点の履歴として維持する。
+
+2026-10-08の現在地は10.55。[海の描画・優先順の追加実装](ocean-rendering-priority-progress.md) / [公開C#・制作と所有契約](../spec/ocean-rendering-priority-v1.md)。1のchoppy FFT／Jacobian泡、2の2帯域・固定格子LOD、3の同Source Sky／Sun／反射ray Cloudは実GPU確認済み。4の限定前変形Motion／Temporal、5のworld海底深度・勾配付き波減衰／岸泡、6の平面水域RGB輸送、7の有限event ripple／短いwakeは実装と代表GPU確認済み。再開後のproduct-v7／motion-v3は24確認、cost-v1は13確認passed。固定Time／CameraのMotion＋Temporal代表構成で実1920×1080共有Presentを短時間計測し、通常画像転送0・両process正常回収を確認した。公開C#からsurface・Shader・Pass・Resource・Historyを構成し、既存容量／保存上限を維持する。全海構成のConsole統合／1080p動画・動く海／長期60、一般clipmap／実breaking／physical caustics／透明sprayは未認証。確定結果は専用進捗と末尾10.55へ記録し、以下の10.54以前は履歴として読む。
+
+2026-10-08の現在地は10.54。[World泡の蓄積・大規模GPU FFT](water-foam-and-large-fft-progress.md) / [公開C#・Clock／保存契約](../spec/water-foam-and-large-fft-v1.md)。world平面fieldのHistory／flow／指数減衰→生成、公開Signal.wへの合成、scalar Clock宣言を含むPlan22、N8～256と描画gridの分離を標準C#制作へ接続した。最終Product v10／GPU v8は149確認（CPU85含む）、実Console v2は25確認passed、正常回収を確認。N256／grid64／foam64の実1080p共有Present、旧Playを保持する完全Reload、same-time idempotenceとcold Restartを確認し、FMV1の既存Mesh上限を維持する。次はchoppy／Jacobian・cascade／LOD・前変形Motion・一般品質。UE Water全体／長期60の完成とは区別し、末尾10.54と専用進捗を参照する。以下の10.53以前の現在地は履歴として読む。
+
+2026-10-08の現在地は10.53。[水面の1080p容量削減・Console統合](water-1080p-console-progress.md) / [公開APIと所有・表示契約](../spec/water-1080p-console-v1.md)。専用論理約316.41→221.49MiB、専用実確保約229.92MiBを既存256MiB内へ収める。Halfは作者の明示選択とし、汎用Surface／Layer／Compute／Color・所有候補交換を維持する。Consoleは固定FFT設定とGame.Tick由来Time、完全owned光学値Reload、共有表示とRestartへ接続する。次は泡History／choppy FFT／cascade・LOD／前変形Motion・一般品質で、UE Water全体・長期60の完成とは区別する。詳細は末尾10.53を参照し、以下の10.52以前の現在地は履歴として読む。
+
+2026-10-08の現在地は10.52。[屈折・水深の色・泡・GPU FFT](water-surface-and-fft-progress.md) / [公開C#・同View Layer・所有と保存契約](../spec/water-surface-and-fft-v1.md)。1つの一般選択Layer、名前付きDepth、空気側のscreen-space屈折・Beer–Lambert減衰・瞬間的な泡、N8／16のGPU radix-2 FFTを公開APIから組み立てる。代表確認と容量・費用の限界は末尾10.52を参照する。次は1080p向け背景の軽量化と容量削減、Console／Reload／共有表示、その後に泡History・choppy FFT・cascade／LOD。以下の10.51以前の「現在地」「次」は各時点の履歴として読む。
+
+2026-10-07の現在地は10.51。[一般Compute→GeometryとGerstner海面](compute-geometry-and-ocean-progress.md) / [公開C#・GPU検査・所有と保存](../spec/compute-geometry-and-ocean-v1.md)。Retained頂点Bufferを公開`GeometryVertices`で同frameのForward／fused Deferred／Shadowへ接続し、少数Gerstner波・解析Normal・Time Uniformから反射する不透明海面を構成する。R27は限定着手で、Plan20は使用時だけ。範囲と残務は末尾10.51、確認結果と費用は専用進捗を参照し、以下の10.50以前の「現在地」「次」は履歴として読む。
+
+2026-10-07の現在地は10.50。[Console大気統合・雲影・Cloud Temporal](development-atmosphere-and-cloud-progress.md) / [公開C#・所有と保存](../spec/development-atmosphere-and-cloud-v1.md)。完全Bundleのstaged Asset採用と共有Game View、選択Sunだけの地表雲影、低解像度3 Historyのstatic-world雲再投影を公開APIから構成した。IR21／Plan19は使用時だけで旧schema・容量を維持する。代表確認と残務は末尾10.50を参照し、以下の旧「現在地」「次」は履歴として読む。
+
+2026-10-07の現在地は10.49。[大気の背景GPU準備・雲照明LUT](atmosphere-residual-progress.md) / [公開C#・世代と所有契約](../spec/atmosphere-background-and-cloud-lighting-v1.md)を追加した。5工程の初回範囲は実装済みで、今回はoffscreenでの背景GPU候補準備／idle採用と、公開packed XYZのRetained雲照明LUTを進めた。確認結果と残務は末尾10.49・専用進捗を参照し、以下の旧「最新」「次」は履歴として読む。
+
+2026-10-07の最新工程（10.48）: [Camera移動と共通Frame Fence](render-60fps-priority-progress.md) / [公開C#・所有・計測契約](../spec/render-60fps-priority-v1.md)。Camera変更時の保守的CPU headroom／旧full fallback、Frame.Camera／BuildFrame selection Camera、Source Uniform分離とDeferred Source／Post／共有copyの1Submit／owner Fence、bounded first-person fixture、exact immutable Material検査再利用を追加。v8の同Product一人称600は旧Builder＋2Submit 60.1740→新Builder＋2Submit 60.0482→新Builder＋1Submit 62.3077FPS。v9のMaterial cache比較は63.3607→63.8748FPS、reply p95 19.8416→19.1548msだが最大29.5352→30.8118msは悪化し、安定60未達。Catalog v47／21／実32,756bytes・75確認、Material focused57確認passed。通常画像転送0・Camera599変更・true NoProfile・同seq Capture RGBA一致・Reload／旧候補保持／回収を確認。v7予備は履歴として下記10.48で区別する。
+
+10.47の履歴: [CPU準備・輸送二出力・共有表示の結果](render-60fps-priority-progress.md) / [公開C#・所有・保存契約](../spec/render-60fps-priority-v1.md)。Scene typed私有proof、Live最大2件FIFO、Builderのexact instance頂点loop receiptまで接続。最終v6はCatalog v46／21契約／実32,763bytes。同Product・両FIFOの各600動画Presentで旧Builder検査56.5921→reuse61.1537FPS、入力中央値1.8873→.6440ms。成功reply host readの平均16.3522msだが188／567間隔が16.67ms超で安定60FPSは未達。producer1080p／Swapchain1440×810 scaled、scanout未測。**当時NoProfileとしたv5／v6は空環境値の不具合で実際にProfilerが有効だった。旧数値は保持し、無効の比較として扱わない。** v5の直接入力／FIFO比較と追加GPU115／Catalog73確認は下記10.47へ。旧「最新」「次」は履歴として読む。
+
+10.47の最初の4段階（v4時点の履歴）: [CPU準備・Compute二出力・画面データ・共有Submitの4段階](render-60fps-priority-progress.md) / [公開C#・所有・保存契約](../spec/render-60fps-priority-v1.md)。同Draw私有準備と全byte比較、公開ComputePair、GBufferImage／center再利用、Postと共有copyの同Submitを接続。pair選択時IR19／Plan18、Catalog v45／21契約／32,758bytes。動画600共有Presentの観測throughputは49.71FPSで60FPS未達。段階別の効果と悪化は下記10.47と進捗を参照する。追加前v4の結果であり、v5／v6とは別Product。
+
+2026-10-07の最新工程（10.46）: [大気・雲の再利用LUTと低解像度評価](atmosphere-volume-performance-progress.md) / [公開C#・cache契約](../spec/atmosphere-volume-performance-v1.md)。一般Retained Computeの依存別再利用、Sky View LUT、RGB輸送のDepth-aware低解像度評価を公開Shader／Pass／Resourceから選ぶ。1080p同Productの各240共有Presentで大気＋雲GPU中央値16.50→4.75ms、producer wall33.49→21.61ms、通常画像転送0を確認。60FPS未達、薄形状の欠落、総native allocation約4.08MiB増を保持する。Catalog v44／21契約／32,322bytes、cache使用Planのみ17。次は残るhost／GPU主費用と動画・薄形状品質、dirty CPU表／背景GPU採用待ち、雲lighting LUT／雲影／Temporal。旧「最新」「次」は各工程時点の履歴として読む。
+
+2026-10-07の最新工程（10.45）: [大気LUT・複数散乱・動的世代・Volume Shadow・雲](atmosphere-transport-progress.md) / [公開C#契約](../spec/atmosphere-transport-v1.md)。提案した5工程の初回範囲を公開Shader／Pass／Resourceへ接続。Windows CoreCLR CPU189、Lookup29／Transport15／Runtime16／Cloud50（CPU28含む）確認、owned cold・失敗旧版保持・通常画像転送0・正常回収。Catalog v43／21契約／32,682bytes。1080p GPU描画と1440×810共有Presentを240回確認したが、warm producer中央値33.2229msで60FPS未達。次は再利用LUT／低解像度評価などのGPU費用削減、動的GPU採用待ちと雲品質。以下の旧「最新」「次」は各工程時点の履歴として読む。
+
+2026-10-07の最新工程: [物理大気の公開制作](atmosphere-sky-progress.md)／[空・太陽光・IBL・遠景合成契約](../spec/atmosphere-sky-v1.md)。現在地10.44。球状Rayleigh／Mie・任意ozoneの単一散乱Sourceを、同じSky Cube／直接太陽光／IBLとRGB遠景Color Passへ接続。Windows CoreCLR CPU92／実GPU12、156,394bytesのowned compiler-free cold exact・失敗旧版保持・正常回収、実1080p240frame／通常画像転送0を確認。Sample15Pass、数値一枚31.64MiBの論理削減。一般Cube IR18／Cube Plan16と旧Cubeなしschemaを維持。雲・複数散乱・動的再Cook・Native全GPU／他Target・長期60は後続。以下の10.43以前の最新／次は履歴として読む。
+
+2026-10-07の最新工程: [GI更新の背景CPU準備・同期負荷削減](gi-update-hitch-progress.md)／[公開契約](../spec/gi-update-background-preparation-v1.md)。現在地10.43。私有完成pair／Snapshotの背景準備、generic opt-in provider／Renderer factory、owned GPU全float検査を接続し、標準C#の宣言と最新性・失敗旧版保持を維持。対照／改善各34確認passed、開始IPC319／171→17／40ms、採用195／205→122／98ms。採用sample222／161msが残るため、次はfull Snapshotと再検査、reply／audit保存、consumer／Present境界。長期60・一般GI品質・Native全GPU／他Targetは後続。以下の10.42以前の最新／次は履歴として読む。
+
+2026-10-07の最新工程: [常駐Probe Capture・共有consumerの再利用](resident-probe-capture-progress.md)／[公開C#・所有と切替契約](../spec/resident-probe-capture-v1.md)。最新現在地は10.42。同依存の完全Capture世代とconsumer Device／Swapchainを再利用し、exact新旧ack・lane世代終了解放・保持liveと固有回収を維持する。CoreCLR対照33／再利用34、API54確認passed。Capture3Renderer→1、Cube全bits一致、採用sample間隔約44〜45%減を確認したが、gate更新全体は約2.14→3.23秒へ悪化した。次はproducer候補Device／最終Captureと採用前の残る停止を分解する。一般GI品質・長期60は後続。以下の常駐化を次とする記述は各工程時点の履歴として読む。
+
+2026-10-07の最新工程: [受理済みSceneからの自動GI・Console共有表示](development-automatic-gi-progress.md)／[公開C#・操作契約](../spec/development-automatic-gi-v1.md)。最新現在地は10.41。作者が選ぶCapture依存・Program roleからSourceを作り、公開schedulerとgeneric staged providerで完全世代を1080pへ自動反映する。以降の「Console自動GI未接続」等は各時点の履歴として読む。
+
+2026-10-07の最新工程: [Scene変化からの動的GI](dynamic-gi-runtime-progress.md)／[公開C#・遅延契約](../spec/dynamic-gi-runtime-v1.md)。私有Sourceの検査、active1＋最新dirty1、既定strict／明示最大age、完全世代の背景採用を標準C#から構成する。最新現在地は10.40。単一Probe・単一bounceのruntime更新であり、Console自動scheduler／常駐Capture／多bounce／長期60は後続。
+
+2026-10-06の最新工程: [Probe背景更新の遅延分解とConsole共有表示](development-probe-background-progress.md)／[公開API](../spec/development-probe-background-v1.md)。Cache／pacing、最大2候補の背景準備、小さいmetadata poll、Play継続とshared consumer終了ack付き旧owner回収を接続した。最新現在地は10.39。背景Renderer初期化に重なるQueueSubmitの20〜30ms級停止は残り、常駐context／Device再利用を次の性能候補とする。
+
+2026-10-06の前工程: [予算付きProbe更新・完全世代交換・動的GIの初回](dynamic-probe-update-progress.md)／[公開C#契約・CLI](../spec/dynamic-probe-update-v1.md)。Capture面・Diffuse／GGX texel・Depth visibilityを作者のDraw間で進め、明示Queue予算と現在Source／Revisionを検査する。完全な世代だけを最新受理済み照明値へrebaseして候補交換する。最新現在地は10.37。次は同期Setup／1面Capture／候補交換のspikeとSource遅延政策、その後にConsole scheduler・一般Scene品質。2 Probe完全保存容量の延期を維持する。以前の動的更新を未着手／次工程とする記述は各時点の履歴として読む。
+
+2026-10-06の「次は1の制作API整備を優先」で[一般材質の照明成分・SSR／Probe交換](surface-lighting-authoring-progress.md)を追加。[公開C#契約](../spec/surface-lighting-authoring-v1.md)の型付きEmission／直接光全体／間接Diffuse／間接Specular、作者が選ぶ同G-buffer出力から、Specularだけを交換する。Windows CoreCLR20主要確認、2Cameraの全RGB参照、owned cold、未使用非finite候補の旧版保持、通常画像転送0と正常回収を確認。最新現在地は10.33。追加出力のShadowと関連値一括Reloadは後続で、独立Bindingの変更は全候補を再Applyする。次はroughness GGX filter、その後に予算付きProbe／動的GI。2 Probe完全保存容量の延期を維持する。以下の一般材質分離を未実装とする記述は各時点の履歴として読む。
+
+2026-10-06の「次は色差の切り分け、その後にProbe配置・遮蔽対策」で[部品分解・反射先配置と遮蔽](probe-colour-and-reflection-placement-progress.md)を追加した。[公開契約](../spec/probe-colour-and-reflection-placement-v1.md)のGPUなし重要hit診断とtyped Box出口から、作者がdonor配置／SPV／coverageを標準C#で組み立てる。GPU Cube×BRDF×重みは全154点で通常色と一致し、主差をsamplingへ局在した。旧HDR2条件failedは維持する。新配置・遮蔽10条件は両Runtimeで基準内だが、Box gateは隠れ重み約92%減と正常寄与の拒否増を併記し、明示選択に保つ。最新現在地は10.28。次は非AABB補正と明示fallbackをhit／miss参照で比較する。以下の色分解・配置対策を次とする記述は各時点の履歴として読む。
+
+2026-10-06の「次は反射方向・Box parallaxの品質評価」で[方向API・実形状対照](static-probe-reflection-quality-progress.md)を追加した。[公開契約](../spec/static-probe-reflection-quality-v1.md)の`MaterialSpecularProbe.SampleDirection`をForward／Deferredと探索へ接続し、2Scene・2Camera・3roughness・3receiverの36viewを測定した。AABB平均24.313°→0°、workshop48.701°→5.282°だが、最大140.631°、31miss／27 hidden hitが残る。方向契約13条件は確認済み、低roughnessのHDR2条件は未解決で両Runtimeのfailedを保持した。最新現在地は10.27。次はHDR sampling／BRDF／補間の切り分け、重要反射先のdonor／coverage比較と非AABB補正を必要な範囲で選ぶ。以下の反射品質未着手は各時点の履歴として読む。
+
+2026-10-06の「実SceneでSSR＋Probeの合成とfallback比較」で[公開反射合成と実Scene比較](screen-probe-hybrid-progress.md)を追加。[C#契約](../spec/screen-probe-hybrid-v1.md)の材質応答と反射項交換を作者のDeferred／Compute／Colorへ接続し、単一Probe・4方式・2Cameraを比較した。Windows CoreCLRの13主要確認、通常readback0・owned cold・旧候補保持・正常回収を確認。疎ROIではhybridの色誤差が下がったが、SSRの縞・hidden ROI0・offscreen1点の制約を残す。最新現在地は10.30。次はhit精度・filter／Temporalと重要反射先の代表品質。2 Probe完全保存容量はユーザー判断で後回し。以前のSSR＋Probe実Scene合成を次とする記述は履歴として読む。
+
+2026-10-06の「次は非AABB形状の補正とfallbackの比較よろしく」で[Depth補正・fallback比較](probe-depth-parallax-progress.md)を追加した。[公開C#契約](../spec/probe-depth-parallax-v1.md)のTraceReflection／TraceRayとdonor方向callbackから、Box・未補正ray・outside色を作者が選べる。Workshopの2Camera合算平均角度はnorth 5.325°→3.526°、east 3.598°→4.917°で、改善と悪化を併記してdonor別opt-inに保つ。Depth shellの誤hit7／17と見落とし6／15、遮蔽改善なしを記録。両Runtime各105検査、単一donor owned cold、通常readback0・正常回収を確認した。2donor DPVは受理するがTPB2は既存512KiBを超え明示拒否。最新現在地は10.29。次は反射先を含むfull SceneでSSR／Probeの明示合成とconfidence／fallbackを比較する。以下の非AABB補正を次とする記述は履歴として読む。
+
+2026-10-06の「次はConsoleでのProbe配置・Capture条件変更と診断表」で[公開C#再authoringのConsole統合](development-probe-authoring-progress.md)を追加した。[公開契約](../spec/development-probe-authoring-v1.md)から明示Capture Source→GPUなし配置・予算Inspect→共有SPB／SPV Bake→作者の完全照明宣言→照明限定Cook→owned TPB2候補へ接続する。初回は単一Deferred Targetの一donor。CoreCLR ConsoleでSample Core／Native Runner・SDK2 Core各26確認、失敗旧warm保持・完全保存・別PIDcold・exact Restart後の1080p再表示と通常画像転送0を確認した。現在地は10.26、次は反射方向／Box parallaxの実形状対照。Source照合は作者提供Sourceについての証明で、Runner Sceneの自動認証や一般GI完成ではない。以下の10.25以前の次工程記述は各時点の履歴として読む。
+
 2026-10-05のHot Reload依頼で、[C#描画制作のwatcherと常駐Compiler](render-live-authoring-progress.md)を追加した。[公開Module契約](../spec/render-live-authoring-v1.md)からScene／Shader／Passを制作し、全Emitの私有ALC候補・GPU全float検査・共有slot交換へ接続する。編集中のRestore／MSBuild／host再起動を省き、C#結果を画面反映に先行して取得する。実SceneのCompile約66〜99ms、Cache有の変更後Present約0.54〜0.68秒。Windows CoreCLR Showcaseでの初回接続であり、Console／SDK watcher、任意ゲーム状態移行、非同期Cook／長期容量／他Targetは後続。以下のwatcher未接続は対象と時点を区別して読む。
 
 2026-10-05のRenderer初期化改善で、[Shader製品に続くGPU Pipeline Cache](build-startup-performance-investigation.md)を公開Rendererの任意設定とShowcase既定起動へ追加した。初期化stageとShader hash別の実vkCreate時間を取得でき、GPU／driverごとに検査したopaque dataを再利用する。CoreCLRの同Source比較はRenderer8.390→0.305秒、最終通常起動は0.275秒／first Present2.794秒。GPU画素同値・破損復旧・資源回収を確認した。作者Shader／Passの構成は変更せず、Shader Cook Cacheとdriver cacheの責務を分ける。初回・新しいShader／driverのCompileは必要で、他TargetやLLM制作評価の完成とは区別する。
@@ -20,7 +102,7 @@
 
 2026-10-05の継続「次よろしく」で[DF1読者側／DF2独立HDR](deferred-lighting-progress.md)の初回範囲を追加した。[制作契約](../spec/deferred-lighting-v1.md)の型付き同pixel読者、Compute BRDF／Light／Cube／Shadow、作者式の出力・所有製品／CLIを実GPUへ接続した。次の実装はDF3 Post／Present＋DF4の制作Job・全構成保存。10.1の不足は追加計画時点の監査、10.6／10.7は追加実装の現在地として読む。
 
-作成・更新: 2026-10-05（日本時間）。版: 22。状態: 設計・再優先計画と追加実装の現在地。初回作成は文書のみ。その後の明示依頼で[標準C#制作APIの限定実装](rendering-authoring-workflow-progress.md)、[S3の公開Normal / Roughness](render-surface-data-progress.md)、[S4初回のNormal map・複数Light・静的環境IBL](material-lighting-environment-progress.md)、[S5初回の公開AO / SSR](screen-space-effects-progress.md)、[S3 / S5の公開Motion・数値History・TAA](temporal-rendering-progress.md)、[公開Temporal AO / SSR](temporal-screen-space-effects-progress.md)、[公開Hi-Z・SSR精密化・空間denoise](screen-space-quality-progress.md)、[16ステップ容量削減と1080p実測](screen-capacity-and-1080p-progress.md)を追加した。今回の実GPU最終結果は専用進捗で管理し、全段階の完成とは区別する。
+作成・更新: 2026-10-06（日本時間）。版: 27。状態: 設計・再優先計画と追加実装の現在地。初回作成は文書のみ。その後の明示依頼で[標準C#制作APIの限定実装](rendering-authoring-workflow-progress.md)、[S3の公開Normal / Roughness](render-surface-data-progress.md)、[S4初回のNormal map・複数Light・静的環境IBL](material-lighting-environment-progress.md)、[S5初回の公開AO / SSR](screen-space-effects-progress.md)、[S3 / S5の公開Motion・数値History・TAA](temporal-rendering-progress.md)、[公開Temporal AO / SSR](temporal-screen-space-effects-progress.md)、[公開Hi-Z・SSR精密化・空間denoise](screen-space-quality-progress.md)、[16ステップ容量削減と1080p実測](screen-capacity-and-1080p-progress.md)を追加した。今回の実GPU最終結果は専用進捗で管理し、全段階の完成とは区別する。
 
 入口: [計画書索引](README.md) / [長期描画設計](../spec/llm-rendering-development-architecture.md) / [UE能力ロードマップ](../spec/ue-rendering-capability-roadmap.md) / [現在の作業](current-week.md)。
 
@@ -454,3 +536,434 @@ Material、Deferred lighting、一般Color／Compute／Fogのmetadataと所有�
 Windows CoreCLR／NativeAOT各219検査、各21 Renderer（別PID4含む）の正常回収、移動・回転Cameraの独立Depth／Fog／Color／Material参照、4構成owned cold／別PID復元を確認した。更新時のCook／native Created／allocationとMap・Shader handleは変化せず、通常画像転送0。限定20 rawファイルは両Runtime全bytes一致。Catalog v17／21契約、旧保存／wire／Profile予算を維持する。
 
 次はProbe provenanceの単独保存と再Bake recipe。Console／SDKの新操作／Preview実統合、1080p更新性能／長期安定60、一般Shadow／GI品質、通常metadata／逐次Fence、新Resource Reload、LLM制作pilot／DF5、他Target・全旧回帰／CI／正式保存点はそれぞれ別の受入として維持する。
+
+### 10.19 静的Probeの独立Assetと明示再Bake
+
+「UEのロードマップに戻って作業を進めて」で[独立SPB1契約](../spec/static-probe-asset-v1.md)を実装した。[主要結果・再現・残務](static-probe-asset-progress.md)を参照する。標準C#の`StaticProbeAsset`から全Cube／recipe／Capture・Shadow出所を保存・復元し、現在Source照合、現在packageからの明示再Bakeへ接続する。新しい固定PassやProbe専用のLighting分岐を加えず、復元したProbeを同じForward／Deferredの公開照明式へ渡す。
+
+Load／InspectはGPUを起動せず、現在Source未照合を明示する。Cube全float bitsと既存Probe／Environment hashを維持し、失敗／cancel時は旧immutable Assetを保持する。独立上限1MiBとDPV512KiBを分け、既存wire／Graph予算は変更しない。Catalog v18／21契約、全UTF8 32,614bytes／個別8KiB未満でSave／Load／stale診断／Rebakeを発見できる。
+
+Windows両Runtime各201検査、Shadowなし／3 Cascadeのreal Capture、全保存bits／bytes、別PIDInspect、Scene／Projection変更後の明示再Bake、Forward／Deferred・owned cold出力一致と各21 Renderer正常回収を確認した。LLM制作成功率／修正回数／時間や一般GI品質の改善を認証したものではない。
+
+次は保存Probe AssetのConsole／SDK変更検出・候補交換・Reload／Runner再接続。その後、Probe配置／複数donor／visibility・parallaxを実Sceneで評価し、品質と更新budgetを公開制作側から選ぶ。動的GI／多bounce／streaming、1080p再Bake性能／長期60、LLM制作pilot／DF5、他Target・全旧回帰／CI／正式保存点は別受入に残す。10.18以前のProbe単独保存を次工程とする記述はその時点の履歴として読む。
+
+### 10.20 Console／SDKのProbe Asset Reload
+
+「つぎよろ」で[TPB1と明示Cube交換](../spec/development-probe-pipeline-v1.md)を追加した。[実装・主要確認・残務](development-probe-pipeline-progress.md)を参照する。作者が組み立てたowned DPV、SPB1の全recipe／出所、使用するCube Bindingへの参照を公開C#のArchiveで所有する。同じ配置・shapeのProbe更新はCookなしで接続したCubeだけを変更し、Shader／Pass／Resource／History宣言を保持する。配置等の変更は公開宣言から再Buildする。
+
+Consoleの通常`Apply Probe`から明示再読込し、候補失敗時には旧Snapshot／warm History／共有表示を保つ。同一Probeのno-opは元Archiveの全bytesを保ち、通信やEpochを更新しない。完全Snapshot、別PIDcold復元、Runner再起動とGPU共有再接続へ接続する。旧DPV EncodingVersion1とAsset／wire予算を維持し、TPB全体512KiBを上げない。Catalog v19から制作と診断を発見できる。
+
+次はProbe配置、複数donor、visibility／parallaxの実Scene品質とBake／更新budget。自動watcher／自動Bake、動的GI／多bounce／streaming、1080p再Bake性能／長期60、LLM制作pilot／DF5、他Target・全旧回帰／CI／正式保存点は別受入として維持する。10.19以前のConsole Probe Reloadを次とする記述は各時点の履歴として読む。
+
+### 10.21 作者coverageとBake／更新budget
+
+「つぎよろしく」で[型付きcoverageとGPUなし見積もり契約](../spec/static-probe-quality-budget-v1.md)を追加した。[主要結果と残務](static-probe-quality-progress.md)を参照する。既存1〜2donor・sphere混合・Box parallaxの上に、作者が部屋や戸口の寄与を公開Shader式で組み立てる入口を置く。Diffuse／SpecularのForward／Deferredに共通のcallbackを使い、重みの合計とradianceの両方へ反映する。省略時は旧IRを保持し、実GPUの不正factorは候補拒否と旧warm保持へ接続する。
+
+CaptureOptionsからHDR tensor量、Cube logical bytes、現在のCPU積分iteration、SPB保存bytesを見積もり、作者の明示budgetをGPU作成前に検査する。Source変更はGPUなしでCurrent／RebakeRequiredとして確認し、作者が明示再Bakeする。保存／wire上限を維持し、iterationやtensor量を実時間・総readback・VRAMの予測と呼ばない。
+
+確認は実2室・partition／戸口、金属／非金属、sphere対照、限られた移動ViewとBox有無、owned coldと候補失敗保持を対象とする。作者maskはgeometryからのvisibilityではなく、一般GI品質やLLM制作成功率の改善認証とも分ける。次はgeometry由来のvisibilityを公開Resource／Shader／PassとCapture出所へ接続する方式。動的GI／多bounce／streaming、1080p再Bake／長期60、DF5／他Target・CI／正式保存点は別工程として維持する。
+
+### 10.22 実Depth由来の静的Probe visibility
+
+「実形状に基づく遮蔽判定」で[公開C#契約](../spec/static-probe-visibility-v1.md)を追加した。[主要結果・限界・原本](static-probe-visibility-progress.md)を参照する。現在Sourceのopaque形状をProbe位置から6方向Rasterし、radial first-hit距離を数値CubeとしてSPV1へ保存する。作者はBind／Factorを既存donor callbackへ接続し、Forward／Deferredの照明全体を標準C#から組み立てる。専用の固定照明Passを要求しない。
+
+SPV1のexact Probe association、明示現在Source照合、所有保存／GPUなしInspect、GPU作成前budgetを公開する。Texture上限4を維持し、2 Diffuse donor＋Visibility、または1完全donor＋Visibilityを受理する。owned DPVには実行Cube／式を保持するが、SPV receiptを所有しないTPB1は明示拒否する。限定2室で実triangle参照、壁／戸口、移動後の再Bake、cold復元、GPU拒否時旧warm保持を両Runtimeで確認した。
+
+次はProbe＋SPVの所有・候補交換をConsole／SDKのatomic Reloadへ接続する。その後、配置・Capture解像度・axisBiasの一般Scene品質と実更新budgetを評価する。finite angular first-hit近似を任意ray／正確な鏡面交差・動的GI／多bounceの完成としない。1080p再Bake／長期60、DF5／他Target／CI／正式保存点は別工程。10.21以前のgeometry visibilityを次とする記述は各時点の履歴として読む。
+
+### 10.23 Console／SDKのProbe＋遮蔽Asset更新
+
+「ConsoleでProbeと遮蔽Assetをまとめて更新する統合」で[公開TPB2契約](../spec/development-probe-visibility-v1.md)を追加した。[主要確認・原本・残務](development-probe-visibility-progress.md)を参照する。標準C#の4引数Createがowned DPV、SPB1、SPV1と明示Cube経路を所有し、2引数WithProbeが同配置・Capture条件のpairをCookなしで交換する。公開Factorの宣言と保存recipeを照合し、異なるpath／未使用receipt／古い組合せを具体的に拒否する。旧DPV／TPB1と保存／Texture／wire上限を維持する。
+
+ConsoleのProbe／Visibility fileを一つのApply操作へ接続した。同pairは通信なしno-op、両file検査と新Archive作成の後だけ一つのAsset transactionを送る。不正候補では旧Snapshot／frame／warm History／Epoch／共有接続を保持する。EncodingVersion3に全SPV recipe／出所を所有し、完全Save／別PIDcold復元／Runner再起動に元fileやCapture sourceを要求しない。InspectはSource未照合を明示する。
+
+次は一般SceneのProbe配置・角度解像度・axisBias／parallaxと実更新budget。今回の固定Bake pairと作者が指定したreceiver写像による表示確認を、GravityGateのCapture品質や一般GI品質の証明とは扱わない。自動Bake／scheduler、動的GI／多bounce／streaming、1080p再Bake／長期60、LLM制作pilot／DF5、他Target／全旧回帰／CI／正式保存点は別工程。10.22以前のSPV atomic Console Reloadを次とする記述は各時点の履歴として読む。
+
+### 10.24 実Sceneの配置・遮蔽品質・pair更新予算
+
+「一般SceneでのProbe配置・遮蔽品質と更新予算の調整」で[公開C#契約](../spec/static-probe-scene-tuning-v1.md)を追加した。[主要結果・費用・限界](static-probe-scene-tuning-progress.md)を参照する。ゲーム作者は同じ公開SceneからCPUのtriangle clearanceとnear clip警告を取得し、SPB／SPVの個別・合計費用をGPUなしで確認する。全予算を通した明示Bakeは二つのimmutable Assetを返し、Validation／Radiance／Visibility／Totalの実wallを観測できる。Material Programの事前検査は影の有無に依存しない。
+
+斜め壁・細い柱・狭い戸口と同じ床／壁receiverで、C16／32、壁近傍配置、bias0／.02／.2、実door移動の再Bakeを比較した。作者がWorldPositionを別領域へ写像することを要求せず、Deferredの照明全体を既存公開coverageから組み立てる。安全位置C32／bias .02をこのSceneの出発点とし、残る誤遮蔽と大biasの光漏れを記録する。2 Diffuse＋2 Visibilityの既存cap4とowned TPB2 cold、旧Asset保持、通常転送0を確認。両Runtime各95検査、pair一組のwall約.68〜.77秒は同期更新の観測であり、全Scene品質やframe内更新の保証ではない。
+
+次はHDR／DepthのCapture共有と積分重複削減、その後にConsoleの配置・Capture条件の再authoring／診断、実Sceneの反射方向・parallax品質へ進む。自動配置／scheduler、動的GI／多bounce／streaming、1080p再Bake／長期60、LLM制作pilot／他Target・正式保存点は別工程。10.23以前の一般Scene配置／実更新budgetを次とする記述は各時点の履歴として読む。
+
+### 10.25 Probeと遮蔽のCapture共有・積分重複削減
+
+「次の工程にうつってください」で[共有Capture契約](../spec/static-probe-shared-capture-v1.md)を実装した。[主要結果・測定・残務](static-probe-shared-capture-progress.md)を参照する。同じ公開pair Bakeから一つのprivate Source／Rendererの6面HDRとDepthを使い、Specular生成のDiffuse積分を一回へ削減する。Shader、Cube演算、出所hash、SPB1／SPV1の全保存bytesと既存予算を維持する。
+
+実Captureは12→6面、Rendererは2→1。個別consumerの見積もり和はLogicalCaptureFaces/Pixelsへ分け、CaptureTeardownとCapture／Convolution wallを公開する。通常の制作は既存Bake入口のままで、LLMはCatalog v24の既存2 Probe契約から実作業量と観測を発見できる。standalone VisibilityにはHDR readbackを追加しない。
+
+Windows両Runtime各139検査、変更前後の100 payload hash一致、各19 Rendererの正常回収を確認した。同じprocess内のDiffuse-only／3 Cascade対照では更新wallが約半分になったが、依然として数百msの同期Bakeである。全Scene性能、frame内更新や60FPSの保証とは分ける。
+
+次はConsoleの配置・Capture条件を公開再authoringへつなぎ、clearance警告、事前budget、実更新wallをpreviewへ表示する。その後、反射方向／parallaxの実品質を比較する。自動scheduler、動的GI／多bounce／streaming、1080p再Bake／長期60、LLM制作pilot／他Target・正式保存点は別工程。10.24以前のCapture共有・積分削減を次とする記述は各時点の履歴として読む。
+
+### 10.26 ConsoleのProbe配置・Capture条件と作者C#再authoring
+
+「次はConsoleでのProbe配置・Capture条件変更と診断表」で[公開制作・操作契約](../spec/development-probe-authoring-v1.md)を実装した。[主要結果・実測・原本](development-probe-authoring-progress.md)を参照する。`IStaticProbePipelineAuthor`が明示Capture Sourceと完全な照明式を標準C#で返し、`StaticProbeAuthoringJob.Inspect/Bake`から配置・予算診断→共有6面Capture→SPB＋SPV→照明限定Cook→所有TPB2へ進む。固定SampleのLighting分岐を通常制作へ要求しない。
+
+Consoleの位置／半径／Capture・Diffuse・Specular size／Samples／near/farから同じ公開Requestを作り、診断欄にclearance・near警告、個別／合計budget、実work・wall、旧receipt／新候補のSource照合、位置付きC#エラーを示す。workerで処理し、一つの既存Asset transactionで採用する。Geometry・Guide・独自Pass・History・資源・Profile・他Asset／Bindingを保持し、失敗時は旧warm、新Rendererはcold Historyを使う。
+
+初回は単一Deferred Targetの一donor。CoreCLR ConsoleでSample CoreCLR／NativeAOT RunnerとSDK2 CoreCLR各26検査、helper各35検査、各10 Runner Renderer／2 Capture／4 consumerの正常回収と13実1080p Present、通常画像転送0を確認。完全保存、別PIDcold、exact Restartの再表示を確認した。Source照合は作者が提供したCapture Sourceについてだけの証明で、実Runner Sceneを推測しない。実操作全体は約1.6〜4.5秒で、同期更新の費用と60FPSを分ける。
+
+次はCamera・roughness・receiverを変えた実形状対照で反射方向／Box parallax品質を評価する。複数Target／Material再authoring、Console watcher、自動配置／scheduler、動的GI／多bounce／streaming、LLM制作評価／長期60／他Target・正式保存点は別工程。10.25以前のConsole配置・Capture条件と診断を次とする記述は履歴として読む。
+
+### 10.27 反射方向・Box parallaxの実形状品質
+
+[公開方向契約](../spec/static-probe-reflection-quality-v1.md)と[実測・残務](static-probe-reflection-quality-progress.md)を追加した。作者が`MaterialSpecularProbe.SampleDirection`を同じtyped C#から取得し、Cube recipeや一般診断へ接続する。Capture／Cube／重み・BRDFは既存公開APIで明示構成でき、固定Shader文字列やSample分岐の編集を通常制作へ要求しない。
+
+独立した鏡像Camera／実triangle first-hitで2Sceneの36 Forward viewと1 Deferred方向を比較した。AABBにBox補正は有効、不規則Sceneは平均を改善するが非AABB形状／隠れたhit／missを解決しない。CoreCLR／NativeAOTの方向13条件は基準内、代表owned coldのHDR／RGBA一致・各21 Renderer正常回収・通常Draw画像転送0。HDR2条件が元の基準0.006を超えるため全GPU照合はfailedを保持する。品質観測と数値受入を分け、参照fitや基準拡大で成功扱いしない。
+
+次の優先順は、残るHDR差のsampler／BRDF／補間の限定切り分け、重要な反射先を見られるdonor／coverageの比較、斜め法線・Box内外／境界と必要な非AABB補正・明示fallbackである。receiver visibilityを反射hit visibilityの保証にせず、一枚のCubeに無い情報を補正だけで取得できるとは扱わない。動的／多bounce／streaming、1080p・長期60、他Target、LLM制作評価、正式保存点は別受入とする。
+
+### 10.28 Probe色差分解と反射先の配置・遮蔽
+
+[制作契約・C#例](../spec/probe-colour-and-reflection-placement-v1.md)と[実測・原本](probe-colour-and-reflection-placement-progress.md)を追加した。`StaticProbeReflectionPlacement.Inspect`へ作者が重要receiver位置／法線／viewと候補CaptureOptionsを渡し、実triangle first-hit、Probeからreceiver／実hitへの別可視性、範囲／influence、Box誤差、clearance／pair予算をGPUなしで取得する。`MaterialSpecularProbe.ProjectedPosition`のtyped Position／Validを既存SPV contextへ接続し、receiver gate／Box出口gate／領域mask／outsideRadianceを公開C#で構成する。既存Radianceの既定を変えない。
+
+色部品の14 GPU rawは両Runtimeで全bytes一致。GPU Cube×BRDF×重みは通常HDRに全点一致し、主差はsamplingへ局在する。別rampのmip mix値0.3984375とUV差を観測したが、実Deviceのprecision8／8だけでは全残差を証明できない。旧基準0.006とfailed2条件を維持する。
+
+同Workshopの117hit／31miss、明示配置のhidden hit27→11、2候補union117は計画上限として記録する。有限C32 SPVの実対策では、2配置→Box gateで隠れ重み約92.26%減、正常donor拒否22→92／hit無donor6→38。作者が代償を見て選ぶ。各Runtimeの色39／配置88検査、全新10 HDR条件・owned cold・通常readback0／正常回収を確認。実GPUは今回Forwardで、Deferred builderを全Deferred品質確認へ広げない。Catalog v27／21契約／32,733bytes、SPB／SPV／TPB2予算を維持する。
+
+次は重要hitがない領域を公開Depth補正・部屋別donor・SSR等の明示fallbackで比較し、斜め法線／Box境界と必要なConsole制作接続へ進む。Box gateを一律に強めて暗化を品質改善としない。一般GI・動的／多bounce／streaming、1080p・長期60、他GPU／Target、LLM制作評価、全旧回帰／CI／正式保存点は別受入。
+
+### 10.29 非AABB形状のDepth補正と明示fallback
+
+[制作契約・C#例](../spec/probe-depth-parallax-v1.md)と[実測・原本・残務](probe-depth-parallax-progress.md)を追加した。保存済みSPVの既存Factorからtyped Position／Direction／Hit／Distance／BracketWidthを生成し、Forward／Deferredの作者C#へ公開する。donor方向callbackが既存Box方向と未補正rayを受け、coverageとは独立して実Cube samplingを組み立てる。固定Shader文字列やSample分岐を通常制作へ要求しない。
+
+同じC32／Specular8のeast／north pairで117実hit／31miss、4HDR構成×2Cameraを比較した。2Camera合算のDepth＋Boxはnorth平均5.325°→3.526°／p95 45.618°→19.871°、east平均3.598°→4.917°。未補正ray fallbackは両donorで悪化し、outsideは見落とした実hit6／15を失う。隠れdonor14・平均隠れ重みは減らず、実hitのdonor無しはoutsideで6→10。northもCamera1では平均0.958°→4.684°と悪化する。first-hit shellの補正Hitを実形状交差や遮蔽の保証にせず、明示選択を維持する。
+
+両Runtime各105検査と正常回収、単一donor TPB2 334,824bytesのcold全値一致、通常Draw readback0を確認。2donor DPV 398,721bytesは受理するが、TPB2は既存512KiBで明示拒否し容量課題として残す。Catalog v28／21契約32,766bytes。実GPU品質はForwardで、Deferredは式生成を確認した範囲である。旧HDR2条件failed・0.006基準は維持する。
+
+次はfull Sceneで公開SSRとProbeの明示合成・confidence／fallbackを比較し、斜め法線・Box境界とdonor選択を評価する。2donor保存の表現共有化・容量削減、必要なConsole接続、全Deferred品質、動的GI／多bounce／streaming、1080p・長期60、他Target・LLM制作評価・全旧回帰／CI／正式保存点は別工程。10.28以前の非AABB補正・fallback比較を次とする記述は履歴として読む。
+
+### 10.30 実SceneのSSR＋Probe合成とfallback比較
+
+[公開C#契約](../spec/screen-probe-hybrid-v1.md)の`ScreenReflectionComposition.SpecularWeight/BlendShaded`から、SSR入射HDRへreceiver応答を一度掛け、既にshadingしたProbe反射と明示weightで交換する。Confidenceは作者が指定し、missはfallbackへ戻す。LinearColor・owner・hidden非finite値を検査し、固定Pipelineの変更や二重加算を制作条件にしない。独立SSR／診断Buffer／Color Passを同じJob・保存・候補交換へ接続する。
+
+[実測・原本](screen-probe-hybrid-progress.md)の9instanceの実Room、純反射metal床、同Sceneの一回Bakeで4方式×2Cameraを比較した。疎ROIの実hit25点で、Probe-only→hard／confidenceのMAEはCamera0 0.244543→0.202947／0.222026、Camera1 0.002733→0.001053／0.002185。offscreen1点はProbeへ戻る。hidden0点、SSRの縞・黒miss、Probeのにじみを残し、一般反射品質を完成扱いにしない。
+
+Windows CoreCLRの13主要確認、通常画像readback0、不正候補旧pixels保持、190,434bytesのDPV cold RGBA一致、観測7 Renderer1,255／1,255・live0／allocation0。Catalog v29／21契約／32,743bytes。256×144の通常Draw wall平均3.3942ms、Capture Post GPU平均0.44846msはDeferred sourceを除外し、全GPU／実Present／1080p60の証明ではない。
+
+次は同じ公開構成でhit精度・薄面／画面端、roughness filter／Temporalと重要反射先の代表品質を改善し、必要な制作操作へ接続する。2donor完全保存容量は今の必須工程から外す。一般材質の反射項分離、Console新合成操作、全Deferred品質、動的GI／多bounce／streaming、1080p・他Target／LLM制作評価／全旧回帰／CI／正式保存点は別工程。
+
+### 10.31 SSR hit精度・反射先filter・Temporal
+
+[公開C#・CLI](../spec/screen-reflection-quality-v1.md)のProjected Traceとreflection-only recipeを追加した。Raw→source-aware 3×3→receiver／source検査付きTemporalを公開Shader／Pass／Resource／最大4 Historyで組み立て、中間handle・実Pass／typed Parameterを取得する。材質応答・Probe fallbackは同じ作者Color合成に残し、旧加算／旧Traceを変更しない。
+
+[代表結果・原本](screen-reflection-quality-progress.md)の同RoomでCamera0 hit3,036→7,646、疎ROI MAE0.194381→0.126604を観測した。旧16step対新32stepのため方式単独／同予算の証明ではない。限定jitter変化は新追跡0.001306→filter0.001178→Temporal0.000679。Camera0瞬時MAEはTemporalで少し悪化し、縞・missは残る。source再登録1,555画素の旧色拒否、Camera移動／cut、owned cold、typed値更新・不正値旧状態保持、通常readback0と正常回収をCoreCLR26確認で通した。Catalog v30／21契約32,761bytes、DPV495,196bytes。
+
+次はhit情報共有／source登録検査の費用削減、薄面・画面端・Depth不連続の代表対照、roughness依存GGX filterと反射点Motion／lighting変化検査を優先する。hit-sourceは小解像度でもPost平均1.776msで支配的。1080p性能、一般材質の反射項分離、必要なConsole制作接続へ段階的に進む。2donor完全保存容量は延期を維持し、他Target・LLM制作評価・全旧回帰／CI／正式保存点は別工程。10.30以前のhit精度・filter／Temporalを未着手とする記述は各時点の履歴として読む。
+
+### 10.32 反射先検査の共有hitとTrace負荷削減
+
+[公開C#・CLI](../spec/screen-reflection-hit-sharing-v1.md)のhit recordとShareHitInformationを追加し、一つのCompute TraceをRaw色取得と完全なsource Motion検査へ共有する。作者はPlan.HitsをInspectし、Passes["hits"]のtyped Parameterを一度更新する。旧Trace／ABI／DPV schemaと明示共有false経路を維持する。
+
+[代表比較・原本](screen-reflection-source-performance-progress.md)は凍結旧owned対同Room256×144。11frameのjitter／Camera移動／source再登録／cutと測定後で全共通f32／RGBA一致、CoreCLR20確認・正常回収。Trace＋source GPU中央値0.793600→0.654848ms（約17.5%減）、通常Draw wall中央値1.868550→1.670650ms。全Post平均は新側外れ値で悪化し、一律高速化とはしない。native peak589,744bytes増、DPV69,531bytes減、Catalog v31／21契約32,759bytes。
+
+次はhit Bufferの寿命／容量と費用、薄面・画面端・Depth不連続／zero-distanceの代表品質、roughness依存GGX filter、反射点Motion／lighting変化を進める。1080p全GPU性能、必要なConsole制作接続・一般材質分離は別工程。2donor完全保存容量の延期、他Target・LLM制作評価・全旧回帰／CI／正式保存点の区別を維持する。10.31以前の共有hit・Trace重複削減を未着手とする記述は履歴として読む。
+
+
+### 10.33 一般材質の照明成分とSpecularだけの交換
+
+[公開C#・CLI](../spec/surface-lighting-authoring-v1.md)のShaderLightingTerms／SurfaceLightingCompositionからEmission、直接光全体、間接Diffuse、間接Specularを組む。Composer.Deferredの作者が選ぶ最大4出力を同じG-bufferへ接続し、RenderDeferredOutputs.Lightingの所有handleを通常Color／Computeで読む。便利な固定成分列をエンジンへ追加せず、任意の公開式をGPU実行・検査・保存へ接続した。
+
+[原本・制限](surface-lighting-authoring-progress.md)のmixed metal／dielectric、直接光・発光・Probe付きRoomで2Cameraを確認。Base＋Probeはmainの全RGBと一致し、SSR交換の独立参照差は最大1.1920929e-7。Windows CoreCLR20主要確認、owned cold、未使用nonfinite候補の旧Revision／RGBA保持、通常画像転送0、4 Renderer1,071／1,071・live0／allocation0。DPV211,310bytes。追加出力のLight／Cubeは独立所有、Shadowは具体拒否し、main値setterや既存Probe Reloadの自動伝播はない。
+
+代表256×144の通常Draw wall中央値1.3932ms、Capture Post GPU中央値0.26296ms。全GPU／実Present／1080p／長期60や高速化を証明した測定ではない。native peak12,046,448bytes、dedicated論理5,046,176bytes。型付き制作APIを優先し、性能・保存予算をそのまま維持した。
+
+次はroughness依存GGX screen filterの品質／費用、その後に更新予算付きProbe／動的GI。関連成分の一括値変更・Probe Reload、追加出力のShadow共有、一般G-buffer raw／Light・Cube公開、必要なConsole制作操作へ段階的に進む。2 Probe完全保存容量の延期、他Target／NativeAOT／SDK／LLM制作評価／全旧回帰／CI／正式保存点との区別を維持する。
+
+
+### 10.34 影付き追加出力・照明一括Reload・1080p guide再利用
+
+[公開C#・CLI契約](../spec/surface-lighting-reload-and-memory-v1.md)から、作者が選んだ照明出力へmainのShadow Map共有と独立sampling metadataを接続する。値は全対象を検査して一Fence後に更新し、IR／Cube変更は一候補Reloadする。TPBの明示output pathは既存Probe交換へ含める。GBufferImageはnormal.xyz／roughness.wの同一planeを公開handleから直接読み、既定の任意packing／Buffer guideを維持する。固定Passや推測による成分伝播を制作条件にしない。
+
+[代表確認・計測](surface-lighting-residual-progress.md)のWindows CoreCLR44確認で、影の単一Raster／native Map共有、Projection／Camera変更、guide／hit／RGBA一致、一括値更新のno-Cook／no-allocation、失敗旧画面保持、owned coldと全明示Probe pathを確認した。正常10 Renderer2,990／2,990・live0／allocation0。3追加出力の実1080pは専用237.35MiBで256MiB内、通常画像転送0。短い通常Draw wall中央値9.50ms、初回Capture Post42.08msは範囲を区別し、実Present／長期60や一律高速化を証明しない。
+
+次はroughness依存GGX screen filterの品質／費用、反射点Motion／照明変化の検査、その後に更新予算付きProbe／動的GIへ進む。複数outputを含む配置変更・再Bake、必要なConsole UI／watcher、Cascade GPU代表確認・History付き比較、他Target／NativeAOT／SDK／LLM制作評価／全旧回帰／CI／正式保存点は別工程。2 Probe容量の延期を維持する。10.33以前のShadow出力／一括Reload／guide容量を残務とする記述は初回工程時点の履歴として読む。
+
+
+### 10.35 Roughness対応GGX screen reflection filter
+
+[公開C#・CLI](../spec/screen-reflection-ggx-v1.md)のReflectionSignalFilter.GgxSample／Ggxを既存recipeへ接続した。作者はFilter=Ggx、8／16 sample、source距離・法線・pixel半径を選び、WithGgxSettingsから範囲検査した値を変更する。GGX NDFと実View方向のSmith重みを型付きで公開し、既存hitの局所平面へgatherする。固定Pass列や新しいray marchを作者の制作条件にしない。拒否方向のconfidenceをProbeへ戻し、Bilateral既定・既存History／owned契約を維持する。
+
+[主要確認・計測](screen-reflection-ggx-progress.md)はWindows CoreCLR API52／代表run27確認（CPU7を含む）。mixed Roomのroughness .02／.4、Camera移動、独立kernel値、Probe明示合成、no-Cook値更新、候補budget失敗保持、owned coldを確認。正常5 Renderer1,478／1,478・live0／allocation0、通常画像転送0。実1080p専用237.34MiB、numeric94.92MiB、全native peak586.37MiB。warm後CaptureのGGX8 GPU1.738ms、Trace11.230ms、2warm+4Draw wall中央値18.377msで60FPS達成とはしない。異なる前工程との速度単独比較をしない。
+
+次は反射点Motion／材質・照明変更とTemporal履歴拒否、その後に更新予算付きProbe／動的GI。曲面／grazing／画面端品質、16sampleのGPU費用・GGX＋Temporal代表比較、SSR Traceの1080p費用、Console制作操作、他Target／NativeAOT／SDK／LLM制作評価／全旧回帰／CI／正式保存点は別工程。2 Probe完全保存容量の延期を維持する。10.34以前のGGX未実装／次工程記述は各時点の履歴として読む。
+
+
+### 10.36 反射点Motion・受理済み材質／照明変更のTemporal
+
+[公開C#・CLI](../spec/screen-reflection-temporal-v1.md)のRequirePointは中心SSR hitのrigid Motion予測を、旧hitのnearest texel／device depth／exact source ID／world normalと照合する。既存共有hitを4本目のHistoryへ保存し、4 History／8 sampled Resourceと既存予算を維持する。WithTemporalPointSettingsで有限・範囲検査した値を変更し、公開Passの診断・候補交換・owned coldへ接続する。新しい表現の制作に固定内部Pass列の編集を要求しない。
+
+前completed Drawと受理済み材質・Light・作者Uniform・Shadowの署名を比較し、変更の次Drawでappearance-changeによるcold化を行う。既存hashを再利用しTexture／Cube／Mesh全bytesを再走査しない。Camera／World移動はMotionへ残し、同値更新と失敗候補では旧warmを保持する。[主要確認・費用と原本](screen-reflection-temporal-progress.md)を参照する。
+
+次は更新予算付きProbe／動的GIの制作経路へ進む。今回の中心点照合はGGX全footprint・変形Mesh・view依存radianceの不変性を証明しない。局所材質Revision／局所radiance rejection、GGX曲面／normal map／grazing／画面端品質、16sample費用、SSR Traceの1080p費用、Console UI／watcher、他Target／NativeAOT／SDK／LLM制作評価／全旧回帰／CI／正式保存点は別工程。2 Probe完全保存容量の延期を維持する。10.35以前の中心点Motion／材質・照明変更を次とする記述は各時点の履歴として読む。
+
+### 10.37 予算付きProbe更新と動的GI R11の初回
+
+[公開C#・CLI](../spec/dynamic-probe-update-v1.md)のDynamicProbeUpdateJob／EnvironmentLightingBakeSessionから、私有6面Capture、Diffuse／GGX積分、Depth visibilityとFinalizeを分割する。Queueは優先度、開始Tick、同ID最小開始間隔、Job数・合計論理payload上限と排他所有を検査する。soft時間とhard作業数を区別し、native／driver／表示VRAMをpayload上限に含めない。
+
+完全SPB1＋exact SPV1だけをTryApplyProbeUpdateへ渡す。現在Source／Run・Build・Asset・epochとexpected Revisionを検査し、SaveCurrentで最新Light／Uniform／Shadowへrebaseする。全明示Cube pathを所有GPU候補へ交換し、失敗は旧owner／warm／archiveを保持する。成功したHistoryはcoldとなる。固定Pass列やSample分岐を描画制作の条件にしない。
+
+[代表結果・原本](dynamic-probe-update-progress.md)で、公開Deferredの間接Diffuseだけを表示し、直接光・発光・扉geometryの変化を更新する。主照明と独立追加出力へ同じ世代を接続する。R11の単一donor・単一bounceの初回範囲で、多bounce／Lumenの完全品質・大規模streamingとは区別する。
+
+次は同期Setup／面Capture／候補交換のspikeを減らす実行方式と、連続変化時の明示遅延許可／最大age。その後にConsole scheduler／watcherと一般Sceneの漏れ・更新遅延・時間安定性を評価する。2 Probe完全保存容量、1080p長期60、他Target／LLM制作評価／全旧回帰／CIは別工程。
+
+### 10.38 Probe更新の背景準備とidle候補採用
+
+[公開C#・CLI](../spec/dynamic-probe-hitch-v1.md)からCapture・積分・完全Assetの確定と、所有TPBの保存／受理値rebase／GPU候補初期化／全有限性検査を背景へ移す。Source／Revisionを再照合し、検証済みidle候補を採用した後の旧Renderer回収もworkerで行う。同じRendererを複数threadから同時操作せず、process内一つの背景laneと一回用所有ticketを検査する。一般PrepareOwned／TryCommitPreparedも同じ公開契約を使用する。
+
+[代表比較](dynamic-probe-hitch-progress.md)では同じ3Sourceの全SPB／SPV、主・追加HDR／RGBA、TPB bytesが一致した。旧経路採用約363〜590msに対して背景採用0.28〜1.51ms。worker総費用とUI停止を区別し、通常Draw最大36.808ms、1080p／実Present未測定を保持する。失敗は旧warm／Archiveを維持し、Disposeは取消要求、Completionは実回収までを表す。
+
+次は残る通常Draw外れ値の切り分けとConsole scheduler／共有Game Viewの接続。現行handoffはoffscreen Session限定で共有slot／GPU Present／profile中を拒否する。Queueの自動背景統合、連続Source変化の最大age／遅延政策、一般品質・GPU積分・非同期Capture、1080p長期60／他Targetは別工程。2 Probe完全保存容量の延期を維持する。10.37以前の同期spike／並行更新未実装は各時点の履歴として読む。
+
+### 10.39 Probe背景準備のConsole／共有表示と遅延計測
+
+[公開契約](../spec/development-probe-background-v1.md)から最大2私有RendererのPrepare／Take／CommitRetire／Rejectを提供し、標準C#で作者が作ったowned packageを表示と診断へ接続する。ConsoleのProbe Bake／ReauthorはPlayを止めず、metadataだけで準備状況を取得する。Code／Sim／Branch／RenderEpoch／manifest変化を拒否し、最新Tickのfull Capture／wire budget受理後にAssetを交換する。共有consumer終了と全slot releaseのexact ack後に旧producerを背景回収する。生成SDK／NativeAOTは別認証。
+
+[代表結果](development-probe-background-progress.md)ではCache／BelowNormal／1ms休止で背景総費用を短縮したが、通常Drawの16.667ms超は各run6件残った。外れ値は背景初期化と重なるQueueSubmit host呼出しへ局在し、FenceWaitではなかった。小Sceneの最大43.335→30.209msは順序・Cache warmthを含む一回比較で、安定60の受入とは区別する。API探索・所有保存・具体的な失敗診断と旧warm表示保持を維持する。
+
+次は常駐Capture context／Device再利用、既存descriptor部分更新、同期の最終Capture／共有slot確保／consumer再接続の停止を測定して縮める。連続Source変化の最大age／遅延政策、一般Sceneの漏れ・時間安定性とR11品質、1080p長期60／他Target／LLM制作評価は後続。2 Probe完全保存容量の延期を維持する。10.38のConsole未接続は当時の履歴として読む。
+
+### 10.40 Scene変化からの動的GIと明示Source遅延
+
+[公開API](../spec/dynamic-gi-runtime-v1.md)のDynamicGiSourceは作者のdirect/emission-only Sceneを私有検査済みsnapshotに固定し、DynamicGiRuntimeControllerはactive1＋最新Source1を背景Capture／完全世代準備／idle採用／退役回収へ接続する。Source revisionはhint、完全hashは出所の証拠で、同hash通知で未反映要求を消さない。Scene変更時だけSourceを作り、通常Tickごとの全snapshotコピーは追加しない。
+
+既定は最新exact hash。明示AllowSnapshotLagだけが同scope／recipe／identity内で固定Capture開始clockからの最大ageを許し、PrepareとCommit直前で検査する。captured/current hash・revision・ageを分け、旧snapshotをcurrentSourceとして偽らない。code／branch／Scene ID／Run／Build／Asset／epochを検査し、scope変更は取消する。重量参照は取消時に外し、CompletionでGPU回収を観測する。
+
+[Windows代表結果](dynamic-gi-runtime-progress.md)ではAPI54／GPU54検査、照明2倍・赤発光・扉の実変更による間接Diffuseと追加output、strictのlatest-only集約、lag後の最新追従、候補Prepare後のage超過拒否・旧warm保持を確認。通常883 Drawは画像転送0、22正常回収観測は3,230／3,230／live0。48×32 receiverと16px Captureであり、GPU時間未取得・Draw最大38.968msを保持し長期60を認証しない。Cook再実行なし、owned cold RGBA一致、Catalog v39／21契約／32,745bytes。
+
+次はRunner ownerの受理SceneからのSource生成とConsole／staged Asset／共有表示自動接続、常駐Capture／部分Cube交換、一般Sceneの遅延・遮蔽・時間blendへ進む。多Probe／GPU積分／ray／多bounce、1080p長期60／他Target／NativeAOT／SDK／LLM制作評価は別工程。2 Probe完全保存容量の延期を維持し、10.39以前の最大age／runtime更新未実装は各時点の履歴として読む。
+
+### 10.41 受理済みSceneの自動GI・Console共有表示
+
+[公開C#・操作契約](../spec/development-automatic-gi-v1.md)のDynamicGiSceneCapture／DynamicGiCaptureSchedulerから、実Runner ownerの受理済みScene→背景Capture→完全SPB/SPV→staged Asset→1080p共有表示を接続した。作者がObject ID、Material role、Capture製品とMesh依存を宣言し、Tick／表示TPBの自己反映をdirty理由から除外する。影付きhelperや任意表示Uniformの推測転写は行わず、具体的な対応範囲を返す。人間とLLMは同じC#入口・config・Catalog・scalar診断を使う。
+
+[代表結果](development-automatic-gi-progress.md)はWindows CoreCLR Console/GPU30確認、API54確認、変更したsourcegen契約のCoreCLR／NativeAOT roundtrip成功。実gate変更、旧Tick／Present継続、strict staleの旧TPB／warm History保持、exact Restartと1080p再表示、正常資源回収を確認した。Catalog v40／21契約／32,667bytes、Plan15と既存保存・wire上限を維持。作者が公開WithDeferredMemoryBudgetでfixtureの専用予算を明示256MiBへ変更し、64MiB既定／256MiB上限を緩めていない。
+
+短い更新wallは初回約2.82秒／gate約2.28秒、sample間隔最大約720／592msであり安定60FPSではない。次は常駐Capture context／Device再利用と表示切替の待ち削減、その後に一般Sceneの漏れ／遮蔽・連続変化と時間blend、複数Probe／GPU積分／streaming／ray／多bounceへ進む。Native自動GI全GPU／SDK／他Target／長期60／LLM制作評価／全旧回帰／CI／正式保存点、2 Probe完全保存容量は別工程。10.40以前のoffscreen限定／Console未接続は各時点の履歴として読む。
+
+### 10.42 常駐Probe Captureと共有consumerの再利用
+
+[公開C#・所有契約](../spec/resident-probe-capture-v1.md)のDynamicProbeCaptureContextをScheduler／RuntimeControllerの任意引数から選ぶ。同じCapture Package／recipe／identityと宣言資源を持つ完全世代ではRenderer／Deviceを保持し、World・Instance・材質／照明値は現在Draw入力として検査する。依存が変われば明示再初期化し、失敗・取消・poison世代を安全な再利用として返さない。部分Cubeを公開せず、最新Source／Scope／ageの検査と失敗時の旧受理状態保持を継続する。
+
+Captureのidle ticketはworker間で所有移譲し、背景laneは各世代終了時に解放する。取消は非blockingで、外部staged候補も取消してからCompletionによる実GPU回収を観測する。CaptureLifetimeのRetained=trueはlive資源の保持を表す。正常回収の累計には同じDeviceの世代別Snapshotを重ねず、Contextの固有RendererGeneration退役receiptだけを使う。
+
+共有consumerは新slotのPrepare／import、producerの採用、consumerのCommit、旧connectionのexact退役ackへ分け、Device／Surface／Swapchainを維持する。未採用候補は取消して旧接続を保ち、採用後の異常は結果不確定として報告する。Asset受理と接続切替を分け、一般Disconnectで未ackの旧producerを暗黙に回収しない。公開generic providerを使い、特定SampleのShader分岐を制作条件に加えない。
+
+[代表対照と進捗](resident-probe-capture-progress.md)はWindows CoreCLR対照33／再利用34、API54確認passed。Catalog v41／21契約／32,653bytes、Plan15と既存保存・wire上限を維持した。NativeAOT Runner publishと両Runtimeの設定／scalar／新旧ID request roundtripは成功し、Native自動GI全GPUとは分ける。Source staleの旧warm保持、誤旧ID拒否、通常画像転送0、exact Restart、固有ownerの正常回収を確認。714 Source／project／build設定の検証前後変更0を記録した。
+
+Capture3世代はRenderer3→1、再利用2／再初期化0。同Diffuse／Specular／visibilityの計33,600bytes／8,400 float／全36 face-mipは全bits一致で、表示RGBA全画素一致とは分ける。採用sample間隔は560.589／526.834→312.700／293.117ms、新接続Totalは45.730／34.827ms。保持native資源は論理staging予算とは別に測る。
+
+同条件各1runのgate更新全体は2,144.387→3,225.882msへ悪化し、epoch採用前のcandidate準備中に1,409.426msのsample停止が残った。新接続切替区間の停止ではなく、hidden hostのPresent／message pump／pollを含む詳細原因は未分解。全体更新高速化・無hitch・1080p長期60を認証しない。
+
+次はproducer候補Renderer／Deviceの生成、同期の最終Captureと完全frame検査、採用前の候補準備中に残るsample停止を分解して縮める。一般Sceneの漏れ／遮蔽、連続変更の時間blend、複数Probe／GPU積分／streaming／ray／多bounce、Native自動GI全GPU／SDK／他Target／長期60／LLM制作評価／全旧回帰／CI／正式保存点は別工程。2 Probe完全保存容量の延期を維持する。10.41以前の常駐Captureを次とする記述は各時点の履歴として読む。
+
+### 10.43 GI更新の私有CPU準備と同期負荷削減
+
+[公開契約](../spec/gi-update-background-preparation-v1.md)のgeneric opt-in背景providerとRenderer factoryから、完成pairの保存／候補検査・Snapshot／GPU入力生成を私有データで背景処理する。author側C#宣言と同じ完全Assetを使い、workerがSession／Scheduler／accepted cacheを変更する入口を作らない。最新State／Source／age／Scope／CAS・最終GPU Frame・reply上限を維持し、成功時だけtyped decodeを採用する。
+
+owned validatorの全float GPU検査へ接続し、上書きtransientとpacking前の成分も保持する。背景Setで捨てるColor readbackを省く。旧owned製品のvalidator欠落はCPU fallback、不正owned製品は具体拒否。owner／background／IPCはbounded診断で辿れ、通常Drawへ診断readbackを加えない。
+
+[実測](gi-update-hitch-progress.md)のCoreCLR対照／改善は各34確認、finite transient104／packed84確認passed。開始IPC319／171→17／40ms、採用195／205→122／98ms、採用sample286／279→222／161ms。Cube全bits一致・Source stale旧warm・通常転送0・exact Restart・正常回収を確認。Native publishと既存scalar sourcegenは成功、Native自動GI全GPUや追加timing Native wireは別。同条件各1runで、前工程1.4秒を今回対照で再現していないため直接比較しない。
+
+次はfull Snapshotの複製・再検査、reply／audit保存、consumer接続／Present境界の同期負荷を絞る。完全保存・具体診断・候補失敗旧版保持を削らずに進め、producer世代再初期化／Cube資源更新をその後に評価する。無hitch・16.7ms hard予算・長期60、一般GI品質／時間blend・多Probe／GPU積分／ray／多bounce、他Target／SDK／LLM制作評価／全旧回帰／CI／正式保存点は後続。2 Probe完全保存容量の延期を維持する。
+
+### 10.44 同じ物理大気Sourceから空・太陽光・IBL・遠景を制作する
+
+[公開C#契約](../spec/atmosphere-sky-v1.md)の`AtmosphereParameters`／`AtmosphereModel`／`AtmosphereSky`から、metresで検査する球状Rayleigh／Mie単一散乱、任意ozone吸収と地表球の太陽遮蔽を構成する。準備した同じ所有Sky Cubeを背景とDiffuse／Specular IBLへ渡し、直接太陽光には同Sourceのattenuated beam-normal irradianceを使う。Solar diskはIBL Cubeから除外して表示へ別に加える。作者が世界scale・太陽方向・散乱／吸収を明示し、固定Shader列やSample分岐を通常制作の条件にしない。
+
+一般Color／ComputeのHDR Cubeを実GPU・Device／Target検査・Inspect・owned保存へ接続し、IR18／Cube Plan16／対応ABIを使う。旧Cubeなしschema／ABIと既存容量を維持する。遠景は公開同View Depthから8／16 segment、17高度solar knot、reference周辺最大10kmの局所近似でRGB transmissionとscatteringを合成する。CPU準備を通常Tick／Drawで繰り返さない。
+
+[主要確認・原本](atmosphere-sky-progress.md)はWindows CoreCLR CPU92／GPU12 passed。96×64のCPU参照との最大差はS1.30385e-8／T7.15256e-7／合成2.38419e-6。clear背景・alpha保持、156,394bytes owned compiler-free cold exact、失敗旧候補保持、4owner568／568・live0／allocation0、実1080p240frame／通常画像転送0を確認した。Sampleは15Pass、旧数値一枚33,177,600bytes（31.64MiB）の論理削減。全native容量差や長期60は認証していない。
+
+最終Sampleのwarm207frameではSky GPU中央値0.266240ms、Aerial0.435200ms、同frameの合計0.701440ms。producer wall中央値17.5153／p95 20.1844ms、GPU span中央値12.597344／p95 13.295040msで、全frame16.7ms以内とはしない。native peak758,504,344bytes、producer530／530・discovery76／76・consumer23／23とNT／export／processの回収を確認した。最終のground／far／aerial clipを変えたv2と旧v1は同条件速度比較に使わない。
+
+最終Catalog v42／21契約／32,537bytesは`volume.fog`のFog scalar TとAerial RGB T／S、Cube／Capability、Aerial1Pass／追加Bufferなしを明示するmetadata修正。CPU92を再確認し、描画式・GPU原本は変更していない。計測時の32,549bytesとProductは履歴に残す。[実GPU録画GIF](../artifacts/physical-atmosphere/prism-atrium-atmosphere.gif)／[1080p画面PNG](../artifacts/physical-atmosphere/prism-atrium-atmosphere.png)を保存し、録画の明示Capture readbackを通常FPSへ換算しない。
+
+次は必要な品質・費用の条件を分け、multiple scattering、雲／雲影、ground bounce、地形Volume Shadow、view高度／太陽／mediumの動的LUT更新・再Cookを選ぶ。NativeAOT大気全GPU／SDK／他Target、一般品質／長期60、LLM制作評価／全旧回帰／CI／正式保存点は後続。10.43以前の大気／一般Color・Compute Cube未実装は各時点の履歴として読む。GI更新の同期負荷と2 Probe完全保存容量の延期を維持する。
+
+### 10.45 大気の5工程を公開APIへ接続し、GPU費用を次の優先課題にする
+
+[公開契約](../spec/atmosphere-transport-v1.md)から、GPU透過LUT→local isotropic複数散乱／Lambert ground→背景完全世代→Volume Shadow→Box雲を順に追加した。固定Shader列を増やさず、作者の型付きdensity／solar transmission／Shadowを一般Shader／Pass／Resourceへ接続する。既存Uniform handleをRequireParameter<T>で再利用でき、同じ宣言は値更新・Cook・Inspect・owned cold・候補交換へ進む。一般Colorの保存も既存DPV6圧縮fallbackへ接続し、physical512KiB／expanded8MiBとShader／Pass上限を維持する。
+
+CPU189、Lookup29／Transport15／Runtime16／Cloud50（CPU28含む）がpassed。LUT全texel／世界位置solar、MS／groundのenergy、Volume Shadow、雲の全HDR参照、背景完全Sky／sun／IBL世代、失敗旧版保持、compiler-free owned cold、通常画像転送0・native回収を確認した。詳細と失敗原本は[進捗](atmosphere-transport-progress.md)。Catalog v43／21契約／32,682bytes。
+
+作者Sample16Passの1080p GPU描画／1440×810共有Present240回、warm207frameでは大気＋雲GPU中央値16.243712ms、producer33.2229ms。60FPS未達で、旧局所積分からの速度改善とはしない。GPU LUTは毎Draw生成、複数散乱はCPU local isotropic表、Runtimeはstrict latest／CPU背景準備＋同期GPU交換。Cloudは8／16 view step＋4 sun sampleの単一散乱で、cloud-ground shadow／Temporal／joint transportは後続。
+
+次はSky View／Aerial Perspectiveの再利用LUT、低解像度評価＋Depth-aware upsample、GPU実行範囲の絞り込みを公開制作から選べるようにする。続いてdirty依存cache／背景GPU採用と連続Sourceの明示lag／時間blend、雲影／時間filter／空と雲のjoint transportを進める。現行参照経路と完全世代・具体拒否・候補失敗旧版保持を残す。Native全GPU／SDK／他Target／長期60／LLM制作評価／全旧回帰／CIは別受入。GI同期負荷と2 Probe保存容量の延期を維持する。
+
+### 10.46 再利用LUTと低解像度RGB輸送を公開制作から選ぶ
+
+[公開C#・cache契約](../spec/atmosphere-volume-performance-v1.md)の一般Retained `WhenInputsChange` Computeから、Uniform／実View／immutable sample／成功producer generationに基づく再利用を接続した。pending世代は成功Fence後に確定し、Inspect／Reset／Graph no-dispatchとowned coldの再生成へ接続する。ValidはFence完了を示し、finite品質は候補全float検査で別に確認する。失敗候補は旧ownerを保持する。従来EveryFrame／cache無し保存bytesを維持し、cache使用Planのみ17。
+
+作者のAtmosphere5Passは透過表＋実EyeのSky View、毎frame低解像度Aerial S/T＋合成。Cloud3Passも共通 `VolumeTransportAuthoring` の型付き評価callbackから作る。level0..3、NPOT ceil、Depth中心一致、RGB transmissionと4tapのDepth gateを公開する。Shadowは現在frameで評価する。関連値の変更は完全候補を再制作し、複数Passのatomic no-Cook値変更を実装済みとはしない。Sky view表と再利用大気透過表は実装済みだが、独立cloud lighting／Aerial distance 3D LUTは未対応。
+
+[主要確認と実測](atmosphere-volume-performance-progress.md)はCPU68、cache GPU88、precision7／Volume17／Atmosphere18 passed。owned compiler-free cold・不正候補旧版保持、通常画像転送0、24回収観測3,591／3,591・live0／allocation0。Catalog v44／21契約／32,322bytes、既存Shader／Pass／保存上限を維持する。Sampleは既存Extended profileを明示し21Pass、エンジン内部にSample用分岐を足さない。
+
+同Product・固定時刻、各240共有Presentの207 warm frameで、大気＋雲GPU中央値16.502784→4.748288ms（約71.23%減）、producer wall33.4919→21.6126ms（約35.47%減）。producer1920×1080／Swapchain1440×810。60FPSと動画品質は未認証。logical transient4枚をphysical2枚へ共有するが、総native allocationは4,281,248bytes増加する。固定RGB8画面差MAE .05772／255は一般品質合格とはしない。
+
+次は残るhost／GPU主費用を絞り、薄形状・雲輪郭の直接fallback／Temporalと動画Scene品質を比較する。Depth一致tap無しのidentityは背景漏れを抑える代わりに霧／雲が欠ける。続いてdirty CPU表／背景GPU採用待ち・Source lag／時間blend、雲lighting LUT／雲影／joint transport。Native全GPU／SDK／他Target／長期60／LLM制作評価／全旧回帰／CI／正式保存点は別工程。GI同期負荷と2 Probe保存容量の延期を維持する。
+
+### 10.47 CPU準備・輸送二出力・画面データ・共有表示の高速化
+
+[公開C#・所有・保存契約](../spec/render-60fps-priority-v1.md)と[結果・測定条件](render-60fps-priority-progress.md)に従い、通常Deferred DrawのCPU準備、S/Tの共通評価、画面効果の読み取り、共有表示の同期を順に削減した。外部の可変Frameは毎Draw隔離・検査し、同じ同期Draw内の私有準備をGeometry／Shadowへ共有する。Meshは私有Vertex／Index全byte比較、InstanceとUniformはGPU payloadの全bits一致で再利用し、作者SHAやobject identityだけを信頼しない。次Drawの公開入力へ私有準備証明を持ち越さず、失敗候補の旧owner保持を維持する。
+
+一般の公開 `BuildComputePair`／`RenderComputeOutputBinding`／`ComputePair` から、二つの名前付きFloat4／Noneを同extent・同lifetimeの別RGBA32F Resourceへ一度のdispatchで出力する。両root／alias／owner／finite検査、Retained cacheの一世代、Inspect／owned coldへ接続し、pair選択時だけIR19／pair ABI／ColorPlan18を使う。単出力の旧4hashと保存bytes、32Native／4096node／8 sampled Resource等の既存上限を維持する。最初の4段階のCatalogはv45／21契約／32,758bytes。
+
+大気・雲のS/Tを一回のraymarchへまとめ、画面効果は既存 `GBufferImage` を借用してguide生成／copyを省く。`ReuseSpatialCenterFetches` は九tapのうち中心tapの値を共有し、重みと加算順を維持する。Postと共有copyは同Submitへまとめ、Source Fenceを残して定常producerの3→2回を確認した。QueueSubmit単独のhost時間はこの比較では未記録。phaseから同frame Fence待ちを除いた残差にもcommand終了やcache処理等を含むため、単独Submit時間としない。
+
+同Product・同Scene・固定時刻の段階別240共有Presentでは、S/Tの大気＋雲GPU中央値4.740096→2.887680ms（約39.08%減）、GBufferImageの全native allocationは68,567,552bytes（約65.39MiB）減。centerはAO／SSR spatialのGPU時間を減らした一方、wall p95とack throughputは悪化した。conditional一括もGPU合計／wall中央値が悪化し、Sampleで無効を維持する。共有Submitはwall中央値約.49%減だがp95／ack throughputは微悪化。異なる段階の数値を一つの前後runとして合算しない。全比較の固定RGB8画像一致、通常画像転送0・正常回収は、一般動画品質や全HDR参照の認証とは分ける。
+
+最初の4段階を終えたv4レシピの動画600共有Presentでは、当時のNoProfile指定のnormal567frameで成功Present ack throughput49.7103FPS、間隔中央値19.9332／p95 23.7317ms。空環境値問題があるためProfiler無効の証明へ使わない。producer1920×1080／Swapchain1440×810のscaled Presentであり、60FPSとphysical scanout／長期安定性は未達・未認証。前工程の固定時刻・profiler付きFPSから動画の改善率を作らない。最終v4のSource／Product証拠と旧v2／v3の互換修正前の測定を区別する。
+
+追加では、構築時に完全検査した私有 `RenderSceneFrame` のtyped内部proofを共有Drawへ接続した。公開 `ToForwardFrameInput()` はfresh copyを返し、外部の可変FrameとBackend Material／View／Motion／Shadow／ownerの検査を維持する。Live最大2件FIFOは直列reply readerと次のproducer Drawを重ね、queued ownerのexact release、Reload／Save／Close前のdrainを維持する。Draw自身のGPU Fence待ちは外していない。
+
+Builderは私有meshとWorld／VP／LightVP／Eye／Orthoのexact一致でinstance変換頂点loopだけを再利用する。mesh／material／shape／Camera／Binding／UIは毎回検査し、完全Frame成功後だけreceiptを採用する。Remove／geometry変更で無効化し、保持は現在instance最大4096件。`RenderSceneBuilder.InspectValidation()` は走査／再利用回数を返す。最終v6はCatalog v46／21契約／実32,763bytesで、pair選択時IR19／Plan18と既存上限は不変。
+
+v5の同Product・各600動画Presentでは、可変入力＋同期48.9922→typed私有入力＋同期52.1592→typed＋FIFO57.2215FPS。Builder比較は別のv6 Productで、両FIFO・各600動画Present、旧検査56.5921→receipt reuse61.1537FPS、入力中央値1.8873→.6440ms。v6 reuseの成功reply host read間隔567件は平均16.3522／中央値15.9836／p95 20.2378ms、188／567が16.67ms超。観測平均throughputが60を超えても安定60FPSは未達で、v5／v6の異なるProductを一つの前後比較に合算しない。producer1920×1080／Swapchain1440×810 scaled、consumer生成時刻／physical scanoutは未測。NoProfile指定はWindowsに残る空環境値を旧Profilerが有効扱いするため実際にはProfiler有効だった。producer-63484.ndjsonの12,596,371bytesを証拠として旧原本・値を保持し、無効条件とした記述を訂正する。
+
+追加GPU115確認／Catalog73確認passed。通常画像転送0、native live／allocationとNT handleの残存0を確認した。v5ではFIFOのinvalid→valid Reload／Capture／Closeを52frame、同期／FIFO各32 fixed Presentの最終PNG exactを確認した。固定RGB8一致は一般動画品質の認証とは分ける。真のGPU複数frame所有、SSR rawと残るhost外れ値、薄形状・雲輪郭／Temporal／雲lighting LUT・雲影、Native全GPU／SDK／他Target／LLM制作評価／全旧回帰／CI／正式保存点は別工程。GI同期負荷と2 Probe完全保存容量の延期を維持する。
+
+### 10.48 Camera移動のCPU準備とDeferred全Frameの共通Fence
+
+[公開C#・比較契約](../spec/render-60fps-priority-v1.md)のCamera headroomを、初回完全成功したexact私有Mesh／Worldの頂点receiptへ接続する。初回のPosition／実World出力の最大絶対値から、現在clip／lightClipとPerspective Eye差／LengthSquaredに十分なfloat演算余裕をdoubleで示す。余裕不足は旧頂点loopで判定し、有効な大座標cancellationを上界だけで拒否しない。Normalの1e-8境界はexact Mesh／World検査を再利用し、近似boundsへ置換しない。
+公開mutable Frame、静的資産／Camera／inverse／clip matrix／shape／ID／Binding／UIは従来検査を維持。receiptは完全Frame成功後だけ採用し、4,096件上限、削除と失敗editの保持も維持する。`InspectValidation()`はCameraHeadroomReuses／Fallbacksを返す。`RenderSceneFrame.Camera`と`BuildFrame(..., directionalShadowSelectionCamera: ...)`で現在の値Cameraと明示Cascade選択を一度のowned検査へ載せる。
+
+DeferredはSource Geometry／Lighting／追加出力とPost、通常共有copyを一つのowner Submit／Fenceへまとめる。Source用208bytes Uniform／descriptorをPostから分離し、同Submit内のhost書き換えを防ぐ。Source metadata／Query／History／View／Motion／Retained compute世代／共有publicationは共通Fence成功後だけ確定する。受理済みSubmit後の失敗はpoisonで扱い、未完了GPU資源へrollback成功と称して戻さない。cold History初期化／explicit reset／診断Captureは別Submitのまま。公開submission modeと比較環境変数から実経路を観測できる。
+
+[moving-camera-v7](../artifacts/render-60fps-priority/moving-camera-v7/report.json)はCPU／GPU182確認passed、2owner640／640。[frame-submission-v7](../artifacts/render-60fps-priority/frame-submission-v7/report.json)は117確認passed、4owner1,248／1,248。[shared-copy-v8](../artifacts/render-60fps-priority/shared-copy-v8/report.json)は親9＋対照32／改善38確認passedで、default Source／Post統合の実定常Fenceはcopy分離2／統合1。共有producer／consumer／discoveryの最終全資源集計は進捗で確認する。Catalogはv47／21契約／実32,756bytes、75確認passed。IR19／pair ABI／Plan18と既存容量を維持する。
+
+v9ではowner内Material ID別最大128件のexact immutable `ShaderProgram`／resolved `MaterialProgramBinding`参照から、成功した`ValidateBinding`／immutable Texture・Cube backend検査と同じ論理容量subtotalだけを再利用する。Shadowを含むBindingは対象外とし、現在Camera／Cascade／mutable Mesh UV／BaseTexture／合計budgetの検査を毎Draw維持する。これはShader GPU出力やFrame／History受理の証明ではない。`ENGINE_RENDER_LEGACY_MATERIAL_VALIDATION=1`はowner構築時に固定し、旧CPU準備比較でもcacheを無効にする。[material-validation-v9](../artifacts/render-60fps-priority/material-validation-v9/report.json)は57確認passed、4owner582／582・live0／allocation0。cold／exact参照／同値の新参照／Uniform変更／public mutable MeshとUV退化／texture意味／予算拒否、旧／新Color・HDR全bits、失敗GPU候補の旧選択保持を確認した。Probe／Live Buildは警告0／error0。public schema／単出力hash／Catalogの追加変更はない。
+
+NoProfileの不具合を修正し、empty／whitespace環境値を無効にする。PowerShell launchは`[NullString]::Value`でunsetし、ownerの`IsGpuProfilingEnabled`を確認する。Profiler無しFPSとProfiler付きPass分析を別runにする。bounded first-person sampleは`run.ps1 -FirstPerson`から毎Frameのtranslation／yaw／pitchを公開SetCameraへ渡し、固定の明示Cascade選択Cameraを使う。v7のtrue NoProfile動画600は予備平均61.78FPS／reply p95約20.13msの履歴で、以下の固定animationStep 1/60のv8／v9から改善率を作らない。10.47のProfiler付き数値との比較も行わない。
+
+v8は同Product・同一軌跡・動画各600共有Presentで、Camera準備とSubmitを個別に比較した。
+
+|v8の構成|平均throughput FPS|入力中央値 ms|
+|---|---:|---:|
+|旧Builder＋2Submit|60.17395|1.5188|
+|新Builder＋2Submit|60.04819|.9262|
+|新Builder＋1Submit|62.30774|.7872|
+
+Camera準備のCPU費用は減ったが、2Submitのthroughputは改善していない。1Submitの最終reply read間隔はp95 20.129／最大30.4872ms、16.67ms超164／567（旧245／567）で安定60未達。producer1920×1080／Swapchain1440×810 scaledであり、physical scanoutと長期60を認証しない。
+
+v9は別の同Product内でMaterial検査フラグだけを切り替え、一人称動画各600を比較した。
+
+|v9の観測|旧Material検査|exact参照再利用|
+|---|---:|---:|
+|平均throughput FPS|63.36068|63.87478|
+|reply p95 ms|19.8416|19.1548|
+|reply最大 ms|29.5352|30.8118|
+|reply 16.67ms超／567|138|113|
+|Draw p95 ms|17.8555|17.5400|
+
+平均とp95の改善は小さく、最大reply時間は悪化した。Frameごとのばらつきと安定60は引き続き課題とする。Camera599変更とtrue NoProfile、old/newの同seq8／600 Capture RGBA一致、通常画像転送0を確認した。v8 Reload77frameはfailed候補の旧Capture保持→成功再接続／新Capture→Closeを確認し、2producer1,106／1,106、consumer35／35、discovery76／76、export／NT18／18・outstanding0／ALC0。最終v9のSource384／Product16照合原本は専用進捗とcompletion-v9.jsonを参照する。
+
+次は3 Cascade／casterの頂点重複検査とLighting／cullingのCPU・GPU主費用を削減する。真のframe跨ぎGPU所有、任意長距離移動でのCascade自動配置、Sky LUTのView依存細分化、SSR／雲の一般動画品質、他Target／Native全GPU／SDK／LLM制作評価／全旧回帰／CI／正式保存点は別工程。GI同期負荷と2 Probe保存容量の延期を維持する。
+
+## 10.49 大気の背景GPU準備と公開Cloud lighting LUT
+
+2026-10-07。ユーザーが列挙した5段階は10.45の初回範囲を実装済みとして保持する。今回の対象は[大気残務の進捗](atmosphere-residual-progress.md) / [公開C#契約](../spec/atmosphere-background-and-cloud-lighting-v1.md)に従う追加。標準C#制作→型付きShader／Pass／Resource→実行計画→開発支援の四層と、人間／LLMが同じAPIを使う方針を維持する。
+
+|対象|今回の制作経路|境界|
+|---|---|---|
+|Sun／Sky／IBL完全世代|AtmosphereRuntimeAuthoring.PrepareUpdate／TryCommitPreparedで私有Job／Cooker・owned package・GPU候補検査を単一背景laneへ接続。idle採用時だけ同Source／lease／Session revisionを照合し、成功だけAck|受理済みoffscreen Session限定。採用前の失敗は旧版保持。取消／退役Completionと採用成功を区別する。共有Game Viewのstaged再接続は別|
+|雲の太陽側照明|VolumetricCloudLightingLutAuthoring.Buildからpacked XYZのRetained Computeへ、通常／低解像度Cloudの明示lightingLutへ接続。既定32KiB、cloud-only RGB Tを型付き8 knot補間で読む|Camera／太陽energyは既定LUT生成依存ではない。Box／extinction／sun direction／density変更は完全candidate。同IRのCook cacheを使い、未指定の旧直接積分を維持|
+|探索・保存|既存volume.fog契約で新APIと最小C#例を取得し、公開Pass依存・Inspect／Completion・owned coldへ接続|実装済みと主要確認済みを区別する。確認結果と条件は専用進捗へ|
+
+32 Native関数／4096ノード／既存の数値buffer・Pass・保存上限を維持する。これは3D Texture Backendや雲の多重散乱・地表Shadowの実装を意味しない。太陽energy／phase／albedoと大気透過／world Shadowはconsumerで明示合成し、LUTへ混入させない。
+
+次の候補は以下。各項目の通常確認は今回の変更に直接関係する主要経路へ絞り、全旧回帰や全Targetの正式受入は別に置く。
+
+1. Console／共有Game Viewの完全大気Asset採用と明示更新scheduler。
+2. 連続Sourceのstrict starvationを扱う明示lag／最大age／時間blend。古いSourceを最新として偽らない。
+3. 係数依存CPU表の再利用、背景GPU準備のDevice／最終採用費用とGPU contention。
+4. Cloud lighting格子の密度・風・Sun方向／Camera移動の品質、薄形状fallback、雲→地表ShadowとTemporal。
+5. 3D weather／streaming、雲の多重散乱、大気・雲joint transportと非局所多bounce。
+
+10.48の3 Cascade／caster重複検査、Lighting／cullingの性能残務、他Target／Native全GPU／SDK／長期60／LLM制作評価は取り消さない。GI同期負荷と2 Probe完全保存容量の延期も維持する。
+
+## 10.50 Console大気統合・選択Sunの雲影・低解像度Cloud Temporal
+
+[公開C#・所有と保存](../spec/development-atmosphere-and-cloud-v1.md) / [代表結果・費用・残務](development-atmosphere-and-cloud-progress.md)。前工程のConsole／地表雲影／Temporal残務を、標準C#→型付き宣言→GPU実行→保存／診断に接続した。
+
+`AtmospherePipelineAsset`のDPA1は同じSource／recipe／Sun／Sky／IBL receiptとowned DPVを保持する。明示Source notificationからgeneric automatic／staged Asset、診断owner、共有Game View再接続とexact Restartへ接続する。Sampleはlegacy geometry Shadow無効化を明示し、一般Shadowの世代一致を偽らない。任意callbackのBundle消費一致は作者の契約で、metadataだけで自動認証しない。
+
+`CloudGroundShadowAuthoring`は選択Sunの直接GGX項だけを雲のRGB透過率とgeometry Shadowで減衰し、他Light／Emission／IBLを保持する。`CloudTemporalAuthoring`は低解像度S/depth・T・world midpointの3 Historyを使い、前の完了Cameraへの空間投影、receiver depth／hit検査、現在3×3 clampからS/Tをresolveする。一般`RenderPreviousViewShader.Project`と`NumericHistory(id,extent,initial)`を公開し、使用時だけIR21／Plan19とする。失敗旧warm／成功cold／cut／appearance reset、旧schemaと資源上限を維持する。
+
+[Weather module](../assets/showcase/prism-atrium/WeatherModule.cs)は一人称Camera、雲LUT、地表影、Temporalを公開APIだけで組み立てる。新構成のHi-Z2段は明示で、16 Storage／32 Native／24 Extended Pass／4 History／256MiBを維持。1080p producer240 frame、通常画像転送0、共有peer ack平均約62.94FPSは確認したがp95 17.73／最大29.48msで安定60は未達。GPU timestampや旧構成A/Bと区別する。
+
+次の順は、変形しない雲の動画品質／薄形状fallback／Shadow費用、明示wind・密度変形の追跡、連続Sourceのlag／age／blendと係数別CPU表reuse、非局所MS／joint atmosphere-cloud transport。Console authoring UI・一般Shadowの大気世代、自動GIと大気lane併用は別の明示契約を要する。Native全GPU／SDK／他Target／LLM制作評価／全旧回帰／CI／正式保存点、GI同期予算と2 Probe保存容量の延期を維持する。
+
+## 10.51 一般Compute→Geometry・反射する不透明Gerstner海面
+
+[公開C#・GPU検査・所有と保存](../spec/compute-geometry-and-ocean-v1.md) / [代表確認・費用・残務](compute-geometry-and-ocean-progress.md)。標準C#→型付き宣言→実行計画→診断・保存の四層に、一般頂点Bufferの橋渡しを追加した。水専用のBackend分岐を通常制作に要求せず、`OceanWaveAuthoring`を公開契約の上に置く。
+
+`RenderAuthoringComposer.Resources.GeometryVertices`は明示`VertexRead`付きの固定Retained RGBA32Floatを、32byteの`ForwardVertex`列として既存Meshの静的indexへ接続する。pre-sceneのCompute／Copy依存閉包を同frameのForward／fused Deferred／Shadowより先に実行する。Scene出力への循環、transient頂点Buffer、tangentを消費する材質、legacy Deferred／単独GBuffer Drawは具体的に拒否する。初回Worldはrigid orthonormal、Vertex Shaderはidentityに限定し、変形したMeshのrigid Motionを有効な対応として扱わない。
+
+host側の保守的Bounds／変換headroom検査に加え、GPU guardが頂点のfinite／Bounds／Normalを検査して安全な頂点Bufferを生成する。通常Fence後にMeshごとの小さい検査metadataを読み、失敗した候補の公開を拒否する。波の頂点列や画像を通常描画でCPUへ戻さない契約で、Bounds、guard資源費用、Inspect出所、旧受理版保持と回収を公開境界へ接続する。新機能を使用したPlanだけschema20とし、guardとComputeのowned productからcompiler-free coldでGPU内容を再生成する。初回TargetはWindowsの`compute-geometry-v1`。
+
+`OceanWaveAuthoring`は最大8のGerstner波、解析Normal、Time Uniform、全時刻を覆う保守的変位envelopeを提供する。既存Material／Lighting／反射APIと組み合わせる反射する不透明海面がR27の限定着手である。最小C#例と診断は公開契約に、CPU・代表GPU・失敗候補の旧状態・資源回収・短い性能観測の実際の結果は専用進捗に記録する。一般動画品質、安定60、LLM制作評価の達成とは区別する。
+
+後続はFFTのスペクトル波、透明・屈折、泡と岸／深度の表現、正確な前変形Motion、水中、LOD／tessellation、Console／SDK全面統合、他Target。流れや浮力など権威あるSimulationへの入力は別契約とし、描画GPU結果を直接戻さない。10.50の大気・雲、10.48のShadow／Lighting／culling性能、Native全GPU／全旧回帰／CI／正式保存点、GI同期予算と2 Probe保存容量の残務を維持する。
+
+## 10.52 同View Layer・空気側の屈折／水深の色／泡・GPU FFT
+
+2026-10-08。[公開C#・同View Layer・所有と保存契約](../spec/water-surface-and-fft-v1.md) / [代表確認・費用・残務](water-surface-and-fft-progress.md)。10.51のCompute→Geometryを維持し、今回依頼された4要素を標準C#→型付き宣言→同frameのGPU実行→診断・保存へ接続した。
+
+一般の`RenderSceneSelection`と最大1つのDeferred Layerは、同じScene／View／instance順序を使い、明示ObjectIdのInclude／Excludeだけを変える。LayerのHDR Colorと名前付きDepthを公開し、primaryと同じfused Submit／Fenceで完了する。Layer照明の値変更・Reload、現在値保存、全HDRの候補finite検査と原因Passへの診断へ接続した。独立layer Shadow／Point・Spot Lightの安全性検査とHistoryのappearance署名にも含めるが、これらの実GPU品質・History consumer品質を今回認証したとはしない。Layer使用時だけColorPlan21／Deferred JSON4とし、旧schema／既存上限を維持する。
+
+`WaterSurfaceAuthoring`は公開Depth／Normal／Viewと背景Colorから、空気側のscreen-space Snell屈折、3回の投影Depth補正、世界単位の光路に沿うBeer–Lambert減衰と明示散乱色を構成する。無効・画面外・前景の屈折先は拒否して明示fallbackへ戻す。反射を入射radiance／応答済みで区別し、Fresnelの二重適用を避ける。浅瀬の距離と法線勾配による泡は瞬間的なcoverageで、流れ・寿命・Historyを備えた泡とは区別する。
+
+`OceanFftAuthoring`はseed付きPhillips spectrumを所有し、N8／16の位相更新→行／列radix-2 inverse FFT→height／slope→生成頂点を通常の公開Compute／Bufferで宣言する。Timeだけの更新は再Cook不要。独立double DFTは診断専用で、毎frameのCPU波形生成や直接DFT Shaderへ置き換えない。初回は1つの周期height-fieldで、水平choppiness・多帯域cascade・LODは後続。
+
+Windows CoreCLRの最終`product-v7`／`api-v7`はAPI85確認、`gpu-v3`は69確認（CPU22を含む）がpassed。FFT107,360bytes／水面131,234bytesのowned coldで現在値・頂点・光学signal・画面の一致を確認した。8回収観測Created=Destroyed=1,891、live0／allocation0。192×128でwarm3後の24 ordinary Drawは各1Submit、通常画像／Tensor転送0、geometry guard16B、Cook0／新native0。Draw wall中央値1.5075／p95 2.7682／最大3.6125msは、小型offscreenの短い観測であり1080p／実Present／安定60の証明ではない。Catalog v51／21契約／32,702 UTF8bytes。
+
+次の順は、**1080p向けの背景軽量化・packed容量削減→Console／Reload／共有Game View→泡History・choppy FFT・cascade／LOD**。2つのStandard G-buffer＋2HDRだけで1080pの専用論理容量は284.77MiB、反射HDR追加で316.41MiBとなる。256MiB上限を増やして完成扱いにせず、背景sourceの費用を減らす。水中・正確な前変形Motion・流れ／浮力、Native全GPU／SDK／他Target、一般動画品質／LLM制作評価／長期60／全旧回帰／CI／正式保存点は別工程として残す。大気・雲と既存性能残務、GI同期予算と2 Probe保存容量の延期も維持する。
+
+## 10.53 水面の1080p容量削減とConsole統合（2026-10-08）
+
+[結果・残務](water-1080p-console-progress.md) / [公開契約・C#例](../spec/water-1080p-console-v1.md)。一般G-buffer Attachmentの明示半精度から実資源・Cook／保存・候補検査へ接続し、水面用の固定Pass列を追加しない。旧32bit契約／strict予算を保ち、単一水面＋同View Layer＋反射出力の1080p専用容量を削減する。Raw guideの量子化、Lighting／水面の正規化、変換前範囲検査、必要時ROIの費用を明示する。
+
+Console制作は固定recipeとowned DPVの検査・TickからのTime更新・完全Pipeline Reload・共有表示・Restartを使う。通常表示と診断容量を分離し、候補失敗時は旧値・画面を維持する。出所のframe完了と後続のdiagnostic copyを区別する。任意設定をwatcherで反映する制作、Topology／seed変更とmesh／DPVの一括再authoring、泡History・前変形Motion・大規模水面品質・長期60・Native／SDK／他Target・LLM制作評価は後続。
+
+Windows CoreCLR API81／GPU111／実Console19確認passed。2 Surface＋3 HDRの専用論理316.41→221.49MiB、専用native229.92MiBで既存256MiB内。実1080p共有Presentと波Time更新、私有候補準備中の旧Play進行、2光学Passの完全Reload、失敗旧版保持、exact Restart後のCapture一致を確認した。通常画像転送0、consumer59／59・NT27／27、producer各回収live0／allocation0・export27／27を確認。Source24fileの前後変更0は全依存閉包証明とは区別する。短期offscreen Draw中央値4.80615ms／最大7.6174ms、候補準備約2.64秒は長期60FPSの認証ではない。
+
+## 10.54 World泡の蓄積・大規模GPU FFT（2026-10-08）
+
+[結果・残務](water-foam-and-large-fft-progress.md) / [公開C#・時刻・所有契約](../spec/water-foam-and-large-fft-v1.md)。泡は公開Compute／NumericHistoryのworld平面fieldで保持し、明示source／一定flow、減衰→生成のoperator splittingから既存水面Signal.wへ接続する。screen Motionを変形水面へ流用せず、完了時刻の差とvalidからsame-time idempotence／rewind／gapを扱う。FFT slopeとworld角点のUV、半セルsample補正を公開し、Sourceを作者が変更できる構成を維持する。
+
+generic scalar `HistoryClockUniform`だけをappearance resetから除き、dispatch依存、有限検査、通常Uniform／材質／照明の保守的resetを維持する。宣言policyを所有保存とInspectへ接続し、使用するPlanだけ22。GPU Historyは保存せず成功Reload／新owner／Restartはcold、失敗候補は旧warm。world泡64²の追加論理192KiB、最大256²で3MiBで、既存History4／Buffer16／Extended Pass24／Native32／DPV512KiB等の上限を変えない。
+
+N8～256のSpectrumと最大128cellの描画gridを分離し、N32以上の二段radix-2 fusionでN256を10 Computeへ収めた。粗いgridを高周波filter／cascade／LODの実装と扱わない。最終Product v10／GPU v8は149確認（CPU85含む）、14回収3,185／3,185・live0／allocation0、Catalog v53／21契約／32,731bytes。N256 sparse DFT最大差.0001405477524は閾値.0002内、FFT単体owned161,293bytes。最終1080pのN256／grid64／foam64合成はowned205,675bytes、全native peak約454.66MiB、warm9 Draw中央値5.0535／最大6.6065msであり長期60やGPU timestampの証明ではない。先行v7のgrid128／中央値5.7382msは履歴として保存し、単一要因の改善率を作らない。
+
+実Console v2は25確認passed。Console v1のFMV1 Mesh上限拒否に対し、上限16,384vertices／49,152indicesを維持してN256／grid64 fixtureへ修正した。Consoleconfigはoptional FoamTimePassIdだけを追加し、domain／flow／sourceは完全owned DPVへ委ねる。実1080p共有Present／両Tick clock／完全Reload旧Play／malformed旧warm保持／別PIDのexact Snapshot・cold Restart／同clock Capture2回同hashを確認。2consumer59／59・NT27／27・Submit=Complete=Present220、pending0／live0／allocation0。producer5回収観測／handle2台帳は重複し得るためunique合算しない。19担当Source前後変更0、Console Product v2はwarning0／error0。共有connection切替80.5539msを無hitch／安定60としない。
+
+次はchoppy／Jacobian source、複数band／cascade・LOD／alias、前変形Motion、world岸sourceと一般Scene品質。水中／川・湖／物理波形・浮力、Native全GPU／SDK／他Target、LLM制作評価／長期60／全旧回帰／CI／正式保存点は別工程。既存大気・雲／GI・性能残務と2 Probe保存容量の延期を維持する。
+
+## 10.55 海の制作部品・優先順の追加実装（2026-10-08、代表GPU・固定Motionの1080p計測済み）
+
+[結果・残務](ocean-rendering-priority-progress.md) / [公開C#・制作と所有契約](../spec/ocean-rendering-priority-v1.md)。Three.js／TSLのように、作者が描画全体を標準C#で組み立てる基礎を維持する。便利な海の表現を公開Shader／Compute／Geometry／Color／Resource／Historyの上に置き、固定SampleのPass列や内部Shader文字列を変更することを通常制作の条件にしない。
+
+1のchoppy水平変位・Jacobianとworld泡、2の明示2帯域／固定格子／距離fade、3の同じ大気SourceからのSky／Sun／world反射ray Cloudは実GPU確認済み。強い波のworld逆写像、重複する帯域、不十分な格子密度、明示されないfiltered Sky上のsharp Cloudなどは、公開契約で具体的に拒否する。これらの限定確認を広大な海や一般品質へ拡張して扱わない。
+
+4～7は実装と代表GPU確認済み。再開後のproduct-v7／motion-v3は24確認、cost-v1は13確認passed。固定Time／CameraのMotion＋Temporal代表構成で実1920×1080共有Presentを短時間計測し、通常画像転送0・両process正常回収を確認した。`OceanFftFieldComposition.SampleSurface`と`OceanGeometryAuthoring.Build`で一般surface modifierを生成Geometryへ接続する。限定したidentity-World／固定indexed格子の`GeometryDeformationMotionAuthoring`は成功した旧頂点と旧Cameraを使い、`TemporalAntiAliasing.ResolveMotion/ResolveSurface`へ接続する。`WorldBathymetryAuthoring.AttenuateSurface`は深度のworld勾配をproduct ruleで接線へ含め、world岸sourceを泡へ渡す。`UnderwaterAuthoring`は同View LayerのColor／Depthから平均平面の有限RGB輸送を作る。`OceanInteractionAuthoring`は受理済み有限eventの解析height／勾配／泡注入を公開し、Geometry modifierと完全`WithState`へ接続する。APIの存在やCompile結果をGPU品質の確認済み証拠にしない。
+
+旧schema／既存容量・保存・History／Pass／Mesh上限を維持し、新契約を使用した構成だけを新schemaへ進める。候補失敗時の旧受理版保持、成功Fence後のHistory／Camera確定、必要時Tensor／Captureと通常表示の転送分離は共通基盤を使う。確定した数値・保存復元・失敗保持・回収結果は専用進捗へ追記する。
+
+[motion-v3](../artifacts/ocean-priority/motion-v3/report.json)は24確認、[cost-v1](../artifacts/ocean-priority/cost-v1/report.json)は13確認passed（それぞれ共通CPU10確認を含む）。[固定Motionの1080p計測](../artifacts/ocean-priority/cost-v1/motion-1080p/measurement.json)はN32／grid32・固定Time／CameraのMotion＋HDR Temporalを対象に、2秒warmup後の約1秒で119 Presentの資源退役を確認した。Source＋Post stage合計のGPU中央値4.945344ms、最初のGeometryから最後のPostまでのspan中央値4.656864ms、同期RPC中央値8.2634／p95 10.1074／最大19.1169ms。計測のPresent率118.3356/sはmaintenance1 Fence付きQueuePresentKHRの退役率で、物理scanout FPSではない。測定中の通常画像転送0、測定後の別診断Capture、producer／consumerのlive0／allocation0・NT handle回収を確認。producerの所有資源peak697,523,520bytes、consumerの別peak34,836,480bytesを記録し、Buffer一覧のalias合計や論理予算を全native peakと混同しない。既存上限を増やさず、Motion fixtureのStorageBudgetを既存最大256MiBへ明示opt-inした。Catalog v54／21契約のoverviewは30,640bytes、完全APIは個別契約から取得する。
+
+全海構成のConsole統合、1080pでの動く海・移動Camera、長期60FPSは未認証。一般clipmap／動的topology／stitch、強いchoppyの折返しとLagrangian泡、連続Camera LODと泡の入力継続政策、一般変形MeshのMotion、実breaking／shoaling Solver、波面の水中exit／TIR／physical caustics、透明spray／GPU粒子、川／湖と権威ある浮力・流れの別契約は後続。Native全GPU／SDK／他Target／LLM制作評価／全旧回帰／CI／正式保存点、既存大気・雲／性能／GI残務と2 Probe完全保存容量の延期を維持する。
+
+## 10.56 泡＋Motionの容量削減とConsole統合（2026-10-08、主要経路確認済み（Windows CoreCLR））
+
+[詳細結果・残務](foam-motion-console-progress.md) / [公開C#・精度・寿命とConsole契約](../spec/foam-motion-console-v1.md)。公開`PackedTemporalSurfaceHistory`と`TemporalSurfaceHistoryAuthoring`からDepth／Normal／IDの1枚への保存とHDR Temporalを組み立てる。world泡・旧頂点・packed Surface・HDRの4 Historyを使い、通常frameだけに必要なSignal／Motion等の寿命を明示FrameTransientとする。既存History／Pass／Buffer／容量・保存上限を維持し、標準C#の宣言から資源寿命と再利用を選べる基礎を保つ。
+
+旧packed Surfaceと旧HDRは同じ再投影donorを使う。packed Surfaceのraw texel loadは実寸の有限整数座標を要求し、作者は同RenderExtent／RGBA32Float、旧HDRの同RenderExtent／Nearestを宣言する。正規化したNormalとの誤差、IDのexact保持、cold／背景の拒否は公開契約へ記載した。HDR HistoryはTarget post入口へ渡すlinear HDRで、最終display出力とは区別する。
+
+Consoleは明示opt-inのMotion／Temporal設定をowned Pipelineの格子・構成・4 Historyと照合し、既存の完全Reload／共有Game View／cold Restartへ接続した。同clockでの泡保持とHDR Temporalの更新を別に検査する。Windows CoreCLRのAPI88／代表GPU38と`console-v4`の37確認passed／failed0、実1920×1080共有Present・通常画像転送0、候補準備中の旧Play進行、完全Reload／再接続、失敗旧版保持、2つのfresh Restart ownerの同cold scheduleでのCapture一致と正常回収を確認した。確認前後の対象354 source hashは差分0。成功済み`api-v2`／`gpu-v3`／`cost-v1`の原本と中断した`console-v3`を維持する。
+
+matched zero-clockの同Scene／同Shader・実1080p条件でproducer native peakは687.4282→655.7876MiB、31.6406MiB減。これは容量削減の短期観測で、GPU速度改善や長期60の証拠としない。Consoleのproducer retirement7／handle3はbackground台帳と重複し得る観測件数であり、独立した資源寿命総数へ合算しない。確定結果・回収原本は専用進捗を参照し、10.55の測定を新構成の性能証拠へ流用しない。
+
+長期60FPS、一般動画品質、全海表現のConsole認証、Native全GPU／SDK／他Target、LLM制作評価／全旧回帰／CI／正式保存点は別工程。10.55の一般clipmap・実breaking・physical caustics・透明spray等と、既存大気・雲／性能／GI残務、2 Probe完全保存容量の延期を維持する。

@@ -8,8 +8,8 @@ namespace Engine.Rendering.Vulkan;
 public sealed class RenderDepth
 {
     internal ColorPipelineBuilder Owner {get;}
-    public string ResourceId=>"depth";
-    internal RenderDepth(ColorPipelineBuilder owner)=>Owner=owner;
+    public string ResourceId {get;}
+    internal RenderDepth(ColorPipelineBuilder owner,string resourceId="depth"){Owner=owner;ResourceId=resourceId;}
 }
 public sealed class RenderNormal
 {
@@ -41,6 +41,14 @@ public sealed record RenderForwardOutputs(RenderColor Color,RenderDepth Depth) :
 /// <summary>Authored Deferred HDR and explicit same-frame guides. Depth/ObjectId use the G-buffer; Normal/Roughness use the owned canonical packing recipe.</summary>
 public sealed record RenderDeferredOutputs(RenderColor Color) : IRenderScreenOutputs
 {
+    internal RenderDeferredPipelineDefinition? Definition {get;init;}
+    public RenderGBufferLayout Layout=>Definition?.Layout??throw new RenderContractException("DEFERRED_DECLARATION_REQUIRED");
+    /// <summary>Raw same-frame attachment, sampled at nearest LOD zero in Compute/Color. Storage/field meanings remain available through Layout.
+    /// Sampling uses native texture component expansion: an RG attachment returns (R,G,0,1), unlike padded G-buffer capture/Lighting values.</summary>
+    public RenderImage Attachment(string id)=>Color.Owner.DeferredAttachmentImage(Definition??throw new RenderContractException("DEFERRED_DECLARATION_REQUIRED"),id);
+    public IReadOnlyDictionary<string,RenderDeferredLayerOutputs> Layers {get;internal init;} = new System.Collections.ObjectModel.ReadOnlyDictionary<string,RenderDeferredLayerOutputs>(new Dictionary<string,RenderDeferredLayerOutputs>());
+    /// <summary>Author-selected same-frame linear outputs owned by this composition.</summary>
+    public IReadOnlyDictionary<string,RenderColor> Lighting { get; internal init; } = new System.Collections.ObjectModel.ReadOnlyDictionary<string,RenderColor>(new Dictionary<string,RenderColor>());
     public RenderDepth Depth => Color.Owner.SceneDepth;
     public RenderNormal Normal => Color.Owner.SceneNormal;
     public RenderRoughness Roughness => Color.Owner.SceneRoughness;
@@ -131,9 +139,12 @@ public sealed class RenderCompositionDeclaration
         bool readsDeferredGuides=plan.Deferred is not null&&plan.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion);
         string geometryDepth=readsDeferredGuides?"depth":"gbuffer-"+forward+"-depth";
         string geometryIdentity=readsDeferredGuides?"objectId":"gbuffer-"+forward+"-objectId";
+        bool directGuide = plan.Deferred?.GuideStorage == RenderDeferredGuideStorage.GBufferImage && plan.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program));
+        string? directAttachment = directGuide ? plan.Deferred!.Layout.Attachments[RenderDeferredGuideContract.Attachment(plan.Deferred.Layout)].Id : null;
+        string GeometryPlane(string id) => id == directAttachment ? RenderSurfaceSampling.ResourceId : "gbuffer-"+forward+"-"+id;
         var declarations=plan.Deferred is {} df?new List<RenderPassDeclaration>{
-            new(forward,"surface-raster",["scene:"+scene,"view:"+view,"scene-material-bindings"],df.Layout.Attachments.Select(a=>"gbuffer-"+forward+"-"+a.Id).Concat([geometryDepth,geometryIdentity]).ToArray(),["deferred-surface-v1"],["gbuffer-"+forward+"-raster"],df.DefaultGeometry.Manifest.CacheKey),
-            new(forward+"-lighting","authored-gbuffer-lighting",df.Layout.Attachments.Select(a=>"gbuffer-"+forward+"-"+a.Id).Concat([geometryDepth,geometryIdentity,"view:"+view,"deferred-lighting-bindings"]).ToArray(),["extracted"],["deferred-surface-v1"],["gbuffer-lighting-"+forward+"-compute"],df.Lighting.Manifest.CacheKey)
+            new(forward,"surface-raster",["scene:"+scene,"view:"+view,"scene-material-bindings"],df.Layout.Attachments.Select(a=>GeometryPlane(a.Id)).Concat([geometryDepth,geometryIdentity]).ToArray(),["deferred-surface-v1"],["gbuffer-"+forward+"-raster"],df.DefaultGeometry.Manifest.CacheKey),
+            new(forward+"-lighting","authored-gbuffer-lighting",df.Layout.Attachments.Select(a=>GeometryPlane(a.Id)).Concat([geometryDepth,geometryIdentity,"view:"+view,"deferred-lighting-bindings"]).ToArray(),["extracted"],["deferred-surface-v1"],["gbuffer-lighting-"+forward+"-compute"],df.Lighting.Manifest.CacheKey)
         }:new List<RenderPassDeclaration>{new(forward,"forward-geometry",["scene:"+scene,"view:"+view,"scene-material-bindings"],["color","depth","objectId"],["forward-v1"],["shadow-pass","forward-pass"],null),
             new(forward+"-extract","hdr-extract",["color"],["extracted"],["tone-v1"],["extract-pass"],null)};
         if(plan.Deferred is {} deferredShadow&&deferredShadow.Binding.Shadows.Count>0)
@@ -144,10 +155,36 @@ public sealed class RenderCompositionDeclaration
             declarations[1]=declarations[1] with{Inputs=declarations[1].Inputs.Concat(maps.Select(m=>root+"-shadow"+m.Suffix)).Append(root+"-shadow-parameters").ToArray()};
             foreach(var map in maps.Reverse())declarations.Insert(1,new(forward+"-lighting-shadow"+map.Suffix,"directional-shadow-depth",["scene:"+scene,"scene-material-bindings","deferred-lighting-bindings"],[root+"-shadow"+map.Suffix],["deferred-surface-v1"],[root+"-shadow-producer"+map.Suffix],null));
         }
-        if(plan.Deferred is {} guidesSource && plan.Passes.Any(p=>p.ReadsSurface))
+        if(plan.Deferred is { GuideStorage: RenderDeferredGuideStorage.Decoded } guidesSource && plan.Passes.Any(p=>p.ReadsSurface))
         {
-            declarations.Add(new(forward+"-guides","gbuffer-surface-guides",guidesSource.Layout.Attachments.Select(a=>"gbuffer-"+forward+"-"+a.Id).Concat([geometryDepth,geometryIdentity,"view:"+view]).ToArray(),["deferred-guide-buffer"],["deferred-surface-v1","surface-data-v1"],["gbuffer-lighting-"+guidesSource.GuidesProducerId+"-compute"],guidesSource.Guides!.Manifest.CacheKey));
+            declarations.Add(new(forward+"-guides","gbuffer-surface-guides",guidesSource.Layout.Attachments.Select(a=>GeometryPlane(a.Id)).Concat([geometryDepth,geometryIdentity,"view:"+view]).ToArray(),["deferred-guide-buffer"],["deferred-surface-v1","surface-data-v1"],["gbuffer-lighting-"+guidesSource.GuidesProducerId+"-compute"],guidesSource.Guides!.Manifest.CacheKey));
             if(plan.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program)))declarations.Add(new("deferred-guide-copy","surface-guide-copy",["deferred-guide-buffer"],[RenderSurfaceSampling.ResourceId],["surface-data-v1"],["deferred-guide-copy"],null));
+        }
+        if(plan.Deferred is {} outputSource)foreach(var o in outputSource.Outputs.Values)
+        {
+            var inputs = outputSource.Layout.Attachments.Select(a=>GeometryPlane(a.Id)).Concat([geometryDepth,geometryIdentity,"view:"+view]);
+            if(o.Binding.Shadows.Count>0)
+            {
+                var shadow=o.Binding.Shadows.Values.Single();string sharedRoot="gbuffer-lighting-"+forward;
+                inputs=inputs.Concat(shadow.IsCascaded?shadow.Cascades.Select(c=>sharedRoot+"-shadow-cascade-"+c.Id):[sharedRoot+"-shadow"]).Append("gbuffer-lighting-"+o.ProducerId+"-shadow-parameters");
+            }
+            declarations.Add(new(o.ResourceId,"authored-gbuffer-output",inputs.ToArray(),[o.ResourceId],["deferred-surface-v1"],["gbuffer-lighting-"+o.ProducerId+"-compute"],o.Package.Manifest.CacheKey));
+        }
+        if(plan.Deferred is {} layerSource)foreach(var layer in layerSource.Layers.Values)
+        {
+            string root="gbuffer-"+layer.ProducerId,lightRoot="gbuffer-lighting-"+layer.ProducerId;
+            var planes=layerSource.Layout.Attachments.Select(a=>root+"-"+a.Id).Concat([layer.DepthResourceId,root+"-objectId"]).ToArray();
+            declarations.Add(new(layer.ProducerId,"surface-raster",["scene:"+scene,"view:"+view,"scene-material-bindings","selection:"+layer.Id+":"+layer.Selection.Mode+":"+string.Join(',',layer.Selection.ObjectIds)],planes,
+                ["deferred-surface-v1",RenderDeferredLayerDefinition.Capability],[root+"-raster"],layerSource.DefaultGeometry.Manifest.CacheKey));
+            var inputs=planes.Concat(["view:"+view,"layer-lighting-bindings:"+layer.Id]).ToList();
+            foreach(var shadow in layer.Binding.Shadows.Values)
+            {
+                var maps=shadow.IsCascaded?shadow.Cascades.Select(c=>(Suffix:"-cascade-"+c.Id,Id:c.Id)).ToArray():[(Suffix:"",Id:"")];
+                foreach(var map in maps){inputs.Add(lightRoot+"-shadow"+map.Suffix);declarations.Add(new(layer.ProducerId+"-shadow"+map.Suffix,"directional-shadow-depth",["scene:"+scene,"scene-material-bindings"],[lightRoot+"-shadow"+map.Suffix],
+                    ["deferred-surface-v1",RenderDeferredLayerDefinition.Capability],[lightRoot+"-shadow-producer"+map.Suffix],null));}
+                inputs.Add(lightRoot+"-shadow-parameters");
+            }
+            declarations.Add(new(layer.ColorResourceId,"authored-gbuffer-layer",inputs.ToArray(),[layer.ColorResourceId],["deferred-surface-v1",RenderDeferredLayerDefinition.Capability],[lightRoot+"-compute"],layer.Package.Manifest.CacheKey));
         }
         var genericShadows=plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).GroupBy(s=>s.ShadowProducer!.Id,StringComparer.Ordinal).Select(g=>g.First()).ToArray();
         if(plan.Deferred is null)foreach(var sample in genericShadows)
@@ -155,19 +192,54 @@ public sealed class RenderCompositionDeclaration
             var shadow=sample.ShadowProducer!;var ids=ForwardRenderer.GenericShadowResources(sample,plan);
             for(int i=0;i<ids.Length;i++){string suffix=shadow.IsCascaded?"-cascade-"+shadow.Cascades[i].Id:"";declarations.Insert(i,new(shadow.Id+"-depth"+suffix,"directional-shadow-depth",["scene:"+scene,"scene-material-bindings"],[ids[i]],["forward-v1"],["directional-shadow-pass-"+shadow.Id+suffix],null));}
         }
-        declarations.AddRange(plan.Passes.Select(p=>new RenderPassDeclaration(p.Id,p.Kind,(p.Kind=="compute"?Array.Empty<string>():new[]{p.Input}).Concat(p.AuxiliaryInput is null?[]:new[]{p.AuxiliaryInput}).Concat(p.ReadsDepth?new[]{"depth"}:[]).Concat(p.ReadsMotion?new[]{RenderMotionSampling.TableResourceId}:[]).Concat(p.Samples.Values.SelectMany(s=>s.ShadowProducer is not null?ForwardRenderer.GenericShadowResources(s,plan):[s.Resource])).Concat(p.Samples.Values.Any(s=>s.ShadowProducer is not null)?["user-uniform-"+p.Id]:[]).Distinct(StringComparer.Ordinal).ToArray(),[p.Output],new[]{Implementation(p)}.Concat(p.ReadsDepth||p.Samples.Values.Any(s=>s.ShadowProducer is not null)?new[]{"depth-sampling-v1"}:[]).Concat(p.ReadsSurface?new[]{"surface-data-v1"}:[]).Concat(p.ReadsMotion?new[]{"rigid-motion-v1"}:[]).ToArray(),p.Kind=="image"?["image-packing-pass-"+plan.Images.Single(i=>i.Resource==p.Output).Id,p.Id]:[p.Id],p.Shader?.Manifest.CacheKey)));
+        declarations.AddRange(plan.Passes.Select(p=>new RenderPassDeclaration(p.Id,p.Kind,(p.Kind=="compute"?Array.Empty<string>():new[]{p.Input}).Concat(p.AuxiliaryInput is null?[]:new[]{p.AuxiliaryInput}).Concat(p.ReadsDepth?new[]{"depth"}:[]).Concat(p.ReadsMotion?new[]{RenderMotionSampling.TableResourceId}:[]).Concat(p.Samples.Values.SelectMany(s=>s.ShadowProducer is not null?ForwardRenderer.GenericShadowResources(s,plan):[s.Resource])).Concat(p.Samples.Values.Any(s=>s.ShadowProducer is not null)?["user-uniform-"+p.Id]:[]).Distinct(StringComparer.Ordinal).ToArray(),p.OutputResources,new[]{Implementation(p)}.Concat(p.ComputePair is not null?new[]{ComputeShaderAuthoring.PairCapability}:[]).Concat(p.ReadsDepth||p.Samples.Values.Any(s=>s.ShadowProducer is not null)?new[]{"depth-sampling-v1"}:[]).Concat(p.ReadsSurface?new[]{"surface-data-v1"}:[]).Concat(p.ReadsMotion?new[]{"rigid-motion-v1"}:[]).Concat(p.Samples.Values.Any(s=>s.CubeAsset is not null)?new[]{"hdr-cube-sampling-v1"}:[]).ToArray(),p.Kind=="image"?["image-packing-pass-"+plan.Images.Single(i=>i.Resource==p.Output).Id,p.Id]:[p.Id],p.Shader?.Manifest.CacheKey)));
+        if(plan.UsesComputeGeometry||plan.UsesMaterialFields)
+        {
+            bool Prepass(string id)=>plan.GeometryPrepassIds.Contains(id)||plan.MaterialPrepassIds.Contains(id);
+            var prefix=declarations.Where(p=>Prepass(p.Id)).ToList();
+            declarations.RemoveAll(p=>Prepass(p.Id));
+            for(int i=0;i<plan.GeometryInputs.Count;i++)prefix.Add(new("geometry-guard-"+i,"geometry-validation",[plan.GeometryInputs[i].ResourceId],["geometry-safe-vertices-"+i], ["compute-geometry-v1"],["geometry-guard-"+i],null));
+            for(int i=0;i<declarations.Count;i++)if(declarations[i].Kind is "forward-geometry" or "surface-raster" or "directional-shadow-depth")
+                declarations[i]=declarations[i] with{Inputs=declarations[i].Inputs.Concat(Enumerable.Range(0,plan.GeometryInputs.Count).Select(g=>"geometry-safe-vertices-"+g)).ToArray(),RequiredImplementations=declarations[i].RequiredImplementations.Append("compute-geometry-v1").ToArray()};
+            if(plan.UsesMaterialFields)for(int i=0;i<declarations.Count;i++)if(declarations[i].Kind is "forward-geometry" or "surface-raster")
+                declarations[i]=declarations[i] with{Inputs=declarations[i].Inputs.Concat(plan.MaterialInputs.Select(f=>f.ResourceId)).Distinct(StringComparer.Ordinal).ToArray(),RequiredImplementations=declarations[i].RequiredImplementations.Append("material-field-v1").ToArray()};
+            declarations.InsertRange(0,prefix);
+        }
         if(plan.Deferred is null && plan.Passes.Any(p=>p.ReadsSurface)){int geometry=declarations.FindIndex(p=>p.Kind=="forward-geometry");declarations[geometry]=declarations[geometry] with{Outputs=declarations[geometry].Outputs.Concat([RenderSurfaceSampling.ResourceId]).ToArray(),RequiredImplementations=declarations[geometry].RequiredImplementations.Concat(["surface-data-v1"]).ToArray()};}
         declarations.AddRange(plan.Histories.Select(h=>new RenderPassDeclaration("history-store-"+h.Id,"history-store",[h.Source],[h.NextResource],["history-v1"],["history-store-"+h.Id],null)));
         declarations.Add(new("present-output","output-compose",[plan.OutputResource,"ui"],["output"],["tone-v1"],["scale-pass","ui-pack-pass","output-copy-pass"],null));
         if(declarations.Select(p=>p.Id).Distinct(StringComparer.Ordinal).Count()!=declarations.Count)throw new RenderContractException("TARGET_PASS_ID_COLLISION");
         passes=declarations.ToArray();
-        var rr=plan.Deferred is {} deferredResources?deferredResources.Layout.Attachments.Select(a=>new RenderResourceDeclaration("gbuffer-"+forward+"-"+a.Id,"image2D",a.Format,string.Join(";",a.Channels.Select((c,i)=>"rgba"[i]+"="+RenderGBufferLayout.Meaning(c))),"render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",forward,"gbuffer-"+forward+"-"+a.Id)).Concat([
+        var rr=plan.Deferred is {} deferredResources?deferredResources.Layout.Attachments.Select(a=>new RenderResourceDeclaration(GeometryPlane(a.Id),"image2D",a.Format,string.Join(";",a.Channels.Select((c,i)=>"rgba"[i]+"="+RenderGBufferLayout.Meaning(c))),"render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",forward,GeometryPlane(a.Id))).Concat([
             new(geometryDepth,"image2D",capabilities.DepthFormat,readsDeferredGuides?"device-depth-zero-to-one;same-frame-G-buffer-alias":"device-depth-zero-to-one","render",["depth-write","compute-sampled-read","transfer-read"],"plan-owned",forward,geometryDepth),
             new(geometryIdentity,"image2D","R32_UINT",readsDeferredGuides?"exact-object-id-background-zero;same-frame-G-buffer-alias":"exact-object-id-background-zero","render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",forward,geometryIdentity),
             new("extracted","buffer","float32x4","LinearColor;authored-radiance-plus-explicit-emission;no-exposure","render",["compute-write","compute-read","transfer-read"],"plan-owned",forward+"-lighting","extracted")]).ToList():new List<RenderResourceDeclaration>{new("color","image2D","RGBA32_SFLOAT","linear-hdr","render",["color-write","compute-sampled-read"],"plan-owned",forward,"color"),
             new("depth","image2D",capabilities.DepthFormat,"device-depth-zero-to-one","render",["depth-write","compute-sampled-read"],"plan-owned",forward,"depth"),
             new("objectId","image2D","R32_UINT","object-id","render",plan.Passes.Any(p=>p.ReadsMotion)?["color-write","compute-sampled-read","transfer-read"]:["color-write","transfer-read"],"plan-owned",forward,"objectId"),
             new("extracted","buffer","float32x4","LinearColor","render",["compute-write","compute-read"],"plan-owned",forward+"-extract","extracted")};
+        if(plan.Deferred is {} outputResources)foreach(var o in outputResources.Outputs.Values)
+        {
+            rr.Add(new(o.ResourceId,"buffer","float32x4","LinearColor;author-selected-same-frame-G-buffer-expression","render",["compute-write","compute-read","transfer-read"],"plan-owned",o.ResourceId,o.ResourceId));
+            if(o.Binding.Shadows.Count>0)
+            {
+                var shadow=o.Binding.Shadows.Values.Single();string resource="gbuffer-lighting-"+o.ProducerId+"-shadow-parameters";
+                rr.Add(new(resource,"buffer","float32","independent-metadata;shared-main-shadow-maps",shadow.IsCascaded?"96-floats":"20-floats",["host-write","compute-read"],"owned-import","lighting-output-binding:"+o.Id,resource));
+            }
+        }
+        if(plan.Deferred is {} layerResources)foreach(var layer in layerResources.Layers.Values)
+        {
+            string root="gbuffer-"+layer.ProducerId,lightRoot="gbuffer-lighting-"+layer.ProducerId;
+            foreach(var a in layerResources.Layout.Attachments)rr.Add(new(root+"-"+a.Id,"image2D",a.Format,string.Join(";",a.Channels.Select((c,i)=>"rgba"[i]+"="+RenderGBufferLayout.Meaning(c))),"render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,root+"-"+a.Id));
+            rr.Add(new(layer.DepthResourceId,"image2D",capabilities.DepthFormat,"device-depth-zero-to-one;same-view-selected-objects","render",["depth-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,layer.DepthResourceId));
+            rr.Add(new(root+"-objectId","image2D","R32_UINT","exact-object-id;background-zero;explicit-selection","render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,root+"-objectId"));
+            rr.Add(new(layer.ColorResourceId,"buffer","float32x4","LinearColor;selected-same-view-G-buffer-radiance","render",["compute-write","compute-read","transfer-read"],"plan-owned",layer.ColorResourceId,layer.ColorResourceId));
+            foreach(var shadow in layer.Binding.Shadows.Values)
+            {
+                var maps=shadow.IsCascaded?shadow.Cascades.Select(c=>(Suffix:"-cascade-"+c.Id,Size:c.Size)).ToArray():[(Suffix:"",Size:shadow.Size)];
+                foreach(var map in maps)rr.Add(new(lightRoot+"-shadow"+map.Suffix,"image2D",capabilities.DepthFormat,"directional-device-depth;full-Scene-casters",map.Size+"x"+map.Size,["depth-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId+"-shadow"+map.Suffix,lightRoot+"-shadow"+map.Suffix));
+                rr.Add(new(lightRoot+"-shadow-parameters","buffer","float32","layer-owned-shadow-metadata",shadow.IsCascaded?"96-floats":"20-floats",["host-write","compute-read"],"owned-import","layer-lighting-binding:"+layer.Id,lightRoot+"-shadow-parameters"));
+            }
+        }
         if(plan.Deferred is {} shadowResources&&shadowResources.Binding.Shadows.Count>0)
         {
             var binding=shadowResources.Binding.Shadows.Single();string root="gbuffer-lighting-"+forward;
@@ -186,27 +258,44 @@ public sealed class RenderCompositionDeclaration
         if(plan.Passes.Any(p=>p.ReadsMotion))rr.Add(new(RenderMotionSampling.TableResourceId,"buffer","float32;uint-id-bitcast","current inverseVP;previous completed VP and camera;exact object-id;inverse-current-world * previous-world","bounded-4096-objects",["host-write","compute-read"],"renderer-derived","frame-import",RenderMotionSampling.TableResourceId));
         if(plan.Passes.Any(p=>p.ReadsSurface))
         {
-            if(plan.Deferred is not null)rr.Add(new("deferred-guide-buffer","buffer","float32x4","None;decoded-world-normal.xyz;authored-roughness.w;arbitrary-G-buffer-packing","render",["compute-write","compute-read","transfer-read"],"plan-owned",forward+"-guides","deferred-guide-buffer"));
-            if(plan.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program)))rr.Add(new(RenderSurfaceSampling.ResourceId,"image2D","RGBA32_SFLOAT","xyz=unit-world-normal;w=authored-roughness-[0,1];background=0;validity=depth<1","render",[plan.Deferred is null?"color-write":"transfer-write","compute-sampled-read","transfer-read"],"plan-owned",plan.Deferred is null?forward:"deferred-guide-copy",RenderSurfaceSampling.ResourceId));
+            if(plan.Deferred is { GuideStorage: RenderDeferredGuideStorage.Decoded })rr.Add(new("deferred-guide-buffer","buffer","float32x4","None;decoded-world-normal.xyz;authored-roughness.w;arbitrary-G-buffer-packing","render",["compute-write","compute-read","transfer-read"],"plan-owned",forward+"-guides","deferred-guide-buffer"));
+            if(!directGuide&&plan.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program)))rr.Add(new(RenderSurfaceSampling.ResourceId,"image2D","RGBA32_SFLOAT","xyz=unit-world-normal;w=authored-roughness-[0,1];background=0;validity=depth<1","render",[plan.Deferred is null?"color-write":"transfer-write","compute-sampled-read","transfer-read"],"plan-owned",plan.Deferred is null?forward:"deferred-guide-copy",RenderSurfaceSampling.ResourceId));
         }
-        rr.AddRange(plan.Histories.Select(h=>new RenderResourceDeclaration(h.Resource,"buffer","float32x4",h.Space.ToString(),"render",["compute-read","transfer-write"],"renderer-history", "previous-completed-frame",h.Resource)));
+        rr.AddRange(plan.Histories.Select(h=>new RenderResourceDeclaration(h.Resource,"buffer","float32x4",h.Space.ToString(),h.Extent.Width==0?h.Extent.RelativeLevel==0?"render":"ceil(render/"+(1<<h.Extent.RelativeLevel)+")":h.Extent.Width+"x"+h.Extent.Height,["compute-read","transfer-write"],"renderer-history", "previous-completed-frame",h.Resource)));
         rr.AddRange(plan.Buffers.Select(b=>new RenderResourceDeclaration(b.Resource,"buffer","float32x"+(int)b.Format,"None",b.Extent.Width==0?b.Extent.RelativeLevel==0?"render":"ceil(render/"+(1<<b.Extent.RelativeLevel)+")":b.Extent.Width+"x"+b.Extent.Height,
-            new[]{(RenderBufferUsage.StorageRead,"compute-read"),(RenderBufferUsage.StorageWrite,"compute-write"),(RenderBufferUsage.TransferRead,"transfer-read"),(RenderBufferUsage.TransferWrite,"transfer-write")}.Where(v=>(b.Usage&v.Item1)!=0).Select(v=>v.Item2).ToArray(),(b.Lifetime==RenderResourceLifetime.FrameTransient?"frame-transient":"plan-owned"),plan.Passes.Single(p=>p.Output==b.Resource).Id,b.Resource)));
+            new[]{(RenderBufferUsage.StorageRead,"compute-read"),(RenderBufferUsage.StorageWrite,"compute-write"),(RenderBufferUsage.TransferRead,"transfer-read"),(RenderBufferUsage.TransferWrite,"transfer-write"),(RenderBufferUsage.VertexRead,"vertex-input-read")}.Where(v=>(b.Usage&v.Item1)!=0).Select(v=>v.Item2).Concat(plan.MaterialInputs.Any(f=>f.ResourceId==b.Resource)?["fragment-read"]:Array.Empty<string>()).ToArray(),(b.Lifetime==RenderResourceLifetime.FrameTransient?"frame-transient":"plan-owned"),plan.Passes.Single(p=>p.Writes(b.Resource)).Id,b.Resource)));
+        for(int i=0;i<plan.GeometryInputs.Count;i++)
+        {
+            var input=plan.GeometryInputs[i];var buffer=plan.Buffers.Single(b=>b.Resource==input.ResourceId);
+            rr.Add(new("geometry-safe-vertices-"+i,"buffer",ColorPipelinePlan.GeometryVertexAbi,"local Position/Normal/UV;mesh="+input.MeshId,buffer.Extent.Width+"x"+buffer.Extent.Height,["compute-write","vertex-input-read"],"renderer-derived","geometry-guard-"+i,"geometry-safe-vertices-"+i));
+        }
         rr.AddRange(plan.Images.Select(i=>new RenderResourceDeclaration(i.Resource,"image2D",ForwardRenderer.ImageFormatName(i.Format),i.Semantic.ToString(),i.Extent.Width==0?"render-level:"+i.Extent.RelativeLevel:i.Extent.Width+"x"+i.Extent.Height,["transfer-write","compute-sampled-read","transfer-read"],"plan-owned","user-"+i.Id,i.Resource)));
-        rr.AddRange(plan.Histories.Select(h=>new RenderResourceDeclaration(h.NextResource,"buffer","float32x4",h.Space.ToString(),"render",["transfer-write","compute-read"],"renderer-history","history-store-"+h.Id,h.NextResource)));
+        rr.AddRange(plan.Histories.Select(h=>new RenderResourceDeclaration(h.NextResource,"buffer","float32x4",h.Space.ToString(),h.Extent.Width==0?h.Extent.RelativeLevel==0?"render":"ceil(render/"+(1<<h.Extent.RelativeLevel)+")":h.Extent.Width+"x"+h.Extent.Height,["transfer-write","compute-read"],"renderer-history","history-store-"+h.Id,h.NextResource)));
         rr.AddRange(plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null).DistinctBy(s=>s.Resource).Select(s=>new RenderResourceDeclaration(s.Resource,"image2D",s.Asset!.ColorSpace==TextureColorSpace.Srgb?"RGBA8_SRGB":"RGBA8_UNORM",s.Semantic.ToString(),s.Asset.Width+"x"+s.Asset.Height,["compute-sampled-read"],"owned-import","texture:"+s.Asset.ContentSha256,s.Resource)));
+        rr.AddRange(plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.CubeAsset is not null).DistinctBy(s=>s.Resource).Select(s=>new RenderResourceDeclaration(s.Resource,"imageCube","RGBA32_SFLOAT","LinearColor;6-faces;+X,-X,+Y,-Y,+Z,-Z;mips="+s.CubeAsset!.MipCount,s.CubeAsset.Size+"x"+s.CubeAsset.Size+"x6",["compute-sampled-read"],"owned-import","cube:"+s.CubeAsset.ContentSha256,s.Resource)));
         rr.Add(new("ui","buffer","float32","UI-quads","output",["host-write","compute-read"],"frame-import","frame-ui","ui"));
         rr.Add(new("output","image2D","RGBA8_UNORM","SrgbColor","output",["transfer-write","transfer-read"],"plan-owned","present-output","output"));
         resources=rr.ToArray();
         // Uniform data is deliberately absent: changing values does not recook static topology.
         var identity=new StringBuilder(RenderTargetCompositionJson.WriteDeclaration(this));
         identity.Append('|').Append(capabilities.Backend).Append('|').Append(capabilities.DepthFormat);
-        foreach(var p in plan.Passes){identity.Append('|').Append(p.Id).Append(':').Append(p.Kind).Append(':').Append(p.Input).Append(':').Append(p.AuxiliaryInput).Append(':').Append(p.Shader?.Manifest.CacheKey);foreach(var s in p.Samples.OrderBy(s=>s.Key,StringComparer.Ordinal))identity.Append(':').Append(s.Key).Append('=').Append(s.Value.Resource).Append('/').Append(s.Value.Filter).Append('/').Append(s.Value.Address);}
-        foreach(var sample in plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null))identity.Append("|shadow=").Append(sample.ShadowProducer!.ContentSha256);identity.Append('|').Append(plan.OutputResource);foreach(var h in plan.Histories){identity.Append('|').Append(h.Id).Append('=').Append(h.Source).Append(':').Append(h.Space);foreach(float f in new[]{h.Initial.X,h.Initial.Y,h.Initial.Z,h.Initial.W})identity.Append(':').Append(BitConverter.SingleToUInt32Bits(f).ToString("x8",System.Globalization.CultureInfo.InvariantCulture));}
+        foreach(var p in plan.Passes){identity.Append('|').Append(p.Id).Append(':').Append(p.Kind).Append(':').Append(p.Input).Append(':').Append(p.AuxiliaryInput).Append(':').Append(p.Shader?.Manifest.CacheKey);if(p.UpdateMode!=RenderComputeUpdateMode.EveryFrame)identity.Append(":updateMode=").Append(p.UpdateMode);if(p.ComputePair is {} pair)identity.Append(":pair=").Append(pair.FirstName).Append(":").Append(pair.SecondName).Append("->").Append(pair.SecondResource);foreach(var s in p.Samples.OrderBy(s=>s.Key,StringComparer.Ordinal))identity.Append(':').Append(s.Key).Append('=').Append(s.Value.Resource).Append('/').Append(s.Value.Filter).Append('/').Append(s.Value.Address);}
+        foreach(var p in plan.Passes.Where(p=>p.HistoryClockUniforms.Length>0))
+            identity.Append("|history-clocks=").Append(p.Id).Append(':').Append(string.Join(',',p.HistoryClockUniforms));
+        foreach(var sample in plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null))identity.Append("|shadow=").Append(sample.ShadowProducer!.ContentSha256);identity.Append('|').Append(plan.OutputResource);foreach(var h in plan.Histories){identity.Append('|').Append(h.Id).Append('=').Append(h.Source).Append(':').Append(h.Space);if(h.Extent!=RenderBufferExtent.Render)identity.Append(":extent=").Append(h.Extent.Width).Append('x').Append(h.Extent.Height).Append(':').Append(h.Extent.RelativeLevel);foreach(float f in new[]{h.Initial.X,h.Initial.Y,h.Initial.Z,h.Initial.W})identity.Append(':').Append(BitConverter.SingleToUInt32Bits(f).ToString("x8",System.Globalization.CultureInfo.InvariantCulture));}
         foreach(var b in plan.Buffers){identity.Append('|').Append(b.Id).Append(':').Append(b.Extent.Width).Append('x').Append(b.Extent.Height).Append(':').Append((int)b.Usage);if(b.Extent.RelativeLevel!=0)identity.Append(":render-level=").Append(b.Extent.RelativeLevel);if(b.Format!=RenderBufferFormat.Rgba32Float)identity.Append(":format=").Append(b.Format);}
         if(plan.UsesNewResources){identity.Append("|resource-profile=").Append(plan.ResourceProfile);foreach(var b in plan.Buffers)identity.Append("|lifetime=").Append(b.Id).Append(":").Append(b.Lifetime);foreach(var i in plan.Images)identity.Append("|image=").Append(i.Id).Append(":").Append(i.Format).Append(":").Append(i.Semantic);}
+        foreach(var field in plan.MaterialInputs)identity.Append("|material-field=").Append(field.ProgramId).Append('/').Append(field.SampleName).Append(':').Append(field.ResourceId).Append(':').Append(field.Width).Append('x').Append(field.Height).Append(':').Append(field.Filter).Append(':').Append(field.Address);
         if(plan.StorageBufferBudget!=ColorPipelineBuilder.DefaultStorageBufferBudget)identity.Append("|storage-budget=").Append(plan.StorageBufferBudget);
-        if(plan.Deferred is {} deferredIdentity){identity.Append("|deferred=").Append(deferredIdentity.Layout.ContentSha256).Append(':').Append(deferredIdentity.DefaultGeometry.Manifest.CacheKey).Append(':').Append(deferredIdentity.Lighting.Manifest.CacheKey).Append(':').Append(deferredIdentity.Binding.StaticContentSha256).Append(':').Append(deferredIdentity.MemoryBudget);if(deferredIdentity.Guides is {} guidesIdentity)identity.Append("|guides=").Append(guidesIdentity.Manifest.CacheKey);foreach(var p in deferredIdentity.GeometryPrograms.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append('|').Append(p.Key).Append('=').Append(p.Value.Manifest.CacheKey);}
+        foreach(var input in plan.GeometryInputs)
+        {
+            identity.Append("|geometry=").Append(input.MeshId).Append(':').Append(input.ResourceId).Append(':').Append(ColorPipelinePlan.GeometryVertexAbi);
+            foreach(float value in new[]{input.Bounds.Minimum.X,input.Bounds.Minimum.Y,input.Bounds.Minimum.Z,input.Bounds.Maximum.X,input.Bounds.Maximum.Y,input.Bounds.Maximum.Z})identity.Append(':').Append(BitConverter.SingleToUInt32Bits(value).ToString("x8",System.Globalization.CultureInfo.InvariantCulture));
+            if(input.WorldGrid is {} grid)identity.Append(":world-grid=").Append(grid.Width).Append('x').Append(grid.Height).Append(':').Append(grid.ObjectId);
+        }
+        if(plan.Deferred is {} deferredIdentity){identity.Append("|deferred=").Append(deferredIdentity.Layout.ContentSha256).Append(':').Append(deferredIdentity.DefaultGeometry.Manifest.CacheKey).Append(':').Append(deferredIdentity.Lighting.Manifest.CacheKey).Append(':').Append(deferredIdentity.Binding.StaticContentSha256).Append(':').Append(deferredIdentity.MemoryBudget);foreach(var o in deferredIdentity.Outputs.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append("|output=").Append(o.Key).Append(':').Append(o.Value.Package.Manifest.CacheKey).Append(':').Append(o.Value.Binding.StaticContentSha256);if(deferredIdentity.GuideStorage!=RenderDeferredGuideStorage.Decoded)identity.Append("|guide-storage=").Append(deferredIdentity.GuideStorage);if(deferredIdentity.Guides is {} guidesIdentity)identity.Append("|guides=").Append(guidesIdentity.Manifest.CacheKey);foreach(var p in deferredIdentity.GeometryPrograms.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append('|').Append(p.Key).Append('=').Append(p.Value.Manifest.CacheKey);}
+        if(plan.Deferred is {} layerIdentity)foreach(var layer in layerIdentity.Layers.OrderBy(p=>p.Key,StringComparer.Ordinal))
+            identity.Append("|layer=").Append(layer.Key).Append(':').Append(layer.Value.Selection.Mode).Append(':').Append(string.Join(',',layer.Value.Selection.ObjectIds)).Append(':').Append(layer.Value.Package.Manifest.CacheKey).Append(':').Append(layer.Value.Binding.StaticContentSha256);
         if(plan.Buffers.Count>0)foreach(var p in plan.Passes)identity.Append('|').Append(p.Id).Append("->").Append(p.Output).Append(':').Append(p.OutputSpace);
         Identity=PostShaderPackage.Hash(Encoding.UTF8.GetBytes(identity.ToString()));
     }
@@ -245,10 +334,15 @@ public sealed class RenderCompositionDeclaration
         {var shadow=binding.ShadowProducer!;if(shadow.SceneId!=SceneId)throw new RenderContractException("RENDER_SHADOW_SCENE");if(plan.Deferred is {} source&&!source.Binding.Shadows.Values.Any(s=>s.Id==shadow.Id&&s.ContentSha256==shadow.ContentSha256))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");}
         if(plan.Deferred is null&&plan.UsesBufferGuides)throw new RenderContractException("SURFACE_BUFFER_REQUIRES_DEFERRED");
         plan.Deferred?.ValidatePlan(plan);
+        if(plan.UsesMaterialFields&&(plan.Deferred is null||!CompiledAgainst.Supports("material-field-v1")))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: material-field/material-field-v1/fused-deferred");
+        if(plan.UsesComputeGeometry&&!CompiledAgainst.Supports("compute-geometry-v1"))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: geometry-buffer/compute-geometry-v1");
         if(plan.Deferred is {} deferred&&CompiledAgainst.MaxColorAttachments<(uint)(deferred.Layout.ColorAttachmentCount+1))throw new RenderContractException("GBUFFER_DEVICE_ATTACHMENTS");
+        if(plan.Deferred?.Layers.Count>0&&(Profile.Target!="windows"||!CompiledAgainst.Supports(RenderDeferredLayerDefinition.Capability)))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         void Need(string capability,string pass){if(!CompiledAgainst.Implementations.Contains(capability,StringComparer.Ordinal))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: pass="+pass+" required="+capability+" profile="+Profile.Id);}
         Need("tone-v1","user-target-tone");
-        foreach(var p in plan.Passes){Need(Implementation(p),p.Id);if(p.ReadsDepth)Need("depth-sampling-v1",p.Id);if(p.ReadsSurface)Need("surface-data-v1",p.Id);if(p.ReadsMotion)Need("rigid-motion-v1",p.Id);}
+        if(plan.UsesCubes&&!CompiledAgainst.CubeSamplingSupported)throw new RenderContractException("TARGET_CUBE_SAMPLING_UNAVAILABLE: profile="+Profile.Id);
+        foreach(var p in plan.Passes){Need(Implementation(p),p.Id);if(p.ComputePair is not null)Need(ComputeShaderAuthoring.PairCapability,p.Id);if(p.ReadsDepth)Need("depth-sampling-v1",p.Id);if(p.ReadsSurface)Need("surface-data-v1",p.Id);if(p.ReadsMotion)Need("rigid-motion-v1",p.Id);}
+        foreach(var p in plan.Passes.Where(p=>p.Samples.Values.Any(s=>s.CubeAsset is not null)))Need("hdr-cube-sampling-v1",p.Id);
         if(plan.Histories.Count>0)Need("history-v1","history-store");
         foreach(var s in selections.Where(s=>s.Requirement is "bloom" or "anti-aliasing"))
         {
@@ -292,14 +386,15 @@ public sealed class RenderTargetCompositionBuilder
         if(forward is not null)throw new RenderContractException("TARGET_MULTIPLE_GEOMETRY_UNSUPPORTED");
         if(definition.Id!=id||definition.SceneId!=sceneId||definition.ViewId!=viewId)throw new RenderContractException("DEFERRED_DECLARATION_MISMATCH");
         RenderCompositionDeclaration.Id(id);RenderCompositionDeclaration.Id(sceneId);RenderCompositionDeclaration.Id(viewId);
-        forward=id;scene=sceneId;view=viewId;deferred=definition;return new(Colors.SceneColor);
+        forward=id;scene=sceneId;view=viewId;deferred=definition;return new(Colors.SceneColor){Definition=definition,Lighting=new System.Collections.ObjectModel.ReadOnlyDictionary<string,RenderColor>(definition.Outputs.ToDictionary(p=>p.Key,p=>new RenderColor(Colors,p.Value.ResourceId,ShaderSemantic.LinearColor),StringComparer.Ordinal)),
+            Layers=new System.Collections.ObjectModel.ReadOnlyDictionary<string,RenderDeferredLayerOutputs>(definition.Layers.ToDictionary(p=>p.Key,p=>new RenderDeferredLayerOutputs(new(Colors,p.Value.ColorResourceId,ShaderSemantic.LinearColor),new(Colors,p.Value.DepthResourceId),p.Value.Selection),StringComparer.Ordinal))};
     }
     public ColorPipelinePlan Compile(RenderColor linearOutput,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,IEnumerable<RenderRequirement>? requirements=null)
     {
         if(forward is null)throw new RenderContractException("TARGET_FORWARD_REQUIRED");ArgumentNullException.ThrowIfNull(profile);ArgumentNullException.ThrowIfNull(capabilities);
         var requested=requirements?.ToArray()??[new("geometry",true,[deferred is null?"forward-v1":"deferred-surface-v1"]),new("bloom",false,["bloom-v1","omit"]),new("anti-aliasing",false,["fxaa-v1","omit"])];
         var original=Colors.BuildLinear(linearOutput);
-        if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile){Deferred=deferred};
+        if(deferred is not null)original=new(original.Passes,original.OutputResource,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs){Deferred=deferred};
         return CompileOriginal(forward,scene!,view!,original,profile,capabilities,requested);
     }
     /// <summary>Recompile only explicitly profile-owned effects. Authored shaders, bindings and history stores are retained.</summary>
@@ -307,7 +402,7 @@ public sealed class RenderTargetCompositionBuilder
     {
         ArgumentNullException.ThrowIfNull(plan);var declaration=plan.Composition??throw new RenderContractException("TARGET_DECLARATION_REQUIRED");
         var tone=plan.Passes.Single(p=>p.Id=="user-target-tone");var bloom=plan.Passes.SingleOrDefault(p=>p.Id=="user-target-bloom");
-        var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone.Input,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile){Deferred=plan.Deferred};
+        var original=new ColorPipelinePlan(plan.Passes.Where(p=>p.Id is not("user-target-bloom" or "user-target-tone" or "user-target-fxaa")),bloom?.Input??tone.Input,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Deferred=plan.Deferred};
         return CompileOriginal(declaration.ForwardId,declaration.SceneId,declaration.ViewId,original,profile,capabilities,declaration.Requirements);
     }
     private static ColorPipelinePlan CompileOriginal(string forward,string scene,string view,ColorPipelinePlan original,RenderTargetProfile profile,RenderDeviceCapabilities capabilities,RenderRequirement[] requested)
@@ -317,9 +412,9 @@ public sealed class RenderTargetCompositionBuilder
         void Add(string id,string kind,ShaderSemantic space){string full="user-target-"+id;if(passes.Any(p=>p.Id==full))throw new RenderContractException("TARGET_RESERVED_PASS_ID: "+full);string resource="user-color-target-"+id;passes.Add(new(full,kind,output,null,resource,space,null,[],new(StringComparer.Ordinal)));output=resource;}
         if(selected.Any(s=>s.Selected=="bloom-v1"))Add("bloom","bloom",ShaderSemantic.LinearColor);
         Add("tone","tone",ShaderSemantic.SrgbColor);if(selected.Any(s=>s.Selected=="fxaa-v1"))Add("fxaa","fxaa",ShaderSemantic.SrgbColor);
-        int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
+        int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
         int shadowMaps=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).DistinctBy(s=>s.ShadowProducer!.Id).Sum(s=>s.ShadowProducer!.CascadeCount);
-        if(passes.Count>(original.ResourceProfile==RenderResourceProfile.Extended?24:16)||passes.Count+original.Images.Count+original.Histories.Count+(original.Deferred is null?shadowMaps:0)>(original.ResourceProfile==RenderResourceProfile.Extended?32:17)||18+passes.Count+shaders+2*original.Histories.Count+textures+2*original.Images.Count+(passes.Any(p=>p.ReadsSurface)?1:0)+(passes.Any(p=>p.ReadsMotion)?1:0)+shadowMaps>(original.ResourceProfile==RenderResourceProfile.Extended?96:64))throw new RenderContractException("COLOR_HISTORY_GRAPH_BUDGET");
-        var plan=new ColorPipelinePlan(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile){Deferred=original.Deferred};return new(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile){Deferred=original.Deferred,Composition=new(forward,scene,view,profile,capabilities,requested,plan)};
+        if(passes.Count>(original.ResourceProfile==RenderResourceProfile.Extended?24:16)||passes.Count+original.Images.Count+original.Histories.Count+original.GeometryInputs.Count*3+(original.Deferred is null?shadowMaps:0)>(original.ResourceProfile==RenderResourceProfile.Extended?32:17)||18+passes.Count+passes.Count(p=>p.ComputePair is not null)+shaders+2*original.Histories.Count+textures+2*original.Images.Count+original.GeometryInputs.Count*3+(passes.Any(p=>p.ReadsSurface)?1:0)+(passes.Any(p=>p.ReadsMotion)?1:0)+shadowMaps>(original.ResourceProfile==RenderResourceProfile.Extended?96:64))throw new RenderContractException("COLOR_HISTORY_GRAPH_BUDGET");
+        var plan=new ColorPipelinePlan(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs){Deferred=original.Deferred};return new(passes,output,original.Histories,original.Buffers,original.StorageBufferBudget,original.Images,original.ResourceProfile,original.GeometryInputs,original.MaterialInputs){Deferred=original.Deferred,Composition=new(forward,scene,view,profile,capabilities,requested,plan)};
     }
 }

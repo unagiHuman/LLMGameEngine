@@ -8,7 +8,10 @@ public sealed class DevCodeRejectedException(DevCodeResult result) : Exception(r
     public DevCodeResult Result { get; } = result;
 }
 public sealed record DevOperationObservation(int Ordinal, DevRequest Request, DevSnapshot BeforeSnapshot,
-    DevReply Reply, DevSnapshot AfterSnapshot, string BeforeCanonicalState, string AfterCanonicalState);
+    DevReply Reply, DevSnapshot AfterSnapshot, string BeforeCanonicalState, string AfterCanonicalState)
+{
+    public DevTiming[] AssetCommitPhases { get; init; } = [];
+}
 public sealed record DevOperationIndex(int Ordinal, string File, string Sha256, string Action, string Status,
     string BeforeStateSha256, string AfterStateSha256, long Tick);
 public sealed record DevAdvanceObservation(int SchemaVersion, int Ordinal, DevRequest Request,
@@ -56,7 +59,7 @@ public sealed partial class DevelopmentServer : IDisposable
         => new(runId, generation, Environment.ProcessId, requestSequence, frameSequence + 1, build, source)
         {ReplyCompactWire=compactResponse,ReplyCapabilities=Capabilities,ReplyTransactions=transactions??[],ReplyCodeUpdate=method,ReplyTimings=timings??[]};
     private DevCapabilities Capabilities => new(true, code.MethodUpdateSupported, assets is not null, assets is not null, true,
-        ["Single execution owner; fixed Gravity Gate goal ABI and gate Enabled Field4 subset.", "CPU-only mode does not certify GPU frames or visual asset reload.", "Other platforms, general physics, native method hot update are outside this Windows subset."], assets is null || assets is IDevPreviewProvider, assets is null || assets is IDevRawPreviewProvider, true,deferInitialDiagnostics?true:null);
+        ["Single execution owner; fixed Gravity Gate goal ABI and gate Enabled Field4 subset.", "CPU-only mode does not certify GPU frames or visual asset reload.", "Other platforms, general physics, native method hot update are outside this Windows subset."], assets is null || assets is IDevPreviewProvider, assets is null || assets is IDevRawPreviewProvider, true,deferInitialDiagnostics?true:null,assets is IDevStagedAssetProvider?true:null,assets is IDevAutomaticAssetProvider { AutomaticAssetUpdatesEnabled: true }?true:null,assets is IDevGpuConnectionReplacementProvider?true:null);
     public DevReply Ready()
     {
         Owner();compactResponse=Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_COMPACT_READY")=="1"; var snapshot = session.Snapshot();
@@ -71,6 +74,7 @@ public sealed partial class DevelopmentServer : IDisposable
     {
         FlushEvidence();
         Owner(); var before = session.Snapshot(); var clock = Stopwatch.StartNew();
+        if (request.Action == "assetCommit") stagedCommitTimings.Clear();
         DevReply reply; DevCodeResult? codeResult = null; DevAssetResult? assetResult = null; DevDataResult[] results = [];
         bool uncertain = false;
         try
@@ -90,6 +94,18 @@ public sealed partial class DevelopmentServer : IDisposable
                 uncertain = true; codeResult = code.Apply(request.MethodCandidate, Path.Combine(output, "method-" + request.Sequence.ToString("D6", System.Globalization.CultureInfo.InvariantCulture)));
                 if (!codeResult.Applied) { uncertain = false; throw new DevCodeRejectedException(codeResult); }
                 if (code.Identity.ActiveCodeSha256 != identity.ActiveCodeSha256) throw new GameException("DEV_METHOD_RESULT_IDENTITY");
+            }
+            else if (request.Action == "assetCommit")
+            {
+                ValidateStagedAssetCommit(request, before);
+                uncertain = true; var staged = CommitStagedAsset(request, before); assetResult = staged.Apply.Result;
+                if (!assetResult.Applied) { uncertain = false; throw new GameException(assetResult.Code ?? "DEV_ASSET_REJECTED"); }
+                uncertain = true; ValidateFrame(staged.Apply.Frame, Context(request.Sequence), staged.Prepared.Snapshot);
+                acceptedFrame = CloneFrame(staged.Apply.Frame); frameSequence++; session.CommitPrepared(staged.Prepared);
+                FinishAutomaticAsset(true, null);
+                uncertain = false; clock.Stop();
+                return Observe(request, before, Reply(request.Sequence, "ok", null, [], null, assetResult,
+                    [new(request.Action, clock.Elapsed.TotalMilliseconds, "latest full-State capture and prepared native owner publication")]));
             }
             else if (request.Action == "asset")
             {
@@ -215,7 +231,8 @@ public sealed partial class DevelopmentServer : IDisposable
     {
         if (request.Action == "advance") return ObserveAdvance(request, before, reply);
         var after = session.Snapshot(); int ordinal = observations.Count + 1; string file = "operation-" + ordinal.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".json";
-        var row = new DevOperationObservation(ordinal, request, before, reply, after, DevelopmentFormat.Canonical(before.State), DevelopmentFormat.Canonical(after.State));
+        var row = new DevOperationObservation(ordinal, request, before, reply, after, DevelopmentFormat.Canonical(before.State), DevelopmentFormat.Canonical(after.State))
+            { AssetCommitPhases = request.Action == "assetCommit" ? stagedCommitTimings.ToArray() : [] };
         byte[] bytes = DevelopmentFormat.Utf8.GetBytes(JsonSerializer.Serialize(row, DevelopmentJson.Default.DevOperationObservation) + "\n"); File.WriteAllBytes(Path.Combine(output, file), bytes);
         observations.Add(new(ordinal, file, GameFormat.Hash(bytes), request.Action, reply.Status, before.StateSha256, after.StateSha256, after.State.Game.State.Tick));
         File.WriteAllText(Path.Combine(output, "operation-observations.json"), JsonSerializer.Serialize(observations.ToArray(), DevelopmentJson.Default.DevOperationIndexArray) + "\n", DevelopmentFormat.Utf8);
@@ -253,6 +270,8 @@ public sealed partial class DevelopmentServer : IDisposable
             {
                 byte[]? line = ReadLine(input); if (line is null) break;
                 var request = DevelopmentFormat.Parse(line, DevelopmentJson.Default.DevRequest);
+                if(request.Action is "assetPrepare" or "assetPoll" or "assetCancel" or "automaticAssetPoll")
+                {metadataWriter.WriteJson(outputStream,ExecuteStagedAsset(request),DevelopmentJson.Default.DevStagedAssetReply,65536,"DEV_STAGED_ASSET_METADATA_BOUNDS");continue;}
                 if(request.Action.StartsWith("gpu",StringComparison.Ordinal)){metadataWriter.WriteJson(outputStream,ExecuteGpu(request),DevelopmentJson.Default.DevGpuReply,65536,"DEV_GPU_METADATA_BOUNDS");continue;}
                 if (request.Action is "previewAdvance" or "previewAdvanceBinary") { var preview=ExecutePreviewCore(request,false);if(request.Action=="previewAdvanceBinary")WriteBinaryPreview(outputStream,preview);else WritePreview(outputStream,preview);continue; }
                 var reply = Execute(request); Write(outputStream, request.CompactReply==true?CompactReply(reply):reply);
@@ -295,12 +314,13 @@ public sealed partial class DevelopmentServer : IDisposable
     {
         if (request is null || request.SchemaVersion != 1 || request.Sequence != sequence + 1 || request.RunId != runId || request.RunnerGeneration != generation) throw new GameException("DEV_IPC_REQUEST");
         sequence++; // A valid envelope consumes its sequence even when semantic payload validation rejects it.
-        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "advance" or "previewAdvance" or "previewAdvanceBinary" or "reset" or "method" or "asset" or "gpuConnect" or "gpuImported" or "gpuFrame" or "gpuAdvance" or "gpuDisconnect" or "gpuPlay" or "gpuPause")) throw new GameException("DEV_IPC_ACTION");
-        if ((request.Action == "queueData") != (request.Transaction is not null) || (request.Action == "undo") != (request.UndoTxId is not null) || (request.Action == "method") != (request.MethodCandidate is not null) || (request.Action == "asset") != (request.AssetCandidate is not null)) throw new GameException("DEV_IPC_PAYLOAD");
+        if (request.Action is not ("snapshot" or "capture" or "pause" or "play" or "exit" or "queueData" or "undo" or "applyData" or "step" or "tick" or "advance" or "previewAdvance" or "previewAdvanceBinary" or "reset" or "method" or "asset" or "assetPrepare" or "automaticAssetPoll" or "assetPoll" or "assetCommit" or "assetCancel" or "gpuConnect" or "gpuReplacePrepare" or "gpuReplaceCommit" or "gpuReplaceRetire" or "gpuReplaceCancel" or "gpuImported" or "gpuFrame" or "gpuAdvance" or "gpuDisconnect" or "gpuPlay" or "gpuPause")) throw new GameException("DEV_IPC_ACTION");
+        if ((request.Action == "queueData") != (request.Transaction is not null) || (request.Action == "undo") != (request.UndoTxId is not null) || (request.Action == "method") != (request.MethodCandidate is not null) || (request.Action is "asset" or "assetPrepare") != (request.AssetCandidate is not null)) throw new GameException("DEV_IPC_PAYLOAD");
         if (request.Action is "advance" or "previewAdvance" or "previewAdvanceBinary" or "gpuAdvance" && request.TickCount is not (>= 1 and <= DevelopmentSession.MaximumAdvanceTicks)) throw new GameException("DEV_ADVANCE_BOUNDS");
         if (request.Action is not ("advance" or "previewAdvance" or "previewAdvanceBinary" or "gpuAdvance") && request.TickCount is not null) throw new GameException("DEV_IPC_PAYLOAD");
         if(request.CompactReply is not null&&request.Action is("previewAdvance" or "previewAdvanceBinary"))throw new GameException("DEV_IPC_PAYLOAD");
-        if((request.Action=="gpuConnect")!=(request.GpuConnect is not null)||(request.Action=="gpuImported")!=(request.GpuToken is not null)||request.GpuReleaseJson is not null&&request.Action is not("gpuAdvance" or "gpuFrame" or "gpuDisconnect")||request.GpuReleaseJson is{Length:>4096}||request.GpuToken is{Length:>64})throw new GameException("DEV_IPC_PAYLOAD");
+        if((request.Action is "gpuConnect" or "gpuReplacePrepare")!=(request.GpuConnect is not null)||(request.Action is "gpuImported" or "gpuReplaceCommit" or "gpuReplaceCancel" or "assetPoll" or "assetCommit" or "assetCancel")!=(request.GpuToken is not null)||request.GpuReleaseJson is not null&&request.Action is not("gpuAdvance" or "gpuFrame" or "gpuDisconnect" or "gpuReplacePrepare")||request.GpuReleaseJson is{Length:>4096}||request.GpuToken is{Length:>64})throw new GameException("DEV_IPC_PAYLOAD");
+        if ((request.Action is "gpuReplaceCommit" or "gpuReplaceRetire") != (request.GpuRetiredConnectionId is not null) || request.GpuRetiredConnectionId is { } retired && !Guid.TryParseExact(retired,"D",out _)) throw new GameException("DEV_IPC_PAYLOAD");
         if (request.MethodCandidate is { } method && (!DevelopmentSession.Reason(method.Reason) || !GameFormat.IsHash(method.SourceSha256) || GameFormat.Hash(DevelopmentSession.Decode(method.SourceUtf8Base64, 65536)) != method.SourceSha256)) throw new GameException("DEV_METHOD_CANDIDATE");
         if (request.AssetCandidate is { } asset && (!DevelopmentSession.Reason(asset.Reason) || !Guid.TryParseExact(asset.TxId, "D", out _))) throw new GameException("DEV_ASSET_CANDIDATE");
     }

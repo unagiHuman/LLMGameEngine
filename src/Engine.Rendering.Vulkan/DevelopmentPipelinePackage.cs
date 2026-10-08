@@ -23,7 +23,7 @@ public sealed partial class DevelopmentPipelinePackage
     private readonly MaterialShaderPackage material;
     private readonly PostShaderPackage? post;
     private readonly SpirvAsset effects,uiVertex,uiFragment;
-    private readonly SpirvAsset? imagePacking,transientValidation;
+    private readonly SpirvAsset? imagePacking,transientValidation,geometryValidation;
     public ColorPipelinePlan? ColorPipeline {get;}
     public RenderDeferredPipelineDefinition? Deferred=>ColorPipeline?.Deferred;
     public MaterialProgramLibrary? MaterialPrograms{get;}
@@ -41,30 +41,30 @@ public sealed partial class DevelopmentPipelinePackage
     {
         if(Deferred is not null)throw new RenderContractException("DEV_PIPELINE_DEFERRED_TARGET_RECOMPILE_UNSUPPORTED");
         var plan=RenderTargetCompositionBuilder.Recompile(ColorPipeline??throw new RenderContractException("TARGET_DECLARATION_REQUIRED"),profile,declaredCapabilities);
-        byte[] Fixed(string name)=>(name switch{TransientValidationName=>transientValidation,ImagePackingName=>imagePacking??throw new RenderContractException("DEV_PIPELINE_IMAGE_PACKING_REQUIRED"),"effects.comp.spv"=>effects,"ui.vert.spv"=>uiVertex,"ui.frag.spv"=>uiFragment,_=>throw new RenderContractException("DEV_PIPELINE_FILES")})?.Encode()??[];
+        byte[] Fixed(string name)=>(name switch{GeometryValidationName=>geometryValidation,TransientValidationName=>transientValidation,ImagePackingName=>imagePacking??throw new RenderContractException("DEV_PIPELINE_IMAGE_PACKING_REQUIRED"),"effects.comp.spv"=>effects,"ui.vert.spv"=>uiVertex,"ui.frag.spv"=>uiFragment,_=>throw new RenderContractException("DEV_PIPELINE_FILES")})?.Encode()??[];
         var empty=new ForwardShaderPaths("","","","","","");
         return MaterialPrograms is null?CreateColor(material,Settings,empty,"",plan,Fixed):CreatePrograms(material,null,Settings,empty,"",plan,MaterialPrograms,Fixed);
     }
-    private DevelopmentPipelinePackage(RenderPipelineSettings settings,MaterialShaderPackage m,PostShaderPackage? p,SpirvAsset e,SpirvAsset v,SpirvAsset f,string hash,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null,SpirvAsset? imagePacking=null,SpirvAsset? transientValidation=null)
-    {this.transientValidation=transientValidation;this.imagePacking=imagePacking;if(MaterialShaderAuthoring.IsBound(m.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");if(materialPrograms?.DeclaredShadows.Values.Any(s=>(colorPipeline?.Deferred?.SceneId??colorPipeline?.Composition?.SceneId)!=s.SceneId)==true)throw new RenderContractException("RENDER_SHADOW_SCENE");MaterialPrograms=materialPrograms;Settings=settings;material=m;post=p;effects=e;uiVertex=v;uiFragment=f;PayloadSha256=hash;ColorPipeline=colorPipeline;}
+    private DevelopmentPipelinePackage(RenderPipelineSettings settings,MaterialShaderPackage m,PostShaderPackage? p,SpirvAsset e,SpirvAsset v,SpirvAsset f,string hash,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null,SpirvAsset? imagePacking=null,SpirvAsset? transientValidation=null,SpirvAsset? geometryValidation=null)
+    {this.geometryValidation=geometryValidation;this.transientValidation=transientValidation;this.imagePacking=imagePacking;if(MaterialShaderAuthoring.IsBound(m.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");if(materialPrograms?.DeclaredShadows.Values.Any(s=>(colorPipeline?.Deferred?.SceneId??colorPipeline?.Composition?.SceneId)!=s.SceneId)==true)throw new RenderContractException("RENDER_SHADOW_SCENE");MaterialPrograms=materialPrograms;Settings=settings;material=m;post=p;effects=e;uiVertex=v;uiFragment=f;PayloadSha256=hash;ColorPipeline=colorPipeline;}
 
     public ForwardRenderer CreateRenderer()
     {
         if(Deferred is not null)return CreateDeferredRenderer(Settings,false);
         var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment};
-        return new(paths,Settings,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation});
+        return new(paths,Settings,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation});
     }
     public ForwardRenderer CreateGpuPresentationRenderer()
     {
         if(Deferred is not null)return CreateDeferredRenderer(Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080},true);
         var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment};
         var display=Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
-        return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation},null,true);
+        return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,true);
     }
     private ForwardRenderer CreateDeferredRenderer(RenderPipelineSettings settings,bool gpuPresentation)
     {
         var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment};
-        return new(paths,settings,new RenderPipelineShaderPaths(""){ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation},null,gpuPresentation);
+        return new(paths,settings,new RenderPipelineShaderPaths(""){ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,gpuPresentation);
     }
     public static byte[] Create(MaterialShaderPackage material,PostShaderPackage? post,RenderPipelineSettings settings,ForwardShaderPaths basePaths,string effectsPath,ColorPipelinePlan? colorPipeline=null,MaterialProgramLibrary? materialPrograms=null)
     {
@@ -96,7 +96,7 @@ public sealed partial class DevelopmentPipelinePackage
         ValidateSettings(settings);
         if(MaterialShaderAuthoring.IsBound(material.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         byte[] Fixed(string name)=>(name switch{
-            TransientValidationName=>effects.OwnedTransientValidation,ImagePackingName=>effects.OwnedImagePacking,"effects.comp.spv"=>effects.OwnedEffects,"ui.vert.spv"=>paths.OwnedUiVertex,"ui.frag.spv"=>paths.OwnedUiFragment,
+            GeometryValidationName=>effects.OwnedGeometryValidation,TransientValidationName=>effects.OwnedTransientValidation,ImagePackingName=>effects.OwnedImagePacking,"effects.comp.spv"=>effects.OwnedEffects,"ui.vert.spv"=>paths.OwnedUiVertex,"ui.frag.spv"=>paths.OwnedUiFragment,
             _=>throw new RenderContractException("DEV_PIPELINE_FILENAME")})?.Encode()??(name==TransientValidationName?[]:throw new RenderContractException("AUTHORING_SAVE_OWNERSHIP"));
         if(plan.Deferred is not null)return CreateDeferred(material,settings,paths,effects.EffectsCompute,plan,programs,Fixed);
         return programs is null?CreateColor(material,settings,paths,effects.EffectsCompute,plan,Fixed):

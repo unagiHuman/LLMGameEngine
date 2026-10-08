@@ -6,10 +6,12 @@ namespace Engine.Rendering;
 public sealed class MaterialProgramBinding
 {
     public const int MaximumUniforms=16,MaximumTextures=4,UniformBytes=320;
+    public const int MaximumFields=4,FieldUniformBytes=384;
     private readonly Dictionary<string,float[]> uniforms;
     private readonly Dictionary<string,Texture2DAsset> textures;
     private readonly Dictionary<string,TextureCubeAsset> cubes;
     private readonly Dictionary<string,RenderDirectionalShadow> shadows;
+    private readonly Dictionary<string,RenderMaterialFieldBinding> fields;
     public string ProgramId{get;}
     public string ContentSha256{get;}
     public string StaticContentSha256{get;}
@@ -18,11 +20,14 @@ public sealed class MaterialProgramBinding
     public IReadOnlyDictionary<string,Texture2DAsset> Textures=>new Dictionary<string,Texture2DAsset>(textures,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,TextureCubeAsset> Cubes=>new Dictionary<string,TextureCubeAsset>(cubes,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderDirectionalShadow> Shadows=>new Dictionary<string,RenderDirectionalShadow>(shadows,StringComparer.Ordinal);
+    public IReadOnlyDictionary<string,RenderMaterialFieldBinding> Fields=>new Dictionary<string,RenderMaterialFieldBinding>(fields,StringComparer.Ordinal);
     public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,Texture2DAsset>? textures=null,RenderLighting? lighting=null,IReadOnlyDictionary<string,TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows=null)
+        :this(programId,uniforms,textures,lighting,cubes,shadows,null){}
+    public MaterialProgramBinding(string programId,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,Texture2DAsset>? textures,RenderLighting? lighting,IReadOnlyDictionary<string,TextureCubeAsset>? cubes,IReadOnlyDictionary<string,RenderDirectionalShadow>? shadows,IReadOnlyDictionary<string,RenderMaterialFieldBinding>? fields)
     {
         if(!ShaderTypes.Identifier(programId))throw new RenderContractException("MATERIAL_PROGRAM_ID");ProgramId=programId;
-        this.uniforms=new(StringComparer.Ordinal);this.textures=new(StringComparer.Ordinal);this.cubes=new(StringComparer.Ordinal);this.shadows=new(StringComparer.Ordinal);
-        if((uniforms?.Count??0)>MaximumUniforms||(textures?.Count??0)+(cubes?.Count??0)>MaximumTextures||(shadows?.Count??0)>RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("MATERIAL_BINDING_CAPACITY");
+        this.uniforms=new(StringComparer.Ordinal);this.textures=new(StringComparer.Ordinal);this.cubes=new(StringComparer.Ordinal);this.shadows=new(StringComparer.Ordinal);this.fields=new(StringComparer.Ordinal);
+        if((uniforms?.Count??0)>MaximumUniforms||(textures?.Count??0)+(cubes?.Count??0)>MaximumTextures||(shadows?.Count??0)>RenderDirectionalShadow.MaximumMaps||(fields?.Count??0)>MaximumFields)throw new RenderContractException("MATERIAL_BINDING_CAPACITY");
         foreach(var p in uniforms??new Dictionary<string,float[]>())
         {if(!ShaderTypes.Identifier(p.Key)||p.Value is not {Length:>=1 and <=4}||p.Value.Any(v=>!float.IsFinite(v)))throw new RenderContractException("MATERIAL_UNIFORM_VALUE");this.uniforms.Add(p.Key,p.Value.ToArray());}
         foreach(var p in textures??new Dictionary<string,Texture2DAsset>())
@@ -31,6 +36,11 @@ public sealed class MaterialProgramBinding
         {if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key))throw new RenderContractException("MATERIAL_TEXTURE_BINDING");this.cubes.Add(p.Key,p.Value);}
         foreach(var p in shadows??new Dictionary<string,RenderDirectionalShadow>())
         {if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key)||this.cubes.ContainsKey(p.Key))throw new RenderContractException("MATERIAL_SHADOW_BINDING");this.shadows.Add(p.Key,p.Value);}
+        foreach(var p in fields??new Dictionary<string,RenderMaterialFieldBinding>())
+        {
+            if(!ShaderTypes.Identifier(p.Key)||p.Value is null||this.textures.ContainsKey(p.Key)||this.cubes.ContainsKey(p.Key)||this.shadows.ContainsKey(p.Key))throw new RenderContractException("MATERIAL_FIELD_BINDING");
+            p.Value.Validate();this.fields.Add(p.Key,p.Value);
+        }
         Lighting=lighting;
         string staticIdentity=string.Join('\n',programId,string.Join('\n',this.textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)));
         string contentIdentity=string.Join('\n',programId,string.Join('\n',this.uniforms.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+string.Join(',',p.Value.Select(v=>BitConverter.SingleToInt32Bits(v).ToString("x8",CultureInfo.InvariantCulture))))),string.Join('\n',this.textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)));
@@ -45,10 +55,16 @@ public sealed class MaterialProgramBinding
             string shadowIdentity="\nshadows=v1\n"+string.Join('\n',this.shadows.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256));
             staticIdentity+=shadowIdentity;contentIdentity+=shadowIdentity;
         }
+        if(this.fields.Count>0)
+        {
+            string fieldIdentity="\nfields=v1\n"+string.Join('\n',this.fields.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width.ToString(CultureInfo.InvariantCulture)+"|"+p.Value.Height.ToString(CultureInfo.InvariantCulture)+"|"+p.Value.Filter+"|"+p.Value.Address));
+            staticIdentity+=fieldIdentity;contentIdentity+=fieldIdentity;
+        }
         StaticContentSha256=ShaderTypes.Hash(staticIdentity);ContentSha256=ShaderTypes.Hash(contentIdentity);
     }
-    public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows);
-    public MaterialProgramBinding WithLighting(RenderLighting? lighting)=>new(ProgramId,uniforms,textures,lighting,cubes,shadows);
-    public MaterialProgramBinding WithCubes(IReadOnlyDictionary<string,TextureCubeAsset> values)=>new(ProgramId,uniforms,textures,Lighting,values,shadows);
-    public MaterialProgramBinding WithShadows(IReadOnlyDictionary<string,RenderDirectionalShadow> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,values);
+    public MaterialProgramBinding WithUniforms(IReadOnlyDictionary<string,float[]> values)=>new(ProgramId,values,textures,Lighting,cubes,shadows,fields);
+    public MaterialProgramBinding WithLighting(RenderLighting? lighting)=>new(ProgramId,uniforms,textures,lighting,cubes,shadows,fields);
+    public MaterialProgramBinding WithCubes(IReadOnlyDictionary<string,TextureCubeAsset> values)=>new(ProgramId,uniforms,textures,Lighting,values,shadows,fields);
+    public MaterialProgramBinding WithShadows(IReadOnlyDictionary<string,RenderDirectionalShadow> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,values,fields);
+    public MaterialProgramBinding WithFields(IReadOnlyDictionary<string,RenderMaterialFieldBinding> values)=>new(ProgramId,uniforms,textures,Lighting,cubes,shadows,values);
 }

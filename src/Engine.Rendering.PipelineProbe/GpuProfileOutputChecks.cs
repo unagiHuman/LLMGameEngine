@@ -18,6 +18,20 @@ internal static partial class Program
         var report=new GpuProfileOutputReport{Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT",ProcessId=Environment.ProcessId};
         try
         {
+            const string profileVariable="ENGINE_GPU_PROFILE_DIRECTORY";
+            string? previousProfile=Environment.GetEnvironmentVariable(profileVariable);
+            try
+            {
+                foreach(string? configured in new string?[]{null,""," \t\r\n"})
+                {
+                    Environment.SetEnvironmentVariable(profileVariable,configured);
+                    Check("profile-disabled-blank-"+(configured is null?"unset":configured.Length==0?"empty":"whitespace"),
+                        GpuProfileOutput.DirectoryPath is null,"Absent or blank options disable queries and metadata output; they never target the working directory.");
+                }
+                Environment.SetEnvironmentVariable(profileVariable,output);
+                Check("profile-explicit-directory",GpuProfileOutput.DirectoryPath==output,"A real explicit output directory retains opt-in profiling.");
+            }
+            finally{Environment.SetEnvironmentVariable(profileVariable,previousProfile);}
             var producer=ProfileOutputReceipt();
             var consumer=new GpuConsumerFrameProfile(Environment.ProcessId,producer.ConnectionId,1,.5,[new("present-照明",.5)]);
             byte[] Expected<T>(T record,System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)=>Encoding.UTF8.GetBytes(JsonSerializer.Serialize(record,type)+"\n");

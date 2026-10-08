@@ -103,7 +103,11 @@ public sealed unsafe partial class ForwardRenderer
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
             VersionText(loaderVersion), selectedFamily, "1.1.0", _gpuSharingSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]:[], "not-enabled-unverified",
-            _context.LibraryPath, _context.LibrarySha256);
+            _context.LibraryPath, _context.LibrarySha256)
+        {
+            SubTexelPrecisionBits = selectedProperties.Limits.SubTexelPrecisionBits,
+            MipmapPrecisionBits = selectedProperties.Limits.MipmapPrecisionBits
+        };
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R32G32B32A32Sfloat, out var hdrCapabilities);
         _vk.GetPhysicalDeviceFormatProperties(_physical, selectedDepth, out var depthCapabilities);
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Unorm, out var outputCapabilities);
@@ -114,6 +118,12 @@ public sealed unsafe partial class ForwardRenderer
         var surfaceCapabilityRequired=hdrRequired|FormatFeatureFlags.TransferSrcBit;
         bool surfaceSupported=physicalFeatures.IndependentBlend&&(hdrCapabilities.OptimalTilingFeatures&surfaceCapabilityRequired)==surfaceCapabilityRequired;
         _vk.GetPhysicalDeviceFormatProperties(_physical,Format.R32Uint,out var motionFormat);bool motionSupported=(motionFormat.OptimalTilingFeatures&(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit))==(FormatFeatureFlags.ColorAttachmentBit|FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.TransferSrcBit);
+        var cubeRequired=FormatFeatureFlags.SampledImageBit|FormatFeatureFlags.SampledImageFilterLinearBit|FormatFeatureFlags.TransferDstBit;
+        var cubeQuery=_vk.GetPhysicalDeviceImageFormatProperties(_physical,Format.R32G32B32A32Sfloat,ImageType.Type2D,ImageTiling.Optimal,ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageCreateFlags.CreateCubeCompatibleBit,out var cubeFormat);
+        bool cubeSupported=cubeQuery==Result.Success&&(hdrCapabilities.OptimalTilingFeatures&cubeRequired)==cubeRequired
+            &&selectedProperties.Limits.MaxImageDimensionCube>=TextureCubeAsset.MaximumSize&&cubeFormat.MaxExtent.Width>=TextureCubeAsset.MaximumSize&&cubeFormat.MaxExtent.Height>=TextureCubeAsset.MaximumSize
+            &&cubeFormat.MaxArrayLayers>=6&&cubeFormat.MaxMipLevels>=TextureCubeAsset.FullMipCount(TextureCubeAsset.MaximumSize)
+            &&selectedProperties.Limits.MaxPerStageDescriptorSamplers>=1&&selectedProperties.Limits.MaxDescriptorSetSamplers>=1;
         bool externalSharing = false;
         if (_gpuSharingSupported && OperatingSystem.IsWindows())
         {
@@ -129,7 +139,7 @@ public sealed unsafe partial class ForwardRenderer
             selectedProperties.Limits.MaxColorAttachments, selectedProperties.Limits.MaxStorageBufferRange,
             selectedProperties.Limits.MaxComputeWorkGroupInvocations, selectedProperties.Limits.MaxPushConstantsSize,
             selectedDepth == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", externalSharing,
-            isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget, surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported);
+            isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget, surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported);
     }
 
 }

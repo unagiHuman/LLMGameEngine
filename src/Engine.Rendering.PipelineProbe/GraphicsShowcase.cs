@@ -209,7 +209,7 @@ internal static class GraphicsShowcase
                     PngCapture.Write(path, rgba, (int)frame.Width, (int)frame.Height);
                 }
                 ShowcaseWindow.Pump(); var observation = presenter.Observation();
-                window.Title("AUREOLE | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close");
+                window.Title("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close");
                 Write(writer, new("presented", Release: release, Present: observation, CapturePath: path,
                     Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()));
             }
@@ -298,7 +298,7 @@ internal sealed class ShowcaseWindow : IDisposable
                 if (NativeDemo.Register(ref wc) == 0) throw new InvalidOperationException("SHOWCASE_REGISTER_WINDOW"); registered = true;
             }
             finally { Marshal.FreeHGlobal(name); }
-            parent = NativeDemo.Create(0, className, "AUREOLE | LLM Game Engine | Vulkan 1080p | Space: pause | C: capture | Esc: close",
+            parent = NativeDemo.Create(0, className, "LLM Game Engine | Vulkan 1080p | Space: pause | C: capture | Esc: close",
                 0x10ca0000, 120, 80, 1456, 849, 0, 0, instance, 0);
             if (parent == 0) throw new InvalidOperationException("SHOWCASE_CREATE_WINDOW"); Windows.Add(parent, this);
             Image = NativeDemo.Create(0, className, "Aureole GPU View", 0x50000000, 0, 0, 1440, 810, parent, 0, instance, 0);

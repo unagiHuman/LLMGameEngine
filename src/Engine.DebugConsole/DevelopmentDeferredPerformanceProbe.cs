@@ -43,19 +43,23 @@ internal static class DevelopmentDeferredPerformanceProbe
                 &&host.GpuDiagnostics is{Captures:1,ReadbackBytes:8294400},"The explicit same-Tick diagnostic redraw advances GPU History identically in both policies; compare equal cold sequences.");
             long diagnosticBytes=host.GpuDiagnostics!.ReadbackBytes;
             var warm=Stopwatch.StartNew();while(warm.Elapsed.TotalSeconds<2)Frame(false);
+            host.DrainGpuPresentsForProbe();long initialPresents=host.GpuObservation!.PresentCount;
             var watch=Stopwatch.StartNew();while(watch.Elapsed.TotalSeconds<6)Frame(true);
+            host.StopAutomaticForProbe();
             double seconds=watch.Elapsed.TotalSeconds;double[] durations=samples.Select(s=>s.TotalMilliseconds).Order().ToArray();
             var observation=host.GpuObservation!;
+            long retiredPresents=observation.PresentCount-initialPresents;
+            Check("measured-final-retirement-drain",retiredPresents==samples.Count&&observation.PendingPresentCount==0,"Warmup and measurement end drain only existing Presents; no additional frame or History advance.");
             long measuredDiagnosticBytes=host.GpuDiagnostics!.ReadbackBytes-diagnosticBytes;
-            var run=new DevelopmentGpuProfileRun("deferred-1080p-"+allocation,2,6,seconds,samples.Count,samples.Count/seconds,
+            var run=new DevelopmentGpuProfileRun("deferred-1080p-"+allocation,2,6,seconds,samples.Count,retiredPresents/seconds,
                 durations.Average(),durations[(int)Math.Ceiling(durations.Length*.95)-1],observation.ImageReadbackBytes,observation.CpuImageTransferBytes,measuredDiagnosticBytes);
             Check("measured-real-present-zero-images",seconds>=6&&samples.Count>0&&run.ImageReadbackBytes==0&&run.CpuImageTransferBytes==0&&run.DiagnosticBytes==0
-                &&observation.Width==1920&&observation.Height==1080&&host.GdiScanlines==0,"Manual synchronous idle gpuAdvance(1), actual FIFO Present; profiling I/O remains in RPC wall time.");
+                &&observation.Width==1920&&observation.Height==1080&&host.GdiScanlines==0,"Manual idle gpuAdvance(1), synchronous draw release and bounded optional Present contexts; successful QueuePresent plus maintenance1 resource-retirement Fence observations, with final drain timed. Profiling I/O remains in RPC wall time.");
             var report=new DevelopmentDeferredPerformanceReport(1,allocation,Environment.ProcessId,controller.Client.ProcessId,
                 package.PayloadSha256,payload.Length,4,package.ColorPipeline!.Inspect().Select(p=>p.Id)
                     .Concat(package.ColorPipeline.InspectHistory().Select(h=>"history-store-"+h.Id))
                     .Concat(["deferred-guide-copy","scale-pass","ui-pack-pass","output-copy-pass"]).ToArray(),SourceStages(package.Deferred!),fixedTick,fixedColor,run,samples.ToArray(),
-                "Windows x64 real Console/Gravity Gate Runner, same owned DPV5 and four Histories. 2s warmup + 6s representative measurement; one idle fixed Tick per completed 1080p Present. Normal image readback/CPU transfer zero. Fixed four-Tick comparison and required diagnostic are outside timing. GPU raw stage/pass timestamps and allocation evidence are saved separately. No 64Hz scheduling, sustained-60, physical scanout, general quality, SDK/other Target or whole-regression certification.");
+                "Windows x64 real Console/Gravity Gate Runner, same owned DPV5 and four Histories. 2s warmup + 6s representative measurement and final drain; one idle fixed Tick per successful QueuePresent plus observed maintenance1 resource-retirement Fence receipt. Normal image readback/CPU transfer zero. Fixed four-Tick comparison and required diagnostic are outside timing. GPU raw stage/pass timestamps and allocation evidence are saved separately. These fences do not prove physical presentation/scanout completion. No 64Hz scheduling, sustained-60, general quality, SDK/other Target or whole-regression certification.");
             File.WriteAllText(Path.Combine(config.Output,"deferred-performance.json"),JsonSerializer.Serialize(report,DevelopmentDeferredPerformanceJson.Default.DevelopmentDeferredPerformanceReport)+"\n",DevelopmentFormat.Utf8);
             Console.WriteLine(FormattableString.Invariant($"Deferred {allocation}: {run.FramesPerSecond:F3} Present/s, frame mean {run.MeanTotalMilliseconds:F3} ms"));
             host.Click(DevelopmentGameViewHost.PauseId);

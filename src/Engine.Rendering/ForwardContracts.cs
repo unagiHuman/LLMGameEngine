@@ -65,8 +65,10 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ForwardCamera? DirectionalShadowSelectionCamera {get;init;}
     public void Validate()
+        =>ValidateWithVertexReuse(null);
+    internal void ValidateWithVertexReuse(Func<ForwardInstance,bool>? reuseVertices)
     {
-        ValidateShape();foreach(var mesh in Meshes)mesh.Validate();foreach(var material in Materials)material.Validate();if(Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");ValidateDynamicCore(true);
+        ValidateShape();foreach(var mesh in Meshes)mesh.Validate();foreach(var material in Materials)material.Validate();if(Materials.Sum(m=>(long)(m.BaseTexture?.LogicalBytes??4))>64*1024*1024)throw new RenderContractException("TEXTURE_SCENE_BUDGET");ValidateDynamicCore(true,reuseVertices);
     }
     private void ValidateShape()
     {
@@ -80,7 +82,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         if(Camera is null||Instances.Any(i=>i is null))throw new RenderContractException("SCENE_NULL");
         ValidateDynamicCore(false);
     }
-    private void ValidateDynamicCore(bool validateAssetIds)
+    private void ValidateDynamicCore(bool validateAssetIds,Func<ForwardInstance,bool>? reuseVertices=null)
     {
         Camera.Validate();DirectionalShadowSelectionCamera?.Validate();
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
@@ -88,6 +90,7 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
         {
             if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
             var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE");
+            if(reuseVertices?.Invoke(instance)==true)continue;
             foreach(var vertex in Meshes[instance.MeshIndex].Vertices){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}
         }
     }

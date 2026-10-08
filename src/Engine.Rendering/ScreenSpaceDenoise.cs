@@ -17,12 +17,22 @@ public static class ScreenSpaceDenoise
     {if(r is null||r.Kind!=kind||r.Semantic!=semantic)throw new RenderContractException("SCREEN_DENOISE_RESOURCE");}
     public static ShaderExpr<ShaderFloat4> AmbientOcclusion(ShaderGraphBuilder graph,ShaderSampled2D signal,
         ShaderSampled2D guide,ShaderSampled2D identity,ShaderExpr<ShaderFloat> viewDepthTolerance,ShaderExpr<ShaderFloat> normalCos)
-        =>Filter(graph,signal,guide,identity,viewDepthTolerance,normalCos,false);
+        =>Filter(graph,signal,guide,identity,viewDepthTolerance,normalCos,false,false);
+    /// <summary>Optionally reuse the already sampled center signal, guide, identity and reconstructed View depth for the center tap; the 3x3 kernel and addition order are unchanged.</summary>
+    public static ShaderExpr<ShaderFloat4> AmbientOcclusion(ShaderGraphBuilder graph,ShaderSampled2D signal,
+        ShaderSampled2D guide,ShaderSampled2D identity,ShaderExpr<ShaderFloat> viewDepthTolerance,ShaderExpr<ShaderFloat> normalCos,
+        bool reuseCenterFetches)
+        =>Filter(graph,signal,guide,identity,viewDepthTolerance,normalCos,false,reuseCenterFetches);
     public static ShaderExpr<ShaderFloat4> Reflection(ShaderGraphBuilder graph,ShaderSampled2D signal,
         ShaderSampled2D guide,ShaderSampled2D identity,ShaderExpr<ShaderFloat> viewDepthTolerance,ShaderExpr<ShaderFloat> normalCos)
-        =>Filter(graph,signal,guide,identity,viewDepthTolerance,normalCos,true);
+        =>Filter(graph,signal,guide,identity,viewDepthTolerance,normalCos,true,false);
+    /// <summary>Optionally reuse the already sampled center signal, guide, identity and reconstructed View depth for the center tap; confidence, finite checks and the 3x3 kernel are unchanged.</summary>
+    public static ShaderExpr<ShaderFloat4> Reflection(ShaderGraphBuilder graph,ShaderSampled2D signal,
+        ShaderSampled2D guide,ShaderSampled2D identity,ShaderExpr<ShaderFloat> viewDepthTolerance,ShaderExpr<ShaderFloat> normalCos,
+        bool reuseCenterFetches)
+        =>Filter(graph,signal,guide,identity,viewDepthTolerance,normalCos,true,reuseCenterFetches);
     private static ShaderExpr<ShaderFloat4> Filter(ShaderGraphBuilder g,ShaderSampled2D source,ShaderSampled2D guide,ShaderSampled2D identity,
-        ShaderExpr<ShaderFloat> depthTolerance,ShaderExpr<ShaderFloat> normalCos,bool reflection)
+        ShaderExpr<ShaderFloat> depthTolerance,ShaderExpr<ShaderFloat> normalCos,bool reflection,bool reuseCenterFetches)
     {
         ArgumentNullException.ThrowIfNull(g);Resource(source,reflection?"colorBuffer":"storageBuffer",reflection?ShaderSemantic.LinearColor:ShaderSemantic.None);
         Resource(guide,"storageBuffer",ShaderSemantic.None);Resource(identity,"storageBuffer",ShaderSemantic.None);
@@ -41,8 +51,9 @@ public static class ScreenSpaceDenoise
         for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)
         {
             var at=g.Add(uv,g.Multiply(size,g.Constant(new Vector2(x,y))));
-            var ng=g.Sample(guide,at,zero);var ni=g.Sample(identity,at,zero);var signal=g.Sample(source,at,zero);
-            var nd=RenderViewShader.Reconstruct(g,RenderViewShader.TexelUv(g,at),g.Call<ShaderFloat>("spatialDepth",null,ShaderValue.From(ng))).ViewDepth;
+            bool reuseCenter=reuseCenterFetches&&x==0&&y==0;
+            var ng=reuseCenter?cg:g.Sample(guide,at,zero);var ni=reuseCenter?ci:g.Sample(identity,at,zero);var signal=reuseCenter?center:g.Sample(source,at,zero);
+            var nd=reuseCenter?cd:RenderViewShader.Reconstruct(g,RenderViewShader.TexelUv(g,at),g.Call<ShaderFloat>("spatialDepth",null,ShaderValue.From(ng))).ViewDepth;
             float kernel=(x==0?2:1)*(y==0?2:1);
             var w=g.Call<ShaderFloat>("spatialWeight",null,ShaderValue.From(cg),ShaderValue.From(ng),ShaderValue.From(ci),ShaderValue.From(ni),ShaderValue.From(cd),ShaderValue.From(nd),
                 ShaderValue.From(g.Call<ShaderBool>("spatialInBounds",null,ShaderValue.From(at))),ShaderValue.From(depthTolerance),ShaderValue.From(normalCos),ShaderValue.From(g.Constant(kernel)));
