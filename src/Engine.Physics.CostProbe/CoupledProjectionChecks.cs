@@ -9,7 +9,7 @@ namespace Engine.Physics.CostProbe;
 
 // Diagnostic-only reflection. The oracle retains the original dense scalar
 // solve and independently rounds the full metric row; it adds no public API.
-public static class CoupledProjectionChecks
+public static partial class CoupledProjectionChecks
 {
     private const long S = Fix64.Scale;
     private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;

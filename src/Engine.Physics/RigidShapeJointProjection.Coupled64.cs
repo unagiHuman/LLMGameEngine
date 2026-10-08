@@ -18,7 +18,13 @@ internal static partial class RigidShapeJointProjection
     {
         Int128 sum = 0;
         void Add(PhysicsVector3 a, PhysicsVector3 b)
-        { sum = checked(sum + (Int128)a.XRaw * b.XRaw); sum = checked(sum + (Int128)a.YRaw * b.YRaw); sum = checked(sum + (Int128)a.ZRaw * b.ZRaw); }
+        {
+            // Match the contact preparation's original exact-zero skips.
+            // Nonzero terms keep A/B, linear/angular, XYZ and checked order.
+            if (a.XRaw != 0 && b.XRaw != 0) sum = checked(sum + (Int128)a.XRaw * b.XRaw);
+            if (a.YRaw != 0 && b.YRaw != 0) sum = checked(sum + (Int128)a.YRaw * b.YRaw);
+            if (a.ZRaw != 0 && b.ZRaw != 0) sum = checked(sum + (Int128)a.ZRaw * b.ZRaw);
+        }
         void AddBody(int body, PhysicsVector3 linear, PhysicsVector3 angular)
         {
             if (body != response.A && body != response.B) return;
@@ -259,23 +265,58 @@ internal static partial class RigidShapeJointProjection
             if (reusable is not null) Array.Clear(lower);
             for (int i = 0; i < n; i++)
             {
-                for (int j = 0; j < i; j++)
+                Fix64 pivot;
+                if (traversal!.IsDense)
                 {
-                    if (!pattern[i * n + j]) continue;
-                    var value = Fix64.FromRaw(matrix[permutation[i], permutation[j]]);
-                    for (int k = 0; k < j; k++)
+                    for (int j = 0; j < i; j++)
                     {
-                        long left = lower[i * n + k], right = lower[j * n + k];
-                        if (left == 0 || right == 0) continue;
-                        value -= Fix64.FromRaw(left) * Fix64.FromRaw(diagonal[k]) * Fix64.FromRaw(right);
+                        var value = Fix64.FromRaw(matrix[permutation[i], permutation[j]]);
+                        for (int k = 0; k < j; k++)
+                        {
+                            long left = lower[i * n + k], right = lower[j * n + k];
+                            if (left == 0 || right == 0) continue;
+                            value -= Fix64.FromRaw(left) * Fix64.FromRaw(diagonal[k]) * Fix64.FromRaw(right);
+                        }
+                        lower[i * n + j] = (value / Fix64.FromRaw(diagonal[j])).Raw;
                     }
-                    lower[i * n + j] = (value / Fix64.FromRaw(diagonal[j])).Raw;
+                    pivot = Fix64.FromRaw(matrix[permutation[i], permutation[i]]);
+                    for (int k = 0; k < i; k++)
+                    {
+                        long value = lower[i * n + k]; if (value == 0) continue;
+                        pivot -= Fix64.FromRaw(value) * Fix64.FromRaw(diagonal[k]) * Fix64.FromRaw(value);
+                    }
                 }
-                var pivot = Fix64.FromRaw(matrix[permutation[i], permutation[i]]);
-                for (int k = 0; k < i; k++)
+                else
                 {
-                    long value = lower[i * n + k]; if (value == 0) continue;
-                    pivot -= Fix64.FromRaw(value) * Fix64.FromRaw(diagonal[k]) * Fix64.FromRaw(value);
+                    int rowStart = traversal.ForwardOffsets[i], rowEnd = traversal.ForwardOffsets[i + 1];
+                    for (int index = rowStart; index < rowEnd; index++)
+                    {
+                        int j = traversal.ForwardColumns[index];
+                        var value = Fix64.FromRaw(matrix[permutation[i], permutation[j]]);
+                        int leftIndex = rowStart, rightIndex = traversal.ForwardOffsets[j];
+                        int rightEnd = traversal.ForwardOffsets[j + 1];
+                        // Only shared structural columns below j can contribute.
+                        // Their ascending order, numeric-zero skips and scalar
+                        // Fix64 products retain the original dense k loop.
+                        while (leftIndex < index && rightIndex < rightEnd)
+                        {
+                            int leftColumn = traversal.ForwardColumns[leftIndex], rightColumn = traversal.ForwardColumns[rightIndex];
+                            if (leftColumn < rightColumn) { leftIndex++; continue; }
+                            if (rightColumn < leftColumn) { rightIndex++; continue; }
+                            int k = leftColumn; leftIndex++; rightIndex++;
+                            long left = lower[i * n + k], right = lower[j * n + k];
+                            if (left == 0 || right == 0) continue;
+                            value -= Fix64.FromRaw(left) * Fix64.FromRaw(diagonal[k]) * Fix64.FromRaw(right);
+                        }
+                        lower[i * n + j] = (value / Fix64.FromRaw(diagonal[j])).Raw;
+                    }
+                    pivot = Fix64.FromRaw(matrix[permutation[i], permutation[i]]);
+                    for (int index = rowStart; index < rowEnd; index++)
+                    {
+                        int k = traversal.ForwardColumns[index];
+                        long value = lower[i * n + k]; if (value == 0) continue;
+                        pivot -= Fix64.FromRaw(value) * Fix64.FromRaw(diagonal[k]) * Fix64.FromRaw(value);
+                    }
                 }
                 if (pivot.Raw <= PivotGuardRaw) return false;
                 diagonal[i] = pivot.Raw;
@@ -379,18 +420,27 @@ internal static partial class RigidShapeJointProjection
             var row = PointRow(ai, bi, pointA - candidate[ai].State.Position,
                 bi < 0 ? default : pointB - candidate[bi].State.Position, contact.Normal, 0);
             var workspace = _workspacePreparation?.Workspace;
-            var free = workspace?.Free ?? Response(row, _mass);
-            if (workspace is not null)
+            var free = SparseResponseFor(row, _mass);
+            // Response previously assigned B after A. Retain that overwrite
+            // even for an internal self-row; accepted contacts have distinct IDs.
+            if (row.A == row.B) free = free with { First = free.Second };
+            var rhs = _workspaceBuffers?.Rhs ?? new long[_rows.Length];
+            for (int i = 0; i < _rows.Length; i++)
             {
-                Array.Clear(free);
-                free[row.A] = new(row.LinearA * _mass[row.A].Linear, _mass[row.A].Angular.Transform(row.AngularA));
-                if (row.B >= 0) free[row.B] = new(row.LinearB * _mass[row.B].Linear, _mass[row.B].Angular.Transform(row.AngularB));
+                var joint = _rows[i];
+                bool incident = joint.A == free.A || joint.A == free.B
+                    || joint.B >= 0 && (joint.B == free.A || joint.B == free.B);
+                // Overwrite every RHS slot, including unrelated rows left by
+                // the preceding contact. All nonzero terms retain A/B/XYZ order.
+                rhs[i] = incident ? DotSparse(joint, free) : 0;
             }
-            var rhs = _workspaceBuffers?.Rhs ?? _rows.Select(r => DotExactNonzero(r, free)).ToArray();
-            if (_workspaceBuffers is not null) for (int i = 0; i < _rows.Length; i++) rhs[i] = DotExactNonzero(_rows[i], free);
             var cancel = CombineRows(SolveRows(rhs), candidate.Length,workspace?.Cancel,workspace?.Sums);
             var projected = projectedScratch ?? new Motion[candidate.Length];
-            for (int i = 0; i < projected.Length; i++) projected[i] = new(free[i].Linear - cancel[i].Linear, free[i].Angular - cancel[i].Angular);
+            for (int i = 0; i < projected.Length; i++)
+            {
+                var motion = i == free.A ? free.First : i == free.B ? free.Second : default;
+                projected[i] = new(motion.Linear - cancel[i].Linear, motion.Angular - cancel[i].Angular);
+            }
             CheckCoupledNullspace(projected, rhs);
             long effective = DotExactNonzero(row, projected);
             return (row, projected, effective);

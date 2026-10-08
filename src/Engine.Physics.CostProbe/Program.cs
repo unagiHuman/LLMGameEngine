@@ -72,10 +72,23 @@ internal static class Program
                 products.Add(product);
                 return product;
             }
-            var before = Load(coupledProjection ? "before94ff129" : "before70bd9d0", options["--before"], false);
-            var after = Load(coupledProjection ? "new-coupled-optimization" : "after92460ac", options["--after"], false);
+            var before = Load(options.GetValueOrDefault("--before-name", coupledProjection ? "before94ff129" : "before70bd9d0"), options["--before"], false);
+            var after = Load(options.GetValueOrDefault("--after-name", coupledProjection ? "new-coupled-optimization" : "after92460ac"), options["--after"], false);
             var noBodyMath = coupledProjection ? null : Load("after-with-body-math-disabled", options["--after"], true);
             JsonElement? focusedChecks = null, continuationChecks = null;
+            JsonElement? preparationChecks = null;
+            if (coupledProjection && options.TryGetValue("--preparation-check", out var preparationCheck))
+            {
+                string method = preparationCheck switch
+                {
+                    "factor" => "RunFactor", "contact" => "RunContact", "body-math" => "RunBodyMath",
+                    _ => throw new ArgumentException("Use --preparation-check factor/contact/body-math.")
+                };
+                var probe = after.Context.LoadFromAssemblyName(new("Engine.Physics.CostProbe"));
+                using var checks = JsonDocument.Parse((string)probe.GetType("Engine.Physics.CostProbe.CoupledProjectionChecks", true)!
+                    .GetMethod(method)!.Invoke(null, [])!);
+                preparationChecks = checks.RootElement.Clone();
+            }
             if (coupledProjection && selectedCell is null)
             {
                 var probe = after.Context.LoadFromAssemblyName(new("Engine.Physics.CostProbe"));
@@ -164,6 +177,7 @@ internal static class Program
             writer.WriteNumber("processorCount", Environment.ProcessorCount);
             if (focusedChecks is { } focusedResult) { writer.WritePropertyName("focusedChecks"); focusedResult.WriteTo(writer); }
             if (continuationChecks is { } continuationResult) { writer.WritePropertyName("continuationChecks"); continuationResult.WriteTo(writer); }
+            if (preparationChecks is { } preparationResult) { writer.WritePropertyName("preparationChecks"); preparationResult.WriteTo(writer); }
             writer.WriteString("checkpointSha256", Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(options["--checkpoint"]))));
             writer.WriteString("referenceSha256", Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(options["--reference"]))));
             writer.WriteStartArray("products");

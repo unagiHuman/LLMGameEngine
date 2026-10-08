@@ -8,7 +8,9 @@ internal sealed class RigidBodyMathPreparation
     internal static RigidBodyMathPreparation? Current => _current;
 
     private readonly Dictionary<uint, int> _indices;
-    private readonly Entry[] _entries;
+    private Entry[] _entries;
+    private int _activeLength;
+    private bool _busy;
 
     private struct Entry
     {
@@ -21,13 +23,61 @@ internal sealed class RigidBodyMathPreparation
     private RigidBodyMathPreparation(ContactBody[] candidate)
     {
         _indices = new(candidate.Length);
-        _entries = new Entry[candidate.Length];
-        for (int i = 0; i < candidate.Length; i++)
-            _indices.TryAdd(candidate[i].State.Definition.Id, i);
+        _entries = [];
+        BeginPhase(candidate);
     }
 
     internal static Scope Begin(ContactBody[] candidate, bool eligible)
         => new(eligible && candidate.Length != 0 ? new(candidate) : null);
+
+    // The caller owns one serial phase or one island slot within this Step.
+    // Only the buffers survive disposal; every receipt and roster is cleared.
+    internal static Scope BeginReusable(ContactBody[] candidate, bool eligible,
+        ref RigidBodyMathPreparation? reuse)
+    {
+        if (!eligible || candidate.Length == 0) return new(null);
+        if (reuse is null)
+        {
+            var selected = new RigidBodyMathPreparation(candidate);
+            reuse = selected;
+            return new(selected);
+        }
+        // A nested use cannot overwrite the still-active outer receipt, and
+        // does not replace the owner's retained buffers with its temporary.
+        if (reuse._busy) return new(new RigidBodyMathPreparation(candidate));
+        reuse.BeginPhase(candidate);
+        return new(reuse);
+    }
+
+    private void BeginPhase(ContactBody[] candidate)
+    {
+        _busy = true;
+        try
+        {
+            if (_entries.Length < candidate.Length) _entries = new Entry[candidate.Length];
+            // Assign only after growth succeeds, so failure cleanup always
+            // clears a span within the actual retained array.
+            _activeLength = candidate.Length;
+            _indices.EnsureCapacity(candidate.Length);
+            for (int i = 0; i < candidate.Length; i++)
+                _indices.TryAdd(candidate[i].State.Definition.Id, i);
+        }
+        catch
+        {
+            EndPhase();
+            throw;
+        }
+    }
+
+    private void EndPhase()
+    {
+        // ContactBody retains Geometry references; clearing flags alone
+        // would retain a previous phase's Body and numerical receipts.
+        Array.Clear(_entries, 0, _activeLength);
+        _activeLength = 0;
+        _indices.Clear();
+        _busy = false;
+    }
 
     // A disabled nested phase also suspends the previous receipt. Restoring the
     // previous scope prevents either its receipt or this phase's from leaking.
@@ -48,11 +98,7 @@ internal sealed class RigidBodyMathPreparation
         {
             if (_disposed) return;
             _current = _previous;
-            if (_selected is not null)
-            {
-                Array.Clear(_selected._entries);
-                _selected._indices.Clear();
-            }
+            _selected?.EndPhase();
             _disposed = true;
         }
     }

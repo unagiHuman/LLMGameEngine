@@ -70,9 +70,9 @@ public sealed partial class RigidDynamicsWorld
         bool prepareBodyMath = shapeMode && (contacts.Length != 0 || jointOrder.Length != 0) && !RigidSolverPreparationPolicy.Legacy
             && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy && !_jointTypesProfileEnabled
             && _continuousBodies.Length == 0 && !CcdPositionGuardActive;
-        using var bodyMath = RigidBodyMathPreparation.Begin(candidate, prepareBodyMath);
-        bool prepareJoints = prepareBodyMath && jointOrder.Length != 0;
         workspace ??= new();
+        using var bodyMath = RigidBodyMathPreparation.BeginReusable(candidate, prepareBodyMath, ref workspace.BodyMath);
+        bool prepareJoints = prepareBodyMath && jointOrder.Length != 0;
         var jointPreparations = workspace.Begin(contacts.Length, jointOrder.Length, prepareJoints);
         var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
         var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;

@@ -20,6 +20,7 @@ public sealed partial class RigidDynamicsWorld
 
     private sealed class VelocityPhaseWorkspace
     {
+        internal RigidBodyMathPreparation? BodyMath;
         internal Fix64[] NormalMetrics { get; private set; } = [];
         internal RigidFrictionSolver.PreparedMetric[] FrictionMetrics { get; private set; } = [];
         private RigidJointSolver.VelocityPreparation?[] _jointPreparations = [];

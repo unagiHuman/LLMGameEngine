@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "scope": "Whitespace-only report compaction; JsonElement.DeepEquals confirms every numeric and hash value.",
+  "reports": [
+    {
+      "path": "factor/report.json",
+      "beforeBytes": 92927,
+      "beforeSha256": "0cb42fc0b043a6a0812a8b321ff0d8fb43fc1e637bf411a9320fc48ca2d5359c",
+      "afterBytes": 63579,
+      "afterSha256": "85cac75aa633c20aa81eae1c8b58bb292737dbbb942c8c86370687c8bad98c8b",
+      "exact": true
+    },
+    {
+      "path": "contact/report.json",
+      "beforeBytes": 91464,
+      "beforeSha256": "82f711c468e20d7973c80f57e22678cb57dc9fa3bab95e3138ad6430207187b9",
+      "afterBytes": 62244,
+      "afterSha256": "3267a689d9865d1d723f9805c6a0faa15100aa07e386d0875e52829aab43ac97",
+      "exact": true
+    },
+    {
+      "path": "body-math/report.json",
+      "beforeBytes": 92022,
+      "beforeSha256": "617dd1f9a8d73025cfbdac9c6d6181801a0c530db48ec6e0c5cd78e19e288bae",
+      "afterBytes": 62754,
+      "afterSha256": "67404148dff0a0a7c75acd6c3af539758aee32e248ab9e547e45d9c7c5653e4e",
+      "exact": true
+    },
+    {
+      "path": "final/report.json",
+      "beforeBytes": 442786,
+      "beforeSha256": "352110a6190932035b819b65a99d99104c0490986a241cd5ddc7ebf381ee4cda",
+      "afterBytes": 296401,
+      "afterSha256": "88fc708ae1403cc03ed3d0435441cbba73c769123e22eb4e7603e451477c9bd9",
+      "exact": true
+    }
+  ]
+}

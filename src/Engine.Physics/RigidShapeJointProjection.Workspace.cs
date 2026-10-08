@@ -13,7 +13,7 @@ internal static partial class RigidShapeJointProjection
         private int _nextSlot, _projectionLayouts;
         private bool _busy;
         internal readonly CoupledSymbolicMemo Symbolic = new();
-        internal Motion[] Free = [], Cancel = [], Combined = [];
+        internal Motion[] Cancel = [], Combined = [];
         internal Int128[] Sums = [];
         internal ContactBody[] Next = [];
 
@@ -25,7 +25,7 @@ internal static partial class RigidShapeJointProjection
             if (_owner is null)
             {
                 _owner = candidate;
-                Free = new Motion[candidate.Length]; Cancel = new Motion[candidate.Length];
+                Cancel = new Motion[candidate.Length];
                 Combined = new Motion[candidate.Length]; Sums = new Int128[candidate.Length * 6];
                 Next = new ContactBody[candidate.Length];
             }
