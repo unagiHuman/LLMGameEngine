@@ -35,9 +35,10 @@ public sealed partial class RagdollEcsSession
     private RagdollPoseBridge _bridge;
     private EcsWorld _world;
     private readonly PhysicsEntityBinding[] _roots;
-    // Canonical bytes of this exact accepted pair. They never escape or change in place;
-    // forks may share them until a fully validated candidate replaces the whole pair.
-    private byte[] _snapshot;
+    // This accepted pair has passed semantic and exact-size validation. Bytes
+    // are materialized only on Save, never changed in place or exposed directly.
+    private byte[]? _snapshot;
+    private int _snapshotLength;
     private PairDefinitions? _pairDefinitions;
     private bool _busy;
 
@@ -79,15 +80,15 @@ public sealed partial class RagdollEcsSession
             if (bones.TryGetValue(root.ColliderId, out var bone)) components.Add(BoneBinding(bone, _bridge.InstanceId));
             _world.Create(new(root.EntityId, Name(root.ColliderId), components));
         }
-        ValidatePair(_bridge, _world); _snapshot = Encode(_bridge, _world);
+        ValidatePair(_bridge, _world); _snapshot = Encode(_bridge, _world); _snapshotLength = _snapshot.Length;
         _pairDefinitions = PrepareDefinitions(_bridge);
     }
-    private RagdollEcsSession(RagdollPoseBridge bridge, EcsWorld world, PhysicsEntityBinding[] roots, byte[] snapshot, PairDefinitions? definitions = null)
-    { _bridge = bridge; _world = world; _roots = roots; _snapshot = snapshot; _pairDefinitions = definitions; }
+    private RagdollEcsSession(RagdollPoseBridge bridge, EcsWorld world, PhysicsEntityBinding[] roots, byte[]? snapshot, PairDefinitions? definitions = null, int snapshotLength = 0)
+    { _bridge = bridge; _world = world; _roots = roots; _snapshot = snapshot; _pairDefinitions = definitions; _snapshotLength = snapshotLength; }
 
     /// <summary>Independent accepted numeric/ECS authority, allocator, RNG, FIFO and presentation state.</summary>
     public RagdollEcsSession Fork()
-    { Outside(); return new(_bridge.Fork(), _world.Fork(), _roots, _snapshot, _pairDefinitions); }
+    { Outside(); return new(_bridge.Fork(), _world.Fork(), _roots, _snapshot, _pairDefinitions, _snapshotLength); }
     public EcsEntityState Get(EntityId id) { Outside(); return _world.Get(id); }
     public EcsEntityState Get(EcsEntityHandle handle) { Outside(); return _world.Get(handle); }
     public bool TryGetHandle(EntityId id, out EcsEntityHandle handle) { Outside(); return _world.TryGetHandle(id, out handle); }
@@ -128,8 +129,10 @@ public sealed partial class RagdollEcsSession
             var world = candidate.World; var ecs = candidate.Step;
             // The result has not escaped to callers. Reuse its complete current
             // entity snapshot only for this immediate private pair validation.
-            ValidatePair(bridge, world, prepared, ecs.Entities); var snapshot = Encode(bridge, world);
-            var result = new RagdollEcsStepResult(dynamics, ecs); _bridge = bridge; _world = world; _snapshot = snapshot; return result;
+            ValidatePair(bridge, world, prepared, ecs.Entities);
+            int snapshotLength = DeferredSnapshotLength(bridge, world);
+            var result = new RagdollEcsStepResult(dynamics, ecs); _bridge = bridge; _world = world;
+            _snapshot = null; _snapshotLength = snapshotLength; return result;
         }
         finally { _busy = false; }
     }
@@ -139,7 +142,7 @@ public sealed partial class RagdollEcsSession
         try
         {
             var bridge = _bridge.Fork(); var world = _world.Fork(); edit(bridge); var prepared = Mirror(bridge, world);
-            ValidatePair(bridge, world, prepared); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot;
+            ValidatePair(bridge, world, prepared); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot; _snapshotLength = snapshot.Length;
         }
         finally { _busy = false; }
     }
@@ -148,7 +151,7 @@ public sealed partial class RagdollEcsSession
         Outside(); _busy = true;
         try
         {
-            var world = _world.Fork(); edit(world); ValidatePair(_bridge, world); var snapshot = Encode(_bridge, world); _world = world; _snapshot = snapshot;
+            var world = _world.Fork(); edit(world); ValidatePair(_bridge, world); var snapshot = Encode(_bridge, world); _world = world; _snapshot = snapshot; _snapshotLength = snapshot.Length;
         }
         finally { _busy = false; }
     }
@@ -257,7 +260,25 @@ public sealed partial class RagdollEcsSession
     }
 
     /// <summary>Independent bytes of the fully validated accepted pair; external Load still performs every check.</summary>
-    public byte[] Save() { Outside(); return (byte[])_snapshot.Clone(); }
+    public byte[] Save()
+    {
+        Outside();
+        if (_snapshot is null)
+        {
+            var snapshot = Encode(_bridge, _world);
+            if (snapshot.Length != _snapshotLength) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
+            _snapshot = snapshot;
+        }
+        return (byte[])_snapshot.Clone();
+    }
+    private int DeferredSnapshotLength(RagdollPoseBridge bridge, EcsWorld world)
+    {
+        int ragdollLength = bridge.ValidateDeferredSnapshotLength();
+        int ecsLength = world.SnapshotLengthAcceptedForOwner();
+        long length = 88L + 40L * _roots.Length + ragdollLength + ecsLength;
+        if (length > MaximumSnapshotBytes) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
+        return checked((int)length);
+    }
     private byte[] Encode(RagdollPoseBridge bridge, EcsWorld world)
     {
         byte[] ragdoll = bridge.Save(); var ecs = world.SaveAcceptedForOwner();
@@ -290,7 +311,7 @@ public sealed partial class RagdollEcsSession
         session.ValidatePair(bridge, world);
         var snapshot = session.Encode(bridge, world);
         if (!snapshot.AsSpan().SequenceEqual(bytes)) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_CANONICAL");
-        session._snapshot = snapshot; session._pairDefinitions = session.PrepareDefinitions(bridge);
+        session._snapshot = snapshot; session._snapshotLength = snapshot.Length; session._pairDefinitions = session.PrepareDefinitions(bridge);
         return session;
     }
     private static int ReadCount(ReadOnlySpan<byte> bytes, int maximum)
@@ -304,7 +325,7 @@ public sealed partial class RagdollEcsSession
             var candidate = Load(bytes);
             if (!_roots.SequenceEqual(candidate._roots)) throw new EcsException("RAGDOLL_ECS_RESTORE_ROOTS");
             var bridge = _bridge.Fork(); var world = _world.Fork(); bridge.Restore(candidate._bridge.Save()); world.Restore(candidate._world.Save());
-            ValidatePair(bridge, world); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot;
+            ValidatePair(bridge, world); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot; _snapshotLength = snapshot.Length;
         }
         finally { _busy = false; }
     }

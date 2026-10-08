@@ -11,15 +11,20 @@ public sealed partial class EcsWorld
     // all public saves remain independent caller-owned arrays.
     private Storage? _snapshotStorage;
     private byte[]? _acceptedSnapshot;
+    private int _acceptedSnapshotLength;
     public byte[] Save() { Outside(); return (byte[])AcceptedSnapshot().Clone(); }
     private byte[] AcceptedSnapshot()
     {
         if (ReferenceEquals(_snapshotStorage, _state) && _acceptedSnapshot is { } accepted) return accepted;
-        ValidateStorage(_state); var snapshot = SaveStorage(_state);
+        int length = SnapshotLengthAcceptedForOwner();
+        var snapshot = SaveStorage(_state);
+        if (snapshot.Length != length) throw new EcsException("ECS_SNAPSHOT_SIZE");
         AcceptSnapshot(_state, snapshot); return snapshot;
     }
     private void AcceptSnapshot(Storage storage, byte[] snapshot)
-    { _state = storage; _snapshotStorage = storage; _acceptedSnapshot = snapshot; }
+    { _state = storage; _snapshotStorage = storage; _acceptedSnapshot = snapshot; _acceptedSnapshotLength = snapshot.Length; }
+    private void AcceptStorage(Storage storage, int snapshotLength)
+    { _state = storage; _snapshotStorage = storage; _acceptedSnapshot = null; _acceptedSnapshotLength = snapshotLength; }
     private byte[] SaveStorage(Storage storage)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, EcsValidation.Utf8, true);
@@ -166,11 +171,6 @@ public sealed partial class EcsWorld
             systems[i] = new(name, reads, writes, rng, structure);
         }
         return systems;
-    }
-    private static byte[] SerializeComponent(EcsComponent component)
-    {
-        using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, EcsValidation.Utf8, true);
-        WriteComponent(writer, component); writer.Flush(); return stream.ToArray();
     }
     private static void WriteEntity(BinaryWriter writer, EcsEntityDefinition entity)
     {

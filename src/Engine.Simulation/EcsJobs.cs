@@ -90,8 +90,8 @@ public sealed partial class EcsWorld
         }
         foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
         candidate.Pending.Clear(); candidate.Tick++;
-        ValidateStorage(candidate); var snapshot = SaveStorage(candidate);
+        ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate);
         var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
-        AcceptSnapshot(candidate, snapshot); return result;
+        AcceptStorage(candidate, snapshotLength); return result;
     }
 }

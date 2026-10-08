@@ -14,7 +14,7 @@ public sealed partial class EcsWorld
         _registryBytes = accepted._registryBytes; _fingerprint = accepted._fingerprint;
         _state = accepted._state.Copy();
         if (ReferenceEquals(accepted._snapshotStorage, accepted._state))
-        { _snapshotStorage = _state; _acceptedSnapshot = accepted._acceptedSnapshot; }
+        { _snapshotStorage = _state; _acceptedSnapshot = accepted._acceptedSnapshot; _acceptedSnapshotLength = accepted._acceptedSnapshotLength; }
     }
 
     /// <summary>Independent accepted state, without serializing and decoding its private registry.</summary>

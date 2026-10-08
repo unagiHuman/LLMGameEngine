@@ -34,9 +34,10 @@ internal static class Program
                 if (!options.TryGetValue(key, out var path) || !Path.IsPathFullyQualified(path)) throw new ArgumentException("Use an absolute " + key);
             if (Path.Exists(options["--output"])) throw new ArgumentException("Output must be new.");
             string mode = options.GetValueOrDefault("--mode", "full-diagnosis");
-            bool coupledProjection = mode == "coupled-projection";
+            bool deferredSnapshots = mode == "deferred-snapshots";
+            bool coupledProjection = mode == "coupled-projection" || deferredSnapshots;
             if (!coupledProjection && mode != "full-diagnosis")
-                throw new ArgumentException("Use --mode full-diagnosis or --mode coupled-projection.");
+                throw new ArgumentException("Use --mode full-diagnosis/coupled-projection/deferred-snapshots.");
             string? selectedCell = options.GetValueOrDefault("--cell");
             if (selectedCell is not null && (!coupledProjection || selectedCell is not
                 ("raw-world:0" or "raw-world:4" or "shared-ecs-session:0" or "shared-ecs-session:4")))
@@ -77,6 +78,13 @@ internal static class Program
             var noBodyMath = coupledProjection ? null : Load("after-with-body-math-disabled", options["--after"], true);
             JsonElement? focusedChecks = null, continuationChecks = null;
             JsonElement? preparationChecks = null;
+            if (deferredSnapshots)
+            {
+                var probe = after.Context.LoadFromAssemblyName(new("Engine.Physics.CostProbe"));
+                using var checks = JsonDocument.Parse((string)probe.GetType("Engine.Physics.CostProbe.DeferredSnapshotChecks", true)!
+                    .GetMethod("Run")!.Invoke(null, [options["--reference"]])!);
+                preparationChecks = checks.RootElement.Clone();
+            }
             if (coupledProjection && options.TryGetValue("--preparation-check", out var preparationCheck))
             {
                 string method = preparationCheck switch
@@ -92,9 +100,12 @@ internal static class Program
             if (coupledProjection && selectedCell is null)
             {
                 var probe = after.Context.LoadFromAssemblyName(new("Engine.Physics.CostProbe"));
-                using var focused = JsonDocument.Parse((string)probe.GetType("Engine.Physics.CostProbe.CoupledProjectionChecks", true)!
-                    .GetMethod("Run")!.Invoke(null, [])!);
-                focusedChecks = focused.RootElement.Clone();
+                if (!deferredSnapshots)
+                {
+                    using var focused = JsonDocument.Parse((string)probe.GetType("Engine.Physics.CostProbe.CoupledProjectionChecks", true)!
+                        .GetMethod("Run")!.Invoke(null, [])!);
+                    focusedChecks = focused.RootElement.Clone();
+                }
                 using var continuation = JsonDocument.Parse((string)probe.GetType("Engine.Physics.CostProbe.ComparisonRunner", true)!
                     .GetMethod("VerifyCoupledContinuation")!.Invoke(null, [options["--reference"]])!);
                 continuationChecks = continuation.RootElement.Clone();

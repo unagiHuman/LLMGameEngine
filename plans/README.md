@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[毎Tickの保存データを遅延生成](physics-deferred-snapshots-progress.md)|一般ECSと共有Ragdoll Stepの保存byte・SHAをSave時へ移動。容量は公開前検査、126境界確認、未保存128Tickと毎Tick保存／2・4worker／再開一致。短窓ECS4平均12.73→10.67ms・割当3.22→2.04MB/Tick。Game command末Save・独立Bridge Stepはeager維持|
 |[Coupled接触準備の限定Job化](physics-coupled-contact-jobs-progress.md)|16接触以上・2 worker以上で応答と全方向metric準備だけJob化。PGS／Applyは逐次。新43＋既存54、128Tickの逐次／2・4worker／再開448pair/event一致。最終ECS4平均11.032→10.387ms、割当約71KB増、初回悪化も保持し長期64Hzは未認証|
 |[疎行列分解・接触準備・Body配列再利用](physics-preparation-cost-progress.md)|3段階の元計算順・所有を維持。新境界64種類、既存54、128Tick／並列／再開320pair/event一致。最終共有ECS平均14.922→13.170／12.957→11.433ms、割当約29KB/Tick減。中間の悪化も保持し、安定64Hzは未達|
 |[Coupled位置補正の疎走査・初回解の再利用](physics-coupled-solve-cost-progress.md)|昇順の必要列だけをSolveし、成功初回RHSを一度消費。54境界確認・Mixed643全128Tick／jobs／再開320pair/event一致。共有ECS平均12.200→11.654／11.560→11.156ms、割当約5.35KB増。raw4は再比較で符号逆転、全経路改善・安定64Hzとはしない|
