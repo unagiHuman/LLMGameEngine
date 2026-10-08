@@ -246,6 +246,73 @@ public static class ComparisonRunner
         finally { Exit(); }
     }
 
+    public static string VerifyCoupledContinuation(string originalReport)
+    {
+        Enter();
+        try
+        {
+            if (_acceptedSource is null) throw new InvalidOperationException("cost-probe-not-initialized");
+            var expected = _expected!;
+            using var original = JsonDocument.Parse(Read(originalReport, 1024 * 1024));
+            Require(original.RootElement.GetProperty("status").GetString() == "passed", "continuation-original-not-passed");
+            var serial = RagdollMixedScene.Create(converged: true, coupled: true);
+            serial.EnterPhysics(serial.WorldBoneStates);
+            var parallel = RagdollEcsSession.Load(serial.Save());
+            RagdollEcsSession? resumed = null;
+            using var scheduler = new JobScheduler(4);
+            var systems = RagdollMixedScene.Systems();
+            var ticks = new (int Tick, string Pair, string Events, int Iterations, int Fallbacks)[128];
+            int pairChecks = 0, eventChecks = 0, iterations = 0, fallbacks = 0, maximumIterations = 0;
+            for (int tick = 1; tick <= 128; tick++)
+            {
+                if (tick == 65) resumed = RagdollEcsSession.Load(serial.Save());
+                BodyImpulse[] impulses = tick == 1 ? [RagdollMixedScene.BoxHit] : [];
+                var dynamics = serial.Step(impulses: impulses, systems: systems).Dynamics;
+                var jobDynamics = parallel.StepJobs(scheduler, impulses: impulses, systems: systems).Dynamics;
+                string pairHash = Hash(serial.Save()), eventHash = Hash(Events(dynamics));
+                Require(pairHash == expected[tick].Pair, $"continuation-original-pair-{tick}");
+                Require(eventHash == expected[tick].Events, $"continuation-original-events-{tick}");
+                Require(Hash(parallel.Save()) == pairHash, $"continuation-jobs-pair-{tick}");
+                Require(Hash(Events(jobDynamics)) == eventHash, $"continuation-jobs-events-{tick}");
+                pairChecks += 2; eventChecks += 2;
+                if (resumed is not null)
+                {
+                    var replay = resumed.Step(systems: systems).Dynamics;
+                    Require(Hash(resumed.Save()) == pairHash, $"continuation-restored-pair-{tick}");
+                    Require(Hash(Events(replay)) == eventHash, $"continuation-restored-events-{tick}");
+                    pairChecks++; eventChecks++;
+                }
+                var physics = serial.Physics;
+                int count = physics.LastConvergedPositionIterationCount;
+                int fallback = physics.LastCoupledPositionFallbackCount;
+                Require(count is >= 4 and <= 256 && fallback is >= 0 and <= 256, $"continuation-position-diagnostics-{tick}");
+                iterations += count; fallbacks += fallback; maximumIterations = Math.Max(maximumIterations, count);
+                ticks[tick - 1] = (tick, pairHash, eventHash, count, fallback);
+            }
+            Require(iterations == original.RootElement.GetProperty("positionIterationsAcross128Ticks").GetInt32()
+                && maximumIterations == original.RootElement.GetProperty("maximumPositionIterationsPerTick").GetInt32()
+                && fallbacks == original.RootElement.GetProperty("coupledFallbacksAcross128Ticks").GetInt32(), "continuation-original-position-work");
+            return Json(writer =>
+            {
+                writer.WriteStartObject(); writer.WriteString("status", "passed");
+                writer.WriteString("fixture", "coupled-projection-128-original-jobs-resume-v1");
+                writer.WriteString("scope", "Fresh mixed Scene serial and four-worker complete pairs/events each Tick1-to128 against the unchanged original report; resumed Tick64 pair suffix65-to128 also matches. No performance timings, Game/GPU/native suite or new failure-atomicity claim.");
+                writer.WriteNumber("originalPairComparisons", 128); writer.WriteNumber("originalEventComparisons", 128);
+                writer.WriteNumber("totalPairComparisons", pairChecks); writer.WriteNumber("totalEventComparisons", eventChecks);
+                writer.WriteNumber("positionIterationsAcross128Ticks", iterations); writer.WriteNumber("maximumPositionIterationsPerTick", maximumIterations);
+                writer.WriteNumber("coupledFallbacksAcross128Ticks", fallbacks); writer.WriteStartArray("ticks");
+                foreach (var tick in ticks)
+                {
+                    writer.WriteStartObject(); writer.WriteNumber("tick", tick.Tick); writer.WriteString("pairSha256", tick.Pair);
+                    writer.WriteString("eventSha256", tick.Events); writer.WriteNumber("positionIterations", tick.Iterations);
+                    writer.WriteNumber("coupledFallbacks", tick.Fallbacks); writer.WriteEndObject();
+                }
+                writer.WriteEndArray(); writer.WriteEndObject();
+            });
+        }
+        finally { Exit(); }
+    }
+
     public static string Close()
     {
         Enter();
@@ -277,7 +344,7 @@ public static class ComparisonRunner
         using (var writer = new Utf8JsonWriter(stream)) { write(writer); writer.Flush(); }
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
     }
-    private static byte[] Events(DynamicsStepResult result)
+    internal static byte[] Events(DynamicsStepResult result)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream);
         writer.Write(result.WarmContactCount); writer.Write(result.ContinuousImpactCount);

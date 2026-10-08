@@ -82,10 +82,10 @@ internal static partial class RigidShapeJointProjection
             if (velocityMetric || !CoupledFactor.TryCreate(matrix, jacobian, out var factor, coupledSymbolic ?? preparation?.Workspace.Symbolic, buffers?.Factor)) return false;
             var rhs = buffers?.Rhs ?? jacobian.Select(r => checked(-r.ErrorRaw)).ToArray();
             if (buffers is not null) for (int i = 0; i < jacobian.Length; i++) rhs[i] = checked(-jacobian[i].ErrorRaw);
-            if (!factor!.TrySolve(rhs, out _)) return false;
+            if (!factor!.TrySolve(rhs, out var firstJointSolution)) return false;
             var rowOwners = buffers?.Owners ?? owners.ToArray();
             if (buffers is not null) owners.CopyTo(rowOwners);
-            projection = new(ids, indices, mass, jacobian, responses, EmptyCoupledInverse, poseGuard, rowOwners, factor, sparseResponses, preparation, buffers);
+            projection = new(ids, indices, mass, jacobian, responses, EmptyCoupledInverse, poseGuard, rowOwners, factor, sparseResponses, preparation, buffers, firstJointSolution);
             return true;
         }
         if (!PositiveMetric(matrix) || !TryInverse(matrix, out var inverse)) return false;
@@ -107,8 +107,18 @@ internal static partial class RigidShapeJointProjection
         private readonly CoupledPreparation? _workspacePreparation;
         private readonly CoupledProjectionBuffers? _workspaceBuffers;
         private readonly int _workspaceGeneration;
-        internal Projection(uint[] ids, Dictionary<uint, int> indices, Mass[] mass, Row[] rows, Motion[][] responses, long[,] inverse,Action<ContactBody[],ContactBody[]>? poseGuard,(uint,int)[] owners,CoupledFactor? coupledFactor=null,SparseResponse[]? coupledResponses=null,CoupledPreparation? workspacePreparation=null,CoupledProjectionBuffers? workspaceBuffers=null)
-        { _ids = ids; _indices = indices; _mass = mass; _rows = rows; _responses = responses; _inverse = inverse; _poseGuard=poseGuard;_owners=owners;_coupledFactor=coupledFactor;_coupledResponses=coupledResponses;_workspacePreparation=workspacePreparation;_workspaceBuffers=workspaceBuffers;_workspaceGeneration=workspacePreparation?.Generation ?? 0; }
+        private long[]? _firstJointSolution;
+        private readonly uint _firstJointSolveGeneration;
+        internal Projection(uint[] ids, Dictionary<uint, int> indices, Mass[] mass, Row[] rows, Motion[][] responses, long[,] inverse,Action<ContactBody[],ContactBody[]>? poseGuard,(uint,int)[] owners,CoupledFactor? coupledFactor=null,SparseResponse[]? coupledResponses=null,CoupledPreparation? workspacePreparation=null,CoupledProjectionBuffers? workspaceBuffers=null,long[]? firstJointSolution=null)
+        {
+            _ids = ids; _indices = indices; _mass = mass; _rows = rows; _responses = responses; _inverse = inverse; _poseGuard=poseGuard;
+            _owners=owners;_coupledFactor=coupledFactor;_coupledResponses=coupledResponses;_workspacePreparation=workspacePreparation;
+            _workspaceBuffers=workspaceBuffers;_workspaceGeneration=workspacePreparation?.Generation ?? 0;
+            // The successful initial -ErrorRaw solve is valid only until this
+            // factor's scratch is used again. Never retain it across a solve,
+            // correction attempt, factor rebuild, or workspace generation.
+            _firstJointSolution=firstJointSolution;_firstJointSolveGeneration=coupledFactor?.SolveGeneration ?? 0;
+        }
 
         private Row ContactRow(ContactBody[] bodies,RigidContact c,PhysicsVector3 axis)
         {
@@ -316,12 +326,16 @@ internal static partial class RigidShapeJointProjection
 
         internal void CorrectJoints(ContactBody[] candidate)
         {
+            var firstJointSolution = _firstJointSolution;
+            _firstJointSolution = null;
             using var workspaceUse = _workspacePreparation?.Workspace.Enter(_workspacePreparation, _workspaceGeneration);
             CheckIndices(candidate);
             var rhs = _workspaceBuffers?.Rhs ?? _rows.Select(r => checked(-r.ErrorRaw)).ToArray();
             if (_workspaceBuffers is not null) for (int i = 0; i < _rows.Length; i++) rhs[i] = checked(-_rows[i].ErrorRaw);
             var workspace = _workspacePreparation?.Workspace;
-            Apply(candidate, CombineRows(SolveRows(rhs), candidate.Length, workspace?.Combined, workspace?.Sums),_poseGuard,workspace?.Next);
+            var amounts = firstJointSolution is not null && _coupledFactor?.SolveGeneration == _firstJointSolveGeneration
+                ? firstJointSolution : SolveRows(rhs);
+            Apply(candidate, CombineRows(amounts, candidate.Length, workspace?.Combined, workspace?.Sums),_poseGuard,workspace?.Next);
         }
         internal void CorrectContact(ContactBody[] candidate, RigidContact contact, PhysicsVector3 pointA, PhysicsVector3 pointB, long depth,long activationRaw=RigidContactWorld.SlopRaw)
         {

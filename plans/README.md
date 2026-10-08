@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Coupled位置補正の疎走査・初回解の再利用](physics-coupled-solve-cost-progress.md)|昇順の必要列だけをSolveし、成功初回RHSを一度消費。54境界確認・Mixed643全128Tick／jobs／再開320pair/event一致。共有ECS平均12.200→11.654／11.560→11.156ms、割当約5.35KB増。raw4は再比較で符号逆転、全経路改善・安定64Hzとはしない|
 |[物理の時間悪化の切り分け](physics-cost-diagnosis-progress.md)|同一入力・AB／BA／BA／ABの4組で前回の共有ECS大幅悪化は再現せず、逐次13.023→12.044／4worker12.072→11.297ms平均。GC／CPU・cacheだけ無効・外部観測を分離し、100短窓のevent／終端保存一致。次は位置連成の準備・Correction、安定64Hzは未達|
 |[ECS候補・保存と数値演算・Island準備の費用削減](physics-ecs-and-island-cost-progress.md)|私有ECS候補の一回copy・成功byte再利用、exact Body math、Jobのcompact Body／Joint。元軌道と失敗保持、一般ECS358／Jobs199／物理Jobs642。共有ECS4worker割当4.042→3.171MB/Tick、独立64Boxのコピー削減13.575→8.197ms。混在短窓の時間悪化も記録、安定64Hzは未達|
 |[Tickの一時割当・コピー・拘束準備の削減](physics-tick-memory-progress.md)|既存641／642／643の軌道・保存を維持してStep私有scratch、固定行列消去、Session内部コピー・成功検査を再利用。集中4worker共有ECS割当5.432→4.042MB/Tick、中央値14.096→11.977ms、最大17.376ms。128Tick全hash／公開コピー／失敗保持を確認、安定64Hzは未達|

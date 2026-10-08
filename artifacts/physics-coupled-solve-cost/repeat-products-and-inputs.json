@@ -1,0 +1,134 @@
+{
+  "status": "passed",
+  "scope": "Repeat rebuild changes only candidate diagnostic host to filter raw-world:4. All five Engine DLL hashes equal their primary products. Current diagnostic source and original unchanged inputs recorded; original primary source snapshots retained separately.",
+  "runtime": "SDK10.0.401 CoreCLR10.0.12",
+  "warnings": 0,
+  "errors": 0,
+  "engineProductsUnchanged": true,
+  "products": [
+    {
+      "variant": "before",
+      "files": [
+        {
+          "name": "Engine.Contracts.dll",
+          "bytes": 37376,
+          "sha256": "94ca6ca14696094df4ef7048ac72544ea9b2461cea05901ba8a9aa8dd9bc1122"
+        },
+        {
+          "name": "Engine.Core.dll",
+          "bytes": 22016,
+          "sha256": "6800f1c5e0534332e66897819be04975f3737aec17fb99fbb1fa9077abe12194"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.deps.json",
+          "bytes": 2518,
+          "sha256": "89fedf7990f5a7aea800a081849f99d7104e290273f3ba1113cc9cfb6c88cba1"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.dll",
+          "bytes": 61440,
+          "sha256": "d7e1c089bbf519032809506679770a5c031942777559cea932150a42b041ead4"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.runtimeconfig.json",
+          "bytes": 420,
+          "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+        },
+        {
+          "name": "Engine.Physics.dll",
+          "bytes": 1011200,
+          "sha256": "cdad2bf4bc455546b7c9a6f98bd05192460233fcf4a256d93f4df6f075b168e5"
+        },
+        {
+          "name": "Engine.Physics.Session.dll",
+          "bytes": 432128,
+          "sha256": "2b7a8f565ab3edb16af8dedbfed4e1309f65567c1b5dcfcb37d825e8bd6181c1"
+        },
+        {
+          "name": "Engine.Simulation.dll",
+          "bytes": 90624,
+          "sha256": "a544a6158b581174f1cae280e2ccbab1102b446bbb845248a9e75545d856a4ef"
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "files": [
+        {
+          "name": "Engine.Contracts.dll",
+          "bytes": 37376,
+          "sha256": "d65721a14325692ab3d9131f38da5ca1c8d04988812717cca6d697496971d1fb"
+        },
+        {
+          "name": "Engine.Core.dll",
+          "bytes": 22016,
+          "sha256": "e399f10bd1d259bfda9173351d5530d28eb579fd9cc63b0b1239f5747bca8ea6"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.deps.json",
+          "bytes": 2518,
+          "sha256": "89fedf7990f5a7aea800a081849f99d7104e290273f3ba1113cc9cfb6c88cba1"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.dll",
+          "bytes": 79872,
+          "sha256": "e9ddf5a6f5978d9b35b1de2b0ac7b36ff630f1c5389efeaf0740b92c128cc513"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.runtimeconfig.json",
+          "bytes": 420,
+          "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+        },
+        {
+          "name": "Engine.Physics.dll",
+          "bytes": 1013248,
+          "sha256": "9aced9de10a49cced4d7ab4c151a32ff0745b8222f0b8320f8e4e562ec150156"
+        },
+        {
+          "name": "Engine.Physics.Session.dll",
+          "bytes": 432128,
+          "sha256": "ed9756bbde510db700fa9482d89a458de0d1ce1c2c83511b2fe143c35809fd48"
+        },
+        {
+          "name": "Engine.Simulation.dll",
+          "bytes": 90624,
+          "sha256": "1c2e0992ec65dccb304d71fe7aae35e6dfd647911ff613a9ff56a1b7f20a45f7"
+        }
+      ]
+    }
+  ],
+  "diagnosticSource": [
+    {
+      "path": "src/Engine.Physics.CostProbe/Program.cs",
+      "bytes": 14780,
+      "sha256": "8d301afc375b007a6074930f2ea7bf7a6ae8676d9bb1a2f6b9be0434b7649ea9"
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/ComparisonRunner.cs",
+      "bytes": 28770,
+      "sha256": "1d031e4436419f76c1be91286792897ee528563bc52571a33e02db2504ae131a"
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/CoupledProjectionChecks.cs",
+      "bytes": 20122,
+      "sha256": "15f6a14352bdf618088a9b681f714183e5dde6e4778885d6091d49f2fa11bb71"
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/Engine.Physics.CostProbe.csproj",
+      "bytes": 561,
+      "sha256": "2a44b45965e4dd47a4586976c0f67241326f48d09fd954276b03b03766c7ec34"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+    },
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/report.json",
+      "bytes": 90318,
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b"
+    }
+  ]
+}

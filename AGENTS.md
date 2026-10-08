@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-08の物理最新は[Coupled位置補正の疎走査・初回解の再利用](plans/physics-coupled-solve-cost-progress.md)。既存の疎patternから昇順index列を保持し、不要な全列走査を省いた。TryCreate成功の初回解はCorrectJointsで一度だけ使い、別RHS・失敗・再factor・workspace世代変更で失効する。54境界確認、Mixed643の128Tick／4worker／Tick64再開の計320pair・event一致、反復536／最大11／fallback0を維持。主比較4組の共有ECS平均逐次12.200→11.654／4worker11.560→11.156ms。割当約5.35KB/Tick増、raw4の時間差は再比較で符号が逆転し、全経路改善とはしない。生成cacheは整理、安定64Hzは未達。旧641／642全回帰・GPU／Console／Native／SDK／長期運転は追加実行していない。以下は各工程時点の履歴として読む。
+
 2026-10-08の物理時間調査は[悪化の切り分けと改善選定](plans/physics-cost-diagnosis-progress.md)。同一Tick90入力・順序交換4組で、前回の共有ECSだけの約4～6ms悪化は再現しなかった。平均逐次13.023→12.044／4worker12.072→11.297ms、4組とも現行が短い。GCだけでは外れ値を説明できず、旧観測は記録不足で特定原因へ断定しない。CoreCLR専用診断を追加し、cacheだけ無効・外部観測の影響を分離、100短窓の実event／終端保存一致。物理kernelは変更せず、次はJointと接触の位置連成の準備・Correctionを優先する。生成cacheは整理、安定64Hzは未達。以下の結果は各工程時点の履歴として読む。
 
 2026-10-08の物理最新は[ECS候補・保存と数値演算・Island準備の費用削減](plans/physics-ecs-and-island-cost-progress.md)。未公開ECS候補を一回のStorage copyで処理し、受理済み保存byteと公開前のentity列を再利用、通常速度phaseのBody mathをexact reuse、IslandごとのBody／Jointを必要分へ縮小した。一般ECS358／Jobs199／math15／物理Jobs642、既存641／642／643とCCDの元保存・event一致を確認。4worker共有ECS割当4.042→3.171MB/Tick。独立64Boxはコピー削減前13.575→後8.197ms、23.534→3.466MB/Tick（同math kernelの短窓）。混在の集中短窓は時間悪化もあり、通常Scene最大35.766／23.226msで安定64Hzは未達。生成cacheを整理し、小さい結果と受理原本を保持する。以下の「現在地」は各工程時点の履歴として読む。

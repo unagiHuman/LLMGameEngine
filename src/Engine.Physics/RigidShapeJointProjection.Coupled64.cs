@@ -130,9 +130,9 @@ internal static partial class RigidShapeJointProjection
     internal sealed class CoupledSymbolicMemo
     {
         private const int Capacity = 16;
-        private sealed record Entry((int A, int B)[] Bodies, int[] Permutation, bool[] Pattern);
+        private sealed record Entry((int A, int B)[] Bodies, int[] Permutation, bool[] Pattern, SolveTraversal Traversal);
         private readonly List<Entry> _entries = new(Capacity);
-        internal bool TryRead(Row[] rows, out int[] permutation, out bool[] pattern)
+        internal bool TryRead(Row[] rows, out int[] permutation, out bool[] pattern, out SolveTraversal? traversal)
         {
             foreach (var entry in _entries)
             {
@@ -141,16 +141,53 @@ internal static partial class RigidShapeJointProjection
                 for (int i = 0; i < rows.Length; i++)
                     if (entry.Bodies[i].A != rows[i].A || entry.Bodies[i].B != rows[i].B) { same = false; break; }
                 if (!same) continue;
-                permutation = entry.Permutation; pattern = entry.Pattern; return true;
+                permutation = entry.Permutation; pattern = entry.Pattern; traversal = entry.Traversal; return true;
             }
-            permutation = []; pattern = []; return false;
+            permutation = []; pattern = []; traversal = null; return false;
         }
-        internal void Remember(Row[] rows, int[] permutation, bool[] pattern)
+        internal void Remember(Row[] rows, int[] permutation, bool[] pattern, SolveTraversal traversal)
         {
             if (_entries.Count >= Capacity) return;
             var bodies = new (int A, int B)[rows.Length];
             for (int i = 0; i < rows.Length; i++) bodies[i] = (rows[i].A, rows[i].B);
-            _entries.Add(new(bodies, permutation, pattern));
+            _entries.Add(new(bodies, permutation, pattern, traversal));
+        }
+
+        // Only structurally present terms are indexed. Their canonical ascending
+        // order is unchanged; numeric zero terms still skip at every solve.
+        internal sealed class SolveTraversal
+        {
+            internal static readonly SolveTraversal Dense = new();
+            internal readonly int[] ForwardOffsets = [], ForwardColumns = [], BackwardOffsets = [], BackwardRows = [];
+            internal bool IsDense => ReferenceEquals(this, Dense);
+            private SolveTraversal() { }
+            private SolveTraversal(int rows, int count)
+            {
+                ForwardOffsets = new int[rows + 1]; ForwardColumns = new int[count];
+                BackwardOffsets = new int[rows + 1]; BackwardRows = new int[count];
+            }
+            internal static SolveTraversal Create(bool[] pattern, int rows)
+            {
+                int count = 0;
+                for (int i = 0; i < rows; i++) for (int j = 0; j < i; j++)
+                    if (pattern[i * rows + j]) count++;
+                // A complete triangle needs no index arrays. Even the largest
+                // dense metric keeps its original direct ascending loops.
+                if (count == rows * (rows - 1) / 2) return Dense;
+                var traversal = new SolveTraversal(rows, count);
+                int forward = 0, backward = 0;
+                for (int i = 0; i < rows; i++)
+                {
+                    traversal.ForwardOffsets[i] = forward;
+                    for (int j = 0; j < i; j++)
+                        if (pattern[i * rows + j]) traversal.ForwardColumns[forward++] = j;
+                    traversal.BackwardOffsets[i] = backward;
+                    for (int j = i + 1; j < rows; j++)
+                        if (pattern[j * rows + i]) traversal.BackwardRows[backward++] = j;
+                }
+                traversal.ForwardOffsets[rows] = forward; traversal.BackwardOffsets[rows] = backward;
+                return traversal;
+            }
         }
     }
 
@@ -160,9 +197,12 @@ internal static partial class RigidShapeJointProjection
         private readonly long[] _lower, _diagonal;
         private int[] _permutation;
         private bool[] _pattern;
+        private CoupledSymbolicMemo.SolveTraversal _solveTraversal = CoupledSymbolicMemo.SolveTraversal.Dense;
         private readonly long[]? _forward, _backward, _solution;
-        private CoupledFactor(long[,] matrix, long[] lower, long[] diagonal, int[] permutation, bool[] pattern)
-        { _matrix = new(matrix); _lower = lower; _diagonal = diagonal; _permutation = permutation; _pattern = pattern; }
+        internal uint SolveGeneration { get; private set; }
+        private CoupledFactor(long[,] matrix, long[] lower, long[] diagonal, int[] permutation, bool[] pattern,
+            CoupledSymbolicMemo.SolveTraversal traversal)
+        { _matrix = new(matrix); _lower = lower; _diagonal = diagonal; _permutation = permutation; _pattern = pattern; _solveTraversal = traversal; }
         internal CoupledFactor(int count)
         {
             _matrix = new(count,count); _lower = new long[count * count]; _diagonal = new long[count];
@@ -171,12 +211,15 @@ internal static partial class RigidShapeJointProjection
 
         internal static bool TryCreate(long[,] matrix, Row[] rows, out CoupledFactor? factor, CoupledSymbolicMemo? symbolic = null,CoupledFactor? reusable=null)
         {
+            // Rebuilding or rejecting a supplied factor invalidates any earlier
+            // successful RHS receipt before its numeric scratch can change.
+            reusable?.InvalidateSolveResult();
             factor = null;
             int n = rows.Length;
             if (n == 0 || n > MaximumCoupledJointRows) return false;
             if (reusable is not null && reusable._diagonal.Length != n) reusable = null;
-            int[] permutation; bool[] pattern;
-            if (symbolic is null || !symbolic.TryRead(rows, out permutation, out pattern))
+            int[] permutation; bool[] pattern; CoupledSymbolicMemo.SolveTraversal? traversal = null;
+            if (symbolic is null || !symbolic.TryRead(rows, out permutation, out pattern, out traversal))
             {
                 var graph = new bool[n * n];
                 for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++)
@@ -209,7 +252,8 @@ internal static partial class RigidShapeJointProjection
                 pattern = new bool[n * n];
                 for (int i = 0; i < n; i++) for (int j = 0; j < i; j++)
                     pattern[i * n + j] = graph[permutation[i] * n + permutation[j]];
-                symbolic?.Remember(rows, permutation, pattern);
+                traversal = CoupledSymbolicMemo.SolveTraversal.Create(pattern, n);
+                symbolic?.Remember(rows, permutation, pattern, traversal);
             }
             var lower = reusable?._lower ?? new long[n * n]; var diagonal = reusable?._diagonal ?? new long[n];
             if (reusable is not null) Array.Clear(lower);
@@ -236,10 +280,10 @@ internal static partial class RigidShapeJointProjection
                 if (pivot.Raw <= PivotGuardRaw) return false;
                 diagonal[i] = pivot.Raw;
             }
-            if (reusable is null) factor = new(matrix, lower, diagonal, permutation, pattern);
+            if (reusable is null) factor = new(matrix, lower, diagonal, permutation, pattern, traversal!);
             else
             {
-                reusable._matrix.Reset(matrix); reusable._permutation = permutation; reusable._pattern = pattern;
+                reusable._matrix.Reset(matrix); reusable._permutation = permutation; reusable._pattern = pattern; reusable._solveTraversal = traversal!;
                 factor = reusable;
             }
             return true;
@@ -247,26 +291,54 @@ internal static partial class RigidShapeJointProjection
 
         internal bool TrySolve(long[] rhs, out long[] result)
         {
+            // The factor belongs to one bounded Step (64 rows/iterations), so
+            // its call count cannot approach uint wrap. Every attempt, including
+            // size rejection or overflow, invalidates the prior solution first.
+            InvalidateSolveResult();
             int n = _diagonal.Length; result = _solution ?? new long[n];
             if (rhs.Length != n) throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_SIZE");
             var forward = _forward ?? new long[n]; var backward = _backward ?? new long[n];
             for (int i = 0; i < n; i++)
             {
                 var value = Fix64.FromRaw(rhs[_permutation[i]]);
-                for (int j = 0; j < i; j++)
+                if (_solveTraversal.IsDense)
                 {
-                    long lower = _lower[i * n + j]; if (!_pattern[i * n + j] || lower == 0) continue;
-                    value -= Fix64.FromRaw(lower) * Fix64.FromRaw(forward[j]);
+                    for (int j = 0; j < i; j++)
+                    {
+                        long lower = _lower[i * n + j]; if (lower == 0) continue;
+                        value -= Fix64.FromRaw(lower) * Fix64.FromRaw(forward[j]);
+                    }
+                }
+                else
+                {
+                    for (int index = _solveTraversal.ForwardOffsets[i]; index < _solveTraversal.ForwardOffsets[i + 1]; index++)
+                    {
+                        int j = _solveTraversal.ForwardColumns[index];
+                        long lower = _lower[i * n + j]; if (lower == 0) continue;
+                        value -= Fix64.FromRaw(lower) * Fix64.FromRaw(forward[j]);
+                    }
                 }
                 forward[i] = value.Raw;
             }
             for (int i = n - 1; i >= 0; i--)
             {
                 var value = Fix64.FromRaw(forward[i]) / Fix64.FromRaw(_diagonal[i]);
-                for (int j = i + 1; j < n; j++)
+                if (_solveTraversal.IsDense)
                 {
-                    long lower = _lower[j * n + i]; if (!_pattern[j * n + i] || lower == 0) continue;
-                    value -= Fix64.FromRaw(lower) * Fix64.FromRaw(backward[j]);
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        long lower = _lower[j * n + i]; if (lower == 0) continue;
+                        value -= Fix64.FromRaw(lower) * Fix64.FromRaw(backward[j]);
+                    }
+                }
+                else
+                {
+                    for (int index = _solveTraversal.BackwardOffsets[i]; index < _solveTraversal.BackwardOffsets[i + 1]; index++)
+                    {
+                        int j = _solveTraversal.BackwardRows[index];
+                        long lower = _lower[j * n + i]; if (lower == 0) continue;
+                        value -= Fix64.FromRaw(lower) * Fix64.FromRaw(backward[j]);
+                    }
                 }
                 backward[i] = value.Raw; result[_permutation[i]] = value.Raw;
             }
@@ -277,12 +349,15 @@ internal static partial class RigidShapeJointProjection
             }
             return true;
         }
+
+        private void InvalidateSolveResult() => SolveGeneration = unchecked(SolveGeneration + 1);
     }
 
     internal sealed partial class Projection
     {
         private long[] SolveRows(long[] rhs)
         {
+            _firstJointSolution = null;
             if (_coupledFactor is null) return Solve(_inverse, rhs);
             if (!_coupledFactor.TrySolve(rhs, out var result)) throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_RESIDUAL");
             return result;
