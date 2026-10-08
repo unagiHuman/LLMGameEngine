@@ -1,0 +1,86 @@
+{
+  "status": "complete",
+  "sourceBase": "92460ac",
+  "beforeBase": "70bd9d0",
+  "runtime": ".NET 10.0.12",
+  "tieredCompilation": "0",
+  "serverGc": false,
+  "productionKernelChanged": false,
+  "build": {
+    "warnings": 0,
+    "errors": 0,
+    "scope": "Minimal six projects per before/after product, Release CoreCLR; no full solution/GPU/native/SDK suite"
+  },
+  "diagnostic": {
+    "blocks": 100,
+    "measuredTicks": 800,
+    "actualMeasuredEventComparisons": 800,
+    "actualTerminalPhysicsComparisons": 100,
+    "actualTerminalPairComparisons": 48,
+    "controlledPairedCellComparisons": 16,
+    "controlledPairsFasterCurrent": 16,
+    "numericChecks": "passed",
+    "intermediateStateScope": "Separate untimed companion; clean timed intermediate states not directly captured"
+  },
+  "decision": [
+    "Historical large shared-ECS regression did not reproduce in balanced same-input diagnostic",
+    "Keep current ECS/Island/BodyMath production changes; no cache rollback justified",
+    "GC pauses alone cannot explain large observed outliers; exact historical OS/CPU cause remains unknown",
+    "Next candidates: canonical sparse-pattern traversal in CoupledFactor.TrySolve, one-time reuse of immediately repeated identical RHS in TryCreate/CorrectJoints",
+    "Stable real-time 64Hz remains unverified and short-window maxima exceed budget"
+  ],
+  "cleanup": {
+    "privateWorkAbsent": true,
+    "deletedFiles": 729,
+    "deletedDirectories": 108,
+    "acceptedOriginalInputsUnchanged": true,
+    "totalDeletedBytesKnown": false
+  },
+  "retention": {
+    "filesBeforeThisRecord": 8,
+    "bytesBeforeThisRecord": 786728.0,
+    "scope": "Small JSON evidence; no generated mirror/build/CLI cache, binary products or redundant payload retained"
+  },
+  "files": [
+    {
+      "path": "after-source.json",
+      "bytes": 32980,
+      "sha256": "1eb279546eab478363e5f7199bcdfb7fb7b587e173d16835ce8e397399ee96ce"
+    },
+    {
+      "path": "agent-analysis.json",
+      "bytes": 13816,
+      "sha256": "7fa0d5da0b87101c84f131d0c306dd01297985020fc25ce57ce347c71d489345"
+    },
+    {
+      "path": "before-source.json",
+      "bytes": 32548,
+      "sha256": "390dbdb91bf240050397b413832a814297a9e5aeaa9691994526bf4df4459729"
+    },
+    {
+      "path": "cleanup.json",
+      "bytes": 785,
+      "sha256": "3e44f080f46cd344cc870036a92e2a5b7bb618fcb2ef42ecf5ba746e76ee8c85"
+    },
+    {
+      "path": "paired\\report.json",
+      "bytes": 700224,
+      "sha256": "b8b1085bae926adb6436e15c3b2361e0be1685832486b72ded2c1bce59943b77"
+    },
+    {
+      "path": "probe-source-and-inputs.json",
+      "bytes": 2413,
+      "sha256": "7d2019c55790ccb4c135d319e630b3cf86e84175fa955402e5a3364a7a5ec480"
+    },
+    {
+      "path": "products.json",
+      "bytes": 3466,
+      "sha256": "c2e7215ed68b686c8c6e65433282be27752ad6c2dabcfe7393968ee8d0a3cf9b"
+    },
+    {
+      "path": "storage.json",
+      "bytes": 496,
+      "sha256": "374aeb1057e8febb6c9b09538a6f32e2c7760bf2c61bd2adb7f4221c36dbe0da"
+    }
+  ]
+}

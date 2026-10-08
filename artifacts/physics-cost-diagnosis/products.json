@@ -1,0 +1,100 @@
+{
+  "runtime": "Windows x64 .NET SDK10.0.401 CoreCLR10.0.12 Release",
+  "warnings": 0,
+  "errors": 0,
+  "scope": "Two minimal six-project diagnostic products. After is known 92460ac source plus private Begin-only BodyMath opt-out hook; default enabled and opt-out use independent ALCs of the same binary. No Rendering/Console/GPU/Native/SDK suite.",
+  "products": [
+    {
+      "variant": "before",
+      "baseCommit": "70bd9d0",
+      "files": [
+        {
+          "name": "Engine.Contracts.dll",
+          "bytes": 37376,
+          "sha256": "6c6f8c7206fc6b95e3ecc4df8781f4d53741144bfa3c2490b6cd0e344874198b"
+        },
+        {
+          "name": "Engine.Core.dll",
+          "bytes": 22016,
+          "sha256": "e42d12b44b94b2767cf8c6089b2f0422ffb79262ad3553955574869c7e5bfdaf"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.deps.json",
+          "bytes": 2518,
+          "sha256": "89fedf7990f5a7aea800a081849f99d7104e290273f3ba1113cc9cfb6c88cba1"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.dll",
+          "bytes": 54784,
+          "sha256": "3f79a111b34bb033a74cc85eee9f5786c35a15bae6602610bc9076a4e6bd0974"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.runtimeconfig.json",
+          "bytes": 420,
+          "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+        },
+        {
+          "name": "Engine.Physics.dll",
+          "bytes": 1007104,
+          "sha256": "a63fc2d2413efa2bd1e927a22dfd273c657a4d246fc8bb690139c845bb17cfff"
+        },
+        {
+          "name": "Engine.Physics.Session.dll",
+          "bytes": 432128,
+          "sha256": "e832f86e29393b79d508b9997982379234065b7812bc5c845d9a4a27441aa5bb"
+        },
+        {
+          "name": "Engine.Simulation.dll",
+          "bytes": 87040,
+          "sha256": "ce575bae47e582e5b3e18427b99d6dec5e3c4c0902e8d98e77834366eeb31f62"
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "baseCommit": "92460ac",
+      "files": [
+        {
+          "name": "Engine.Contracts.dll",
+          "bytes": 37376,
+          "sha256": "7c7cb25ff80455763a2316ac7249d24c61dde42e0923725e1e8f5464af2fed5d"
+        },
+        {
+          "name": "Engine.Core.dll",
+          "bytes": 22016,
+          "sha256": "3a4e9d7cbf42ebbfff28f4d230abd552c1b3c6801cef0614d9baff47967fc221"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.deps.json",
+          "bytes": 2518,
+          "sha256": "89fedf7990f5a7aea800a081849f99d7104e290273f3ba1113cc9cfb6c88cba1"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.dll",
+          "bytes": 54784,
+          "sha256": "9f0e5ede5d913ae62a4f39d92c1d5a65fa693b16bada0843e4e7061ee95933f9"
+        },
+        {
+          "name": "Engine.Physics.CostProbe.runtimeconfig.json",
+          "bytes": 420,
+          "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+        },
+        {
+          "name": "Engine.Physics.dll",
+          "bytes": 1011200,
+          "sha256": "9ced5c13fc5de4dc606fa1c32b967c172b08d7f00fd33b1cac0c8f3355170a38"
+        },
+        {
+          "name": "Engine.Physics.Session.dll",
+          "bytes": 432128,
+          "sha256": "0cc99bbd3c3e4185aa7b4d9eba90928db0c1013bd31fb66a6d6413cb68c65fcd"
+        },
+        {
+          "name": "Engine.Simulation.dll",
+          "bytes": 90624,
+          "sha256": "ae7712d6429e57a32cbb23576e36ee133c72421011df89a3d59871f0acce2079"
+        }
+      ]
+    }
+  ]
+}
