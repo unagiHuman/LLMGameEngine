@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/Engine.Core/Engine.Core.csproj" />
+  <Project Path="src/Engine.Jobs.Probe/Engine.Jobs.Probe.csproj" />
   <Project Path="src/Engine.Runner/Engine.Runner.csproj" />
   <Project Path="src/Engine.Reload.Probe/Engine.Reload.Probe.csproj" />
   <Project Path="src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />

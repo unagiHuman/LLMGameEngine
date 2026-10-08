@@ -1,5 +1,6 @@
 using System.Globalization;
 using Engine.Contracts;
+using Engine.Core.Jobs;
 using Engine.Simulation;
 
 namespace Engine.Physics.Session;
@@ -84,13 +85,20 @@ public sealed partial class EcsPhysicsSession
         var candidate = EcsWorld.Load(_world.Save()); edit(candidate); Validate(candidate, _physics);
         _ = SaveCandidate(candidate, _physics); _world = candidate;
     }
-    public PhysicsSessionStepResult Step(IEnumerable<EcsSystemInvocation>? systems = null)
+    public PhysicsSessionStepResult Step(IEnumerable<EcsSystemInvocation>? systems = null) => StepCore(systems, null);
+
+    /// <summary>Run declared ECS systems on workers after the serial physics tick and pose mirror.</summary>
+    public PhysicsSessionStepResult StepJobs(JobScheduler scheduler, IEnumerable<EcsSystemInvocation>? systems = null)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler); return StepCore(systems, scheduler);
+    }
+    private PhysicsSessionStepResult StepCore(IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler)
     {
         Outside(); _advancing = true;
         try
         {
             var physics = PhysicsSession.Load(_physics.Save()); var result = physics.Step();
-            AdvanceCandidate(physics, systems); return result;
+            AdvanceCandidate(physics, systems, scheduler); return result;
         }
         finally { _advancing = false; }
     }
@@ -102,14 +110,15 @@ public sealed partial class EcsPhysicsSession
         finally { _advancing = false; }
     }
     public EcsStepResult Publish(PhysicsSession next, IEnumerable<EcsSystemInvocation>? systems = null) => AdvanceTo(next, systems);
-    private EcsStepResult AdvanceCandidate(PhysicsSession next, IEnumerable<EcsSystemInvocation>? systems)
+    private EcsStepResult AdvanceCandidate(PhysicsSession next, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler = null)
     {
         if (_physics.Tick == long.MaxValue || next.Tick != _physics.Tick + 1) throw new EcsException("ECS_PHYSICS_TICK");
         var topology = PhysicsSession.Load(_physics.Save()); topology.Restore(next.Save());
         var world = EcsWorld.Load(_world.Save());
         foreach (var pose in next.Poses)
         { if (!world.TryGetHandle(pose.EntityId, out var handle)) throw new EcsException("ECS_PHYSICS_ROOT"); world.Set(handle, Pose(pose)); }
-        var result = world.Step(systems); Validate(world, next); _ = SaveCandidate(world, next);
+        var result = scheduler is null ? world.Step(systems) : world.StepJobs(scheduler, systems);
+        Validate(world, next); _ = SaveCandidate(world, next);
         _world = world; _physics = next; return result;
     }
     /// <summary>Accept only pending-input/target changes at the same tick; all other physics bytes must match.</summary>

@@ -289,9 +289,10 @@ public sealed class EcsSystemContext
     private readonly EcsWorld _world;
     private readonly EcsWorld.Storage _storage;
     private readonly EcsSystemDefinition _definition;
-    private bool _active = true;
-    internal EcsSystemContext(EcsWorld world, EcsWorld.Storage storage, EcsSystemDefinition definition)
-    { _world = world; _storage = storage; _definition = definition; }
+    private volatile bool _active = true;
+    private readonly int _ownerThread;
+    internal EcsSystemContext(EcsWorld world, EcsWorld.Storage storage, EcsSystemDefinition definition, bool threadBound = false)
+    { _world = world; _storage = storage; _definition = definition; _ownerThread = threadBound ? Environment.CurrentManagedThreadId : 0; }
     public long Tick { get { Active(); return checked(_storage.Tick + 1); } }
     public EcsComponent Get(EntityId entity, ComponentId component) { Read(component); return _world.ContextGet(_storage, entity, component); }
     public EntityId[] Query(params ComponentId[] components)
@@ -316,6 +317,10 @@ public sealed class EcsSystemContext
     public uint NextRandomUInt32() { Active(); if (!_definition.UsesRandom) throw new EcsException("ECS_SYSTEM_RNG"); return EcsWorld.ContextRandom(_storage); }
     private void Read(ComponentId id) { Active(); if (!_definition.CanRead(id)) throw new EcsException("ECS_SYSTEM_READ"); }
     private void Write(ComponentId id) { Active(); if (!_definition.CanWrite(id)) throw new EcsException("ECS_SYSTEM_WRITE"); }
-    private void Active() { if (!_active) throw new EcsException("ECS_SYSTEM_CONTEXT_EXPIRED"); }
+    private void Active()
+    {
+        if (!_active) throw new EcsException("ECS_SYSTEM_CONTEXT_EXPIRED");
+        if (_ownerThread != 0 && _ownerThread != Environment.CurrentManagedThreadId) throw new EcsException("ECS_SYSTEM_CONTEXT_THREAD");
+    }
     internal void Close() => _active = false;
 }

@@ -1,4 +1,5 @@
 using Engine.Contracts;
+using Engine.Core.Jobs;
 using Engine.Simulation;
 
 namespace Engine.Physics.Session;
@@ -168,7 +169,19 @@ public sealed partial class MutableRigidSession
         finally { _busy = false; }
     }
     public MutableRigidStepResult Step(IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null) =>
+        StepCore(wrenches, impulses, systems, null);
+
+    /// <summary>Keep physics serial; complete parallel gameplay systems before atomic owner publication.</summary>
+    public MutableRigidStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return StepCore(wrenches, impulses, systems, scheduler);
+    }
+
+    private MutableRigidStepResult StepCore(IEnumerable<BodyWrench>? wrenches,
+        IEnumerable<BodyImpulse>? impulses, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler)
     {
         Outside(); _busy = true;
         try
@@ -181,7 +194,8 @@ public sealed partial class MutableRigidSession
             foreach (var binding in Bindings(ecs))
                 if (Pose(binding.ColliderId, physics) is { } pose)
                     ecs.Set(ecs.Get(binding.EntityId).Handle, pose);
-            var result = ecs.Step(systems); Validate(ecs, physics); _ = SaveCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            var result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
+            Validate(ecs, physics); _ = SaveCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
             var accepted = new MutableRigidStepResult(dynamics, result, structural.ToArray());
             _ecs = ecs; _physics = physics; _pending = []; _jointLifetimes = jointLifetimes; _nextJointGeneration = nextJointGeneration; return accepted;
         }
