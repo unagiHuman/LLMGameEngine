@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
-if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (production/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
+if('--help' -in $args){Write-Output 'physics console --output <new> [--profile walk|mutable|controller|dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (production/SDK9; default test)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28; default 1s)] [--project <SDK-v4..v9.csproj>] [--game-profile bodies|joints|authoring (Sample/SDK7)] [--runtime CoreCLR|NativeAOT] [--save <DEVHOST1>] [--verify]';exit 0}
 $taskOptions=@{};$taskVerify=$false
 for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
  if($args[$taskIndex]-ceq'--verify'){if($taskVerify){throw 'Duplicate --verify.'};$taskVerify=$true;continue}
@@ -10,7 +10,7 @@ for($taskIndex=0;$taskIndex-lt$args.Count;$taskIndex++){
 }
 if(-not$taskOptions.ContainsKey('--output')){throw '--output is required.'}
 $taskProfile=if($taskOptions.ContainsKey('--profile')){$taskOptions['--profile']}else{'walk'}
-if($taskProfile-cnotin@('walk','mutable','controller','dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27','joint28')){throw 'Unsupported physics profile.'}
+if($taskProfile-cnotin@('walk','mutable','controller','dynamic16','joint18','yaw17','locomotion23','integrated24','route25','coupled26','material27','joint28','ragdoll')){throw 'Unsupported physics profile.'}
 $taskLegacyProduction=$false
 $taskUnsupportedSceneEditing=$false
 $taskUnsupportedLocomotion=$false
@@ -62,7 +62,7 @@ if($taskOptions.ContainsKey('--save')){
  $taskControl=[Text.UTF8Encoding]::new($false,$true).GetString($taskSaveBytes,24,$taskMetadataLength)|ConvertFrom-Json
  $taskSavedProfile=switch -CaseSensitive($taskControl.profile){
   'physics-controller-dynamic16-v1'{'dynamic16'} 'physics-controller-joint18-v1'{'joint18'} 'physics-controller-yaw17-v1'{'yaw17'} 'physics-controller-locomotion23-v1'{'locomotion23'} 'physics-controller-integrated24-v1'{'integrated24'} 'physics-controller-route25-v1'{'route25'} 'physics-controller-coupled26-v1'{'coupled26'} 'physics-controller-material27-v1'{'material27'} 'physics-controller-joint28-v1'{'joint28'}
-  'physics-mutable-controller-v1'{'controller'} 'physics-mutable-ecs-v1'{'mutable'} 'physics-mutable-ecs-joints-v2'{'mutable'} 'physics-mutable-ecs-authoring-v3'{'mutable'} 'physics-walk-ecs-v1'{'walk'} default{throw 'Unsupported saved physics profile.'}
+  'physics-ragdoll-v1'{'ragdoll'} 'physics-mutable-controller-v1'{'controller'} 'physics-mutable-ecs-v1'{'mutable'} 'physics-mutable-ecs-joints-v2'{'mutable'} 'physics-mutable-ecs-authoring-v3'{'mutable'} 'physics-walk-ecs-v1'{'walk'} default{throw 'Unsupported saved physics profile.'}
  }
  if($taskOptions.ContainsKey('--profile')-and$taskProfile-cne$taskSavedProfile){throw 'CONTROLLER_GAME_LAUNCH_PROFILE'}
  $taskProfile=$taskSavedProfile;$taskSaveBytes=$null;$taskControl=$null
@@ -77,26 +77,26 @@ if($taskProfile-ceq'coupled26'-and$taskUnsupportedCoupled){throw 'Coupled26 requ
 if($taskOptions.ContainsKey('--stabilized')){
  if(-not$taskProduction-or$taskOptions['--stabilized']-cnotin@('true','false')-or$taskProfile-cin@('yaw17','locomotion23','integrated24','route25','coupled26','material27','joint28')-and$taskOptions['--stabilized']-ceq'true'){throw 'Stabilization requires dynamic16 or joint18; use exact true|false.'}
 }
-if($taskOptions.ContainsKey('--log-level')-and(-not$taskProduction-or$taskOptions['--log-level']-cnotin@('play','test','detailed'))){throw '--log-level requires production/SDK9 and exact play|test|detailed.'}
+if($taskOptions.ContainsKey('--log-level')-and(-not$taskProduction-and$taskProfile-cne'ragdoll'-or$taskOptions['--log-level']-cnotin@('play','test','detailed'))){throw '--log-level requires production/SDK9 and exact play|test|detailed.'}
 if($taskOptions.ContainsKey('--history')-and(-not$taskProduction-or$taskLegacyProduction-or$taskOptions['--history']-cnotin@('1s','5s','10s','full'))){throw '--history requires PHYCGM21 production/SDK9 and exact 1s|5s|10s|full.'}
 if($taskOptions.ContainsKey('--scene-editing')-and(-not$taskProduction-or$taskUnsupportedSceneEditing-or$taskOptions['--scene-editing']-cnotin@('true','false')-or$taskProfile-ceq'yaw17'-and$taskOptions['--scene-editing']-ceq'true'-or$taskProfile-cin@('locomotion23','integrated24','route25','coupled26','material27','joint28')-and$taskOptions['--scene-editing']-ceq'false')){throw '--scene-editing requires PHYCGM22/23/24/25/26/27/28-capable production/SDK9 and exact true|false; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true.'}
 if($taskOptions.ContainsKey('--game-profile')-and($taskProfile-cne'mutable'-or$taskOptions['--game-profile']-cnotin@('bodies','joints','authoring'))){throw '--game-profile requires mutable bodies|joints|authoring.'}
-$taskSample=if($taskProduction){'Samples.PhysicsController'}elseif($taskProfile-ceq'controller'){'Samples.PhysicsMutableController'}elseif($taskProfile-ceq'mutable'){'Samples.PhysicsMutable'}else{'Samples.PhysicsWalk'}
+$taskSample=if($taskProduction-or$taskProfile-ceq'ragdoll'){'Samples.PhysicsController'}elseif($taskProfile-ceq'controller'){'Samples.PhysicsMutableController'}elseif($taskProfile-ceq'mutable'){'Samples.PhysicsMutable'}else{'Samples.PhysicsWalk'}
 $taskProject=if($taskOptions.ContainsKey('--project')){[IO.Path]::GetFullPath($taskOptions['--project'])}else{Join-Path $taskRoot ('src/'+$taskSample+'/'+$taskSample+'.csproj')}
 if(-not(Test-Path -LiteralPath $taskProject -PathType Leaf)){throw 'Project is missing.'}
 $taskRuntime=if($taskOptions.ContainsKey('--runtime')){$taskOptions['--runtime']}else{'CoreCLR'}
 if($taskRuntime-cnotin@('CoreCLR','NativeAOT')){throw 'Unsupported runtime.'}
 $taskOutput=[IO.Path]::GetFullPath($taskOptions['--output']);if(Test-Path -LiteralPath $taskOutput){throw 'Output must be new.'}
 $taskPreparation=$taskOutput+'.prepare';if(Test-Path -LiteralPath $taskPreparation){throw 'Preparation exists.'};New-Item -ItemType Directory -Path $taskPreparation|Out-Null
-$env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:DOTNET_CLI_HOME=Join-Path $taskPreparation 'dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages';$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$taskBuild=Join-Path $taskPreparation 'build';$taskProducts=Join-Path $taskPreparation 'products';$taskConsole=Join-Path $taskRoot 'src/Engine.DebugConsole/Engine.DebugConsole.csproj'
 function Invoke-PhysicsConsolePreparation([string]$Name,[string]$Executable,[string[]]$Arguments){
  $taskStart=[Diagnostics.ProcessStartInfo]::new($Executable);$taskStart.WorkingDirectory=$taskRoot;$taskStart.UseShellExecute=$false;$taskStart.CreateNoWindow=$true;$taskStart.RedirectStandardOutput=$true;$taskStart.RedirectStandardError=$true;foreach($taskArgument in $Arguments){$taskStart.ArgumentList.Add($taskArgument)}
  $taskProcess=[Diagnostics.Process]::Start($taskStart);try{$taskStdout=$taskProcess.StandardOutput.ReadToEndAsync();$taskStderr=$taskProcess.StandardError.ReadToEndAsync();$taskProcess.WaitForExit();[IO.File]::WriteAllText((Join-Path $taskPreparation ($Name+'.log')),$taskStdout.GetAwaiter().GetResult()+$taskStderr.GetAwaiter().GetResult());if($taskProcess.ExitCode-ne0){throw ($Name+' failed. See '+$taskPreparation)}}finally{$taskProcess.Dispose()}
 }
 $taskPrivateProperties=@('-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskBuild 'unused-private.lock.json')))
-Invoke-PhysicsConsolePreparation 'restore' $taskDotnet (@('restore',$taskConsole,'-r','win-x64','-p:PublishAot=false','-p:NuGetAudit=false','--source',$env:NUGET_PACKAGES,'--artifacts-path',$taskBuild)+$taskPrivateProperties)
-Invoke-PhysicsConsolePreparation 'build' $taskDotnet (@('build',$taskConsole,'-c','Release','-r','win-x64','-p:PublishAot=false','--no-restore','--artifacts-path',$taskBuild,'-o',$taskProducts)+$taskPrivateProperties)
+Invoke-PhysicsConsolePreparation 'restore' $taskDotnet (@('restore',$taskConsole,'-r','win-x64','-p:PublishAot=false','-p:NuGetAudit=false','--source',$env:NUGET_PACKAGES,'--artifacts-path',$taskBuild,'-m:1','-nodeReuse:false')+$taskPrivateProperties)
+Invoke-PhysicsConsolePreparation 'build' $taskDotnet (@('build',$taskConsole,'-c','Release','-r','win-x64','-p:PublishAot=false','--no-restore','--artifacts-path',$taskBuild,'-o',$taskProducts,'-p:UseSharedCompilation=false','-m:1','-nodeReuse:false')+$taskPrivateProperties)
 $taskShaders=Join-Path $taskPreparation 'shaders';Invoke-PhysicsConsolePreparation 'shaders' 'pwsh' @('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-p6-shaders.ps1'),'-OutputDirectory',$taskShaders)
 $taskArguments=@((Join-Path $taskProducts 'Engine.DebugConsole.dll'),'--physics-development','--profile',$taskProfile,'--root',$taskRoot,'--project',$taskProject,'--runtime',$taskRuntime,'--output',$taskOutput,'--shaders',(Join-Path $taskShaders 'a'))
 if($taskVerify){$taskArguments+='--verify'}
@@ -104,7 +104,7 @@ if($taskOptions.ContainsKey('--save')){$taskArguments+=@('--snapshot',[IO.Path]:
 if($taskOptions.ContainsKey('--ready-file')){$taskArguments+=@('--ready-file',$taskOptions['--ready-file'])}
 if($taskOptions.ContainsKey('--game-profile')){$taskArguments+=@('--game-profile',$taskOptions['--game-profile'])}
 if($taskOptions.ContainsKey('--stabilized')){$taskArguments+=@('--stabilized',$taskOptions['--stabilized'])}
-if($taskProduction){$taskArguments+=@('--log-level',$(if($taskOptions.ContainsKey('--log-level')){$taskOptions['--log-level']}else{'test'}))}
+if($taskProduction-or$taskProfile-ceq'ragdoll'){$taskArguments+=@('--log-level',$(if($taskOptions.ContainsKey('--log-level')){$taskOptions['--log-level']}else{'test'}))}
 if($taskOptions.ContainsKey('--history')){$taskArguments+=@('--history',$taskOptions['--history'])}
 if($taskOptions.ContainsKey('--scene-editing')){$taskArguments+=@('--scene-editing',$taskOptions['--scene-editing'])}
 & $taskDotnet @taskArguments;exit $LASTEXITCODE

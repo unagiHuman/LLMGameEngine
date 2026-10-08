@@ -21,6 +21,24 @@ public sealed partial class RigidDynamicsWorld
             IncrementPreparationCounter(ref _contactPreparationReuses);
             return _preparedContacts!;
         }
+        if (_meshes.Length == 0 && SamePreparedPoses(bodies))
+        {
+            // Accepted topology and every geometry input are identical to the
+            // previous complete success. Only v/L may differ. Replay the first
+            // complete current-state validation in the original Body order;
+            // later repeated checks see these same immutable numeric values.
+            // Keep Canonicalize before Validate, as in accepted construction.
+            foreach (var current in bodies)
+            {
+                var canonical = current with { State = current.State with {
+                    Orientation = current.State.Orientation.Canonicalize() } };
+                RigidContactSolver.Validate(canonical);
+            }
+            // A failed candidate never becomes a full-state validation receipt.
+            _preparedContactBodies = (ContactBody[])bodies.Clone();
+            IncrementPreparationCounter(ref _contactPreparationReuses);
+            return _preparedContacts!;
+        }
         IncrementPreparationCounter(ref _contactPreparationBuilds);
         var contacts = ComputeContactsFor(bodies);
         if (_meshes.Length == 0)
@@ -44,6 +62,29 @@ public sealed partial class RigidDynamicsWorld
                 || a.IsKinematic != b.IsKinematic || a.KinematicYawRateRaw != b.KinematicYawRateRaw
                 || a.KinematicAngularVelocity != b.KinematicAngularVelocity || a.CoupledControllerContext != b.CoupledControllerContext)
                 return false;
+        }
+        return true;
+    }
+
+    private bool SamePreparedPoses(ContactBody[] bodies)
+    {
+        if (_preparedContactBodies is not { } previous || _preparedContacts is null || previous.Length != bodies.Length
+            || bodies.Length > BodyCapacity || _planes.Length > RigidContactWorld.MaximumPlanes || _indices.Count != bodies.Length)
+            return false;
+        uint previousId = 0;
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            var a = bodies[i]; var b = previous[i]; uint id = a.State.Definition.Id;
+            // Reordered/subset input must retain accepted construction's fallback
+            // and its validation order. All owner exclusions/planes are immutable.
+            if (id <= previousId || !_indices.TryGetValue(id, out int index) || index != i
+                || a.State.Definition != b.State.Definition || a.State.Position != b.State.Position
+                || a.State.Orientation != b.State.Orientation || a.IsStatic != b.IsStatic
+                || !ReferenceEquals(a.Geometry, b.Geometry) || a.IsKinematic != b.IsKinematic
+                || a.KinematicYawRateRaw != b.KinematicYawRateRaw
+                || a.KinematicAngularVelocity != b.KinematicAngularVelocity || a.CoupledControllerContext != b.CoupledControllerContext)
+                return false;
+            previousId = id;
         }
         return true;
     }

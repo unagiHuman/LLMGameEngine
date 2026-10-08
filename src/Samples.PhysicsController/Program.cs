@@ -10,6 +10,8 @@ internal static class Program
         try
         {
             if(args.Contains("--development-runner",StringComparer.Ordinal)) return DevelopmentProgram.Run(args);
+            if(args.Contains("--verify-ragdoll-game",StringComparer.Ordinal))return RagdollGameChecks.Run(args);
+            if(args.Contains("--verify-dense-numerics",StringComparer.Ordinal))return DenseNumericChecks.Run(args.SkipWhile(a=>a!="--output").Skip(1).First());
             if(args.Contains("--inspect-ragdoll",StringComparer.Ordinal))return RagdollInspection.Run(args);
             if(args.Any(a=>a is "--verify-ragdoll" or "--resume-ragdoll" or "--verify-ragdoll-skin" or "--verify-ragdoll-profile"))return RagdollVerification.Run(args);
             if(args.Contains("--verify-contact-preparation",StringComparer.Ordinal))

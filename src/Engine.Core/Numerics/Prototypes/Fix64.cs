@@ -139,9 +139,24 @@ public readonly struct Fix64 : IEquatable<Fix64>, IComparable<Fix64>, IComparabl
 
     public static Fix64 operator *(Fix64 left, Fix64 right)
     {
+        if (left.Raw == 0 || right.Raw == 0) return Zero;
+        if (left.Raw == Scale) return right;
+        if (right.Raw == Scale) return left;
+        if (left.Raw == -Scale) return -right;
+        if (right.Raw == -Scale) return -left;
         // A signed 64-bit product fits within Int128 before candidate quantization.
         var numerator = (Int128)left.Raw * right.Raw;
-        return FromRaw(checked((long)RoundQuotient(numerator, Scale)));
+        // Scale is exactly 2^32: preserve signed nearest-even quantization without
+        // a general Int128 divide/remainder for every scalar product.
+        bool negative = numerator < 0;
+        UInt128 magnitude = negative ? (UInt128)(-(numerator + 1)) + 1 : (UInt128)numerator;
+        UInt128 quotient = magnitude >> FractionalBits;
+        uint remainder = (uint)(magnitude & (UInt128)(Scale - 1));
+        const uint half = 1u << (FractionalBits - 1);
+        if (remainder > half || remainder == half && (quotient & 1) != 0) quotient++;
+        if (negative && quotient == (UInt128)1 << 63) return FromRaw(long.MinValue);
+        long raw = checked((long)quotient);
+        return FromRaw(negative ? checked(-raw) : raw);
     }
 
     public static Fix64 operator /(Fix64 left, Fix64 right)
@@ -150,6 +165,10 @@ public readonly struct Fix64 : IEquatable<Fix64>, IComparable<Fix64>, IComparabl
         {
             throw new DivideByZeroException();
         }
+
+        if (left.Raw == 0) return Zero;
+        if (right.Raw == Scale) return left;
+        if (right.Raw == -Scale) return -left;
 
         var numerator = (Int128)left.Raw * Scale;
         return FromRaw(checked((long)RoundQuotient(numerator, right.Raw)));

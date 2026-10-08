@@ -11,6 +11,7 @@ public sealed class PhysicsControllerCapture(ForwardShaderPaths paths,string bui
 {
     private readonly ForwardShaderPaths shaderPaths=paths;
     private readonly PhysicsControllerPresentation presentation=new(build);
+    private RagdollGamePresentation? ragdollPresentation;
     private ForwardRenderer? accepted;
     private string assets="";
     private int generation;
@@ -24,7 +25,7 @@ public sealed class PhysicsControllerCapture(ForwardShaderPaths paths,string bui
     public PhysicsControllerCaptureObservation[] Observations=>retired.ToArray();
     public IDevelopmentCaptureCandidate Prepare(IDevelopmentGame game,string canonical,long epoch)
     {
-        var typed=(PhysicsControllerGame)game;var frame=presentation.Frame(typed);
+        var frame=game switch {PhysicsControllerGame typed=>presentation.Frame(typed),RagdollGame ragdoll=>(ragdollPresentation??=new()).Frame(ragdoll,build),_=>throw new DevelopmentException("PHYSICS_CAPTURE_GAME_PROFILE")};
         return PrepareFrame(frame with{Binding=frame.Binding with{CanonicalState=canonical,StateSha256=DevelopmentFormat.Hash(canonical),SimEpoch=checked((uint)epoch)}});
     }
     public IDevelopmentCaptureCandidate PrepareFrame(ForwardFrameInput frame)

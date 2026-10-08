@@ -107,7 +107,7 @@ public static class RigidShapeMassProperties
         if (d.Id == 0 || d.MassRaw < S || d.MassRaw > 16 * S || d.Shape != (RigidShape)g.ShapeKind || d.Dimensions != g.Dimensions) throw new RigidBodyException("SHAPE_BODY_DEFINITION");
         DynamicsMath.Bound(state.Position, 1024 * S); DynamicsMath.Bound(state.Velocity, 32 * S); DynamicsMath.Bound(state.AngularMomentum, 4096 * S);
         PhysicsMatrix3 rotation;
-        try { rotation = state.Orientation.ToMatrix3(); if (state.Orientation != state.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION"); }
+        try { rotation = g.MatrixForOrientation(state.Orientation); if (state.Orientation != state.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION"); }
         catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
         // Even a static body must not author a nonzero velocity/momentum (checked by caller).
         if (validateAngularSpeed && state.AngularMomentum != default)

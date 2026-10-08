@@ -16,6 +16,8 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
     private readonly RigidShapeChild[] _children;
     private sealed record InverseInertiaMemo(long MassRaw, PhysicsMatrix3 Tensor);
     private InverseInertiaMemo? _inverseInertiaMemo;
+    private sealed record OrientationMatrixMemo(PhysicsQuaternion Orientation, PhysicsMatrix3 Matrix);
+    private OrientationMatrixMemo? _orientationMatrixMemo;
     public RigidGeometryKind ShapeKind { get; }
     public PhysicsVector3 Dimensions { get; }
     public RigidConvexHull? Hull { get; }
@@ -35,6 +37,17 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
         var tensor = RigidShapeMassProperties.ScaleInverseInertia(this, massRaw);
         Volatile.Write(ref _inverseInertiaMemo, new InverseInertiaMemo(massRaw, tensor));
         return tensor;
+    }
+
+    internal PhysicsMatrix3 MatrixForOrientation(PhysicsQuaternion orientation)
+    {
+        // The complete raw quaternion is the key. A hit certifies only the
+        // same successful ToMatrix3 calculation, never Body validation.
+        var memo = Volatile.Read(ref _orientationMatrixMemo);
+        if (memo is not null && memo.Orientation == orientation) return memo.Matrix;
+        var matrix = orientation.ToMatrix3();
+        Volatile.Write(ref _orientationMatrixMemo, new OrientationMatrixMemo(orientation, matrix));
+        return matrix;
     }
 
     public RigidGeometry(RigidGeometryKind shapeKind, PhysicsVector3 dimensions, IEnumerable<RigidShapeChild>? children = null)

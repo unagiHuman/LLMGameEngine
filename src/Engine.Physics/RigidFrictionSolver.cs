@@ -16,7 +16,20 @@ internal static class DynamicsMath
         if (denominator <= 0) throw new RigidBodyException("DYNAMICS_DENOMINATOR");
         bool negative = numerator < 0;
         UInt128 n = negative ? (UInt128)(-(numerator + 1)) + 1 : (UInt128)numerator, d = (UInt128)denominator;
-        UInt128 q = n / d, r = n % d;
+        UInt128 q, r;
+        if ((d & (d - 1)) == 0)
+        {
+            ulong high = (ulong)(d >> 64);
+            int shift = high != 0 ? 64 + System.Numerics.BitOperations.Log2(high)
+                : System.Numerics.BitOperations.Log2((ulong)d);
+            q = n >> shift; r = n & (d - 1);
+        }
+        else
+        {
+            q = n / d;
+            // q*d <= n, so this exact remainder needs no second wide divide.
+            r = n - q * d;
+        }
         if (r > d - r || r == d - r && (q & 1) != 0) q++;
         if (negative && q == (UInt128)1 << 63) return long.MinValue;
         long magnitude = checked((long)q); return negative ? checked(-magnitude) : magnitude;

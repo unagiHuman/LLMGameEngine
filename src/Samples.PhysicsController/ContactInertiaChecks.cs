@@ -63,6 +63,33 @@ internal static class ContactInertiaChecks
             && RigidContactSolver.AngularVelocity(rotated) == rotatedExpected,
             "inertia-memo-current-orientation-three-rounded-transforms");
 
+        PhysicsQuaternion[] orientations = [PhysicsQuaternion.Identity, turn,
+            new(0, 3037000500, 0, 3037000500), new(0, 0, 0, S + 32), -turn];
+        bool matrixExact = true;
+        for (int repeat = 0; repeat < 3; repeat++)
+        foreach (var orientation in orientations)
+        {
+            var body = shared with { State = shared.State with { Orientation = orientation } };
+            var expected = WorldInverse(compound, S, orientation, momentum);
+            matrixExact &= RigidContactSolver.WorldInverseInertia(body, momentum) == expected;
+            matrixExact &= RigidContactSolver.WorldInverseInertia(body, momentum) == expected;
+        }
+        Check(matrixExact, "orientation-memo-exact-raw-key-three-rounded-transforms-and-inclusive-norm-boundary");
+
+        static bool MatrixOrientationRefused(Action action)
+        {
+            try { action(); return false; }
+            catch (ArgumentOutOfRangeException) { return true; }
+        }
+        Check(MatrixOrientationRefused(() => _ = RigidContactSolver.WorldInverseInertia(
+                shared with { State = shared.State with { Orientation = new(0, 0, 0, S + 33) } }, momentum))
+            && MatrixOrientationRefused(() => _ = RigidContactSolver.WorldInverseInertia(
+                shared with { State = shared.State with { Orientation = PhysicsQuaternion.Zero } }, momentum))
+            && ArithmeticRefused<OverflowException>(() => _ = RigidContactSolver.WorldInverseInertia(
+                shared with { State = shared.State with { Orientation = new(long.MaxValue, 0, 0, long.MaxValue) } }, momentum))
+            && RigidContactSolver.WorldInverseInertia(rotated, momentum) == rotatedExpected,
+            "orientation-memo-failed-matrix-keeps-following-valid-result");
+
         var plain = RigidShapeMassProperties.CreateBody(1, S, box, default);
         var staticProxy = RigidShapeMassProperties.CreateBody(90, S, RigidGeometry.Sphere(S / 4),
             new(0, -2 * S, 0), isStatic: true);
@@ -97,11 +124,20 @@ internal static class ContactInertiaChecks
             && RigidShapeMassProperties.BodyInverseInertia(plain) == DivideTensor(box.UnitInverseInertia, S),
             "inertia-memo-failed-calculation-keeps-following-valid-result");
 
+        var slipping = plain with { State = plain.State with {
+            Velocity = new(S / 3, 0, -S / 5), AngularMomentum = momentum } };
+        var noImpulse = RigidFrictionSolver.ResolveMaterialImpact(slipping, staticProxy, contact, new(0, 0));
+        Check(noImpulse.NormalImpulseRaw == 0 && noImpulse.TangentImpulse == default
+            && noImpulse.BodyA == slipping && noImpulse.BodyB == staticProxy,
+            "zero-impulse-contact-preserves-complete-dynamic-and-static-state");
+
         var world = new RigidDynamicsWorld([plain]);
         var saved = world.Save();
         int hash = box.GetHashCode();
         foreach (long mass in masses)
             _ = RigidShapeMassProperties.BodyInverseInertia(plain with { State = plain.State with { Definition = definition with { MassRaw = mass } } });
+        foreach (var orientation in orientations)
+            _ = RigidContactSolver.WorldInverseInertia(plain with { State = plain.State with { Orientation = orientation } }, momentum);
         Check(box.GetHashCode() == hash && box.Equals(RigidGeometry.Box(box.Dimensions))
             && world.Save().AsSpan().SequenceEqual(saved), "inertia-memo-derived-entry-not-in-equality-hash-or-save");
 
@@ -116,6 +152,15 @@ internal static class ContactInertiaChecks
             if (RigidShapeMassProperties.BodyInverseInertia(body) != expected) Interlocked.Increment(ref incorrect);
         });
         Check(incorrect == 0, "inertia-memo-concurrent-shared-geometry-exact-mass-key");
+        incorrect = 0;
+        Parallel.For(0, 128, i =>
+        {
+            var orientation = orientations[i % orientations.Length];
+            var body = shared with { State = shared.State with { Orientation = orientation } };
+            var expected = WorldInverse(compound, S, orientation, momentum);
+            if (RigidContactSolver.WorldInverseInertia(body, momentum) != expected) Interlocked.Increment(ref incorrect);
+        });
+        Check(incorrect == 0, "orientation-memo-concurrent-shared-geometry-complete-raw-key");
         return checks;
     }
 

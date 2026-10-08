@@ -24,8 +24,12 @@ public static class PhysicsMath
     /// </summary>
     public static long SqrtNearest(UInt128 value)
     {
-        UInt128 remainder = value, root = 0, bit = (UInt128)1 << 126;
-        while (bit > remainder) bit >>= 2;
+        if (value == 0) return 0;
+        ulong high = (ulong)(value >> 64);
+        int highest = high != 0 ? 64 + System.Numerics.BitOperations.Log2(high)
+            : System.Numerics.BitOperations.Log2((ulong)value);
+        // Exactly the first base-4 bit reached by the previous preparatory loop.
+        UInt128 remainder = value, root = 0, bit = (UInt128)1 << (highest & ~1);
         while (bit != 0)
         {
             if (remainder >= root + bit)
@@ -49,11 +53,11 @@ public static class PhysicsMath
         bool negative = numerator < 0;
         // Add one before negation so Int128.MinValue also has a safe magnitude.
         UInt128 magnitude = negative ? (UInt128)(-(numerator + 1)) + 1 : (UInt128)numerator;
-        UInt128 denominator = (UInt128)Fix64.Scale;
-        UInt128 quotient = magnitude / denominator, remainder = magnitude % denominator;
-        // Compare remainder against its complement instead of doubling it.
-        UInt128 complement = denominator - remainder;
-        if (remainder > complement || remainder == complement && (quotient & 1) != 0) quotient++;
+        // The Q64.64 -> Q32.32 denominator is exactly 2^32.
+        UInt128 quotient = magnitude >> Fix64.FractionalBits;
+        uint remainder = (uint)(magnitude & (UInt128)(Fix64.Scale - 1));
+        const uint half = 1u << (Fix64.FractionalBits - 1);
+        if (remainder > half || remainder == half && (quotient & 1) != 0) quotient++;
 
         if (negative)
         {
@@ -92,15 +96,26 @@ public readonly record struct PhysicsVector3(long XRaw, long YRaw, long ZRaw)
     /// <summary>Accumulates three exact raw products and rounds the sum only once.</summary>
     public static Fix64 Dot(PhysicsVector3 left, PhysicsVector3 right)
     {
+        // A single surviving product has the same one-round scalar contract;
+        // omitted products and prefix additions are exactly zero and cannot overflow.
+        if (left.YRaw == 0 && left.ZRaw == 0) return Fix64.FromRaw(left.XRaw) * Fix64.FromRaw(right.XRaw);
+        if (left.XRaw == 0 && left.ZRaw == 0) return Fix64.FromRaw(left.YRaw) * Fix64.FromRaw(right.YRaw);
+        if (left.XRaw == 0 && left.YRaw == 0) return Fix64.FromRaw(left.ZRaw) * Fix64.FromRaw(right.ZRaw);
+        if (right.YRaw == 0 && right.ZRaw == 0) return Fix64.FromRaw(left.XRaw) * Fix64.FromRaw(right.XRaw);
+        if (right.XRaw == 0 && right.ZRaw == 0) return Fix64.FromRaw(left.YRaw) * Fix64.FromRaw(right.YRaw);
+        if (right.XRaw == 0 && right.YRaw == 0) return Fix64.FromRaw(left.ZRaw) * Fix64.FromRaw(right.ZRaw);
         Int128 sum = checked(checked((Int128)left.XRaw * right.XRaw + (Int128)left.YRaw * right.YRaw) + (Int128)left.ZRaw * right.ZRaw);
         return Fix64.FromRaw(PhysicsMath.RoundProductSum(sum));
     }
 
     /// <summary>Right-handed cross product; each component rounds its raw difference once.</summary>
-    public static PhysicsVector3 Cross(PhysicsVector3 left, PhysicsVector3 right) => new(
-        PhysicsMath.RoundProductSum(checked((Int128)left.YRaw * right.ZRaw - (Int128)left.ZRaw * right.YRaw)),
-        PhysicsMath.RoundProductSum(checked((Int128)left.ZRaw * right.XRaw - (Int128)left.XRaw * right.ZRaw)),
-        PhysicsMath.RoundProductSum(checked((Int128)left.XRaw * right.YRaw - (Int128)left.YRaw * right.XRaw)));
+    public static PhysicsVector3 Cross(PhysicsVector3 left, PhysicsVector3 right)
+    {
+        if (left == default || right == default) return default;
+        return new(PhysicsMath.RoundProductSum(checked((Int128)left.YRaw * right.ZRaw - (Int128)left.ZRaw * right.YRaw)),
+            PhysicsMath.RoundProductSum(checked((Int128)left.ZRaw * right.XRaw - (Int128)left.XRaw * right.ZRaw)),
+            PhysicsMath.RoundProductSum(checked((Int128)left.XRaw * right.YRaw - (Int128)left.YRaw * right.XRaw)));
+    }
 
     /// <summary>Rounds the square root of the unquantized raw squared magnitude once.</summary>
     public long LengthRaw()

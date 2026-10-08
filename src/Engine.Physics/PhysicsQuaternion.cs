@@ -93,6 +93,9 @@ public readonly record struct PhysicsQuaternion(long XRaw, long YRaw, long ZRaw,
     /// </summary>
     public PhysicsMatrix3 ToMatrix3()
     {
+        // Both exact unit identity signs produce this matrix with no rounding
+        // or overflow for any polynomial term. Other inputs keep the old checks.
+        if (this == Identity || this == new PhysicsQuaternion(0, 0, 0, -Fix64.Scale)) return PhysicsMatrix3.Identity;
         if (Int128.Abs((Int128)SquaredNormRaw() - Fix64.Scale) > UnitSquaredNormToleranceRaw)
             throw new ArgumentOutOfRangeException("quaternion", "Rotation requires a quaternion with squared norm within 64 raw of one.");
         Int128 x = XRaw, y = YRaw, z = ZRaw, w = WRaw, one = (Int128)Fix64.Scale * Fix64.Scale;

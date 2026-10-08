@@ -1,0 +1,122 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Core.Numerics.Prototypes;
+using Engine.Development;
+using Engine.Physics.Session;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.Physics.Lab;
+
+internal sealed record RagdollLabReport(string Status,string Runtime,int ProcessId,string BuildHash,LabBuildFile[] BuildFiles,
+    LabCheck[] Checks,string GpuStatus,LabWindowObservation? Window,string LogLevel,long UiEvents,long DiscardedUiEvents,
+    LabUiEvent[] Events,long Tick,string Mode,ulong Generation,string? LatestCheckpointSha256,string? Failure,string Scope);
+[JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,WriteIndented=true)]
+[JsonSerializable(typeof(RagdollLabReport))]
+internal partial class RagdollLabJson : JsonSerializerContext;
+
+internal static class RagdollLabProgram
+{
+    internal static bool Handles(string[] args)=>args.Any(a=>a is "--ragdoll-only" or "--ragdoll-gpu-smoke" or "--ragdoll-show");
+    internal static int Run(string[] args)
+    {
+        string? output=null,shaders=null,input=null;bool verify=false,smoke=false,show=false;DevelopmentLogLevel level=DevelopmentLogLevel.Test;
+        try
+        {
+            for(int i=0;i<args.Length;i++)switch(args[i])
+            {
+                case "--ragdoll-only":verify=true;break;case "--ragdoll-gpu-smoke":smoke=true;break;case "--ragdoll-show":show=true;break;
+                case "--output":output=Value(args,ref i);break;case "--shaders":shaders=Value(args,ref i);break;
+                case "--ragdoll-load":input=Value(args,ref i);break;case "--log-level":level=DevelopmentLogging.Parse(Value(args,ref i));break;
+                default:throw new ArgumentException("Unknown ragdoll Lab option: "+args[i]);
+            }
+            if((verify?1:0)+(smoke?1:0)+(show?1:0)!=1||output is null||verify&&input is not null||smoke&&input is not null)
+                throw new ArgumentException("Use one --ragdoll-only|--ragdoll-gpu-smoke|--ragdoll-show and a new --output. --ragdoll-load is for --ragdoll-show.");
+            if(!verify&&(!OperatingSystem.IsWindows()||shaders is null))throw new ArgumentException("Visible ragdoll Lab requires Windows and --shaders.");
+            output=Path.GetFullPath(output);if(Directory.Exists(output)||File.Exists(output))throw new ArgumentException("Output must be a new directory.");Directory.CreateDirectory(output);
+        }
+        catch(Exception error){Console.Error.WriteLine(error.Message);return 1;}
+        var checks=new List<LabCheck>();string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
+        var buildFiles=Directory.EnumerateFiles(AppContext.BaseDirectory).Where(p=>p.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||p.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||p.EndsWith(".json",StringComparison.OrdinalIgnoreCase))
+            .OrderBy(p=>Path.GetFileName(p),StringComparer.Ordinal).Select(p=>new LabBuildFile(Path.GetFileName(p),Hash(File.ReadAllBytes(p)))).ToArray();
+        string build=DevelopmentFormat.Hash(string.Join('\n',buildFiles.Select(f=>f.Path+":"+f.Sha256)));
+        string? failure=null;LabWindowObservation? observation=null;string gpuStatus=verify?"unverified":"failed";
+        var logging=new ProductionLabLogging(output!,level);var session=new RagdollLabSession();
+        try
+        {
+            if(input is not null)
+            { var info=new FileInfo(Path.GetFullPath(input));if(info.Length is <53 or >RagdollLabSession.MaximumSaveBytes)throw new InvalidDataException("LAB_RAGDOLL_SAVE_SIZE");session.Load(File.ReadAllBytes(info.FullName));session.Pause(true); }
+            if(verify)Verify(checks,build,output!,session);
+            else
+            {
+                shaders=Path.GetFullPath(shaders!);var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json"));
+                using var window=new RagdollLabWindow(paths,session,build,output!,logging);
+                if(show){window.Run();window.SaveLatest();window.Dispose();observation=window.Observation();gpuStatus="closed";}
+                else
+                {
+                    observation=window.Smoke();Check(checks,"ragdoll-lab-visible-window",observation.WasVisible&&observation.WindowHandle!=0&&observation.PaintCalls>0,"The Win32 HWND is visible and the actual Vulkan readback is painted.");
+                    Check(checks,"ragdoll-lab-real-controls",logging.TotalEvents>=24&&observation.Frames>=20&&observation.Failure is null,"Actual WM_COMMAND controls transfer pose, step, Save/Load physics and recovery, blend to Animation and Inspect.");
+                    Check(checks,"ragdoll-lab-window-images",observation.ScreenshotSha256.Length==64&&observation.GpuRgbaSha256.Length==64&&File.Exists(Path.Combine(output!,"ragdoll-animation-window.png")),"Lossless native-window and Vulkan PNG evidence exists.");
+                    Check(checks,"ragdoll-lab-normal-release",observation.Resources.Live==0&&observation.Resources.AllocationBytes==0&&observation.Resources.Created==observation.Resources.Destroyed,"Normal Close releases all renderer generations after fences.");gpuStatus="passed";
+                }
+            }
+        }
+        catch(Exception error){failure=error.ToString();Console.Error.WriteLine(failure);}
+        string latest=Path.Combine(output!,"latest.phylab");
+        var report=new RagdollLabReport(failure is null?"passed":"failed",runtime,Environment.ProcessId,build,show&&level!=DevelopmentLogLevel.Detailed?[]:buildFiles,
+            checks.ToArray(),gpuStatus,show&&level!=DevelopmentLogLevel.Detailed?null:observation,level.ToString().ToLowerInvariant(),logging.TotalEvents,logging.DiscardedEvents,
+            logging.Events.ToArray(),session.Game.Tick,session.Game.Mode.ToString(),session.Game.SimulationGeneration,
+            File.Exists(latest)?Hash(File.ReadAllBytes(latest)):null,failure,
+            "Standalone complete ragdoll Game + PHYLABR1 pause and bone selection. Fixed Animation/Physics/Recovery, atomic candidate capture, one current checkpoint; Play retains no UI events, Test retains at most256, Detailed explicit diagnostics. Visible Win32/GDI presents Vulkan Color readback; test skin recreates renderer on asset changes. No shared Game world subset mapping, imported rig, direct GPU Present or 64Hz skin performance certification.");
+        File.WriteAllText(Path.Combine(output!,show&&level!=DevelopmentLogLevel.Detailed?"run-summary.json":"report.json"),JsonSerializer.Serialize(report,RagdollLabJson.Default.RagdollLabReport)+"\n");
+        return failure is null?0:1;
+    }
+    private static void Verify(List<LabCheck> checks,string build,string output,RagdollLabSession owner)
+    {
+        owner.SelectNextBone();owner.Pause(false);owner.Execute("ragdoll-physics");owner.Execute("step","8");owner.Execute("ragdoll-recovery");owner.Execute("ragdoll-blend",(Fix64.Scale/4).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        byte[] mid=owner.Save();var restored=RagdollLabSession.FromSave(mid);
+        Check(checks,"ragdoll-lab-complete-recovery-load",mid.AsSpan().SequenceEqual(restored.Save())&&!restored.Paused&&restored.SelectedBoneId==2&&restored.Game.RecoveryWeight.Raw==Fix64.Scale/4,"The independent envelope retains complete Game, pause, selected bone and middle recovery state.");
+        owner.Execute("ragdoll-blend",Fix64.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture));restored.Execute("ragdoll-blend",Fix64.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture));owner.Execute("ragdoll-animation");restored.Execute("ragdoll-animation");
+        Check(checks,"ragdoll-lab-exact-recovery-suffix",owner.Save().AsSpan().SequenceEqual(restored.Save())&&owner.Game.Mode==RagdollPoseMode.Animation,"Full suffix after restore agrees, including fixed pose, Game clock, score and command checkpoint.");
+        byte[] held=owner.Save();var corrupt=held.ToArray();corrupt[^1]^=1;bool rejected=false;
+        try{owner.Load(corrupt);}catch(InvalidDataException){rejected=true;}
+        Check(checks,"ragdoll-lab-malformed-owner-held",rejected&&held.AsSpan().SequenceEqual(owner.Save()),"Malformed external Load cannot replace committed Game or Lab metadata.");
+        var wrongSelection=held.ToArray();System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(wrongSelection.AsSpan(13),100);
+        SHA256.HashData(wrongSelection.AsSpan(0,wrongSelection.Length-32),wrongSelection.AsSpan(wrongSelection.Length-32));rejected=false;
+        try{owner.Load(wrongSelection);}catch(InvalidDataException){rejected=true;}
+        Check(checks,"ragdoll-lab-authenticated-selection-held",rejected&&held.AsSpan().SequenceEqual(owner.Save()),"A rehashed envelope cannot publish a selected bone outside the owned mapping.");
+        bool captureRejected=false;try{RagdollLabCapture.Apply(owner,s=>s.Execute("step","1"),build,_=>throw new InvalidDataException("fixture-capture-failure"));}
+        catch(LabCaptureExchangeException error){captureRejected=!error.Uncertain;}
+        Check(checks,"ragdoll-lab-capture-before-publication",captureRejected&&held.AsSpan().SequenceEqual(owner.Save()),"Native prepare failure retains complete old owner and is classified as isolated before commit.");
+        var lease=new FixtureCapture();bool oldAtCommit=false;lease.OnCommit=()=>oldAtCommit=held.AsSpan().SequenceEqual(owner.Save());
+        var pixels=RagdollLabCapture.Apply(owner,s=>s.Execute("step","1"),build,_=>lease);
+        Check(checks,"ragdoll-lab-capture-commit-order",oldAtCommit&&lease.Disposed&&owner.Game.Tick==restored.Game.Tick+1&&pixels.Rgba.Length==256*256*4,"Successful capture and commit precede complete Game publication, and lease disposal completes.");
+        held=owner.Save();var frame=owner.Frame(build);ForwardFrameValidation.Validate(frame);
+        Check(checks,"ragdoll-lab-frame-complete-binding",held.AsSpan().SequenceEqual(owner.Save())&&frame.Binding.CanonicalState=="PHYLABR1/"+Hash(held)&&frame.Binding.Tick==owner.Game.Tick,"Public skin binding commits to the whole Lab owner and presentation cannot advance physics.");
+        WriteInspect(Path.Combine(output,"inspect.json"),owner);File.WriteAllBytes(Path.Combine(output,"ragdoll-final.phylab"),owner.Save());
+    }
+    internal static void WriteInspect(string path,RagdollLabSession session)
+    {
+        var game=session.Game;var bridge=game.Bridge;var physics=bridge.Physics;var bindings=bridge.BoneBindings;
+        using var stream=new MemoryStream();using(var writer=new Utf8JsonWriter(stream,new(){Indented=true}))
+        {
+            writer.WriteStartObject();writer.WriteString("contract",game.Contract);writer.WriteString("saveMagic","PHYLABR1");writer.WriteString("saveSha256",Hash(session.Save()));writer.WriteBoolean("paused",session.Paused);writer.WriteNumber("selectedBoneId",session.SelectedBoneId);writer.WriteNumber("gameTick",game.Tick);writer.WriteNumber("physicsTick",bridge.Tick);writer.WriteString("mode",game.Mode.ToString());writer.WriteNumber("generation",game.SimulationGeneration);writer.WriteNumber("recoveryWeightRaw",bridge.RecoveryWeight.Raw);
+            writer.WriteStartArray("presentationBones");foreach(var bone in game.WorldBoneStates){var binding=bindings.Single(b=>b.BoneId==bone.BoneId);writer.WriteStartObject();writer.WriteNumber("boneId",bone.BoneId);writer.WriteNumber("parentBoneId",binding.ParentBoneId);writer.WriteNumber("bodyId",binding.BodyId);Vector(writer,"positionRaw",bone.WorldPose.Position);Quaternion(writer,"orientationRaw",bone.WorldPose.Orientation);Vector(writer,"boneOriginVelocityRaw",bone.WorldLinearVelocity);Vector(writer,"angularVelocityRaw",bone.WorldAngularVelocity);writer.WriteEndObject();}writer.WriteEndArray();
+            writer.WriteStartArray("physicsBodies");foreach(var body in physics.Bodies){writer.WriteStartObject();writer.WriteNumber("bodyId",body.State.Definition.Id);Vector(writer,"comPositionRaw",body.State.Position);Quaternion(writer,"orientationRaw",body.State.Orientation);Vector(writer,"comVelocityRaw",body.State.Velocity);Vector(writer,"worldAngularMomentumRaw",body.State.AngularMomentum);writer.WriteEndObject();}writer.WriteEndArray();
+            writer.WriteStartArray("joints");foreach(var joint in physics.JointDiagnostics){writer.WriteStartObject();writer.WriteNumber("jointId",joint.JointId);writer.WriteNumber("anchorErrorRaw",joint.AnchorErrorRaw);writer.WriteNumber("axisErrorRaw",joint.AxisErrorRaw);writer.WriteNumber("angleRaw",joint.AngleRaw);writer.WriteEndObject();}writer.WriteEndArray();writer.WriteEndObject();
+        }
+        File.WriteAllBytes(path,stream.ToArray());
+    }
+    private static void Vector(Utf8JsonWriter writer,string name,PhysicsVector3 value){writer.WriteStartArray(name);writer.WriteNumberValue(value.XRaw);writer.WriteNumberValue(value.YRaw);writer.WriteNumberValue(value.ZRaw);writer.WriteEndArray();}
+    private static void Quaternion(Utf8JsonWriter writer,string name,PhysicsQuaternion value){writer.WriteStartArray(name);writer.WriteNumberValue(value.XRaw);writer.WriteNumberValue(value.YRaw);writer.WriteNumberValue(value.ZRaw);writer.WriteNumberValue(value.WRaw);writer.WriteEndArray();}
+    private static string Value(string[] args,ref int index){if(++index>=args.Length)throw new ArgumentException("Missing option value.");return args[index];}
+    private static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
+    private static void Check(List<LabCheck> checks,string name,bool passed,string detail){checks.Add(new(name,passed,detail));if(!passed)throw new InvalidOperationException(name);}
+    private sealed class FixtureCapture : IDevelopmentCaptureCandidate
+    {
+        public bool Isolated=>true;internal bool Disposed;internal Action? OnCommit;
+        public byte[] Capture()=>new byte[256*256*4];public void Commit()=>OnCommit?.Invoke();public void Dispose()=>Disposed=true;
+    }
+}

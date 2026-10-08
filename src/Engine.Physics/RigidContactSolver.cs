@@ -29,7 +29,7 @@ public static class RigidContactSolver
         if (body.IsStatic) return default;
         if (body.Geometry is not null)
         {
-            var rotation = body.State.Orientation.ToMatrix3();
+            var rotation = body.Geometry.MatrixForOrientation(body.State.Orientation);
             return rotation.Transform(RigidShapeMassProperties.BodyInverseInertia(body).Transform(rotation.Transpose().Transform(vector)));
         }
         var inverse = FreeRigidBodyWorld.BodyInverseInertia(body.State.Definition);
@@ -87,6 +87,15 @@ public static class RigidContactSolver
     internal static ContactBody Apply(ContactBody body, PhysicsVector3 impulse, PhysicsVector3 point, bool deferAngularSpeed = false)
     {
         if (body.IsStatic) return body;
+        if (impulse == default && body.State.Definition.MassRaw > 0)
+        {
+            // Zero / positive mass and the two zero additions preserve every
+            // State bit. Keep the original checked arm subtraction and all
+            // validation; nonpositive mass stays on the original arithmetic path.
+            _ = point - body.State.Position;
+            Validate(body, !deferAngularSpeed);
+            return body;
+        }
         var state = body.State with
         {
             Velocity = body.State.Velocity + impulse / Fix64.FromRaw(body.State.Definition.MassRaw),

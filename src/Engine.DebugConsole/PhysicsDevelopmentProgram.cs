@@ -38,11 +38,12 @@ internal static partial class PhysicsDevelopmentProgram
             if(File.Exists(manifest)){using var json=JsonDocument.Parse(File.ReadAllBytes(manifest));controllerProject|=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var id)&&id.GetString()=="physics-controller-development-v1";}
             profile=controllerProject?"dynamic16":"walk";
         }
+        bool ragdoll=profile=="ragdoll";
         bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28";
-        if(!production&&profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Unsupported Physics Console profile.");
+        if(!production&&!ragdoll&&profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Unsupported Physics Console profile.");
         if(stabilized is not null&&!production||(profile is "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")&&stabilized==true)throw new ArgumentException("Stabilization requires Dynamic16 or Joint18.");
         if(sceneEditing is not null&&!production||profile=="yaw17"&&sceneEditing==true||(profile is "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")&&sceneEditing==false)throw new ArgumentException("--scene-editing requires PHYCGM22/23/24/25/26/27/28; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true.");
-        if(logLevel is not null&&!production)throw new ArgumentException("--log-level requires production Console.");
+        if(logLevel is not null&&!production&&!ragdoll)throw new ArgumentException("--log-level requires production Console.");
         if(history is not null&&(!production||history is not("1s" or "5s" or "10s" or "full")))throw new ArgumentException("--history requires PHYCGM21 production Console and exact 1s|5s|10s|full.");
         if(history is not null||sceneEditing is not null||profile is "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")
         {
@@ -69,7 +70,7 @@ internal static partial class PhysicsDevelopmentProgram
                 if(profile=="coupled26"&&!coupled)throw new ArgumentException("Coupled26 requires PHYCGM26-capable SDK9 or Samples.PhysicsController.");
             }
         }
-        if(production)logLevel??=DevelopmentLogLevel.Test;
+        if(production||ragdoll)logLevel??=DevelopmentLogLevel.Test;
         if(legacySnapshot is not null&&(!verify||profile!="mutable"))throw new ArgumentException("--legacy-snapshot requires mutable Console verification.");
         if(measureLoad is not null&&(verify||profile!="controller"||snapshot is not null||loadIterations is <1 or >10)||measureLoad is null&&loadIterations!=3)throw new ArgumentException("--measure-controller-load requires controller without verify/startup snapshot; iterations 1..10.");
         if(gameProfile is not null&&(profile!="mutable"||gameProfile is not("bodies" or "joints" or "authoring")))throw new ArgumentException("--game-profile requires mutable bodies|joints|authoring.");
@@ -77,14 +78,14 @@ internal static partial class PhysicsDevelopmentProgram
         void Check(string name,bool passed){checks.Add(new(name,passed));if(!passed)throw new DevelopmentException(name);}
         try
         {
-            using var controller=new PhysicsDevelopmentController(root,project,runtime,output,shaders,program,snapshot,production?profile:gameProfile,profile=="controller"||production,production?stabilized:null,logLevel,history,sceneEditing);
-            if(production ? controller.Client.Reply.Profile!="physics-controller-"+profile+"-v1" : profile=="controller" ? controller.Client.Reply.Profile!="physics-mutable-controller-v1" : profile=="mutable" ? controller.Client.Reply.Profile is not("physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3") : controller.Client.Reply.Profile!="physics-walk-ecs-v1")throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE");
+            using var controller=new PhysicsDevelopmentController(root,project,runtime,output,shaders,program,snapshot,production||ragdoll?profile:gameProfile,profile=="controller"||production||ragdoll,production?stabilized:null,logLevel,history,sceneEditing);
+            if(ragdoll?controller.Client.Reply.Profile!="physics-ragdoll-v1":production ? controller.Client.Reply.Profile!="physics-controller-"+profile+"-v1" : profile=="controller" ? controller.Client.Reply.Profile!="physics-mutable-controller-v1" : profile=="mutable" ? controller.Client.Reply.Profile is not("physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3") : controller.Client.Reply.Profile!="physics-walk-ecs-v1")throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE");
             File.WriteAllText(Path.Combine(output,"phase.txt"),"controller-ready");
             using var window=new PhysicsDevelopmentWindow(controller,output);
             File.WriteAllText(Path.Combine(output,"phase.txt"),"window-ready");
             if(ready is not null){File.WriteAllText(ready+".pending",JsonSerializer.Serialize(new PhysicsConsoleReady(1,"started",Environment.ProcessId,controller.Client.Process.Id,runtime,output,(long)window.Handle),PhysicsConsoleJson.Default.PhysicsConsoleReady));File.Move(ready+".pending",ready,true);}
             if(measureLoad is not null)MeasureControllerLoad(controller,window,output,measureLoad,loadIterations,Check);
-            else if(verify){if(production)ProductionControllerSmoke(controller,window,output,stabilized??ProductionState(controller.Client.Reply).GetProperty("stabilized").GetBoolean(),Check);else if(profile=="controller")ControllerSmoke(controller,window,output,Check);else if(controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3")AuthoringSmoke(controller,window,output,Check,legacySnapshot);else if(profile=="mutable")MutableSmoke(controller,window,output,Check,legacySnapshot);else Smoke(controller,window,output,Check);}else window.Run();
+            else if(verify){if(ragdoll)RagdollSmoke(controller,window,output,Check);else if(production)ProductionControllerSmoke(controller,window,output,stabilized??ProductionState(controller.Client.Reply).GetProperty("stabilized").GetBoolean(),Check);else if(profile=="controller")ControllerSmoke(controller,window,output,Check);else if(controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3")AuthoringSmoke(controller,window,output,Check,legacySnapshot);else if(profile=="mutable")MutableSmoke(controller,window,output,Check,legacySnapshot);else Smoke(controller,window,output,Check);}else window.Run();
             File.WriteAllText(Path.Combine(output,"phase.txt"),"window-complete");controls=window.Actions;controller.Close();File.WriteAllText(Path.Combine(output,"phase.txt"),"controller-complete");
         }
         catch(Exception e){failure=e.ToString();Console.Error.WriteLine(failure);}
@@ -93,7 +94,7 @@ internal static partial class PhysicsDevelopmentProgram
     private static string ConsoleProfile(string savedProfile)=>savedProfile switch
     {
         "physics-controller-dynamic16-v1"=>"dynamic16","physics-controller-joint18-v1"=>"joint18","physics-controller-yaw17-v1"=>"yaw17","physics-controller-locomotion23-v1"=>"locomotion23","physics-controller-integrated24-v1"=>"integrated24","physics-controller-route25-v1"=>"route25","physics-controller-coupled26-v1"=>"coupled26","physics-controller-material27-v1"=>"material27","physics-controller-joint28-v1"=>"joint28",
-        "physics-mutable-controller-v1"=>"controller","physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3"=>"mutable","physics-walk-ecs-v1"=>"walk",_=>throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE")
+        "physics-ragdoll-v1"=>"ragdoll","physics-mutable-controller-v1"=>"controller","physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3"=>"mutable","physics-walk-ecs-v1"=>"walk",_=>throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE")
     };
     private static void Smoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)
     {

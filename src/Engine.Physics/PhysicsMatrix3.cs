@@ -23,8 +23,16 @@ public readonly record struct PhysicsMatrix3(
     private PhysicsVector3 Column2 => new(M12Raw, M22Raw, M32Raw);
     private PhysicsVector3 Column3 => new(M13Raw, M23Raw, M33Raw);
 
-    public PhysicsVector3 Transform(PhysicsVector3 vector) => new(
-        PhysicsVector3.Dot(Row1, vector).Raw, PhysicsVector3.Dot(Row2, vector).Raw, PhysicsVector3.Dot(Row3, vector).Raw);
+    public PhysicsVector3 Transform(PhysicsVector3 vector)
+    {
+        if (vector == default) return default;
+        if (this == Identity) return vector;
+        if (M12Raw == 0 && M13Raw == 0 && M21Raw == 0 && M23Raw == 0 && M31Raw == 0 && M32Raw == 0)
+            return new((Fix64.FromRaw(M11Raw) * Fix64.FromRaw(vector.XRaw)).Raw,
+                (Fix64.FromRaw(M22Raw) * Fix64.FromRaw(vector.YRaw)).Raw,
+                (Fix64.FromRaw(M33Raw) * Fix64.FromRaw(vector.ZRaw)).Raw);
+        return new(PhysicsVector3.Dot(Row1, vector).Raw, PhysicsVector3.Dot(Row2, vector).Raw, PhysicsVector3.Dot(Row3, vector).Raw);
+    }
     public static PhysicsVector3 operator *(PhysicsMatrix3 matrix, PhysicsVector3 vector) => matrix.Transform(vector);
 
     public PhysicsMatrix3 Transpose() => new(M11Raw, M21Raw, M31Raw, M12Raw, M22Raw, M32Raw, M13Raw, M23Raw, M33Raw);
