@@ -21,7 +21,10 @@ public sealed class RenderAuthoringComposer
     public RenderForwardOutputs Forward(string id, string sceneId, string viewId) => Graph.Forward(id, sceneId, viewId);
     /// <summary>Cook registered lighting-free Material surfaces and connect explicit same-pixel HDR lighting. Register Material programs before calling this producer.</summary>
     public RenderDeferredOutputs Deferred(string id,string sceneId,string viewId,RenderGBufferLightingDefinition lighting,
-        long memoryBudget=RenderDeferredPipelineDefinition.DefaultMemoryBudget,ShaderProgram? defaultSurface=null)
+        long memoryBudget=RenderDeferredPipelineDefinition.DefaultMemoryBudget,ShaderProgram? defaultSurface=null,
+        IReadOnlyDictionary<string,RenderGBufferLightingDefinition>? outputs=null,
+        RenderDeferredGuideStorage guideStorage=RenderDeferredGuideStorage.Decoded,
+        IReadOnlyList<RenderDeferredLayerAuthoringDefinition>? layers=null)
     {
         ArgumentNullException.ThrowIfNull(lighting);Subject="deferred:"+id;
         foreach(var shadow in lighting.Binding.Shadows.Values)
@@ -30,8 +33,30 @@ public sealed class RenderAuthoringComposer
         var named=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
         foreach(var program in programs)named.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,lighting.Layout,cancellation:cancellation).Package);
         var light=cooker.CookGBufferLighting(lighting,cancellation).Package;
-        var guides=cooker.CookGBufferLighting(RenderDeferredGuidesAuthoring.Definition(lighting.Layout),cancellation).Package;
-        var definition=new RenderDeferredPipelineDefinition(id,sceneId,viewId,geometry,light,lighting.Binding,named,memoryBudget,guides);
+        var guides=guideStorage==RenderDeferredGuideStorage.Decoded?cooker.CookGBufferLighting(RenderDeferredGuidesAuthoring.Definition(lighting.Layout),cancellation).Package:null;
+        var extra=new Dictionary<string,RenderDeferredLightingOutput>(StringComparer.Ordinal);
+        if((outputs?.Count??0)>RenderDeferredLightingOutput.MaximumOutputs)throw new RenderContractException("DEFERRED_OUTPUT_CAPACITY");
+        foreach(var pair in outputs??new Dictionary<string,RenderGBufferLightingDefinition>())
+        {
+            RenderCompositionDeclaration.Id(pair.Key);
+            if(pair.Value is null||pair.Value.Layout.ContentSha256!=lighting.Layout.ContentSha256)throw new RenderContractException("DEFERRED_LAYOUT_MISMATCH: "+pair.Key);
+            foreach(var shadow in pair.Value.Binding.Shadows.Values)
+                if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
+            Subject="deferred-output:"+pair.Key;
+            extra.Add(pair.Key,new(pair.Key,cooker.CookGBufferLighting(pair.Value,cancellation).Package,pair.Value.Binding));
+        }
+        var layerDefinitions=new Dictionary<string,RenderDeferredLayerDefinition>(StringComparer.Ordinal);
+        if((layers?.Count??0)>RenderDeferredLayerDefinition.MaximumLayers)throw new RenderContractException("DEFERRED_LAYER_CAPACITY");
+        foreach(var layer in layers??Array.Empty<RenderDeferredLayerAuthoringDefinition>())
+        {
+            if(layer is null||layer.Lighting is null||layer.Selection is null||layerDefinitions.ContainsKey(layer.Id))throw new RenderContractException("DEFERRED_LAYER_ID");
+            if(layer.Lighting.Layout.ContentSha256!=lighting.Layout.ContentSha256)throw new RenderContractException("DEFERRED_LAYOUT_MISMATCH: "+layer.Id);
+            foreach(var shadow in layer.Lighting.Binding.Shadows.Values)
+                if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
+            Subject="deferred-layer:"+layer.Id;
+            layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,layer.Lighting.Binding));
+        }
+        var definition=new RenderDeferredPipelineDefinition(id,sceneId,viewId,geometry,light,lighting.Binding,named,memoryBudget,guides,extra,guideStorage,layerDefinitions);
         var result=Graph.Deferred(id,sceneId,viewId,definition);deferred=definition;return result;
     }
     /// <summary>Declare an owned depth producer. Bind its typed handle in Material, Color or numerical Compute.</summary>
@@ -58,14 +83,27 @@ public sealed class RenderAuthoringComposer
         Subject = "pass:user-" + id;
         if (shader.Kind != RenderShaderKind.Color) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, cancellation).Package;
-        return Resources.Shader(id, input, package, shader.Uniforms, auxiliary, shader.Samples);
+        var output = Resources.Shader(id, input, package, shader.Uniforms, auxiliary, shader.Samples);
+        foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
+        return output;
     }
     public void Compute(string id, RenderStorageBuffer output, RenderShaderDefinition shader)
+        =>Compute(id,output,shader,RenderComputeUpdateMode.EveryFrame);
+    public void Compute(string id, RenderStorageBuffer output, RenderShaderDefinition shader, RenderComputeUpdateMode updateMode)
     {
         Subject = "pass:user-" + id;
         if (shader.Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, output.Format,cancellation).Package;
-        Resources.Compute(id, package, output, shader.Uniforms, shader.Samples);
+        Resources.Compute(id, package, output, updateMode, shader.Uniforms, shader.Samples);
+        foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
+    }
+    public void ComputePair(string id,RenderShaderDefinition shader,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame)
+    {
+        Subject="pass:user-"+id;ArgumentNullException.ThrowIfNull(shader);ArgumentNullException.ThrowIfNull(first);ArgumentNullException.ThrowIfNull(second);
+        if(shader.Kind!=RenderShaderKind.Compute)throw new RenderContractException("AUTHORING_SHADER_KIND");
+        ValidateSampleShadows(shader);var package=cooker.Cook(shader,RenderBufferFormat.Rgba32Float,cancellation).Package;
+        Resources.ComputePair(id,package,first,second,updateMode,shader.Uniforms,shader.Samples);
+        foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
     }
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader)
     {
@@ -78,6 +116,8 @@ public sealed class RenderAuthoringComposer
             if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
         if (programs.ContainsKey(id)) throw new RenderContractException("MATERIAL_PROGRAM_ID");
         if (programs.Count >= MaterialProgramLibrary.MaximumPrograms) throw new RenderContractException("MATERIAL_PROGRAM_CAPACITY");
+        foreach(var sample in shader.Samples.Where(p=>p.Value.BufferProducer is not null))
+            Resources.MaterialField(id,sample.Key,sample.Value.BufferProducer!,sample.Value.Filter,sample.Value.Address);
         programs.Add(id, cooker.CookMaterial(shader.Program, cancellation: cancellation,screenData:true).Package);
         foreach(var shadow in binding.Shadows.Values)materialShadows.TryAdd(shadow.Id,shadow);
         return binding;
@@ -103,7 +143,7 @@ public sealed record RenderAuthoringApplyResult(bool Applied, long Revision, Ren
     PipelineApplyResult? Application, RenderingAuthoringDiagnostic[] Diagnostics);
 
 /// <summary>Synchronous one-owner development operation; no Compiler or LLM dependency is added to Runtime restore.</summary>
-public sealed class RenderAuthoringJob
+public sealed partial class RenderAuthoringJob
 {
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly ShaderDevelopmentCooker cooker;

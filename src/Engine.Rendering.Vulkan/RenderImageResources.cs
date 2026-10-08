@@ -7,18 +7,30 @@ public enum RenderResourceLifetime { Retained, FrameTransient }
 public enum RenderImageFormat { R32Float=1, Rg32Float=2, Rgba32Float=4 }
 public sealed record RenderImageInspection(string Id,string Resource,string Source,RenderBufferExtent Extent,RenderImageFormat Format,ShaderSemantic Semantic);
 internal sealed record RenderImageDefinition(string Id,string Resource,string Source,RenderBufferExtent Extent,RenderImageFormat Format,ShaderSemantic Semantic);
+internal sealed record RenderDeferredAttachmentInput(string ProducerId,string AttachmentId,string LayoutHash,string Format);
 public sealed class RenderImage
 {
     internal ColorPipelineBuilder Owner {get;}
     internal RenderImageDefinition Definition {get;}
+    internal RenderDeferredAttachmentInput? DeferredAttachment {get;init;}
     public string ResourceId=>Definition.Resource;
     public RenderImageFormat Format=>Definition.Format;
     public ShaderSemantic Semantic=>Definition.Semantic;
     public RenderBufferExtent Extent=>Definition.Extent;
+    /// <summary>Actual attachment storage for a Deferred input; ordinary authored images use their declared numeric format.</summary>
+    public string StorageFormat=>DeferredAttachment?.Format??ForwardRenderer.ImageFormatName(Format);
     internal RenderImage(ColorPipelineBuilder owner,RenderImageDefinition definition){Owner=owner;Definition=definition;}
 }
 public sealed partial class ColorPipelineBuilder
 {
+    internal RenderImage DeferredAttachmentImage(RenderDeferredPipelineDefinition definition,string attachmentId)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var attachment=definition.Layout.Attachments.SingleOrDefault(a=>a.Id==attachmentId)??throw new RenderContractException("DEFERRED_ATTACHMENT_ID");
+        var format=attachment.StorageFormat==RenderGBufferAttachmentFormat.Rg32Float?RenderImageFormat.Rg32Float:RenderImageFormat.Rgba32Float;
+        return new(this,new(attachmentId,"gbuffer-"+definition.Id+"-"+attachmentId,"deferred:"+definition.Id,RenderBufferExtent.Render,format,ShaderSemantic.None))
+            {DeferredAttachment=new(definition.Id,attachmentId,definition.Layout.ContentSha256,attachment.Format)};
+    }
     private readonly List<RenderImageDefinition> images=[];
     public RenderResourceProfile ResourceProfile {get;private set;}
     public void UseResourceProfile(RenderResourceProfile profile)

@@ -1,8 +1,12 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
+
+public sealed record PipelineFiniteValidationObservation(string Method, int OutputResources, long HostMappedBytes,
+    long Submissions, double ElapsedMilliseconds, string? Code);
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -16,6 +20,7 @@ public sealed unsafe partial class ForwardRenderer
     private NativeBuffer? _finiteValidationFlag, _finiteValidationReadback;
     private string _finiteValidationShaderHash = "";
     private string[] _finiteValidationOutputs = [];
+    private PipelineFiniteValidationObservation? _lastFiniteValidation;
     [StructLayout(LayoutKind.Sequential)]
     private struct FiniteValidationParameters { public uint Count, CountStride, ResourceIndex; }
 
@@ -25,10 +30,39 @@ public sealed unsafe partial class ForwardRenderer
     public void ValidatePipelineFiniteOutputs(string computeShaderPath)
     {
         Own(); ArgumentException.ThrowIfNullOrWhiteSpace(computeShaderPath);
+        ValidatePipelineFiniteOutputs(SpirvAsset.Read(computeShaderPath, 5), CancellationToken.None, "explicit-gpu-all-float-16b");
+    }
+
+    /// <summary>The last explicit finite check only; no frame, tensor, or history is retained in this observation.</summary>
+    public PipelineFiniteValidationObservation? InspectPipelineFiniteValidation() { Own(); return _lastFiniteValidation; }
+
+    internal bool HasOwnedPipelineFiniteValidation => _pipelinePaths?.OwnedTransientValidation is not null;
+    internal bool TryValidateOwnedPipelineFiniteOutputs(out string? nonfiniteResource, CancellationToken cancellation = default)
+    {
+        Own(); nonfiniteResource = null;
+        if (_pipelinePaths?.OwnedTransientValidation is not { } asset) return false;
+        try { ValidatePipelineFiniteOutputs(asset, cancellation, "owned-gpu-all-float-16b"); }
+        catch (RenderContractException error) when (error.Code.StartsWith("PIPELINE_NONFINITE_RESULT: resource=", StringComparison.Ordinal))
+        { nonfiniteResource = error.Code["PIPELINE_NONFINITE_RESULT: resource=".Length..]; }
+        return true;
+    }
+
+    private void RecordFiniteValidation(string method, int resources, long bytes, long started, long submitted, string? code)
+        => _lastFiniteValidation = new(method, resources, bytes, _submitted - submitted,
+            Stopwatch.GetElapsedTime(started).TotalMilliseconds, code);
+
+    private void ValidatePipelineFiniteOutputs(SpirvAsset asset, CancellationToken cancellation, string method)
+    {
+        long began = Stopwatch.GetTimestamp(), submitted = _submitted, mappedBytes = 0; int resources = 0; string? code = null;
+        try
+        {
+        cancellation.ThrowIfCancellationRequested();
         if (_pipelineGraph is null || _pipelinePaths is null) throw new RenderContractException("PIPELINE_UNAVAILABLE");
         if (!_pipelineFrameAvailable) throw new RenderContractException("PIPELINE_NO_FRAME");
-        ValidateTransientFiniteOutputs();
-        string[] ids = FiniteOutputIds();
+        string[] ids = FiniteOutputIds(); resources = ids.Length;
+        bool readInline = _transientBufferIds.Count != 0 && !_transientValidationRead;
+        try { ValidateTransientFiniteOutputs(); }
+        finally { if (readInline && _transientValidationRead) mappedBytes += (long)FiniteValidationFlagBytes; }
         _vk.GetPhysicalDeviceProperties(_physical, out var properties); var limits = properties.Limits;
         if (limits.MaxPushConstantsSize < sizeof(FiniteValidationParameters) || limits.MaxBoundDescriptorSets < 1 ||
             limits.MaxDescriptorSetStorageBuffers < 2 || limits.MaxPerStageDescriptorStorageBuffers < 2 || limits.MaxPerStageResources < 2 ||
@@ -44,7 +78,7 @@ public sealed unsafe partial class ForwardRenderer
                 (source.Bytes / sizeof(float) + FiniteValidationStride - 1) / FiniteValidationStride > limits.MaxComputeWorkGroupCount[0])
                 throw new RenderContractException("PIPELINE_FINITE_VALIDATION_DEVICE_LIMIT: resource=" + id);
         }
-        Wait(); var asset = SpirvAsset.Read(computeShaderPath, 5); ValidateFiniteValidationMetadata(asset);
+        cancellation.ThrowIfCancellationRequested(); Wait(); ValidateFiniteValidationMetadata(asset);
         EnsureFiniteValidationResources(asset, ids);
         Begin();
         FiniteValidationBarrier(_finiteValidationFlag!,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit,
@@ -57,7 +91,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, _finiteValidationPipeline);
         for (int i = 0; i < ids.Length; i++)
         {
-            if(_transientBufferIds.Contains(ids[i]))continue;
+            if(_inlineTransientValidationIds.Contains(ids[i]))continue;
             var source = _pipelineBuffers[ids[i]];
             FiniteValidationBarrier(source, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.ComputeShaderBit,
                 AccessFlags.MemoryWriteBit | AccessFlags.MemoryReadBit, AccessFlags.ShaderReadBit);
@@ -79,6 +113,7 @@ public sealed unsafe partial class ForwardRenderer
         Submit();
         void* pointer = null;
         Check(_vk.MapMemory(_device, _finiteValidationReadback.Memory, 0, FiniteValidationFlagBytes, 0, ref pointer), "MapFiniteValidation");
+        mappedBytes += (long)FiniteValidationFlagBytes;
         try
         {
             _pipelineTensorReadbackObservation = new([new("pipeline-finite-validation", 0, FiniteValidationFlagBytes)], FiniteValidationFlagBytes, _submitted, _completed);
@@ -89,6 +124,10 @@ public sealed unsafe partial class ForwardRenderer
             if (flags[0] != 0) throw new RenderContractException("PIPELINE_NONFINITE_RESULT: resource=" + ids[flags[1]]);
         }
         finally { _vk.UnmapMemory(_device, _finiteValidationReadback.Memory); }
+        cancellation.ThrowIfCancellationRequested();
+        }
+        catch (Exception error) { code = error is RenderContractException contract ? contract.Code : error.GetType().Name; throw; }
+        finally { RecordFiniteValidation(method, resources, mappedBytes, began, submitted, code); }
     }
 
     private void FiniteValidationBarrier(NativeBuffer buffer, PipelineStageFlags source, PipelineStageFlags destination, AccessFlags sourceAccess, AccessFlags destinationAccess)

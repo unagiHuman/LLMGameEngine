@@ -108,6 +108,27 @@ public static class TemporalScreenSpaceEffects
             ShaderValue.From(currentGuide),ShaderValue.From(oldGuide),ShaderValue.From(id),ShaderValue.From(oldId),ShaderValue.From(deviceDepthThreshold),ShaderValue.From(normalCosThreshold));
         return new(graph,decision,graph.Call<ShaderFloat2>("temporalEffectUv",null,ShaderValue.From(decision)),graph.Call<ShaderBool>("temporalEffectAccepted",null,ShaderValue.From(decision)));
     }
+    /// <summary>Accept an explicit typed Motion producer while retaining the same depth, world-normal and exact identity donor checks.</summary>
+    public static ShaderTemporalSurface ReprojectMotion(ShaderGraphBuilder graph,ShaderMotionSample motion,ShaderSampled2D currentIdentity,
+        ShaderExpr<ShaderFloat4> currentGuide,ShaderSampled2D previousGuide,ShaderSampled2D previousIdentity,
+        ShaderExpr<ShaderFloat> deviceDepthThreshold,ShaderExpr<ShaderFloat> normalCosThreshold)
+    {
+        ArgumentNullException.ThrowIfNull(graph);ArgumentNullException.ThrowIfNull(motion);
+        Resource(previousGuide,"storageBuffer",ShaderSemantic.None);Resource(previousIdentity,"storageBuffer",ShaderSemantic.None);
+        Fields(graph);var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);var center=RenderViewShader.TexelUv(graph,uv);
+        var donor=RenderViewShader.TexelUv(graph,motion.PreviousUv);
+        var oldGuide=graph.Sample(previousGuide,donor,graph.Constant(0f));var oldId=graph.Sample(previousIdentity,donor,graph.Constant(0f));
+        var id=RenderMotionShader.SurfaceIdentity(graph,currentIdentity,center);
+        string config=Finite("depthTolerance")+"&&"+Finite("normalCos")+"&&depthTolerance>0.0&&depthTolerance<1.0&&normalCos>=0.0&&normalCos<=1.0";
+        string accepted="motionValid&&"+GuideValid("currentGuide")+"&&"+GuideValid("oldGuide")+"&&"+IdentityValid("id")+"&&"+IdentityValid("oldId")
+            +"&&all(id.xy==oldId.xy)&&abs(oldGuide.x-expectedDepth)<=depthTolerance&&dot(currentGuide.yzw,oldGuide.yzw)/max(sqrt(dot(currentGuide.yzw,currentGuide.yzw)*dot(oldGuide.yzw,oldGuide.yzw)),0.00000001)>=normalCos";
+        Function(graph,"temporalEffectDecision",ShaderValueType.Float4,ShaderSemantic.None,
+            [new("uv",ShaderValueType.Float2),new("motionValid",ShaderValueType.Bool),F("expectedDepth"),V("currentGuide"),V("oldGuide"),V("id"),V("oldId"),F("depthTolerance"),F("normalCos")],
+            "("+config+"&&"+Finite("currentGuide")+"&&"+Finite("oldGuide")+"&&"+Finite("id")+"&&"+Finite("oldId")+"?float4(uv,("+accepted+"?1.0:0.0),1.0):float4("+Invalid+"))");
+        var decision=graph.Call<ShaderFloat4>("temporalEffectDecision",null,ShaderValue.From(donor),ShaderValue.From(motion.Valid),ShaderValue.From(motion.PreviousDeviceDepth),
+            ShaderValue.From(currentGuide),ShaderValue.From(oldGuide),ShaderValue.From(id),ShaderValue.From(oldId),ShaderValue.From(deviceDepthThreshold),ShaderValue.From(normalCosThreshold));
+        return new(graph,decision,graph.Call<ShaderFloat2>("temporalEffectUv",null,ShaderValue.From(decision)),graph.Call<ShaderBool>("temporalEffectAccepted",null,ShaderValue.From(decision)));
+    }
     /// <summary>Reproject valid AO, clamp to valid current 3x3 visibility, then blend. Weight is [0,.95].</summary>
     public static ShaderTemporalAmbientOcclusion ResolveAmbientOcclusion(ShaderGraphBuilder graph,
         ShaderExpr<ShaderFloat4> current,ShaderSampled2D currentSource,ShaderSampled2D previous,

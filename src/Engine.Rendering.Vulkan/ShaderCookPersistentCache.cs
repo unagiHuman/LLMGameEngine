@@ -93,6 +93,7 @@ internal sealed class ShaderCookDiskCache
     private const int MaximumFileBytes = 1048576;
     private const long MaximumEntryBytes = 32L * 1024 * 1024;
     private readonly string root;
+    internal string DirectoryPath => root;
     internal ShaderCookDiskCache(string directory)
     {
         root = Path.GetFullPath(directory);

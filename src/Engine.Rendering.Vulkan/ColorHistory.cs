@@ -40,11 +40,12 @@ public sealed unsafe partial class ForwardRenderer
     {
         foreach(var h in plan.Histories)
         {
+            var extent=h.Extent.Resolve((int)_renderWidth,(int)_renderHeight);
             _colorHistories.Add(h.Id,h);
             foreach(var id in new[]{h.Resource,h.NextResource})
             {
                 _historyBufferIds.Add(id);
-                _pipelineBuffers.Add(id,Buffer((ulong)_renderWidth*_renderHeight*16,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
+                _pipelineBuffers.Add(id,Buffer((ulong)extent.Width*(ulong)extent.Height*16,BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
             }
         }
         if(_colorHistories.Count>0)ResetColorHistory("created");
@@ -77,7 +78,8 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 else
                 {
-                    var values=new Vector4[checked((int)(_renderWidth*_renderHeight))];Array.Fill(values,h.Initial);
+                    var extent=h.Extent.Resolve((int)_renderWidth,(int)_renderHeight);
+                    var values=new Vector4[checked(extent.Width*extent.Height)];Array.Fill(values,h.Initial);
                     var staging=Buffer((ulong)values.Length*16,BufferUsageFlags.TransferSrcBit);uploads.Add(staging);
                     Write(staging,MemoryMarshal.AsBytes(values.AsSpan()));data.Add(h.Id,staging);
                 }
@@ -124,6 +126,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var h in _colorHistories.Values)if(passId=="history-store-"+h.Id)
         {
             var source=_pipelineBuffers[h.Source];var target=_pipelineBuffers[h.NextResource];
+            if(source.Bytes!=target.Bytes)throw new RenderContractException("COLOR_HISTORY_EXTENT");
             var copy=new BufferCopy(0,0,source.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,target.Handle,1,in copy);return true;
         }
         return false;
@@ -135,10 +138,11 @@ public sealed unsafe partial class ForwardRenderer
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
         _historyValid=true;_historyFrames++;
     }
+    public bool HasColorHistory{get{Own();return _colorHistories.Count!=0;}}
     public ColorHistoryState[] InspectColorHistory()
     {
         Own();return _colorHistories.Values.Select(h=>new ColorHistoryState(h.Id,h.Resource,h.Source,h.Space,h.Initial,
-            _historyValid,_historyFrames,_historyGeneration,_historyResetReason,_pipelineBuffers[h.Resource].Handle.Handle,_pipelineBuffers[h.NextResource].Handle.Handle,(int)_renderWidth,(int)_renderHeight)).ToArray();
+            _historyValid,_historyFrames,_historyGeneration,_historyResetReason,_pipelineBuffers[h.Resource].Handle.Handle,_pipelineBuffers[h.NextResource].Handle.Handle,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Width,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Height)).ToArray();
     }
     /// <summary>Explicit allocating readback of history for the next frame. Never called by normal rendering.</summary>
     public float[] ReadColorHistory(string id)
@@ -157,10 +161,14 @@ public sealed unsafe partial class ForwardRenderer
         var passes=plan.Passes.Select(p=>p.Shader is null?p:p with{
             Uniforms=_colorUniformValues[p.Id].ToDictionary(v=>v.Key,v=>v.Value.ToArray(),StringComparer.Ordinal),UniformValues=ColorPipelineBuilder.ValidateUniforms(p.Shader.Program,_colorUniformValues[p.Id]).Values,
             Samples=p.Samples.ToDictionary(s=>s.Key,s=>s.Value.ShadowProducer is{} shadow?ColorSampleBinding.Shadow(CurrentDirectionalShadow(shadow,pendingShadow,"COLOR_SHADOW_PRODUCER_REQUIRED")):s.Value,StringComparer.Ordinal)}).ToArray();
-        var deferred=plan.Deferred is{} definition?definition.WithBinding(CurrentLightingShadowBinding(GBufferLighting(_deferredLighting!),GBufferLighting(_deferredLighting!).Binding,pendingShadow)):null;
-        var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile){Deferred=deferred};
+        var deferred=plan.Deferred is{} definition?definition.WithLightingOutputs(binding:CurrentLightingShadowBinding(GBufferLighting(_deferredLighting!),GBufferLighting(_deferredLighting!).Binding,pendingShadow),
+            outputs:_deferredOutputs.ToDictionary(p=>p.Key,p=>new RenderDeferredLightingOutput(p.Key,GBufferLighting(p.Value).Package,
+                CurrentLightingShadowBinding(GBufferLighting(p.Value),GBufferLighting(p.Value).Binding,pendingShadow)),StringComparer.Ordinal),
+            layers:_deferredLayers.ToDictionary(p=>p.Key,p=>new RenderDeferredLayerDefinition(p.Key,p.Value.Definition.Selection,GBufferLighting(p.Value.Lighting).Package,
+                CurrentLightingShadowBinding(GBufferLighting(p.Value.Lighting),GBufferLighting(p.Value.Lighting).Binding,pendingShadow)),StringComparer.Ordinal)):null;
+        var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Deferred=deferred};
         var composition=plan.Composition;
-        if(composition is not null&&(pendingShadow is not null||_directionalShadowValues.Count>0))composition=new(composition.ForwardId,composition.SceneId,composition.ViewId,composition.Profile,composition.CompiledAgainst,composition.Requirements,valuePlan);
-        return new(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile){Composition=composition,Deferred=deferred};
+        if(composition is not null)composition=new(composition.ForwardId,composition.SceneId,composition.ViewId,composition.Profile,composition.CompiledAgainst,composition.Requirements,valuePlan);
+        return new(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Composition=composition,Deferred=deferred};
     }
 }

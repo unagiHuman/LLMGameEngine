@@ -25,8 +25,19 @@ public sealed record SharedGpuConnection(Guid Id,int ProducerProcessId,int Consu
 public sealed record SharedGpuFrame(Guid ConnectionId,int Slot,long Sequence,uint Width,uint Height);
 public sealed record SharedGpuRelease(Guid ConnectionId,int Slot,long Sequence,int ConsumerProcessId);
 public sealed record SharedGpuResources(long Created,long Destroyed,long Live,long AllocationBytes,long PeakAllocationBytes,long Submitted,long Completed,long PresentCount,long NtHandlesOpened,long NtHandlesClosed,bool DeviceDestroyed,int IdleResult);
+/// <summary>PresentCount counts successful/suboptimal QueuePresentKHR calls with observed maintenance1 resource-retirement Fences.
+/// These receipts permit resource/semaphore reuse and do not prove physical presentation or scanout completion.</summary>
 public sealed record SharedGpuPresentObservation(uint Width,uint Height,long PresentCount,long LastSequence,int LastSlot,long ImageReadbackBytes,long CpuImageTransferBytes,string DeviceUuid,string DriverUuid,string PresentMode)
-{public string PresentFenceExtension{get;init;}="";public long PresentFenceWaits{get;init;}}
+{
+    public string PresentFenceExtension{get;init;}="";public long PresentFenceWaits{get;init;}
+    public long PresentFenceCompletions{get;init;}public long QueuedPresentCount{get;init;}public int PendingPresentCount{get;init;}
+    public int PresentContextCount{get;init;}=1;public int PeakPendingPresentCount{get;init;}
+    public long LastCompletedSequence{get;init;}public int LastCompletedSlot{get;init;}=-1;
+    public string PresentationMode{get;init;}="synchronous";
+}
+/// <summary>A maintenance1 resource-retirement Fence was observed complete. ObservedAtTicks is a host observation,
+/// not the time of physical presentation or scanout completion.</summary>
+public readonly record struct SharedGpuPresentCompletion(Guid ConnectionId,long Sequence,int SourceSlot,int ContextIndex,uint SwapchainImageIndex,ulong PresentFence,int QueuePresentResult,bool Waited,long ObservedAtTicks);
 public sealed record SharedGpuProducerObservation(Guid? ConnectionId,int SlotCount,uint Width,uint Height,long LastSequence,int OutstandingSlots,bool HandlesAdopted,long ExportHandlesOpened,long ExportHandlesClosed,long ProcessHandlesOpened,long ProcessHandlesClosed,long RemoteHandlesDuplicated,long RemoteHandlesAdopted,long RemoteHandlesRevoked);
 public sealed record SharedGpuDiagnosticObservation(long LastSequence,uint Width,uint Height,long ReadbackBytes,long Captures);
 

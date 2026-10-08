@@ -3,9 +3,13 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 [Flags]
-public enum RenderBufferUsage { StorageRead=1,StorageWrite=2,TransferRead=4,TransferWrite=8,All=15 }
+public enum RenderBufferUsage { StorageRead=1,StorageWrite=2,TransferRead=4,TransferWrite=8,VertexRead=16,All=15 }
 /// <summary>Tightly packed first N authored float4 channels. Sampling missing numerical components returns zero, including alpha.</summary>
 public enum RenderBufferFormat { R32Float=1, Rg32Float=2, Rgba32Float=4 }
+/// <summary>Retained numerical Compute may reuse a completed result while all declared inputs are identical.</summary>
+public enum RenderComputeUpdateMode { EveryFrame, WhenInputsChange }
+/// <summary>A named numerical destination. Paired Compute writes both destinations in one dispatch.</summary>
+public sealed record RenderComputeOutputBinding(string Name,RenderStorageBuffer Buffer);
 /// <summary>A two dimensional numerical domain. Zero/zero follows render extent; the buffer format determines channels per element.</summary>
 public readonly record struct RenderBufferExtent(int Width,int Height)
 {
@@ -60,7 +64,7 @@ public sealed partial class ColorPipelineBuilder
         if(history.ColorSpace!=ShaderSemantic.None)throw new RenderContractException("COLOR_HISTORY_SPACE");
         OwnBuffer(source,RenderBufferUsage.TransferRead);
         if(source.Format!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("COLOR_HISTORY_BUFFER_FORMAT_UNSUPPORTED");
-        if(source.Extent!=RenderBufferExtent.Render)throw new RenderContractException("COLOR_HISTORY_EXTENT");
+        if(source.Extent!=history.Extent)throw new RenderContractException("COLOR_HISTORY_EXTENT");
         if(source.Lifetime!=RenderResourceLifetime.Retained)throw new RenderContractException("COLOR_HISTORY_RETAINED_SOURCE_REQUIRED");
         ReadBuffer(source,RenderBufferUsage.TransferRead);
         if(!historySources.TryAdd(history.Id,source.ResourceId))throw new RenderContractException("COLOR_HISTORY_STORE_DUPLICATE");
@@ -69,7 +73,7 @@ public sealed partial class ColorPipelineBuilder
     private readonly HashSet<string> bufferWriters=new(StringComparer.Ordinal);
     public RenderStorageBuffer StorageBuffer(string id,RenderBufferExtent extent,RenderBufferUsage usage=RenderBufferUsage.All,RenderResourceLifetime lifetime=RenderResourceLifetime.Retained,RenderBufferFormat format=RenderBufferFormat.Rgba32Float)
     {
-        extent.Validate();if(usage==0||(usage&~RenderBufferUsage.All)!=0)throw new RenderContractException("RENDER_BUFFER_USAGE");
+        extent.Validate();if(usage==0||(usage&~(RenderBufferUsage.All|RenderBufferUsage.VertexRead))!=0)throw new RenderContractException("RENDER_BUFFER_USAGE");
         if(!Enum.IsDefined(lifetime))throw new RenderContractException("RENDER_RESOURCE_LIFETIME");
         if(!Enum.IsDefined(format))throw new RenderContractException("RENDER_BUFFER_FORMAT");
         if(buffers.Count>=BufferCapacity)throw new RenderContractException("RENDER_BUFFER_CAPACITY");
@@ -80,16 +84,41 @@ public sealed partial class ColorPipelineBuilder
     {if(buffer is null||buffer.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if((buffer.Usage&usage)!=usage)throw new RenderContractException("RENDER_BUFFER_USAGE");}
     private void ReadBuffer(RenderStorageBuffer buffer,RenderBufferUsage usage)
     {OwnBuffer(buffer,usage);if(!bufferWriters.Contains(buffer.Id))throw new RenderContractException("RENDER_BUFFER_PRODUCER_REQUIRED");}
-    private void AddBufferPass(string id,string kind,string input,RenderStorageBuffer output,PostShaderPackage? shader,float[] values,Dictionary<string,float[]> uniforms,Dictionary<string,ColorSampleBinding> samples)
+    private void AddBufferPass(string id,string kind,string input,RenderStorageBuffer output,PostShaderPackage? shader,float[] values,Dictionary<string,float[]> uniforms,Dictionary<string,ColorSampleBinding> samples,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame,ComputePairBindingDefinition? pair=null)
     {
-        if(bufferWriters.Contains(output.Id))throw new RenderContractException("RENDER_BUFFER_WRITER_DUPLICATE");
+        if(bufferWriters.Contains(output.Id)||pair is {} second&&bufferWriters.Contains(second.SecondResource["user-buffer-".Length..]))throw new RenderContractException("RENDER_BUFFER_WRITER_DUPLICATE");
         if(passes.Count>=PassCapacity)throw new RenderContractException("COLOR_PLAN_CAPACITY");
         if(!ValidId(id)||!ids.Add(id))throw new RenderContractException("COLOR_PLAN_ID");
-        passes.Add(new("user-"+id,kind,input,null,output.ResourceId,ShaderSemantic.None,shader,values,uniforms){Samples=samples});bufferWriters.Add(output.Id);
+        passes.Add(new("user-"+id,kind,input,null,output.ResourceId,ShaderSemantic.None,shader,values,uniforms){Samples=samples,UpdateMode=updateMode,ComputePair=pair});bufferWriters.Add(output.Id);
+        if(pair is {} paired)bufferWriters.Add(paired.SecondResource["user-buffer-".Length..]);
     }
     public void Compute(string id,PostShaderPackage package,RenderStorageBuffer output,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,ColorSampleBinding>? samples=null)
+        =>Compute(id,package,output,RenderComputeUpdateMode.EveryFrame,uniforms,samples);
+    /// <summary>Opt-in reuse accepts immutable textures, runtime View values and preceding retained WhenInputsChange Compute buffers.</summary>
+    public void Compute(string id,PostShaderPackage package,RenderStorageBuffer output,RenderComputeUpdateMode updateMode,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,ColorSampleBinding>? samples=null)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if(package.Program.ComputePairOutputs is not null)throw new RenderContractException("RENDER_COMPUTE_PAIR_BINDINGS_REQUIRED");
+        ComputeCore(id,package,output,updateMode,uniforms,samples,null);
+    }
+    /// <summary>Atomically declare two named Float4/None outputs with the same RGBA32Float extent and lifetime.</summary>
+    public void ComputePair(string id,PostShaderPackage package,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame,IReadOnlyDictionary<string,float[]>? uniforms=null,IReadOnlyDictionary<string,ColorSampleBinding>? samples=null)
+    {
+        ArgumentNullException.ThrowIfNull(package);ArgumentNullException.ThrowIfNull(first);ArgumentNullException.ThrowIfNull(second);
+        OwnBuffer(first.Buffer,RenderBufferUsage.StorageWrite);OwnBuffer(second.Buffer,RenderBufferUsage.StorageWrite);
+        if(package.Program.ComputePairOutputs is not {} pair||first.Name!=pair.First.Name||second.Name!=pair.Second.Name)throw new RenderContractException("RENDER_COMPUTE_PAIR_NAMES");
+        if(first.Buffer.ResourceId==second.Buffer.ResourceId)throw new RenderContractException("RENDER_COMPUTE_PAIR_DESTINATIONS");
+        if(first.Buffer.Format!=RenderBufferFormat.Rgba32Float||second.Buffer.Format!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("RENDER_COMPUTE_PAIR_FORMAT");
+        if(first.Buffer.Extent!=second.Buffer.Extent)throw new RenderContractException("RENDER_COMPUTE_PAIR_EXTENT");
+        if(first.Buffer.Lifetime!=second.Buffer.Lifetime)throw new RenderContractException("RENDER_COMPUTE_PAIR_LIFETIME");
+        ComputeCore(id,package,first.Buffer,updateMode,uniforms,samples,new(first.Name,second.Name,second.Buffer.ResourceId));
+    }
+    private void ComputeCore(string id,PostShaderPackage package,RenderStorageBuffer output,RenderComputeUpdateMode updateMode,IReadOnlyDictionary<string,float[]>? uniforms,IReadOnlyDictionary<string,ColorSampleBinding>? samples,ComputePairBindingDefinition? pair)
     {
         OwnBuffer(output,RenderBufferUsage.StorageWrite);ArgumentNullException.ThrowIfNull(package);
+        if(!Enum.IsDefined(updateMode))throw new RenderContractException("RENDER_COMPUTE_UPDATE_MODE");
+        if(updateMode==RenderComputeUpdateMode.WhenInputsChange&&output.Lifetime!=RenderResourceLifetime.Retained)
+            throw new RenderContractException("RENDER_COMPUTE_REUSE_RETAINED_REQUIRED");
         bool packed=output.Format!=RenderBufferFormat.Rgba32Float||samples?.Values.Any(s=>s?.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float)==true;
         string expected=ComputeShaderAuthoring.AbiFor(package.Program);
         if(ComputeShaderAuthoring.WithoutPackedBuffers(package.Manifest.BindingAbi)!=expected||packed&&!ComputeShaderAuthoring.UsesPackedBuffers(package.Manifest.BindingAbi)||package.Program.OutputSemantic!=ShaderSemantic.None)throw new RenderContractException("RENDER_COMPUTE_ABI");
@@ -98,13 +127,25 @@ public sealed partial class ColorPipelineBuilder
         foreach(var r in package.Program.Resources)
         {
             if(samples is null||!samples.TryGetValue(r.Name,out var s)||s is null||r.Kind!=s.Kind)throw new RenderContractException("COLOR_SAMPLE_KIND");
-            if(s.BufferProducer is {} b)ReadBuffer(b,RenderBufferUsage.StorageRead);
+            if(s.BufferProducer is {} b){if(pair is not null&&(b.ResourceId==output.ResourceId||b.ResourceId==pair.SecondResource))throw new RenderContractException("RENDER_COMPUTE_PAIR_INPUT_ALIAS");ReadBuffer(b,RenderBufferUsage.StorageRead);}
             OwnSurface(s);
             if(s.Producer is {} c)Own(c);if(s.DepthProducer is {} d&&d.Owner!=this||s.HistoryHandle is {} h&&h.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
             if(r.Semantic!=s.Semantic)throw new RenderContractException("COLOR_SAMPLE_SPACE");bindings.Add(r.Name,s);
         }
-        if(passes.SelectMany(p=>p.Samples.Values).Concat(bindings.Values).Where(s=>s.Asset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count()>14)throw new RenderContractException("COLOR_SAMPLE_CAPACITY");
-        AddBufferPass(id,"compute","dummy",output,package,values,owned,bindings);
+        if(updateMode==RenderComputeUpdateMode.WhenInputsChange)
+        {
+            if(package.Program.Parameters.Any(p=>p.Kind=="input"&&p.Name!="uv"))throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_INPUT");
+            foreach(var binding in bindings)
+            {
+                var sample=binding.Value;
+                if(sample.Kind=="texture2D"&&sample.Asset is not null||sample.Kind=="textureCube"&&sample.CubeAsset is not null)continue;
+                if(sample.Kind=="storageBuffer"&&sample.BufferProducer is {} producer&&producer.Lifetime==RenderResourceLifetime.Retained
+                    &&passes.Any(p=>p.Writes(producer.ResourceId)&&p.Kind=="compute"&&p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange))continue;
+                throw new RenderContractException("RENDER_COMPUTE_REUSE_FRAME_RESOURCE: "+binding.Key+"/"+sample.Kind);
+            }
+        }
+        if(passes.SelectMany(p=>p.Samples.Values).Concat(bindings.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count()>14)throw new RenderContractException("COLOR_SAMPLE_CAPACITY");
+        AddBufferPass(id,"compute","dummy",output,package,values,owned,bindings,updateMode,pair);
     }
     public void Copy(string id,RenderStorageBuffer input,RenderStorageBuffer output)
     {

@@ -29,8 +29,9 @@ public sealed partial class DevelopmentPipelinePackage
             for(int i=0;i<shaders.Length;i++){string folder=ShaderFolder(i);foreach(var f in shaders[i].ExportFiles())files.Add(folder+f.Key,f.Value);shaderRefs.Add(shaders[i].Manifest.CacheKey,folder+"package.json");}
             var colorTextures=plan.Passes.SelectMany(p=>p.Samples.Values).Where(p=>p.Asset is not null).Select(p=>p.Asset!).DistinctBy(t=>t.ContentSha256).OrderBy(t=>t.ContentSha256,StringComparer.Ordinal).ToArray();var colorRefs=new Dictionary<string,string>(StringComparer.Ordinal);
             for(int i=0;i<colorTextures.Length;i++){string name=TextureName(i);files.Add(name,ForwardTexturePayload.Encode(colorTextures[i]));colorRefs.Add(colorTextures[i].ContentSha256,name);}
+            var colorCubeRefs=AddColorCubes(files,plan);
             AddImagePacking(files,effectsPath,plan,fixedResolver);
-        files.Add(ColorPlanName,Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan,p=>shaderRefs[p.Manifest.CacheKey],s=>colorRefs[s.Asset!.ContentSha256])));
+        files.Add(ColorPlanName,Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan,p=>shaderRefs[p.Manifest.CacheKey],s=>s.CubeAsset is{} cube?colorCubeRefs[cube.ContentSha256]:colorRefs[s.Asset!.ContentSha256])));
         }
         byte[] settingsBytes=JsonSerializer.SerializeToUtf8Bytes(settings,DevelopmentPipelineJson.Default.RenderPipelineSettings);
         long rawLength=8+settingsBytes.Length+files.Sum(p=>2L+Encoding.UTF8.GetByteCount(p.Key)+4+p.Value.Length);
@@ -76,11 +77,11 @@ public sealed partial class DevelopmentPipelinePackage
             {
                 PostShaderPackage Shader(string reference){if(!Enumerable.Range(0,24).Any(i=>reference==ShaderFolder(i)+"package.json"))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");return PostShaderPackage.LoadFiles(PostNames.ToDictionary(n=>n,n=>Read(reference[..^"package.json".Length]+n),StringComparer.Ordinal));}
                 ColorSampleBinding ColorTexture(string reference){if(!Enumerable.Range(0,14).Any(i=>reference==TextureName(i)))throw new RenderContractException("DEV_PIPELINE_COLOR_REFERENCE");return ColorSampleBinding.Texture(ForwardTexturePayload.Decode(Read(reference)));}
-                plan=ColorPipelineJson.Read(Read(ColorPlanName),"",Shader,ColorTexture);
+                plan=ColorPipelineJson.Read(Read(ColorPlanName),"",Shader,ColorTexture,cubeResolver:ColorCubeResolver(Read));
             }
             if(post is not null&&(plan is not null||post.Manifest.BindingAbi!=PostShaderPackage.Abi))throw new RenderContractException("DEV_PIPELINE_COLOR_POST_CONFLICT");
-            var effects=SpirvAsset.Decode(Read("effects.comp.spv"),5,"portable-effects");var vertex=SpirvAsset.Decode(Read("ui.vert.spv"),0,"portable-ui-vertex");var fragment=SpirvAsset.Decode(Read("ui.frag.spv"),4,"portable-ui-fragment");var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_PROGRAM_UNUSED_FILE");
-            return new(settings,defaultMaterial,post,effects,vertex,fragment,PostShaderPackage.Hash(owned),plan,library,packing,validator);
+            var effects=SpirvAsset.Decode(Read("effects.comp.spv"),5,"portable-effects");var vertex=SpirvAsset.Decode(Read("ui.vert.spv"),0,"portable-ui-vertex");var fragment=SpirvAsset.Decode(Read("ui.frag.spv"),4,"portable-ui-fragment");var packing=ReadImagePacking(plan,Read);var validator=ReadTransientValidation(plan,files,Read);var geometryValidator=ReadGeometryValidation(plan,Read);if(used.Count!=files.Count)throw new RenderContractException("DEV_PIPELINE_PROGRAM_UNUSED_FILE");
+            return new(settings,defaultMaterial,post,effects,vertex,fragment,PostShaderPackage.Hash(owned),plan,library,packing,validator,geometryValidator);
         }catch(Exception e)when(e is EndOfStreamException or JsonException or DecoderFallbackException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException or OverflowException){throw new RenderContractException("DEV_PIPELINE_PROGRAM_SCHEMA");}
     }
 }

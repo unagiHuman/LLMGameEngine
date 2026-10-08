@@ -18,6 +18,12 @@
   <ItemGroup Condition="'$(EnableGameDevelopment)' == 'true'">
     <ProjectReference Include="../Engine.Gameplay.Development/Engine.Gameplay.Development.csproj" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' != 'true'">
+    <DefineConstants>$(DefineConstants);ENABLE_PROBE_AUTHORING</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' != 'true'">
+    <ProjectReference Include="../Engine.Rendering.Live/Engine.Rendering.Live.csproj" />
+  </ItemGroup>
   <ItemGroup Condition="'$(EnableGameDevelopment)' != 'true'">
     <Compile Remove="Development*.cs" />
   </ItemGroup>

@@ -21,7 +21,9 @@ internal sealed class DevelopmentBuild
     private int ordinal;
     internal List<DevelopmentBuildAttempt> Attempts { get; } = [];
     internal DevelopmentBuild(DevelopmentConfiguration config) => this.config = config;
-    internal bool SourcesMatch(DevelopmentBuildAttempt attempt)=>SourceFiles(config.Root,Path.GetDirectoryName(config.Project)!).SequenceEqual(attempt.SourceFiles.Where(f=>!f.Path.StartsWith("candidate/",StringComparison.Ordinal)));
+    // Absolute Windows paths and canonical relative paths have different ordinal ordering.
+    // Compare in the saved canonical domain so an unchanged Source cannot trigger a rebuild.
+    internal bool SourcesMatch(DevelopmentBuildAttempt attempt)=>SourceFiles(config.Root,Path.GetDirectoryName(config.Project)!).OrderBy(f=>f.Path,StringComparer.Ordinal).SequenceEqual(attempt.SourceFiles.Where(f=>!f.Path.StartsWith("candidate/",StringComparison.Ordinal)).OrderBy(f=>f.Path,StringComparer.Ordinal));
     internal bool ProductsMatch(DevelopmentBuildAttempt attempt)=>VerifyCached(attempt);
     internal async Task<DevelopmentBuildAttempt> Build(string? goalSource = null)
     {
@@ -68,8 +70,8 @@ internal sealed class DevelopmentBuild
             if (cached.HasValue) { cacheHit = cached.Value; supported = true; restore = build = 0; }
             else
             {
-                restore = await Invoke(output, "restore", ["restore", project, "-r", "win-x64", "-p:PublishAot=" + native.ToString().ToLowerInvariant(), "-p:EnableGameDevelopment=true", "--locked-mode"]);
-                if (restore == 0) build = await Invoke(output, "compile", [native ? "publish" : "build", project, "-c", "Release", "-r", "win-x64", "--no-restore", "-p:EnableGameDevelopment=true", "-p:PublishAot=" + native.ToString().ToLowerInvariant(), "-o", products]);
+                restore = await Invoke(output, "restore", ["restore", project, "-r", "win-x64", "-m:1", "--disable-build-servers", "-p:PublishAot=" + native.ToString().ToLowerInvariant(), "-p:EnableGameDevelopment=true", "--locked-mode"]);
+                if (restore == 0) build = await Invoke(output, "compile", [native ? "publish" : "build", project, "-c", "Release", "-r", "win-x64", "-m:1", "--disable-build-servers", "--no-restore", "-p:EnableGameDevelopment=true", "-p:PublishAot=" + native.ToString().ToLowerInvariant(), "-o", products]);
             }
             if (restore != 0 || build != 0 || !File.Exists(runner)) diagnostic = restore != 0 ? "DEV_BUILD_RESTORE" : "DEV_BUILD_COMPILE";
             if (diagnostic is null && !sourceFiles.SequenceEqual(SourceFiles(config.Root, sourceDirectory))) diagnostic = "DEV_BUILD_SOURCE_CHANGED";

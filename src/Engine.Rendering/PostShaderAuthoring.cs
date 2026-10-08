@@ -28,6 +28,7 @@ public static class PostShaderAuthoring
     }
     public static void Validate(ShaderProgram program)
     {
+        if(program.ComputePairOutputs is not null)throw new RenderContractException("POST_COMPUTE_PAIR_UNSUPPORTED");
         if(RenderViewShader.RequiresCoordinates(program))throw new RenderContractException("POST_VIEW_COORDINATE_UNSUPPORTED");
         if (program.Resources.Length != 0) throw new RenderContractException("POST_RESOURCE_UNSUPPORTED");
         if(program.Stage!=ShaderStage.Compute)throw new RenderContractException("POST_STAGE");

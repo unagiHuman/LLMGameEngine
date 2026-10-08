@@ -102,13 +102,24 @@ public static class ScreenDepthHierarchy
 
     /// <summary>Sample the Render-level cell containing the actual View texel, preserving NPOT grouping.</summary>
     public static ShaderDepthRange SampleView(ShaderGraphBuilder graph,ShaderSampled2D source,ShaderExpr<ShaderFloat2> uv,int level)
+        =>SampleViewCore(graph,source,uv,level,null);
+
+    /// <summary>Conditional cell fetch with an explicit background record. Coordinates and mapping are still evaluated when disabled.</summary>
+    public static ShaderDepthRange SampleViewWhen(ShaderGraphBuilder graph,ShaderSampled2D source,ShaderExpr<ShaderFloat2> uv,int level,
+        ShaderExpr<ShaderBool> enabled)
+        =>SampleViewCore(graph,source,uv,level,enabled);
+
+    private static ShaderDepthRange SampleViewCore(ShaderGraphBuilder graph,ShaderSampled2D source,ShaderExpr<ShaderFloat2> uv,int level,
+        ShaderExpr<ShaderBool>? enabled)
     {
         ArgumentNullException.ThrowIfNull(graph);Resource(source);RenderLevel(level);
         var baseExtent=ViewExtent(graph,0);var extent=ViewExtent(graph,level);
         Function(graph,"screenDepthLevelUv",ShaderValueType.Float2,[U("uv"),U("baseExtent"),U("levelExtent"),new("scale",ShaderValueType.Float)],
             "((floor(min(floor(saturate(uv)*baseExtent),baseExtent-1.0)/scale)+0.5)/levelExtent)");
         var cell=graph.Call<ShaderFloat2>("screenDepthLevelUv",null,ShaderValue.From(uv),ShaderValue.From(baseExtent),ShaderValue.From(extent),ShaderValue.From(graph.Constant((float)(1<<level))));
-        var sampled=ValidateRecord(graph,graph.Sample(source,cell,graph.Constant(0f)));
+        var sampled=ValidateRecord(graph,enabled is {} condition
+            ?graph.SampleWhen(source,cell,graph.Constant(0f),condition,graph.Constant(new Vector4(1,1,0,0)))
+            :graph.Sample(source,cell,graph.Constant(0f)));
         Function(graph,"screenDepthScreenRecord",ShaderValueType.Float4,[V("record"),U("uv")],
             "("+Finite("uv")+"?(all(uv>=0.0)&&all(uv<=1.0)?record:float4(1,1,0,0)):float4("+Invalid+"))");
         var record=graph.Call<ShaderFloat4>("screenDepthScreenRecord",null,ShaderValue.From(sampled),ShaderValue.From(uv));
@@ -144,13 +155,24 @@ public static class ScreenDepthHierarchy
     /// <summary>Sample the hierarchy cell containing the selected base texel. NPOT levels retain exact power-of-two grouping.</summary>
     public static ShaderDepthRange Sample(ShaderGraphBuilder graph,ShaderSampled2D source,
         ShaderExpr<ShaderFloat2> uv,ScreenDepthExtent baseExtent,int level)
+        =>SampleCore(graph,source,uv,baseExtent,level,null);
+
+    /// <summary>Conditional fixed-extent cell fetch; disabled reads return background and retain UV/LOD/fallback guards.</summary>
+    public static ShaderDepthRange SampleWhen(ShaderGraphBuilder graph,ShaderSampled2D source,
+        ShaderExpr<ShaderFloat2> uv,ScreenDepthExtent baseExtent,int level,ShaderExpr<ShaderBool> enabled)
+        =>SampleCore(graph,source,uv,baseExtent,level,enabled);
+
+    private static ShaderDepthRange SampleCore(ShaderGraphBuilder graph,ShaderSampled2D source,
+        ShaderExpr<ShaderFloat2> uv,ScreenDepthExtent baseExtent,int level,ShaderExpr<ShaderBool>? enabled)
     {
         ArgumentNullException.ThrowIfNull(graph);Resource(source);var extent=baseExtent.AtLevel(level);
         Function(graph,"screenDepthLevelUv",ShaderValueType.Float2,[U("uv"),U("baseExtent"),U("levelExtent"),new("scale",ShaderValueType.Float)],
             "((floor(min(floor(saturate(uv)*baseExtent),baseExtent-1.0)/scale)+0.5)/levelExtent)");
         var cell=graph.Call<ShaderFloat2>("screenDepthLevelUv",null,ShaderValue.From(uv),ShaderValue.From(graph.Constant(baseExtent.Vector)),
             ShaderValue.From(graph.Constant(extent.Vector)),ShaderValue.From(graph.Constant((float)(1<<level))));
-        var sampled=ValidateRecord(graph,graph.Sample(source,cell,graph.Constant(0f)));
+        var sampled=ValidateRecord(graph,enabled is {} condition
+            ?graph.SampleWhen(source,cell,graph.Constant(0f),condition,graph.Constant(new Vector4(1,1,0,0)))
+            :graph.Sample(source,cell,graph.Constant(0f)));
         Function(graph,"screenDepthScreenRecord",ShaderValueType.Float4,[V("record"),U("uv")],
             "("+Finite("uv")+"?(all(uv>=0.0)&&all(uv<=1.0)?record:float4(1,1,0,0)):float4("+Invalid+"))");
         var record=graph.Call<ShaderFloat4>("screenDepthScreenRecord",null,ShaderValue.From(sampled),ShaderValue.From(uv));

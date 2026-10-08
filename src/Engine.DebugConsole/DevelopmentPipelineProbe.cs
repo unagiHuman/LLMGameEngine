@@ -11,9 +11,12 @@ internal static class DevelopmentPipelineProbe
     internal static byte[] ReadPayload(string path)
     {
         var info=new FileInfo(path);if(!info.Exists||info.Length is <=0 or >524288)throw new GameException("DEV_PIPELINE_PAYLOAD_BOUNDS");
-        byte[] bytes=File.ReadAllBytes(info.FullName);_=DevelopmentPipelinePackage.Load(bytes);return bytes;
+        byte[] bytes=File.ReadAllBytes(info.FullName);
+        if(bytes.AsSpan().StartsWith("DPA1"u8))_=AtmospherePipelineAsset.Load(bytes);
+        else _=DevelopmentPipelinePackage.Load(bytes);
+        return bytes;
     }
-    internal static DevAssetCandidate Candidate(byte[] bytes,long epoch)=>new(Guid.NewGuid().ToString("D"),"render-pipeline","render-pipeline",1,GameFormat.Hash(bytes),GameFormat.Hash(bytes),bytes.Length,"Portable development Pipeline",Convert.ToBase64String(bytes),epoch,"Console development Pipeline");
+    internal static DevAssetCandidate Candidate(byte[] bytes,long epoch)=>new(Guid.NewGuid().ToString("D"),"render-pipeline","render-pipeline",bytes.AsSpan().StartsWith("DPA1"u8)?4:1,GameFormat.Hash(bytes),GameFormat.Hash(bytes),bytes.Length,"Portable development Pipeline",Convert.ToBase64String(bytes),epoch,"Console development Pipeline");
     internal static async Task Run(DevelopmentController controller,DevelopmentConfiguration config,string payloadPath,string? settingsPath,string? failurePath,List<GameCheck> checks,List<string> captures)
     {
         if(config.Cpu)throw new GameException("DEV_PIPELINE_GPU_REQUIRED");

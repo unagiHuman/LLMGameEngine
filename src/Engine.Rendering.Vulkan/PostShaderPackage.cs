@@ -6,7 +6,8 @@ using Engine.Rendering;
 namespace Engine.Rendering.Vulkan;
 
 public sealed record PostShaderManifest(int SchemaVersion,string CompilerId,string CompilerSha256,string Target,string Profile,
-    string BindingAbi,string SourceEntry,string BinaryEntry,string IrSha256,string SourceSha256,string BinarySha256,string ReflectionSha256,string CacheKey);
+    string BindingAbi,string SourceEntry,string BinaryEntry,string IrSha256,string SourceSha256,string BinarySha256,string ReflectionSha256,string CacheKey)
+{[JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public ShaderComputePairOutputs? ComputePairOutputs{get;init;}}
 
 /// <summary>Cooked developer shader, structurally guarded and layout checked; not a sandbox for hostile GPU programs.</summary>
 public sealed class PostShaderPackage
@@ -35,7 +36,7 @@ public sealed class PostShaderPackage
         byte[] manifestBytes=ReadOwned(path,65536);
         var m=JsonSerializer.Deserialize(manifestBytes,PostPackageJson.Default.PostShaderManifest)??throw new RenderContractException("POST_PACKAGE_SCHEMA");
         if(m.BindingAbi is null)throw new RenderContractException("POST_PACKAGE_CONTRACT");
-        string bindingAbi=ComputeShaderAuthoring.WithoutPackedBuffers(m.BindingAbi);
+        string bindingAbi=RenderCubeSampling.WithoutCubeAbi(ComputeShaderAuthoring.WithoutPairOutputs(ComputeShaderAuthoring.WithoutPackedBuffers(m.BindingAbi)));
         if(m.SchemaVersion!=1||m.CompilerId!="slang-2026.19"||m.CompilerSha256!=CompilerBinarySha256||m.Target!="spirv"||m.Profile!="spirv_1_3"||bindingAbi is not(Abi or ColorShaderAuthoring.BindingAbi or ColorShaderAuthoring.SampledBindingAbi or ColorShaderAuthoring.ViewBindingAbi or ColorShaderAuthoring.ViewSampledBindingAbi or ColorShaderAuthoring.SurfaceSampledBindingAbi or ColorShaderAuthoring.SurfaceViewSampledBindingAbi or ColorShaderAuthoring.CoordinateBindingAbi or ColorShaderAuthoring.CoordinateSampledBindingAbi or ColorShaderAuthoring.SurfaceCoordinateBindingAbi or ColorShaderAuthoring.MotionBindingAbi or ComputeShaderAuthoring.MotionBindingAbi or ComputeShaderAuthoring.BindingAbi or ComputeShaderAuthoring.SurfaceBindingAbi or ComputeShaderAuthoring.ViewBindingAbi or ComputeShaderAuthoring.SurfaceViewBindingAbi or ColorShaderAuthoring.SurfaceBufferBindingAbi or ComputeShaderAuthoring.SurfaceBufferBindingAbi or RenderShadowSampling.ColorBindingAbi or RenderShadowSampling.ComputeBindingAbi)||ComputeShaderAuthoring.UsesPackedBuffers(m.BindingAbi)&&bindingAbi==Abi||m.SourceEntry!="authoredMain"||m.BinaryEntry!="main")throw new RenderContractException("POST_PACKAGE_CONTRACT");
         foreach(string value in new[]{m.CompilerSha256,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256,m.CacheKey})if(value is null||value.Length!=64||value.Any(c=>c is not(>= '0' and <= '9') and not(>= 'a' and <= 'f')))throw new RenderContractException("POST_PACKAGE_HASH");
         byte[] ir=ReadOwned(Path.Combine(folder,"program.ir.json"),1024*1024),source=ReadOwned(Path.Combine(folder,"post.slang"),1024*1024),binary=ReadOwned(Path.Combine(folder,"post.comp.spv"),1024*1024),reflection=ReadOwned(Path.Combine(folder,"post.comp.spv.reflection.json"),1024*1024);
@@ -43,20 +44,21 @@ public sealed class PostShaderPackage
         bool color=m.BindingAbi!=Abi,storageCompute=ComputeShaderAuthoring.IsBindingAbi(m.BindingAbi);
         bool packedBuffers=ComputeShaderAuthoring.UsesPackedBuffers(m.BindingAbi);
         var program=ShaderProgram.ParseJson(System.Text.Encoding.UTF8.GetString(ir));var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
-        if(program.IrSha256!=m.IrSha256||!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi)throw new RenderContractException("POST_PACKAGE_SOURCE");
+        if(program.IrSha256!=m.IrSha256||!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi||m.ComputePairOutputs!=program.ComputePairOutputs)throw new RenderContractException("POST_PACKAGE_SOURCE");
         string savedSource=System.Text.Encoding.UTF8.GetString(source);
         string ExpectedSource(bool scalarBuffers)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers):PostShaderAuthoring.Wrap(program,generated);
         // Retain the exact previous scalar-buffer wrapper and the exact vector-buffer
         // wrapper. Validation must not depend on the Cook-only comparison environment.
         if(ExpectedSource(false)!=savedSource&&ExpectedSource(true)!=savedSource)throw new RenderContractException("POST_PACKAGE_SOURCE");
-        ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute);
+        ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null);
         var asset=SpirvAsset.Decode(binary,5,path);return new(path,m,asset,program,owned);
     }
     public static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static string ComputeKey(PostShaderManifest m)=>Hash(System.Text.Encoding.UTF8.GetBytes(string.Join('\n',new[]{m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerId,m.CompilerSha256,m.Target,m.Profile,m.BindingAbi,m.SourceEntry,m.BinaryEntry,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256})));
     private static byte[] Read(string path,int limit){var f=new FileInfo(path);if(!f.Exists||f.Length is <=0||f.Length>limit)throw new RenderContractException("POST_PACKAGE_SIZE");byte[] b=File.ReadAllBytes(path);if(b.Length==0||b.Length>limit)throw new RenderContractException("POST_PACKAGE_SIZE");return b;}
-    public static void ValidateReflection(string json,bool color=false,ShaderResourceBinding[]? resources=null,bool storageCompute=false)
+    public static void ValidateReflection(string json,bool color=false,ShaderResourceBinding[]? resources=null,bool storageCompute=false,bool pairedCompute=false)
     {
+        if(pairedCompute&&(!color||!storageCompute))throw new RenderContractException("POST_DESCRIPTOR");
         if(json.Length>1024*1024)throw new RenderContractException("POST_REFLECTION_SIZE");
         try
         {
@@ -64,14 +66,14 @@ public sealed class PostShaderPackage
             if(entries.GetArrayLength()!=1)throw new RenderContractException("POST_ENTRY");var entry=entries[0];
             if(entry.GetProperty("name").GetString()!="authoredMain"||entry.GetProperty("stage").GetString()!="compute"||!entry.GetProperty("threadGroupSize").EnumerateArray().Select(v=>v.GetInt32()).SequenceEqual(new[]{8,8,1}))throw new RenderContractException("POST_ENTRY");
             int resourceCount=resources?.Length??0;
-            bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int shadowExtra=resources?.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)==true?3:0;
-            var parameters=root.GetProperty("parameters");if(parameters.GetArrayLength()!=(color?6:3)+resourceCount+(motion?1:0)+shadowExtra)throw new RenderContractException("POST_DESCRIPTOR");
+            bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int shadowExtra=resources?.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)==true?3:0;bool cube=resources?.Any(r=>r.Kind=="textureCube")==true;
+            var parameters=root.GetProperty("parameters");if(parameters.GetArrayLength()!=(color?6:3)+resourceCount+(motion?1:0)+shadowExtra+(cube?1:0)||parameters.EnumerateArray().Select(p=>p.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count()!=parameters.GetArrayLength())throw new RenderContractException("POST_DESCRIPTOR");
             for(int i=0;i<resourceCount;i++)
             {
-                var p=motion||shadowExtra!=0?parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+i):parameters[5+i];var b=p.GetProperty("binding");var t=p.GetProperty("type");var r=resources![i];
-                if(!color||p.GetProperty("name").GetString()!="sampleResource"+i||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=5+i||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!=(r.Kind is "colorBuffer" or "storageBuffer"||RenderSurfaceSampling.IsBufferResource(r.Kind)?"structuredBuffer":"texture2D"))throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
+                var p=motion||shadowExtra!=0||cube?parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+i):parameters[5+i];var b=p.GetProperty("binding");var t=p.GetProperty("type");var r=resources![i];
+                if(!color||p.GetProperty("name").GetString()!="sampleResource"+i||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=5+i||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!=(r.Kind=="textureCube"?"textureCube":r.Kind is "colorBuffer" or "storageBuffer"||RenderSurfaceSampling.IsBufferResource(r.Kind)?"structuredBuffer":"texture2D"))throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
                 if(t.TryGetProperty("access",out var access)&&access.GetString()!="read")throw new RenderContractException("COLOR_SAMPLE_ACCESS");
-                if(r.Kind=="texture2D"||RenderSurfaceSampling.IsSurfaceResource(r.Kind)||(r.Kind is "colorBuffer" or "storageBuffer")&&t.GetProperty("resultType").GetProperty("kind").GetString()=="vector"){var v=t.GetProperty("resultType");if(v.GetProperty("kind").GetString()!="vector"||v.GetProperty("elementCount").GetInt32()!=4)throw new RenderContractException("COLOR_SAMPLE_TYPE");Scalar(v.GetProperty("elementType"),"float32");}
+                if(r.Kind is "texture2D" or "textureCube"||RenderSurfaceSampling.IsSurfaceResource(r.Kind)||(r.Kind is "colorBuffer" or "storageBuffer")&&t.GetProperty("resultType").GetProperty("kind").GetString()=="vector"){var v=t.GetProperty("resultType");if(v.GetProperty("kind").GetString()!="vector"||v.GetProperty("elementCount").GetInt32()!=4)throw new RenderContractException("COLOR_SAMPLE_TYPE");Scalar(v.GetProperty("elementType"),"float32");}
                 else Scalar(t.GetProperty("resultType"),r.Kind==RenderMotionSampling.Kind?"uint32":"float32");
                 var slots=t.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_SAMPLE_DESCRIPTOR");
             }
@@ -82,6 +84,11 @@ public sealed class PostShaderPackage
                 Scalar(type.GetProperty("resultType"),"float32");var slots=type.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("MOTION_TABLE_DESCRIPTOR");
             }
             for(int i=0;i<shadowExtra;i++){int slot=5+resourceCount+(motion?1:0)+i;var extra=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="sampleResource"+slot);var eb=extra.GetProperty("binding");var et=extra.GetProperty("type");if(eb.GetProperty("kind").GetString()!="descriptorTableSlot"||eb.GetProperty("index").GetInt32()!=slot||eb.TryGetProperty("space",out var es)&&es.GetInt32()!=0||et.GetProperty("kind").GetString()!="resource"||et.GetProperty("baseShape").GetString()!="texture2D")throw new RenderContractException("COLOR_SHADOW_DESCRIPTOR");Scalar(et.GetProperty("resultType"),"float32");var sizes=et.GetProperty("sizes");if(sizes.GetArrayLength()!=1||sizes[0].GetProperty("kind").GetString()!="descriptorTableSlot"||sizes[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("COLOR_SHADOW_DESCRIPTOR");}
+            if(cube)
+            {
+                var sampler=parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="_engineColorCubeSampler");var binding=sampler.GetProperty("binding");
+                if(!color||binding.GetProperty("kind").GetString()!="descriptorTableSlot"||binding.GetProperty("index").GetInt32()!=5+resourceCount+(motion?1:0)+shadowExtra||binding.TryGetProperty("space",out var space)&&space.GetInt32()!=0||sampler.GetProperty("type").GetProperty("kind").GetString()!="samplerState")throw new RenderContractException("COLOR_CUBE_SAMPLER_DESCRIPTOR");
+            }
             if(color)
             {
                 var p=parameters[0];var b=p.GetProperty("binding");var t=p.GetProperty("type");
@@ -91,14 +98,14 @@ public sealed class PostShaderPackage
             for(int i=0;i<(color?4:2);i++)
             {
                 var p=parameters[i+(color?1:0)];var b=p.GetProperty("binding");var t=p.GetProperty("type");
-                string name=i switch{0=>"inputValues",1=>"outputValues",2=>"uniformValues",_=>"auxValues"};
+                string name=i switch{0=>"inputValues",1=>"outputValues",2=>"uniformValues",_=>pairedCompute?"secondOutputValues":"auxValues"};
                 if(p.GetProperty("name").GetString()!=name||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=i+1||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!="structuredBuffer")throw new RenderContractException("POST_DESCRIPTOR");
-                Scalar(t.GetProperty("resultType"),i==1&&(resourceCount>0||storageCompute)?"uint32":"float32");
+                Scalar(t.GetProperty("resultType"),i==1&&(resourceCount>0||storageCompute)||pairedCompute&&i==3?"uint32":"float32");
                 string? access=t.TryGetProperty("access",out var a)?a.GetString():null;
-                if(i==1?access!="readWrite":access is not null and not "read")throw new RenderContractException("POST_ACCESS");
+                if(i==1||pairedCompute&&i==3?access!="readWrite":access is not null and not "read")throw new RenderContractException("POST_ACCESS");
                 var slots=t.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("POST_DESCRIPTOR");
             }
-            var push=shadowExtra==0?parameters[(color?5:2)+resourceCount+(motion?1:0)]:parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="p");if(push.GetProperty("name").GetString()!="p"||push.GetProperty("binding").GetProperty("kind").GetString()!="pushConstantBuffer"||push.GetProperty("binding").GetProperty("index").GetInt32()!=0||push.GetProperty("type").GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("POST_PUSH");
+            var push=shadowExtra==0&&!cube?parameters[(color?5:2)+resourceCount+(motion?1:0)]:parameters.EnumerateArray().Single(p=>p.GetProperty("name").GetString()=="p");if(push.GetProperty("name").GetString()!="p"||push.GetProperty("binding").GetProperty("kind").GetString()!="pushConstantBuffer"||push.GetProperty("binding").GetProperty("index").GetInt32()!=0||push.GetProperty("type").GetProperty("kind").GetString()!="constantBuffer")throw new RenderContractException("POST_PUSH");
             var structure=push.GetProperty("type").GetProperty("elementType");if(structure.GetProperty("kind").GetString()!="struct"||structure.GetProperty("sizes").EnumerateArray().Single(s=>s.GetProperty("kind").GetString()=="uniform").GetProperty("value").GetInt32()!=64)throw new RenderContractException("POST_PUSH");
             var fields=structure.GetProperty("fields");string[] names=["width","height","outWidth","outHeight","mode","uiCount","pad0","pad1","threshold","intensity","exposure","contrast","saturation","pad2","pad3","pad4"];
             if(fields.GetArrayLength()!=16)throw new RenderContractException("POST_PUSH");

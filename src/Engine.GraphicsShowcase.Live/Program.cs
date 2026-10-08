@@ -39,6 +39,11 @@ internal static class LiveShowcaseProgram
         if (File.Exists(output) || Directory.Exists(output)) return 2;
         Directory.CreateDirectory(output); Directory.CreateDirectory(Path.Combine(output, "consumer"));
         Process? child = null; Task<string>? childError = null; ForwardRenderer? active = null; RenderLiveCandidate? module = null;
+        var presentationState = new LivePresentationState(Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_PIPELINED_PRESENT") == "1");
+        report.PresentationSchedulingMode = presentationState.Pipelined ? "fifo-two-synchronous-gpu-draw" : "synchronous";
+        report.MaximumPendingFrames = presentationState.MaximumPendingFrames;
+        bool observeFrames = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_FRAME_TIMINGS") == "1";
+        bool legacySceneInput = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_LEGACY_SCENE_INPUT") == "1";
         var startup = Stopwatch.StartNew();
         try
         {
@@ -46,6 +51,7 @@ internal static class LiveShowcaseProgram
             report.SourcePaths = source.Files;
             string initialFingerprint = Fingerprint(source.Files);
             bool finiteReference = options.GetValueOrDefault("--finite-reference") == "true";
+            bool savePipeline = options.GetValueOrDefault("--save-pipeline") == "true";
             using var compiler = new RenderLiveCompiler(source.Files, source.Type);
             string? cache = options.GetValueOrDefault("--cook-cache") == "off" ? null
                 : options.GetValueOrDefault("--cook-cache", Path.Combine(root, ".cache/shader-authoring-v1"));
@@ -57,16 +63,26 @@ internal static class LiveShowcaseProgram
                 Path.Combine(shaders, "forward.frag.spv.reflection.json")) { MaterialPackage = material };
             var effects = new RenderPipelineShaderPaths(Path.Combine(shaders, "effects.comp.spv"));
             var settings = new RenderPipelineSettings(1920, 1080, 1920, 1080, true, .65f, .32f, .90f, 1.08f, 1.12f, true);
+            var saveSettings = settings;
+            if (options.TryGetValue("--save-size", out var saveSize))
+            {
+                var parts = saveSize.Split('x');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out int width) || !int.TryParse(parts[1], out int height))
+                    throw new ArgumentException("LIVE_SAVE_SIZE: supply an explicit owned extent such as 256x144.");
+                saveSettings = settings with { RenderWidth = width, RenderHeight = height, OutputWidth = width, OutputHeight = height };
+            }
             string? driverCache = options.GetValueOrDefault("--pipeline-cache") == "off" ? null
                 : options.GetValueOrDefault("--pipeline-cache", Path.Combine(root, ".cache/vulkan-pipeline-v1"));
             RenderDeviceCapabilities capabilities;
             using (var discovery = new ForwardRenderer(paths, new(16, 16, 16, 16), effects))
             { capabilities = discovery.Capabilities; discovery.Dispose(); report.DiscoveryTeardown = discovery.Resources(); }
-            var initial = Prepare(compiler, cooker, paths, settings, effects, capabilities, driverCache, 0, 1, output, finiteReference, out module, out active);
+            var initial = Prepare(compiler, cooker, paths, settings, effects, capabilities, driverCache, 0, 1, output, finiteReference, savePipeline, saveSettings, out module, out active);
             report.Reloads.Add(initial);
             if (initial.ContextToAudit is not null) retired.Add(initial.ContextToAudit);
             if (!initial.Applied || module is null || active is null) throw new InvalidOperationException(initial.Failure);
             report.Revision = 1;
+            report.GpuProfilingEnabled = active.IsGpuProfilingEnabled;
+            report.DeferredFrameSubmissionMode = active.DeferredFrameSubmissionMode;
             var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
             if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet") start.ArgumentList.Add(typeof(LiveShowcaseProgram).Assembly.Location);
@@ -78,46 +94,100 @@ internal static class LiveShowcaseProgram
             active.ConnectionImported(connection.Id);
             var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window;
             string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0;
-            var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; bool paused = false, requestedCapture = false; LiveReloadRecord? pendingPresent = null;
+            var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; LiveReloadRecord? pendingPresent = null;
+            ForwardCamera? previousCamera = null;
             float? fixedTime = options.TryGetValue("--fixed-time", out var time) ? float.Parse(time, System.Globalization.CultureInfo.InvariantCulture) : null;
+            float? animationStep = options.TryGetValue("--animation-step", out var step) ? float.Parse(step, System.Globalization.CultureInfo.InvariantCulture) : null;
+            if(animationStep is {} seconds&&(!float.IsFinite(seconds)||seconds<=0||seconds>.1f))throw new ArgumentOutOfRangeException("--animation-step");
+            report.AnimationStepSeconds=animationStep;
             int limit = options.TryGetValue("--frames", out var frames) ? int.Parse(frames, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            int captureEvery = options.TryGetValue("--capture-every", out var captureStep) ? int.Parse(captureStep, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            if (captureEvery is < 0 or > 4096) throw new ArgumentOutOfRangeException("--capture-every");
+            report.CaptureEveryFrames = captureEvery;
+            if (observeFrames) { report.FrameTimingFrequency = Stopwatch.Frequency; report.FrameTimings = new(Math.Clamp(limit > 0 ? limit : 4096, 1, 4096)); }
             report.Status = "running"; Save(output, report);
             for (long sequence = 1; ; sequence++)
             {
+                long loopStart = observeFrames ? Stopwatch.GetTimestamp() : 0;
                 if (File.Exists(Path.Combine(output, "close.request"))) break;
-                double now = clock.Elapsed.TotalSeconds; if (!paused) animation += (float)Math.Min(.1, now - last); last = now;
+                // At most one already-sent frame remains when applying controls from the oldest reply.
+                // GPU Draw itself remains on this owner and still returns only after its Fence succeeds.
+                if (presentationState.Pending.Count >= presentationState.MaximumPendingFrames)
+                    ProcessPendingPresentation(child, presentationState, report, startup, observeFrames);
+                if (presentationState.SaveRequested)
+                {
+                    DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+                    Save(output, report); presentationState.SaveRequested = false;
+                }
+                if (presentationState.CloseRequested) break;
+                double now = clock.Elapsed.TotalSeconds; if (!presentationState.Paused) animation += animationStep ?? (float)Math.Min(.1, now - last); last = now;
                 bool forced = TakeRequest(output, "reload.request");
                 if (clock.ElapsedMilliseconds >= nextPoll || forced)
                 {
                     nextPoll = clock.ElapsedMilliseconds + 100;
                     string current = Fingerprint(source.Files);
-                    if (observed != current) { observed = current; changedAt = clock.ElapsedMilliseconds; }
+                    if (observed != current)
+                    {
+                        DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+                        if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
+                        observed = current; changedAt = clock.ElapsedMilliseconds;
+                    }
                     if (forced || current != attempted && clock.ElapsedMilliseconds - changedAt >= 150)
                     {
+                        // No revision1 reply can survive the candidate/reconnect/owner swap below.
+                        DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+                        if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
+                        if (presentationState.CloseRequested) break;
                         attempted = current;
                         var result = Reload(compiler, cooker, paths, settings, effects, capabilities, driverCache, fixedTime ?? animation,
-                            report.Revision + 1, output, finiteReference, child, ref module, ref active, retired, report);
+                            report.Revision + 1, output, finiteReference, savePipeline, saveSettings, child, ref module, ref active, retired, report);
                         report.Reloads.Add(result); if (result.Applied) report.Revision++;
                         if (result.Applied) pendingPresent = result;
                         Save(output, report);
                         Console.Error.WriteLine($"[live] {(result.Applied ? "applied" : "retained")}: C# {result.CompileMilliseconds:F1} ms, total {result.TotalMilliseconds:F1} ms; {result.Failure}");
                     }
                 }
-                bool capture = sequence == 8 || requestedCapture || TakeRequest(output, "capture.request") || limit > 0 && sequence == limit;
-                var presentation = pendingPresent is null ? null : Stopwatch.StartNew();
-                var frame = active!.DrawSharedGpuFrame(module!.Instance.Frame(fixedTime ?? animation).ToForwardFrameInput(), sequence);
-                var mapped = active.LastReadbackObservation();
+                if (presentationState.CloseRequested) break;
+                bool capture = sequence == 8 || captureEvery > 0 && sequence % captureEvery == 0 || presentationState.RequestedCapture || TakeRequest(output, "capture.request") || limit > 0 && sequence == limit;
+                presentationState.RequestedCapture = false;
+                long firstNewPresentStart = pendingPresent is null ? 0 : Stopwatch.GetTimestamp();
+                var scene = module!.Instance.Frame(fixedTime ?? animation);
+                report.ParameterUpdates += ApplyParameters(module.Instance, active!, fixedTime ?? animation);
+                var camera = scene.Camera;
+                if(previousCamera is not null&&(previousCamera.ViewProjection!=camera.ViewProjection||previousCamera.Eye!=camera.Eye))report.CameraChangedFrames++;
+                previousCamera=camera;
+                if(sequence==1)report.InitialCameraPose=ObserveCamera(camera);
+                if(capture)report.LastCapturedCameraPose=ObserveCamera(camera);
+                long inputReady = observeFrames ? Stopwatch.GetTimestamp() : 0;
+                var owner = active!;
+                var frame = legacySceneInput
+                    ? owner.DrawSharedGpuFrame(scene.ToForwardFrameInput(), sequence)
+                    : owner.DrawSharedGpuFrame(scene, module.Instance.SceneId, sequence);
+                long drawComplete = observeFrames ? Stopwatch.GetTimestamp() : 0;
+                var mapped = owner.LastReadbackObservation();
                 if (mapped is null || mapped.HostMappedBytes != 0 || mapped.Copies.Length != 0) throw new InvalidOperationException("LIVE_NORMAL_READBACK");
-                Write(child, new("frame", Frame: frame, Capture: capture)); var presented = Read(child);
-                if (presented.Kind != "presented" || presented.Release is null) throw new IOException("LIVE_PRESENT");
-                active.AcknowledgeSharedGpuRelease(presented.Release); paused = presented.Paused; report.Frames = sequence;
-                requestedCapture = presented.Capture;
-                if (pendingPresent is not null) { pendingPresent.FirstNewPresentMilliseconds = pendingPresent.TotalMilliseconds + presentation!.Elapsed.TotalMilliseconds; pendingPresent = null; Save(output, report); }
-                report.Present = presented.Present; report.Window = ready.Window;
-                if (sequence == 1) report.FirstPresentMilliseconds = startup.Elapsed.TotalMilliseconds;
-                if (capture) { report.CapturePath = presented.CapturePath; report.CaptureRevision = report.Revision; Save(output, report); }
-                if (presented.Close || limit > 0 && sequence >= limit) break;
+                Write(child, new("frame", Frame: frame, Capture: capture));
+                long frameSent = observeFrames ? Stopwatch.GetTimestamp() : 0;
+                Task<LivePresentationReply>? replyRead = null;
+                if (presentationState.Pipelined)
+                    presentationState.LastReplyRead = replyRead = ReadPresentationAsync(child, presentationState.LastReplyRead);
+                presentationState.Pending.Enqueue(new(owner, frame, report.Revision, capture, loopStart, inputReady, drawComplete,
+                    frameSent, presentationState.Pending.Count + 1, pendingPresent, firstNewPresentStart, replyRead));
+                pendingPresent = null;
+                report.PeakPendingFrames = Math.Max(report.PeakPendingFrames, presentationState.Pending.Count);
+                if (!presentationState.Pipelined)
+                    ProcessPendingPresentation(child, presentationState, report, startup, observeFrames);
+                if (presentationState.SaveRequested)
+                {
+                    DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+                    Save(output, report); presentationState.SaveRequested = false;
+                }
+                if (presentationState.CloseRequested || limit > 0 && sequence >= limit) break;
             }
+            report.FinalHistoryGenerations = active!.InspectColorHistory().Select(h => h.Generation).ToArray();
+            report.FinalHistoryFrames = active.InspectColorHistory().Select(h => h.Frames).ToArray();
+            DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+            if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
             Write(child, new("close")); var closed = Read(child); if (closed.Kind != "closed") throw new IOException("LIVE_CLOSE");
             report.ConsumerTeardown = closed.Resources;
             if (!child.WaitForExit(10000) || child.ExitCode != 0) throw new IOException("LIVE_CONSUMER_EXIT");
@@ -126,20 +196,59 @@ internal static class LiveShowcaseProgram
         catch (Exception error) { report.Status = "failed"; report.Failure = error.ToString(); Console.Error.WriteLine(error); }
         finally
         {
+            bool consumerExitConfirmed = child is null;
             if (child is not null)
             {
-                try { if (!child.HasExited) { Write(child, new("close")); if (!child.WaitForExit(5000)) child.Kill(true); } }
-                catch (Exception error) { report.CleanupFailure = error.Message; }
-                if (childError is not null && child.HasExited) File.WriteAllText(Path.Combine(output, "consumer.stderr.log"), childError.GetAwaiter().GetResult());
+                try { DrainPendingPresentations(child, presentationState, report, startup, observeFrames); }
+                catch (Exception error) { report.CleanupFailure = "Pending drain: " + error.Message; }
+                try
+                {
+                    if (!child.HasExited)
+                    {
+                        Write(child, new("close"));
+                        if (!child.WaitForExit(5000)) { child.Kill(true); if (!child.WaitForExit(5000)) throw new IOException("LIVE_CONSUMER_KILL_TIMEOUT"); }
+                    }
+                }
+                catch (Exception error) { report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure, error.Message); }
+                // A broken close pipe must still terminate the consumer before releasing its
+                // producer images. This also ends any pending asynchronous protocol reader.
+                try
+                {
+                    if (!child.HasExited)
+                    {
+                        child.Kill(true);
+                        if (!child.WaitForExit(5000)) throw new IOException("LIVE_CONSUMER_KILL_TIMEOUT");
+                    }
+                }
+                catch (Exception error) { report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure, error.Message); }
+                try { consumerExitConfirmed = child.HasExited; }
+                catch (Exception error) { report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure, error.Message); }
+                if (childError is not null && consumerExitConfirmed) File.WriteAllText(Path.Combine(output, "consumer.stderr.log"), childError.GetAwaiter().GetResult());
                 child.Dispose();
+            }
+            report.ConsumerExitConfirmed = consumerExitConfirmed;
+            // An unconfirmed consumer may still use its imported images. Preserve the pending
+            // owners and report live resources instead of destroying them or claiming teardown.
+            if (!consumerExitConfirmed)
+            {
+                report.Status = "failed"; report.ProducerRecoverySkipped = active is not null || presentationState.Pending.Count > 0;
+                report.UnrecoveredProducerResources = active?.Resources();
+                report.UnrecoveredSharing = active?.SharedGpuProducerObservation();
+                string pending = string.Join(", ", presentationState.Pending.Select(p => $"{p.Frame.ConnectionId}/{p.Frame.Slot}/{p.Frame.Sequence}/revision{p.Revision}"));
+                report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure,
+                    $"LIVE_CONSUMER_EXIT_UNCONFIRMED: pid={report.ConsumerPid}; explicit GPU owner recovery skipped; pending={presentationState.Pending.Count} [{pending}]");
+            }
+            else
+            {
+                presentationState.Pending.Clear(); presentationState.LastReplyRead = null;
             }
             try
             {
-                if (active is not null) { active.Dispose(); report.ProducerTeardowns.Add(active.Resources()); report.SharingTeardowns.Add(active.SharedGpuProducerObservation()); }
+                if (consumerExitConfirmed && active is not null) { active.Dispose(); report.ProducerTeardowns.Add(active.Resources()); report.SharingTeardowns.Add(active.SharedGpuProducerObservation()); }
                 if (module is not null) { retired.Add(module.LoadContextWeakReference); module.Dispose(); module = null; }
                 report.RetiredContexts = retired.Count;
             }
-            catch (Exception error) { report.CleanupFailure = error.ToString(); }
+            catch (Exception error) { report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure, error.ToString()); }
             Save(output, report);
         }
         return report.Status == "closed" && report.CleanupFailure is null && report.LiveRetiredContexts == 0
@@ -149,7 +258,7 @@ internal static class LiveShowcaseProgram
 
     private static LiveReloadRecord Prepare(RenderLiveCompiler compiler, ShaderDevelopmentCooker cooker, ForwardShaderPaths paths,
         RenderPipelineSettings settings, RenderPipelineShaderPaths effects, RenderDeviceCapabilities capabilities, string? driverCache,
-        float elapsed, long revision, string output, bool finiteReference, out RenderLiveCandidate? candidate, out ForwardRenderer? renderer)
+        float elapsed, long revision, string output, bool finiteReference, bool savePipeline, RenderPipelineSettings saveSettings, out RenderLiveCandidate? candidate, out ForwardRenderer? renderer)
     {
         candidate = null; renderer = null; var total = Stopwatch.StartNew();
         var result = compiler.Compile(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("live-" + revision))));
@@ -178,6 +287,7 @@ internal static class LiveShowcaseProgram
             renderer = new(paths with { MaterialPrograms = build.MaterialPrograms }, settings, effects with { ColorPipeline = build.RequirePlan() },
                 gpuPresentation: true, pipelineCacheDirectory: driverCache);
             record.RendererMilliseconds = stage.Elapsed.TotalMilliseconds; stage.Restart();
+            ApplyParameters(candidate.Instance, renderer, elapsed);
             renderer.DrawComposition(scene, candidate.Instance.SceneId);
             RenderContractException? finiteFailure = null;
             try { renderer.ValidatePipelineFiniteOutputs(Path.Combine(Path.GetDirectoryName(effects.EffectsCompute)!, "finite-validation.comp.spv")); }
@@ -195,6 +305,19 @@ internal static class LiveShowcaseProgram
                 record.FiniteReferenceMatched = true;
             }
             if (finiteFailure is not null) throw finiteFailure;
+            record.PassIds = renderer.InspectColorPipeline().Select(p => p.Id).ToArray();
+            record.HistoryCount = renderer.InspectColorHistory().Length;
+            // Save declarations and current numeric values, never GPU cache pixels.
+            record.InitialHistoryGenerations = renderer.InspectColorHistory().Select(h => h.Generation).ToArray();
+            if (savePipeline)
+            {
+                var owned = DevelopmentPipelinePackage.Create(paths.MaterialPackage!, null, saveSettings,
+                    paths, effects.EffectsCompute, renderer.ExportColorPipeline(), build.MaterialPrograms);
+                string pipelinePath = Path.Combine(output, "pipeline-revision" + revision + ".dpv");
+                File.WriteAllBytes(pipelinePath, owned);
+                record.OwnedPipelinePath = pipelinePath; record.OwnedPipelineBytes = owned.Length;
+                record.OwnedRenderWidth = saveSettings.RenderWidth; record.OwnedRenderHeight = saveSettings.RenderHeight;
+            }
             record.Applied = true;
         }
         catch (Exception error)
@@ -214,11 +337,11 @@ internal static class LiveShowcaseProgram
     // Separate stack frame prevents retired ALC references from surviving in the animation loop.
     private static LiveReloadRecord Reload(RenderLiveCompiler compiler, ShaderDevelopmentCooker cooker, ForwardShaderPaths paths,
         RenderPipelineSettings settings, RenderPipelineShaderPaths effects, RenderDeviceCapabilities capabilities, string? driverCache,
-        float elapsed, long revision, string output, bool finiteReference, Process child, ref RenderLiveCandidate? module, ref ForwardRenderer? active,
+        float elapsed, long revision, string output, bool finiteReference, bool savePipeline, RenderPipelineSettings saveSettings, Process child, ref RenderLiveCandidate? module, ref ForwardRenderer? active,
         List<WeakReference> retired, LiveShowcaseReport report)
     {
         var clock = Stopwatch.StartNew();
-        var result = Prepare(compiler, cooker, paths, settings, effects, capabilities, driverCache, elapsed, revision, output, finiteReference, out var candidate, out var renderer);
+        var result = Prepare(compiler, cooker, paths, settings, effects, capabilities, driverCache, elapsed, revision, output, finiteReference, savePipeline, saveSettings, out var candidate, out var renderer);
         if (!result.Applied || candidate is null || renderer is null)
         { if (result.ContextToAudit is not null) retired.Add(result.ContextToAudit); return result; }
         try
@@ -267,6 +390,23 @@ internal static class LiveShowcaseProgram
     }
     private static bool TakeRequest(string output, string name)
     { string path = Path.Combine(output, name); if (!File.Exists(path)) return false; File.Delete(path); return true; }
+    private static LiveCameraPose ObserveCamera(ForwardCamera camera)
+    {
+        var m=camera.ViewProjection;
+        return new([camera.Eye.X,camera.Eye.Y,camera.Eye.Z],
+            [m.M11,m.M12,m.M13,m.M14,m.M21,m.M22,m.M23,m.M24,m.M31,m.M32,m.M33,m.M34,m.M41,m.M42,m.M43,m.M44],camera.Orthographic);
+    }
+    private static int ApplyParameters(IRenderLiveModule module, ForwardRenderer renderer, float elapsed)
+    {
+        if (module is not IRenderLiveParameters animated) return 0;
+        int count = 0;
+        foreach (var update in animated.Parameters(elapsed))
+        {
+            renderer.SetShaderParameters(update.PassId, update.Values);
+            count++;
+        }
+        return count;
+    }
     private static void CollectRetired(List<WeakReference> retired)
     { for (int i = 0; i < 3 && retired.Any(w => w.IsAlive); i++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); } }
     internal static void Write(Process child, ShowcaseMessage message)
@@ -278,6 +418,76 @@ internal static class LiveShowcaseProgram
             ?? throw new IOException("LIVE_PEER_MESSAGE");
         if (result.Kind == "failed") throw new IOException(result.Failure); return result;
     }
+    // Only protocol reading/parsing runs asynchronously. Each reader awaits its predecessor before
+    // touching StreamReader, and no worker calls a module, Renderer, release Ack or report mutation.
+    private static async Task<LivePresentationReply> ReadPresentationAsync(Process child, Task<LivePresentationReply>? previous)
+    {
+        if (previous is not null) { _ = await previous.ConfigureAwait(false); previous = null; }
+        string? line = await child.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+        var message = JsonSerializer.Deserialize(line ?? throw new IOException("LIVE_PEER_EOF"), ShowcaseJson.Default.ShowcaseMessage)
+            ?? throw new IOException("LIVE_PEER_MESSAGE");
+        if (message.Kind == "failed") throw new IOException(message.Failure);
+        return new(message, Stopwatch.GetTimestamp());
+    }
+    private static void ProcessPendingPresentation(Process child, LivePresentationState state, LiveShowcaseReport report,
+        Stopwatch startup, bool observeFrames)
+    {
+        if (state.Pending.Count == 0) return;
+        var pending = state.Pending.Peek();
+        var reply = pending.ReplyRead is { } task ? task.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult()
+            : new LivePresentationReply(Read(child), Stopwatch.GetTimestamp());
+        var presented = reply.Message;
+        if (presented.Kind != "presented" || presented.Release is not { } release
+            || release.ConnectionId != pending.Frame.ConnectionId || release.Sequence != pending.Frame.Sequence
+            || release.Slot != pending.Frame.Slot || release.ConsumerProcessId != child.Id)
+            throw new IOException("LIVE_PRESENT_EXACT_RELEASE");
+        // The queued owner, rather than a later active candidate, accepts this exact release.
+        pending.Owner.AcknowledgeSharedGpuRelease(release);
+        state.Pending.Dequeue(); if (state.Pending.Count == 0) state.LastReplyRead = null;
+        long acknowledgement = Stopwatch.GetTimestamp();
+        state.Paused = presented.Paused; state.RequestedCapture |= presented.Capture; state.CloseRequested |= presented.Close;
+        report.Frames = pending.Frame.Sequence; report.Present = presented.Present;
+        if (observeFrames && report.FrameTimings!.Count < 4096)
+            report.FrameTimings.Add(new(pending.Frame.Sequence, pending.LoopStartTicks, pending.InputReadyTicks,
+                pending.DrawCompleteTicks, acknowledgement, pending.Capture, pending.Revision) {
+                FrameSentTicks = pending.FrameSentTicks, PresentReplyReadCompleteTicks = reply.ReadCompleteTicks,
+                PendingFramesAtSend = pending.PendingFramesAtSend, ConnectionId = pending.Frame.ConnectionId
+            });
+        if (pending.FirstNewPresent is { } first)
+        {
+            // This observes host protocol receipt, not the consumer's unavailable generation time.
+            first.FirstNewPresentMilliseconds = first.TotalMilliseconds
+                + Stopwatch.GetElapsedTime(pending.FirstNewPresentStartTicks, reply.ReadCompleteTicks).TotalMilliseconds;
+            state.SaveRequested = true;
+        }
+        if (pending.Frame.Sequence == 1)
+            report.FirstPresentMilliseconds = startup.Elapsed.TotalMilliseconds - Stopwatch.GetElapsedTime(reply.ReadCompleteTicks).TotalMilliseconds;
+        if (pending.Capture)
+        {
+            report.CapturePath = presented.CapturePath; report.CaptureRevision = pending.Revision;
+            state.SaveRequested = true;
+        }
+    }
+    private static void DrainPendingPresentations(Process child, LivePresentationState state, LiveShowcaseReport report,
+        Stopwatch startup, bool observeFrames)
+    {
+        while (state.Pending.Count > 0) ProcessPendingPresentation(child, state, report, startup, observeFrames);
+        state.LastReplyRead = null;
+    }
+    private static string JoinCleanupFailure(string? previous, string current)
+        => previous is null ? current : previous + "\n" + current;
+    private sealed class LivePresentationState(bool pipelined)
+    {
+        internal bool Pipelined { get; } = pipelined;
+        internal int MaximumPendingFrames => Pipelined ? 2 : 1;
+        internal readonly Queue<LivePendingPresentation> Pending = new(2);
+        internal Task<LivePresentationReply>? LastReplyRead;
+        internal bool Paused, RequestedCapture, CloseRequested, SaveRequested;
+    }
+    private readonly record struct LivePresentationReply(ShowcaseMessage Message, long ReadCompleteTicks);
+    private readonly record struct LivePendingPresentation(ForwardRenderer Owner, SharedGpuFrame Frame, long Revision, bool Capture,
+        long LoopStartTicks, long InputReadyTicks, long DrawCompleteTicks, long FrameSentTicks, int PendingFramesAtSend,
+        LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks, Task<LivePresentationReply>? ReplyRead);
     private static void Save(string output, LiveShowcaseReport report)
     {
         string file = Path.Combine(output, "live.json"), pending = file + ".pending";
@@ -307,6 +517,13 @@ internal sealed class LiveReloadRecord
     public int CookCount { get; set; }
     public int CompilerStarts { get; set; }
     public int PersistentCacheHits { get; set; }
+    public string[] PassIds { get; set; } = [];
+    public int HistoryCount { get; set; }
+    public string? OwnedPipelinePath { get; set; }
+    public int OwnedPipelineBytes { get; set; }
+    public int OwnedRenderWidth { get; set; }
+    public int OwnedRenderHeight { get; set; }
+    public long[] InitialHistoryGenerations { get; set; } = [];
     public RenderLiveDiagnostic[] Diagnostics { get; set; } = [];
     public string? Failure { get; set; }
     public ForwardNativeResources? RejectedTeardown { get; set; }
@@ -321,6 +538,22 @@ internal sealed class LiveShowcaseReport
     public long Revision { get; set; }
     public long Frames { get; set; }
     public double FirstPresentMilliseconds { get; set; }
+    public string PresentationSchedulingMode { get; set; } = "synchronous";
+    public int MaximumPendingFrames { get; set; } = 1;
+    public int PeakPendingFrames { get; set; }
+    public bool GpuProfilingEnabled { get; set; }
+    public string DeferredFrameSubmissionMode { get; set; } = "unknown";
+    public long CameraChangedFrames { get; set; }
+    public long ParameterUpdates { get; set; }
+    public long[] FinalHistoryGenerations { get; set; } = [];
+    public long[] FinalHistoryFrames { get; set; } = [];
+    public float? AnimationStepSeconds { get; set; }
+    public int CaptureEveryFrames { get; set; }
+    public LiveCameraPose? InitialCameraPose { get; set; }
+    public LiveCameraPose? LastCapturedCameraPose { get; set; }
+    public string FrameTimingContract { get; set; } = "DrawCompleteTicks is the producer owner Fence completion. FrameSentTicks is host flush completion. PresentReplyReadCompleteTicks is host protocol read/parse completion; PresentAckTicks is owner processing after exact release Ack. Their difference includes host processing delay. Consumer reply generation and physical scanout timestamps are unavailable. FIFO replies retain their frame's connection/revision, and observations are bounded to 4096.";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? FrameTimingFrequency { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<LiveFrameTiming>? FrameTimings { get; set; }
     public ShowcaseWindowInfo? Window { get; set; }
     public SharedGpuPresentObservation? Present { get; set; }
     public string? CapturePath { get; set; }
@@ -331,10 +564,25 @@ internal sealed class LiveShowcaseReport
     public List<ForwardNativeResources> ProducerTeardowns { get; set; } = [];
     public List<SharedGpuProducerObservation> SharingTeardowns { get; set; } = [];
     public SharedGpuResources? ConsumerTeardown { get; set; }
+    public bool ConsumerExitConfirmed { get; set; }
+    public bool ProducerRecoverySkipped { get; set; }
+    public ForwardNativeResources? UnrecoveredProducerResources { get; set; }
+    public SharedGpuProducerObservation? UnrecoveredSharing { get; set; }
     public int RetiredContexts { get; set; }
     public int LiveRetiredContexts { get; set; }
     public string? Failure { get; set; }
     public string? CleanupFailure { get; set; }
+}
+// Opt-in bounded scalar observation. Both read completion and Ack processing are host timestamps,
+// not consumer reply generation or physical monitor scanout. No per-frame file writes/readback.
+internal sealed record LiveCameraPose(float[] Eye,float[] ViewProjection,bool Orthographic);
+internal readonly record struct LiveFrameTiming(long Sequence, long LoopStartTicks, long InputReadyTicks,
+    long DrawCompleteTicks, long PresentAckTicks, bool Capture, long Revision)
+{
+    public long FrameSentTicks { get; init; }
+    public long PresentReplyReadCompleteTicks { get; init; }
+    public int PendingFramesAtSend { get; init; }
+    public Guid ConnectionId { get; init; }
 }
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(LiveShowcaseReport))]

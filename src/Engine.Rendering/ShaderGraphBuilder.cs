@@ -56,6 +56,20 @@ public sealed partial class ShaderGraphBuilder
         => Resource(name, "colorBuffer", ShaderValueType.Float4, semantic);
     /// <summary>Float4 numerical data buffer with its own producer extent; sampling declares an explicit read.</summary>
     public ShaderSampled2D StorageBuffer(string name) => Resource(name, "storageBuffer", ShaderValueType.Float4, ShaderSemantic.None);
+    /// <summary>Read one raw base-level numerical texel. Coordinates are Float2/None integer texel indices;
+    /// finite nonnegative x/y strictly inside the resolved extent are required. No LOD, filter, addressing or interpolation is applied.
+    /// The storageBuffer must belong to this graph. Missing packed channels are zero and invalid runtime coordinates reject the GPU candidate.</summary>
+    public ShaderExpr<ShaderFloat4> LoadBufferTexel(ShaderSampled2D buffer, ShaderExpr<ShaderFloat2> texel,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(buffer);
+        if (binding.Kind != "storageBuffer" || binding.Type != ShaderValueType.Float4 || binding.Semantic != ShaderSemantic.None)
+            throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_RESOURCE", "LoadBufferTexel requires a same-owner numerical storageBuffer resource.", actual: binding.Kind);
+        var coordinate = Own(texel);
+        if (coordinate.Semantic != ShaderSemantic.None)
+            throw ShaderErrors.Fail("SHADER_BUFFER_TEXEL_COORDINATE", "Raw texel indices must be Float2 with semantic None.", coordinate);
+        return Append<ShaderFloat4>(ShaderOperation.SampleBufferTexel, ShaderSemantic.None, [coordinate.Id], [], binding.Name, Source(source, file, line));
+    }
     /// <summary>Scalar device-depth binding; normalized device depth is not linear view distance.</summary>
     public ShaderSampled2D Depth2D(string name) => Resource(name, "depth2D", ShaderValueType.Float, ShaderSemantic.None);
     /// <summary>Same-frame final unit World Normal. Background is zero; sample Depth at the same UV to establish validity.</summary>
@@ -211,6 +225,19 @@ public sealed partial class ShaderGraphBuilder
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs);
         ShaderValidation.Program(program);frozen=true;return program;
+    }
+
+    /// <summary>Build two named Float4/None outputs from one graph. Their declared order is retained in IR and bindings.</summary>
+    public ShaderProgram BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
+    {
+        Mutable(); Identifier(entry); Identifier(first.Name); Identifier(second.Name);
+        if (first.Name == second.Name) throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Compute output names must be distinct.");
+        if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
+        var outputs = new ShaderComputePairOutputs(new(first.Name, Own(first.Value).Id), new(second.Name, Own(second.Value).Id));
+        var program = new ShaderProgram(entry, outputs.First.NodeId, nodes.ToArray(),
+            functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), ShaderStage.Compute,
+            resources.Values.ToArray(), computePairOutputs: outputs);
+        ShaderValidation.Program(program); frozen = true; return program;
     }
 
     private ShaderNode Own<T>(ShaderExpr<T> value) where T : struct

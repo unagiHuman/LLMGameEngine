@@ -54,6 +54,9 @@ public sealed class RenderLight
         =>new(id,RenderLightType.Point,position,Vector3.Zero,linearColor,radiantIntensity,range,0,0,castShadow);
     public static RenderLight Spot(string id,Vector3 position,Vector3 emissionDirection,Vector3 linearColor,float radiantIntensity,float range,float innerRadians,float outerRadians,bool castShadow=false)
         =>new(id,RenderLightType.Spot,position,emissionDirection,linearColor,radiantIntensity,range,innerRadians,outerRadians,castShadow);
+    /// <summary>Change only the immutable intensity, preserving the exact ID, direction and shadow dependency.</summary>
+    public RenderLight WithIntensity(float intensity)
+        =>new(Id,Type,Position,Direction,LinearColor,intensity,Range,InnerRadians,OuterRadians,CastShadow,true);
     internal static RenderLight Restore(string id,RenderLightType type,Vector3 position,Vector3 direction,Vector3 linearColor,float intensity,
         float range,float innerRadians,float outerRadians,bool castShadow)
         =>new(id,type,position,direction,linearColor,intensity,range,innerRadians,outerRadians,castShadow,true);

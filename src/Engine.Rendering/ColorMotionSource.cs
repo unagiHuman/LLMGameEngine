@@ -2,6 +2,24 @@ namespace Engine.Rendering;
 
 public static partial class ColorShaderAuthoring
 {
+    private static string PreviousViewSource() => """
+    float4 _enginePreviousViewProject(float3 worldPosition)
+    {
+        if(!_engineSampleFinite(worldPosition)){_engineSampleInvalid=true;return float4(0);}
+        if(_engineMotionValues[35]==0)return float4(0);
+        float3 eye=float3(_engineMotionValues[32],_engineMotionValues[33],_engineMotionValues[34]);
+        float3 forward=float3(_engineMotionValues[36],_engineMotionValues[37],_engineMotionValues[38]);
+        float forwardDepth=dot(worldPosition-eye,forward);
+        float4 clip=_engineMotionTransform(float4(worldPosition,1),16);
+        if(!_engineSampleFinite(clip)||!_engineSampleFinite(forwardDepth)){_engineSampleInvalid=true;return float4(0);}
+        if(forwardDepth<0||clip.w<1e-8)return float4(0);
+        float3 ndc=clip.xyz/clip.w;
+        if(!_engineSampleFinite(ndc)){_engineSampleInvalid=true;return float4(0);}
+        float2 uv=ndc.xy*.5+.5;
+        if(any(uv<0)||any(uv>1)||ndc.z<0||ndc.z>=1)return float4(0);
+        return float4(uv,ndc.z,1);
+    }
+    """ + "\n";
     private static string MotionSource(int descriptor)=>"[[vk::binding("+descriptor+",0)]] StructuredBuffer<float> _engineMotionValues;\n"+"""
     float4 _engineMotionTransform(float4 value,uint start)
     {

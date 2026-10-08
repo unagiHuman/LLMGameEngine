@@ -14,7 +14,7 @@ internal sealed partial class DevelopmentClient
     internal long GpuMetadataBytes {get;private set;}
     internal int GpuReplies {get;private set;}
     internal bool GpuDisplay=>gpuDisplay;
-    internal async Task<DevGpuReply> GpuCommand(string action,int? ticks=null,DevGpuConnect? connect=null,string? token=null)
+    internal async Task<DevGpuReply> GpuCommand(string action,int? ticks=null,DevGpuConnect? connect=null,string? token=null,string? retiredConnection=null)
     {
         if(disconnected||child.HasExited)throw new GameException("DEV_CONSOLE_DISCONNECTED");
         if(Interlocked.CompareExchange(ref inFlight,1,0)!=0)throw new GameException("DEV_CONSOLE_BUSY");
@@ -22,8 +22,8 @@ internal sealed partial class DevelopmentClient
         try
         {
             var before=CurrentView;int next=checked(++sequence);
-            string? release=action is "gpuFrame" or "gpuAdvance" or "gpuDisconnect"?PendingGpuRelease:null;
-            var request=new DevRequest(1,next,RunId,Generation,action,TickCount:ticks,GpuConnect:connect,GpuToken:token,GpuReleaseJson:release);
+            string? release=action is "gpuFrame" or "gpuAdvance" or "gpuDisconnect" or "gpuReplacePrepare"?PendingGpuRelease:null;
+            var request=new DevRequest(1,next,RunId,Generation,action,TickCount:ticks,GpuConnect:connect,GpuToken:token,GpuReleaseJson:release,GpuRetiredConnectionId:retiredConnection);
             var bytes=requestWriter.StageJsonLine(request,DevelopmentJson.Default.DevRequest,65536,"DEV_GPU_REQUEST_BOUNDS");
             try{await child.StandardInput.BaseStream.WriteAsync(bytes);await child.StandardInput.BaseStream.FlushAsync();}
             finally{requestWriter.ReleaseStagedJson();}
@@ -37,7 +37,8 @@ internal sealed partial class DevelopmentClient
             {
                 DevelopmentServer.ValidateGpuFrame(frame,new(RunId,Generation,ProcessId,next,gpuSequence+1,buildHash,sourceHash),view);gpuSequence++;
             }
-            if(reply.ConnectionJson is not null){if(action!="gpuConnect"||reply.ConnectionJson.Length>8192)throw new GameException("DEV_GPU_CONNECTION_REPLY");gpuSequence=0;}
+            if(reply.ConnectionJson is not null){if(action is not("gpuConnect" or "gpuReplacePrepare")||reply.ConnectionJson.Length>8192)throw new GameException("DEV_GPU_CONNECTION_REPLY");if(action=="gpuConnect")gpuSequence=0;}
+            if(action=="gpuReplaceCommit"&&reply.Status=="ok")gpuSequence=0;
             gpuReceipts??=new(Path.Combine(output,"gpu-replies.ndjson"));gpuReceipts.Append(metadata);GpuMetadataBytes+=metadata.Length+1;GpuReplies++;
             if(reply.ReleaseConsumed&&release is null||reply.Status=="ok"&&release is not null&&!reply.ReleaseConsumed)throw new GameException("DEV_GPU_RELEASE_RECEIPT");
             if(reply.ReleaseConsumed)PendingGpuRelease=null;

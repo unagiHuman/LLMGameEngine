@@ -51,6 +51,16 @@ public static partial class MaterialShaderAuthoring
             declarations.Append($"float4 plane{a}:SV_Target{a};");
             body.Append($"o.plane{a}=float4(").Append(string.Join(',', attachments[a].Channels.Select(GBufferExpression))).AppendLine(");");
         }
+        var halfPlanes = Enumerable.Range(0, attachments.Length)
+            .Where(a => attachments[a].StorageFormat == RenderGBufferAttachmentFormat.Rgba16Float).ToArray();
+        if (halfPlanes.Length > 0)
+        {
+            // Check before the attachment conversion: a device may saturate an out-of-range
+            // finite float32 value to binary16 max instead of producing Inf. Neither is accepted.
+            body.Append("if(").Append(string.Join("||", halfPlanes.Select(a => $"any(abs(o.plane{a})>65504.0)"))).AppendLine("){");
+            for (int a = 0; a < attachments.Length; a++) body.AppendLine($"o.plane{a}=asfloat(uint4(0x7fc00000u));");
+            body.AppendLine("return o;}");
+        }
         declarations.Append($"uint objectId:SV_Target{layout.ObjectIdLocation};}};"); body.AppendLine("return o;\n}");
         source = source[..start] + body + source[end..];
         source = source.Replace(signature, "_engineGBufferOutput " + GBufferFragmentEntry + "(", StringComparison.Ordinal);
@@ -73,6 +83,8 @@ public static partial class MaterialShaderAuthoring
         RenderGBufferChannel.EmissionG => "_engineAuthoredSurface.emission.g",
         RenderGBufferChannel.EmissionB => "_engineAuthoredSurface.emission.b",
         RenderGBufferChannel.Coverage => "1.0",
+        RenderGBufferChannel.SurfaceUvX => "i.uv.x",
+        RenderGBufferChannel.SurfaceUvY => "i.uv.y",
         _ => throw new RenderContractException("GBUFFER_CHANNEL_TYPE")
     };
     /// <summary>Validates the existing descriptor ABI plus exact float4/uint MRT output locations for the new product.</summary>

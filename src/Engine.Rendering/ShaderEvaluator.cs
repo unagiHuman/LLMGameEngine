@@ -23,6 +23,7 @@ public static class ShaderEvaluator
     {
         ArgumentNullException.ThrowIfNull(program);
         if(program.SurfaceOutputs is not null)throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE","Use EvaluateSurface to inspect all declared surface fields.");
+        if(program.ComputePairOutputs is not null)throw ShaderErrors.Fail("SHADER_REFERENCE_COMPUTE_PAIR","A paired Compute program cannot be evaluated as one float4 output.");
         var values=EvaluateNodes(program,parameters,sampler,view,depthWidth,depthHeight);Vector4 output=values[program.OutputNodeId];
         if(!RenderMath.Finite(output))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","The output contains a nonfinite value.");return output;
     }
@@ -95,6 +96,7 @@ public static class ShaderEvaluator
             else result = node.Operation switch
             {
                 ShaderOperation.Constant => Constant(node),
+                ShaderOperation.SampleBufferTexel => throw ShaderErrors.Fail("SHADER_REFERENCE_BUFFER_TEXEL", "Raw buffer texel loads require GPU Capture or a dedicated raw-texel reference; a normalized sampler does not provide the resolved resource extent.", node),
                 ShaderOperation.Add => Zip(A(0), A(1), node.Type, (a, b) => a + b),
                 ShaderOperation.Subtract => Zip(A(0), A(1), node.Type, (a, b) => a - b),
                 ShaderOperation.Multiply => Zip(A(0), A(1), node.Type, (a, b) => a * b),
@@ -125,6 +127,7 @@ public static class ShaderEvaluator
                 ShaderOperation.Sample2D => Sample(),
                 ShaderOperation.Sample2DWhen => ConditionalSample(),
                 ShaderOperation.SampleSurfaceIdentity => throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE_IDENTITY", "Surface identity requires the actual integer ObjectId and same-frame Depth attachments; the generic floating-point sampler cannot provide this GPU context.", node),
+                _ when RenderPreviousViewShader.IsOperation(node.Operation)=>throw ShaderErrors.Fail("SHADER_REFERENCE_PREVIOUS_VIEW", "Previous View projection requires the previous completed camera context; the current View reference is insufficient.", node),
                 _ when RenderViewShader.IsOperation(node.Operation)=>ViewValue(),
                 _ => throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation has no CPU reference.", node)
             };
