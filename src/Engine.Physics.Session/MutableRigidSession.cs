@@ -8,6 +8,8 @@ public readonly record struct MutableRigidTopologyEvent(TriggerEvent Physics,
     EntityId EntityA, EcsEntityHandle HandleA, EntityId EntityB, EcsEntityHandle HandleB);
 public sealed record MutableRigidStepResult(DynamicsStepResult Dynamics, EcsStepResult Ecs,
     MutableRigidTopologyEvent[] TopologyEvents);
+public sealed record MutableRigidStepChangesResult(DynamicsStepResult Dynamics, EcsStepChangesResult Ecs,
+    MutableRigidTopologyEvent[] TopologyEvents);
 public readonly record struct MutableRigidBodyCreation(EcsEntityDefinition Entity, BodyTopologyAddition Addition);
 
 /// <summary>Owned general rigid physics and schema ECS, with atomic FIFO body lifetime changes.</summary>
@@ -231,8 +233,28 @@ public sealed partial class MutableRigidSession
         return StepCore(wrenches, impulses, systems, scheduler);
     }
 
+    /// <summary>Runs the same complete transaction and returns final Entity/component
+    /// differences, including queued topology and mirrored physics poses. Intermediate
+    /// structural trigger boundaries remain in TopologyEvents.</summary>
+    public MutableRigidStepChangesResult StepChanges(IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
+        => StepCore(wrenches, impulses, systems, null, captureFullResult: false,
+            (dynamics, ecs, _, events) => new MutableRigidStepChangesResult(dynamics, ecs.ChangesFromAccepted(_ecs), events));
+    public MutableRigidStepChangesResult StepChangesJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return StepCore(wrenches, impulses, systems, scheduler, captureFullResult: false,
+            (dynamics, ecs, _, events) => new MutableRigidStepChangesResult(dynamics, ecs.ChangesFromAccepted(_ecs), events));
+    }
+
     private MutableRigidStepResult StepCore(IEnumerable<BodyWrench>? wrenches,
         IEnumerable<BodyImpulse>? impulses, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler)
+        => StepCore(wrenches, impulses, systems, scheduler, captureFullResult: true,
+            (dynamics, _, result, events) => new MutableRigidStepResult(dynamics, result!, events));
+    private TResult StepCore<TResult>(IEnumerable<BodyWrench>? wrenches,
+        IEnumerable<BodyImpulse>? impulses, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler,
+        bool captureFullResult, Func<DynamicsStepResult, EcsWorld, EcsStepResult?, MutableRigidTopologyEvent[], TResult> captureResult)
     {
         Outside(); _busy = true;
         try
@@ -243,9 +265,11 @@ public sealed partial class MutableRigidSession
             ApplyPending(ecs, ref physics, structural, jointLifetimes, ref nextJointGeneration);
             var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
             var mirror = MirrorPoses(ecs, physics);
-            var result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
+            EcsStepResult? result = null;
+            if (captureFullResult) result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
+            else _ = ecs.StepWithoutResultCapture(systems, scheduler);
             Validate(ecs, physics, mirror); _ = ValidateSnapshotSizeCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
-            var accepted = new MutableRigidStepResult(dynamics, result, structural.ToArray());
+            var accepted = captureResult(dynamics, ecs, result, structural.ToArray());
             _ecs = ecs; _physics = physics; _pending = []; _jointLifetimes = jointLifetimes; _nextJointGeneration = nextJointGeneration; return accepted;
         }
         finally { _busy = false; }
@@ -385,7 +409,7 @@ public sealed partial class MutableRigidSession
         }
     }
     private static Dictionary<uint, (EntityId Id, EcsEntityHandle Handle)> BindingOwners(EcsWorld ecs)
-        => ecs.Query(EcsPhysicsSession.BindingComponentId).ToDictionary(e => ColliderId(e), e => (e.Id, e.Handle));
+        => ecs.AcceptedComponentsForOwner(EcsPhysicsSession.BindingComponentId).ToDictionary(e => ColliderId(e.Component), e => (e.EntityId, e.Handle));
     private static void MapEvents(TriggerEvent[] events, Dictionary<uint, (EntityId Id, EcsEntityHandle Handle)> old,
         Dictionary<uint, (EntityId Id, EcsEntityHandle Handle)> current, List<MutableRigidTopologyEvent> output)
     {
@@ -397,9 +421,10 @@ public sealed partial class MutableRigidSession
         }
     }
     private static PhysicsEntityBinding[] Bindings(EcsWorld ecs)
-        => ecs.Query(EcsPhysicsSession.BindingComponentId).Select(e => new PhysicsEntityBinding(e.Id, ColliderId(e))).ToArray();
+        => ecs.AcceptedComponentsForOwner(EcsPhysicsSession.BindingComponentId).Select(e => new PhysicsEntityBinding(e.EntityId, ColliderId(e.Component))).ToArray();
     private static uint ColliderId(EcsEntityState entity) => checked((uint)entity.Components
         .Single(c => c.ComponentId == EcsPhysicsSession.BindingComponentId).Get(EcsPhysicsSession.ColliderIdField).Raw);
+    private static uint ColliderId(EcsComponent component) => checked((uint)component.Get(EcsPhysicsSession.ColliderIdField).Raw);
     private static uint[] ColliderIds(RigidDynamicsWorld physics) => new PhysicsMirror(physics).ColliderIds;
 
     // Public physics arrays are defensive copies. Capture each once per mirror or
@@ -420,13 +445,16 @@ public sealed partial class MutableRigidSession
     private static PhysicsMirror MirrorPoses(EcsWorld ecs, RigidDynamicsWorld physics)
     {
         var mirror = new PhysicsMirror(physics); var updates = new List<EcsComponentUpdate>();
-        foreach (var binding in Bindings(ecs))
-            if (Pose(binding.ColliderId, mirror) is { } pose)
+        foreach (var binding in ecs.AcceptedComponentsForOwner(EcsPhysicsSession.BindingComponentId))
+        {
+            uint id = ColliderId(binding.Component);
+            if (TryGetPose(id, mirror, out _, out _, out _))
             {
-                if (!ecs.TryGetHandle(binding.EntityId, out var handle)) throw new EcsException("MUTABLE_BINDINGS");
-                updates.Add(new(handle, pose));
+                var actual = ecs.GetComponent(binding.EntityId, EcsPhysicsSession.PoseComponentId);
+                if (!PoseMatches(actual, id, mirror)) updates.Add(new(binding.Handle, Pose(id, mirror)!));
             }
-        ecs.SetComponents(updates); return mirror;
+        }
+        if (updates.Count != 0) ecs.SetComponents(updates); return mirror;
     }
     private static void Protect(ComponentId component)
     { if (component == EcsPhysicsSession.BindingComponentId || component == EcsPhysicsSession.PoseComponentId) throw new EcsException("MUTABLE_PROTECTED_COMPONENT"); }
@@ -456,9 +484,8 @@ public sealed partial class MutableRigidSession
         if (!ecs.Schemas.Any(s => EcsPhysicsSession.BindingSchema.Equals(s)) || !ecs.Schemas.Any(s => EcsPhysicsSession.PoseSchema.Equals(s))) throw new EcsException("MUTABLE_SCHEMA");
         foreach (var system in ecs.Systems)
         { foreach (var id in system.Writes) Protect(id); if (system.AllowsStructure) throw new EcsException("MUTABLE_SYSTEM_STRUCTURE"); }
-        var entities = ecs.Entities;
-        var bindings = entities.Where(e => e.Components.Any(c => c.ComponentId == EcsPhysicsSession.BindingComponentId))
-            .Select(e => new PhysicsEntityBinding(e.Id, ColliderId(e))).ToArray();
+        var entries = ecs.AcceptedComponentsForOwner(EcsPhysicsSession.BindingComponentId);
+        var bindings = entries.Select(e => new PhysicsEntityBinding(e.EntityId, ColliderId(e.Component))).ToArray();
         if (!bindings.Select(b => b.ColliderId).Order().SequenceEqual(mirror.ColliderIds)) throw new EcsException("MUTABLE_BINDINGS");
         if (_authoringTopology)
         {
@@ -466,14 +493,19 @@ public sealed partial class MutableRigidSession
         }
         else if (!_fixedBindings.Select(b => b.ColliderId).Order().SequenceEqual(mirror.FixedIds)
             || _fixedBindings.Any(b => !bindings.Contains(b))) throw new EcsException("MUTABLE_FIXED_BINDINGS");
-        var byEntity = bindings.ToDictionary(b => b.EntityId, b => b.ColliderId);
-        foreach (var e in entities)
+        var byEntity = entries.ToDictionary(e => e.EntityId, e => e.Component);
+        var poses = ecs.AcceptedComponentsForOwner(EcsPhysicsSession.PoseComponentId).ToDictionary(e => e.EntityId, e => e.Component);
+        // Preserve the old EntityId diagnostic order, including unbound poses,
+        // without allocating all entity snapshots or their gameplay components.
+        foreach (var entity in byEntity.Keys.Concat(poses.Keys).Distinct().Order())
         {
-            if (!byEntity.TryGetValue(e.Id, out uint id))
-            { if (e.Components.Any(c => c.ComponentId == EcsPhysicsSession.PoseComponentId)) throw new EcsException("MUTABLE_UNBOUND_POSE"); continue; }
-            if (!e.Components.Single(c => c.ComponentId == EcsPhysicsSession.BindingComponentId).Equals(Binding(id, mirror))) throw new EcsException("MUTABLE_BINDING");
-            var pose = Pose(id, mirror); var actual = e.Components.SingleOrDefault(c => c.ComponentId == EcsPhysicsSession.PoseComponentId);
-            if (pose is null ? actual is not null : actual is null || !actual.Equals(pose)) throw new EcsException("MUTABLE_POSE");
+            poses.TryGetValue(entity, out var actual);
+            if (!byEntity.TryGetValue(entity, out var binding))
+            { if (actual is not null) throw new EcsException("MUTABLE_UNBOUND_POSE"); continue; }
+            uint id = ColliderId(binding);
+            if (!BindingMatches(binding, id, mirror)) throw new EcsException("MUTABLE_BINDING");
+            bool expected = TryGetPose(id, mirror, out _, out _, out _);
+            if (!expected ? actual is not null : actual is null || !PoseMatches(actual, id, mirror)) throw new EcsException("MUTABLE_POSE");
         }
     }
     private static EcsEntityDefinition RootEntity(EntityId entity, string name, uint id, RigidDynamicsWorld physics, IEnumerable<EcsComponent> extra)
@@ -493,21 +525,45 @@ public sealed partial class MutableRigidSession
             [new(EcsPhysicsSession.ColliderIdField, EcsValue.FromInt64(id)), new(EcsPhysicsSession.ColliderKindField, EcsValue.FromInt64(kind)),
              new(EcsPhysicsSession.KinematicField, EcsValue.FromBoolean(hasBody && body.IsKinematic))]);
     }
+    private static bool BindingMatches(EcsComponent actual, uint id, PhysicsMirror mirror)
+    {
+        bool body = mirror.Bodies.TryGetValue(id, out var value); long kind = body ? 1 : mirror.Meshes.ContainsKey(id) ? 3 : 2;
+        return actual.Get(EcsPhysicsSession.ColliderIdField).Raw == id
+            && actual.Get(EcsPhysicsSession.ColliderKindField).Raw == kind
+            && actual.Get(EcsPhysicsSession.KinematicField).Raw == (body && value.IsKinematic ? 1 : 0);
+    }
     private static EcsComponent? Pose(uint id, RigidDynamicsWorld physics)
         => Pose(id, new PhysicsMirror(physics));
     private static EcsComponent? Pose(uint id, PhysicsMirror mirror)
     {
-        PhysicsVector3 position, velocity; PhysicsQuaternion orientation;
-        if (mirror.Bodies.TryGetValue(id, out var body)) { position = body.State.Position; velocity = body.State.Velocity; orientation = body.State.Orientation; }
-        else
-        {
-            if (!mirror.Meshes.TryGetValue(id, out var mesh)) return null;
-            position = mesh.Position; velocity = default; orientation = PhysicsQuaternion.Identity;
-        }
+        if (!TryGetPose(id, mirror, out var position, out var orientation, out var velocity)) return null;
         return new(EcsPhysicsSession.PoseComponentId,
             [new(EcsPhysicsSession.PositionXField, EcsValue.FromInt64(position.XRaw)), new(EcsPhysicsSession.PositionYField, EcsValue.FromInt64(position.YRaw)), new(EcsPhysicsSession.PositionZField, EcsValue.FromInt64(position.ZRaw)),
              new(EcsPhysicsSession.OrientationXField, EcsValue.FromInt64(orientation.XRaw)), new(EcsPhysicsSession.OrientationYField, EcsValue.FromInt64(orientation.YRaw)),
              new(EcsPhysicsSession.OrientationZField, EcsValue.FromInt64(orientation.ZRaw)), new(EcsPhysicsSession.OrientationWField, EcsValue.FromInt64(orientation.WRaw)),
              new(EcsPhysicsSession.VelocityXField, EcsValue.FromInt64(velocity.XRaw)), new(EcsPhysicsSession.VelocityYField, EcsValue.FromInt64(velocity.YRaw)), new(EcsPhysicsSession.VelocityZField, EcsValue.FromInt64(velocity.ZRaw))]);
+    }
+    private static bool TryGetPose(uint id, PhysicsMirror mirror, out PhysicsVector3 position,
+        out PhysicsQuaternion orientation, out PhysicsVector3 velocity)
+    {
+        if (mirror.Bodies.TryGetValue(id, out var body))
+        { position = body.State.Position; velocity = body.State.Velocity; orientation = body.State.Orientation; return true; }
+        position = default; velocity = default; orientation = PhysicsQuaternion.Identity;
+        if (!mirror.Meshes.TryGetValue(id, out var mesh)) return false;
+        position = mesh.Position; return true;
+    }
+    private static bool PoseMatches(EcsComponent actual, uint id, PhysicsMirror mirror)
+    {
+        if (!TryGetPose(id, mirror, out var position, out var orientation, out var velocity)) return false;
+        return actual.Get(EcsPhysicsSession.PositionXField).Raw == position.XRaw
+            && actual.Get(EcsPhysicsSession.PositionYField).Raw == position.YRaw
+            && actual.Get(EcsPhysicsSession.PositionZField).Raw == position.ZRaw
+            && actual.Get(EcsPhysicsSession.OrientationXField).Raw == orientation.XRaw
+            && actual.Get(EcsPhysicsSession.OrientationYField).Raw == orientation.YRaw
+            && actual.Get(EcsPhysicsSession.OrientationZField).Raw == orientation.ZRaw
+            && actual.Get(EcsPhysicsSession.OrientationWField).Raw == orientation.WRaw
+            && actual.Get(EcsPhysicsSession.VelocityXField).Raw == velocity.XRaw
+            && actual.Get(EcsPhysicsSession.VelocityYField).Raw == velocity.YRaw
+            && actual.Get(EcsPhysicsSession.VelocityZField).Raw == velocity.ZRaw;
     }
 }

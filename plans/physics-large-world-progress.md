@@ -6,7 +6,7 @@
 |---:|---|---|
 |0|Test256の基準観測・所有／保存境界の整理済み|大規模profileの最終byte予算は4のcodec実装時に実測照合|
 |1|batch受付、私有Fork、Pose一括同期、一般Mutableの遅延保存、限定Tick0生成を実装・短時間確認済み|進行中の一般生成／削除・混在FIFOのjournal集約|
-|2|次の実装対象|ECS component page、compact Step、Body page所有／dense adapter|
+|2|ECS component page、compact Step、Bodyの受理page／dense adapterを実装・短時間確認済み|Solver denseの全copy・全page比較・二重保持、allocator copyは残る|
 |3～7|未着手|空間検索→明示容量→Sleep／Island→密なSolver／CCD→制作接続|
 
 ## 初回の変更と証拠
@@ -45,6 +45,28 @@
 
 ## 次の順序と整理
 
-まずcomponentのpage所有と同値Pose書込の省略、完全Entity出力を必須にしない明示Stepを実装する。Body側は受理pageと既存dense Solverのadapterを分け、Fork独立性・dirty page・Job完了・Save順を維持する。その後、空間indexへ進む。進行中の一般構造journalはTrigger／warm／wakeの各境界を保持して拡張する。
+component page、同値Pose書込の省略、完全Entity出力を必須にしない明示Stepは次節の工程2まで実装した。次は空間indexへ進む。進行中の一般構造journalはTrigger／warm／wakeの各境界を保持して拡張する。
 
 原本は `artifacts/physics-large-world/stage1/` の小さいJSON6個、約253KB。GPU／Console／SDK／Native全suiteは今回実行していない。最小確認後にtask専用source mirror・Build・CLI cacheの757file・29,103,044bytesを削除した。共有工具・package cacheは維持し、結果とsource／product hashだけを残す。
+
+## 工程2: ページ所有と小さいStep
+
+基準は工程1コミット `7e09532`。[所有・差分の公開契約](../spec/physics-owned-pages-v1.md)。ECSのcomponentを32slot/pageとし、コピー元・先のfirst-write分離、同値Setの省略、既存全検査・保存順を維持した。MutableのBindings／Validateは全Entity生成をやめ、immutable componentとfull handleだけを取得する。Sleepの同値Poseは生成・書込を省く。新StepChanges／StepChangesJobsは旧完全Stepを維持したまま、生成／破棄／同寿命componentの最終差分を公開する。
+
+Physicsは32Body/pageの受理状態とdense read adapterを共有し、Joint／warm／Sleepの直接変更配列をcloneする。既存Solverへのdense全detach、accept時の全page照合、pageとdenseの二重保有は残る。ページ全体のraw値が同じならそのページと、全同値時のdense adapterを再利用する。active数だけに比例するSolverを実現したとはしない。
+
+旧／新最小buildは警告0・error0。同一診断sourceで旧36／新67focused確認。65slotの32境界、Fork両側の変更・同値共有・receipt／FIFO／RNG保持、worker1／2／4の依存wave・失敗drain、Bodyの局所page変更、advanced Jointの実warmを持つSave transportの親非破壊を確認した。ECS／Bodyとも1ページ変更・2ページ共有を実観測。compactは同UUID再作成の旧／新世代、net-zero変更、component削除、全文再構築、Sleep空差分、Session／Jobs4の完全保存・eventを確認した。
+
+工程1と同じ6fixture×6Tickの完全保存・event、Raw／Session・Jobs4・Tick3再開manifestも一致。性能は255 Bodyの完全Session Stepの3cellだけAB／BAで各product8sampleを追加し、旧13cellを再実行していない。compactの性能は測定していない。
+
+|255 Body・完全Session Step|平均ms 旧→新|coordinator MB/Tick 旧→新|
+|---|---:|---:|
+|疎Sphere|4.592→4.442|6.159→4.662|
+|Sleep Sphere|11.201→13.151|19.600→16.926|
+|独立Box床|80.902→80.027|36.585→34.959|
+
+Sleep時間は平均が悪化、最大は25.242→21.486ms。新側Tick4／6は15.816～21.486msでGen0を2回観測し、Tick3／5は6.157～7.085msだった。計測外の保存も後のGCへ影響し得るため、GCのみを原因と断定せず、時間改善・安定64Hzは未認証として残す。少ないsampleからp95／p99を算出しない。割当はworker・retained peakを含まない。
+
+結果・source／product hashは `artifacts/physics-large-world/stage2/`。次は同X疎配置でも全対を避ける空間検索、候補時filter、Trigger／Queryの順に進める。Cast／CCDの拒否・swept契約は旧経路を維持しながら個別に接続する。
+
+工程2の私有source／Build／CLI cacheは766file・29,600,547bytesを削除済み。小さい結果4JSONと共有工具を維持する。

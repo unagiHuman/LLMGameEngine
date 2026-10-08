@@ -16,7 +16,14 @@ public sealed partial class RigidDynamicsWorld
     public const string ShapeVelocityPhaseContractId = "physics-shape-private-iter12-final-omega16-substep-v2";
     public const int MaximumJoints = 64, MaximumCache = 8192, VelocityIterations = 12, PositionIterations = 16;
     private const long S = Fix64.Scale, HRaw = S / 256;
-    private ContactBody[] _bodies;
+    private FrozenBodyPages _bodyPages = FrozenBodyPages.Empty;
+    // Accepted pages and their dense read adapter are immutable. All solver
+    // writes target a detached dense candidate and reconcile only on acceptance.
+    private ContactBody[] _bodies
+    {
+        get => _bodyPages.Dense;
+        set => _bodyPages = FrozenBodyPages.Accept(value, _bodyPages);
+    }
     private readonly RigidPlane[] _planes;
     private readonly DynamicsSettings _settings;
     private readonly JointDefinition[] _joints;
@@ -147,7 +154,7 @@ public sealed partial class RigidDynamicsWorld
             if (k.BodyId <= previous) throw new RigidBodyException("DYNAMICS_INPUT_ID"); previous = k.BodyId; _ = DynamicIndex(k.BodyId);
             DynamicsMath.Bound(k.Impulse, 32 * S); DynamicsMath.Bound(k.WorldOffset, 16 * S);
         }
-        var candidate = (ContactBody[])_bodies.Clone(); var states = (JointState[])_jointStates.Clone(); var cache = (PersistentContact[])_cache.Clone();
+        var candidate = _bodyPages.DetachDense(); var states = (JointState[])_jointStates.Clone(); var cache = (PersistentContact[])_cache.Clone();
         PrepareKinematicStep(candidate);
         var activity=_sleepSettings is null?null:(BodySleepState[])_sleepStates.Clone();
         WakeComponents(candidate,activity,forces.Where(f=>f.Force!=default||f.Torque!=default).Select(f=>f.BodyId).Concat(kicks.Where(k=>k.Impulse!=default).Select(k=>k.BodyId)));

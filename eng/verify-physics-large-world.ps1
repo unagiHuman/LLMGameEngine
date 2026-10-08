@@ -4,6 +4,7 @@ param(
     [ValidateSet('BeforeBuild','CurrentBuild','Baseline','Compare')][string]$Action='Compare',
     [string]$BaselineCommit='2042da8',
     [string]$OutputDirectory='artifacts/physics-large-world/stage1',
+    [ValidateSet('mutable-scale','mutable-pages')][string]$DiagnosticMode='mutable-scale',
     [string]$RunName='final'
 )
 $ErrorActionPreference='Stop'
@@ -55,7 +56,7 @@ try {
         $hostDirectory=if($Action -eq 'Baseline'){$before}else{$after}
         $runOutput=[IO.Path]::GetFullPath((Join-Path $taskOutput $RunName))
         if(!$runOutput.StartsWith($taskOutput+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $runOutput)){throw 'Use new run inside task output'}
-        $arguments=@((Join-Path $hostDirectory 'Engine.Physics.CostProbe.dll'),'--mode','mutable-scale','--before',$before,'--output',$runOutput)
+        $arguments=@((Join-Path $hostDirectory 'Engine.Physics.CostProbe.dll'),'--mode',$DiagnosticMode,'--before',$before,'--output',$runOutput)
         if($Action -eq 'Compare'){$arguments+=@('--after',$after)}
         & $taskDotnet @arguments
         if($LASTEXITCODE -ne 0){throw 'Mutable scale diagnostic failed'}

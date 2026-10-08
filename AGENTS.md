@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程2の初回まで。[進捗](plans/physics-large-world-progress.md)／[page・変更分Step契約](spec/physics-owned-pages-v1.md)。ECS32slot COW、同値Pose省略、Body32受理page＋frozen Fork、新StepChanges／Jobsを追加。旧36／新67focused、worker1／2／4のECS wave／失敗保持、Body/ECSの1page変更・2page共有、完全保存・event・再開manifest一致。短窓255疎配置の割当6.159→4.662MB、Sleep19.600→16.926MBだがSleep平均時間11.201→13.151msは悪化して保持。dense全copy・page照合／二重保持・allocator copyは残り、安定64Hz／数千Bodyは未認証。次は空間index・候補filter・Trigger／Query。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画はユーザー依頼で順次実行中。[現在地・実測・残務](plans/physics-large-world-progress.md)／[batch・Pose・保存契約](spec/physics-mutable-batch-v1.md)。初回はTest256内の基準測定、一般Mutableの一括受付・私有Fork・Pose一括同期・正確な容量検査と遅延保存、限定Tick0生成を追加。旧／新完全Save・event・再開一致、旧25／新52focused確認。短窓255疎配置のSession平均50.944→5.378ms、Sleep50.610→10.662ms。255床Boxは81.952ms、64Boxの時間悪化、削除の逐次構造費用を保持し、数千Body／安定64Hzの完成としない。次はcomponent page・compact Step・Body所有、空間検索。以後の各段階は専用進捗へ記録する。
 
 2026-10-09の物理最新は[毎Tickの保存データ遅延生成](plans/physics-deferred-snapshots-progress.md)／[公開契約](spec/physics-deferred-snapshots-v1.md)。一般ECSと共有RagdollEcsSession Stepのbyte列・SHAだけをSave時へ移し、意味・正確な容量検査は候補公開前を維持。公開Save clone、Fork／失敗保持／外部Load・Restoreを維持し、未対応receiptは旧eager経路へ戻す。新126確認、未保存128Tickの逐次／4workerでevent256・最終pair2一致、毎Tick保存の逐次／2・4worker／再開448pair/event一致。短窓共有ECS4平均12.73→10.67ms・割当3.22→2.04MB/Tick。World4の時間悪化も保持し、一般高速化・長期安定64Hzの証明にしない。Game command末Save、Session明示編集、独立Bridge公開Stepはeagerを維持。私有cacheを整理し、小さい結果と受理原本を保持。GPU／Console／Native／SDK／全旧mode／長期運転は追加実行していない。以下は各工程時点の履歴。

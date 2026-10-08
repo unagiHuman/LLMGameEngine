@@ -89,6 +89,9 @@ public sealed partial class EcsWorld
         finally { _executing = false; }
     }
     private EcsStepResult StepGuarded(IEnumerable<EcsSystemInvocation>? invocations, bool ownsCandidate)
+        => StepGuarded(invocations, ownsCandidate, candidate => new EcsStepResult(candidate.Tick, CaptureEntities(candidate)));
+    private TResult StepGuarded<TResult>(IEnumerable<EcsSystemInvocation>? invocations, bool ownsCandidate,
+        Func<Storage, TResult> captureResult)
     {
         // Enumeration happens under the reentrancy guard, before the candidate runs.
         var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
@@ -107,7 +110,7 @@ public sealed partial class EcsWorld
         foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
         candidate.Pending.Clear(); candidate.Tick++;
         ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate);
-        var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
+        var result = captureResult(candidate);
         AcceptStorage(candidate, snapshotLength); return result;
     }
     private void Publish(Storage candidate) { ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate); AcceptStorage(candidate, snapshotLength); }
@@ -148,6 +151,7 @@ public sealed partial class EcsWorld
         ValidateHandle(storage, handle); ValidateComponent(component);
         bool present = storage.Components.TryGetValue(component.ComponentId, out var set) && set.ContainsKey(handle.Index);
         if (kind == EcsCommandKind.Add && present || kind == EcsCommandKind.Set && !present) throw new EcsException("ECS_COMPONENT_PRESENCE");
+        if (present && set![handle.Index].Equals(component)) return;
         SetValue(storage, handle.Index, component);
     }
     private void Remove(Storage storage, EcsEntityHandle handle, ComponentId componentId)
@@ -157,7 +161,7 @@ public sealed partial class EcsWorld
     }
     private static void SetValue(Storage storage, int index, EcsComponent component)
     {
-        if (!storage.Components.TryGetValue(component.ComponentId, out var set)) storage.Components.Add(component.ComponentId, set = []);
+        if (!storage.Components.TryGetValue(component.ComponentId, out var set)) storage.Components.Add(component.ComponentId, set = new());
         set[index] = component;
     }
     private static EcsEntityHandle Handle(Storage storage, EntityId id) => storage.ById.TryGetValue(id, out int index)
@@ -270,10 +274,10 @@ public sealed partial class EcsWorld
         internal Dictionary<int, Identity> Identities = [];
         internal Dictionary<EntityId, int> ById = [];
         internal SortedSet<int> Free = [];
-        internal Dictionary<ComponentId, Dictionary<int, EcsComponent>> Components = [];
+        internal Dictionary<ComponentId, EcsPagedComponentSet> Components = [];
         internal List<EcsCommand> Pending = [];
         internal Storage Copy() => new(Seed) { Tick = Tick, RngState = RngState, RngCursor = RngCursor, Generations = new(Generations),
-            Identities = new(Identities), ById = new(ById), Free = new(Free), Components = Components.ToDictionary(p => p.Key, p => new Dictionary<int, EcsComponent>(p.Value)), Pending = new(Pending) };
+            Identities = new(Identities), ById = new(ById), Free = new(Free), Components = Components.ToDictionary(p => p.Key, p => p.Value.Copy()), Pending = new(Pending) };
     }
 
     internal EcsComponent ContextGet(Storage storage, EntityId entity, ComponentId component) => GetComponent(storage, Handle(storage, entity).Index, component);

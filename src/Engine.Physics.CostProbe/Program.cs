@@ -30,7 +30,7 @@ internal static class Program
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 >= args.Length || !options.TryAdd(args[i], args[i + 1])) throw new ArgumentException("Use complete unique options.");
-            if (options.GetValueOrDefault("--mode") == "mutable-scale")
+            if (options.GetValueOrDefault("--mode") is "mutable-scale" or "mutable-pages")
             {
                 foreach (var key in new[] { "--before", "--output" })
                     if (!options.TryGetValue(key, out var path) || !Path.IsPathFullyQualified(path))
@@ -38,7 +38,9 @@ internal static class Program
                 string afterPath = options.GetValueOrDefault("--after", "");
                 if (afterPath.Length != 0 && !Path.IsPathFullyQualified(afterPath))
                     throw new ArgumentException("Use an absolute --after");
-                return MutableScaleRunner.Run(options["--before"], afterPath, options["--output"]);
+                return options["--mode"] == "mutable-pages"
+                    ? MutableScaleRunner.RunPages(options["--before"], afterPath, options["--output"])
+                    : MutableScaleRunner.Run(options["--before"], afterPath, options["--output"]);
             }
             foreach (var key in new[] { "--before", "--after", "--checkpoint", "--reference", "--output" })
                 if (!options.TryGetValue(key, out var path) || !Path.IsPathFullyQualified(path)) throw new ArgumentException("Use an absolute " + key);
