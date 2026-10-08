@@ -88,6 +88,9 @@ internal sealed partial class DevelopmentClient : IDisposable
         DevMethodCandidate? method = null, DevAssetCandidate? asset = null, int? ticks = null, string? token = null)
     {
         if (disconnected || child.HasExited) throw new GameException("DEV_CONSOLE_DISCONNECTED");
+        if(PendingGpuFrames!=0)throw new GameException("DEV_GPU_PENDING_DRAIN_REQUIRED");
+        if(AsyncGpuFrames)await FlushGpuReleases();
+        if(OutstandingGpuFrames!=0)throw new GameException("DEV_GPU_PENDING_DRAIN_REQUIRED");
         if (Interlocked.CompareExchange(ref inFlight, 1, 0) != 0) throw new GameException("DEV_CONSOLE_BUSY");
         try
         {
@@ -143,11 +146,11 @@ internal sealed partial class DevelopmentClient : IDisposable
             "reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json",reply.Status,before,reply.StateSha256));
         File.WriteAllText(Path.Combine(output,"exchanges.json"),JsonSerializer.Serialize(Exchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentExchangeArray)+"\n",DevelopmentFormat.Utf8);
         if(GpuReply is{} gpu&&action=="snapshot"&&reply.Status=="ok"&&ViewOf(reply)!=gpu.View)throw new GameException("DEV_GPU_CHECKPOINT_STATE");
-        Accepted=reply;GpuReply=null;gpuReceipts?.Flush();previewStore.Clear();FlushPreviewExchanges();return reply;
+        Accepted=reply;GpuReply=null;scheduledGpuView=null;gpuReceipts?.Flush();previewStore.Clear();FlushPreviewExchanges();return reply;
     }
     internal async Task AdvancePlayback(int ticks)
     {
-        if(gpuDisplay){await GpuCommand("gpuAdvance",ticks);return;}
+        if(gpuDisplay){if(AsyncGpuFrames){await SubmitGpuFrame(ticks);await CompleteGpuFrame(true);}else await GpuCommand("gpuAdvance",ticks);return;}
         if(Accepted.Capabilities.LightweightPreview!=true)
         {var full=await Request("advance",ticks:ticks);if(full.Status!="ok")throw new GameException(full.Code??"DEV_ADVANCE_FAILED");return;}
         if(disconnected||child.HasExited)throw new GameException("DEV_CONSOLE_DISCONNECTED");

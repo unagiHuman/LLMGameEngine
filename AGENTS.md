@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-08、`codex/render-thread` でHistory／Motion／generated Geometry guard／Retained Computeの共通GPU容量2と、Consoleの有界非同期受付・完了を追加した。[進捗・原本・性能・残務](plans/render-temporal-inflight-progress.md) / [公開契約](spec/render-thread-v1.md)。scheduledとcompletedを分離し、Frame別Descriptor／guard receipt、packet所有Time更新、最大2件の未解放枠を維持する。Windows CoreCLRの最終4製品Buildは警告0／error0・同一Backend。新API5、海最終16Frame比較46、guard22、実Console78確認passed。海の4 History／Motion・Camera移動でGPU1／2のconsumer画像が一致し、実native peak2、通常画像転送0、正常回収を確認。Consoleは2 Present contextでReload／2 cold Restart／実Complete中Closeとexact Releaseを確認した。Submit後guard失敗は最後のcompleted情報を保持してownerを終端化し、未出版共有slotは私有producer process終了まで資源保持と報告する。故障ownerのGPU pixel復元・通常回収とは区別する。同製品の短期48Frame比較は通常host throughput50.625→77.349FPS、reply p95 18.041msで長期安定60未認証。一般Forward／query ProfileのGPU2、Job SystemのCPU Jobs、SDK全export／NativeAOT／他Target、任意consumer異常終了回収とmain再mergeは後続。海の品質ロードマップは維持し、下記の旧「次」と制限は各時点の履歴として読む。
+
 2026-10-08の追加工程では、`codex/render-thread` にConsoleの専用GPU ownerと、限定したstateless fused Deferred／Postのnative GPU容量2を実装した。[進捗・原本・範囲・次](plans/render-thread-inflight-progress.md) / [公開C#・所有と完了契約](spec/render-thread-v1.md)。Windows CoreCLRの最終Live／Probe／Sample／Consoleは警告0／error0。CPU24／代表3mode親47、Temporal拒否6、実Console50確認passed。Consoleは4 Historyの水面で実1920×1080共有Present、通常画像転送0、失敗Asset旧版保持、staged Reload／owner移動、2 cold Restartの完全State／画像一致、全3Runner終了0とGPU／consumer／export／NT回収を確認した。Restart時の旧Runner終了がconsumerのReleaseに先行する問題を修正し、失敗原本を保持する。Live GPU2はFrame別Command／Fence／upload、2 native Submitの先行、出力一致・正常回収を確認。History／Motion／generated Geometry guard／retained cache／query ProfileをGPU2へ暗黙移行せず具体的に拒否する。ConsoleのIPCは現在も直列・GPU容量1で、入力待ち解消／海の複数GPU Frame／長期60FPSを完成済みとしない。次はscheduled／completedのHistory・Motion・guard／cache契約→海のGPU2→Consoleの有界非同期IPC、統合可能になったJob SystemのCPU Jobs。mainへの再merge、SDK全export／NativeAOT／他Target、consumer異常終了回収は後続。下記の初回と過去の「次」は各時点の履歴として読む。
 
 2026-10-08、描画10.59と参照品質計画をmain `095e02a` へ統合・push後、独立checkout `artifacts/worktrees/render-thread/` の `codex/render-thread` で専用レンダースレッドの初回範囲を実装した。[進捗・原本・性能・次](plans/render-thread-progress.md) / [公開C#・GPU所有・packet・FIFO・完了契約](spec/render-thread-v1.md)。既定／LiveのFrame2、制御32＋Close別枠、immutable入力、非同期exact Release、Reload／ALC前drainを接続した。Windows CoreCLRの最終2Buildは警告0／error0、CPU23／GPU親30／私有Reload5確認passed。同Source各96frameの1080p producer／1440×810縮小共有Present・画像一致・通常画像転送0・正常回収を確認。短期host返信throughput62.327→70.229FPS、CPU入力完成の前GPU Fenceとの重なり79／79だがreply p95 22.156msで安定60未達。Liveは `ENGINE_SHOWCASE_RENDER_THREAD=1` のopt-inで、ownerの既存Fence待ちは維持する。次はConsole接続→Frame別GPU所有→既存Job System統合後のCPU Jobs、consumer異常終了回収。統合CPU92をthread認証へ合算しない。元checkoutのLearningWalkと別チャットの海Q0／Q1を変更せず、以下の過去の「次」は履歴として読む。
@@ -31,6 +33,8 @@ Unityのプロフェッショナル
 レベルデザイン、UIデザイン、プログラミングの領域に精通している。
 
 ## 計画書の参照
+
+- History／MotionのGPU2とConsole非同期（2026-10-08、Windows CoreCLR代表確認済み）: [結果・失敗原本・性能と次](plans/render-temporal-inflight-progress.md) / [公開契約](spec/render-thread-v1.md)
 
 - Console接続・Frame別GPU所有（2026-10-08、Windows CoreCLR代表確認済み）: [進捗・原本・未対応・次](plans/render-thread-inflight-progress.md) / [公開契約](spec/render-thread-v1.md)
 

@@ -87,6 +87,8 @@ internal sealed class LiveRenderOwner : IDisposable
         => threaded is null ? inline!.Resources() : threaded.ResourcesAsync().GetAwaiter().GetResult();
     internal RenderGpuInFlightObservation? InspectGpuInFlight()
         => threaded?.InspectGpuInFlightAsync().GetAwaiter().GetResult();
+    internal RenderGpuTemporalObservation? InspectGpuTemporal()
+        => threaded?.InspectGpuTemporalAsync().GetAwaiter().GetResult();
     internal SharedGpuProducerObservation SharedGpuProducerObservation()
         => threaded is null ? inline!.SharedGpuProducerObservation() : threaded.SharedGpuProducerObservationAsync().GetAwaiter().GetResult();
     internal void Dispose(bool consumerRetired)

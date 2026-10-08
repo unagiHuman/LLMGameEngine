@@ -14,6 +14,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
         internal NativeBuffer? Upload;
+        internal DescriptorPool EffectPool;
+        internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
+        internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
         internal readonly List<(NativeBuffer Target, ulong Offset, byte[] Bytes)> Writes = [];
         internal TaskCompletionSource<RenderFrameCompletion>? Completion;
         internal SharedGpuPublication Publication;
@@ -25,6 +28,8 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<GpuFrameSlot> _gpuFrames = [];
     private readonly Queue<GpuFrameSlot> _pendingGpuFrames = new(2);
     private GpuFrameSlot? _recordingGpuFrame;
+    private CommandBuffer _baseCommandForFrames;
+    private Fence _baseFenceForFrames;
     private int _gpuFramesPeak, _gpuFramesBeforeFirstCompletion;
     private long _gpuFramesSubmitted, _gpuFramesCompleted, _gpuFrameUploadBytes, _gpuFrameWaits;
     internal bool HasPendingGpuFrames => _pendingGpuFrames.Count != 0;
@@ -33,11 +38,9 @@ public sealed unsafe partial class ForwardRenderer
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
         if (!_gpuPresentation || !FusedDeferredFrame) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
-        if (_colorHistories.Count != 0 || _usesMotion) throw new RenderContractException("GPU_FRAMES_TEMPORAL_UNSUPPORTED");
-        if (HasGeneratedGeometry) throw new RenderContractException("GPU_FRAMES_GEOMETRY_GUARD_UNSUPPORTED");
-        if (_computeReuse.Count != 0) throw new RenderContractException("GPU_FRAMES_RETAINED_CACHE_UNSUPPORTED");
         if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
         if (_legacySharedCopy || _legacyCpuPreparation) throw new RenderContractException("GPU_FRAMES_LEGACY_UNSUPPORTED");
+        _baseCommandForFrames=_command;_baseFenceForFrames=_fence;
         for (int i = 0; i < capacity; i++)
         {
             var slot = new GpuFrameSlot(); _gpuFrames.Add(slot);
@@ -49,6 +52,25 @@ public sealed unsafe partial class ForwardRenderer
             Check(_vk.AllocateCommandBuffers(_device, in allocate, out slot.Command), "FrameCommand");
             var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
             Check(_vk.CreateFence(_device, in fence, null, out slot.Fence), "FrameFence"); Created();
+            CreateGpuFrameDescriptors(slot);
+            foreach(var stream in _geometryStreams.Values)slot.GeometryReceipts.Add(stream.Input.MeshId,Buffer(16,BufferUsageFlags.TransferDstBit));
+        }
+    }
+    private void CreateGpuFrameDescriptors(GpuFrameSlot slot)
+    {
+        uint sampled=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0));
+        uint storage=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
+        uint samplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,(uint)_effectSteps.Count+sampled);
+        sizes[1]=new(DescriptorType.StorageBuffer,(uint)_effectSteps.Count*4+storage);if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);
+        var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=samplers>0?3u:2u,PPoolSizes=sizes};
+        Check(_vk.CreateDescriptorPool(_device,in pool,null,out slot.EffectPool),"CreateFrameEffectPool");Created();
+        foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9)))
+        {
+            var layout=_colorDescriptorLayouts.GetValueOrDefault(step.Id,_effectDescriptorLayout);
+            var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=slot.EffectPool,DescriptorSetCount=1,PSetLayouts=&layout};
+            Check(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateFrameEffectSet");Created();slot.EffectSets.Add(step.Id,set);
+            WriteEffectDescriptors(step,set);
         }
     }
     internal RenderGpuInFlightObservation InspectGpuInFlight()
@@ -61,12 +83,12 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateCompositionFrame(_pipelinePaths!.ColorPipeline!, packet.Scene, packet.SceneId);
         var prepared = packet.Scene.CopyForRendering();
-        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, id, enqueued, prepared);
+        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, [], id, enqueued, prepared);
     }
     internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderForwardFramePacket packet, long id, long enqueued)
-        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], id, enqueued, null);
+        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], packet.OwnedUniformUpdates, id, enqueued, null);
     private Task<RenderFrameCompletion> SubmitGpuFrame(ForwardFrameInput input, long sequence,
-        IReadOnlyList<RenderShaderParameterUpdate> parameters, long id, long enqueued, RenderSceneFrame.RenderInput? prepared)
+        IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued, RenderSceneFrame.RenderInput? prepared)
     {
         Own();
         // A caller may configure three CPU admission slots with two native slots.
@@ -79,12 +101,13 @@ public sealed unsafe partial class ForwardRenderer
         var command = _command; var fence = _fence;
         slot.Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
-        slot.Parameters = parameters.Count; slot.Submitted = false; slot.Writes.Clear(); slot.Finish = null;
+        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Writes.Clear(); slot.Finish = null;
         _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;
         try
         {
             slot.Publication = ReserveSharedGpuPublication(sequence);
             foreach (var update in parameters) SetShaderParameters(update.PassId, update.Values);
+            foreach (var update in uniforms) SetColorUniforms(update.PassId,update.Values);
             // Parameter operations are individually accepted, not an all-pass transaction.
             // Resend accepted values so a previous unsubmitted recording cannot leave
             // CPU inspection ahead of the native buffer contents.
@@ -195,6 +218,7 @@ public sealed unsafe partial class ForwardRenderer
         var completed = new RenderFrameCompletion(slot.RendererId, slot.Publication.Frame,
             _lastReadbackObservation, slot.Enqueued, slot.Started, Stopwatch.GetTimestamp(), slot.Parameters);
         _pendingGpuFrames.Dequeue(); _gpuFramesCompleted++;
+        completed=completed with{Temporal=CaptureGpuTemporalState()};
         var ticket = slot.Completion!; slot.Completion = null; ticket.TrySetResult(completed);
     }
     private void FailGpuFrameTickets(Exception error)
@@ -207,6 +231,7 @@ public sealed unsafe partial class ForwardRenderer
         FailGpuFrameTickets(new RenderContractException("GPU_FRAMES_CLOSED"));
         foreach (var slot in _gpuFrames)
         {
+            if(slot.EffectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,slot.EffectPool,null);Destroyed();foreach(var set in slot.EffectSets.Values)if(set.Handle!=0)Destroyed();}
             if (slot.Fence.Handle != 0) { _vk.DestroyFence(_device, slot.Fence, null); Destroyed(); }
             if (slot.Pool.Handle != 0) { _vk.DestroyCommandPool(_device, slot.Pool, null); Destroyed(); }
         }

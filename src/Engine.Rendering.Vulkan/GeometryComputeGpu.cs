@@ -165,7 +165,12 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.CmdDispatch(_command,(p.Count+63)/64,1,1);return true;
             }
             if(passId==GeometryCopyPass(s.Index))
-            {var copy=new BufferCopy(0,0,16);_vk.CmdCopyBuffer(_command,s.Flag.Handle,s.Readback.Handle,1,in copy);return true;}
+            {
+                var target=_recordingGpuFrame?.GeometryReceipts.GetValueOrDefault(s.Input.MeshId)??s.Readback;
+                var copy=new BufferCopy(0,0,16);_vk.CmdCopyBuffer(_command,s.Flag.Handle,target.Handle,1,in copy);
+                if(_recordingGpuFrame is not null)FiniteValidationBarrier(target,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,AccessFlags.TransferWriteBit,AccessFlags.HostReadBit);
+                return true;
+            }
             if(passId==GeometryHostPass(s.Index))return true;
         }
         return false;
@@ -179,12 +184,13 @@ public sealed unsafe partial class ForwardRenderer
             ApplyPipelineBarrier(barrier,_shadows[128]);
         }
     }
-    private void ValidateGeometryResult()
+    private void ValidateGeometryResult(GpuFrameSlot? frame=null)
     {
         if(_geometryStreams.Count==0)return;
         foreach(var s in _geometryStreams.Values)
         {
-            void* pointer=null;Check(_vk.MapMemory(_device,s.Readback.Memory,0,16,0,ref pointer),"MapGeometryValidation");_geometryValidationMappedBytes+=16;
+            var readback=frame?.GeometryReceipts.GetValueOrDefault(s.Input.MeshId)??s.Readback;
+            void* pointer=null;Check(_vk.MapMemory(_device,readback.Memory,0,16,0,ref pointer),"MapGeometryValidation");_geometryValidationMappedBytes+=16;
             try
             {
                 uint* flag=(uint*)pointer;
@@ -192,7 +198,7 @@ public sealed unsafe partial class ForwardRenderer
                     ||flag[0]!=0&&(flag[1]!=(uint)s.Index||flag[2]>=s.Safe.Bytes/32))throw new RenderContractException("RENDER_GEOMETRY_VALIDATION_RESULT");
                 if(flag[0]!=0)throw new RenderContractException("RENDER_GEOMETRY_GPU_INVALID: mesh="+s.Input.MeshId+" vertex="+flag[2]);
             }
-            finally{_vk.UnmapMemory(_device,s.Readback.Memory);}
+            finally{_vk.UnmapMemory(_device,readback.Memory);}
         }
         _geometryValidationFrames++;
     }

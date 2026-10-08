@@ -9,7 +9,9 @@ param(
     [Parameter(Mandatory)][string]$InputFile,
     [Parameter(Mandatory)][string]$Pipeline,
     [string]$WaterConfiguration,
-    [string]$Project='src/Samples.GravityGate/Samples.GravityGate.csproj'
+    [string]$Project='src/Samples.GravityGate/Samples.GravityGate.csproj',
+    [switch]$AsyncGpu,
+    [ValidateSet(0,2,3)][int]$GpuPresentContexts=0
 )
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
@@ -59,11 +61,13 @@ foreach($taskArgument in @($taskDll,'--game-development','--render-thread-consol
     '--project',$taskProject,'--runtime','CoreCLR','--input',(Resolve-ThreadConsole $InputFile),'--shaders',$taskShaders,
     '--development-shaders',$taskDevelopmentShaders,'--output',$taskConsoleOutput)){$taskInfo.ArgumentList.Add($taskArgument)}
 if($WaterConfiguration){$taskInfo.ArgumentList.Add('--water');$taskInfo.ArgumentList.Add((Resolve-ThreadConsole $WaterConfiguration))}
+if($GpuPresentContexts-ne0){$taskInfo.ArgumentList.Add('--gpu-present-contexts');$taskInfo.ArgumentList.Add([string]$GpuPresentContexts)}
 $taskInfo.Environment['DOTNET_CLI_HOME']=Join-Path $taskRoot '.cache/dotnet-home'
 $taskInfo.Environment['NUGET_PACKAGES']=Join-Path $taskRoot '.cache/nuget/packages'
 $taskInfo.Environment['NuGetAudit']='false'
 $taskInfo.Environment['ENGINE_DEVELOPMENT_PREVIEW_TRANSPORT']='binary'
 $taskInfo.Environment['ENGINE_DEVELOPMENT_RENDER_THREAD']='1'
+if($AsyncGpu){$taskInfo.Environment['ENGINE_DEVELOPMENT_ASYNC_GPU']='1'}else{$taskInfo.Environment.Remove('ENGINE_DEVELOPMENT_ASYNC_GPU')|Out-Null}
 foreach($taskName in @('ENGINE_GPU_PROFILE_DIRECTORY','ENGINE_GPU_PROFILE_LOCAL_BUFFERS','ENGINE_GPU_PROFILE_LEGACY_BUFFERS',
     'ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT')){$taskInfo.Environment.Remove($taskName)|Out-Null}
 $taskProcess=[Diagnostics.Process]::Start($taskInfo)
@@ -79,7 +83,8 @@ try{
     [IO.File]::WriteAllText((Join-Path $taskOutput 'completion.json'),([ordered]@{
         status='passed';checks=@($taskReport.checks).Count;consoleProcessId=$taskReport.consoleProcessId;builds=@($taskReport.builds).Count
         sourceBuildClaim=$false;buildInvoked=$false;restoreInvoked=$false
-        scope='Windows CoreCLR focused Console/Runner dedicated owner, one completed IPC request at a time and GPU capacity one. Private fixed-product copy; Source inventory is a mutation guard only. Six Play ticks, explicit diagnostic, failed Asset old retention, staged owned Reload/reconnect, two cold Restarts and exact display comparison, zero normal image transfer, producer/consumer/NT recovery and closed owner evidence. No stable60, arbitrary consumer termination, NativeAOT, SDK or other Target certification. Native observations can overlap; no independent lifetime sum.'
+        asyncGpu=[bool]$AsyncGpu;gpuFrameCapacity=$(if($AsyncGpu){2}else{1});gpuPresentContexts=$GpuPresentContexts
+        scope=$(if($AsyncGpu){'Windows CoreCLR focused Console/Runner temporal sea GPU2: two admitted scenes, bounded capacity rejection, FIFO completed State/Frame, queued control drain, FFT/foam packet clocks, explicit diagnostic, failed Asset old retention, staged Reload/reconnect, two cold Restarts and exact display comparison, zero normal transfer and producer/consumer/NT recovery. One wire request at a time. Private fixed products; Source inventory is a mutation guard only. No stable60, NativeAOT, SDK or other Target certification.'}else{'Windows CoreCLR focused Console/Runner dedicated owner, one completed IPC request at a time and GPU capacity one. Private fixed-product copy; Source inventory is a mutation guard only. Six Play ticks, explicit diagnostic, failed Asset old retention, staged owned Reload/reconnect, two cold Restarts and exact display comparison, zero normal image transfer, producer/consumer/NT recovery and closed owner evidence. No stable60, arbitrary consumer termination, NativeAOT, SDK or other Target certification. Native observations can overlap; no independent lifetime sum.'})
     }|ConvertTo-Json -Depth 5))
     Write-Output ('Render-thread Console passed: '+$taskOutput)
 }finally{$taskProcess.Dispose()}

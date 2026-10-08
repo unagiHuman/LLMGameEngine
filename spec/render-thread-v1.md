@@ -163,3 +163,38 @@ uploadはFrameあたり64MiB、4byte alignmentを明示検査し、slot Buffer�
 ### 次に一般化する境界
 
 Historyのscheduled／completed世代・parity、前Frame Motion／appearance／Binding、生成Geometryのguard結果、retained Computeの成功receiptをFrame別に予約し、完了成功だけを権威ある状態へcommitする。これが海の4 Historyを容量2へ接続する次の前提となる。続いてConsoleの要求／返信を有界の非同期ticketへ分ける。どちらも今回の専用owner接続だけで完成済みとしない。
+
+## History／Motionを含むGPU2とConsole非同期（追加工程）
+
+上記の初回GPU2制限と各確認結果は、その時点の履歴である。今回の実装はfused Deferred／Postの共通経路でHistory、Motion、generated Geometry guard、Retained Compute cacheを容量2へ拡張する。query profiling、legacy比較経路、一般ForwardへのGPU2は引き続き具体的に拒否する。Plan／Shader schema、保存上限、Historyの2面、公開C#制作の契約を維持する。
+
+### Frameの予定と成功
+
+native QueueSubmitの受理後、次Frameの準備に使うHistory parity、Motion、appearance、Binding、Compute世代を私有の予定状態へ進める。公開のValid／Frames／世代は、FIFOのFence完了と当該FrameのGeometry guard成功後だけ更新する。Frame2がFrame1の受理済み出力を読むことは、Frame1を成功認定したことを意味しない。
+
+Historyの2面はAからB、次にBからAと使う。同一queueの全Frame境界barrierで読み書きを順序付けるため、全画像の3重化は行わない。GPUのFrame本体は順序を維持し、CPUは次Frameの作者処理と提出を先行できる。2件pendingや最初の完了採用前の2Submitを、GPU shadingの同時実行と呼ばない。
+
+各native slotはCommand／Fence／owned uploadに加え、Post Descriptor pool／setsと各Geometry streamの16-byte guard readbackを持つ。空いたslotだけを再bindし、pending commandのDescriptorを更新しない。guardの共有Flagは次Frameで再利用できるが、CPUが読む結果はslot別である。ComputeのUniform／View／Producer世代はFrame別receiptへcopyし、完了時に現在の可変Pending値を読み直さない。
+
+Camera cut、appearance変更、Run／Build／Asset／epoch変更、時刻巻戻し等は、予定状態に対して検出する。先行Frameをdrainして同期Resetを実行する。通常のCamera移動と明示History clockの更新はResetを要求しない。Captureや資源置換も必要な先行Frameをdrainする。
+
+Submit前の失敗は未提出の準備を破棄し、成功状態と先の受理済み予定状態を保持する。Submit後のguard失敗はownerと後続ticketを失敗にし、新ownerが必要となる。公開の最後成功receiptは保持するが、既に上書きされたGPU History pixelの同owner内復元を保証しない。consumerへ未出版の失敗slotを成功Frameとして渡さず、未確認のReleaseを捏造しない。import済み共有資源の退役証拠が不足するterminal経路はprocess exitまで資源保持と報告し、通常Closeの全回収とは区別する。
+
+`RenderGpuTemporalObservation`／`InspectGpuTemporalAsync()`はdrainせず予定と完了のFrames／Tick、History世代／parity、guard receipt bytesを観測する。`RenderFrameCompletion.Temporal`は完了ticketに添付するowned小receiptである。Close後の`TerminalTemporalState`もGPUへアクセスせず最後のCPU状態を確認できる。これらの診断は画像転送ではない。
+
+### Frameに付随する数値更新
+
+`RenderForwardFramePacket(input, sequence, uniformUpdates)`の`RenderShaderUniformUpdate(PassId, Values)`は、辞書とfloat配列をcallerで深copyする。Exportも別copyを返す。ownerはそのFrame直前に更新し、GPU用のbytesをslotへ保持する。通常Time更新を毎Frameの制御命令にするとdrainするため、この入口を使う。pass更新は個別の受理であり、複数passの原子的候補交換とは区別する。ShaderやResource構成の変更は既存の完全候補検査／交換を使う。
+
+### Consoleの受付と完了
+
+`ENGINE_DEVELOPMENT_RENDER_THREAD=1`と`ENGINE_DEVELOPMENT_ASYNC_GPU=1`で、対応するfused Deferred packageのConsole経路を選ぶ。既定の同期経路は維持する。package作成とstaged idle candidate採用は`gpuFramesInFlight: 2`を指定し、未対応の構成を暗黙にGPU1へ落とさない。
+
+- `gpuSubmit`はowned Scene／Frame packetの受付を返信する。RunnerのSimulationはその受理時に確定し、次のSceneを準備できる。GPU失敗後のSimulation巻戻しを偽装しない。
+- `gpuComplete`は最古ticketだけをpoll／waitし、元Submitのrequest／Frame sequence／connectionと照合した完成State＋Frameを返す。受付時のStateと表示中の完成Stateを分離する。
+- 最大2枠は、pending GPU ticketと完成済み・未ReleaseのFrameを合わせて数える。exact connection／slot／sequenceのReleaseがownerで受理されるまで枠を保持する。
+- wireのrequest／reply自体は直列のままである。定常UIはGPU待ちを非同期Taskで行い、1msごとのState返信／ログpollを増やさない。
+- Pause／Snapshot／Capture／Asset Reload／Restart／Closeは、ticket完了、Present、exact Releaseをdrainする。制御FIFOは32件で、古いconsumerのimportを破棄してから旧Runnerを退役させる。
+- Window Closeはまだwireへ提出していないUI操作を取り消す。受付済みwire／native制御とFrame ticketの完了・退役は省略しない。
+
+実測の範囲、失敗原本、Product hashと次の工程は[追加工程の進捗](../plans/render-temporal-inflight-progress.md)へ記録する。短時間の海／Console確認を、安定60FPS、scanout、全SDK／NativeAOT／他Targetの認証へ拡張しない。

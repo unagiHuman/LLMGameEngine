@@ -195,6 +195,7 @@ internal static class LiveShowcaseProgram
             DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
             report.FinalHistoryGenerations = active!.InspectColorHistory().Select(h => h.Generation).ToArray();
             report.GpuInFlight=active.InspectGpuInFlight();
+            report.GpuTemporal=active.InspectGpuTemporal();
             report.FinalHistoryFrames = active.InspectColorHistory().Select(h => h.Frames).ToArray();
             if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
             Write(child, new("close")); var closed = Read(child); if (closed.Kind != "closed") throw new IOException("LIVE_CLOSE");
@@ -550,7 +551,8 @@ internal static class LiveShowcaseProgram
                 pending.DrawCompleteTicks, acknowledgement, pending.Capture, pending.Revision) {
                 FrameSentTicks = pending.FrameSentTicks, PresentReplyReadCompleteTicks = reply.ReadCompleteTicks,
                 PendingFramesAtSend = pending.PendingFramesAtSend, ConnectionId = pending.Frame.ConnectionId,
-                EnqueuedTicks = pending.EnqueuedTicks, RenderStartedTicks = pending.RenderStartedTicks
+                EnqueuedTicks = pending.EnqueuedTicks, RenderStartedTicks = pending.RenderStartedTicks,
+                Temporal = pending.Temporal
             });
         if (pending.FirstNewPresent is { } first)
         {
@@ -595,7 +597,8 @@ internal static class LiveShowcaseProgram
         state.Pending.Enqueue(new(draw.Owner, completed.Frame, draw.Revision, draw.Capture, draw.LoopStartTicks,
             draw.InputReadyTicks, observeFrames ? completed.CompletedTicks : 0, sent, state.Pending.Count + 1,
             draw.FirstNewPresent, draw.FirstNewPresentStartTicks, replyRead)
-            { EnqueuedTicks = completed.EnqueuedTicks, RenderStartedTicks = completed.StartedTicks });
+            { EnqueuedTicks = completed.EnqueuedTicks, RenderStartedTicks = completed.StartedTicks,
+                Temporal = completed.Temporal });
         state.PendingDraws.Dequeue();
         report.CompletedGpuFrames++;
     }
@@ -637,6 +640,7 @@ internal static class LiveShowcaseProgram
     {
         internal long EnqueuedTicks { get; init; }
         internal long RenderStartedTicks { get; init; }
+        internal RenderGpuTemporalObservation? Temporal { get; init; }
     }
     private static void Save(string output, LiveShowcaseReport report)
     {
@@ -682,6 +686,7 @@ internal sealed class LiveReloadRecord
 internal sealed class LiveShowcaseReport
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuInFlightObservation? GpuInFlight{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuTemporalObservation? GpuTemporal{get;set;}
     public string Status { get; set; } = "preparing";
     public int ProducerPid { get; set; }
     public int ConsumerPid { get; set; }
@@ -741,6 +746,7 @@ internal readonly record struct LiveFrameTiming(long Sequence, long LoopStartTic
     public Guid ConnectionId { get; init; }
     public long EnqueuedTicks { get; init; }
     public long RenderStartedTicks { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public RenderGpuTemporalObservation? Temporal { get; init; }
 }
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(LiveShowcaseReport))]

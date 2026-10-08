@@ -13,7 +13,15 @@ public sealed partial class DevelopmentServer
         try
         {
             ValidateRequest(request);if(assets is not IDevGpuPresentationProvider provider)throw new GameException("DEV_GPU_UNSUPPORTED");
-            if(request.GpuReleaseJson is{} release){provider.ReleaseGpuFrame(release);releaseConsumed=true;}
+            if(request.Action is "gpuSubmit" or "gpuComplete" or "gpuRelease")
+            {
+                // Validate capacity/ticket identity before consuming an exact shared Release.
+                if(request.Action=="gpuSubmit"&&OutstandingGpuFrames>=2&&request.GpuReleaseJson is null)throw new GameException("DEV_GPU_FRAME_CAPACITY");
+                if(request.Action=="gpuComplete"&&(!gpuPendingFrames.TryPeek(out var oldest)||oldest.Submission.TicketId!=request.GpuFrameTicket))throw new GameException("DEV_GPU_TICKET_FIFO");
+                if(request.GpuReleaseJson is{} asyncRelease){ConsumeGpuRelease(provider,asyncRelease);releaseConsumed=true;}
+                return ExecuteGpuTicket(request,before,clock,releaseConsumed);
+            }
+            if(request.GpuReleaseJson is{} release){ConsumeGpuRelease(provider,release);releaseConsumed=true;}
             if(request.Action=="gpuConnect")
             {var options=request.GpuConnect!;if(options.ConsumerProcessId<=0||options.ConsumerProcessId==Environment.ProcessId||options.Width!=1920||options.Height!=1080)throw new GameException("DEV_GPU_CONNECT");connection=provider.ConnectGpu(options,session.Snapshot());gpuConnection=connection;gpuFrameSequence=0;}
             else if(request.Action=="gpuReplacePrepare")
@@ -53,10 +61,10 @@ public sealed partial class DevelopmentServer
                 if(prepared is not null){session.CommitPreview(prepared);ticks=prepared.AdvancedTicks;}gpuFrameSequence++;mutated=false;
             }
             else throw new GameException("DEV_IPC_ACTION");
-            clock.Stop();return SaveGpu(new(1,request.Sequence,runId,generation,Environment.ProcessId,"ok",null,build.BuildHash,source.SourceScopeSha256,before.GameStateSha256,session.PreviewState(),connection,frame,[new(request.Action,clock.Elapsed.TotalMilliseconds,"GPU shared image metadata; no image readback or CPU pixel transfer",ticks)],releaseConsumed));
+            clock.Stop();return SaveGpu(new(1,request.Sequence,runId,generation,Environment.ProcessId,"ok",null,build.BuildHash,source.SourceScopeSha256,before.GameStateSha256,session.PreviewState(),connection,frame,[new(request.Action,clock.Elapsed.TotalMilliseconds,"GPU shared image metadata; no image readback or CPU pixel transfer",ticks)],releaseConsumed){ConsumedReleaseJson=releaseConsumed?request.GpuReleaseJson:null});
         }
         catch(GameException error)when(!mutated)
-        {clock.Stop();return SaveGpu(new(1,request.Sequence,runId,generation,Environment.ProcessId,"rejected",error.Code,build.BuildHash,source.SourceScopeSha256,before.GameStateSha256,session.PreviewState(),null,null,[new(request.Action,clock.Elapsed.TotalMilliseconds,"old simulation retained",0)],releaseConsumed));}
+        {clock.Stop();return SaveGpu(new(1,request.Sequence,runId,generation,Environment.ProcessId,"rejected",error.Code,build.BuildHash,source.SourceScopeSha256,before.GameStateSha256,session.PreviewState(),null,null,[new(request.Action,clock.Elapsed.TotalMilliseconds,"old simulation retained",0)],releaseConsumed){ConsumedReleaseJson=releaseConsumed?request.GpuReleaseJson:null});}
     }
     private DevGpuReply SaveGpu(DevGpuReply reply)
     {gpuLog??=new(Path.Combine(output,"gpu-metadata.ndjson"));metadataWriter.AppendJson(gpuLog,reply,DevelopmentJson.Default.DevGpuReply);if(reply.Status!="ok")gpuLog.Flush();return reply;}

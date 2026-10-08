@@ -29,19 +29,34 @@ public sealed class RenderThreadRendererDescriptor
 }
 
 public sealed record RenderShaderParameterUpdate(string PassId, RenderShaderDefinition Values);
+public sealed record RenderShaderUniformUpdate(string PassId, IReadOnlyDictionary<string,float[]> Values);
 
 /// <summary>Compatibility input frozen on the caller, without a retained authoring callback.</summary>
 public sealed class RenderForwardFramePacket
 {
     private readonly ForwardFrameInput input;
+    private readonly RenderShaderUniformUpdate[] uniformUpdates;
     public long Sequence { get; }
     internal ForwardFrameInput OwnedInput => input;
-    public RenderForwardFramePacket(ForwardFrameInput input, long sequence)
+    internal IReadOnlyList<RenderShaderUniformUpdate> OwnedUniformUpdates => uniformUpdates;
+    public RenderShaderUniformUpdate[] UniformUpdates => CopyUniforms(uniformUpdates);
+    public RenderForwardFramePacket(ForwardFrameInput input, long sequence,
+        IEnumerable<RenderShaderUniformUpdate>? uniformUpdates=null)
     {
         ArgumentNullException.ThrowIfNull(input);
         if (sequence <= 0) throw new RenderContractException("RENDER_THREAD_FRAME_IDENTITY");
         this.input = StaticDiffuseProbeBakeJob.CopySource(input) with { Ui = input.Ui.ToArray() };
         ForwardFrameValidation.Validate(this.input); Sequence = sequence;
+        this.uniformUpdates=CopyUniforms((uniformUpdates??[]).Take(129).ToArray());
+    }
+    private static RenderShaderUniformUpdate[] CopyUniforms(RenderShaderUniformUpdate[] values)
+    {
+        if(values.Length>128||values.Any(v=>v is null||v.Values is null||string.IsNullOrWhiteSpace(v.PassId)||v.PassId.Length>128))
+            throw new RenderContractException("RENDER_THREAD_PARAMETERS");
+        if(values.Any(v=>v.Values.Count>1024||v.Values.Any(p=>string.IsNullOrWhiteSpace(p.Key)||p.Key.Length>128||p.Value is null))
+            ||values.Sum(v=>v.Values.Sum(p=>(long)p.Value.Length))>64*1024*1024/4)
+            throw new RenderContractException("RENDER_THREAD_PARAMETERS");
+        return values.Select(v=>new RenderShaderUniformUpdate(v.PassId,v.Values.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal))).ToArray();
     }
     public ForwardFrameInput Export() => StaticDiffuseProbeBakeJob.CopySource(input) with { Ui = input.Ui.ToArray() };
 }
@@ -69,9 +84,11 @@ public sealed class RenderFramePacket
 
 /// <summary>GPU Fence completion; neither consumer Present nor physical scanout completion.</summary>
 public sealed record RenderFrameCompletion(long RendererId, SharedGpuFrame Frame, ForwardReadbackObservation? Readback,
-    long EnqueuedTicks, long StartedTicks, long CompletedTicks, int ParameterUpdateCount);
+    long EnqueuedTicks, long StartedTicks, long CompletedTicks, int ParameterUpdateCount)
+{public RenderGpuTemporalObservation? Temporal {get;init;}}
 public sealed record RenderThreadRendererRetirement(ForwardNativeResources Resources,
-    SharedGpuProducerObservation Sharing, ForwardReloadObservation Development);
+    SharedGpuProducerObservation Sharing, ForwardReloadObservation Development)
+{public RenderGpuTemporalObservation? Temporal {get;init;}}
 public sealed record RenderThreadHostObservation(int OwnerThreadId, int QueuedFrames, int ActiveFrames,
     int QueuedControls, int ActiveControls, bool Closing, bool Closed, string? TerminalFailure)
 {
@@ -123,8 +140,9 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
         {
             var entry = Renderers.TryGetValue(id, out var found) ? found : throw new RenderContractException("RENDER_THREAD_RENDERER_RETIRED");
             entry.Renderer.DrainGpuFrames();entry.Renderer.RequireRetirement(retiredConsumerConnection);
+            var temporal=entry.Renderer.CaptureGpuTemporalState();
             DisposeReclaimed(entry.Renderer);
-            var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation());
+            var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation()){Temporal=temporal};
             entry.Handle.AcceptRetirement(receipt); Renderers.Remove(id); return receipt;
         }
         internal void Close()
@@ -151,7 +169,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
                     failure ??= error;
                     if (Renderers.TryGetValue(id, out var preserved))
                         preserved.Handle.AcceptPreserved(new(preserved.Renderer.Resources(),
-                            preserved.Renderer.SharedGpuProducerObservation(), preserved.Renderer.DevelopmentObservation()));
+                            preserved.Renderer.SharedGpuProducerObservation(), preserved.Renderer.DevelopmentObservation()){Temporal=preserved.Renderer.CaptureGpuTemporalState()});
                 }
             }
             // Imported images lacking retirement proof remain referenced by this host. Never claim recovery.
@@ -199,14 +217,14 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
         });
     }
     public Task<RenderThreadRenderer> CreateRendererAsync(DevelopmentPipelinePackage package,
-        bool gpuPresentation = true, string? pipelineCacheDirectory = null)
+        bool gpuPresentation = true, string? pipelineCacheDirectory = null,int gpuFramesInFlight=1)
     {
         ArgumentNullException.ThrowIfNull(package);
         var paths = package.OwnedRuntimePaths();
         var settings = gpuPresentation ? package.Settings with { RenderWidth = 1920, RenderHeight = 1080, OutputWidth = 1920, OutputHeight = 1080 } : package.Settings;
-        return CreateRendererAsync(new(paths.Forward, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory));
+        return CreateRendererAsync(new(paths.Forward, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory,gpuFramesInFlight));
     }
-    internal Task<RenderThreadRenderer> AdoptIdleAsync(ForwardRenderer.IdleTransfer transfer)
+    internal Task<RenderThreadRenderer> AdoptIdleAsync(ForwardRenderer.IdleTransfer transfer,int gpuFramesInFlight=1)
     {
         lock(state.TransferGate)
         {
@@ -218,6 +236,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
                 try
                 {
                     if (s.Renderers.Count >= 8) throw new RenderContractException("RENDER_THREAD_RENDERER_CAPACITY");
+                    renderer.ConfigureGpuFramesInFlight(gpuFramesInFlight);
                     long id = checked(++s.NextId);
                     var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled, renderer.DeferredFrameSubmissionMode);
                     s.Renderers.Add(id, new(renderer, handle)); return handle;
@@ -253,9 +272,10 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
         {
             long started = Stopwatch.GetTimestamp(); var renderer = s.Require(id);
             if(renderer.InspectGpuInFlight().Capacity>1)return renderer.SubmitGpuFrame(packet,id,enqueued);
+            foreach(var update in packet.OwnedUniformUpdates)renderer.SetColorUniforms(update.PassId,update.Values);
             var frame = renderer.DrawSharedGpuFrame(packet.OwnedInput, packet.Sequence);
             return Task.FromResult(new RenderFrameCompletion(id, frame, renderer.LastReadbackObservation(), enqueued, started,
-                Stopwatch.GetTimestamp(), 0));
+                Stopwatch.GetTimestamp(), packet.OwnedUniformUpdates.Count));
         }, out result);
     }
     private bool AcceptFrame(Func<State,Task<RenderFrameCompletion>> operation,out Task<RenderFrameCompletion>? result)
@@ -309,6 +329,7 @@ public sealed class RenderThreadRenderer : IDisposable
     public bool IsRetired => Volatile.Read(ref retirement) is not null;
     /// <summary>Host ended without sufficient shared-consumer retirement proof. These resources are still live.</summary>
     public bool ResourcesPreserved => Volatile.Read(ref preserved) is not null;
+    public RenderGpuTemporalObservation? TerminalTemporalState => (Volatile.Read(ref retirement)??Volatile.Read(ref preserved))?.Temporal;
     internal RenderThreadRenderer(RenderThreadHost host, long id, RenderDeviceCapabilities capabilities, bool profiling, string submissionMode)
     { this.host = host; Id = id; Capabilities = capabilities; IsGpuProfilingEnabled = profiling; DeferredFrameSubmissionMode = submissionMode; }
     internal void AcceptRetirement(RenderThreadRendererRetirement receipt) => Volatile.Write(ref retirement, receipt);
@@ -364,6 +385,8 @@ public sealed class RenderThreadRenderer : IDisposable
     public Task<long> AcknowledgeSharedGpuReleaseCompletionAsync(SharedGpuRelease release)
         => host.Control(Id, r => { r.AcknowledgeSharedGpuRelease(release); return Stopwatch.GetTimestamp(); },false);
     public Task<RenderGpuInFlightObservation> InspectGpuInFlightAsync()=>host.Control(Id,r=>r.InspectGpuInFlight(),false);
+    public Task<RenderGpuTemporalObservation> InspectGpuTemporalAsync()=>host.Control(Id,r=>r.InspectGpuTemporal(),false);
+    public Task<RenderComputeReuseObservation[]> InspectComputeReuseAsync()=>host.Control(Id,r=>r.InspectComputeReuse());
     public Task<ColorPassInspection[]> InspectColorPipelineAsync() => host.Control(Id, r => r.InspectColorPipeline());
     public Task<ColorHistoryState[]> InspectColorHistoryAsync() => host.Control(Id, r => r.InspectColorHistory());
     public Task<ColorPipelinePlan> ExportColorPipelineAsync() => host.Control(Id, r => r.ExportColorPipeline());

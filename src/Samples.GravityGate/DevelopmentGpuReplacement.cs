@@ -24,7 +24,7 @@ public sealed partial class DevelopmentPresentation : IDevGpuConnectionReplaceme
         DevelopmentGpuRenderOwner? next=null;
         try
         {
-            next=DevelopmentGpuRenderOwner.TakeCandidate(_stagedRenderers,1,GpuRenderHost);
+            next=DevelopmentGpuRenderOwner.TakeCandidate(_stagedRenderers,1,GpuRenderHost,GpuFrameCapacity);
             if(next.HasColorHistory||next.InspectRenderMotion() is not null)next.ResetTemporalHistory("pipeline-candidate");
             var connection=next.ConfigureGpuSharing(connect.ConsumerProcessId,(uint)connect.Width,(uint)connect.Height);
             _replacementGpu=next;_replacementConnection=connection;_replacementImported=false;

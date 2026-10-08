@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-08の最新追加は[History／Motionを含むGPU2とConsole非同期](render-temporal-inflight-progress.md)。`codex/render-thread` の共通fused Deferred／PostへFrame別Descriptor／Geometry guardとscheduled／completedのHistory・Motion・cacheを接続し、Consoleは未Releaseを含め最大2枠の受付／完了に分離した。最終CoreCLR4製品Build警告0／error0、API5／海最終46／guard22／Console78確認passed。4 History・移動CameraのGPU1／2画像一致、通常画像転送0、Reload／2 Restart／Complete中Closeと正常回収を確認。Submit後guard失敗の未出版共有資源はprocess exitまで保持し、通常回収とは区別する。短期host throughput50.625→77.349FPSだがreply p95 18.041msで長期安定60未認証。一般Forward／ProfileのGPU2、CPU Jobs、異常consumer、NativeAOT／SDK／他Targetは後続。以下の未対応と旧「次」は各時点の履歴。
+
 2026-10-08の追加は[Console接続・Frame別GPU所有の進捗](render-thread-inflight-progress.md)。`codex/render-thread` で専用Console GPU ownerと、限定stateless Deferred／Postのnative容量2を実装した。最終CoreCLR4Buildは警告0／error0、CPU24／3mode親47／Temporal拒否6／Console50確認passed。4 HistoryのConsoleで1080p共有表示・Reload・2 Restart・失敗旧版保持・回収を確認し、旧Runner終了前のexact Release不足を修正した。GPU2のHistory／Motion／generated Geometry／cache／Profile、Console IPCの非同期化、海の長期60FPSは後続。以下の初回と過去の「次」は履歴として読む。
 
 2026-10-08、描画のmain統合 `095e02a` をpush後、`codex/render-thread` で[専用レンダースレッドの初回範囲](render-thread-progress.md)を実装・確認した。[公開C#・GPU所有・immutable packet・有界FIFO・完了契約](../spec/render-thread-v1.md)。Frame2、制御32＋Close別枠、非同期exact Release、Reload／ALC前drainをLive opt-inへ接続。最終CoreCLR2Build・CPU23／GPU親30／Reload5確認passed、同Source各96frameの画像一致・通常画像転送0・回収を確認した。短期host返信throughput62.327→70.229FPSだがp95 22.156msで安定60未達。次はConsole接続→Frame別GPU所有→Job System統合後のCPU Jobs、異常consumer回収。海の品質計画は維持し、以下の過去の「次」は各工程の履歴として読む。
@@ -69,7 +71,8 @@
 
 |資料|役割|
 |---|---|
-|[Console接続・Frame別GPU所有](render-thread-inflight-progress.md)|Consoleの4 History経路はGPU1／直列IPC。限定stateless Deferred／Postのnative容量2、Frame別Command／Fence／upload。最終GPU・Console結果と拒否範囲、後続のHistory／海／IPCを記録|
+|[History／MotionのGPU2・Console非同期](render-temporal-inflight-progress.md)|共通scheduled／completed、Frame別Descriptor／Geometry guard／Compute receipt、2枠IPC。4 History画像比較・後Fence失敗／Reset・実Consoleと回収・短期性能の確定範囲|
+|[Console接続・Frame別GPU所有](render-thread-inflight-progress.md)|前工程のConsole GPU1／直列IPCとstateless native容量2の結果・原本。History／Motionと非同期IPCの追加結果は上記へ|
 |[専用レンダースレッドの初回](render-thread-progress.md)|専用GPU所有、Scene／値の所有packet、Frame2／制御32＋Close別枠1の共通FIFO。初回CPU23／GPU親30／Reload5確認。[最新契約](../spec/render-thread-v1.md)。追加工程の結果は上記へ|
 |[描画機能のmain統合](rendering-main-integration-progress.md)|10.59と参照品質計画を固定し、mainのBuild／SDK更新を保持して統合。別チャットのQ0／Q1、LearningWalk、ログを除外。確認の範囲とCamera差は専用記録を参照|
 |[独立ゲーム用バイナリSDK](binary-game-sdk-progress.md)|DLL／固定依存／生成toolsを配布し、AI参照sourcesをBuildから除外する。Windows x64・8テンプレート・両Runtime。[SDK契約](../spec/binary-game-sdk-v1.md)。受入結果は専用進捗を参照|

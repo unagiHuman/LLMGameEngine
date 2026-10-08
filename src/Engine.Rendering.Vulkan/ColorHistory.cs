@@ -110,6 +110,7 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit|PipelineStageFlags.TransferBit,0,0,null,1,in ready,0,null);
             }
             Submit();_historyValid=false;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_historyFrames=0;_historyGeneration++;_historyResetReason=reason;if(_usesMotion)ResetMotionState(reason);
+            ClearScheduledTemporal();foreach(var h in _colorHistories.Values)_completedHistoryBuffers[h.Id]=(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]);
         }
         // An unsuccessful fence wait leaves resources owned by _buffers until terminal device teardown.
         finally{if(!_poisoned&&_submitted==_completed)foreach(var upload in uploads)Free(upload);}
@@ -118,6 +119,12 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void BindColorHistories()
     {
+        if(_recordingGpuFrame is {} frame)
+        {
+            // Only a free slot is rebound. Never mutate a descriptor used by a pending command.
+            foreach(var step in _effectSteps.Where(s=>frame.EffectSets.ContainsKey(s.Id)))WriteEffectDescriptors(step,frame.EffectSets[step.Id]);
+            return;
+        }
         foreach(var step in _effectSteps.Where(s=>s.Custom?.Samples.Values.Any(b=>b.HistoryHandle is not null)==true))
             WriteColorSampleDescriptors(step,_effectSets[step.Id]);
     }
@@ -135,14 +142,18 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(_colorHistories.Count==0)return;
         foreach(var h in _colorHistories.Values)
+        {
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
+            _completedHistoryBuffers[h.Id]=(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]);
+        }
         _historyValid=true;_historyFrames++;
+        ClearScheduledTemporal();
     }
     public bool HasColorHistory{get{Own();return _colorHistories.Count!=0;}}
     public ColorHistoryState[] InspectColorHistory()
     {
         Own();return _colorHistories.Values.Select(h=>new ColorHistoryState(h.Id,h.Resource,h.Source,h.Space,h.Initial,
-            _historyValid,_historyFrames,_historyGeneration,_historyResetReason,_pipelineBuffers[h.Resource].Handle.Handle,_pipelineBuffers[h.NextResource].Handle.Handle,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Width,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Height)).ToArray();
+            _historyValid,_historyFrames,_historyGeneration,_historyResetReason,_completedHistoryBuffers[h.Id].Read.Handle.Handle,_completedHistoryBuffers[h.Id].Write.Handle.Handle,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Width,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Height)).ToArray();
     }
     /// <summary>Explicit allocating readback of history for the next frame. Never called by normal rendering.</summary>
     public float[] ReadColorHistory(string id)

@@ -6,7 +6,7 @@ using Engine.Rendering.Vulkan;
 
 namespace Engine.DebugConsole;
 
-/// <summary>Short real Console/Runner integration; each IPC request still completes serially.</summary>
+/// <summary>Short real Console/Runner integration; wire exchange stays serial and optional frame tickets are bounded separately.</summary>
 internal static class DevelopmentRenderThreadProbe
 {
     internal static void Run(DevelopmentController controller,DevelopmentConfiguration config,List<GameCheck> checks,
@@ -18,16 +18,18 @@ internal static class DevelopmentRenderThreadProbe
             &&Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_RENDER_THREAD")=="1",
             "Explicit probe uses a private copy of built CoreCLR products; no Restore/Build, current Source inventory remains a mutation guard.");
         byte[] baseline=DevelopmentPipelineProbe.ReadPayload(pipelinePath);
+        bool asyncFrames=Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_ASYNC_GPU")=="1";
         var package=DevelopmentPipelinePackage.Load(baseline);
         Check("bounded-owned-pipeline",package.Settings.RenderWidth<=256&&package.Settings.RenderHeight<=256,
             "Diagnostic package dimensions retain existing limits; shared producer owns separate 1920x1080 resources.");
         if(config.Water is not null)Check("water-four-history-coverage",package.ColorPipeline?.InspectHistory().Length==4,
-            "Foam, previous vertices, packed surface and HDR exercise the ordinary single-GPU-frame path.");
+            asyncFrames?"Foam, previous vertices, packed surface and HDR exercise real temporal GPU capacity two.":"Foam, previous vertices, packed surface and HDR exercise the ordinary single-GPU-frame path.");
         var client=controller.Client;
         Check("real-separate-producer",client.ProcessId!=Environment.ProcessId&&client.Accepted.ProcessId==client.ProcessId);
         var applied=client.Request("asset",asset:DevelopmentPipelineProbe.Candidate(baseline,client.CurrentView.RenderEpoch)).GetAwaiter().GetResult();
         Check("initial-owned-asset-applied",applied.Status=="ok"&&applied.AssetUpdate is{Applied:true},applied.Code??"");
         using var host=new DevelopmentGameViewHost(config,controller,false);
+        if(asyncFrames)host.SetAutomaticTicksForProbe(false); // Finite ticket schedule; the real window/Present stays enabled.
         host.SetAutomaticGiPollingForProbe(false);host.DrainGpuPresentsForProbe();
         Check("actual-console-1080p-present",host.HasNativeWindow&&host.GpuObservation is{Width:1920,Height:1080,PresentCount:>0,ImageReadbackBytes:0,CpuImageTransferBytes:0}
             &&host.GdiScanlines==0);
@@ -36,11 +38,49 @@ internal static class DevelopmentRenderThreadProbe
         host.Click(DevelopmentGameViewHost.PlayId);host.WaitPending();client=controller.Client;
         long initialTick=client.CurrentView.Game.Tick;
         var slots=new HashSet<int>();
-        for(int i=0;i<6;i++){host.AdvanceGpuForProbe(1);slots.Add(host.GpuSlot);}
+        if(asyncFrames)
+        {
+            Check("async-capability-two",client.AsyncGpuFrames&&client.Accepted.Capabilities.AsyncGpuFrameCapacity==2);
+            int overlap=0;
+            for(int pair=0;pair<3;pair++)
+            {
+                var displayed=client.CurrentView;
+                var first=client.SubmitGpuFrame(1).GetAwaiter().GetResult();
+                var second=client.SubmitGpuFrame(1).GetAwaiter().GetResult();
+                Check("two-owned-scenes-before-completion-"+pair,client.PendingGpuFrames==2&&client.OutstandingGpuFrames==2
+                    &&client.CurrentView==displayed&&client.ScheduledView.Game.Tick==displayed.Game.Tick+2
+                    &&first.Submission?.SubmitSequence<second.Submission?.SubmitSequence);
+                var scheduled=client.ScheduledView;bool capacityRejected=false;
+                try{client.SubmitGpuFrame(1).GetAwaiter().GetResult();}catch(GameException error)when(error.Code=="DEV_GPU_FRAME_CAPACITY"){capacityRejected=true;}
+                Check("third-ticket-rejected-keeps-authority-"+pair,capacityRejected&&!client.Exited&&client.PendingGpuFrames==2
+                    &&client.ScheduledView==scheduled&&client.CurrentView==displayed);
+                Check("first-exact-fifo-completion-"+pair,host.CompleteAsyncGpuForProbe()&&client.PendingGpuFrames==1
+                    &&client.CurrentView.Game.Tick==displayed.Game.Tick+1&&client.ScheduledView==scheduled&&client.OutstandingGpuFrames==2);
+                slots.Add(host.GpuSlot);
+                var firstExecution=client.GpuReply!.Frame!.Execution!;
+                if(second.Submission!.SubmittedAtTicks<firstExecution.CompletedTicks)overlap++;
+                Check("owned-water-clock-packet-"+pair,config.Water is null||firstExecution.ParameterUpdates==2);
+                Check("second-exact-fifo-completion-"+pair,host.CompleteAsyncGpuForProbe()&&client.PendingGpuFrames==0
+                    &&client.CurrentView==scheduled);slots.Add(host.GpuSlot);
+                client.FlushGpuReleases().GetAwaiter().GetResult();
+                Check("exact-release-returns-both-reservations-"+pair,client.OutstandingGpuFrames==0&&client.PendingGpuRelease is null);
+            }
+            Check("runner-authoring-overlaps-gpu-fence",overlap>0,"Second submit begins before the first owner Fence completion; bounded metadata timestamps, not scanout timing.");
+            // A reliable UI control must drain both admitted scenes rather than dropping
+            // either scene/slot or synchronizing a newer Snapshot with an older Frame.
+            long controlTick=client.ScheduledView.Game.Tick;
+            host.SubmitAsyncGpuForProbe(1);host.SubmitAsyncGpuForProbe(1);
+            host.Click(DevelopmentGameViewHost.PauseId);
+            Check("pause-control-drains-two-and-releases",client.PendingGpuFrames==0&&client.OutstandingGpuFrames==0
+                &&client.PendingGpuRelease is null&&client.CurrentView.Game.Tick==controlTick+2
+                &&client.Accepted.Snapshot.State.Game.State.Tick==controlTick+2&&client.CurrentView.RunMode=="paused"
+                &&client.PeakOutstandingGpuFrames==2);
+        }
+        else for(int i=0;i<6;i++){host.AdvanceGpuForProbe(1);slots.Add(host.GpuSlot);}
         host.StopAutomaticForProbe();host.Click(DevelopmentGameViewHost.PauseId);host.DrainGpuPresentsForProbe();
         Check("play-six-ticks-three-slots-zero-images",client.CurrentView.Game.Tick>=initialTick+6&&slots.SetEquals([0,1,2])
             &&host.GpuObservation is{ImageReadbackBytes:0,CpuImageTransferBytes:0}&&host.GpuDiagnostics is{Captures:0,ReadbackBytes:0}
-            &&host.GdiScanlines==0,"The Console still waits for each completed producer reply; this does not certify overlapping Console GPU frames.");
+            &&host.GdiScanlines==0,asyncFrames?"Two admitted temporal sea scenes use separate completion metadata and exact Present/Release, with no normal pixel transfer.":"The Console still waits for each completed producer reply; this does not certify overlapping Console GPU frames.");
         string firstCapture=Path.Combine(config.Output,"threaded-play-display");_=host.CaptureGpuDiagnostic(firstCapture);captures.Add(firstCapture);
         Check("explicit-diagnostic-separated",host.GpuDiagnostics is{Captures:1,ReadbackBytes:8294400});
 
@@ -89,7 +129,23 @@ internal static class DevelopmentRenderThreadProbe
                 "Two fresh owners render the exact restored Snapshot with the same cold schedule; warm History pixels are not persisted.");
             coldHash=hash;
         }
-        host.Dispose();
+        if(asyncFrames)
+        {
+            host.Click(DevelopmentGameViewHost.PlayId);host.WaitPending();
+            long closeTick=client.CurrentView.Game.Tick;
+            _=client.SubmitGpuFrame(1).GetAwaiter().GetResult();
+            var finalSubmit=client.SubmitGpuFrame(1).GetAwaiter().GetResult();
+            Check("close-starts-with-two-admitted-tickets",client.PendingGpuFrames==2&&client.OutstandingGpuFrames==2);
+            // A real UI Timer starts the asynchronous oldest Complete wire operation.
+            // Close then waits that actual Task before publishing/releasing the last
+            // completion and draining its successor; no artificial GPU delay or reply.
+            host.TimerMessage();host.Dispose();
+            Check("close-completion-and-successor-present-release",client.PendingGpuFrames==0&&client.OutstandingGpuFrames==0
+                &&client.PendingGpuRelease is null&&client.CurrentView.Game.Tick==closeTick+2
+                &&host.GpuRetirements[^1].Observation.LastSequence==finalSubmit.Submission!.FrameSequence,
+                "Dispose waited the real in-progress completion route, presented both admitted frames and consumed exact Releases before disconnect.");
+        }
+        else host.Dispose();
         Check("old-runner-retirement-completed-after-consumer",controller.PendingGpuRetirementCount==0,
             "Successful Restart retains the old connected process until UI-thread consumer disposal and exact Release/gpuDisconnect complete; only then may the old Runner exit.");
         Check("consumer-native-nt-reclaimed",host.GpuRetirements.Count>=3&&host.GpuRetirements.All(r=>
@@ -99,7 +155,7 @@ internal static class DevelopmentRenderThreadProbe
 
         string[] connections=Directory.EnumerateDirectories(config.Output,"connection-*").Order(StringComparer.Ordinal).ToArray();
         Check("three-actual-runner-generations",connections.Length==3);
-        int gpuRetirements=0,handleObservations=0;
+        int gpuRetirements=0,handleObservations=0,overlappingOwners=0;
         foreach(string connection in connections)
         {
             using(var shutdown=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(connection,"shutdown.json"))))
@@ -130,11 +186,24 @@ internal static class DevelopmentRenderThreadProbe
                     &&value.GetProperty("remoteHandlesDuplicated").GetInt64()==value.GetProperty("remoteHandlesAdopted").GetInt64()+value.GetProperty("remoteHandlesRevoked").GetInt64());
                 handleObservations++;
             }
+            if(asyncFrames)foreach(string file in Directory.EnumerateFiles(evidence,"gpu-frame-owner-*.json"))
+            {
+                using var receipt=JsonDocument.Parse(File.ReadAllBytes(file));var value=receipt.RootElement;
+                var gpu=value.GetProperty("gpu");var temporal=value.GetProperty("temporal");
+                Check("temporal-owner-drained-"+Path.GetFileName(connection)+"-"+Path.GetFileName(file),value.GetProperty("failure").ValueKind==JsonValueKind.Null
+                    &&gpu.GetProperty("capacity").GetInt32()==2&&gpu.GetProperty("pending").GetInt32()==0
+                    &&gpu.GetProperty("submittedFrames").GetInt64()==gpu.GetProperty("completedFrames").GetInt64()
+                    &&temporal.GetProperty("pending").GetInt32()==0
+                    &&temporal.GetProperty("scheduledHistoryFrames").GetInt64()==temporal.GetProperty("completedHistoryFrames").GetInt64()
+                    &&temporal.GetProperty("scheduledTick").GetRawText()==temporal.GetProperty("completedTick").GetRawText());
+                if(gpu.GetProperty("peakPending").GetInt32()==2)overlappingOwners++;
+            }
         }
         Check("closed-producer-recovery-observations",gpuRetirements>=4&&handleObservations>=4,
             "Per-owner recovery observations can overlap background ledgers; they are not summed as independent native lifetimes.");
+        if(asyncFrames)Check("actual-native-gpu-two-pending",overlappingOwners>0,"Retired real Console producer observed peak native pending two, separately from client reservation capacity.");
         Check("focused-console-scope",true,
-            "Windows CoreCLR explicit dedicated-owner opt-in: real 1080p Game View, six Play ticks, explicit Capture, rejected Asset retention, staged owned Reload/reconnect, two cold Restarts, exact image comparison, normal image transfer zero, producer/consumer/NT recovery and closed owner evidence. Console IPC completes one request at a time and uses GPU capacity one. No Console CPU/GPU overlap, stable60, arbitrary consumer kill, NativeAOT, SDK or other Target certification.");
+            asyncFrames?"Windows CoreCLR explicit owner plus async GPU2: real temporal sea, two admitted scenes, capacity rejection, exact FIFO completed State/Frame, queued Pause drain, owned clock packets, explicit Capture, failed Asset old retention, staged Reload/reconnect, two cold Restarts, exact image comparison, Close during the real Complete Task with two admitted frames, zero normal transfer and closed producer/consumer/NT recovery. One wire request/reply at a time; no stable60, arbitrary consumer kill, NativeAOT, SDK or other Target certification.":"Windows CoreCLR explicit dedicated-owner opt-in: real 1080p Game View, six Play ticks, explicit Capture, rejected Asset retention, staged owned Reload/reconnect, two cold Restarts, exact image comparison, normal image transfer zero, producer/consumer/NT recovery and closed owner evidence. Console IPC completes one request at a time and uses GPU capacity one. No Console CPU/GPU overlap, stable60, arbitrary consumer kill, NativeAOT, SDK or other Target certification.");
 
         void Owner(DevelopmentClient owner,bool closed,string stage)=>OwnerFile(Path.Combine(owner.RunnerOutput,"renderer-evidence","gpu-render-thread.json"),closed,stage,owner.ProcessId);
         void OwnerFile(string file,bool closed,string stage,int? expectedPid=null)

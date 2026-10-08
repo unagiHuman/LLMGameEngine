@@ -99,7 +99,7 @@ public sealed class PreparedRendererSet : IDisposable
     }
     /// <summary>Move a ready unshared idle candidate directly to a permanent render owner.
     /// Successful admission transfers cleanup responsibility to the host, including adoption failures.</summary>
-    public Task<RenderThreadRenderer> TakeRenderThreadCandidateAsync(int index, RenderThreadHost host)
+    public Task<RenderThreadRenderer> TakeRenderThreadCandidateAsync(int index, RenderThreadHost host,int gpuFramesInFlight=1)
     {
         Own(); ArgumentNullException.ThrowIfNull(host);
         lock (gate)
@@ -109,7 +109,7 @@ public sealed class PreparedRendererSet : IDisposable
                 throw new RenderContractException("RENDER_BACKGROUND_CANDIDATE_CLOSED");
             if (!Ready || entry.Candidate is null || entry.Taken is not null || entry.Resolved)
                 throw new RenderContractException("RENDER_BACKGROUND_CANDIDATE_PENDING_OR_CONSUMED");
-            var admitted = host.AdoptIdleAsync(entry.Candidate);
+            var admitted = host.AdoptIdleAsync(entry.Candidate,gpuFramesInFlight);
             entry.Candidate = null; entry.Resolved = entry.Accepted = true; decision.Set(); return admitted;
         }
     }
