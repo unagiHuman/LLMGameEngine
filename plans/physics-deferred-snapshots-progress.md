@@ -22,7 +22,7 @@ Windows x64、SDK10.0.401／CoreCLR10.0.12、Release最小6project、警告0／e
 |保存しない128Tick|逐次と4 workerを各128Tick進め、途中の保存byte未生成、実event計256比較と最後の完全pair2比較が変更していない元原本と一致|
 |毎Tick保存と再開|逐次128／2 worker128／4 worker128／Tick64保存から64Tick再開、完全pairとevent各448比較一致。位置反復536／最大11／fallback0、両workerの接触準備73成功batchを維持|
 
-初回の61確認と短いECS4比較は[initial原本](../artifacts/physics-deferred-snapshots/initial/report.json)、profile確認を追加した最終126確認・36短区間は[final原本](../artifacts/physics-deferred-snapshots/final/report.json)。元の受理済みcheckpointと全128Tick reportを変更していない。最終値は[独立集計](../artifacts/physics-deferred-snapshots/analysis-final.json)を参照する。
+初回の61確認と短いECS4比較は[initial原本](../artifacts/physics-deferred-snapshots/initial/report.json)、profile確認を追加した最終126確認・36短区間は[final原本](../artifacts/physics-deferred-snapshots/final/report.json)。最終短窓の実event288Tick、終端Physics36・完全pair16比較も一致。元の受理済みcheckpointと全128Tick reportを変更していない。最終値は[独立集計](../artifacts/physics-deferred-snapshots/analysis-final.json)を参照する。
 
 ## 短い比較と限界
 
@@ -36,6 +36,8 @@ Windows x64、SDK10.0.401／CoreCLR10.0.12、Release最小6project、警告0／e
 |共有ECS4 worker|12.73→10.67|23.62→15.21|5→0|3.218297→2.042565|
 
 共有ECSの割当は約1.176MB/Tick減り、短窓平均は逐次約5.6%／4 worker約16.2%短くなった。初回ECS4も平均10.60→9.78ms、割当3.22→2.04MB/Tickだった。独立Worldの保存生成は今回の対象外で、World4の時間は悪化している。全経路の速度改善や一般改善率に外挿しない。
+
+最終共有ECSは逐次／4 workerとも4組中3組で平均が短い。共有ECS4の中央値11.705→10.001ms、p95（nearest-rank）23.339→14.931ms。8Tick区間のwhole-process CPU平均は共有ECS逐次82.031→82.031ms、4 worker125→82.031ms、World4は121.094→152.344msだった。初回共有ECS4のCPUは70.313→125msと悪化しており、OS計測粒度と短窓・別runの制約から一般CPU負荷改善を認証しない。初回から最終でproduction sourceは同じで、追加profile fixtureだけが変わっている。
 
 共有ECS最終32Tickの最大は15.625ms内だが、自然GC、通常tiered、描画／host込み、別配置、長期安定64Hzは未確認。raw phase4区間はタイマー付き補助観測として分離する。保存要求時には延期したbyte生成・SHA・公開copyを実行するため、毎TickSaveする利用やcommand末尾でSaveするGame1Tickの全応答改善を、このStep計測から主張しない。Sessionの作成・明示編集・Load／Restore、独立Bridgeの公開Stepはeager経路を維持する。
 
@@ -56,4 +58,6 @@ pathは絶対path、出力は未作成directory。最小6projectとlinked混在f
 
 4つの`product-*.json`が初回／最終のsource・DLL manifest。実行後にBridgeの既存コメント1行だけを、encodingから意味／保存長検査の説明へ更新した。実行対象のsourceはmanifestに保持し、文言変更を新たな実行結果として扱わない。
 
-完了・入力hashは[completion.json](../artifacts/physics-deferred-snapshots/completion.json)、私有Build／mirror／CLI cacheの削除は[cleanup.json](../artifacts/physics-deferred-snapshots/cleanup.json)へ記録する。reportは数値・確認結果を保持して空白だけを圧縮し、[storage.json](../artifacts/physics-deferred-snapshots/storage.json)へ元hash・圧縮後hashと`JsonElement.DeepEquals`を残す。共有NuGet／工具と受理原本を保持する。
+完了・入力hashは[completion.json](../artifacts/physics-deferred-snapshots/completion.json)、私有Build／mirror／CLI cache750file・28,076,587bytesの削除は[cleanup.json](../artifacts/physics-deferred-snapshots/cleanup.json)へ記録する。reportは数値・確認結果を保持して空白だけを圧縮し、[storage.json](../artifacts/physics-deferred-snapshots/storage.json)へ元hash・圧縮後hashと`JsonElement.DeepEquals`を残す。共有NuGet／工具と受理原本を保持する。
+
+今回の結果は10個のJSON・計568,947bytesだけを残した。実行用DLL／mirror／CLI cacheと境界fixtureの大きなbyte列は保存していない。
