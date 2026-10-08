@@ -15,6 +15,11 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     private Task? work;
     private string? error;
     private bool disposed,closing,closed,playing;
+    private readonly DevelopmentFixedStepLoop fixedLoop;
+    private bool rebaseClockAfterWork,pauseRequested,drivingClick;
+    private int automaticStepCount;
+    private long automaticTicks,catchUpFrames;
+    private int lastAutomaticStepCount,maximumAutomaticStepCount;
     private int selectedEntity,selectedField,selectedJoint;
     private EntitySelection? entitySelection;
     private (string Component,string Field)? fieldSelection;
@@ -30,28 +35,33 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     private const int MaximumCommandBytes=256*1024;
     private readonly record struct EntitySelection(string Id,int Index,uint Generation);
     private readonly record struct JointView(uint Id,ulong Generation,string Kind,string EntityA,int IndexA,uint GenerationA,string EntityB,int IndexB,uint GenerationB,string Summary);
-    private bool Mutable=>controller.Client.Reply.Profile is "physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
-    private bool JointEditing=>controller.Client.Reply.Profile is "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
-    private bool AuthoringEditing=>controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3";
+    private bool Mutable=>ProductionSceneEditing||controller.Client.Reply.Profile is "physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
+    private bool JointEditing=>ProductionSceneEditing&&ProductionCapability("joints")||controller.Client.Reply.Profile is "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3";
+    private bool AuthoringEditing=>ProductionSceneEditing||controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3";
     internal int Actions{get;private set;}
-    internal PhysicsDevelopmentWindow(PhysicsDevelopmentController controller,string output)
+    internal PhysicsDevelopmentWindow(PhysicsDevelopmentController controller,string output,int maximumCatchUpSteps=8)
     {
-        this.controller=controller;this.output=output;if(active is not null)throw new InvalidOperationException("One Console window.");active=this;
+        if(maximumCatchUpSteps is <1 or >32)throw new ArgumentOutOfRangeException(nameof(maximumCatchUpSteps));
+        this.controller=controller;this.output=output;
+        fixedLoop=new(System.Diagnostics.Stopwatch.Frequency,DevelopmentOwner.ControlOf(controller.Client.Current.State).TickHz,maximumCatchUpSteps);
+        fixedLoop.Reset(System.Diagnostics.Stopwatch.GetTimestamp(),paused:true);
+        if(active is not null)throw new InvalidOperationException("One Console window.");active=this;
         nint name=Marshal.StringToHGlobalUni("Engine.PhysicsDevelopment.Console");
         var wc=new NativeWindow.WindowClass{Instance=NativeWindow.Module(null),Procedure=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nuint,nint,nint>)&Procedure,ClassName=name,Background=6};
         try{if(NativeWindow.Register(ref wc)==0)throw new InvalidOperationException("Register Console");}finally{Marshal.FreeHGlobal(name);}
-        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,Mutable||ControllerMutable?1000:820,0,0,wc.Instance,0);
+        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",MixedRagdoll?"Ragdoll + Dynamic boxes / ECS / Jobs — Console / Reload":Ragdoll?"Ragdoll fixed bones / Physics / Recovery — Console / Reload":ProductionController?"Controller D16 / J18 / Yaw17 / Locomotion23 / Integrated24 / Route25 / Coupled26 / Material27 / Joint28 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,ProductionJointTypes?1460:ProductionMaterials?1350:ProductionRoutes||ProductionCoupled?1270:ProductionPlatforms?1210:ProductionSceneEditing?1120:Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
         if(window==0)throw new InvalidOperationException("Create Console");
         entities=Control("LISTBOX","",0x50a00101,10,75,235,285,301);
         fields=Control("LISTBOX","",0x50a00101,255,75,450,285,302);
         value=Control("EDIT","",0x50800080,255,365,315,27,303);Button(12,"Set field",580,365,125);
-        int x=10;foreach(var item in new[]{(1,"Step"),(2,"Play / Pause"),(3,Mutable?"Sphere":"Jump"),(4,Mutable?"Box":"Floor"),(5,"Save"),(6,"Load"),(7,"Replay"),(8,"Reset"),(9,"Restart")}){Button(item.Item1,item.Item2,x,10,item.Item1==2?110:80);x+=item.Item1==2?115:85;}
-        Button(13,"Spawn entity",10,365,115);Button(14,"Destroy entity",130,365,115);Button(15,"Add label",10,400,115);Button(16,"Remove label",130,400,115);Button(17,"RNG",255,400,80);
-        Button(19,Mutable?"Capsule":"Move right",345,400,110);Button(20,Mutable?"Reuse body ID":"Move left",460,400,110);Button(21,Mutable?"Stale handle":"Stop move",575,400,130);
-        Control("STATIC",ControllerMutable?"Full command (JSON string array; input: UUID, slot, generation, dx, dy, dz, jump)":Mutable?"Body command: [\"body-spawn\",\"UUID\",\"ID\",\"Sphere\",\"0\",\"4294967296\",\"0\"]":"Full command (JSON string array, e.g. [\"input\",\"67108864\",\"0\",\"0\",\"false\"])",0x50000000,10,440,695,22,0);
+        int x=10;foreach(var item in new[]{(1,"Step"),(2,"Play / Pause"),(3,Ragdoll?"Physics":Mutable?"Sphere":"Jump"),(4,Ragdoll?"Recovery":Mutable?"Box":"Floor"),(5,"Save"),(6,"Load"),(7,"Replay"),(8,"Reset"),(9,"Restart")}){Button(item.Item1,item.Item2,x,10,item.Item1==2?110:80);x+=item.Item1==2?115:85;}
+        Button(13,MixedRagdoll?"Hit ragdoll":"Spawn entity",10,365,115);Button(14,MixedRagdoll?"Launch box":"Destroy entity",130,365,115);Button(15,"Add label",10,400,115);Button(16,"Remove label",130,400,115);Button(17,"RNG",255,400,80);
+        if(MixedRagdoll)Button(22,"Step x32",720,365,180);
+        Button(19,Ragdoll?"Blend 50%":Mutable?"Capsule":"Move right",345,400,110);Button(20,Ragdoll?"Blend 100%":Mutable?"Reuse body ID":"Move left",460,400,110);Button(21,Ragdoll?"Animation":Mutable?"Stale handle":"Stop move",575,400,130);
+        Control("STATIC",Ragdoll?"Commands: ragdoll-physics / ragdoll-recovery / ragdoll-blend [raw] / ragdoll-animation":ProductionJointTypes?"Commands: joint-spawn28 / joint-edit28; full Joint and endpoint lifetimes, canonical owned definition":ProductionMaterials?"Commands: material-edit UUID,index,generation,expected,replacement; inherit or raw3+combine2":ProductionCoupled?"Commands: controller-input / platform-angular / body-impulse (UUID,index,generation)":ProductionRoutes?"Commands: input / platform-route / platform-yaw / platform-stop (UUID,index,generation)":ProductionPlatforms?ProductionCapability("yawPlatforms")?"Commands: input / platform-motion / platform-yaw / platform-stop / platform-target (full handle)":"Commands: input / platform-motion / platform-stop / platform-target (full handle)":ProductionController?"Commands: right / left / clear-input; Yaw: yaw-right / yaw-left / clear-target":ControllerMutable?"Full command (JSON string array; input: UUID, slot, generation, dx, dy, dz, jump)":Mutable?"Body command: [\"body-spawn\",\"UUID\",\"ID\",\"Sphere\",\"0\",\"4294967296\",\"0\"]":"Full command (JSON string array, e.g. [\"input\",\"67108864\",\"0\",\"0\",\"false\"])",0x50000000,10,440,695,22,0);
         command=Control("EDIT","[\"step\"]",0x50800080,10,466,565,30,304);Button(10,"Execute",585,466,120);
         NativeWindow.Send(command,0xc5,MaximumCommandBytes,0);
-        Control("STATIC",(ControllerMutable?"PhysicsMutableControllerLogic.cs":Mutable?"PhysicsMutableLogic.cs":"PhysicsWalkLogic.cs")+" — CoreCLR Method / build and restored process switch",0x50000000,10,510,695,22,0);
+        Control("STATIC",(ProductionController||Ragdoll?"PhysicsControllerLogic.cs":ControllerMutable?"PhysicsMutableControllerLogic.cs":Mutable?"PhysicsMutableLogic.cs":"PhysicsWalkLogic.cs")+" — CoreCLR Method / build and restored process switch",0x50000000,10,510,695,22,0);
         source=Control("EDIT",DevelopmentOwner.SourceOf(controller.Client.Current.State),0x50b010c4,10,535,695,195,305);
         NativeWindow.Send(source,0xc5,65536,0);
         Button(11,"Apply method",720,535,180);Button(18,"Build / Reload",720,575,180);
@@ -70,7 +80,8 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         }
         status=Control("STATIC","",0x50000000,10,45,1110,28,0);
         var initial=controller.Client.Reply.Entities.FirstOrDefault();if(initial is not null)entitySelection=new(initial.Id,initial.Index,initial.Generation);
-        if(ControllerMutable)CreateControllerControls();NativeWindow.SetTimer(window,1,16,0);Refresh();NativeWindow.Show(window,5);NativeWindow.Update(window);
+        if(Ragdoll)foreach(int id in MixedRagdoll?new[]{12,15,16,17}:new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],0);
+        if(ControllerMutable)CreateControllerControls();if(ProductionController)CreateProductionControllerControls();NativeWindow.SetTimer(window,1,16,0);Refresh();RebasePlayClock();NativeWindow.Show(window,5);NativeWindow.Update(window);
     }
     internal nint Handle=>window;
     private nint Control(string cls,string title,uint style,int x,int y,int w,int h,int id)=>NativeWindow.Create(0,cls,title,style,x,y,w,h,window,id,NativeWindow.Module(null),0);
@@ -97,8 +108,8 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         NativeWindow.Send(entities,NativeWindow.ListSetSelection,unchecked((nuint)selectedEntity),0);RefreshFields();
         RefreshJoints();
         RefreshAuthoring();
-        if(ControllerMutable)RefreshController();
-        NativeWindow.Text(status,$"{reply.Runtime} PID {reply.ProcessId} · Tick {reply.Tick} · {reply.RunMode} · epoch {reply.SimEpoch} · {reply.Status} {reply.Code} {error}");NativeWindow.Invalidate(window,0,0);
+        if(ControllerMutable)RefreshController();if(ProductionController)RefreshProductionController();if(Ragdoll)RefreshRagdollControls();
+        NativeWindow.Text(status,$"{reply.Runtime} PID {reply.ProcessId} · Tick {reply.Tick} · {reply.RunMode} · fixed {fixedLoop.TickHz}Hz x{lastAutomaticStepCount}/{fixedLoop.MaximumCatchUpSteps} · capped {fixedLoop.TotalDiscardedElapsedSeconds:F3}s · epoch {reply.SimEpoch} · {reply.Status} {reply.Code} {error}");NativeWindow.Invalidate(window,0,0);
     }
     private JointView[] JointViews()
     {
@@ -142,10 +153,11 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         if(!JointEditing)throw new DevelopmentException("CONSOLE_JOINT_LEGACY_DISABLED");
         const string floor="76000000-0000-4000-8000-000000000064",trigger="76000000-0000-4000-8000-0000000000c8";
         var all=controller.Client.Reply.Entities;
-        var eligible=AuthoringEditing?AuthoringDefinitions().GetProperty("bodies").EnumerateArray().Where(b=>!b.GetProperty("static").GetBoolean()&&!b.GetProperty("kinematic").GetBoolean()).Select(b=>b.GetProperty("entity").GetString()!).ToHashSet(StringComparer.Ordinal):null;
+        var eligible=AuthoringEditing?AuthoringDefinitions().GetProperty("bodies").EnumerateArray().Where(b=>!b.GetProperty("static").GetBoolean()&&!b.GetProperty("kinematic").GetBoolean()&&(!b.TryGetProperty("pinned",out var pinned)||!pinned.GetBoolean())).Select(b=>b.GetProperty("entity").GetString()!).ToHashSet(StringComparer.Ordinal):null;
         var bodies=all.Where(e=>e.Id!=floor&&e.Id!=trigger&&e.Fields.Any(f=>f.Name=="physics-binding.colliderId")&&(eligible is null||eligible.Contains(e.Id))).ToArray();
         var a=all.SingleOrDefault(e=>e.Id==floor&&e.Fields.Any(f=>f.Name=="physics-binding.colliderId"&&f.Value=="100"));
         var b=reuse is {} old?bodies.SingleOrDefault(e=>e.Id==old.EntityB):bodies.SingleOrDefault(e=>e.Id==(selectedEndpoint??Entity()));
+        if(ProductionSceneEditing)a=reuse is {} previous?bodies.SingleOrDefault(e=>e.Id==previous.EntityA):bodies.FirstOrDefault(e=>e.Id!=b?.Id);
         if(a is null||b is null)throw new DevelopmentException("CONSOLE_JOINT_ENDPOINTS");
         // A shortcut refers to both original endpoint lifetimes, even when a UUID is reused.
         if(reuse is {} token&&(token.EntityA!=a.Id||token.IndexA!=a.Index||token.GenerationA!=a.Generation||token.EntityB!=b.Id||token.IndexB!=b.Index||token.GenerationB!=b.Generation))throw new DevelopmentException("CONSOLE_JOINT_ENDPOINT_LIFETIME");
@@ -161,20 +173,82 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         var values=all[selectedEntity].Fields;selectedField=fieldSelection is {} selected?Array.FindIndex(values,f=>f.ComponentId==selected.Component&&f.FieldId==selected.Field):-1;
         if(selectedField<0)fieldSelection=null;NativeWindow.Send(fields,NativeWindow.ListSetSelection,unchecked((nuint)selectedField),0);NativeWindow.Text(value,selectedField>=0?values[selectedField].Value:"");
     }
-    private void Begin(Action action)
+    private void Begin(Action action,bool rebaseClock=false,bool clearError=true)
     {
-        if(work is not null)return;error=null;Actions++;
+        if(work is not null)return;if(clearError)error=null;Actions++;
+        if(rebaseClock){fixedLoop.Pause(System.Diagnostics.Stopwatch.GetTimestamp());rebaseClockAfterWork=true;}
         work=Task.Run(()=>{try{action();}catch(Exception e){error=e.Message;}finally{NativeWindow.Post(window,NativeWindow.WorkCompleted,0,0);}});
+    }
+    private void RebasePlayClock()
+    {
+        long now=System.Diagnostics.Stopwatch.GetTimestamp();
+        if(playing&&!closing)fixedLoop.Resume(now);else fixedLoop.Pause(now);
+        rebaseClockAfterWork=false;
+    }
+    private void SetRunMode(bool play)
+    {
+        var reply=controller.Client.Send(play?"play":"pause");
+        if(reply.Status=="rejected")throw new DevelopmentException(reply.Code??"CONSOLE_RUN_MODE_REJECTED");
+    }
+    private void PumpFixedUpdates()
+    {
+        if(!playing||closing||work is not null||drivingClick)return;
+        var frame=fixedLoop.Advance(System.Diagnostics.Stopwatch.GetTimestamp());
+        if(frame.StepCount==0)return;
+        automaticStepCount=frame.StepCount;
+        Begin(()=>
+        {
+            var reply=controller.Client.Send("fixed-step",[frame.StepCount.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            if(reply.Status=="rejected")throw new DevelopmentException(reply.Code??"CONSOLE_FIXED_STEP_REJECTED");
+        });
+    }
+    private void CompleteWork(nint hwnd)
+    {
+        work?.GetAwaiter().GetResult();work=null;
+        bool stopAfterBatch=pauseRequested||(automaticStepCount>0&&error is not null);
+        if(automaticStepCount>0&&error is null)
+        {
+            if(!pauseRequested)fixedLoop.ConsumeSteps(automaticStepCount);
+            automaticTicks+=automaticStepCount;lastAutomaticStepCount=automaticStepCount;
+            maximumAutomaticStepCount=Math.Max(maximumAutomaticStepCount,automaticStepCount);
+            if(automaticStepCount>1)catchUpFrames++;
+        }
+        automaticStepCount=0;pauseRequested=false;
+        if(stopAfterBatch)
+        {
+            playing=false;fixedLoop.Pause(System.Diagnostics.Stopwatch.GetTimestamp());
+            if(controller.Client.Reply.RunMode=="playing")
+            {
+                Begin(()=>SetRunMode(false),rebaseClock:true,clearError:false);
+                return;
+            }
+        }
+        Refresh();
+        if(rebaseClockAfterWork||fixedLoop.IsPaused==playing)RebasePlayClock();
+        if(closing){NativeWindow.DestroyWindow(hwnd);return;}
+        PumpFixedUpdates();
     }
     private void Invoke(int id)
     {
-        if(ControllerMutable&&id>=35&&id<=43){Begin(()=>ControllerAction(id));return;}
+        if(id==2&&work is not null)
+        {
+            if(playing){playing=false;pauseRequested=true;fixedLoop.Pause(System.Diagnostics.Stopwatch.GetTimestamp());}
+            return;
+        }
+        if(MixedRagdoll&&id==22){Begin(()=>RagdollStep(32),rebaseClock:true);return;}
+        if(MixedRagdoll&&id is 13 or 14){Begin(()=>RagdollAction(id));return;}
+        if(Ragdoll&&id is 3 or 4 or 19 or 20 or 21){Begin(()=>RagdollAction(id));return;}
+        if(Ragdoll&&id is 12 or 13 or 14 or 15 or 16 or 17){error="CONSOLE_RAGDOLL_READ_ONLY";return;}
+        if(ProductionJointTypes&&id is 53 or 54){Begin(()=>JointTypesAction(id));return;}
+        if(ProductionMaterials&&id is >=49 and <=52){Begin(()=>MaterialAction(id));return;}
+        if(ProductionPlatforms&&id is >=35 and <=48){Begin(()=>ProductionControllerAction(id));return;}
+        if(ProductionController&&id is 3 or 4 or 19 or 20 or 21){Begin(()=>ProductionControllerAction(id));return;}if(ProductionController&&(id is 12 or 13 or 15 or 16 or 17||id==14&&!ProductionSceneEditing)){error="CONSOLE_CONTROLLER_READ_ONLY";return;}if(ControllerMutable&&id>=35&&id<=43){Begin(()=>ControllerAction(id));return;}
         if(work is not null)return;
         if(id is >=27 and <=34&&!AuthoringEditing){error="CONSOLE_AUTHORING_LEGACY_DISABLED";return;}
         if(id is >=22 and <=26&&!JointEditing){error="CONSOLE_JOINT_LEGACY_DISABLED";return;}
-        if(id==2){playing=!playing;Begin(()=>controller.Client.Send(playing?"play":"pause"));return;}
-        if(id==10){string text=ReadText(command,MaximumCommandBytes);Begin(()=>{DevelopmentFormat.StrictJson(DevelopmentFormat.Utf8.GetBytes(text),MaximumCommandBytes);using var json=JsonDocument.Parse(text);var a=json.RootElement.EnumerateArray().Select(v=>v.GetString()??throw new DevelopmentException("COMMAND_STRING")).ToArray();if(a.Length==0)throw new DevelopmentException("COMMAND_EMPTY");DevelopmentFormat.ValidateCommand(new(a[0],a[1..]));controller.Client.Send(a[0],a[1..]);});return;}
-        if(id is 11 or 18){string code=ReadText(source);Begin(()=>{playing=false;if(id==11)controller.Client.Send("method",source:code);else controller.Reload(code);});return;}
+        if(id==2){bool requestedPlay=!playing;playing=requestedPlay;Begin(()=>SetRunMode(requestedPlay),rebaseClock:true);return;}
+        if(id==10){string text=ReadText(command,MaximumCommandBytes);Begin(()=>{DevelopmentFormat.StrictJson(DevelopmentFormat.Utf8.GetBytes(text),MaximumCommandBytes);using var json=JsonDocument.Parse(text);var a=json.RootElement.EnumerateArray().Select(v=>v.GetString()??throw new DevelopmentException("COMMAND_STRING")).ToArray();if(a.Length==0)throw new DevelopmentException("COMMAND_EMPTY");DevelopmentFormat.ValidateCommand(new(a[0],a[1..]));controller.Client.Send(a[0],a[1..]);},rebaseClock:true);return;}
+        if(id is 11 or 18){string code=ReadText(source);Begin(()=>{if(id==11)controller.Client.Send("method",source:code);else controller.Reload(code);},rebaseClock:true);return;}
         if(id==12){var selected=Selected();if(selectedField<0||fieldSelection is not {} key)throw new DevelopmentException("CONSOLE_FIELD_SELECTION");var field=selected.Fields.Single(f=>f.ComponentId==key.Component&&f.FieldId==key.Field);string entity=selected.Id,text=ReadText(value);Begin(()=>controller.Client.Send("set",[entity,field.ComponentId,field.FieldId,text]));return;}
         if(id==30){string[] edit=BodyEditArguments(ReadText(bodyDefinition));Begin(()=>{if(controller.Client.Send("body-edit",edit).Status!="rejected")previousBodyEdit=edit.ToArray();});return;}
         if(id is 22 or 23){string endpoint=Entity();Begin(()=>SpawnJoint(id==22?"BallSocket":"Hinge",selectedEndpoint:endpoint));return;}
@@ -186,7 +260,11 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
             {
                 uint body=uint.Parse(selected.Fields.Single(f=>f.Name=="physics-binding.colliderId").Value,System.Globalization.CultureInfo.InvariantCulture);
                 if(AuthoringEditing&&TerrainView(selected) is {} terrain){Begin(()=>DestroyTerrain(selected,terrain));}
-                else Begin(()=>{var reply=controller.Client.Send("body-destroy",[entity,selected.Index.ToString(System.Globalization.CultureInfo.InvariantCulture),selected.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)]);if(reply.Status!="rejected")removed=(entity,body,selected.Index,selected.Generation);});
+                else
+                {
+                    if(ProductionSceneEditing&&BodyView(selected).GetProperty("pinned").GetBoolean()){error="CONSOLE_BODY_PINNED";return;}
+                    Begin(()=>{var reply=controller.Client.Send("body-destroy",[entity,selected.Index.ToString(System.Globalization.CultureInfo.InvariantCulture),selected.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture)]);if(reply.Status!="rejected")removed=(entity,body,selected.Index,selected.Generation);});
+                }
             }
             else Begin(()=>controller.Client.Send(id==14?"destroy":id==15?"add-label":"remove-label",[entity]));return;
         }
@@ -194,11 +272,11 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         {
             switch(id)
             {
-                case 1:controller.Client.Send("step");break;case 3:if(ControllerMutable)ControllerInput(0,true);else if(Mutable)SpawnBody("Sphere");else controller.Client.Send("jump");break;case 4:if(Mutable)SpawnBody("Box");else controller.Client.Send("floor");break;
+                case 1:if(Ragdoll)RagdollStep();else controller.Client.Send("step");break;case 3:if(ControllerMutable)ControllerInput(0,true);else if(Mutable)SpawnBody("Sphere");else controller.Client.Send("jump");break;case 4:if(Mutable)SpawnBody("Box");else controller.Client.Send("floor");break;
                 case 5:File.WriteAllBytes(Path.Combine(output,"user.devhost"),controller.Client.Current.State);break;
                 case 6:if(controller.Client.Send("restore",state:File.ReadAllBytes(Path.Combine(output,"user.devhost"))).Status!="rejected"){removed=null;removedJoint=null;removedJointCommitted=false;removedTerrain=null;previousBodyEdit=null;controllerDeleted=null;}break;
                 case 7:controller.Client.Send("replay");break;case 8:if(controller.Client.Send("reset").Status!="rejected"){removed=null;removedJoint=null;removedJointCommitted=false;removedTerrain=null;previousBodyEdit=null;controllerDeleted=null;entitySelection=null;fieldSelection=null;jointSelection=null;}break;
-                case 9:playing=false;controller.Reload();break;
+                case 9:controller.Reload();break;
                 case 13:string entityId=nextSpawnId??Guid.NewGuid().ToString("D");nextSpawnId=null;controller.Client.Send("spawn",[entityId,"pickup"]);break;case 17:controller.Client.Send("rng");break;
                 case 19:if(ControllerMutable)ControllerInput(4294967296L/256);else if(Mutable)SpawnBody("Capsule");else controller.Client.Send("input",["67108864","0","0","false"]);break;
                 case 20:if(ControllerMutable)ControllerInput(-4294967296L/256);else if(Mutable){if(removed is {} token)SpawnBody("Sphere",token.Body);else throw new DevelopmentException("CONSOLE_NO_REMOVED_BODY");}else controller.Client.Send("input",["-67108864","0","0","false"]);break;
@@ -215,7 +293,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
                 case 33:if(removedTerrain is not {} staleTerrain)throw new DevelopmentException("CONSOLE_NO_REMOVED_TERRAIN");controller.Client.Send("terrain-destroy",[staleTerrain.Owner.Id,Raw(staleTerrain.Owner.Index),Raw(staleTerrain.Owner.Generation)]);break;
                 case 34:if(previousBodyEdit is not {} staleEdit)throw new DevelopmentException("CONSOLE_NO_BODY_EDIT");controller.Client.Send("body-edit",staleEdit.ToArray());break;
             }
-        });
+        },rebaseClock:id is 1 or 6 or 7 or 8 or 9);
     }
     private void SpawnBody(string shape,uint? reuse=null)
     {
@@ -267,6 +345,11 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         {
             var entity=Selected();var body=definitions.GetProperty("bodies").EnumerateArray().SingleOrDefault(b=>SameOwner(b,entity));
             var terrain=definitions.GetProperty("terrain").EnumerateArray().SingleOrDefault(t=>SameOwner(t,entity));
+            if(ProductionSceneEditing)
+            {
+                bool bodyEditable=body.ValueKind!=JsonValueKind.Undefined&&!body.GetProperty("pinned").GetBoolean();
+                NativeWindow.Enable(buttons[14],bodyEditable||terrain.ValueKind!=JsonValueKind.Undefined?1:0);NativeWindow.Enable(buttons[30],bodyEditable?1:0);
+            }
             if(body.ValueKind!=JsonValueKind.Undefined)summary=$"{selected.Id} [{selected.Index}:{selected.Generation}] · {body.GetProperty("kind").GetString()} dimensions raw ({body.GetProperty("dimensionsXRaw").GetInt64()},{body.GetProperty("dimensionsYRaw").GetInt64()},{body.GetProperty("dimensionsZRaw").GetInt64()}) · mass {body.GetProperty("massRaw").GetInt64()} · inertia raw ({body.GetProperty("inertiaXXRaw").GetInt64()},{body.GetProperty("inertiaYYRaw").GetInt64()},{body.GetProperty("inertiaZZRaw").GetInt64()})";
             else if(terrain.ValueKind!=JsonValueKind.Undefined)summary=terrain.GetProperty("kind").GetString()=="Plane"
                 ?$"{selected.Id} [{selected.Index}:{selected.Generation}] · infinite Plane normal raw ({terrain.GetProperty("normalXRaw").GetInt64()},{terrain.GetProperty("normalYRaw").GetInt64()},{terrain.GetProperty("normalZRaw").GetInt64()}) offset {terrain.GetProperty("offsetRaw").GetInt64()} · finite display"
@@ -292,11 +375,11 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         var self=active;if(self is null)return NativeWindow.Default(hwnd,msg,wp,lp);
         try
         {
-            if(msg==NativeWindow.Command){int id=(int)(wp&65535),notification=(int)(wp>>16);if(id==301&&notification==1){self.selectedEntity=(int)NativeWindow.Send(self.entities,NativeWindow.ListGetSelection,0,0);var all=self.controller.Client.Reply.Entities;self.entitySelection=self.selectedEntity>=0&&self.selectedEntity<all.Length?new(all[self.selectedEntity].Id,all[self.selectedEntity].Index,all[self.selectedEntity].Generation):null;self.fieldSelection=null;self.RefreshFields();self.RefreshAuthoring();}else if(id==302&&notification==1){self.selectedField=(int)NativeWindow.Send(self.fields,NativeWindow.ListGetSelection,0,0);var all=self.Selected().Fields;self.fieldSelection=self.selectedField>=0&&self.selectedField<all.Length?(all[self.selectedField].ComponentId,all[self.selectedField].FieldId):null;self.RefreshFields();}else if(id==306&&notification==1){self.selectedJoint=(int)NativeWindow.Send(self.joints,NativeWindow.ListGetSelection,0,0);var all=self.JointViews();self.jointSelection=self.selectedJoint>=0&&self.selectedJoint<all.Length?(all[self.selectedJoint].Id,all[self.selectedJoint].Generation):null;}else if(notification==0&&self.buttons.ContainsKey(id))self.Invoke(id);return 0;}
-            if(msg==NativeWindow.WorkCompleted){self.work?.GetAwaiter().GetResult();self.work=null;self.Refresh();if(self.closing)NativeWindow.DestroyWindow(hwnd);return 0;}
-            if(msg==NativeWindow.Timer){if(self.playing&&self.work is null)self.Begin(()=>self.controller.Client.Send("step"));return 0;}
-            if(msg==0x10){self.playing=false;self.closing=true;self.Lifecycle("close");if(self.work is null)NativeWindow.DestroyWindow(hwnd);return 0;}
-            if(msg==NativeWindow.Destroy){self.closed=true;self.playing=false;self.Lifecycle("destroy");NativeWindow.Quit(0);return 0;}
+            if(msg==NativeWindow.Command){int id=(int)(wp&65535),notification=(int)(wp>>16);if(id==301&&notification==1){self.selectedEntity=(int)NativeWindow.Send(self.entities,NativeWindow.ListGetSelection,0,0);var all=self.controller.Client.Reply.Entities;self.entitySelection=self.selectedEntity>=0&&self.selectedEntity<all.Length?new(all[self.selectedEntity].Id,all[self.selectedEntity].Index,all[self.selectedEntity].Generation):null;self.fieldSelection=null;self.RefreshFields();self.RefreshAuthoring();self.RefreshProductionPlatforms();self.RefreshMaterialControls();self.RefreshJointTypesControls();}else if(id==302&&notification==1){self.selectedField=(int)NativeWindow.Send(self.fields,NativeWindow.ListGetSelection,0,0);var all=self.Selected().Fields;self.fieldSelection=self.selectedField>=0&&self.selectedField<all.Length?(all[self.selectedField].ComponentId,all[self.selectedField].FieldId):null;self.RefreshFields();}else if(id==306&&notification==1){self.selectedJoint=(int)NativeWindow.Send(self.joints,NativeWindow.ListGetSelection,0,0);var all=self.JointViews();self.jointSelection=self.selectedJoint>=0&&self.selectedJoint<all.Length?(all[self.selectedJoint].Id,all[self.selectedJoint].Generation):null;self.RefreshJointTypesControls();}else if(notification==0&&self.buttons.ContainsKey(id))self.Invoke(id);return 0;}
+            if(msg==NativeWindow.WorkCompleted){self.CompleteWork(hwnd);return 0;}
+            if(msg==NativeWindow.Timer){self.PumpFixedUpdates();return 0;}
+            if(msg==0x10){self.playing=false;self.closing=true;self.pauseRequested=true;self.fixedLoop.Pause(System.Diagnostics.Stopwatch.GetTimestamp());self.Lifecycle("close");if(self.work is null)NativeWindow.DestroyWindow(hwnd);return 0;}
+            if(msg==NativeWindow.Destroy){self.closed=true;self.playing=false;self.fixedLoop.Pause(System.Diagnostics.Stopwatch.GetTimestamp());self.Lifecycle("destroy");NativeWindow.Quit(0);return 0;}
             if(msg==NativeWindow.Paint){self.Paint(hwnd);return 0;}
         }
         catch(Exception e){self.error=e.Message;}
@@ -308,8 +391,18 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     }
     private void Lifecycle(string phase)=>File.AppendAllText(Path.Combine(output,"window-lifecycle.txt"),phase+Environment.NewLine);
     internal void Run(){Lifecycle("run");while(!closed){Pump();if(!closed)Thread.Sleep(1);}work?.GetAwaiter().GetResult();work=null;Lifecycle("run-complete");}
-    internal void Pump(){while(!closed&&NativeWindow.PeekMessage(out var msg,0,0,0,1)!=0){if(msg.Id==0x12){closed=true;Lifecycle("quit");break;}NativeWindow.Translate(ref msg);NativeWindow.Dispatch(ref msg);}}
-    internal void Click(int id){NativeWindow.Send(buttons[id],NativeWindow.ButtonClick,0,0);var timer=System.Diagnostics.Stopwatch.StartNew();while(work is not null){Pump();if(timer.Elapsed.TotalSeconds>(ControllerMutable?720:180))throw new TimeoutException("Console control");Thread.Sleep(5);}Pump();if(error is not null)throw new DevelopmentException(error);}
+    internal void Pump(){while(!closed&&NativeWindow.PeekMessage(out var msg,0,0,0,1)!=0){if(msg.Id==0x12){closed=true;Lifecycle("quit");break;}NativeWindow.Translate(ref msg);NativeWindow.Dispatch(ref msg);if(msg.Id==NativeWindow.WorkCompleted)return;}}
+    internal void Click(int id)
+    {
+        drivingClick=true;
+        try{NativeWindow.Send(buttons[id],NativeWindow.ButtonClick,0,0);var timer=System.Diagnostics.Stopwatch.StartNew();while(work is not null){Pump();if(timer.Elapsed.TotalSeconds>(ControllerMutable?720:180))throw new TimeoutException("Console control");Thread.Sleep(5);}Pump();if(error is not null)throw new DevelopmentException(error);}
+        finally{drivingClick=false;}
+    }
+    internal void PumpFor(TimeSpan duration)
+    {
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        while(timer.Elapsed<duration){Pump();Thread.Sleep(1);}
+    }
     internal void SetSource(string text)=>NativeWindow.Text(source,text);
     internal void NextSpawn(string id)=>nextSpawnId=id;
     internal void SelectField(string entityId,string fieldName,string text)
@@ -326,5 +419,10 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     internal void SetBodyDefinition(string text)=>NativeWindow.Text(bodyDefinition,text);
     internal string JointDisabledReason=>jointStatus==0?"":ReadText(jointStatus);
     internal void SelectJoint(uint id){var all=JointViews();selectedJoint=Array.FindIndex(all,j=>j.Id==id);if(selectedJoint<0)throw new DevelopmentException("CONSOLE_JOINT_SELECTION");jointSelection=(all[selectedJoint].Id,all[selectedJoint].Generation);NativeWindow.Send(joints,NativeWindow.ListSetSelection,(nuint)selectedJoint,0);}
-    public void Dispose(){if(disposed)return;disposed=true;playing=false;work?.GetAwaiter().GetResult();NativeWindow.KillTimer(window,1);if(NativeWindow.IsWindow(window)!=0)NativeWindow.DestroyWindow(window);NativeWindow.Unregister("Engine.PhysicsDevelopment.Console",NativeWindow.Module(null));active=null;}
+    internal long AutomaticTicks=>automaticTicks;
+    internal long CatchUpFrames=>catchUpFrames;
+    internal int LastAutomaticStepCount=>lastAutomaticStepCount;
+    internal int MaximumAutomaticStepCount=>maximumAutomaticStepCount;
+    internal double DiscardedPlaySeconds=>fixedLoop.TotalDiscardedElapsedSeconds;
+    public void Dispose(){if(disposed)return;disposed=true;playing=false;fixedLoop.Pause(System.Diagnostics.Stopwatch.GetTimestamp());work?.GetAwaiter().GetResult();NativeWindow.KillTimer(window,1);if(NativeWindow.IsWindow(window)!=0)NativeWindow.DestroyWindow(window);NativeWindow.Unregister("Engine.PhysicsDevelopment.Console",NativeWindow.Module(null));active=null;}
 }

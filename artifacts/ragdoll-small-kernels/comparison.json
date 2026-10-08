@@ -1,0 +1,102 @@
+{
+  "baseCommit": "024ebb6a7fa7f07d21cd385ca82f50d43f2287d7",
+  "clock": "64Hz 15.625ms/Tick",
+  "scope": "Windows x64 CoreCLR10.0.12 SDK10.0.401 Release, fixed TieredCompilation=0, accepted Tick112, warm113-114 timed115-122, each layer serial/4worker; outer save/hash/disk excluded",
+  "short": [
+    {
+      "layer": "raw-world",
+      "workers": 0,
+      "beforeMedianMs": 27.1399,
+      "afterMedianMs": 23.1107,
+      "beforeMaxMs": 33.9435,
+      "afterMaxMs": 30.9496,
+      "medianReductionPercent": 14.84603848945648,
+      "beforeAllocation8Ticks": 59358240,
+      "afterAllocation8Ticks": 45000944,
+      "allocationReductionPercent": 24.187536557687693
+    },
+    {
+      "layer": "raw-world",
+      "workers": 4,
+      "beforeMedianMs": 26.603650000000002,
+      "afterMedianMs": 23.30155,
+      "beforeMaxMs": 30.5252,
+      "afterMaxMs": 30.8718,
+      "medianReductionPercent": 12.412206595711506,
+      "beforeAllocation8Ticks": 60454152,
+      "afterAllocation8Ticks": 46096856,
+      "allocationReductionPercent": 23.749065242036636
+    },
+    {
+      "layer": "shared-ecs-session",
+      "workers": 0,
+      "beforeMedianMs": 28.8408,
+      "afterMedianMs": 25.943150000000003,
+      "beforeMaxMs": 38.466,
+      "afterMaxMs": 31.1787,
+      "medianReductionPercent": 10.047051399406392,
+      "beforeAllocation8Ticks": 81721760,
+      "afterAllocation8Ticks": 67078184,
+      "allocationReductionPercent": 17.91882113160559
+    },
+    {
+      "layer": "shared-ecs-session",
+      "workers": 4,
+      "beforeMedianMs": 28.18705,
+      "afterMedianMs": 25.20445,
+      "beforeMaxMs": 30.9846,
+      "afterMaxMs": 26.299,
+      "medianReductionPercent": 10.581454958926162,
+      "beforeAllocation8Ticks": 82948424,
+      "afterAllocation8Ticks": 68303992,
+      "allocationReductionPercent": 17.65486466626539
+    },
+    {
+      "layer": "game-execute-step",
+      "workers": 0,
+      "beforeMedianMs": 29.30315,
+      "afterMedianMs": 25.364400000000003,
+      "beforeMaxMs": 31.5069,
+      "afterMaxMs": 26.7895,
+      "medianReductionPercent": 13.441387700639673,
+      "beforeAllocation8Ticks": 83697504,
+      "afterAllocation8Ticks": 69053592,
+      "allocationReductionPercent": 17.496235013173155
+    },
+    {
+      "layer": "game-execute-step",
+      "workers": 4,
+      "beforeMedianMs": 29.092,
+      "afterMedianMs": 24.874200000000002,
+      "beforeMaxMs": 31.3409,
+      "afterMaxMs": 27.44,
+      "medianReductionPercent": 14.498143819606756,
+      "beforeAllocation8Ticks": 84923728,
+      "afterAllocation8Ticks": 70280312,
+      "allocationReductionPercent": 17.243020702058676
+    }
+  ],
+  "originalScene128TickStateEventsExact": true,
+  "originalJointContactEvidenceExact": true,
+  "originalOracle28CasesExact": true,
+  "positionIterations1886": 1886,
+  "maxPositionIterations99": 99,
+  "normalTiered": [
+    {
+      "name": "converged collision-scene serial; ticks33-128; 32 warm scene ticks",
+      "medianMs": 8.48945,
+      "maximumMs": 36.0624,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    },
+    {
+      "name": "converged collision-scene workers4; ticks33-128; 32 warm scene ticks",
+      "medianMs": 8.4727,
+      "maximumMs": 35.1824,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    }
+  ],
+  "newSolverOrSavedSchema": false,
+  "stable64HzAchieved": false
+}

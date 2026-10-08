@@ -1,0 +1,96 @@
+{
+  "status": "completed-limited-cpu",
+  "baseCommit": "8d9ab8a109f39ee216b88948c1bf67d06b648439",
+  "branch": "codex/physics-controller-next",
+  "worldMagic": "PHYJP643",
+  "contract": "physics-discrete-ballhinge-acyclic-row64-position64-coupled-minimumdegree-symbolicfill-canonicalrowtie-rawldl-pivot64raw-linearresidual1024plus-l1rhs4096over-scale-globalcontact64-cold-nonnegative-pgs64-directedrawcertificate-slophalf-oneapply-commonposecap-scalequarter-inward1raw-postjointmetric-or-linearresidual-fulliterationpose-rollback-pgs-precertpose-skip-jointcertfirstmetric-reuse-postcomplete-current-contact-certificate-postpose-limitwarm-refresh-v3",
+  "scope": "Explicit coupled tree Ball/Hinge primitive solver, same residual bounds, shared ECS/Game/Lab/Console profile integration; limited Windows CoreCLR CPU checks",
+  "reports": [
+    {
+      "path": "scene-final/report.json",
+      "status": "passed",
+      "count": 768,
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b"
+    },
+    {
+      "path": "scene-control/report.json",
+      "status": "passed",
+      "count": 581,
+      "sha256": "eacb9ec5a6858c7ac30949a4d46484237f255b170515bfb0f7a17d4b2abb3214"
+    },
+    {
+      "path": "impact-memo/report.json",
+      "status": "passed",
+      "count": 229,
+      "sha256": "ad070afd7fad0e19803aefad5ab7a684df9a8e918e49bc6d644a583df92650c3"
+    },
+    {
+      "path": "old642-late/report.json",
+      "status": "passed",
+      "count": 175,
+      "sha256": "f71e1c10891f5c539c5635d2649627d8986e04bd00633605297f616fda4586c3"
+    },
+    {
+      "path": "old641-compat/report.json",
+      "status": "passed",
+      "count": 175,
+      "sha256": "35be62c8393a0494c49b9a55016cb2f7fc11d47cc7be115e1af6cab11d7a2e72"
+    },
+    {
+      "path": "lab-cpu/report.json",
+      "status": "passed",
+      "count": 10,
+      "sha256": "c5e5b04aae967e6c68a7759bcaefb6b382dab38fc1db31de6fbf95ecaac995cd"
+    },
+    {
+      "path": "legacy-ccd-resume/report.json",
+      "status": "passed",
+      "count": 1,
+      "sha256": "e7511430c86cd9678beacb839f2169b07517e7fa8dac169bc952e6ebd0e25a34"
+    },
+    {
+      "path": "legacy-ccd-resume/comparison.json",
+      "status": "passed",
+      "count": 2,
+      "sha256": "4a0ae526c9c1dafd544e39be05f70c5afbcb341952817e11a38068ef83ed5e02"
+    }
+  ],
+  "full128StateAndEventChecks": "comparison.json",
+  "newAcceptedScene": [
+    {
+      "path": "scene-final/final.ragecs",
+      "bytes": 47018,
+      "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+    },
+    {
+      "path": "scene-final/late-midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+    },
+    {
+      "path": "scene-final/midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+    },
+    {
+      "path": "scene-final/pending-hit.game",
+      "bytes": 46870,
+      "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+    }
+  ],
+  "normalWorkers4MaximumMilliseconds": 25.1536,
+  "normalWorkers4OverBudgetTicks": 4,
+  "fixedImpactWorkers4MedianMilliseconds": 11.7499,
+  "fixedImpactWorkers4MaximumMilliseconds": 16.8622,
+  "stable64HzAchieved": false,
+  "deletedFiles": 701,
+  "deletedBytes": 142409979,
+  "unverified": [
+    "Visible Coupled Lab/Console operations",
+    "NativeAOT and other targets",
+    "Long play and rendering/IPC-inclusive stable64Hz",
+    "General rigs, cycles, more than64 Joint rows and unsupported profiles"
+  ],
+  "receipt": "source.json + products.json + evidence-format.json",
+  "buildCacheRetained": false
+}

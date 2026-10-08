@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 9,
+  "id": "physics-controller-development-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "PhysicsControllerGame",
+  "serializer": "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28+PHYCGM30",
+  "saveMigration": "version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-version27-material-version28-jointtypes-version30-hull-strict-no-profile-or-layout-migration",
+  "sourceFiles": [
+    "ControllerScene.cs.template", "ControllerSceneCommands.cs.template", "ControllerHullAuthoring.cs.template", "PhysicsControllerGame.cs.template", "ControllerGameSnapshot.cs.template", "ControllerObservation.cs.template", "ControllerInspect.cs.template",
+    "PhysicsControllerPresentation.cs.template", "PhysicsControllerCapture.cs.template", "PhysicsControllerLogic.cs.template", "ControllerReplayHistory.cs.template", "DevelopmentCode.cs.template", "DevelopmentProgram.cs.template", "ControllerProductionChecks.cs.template", "Program.cs.template"
+  ],
+  "contentFiles": [],
+  "publicProjects": ["Engine.Contracts", "Engine.Core", "Engine.Physics", "Engine.Physics.Session", "Engine.Rendering", "Engine.Rendering.Vulkan", "Engine.Development"],
+  "shaderFiles": ["forward.vert.spv", "forward.frag.spv", "shadow.vert.spv", "ui.vert.spv", "ui.frag.spv", "forward.frag.spv.reflection.json"]
+}

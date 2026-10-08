@@ -28,7 +28,7 @@ public static partial class RigidShapeSweep
     public const int MaximumDistanceIterations = 64, MaximumAdvanceIterations = 64, MaximumBisectionIterations = 32;
     public const long ContactBandRaw = 4096, FractionBracketRaw = 4096, DistanceGuardRaw = 1024, DistanceIntervalRaw = 3072;
     private const long S = Fix64.Scale, H = S / 256;
-    private readonly record struct Leaf(uint Id, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 LocalPosition, PhysicsQuaternion LocalOrientation);
+    private readonly record struct Leaf(uint Id, RigidGeometryKind Kind, PhysicsVector3 Dimensions, PhysicsVector3 LocalPosition, PhysicsQuaternion LocalOrientation, RigidConvexHull? Hull = null);
     private readonly record struct Placed(Leaf Leaf, PhysicsVector3 Position, PhysicsQuaternion Orientation, PhysicsVector3 RootPosition, PhysicsVector3 Velocity, PhysicsVector3 Omega);
     private readonly record struct SupportPoint(PhysicsVector3 Point, uint Feature);
     private readonly record struct Vertex(PhysicsVector3 A, PhysicsVector3 B, uint FeatureA, uint FeatureB)
@@ -61,16 +61,16 @@ public static partial class RigidShapeSweep
             if ((!body.IsStatic || body.IsKinematic) && Int128.Abs((Int128)Norm(body.State.Orientation) - S) > 8) throw new RigidBodyException("SHAPE_SWEEP_UNIT_INPUT");
             Body = body; Omega = RigidContactSolver.AngularVelocity(body); Leaves = ReadLeaves(body);
             Radius = body.Geometry is { ShapeKind: RigidGeometryKind.Compound } compound
-                ? compound.Children.Max(c => checked(RigidShapeGeometry.LengthCeiling(c.LocalPosition) + LeafRadius(c.Geometry.ShapeKind, c.Geometry.Dimensions)))
+                ? compound.Children.Max(c => checked(RigidShapeGeometry.LengthCeiling(c.LocalPosition) + LeafRadius(c.Geometry.ShapeKind, c.Geometry.Dimensions,c.Geometry.Hull)))
                 : body.State.Definition.Shape switch
-            { RigidShape.Sphere => body.State.Definition.Dimensions.XRaw, RigidShape.Capsule => checked(body.State.Definition.Dimensions.XRaw + body.State.Definition.Dimensions.YRaw),
+            { RigidShape.ConvexHull => body.Geometry!.Hull!.RadiusRaw, RigidShape.Sphere => body.State.Definition.Dimensions.XRaw, RigidShape.Capsule => checked(body.State.Definition.Dimensions.XRaw + body.State.Definition.Dimensions.YRaw),
                 _ => RigidShapeGeometry.LengthCeiling(body.State.Definition.Dimensions) };
         }
         internal ContactBody At(long time)
         {
             if (time == 0 || Body.IsStatic && !Body.IsKinematic) return Body;
             var state = Body.State; var h = Fix64.FromRaw(time);
-            if(Body.IsKinematic)return Body with { State=state with { Position=state.Position+state.Velocity*h } };
+            if(Body.IsKinematic && Body.KinematicYawRateRaw==0 && Body.KinematicAngularVelocity==default)return Body with { State=state with { Position=state.Position+state.Velocity*h } };
             var derivative = new PhysicsQuaternion(Omega.XRaw, Omega.YRaw, Omega.ZRaw, 0) * state.Orientation;
             var q = state.Orientation + derivative * (h / Fix64.FromInt64(2));
             if (!q.TryNormalize(out q)) throw new RigidBodyException("SHAPE_SWEEP_ORIENTATION");
@@ -107,8 +107,13 @@ public static partial class RigidShapeSweep
         => BetweenCandidatesCore(first,second,durationRaw,true);
     internal static ShapeSweepHit[] BetweenManifoldCandidates(ContactBody first,ContactBody second,long durationRaw)
         => BetweenCandidatesCore(first,second,durationRaw,true,true);
-    private static ShapeSweepHit[] BetweenCandidatesCore(ContactBody first,ContactBody second,long durationRaw,bool boundedRest,bool manifoldRest=false)
+    internal static ShapeSweepHit[] BetweenControllerCandidates(ContactBody first,ContactBody second,long durationRaw)
+        => BetweenCandidatesCore(first,second,durationRaw,true,true,true);
+    internal static ShapeSweepHit[] BetweenStabilizedCandidates(ContactBody first,ContactBody second,long durationRaw,bool controllerRest)
+        => BetweenCandidatesCore(first,second,durationRaw,true,true,controllerRest,true);
+    private static ShapeSweepHit[] BetweenCandidatesCore(ContactBody first,ContactBody second,long durationRaw,bool boundedRest,bool manifoldRest=false,bool controllerRest=false,bool stabilizationProfile=false)
     {
+        bool coupled = first.CoupledControllerContext && second.CoupledControllerContext;
         Duration(durationRaw); var a = new Motion(first); var b = new Motion(second);
         if (first.State.Definition.Id == second.State.Definition.Id) throw new RigidBodyException("SHAPE_SWEEP_ID");
         long speed = Speed(a, b,boundedRest); var hits = new List<ShapeSweepHit>();
@@ -116,15 +121,26 @@ public static partial class RigidShapeSweep
         {
             Distance Sample(long time, long remaining)
             {
-                try { return ConvexDistance(a.Place(la, time), b.Place(lb, time), Travel(speed, remaining)); }
+                try { return ConvexDistance(a.Place(la, time), b.Place(lb, time), Travel(speed, remaining), controllerRest && coupled); }
                 catch (RigidBodyException ex) { throw new RigidBodyException(ex.Code, $"body={first.State.Definition.Id}/{second.State.Definition.Id};child={la.Id}/{lb.Id};time={time};remaining={remaining};{ex.Message}"); }
             }
             long InitialDepth() => RigidShapeCollision.Between(first, second).Where(c =>
                 first.State.Definition.Id < second.State.Definition.Id ? c.ChildA == la.Id && c.ChildB == lb.Id : c.ChildB == la.Id && c.ChildA == lb.Id)
                 .Select(c => c.PenetrationRaw).DefaultIfEmpty(0).Max();
             var hit = Advance(a, b, la, lb, durationRaw, speed, Sample, InitialDepth,boundedRest,
-                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,b,la,lb,null,durationRaw) : null,
-                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,b,la,lb,null,started) : null);
+                projectedSpeed: controllerRest ? (_,_,normal) => ControllerProjectedSpeed(a,b,normal) : null,
+                controllerProfile: controllerRest,
+                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,b,la,lb,null,durationRaw)
+                    || controllerRest && CertifiedFixedSupportRest(a,b,la,lb,null,Sample(0,durationRaw).Normal,durationRaw) : null,
+                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,b,la,lb,null,started,controllerRest) : null,
+                controllerBandRecovery: controllerRest || stabilizationProfile ? started =>
+                {
+                    ShapeSweepHit? continuation = null;
+                    bool proved = controllerRest && TryControllerYawBoxRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    if (coupled && !proved) proved=TryCoupledCapsuleBoxRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    if ((stabilizationProfile || coupled) && !proved) proved=TryControllerSphereBoxSeparatedRecovery(a,b,la,lb,durationRaw,started,Sample,InitialDepth,out continuation);
+                    return(proved,continuation);
+                } : null, stabilizationProfile: stabilizationProfile || coupled);
             if (hit is { } value) hits.Add(value);
         }
         return Ordered(hits);
@@ -142,7 +158,11 @@ public static partial class RigidShapeSweep
         => AgainstPlaneCandidatesCore(body,plane,durationRaw,true);
     internal static ShapeSweepHit[] AgainstPlaneManifoldCandidates(ContactBody body,RigidPlane plane,long durationRaw)
         => AgainstPlaneCandidatesCore(body,plane,durationRaw,true,true);
-    private static ShapeSweepHit[] AgainstPlaneCandidatesCore(ContactBody body,RigidPlane plane,long durationRaw,bool boundedRest,bool manifoldRest=false)
+    internal static ShapeSweepHit[] AgainstPlaneControllerCandidates(ContactBody body,RigidPlane plane,long durationRaw)
+        => AgainstPlaneCandidatesCore(body,plane,durationRaw,true,true,true);
+    internal static ShapeSweepHit[] AgainstPlaneStabilizedCandidates(ContactBody body,RigidPlane plane,long durationRaw,bool controllerRest)
+        => AgainstPlaneCandidatesCore(body,plane,durationRaw,true,true,controllerRest,true);
+    private static ShapeSweepHit[] AgainstPlaneCandidatesCore(ContactBody body,RigidPlane plane,long durationRaw,bool boundedRest,bool manifoldRest=false,bool controllerRest=false,bool stabilizationProfile=false)
     {
         Duration(durationRaw); var a = new Motion(body); RigidCollision.ValidatePlane(plane);
         if (body.State.Definition.Id == plane.Id) throw new RigidBodyException("SHAPE_SWEEP_ID");
@@ -160,18 +180,32 @@ public static partial class RigidShapeSweep
             long InitialDepth() => RigidShapeCollision.AgainstPlane(body, plane).Where(c => c.ChildA == leaf.Id).Select(c => c.PenetrationRaw).DefaultIfEmpty(0).Max();
             var other = new Leaf(plane.Id, 0, default, default, PhysicsQuaternion.Identity);
             var hit = Advance(a, null, leaf, other, durationRaw, speed, Sample, InitialDepth,boundedRest,
-                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,null,leaf,other,plane,durationRaw) : null,
-                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,null,leaf,other,plane,started) : null);
+                projectedSpeed: controllerRest ? (_,_,normal) => ControllerProjectedSpeed(a,null,normal) : null,
+                controllerProfile: controllerRest,
+                certifiedFaceRest: manifoldRest ? () => CertifiedFaceRest(a,null,leaf,other,plane,durationRaw)
+                    || controllerRest && CertifiedFixedSupportRest(a,null,leaf,other,plane,-n,durationRaw)
+                    || stabilizationProfile && CertifiedControllerBoxPlaneBand(a,leaf,plane,durationRaw,InitialDepth()) : null,
+                initialFaceImpact: manifoldRest ? started => InitialFaceImpact(a,null,leaf,other,plane,started,controllerRest) : null,
+                controllerBandRecovery: stabilizationProfile ? started =>
+                {
+                    bool proved=TryControllerBoxPlanePrefixRecovery(a,leaf,other,plane,durationRaw,started,Sample,InitialDepth,out var continuation);
+                    return(proved,continuation);
+                } : null, stabilizationProfile: stabilizationProfile);
             if (hit is { } value) hits.Add(value);
         }
         return Ordered(hits);
     }
 
     private static ShapeSweepHit[] Ordered(List<ShapeSweepHit> hits) => hits.OrderBy(h => h.FractionRaw).ThenBy(h => h.ChildA).ThenBy(h => h.ChildB).ThenBy(h => h.FeatureId).ToArray();
-    private static ShapeSweepHit? Advance(Motion a, Motion? b, Leaf la, Leaf lb, long duration, long speed, Func<long, long, Distance> sample, Func<long> initialDepth,bool boundedRest, Func<long,long,PhysicsVector3,long>? projectedSpeed = null,Func<bool>? certifiedFaceRest=null,Func<bool,ShapeSweepHit?>? initialFaceImpact=null)
+    private static ShapeSweepHit? Advance(Motion a, Motion? b, Leaf la, Leaf lb, long duration, long speed, Func<long, long, Distance> sample, Func<long> initialDepth,bool boundedRest, Func<long,long,PhysicsVector3,long>? projectedSpeed = null,Func<bool>? certifiedFaceRest=null,Func<bool,ShapeSweepHit?>? initialFaceImpact=null,Func<bool,(bool Proved,ShapeSweepHit? Hit)>? controllerBandRecovery=null,bool controllerProfile=false,bool stabilizationProfile=false)
     {
         long time = 0, previous = 0; Distance distance = sample(0, duration); (long Time, Distance Distance)? band = null;
         bool startedOverlap = distance.Inside;
+        // A rotating face can certify a separated full path without the slow
+        // fixed-axis advance approaching its numerical band. Closing initial
+        // contacts still go through the independent manifold impact test below.
+        if(!distance.Inside && distance.Upper>ContactBandRaw
+            && controllerBandRecovery?.Invoke(false) is {Proved:true} separated)return separated.Hit;
         if (distance.Upper <= ContactBandRaw || distance.Inside)
         {
             // A rounded GJK witness need not be a closing face vertex. Inspect
@@ -196,9 +230,21 @@ public static partial class RigidShapeSweep
                 // profile-specific check never ignores a previous-hit pair.
                 if(boundedRest && checked(initialDepth()+Travel(speed,duration))<=ContactBandRaw-DistanceGuardRaw)return null;
                 if(boundedRest && certifiedFaceRest?.Invoke()==true)return null;
+                if(controllerBandRecovery?.Invoke(startedOverlap) is {Proved:true} recovered)return recovered.Hit;
+                if (stabilizationProfile && boundedRest && CertifiedControllerSphereBoxBand(a,b,la,lb,duration,initialDepth(),fixedNormal:distance.Normal)) return null;
+                if (stabilizationProfile && boundedRest && b is not null
+                    && TryControllerSphereBoxPrefixRecovery(a,b,la,lb,duration,startedOverlap,sample,initialDepth,out var prefixHit))
+                    return prefixHit;
                 if (boundedRest?RotationSpeed(a,true)+(b is null?0:RotationSpeed(b,true))!=0:a.Omega != default || b is not null && b.Omega != default)
                     throw new RigidBodyException("SHAPE_SWEEP_INITIAL_ROTATION_PROXIMITY",boundedRest?$"pair={a.Body.State.Definition.Id}/{b?.Body.State.Definition.Id??lb.Id},duration={duration},vn={PhysicsVector3.Dot(vb-va,distance.Normal).Raw},depth={initialDepth()},travel={Travel(speed,duration)},aV={a.Body.State.Velocity},bV={b?.Body.State.Velocity},aOmega={a.Omega},bOmega={b?.Omega}":null);
             }
+            // The independently recovered first closing manifold is tested above.
+            // This final band proof uses the same rounded midpoint as Drift.Select.
+            if (stabilizationProfile && boundedRest && b is not null
+                && CertifiedControllerSphereBoxBand(a,b,la,lb,duration,initialDepth(),fixedNormal:distance.Normal)
+                && RigidContactSolver.NormalVelocity(a.Body,b.Body,new(a.Body.State.Definition.Id,b.Body.State.Definition.Id,
+                    distance.Feature,Midpoint(distance.A,distance.B),distance.Normal,0,la.Id,lb.Id)).Raw >= -S/65536)
+                return null;
             if (startedOverlap) return Hit(a, b, la, lb, duration, 0, 0, distance, true, true);
         }
         if (duration == 0 || speed == 0) return band is { } start ? Hit(a, b, la, lb, duration, start.Time, start.Time, start.Distance, false, true) : null;
@@ -222,6 +268,7 @@ public static partial class RigidShapeSweep
             long stepSpeed = remaining == 0 || projectedSpeed is null ? speed : Math.Min(speed, projectedSpeed(time,remaining,distance.Normal));
             if (remaining == 0 || distance.Lower > Travel(stepSpeed, remaining))
                 return band is { } last ? Hit(a, b, la, lb, duration, last.Time, last.Time, last.Distance, false, true) : null;
+            if(controllerProfile && stepSpeed==0)throw new RigidBodyException("SHAPE_SWEEP_PROJECTED_UNCERTAIN");
             long step;
             if (band is not null)
             {
@@ -236,7 +283,13 @@ public static partial class RigidShapeSweep
             previous = time; time = checked(time + Math.Min(step, remaining)); distance = sample(time, duration - time);
         }
         if (band is { } provedNear) return Hit(a, b, la, lb, duration, provedNear.Time, provedNear.Time, provedNear.Distance, false, true);
-        throw new RigidBodyException("SHAPE_SWEEP_ADVANCE_LIMIT");
+        string? detail=null;
+        if(a.Body.KinematicYawRateRaw!=0 || b is not null && b.Body.KinematicYawRateRaw!=0)
+        {
+            string other=b is null ? "plane" : $"id={b.Body.State.Definition.Id};v={b.Body.State.Velocity};omega={b.Omega}";
+            detail=$"id={a.Body.State.Definition.Id};v={a.Body.State.Velocity};omega={a.Omega};other={other};time={time};duration={duration};distanceLower={distance.Lower};distanceUpper={distance.Upper};normal={distance.Normal};speed={speed}";
+        }
+        throw new RigidBodyException("SHAPE_SWEEP_ADVANCE_LIMIT",detail);
     }
     private static ShapeSweepHit Hit(Motion a, Motion? b, Leaf la, Leaf lb, long duration, long time, long lower, Distance distance, bool started, bool proximity) =>
         new(a.Body.State.Definition.Id, b?.Body.State.Definition.Id ?? lb.Id, la.Id, b is null ? 0 : lb.Id, distance.Feature,
@@ -244,10 +297,10 @@ public static partial class RigidShapeSweep
     private static bool Earlier(ShapeSweepHit hit, ShapeSweepHit? prior) => prior is not { } p ||
         (hit.FractionRaw, hit.ChildA, hit.ChildB, hit.FeatureId).CompareTo((p.FractionRaw, p.ChildA, p.ChildB, p.FeatureId)) < 0;
 
-    private static Distance ConvexDistance(Placed a, Placed b, long remainingTravel)
+    private static Distance ConvexDistance(Placed a, Placed b, long remainingTravel, bool controllerHullCurve = false)
     {
         var direction = b.Position - a.Position; if (direction == default) direction = PhysicsVector3.UnitX;
-        var seed = FeatureDistance(a,b);
+        var seed = (controllerHullCurve ? ControllerHullCurveDistance(a,b) : null) ?? FeatureDistance(a,b);
         if(seed is { } feature)
         {
             if(feature.Inside||feature.Upper<=ContactBandRaw||feature.Upper-feature.Lower<=DistanceIntervalRaw||feature.Lower>remainingTravel)return feature;
@@ -284,6 +337,35 @@ public static partial class RigidShapeSweep
         // usable; this does not increase either iteration or distance budget.
         if (bestBand is { } near) return near;
         throw new RigidBodyException("SHAPE_SWEEP_DISTANCE_LIMIT", $"iterations={MaximumDistanceIterations};lower={last?.Lower};upper={last?.Upper};simplex={simplex.Count};kind={a.Leaf.Kind}/{b.Leaf.Kind};position={a.Position}/{b.Position};orientation={a.Orientation}/{b.Orientation}");
+    }
+    private static Distance? ControllerHullCurveDistance(Placed a,Placed b)
+    {
+        bool ac=a.Leaf.Kind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule;
+        bool bc=b.Leaf.Kind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule;
+        if(!(ac&&b.Leaf.Kind==RigidGeometryKind.ConvexHull||bc&&a.Leaf.Kind==RigidGeometryKind.ConvexHull))return null;
+        var curve=QueryPrimitive(ac?a:b);var poly=RigidConvexGeometry.Of(QueryPrimitive(ac?b:a));
+        var (start,end)=RigidQueryGeometry.Segment(curve);
+        var pair=RigidConvexGeometry.SegmentBoundary(poly,start,end);
+        var delta=pair.B-pair.A;var towardHull=RigidQueryGeometry.Unit(delta);
+        if(towardHull==default)
+        {
+            var fallback=(ac?b.Position-a.Position:a.Position-b.Position);
+            towardHull=Unit(fallback==default?PhysicsVector3.UnitX:fallback);
+        }
+        long radius=curve.Dimensions.XRaw;
+        var witnessCurve=pair.A.Rounded+towardHull*Fix64.FromRaw(radius);var witnessHull=pair.B.Rounded;
+        var normal=ac?towardHull:-towardHull;
+        var witnessA=ac?witnessCurve:witnessHull;var witnessB=ac?witnessHull:witnessCurve;
+        bool inside=RigidConvexGeometry.SegmentIntersects(poly,start,end)
+            ||pair.Square.CompareTo(RigidQueryGeometry.Fraction.Of(radius)*RigidQueryGeometry.Fraction.Of(radius))<=0;
+        // Enumerated exact-affine face/edge/vertex minima give finite witness
+        // points. The unchanged RNE guard covers their coordinate and radial
+        // rounding. A separately evaluated support plane certifies the lower
+        // bound; a closest-point result never certifies resting contact.
+        long upper=inside?DistanceGuardRaw:checked(RigidShapeGeometry.LengthCeiling(witnessB-witnessA)+DistanceGuardRaw);
+        Int128 projection=ExactDot(Minkowski(a,b,normal).Difference,normal);
+        long lower=inside?0:projection<0?Math.Max(0,checked((long)(-projection/RigidShapeGeometry.LengthCeiling(normal))-DistanceGuardRaw)):0;
+        return new(lower,upper,witnessA,witnessB,normal,Feature(a.Leaf.Kind,b.Leaf.Kind,0,0),inside);
     }
     private static Distance? FeatureDistance(Placed a,Placed b)
     {
@@ -397,6 +479,12 @@ public static partial class RigidShapeSweep
     private static SupportPoint Support(Placed shape, PhysicsVector3 direction)
     {
         var kind = shape.Leaf.Kind; var d = shape.Leaf.Dimensions;
+        if(shape.Leaf.Hull is {} hull)
+        {
+            var matrix=shape.Orientation.ToMatrix3();int selected=0;var point=shape.Position+matrix.Transform(hull.VertexData[0]);var best=BigDot(point,direction);
+            for(int i=1;i<hull.VertexData.Length;i++){var p=shape.Position+matrix.Transform(hull.VertexData[i]);var projection=BigDot(p,direction);if(projection>best){selected=i;point=p;best=projection;}}
+            return new(point,(uint)selected);
+        }
         if (kind == RigidGeometryKind.Sphere) return new(shape.Position + Unit(direction) * Fix64.FromRaw(d.XRaw), 0);
         var r = shape.Orientation.ToMatrix3(); var axes = new[] { new PhysicsVector3(r.M11Raw, r.M21Raw, r.M31Raw), new(r.M12Raw, r.M22Raw, r.M32Raw), new(r.M13Raw, r.M23Raw, r.M33Raw) };
         int Sign(int axis)
@@ -468,8 +556,8 @@ public static partial class RigidShapeSweep
     private static Leaf[] ReadLeaves(ContactBody body)
     {
         if (body.Geometry is not { ShapeKind: RigidGeometryKind.Compound } compound)
-            return [new(0, (RigidGeometryKind)body.State.Definition.Shape, body.State.Definition.Dimensions, default, PhysicsQuaternion.Identity)];
-        return compound.Children.Select(c => new Leaf(c.Id, c.Geometry.ShapeKind, c.Geometry.Dimensions, c.LocalPosition, c.LocalOrientation)).ToArray();
+            return [new(0, (RigidGeometryKind)body.State.Definition.Shape, body.State.Definition.Dimensions, default, PhysicsQuaternion.Identity,body.Geometry?.Hull)];
+        return compound.Children.Select(c => new Leaf(c.Id, c.Geometry.ShapeKind, c.Geometry.Dimensions, c.LocalPosition, c.LocalOrientation,c.Geometry.Hull)).ToArray();
     }
     private static long Speed(Motion a, Motion? b,bool jointProfile=false)
     {
@@ -484,7 +572,7 @@ public static partial class RigidShapeSweep
         // of a capsule is invariant too; only its centreline rotates. Compound
         // offsets still contribute, including offset sphere children.
         long Radius(Leaf leaf)=>checked(RigidShapeGeometry.LengthCeiling(leaf.LocalPosition)+(leaf.Kind switch
-            {RigidGeometryKind.Sphere=>0,RigidGeometryKind.Capsule=>leaf.Dimensions.YRaw,_=>RigidShapeGeometry.LengthCeiling(leaf.Dimensions)}));
+            {RigidGeometryKind.Sphere=>0,RigidGeometryKind.Capsule=>leaf.Dimensions.YRaw,RigidGeometryKind.ConvexHull=>leaf.Hull!.RadiusRaw,_=>RigidShapeGeometry.LengthCeiling(leaf.Dimensions)}));
         long radius=motion.Leaves.Max(Radius);
         return radius==0?0:checked((long)(((Int128)RigidShapeGeometry.LengthCeiling(motion.Omega)*checked(radius+ContactBandRaw)+S-1)/S));
     }
@@ -500,8 +588,8 @@ public static partial class RigidShapeSweep
         long rate = checked(angularRate + guardRate);
         return separation >= rate;
     }
-    private static long LeafRadius(RigidGeometryKind kind, PhysicsVector3 d) => kind switch
-    { RigidGeometryKind.Sphere => d.XRaw, RigidGeometryKind.Capsule => checked(d.XRaw + d.YRaw), _ => RigidShapeGeometry.LengthCeiling(d) };
+    private static long LeafRadius(RigidGeometryKind kind, PhysicsVector3 d, RigidConvexHull? hull=null) => kind switch
+    { RigidGeometryKind.Sphere => d.XRaw, RigidGeometryKind.Capsule => checked(d.XRaw + d.YRaw), RigidGeometryKind.ConvexHull=>hull!.RadiusRaw, _ => RigidShapeGeometry.LengthCeiling(d) };
     private static long Travel(long speed, long time) => checked((long)(((Int128)speed * time + S - 1) / S));
     private static long Fraction(long time, long duration) => duration == 0 ? 0 : DynamicsMath.Divide((Int128)time * S, duration);
     private static long FractionSpan(long lo, long hi, long duration) => checked(Fraction(hi, duration) - Fraction(lo, duration));

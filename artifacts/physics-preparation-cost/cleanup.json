@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "target": "artifacts/physics-preparation-cost/.work",
+  "removedFiles": 1848,
+  "removedDirectories": 268,
+  "removedBytes": 68693089.0,
+  "targetAbsent": true,
+  "taskProcessesAbsent": null,
+  "reparseAncestorsAndDescendantsAbsent": true,
+  "originalAcceptedInputsUnchanged": true,
+  "sharedToolsAndNugetPreserved": true,
+  "scope": "Private five source mirrors/build products/restore/CLI cache and temporary helper only. All measured schedulers closed before output; no new run remains.",
+  "processInspection": "Optional Win32_Process CIM inventory was unavailable under the host permissions; no absence claim is inferred from it.",
+  "buildAndProbeSessionsCompleted": true,
+  "allProbeRunnerCloseSuccessful": true
+}

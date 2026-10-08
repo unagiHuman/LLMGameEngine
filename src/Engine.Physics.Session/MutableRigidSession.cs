@@ -1,4 +1,5 @@
 using Engine.Contracts;
+using Engine.Core.Jobs;
 using Engine.Simulation;
 
 namespace Engine.Physics.Session;
@@ -19,15 +20,18 @@ public sealed partial class MutableRigidSession
     private readonly byte[] _lineage;
     private readonly bool _jointTopology;
     private readonly bool _authoringTopology;
+    private readonly bool _editableController;
     private Dictionary<uint, ulong> _jointLifetimes = [];
     private ulong _nextJointGeneration = 1;
     private Command[] _pending = [];
     private bool _busy;
     private enum Kind : uint { CreateBody = 1, Create = 2, Destroy = 3, Add = 4, Set = 5, Remove = 6, CreateJoint = 7, DestroyJoint = 8,
-        CreatePlane = 9, CreateMesh = 10, DestroyTerrain = 11, EditBody = 12 }
+        CreatePlane = 9, CreateMesh = 10, DestroyTerrain = 11, EditBody = 12, EditMaterial = 13, EditJoint = 14 }
     private sealed record Command(Kind Kind, EcsCommand Ecs, byte[]? Body = null,
         JointDefinition Joint = default, EcsEntityHandle EndpointB = default, MutableJointHandle JointHandle = default,
-        RigidPrimitiveDefinition Expected = default, RigidPrimitiveDefinition Replacement = default);
+        RigidPrimitiveDefinition Expected = default, RigidPrimitiveDefinition Replacement = default,
+        PhysicsMaterial? ExpectedMaterial = null, PhysicsMaterial? ReplacementMaterial = null,
+        JointDefinition ExpectedJoint = default);
 
     public long Tick => _physics.Tick;
     public int PendingCount => _pending.Length;
@@ -37,20 +41,26 @@ public sealed partial class MutableRigidSession
     public EcsComponentSchema[] Schemas => _ecs.Schemas;
     public EcsSystemDefinition[] Systems => _ecs.Systems;
     public PhysicsEntityBinding[] PhysicsBindings { get { Outside(); return Bindings(_ecs); } }
+    public RigidWorldScaleProfile? ScaleProfile => _physics.ScaleProfile;
+    public RigidSolverJobStatistics LastSolverJobStatistics => _physics.LastSolverJobStatistics;
 
     public MutableRigidSession(RigidDynamicsWorld physics, IEnumerable<PhysicsEntityBinding> bindings,
         IEnumerable<EcsComponentSchema>? extraSchemas = null, ulong seed = 1,
-        IEnumerable<EcsSystemDefinition>? systems = null, bool jointTopology = false, bool authoringTopology = false)
+        IEnumerable<EcsSystemDefinition>? systems = null, bool jointTopology = false, bool authoringTopology = false,
+        bool editableController = false)
     {
         ArgumentNullException.ThrowIfNull(physics); ArgumentNullException.ThrowIfNull(bindings);
+        _editableController = editableController; authoringTopology |= editableController || physics.MaterialProfileEnabled || physics.JointTypesProfileEnabled;
         _authoringTopology = authoringTopology; jointTopology |= authoringTopology;
         _physics = jointTopology ? physics.WithContactManifoldCcd() : RigidDynamicsWorld.Load(physics.Save());
         _jointTopology = jointTopology;
         if (jointTopology) foreach (var joint in _physics.Joints) _jointLifetimes.Add(joint.Id, _nextJointGeneration++);
         if (_physics.Tick != 0) throw new EcsException("MUTABLE_INITIAL_TICK");
         if (_physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");
-        var roots = bindings.Take(97).OrderBy(r => r.EntityId).ToArray();
+        var roots = bindings.Take((_physics.ScaleProfileEnabled ? EcsWorld.MaximumEntities : 96) + 1).OrderBy(r => r.EntityId).ToArray();
         var all = ColliderIds(_physics);
+        if (_physics.ScaleProfileEnabled && (all.Length > EcsWorld.MaximumEntities || roots.Length > EcsWorld.MaximumEntities))
+            throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
         if (roots.Length != all.Length || roots.Any(r => !r.EntityId.IsValid)
             || roots.Select(r => r.EntityId).Distinct().Count() != roots.Length
             || !roots.Select(r => r.ColliderId).Order().SequenceEqual(all)) throw new EcsException("MUTABLE_BINDINGS");
@@ -64,9 +74,9 @@ public sealed partial class MutableRigidSession
     }
     private MutableRigidSession(EcsWorld ecs, RigidDynamicsWorld physics, PhysicsEntityBinding[] fixedBindings,
         byte[] lineage, Command[] pending, bool jointTopology = false, Dictionary<uint, ulong>? jointLifetimes = null, ulong nextJointGeneration = 1,
-        bool authoringTopology = false)
+        bool authoringTopology = false, bool editableController = false)
     { _ecs = ecs; _physics = physics; _fixedBindings = fixedBindings; _lineage = lineage; _pending = pending;
-      _jointTopology = jointTopology; _authoringTopology = authoringTopology;
+      _jointTopology = jointTopology; _authoringTopology = authoringTopology; _editableController = editableController;
       _jointLifetimes = jointLifetimes ?? []; _nextJointGeneration = nextJointGeneration; Validate(ecs, physics); }
 
     public bool TryGetHandle(EntityId id, out EcsEntityHandle handle) { Outside(); return _ecs.TryGetHandle(id, out handle); }
@@ -100,6 +110,8 @@ public sealed partial class MutableRigidSession
         if (_authoringTopology && command.Kind == Kind.EditBody
             && _pending.Any(c => c.Kind == Kind.EditBody && c.Ecs.Handle == command.Ecs.Handle))
             throw new EcsException("MUTABLE_BODY_EDIT_PENDING");
+        if (command.Kind == Kind.EditJoint && _pending.Any(c => c.Kind == Kind.EditJoint && c.JointHandle == command.JointHandle))
+            throw new EcsException("MUTABLE_JOINT_EDIT_PENDING");
         ValidateCommand(command); var pending = _pending.Append(command).ToArray();
         ValidateAuthoringPending(pending);
         _ = SaveCandidate(_ecs, _physics, pending); _pending = pending;
@@ -126,7 +138,7 @@ public sealed partial class MutableRigidSession
             case Kind.Set: Protect(c.Component!.ComponentId); world.QueueSet(c.Handle, c.Component); break;
             case Kind.Remove: Protect(c.ComponentId); world.QueueRemove(c.Handle, c.ComponentId); break;
             case Kind.CreateJoint:
-                RequireJointTopology(); ValidateJointEndpoints(world, _physics, command);
+                RequireJointTopology(); ValidateJointProfile(_physics, command.Joint); ValidateJointEndpoints(world, _physics, command);
                 RigidJointSolver.Validate(command.Joint, _physics.Bodies.Single(b => b.State.Definition.Id == command.Joint.BodyA),
                     _physics.Bodies.Single(b => b.State.Definition.Id == command.Joint.BodyB)); break;
             case Kind.DestroyJoint: RequireJointTopology(); RequireJointHandle(command.JointHandle, _jointLifetimes); break;
@@ -134,6 +146,10 @@ public sealed partial class MutableRigidSession
                 RequireAuthoringTopology(); _ = RequireTerrain(world, _physics, c.Handle); world.QueueDestroy(c.Handle); break;
             case Kind.EditBody:
                 RequireAuthoringTopology(); ValidateBodyEdit(world, _physics, command); break;
+            case Kind.EditMaterial:
+                RequireMaterials(); ValidateMaterialEdit(world, _physics, command); break;
+            case Kind.EditJoint:
+                ValidateJointEdit(world, _physics, command, _jointLifetimes); break;
             default: throw new EcsException("MUTABLE_COMMAND_KIND");
         }
     }
@@ -154,7 +170,19 @@ public sealed partial class MutableRigidSession
         finally { _busy = false; }
     }
     public MutableRigidStepResult Step(IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null) =>
+        StepCore(wrenches, impulses, systems, null);
+
+    /// <summary>Complete physics Island jobs and gameplay jobs before atomic owner publication.</summary>
+    public MutableRigidStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        return StepCore(wrenches, impulses, systems, scheduler);
+    }
+
+    private MutableRigidStepResult StepCore(IEnumerable<BodyWrench>? wrenches,
+        IEnumerable<BodyImpulse>? impulses, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler)
     {
         Outside(); _busy = true;
         try
@@ -163,11 +191,12 @@ public sealed partial class MutableRigidSession
             var jointLifetimes = new Dictionary<uint, ulong>(_jointLifetimes); ulong nextJointGeneration = _nextJointGeneration;
             var structural = new List<MutableRigidTopologyEvent>();
             foreach (var command in _pending) Apply(ecs, ref physics, command, structural, jointLifetimes, ref nextJointGeneration);
-            var dynamics = physics.Step(wrenches, impulses);
+            var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
             foreach (var binding in Bindings(ecs))
                 if (Pose(binding.ColliderId, physics) is { } pose)
                     ecs.Set(ecs.Get(binding.EntityId).Handle, pose);
-            var result = ecs.Step(systems); Validate(ecs, physics); _ = SaveCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            var result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
+            Validate(ecs, physics); _ = SaveCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
             var accepted = new MutableRigidStepResult(dynamics, result, structural.ToArray());
             _ecs = ecs; _physics = physics; _pending = []; _jointLifetimes = jointLifetimes; _nextJointGeneration = nextJointGeneration; return accepted;
         }
@@ -212,6 +241,11 @@ public sealed partial class MutableRigidSession
                 var owners = BindingOwners(ecs); MapEvents(change.TriggerEvents, owners, owners, events);
                 physics = change.World; break;
             }
+            case Kind.EditJoint:
+            {
+                ValidateJointEdit(ecs, physics, command, jointLifetimes);
+                physics = physics.WithJointDefinitionChanges([new(command.JointHandle.Id, command.ExpectedJoint, command.Joint)]); break;
+            }
             case Kind.DestroyJoint:
             {
                 RequireJointTopology(); RequireJointHandle(command.JointHandle, jointLifetimes);
@@ -246,6 +280,11 @@ public sealed partial class MutableRigidSession
                 var change = physics.WithBodyDefinitionChanges([new(collider, command.Expected, command.Replacement)]);
                 MapEvents(change.TriggerEvents, owners, owners, events); physics = change.World; break;
             }
+            case Kind.EditMaterial:
+            {
+                RequireMaterials(); uint collider = ValidateMaterialEdit(ecs, physics, command);
+                physics = physics.WithMaterialChanges([new(collider, command.ExpectedMaterial, command.ReplacementMaterial)]); break;
+            }
             default: throw new EcsException("MUTABLE_COMMAND_KIND");
         }
     }
@@ -279,6 +318,14 @@ public sealed partial class MutableRigidSession
     private void Outside() { if (_busy) throw new EcsException("MUTABLE_REENTRANT"); }
     private void Validate(EcsWorld ecs, RigidDynamicsWorld physics)
     {
+        if (physics.ScaleProfile != _physics.ScaleProfile) throw new EcsException("MUTABLE_SCALE_PROFILE");
+        if (physics.ScaleProfileEnabled && ColliderIds(physics).Length > EcsWorld.MaximumEntities) throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
+        if (physics.StabilizationV19Enabled && !_editableController) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
+        if (_editableController && (!_jointTopology || !_authoringTopology)) throw new EcsException("MUTABLE_EDITABLE_CONTROLLER_PROFILE");
+        if (physics.JointTypesProfileEnabled != _physics.JointTypesProfileEnabled || physics.JointTypesProfileEnabled && !_authoringTopology)
+            throw new EcsException("MUTABLE_JOINT_TYPES_PROFILE");
+        if (physics.MaterialProfileEnabled != _physics.MaterialProfileEnabled || physics.MaterialProfileEnabled && !_authoringTopology)
+            throw new EcsException("MUTABLE_MATERIAL_PROFILE");
         if (physics.ContactManifoldCcdProfile != _jointTopology) throw new EcsException("MUTABLE_CCD_PROFILE");
         if (ecs.Tick != physics.Tick || ecs.PendingCount != 0) throw new EcsException("MUTABLE_TICK");
         if (physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");

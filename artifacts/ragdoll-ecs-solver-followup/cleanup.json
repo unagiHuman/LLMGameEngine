@@ -1,0 +1,135 @@
+{
+  "scope": "Only task-owned baseline/candidate build, restore/CLI caches and generated test payload/snapshot duplicates. Accepted 641/642/643/CCD originals, shared .tools and NuGet supply remain.",
+  "allTargetsWithinTaskAndAncestorsDescendantsReparseChecked": true,
+  "deletedFiles": 892.0,
+  "deletedBytes": 214378738.0,
+  "targets": [
+    {
+      "path": ".work/baseline-build",
+      "files": 364,
+      "bytes": 100131965.0
+    },
+    {
+      "path": ".work",
+      "files": 505,
+      "bytes": 111828673.0
+    },
+    {
+      "path": "ecs-focused\\ecs-resume-expected.tsv",
+      "files": 1,
+      "bytes": 909501.0
+    },
+    {
+      "path": "ecs-focused\\ecs-resume-final.bin",
+      "files": 1,
+      "bytes": 5267.0
+    },
+    {
+      "path": "ecs-focused\\ecs-resume.bin",
+      "files": 1,
+      "bytes": 5351.0
+    },
+    {
+      "path": "ecs-focused\\payload.tsv",
+      "files": 1,
+      "bytes": 912775.0
+    },
+    {
+      "path": "legacy-ccd\\final.bin",
+      "files": 1,
+      "bytes": 1026.0
+    },
+    {
+      "path": "legacy-ccd\\payload.tsv",
+      "files": 1,
+      "bytes": 187292.0
+    },
+    {
+      "path": "math-focused\\ball-hinge-plane-chain.final.events",
+      "files": 1,
+      "bytes": 5692.0
+    },
+    {
+      "path": "math-focused\\ball-hinge-plane-chain.final.physics",
+      "files": 1,
+      "bytes": 2771.0
+    },
+    {
+      "path": "math-focused\\capsule-plane.final.events",
+      "files": 1,
+      "bytes": 500.0
+    },
+    {
+      "path": "math-focused\\capsule-plane.final.physics",
+      "files": 1,
+      "bytes": 483.0
+    },
+    {
+      "path": "math-focused\\mixed-mass-compound-static-box.final.events",
+      "files": 1,
+      "bytes": 1916.0
+    },
+    {
+      "path": "math-focused\\mixed-mass-compound-static-box.final.physics",
+      "files": 1,
+      "bytes": 1571.0
+    },
+    {
+      "path": "math-focused\\rotating-sliding-box-plane.final.events",
+      "files": 1,
+      "bytes": 1916.0
+    },
+    {
+      "path": "math-focused\\rotating-sliding-box-plane.final.physics",
+      "files": 1,
+      "bytes": 867.0
+    },
+    {
+      "path": "scene-ecs-stage\\final.ragecs",
+      "files": 1,
+      "bytes": 47018.0
+    },
+    {
+      "path": "scene-ecs-stage\\late-midpoint.ragecs",
+      "files": 1,
+      "bytes": 48298.0
+    },
+    {
+      "path": "scene-ecs-stage\\midpoint.ragecs",
+      "files": 1,
+      "bytes": 48298.0
+    },
+    {
+      "path": "scene-ecs-stage\\pending-hit.game",
+      "files": 1,
+      "bytes": 46870.0
+    },
+    {
+      "path": "scene-final\\final.ragecs",
+      "files": 1,
+      "bytes": 47018.0
+    },
+    {
+      "path": "scene-final\\late-midpoint.ragecs",
+      "files": 1,
+      "bytes": 48298.0
+    },
+    {
+      "path": "scene-final\\midpoint.ragecs",
+      "files": 1,
+      "bytes": 48298.0
+    },
+    {
+      "path": "scene-final\\pending-hit.game",
+      "files": 1,
+      "bytes": 46870.0
+    },
+    {
+      "path": "cleanup-baseline.json",
+      "files": 1,
+      "bytes": 204
+    }
+  ],
+  "retainedFilesBeforeThisRecord": 23,
+  "retainedBytesBeforeThisRecord": 472148.0
+}

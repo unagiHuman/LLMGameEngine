@@ -1,0 +1,2018 @@
+{
+  "contract": "ragdoll-mixed-game-shared-world18-bone-subset15-ecs-pair-pending-impulses-checkpoint64-v1|ragdoll-sharedworld-fixedroots-protectedpose-batchmirror-ecs-jobs-one-tick-atomicpair-fullsave-v1|physics-discrete-ballhinge-acyclic-row64-position64-coupled-minimumdegree-symbolicfill-canonicalrowtie-rawldl-pivot64raw-linearresidual1024plus-l1rhs4096over-scale-globalcontact64-cold-nonnegative-pgs64-directedrawcertificate-slophalf-oneapply-commonposecap-scalequarter-inward1raw-postjointmetric-or-linearresidual-fulliterationpose-rollback-pgs-precertpose-skip-jointcertfirstmetric-reuse-postcomplete-current-contact-certificate-postpose-limitwarm-refresh-v3",
+  "saveMagic": "PHYLABR2",
+  "saveSha256": "5d9af3f234e14f43c264069dff91a1a3de46e68bb8bd14181bcde062911350b0",
+  "mixed": true,
+  "convergedJointPosition64": true,
+  "coupledJointPosition64": true,
+  "runtimeWorkerCount": 4,
+  "paused": false,
+  "selectedBoneId": 2,
+  "gameTick": 10,
+  "physicsTick": 10,
+  "mode": "Animation",
+  "generation": 1,
+  "recoveryWeightRaw": 0,
+  "presentationBones": [
+    {
+      "boneId": 1,
+      "parentBoneId": 0,
+      "bodyId": 100,
+      "positionRaw": [
+        0,
+        6442450944,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 2,
+      "parentBoneId": 1,
+      "bodyId": 101,
+      "positionRaw": [
+        0,
+        7086696038,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 3,
+      "parentBoneId": 2,
+      "bodyId": 102,
+      "positionRaw": [
+        0,
+        8912057140,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 4,
+      "parentBoneId": 2,
+      "bodyId": 103,
+      "positionRaw": [
+        -858993459,
+        8375186227,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        3037000500,
+        3037000500
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 5,
+      "parentBoneId": 4,
+      "bodyId": 104,
+      "positionRaw": [
+        -2684354560,
+        8375186227,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        3037000500,
+        3037000500
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 6,
+      "parentBoneId": 5,
+      "bodyId": 105,
+      "positionRaw": [
+        -4563402752,
+        8375186227,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        3037000500,
+        3037000500
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 7,
+      "parentBoneId": 2,
+      "bodyId": 106,
+      "positionRaw": [
+        858993459,
+        8375186227,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        -3037000500,
+        3037000500
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 8,
+      "parentBoneId": 7,
+      "bodyId": 107,
+      "positionRaw": [
+        2684354560,
+        8375186227,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        -3037000500,
+        3037000500
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 9,
+      "parentBoneId": 8,
+      "bodyId": 108,
+      "positionRaw": [
+        4563402752,
+        8375186227,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        -3037000500,
+        3037000500
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 10,
+      "parentBoneId": 1,
+      "bodyId": 109,
+      "positionRaw": [
+        -805306368,
+        6012954214,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 11,
+      "parentBoneId": 10,
+      "bodyId": 110,
+      "positionRaw": [
+        -805306368,
+        3650722201,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 12,
+      "parentBoneId": 11,
+      "bodyId": 111,
+      "positionRaw": [
+        -805306368,
+        1717986918,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 13,
+      "parentBoneId": 1,
+      "bodyId": 112,
+      "positionRaw": [
+        805306368,
+        6012954214,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 14,
+      "parentBoneId": 13,
+      "bodyId": 113,
+      "positionRaw": [
+        805306368,
+        3650722201,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "boneId": 15,
+      "parentBoneId": 14,
+      "bodyId": 114,
+      "positionRaw": [
+        805306368,
+        1717986918,
+        0
+      ],
+      "orientationRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "boneOriginVelocityRaw": [
+        0,
+        0,
+        0
+      ],
+      "angularVelocityRaw": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "physicsBodies": [
+    {
+      "bodyId": 1,
+      "comPositionRaw": [
+        128524,
+        1073741824,
+        -2600454724
+      ],
+      "orientationRaw": [
+        0,
+        -113673,
+        0,
+        4294967294
+      ],
+      "comVelocityRaw": [
+        1582038,
+        -2,
+        3666607189
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        -234277,
+        0
+      ]
+    },
+    {
+      "bodyId": 2,
+      "comPositionRaw": [
+        6442450948,
+        1073741827,
+        4294967299
+      ],
+      "orientationRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "comVelocityRaw": [
+        1,
+        -2,
+        -1
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "bodyId": 3,
+      "comPositionRaw": [
+        -6442450940,
+        1073741827,
+        4294967299
+      ],
+      "orientationRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "comVelocityRaw": [
+        1,
+        -2,
+        -1
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "bodyId": 100,
+      "comPositionRaw": [
+        27840540,
+        6334977804,
+        -33904
+      ],
+      "orientationRaw": [
+        118877,
+        116783,
+        8541682,
+        4294958799
+      ],
+      "comVelocityRaw": [
+        178156619,
+        -1342092040,
+        -233160
+      ],
+      "worldAngularMomentumRaw": [
+        207454,
+        319621,
+        22780206
+      ]
+    },
+    {
+      "bodyId": 101,
+      "comPositionRaw": [
+        14065730,
+        7623367892,
+        1028
+      ],
+      "orientationRaw": [
+        -2663,
+        0,
+        37375716,
+        4294804667
+      ],
+      "comVelocityRaw": [
+        90011157,
+        -1343373240,
+        7099
+      ],
+      "worldAngularMomentumRaw": [
+        -14996,
+        -61,
+        195171381
+      ]
+    },
+    {
+      "bodyId": 102,
+      "comPositionRaw": [
+        -1854769,
+        9555914823,
+        -120
+      ],
+      "orientationRaw": [
+        890,
+        0,
+        -13244093,
+        4294946876
+      ],
+      "comVelocityRaw": [
+        -11870701,
+        -1345783753,
+        -863
+      ],
+      "worldAngularMomentumRaw": [
+        601,
+        0,
+        -8301741
+      ]
+    },
+    {
+      "bodyId": 103,
+      "comPositionRaw": [
+        -1714958774,
+        8261753163,
+        159
+      ],
+      "orientationRaw": [
+        -142,
+        -142,
+        3020719824,
+        3053194364
+      ],
+      "comVelocityRaw": [
+        20510743,
+        -1380764722,
+        1103
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        -160,
+        -16870368
+      ]
+    },
+    {
+      "bodyId": 104,
+      "comPositionRaw": [
+        -3647635570,
+        8269059098,
+        -40
+      ],
+      "orientationRaw": [
+        -140,
+        -141,
+        3041753656,
+        3032239894
+      ],
+      "comVelocityRaw": [
+        21268037,
+        -1333426444,
+        -169
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        -88,
+        2714771
+      ]
+    },
+    {
+      "bodyId": 105,
+      "comPositionRaw": [
+        -5097181616,
+        8267276452,
+        -40
+      ],
+      "orientationRaw": [
+        209,
+        209,
+        3033954365,
+        3040043583
+      ],
+      "comVelocityRaw": [
+        21338105,
+        -1344963240,
+        -247
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        26,
+        -347860
+      ]
+    },
+    {
+      "bodyId": 106,
+      "comPositionRaw": [
+        1720667973,
+        8273512252,
+        159
+      ],
+      "orientationRaw": [
+        -122,
+        122,
+        -3052790412,
+        3021128063
+      ],
+      "comVelocityRaw": [
+        16068750,
+        -1305489486,
+        996
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        144,
+        -16040080
+      ]
+    },
+    {
+      "bodyId": 107,
+      "comPositionRaw": [
+        3653347655,
+        8266389077,
+        -40
+      ],
+      "orientationRaw": [
+        -120,
+        120,
+        -3032358971,
+        3041634946
+      ],
+      "comVelocityRaw": [
+        15366280,
+        -1350497536,
+        -148
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        79,
+        2581244
+      ]
+    },
+    {
+      "bodyId": 108,
+      "comPositionRaw": [
+        5102893962,
+        8268127153,
+        -40
+      ],
+      "orientationRaw": [
+        200,
+        -200,
+        -3039967605,
+        3034030493
+      ],
+      "comVelocityRaw": [
+        15301281,
+        -1339528373,
+        -228
+      ],
+      "worldAngularMomentumRaw": [
+        0,
+        -23,
+        -330760
+      ]
+    },
+    {
+      "bodyId": 109,
+      "comPositionRaw": [
+        -787605576,
+        4721223260,
+        32275
+      ],
+      "orientationRaw": [
+        -84161,
+        1114,
+        -21553523,
+        4294913214
+      ],
+      "comVelocityRaw": [
+        113299863,
+        -1361809184,
+        179062
+      ],
+      "worldAngularMomentumRaw": [
+        -150595,
+        1471,
+        -45069346
+      ]
+    },
+    {
+      "bodyId": 110,
+      "comPositionRaw": [
+        -809158840,
+        2573845108,
+        -196262
+      ],
+      "orientationRaw": [
+        610719,
+        -2286,
+        -21553521,
+        4294913171
+      ],
+      "comVelocityRaw": [
+        -24646838,
+        -1360458796,
+        -1083998
+      ],
+      "worldAngularMomentumRaw": [
+        609971,
+        -750,
+        -24967085
+      ]
+    },
+    {
+      "bodyId": 111,
+      "comPositionRaw": [
+        -809518452,
+        1179250553,
+        537296391
+      ],
+      "orientationRaw": [
+        3033633271,
+        30572790,
+        10855831,
+        3040190899
+      ],
+      "comVelocityRaw": [
+        -26963086,
+        -1352365015,
+        2349791
+      ],
+      "worldAngularMomentumRaw": [
+        -1557194,
+        5054420,
+        4040987
+      ]
+    },
+    {
+      "bodyId": 112,
+      "comPositionRaw": [
+        822999726,
+        4727629476,
+        34418
+      ],
+      "orientationRaw": [
+        -247005,
+        45,
+        -21544439,
+        4294913253
+      ],
+      "comVelocityRaw": [
+        113204787,
+        -1320805932,
+        243961
+      ],
+      "worldAngularMomentumRaw": [
+        -572342,
+        563,
+        -45031341
+      ]
+    },
+    {
+      "bodyId": 113,
+      "comPositionRaw": [
+        801455543,
+        2580251206,
+        281422
+      ],
+      "orientationRaw": [
+        -247005,
+        46,
+        -21544439,
+        4294913253
+      ],
+      "comVelocityRaw": [
+        -24625599,
+        -1319457475,
+        1995786
+      ],
+      "worldAngularMomentumRaw": [
+        -317061,
+        312,
+        -24946032
+      ]
+    },
+    {
+      "bodyId": 114,
+      "comPositionRaw": [
+        801096004,
+        1183166779,
+        536167819
+      ],
+      "orientationRaw": [
+        3040675827,
+        30530647,
+        10880272,
+        3033147554
+      ],
+      "comVelocityRaw": [
+        -26941368,
+        -1327254984,
+        -4986379
+      ],
+      "worldAngularMomentumRaw": [
+        2049321,
+        5049957,
+        4037556
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "jointId": 1000,
+      "anchorErrorRaw": 2572,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1001,
+      "anchorErrorRaw": 4829,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1002,
+      "anchorErrorRaw": 5112,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1003,
+      "anchorErrorRaw": 1501,
+      "axisErrorRaw": 6,
+      "angleRaw": 59380648
+    },
+    {
+      "jointId": 1004,
+      "anchorErrorRaw": 140,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1005,
+      "anchorErrorRaw": 5042,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1006,
+      "anchorErrorRaw": 1426,
+      "axisErrorRaw": 7,
+      "angleRaw": 57895740
+    },
+    {
+      "jointId": 1007,
+      "anchorErrorRaw": 127,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1008,
+      "anchorErrorRaw": 1579,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1009,
+      "anchorErrorRaw": 2706,
+      "axisErrorRaw": 175,
+      "angleRaw": 1389776
+    },
+    {
+      "jointId": 1010,
+      "anchorErrorRaw": 2945,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1011,
+      "anchorErrorRaw": 1570,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1012,
+      "anchorErrorRaw": 2707,
+      "axisErrorRaw": 2,
+      "angleRaw": 0
+    },
+    {
+      "jointId": 1013,
+      "anchorErrorRaw": 2952,
+      "axisErrorRaw": 0,
+      "angleRaw": 0
+    }
+  ],
+  "entities": [
+    {
+      "id": "78000000-0000-4000-8000-000000000000",
+      "index": 19,
+      "generation": 1,
+      "name": "Ragdoll game",
+      "fields": [
+        {
+          "name": "Ragdoll.mode",
+          "kind": "String",
+          "value": "Animation",
+          "writable": false
+        },
+        {
+          "name": "Ragdoll.generation",
+          "kind": "UInt64",
+          "value": "1",
+          "writable": false
+        },
+        {
+          "name": "Ragdoll.physicsTick",
+          "kind": "Int64",
+          "value": "10",
+          "writable": false
+        },
+        {
+          "name": "Ragdoll.recoveryWeightRaw",
+          "kind": "Fix64",
+          "value": "0",
+          "writable": false
+        },
+        {
+          "name": "RagdollScore.value",
+          "kind": "Int64",
+          "value": "10",
+          "writable": false
+        },
+        {
+          "name": "Ragdoll.joints",
+          "kind": "Json",
+          "value": "[{\u0022id\u0022:1000,\u0022anchorErrorRaw\u0022:\u00222572\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1001,\u0022anchorErrorRaw\u0022:\u00224829\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1002,\u0022anchorErrorRaw\u0022:\u00225112\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1003,\u0022anchorErrorRaw\u0022:\u00221501\u0022,\u0022axisErrorRaw\u0022:\u00226\u0022,\u0022angleRaw\u0022:\u002259380648\u0022},{\u0022id\u0022:1004,\u0022anchorErrorRaw\u0022:\u0022140\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1005,\u0022anchorErrorRaw\u0022:\u00225042\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1006,\u0022anchorErrorRaw\u0022:\u00221426\u0022,\u0022axisErrorRaw\u0022:\u00227\u0022,\u0022angleRaw\u0022:\u002257895740\u0022},{\u0022id\u0022:1007,\u0022anchorErrorRaw\u0022:\u0022127\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1008,\u0022anchorErrorRaw\u0022:\u00221579\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1009,\u0022anchorErrorRaw\u0022:\u00222706\u0022,\u0022axisErrorRaw\u0022:\u0022175\u0022,\u0022angleRaw\u0022:\u00221389776\u0022},{\u0022id\u0022:1010,\u0022anchorErrorRaw\u0022:\u00222945\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1011,\u0022anchorErrorRaw\u0022:\u00221570\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1012,\u0022anchorErrorRaw\u0022:\u00222707\u0022,\u0022axisErrorRaw\u0022:\u00222\u0022,\u0022angleRaw\u0022:\u00220\u0022},{\u0022id\u0022:1013,\u0022anchorErrorRaw\u0022:\u00222952\u0022,\u0022axisErrorRaw\u0022:\u00220\u0022,\u0022angleRaw\u0022:\u00220\u0022}]",
+          "writable": false
+        },
+        {
+          "name": "Mixed.boxContacts",
+          "kind": "Int64",
+          "value": "0",
+          "writable": false
+        },
+        {
+          "name": "Mixed.pendingImpulses",
+          "kind": "Int64",
+          "value": "0",
+          "writable": false
+        },
+        {
+          "name": "Mixed.ecsTick",
+          "kind": "Int64",
+          "value": "10",
+          "writable": false
+        },
+        {
+          "name": "Mixed.workerCount",
+          "kind": "Int64",
+          "value": "4",
+          "writable": false
+        },
+        {
+          "name": "Mixed.convergedJointPosition64",
+          "kind": "Boolean",
+          "value": "true",
+          "writable": false
+        },
+        {
+          "name": "Mixed.coupledJointPosition64",
+          "kind": "Boolean",
+          "value": "true",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000100",
+      "index": 3,
+      "generation": 1,
+      "name": "Pelvis",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "1",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "100",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "0,6442450944,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "27840540,6334977804,-33904",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "207454,319621,22780206",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000101",
+      "index": 4,
+      "generation": 1,
+      "name": "Chest",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "2",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "101",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "1",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "0,7086696038,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "14065730,7623367892,1028",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "-14996,-61,195171381",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000102",
+      "index": 5,
+      "generation": 1,
+      "name": "Head",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "3",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "102",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "2",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "0,8912057140,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-1854769,9555914823,-120",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "601,0,-8301741",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000103",
+      "index": 6,
+      "generation": 1,
+      "name": "LeftUpperArm",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "4",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "103",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "2",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "-858993459,8375186227,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,3037000500,3037000500",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-1714958774,8261753163,159",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "0,-160,-16870368",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000104",
+      "index": 7,
+      "generation": 1,
+      "name": "LeftLowerArm",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "5",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "104",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "4",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "-2684354560,8375186227,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,3037000500,3037000500",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-3647635570,8269059098,-40",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "0,-88,2714771",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000105",
+      "index": 8,
+      "generation": 1,
+      "name": "LeftHand",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "6",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "105",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "5",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "-4563402752,8375186227,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,3037000500,3037000500",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-5097181616,8267276452,-40",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "0,26,-347860",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000106",
+      "index": 9,
+      "generation": 1,
+      "name": "RightUpperArm",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "7",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "106",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "2",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "858993459,8375186227,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,-3037000500,3037000500",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "1720667973,8273512252,159",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "0,144,-16040080",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000107",
+      "index": 10,
+      "generation": 1,
+      "name": "RightLowerArm",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "8",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "107",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "7",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "2684354560,8375186227,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,-3037000500,3037000500",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "3653347655,8266389077,-40",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "0,79,2581244",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000108",
+      "index": 11,
+      "generation": 1,
+      "name": "RightHand",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "9",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "108",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "8",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "4563402752,8375186227,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,-3037000500,3037000500",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "5102893962,8268127153,-40",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "0,-23,-330760",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000109",
+      "index": 12,
+      "generation": 1,
+      "name": "LeftUpperLeg",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "10",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "109",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "1",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "-805306368,6012954214,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-787605576,4721223260,32275",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "-150595,1471,-45069346",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000110",
+      "index": 13,
+      "generation": 1,
+      "name": "LeftLowerLeg",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "11",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "110",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "10",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "-805306368,3650722201,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-809158840,2573845108,-196262",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "609971,-750,-24967085",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000111",
+      "index": 14,
+      "generation": 1,
+      "name": "LeftFoot",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "12",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "111",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "11",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "-805306368,1717986918,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "-809518452,1179250553,537296391",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "-1557194,5054420,4040987",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000112",
+      "index": 15,
+      "generation": 1,
+      "name": "RightUpperLeg",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "13",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "112",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "1",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "805306368,6012954214,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "822999726,4727629476,34418",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "-572342,563,-45031341",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000113",
+      "index": 16,
+      "generation": 1,
+      "name": "RightLowerLeg",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "14",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "113",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "13",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "805306368,3650722201,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "801455543,2580251206,281422",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "-317061,312,-24946032",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000114",
+      "index": 17,
+      "generation": 1,
+      "name": "RightFoot",
+      "fields": [
+        {
+          "name": "RagdollBone.id",
+          "kind": "UInt32",
+          "value": "15",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.bodyId",
+          "kind": "UInt32",
+          "value": "114",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.parentId",
+          "kind": "UInt32",
+          "value": "14",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.positionRaw",
+          "kind": "Raw3",
+          "value": "805306368,1717986918,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.orientationRaw",
+          "kind": "Raw4",
+          "value": "0,0,0,4294967296",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.linearVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollBone.angularVelocityRaw",
+          "kind": "Raw3",
+          "value": "0,0,0",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.comPositionRaw",
+          "kind": "Raw3",
+          "value": "801096004,1183166779,536167819",
+          "writable": false
+        },
+        {
+          "name": "RagdollPhysics.angularMomentumRaw",
+          "kind": "Raw3",
+          "value": "2049321,5049957,4037556",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000001",
+      "index": 0,
+      "generation": 1,
+      "name": "Dynamic box 1",
+      "fields": [
+        {
+          "name": "MixedBox.bodyId",
+          "kind": "UInt32",
+          "value": "1",
+          "writable": false
+        },
+        {
+          "name": "MixedBox.positionRaw",
+          "kind": "Raw3",
+          "value": "128524,1073741824,-2600454724",
+          "writable": false
+        },
+        {
+          "name": "MixedBox.velocityRaw",
+          "kind": "Raw3",
+          "value": "1582038,-2,3666607189",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000002",
+      "index": 1,
+      "generation": 1,
+      "name": "Dynamic box 2",
+      "fields": [
+        {
+          "name": "MixedBox.bodyId",
+          "kind": "UInt32",
+          "value": "2",
+          "writable": false
+        },
+        {
+          "name": "MixedBox.positionRaw",
+          "kind": "Raw3",
+          "value": "6442450948,1073741827,4294967299",
+          "writable": false
+        },
+        {
+          "name": "MixedBox.velocityRaw",
+          "kind": "Raw3",
+          "value": "1,-2,-1",
+          "writable": false
+        }
+      ]
+    },
+    {
+      "id": "79200000-0000-4000-8000-000000000003",
+      "index": 2,
+      "generation": 1,
+      "name": "Dynamic box 3",
+      "fields": [
+        {
+          "name": "MixedBox.bodyId",
+          "kind": "UInt32",
+          "value": "3",
+          "writable": false
+        },
+        {
+          "name": "MixedBox.positionRaw",
+          "kind": "Raw3",
+          "value": "-6442450940,1073741827,4294967299",
+          "writable": false
+        },
+        {
+          "name": "MixedBox.velocityRaw",
+          "kind": "Raw3",
+          "value": "1,-2,-1",
+          "writable": false
+        }
+      ]
+    }
+  ]
+}

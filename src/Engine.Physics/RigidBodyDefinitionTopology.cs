@@ -70,7 +70,7 @@ public sealed partial class RigidDynamicsWorld
     /// overlap, mass ratio, CCD, or Joint configurations.
     /// </remarks>
     /// <exception cref="RigidBodyException">
-    /// BODY_DEFINITION_BATCH_COUNT: more than 64 requested edits;
+    /// BODY_DEFINITION_BATCH_COUNT: more than BodyCapacity requested edits (64 by default, 256 in Test256);
     /// BODY_DEFINITION_ID: zero Body ID;
     /// BODY_DEFINITION_DUPLICATE: repeated Body ID in the batch;
     /// BODY_DEFINITION_UNKNOWN: ID is not an existing Body (Plane/Mesh excluded);
@@ -86,8 +86,8 @@ public sealed partial class RigidDynamicsWorld
     public BodyDefinitionChangeResult WithBodyDefinitionChanges(IEnumerable<BodyDefinitionChange> changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        var requested = changes.Take(RigidContactWorld.MaximumBodies + 1).ToArray();
-        if (requested.Length > RigidContactWorld.MaximumBodies)
+        var requested = changes.Take(BodyCapacity + 1).ToArray();
+        if (requested.Length > BodyCapacity)
             throw new RigidBodyException("BODY_DEFINITION_BATCH_COUNT");
 
         var requestedIds = new HashSet<uint>();
@@ -123,7 +123,11 @@ public sealed partial class RigidDynamicsWorld
         if (changedIds.Count == 0) return new(Load(Save()), []);
 
         var candidate = new RigidDynamicsWorld(bodies, _planes, _settings, _joints, _continuousBodies,
-            _sleepSettings, _meshes, _collision, _kinematicBodies, ContactManifoldCcdProfile);
+            _sleepSettings, _meshes, _collision, _kinematicBodies, ContactManifoldCcdProfile,
+            _materialProfileEnabled ? _materialBindings : null, _jointTypesProfileEnabled, _scaleProfile);
+        PreserveDiscreteJointPosition64(candidate);
+        candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
+        candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(bodies))
             throw new RigidBodyException("BODY_DEFINITION_BODY_CANONICAL");
         candidate.Tick = Tick;

@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "scope": "Whitespace-only Utf8JsonWriter compaction of the executed report; JsonElement.DeepEquals passed before replacement. All 100 blocks, numeric values, events/state hashes and flags retained. Analysis source hash updated to compact report.",
+  "beforeBytes": 1060761,
+  "beforeSha256": "51cae5d2a096c3677520bd50da66249984f578b5e7040184df7477b516e94b46",
+  "afterBytes": 700224,
+  "afterSha256": "b8b1085bae926adb6436e15c3b2361e0be1685832486b72ded2c1bce59943b77"
+}

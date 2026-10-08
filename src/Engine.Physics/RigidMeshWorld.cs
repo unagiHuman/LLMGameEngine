@@ -13,7 +13,36 @@ public sealed partial class RigidDynamicsWorld
     private readonly RigidStaticMeshCollider[] _meshes;
     public RigidStaticMeshCollider[] Meshes => (RigidStaticMeshCollider[])_meshes.Clone();
     public bool MeshCcdProfile => _meshes.Length != 0 && (_continuousBodies.Length != 0 || KinematicProfile);
-    private long MeshPositionActivation(RigidContact c)=>MeshCcdProfile&&_meshes.Any(m=>m.Id==c.BodyB)?0:RigidContactWorld.SlopRaw;
+    private long MeshPositionActivation(RigidContact c)
+    {
+        long activation = MeshCcdProfile && _meshes.Any(m => m.Id == c.BodyB) ? 0 : RigidContactWorld.SlopRaw;
+        if (_jointControllerContactRecovery && _joints.Length != 0)
+        {
+            // Actor contacts must remain inside the existing CCD band after
+            // Joint projection, including the next full-path yaw proof.
+            bool actor = _kinematicBodies.Contains(c.BodyA) || _kinematicBodies.Contains(c.BodyB);
+            // CorrectContact applies the full depth after activation. Waiting
+            // for depth > the CCD path limit makes its first floor correction
+            // exceed that limit. Correct Joint-bound pure Sphere supports early
+            // within the same sixteen passes and unchanged cumulative budget.
+            bool sphereSupport = _indices.TryGetValue(c.BodyA, out int i) && !_bodies[i].IsStatic
+                && (_bodies[i].Geometry is { ShapeKind: RigidGeometryKind.Sphere }
+                    || _bodies[i].Geometry is null && _bodies[i].State.Definition.Shape == RigidShape.Sphere)
+                && _joints.Any(j => j.BodyA == c.BodyA || j.BodyB == c.BodyA)
+                && _planes.Any(p => p.Id == c.BodyB && p.Normal == PhysicsVector3.UnitY);
+            if (actor || sphereSupport) return Math.Min(activation, 1024);
+        }
+        if (_stabilizationV19Enabled && _controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 && _joints.Length == 0 && _meshes.Length == 0
+            && _indices.TryGetValue(c.BodyA,out int ai) && _indices.TryGetValue(c.BodyB,out int bi)
+            && !_bodies[ai].IsStatic && !_bodies[bi].IsStatic)
+        {
+            RigidShape Kind(ContactBody body) => body.Geometry is {} geometry ? (RigidShape)geometry.ShapeKind : body.State.Definition.Shape;
+            var aKind=Kind(_bodies[ai]);var bKind=Kind(_bodies[bi]);
+            if (aKind == RigidShape.Sphere && bKind == RigidShape.Box || aKind == RigidShape.Box && bKind == RigidShape.Sphere)
+                return Math.Min(activation,RigidShapeSweep.DistanceGuardRaw);
+        }
+        return activation;
+    }
     private static byte[] MeshFingerprint => SHA256.HashData(Encoding.UTF8.GetBytes(MeshWorldContractId + "|" + RigidStaticMesh.ContractId + "|" + RigidMeshCollision.ContractId + "|" + RigidShapeSweep.MeshContractId + "|" + RigidShapePositionSolver.ContractId + "|" + RigidShapeJointProjection.ContractId + "|" + Convert.ToHexString(ActivityFingerprint) + "|" + Convert.ToHexString(JointCcdFingerprint)));
     private static byte[] LegacyMeshFingerprint => SHA256.HashData(Encoding.UTF8.GetBytes("physics-staticmesh16-finite-allprimitive-discrete-sub4-pos16-target8192-warm-fullsave-v5|" + RigidStaticMesh.ContractId + "|physics-finitetri-sphere-capsuleprism-coplanar2-finitepatch-owner-or-reject-boxsat13-clip4-areacentre-zerofacet-frontwitness-seams-v1|" + RigidShapePositionSolver.ContractId + "|" + RigidShapeJointProjection.ContractId + "|" + Convert.ToHexString(ActivityFingerprint) + "|" + Convert.ToHexString(JointCcdFingerprint)));
     private long MeshCorrectionDepth(RigidContact contact,long depth)
@@ -38,9 +67,10 @@ public sealed partial class RigidDynamicsWorld
         }
         return targets;
     }
-    private RigidContact[] ContactsFor(ContactBody[] bodies)
+    private RigidContact[] ComputeContactsFor(ContactBody[] bodies)
     {
-        var baseline = new RigidContactWorld(bodies, _planes, default, true).ContactsExcluding(_physicalExcluded);
+        var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded, BodyCapacity);
+        if (ScaleProfileEnabled && baseline.Length > MaximumCache) throw new RigidBodyException("WORLD_SCALE_CONTACT_COUNT");
         if (_meshes.Length == 0) return baseline;
         if (baseline.Length > MaximumCache) throw new RigidBodyException("MESH_CONTACT_COUNT");
         var merged = new List<RigidContact>(baseline);
@@ -86,7 +116,7 @@ public sealed partial class RigidDynamicsWorld
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new RigidBodyException("MESH_SNAPSHOT_HASH");
         var r = new DynamicsReader(bytes[..^32]);
         if (!r.Bytes(8).SequenceEqual(legacy ? "PHYMESH5"u8 : "PHYMESH6"u8) || r.UInt() != (legacy ? 5u : 6u) || !r.Bytes(32).SequenceEqual(legacy ? LegacyMeshFingerprint : MeshFingerprint)) throw new RigidBodyException("MESH_SNAPSHOT_FORMAT");
-        int count = r.Count(MaximumMeshColliders), nestedLength = r.Count(MaximumActivitySnapshotBytes);
+        int count = r.Count(MaximumMeshColliders), nestedLength = r.Count(MaximumCompoundHullActivitySnapshotBytes);
         if (count == 0 || r.Remaining < checked(count * 32 + nestedLength)) throw new RigidBodyException("MESH_SNAPSHOT_LENGTH");
         var meshes = new RigidStaticMeshCollider[count]; uint previous = 0;
         for (int i = 0; i < count; i++)
@@ -97,7 +127,9 @@ public sealed partial class RigidDynamicsWorld
             RigidMeshCollision.ValidateCollider(meshes[i]);
         }
         if (r.Remaining != nestedLength) throw new RigidBodyException("MESH_SNAPSHOT_LENGTH");
-        var world = LoadCore(r.Bytes(nestedLength), meshes, collision,kinematics);
+        var nestedBytes=r.Bytes(nestedLength);
+        if(nestedLength>(IsCompoundHullSnapshot(nestedBytes)?MaximumCompoundHullActivitySnapshotBytes:MaximumActivitySnapshotBytes))throw new RigidBodyException("MESH_SNAPSHOT_LENGTH");
+        var world = LoadCore(nestedBytes, meshes, collision,kinematics);
         if (legacy && world._continuousBodies.Length != 0) throw new RigidBodyException("MESH_LEGACY_CCD");
         if (!world.SaveMeshes(legacy).AsSpan().SequenceEqual(bytes)) throw new RigidBodyException("MESH_SNAPSHOT_CANONICAL");
         return world;

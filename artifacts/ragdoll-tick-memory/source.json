@@ -1,0 +1,129 @@
+{
+  "baseCommit": "a9a2c7e114747d6972c3753bcd4f93cb4bcbdb6b",
+  "branch": "codex/physics-controller-next",
+  "scope": "Base commit plus changed implementation files and executed input identities. This is not a whole repository/dependency snapshot.",
+  "sourceFiles": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics.Session\\RagdollEcsPairPreparation.cs",
+      "bytes": 2447,
+      "sha256": "162bea3b8ec6615853e3492379636fa100d1f2db1e9e230bf4bf41b9b40aca49"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics.Session\\RagdollEcsSession.cs",
+      "bytes": 22873,
+      "sha256": "6e954d3e9516f8edb5a441f01ff015fab2d79897dda57d93cc04181f1f70aa15"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics.Session\\RagdollPoseBridge.cs",
+      "bytes": 28304,
+      "sha256": "2ca140e53f9e568e404f2d318ad524784b7ea078b393bce48509b14c2f31c408"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidContactPreparationCache.cs",
+      "bytes": 5365,
+      "sha256": "a1d7028457302ff271ee75e993d9a772b17b24e09d495b0347ae54bf910ba985"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidDynamicsWorld.cs",
+      "bytes": 47046,
+      "sha256": "29a4e666a2f5e71a3bd23a59da3b6ece2e4b6ba216514cdcace785a97cebc418"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidJointSolver.cs",
+      "bytes": 33283,
+      "sha256": "23c3934ea93609ad3313ded634a900fb877f7bfc44cbbc3de9ec92f24d786a5e"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidJointVelocityPreparation.cs",
+      "bytes": 4664,
+      "sha256": "d1d0ac5ac7f59830a38c2e29589e0ce75c094ae8c553c7a2ac5d608197645f9a"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidJointVelocitySolvePreparation.cs",
+      "bytes": 4252,
+      "sha256": "b5a9b31ee8fd1c1a817f9002377c088c0044079db7beaaa3b225237570049232"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidPositionIterationMemo.cs",
+      "bytes": 4012,
+      "sha256": "ca427d4d567fab2e224d2cf37fb8f1e1aa1415776b9f6f1a7f976956284cbe19"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidRagdollAcceptedAccess.cs",
+      "bytes": 1031,
+      "sha256": "c8ccde82d872b171185836e728ac217ae68f1ee27ea0847fe574225b0c184f58"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidShapeJointProjection.Coupled64.cs",
+      "bytes": 21036,
+      "sha256": "0ca849bd9a412886932e7abcf0d72205d535f0fe6e3d91ec86c6050ae4906a59"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidShapeJointProjection.cs",
+      "bytes": 33997,
+      "sha256": "5734e870890ffb62a4b1725fc12f6d10bfdb3625104db931a06ecfa39e1362d4"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidShapeJointProjection.Workspace.cs",
+      "bytes": 5280,
+      "sha256": "c2f9b7afc4764e68808ea70d8eec3a0be48e531b921b6ca8a3b4db050ed7e899"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidSolverJobs.cs",
+      "bytes": 16081,
+      "sha256": "bef738baa7e1a9face22ad1f00ac58ff1b0e07210843af06e504fa24bfe821bb"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidTickPositionWorkspace.cs",
+      "bytes": 2099,
+      "sha256": "e48d4de908f19a1053865012d88b169b703697a542d7b0f2b1a1520abbfe2574"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Engine.Physics\\RigidVelocitySolveWorkspace.cs",
+      "bytes": 1994,
+      "sha256": "48829b48aac3f0197f41b357cc2a341992382095a54f20688168583c2e537b37"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Samples.PhysicsController\\RagdollMixedChecks.cs",
+      "bytes": 47652,
+      "sha256": "3846d86d78b39942edc814c068fd1a21f92df5c5c0811f48e66999cf9934e725"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\report.json",
+      "bytes": 90318,
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\late-midpoint.ragecs",
+      "bytes": 48170,
+      "sha256": "375e7fdc3d9d21182dc2b3009d976d693561151df38adb00dd84269b8b6f9a68"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-64hz\\accepted-converged\\report.json",
+      "bytes": 77122,
+      "sha256": "04f2932abf1ef0f2add4500afe1b97a5de2c60594b1a9b4339f395a9b81a0c79"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-mixed\\midpoint.ragecs",
+      "bytes": 48170,
+      "sha256": "8b44e28636e46933e118eb15aae09641a4698107f5cf1f5f17b460eebd73621e"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-mixed\\report.json",
+      "bytes": 49054,
+      "sha256": "ce66f57636ffedc516c809cffe6e68743c615d011df5287ae79309a7b6c6fd27"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-snapshot.bin",
+      "bytes": 1026,
+      "sha256": "d26fd01db9d2f12be3fd0644d09319f027f06c23761ada479a1e523af7b8bc42"
+    }
+  ]
+}

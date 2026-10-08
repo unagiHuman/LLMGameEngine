@@ -27,7 +27,8 @@ public sealed partial class RigidDynamicsWorld
         var reader = new DynamicsReader(bytes[..^32]);
         if (!reader.Bytes(8).SequenceEqual("PHYPAT13"u8) || reader.UInt() != 13 || !reader.Bytes(32).SequenceEqual(ContactManifoldFingerprint)) throw new RigidBodyException("CCD_MANIFOLD_SNAPSHOT_FORMAT");
         var nested = reader.Bytes(reader.Count(MaximumKinematicSnapshotBytes));
-        if (reader.Remaining != 0 || nested.Length >= 8 && nested[..8].SequenceEqual("PHYPAT13"u8)) throw new RigidBodyException("CCD_MANIFOLD_SNAPSHOT_NESTED");
+        if (nested.Length >= 8 && nested[..8].SequenceEqual("PHYSCL31"u8)) throw new RigidBodyException("WORLD_SCALE_LEGACY_NESTED");
+        if (reader.Remaining != 0 || nested.Length >= 8 && (nested[..8].SequenceEqual("PHYPAT13"u8) || nested[..8].SequenceEqual("PHYSTB19"u8))) throw new RigidBodyException("CCD_MANIFOLD_SNAPSHOT_NESTED");
         var world = Load(nested);
         if (!world.SaveLegacyProfile().AsSpan().SequenceEqual(nested)) throw new RigidBodyException("CCD_MANIFOLD_SNAPSHOT_CANONICAL");
         world.ContactManifoldCcdProfile = true; return world;

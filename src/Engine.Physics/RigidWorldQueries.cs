@@ -7,7 +7,13 @@ namespace Engine.Physics;
 /// inside/overlap has no unique surface normal and returns zero. Overlap returns
 /// zero point/distance/fraction, rather than claiming a penetration witness.</summary>
 public readonly record struct RigidQueryHit(uint TargetId, uint ChildId, uint TriangleId, uint SourceChildId, ulong FeatureId,
-    long FractionRaw, long DistanceRaw, PhysicsVector3 Point, PhysicsVector3 Normal, bool StartedInside, bool ProximityBand);
+    long FractionRaw, long DistanceRaw, PhysicsVector3 Point, PhysicsVector3 Normal, bool StartedInside, bool ProximityBand)
+{
+    /// <summary>Fraction of the finite ray segment or shape translation, as Q32.32.</summary>
+    public Fix64 Fraction => Fix64.FromRaw(FractionRaw);
+    /// <summary>Travel distance in metres, as Q32.32. Overlap results are zero.</summary>
+    public Fix64 Distance => Fix64.FromRaw(DistanceRaw);
+}
 
 public sealed partial class RigidDynamicsWorld
 {

@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Jobs;
 
 namespace Engine.Physics;
 
@@ -34,35 +35,46 @@ public sealed partial class RigidDynamicsWorld
     public PersistentContact[] ContactCache => (PersistentContact[])_cache.Clone();
     public uint[] ContinuousBodies => (uint[])_continuousBodies.Clone();
     public DynamicsSettings Settings => _settings;
-    public RigidContact[] Contacts => ContactsFor(_bodies);
+    public RigidContact[] Contacts => (RigidContact[])ContactsFor(_bodies).Clone();
     public JointDiagnostic[] JointDiagnostics => _joints.Select(j => RigidJointSolver.Evaluate(j, Read(_bodies, j.BodyA), Read(_bodies, j.BodyB))).ToArray();
+    /// <summary>PGS fallback iterations in the last successful coupled-mode Tick. Not saved.</summary>
+    public int LastCoupledPositionFallbackCount { get; private set; }
+    private int _coupledPositionFallbacks;
+    // Derived, diagnostic-only adoption count; excluded from public state/save.
+    private int _coupledContactPreparationBatches;
 
     public RigidDynamicsWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes = null,
-        DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false)
+        DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false, IEnumerable<ColliderMaterialBinding>? materials = null, bool jointTypes = false, RigidWorldScaleProfile? scaleProfile = null)
     {
+        _scaleProfile = scaleProfile;
+        int bodyCapacity = ScaleBodyCapacity(scaleProfile);
+        if (!ScaleProfileEnabled && collision?.ScaleProfile is not null) throw new RigidBodyException("WORLD_SCALE_PROFILE_REQUIRED");
         ContactManifoldCcdProfile = contactManifoldCcd;
+        _jointTypesProfileEnabled = jointTypes;
         // Reuse v0 authoring validation, without changing its schema or integration.
-        var authored = PrepareKinematicBodies(bodies, kinematicBodies, out _kinematicBodies);
-        var baseline = new RigidContactWorld(authored, planes, new(settings.Gravity, settings.RestitutionRaw), true);
+        var authored = PrepareKinematicBodies(bodies, kinematicBodies, out _kinematicBodies, bodyCapacity);
+        var baseline = new RigidContactWorld(authored, planes, new(settings.Gravity, settings.RestitutionRaw), true, bodyCapacity);
         if (settings.FrictionRaw < 0 || settings.FrictionRaw > 2 * S) throw new RigidBodyException("DYNAMICS_FRICTION");
         _bodies = baseline.Bodies; _planes = baseline.Planes; _settings = settings; ValidateSleepSettings(sleep); _sleepSettings=sleep;
         _indices = _bodies.Select((b, i) => (b.State.Definition.Id, i)).ToDictionary(x => x.Id, x => x.i);
         _meshes = ValidateMeshes(meshes);
+        _materialProfileEnabled = materials is not null; _materialBindings = ValidateMaterialBindings(materials);
         _collision = collision;
         _joints = (joints ?? []).Take(MaximumJoints + 1).OrderBy(j => j.Id).ToArray();
         if (_joints.Length > MaximumJoints) throw new RigidBodyException("DYNAMICS_JOINT_COUNT");
         _connected = []; uint previous = 0;
         foreach (var joint in _joints)
         {
+            if (!jointTypes && RigidJointSolver.AdvancedKind(joint.Kind)) throw new RigidBodyException("JOINT_TYPES_PROFILE_REQUIRED");
             if (joint.Id <= previous || !_indices.ContainsKey(joint.BodyA) || !_indices.ContainsKey(joint.BodyB)) throw new RigidBodyException("DYNAMICS_JOINT_ID");
             previous = joint.Id; RigidJointSolver.Validate(joint, Read(_bodies, joint.BodyA), Read(_bodies, joint.BodyB));
             _connected.Add((Math.Min(joint.BodyA, joint.BodyB), Math.Max(joint.BodyA, joint.BodyB)));
         }
         _jointStates = _joints.Select(j => new JointState(j.Id, default, default, 0, 0)).ToArray();
         _physicalExcluded = BuildPhysicalExclusions();
-        _continuousBodies = (continuousBodies ?? []).Take(65).Order().ToArray(); previous = 0;
+        _continuousBodies = (continuousBodies ?? []).Take(bodyCapacity + 1).Order().ToArray(); previous = 0;
         bool shapeCcd = _meshes.Length != 0 || _bodies.Any(b => b.Geometry is not null);
-        if (_continuousBodies.Length > 64) throw new RigidBodyException("DYNAMICS_CCD_BODY");
+        if (_continuousBodies.Length > bodyCapacity) throw new RigidBodyException("DYNAMICS_CCD_BODY");
         foreach (uint id in _continuousBodies)
         {
             if (id <= previous || !_indices.TryGetValue(id, out int i) || _bodies[i].IsStatic || !shapeCcd && _bodies[i].State.Definition.Shape != RigidShape.Sphere)
@@ -81,16 +93,18 @@ public sealed partial class RigidDynamicsWorld
             foreach(var ids in BuildIslands(_bodies)) foreach(uint id in ids) _sleepStates[_indices[id]]=new(id,ids[0],0,false);
         }
     }
-    private ContactBody Read(ContactBody[] bodies, uint id)
+    private ContactBody Read(ContactBody[] bodies, uint id, IslandBodyLayout? layout = null)
     {
-        if (_indices.TryGetValue(id, out int i)) return bodies[i];
+        if (_indices.TryGetValue(id, out int i)) return bodies[layout is null ? i : layout.LocalIndex(i)];
         foreach (var mesh in _meshes) if (mesh.Id == id)
             return new(new(new(id, RigidShape.Sphere, S, new(S / 8, 0, 0)), mesh.Position, default, PhysicsQuaternion.Identity, default), true);
-        if (!_planes.Any(p => p.Id == id)) throw new RigidBodyException("DYNAMICS_UNKNOWN_BODY");
+        bool found = false;
+        foreach (var plane in _planes) if (plane.Id == id) { found = true; break; }
+        if (!found) throw new RigidBodyException("DYNAMICS_UNKNOWN_BODY");
         return new(new(new(id, RigidShape.Sphere, S, new(S / 8, 0, 0)), default, default, PhysicsQuaternion.Identity, default), true);
     }
-    private void Store(ContactBody[] bodies, ContactBody body)
-    { if (_indices.TryGetValue(body.State.Definition.Id, out int i)) bodies[i] = body; }
+    private void Store(ContactBody[] bodies, ContactBody body, IslandBodyLayout? layout = null)
+    { if (_indices.TryGetValue(body.State.Definition.Id, out int i)) bodies[layout is null ? i : layout.LocalIndex(i)] = body; }
     private int DynamicIndex(uint id)
     {
         if (!_indices.TryGetValue(id, out int i)) throw new RigidBodyException("DYNAMICS_UNKNOWN_BODY");
@@ -109,11 +123,18 @@ public sealed partial class RigidDynamicsWorld
         try { return StepCandidate(wrenches,impulses); }
         finally { _kinematicStepMoving=null; _kinematicCcdResponders=null; }
     }
-    private DynamicsStepResult StepCandidate(IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses)
+    private DynamicsStepResult StepCandidate(IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses,
+        JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null)
     {
+        var timing = _stepTimingEnabled ? new StepTimingBuilder() : null;
+        using var narrowTiming = _stepTimingEnabled ? RigidNarrowTimingScope.Begin() : null;
+        if (timing is not null) _positionJointTicks = _positionGeometryTicks = _positionCorrectionTicks = 0;
+        _coupledPositionFallbacks = 0;
+        _coupledContactPreparationBatches = 0;
+        ValidateDiscreteJointPosition64();
         if (Tick == long.MaxValue) throw new RigidBodyException("DYNAMICS_TICK");
-        var forces = (wrenches ?? []).Take(65).OrderBy(x => x.BodyId).ToArray(); var kicks = (impulses ?? []).Take(65).OrderBy(x => x.BodyId).ToArray();
-        if (forces.Length > 64 || kicks.Length > 64) throw new RigidBodyException("DYNAMICS_INPUT_COUNT");
+        var forces = (wrenches ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray(); var kicks = (impulses ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray();
+        if (forces.Length > BodyCapacity || kicks.Length > BodyCapacity) throw new RigidBodyException("DYNAMICS_INPUT_COUNT");
         uint previous = 0;
         foreach (var f in forces)
         {
@@ -132,6 +153,9 @@ public sealed partial class RigidDynamicsWorld
         WakeComponents(candidate,activity,forces.Where(f=>f.Force!=default||f.Torque!=default).Select(f=>f.BodyId).Concat(kicks.Where(k=>k.Impulse!=default).Select(k=>k.BodyId)));
         foreach (var kick in kicks) { int i = _indices[kick.BodyId]; candidate[i] = RigidContactSolver.Apply(candidate[i], kick.Impulse, candidate[i].State.Position + kick.WorldOffset); }
         var events = new List<DynamicsImpulseEvent>(); int warmCount = 0, continuousCount = 0, coldJointCount = 0, coldContactCount = 0;
+        int convergedPositionIterations = 0;
+        var positionWorkspace = _coupledJointPosition64Enabled ? new TickPositionWorkspace(candidate.Length) : null;
+        var velocityWorkspaces = new VelocitySolveWorkspace();
         bool shapeMode=_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null);
         for (int substep = 0; substep < 4; substep++)
         {
@@ -148,7 +172,8 @@ public sealed partial class RigidDynamicsWorld
                 b = b with { State = b.State with { Velocity = b.State.Velocity + acceleration * h, AngularMomentum = b.State.AngularMomentum + torque * h } };
                 RigidContactSolver.Validate(b); candidate[i] = b;
             }
-            var contacts = ContactsFor(candidate).Where(c=>!ConstraintSleeping(activity,c.BodyA,c.BodyB)).ToArray();
+            var geometryContacts = ContactsFor(candidate);
+            var contacts = activity is null ? geometryContacts : geometryContacts.Where(c=>!ConstraintSleeping(activity,c.BodyA,c.BodyB)).ToArray();
             if(activity is not null) contacts=contacts.OrderBy(c=>ConstraintIsland(activity,c.BodyA,c.BodyB)).ThenBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId).ToArray();
             var jointOrder=Enumerable.Range(0,_joints.Length).Where(j=>!ConstraintSleeping(activity,_joints[j].BodyA,_joints[j].BodyB)).ToArray();
             if(activity is not null)jointOrder=jointOrder.OrderBy(j=>ConstraintIsland(activity,_joints[j].BodyA,_joints[j].BodyB)).ThenBy(j=>_joints[j].Id).ToArray();
@@ -158,16 +183,19 @@ public sealed partial class RigidDynamicsWorld
                 var c = contacts[i]; var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
                 if (c.PenetrationRaw > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
                 long vn = RigidContactSolver.NormalVelocity(a, b, c).Raw;
-                target[i] = vn < -S / 8 ? (-Fix64.FromRaw(_settings.RestitutionRaw) * Fix64.FromRaw(vn)).Raw : 0;
+                target[i] = vn < -S / 8 ? (-Fix64.FromRaw(ContactMaterial(c).RestitutionRaw) * Fix64.FromRaw(vn)).Raw : 0;
             }
             if (_settings.WarmStart)
             {
+                var warmIdentity = new RigidContactIdentityLookup(cache);
                 for (int i = 0; i < contacts.Length; i++)
                 {
                     var c = contacts[i]; var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
-                    foreach (var p in cache) if (Same(p, c) && Compatible(p, c, a, b))
+                    for (int cachedIndex = warmIdentity.First(c); cachedIndex >= 0; cachedIndex = warmIdentity.Next(cachedIndex))
                     {
-                        normal[i] = p.NormalImpulseRaw; tangent[i] = RigidFrictionSolver.Clamp(p.TangentImpulse, c.Normal, normal[i], _settings.FrictionRaw);
+                        var p = cache[cachedIndex];
+                        if (!Compatible(p, c, a, b)) continue;
+                        normal[i] = p.NormalImpulseRaw; tangent[i] = RigidFrictionSolver.Clamp(p.TangentImpulse, c.Normal, normal[i], ContactMaterial(c).StaticFrictionRaw);
                         var impulse = c.Normal * Fix64.FromRaw(normal[i]) + tangent[i];
                         try
                         {
@@ -195,23 +223,29 @@ public sealed partial class RigidDynamicsWorld
                 }
             }
             else for (int j = 0; j < states.Length; j++) states[j] = new(_joints[j].Id, default, default, 0, 0);
-            for (int iteration = 0; iteration < VelocityIterations; iteration++)
+            timing?.Boundary(StepTimingPhase.Preparation);
+            if (_stabilizationV19Enabled && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || StabilizedPublicPrimitiveContactScope(candidate))
+                && _joints.Length == 0 && _meshes.Length == 0 && NoContactRestitution && AnyContactFriction
+                && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB)))
             {
-                for (int i = 0; i < contacts.Length; i++)
-                {
-                    var c = contacts[i]; var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
-                    var change = (Fix64.FromRaw(target[i]) - RigidContactSolver.NormalVelocity(a, b, c)) / RigidContactSolver.EffectiveMass(a, b, c);
-                    long next = Math.Max(0, checked(normal[i] + change.Raw));
-                    if (next > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
-                    var impulse = c.Normal * Fix64.FromRaw(next - normal[i]); normal[i] = next;
-                    a = RigidContactSolver.Apply(a, -impulse, c.Point,shapeMode); b = RigidContactSolver.Apply(b, impulse, c.Point,shapeMode);
-                    RigidFrictionSolver.Solve(ref a, ref b, c, next, _settings.FrictionRaw, ref tangent[i],shapeMode); Store(candidate, a); Store(candidate, b);
-                }
-                foreach (int j in jointOrder)
-                { var d = _joints[j]; var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB);
-                  if(shapeMode) RigidJointSolver.SolveVelocityCandidate(d,ref a,ref b,ref states[j],HRaw);
-                  else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[j], HRaw); Store(candidate, a); Store(candidate, b); }
+                jobStatistics?.SerialVelocity(RigidSolverJobFallback.StabilizedVelocity);
+                SolveStabilizedDynamicVelocityPhase(candidate,states,contacts,target,normal,tangent);
             }
+            else if(_jointControllerContactRecovery && _joints.Length!=0)
+            {
+                jobStatistics?.SerialVelocity(RigidSolverJobFallback.JointControllerVelocity);
+                SolveJointControllerVelocityPhase(candidate,states,contacts,target,normal,tangent,jointOrder,
+                    ref warmCount,ref coldContactCount);
+            }
+            else
+            {
+                if(scheduler is null || !TrySolveVelocityJobs(scheduler,candidate,states,contacts,target,normal,tangent,jointOrder,shapeMode,jobStatistics!,workspaces:velocityWorkspaces))
+                {
+                    jobStatistics?.SerialVelocity();
+                    SolveOrdinaryVelocityPhase(candidate,states,contacts,target,normal,tangent,jointOrder,shapeMode,workspace:velocityWorkspaces.Serial);
+                }
+            }
+            timing?.Boundary(StepTimingPhase.Velocity);
             if(shapeMode) foreach(var body in candidate)
             {
                 try { RigidContactSolver.Validate(body); }
@@ -224,37 +258,165 @@ public sealed partial class RigidDynamicsWorld
                 var c = contacts[i]; solved[i] = Cached(c, Read(candidate, c.BodyA), Read(candidate, c.BodyB), normal[i], tangent[i]);
                 if (normal[i] > 0 || tangent[i] != default) events.Add(new(substep, c, normal[i], tangent[i]));
             }
+            timing?.Boundary(StepTimingPhase.Validation);
             continuousCount += Drift(candidate, HRaw, substep, events,activity,states);
             WakeComponents(candidate,activity);
-            PositionSolve(candidate,activity);
-            if(activity is not null || JointCcdProfile)RefreshActivityLimits(candidate,states);
+            timing?.Boundary(StepTimingPhase.Drift);
+            int positionIterations = PositionSolve(candidate,activity,substep,events,forces,kicks,scheduler,jobStatistics,positionWorkspace);
+            if (_convergedJointPosition64Enabled) convergedPositionIterations += positionIterations;
+            timing?.Boundary(StepTimingPhase.Position);
+            if(activity is not null || JointCcdProfile || _jointTypesProfileEnabled || _discreteJointPosition64Enabled)RefreshActivityLimits(candidate,states);
             var refreshed = new List<PersistentContact>();
+            var solvedIdentity = new RigidContactIdentityLookup(solved);
             foreach (var c in ContactsFor(candidate))
             {
                 var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
-                foreach (var p in solved) if (Same(p, c) && Compatible(p, c, a, b) && (p.NormalImpulseRaw > 0 || p.TangentImpulse != default))
-                { refreshed.Add(Cached(c, a, b, p.NormalImpulseRaw, RigidFrictionSolver.Clamp(p.TangentImpulse, c.Normal, p.NormalImpulseRaw, _settings.FrictionRaw))); break; }
+                for (int solvedIndex = solvedIdentity.First(c); solvedIndex >= 0; solvedIndex = solvedIdentity.Next(solvedIndex))
+                {
+                    var p = solved[solvedIndex];
+                    if (Compatible(p, c, a, b) && (p.NormalImpulseRaw > 0 || p.TangentImpulse != default))
+                    { refreshed.Add(Cached(c, a, b, p.NormalImpulseRaw, RigidFrictionSolver.Clamp(p.TangentImpulse, c.Normal, p.NormalImpulseRaw, ContactMaterial(c).StaticFrictionRaw))); break; }
+                }
             }
             cache = refreshed.ToArray(); ValidateState(candidate, cache, states);
+            timing?.Boundary(StepTimingPhase.Validation);
         }
         FinishSleepTick(candidate,activity,ref cache,states);
         ValidateState(candidate,cache,states);
         if(activity is not null)ValidateActivity(candidate,activity,checked(Tick+1),cache,states);
         var triggerPairs = FindTriggerPairs(candidate);
         var result = new DynamicsStepResult(events.ToArray(), warmCount, continuousCount, coldJointCount,coldContactCount) { TriggerEvents = TriggerChanges(triggerPairs) };
-        _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++; return result;
+        if(_controllerExecutionPolicy==ControllerExecutionPolicy.Integrated24)
+            for(int i=0;i<candidate.Length;i++)candidate[i]=candidate[i] with { KinematicYawRateRaw=0 };
+        if(_controllerExecutionPolicy==ControllerExecutionPolicy.Coupled26)
+            for(int i=0;i<candidate.Length;i++)candidate[i]=candidate[i] with { KinematicAngularVelocity=default, CoupledControllerContext=false };
+        _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++;
+        LastConvergedPositionIterationCount = convergedPositionIterations;
+        LastCoupledPositionFallbackCount = _coupledPositionFallbacks;
+        if(timing is not null)
+        {
+            timing.Boundary(StepTimingPhase.Validation);
+            double clockScale = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            LastStepTiming=timing.Complete() with {
+                PositionJointMilliseconds = _positionJointTicks * clockScale,
+                PositionGeometryMilliseconds = _positionGeometryTicks * clockScale,
+                PositionCorrectionMilliseconds = _positionCorrectionTicks * clockScale,
+                CapsuleBoxMilliseconds = narrowTiming!.BoxMilliseconds,
+                CapsuleCapsuleMilliseconds = narrowTiming.CapsuleMilliseconds,
+                CapsuleSphereMilliseconds = narrowTiming.SphereMilliseconds,
+                PlaneMilliseconds = narrowTiming.PlaneMilliseconds,
+                ShapeBoundsMilliseconds = narrowTiming.BoundsMilliseconds };
+        }
+        StampRagdollSnapshotReceipt();
+        return result;
     }
 
-    private void PositionSolve(ContactBody[] candidate,BodySleepState[]? activity=null)
+    private int PositionSolve(ContactBody[] candidate,BodySleepState[]? activity=null,
+        int substep=-1,List<DynamicsImpulseEvent>? events=null,BodyWrench[]? forces=null,BodyImpulse[]? kicks=null,
+        JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null,TickPositionWorkspace? workspace=null)
     {
         _ccdPositionPath = JointCcdProfile || MeshCcdProfile || ManifoldCcdActive ? new long[candidate.Length] : null;
-        for (int iteration = 0; iteration < PositionIterations; iteration++)
+        if (_stabilizationV19Enabled) SettleQuietPlaneSupports(candidate,activity,substep,events,forces,kicks);
+        var witnessMemo = activity is null && _meshes.Length == 0 && !CcdPositionGuardActive ? new PositionWitnessMemo() : null;
+        var iterationMemo = !RigidSolverPreparationPolicy.Legacy && activity is null && _meshes.Length == 0
+            && !CcdPositionGuardActive && _joints.Length != 0
+            && _joints.All(joint => joint.Kind is JointKind.BallSocket or JointKind.Hinge)
+            ? workspace?.BeginIterations() ?? new PositionIterationMemo(candidate.Length) : null;
+        using var validationReceipt = iterationMemo is not null
+            ? RigidBodyValidationReceipt.Begin(BodyCapacity + RigidContactWorld.MaximumPlanes) : null;
+        // Fixed accepted Ball/Hinge definitions contribute at least 3/5 rows.
+        // An over-capacity metric always falls back without changing any pose;
+        // avoid rebuilding its masses/frames on every ordinary position iteration.
+        // CCD-required and advanced metrics keep their original creation path.
+        bool projectionRowOverflow = false;
+        if (!RigidSolverPreparationPolicy.Legacy && !CcdPositionGuardActive && !_jointTypesProfileEnabled)
         {
-            if(activity is not null){WakeComponents(candidate,activity);PositionActivityIteration(candidate,activity);continue;}
+            int minimumRows = 0;
+            foreach (var joint in _joints)
+            {
+                if (joint.Kind == JointKind.BallSocket) minimumRows += 3;
+                else if (joint.Kind == JointKind.Hinge) minimumRows += 5;
+                else { minimumRows = 0; break; }
+            }
+            projectionRowOverflow = minimumRows > RigidShapeJointProjection.MaximumJointRows;
+        }
+        int iterationCount = 0;
+        var coupledSymbolic = _coupledJointPosition64Enabled ? workspace?.Coupled.Symbolic ?? new RigidShapeJointProjection.CoupledSymbolicMemo() : null;
+        for (int iteration = 0; iteration < (_discreteJointPosition64Enabled ? 64 : PositionIterations); iteration++)
+        {
+            iterationCount++;
+            // The explicit coupled mode accepts an already valid current pose
+            // without introducing unnecessary correction or factorization.
+            bool coupledJointsCertified = false; RigidContact[]? coupledContacts = null;
+            if (_coupledJointPosition64Enabled)
+            {
+                coupledJointsCertified = CertifyConvergedJointConstraints(candidate);
+                if (coupledJointsCertified)
+                {
+                    long certificateGeometryStarted = StartPositionTiming();
+                    coupledContacts = ContactsFor(candidate);
+                    FinishPositionTiming(certificateGeometryStarted, ref _positionGeometryTicks);
+                    if (coupledContacts.All(contact => contact.PenetrationRaw <= RigidContactWorld.MaximumResidualRaw)) break;
+                }
+            }
+            if(scheduler is not null && TrySolvePositionJobs(scheduler,candidate,activity,witnessMemo,jobStatistics!))continue;
+            if(jobStatistics is not null)jobStatistics.SerialPositionIterations++;
+            if (iterationMemo?.TryReplay(candidate) == true)
+            {
+                if (_positionIterationReuses != long.MaxValue) _positionIterationReuses++;
+                if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
+                continue;
+            }
+            iterationMemo?.BeginIteration(candidate);
+            if (activity is not null)
+            {
+                if (_jointControllerContactRecovery && _joints.Length != 0)
+                {
+                    var samePoseIslands = WakeComponents(candidate, activity, reusePositionGeometry: true);
+                    PositionActivityIteration(candidate, activity, samePoseIslands);
+                }
+                else
+                {
+                    WakeComponents(candidate, activity);
+                    PositionActivityIteration(candidate, activity);
+                }
+                continue;
+            }
             if (_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null))
             {
+                var coupledInput = _coupledJointPosition64Enabled ? workspace?.Rollback(candidate) ?? (ContactBody[])candidate.Clone() : null;
+                long jointStarted = StartPositionTiming();
                 RigidShapeJointProjection.Projection? projection=null;
-                if(_joints.Length!=0&&RigidShapeJointProjection.TryCreate(candidate,_joints,out var jointBlock,JointCcdProfile || ManifoldCcdActive ? GuardCcdPosition : null))
+                try
+                {
+                if (_coupledJointPosition64Enabled)
+                {
+                    bool projected = false;
+                    if (RigidShapeJointProjection.TryCreate(candidate, _joints, out var coupledBlock, coupled64: true, coupledSymbolic: coupledSymbolic, coupledWorkspace: workspace?.Coupled))
+                    {
+                        if (coupledJointsCertified)
+                        {
+                            // The complete Joint pose already meets its bounds;
+                            // this first metric belongs to the unchanged pose.
+                            projection = coupledBlock;
+                            projected = true;
+                        }
+                        else
+                        {
+                        // A failed post-Joint metric restores the full private
+                        // input before the deterministic PGS fallback sweep.
+                        coupledBlock!.CorrectJoints(candidate);
+                        projected = RigidShapeJointProjection.TryCreate(candidate, _joints, out projection, coupled64: true, coupledSymbolic: coupledSymbolic, coupledWorkspace: workspace?.Coupled);
+                        if (!projected) Array.Copy(coupledInput!, candidate, candidate.Length);
+                        }
+                    }
+                    if (!projected)
+                    {
+                        _coupledPositionFallbacks++;
+                        SolveCoupledFallbackJoints(candidate);
+                    }
+                }
+                else if(_joints.Length!=0&&!_convergedJointPosition64Enabled&&!projectionRowOverflow&&RigidShapeJointProjection.TryCreate(candidate,_joints,out var jointBlock,JointCcdProfile || ManifoldCcdActive ? GuardCcdPosition : null))
                 {
                     jointBlock!.CorrectJoints(candidate);
                     if(!RigidShapeJointProjection.TryCreate(candidate,_joints,out projection,JointCcdProfile || ManifoldCcdActive ? GuardCcdPosition : null)&&JointCcdProfile)
@@ -262,27 +424,31 @@ public sealed partial class RigidDynamicsWorld
                 }
                 else if(JointCcdProfile)throw new RigidBodyException("JOINT_CCD_METRIC");
                 else foreach(var d in _joints)
-                { var a=Read(candidate,d.BodyA);var b=Read(candidate,d.BodyB);var prior=new[]{a,b};RigidJointSolver.SolvePosition(d,ref a,ref b);GuardCcdPosition(prior,[a,b]);Store(candidate,a);Store(candidate,b); }
-                PositionSolveShapesIteration(candidate,projection);
+                { var a=Read(candidate,d.BodyA);var b=Read(candidate,d.BodyB);var prior=CcdPositionGuardActive?new[]{a,b}:null;RigidJointSolver.SolvePosition(d,ref a,ref b);if(prior is not null)GuardCcdPosition(prior,[a,b]);Store(candidate,a);Store(candidate,b); }
+                FinishPositionTiming(jointStarted, ref _positionJointTicks);
+                PositionSolveShapesIteration(candidate,projection,witnessMemo:witnessMemo,
+                    suppliedContacts: _coupledJointPosition64Enabled && projection is not null && coupledJointsCertified ? coupledContacts : null,workspace:workspace,contactPreparationScheduler:scheduler);
+                }
+                catch (RigidBodyException error) when (_coupledJointPosition64Enabled && error.Code == "DYNAMICS_POSITION_LINEAR_RESIDUAL")
+                {
+                    // A contact RHS is known only after Joint correction. A
+                    // failed solve must not retain a partial coupled pose.
+                    Array.Copy(coupledInput!, candidate, candidate.Length);
+                    _coupledPositionFallbacks++;
+                    long fallbackStarted = StartPositionTiming();
+                    SolveCoupledFallbackJoints(candidate);
+                    FinishPositionTiming(fallbackStarted, ref _positionJointTicks);
+                    PositionSolveShapesIteration(candidate, witnessMemo: witnessMemo,workspace:workspace);
+                }
+                iterationMemo?.CompleteIteration(candidate);
+                if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
                 continue;
             }
-            else
-            foreach (var pair in ContactsFor(candidate).GroupBy(c => (c.BodyA, c.BodyB)))
-            {
-                var c = pair.OrderByDescending(x => x.PenetrationRaw).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).First();
-                if (c.PenetrationRaw > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
-                if (c.PenetrationRaw <= RigidContactWorld.SlopRaw) continue;
-                var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
-                var prior = ManifoldCcdActive ? new[] { a, b } : null;
-                var ia = RigidContactSolver.InverseMass(a); var ib = RigidContactSolver.InverseMass(b); var sum = ia + ib;
-                var correction = Fix64.FromRaw(Math.Min(S / 4, (Fix64.FromRaw(c.PenetrationRaw - RigidContactWorld.SlopRaw) * Fix64.FromRaw(3 * S / 4)).Raw));
-                if (!a.IsStatic) a = a with { State = a.State with { Position = a.State.Position - c.Normal * (correction * ia / sum) } };
-                if (!b.IsStatic) b = b with { State = b.State with { Position = b.State.Position + c.Normal * (correction * ib / sum) } };
-                if (prior is not null) GuardCcdPosition(prior, [a,b]);
-                Store(candidate, a); Store(candidate, b);
-            }
+            else PositionSolvePrimitiveContacts(candidate,ContactsFor(candidate));
             foreach (var d in _joints)
-            { var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB); var prior = ManifoldCcdActive ? new[] { a,b } : null; RigidJointSolver.SolvePosition(d, ref a, ref b); if (prior is not null) GuardCcdPosition(prior,[a,b]); Store(candidate, a); Store(candidate, b); }
+            { var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB); var prior = ManifoldCcdActive ? new[] { a,b } : null; RigidJointSolver.SolvePosition(d, ref a, ref b); if(prior is not null)GuardCcdPosition(prior,[a,b]); Store(candidate, a); Store(candidate, b); }
+            iterationMemo?.CompleteIteration(candidate);
+            if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
         }
         var residual=ContactsFor(candidate).FirstOrDefault(c=>c.PenetrationRaw>RigidContactWorld.MaximumResidualRaw);
         if (residual.PenetrationRaw>RigidContactWorld.MaximumResidualRaw)
@@ -293,42 +459,109 @@ public sealed partial class RigidDynamicsWorld
             if (e.AnchorErrorRaw > S / 1024 || e.AxisErrorRaw > S / 1024 || RigidJointSolver.LimitViolationRaw(d, e.AngleRaw) > S / 512)
                 throw new RigidBodyException("DYNAMICS_JOINT_RESIDUAL",candidate.Any(b=>b.Geometry is not null)?$"Tick={Tick},joint={d.Id},anchorRaw={e.AnchorErrorRaw},axisRaw={e.AxisErrorRaw},angleRaw={e.AngleRaw}":null);
         }
+        return iterationCount;
     }
-    private void PositionSolveShapesIteration(ContactBody[] candidate,RigidShapeJointProjection.Projection? projection=null,HashSet<uint>? island=null,ContactBody[]? projectedBodies=null)
+    private void SolveCoupledFallbackJoints(ContactBody[] candidate)
     {
-        var originals=(ContactBody[])candidate.Clone();
+        foreach (var definition in _joints)
+        {
+            var a = Read(candidate, definition.BodyA); var b = Read(candidate, definition.BodyB);
+            RigidJointSolver.SolvePosition(definition, ref a, ref b);
+            Store(candidate, a); Store(candidate, b);
+        }
+    }
+    private void PositionSolveShapesIteration(ContactBody[] candidate,RigidShapeJointProjection.Projection? projection=null,HashSet<uint>? island=null,ContactBody[]? projectedBodies=null,PositionWitnessMemo? witnessMemo=null,RigidContact[]? suppliedContacts=null,TickPositionWorkspace? workspace=null,IslandBodyLayout? layout=null,JobScheduler? contactPreparationScheduler=null)
+    {
         // Supports first, followed by body contacts in stable identity order.
-        var rows=ContactsFor(originals).OrderBy(c=>_indices.ContainsKey(c.BodyB)?1:0);
+        long geometryStarted = StartPositionTiming();
+        var geometryContacts=suppliedContacts??ContactsFor(candidate); witnessMemo?.BeginGeometry(geometryContacts);
+        FinishPositionTiming(geometryStarted, ref _positionGeometryTicks);
+        long correctionStarted = StartPositionTiming();
+        try
+        {
+        // Repeat a complete successful, exactly unchanged contact iteration only
+        // for the same full inputs. The fixed outer iteration count stays intact.
+        if(projection is null && island is null && projectedBodies is null && witnessMemo?.RepeatUnchanged(candidate)==true)
+        { return; }
+        var rows=geometryContacts.OrderBy(c=>_indices.ContainsKey(c.BodyB)?1:0);
+        if (_coupledJointPosition64Enabled && projection is not null)
+        {
+            var batch = workspace?.Batch(geometryContacts.Length) ?? new ContactBatch(geometryContacts.Length);
+            var contacts = batch.Contacts;
+            // Stable two-way partition is exactly the existing support-first
+            // OrderBy. The complete geometry array remains read-only.
+            int cursor = 0;
+            foreach (var contact in geometryContacts) if (!_indices.ContainsKey(contact.BodyB)) contacts[cursor++] = contact;
+            foreach (var contact in geometryContacts) if (_indices.ContainsKey(contact.BodyB)) contacts[cursor++] = contact;
+            var pointsA = batch.PointsA; var pointsB = batch.PointsB;
+            var depths = batch.Depths; var activations = batch.Activations;
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                var contact = contacts[i]; var a = Read(candidate, contact.BodyA, layout); var b = Read(candidate, contact.BodyB, layout);
+                // All witnesses belong to this one unmodified post-Joint pose.
+                var pa = a.State.Position + PositionRotate(a, PositionLocal(a, contact.Point));
+                var pb = b.State.Position + PositionRotate(b, PositionLocal(b, contact.Point));
+                pointsA[i] = pa; pointsB[i] = pb;
+                depths[i] = MeshCorrectionDepth(contact, checked(contact.PenetrationRaw - PhysicsVector3.Dot(pb - pa, contact.Normal).Raw));
+                activations[i] = MeshPositionActivation(contact);
+            }
+            if (contactPreparationScheduler is null) projection.CorrectContactBatch(projectedBodies ?? candidate, contacts, pointsA, pointsB, depths, activations);
+            else if (projection.CorrectContactBatchJobs(projectedBodies ?? candidate, contacts, pointsA, pointsB, depths, activations, contactPreparationScheduler))
+                _coupledContactPreparationBatches++;
+            if (projectedBodies is not null) foreach (var body in projectedBodies) Store(candidate, body, layout);
+            return;
+        }
+        var originals=workspace?.Originals(candidate) ?? (ContactBody[])candidate.Clone();
         foreach(var group in rows.GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB)))
         {
-            var contacts=group.ToArray();var first=contacts[0];var originalA=Read(originals,first.BodyA);var originalB=Read(originals,first.BodyB);
+            var contacts=group.ToArray();var first=contacts[0];var originalA=Read(originals,first.BodyA,layout);var originalB=Read(originals,first.BodyB,layout);
             if(island is not null&&(!originalA.IsStatic&&!island.Contains(first.BodyA)||!originalB.IsStatic&&!island.Contains(first.BodyB)))continue;
-            var a=Read(candidate,first.BodyA);var b=Read(candidate,first.BodyB);
+            var a=Read(candidate,first.BodyA,layout);var b=Read(candidate,first.BodyB,layout);
             (PhysicsVector3 A,PhysicsVector3 B,long Depth) Witness(RigidContact c,ContactBody ca,ContactBody cb)
             {
-                var pa=ca.State.Position+ca.State.Orientation.Rotate(Local(originalA,c.Point));
-                var pb=cb.State.Position+cb.State.Orientation.Rotate(Local(originalB,c.Point));
-                return(pa,pb,MeshCorrectionDepth(c,checked(c.PenetrationRaw-PhysicsVector3.Dot(pb-pa,c.Normal).Raw)));
+                if(witnessMemo is not null && witnessMemo.TryRead(c,originalA,originalB,ca,cb,out var held))return held;
+                var pa=ca.State.Position+PositionRotate(ca,PositionLocal(originalA,c.Point));
+                var pb=cb.State.Position+PositionRotate(cb,PositionLocal(originalB,c.Point));
+                var result=(pa,pb,MeshCorrectionDepth(c,checked(c.PenetrationRaw-PhysicsVector3.Dot(pb-pa,c.Normal).Raw)));
+                witnessMemo?.Remember(c,originalA,originalB,ca,cb,result);return result;
             }
             if(projection is not null)
             {
                 foreach(var c in contacts)
-                {var p=Witness(c,Read(candidate,c.BodyA),Read(candidate,c.BodyB));projection.CorrectContact(projectedBodies??candidate,c,p.A,p.B,p.Depth,MeshPositionActivation(c));
-                 if(projectedBodies is not null)foreach(var body in projectedBodies)Store(candidate,body);}
+                {var p=Witness(c,Read(candidate,c.BodyA,layout),Read(candidate,c.BodyB,layout));projection.CorrectContact(projectedBodies??candidate,c,p.A,p.B,p.Depth,MeshPositionActivation(c));
+                 if(projectedBodies is not null)foreach(var body in projectedBodies)Store(candidate,body,layout);}
                 continue;
             }
             if(contacts.Length==2)
             {
-                var prior=new[]{a,b};
+                var prior=CcdPositionGuardActive?new[]{a,b}:null;
                 var p0=Witness(first,a,b);var p1=Witness(contacts[1],a,b);
                 RigidShapePositionSolver.CorrectPair(ref a,ref b,p0.A,p0.B,first.Normal,p0.Depth,p1.A,p1.B,contacts[1].Normal,p1.Depth,MeshPositionActivation(first));
-                GuardCcdPosition(prior,[a,b]);
+                if(prior is not null)GuardCcdPosition(prior,[a,b]);
             }
             else foreach(var c in contacts)
-            {var prior=new[]{a,b};var p=Witness(c,a,b);RigidShapePositionSolver.Correct(ref a,ref b,p.A,p.B,c.Normal,p.Depth,MeshPositionActivation(c));GuardCcdPosition(prior,[a,b]);}
-            Store(candidate,a);Store(candidate,b);
+            {var prior=CcdPositionGuardActive?new[]{a,b}:null;var p=Witness(c,a,b);RigidShapePositionSolver.Correct(ref a,ref b,p.A,p.B,c.Normal,p.Depth,MeshPositionActivation(c));if(prior is not null)GuardCcdPosition(prior,[a,b]);}
+            Store(candidate,a,layout);Store(candidate,b,layout);
         }
+        if(projection is null && island is null && projectedBodies is null)witnessMemo?.RememberIteration(originals,candidate);
+        }
+        finally { FinishPositionTiming(correctionStarted, ref _positionCorrectionTicks); }
     }
+    private static PhysicsVector3 PositionLocal(ContactBody body, PhysicsVector3 point)
+    {
+        // Retain the checked conjugation and point difference in their original
+        // order. For the same quaternion, its conjugate matrix is exactly the
+        // transpose: every signed polynomial and nearest-even result agrees.
+        var inverse = body.State.Orientation.Conjugate();
+        var relative = point - body.State.Position;
+        return !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
+            ? geometry.MatrixForOrientation(body.State.Orientation).Transpose().Transform(relative)
+            : inverse.Rotate(relative);
+    }
+    private static PhysicsVector3 PositionRotate(ContactBody body, PhysicsVector3 local)
+        => !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
+            ? geometry.MatrixForOrientation(body.State.Orientation).Transform(local)
+            : body.State.Orientation.Rotate(local);
     private void PoseDrift(ContactBody[] candidate, long duration,BodySleepState[]? activity=null)
     {
         if (duration == 0) return;
@@ -382,7 +615,7 @@ public sealed partial class RigidDynamicsWorld
             WakeComponents(candidate,activity,[found.Moving,found.Hit.TargetId]);
             var a = Read(candidate, found.Moving); var bTarget = Read(candidate, found.Hit.TargetId);
             var contact = new RigidContact(found.Moving, found.Hit.TargetId, 0, found.Hit.Point, found.Hit.Normal, 0);
-            var impact = RigidFrictionSolver.ResolveImpact(a, bTarget, contact, _settings.RestitutionRaw, _settings.FrictionRaw);
+            var impact = ResolveMaterialImpact(a, bTarget, contact);
             if (impact.NormalImpulseRaw <= 0) throw new RigidBodyException("DYNAMICS_CCD_NO_PROGRESS");
             Store(candidate, impact.BodyA); Store(candidate, impact.BodyB);
             events.Add(new(substep, contact, impact.NormalImpulseRaw, impact.TangentImpulse, true)); count++;
@@ -394,16 +627,17 @@ public sealed partial class RigidDynamicsWorld
         foreach (var b in bodies) RigidContactSolver.Validate(b);
         if (cache.Length > MaximumCache || states.Length != _joints.Length) throw new RigidBodyException("DYNAMICS_STATE_COUNT");
         var geometry = ContactsFor(bodies); (uint, uint, uint, uint, ulong)? previous = null;
+        var geometryIdentity = new RigidContactIdentityLookup(geometry);
         foreach (var p in cache)
         {
             var key = (p.BodyA, p.BodyB, p.ChildA, p.ChildB, p.FeatureId);
             if (previous is { } prior && Comparer<(uint, uint, uint, uint, ulong)>.Default.Compare(prior, key) >= 0) throw new RigidBodyException("DYNAMICS_CACHE_ORDER"); previous = key;
             if (p.NormalImpulseRaw < 0 || p.NormalImpulseRaw > 512 * S) throw new RigidBodyException("DYNAMICS_CACHE_IMPULSE");
             DynamicsMath.Bound(p.TangentImpulse, 512 * S);
-            if (Math.Abs(PhysicsVector3.Dot(p.TangentImpulse, p.Normal).Raw) > 64 || p.TangentImpulse.LengthRaw() > (Fix64.FromRaw(p.NormalImpulseRaw) * Fix64.FromRaw(_settings.FrictionRaw)).Raw + 64)
+            if (Math.Abs(PhysicsVector3.Dot(p.TangentImpulse, p.Normal).Raw) > 64 || p.TangentImpulse.LengthRaw() > (Fix64.FromRaw(p.NormalImpulseRaw) * Fix64.FromRaw(ResolveContactMaterial(p.BodyA, p.BodyB).StaticFrictionRaw)).Raw + 64)
                 throw new RigidBodyException("DYNAMICS_CACHE_FRICTION");
-            var matching = geometry.Where(c => Same(p, c)).ToArray();
-            if (matching.Length != 1) throw new RigidBodyException("DYNAMICS_CACHE_GEOMETRY"); var c = matching[0];
+            var matching = geometryIdentity.Matching(p);
+            if (matching.Count != 1) throw new RigidBodyException("DYNAMICS_CACHE_GEOMETRY"); var c = geometry[matching.First];
             if (p.Normal != c.Normal || (p.LocalAnchorA - Local(Read(bodies, c.BodyA), c.Point)).LengthRaw() > 64 || (p.LocalAnchorB - Local(Read(bodies, c.BodyB), c.Point)).LengthRaw() > 64)
                 throw new RigidBodyException("DYNAMICS_CACHE_GEOMETRY");
         }

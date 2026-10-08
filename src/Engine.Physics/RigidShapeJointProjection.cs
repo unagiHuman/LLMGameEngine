@@ -7,7 +7,7 @@ namespace Engine.Physics;
 /// All data are sub-iteration-local; velocity, angular momentum and warm state
 /// are never modified. A rank/count fallback is decided before any pose change.
 /// </summary>
-internal static class RigidShapeJointProjection
+internal static partial class RigidShapeJointProjection
 {
     internal const string ContractId = "physics-shape-joint-nullspace-row32-ldl64-inv4096-fullprojection-commoncap025-q32.32-v2";
     internal const int MaximumJointRows = 32;
@@ -17,26 +17,37 @@ internal static class RigidShapeJointProjection
         PhysicsVector3 LinearB, PhysicsVector3 AngularB, long ErrorRaw);
     internal readonly record struct Mass(Fix64 Linear, PhysicsMatrix3 Angular);
 
-    internal static bool TryCreate(ContactBody[] bodies, JointDefinition[] joints, out Projection? projection,Action<ContactBody[],ContactBody[]>? poseGuard=null,bool velocityMetric=false)
+    internal static bool TryCreate(ContactBody[] bodies, JointDefinition[] joints, out Projection? projection,Action<ContactBody[],ContactBody[]>? poseGuard=null,bool velocityMetric=false,bool coupled64=false,CoupledSymbolicMemo? coupledSymbolic=null,CoupledWorkspace? coupledWorkspace=null)
     {
         ArgumentNullException.ThrowIfNull(bodies); ArgumentNullException.ThrowIfNull(joints);
         projection = null;
-        var indices = new Dictionary<uint, int>(); var mass = new Mass[bodies.Length]; var ids = new uint[bodies.Length];
+        var preparation = coupled64 ? coupledWorkspace?.TryBegin(bodies) : null;
+        using var workspaceUse = preparation?.Workspace.Enter(preparation, preparation.Generation);
+        var indices = preparation?.Indices ?? new Dictionary<uint, int>();
+        var mass = preparation?.Masses ?? new Mass[bodies.Length]; var ids = preparation?.Ids ?? new uint[bodies.Length];
         for (int i = 0; i < bodies.Length; i++)
         {
             ids[i] = bodies[i].State.Definition.Id;
             if (!indices.TryAdd(ids[i], i)) throw new RigidBodyException("DYNAMICS_POSITION_BODY");
             mass[i] = new(RigidContactSolver.InverseMass(bodies[i]), WorldInverse(bodies[i]));
         }
-        var rows = new List<Row>(MaximumJointRows);var owners=new List<(uint Id,int Channel)>();
+        int maximumRows = coupled64 ? MaximumCoupledJointRows : MaximumJointRows;
+        var rows = preparation?.Rows ?? new List<Row>(maximumRows);var owners=preparation?.Owners ?? new List<(uint Id,int Channel)>();
         foreach (var d in joints.OrderBy(d => d.Id))
         {
             if (!indices.TryGetValue(d.BodyA, out int ai) || !indices.TryGetValue(d.BodyB, out int bi) || ai == bi)
                 throw new RigidBodyException("DYNAMICS_POSITION_BODY");
             var a = bodies[ai]; var b = bodies[bi]; RigidJointSolver.Validate(d, a, b);
+            if (RigidJointSolver.AdvancedKind(d.Kind))
+            {
+                foreach (var item in RigidJointSolver.AdvancedProjectionRows(d,a,b,velocityMetric))
+                { var r=item.Row;rows.Add(new(ai,bi,r.LinearA,r.AngularA,r.LinearB,r.AngularB,item.Error));owners.Add((d.Id,10+r.Axis)); }
+                if(rows.Count>maximumRows)return false;
+                continue;
+            }
             var ra = a.State.Orientation.Rotate(d.LocalAnchorA); var rb = b.State.Orientation.Rotate(d.LocalAnchorB);
             var error = b.State.Position + rb - a.State.Position - ra;
-            foreach (var axis in new[] { PhysicsVector3.UnitX, PhysicsVector3.UnitY, PhysicsVector3.UnitZ })
+            foreach (var axis in preparation is null ? new[] { PhysicsVector3.UnitX, PhysicsVector3.UnitY, PhysicsVector3.UnitZ } : WorkspaceAxes)
             {rows.Add(PointRow(ai, bi, ra, rb, axis, PhysicsVector3.Dot(error, axis).Raw));owners.Add((d.Id,0));}
             if (d.Kind == JointKind.Hinge)
             {
@@ -55,17 +66,33 @@ internal static class RigidShapeJointProjection
                 if ((!velocityMetric || d.LowerAngleRaw==d.UpperAngleRaw) && ActiveLimit(d, angle, out long limitError))
                 {rows.Add(AngularRow(ai, bi, axisA, limitError));owners.Add((d.Id,2));}
             }
-            if (rows.Count > MaximumJointRows) return false;
+            if (rows.Count > maximumRows) return false;
         }
-        var jacobian = rows.ToArray(); var responses = jacobian.Select(r => Response(r, mass)).ToArray();
-        var matrix = new long[rows.Count, rows.Count];
+        var buffers = preparation?.Layout(rows.Count);
+        var jacobian = buffers?.Rows ?? rows.ToArray();
+        if (buffers is not null) rows.CopyTo(jacobian);
+        var responses = coupled64 ? Array.Empty<Motion[]>() : jacobian.Select(r => Response(r, mass)).ToArray();
+        var sparseResponses = coupled64 ? buffers?.Responses ?? jacobian.Select(r => SparseResponseFor(r, mass)).ToArray() : null;
+        if (buffers is not null) for (int i = 0; i < jacobian.Length; i++) sparseResponses![i] = SparseResponseFor(jacobian[i], mass);
+        var matrix = buffers?.Matrix ?? new long[rows.Count, rows.Count];
         for (int i = 0; i < rows.Count; i++) for (int j = i; j < rows.Count; j++)
-            matrix[i, j] = matrix[j, i] = Dot(jacobian[i], responses[j]);
+            matrix[i, j] = matrix[j, i] = coupled64 ? DotSparse(jacobian[i], sparseResponses![j]) : Dot(jacobian[i], responses[j]);
+        if (coupled64)
+        {
+            if (velocityMetric || !CoupledFactor.TryCreate(matrix, jacobian, out var factor, coupledSymbolic ?? preparation?.Workspace.Symbolic, buffers?.Factor)) return false;
+            var rhs = buffers?.Rhs ?? jacobian.Select(r => checked(-r.ErrorRaw)).ToArray();
+            if (buffers is not null) for (int i = 0; i < jacobian.Length; i++) rhs[i] = checked(-jacobian[i].ErrorRaw);
+            if (!factor!.TrySolve(rhs, out var firstJointSolution)) return false;
+            var rowOwners = buffers?.Owners ?? owners.ToArray();
+            if (buffers is not null) owners.CopyTo(rowOwners);
+            projection = new(ids, indices, mass, jacobian, responses, EmptyCoupledInverse, poseGuard, rowOwners, factor, sparseResponses, preparation, buffers, firstJointSolution);
+            return true;
+        }
         if (!PositiveMetric(matrix) || !TryInverse(matrix, out var inverse)) return false;
         projection = new(ids, indices, mass, jacobian, responses, inverse,poseGuard,owners.ToArray()); return true;
     }
 
-    internal sealed class Projection
+    internal sealed partial class Projection
     {
         private readonly uint[] _ids;
         private readonly Dictionary<uint, int> _indices;
@@ -75,8 +102,23 @@ internal static class RigidShapeJointProjection
         private readonly long[,] _inverse;
         private readonly Action<ContactBody[],ContactBody[]>? _poseGuard;
         private readonly (uint Id,int Channel)[] _owners;
-        internal Projection(uint[] ids, Dictionary<uint, int> indices, Mass[] mass, Row[] rows, Motion[][] responses, long[,] inverse,Action<ContactBody[],ContactBody[]>? poseGuard,(uint,int)[] owners)
-        { _ids = ids; _indices = indices; _mass = mass; _rows = rows; _responses = responses; _inverse = inverse; _poseGuard=poseGuard;_owners=owners; }
+        private readonly CoupledFactor? _coupledFactor;
+        private readonly SparseResponse[]? _coupledResponses;
+        private readonly CoupledPreparation? _workspacePreparation;
+        private readonly CoupledProjectionBuffers? _workspaceBuffers;
+        private readonly int _workspaceGeneration;
+        private long[]? _firstJointSolution;
+        private readonly uint _firstJointSolveGeneration;
+        internal Projection(uint[] ids, Dictionary<uint, int> indices, Mass[] mass, Row[] rows, Motion[][] responses, long[,] inverse,Action<ContactBody[],ContactBody[]>? poseGuard,(uint,int)[] owners,CoupledFactor? coupledFactor=null,SparseResponse[]? coupledResponses=null,CoupledPreparation? workspacePreparation=null,CoupledProjectionBuffers? workspaceBuffers=null,long[]? firstJointSolution=null)
+        {
+            _ids = ids; _indices = indices; _mass = mass; _rows = rows; _responses = responses; _inverse = inverse; _poseGuard=poseGuard;
+            _owners=owners;_coupledFactor=coupledFactor;_coupledResponses=coupledResponses;_workspacePreparation=workspacePreparation;
+            _workspaceBuffers=workspaceBuffers;_workspaceGeneration=workspacePreparation?.Generation ?? 0;
+            // The successful initial -ErrorRaw solve is valid only until this
+            // factor's scratch is used again. Never retain it across a solve,
+            // correction attempt, factor rebuild, or workspace generation.
+            _firstJointSolution=firstJointSolution;_firstJointSolveGeneration=coupledFactor?.SolveGeneration ?? 0;
+        }
 
         private Row ContactRow(ContactBody[] bodies,RigidContact c,PhysicsVector3 axis)
         {
@@ -134,11 +176,81 @@ internal static class RigidShapeJointProjection
             }
             selected.Sort();return selected.ToArray();
         }
-        internal void SolveContactNormals(ContactBody[] bodies,JointState[] states,RigidContact[] contacts,long[] target,long[] normal)
+        // A single Joint18 CCD TOI owns this optional memo. It never enters a
+        // World, codec, ordinary solve, independent basis, or friction metric.
+        internal sealed class NormalMetricMemo
+        {
+            private readonly record struct BodyKey(RigidBodyDefinition Definition,
+                PhysicsVector3 Position, PhysicsQuaternion Orientation, bool IsStatic,
+                bool IsKinematic, RigidGeometry? Geometry);
+            private Projection? _owner;
+            private BodyKey[]? _bodyKeys;
+            private RigidContact[]? _contacts;
+            private long[,]? _directed;
+            private bool[,]? _valid;
+            private bool _discarded;
+
+            // Called only after the existing contact-count guard and only for
+            // n>0. Keys perform raw equality, never validation or row math.
+            internal bool TryBind(Projection owner, ContactBody[] bodies, RigidContact[] contacts)
+            {
+                if (_discarded) return false;
+                if (_owner is null)
+                {
+                    var keys = new BodyKey[bodies.Length];
+                    for (int i = 0; i < bodies.Length; i++)
+                    {
+                        var b = bodies[i];
+                        keys[i] = new(b.State.Definition, b.State.Position, b.State.Orientation,
+                            b.IsStatic, b.IsKinematic, b.Geometry);
+                    }
+                    var rows = (RigidContact[])contacts.Clone();
+                    var directed = new long[contacts.Length, contacts.Length];
+                    var valid = new bool[contacts.Length, contacts.Length];
+                    _bodyKeys = keys; _contacts = rows; _directed = directed; _valid = valid;
+                    _owner = owner;
+                    return true;
+                }
+                var boundKeys = _bodyKeys!; var boundContacts = _contacts!;
+                if (!ReferenceEquals(_owner, owner) || boundKeys.Length != bodies.Length
+                    || boundContacts.Length != contacts.Length) return Discard();
+                for (int i = 0; i < contacts.Length; i++)
+                    if (boundContacts[i] != contacts[i]) return Discard();
+                for (int i = 0; i < bodies.Length; i++)
+                {
+                    var key = boundKeys[i]; var b = bodies[i];
+                    if (key.Definition != b.State.Definition || key.Position != b.State.Position
+                        || key.Orientation != b.State.Orientation || key.IsStatic != b.IsStatic
+                        || key.IsKinematic != b.IsKinematic || !ReferenceEquals(key.Geometry, b.Geometry))
+                        return Discard();
+                }
+                return true;
+            }
+            private bool Discard()
+            {
+                _discarded = true; _owner = null; _bodyKeys = null; _contacts = null;
+                _directed = null; _valid = null;
+                return false;
+            }
+            internal long Read(ContactBody[] bodies, RigidContact[] contacts, int i, int j)
+            {
+                if (_valid![i, j]) return _directed![i, j];
+                // Preserve the original y-row/Response/Dot/Solve/Combine/x-row
+                // evaluation and RNE. Failed evaluations are never memoized.
+                long value = _owner!.VelocityMetric(bodies, contacts[i], contacts[i].Normal,
+                    contacts[j].Normal, contacts[j]);
+                _directed![i, j] = value; _valid![i, j] = true;
+                return value;
+            }
+        }
+        internal void SolveContactNormals(ContactBody[] bodies,JointState[] states,RigidContact[] contacts,long[] target,long[] normal,NormalMetricMemo? memo=null,bool allNormalConstraints=false)
         {
             int n=contacts.Length;if(n>32)throw new RigidBodyException("JOINT_CCD_CONTACT_COUNT");
-            var k=new long[n,n];for(int i=0;i<n;i++)for(int j=0;j<n;j++)
-                k[i,j]=VelocityMetric(bodies,contacts[i],contacts[i].Normal,contacts[j].Normal,contacts[j]);
+            var k=new long[n,n];
+            bool reuse=n!=0 && memo is not null && memo.TryBind(this,bodies,contacts);
+            for(int i=0;i<n;i++)for(int j=0;j<n;j++)
+                k[i,j]=reuse ? memo!.Read(bodies,contacts,i,j)
+                    :VelocityMetric(bodies,contacts[i],contacts[i].Normal,contacts[j].Normal,contacts[j]);
             // Use one symmetric metric, just as in the bilateral certificate.
             for(int i=0;i<n;i++)for(int j=0;j<i;j++)k[i,j]=k[j,i]=DynamicsMath.Divide((Int128)k[i,j]+k[j,i],2);
             var velocity=bodies.Select(b=>new Motion(b.State.Velocity,RigidContactSolver.AngularVelocity(b))).ToArray();
@@ -147,7 +259,7 @@ internal static class RigidShapeJointProjection
                 Int128 sum=0;for(int j=0;j<n;j++)sum+=(Int128)k[i,j]*normal[j];
                 rhs[i]=checked(target[i]-Dot(ContactRow(bodies,contacts[i],contacts[i].Normal),velocity)+PhysicsMath.RoundProductSum(sum));
             }
-            var active=Enumerable.Range(0,n).ToList();var next=new long[n];bool solved=false;
+            var active=(allNormalConstraints ? IndependentNormalIndices(bodies,contacts) : Enumerable.Range(0,n)).ToList();var next=new long[n];bool solved=false;
             for(int trial=0;trial<64;trial++)
             {
                 Array.Clear(next);
@@ -156,6 +268,7 @@ internal static class RigidShapeJointProjection
                 var amounts=Solve(inverse,active.Select(i=>rhs[i]).ToArray());
                 int remove=-1;long lowest=0;for(int i=0;i<active.Count;i++){next[active[i]]=amounts[i];if(amounts[i]<lowest){lowest=amounts[i];remove=i;}}
                 if(remove>=0){active.RemoveAt(remove);continue;}
+                if(allNormalConstraints){int zero=Array.FindIndex(amounts,x=>x==0);if(zero>=0){active.RemoveAt(zero);continue;}}
                 int add=-1;for(int i=0;i<n;i++)
                 {
                     if(active.Contains(i))continue;Int128 sum=0;for(int j=0;j<n;j++)sum+=(Int128)k[i,j]*next[j];
@@ -203,7 +316,7 @@ internal static class RigidShapeJointProjection
             {
                 int j=Array.FindIndex(pending,s=>s.JointId==_owners[i].Id);if(j<0)throw new RigidBodyException("JOINT_CCD_STATE");
                 var amount=Fix64.FromRaw(lambda[i]);var s=pending[j];
-                pending[j]=_owners[i].Channel switch
+                pending[j]=_owners[i].Channel>=10?RigidJointSolver.AddAdvancedHardImpulse(s,_owners[i].Channel-10,lambda[i]):_owners[i].Channel switch
                 {0=>s with{LinearImpulse=s.LinearImpulse+_rows[i].LinearB*amount},1=>s with{AlignmentImpulse=s.AlignmentImpulse+_rows[i].AngularB*amount},_=>s with{LimitImpulseRaw=checked(s.LimitImpulseRaw+lambda[i])}};
                 DynamicsMath.Bound(pending[j].LinearImpulse,512*S);DynamicsMath.Bound(pending[j].AlignmentImpulse,512*S);
                 if(Int128.Abs(pending[j].LimitImpulseRaw)>512*(Int128)S)throw new RigidBodyException("JOINT_STATE_BOUNDS");
@@ -213,12 +326,20 @@ internal static class RigidShapeJointProjection
 
         internal void CorrectJoints(ContactBody[] candidate)
         {
+            var firstJointSolution = _firstJointSolution;
+            _firstJointSolution = null;
+            using var workspaceUse = _workspacePreparation?.Workspace.Enter(_workspacePreparation, _workspaceGeneration);
             CheckIndices(candidate);
-            var rhs = _rows.Select(r => checked(-r.ErrorRaw)).ToArray();
-            Apply(candidate, Combine(_responses, Solve(_inverse, rhs), candidate.Length),_poseGuard);
+            var rhs = _workspaceBuffers?.Rhs ?? _rows.Select(r => checked(-r.ErrorRaw)).ToArray();
+            if (_workspaceBuffers is not null) for (int i = 0; i < _rows.Length; i++) rhs[i] = checked(-_rows[i].ErrorRaw);
+            var workspace = _workspacePreparation?.Workspace;
+            var amounts = firstJointSolution is not null && _coupledFactor?.SolveGeneration == _firstJointSolveGeneration
+                ? firstJointSolution : SolveRows(rhs);
+            Apply(candidate, CombineRows(amounts, candidate.Length, workspace?.Combined, workspace?.Sums),_poseGuard,workspace?.Next);
         }
         internal void CorrectContact(ContactBody[] candidate, RigidContact contact, PhysicsVector3 pointA, PhysicsVector3 pointB, long depth,long activationRaw=RigidContactWorld.SlopRaw)
         {
+            using var workspaceUse = _workspacePreparation?.Workspace.Enter(_workspacePreparation, _workspaceGeneration);
             CheckIndices(candidate);
             if (depth > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
             if (depth <= activationRaw) return;
@@ -227,19 +348,22 @@ internal static class RigidShapeJointProjection
             var ra = pointA - candidate[ai].State.Position; var rb = bi < 0 ? default : pointB - candidate[bi].State.Position;
             var row = PointRow(ai, bi, ra, rb, contact.Normal, 0); var free = Response(row, _mass);
             var rhs = _rows.Select(r => Dot(r, free)).ToArray();
-            var cancel = Combine(_responses, Solve(_inverse, rhs), candidate.Length);
+            var cancel = CombineRows(SolveRows(rhs), candidate.Length);
             var projected = new Motion[candidate.Length];
             for (int i = 0; i < projected.Length; i++) projected[i] = new(free[i].Linear - cancel[i].Linear, free[i].Angular - cancel[i].Angular);
+            CheckCoupledNullspace(projected, rhs);
             long effective = Dot(row, projected);
             // A fully constrained component cannot resolve an active contact.
             // Reject the whole candidate rather than deferring its residual.
             if (effective <= PivotGuardRaw) throw new RigidBodyException("DYNAMICS_POSITION_EFFECTIVE_MASS");
             var lambda = Fix64.FromRaw(Math.Min(PoseCapRaw, depth)) / Fix64.FromRaw(effective);
             for (int i = 0; i < projected.Length; i++) projected[i] = new(projected[i].Linear * lambda, projected[i].Angular * lambda);
-            Apply(candidate, projected,_poseGuard);
+            Apply(candidate, projected,_poseGuard,_workspacePreparation?.Workspace.Next);
         }
         private void CheckIndices(ContactBody[] candidate)
         {
+            if (_workspacePreparation is not null && _workspacePreparation.Generation != _workspaceGeneration)
+                throw new RigidBodyException("DYNAMICS_POSITION_WORKSPACE");
             if (candidate.Length != _ids.Length) throw new RigidBodyException("DYNAMICS_POSITION_BODY");
             for (int i = 0; i < candidate.Length; i++) if (candidate[i].State.Definition.Id != _ids[i]) throw new RigidBodyException("DYNAMICS_POSITION_BODY");
         }
@@ -274,9 +398,9 @@ internal static class RigidShapeJointProjection
         if (row.B >= 0) { Add(row.LinearB, motion[row.B].Linear); Add(row.AngularB, motion[row.B].Angular); }
         return PhysicsMath.RoundProductSum(sum);
     }
-    private static Motion[] Combine(Motion[][] response, long[] amounts, int bodyCount)
+    private static Motion[] Combine(Motion[][] response, long[] amounts, int bodyCount,Motion[]? scratch=null)
     {
-        var result = new Motion[bodyCount];
+        var result = scratch ?? new Motion[bodyCount];
         for (int body = 0; body < bodyCount; body++)
         {
             long Component(bool angular, int axis)
@@ -350,7 +474,7 @@ internal static class RigidShapeJointProjection
         }
         return true;
     }
-    private static void Apply(ContactBody[] candidate, Motion[] motion,Action<ContactBody[],ContactBody[]>? poseGuard)
+    private static void Apply(ContactBody[] candidate, Motion[] motion,Action<ContactBody[],ContactBody[]>? poseGuard,ContactBody[]? scratch=null)
     {
         long maximum = 0;
         foreach (var m in motion) maximum = Math.Max(maximum, Math.Max(RigidShapeGeometry.LengthCeiling(m.Linear), RigidShapeGeometry.LengthCeiling(m.Angular)));
@@ -362,7 +486,8 @@ internal static class RigidShapeJointProjection
                 DynamicsMath.Divide((Int128)v.YRaw * (PoseCapRaw - 1), maximum), DynamicsMath.Divide((Int128)v.ZRaw * (PoseCapRaw - 1), maximum));
             for (int i = 0; i < motion.Length; i++) motion[i] = new(Scale(motion[i].Linear), Scale(motion[i].Angular));
         }
-        var next = (ContactBody[])candidate.Clone();
+        var next = scratch is not null && poseGuard is null ? scratch : (ContactBody[])candidate.Clone();
+        if (ReferenceEquals(next, scratch)) Array.Copy(candidate, next, candidate.Length);
         for (int i = 0; i < next.Length; i++)
         {
             if (next[i].IsStatic) continue;

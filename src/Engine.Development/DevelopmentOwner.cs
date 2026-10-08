@@ -17,27 +17,44 @@ public sealed class DevelopmentOwner
     {
         game=Copy(initial);
         branchStart=Copy(initial);
-        control=new(1,game.Profile,game.Contract,game.TickHz,"paused",0,1,[new(1,source,game.Save(),[])]);Validate(control,game);_=Save();
+        control=new(Bounded(game)?2:1,game.Profile,game.Contract,game.TickHz,"paused",0,1,[new(1,source,game.Save(),[])]);Validate(control,game);_=Save();
     }
     private DevelopmentOwner(IDevelopmentGame game,DevelopmentControl control,IDevelopmentGame branchStart){this.game=game;this.control=control;this.branchStart=branchStart;}
     public DevelopmentOwner Prepare(DevelopmentCommand command,Func<long,long,long> logic)
     {
-        DevelopmentFormat.ValidateCommand(command);var candidate=Copy(game);var metadata=Control;
+        DevelopmentFormat.ValidateCommand(command);var candidate=Copy(game);var metadata=Control;var start=branchStart;
         if(command.Action is "play" or "pause")
         {if(command.Arguments.Length!=0)throw new DevelopmentException("DEVELOPMENT_ARGUMENTS");metadata=metadata with{RunMode=command.Action=="play"?"playing":"paused",Revision=checked(metadata.Revision+1)};}
         else if(command.Action=="replay")
         {if(command.Arguments.Length!=0)throw new DevelopmentException("DEVELOPMENT_ARGUMENTS");candidate=ReplayAccepted(game,branchStart,metadata,logic);}
         else
         {
-            candidate.Execute(command,logic);var branches=metadata.Branches.ToArray();var branch=branches[^1];branches[^1]=branch with{Commands=[..branch.Commands,new(command.Action,command.Arguments.ToArray())]};
+            candidate.Execute(command,logic);var branches=metadata.Branches.ToArray();var branch=branches[^1];
+            if(metadata.Version==2&&CheckpointSequence(candidate)!=CheckpointSequence(game))
+            {
+                // The current state was accepted under this source. Rebasing to the
+                // Game's older checkpoint could cross a previous Method boundary.
+                start=Copy(candidate);branches[^1]=branch with{InitialGame=candidate.Save(),Commands=[]};
+            }
+            else branches[^1]=branch with{Commands=[..branch.Commands,new(command.Action,command.Arguments.ToArray())]};
             metadata=metadata with{Revision=checked(metadata.Revision+1),Branches=branches};
         }
-        var result=new DevelopmentOwner(candidate,metadata,branchStart);Validate(metadata,candidate);_=result.Save();return result;
+        var result=new DevelopmentOwner(candidate,metadata,start);Validate(metadata,candidate);_=result.Save();return result;
+    }
+    /// <summary>Prepares a bounded play batch using the same fixed Step and journal as manual stepping.</summary>
+    public DevelopmentOwner PrepareFixedSteps(int count,Func<long,long,long> logic)
+    {
+        if(count is <1 or >32)throw new DevelopmentException("DEVELOPMENT_FIXED_STEP_COUNT");
+        if(control.RunMode!="playing")throw new DevelopmentException("DEVELOPMENT_FIXED_STEP_PAUSED");
+        var candidate=this;
+        for(int i=0;i<count;i++)candidate=candidate.Prepare(new("step",[]),logic);
+        return candidate;
     }
     public DevelopmentOwner PrepareCode(string source)
     {
         var branches=Control.Branches;long epoch=checked(control.SimEpoch+1);
-        var metadata=control with{RunMode="paused",Revision=checked(control.Revision+1),SimEpoch=epoch,Branches=[..branches,new(epoch,source,game.Save(),[])]};
+        DevelopmentBranch next=new(epoch,source,game.Save(),[]);
+        var metadata=control with{RunMode="paused",Revision=checked(control.Revision+1),SimEpoch=epoch,Branches=control.Version==2?[next]:[..branches,next]};
         var result=new DevelopmentOwner(Copy(game),metadata,Copy(game));Validate(metadata,result.game);_=result.Save();return result;
     }
     public byte[] Save()
@@ -54,6 +71,7 @@ public sealed class DevelopmentOwner
         IDevelopmentGame? start=null;
         foreach(var branch in parsed.control.Branches)
         {start=factory.Load(branch.InitialGame);if(!start.Save().AsSpan().SequenceEqual(branch.InitialGame))throw new DevelopmentException("DEVELOPMENT_BRANCH_GAME_CANONICAL");}
+        if(parsed.control.Version==2&&CheckpointSequence(start!)!=CheckpointSequence(game))throw new DevelopmentException("DEVELOPMENT_BRANCH_CHECKPOINT");
         if(replay&&!ReplayCurrent(game,parsed.control,logic).Save().AsSpan().SequenceEqual(parsed.saved))throw new DevelopmentException("DEVELOPMENT_REPLAY");
         var owner=new DevelopmentOwner(game,parsed.control,start!);if(!owner.Save().AsSpan().SequenceEqual(bytes))throw new DevelopmentException("DEVELOPMENT_CANONICAL");return owner;
     }
@@ -62,9 +80,11 @@ public sealed class DevelopmentOwner
     private static IDevelopmentGame Copy(IDevelopmentGame accepted)
     {
         var bytes=accepted.Save();var copy=accepted is IDevelopmentGameFork fork?fork.Fork():accepted.Load(bytes);
-        if(ReferenceEquals(copy,accepted)||copy.Profile!=accepted.Profile||copy.Contract!=accepted.Contract||copy.TickHz!=accepted.TickHz||!copy.Save().AsSpan().SequenceEqual(bytes))throw new DevelopmentException("DEVELOPMENT_FORK_IDENTITY");
+        if(ReferenceEquals(copy,accepted)||copy.Profile!=accepted.Profile||copy.Contract!=accepted.Contract||copy.TickHz!=accepted.TickHz||Bounded(copy)!=Bounded(accepted)||Bounded(accepted)&&CheckpointSequence(copy)!=CheckpointSequence(accepted)||!copy.Save().AsSpan().SequenceEqual(bytes))throw new DevelopmentException("DEVELOPMENT_FORK_IDENTITY");
         return copy;
     }
+    private static bool Bounded(IDevelopmentGame value)=>value is IDevelopmentGameBoundedHistory {UsesBoundedHistory:true};
+    private static long CheckpointSequence(IDevelopmentGame value)=>value is IDevelopmentGameBoundedHistory {UsesBoundedHistory:true} history?history.HistoryCheckpointSequence:throw new DevelopmentException("DEVELOPMENT_HISTORY_POLICY");
     private static IDevelopmentGame ReplayCurrent(IDevelopmentGame factory,DevelopmentControl control,Func<long,long,long> logic)
     {
         var branch=control.Branches[^1];var replay=factory.Load(branch.InitialGame);foreach(var command in branch.Commands)replay.Execute(command,logic);
@@ -87,8 +107,9 @@ public sealed class DevelopmentOwner
     }
     private static void Validate(DevelopmentControl c,IDevelopmentGame game)
     {
-        if(c.Version!=1||c.Profile!=game.Profile||c.Contract!=game.Contract||c.TickHz!=game.TickHz||c.RunMode is not("playing" or "paused")||c.Revision<0||c.SimEpoch<1||c.Branches is null||c.Branches.Length is <1 or >64||c.Branches.Length!=c.SimEpoch)throw new DevelopmentException("DEVELOPMENT_CONTROL");
-        long count=0;for(int i=0;i<c.Branches.Length;i++){var b=c.Branches[i];if(b is null||b.Epoch!=i+1||b.Source is null||DevelopmentFormat.Utf8.GetByteCount(b.Source)>65536||b.InitialGame is null||b.InitialGame.Length is <1 or >DevelopmentFormat.MaximumGameBytes||b.Commands is null)throw new DevelopmentException("DEVELOPMENT_BRANCH");foreach(var cmd in b.Commands){DevelopmentFormat.ValidateCommand(cmd);if(cmd.Action is "play" or "pause" or "replay" or "method" or "capture" or "restore" or "exit")throw new DevelopmentException("DEVELOPMENT_JOURNAL_ACTION");}count+=b.Commands.Length;}
+        bool bounded=Bounded(game);
+        if(c.Version!=(bounded?2:1)||bounded&&CheckpointSequence(game)<0||c.Profile!=game.Profile||c.Contract!=game.Contract||c.TickHz!=game.TickHz||c.RunMode is not("playing" or "paused")||c.Revision<0||c.SimEpoch<1||c.Branches is null||c.Branches.Length is <1 or >64||bounded&&c.Branches.Length!=1||!bounded&&c.Branches.Length!=c.SimEpoch)throw new DevelopmentException("DEVELOPMENT_CONTROL");
+        long count=0;for(int i=0;i<c.Branches.Length;i++){var b=c.Branches[i];if(b is null||b.Epoch!=(bounded?c.SimEpoch:i+1)||b.Source is null||DevelopmentFormat.Utf8.GetByteCount(b.Source)>65536||b.InitialGame is null||b.InitialGame.Length is <1 or >DevelopmentFormat.MaximumGameBytes||b.Commands is null)throw new DevelopmentException("DEVELOPMENT_BRANCH");foreach(var cmd in b.Commands){DevelopmentFormat.ValidateCommand(cmd);if(cmd.Action is "play" or "pause" or "replay" or "method" or "capture" or "restore" or "exit")throw new DevelopmentException("DEVELOPMENT_JOURNAL_ACTION");}count+=b.Commands.Length;}
         if(count>16384)throw new DevelopmentException("DEVELOPMENT_COMMAND_LIMIT");
     }
 }

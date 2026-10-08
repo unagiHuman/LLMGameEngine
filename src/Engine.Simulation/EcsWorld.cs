@@ -85,31 +85,32 @@ public sealed partial class EcsWorld
     public EcsStepResult Step(IEnumerable<EcsSystemInvocation>? invocations = null)
     {
         Outside(); _executing = true;
-        try
-        {
-            // Enumeration happens under the reentrancy guard, before the candidate runs.
-            var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
-            if (calls.Length != _systems.Length || calls.Any(c => c is null || c.Execute is null)
-                || calls.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != calls.Length) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
-            var byName = calls.ToDictionary(c => c.Name, StringComparer.Ordinal);
-            var candidate = _state.Copy();
-            if (candidate.Tick == long.MaxValue) throw new EcsException("ECS_TICK");
-            foreach (var system in _systems)
-            {
-                if (!byName.TryGetValue(system.Name, out var call)) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
-                var context = new EcsSystemContext(this, candidate, system);
-                try { call.Execute(context); } finally { context.Close(); }
-            }
-            // Copy the list so no structural callback or iterator can change the flush order.
-            foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
-            candidate.Pending.Clear(); candidate.Tick++;
-            ValidateStorage(candidate); _ = SaveStorage(candidate);
-            var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
-            _state = candidate; return result;
-        }
+        try { return StepGuarded(invocations, ownsCandidate: false); }
         finally { _executing = false; }
     }
-    private void Publish(Storage candidate) { ValidateStorage(candidate); _ = SaveStorage(candidate); _state = candidate; }
+    private EcsStepResult StepGuarded(IEnumerable<EcsSystemInvocation>? invocations, bool ownsCandidate)
+    {
+        // Enumeration happens under the reentrancy guard, before the candidate runs.
+        var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
+        if (calls.Length != _systems.Length || calls.Any(c => c is null || c.Execute is null)
+            || calls.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != calls.Length) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
+        var byName = calls.ToDictionary(c => c.Name, StringComparer.Ordinal);
+        var candidate = ownsCandidate ? _state : _state.Copy();
+        if (candidate.Tick == long.MaxValue) throw new EcsException("ECS_TICK");
+        foreach (var system in _systems)
+        {
+            if (!byName.TryGetValue(system.Name, out var call)) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
+            var context = new EcsSystemContext(this, candidate, system);
+            try { call.Execute(context); } finally { context.Close(); }
+        }
+        // Copy the list so no structural callback or iterator can change the flush order.
+        foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
+        candidate.Pending.Clear(); candidate.Tick++;
+        ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate);
+        var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
+        AcceptStorage(candidate, snapshotLength); return result;
+    }
+    private void Publish(Storage candidate) { ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate); AcceptStorage(candidate, snapshotLength); }
     private void Outside() { if (_executing) throw new EcsException("ECS_REENTRANT_MUTATION"); }
     private EcsComponentSchema Schema(ComponentId id) => _schemaMap.TryGetValue(id, out var schema) ? schema : throw new EcsException("ECS_COMPONENT_UNKNOWN");
     private void ValidateComponent(EcsComponent component)
@@ -118,7 +119,7 @@ public sealed partial class EcsWorld
         if (fields.Length != values.Length) throw new EcsException("ECS_COMPONENT_FIELDS");
         for (int i = 0; i < fields.Length; i++)
         { if (fields[i].Id != values[i].FieldId) throw new EcsException("ECS_COMPONENT_FIELDS"); EcsValidation.Value(fields[i], values[i].Value); }
-        if (SerializeComponent(component).Length > MaximumComponentBytes) throw new EcsException("ECS_COMPONENT_SIZE");
+        if (EncodedComponentSize(component) > MaximumComponentBytes) throw new EcsException("ECS_COMPONENT_SIZE");
     }
     private void ValidateDefinition(EcsEntityDefinition entity)
     { ArgumentNullException.ThrowIfNull(entity); foreach (var component in entity.ComponentSpan) ValidateComponent(component); }
@@ -289,9 +290,10 @@ public sealed class EcsSystemContext
     private readonly EcsWorld _world;
     private readonly EcsWorld.Storage _storage;
     private readonly EcsSystemDefinition _definition;
-    private bool _active = true;
-    internal EcsSystemContext(EcsWorld world, EcsWorld.Storage storage, EcsSystemDefinition definition)
-    { _world = world; _storage = storage; _definition = definition; }
+    private volatile bool _active = true;
+    private readonly int _ownerThread;
+    internal EcsSystemContext(EcsWorld world, EcsWorld.Storage storage, EcsSystemDefinition definition, bool threadBound = false)
+    { _world = world; _storage = storage; _definition = definition; _ownerThread = threadBound ? Environment.CurrentManagedThreadId : 0; }
     public long Tick { get { Active(); return checked(_storage.Tick + 1); } }
     public EcsComponent Get(EntityId entity, ComponentId component) { Read(component); return _world.ContextGet(_storage, entity, component); }
     public EntityId[] Query(params ComponentId[] components)
@@ -316,6 +318,10 @@ public sealed class EcsSystemContext
     public uint NextRandomUInt32() { Active(); if (!_definition.UsesRandom) throw new EcsException("ECS_SYSTEM_RNG"); return EcsWorld.ContextRandom(_storage); }
     private void Read(ComponentId id) { Active(); if (!_definition.CanRead(id)) throw new EcsException("ECS_SYSTEM_READ"); }
     private void Write(ComponentId id) { Active(); if (!_definition.CanWrite(id)) throw new EcsException("ECS_SYSTEM_WRITE"); }
-    private void Active() { if (!_active) throw new EcsException("ECS_SYSTEM_CONTEXT_EXPIRED"); }
+    private void Active()
+    {
+        if (!_active) throw new EcsException("ECS_SYSTEM_CONTEXT_EXPIRED");
+        if (_ownerThread != 0 && _ownerThread != Environment.CurrentManagedThreadId) throw new EcsException("ECS_SYSTEM_CONTEXT_THREAD");
+    }
     internal void Close() => _active = false;
 }

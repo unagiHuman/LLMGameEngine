@@ -51,10 +51,73 @@ internal static class ControllerOwnershipChecks
             && mixed.PendingCount == 1 && mixed.PendingKinematicTargets.Length == 1);
         SessionIsolation("mixed-pending", mixed, check);
 
+        CapsuleTopologyIsolation(stage, check);
+        CapsuleForcedReprobe(stage, check);
         StrictSnapshots(stage, MutableControllerScene.CreateSession(), gameBytes, check);
         LateFailures(stageGame, check);
         StrictBranch(check);
         Equal(check, "ownership-original-stage-game-held-after-all-checks", gameBytes, stageGame.Save());
+    }
+
+    private static CapsuleControllerWorld PendingStageController(MutableControllerSession stage)
+    {
+        // Use the strict staged fixture already decoded by Run. Pending values are
+        // authored through public setters, never by editing its snapshot fields.
+        var controller = stage.Controller;
+        controller.SetInput(new(new(S / 256, 0, 0)));
+        var platform = controller.World.Bodies.Single(body => body.State.Definition.Id == MutableControllerScene.PlatformId);
+        controller.SetKinematicTargets([new(platform.State.Definition.Id,
+            platform.State.Position + new PhysicsVector3(S / 256, 0, 0), platform.State.Orientation)]);
+        return controller;
+    }
+
+    private static void CapsuleTopologyIsolation(MutableControllerSession stage, Action<string, bool> check)
+    {
+        var original = PendingStageController(stage);
+        byte[] originalSave = original.Save();
+        var originalState = original.State; var originalInput = original.PendingInput;
+        var originalTargets = original.World.PendingKinematicTargets;
+        check("ownership-capsule-topology-fixture-stage-and-pending", originalState.StepProgress is not null
+            && originalState.Stepped && originalInput is not null && originalTargets.Length == 1
+            && originalTargets[0].BodyId != original.Settings.BodyId);
+
+        var copy = original.WithTopologyChanges(original.World);
+        Equal(check, "ownership-capsule-topology-exact-world-complete-save", originalSave, copy.Save());
+        check("ownership-capsule-topology-stage-and-pending-retained", copy.State == originalState
+            && copy.PendingInput == originalInput
+            && copy.World.PendingKinematicTargets.AsSpan().SequenceEqual(originalTargets));
+
+        copy.SetInput(new(new(-S / 256, 0, 0), true));
+        check("ownership-capsule-topology-copy-input-changed", copy.PendingInput != originalInput);
+        Equal(check, "ownership-capsule-topology-copy-input-original-held", originalSave, original.Save());
+
+        byte[] copySave = copy.Save();
+        var platform = original.World.Bodies.Single(body => body.State.Definition.Id == MutableControllerScene.PlatformId);
+        original.SetKinematicTargets([new(platform.State.Definition.Id,
+            platform.State.Position + new PhysicsVector3(0, 0, S / 128), platform.State.Orientation)]);
+        check("ownership-capsule-topology-original-targets-changed", !original.World.PendingKinematicTargets
+            .AsSpan().SequenceEqual(originalTargets));
+        Equal(check, "ownership-capsule-topology-original-targets-copy-held", copySave, copy.Save());
+        check("ownership-capsule-topology-independent-pending-and-state", original.State == originalState
+            && original.PendingInput == originalInput && copy.State == originalState
+            && copy.World.PendingKinematicTargets.AsSpan().SequenceEqual(originalTargets));
+    }
+
+    private static void CapsuleForcedReprobe(MutableControllerSession stage, Action<string, bool> check)
+    {
+        var original = PendingStageController(stage);
+        byte[] originalSave = original.Save(); var originalState = original.State;
+        var input = original.PendingInput; var exactWorld = original.World;
+        var targets = exactWorld.PendingKinematicTargets;
+        check("ownership-capsule-force-reprobe-fixture-stage", originalState.StepProgress is not null && originalState.Stepped);
+        Equal(check, "ownership-capsule-force-reprobe-world-exact", original.World.Save(), exactWorld.Save());
+
+        var reprobed = original.WithTopologyChanges(exactWorld, forceReprobe: true);
+        check("ownership-capsule-force-reprobe-clears-step", reprobed.State.StepProgress is null && !reprobed.State.Stepped);
+        check("ownership-capsule-force-reprobe-pending-retained", reprobed.PendingInput == input
+            && reprobed.World.PendingKinematicTargets.AsSpan().SequenceEqual(targets));
+        check("ownership-capsule-force-reprobe-original-state-held", original.State == originalState);
+        Equal(check, "ownership-capsule-force-reprobe-original-save-held", originalSave, original.Save());
     }
 
     private static void GameIsolation(PhysicsMutableControllerGame original, Action<string, bool> check)

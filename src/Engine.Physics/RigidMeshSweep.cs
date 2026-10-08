@@ -100,7 +100,8 @@ public static partial class RigidShapeSweep
             && RotationSpeed(motion, true) == 0 && alongNormal && raw.X * vx + raw.Y * vy + raw.Z * vz > 0) return true;
         long half = leaf.Kind == RigidGeometryKind.Capsule ? leaf.Dimensions.YRaw : 0;
         var offset = p.Orientation.Rotate(new(0, half, 0));
-        BigInteger maxSide = BigInteger.Max(Side(p.Position - offset), Side(p.Position + offset));
+        BigInteger maxSide = p.Leaf.Hull is {} hull ? hull.VertexData.Select(v=>Side(p.Position+p.Orientation.Rotate(v))).Max()
+            : BigInteger.Max(Side(p.Position - offset), Side(p.Position + offset));
         long travel = checked(Travel(Speed(motion, null, true), duration) + DistanceGuardRaw);
         BigInteger normalLength = BigInteger.Abs(raw.X) + BigInteger.Abs(raw.Y) + BigInteger.Abs(raw.Z);
         return maxSide + (BigInteger)travel * normalLength < 0;

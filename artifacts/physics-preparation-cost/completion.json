@@ -1,0 +1,84 @@
+{
+  "status": "complete",
+  "baseCommit": "2bce347",
+  "runtime": ".NET 10.0.12",
+  "tieredCompilation": "0",
+  "serverGc": false,
+  "production": [
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.Coupled64.cs",
+      "bytes": 28243,
+      "sha256": "be028a906dab42e1dda35d9120276d545786482f385c8228f24a01b3fb03d1e8"
+    },
+    {
+      "path": "src/Engine.Physics/RigidShapeJointProjection.Workspace.cs",
+      "bytes": 5232,
+      "sha256": "f9fc4b906dbff1fd586bda3326f7d514c0b92cf500921152e4958756cddf8fb1"
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyMathPreparation.cs",
+      "bytes": 6313,
+      "sha256": "426fcbc970437198d514e2991b4d65b9da73455c41a0bbf96923b8d4ca9ee98b"
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "bytes": 19063,
+      "sha256": "a007ffb63e8f14e74ae9dcb8ee8d2ddfa60a20ff5ef89be2c052ad006ebd7429"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocitySolveWorkspace.cs",
+      "bytes": 2047,
+      "sha256": "bbf38a9c8d42c17bda233ad32df2e6438374c357f235c280dda06941237ea6eb"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+    },
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/report.json",
+      "bytes": 90318,
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b"
+    }
+  ],
+  "bodyMathUnchangedSinceFocusedCheck": [
+    {
+      "path": "src/Engine.Physics/RigidBodyMathPreparation.cs",
+      "sha256": "426fcbc970437198d514e2991b4d65b9da73455c41a0bbf96923b8d4ca9ee98b",
+      "unchanged": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "a007ffb63e8f14e74ae9dcb8ee8d2ddfa60a20ff5ef89be2c052ad006ebd7429",
+      "unchanged": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocitySolveWorkspace.cs",
+      "sha256": "bbf38a9c8d42c17bda233ad32df2e6438374c357f235c280dda06941237ea6eb",
+      "unchanged": true
+    }
+  ],
+  "preparationDistinctChecks": 64,
+  "existingFinalFocusedChecks": 54,
+  "preparationContactRecheckedAfterZeroSkip": 14,
+  "continuation": {
+    "status": "passed",
+    "fixture": "coupled-projection-128-original-jobs-resume-v1",
+    "scope": "Fresh mixed Scene serial and four-worker complete pairs/events each Tick1-to128 against the unchanged original report; resumed Tick64 pair suffix65-to128 also matches. No performance timings, Game/GPU/native suite or new failure-atomicity claim.",
+    "originalPairComparisons": 128,
+    "originalEventComparisons": 128,
+    "totalPairComparisons": 320,
+    "totalEventComparisons": 320,
+    "positionIterationsAcross128Ticks": 536,
+    "maximumPositionIterationsPerTick": 11,
+    "coupledFallbacksAcross128Ticks": 0
+  },
+  "measuredBlocks": 60,
+  "measuredEventChecks": 480.0,
+  "measuredTerminalPhysicsChecks": 60.0,
+  "measuredTerminalPairChecks": 40.0,
+  "scope": "Three requested stages implemented in order. Per-stage necessary focused checks and one ECS4 short comparison; final32clean+4phase and one128Tick serial/jobs/resume. Clean measured intermediate states are not directly captured; separate untimed companion validates reference states. Retain intermediate slow runs; no general speed/stable64Hz claim. No GPU/Console/Native/SDK/CI/soak rerun.",
+  "buildRecovery": "Initial private restore retried after pinning serial MSBuild, existing win-x64 development-CoreCLR lock and PublishAot=false. Five successful six-project products each0warnings/0errors. No repository lock/tool/package change."
+}

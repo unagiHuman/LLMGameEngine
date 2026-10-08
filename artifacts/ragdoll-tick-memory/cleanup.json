@@ -1,0 +1,77 @@
+{
+  "status": "completed",
+  "workspace": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree",
+  "taskRoot": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory",
+  "verifiedTargetsWithinTaskRoot": true,
+  "allTargetAncestorAndDescendantReparseChecks": "none",
+  "deletedPrivateBuildCliCacheFiles": 794,
+  "deletedPrivateBuildCliCacheBytes": 206132449,
+  "deletedOriginalMatchingDuplicateFiles": 10,
+  "deletedDuplicateBytes": 569286,
+  "deletedTotalBytes": 206701735,
+  "retainedFilesBeforeCleanupRecord": 12,
+  "retainedBytesBeforeCleanupRecord": 285699,
+  "preserved": "Original accepted physics snapshots/payloads; shared .tools; NuGet package junction/target; other tasks and rendering worktree",
+  "retainedFiles": [
+    {
+      "relative": "after/report.json",
+      "bytes": 20159,
+      "sha256": "5c83058e764f2d7c09ffa2e33e080fd2df8d113309ab873d0f7f390bbdbc57b5"
+    },
+    {
+      "relative": "before/report.json",
+      "bytes": 20160,
+      "sha256": "e85ac062d0517e474ea5d691b67f32928b1ba9cee7c0e16b41ef62d028fd7ada"
+    },
+    {
+      "relative": "comparison.json",
+      "bytes": 10350,
+      "sha256": "5616eecb91fea250b8fb18db0d59a42e6c9bacfec1321fc9e19e68fcc57d4e87"
+    },
+    {
+      "relative": "completion.json",
+      "bytes": 809,
+      "sha256": "80e0f238b13ab250ec5d79d02ce8a5010857bd75fdb50f7cdc971c551ce0c862"
+    },
+    {
+      "relative": "legacy-ccd/report.json",
+      "bytes": 3295,
+      "sha256": "49f618a295ad26c8c2b05512b49ae635c7ec2c752149d9f00d8fc8a97bbcddce"
+    },
+    {
+      "relative": "old641/report.json",
+      "bytes": 16506,
+      "sha256": "10a7a63bb6b1c900ffdf740c3d25a8e7e10f5c767e0feb0b575ee2144faf1635"
+    },
+    {
+      "relative": "old642/report.json",
+      "bytes": 16976,
+      "sha256": "bb9f37b215129d3661faf246846e1f33dcc1cdb03c48437bde0d376b328bad96"
+    },
+    {
+      "relative": "products-after.json",
+      "bytes": 5914,
+      "sha256": "94c343276ae23dbb4206f9be955c78f920aae52d322e4c81f8a0d97bfec7d2b4"
+    },
+    {
+      "relative": "products-before.json",
+      "bytes": 3720,
+      "sha256": "ed61b1a347b48b47099dfbc1c5b235b0f63547203e200b11c55942e7654eb705"
+    },
+    {
+      "relative": "scene-after/report.json",
+      "bytes": 90612,
+      "sha256": "51d1e7e1856ac626a1263cb5f050939a9d938cdd8b5d50f1b52625ce9cfc7537"
+    },
+    {
+      "relative": "scene-before/report.json",
+      "bytes": 90525,
+      "sha256": "026cae275b7c311f225ece1b4067156164e49678b7ed19bed3c1565c44bf7d05"
+    },
+    {
+      "relative": "source.json",
+      "bytes": 6673,
+      "sha256": "c36e2b7966e5e28b5189c7e8e96a9d31d4c27e738a9d07d61358234d33798a95"
+    }
+  ]
+}

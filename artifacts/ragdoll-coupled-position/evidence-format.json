@@ -1,0 +1,132 @@
+{
+  "format": "UTF-8 without BOM, LF",
+  "scope": "JSON semantic values unchanged. Recorded input hashes refer to bytes consumed at verification time; this mapping identifies any retained formatting-only change",
+  "changed": [
+    {
+      "path": "cleanup.json",
+      "consumedOrOriginalSha256": "4a616cbd5d42f8b4ce34fe5df751154ba81900b85ab2d52ea047633e95a87e51",
+      "retainedSha256": "79d0a217c81d14c5b295f5b2207d250d42a207794d8f86863ad4665a864edebe",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "comparison.json",
+      "consumedOrOriginalSha256": "b52c759bd4152b834ca776e2941913486f1fd5f6f49db655f1ec129a55302112",
+      "retainedSha256": "6c1feb5109bd731bfbf054356a63134905dea9d6878b0271e2d7d6636a6fdb77",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "products-v1.json",
+      "consumedOrOriginalSha256": "d589263d8ce16602bc0913dab3877fdc76503d90c3e807399495b1ef5b4e7d7a",
+      "retainedSha256": "ae51dc07a95e4832023f080b6eb2b9a7235f7bd4f684a7ddec91febb1703e00c",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "products-v2.json",
+      "consumedOrOriginalSha256": "ab04877a23d9ed6c05d980367238bf8df93031b4e8922dd264bb657390c960e8",
+      "retainedSha256": "be3132012763506e6aa9c32a5130cc84aea91e210e33c43d8b6cdf6f013aba92",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "products-v3.json",
+      "consumedOrOriginalSha256": "a1a712b4e6bed0ae88aa2f9aa311f6bb0a80e53b2737a13eefe397ce98c9eaa5",
+      "retainedSha256": "5a6b07ad27c6a17e4adad79a3cc64776d36e33e4135c8b3e3bc803805994c821",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "products.json",
+      "consumedOrOriginalSha256": "782e06a9a4285ca5fd45dc2bd6e5368d94258f93335f0dfdb7ba154d4ae5533d",
+      "retainedSha256": "898f901e884e96e75ce71daf3c29a109d298574bc26f7648797365934a0782e0",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "source.json",
+      "consumedOrOriginalSha256": "6c2e34cbca4e3887cdf41f030703d0f9410b618fc3d984e3c0cb8a9e42709b7b",
+      "retainedSha256": "168714b18b534363579c2f03204604903125c6b05ebef9b8858b3303ff4f6501",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "impact-final\\report.json",
+      "consumedOrOriginalSha256": "850c1258ff6537da7a7d138ed793472a6d1f364de790d61d44dbb065131d140a",
+      "retainedSha256": "43a19148baf9e2852aa9bfd566343e65f99f081feea8fc030c7270921c6972de",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "impact-memo\\report.json",
+      "consumedOrOriginalSha256": "88179bd4dc1a0343a0014c994ecb83a283993f52e2bfcc6d075ce6857d2d959f",
+      "retainedSha256": "ad070afd7fad0e19803aefad5ab7a684df9a8e918e49bc6d644a583df92650c3",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "lab-cpu\\inspect.json",
+      "consumedOrOriginalSha256": "67b87ea47413ab45c942c4deb95c85078ed4990c57bc1640ebc2eab4bf7bf5ba",
+      "retainedSha256": "349c11d691a4000b9516403a6c08a663c254052a8e6e188a600f18b5b978ffc2",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "lab-cpu\\report.json",
+      "consumedOrOriginalSha256": "98e6015493806a0fe084a9aa789ad7d47c40db021ef90b9a3c3c359e143bcc67",
+      "retainedSha256": "c5e5b04aae967e6c68a7759bcaefb6b382dab38fc1db31de6fbf95ecaac995cd",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "legacy-ccd-resume\\comparison.json",
+      "consumedOrOriginalSha256": "93529e659ec17cbe5a8dd691cc85e498d523563dc3f38d955b4d5b6345fe3386",
+      "retainedSha256": "4a0ae526c9c1dafd544e39be05f70c5afbcb341952817e11a38068ef83ed5e02",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "legacy-ccd-resume\\report.json",
+      "consumedOrOriginalSha256": "7a7fbf8a789b2f462ee9a37f3fbdf4461dd0e02e7c42e105c1db2cfe49c43315",
+      "retainedSha256": "e7511430c86cd9678beacb839f2169b07517e7fa8dac169bc952e6ebd0e25a34",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "legacy-joint-resume\\report.json",
+      "consumedOrOriginalSha256": "fb52e3d5136ed58f5250cd40d6cc1424456a84b3d98175ee7407f0a1ff17e17f",
+      "retainedSha256": "f1034edf8b89be9ca8524f27d87e8eb25f21fec12bcad952e5203ccad2f0a02d",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "old641-compat\\report.json",
+      "consumedOrOriginalSha256": "ab6d535f2c1be6ba2f09f9dd741f3c6fdcb04750b3697f0dc0acf1cef51bcbb4",
+      "retainedSha256": "35be62c8393a0494c49b9a55016cb2f7fc11d47cc7be115e1af6cab11d7a2e72",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "old642-late\\report.json",
+      "consumedOrOriginalSha256": "6ceba25b6332306726ffda3ab32e195625469c03d486cba9291bbf20ddf3004f",
+      "retainedSha256": "f71e1c10891f5c539c5635d2649627d8986e04bd00633605297f616fda4586c3",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "scene-control\\report.json",
+      "consumedOrOriginalSha256": "aad0957923772bd67ffb21da1191254d6cba2b4ed57526bef12bb0d74e360542",
+      "retainedSha256": "eacb9ec5a6858c7ac30949a4d46484237f255b170515bfb0f7a17d4b2abb3214",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "scene-final\\report.json",
+      "consumedOrOriginalSha256": "7004d120dcf0a54caf360aca0bfacbdb6e087e7b58e61aa5c6dddbac61772c7a",
+      "retainedSha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "scene-v1\\report.json",
+      "consumedOrOriginalSha256": "4a64f209c1068cd754c21187b547ba8ff5b34a7e3d558f151b978aa37ed18f62",
+      "retainedSha256": "57f107ee44d418364c769712731aa7c5bde373f33169cd850ad717dd76c41ebb",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "scene-v2\\report.json",
+      "consumedOrOriginalSha256": "fdcc4bec5829b7ed2697f6dc9c309391796ad034c10faed4d35415451bb8c294",
+      "retainedSha256": "7a4c92938010661f452704a9fc57bbe432cf6e6ee66f5ab90c3d70d37e1133ae",
+      "onlyUtf8BomOrCrLfChanged": true
+    },
+    {
+      "path": "scene-v3\\report.json",
+      "consumedOrOriginalSha256": "c49dc20a4219c266db40cff1667a657e35d54bca8f88bf62147dcf55433c3cc2",
+      "retainedSha256": "45641a609ba98318489634e5bc5cf6e3c297c4132431c74e01bcea24a7ed71e7",
+      "onlyUtf8BomOrCrLfChanged": true
+    }
+  ]
+}

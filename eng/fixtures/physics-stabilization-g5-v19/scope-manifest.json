@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "profileId": "physics-g5-stabilization-v19-numeric-win-x64-single-v2-draft",
+  "authorization": "Root explicit v19 opt-in scope decision; preparation only, no numerical success claimed",
+  "originalProposal": "../g5-design/G5-BOUNDED-PROFILE.md: 12 scenarios, four-hour/producer, 200-GiB/matrix proposal retained unchanged",
+  "seeds": [
+    1,
+    324508639,
+    610839777,
+    3237998081
+  ],
+  "runtimes": [
+    "CoreCLR",
+    "NativeAOT"
+  ],
+  "producerOrder": [
+    "CoreCLR",
+    "NativeAOT",
+    "CoreCLR-repeat"
+  ],
+  "architecture": "Windows-x64",
+  "workerCount": 1,
+  "lanes": [
+    {
+      "id": "R",
+      "ticks": 8192,
+      "freeTicks": 4096,
+      "supportTicks": 8192,
+      "description": "separate closed free Sphere/Box/Capsule and gravity-supported horizontal Ball pair plus Box; public Rigid Step"
+    },
+    {
+      "id": "D16",
+      "ticks": 4096,
+      "description": "horizontal infinite-Plane grounded Capsule pushes Sphere; unrelated quiet Box and trigger"
+    },
+    {
+      "id": "Y17",
+      "ticks": 8192,
+      "description": "fixed-COM finite Box carry: 64-tick quarter/near-unit/constant/signed-shortest/identity plans"
+    },
+    {
+      "id": "J18",
+      "ticks": 4096,
+      "description": "horizontal infinite-Plane Capsule pushes horizontal Ball Sphere pair; unrelated quiet Box and trigger"
+    }
+  ],
+  "checkpoints": {
+    "normal": [
+      1024,
+      3072
+    ],
+    "extendedRAndY": [
+      6144,
+      7168
+    ],
+    "suffixTicks": 128,
+    "consumerRuntimes": [
+      "CoreCLR",
+      "NativeAOT"
+    ],
+    "requireDistinctActualPid": true,
+    "pendingInputOrTarget": true,
+    "acceptedConsumerParent": "accepted CoreCLR main producer only",
+    "parentCheckpointCount": 48,
+    "actualConsumerProcessCount": 96,
+    "otherProducerEvidence": "NativeAOT and CoreCLR-repeat each retain 48 checkpoint receipts; their complete checkpoint/expected/local raw file sets and bytes are bound to CoreCLR main, with no claim of actual resume from those other parent producers"
+  },
+  "input": {
+    "initialXRaw": "S/32",
+    "periodTicks": 128,
+    "subsequentXRaw": "absolute pre-Step Tick mod 128 < 64 ? S/128 : -S/128",
+    "gravityYRaw": "-8*S",
+    "frictionRaw": "S/2",
+    "actorId": 100,
+    "planeId": 300,
+    "sensorId": 400,
+    "sphereRadiusRaw": "S/8",
+    "sphereCenterYRaw": "S/8+S/4096",
+    "actorHalfSegmentRaw": "S/4",
+    "skinRaw": "S/4096"
+  },
+  "quality": {
+    "scaleRaw": 4294967296,
+    "contactPenetrationMaximumRaw": 2097152,
+    "jointAnchorMaximumRaw": 4194304,
+    "jointAxisMaximumRaw": 4194304,
+    "jointLimitMaximumRaw": 8388608,
+    "freePositionAndMomentumMaximumErrorRaw": 1048576,
+    "closedEnergyAbsoluteToleranceRaw": 4194304,
+    "closedEnergyRelativeNumerator": 1,
+    "closedEnergyRelativeDenominator": 1000,
+    "bodyCenterAbsoluteMaximumRaw": 137438953472,
+    "yawSampler": "independent BigInteger RNE/root/canonical shortest nlerp; equal endpoints exact raw; forward matrix anchor; every Tick exact raw"
+  },
+  "witness": {
+    "D16AndJ18": {
+      "firstActorContactMinimum": 1,
+      "nonzeroContactWarmTickMinimum": 1,
+      "unrelatedQuietBoxQuietTickMinimum": 1,
+      "unrelatedQuietBoxSleepingTickMinimum": 1,
+      "actorSensorEnterMinimum": 1,
+      "actorSensorExitMinimum": 1
+    },
+    "J18": {
+      "nonzeroJointWarmTickMinimum": 1
+    },
+    "phaseRepetition": "counts recorded; no general repeated-contact/whole-Joint-island sleep certificate"
+  },
+  "performance": {
+    "scope": "public numeric Step entry to result return; queue, public getters, validation oracle, Save/hash/raw IO excluded and separately included in process elapsed receipt",
+    "warmupTicks": 128,
+    "percentile": "sorted nearest rank ceil(p*n)-1",
+    "p99MillisecondsMaximum": 15.625,
+    "maximumMillisecondsMaximum": 15.625,
+    "meanAllocatedBytesMaximum": 65536,
+    "maximumAllocatedBytesMaximum": 131072,
+    "generation2CollectionsMaximum": 0,
+    "kernel": "unmeasured",
+    "session": "unmeasured"
+  },
+  "environmentLimits": {
+    "producerWallSecondsMaximum": 7200,
+    "matrixStorageBytesMaximum": 21474836480,
+    "checkpointEnvelopeAuthorityBytesMaximum": 16777216,
+    "rawFrameBytesMaximum": 1048576,
+    "storageHeadroomBeforeBlockBytes": 1073741824
+  },
+  "requiredHelper": "freeze all fixture/oracle/probe/source/contract/lock/cooked/product hashes before Build/run; pin actual OS launch PID/runtime; serial 3 producers; bind NativeAOT/CoreCLR-repeat complete raw including all 48 checkpoints and expected/local suffixes to CoreCLR main; actual resumes use only accepted CoreCLR main 48 checkpoints times two consumer Runtimes = 96 distinct real consumer PIDs; before/after source/product guard; retain every failed prefix and report",
+  "scopeGaps": [
+    "original 12 scenarios not covered",
+    "long Session/ECS/Game/SDK/GPU not run",
+    "D16/J18 prescribed-kinematic external work and stabilization work unmeasured",
+    "pure kernel performance unmeasured",
+    "general Alpha/ARM64/other host/parallel/CI/fresh-clone/formal save point not certified"
+  ],
+  "g5Certificate": false,
+  "stabilizationVersion": 19,
+  "previousScopeManifestSha256": "b112d8009f2fa844f361b7f5ea8ee9799c004c0ea065367e421160f59d1cc07b",
+  "modeBindings": {
+    "RFree": "legacy default false",
+    "RSupport": "RigidDynamicsWorld.WithStabilizationV19",
+    "D16": "DynamicCapsuleControllerWorld.CreateStabilized",
+    "J18": "JointCapsuleControllerWorld.CreateStabilized",
+    "Y17": "legacy default false",
+    "checkpointFingerprint": "new manifest SHA; unchanged G5NUM001/version1 codec",
+    "runtimeAcceptance": "pending final v19 Source/CID freeze and fresh serial matrix"
+  }
+}

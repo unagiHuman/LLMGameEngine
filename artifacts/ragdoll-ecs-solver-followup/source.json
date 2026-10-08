@@ -1,0 +1,124 @@
+{
+  "baseCommit": "70bd9d0513983ea07a169072be3c33efaaee36a6",
+  "branch": "codex/physics-controller-next",
+  "scope": "Known base plus edited implementation/fixtures and executed inputs; not a full repository/dependency snapshot",
+  "sourceFiles": [
+    {
+      "path": "src/Engine.Physics.JobsProbe/Program.cs",
+      "bytes": 26476,
+      "sha256": "1e96d8048e4223a26db3702943707841b5c55cc0ff92de94f48e1342a0971544"
+    },
+    {
+      "path": "src/Engine.Physics.Probe/EcsChecks.cs",
+      "bytes": 24230,
+      "sha256": "7dfc958811a1bbd3e84374d5b527f6c1aebceb52f39d2482127aed1fd7db0cae"
+    },
+    {
+      "path": "src/Engine.Physics.Session/RagdollEcsSession.cs",
+      "bytes": 23340,
+      "sha256": "914f77078c099466ffce419fc01db07363a9ae43e16615657a110a5fb18a41dc"
+    },
+    {
+      "path": "src/Engine.Physics/RigidBodyMathPreparation.cs",
+      "bytes": 4703,
+      "sha256": "9f08fd8f89ce20a1ac16bbd15d901fec11e47f60c9da66389052a0e82b382dd0"
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactSolver.cs",
+      "bytes": 8782,
+      "sha256": "22bbed0b320ae8e4e4a99cab57717c5b059d640a3d84f3d28cc7a4f5eda8223c"
+    },
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "bytes": 47309,
+      "sha256": "8c75cad8ad46710d78aa888070628e86b7c065d2e2ac00f2159241b553ef0753"
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "bytes": 19031,
+      "sha256": "5c1fe6cb47b073826e3e456595a5a7800679ca6831aecd36b0893ecd4911bbe9"
+    },
+    {
+      "path": "src/Engine.Simulation/EcsJobs.cs",
+      "bytes": 4921,
+      "sha256": "fd8312ddd0ff8271cb8514e34700d5024792f4aeb2e441b2701d3a68b2b1de2b"
+    },
+    {
+      "path": "src/Engine.Simulation/EcsOwnedOperations.cs",
+      "bytes": 2359,
+      "sha256": "dde0b3846da20a33112a937f05c99794f95011f8d79e3d073fd749198bfc607f"
+    },
+    {
+      "path": "src/Engine.Simulation/EcsRagdollOwnedCandidate.cs",
+      "bytes": 4463,
+      "sha256": "a808023e5af1402a040b86c89cf7ecf5627beb74f69285a678260bd518562f67"
+    },
+    {
+      "path": "src/Engine.Simulation/EcsSnapshot.cs",
+      "bytes": 15299,
+      "sha256": "097ff06a65893af8de191e007c6c4271e29db5c9c85c93520c9b8921c89ac2f7"
+    },
+    {
+      "path": "src/Engine.Simulation/EcsWorld.cs",
+      "bytes": 23417,
+      "sha256": "23809b5e860fd3cca1fe3f24d41f70f671baad4e13b26db71d2e986f54aa052a"
+    },
+    {
+      "path": "src/Samples.PhysicsController/ContactBodyMathPreparationChecks.cs",
+      "bytes": 11629,
+      "sha256": "bb2596ff8c4e0d1d97ffc49fe3fad54f2f4ebfdcd25b33021f4192080283be07"
+    },
+    {
+      "path": "src/Samples.PhysicsController/ContactSolverPreparationChecks.cs",
+      "bytes": 12010,
+      "sha256": "4b5c27851c7318dc0eac084dab4a1054d6cbfa2c9430f922e5efd6ecac67de5e"
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollMixedChecks.cs",
+      "bytes": 47857,
+      "sha256": "2a2de4023c4bcccb04ba00341d058ed271030175c9f81c57c97003c8be7f431a"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+    },
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/report.json",
+      "bytes": 90318,
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b"
+    },
+    {
+      "path": "artifacts/ragdoll-mixed/midpoint.ragecs",
+      "bytes": 48170,
+      "sha256": "8b44e28636e46933e118eb15aae09641a4698107f5cf1f5f17b460eebd73621e"
+    },
+    {
+      "path": "artifacts/ragdoll-mixed/report.json",
+      "bytes": 49054,
+      "sha256": "ce66f57636ffedc516c809cffe6e68743c615d011df5287ae79309a7b6c6fd27"
+    },
+    {
+      "path": "artifacts/ragdoll-64hz/accepted-converged/late-midpoint.ragecs",
+      "bytes": 48170,
+      "sha256": "375e7fdc3d9d21182dc2b3009d976d693561151df38adb00dd84269b8b6f9a68"
+    },
+    {
+      "path": "artifacts/ragdoll-64hz/accepted-converged/report.json",
+      "bytes": 77122,
+      "sha256": "04f2932abf1ef0f2add4500afe1b97a5de2c60594b1a9b4339f395a9b81a0c79"
+    },
+    {
+      "path": "artifacts/physics-island-jobs/serial.json",
+      "bytes": 13956,
+      "sha256": "809c5d95f40b7d7c7bf6ac07a0a3d566c648534f329be4c403f4bcfd8fa2c4f7"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-snapshot.bin",
+      "bytes": 1026,
+      "sha256": "d26fd01db9d2f12be3fd0644d09319f027f06c23761ada479a1e523af7b8bc42"
+    }
+  ]
+}

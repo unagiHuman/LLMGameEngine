@@ -46,6 +46,7 @@ public static class Program
         if(name.Length is <1 or >64 || !char.IsAsciiLetter(name[0]) || name.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_') || reserved.Split(' ').Contains(name,StringComparer.Ordinal))throw new GameException("SDK_GAME_NAME");
         BinarySdkBinding? binary=binarySdk is null?null:BinarySdkBinding.Load(binarySdk);
         template=Path.GetFullPath(template);engineRoot=binary?.Root??Path.GetFullPath(engineRoot);output=Path.GetFullPath(output);if(binary is null)GameFormat.NewDirectory(output);byte[] bytes=File.ReadAllBytes(AssetCache.SafePath(template,"sdk-template.json"));using var strict=GameFormat.ParseStrict(bytes);var descriptor=JsonSerializer.Deserialize(bytes,SdkJson.Default.TemplateDescriptor)??throw new GameException("SDK_TEMPLATE");
+        if(descriptor.SchemaVersion==9){if(binary is not null)throw new GameException("SDK_BINARY_PROFILE");PhysicsControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output);return;}
         binary?.SelectProfile(descriptor.Id,descriptor.PublicProjects);
         binary?.PrepareOutput(output);
         if(descriptor.SchemaVersion==8){PhysicsMutableControllerDevelopmentTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}

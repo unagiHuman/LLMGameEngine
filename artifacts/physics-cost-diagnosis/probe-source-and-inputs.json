@@ -1,0 +1,58 @@
+{
+  "scope": "Additional actual diagnostic source, linked fixture, common build configuration and unchanged accepted original inputs. Engine projects are enumerated in before-source.json/after-source.json. No full SDK/runtime dependency freeze.",
+  "files": [
+    {
+      "path": "Directory.Build.props",
+      "bytes": 819,
+      "sha256": "1ef6530b2bf17f5260e229f36bcb60a0da1caf43828b36cfa5e8833d3313099b"
+    },
+    {
+      "path": "NuGet.Config",
+      "bytes": 197,
+      "sha256": "aec93b5637ab6d62470979a008990a4a336a287ab83a3f2541849ae735674055"
+    },
+    {
+      "path": "global.json",
+      "bytes": 105,
+      "sha256": "4e7d5022b2a5a8d02bb951bb264a4c8613eabc332572a0af5f9743d23f23d84e"
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/Engine.Physics.CostProbe.csproj",
+      "bytes": 561,
+      "sha256": "2a44b45965e4dd47a4586976c0f67241326f48d09fd954276b03b03766c7ec34"
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/ComparisonRunner.cs",
+      "bytes": 23821,
+      "sha256": "883604f2ad287e2d2d10085e69390a7b7a42c95572ac7574d170a581dff95996"
+    },
+    {
+      "path": "src/Engine.Physics.CostProbe/Program.cs",
+      "bytes": 9341,
+      "sha256": "c8a5683d219fb57bbed980a956031fa22275925eaee0841f9a5bafb04a3a9f33"
+    },
+    {
+      "path": "src/Samples.PhysicsController/RagdollMixedScene.cs",
+      "bytes": 4343,
+      "sha256": "b890edb581fc47b301230ed96701a8a84f75373af3f54b2f09de497d0d60eefc"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+      "bytes": 48298,
+      "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+    },
+    {
+      "path": "artifacts/ragdoll-coupled-position/scene-final/report.json",
+      "bytes": 90318,
+      "sha256": "0fd42181d98145d51ee421130be075ed764d88f6f90a76cb5ac5e9f1234dd58b"
+    }
+  ],
+  "privateHook": {
+    "file": "src/Engine.Physics/RigidBodyMathPreparation.cs",
+    "field": "private static readonly bool DiagnosticSkip = Environment.GetEnvironmentVariable(\"ENGINE_PHYSICS_DIAGNOSTIC_SKIP_BODY_MATH\") == \"1\";",
+    "begin": "eligible && !DiagnosticSkip && candidate.Length != 0 ? new(candidate) : null",
+    "scope": "Injected only into task-private candidate source. Verified false/true in separate ALCs after Initialize. Does not change caller prepareBodyMath/prepareJoints or legacy policy. Not added to production source."
+  }
+}

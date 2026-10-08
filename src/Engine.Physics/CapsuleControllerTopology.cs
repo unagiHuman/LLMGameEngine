@@ -21,9 +21,12 @@ public sealed partial class CapsuleControllerWorld
         ArgumentNullException.ThrowIfNull(world);
         if (world.Tick != Tick) throw new RigidBodyException("CONTROLLER_TOPOLOGY_TICK");
         if (world.Settings != _world.Settings) throw new RigidBodyException("CONTROLLER_TOPOLOGY_SETTINGS");
-        var candidate = RigidDynamicsWorld.Load(world.Save()); ValidateProfile(candidate);
-        if (!forceReprobe && candidate.Save().AsSpan().SequenceEqual(_world.Save()))
-            return new(candidate, Settings, _state, _pendingInput);
+        var bytes = world.Save();
+        // Exact numeric contents are required. A forced lifetime boundary must
+        // still discard the step certificate even when all numeric bytes match.
+        if (!forceReprobe && bytes.AsSpan().SequenceEqual(_world.Save()))
+            return new(this);
+        var candidate = RigidDynamicsWorld.Load(bytes); ValidateProfile(candidate);
         var query = QueryView(candidate); var body = Controller(candidate); ValidateClearance(query, body);
         var support = ProbeGround(query, body);
         var state = _state with

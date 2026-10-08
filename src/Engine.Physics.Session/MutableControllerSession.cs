@@ -132,6 +132,7 @@ public sealed partial class MutableControllerSession
     private void Outside() { if (_busy) throw new EcsException("MUTCTL_REENTRANT"); }
     private void Validate()
     {
+        if (_session.MaterialsEnabled || _session.JointTypesEnabled) throw new EcsException("CONTROLLER_MATERIAL_PROFILE_UNSUPPORTED");
         ValidateOwnerAndCommands();
         _ = CapsuleControllerWorld.Resume(_session.Physics, Settings, _state, _input);
         ValidateWitnesses();
@@ -206,6 +207,13 @@ public sealed partial class MutableControllerSession
         Outside(); if (handle != _controllerHandle || _session.Get(handle).Id != ControllerEntity)
             throw new EcsException("MUTCTL_INPUT_OWNER");
         Edit(_ => { }, input, true);
+    }
+    /// <summary>Clear the pending input only for the pinned complete controller lifetime.</summary>
+    public void ClearInput(EcsEntityHandle handle)
+    {
+        Outside(); if (handle != _controllerHandle || _session.Get(handle).Id != ControllerEntity)
+            throw new EcsException("MUTCTL_INPUT_OWNER");
+        Edit(_ => { }, null, true);
     }
     /// <summary>Atomically replace translation-only terrain targets using complete current owners.</summary>
     public void SetKinematicTargets(IEnumerable<MutableControllerKinematicTarget> targets)

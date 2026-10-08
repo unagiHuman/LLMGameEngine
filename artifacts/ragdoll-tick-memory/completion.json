@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "runtime": "CoreCLR Windows x64",
+  "fullSceneBefore": 768,
+  "fullSceneAfter": 772,
+  "fullSceneStateAndEventComparisons": 512,
+  "costBefore": 229,
+  "costAfter": 229,
+  "old641": 175,
+  "old642": 175,
+  "legacyCcdResume": 1,
+  "legacyCcdOriginalPayloadAndFinalMatches": 2,
+  "snapshotDuplicateMatches": 8,
+  "sourceAndInputIdentity": "source.json",
+  "productIdentityBefore": "products-before.json",
+  "productIdentityAfter": "products-after.json",
+  "comparison": "comparison.json",
+  "taskOwnedCacheCleanup": "cleanup.json",
+  "stable64HzVerified": false,
+  "gpuVisibleConsoleNativeSdkFullOldSuitesAndSoak": "not run",
+  "remaining": "Current-pose constraint/contact work; general ECS candidate/entity copying and full encoding; serial Joint position phase; >15.625ms tails."
+}

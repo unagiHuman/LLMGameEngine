@@ -1,0 +1,249 @@
+{
+  "status": "passed",
+  "fullSceneTicks": 128,
+  "fullStateAndEventHashChecksAgainstBeforeAndAccepted": 512,
+  "rawTrajectoryAndSavedBytesUnchanged": true,
+  "positionIterations": 536,
+  "maximumPositionIterations": 11,
+  "coupledFallbacks": 0,
+  "shortScope": "Same Tick90 input; warm91-92/timed93-100; six routes; TieredCompilation=0; single short observation, scheduling/JIT/GC pauses not isolated.",
+  "routes": [
+    {
+      "layer": "raw-world",
+      "workers": 0,
+      "beforeMedianMs": 12.51735,
+      "afterMedianMs": 12.267,
+      "beforeMaximumMs": 17.4076,
+      "afterMaximumMs": 18.7815,
+      "beforeBytesPerTick": 2544238,
+      "afterBytesPerTick": 1561291,
+      "allocationReductionPercent": 38.634239406847946,
+      "finalPhysicsAndPairAndSyntheticGameEqual": true
+    },
+    {
+      "layer": "shared-ecs-session",
+      "workers": 0,
+      "beforeMedianMs": 13.089400000000001,
+      "afterMedianMs": 12.657,
+      "beforeMaximumMs": 18.4518,
+      "afterMaximumMs": 20.1654,
+      "beforeBytesPerTick": 5293137,
+      "afterBytesPerTick": 3895719,
+      "allocationReductionPercent": 26.400563597730418,
+      "finalPhysicsAndPairAndSyntheticGameEqual": true
+    },
+    {
+      "layer": "game-execute-step",
+      "workers": 0,
+      "beforeMedianMs": 12.863050000000001,
+      "afterMedianMs": 12.492650000000001,
+      "beforeMaximumMs": 19.4323,
+      "afterMaximumMs": 20.4866,
+      "beforeBytesPerTick": 5538176,
+      "afterBytesPerTick": 4135182,
+      "allocationReductionPercent": 25.333142175329925,
+      "finalPhysicsAndPairAndSyntheticGameEqual": true
+    },
+    {
+      "layer": "raw-world",
+      "workers": 4,
+      "beforeMedianMs": 14.55745,
+      "afterMedianMs": 11.68715,
+      "beforeMaximumMs": 30.1667,
+      "afterMaximumMs": 18.0885,
+      "beforeBytesPerTick": 2666589,
+      "afterBytesPerTick": 1691240,
+      "allocationReductionPercent": 36.576652795012656,
+      "finalPhysicsAndPairAndSyntheticGameEqual": true
+    },
+    {
+      "layer": "shared-ecs-session",
+      "workers": 4,
+      "beforeMedianMs": 14.09565,
+      "afterMedianMs": 11.9771,
+      "beforeMaximumMs": 18.9824,
+      "afterMaximumMs": 17.3761,
+      "beforeBytesPerTick": 5431904,
+      "afterBytesPerTick": 4042019,
+      "allocationReductionPercent": 25.587436744095626,
+      "finalPhysicsAndPairAndSyntheticGameEqual": true
+    },
+    {
+      "layer": "game-execute-step",
+      "workers": 4,
+      "beforeMedianMs": 12.9506,
+      "afterMedianMs": 11.537700000000001,
+      "beforeMaximumMs": 18.6535,
+      "afterMaximumMs": 17.5336,
+      "beforeBytesPerTick": 5677225,
+      "afterBytesPerTick": 4281451,
+      "allocationReductionPercent": 24.58549731603028,
+      "finalPhysicsAndPairAndSyntheticGameEqual": true
+    }
+  ],
+  "normalSceneScope": "TieredCompilation=1; 32 initial ticks excluded, 96 measured; single separate process per product. Observed before normal scene exceeds previous a9a2c7e timing substantially. Do not treat its large time ratio as an established speedup.",
+  "normalSceneBefore": [
+    {
+      "name": "coupled collision-scene serial; ticks33-128; 32 warm scene ticks",
+      "medianMs": 15.518249999999998,
+      "maximumMs": 70.0842,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    },
+    {
+      "name": "coupled collision-scene workers4; ticks33-128; 32 warm scene ticks",
+      "medianMs": 14.56205,
+      "maximumMs": 40.385,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    }
+  ],
+  "normalSceneAfter": [
+    {
+      "name": "coupled collision-scene serial; ticks33-128; 32 warm scene ticks",
+      "medianMs": 8.00045,
+      "maximumMs": 23.5666,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    },
+    {
+      "name": "coupled collision-scene workers4; ticks33-128; 32 warm scene ticks",
+      "medianMs": 8.356000000000002,
+      "maximumMs": 24.2279,
+      "sampleCount": 96,
+      "allThreadAllocatedBytes": null
+    }
+  ],
+  "duplicateExactComparisons": [
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-before\\midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-after\\midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-before\\late-midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\late-midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-after\\late-midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\late-midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-before\\final.ragecs",
+        "bytes": 47018,
+        "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\final.ragecs",
+        "bytes": 47018,
+        "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-after\\final.ragecs",
+        "bytes": 47018,
+        "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\final.ragecs",
+        "bytes": 47018,
+        "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-before\\pending-hit.game",
+        "bytes": 46870,
+        "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\pending-hit.game",
+        "bytes": 46870,
+        "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\scene-after\\pending-hit.game",
+        "bytes": 46870,
+        "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-coupled-position\\scene-final\\pending-hit.game",
+        "bytes": 46870,
+        "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\legacy-ccd\\payload.tsv",
+        "bytes": 187292,
+        "sha256": "430b0c01de74e0eaef8ed5f0ee126ae47111672625d38e393934af4923ca11b1"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-expected.tsv",
+        "bytes": 187292,
+        "sha256": "430b0c01de74e0eaef8ed5f0ee126ae47111672625d38e393934af4923ca11b1"
+      },
+      "exactBytes": true
+    },
+    {
+      "candidate": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\ragdoll-tick-memory\\legacy-ccd\\final.bin",
+        "bytes": 1026,
+        "sha256": "9ab4067be79bff75394cc4c1c4db9187d2ca709f9b1d8543f74930a2583d369b"
+      },
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-final.bin",
+        "bytes": 1026,
+        "sha256": "9ab4067be79bff75394cc4c1c4db9187d2ca709f9b1d8543f74930a2583d369b"
+      },
+      "exactBytes": true
+    }
+  ]
+}

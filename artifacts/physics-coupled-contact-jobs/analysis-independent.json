@@ -1,0 +1,685 @@
+{
+  "status": "passed",
+  "schema": "physics-coupled-contact-jobs-independent-analysis-v1",
+  "scope": "Independent aggregation only; no source/report mutation and no new execution. Final controlled32 clean blocks and four separate phase blocks compare baseline40d4218 and current v1. Initial ECS4 repeat and final v1 used the same instrumented products, and are kept as separate runs. Every cell has four AB/BA/BA/AB pairs, eight timed Tick93-to100 each. Forced-GC short diagnostic, not natural-GC playtest or stable64Hz acceptance.",
+  "statistics": "Tick wall: pooled mean, standard even median, maximum, nearest-rank p95=sorted[ceil(.95*n)-1], strict >15.625 count. Managed allocation: all-thread bytes divided by total timed Ticks; decimal MB. CPU: whole-process eight-Tick block and coarse OS granularity, not per-Tick isolated CPU. Phase observations are instrumented single blocks; overlapping phases must not be added.",
+  "sourceComparison": {
+    "baseCommit": "40d4218",
+    "beforeSourceFiles": 205,
+    "currentSourceFiles": 206,
+    "differences": [
+      {
+        "path": "src\\Engine.Physics\\RigidDynamicsWorld.cs",
+        "kind": "changed"
+      },
+      {
+        "path": "src\\Engine.Physics\\RigidShapeJointProjection.ContactJobs.cs",
+        "kind": "added"
+      },
+      {
+        "path": "src\\Engine.Physics\\RigidShapeJointProjection.Coupled64.cs",
+        "kind": "changed"
+      },
+      {
+        "path": "src\\Engine.Physics\\RigidShapeJointProjection.Workspace.cs",
+        "kind": "changed"
+      }
+    ],
+    "removedFiles": 0,
+    "identicalDiagnosticSources": [
+      {
+        "path": "src\\Engine.Physics.CostProbe\\ComparisonRunner.cs",
+        "sha256": "781e8ce425831f4665f09b4535cd6007a02dd615f378c748067ddf1e4a74a5b2"
+      },
+      {
+        "path": "src\\Engine.Physics.CostProbe\\CoupledProjectionChecks.ContactJobs.cs",
+        "sha256": "dfa599095e1d67054fead19c9895e1c6f64dc317667d46bdeb78221779b2fd5e"
+      },
+      {
+        "path": "src\\Engine.Physics.CostProbe\\CoupledProjectionChecks.cs",
+        "sha256": "c7d986a939880a0d190b32270039e2fcf62f3e12cc663833610d240eb7617504"
+      },
+      {
+        "path": "src\\Engine.Physics.CostProbe\\Engine.Physics.CostProbe.csproj",
+        "sha256": "2a44b45965e4dd47a4586976c0f67241326f48d09fd954276b03b03766c7ec34"
+      },
+      {
+        "path": "src\\Engine.Physics.CostProbe\\PreparationCostChecks.cs",
+        "sha256": "1c531350420fd64f3341a25398931f83743440f87948159271d39599bbcaf773"
+      },
+      {
+        "path": "src\\Engine.Physics.CostProbe\\Program.cs",
+        "sha256": "e88496b723f3d3bea296f1b9ae2a6375b412e211728904d7679fa98a9cbf04bc"
+      }
+    ],
+    "beforeManifest": {
+      "path": "product-before.json",
+      "sha256": "00a54878a73c8bf6b53fce79391a22b7737e5d9bc0ea98a53245c2c21854938b"
+    },
+    "currentV1Manifest": {
+      "path": "product-first.json",
+      "sha256": "a9110414a20b3548213f0d7e42e290e76897a11b3a9660e6f0c2b1b41b7c461e"
+    }
+  },
+  "final": {
+    "report": "final/report.json",
+    "originalSha256": "a18c943a10a8dd1676043ca6abcbe2f0ad80afa95b368862881ccd510005d4e0",
+    "status": "passed",
+    "cleanCells": [
+      {
+        "cell": "raw-world:0",
+        "old": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 10.3506875,
+            "median": 9.574349999999999,
+            "maximum": 15.7382,
+            "p95NearestRank": 14.8532,
+            "countGreaterThan15_625": 1
+          },
+          "allThreadAllocatedBytesPerTick": 1572628.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 1.572628,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 82.03125,
+            "median": 78.125,
+            "maximum": 93.75,
+            "p95NearestRank": 93.75,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.142,
+          "terminalJobBatchCounts": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "new": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 10.68268125,
+            "median": 9.676400000000001,
+            "maximum": 15.5576,
+            "p95NearestRank": 15.2938,
+            "countGreaterThan15_625": 0
+          },
+          "allThreadAllocatedBytesPerTick": 1573452.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 1.573452,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 74.21875,
+            "median": 70.3125,
+            "maximum": 93.75,
+            "p95NearestRank": 93.75,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.5799999999999998,
+          "terminalJobBatchCounts": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pairedMeanResults": [
+          {
+            "pair": 0,
+            "oldMeanMilliseconds": 10.061137499999997,
+            "newMeanMilliseconds": 10.833025000000001,
+            "deltaMilliseconds": 0.7718875000000036,
+            "newFaster": false
+          },
+          {
+            "pair": 1,
+            "oldMeanMilliseconds": 10.85235,
+            "newMeanMilliseconds": 10.42375,
+            "deltaMilliseconds": -0.4285999999999994,
+            "newFaster": true
+          },
+          {
+            "pair": 2,
+            "oldMeanMilliseconds": 10.516037499999998,
+            "newMeanMilliseconds": 10.4717375,
+            "deltaMilliseconds": -0.04429999999999801,
+            "newFaster": true
+          },
+          {
+            "pair": 3,
+            "oldMeanMilliseconds": 9.973225000000001,
+            "newMeanMilliseconds": 11.002212499999999,
+            "deltaMilliseconds": 1.0289874999999977,
+            "newFaster": false
+          }
+        ],
+        "newFasterPairs": 2
+      },
+      {
+        "cell": "raw-world:4",
+        "old": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 9.86843125,
+            "median": 8.561499999999999,
+            "maximum": 14.4876,
+            "p95NearestRank": 14.3057,
+            "countGreaterThan15_625": 0
+          },
+          "allThreadAllocatedBytesPerTick": 1649491.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 1.649491,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 82.03125,
+            "median": 78.125,
+            "maximum": 93.75,
+            "p95NearestRank": 93.75,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.1280000000000001,
+          "terminalJobBatchCounts": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "new": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 9.55424375,
+            "median": 8.815349999999999,
+            "maximum": 14.676,
+            "p95NearestRank": 14.3238,
+            "countGreaterThan15_625": 0
+          },
+          "allThreadAllocatedBytesPerTick": 1720632.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 1.720632,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 78.125,
+            "median": 78.125,
+            "maximum": 93.75,
+            "p95NearestRank": 93.75,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.315,
+          "terminalJobBatchCounts": [
+            2,
+            2,
+            2,
+            2
+          ]
+        },
+        "pairedMeanResults": [
+          {
+            "pair": 0,
+            "oldMeanMilliseconds": 9.8718625,
+            "newMeanMilliseconds": 9.6035125,
+            "deltaMilliseconds": -0.26834999999999987,
+            "newFaster": true
+          },
+          {
+            "pair": 1,
+            "oldMeanMilliseconds": 10.0460875,
+            "newMeanMilliseconds": 9.509425,
+            "deltaMilliseconds": -0.5366625000000003,
+            "newFaster": true
+          },
+          {
+            "pair": 2,
+            "oldMeanMilliseconds": 9.591575,
+            "newMeanMilliseconds": 9.6385125,
+            "deltaMilliseconds": 0.04693749999999852,
+            "newFaster": false
+          },
+          {
+            "pair": 3,
+            "oldMeanMilliseconds": 9.9642,
+            "newMeanMilliseconds": 9.465525,
+            "deltaMilliseconds": -0.4986750000000004,
+            "newFaster": true
+          }
+        ],
+        "newFasterPairs": 3
+      },
+      {
+        "cell": "shared-ecs-session:0",
+        "old": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 11.403725,
+            "median": 10.4285,
+            "maximum": 17.6674,
+            "p95NearestRank": 16.4423,
+            "countGreaterThan15_625": 2
+          },
+          "allThreadAllocatedBytesPerTick": 3054064.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 3.054064,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 85.9375,
+            "median": 85.9375,
+            "maximum": 93.75,
+            "p95NearestRank": 93.75,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.397,
+          "terminalJobBatchCounts": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "new": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 11.6736375,
+            "median": 10.926549999999999,
+            "maximum": 17.4002,
+            "p95NearestRank": 16.466,
+            "countGreaterThan15_625": 4
+          },
+          "allThreadAllocatedBytesPerTick": 3054904.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 3.054904,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 89.84375,
+            "median": 93.75,
+            "maximum": 93.75,
+            "p95NearestRank": 93.75,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.3940000000000001,
+          "terminalJobBatchCounts": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "pairedMeanResults": [
+          {
+            "pair": 0,
+            "oldMeanMilliseconds": 11.310162499999999,
+            "newMeanMilliseconds": 11.750037500000001,
+            "deltaMilliseconds": 0.43987500000000246,
+            "newFaster": false
+          },
+          {
+            "pair": 1,
+            "oldMeanMilliseconds": 10.678337499999998,
+            "newMeanMilliseconds": 11.517075,
+            "deltaMilliseconds": 0.8387375000000024,
+            "newFaster": false
+          },
+          {
+            "pair": 2,
+            "oldMeanMilliseconds": 11.857675000000002,
+            "newMeanMilliseconds": 12.003212499999998,
+            "deltaMilliseconds": 0.1455374999999961,
+            "newFaster": false
+          },
+          {
+            "pair": 3,
+            "oldMeanMilliseconds": 11.768725,
+            "newMeanMilliseconds": 11.424225,
+            "deltaMilliseconds": -0.34450000000000003,
+            "newFaster": true
+          }
+        ],
+        "newFasterPairs": 1
+      },
+      {
+        "cell": "shared-ecs-session:4",
+        "old": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 10.96325,
+            "median": 10.04495,
+            "maximum": 16.1522,
+            "p95NearestRank": 14.9188,
+            "countGreaterThan15_625": 1
+          },
+          "allThreadAllocatedBytesPerTick": 3147236.5,
+          "allThreadAllocatedDecimalMegabytesPerTick": 3.1472365,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 93.75,
+            "median": 101.5625,
+            "maximum": 109.375,
+            "p95NearestRank": 109.375,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.974,
+          "terminalJobBatchCounts": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "new": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 10.552556250000002,
+            "median": 10.0579,
+            "maximum": 14.5083,
+            "p95NearestRank": 14.3164,
+            "countGreaterThan15_625": 0
+          },
+          "allThreadAllocatedBytesPerTick": 3218435.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 3.218435,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 121.09375,
+            "median": 125.0,
+            "maximum": 140.625,
+            "p95NearestRank": 140.625,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 1.9420000000000002,
+          "terminalJobBatchCounts": [
+            2,
+            2,
+            2,
+            2
+          ]
+        },
+        "pairedMeanResults": [
+          {
+            "pair": 0,
+            "oldMeanMilliseconds": 11.533387499999998,
+            "newMeanMilliseconds": 10.3676125,
+            "deltaMilliseconds": -1.1657749999999982,
+            "newFaster": true
+          },
+          {
+            "pair": 1,
+            "oldMeanMilliseconds": 10.947775,
+            "newMeanMilliseconds": 10.301675,
+            "deltaMilliseconds": -0.6461000000000006,
+            "newFaster": true
+          },
+          {
+            "pair": 2,
+            "oldMeanMilliseconds": 10.645587500000001,
+            "newMeanMilliseconds": 10.896675000000002,
+            "deltaMilliseconds": 0.2510875000000006,
+            "newFaster": false
+          },
+          {
+            "pair": 3,
+            "oldMeanMilliseconds": 10.726249999999999,
+            "newMeanMilliseconds": 10.6442625,
+            "deltaMilliseconds": -0.08198749999999855,
+            "newFaster": true
+          }
+        ],
+        "newFasterPairs": 3
+      }
+    ],
+    "phaseObservations": [
+      {
+        "product": "before40d4218",
+        "workers": 0,
+        "ticks": 8,
+        "meanPhaseMilliseconds": {
+          "preparation": 0.5140125,
+          "velocity": 4.4163625,
+          "drift": 0.122175,
+          "position": 5.201425,
+          "validation": 0.44277500000000003,
+          "total": 10.696912500000002,
+          "positionJoint": 1.328875,
+          "positionGeometry": 0.632825,
+          "positionCorrection": 2.0256125,
+          "capsuleBox": 0.539525,
+          "capsuleCapsule": 0.20038750000000002,
+          "capsuleSphere": 0.067175,
+          "plane": 0.2370875,
+          "shapeBounds": 0.033687499999999995
+        },
+        "wallMilliseconds": {
+          "count": 8,
+          "mean": 10.698362499999998,
+          "median": 9.08755,
+          "maximum": 16.2605,
+          "p95NearestRank": 16.2605,
+          "countGreaterThan15_625": 1
+        },
+        "finalAcceptedContactPreparationBatches": null
+      },
+      {
+        "product": "contact-preparation-jobs",
+        "workers": 0,
+        "ticks": 8,
+        "meanPhaseMilliseconds": {
+          "preparation": 0.46867500000000006,
+          "velocity": 4.318525,
+          "drift": 0.11317500000000001,
+          "position": 5.1449,
+          "validation": 0.4301375,
+          "total": 10.475600000000002,
+          "positionJoint": 1.3138375,
+          "positionGeometry": 0.6678375000000001,
+          "positionCorrection": 1.9840125000000002,
+          "capsuleBox": 0.5256875,
+          "capsuleCapsule": 0.2072875,
+          "capsuleSphere": 0.0697625,
+          "plane": 0.25687499999999996,
+          "shapeBounds": 0.03205
+        },
+        "wallMilliseconds": {
+          "count": 8,
+          "mean": 10.4768625,
+          "median": 8.99655,
+          "maximum": 16.9423,
+          "p95NearestRank": 16.9423,
+          "countGreaterThan15_625": 1
+        },
+        "finalAcceptedContactPreparationBatches": 0
+      },
+      {
+        "product": "contact-preparation-jobs",
+        "workers": 4,
+        "ticks": 8,
+        "meanPhaseMilliseconds": {
+          "preparation": 0.44893750000000004,
+          "velocity": 3.848125,
+          "drift": 0.1142625,
+          "position": 4.929975,
+          "validation": 0.440675,
+          "total": 9.782050000000002,
+          "positionJoint": 1.3944125,
+          "positionGeometry": 0.7076250000000001,
+          "positionCorrection": 1.6428999999999998,
+          "capsuleBox": 0.511575,
+          "capsuleCapsule": 0.205125,
+          "capsuleSphere": 0.0674375,
+          "plane": 0.28880000000000006,
+          "shapeBounds": 0.0326875
+        },
+        "wallMilliseconds": {
+          "count": 8,
+          "mean": 9.785699999999999,
+          "median": 9.19355,
+          "maximum": 15.3684,
+          "p95NearestRank": 15.3684,
+          "countGreaterThan15_625": 0
+        },
+        "finalAcceptedContactPreparationBatches": 2
+      },
+      {
+        "product": "before40d4218",
+        "workers": 4,
+        "ticks": 8,
+        "meanPhaseMilliseconds": {
+          "preparation": 0.4595375,
+          "velocity": 3.5516250000000005,
+          "drift": 0.11580000000000001,
+          "position": 5.1532374999999995,
+          "validation": 0.444375,
+          "total": 9.724662500000003,
+          "positionJoint": 1.3117500000000002,
+          "positionGeometry": 0.6438375000000001,
+          "positionCorrection": 1.9835249999999998,
+          "capsuleBox": 0.522725,
+          "capsuleCapsule": 0.20929999999999999,
+          "capsuleSphere": 0.064375,
+          "plane": 0.1986375,
+          "shapeBounds": 0.0654125
+        },
+        "wallMilliseconds": {
+          "count": 8,
+          "mean": 9.728525,
+          "median": 8.67785,
+          "maximum": 14.4474,
+          "p95NearestRank": 14.4474,
+          "countGreaterThan15_625": 0
+        },
+        "finalAcceptedContactPreparationBatches": null
+      }
+    ],
+    "verification": {
+      "measuredBlocks": 36,
+      "actualMeasuredEventTicks": 288.0,
+      "actualTerminalPhysicsChecks": 36.0,
+      "actualTerminalPairChecks": 16.0,
+      "focusedChecks": 54,
+      "preparationChecks": 43,
+      "continuation": {
+        "status": "passed",
+        "fixture": "coupled-projection-128-original-jobs-resume-v1",
+        "scope": "Fresh mixed Scene serial, two-worker and four-worker complete pairs/events each Tick1-to128 against the unchanged original report; resumed Tick64 pair suffix65-to128 also matches. Actual accepted private World counters sum completed contact preparation Job batches across all 128 Ticks and must be positive for each worker path when present. No performance timings, Game/GPU/native suite or new failure-atomicity claim.",
+        "originalPairComparisons": 128,
+        "originalEventComparisons": 128,
+        "totalPairComparisons": 448,
+        "totalEventComparisons": 448,
+        "twoWorkerContactPreparationBatchesAcross128Ticks": 73,
+        "fourWorkerContactPreparationBatchesAcross128Ticks": 73,
+        "positionIterationsAcross128Ticks": 536,
+        "maximumPositionIterationsPerTick": 11,
+        "coupledFallbacksAcross128Ticks": 0
+      }
+    }
+  },
+  "initial": {
+    "report": "initial/report.json",
+    "originalSha256": "1241e5a5d7cad221772bc00eb7ef838924fa788078582a91d58b66a9c1ea29a6",
+    "status": "passed",
+    "cleanCells": [
+      {
+        "cell": "shared-ecs-session:4",
+        "old": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 11.38731875,
+            "median": 10.596499999999999,
+            "maximum": 21.5542,
+            "p95NearestRank": 15.5439,
+            "countGreaterThan15_625": 1
+          },
+          "allThreadAllocatedBytesPerTick": 3147103.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 3.147103,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 101.5625,
+            "median": 101.5625,
+            "maximum": 125,
+            "p95NearestRank": 125,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 2.1140000000000003,
+          "terminalJobBatchCounts": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "new": {
+          "blocks": 4,
+          "wallMilliseconds": {
+            "count": 32,
+            "mean": 12.849256250000003,
+            "median": 11.788,
+            "maximum": 25.7884,
+            "p95NearestRank": 21.7509,
+            "countGreaterThan15_625": 7
+          },
+          "allThreadAllocatedBytesPerTick": 3218318.0,
+          "allThreadAllocatedDecimalMegabytesPerTick": 3.218318,
+          "processCpuMillisecondsPerEightTickBlock": {
+            "count": 4,
+            "mean": 113.28125,
+            "median": 93.75,
+            "maximum": 187.5,
+            "p95NearestRank": 187.5,
+            "countGreaterThan15_625": 4
+          },
+          "gcPauseMillisecondsTotal": 2.232,
+          "terminalJobBatchCounts": [
+            2,
+            2,
+            2,
+            2
+          ]
+        },
+        "pairedMeanResults": [
+          {
+            "pair": 0,
+            "oldMeanMilliseconds": 12.629525000000001,
+            "newMeanMilliseconds": 16.307399999999998,
+            "deltaMilliseconds": 3.6778749999999967,
+            "newFaster": false
+          },
+          {
+            "pair": 1,
+            "oldMeanMilliseconds": 10.715150000000001,
+            "newMeanMilliseconds": 12.99615,
+            "deltaMilliseconds": 2.280999999999999,
+            "newFaster": false
+          },
+          {
+            "pair": 2,
+            "oldMeanMilliseconds": 10.698162499999999,
+            "newMeanMilliseconds": 10.659975,
+            "deltaMilliseconds": -0.038187499999999375,
+            "newFaster": true
+          },
+          {
+            "pair": 3,
+            "oldMeanMilliseconds": 11.5064375,
+            "newMeanMilliseconds": 11.4335,
+            "deltaMilliseconds": -0.0729375000000001,
+            "newFaster": true
+          }
+        ],
+        "newFasterPairs": 2
+      }
+    ],
+    "phaseObservations": [],
+    "verification": {
+      "measuredBlocks": 8,
+      "actualMeasuredEventTicks": 64.0,
+      "actualTerminalPhysicsChecks": 8.0,
+      "actualTerminalPairChecks": 8.0,
+      "focusedChecks": null,
+      "preparationChecks": 43,
+      "continuation": null
+    }
+  },
+  "adoptionScope": "finalAcceptedContactPreparationBatches is only the actual accepted terminal Tick100 count read outside timing. Current raw/ECS workers4 terminal counts2 in every controlled block; serial0, baseline null. This does not count all Jobs in the measured block. Fresh128 workers2 and4 each sum73 accepted batches.",
+  "decision": "Keep limited implementation: only Coupled64 StepJobs, >=16 contacts, >=2 workers and retained Step workspace. Numerical trajectory unchanged. Some serial/control short-run averages can worsen despite no Jobs running there; report them without attributing to parallelism. Whole-process allocation rises with private scratch/graph. Stable64Hz and natural-GC long-run performance remain unaccepted.",
+  "independentAssertions": 652
+}

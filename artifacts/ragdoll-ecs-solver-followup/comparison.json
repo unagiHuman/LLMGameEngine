@@ -1,0 +1,245 @@
+{
+  "status": "passed",
+  "scope": "70bd9d0 before versus four improvements after; unchanged 643 Tick90, warm91-92/timed93-100, TieredCompilation=0. Single short observation, scheduler/JIT/GC pauses not isolated. Allocations are all-thread managed bytes; not resident memory or measured GC pause. Island before includes the completed Body math stage and uses the unchanged 64Box benchmark, before compaction; it is not the whole-task base.",
+  "routes": [
+    {
+      "layer": "raw-world",
+      "workers": 0,
+      "beforeMedianMs": 11.53535,
+      "afterMedianMs": 12.0353,
+      "beforeMaximumMs": 16.1877,
+      "afterMaximumMs": 17.9047,
+      "beforeBytesPerTick": 1561291,
+      "afterBytesPerTick": 1597291,
+      "allocationReductionPercent": -2.3057841235234244,
+      "finalStateEqual": true
+    },
+    {
+      "layer": "shared-ecs-session",
+      "workers": 0,
+      "beforeMedianMs": 11.247399999999999,
+      "afterMedianMs": 15.687549999999998,
+      "beforeMaximumMs": 17.3108,
+      "afterMaximumMs": 26.3735,
+      "beforeBytesPerTick": 3895719,
+      "afterBytesPerTick": 3078511,
+      "allocationReductionPercent": 20.977077658835253,
+      "finalStateEqual": true
+    },
+    {
+      "layer": "game-execute-step",
+      "workers": 0,
+      "beforeMedianMs": 12.30665,
+      "afterMedianMs": 11.25735,
+      "beforeMaximumMs": 16.5572,
+      "afterMaximumMs": 15.8989,
+      "beforeBytesPerTick": 4135182,
+      "afterBytesPerTick": 3317959,
+      "allocationReductionPercent": 19.762685173228167,
+      "finalStateEqual": true
+    },
+    {
+      "layer": "raw-world",
+      "workers": 4,
+      "beforeMedianMs": 9.46425,
+      "afterMedianMs": 10.77985,
+      "beforeMaximumMs": 15.0519,
+      "afterMaximumMs": 19.8403,
+      "beforeBytesPerTick": 1691240,
+      "afterBytesPerTick": 1672728,
+      "allocationReductionPercent": 1.0945814905040097,
+      "finalStateEqual": true
+    },
+    {
+      "layer": "shared-ecs-session",
+      "workers": 4,
+      "beforeMedianMs": 10.97505,
+      "afterMedianMs": 16.76635,
+      "beforeMaximumMs": 16.6256,
+      "afterMaximumMs": 24.2609,
+      "beforeBytesPerTick": 4042019,
+      "afterBytesPerTick": 3170700,
+      "allocationReductionPercent": 21.556529051446816,
+      "finalStateEqual": true
+    },
+    {
+      "layer": "game-execute-step",
+      "workers": 4,
+      "beforeMedianMs": 14.88015,
+      "afterMedianMs": 14.9983,
+      "beforeMaximumMs": 20.559,
+      "afterMaximumMs": 18.7778,
+      "beforeBytesPerTick": 4281451,
+      "afterBytesPerTick": 3409716,
+      "allocationReductionPercent": 20.360737516323326,
+      "finalStateEqual": true
+    }
+  ],
+  "islands": [
+    {
+      "workers": 0,
+      "beforeMedianMs": 12.18745,
+      "afterMedianMs": 12.5853,
+      "beforeMaximumMs": 13.1648,
+      "afterMaximumMs": 14.1044,
+      "beforeBytesPerTick": 3269443,
+      "afterBytesPerTick": 3269443,
+      "allocationReductionPercent": 0,
+      "stateAndEventsEqual": true
+    },
+    {
+      "workers": 1,
+      "beforeMedianMs": 16.2147,
+      "afterMedianMs": 13.4665,
+      "beforeMaximumMs": 20.7013,
+      "afterMaximumMs": 14.9531,
+      "beforeBytesPerTick": 23526498,
+      "afterBytesPerTick": 3466396,
+      "allocationReductionPercent": 85.26599241417061,
+      "stateAndEventsEqual": true
+    },
+    {
+      "workers": 2,
+      "beforeMedianMs": 17.5942,
+      "afterMedianMs": 9.74935,
+      "beforeMaximumMs": 25.1992,
+      "afterMaximumMs": 11.9649,
+      "beforeBytesPerTick": 23529350,
+      "afterBytesPerTick": 3466312,
+      "allocationReductionPercent": 85.26813532885524,
+      "stateAndEventsEqual": true
+    },
+    {
+      "workers": 4,
+      "beforeMedianMs": 13.574549999999999,
+      "afterMedianMs": 8.1972,
+      "beforeMaximumMs": 16.8514,
+      "afterMaximumMs": 8.7037,
+      "beforeBytesPerTick": 23533827,
+      "afterBytesPerTick": 3466312,
+      "allocationReductionPercent": 85.27093787168573,
+      "stateAndEventsEqual": true
+    }
+  ],
+  "fullSceneTickCount": 128,
+  "fullSceneOriginalStateEventHashComparisons": 512,
+  "originalJobsSerialHashComparisons": 112,
+  "duplicates": [
+    {
+      "generated": "scene-ecs-stage/midpoint.ragecs",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-final/midpoint.ragecs",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "354d071274c4a06e8c8714224291b885fd44cb884731e2e296c93586671a4956"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-ecs-stage/late-midpoint.ragecs",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/late-midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-final/late-midpoint.ragecs",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/late-midpoint.ragecs",
+        "bytes": 48298,
+        "sha256": "8ced781768916af94f37ecd025f385471d304103bf47a98462d6764ef7239ac6"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-ecs-stage/final.ragecs",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/final.ragecs",
+        "bytes": 47018,
+        "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-final/final.ragecs",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/final.ragecs",
+        "bytes": 47018,
+        "sha256": "fa9005609ba54f8ac7b214f7eb8abedd666948a2d1a42713eb0ea37c4208088c"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-ecs-stage/pending-hit.game",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/pending-hit.game",
+        "bytes": 46870,
+        "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+      },
+      "exact": true
+    },
+    {
+      "generated": "scene-final/pending-hit.game",
+      "reference": {
+        "path": "artifacts/ragdoll-coupled-position/scene-final/pending-hit.game",
+        "bytes": 46870,
+        "sha256": "315b4e1988fd99235a45297aae76cb73d223c10ad60b727a47f06a4fa8333796"
+      },
+      "exact": true
+    }
+  ],
+  "legacyCcd": [
+    {
+      "generated": "legacy-ccd/final.bin",
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-final.bin",
+        "bytes": 1026,
+        "sha256": "9ab4067be79bff75394cc4c1c4db9187d2ca709f9b1d8543f74930a2583d369b"
+      },
+      "exact": true
+    },
+    {
+      "generated": "legacy-ccd/payload.tsv",
+      "reference": {
+        "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-expected.tsv",
+        "bytes": 187292,
+        "sha256": "430b0c01de74e0eaef8ed5f0ee126ae47111672625d38e393934af4923ca11b1"
+      },
+      "exact": true
+    }
+  ],
+  "normalScene": {
+    "tieredCompilation": "1",
+    "warmTicks": 32,
+    "timedTicks": 96,
+    "cost": [
+      {
+        "name": "coupled collision-scene serial; ticks33-128; 32 warm scene ticks",
+        "medianMs": 7.4897,
+        "maximumMs": 35.7664,
+        "sampleCount": 96,
+        "allThreadAllocatedBytes": null
+      },
+      {
+        "name": "coupled collision-scene workers4; ticks33-128; 32 warm scene ticks",
+        "medianMs": 7.8804,
+        "maximumMs": 23.2261,
+        "sampleCount": 96,
+        "allThreadAllocatedBytes": null
+      }
+    ],
+    "serialOver15625": 4,
+    "workers4Over15625": 3
+  },
+  "stable64HzVerified": false
+}

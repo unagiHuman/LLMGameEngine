@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "processId": 28400,
+  "productCases": 891,
+  "divisionCases": 1708,
+  "matrixCases": 190,
+  "vectorCases": 2716,
+  "rootCases": 722,
+  "projectionCases": 192,
+  "expectedOverflowCases": 1461,
+  "oracle": "BigInteger exact products/division, sequential Int128 prefix bounds, signed nearest-even then Int64 bounds; independent square-comparison binary-search floor root plus nearest rounding and exact friction projection",
+  "failure": null
+}
