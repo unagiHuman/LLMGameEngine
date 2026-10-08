@@ -163,6 +163,7 @@ public sealed partial class RigidDynamicsWorld
             return idleResult;
         }
         _planeContactRowBuildCount = _planeContactRowReuseCount = 0;
+        _staticEmptyPositionIterations = 0;
         ResetRawSphereCcdCounters();
         bool largePrimitivePreparation = LargePrimitivePreparationProfile();
         // Only exact successful Body arithmetic is reused. Global geometry,
@@ -320,6 +321,7 @@ public sealed partial class RigidDynamicsWorld
         LastConvergedPositionIterationCount = convergedPositionIterations;
         LastCoupledPositionFallbackCount = _coupledPositionFallbacks;
         LastNoChangePositionIterationCount = noChangePositionMemo?.SkippedIterationCount ?? 0;
+        LastStaticEmptyPositionIterationCount = _staticEmptyPositionIterations;
         LastPlaneContactRowBuildCount = _planeContactRowBuildCount;
         LastPlaneContactRowReuseCount = _planeContactRowReuseCount;
         PublishRawSphereCcdCounters();
@@ -430,6 +432,22 @@ public sealed partial class RigidDynamicsWorld
                 }
                 noChangeMemo?.Complete(candidate, activity);
                 continue;
+            }
+            if (iteration == 0 && scheduler is null && StaticEmptyPositionProfile(candidate))
+            {
+                long geometryStarted = StartPositionTiming();
+                var staticContacts = ContactsFor(candidate);
+                FinishPositionTiming(geometryStarted, ref _positionGeometryTicks);
+                if (staticContacts.Length == 0)
+                {
+                    // This complete first pass has no rows, Joint corrections,
+                    // activity, callbacks or scheduling. No position write can
+                    // distinguish the remaining passes on this private input.
+                    // Keep the logical budget and the final residual check below.
+                    int omitted = iterationBudget - iteration - 1;
+                    iterationCount += omitted; _staticEmptyPositionIterations += omitted;
+                    break;
+                }
             }
             if (_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null))
             {

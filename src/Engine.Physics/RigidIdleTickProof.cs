@@ -83,6 +83,7 @@ public sealed partial class RigidDynamicsWorld
         _bodyPages = pages; _idleStateToken = token; Tick = nextTick; _idleTickProof = successor;
         LastConvergedPositionIterationCount = 0; LastCoupledPositionFallbackCount = 0;
         LastNoChangePositionIterationCount = 0; _lastTickValidationReceiptUsed = false;
+        LastStaticEmptyPositionIterationCount = 0;
         LastIdleTickSkipped = true; LastSnapshotLengthReused = false;
         if (completedTiming is { } observed) LastStepTiming = observed;
         StampRagdollSnapshotReceipt();

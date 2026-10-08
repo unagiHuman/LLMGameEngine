@@ -10,7 +10,7 @@
 |3|Body空間index・候補filter・Ray／Overlap／Triggerを確認済み。工程6.1でraw Sphere CCD候補を限定接続|一般Cast／Shape／Joint／Mesh CCD、索引copy・全witness検査|
 |4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
-|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerの容量・完全状態・短窓を確認済み|Controllerの空位置反復を次に削減。密な最大Island／Jointの局所費用、新形状・一般Controller／CCDも残る|
+|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復の容量・完全状態・短窓を確認済み|既存LargeのCapsule／Hull／Compound混在を次に確認。密な最大Island／Jointの局所費用、一般Controller／CCDも残る|
 |7|未着手|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
 
 ## 初回の変更と証拠
@@ -259,3 +259,20 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 次は工程6.3.1として、Largeの全Static・serial・物理接触空の完全証明に限定して残りのposition passを省略する。最終残差・kinematic検査・Triggerと旧Jobs経路を維持する。その後は既存LargeのCapsule／Hull／Compound混在確認、制作接続へ進む。一般Dynamic／回転支持／Joint／複数Controller、一般Cast高速化と64Hzは残る。旧5.x suite／128Tick／GPU／hostは繰り返していない。
 
 小さい5JSONは `artifacts/physics-large-world/stage6-capsule-controller/`。両版診断20fileのhashを照合し、私有source／Build／CLI cache811file・33,333,193bytesを削除済み。
+
+## 工程6.3.1: 全Static・接触空のposition反復
+
+基準は工程6.3コミット `7ffff85`。[限定反復の契約](../spec/physics-large-controller-v37.md)。Large2/3・serial・全IsStaticでJoint／Activity／CCD等の特殊経路がないphaseに限定し、初回の従来と同じ完全ContactsForが成功して空なら残り15passを省く。kinematicの各substep Advance・厳密検査、logical16・最終残差・後続State／Triggerを維持し、scheduler付き／旧profile／Legacyは従来経路。派生counterは成功時だけ公開、Forkへ継承、idle0、Saveから除外する。
+
+両版最小buildは警告・error0。旧37／新61focused、13完全保存・hits／event等hashと6拒否が一致。小LargeControllerのground／壁／Jump・step certificate／pending Load suffix、全Static Trigger Enter→Stay、Fork独立、worker1／2／4・disposed／busy／worker reentry、Static入力の拒否先行、旧小profile・Dynamicのfallbackを確認。独立ALCのLegacy1sceneも通常hashと一致し、counter0だった。正常serialの実観測は60、省略対象外は0で、失敗後の前counter保持も確認した。
+
+|固定terrain Controller・総Body|旧→新平均ms|旧→新最大ms|旧→新coordinator MB/Tick|
+|---|---:|---:|---:|
+|1,000|67.436→65.262|67.601→65.686|29.297→28.526|
+|4,000|450.965→435.957|455.843→436.465|104.259→101.177|
+
+各版各cell warm1／測定2・AB1窓で、終端完全Save／数値・hits／event・保存長が一致。遠隔Layer2除外の同じfiltered terrainと自然GCで、一般4,000候補narrowphaseではない。構築／入力代入／hash／終端公開Saveは計測外。60passを省いても短窓の改善は約3%に留まり、ControllerのfullSave→Load・Query用World構築・全体準備が残る。15.625ms・p95／p99・長期64Hzは未達とする。
+
+次は既存PHYSCL37が保存できるCapsule／Hull／Compoundの大規模混在・asset／byte予算を最小確認し、その後に工程7のGame／Lab／Console／SDKへ進む。最大assetを4,096 Bodyすべてに使う保存予算は保証しない。旧full6.3 suite／header／128Tick／GPU／hostは繰り返していない。
+
+小さい4JSONは `artifacts/physics-large-world/stage6-static-position/`。両版診断21fileのhashを照合し、私有source／Build／CLI cache815file・33,564,724bytesを削除済み。

@@ -18,6 +18,7 @@ public sealed partial class RigidDynamicsWorld
         var fork = new RigidDynamicsWorld(this) { LastSolverJobStatistics = LastSolverJobStatistics,
             LastIdleTickSkipped = LastIdleTickSkipped, LastSnapshotLengthReused = LastSnapshotLengthReused,
             LastNoChangePositionIterationCount = LastNoChangePositionIterationCount,
+            LastStaticEmptyPositionIterationCount = LastStaticEmptyPositionIterationCount,
             LastPlaneContactRowBuildCount = LastPlaneContactRowBuildCount,
             LastPlaneContactRowReuseCount = LastPlaneContactRowReuseCount,
             LastRawSphereCcdIndexBuildCount = LastRawSphereCcdIndexBuildCount,

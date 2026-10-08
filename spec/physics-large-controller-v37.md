@@ -41,3 +41,11 @@ new flagは成功Step、受理状態の独立copy、Load、同Tick topology更�
 旧小sceneの完全bytes・移動と拒否、大規模Sceneの同じ近傍terrainによる小scene参照、ground／wall／step／pending、独立所有と同Tick再probe、完全保存再開・profile／flag／header不一致の状態保持を確認する。新1,000／4,000 terrainの短窓は新ownerだけを測り、存在しない旧大規模Controllerとの性能比を作らない。
 
 一般Controller Castは既存の全target探索が残る。Dynamic／回転床／Joint／複数Controller、Mutable wrapperと一般ECS／Game／Lab／Console／SDKへのこのControllerの直接接続は別工程。固定terrainの容量対応を一般の移動床や大規模64Hzの完成扱いにしない。
+
+## 限定された空の位置反復
+
+工程6.3.1では、Large2/3の全BodyがIsStaticである通常serial position phaseに限り、初回の完全ContactsForが成功して空なら残り15passを省略する。kinematicはIsStaticとして物理接触から除かれるが、移動のAdvanceKinematicと厳密なBody検査は従来どおり各substepで先に行う。両Staticのphysical pairとStatic対Planeは既存builderで除かれるため、Joint／Activity／CCD／特殊policyがない同一入力への残りpassは無作用になる。4substepごとに証明し直し、Tickを越えて接触空の証明を保存しない。
+
+旧profile／Legacy preparation／scheduler付き／Sleep／Joint／Mesh／CCD／manifold／安定化／高度Joint／JP64／特殊Controller政策・回転rateは元経路。最初のContactsForの検査順、logical16、終端ContactsForの残差・後続全State／kinematic・Triggerを維持する。Triggerはphysical contact空でもEnter／Stayを生成するため省略しない。
+
+LastStaticEmptyPositionIterationCountは正常Tickで残りpassの省略数を公開し、4substepなら60になる。公開World Forkは派生観測値を引き継ぎ、idle shortcutは0、失敗Tickは前の公開値を保つ。Save／fingerprintには含めない。ControllerのWorld getterは既存の完全codecによる独立copyで、派生counterをauthorityへ変換しない。

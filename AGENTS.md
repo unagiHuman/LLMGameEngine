@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程6.3.1の全Static空position反復まで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-large-controller-v37.md)。限定serialの初回完全接触空から60pass省略、logical16・終端残差・Kin／Trigger・Jobs／Legacy旧経路維持。旧37／新61focused、13hash／6拒否・workers1/2/4・Legacy1scene一致。filtered Controller4,000は450.965→435.957msで改善は約3%、全体準備と64Hzは残る。私有cache815file・33.56MB削除。次は既存LargeのCapsule／Hull／Compound混在・asset容量確認、その後のGame／Lab／Console／SDK。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程6.3の固定terrain限定Large Capsule Controllerまで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-large-controller-v37.md)。明示CreateLargeWorld／ResumeLargeでTest1024/4096、PHYCTL37、Query容量・保存再開・topology所有を接続し、旧09 bytes／拒否を保持。旧20／新70focused、6共通hash／7拒否／3新codec hash一致。総1,000/4,000・遠隔Layer2除外の短窓は65.535/435.109ms、一般Cast・64Hzは未達。境界fixtureのQUERY_BOUNDS期待訂正を記録、私有cache811file・33.33MB削除。次は全Static・物理接触空のserial position反復削減、その後の形状混在確認・制作接続。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程6.2の明示Large共有Ragdoll／ECSまで確認済み。[進捗](plans/physics-large-world-progress.md)／[新契約](spec/physics-large-ragdoll-v37.md)。CreateLargeSharedWorldだけがRAGSHR37／RAGECS37と対応ECS2048/8192を選び、旧factory・旧codec・旧小ECSWRL02子の受理を保持。旧14／新74focused、8共通hash＋5新codec hash、1,000/4,000独立World/ECS参照・再開・Fork・worker1/2/4・遅いECS失敗・header拒否を確認。新ownerだけの疎な15骨/14Joint短窓は17.490/71.829ms、保存1.124/4.421MB。大規模保存長はeager fallback、一般密接触・64Hzは残る。私有cache806file・32.99MBを削除。次は固定terrain限定の単一Capsule Controller、その後の形状／Controller残務と制作接続。以下は工程時点の履歴。
