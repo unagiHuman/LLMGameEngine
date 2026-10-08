@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,6 +21,10 @@ public static class ComparisonRunner
     private static string[]? _referencePhysics;
     private static JobScheduler? _scheduler4;
     private static int _busy;
+    private const BindingFlags DiagnosticMembers = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+    private static readonly FieldInfo? ContactPreparationCounter = typeof(RigidDynamicsWorld).GetField("_coupledContactPreparationBatches", DiagnosticMembers);
+    private static readonly FieldInfo SessionBridge = typeof(RagdollEcsSession).GetField("_bridge", DiagnosticMembers)!;
+    private static readonly PropertyInfo SessionAcceptedPhysics = typeof(RagdollPoseBridge).GetProperty("PhysicsAcceptedForSession", DiagnosticMembers)!;
 
     private readonly record struct TickSample(long Tick, double WallMilliseconds,
         int Gen0, int Gen1, int Gen2, double GcPauseMilliseconds, long CoordinatorAllocatedBytes,
@@ -179,6 +184,10 @@ public static class ComparisonRunner
             TimeSpan blockPause = GC.GetTotalPauseDuration() - blockPauseBefore;
             int blockCollected0 = GC.CollectionCount(0) - blockGen0, blockCollected1 = GC.CollectionCount(1) - blockGen1, blockCollected2 = GC.CollectionCount(2) - blockGen2;
             double blockWall = Stopwatch.GetElapsedTime(blockBegan, blockFinished).TotalMilliseconds;
+            // A public Session.Physics getter forks the World and intentionally
+            // omits transient diagnostics. Read only the actual accepted owner,
+            // after every measured boundary, without an extra per-Tick probe.
+            int? finalContactPreparationBatches = ContactPreparationBatches(raw ?? AcceptedPhysics(session!));
             // No snapshot or event encoder runs in the clean measured block.
             // Retained events allow direct verification of all eight measured
             // results; current World/Session exposes only the actual endpoint.
@@ -221,6 +230,10 @@ public static class ComparisonRunner
                 writer.WriteNumber("allThreadAllocatedBytes", allocated); writer.WriteNumber("allocatedBytesPerTimedTick", allocated / (double)TimedTicks);
                 writer.WriteNumber("warmEventChecks", warmEventChecks); writer.WriteNumber("measuredEventChecks", TimedTicks);
                 writer.WriteNumber("measuredFinalPhysicsChecks", 1); writer.WriteNumber("measuredFinalPairChecks", session is null ? 0 : 1);
+                if (finalContactPreparationBatches is { } finalBatches)
+                    writer.WriteNumber("finalAcceptedContactPreparationBatches", finalBatches);
+                else writer.WriteNull("finalAcceptedContactPreparationBatches");
+                writer.WriteString("contactPreparationCounterScope", "Diagnostic reflection reads only the actual accepted Tick100 World after measured Wall/CPU/allocation/GC boundaries. This is the last Tick count, not a measured-block total; absent on an older product is null. Session uses its private accepted World, not the public diagnostic-dropping fork.");
                 writer.WriteString("finalPhysicsSha256", finalPhysics); writer.WriteString("finalPairSha256", finalPair);
                 writer.WriteStartArray("ticks");
                 for (int i = 0; i < TimedTicks; i++)
@@ -258,23 +271,38 @@ public static class ComparisonRunner
             var serial = RagdollMixedScene.Create(converged: true, coupled: true);
             serial.EnterPhysics(serial.WorldBoneStates);
             var parallel = RagdollEcsSession.Load(serial.Save());
+            var parallel2 = RagdollEcsSession.Load(serial.Save());
             RagdollEcsSession? resumed = null;
             using var scheduler = new JobScheduler(4);
+            using var scheduler2 = new JobScheduler(2);
             var systems = RagdollMixedScene.Systems();
             var ticks = new (int Tick, string Pair, string Events, int Iterations, int Fallbacks)[128];
             int pairChecks = 0, eventChecks = 0, iterations = 0, fallbacks = 0, maximumIterations = 0;
+            int? jobs2ContactBatches = ContactPreparationCounter is null ? null : 0;
+            int? jobs4ContactBatches = ContactPreparationCounter is null ? null : 0;
             for (int tick = 1; tick <= 128; tick++)
             {
                 if (tick == 65) resumed = RagdollEcsSession.Load(serial.Save());
                 BodyImpulse[] impulses = tick == 1 ? [RagdollMixedScene.BoxHit] : [];
                 var dynamics = serial.Step(impulses: impulses, systems: systems).Dynamics;
                 var jobDynamics = parallel.StepJobs(scheduler, impulses: impulses, systems: systems).Dynamics;
+                var jobDynamics2 = parallel2.StepJobs(scheduler2, impulses: impulses, systems: systems).Dynamics;
                 string pairHash = Hash(serial.Save()), eventHash = Hash(Events(dynamics));
                 Require(pairHash == expected[tick].Pair, $"continuation-original-pair-{tick}");
                 Require(eventHash == expected[tick].Events, $"continuation-original-events-{tick}");
                 Require(Hash(parallel.Save()) == pairHash, $"continuation-jobs-pair-{tick}");
                 Require(Hash(Events(jobDynamics)) == eventHash, $"continuation-jobs-events-{tick}");
-                pairChecks += 2; eventChecks += 2;
+                Require(Hash(parallel2.Save()) == pairHash, $"continuation-jobs2-pair-{tick}");
+                Require(Hash(Events(jobDynamics2)) == eventHash, $"continuation-jobs2-events-{tick}");
+                pairChecks += 3; eventChecks += 3;
+                if (ContactPreparationCounter is not null)
+                {
+                    int count2 = ContactPreparationBatches(AcceptedPhysics(parallel2))!.Value;
+                    int count4 = ContactPreparationBatches(AcceptedPhysics(parallel))!.Value;
+                    Require(count2 >= 0 && count4 >= 0, $"continuation-contact-preparation-counts-{tick}");
+                    jobs2ContactBatches = checked(jobs2ContactBatches!.Value + count2);
+                    jobs4ContactBatches = checked(jobs4ContactBatches!.Value + count4);
+                }
                 if (resumed is not null)
                 {
                     var replay = resumed.Step(systems: systems).Dynamics;
@@ -292,13 +320,19 @@ public static class ComparisonRunner
             Require(iterations == original.RootElement.GetProperty("positionIterationsAcross128Ticks").GetInt32()
                 && maximumIterations == original.RootElement.GetProperty("maximumPositionIterationsPerTick").GetInt32()
                 && fallbacks == original.RootElement.GetProperty("coupledFallbacksAcross128Ticks").GetInt32(), "continuation-original-position-work");
+            if (ContactPreparationCounter is not null)
+                Require(jobs2ContactBatches!.Value > 0 && jobs4ContactBatches!.Value > 0, "continuation-real-contact-jobs-exercised-workers2-and4");
             return Json(writer =>
             {
                 writer.WriteStartObject(); writer.WriteString("status", "passed");
                 writer.WriteString("fixture", "coupled-projection-128-original-jobs-resume-v1");
-                writer.WriteString("scope", "Fresh mixed Scene serial and four-worker complete pairs/events each Tick1-to128 against the unchanged original report; resumed Tick64 pair suffix65-to128 also matches. No performance timings, Game/GPU/native suite or new failure-atomicity claim.");
+                writer.WriteString("scope", "Fresh mixed Scene serial, two-worker and four-worker complete pairs/events each Tick1-to128 against the unchanged original report; resumed Tick64 pair suffix65-to128 also matches. Actual accepted private World counters sum completed contact preparation Job batches across all 128 Ticks and must be positive for each worker path when present. No performance timings, Game/GPU/native suite or new failure-atomicity claim.");
                 writer.WriteNumber("originalPairComparisons", 128); writer.WriteNumber("originalEventComparisons", 128);
                 writer.WriteNumber("totalPairComparisons", pairChecks); writer.WriteNumber("totalEventComparisons", eventChecks);
+                if (jobs2ContactBatches is { } jobs2Batches) writer.WriteNumber("twoWorkerContactPreparationBatchesAcross128Ticks", jobs2Batches);
+                else writer.WriteNull("twoWorkerContactPreparationBatchesAcross128Ticks");
+                if (jobs4ContactBatches is { } jobs4Batches) writer.WriteNumber("fourWorkerContactPreparationBatchesAcross128Ticks", jobs4Batches);
+                else writer.WriteNull("fourWorkerContactPreparationBatchesAcross128Ticks");
                 writer.WriteNumber("positionIterationsAcross128Ticks", iterations); writer.WriteNumber("maximumPositionIterationsPerTick", maximumIterations);
                 writer.WriteNumber("coupledFallbacksAcross128Ticks", fallbacks); writer.WriteStartArray("ticks");
                 foreach (var tick in ticks)
@@ -328,6 +362,10 @@ public static class ComparisonRunner
     private static void Enter()
     { if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) throw new InvalidOperationException("cost-probe-context-busy"); }
     private static void Exit() => Volatile.Write(ref _busy, 0);
+    private static RigidDynamicsWorld AcceptedPhysics(RagdollEcsSession session)
+        => (RigidDynamicsWorld)SessionAcceptedPhysics.GetValue(SessionBridge.GetValue(session)!)!;
+    private static int? ContactPreparationBatches(RigidDynamicsWorld world)
+        => ContactPreparationCounter is null ? null : (int)ContactPreparationCounter.GetValue(world)!;
     private static void Require(bool condition, string name)
     { if (!condition) throw new InvalidOperationException("cost-probe-check:" + name); }
     private static byte[] Read(string path, int maximum)

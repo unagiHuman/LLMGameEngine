@@ -40,6 +40,8 @@ public sealed partial class RigidDynamicsWorld
     /// <summary>PGS fallback iterations in the last successful coupled-mode Tick. Not saved.</summary>
     public int LastCoupledPositionFallbackCount { get; private set; }
     private int _coupledPositionFallbacks;
+    // Derived, diagnostic-only adoption count; excluded from public state/save.
+    private int _coupledContactPreparationBatches;
 
     public RigidDynamicsWorld(IEnumerable<ContactBody> bodies, IEnumerable<RigidPlane>? planes = null,
         DynamicsSettings settings = default, IEnumerable<JointDefinition>? joints = null, IEnumerable<uint>? continuousBodies = null, SleepSettings? sleep = null, IEnumerable<RigidStaticMeshCollider>? meshes = null, RigidCollisionConfiguration? collision = null, IEnumerable<uint>? kinematicBodies = null, bool contactManifoldCcd = false, IEnumerable<ColliderMaterialBinding>? materials = null, bool jointTypes = false, RigidWorldScaleProfile? scaleProfile = null)
@@ -128,6 +130,7 @@ public sealed partial class RigidDynamicsWorld
         using var narrowTiming = _stepTimingEnabled ? RigidNarrowTimingScope.Begin() : null;
         if (timing is not null) _positionJointTicks = _positionGeometryTicks = _positionCorrectionTicks = 0;
         _coupledPositionFallbacks = 0;
+        _coupledContactPreparationBatches = 0;
         ValidateDiscreteJointPosition64();
         if (Tick == long.MaxValue) throw new RigidBodyException("DYNAMICS_TICK");
         var forces = (wrenches ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray(); var kicks = (impulses ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray();
@@ -423,7 +426,7 @@ public sealed partial class RigidDynamicsWorld
                 { var a=Read(candidate,d.BodyA);var b=Read(candidate,d.BodyB);var prior=CcdPositionGuardActive?new[]{a,b}:null;RigidJointSolver.SolvePosition(d,ref a,ref b);if(prior is not null)GuardCcdPosition(prior,[a,b]);Store(candidate,a);Store(candidate,b); }
                 FinishPositionTiming(jointStarted, ref _positionJointTicks);
                 PositionSolveShapesIteration(candidate,projection,witnessMemo:witnessMemo,
-                    suppliedContacts: _coupledJointPosition64Enabled && projection is not null && coupledJointsCertified ? coupledContacts : null,workspace:workspace);
+                    suppliedContacts: _coupledJointPosition64Enabled && projection is not null && coupledJointsCertified ? coupledContacts : null,workspace:workspace,contactPreparationScheduler:scheduler);
                 }
                 catch (RigidBodyException error) when (_coupledJointPosition64Enabled && error.Code == "DYNAMICS_POSITION_LINEAR_RESIDUAL")
                 {
@@ -466,7 +469,7 @@ public sealed partial class RigidDynamicsWorld
             Store(candidate, a); Store(candidate, b);
         }
     }
-    private void PositionSolveShapesIteration(ContactBody[] candidate,RigidShapeJointProjection.Projection? projection=null,HashSet<uint>? island=null,ContactBody[]? projectedBodies=null,PositionWitnessMemo? witnessMemo=null,RigidContact[]? suppliedContacts=null,TickPositionWorkspace? workspace=null,IslandBodyLayout? layout=null)
+    private void PositionSolveShapesIteration(ContactBody[] candidate,RigidShapeJointProjection.Projection? projection=null,HashSet<uint>? island=null,ContactBody[]? projectedBodies=null,PositionWitnessMemo? witnessMemo=null,RigidContact[]? suppliedContacts=null,TickPositionWorkspace? workspace=null,IslandBodyLayout? layout=null,JobScheduler? contactPreparationScheduler=null)
     {
         // Supports first, followed by body contacts in stable identity order.
         long geometryStarted = StartPositionTiming();
@@ -501,7 +504,9 @@ public sealed partial class RigidDynamicsWorld
                 depths[i] = MeshCorrectionDepth(contact, checked(contact.PenetrationRaw - PhysicsVector3.Dot(pb - pa, contact.Normal).Raw));
                 activations[i] = MeshPositionActivation(contact);
             }
-            projection.CorrectContactBatch(projectedBodies ?? candidate, contacts, pointsA, pointsB, depths, activations);
+            if (contactPreparationScheduler is null) projection.CorrectContactBatch(projectedBodies ?? candidate, contacts, pointsA, pointsB, depths, activations);
+            else if (projection.CorrectContactBatchJobs(projectedBodies ?? candidate, contacts, pointsA, pointsB, depths, activations, contactPreparationScheduler))
+                _coupledContactPreparationBatches++;
             if (projectedBodies is not null) foreach (var body in projectedBodies) Store(candidate, body, layout);
             return;
         }

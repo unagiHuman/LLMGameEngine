@@ -1,4 +1,6 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Jobs;
+using System.Runtime.ExceptionServices;
 
 namespace Engine.Physics;
 
@@ -7,6 +9,21 @@ internal static partial class RigidShapeJointProjection
     internal const int MaximumCoupledJointRows = 64;
     internal const long ContactBatchResidualRaw = RigidContactWorld.SlopRaw / 2;
     private static readonly long[,] EmptyCoupledInverse = new long[0, 0];
+    // One fixed contact range owns these buffers. Factor coefficients are read
+    // only while the coordinator holds its workspace lease and drains the graph.
+    internal sealed class CoupledSolveScratch(int count)
+    {
+        internal readonly long[] Forward = new long[count], Backward = new long[count], Solution = new long[count];
+    }
+    internal sealed class CoupledContactScratch(int rowCount, int bodyCount)
+    {
+        internal readonly long[] Rhs = new long[rowCount];
+        internal readonly Motion[] Cancel = new Motion[bodyCount];
+        internal readonly Int128[] Sums = new Int128[bodyCount * 6];
+        internal readonly CoupledSolveScratch Solve = new(rowCount);
+        internal ExceptionDispatchInfo? Fault;
+        internal int FaultIndex;
+    }
     internal readonly record struct SparseResponse(int A, int B, Motion First, Motion Second);
 
     private static SparseResponse SparseResponseFor(Row row, Mass[] mass)
@@ -339,6 +356,21 @@ internal static partial class RigidShapeJointProjection
             int n = _diagonal.Length; result = _solution ?? new long[n];
             if (rhs.Length != n) throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_SIZE");
             var forward = _forward ?? new long[n]; var backward = _backward ?? new long[n];
+            return TrySolveCore(rhs, forward, backward, result);
+        }
+
+        internal bool TrySolveReadOnly(long[] rhs, CoupledSolveScratch scratch, out long[] result)
+        {
+            result = scratch.Solution;
+            int n = _diagonal.Length;
+            if (rhs.Length != n || scratch.Forward.Length != n || scratch.Backward.Length != n || result.Length != n)
+                throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_SIZE");
+            return TrySolveCore(rhs, scratch.Forward, scratch.Backward, result);
+        }
+
+        private bool TrySolveCore(long[] rhs, long[] forward, long[] backward, long[] result)
+        {
+            int n = _diagonal.Length;
             for (int i = 0; i < n; i++)
             {
                 var value = Fix64.FromRaw(rhs[_permutation[i]]);
@@ -391,7 +423,7 @@ internal static partial class RigidShapeJointProjection
             return true;
         }
 
-        private void InvalidateSolveResult() => SolveGeneration = unchecked(SolveGeneration + 1);
+        internal void InvalidateSolveResult() => SolveGeneration = unchecked(SolveGeneration + 1);
     }
 
     internal sealed partial class Projection
@@ -414,17 +446,21 @@ internal static partial class RigidShapeJointProjection
         }
 
         private (Row Row, Motion[] Motion, long Effective) ProjectContact(ContactBody[] candidate, RigidContact contact, PhysicsVector3 pointA, PhysicsVector3 pointB,Motion[]? projectedScratch=null)
+            => ProjectContactCore(candidate, contact, pointA, pointB, projectedScratch, null);
+
+        private (Row Row, Motion[] Motion, long Effective) ProjectContactCore(ContactBody[] candidate, RigidContact contact,
+            PhysicsVector3 pointA, PhysicsVector3 pointB, Motion[]? projectedScratch, CoupledContactScratch? privateScratch)
         {
             if (!_indices.TryGetValue(contact.BodyA, out int ai)) throw new RigidBodyException("DYNAMICS_POSITION_BODY");
             int bi = _indices.TryGetValue(contact.BodyB, out int bodyB) ? bodyB : -1;
             var row = PointRow(ai, bi, pointA - candidate[ai].State.Position,
                 bi < 0 ? default : pointB - candidate[bi].State.Position, contact.Normal, 0);
-            var workspace = _workspacePreparation?.Workspace;
+            var workspace = privateScratch is null ? _workspacePreparation?.Workspace : null;
             var free = SparseResponseFor(row, _mass);
             // Response previously assigned B after A. Retain that overwrite
             // even for an internal self-row; accepted contacts have distinct IDs.
             if (row.A == row.B) free = free with { First = free.Second };
-            var rhs = _workspaceBuffers?.Rhs ?? new long[_rows.Length];
+            var rhs = privateScratch?.Rhs ?? _workspaceBuffers?.Rhs ?? new long[_rows.Length];
             for (int i = 0; i < _rows.Length; i++)
             {
                 var joint = _rows[i];
@@ -434,7 +470,11 @@ internal static partial class RigidShapeJointProjection
                 // the preceding contact. All nonzero terms retain A/B/XYZ order.
                 rhs[i] = incident ? DotSparse(joint, free) : 0;
             }
-            var cancel = CombineRows(SolveRows(rhs), candidate.Length,workspace?.Cancel,workspace?.Sums);
+            long[] amounts;
+            if (privateScratch is null) amounts = SolveRows(rhs);
+            else if (_coupledFactor is null || !_coupledFactor.TrySolveReadOnly(rhs, privateScratch.Solve, out amounts))
+                throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_RESIDUAL");
+            var cancel = CombineRows(amounts, candidate.Length,privateScratch?.Cancel ?? workspace?.Cancel,privateScratch?.Sums ?? workspace?.Sums);
             var projected = projectedScratch ?? new Motion[candidate.Length];
             for (int i = 0; i < projected.Length; i++)
             {
@@ -448,6 +488,14 @@ internal static partial class RigidShapeJointProjection
 
         internal void CorrectContactBatch(ContactBody[] candidate, RigidContact[] contacts,
             PhysicsVector3[] pointsA, PhysicsVector3[] pointsB, long[] depths, long[] activations)
+            => CorrectContactBatchCore(candidate, contacts, pointsA, pointsB, depths, activations, null);
+
+        internal bool CorrectContactBatchJobs(ContactBody[] candidate, RigidContact[] contacts,
+            PhysicsVector3[] pointsA, PhysicsVector3[] pointsB, long[] depths, long[] activations, JobScheduler scheduler)
+            => CorrectContactBatchCore(candidate, contacts, pointsA, pointsB, depths, activations, scheduler);
+
+        private bool CorrectContactBatchCore(ContactBody[] candidate, RigidContact[] contacts,
+            PhysicsVector3[] pointsA, PhysicsVector3[] pointsB, long[] depths, long[] activations, JobScheduler? scheduler)
         {
             using var workspaceUse = _workspacePreparation?.Workspace.Enter(_workspacePreparation, _workspaceGeneration);
             if (_coupledFactor is null) throw new RigidBodyException("DYNAMICS_POSITION_COUPLED_PROFILE");
@@ -462,7 +510,7 @@ internal static partial class RigidShapeJointProjection
                 if (depths[i] > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
                 active |= depths[i] > activations[i];
             }
-            if (!active) return;
+            if (!active) return false;
 
             // All rows and responses belong to the same pre-contact pose. No
             // witness can become stale through an intermediate Apply.
@@ -470,16 +518,21 @@ internal static partial class RigidShapeJointProjection
             var buffers = workspace?.Batch(n);
             var rows = buffers?.Rows ?? new Row[n]; var responses = buffers?.Responses ?? new Motion[n][];
             var target = buffers?.Target ?? new long[n]; var metric = buffers?.Matrix ?? new long[n, n];
-            for (int i = 0; i < n; i++)
+            bool preparedWithJobs = PrepareContactBatchJobs(candidate, contacts, pointsA, pointsB, depths, activations,
+                rows, responses, target, metric, buffers, scheduler);
+            if (!preparedWithJobs)
             {
-                var projected = ProjectContact(candidate, contacts[i], pointsA[i], pointsB[i],buffers?.Responses[i]);
-                rows[i] = projected.Row; responses[i] = projected.Motion;
-                target[i] = depths[i] > activations[i] ? Math.Min(PoseCapRaw, depths[i]) : 0;
-                if (projected.Effective <= PivotGuardRaw && target[i] > 0)
-                    throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_RESIDUAL");
+                for (int i = 0; i < n; i++)
+                {
+                    var projected = ProjectContact(candidate, contacts[i], pointsA[i], pointsB[i],buffers?.Responses[i]);
+                    rows[i] = projected.Row; responses[i] = projected.Motion;
+                    target[i] = depths[i] > activations[i] ? Math.Min(PoseCapRaw, depths[i]) : 0;
+                    if (projected.Effective <= PivotGuardRaw && target[i] > 0)
+                        throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_RESIDUAL");
+                }
+                for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+                    metric[i, j] = DotExactNonzero(rows[i], responses[j]);
             }
-            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
-                metric[i, j] = DotExactNonzero(rows[i], responses[j]);
             var sparseMetric = buffers?.Sparse ?? new CanonicalSparseMatrix(metric);
             if (buffers is not null) sparseMetric.Reset(metric);
 
@@ -512,7 +565,7 @@ internal static partial class RigidShapeJointProjection
                 var motion = Combine(responses, amounts, candidate.Length,workspace?.Combined);
                 CheckCoupledNullspace(motion, target);
                 Apply(candidate, motion, _poseGuard,workspace?.Next);
-                return;
+                return preparedWithJobs;
             }
             // No pose has changed. The caller restores the whole pre-Joint
             // iteration before its deterministic ordinary PGS fallback.

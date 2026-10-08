@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Coupled接触準備の限定Job化](physics-coupled-contact-jobs-progress.md)|16接触以上・2 worker以上で応答と全方向metric準備だけJob化。PGS／Applyは逐次。新43＋既存54、128Tickの逐次／2・4worker／再開448pair/event一致。最終ECS4平均11.032→10.387ms、割当約71KB増、初回悪化も保持し長期64Hzは未認証|
 |[疎行列分解・接触準備・Body配列再利用](physics-preparation-cost-progress.md)|3段階の元計算順・所有を維持。新境界64種類、既存54、128Tick／並列／再開320pair/event一致。最終共有ECS平均14.922→13.170／12.957→11.433ms、割当約29KB/Tick減。中間の悪化も保持し、安定64Hzは未達|
 |[Coupled位置補正の疎走査・初回解の再利用](physics-coupled-solve-cost-progress.md)|昇順の必要列だけをSolveし、成功初回RHSを一度消費。54境界確認・Mixed643全128Tick／jobs／再開320pair/event一致。共有ECS平均12.200→11.654／11.560→11.156ms、割当約5.35KB増。raw4は再比較で符号逆転、全経路改善・安定64Hzとはしない|
 |[物理の時間悪化の切り分け](physics-cost-diagnosis-progress.md)|同一入力・AB／BA／BA／ABの4組で前回の共有ECS大幅悪化は再現せず、逐次13.023→12.044／4worker12.072→11.297ms平均。GC／CPU・cacheだけ無効・外部観測を分離し、100短窓のevent／終端保存一致。次は位置連成の準備・Correction、安定64Hzは未達|

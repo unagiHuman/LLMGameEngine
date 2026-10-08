@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-08の物理最新は[Coupled接触準備の限定Job化](plans/physics-coupled-contact-jobs-progress.md)。既存の明示Coupled64／StepJobsで16接触以上・2 worker以上だけ、私有scratchを固定4範囲へ分離し接触応答と全方向metric準備をJob化。PGS／certify／Applyと数値順・schemaは維持する。新43＋既存54確認、混在128Tickの逐次／2・4 worker／保存再開448pair/event一致、両worker73成功batchで実採用を確認。最終短窓共有ECS4平均11.032→10.387ms、最大17.417→14.132ms、割当約71KB/Tick増。初回の時間悪化と逐次未改善も保持し、長期安定64Hzの証明にしない。対象外のJob closureは生成しない。私有cacheを整理し、受理原本と小さい結果を保持。GPU／Console／Native／SDK／全旧mode／長期運転は追加実行していない。以下は各工程時点の履歴。
+
 2026-10-08の物理最新は[疎行列分解・接触準備・Body配列再利用](plans/physics-preparation-cost-progress.md)。LDLの昇順intersection、endpointだけの接触準備と数値zero省略、Step私有Serial／IslandのBodyMath容量再利用を順に実装。phase終了で数値receipt／Geometry参照／IDを消し、nested／worker／失敗を隔離する。新境界64種類と既存54、混在643の128Tick／4worker／Tick64再開各320pair・event一致、反復536／最大11／fallback0を維持。最終同順短窓の共有ECS平均逐次14.922→13.170／4worker12.957→11.433ms、全thread割当約28.7～30.2KB/Tick減。中間版の悪化、World逐次の最大増加、旧側51ms外れ値も保持し、一般改善率／安定64Hzは未認証。私有cache約68.7MBを削除し、13個の小さいJSON約704KBと受理原本を残す。GPU／Console／Native／SDK／全旧mode／長期運転は再実行していない。以下は各工程時点の履歴。
 
 2026-10-08の物理最新は[Coupled位置補正の疎走査・初回解の再利用](plans/physics-coupled-solve-cost-progress.md)。既存の疎patternから昇順index列を保持し、不要な全列走査を省いた。TryCreate成功の初回解はCorrectJointsで一度だけ使い、別RHS・失敗・再factor・workspace世代変更で失効する。54境界確認、Mixed643の128Tick／4worker／Tick64再開の計320pair・event一致、反復536／最大11／fallback0を維持。主比較4組の共有ECS平均逐次12.200→11.654／4worker11.560→11.156ms。割当約5.35KB/Tick増、raw4の時間差は再比較で符号が逆転し、全経路改善とはしない。生成cacheは整理、安定64Hzは未達。旧641／642全回帰・GPU／Console／Native／SDK／長期運転は追加実行していない。以下は各工程時点の履歴として読む。

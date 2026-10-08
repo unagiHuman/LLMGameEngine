@@ -1,0 +1,30 @@
+{
+  "files": [
+    {
+      "path": "initial/report.json",
+      "allJsonValuesIdentical": true,
+      "afterBytes": 67382,
+      "compactedSha256": "172b843c15dbb311e6b2e3c2067264b6b048c0a662b33c0d99152fe7113fc32d",
+      "originalSha256": "1241e5a5d7cad221772bc00eb7ef838924fa788078582a91d58b66a9c1ea29a6",
+      "beforeBytes": 97009
+    },
+    {
+      "path": "final/report.json",
+      "allJsonValuesIdentical": true,
+      "afterBytes": 312424,
+      "compactedSha256": "96c9e3a3b073fa41f699b45dabbe0fcf90d27e97a577d17829006ff25088ea83",
+      "originalSha256": "a18c943a10a8dd1676043ca6abcbe2f0ad80afa95b368862881ccd510005d4e0",
+      "beforeBytes": 459846
+    },
+    {
+      "path": "final-v2/report.json",
+      "allJsonValuesIdentical": true,
+      "afterBytes": 312147,
+      "compactedSha256": "0f921d1cb5a38c164bab6046bb8ff5713b5ec4c9dd45c13d177fae2747e79ab9",
+      "originalSha256": "450ff8d5392bb16114d9d3694084d8cf775a6e08c262bd09d5b502d145799e13",
+      "beforeBytes": 459569
+    }
+  ],
+  "scope": "Only whitespace reduced in three reports; all values JsonElement.DeepEquals. Source/product manifests untouched. Earlier analysis originalSha256 refers to pre-compaction bytes mapped here.",
+  "status": "passed"
+}

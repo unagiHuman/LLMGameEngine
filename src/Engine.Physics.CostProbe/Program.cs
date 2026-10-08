@@ -81,8 +81,8 @@ internal static class Program
             {
                 string method = preparationCheck switch
                 {
-                    "factor" => "RunFactor", "contact" => "RunContact", "body-math" => "RunBodyMath",
-                    _ => throw new ArgumentException("Use --preparation-check factor/contact/body-math.")
+                    "factor" => "RunFactor", "contact" => "RunContact", "body-math" => "RunBodyMath", "contact-jobs" => "RunContactJobs",
+                    _ => throw new ArgumentException("Use --preparation-check factor/contact/body-math/contact-jobs.")
                 };
                 var probe = after.Context.LoadFromAssemblyName(new("Engine.Physics.CostProbe"));
                 using var checks = JsonDocument.Parse((string)probe.GetType("Engine.Physics.CostProbe.CoupledProjectionChecks", true)!

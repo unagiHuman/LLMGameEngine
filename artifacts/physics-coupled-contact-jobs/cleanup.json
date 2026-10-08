@@ -1,0 +1,17 @@
+{
+  "finalBuildSourceHashVerified": true,
+  "deletedFiles": 746,
+  "probeContextsClosed": true,
+  "acceptedInputsUnchanged": true,
+  "deletedBytes": 27760643.0,
+  "processScope": "Only task-started command completion and runner Close confirmed; no claim of global process absence.",
+  "resolvedTargetInsideTask": true,
+  "noReparseAncestorsOrChildren": true,
+  "preserved": "Source/test/docs; accepted input originals; minimal source/product manifests, all three result runs, independent analyses and whitespace-equivalence receipt.",
+  "processInventoryVerified": null,
+  "allStartedTaskBuildAndProbeCommandsCompleted": true,
+  "deletedPath": "artifacts/physics-coupled-contact-jobs/.work",
+  "status": "passed",
+  "targetAbsent": true,
+  "sharedDotnetAndNugetPreserved": true
+}

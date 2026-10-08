@@ -108,11 +108,26 @@ internal static partial class RigidShapeJointProjection
         internal readonly long[] Target, Amounts;
         internal readonly long[,] Matrix;
         internal readonly CanonicalSparseMatrix Sparse;
+        private CoupledContactScratch[]? _contactJobScratches;
+        private readonly int _bodyCount;
+        private int _contactJobRowCount = -1;
         internal CoupledBatchBuffers(int count, int bodyCount)
         {
+            _bodyCount = bodyCount;
             Rows = new Row[count]; Responses = new Motion[count][];
             for (int i = 0; i < count; i++) Responses[i] = new Motion[bodyCount];
             Target = new long[count]; Amounts = new long[count]; Matrix = new long[count, count]; Sparse = new(count, count);
+        }
+        internal CoupledContactScratch[] ContactJobScratches(int jointRowCount)
+        {
+            if (_contactJobScratches is not null && _contactJobRowCount == jointRowCount) return _contactJobScratches;
+            // Lazy, bounded range-private storage belongs only to this Step's
+            // batch layout. A different Joint layout replaces the old scratch;
+            // no numeric factor or Body reference is retained by these arrays.
+            var scratches = new CoupledContactScratch[MaximumContactPreparationJobRanges];
+            for (int i = 0; i < scratches.Length; i++) scratches[i] = new(jointRowCount, _bodyCount);
+            _contactJobScratches = scratches; _contactJobRowCount = jointRowCount;
+            return scratches;
         }
     }
 }
