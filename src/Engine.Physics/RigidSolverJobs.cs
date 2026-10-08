@@ -1,0 +1,277 @@
+using Engine.Core.Jobs;
+using Engine.Core.Numerics.Prototypes;
+using System.Runtime.ExceptionServices;
+
+namespace Engine.Physics;
+
+[Flags]
+public enum RigidSolverJobFallback
+{
+    None = 0,
+    SingleActiveIsland = 1,
+    StabilizedVelocity = 2,
+    JointControllerVelocity = 4,
+    ActivityPosition = 8,
+    JointPosition = 16,
+    MeshPosition = 32,
+    CcdPosition = 64,
+    UnownedConstraint = 128,
+    ExactPositionMemo = 256
+}
+
+/// <summary>Derived observations from the last successful StepJobs; not part of saved state.</summary>
+public readonly record struct RigidSolverJobStatistics(int WorkerCount, int VelocityIslandJobs,
+    int PositionIslandJobs, int MaxIslandCount, int SerialVelocityPhases, int SerialPositionIterations,
+    RigidSolverJobFallback FallbackReasons);
+
+public sealed partial class RigidDynamicsWorld
+{
+    public RigidSolverJobStatistics LastSolverJobStatistics { get; private set; }
+
+    /// <summary>
+    /// Runs independent fixed contact/joint velocity components on caller-owned workers.
+    /// Ordinary position contacts also run independently when there are no joints, sleep,
+    /// meshes, or CCD position guard. Every worker uses private state; publication stays atomic.
+    /// </summary>
+    public DynamicsStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        // Validate pool lifetime/busy/worker reentrancy even if the phase later has zero jobs.
+        scheduler.Schedule(new JobGraph()).Complete();
+        var statistics = new SolverJobStatisticsBuilder(scheduler.WorkerCount);
+        try
+        {
+            var result = StepCandidate(wrenches, impulses, scheduler, statistics);
+            LastSolverJobStatistics = statistics.Build();
+            return result;
+        }
+        finally { _kinematicStepMoving = null; _kinematicCcdResponders = null; }
+    }
+
+    private sealed class SolverJobStatisticsBuilder(int workerCount)
+    {
+        internal int VelocityIslandJobs, PositionIslandJobs, MaxIslandCount;
+        internal int SerialVelocityPhases, SerialPositionIterations;
+        internal RigidSolverJobFallback FallbackReasons;
+        internal void SerialVelocity(RigidSolverJobFallback reason = RigidSolverJobFallback.None)
+        { SerialVelocityPhases++; FallbackReasons |= reason; }
+        internal RigidSolverJobStatistics Build() => new(workerCount, VelocityIslandJobs, PositionIslandJobs,
+            MaxIslandCount, SerialVelocityPhases, SerialPositionIterations, FallbackReasons);
+    }
+
+    // This exact loop is shared by the original serial route and each private island job.
+    // Memo eligibility deliberately depends on the whole world's joints, not the local row set.
+    private void SolveOrdinaryVelocityPhase(ContactBody[] candidate, JointState[] states,
+        RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent,
+        int[] jointOrder, bool shapeMode, int[]? contactOrder = null)
+    {
+        var normalMetrics = new Fix64[contacts.Length];
+        var frictionMetrics = new RigidFrictionSolver.PreparedMetric[contacts.Length];
+        var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;
+        bool unchangedIteration = false;
+        for (int iteration = 0; iteration < VelocityIterations; iteration++)
+        {
+            if (unchangedIteration) continue;
+            iterationMemo?.Begin(candidate, normal, tangent);
+            for (int row = 0; row < (contactOrder?.Length ?? contacts.Length); row++)
+            {
+                int i = contactOrder is null ? row : contactOrder[row];
+                var c = contacts[i]; var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
+                var velocityError = Fix64.FromRaw(target[i]) - RigidContactSolver.NormalVelocity(a, b, c);
+                if (normalMetrics[i].Raw == 0) normalMetrics[i] = RigidContactSolver.EffectiveMass(a, b, c);
+                var change = velocityError / normalMetrics[i];
+                long next = Math.Max(0, checked(normal[i] + change.Raw));
+                if (next > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
+                var impulse = c.Normal * Fix64.FromRaw(next - normal[i]); normal[i] = next;
+                a = RigidContactSolver.Apply(a, -impulse, c.Point, shapeMode); b = RigidContactSolver.Apply(b, impulse, c.Point, shapeMode);
+                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]); Store(candidate, a); Store(candidate, b);
+            }
+            foreach (int j in jointOrder)
+            {
+                var d = _joints[j]; var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB);
+                if (shapeMode) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[j], HRaw);
+                else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[j], HRaw);
+                Store(candidate, a); Store(candidate, b);
+            }
+            unchangedIteration = iterationMemo?.Unchanged(candidate, normal, tangent) == true;
+        }
+    }
+
+    private bool TrySolveVelocityJobs(JobScheduler scheduler, ContactBody[] candidate, JointState[] states,
+        RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent, int[] jointOrder,
+        bool shapeMode, SolverJobStatisticsBuilder statistics)
+    {
+        var islands = SolverIslands(candidate, contacts, jointOrder, out bool unowned);
+        statistics.MaxIslandCount = Math.Max(statistics.MaxIslandCount, islands.Length);
+        if (unowned || islands.Length < 2)
+        {
+            statistics.FallbackReasons |= unowned ? RigidSolverJobFallback.UnownedConstraint : RigidSolverJobFallback.SingleActiveIsland;
+            return false;
+        }
+        var graph = new JobGraph();
+        var outputs = new VelocityIslandOutput[islands.Length];
+        for (int i = 0; i < islands.Length; i++)
+        {
+            var island = islands[i];
+            var localContacts = island.ContactIndices.Select(index => contacts[index]).ToArray();
+            var localTarget = island.ContactIndices.Select(index => target[index]).ToArray();
+            var output = new VelocityIslandOutput((ContactBody[])candidate.Clone(), (JointState[])states.Clone(),
+                island.ContactIndices.Select(index => normal[index]).ToArray(),
+                island.ContactIndices.Select(index => tangent[index]).ToArray());
+            outputs[i] = output;
+            graph.Add(() => SolveOrdinaryVelocityPhase(output.Bodies, output.States, localContacts, localTarget,
+                output.Normal, output.Tangent, island.JointIndices, shapeMode));
+        }
+        CompleteSolverGraph(scheduler, graph);
+        // Stable minimum body ID order, merging only each island's dynamic authority and rows.
+        for (int i = 0; i < islands.Length; i++)
+        {
+            var island = islands[i]; var output = outputs[i];
+            foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[bodyIndex];
+            foreach (int jointIndex in island.JointIndices) states[jointIndex] = output.States[jointIndex];
+            for (int localIndex = 0; localIndex < island.ContactIndices.Length; localIndex++)
+            {
+                int contactIndex = island.ContactIndices[localIndex];
+                normal[contactIndex] = output.Normal[localIndex]; tangent[contactIndex] = output.Tangent[localIndex];
+            }
+        }
+        statistics.VelocityIslandJobs += islands.Length;
+        return true;
+    }
+
+    private bool TrySolvePositionJobs(JobScheduler scheduler, ContactBody[] candidate, BodySleepState[]? activity,
+        PositionWitnessMemo? witnessMemo, SolverJobStatisticsBuilder statistics)
+    {
+        var reason = RigidSolverJobFallback.None;
+        if (activity is not null) reason |= RigidSolverJobFallback.ActivityPosition;
+        if (_joints.Length != 0) reason |= RigidSolverJobFallback.JointPosition;
+        if (_meshes.Length != 0) reason |= RigidSolverJobFallback.MeshPosition;
+        if (CcdPositionGuardActive) reason |= RigidSolverJobFallback.CcdPosition;
+        if (reason != RigidSolverJobFallback.None) { statistics.FallbackReasons |= reason; return false; }
+
+        // Geometry is computed once on the coordinator. Workers never call ContactsFor, whose
+        // transient caches and CCD state belong to the owner. Rebuild closure every iteration.
+        var contacts = ContactsFor(candidate);
+        bool shapes = candidate.Any(body => body.Geometry is not null);
+        if (shapes)
+        {
+            witnessMemo?.BeginGeometry(contacts);
+            if (witnessMemo?.RepeatUnchanged(candidate) == true)
+            {
+                statistics.SerialPositionIterations++;
+                statistics.FallbackReasons |= RigidSolverJobFallback.ExactPositionMemo;
+                return true;
+            }
+        }
+        var islands = SolverIslands(candidate, contacts, [], out bool unowned);
+        statistics.MaxIslandCount = Math.Max(statistics.MaxIslandCount, islands.Length);
+        if (unowned || islands.Length < 2)
+        {
+            statistics.FallbackReasons |= unowned ? RigidSolverJobFallback.UnownedConstraint : RigidSolverJobFallback.SingleActiveIsland;
+            return false;
+        }
+        var before = shapes && witnessMemo is not null ? (ContactBody[])candidate.Clone() : null;
+        var graph = new JobGraph(); var outputs = new ContactBody[islands.Length][];
+        for (int i = 0; i < islands.Length; i++)
+        {
+            var island = islands[i]; var output = (ContactBody[])candidate.Clone(); outputs[i] = output;
+            var rows = island.ContactIndices.Select(index => contacts[index]).ToArray();
+            graph.Add(() =>
+            {
+                if (shapes) PositionSolveShapesIteration(output, suppliedContacts: rows);
+                else PositionSolvePrimitiveContacts(output, rows);
+            });
+        }
+        CompleteSolverGraph(scheduler, graph);
+        for (int i = 0; i < islands.Length; i++)
+            foreach (int bodyIndex in islands[i].BodyIndices) candidate[bodyIndex] = outputs[i][bodyIndex];
+        if (before is not null) witnessMemo!.RememberIteration(before, candidate);
+        statistics.PositionIslandJobs += islands.Length;
+        return true;
+    }
+
+    private void PositionSolvePrimitiveContacts(ContactBody[] candidate, RigidContact[] contacts)
+    {
+        foreach (var pair in contacts.GroupBy(c => (c.BodyA, c.BodyB)))
+        {
+            var c = pair.OrderByDescending(x => x.PenetrationRaw).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).First();
+            if (c.PenetrationRaw > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
+            if (c.PenetrationRaw <= RigidContactWorld.SlopRaw) continue;
+            var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
+            var prior = ManifoldCcdActive ? new[] { a, b } : null;
+            var ia = RigidContactSolver.InverseMass(a); var ib = RigidContactSolver.InverseMass(b); var sum = ia + ib;
+            var correction = Fix64.FromRaw(Math.Min(S / 4, (Fix64.FromRaw(c.PenetrationRaw - RigidContactWorld.SlopRaw) * Fix64.FromRaw(3 * S / 4)).Raw));
+            if (!a.IsStatic) a = a with { State = a.State with { Position = a.State.Position - c.Normal * (correction * ia / sum) } };
+            if (!b.IsStatic) b = b with { State = b.State with { Position = b.State.Position + c.Normal * (correction * ib / sum) } };
+            if (prior is not null) GuardCcdPosition(prior, [a, b]);
+            Store(candidate, a); Store(candidate, b);
+        }
+    }
+
+    private sealed record VelocityIslandOutput(ContactBody[] Bodies, JointState[] States, long[] Normal, PhysicsVector3[] Tangent);
+    private sealed record SolverIsland(int[] BodyIndices, int[] ContactIndices, int[] JointIndices);
+
+    private SolverIsland[] SolverIslands(ContactBody[] bodies, RigidContact[] contacts, int[] jointOrder, out bool unowned)
+    {
+        var parent = Enumerable.Range(0, bodies.Length).ToArray(); var active = new bool[bodies.Length];
+        bool Dynamic(uint id, out int index) => _indices.TryGetValue(id, out index) && !bodies[index].IsStatic && !bodies[index].IsKinematic;
+        int Find(int index)
+        {
+            while (parent[index] != index) { parent[index] = parent[parent[index]]; index = parent[index]; }
+            return index;
+        }
+        bool Connect(uint a, uint b)
+        {
+            bool da = Dynamic(a, out int ai), db = Dynamic(b, out int bi);
+            if (da) active[ai] = true; if (db) active[bi] = true;
+            if (da && db)
+            {
+                int ar = Find(ai), br = Find(bi);
+                if (ar != br)
+                {
+                    if (bodies[ar].State.Definition.Id < bodies[br].State.Definition.Id) parent[br] = ar;
+                    else parent[ar] = br;
+                }
+            }
+            return da || db;
+        }
+        unowned = false;
+        foreach (var contact in contacts) if (!Connect(contact.BodyA, contact.BodyB)) unowned = true;
+        foreach (int jointIndex in jointOrder)
+        { var joint = _joints[jointIndex]; if (!Connect(joint.BodyA, joint.BodyB)) unowned = true; }
+        int Owner(uint a, uint b) => Dynamic(a, out int index) || Dynamic(b, out index) ? Find(index) : -1;
+        var members = Enumerable.Range(0, bodies.Length).Where(index => active[index]).GroupBy(Find)
+            .OrderBy(group => bodies[group.Key].State.Definition.Id).ToArray();
+        var rootToIsland = new int[bodies.Length]; Array.Fill(rootToIsland, -1);
+        var contactRows = new List<int>[members.Length]; var jointRows = new List<int>[members.Length];
+        for (int i = 0; i < members.Length; i++)
+        { rootToIsland[members[i].Key] = i; contactRows[i] = []; jointRows[i] = []; }
+        for (int i = 0; i < contacts.Length; i++)
+        {
+            int root = Owner(contacts[i].BodyA, contacts[i].BodyB);
+            if (root >= 0) contactRows[rootToIsland[root]].Add(i);
+        }
+        foreach (int jointIndex in jointOrder)
+        {
+            var joint = _joints[jointIndex]; int root = Owner(joint.BodyA, joint.BodyB);
+            if (root >= 0) jointRows[rootToIsland[root]].Add(jointIndex);
+        }
+        var result = new SolverIsland[members.Length];
+        for (int i = 0; i < members.Length; i++)
+            result[i] = new(members[i].OrderBy(index => bodies[index].State.Definition.Id).ToArray(),
+                contactRows[i].ToArray(), jointRows[i].ToArray());
+        return result;
+    }
+
+    private static void CompleteSolverGraph(JobScheduler scheduler, JobGraph graph)
+    {
+        try { scheduler.Schedule(graph).Complete(); }
+        catch (JobExecutionException exception)
+        {
+            // Preserve the physics API's concrete failure after every independent worker drained.
+            ExceptionDispatchInfo.Capture(exception.InnerException!).Throw();
+            throw;
+        }
+    }
+}

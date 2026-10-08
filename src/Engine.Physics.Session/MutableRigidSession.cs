@@ -42,6 +42,7 @@ public sealed partial class MutableRigidSession
     public EcsSystemDefinition[] Systems => _ecs.Systems;
     public PhysicsEntityBinding[] PhysicsBindings { get { Outside(); return Bindings(_ecs); } }
     public RigidWorldScaleProfile? ScaleProfile => _physics.ScaleProfile;
+    public RigidSolverJobStatistics LastSolverJobStatistics => _physics.LastSolverJobStatistics;
 
     public MutableRigidSession(RigidDynamicsWorld physics, IEnumerable<PhysicsEntityBinding> bindings,
         IEnumerable<EcsComponentSchema>? extraSchemas = null, ulong seed = 1,
@@ -172,7 +173,7 @@ public sealed partial class MutableRigidSession
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null) =>
         StepCore(wrenches, impulses, systems, null);
 
-    /// <summary>Keep physics serial; complete parallel gameplay systems before atomic owner publication.</summary>
+    /// <summary>Complete physics Island jobs and gameplay jobs before atomic owner publication.</summary>
     public MutableRigidStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
     {
@@ -190,7 +191,7 @@ public sealed partial class MutableRigidSession
             var jointLifetimes = new Dictionary<uint, ulong>(_jointLifetimes); ulong nextJointGeneration = _nextJointGeneration;
             var structural = new List<MutableRigidTopologyEvent>();
             foreach (var command in _pending) Apply(ecs, ref physics, command, structural, jointLifetimes, ref nextJointGeneration);
-            var dynamics = physics.Step(wrenches, impulses);
+            var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
             foreach (var binding in Bindings(ecs))
                 if (Pose(binding.ColliderId, physics) is { } pose)
                     ecs.Set(ecs.Get(binding.EntityId).Handle, pose);

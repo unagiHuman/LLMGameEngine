@@ -5,7 +5,8 @@
 
 |資料|役割|
 |---|---|
-|[決定論的Jobs・ECS接続](deterministic-jobs-progress.md)|専用worker1〜32／依存Graph／固定ParallelFor、一般ECSと可変Rigid・固定Physicsの明示StepJobs。worker1／2／4の完全保存・失敗保持、対象CoreCLR199確認。[公開C#](../spec/deterministic-jobs-v1.md)。物理Island・Game／Lab自動設定・他Targetは後続|
+|[物理Solver・Island並列化](physics-island-jobs-progress.md)|通常接触／Joint速度と条件付き接触位置の独立成分Job、MutableRigidSessionの物理＋ECS接続。worker1／2／4の全保存／イベント560確認・旧56Tick一致。64独立Boxの4worker中央値14.37→9.94ms、割当増加あり。[公開C#・fallback](../spec/physics-island-jobs-v1.md)。Sleep／Joint／Mesh／CCD位置などは逐次|
+|[決定論的Jobs・ECS接続](deterministic-jobs-progress.md)|専用worker1〜32／依存Graph／固定ParallelFor、一般ECSと可変Rigid・固定Physicsの明示StepJobs。worker1／2／4の完全保存・失敗保持、初回CoreCLR199確認。[公開C#](../spec/deterministic-jobs-v1.md)。物理Islandの後続実装は上段、Game／Lab自動設定・他Targetは後続|
 |[密な接触性能・ラグドール制作接続](physics-dense-ragdoll-development-progress.md)|64Body床接触Step中央値Box10.57／Hull10.70ms、成功した同一反復・位置witness・全identity検索と数値計算の再利用。旧40Tick状態／64Tick全event一致、完全RAGGAME1／PHYLABR1と実Game／Lab／Console・Method／BuildReload／Restart。[制作契約](../spec/physics-ragdoll-development-v1.md)。短い代表条件で、一般密集・Joint／長期64Hz・共有World部分map／SDKは後続|
 |[ラグドール制作・接触Solver](physics-ragdoll-and-contact-solver-progress.md)|15骨／14Joint recipe、fixed骨とCOM v/L、切替／復帰／完全RAGPOSE1・Inspect・実GPU skin。明示discrete position64、旧16／32rowとguard維持。Box約43%／Hull約37%削減・全104Tick状態一致／64Tick全event一致。[公開C#](../spec/physics-ragdoll-authoring-v1.md)。専用Game／Lab／Consoleは上段へ。共有World部分map・一般密接触64Hzは後続|
 |[物理の性能・Test256](physics-performance-scale-progress.md)|接触準備の完全一致再利用・Island件数更新、明示256Body／flat PHYSCL31・一般Mutable RIGSES31、旧64既定維持。[公開C#・測定条件](../spec/physics-performance-scale-v31.md)。対象CoreCLR83確認、短い64／256Body計測。Controller Game／Labの大規模化・接触Solver費用は後続|

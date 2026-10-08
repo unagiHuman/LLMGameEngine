@@ -45,7 +45,7 @@ var result = world.StepJobs(jobs, invocations);
 byte[] snapshot = world.Save();
 ```
 
-`MutableRigidSession.StepJobs(jobs, wrenches, impulses, systems)`と`EcsPhysicsSession.StepJobs(jobs, systems)`へも接続する。物理の逐次Tick→Pose mirror→ECS Jobs完了→全検査／保存→owner公開の順で、ECSが失敗したときは物理・pendingも含む元Stateを保持する。物理Solver／Island自体の並列化、既存Game／Labの自動worker設定、Controller wrapperのJobs入口は追加していない。World／Sessionを複数threadから同時にStep／Saveすることは対応しない。
+`MutableRigidSession.StepJobs(jobs, wrenches, impulses, systems)`と`EcsPhysicsSession.StepJobs(jobs, systems)`へも接続する。後続の[物理Island Jobs](physics-island-jobs-v1.md)により、MutableRigidSessionは物理Jobs→Pose mirror→ECS Jobs完了→全検査／保存→owner公開の順になった。EcsPhysicsSessionのCapsule Controller Tickは逐次で、ECSをJobsで実行する。ECSが失敗したときは物理・pendingも含む元Stateを保持する。既存Game／Labの自動worker設定、Controller wrapperのJobs入口は追加していない。World／Sessionを複数threadから同時にStep／Saveすることは対応しない。
 
 ## 失敗・寿命・Reload
 
@@ -57,4 +57,4 @@ worker内から任意schedulerへのSchedule／Complete／Disposeを拒否し、
 
 ## 必要な確認
 
-`Engine.Jobs.Probe`で依存・実並列・失敗drainと寿命、逐次／worker1・2・4の完全保存bytes、worker変更のLoad再開、可変Rigidの状態／event保持を確認する。実行入口は`eng/verify-jobs.ps1`。初回受入はWindows x64 CoreCLRのみ。性能向上率、物理全回帰、NativeAOT／ARM64／他Target／一般Island並列は追加受入の対象とする。
+`Engine.Jobs.Probe`で依存・実並列・失敗drainと寿命、逐次／worker1・2・4の完全保存bytes、worker変更のLoad再開、可変Rigidの状態／event保持を確認する。実行入口は`eng/verify-jobs.ps1`。初回受入はWindows x64 CoreCLRのみ。物理Solverの対象確認と短い代表性能は後続の`eng/verify-physics-island-jobs.ps1`／[専用進捗](../plans/physics-island-jobs-progress.md)。物理全回帰、一般性能、NativeAOT／ARM64／他Targetは追加受入の対象とする。

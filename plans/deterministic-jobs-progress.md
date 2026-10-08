@@ -2,6 +2,8 @@
 
 2026-10-08「今のうちにjobsystemはやっておきたい」。物理用checkoutの`codex/physics-controller-next`、開始点`8a335a9`へ追加。[公開契約・C#例](../spec/deterministic-jobs-v1.md)。長期8／11章の固定mergeとReload停止点、W46のworker数非依存に対応する初回のテスト制作基盤。
 
+同日の後続で[物理Solver・Island並列化](physics-island-jobs-progress.md)を実装した。MutableRigidSessionのStepJobsは通常物理Island Jobs→Pose mirror→ECS Jobsとなる。下記199確認は汎用Jobs初回の記録として維持する。
+
 ## 実装
 
 - `Engine.Core.Jobs`に専用worker1〜32の再利用pool、最大1024ノードの依存Graph、固定batchのParallelFor、Schedule／Complete／Disposeを追加した。
@@ -32,4 +34,4 @@ Windows x64、.NET SDK10.0.401／CoreCLR10.0.12、Release。`eng/verify-jobs.ps1
 
 ## 残る作業
 
-今回で汎用Jobsと一般ECS／物理Sessionの明示接続が使える。次の工程は、実ゲームの独立AI／移動計算などのSystemへ作者が`StepJobs`を選び、代表制作Sceneで並列化の効果を測ること。物理Solverの独立Island並列化、Controller wrapper／Game／Labのworker設定、Console Reloadを含む実Jobs利用、NativeAOT／ARM64／他Targetは別工程。既存Consoleの同期Tickは維持するので、現時点のConsoleに実並列Jobs適用済みとは扱わない。
+今回で汎用Jobsと一般ECS／物理Sessionの明示接続が使える。物理Solverの通常速度・条件付き位置の独立Island並列化は[後続進捗](physics-island-jobs-progress.md)で実装・対象確認済み。次の工程は、実ゲームの独立AI／移動計算などのSystemへ作者が`StepJobs`を選び、代表制作Sceneで並列化の効果を測ること。Controller wrapper／Game／Labのworker設定、Console Reloadを含む実Jobs利用、NativeAOT／ARM64／他Targetは別工程。既存Consoleの同期Tickは維持するので、現時点のConsoleに実並列Jobs適用済みとは扱わない。

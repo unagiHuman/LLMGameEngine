@@ -41,5 +41,6 @@
   <Project Path="src/Engine.Physics/Engine.Physics.csproj" />
   <Project Path="src/Engine.Physics.Session/Engine.Physics.Session.csproj" />
   <Project Path="src/Engine.Physics.Probe/Engine.Physics.Probe.csproj" />
+  <Project Path="src/Engine.Physics.JobsProbe/Engine.Physics.JobsProbe.csproj" />
   <Project Path="src/Engine.Physics.Lab/Engine.Physics.Lab.csproj" />
 </Solution>
