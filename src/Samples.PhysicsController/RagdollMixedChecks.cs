@@ -216,6 +216,8 @@ internal static class RagdollMixedChecks
 
             stage = "postphysics-ecs-pair-rollback";
             var failedPair = RagdollMixedScene.Create(converged, coupled); failedPair.EnterPhysics(failedPair.WorldBoneStates);
+            failedPair.QueueSet(failedPair.Get(RagdollMixedScene.Entity(1)).Handle,
+                new(RagdollMixedScene.CounterComponent, [new(RagdollMixedScene.CounterField, EcsValue.FromInt64(-1))]));
             byte[] pairBeforeFailure = failedPair.Save(); var regularSystems = RagdollMixedScene.Systems(); int drainedSystems = 0;
             EcsSystemInvocation[] failingSystems = [
                 new(regularSystems[0].Name, c => { regularSystems[0].Execute(c); Interlocked.Increment(ref drainedSystems); }),

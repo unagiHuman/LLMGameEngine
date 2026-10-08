@@ -21,7 +21,8 @@ internal static class Program
         long TotalAllocatedBytes, string StateHash, string EventHash);
     private readonly record struct Input(BodyWrench[] Wrenches, BodyImpulse[] Impulses)
     { internal static Input None => new([], []); }
-    private sealed record Scenario(string Name, Func<RigidDynamicsWorld> Create, Func<int, Input>? Input = null);
+    private sealed record Scenario(string Name, Func<RigidDynamicsWorld> Create, Func<int, Input>? Input = null,
+        Action<RigidDynamicsWorld, int>? Prepare = null);
 
     private static int Main(string[] args)
     {
@@ -65,7 +66,9 @@ internal static class Program
         new("sleep-settle-wake", SleepFixture, tick => tick == 5 ? new([], [new(1, new(0, S / 4, 0), default)]) : Input.None),
         new("drift-contact-island-join", Drift),
         new("ccd-with-independent-discrete-islands", Ccd),
-        new("stabilized-velocity-fallback", Stabilized)
+        new("stabilized-velocity-fallback", Stabilized),
+        new("sparse-ids-shared-kinematic-and-free-body", SharedKinematic,
+            Prepare: (world, tick) => world.SetKinematicTargets([new(97, new(tick * S / 64, 0, 0), PhysicsQuaternion.Identity)]))
     ];
     private static RigidDynamicsWorld FloorMixed() => new(
         [Shape(1, RigidGeometry.Box(new(S / 4, S / 4, S / 4)), new(0, S / 4, 0), new(S / 8, 0, 0)),
@@ -112,24 +115,61 @@ internal static class Program
     private static RigidDynamicsWorld Stabilized() => new RigidDynamicsWorld(
         [Shape(1, RigidGeometry.Sphere(S / 4), new(0, S / 4, 0)), Shape(2, RigidGeometry.Box(new(S / 4, S / 4, S / 4)), new(3 * S, S / 4, 0))],
         [new(200, PhysicsVector3.UnitY, 0)], new(new(0, -8 * S, 0), 0, S / 2, true), contactManifoldCcd: true).WithStabilizationV19();
+    private static RigidDynamicsWorld SharedKinematic() => new(
+        [Shape(7, RigidGeometry.Sphere(S / 4), new(-2 * S, S / 2, 0)),
+         Shape(41, RigidGeometry.Sphere(S / 4), new(12 * S, 3 * S, 0), new(S / 4, 0, S / 8)),
+         Shape(97, RigidGeometry.Box(new(4 * S, S / 4, S)), default, isStatic: true),
+         Shape(155, RigidGeometry.Sphere(S / 4), new(20 * S, -4 * S, 5 * S), isStatic: true),
+         Shape(203, RigidGeometry.Sphere(S / 4), new(2 * S, S / 2, 0))],
+        settings: new(new(0, -8 * S, 0), 0, S / 2, true), kinematicBodies: [97]);
 
     private static void RunScenario(Scenario scenario, bool serialOnly)
     {
         var serial = scenario.Create(); byte[] initial = serial.Save(); int initialIslands = serial.Islands.Length;
         var states = new List<byte[]>(); var events = new List<byte[]>(); var frames = new List<Frame>(); int triggerCount = 0, ccdCount = 0; bool slept = false, woke = false;
+        bool sharedKinematic = scenario.Name.StartsWith("sparse-ids", StringComparison.Ordinal);
+        var supported = new HashSet<uint>(); bool freeContact = false;
+        var initialUnusedStatic = sharedKinematic ? serial.Bodies.Single(b => b.State.Definition.Id == 155).State : default;
         for (int tick = 1; tick <= 8; tick++)
         {
+            scenario.Prepare?.Invoke(serial, tick);
             var input = scenario.Input?.Invoke(tick) ?? Input.None; var result = serial.Step(input.Wrenches, input.Impulses);
             var state = serial.Save(); var eventBytes = Events(result); states.Add(state); events.Add(eventBytes);
             frames.Add(new(serial.Tick, Hash(state), Hash(eventBytes))); triggerCount += result.TriggerEvents.Length; ccdCount += result.ContinuousImpactCount;
             if (tick == 4) slept = serial.SleepStates.Length > 0 && serial.SleepStates.All(s => s.IsSleeping);
             if (tick == 5) woke = serial.SleepStates.Any(s => s.BodyId == 1 && !s.IsSleeping) && serial.SleepStates.Where(s => s.BodyId != 1).All(s => s.IsSleeping);
+            if (sharedKinematic)
+                foreach (var e in result.Events)
+                {
+                    freeContact |= e.Contact.BodyA == 41 || e.Contact.BodyB == 41;
+                    if (e.NormalImpulseRaw > 0 && (e.Contact.BodyA == 97 || e.Contact.BodyB == 97))
+                        supported.Add(e.Contact.BodyA == 97 ? e.Contact.BodyB : e.Contact.BodyA);
+                }
         }
         if (scenario.Name.Contains("trigger", StringComparison.Ordinal)) Check("fixture-actual-trigger-events", triggerCount > 0);
         if (scenario.Name.StartsWith("shared-static", StringComparison.Ordinal)) Check("fixture-static-anchor-not-island-bridge", initialIslands == 2 && serial.Islands.Length == 2);
         if (scenario.Name.StartsWith("sleep", StringComparison.Ordinal)) Check("fixture-actual-sleep-and-local-wake", slept && woke);
         if (scenario.Name.StartsWith("drift", StringComparison.Ordinal)) Check("fixture-new-contact-merges-islands", initialIslands == 3 && serial.Islands.Length == 2);
         if (scenario.Name.StartsWith("ccd", StringComparison.Ordinal)) Check("fixture-actual-ccd-impact", ccdCount > 0);
+        if (sharedKinematic)
+        {
+            var bodies = serial.Bodies; var support = bodies.Single(b => b.State.Definition.Id == 97);
+            var free = bodies.Single(b => b.State.Definition.Id == 41); var unusedStatic = bodies.Single(b => b.State.Definition.Id == 155);
+            Check("fixture-sparse-ids-shared-kinematic-not-island-bridge", initialIslands == 3 && serial.Islands.Length == 3
+                && bodies.Select(b => b.State.Definition.Id).SequenceEqual(new uint[] { 7, 41, 97, 155, 203 }));
+            Check("fixture-kinematic-rate-target-consumed-and-unused-static-held", support.IsStatic && support.IsKinematic
+                && support.State.Position == new PhysicsVector3(8 * S / 64, 0, 0) && support.State.Velocity == PhysicsVector3.UnitX
+                && support.State.Orientation == PhysicsQuaternion.Identity && support.State.AngularMomentum == default
+                && serial.PendingKinematicTargets.Length == 0 && unusedStatic.IsStatic && !unusedStatic.IsKinematic
+                && unusedStatic.State == initialUnusedStatic);
+            Check("fixture-shared-moving-support-responds-to-both-dynamics", supported.SetEquals(new uint[] { 7, 203 })
+                && bodies.Where(b => b.State.Definition.Id is 7 or 203).All(b => b.State.Velocity.XRaw > 0));
+            Check("fixture-free-dynamic-advances-without-island-impulses", !freeContact
+                && serial.Contacts.All(c => c.BodyA != 41 && c.BodyB != 41)
+                && free.State.Position.XRaw == 12 * S + 8 * S / 256 && free.State.Position.ZRaw == 8 * S / 512
+                && free.State.Velocity.XRaw == S / 4 && free.State.Velocity.ZRaw == S / 8
+                && free.State.AngularMomentum == default);
+        }
         var jobReports = new List<JobReport>(); Scenarios.Add(new(scenario.Name, frames, jobReports));
 #if !JOBS_BASELINE
         if (serialOnly) return;
@@ -139,6 +179,7 @@ internal static class Program
             int velocity = 0, position = 0, maximum = 0, serialVelocity = 0, serialPosition = 0; RigidSolverJobFallback reasons = 0;
             for (int tick = 1; tick <= 8; tick++)
             {
+                scenario.Prepare?.Invoke(candidate, tick);
                 var input = scenario.Input?.Invoke(tick) ?? Input.None; var result = candidate.StepJobs(scheduler, input.Wrenches, input.Impulses);
                 Same($"{scenario.Name}-w{workers}-tick{tick}-state", states[tick - 1], candidate.Save());
                 Same($"{scenario.Name}-w{workers}-tick{tick}-events", events[tick - 1], Events(result));
@@ -149,6 +190,7 @@ internal static class Program
             }
             jobReports.Add(new(workers, velocity, position, maximum, serialVelocity, serialPosition, reasons.ToString()));
             if (!scenario.Name.StartsWith("stabilized", StringComparison.Ordinal)) Check($"{scenario.Name}-w{workers}-actual-island-velocity-jobs", velocity > 0 && maximum >= 2);
+            if (sharedKinematic) Check($"{scenario.Name}-w{workers}-only-two-active-dynamic-islands", maximum == 2);
             if (scenario.Name.StartsWith("floor", StringComparison.Ordinal)) Check($"{scenario.Name}-w{workers}-position-jobs", position > 0);
             if (scenario.Name.StartsWith("sleep", StringComparison.Ordinal)) Check($"{scenario.Name}-w{workers}-sleep-position-fallback", reasons.HasFlag(RigidSolverJobFallback.ActivityPosition));
             if (scenario.Name.StartsWith("shared-static", StringComparison.Ordinal)) Check($"{scenario.Name}-w{workers}-joint-position-fallback", reasons.HasFlag(RigidSolverJobFallback.JointPosition));

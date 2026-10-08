@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-08の物理最新は[ECS候補・保存と数値演算・Island準備の費用削減](plans/physics-ecs-and-island-cost-progress.md)。未公開ECS候補を一回のStorage copyで処理し、受理済み保存byteと公開前のentity列を再利用、通常速度phaseのBody mathをexact reuse、IslandごとのBody／Jointを必要分へ縮小した。一般ECS358／Jobs199／math15／物理Jobs642、既存641／642／643とCCDの元保存・event一致を確認。4worker共有ECS割当4.042→3.171MB/Tick。独立64Boxはコピー削減前13.575→後8.197ms、23.534→3.466MB/Tick（同math kernelの短窓）。混在の集中短窓は時間悪化もあり、通常Scene最大35.766／23.226msで安定64Hzは未達。生成cacheを整理し、小さい結果と受理原本を保持する。以下の「現在地」は各工程時点の履歴として読む。
+
 2026-10-08の物理は[Tickの一時割当・コピー・拘束準備削減](plans/physics-tick-memory-progress.md)まで。641／642／643の軌道・保存を維持し、Step私有workspace、固定Gaussian準備、Session内部の余分なFork・成功検査を再利用した。新643の128Tick全State／event、772確認、旧641／642各175、既存CCD128suffix原本一致を確認。集中4worker共有ECS割当5.432→4.042MB/Tick、中央値14.096→11.977ms、最大17.376ms。通常Scene最大24.228msで安定64Hzは未達。描画の別branchへ切り替えず、物理専用checkoutを再利用する。
 
 Unityのプロフェッショナル

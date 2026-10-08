@@ -13,6 +13,8 @@ public sealed partial class EcsWorld
         _schemas = accepted._schemas; _systems = accepted._systems; _schemaMap = accepted._schemaMap;
         _registryBytes = accepted._registryBytes; _fingerprint = accepted._fingerprint;
         _state = accepted._state.Copy();
+        if (ReferenceEquals(accepted._snapshotStorage, accepted._state))
+        { _snapshotStorage = _state; _acceptedSnapshot = accepted._acceptedSnapshot; }
     }
 
     /// <summary>Independent accepted state, without serializing and decoding its private registry.</summary>
@@ -29,17 +31,21 @@ public sealed partial class EcsWorld
         try
         {
             var owned = updates.Take(MaximumEntities * MaximumSchemas + 1).ToArray();
-            if (owned.Length > MaximumEntities * MaximumSchemas) throw new EcsException("ECS_UPDATE_COUNT");
-            var identities = new HashSet<(EcsEntityHandle, ComponentId)>();
-            foreach (var update in owned)
-            {
-                ArgumentNullException.ThrowIfNull(update.Component);
-                if (!identities.Add((update.Handle, update.Component.ComponentId))) throw new EcsException("ECS_UPDATE_DUPLICATE");
-            }
+            ValidateUpdates(owned);
             var candidate = _state.Copy();
             foreach (var update in owned) Change(candidate, update.Handle, update.Component, EcsCommandKind.Set);
             Publish(candidate);
         }
         finally { _executing = false; }
+    }
+    private static void ValidateUpdates(EcsComponentUpdate[] updates)
+    {
+        if (updates.Length > MaximumEntities * MaximumSchemas) throw new EcsException("ECS_UPDATE_COUNT");
+        var identities = new HashSet<(EcsEntityHandle, ComponentId)>();
+        foreach (var update in updates)
+        {
+            ArgumentNullException.ThrowIfNull(update.Component);
+            if (!identities.Add((update.Handle, update.Component.ComponentId))) throw new EcsException("ECS_UPDATE_DUPLICATE");
+        }
     }
 }

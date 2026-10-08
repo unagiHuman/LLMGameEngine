@@ -121,11 +121,14 @@ public sealed partial class RagdollEcsSession
         Outside(); _busy = true;
         try
         {
-            var bridge = _bridge.Fork(); var world = _world.Fork();
+            var bridge = _bridge.Fork();
             var dynamics = bridge.StepSharedOwnedCandidate(scheduler, wrenches, impulses);
-            var prepared = Mirror(bridge, world);
-            var ecs = scheduler is null ? world.Step(systems) : world.StepJobs(scheduler, systems);
-            ValidatePair(bridge, world, prepared); var snapshot = Encode(bridge, world);
+            var prepared = PreparePoses(bridge);
+            var candidate = _world.ForkStepWithAcceptedUpdates(MirrorUpdates(prepared, _world), systems, scheduler);
+            var world = candidate.World; var ecs = candidate.Step;
+            // The result has not escaped to callers. Reuse its complete current
+            // entity snapshot only for this immediate private pair validation.
+            ValidatePair(bridge, world, prepared, ecs.Entities); var snapshot = Encode(bridge, world);
             var result = new RagdollEcsStepResult(dynamics, ecs); _bridge = bridge; _world = world; _snapshot = snapshot; return result;
         }
         finally { _busy = false; }
@@ -152,6 +155,11 @@ public sealed partial class RagdollEcsSession
     private PairPoses Mirror(RagdollPoseBridge bridge, EcsWorld world)
     {
         var prepared = PreparePoses(bridge);
+        world.SetComponents(MirrorUpdates(prepared, world));
+        return prepared;
+    }
+    private EcsComponentUpdate[] MirrorUpdates(PairPoses prepared, EcsWorld world)
+    {
         var updates = new List<EcsComponentUpdate>(_roots.Length);
         for (int i = 0; i < _roots.Length; i++)
             if (prepared.Poses[i] is { } pose)
@@ -159,8 +167,7 @@ public sealed partial class RagdollEcsSession
                 if (!world.TryGetHandle(_roots[i].EntityId, out var handle)) throw new EcsException("ECS_ENTITY_UNKNOWN");
                 updates.Add(new(handle, pose));
             }
-        world.SetComponents(updates);
-        return prepared;
+        return updates.ToArray();
     }
     private static string Name(uint collider) => "ragdoll-shared/" + collider.ToString(CultureInfo.InvariantCulture);
     private static void Protect(ComponentId component)
@@ -181,7 +188,7 @@ public sealed partial class RagdollEcsSession
             || roots.Select(r => r.EntityId).Distinct().Count() != roots.Length || !roots.Select(r => r.ColliderId).Order().SequenceEqual(ids)
             || !roots.Select(r => r.EntityId).SequenceEqual(roots.Select(r => r.EntityId).Order())) throw new EcsException("RAGDOLL_ECS_ROOTS");
     }
-    private void ValidatePair(RagdollPoseBridge bridge, EcsWorld world, PairPoses? supplied = null)
+    private void ValidatePair(RagdollPoseBridge bridge, EcsWorld world, PairPoses? supplied = null,EcsEntityState[]? suppliedEntities = null)
     {
         if (!bridge.SharedWorldEnabled) throw new EcsException("RAGDOLL_ECS_SHARED_REQUIRED");
         if (world.Tick != bridge.Tick) throw new EcsException("RAGDOLL_ECS_TICK");
@@ -204,7 +211,7 @@ public sealed partial class RagdollEcsSession
         if (definitions is null) ValidateRoots(_roots, physics);
         definitions ??= PrepareDefinitions(bridge);
         var prepared = supplied is not null && supplied.Matches(physics) ? supplied : PreparePoses(bridge);
-        var entities = world.Entities.ToDictionary(e => e.Id);
+        var entities = (suppliedEntities ?? world.Entities).ToDictionary(e => e.Id);
         if (entities.Count != _roots.Length) throw new EcsException("RAGDOLL_ECS_TOPOLOGY");
         for (int i = 0; i < _roots.Length; i++)
         {
@@ -253,7 +260,7 @@ public sealed partial class RagdollEcsSession
     public byte[] Save() { Outside(); return (byte[])_snapshot.Clone(); }
     private byte[] Encode(RagdollPoseBridge bridge, EcsWorld world)
     {
-        byte[] ragdoll = bridge.Save(), ecs = world.Save();
+        byte[] ragdoll = bridge.Save(); var ecs = world.SaveAcceptedForOwner();
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         writer.Write("RAGECS01"u8); writer.Write(1u); writer.Write(Fingerprint); writer.Write(_roots.Length); writer.Write(ragdoll.Length); writer.Write(ecs.Length);
         foreach (var root in _roots) { writer.Write(Encoding.ASCII.GetBytes(root.EntityId.ToString())); writer.Write(root.ColliderId); }

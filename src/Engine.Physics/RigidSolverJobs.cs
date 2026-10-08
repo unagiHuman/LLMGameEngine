@@ -64,11 +64,14 @@ public sealed partial class RigidDynamicsWorld
     // Memo eligibility deliberately depends on the whole world's joints, not the local row set.
     private void SolveOrdinaryVelocityPhase(ContactBody[] candidate, JointState[] states,
         RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent,
-        int[] jointOrder, bool shapeMode, int[]? contactOrder = null, VelocityPhaseWorkspace? workspace = null)
+        int[] jointOrder, bool shapeMode, int[]? contactOrder = null, VelocityPhaseWorkspace? workspace = null,
+        IslandBodyLayout? layout = null)
     {
-        bool prepareJoints = shapeMode && jointOrder.Length != 0 && !RigidSolverPreparationPolicy.Legacy
+        bool prepareBodyMath = shapeMode && (contacts.Length != 0 || jointOrder.Length != 0) && !RigidSolverPreparationPolicy.Legacy
             && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy && !_jointTypesProfileEnabled
             && _continuousBodies.Length == 0 && !CcdPositionGuardActive;
+        using var bodyMath = RigidBodyMathPreparation.Begin(candidate, prepareBodyMath);
+        bool prepareJoints = prepareBodyMath && jointOrder.Length != 0;
         workspace ??= new();
         var jointPreparations = workspace.Begin(contacts.Length, jointOrder.Length, prepareJoints);
         var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
@@ -81,7 +84,7 @@ public sealed partial class RigidDynamicsWorld
             for (int row = 0; row < (contactOrder?.Length ?? contacts.Length); row++)
             {
                 int i = contactOrder is null ? row : contactOrder[row];
-                var c = contacts[i]; var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
+                var c = contacts[i]; var a = Read(candidate, c.BodyA, layout); var b = Read(candidate, c.BodyB, layout);
                 var velocityError = Fix64.FromRaw(target[i]) - RigidContactSolver.NormalVelocity(a, b, c);
                 if (normalMetrics[i].Raw == 0) normalMetrics[i] = RigidContactSolver.EffectiveMass(a, b, c);
                 var change = velocityError / normalMetrics[i];
@@ -89,19 +92,20 @@ public sealed partial class RigidDynamicsWorld
                 if (next > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
                 var impulse = c.Normal * Fix64.FromRaw(next - normal[i]); normal[i] = next;
                 a = RigidContactSolver.Apply(a, -impulse, c.Point, shapeMode); b = RigidContactSolver.Apply(b, impulse, c.Point, shapeMode);
-                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]); Store(candidate, a); Store(candidate, b);
+                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]); Store(candidate, a, layout); Store(candidate, b, layout);
             }
             for (int jointRow = 0; jointRow < jointOrder.Length; jointRow++)
             {
                 int j = jointOrder[jointRow];
-                var d = _joints[j]; var a = Read(candidate, d.BodyA); var b = Read(candidate, d.BodyB);
+                int stateIndex = layout is null ? j : jointRow;
+                var d = _joints[j]; var a = Read(candidate, d.BodyA, layout); var b = Read(candidate, d.BodyB, layout);
                 if (shapeMode)
                 {
-                    if (jointPreparations is null) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[j], HRaw);
-                    else RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[j], HRaw, ref jointPreparations[jointRow]);
+                    if (jointPreparations is null) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[stateIndex], HRaw);
+                    else RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[stateIndex], HRaw, ref jointPreparations[jointRow]);
                 }
-                else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[j], HRaw);
-                Store(candidate, a); Store(candidate, b);
+                else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[stateIndex], HRaw);
+                Store(candidate, a, layout); Store(candidate, b, layout);
             }
             unchangedIteration = iterationMemo?.Unchanged(candidate, normal, tangent) == true;
         }
@@ -125,21 +129,24 @@ public sealed partial class RigidDynamicsWorld
             var island = islands[i];
             var localContacts = island.ContactIndices.Select(index => contacts[index]).ToArray();
             var localTarget = island.ContactIndices.Select(index => target[index]).ToArray();
-            var output = new VelocityIslandOutput((ContactBody[])candidate.Clone(), (JointState[])states.Clone(),
+            var layout = CreateIslandBodyLayout(candidate, island, contacts);
+            var localStates = island.JointIndices.Select(index => states[index]).ToArray();
+            var output = new VelocityIslandOutput(layout.Bodies, localStates,
                 island.ContactIndices.Select(index => normal[index]).ToArray(),
-                island.ContactIndices.Select(index => tangent[index]).ToArray());
+                island.ContactIndices.Select(index => tangent[index]).ToArray(), layout);
             outputs[i] = output;
             var workspace = workspaces?.Island(i);
             graph.Add(() => SolveOrdinaryVelocityPhase(output.Bodies, output.States, localContacts, localTarget,
-                output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace));
+                output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace, layout: layout));
         }
         CompleteSolverGraph(scheduler, graph);
         // Stable minimum body ID order, merging only each island's dynamic authority and rows.
         for (int i = 0; i < islands.Length; i++)
         {
             var island = islands[i]; var output = outputs[i];
-            foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[bodyIndex];
-            foreach (int jointIndex in island.JointIndices) states[jointIndex] = output.States[jointIndex];
+            foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[output.Layout.LocalIndex(bodyIndex)];
+            for (int localIndex = 0; localIndex < island.JointIndices.Length; localIndex++)
+                states[island.JointIndices[localIndex]] = output.States[localIndex];
             for (int localIndex = 0; localIndex < island.ContactIndices.Length; localIndex++)
             {
                 int contactIndex = island.ContactIndices[localIndex];
@@ -182,45 +189,88 @@ public sealed partial class RigidDynamicsWorld
             return false;
         }
         var before = shapes && witnessMemo is not null ? (ContactBody[])candidate.Clone() : null;
-        var graph = new JobGraph(); var outputs = new ContactBody[islands.Length][];
+        var graph = new JobGraph(); var outputs = new IslandBodyLayout[islands.Length];
         for (int i = 0; i < islands.Length; i++)
         {
-            var island = islands[i]; var output = (ContactBody[])candidate.Clone(); outputs[i] = output;
+            var island = islands[i]; var layout = CreateIslandBodyLayout(candidate, island, contacts); outputs[i] = layout;
             var rows = island.ContactIndices.Select(index => contacts[index]).ToArray();
             graph.Add(() =>
             {
-                if (shapes) PositionSolveShapesIteration(output, suppliedContacts: rows);
-                else PositionSolvePrimitiveContacts(output, rows);
+                if (shapes) PositionSolveShapesIteration(layout.Bodies, suppliedContacts: rows, layout: layout);
+                else PositionSolvePrimitiveContacts(layout.Bodies, rows, layout);
             });
         }
         CompleteSolverGraph(scheduler, graph);
         for (int i = 0; i < islands.Length; i++)
-            foreach (int bodyIndex in islands[i].BodyIndices) candidate[bodyIndex] = outputs[i][bodyIndex];
+            foreach (int bodyIndex in islands[i].BodyIndices) candidate[bodyIndex] = outputs[i].Bodies[outputs[i].LocalIndex(bodyIndex)];
         if (before is not null) witnessMemo!.RememberIteration(before, candidate);
         statistics.PositionIslandJobs += islands.Length;
         return true;
     }
 
-    private void PositionSolvePrimitiveContacts(ContactBody[] candidate, RigidContact[] contacts)
+    private void PositionSolvePrimitiveContacts(ContactBody[] candidate, RigidContact[] contacts, IslandBodyLayout? layout = null)
     {
         foreach (var pair in contacts.GroupBy(c => (c.BodyA, c.BodyB)))
         {
             var c = pair.OrderByDescending(x => x.PenetrationRaw).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).First();
             if (c.PenetrationRaw > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
             if (c.PenetrationRaw <= RigidContactWorld.SlopRaw) continue;
-            var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
+            var a = Read(candidate, c.BodyA, layout); var b = Read(candidate, c.BodyB, layout);
             var prior = ManifoldCcdActive ? new[] { a, b } : null;
             var ia = RigidContactSolver.InverseMass(a); var ib = RigidContactSolver.InverseMass(b); var sum = ia + ib;
             var correction = Fix64.FromRaw(Math.Min(S / 4, (Fix64.FromRaw(c.PenetrationRaw - RigidContactWorld.SlopRaw) * Fix64.FromRaw(3 * S / 4)).Raw));
             if (!a.IsStatic) a = a with { State = a.State with { Position = a.State.Position - c.Normal * (correction * ia / sum) } };
             if (!b.IsStatic) b = b with { State = b.State with { Position = b.State.Position + c.Normal * (correction * ib / sum) } };
             if (prior is not null) GuardCcdPosition(prior, [a, b]);
-            Store(candidate, a); Store(candidate, b);
+            Store(candidate, a, layout); Store(candidate, b, layout);
         }
     }
 
-    private sealed record VelocityIslandOutput(ContactBody[] Bodies, JointState[] States, long[] Normal, PhysicsVector3[] Tangent);
+    private sealed record VelocityIslandOutput(ContactBody[] Bodies, JointState[] States, long[] Normal, PhysicsVector3[] Tangent, IslandBodyLayout Layout);
     private sealed record SolverIsland(int[] BodyIndices, int[] ContactIndices, int[] JointIndices);
+
+    // Explicit private indexing accompanies every compact candidate, including
+    // its originals copy. No World field changes meaning while jobs are active.
+    private sealed class IslandBodyLayout(ContactBody[] bodies, int[] worldToLocal)
+    {
+        internal ContactBody[] Bodies { get; } = bodies;
+        internal int LocalIndex(int worldIndex)
+        {
+            if ((uint)worldIndex >= (uint)worldToLocal.Length || worldToLocal[worldIndex] < 0)
+                throw new RigidBodyException("DYNAMICS_ISLAND_CLOSURE");
+            return worldToLocal[worldIndex];
+        }
+    }
+
+    private IslandBodyLayout CreateIslandBodyLayout(ContactBody[] candidate, SolverIsland island, RigidContact[] contacts)
+    {
+        var worldToLocal = new int[candidate.Length];
+        Array.Fill(worldToLocal, -1);
+        foreach (int worldIndex in island.BodyIndices) worldToLocal[worldIndex] = 0;
+        void Include(uint id)
+        {
+            // Plane and Mesh proxies retain their original synthesis in Read.
+            // Every rigid endpoint, including a shared Static, is copied here.
+            if (_indices.TryGetValue(id, out int worldIndex)) worldToLocal[worldIndex] = 0;
+        }
+        foreach (int contactIndex in island.ContactIndices)
+        { var contact = contacts[contactIndex]; Include(contact.BodyA); Include(contact.BodyB); }
+        foreach (int jointIndex in island.JointIndices)
+        { var joint = _joints[jointIndex]; Include(joint.BodyA); Include(joint.BodyB); }
+        int count = 0;
+        foreach (int localIndex in worldToLocal) if (localIndex >= 0) count++;
+        var bodies = new ContactBody[count];
+        // The coordinator candidate has the accepted canonical Body ID order
+        // indexed by _indices. Retaining that order needs no sorting scratch.
+        int next = 0;
+        for (int worldIndex = 0; worldIndex < candidate.Length; worldIndex++)
+        {
+            if (worldToLocal[worldIndex] < 0) continue;
+            worldToLocal[worldIndex] = next;
+            bodies[next++] = candidate[worldIndex];
+        }
+        return new(bodies, worldToLocal);
+    }
 
     private SolverIsland[] SolverIslands(ContactBody[] bodies, RigidContact[] contacts, int[] jointOrder, out bool unowned)
     {

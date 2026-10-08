@@ -20,15 +20,21 @@ public static class RigidContactSolver
 {
     public const string ContractId = "physics-contact-normal-angular-sub4-iter8-pos16-v0";
     private const long S = Fix64.Scale;
-    public static PhysicsVector3 AngularVelocity(ContactBody body) => body.IsKinematic && body.KinematicAngularVelocity != default
-        ? body.KinematicAngularVelocity : body.IsKinematic && body.KinematicYawRateRaw != 0
-        ? new(0, body.KinematicYawRateRaw, 0) : body.IsStatic ? default : body.Geometry is null
-        ? FreeRigidBodyWorld.AngularVelocity(body.State) : WorldInverseInertia(body, body.State.AngularMomentum);
+    public static PhysicsVector3 AngularVelocity(ContactBody body)
+    {
+        if (body.IsKinematic && body.KinematicAngularVelocity != default) return body.KinematicAngularVelocity;
+        if (body.IsKinematic && body.KinematicYawRateRaw != 0) return new(0, body.KinematicYawRateRaw, 0);
+        if (body.IsStatic) return default;
+        if (body.Geometry is null) return FreeRigidBodyWorld.AngularVelocity(body.State);
+        if (RigidBodyMathPreparation.Current is { } preparation && preparation.TryAngularVelocity(body, out var prepared)) return prepared;
+        return WorldInverseInertia(body, body.State.AngularMomentum);
+    }
     public static PhysicsVector3 WorldInverseInertia(ContactBody body, PhysicsVector3 vector)
     {
         if (body.IsStatic) return default;
         if (body.Geometry is not null)
         {
+            if (RigidBodyMathPreparation.Current is { } preparation && preparation.TryWorldInverseInertia(body, vector, out var prepared)) return prepared;
             var rotation = body.Geometry.MatrixForOrientation(body.State.Orientation);
             return rotation.Transform(RigidShapeMassProperties.BodyInverseInertia(body).Transform(rotation.Transpose().Transform(vector)));
         }

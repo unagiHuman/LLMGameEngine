@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[ECS候補・保存と数値演算・Island準備の費用削減](physics-ecs-and-island-cost-progress.md)|私有ECS候補の一回copy・成功byte再利用、exact Body math、Jobのcompact Body／Joint。元軌道と失敗保持、一般ECS358／Jobs199／物理Jobs642。共有ECS4worker割当4.042→3.171MB/Tick、独立64Boxのコピー削減13.575→8.197ms。混在短窓の時間悪化も記録、安定64Hzは未達|
 |[Tickの一時割当・コピー・拘束準備の削減](physics-tick-memory-progress.md)|既存641／642／643の軌道・保存を維持してStep私有scratch、固定行列消去、Session内部コピー・成功検査を再利用。集中4worker共有ECS割当5.432→4.042MB/Tick、中央値14.096→11.977ms、最大17.376ms。128Tick全hash／公開コピー／失敗保持を確認、安定64Hzは未達|
 |[Tree Jointと接触の位置連成](physics-coupled-position-progress.md)|明示Coupled／PHYJP643、tree Joint64rowと接触64件のglobal batch、同残差上限・全反復復元PGS。CoreCLR CPUを確認し、同Product通常Scene4worker最大37.24→25.15ms・予算超23→4／96Tick、反復1886→536。旧128Tick／新643 exact最適化の全hash一致、安定64Hz・新mode可視は未達／未確認。[公開契約](../spec/physics-coupled-position-v3.md)|
 |[整数kernel・接触割当の削減](physics-ragdoll-small-kernels-progress.md)|既存軌道／残差のまま小さい除算・sqrt、少数接触とphase行列receiptを改善。集中短窓ECS中央値28.84→25.94／28.19→25.20ms、割当約18%減。元128Tick保存／event一致、通常最大逐次36.06／4worker35.18msで64Hz未達|

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
+using Engine.Core.Jobs;
 using Engine.Contracts;
 using Engine.Physics;
 using Engine.Physics.Session;
@@ -44,7 +45,7 @@ internal static partial class Program
 
     private static void EcsSuite(string output)
     {
-        EcsStructureChecks(); EcsSystemChecks(); EcsSnapshotChecks(); EcsPhysicsChecks(); EcsResumeChecks(output);
+        EcsStructureChecks(); EcsSystemChecks(); EcsSnapshotChecks(); EcsAcceptedSnapshotChecks(); EcsLateFailureRetryChecks(); EcsPhysicsChecks(); EcsResumeChecks(output);
     }
     private static void EcsStructureChecks()
     {
@@ -130,6 +131,69 @@ internal static partial class Program
         var different = new EcsWorld([new(EcsScoreId, "score", 2, [new(EcsScoreField, "value", EcsValueKind.Int64, EcsValue.FromInt64(0))]), EcsLabelSchema, EcsReferenceSchema], seed: 19);
         EcsHold("ecs-restore-schema-change", world.Save, () => world.Restore(different.Save()), "ECS_RESTORE_SCHEMA");
         Payload.Add("ecs-snapshot\t" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + "\t" + Convert.ToBase64String(bytes));
+    }
+    private static void EcsAcceptedSnapshotChecks()
+    {
+        var actor = EcsEntity(60); var removed = EcsEntity(61); var replacement = EcsEntity(62);
+        var world = new EcsWorld(EcsSchemas(), seed: 67);
+        var handle = world.Create(new(actor, "snapshot-owner", [EcsScore(7), EcsLabel("source")]));
+        var released = world.Create(new(removed, "released")); world.Destroy(released);
+        world.QueueSet(handle, EcsScore(18)); world.NextRandomUInt32();
+        byte[] accepted = world.Save(); var fork = world.Fork(); var reference = EcsWorld.Load(accepted);
+        byte[] exposed = world.Save(); exposed[0] ^= 1;
+        Check("ecs-accepted-snapshot-caller-bytes-and-fork-owned", accepted.AsSpan().SequenceEqual(world.Save())
+            && accepted.AsSpan().SequenceEqual(fork.Save()));
+
+        world.Set(handle, EcsScore(5)); var changed = EcsWorld.Load(world.Save());
+        Check("ecs-accepted-save-reflects-set-with-pending-rng-and-allocator", changed.GetComponent(actor, EcsScoreId).Get(EcsScoreField).Raw == 5
+            && changed.PendingCount == 1 && changed.RngCursor == 1 && changed.Tick == 0);
+        byte[] owner = world.Save(); fork.ClearPending(); fork.NextRandomUInt32();
+        fork.SetComponents([new(handle, EcsScore(21)), new(handle, EcsLabel("forked"))]);
+        var forkState = EcsWorld.Load(fork.Save());
+        Check("ecs-accepted-fork-save-reflects-batch-clear-and-rng", forkState.GetComponent(actor, EcsScoreId).Get(EcsScoreField).Raw == 21
+            && forkState.GetComponent(actor, EcsLabelId).Get(EcsLabelField).Text == "forked" && forkState.PendingCount == 0 && forkState.RngCursor == 2);
+        fork.Remove(handle, EcsLabelId);
+        Check("ecs-accepted-save-reflects-remove", !EcsWorld.Load(fork.Save()).HasComponent(actor, EcsLabelId));
+        fork.Add(handle, EcsLabel("returned"));
+        Check("ecs-accepted-save-reflects-add", EcsWorld.Load(fork.Save()).GetComponent(actor, EcsLabelId).Get(EcsLabelField).Text == "returned");
+        Check("ecs-accepted-fork-edits-retain-other-complete-owner", owner.AsSpan().SequenceEqual(world.Save()));
+
+        byte[] restore = (byte[])accepted.Clone(); world.Restore(restore); restore[0] ^= 1;
+        Check("ecs-accepted-restore-replaces-state-with-owned-bytes", accepted.AsSpan().SequenceEqual(world.Save()));
+        world.Step(); reference.Step(); var stepped = EcsWorld.Load(world.Save());
+        Check("ecs-accepted-save-reflects-step-and-fifo", stepped.Tick == 1 && stepped.PendingCount == 0
+            && stepped.GetComponent(actor, EcsScoreId).Get(EcsScoreField).Raw == 18 && stepped.RngCursor == 1
+            && reference.Save().AsSpan().SequenceEqual(world.Save()));
+        world.Destroy(handle); reference.Destroy(handle);
+        var created = world.Create(new(replacement, "replacement", [EcsScore(9)])); reference.Create(new(replacement, "replacement", [EcsScore(9)]));
+        Check("ecs-accepted-save-reflects-destroy-create-generation", created.Index == handle.Index && created.Generation == handle.Generation + 1
+            && EcsWorld.Load(world.Save()).Get(replacement).Handle == created && reference.Save().AsSpan().SequenceEqual(world.Save()));
+    }
+    private static void EcsLateFailureRetryChecks()
+    {
+        foreach (int workers in new[] { 0, 2 })
+        {
+            using var scheduler = workers == 0 ? null : new JobScheduler(workers);
+            var actor = EcsEntity(70); var released = EcsEntity(71); var pending = EcsEntity(72); var reused = EcsEntity(73);
+            var world = new EcsWorld([EcsScoreSchema], [new("rng-write", writes: [EcsScoreId], usesRandom: true)], seed: 71);
+            var actorHandle = world.Create(new(actor, "late-failure", [EcsScore(3)]));
+            var freeHandle = world.Create(new(released, "free-slot")); world.Destroy(freeHandle);
+            world.QueueCreate(new(pending, "pending-create", [EcsScore(10)])); world.QueueDestroy(actorHandle); world.QueueDestroy(actorHandle);
+            byte[] before = world.Save(); var reference = EcsWorld.Load(before);
+            EcsSystemInvocation[] Calls() => [new("rng-write", context => { context.Set(actor, EcsScore(4)); context.NextRandomUInt32(); })];
+            void Step(EcsWorld selected) { if (scheduler is null) selected.Step(Calls()); else selected.StepJobs(scheduler, Calls()); }
+            EcsHold($"ecs-workers-{workers}-late-allocator-rng-fifo-failure", world.Save, () => Step(world), "ECS_HANDLE_STALE");
+            world.ClearPending(); reference.ClearPending();
+            foreach (var selected in new[] { world, reference })
+            { selected.QueueCreate(new(pending, "pending-create", [EcsScore(10)])); selected.QueueDestroy(actorHandle); }
+            Step(world); reference.Step(Calls());
+            Check($"ecs-workers-{workers}-late-failure-retry-fresh-load-complete-save", reference.Save().AsSpan().SequenceEqual(world.Save())
+                && world.Tick == 1 && world.PendingCount == 0 && world.RngCursor == 1
+                && world.Get(pending).Handle == new EcsEntityHandle(freeHandle.Index, freeHandle.Generation + 1));
+            var created = world.Create(new(reused, "after-retry")); reference.Create(new(reused, "after-retry"));
+            Check($"ecs-workers-{workers}-failed-allocator-reuse-retained", created == new EcsEntityHandle(actorHandle.Index, actorHandle.Generation + 1)
+                && reference.Save().AsSpan().SequenceEqual(world.Save()));
+        }
     }
     private static void EcsPhysicsChecks()
     {

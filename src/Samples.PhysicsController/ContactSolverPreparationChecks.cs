@@ -6,7 +6,8 @@ using Engine.Physics;
 
 namespace Samples.PhysicsController;
 
-// Compile this same public-API-only fixture against the baseline and candidate DLLs.
+// The four World fixtures use only public APIs. Candidate-only math safety
+// checks also enter the private phase scope, without changing their input.
 internal static class ContactSolverPreparationChecks
 {
     private const long S = Fix64.Scale;
@@ -31,6 +32,7 @@ internal static class ContactSolverPreparationChecks
         foreach (string name in new[] { "rotating-sliding-box-plane", "capsule-plane",
             "mixed-mass-compound-static-box", "ball-hinge-plane-chain" })
             results.Add(EmitWorld(name, output));
+        var bodyMathSafety = ContactBodyMathPreparationChecks.Run();
 
         bool refusalPassed = false;
         string refusalCode = "", refusalBefore = "", refusalAfter = "";
@@ -54,6 +56,9 @@ internal static class ContactSolverPreparationChecks
             writer.WriteString("fixture", "contact-solver-preparation-public-v1");
             writer.WriteNumber("ticksPerCase", TickCount);
             writer.WriteString("eventEncoding", "little-endian full DynamicsStepResult: ordered contact events and fields, warm/CCD/discard counts, ordered trigger events; v1");
+            writer.WriteStartArray("bodyMathSafety");
+            foreach (var check in bodyMathSafety) writer.WriteStringValue(check);
+            writer.WriteEndArray();
             writer.WriteStartArray("cases");
             foreach (var result in results)
             {
@@ -80,7 +85,8 @@ internal static class ContactSolverPreparationChecks
             writer.WriteString("afterSha256", refusalAfter); writer.WriteEndObject(); writer.WriteEndObject();
         }
         if (!passed) throw new InvalidOperationException("contact-solver-preparation-failed; inspect report.json");
-        return results.Select(r => "contact-solver-preparation-" + r.Name).Append("contact-solver-preparation-input-refusal-keeps-all-bytes").ToArray();
+        return results.Select(r => "contact-solver-preparation-" + r.Name).Append("contact-solver-preparation-input-refusal-keeps-all-bytes")
+            .Concat(bodyMathSafety).ToArray();
     }
 
     private static CaseResult EmitWorld(string name, string output)

@@ -85,31 +85,32 @@ public sealed partial class EcsWorld
     public EcsStepResult Step(IEnumerable<EcsSystemInvocation>? invocations = null)
     {
         Outside(); _executing = true;
-        try
-        {
-            // Enumeration happens under the reentrancy guard, before the candidate runs.
-            var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
-            if (calls.Length != _systems.Length || calls.Any(c => c is null || c.Execute is null)
-                || calls.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != calls.Length) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
-            var byName = calls.ToDictionary(c => c.Name, StringComparer.Ordinal);
-            var candidate = _state.Copy();
-            if (candidate.Tick == long.MaxValue) throw new EcsException("ECS_TICK");
-            foreach (var system in _systems)
-            {
-                if (!byName.TryGetValue(system.Name, out var call)) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
-                var context = new EcsSystemContext(this, candidate, system);
-                try { call.Execute(context); } finally { context.Close(); }
-            }
-            // Copy the list so no structural callback or iterator can change the flush order.
-            foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
-            candidate.Pending.Clear(); candidate.Tick++;
-            ValidateStorage(candidate); _ = SaveStorage(candidate);
-            var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
-            _state = candidate; return result;
-        }
+        try { return StepGuarded(invocations, ownsCandidate: false); }
         finally { _executing = false; }
     }
-    private void Publish(Storage candidate) { ValidateStorage(candidate); _ = SaveStorage(candidate); _state = candidate; }
+    private EcsStepResult StepGuarded(IEnumerable<EcsSystemInvocation>? invocations, bool ownsCandidate)
+    {
+        // Enumeration happens under the reentrancy guard, before the candidate runs.
+        var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
+        if (calls.Length != _systems.Length || calls.Any(c => c is null || c.Execute is null)
+            || calls.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != calls.Length) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
+        var byName = calls.ToDictionary(c => c.Name, StringComparer.Ordinal);
+        var candidate = ownsCandidate ? _state : _state.Copy();
+        if (candidate.Tick == long.MaxValue) throw new EcsException("ECS_TICK");
+        foreach (var system in _systems)
+        {
+            if (!byName.TryGetValue(system.Name, out var call)) throw new EcsException("ECS_SYSTEM_INVOCATIONS");
+            var context = new EcsSystemContext(this, candidate, system);
+            try { call.Execute(context); } finally { context.Close(); }
+        }
+        // Copy the list so no structural callback or iterator can change the flush order.
+        foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
+        candidate.Pending.Clear(); candidate.Tick++;
+        ValidateStorage(candidate); var snapshot = SaveStorage(candidate);
+        var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
+        AcceptSnapshot(candidate, snapshot); return result;
+    }
+    private void Publish(Storage candidate) { ValidateStorage(candidate); var snapshot = SaveStorage(candidate); AcceptSnapshot(candidate, snapshot); }
     private void Outside() { if (_executing) throw new EcsException("ECS_REENTRANT_MUTATION"); }
     private EcsComponentSchema Schema(ComponentId id) => _schemaMap.TryGetValue(id, out var schema) ? schema : throw new EcsException("ECS_COMPONENT_UNKNOWN");
     private void ValidateComponent(EcsComponent component)

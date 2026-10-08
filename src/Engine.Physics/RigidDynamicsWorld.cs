@@ -91,9 +91,9 @@ public sealed partial class RigidDynamicsWorld
             foreach(var ids in BuildIslands(_bodies)) foreach(uint id in ids) _sleepStates[_indices[id]]=new(id,ids[0],0,false);
         }
     }
-    private ContactBody Read(ContactBody[] bodies, uint id)
+    private ContactBody Read(ContactBody[] bodies, uint id, IslandBodyLayout? layout = null)
     {
-        if (_indices.TryGetValue(id, out int i)) return bodies[i];
+        if (_indices.TryGetValue(id, out int i)) return bodies[layout is null ? i : layout.LocalIndex(i)];
         foreach (var mesh in _meshes) if (mesh.Id == id)
             return new(new(new(id, RigidShape.Sphere, S, new(S / 8, 0, 0)), mesh.Position, default, PhysicsQuaternion.Identity, default), true);
         bool found = false;
@@ -101,8 +101,8 @@ public sealed partial class RigidDynamicsWorld
         if (!found) throw new RigidBodyException("DYNAMICS_UNKNOWN_BODY");
         return new(new(new(id, RigidShape.Sphere, S, new(S / 8, 0, 0)), default, default, PhysicsQuaternion.Identity, default), true);
     }
-    private void Store(ContactBody[] bodies, ContactBody body)
-    { if (_indices.TryGetValue(body.State.Definition.Id, out int i)) bodies[i] = body; }
+    private void Store(ContactBody[] bodies, ContactBody body, IslandBodyLayout? layout = null)
+    { if (_indices.TryGetValue(body.State.Definition.Id, out int i)) bodies[layout is null ? i : layout.LocalIndex(i)] = body; }
     private int DynamicIndex(uint id)
     {
         if (!_indices.TryGetValue(id, out int i)) throw new RigidBodyException("DYNAMICS_UNKNOWN_BODY");
@@ -466,7 +466,7 @@ public sealed partial class RigidDynamicsWorld
             Store(candidate, a); Store(candidate, b);
         }
     }
-    private void PositionSolveShapesIteration(ContactBody[] candidate,RigidShapeJointProjection.Projection? projection=null,HashSet<uint>? island=null,ContactBody[]? projectedBodies=null,PositionWitnessMemo? witnessMemo=null,RigidContact[]? suppliedContacts=null,TickPositionWorkspace? workspace=null)
+    private void PositionSolveShapesIteration(ContactBody[] candidate,RigidShapeJointProjection.Projection? projection=null,HashSet<uint>? island=null,ContactBody[]? projectedBodies=null,PositionWitnessMemo? witnessMemo=null,RigidContact[]? suppliedContacts=null,TickPositionWorkspace? workspace=null,IslandBodyLayout? layout=null)
     {
         // Supports first, followed by body contacts in stable identity order.
         long geometryStarted = StartPositionTiming();
@@ -493,7 +493,7 @@ public sealed partial class RigidDynamicsWorld
             var depths = batch.Depths; var activations = batch.Activations;
             for (int i = 0; i < contacts.Length; i++)
             {
-                var contact = contacts[i]; var a = Read(candidate, contact.BodyA); var b = Read(candidate, contact.BodyB);
+                var contact = contacts[i]; var a = Read(candidate, contact.BodyA, layout); var b = Read(candidate, contact.BodyB, layout);
                 // All witnesses belong to this one unmodified post-Joint pose.
                 var pa = a.State.Position + PositionRotate(a, PositionLocal(a, contact.Point));
                 var pb = b.State.Position + PositionRotate(b, PositionLocal(b, contact.Point));
@@ -502,15 +502,15 @@ public sealed partial class RigidDynamicsWorld
                 activations[i] = MeshPositionActivation(contact);
             }
             projection.CorrectContactBatch(projectedBodies ?? candidate, contacts, pointsA, pointsB, depths, activations);
-            if (projectedBodies is not null) foreach (var body in projectedBodies) Store(candidate, body);
+            if (projectedBodies is not null) foreach (var body in projectedBodies) Store(candidate, body, layout);
             return;
         }
         var originals=workspace?.Originals(candidate) ?? (ContactBody[])candidate.Clone();
         foreach(var group in rows.GroupBy(c=>(c.BodyA,c.BodyB,c.ChildA,c.ChildB)))
         {
-            var contacts=group.ToArray();var first=contacts[0];var originalA=Read(originals,first.BodyA);var originalB=Read(originals,first.BodyB);
+            var contacts=group.ToArray();var first=contacts[0];var originalA=Read(originals,first.BodyA,layout);var originalB=Read(originals,first.BodyB,layout);
             if(island is not null&&(!originalA.IsStatic&&!island.Contains(first.BodyA)||!originalB.IsStatic&&!island.Contains(first.BodyB)))continue;
-            var a=Read(candidate,first.BodyA);var b=Read(candidate,first.BodyB);
+            var a=Read(candidate,first.BodyA,layout);var b=Read(candidate,first.BodyB,layout);
             (PhysicsVector3 A,PhysicsVector3 B,long Depth) Witness(RigidContact c,ContactBody ca,ContactBody cb)
             {
                 if(witnessMemo is not null && witnessMemo.TryRead(c,originalA,originalB,ca,cb,out var held))return held;
@@ -522,8 +522,8 @@ public sealed partial class RigidDynamicsWorld
             if(projection is not null)
             {
                 foreach(var c in contacts)
-                {var p=Witness(c,Read(candidate,c.BodyA),Read(candidate,c.BodyB));projection.CorrectContact(projectedBodies??candidate,c,p.A,p.B,p.Depth,MeshPositionActivation(c));
-                 if(projectedBodies is not null)foreach(var body in projectedBodies)Store(candidate,body);}
+                {var p=Witness(c,Read(candidate,c.BodyA,layout),Read(candidate,c.BodyB,layout));projection.CorrectContact(projectedBodies??candidate,c,p.A,p.B,p.Depth,MeshPositionActivation(c));
+                 if(projectedBodies is not null)foreach(var body in projectedBodies)Store(candidate,body,layout);}
                 continue;
             }
             if(contacts.Length==2)
@@ -535,7 +535,7 @@ public sealed partial class RigidDynamicsWorld
             }
             else foreach(var c in contacts)
             {var prior=CcdPositionGuardActive?new[]{a,b}:null;var p=Witness(c,a,b);RigidShapePositionSolver.Correct(ref a,ref b,p.A,p.B,c.Normal,p.Depth,MeshPositionActivation(c));if(prior is not null)GuardCcdPosition(prior,[a,b]);}
-            Store(candidate,a);Store(candidate,b);
+            Store(candidate,a,layout);Store(candidate,b,layout);
         }
         if(projection is null && island is null && projectedBodies is null)witnessMemo?.RememberIteration(originals,candidate);
         }

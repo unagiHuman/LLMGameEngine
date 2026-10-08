@@ -1,0 +1,47 @@
+{
+  "baseCommit": "70bd9d0",
+  "stage": "after math-stage before island compaction",
+  "scope": "Executed 64Box benchmark product; same baseline fixture; not full dependency freeze",
+  "files": [
+    {
+      "name": "Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "0d6136c0bebc8dd04073ce1a6caef70d75e85a082d8a0e4eed0f52818046d691"
+    },
+    {
+      "name": "Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "21394b45895d139b269136e7f46758788b0e14e2cee6bbe6a46865fcc0335b0e"
+    },
+    {
+      "name": "Engine.Physics.dll",
+      "bytes": 1009152,
+      "sha256": "6c7a2e095544cf76bf793527a945a671b77d41d7f2e5069b6b52fe356cefe9cd"
+    },
+    {
+      "name": "Engine.Physics.JobsProbe.deps.json",
+      "bytes": 2632,
+      "sha256": "3a0151266d3f3faab020ce2b64652bff1295aca502c2abe2477c2e7426d580d7"
+    },
+    {
+      "name": "Engine.Physics.JobsProbe.dll",
+      "bytes": 54784,
+      "sha256": "08ced9587ea3d5b61fc2b3e417a37c82a6d2920263a07cf091d111b115bc46c8"
+    },
+    {
+      "name": "Engine.Physics.JobsProbe.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "name": "Engine.Physics.Session.dll",
+      "bytes": 432128,
+      "sha256": "4025c14d7aae1a97f7afe5b16c4cbcaa6ae365ceea7503e34cbfb51ee01ba7ba"
+    },
+    {
+      "name": "Engine.Simulation.dll",
+      "bytes": 90624,
+      "sha256": "4e560072d4abd71a9fda2ec273f377a50684e4129265acf2a15b025fe71c27c2"
+    }
+  ]
+}

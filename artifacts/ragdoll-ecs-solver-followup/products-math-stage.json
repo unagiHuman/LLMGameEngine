@@ -1,0 +1,139 @@
+{
+  "baseCommit": "70bd9d0",
+  "stage": "math-stage",
+  "scope": "ECS stage plus exact ordinary velocity Body math; executed Sample copied managed products; not full dependency freeze",
+  "source": [
+    {
+      "path": "src/Engine.Physics/RigidBodyMathPreparation.cs",
+      "bytes": 4703,
+      "sha256": "9f08fd8f89ce20a1ac16bbd15d901fec11e47f60c9da66389052a0e82b382dd0"
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactSolver.cs",
+      "bytes": 8782,
+      "sha256": "22bbed0b320ae8e4e4a99cab57717c5b059d640a3d84f3d28cc7a4f5eda8223c"
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "bytes": 16270,
+      "sha256": "9e0db423f44632e1a8e29728f571616156d44de8b4d8e7f608a988357954396f"
+    },
+    {
+      "path": "src/Samples.PhysicsController/ContactBodyMathPreparationChecks.cs",
+      "bytes": 11629,
+      "sha256": "bb2596ff8c4e0d1d97ffc49fe3fad54f2f4ebfdcd25b33021f4192080283be07"
+    },
+    {
+      "path": "src/Samples.PhysicsController/ContactSolverPreparationChecks.cs",
+      "bytes": 12010,
+      "sha256": "4b5c27851c7318dc0eac084dab4a1054d6cbfa2c9430f922e5efd6ecac67de5e"
+    }
+  ],
+  "files": [
+    {
+      "name": "Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "0d6136c0bebc8dd04073ce1a6caef70d75e85a082d8a0e4eed0f52818046d691"
+    },
+    {
+      "name": "Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "21394b45895d139b269136e7f46758788b0e14e2cee6bbe6a46865fcc0335b0e"
+    },
+    {
+      "name": "Engine.Development.dll",
+      "bytes": 144896,
+      "sha256": "c9bfad355969bea60a861007d04edfbabf0d4ae2a7e49b49f8e35d1a98809864"
+    },
+    {
+      "name": "Engine.Physics.dll",
+      "bytes": 1009152,
+      "sha256": "6c7a2e095544cf76bf793527a945a671b77d41d7f2e5069b6b52fe356cefe9cd"
+    },
+    {
+      "name": "Engine.Physics.Session.dll",
+      "bytes": 432128,
+      "sha256": "4025c14d7aae1a97f7afe5b16c4cbcaa6ae365ceea7503e34cbfb51ee01ba7ba"
+    },
+    {
+      "name": "Engine.Reload.CoreClr.deps.json",
+      "bytes": 4828,
+      "sha256": "e146950c22b803f1e4a9c58887aabdb9fe96fbbf4f165e4e67ba800d81835d90"
+    },
+    {
+      "name": "Engine.Reload.CoreClr.dll",
+      "bytes": 244736,
+      "sha256": "16c7a60ca9c1cb5d9f88802167917e45629f15217fc07c0b13f5e07820746758"
+    },
+    {
+      "name": "Engine.Reload.CoreClr.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "name": "Engine.Reload.dll",
+      "bytes": 232448,
+      "sha256": "436e26642e184ce1f19abe398b971abe8aa28c338178bf7755f00cac37105099"
+    },
+    {
+      "name": "Engine.Rendering.dll",
+      "bytes": 1110528,
+      "sha256": "9d9653be0e9178da047914f207b9b119fbde45ae63a785253ced6a9085b1b9f0"
+    },
+    {
+      "name": "Engine.Rendering.Vulkan.dll",
+      "bytes": 1239040,
+      "sha256": "169ff93e26d6609a1ec284b94f74c94d4030735dea9fb9a23b0ab0e06d2c716e"
+    },
+    {
+      "name": "Engine.Simulation.dll",
+      "bytes": 90624,
+      "sha256": "4e560072d4abd71a9fda2ec273f377a50684e4129265acf2a15b025fe71c27c2"
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.CSharp.dll",
+      "bytes": 19191592,
+      "sha256": "12b0428203faae6555858d2ff856cef7450d2764cf00c57e7516587a04885870"
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.dll",
+      "bytes": 8292136,
+      "sha256": "03b3ab9d73d477d259fbc0ae167dd8caf4775c3c8688f1fdc5e0d3603255c3f4"
+    },
+    {
+      "name": "Microsoft.DotNet.PlatformAbstractions.dll",
+      "bytes": 23424,
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "name": "Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 85280,
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "name": "Samples.PhysicsController.deps.json",
+      "bytes": 10902,
+      "sha256": "cebf19e239fd2d1321b7680a0b1c2f0cdb3036276a040a5e6f8b5ebda2f50889"
+    },
+    {
+      "name": "Samples.PhysicsController.dll",
+      "bytes": 587264,
+      "sha256": "b11e27184018e849cb5bc3734b836cb0ac4361a5c693c521b982c70337e2b73b"
+    },
+    {
+      "name": "Samples.PhysicsController.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "name": "Silk.NET.Core.dll",
+      "bytes": 310032,
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "name": "Silk.NET.Vulkan.dll",
+      "bytes": 3251984,
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    }
+  ]
+}

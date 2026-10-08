@@ -7,7 +7,19 @@ namespace Engine.Simulation;
 public sealed partial class EcsWorld
 {
     private const int MaximumRegistryBytes = 1024 * 1024;
-    public byte[] Save() { Outside(); ValidateStorage(_state); return SaveStorage(_state); }
+    // Only this exact accepted Storage owns the receipt. Canonical bytes stay private;
+    // all public saves remain independent caller-owned arrays.
+    private Storage? _snapshotStorage;
+    private byte[]? _acceptedSnapshot;
+    public byte[] Save() { Outside(); return (byte[])AcceptedSnapshot().Clone(); }
+    private byte[] AcceptedSnapshot()
+    {
+        if (ReferenceEquals(_snapshotStorage, _state) && _acceptedSnapshot is { } accepted) return accepted;
+        ValidateStorage(_state); var snapshot = SaveStorage(_state);
+        AcceptSnapshot(_state, snapshot); return snapshot;
+    }
+    private void AcceptSnapshot(Storage storage, byte[] snapshot)
+    { _state = storage; _snapshotStorage = storage; _acceptedSnapshot = snapshot; }
     private byte[] SaveStorage(Storage storage)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, EcsValidation.Utf8, true);
@@ -90,8 +102,9 @@ public sealed partial class EcsWorld
             world.ValidateCommandSyntax(command); storage.Pending.Add(command);
         }
         if (reader.Remaining != 0) throw new EcsException("ECS_SNAPSHOT_TRAILING");
-        world.ValidateStorage(storage); world._state = storage;
-        if (!world.Save().AsSpan().SequenceEqual(bytes)) throw new EcsException("ECS_SNAPSHOT_CANONICAL");
+        world.ValidateStorage(storage); var canonical = world.SaveStorage(storage);
+        if (!canonical.AsSpan().SequenceEqual(bytes)) throw new EcsException("ECS_SNAPSHOT_CANONICAL");
+        world.AcceptSnapshot(storage, canonical);
         return world;
     }
     public void Restore(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); Restore(bytes.AsSpan()); }
@@ -99,7 +112,7 @@ public sealed partial class EcsWorld
     {
         Outside(); var candidate = Load(bytes);
         if (!_registryBytes.AsSpan().SequenceEqual(candidate._registryBytes) || _state.Seed != candidate._state.Seed) throw new EcsException("ECS_RESTORE_SCHEMA");
-        _state = candidate._state;
+        AcceptSnapshot(candidate._state, candidate._acceptedSnapshot!);
     }
     private static byte[] SerializeRegistry(EcsComponentSchema[] schemas, EcsSystemDefinition[] systems)
     {
