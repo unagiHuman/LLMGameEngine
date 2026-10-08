@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程7.3の独立SDK10・保存再利用・必要な起動確認・30秒2条件まで実行済み。[進捗](plans/physics-large-world-progress.md)／[制作契約](spec/physics-large-development-v1.md)。保存cache35、SDK生成source18・入口12、Sample／SDKの保存recipe・seed継承／手動8Step完全一致とModule2／2 unloadを確認。通常JIT・自然GCのGame Step p95は静止・接触なし1,000で7.073ms、4,000全Sleepで5.552ms。1,000は最大37.690ms／予算超16、同期生成受付＋完了132.810msは100ms未達、split4Tickも各26～37ms。host／描画と稼働4,000・密集64Hzは未認証。私有cache2,267file・258.41MB削除。限定試用入口の接続と計画全体の性能受入を区別し、次は一般生成journal、全体copy／割当・active中心処理の残務から進める。以下は各工程時点の履歴。
+
 2026-10-09の数千Body計画は工程7.2の差分表示・可視Lab／Consoleまで確認済み。[進捗](plans/physics-large-world-progress.md)／[制作契約](spec/physics-large-development-v1.md)。exact参照tokenでFork／Load／欠落をBootstrapへ、完全寿命Deltaと選択／Sleep表示をstaged Commitへ接続。93focused／11hash、4,001instance1frame、Lab14frame、Console23操作と実Method／失敗・成功Build、保留再開を確認。6GPU owner582／582・live0、Module4／4 unload。私有cache1,898file・260.71MB削除。次は7.3 SDK10・短い試遊。長期Play／64Hz、host完全保存・全体copy／一般Controller／CCDは残る。以下は各工程時点の履歴。
 
 2026-10-09の数千Body計画は工程7.1bの独立Large Game／一般ECSまでCPU確認済み。[進捗](plans/physics-large-world-progress.md)／[公開契約](spec/physics-large-game-v1.md)。同期batch・明示256/Tick split・完全寿命入力／削除・単調clock・current-only12MiB保存と正確な保存長を接続。93focused／55hash／6拒否、通常Sleep64・bounded history・1,000/4,000再開一致。4,000 Execute単発28.025ms／完全Save18.371msで64Hzは未達。私有cache794file・107.77MB削除。次は7.2の可視Lab／Console、7.3のSDK／短い試遊。一般Controller／CCD・全体copy／host保存は残る。以下は工程時点の履歴。

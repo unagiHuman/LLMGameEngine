@@ -17,7 +17,7 @@ internal sealed record LaunchReceipt(int SchemaVersion, string Status, int? Proc
 [JsonSerializable(typeof(LaunchReceipt))]
 internal partial class ProjectJson : JsonSerializerContext;
 
-internal static class ProjectCli
+internal static partial class ProjectCli
 {
     private const string DescriptorName = "engine-project.json";
     internal static int Run(string[] args)
@@ -27,8 +27,9 @@ internal static class ProjectCli
         {
             if (args.Length == 0 || args.Length == 1 && args[0] == "--help" || args.Length == 2 && args[1] == "--help")
                 return Reply(new("engine.project.help", true, "supported", Help: [
-                    "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment|PhysicsControllerDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
+                    "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment|PhysicsControllerDevelopment|PhysicsLargeMutableDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
                     "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv1>] [--gpu-game-view] [--console] [--save <complete-save>] [--controller-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (SDK9/production)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28)]",
+                    "SDK10 project open options: [--game-profile large1000|large4000 (default large1000; omission inherits save)] [--large-recipe Burst|NaturalSleep] [--large-initial-count N (fresh scenes only)] [--workers 1..32 (default4)] [--log-level play|test|detailed (defaulttest)]. Old SDK7 remains independent.",
                     "project impact --root <directory> --index <index-directory> --id <symbol-id> [--pageSize <1..128>] [--cursor <cursor>]"
                 ]));
             args=args.SelectMany(a=>a is "--gpu-game-view" or "--console"?new[]{a,"true"}:new[]{a}).ToArray();
@@ -36,7 +37,7 @@ internal static class ProjectCli
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 1; i < args.Length; i += 2)
                 if (!options.TryAdd(args[i], args[i + 1])) return Usage(command, "Duplicate option: " + args[i]);
-            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--gpu-game-view", "--save","--console","--controller-profile","--stabilized","--scene-editing","--log-level","--history"];
+            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--gpu-game-view", "--save","--console","--controller-profile","--stabilized","--scene-editing","--log-level","--history","--game-profile","--large-recipe","--large-initial-count","--workers"];
             if (command is not ("create" or "open") || options.Keys.Except(allowed).Any() || !options.ContainsKey("--path") || command == "create" && !options.ContainsKey("--name"))
                 return Usage(command, "Unknown command or incorrect option set. See project --help.");
             if (options.Values.Any(string.IsNullOrWhiteSpace)) return Usage(command, "Option values must not be empty.");
@@ -58,7 +59,7 @@ internal static class ProjectCli
         string destination = Path.GetFullPath(options["--path"]);
         string name = options["--name"];
         string template=options.GetValueOrDefault("--template")??"GravityGate";
-        if(template is not("GravityGate" or "PhysicsWalk" or "PhysicsWalkDevelopment" or "PhysicsMutableDevelopment" or "PhysicsMutableControllerDevelopment" or "PhysicsControllerDevelopment"))throw new ArgumentException("Unsupported project template.");
+        if(template is not("GravityGate" or "PhysicsWalk" or "PhysicsWalkDevelopment" or "PhysicsMutableDevelopment" or "PhysicsMutableControllerDevelopment" or "PhysicsControllerDevelopment" or "PhysicsLargeMutableDevelopment"))throw new ArgumentException("Unsupported project template.");
         string device = name.Split('.')[0].ToUpperInvariant();
         if (device is "CON" or "PRN" or "AUX" or "NUL" || Enumerable.Range(1, 9).Any(n => device == "COM" + n || device == "LPT" + n))
             throw new ArgumentException("The project name is reserved by Windows.");
@@ -68,7 +69,7 @@ internal static class ProjectCli
         string stage = Path.Combine(parent, ".engine-create-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Engine.Gameplay.SdkGenerator.Program.Generate(Path.Combine(root, template=="PhysicsWalk"?"assets/templates/physics-walk":template=="PhysicsWalkDevelopment"?"assets/templates/physics-walk-development":template=="PhysicsMutableDevelopment"?"assets/templates/physics-mutable-development":template=="PhysicsMutableControllerDevelopment"?"assets/templates/physics-mutable-controller-development":template=="PhysicsControllerDevelopment"?"assets/templates/physics-controller-development":"assets/templates/gravity-gate-development"), root, name, stage);
+            Engine.Gameplay.SdkGenerator.Program.Generate(Path.Combine(root, template=="PhysicsLargeMutableDevelopment"?"assets/templates/physics-large-mutable-development":template=="PhysicsWalk"?"assets/templates/physics-walk":template=="PhysicsWalkDevelopment"?"assets/templates/physics-walk-development":template=="PhysicsMutableDevelopment"?"assets/templates/physics-mutable-development":template=="PhysicsMutableControllerDevelopment"?"assets/templates/physics-mutable-controller-development":template=="PhysicsControllerDevelopment"?"assets/templates/physics-controller-development":"assets/templates/gravity-gate-development"), root, name, stage);
             TemplateManifest sdk = ReadSdk(stage);
             var descriptor = new EngineProject(1, name, name + ".csproj", root, sdk.TemplateId, runtime);
             File.WriteAllText(Path.Combine(stage, DescriptorName), JsonSerializer.Serialize(descriptor, ProjectJson.Default.EngineProject) + "\n", DevelopmentUtf8);
@@ -113,6 +114,10 @@ internal static class ProjectCli
         bool mutableSample=selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsMutable/Samples.PhysicsMutable.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         bool productionSample=selectedProject?.Equals(Path.Combine(root,"src","Samples.PhysicsController","Samples.PhysicsController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         bool controllerSample=selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
+        if(sdk?.SchemaVersion==10||mutableSample&&options.GetValueOrDefault("--game-profile") is "large1000" or "large4000")
+            return OpenLargePhysicsDevelopment(options,descriptor,sdk,root,directory,selectedProject,runtime);
+        if(options.Keys.Intersect(new[]{"--game-profile","--large-recipe","--large-initial-count","--workers"}).Any())
+            throw new ArgumentException("Large Game options require SDK10 or an explicit large Sample game profile; old SDK7 is unchanged.");
         if(sdk?.SchemaVersion is 4 or 5 or 6 or 7 or 8 or 9||mutableSample||controllerSample||productionSample||options.ContainsKey("--console")&&selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj"),StringComparison.OrdinalIgnoreCase)==true)
             return OpenPhysicsDevelopment(options,descriptor,sdk,root,directory,selectedProject,runtime);
         if(options.ContainsKey("--console"))throw new ArgumentException("--console requires a physics development sample or SDK v4 through v9.");

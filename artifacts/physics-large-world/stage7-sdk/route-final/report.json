@@ -1,0 +1,89 @@
+{
+  "status": "passed",
+  "checks": 12,
+  "results": [
+    {
+      "check": "invalid---workers",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "invalid---large-recipe",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "invalid---large-initial-count",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "invalid---controller-profile",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "saved-startup-initial-count-rejected",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10 --large-initial-count applies only to fresh scenes"
+    },
+    {
+      "check": "strict-factory",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "actual-console-invalid-sdk10-before-owner",
+      "exitCode": 1,
+      "expectedDiagnostic": "Invalid SDK10 large Game factory contract"
+    },
+    {
+      "check": "strict-serializer",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "strict-saveMigration",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10"
+    },
+    {
+      "check": "sdk7-large-options-held",
+      "exitCode": 1,
+      "expectedDiagnostic": "Large"
+    },
+    {
+      "check": "sdk10-real-cli-launch-boundary",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10_LAUNCH_ARGS_CAPTURED"
+    },
+    {
+      "check": "sdk10-real-cli-saved-launch-boundary",
+      "exitCode": 1,
+      "expectedDiagnostic": "SDK10_LAUNCH_ARGS_CAPTURED"
+    }
+  ],
+  "launchArguments": {
+    "runtime": "CoreCLR",
+    "profile": "large4000",
+    "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\standalone\\LargeSdk\\LargeSdk.csproj",
+    "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\artifacts/physics-large-sdk/project-open-20261008-225014-997-0a539e11",
+    "save": null,
+    "initialCount": "1",
+    "recipe": "NaturalSleep",
+    "workers": "2",
+    "logLevel": "play"
+  },
+  "savedLaunchArguments": {
+    "runtime": "CoreCLR",
+    "profile": null,
+    "project": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\standalone\\LargeSdk\\LargeSdk.csproj",
+    "output": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-sdk\\.work\\current-source\\artifacts/physics-large-sdk/project-open-20261008-225018-242-da2efd7c",
+    "save": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-trial\\startup-sample-final\\startup.devhost",
+    "initialCount": null,
+    "recipe": null,
+    "workers": "2",
+    "logLevel": "play"
+  },
+  "scope": "Actual CLI SDK10 strict tuple/option, actual Console rejection before owner allocation and old SDK7 rejection guards. Positive resolution stops at a private deliberate-failure launch stub; not visible Console certification. Actual game-process startup is checked separately."
+}

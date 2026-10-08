@@ -1,0 +1,386 @@
+{
+  "status": "passed",
+  "checkpoint": "421df54",
+  "configuration": "Release",
+  "runtime": "CoreCLR",
+  "rid": "win-x64",
+  "sourceFileCount": 432,
+  "sourceSha256": "fd0a976c1a5803fd394206078c037a3df11ccf40baa7c8451b8896bacaf99c52",
+  "sourceProjects": [
+    {
+      "project": "Engine.Contracts",
+      "files": 12,
+      "bytes": null,
+      "sha256": "8e8933e552909231f4203d6887ba8cdada529aa4d843fc8c1320267134b99130"
+    },
+    {
+      "project": "Engine.Core",
+      "files": 11,
+      "bytes": null,
+      "sha256": "fce61e7f4e6093a5df90f677b22c43b720bc16f1a64db82a6d68c0d74e1cfdba"
+    },
+    {
+      "project": "Engine.Physics",
+      "files": 130,
+      "bytes": null,
+      "sha256": "c85169443122bdd73937c5cd29916e3981f632a9ea0c348152cc009fd9604861"
+    },
+    {
+      "project": "Engine.Simulation",
+      "files": 16,
+      "bytes": null,
+      "sha256": "bad398a766f4eccdfefd79d690fc05e706eb90ff6b76b0cd36c68959be65c96a"
+    },
+    {
+      "project": "Engine.Physics.Session",
+      "files": 50,
+      "bytes": null,
+      "sha256": "4b62a25910dc8915a2554ccdfab088edbfa160cc999c9a73e9adc6abd38b8a8e"
+    },
+    {
+      "project": "Engine.Development",
+      "files": 11,
+      "bytes": null,
+      "sha256": "40234880bf25ad5d1cdf9a20bac9d02e233080bb0267358d8344eed423cec39b"
+    },
+    {
+      "project": "Engine.Reload",
+      "files": 7,
+      "bytes": null,
+      "sha256": "e2b65e7b7c18d612a2eee8dde22f20682f61e7f079d118a89b5cee191e157dd4"
+    },
+    {
+      "project": "Engine.Reload.CoreClr",
+      "files": 5,
+      "bytes": null,
+      "sha256": "e6808d49135c061a1da9de1de149c351b73836a353791e37f9644675b3c1faee"
+    },
+    {
+      "project": "Engine.Rendering",
+      "files": 69,
+      "bytes": null,
+      "sha256": "20bc9127ca7c21884a207a4e267559ce26e1bdc47f15f065c9a1b5fe2a9b574e"
+    },
+    {
+      "project": "Engine.Rendering.Vulkan",
+      "files": 93,
+      "bytes": null,
+      "sha256": "a3d3645888b76124ce99df82d108c25e354dc2788fbcc0a96bd95e96e0962370"
+    },
+    {
+      "project": "Samples.PhysicsMutable",
+      "files": 25,
+      "bytes": null,
+      "sha256": "92e4fcbb40b33a7e9d3fde08d2547c41779829c72d155db896402674e5bf6cfa"
+    }
+  ],
+  "helperSha256": "90acf610bb3d2e7eaa06a84cf14e6c8d31d2a57e13f462d8bdd49c171f5fe5a0",
+  "products": [
+    {
+      "path": "Content/PhysicsMutableLogic.cs",
+      "bytes": 127,
+      "sha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d"
+    },
+    {
+      "path": "cs/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 453928,
+      "sha256": "720ecbdd92e8225fe5abe6a6bca5472607bf4532e37b8e011cecb2bdaa1cda68"
+    },
+    {
+      "path": "cs/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 41256,
+      "sha256": "204334cd4d22125ffba7a572e138a9327173bdc606cf2ee4d74d4b56df1ff48d"
+    },
+    {
+      "path": "de/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 485672,
+      "sha256": "3c03df1964c69764f2f260ffc1538cc93fa98179d9e1da86537d44a4b5e525fc"
+    },
+    {
+      "path": "de/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42832,
+      "sha256": "fb8fda367872127bce6ff38709dcac1956dec3b7072d99ee8ca4b1a4de31152d"
+    },
+    {
+      "path": "Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "3abe00fc283e5210b48cad01b9cd85e5c18a93cda1bcb2d7ff47c18f97c427c4"
+    },
+    {
+      "path": "Engine.Contracts.pdb",
+      "bytes": 23736,
+      "sha256": "9ac39d5e1daf6f9af514c77821bd9d9eded7b1aba3b2fe7a09748fe24b93e904"
+    },
+    {
+      "path": "Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "724966e76085072d6752e5762141d0e33d954ce1a30af3fdbbbda9234932c2ca"
+    },
+    {
+      "path": "Engine.Core.pdb",
+      "bytes": 25772,
+      "sha256": "82f8173fcbb297d72ad8e65a43a01b88f720abed7e82508ef4d0d2f874caa5e7"
+    },
+    {
+      "path": "Engine.Development.dll",
+      "bytes": 144896,
+      "sha256": "d7c20f4b3594cebf80cdcfa146f02f16de19a043b8e5f9c6f819dd1a6c77f1c2"
+    },
+    {
+      "path": "Engine.Development.pdb",
+      "bytes": 93044,
+      "sha256": "521169eada1af65480b28921779983129379e6d62b503b833e71fdef2f72f32b"
+    },
+    {
+      "path": "Engine.Physics.dll",
+      "bytes": 1062912,
+      "sha256": "bfc9194c8dade90e23f579c89b2e7358e391ef86d66127e4e7b41de5f967c6bd"
+    },
+    {
+      "path": "Engine.Physics.pdb",
+      "bytes": 633144,
+      "sha256": "7996d594bb2dd58c73a68ea6a539076c2e55bb16035286b87cb2e50d9f9be17d"
+    },
+    {
+      "path": "Engine.Physics.Session.dll",
+      "bytes": 460288,
+      "sha256": "2e41dd096e6ec0f4f38f61033849805cf8117d8fea3637213bb978e3acb8bafd"
+    },
+    {
+      "path": "Engine.Physics.Session.pdb",
+      "bytes": 260344,
+      "sha256": "a86584e825081da9fbf98fcd0a213dbb9275bdd50d17943f862d9a9a8e4fdc36"
+    },
+    {
+      "path": "Engine.Reload.CoreClr.deps.json",
+      "bytes": 4882,
+      "sha256": "b105b57b82aacaac48cf68ff6d3a817ad98c2c474465825c370ac940fcabedc7"
+    },
+    {
+      "path": "Engine.Reload.CoreClr.dll",
+      "bytes": 244224,
+      "sha256": "45c4bb774f947dd58aae8d38821c5cdea1f5d52a0104264bf97d25db8b0d5f57"
+    },
+    {
+      "path": "Engine.Reload.CoreClr.exe",
+      "bytes": 162816,
+      "sha256": "e05e870326dde82216f0c297ba8bcc84126f0af3663b981c1cfd7a0587e7e301"
+    },
+    {
+      "path": "Engine.Reload.CoreClr.pdb",
+      "bytes": 127000,
+      "sha256": "e645e34aa1038ab514a02cf2508370d1e32195dda593235b56791e81ee4fc838"
+    },
+    {
+      "path": "Engine.Reload.CoreClr.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "Engine.Reload.dll",
+      "bytes": 232448,
+      "sha256": "5fb75b53f6c171df47e6ece4f813d0438340da9fcc3706d49ce3405a5b772bbb"
+    },
+    {
+      "path": "Engine.Reload.pdb",
+      "bytes": 151224,
+      "sha256": "253924d3bbefdca4d9a3a8f7160e1fb31e37d8938625121b0fe13805e2840172"
+    },
+    {
+      "path": "Engine.Rendering.dll",
+      "bytes": 1112576,
+      "sha256": "30326074b18e9f6f869952faacb1f82abd6327b3d5f10837c516f315fd5ada9d"
+    },
+    {
+      "path": "Engine.Rendering.pdb",
+      "bytes": 485932,
+      "sha256": "dee3b042103ca2969ae28fdfbead48d364d49a539981a5c341c19df1a0526338"
+    },
+    {
+      "path": "Engine.Rendering.Vulkan.dll",
+      "bytes": 1240576,
+      "sha256": "41e0befd1af0a123460db595dc40d35ea7ce64d0544234420e7666e6bdff3a2f"
+    },
+    {
+      "path": "Engine.Rendering.Vulkan.pdb",
+      "bytes": 657716,
+      "sha256": "15cb4d0ae7d373f8d583910fcb65846ce33e09a70f7bf716a1b45ccbe7adc16e"
+    },
+    {
+      "path": "Engine.Simulation.dll",
+      "bytes": 108544,
+      "sha256": "ebb691957ca9634153993cf26fa6fc90ff43b84247ceaf80735854711bce924f"
+    },
+    {
+      "path": "Engine.Simulation.pdb",
+      "bytes": 67364,
+      "sha256": "6e0888ac363c5115c82e32410b449e11e5521a56bd8f2730a976abbf98d6f944"
+    },
+    {
+      "path": "es/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 474920,
+      "sha256": "c988c6d176de9a10faa3f08d70ec864a96e6cf6a4f0003bb8d58fbaef40515a6"
+    },
+    {
+      "path": "es/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42320,
+      "sha256": "507d15de782a041762801d94020f718465949725d544e954b232c8f5b454b0b0"
+    },
+    {
+      "path": "fr/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 488744,
+      "sha256": "67744e8c4456d44a60ef736e024ca73a3cfeb701683da257f2842e9691001a9c"
+    },
+    {
+      "path": "fr/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "e45a172400f82d6e30e31db31d64067d721dfa32cea9256fa8bee058c245603e"
+    },
+    {
+      "path": "it/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 481104,
+      "sha256": "6c953e9e2880768655257bbae56b419cb137a9efe185da86b8a8df2731c6b025"
+    },
+    {
+      "path": "it/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "f2a7abc2cca9f1dbef8ecdde0ac21e659d35b979a7f129186776e723743be7e9"
+    },
+    {
+      "path": "ja/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 530728,
+      "sha256": "5f5da19f274b8694896bdd44f06624540febad57ae1c2cdae1e30dd3564ce6fe"
+    },
+    {
+      "path": "ja/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 45352,
+      "sha256": "d38b0f7333332dcc447d0fbfd6408934a57204b31fc04ef6ee1c78df7418b7d2"
+    },
+    {
+      "path": "ko/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 486696,
+      "sha256": "bb8d170be752e57eb78e416debc1c558790127e6860f7f870c904cf62c5899cf"
+    },
+    {
+      "path": "ko/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "cba4c0cffa5db6144abb43f5a97f0574d15121b1670eafab5c40d4a5701e2895"
+    },
+    {
+      "path": "Microsoft.CodeAnalysis.CSharp.dll",
+      "bytes": 19191592,
+      "sha256": "12b0428203faae6555858d2ff856cef7450d2764cf00c57e7516587a04885870"
+    },
+    {
+      "path": "Microsoft.CodeAnalysis.dll",
+      "bytes": 8292136,
+      "sha256": "03b3ab9d73d477d259fbc0ae167dd8caf4775c3c8688f1fdc5e0d3603255c3f4"
+    },
+    {
+      "path": "Microsoft.DotNet.PlatformAbstractions.dll",
+      "bytes": 23424,
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "path": "Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 85280,
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "path": "pl/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 488232,
+      "sha256": "eb506618f0f95b8e60c603c53365818c28b01ef3d049d7d3dbca54684fe0648f"
+    },
+    {
+      "path": "pl/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 42792,
+      "sha256": "47b79447647e5a4db0f0e5864f78d8849ae7720a1ba4719b2059d52e6785f283"
+    },
+    {
+      "path": "pt-BR/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 466216,
+      "sha256": "aab667eaa1cd4017876d3e9e13dd402eb98f0bcfc3e434efab2f2de440b8b000"
+    },
+    {
+      "path": "pt-BR/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 41768,
+      "sha256": "c04c5731431291e53b7ab607852fb49fe21cd443c6b62ab87ade74cae055a6a2"
+    },
+    {
+      "path": "ru/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 640808,
+      "sha256": "78b68e1867c0cdb2d0c9d3532964b47f3acefa15177b7a51e2855ecb6e32cff8"
+    },
+    {
+      "path": "ru/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 51496,
+      "sha256": "da517962df261ef80ddcafaa76b60848c97ff9b970e4404d4c0021ec3f149422"
+    },
+    {
+      "path": "Samples.PhysicsMutable.deps.json",
+      "bytes": 10869,
+      "sha256": "4905047505bbe220317480aba05435427587e5392143d294a294b5dc89304cfc"
+    },
+    {
+      "path": "Samples.PhysicsMutable.dll",
+      "bytes": 326656,
+      "sha256": "9f58f2eb9d8447594c93e0c214dc631d52f6a30d60fdef7ad21265a0ecdac028"
+    },
+    {
+      "path": "Samples.PhysicsMutable.exe",
+      "bytes": 162816,
+      "sha256": "65643bdc0c3b05c7f35adfe6e595c3de8ae03d03a79f83559aed26e1f1c6ca03"
+    },
+    {
+      "path": "Samples.PhysicsMutable.pdb",
+      "bytes": 192752,
+      "sha256": "6d014f060df0169d0a9e2c92cfa97d48e6205ff3a16a668339fecd02026d0bf0"
+    },
+    {
+      "path": "Samples.PhysicsMutable.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "Silk.NET.Core.dll",
+      "bytes": 310032,
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "path": "Silk.NET.Vulkan.dll",
+      "bytes": 3251984,
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    },
+    {
+      "path": "tr/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 462120,
+      "sha256": "2902fd9b88f094e74c966cdce37f1d6881e3f3aa8c2b441365f849f0c6ef12ae"
+    },
+    {
+      "path": "tr/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 41256,
+      "sha256": "21da9186aee2f3a0e4120ae7cff811e2e6e14eabb6cd710e44ea2116511ab183"
+    },
+    {
+      "path": "zh-Hans/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 411432,
+      "sha256": "f1052646b155bd02a4a984d0ec4c399401ec098616601b1e52dac606524ff039"
+    },
+    {
+      "path": "zh-Hans/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 38696,
+      "sha256": "9f6bfdbcdd0dbeb7a08ebac242f0e02882edd68a902817d28a9bd2ffca01ffed"
+    },
+    {
+      "path": "zh-Hant/Microsoft.CodeAnalysis.CSharp.resources.dll",
+      "bytes": 410920,
+      "sha256": "f184c0f39cef5d73862579d087080bea468a1c4da4d1875706b454042e2850c5"
+    },
+    {
+      "path": "zh-Hant/Microsoft.CodeAnalysis.resources.dll",
+      "bytes": 38696,
+      "sha256": "218c250e39980f0c930282d8ccb65d0c8b4e6d191803929b5884f0b1e5a00abe"
+    }
+  ],
+  "scope": "Actual Samples.PhysicsMutable eleven-project closure, one private current build. Trial uses ordinary tiered JIT environment and natural GC. No baseline, Console, Lab, SDK build, Native or repeated previous suite."
+}

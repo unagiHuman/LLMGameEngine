@@ -30,6 +30,10 @@ Session／Gameの公開 `MeasureSnapshotLength()` は既存の正確な計数を
 
 外部Loadはchildの完全検査、profile・recipe・lineage・固定資産・raw Body定義・寿命・予約と入力の意味を照合する。外側のpending記録から公開Queueを再構成してchildのFIFOと完全一致を確認し、最後にGame canonical bytesを照合する。accepted Fork／通常Stepを外部Loadへ迂回させない。
 
+工程7.3では、完全なSave writer・保存長・SHA検査が成功した結果だけを私有のimmutable byte列として再利用する。公開Saveは毎回独立した配列を返し、accepted Forkは私有結果を共有できる。すべてのExecute候補はApply前に再利用を失効させるため、選択・RNG・入力・生成予約などPoseを変えない操作も新しい完全保存を作る。失敗した候補は元ownerの結果を変更しない。外部Loadは従来の完全意味検査とcanonical照合を行い、callerの保存配列を再利用の証明にしない。
+
+`SaveCacheBuildCount`／`SaveCacheHitCount`／`SaveCacheByteCount` は派生の読取り統計で、保存・fingerprint・標準Inspectへ含めない。Jobsや表示準備など保存外の設定は権威ある状態を変更しない。正確な保存長計数は従来経路を維持する。この再利用は同じ受理状態の繰り返しSaveのwriter費用を減らすもので、Tickごとの新状態、返す配列のcopy、外側hostのhash／checkpoint／wireを省かない。保持する最大約3.8MBのGame保存もメモリへ数える。
+
 既存hostのbounded historyへ接続し、64Tick／64操作またはresetで保存した単調checkpoint sequenceを進める。明示Saveは現在の完全状態であり、再開に必要なFIFO・予約・入力を含む。
 
 標準Inspectは集計と選択した1体。容量・総Body／Dynamic／Static／Sleep数、Plane／Entity数、保留／予約／入力、Game／物理Tick、workerと採用状況、変更件数を区別する。全Entityの詳細JSONを毎reply生成しない。表示は最初の全状態から開始し、以後のdestroyed→created→同寿命component changeを完全handleで反映する。

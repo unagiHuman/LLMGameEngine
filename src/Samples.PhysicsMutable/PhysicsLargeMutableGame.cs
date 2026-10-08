@@ -62,6 +62,7 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         sleepingCount = accepted.sleepingCount; jobs = accepted.jobs;
         displayToken = accepted.displayToken; displayPredecessor = accepted.displayPredecessor;
         displaySleepingBodies = accepted.displaySleepingBodies;
+        CopyCanonicalSaveCache(accepted);
     }
 
     public string Profile => profile == PhysicsLargeMutableProfile.Large1000 ? ProfileLarge1000 : ProfileLarge4000;
@@ -114,6 +115,7 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         try
         {
             var candidate = new PhysicsLargeMutableGame(this);
+            candidate.InvalidateCanonicalSaveCache();
             candidate.Apply(command, logic);
             candidate.commands = checked(candidate.commands + 1);
             candidate.RecordHistory(command.Action == "step", command.Action == "reset");
@@ -126,6 +128,7 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
             selected = candidate.selected; last = candidate.last; sleepingCount = candidate.sleepingCount;
             displayToken = candidate.displayToken; displayPredecessor = candidate.displayPredecessor;
             displaySleepingBodies = candidate.displaySleepingBodies;
+            CopyCanonicalSaveCache(candidate);
         }
         finally { busy = false; }
     }

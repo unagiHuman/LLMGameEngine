@@ -1,0 +1,80 @@
+{
+  "status": "passed",
+  "recordedProcessIds": [
+    2568,
+    12800,
+    20548,
+    27308,
+    28020,
+    29968,
+    30796,
+    35352
+  ],
+  "recordedProcessesExited": true,
+  "moduleUnloads": [
+    {
+      "run": "startup-sample-final",
+      "moduleUnload": {
+        "name": "physics-mutable-logic",
+        "unloaded": true,
+        "restartRequired": false,
+        "milliseconds": 4.5059,
+        "gcPasses": 1,
+        "registrationsBefore": [
+          "host-event:gameplay-step",
+          "managed-native-callback-lease:step"
+        ],
+        "registrationsAfter": [],
+        "retainedOwners": [],
+        "scope": "Actual collectible ALC weak reference. Observation stops at 20 GC attempts or the configured deadline, whichever occurs first; measured elapsed includes GC/scheduling. Fixed stateless plugin has no user finalizers. Managed callback lease is an ownership control, not invocation of a native OS callback."
+      }
+    },
+    {
+      "run": "startup-sdk-final",
+      "moduleUnload": {
+        "name": "physics-mutable-logic",
+        "unloaded": true,
+        "restartRequired": false,
+        "milliseconds": 4.7821,
+        "gcPasses": 1,
+        "registrationsBefore": [
+          "host-event:gameplay-step",
+          "managed-native-callback-lease:step"
+        ],
+        "registrationsAfter": [],
+        "retainedOwners": [],
+        "scope": "Actual collectible ALC weak reference. Observation stops at 20 GC attempts or the configured deadline, whichever occurs first; measured elapsed includes GC/scheduling. Fixed stateless plugin has no user finalizers. Managed callback lease is an ownership control, not invocation of a native OS callback."
+      }
+    }
+  ],
+  "retainedCheckpoints": [
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sample-final/startup.devhost",
+      "bytes": 13146,
+      "sha256": "423d66f0f5534a851c1f9c98cd2680f1d217906a3a59b5535ab86c5ee1925237"
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sample-final/runner/last-checkpoint.devhost",
+      "bytes": 13410,
+      "sha256": "58b882cfdec68a69bd4663e8dd107910c5fbc8bcdd63d4c96903a3515cbbbcd0"
+    }
+  ],
+  "logicalProcessors": 16,
+  "processorIdentifier": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "runtime": ".NET/CoreCLR10.0.12 SDK10.0.401 Windows x64",
+  "scope": "Ordinary runner exit and actual collectible ALC weak-reference unload observed before deleting private compiler modules. Necessary custom-seed initial/last checkpoints retained; no GPU owners created in this stage.",
+  "duplicateCheckpointReceipts": [
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/startup.devhost",
+      "bytes": 13146,
+      "sha256": "423d66f0f5534a851c1f9c98cd2680f1d217906a3a59b5535ab86c5ee1925237",
+      "retainedEquivalentPath": "artifacts/physics-large-world/stage7-trial/startup-sample-final/startup.devhost"
+    },
+    {
+      "path": "artifacts/physics-large-world/stage7-trial/startup-sdk-final/runner/last-checkpoint.devhost",
+      "bytes": 13410,
+      "sha256": "58b882cfdec68a69bd4663e8dd107910c5fbc8bcdd63d4c96903a3515cbbbcd0",
+      "retainedEquivalentPath": "artifacts/physics-large-world/stage7-trial/startup-sample-final/runner/last-checkpoint.devhost"
+    }
+  ]
+}

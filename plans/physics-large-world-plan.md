@@ -23,7 +23,9 @@
 
 生成burstにも完了条件を置く。初期案は、初期配置・停止中編集の1,000個同期batchを100ms以内、試遊中の明示分割を256個／Tick・1,000個の生成完了を4Tick以内とする。試遊中に1,000個を同じTickで生成するmodeは、生成を含むStepの15.625ms予算を満たした場合に昇格させる。分割modeは別の明示APIと固定入力で扱い、同期batchを黙って分割しない。0でこれらの目標と測定機を固定し、長いfreezeや受付だけの高速化で完了扱いにしない。
 
-## 現在の制約
+## 計画作成時点の制約
+
+以下は計画作成時点の整理である。工程7.3までの限定対応・実測と、残る受入条件は[進捗](physics-large-world-progress.md)を参照する。
 
 |領域|確認できる現状|数千個に向けて必要な変更|
 |---|---|---|
@@ -58,6 +60,8 @@
 工程6.3.1で全Static・接触空のposition反復を限定削減した後、6.4は既存PHYSCL37のCapsule／Hull／Compound混在、公開全探索Narrowphase、完全保存・Fork・asset／byte拒否の必要な確認に絞る。既に対応する資産codecを新API未実装として作り直さず、最大資産を全4,096 Bodyへ使う保存予算やRagdollの一般Hull受理を保証しない。
 
 工程7は7.1の独立Large Game／一般ECS、7.2のLab／Console、7.3のSDKと短い試遊の順に分ける。7.1でaccepted専用Mutable Session Fork、明示large1000／large4000 profile、current-onlyの12MiB Game保存、64Tick／操作ごとの既存host履歴rebase、集計＋選択1体のInspectを接続する。旧64Body Game／MUTGAME codecと外側のGame16MiB／checkpoint64MiB／wire66MiB／metadata512KiBは維持する。Body4,000（保護Bodyを含む）＋Plane表示1の4,001instanceは既存描画4,096枠内とし、PlaneはCollider／Entity／表示には数えるがBody枠には数えない。
+
+工程7.3の30秒連続Stepでは、静止・接触なし・Sleepなし1,000と、通常Sleep後の4,000について、Game Stepのp95／p99は提案予算内だった。これは固定dtのStepを休止なしで実行した費用で、64Hzの実時間Playやhost／描画の認証ではない。同期1,000生成の受付＋完了132.8103msは100ms目標に届かず、明示splitは4Tickで完了しても各26～37msで1Tick予算を超えた。全体copy／割当、一般active中心処理、密接触／Jointと一般Controller／CCD、host費用を残す。限定試用入口の接続を、全工程の性能受入・出荷完了と呼ばない。
 
 大量生成の同期batchは次の固定Tickですべて実行する受付として扱い、明示split modeだけ256Body／Tickの予約backlogを保存する。128／512／1,000の受付を黙ってsplitへ置き換えない。Sleep付き一般生成／削除は工程1のjournal残務で費用が残るため、burst向け状態なしrecipeと自然Sleep recipeの条件を分ける。Sleepの作者入力に診断用snapshot patchやprivate反射を使わない。selected／pending inputはUUID＋完全handle＋Colliderを照合し、削除予約と同じ対象へのImpulseを競合拒否する。resetではclockとordinalを巻き戻さず、sceneの世代を変えて旧handleが新Bodyへ通らないようにする。7.2／7.3でも対応規模・active率・密度・physics Stepとhost／描画費用を別に記録する。
 

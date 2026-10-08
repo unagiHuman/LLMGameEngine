@@ -13,6 +13,16 @@ public sealed partial class PhysicsLargeMutableGame
 {
     private const int FixedSnapshotBytes = 228, LifetimeBytes = 44, PendingBytes = 48, InputBytes = 76;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    // Only a complete canonical writer result is retained. No mutable byte
+    // reference escapes, and accepted Forks share this immutable derived value.
+    private byte[]? canonicalSave;
+    private long saveCacheBuildCount, saveCacheHitCount;
+    public long SaveCacheBuildCount { get { Outside(); return saveCacheBuildCount; } }
+    public long SaveCacheHitCount { get { Outside(); return saveCacheHitCount; } }
+    public int SaveCacheByteCount { get { Outside(); return canonicalSave?.Length ?? 0; } }
+    private void CopyCanonicalSaveCache(PhysicsLargeMutableGame accepted)
+    { canonicalSave = accepted.canonicalSave; saveCacheBuildCount = accepted.saveCacheBuildCount; saveCacheHitCount = accepted.saveCacheHitCount; }
+    private void InvalidateCanonicalSaveCache() => canonicalSave = null;
     private static byte[] SnapshotFingerprint(PhysicsLargeMutableProfile profile, PhysicsLargeMutableRecipe recipe)
         => SHA256.HashData(Utf8.GetBytes(ContractId + "|" + LargeMutableScene.ContractId + "|" + MutableRigidSession.LargeWorldScaleContractId
             + "|" + EcsWorld.ScaleContractId + "|" + Text((uint)profile) + "|" + Text((uint)recipe) + "|" + Text(LargeMutableScene.BodyCapacity(profile))
@@ -36,7 +46,14 @@ public sealed partial class PhysicsLargeMutableGame
     }
     public byte[] Save()
     {
-        Outside(); ValidateMetadata(); byte[] numeric = session.Save(); int expected = CheckSnapshotLength(numeric.Length);
+        Outside();
+        if (canonicalSave is { } cached)
+        {
+            byte[] copy = cached.ToArray();
+            if (saveCacheHitCount < long.MaxValue) saveCacheHitCount++;
+            return copy;
+        }
+        ValidateMetadata(); byte[] numeric = session.Save(); int expected = CheckSnapshotLength(numeric.Length);
         using var stream = new MemoryStream(expected); using var writer = new BinaryWriter(stream, Utf8, true);
         writer.Write("LMUTGM01"u8); writer.Write(1u); writer.Write(SnapshotFingerprint(profile, recipe));
         writer.Write((uint)profile); writer.Write((uint)recipe); writer.Write(BodyCapacity); writer.Write(initialCount);
@@ -52,7 +69,11 @@ public sealed partial class PhysicsLargeMutableGame
         { WriteTarget(writer, input.Body); WriteVector(writer, input.Impulse); WriteVector(writer, input.Offset); }
         writer.Write(numeric); writer.Flush();
         if (stream.Length + 32 != expected) throw new DevelopmentException("LARGE_MUTABLE_GAME_SAVE_LENGTH");
-        byte[] payload = stream.ToArray(); return [.. payload, .. SHA256.HashData(payload)];
+        byte[] payload = stream.ToArray(); byte[] complete = [.. payload, .. SHA256.HashData(payload)];
+        byte[] result = complete.ToArray();
+        canonicalSave = complete;
+        if (saveCacheBuildCount < long.MaxValue) saveCacheBuildCount++;
+        return result;
     }
     public IDevelopmentGame Load(byte[] bytes)
     {

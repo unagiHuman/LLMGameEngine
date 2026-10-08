@@ -1,6 +1,6 @@
 # Large Gameの可視Lab・Console・SDK接続
 
-2026-10-09。[数千Body計画](../plans/physics-large-world-plan.md)の工程7.2／7.3。[Gameと保存](physics-large-game-v1.md)を制作入口へ接続する。工程7.2のSample／Lab／Consoleは93focused・11hash、実GPU／UI・再開／Reload・正常回収を確認済み。SDKと最終の短い試遊計測は工程7.3。結果は[進捗](../plans/physics-large-world-progress.md)を参照する。
+2026-10-09。[数千Body計画](../plans/physics-large-world-plan.md)の工程7.2／7.3。[Gameと保存](physics-large-game-v1.md)を制作入口へ接続する。工程7.2のSample／Lab／Consoleは93focused・11hash、実GPU／UI・再開／Reload・正常回収を確認済み。工程7.3では独立SDK10と保存の再利用、必要な起動確認・短い通常JIT計測を扱う。結果は[進捗](../plans/physics-large-world-progress.md)を参照する。
 
 ## 表示の所有と出所
 
@@ -32,6 +32,22 @@ pwsh -File eng/engine.ps1 physics lab --scenario LargeMutable4000 --large-initia
 ```
 
 出力先は新規の場所を選ぶ。Consoleは既存DEVHOST1の最新checkpointと明示保存を使い、Restart／Reloadにrecipe・worker・ログ選択を引き継ぐ。Labの明示保存は `session.lmutgame`、正常終了時の現在状態は `latest.lmutgame`。中身は新Gameの完全LMUTGM01そのもので、停止／試遊時計は含めない。Lab Loadは停止して壁時計を設定し直す。通常Labの共有ログには直近256件のUI操作、Playには操作履歴を残さない。
+
+## 独立SDK10
+
+`PhysicsLargeMutableDevelopment` templateはschema10、ID `physics-large-mutable-development-v1`、serializer `DEVHOST1/LMUTGM01/RIGSES37`、migration `current-only-version1-strict-no-profile-or-layout-migration` を厳密に照合する。factoryは `Generated.<GameName>.PhysicsLargeMutableGame`。6つのGame／表示／Capture sourceとLogic・Code providerを現在のSampleから一致させ、独立したLarge専用Program／DevelopmentProgramを生成する。旧64BodyのGame・Authoring・診断sourceやSample assemblyを要求しない。
+
+生成したcsprojはframework・language・nullable・development・JSON source generationとcompiled Logic SHAを自身で宣言する。公開8 engine projectへ参照し、CoreCLRではReload.CoreClrとそのReload依存を加える。CoreCLR確認ではrepositoryのDirectory.Build.propsを継承しない条件で生成・buildした。NativeAOT用の条件は保持するが、この工程のNative／GPU実行の認証ではない。
+
+```powershell
+pwsh -File eng/engine.ps1 project create --name LargePhysicsGame --path ../LargePhysicsGame --template PhysicsLargeMutableDevelopment --runtime CoreCLR
+pwsh -File eng/engine.ps1 project open --path ../LargePhysicsGame --game-profile large4000 --large-initial-count 1 --large-recipe NaturalSleep --workers 4 --log-level play
+pwsh -File eng/engine.ps1 project open --path ../LargePhysicsGame --save path/to/complete.devhost --workers 4 --log-level play
+```
+
+`--large-initial-count` は新規Scene専用で、`--save` と同時には受理しない。保存時にprofileを省略すると、認証したDEVHOST1のprofileからaliasを選び、受理branchのinitial Gameからrecipe／seedを引き継いで完全Loadする。明示したprofile／recipeの不一致は拒否する。workerとログは保存外のcaller設定。SDK10のoptionsを旧SDK7へ広げず、SDK7＋Large optionsは拒否する。
+
+起動・保存確認は実CPU Runnerと固定8Tickの完全保存を手動実行の参照へ照合する。CLIの引数接続は私有の意図的失敗launcherで確認し、可視Consoleの新しいGPU認証と呼ばない。実可視Lab／Consoleの根拠は工程7.2である。
 
 ## 試用の範囲
 

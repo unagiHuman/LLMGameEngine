@@ -1,0 +1,91 @@
+{
+  "status": "passed",
+  "checkpoint": "421df54",
+  "stage": "7.3",
+  "scope": "Limited large Game/Lab/Console/SDK trial integration is connected through the initial ordered phases. Original plan performance acceptance remains incomplete; no shipping/full4000active/dense/host64Hz certification.",
+  "cacheChecks": 35,
+  "cacheCheckProductScope": "Initial successful Sample product; subsequent recompile changed only nested Startup diagnostic environment/stderr collection. Authority production bytes unchanged.",
+  "sdkSourceChecks": 18,
+  "routeChecks": 12,
+  "positiveRouteScope": "Two actual CLI resolutions recorded by intentional-failure private launch stub, not visible Console success",
+  "startup": [
+    {
+      "run": "startup-sample-final",
+      "manualEightGameSha256": "548a8166643fc93a317bbfd7ef69a2b1cc0efc26e4f4a8ef47fb4d1a4df745c6",
+      "ownerSha256": "58b882cfdec68a69bd4663e8dd107910c5fbc8bcdd63d4c96903a3515cbbbcd0",
+      "programSha256": "9f58f2eb9d8447594c93e0c214dc631d52f6a30d60fdef7ad21265a0ecdac028",
+      "sourceSha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d",
+      "processId": 30796
+    },
+    {
+      "run": "startup-sdk-final",
+      "manualEightGameSha256": "548a8166643fc93a317bbfd7ef69a2b1cc0efc26e4f4a8ef47fb4d1a4df745c6",
+      "ownerSha256": "58b882cfdec68a69bd4663e8dd107910c5fbc8bcdd63d4c96903a3515cbbbcd0",
+      "programSha256": "e6ee05b4c1d268bf6adf101e1da8253959b8b5445c888a28cee44b622e4f0a8d",
+      "sourceSha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d",
+      "processId": 12800
+    }
+  ],
+  "windows": [
+    {
+      "case": "burst1000",
+      "ticks": 5062,
+      "wallSeconds": 30.0003937,
+      "p95Milliseconds": 7.0727,
+      "p99Milliseconds": 8.3486,
+      "maxMilliseconds": 37.6902,
+      "over15_625": 16,
+      "p95TargetMet": true,
+      "p99TargetMet": true,
+      "allThreadBytesPerTick": 3622480.516791782,
+      "activeDynamicBodies": 999,
+      "sleepingDynamicBodies": 0,
+      "sampledPrivatePeakBytes": 70234112
+    },
+    {
+      "case": "sleep4000",
+      "ticks": 6663,
+      "wallSeconds": 30.0036983,
+      "p95Milliseconds": 5.5522,
+      "p99Milliseconds": 6.4653,
+      "maxMilliseconds": 11.721,
+      "over15_625": 0,
+      "p95TargetMet": true,
+      "p99TargetMet": true,
+      "allThreadBytesPerTick": 6217473.922257242,
+      "activeDynamicBodies": 0,
+      "sleepingDynamicBodies": 3999,
+      "sampledPrivatePeakBytes": 81723392
+    }
+  ],
+  "sync1000AcceptancePlusFullTickMilliseconds": 132.8103,
+  "sync100msTargetMet": false,
+  "split1000CompletedInFourTicks": true,
+  "splitEveryTick64HzTargetMet": false,
+  "remaining": [
+    "Stateful structural journal and generation burst",
+    "Full World/lifetime/allocator/ECS copies, allocation and active-centred work",
+    "Dense largest Island/local Joint and general Controller/Cast/Shape/Joint/Mesh CCD",
+    "New-state cold Save and external host checkpoint/wire/render/Play cost"
+  ],
+  "sourceReceipt": "stage7-sdk/frozen-source-and-products.json",
+  "source": {
+    "status": "passed",
+    "sampleSourceFiles": 432,
+    "sampleSourceSha256": "fd0a976c1a5803fd394206078c037a3df11ccf40baa7c8451b8896bacaf99c52",
+    "sampleSourceBytes": 4055825.0,
+    "sdkSourceFiles": 583,
+    "sdkSourceSha256": "a0550b2eb16c4e69e2e507f98946483796d23c9cac7a28ee71ff6d63491bc484",
+    "sdkSourceBytes": 5286352.0,
+    "sdkNamespaceAndCurrentSourceChecks": 18,
+    "sampleHelperSha256": "90acf610bb3d2e7eaa06a84cf14e6c8d31d2a57e13f462d8bdd49c171f5fe5a0",
+    "sdkHelperSha256": "0ff828bfd34687d3248b803af612314aa1b3a058fd12d4e4608e252b5ef39296",
+    "scope": "Actual checkout source and every recorded final CLI/Console/Sample/SDK product byte/hash rechecked after all focused runs, before private cleanup."
+  },
+  "recordedProcessesExited": true,
+  "moduleUnloads": 2,
+  "retainedCheckpoints": 2,
+  "cleanupDeletedFiles": 2267.0,
+  "cleanupDeletedBytes": 258411351.0,
+  "failure": "One diagnostic pre-ready METHOD_UPDATE_DISABLED; nested required development setting fixed and startup-only rerun passed."
+}

@@ -1,0 +1,116 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Engine.Core.Jobs;
+using Engine.Development;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+
+namespace Samples.PhysicsMutable;
+
+internal sealed record LargeDevelopmentExit(string Status, int ProcessId, string Runtime, string BuildHash, string? Failure,
+    ForwardNativeResources? Resources, PhysicsLargeMutableCaptureObservation[]? LargeCaptures);
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+[JsonSerializable(typeof(LargeDevelopmentExit))]
+internal partial class LargeDevelopmentReportJson : JsonSerializerContext;
+
+internal static class DevelopmentProgram
+{
+    internal static int Run(string[] args)
+    {
+        string? output = null, shaders = null, snapshot = null;
+        bool cpu = false, profileExplicit = false;
+        string mode = "exact";
+        var profile = PhysicsLargeMutableProfile.Large1000;
+        PhysicsLargeMutableRecipe? recipe = null; int? initialCount = null; int workers = 4;
+        var logLevel = DevelopmentLogLevel.Test;
+        for (int i = 0; i < args.Length; i++) switch (args[i])
+        {
+            case "--development-runner": break;
+            case "--output": output = Value(args, ref i); break;
+            case "--shaders": shaders = Value(args, ref i); break;
+            case "--snapshot": snapshot = Value(args, ref i); break;
+            case "--restore-mode": mode = Value(args, ref i); break;
+            case "--game-profile": profileExplicit = true; profile = Value(args, ref i) switch
+                { "large1000" => PhysicsLargeMutableProfile.Large1000, "large4000" => PhysicsLargeMutableProfile.Large4000, _ => throw new ArgumentException("SDK10 requires a large Game profile.") }; break;
+            case "--large-recipe": recipe = Value(args, ref i) switch { "Burst" => PhysicsLargeMutableRecipe.Burst, "NaturalSleep" => PhysicsLargeMutableRecipe.NaturalSleep, _ => throw new ArgumentException("Unknown large recipe.") }; break;
+            case "--large-initial-count": initialCount = int.Parse(Value(args, ref i), CultureInfo.InvariantCulture); break;
+            case "--workers": workers = int.Parse(Value(args, ref i), CultureInfo.InvariantCulture); break;
+            case "--log-level": logLevel = DevelopmentLogging.Parse(Value(args, ref i)); break;
+            case "--cpu": cpu = true; break;
+            default: throw new ArgumentException("Unknown SDK10 development option: " + args[i]);
+        }
+        if (output is null || mode is not ("exact" or "code-change") || !cpu && shaders is null || workers is <1 or >32 || snapshot is not null && initialCount is not null)
+            throw new ArgumentException("SDK10 runner requires --output and --shaders or --cpu, workers1..32 and exact|code-change restore; initial count is fresh-scene only.");
+        output = Path.GetFullPath(output);
+        if (Directory.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
+        string runtime = RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT";
+        string build = DevelopmentFormat.Hash(string.Join('\n', Directory.GetFiles(AppContext.BaseDirectory)
+            .Where(p => Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal)
+            .Select(p => Path.GetFileName(p) + ":" + DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
+        PhysicsLargeMutableCapture? capture = null; IDevelopmentCode? code = null; JobScheduler? jobs = null; string? failure = null;
+        try
+        {
+            string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Content", "PhysicsMutableLogic.cs"), DevelopmentFormat.Utf8);
+            if (DevelopmentFormat.Hash(source) != DevelopmentCompiledIdentity.LogicSha256) throw new DevelopmentException("MUTGAME_COMPILED_LOGIC_IDENTITY");
+            byte[]? saved = null;
+            if (snapshot is not null)
+            {
+                var file = new FileInfo(snapshot);
+                if (file.Length is <56 or >DevelopmentFormat.MaximumCheckpointBytes) throw new DevelopmentException("DEVELOPMENT_CHECKPOINT_LENGTH");
+                saved = File.ReadAllBytes(file.FullName);
+            }
+#if NATIVE_AOT_PHYSICS_DEVELOPMENT
+            if (saved is not null && mode == "exact" && DevelopmentOwner.SourceOf(saved) != source) throw new DevelopmentException("MUTGAME_NATIVE_RESTORE_CODE");
+            code = new DevelopmentNativeCode(source);
+#else
+            if (saved is not null && mode == "exact") source = DevelopmentOwner.SourceOf(saved);
+            code = new DevelopmentCoreCode(source, output);
+#endif
+            var game = saved is null ? new PhysicsLargeMutableGame(profile, recipe ?? PhysicsLargeMutableRecipe.Burst, initialCount)
+                : SavedFactory(saved, profileExplicit ? profile : null, recipe);
+            jobs = new(workers); game.UseJobs(jobs);
+            var owner = saved is null ? new DevelopmentOwner(game, source) : DevelopmentOwner.Load(saved, game, code.Step, mode == "exact");
+            if (saved is not null && mode == "code-change") owner = owner.PrepareCode(source);
+            DevelopmentRunner runner;
+            if (cpu) runner = new(owner, code, static (_, _, _) => [], output, build, runtime, logLevel);
+            else
+            {
+                var paths = new ForwardShaderPaths(Path.Combine(shaders!, "forward.vert.spv"), Path.Combine(shaders!, "forward.frag.spv"), Path.Combine(shaders!, "shadow.vert.spv"),
+                    Path.Combine(shaders!, "ui.vert.spv"), Path.Combine(shaders!, "ui.frag.spv"), Path.Combine(shaders!, "forward.frag.spv.reflection.json"));
+                capture = new(paths, build); runner = new(owner, code, capture, output, build, runtime, logLevel);
+            }
+            runner.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
+        }
+        catch (Exception error) { failure = error.ToString(); Console.Error.WriteLine(failure); }
+        finally
+        {
+            try { capture?.Dispose(); } catch (Exception error) { failure ??= error.ToString(); Console.Error.WriteLine(error); }
+            try { code?.Dispose(); } catch (Exception error) { failure ??= error.ToString(); Console.Error.WriteLine(error); }
+            try { jobs?.Dispose(); } catch (Exception error) { failure ??= error.ToString(); Console.Error.WriteLine(error); }
+            File.WriteAllText(Path.Combine(output, "exit.json"), JsonSerializer.Serialize(new LargeDevelopmentExit(failure is null ? "passed" : "failed",
+                Environment.ProcessId, runtime, build, failure, capture?.Resources(), capture?.Observations), LargeDevelopmentReportJson.Default.LargeDevelopmentExit));
+        }
+        return failure is null ? 0 : 1;
+    }
+    private static PhysicsLargeMutableGame SavedFactory(byte[] checkpoint, PhysicsLargeMutableProfile? requested, PhysicsLargeMutableRecipe? recipe)
+    {
+        var control = DevelopmentOwner.ControlOf(checkpoint);
+        if (control.Branches is not { Length: 1 }) throw new DevelopmentException("DEVELOPMENT_METADATA");
+        var bytes = control.Branches[^1].InitialGame.AsSpan();
+        if (bytes.Length < 228 || !bytes[..8].SequenceEqual("LMUTGM01"u8) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != 1)
+            throw new DevelopmentException("LARGE_MUTABLE_GAME_SAVE_FORMAT");
+        var profile = (PhysicsLargeMutableProfile)BinaryPrimitives.ReadUInt32LittleEndian(bytes[44..]);
+        var savedRecipe = (PhysicsLargeMutableRecipe)BinaryPrimitives.ReadUInt32LittleEndian(bytes[48..]);
+        if (requested is { } explicitProfile && profile != explicitProfile || recipe is { } explicitRecipe && savedRecipe != explicitRecipe)
+            throw new DevelopmentException("LARGE_MUTABLE_GAME_RESTORE_PROFILE");
+        var result = new PhysicsLargeMutableGame(profile, savedRecipe, 1, BinaryPrimitives.ReadUInt64LittleEndian(bytes[68..]));
+        if (control.Profile != result.Profile) throw new DevelopmentException("LARGE_MUTABLE_GAME_RESTORE_PROFILE");
+        // DevelopmentOwner.Load now validates current/branch bytes and replay.
+        // No caller bytes populate the accepted Game's save or display caches.
+        return result;
+    }
+    private static string Value(string[] args, ref int index) => ++index < args.Length ? args[index] : throw new ArgumentException("Missing option value.");
+}

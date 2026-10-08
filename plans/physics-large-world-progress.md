@@ -4,14 +4,14 @@
 
 |工程|現在地|残る作業|
 |---:|---|---|
-|0|Test256基準観測・所有／保存境界を整理し、工程4で大規模byte予算も照合済み|昇格時の通常JIT・自然GCの長い計測|
+|0|Test256基準観測・所有／保存境界を整理し、工程4で大規模byte予算、工程7.3で通常JIT・自然GCの30秒2条件を照合済み|稼働4,000・密集・host／描画を含む性能は未確認|
 |1|batch受付、私有Fork、Pose一括同期、遅延保存、限定Tick0生成と状態なし連続生成／削除を確認済み|状態のある一般生成／削除・混在FIFOのjournal集約|
 |2|ECS component page、compact Step、Bodyの受理page／dense adapterを実装・短時間確認済み|Solver denseの全copy・全page比較・二重保持、allocator copyは残る|
 |3|Body空間index・候補filter・Ray／Overlap／Triggerを確認済み。工程6.1でraw Sphere CCD候補を限定接続|一般Cast／Shape／Joint／Mesh CCD、索引copy・全witness検査|
-|4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
+|4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burst、外側制作容量を確認済み|1,000同期生成の受付＋完了133msは100ms目標超過|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
-|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る。次は工程7の制作接続|
-|7|7.1a accepted専用Fork、7.1b Large Game／ECS、7.2差分表示・可視Lab／Consoleと再開・Reload・回収を確認済み|次は7.3 SDK・短い試遊と整理。host完全保存費用と4,000の64Hz未達|
+|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る|
+|7|7.1a accepted Fork、7.1b Large Game／ECS、7.2可視Lab／Console、7.3独立SDK10・保存再利用・必要な再開・30秒2条件を確認済み|限定試用入口まで接続。host／描画を含む64Hz、稼働4,000・密集と生成burst予算は未達／未確認|
 
 ## 初回の変更と証拠
 
@@ -329,3 +329,49 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 ビルドはSample／Console／Labの最小CoreCLRだけ。CaptureとLab Windowの各namespace参照不足、普通のNative lockとCoreCLRのNU1004を3小JSONに残し、型参照と私有offline restore設定を修正した。成功済みSample／ConsoleはLab-only修正で再実行せず、各製品の最終compileは警告0・error0。外部共有lockは変更せず、私有mirror／cache-only restoreで検査した。長いPlay／性能／Native／SDK／旧128Tick・全旧suiteは今回行っていない。
 
 最終source642fileのhashを実checkoutと照合し、私有mirror／build／shader／Reload候補・終了済みRunner、不要な途中保存1,898file・260,713,337bytesを削除。記録は `artifacts/physics-large-world/stage7-development/`。短いJSON、PNG、Console final8,588bytes、Lab latest610,954／明示pending125,067bytesを残した。次は7.3の独立SDK10、作者側の生成・再開と短い通常JIT／自然GCの試遊計測へ進む。全体copy／host完全保存と64Hz残務は保持する。
+
+## 工程7.3: 独立SDK10・保存再利用・30秒のStep費用
+
+基準は工程7.2コミット `421df54`。[制作契約](../spec/physics-large-development-v1.md)の独立SDK10と、[保存の再利用](../spec/physics-large-game-v1.md)を追加した。完全writer・長さ・SHAが成功した私有bytesだけを共有し、公開Saveは独立copyを返す。全Execute候補で失効させ、failed候補は元cacheを保持する。外部Load・codec・fingerprint・保存長計数は維持した。これは同じ受理状態の繰り返しwriterの削減であり、毎Tickの新保存やhostのcopy／hash／wireを省く変更ではない。
+
+SDK10はschema／ID／serializer／migration／factoryを厳密に照合し、Large専用Programと公開Game／表示／Capture sourceを生成する。CLIの `PhysicsLargeMutableDevelopment` create／専用openと、Consoleの明示Large alias推定を接続した。SDKはSample assemblyや旧64Body sourceを要求せず、framework・language・development・compiled Logic SHAを自身で宣言する。保存からprofile／recipe／seedを継承し、fresh-onlyの初期countと保存の同時指定を拒否する。旧SDK7のLarge options拒否を維持した。
+
+最小Release CoreCLRのSample11project、CLI10project、独立SDK11project、修正したConsole12projectを逐次compileし、すべて最終警告0・error0。SDK生成は実CLIから行い、空の私有親Directory.Build.propsでrepositoryの設定継承を遮断してbuildした。namespaceのみの生成10sourceと現production8template、全manifest receiptを照合した。Sample source432fileとSDK側の凍結source583file、全記録productのhashを実checkoutと照合してから整理した。
+
+保存cacheの35focusedは公開配列所有、Fork共有と独立編集、全action失効、完全Load、遅いlogic失敗のFIFO／RNG保持と再開に絞った。CLI／Consoleの12確認はstrict tuple・option・旧SDK7拒否と新入口の引数解決。正しい引数の確認は私有の意図的失敗launcherまでで、可視Consoleの再認証とは呼ばない。可視GPUの根拠は7.2を維持し、今回のGPU／旧full suiteを繰り返していない。
+
+実Sample／SDKの別PID CPU Runnerを、NaturalSleep・独自seed・3BodyのDEVHOST1から起動した。Play→固定8Tick→Pause→Exitが正常で、完全LMUTGM01は別の公開手動8Step ownerと一致、Sample／SDKの完全checkpointも一致した。Playログは操作packet／NDJSONを生成せず、実Module2／2 unloadを確認。初回の起動確認は診断が既存Reload必須の `DOTNET_MODIFIABLE_ASSEMBLIES=debug` を渡さずMETHOD_UPDATE_DISABLEDでready前停止した。診断の子環境と失敗stderr保存だけを直し、Sampleだけ再compileして起動確認を再実行した。先に成功した35cache確認のproductionは変更していない。小さいfailure JSONを保持する。
+
+### 30秒連続Stepの観測
+
+Windows x64、CoreCLR10.0.12、論理16、caller workers4、通常tiered JIT・自然workstation GC／Interactive。固定dtのGame Execute Stepを休止なしで各30秒実行した。物理・ECS・trusted候補・内部保存長計数を含み、明示Save／Load・Inspect／host／描画は窓外。固定64Hzの実時間Playや描画FPSを測った値ではない。静止・接触なし・ゼロ重力のraw Sphere／Box、Joint／CCDなし。今回の実Island Jobs／rangesは0で、workers4を並列負荷の実績としない。
+
+|条件|通常warm Tick|測定Tick|p50／p95／p99 ms|最大ms|15.625ms超|全thread割当MB/Tick|
+|---|---:|---:|---|---:|---:|---:|
+|1,000総Body、Dynamic999、Sleepなし|16|5,062|5.7122／7.0727／8.3486|37.6902|16|3.6225|
+|4,000総Body、Dynamic3,999が通常Stepで全Sleep|64|6,663|4.3758／5.5522／6.4653|11.7210|0|6.2175|
+
+MBは10進。両条件のp95≤12／p99≤15.625msは満たしたが、1,000には16回の外れ値があり安定64Hzとしない。4,000はactive0の限定結果で、一般稼働4,000や密集の保証ではない。Gen0／1／2は1,000で1760／908／908、4,000で3466／2802／2138。毎Tickの全体copyと割当は残る。
+
+親の1秒間隔sampleによるprivate peakは70,234,112／81,723,392bytes。子の構築・warmを含むwindow終了までのprocess lifetime working-set peakは102,625,280／180,264,960bytes。前者は瞬間最大ではなく、両値とも窓外の完全Save／Loadのpeakを含まない。毎Tickの詳細traceを残さず、小さい集計とsampleだけを保持した。
+
+|窓外の単発観測|1,000 ms／割当MB|4,000 Sleep ms／割当MB|
+|---|---:|---:|
+|明示cold Save|11.6647／19.274|38.6196／78.973|
+|同状態のcache-hit Save|2.0149／0.950|0.6514／3.849|
+|完全外部Load|137.1956／113.599|508.5053／467.280|
+
+coldとhitは同じ状態の別経路各1回で、旧→新AB改善率や平均として扱わない。完全保存は950,304／3,849,328bytes。終了状態と、Impulse／RNGを保留した完全保存から1Step再開した状態・全delta／event hashが一致した。以前の128Tickを再実行していない。
+
+別の保護Body1 ownerで、同期1,000受付62.3905＋次Tick全件完了70.4198＝132.8103ms。停止中生成の100ms目標には届かず、稼働中の1Tick予算も超える。明示split1,000受付0.8907ms、続く4Tickは37.4389／26.2117／33.0170／35.2435msで256／256／256／232を生成した。4Tick完了は確認できたが、分割しても各Tickの15.625ms目標を満たさない。fresh ownerでの単発観測であり、両modeのJIT／GC条件を揃えた改善率は作らない。
+
+### 整理と次の優先順
+
+`stage7-sdk/` と `stage7-trial/` に小さいJSON・source／product hash、起動失敗1件、必要な初期／終端checkpointだけを残した。8記録processの終了とModule2／2の回収を確認し、私有mirror／build／生成SDK／offline CLI cache・終了済みcompiler、不要log／marker、同一checkpointの重複を2,267file・258,411,351bytes削除した。共有工具／NuGet cacheは保持する。
+
+工程7.3までの限定試用入口は接続済みで、計画全体の性能受入・出荷完了とは区別する。残る作業は次の順とする。
+
+1. 工程1の状態を持つ生成／削除journalを集約し、1,000生成の受付＋完了とsplit Tick費用を下げる。
+2. 工程2／5の全体copy・寿命集合・allocator・ECS mirrorとSleep graphを削減し、一般active数を中心に処理する。3.62／6.22MB/Tickを残したまま規模保証を広げない。
+3. 工程6の密な最大Island／Joint準備、一般Controller／Cast／Shape・Joint・Mesh CCDを必要なSceneから拡張する。既存の限定結果を一般4,000性能へ置き換えない。
+4. 工程7の新状態cold Save・外側checkpoint／wire・描画を含むPlay応答を短く測り、必要な費用を削減する。現在の同状態Save再利用だけでhost64Hzを達成したとはしない。

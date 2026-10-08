@@ -31,14 +31,29 @@ internal static partial class PhysicsDevelopmentProgram
             if(profile is not null&&profile!=savedProfile)throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_PROFILE");
             profile??=savedProfile;
         }
+        bool largeSdk=false;
+        string largeManifest=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!,"game-sdk-manifest.json");
+        if(File.Exists(largeManifest))
+        {
+            using var json=JsonDocument.Parse(File.ReadAllBytes(largeManifest));var declared=json.RootElement;
+            if(declared.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==10)
+            {
+                largeSdk=declared.GetProperty("templateId").GetString()=="physics-large-mutable-development-v1"
+                    &&declared.GetProperty("serializer").GetString()=="DEVHOST1/LMUTGM01/RIGSES37"
+                    &&declared.GetProperty("saveMigration").GetString()=="current-only-version1-strict-no-profile-or-layout-migration"
+                    &&declared.GetProperty("factory").GetString()=="Generated."+declared.GetProperty("gameName").GetString()+".PhysicsLargeMutableGame";
+                if(!largeSdk)throw new ArgumentException("Invalid SDK10 large Game factory contract.");
+            }
+        }
         if(profile is null)
         {
             string manifest=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!,"game-sdk-manifest.json");
             bool controllerProject=Path.GetFullPath(project).Equals(Path.Combine(Path.GetFullPath(root),"src","Samples.PhysicsController","Samples.PhysicsController.csproj"),StringComparison.OrdinalIgnoreCase);
             if(File.Exists(manifest)){using var json=JsonDocument.Parse(File.ReadAllBytes(manifest));controllerProject|=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var id)&&id.GetString()=="physics-controller-development-v1";}
-            profile=controllerProject?"dynamic16":"walk";
+            profile=largeSdk?gameProfile??"large1000":controllerProject?"dynamic16":"walk";
         }
         bool large=profile is "large1000" or "large4000";
+        if(largeSdk&&!large||large&&File.Exists(largeManifest)&&!largeSdk)throw new ArgumentException("Large aliases require SDK10 or the actual Large Sample; old SDK7 is unchanged.");
         if(large){if(gameProfile is not null&&gameProfile!=profile)throw new ArgumentException("Large Console game profile must match its alias.");gameProfile=profile;}
         bool ragdoll=profile is "ragdoll" or "ragdoll-mixed" or "ragdoll-mixed-converged" or "ragdoll-mixed-coupled";
         bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28";
@@ -72,7 +87,6 @@ internal static partial class PhysicsDevelopmentProgram
                 if(profile=="coupled26"&&!coupled)throw new ArgumentException("Coupled26 requires PHYCGM26-capable SDK9 or Samples.PhysicsController.");
             }
         }
-        if(large&&logLevel==DevelopmentLogLevel.Detailed)throw new ArgumentException("Large Console uses play|test logs.");
         if(production||ragdoll||large)logLevel??=DevelopmentLogLevel.Test;
         if(legacySnapshot is not null&&(!verify||profile!="mutable"))throw new ArgumentException("--legacy-snapshot requires mutable Console verification.");
         if(measureLoad is not null&&(verify||profile!="controller"||snapshot is not null||loadIterations is <1 or >10)||measureLoad is null&&loadIterations!=3)throw new ArgumentException("--measure-controller-load requires controller without verify/startup snapshot; iterations 1..10.");
