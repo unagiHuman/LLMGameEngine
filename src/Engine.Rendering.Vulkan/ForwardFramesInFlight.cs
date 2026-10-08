@@ -10,14 +10,15 @@ public sealed record RenderGpuInFlightObservation(int Capacity, int Pending, int
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed class GpuFrameSlot
+    private sealed class GpuFrameSlot(bool legacySnapshots)
     {
         internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
         internal NativeBuffer? Upload;
+        internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
         internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
-        internal readonly List<(NativeBuffer Target, ulong Offset, byte[] Bytes)> Writes = [];
+        internal readonly RenderGpuUploadStaging<NativeBuffer> Uploads = new(legacySnapshots);
         internal RenderThreadDeferredCompletion<RenderFrameCompletion>? Completion;
         internal RenderOwnedMeshCopyCache.Batch? MeshCopies;
         internal SharedGpuPublication Publication;
@@ -34,6 +35,9 @@ public sealed unsafe partial class ForwardRenderer
     private Fence _baseFenceForFrames;
     private int _gpuFramesPeak, _gpuFramesBeforeFirstCompletion;
     private long _gpuFramesSubmitted, _gpuFramesCompleted, _gpuFrameUploadBytes, _gpuFrameWaits;
+    private readonly bool _legacyGpuUploadSnapshots=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_GPU_UPLOAD_SNAPSHOTS")=="1";
+    private long _retiredGpuUploadAppends,_retiredGpuUploadReuses,_retiredGpuUploadGrowths,_retiredGpuUploadCopiedBytes;
+    private long _directWriteCalls,_directWriteBytes;
     internal bool HasPendingGpuFrames => _pendingGpuFrames.Count != 0;
     internal void ConfigureGpuFramesInFlight(int capacity)
     {
@@ -45,7 +49,7 @@ public sealed unsafe partial class ForwardRenderer
         _baseCommandForFrames=_command;_baseFenceForFrames=_fence;
         for (int i = 0; i < capacity; i++)
         {
-            var slot = new GpuFrameSlot(); _gpuFrames.Add(slot);
+            var slot = new GpuFrameSlot(_legacyGpuUploadSnapshots); _gpuFrames.Add(slot);
             var create = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo,
                 QueueFamilyIndex = DeviceInfo.QueueFamily, Flags = CommandPoolCreateFlags.ResetCommandBufferBit };
             Check(_vk.CreateCommandPool(_device, in create, null, out slot.Pool), "FramePool"); Created();
@@ -79,7 +83,23 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own(); return new(_gpuFrames.Count == 0 ? 1 : _gpuFrames.Count, _pendingGpuFrames.Count,
             _gpuFramesPeak, _gpuFramesSubmitted, _gpuFramesCompleted, _gpuFramesBeforeFirstCompletion,
-            _gpuFrames.Sum(s => (long)(s.Upload?.Allocation ?? 0)), _gpuFrameUploadBytes, _gpuFrameWaits);
+            _gpuFrames.Sum(s => (long)(s.Upload?.Allocation ?? 0)+s.RetainedUploads.Sum(b=>(long)b.Allocation)), _gpuFrameUploadBytes, _gpuFrameWaits);
+    }
+    /// <summary>Managed slot snapshots and separate non-slot Write counters, including after Dispose.
+    /// This does not measure native staging capacity, GPU time or completed GPU work.</summary>
+    public RenderGpuUploadObservation InspectGpuUploads()
+    {
+        if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
+        int count=0,capacity=0,pending=0,terminal=0;long storage=0;
+        long appends=_retiredGpuUploadAppends,reuses=_retiredGpuUploadReuses,growths=_retiredGpuUploadGrowths,copied=_retiredGpuUploadCopiedBytes;
+        foreach(var slot in _gpuFrames)
+        {
+            var value=slot.Uploads.Inspect();count+=value.Count;capacity+=value.Capacity;
+            if(value.Pending)pending++;if(value.Terminal)terminal++;storage+=value.StorageBytes;
+            appends+=value.Appends;reuses+=value.Reuses;growths+=value.Growths;copied+=value.CopiedBytes;
+        }
+        return new(_ownerThread,_legacyGpuUploadSnapshots?"legacy-snapshots":"slot-arena",_gpuFrames.Count,
+            count,capacity,pending,terminal,appends,reuses,growths,storage,copied,_directWriteCalls,_directWriteBytes);
     }
     internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderFramePacket packet, long id, long enqueued,
         RenderThreadDeferredCompletion<RenderFrameCompletion>? target=null)
@@ -109,11 +129,12 @@ public sealed unsafe partial class ForwardRenderer
         // Resource/layout replacement and new asset uploads run only with no pending native users.
         // Values-only updates below are captured into private bytes for this frame's GPU upload.
         PrepareGpuFrameAssets(input);
+        slot.Uploads.BeginFrame();
         var command = _command; var fence = _fence;
         slot.Completion = target??new(static()=>{});slot.MeshCopies=meshCopies;
         slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
         slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
-        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Writes.Clear(); slot.Finish = null;
+        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null;
         _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;
         try
         {
@@ -127,6 +148,7 @@ public sealed unsafe partial class ForwardRenderer
                 SetColorUniforms(pass.Id,_colorUniformValues[pass.Id]);
             ExecutePipelineCore(input, false, true, false, slot.Publication, prepared);
             if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
+            slot.Uploads.MarkSubmitted();
             var ticket = slot.Completion.Task;
             _pendingGpuFrames.Enqueue(slot); _gpuFramesSubmitted++;
             _gpuFramesPeak = Math.Max(_gpuFramesPeak, _pendingGpuFrames.Count);
@@ -137,8 +159,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             _frameUniformUploaded = false; _uploadedInstancePayload = null;
             foreach(var material in _materials.Values)material.ValueHash="";
-            slot.Writes.Clear(); slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;
-            if (slot.Submitted) { Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
+            slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;
+            if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
+            else { slot.Uploads.AbortBeforeSubmit();ReleaseRetainedGpuUploads(slot); }
             throw;
         }
         finally { _recordingGpuFrame = null; _command = command; _fence = fence; }
@@ -167,19 +190,26 @@ public sealed unsafe partial class ForwardRenderer
             DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
         _vk.CmdPipelineBarrier(_command, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit,
             0, 1, in boundary, 0, null, 0, null);
-        int count = slot.Writes.Sum(w => w.Bytes.Length);
-        if (count == 0) return;
-        if (count > 64 * 1024 * 1024) throw new RenderContractException("GPU_FRAMES_UPLOAD_BUDGET");
+        int first=slot.Uploads.RecordedCount;
+        if(first==slot.Uploads.Count)return;
+        int count=slot.Uploads.ByteCount;
         if (slot.Upload is null || slot.Upload.Bytes < (ulong)count)
         {
-            if (slot.Upload is not null) Free(slot.Upload);
-            slot.Upload = Buffer((ulong)((count + 4095) / 4096 * 4096), BufferUsageFlags.TransferSrcBit);
+            var grown=Buffer((ulong)((count + 4095) / 4096 * 4096), BufferUsageFlags.TransferSrcBit);
+            if (slot.Upload is not null)
+            {
+                // Recorded CmdCopyBuffer entries keep their source Handle until this slot's
+                // successful Fence, even if another Begin/Record grows the native staging.
+                if(first>0)slot.RetainedUploads.Add(slot.Upload);else Free(slot.Upload);
+            }
+            slot.Upload = grown;
         }
-        ulong offset = 0;
-        foreach (var write in slot.Writes)
+        long uploadBytes=0;
+        for(int i=first;i<slot.Uploads.Count;i++)
         {
-            WriteImmediate(slot.Upload, write.Bytes, offset);
-            var copy = new BufferCopy(offset, write.Offset, (ulong)write.Bytes.Length);
+            var write=slot.Uploads.At(i);ulong offset=(ulong)write.SourceOffset;
+            WriteImmediate(slot.Upload, slot.Uploads.Read(i), offset);
+            var copy = new BufferCopy(offset, write.TargetOffset, (ulong)write.Length);
             _vk.CmdCopyBuffer(_command, slot.Upload.Handle, write.Target.Handle, 1, in copy);
             // Source and Post can write the same uniform/instance range during preparation.
             // Preserve the last host write even when staged GPU copies overlap.
@@ -187,9 +217,9 @@ public sealed unsafe partial class ForwardRenderer
                 SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.TransferWriteBit};
             _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.TransferBit,
                 0,1,in ordered,0,null,0,null);
-            offset += (ulong)write.Bytes.Length;
+            uploadBytes+=write.Length;
         }
-        _gpuFrameUploadBytes += count; slot.Writes.Clear();
+        _gpuFrameUploadBytes += uploadBytes;slot.Uploads.Recorded();
         var ready = new MemoryBarrier { SType = StructureType.MemoryBarrier,
             SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
         _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
@@ -229,6 +259,7 @@ public sealed unsafe partial class ForwardRenderer
         slot.Finish!(); slot.Finish = null;
         if(slot.MeshCopies is{} meshCopies)_ownedMeshCopies!.Commit(meshCopies);
         slot.MeshCopies=null;
+        slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);
         _lastReadbackObservation = new([], 0, slot.Serial, slot.Serial);
         var completed = new RenderFrameCompletion(slot.RendererId, slot.Publication.Frame,
             _lastReadbackObservation, slot.Enqueued, slot.Started, Stopwatch.GetTimestamp(), slot.Parameters);
@@ -240,13 +271,19 @@ public sealed unsafe partial class ForwardRenderer
     private void FailGpuFrameTickets(Exception error)
     {
         while (_pendingGpuFrames.TryDequeue(out var slot))
-        { slot.Completion?.TrySetException(error); slot.Completion = null; slot.Finish = null; slot.MeshCopies=null;slot.Writes.Clear(); }
+        { slot.Completion?.TrySetException(error); slot.Completion = null; slot.Finish = null; slot.MeshCopies=null;slot.Uploads.FailSubmitted(); }
     }
+    private void ReleaseRetainedGpuUploads(GpuFrameSlot slot)
+    {foreach(var buffer in slot.RetainedUploads)Free(buffer);slot.RetainedUploads.Clear();}
     private void DestroyGpuFrameCommands()
     {
         FailGpuFrameTickets(new RenderContractException("GPU_FRAMES_CLOSED"));
         foreach (var slot in _gpuFrames)
         {
+            var uploads=slot.Uploads.Inspect();
+            _retiredGpuUploadAppends+=uploads.Appends;_retiredGpuUploadReuses+=uploads.Reuses;
+            _retiredGpuUploadGrowths+=uploads.Growths;_retiredGpuUploadCopiedBytes+=uploads.CopiedBytes;
+            slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);
             if(slot.EffectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,slot.EffectPool,null);Destroyed();foreach(var set in slot.EffectSets.Values)if(set.Handle!=0)Destroyed();}
             if (slot.Fence.Handle != 0) { _vk.DestroyFence(_device, slot.Fence, null); Destroyed(); }
             if (slot.Pool.Handle != 0) { _vk.DestroyCommandPool(_device, slot.Pool, null); Destroyed(); }

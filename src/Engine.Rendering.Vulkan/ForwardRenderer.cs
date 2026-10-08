@@ -190,8 +190,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(_recordingGpuFrame is{} frame)
         {
             if((offset&3)!=0||(bytes.Length&3)!=0)throw new RenderContractException("GPU_FRAMES_UPLOAD_ALIGNMENT");
-            if(bytes.Length>0)frame.Writes.Add((buffer,offset,bytes.ToArray()));return;
+            frame.Uploads.Append(buffer,offset,buffer.Bytes,bytes);return;
         }
+        _directWriteCalls++;_directWriteBytes+=bytes.Length;
         WriteImmediate(buffer,bytes,offset);
     }
     private void WriteImmediate(NativeBuffer buffer,ReadOnlySpan<byte> bytes,ulong offset=0)

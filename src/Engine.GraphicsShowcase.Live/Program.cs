@@ -111,6 +111,7 @@ internal static class LiveShowcaseProgram
             string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0;
             var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; LiveReloadRecord? pendingPresent = null;
             ForwardCamera? previousCamera = null;
+            var valueUpdateModes=new HashSet<string>(StringComparer.Ordinal);
             float? fixedTime = options.TryGetValue("--fixed-time", out var time) ? float.Parse(time, System.Globalization.CultureInfo.InvariantCulture) : null;
             float? animationStep = options.TryGetValue("--animation-step", out var step) ? float.Parse(step, System.Globalization.CultureInfo.InvariantCulture) : null;
             if(animationStep is {} seconds&&(!float.IsFinite(seconds)||seconds<=0||seconds>.1f))throw new ArgumentOutOfRangeException("--animation-step");
@@ -180,6 +181,7 @@ internal static class LiveShowcaseProgram
                 long inputStart=observeFrames?Stopwatch.GetTimestamp():0;
                 var scene = module!.Instance.Frame(fixedTime ?? animation);
                 var updates = CollectParameters(module.Instance, fixedTime ?? animation);
+                foreach(var update in updates)valueUpdateModes.Add(update.Values.ValueUpdateMode);
                 var camera = scene.Camera;
                 if(previousCamera is not null&&(previousCamera.ViewProjection!=camera.ViewProjection||previousCamera.Eye!=camera.Eye))report.CameraChangedFrames++;
                 previousCamera=camera;
@@ -212,6 +214,8 @@ internal static class LiveShowcaseProgram
             report.GpuInFlight=active.InspectGpuInFlight();
             report.GpuTemporal=active.InspectGpuTemporal();
             report.OwnedMeshCopies=active.InspectOwnedMeshCopies();
+            report.GpuUploads=active.InspectGpuUploads();
+            report.ShaderValueUpdateModes=valueUpdateModes.Order(StringComparer.Ordinal).ToArray();
             report.FinalHistoryFrames = active.InspectColorHistory().Select(h => h.Frames).ToArray();
             if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
             Write(child, new("close")); var closed = Read(child); if (closed.Kind != "closed") throw new IOException("LIVE_CLOSE");
@@ -309,6 +313,7 @@ internal static class LiveShowcaseProgram
             report.RenderThread = renderHost?.Inspect();
             report.CpuJobs = renderHost?.TerminalCpuJobs;
             report.OwnedMeshCopiesAfterClose = active?.RetiredOwnedMeshCopies;
+            report.GpuUploadsAfterClose = active?.RetiredGpuUploads;
             if (consumerExitConfirmed && report.CleanupFailure is not null) ObserveUnrecoveredOwner(active, report);
             foreach (var rejectedOwner in rejectedOwners)
             {
@@ -729,6 +734,9 @@ internal sealed class LiveShowcaseReport
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderCpuJobObservation? CpuJobs{get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderOwnedMeshCopyObservation? OwnedMeshCopies{get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderOwnedMeshCopyObservation? OwnedMeshCopiesAfterClose{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuUploadObservation? GpuUploads{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuUploadObservation? GpuUploadsAfterClose{get;set;}
+    public string[] ShaderValueUpdateModes{get;set;}=[];
     public string FrameCompletionMode{get;set;}="inline";
     public string Status { get; set; } = "preparing";
     public int ProducerPid { get; set; }

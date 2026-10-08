@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-08の最新追加は[Time値更新・GPU upload割当削減](render-frame-allocation-progress.md)／[公開契約](../spec/render-frame-allocation-v1.md)。`codex/render-thread` のCoreCLR focused CPU80／同製品6000通常Frame比較45確認passed。検査済みimmutable Shader宣言とFrame別CPU arenaを再利用し、process累積割当6.704→3.160GB（52.9%減）、upload配列確保195,872→6回。画像一致・4History保持・通常転送0・回収を確認。reply p95 27.466→18.095msだが平均FPS68.376→67.306／16.667ms超762→967で全体高速化・安定60は未認証。次は残るexport／packet／owner準備の割当とwatcher／native・Present cadence。成功済みGPU2／Console、main再統合・故障同process回収・他Target・海の画質は別工程。以下の旧「次」は履歴。
+
 2026-10-08の最新追加は[owner直接通知・私有Mesh再利用](render-host-publication-progress.md)／[公開契約](../spec/render-host-publication-v1.md)。`codex/render-thread` のCoreCLR focused CPU39／同製品6000通常Frame比較36確認passed、通知p95 .0745→.0105ms、両modeのpayload copy1.516MB／process総割当約6.70GB。全体throughput80.793→76.772FPSで、通知短縮を全体高速化としない。画像一致・4History保持・通常転送0・回収を確認。次は値更新とupload snapshotの割当、CPU準備の外れ値とnative／Present待ち。成功済み工程・主branch再統合・故障回収・他Target・映像品質は別工程。以下の旧「次」は履歴。
 
 2026-10-08の最新追加は[host／Presentの長め計測とCPU Jobs](render-host-tail-progress.md)／[公開C#・所有・失敗／join・計測契約](../spec/render-cpu-jobs-v1.md)。`codex/render-thread`で同条件6000通常frameのJobs0／2比較と、私有Mesh重複copy削減・共通CPU Job System接続を実施。focused CPU40／最終比較30確認passed、画像一致・4History世代保持・通常転送0・正常回収を確認した。総割当15.981→11.346GB（Jobs0）。Jobsの性能差は試行間で逆転したため既定worker0を維持し、長期安定60／高速化は未認証。次はMainへの完了伝達／採用・consumerのcopy Fence待ちとwatcher／CPU準備。成功済みGPU2とConsole工程、main再統合・故障同process回収・NativeAOT／SDK／他Target・映像品質は別工程とする。以下の旧「次」は履歴。

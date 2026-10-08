@@ -1,0 +1,127 @@
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>Owner-thread CPU upload storage. StorageBytes excludes native staging allocations.
+/// Appends/CopiedBytes count accepted CPU snapshots, including later failed recordings.
+/// DirectWriteCalls/DirectWriteBytes describe writes outside a GPU frame slot.</summary>
+public sealed record RenderGpuUploadObservation(int OwnerThreadId, string Mode, int SlotCount,
+    int WriteCount, int WriteCapacity, int PendingSlots, int TerminalSlots, long Appends, long Reuses,
+    long Growths, long StorageBytes, long CopiedBytes, long DirectWriteCalls, long DirectWriteBytes);
+
+internal readonly record struct RenderGpuUploadStorageObservation(int Count, int Capacity, bool Pending,
+    bool Terminal, long Appends, long Reuses, long Growths, long StorageBytes, long CopiedBytes);
+
+// A slot owns both its CPU snapshot storage and ordered metadata until successful Fence
+// completion. It never lends a mutable array or accepts a replacement while pending/terminal.
+// The native upload buffer has a separate lifetime, handled by the renderer's slot.
+internal sealed class RenderGpuUploadStaging<TTarget>(bool legacySnapshots) where TTarget : class
+{
+    internal const int MaximumFrameBytes = 64 * 1024 * 1024;
+    internal readonly record struct Write(TTarget Target, ulong TargetOffset, int SourceOffset, int Length,
+        byte[]? Snapshot);
+    private enum State { Idle, Recording, Pending, Terminal, Retired }
+    private readonly int ownerThreadId = Environment.CurrentManagedThreadId;
+    private readonly List<Write> writes = [];
+    private byte[] storage = [];
+    private int bytes, recorded;
+    private State state;
+    private long appends, reuses, growths, copiedBytes;
+
+    internal int Count { get { Own(); return writes.Count; } }
+    internal int RecordedCount { get { Own(); return recorded; } }
+    internal int ByteCount { get { Own(); return bytes; } }
+
+    internal void BeginFrame()
+    {
+        Own(); Require(State.Idle); state = State.Recording;
+    }
+
+    internal void Append(TTarget target, ulong targetOffset, ulong targetBytes, ReadOnlySpan<byte> source)
+    {
+        Own(); Require(State.Recording); ArgumentNullException.ThrowIfNull(target);
+        if (targetOffset > targetBytes || (ulong)source.Length > targetBytes - targetOffset)
+            throw new RenderContractException("GPU_BUFFER_BOUNDS");
+        if ((targetOffset & 3) != 0 || (source.Length & 3) != 0)
+            throw new RenderContractException("GPU_FRAMES_UPLOAD_ALIGNMENT");
+        if (source.Length > MaximumFrameBytes - bytes)
+            throw new RenderContractException("GPU_FRAMES_UPLOAD_BUDGET");
+        if (source.Length == 0) return;
+        int next = bytes + source.Length;
+        writes.EnsureCapacity(writes.Count + 1);
+        byte[]? snapshot = null;
+        if (legacySnapshots) { snapshot = source.ToArray(); growths++; }
+        else
+        {
+            if (next > storage.Length)
+            {
+                int capacity = storage.Length == 0 ? 4096 : storage.Length;
+                while (capacity < next) capacity = Math.Min(MaximumFrameBytes, capacity * 2);
+                var grown = new byte[capacity]; storage.AsSpan(0, bytes).CopyTo(grown); storage = grown; growths++;
+            }
+            else reuses++;
+            source.CopyTo(storage.AsSpan(bytes, source.Length));
+        }
+        writes.Add(new(target, targetOffset, bytes, source.Length, snapshot));
+        bytes = next; appends++; copiedBytes += source.Length;
+    }
+
+    internal Write At(int index) { Own(); return writes[index]; }
+    internal ReadOnlySpan<byte> Read(int index)
+    {
+        Own(); var write = writes[index];
+        return legacySnapshots ? write.Snapshot! : storage.AsSpan(write.SourceOffset, write.Length);
+    }
+    // A second Begin/Record sees only new appends, retaining the first snapshots for the
+    // same slot's Fence. The renderer retains any native buffer referenced by an earlier record.
+    internal void Recorded() { Own(); Require(State.Recording); recorded = writes.Count; }
+
+    internal void MarkSubmitted()
+    {
+        Own(); Require(State.Recording);
+        if(recorded!=writes.Count)throw new RenderContractException("GPU_FRAMES_UPLOAD_UNRECORDED");
+        state = State.Pending;
+    }
+
+    internal void CompleteFence()
+    {
+        Own(); Require(State.Pending); Reset(); state = State.Idle;
+    }
+
+    internal void AbortBeforeSubmit()
+    {
+        Own(); Require(State.Recording); Reset(); state = State.Idle;
+    }
+
+    // Native Submit is authoritative: an exception before MarkSubmitted can still occur
+    // after QueueSubmit accepted the command. Terminal sealing preserves those snapshots.
+    internal void FailSubmitted()
+    {
+        Own();
+        if (state == State.Retired) throw new RenderContractException("GPU_FRAMES_UPLOAD_STATE");
+        state = State.Terminal;
+    }
+
+    // Called only by the renderer's private teardown after native idle/device-loss retirement
+    // has made retained command buffers safe to destroy. This helper creates no native proof;
+    // unlike successful CompleteFence, Clear never authorizes another frame on this slot.
+    internal void Clear()
+    {
+        Own(); Reset(); storage = []; writes.Capacity = 0; state = State.Retired;
+    }
+
+    internal RenderGpuUploadStorageObservation Inspect()
+    {
+        Own(); return new(writes.Count, writes.Capacity, state == State.Pending, state == State.Terminal,
+            appends, reuses, growths, legacySnapshots ? bytes : storage.Length, copiedBytes);
+    }
+
+    private void Reset() { writes.Clear(); bytes = recorded = 0; }
+    private void Require(State expected)
+    { if (state != expected) throw new RenderContractException("GPU_FRAMES_UPLOAD_STATE"); }
+    private void Own()
+    {
+        if (Environment.CurrentManagedThreadId != ownerThreadId)
+            throw new RenderContractException("RENDER_THREAD");
+    }
+}

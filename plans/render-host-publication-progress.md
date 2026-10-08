@@ -1,5 +1,7 @@
 # Render host の直接通知・Mesh copy 再利用の進捗
 
+値更新／GPU upload割当の後続工程は [render-frame-allocation-progress](render-frame-allocation-progress.md)に確定した。以下の測定値・原本は保持し、末尾の旧「次」はこの工程時点の履歴として読む。
+
 2026-10-08、`codex/render-thread` の `7115113` を基礎とする追加工程。公開契約は [render-host-publication-v1](../spec/render-host-publication-v1.md)。従来の長め計測と CPU Jobs 比較は [render-host-tail-progress](render-host-tail-progress.md) の原本・条件・結果を維持する。Windows CoreCLRのfocused CPU39／同製品比較36確認passed。通知とコピー量の局所改善を確認したが、全体throughputの高速化・安定60は認証しない。
 
 ## 今回の実装
