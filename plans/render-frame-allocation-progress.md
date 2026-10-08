@@ -1,5 +1,7 @@
 # Time値更新とGPU upload割当削減の進捗
 
+後続の1→2（Uniform export／検査／packing再利用→Live背景監視）は[Uniform準備・監視の進捗](render-uniform-watch-progress.md)で実装・確認した。以下の「次」と数値は本工程時点の履歴として保持する。
+
 2026-10-08、`codex/render-thread` の `91dd0ce` を基礎とする追加工程。公開契約は [render-frame-allocation-v1](../spec/render-frame-allocation-v1.md)。[owner直接通知・Mesh再利用](render-host-publication-progress.md)の成功結果を維持し、今回はShader値更新とGPU2 upload snapshotの管理割当に絞った。Windows CoreCLRのfocused CPU80／同製品比較45確認passed。process累積割当は約6.704→3.160GB、約52.9%減。全体throughputの改善・安定60は認証しない。
 
 ## 実装

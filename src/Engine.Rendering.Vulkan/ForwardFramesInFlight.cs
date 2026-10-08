@@ -144,8 +144,9 @@ public sealed unsafe partial class ForwardRenderer
             // Parameter operations are individually accepted, not an all-pass transaction.
             // Resend accepted values so a previous unsubmitted recording cannot leave
             // CPU inspection ahead of the native buffer contents.
-            foreach(var pass in _pipelinePaths!.ColorPipeline!.Passes.Where(p=>p.Shader is not null))
-                SetColorUniforms(pass.Id,_colorUniformValues[pass.Id]);
+            var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
+            for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
+                if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
             ExecutePipelineCore(input, false, true, false, slot.Publication, prepared);
             if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
             slot.Uploads.MarkSubmitted();

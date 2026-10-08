@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-08の最新追加は[Uniform準備の再利用と背景Reload監視](render-uniform-watch-progress.md)／[公開契約](../spec/render-uniform-watch-v1.md)。`codex/render-thread` のCoreCLR CPU32＋32／同製品3条件96／限定Reload20確認passed。全Pass再送と旧版保持を維持しUniform packing68,094→15,153、process割当1.285→1.193GB。ソースhashを専用workerへ移し、通知集約・2秒完全照合・fresh forced Reload・joinを確認。画像一致・4History保持・通常転送0・回収passed。別GPU実行重複とFPS82.939→76.974→70.288を残し、高速化・安定60は認証しない。次は残るMaterial／asset／packet準備とMain採用・native／Present。main再統合／故障回収／他Target／映像品質は別工程。以下の旧「次」は履歴。
+
 2026-10-08の最新追加は[Time値更新・GPU upload割当削減](render-frame-allocation-progress.md)／[公開契約](../spec/render-frame-allocation-v1.md)。`codex/render-thread` のCoreCLR focused CPU80／同製品6000通常Frame比較45確認passed。検査済みimmutable Shader宣言とFrame別CPU arenaを再利用し、process累積割当6.704→3.160GB（52.9%減）、upload配列確保195,872→6回。画像一致・4History保持・通常転送0・回収を確認。reply p95 27.466→18.095msだが平均FPS68.376→67.306／16.667ms超762→967で全体高速化・安定60は未認証。次は残るexport／packet／owner準備の割当とwatcher／native・Present cadence。成功済みGPU2／Console、main再統合・故障同process回収・他Target・海の画質は別工程。以下の旧「次」は履歴。
 
 2026-10-08の最新追加は[owner直接通知・私有Mesh再利用](render-host-publication-progress.md)／[公開契約](../spec/render-host-publication-v1.md)。`codex/render-thread` のCoreCLR focused CPU39／同製品6000通常Frame比較36確認passed、通知p95 .0745→.0105ms、両modeのpayload copy1.516MB／process総割当約6.70GB。全体throughput80.793→76.772FPSで、通知短縮を全体高速化としない。画像一致・4History保持・通常転送0・回収を確認。次は値更新とupload snapshotの割当、CPU準備の外れ値とnative／Present待ち。成功済み工程・主branch再統合・故障回収・他Target・映像品質は別工程。以下の旧「次」は履歴。

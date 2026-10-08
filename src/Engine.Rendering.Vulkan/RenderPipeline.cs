@@ -79,7 +79,8 @@ public sealed unsafe partial class ForwardRenderer
                     var data=ColorUniformData(pass);
                     var buffer=Buffer((ulong)data.Length*4,BufferUsageFlags.StorageBufferBit);
                     _pipelineBuffers.Add(id,buffer);_colorUniformIds.Add(id);
-                    _colorUniformValues.Add(pass.Id,pass.Uniforms.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal));
+                    var uniformState=new RenderUniformPreparationState(pass.Shader.Program,pass.Uniforms,id);
+                    _uniformPreparation.Add(pass.Id,uniformState);_colorUniformValues.Add(pass.Id,uniformState.AcceptedValues);_uniformPackedBuilds++;
                     Write(buffer,MemoryMarshal.AsBytes(data.AsSpan()));
                 }
             }
@@ -230,8 +231,10 @@ public sealed unsafe partial class ForwardRenderer
         Own();var pass=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==passId&&p.Shader is not null)
             ??throw new RenderContractException("COLOR_PLAN_PASS");
         var (values,owned)=ColorPipelineBuilder.ValidateUniforms(pass.Shader!.Program,uniforms);
+        _uniformPackedBuilds++;
         Wait();if(values.Length>0)Write(_pipelineBuffers[ColorUniformId(passId)],MemoryMarshal.AsBytes(values.AsSpan()));
-        _colorUniformValues[passId]=owned;ComputeReuseUniformsChanged(passId,values);_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        _uniformPreparation[passId].CommitPublic(values,owned);_colorUniformValues[passId]=owned;_uniformPublicUpdates++;
+        ComputeReuseUniformsChanged(passId,values);_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
     }
     public ColorPassInspection[] InspectColorPipeline()
     {
@@ -587,6 +590,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyRenderPipeline()
     {
+        _uniformPreparation.Clear();_colorUniformValues.Clear();_uniformShadowValidation=null;
         DestroyDeferredSourceFrame();
         DestroyGeometryCompute();
         _materialSourceGraphs.Clear();

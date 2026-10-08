@@ -186,6 +186,12 @@ public sealed class RenderShaderDefinition
     public IReadOnlyDictionary<string, RenderDirectionalShadow> Shadows => new Dictionary<string, RenderDirectionalShadow>(shadows, StringComparer.Ordinal);
     /// <summary>Explicit animation clock Uniforms excluded only from the temporal appearance signature.</summary>
     public IReadOnlyList<string> HistoryClockUniforms => Array.AsReadOnly(historyClocks.ToArray());
+    // Engine-only read access to immutable private values. No array or mutable container is returned.
+    internal int OwnedUniformCount=>uniforms.Count;
+    internal ReadOnlySpan<float> OwnedUniformValue(string name)=>uniforms.TryGetValue(name,out var value)?value:ReadOnlySpan<float>.Empty;
+    internal int OwnedSampleCount=>samples.Count;
+    internal bool TryGetOwnedSample(string name,out ColorSampleBinding value)=>samples.TryGetValue(name,out value!);
+    internal ReadOnlySpan<string> OwnedHistoryClockUniforms=>historyClocks;
     internal RenderShaderDefinition(object owner, RenderShaderKind kind, ShaderProgram program,
         IReadOnlyDictionary<string, float[]> values, IReadOnlyDictionary<string, ColorSampleBinding> resources,RenderLighting? lighting=null,IReadOnlyDictionary<string, TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string, RenderDirectionalShadow>? shadows=null,IEnumerable<string>? historyClocks=null,bool? legacyValueUpdates=null)
     {

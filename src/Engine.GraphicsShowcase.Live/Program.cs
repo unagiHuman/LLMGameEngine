@@ -16,6 +16,7 @@ internal static class LiveShowcaseProgram
     {
         if (args.Length > 0 && args[0] == "graphics-showcase") args = args[1..];
         if (args.Length == 3 && args[0] == "compiler-check" && args[1] == "--output") return LiveCompilerChecks.Run(args[2]);
+        if (args.Length == 3 && args[0] == "source-monitor-check" && args[1] == "--output") return LiveSourceMonitorChecks.Run(args[2]);
         if (args.Contains("--consumer")) return GraphicsShowcase.Run(args);
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
@@ -39,6 +40,7 @@ internal static class LiveShowcaseProgram
         if (File.Exists(output) || Directory.Exists(output)) return 2;
         Directory.CreateDirectory(output); Directory.CreateDirectory(Path.Combine(output, "consumer"));
         RenderThreadHost? renderHost = null;
+        LiveSourceMonitor? sourceMonitor = null;
         bool renderThreadEnabled = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_RENDER_THREAD") == "1";
         string? gpuFramesRequested=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT");
         if(!string.IsNullOrWhiteSpace(gpuFramesRequested)&&(gpuFramesRequested is not("1" or "2")||gpuFramesRequested=="2"&&!renderThreadEnabled))
@@ -62,7 +64,8 @@ internal static class LiveShowcaseProgram
             report.FrameCompletionMode = renderHost?.FrameCompletionMode ?? "inline";
             var source = Sources(options, root);
             report.SourcePaths = source.Files;
-            string initialFingerprint = Fingerprint(source.Files);
+            sourceMonitor = new LiveSourceMonitor(source.Files);
+            string initialFingerprint = sourceMonitor.InitialFingerprint;
             bool finiteReference = options.GetValueOrDefault("--finite-reference") == "true";
             bool savePipeline = options.GetValueOrDefault("--save-pipeline") == "true";
             using var compiler = new RenderLiveCompiler(source.Files, source.Type);
@@ -109,6 +112,7 @@ internal static class LiveShowcaseProgram
             active.ConnectionImported(connection.Id);
             var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window;
             string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0;
+            long forcedRefresh = 0;
             var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; LiveReloadRecord? pendingPresent = null;
             ForwardCamera? previousCamera = null;
             var valueUpdateModes=new HashSet<string>(StringComparer.Ordinal);
@@ -147,23 +151,33 @@ internal static class LiveShowcaseProgram
                 if (presentationState.CloseRequested) break;
                 double now = clock.Elapsed.TotalSeconds; if (!presentationState.Paused) animation += animationStep ?? (float)Math.Min(.1, now - last); last = now;
                 long watcherStart=observeFrames?Stopwatch.GetTimestamp():0;
-                bool forced = TakeRequest(output, "reload.request");
-                if (clock.ElapsedMilliseconds >= nextPoll || forced)
+                bool requestRefresh = TakeRequest(output, "reload.request");
+                if (requestRefresh) forcedRefresh = sourceMonitor.RequestRefresh();
+                if (sourceMonitor.Mode == "legacy-poll" && (clock.ElapsedMilliseconds >= nextPoll || requestRefresh))
                 {
                     nextPoll = clock.ElapsedMilliseconds + 100;
-                    string current = Fingerprint(source.Files);
+                    sourceMonitor.PollLegacy();
+                }
+                var sourceVersion = sourceMonitor.ReadCurrent();
+                bool forced = false;
+                if (forcedRefresh != 0 && sourceMonitor.TryReadRefresh(forcedRefresh, out var refreshedVersion))
+                { sourceVersion = refreshedVersion; forced = true; }
+                if (sourceVersion.Error is null)
+                {
+                    string current = sourceVersion.Fingerprint;
                     if (observed != current)
                     {
                         DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
                         if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
                         observed = current; changedAt = clock.ElapsedMilliseconds;
                     }
-                    if (forced || current != attempted && clock.ElapsedMilliseconds - changedAt >= 150)
+                    if (forced || forcedRefresh == 0 && current != attempted && clock.ElapsedMilliseconds - changedAt >= 150)
                     {
                         // No revision1 reply can survive the candidate/reconnect/owner swap below.
                         DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
                         if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
                         if (presentationState.CloseRequested) break;
+                        forcedRefresh = 0;
                         attempted = current;
                         var result = Reload(renderHost, compiler, cooker, paths, settings, effects, capabilities, driverCache, fixedTime ?? animation,
                             report.Revision + 1, output, finiteReference, savePipeline, saveSettings, child, ref module, ref active, retired, rejectedOwners, report);
@@ -215,6 +229,8 @@ internal static class LiveShowcaseProgram
             report.GpuTemporal=active.InspectGpuTemporal();
             report.OwnedMeshCopies=active.InspectOwnedMeshCopies();
             report.GpuUploads=active.InspectGpuUploads();
+            report.UniformPreparation=active.InspectUniformPreparation();
+            report.SourceMonitor=sourceMonitor.Inspect();
             report.ShaderValueUpdateModes=valueUpdateModes.Order(StringComparer.Ordinal).ToArray();
             report.FinalHistoryFrames = active.InspectColorHistory().Select(h => h.Frames).ToArray();
             if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
@@ -226,6 +242,13 @@ internal static class LiveShowcaseProgram
         catch (Exception error) { report.Status = "failed"; report.Failure = error.ToString(); Console.Error.WriteLine(error); }
         finally
         {
+            if (sourceMonitor is not null)
+            {
+                report.SourceMonitor ??= sourceMonitor.Inspect();
+                try { sourceMonitor.Dispose(); }
+                catch (Exception error) { report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure, "Source monitor: " + error); }
+                report.SourceMonitorAfterClose = sourceMonitor.Inspect();
+            }
             bool consumerExitConfirmed = child is null;
             if (child is not null)
             {
@@ -314,6 +337,7 @@ internal static class LiveShowcaseProgram
             report.CpuJobs = renderHost?.TerminalCpuJobs;
             report.OwnedMeshCopiesAfterClose = active?.RetiredOwnedMeshCopies;
             report.GpuUploadsAfterClose = active?.RetiredGpuUploads;
+            report.UniformPreparationAfterClose = active?.RetiredUniformPreparation;
             if (consumerExitConfirmed && report.CleanupFailure is not null) ObserveUnrecoveredOwner(active, report);
             foreach (var rejectedOwner in rejectedOwners)
             {
@@ -477,17 +501,6 @@ internal static class LiveShowcaseProgram
         }
         return new("Engine.Rendering.PipelineProbe.AureoleLiveModule", [Path.Combine(root, "src/Engine.Rendering.PipelineProbe/GraphicsShowcaseScene.cs"),
             Path.Combine(root, "src/Engine.Rendering.PipelineProbe/GraphicsShowcasePipeline.cs"), Path.Combine(root, "assets/showcase/aureole/AureoleLiveModule.cs")]);
-    }
-    private static string Fingerprint(string[] files)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (string file in files)
-        {
-            hash.AppendData(Encoding.UTF8.GetBytes(file));
-            try { if (new FileInfo(file).Length > 1024 * 1024) hash.AppendData("oversize"u8); else hash.AppendData(File.ReadAllBytes(file)); }
-            catch (IOException) { hash.AppendData("unavailable"u8); }
-        }
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
     private static bool TakeRequest(string output, string name)
     { string path = Path.Combine(output, name); if (!File.Exists(path)) return false; File.Delete(path); return true; }
@@ -736,6 +749,10 @@ internal sealed class LiveShowcaseReport
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderOwnedMeshCopyObservation? OwnedMeshCopiesAfterClose{get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuUploadObservation? GpuUploads{get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuUploadObservation? GpuUploadsAfterClose{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderUniformPreparationObservation? UniformPreparation{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderUniformPreparationObservation? UniformPreparationAfterClose{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public LiveSourceMonitorObservation? SourceMonitor{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public LiveSourceMonitorObservation? SourceMonitorAfterClose{get;set;}
     public string[] ShaderValueUpdateModes{get;set;}=[];
     public string FrameCompletionMode{get;set;}="inline";
     public string Status { get; set; } = "preparing";
@@ -820,4 +837,5 @@ internal sealed record LiveGcSnapshot(long Ticks,long TotalAllocatedBytes,int Ge
 [JsonSerializable(typeof(LiveSources))]
 [JsonSerializable(typeof(LiveCompileObservation))]
 [JsonSerializable(typeof(LiveCompilerCheckReport))]
+[JsonSerializable(typeof(LiveSourceMonitorCheckReport))]
 internal sealed partial class LiveJson : JsonSerializerContext;
