@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程7.1aのaccepted専用Mutable Session Forkまで確認済み。[進捗](plans/physics-large-world-progress.md)／[所有契約](spec/physics-owned-pages-v1.md)。外部Load／Saveは完全検査を維持し、FIFO・RNG・Body／Joint世代・全flagsを独立ownerへ引継ぐ。単一current54focused／34hash／5拒否、workers1/2/4・失敗drain、1,000/4,000 Forkと完全Loadが一致。性能比較なし。私有cache410file・16.61MB削除。次は7.1bの独立Large Game／一般ECS、集計選択Inspect、その後Lab／Console／SDK。全体copy／graph・一般Controller／CCD・64Hzは残る。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程6.4の既存Large形状混在まで確認済み。[進捗](plans/physics-large-world-progress.md)／[範囲](spec/physics-large-shapes-v37.md)。新production不要、単一productの35focused／9hash／6拒否passed。小Capsule／Hull／Compound接触を公開Narrowphase全探索と照合、Load／Fork／workers1/2/4一致。全Dynamic1,000/4,000の共有6形状は各1Tick・保存0.340/1.361MB、最大8×32CompoundHull2,356Bodyの16MiB超過を親保持で拒否。RagdollunmappedHullの旧拒否維持。私有cache408file・16.51MB削除。次は工程7.1の新Large Game／一般ECS、accepted専用Session Fork・集計選択Inspect、その後Lab／Console／SDK。密接触・全体copy／graph・一般Controller／CCD・64Hzは残る。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程6.3.1の全Static空position反復まで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-large-controller-v37.md)。限定serialの初回完全接触空から60pass省略、logical16・終端残差・Kin／Trigger・Jobs／Legacy旧経路維持。旧37／新61focused、13hash／6拒否・workers1/2/4・Legacy1scene一致。filtered Controller4,000は450.965→435.957msで改善は約3%、全体準備と64Hzは残る。私有cache815file・33.56MB削除。次は既存LargeのCapsule／Hull／Compound混在・asset容量確認、その後のGame／Lab／Console／SDK。以下は工程時点の履歴。

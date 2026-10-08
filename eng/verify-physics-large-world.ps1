@@ -4,12 +4,13 @@ param(
     [ValidateSet('BeforeBuild','CurrentBuild','Baseline','Compare','Verify')][string]$Action='Compare',
     [string]$BaselineCommit='2042da8',
     [string]$OutputDirectory='artifacts/physics-large-world/stage1',
-    [ValidateSet('mutable-scale','mutable-pages','mutable-spatial','mutable-large','mutable-burst','mutable-sleep','mutable-position-reuse','mutable-id-order','mutable-plane-reuse','large-sphere-ccd','large-ragdoll-ecs','large-capsule-controller','large-static-position','large-mixed-shapes')][string]$DiagnosticMode='mutable-scale',
+    [ValidateSet('mutable-scale','mutable-pages','mutable-spatial','mutable-large','mutable-burst','mutable-sleep','mutable-position-reuse','mutable-id-order','mutable-plane-reuse','large-sphere-ccd','large-ragdoll-ecs','large-capsule-controller','large-static-position','large-mixed-shapes','mutable-fork')][string]$DiagnosticMode='mutable-scale',
     [string]$RunName='final'
 )
 $ErrorActionPreference='Stop'
-if($Action -eq 'Verify' -and $DiagnosticMode -ne 'large-mixed-shapes'){throw 'Verify is limited to large-mixed-shapes single-product diagnostics'}
-if($DiagnosticMode -eq 'large-mixed-shapes' -and $Action -notin @('CurrentBuild','Verify')){throw 'large-mixed-shapes uses CurrentBuild then single-product Verify'}
+$singleProductModes=@('large-mixed-shapes','mutable-fork')
+if($Action -eq 'Verify' -and $DiagnosticMode -notin $singleProductModes){throw 'Verify is limited to single-product diagnostics'}
+if($DiagnosticMode -in $singleProductModes -and $Action -notin @('CurrentBuild','Verify')){throw "$DiagnosticMode uses CurrentBuild then single-product Verify"}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
 if(!$taskOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Use task output inside this checkout'}

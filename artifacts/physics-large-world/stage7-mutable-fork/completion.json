@@ -1,0 +1,15 @@
+{
+  "focusedChecks": 54,
+  "productionCommit": "47ca501",
+  "verification": "single-current-product",
+  "status": "passed",
+  "privateCleanup": {
+    "bytes": 16613035.0,
+    "files": 410,
+    "removed": true
+  },
+  "rejections": 5,
+  "diagnosticFiles": 23,
+  "scope": "Single current product; trusted MutableRigidSession.Fork compared with unchanged public full Load/Save for small plain12/joint13/authoring14/Large37 profiles2/3. Owned pending containers/body bytes, caller/getter arrays, bidirectional queue/RNG/components, full handles and Joint lifetimes, compact final changes/events and workers1/2/4, late ECS failure drain and reentrant rejection/held state. One normal public Sleep step establishes proof; Fork inherits and external Load resets derived proof observations outside authority hashes.1000/4000 only one Fork and full Load each at Tick0. No comparative timing, large Step/performance, old pipelines/header suite/128Ticks/Game/GPU.",
+  "semanticHashes": 34
+}

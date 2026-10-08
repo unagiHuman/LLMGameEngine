@@ -11,7 +11,7 @@
 |4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
 |6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る。次は工程7の制作接続|
-|7|未着手|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
+|7|7.1aのaccepted専用Mutable Session Forkを確認済み。7.1bの独立Large Game／一般ECSへ進む|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
 
 ## 初回の変更と証拠
 
@@ -288,3 +288,13 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 これは大規模混在の機能・保存・容量確認で、旧→新性能比較や4,000全対Narrowphase、密接触・64Hz・一般CCD／Controller／Ragdoll Hull対応ではない。前suite／header／128Tick／GPU／hostを繰り返していない。次は工程7.1の新Large Game／一般ECSとaccepted専用Fork、集計・選択Inspect、同期batchと明示split、独立保存予算へ進む。
 
 小さい3JSONは `artifacts/physics-large-world/stage6-mixed-shapes/`。診断22fileのsource hashを実checkoutと照合し、私有source／Build／CLI cache408file・16,508,262bytesを削除済み。
+
+## 工程7.1a: accepted専用Mutable Session Fork
+
+基準は工程6.4コミット `47ca501`。[公開所有契約](../spec/physics-owned-pages-v1.md)の `MutableRigidSession.Fork()` を追加した。受理済み状態からECS／Physicsの公開Forkを使い、全profile・容量・flags・次のJoint世代を保持する。Binding・lineage・Joint寿命・FIFO・command・Body payloadは独立所有し、immutable componentだけ共有する。外部Load／Restore／Saveを変更せず、accepted複製でSave→Loadや全decoded検査を繰り返さない。
+
+単一currentの最小6project Release CoreCLR buildは警告0・error0、54focused確認、34完全状態／差分／event等hashと5拒否がpassed。小plain12／joint13／authoring14／Large37の保留FIFO、両側Queue／RNG／component、Body・Joint寿命再利用、workers1／2／4、遅いECS失敗drainと再入拒否後の完全状態保持を公開完全Load参照と照合した。通常の公開Stepで作ったSleep proofはForkで引き継ぎ、外部Loadでは派生proofが初期化されても完全数値状態は一致する。
+
+総Body1,000／4,000はForkと完全Loadを各1回だけ行い、保存906,257／3,621,257bytes、完全保存・Binding・容量一致を確認した。大規模Step／性能比較、128Tick再試験、旧header全suite、Game／GPUは今回実行していない。
+
+記録は `artifacts/physics-large-world/stage7-mutable-fork/` の3JSON。最終診断source23CSのhash・bytesをbuild台帳と照合し、私有source／build／CLI cache410file・16,613,035bytesを削除した。次は7.1bの新Large Game／一般ECS、12MiB current-only保存、同期batch／明示splitと集計＋選択1体Inspect。その後7.2のLab／Console、7.3のSDK・短い試遊へ進む。hostの完全保存費用、全体copy／graphと64Hz残務はこのForkだけでは解消しない。
