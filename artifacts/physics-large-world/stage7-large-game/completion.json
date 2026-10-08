@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "checkpoint": "3bb100d",
+  "focusedChecks": 93,
+  "semanticHashes": 55,
+  "rejections": 6,
+  "sourceFileCount": 427,
+  "sourceSha256": "04cae912612e89304ca271810b15f2c0a36b33518d815019834c9eb06f70376a",
+  "diagnosticFiles": 6,
+  "privateCleanup": {
+    "bytes": 107769712.0,
+    "removed": true,
+    "files": 794
+  },
+  "scope": "Actual eleven-project Samples.PhysicsMutable CoreCLR CPU product. Old three Game codecs only initial/pending/oneStep Load/Fork exact. New small sync128, explicit split512 drained256 perTick, fulltuple input/delete/slot reuse, atomic postPhysics logic failure, monotonic reset, accepted exact Session counting length, normal tiny Sleep64 and bounded DevelopmentOwner journal/restart/wire.1000/4000 initial+oneTick then one pending-input/RNG restart suffix. Metadata uses a CPU DevelopmentReply fixture with compact identity and aggregate/selected Inspect; renderer/frame/reply Console integration remains Stage7.2. No renderer/GPU/IL build/SDK/Native or old full128Tick suites."
+}

@@ -11,7 +11,7 @@
 |4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
 |6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る。次は工程7の制作接続|
-|7|7.1aのaccepted専用Mutable Session Forkを確認済み。7.1bの独立Large Game／一般ECSへ進む|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
+|7|7.1a accepted専用Mutable Session Forkと7.1b独立Large Game／一般ECS・集計選択Inspect・同期／split・保存再開をCPU確認済み|次は7.2可視Lab／Console、7.3 SDK・短い試遊と整理。host完全保存費用と4,000の64Hz未達|
 
 ## 初回の変更と証拠
 
@@ -298,3 +298,20 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 総Body1,000／4,000はForkと完全Loadを各1回だけ行い、保存906,257／3,621,257bytes、完全保存・Binding・容量一致を確認した。大規模Step／性能比較、128Tick再試験、旧header全suite、Game／GPUは今回実行していない。
 
 記録は `artifacts/physics-large-world/stage7-mutable-fork/` の3JSON。最終診断source23CSのhash・bytesをbuild台帳と照合し、私有source／build／CLI cache410file・16,613,035bytesを削除した。次は7.1bの新Large Game／一般ECS、12MiB current-only保存、同期batch／明示splitと集計＋選択1体Inspect。その後7.2のLab／Console、7.3のSDK・短い試遊へ進む。hostの完全保存費用、全体copy／graphと64Hz残務はこのForkだけでは解消しない。
+
+## 工程7.1b: 独立Large Game・一般ECS
+
+基準は工程7.1aコミット `3bb100d`。[公開Game／保存契約](../spec/physics-large-game-v1.md)。新しい `PhysicsLargeMutableGame` はWorld1024／4096とECS2048／8192、Game Body容量1024／4000を明示する。保護Static Body1と別Plane床1、再利用slot・UUID／完全handleの寿命、同期128／512／1000と明示256/Tick split、保留入力／削除、単調Game時計・Scene世代、64Tick／操作のbounded historyを接続した。通常Executeはaccepted Session Forkと正確な保存長計数を使う。独立LMUTGM01はcurrent-only・12MiB、外部Loadは完全検査とcanonical一致を維持する。
+
+実Sampleの11project Release CoreCLR CPU buildを使い、93focused・55hash・6拒否がpassed。旧3Game codecの初期／保留／1Step Load・Fork一致、小さい同期128とsplit512の256／256・予約中再開、完全寿命の入力・削除・slot再利用・保護Body、後段logic失敗時の全状態保持、resetの単調clock、通常3Bodyの64Tick Sleepを確認した。DevelopmentOwnerのbounded rebase・保留checkpoint・Restart／wireもCPU fixtureで確認した。metadataは集計と選択1体で約8.42KB。実Console／画像は次工程である。
+
+1,000／4,000は初期と1Tick、保留Impulse／RNGから完全Loadして2操作のsuffixを比較した。GameとSessionの計数長は完全Saveの実長と一致。保存は950,304／3,797,304bytes、Entity数1001／4001。単一fresh Gameの観測は次の通りで、小fixture後のJIT・自然GC条件、cold／warm窓・旧→新改善率・p95／p99ではない。
+
+|総Body|構築ms|Game Execute Step ms|明示完全Save ms|保留完全Load ms|
+|---|---:|---:|---:|---:|
+|1,000|23.5244|6.7997|4.7112|104.1040|
+|4,000|85.2002|28.0251|18.3709|383.9531|
+
+4,000の28msとhostの繰り返す完全保存は64Hz残務。ゼロ重力・疎なraw Sphere／Boxの機能接続であり、床へ落下する密集Scene・一般Joint／CCD／Controllerや描画性能を保証しない。Native／SDK／GPU、旧128Tick・全旧suiteは実行していない。
+
+初回buildはsnapshot検査の局所変数名衝突CS0136が2件で停止した。最終選択lookup名だけを修正し、同mirrorの2回目buildは警告0・error0。失敗理由を小さいJSONへ残した。最終source427file・診断6fileのhashを実checkoutと照合し、私有source／Build／CLI cache794file・107,769,712bytesを削除した。記録は `artifacts/physics-large-world/stage7-large-game/` の4JSON。次は7.2の差分表示・可視Lab／Console、その後7.3のSDKと短い試遊へ進む。
