@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -108,6 +106,7 @@ public sealed unsafe partial class ForwardRenderer
                 &&(_materialValidationProofs.ContainsKey(material.Id)||_materialValidationProofs.Count<MaterialProgramLibrary.MaximumMaterials))
                 _materialValidationProofs[material.Id]=new(program,binding,textures.Values.Sum(t=>(long)t.LogicalBytes)+cubes.Values.Sum(t=>(long)t.LogicalBytes));
         }
+        _materialHashes.Prune(ids);
     }
     private MaterialProgramBinding? ResolveMaterialProgram(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
@@ -121,12 +120,11 @@ public sealed unsafe partial class ForwardRenderer
     }
     private string MaterialNativeHash(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
-        var binding=ResolveMaterialProgram(material,pendingShadow);if(binding is null)return TextureHash(material);
-        string values=TextureHash(material)+"\n"+binding.ProgramId+"\n"+_materialProgramLibrary!.Package(binding.ProgramId).Manifest.CacheKey+"\n"+
-            string.Join('\n',binding.Textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256))+(binding.Cubes.Count>0?"\ncubes="+string.Join('\n',binding.Cubes.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)):"")+(binding.Shadows.Count>0?"\nshadows="+string.Join('\n',binding.Shadows.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+DeclaredDirectionalShadow(p.Value.Id).ContentSha256)):"");
-        if(binding.Fields.Count>0)values+="\nfields="+string.Join('\n',binding.Fields.OrderBy(p=>p.Key,StringComparer.Ordinal)
-            .Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width+"|"+p.Value.Height+"|"+p.Value.Filter+"|"+p.Value.Address));
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(values)));
+        // Resolution still validates original/current/pending Shadow authorization on every call.
+        // Key the immutable source, since normalization can produce a fresh value-only binding.
+        var binding=ResolveMaterialProgram(material,pendingShadow);var source=_materialProgramLibrary?.Resolve(material);
+        var program=source is null?null:_materialProgramLibrary!.Package(source.ProgramId);
+        return _materialHashes.GetOrCompute(material,source,program,binding,pendingShadow,_materialHashContext??=new(this));
     }
     private string MaterialValueHash(ForwardMaterial material)=>ResolveMaterialProgram(material)?.ContentSha256??"";
     private void CreateMaterialProgramPipelines()
@@ -285,6 +283,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyMaterialProgramPipelines()
     {
+        _materialHashes.Clear();_materialHashContext=null;
         foreach(var target in _materialProgramPipelines.Values){FreePipeline(target.Forward);FreePipeline(target.Shadow);target.Forward=default;target.Shadow=default;target.Layout=default;}
         if(_programPipelineLayout.Handle!=0){_vk.DestroyPipelineLayout(_device,_programPipelineLayout,null);Destroyed();_programPipelineLayout=default;}
         if(_programInputLayout.Handle!=0){_vk.DestroyDescriptorSetLayout(_device,_programInputLayout,null);Destroyed();_programInputLayout=default;}

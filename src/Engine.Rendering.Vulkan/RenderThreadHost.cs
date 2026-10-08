@@ -65,11 +65,12 @@ public sealed class RenderForwardFramePacket
 public sealed class RenderFramePacket
 {
     private readonly RenderShaderParameterUpdate[] updates;
+    private readonly IReadOnlyList<RenderShaderParameterUpdate> ownedUpdates;
     public RenderSceneFrame Scene { get; }
     public string SceneId { get; }
     public long Sequence { get; }
     public RenderShaderParameterUpdate[] ParameterUpdates => updates.ToArray();
-    internal IReadOnlyList<RenderShaderParameterUpdate> OwnedParameterUpdates => Array.AsReadOnly(updates);
+    internal IReadOnlyList<RenderShaderParameterUpdate> OwnedParameterUpdates => ownedUpdates;
     public RenderFramePacket(RenderSceneFrame scene, string sceneId, long sequence,
         IEnumerable<RenderShaderParameterUpdate>? parameterUpdates = null)
     {
@@ -77,6 +78,7 @@ public sealed class RenderFramePacket
         if (sceneId.Length > 128 || sequence <= 0) throw new RenderContractException("RENDER_THREAD_FRAME_IDENTITY");
         Scene = scene; SceneId = sceneId; Sequence = sequence;
         updates = (parameterUpdates ?? []).Take(129).ToArray();
+        ownedUpdates = Array.AsReadOnly(updates);
         if (updates.Length > 128 || updates.Any(u => u is null || u.Values is null || string.IsNullOrWhiteSpace(u.PassId) || u.PassId.Length > 128))
             throw new RenderContractException("RENDER_THREAD_PARAMETERS");
     }
@@ -92,7 +94,7 @@ public sealed record RenderFrameCompletion(long RendererId, SharedGpuFrame Frame
 }
 public sealed record RenderThreadRendererRetirement(ForwardNativeResources Resources,
     SharedGpuProducerObservation Sharing, ForwardReloadObservation Development)
-{public RenderGpuTemporalObservation? Temporal {get;init;} public RenderOwnedMeshCopyObservation? OwnedMeshCopies{get;init;} public RenderGpuUploadObservation? GpuUploads{get;init;} public RenderUniformPreparationObservation? UniformPreparation{get;init;}}
+{public RenderGpuTemporalObservation? Temporal {get;init;} public RenderOwnedMeshCopyObservation? OwnedMeshCopies{get;init;} public RenderGpuUploadObservation? GpuUploads{get;init;} public RenderUniformPreparationObservation? UniformPreparation{get;init;} public RenderMaterialHashObservation? MaterialHashes{get;init;}}
 public sealed record RenderThreadHostObservation(int OwnerThreadId, int QueuedFrames, int ActiveFrames,
     int QueuedControls, int ActiveControls, bool Closing, bool Closed, string? TerminalFailure)
 {
@@ -148,7 +150,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             entry.Renderer.DrainGpuFrames();entry.Renderer.RequireRetirement(retiredConsumerConnection);
             var temporal=entry.Renderer.CaptureGpuTemporalState();
             DisposeReclaimed(entry.Renderer);
-            var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation()){Temporal=temporal,OwnedMeshCopies=entry.Renderer.InspectOwnedMeshCopies(),GpuUploads=entry.Renderer.InspectGpuUploads(),UniformPreparation=entry.Renderer.InspectUniformPreparation()};
+            var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation()){Temporal=temporal,OwnedMeshCopies=entry.Renderer.InspectOwnedMeshCopies(),GpuUploads=entry.Renderer.InspectGpuUploads(),UniformPreparation=entry.Renderer.InspectUniformPreparation(),MaterialHashes=entry.Renderer.InspectMaterialHashes()};
             entry.Handle.AcceptRetirement(receipt); Renderers.Remove(id); return receipt;
         }
         internal void Close()
@@ -421,6 +423,7 @@ public sealed class RenderThreadRenderer : IDisposable
     public Task<RenderOwnedMeshCopyObservation?> InspectOwnedMeshCopiesAsync()=>host.Control(Id,r=>r.InspectOwnedMeshCopies(),drain:false);
     public Task<RenderGpuUploadObservation> InspectGpuUploadsAsync()=>host.Control(Id,r=>r.InspectGpuUploads(),drain:false);
     public Task<RenderUniformPreparationObservation> InspectUniformPreparationAsync()=>host.Control(Id,r=>r.InspectUniformPreparation(),drain:false);
+    public Task<RenderMaterialHashObservation> InspectMaterialHashesAsync()=>host.Control(Id,r=>r.InspectMaterialHashes(),drain:false);
     public Task<RenderMotionObservation?> InspectRenderMotionAsync() => host.Control(Id, r => r.InspectRenderMotion());
     public Task ResetTemporalHistoryAsync(string reason) => host.Control(Id, r => { r.ResetTemporalHistory(reason); return true; });
     public Task ResetColorHistoryAsync(string reason) => host.Control(Id, r => { r.ResetColorHistory(reason); return true; });

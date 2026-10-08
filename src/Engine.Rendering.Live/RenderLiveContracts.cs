@@ -11,6 +11,12 @@ public interface IRenderLiveModule
     RenderColor Compose(RenderAuthoringComposer composer);
 }
 
+/// <summary>Explicitly permits private candidate construction and initial Frame, Compose and Parameters
+/// calls on a preparation worker, followed by exclusive ownership handoff to the main authoring caller.
+/// Implementations must not retain thread-affine authoring actors that reject this handoff. Worker and
+/// main calls never overlap. This marker does not permit concurrent access or move simulation ownership.</summary>
+public interface IRenderLiveBackgroundModule : IRenderLiveModule { }
+
 /// <summary>Optional game-side numeric updates for the already accepted Pass declarations.
 /// Called after Compose and before drawing; no Cook or graph replacement. Use declared
 /// HistoryClockUniforms for time, and a complete candidate for resource/topology changes.</summary>

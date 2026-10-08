@@ -177,6 +177,9 @@ internal static class GraphicsShowcase
     private static int Consume(string output)
     {
         bool observe=Environment.GetEnvironmentVariable("ENGINE_RENDER_FRAME_TIMINGS")=="1";
+        string? requestedContexts=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_PRESENT_CONTEXTS");
+        int presentContexts=string.IsNullOrWhiteSpace(requestedContexts)||requestedContexts=="1"?1:
+            requestedContexts=="2"?2:throw new RenderContractException("SHOWCASE_PRESENT_CONTEXTS");
         SharedGpuPresenter? presenter = null; ShowcaseWindow? window = null;
         var reader = new StreamReader(Console.OpenStandardInput()); var writer = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
         try
@@ -205,7 +208,8 @@ internal static class GraphicsShowcase
                 var frame = message.Frame ?? throw new IOException("SHOWCASE_FRAME");
                 long received=observe?Stopwatch.GetTimestamp():0;
                 long presentStarted=observe?Stopwatch.GetTimestamp():0;
-                var release = presenter.Present(frame, message.Capture); string? path = null;
+                var release = presentContexts==1 ? presenter.Present(frame, message.Capture)
+                    : presenter.PresentPipelined(frame, message.Capture, presentContexts); string? path = null;
                 long presentReturned=observe?Stopwatch.GetTimestamp():0;
                 if (message.Capture)
                 {
@@ -220,8 +224,11 @@ internal static class GraphicsShowcase
                     Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
                     FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
             }
+            // Exact source Release still follows the draw/copy Fence. Close also observes all
+            // queued maintenance1 Present retirement Fences, independently of that Release.
+            var finalPresent=presenter.DrainPresents();
             presenter.Dispose(); var resources = presenter.Resources(); presenter = null; window.Dispose(); window = null;
-            Write(writer, new("closed", Resources: resources)); return resources.Live == 0 && resources.AllocationBytes == 0 ? 0 : 1;
+            Write(writer, new("closed", Resources: resources, Present: finalPresent)); return resources.Live == 0 && resources.AllocationBytes == 0 ? 0 : 1;
         }
         catch (Exception error) { try { Write(writer, new("failed", Failure: error.ToString())); } catch (IOException) { } return 1; }
         finally { presenter?.Dispose(); window?.Dispose(); }

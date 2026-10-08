@@ -14,9 +14,14 @@ internal sealed class LiveRenderOwner : IDisposable
     internal RenderOwnedMeshCopyObservation? RetiredOwnedMeshCopies { get; private set; }
     internal RenderGpuUploadObservation? RetiredGpuUploads { get; private set; }
     internal RenderUniformPreparationObservation? RetiredUniformPreparation { get; private set; }
+    internal RenderMaterialHashObservation? RetiredMaterialHashes { get; private set; }
 
     private LiveRenderOwner(ForwardRenderer renderer) => inline = renderer;
     private LiveRenderOwner(RenderThreadRenderer renderer) => threaded = renderer;
+
+    internal static LiveRenderOwner AdoptPrepared(RenderThreadHost host, PreparedRendererSet prepared)
+        => new(prepared.TakeRenderThreadCandidateAsync(0, host,
+            Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT") == "2" ? 2 : 1).GetAwaiter().GetResult());
 
     internal static LiveRenderOwner Create(RenderThreadHost? host, ForwardShaderPaths paths,
         RenderPipelineSettings settings, RenderPipelineShaderPaths effects,
@@ -98,6 +103,8 @@ internal sealed class LiveRenderOwner : IDisposable
         => threaded is null ? inline!.InspectGpuUploads() : threaded.InspectGpuUploadsAsync().GetAwaiter().GetResult();
     internal RenderUniformPreparationObservation InspectUniformPreparation()
         => threaded is null ? inline!.InspectUniformPreparation() : threaded.InspectUniformPreparationAsync().GetAwaiter().GetResult();
+    internal RenderMaterialHashObservation InspectMaterialHashes()
+        => threaded is null ? inline!.InspectMaterialHashes() : threaded.InspectMaterialHashesAsync().GetAwaiter().GetResult();
     internal SharedGpuProducerObservation SharedGpuProducerObservation()
         => threaded is null ? inline!.SharedGpuProducerObservation() : threaded.SharedGpuProducerObservationAsync().GetAwaiter().GetResult();
     internal void Dispose(bool consumerRetired)
@@ -106,7 +113,7 @@ internal sealed class LiveRenderOwner : IDisposable
         else
         {
             var receipt=threaded.DisposeAsync(consumerRetired ? connectionId : null).GetAwaiter().GetResult();
-            RetiredOwnedMeshCopies=receipt.OwnedMeshCopies;RetiredGpuUploads=receipt.GpuUploads;RetiredUniformPreparation=receipt.UniformPreparation;
+            RetiredOwnedMeshCopies=receipt.OwnedMeshCopies;RetiredGpuUploads=receipt.GpuUploads;RetiredUniformPreparation=receipt.UniformPreparation;RetiredMaterialHashes=receipt.MaterialHashes;
         }
     }
     public void Dispose() => Dispose(false);

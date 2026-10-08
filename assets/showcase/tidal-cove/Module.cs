@@ -5,7 +5,7 @@ using Engine.Rendering.Vulkan;
 namespace Samples.TidalCove;
 
 /// <summary>Public game-side coastal scene with clock-only GPU wave, event and foam updates.</summary>
-public sealed class TidalCoveLiveModule : IRenderLiveModule, IRenderLiveParameters
+public sealed class TidalCoveLiveModule : IRenderLiveBackgroundModule, IRenderLiveParameters
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
@@ -17,7 +17,7 @@ public sealed class TidalCoveLiveModule : IRenderLiveModule, IRenderLiveParamete
 }
 
 /// <summary>Separate mean-plane underwater view using the water-excluded Layer Color/Depth pair.</summary>
-public sealed class TidalCoveUnderwaterLiveModule : IRenderLiveModule, IRenderLiveParameters
+public sealed class TidalCoveUnderwaterLiveModule : IRenderLiveBackgroundModule, IRenderLiveParameters
 {
     private readonly TidalCoveScene scene;
     private readonly TidalCovePipeline pipeline;
