@@ -20,6 +20,8 @@ Unityのプロフェッショナル
 
 ## 計画書の参照
 
+2026-10-09のユーザー依頼による[数千Bodyの実装計画](plans/physics-large-world-plan.md)を追加。計画の保存までで大規模profileは未実装。1,000→4,000 Bodyを目標とし、Mutableのbatch生成・削除／Pose一括同期、page所有、空間検索、明示容量、Sleep／Jobs、制作接続の順に進める。既存Test256／ECS256、Sleep／Island／Jobsを基準にし、接触密度・active数・生成burstと通常Stepを分ける。旧容量や数値契約の一括緩和、全工程の実行許可として扱わない。
+
 - 入口: [plans/README.md](plans/README.md)
 - 長期仕様・完成条件: [長期計画書](plans/CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)
 - 週ごとの作業・依存・受入条件: [104週実装計画](plans/CSharp_LLM_First_Engine_Weekly_Plan_104w.md)
