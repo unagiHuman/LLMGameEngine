@@ -27,13 +27,47 @@ internal static partial class Program
             &&completeBuffer.GetProperty("publicApiComplete").GetBoolean()
             &&completeBuffer.GetProperty("publicApi").EnumerateArray().Select(v=>v.GetString()).SequenceEqual(RenderingAuthoringCatalog.Get("pipeline.numeric-buffer").PublicApi),
             "Overview explicitly discloses summarized APIs and preserves every registered method in the complete --id contract.");
+        Check("catalog-summary-api-bound",entries.All(entry=>
+        {
+            var contract=RenderingAuthoringCatalog.Get(entry.GetProperty("id").GetString()!);
+            var expected=contract.PublicApi.Length>8?contract.PublicApi.Take(4).Concat(contract.PublicApi.TakeLast(4)):contract.PublicApi;
+            return entry.GetProperty("publicApi").GetArrayLength()<=8
+                &&entry.GetProperty("publicApi").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(expected)
+                &&entry.GetProperty("publicApiComplete").GetBoolean()==(contract.PublicApi.Length<=8)
+                &&entry.GetProperty("unsupported").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(contract.Unsupported);
+        }),"Overview keeps at most eight API names, discloses omissions and retains every unsupported case.");
+        Check("catalog-summary-documentation-disclosure",entries.All(entry=>
+        {
+            var contract=RenderingAuthoringCatalog.Get(entry.GetProperty("id").GetString()!);bool shortened=contract.Documentation.Length>4;
+            return entry.GetProperty("documentation").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(shortened?contract.Documentation.Take(2):contract.Documentation)
+                &&(shortened?entry.GetProperty("documentationComplete").GetBoolean()==false
+                    &&entry.GetProperty("documentationCount").GetInt32()==contract.Documentation.Length
+                    &&entry.GetProperty("documentationDetailsCommand").GetString()=="--shader catalog --id "+contract.Id
+                    :!entry.TryGetProperty("documentationComplete",out _));
+        })&&completeBuffer.GetProperty("documentation").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(RenderingAuthoringCatalog.Get("pipeline.numeric-buffer").Documentation),
+            "Long documentation summaries disclose their omitted references; full --id retains every registered reference.");
         using var selectedImage=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson("resource.image"));
         var imageContract=RenderingAuthoringCatalog.Get("resource.image");
         Check("catalog-image-resource-registration",selectedImage.RootElement.GetProperty("entryCount").GetInt32()==1&&Encoding.UTF8.GetByteCount(selectedImage.RootElement.GetRawText())<8192&&
             imageContract.PublicApi.Contains("ColorPipelineBuilder.Image")&&imageContract.PublicApi.Contains("ForwardRenderer.ReadPipelineImage")&&imageContract.RequiredCapabilities.Contains("sampled-image-v1")&&
-            imageContract.Limits.Single(l=>l.Name=="images").Value==8&&imageContract.Limits.Single(l=>l.Name=="extended-passes").Value==24&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==24,
+            imageContract.Limits.Single(l=>l.Name=="images").Value==8&&imageContract.Limits.Single(l=>l.Name=="extended-passes").Value==24&&RenderingAuthoringCatalog.ColorPlanSchemaVersion==25,
             "The new Image producer, retained readback, Device capability and explicit capacity limits are available as bounded local context.");
         var buffer=RenderingAuthoringCatalog.Get("pipeline.numeric-buffer");var material=RenderingAuthoringCatalog.Get("material.program-binding");
+        var vfx=RenderingAuthoringCatalog.Get("vfx.gpu-burst");
+        using var selectedVfx=JsonDocument.Parse(ShaderCommands.AuthoringCatalogJson("vfx.gpu-burst"));
+        var completeVfx=selectedVfx.RootElement.GetProperty("entries")[0];
+        Check("catalog-vfx-burst-discovery",entries.Any(entry=>entry.GetProperty("id").GetString()=="vfx.gpu-burst")
+            &&vfx.PublicApi.Contains("GpuParticleAuthoring.BuildBurst")&&vfx.PublicApi.Contains("GpuParticleAuthoring.CreateMesh")
+            &&vfx.PublicApi.Contains("GpuParticleAuthoring.EmissiveMaterial")&&vfx.PublicApi.Contains("GpuParticleBurstComposition.WithTime")
+            &&vfx.PublicApi.Contains("ForwardMaterial.Blend")&&vfx.PublicApi.Contains(nameof(ForwardMaterialBlend))
+            &&vfx.RequiredCapabilities.Contains("compute-geometry-history-v1")&&vfx.RequiredCapabilities.Contains("forward-additive-hdr-v1")
+            &&vfx.Limits.Single(limit=>limit.Name=="numericHistories").Value==2&&vfx.Limits.Single(limit=>limit.Name=="geometryPlanSchema").Value==25
+            &&vfx.ExampleScope.Contains("Fixed tetrahedra",StringComparison.Ordinal)&&vfx.ExampleScope.Contains("load cold",StringComparison.Ordinal)
+            &&vfx.Unsupported.Contains("Forward GPU2")&&vfx.Unsupported.Contains("billboard")&&vfx.Unsupported.Any(value=>value.Contains("indirect",StringComparison.Ordinal))
+            &&completeVfx.GetProperty("publicApiComplete").GetBoolean()
+            &&completeVfx.GetProperty("publicApi").EnumerateArray().Select(value=>value.GetString()).SequenceEqual(vfx.PublicApi)
+            &&Encoding.UTF8.GetByteCount(selectedVfx.RootElement.GetRawText())<8192,
+            "The bounded tetrahedral GPU burst, two numerical Histories, conditional JSON25, HDR Additive and cold save policy are discoverable; unsupported VFX routes remain explicit.");
         var packedContract=RenderingAuthoringCatalog.Get("pipeline.history");
         Check("catalog-packed-surface-history",packedContract.PublicApi.Contains("PackedTemporalSurfaceHistory.Record/ReprojectMotion/Encode/Decode")
             &&packedContract.PublicApi.Contains("TemporalSurfaceHistoryAuthoring.Build")&&packedContract.PublicApi.Contains("TemporalSurfaceHistoryComposition.WithOptions")
@@ -92,7 +126,7 @@ internal static partial class Program
             "An independently rounded diagonal demonstrates half normal quantization beyond the float32 guard; 65504 remains finite while a finite float32 value of 70000 overflows half storage.");
         // Version/schema/size are checked independently by catalog-version-bounded above.
         // Directional Shadow remains valid when unrelated authoring APIs advance the catalog version.
-        Check("catalog-directional-shadow-registration",entries.Length==21&&
+        Check("catalog-directional-shadow-registration",
             shadowContract.ResourceKinds.SequenceEqual(new[]{RenderShadowSampling.Kind,RenderShadowSampling.CascadeKind,RenderShadowSampling.InterpolatedKind,RenderShadowSampling.InterpolatedCascadeKind})&&shadowContract.Stages.Contains("G-buffer Lighting Compute")&&
             shadowContract.RequiredCapabilities.Contains(RenderShadowSampling.CascadeCapability)&&shadowContract.PublicApi.Contains("RenderAuthoringComposer.DirectionalShadow/DirectionalCascades")&&
             shadowContract.PublicApi.Contains("ShaderGraphBuilder.ShadowVisibility")&&shadowContract.PublicApi.Contains("ColorSampleBinding.Shadow")&&shadowContract.Stages.Contains("Color")&&shadowContract.Stages.Contains("Compute")&&shadowContract.Unsupported.Contains("MATERIAL_SHADOW_LIGHT")&&

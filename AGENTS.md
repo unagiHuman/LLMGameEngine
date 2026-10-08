@@ -1,6 +1,6 @@
 # このプロジェクトで作業するAgentへ
 
-2026-10-09のユーザー依頼で各セッションの開発成果をmainへ統合し、VFX用のcodex/vfxとartifacts/worktrees/vfxを作成した。[VFX・GPUパーティクル計画](plans/vfx-gpu-particles-plan.md)を参照。このチャットの実装はVFX checkoutで行い、元セッションのbranch／index／未コミット変更を維持する。VFXは計画段階で未実装。固定capacity GPU火花→Emitter／保存→透明時間品質→大量粒子→Scene連携を優先し、既存公開Compute／History／Graph／所有・失敗保持を再利用する。描画現在地10.67と未確認Target／性能の残務は維持する。
+2026-10-09、各セッションをmainへ統合して分岐したcodex/vfx／artifacts/worktrees/vfxで、Windows CoreCLR／HDR Forward／GPU受付容量1（GPU1）を対象に、固定tetrahedral GPU火花・2 NumericHistory・Geometry前依存のJSON25／Capability・Additiveを限定V1としてSource実装した。[VFX計画](plans/vfx-gpu-particles-plan.md) / [進捗・検証台帳](plans/vfx-gpu-particles-progress.md) / [公開C#・clock／cold保存契約](spec/vfx-gpu-particles-v1.md)。必要featureをLive Profileへ明示し、同clockは保持、新ownerはGPU checkpointなしでcold再開始する。Forward GPU2は未対応。focused32／既存API89確認passed、1080p共有180frame・通常画像転送0・回収とNoProfile600frameを確認。安定60／NativeAOT／SDK／他Targetは未認証。Emitter／煙／billboard／大量粒子・R30／A12全体は後続。元セッションのbranch／index／未コミット変更、描画10.67と既存所有・失敗保持・未確認Targetを維持する。
 
 2026-10-08の描画現在地は10.67。[影の比較結果補間・進捗](plans/shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](spec/shadow-interpolation-v1.md)。公開`RenderShadowFilter`／`WithFilter`でtexel中心のbilinear比較結果補間を明示し、radius0は最大4、radius1は重複をまとめて最大16texelを読む。Nearestの旧JSON1／2・IR・生成Source hashを維持し、新しいFilterはJSON3／4・IR22と明示Capabilityへ接続する。Filter変更は候補Cookを要し、投影・Cascade値更新／RefitはFilterを保持。Single／Cascade、Material／G-buffer／Color／Computeを同じ所有契約で扱う。
 

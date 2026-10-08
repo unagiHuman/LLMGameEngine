@@ -11,6 +11,13 @@ public interface IRenderLiveModule
     RenderColor Compose(RenderAuthoringComposer composer);
 }
 
+/// <summary>Optional explicit target profile for an authored module. Existing modules keep WindowsDeferred.
+/// The normal device/capability compiler validates the requested profile; missing abilities are refused.</summary>
+public interface IRenderLiveTargetProfile
+{
+    RenderTargetProfile Profile {get;}
+}
+
 /// <summary>Optional game-side numeric updates for the already accepted Pass declarations.
 /// Called after Compose and before drawing; no Cook or graph replacement. Use declared
 /// HistoryClockUniforms for time, and a complete candidate for resource/topology changes.</summary>

@@ -32,6 +32,7 @@ public sealed class DynamicGiSceneCapture
     /// <summary>Capture product and immutable asset dependencies, excluding display TPB/epoch. A null mesh list conservatively includes all accepted meshes.</summary>
     public string AcceptedDependencyKey(ForwardFrameInput accepted)
     {
+        ValidateBlend(accepted);
         if (meshDependencies is not null && meshDependencies.Any(id => !accepted.Scene.Meshes.Any(m => m.Id == id))) throw new RenderContractException("DYNAMIC_GI_CAPTURE_MESH_DEPENDENCY");
         var text = new StringBuilder(package.PayloadSha256);
         foreach (var mesh in accepted.Scene.Meshes.Where(m => meshDependencies is null || meshDependencies.Contains(m.Id)).OrderBy(m => m.Id, StringComparer.Ordinal))
@@ -47,6 +48,7 @@ public sealed class DynamicGiSceneCapture
     /// Callers that mutate arrays in place must notify and recreate a Source explicitly instead.</summary>
     public string AcceptedChangeKey(ForwardFrameInput accepted)
     {
+        ValidateBlend(accepted);
         var text = new StringBuilder(package.PayloadSha256);
         void F(float value) => text.Append('/').Append(BitConverter.SingleToInt32Bits(value));
         foreach (var item in accepted.Scene.Instances.Where(i => objects.Contains(i.ObjectId)).OrderBy(i => i.ObjectId))
@@ -68,6 +70,7 @@ public sealed class DynamicGiSceneCapture
     public DynamicGiSource CreateSource(ForwardFrameInput accepted, StaticSpecularProbeCaptureOptions recipe,
         long revision, DynamicGiScope scope)
     {
+        ValidateBlend(accepted);
         if (recipe.IncludeDeclaredShadows) throw new RenderContractException("DYNAMIC_GI_SCENE_CAPTURE_SHADOW_UNSUPPORTED");
         if (scope.CaptureSceneId != CaptureSceneId) throw new RenderContractException("DYNAMIC_GI_SCOPE");
         var b = new RenderSceneBuilder();
@@ -93,4 +96,6 @@ public sealed class DynamicGiSceneCapture
         var scene = b.BuildFrame(binding, CameraId, shadowEnabled: false);
         return DynamicGiSource.Create(package, scene, recipe, revision, scope);
     }
+    private void ValidateBlend(ForwardFrameInput accepted)
+    {if(accepted.Scene.Materials.Any(m=>materialRoles.ContainsKey(m.Id)&&m.Blend!=ForwardMaterialBlend.Opaque))throw new RenderContractException("DYNAMIC_GI_CAPTURE_BLEND_UNSUPPORTED");}
 }

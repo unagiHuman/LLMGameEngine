@@ -178,6 +178,7 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("deferred-geometry-frame-validation");
         foreach(var material in input.Scene.Materials)
         {
+            if(material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("GBUFFER_MATERIAL_BLEND_UNSUPPORTED");
             var binding=ResolveMaterialProgram(material);
             if(binding is not null&&!target.Programs.ContainsKey(binding.ProgramId))throw new RenderContractException("GBUFFER_MATERIAL_PROGRAM: "+binding.ProgramId);
         }

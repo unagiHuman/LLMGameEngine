@@ -9,7 +9,7 @@ public sealed record MaterialUniformObservation(string Name,string Type,string S
 public sealed record MaterialTextureObservation(string Name,string Semantic,string ContentSha256,int Width,int Height,int MipCount,string Filter,string Address,ulong Image,ulong ImageView);
 public sealed record MaterialProgramObservation(string MaterialId,string ProgramId,string CacheKey,string BindingAbi,string BindingSha256,
     string VertexSha256,string FragmentSha256,string ShadowSha256,ulong Pipeline,ulong ShadowPipeline,ulong PipelineLayout,
-    ulong UniformBuffer,ulong DescriptorPool,ulong DescriptorSet,long UniformWrites,MaterialUniformObservation[] Uniforms,MaterialTextureObservation[] Textures){public bool DrawnForward{get;init;}public bool DrawnShadow{get;init;}public int LightCount{get;init;}public string? LightingSha256{get;init;}public ulong LightingBuffer{get;init;}}
+    ulong UniformBuffer,ulong DescriptorPool,ulong DescriptorSet,long UniformWrites,MaterialUniformObservation[] Uniforms,MaterialTextureObservation[] Textures){[System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public ForwardMaterialBlend Blend{get;init;}public bool DrawnForward{get;init;}public bool DrawnShadow{get;init;}public int LightCount{get;init;}public string? LightingSha256{get;init;}public ulong LightingBuffer{get;init;}}
 
 public sealed unsafe partial class ForwardRenderer
 {
@@ -57,6 +57,14 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void ValidateMaterialPrograms(ForwardScene scene,RenderDirectionalShadow? pendingShadow=null)
     {
+        foreach(var material in scene.Materials)
+        {
+            if(!Enum.IsDefined(material.Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
+            if(material.Blend!=ForwardMaterialBlend.Additive)continue;
+            if(IsDeferred)throw new RenderContractException("MATERIAL_ADDITIVE_DEFERRED_UNSUPPORTED");
+            if(_pipelineSettings is null)throw new RenderContractException("MATERIAL_ADDITIVE_HDR_REQUIRED");
+            if(!_independentBlendEnabled||!_hdrBlendSupported||_color.Format!=Format.R32G32B32A32Sfloat)throw new RenderContractException("MATERIAL_ADDITIVE_FORMAT_UNSUPPORTED");
+        }
         ValidateDirectionalShadows(scene,pendingShadow);
         foreach(var instance in scene.Instances)
         {
@@ -121,12 +129,13 @@ public sealed unsafe partial class ForwardRenderer
     }
     private string MaterialNativeHash(ForwardMaterial material,RenderDirectionalShadow? pendingShadow=null)
     {
-        var binding=ResolveMaterialProgram(material,pendingShadow);if(binding is null)return TextureHash(material);
+        string blendSuffix=material.Blend==ForwardMaterialBlend.Opaque?"":"\nforward-material-blend="+material.Blend;
+        var binding=ResolveMaterialProgram(material,pendingShadow);if(binding is null)return blendSuffix.Length==0?TextureHash(material):Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(TextureHash(material)+blendSuffix)));
         string values=TextureHash(material)+"\n"+binding.ProgramId+"\n"+_materialProgramLibrary!.Package(binding.ProgramId).Manifest.CacheKey+"\n"+
             string.Join('\n',binding.Textures.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256))+(binding.Cubes.Count>0?"\ncubes="+string.Join('\n',binding.Cubes.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+p.Value.ContentSha256)):"")+(binding.Shadows.Count>0?"\nshadows="+string.Join('\n',binding.Shadows.OrderBy(p=>p.Key,StringComparer.Ordinal).Select(p=>p.Key+"="+DeclaredDirectionalShadow(p.Value.Id).ContentSha256)):"");
         if(binding.Fields.Count>0)values+="\nfields="+string.Join('\n',binding.Fields.OrderBy(p=>p.Key,StringComparer.Ordinal)
             .Select(p=>p.Key+"="+p.Value.ResourceId+"|"+p.Value.Width+"|"+p.Value.Height+"|"+p.Value.Filter+"|"+p.Value.Address));
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(values)));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(values+blendSuffix)));
     }
     private string MaterialValueHash(ForwardMaterial material)=>ResolveMaterialProgram(material)?.ContentSha256??"";
     private void CreateMaterialProgramPipelines()
@@ -167,12 +176,17 @@ public sealed unsafe partial class ForwardRenderer
         var target=CreateTextureMaterial(material);
         try
         {
-            var binding=ResolveMaterialProgram(material);target.Hash=MaterialNativeHash(material);
+            var binding=ResolveMaterialProgram(material);target.Hash=MaterialNativeHash(material);target.Blend=material.Blend;
             if(binding is not null)
             {
                 target.Program=_materialProgramPipelines[binding.ProgramId];target.Binding=binding;
                 if(target.Program.Bound)CreateMaterialProgramInputs(target,binding);
                 target.ValueHash=binding.ContentSha256;
+            }
+            if(material.Blend==ForwardMaterialBlend.Additive)
+            {
+                var program=target.Program;
+                target.AdditivePipeline=Pipeline(program?.Package.Asset("vertex")??_vertex,program?.Package.Asset(UsesForwardSurfaceData?"surface":"hdr")??_fragment,_forwardPass,program?.Layout??_pipelineLayout,false,false,true,materialBlend:material.Blend);
             }
             return target;
         }
@@ -271,10 +285,11 @@ public sealed unsafe partial class ForwardRenderer
     private void BindMaterialProgram(MaterialTarget target,DescriptorSet frame,bool shadow)
     {
         var program=target.Program;var layout=program?.Layout??_pipelineLayout;
-        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,shadow?program?.Shadow??_shadowPipeline:program?.Forward??_forwardPipeline);
+        _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,shadow?program?.Shadow??_shadowPipeline:MaterialForwardPipeline(target));
         DescriptorSet* sets=stackalloc DescriptorSet[3]{frame,target.Set,target.ProgramSet};
         _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,program?.Bound==true?3u:shadow?1u:2u,sets,0,null);
     }
+    private Pipeline MaterialForwardPipeline(MaterialTarget target)=>target.Blend==ForwardMaterialBlend.Additive?target.AdditivePipeline:target.Program?.Forward??_forwardPipeline;
     private void FreeMaterialProgramInputs(MaterialTarget target)
     {
         if(target.ProgramPool.Handle!=0){_vk.DestroyDescriptorPool(_device,target.ProgramPool,null);Destroyed();target.ProgramPool=default;if(target.ProgramSet.Handle!=0){Destroyed();target.ProgramSet=default;}}
@@ -302,10 +317,10 @@ public sealed unsafe partial class ForwardRenderer
         {
             var target=pair.Value;var program=target.Program!;var binding=target.Binding!;var uniforms=binding.Uniforms;var textures=binding.Textures;
             return new MaterialProgramObservation(pair.Key,program.Id,program.Package.Manifest.CacheKey,program.Package.Manifest.BindingAbi,binding.ContentSha256,
-                program.Package.Asset("vertex").Sha256,program.Package.Asset(UsesForwardSurfaceData?"surface":_pipelineSettings is null?"fragment":"hdr").Sha256,program.Package.Asset("shadow").Sha256,program.Forward.Handle,program.Shadow.Handle,program.Layout.Handle,
+                program.Package.Asset("vertex").Sha256,program.Package.Asset(UsesForwardSurfaceData?"surface":_pipelineSettings is null?"fragment":"hdr").Sha256,program.Package.Asset("shadow").Sha256,MaterialForwardPipeline(target).Handle,target.Blend==ForwardMaterialBlend.Additive?0:program.Shadow.Handle,program.Layout.Handle,
                 target.ProgramUniform?.Handle.Handle??0,target.ProgramPool.Handle,target.ProgramSet.Handle,target.UniformWrites,
                 MaterialShaderAuthoring.UserUniforms(program.Package.Fragment).Select((p,index)=>new MaterialUniformObservation(p.Name,p.Type.ToString(),p.Semantic.ToString(),index,uniforms[p.Name].ToArray())).ToArray(),
-                MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Select(p=>{var image=target.ProgramImages.GetValueOrDefault(p.Name);if(p.Kind=="textureCube"){var cube=binding.Cubes[p.Name];return new MaterialTextureObservation(p.Name,p.Semantic.ToString(),cube.ContentSha256,cube.Size,cube.Size,cube.MipCount,"Linear","CubeClamp",image?.Handle.Handle??0,image?.View.Handle??0);}var t=textures[p.Name];return new MaterialTextureObservation(p.Name,p.Semantic.ToString(),t.ContentSha256,t.Width,t.Height,t.MipCount,t.Filter.ToString(),t.Address.ToString(),image?.Handle.Handle??0,image?.View.Handle??0);}).ToArray()){DrawnForward=_materialProgramsDrawnForward.Contains(pair.Key),DrawnShadow=_materialProgramsDrawnShadow.Contains(pair.Key),LightCount=binding.Lighting?.Count??0,LightingSha256=binding.Lighting?.ContentSha256,LightingBuffer=target.ProgramLights?.Handle.Handle??0};
+                MaterialShaderAuthoring.TextureResources(program.Package.Fragment).Select(p=>{var image=target.ProgramImages.GetValueOrDefault(p.Name);if(p.Kind=="textureCube"){var cube=binding.Cubes[p.Name];return new MaterialTextureObservation(p.Name,p.Semantic.ToString(),cube.ContentSha256,cube.Size,cube.Size,cube.MipCount,"Linear","CubeClamp",image?.Handle.Handle??0,image?.View.Handle??0);}var t=textures[p.Name];return new MaterialTextureObservation(p.Name,p.Semantic.ToString(),t.ContentSha256,t.Width,t.Height,t.MipCount,t.Filter.ToString(),t.Address.ToString(),image?.Handle.Handle??0,image?.View.Handle??0);}).ToArray()){Blend=target.Blend,DrawnForward=_materialProgramsDrawnForward.Contains(pair.Key),DrawnShadow=_materialProgramsDrawnShadow.Contains(pair.Key),LightCount=binding.Lighting?.Count??0,LightingSha256=binding.Lighting?.ContentSha256,LightingBuffer=target.ProgramLights?.Handle.Handle??0};
         }).ToArray();
     }
     public MaterialProgramLibrary? ExportMaterialPrograms()

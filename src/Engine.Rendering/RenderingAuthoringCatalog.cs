@@ -19,8 +19,8 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v64";
-    public const int ColorPlanSchemaVersion = 24;
+    public const string ApiVersion = "render-authoring-v65";
+    public const int ColorPlanSchemaVersion = 25;
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
@@ -47,11 +47,11 @@ public static class RenderingAuthoringCatalog
             "Appearance resets History; one View."),
         new("scene.forward", "authoring", "implemented-limited",
             "Scene.",
-            ["RenderSceneBuilder", "RenderSceneFrame", "RenderGeometryHandle", "RenderMaterialHandle", "RenderInstanceHandle", "RenderCameraHandle", "ForwardRenderer.InspectCpuPreparation", "RenderSceneBuilder.InspectValidation", "ForwardRenderer.DrawSharedGpuFrame", "RenderSceneFrame.Camera", "RenderSceneBuilder.BuildFrame(directionalShadowSelectionCamera)", "RenderSceneValidationObservation.CameraHeadroomReuses/CameraHeadroomFallbacks", "ForwardRenderer.DeferredFrameSubmissionMode/IsGpuProfilingEnabled"],
+            ["RenderSceneBuilder", "RenderSceneFrame", "RenderGeometryHandle", "RenderMaterialHandle", "RenderInstanceHandle", "RenderCameraHandle", "ForwardRenderer.InspectCpuPreparation", "RenderSceneBuilder.InspectValidation", "ForwardRenderer.DrawSharedGpuFrame", "RenderSceneFrame.Camera", "RenderSceneBuilder.BuildFrame(directionalShadowSelectionCamera)", "RenderSceneValidationObservation.CameraHeadroomReuses/CameraHeadroomFallbacks", "ForwardRenderer.DeferredFrameSubmissionMode/IsGpuProfilingEnabled", "ForwardMaterial.Blend", "ForwardMaterialBlend"],
             ["ForwardMesh", "ForwardMaterial", "Texture2DAsset", "ForwardCamera", "RenderDirectionalLight", "ForwardBinding"],
             ["RenderSceneFrame", "ForwardFrameInput"], [], ["owned mesh", "opaque sRGB texture"], ["forward-v1"],
             [new("meshCount",128,"entries"),new("materialCount",128,"entries"),new("instanceCount",4096,"entries")],
-            ["hierarchy/prefab/Light handles/transparency"],
+            ["hierarchy/prefab/Light handles/alpha-transparency"],
             ["spec/render-60fps-priority-v1.md"],
             "renderer.DrawSharedGpuFrame(scene.BuildFrame(binding,camera),sceneId,sequence);",
             "Exact release."),
@@ -93,7 +93,7 @@ public static class RenderingAuthoringCatalog
             ["owned binding"], ["Fragment"], ["texture2D", "textureCube", "sceneLights", "directionalShadow2D", "directionalShadowCascades2D", "storageBuffer"], ["forward-v1", MaterialShaderAuthoring.FieldCapability],
             [new("numericUniforms",MaterialProgramBinding.MaximumUniforms,"entries"),new("textures",MaterialProgramBinding.MaximumTextures,"2D+Cube entries"),
              new("uniformStorage",MaterialProgramBinding.UniformBytes,"legacy bytes"),new("fieldUniformStorage",MaterialProgramBinding.FieldUniformBytes,"field bytes"),new("fields",4,"per-program"),new("programLibrary",8,"entries")],
-            ["Material ColorBuffer/Depth", "RW Image", "transparent/BSDF", "field Forward/non-Windows/Vertex/transient/packed/mips", "field source Scene feedback"],
+            ["Material ColorBuffer/Depth", "RW Image", "alpha-transparency/BSDF", "field Forward/non-Windows/Vertex/transient/packed/mips", "field source Scene feedback"],
             ["spec/material-program-bindings-v3.md", "spec/material-lighting-environment-v1.md", "spec/material-fields-and-coast-v1.md"],
             "scene.BindMaterialProgram(\"stone\",binding);",
             "WithUniforms: no Cook; field prepass before fused Deferred."),
@@ -180,12 +180,24 @@ public static class RenderingAuthoringCatalog
             "Float buffers/Copy; authored water normal/foam and confidence refraction.",
             ["ColorPipelineBuilder.StorageBuffer/StorageBudget", "ColorPipelineBuilder.Compute", "RenderShaderBuilder.BuildComputePair", "RenderComputeOutputBinding", "ColorPipelineBuilder.ComputePair", "RenderAuthoringComposer.ComputePair", "RenderComputeUpdateMode", "ForwardRenderer.InspectComputeReuse/ResetComputeReuse", "ColorPipelineBuilder.Copy", "ColorSampleBinding.Buffer", "RenderBufferFormat", "ShaderGraphBuilder.LoadBufferTexel", "ColorPipelineBuilder.GeometryVertices", "ColorPipelinePlan.InspectGeometryInputs", "ForwardRenderer.InspectGeometryValidation", "OceanWaveAuthoring.Build", "OceanFftAuthoring.Build", "OceanFftAuthoring.BuildForHeightRms", "OceanFftDefinition.MeasureSpectrum", "OceanFftSettings.GridResolution", "WaterSurfaceAuthoring.Build", "WaterSurfaceAuthoring.BuildAuthored", "WaterSurfaceAppearance", "WaterSurfaceDiagnosticView", "WaterSurfaceAppearance.FallbackOpticalPath/FallbackRadiance", "WaterSurfaceAppearance.CompositeClearBackground", "WorldTerrainHeight.Create/Save/Load/SampleWithGradient", "WorldTerrainHeightAuthoring.Bind", "CoastalRunupAuthoring.SampleExpressions/Evaluate", "CoastalRunupOptions.ExpandBounds", "WaterFoamFlowSource", "WaterFoamAuthoring.Build/SlopeSource", "WaterFoamAuthoring.BuildCoast", "WaterCoastComposition.SampleWetness/SampleFlow", "WaterCoastOptions.ExportFlowField", "WaterFilmAuthoring.Surface/Coverage/Evaluate", "TemporalSurfaceHistoryAuthoring.Build(appearanceConfidence)", "TemporalAppearanceAuthoring.ColorConfidence/ReactiveConfidence", "WaterSceneReflectionAuthoring.Trace/BlendIncident", "WaterSurfaceAppearance.SurfaceCoverage/RefractedFallbackOpticalPath", "WaterCausticsAuthoring.SampleEnhancement/SampleHeightPatch/Evaluate", "FoamDetailTexture.Create", "WaterFoamDetailAuthoring.Bind/Evaluate", "WaterFoamDetailBinding.SampleCoverage", "WaterFoamDetailOptions", "OceanFftDefinition.ComposeFields/EvaluateChoppy/EvaluateHeight", "OceanFftFieldComposition.SampleSurface", "WaterFoamAuthoring.JacobianSource/WorldJacobianSource", "OceanCascadeAuthoring.Build", "OceanGeometryAuthoring.Build", "OceanEnvironmentReflectionAuthoring.Build", "WorldBathymetry.Create/Save/Load", "WorldBathymetryAuthoring.Bind/AttenuateSurface/ShoreFoamSource", "UnderwaterAuthoring.Build", "OceanInteractionAuthoring.Build"],
             ["render/level0..11/fixed1..512", "RenderBufferUsage", "finite Float4;first N", "pair:RGBA32;equal extent/lifetime;distinct"],
-            ["RenderStorageBuffer", "Plan20..24 GPU vertices/Material fields"], ["Compute", "Color", "GPU Copy", "Geometry"], ["storageBuffer"], ["numeric-compute-v1", "buffer-copy-v1"],
+            ["RenderStorageBuffer", "Plan20..25 GPU vertices/Material fields/numeric Geometry History"], ["Compute", "Color", "GPU Copy", "Geometry"], ["storageBuffer"], ["numeric-compute-v1", "buffer-copy-v1"],
             [new("fixedAxis",512,"1..512 pixels"),new("buffers",16,"standard entries"),new("extendedBuffers",24,"explicit Extended entries"),new("resolvedBufferBytes",256*1024*1024,"opt-in;default64MiB;other VRAM excluded"),new("computeGroupAxis",8,"threads")],
             ["Material storageBuffer", "feedback/multiple writers", "atomics/Image stores", "custom dispatch/groups", "parallel Queue"],
             ["spec/render-packed-buffers-and-guide-v1.md", "spec/render-60fps-priority-v1.md", "spec/atmosphere-background-and-cloud-lighting-v1.md", "spec/compute-geometry-and-ocean-v1.md", "spec/water-surface-and-fft-v1.md", "spec/water-surface-appearance-v1.md", "spec/water-foam-and-large-fft-v1.md", "spec/ocean-rendering-priority-v1.md", "spec/ocean-reference-quality-foundation-v1.md", "spec/coastal-runup-v1.md", "spec/foam-detail-v1.md", "spec/water-time-and-optics-v1.md"],
             "b.Compute(\"c\",code,retained);",
-            "Pair requires numeric-compute-pair-v1; Geometry requires compute-geometry-v1; FFT8..256/grid128. Height RMS is an ensemble statistic, not bounds. Signed terrain and bounded run-up are not SWE. Coast flow shares a pass/History; world-XZ foam uses owned Data mips, explicit footprint and two-phase inverse stretch. Water callbacks, diagnostics and clear background use the existing Color pass. Film coverage preserves opaque Depth. See contracts for same-View optics and temporal limits."),
+            "Pair requires numeric-compute-pair-v1; Geometry requires compute-geometry-v1; numeric Geometry History additionally requires compute-geometry-history-v1/Plan25; FFT8..256/grid128. Height RMS is an ensemble statistic, not bounds. Signed terrain and bounded run-up are not SWE. Coast flow shares a pass/History; world-XZ foam uses owned Data mips, explicit footprint and two-phase inverse stretch. Water callbacks, diagnostics and clear background use the existing Color pass. Film coverage preserves opaque Depth. See contracts for same-View optics and temporal limits."),
+        new("vfx.gpu-burst", "authoring", "implemented-limited",
+            "Bounded presentation-only GPU mesh burst.",
+            ["GpuParticleAuthoring.BuildBurst", "GpuParticleAuthoring.CreateMesh", "GpuParticleAuthoring.EmissiveMaterial", "GpuParticleBurstOptions", "GpuParticleBurstComposition.WithTime", "GpuParticleBurstComposition.Positions/Velocities/Vertices", "ColorPipelinePlan.UsesGeometryHistory", "ForwardMaterial.Blend", "ForwardMaterialBlend", "RenderAuthoringJob.SetParameters/SaveCurrent", "ForwardRenderer.InspectGeometryValidation/InspectColorHistory", "PipelineDevelopmentSession.ReadPipelineTensor"],
+            ["power-of-two capacity/seed", "Origin/Speed/Gravity/lifetime/radius/Bounds", "absolute clock/gap", "alpha1 texture/HDR radiance"],
+            ["position/age;velocity/clock", "fixed tetrahedra", "Additive HDR RGB"],
+            ["Compute", "Geometry", "Forward Fragment"], ["storageBuffer", "numeric previous-frame colorBuffer"],
+            ["forward-v1", "forward-additive-hdr-v1", "numeric-compute-v1", "numeric-compute-pair-v1", "compute-geometry-v1", "compute-geometry-history-v1", "history-v1"],
+            [new("capacity",16384,"power-of-two slots;minimum8"),new("numericHistories",2,"per burst"),new("geometryPlanSchema",25,"version")],
+            ["Deferred/GBuffer/probe Additive", "billboard", "rate/events/slot recycling", "alpha-transparency/smoke", "sort/compaction/indirect/atomic", "Forward GPU2", "GPU state checkpoint/Gameplay authority"],
+            ["spec/vfx-gpu-particles-v1.md", "plans/vfx-gpu-particles-progress.md"],
+            "GpuParticleAuthoring.BuildBurst(c,\"burst\",\"mesh\",options);",
+            "Fixed tetrahedra; two NumericHistory; conditional JSON25. Forward HDR RGB One+One; alpha/Depth/ID/Surface preserved; CastShadow=false. Clock idempotent; rewind/gap reset. Save clock/declarations, load cold. Device HDR blend/independentBlend required; no normal particle readback."),
         new("pipeline.history", "declaration", "implemented-limited",
             "History/TAA.",
             ["ColorPipelineBuilder.History/NumericHistory/StoreHistory", "RenderShaderBuilder.History/NumericHistory/Motion", "RenderShaderBuilder.HistoryClockUniform", "RenderMotionShader.Sample", "CameraJitter.Halton8/ApplyPixels", "TemporalAntiAliasing.Resolve/DepthRecord", "ForwardRenderer.ResetTemporalHistory/InspectRenderMotion/InspectColorHistory", "RenderPreviousViewShader.Project", "ColorPipelineBuilder.NumericHistory(id,extent,initial)", "GeometryDeformationMotionAuthoring.Build", "RenderMotionBufferShader.Sample", "TemporalScreenSpaceEffects.ReprojectMotion", "TemporalAntiAliasing.ResolveMotion/ResolveSurface", "PackedTemporalSurfaceHistory.Record/ReprojectMotion/Encode/Decode", "TemporalSurfaceHistoryAuthoring.Build", "TemporalSurfaceHistoryComposition.WithOptions", "TemporalAppearanceAuthoring.ColorConfidence/ReactiveConfidence"],
@@ -279,15 +291,22 @@ public static class RenderingAuthoringCatalog
     {
         writer.WriteStartObject(); writer.WriteString("id", entry.Id); writer.WriteString("layer", entry.Layer); writer.WriteString("status", entry.Status);
         writer.WriteString("purpose", entry.Purpose);
-        bool shortened = !complete && entry.PublicApi.Length > 12;
-        Array(writer, "publicApi", shortened ? entry.PublicApi.Take(8).Concat(entry.PublicApi.TakeLast(4)) : entry.PublicApi);
+        bool shortened = !complete && entry.PublicApi.Length > 8;
+        Array(writer, "publicApi", shortened ? entry.PublicApi.Take(4).Concat(entry.PublicApi.TakeLast(4)) : entry.PublicApi);
         writer.WriteBoolean("publicApiComplete", !shortened); writer.WriteNumber("publicApiCount", entry.PublicApi.Length);
         if (shortened) writer.WriteString("apiDetailsCommand", "--shader catalog --id " + entry.Id);
         Array(writer, "inputs", entry.Inputs);
         Array(writer, "outputs", entry.Outputs); Array(writer, "stages", entry.Stages); Array(writer, "resourceKinds", entry.ResourceKinds);
         Array(writer, "requiredCapabilities", entry.RequiredCapabilities); writer.WriteStartArray("limits");
         foreach (var limit in entry.Limits) { writer.WriteStartObject(); writer.WriteString("name", limit.Name); writer.WriteNumber("value", limit.Value); writer.WriteString("unit", limit.Unit); writer.WriteEndObject(); }
-        writer.WriteEndArray(); Array(writer, "unsupported", entry.Unsupported); Array(writer, "documentation", entry.Documentation);
+        writer.WriteEndArray(); Array(writer, "unsupported", entry.Unsupported);
+        bool documentationShortened=!complete&&entry.Documentation.Length>4;
+        Array(writer, "documentation", documentationShortened?entry.Documentation.Take(2):entry.Documentation);
+        if(documentationShortened)
+        {
+            writer.WriteBoolean("documentationComplete",false);writer.WriteNumber("documentationCount",entry.Documentation.Length);
+            writer.WriteString("documentationDetailsCommand","--shader catalog --id "+entry.Id);
+        }
         writer.WriteString("exampleCode", entry.ExampleCode); writer.WriteString("exampleScope", entry.ExampleScope); writer.WriteEndObject();
     }
     private static void Array(Utf8JsonWriter writer, string name, IEnumerable<string> items)

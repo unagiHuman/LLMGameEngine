@@ -1,6 +1,8 @@
 # VFX・GPUパーティクル開発計画
 
-作成: 2026-10-09（日本時間）。ユーザー依頼により各セッションの開発成果をmainへ統合し、そのmainから `codex/vfx` を作成した。このチャットではVFXを扱う。本資料は追加計画であり、GPUパーティクルの実装済み・受入済みを示さない。描画の機能現在地10.67と、既存の検証結果・残務を維持する。
+2026-10-09の追加現在地: Windows CoreCLRのHDR Forward／GPU受付容量1（GPU1）を対象に、固定capacityのtetrahedral GPU火花、2 NumericHistoryからのGeometry前依存、Additiveを限定V1としてSource実装した。[公開C#・clock／layout／cold保存契約](../spec/vfx-gpu-particles-v1.md) / [進捗・検証台帳](vfx-gpu-particles-progress.md)。Liveは`IRenderLiveTargetProfile`で`windows-vfx`／`forward-additive-hdr-v1`を明示し、同clockはstateを保持する。GPU checkpointを保存せず、新ownerはcoldから再開始する。Forward GPU2は未対応。focused32確認・既存API89確認passed、2,048粒子の1080p共有Present180frame／Camera179変更・通常画像転送0・回収を確認した。NoProfile600frameも完走。費用は進捗に確定し、安定60／NativeAOT／SDK／他Targetは未認証。以下は実装前の全体計画と統合時点の履歴で、V2以降とR30／A12全体は後続。
+
+作成: 2026-10-09（日本時間）。ユーザー依頼により各セッションの開発成果をmainへ統合し、そのmainから `codex/vfx` を作成した。このチャットではVFXを扱う。作成時点の本資料は追加計画であり、当時のGPUパーティクルの実装済み・受入済みを示さない。描画の機能現在地10.67と、既存の検証結果・残務を維持する。
 
 ## 1. 統合した出発点
 

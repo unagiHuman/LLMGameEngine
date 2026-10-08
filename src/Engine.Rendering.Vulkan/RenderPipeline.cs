@@ -406,7 +406,7 @@ public sealed unsafe partial class ForwardRenderer
             &&input.Profile==old.Profile&&input.ShadowEnabled==old.ShadowEnabled&&input.Instanced==old.Instanced&&input.Ui.SequenceEqual(old.Ui)
             &&input.TemporalResetReason==old.TemporalResetReason
             &&input.Scene.Camera==old.Scene.Camera&&input.Scene.DirectionalShadowSelectionCamera==old.Scene.DirectionalShadowSelectionCamera&&input.Scene.Instances.SequenceEqual(old.Scene.Instances)
-            &&input.Scene.Materials.Length==old.Scene.Materials.Length&&input.Scene.Materials.Select(MaterialValueHash).SequenceEqual(old.Scene.Materials.Select(MaterialValueHash));
+            &&input.Scene.Materials.Length==old.Scene.Materials.Length&&input.Scene.Materials.Select(material=>material.Blend).SequenceEqual(old.Scene.Materials.Select(material=>material.Blend))&&input.Scene.Materials.Select(MaterialValueHash).SequenceEqual(old.Scene.Materials.Select(MaterialValueHash));
     }
     private PipelineFrameCapture CapturePipelineDevelopmentFrame(ForwardFrameInput input,bool diagnostics)
     {

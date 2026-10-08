@@ -1,6 +1,6 @@
 # 計画書の索引
 
-2026-10-09のVFX追加計画: [GPUパーティクル・制作と受入](vfx-gpu-particles-plan.md)。各セッションの開発成果をmainへ統合し、codex/vfxを分岐した。固定capacityのGPU火花→Emitter／保存→煙と透明の時間品質→大量粒子→ribbon／Scene連携の順。VFX実装は未着手で、描画10.67・物理・RenderThreadの既存成果を再利用する。
+2026-10-09のVFX現在地: [GPUパーティクル・追加計画](vfx-gpu-particles-plan.md) / [限定V1進捗・検証台帳](vfx-gpu-particles-progress.md) / [公開C#契約](../spec/vfx-gpu-particles-v1.md)。各セッションをmainへ統合して分岐したcodex/vfxで、Windows CoreCLR／HDR Forward／GPU受付容量1（GPU1）を対象に、固定tetrahedral GPU火花・2 NumericHistory・JSON25／Geometry前依存・AdditiveをSource実装した。必要featureをLive Profileへ明示し、GPU state保存はcold再開始とする。Forward GPU2は未対応、focused32／既存API89確認passed、1080p共有180frame・通常画像転送0・回収とNoProfile600frameを確認。安定60／NativeAOT／SDK／他Targetは未認証。Emitter／保存拡張→煙と透明の時間品質→大量粒子→ribbon／Scene連携は後続で、描画10.67・物理・RenderThreadの既存成果を再利用する。
 
 LLMでゲームを生成する開発の優先順: [共通制作基盤・生成→試遊→修正のロードマップ](llm-game-generation-roadmap.md)。2026-10-08の議論を反映した追加計画。共通SDK／公開API、探索・診断・自動反復、汎用入力・UI・音、必要素材の取り込み、小型ゲーム制作pilotを優先し、Animation／Navigation／VFX・広域World・通信・他Targetは作品に応じて進める。既存実装と別checkoutの成果を再利用し、原長期／104週計画・描画現在地は維持する。
 

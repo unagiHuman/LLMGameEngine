@@ -197,6 +197,8 @@ public sealed class RenderCompositionDeclaration
         {
             bool Prepass(string id)=>plan.GeometryPrepassIds.Contains(id)||plan.MaterialPrepassIds.Contains(id);
             var prefix=declarations.Where(p=>Prepass(p.Id)).ToList();
+            if(plan.UsesGeometryHistory)for(int i=0;i<prefix.Count;i++)
+                if(plan.GeometryPrepassIds.Contains(prefix[i].Id))prefix[i]=prefix[i] with{RequiredImplementations=prefix[i].RequiredImplementations.Append("compute-geometry-history-v1").ToArray()};
             declarations.RemoveAll(p=>Prepass(p.Id));
             for(int i=0;i<plan.GeometryInputs.Count;i++)prefix.Add(new("geometry-guard-"+i,"geometry-validation",[plan.GeometryInputs[i].ResourceId],["geometry-safe-vertices-"+i], ["compute-geometry-v1"],["geometry-guard-"+i],null));
             for(int i=0;i<declarations.Count;i++)if(declarations[i].Kind is "forward-geometry" or "surface-raster" or "directional-shadow-depth")
@@ -293,6 +295,7 @@ public sealed class RenderCompositionDeclaration
             foreach(float value in new[]{input.Bounds.Minimum.X,input.Bounds.Minimum.Y,input.Bounds.Minimum.Z,input.Bounds.Maximum.X,input.Bounds.Maximum.Y,input.Bounds.Maximum.Z})identity.Append(':').Append(BitConverter.SingleToUInt32Bits(value).ToString("x8",System.Globalization.CultureInfo.InvariantCulture));
             if(input.WorldGrid is {} grid)identity.Append(":world-grid=").Append(grid.Width).Append('x').Append(grid.Height).Append(':').Append(grid.ObjectId);
         }
+        if(plan.UsesGeometryHistory)identity.Append("|compute-geometry-history-v1");
         if(plan.Deferred is {} deferredIdentity){identity.Append("|deferred=").Append(deferredIdentity.Layout.ContentSha256).Append(':').Append(deferredIdentity.DefaultGeometry.Manifest.CacheKey).Append(':').Append(deferredIdentity.Lighting.Manifest.CacheKey).Append(':').Append(deferredIdentity.Binding.StaticContentSha256).Append(':').Append(deferredIdentity.MemoryBudget);foreach(var o in deferredIdentity.Outputs.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append("|output=").Append(o.Key).Append(':').Append(o.Value.Package.Manifest.CacheKey).Append(':').Append(o.Value.Binding.StaticContentSha256);if(deferredIdentity.GuideStorage!=RenderDeferredGuideStorage.Decoded)identity.Append("|guide-storage=").Append(deferredIdentity.GuideStorage);if(deferredIdentity.Guides is {} guidesIdentity)identity.Append("|guides=").Append(guidesIdentity.Manifest.CacheKey);foreach(var p in deferredIdentity.GeometryPrograms.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append('|').Append(p.Key).Append('=').Append(p.Value.Manifest.CacheKey);}
         if(plan.Deferred is {} layerIdentity)foreach(var layer in layerIdentity.Layers.OrderBy(p=>p.Key,StringComparer.Ordinal))
             identity.Append("|layer=").Append(layer.Key).Append(':').Append(layer.Value.Selection.Mode).Append(':').Append(string.Join(',',layer.Value.Selection.ObjectIds)).Append(':').Append(layer.Value.Package.Manifest.CacheKey).Append(':').Append(layer.Value.Binding.StaticContentSha256);
@@ -336,6 +339,7 @@ public sealed class RenderCompositionDeclaration
         plan.Deferred?.ValidatePlan(plan);
         if(plan.UsesMaterialFields&&(plan.Deferred is null||!CompiledAgainst.Supports("material-field-v1")))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: material-field/material-field-v1/fused-deferred");
         if(plan.UsesComputeGeometry&&!CompiledAgainst.Supports("compute-geometry-v1"))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: geometry-buffer/compute-geometry-v1");
+        if(plan.UsesGeometryHistory&&!CompiledAgainst.Supports("compute-geometry-history-v1"))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: geometry-buffer/compute-geometry-history-v1");
         if(plan.Deferred is {} deferred&&CompiledAgainst.MaxColorAttachments<(uint)(deferred.Layout.ColorAttachmentCount+1))throw new RenderContractException("GBUFFER_DEVICE_ATTACHMENTS");
         if(plan.Deferred?.Layers.Count>0&&(Profile.Target!="windows"||!CompiledAgainst.Supports(RenderDeferredLayerDefinition.Capability)))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         void Need(string capability,string pass){if(!CompiledAgainst.Implementations.Contains(capability,StringComparer.Ordinal))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: pass="+pass+" required="+capability+" profile="+Profile.Id);}

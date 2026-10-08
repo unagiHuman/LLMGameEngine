@@ -124,10 +124,14 @@ public sealed unsafe partial class ForwardRenderer
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[4];clears[0]=new(){Color=new ClearColorValue(.02f,.025f,.04f,1)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=_forwardPass,Framebuffer=_forwardFramebuffer,RenderArea=new(new(0,0),new(_renderWidth,_renderHeight)),ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);Viewport(_renderWidth,_renderHeight);_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_forwardPipeline);DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
-        for(int i=0;i<ForwardGeometryVisibleCount;)
+        // Addition is order independent among these draws, but opaque depth must be complete first.
+        int blendModes=input.Scene.Materials.Any(material=>material.Blend==ForwardMaterialBlend.Additive)?2:1;Pipeline currentPipeline=_forwardPipeline;
+        for(int blendIndex=0;blendIndex<blendModes;blendIndex++)for(int i=0;i<ForwardGeometryVisibleCount;)
         {
             int count=1;if(input.Instanced)while(i+count<ForwardGeometryVisibleCount&&instances[i+count].MeshIndex==instances[i].MeshIndex&&instances[i+count].MaterialIndex==instances[i].MaterialIndex)count++;
-            var materialTarget=_materials[input.Scene.Materials[instances[i].MaterialIndex].Id];if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(input.Scene.Materials[instances[i].MaterialIndex].Id);}else{DescriptorSet material=materialTarget.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            var authoredMaterial=input.Scene.Materials[instances[i].MaterialIndex];
+            if((int)authoredMaterial.Blend!=blendIndex){i+=count;continue;}
+            var materialTarget=_materials[authoredMaterial.Id];if(_materialProgramLibrary is not null){BindMaterialProgram(materialTarget,target.Set,false);_materialProgramsDrawnForward.Add(authoredMaterial.Id);}else{var drawPipeline=MaterialForwardPipeline(materialTarget);if(drawPipeline.Handle!=currentPipeline.Handle){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,drawPipeline);currentPipeline=drawPipeline;}DescriptorSet material=materialTarget.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,1,1,in material,0,null);}Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
         }
         if(uiCount>0){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_uiPipeline);VkBuffer buffer=_ui.Handle;ulong offset=0;_vk.CmdBindVertexBuffers(_command,0,1,in buffer,in offset);_vk.CmdDraw(_command,uiCount,1,0,0);draws++;}_vk.CmdEndRenderPass(_command);
     }
@@ -148,6 +152,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var asset in scene.Materials)
         {
             var material=_materials[asset.Id];bindings.Add(new(asset.Id,"texture",material.Hash,material.Image.Handle.Handle,material.Image.View.Handle,material.Pool.Handle,material.Set.Handle,material.LogicalBytes));
+            if(material.AdditivePipeline.Handle!=0)bindings.Add(new(asset.Id,"forward-additive-pipeline",material.Hash,material.AdditivePipeline.Handle,0,0,0,0));
             if(material.ProgramUniform is{} uniform)bindings.Add(new(asset.Id,"material-program-uniform",material.ValueHash,uniform.Handle.Handle,uniform.Memory.Handle,material.ProgramPool.Handle,material.ProgramSet.Handle,uniform.Bytes));
             if(material.ProgramLights is{} lights)bindings.Add(new(asset.Id,"material-program-lights",material.Binding!.Lighting!.ContentSha256,lights.Handle.Handle,lights.Memory.Handle,material.ProgramPool.Handle,material.ProgramSet.Handle,lights.Bytes));
             foreach(var pair in material.ProgramImages)

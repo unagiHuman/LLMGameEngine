@@ -387,7 +387,8 @@ internal static partial class LiveShowcaseProgram
             candidate = result.Candidate;
             var scene = candidate.Instance.Frame(elapsed);
             cooker.BeginJob(); var stage = Stopwatch.StartNew();
-            var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, RenderTargetProfile.WindowsDeferred, capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
+            var profile=(candidate.Instance as IRenderLiveTargetProfile)?.Profile??RenderTargetProfile.WindowsDeferred;
+            var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, profile, capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
             record.AuthoringMilliseconds = stage.Elapsed.TotalMilliseconds;
             if (!build.Succeeded) throw new RenderContractException(string.Join("\n", build.Diagnostics.Select(d => d.Code + ": " + d.Message)));
             stage.Restart();

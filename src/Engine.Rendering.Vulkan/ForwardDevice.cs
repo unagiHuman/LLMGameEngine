@@ -3,6 +3,7 @@ using Silk.NET.Vulkan;
 namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
+    private bool _independentBlendEnabled,_hdrBlendSupported;
     private void CreateDevice()
     {
         uint loaderVersion = 0;
@@ -84,7 +85,9 @@ public sealed unsafe partial class ForwardRenderer
             SType = StructureType.DeviceQueueCreateInfo, QueueFamilyIndex = selectedFamily,
             QueueCount = 1, PQueuePriorities = &priority
         };
-        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_usesSurfaceData};
+        _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
+        _independentBlendEnabled=selectedFeatures.IndependentBlend;
+        var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled};
         var deviceCreate = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures
@@ -109,6 +112,7 @@ public sealed unsafe partial class ForwardRenderer
             MipmapPrecisionBits = selectedProperties.Limits.MipmapPrecisionBits
         };
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R32G32B32A32Sfloat, out var hdrCapabilities);
+        _hdrBlendSupported=(hdrCapabilities.OptimalTilingFeatures&FormatFeatureFlags.ColorAttachmentBlendBit)!=0;
         _vk.GetPhysicalDeviceFormatProperties(_physical, selectedDepth, out var depthCapabilities);
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Unorm, out var outputCapabilities);
         var hdrRequired = FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.SampledImageBit;
@@ -139,7 +143,8 @@ public sealed unsafe partial class ForwardRenderer
             selectedProperties.Limits.MaxColorAttachments, selectedProperties.Limits.MaxStorageBufferRange,
             selectedProperties.Limits.MaxComputeWorkGroupInvocations, selectedProperties.Limits.MaxPushConstantsSize,
             selectedDepth == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM", externalSharing,
-            isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget, surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported);
+            isHardware: selectedProperties.DeviceType != PhysicalDeviceType.Cpu, origin: "device-query", target: RenderTargetCatalog.CurrentHostTarget,
+            features:_independentBlendEnabled&&_hdrBlendSupported?["forward-additive-hdr-v1"]:[],surfaceDataSupported:surfaceSupported,motionSamplingSupported:motionSupported,cubeSamplingSupported:cubeSupported);
     }
 
 }
