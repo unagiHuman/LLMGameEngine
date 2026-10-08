@@ -60,6 +60,8 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         live = new(accepted.live); pending = new(accepted.pending); backlog = new(accepted.backlog); inputs = new(accepted.inputs);
         selected = accepted.selected; last = accepted.last is { } value ? CloneResult(value) : null;
         sleepingCount = accepted.sleepingCount; jobs = accepted.jobs;
+        displayToken = accepted.displayToken; displayPredecessor = accepted.displayPredecessor;
+        displaySleepingBodies = accepted.displaySleepingBodies;
     }
 
     public string Profile => profile == PhysicsLargeMutableProfile.Large1000 ? ProfileLarge1000 : ProfileLarge4000;
@@ -122,6 +124,8 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
             tickWindow = candidate.tickWindow; operationWindow = candidate.operationWindow; lastRandom = candidate.lastRandom;
             live = candidate.live; pending = candidate.pending; backlog = candidate.backlog; inputs = candidate.inputs;
             selected = candidate.selected; last = candidate.last; sleepingCount = candidate.sleepingCount;
+            displayToken = candidate.displayToken; displayPredecessor = candidate.displayPredecessor;
+            displaySleepingBodies = candidate.displaySleepingBodies;
         }
         finally { busy = false; }
     }
@@ -164,7 +168,7 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
                 session = fresh; initialCount = resetCount; sceneEpoch = epoch; sceneStartOrdinal = start;
                 nextOrdinal = checked(start + (ulong)resetCount + 1);
                 pending.Clear(); backlog.Clear(); inputs.Clear(); BootstrapLive(); selected = live.Count > 1 ? live[1] : null;
-                last = null; sleepingCount = 0; break;
+                last = null; sleepingCount = 0; ResetDisplayOrigin(); break;
             default: throw new DevelopmentException("LARGE_MUTABLE_GAME_COMMAND");
         }
     }
@@ -245,7 +249,8 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         pending.Clear(); inputs.Clear();
         if (selected is { } selection && (!live.TryGetValue(selection.Slot, out var current) || current != selection)) selected = null;
         tick = checked(tick + 1); score = logic(score, 1); last = result;
-        sleepingCount = recipe == PhysicsLargeMutableRecipe.NaturalSleep ? session.Physics.SleepStates.Count(s => s.BodyId != 1 && s.IsSleeping) : 0;
+        RefreshDisplaySleep();
+        AdvanceDisplayOrigin();
     }
     private void RecordHistory(bool stepped, bool reset)
     {
@@ -276,11 +281,16 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         if (selected is not { } target) return [summary];
         var entity = session.Get(target.Handle);
         var fields = entity.Components.SelectMany(c => c.Fields.Select(f => new DevelopmentField(c.ComponentId.ToString(), f.FieldId.ToString(),
-            c.ComponentId == EcsPhysicsSession.PoseComponentId ? "Pose" : "Binding", f.Value.Kind.ToString(), ValueText(f.Value), false))).ToArray();
+            InspectSchemaName(c.ComponentId, f.FieldId), f.Value.Kind.ToString(), ValueText(f.Value), false))).ToArray();
         return [summary, new(entity.Id.ToString(), entity.Handle.Index, entity.Handle.Generation, entity.Name, fields)];
     }
     private static DevelopmentField InspectField(int field, string name, string value) => new("7e710000-0000-4000-8000-000000000001",
         "7e720000-0000-4000-8000-" + field.ToString("x12", CultureInfo.InvariantCulture), name, "Int64", value, false);
+    private static string InspectSchemaName(ComponentId component, FieldId field)
+    {
+        var schema = component == EcsPhysicsSession.PoseComponentId ? EcsPhysicsSession.PoseSchema : EcsPhysicsSession.BindingSchema;
+        return schema.Name + "." + schema.Fields.Single(f => f.Id == field).Name;
+    }
     private static string ValueText(EcsValue value) => value.Kind switch
     { EcsValueKind.String => value.Text!, EcsValueKind.Boolean => value.Raw == 0 ? "false" : "true", EcsValueKind.EntityReference => value.Reference?.ToString() ?? "null", _ => Text(value.Raw) };
     private static MutableRigidStepChangesResult CloneResult(MutableRigidStepChangesResult value) => new(

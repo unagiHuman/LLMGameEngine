@@ -11,7 +11,7 @@
 |4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
 |6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る。次は工程7の制作接続|
-|7|7.1a accepted専用Mutable Session Forkと7.1b独立Large Game／一般ECS・集計選択Inspect・同期／split・保存再開をCPU確認済み|次は7.2可視Lab／Console、7.3 SDK・短い試遊と整理。host完全保存費用と4,000の64Hz未達|
+|7|7.1a accepted専用Fork、7.1b Large Game／ECS、7.2差分表示・可視Lab／Consoleと再開・Reload・回収を確認済み|次は7.3 SDK・短い試遊と整理。host完全保存費用と4,000の64Hz未達|
 
 ## 初回の変更と証拠
 
@@ -315,3 +315,17 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 4,000の28msとhostの繰り返す完全保存は64Hz残務。ゼロ重力・疎なraw Sphere／Boxの機能接続であり、床へ落下する密集Scene・一般Joint／CCD／Controllerや描画性能を保証しない。Native／SDK／GPU、旧128Tick・全旧suiteは実行していない。
 
 初回buildはsnapshot検査の局所変数名衝突CS0136が2件で停止した。最終選択lookup名だけを修正し、同mirrorの2回目buildは警告0・error0。失敗理由を小さいJSONへ残した。最終source427file・診断6fileのhashを実checkoutと照合し、私有source／Build／CLI cache794file・107,769,712bytesを削除した。記録は `artifacts/physics-large-world/stage7-large-game/` の4JSON。次は7.2の差分表示・可視Lab／Console、その後7.3のSDKと短い試遊へ進む。
+
+## 工程7.2: 差分表示・可視Lab／Console
+
+基準は工程7.1bコミット `46c272a`。[公開制作契約](../spec/physics-large-development-v1.md)。opaque参照tokenと直前Stepのpredecessorから、同じ状態はReuse、直接の変更分はDelta、Load／reset／別Fork／欠落は完全ECS Bootstrapへ分ける。表示Frameは私有候補で作り、Captureと公開準備成功後のCommitでcacheを採用する。UUID・完全handle・Colliderの寿命、PlaneのBinding-only、選択／Sleepの色、共有2Mesh／5Materialを接続。tokenと表示集合は保存外で、旧1,000／4,000初期Save hashはそのまま一致した。
+
+新Sample入口large1000／large4000、独立Large Lab、既存Consoleへの明示aliasを接続。初期総数、Burst／NaturalSleep、caller workers1～32（既定4）、ログ3level（既定Test）を選べる。保存起動は受理された最後のbranch initial Gameからrecipe／seedを引き継ぐ。Clearは保護Body1を残し、同期128／512／1000、明示split、完全寿命のImpulse／削除、集計と選択1体Inspect、Save／Load／Restart／Reloadを使う。手動Stepと固定64Hz・最大8Tickの試遊Loopを維持し、Labは上限と破棄実時間をHUDへ出す。
+
+必要な93focused（表示CPU60、Lab CPU7、最大GPU frame4、可視Lab2、Console20）と11hashがpassed。表示は私有Frame配列、discard、非Pose入力のReuse、正しいDelta、遅いlogic失敗、Fork同状態／2Tick欠落／同epochで連続Tickの別Fork反例、削除／128再生成の世代、正常3BodyのSleep64／完全Load色を確認した。CPU表示の参照は新しい完全ECS Bootstrapであり、独立した物理数学の参照とは呼ばない。
+
+実VulkanでBody4,000＋Plane1の4,001instanceを1frame Captureし、小さいFrameCommitmentで既存4,096枠を通した。可視Labは14frame／16paintで、Clear→同期128→選択Impulse→保留Save／Load→削除→split512を完了し640Bodyとなった。Consoleは23操作で保留split再開・完全Load／Replay・別PID Restart、実Methodのscore変更、失敗Method／破損Restore／実際の失敗Build候補の旧owner保持、成功Buildの再接続・画像一致、Clear後の保存総数による再起動を確認した。Testログは短い循環保存。6GPU ownerのNative合計582／582、live／allocation0、CoreCLR Module4／4 unloadを確認した。通常の直接GPU PresentではなくVulkan readbackをWin32/GDIで表示する経路である。
+
+ビルドはSample／Console／Labの最小CoreCLRだけ。CaptureとLab Windowの各namespace参照不足、普通のNative lockとCoreCLRのNU1004を3小JSONに残し、型参照と私有offline restore設定を修正した。成功済みSample／ConsoleはLab-only修正で再実行せず、各製品の最終compileは警告0・error0。外部共有lockは変更せず、私有mirror／cache-only restoreで検査した。長いPlay／性能／Native／SDK／旧128Tick・全旧suiteは今回行っていない。
+
+最終source642fileのhashを実checkoutと照合し、私有mirror／build／shader／Reload候補・終了済みRunner、不要な途中保存1,898file・260,713,337bytesを削除。記録は `artifacts/physics-large-world/stage7-development/`。短いJSON、PNG、Console final8,588bytes、Lab latest610,954／明示pending125,067bytesを残した。次は7.3の独立SDK10、作者側の生成・再開と短い通常JIT／自然GCの試遊計測へ進む。全体copy／host完全保存と64Hz残務は保持する。

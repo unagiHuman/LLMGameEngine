@@ -1,0 +1,13 @@
+{
+  "status": "failed",
+  "checkpoint": "46c272a",
+  "phase": "first Sample compile",
+  "errors": [
+    "CS0246 ForwardNativeResources namespace missing at Large Capture lines36,88",
+    "SYSLIB1030/1031 downstream unresolved type in sourcegen"
+  ],
+  "warnings": 0,
+  "milliseconds": 47550,
+  "oldCaptureSha256": "347d1e1c7a02af11927dcdc908a51ecabea6e346934c280ddbcc4186d3746bc9",
+  "repair": "Added using Engine.Rendering; logic and authoritative bytes unchanged."
+}

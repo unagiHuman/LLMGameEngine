@@ -14,7 +14,7 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
     private bool disposed;
     internal DevelopmentPacket Current{get;private set;}=null!;
     internal DevelopmentReply Reply=>DevelopmentRunner.ReadReply(Current);
-    internal PhysicsDevelopmentClient(string dotnet,string program,string output,string? shaders,string expectedRuntime,string? snapshot=null,string mode="exact",string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null,string? history=null,bool? sceneEditing=null)
+    internal PhysicsDevelopmentClient(string dotnet,string program,string output,string? shaders,string expectedRuntime,string? snapshot=null,string mode="exact",string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null,string? history=null,bool? sceneEditing=null,int? largeInitialCount=null,string? largeRecipe=null,int? largeWorkers=null)
     {
         string directory=Path.GetDirectoryName(Path.GetFullPath(program))!;
         string expectedBuild=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(directory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
@@ -24,6 +24,9 @@ internal sealed class PhysicsDevelopmentClient:IDisposable
         if(shaders is null)start.ArgumentList.Add("--cpu");else{start.ArgumentList.Add("--shaders");start.ArgumentList.Add(shaders);}
         if(snapshot is not null){start.ArgumentList.Add("--snapshot");start.ArgumentList.Add(snapshot);start.ArgumentList.Add("--restore-mode");start.ArgumentList.Add(mode);}
         if(gameProfile is not null){start.ArgumentList.Add("--game-profile");start.ArgumentList.Add(gameProfile);}
+        if(largeInitialCount is{} count){start.ArgumentList.Add("--large-initial-count");start.ArgumentList.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));}
+        if(largeRecipe is not null){start.ArgumentList.Add("--large-recipe");start.ArgumentList.Add(largeRecipe);}
+        if(largeWorkers is{} workers){start.ArgumentList.Add("--workers");start.ArgumentList.Add(workers.ToString(System.Globalization.CultureInfo.InvariantCulture));}
         if(stabilized is {} modeFlag){start.ArgumentList.Add("--stabilized");start.ArgumentList.Add(modeFlag?"true":"false");}
         if(logLevel is {} level){start.ArgumentList.Add("--log-level");start.ArgumentList.Add(level.ToString().ToLowerInvariant());}
         if(history is not null){start.ArgumentList.Add("--history");start.ArgumentList.Add(history);}

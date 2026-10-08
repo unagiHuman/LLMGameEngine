@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程7.2の差分表示・可視Lab／Consoleまで確認済み。[進捗](plans/physics-large-world-progress.md)／[制作契約](spec/physics-large-development-v1.md)。exact参照tokenでFork／Load／欠落をBootstrapへ、完全寿命Deltaと選択／Sleep表示をstaged Commitへ接続。93focused／11hash、4,001instance1frame、Lab14frame、Console23操作と実Method／失敗・成功Build、保留再開を確認。6GPU owner582／582・live0、Module4／4 unload。私有cache1,898file・260.71MB削除。次は7.3 SDK10・短い試遊。長期Play／64Hz、host完全保存・全体copy／一般Controller／CCDは残る。以下は各工程時点の履歴。
+
 2026-10-09の数千Body計画は工程7.1bの独立Large Game／一般ECSまでCPU確認済み。[進捗](plans/physics-large-world-progress.md)／[公開契約](spec/physics-large-game-v1.md)。同期batch・明示256/Tick split・完全寿命入力／削除・単調clock・current-only12MiB保存と正確な保存長を接続。93focused／55hash／6拒否、通常Sleep64・bounded history・1,000/4,000再開一致。4,000 Execute単発28.025ms／完全Save18.371msで64Hzは未達。私有cache794file・107.77MB削除。次は7.2の可視Lab／Console、7.3のSDK／短い試遊。一般Controller／CCD・全体copy／host保存は残る。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程7.1aのaccepted専用Mutable Session Forkまで確認済み。[進捗](plans/physics-large-world-progress.md)／[所有契約](spec/physics-owned-pages-v1.md)。外部Load／Saveは完全検査を維持し、FIFO・RNG・Body／Joint世代・全flagsを独立ownerへ引継ぐ。単一current54focused／34hash／5拒否、workers1/2/4・失敗drain、1,000/4,000 Forkと完全Loadが一致。性能比較なし。私有cache410file・16.61MB削除。次は7.1bの独立Large Game／一般ECS、集計選択Inspect、その後Lab／Console／SDK。全体copy／graph・一般Controller／CCD・64Hzは残る。以下は工程時点の履歴。

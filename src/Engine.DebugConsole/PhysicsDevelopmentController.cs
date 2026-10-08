@@ -13,17 +13,20 @@ internal sealed class PhysicsDevelopmentController:IDisposable
     private readonly DevelopmentLogLevel? logLevel;
     private readonly string? history;
     private readonly bool? sceneEditing;
+    private readonly int? largeInitialCount,largeWorkers;
+    private readonly string? largeRecipe;
     internal DevelopmentLogLevel LogLevel=>logLevel??DevelopmentLogLevel.Detailed;
     private string program;
     private int generation;
     private int reloadAttempt;
-    internal PhysicsDevelopmentController(string root,string project,string runtime,string output,string? shaders,string? program=null,string? snapshot=null,string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null,string? history=null,bool? sceneEditing=null)
+    internal PhysicsDevelopmentController(string root,string project,string runtime,string output,string? shaders,string? program=null,string? snapshot=null,string? gameProfile=null,bool controllerProfile=false,bool? stabilized=null,DevelopmentLogLevel? logLevel=null,string? history=null,bool? sceneEditing=null,int? largeInitialCount=null,string? largeRecipe=null,int? largeWorkers=null)
     {
+        this.largeInitialCount=largeInitialCount;this.largeRecipe=largeRecipe;this.largeWorkers=largeWorkers;
         this.root=root;this.project=project;this.runtime=runtime;this.output=output;this.shaders=shaders;this.gameProfile=gameProfile;this.controllerProfile=controllerProfile;this.stabilized=stabilized;this.logLevel=logLevel??(gameProfile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28" or "ragdoll" or "ragdoll-mixed" or "ragdoll-mixed-converged" or "ragdoll-mixed-coupled"?DevelopmentLogLevel.Test:(DevelopmentLogLevel?)null);this.history=history;this.sceneEditing=sceneEditing;
         this.program=program??PhysicsDevelopmentBuild.Build(root,project,runtime,Path.Combine(output,"initial-build"));
-        Client=Start(this.program,snapshot,"exact");
+        Client=Start(this.program,snapshot,"exact",initialLaunch:true);
     }
-    private PhysicsDevelopmentClient Start(string executable,string? snapshot,string mode)=>new(Path.Combine(root,".tools","dotnet","dotnet.exe"),executable,Path.Combine(output,"runner-"+(++generation).ToString("D4")),shaders,runtime,snapshot,mode,gameProfile,controllerProfile,stabilized,logLevel,history,sceneEditing);
+    private PhysicsDevelopmentClient Start(string executable,string? snapshot,string mode,bool initialLaunch=false)=>new(Path.Combine(root,".tools","dotnet","dotnet.exe"),executable,Path.Combine(output,"runner-"+(++generation).ToString("D4")),shaders,runtime,snapshot,mode,gameProfile,controllerProfile,stabilized,logLevel,history,sceneEditing,initialLaunch?largeInitialCount:null,largeRecipe,largeWorkers);
     internal void Reload(string? source=null)
     {
         int attempt=checked(++reloadAttempt);

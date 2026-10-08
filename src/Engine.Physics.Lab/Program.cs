@@ -31,6 +31,7 @@ internal static partial class Program
     {bool rejected=false;try{action();}catch(Exception e)when(e is InvalidDataException or RigidBodyException or OverflowException){rejected=true;}Check(name,rejected,"Malformed input rejected before Session exchange.");}
     public static int Main(string[] args)
     {
+        if(LargeMutableLabProgram.Handles(args))return LargeMutableLabProgram.Run(args);
         if(RagdollLabProgram.Handles(args))return RagdollLabProgram.Run(args);
         string? output=null,shaders=null,resumeEntity=null,resumeMutable=null,resumeController=null,resumeProduction=null;bool hullControllerOnly=false,hullControllerGpu=false;bool verify=false,gpu=false,show=false,smokeOnly=false,mutableOnly=false,mutableGpu=false,authoringOnly=false,authoringGpu=false,controllerOnly=false,controllerGpu=false,productionOnly=false,productionGpu=false,controllerOptions=false,stabilized=false,loggingOnly=false,loggingOptions=false,historyOnly=false,historyOptions=false,sceneEditing=false,sceneOptions=false;
         DevelopmentLogLevel logLevel=DevelopmentLogLevel.Test;

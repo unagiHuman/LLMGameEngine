@@ -1,0 +1,89 @@
+{
+  "status": "passed",
+  "processId": 32444,
+  "runtime": "CoreCLR",
+  "controls": 23,
+  "checks": [
+    {
+      "name": "large-bounded-inspector",
+      "passed": true
+    },
+    {
+      "name": "large-visible-window",
+      "passed": true
+    },
+    {
+      "name": "large-reserved-split-before-tick",
+      "passed": true
+    },
+    {
+      "name": "large-split-first-tick",
+      "passed": true
+    },
+    {
+      "name": "large-pending-load-fullbytes",
+      "passed": true
+    },
+    {
+      "name": "large-split-replay-full-branch",
+      "passed": true
+    },
+    {
+      "name": "large-selected-delete-full-lifetime",
+      "passed": true
+    },
+    {
+      "name": "large-stale-rejection-holds-complete-owner",
+      "passed": true
+    },
+    {
+      "name": "large-pending-separate-process-restart",
+      "passed": true
+    },
+    {
+      "name": "large-method-fixture-source",
+      "passed": true
+    },
+    {
+      "name": "large-method-preserves-game-and-image",
+      "passed": true
+    },
+    {
+      "name": "large-method-actual-score",
+      "passed": true
+    },
+    {
+      "name": "large-failed-method-owner-held",
+      "passed": true
+    },
+    {
+      "name": "large-failed-restore-owner-held",
+      "passed": true
+    },
+    {
+      "name": "large-failed-build-old-runner-held",
+      "passed": true
+    },
+    {
+      "name": "large-corrected-build-reload-fullbytes",
+      "passed": true
+    },
+    {
+      "name": "large-after-candidate-step",
+      "passed": true
+    },
+    {
+      "name": "large-clear-scene-resets-physics-preserves-clock",
+      "passed": true
+    },
+    {
+      "name": "large-restart-adopts-saved-reset-count",
+      "passed": true
+    },
+    {
+      "name": "large-test-logs-bounded",
+      "passed": true
+    }
+  ],
+  "failure": null
+}

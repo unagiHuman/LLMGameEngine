@@ -8,6 +8,7 @@ internal static class Program
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+        if(args.Contains("--large-presentation-verify",StringComparer.Ordinal))return LargeMutableDisplayChecks.Run(args);
         if(args.Contains("--large-mutable-verify",StringComparer.Ordinal))return LargeMutableGameChecks.Run(args);
         if(args.Contains("--authoring-verify",StringComparer.Ordinal)||args.Contains("--authoring-resume",StringComparer.Ordinal))return AuthoringGameChecks.Run(args);
         if(args.Contains("--development-verify",StringComparer.Ordinal)||args.Contains("--development-resume",StringComparer.Ordinal))return DevelopmentChecks.Run(args);

@@ -1,0 +1,435 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": "p6-slang-fixed-shaders-v1",
+  "status": "passed",
+  "failure": null,
+  "generatedAtUtc": "2026-10-08T22:16:50.4795415+00:00",
+  "compilerVersion": "2026.19",
+  "toolchainLockSha256": "5c559dd9604c15c58b53e273db6afea7a2ed2c6bf8b3ed40e0182051a4de9234",
+  "archiveSha256": "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33",
+  "compilerFiles": [
+    {
+      "path": "bin/gfx.dll",
+      "sha256": "940bb626b182c284ce8cc7a3ff5cc868d85698595fed9ae830618efd42403a64"
+    },
+    {
+      "path": "bin/slang-compiler.dll",
+      "sha256": "26cc5c10d7b7fd4e160f11a7bcef835a9fb42a240e6265d28b0f8ab587de057c"
+    },
+    {
+      "path": "bin/slang-glsl-module.dll",
+      "sha256": "46aaeb00345b6042f92d1969cadee1d9dce61bec9337121296bce6742365310c"
+    },
+    {
+      "path": "bin/slang-glslang.dll",
+      "sha256": "33949342117f8d195a581d5a23689c2819400f5a161706d73148f0dc0db1c13a"
+    },
+    {
+      "path": "bin/slang-rt.dll",
+      "sha256": "4f4689e199e3748dcbdf7f0ccd6baffb07d0d3edc19928563f3ea047711f6dc0"
+    },
+    {
+      "path": "bin/slang.dll",
+      "sha256": "1bac13fe0e09e52d0359e8263dba80f744d61f26f2c3be11db0ea1464e428525"
+    },
+    {
+      "path": "bin/slang.exe",
+      "sha256": "9749e676520c4a438c33876b03c0890011da4784ba8c2515f93b7e87a69a0cd5"
+    },
+    {
+      "path": "bin/slangc.exe",
+      "sha256": "ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb"
+    },
+    {
+      "path": "bin/slangd.exe",
+      "sha256": "8a5ff464deebcc816931de3a68ee295a35a00084f584d25f6eb85279710fa862"
+    },
+    {
+      "path": "bin/slangi.exe",
+      "sha256": "ba4063c77f07d6be87f4563138d59591909fde6797be288b863adc2f4f324e1a"
+    },
+    {
+      "path": "bin/slang-llvm.dll",
+      "sha256": "833d4f62e08e4720ca0b7edb176058f6b445c6ae23a124a345086937ec09cc13"
+    }
+  ],
+  "target": "spirv",
+  "profile": "spirv_1_3",
+  "commands": [
+    {
+      "name": "compiler-version",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "-version"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "compiler-version.log",
+      "wallClockMilliseconds": 173.606
+    },
+    {
+      "name": "a-forward.vert.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "vertexMain",
+        "-stage",
+        "vertex",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\forward.vert.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\forward.vert.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "a-forward.vert.spv.log",
+      "wallClockMilliseconds": 194.1702
+    },
+    {
+      "name": "a-forward.frag.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "fragmentMain",
+        "-stage",
+        "fragment",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\forward.frag.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\forward.frag.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "a-forward.frag.spv.log",
+      "wallClockMilliseconds": 213.2585
+    },
+    {
+      "name": "a-shadow.vert.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "shadowMain",
+        "-stage",
+        "vertex",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\shadow.vert.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\shadow.vert.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "a-shadow.vert.spv.log",
+      "wallClockMilliseconds": 198.6599
+    },
+    {
+      "name": "a-ui.vert.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\ui.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "vertexMain",
+        "-stage",
+        "vertex",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\ui.vert.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\ui.vert.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "a-ui.vert.spv.log",
+      "wallClockMilliseconds": 258.5396
+    },
+    {
+      "name": "a-ui.frag.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\ui.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "fragmentMain",
+        "-stage",
+        "fragment",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\ui.frag.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\a\\ui.frag.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "a-ui.frag.spv.log",
+      "wallClockMilliseconds": 235.4929
+    },
+    {
+      "name": "b-forward.vert.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "vertexMain",
+        "-stage",
+        "vertex",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\forward.vert.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\forward.vert.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "b-forward.vert.spv.log",
+      "wallClockMilliseconds": 285.5232
+    },
+    {
+      "name": "b-forward.frag.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "fragmentMain",
+        "-stage",
+        "fragment",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\forward.frag.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\forward.frag.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "b-forward.frag.spv.log",
+      "wallClockMilliseconds": 324.8078
+    },
+    {
+      "name": "b-shadow.vert.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "shadowMain",
+        "-stage",
+        "vertex",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\shadow.vert.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\shadow.vert.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "b-shadow.vert.spv.log",
+      "wallClockMilliseconds": 232.9791
+    },
+    {
+      "name": "b-ui.vert.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\ui.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "vertexMain",
+        "-stage",
+        "vertex",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\ui.vert.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\ui.vert.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "b-ui.vert.spv.log",
+      "wallClockMilliseconds": 164.6471
+    },
+    {
+      "name": "b-ui.frag.spv",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\assets\\shaders\\w66-forward\\ui.slang",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-entry",
+        "fragmentMain",
+        "-stage",
+        "fragment",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\ui.frag.spv",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-development\\.work\\shaders\\b\\ui.frag.spv.reflection.json"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "log": "b-ui.frag.spv.log",
+      "wallClockMilliseconds": 182.9949
+    }
+  ],
+  "products": [
+    {
+      "pass": "a",
+      "path": "a/forward.vert.spv",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "sha256": "8d0e7971444b031d4135a523d925feb97b5d64c6e795574d735c8cbdc7c0f6a0",
+      "length": 4296,
+      "entryPoint": "vertexMain",
+      "emittedEntryPoint": "main",
+      "stage": "vertex",
+      "reflection": "a/forward.vert.spv.reflection.json",
+      "reflectionSha256": "455a0e4fe6579df85cbea1e96ac895162d0d94da51bfc2609ebb2fc480a651fb"
+    },
+    {
+      "pass": "a",
+      "path": "a/forward.frag.spv",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "sha256": "9dafd32a373c721bad4524b6aebc775bc22cf7626a9151f1f86127fb7c5ecab4",
+      "length": 12432,
+      "entryPoint": "fragmentMain",
+      "emittedEntryPoint": "main",
+      "stage": "fragment",
+      "reflection": "a/forward.frag.spv.reflection.json",
+      "reflectionSha256": "ec950dca2ec36f97fa44b08e84ac88e03735e13da39444d22e4930c29b82e847"
+    },
+    {
+      "pass": "a",
+      "path": "a/shadow.vert.spv",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "sha256": "cabaa5447a031fb897b24d8ad385c58ba5cb2d84765d686e751d9a29ebc8c2ac",
+      "length": 2036,
+      "entryPoint": "shadowMain",
+      "emittedEntryPoint": "main",
+      "stage": "vertex",
+      "reflection": "a/shadow.vert.spv.reflection.json",
+      "reflectionSha256": "f144ddf4f291cf2679aa5ffba1cad403b2c666ee7fda467b8f82afb733fe48d5"
+    },
+    {
+      "pass": "a",
+      "path": "a/ui.vert.spv",
+      "source": "assets/shaders/w66-forward/ui.slang",
+      "sourceSha256": "5c7cb9ca5a2e302d0a8e34f4af9137e58aa278ae5f407556bf34252c5cbfdc9a",
+      "sha256": "91b634f67dd8962a810e7b679b739c35da195c09fd8188b674ca2970c3969263",
+      "length": 576,
+      "entryPoint": "vertexMain",
+      "emittedEntryPoint": "main",
+      "stage": "vertex",
+      "reflection": "a/ui.vert.spv.reflection.json",
+      "reflectionSha256": "22720a9ea47177d944003378f22aba101e722a8fb49bdfa4a5837590ff45bbb1"
+    },
+    {
+      "pass": "a",
+      "path": "a/ui.frag.spv",
+      "source": "assets/shaders/w66-forward/ui.slang",
+      "sourceSha256": "5c7cb9ca5a2e302d0a8e34f4af9137e58aa278ae5f407556bf34252c5cbfdc9a",
+      "sha256": "813d0cd36e867411a23e9473d2c09b36d90958cafd273e48f6db50471f196df5",
+      "length": 1500,
+      "entryPoint": "fragmentMain",
+      "emittedEntryPoint": "main",
+      "stage": "fragment",
+      "reflection": "a/ui.frag.spv.reflection.json",
+      "reflectionSha256": "bef8bb1114775c8254fdeb01e49440a4a976375a4589947f27ed49f562c3c8b4"
+    },
+    {
+      "pass": "b",
+      "path": "b/forward.vert.spv",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "sha256": "8d0e7971444b031d4135a523d925feb97b5d64c6e795574d735c8cbdc7c0f6a0",
+      "length": 4296,
+      "entryPoint": "vertexMain",
+      "emittedEntryPoint": "main",
+      "stage": "vertex",
+      "reflection": "b/forward.vert.spv.reflection.json",
+      "reflectionSha256": "455a0e4fe6579df85cbea1e96ac895162d0d94da51bfc2609ebb2fc480a651fb"
+    },
+    {
+      "pass": "b",
+      "path": "b/forward.frag.spv",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "sha256": "9dafd32a373c721bad4524b6aebc775bc22cf7626a9151f1f86127fb7c5ecab4",
+      "length": 12432,
+      "entryPoint": "fragmentMain",
+      "emittedEntryPoint": "main",
+      "stage": "fragment",
+      "reflection": "b/forward.frag.spv.reflection.json",
+      "reflectionSha256": "ec950dca2ec36f97fa44b08e84ac88e03735e13da39444d22e4930c29b82e847"
+    },
+    {
+      "pass": "b",
+      "path": "b/shadow.vert.spv",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "sha256": "cabaa5447a031fb897b24d8ad385c58ba5cb2d84765d686e751d9a29ebc8c2ac",
+      "length": 2036,
+      "entryPoint": "shadowMain",
+      "emittedEntryPoint": "main",
+      "stage": "vertex",
+      "reflection": "b/shadow.vert.spv.reflection.json",
+      "reflectionSha256": "f144ddf4f291cf2679aa5ffba1cad403b2c666ee7fda467b8f82afb733fe48d5"
+    },
+    {
+      "pass": "b",
+      "path": "b/ui.vert.spv",
+      "source": "assets/shaders/w66-forward/ui.slang",
+      "sourceSha256": "5c7cb9ca5a2e302d0a8e34f4af9137e58aa278ae5f407556bf34252c5cbfdc9a",
+      "sha256": "91b634f67dd8962a810e7b679b739c35da195c09fd8188b674ca2970c3969263",
+      "length": 576,
+      "entryPoint": "vertexMain",
+      "emittedEntryPoint": "main",
+      "stage": "vertex",
+      "reflection": "b/ui.vert.spv.reflection.json",
+      "reflectionSha256": "22720a9ea47177d944003378f22aba101e722a8fb49bdfa4a5837590ff45bbb1"
+    },
+    {
+      "pass": "b",
+      "path": "b/ui.frag.spv",
+      "source": "assets/shaders/w66-forward/ui.slang",
+      "sourceSha256": "5c7cb9ca5a2e302d0a8e34f4af9137e58aa278ae5f407556bf34252c5cbfdc9a",
+      "sha256": "813d0cd36e867411a23e9473d2c09b36d90958cafd273e48f6db50471f196df5",
+      "length": 1500,
+      "entryPoint": "fragmentMain",
+      "emittedEntryPoint": "main",
+      "stage": "fragment",
+      "reflection": "b/ui.frag.spv.reflection.json",
+      "reflectionSha256": "bef8bb1114775c8254fdeb01e49440a4a976375a4589947f27ed49f562c3c8b4"
+    }
+  ],
+  "repeatedBuildBytesEqual": true,
+  "scope": "P6 forward/shadow/UI SPIR-V and actual Slang reflection, separate from frozen W3-W28 shader products."
+}

@@ -115,7 +115,7 @@ public sealed partial class PhysicsLargeMutableGame
             throw new DevelopmentException("LARGE_MUTABLE_GAME_LIFETIME");
         game.selected = selectedFlag == 0 ? null : FindTarget(live, selection);
         game.ValidateMetadata(); game.ValidateLoadedState(); game.ValidatePending(numeric);
-        game.sleepingCount = recipe == PhysicsLargeMutableRecipe.NaturalSleep ? prototype.Physics.SleepStates.Count(s => s.BodyId != 1 && s.IsSleeping) : 0;
+        game.RefreshDisplaySleep();
         if (!game.Save().AsSpan().SequenceEqual(bytes)) throw new DevelopmentException("LARGE_MUTABLE_GAME_SAVE_CANONICAL");
         return game;
     }
