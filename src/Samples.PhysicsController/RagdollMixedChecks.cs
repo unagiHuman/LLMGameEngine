@@ -183,6 +183,19 @@ internal static class RagdollMixedChecks
             stage = "ownership-pending-game-rollback";
             byte[] ownerBytes = serial.Save(); var external = serial.World; external.NextRandomUInt32();
             Same("public-world-copy-has-no-authority", ownerBytes, serial.Save());
+            var exposedBridge = serial.Bridge;
+            byte[] exposedBefore = exposedBridge.Save();
+            var exposedBindings = exposedBridge.BoneBindings; exposedBindings[0] = default;
+            var exposedBones = exposedBridge.WorldBoneStates; exposedBones[0] = default;
+            var exposedPhysics = exposedBridge.Physics;
+            var exposedBodies = exposedPhysics.Bodies; exposedBodies[0] = default;
+            Same("bridge-public-arrays-cannot-change-accepted-definitions-or-animation", exposedBefore, exposedBridge.Save());
+            Same("session-public-bridge-and-body-arrays-cannot-change-pair", ownerBytes, serial.Save());
+            var independent = serial.Fork(); var independentBones = independent.WorldBoneStates;
+            independent.BeginRecovery(); independent.BlendRecovery(independentBones, Fix64.One); independent.FinishRecovery();
+            independent.SetAnimation(independentBones);
+            Same("fork-recovery-animation-replacements-cannot-change-shared-immutable-inputs", ownerBytes, serial.Save());
+            Same("fork-animation-replacement-roundtrip", independent.Save(), RagdollEcsSession.Load(independent.Save()).Save());
             var fork = serial.Fork(); fork.QueueSet(fork.Get(RagdollMixedScene.Entity(1)).Handle,
                 new(RagdollMixedScene.CounterComponent, [new(RagdollMixedScene.CounterField, EcsValue.FromInt64(-1))]));
             Same("session-fork-pending-is-independent", ownerBytes, serial.Save());

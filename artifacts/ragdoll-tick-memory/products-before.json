@@ -1,0 +1,112 @@
+{
+  "baseCommit": "a9a2c7e",
+  "runtime": "Windows x64 CoreCLR 10.0.12 / SDK 10.0.401 Release",
+  "scope": "Built Sample and its project references from clean a9a2c7e before edits; this list identifies the executed product, not a full repository/dependency freeze.",
+  "files": [
+    {
+      "name": "Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "fe0fcd3c0990db104c41b323df9dff5f4637425d5b7538f947b4edd5160ca15a"
+    },
+    {
+      "name": "Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "bdc4105af028985a93f263b6b400d0e79ea23761fb1d72b9669888b88f02a200"
+    },
+    {
+      "name": "Engine.Development.dll",
+      "bytes": 144896,
+      "sha256": "54c415705c87047887ae5bbb5efedc574debb41f998fa04f02a4a1903e0c0538"
+    },
+    {
+      "name": "Engine.Physics.dll",
+      "bytes": 995840,
+      "sha256": "579b59c59b6bf2cdc0209bc08daaf5ad0f941b04e9e8eae6d4d5d9ca63f36473"
+    },
+    {
+      "name": "Engine.Physics.Session.dll",
+      "bytes": 428544,
+      "sha256": "9c16e564409c6840be1e594ae78da9633f07be7aa1f960fe7f11377006c47004"
+    },
+    {
+      "name": "Engine.Reload.CoreClr.deps.json",
+      "bytes": 4828,
+      "sha256": "e146950c22b803f1e4a9c58887aabdb9fe96fbbf4f165e4e67ba800d81835d90"
+    },
+    {
+      "name": "Engine.Reload.CoreClr.dll",
+      "bytes": 244736,
+      "sha256": "03be84db49fe3b11e5e88218cea8fd25f9171741f02279e22ad5fb0fd8562ee5"
+    },
+    {
+      "name": "Engine.Reload.CoreClr.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "name": "Engine.Reload.dll",
+      "bytes": 232448,
+      "sha256": "a2c08a3c8d8c3e1b1db5df051e8aca2f4554a74ac2b042525e6449d1448c2236"
+    },
+    {
+      "name": "Engine.Rendering.dll",
+      "bytes": 1110528,
+      "sha256": "1758e472cdb51b75c696ecbd4003fc0fd280fd6c12f4764abe35eaef3827117b"
+    },
+    {
+      "name": "Engine.Rendering.Vulkan.dll",
+      "bytes": 1239040,
+      "sha256": "faac8638061ec62da73f7e2954c3a77b7eb92738bd5a0d555794ccfb89cd8b4b"
+    },
+    {
+      "name": "Engine.Simulation.dll",
+      "bytes": 87040,
+      "sha256": "e9c0a64dc0db2fd9652a4f62cf5917af4453a282b0678ec6613a68e234f44803"
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.CSharp.dll",
+      "bytes": 19191592,
+      "sha256": "12b0428203faae6555858d2ff856cef7450d2764cf00c57e7516587a04885870"
+    },
+    {
+      "name": "Microsoft.CodeAnalysis.dll",
+      "bytes": 8292136,
+      "sha256": "03b3ab9d73d477d259fbc0ae167dd8caf4775c3c8688f1fdc5e0d3603255c3f4"
+    },
+    {
+      "name": "Microsoft.DotNet.PlatformAbstractions.dll",
+      "bytes": 23424,
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "name": "Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 85280,
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "name": "Samples.PhysicsController.deps.json",
+      "bytes": 10902,
+      "sha256": "cebf19e239fd2d1321b7680a0b1c2f0cdb3036276a040a5e6f8b5ebda2f50889"
+    },
+    {
+      "name": "Samples.PhysicsController.dll",
+      "bytes": 578048,
+      "sha256": "53fd0ef61d055541b535dc9f3031b240c75bdf85003f831e433840e433eda2aa"
+    },
+    {
+      "name": "Samples.PhysicsController.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "name": "Silk.NET.Core.dll",
+      "bytes": 310032,
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "name": "Silk.NET.Vulkan.dll",
+      "bytes": 3251984,
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    }
+  ]
+}

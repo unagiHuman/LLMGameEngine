@@ -150,8 +150,8 @@ public static partial class RigidJointSolver
         bool deferAngularSpeed = worldCandidate || ca.Geometry is not null || cb.Geometry is not null;
         var va = ca.State.Velocity + PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(ca), f.OffsetA);
         var vb = cb.State.Velocity + PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(cb), f.OffsetB);
-        var linear = Solve(preparation is null ? PointMass(ca, cb, f.OffsetA, f.OffsetB)
-            : preparation.ReadPointMass(ca, cb, f), va - vb);
+        var linear = preparation is null ? Solve(PointMass(ca, cb, f.OffsetA, f.OffsetB), va - vb)
+            : preparation.SolvePoint(preparation.ReadPointMass(ca, cb, f), va - vb);
         next = next with { LinearImpulse = next.LinearImpulse + linear };
         ApplyPoint(ref ca, ref cb, f.OffsetA, f.OffsetB, linear,deferAngularSpeed);
         if (definition.Kind == JointKind.Hinge)

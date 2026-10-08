@@ -35,7 +35,7 @@ public sealed partial class RigidDynamicsWorld
                 RigidContactSolver.Validate(canonical);
             }
             // A failed candidate never becomes a full-state validation receipt.
-            _preparedContactBodies = (ContactBody[])bodies.Clone();
+            RememberPreparedBodies(bodies);
             IncrementPreparationCounter(ref _contactPreparationReuses);
             return _preparedContacts!;
         }
@@ -43,10 +43,19 @@ public sealed partial class RigidDynamicsWorld
         var contacts = ComputeContactsFor(bodies);
         if (_meshes.Length == 0)
         {
-            _preparedContactBodies = (ContactBody[])bodies.Clone();
+            RememberPreparedBodies(bodies);
             _preparedContacts = contacts;
         }
         return contacts;
+    }
+
+    private void RememberPreparedBodies(ContactBody[] bodies)
+    {
+        // This array is a private receipt, never a returned contact/public Body
+        // array. Replace its values only after the complete current query succeeds.
+        if (_preparedContactBodies is null || _preparedContactBodies.Length != bodies.Length)
+            _preparedContactBodies = new ContactBody[bodies.Length];
+        Array.Copy(bodies, _preparedContactBodies, bodies.Length);
     }
 
     private bool SamePreparedBodies(ContactBody[] bodies)

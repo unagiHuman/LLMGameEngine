@@ -7,10 +7,10 @@ public static partial class RigidJointSolver
     // Owned by one ordinary velocity phase (or one private island job). Frame and
     // mass inputs stay fixed while impulses change V/L. No receipt survives the
     // phase, enters a snapshot, or replaces per-row body/definition validation.
-    internal sealed class VelocityPreparation
+    internal sealed partial class VelocityPreparation
     {
-        private readonly JointDefinition _definition;
-        private readonly BodyPose _a, _b;
+        private JointDefinition _definition;
+        private BodyPose _a, _b;
         private Frame _frame;
         private PhysicsMatrix3 _pointMass, _planeMass;
         private long _axialMass;
@@ -27,7 +27,16 @@ public static partial class RigidJointSolver
         }
 
         internal VelocityPreparation(JointDefinition definition, ContactBody a, ContactBody b)
-        { _definition = definition; _a = BodyPose.From(a); _b = BodyPose.From(b); }
+        { Reset(definition, a, b); }
+
+        internal void Reset(JointDefinition definition, ContactBody a, ContactBody b)
+        { _definition = definition; _a = BodyPose.From(a); _b = BodyPose.From(b); BeginPhase(); }
+
+        internal void BeginPhase()
+        {
+            _hasFrame = _hasPointMass = _hasPlaneMass = _hasAxialMass = false;
+            _pointSolve.Reset(); _planeSolve.Reset();
+        }
 
         internal bool Matches(JointDefinition definition, ContactBody a, ContactBody b)
             => _definition == definition && _a.Matches(a) && _b.Matches(b);
@@ -61,7 +70,7 @@ public static partial class RigidJointSolver
                 long ut = Dot(u, massT), uu = Dot(u, massU);
                 metric = new(tt, tu, 0, ut, uu, 0, 0, 0, S);
             }
-            var result = Solve(metric, new(rhsT, rhsU, 0));
+            var result = _planeSolve.Solve(metric, new(rhsT, rhsU, 0));
             var impulse = t * Fix64.FromRaw(result.XRaw) + u * Fix64.FromRaw(result.YRaw);
             _planeMass = metric; _hasPlaneMass = true; return impulse;
         }
@@ -82,7 +91,8 @@ public static partial class RigidJointSolver
         if (RigidSolverPreparationPolicy.Legacy || AdvancedKind(definition.Kind))
         { SolveVelocityCandidate(definition, ref a, ref b, ref state, hRaw); return; }
         var selected = preparation;
-        if (selected is null || !selected.Matches(definition, a, b)) selected = new(definition, a, b);
+        if (selected is null) selected = new(definition, a, b);
+        else if (!selected.Matches(definition, a, b)) selected.Reset(definition, a, b);
         SolveVelocityCore(definition, ref a, ref b, ref state, hRaw, true, preparation: selected);
         preparation = selected;
     }

@@ -30,9 +30,10 @@ internal static partial class RigidShapeJointProjection
         return PhysicsMath.RoundProductSum(sum);
     }
 
-    private static Motion[] CombineSparse(SparseResponse[] responses, long[] amounts, int bodyCount)
+    private static Motion[] CombineSparse(SparseResponse[] responses, long[] amounts, int bodyCount,Motion[]? scratch=null,Int128[]? sumScratch=null)
     {
-        var sums = new Int128[bodyCount * 6];
+        var sums = sumScratch ?? new Int128[bodyCount * 6];
+        if (sumScratch is not null) Array.Clear(sums);
         void Add(int body, Motion motion, long amount)
         {
             int offset = body * 6;
@@ -50,7 +51,7 @@ internal static partial class RigidShapeJointProjection
             var response = responses[i]; Add(response.A, response.First, amounts[i]);
             if (response.B >= 0) Add(response.B, response.Second, amounts[i]);
         }
-        var result = new Motion[bodyCount];
+        var result = scratch ?? new Motion[bodyCount];
         for (int i = 0; i < result.Length; i++)
         {
             int offset = i * 6;
@@ -67,7 +68,7 @@ internal static partial class RigidShapeJointProjection
         return checked(1024 + checked(sum * InverseResidualRaw) / S);
     }
 
-    private sealed class CanonicalSparseMatrix
+    internal sealed class CanonicalSparseMatrix
     {
         private readonly int[] _offsets, _columns;
         private readonly long[] _values;
@@ -77,7 +78,15 @@ internal static partial class RigidShapeJointProjection
             for (int i = 0; i < rows; i++) for (int j = 0; j < columns; j++)
                 if (matrix[i, j] != 0) count++;
             _offsets = new int[rows + 1]; _columns = new int[count]; _values = new long[count];
-            int next = 0;
+            Reset(matrix);
+        }
+        internal CanonicalSparseMatrix(int rows,int columns)
+        {
+            _offsets = new int[rows + 1]; _columns = new int[rows * columns]; _values = new long[rows * columns];
+        }
+        internal void Reset(long[,] matrix)
+        {
+            int rows = matrix.GetLength(0), columns = matrix.GetLength(1), next = 0;
             for (int i = 0; i < rows; i++)
             {
                 _offsets[i] = next;
@@ -149,16 +158,23 @@ internal static partial class RigidShapeJointProjection
     {
         private readonly CanonicalSparseMatrix _matrix;
         private readonly long[] _lower, _diagonal;
-        private readonly int[] _permutation;
-        private readonly bool[] _pattern;
+        private int[] _permutation;
+        private bool[] _pattern;
+        private readonly long[]? _forward, _backward, _solution;
         private CoupledFactor(long[,] matrix, long[] lower, long[] diagonal, int[] permutation, bool[] pattern)
         { _matrix = new(matrix); _lower = lower; _diagonal = diagonal; _permutation = permutation; _pattern = pattern; }
+        internal CoupledFactor(int count)
+        {
+            _matrix = new(count,count); _lower = new long[count * count]; _diagonal = new long[count];
+            _permutation = []; _pattern = []; _forward = new long[count]; _backward = new long[count]; _solution = new long[count];
+        }
 
-        internal static bool TryCreate(long[,] matrix, Row[] rows, out CoupledFactor? factor, CoupledSymbolicMemo? symbolic = null)
+        internal static bool TryCreate(long[,] matrix, Row[] rows, out CoupledFactor? factor, CoupledSymbolicMemo? symbolic = null,CoupledFactor? reusable=null)
         {
             factor = null;
             int n = rows.Length;
             if (n == 0 || n > MaximumCoupledJointRows) return false;
+            if (reusable is not null && reusable._diagonal.Length != n) reusable = null;
             int[] permutation; bool[] pattern;
             if (symbolic is null || !symbolic.TryRead(rows, out permutation, out pattern))
             {
@@ -195,7 +211,8 @@ internal static partial class RigidShapeJointProjection
                     pattern[i * n + j] = graph[permutation[i] * n + permutation[j]];
                 symbolic?.Remember(rows, permutation, pattern);
             }
-            var lower = new long[n * n]; var diagonal = new long[n];
+            var lower = reusable?._lower ?? new long[n * n]; var diagonal = reusable?._diagonal ?? new long[n];
+            if (reusable is not null) Array.Clear(lower);
             for (int i = 0; i < n; i++)
             {
                 for (int j = 0; j < i; j++)
@@ -219,14 +236,20 @@ internal static partial class RigidShapeJointProjection
                 if (pivot.Raw <= PivotGuardRaw) return false;
                 diagonal[i] = pivot.Raw;
             }
-            factor = new(matrix, lower, diagonal, permutation, pattern); return true;
+            if (reusable is null) factor = new(matrix, lower, diagonal, permutation, pattern);
+            else
+            {
+                reusable._matrix.Reset(matrix); reusable._permutation = permutation; reusable._pattern = pattern;
+                factor = reusable;
+            }
+            return true;
         }
 
         internal bool TrySolve(long[] rhs, out long[] result)
         {
-            int n = _diagonal.Length; result = new long[n];
+            int n = _diagonal.Length; result = _solution ?? new long[n];
             if (rhs.Length != n) throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_SIZE");
-            var forward = new long[n]; var backward = new long[n];
+            var forward = _forward ?? new long[n]; var backward = _backward ?? new long[n];
             for (int i = 0; i < n; i++)
             {
                 var value = Fix64.FromRaw(rhs[_permutation[i]]);
@@ -264,8 +287,8 @@ internal static partial class RigidShapeJointProjection
             if (!_coupledFactor.TrySolve(rhs, out var result)) throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_RESIDUAL");
             return result;
         }
-        private Motion[] CombineRows(long[] amounts, int bodyCount)
-            => _coupledResponses is null ? Combine(_responses, amounts, bodyCount) : CombineSparse(_coupledResponses, amounts, bodyCount);
+        private Motion[] CombineRows(long[] amounts, int bodyCount,Motion[]? scratch=null,Int128[]? sumScratch=null)
+            => _coupledResponses is null ? Combine(_responses, amounts, bodyCount,scratch) : CombineSparse(_coupledResponses, amounts, bodyCount,scratch,sumScratch);
         private void CheckCoupledNullspace(Motion[] motion, long[] rhs)
         {
             if (_coupledFactor is null) return;
@@ -274,14 +297,24 @@ internal static partial class RigidShapeJointProjection
                 if (Int128.Abs((Int128)DotExactNonzero(row, motion)) > tolerance) throw new RigidBodyException("DYNAMICS_POSITION_LINEAR_RESIDUAL");
         }
 
-        private (Row Row, Motion[] Motion, long Effective) ProjectContact(ContactBody[] candidate, RigidContact contact, PhysicsVector3 pointA, PhysicsVector3 pointB)
+        private (Row Row, Motion[] Motion, long Effective) ProjectContact(ContactBody[] candidate, RigidContact contact, PhysicsVector3 pointA, PhysicsVector3 pointB,Motion[]? projectedScratch=null)
         {
             if (!_indices.TryGetValue(contact.BodyA, out int ai)) throw new RigidBodyException("DYNAMICS_POSITION_BODY");
             int bi = _indices.TryGetValue(contact.BodyB, out int bodyB) ? bodyB : -1;
             var row = PointRow(ai, bi, pointA - candidate[ai].State.Position,
                 bi < 0 ? default : pointB - candidate[bi].State.Position, contact.Normal, 0);
-            var free = Response(row, _mass); var rhs = _rows.Select(r => DotExactNonzero(r, free)).ToArray();
-            var cancel = CombineRows(SolveRows(rhs), candidate.Length); var projected = new Motion[candidate.Length];
+            var workspace = _workspacePreparation?.Workspace;
+            var free = workspace?.Free ?? Response(row, _mass);
+            if (workspace is not null)
+            {
+                Array.Clear(free);
+                free[row.A] = new(row.LinearA * _mass[row.A].Linear, _mass[row.A].Angular.Transform(row.AngularA));
+                if (row.B >= 0) free[row.B] = new(row.LinearB * _mass[row.B].Linear, _mass[row.B].Angular.Transform(row.AngularB));
+            }
+            var rhs = _workspaceBuffers?.Rhs ?? _rows.Select(r => DotExactNonzero(r, free)).ToArray();
+            if (_workspaceBuffers is not null) for (int i = 0; i < _rows.Length; i++) rhs[i] = DotExactNonzero(_rows[i], free);
+            var cancel = CombineRows(SolveRows(rhs), candidate.Length,workspace?.Cancel,workspace?.Sums);
+            var projected = projectedScratch ?? new Motion[candidate.Length];
             for (int i = 0; i < projected.Length; i++) projected[i] = new(free[i].Linear - cancel[i].Linear, free[i].Angular - cancel[i].Angular);
             CheckCoupledNullspace(projected, rhs);
             long effective = DotExactNonzero(row, projected);
@@ -291,6 +324,7 @@ internal static partial class RigidShapeJointProjection
         internal void CorrectContactBatch(ContactBody[] candidate, RigidContact[] contacts,
             PhysicsVector3[] pointsA, PhysicsVector3[] pointsB, long[] depths, long[] activations)
         {
+            using var workspaceUse = _workspacePreparation?.Workspace.Enter(_workspacePreparation, _workspaceGeneration);
             if (_coupledFactor is null) throw new RigidBodyException("DYNAMICS_POSITION_COUPLED_PROFILE");
             CheckIndices(candidate);
             int n = contacts.Length;
@@ -307,11 +341,13 @@ internal static partial class RigidShapeJointProjection
 
             // All rows and responses belong to the same pre-contact pose. No
             // witness can become stale through an intermediate Apply.
-            var rows = new Row[n]; var responses = new Motion[n][];
-            var target = new long[n]; var metric = new long[n, n];
+            var workspace = _workspacePreparation?.Workspace;
+            var buffers = workspace?.Batch(n);
+            var rows = buffers?.Rows ?? new Row[n]; var responses = buffers?.Responses ?? new Motion[n][];
+            var target = buffers?.Target ?? new long[n]; var metric = buffers?.Matrix ?? new long[n, n];
             for (int i = 0; i < n; i++)
             {
-                var projected = ProjectContact(candidate, contacts[i], pointsA[i], pointsB[i]);
+                var projected = ProjectContact(candidate, contacts[i], pointsA[i], pointsB[i],buffers?.Responses[i]);
                 rows[i] = projected.Row; responses[i] = projected.Motion;
                 target[i] = depths[i] > activations[i] ? Math.Min(PoseCapRaw, depths[i]) : 0;
                 if (projected.Effective <= PivotGuardRaw && target[i] > 0)
@@ -319,12 +355,14 @@ internal static partial class RigidShapeJointProjection
             }
             for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
                 metric[i, j] = DotExactNonzero(rows[i], responses[j]);
-            var sparseMetric = new CanonicalSparseMatrix(metric);
+            var sparseMetric = buffers?.Sparse ?? new CanonicalSparseMatrix(metric);
+            if (buffers is not null) sparseMetric.Reset(metric);
 
             // This contact-only inner accuracy is below the ordinary slop.
             // The factor and Joint-nullspace retain their proportional guards;
             // complete fresh nonlinear bounds remain the acceptance authority.
-            var amounts = new long[n]; Int128 tolerance = ContactBatchResidualRaw;
+            var amounts = buffers?.Amounts ?? new long[n]; Int128 tolerance = ContactBatchResidualRaw;
+            if (buffers is not null) Array.Clear(amounts);
             long Actual(int row) => sparseMetric.MultiplyRow(row, amounts);
             bool Certified()
             {
@@ -346,9 +384,9 @@ internal static partial class RigidShapeJointProjection
                     amounts[i] = Math.Max(0, checked(amounts[i] + delta));
                 }
                 if (!Certified()) continue;
-                var motion = Combine(responses, amounts, candidate.Length);
+                var motion = Combine(responses, amounts, candidate.Length,workspace?.Combined);
                 CheckCoupledNullspace(motion, target);
-                Apply(candidate, motion, _poseGuard);
+                Apply(candidate, motion, _poseGuard,workspace?.Next);
                 return;
             }
             // No pose has changed. The caller restores the whole pre-Joint

@@ -64,14 +64,14 @@ public sealed partial class RigidDynamicsWorld
     // Memo eligibility deliberately depends on the whole world's joints, not the local row set.
     private void SolveOrdinaryVelocityPhase(ContactBody[] candidate, JointState[] states,
         RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent,
-        int[] jointOrder, bool shapeMode, int[]? contactOrder = null)
+        int[] jointOrder, bool shapeMode, int[]? contactOrder = null, VelocityPhaseWorkspace? workspace = null)
     {
-        var normalMetrics = new Fix64[contacts.Length];
-        var frictionMetrics = new RigidFrictionSolver.PreparedMetric[contacts.Length];
-        var jointPreparations = shapeMode && jointOrder.Length != 0 && !RigidSolverPreparationPolicy.Legacy
+        bool prepareJoints = shapeMode && jointOrder.Length != 0 && !RigidSolverPreparationPolicy.Legacy
             && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy && !_jointTypesProfileEnabled
-            && _continuousBodies.Length == 0 && !CcdPositionGuardActive
-            ? new RigidJointSolver.VelocityPreparation?[jointOrder.Length] : null;
+            && _continuousBodies.Length == 0 && !CcdPositionGuardActive;
+        workspace ??= new();
+        var jointPreparations = workspace.Begin(contacts.Length, jointOrder.Length, prepareJoints);
+        var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
         var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;
         bool unchangedIteration = false;
         for (int iteration = 0; iteration < VelocityIterations; iteration++)
@@ -109,7 +109,7 @@ public sealed partial class RigidDynamicsWorld
 
     private bool TrySolveVelocityJobs(JobScheduler scheduler, ContactBody[] candidate, JointState[] states,
         RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent, int[] jointOrder,
-        bool shapeMode, SolverJobStatisticsBuilder statistics)
+        bool shapeMode, SolverJobStatisticsBuilder statistics, VelocitySolveWorkspace? workspaces = null)
     {
         var islands = SolverIslands(candidate, contacts, jointOrder, out bool unowned);
         statistics.MaxIslandCount = Math.Max(statistics.MaxIslandCount, islands.Length);
@@ -129,8 +129,9 @@ public sealed partial class RigidDynamicsWorld
                 island.ContactIndices.Select(index => normal[index]).ToArray(),
                 island.ContactIndices.Select(index => tangent[index]).ToArray());
             outputs[i] = output;
+            var workspace = workspaces?.Island(i);
             graph.Add(() => SolveOrdinaryVelocityPhase(output.Bodies, output.States, localContacts, localTarget,
-                output.Normal, output.Tangent, island.JointIndices, shapeMode));
+                output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace));
         }
         CompleteSolverGraph(scheduler, graph);
         // Stable minimum body ID order, merging only each island's dynamic authority and rows.

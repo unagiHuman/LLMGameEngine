@@ -24,7 +24,9 @@ cycleは`JOINT_POSITION64_COUPLED_TREE_REQUIRED`、row超過は`JOINT_POSITION64
 
 解の各row残差と投影後のJoint nullspaceは、`1024 + Sum(Abs(rhsRaw)) * 4096 / Fix64.Scale`以内で認証する。これは内部線形計算の許容値で、最終的な物理残差の上限を緩める値ではない。disjoint Bodyのexact zero以外を近似的に省略しない。
 
-Joint／接触metricのrow積はexact zeroだけを省くCSRを使い、非zero列のcanonical順とchecked Int128の積和順、最後一回のnearest-even丸めを保持する。symbolic fillとminimum-degreeの順序は、全rowのBody index `(A, B)` 列が完全一致するときだけ再利用する。memoは位置phase内の最大16件で、数値metric／factor／poseやWorld ownerを保持しない。数値factorは現在poseから計算する。
+Joint／接触metricのrow積はexact zeroだけを省くCSRを使い、非zero列のcanonical順とchecked Int128の積和順、最後一回のnearest-even丸めを保持する。symbolic fillとminimum-degreeの順序は、全rowのBody index `(A, B)` 列が完全一致するときだけ再利用する。memoは同じStep内の最大16件で、数値metric／factor／poseやWorld ownerを保持しない。数値factorは現在poseから計算する。
+
+2026-10-08の[一時割当削減](../plans/physics-tick-memory-progress.md)では、同じStepに専有workspaceを置き、前後metricの2slot、RHS・factor・CSR・接触batch・復元用配列を再利用する。各使用前のclear／全上書きとgeneration／lease検査、現在poseからの数値再構築を必須とする。projection dimensionは合計16、内部batch dimensionは8、外側witnessは16まで保持し、満杯は従来割当へ戻る。別World／同時worker／外部callbackへscratchを共有せず、snapshotと物理的許容値は変えない。
 
 各位置反復は回数を加算した後、現在poseの全Jointとfreshな全接触を認証する。既に最終残差内ならposeを補正せず、そのsubstepを終える。最初のJoint metricを作成でき、Jointだけが認証済みならposeを変更せずそのfactorを接触へ再利用する。この枝だけは、同じ反復の冒頭で採った全接触も再利用できる。Jointが残差外ならJointを補正し、変更後のposeからmetricと接触を再構築する。fallbackでposeを変更した場合も冒頭の接触を再利用しない。
 

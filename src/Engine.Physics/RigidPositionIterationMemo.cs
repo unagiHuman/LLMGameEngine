@@ -26,6 +26,13 @@ public sealed partial class RigidDynamicsWorld
             _inputs = new ContactBody[bodyCount];
         }
 
+        internal void Reset()
+        {
+            // Old values are storage only; no receipt crosses a substep.
+            _count = _next = 0;
+            _iterationBegun = false;
+        }
+
         internal bool TryReplay(ContactBody[] bodies)
         {
             ulong fingerprint = PoseFingerprint(bodies);

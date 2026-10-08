@@ -16,7 +16,7 @@ public readonly record struct RagdollEcsStepResult(DynamicsStepResult Dynamics, 
 /// the numeric world once, mirrors all body poses, executes ECS systems, then publishes the
 /// complete pair. Ragdoll presentation modes do not stop the shared numeric world.
 /// </summary>
-public sealed class RagdollEcsSession
+public sealed partial class RagdollEcsSession
 {
     public const string ContractId = "ragdoll-sharedworld-fixedroots-protectedpose-batchmirror-ecs-jobs-one-tick-atomicpair-fullsave-v1";
     public const int MaximumSnapshotBytes = RagdollPoseBridge.MaximumSnapshotBytes + EcsWorld.MaximumSnapshotBytes + 16 * 1024;
@@ -38,6 +38,7 @@ public sealed class RagdollEcsSession
     // Canonical bytes of this exact accepted pair. They never escape or change in place;
     // forks may share them until a fully validated candidate replaces the whole pair.
     private byte[] _snapshot;
+    private PairDefinitions? _pairDefinitions;
     private bool _busy;
 
     public RagdollPoseMode Mode { get { Outside(); return _bridge.Mode; } }
@@ -67,7 +68,7 @@ public sealed class RagdollEcsSession
         if (!_bridge.SharedWorldEnabled) throw new EcsException("RAGDOLL_ECS_SHARED_REQUIRED");
         if (_bridge.Tick != 0) throw new EcsException("RAGDOLL_ECS_INITIAL_TICK");
         _roots = roots.Take(EcsWorld.MaximumEntities + 1).OrderBy(r => r.EntityId).ToArray();
-        var physics = _bridge.Physics; ValidateRoots(_roots, physics);
+        var physics = _bridge.PhysicsAcceptedForSession; ValidateRoots(_roots, physics);
         _world = new EcsWorld(new[] { EcsPhysicsSession.BindingSchema, EcsPhysicsSession.PoseSchema, BoneBindingSchema }.Concat(extraSchemas ?? []), systems, seed);
         var bodies = physics.Bodies.ToDictionary(b => b.State.Definition.Id); var meshes = physics.Meshes.ToDictionary(m => m.Id);
         var bones = _bridge.BoneBindings.ToDictionary(b => b.BodyId);
@@ -79,13 +80,14 @@ public sealed class RagdollEcsSession
             _world.Create(new(root.EntityId, Name(root.ColliderId), components));
         }
         ValidatePair(_bridge, _world); _snapshot = Encode(_bridge, _world);
+        _pairDefinitions = PrepareDefinitions(_bridge);
     }
-    private RagdollEcsSession(RagdollPoseBridge bridge, EcsWorld world, PhysicsEntityBinding[] roots, byte[] snapshot)
-    { _bridge = bridge; _world = world; _roots = roots; _snapshot = snapshot; }
+    private RagdollEcsSession(RagdollPoseBridge bridge, EcsWorld world, PhysicsEntityBinding[] roots, byte[] snapshot, PairDefinitions? definitions = null)
+    { _bridge = bridge; _world = world; _roots = roots; _snapshot = snapshot; _pairDefinitions = definitions; }
 
     /// <summary>Independent accepted numeric/ECS authority, allocator, RNG, FIFO and presentation state.</summary>
     public RagdollEcsSession Fork()
-    { Outside(); return new(_bridge.Fork(), _world.Fork(), _roots, _snapshot); }
+    { Outside(); return new(_bridge.Fork(), _world.Fork(), _roots, _snapshot, _pairDefinitions); }
     public EcsEntityState Get(EntityId id) { Outside(); return _world.Get(id); }
     public EcsEntityState Get(EcsEntityHandle handle) { Outside(); return _world.Get(handle); }
     public bool TryGetHandle(EntityId id, out EcsEntityHandle handle) { Outside(); return _world.TryGetHandle(id, out handle); }
@@ -121,9 +123,9 @@ public sealed class RagdollEcsSession
         {
             var bridge = _bridge.Fork(); var world = _world.Fork();
             var dynamics = bridge.StepSharedOwnedCandidate(scheduler, wrenches, impulses);
-            Mirror(bridge, world);
+            var prepared = Mirror(bridge, world);
             var ecs = scheduler is null ? world.Step(systems) : world.StepJobs(scheduler, systems);
-            ValidatePair(bridge, world); var snapshot = Encode(bridge, world);
+            ValidatePair(bridge, world, prepared); var snapshot = Encode(bridge, world);
             var result = new RagdollEcsStepResult(dynamics, ecs); _bridge = bridge; _world = world; _snapshot = snapshot; return result;
         }
         finally { _busy = false; }
@@ -133,8 +135,8 @@ public sealed class RagdollEcsSession
         Outside(); _busy = true;
         try
         {
-            var bridge = _bridge.Fork(); var world = _world.Fork(); edit(bridge); Mirror(bridge, world);
-            ValidatePair(bridge, world); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot;
+            var bridge = _bridge.Fork(); var world = _world.Fork(); edit(bridge); var prepared = Mirror(bridge, world);
+            ValidatePair(bridge, world, prepared); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot;
         }
         finally { _busy = false; }
     }
@@ -147,13 +149,18 @@ public sealed class RagdollEcsSession
         }
         finally { _busy = false; }
     }
-    private void Mirror(RagdollPoseBridge bridge, EcsWorld world)
+    private PairPoses Mirror(RagdollPoseBridge bridge, EcsWorld world)
     {
-        var physics = bridge.Physics; var bodies = physics.Bodies.ToDictionary(b => b.State.Definition.Id); var meshes = physics.Meshes.ToDictionary(m => m.Id);
-        var updates = new List<EcsComponentUpdate>();
-        foreach (var root in _roots)
-            if (Pose(root.ColliderId, bodies, meshes) is { } pose) updates.Add(new(world.Get(root.EntityId).Handle, pose));
+        var prepared = PreparePoses(bridge);
+        var updates = new List<EcsComponentUpdate>(_roots.Length);
+        for (int i = 0; i < _roots.Length; i++)
+            if (prepared.Poses[i] is { } pose)
+            {
+                if (!world.TryGetHandle(_roots[i].EntityId, out var handle)) throw new EcsException("ECS_ENTITY_UNKNOWN");
+                updates.Add(new(handle, pose));
+            }
         world.SetComponents(updates);
+        return prepared;
     }
     private static string Name(uint collider) => "ragdoll-shared/" + collider.ToString(CultureInfo.InvariantCulture);
     private static void Protect(ComponentId component)
@@ -164,20 +171,28 @@ public sealed class RagdollEcsSession
     private void Outside() { if (_busy) throw new EcsException("RAGDOLL_ECS_REENTRANT"); }
     private static void ValidateRoots(PhysicsEntityBinding[] roots, RigidDynamicsWorld physics)
     {
-        uint[] ids = physics.Bodies.Select(b => b.State.Definition.Id).Concat(physics.Planes.Select(p => p.Id)).Concat(physics.Meshes.Select(m => m.Id)).Order().ToArray();
+        var bodies = physics.AcceptedRagdollBodies; var planes = physics.AcceptedRagdollPlanes; var meshes = physics.Meshes;
+        var ids = new uint[bodies.Length + planes.Length + meshes.Length]; int next = 0;
+        foreach (var body in bodies) ids[next++] = body.State.Definition.Id;
+        foreach (var plane in planes) ids[next++] = plane.Id;
+        foreach (var mesh in meshes) ids[next++] = mesh.Id;
+        Array.Sort(ids);
         if (roots.Length is < 1 or > EcsWorld.MaximumEntities || roots.Length != ids.Length || roots.Any(r => !r.EntityId.IsValid)
             || roots.Select(r => r.EntityId).Distinct().Count() != roots.Length || !roots.Select(r => r.ColliderId).Order().SequenceEqual(ids)
             || !roots.Select(r => r.EntityId).SequenceEqual(roots.Select(r => r.EntityId).Order())) throw new EcsException("RAGDOLL_ECS_ROOTS");
     }
-    private void ValidatePair(RagdollPoseBridge bridge, EcsWorld world)
+    private void ValidatePair(RagdollPoseBridge bridge, EcsWorld world, PairPoses? supplied = null)
     {
         if (!bridge.SharedWorldEnabled) throw new EcsException("RAGDOLL_ECS_SHARED_REQUIRED");
         if (world.Tick != bridge.Tick) throw new EcsException("RAGDOLL_ECS_TICK");
-        if (!world.Schemas.Any(s => EcsPhysicsSession.BindingSchema.Equals(s)) || !world.Schemas.Any(s => EcsPhysicsSession.PoseSchema.Equals(s))
-            || !world.Schemas.Any(s => BoneBindingSchema.Equals(s)))
-            throw new EcsException("RAGDOLL_ECS_SCHEMA");
-        foreach (var system in world.Systems)
-        { foreach (var component in system.Writes) Protect(component); if (system.AllowsStructure) throw new EcsException("RAGDOLL_ECS_SYSTEM_STRUCTURE"); }
+        // Only accepted private forks carry this receipt. Registry/mapping/root
+        // definitions are immutable; every external Load starts without it.
+        var definitions = _pairDefinitions;
+        if (definitions is null && (!world.Schemas.Any(s => EcsPhysicsSession.BindingSchema.Equals(s)) || !world.Schemas.Any(s => EcsPhysicsSession.PoseSchema.Equals(s))
+            || !world.Schemas.Any(s => BoneBindingSchema.Equals(s)))) throw new EcsException("RAGDOLL_ECS_SCHEMA");
+        if (definitions is null)
+            foreach (var system in world.Systems)
+            { foreach (var component in system.Writes) Protect(component); if (system.AllowsStructure) throw new EcsException("RAGDOLL_ECS_SYSTEM_STRUCTURE"); }
         foreach (var command in world.PendingCommands)
         {
             if (command.Kind is EcsCommandKind.Create or EcsCommandKind.Destroy) throw new EcsException("RAGDOLL_ECS_PENDING_STRUCTURE");
@@ -185,21 +200,23 @@ public sealed class RagdollEcsSession
             if (command.Component is { } component) Protect(component.ComponentId);
             if (command.Kind == EcsCommandKind.Remove) Protect(command.ComponentId);
         }
-        var physics = bridge.Physics; ValidateRoots(_roots, physics);
-        var bodies = physics.Bodies.ToDictionary(b => b.State.Definition.Id); var meshes = physics.Meshes.ToDictionary(m => m.Id);
-        var bones = bridge.BoneBindings.ToDictionary(b => b.BodyId);
+        var physics = bridge.PhysicsAcceptedForSession;
+        if (definitions is null) ValidateRoots(_roots, physics);
+        definitions ??= PrepareDefinitions(bridge);
+        var prepared = supplied is not null && supplied.Matches(physics) ? supplied : PreparePoses(bridge);
         var entities = world.Entities.ToDictionary(e => e.Id);
         if (entities.Count != _roots.Length) throw new EcsException("RAGDOLL_ECS_TOPOLOGY");
-        foreach (var root in _roots)
+        for (int i = 0; i < _roots.Length; i++)
         {
-            if (!entities.TryGetValue(root.EntityId, out var entity) || entity.Name != Name(root.ColliderId)) throw new EcsException("RAGDOLL_ECS_ENTITY");
+            var root = _roots[i];
+            if (!entities.TryGetValue(root.EntityId, out var entity) || entity.Name != definitions.Names[i]) throw new EcsException("RAGDOLL_ECS_ENTITY");
             var binding = entity.Components.SingleOrDefault(c => c.ComponentId == EcsPhysicsSession.BindingComponentId);
-            if (!Binding(root.ColliderId, bodies, meshes).Equals(binding)) throw new EcsException("RAGDOLL_ECS_BINDING");
-            var expected = Pose(root.ColliderId, bodies, meshes); var actual = entity.Components.SingleOrDefault(c => c.ComponentId == EcsPhysicsSession.PoseComponentId);
+            if (!definitions.Bindings[i].Equals(binding)) throw new EcsException("RAGDOLL_ECS_BINDING");
+            var expected = prepared.Poses[i]; var actual = entity.Components.SingleOrDefault(c => c.ComponentId == EcsPhysicsSession.PoseComponentId);
             if (expected is null ? actual is not null : !expected.Equals(actual)) throw new EcsException("RAGDOLL_ECS_POSE");
             var bone = entity.Components.SingleOrDefault(c => c.ComponentId == BoneBindingComponentId);
-            if (bones.TryGetValue(root.ColliderId, out var boneBinding)
-                ? !BoneBinding(boneBinding, bridge.InstanceId).Equals(bone) : bone is not null) throw new EcsException("RAGDOLL_ECS_BONE_BINDING");
+            var expectedBone = definitions.Bones[i];
+            if (expectedBone is null ? bone is not null : !expectedBone.Equals(bone)) throw new EcsException("RAGDOLL_ECS_BONE_BINDING");
         }
     }
     private static FieldId Field(int id) => FieldId.Parse("79400000-0000-4000-8000-" + id.ToString("x12", CultureInfo.InvariantCulture));
@@ -266,7 +283,7 @@ public sealed class RagdollEcsSession
         session.ValidatePair(bridge, world);
         var snapshot = session.Encode(bridge, world);
         if (!snapshot.AsSpan().SequenceEqual(bytes)) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_CANONICAL");
-        session._snapshot = snapshot;
+        session._snapshot = snapshot; session._pairDefinitions = session.PrepareDefinitions(bridge);
         return session;
     }
     private static int ReadCount(ReadOnlySpan<byte> bytes, int maximum)
