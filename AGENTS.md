@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画はユーザー依頼で順次実行中。[現在地・実測・残務](plans/physics-large-world-progress.md)／[batch・Pose・保存契約](spec/physics-mutable-batch-v1.md)。初回はTest256内の基準測定、一般Mutableの一括受付・私有Fork・Pose一括同期・正確な容量検査と遅延保存、限定Tick0生成を追加。旧／新完全Save・event・再開一致、旧25／新52focused確認。短窓255疎配置のSession平均50.944→5.378ms、Sleep50.610→10.662ms。255床Boxは81.952ms、64Boxの時間悪化、削除の逐次構造費用を保持し、数千Body／安定64Hzの完成としない。次はcomponent page・compact Step・Body所有、空間検索。以後の各段階は専用進捗へ記録する。
+
 2026-10-09の物理最新は[毎Tickの保存データ遅延生成](plans/physics-deferred-snapshots-progress.md)／[公開契約](spec/physics-deferred-snapshots-v1.md)。一般ECSと共有RagdollEcsSession Stepのbyte列・SHAだけをSave時へ移し、意味・正確な容量検査は候補公開前を維持。公開Save clone、Fork／失敗保持／外部Load・Restoreを維持し、未対応receiptは旧eager経路へ戻す。新126確認、未保存128Tickの逐次／4workerでevent256・最終pair2一致、毎Tick保存の逐次／2・4worker／再開448pair/event一致。短窓共有ECS4平均12.73→10.67ms・割当3.22→2.04MB/Tick。World4の時間悪化も保持し、一般高速化・長期安定64Hzの証明にしない。Game command末Save、Session明示編集、独立Bridge公開Stepはeagerを維持。私有cacheを整理し、小さい結果と受理原本を保持。GPU／Console／Native／SDK／全旧mode／長期運転は追加実行していない。以下は各工程時点の履歴。
 
 2026-10-08の物理最新は[Coupled接触準備の限定Job化](plans/physics-coupled-contact-jobs-progress.md)。既存の明示Coupled64／StepJobsで16接触以上・2 worker以上だけ、私有scratchを固定4範囲へ分離し接触応答と全方向metric準備をJob化。PGS／certify／Applyと数値順・schemaは維持する。新43＋既存54確認、混在128Tickの逐次／2・4 worker／保存再開448pair/event一致、両worker73成功batchで実採用を確認。最終短窓共有ECS4平均11.032→10.387ms、最大17.417→14.132ms、割当約71KB/Tick増。初回の時間悪化と逐次未改善も保持し、長期安定64Hzの証明にしない。対象外のJob closureは生成しない。私有cacheを整理し、受理原本と小さい結果を保持。GPU／Console／Native／SDK／全旧mode／長期運転は追加実行していない。以下は各工程時点の履歴。
@@ -20,7 +22,7 @@ Unityのプロフェッショナル
 
 ## 計画書の参照
 
-2026-10-09のユーザー依頼による[数千Bodyの実装計画](plans/physics-large-world-plan.md)を追加。計画の保存までで大規模profileは未実装。1,000→4,000 Bodyを目標とし、Mutableのbatch生成・削除／Pose一括同期、page所有、空間検索、明示容量、Sleep／Jobs、制作接続の順に進める。既存Test256／ECS256、Sleep／Island／Jobsを基準にし、接触密度・active数・生成burstと通常Stepを分ける。旧容量や数値契約の一括緩和、全工程の実行許可として扱わない。
+2026-10-09のユーザー依頼による[数千Bodyの実装計画](plans/physics-large-world-plan.md)を追加。その後の明示依頼で順次実行中、大規模profileは未実装。1,000→4,000 Bodyを目標とし、Mutableのbatch生成・削除／Pose一括同期、page所有、空間検索、明示容量、Sleep／Jobs、制作接続の順に進める。既存Test256／ECS256、Sleep／Island／Jobsを基準にし、接触密度・active数・生成burstと通常Stepを分ける。旧容量や数値契約の一括緩和は行わず、現在地は上段と専用進捗で確認する。
 
 - 入口: [plans/README.md](plans/README.md)
 - 長期仕様・完成条件: [長期計画書](plans/CSharp_LLM_First_Engine_LongTerm_Plan_2026-09-30.md)

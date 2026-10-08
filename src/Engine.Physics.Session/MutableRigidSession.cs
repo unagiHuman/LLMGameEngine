@@ -8,6 +8,7 @@ public readonly record struct MutableRigidTopologyEvent(TriggerEvent Physics,
     EntityId EntityA, EcsEntityHandle HandleA, EntityId EntityB, EcsEntityHandle HandleB);
 public sealed record MutableRigidStepResult(DynamicsStepResult Dynamics, EcsStepResult Ecs,
     MutableRigidTopologyEvent[] TopologyEvents);
+public readonly record struct MutableRigidBodyCreation(EcsEntityDefinition Entity, BodyTopologyAddition Addition);
 
 /// <summary>Owned general rigid physics and schema ECS, with atomic FIFO body lifetime changes.</summary>
 public sealed partial class MutableRigidSession
@@ -35,8 +36,8 @@ public sealed partial class MutableRigidSession
 
     public long Tick => _physics.Tick;
     public int PendingCount => _pending.Length;
-    public EcsWorld World { get { Outside(); return EcsWorld.Load(_ecs.Save()); } }
-    public RigidDynamicsWorld Physics { get { Outside(); return RigidDynamicsWorld.Load(_physics.Save()); } }
+    public EcsWorld World { get { Outside(); return _ecs.Fork(); } }
+    public RigidDynamicsWorld Physics { get { Outside(); return _physics.Fork(); } }
     public EcsEntityState[] Entities { get { Outside(); return _ecs.Entities; } }
     public EcsComponentSchema[] Schemas => _ecs.Schemas;
     public EcsSystemDefinition[] Systems => _ecs.Systems;
@@ -52,6 +53,8 @@ public sealed partial class MutableRigidSession
         ArgumentNullException.ThrowIfNull(physics); ArgumentNullException.ThrowIfNull(bindings);
         _editableController = editableController; authoringTopology |= editableController || physics.MaterialProfileEnabled || physics.JointTypesProfileEnabled;
         _authoringTopology = authoringTopology; jointTopology |= authoringTopology;
+        // An externally supplied World has not acquired this owner's acceptance
+        // receipt. Preserve the complete canonical codec checks at this entrance.
         _physics = jointTopology ? physics.WithContactManifoldCcd() : RigidDynamicsWorld.Load(physics.Save());
         _jointTopology = jointTopology;
         if (jointTopology) foreach (var joint in _physics.Joints) _jointLifetimes.Add(joint.Id, _nextJointGeneration++);
@@ -66,11 +69,12 @@ public sealed partial class MutableRigidSession
             || !roots.Select(r => r.ColliderId).Order().SequenceEqual(all)) throw new EcsException("MUTABLE_BINDINGS");
         var extra = (extraSchemas ?? []).Take(EcsWorld.MaximumSchemas + 1).ToArray();
         _ecs = new EcsWorld(new[] { EcsPhysicsSession.BindingSchema, EcsPhysicsSession.PoseSchema }.Concat(extra), systems, seed);
-        foreach (var root in roots)
-            _ecs.Create(RootEntity(root.EntityId, "physics/" + root.ColliderId.ToString(System.Globalization.CultureInfo.InvariantCulture), root.ColliderId, _physics, []));
-        _fixedBindings = authoringTopology ? [] : roots.Where(r => !_physics.Bodies.Any(b => b.State.Definition.Id == r.ColliderId)).ToArray();
+        var mirror = new PhysicsMirror(_physics);
+        _ecs.CreateEntities(roots.Select(root => RootEntity(root.EntityId,
+            "physics/" + root.ColliderId.ToString(System.Globalization.CultureInfo.InvariantCulture), root.ColliderId, mirror, [])));
+        _fixedBindings = authoringTopology ? [] : roots.Where(r => !mirror.Bodies.ContainsKey(r.ColliderId)).ToArray();
         _lineage = System.Security.Cryptography.SHA256.HashData([.. _ecs.Save(), .. _physics.Save()]);
-        Validate(_ecs, _physics); _ = SaveCandidate(_ecs, _physics, []);
+        Validate(_ecs, _physics); _ = ValidateSnapshotSizeCandidate(_ecs, _physics, []);
     }
     private MutableRigidSession(EcsWorld ecs, RigidDynamicsWorld physics, PhysicsEntityBinding[] fixedBindings,
         byte[] lineage, Command[] pending, bool jointTopology = false, Dictionary<uint, ulong>? jointLifetimes = null, ulong nextJointGeneration = 1,
@@ -93,32 +97,73 @@ public sealed partial class MutableRigidSession
         Outside(); ArgumentNullException.ThrowIfNull(entity); ProtectDefinition(entity);
         Queue(new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: entity), EncodeBody(addition)));
     }
+    /// <summary>Atomically accepts an input-ordered batch into the existing 64-command FIFO.
+    /// Each creation keeps the same structural boundary as QueueCreateBody. Resolve new
+    /// handles by entity UUID after a successful Step.</summary>
+    public void QueueCreateBodies(IEnumerable<MutableRigidBodyCreation> creations)
+    {
+        Outside(); ArgumentNullException.ThrowIfNull(creations); _busy = true;
+        try
+        {
+            var owned = creations.Take(MaximumPendingCommands - _pending.Length + 1).ToArray();
+            if (owned.Length > MaximumPendingCommands - _pending.Length) throw new EcsException("MUTABLE_PENDING_COUNT");
+            var commands = new Command[owned.Length];
+            for (int i = 0; i < owned.Length; i++)
+            {
+                var creation = owned[i]; ArgumentNullException.ThrowIfNull(creation.Entity); ProtectDefinition(creation.Entity);
+                commands[i] = new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: creation.Entity), EncodeBody(creation.Addition));
+            }
+            QueueCommands(commands);
+        }
+        finally { _busy = false; }
+    }
     public void QueueCreate(EcsEntityDefinition entity)
     { Outside(); ArgumentNullException.ThrowIfNull(entity); ProtectDefinition(entity); Queue(new(Kind.Create, new(EcsCommandKind.Create, Entity: entity))); }
     public void QueueDestroy(EcsEntityHandle handle)
     { Outside(); Queue(new(Kind.Destroy, new(EcsCommandKind.Destroy, handle))); }
+    /// <summary>Atomically accepts current full handles in input order. The 64-command
+    /// limit and each removal's generation, trigger and wake boundary are unchanged.</summary>
+    public void QueueDestroyBodies(IEnumerable<EcsEntityHandle> handles)
+    {
+        Outside(); ArgumentNullException.ThrowIfNull(handles); _busy = true;
+        try
+        {
+            var owned = handles.Take(MaximumPendingCommands - _pending.Length + 1).ToArray();
+            if (owned.Length > MaximumPendingCommands - _pending.Length) throw new EcsException("MUTABLE_PENDING_COUNT");
+            QueueCommands(owned.Select(handle => new Command(Kind.Destroy, new(EcsCommandKind.Destroy, handle))).ToArray());
+        }
+        finally { _busy = false; }
+    }
     public void QueueAdd(EcsEntityHandle handle, EcsComponent component)
     { Outside(); ArgumentNullException.ThrowIfNull(component); Protect(component.ComponentId); Queue(new(Kind.Add, new(EcsCommandKind.Add, handle, Component: component))); }
     public void QueueSet(EcsEntityHandle handle, EcsComponent component)
     { Outside(); ArgumentNullException.ThrowIfNull(component); Protect(component.ComponentId); Queue(new(Kind.Set, new(EcsCommandKind.Set, handle, Component: component))); }
     public void QueueRemove(EcsEntityHandle handle, ComponentId component)
     { Outside(); Protect(component); Queue(new(Kind.Remove, new(EcsCommandKind.Remove, handle, ComponentId: component))); }
-    public void ClearPending() { Outside(); _ = SaveCandidate(_ecs, _physics, []); _pending = []; }
-    private void Queue(Command command)
+    public void ClearPending() { Outside(); _ = ValidateSnapshotSizeCandidate(_ecs, _physics, []); _pending = []; }
+    private void Queue(Command command) => QueueCommands([command]);
+    private void QueueCommands(Command[] commands)
     {
-        if (_pending.Length >= MaximumPendingCommands) throw new EcsException("MUTABLE_PENDING_COUNT");
-        if (_authoringTopology && command.Kind == Kind.EditBody
-            && _pending.Any(c => c.Kind == Kind.EditBody && c.Ecs.Handle == command.Ecs.Handle))
-            throw new EcsException("MUTABLE_BODY_EDIT_PENDING");
-        if (command.Kind == Kind.EditJoint && _pending.Any(c => c.Kind == Kind.EditJoint && c.JointHandle == command.JointHandle))
-            throw new EcsException("MUTABLE_JOINT_EDIT_PENDING");
-        ValidateCommand(command); var pending = _pending.Append(command).ToArray();
+        if (commands.Length == 0) return;
+        if (_pending.Length + commands.Length > MaximumPendingCommands) throw new EcsException("MUTABLE_PENDING_COUNT");
+        var pending = _pending.Concat(commands).ToArray();
+        foreach (var command in commands)
+        {
+            if (_authoringTopology && command.Kind == Kind.EditBody
+                && pending.Count(c => c.Kind == Kind.EditBody && c.Ecs.Handle == command.Ecs.Handle) > 1)
+                throw new EcsException("MUTABLE_BODY_EDIT_PENDING");
+            if (command.Kind == Kind.EditJoint && pending.Count(c => c.Kind == Kind.EditJoint && c.JointHandle == command.JointHandle) > 1)
+                throw new EcsException("MUTABLE_JOINT_EDIT_PENDING");
+        }
+        var world = _ecs.Fork(); var ecsCommands = new List<EcsCommand>();
+        foreach (var command in commands) ValidateCommand(command, world, ecsCommands);
+        if (ecsCommands.Count != 0) world.QueueCommands(ecsCommands);
         ValidateAuthoringPending(pending);
-        _ = SaveCandidate(_ecs, _physics, pending); _pending = pending;
+        _ = ValidateSnapshotSizeCandidate(_ecs, _physics, pending); _pending = pending;
     }
-    private void ValidateCommand(Command command)
+    private void ValidateCommand(Command command, EcsWorld? world = null, List<EcsCommand>? ecsCommands = null)
     {
-        var world = EcsWorld.Load(_ecs.Save()); var c = command.Ecs;
+        world ??= _ecs.Fork(); var c = command.Ecs;
         switch (command.Kind)
         {
             case Kind.CreateBody:
@@ -128,22 +173,22 @@ public sealed partial class MutableRigidSession
                 RequireAuthoringTopology(); _ = DecodePlane(command.Body!); goto case Kind.Create;
             case Kind.CreateMesh:
                 RequireAuthoringTopology(); _ = DecodeMesh(command.Body!); goto case Kind.Create;
-            case Kind.Create: ProtectDefinition(c.Entity!); world.QueueCreate(c.Entity!); break;
+            case Kind.Create: ProtectDefinition(c.Entity!); ValidateEcsCommand(world, c, ecsCommands); break;
             case Kind.Destroy:
                 var id = world.Get(c.Handle).Id;
                 if (_authoringTopology && IsTerrain(world, _physics, c.Handle)) throw new EcsException("MUTABLE_TERRAIN_DESTROY_COMMAND");
                 if (_fixedBindings.Any(b => b.EntityId == id)) throw new EcsException("MUTABLE_PINNED_COLLIDER");
-                world.QueueDestroy(c.Handle); break;
-            case Kind.Add: Protect(c.Component!.ComponentId); world.QueueAdd(c.Handle, c.Component); break;
-            case Kind.Set: Protect(c.Component!.ComponentId); world.QueueSet(c.Handle, c.Component); break;
-            case Kind.Remove: Protect(c.ComponentId); world.QueueRemove(c.Handle, c.ComponentId); break;
+                ValidateEcsCommand(world, c, ecsCommands); break;
+            case Kind.Add: Protect(c.Component!.ComponentId); ValidateEcsCommand(world, c, ecsCommands); break;
+            case Kind.Set: Protect(c.Component!.ComponentId); ValidateEcsCommand(world, c, ecsCommands); break;
+            case Kind.Remove: Protect(c.ComponentId); ValidateEcsCommand(world, c, ecsCommands); break;
             case Kind.CreateJoint:
                 RequireJointTopology(); ValidateJointProfile(_physics, command.Joint); ValidateJointEndpoints(world, _physics, command);
                 RigidJointSolver.Validate(command.Joint, _physics.Bodies.Single(b => b.State.Definition.Id == command.Joint.BodyA),
                     _physics.Bodies.Single(b => b.State.Definition.Id == command.Joint.BodyB)); break;
             case Kind.DestroyJoint: RequireJointTopology(); RequireJointHandle(command.JointHandle, _jointLifetimes); break;
             case Kind.DestroyTerrain:
-                RequireAuthoringTopology(); _ = RequireTerrain(world, _physics, c.Handle); world.QueueDestroy(c.Handle); break;
+                RequireAuthoringTopology(); _ = RequireTerrain(world, _physics, c.Handle); ValidateEcsCommand(world, c, ecsCommands); break;
             case Kind.EditBody:
                 RequireAuthoringTopology(); ValidateBodyEdit(world, _physics, command); break;
             case Kind.EditMaterial:
@@ -153,10 +198,15 @@ public sealed partial class MutableRigidSession
             default: throw new EcsException("MUTABLE_COMMAND_KIND");
         }
     }
+    private static void ValidateEcsCommand(EcsWorld world, EcsCommand command, List<EcsCommand>? commands)
+    {
+        if (commands is null) world.QueueCommands([command]);
+        else commands.Add(command);
+    }
     public uint NextRandomUInt32()
     {
-        Outside(); var ecs = EcsWorld.Load(_ecs.Save()); uint value = ecs.NextRandomUInt32();
-        Validate(ecs, _physics); _ = SaveCandidate(ecs, _physics, _pending); _ecs = ecs; return value;
+        Outside(); var ecs = _ecs.Fork(); uint value = ecs.NextRandomUInt32();
+        Validate(ecs, _physics); _ = ValidateSnapshotSizeCandidate(ecs, _physics, _pending); _ecs = ecs; return value;
     }
     /// <summary>Existing terrain targets are owned by the complete physics Snapshot, independently of the FIFO.</summary>
     public void SetKinematicTargets(IEnumerable<KinematicTarget> targets)
@@ -164,8 +214,8 @@ public sealed partial class MutableRigidSession
         Outside(); _busy = true;
         try
         {
-            var physics = RigidDynamicsWorld.Load(_physics.Save()); physics.SetKinematicTargets(targets);
-            Validate(_ecs, physics); _ = SaveCandidate(_ecs, physics, _pending); _physics = physics;
+            var physics = _physics.Fork(); physics.SetKinematicTargets(targets);
+            Validate(_ecs, physics); _ = ValidateSnapshotSizeCandidate(_ecs, physics, _pending); _physics = physics;
         }
         finally { _busy = false; }
     }
@@ -187,21 +237,67 @@ public sealed partial class MutableRigidSession
         Outside(); _busy = true;
         try
         {
-            var ecs = EcsWorld.Load(_ecs.Save()); var physics = RigidDynamicsWorld.Load(_physics.Save());
+            var ecs = _ecs.Fork(); var physics = _physics.Fork();
             var jointLifetimes = new Dictionary<uint, ulong>(_jointLifetimes); ulong nextJointGeneration = _nextJointGeneration;
             var structural = new List<MutableRigidTopologyEvent>();
-            foreach (var command in _pending) Apply(ecs, ref physics, command, structural, jointLifetimes, ref nextJointGeneration);
+            ApplyPending(ecs, ref physics, structural, jointLifetimes, ref nextJointGeneration);
             var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
-            foreach (var binding in Bindings(ecs))
-                if (Pose(binding.ColliderId, physics) is { } pose)
-                    ecs.Set(ecs.Get(binding.EntityId).Handle, pose);
+            var mirror = MirrorPoses(ecs, physics);
             var result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
-            Validate(ecs, physics); _ = SaveCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            Validate(ecs, physics, mirror); _ = ValidateSnapshotSizeCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
             var accepted = new MutableRigidStepResult(dynamics, result, structural.ToArray());
             _ecs = ecs; _physics = physics; _pending = []; _jointLifetimes = jointLifetimes; _nextJointGeneration = nextJointGeneration; return accepted;
         }
         finally { _busy = false; }
     }
+    private void ApplyPending(EcsWorld ecs, ref RigidDynamicsWorld physics, List<MutableRigidTopologyEvent> events,
+        Dictionary<uint, ulong> jointLifetimes, ref ulong nextJointGeneration)
+    {
+        for (int i = 0; i < _pending.Length;)
+        {
+            int end = i;
+            while (end < _pending.Length && _pending[end].Kind == Kind.CreateBody) end++;
+            if (end - i > 1 && TryApplyInitialCreations(ecs, ref physics, i, end)) { i = end; continue; }
+            Apply(ecs, ref physics, _pending[i++], events, jointLifetimes, ref nextJointGeneration);
+        }
+    }
+    private bool TryApplyInitialCreations(EcsWorld ecs, ref RigidDynamicsWorld physics, int begin, int end)
+    {
+        // A Tick-zero sphere/box creation prefix has no trigger events. Existing
+        // contact and Joint warm state is preserved by the add-only boundary.
+        // No CCD mode transition, Mesh contact validation or sleeping-island
+        // transition may be repaired by a later input in this limited proof.
+        if (physics.Tick != 0 || physics.ContinuousBodies.Length != 0 || physics.KinematicProfile
+            || physics.SleepConfiguration is not null || physics.Meshes.Length != 0
+            || physics.Bodies.Any(body => !InitialCreationPrimitive(body))) return false;
+        var additions = new BodyTopologyAddition[end - begin];
+        for (int i = begin; i < end; i++)
+        {
+            additions[i - begin] = DecodeBody(_pending[i].Body!);
+            if (additions[i - begin].Continuous || additions[i - begin].Body.IsKinematic
+                || !InitialCreationPrimitive(additions[i - begin].Body)) return false;
+        }
+        try
+        {
+            // Add-only capacity is monotonic. WithBodyChanges rejects all BodyId
+            // conflicts; CreateEntities checks UUID/reference lifetime in order.
+            // Their candidates remain private until both complete checks pass.
+            var changed = physics.WithBodyChanges(additions, []);
+            var mirror = new PhysicsMirror(changed.World);
+            var entities = Enumerable.Range(begin, end - begin).Select(i => RootEntity(_pending[i].Ecs.Entity!.Id,
+                _pending[i].Ecs.Entity!.Name, additions[i - begin].Body.State.Definition.Id, mirror,
+                _pending[i].Ecs.Entity!.Components)).ToArray();
+            ecs.CreateEntities(entities); physics = changed.World; return true;
+        }
+        catch (Exception failure) when (failure is EcsException or RigidBodyException)
+        {
+            // Invalid input returns to the old per-command boundaries. This keeps
+            // the first failing command and exact old diagnostic precedence.
+            return false;
+        }
+    }
+    private static bool InitialCreationPrimitive(ContactBody body) => body.State.Definition.Shape is RigidShape.Sphere or RigidShape.Box
+        && (body.Geometry is null || body.Geometry.ShapeKind is RigidGeometryKind.Sphere or RigidGeometryKind.Box);
     private void Apply(EcsWorld ecs, ref RigidDynamicsWorld physics, Command command, List<MutableRigidTopologyEvent> events,
         Dictionary<uint, ulong> jointLifetimes, ref ulong nextJointGeneration)
     {
@@ -289,7 +385,7 @@ public sealed partial class MutableRigidSession
         }
     }
     private static Dictionary<uint, (EntityId Id, EcsEntityHandle Handle)> BindingOwners(EcsWorld ecs)
-        => Bindings(ecs).ToDictionary(b => b.ColliderId, b => (b.EntityId, ecs.Get(b.EntityId).Handle));
+        => ecs.Query(EcsPhysicsSession.BindingComponentId).ToDictionary(e => ColliderId(e), e => (e.Id, e.Handle));
     private static void MapEvents(TriggerEvent[] events, Dictionary<uint, (EntityId Id, EcsEntityHandle Handle)> old,
         Dictionary<uint, (EntityId Id, EcsEntityHandle Handle)> current, List<MutableRigidTopologyEvent> output)
     {
@@ -301,10 +397,37 @@ public sealed partial class MutableRigidSession
         }
     }
     private static PhysicsEntityBinding[] Bindings(EcsWorld ecs)
-        => ecs.Query(EcsPhysicsSession.BindingComponentId).Select(e => new PhysicsEntityBinding(e.Id,
-            checked((uint)ecs.GetComponent(e.Id, EcsPhysicsSession.BindingComponentId).Get(EcsPhysicsSession.ColliderIdField).Raw))).ToArray();
-    private static uint[] ColliderIds(RigidDynamicsWorld physics) => physics.Bodies.Select(b => b.State.Definition.Id)
-        .Concat(physics.Planes.Select(p => p.Id)).Concat(physics.Meshes.Select(m => m.Id)).Order().ToArray();
+        => ecs.Query(EcsPhysicsSession.BindingComponentId).Select(e => new PhysicsEntityBinding(e.Id, ColliderId(e))).ToArray();
+    private static uint ColliderId(EcsEntityState entity) => checked((uint)entity.Components
+        .Single(c => c.ComponentId == EcsPhysicsSession.BindingComponentId).Get(EcsPhysicsSession.ColliderIdField).Raw);
+    private static uint[] ColliderIds(RigidDynamicsWorld physics) => new PhysicsMirror(physics).ColliderIds;
+
+    // Public physics arrays are defensive copies. Capture each once per mirror or
+    // validation instead of cloning the complete body array for every entity pose.
+    private sealed class PhysicsMirror
+    {
+        public readonly Dictionary<uint, ContactBody> Bodies;
+        public readonly Dictionary<uint, RigidStaticMeshCollider> Meshes;
+        public readonly uint[] FixedIds, ColliderIds;
+        public PhysicsMirror(RigidDynamicsWorld physics)
+        {
+            Bodies = physics.Bodies.ToDictionary(b => b.State.Definition.Id);
+            Meshes = physics.Meshes.ToDictionary(m => m.Id);
+            FixedIds = physics.Planes.Select(p => p.Id).Concat(Meshes.Keys).Order().ToArray();
+            ColliderIds = Bodies.Keys.Concat(FixedIds).Order().ToArray();
+        }
+    }
+    private static PhysicsMirror MirrorPoses(EcsWorld ecs, RigidDynamicsWorld physics)
+    {
+        var mirror = new PhysicsMirror(physics); var updates = new List<EcsComponentUpdate>();
+        foreach (var binding in Bindings(ecs))
+            if (Pose(binding.ColliderId, mirror) is { } pose)
+            {
+                if (!ecs.TryGetHandle(binding.EntityId, out var handle)) throw new EcsException("MUTABLE_BINDINGS");
+                updates.Add(new(handle, pose));
+            }
+        ecs.SetComponents(updates); return mirror;
+    }
     private static void Protect(ComponentId component)
     { if (component == EcsPhysicsSession.BindingComponentId || component == EcsPhysicsSession.PoseComponentId) throw new EcsException("MUTABLE_PROTECTED_COMPONENT"); }
     private static void ProtectDefinition(EcsEntityDefinition entity)
@@ -316,10 +439,11 @@ public sealed partial class MutableRigidSession
         foreach (var c in entity.Components) Protect(c.ComponentId);
     }
     private void Outside() { if (_busy) throw new EcsException("MUTABLE_REENTRANT"); }
-    private void Validate(EcsWorld ecs, RigidDynamicsWorld physics)
+    private void Validate(EcsWorld ecs, RigidDynamicsWorld physics, PhysicsMirror? mirror = null)
     {
+        mirror ??= new PhysicsMirror(physics);
         if (physics.ScaleProfile != _physics.ScaleProfile) throw new EcsException("MUTABLE_SCALE_PROFILE");
-        if (physics.ScaleProfileEnabled && ColliderIds(physics).Length > EcsWorld.MaximumEntities) throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
+        if (physics.ScaleProfileEnabled && mirror.ColliderIds.Length > EcsWorld.MaximumEntities) throw new EcsException("MUTABLE_SCALE_ENTITY_COUNT");
         if (physics.StabilizationV19Enabled && !_editableController) throw new EcsException("MUTABLE_STABILIZATION_UNSUPPORTED");
         if (_editableController && (!_jointTopology || !_authoringTopology)) throw new EcsException("MUTABLE_EDITABLE_CONTROLLER_PROFILE");
         if (physics.JointTypesProfileEnabled != _physics.JointTypesProfileEnabled || physics.JointTypesProfileEnabled && !_authoringTopology)
@@ -328,54 +452,57 @@ public sealed partial class MutableRigidSession
             throw new EcsException("MUTABLE_MATERIAL_PROFILE");
         if (physics.ContactManifoldCcdProfile != _jointTopology) throw new EcsException("MUTABLE_CCD_PROFILE");
         if (ecs.Tick != physics.Tick || ecs.PendingCount != 0) throw new EcsException("MUTABLE_TICK");
-        if (physics.Bodies.Length == 0) throw new EcsException("MUTABLE_EMPTY_BODY");
+        if (mirror.Bodies.Count == 0) throw new EcsException("MUTABLE_EMPTY_BODY");
         if (!ecs.Schemas.Any(s => EcsPhysicsSession.BindingSchema.Equals(s)) || !ecs.Schemas.Any(s => EcsPhysicsSession.PoseSchema.Equals(s))) throw new EcsException("MUTABLE_SCHEMA");
         foreach (var system in ecs.Systems)
         { foreach (var id in system.Writes) Protect(id); if (system.AllowsStructure) throw new EcsException("MUTABLE_SYSTEM_STRUCTURE"); }
-        var bindings = Bindings(ecs);
-        if (!bindings.Select(b => b.ColliderId).Order().SequenceEqual(ColliderIds(physics))) throw new EcsException("MUTABLE_BINDINGS");
-        var fixedIds = physics.Planes.Select(p => p.Id).Concat(physics.Meshes.Select(m => m.Id)).Order().ToArray();
+        var entities = ecs.Entities;
+        var bindings = entities.Where(e => e.Components.Any(c => c.ComponentId == EcsPhysicsSession.BindingComponentId))
+            .Select(e => new PhysicsEntityBinding(e.Id, ColliderId(e))).ToArray();
+        if (!bindings.Select(b => b.ColliderId).Order().SequenceEqual(mirror.ColliderIds)) throw new EcsException("MUTABLE_BINDINGS");
         if (_authoringTopology)
         {
             if (!_jointTopology || _fixedBindings.Length != 0) throw new EcsException("MUTABLE_AUTHORING_PROFILE");
         }
-        else if (!_fixedBindings.Select(b => b.ColliderId).Order().SequenceEqual(fixedIds)
+        else if (!_fixedBindings.Select(b => b.ColliderId).Order().SequenceEqual(mirror.FixedIds)
             || _fixedBindings.Any(b => !bindings.Contains(b))) throw new EcsException("MUTABLE_FIXED_BINDINGS");
-        foreach (var e in ecs.Entities)
+        var byEntity = bindings.ToDictionary(b => b.EntityId, b => b.ColliderId);
+        foreach (var e in entities)
         {
-            var root = bindings.Where(b => b.EntityId == e.Id).ToArray();
-            if (root.Length == 0)
+            if (!byEntity.TryGetValue(e.Id, out uint id))
             { if (e.Components.Any(c => c.ComponentId == EcsPhysicsSession.PoseComponentId)) throw new EcsException("MUTABLE_UNBOUND_POSE"); continue; }
-            uint id = root[0].ColliderId;
-            if (!ecs.GetComponent(e.Id, EcsPhysicsSession.BindingComponentId).Equals(Binding(id, physics))) throw new EcsException("MUTABLE_BINDING");
-            var pose = Pose(id, physics);
-            if (pose is null ? ecs.HasComponent(e.Id, EcsPhysicsSession.PoseComponentId)
-                : !ecs.GetComponent(e.Id, EcsPhysicsSession.PoseComponentId).Equals(pose)) throw new EcsException("MUTABLE_POSE");
+            if (!e.Components.Single(c => c.ComponentId == EcsPhysicsSession.BindingComponentId).Equals(Binding(id, mirror))) throw new EcsException("MUTABLE_BINDING");
+            var pose = Pose(id, mirror); var actual = e.Components.SingleOrDefault(c => c.ComponentId == EcsPhysicsSession.PoseComponentId);
+            if (pose is null ? actual is not null : actual is null || !actual.Equals(pose)) throw new EcsException("MUTABLE_POSE");
         }
     }
     private static EcsEntityDefinition RootEntity(EntityId entity, string name, uint id, RigidDynamicsWorld physics, IEnumerable<EcsComponent> extra)
+        => RootEntity(entity, name, id, new PhysicsMirror(physics), extra);
+    private static EcsEntityDefinition RootEntity(EntityId entity, string name, uint id, PhysicsMirror mirror, IEnumerable<EcsComponent> extra)
     {
-        var components = extra.Append(Binding(id, physics));
-        if (Pose(id, physics) is { } pose) components = components.Append(pose);
+        var components = extra.Append(Binding(id, mirror));
+        if (Pose(id, mirror) is { } pose) components = components.Append(pose);
         return new(entity, name, components);
     }
     private static EcsComponent Binding(uint id, RigidDynamicsWorld physics)
+        => Binding(id, new PhysicsMirror(physics));
+    private static EcsComponent Binding(uint id, PhysicsMirror mirror)
     {
-        var body = physics.Bodies.Where(b => b.State.Definition.Id == id).ToArray();
-        long kind = body.Length != 0 ? 1 : physics.Planes.Any(p => p.Id == id) ? 2 : 3;
+        bool hasBody = mirror.Bodies.TryGetValue(id, out var body); long kind = hasBody ? 1 : mirror.Meshes.ContainsKey(id) ? 3 : 2;
         return new(EcsPhysicsSession.BindingComponentId,
             [new(EcsPhysicsSession.ColliderIdField, EcsValue.FromInt64(id)), new(EcsPhysicsSession.ColliderKindField, EcsValue.FromInt64(kind)),
-             new(EcsPhysicsSession.KinematicField, EcsValue.FromBoolean(body.Length != 0 && body[0].IsKinematic))]);
+             new(EcsPhysicsSession.KinematicField, EcsValue.FromBoolean(hasBody && body.IsKinematic))]);
     }
     private static EcsComponent? Pose(uint id, RigidDynamicsWorld physics)
+        => Pose(id, new PhysicsMirror(physics));
+    private static EcsComponent? Pose(uint id, PhysicsMirror mirror)
     {
-        var body = physics.Bodies.Where(b => b.State.Definition.Id == id).ToArray();
         PhysicsVector3 position, velocity; PhysicsQuaternion orientation;
-        if (body.Length != 0) { position = body[0].State.Position; velocity = body[0].State.Velocity; orientation = body[0].State.Orientation; }
+        if (mirror.Bodies.TryGetValue(id, out var body)) { position = body.State.Position; velocity = body.State.Velocity; orientation = body.State.Orientation; }
         else
         {
-            var mesh = physics.Meshes.Where(m => m.Id == id).ToArray(); if (mesh.Length == 0) return null;
-            position = mesh[0].Position; velocity = default; orientation = PhysicsQuaternion.Identity;
+            if (!mirror.Meshes.TryGetValue(id, out var mesh)) return null;
+            position = mesh.Position; velocity = default; orientation = PhysicsQuaternion.Identity;
         }
         return new(EcsPhysicsSession.PoseComponentId,
             [new(EcsPhysicsSession.PositionXField, EcsValue.FromInt64(position.XRaw)), new(EcsPhysicsSession.PositionYField, EcsValue.FromInt64(position.YRaw)), new(EcsPhysicsSession.PositionZField, EcsValue.FromInt64(position.ZRaw)),

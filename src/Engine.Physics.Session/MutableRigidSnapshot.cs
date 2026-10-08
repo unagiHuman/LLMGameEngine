@@ -61,11 +61,26 @@ public sealed partial class MutableRigidSession
         Dictionary<uint, ulong>? jointLifetimes = null, ulong? nextJointGeneration = null)
     {
         var lifetimes = jointLifetimes ?? _jointLifetimes; ulong next = nextJointGeneration ?? _nextJointGeneration;
+        ValidateSnapshotMetadata(ecs, physics, pending, lifetimes, next);
+        var state = ecs.Save(); var body = physics.Save();
+        using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Utf8, true);
+        WriteSnapshotPayload(w, physics, pending, state.Length, body.Length,
+            writer => { writer.Write(state); writer.Write(body); }, lifetimes, next);
+        w.Flush(); var payload = stream.ToArray();
+        if (payload.Length + 32 > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
+        return [.. payload, .. SHA256.HashData(payload)];
+    }
+    private void ValidateSnapshotMetadata(EcsWorld ecs, RigidDynamicsWorld physics, Command[] pending,
+        Dictionary<uint, ulong> lifetimes, ulong next)
+    {
         ValidateJointLifetimes(ecs, physics, lifetimes, next);
         if (pending.Length > MaximumPendingCommands) throw new EcsException("MUTABLE_PENDING_COUNT");
         ValidateAuthoringPending(pending);
-        var state = ecs.Save(); var body = physics.Save();
-        using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Utf8, true);
+    }
+    private void WriteSnapshotPayload(BinaryWriter w, RigidDynamicsWorld physics, Command[] pending,
+        int ecsLength, int physicsLength, Action<BinaryWriter> writeChildren,
+        Dictionary<uint, ulong> lifetimes, ulong next)
+    {
         bool scale = physics.ScaleProfileEnabled;
         w.Write(scale ? "RIGSES31"u8 : JointTypesEnabled ? "RIGSES28"u8 : MaterialsEnabled ? "RIGSES27"u8 : _editableController ? "RIGSES22"u8 : _authoringTopology ? "RIGSES14"u8 : _jointTopology ? "RIGSES13"u8 : "RIGSES12"u8);
         w.Write(scale ? 31u : JointTypesEnabled ? 28u : MaterialsEnabled ? 27u : _editableController ? 22u : _authoringTopology ? 14u : _jointTopology ? 13u : 12u);
@@ -74,9 +89,9 @@ public sealed partial class MutableRigidSession
         { w.Write((uint)physics.ScaleProfile!.Value); w.Write(_jointTopology); w.Write(_authoringTopology); w.Write(_editableController); w.Write(MaterialsEnabled); w.Write(JointTypesEnabled); }
         else if (JointTypesEnabled) { w.Write(_editableController); w.Write(MaterialsEnabled); }
         else if (MaterialsEnabled) w.Write(_editableController);
-        w.Write(_fixedBindings.Length); w.Write(state.Length); w.Write(body.Length); w.Write(pending.Length);
+        w.Write(_fixedBindings.Length); w.Write(ecsLength); w.Write(physicsLength); w.Write(pending.Length);
         foreach (var root in _fixedBindings) { WriteId(w, root.EntityId.ToString()); w.Write(root.ColliderId); }
-        w.Write(state); w.Write(body);
+        writeChildren(w);
         if (_jointTopology)
         {
             w.Write(next); w.Write(lifetimes.Count);
@@ -122,11 +137,8 @@ public sealed partial class MutableRigidSession
                 if (command.Kind is Kind.Add or Kind.Set) WriteComponent(w, c.Component!);
                 else if (command.Kind == Kind.Remove) WriteId(w, c.ComponentId.ToString());
             }
-            if (stream.Length + 32 > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
+            if (w.BaseStream.Length + 32 > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
         }
-        w.Flush(); var payload = stream.ToArray();
-        if (payload.Length + 32 > MaximumSnapshotBytes) throw new EcsException("MUTABLE_SNAPSHOT_SIZE");
-        return [.. payload, .. SHA256.HashData(payload)];
     }
     public static MutableRigidSession Load(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); return Load(bytes.AsSpan()); }
     public static MutableRigidSession Load(ReadOnlySpan<byte> bytes)

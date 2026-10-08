@@ -14,12 +14,19 @@ public sealed partial class RigidDynamicsWorld
     // All persistent facets are owned here; geometry and Joint assets retain their codecs.
     private byte[] SaveScale()
     {
+        using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Encoding.UTF8, true);
+        WriteScalePayload(w);
+        w.Flush(); var payload = stream.ToArray();
+        if (payload.Length + 32 > MaximumScaleSnapshotBytes) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
+        return [.. payload, .. SHA256.HashData(payload)];
+    }
+    private void WriteScalePayload(BinaryWriter w)
+    {
         if (!ScaleProfileEnabled) throw new RigidBodyException("WORLD_SCALE_PROFILE_REQUIRED");
         if (_controllerContactRecovery || _integratedYawRates.Length != 0 || _coupledAngularRates.Length != 0
             || _kinematicStepMoving is not null) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_BUSY");
         ValidateStabilizationV19Profile(); ValidateKinematicTargets(_pendingKinematicTargets);
         ValidateState(_bodies, _cache, _jointStates); ValidateActivity(_bodies, _sleepStates, Tick); ValidateTriggerState();
-        using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Encoding.UTF8, true);
         w.Write("PHYSCL31"u8); w.Write(31u); w.Write(ScaleFingerprint); w.Write((uint)_scaleProfile!.Value); w.Write(Tick);
         Write(w, _settings.Gravity); w.Write(_settings.RestitutionRaw); w.Write(_settings.FrictionRaw); w.Write(_settings.WarmStart);
         w.Write(ContactManifoldCcdProfile); w.Write(_stabilizationV19Enabled); w.Write(_materialProfileEnabled); w.Write(_jointTypesProfileEnabled);
@@ -77,9 +84,6 @@ public sealed partial class RigidDynamicsWorld
             w.Write(m.StaticFrictionRaw); w.Write(m.DynamicFrictionRaw); w.Write(m.RestitutionRaw);
             w.Write((uint)m.FrictionCombine); w.Write((uint)m.RestitutionCombine);
         }
-        w.Flush(); var payload = stream.ToArray();
-        if (payload.Length + 32 > MaximumScaleSnapshotBytes) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
-        return [.. payload, .. SHA256.HashData(payload)];
     }
 
     private static RigidDynamicsWorld LoadScale(ReadOnlySpan<byte> bytes)
