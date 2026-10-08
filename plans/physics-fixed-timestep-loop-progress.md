@@ -43,6 +43,8 @@ Consoleは`ragdoll-mixed-converged`、CPU capture、Playログで実行した。
 
 ## 残る作業
 
+2026-10-08の後続[混在試用確認](physics-mixed-trial-progress.md)で、Converged混在Sceneの実Vulkan capture付きPlay／Pause／手動Step／Loadを確認した。最大8Tick追いつきと超過wall時間破棄、paused完全checkpoint保持を含むConsole20確認passed。外側ループの可視GPU未確認をここで解消する。以下の長期性能・補間・Lab自動固定更新などは継続する。
+
 この外側ループにより描画やIPCの短い遅れを複数固定Tickで取り返せる。接触が集中するTickの物理費用は前工程の残課題であり、上限付き追いつきだけで長期実時間64Hzが達成したとはしない。
 
 Pose描画補間、Labの自動固定更新、timeScale、一般的な描画／物理thread分離、配布SDK再export、NativeAOT／他Target、長期64Hz・描画込み試遊性能は後続である。

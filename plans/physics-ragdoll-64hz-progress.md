@@ -95,6 +95,8 @@ Lab／ConsoleのRelease buildは警告0／error0。新mode可視Lab／Consoleの
 
 ## 必要な確認と残作業
 
+2026-10-08の後続[混在試用確認](physics-mixed-trial-progress.md)で、ここで未実行としていた新mode可視Lab／Consoleと固定時間Playの短いVulkan確認を実施した。Lab20操作／18frame、Console20確認passed、保存／cold Restart／mode保持・正常回収を確認した。以下の未実行という記述は本工程時点の履歴。接触集中の高速化・長期64Hzは引き続き未達。
+
 最終Lab CPUは[newmode](../artifacts/ragdoll-64hz/lab-converged-final/report.json)／[旧mode](../artifacts/ragdoll-64hz/lab-compatibility-final/report.json)各10確認passed。旧Lab終端保存も前工程の原本と全bytes一致。Sample／Lab／ConsoleのRelease Buildは警告0・error0。新modeの可視確認は未実行で、CPUの保存・候補失敗保持と分ける。
 
 [verify-ragdoll-64hz.ps1](../eng/verify-ragdoll-64hz.ps1)は、明示した受理済みcheckpointと同mode baseline reportから短い旧準備／現在準備の比較と独立数値確認を行う。通常はTick64を使い、続く10 Tickの同mode hashがあればTick112等にも対応する。既定は逐次、`-Workers 4`だけ逐次に4workerの同条件経路を追加する。`-FullMixed`だけ全混在CPU suiteを追加し、短窓に固定したtiered compilationをcallerの値へ戻す。`-FullMixed -Converged`だけ全混在suiteを新modeで選択する。短窓のmidpointを変換するflagではない。helperは構文確認済み、helper全体を最終実行した証拠とは扱わない。GPU／Lab／Console／CIは自動実行しない。

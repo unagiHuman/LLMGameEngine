@@ -20,7 +20,7 @@ internal partial class RagdollLabJson : JsonSerializerContext;
 
 internal static class RagdollLabProgram
 {
-    internal static bool Handles(string[] args)=>args.Any(a=>a is "--ragdoll-only" or "--ragdoll-gpu-smoke" or "--ragdoll-show" or "--ragdoll-mixed-only" or "--ragdoll-mixed-gpu-smoke" or "--ragdoll-mixed-show" or "--ragdoll-mixed-converged-only" or "--show-ragdoll-mixed-converged");
+    internal static bool Handles(string[] args)=>args.Any(a=>a is "--ragdoll-only" or "--ragdoll-gpu-smoke" or "--ragdoll-show" or "--ragdoll-mixed-only" or "--ragdoll-mixed-gpu-smoke" or "--ragdoll-mixed-show" or "--ragdoll-mixed-converged-only" or "--ragdoll-mixed-converged-gpu-smoke" or "--show-ragdoll-mixed-converged");
     internal static int Run(string[] args)
     {
         string? output=null,shaders=null,input=null;bool verify=false,smoke=false,show=false,mixed=false,converged=false;int launchModes=0;DevelopmentLogLevel level=DevelopmentLogLevel.Test;
@@ -31,13 +31,14 @@ internal static class RagdollLabProgram
                 case "--ragdoll-only":verify=true;launchModes++;break;case "--ragdoll-gpu-smoke":smoke=true;launchModes++;break;case "--ragdoll-show":show=true;launchModes++;break;
                 case "--ragdoll-mixed-only":verify=true;mixed=true;launchModes++;break;case "--ragdoll-mixed-gpu-smoke":smoke=true;mixed=true;launchModes++;break;case "--ragdoll-mixed-show":show=true;mixed=true;launchModes++;break;
                 case "--ragdoll-mixed-converged-only":verify=true;mixed=true;converged=true;launchModes++;break;
+                case "--ragdoll-mixed-converged-gpu-smoke":smoke=true;mixed=true;converged=true;launchModes++;break;
                 case "--show-ragdoll-mixed-converged":show=true;mixed=true;converged=true;launchModes++;break;
                 case "--output":output=Value(args,ref i);break;case "--shaders":shaders=Value(args,ref i);break;
                 case "--ragdoll-load":input=Value(args,ref i);break;case "--log-level":level=DevelopmentLogging.Parse(Value(args,ref i));break;
                 default:throw new ArgumentException("Unknown ragdoll Lab option: "+args[i]);
             }
             if(launchModes!=1||output is null||verify&&input is not null||smoke&&input is not null)
-                throw new ArgumentException("Use one --ragdoll[-mixed]-only|--ragdoll[-mixed]-gpu-smoke|--ragdoll[-mixed]-show|--ragdoll-mixed-converged-only|--show-ragdoll-mixed-converged and a new --output. --ragdoll-load is for the matching show mode.");
+                throw new ArgumentException("Use one --ragdoll[-mixed]-only|--ragdoll[-mixed]-gpu-smoke|--ragdoll[-mixed]-show|--ragdoll-mixed-converged-only|--ragdoll-mixed-converged-gpu-smoke|--show-ragdoll-mixed-converged and a new --output. --ragdoll-load is for the matching show mode.");
             if(!verify&&(!OperatingSystem.IsWindows()||shaders is null))throw new ArgumentException("Visible ragdoll Lab requires Windows and --shaders.");
             output=Path.GetFullPath(output);if(Directory.Exists(output)||File.Exists(output))throw new ArgumentException("Output must be a new directory.");Directory.CreateDirectory(output);
         }

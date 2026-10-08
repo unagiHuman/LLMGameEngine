@@ -5,7 +5,7 @@ namespace Engine.DebugConsole;
 
 internal static partial class PhysicsDevelopmentProgram
 {
-    // A short native-window/CPU check of the actual Timer/worker/IPC path.
+    // A short native-window check of the actual Timer/worker/IPC path.
     private static void FixedLoopSmoke(PhysicsDevelopmentController controller,PhysicsDevelopmentWindow window,string output,int maximumCatchUpSteps,Action<string,bool> check)
     {
         var client=controller.Client;
@@ -36,7 +36,8 @@ internal static partial class PhysicsDevelopmentProgram
         using var stream=File.Create(Path.Combine(output,"fixed-loop.json"));using var writer=new Utf8JsonWriter(stream,new(){Indented=true});
         writer.WriteStartObject();writer.WriteString("status","passed");writer.WriteNumber("tickHz",hz);writer.WriteNumber("maximumCatchUpSteps",maximumCatchUpSteps);
         writer.WriteNumber("automaticTicks",window.AutomaticTicks);writer.WriteNumber("catchUpFrames",window.CatchUpFrames);writer.WriteNumber("maximumAutomaticStepCount",window.MaximumAutomaticStepCount);
-        writer.WriteNumber("discardedWallSeconds",window.DiscardedPlaySeconds);writer.WriteBoolean("gpuVerified",false);
-        writer.WriteString("scope","Native Console Timer/worker/IPC with CPU capture; one delayed UI frame, Pause, manual Step and Load. This is not a throughput or stable64Hz measurement.");writer.WriteEndObject();
+        bool gpuVerified=client.Current.Image.Length>0;
+        writer.WriteNumber("discardedWallSeconds",window.DiscardedPlaySeconds);writer.WriteBoolean("gpuVerified",gpuVerified);
+        writer.WriteString("scope",$"Native Console Timer/worker/IPC with {(gpuVerified?"Vulkan":"CPU")} capture; one delayed UI frame, Pause, manual Step and Load. This is not a throughput or stable64Hz measurement.");writer.WriteEndObject();
     }
 }
