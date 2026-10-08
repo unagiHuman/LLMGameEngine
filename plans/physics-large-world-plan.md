@@ -55,6 +55,12 @@
 
 2026-10-09の工程6の分割は、6.1の限定raw Sphere CCD候補、6.2の明示Large共有Ragdoll／ECS、6.3の固定terrainに限定した単一Capsule Controllerの容量・保存接続の順とする。6.3の初回はactor以外のDynamic／kinematic、Joint／CCD／Sleep等を追加せず、既存Controllerの旧拒否を保持する明示入口で扱う。一般Dynamic／回転支持／Joint Controller、Shape／Joint／Mesh CCD、Capsule／Hull／Compoundの大規模混在と密な最大Islandは残る項目として記録する。工程5の一般active中心処理と全体copy／graphも残り、限定改善を全工程の受入としない。性能目標の超過だけで後続の制作接続を停止せず、各対応範囲・失敗保持・保存互換性を確認して工程7へ進む。
 
+工程6.3.1で全Static・接触空のposition反復を限定削減した後、6.4は既存PHYSCL37のCapsule／Hull／Compound混在、公開全探索Narrowphase、完全保存・Fork・asset／byte拒否の必要な確認に絞る。既に対応する資産codecを新API未実装として作り直さず、最大資産を全4,096 Bodyへ使う保存予算やRagdollの一般Hull受理を保証しない。
+
+工程7は7.1の独立Large Game／一般ECS、7.2のLab／Console、7.3のSDKと短い試遊の順に分ける。7.1でaccepted専用Mutable Session Fork、明示large1000／large4000 profile、current-onlyの12MiB Game保存、64Tick／操作ごとの既存host履歴rebase、集計＋選択1体のInspectを接続する。旧64Body Game／MUTGAME codecと外側のGame16MiB／checkpoint64MiB／wire66MiB／metadata512KiBは維持する。Body4,000（保護Bodyを含む）＋Plane表示1の4,001instanceは既存描画4,096枠内とし、PlaneはCollider／Entity／表示には数えるがBody枠には数えない。
+
+大量生成の同期batchは次の固定Tickですべて実行する受付として扱い、明示split modeだけ256Body／Tickの予約backlogを保存する。128／512／1,000の受付を黙ってsplitへ置き換えない。Sleep付き一般生成／削除は工程1のjournal残務で費用が残るため、burst向け状態なしrecipeと自然Sleep recipeの条件を分ける。Sleepの作者入力に診断用snapshot patchやprivate反射を使わない。selected／pending inputはUUID＋完全handle＋Colliderを照合し、削除予約と同じ対象へのImpulseを競合拒否する。resetではclockとordinalを巻き戻さず、sceneの世代を変えて旧handleが新Bodyへ通らないようにする。7.2／7.3でも対応規模・active率・密度・physics Stepとhost／描画費用を別に記録する。
+
 ## 大量生成と状態の所有
 
 公開APIはbatchの入力と結果handleをまとめて受け渡し、既存単体操作も維持する。生成EntityId・BodyId、入力順、slot/generation、Joint endpoint lifetimeを検査する。callerの配列や可変参照をaccepted storageに保持しない。

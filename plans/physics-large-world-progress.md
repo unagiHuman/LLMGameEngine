@@ -10,7 +10,7 @@
 |3|Body空間index・候補filter・Ray／Overlap／Triggerを確認済み。工程6.1でraw Sphere CCD候補を限定接続|一般Cast／Shape／Joint／Mesh CCD、索引copy・全witness検査|
 |4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burstを確認済み|Game等の外側の容量は工程7で明示接続|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
-|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復の容量・完全状態・短窓を確認済み|既存LargeのCapsule／Hull／Compound混在を次に確認。密な最大Island／Jointの局所費用、一般Controller／CCDも残る|
+|6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る。次は工程7の制作接続|
 |7|未着手|大量生成Game／Lab／Console／SDK、集計・選択Inspect、保存再開・試遊と整理|
 
 ## 初回の変更と証拠
@@ -276,3 +276,15 @@ World子16MiB＋80bytes、Bridge32MiB＋64KiB、pair42,090,608／50,724,976bytes
 次は既存PHYSCL37が保存できるCapsule／Hull／Compoundの大規模混在・asset／byte予算を最小確認し、その後に工程7のGame／Lab／Console／SDKへ進む。最大assetを4,096 Bodyすべてに使う保存予算は保証しない。旧full6.3 suite／header／128Tick／GPU／hostは繰り返していない。
 
 小さい4JSONは `artifacts/physics-large-world/stage6-static-position/`。両版診断21fileのhashを照合し、私有source／Build／CLI cache815file・33,564,724bytesを削除済み。
+
+## 工程6.4: 既存LargeのCapsule／Hull／Compound混在
+
+確認productionは工程6.3.1コミット `1b32614`。[対応範囲](../spec/physics-large-shapes-v37.md)。既存PHYSCL37のgeometry writer／readerで全形状が既に扱えるため、新production APIやcodec変更をせず、Current最小build1回と単一product確認に絞った。buildは警告・error0、35focused、9完全保存・contact／event等hashと6拒否を記録し、初回でpassed。
+
+小6Body＋PlaneはCapsule／Hull／Hull2子Compoundの独立した浅い接触を公開Narrowphase全探索と全struct・Body／Child／Feature順で照合。各2Tick・canonical Load・Fork双方の独立性・worker1／2／4の完全Save／eventが一致した。1,000／4,000はSphere／Box／Capsule／8頂点Hull／Sphere2子Compound／Hull2子Compoundを共有する全Dynamic・2m間隔・Y4m・重力／速度／角運動量0で、各1正常Tickと完全codecを確認した。保存は340,123／1,361,123bytes。
+
+既存assetの頂点33・子9・nesting・不正重心拒否を保持。32頂点Hull8子の最大Compoundは親1Body Save7,330bytes、2,355追加の候補2,356Body／16,781,995bytesがWorld16MiBを超えて拒否され、親のTick・Geometry参照・完全bytesを保持した。候補の大きい成功Load／dense Solverは行っていない。Ragdollで骨へ対応しないStatic Hullを追加しても旧profile拒否を維持することも確認した。
+
+これは大規模混在の機能・保存・容量確認で、旧→新性能比較や4,000全対Narrowphase、密接触・64Hz・一般CCD／Controller／Ragdoll Hull対応ではない。前suite／header／128Tick／GPU／hostを繰り返していない。次は工程7.1の新Large Game／一般ECSとaccepted専用Fork、集計・選択Inspect、同期batchと明示split、独立保存予算へ進む。
+
+小さい3JSONは `artifacts/physics-large-world/stage6-mixed-shapes/`。診断22fileのsource hashを実checkoutと照合し、私有source／Build／CLI cache408file・16,508,262bytesを削除済み。

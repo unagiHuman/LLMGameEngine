@@ -30,7 +30,7 @@ internal static class Program
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 >= args.Length || !options.TryAdd(args[i], args[i + 1])) throw new ArgumentException("Use complete unique options.");
-            if (options.GetValueOrDefault("--mode") is "mutable-scale" or "mutable-pages" or "mutable-spatial" or "mutable-large" or "mutable-burst" or "mutable-sleep" or "mutable-position-reuse" or "mutable-id-order" or "mutable-plane-reuse" or "large-sphere-ccd" or "large-ragdoll-ecs" or "large-capsule-controller" or "large-static-position")
+            if (options.GetValueOrDefault("--mode") is "mutable-scale" or "mutable-pages" or "mutable-spatial" or "mutable-large" or "mutable-burst" or "mutable-sleep" or "mutable-position-reuse" or "mutable-id-order" or "mutable-plane-reuse" or "large-sphere-ccd" or "large-ragdoll-ecs" or "large-capsule-controller" or "large-static-position" or "large-mixed-shapes")
             {
                 foreach (var key in new[] { "--before", "--output" })
                     if (!options.TryGetValue(key, out var path) || !Path.IsPathFullyQualified(path))
@@ -52,6 +52,7 @@ internal static class Program
                     "large-ragdoll-ecs" => MutableScaleRunner.RunLargeRagdollEcs(options["--before"], afterPath, options["--output"]),
                     "large-capsule-controller" => MutableScaleRunner.RunLargeCapsuleController(options["--before"], afterPath, options["--output"]),
                     "large-static-position" => MutableScaleRunner.RunStaticEmptyPosition(options["--before"], afterPath, options["--output"]),
+                    "large-mixed-shapes" => MutableScaleRunner.RunLargeMixedShapes(options["--before"], options["--output"]),
                     _ => MutableScaleRunner.Run(options["--before"], afterPath, options["--output"])
                 };
             }

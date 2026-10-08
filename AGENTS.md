@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の数千Body計画は工程6.4の既存Large形状混在まで確認済み。[進捗](plans/physics-large-world-progress.md)／[範囲](spec/physics-large-shapes-v37.md)。新production不要、単一productの35focused／9hash／6拒否passed。小Capsule／Hull／Compound接触を公開Narrowphase全探索と照合、Load／Fork／workers1/2/4一致。全Dynamic1,000/4,000の共有6形状は各1Tick・保存0.340/1.361MB、最大8×32CompoundHull2,356Bodyの16MiB超過を親保持で拒否。RagdollunmappedHullの旧拒否維持。私有cache408file・16.51MB削除。次は工程7.1の新Large Game／一般ECS、accepted専用Session Fork・集計選択Inspect、その後Lab／Console／SDK。密接触・全体copy／graph・一般Controller／CCD・64Hzは残る。以下は工程時点の履歴。
+
 2026-10-09の数千Body計画は工程6.3.1の全Static空position反復まで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-large-controller-v37.md)。限定serialの初回完全接触空から60pass省略、logical16・終端残差・Kin／Trigger・Jobs／Legacy旧経路維持。旧37／新61focused、13hash／6拒否・workers1/2/4・Legacy1scene一致。filtered Controller4,000は450.965→435.957msで改善は約3%、全体準備と64Hzは残る。私有cache815file・33.56MB削除。次は既存LargeのCapsule／Hull／Compound混在・asset容量確認、その後のGame／Lab／Console／SDK。以下は工程時点の履歴。
 
 2026-10-09の数千Body計画は工程6.3の固定terrain限定Large Capsule Controllerまで確認済み。[進捗](plans/physics-large-world-progress.md)／[契約](spec/physics-large-controller-v37.md)。明示CreateLargeWorld／ResumeLargeでTest1024/4096、PHYCTL37、Query容量・保存再開・topology所有を接続し、旧09 bytes／拒否を保持。旧20／新70focused、6共通hash／7拒否／3新codec hash一致。総1,000/4,000・遠隔Layer2除外の短窓は65.535/435.109ms、一般Cast・64Hzは未達。境界fixtureのQUERY_BOUNDS期待訂正を記録、私有cache811file・33.33MB削除。次は全Static・物理接触空のserial position反復削減、その後の形状混在確認・制作接続。以下は工程時点の履歴。
