@@ -66,4 +66,6 @@ LabとConsoleの可視確認は、最後のClone遅延前のproduction DLLで行
 
 ## 次に分ける作業
 
+2026-10-08の後続で、共有Worldの部分骨map・全BodyのECS同期と混在Game／Lab／Consoleを[共有World進捗](physics-shared-ragdoll-progress.md)へ接続した。以下の共有統合未完了はこの工程時点の履歴として読む。
+
 一般の密集／積み重ね、Joint付きragdoll、長時間の64Hzと描画込みの費用は別の制作課題で測る。共有Game Worldの一部Bodyだけと骨を対応させる統合、SDK全出力、実rig import／retarget・部分ragdoll・立ち上がりanimation、32 row超Joint CCD、出荷段階の全受入は未完了の別工程として維持する。

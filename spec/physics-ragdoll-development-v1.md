@@ -91,6 +91,10 @@ Inspect JSONボタンは明示操作時だけ`inspect.json`を出す。保存has
 
 CPU入口はRecovery途中の完全保存・再開suffix、破損hashとauthenticatedな不正選択の旧owner保持、Capture前失敗、Commit前のauthority保持、公開Frameの完全Lab bindingを対象にする。GPU入口は実際の可視Win32 HWNDと同じWM_COMMAND操作から、Physicsへの転送、8Tick、Physics／RecoveryのSave・Load、固定blend完了、Animation復帰、Inspectを短く確認する。GPU画像とwindow PNG、通常Close後の全Renderer回収を記録する。Vulkanで描いたColor readbackをWin32／GDIで表示しており、offscreen画像だけの確認、direct GPU Present、長時間64Hzの証明とは異なる。
 
+## 共有World版
+
+2026-10-08に[共有Worldの部分mapping・ECS・混在Scene v2](physics-shared-ragdoll-v2.md)を追加した。新しい`RAGGAME2`／`PHYLABR2`だけが普通のDynamic箱と骨を共通Tickで動かし、Recovery／Animationでも数値Worldを継続する。この文書の`RAGGAME1`／`PHYLABR1`は独立World・Recovery凍結の旧契約を維持する。
+
 ## ビルドと今回の受入
 
 ConsoleのPrepareとBuild／Reloadは私有出力先にCLI homeを置き、MSBuildを1 node・node reuseなし・compiler serverなしで実行する。共有NuGet供給を再利用し、候補失敗時は旧Runnerを保持する。初回staged Restoreの入口失敗をこの設定で修正し、実ボタンのBuild／Reload成功と新PIDでの完全Game／画像保持、変更Scoreの実行を確認した。CoreCLRの短い実確認で、NativeAOTの全経路受入とは区別する。

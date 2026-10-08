@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Jobs;
 
 namespace Engine.Physics.Session;
 
@@ -21,31 +22,34 @@ public enum RagdollPoseMode : uint { Animation = 1, Physics = 2, Recovery = 3 }
 
 /// <summary>
 /// Owns fixed animation data, a discrete rigid world, its body/bone mapping, and recovery presentation state.
-/// Every dynamic body must have exactly one bone; static bodies may be unmapped. Mapping is immutable.
-/// EnterPhysics starts a new Tick0 simulation generation and cold constraints, transferring bone-origin
-/// velocities to COM velocity and angular momentum. No float rendering pose is accepted.
-/// Recovery only interpolates presentation frames: it freezes the owned physics world and performs no
-/// simulation teleport, pose CAS, get-up AI or generalized animation importing.
+/// The default requires every dynamic body to have one bone and freezes physics during recovery.
+/// Explicit shared-world mapping permits unmapped dynamic bodies and continues one common numeric
+/// world in every presentation mode. Mapping is immutable; no float rendering pose is accepted.
 /// </summary>
 public sealed partial class RagdollPoseBridge
 {
     public const string ContractId = "ragdoll-fixed-bones32-one-root-full-dynamic-map-offset-omega-inertia-owned-generation-discrete-nlerp-recovery-fullsave-v1";
+    public const string SharedWorldContractId = "ragdoll-fixed-bones32-one-root-subset-currenttick-mapped-cas-incidentcold-sharedstep-live-numeric-recovery-fullsave-v1";
     public const int MaximumBones = 32, MaximumSnapshotBytes = 4 * 1024 * 1024;
     private const long S = Fix64.Scale;
     private readonly RagdollBoneBinding[] _bindings;
     private readonly RigidDynamicsWorld _prototype;
+    private readonly byte[] _prototypeSnapshot;
+    private readonly bool _sharedWorldEnabled;
     private RigidDynamicsWorld _physics;
     private FixedBoneState[] _animation;
     private FixedBoneState[] _recoverySource = [], _recoveryTarget = [];
     private long _recoveryWeight;
     public uint InstanceId { get; }
+    public bool SharedWorldEnabled => _sharedWorldEnabled;
     public ulong SimulationGeneration { get; private set; }
     public RagdollPoseMode Mode { get; private set; } = RagdollPoseMode.Animation;
     public long Tick => _physics.Tick;
     public Fix64 RecoveryWeight => Fix64.FromRaw(_recoveryWeight);
     public RagdollBoneBinding[] BoneBindings => (RagdollBoneBinding[])_bindings.Clone();
     /// <summary>An independent complete clone. Editing or stepping it does not alter this bridge.</summary>
-    public RigidDynamicsWorld Physics => RigidDynamicsWorld.Load(_physics.Save());
+    public RigidDynamicsWorld Physics => _physics.Fork();
+    public RigidSolverJobStatistics LastSolverJobStatistics => _physics.LastSolverJobStatistics;
     public FixedBoneState[] WorldBoneStates => Mode switch
     {
         RagdollPoseMode.Animation => (FixedBoneState[])_animation.Clone(),
@@ -60,18 +64,50 @@ public sealed partial class RagdollPoseBridge
     /// CCD, kinematics, Sleep, stabilization, meshes and advanced joints are explicitly rejected.
     /// </summary>
     public RagdollPoseBridge(RigidDynamicsWorld worldAtTickZero, IEnumerable<RagdollBoneBinding> bindings, uint instanceId = 1)
+        : this(worldAtTickZero, bindings, instanceId, false) { }
+
+    /// <summary>
+    /// Explicit subset mapping in one common discrete world. Mapped and unmapped bodies remain
+    /// dynamic while presentation is Animation or Recovery. Recovery fixes its display source;
+    /// it does not freeze colliders, drive an animation pose into physics, or implement get-up.
+    /// </summary>
+    public static RagdollPoseBridge CreateSharedWorld(RigidDynamicsWorld worldAtTickZero,
+        IEnumerable<RagdollBoneBinding> bindings, uint instanceId = 1)
+        => new(worldAtTickZero, bindings, instanceId, true);
+
+    private RagdollPoseBridge(RigidDynamicsWorld worldAtTickZero, IEnumerable<RagdollBoneBinding> bindings,
+        uint instanceId, bool sharedWorldEnabled)
     {
         ArgumentNullException.ThrowIfNull(worldAtTickZero); ArgumentNullException.ThrowIfNull(bindings);
         if (instanceId == 0) throw new RigidBodyException("RAGDOLL_INSTANCE_ID");
         ValidateProfile(worldAtTickZero);
         if (worldAtTickZero.Tick != 0) throw new RigidBodyException("RAGDOLL_INITIAL_TICK");
         _bindings = bindings.Take(MaximumBones + 1).OrderBy(b => b.BoneId).ToArray();
-        ValidateBindings(worldAtTickZero, _bindings);
-        InstanceId = instanceId; _prototype = RigidDynamicsWorld.Load(worldAtTickZero.Save());
-        _physics = RigidDynamicsWorld.Load(worldAtTickZero.Save());
+        _sharedWorldEnabled = sharedWorldEnabled;
+        ValidateBindings(worldAtTickZero, _bindings, sharedWorldEnabled);
+        InstanceId = instanceId; _prototype = worldAtTickZero.Fork();
+        _physics = worldAtTickZero.Fork();
         _animation = Capture(_physics.Bodies, _bindings);
-        ValidateComplete();
+        ValidateComplete(usePrototypeSnapshot: false);
+        // Only retain bytes after the complete initial state has passed validation.
+        // Neither this private prototype nor its snapshot is ever edited or exposed.
+        _prototypeSnapshot = _prototype.Save();
     }
+
+    private RagdollPoseBridge(RagdollPoseBridge accepted)
+    {
+        _bindings = (RagdollBoneBinding[])accepted._bindings.Clone();
+        // Prototype is private, never stepped or replaced, and exposes no mutable authority.
+        _prototype = accepted._prototype; _prototypeSnapshot = accepted._prototypeSnapshot;
+        _sharedWorldEnabled = accepted._sharedWorldEnabled;
+        _physics = accepted._physics.Fork(); _animation = (FixedBoneState[])accepted._animation.Clone();
+        _recoverySource = (FixedBoneState[])accepted._recoverySource.Clone();
+        _recoveryTarget = (FixedBoneState[])accepted._recoveryTarget.Clone(); _recoveryWeight = accepted._recoveryWeight;
+        InstanceId = accepted.InstanceId; SimulationGeneration = accepted.SimulationGeneration; Mode = accepted.Mode;
+    }
+
+    /// <summary>Independent accepted state for a transaction; external bytes still require full Load validation.</summary>
+    public RagdollPoseBridge Fork() => new(this);
 
     public void SetAnimation(IEnumerable<FixedBoneState> fixedWorldBoneStates)
     {
@@ -83,6 +119,8 @@ public sealed partial class RagdollPoseBridge
     /// Starts a new complete numeric lifetime from fixed world bone states. Bone origin speed v is
     /// converted to COM speed v-omega×arm; world inertia maps omega to world angular momentum.
     /// Body definitions, adjacent filters, materials, static terrain and instance identity are preserved.
+    /// Shared mode retains the current Tick and every unmapped body's current state; only mapped
+    /// touching warm state becomes cold. The default starts a fresh Tick0 world as before.
     /// The initial joint anchors/axes/limits must already satisfy the unchanged numeric residual budget.
     /// All validation completes before mode/world/generation is published; failures retain the old owner.
     /// </summary>
@@ -90,11 +128,12 @@ public sealed partial class RagdollPoseBridge
     {
         RequireMode(RagdollPoseMode.Animation);
         var states = OwnStates(fixedWorldBoneStates); var byBone = states.ToDictionary(s => s.BoneId);
-        var byBody = _bindings.ToDictionary(b => b.BodyId); var bodies = _prototype.Bodies;
+        var byBody = _bindings.ToDictionary(b => b.BodyId); var bodies = (_sharedWorldEnabled ? _physics : _prototype).Bodies;
+        var changes = new List<BodyStateChange>(_bindings.Length);
         for (int i = 0; i < bodies.Length; i++)
         {
-            if (bodies[i].IsStatic) continue;
-            var binding = byBody[bodies[i].State.Definition.Id]; var bone = byBone[binding.BoneId];
+            if (bodies[i].IsStatic || !byBody.TryGetValue(bodies[i].State.Definition.Id, out var binding)) continue;
+            var prior = bodies[i].State; var bone = byBone[binding.BoneId];
             var pose = RagdollFixedMath.Compose(bone.WorldPose, RagdollFixedMath.Inverse(binding.BodyLocalBonePose));
             var arm = pose.Orientation.Rotate(binding.BodyLocalBonePose.Position);
             var velocity = bone.WorldLinearVelocity - PhysicsVector3.Cross(bone.WorldAngularVelocity, arm);
@@ -102,8 +141,10 @@ public sealed partial class RagdollPoseBridge
                 .Transform(pose.Orientation.Conjugate().Rotate(bone.WorldAngularVelocity)));
             bodies[i] = bodies[i] with { State = bodies[i].State with
             { Position = pose.Position, Orientation = pose.Orientation, Velocity = velocity, AngularMomentum = momentum } };
+            if (_sharedWorldEnabled) changes.Add(new(prior.Definition.Id, prior, bodies[i].State));
         }
-        var candidate = CreateWorld(bodies); ValidateDefinitions(candidate); ValidateEntryJoints(candidate);
+        var candidate = _sharedWorldEnabled ? _physics.WithBodyStateChanges(changes).World : CreateWorld(bodies);
+        ValidateDefinitions(candidate); ValidateEntryJoints(candidate);
         _ = candidate.Save(); ulong generation = checked(SimulationGeneration + 1);
         _physics = candidate; _animation = states; SimulationGeneration = generation; Mode = RagdollPoseMode.Physics;
         _recoverySource = []; _recoveryTarget = []; _recoveryWeight = 0;
@@ -111,15 +152,39 @@ public sealed partial class RagdollPoseBridge
 
     public DynamicsStepResult Step(IEnumerable<BodyWrench>? wrenches = null, IEnumerable<BodyImpulse>? impulses = null)
     {
-        RequireMode(RagdollPoseMode.Physics);
-        var candidate = RigidDynamicsWorld.Load(_physics.Save()); var result = candidate.Step(wrenches, impulses);
+        if (!_sharedWorldEnabled) RequireMode(RagdollPoseMode.Physics);
+        var candidate = _physics.Fork(); var result = candidate.Step(wrenches, impulses);
         ValidateDefinitions(candidate); _ = Capture(candidate.Bodies, _bindings); _ = candidate.Save();
         _physics = candidate; return result;
     }
 
+    /// <summary>Steps the same complete owned world once, using the caller-owned Solver pool.</summary>
+    public DynamicsStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        if (!_sharedWorldEnabled) RequireMode(RagdollPoseMode.Physics);
+        var candidate = _physics.Fork(); var result = candidate.StepJobs(scheduler, wrenches, impulses);
+        ValidateDefinitions(candidate); _ = Capture(candidate.Bodies, _bindings); _ = candidate.Save();
+        _physics = candidate; return result;
+    }
+
+    // The pair owner calls this only on its independently forked, unpublished bridge.
+    // It validates and encodes the complete bridge/ECS pair before publishing either side.
+    // Public Step retains its own transaction boundary for independent bridge callers.
+    internal DynamicsStepResult StepSharedOwnedCandidate(JobScheduler? scheduler,
+        IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses)
+    {
+        if (!_sharedWorldEnabled) throw new RigidBodyException("RAGDOLL_SHARED_WORLD_REQUIRED");
+        if (!Enum.IsDefined(Mode)) throw new RigidBodyException("RAGDOLL_MODE");
+        var result = scheduler is null ? _physics.Step(wrenches, impulses) : _physics.StepJobs(scheduler, wrenches, impulses);
+        ValidateDefinitions(_physics); _ = Capture(_physics.Bodies, _bindings);
+        return result;
+    }
+
     /// <summary>Reads fixed world frames and bone-origin velocities from the owned numeric world.</summary>
     public FixedBoneState[] ReadPhysics()
-    { RequireMode(RagdollPoseMode.Physics); return Capture(_physics.Bodies, _bindings); }
+    { if (!_sharedWorldEnabled) RequireMode(RagdollPoseMode.Physics); return Capture(_physics.Bodies, _bindings); }
 
     public FixedBoneLocalPose[] ReadLocalPoses()
     {
@@ -129,7 +194,7 @@ public sealed partial class RagdollPoseBridge
                 RagdollFixedMath.Inverse(byBone[b.ParentBoneId].WorldPose), byBone[b.BoneId].WorldPose))).ToArray();
     }
 
-    /// <summary>Freezes physics at its current Tick; recovery affects presentation only.</summary>
+    /// <summary>Captures the presentation source. Default mode freezes physics; shared mode may keep stepping it.</summary>
     public void BeginRecovery()
     {
         RequireMode(RagdollPoseMode.Physics); var source = Capture(_physics.Bodies, _bindings);
@@ -195,7 +260,7 @@ public sealed partial class RagdollPoseBridge
             || world.Bodies.Any(b => b.State.Definition.Shape is not RigidShape.Sphere and not RigidShape.Box and not RigidShape.Capsule))
             throw new RigidBodyException("RAGDOLL_WORLD_PROFILE_UNSUPPORTED");
     }
-    private static void ValidateBindings(RigidDynamicsWorld world, RagdollBoneBinding[] bindings)
+    private static void ValidateBindings(RigidDynamicsWorld world, RagdollBoneBinding[] bindings, bool sharedWorldEnabled = false)
     {
         if (bindings.Length is 0 or > MaximumBones) throw new RigidBodyException("RAGDOLL_BONE_COUNT");
         var byBone = new Dictionary<uint, RagdollBoneBinding>(); var bodyIds = new HashSet<uint>();
@@ -206,7 +271,7 @@ public sealed partial class RagdollPoseBridge
                 throw new RigidBodyException("RAGDOLL_MAPPING");
             RagdollFixedMath.ValidatePose(binding.BodyLocalBonePose, 16 * S);
         }
-        if (!bodyIds.SetEquals(dynamicIds)) throw new RigidBodyException("RAGDOLL_MAPPING_COVERAGE");
+        if (!sharedWorldEnabled && !bodyIds.SetEquals(dynamicIds)) throw new RigidBodyException("RAGDOLL_MAPPING_COVERAGE");
         if (bindings.Count(b => b.ParentBoneId == 0) != 1) throw new RigidBodyException("RAGDOLL_ROOT");
         foreach (var binding in bindings)
         {
@@ -258,21 +323,21 @@ public sealed partial class RagdollPoseBridge
             state.WorldLinearVelocity + (target[i].WorldLinearVelocity - state.WorldLinearVelocity) * alpha,
             state.WorldAngularVelocity + (target[i].WorldAngularVelocity - state.WorldAngularVelocity) * alpha)).ToArray();
     }
-    private void ValidateComplete()
+    private void ValidateComplete(bool usePrototypeSnapshot = true)
     {
-        ValidateProfile(_prototype); ValidateProfile(_physics); ValidateBindings(_prototype, _bindings); ValidateDefinitions(_physics);
+        ValidateProfile(_prototype); ValidateProfile(_physics); ValidateBindings(_prototype, _bindings, _sharedWorldEnabled); ValidateDefinitions(_physics);
         if (_prototype.Tick != 0 || InstanceId == 0 || !Enum.IsDefined(Mode) || _recoveryWeight < 0 || _recoveryWeight > S)
             throw new RigidBodyException("RAGDOLL_STATE");
         _ = OwnStates(_animation);
         if (Mode == RagdollPoseMode.Recovery)
         {
             _ = OwnStates(_recoverySource); _ = OwnStates(_recoveryTarget);
-            if (!_recoverySource.SequenceEqual(Capture(_physics.Bodies, _bindings))) throw new RigidBodyException("RAGDOLL_RECOVERY_SOURCE");
+            if (!_sharedWorldEnabled && !_recoverySource.SequenceEqual(Capture(_physics.Bodies, _bindings))) throw new RigidBodyException("RAGDOLL_RECOVERY_SOURCE");
         }
         else if (_recoverySource.Length != 0 || _recoveryTarget.Length != 0 || _recoveryWeight != 0)
             throw new RigidBodyException("RAGDOLL_RECOVERY_STATE");
-        if (SimulationGeneration == 0 && (Mode != RagdollPoseMode.Animation || _physics.Tick != 0
-            || !_physics.Save().AsSpan().SequenceEqual(_prototype.Save())))
+        if (SimulationGeneration == 0 && (Mode != RagdollPoseMode.Animation || !_sharedWorldEnabled && (_physics.Tick != 0
+            || !_physics.Save().AsSpan().SequenceEqual(usePrototypeSnapshot ? _prototypeSnapshot : _prototype.Save()))))
             throw new RigidBodyException("RAGDOLL_GENERATION");
         _ = Capture(_physics.Bodies, _bindings);
     }

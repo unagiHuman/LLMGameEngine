@@ -4,20 +4,32 @@ namespace Engine.DebugConsole;
 
 internal sealed unsafe partial class PhysicsDevelopmentWindow
 {
-    private bool Ragdoll => controller.Client.Reply.Profile=="physics-ragdoll-v1";
+    private bool Ragdoll => controller.Client.Reply.Profile is "physics-ragdoll-v1" or "physics-ragdoll-mixed-v1";
+    private bool MixedRagdoll => controller.Client.Reply.Profile=="physics-ragdoll-mixed-v1";
+    private void RefreshRagdollControls()
+    {
+        var fields=controller.Client.Reply.Entities.SelectMany(e=>e.Fields).ToArray();
+        string mode=fields.Single(f=>f.Name=="Ragdoll.mode").Value;
+        string weight=fields.Single(f=>f.Name=="Ragdoll.recoveryWeightRaw").Value;
+        NativeWindow.Enable(buttons[3],mode=="Animation"?1:0);NativeWindow.Enable(buttons[4],mode=="Physics"?1:0);
+        foreach(int id in new[]{19,20})NativeWindow.Enable(buttons[id],mode=="Recovery"?1:0);
+        NativeWindow.Enable(buttons[21],mode=="Recovery"&&weight=="4294967296"?1:0);
+        if(MixedRagdoll)foreach(int id in new[]{13,14})NativeWindow.Enable(buttons[id],mode=="Physics"?1:0);
+    }
     private void RagdollAction(int id)
     {
         var reply=id switch
         {
             3=>controller.Client.Send("ragdoll-physics"),4=>controller.Client.Send("ragdoll-recovery"),
             19=>controller.Client.Send("ragdoll-blend",["2147483648"]),20=>controller.Client.Send("ragdoll-blend",["4294967296"]),
-            21=>controller.Client.Send("ragdoll-animation"),_=>throw new DevelopmentException("CONSOLE_RAGDOLL_ACTION")
+            21=>controller.Client.Send("ragdoll-animation"),13 when MixedRagdoll=>controller.Client.Send("ragdoll-hit"),
+            14 when MixedRagdoll=>controller.Client.Send("box-hit"),_=>throw new DevelopmentException("CONSOLE_RAGDOLL_ACTION")
         };
         if(reply.Status=="rejected")throw new DevelopmentException(reply.Code??"CONSOLE_RAGDOLL_REJECTED");
     }
-    private void RagdollStep()
+    private void RagdollStep(int count=1)
     {
-        var reply=controller.Client.Send("step");if(reply.Status!="rejected")return;
+        var reply=controller.Client.Send("step",count==1?[]:[count.ToString(System.Globalization.CultureInfo.InvariantCulture)]);if(reply.Status!="rejected")return;
         controller.Client.Send("pause");throw new DevelopmentException(reply.Code??"CONSOLE_RAGDOLL_REJECTED");
     }
 }
@@ -52,5 +64,29 @@ internal static partial class PhysicsDevelopmentProgram
         check("ragdoll-new-pid-restart-full-state-and-image",c.Client.Process.Id!=oldPid&&PhysicsDevelopmentController.GameBytes(accepted).AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State))&&restartImage.AsSpan().SequenceEqual(c.Client.Current.Image));
         if(c.Client.Current.Image.Length>0)PngCapture.Write(Path.Combine(output,"ragdoll-console.png"),c.Client.Current.Image,256,256);
         check("ragdoll-initial-state-remains-independent",!PhysicsDevelopmentController.GameBytes(initial).AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State)));
+    }
+    private static void MixedRagdollSmoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)
+    {
+        long PhysicsTick()=>long.Parse(RagdollField(c.Client.Reply,"Ragdoll.physicsTick"),System.Globalization.CultureInfo.InvariantCulture);
+        check("ragdoll-mixed-ready-shared-world-jobs",c.Client.Reply.Profile=="physics-ragdoll-mixed-v1"&&c.Client.Reply.Entities.Length==19&&RagdollField(c.Client.Reply,"Ragdoll.mode")=="Animation"&&RagdollField(c.Client.Reply,"Mixed.workerCount")=="4");
+        w.Click(3);w.Click(13);w.Click(14);w.Click(5);
+        var pending=c.Client.Current.State.ToArray();var pendingImage=c.Client.Current.Image.ToArray();
+        check("ragdoll-mixed-controls-queue-next-step-hits",RagdollField(c.Client.Reply,"Ragdoll.mode")=="Physics"&&RagdollField(c.Client.Reply,"Mixed.pendingImpulses")=="2"&&PhysicsTick()==0);
+        int pendingPid=c.Client.Process.Id;w.Click(9);
+        check("ragdoll-mixed-pending-restart-game-image-jobs",c.Client.Process.Id!=pendingPid&&PhysicsDevelopmentController.GameBytes(pending).AsSpan().SequenceEqual(PhysicsDevelopmentController.GameBytes(c.Client.Current.State))&&pendingImage.AsSpan().SequenceEqual(c.Client.Current.Image)&&RagdollField(c.Client.Reply,"Mixed.pendingImpulses")=="2"&&RagdollField(c.Client.Reply,"Mixed.workerCount")=="4");
+        w.Click(1);w.Click(6);
+        check("ragdoll-mixed-pending-load-exact",pending.AsSpan().SequenceEqual(c.Client.Current.State)&&pendingImage.AsSpan().SequenceEqual(c.Client.Current.Image));
+        w.Click(22);w.Click(22);
+        check("ragdoll-mixed-box-bone-contact-and-ecs-ticks",PhysicsTick()==64&&RagdollField(c.Client.Reply,"Mixed.ecsTick")=="64"&&RagdollField(c.Client.Reply,"Mixed.pendingImpulses")=="0"&&long.Parse(RagdollField(c.Client.Reply,"Mixed.boxContacts"),System.Globalization.CultureInfo.InvariantCulture)>0);
+        w.Click(4);w.Click(19);w.Click(5);var recovery=c.Client.Current.State.ToArray();var recoveryImage=c.Client.Current.Image.ToArray();long recoveryTick=PhysicsTick();
+        w.Click(1);check("ragdoll-mixed-recovery-keeps-shared-world-running",RagdollField(c.Client.Reply,"Ragdoll.mode")=="Recovery"&&RagdollField(c.Client.Reply,"Ragdoll.recoveryWeightRaw")=="2147483648"&&PhysicsTick()==recoveryTick+1&&RagdollField(c.Client.Reply,"Mixed.ecsTick")==PhysicsTick().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        w.Click(6);check("ragdoll-mixed-recovery-load-full-state-image",recovery.AsSpan().SequenceEqual(c.Client.Current.State)&&recoveryImage.AsSpan().SequenceEqual(c.Client.Current.Image));
+        w.Click(20);w.Click(21);long animationTick=PhysicsTick();w.Click(1);
+        check("ragdoll-mixed-animation-keeps-shared-world-running",RagdollField(c.Client.Reply,"Ragdoll.mode")=="Animation"&&PhysicsTick()==animationTick+1);
+        var accepted=c.Client.Current.State.ToArray();var acceptedImage=c.Client.Current.Image.ToArray();var failure=c.Client.Send("box-hit");
+        check("ragdoll-mixed-invalid-hit-retains-state-image",failure.Status=="rejected"&&accepted.AsSpan().SequenceEqual(c.Client.Current.State)&&acceptedImage.AsSpan().SequenceEqual(c.Client.Current.Image));
+        byte[] corrupt=accepted.ToArray();corrupt[^1]^=1;var rejected=c.Client.Send("restore",state:corrupt);
+        check("ragdoll-mixed-corrupt-load-retains-owner",rejected.Status=="rejected"&&accepted.AsSpan().SequenceEqual(c.Client.Current.State));
+        if(c.Client.Current.Image.Length>0)PngCapture.Write(Path.Combine(output,"ragdoll-mixed-console.png"),c.Client.Current.Image,256,256);
     }
 }

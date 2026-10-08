@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Engine.Development;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
+using Engine.Core.Jobs;
 
 namespace Samples.PhysicsController;
 
@@ -21,18 +22,18 @@ internal static class DevelopmentProgram
     { "true"=>true,"false"=>false,_=>throw new DevelopmentException("CONTROLLER_GAME_MODE") };
     internal static int Run(string[] args)
     {
-        string? output=null,shaders=null,snapshot=null; bool cpu=false,ragdoll=false; bool? stabilized=null,sceneEditing=null; string mode="exact"; PhysicsControllerProfile? profile=null; var logLevel=DevelopmentLogLevel.Test; ControllerReplayHistory? history=null;
+        string? output=null,shaders=null,snapshot=null; bool cpu=false,ragdoll=false,mixed=false; bool? stabilized=null,sceneEditing=null; string mode="exact"; PhysicsControllerProfile? profile=null; var logLevel=DevelopmentLogLevel.Test; ControllerReplayHistory? history=null;
         for(int i=0;i<args.Length;i++) switch(args[i])
         {
             case "--development-runner":break; case "--output":output=args[++i];break; case "--shaders":shaders=args[++i];break;
             case "--snapshot":snapshot=args[++i];break; case "--restore-mode":mode=args[++i];break; case "--cpu":cpu=true;break;
-            case "--game-profile":string requestedProfile=args[++i];if(requestedProfile=="ragdoll")ragdoll=true;else profile=ParseProfile(requestedProfile);break; case "--stabilized":stabilized=ParseMode(args[++i]);break;
+            case "--game-profile":string requestedProfile=args[++i];if(requestedProfile is "ragdoll" or "ragdoll-mixed"){ragdoll=true;mixed=requestedProfile=="ragdoll-mixed";}else profile=ParseProfile(requestedProfile);break; case "--stabilized":stabilized=ParseMode(args[++i]);break;
             case "--log-level":logLevel=DevelopmentLogging.Parse(args[++i]);break;
             case "--history":history=PhysicsControllerHistory.Parse(args[++i]);break;
             case "--scene-editing":sceneEditing=ParseMode(args[++i]);break;
             default:throw new ArgumentException("Unknown development option "+args[i]);
         }
-        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> [--game-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu). Omitted profile defaults to Dynamic16 or inherits the snapshot profile.");
+        if(output is null || mode is not("exact" or "code-change") || !cpu && shaders is null) throw new ArgumentException("Use --development-runner --output <new> [--game-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28|ragdoll|ragdoll-mixed] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed] [--history 1s|5s|10s|full] --shaders <directory> (or --cpu). Omitted profile defaults to Dynamic16 or inherits the snapshot profile.");
         if(ragdoll&&(profile is not null||stabilized is not null||sceneEditing is not null||history is not null))throw new DevelopmentException("RAGDOLL_GAME_LAUNCH_OPTIONS");
         if(sceneEditing==true&&profile==PhysicsControllerProfile.Yaw17)throw new DevelopmentException("CONTROLLER_GAME_YAW_SCENE_EDIT_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Locomotion23&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_LOCOMOTION_STABILIZATION_UNSUPPORTED");
@@ -48,7 +49,7 @@ internal static class DevelopmentProgram
         if(profile==PhysicsControllerProfile.Material27&&stabilized==true)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_STABILIZATION_UNSUPPORTED");
         if(profile==PhysicsControllerProfile.Material27&&sceneEditing==false)throw new DevelopmentException("CONTROLLER_GAME_MATERIAL_SCENE_EDIT_REQUIRED");
         output=Path.GetFullPath(output); if(Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
-        PhysicsControllerCapture? capture=null; IDevelopmentCode? code=null; string? failure=null; string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
+        PhysicsControllerCapture? capture=null; IDevelopmentCode? code=null; JobScheduler? jobs=null; string? failure=null; string runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT";
         string build=DevelopmentFormat.Hash(string.Join('\n',Directory.GetFiles(AppContext.BaseDirectory).Where(p=>Path.GetExtension(p) is ".dll" or ".exe" or ".json").Order(StringComparer.Ordinal).Select(p=>Path.GetFileName(p)+":"+DevelopmentFormat.Hash(File.ReadAllBytes(p)))));
         try
         {
@@ -60,8 +61,9 @@ internal static class DevelopmentProgram
             {
                 _=DevelopmentOwner.ControlOf(saved);
                 int metadataLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(12)), gameLength=BinaryPrimitives.ReadInt32LittleEndian(saved.AsSpan(16));
-                bool savedRagdoll=DevelopmentOwner.ControlOf(saved).Profile=="physics-ragdoll-v1";
+                string savedProfile=DevelopmentOwner.ControlOf(saved).Profile;bool savedRagdoll=savedProfile is "physics-ragdoll-v1" or "physics-ragdoll-mixed-v1";
                 if(ragdoll&&!savedRagdoll)throw new DevelopmentException("RAGDOLL_GAME_LAUNCH_PROFILE");
+                if(ragdoll&&mixed!=(savedProfile=="physics-ragdoll-mixed-v1"))throw new DevelopmentException("RAGDOLL_GAME_LAUNCH_PROFILE");
                 if(savedRagdoll)
                 {
                     if(profile is not null||stabilized is not null||sceneEditing is not null||history is not null)throw new DevelopmentException("RAGDOLL_GAME_LAUNCH_OPTIONS");
@@ -75,7 +77,8 @@ internal static class DevelopmentProgram
                 if(sceneEditing is not null&&controller.SceneEditing!=sceneEditing)throw new DevelopmentException("CONTROLLER_GAME_LAUNCH_SCENE_EDITING");
                 }
             }
-            else factory=ragdoll?new RagdollGame():new PhysicsControllerGame(profile??PhysicsControllerProfile.Dynamic16,stabilized??false,history??ControllerReplayHistory.Recent1Second,sceneEditing??false);
+            else factory=ragdoll?new RagdollGame(mixed):new PhysicsControllerGame(profile??PhysicsControllerProfile.Dynamic16,stabilized??false,history??ControllerReplayHistory.Recent1Second,sceneEditing??false);
+            if(factory is RagdollGame {Mixed:true} mixedGame){jobs=new JobScheduler(4);mixedGame.UseJobs(jobs);}
 #if NATIVE_AOT_PHYSICS_DEVELOPMENT
             if(saved is not null && mode=="exact" && DevelopmentOwner.SourceOf(saved)!=source) throw new DevelopmentException("CONTROLLER_GAME_NATIVE_RESTORE_CODE");
             code=new DevelopmentNativeCode(source);
@@ -94,6 +97,7 @@ internal static class DevelopmentProgram
         {
             try { capture?.Dispose(); } catch(Exception e) { failure??=e.ToString(); Console.Error.WriteLine(e); }
             try { code?.Dispose(); } catch(Exception e) { failure??=e.ToString(); Console.Error.WriteLine(e); }
+            try { jobs?.Dispose(); } catch(Exception e) { failure??=e.ToString(); Console.Error.WriteLine(e); }
             File.WriteAllBytes(Path.Combine(output,"exit.json"),JsonSerializer.SerializeToUtf8Bytes(new DevelopmentExit(failure is null?"passed":"failed",Environment.ProcessId,runtime,build,failure,capture?.Resources(),capture?.Observations),DevelopmentReportJson.Default.DevelopmentExit));
         }
         return failure is null?0:1;

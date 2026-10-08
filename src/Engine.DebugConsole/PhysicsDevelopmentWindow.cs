@@ -40,13 +40,14 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         nint name=Marshal.StringToHGlobalUni("Engine.PhysicsDevelopment.Console");
         var wc=new NativeWindow.WindowClass{Instance=NativeWindow.Module(null),Procedure=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nuint,nint,nint>)&Procedure,ClassName=name,Background=6};
         try{if(NativeWindow.Register(ref wc)==0)throw new InvalidOperationException("Register Console");}finally{Marshal.FreeHGlobal(name);}
-        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",Ragdoll?"Ragdoll fixed bones / Physics / Recovery — Console / Reload":ProductionController?"Controller D16 / J18 / Yaw17 / Locomotion23 / Integrated24 / Route25 / Coupled26 / Material27 / Joint28 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,ProductionJointTypes?1460:ProductionMaterials?1350:ProductionRoutes||ProductionCoupled?1270:ProductionPlatforms?1210:ProductionSceneEditing?1120:Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
+        window=NativeWindow.Create(0,"Engine.PhysicsDevelopment.Console",MixedRagdoll?"Ragdoll + Dynamic boxes / ECS / Jobs — Console / Reload":Ragdoll?"Ragdoll fixed bones / Physics / Recovery — Console / Reload":ProductionController?"Controller D16 / J18 / Yaw17 / Locomotion23 / Integrated24 / Route25 / Coupled26 / Material27 / Joint28 — Console / Reload":ControllerMutable?"Mutable Capsule Controller — ECS Console / Reload":Mutable?"Mutable Bodies — ECS Console / Reload":"Physics Walk — ECS Console / Reload",0x10cf0000,80,30,1180,ProductionJointTypes?1460:ProductionMaterials?1350:ProductionRoutes||ProductionCoupled?1270:ProductionPlatforms?1210:ProductionSceneEditing?1120:Mutable||ControllerMutable||ProductionController?1000:820,0,0,wc.Instance,0);
         if(window==0)throw new InvalidOperationException("Create Console");
         entities=Control("LISTBOX","",0x50a00101,10,75,235,285,301);
         fields=Control("LISTBOX","",0x50a00101,255,75,450,285,302);
         value=Control("EDIT","",0x50800080,255,365,315,27,303);Button(12,"Set field",580,365,125);
         int x=10;foreach(var item in new[]{(1,"Step"),(2,"Play / Pause"),(3,Ragdoll?"Physics":Mutable?"Sphere":"Jump"),(4,Ragdoll?"Recovery":Mutable?"Box":"Floor"),(5,"Save"),(6,"Load"),(7,"Replay"),(8,"Reset"),(9,"Restart")}){Button(item.Item1,item.Item2,x,10,item.Item1==2?110:80);x+=item.Item1==2?115:85;}
-        Button(13,"Spawn entity",10,365,115);Button(14,"Destroy entity",130,365,115);Button(15,"Add label",10,400,115);Button(16,"Remove label",130,400,115);Button(17,"RNG",255,400,80);
+        Button(13,MixedRagdoll?"Hit ragdoll":"Spawn entity",10,365,115);Button(14,MixedRagdoll?"Launch box":"Destroy entity",130,365,115);Button(15,"Add label",10,400,115);Button(16,"Remove label",130,400,115);Button(17,"RNG",255,400,80);
+        if(MixedRagdoll)Button(22,"Step x32",720,365,180);
         Button(19,Ragdoll?"Blend 50%":Mutable?"Capsule":"Move right",345,400,110);Button(20,Ragdoll?"Blend 100%":Mutable?"Reuse body ID":"Move left",460,400,110);Button(21,Ragdoll?"Animation":Mutable?"Stale handle":"Stop move",575,400,130);
         Control("STATIC",Ragdoll?"Commands: ragdoll-physics / ragdoll-recovery / ragdoll-blend [raw] / ragdoll-animation":ProductionJointTypes?"Commands: joint-spawn28 / joint-edit28; full Joint and endpoint lifetimes, canonical owned definition":ProductionMaterials?"Commands: material-edit UUID,index,generation,expected,replacement; inherit or raw3+combine2":ProductionCoupled?"Commands: controller-input / platform-angular / body-impulse (UUID,index,generation)":ProductionRoutes?"Commands: input / platform-route / platform-yaw / platform-stop (UUID,index,generation)":ProductionPlatforms?ProductionCapability("yawPlatforms")?"Commands: input / platform-motion / platform-yaw / platform-stop / platform-target (full handle)":"Commands: input / platform-motion / platform-stop / platform-target (full handle)":ProductionController?"Commands: right / left / clear-input; Yaw: yaw-right / yaw-left / clear-target":ControllerMutable?"Full command (JSON string array; input: UUID, slot, generation, dx, dy, dz, jump)":Mutable?"Body command: [\"body-spawn\",\"UUID\",\"ID\",\"Sphere\",\"0\",\"4294967296\",\"0\"]":"Full command (JSON string array, e.g. [\"input\",\"67108864\",\"0\",\"0\",\"false\"])",0x50000000,10,440,695,22,0);
         command=Control("EDIT","[\"step\"]",0x50800080,10,466,565,30,304);Button(10,"Execute",585,466,120);
@@ -70,7 +71,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         }
         status=Control("STATIC","",0x50000000,10,45,1110,28,0);
         var initial=controller.Client.Reply.Entities.FirstOrDefault();if(initial is not null)entitySelection=new(initial.Id,initial.Index,initial.Generation);
-        if(Ragdoll)foreach(int id in new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],0);
+        if(Ragdoll)foreach(int id in MixedRagdoll?new[]{12,15,16,17}:new[]{12,13,14,15,16,17})NativeWindow.Enable(buttons[id],0);
         if(ControllerMutable)CreateControllerControls();if(ProductionController)CreateProductionControllerControls();NativeWindow.SetTimer(window,1,16,0);Refresh();NativeWindow.Show(window,5);NativeWindow.Update(window);
     }
     internal nint Handle=>window;
@@ -98,7 +99,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         NativeWindow.Send(entities,NativeWindow.ListSetSelection,unchecked((nuint)selectedEntity),0);RefreshFields();
         RefreshJoints();
         RefreshAuthoring();
-        if(ControllerMutable)RefreshController();if(ProductionController)RefreshProductionController();
+        if(ControllerMutable)RefreshController();if(ProductionController)RefreshProductionController();if(Ragdoll)RefreshRagdollControls();
         NativeWindow.Text(status,$"{reply.Runtime} PID {reply.ProcessId} · Tick {reply.Tick} · {reply.RunMode} · epoch {reply.SimEpoch} · {reply.Status} {reply.Code} {error}");NativeWindow.Invalidate(window,0,0);
     }
     private JointView[] JointViews()
@@ -170,6 +171,8 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     }
     private void Invoke(int id)
     {
+        if(MixedRagdoll&&id==22){Begin(()=>RagdollStep(32));return;}
+        if(MixedRagdoll&&id is 13 or 14){Begin(()=>RagdollAction(id));return;}
         if(Ragdoll&&id is 3 or 4 or 19 or 20 or 21){Begin(()=>RagdollAction(id));return;}
         if(Ragdoll&&id is 12 or 13 or 14 or 15 or 16 or 17){error="CONSOLE_RAGDOLL_READ_ONLY";return;}
         if(ProductionJointTypes&&id is 53 or 54){Begin(()=>JointTypesAction(id));return;}

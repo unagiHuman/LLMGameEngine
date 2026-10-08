@@ -31,7 +31,7 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
     private string? failure;
     private string screenshotHash="";
     private double scheduled;
-    private const int PauseId=200,StepId=201,ResetId=202,PhysicsId=203,RecoveryId=204,BlendId=205,AnimationId=206,SaveId=207,LoadId=208,InspectId=209,BoneId=210,ShiftId=211;
+    private const int PauseId=200,StepId=201,ResetId=202,PhysicsId=203,RecoveryId=204,BlendId=205,AnimationId=206,SaveId=207,LoadId=208,InspectId=209,BoneId=210,ShiftId=211,RagdollHitId=212,BoxHitId=213,Step32Id=214;
     internal RagdollLabWindow(ForwardShaderPaths paths,RagdollLabSession session,string build,string output,ProductionLabLogging logging)
     {
         this.session=session;this.build=build;this.output=output;this.logging=logging;capture=new(paths,build);
@@ -42,11 +42,14 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
             try { var wc=new NativeLab.WindowClass{Procedure=Marshal.GetFunctionPointerForDelegate(procedure),Instance=instance,Background=6,ClassName=name};
                 if(NativeLab.Register(ref wc)==0)throw new InvalidOperationException("LAB_RAGDOLL_REGISTER");registered=true; }
             finally { Marshal.FreeHGlobal(name); }
-            window=NativeLab.Create(0,className,"LLM Game Engine | Ragdoll Game Lab",0x00ca0000,80,60,1050,780,0,0,instance,0);
+            window=NativeLab.Create(0,className,session.Game.Mixed?"LLM Game Engine | Mixed Ragdoll / ECS / Island Jobs":"LLM Game Engine | Ragdoll Game Lab",0x00ca0000,80,60,1050,780,0,0,instance,0);
             if(window==0)throw new InvalidOperationException("LAB_RAGDOLL_WINDOW");Views.Add(window,this);handle=window.ToInt64();
-            Child("STATIC","RAGDOLL GAME LAB — fixed bones / complete Game state / Vulkan",12,10,1008,25,0);
+            Child("STATIC",session.Game.Mixed?"MIXED RAGDOLL LAB — shared rigid World / ECS / Island Jobs / Vulkan":"RAGDOLL GAME LAB — fixed bones / complete Game state / Vulkan",12,10,session.Game.Mixed?824:1008,25,0);
+            if(session.Game.Mixed)controls[Step32Id]=Child("BUTTON","Step x32",852,7,160,32,Step32Id);
             string[] names=["Pause / Run","Step","Reset","Physics","Recovery","Blend +1/4","Animation","Save","Load","Inspect JSON","Bone Next","Pose +X"];
-            for(int i=0;i<names.Length;i++)controls[200+i]=Child("BUTTON",names[i],12+(i%6)*168,42+(i/6)*40,160,32,200+i);
+            if(session.Game.Mixed)names=[..names,"Hit ragdoll","Launch box"];
+            int columns=session.Game.Mixed?7:6,spacing=session.Game.Mixed?144:168,width=session.Game.Mixed?136:160;
+            for(int i=0;i<names.Length;i++)controls[200+i]=Child("BUTTON",names[i],12+(i%columns)*spacing,42+(i/columns)*40,width,32,200+i);
             hud=Child("STATIC","",552,136,460,408,0);status=Child("STATIC","",552,552,460,116,0);
             Child("STATIC","Space: pause/run | N: step | R: reset | P: physics | B: recovery | A: animation\r\nS/L: full Save/Load | D: Inspect | Tab: bone selection | Esc: close",12,674,1008,48,0);
             if(NativeLab.ClientRect(window,out var rect)==0||rect.Right<1024||rect.Bottom<730)throw new InvalidOperationException("LAB_RAGDOLL_LAYOUT");
@@ -74,21 +77,24 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
         {
             case PauseId:target.Pause(!target.Paused);break;
             case StepId:target.Pause(true);target.Execute("step","1");break;
+            case Step32Id:target.Pause(true);target.Execute("step","32");break;
             case ResetId:target.Reset();break;
             case PhysicsId:target.Execute("ragdoll-physics");target.Pause(true);break;
             case RecoveryId:target.Execute("ragdoll-recovery");target.Pause(true);break;
             case BlendId:
-                target.Execute("ragdoll-blend",Raw(Math.Min(Fix64.Scale,checked(target.Game.Bridge.RecoveryWeight.Raw+Fix64.Scale/4))));break;
+                target.Execute("ragdoll-blend",Raw(Math.Min(Fix64.Scale,checked(target.Game.RecoveryWeight.Raw+Fix64.Scale/4))));break;
             case AnimationId:target.Execute("ragdoll-animation");target.Pause(true);break;
             case LoadId:target.Load(ReadSave());break;
             case BoneId:target.SelectNextBone();break;
             case ShiftId:target.Execute("ragdoll-animation-shift",Raw(Fix64.Scale/4),"0","0");break;
+            case RagdollHitId:target.Execute("ragdoll-hit");break;
+            case BoxHitId:target.Execute("box-hit");break;
             default:throw new InvalidDataException("LAB_RAGDOLL_ACTION");
         }
     }
     private void Action(int id)
     {
-        long before=session.Game.Tick;string name=id switch{PauseId=>"pause/run",StepId=>"step",ResetId=>"reset",PhysicsId=>"physics",RecoveryId=>"recovery",BlendId=>"blend",AnimationId=>"animation",SaveId=>"save",LoadId=>"load",InspectId=>"inspect",BoneId=>"bone-next",ShiftId=>"animation-shift",_=>"unknown"};
+        long before=session.Game.Tick;string name=id switch{PauseId=>"pause/run",StepId=>"step",Step32Id=>"step32",ResetId=>"reset",PhysicsId=>"physics",RecoveryId=>"recovery",BlendId=>"blend",AnimationId=>"animation",SaveId=>"save",LoadId=>"load",InspectId=>"inspect",BoneId=>"bone-next",ShiftId=>"animation-shift",RagdollHitId=>"ragdoll-hit",BoxHitId=>"box-hit",_=>"unknown"};
         if(name=="unknown")return;
         try
         {
@@ -109,17 +115,22 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
     }
     private void Refresh()
     {
-        var game=session.Game;var bridge=game.Bridge;var selected=game.WorldBoneStates.Single(b=>b.BoneId==session.SelectedBoneId);
-        var binding=bridge.BoneBindings.Single(b=>b.BoneId==session.SelectedBoneId);var world=bridge.Physics;var joints=world.JointDiagnostics;
+        var game=session.Game;var selected=game.WorldBoneStates.Single(b=>b.BoneId==session.SelectedBoneId);
+        var binding=game.BoneBindings.Single(b=>b.BoneId==session.SelectedBoneId);var world=game.Physics;var joints=world.JointDiagnostics;
         string vector(PhysicsVector3 v)=>$"{v.XRaw}, {v.YRaw}, {v.ZRaw}";
-        NativeLab.Text(hud,$"Game Tick {game.Tick} | numeric Tick {bridge.Tick}\r\nMode {game.Mode} | {(session.Paused?"PAUSED":"RUNNING")}\r\nGeneration {game.SimulationGeneration} | discrete position64\r\nBones {bridge.BoneBindings.Length} / bodies {world.Bodies.Length} / joints {joints.Length}\r\nRecovery weight raw {bridge.RecoveryWeight.Raw}\r\nSelected bone {selected.BoneId} / parent {binding.ParentBoneId} / Body {binding.BodyId}\r\nBone world position raw\r\n{vector(selected.WorldPose.Position)}\r\nBone origin velocity raw\r\n{vector(selected.WorldLinearVelocity)}\r\nJoint maximum anchor error raw {(joints.Length==0?0:joints.Max(j=>j.AnchorErrorRaw))}\r\nPHYLABR1 contains complete Game + pause + selection\r\nLog {logging.Level.ToString().ToLowerInvariant()} / retained {logging.Events.Count}\r\nNumeric fixed poses feed the test skin in one direction.");
+        var fields=game.Mixed?game.Inspect().SelectMany(entity=>entity.Fields).ToArray():[];
+        string mixedField(string name)=>fields.Single(field=>field.Name==name).Value;
+        string mixed=game.Mixed?$"\r\nECS Tick {mixedField("Mixed.ecsTick")} | workers {mixedField("Mixed.workerCount")}\r\nBox contacts {mixedField("Mixed.boxContacts")} | pending hits {mixedField("Mixed.pendingImpulses")}":"";
+        NativeLab.Text(hud,$"Game Tick {game.Tick} | numeric Tick {game.PhysicsTick}\r\nMode {game.Mode} | {(session.Paused?"PAUSED":"RUNNING")}\r\nGeneration {game.SimulationGeneration} | discrete position64\r\nBones {game.BoneBindings.Length} / bodies {world.Bodies.Length} / joints {joints.Length}\r\nRecovery weight raw {game.RecoveryWeight.Raw}\r\nSelected bone {selected.BoneId} / parent {binding.ParentBoneId} / Body {binding.BodyId}\r\nBone world position raw\r\n{vector(selected.WorldPose.Position)}\r\nBone origin velocity raw\r\n{vector(selected.WorldLinearVelocity)}\r\nJoint maximum anchor error raw {(joints.Length==0?0:joints.Max(j=>j.AnchorErrorRaw))}\r\n{session.SaveMagic} contains complete Game + pause + selection{mixed}\r\nLog {logging.Level.ToString().ToLowerInvariant()} / retained {logging.Events.Count}\r\nNumeric fixed poses feed the test skin in one direction.");
         foreach(var pair in controls)NativeLab.Enable(pair.Value,uncertain&&pair.Key is not(SaveId or InspectId)?0:1);
         NativeLab.Enable(controls[PhysicsId],!uncertain&&game.Mode==RagdollPoseMode.Animation?1:0);
         NativeLab.Enable(controls[RecoveryId],!uncertain&&game.Mode==RagdollPoseMode.Physics?1:0);
-        NativeLab.Enable(controls[BlendId],!uncertain&&game.Mode==RagdollPoseMode.Recovery&&bridge.RecoveryWeight.Raw<Fix64.Scale?1:0);
-        NativeLab.Enable(controls[AnimationId],!uncertain&&game.Mode==RagdollPoseMode.Recovery&&bridge.RecoveryWeight==Fix64.One?1:0);
+        NativeLab.Enable(controls[BlendId],!uncertain&&game.Mode==RagdollPoseMode.Recovery&&game.RecoveryWeight.Raw<Fix64.Scale?1:0);
+        NativeLab.Enable(controls[AnimationId],!uncertain&&game.Mode==RagdollPoseMode.Recovery&&game.RecoveryWeight==Fix64.One?1:0);
         NativeLab.Enable(controls[ShiftId],!uncertain&&game.Mode==RagdollPoseMode.Animation?1:0);
-        NativeLab.Text(status,failure is null?"Physics: transfer fixed animation pose and velocity.\r\nRecovery: freeze physics, then Blend +1/4 and Animation.\r\nSave/Load includes mid-recovery state and selection.\r\nInspect JSON writes raw bones, COMs and joint diagnostics.":(uncertain?"Capture uncertain; restart required. Save/Inspect remain available.\r\n":"Operation rejected; complete committed Game retained.\r\n")+failure);
+        if(game.Mixed){NativeLab.Enable(controls[RagdollHitId],!uncertain&&game.Mode==RagdollPoseMode.Physics?1:0);NativeLab.Enable(controls[BoxHitId],!uncertain&&game.Mode==RagdollPoseMode.Physics?1:0);}
+        string guidance=game.Mixed?"Physics: map animation pose into the shared World.\r\nHit controls queue impulses for the next Step.\r\nRecovery blends bones while boxes and ECS keep moving.\r\nSave/Load preserves the complete shared owner.":"Physics: transfer fixed animation pose and velocity.\r\nRecovery: freeze physics, then Blend +1/4 and Animation.\r\nSave/Load includes mid-recovery state and selection.\r\nInspect JSON writes raw bones, COMs and joint diagnostics.";
+        NativeLab.Text(status,failure is null?guidance:(uncertain?"Capture uncertain; restart required. Save/Inspect remain available.\r\n":"Operation rejected; complete committed Game retained.\r\n")+failure);
     }
     private void WriteAtomic(string name,byte[] bytes)
     { string path=Path.Combine(output,name),pending=path+".pending";File.WriteAllBytes(pending,bytes);File.Move(pending,path,true); }
@@ -161,14 +172,30 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
     }
     internal LabWindowObservation Smoke()
     {
+        if(session.Game.Mixed)return MixedSmoke();
         Pump();Click(ShiftId);Click(BoneId);Click(PhysicsId);Click(SaveId);byte[] entering=session.Save();Click(StepId);Click(LoadId);
         if(!entering.AsSpan().SequenceEqual(session.Save()))throw new InvalidDataException("LAB_RAGDOLL_PHYSICS_LOAD");
         for(int i=0;i<8;i++)Click(StepId);Capture("ragdoll-physics-window.png");
         Click(RecoveryId);Click(BlendId);Click(SaveId);byte[] mid=session.Save();Click(BlendId);Click(LoadId);
-        if(!mid.AsSpan().SequenceEqual(session.Save())||session.Game.Mode!=RagdollPoseMode.Recovery||session.Game.Bridge.RecoveryWeight.Raw!=Fix64.Scale/4)throw new InvalidDataException("LAB_RAGDOLL_RECOVERY_LOAD");
+        if(!mid.AsSpan().SequenceEqual(session.Save())||session.Game.Mode!=RagdollPoseMode.Recovery||session.Game.RecoveryWeight.Raw!=Fix64.Scale/4)throw new InvalidDataException("LAB_RAGDOLL_RECOVERY_LOAD");
         Click(InspectId);Click(BlendId);Click(BlendId);Click(BlendId);Click(AnimationId);Capture("ragdoll-animation-window.png");
         if(session.Game.Mode!=RagdollPoseMode.Animation||logging.Events.Any(e=>!e.Applied))throw new InvalidDataException("LAB_RAGDOLL_SMOKE_ACTION");
         SaveLatest();PngCapture.Write(Path.Combine(output,"gpu-final.png"),rgba,256,256);
+        NativeLab.Send(window,0x10,0,0);Pump();if(!closed)throw new InvalidOperationException("LAB_RAGDOLL_CLOSE");Dispose();return Observation();
+    }
+    private LabWindowObservation MixedSmoke()
+    {
+        Pump();Click(BoneId);Click(PhysicsId);Click(BoxHitId);Click(RagdollHitId);Click(SaveId);byte[] pending=session.Save();
+        Click(StepId);Click(LoadId);if(!pending.AsSpan().SequenceEqual(session.Save()))throw new InvalidDataException("LAB_MIXED_RAGDOLL_PENDING_LOAD");
+        Click(Step32Id);Click(Step32Id);Capture("ragdoll-mixed-physics-window.png");
+        var fields=session.Game.Inspect().SelectMany(entity=>entity.Fields).ToArray();
+        if(long.Parse(fields.Single(field=>field.Name=="Mixed.boxContacts").Value,CultureInfo.InvariantCulture)<=0)throw new InvalidDataException("LAB_MIXED_RAGDOLL_CONTACTS");
+        Click(RecoveryId);Click(BlendId);Click(SaveId);byte[] mid=session.Save();long physical=session.Game.PhysicsTick;
+        Click(StepId);if(session.Game.PhysicsTick!=physical+1)throw new InvalidDataException("LAB_MIXED_RAGDOLL_RECOVERY_TICK");
+        Click(LoadId);if(!mid.AsSpan().SequenceEqual(session.Save()))throw new InvalidDataException("LAB_MIXED_RAGDOLL_RECOVERY_LOAD");
+        Click(InspectId);Click(BlendId);Click(BlendId);Click(BlendId);Click(AnimationId);physical=session.Game.PhysicsTick;Click(StepId);
+        if(session.Game.Mode!=RagdollPoseMode.Animation||session.Game.PhysicsTick!=physical+1||logging.Events.Any(e=>!e.Applied))throw new InvalidDataException("LAB_MIXED_RAGDOLL_SMOKE_ACTION");
+        Capture("ragdoll-animation-window.png");SaveLatest();PngCapture.Write(Path.Combine(output,"gpu-final.png"),rgba,256,256);
         NativeLab.Send(window,0x10,0,0);Pump();if(!closed)throw new InvalidOperationException("LAB_RAGDOLL_CLOSE");Dispose();return Observation();
     }
     private void Click(int id)

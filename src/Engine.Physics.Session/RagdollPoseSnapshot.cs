@@ -9,13 +9,16 @@ public sealed partial class RagdollPoseBridge
 {
     private static readonly byte[] SnapshotFingerprint = SHA256.HashData(Encoding.UTF8.GetBytes(
         ContractId + "|" + PhysicsQuaternion.ContractId + "|" + PhysicsMath.ContractId + "|" + Fix64.ContractId));
+    private static readonly byte[] SharedSnapshotFingerprint = SHA256.HashData(Encoding.UTF8.GetBytes(
+        SharedWorldContractId + "|" + PhysicsQuaternion.ContractId + "|" + PhysicsMath.ContractId + "|" + Fix64.ContractId));
 
     /// <summary>Complete owned state, including prototype, numeric warm world, mapping and recovery frames.</summary>
     public byte[] Save()
     {
-        ValidateComplete(); var prototype = _prototype.Save(); var physics = _physics.Save();
+        ValidateComplete(); var prototype = _prototypeSnapshot; var physics = _physics.Save();
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
-        writer.Write("RAGPOSE1"u8); writer.Write(1u); writer.Write(SnapshotFingerprint);
+        writer.Write(_sharedWorldEnabled ? "RAGSHR01"u8 : "RAGPOSE1"u8); writer.Write(1u);
+        writer.Write(_sharedWorldEnabled ? SharedSnapshotFingerprint : SnapshotFingerprint);
         writer.Write(InstanceId); writer.Write(SimulationGeneration); writer.Write((uint)Mode); writer.Write(_recoveryWeight);
         writer.Write(_bindings.Length); writer.Write(_animation.Length); writer.Write(_recoverySource.Length); writer.Write(_recoveryTarget.Length);
         writer.Write(prototype.Length); writer.Write(physics.Length);
@@ -39,7 +42,9 @@ public sealed partial class RagdollPoseBridge
         try
         {
             var reader = new RagdollSnapshotReader(bytes[..^32]);
-            if (!reader.Bytes(8).SequenceEqual("RAGPOSE1"u8) || reader.UInt() != 1 || !reader.Bytes(32).SequenceEqual(SnapshotFingerprint))
+            var magic = reader.Bytes(8); bool shared = magic.SequenceEqual("RAGSHR01"u8);
+            if ((!shared && !magic.SequenceEqual("RAGPOSE1"u8)) || reader.UInt() != 1
+                || !reader.Bytes(32).SequenceEqual(shared ? SharedSnapshotFingerprint : SnapshotFingerprint))
                 throw new RigidBodyException("RAGDOLL_SNAPSHOT_FORMAT");
             uint instance = reader.UInt(); ulong generation = reader.ULong(); var mode = (RagdollPoseMode)reader.UInt(); long weight = reader.Long();
             int bindingCount = reader.Count(MaximumBones), animationCount = reader.Count(MaximumBones);
@@ -52,7 +57,7 @@ public sealed partial class RagdollPoseBridge
             var animation = reader.States(animationCount); var source = reader.States(sourceCount); var target = reader.States(targetCount);
             var prototype = RigidDynamicsWorld.Load(reader.Bytes(prototypeLength)); var physics = RigidDynamicsWorld.Load(reader.Bytes(physicsLength));
             if (reader.Remaining != 0) throw new RigidBodyException("RAGDOLL_SNAPSHOT_SIZE");
-            var result = new RagdollPoseBridge(prototype, bindings, instance)
+            var result = new RagdollPoseBridge(prototype, bindings, instance, shared)
             {
                 _physics = physics, _animation = animation, _recoverySource = source, _recoveryTarget = target,
                 _recoveryWeight = weight, Mode = mode, SimulationGeneration = generation
@@ -69,8 +74,8 @@ public sealed partial class RagdollPoseBridge
     public void Restore(ReadOnlySpan<byte> bytes)
     {
         var candidate = Load(bytes);
-        if (candidate.InstanceId != InstanceId || !candidate._bindings.SequenceEqual(_bindings)
-            || !candidate._prototype.Save().AsSpan().SequenceEqual(_prototype.Save()))
+        if (candidate.InstanceId != InstanceId || candidate._sharedWorldEnabled != _sharedWorldEnabled || !candidate._bindings.SequenceEqual(_bindings)
+            || !candidate._prototypeSnapshot.AsSpan().SequenceEqual(_prototypeSnapshot))
             throw new RigidBodyException("RAGDOLL_RESTORE_IDENTITY");
         _physics = candidate._physics; _animation = candidate._animation; _recoverySource = candidate._recoverySource;
         _recoveryTarget = candidate._recoveryTarget; _recoveryWeight = candidate._recoveryWeight;
