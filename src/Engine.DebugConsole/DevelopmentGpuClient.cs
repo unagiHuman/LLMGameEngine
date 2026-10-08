@@ -14,6 +14,7 @@ internal sealed partial class DevelopmentClient
     internal long GpuMetadataBytes {get;private set;}
     internal int GpuReplies {get;private set;}
     internal bool GpuDisplay=>gpuDisplay;
+    internal bool HasGpuConnection{get;private set;}
     internal async Task<DevGpuReply> GpuCommand(string action,int? ticks=null,DevGpuConnect? connect=null,string? token=null,string? retiredConnection=null)
     {
         if(disconnected||child.HasExited)throw new GameException("DEV_CONSOLE_DISCONNECTED");
@@ -42,7 +43,12 @@ internal sealed partial class DevelopmentClient
             gpuReceipts??=new(Path.Combine(output,"gpu-replies.ndjson"));gpuReceipts.Append(metadata);GpuMetadataBytes+=metadata.Length+1;GpuReplies++;
             if(reply.ReleaseConsumed&&release is null||reply.Status=="ok"&&release is not null&&!reply.ReleaseConsumed)throw new GameException("DEV_GPU_RELEASE_RECEIPT");
             if(reply.ReleaseConsumed)PendingGpuRelease=null;
-            if(reply.Status!="ok")rejected=reply.Code??"DEV_GPU_REJECTED";else{GpuReply=reply;acceptedReply=reply;}
+            if(reply.Status!="ok")rejected=reply.Code??"DEV_GPU_REJECTED";else
+            {
+                if(action=="gpuConnect")HasGpuConnection=true;
+                if(action=="gpuDisconnect")HasGpuConnection=false;
+                GpuReply=reply;acceptedReply=reply;
+            }
         }
         catch{disconnected=true;Kill();throw;}
         finally{Volatile.Write(ref inFlight,0);}

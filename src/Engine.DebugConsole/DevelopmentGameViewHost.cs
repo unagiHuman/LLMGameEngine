@@ -127,7 +127,7 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     {
         PollGpuPresents();
         if(pending is not null&&pending.IsCompleted)
-        {var task=pending;pending=null;var completed=pendingCompleted;pendingCompleted=null;try{task.GetAwaiter().GetResult();if(nextController is not null){var old=Controller;Controller=nextController;nextController=null;try{old.Dispose();}catch(Exception error){File.WriteAllText(Path.Combine(config.Output,"old-game-retirement.log"),error.ToString(),DevelopmentFormat.Utf8);}}Publish();completed?.Invoke();if(resumeClock){realtime.Start();resumeClock=false;}}catch(Exception error){LastError=error.GetType().Name+":"+error.Message;playing=false;realtime.Stop();resumeClock=false;Publish();}}
+        {var task=pending;pending=null;var completed=pendingCompleted;pendingCompleted=null;try{task.GetAwaiter().GetResult();if(nextController is not null){var old=Controller;RetireGpuPresenter();Controller=nextController;nextController=null;try{old.Dispose();}catch(Exception error){File.WriteAllText(Path.Combine(config.Output,"old-game-retirement.log"),error.ToString(),DevelopmentFormat.Utf8);}}Publish();completed?.Invoke();if(resumeClock){realtime.Start();resumeClock=false;}}catch(Exception error){LastError=error.GetType().Name+":"+error.Message;playing=false;realtime.Stop();resumeClock=false;Publish();}}
         PollProbeAuthoringBackground();
         PollPipelineReload();PollAutomaticAssets();
         if(pending is null&&playing&&(Controller.Client.GpuReply?.Timings??preview?.Timings??Accepted.Timings).Any(t=>t.ActualAdvancedTicks==0&&(!config.GpuDisplay||t.Operation=="gpuAdvance")))
@@ -153,7 +153,7 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     internal bool ProbeAuthoringInProgress=>ProbeAuthoringBackgroundPending;
     internal void StopAutomaticForProbe(){playing=false;realtime.Stop();resumeClock=false;WaitPending();DrainGpuPresents();}
     internal void PaintMessage()=>NativeWindow.Send(window,NativeWindow.Paint,0,0);
-    private void QueueRebuild(string source,string mode)
+    private void QueueRebuild(string? source,string mode)
     {playing=false;Begin(async()=>{var result=await Controller.Rebuild(source,mode);if(result.Status!="passed")throw new GameException(result.Diagnostic??"DEV_REBUILD_FAILED");});}
     internal void RebuildForProbe(string source)=>QueueRebuild(source,"exact");
     internal void SetProject(string project)=>NativeWindow.Text(projectEditor,project);
@@ -180,7 +180,7 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
             case PauseId:playing=false;realtime.Stop();Begin(()=>Request("pause"));break;
             case StepId:playing=false;Begin(()=>Request("step"));break;
             case ResetId:playing=false;Begin(()=>Request("reset"));break;
-            case RestartId:QueueRebuild(DevelopmentGoalSource.Create(Accepted.Snapshot.State.Goal.GoalThresholdRaw),"exact");break;
+            case RestartId:QueueRebuild(config.BuiltRunner is not null?null:DevelopmentGoalSource.Create(Accepted.Snapshot.State.Goal.GoalThresholdRaw),"exact");break;
             case HotId:playing=false;Begin(async()=>{await Controller.Client.Request("pause");await Request("method",method:Method(Controller.Client.Accepted.Snapshot.State.CodeEpoch));});break;
             case RebuildId:QueueRebuild(DevelopmentGoalSource.Create(DevelopmentGoalSource.ChangedThreshold),Accepted.Snapshot.State.Goal.GoalThresholdRaw==DevelopmentGoalSource.ChangedThreshold?"exact":"code-change");break;
             case GateId:undo=Guid.NewGuid().ToString("D");string txId=undo;

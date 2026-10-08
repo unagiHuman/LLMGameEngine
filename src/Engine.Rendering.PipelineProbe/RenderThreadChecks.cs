@@ -20,6 +20,7 @@ internal static partial class Program
             RenderThreadStartupAndTeardownChecks();
             RenderThreadReentrantChecks();
             RenderThreadImmutablePacketChecks();
+            RenderThreadRawPacketIsolationCheck();
             RenderThreadCloseRaceChecks();
             report.Status="passed";
         }
@@ -265,6 +266,25 @@ internal static partial class Program
                 "A queued packet owns scene and parameter-list inputs; builder changes, mutable exports and exported uniform arrays cannot change its later execution.");
         }
         finally{release.Set();lane.Dispose();}
+    }
+
+    private static void RenderThreadRawPacketIsolationCheck()
+    {
+        var raw=Input(new string('a',64)) with{Ui=[new(.02f,.03f,.1f,.05f,new(0,1,0,1))]};
+        var packet=new RenderForwardFramePacket(raw,9);var expected=packet.Export();var exported=packet.Export();
+        var vertex=raw.Scene.Meshes[0].Vertices[0];vertex.Position.X=float.NaN;raw.Scene.Meshes[0].Vertices[0]=vertex;
+        raw.Scene.Meshes[0].Indices[0]=uint.MaxValue;raw.Scene.Materials[0].BaseColorSrgbRgba[3]=0;
+        raw.Scene.Instances[0]=raw.Scene.Instances[0] with{World=Matrix4x4.CreateTranslation(float.NaN,0,0)};
+        raw.Ui[0]=new(0,0,.1f,.1f,new(float.NaN,0,0,1));
+        exported.Scene.Meshes[0].Vertices[1]=vertex;exported.Scene.Meshes[0].Indices[1]=uint.MaxValue;
+        exported.Scene.Materials[0].BaseColorSrgbRgba[0]=0;exported.Scene.Instances[0]=raw.Scene.Instances[0];exported.Ui[0]=raw.Ui[0];
+        var retained=packet.Export();ForwardFrameValidation.Validate(retained);
+        Check("render-thread-raw-packet-isolation",packet.Sequence==9&&retained.Binding==expected.Binding
+            &&retained.Scene.Meshes[0].Vertices.SequenceEqual(expected.Scene.Meshes[0].Vertices)
+            &&retained.Scene.Meshes[0].Indices.SequenceEqual(expected.Scene.Meshes[0].Indices)
+            &&retained.Scene.Materials[0].BaseColorSrgbRgba.SequenceEqual(expected.Scene.Materials[0].BaseColorSrgbRgba)
+            &&retained.Scene.Instances.SequenceEqual(expected.Scene.Instances)&&retained.Ui.SequenceEqual(expected.Ui),
+            "Raw caller frame and every public export own separate nested arrays; asynchronous submission retains the original validated geometry, material, pose, UI and binding.");
     }
 
     private static void RenderThreadCloseRaceChecks()

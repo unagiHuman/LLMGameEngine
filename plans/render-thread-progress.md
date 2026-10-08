@@ -1,5 +1,7 @@
 # 専用レンダースレッドの進捗
 
+2026-10-08の追加工程は[Console接続・Frame別GPU所有](render-thread-inflight-progress.md)へ記録した。実Console50確認、限定stateless Deferredのnative容量2、最終CPU24／3mode親47／Temporal拒否6確認がpassed。以下は専用thread初回の結果と、その時点の次工程である。最新の残務はHistory／Motion等のpending成功契約、海へのGPU2、Consoleの非同期IPCを参照する。
+
 2026-10-08のユーザー依頼「このセッションの描画をmainへマージし、そこからレンダースレッド用branchを作成して実装を開始」に対応する。[公開契約と初回範囲](../spec/render-thread-v1.md)。専用GPU所有thread・公開packet・有界FIFO・Live接続を実装し、Windows CoreCLRのCPU／代表GPU／Reloadを確認した。初回範囲の完了であり、複数frameのGPU同時進行や安定60FPSは後続である。
 
 ## 開始点

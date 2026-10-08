@@ -1,5 +1,7 @@
 # 専用レンダースレッド v1
 
+2026-10-08の追加ではConsoleの専用GPU ownerと、限定したfused Deferredのnative GPU容量2を接続した。初回のFence待ちとGPU複数frame未対応は下記の初回時点の記録であり、最新契約は末尾「Console接続とGPU frames in flight」を参照する。
+
 2026-10-08。main統合 `095e02a` を基礎とする初回実装の契約。専用の常駐threadがGPUを所有し、将来のJob SystemがCPUの描画準備を分担する。`codex/render-thread` で公開APIとLive接続を実装し、Windows CoreCLRの代表経路を確認した。[確認条件・性能・後続](../plans/render-thread-progress.md)。
 
 ## 責務
@@ -92,3 +94,72 @@ GPU poisonはworkerの終端となる。後続の描画を継続せず、未完�
 最初の接続先はCoreCLR Live showcase。`ENGINE_SHOWCASE_RENDER_THREAD=1` の明示opt-inで使用し、通常経路を比較のため残す。Console全経路・SDK・NativeAOT・他Targetへの接続は、この初回だけで完成扱いしない。
 
 主要確認は有界FIFO・未受理時の保持・packet隔離・制御とCloseの順序、通常拒否後の継続とpoison後の終端、代表Vulkan Draw／共有表示／Reload／Closeと資源回収。統合前後の画面・時間を同じSource／Product／入力条件で比べる。長期安定60FPS、全旧回帰、全Targetの認証は別工程とする。
+
+## Console接続とGPU frames in flight（2026-10-08の追加）
+
+[この工程の結果と未対応範囲](../plans/render-thread-inflight-progress.md)。同じ公開Shader／Pass／Resource／Historyを維持し、ConsoleのGPU所有と、限定Profileでのnative Submitの先行を追加した。
+
+### ConsoleのGPU owner
+
+`ENGINE_DEVELOPMENT_RENDER_THREAD=1` をConsoleへ設定すると、GravityGate Runnerと対応するdevelopment templateが専用GPU ownerを作る。既定のinline経路は維持する。Simulation、ゲームmodule、authoring、診断rendererはRunnerの従来のcallerで実行し、通常Game ViewのGPU producerだけをownerへ移す。
+
+互換入力は公開 `RenderForwardFramePacket(input, sequence)` で呼出側が所有コピーする。Exportもコピーを返し、元の配列やUI変更は受理済みpacketへ影響しない。既存のMotion identity・instance順・Bindingを保持し、Compositionのない入力へ架空のCompositionを付けない。この経路では既存の完全検査を維持する。
+
+`CreateRendererAsync(DevelopmentPipelinePackage)` と、`PreparedRendererSet.TakeRenderThreadCandidateAsync(index, host)` が生成・候補接続の入口。背景laneで完成した未共有・idleのcandidateをticketで永久ownerへ渡す。**queue受理時にcleanup責任をhostへ移し、native採用成功とは区別する**。受理前の拒否は元のsetが保持し、受理後に別命令のpoisonで採用命令が実行されなくても、hostがticketを保持し終了時に回収する。診断candidateの従来laneは変えない。
+
+旧producerの退役には、exact consumer connectionのimport破棄と全slot Releaseを照合する。Rebuild／Restartの成功候補を受理した後も接続中の旧Runnerを保持し、UI ownerがPresenterのPresentをdrainしてimportsを破棄し、pending exact Release付きのgpuDisconnectを完了してから旧Processを終了する。OpenでControllerを交換する場合も交換前に旧Presenterを退役する。候補失敗時は旧Client／接続を保持する。headless呼出側が接続した旧Runnerの終了を要求する場合も、disconnect前の回収はDEV_GPU_RETIRE_DISCONNECT_REQUIREDで拒否する。失敗時はlive ownerを参照したまま診断へ残す。Disposeが以前の失敗によってno-opになっても、Live／AllocationBytesが0になるまで回収receiptを確定しない。candidate teardown観測は失敗も含み、件数を独立した資源寿命の総数へ合算しない。
+
+Runnerは `renderer-evidence/gpu-render-thread.json` にcaller／owner ID・host終了状態・未採用ticket・candidate回収を保存する。GPU退役ごとのexport／NT観測を保存し、回収できなかったownerは `gpu-unrecovered-owners.json` に記録する。
+
+**ConsoleのIPCは現在も1件ずつ完了を待つ。** threadを移したことだけでSimulationの描画待ち解消やConsoleの複数GPU frame進行を実現済みとしない。4 History付き水面はこのGPU容量1の経路を使う。Captureは必要時のreadbackとして残し、通常表示の画像転送は増やさない。
+
+### native GPU容量2の公開指定
+
+`RenderThreadRendererDescriptor(..., gpuFramesInFlight: 2)` を明示する。既定は1。Liveでは `ENGINE_SHOWCASE_RENDER_THREAD=1` と `ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT=2` を併用する。値1は旧経路を選び、無効な値やthread無しの2は具体的に拒否する。
+
+初回の容量2はGPU共有表示を持つfused Deferred／Postで、History／Motionなし、生成Geometry guardなし、WhenInputsChangeのretained cacheなし、query Profileなし、legacy経路なしに限定する。Forwardへの暗黙変換や、History／独自Passの削除をしない。
+
+| 拒否 | 条件 |
+|---|---|
+| `GPU_FRAMES_FUSED_DEFERRED_REQUIRED` | GPU共有表示またはfused Deferredがない |
+| `GPU_FRAMES_TEMPORAL_UNSUPPORTED` | HistoryまたはMotionを使用 |
+| `GPU_FRAMES_GEOMETRY_GUARD_UNSUPPORTED` | GPU生成Geometryのguardを使用 |
+| `GPU_FRAMES_RETAINED_CACHE_UNSUPPORTED` | WhenInputsChange cacheを使用 |
+| `GPU_FRAMES_PROFILE_UNSUPPORTED` | GPU query Profileが有効 |
+| `GPU_FRAMES_LEGACY_UNSUPPORTED` | legacy copy／CPU preparationを指定 |
+| `GPU_FRAMES_CAPACITY` | 指定が1～2の範囲外 |
+
+```csharp
+using var host = new RenderThreadHost(frameCapacity: 2);
+var renderer = await host.CreateRendererAsync(
+    new RenderThreadRendererDescriptor(paths, settings, effects,
+        gpuPresentation: true, gpuFramesInFlight: 2));
+// 共有connectionのimportを確認後、最大2件の所有packetを送る。
+// ticketはFIFOのGPU Fence完了後に確定する。consumer Releaseは別途返す。
+if (renderer.TrySubmit(packet, out var ticket))
+{
+    var completed = await ticket!;
+    // completed.Frame を共有consumerへ送信する。
+}
+var native = await renderer.InspectGpuInFlightAsync();
+```
+
+### Frame別資源と同期
+
+容量2ではCommand Pool／Command Buffer／Fence／CPU側のupload byte列／mapped staging BufferをFrame別に持つ。slotのFence完了を確認するまで再利用しない。CPU queueだけを2件にした経路と区別し、native QueueSubmit後はownerがそのFenceを待たず次の受理済みFrameを準備する。空きqueueでFence statusをpollし、GPU完了後にmetadataと成功receiptをFIFOで確定する。
+
+大きいG-buffer／Post／transient imageとdescriptorの資源・layoutは共有する。前Frameの全GPU read／writeをFrame開始のmemory dependencyで順序付け、共有Bufferへの値更新はFrame私有のbytesからGPU copyする。重複copyにはTransfer→TransferのWAW依存を入れ、最後にshader利用まで依存を接続する。同じqueueのSubmit順だけをmemory visibilityの証明にしない。[Vulkan同期の公式例](https://docs.vulkan.org/guide/latest/synchronization_examples.html)。
+
+この構成はCPUが複数のnative仕事を先行させるもので、2Frameの同時shadingを保証しない。各FrameにCommandとFenceを用意する設計は[Vulkan公式のFrames in flight](https://docs.vulkan.org/tutorial/latest/03_Drawing_a_triangle/03_Drawing/03_Frames_in_flight.html)を参考にする。
+
+Mesh／Texture／Shader bindingの新規作成・交換は先にnative仕事をdrainしてから行う。累積IDの128件制限は資産を増やす前に検査する。値だけの更新はFrame別uploadへ接続する。複数Passのparameter更新は従来同様、個別の受理であり全体transactionではない。Submit前の失敗後は受理済みShader値を再送し、Inspectの値だけがGPU値より先行した状態を次のFrameへ持ち越さない。
+
+uploadはFrameあたり64MiB、4byte alignmentを明示検査し、slot Bufferをpage単位で必要時に増やして再利用する。通常の画像readbackは追加しない。hostの受理枠はqueued CPU仕事と未完了GPU ticketを合わせて数える。CPU受理枠3／native枠2の場合はowner側でbackpressureし、受理済みFrameを黙って落とさない。
+
+通常のInspect／Capture／Export／数値Control／Barrier／Reload／Retire／Closeは先行native仕事をdrainする。exact shared Release Ackと `InspectGpuInFlightAsync` はdrainせず、別connection／slot／sequenceを解放しない。GpuFailureはpending ticketへ失敗を返し、Frame／Historyの成功を捏造しない。
+
+`RenderGpuInFlightObservation` はCapacity、Pending、PeakPending、SubmittedFrames、CompletedFrames、SubmissionsBeforeFirstCompletion、UploadAllocationBytes、UploadBytes、OwnerFenceWaitsを返す。Pendingは未採用のnative completion件数で、全Fenceが物理的に未signaledかを示す値ではない。SubmissionsBeforeFirstCompletionは最初のCPU完了採用までのSubmit数で、GPU同時shading／Present／scanoutの測定ではない。
+
+### 次に一般化する境界
+
+Historyのscheduled／completed世代・parity、前Frame Motion／appearance／Binding、生成Geometryのguard結果、retained Computeの成功receiptをFrame別に予約し、完了成功だけを権威ある状態へcommitする。これが海の4 Historyを容量2へ接続する次の前提となる。続いてConsoleの要求／返信を有界の非同期ticketへ分ける。どちらも今回の専用owner接続だけで完成済みとしない。

@@ -8,7 +8,11 @@ namespace Samples.GravityGate;
 
 public sealed partial class DevelopmentPresentation : IDevGpuPresentationProvider
 {
-    private ForwardRenderer? _gpuRenderer;
+    private DevelopmentGpuRenderOwner? _gpuRenderer;
+    private readonly bool _renderThreadGpu = Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_RENDER_THREAD") == "1";
+    private RenderThreadHost? _gpuRenderHost;
+    private readonly List<(DevelopmentGpuRenderOwner Owner,long Epoch,string Reason)> _gpuUnrecoveredOwners = [];
+    private RenderThreadHost? GpuRenderHost => _renderThreadGpu ? _gpuRenderHost ??= new() : null;
     private SharedGpuConnection? _gpuConnection;
     private long _gpuEpoch;
     private string? _gpuHistoryBranch;private long _gpuHistorySimEpoch,_gpuHistoryTick;
@@ -16,21 +20,27 @@ public sealed partial class DevelopmentPresentation : IDevGpuPresentationProvide
     {
         if(_replacementGpu is not null||_replacementRetired)throw new GameException("DEV_GPU_REPLACEMENT_ACK_REQUIRED");
         DisconnectGpu();if(!_stagedGpuPending)RecoverFailedStagedGpuProducer();ValidateSnapshot(snapshot);CacheVisual(snapshot.State.Visual,snapshot.State.RenderEpoch);
-        ForwardRenderer? candidate=null;
+        DevelopmentGpuRenderOwner? candidate=null;
         bool staged=_stagedGpuPending&&_stagedRenderers is not null;
         try
         {
             var asset=snapshot.State.Visual.Assets.Single(a=>a.Kind=="forward-fragment");var paths=_paths with{InitialForwardFragmentPayload=Convert.FromBase64String(asset.PayloadBase64),InitialForwardFragmentSourceSha256=asset.SourceSha256};
-            candidate=staged?_stagedRenderers!.TakeCandidate(1):_pipelinePackage?.CreateGpuPresentationRenderer()??new ForwardRenderer(paths,null,null,null,true);
+            candidate=staged?DevelopmentGpuRenderOwner.TakeCandidate(_stagedRenderers!,1,GpuRenderHost)
+                :DevelopmentGpuRenderOwner.Create(GpuRenderHost,_pipelinePackage,paths,Path.Combine(_evidenceDirectory,"driver-cache"));
             if(staged&&(candidate.HasColorHistory||candidate.InspectRenderMotion() is not null))candidate.ResetTemporalHistory("pipeline-candidate");
             var connection=candidate.ConfigureGpuSharing(connect.ConsumerProcessId,(uint)connect.Width,(uint)connect.Height);
             if(staged)
             {
-                if(_retiredGpuRenderer is{} previous)_stagedRenderers!.CommitRetire(1,previous,_retiredGpuConnection);
+                if(_retiredGpuRenderer is{} previous)
+                {
+                    if(previous.IsThreaded)Retire(previous,_retiredGpuEpoch,"gpu-background-replaced",_retiredGpuConnection);
+                    else _stagedRenderers!.CommitRetire(1,previous.Inline,_retiredGpuConnection);
+                }
                 else throw new GameException("DEV_STAGED_GPU_PREVIOUS_MISSING");
                 _retiredGpuRenderer=null;_retiredGpuConnection=null;_stagedGpuPending=false;
             }
             _gpuRenderer=candidate;_gpuConnection=connection;_gpuEpoch=snapshot.State.RenderEpoch;_gpuHistoryBranch=snapshot.State.BranchId;_gpuHistorySimEpoch=snapshot.State.SimEpoch;_gpuHistoryTick=snapshot.State.Game.State.Tick;
+            WriteGpuRenderThreadObservation();
             return JsonSerializer.Serialize(connection,DevelopmentGpuNativeJson.Default.SharedGpuConnection);
         }
         catch
@@ -38,7 +48,7 @@ public sealed partial class DevelopmentPresentation : IDevGpuPresentationProvide
             if(staged&&_stagedGpuPending)
             {
                 _stagedGpuPending=false;
-                try{_stagedRenderers!.RejectCandidate(1);}finally{_stagedRenderers!.Dispose();}
+                try{if(candidate?.IsThreaded==true)candidate.Dispose();else _stagedRenderers!.RejectCandidate(1);}finally{_stagedRenderers!.Dispose();}
                 RecoverFailedStagedGpuProducer();
             }
             else candidate?.Dispose();
@@ -52,7 +62,7 @@ public sealed partial class DevelopmentPresentation : IDevGpuPresentationProvide
         var sharing=previous.SharedGpuProducerObservation();
         if(_retiredGpuConnection is not{} connection||sharing.ConnectionId!=connection||sharing.OutstandingSlots!=0)
             throw new GameException("GPU_SHARED_RETIRE_ACK_REQUIRED");
-        Retire(previous,_gpuEpoch,"gpu-background-setup-rejected");
+        Retire(previous,_retiredGpuEpoch,"gpu-background-setup-rejected",connection);
         _retiredGpuRenderer=null;_retiredGpuConnection=null;
         File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-producer-handles-"+_retirements.Count.ToString("D4")+".json"),JsonSerializer.Serialize(previous.SharedGpuProducerObservation(),DevelopmentGpuNativeJson.Default.SharedGpuProducerObservation),DevelopmentFormat.Utf8);
         File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-display-dispose-"+_retirements.Count.ToString("D4")+".json"),JsonSerializer.Serialize(previous.DevelopmentObservation(),ForwardReloadJson.Default.ForwardReloadObservation),DevelopmentFormat.Utf8);
@@ -82,21 +92,62 @@ public sealed partial class DevelopmentPresentation : IDevGpuPresentationProvide
     {
         if(_replacementGpu is not null||_replacementRetired)throw new GameException("DEV_GPU_REPLACEMENT_ACK_REQUIRED");
         if(_gpuRenderer is null)return;
-        var renderer=_gpuRenderer;_gpuRenderer=null;_gpuConnection=null;
+        var renderer=_gpuRenderer;var connection=_gpuConnection;_gpuRenderer=null;_gpuConnection=null;
         if(_stagedGpuPending)
         {
             if(_retiredGpuRenderer is not null)throw new GameException("DEV_STAGED_GPU_RETIREMENT_BUSY");
-            _retiredGpuRenderer=renderer;_retiredGpuConnection=renderer.SharedGpuProducerObservation().ConnectionId;return;
+            _retiredGpuRenderer=renderer;_retiredGpuConnection=renderer.SharedGpuProducerObservation().ConnectionId;_retiredGpuEpoch=_gpuEpoch;return;
         }
-        Retire(renderer,_gpuEpoch,"gpu-display-disconnect");
-        File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-producer-handles-"+_retirements.Count.ToString("D4")+".json"),JsonSerializer.Serialize(renderer.SharedGpuProducerObservation(),DevelopmentGpuNativeJson.Default.SharedGpuProducerObservation),DevelopmentFormat.Utf8);
+        Retire(renderer,_gpuEpoch,"gpu-display-disconnect",connection?.Id);
         Directory.CreateDirectory(_evidenceDirectory);
         File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-display-dispose-"+_retirements.Count.ToString("D4")+".json"),JsonSerializer.Serialize(renderer.DevelopmentObservation(),ForwardReloadJson.Default.ForwardReloadObservation),DevelopmentFormat.Utf8);
     }
+    private void Retire(DevelopmentGpuRenderOwner renderer,long epoch,string reason,Guid? retiredConnection=null)
+    {
+        try{renderer.Dispose(retiredConnection);}
+        catch{if(renderer.IsThreaded&&_gpuUnrecoveredOwners.Count<8&&!_gpuUnrecoveredOwners.Any(e=>ReferenceEquals(e.Owner,renderer)))_gpuUnrecoveredOwners.Add((renderer,epoch,reason));throw;}
+        var observation=renderer.DevelopmentObservation();
+        _retirements.Add(new(Environment.ProcessId,epoch,reason,renderer.Resources(),observation.DeviceWaitIdleResult,observation.DeviceDestroyed));
+        Directory.CreateDirectory(_evidenceDirectory);
+        File.WriteAllText(Path.Combine(_evidenceDirectory,"renderer-retirements.json"),JsonSerializer.Serialize(_retirements.ToArray(),DevelopmentReadbackJson.Default.DevelopmentRendererRetirementArray)+"\n",DevelopmentFormat.Utf8);
+        if(reason.StartsWith("gpu-",StringComparison.Ordinal))
+            File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-producer-handles-"+_retirements.Count.ToString("D4")+".json"),JsonSerializer.Serialize(renderer.SharedGpuProducerObservation(),DevelopmentGpuNativeJson.Default.SharedGpuProducerObservation),DevelopmentFormat.Utf8);
+    }
+    private void WriteGpuRenderThreadObservation()
+    {
+        if(_gpuRenderHost is null)return;
+        Directory.CreateDirectory(_evidenceDirectory);
+        File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-render-thread.json"),
+            JsonSerializer.Serialize(new DevelopmentGpuThreadObservation(Environment.ProcessId,Environment.CurrentManagedThreadId,
+                "dedicated-gpu-owner",_gpuRenderHost.Inspect()),DevelopmentGpuNativeJson.Default.DevelopmentGpuThreadObservation)+"\n",DevelopmentFormat.Utf8);
+    }
+    private void DisposeGpuRenderThread()
+    {
+        if(_gpuRenderHost is null)return;
+        try{_gpuRenderHost.Dispose();}
+        finally
+        {
+            WriteGpuRenderThreadObservation();
+            if(_gpuUnrecoveredOwners.Count>0)
+            {
+                var observations=_gpuUnrecoveredOwners.Select(e=>
+                {
+                    try{return new DevelopmentGpuUnrecoveredOwnerObservation(e.Epoch,e.Reason,e.Owner.Resources(),e.Owner.SharedGpuProducerObservation(),null);}
+                    catch(Exception error){return new DevelopmentGpuUnrecoveredOwnerObservation(e.Epoch,e.Reason,null,null,error.Message);}
+                }).ToArray();
+                File.WriteAllText(Path.Combine(_evidenceDirectory,"gpu-unrecovered-owners.json"),
+                    JsonSerializer.Serialize(observations,DevelopmentGpuNativeJson.Default.DevelopmentGpuUnrecoveredOwnerObservationArray)+"\n",DevelopmentFormat.Utf8);
+            }
+        }
+    }
 }
+public sealed record DevelopmentGpuThreadObservation(int ProcessId,int CallerThreadId,string Mode,RenderThreadHostObservation Host);
+public sealed record DevelopmentGpuUnrecoveredOwnerObservation(long RenderEpoch,string Reason,ForwardNativeResources? Resources,SharedGpuProducerObservation? Sharing,string? Failure);
 [JsonSourceGenerationOptions(PropertyNamingPolicy=JsonKnownNamingPolicy.CamelCase,UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(SharedGpuProducerObservation))]
 [JsonSerializable(typeof(SharedGpuConnection))]
 [JsonSerializable(typeof(SharedGpuFrame))]
 [JsonSerializable(typeof(SharedGpuRelease))]
+[JsonSerializable(typeof(DevelopmentGpuThreadObservation))]
+[JsonSerializable(typeof(DevelopmentGpuUnrecoveredOwnerObservation[]))]
 public partial class DevelopmentGpuNativeJson:JsonSerializerContext;

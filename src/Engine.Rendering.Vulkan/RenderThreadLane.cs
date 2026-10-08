@@ -34,6 +34,8 @@ internal sealed class RenderThreadLane<TResource> : IDisposable
     private readonly Func<TResource> factory;
     private readonly Action<TResource>? release;
     private readonly Func<Exception, bool>? terminalFailure;
+    private readonly Action<TResource>? poll;
+    private readonly Func<TResource,bool>? pending;
     private readonly int frameCapacity, controlCapacity;
     private readonly Thread thread;
     private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -43,12 +45,13 @@ internal sealed class RenderThreadLane<TResource> : IDisposable
 
     internal RenderThreadLane(Func<TResource> factory, Action<TResource>? dispose = null,
         Func<Exception, bool>? terminalFailure = null, int frameCapacity = 2, int controlCapacity = 32,
-        string name = "Engine Render Thread")
+        string name = "Engine Render Thread", Action<TResource>? poll = null, Func<TResource,bool>? pending = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         if (frameCapacity is < 1 or > 3 || controlCapacity is < 1 or > 256)
             throw new RenderContractException("RENDER_THREAD_CAPACITY");
         this.factory = factory; release = dispose; this.terminalFailure = terminalFailure;
+        this.poll=poll;this.pending=pending;
         this.frameCapacity = frameCapacity; this.controlCapacity = controlCapacity;
         thread = new Thread(Run) { IsBackground = true, Name = name };
         if (ExecutionContext.IsFlowSuppressed()) thread.Start();
@@ -126,7 +129,7 @@ internal sealed class RenderThreadLane<TResource> : IDisposable
                     else if (work.Frame) { queuedFrames--; activeFrames++; }
                     else { queuedControls--; activeControls++; }
                 }
-                if (work is null) { available.WaitOne(); continue; }
+                if (work is null) { poll?.Invoke(resource);available.WaitOne(pending?.Invoke(resource)==true?1:Timeout.Infinite);continue; }
                 Exception? commandFailure = null;
                 try { work.Run(resource); }
                 catch (Exception error)

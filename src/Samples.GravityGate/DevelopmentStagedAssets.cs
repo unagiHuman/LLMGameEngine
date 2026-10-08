@@ -22,8 +22,9 @@ public sealed partial class DevelopmentPresentation : IDevStagedAssetProvider
     private DevAssetCandidate? _stagedCandidate;
     private bool _stagedGpuPending;
     private bool _stagedIncludesGpu;
-    private ForwardRenderer? _retiredGpuRenderer;
+    private DevelopmentGpuRenderOwner? _retiredGpuRenderer;
     private Guid? _retiredGpuConnection;
+    private long _retiredGpuEpoch;
     private readonly List<(string Token, PreparedRendererSet Set)> _backgroundRetirements = [];
     private readonly Queue<DevelopmentBackgroundRetirement> _completedBackgroundRetirements = [];
     private long _backgroundRetirementCompleted, _backgroundRetirementDropped;
@@ -185,7 +186,7 @@ public sealed partial class DevelopmentPresentation : IDevStagedAssetProvider
     {
         _stagedRenderers?.Dispose();
         if (_retiredGpuRenderer is { } old)
-        { _retiredGpuRenderer = null; _retiredGpuConnection = null; Retire(old, _gpuEpoch, "gpu-disconnected-before-background-adoption"); }
+        { var connection=_retiredGpuConnection; _retiredGpuRenderer = null; _retiredGpuConnection = null; Retire(old, _retiredGpuEpoch, "gpu-disconnected-before-background-adoption",connection); }
         foreach (var entry in _backgroundRetirements) entry.Set.Completion.GetAwaiter().GetResult();
         CollectBackgroundRetirements(); ReleasePrivateStagedPreparation();
     }

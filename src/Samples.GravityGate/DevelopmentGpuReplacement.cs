@@ -7,7 +7,7 @@ namespace Samples.GravityGate;
 
 public sealed partial class DevelopmentPresentation : IDevGpuConnectionReplacementProvider
 {
-    private ForwardRenderer? _replacementGpu;
+    private DevelopmentGpuRenderOwner? _replacementGpu;
     private bool _replacementImported;
     private SharedGpuConnection? _replacementConnection;
     private bool _replacementRetired;
@@ -21,10 +21,10 @@ public sealed partial class DevelopmentPresentation : IDevGpuConnectionReplaceme
         ValidateSnapshot(snapshot); CacheVisual(snapshot.State.Visual,snapshot.State.RenderEpoch);
         if(_gpuConnection.ConsumerProcessId!=connect.ConsumerProcessId||_gpuConnection.Width!=connect.Width||_gpuConnection.Height!=connect.Height
             ||_gpuRenderer.SharedGpuProducerObservation().OutstandingSlots!=0)throw new GameException("DEV_GPU_REPLACEMENT_RELEASE_REQUIRED");
-        ForwardRenderer? next=null;
+        DevelopmentGpuRenderOwner? next=null;
         try
         {
-            next=_stagedRenderers.TakeCandidate(1);
+            next=DevelopmentGpuRenderOwner.TakeCandidate(_stagedRenderers,1,GpuRenderHost);
             if(next.HasColorHistory||next.InspectRenderMotion() is not null)next.ResetTemporalHistory("pipeline-candidate");
             var connection=next.ConfigureGpuSharing(connect.ConsumerProcessId,(uint)connect.Width,(uint)connect.Height);
             _replacementGpu=next;_replacementConnection=connection;_replacementImported=false;
@@ -34,7 +34,8 @@ public sealed partial class DevelopmentPresentation : IDevGpuConnectionReplaceme
         }
         catch
         {
-            if(next is not null)_stagedRenderers.RejectCandidate(1,next.SharedGpuProducerObservation().ConnectionId);
+            if(next is not null)
+            {if(next.IsThreaded)next.Dispose(next.SharedGpuProducerObservation().ConnectionId);else _stagedRenderers.RejectCandidate(1,next.SharedGpuProducerObservation().ConnectionId);}
             _stagedGpuPending=false;_stagedRenderers.Dispose();throw;
         }
     }
@@ -47,8 +48,8 @@ public sealed partial class DevelopmentPresentation : IDevGpuConnectionReplaceme
             throw new GameException("DEV_GPU_REPLACEMENT_STALE");
         if(!_replacementImported)throw new GameException("GPU_SHARED_IMPORT_ACK_REQUIRED");
         if(_gpuRenderer.SharedGpuProducerObservation().OutstandingSlots!=0)throw new GameException("DEV_GPU_REPLACEMENT_RELEASE_REQUIRED");
-        _stagedRenderers!.AcceptCandidate(1);
-        _retiredGpuRenderer=_gpuRenderer;_retiredGpuConnection=_gpuConnection.Id;
+        if(!_replacementGpu.IsThreaded)_stagedRenderers!.AcceptCandidate(1);
+        _retiredGpuRenderer=_gpuRenderer;_retiredGpuConnection=_gpuConnection.Id;_retiredGpuEpoch=_gpuEpoch;
         _replacementRetired=true;
         _gpuRenderer=_replacementGpu;_gpuConnection=_replacementConnection;_gpuEpoch=snapshot.State.RenderEpoch;
         _gpuHistoryBranch=snapshot.State.BranchId;_gpuHistorySimEpoch=snapshot.State.SimEpoch;_gpuHistoryTick=snapshot.State.Game.State.Tick;
@@ -57,14 +58,16 @@ public sealed partial class DevelopmentPresentation : IDevGpuConnectionReplaceme
     public void RetireGpuReplacement(string retiredConnectionId)
     {
         if(_retiredGpuRenderer is null||_retiredGpuConnection is not{} old||retiredConnectionId!=old.ToString("D"))throw new GameException("DEV_GPU_REPLACEMENT_RETIRE_ID");
-        _stagedRenderers!.CommitRetire(1,_retiredGpuRenderer,old);
+        if(_retiredGpuRenderer.IsThreaded)Retire(_retiredGpuRenderer,_retiredGpuEpoch,"gpu-replacement-retired",old);
+        else _stagedRenderers!.CommitRetire(1,_retiredGpuRenderer.Inline,old);
         _retiredGpuRenderer=null;_retiredGpuConnection=null;_replacementRetired=false;CollectBackgroundRetirements();
     }
     public void CancelGpuReplacement(string connectionId)
     {
         if(_replacementGpu is null||_replacementConnection is null||connectionId!=_replacementConnection.Id.ToString("D"))throw new GameException("DEV_GPU_REPLACEMENT_ID");
-        _stagedRenderers!.RejectCandidate(1,_replacementConnection.Id);
+        if(_replacementGpu.IsThreaded)Retire(_replacementGpu,_replacementEpoch,"gpu-replacement-cancelled",_replacementConnection.Id);
+        else _stagedRenderers!.RejectCandidate(1,_replacementConnection.Id);
         _replacementGpu=null;_replacementConnection=null;_stagedGpuPending=false;
-        _stagedRenderers.Dispose();CollectBackgroundRetirements();
+        _stagedRenderers!.Dispose();CollectBackgroundRetirements();
     }
 }

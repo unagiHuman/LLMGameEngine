@@ -40,6 +40,9 @@ internal static class LiveShowcaseProgram
         Directory.CreateDirectory(output); Directory.CreateDirectory(Path.Combine(output, "consumer"));
         RenderThreadHost? renderHost = null;
         bool renderThreadEnabled = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_RENDER_THREAD") == "1";
+        string? gpuFramesRequested=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT");
+        if(!string.IsNullOrWhiteSpace(gpuFramesRequested)&&(gpuFramesRequested is not("1" or "2")||gpuFramesRequested=="2"&&!renderThreadEnabled))
+            throw new RenderContractException("LIVE_GPU_FRAMES_RENDER_THREAD_REQUIRED");
         Process? child = null; Task<string>? childError = null; LiveRenderOwner? active = null; RenderLiveCandidate? module = null;
         var rejectedOwners = new List<LiveRenderOwner>();
         var presentationState = new LivePresentationState(renderThreadEnabled || Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_PIPELINED_PRESENT") == "1");
@@ -191,6 +194,7 @@ internal static class LiveShowcaseProgram
             }
             DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
             report.FinalHistoryGenerations = active!.InspectColorHistory().Select(h => h.Generation).ToArray();
+            report.GpuInFlight=active.InspectGpuInFlight();
             report.FinalHistoryFrames = active.InspectColorHistory().Select(h => h.Frames).ToArray();
             if (presentationState.SaveRequested) { Save(output, report); presentationState.SaveRequested = false; }
             Write(child, new("close")); var closed = Read(child); if (closed.Kind != "closed") throw new IOException("LIVE_CLOSE");
@@ -677,6 +681,7 @@ internal sealed class LiveReloadRecord
 }
 internal sealed class LiveShowcaseReport
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuInFlightObservation? GpuInFlight{get;set;}
     public string Status { get; set; } = "preparing";
     public int ProducerPid { get; set; }
     public int ConsumerPid { get; set; }

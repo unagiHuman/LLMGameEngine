@@ -17,7 +17,8 @@
     "DevelopmentCoreClrCodeProvider.cs.template",
     "DevelopmentProgram.cs.template",
     "DevelopmentPresentation.cs.template",
-    "DevelopmentGpuPresentation.cs.template"
+    "DevelopmentGpuPresentation.cs.template",
+    "DevelopmentGpuRenderOwner.cs.template"
   ],
   "contentFiles": [
     "Content/gravity-gate-material.gltf",

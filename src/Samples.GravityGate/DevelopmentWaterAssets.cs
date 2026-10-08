@@ -22,6 +22,7 @@ public sealed partial class DevelopmentPresentation
     private OceanFftDefinition? _waterRecipe;
     private string? _waterConfigurationSha256;
     private readonly ConditionalWeakTable<ForwardRenderer,WaterTimeReceipt> _waterTimeReceipts = new();
+    private readonly ConditionalWeakTable<DevelopmentGpuRenderOwner,WaterTimeReceipt> _gpuWaterTimeReceipts = new();
     private sealed class WaterTimeReceipt
     {
         internal int Tick = int.MinValue;
@@ -188,6 +189,23 @@ public sealed partial class DevelopmentPresentation
         }
         renderer.SetColorUniforms("user-" + _waterConfiguration.TimePassId, evolution.Uniforms);
         receipt.Tick=input.Binding.Tick;
+    }
+
+    private void UpdateWaterTime(DevelopmentGpuRenderOwner renderer, ForwardFrameInput input)
+    {
+        if (_waterConfiguration is null || renderer.DeferredFrameSubmissionMode == "forward") return;
+        var receipt = _gpuWaterTimeReceipts.GetValue(renderer, _ => new());
+        if (receipt.Tick == input.Binding.Tick) return;
+        float time = checked((float)(input.Binding.Tick * (double)_waterConfiguration.SecondsPerTick));
+        var evolution = _waterRecipe!.WithTime(time);
+        if (_waterConfiguration.FoamTimePassId is {} foamId)
+        {
+            receipt.FoamUniforms ??= renderer.InspectColorPipeline().Single(p => p.Id == "user-" + foamId).Uniforms;
+            receipt.FoamUniforms["waterFoamTime"][0] = time;
+            renderer.SetColorUniforms("user-" + foamId, receipt.FoamUniforms);
+        }
+        renderer.SetColorUniforms("user-" + _waterConfiguration.TimePassId, evolution.Uniforms);
+        receipt.Tick = input.Binding.Tick;
     }
 
     private DevFrameObject WaterObject(DevSnapshot snapshot, ForwardObjectProvenance value)

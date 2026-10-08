@@ -335,6 +335,17 @@ public sealed unsafe partial class ForwardRenderer
             ProfileMark("shared-copy-record");_gpuProfileSubmission=deferredFrame is null?"post-shared-copy":"deferred-frame-shared-copy";SubmitSharedGpuPublication(sharedPublication);
         }
         else{if(deferredFrame is not null)_gpuProfileSubmission="deferred-frame";Submit();}
+        if(_recordingGpuFrame is{} pending)
+        {
+            var completedSource=deferredFrame;
+            pending.Finish=()=>
+            {
+                if(completedSource is not null)CompleteDeferredFrameSource(completedSource);
+                CommitColorView(view,input.Scene.Camera);_completedAppearance=appearance;_pipelineFrameAvailable=true;
+                _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;
+            };
+            return null;
+        }
         // Both normal Post and shared Post/copy have completed their owner Fence here.
         ValidateGeometryResult();
         if(deferredFrame is not null)CompleteDeferredFrameSource(deferredFrame);

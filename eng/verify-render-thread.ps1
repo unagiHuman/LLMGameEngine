@@ -7,9 +7,11 @@ param(
     [string]$ShaderDirectory,
     [string]$LiveSourceManifest,
     [ValidateRange(16,600)][int]$Frames=96,
-    [switch]$Gpu
+    [switch]$Gpu,
+    [switch]$GpuInFlight
 )
 $ErrorActionPreference='Stop'
+if($GpuInFlight-and-not$Gpu){throw 'GpuInFlight requires Gpu.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
 if(-not $taskOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or(Test-Path -LiteralPath $taskOutput)){
@@ -27,9 +29,16 @@ if($Gpu){
     $taskLiveDll=Join-Path $taskLiveProduct 'Engine.GraphicsShowcase.Live.dll'
     $taskShaders=[IO.Path]::GetFullPath($ShaderDirectory,$taskRoot)
     if(-not(Test-Path -LiteralPath $taskLiveDll -PathType Leaf)-or-not(Test-Path -LiteralPath $taskShaders -PathType Container)){throw 'Built Live product or ShaderDirectory is missing.'}
-    if(-not $LiveSourceManifest){$LiveSourceManifest=Join-Path $taskRoot 'assets/showcase/tidal-cove/live-source.json'}
-    $taskManifest=[IO.Path]::GetFullPath($LiveSourceManifest,$taskRoot)
-    if(-not(Test-Path -LiteralPath $taskManifest -PathType Leaf)){throw 'LiveSourceManifest is missing.'}
+    $taskGenerateStateless=$GpuInFlight-and[string]::IsNullOrWhiteSpace($LiveSourceManifest)
+    if($taskGenerateStateless){
+        $taskManifest=Join-Path $taskOutput 'stateless/live-source.json'
+        $taskTemplate=Join-Path $PSScriptRoot 'fixtures/render-thread-stateless-live.cs.txt'
+        if(-not(Test-Path -LiteralPath $taskTemplate -PathType Leaf)){throw 'Stateless fixture source template is missing.'}
+    }else{
+        if(-not $LiveSourceManifest){$LiveSourceManifest=Join-Path $taskRoot 'assets/showcase/tidal-cove/live-source.json'}
+        $taskManifest=[IO.Path]::GetFullPath($LiveSourceManifest,$taskRoot)
+        if(-not(Test-Path -LiteralPath $taskManifest -PathType Leaf)){throw 'LiveSourceManifest is missing.'}
+    }
     foreach($taskContractDll in @('Engine.Rendering.dll','Engine.Rendering.Vulkan.dll')){
         $taskProbeContract=Join-Path $taskProbeProduct $taskContractDll;$taskLiveContract=Join-Path $taskLiveProduct $taskContractDll
         if(-not(Test-Path -LiteralPath $taskProbeContract -PathType Leaf)-or-not(Test-Path -LiteralPath $taskLiveContract -PathType Leaf)){
@@ -41,12 +50,17 @@ if($Gpu){
     }
 }
 [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
+if($Gpu-and$taskGenerateStateless){
+    $taskPrivateSource=Split-Path $taskManifest -Parent;[IO.Directory]::CreateDirectory($taskPrivateSource)|Out-Null
+    [IO.File]::Copy($taskTemplate,(Join-Path $taskPrivateSource 'Scene.cs'))
+    [IO.File]::WriteAllText($taskManifest,([ordered]@{type='RenderThread.Fixtures.StatelessLiveModule';files=@('Scene.cs')}|ConvertTo-Json)+"`n",[Text.UTF8Encoding]::new($false))
+}
 $taskChecks=[Collections.Generic.List[object]]::new()
 $taskSummary=[ordered]@{
     status='running';failure=$null
-    scope='Built CoreCLR products only. CPU uses the production lane with fake resources. Optional GPU compares the same live C# scene at fixed animationStep 1/60, producer 1920x1080 and scaled shared Present. Normal display transfer excludes the two explicit diagnostic captures. Host timings include CPU work and Fence wait; GPU query profiling is disabled. This short ordered A/B is not stable 60 FPS, physical scanout, GPU-only timing, Reload, NativeAOT or other Target certification. Run order and driver/cook cache warming can affect differences.'
+    scope='Built CoreCLR products only. CPU uses the production lane with fake resources. Optional GPU compares the same live C# scene at fixed animationStep 1/60, producer 1920x1080 and scaled shared Present. Normal display transfer excludes the two explicit diagnostic captures. Optional two-GPU-frame mode is stateless fused Deferred+Post only; History, Motion, generated Geometry, retained cache and profiling remain explicit rejections. Native Submit count before first CPU completion adoption does not establish parallel GPU shading or physically unfinished first Fence. Host timings include CPU work and Fence wait; GPU query profiling is disabled. This short ordered comparison is not stable 60 FPS, physical scanout, GPU-only timing, Reload, NativeAOT or other Target certification. Run order and driver/cook cache warming can affect differences.'
     probeProduct=$taskProbeProduct;probeSha256=(Get-FileHash -LiteralPath $taskProbeDll).Hash.ToLowerInvariant()
-    cpuReport=(Join-Path $taskOutput 'cpu.json');frames=$Frames;gpuRequested=[bool]$Gpu
+    cpuReport=(Join-Path $taskOutput 'cpu.json');frames=$Frames;gpuRequested=[bool]$Gpu;gpuInFlightRequested=[bool]$GpuInFlight
     liveProduct=$(if($Gpu){$taskLiveProduct}else{$null});liveSha256=$(if($Gpu){(Get-FileHash -LiteralPath $taskLiveDll).Hash.ToLowerInvariant()}else{$null})
     liveSourceManifest=$(if($Gpu){$taskManifest}else{$null});shaderDirectory=$(if($Gpu){$taskShaders}else{$null})
     runs=@();captures=@();checks=$taskChecks
@@ -123,11 +137,11 @@ function Get-RenderThreadHostMetrics($Report){
         callerInputCompletedBeforePreviousFenceCount=$taskOverlaps
     }
 }
-function Read-RenderThreadLiveResult([string]$RunDirectory,[bool]$Threaded){
+function Read-RenderThreadLiveResult([string]$RunDirectory,[string]$Mode){
     $taskLivePath=Join-Path $RunDirectory 'live.json'
     if(-not(Test-Path -LiteralPath $taskLivePath -PathType Leaf)){throw ('Missing Live report: '+$taskLivePath)}
     $taskLive=Get-Content -LiteralPath $taskLivePath -Raw|ConvertFrom-Json
-    $taskMode=$(if($Threaded){'threaded'}else{'inline'})
+    $taskMode=$Mode;$taskThreadMode=$Mode-ne'inline'
     Assert-RenderThread ($taskMode+'-closed') ($taskLive.status-eq'closed'-and-not$taskLive.failure-and-not$taskLive.cleanupFailure) 'Clean bounded Live close, without execution or cleanup errors.'
     Assert-RenderThread ($taskMode+'-frames') ($taskLive.frames-eq$Frames-and$taskLive.completedGpuFrames-eq$Frames-and$taskLive.present.presentCount-eq$Frames-and$taskLive.present.lastSequence-eq$Frames) 'Every requested frame reached its GPU completion and successful/suboptimal shared Present receipt.'
     Assert-RenderThread ($taskMode+'-fixed-inputs') (@($taskLive.reloads).Count-eq1-and$taskLive.reloads[0].applied-and$taskLive.revision-eq1-and[Math]::Abs($taskLive.animationStepSeconds-(1.0/60))-lt1e-7-and$taskLive.captureEveryFrames-eq0) 'One unchanged C# scene and fixed animation step; only seq8 and final diagnostic captures.'
@@ -135,10 +149,15 @@ function Read-RenderThreadLiveResult([string]$RunDirectory,[bool]$Threaded){
     Assert-RenderThread ($taskMode+'-normal-display-transfer-zero') ($taskLive.present.imageReadbackBytes-eq0-and$taskLive.present.cpuImageTransferBytes-eq0) 'Normal Present image transfer is zero. Each successful producer frame also enforces LIVE_NORMAL_READBACK internally; explicit captures are separate.'
     Assert-RenderThread ($taskMode+'-two-pending-bound') ($taskLive.maximumPendingFrames-eq2-and$taskLive.peakPendingFrames-ge1-and$taskLive.peakPendingFrames-le2) 'Active draw and pending presentation pressure remain bounded by two frames.'
     Assert-RenderThread ($taskMode+'-frame-observation') ($taskLive.frameTimingFrequency-gt0-and@($taskLive.frameTimings).Count-eq$Frames-and(@($taskLive.frameTimings.sequence|Sort-Object -Unique).Count-eq$Frames)) 'Each completed frame has one bounded scalar host timing observation.'
-    if($Threaded){
-        Assert-RenderThread 'threaded-distinct-owner-closed' ($null-ne$taskLive.renderThread-and$taskLive.renderThread.ownerThreadId-gt0-and$taskLive.renderThread.ownerThreadId-ne$taskLive.mainThreadId-and$taskLive.renderThread.closed-and-not$taskLive.renderThread.terminalFailure-and$taskLive.renderThread.queuedFrames-eq0-and$taskLive.renderThread.activeFrames-eq0-and$taskLive.renderThread.queuedControls-eq0-and$taskLive.renderThread.activeControls-eq0) 'Render owner differs from caller and has drained frames/control and terminated.'
+    if($taskThreadMode){
+        Assert-RenderThread ($taskMode+'-distinct-owner-closed') ($null-ne$taskLive.renderThread-and$taskLive.renderThread.ownerThreadId-gt0-and$taskLive.renderThread.ownerThreadId-ne$taskLive.mainThreadId-and$taskLive.renderThread.closed-and-not$taskLive.renderThread.terminalFailure-and$taskLive.renderThread.queuedFrames-eq0-and$taskLive.renderThread.activeFrames-eq0-and$taskLive.renderThread.queuedControls-eq0-and$taskLive.renderThread.activeControls-eq0) 'Render owner differs from caller and has drained frames/control and terminated.'
     }else{
         Assert-RenderThread 'inline-comparison-mode' ($null-eq$taskLive.renderThread-and$taskLive.presentationSchedulingMode-eq'fifo-two-synchronous-gpu-draw') 'Comparison uses identical FIFO presentation while executing GPU work on the caller.'
+    }
+    if($Mode-eq'gpu-inflight'){
+        $taskGpuFlight=$taskLive.gpuInFlight
+        Assert-RenderThread 'gpu-inflight-native-two-submissions' ($null-ne$taskGpuFlight-and$taskGpuFlight.capacity-eq2-and$taskGpuFlight.peakPending-eq2-and$taskGpuFlight.pending-eq0-and$taskGpuFlight.submissionsBeforeFirstCompletion-ge2-and$taskGpuFlight.submittedFrames-eq$Frames-and$taskGpuFlight.completedFrames-eq$Frames) 'Two native queue submissions precede the first CPU completion adoption, distinct per-frame resources are bounded, and all frames complete before recovery. No parallel shading or physical Fence timing claim.'
+        Assert-RenderThread 'gpu-inflight-stateless-fixture' ($taskLive.reloads[0].historyCount-eq0-and$taskLive.parameterUpdates-ge$Frames-and$taskLive.cameraChangedFrames-eq($Frames-1)) 'The representative pipeline has no History and changes Camera/World/UI plus two Color Uniforms every frame.'
     }
     Assert-RenderThread ($taskMode+'-alc-recovery') ($taskLive.liveRetiredContexts-eq0-and$taskLive.retiredContexts-ge1) 'Retired C# module contexts have no remaining live ALC.'
     $taskNative=@($taskLive.discoveryTeardown)+@($taskLive.producerTeardowns)
@@ -150,7 +169,7 @@ function Read-RenderThreadLiveResult([string]$RunDirectory,[bool]$Threaded){
     Assert-RenderThread ($taskMode+'-capture-files') ((Test-Path -LiteralPath $taskFirstCapture -PathType Leaf)-and(Test-Path -LiteralPath $taskLastCapture -PathType Leaf)-and$taskLastCapture.StartsWith($RunDirectory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-and[IO.Path]::GetFileName($taskLastCapture)-eq('aureole-'+$Frames+'.png')) 'Seq8 and final CapturePath are explicit producer-resolution PNG artifacts inside this run.'
     $taskMemory=[ordered]@{scope='Raw renderer accounting at teardown; producer peak is per owner, not simultaneous process or driver GPU allocation.';discovery=$taskLive.discoveryTeardown;producers=$taskLive.producerTeardowns;sharing=$taskLive.sharingTeardowns;consumer=$taskLive.consumerTeardown}
     [IO.File]::WriteAllText((Join-Path $RunDirectory 'memory-observations.json'),($taskMemory|ConvertTo-Json -Depth 12)+"`n",[Text.UTF8Encoding]::new($false))
-    return [ordered]@{mode=$taskMode;report=$taskLivePath;sourceSha256=$taskLive.reloads[0].sourceSha256;renderThread=$taskLive.renderThread;mainThreadId=$taskLive.mainThreadId;frames=$taskLive.frames;peakPendingFrames=$taskLive.peakPendingFrames;hostMetrics=(Get-RenderThreadHostMetrics $taskLive);rawMemory=(Join-Path $RunDirectory 'memory-observations.json');firstCapture=$taskFirstCapture;lastCapture=$taskLastCapture}
+    return [ordered]@{mode=$taskMode;report=$taskLivePath;sourceSha256=$taskLive.reloads[0].sourceSha256;renderThread=$taskLive.renderThread;gpuInFlight=$taskLive.gpuInFlight;mainThreadId=$taskLive.mainThreadId;frames=$taskLive.frames;peakPendingFrames=$taskLive.peakPendingFrames;hostMetrics=(Get-RenderThreadHostMetrics $taskLive);rawMemory=(Join-Path $RunDirectory 'memory-observations.json');firstCapture=$taskFirstCapture;lastCapture=$taskLastCapture}
 }
 try{
     Save-RenderThreadSummary
@@ -164,21 +183,24 @@ try{
     $taskCpu=Get-Content -LiteralPath $taskSummary.cpuReport -Raw|ConvertFrom-Json
     Assert-RenderThread 'cpu-production-lane' ($taskCpu.status-eq'passed'-and$taskCpu.gpuStatus-eq'not-requested'-and@($taskCpu.checks).Count-ge23-and@($taskCpu.checks|Where-Object{-not$_.passed}).Count-eq0) 'Production lane ownership, pressure, FIFO, terminal tickets, recovery and immutable inputs verified without GPU.'
     if($Gpu){
-        foreach($taskThreaded in @($false,$true)){
-            $taskMode=$(if($taskThreaded){'threaded'}else{'inline'});$taskRunDirectory=Join-Path $taskOutput $taskMode
+        $taskModes=@('inline','threaded');if($GpuInFlight){$taskModes+=@('gpu-inflight')}
+        foreach($taskMode in $taskModes){
+            $taskRunDirectory=Join-Path $taskOutput $taskMode
             $taskArguments=@($taskLiveDll,'graphics-showcase','--engine-root',$taskRoot,'--shaders',$taskShaders,'--watch','--live-source',$taskManifest,'--output',$taskRunDirectory,'--frames',[string]$Frames,'--animation-step','0.016666666666666666','--save-pipeline','false')
-            $taskRunEnvironment=@{'ENGINE_GPU_PROFILE_DIRECTORY'=$null;'ENGINE_SHOWCASE_FRAME_TIMINGS'='1';'ENGINE_SHOWCASE_PIPELINED_PRESENT'='1';'ENGINE_SHOWCASE_RENDER_THREAD'=$(if($taskThreaded){'1'}else{'0'});'ENGINE_SHOWCASE_LEGACY_SCENE_INPUT'=$null}
+            $taskRunEnvironment=@{'ENGINE_GPU_PROFILE_DIRECTORY'=$null;'ENGINE_SHOWCASE_FRAME_TIMINGS'='1';'ENGINE_SHOWCASE_PIPELINED_PRESENT'='1';'ENGINE_SHOWCASE_RENDER_THREAD'=$(if($taskMode-ne'inline'){'1'}else{'0'});'ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT'=$(if($taskMode-eq'gpu-inflight'){'2'}else{'1'});'ENGINE_SHOWCASE_LEGACY_SCENE_INPUT'=$null;'ENGINE_RENDER_LEGACY_DEFERRED_FRAME_SUBMISSION'=$null;'ENGINE_RENDER_LEGACY_DEFERRED_SUBMISSIONS'=$null}
             $taskLaunch=Invoke-RenderThreadProduct $taskArguments (Join-Path $taskOutput $taskMode) $taskRunEnvironment
-            $taskRun=Read-RenderThreadLiveResult $taskRunDirectory $taskThreaded;$taskRun.launch=$taskLaunch
+            $taskRun=Read-RenderThreadLiveResult $taskRunDirectory $taskMode;$taskRun.launch=$taskLaunch
             $taskSummary.runs+=@($taskRun);Save-RenderThreadSummary
         }
-        Assert-RenderThread 'same-source-comparison' ($taskSummary.runs[0].sourceSha256-eq$taskSummary.runs[1].sourceSha256) 'Both modes compiled the same source fingerprint.'
-        foreach($taskCapture in @('firstCapture','lastCapture')){
-            $taskInlinePath=$taskSummary.runs[0][$taskCapture];$taskThreadedPath=$taskSummary.runs[1][$taskCapture]
-            $taskInlineBytes=[IO.File]::ReadAllBytes($taskInlinePath);$taskThreadedBytes=[IO.File]::ReadAllBytes($taskThreadedPath)
-            $taskEqual=[Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($taskInlineBytes,$taskThreadedBytes)
-            Assert-RenderThread ('same-png-bytes-'+$taskCapture) $taskEqual 'Identical fixed-animation seq8/final output with synchronous and dedicated-owner execution.'
-            $taskSummary.captures+=@([ordered]@{capture=$taskCapture;inline=$taskInlinePath;threaded=$taskThreadedPath;bytes=$taskInlineBytes.Length;equal=$taskEqual;sha256=(Get-FileHash -LiteralPath $taskInlinePath).Hash.ToLowerInvariant()})
+        Assert-RenderThread 'same-source-comparison' (@($taskSummary.runs.sourceSha256|Sort-Object -Unique).Count-eq1) 'All modes compiled the same source fingerprint.'
+        foreach($taskComparedRun in $taskSummary.runs|Select-Object -Skip 1){
+            foreach($taskCapture in @('firstCapture','lastCapture')){
+                $taskInlinePath=$taskSummary.runs[0][$taskCapture];$taskComparedPath=$taskComparedRun[$taskCapture]
+                $taskInlineBytes=[IO.File]::ReadAllBytes($taskInlinePath);$taskComparedBytes=[IO.File]::ReadAllBytes($taskComparedPath)
+                $taskEqual=[Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($taskInlineBytes,$taskComparedBytes)
+                Assert-RenderThread ('same-png-bytes-'+$taskComparedRun.mode+'-'+$taskCapture) $taskEqual 'Identical fixed-animation seq8/final output with synchronous and dedicated-owner execution.'
+                $taskSummary.captures+=@([ordered]@{capture=$taskCapture;mode=$taskComparedRun.mode;inline=$taskInlinePath;compared=$taskComparedPath;bytes=$taskInlineBytes.Length;equal=$taskEqual;sha256=(Get-FileHash -LiteralPath $taskInlinePath).Hash.ToLowerInvariant()})
+            }
         }
     }
     $taskSummary.status='passed';Save-RenderThreadSummary

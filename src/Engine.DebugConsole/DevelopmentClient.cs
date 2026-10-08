@@ -8,7 +8,7 @@ namespace Engine.DebugConsole;
 
 internal sealed record DevelopmentConfiguration(string Root, string Dotnet, string Project, string Runtime,
     string Input, string Shaders, string DevelopmentShaders, string Output, string SourceRevision, bool Cpu)
-{internal bool ReuseGpuConnection{get;init;}=true; internal bool GpuDisplay{get;init;} internal int GpuPresentContexts{get;init;} internal string? AutomaticGi{get;init;} internal string? Atmosphere{get;init;} internal string? Water{get;init;} internal string? PipelineReloadPath{get;init;}};
+{internal bool ReuseGpuConnection{get;init;}=true; internal bool GpuDisplay{get;init;} internal int GpuPresentContexts{get;init;} internal string? AutomaticGi{get;init;} internal string? Atmosphere{get;init;} internal string? Water{get;init;} internal string? PipelineReloadPath{get;init;} internal string? BuiltRunner{get;init;}};
 internal sealed record DevelopmentExchange(int Sequence, string Action, long Started, long Completed, long Frequency,
     string RequestFile, string ReplyFile, string Status, string BeforeStateSha256, string AfterStateSha256);
 internal sealed record DevelopmentPreviewExchange(int Sequence, long Started, long Completed, long Frequency,

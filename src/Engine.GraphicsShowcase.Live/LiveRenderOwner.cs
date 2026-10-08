@@ -22,7 +22,8 @@ internal sealed class LiveRenderOwner : IDisposable
             ? new(new ForwardRenderer(paths, settings, effects, gpuPresentation: gpuPresentation,
                 pipelineCacheDirectory: pipelineCacheDirectory))
             : new(host.CreateRendererAsync(new(paths, settings, effects, gpuPresentation,
-                pipelineCacheDirectory: pipelineCacheDirectory)).GetAwaiter().GetResult());
+                pipelineCacheDirectory: pipelineCacheDirectory,
+                gpuFramesInFlight: gpuPresentation&&Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT")=="2"?2:1)).GetAwaiter().GetResult());
 
     internal RenderDeviceCapabilities Capabilities => threaded?.Capabilities ?? inline!.Capabilities;
     internal bool IsGpuProfilingEnabled => threaded?.IsGpuProfilingEnabled ?? inline!.IsGpuProfilingEnabled;
@@ -84,6 +85,8 @@ internal sealed class LiveRenderOwner : IDisposable
         => threaded is null ? inline!.ExportColorPipeline() : threaded.ExportColorPipelineAsync().GetAwaiter().GetResult();
     internal ForwardNativeResources Resources()
         => threaded is null ? inline!.Resources() : threaded.ResourcesAsync().GetAwaiter().GetResult();
+    internal RenderGpuInFlightObservation? InspectGpuInFlight()
+        => threaded?.InspectGpuInFlightAsync().GetAwaiter().GetResult();
     internal SharedGpuProducerObservation SharedGpuProducerObservation()
         => threaded is null ? inline!.SharedGpuProducerObservation() : threaded.SharedGpuProducerObservationAsync().GetAwaiter().GetResult();
     internal void Dispose(bool consumerRetired)

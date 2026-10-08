@@ -14,18 +14,37 @@ public sealed class RenderThreadRendererDescriptor
     public bool GpuPresentation { get; }
     public bool ProfileInitialization { get; }
     public string? PipelineCacheDirectory { get; }
+    public int GpuFramesInFlight { get; }
     public RenderThreadRendererDescriptor(ForwardShaderPaths paths, RenderPipelineSettings? settings = null,
         RenderPipelineShaderPaths? pipelinePaths = null, bool gpuPresentation = false,
-        bool profileInitialization = false, string? pipelineCacheDirectory = null)
+        bool profileInitialization = false, string? pipelineCacheDirectory = null, int gpuFramesInFlight = 1)
     {
         ArgumentNullException.ThrowIfNull(paths);
         this.paths = paths with { InitialForwardFragmentPayload = paths.InitialForwardFragmentPayload?.ToArray() };
         Settings = settings; PipelinePaths = pipelinePaths; GpuPresentation = gpuPresentation;
         ProfileInitialization = profileInitialization; PipelineCacheDirectory = pipelineCacheDirectory;
+        if(gpuFramesInFlight is <1 or >2)throw new RenderContractException("GPU_FRAMES_CAPACITY");
+        GpuFramesInFlight=gpuFramesInFlight;
     }
 }
 
 public sealed record RenderShaderParameterUpdate(string PassId, RenderShaderDefinition Values);
+
+/// <summary>Compatibility input frozen on the caller, without a retained authoring callback.</summary>
+public sealed class RenderForwardFramePacket
+{
+    private readonly ForwardFrameInput input;
+    public long Sequence { get; }
+    internal ForwardFrameInput OwnedInput => input;
+    public RenderForwardFramePacket(ForwardFrameInput input, long sequence)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (sequence <= 0) throw new RenderContractException("RENDER_THREAD_FRAME_IDENTITY");
+        this.input = StaticDiffuseProbeBakeJob.CopySource(input) with { Ui = input.Ui.ToArray() };
+        ForwardFrameValidation.Validate(this.input); Sequence = sequence;
+    }
+    public ForwardFrameInput Export() => StaticDiffuseProbeBakeJob.CopySource(input) with { Ui = input.Ui.ToArray() };
+}
 
 /// <summary>An immutable owned scene and eagerly evaluated updates. No game callback or mutable FrameInput is retained.</summary>
 public sealed class RenderFramePacket
@@ -54,7 +73,11 @@ public sealed record RenderFrameCompletion(long RendererId, SharedGpuFrame Frame
 public sealed record RenderThreadRendererRetirement(ForwardNativeResources Resources,
     SharedGpuProducerObservation Sharing, ForwardReloadObservation Development);
 public sealed record RenderThreadHostObservation(int OwnerThreadId, int QueuedFrames, int ActiveFrames,
-    int QueuedControls, int ActiveControls, bool Closing, bool Closed, string? TerminalFailure);
+    int QueuedControls, int ActiveControls, bool Closing, bool Closed, string? TerminalFailure)
+{
+    public int PendingIdleCandidates {get;init;}
+    public ForwardNativeResources[] CandidateTeardowns {get;init;}=[];
+}
 
 /// <summary>One fixed GPU owner. Normal frames are bounded independently of reliable control commands.</summary>
 public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
@@ -67,21 +90,59 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     private sealed class State
     {
         internal readonly Dictionary<long, OwnedRenderer> Renderers = new();
+        internal readonly object TransferGate=new();
+        internal readonly HashSet<ForwardRenderer.IdleTransfer> PendingTransfers=[];
+        internal readonly HashSet<ForwardRenderer> PreservedCandidates=[];
+        internal readonly List<ForwardNativeResources> CandidateTeardowns=[];
         internal long NextId;
         internal ForwardRenderer Require(long id) => Renderers.TryGetValue(id, out var entry) ? entry.Renderer
             : throw new RenderContractException("RENDER_THREAD_RENDERER_RETIRED");
-        internal bool HasPoisonedRenderer => Renderers.Values.Any(e => e.Renderer.Resources().Poisoned);
+        internal bool HasPoisonedRenderer => Renderers.Values.Any(e => e.Renderer.Resources().Poisoned)
+            || PreservedCandidates.Any(r => r.Resources().Poisoned);
+        internal bool HasPending => Renderers.Values.Any(e=>e.Renderer.HasPendingGpuFrames);
+        internal void Poll() {foreach(var entry in Renderers.Values)entry.Renderer.PollGpuFrames();}
+        internal void DisposeCandidate(ForwardRenderer renderer)
+        {
+            lock(TransferGate)
+            {
+                try { DisposeReclaimed(renderer); PreservedCandidates.Remove(renderer); }
+                catch { PreservedCandidates.Add(renderer); throw; }
+                finally { CandidateTeardowns.Add(renderer.Resources()); }
+            }
+        }
+        private static void DisposeReclaimed(ForwardRenderer renderer)
+        {
+            renderer.Dispose();
+            // An unsafe native teardown sets the renderer's disposed flag while
+            // retaining its allocations. A later no-op Dispose is not recovery.
+            var resources = renderer.Resources();
+            if (resources.Live != 0 || resources.AllocationBytes != 0)
+                throw new RenderContractException("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");
+        }
         internal RenderThreadRendererRetirement Retire(long id, Guid? retiredConsumerConnection)
         {
             var entry = Renderers.TryGetValue(id, out var found) ? found : throw new RenderContractException("RENDER_THREAD_RENDERER_RETIRED");
-            entry.Renderer.RequireRetirement(retiredConsumerConnection);
-            entry.Renderer.Dispose();
+            entry.Renderer.DrainGpuFrames();entry.Renderer.RequireRetirement(retiredConsumerConnection);
+            DisposeReclaimed(entry.Renderer);
             var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation());
             entry.Handle.AcceptRetirement(receipt); Renderers.Remove(id); return receipt;
         }
         internal void Close()
         {
             Exception? failure = null;
+            lock(TransferGate)
+            {
+                foreach(var renderer in PreservedCandidates.ToArray())
+                {
+                    try { DisposeCandidate(renderer); }
+                    catch(Exception error) { failure??=error; }
+                }
+                foreach(var transfer in PendingTransfers.ToArray())
+                {
+                    try{transfer.Renderer.AdoptIdle(transfer);PendingTransfers.Remove(transfer);DisposeCandidate(transfer.Renderer);}
+                    catch(Exception error){failure??=error;}
+                }
+            }
             foreach (long id in Renderers.Keys.ToArray())
             {
                 try { Retire(id, null); }
@@ -99,18 +160,23 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     }
     private readonly State state = new();
     private readonly RenderThreadLane<State> lane;
+    private readonly object submissionGate=new();
+    private readonly int acceptedCapacity;
+    private int outstandingFrames;
     public RenderThreadHost(int frameCapacity = 2, int controlCapacity = 32)
     {
+        acceptedCapacity=frameCapacity;
         lane = new(() => state, s => s.Close(),
             error => state.HasPoisonedRenderer || error.Message.Contains("RESTART_REQUIRED", StringComparison.Ordinal),
-            frameCapacity, controlCapacity);
+            frameCapacity, controlCapacity,poll:s=>s.Poll(),pending:s=>s.HasPending);
     }
     public Task Completion => lane.Completion;
     public RenderThreadHostObservation Inspect()
     {
         var value = lane.Inspect();
-        return new(value.OwnerThreadId, value.QueuedFrames, value.ActiveFrames, value.QueuedControls,
-            value.ActiveControls, value.Closing, value.Closed, value.TerminalFailure);
+        lock(state.TransferGate)return new(value.OwnerThreadId, value.QueuedFrames, value.ActiveFrames, value.QueuedControls,
+            value.ActiveControls, value.Closing, value.Closed, value.TerminalFailure)
+            {PendingIdleCandidates=state.PendingTransfers.Count,CandidateTeardowns=state.CandidateTeardowns.ToArray()};
     }
     public Task<RenderThreadRenderer> CreateRendererAsync(RenderThreadRendererDescriptor descriptor)
     {
@@ -123,16 +189,46 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
                 pipelineCacheDirectory: descriptor.PipelineCacheDirectory);
             try
             {
+                renderer.ConfigureGpuFramesInFlight(descriptor.GpuFramesInFlight);
                 long id = checked(++s.NextId);
                 var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled,
                     renderer.DeferredFrameSubmissionMode);
                 s.Renderers.Add(id, new(renderer, handle)); return handle;
             }
-            catch { renderer.Dispose(); throw; }
+            catch { s.DisposeCandidate(renderer); throw; }
         });
     }
-    internal Task<T> Control<T>(long id, Func<ForwardRenderer, T> operation)
-        => lane.EnqueueControl(s => operation(s.Require(id)));
+    public Task<RenderThreadRenderer> CreateRendererAsync(DevelopmentPipelinePackage package,
+        bool gpuPresentation = true, string? pipelineCacheDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var paths = package.OwnedRuntimePaths();
+        var settings = gpuPresentation ? package.Settings with { RenderWidth = 1920, RenderHeight = 1080, OutputWidth = 1920, OutputHeight = 1080 } : package.Settings;
+        return CreateRendererAsync(new(paths.Forward, settings, paths.Effects, gpuPresentation, true, pipelineCacheDirectory));
+    }
+    internal Task<RenderThreadRenderer> AdoptIdleAsync(ForwardRenderer.IdleTransfer transfer)
+    {
+        lock(state.TransferGate)
+        {
+            state.PendingTransfers.Add(transfer);
+            try{return lane.EnqueueControl(s =>
+            {
+                var renderer = transfer.Renderer; renderer.AdoptIdle(transfer);
+                lock(s.TransferGate)s.PendingTransfers.Remove(transfer);
+                try
+                {
+                    if (s.Renderers.Count >= 8) throw new RenderContractException("RENDER_THREAD_RENDERER_CAPACITY");
+                    long id = checked(++s.NextId);
+                    var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled, renderer.DeferredFrameSubmissionMode);
+                    s.Renderers.Add(id, new(renderer, handle)); return handle;
+                }
+                catch {s.DisposeCandidate(renderer);throw;}
+            });}
+            catch{state.PendingTransfers.Remove(transfer);throw;}
+        }
+    }
+    internal Task<T> Control<T>(long id, Func<ForwardRenderer, T> operation,bool drain=true)
+        => lane.EnqueueControl(s => {var renderer=s.Require(id);if(drain)renderer.DrainGpuFrames();return operation(renderer);});
     internal Task<RenderThreadRendererRetirement> Retire(long id, Guid? retiredConsumerConnection)
         => lane.EnqueueControl(s => s.Retire(id, retiredConsumerConnection));
     private static void Parameters(ForwardRenderer renderer, IReadOnlyList<RenderShaderParameterUpdate> updates)
@@ -140,14 +236,46 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     internal bool TrySubmit(long id, RenderFramePacket packet, out Task<RenderFrameCompletion>? result)
     {
         ArgumentNullException.ThrowIfNull(packet); long enqueued = Stopwatch.GetTimestamp();
-        return lane.TryEnqueueFrame(s =>
+        return AcceptFrame(s =>
         {
             long started = Stopwatch.GetTimestamp(); var renderer = s.Require(id);
+            if(renderer.InspectGpuInFlight().Capacity>1)return renderer.SubmitGpuFrame(packet,id,enqueued);
             Parameters(renderer, packet.OwnedParameterUpdates);
             var frame = renderer.DrawSharedGpuFrame(packet.Scene, packet.SceneId, packet.Sequence);
-            return new RenderFrameCompletion(id, frame, renderer.LastReadbackObservation(), enqueued, started,
-                Stopwatch.GetTimestamp(), packet.OwnedParameterUpdates.Count);
+            return Task.FromResult(new RenderFrameCompletion(id, frame, renderer.LastReadbackObservation(), enqueued, started,
+                Stopwatch.GetTimestamp(), packet.OwnedParameterUpdates.Count));
         }, out result);
+    }
+    internal bool TrySubmit(long id, RenderForwardFramePacket packet, out Task<RenderFrameCompletion>? result)
+    {
+        ArgumentNullException.ThrowIfNull(packet); long enqueued = Stopwatch.GetTimestamp();
+        return AcceptFrame(s =>
+        {
+            long started = Stopwatch.GetTimestamp(); var renderer = s.Require(id);
+            if(renderer.InspectGpuInFlight().Capacity>1)return renderer.SubmitGpuFrame(packet,id,enqueued);
+            var frame = renderer.DrawSharedGpuFrame(packet.OwnedInput, packet.Sequence);
+            return Task.FromResult(new RenderFrameCompletion(id, frame, renderer.LastReadbackObservation(), enqueued, started,
+                Stopwatch.GetTimestamp(), 0));
+        }, out result);
+    }
+    private bool AcceptFrame(Func<State,Task<RenderFrameCompletion>> operation,out Task<RenderFrameCompletion>? result)
+    {
+        lock(submissionGate)
+        {
+            if(outstandingFrames>=acceptedCapacity){result=null;return false;}
+            outstandingFrames++;
+            try
+            {
+                if(lane.TryEnqueueFrame(operation,out var admitted)){result=AwaitFrame(admitted!);return true;}
+                outstandingFrames--;result=null;return false;
+            }
+            catch{outstandingFrames--;throw;}
+        }
+    }
+    private async Task<RenderFrameCompletion> AwaitFrame(Task<Task<RenderFrameCompletion>> admitted)
+    {
+        try{return await (await admitted.ConfigureAwait(false)).ConfigureAwait(false);}
+        finally{lock(submissionGate)outstandingFrames--;}
     }
     internal Task<PipelineFrameCapture> Draw(long id, RenderFramePacket packet, bool capture)
         => Control(id, renderer =>
@@ -156,7 +284,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             return capture ? renderer.CaptureComposition(packet.Scene, packet.SceneId)
                 : renderer.DrawComposition(packet.Scene, packet.SceneId);
         });
-    public Task BarrierAsync() => lane.BarrierAsync();
+    public Task BarrierAsync() => lane.EnqueueControl(s=>{foreach(var entry in s.Renderers.Values)entry.Renderer.DrainGpuFrames();return true;});
     public Task CloseAsync() => lane.CloseAsync();
     public void Dispose() => lane.Dispose();
     public async ValueTask DisposeAsync()
@@ -198,6 +326,26 @@ public sealed class RenderThreadRenderer : IDisposable
     }
     public Task<RenderFrameCompletion> SubmitAsync(RenderFramePacket packet)
         => TrySubmit(packet, out var result) ? result! : Task.FromException<RenderFrameCompletion>(new RenderContractException("RENDER_THREAD_FRAME_CAPACITY"));
+    public bool TrySubmit(RenderForwardFramePacket packet, out Task<RenderFrameCompletion>? completion)
+    {
+        ArgumentNullException.ThrowIfNull(packet);
+        lock (retirementGate)
+        {
+            if (IsRetired || retirementTask is { IsCompletedSuccessfully: true } || retirementTask is { IsCompleted: false })
+            { completion = null; return false; }
+            return host.TrySubmit(Id, packet, out completion);
+        }
+    }
+    public Task<bool> HasColorHistoryAsync() => host.Control(Id, r => r.HasColorHistory);
+    public Task<RenderMotionObservation?> InspectRenderMotionAsync() => host.Control(Id, r => r.InspectRenderMotion());
+    public Task ResetTemporalHistoryAsync(string reason) => host.Control(Id, r => { r.ResetTemporalHistory(reason); return true; });
+    public Task ResetColorHistoryAsync(string reason) => host.Control(Id, r => { r.ResetColorHistory(reason); return true; });
+    public Task SetColorUniformsAsync(string passId, IReadOnlyDictionary<string, float[]> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var owned = values.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
+        return host.Control(Id, r => { r.SetColorUniforms(passId, owned); return true; });
+    }
     public Task<PipelineFrameCapture> DrawCompositionAsync(RenderSceneFrame scene, string sceneId,
         IEnumerable<RenderShaderParameterUpdate>? updates = null) => host.Draw(Id, new(scene, sceneId, 1, updates), false);
     public Task<PipelineFrameCapture> CaptureCompositionAsync(RenderSceneFrame scene, string sceneId,
@@ -214,7 +362,8 @@ public sealed class RenderThreadRenderer : IDisposable
         => AcknowledgeSharedGpuReleaseCompletionAsync(release);
     /// <summary>Exact release accepted on the owner; timestamp is after its slot state is updated.</summary>
     public Task<long> AcknowledgeSharedGpuReleaseCompletionAsync(SharedGpuRelease release)
-        => host.Control(Id, r => { r.AcknowledgeSharedGpuRelease(release); return Stopwatch.GetTimestamp(); });
+        => host.Control(Id, r => { r.AcknowledgeSharedGpuRelease(release); return Stopwatch.GetTimestamp(); },false);
+    public Task<RenderGpuInFlightObservation> InspectGpuInFlightAsync()=>host.Control(Id,r=>r.InspectGpuInFlight(),false);
     public Task<ColorPassInspection[]> InspectColorPipelineAsync() => host.Control(Id, r => r.InspectColorPipeline());
     public Task<ColorHistoryState[]> InspectColorHistoryAsync() => host.Control(Id, r => r.InspectColorHistory());
     public Task<ColorPipelinePlan> ExportColorPipelineAsync() => host.Control(Id, r => r.ExportColorPipeline());

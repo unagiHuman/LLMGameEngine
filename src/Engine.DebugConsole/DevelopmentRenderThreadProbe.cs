@@ -1,0 +1,156 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Engine.Gameplay;
+using Engine.Gameplay.Development;
+using Engine.Rendering.Vulkan;
+
+namespace Engine.DebugConsole;
+
+/// <summary>Short real Console/Runner integration; each IPC request still completes serially.</summary>
+internal static class DevelopmentRenderThreadProbe
+{
+    internal static void Run(DevelopmentController controller,DevelopmentConfiguration config,List<GameCheck> checks,
+        List<string> captures,string pipelinePath)
+    {
+        void Check(string name,bool passed,string detail="")
+        {checks.Add(new(name,passed,detail));if(!passed)throw new GameException("DEV_RENDER_THREAD_CONSOLE_"+name);}
+        Check("explicit-threaded-fixed-product-scope",config.Runtime=="CoreCLR"&&!config.Cpu&&config.GpuDisplay&&config.BuiltRunner is not null
+            &&Environment.GetEnvironmentVariable("ENGINE_DEVELOPMENT_RENDER_THREAD")=="1",
+            "Explicit probe uses a private copy of built CoreCLR products; no Restore/Build, current Source inventory remains a mutation guard.");
+        byte[] baseline=DevelopmentPipelineProbe.ReadPayload(pipelinePath);
+        var package=DevelopmentPipelinePackage.Load(baseline);
+        Check("bounded-owned-pipeline",package.Settings.RenderWidth<=256&&package.Settings.RenderHeight<=256,
+            "Diagnostic package dimensions retain existing limits; shared producer owns separate 1920x1080 resources.");
+        if(config.Water is not null)Check("water-four-history-coverage",package.ColorPipeline?.InspectHistory().Length==4,
+            "Foam, previous vertices, packed surface and HDR exercise the ordinary single-GPU-frame path.");
+        var client=controller.Client;
+        Check("real-separate-producer",client.ProcessId!=Environment.ProcessId&&client.Accepted.ProcessId==client.ProcessId);
+        var applied=client.Request("asset",asset:DevelopmentPipelineProbe.Candidate(baseline,client.CurrentView.RenderEpoch)).GetAwaiter().GetResult();
+        Check("initial-owned-asset-applied",applied.Status=="ok"&&applied.AssetUpdate is{Applied:true},applied.Code??"");
+        using var host=new DevelopmentGameViewHost(config,controller,false);
+        host.SetAutomaticGiPollingForProbe(false);host.DrainGpuPresentsForProbe();
+        Check("actual-console-1080p-present",host.HasNativeWindow&&host.GpuObservation is{Width:1920,Height:1080,PresentCount:>0,ImageReadbackBytes:0,CpuImageTransferBytes:0}
+            &&host.GdiScanlines==0);
+        Owner(client,false,"initial-owner");
+
+        host.Click(DevelopmentGameViewHost.PlayId);host.WaitPending();client=controller.Client;
+        long initialTick=client.CurrentView.Game.Tick;
+        var slots=new HashSet<int>();
+        for(int i=0;i<6;i++){host.AdvanceGpuForProbe(1);slots.Add(host.GpuSlot);}
+        host.StopAutomaticForProbe();host.Click(DevelopmentGameViewHost.PauseId);host.DrainGpuPresentsForProbe();
+        Check("play-six-ticks-three-slots-zero-images",client.CurrentView.Game.Tick>=initialTick+6&&slots.SetEquals([0,1,2])
+            &&host.GpuObservation is{ImageReadbackBytes:0,CpuImageTransferBytes:0}&&host.GpuDiagnostics is{Captures:0,ReadbackBytes:0}
+            &&host.GdiScanlines==0,"The Console still waits for each completed producer reply; this does not certify overlapping Console GPU frames.");
+        string firstCapture=Path.Combine(config.Output,"threaded-play-display");_=host.CaptureGpuDiagnostic(firstCapture);captures.Add(firstCapture);
+        Check("explicit-diagnostic-separated",host.GpuDiagnostics is{Captures:1,ReadbackBytes:8294400});
+
+        var held=client.Accepted;string heldState=DevelopmentFormat.SnapshotJson(held.Snapshot);
+        string heldFrame=JsonSerializer.Serialize(held.Frame,DevelopmentJson.Default.DevFrameBundle);
+        Guid? heldConnection=host.GpuConnectionId;byte[] malformed=baseline.ToArray();malformed[0]^=1;
+        var rejected=client.Request("asset",asset:DevelopmentPipelineProbe.Candidate(malformed,client.CurrentView.RenderEpoch)).GetAwaiter().GetResult();host.RefreshGpuForProbe();
+        Check("failed-asset-keeps-old-state-frame-connection",rejected.Status=="rejected"&&DevelopmentFormat.SnapshotJson(rejected.Snapshot)==heldState
+            &&JsonSerializer.Serialize(rejected.Frame,DevelopmentJson.Default.DevFrameBundle)==heldFrame&&host.GpuConnectionId==heldConnection&&!client.Exited,
+            rejected.Code??"Malformed complete candidate is rejected without replacing the accepted owner.");
+
+        long epoch=client.CurrentView.RenderEpoch;int pid=client.ProcessId;
+        host.SetPipelineReloadFile(pipelinePath);host.Click(DevelopmentGameViewHost.PipelineReloadId);
+        var clock=Stopwatch.StartNew();
+        while(host.PipelineReloadInProgress)
+        {
+            host.PumpMessages();host.TimerMessage();
+            if(host.LastError is not null)throw new GameException(host.LastError);
+            if(clock.Elapsed>TimeSpan.FromSeconds(90))throw new GameException("DEV_RENDER_THREAD_CONSOLE_RELOAD_TIMEOUT");
+            Thread.Sleep(1);
+        }
+        host.StopAutomaticForProbe();host.DrainGpuPresentsForProbe();client=controller.Client;
+        Check("staged-reload-reconnect-same-producer",host.LastPipelineReloadStatus=="applied"&&client.ProcessId==pid&&client.CurrentView.RenderEpoch==epoch+1
+            &&host.GpuConnectionId!=heldConnection&&Convert.FromBase64String(client.Accepted.Snapshot.State.Visual.Assets.Single(a=>a.Kind=="render-pipeline").PayloadBase64).SequenceEqual(baseline),
+            host.LastPipelineReloadCode??"Private staged preparation hands the idle candidate to the permanent GPU owner; the old producer retires there.");
+        Owner(client,false,"replacement-owner");
+        if(package.ColorPipeline?.InspectHistory().Length==4)
+        {
+            using var observation=JsonDocument.Parse(client.Accepted.Frame!.RendererObservationJson);
+            Check("diagnostic-four-history-reload",observation.RootElement.GetProperty("computeHistory").GetArrayLength()==4,
+                "Diagnostic metadata observes four declared histories; GPU producer ownership is checked separately.");
+        }
+
+        string snapshot=DevelopmentFormat.SnapshotJson(client.Accepted.Snapshot);
+        string? coldHash=null;
+        for(int restart=1;restart<=2;restart++)
+        {
+            pid=client.ProcessId;heldConnection=host.GpuConnectionId;
+            host.Click(DevelopmentGameViewHost.RestartId);host.DrainGpuPresentsForProbe();client=controller.Client;
+            Check("exact-cold-restart-"+restart,client.ProcessId!=pid&&host.GpuConnectionId!=heldConnection
+                &&DevelopmentFormat.SnapshotJson(client.Accepted.Snapshot)==snapshot
+                &&host.GpuObservation is{Width:1920,Height:1080,PresentCount:>0,ImageReadbackBytes:0,CpuImageTransferBytes:0});
+            Owner(client,false,"cold-owner-"+restart);
+            string capture=Path.Combine(config.Output,"threaded-cold-display-"+restart);string hash=host.CaptureGpuDiagnostic(capture);captures.Add(capture);
+            if(coldHash is not null)Check("two-cold-schedules-pixels-identical",hash==coldHash,
+                "Two fresh owners render the exact restored Snapshot with the same cold schedule; warm History pixels are not persisted.");
+            coldHash=hash;
+        }
+        host.Dispose();
+        Check("old-runner-retirement-completed-after-consumer",controller.PendingGpuRetirementCount==0,
+            "Successful Restart retains the old connected process until UI-thread consumer disposal and exact Release/gpuDisconnect complete; only then may the old Runner exit.");
+        Check("consumer-native-nt-reclaimed",host.GpuRetirements.Count>=3&&host.GpuRetirements.All(r=>
+            r.Resources is{Live:0,AllocationBytes:0,DeviceDestroyed:true,IdleResult:0}&&r.Resources.Created==r.Resources.Destroyed
+            &&r.Resources.NtHandlesOpened==r.Resources.NtHandlesClosed&&r.Resources.Submitted==r.Resources.Completed
+            &&r.Observation.PendingPresentCount==0&&r.Observation.ImageReadbackBytes==0&&r.Observation.CpuImageTransferBytes==0));
+
+        string[] connections=Directory.EnumerateDirectories(config.Output,"connection-*").Order(StringComparer.Ordinal).ToArray();
+        Check("three-actual-runner-generations",connections.Length==3);
+        int gpuRetirements=0,handleObservations=0;
+        foreach(string connection in connections)
+        {
+            using(var shutdown=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(connection,"shutdown.json"))))
+                Check("graceful-shutdown-"+Path.GetFileName(connection),shutdown.RootElement.GetProperty("exited").GetBoolean()
+                    &&shutdown.RootElement.GetProperty("exitCode").GetInt32()==0&&shutdown.RootElement.GetProperty("operation").GetString()=="graceful exit");
+            string evidence=Path.Combine(connection,"runner","renderer-evidence");
+            OwnerFile(Path.Combine(evidence,"gpu-render-thread.json"),true,"closed-"+Path.GetFileName(connection));
+            Check("no-unrecovered-owner-"+Path.GetFileName(connection),!File.Exists(Path.Combine(evidence,"gpu-unrecovered-owners.json")));
+            using(var retired=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(evidence,"renderer-retirements.json"))))
+            {
+                int localGpu=0;
+                foreach(var receipt in retired.RootElement.EnumerateArray())
+                {
+                    var resource=receipt.GetProperty("resources");
+                    Check("producer-native-"+Path.GetFileName(connection)+"-"+resource.GetProperty("created").GetInt64(),NativeClosed(resource)
+                        &&receipt.GetProperty("deviceDestroyed").GetBoolean()&&receipt.GetProperty("deviceWaitIdleResult").GetInt32()==0);
+                    if(receipt.GetProperty("reason").GetString()!.StartsWith("gpu-",StringComparison.Ordinal))localGpu++;
+                }
+                Check("producer-gpu-retirement-"+Path.GetFileName(connection),localGpu>0);gpuRetirements+=localGpu;
+            }
+            foreach(string file in Directory.EnumerateFiles(evidence,"gpu-producer-handles-*.json"))
+            {
+                using var handles=JsonDocument.Parse(File.ReadAllBytes(file));var value=handles.RootElement;
+                Check("producer-export-nt-"+Path.GetFileName(connection)+"-"+Path.GetFileName(file),value.GetProperty("connectionId").ValueKind==JsonValueKind.Null
+                    &&value.GetProperty("slotCount").GetInt32()==0&&value.GetProperty("outstandingSlots").GetInt32()==0
+                    &&value.GetProperty("exportHandlesOpened").GetInt64()==value.GetProperty("exportHandlesClosed").GetInt64()
+                    &&value.GetProperty("processHandlesOpened").GetInt64()==value.GetProperty("processHandlesClosed").GetInt64()
+                    &&value.GetProperty("remoteHandlesDuplicated").GetInt64()==value.GetProperty("remoteHandlesAdopted").GetInt64()+value.GetProperty("remoteHandlesRevoked").GetInt64());
+                handleObservations++;
+            }
+        }
+        Check("closed-producer-recovery-observations",gpuRetirements>=4&&handleObservations>=4,
+            "Per-owner recovery observations can overlap background ledgers; they are not summed as independent native lifetimes.");
+        Check("focused-console-scope",true,
+            "Windows CoreCLR explicit dedicated-owner opt-in: real 1080p Game View, six Play ticks, explicit Capture, rejected Asset retention, staged owned Reload/reconnect, two cold Restarts, exact image comparison, normal image transfer zero, producer/consumer/NT recovery and closed owner evidence. Console IPC completes one request at a time and uses GPU capacity one. No Console CPU/GPU overlap, stable60, arbitrary consumer kill, NativeAOT, SDK or other Target certification.");
+
+        void Owner(DevelopmentClient owner,bool closed,string stage)=>OwnerFile(Path.Combine(owner.RunnerOutput,"renderer-evidence","gpu-render-thread.json"),closed,stage,owner.ProcessId);
+        void OwnerFile(string file,bool closed,string stage,int? expectedPid=null)
+        {
+            using var document=JsonDocument.Parse(File.ReadAllBytes(file));var value=document.RootElement;var thread=value.GetProperty("host");
+            Check("dedicated-owner-"+stage,value.GetProperty("mode").GetString()=="dedicated-gpu-owner"
+                &&(!expectedPid.HasValue||value.GetProperty("processId").GetInt32()==expectedPid.Value)
+                &&thread.GetProperty("ownerThreadId").GetInt32()>0&&thread.GetProperty("ownerThreadId").GetInt32()!=value.GetProperty("callerThreadId").GetInt32()
+                &&thread.GetProperty("closed").GetBoolean()==closed&&thread.GetProperty("terminalFailure").ValueKind==JsonValueKind.Null,
+                file);
+            if(closed)Check("owner-drained-"+stage,thread.GetProperty("activeFrames").GetInt32()==0&&thread.GetProperty("queuedFrames").GetInt32()==0
+                &&thread.GetProperty("activeControls").GetInt32()==0&&thread.GetProperty("queuedControls").GetInt32()==0&&thread.GetProperty("pendingIdleCandidates").GetInt32()==0
+                &&thread.GetProperty("candidateTeardowns").EnumerateArray().All(NativeClosed));
+        }
+    }
+
+    private static bool NativeClosed(JsonElement resource)=>resource.GetProperty("live").GetInt64()==0&&resource.GetProperty("allocationBytes").GetInt64()==0
+        &&resource.GetProperty("created").GetInt64()==resource.GetProperty("destroyed").GetInt64()&&!resource.GetProperty("poisoned").GetBoolean();
+}
