@@ -79,10 +79,11 @@ internal static class DevelopmentScreenPipelineProbe
         Check("screen-initial-cache-and-motion-cold",HistoryFrames(applied).All(f=>f==1)&&HasMotion(applied,true));Owned(applied);
         using(var host=new DevelopmentGameViewHost(config,controller,false))
         {
+            host.DrainGpuPresentsForProbe();
             string GpuState()=> $"runner={controller.Client.ProcessId}; Tick={host.CurrentGameState.Tick}; connection={host.GpuConnectionId}; size={host.GpuObservation?.Width}x{host.GpuObservation?.Height}; Present={host.GpuObservation?.PresentCount}; imageReadback={host.GpuObservation?.ImageReadbackBytes}; imageTransfer={host.GpuObservation?.CpuImageTransferBytes}; captures={host.GpuDiagnostics?.Captures}; diagnosticReadback={host.GpuDiagnostics?.ReadbackBytes}";
             Check("screen-console-1080p-present",host.HasNativeWindow&&host.GpuObservation is{Width:1920,Height:1080,PresentCount:>0,ImageReadbackBytes:0,CpuImageTransferBytes:0},GpuState());
             int switchesBeforePlay=controller.Switches.Count;var clientBeforePlay=client;
-            controller.Play().GetAwaiter().GetResult();host.RefreshGpuForProbe();
+            controller.Play().GetAwaiter().GetResult();host.RefreshGpuForProbe();host.DrainGpuPresentsForProbe();
             // Play may rebuild an exact candidate when the current products or source inventory
             // changed. Its accepted client and the new consumer have their own Present counter.
             client=controller.Client;int activePid=client.ProcessId;
@@ -90,15 +91,16 @@ internal static class DevelopmentScreenPipelineProbe
             Check("screen-play-preserved-state-and-active-runner",controller.Switches.Count-switchesBeforePlay==playSwitches&&DevelopmentFormat.SnapshotJson(client.Accepted.Snapshot)==DevelopmentFormat.SnapshotJson(applied.Snapshot),$"originalRunner={originalPid}; activeRunner={activePid}; exactPlaySwitches={playSwitches}; {GpuState()}");
             long playbackInitialTick=host.CurrentGameState.Tick;long playbackInitialPresents=host.GpuObservation!.PresentCount;
             for(int i=0;i<3;i++)host.AdvanceGpuForProbe(1);
+            host.DrainGpuPresentsForProbe();
             Check("screen-moving-gpu-display-zero-transfer",host.CurrentGameState.Tick-playbackInitialTick==3&&host.GpuObservation!.PresentCount-playbackInitialPresents==3&&host.GpuObservation is{Width:1920,Height:1080,ImageReadbackBytes:0,CpuImageTransferBytes:0}&&host.GpuDiagnostics is{Captures:0,ReadbackBytes:0},$"initialTick={playbackInitialTick}; initialPresent={playbackInitialPresents}; requiredTickDelta=3; requiredPresentDelta=3; {GpuState()}");
             if(deferred)
             {
                 // This changes the actual child HWND/swapchain extent. The shared producer
                 // remains 1920x1080 and the consumer scales it into the Game View region.
                 var resizeConnection=host.GpuConnectionId;long resizePresents=host.GpuObservation!.PresentCount;
-                host.ResizeGpuView(1280,720);host.AdvanceGpuForProbe(1);
+                host.ResizeGpuView(1280,720);host.AdvanceGpuForProbe(1);host.DrainGpuPresentsForProbe();
                 Check("deferred-game-view-resized-present",host.GpuConnectionId==resizeConnection&&host.GpuObservation is{Width:1280,Height:720,ImageReadbackBytes:0,CpuImageTransferBytes:0}&&host.GpuObservation.PresentCount==resizePresents+1,GpuState());
-                host.ResizeGpuView(1920,1080);host.AdvanceGpuForProbe(1);
+                host.ResizeGpuView(1920,1080);host.AdvanceGpuForProbe(1);host.DrainGpuPresentsForProbe();
                 Check("deferred-game-view-restored-1080p-present",host.GpuConnectionId==resizeConnection&&host.GpuObservation is{Width:1920,Height:1080,ImageReadbackBytes:0,CpuImageTransferBytes:0}&&host.GpuObservation.PresentCount==resizePresents+2,GpuState());
             }
             host.Click(DevelopmentGameViewHost.PauseId);var paused=host.Accepted;

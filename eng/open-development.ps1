@@ -6,14 +6,27 @@ param(
     [string]$SdkProject,
     [string]$InputFile,
     [string]$Pipeline,
+    [string]$WaterConfiguration,
+    [string]$PipelineReload,
+    [string]$ProbeFile,
+    [string]$VisibilityFile,
+    [string]$ProbeAuthoring,
     [switch]$GpuGameView,
+    [ValidateSet(0,2,3)][int]$GpuPresentContexts = 0,
     [string]$LaunchReceipt,
     [string]$OutputDirectory = ('artifacts/development-console/open-' + [DateTimeOffset]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))
 )
 
 $ErrorActionPreference = 'Stop'
+if ($GpuPresentContexts -and -not $GpuGameView) { throw 'GpuPresentContexts requires GpuGameView.' }
+if ($ProbeFile -and (-not $Pipeline -or -not $GpuGameView)) { throw 'ProbeFile requires a TPB1/TPB2 Pipeline and GpuGameView.' }
+if ($VisibilityFile -and -not $ProbeFile) { throw 'VisibilityFile requires ProbeFile, a TPB2 Pipeline and GpuGameView.' }
+if ($WaterConfiguration -and ($Game -cne 'Sample' -or $Runtime -cne 'CoreCLR' -or -not $Pipeline -or -not $GpuGameView)) { throw 'WaterConfiguration currently requires the CoreCLR Sample, an owned DPV Pipeline and GpuGameView.' }
+if ($PipelineReload -and (-not $Pipeline -or -not $GpuGameView)) { throw 'PipelineReload requires Pipeline and GpuGameView.' }
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskUtf8 = [Text.UTF8Encoding]::new($false, $true)
+# Match DevelopmentPipelinePackage.Load; Deferred owns DPV5 and compressed Color owns DPV6.
+$taskOwnedPipelineHeaders = @('DPV1', 'DPV2', 'DPV3', 'DPV4', 'DPV5', 'DPV6')
 function Resolve-DevelopmentPath([string]$Path, [switch]$WorkspaceOnly) {
     $taskPath = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $taskRoot $Path }))
     if ($WorkspaceOnly -and -not $taskPath.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Use a new output directory and launch receipt inside this engine workspace.' }
@@ -81,6 +94,34 @@ try {
         if ($taskManifest.schemaVersion -ne 2 -or $taskManifest.gameName -cne [IO.Path]::GetFileNameWithoutExtension($taskProject) -or -not [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($taskManifest.engineRoot)).Equals($taskRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'The selected project is not a generated SDK v2 project for this engine workspace.' }
     }
     if ($InputFile) { $taskInput = Resolve-DevelopmentPath $InputFile; if (-not (Test-Path -LiteralPath $taskInput -PathType Leaf)) { throw 'The recorded input file does not exist.' } }
+    if ($WaterConfiguration) {
+        $taskWaterConfiguration = Resolve-DevelopmentPath $WaterConfiguration
+        $taskWaterInfo = [IO.FileInfo]::new($taskWaterConfiguration)
+        if (-not $taskWaterInfo.Exists -or $taskWaterInfo.Length -le 0 -or $taskWaterInfo.Length -gt 8192) { throw 'WaterConfiguration must name a bounded existing water recipe JSON.' }
+        $taskWaterPipeline = Resolve-DevelopmentPath $Pipeline
+        $taskWaterPipelineInfo = [IO.FileInfo]::new($taskWaterPipeline)
+        if (-not $taskWaterPipelineInfo.Exists -or $taskWaterPipelineInfo.Length -lt 12 -or $taskWaterPipelineInfo.Length -gt 524288) { throw 'WaterConfiguration requires a bounded owned DPV Pipeline.' }
+        $taskWaterHeader = [byte[]]::new(4); $taskWaterStream = [IO.File]::OpenRead($taskWaterPipeline)
+        try { $taskWaterStream.ReadExactly($taskWaterHeader) } finally { $taskWaterStream.Dispose() }
+        if ([Text.Encoding]::ASCII.GetString($taskWaterHeader) -cnotin $taskOwnedPipelineHeaders) { throw 'WaterConfiguration requires an owned DPV1 through DPV6 Pipeline.' }
+    }
+    if ($PipelineReload) {
+        $taskPipelineReload = Resolve-DevelopmentPath $PipelineReload
+        $taskReloadInfo = [IO.FileInfo]::new($taskPipelineReload)
+        if (-not $taskReloadInfo.Exists -or $taskReloadInfo.Length -lt 12 -or $taskReloadInfo.Length -gt 524288) { throw 'PipelineReload must name a bounded existing owned DPV Pipeline.' }
+        $taskReloadHeader = [byte[]]::new(4); $taskReloadStream = [IO.File]::OpenRead($taskPipelineReload)
+        try { $taskReloadStream.ReadExactly($taskReloadHeader) } finally { $taskReloadStream.Dispose() }
+        if ([Text.Encoding]::ASCII.GetString($taskReloadHeader) -cnotin $taskOwnedPipelineHeaders) { throw 'PipelineReload must name an owned DPV1 through DPV6 Pipeline.' }
+    }
+    if ($ProbeFile) {
+        $taskProbePipeline = Resolve-DevelopmentPath $Pipeline
+        $taskProbePipelineInfo = [IO.FileInfo]::new($taskProbePipeline)
+        if (-not $taskProbePipelineInfo.Exists -or $taskProbePipelineInfo.Length -lt 48 -or $taskProbePipelineInfo.Length -gt 524288) { throw 'ProbeFile requires a bounded TPB1 Pipeline.' }
+        $taskProbeHeader = [byte[]]::new(4); $taskProbeStream = [IO.File]::OpenRead($taskProbePipeline)
+        try { $taskProbeStream.ReadExactly($taskProbeHeader) } finally { $taskProbeStream.Dispose() }
+        $taskProbeMagic = [Text.Encoding]::ASCII.GetString($taskProbeHeader)
+        if ($taskProbeMagic -cnotin @('TPB1','TPB2') -or (($taskProbeMagic -ceq 'TPB2') -ne [bool]$VisibilityFile)) { throw 'ProbeFile requires TPB1 without VisibilityFile, or TPB2 with VisibilityFile.' }
+    }
     New-Item -ItemType Directory -Path $taskOutput | Out-Null; $taskOutputOwned = $true
     $taskPwsh = (Get-Command pwsh -ErrorAction Stop).Source
     $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
@@ -97,7 +138,11 @@ try {
     Invoke-DevelopmentPreparation 'fixed-sdk-bootstrap' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap.ps1'))
     Invoke-DevelopmentPreparation 'fixed-shader-bootstrap' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap-shaders.ps1'))
     $taskShaders = Join-Path $taskOutput 'shaders'; $taskDevelopmentShaders = Join-Path $taskOutput 'development-shaders'
-    Invoke-DevelopmentPreparation 'fixed-p6-shaders' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'build-p6-shaders.ps1'), '-OutputDirectory', $taskShaders)
+    if ($WaterConfiguration -or $PipelineReload) {
+        Invoke-DevelopmentPreparation 'fixed-pipeline-shaders' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'build-pipeline-shaders.ps1'), '-OutputDirectory', $taskShaders)
+    } else {
+        Invoke-DevelopmentPreparation 'fixed-p6-shaders' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'build-p6-shaders.ps1'), '-OutputDirectory', $taskShaders)
+    }
     Invoke-DevelopmentPreparation 'fixed-development-shaders' $taskPwsh @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'build-development-shaders.ps1'), '-OutputDirectory', $taskDevelopmentShaders)
     if (-not $InputFile) {
         $taskProbe = Build-DevelopmentTool 'Engine.Gameplay.Probe'; $taskInputs = Join-Path $taskOutput 'recorded-input'
@@ -120,20 +165,27 @@ try {
             Invoke-DevelopmentPreparation ('generated-locked-restore-' + $taskAot) $taskDotnet @('restore', $taskProject, '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--locked-mode')
         }
     }
-    $taskAot = $(if ($Runtime -ceq 'NativeAOT') { 'true' } else { 'false' })
+    $taskConsoleRuntime = $(if ($ProbeAuthoring) { 'CoreCLR' } else { $Runtime })
+    $taskAot = $(if ($taskConsoleRuntime -ceq 'NativeAOT') { 'true' } else { 'false' })
     if ($Runtime -ceq 'NativeAOT') { Invoke-DevelopmentPreparation 'locked-windows-sdk' $taskDotnet @('restore', (Join-Path $PSScriptRoot 'WindowsSdk/WindowsSdk.csproj'), '--locked-mode') }
     $taskConsoleProducts = Join-Path $taskOutput 'console-build'
     Invoke-DevelopmentPreparation 'console-locked-restore' $taskDotnet @('restore', 'src/Engine.DebugConsole/Engine.DebugConsole.csproj', '-r', 'win-x64', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '--locked-mode')
-    Invoke-DevelopmentPreparation 'console-build' $taskDotnet @($(if ($Runtime -ceq 'NativeAOT') { 'publish' } else { 'build' }), 'src/Engine.DebugConsole/Engine.DebugConsole.csproj', '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '-o', $taskConsoleProducts)
+    Invoke-DevelopmentPreparation 'console-build' $taskDotnet @($(if ($taskConsoleRuntime -ceq 'NativeAOT') { 'publish' } else { 'build' }), 'src/Engine.DebugConsole/Engine.DebugConsole.csproj', '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:EnableGameDevelopment=true', ('-p:PublishAot=' + $taskAot), '-o', $taskConsoleProducts)
     foreach ($taskLock in $taskOriginalLocks) { if ((Get-FileHash -LiteralPath $taskLock.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $taskLock.sha256) { throw ('An original project lock changed: ' + $taskLock.path) } }
     $taskHead = @(& git -c ('safe.directory=' + $taskRoot.Replace('\', '/')) -C $taskRoot rev-parse --verify HEAD 2>$null)
     if ($LASTEXITCODE -ne 0 -or $taskHead.Count -ne 1 -or $taskHead[0] -notmatch '^[0-9a-f]{40}$') { throw 'An actual Git source revision is required.' }
     $taskConsoleOutput = Join-Path $taskOutput 'console-session'
     $taskArguments = @('--game-development', '--root', $taskRoot, '--dotnet', $taskDotnet, '--project', $taskProject, '--runtime', $Runtime, '--input', $taskInput, '--shaders', (Join-Path $taskShaders 'a'), '--development-shaders', (Join-Path $taskDevelopmentShaders 'a'), '--output', $taskConsoleOutput, '--source-revision', $taskHead[0].Trim())
     if($GpuGameView){$taskArguments+=@("--gpu-game-view")}
+    if($GpuPresentContexts){$taskArguments+=@('--gpu-present-contexts',$GpuPresentContexts.ToString([Globalization.CultureInfo]::InvariantCulture))}
     if($Pipeline){$taskArguments+=@('--pipeline',(Resolve-DevelopmentPath $Pipeline))}
-    $taskExecutable = $(if ($Runtime -ceq 'CoreCLR') { $taskDotnet } else { Join-Path $taskConsoleProducts 'Engine.DebugConsole.exe' })
-    if ($Runtime -ceq 'CoreCLR') { $taskArguments = @((Join-Path $taskConsoleProducts 'Engine.DebugConsole.dll')) + $taskArguments }
+    if($WaterConfiguration){$taskArguments+=@('--water',$taskWaterConfiguration)}
+    if($PipelineReload){$taskArguments+=@('--pipeline-reload',$taskPipelineReload)}
+    if($ProbeFile){$taskArguments+=@('--probe-file',(Resolve-DevelopmentPath $ProbeFile))}
+    if($VisibilityFile){$taskArguments+=@('--visibility-file',(Resolve-DevelopmentPath $VisibilityFile))}
+    if($ProbeAuthoring){$taskArguments+=@('--probe-authoring',(Resolve-DevelopmentPath $ProbeAuthoring))}
+    $taskExecutable = $(if ($taskConsoleRuntime -ceq 'CoreCLR') { $taskDotnet } else { Join-Path $taskConsoleProducts 'Engine.DebugConsole.exe' })
+    if ($taskConsoleRuntime -ceq 'CoreCLR') { $taskArguments = @((Join-Path $taskConsoleProducts 'Engine.DebugConsole.dll')) + $taskArguments }
     Write-DevelopmentJson (Join-Path $taskOutput 'selection.json') @{ runtime = $Runtime; game = $Game; project = $taskProject; input = $taskInput; inputSha256 = (Get-FileHash -LiteralPath $taskInput -Algorithm SHA256).Hash.ToLowerInvariant(); sourceRevision = $taskHead[0].Trim(); consoleOutput = $taskConsoleOutput; interactive = $true }
     Invoke-DevelopmentPreparation 'visible-development-console' $taskExecutable $taskArguments -VisibleConsole
 } catch {

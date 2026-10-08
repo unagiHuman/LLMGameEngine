@@ -1,0 +1,4 @@
+{
+  "type": "Samples.TidalCove.TidalCoveUnderwaterLiveModule",
+  "files": ["Scene.cs", "Pipeline.cs", "Module.cs"]
+}

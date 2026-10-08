@@ -87,6 +87,12 @@
           "Engine.Reload": "[1.0.0, )"
         }
       },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
       "engine.reload": {
         "type": "Project",
         "dependencies": {
@@ -95,6 +101,12 @@
       },
       "engine.rendering": {
         "type": "Project"
+      },
+      "engine.rendering.live": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Rendering.Vulkan": "[1.0.0, )"
+        }
       },
       "engine.rendering.vulkan": {
         "type": "Project",

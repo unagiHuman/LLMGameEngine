@@ -46,6 +46,16 @@ internal static class DevelopmentBufferSuite
         var ready = server.Ready();
         DevRequest Request(int sequence, int count) => new(1, sequence, runId, 1, "previewAdvanceBinary", TickCount: count);
         var first = server.ExecutePreview(Request(1, 1)); var firstBytes = first.Frame!.ColorRgbaBytes!.ToArray();
+        var canonical=JsonSerializer.Serialize(first.View!,DevelopmentJson.Default.DevPreviewState);
+        Check("preview-identity-canonical",DevelopmentFormat.PreviewCanonical(first.View!)==canonical);
+        Check("preview-identity-domain",DevelopmentFormat.PreviewBindingCanonical(first.View!)=="p6-preview-state-v1\n"+canonical);
+        Check("preview-identity-exact-hash",DevelopmentFormat.PreviewHash(first.View!)==GameFormat.Hash("p6-preview-state-v1\n"+canonical));
+        var changedView=first.View! with{Game=first.View!.Game with{Settings=first.View.Game.Settings with{Muted=!first.View.Game.Settings.Muted}}};
+        Check("preview-identity-new-state",DevelopmentFormat.PreviewHash(changedView)!=DevelopmentFormat.PreviewHash(first.View!));
+        _=DevelopmentFormat.PreviewHash(first.View!);
+        long hashAllocationStart=GC.GetAllocatedBytesForCurrentThread();
+        for(int i=0;i<128;i++){_=DevelopmentFormat.PreviewCanonical(first.View!);_=DevelopmentFormat.PreviewBindingCanonical(first.View!);_=DevelopmentFormat.PreviewHash(first.View!);}
+        Check("preview-identity-reuse-allocation-zero",GC.GetAllocatedBytesForCurrentThread()==hashAllocationStart);
         var firstPass = first.Frame.Passes[0];
         synthetic.LastColor![0] ^= 255; synthetic.LastPasses![0] = firstPass with { PassId = "provider-mutation" };
         var rejected = server.ExecutePreview(Request(2, 0));

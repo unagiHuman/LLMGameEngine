@@ -41,7 +41,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public ShaderCookProduct Cook(RenderShaderDefinition shader, CancellationToken cancellation = default)
         => Cook(shader.Program, shader.Kind, cancellation,shader.Samples.Values.Any(s=>s.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float));
     public ShaderCookProduct Cook(RenderShaderDefinition shader,RenderBufferFormat outputFormat,CancellationToken cancellation=default)
-    {if(shader.Kind!=RenderShaderKind.Compute||!Enum.IsDefined(outputFormat))throw new RenderContractException("RENDER_BUFFER_FORMAT");return Cook(shader.Program,shader.Kind,cancellation,outputFormat!=RenderBufferFormat.Rgba32Float||shader.Samples.Values.Any(s=>s.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float));}
+    {if(shader.Kind!=RenderShaderKind.Compute||!Enum.IsDefined(outputFormat))throw new RenderContractException("RENDER_BUFFER_FORMAT");if(shader.Program.ComputePairOutputs is not null&&outputFormat!=RenderBufferFormat.Rgba32Float)throw new RenderContractException("RENDER_COMPUTE_PAIR_FORMAT");return Cook(shader.Program,shader.Kind,cancellation,outputFormat!=RenderBufferFormat.Rgba32Float||shader.Samples.Values.Any(s=>s.BufferProducer?.Format is {} format&&format!=RenderBufferFormat.Rgba32Float));}
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
@@ -128,7 +128,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         Compile(compiler, sourcePath, binary, "authoredMain", "compute", Path.Combine(output, "compiler.log"), cancellation,
             (log, line) => generated.CompilerDiagnostic(log, line), compilerStarted: compilerStarted, compilerCompleted: compilerCompleted);
         var manifest = new PostShaderManifest(1, "slang-2026.19", HashFile(compiler), "spirv", "spirv_1_3", generated.Manifest!.BindingAbi,
-            "authoredMain", "main", program.IrSha256, HashFile(sourcePath), HashFile(binary), HashFile(binary + ".reflection.json"), "");
+            "authoredMain", "main", program.IrSha256, HashFile(sourcePath), HashFile(binary), HashFile(binary + ".reflection.json"), ""){ComputePairOutputs=program.ComputePairOutputs};
         manifest = manifest with { CacheKey = PostShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json");
         File.WriteAllText(path, JsonSerializer.Serialize(manifest, PostPackageJson.Default.PostShaderManifest), new UTF8Encoding(false));

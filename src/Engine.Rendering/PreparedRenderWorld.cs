@@ -8,6 +8,24 @@ public sealed class PreparedRenderWorld
     public int VisibleCount{get;private set;}public int CulledCount{get;private set;}
     public PreparedRenderWorld(int capacity){if(capacity is <1 or >4096)throw new RenderContractException("EXTRACTION_CAPACITY");visible=new ForwardInstance[capacity];}
     public ForwardInstance At(int index)=>visible[index]??throw new RenderContractException("EXTRACTION_INDEX");
+    /// <summary>Conservative clip-plane test for identity-position vertex programs. A margin retains boundary geometry.</summary>
+    public static bool IsVisible(ForwardScene scene,ForwardInstance instance,float margin=0)
+    {
+        if(!float.IsFinite(margin)||margin<0)throw new RenderContractException("EXTRACTION_MARGIN");
+        Matrix4x4 transform=instance.World*scene.Camera.ViewProjection;
+        if(!RenderMath.Finite(transform))throw new RenderContractException("EXTRACTION_NONFINITE");
+        Span<bool> outside=stackalloc bool[6];outside.Fill(true);
+        foreach(var vertex in scene.Meshes[instance.MeshIndex].Vertices)
+        {
+            var p=Vector4.Transform(new Vector4(vertex.Position,1),transform);
+            if(!RenderMath.Finite(p))throw new RenderContractException("EXTRACTION_NONFINITE");
+            float epsilon=margin*MathF.Max(1,MathF.Abs(p.W));
+            outside[0]&=p.X< -p.W-epsilon;outside[1]&=p.X>p.W+epsilon;
+            outside[2]&=p.Y< -p.W-epsilon;outside[3]&=p.Y>p.W+epsilon;
+            outside[4]&=p.Z< -epsilon;outside[5]&=p.Z>p.W+epsilon;
+        }
+        return !outside.Contains(true);
+    }
     public void Extract(ForwardScene scene)
     {
         if(scene.Instances.Length>visible.Length)throw new RenderContractException("EXTRACTION_CAPACITY");VisibleCount=0;CulledCount=0;

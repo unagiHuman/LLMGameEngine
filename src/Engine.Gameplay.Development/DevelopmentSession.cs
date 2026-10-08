@@ -79,6 +79,8 @@ public sealed class DevelopmentSession
         value.RunMode, value.DataRevision, value.CodeEpoch, value.SimEpoch, value.RenderEpoch, value.BranchId,
         value.Goal.ActiveCodeSha256, value.Goal.GoalThresholdRaw, value.Visual.ManifestSha256);
     public DevPreviewState PreviewState() { Owner(false); return Preview(state, previewGame?.State, previewGameHash); }
+    /// <summary>Accepted scene without serializing the full recovery snapshot or Input tape.</summary>
+    public GameScene AcceptedScene() { Owner(false); return ScenePrefab.ValidateAndClone(previewGame?.Scene ?? state.RuntimeScene); }
     public DevPreparedPreview PreparePreviewTicks(int count)
     {
         Owner(false); if (count is < 1 or > MaximumAdvanceTicks) throw new GameException("DEV_ADVANCE_BOUNDS");
@@ -335,7 +337,7 @@ public sealed class DevelopmentSession
         string? previous = null;
         foreach (var asset in visual.Assets)
         {
-            if (asset is null || asset.Kind is not ("mesh" or "texture" or "forward-fragment" or "render-pipeline") || asset.StableId is not { Length: > 0 and <= 128 } || (asset.EncodingVersion != 1 && (asset.Kind != "texture" || asset.EncodingVersion != 2)) || !GameFormat.IsHash(asset.SourceSha256) || !GameFormat.IsHash(asset.CookedSha256) || asset.SourceDescriptor is not { Length: > 0 and <= 1024 }) throw new GameException("DEV_VISUAL_ASSET");
+            if (asset is null || asset.Kind is not ("mesh" or "texture" or "forward-fragment" or "render-pipeline") || asset.StableId is not { Length: > 0 and <= 128 } || (asset.EncodingVersion != 1 && !(asset.Kind == "texture" && asset.EncodingVersion == 2 || asset.Kind == "render-pipeline" && asset.EncodingVersion is 2 or 3 or 4)) || !GameFormat.IsHash(asset.SourceSha256) || !GameFormat.IsHash(asset.CookedSha256) || asset.SourceDescriptor is not { Length: > 0 and <= 1024 }) throw new GameException("DEV_VISUAL_ASSET");
             string key = asset.Kind + ":" + asset.StableId; if (previous is not null && string.CompareOrdinal(previous, key) >= 0) throw new GameException("DEV_VISUAL_ORDER"); previous = key;
             byte[] bytes = Decode(asset.PayloadBase64, 1024 * 1024); if (bytes.LongLength != asset.LogicalBytes || GameFormat.Hash(bytes) != asset.CookedSha256) throw new GameException("DEV_VISUAL_HASH");
         }

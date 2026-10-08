@@ -65,6 +65,8 @@ public sealed class RenderGBufferLightingDefinition
     public RenderGBufferLightingDefinition WithLighting(RenderLighting? lighting) => new(owner, Program, Layout, Binding.WithLighting(lighting));
     public RenderGBufferLightingDefinition WithCubes(IReadOnlyDictionary<string, TextureCubeAsset> cubes) => new(owner, Program, Layout, Binding.WithCubes(cubes));
     public RenderGBufferLightingDefinition WithShadows(IReadOnlyDictionary<string, RenderDirectionalShadow> shadows) => new(owner, Program, Layout, Binding.WithShadows(shadows));
+    /// <summary>Replace a complete immutable value binding atomically, including related Light/Shadow changes.</summary>
+    public RenderGBufferLightingDefinition WithBinding(RenderGBufferLightingBinding binding) => new(owner, Program, Layout, binding);
     public RenderGBufferLightingDefinition WithParameter(RenderShaderParameter<ShaderFloat> parameter, float value) => Change(parameter, [value]);
     public RenderGBufferLightingDefinition WithParameter(RenderShaderParameter<ShaderFloat2> parameter, Vector2 value) => Change(parameter, [value.X, value.Y]);
     public RenderGBufferLightingDefinition WithParameter(RenderShaderParameter<ShaderFloat3> parameter, Vector3 value) => Change(parameter, [value.X, value.Y, value.Z]);

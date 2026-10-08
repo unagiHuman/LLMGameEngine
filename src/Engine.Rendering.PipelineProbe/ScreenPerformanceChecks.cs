@@ -85,12 +85,13 @@ internal static partial class Program
 
 internal static partial class GpuSharingProbe
 {
-    internal static GpuPerformanceCase Performance(string packagePath,string output,Func<ForwardFrameInput> input,double saveMilliseconds,string? effectPrefix=null,double measureSeconds=6)
+    internal static GpuPerformanceCase Performance(string packagePath,string output,Func<ForwardFrameInput> input,double saveMilliseconds,string? effectPrefix=null,double measureSeconds=6,bool pipelined=false,int contextCount=3)
     {
         if(!double.IsFinite(measureSeconds)||measureSeconds is <1 or >30)throw new RenderContractException("PERFORMANCE_DURATION");
+        if(pipelined&&(contextCount is <2 or >3))throw new RenderContractException("PERFORMANCE_PRESENT_CONTEXT_COUNT");
         Directory.CreateDirectory(output);string profileDirectory=Path.Combine(output,"profiles"),consumerOutput=Path.Combine(output,"consumer");Directory.CreateDirectory(consumerOutput);
         string? previousProfile=Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY");Environment.SetEnvironmentVariable("ENGINE_GPU_PROFILE_DIRECTORY",profileDirectory);
-        var result=new GpuPerformanceCase();ForwardRenderer? renderer=null;Process? child=null;bool closed=false;
+        var result=new GpuPerformanceCase{Pipelined=pipelined,PresentContexts=pipelined?contextCount:1,CompletionScope=(pipelined?"Frame RPC duration ends after draw Fence/source release. ":"Frame RPC duration includes the current Present Fence. ")+"PresentPerSecond counts successful QueuePresentKHR calls with observed maintenance1 resource-retirement Fences, including boundary-drain time; it does not prove physical presentation or scanout completion."};ForwardRenderer? renderer=null;Process? child=null;bool closed=false;
         var frames=new List<GpuPerformanceFrame>();var stderr=Task.FromResult("");
         void Require(bool good,string code){if(!good)throw new RenderContractException(code);}
         try
@@ -101,24 +102,36 @@ internal static partial class GpuSharingProbe
             var start=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
             if(RuntimeFeature.IsDynamicCodeSupported)start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory,"Engine.Rendering.PipelineProbe.dll"));foreach(string arg in new[]{"gpu-share-probe","--consumer","--output",consumerOutput})start.ArgumentList.Add(arg);
             child=Process.Start(start)??throw new IOException("PERFORMANCE_CHILD");stderr=child.StandardError.ReadToEndAsync();result.ConsumerProcessId=child.Id;
-            var connection=renderer.ConfigureGpuSharing(child.Id,1920,1080);Write(child.StandardInput,new("connect",Connection:connection));
+            var connection=renderer.ConfigureGpuSharing(child.Id,1920,1080);Write(child.StandardInput,new("connect",Connection:connection,Pipelined:pipelined,ContextCount:contextCount));
             var adopted=Read(child.StandardOutput);Require(adopted.Kind=="handles-adopted"&&adopted.ConnectionId==connection.Id,"PERFORMANCE_HANDLE_ADOPTION");renderer.ConnectionImported(connection.Id);
-            var ready=Read(child.StandardOutput);Require(ready.Kind=="ready"&&ready.Resources?.NtHandlesClosed==9,"PERFORMANCE_IMPORT");
+            var ready=Read(child.StandardOutput);Require(ready.Kind=="ready"&&ready.Resources?.NtHandlesClosed==9&&ready.Observation?.PresentContextCount==(pipelined?contextCount:1),"PERFORMANCE_IMPORT");
             long sequence=0;var overall=Stopwatch.StartNew();var warm=Stopwatch.StartNew();
             void Frame(bool measured,bool capture=false)
             {
-                long begin=Stopwatch.GetTimestamp();var frame=renderer.DrawSharedGpuFrame(input(),++sequence);long drawn=Stopwatch.GetTimestamp();
+                var frameInput=input();long allocationStart=GC.GetAllocatedBytesForCurrentThread();
+                long begin=Stopwatch.GetTimestamp();var frame=renderer.DrawSharedGpuFrame(frameInput,++sequence);long drawn=Stopwatch.GetTimestamp();
+                long allocated=GC.GetAllocatedBytesForCurrentThread()-allocationStart;
                 var readback=renderer.LastReadbackObservation();Require(readback is {HostMappedBytes:0}&&readback.Copies.Length==0,"PERFORMANCE_NORMAL_READBACK");
-                Write(child.StandardInput,new("frame",Frame:frame,CaptureDiagnostic:capture));var presented=Read(child.StandardOutput);long end=Stopwatch.GetTimestamp();
-                Require(presented.Kind=="presented"&&presented.Release is not null&&presented.Observation?.PresentCount==sequence,"PERFORMANCE_PRESENT");renderer.AcknowledgeSharedGpuRelease(presented.Release!);
+                Write(child.StandardInput,new("frame",Frame:frame,CaptureDiagnostic:capture,Pipelined:pipelined,ContextCount:contextCount));var presented=Read(child.StandardOutput);long end=Stopwatch.GetTimestamp();
+                Require(presented.Kind=="presented"&&presented.Release is{}release&&release.Sequence==sequence&&release.ConnectionId==connection.Id&&release.Slot==frame.Slot&&presented.Resources is{}resources&&resources.Submitted==resources.Completed&&presented.Observation is{}observation&&observation.QueuedPresentCount==sequence&&observation.PresentCount<=sequence&&observation.PendingPresentCount<=(pipelined?contextCount:1)&&(pipelined&&!capture||observation.PresentCount==sequence),"PERFORMANCE_PRESENT");renderer.AcknowledgeSharedGpuRelease(presented.Release!);
                 result.Present=presented.Observation;
                 if(!capture)Require(presented.Observation!.ImageReadbackBytes==0&&presented.Observation.CpuImageTransferBytes==0,"PERFORMANCE_CONSUMER_IMAGE_TRANSFER");
                 else {Require(presented.DiagnosticNonConstant&&presented.Diagnostic is{Captures:1},"PERFORMANCE_DIAGNOSTIC");result.Diagnostic=presented.Diagnostic;result.DiagnosticSha256=presented.DiagnosticSha256;}
-                if(measured)frames.Add(new(sequence,overall.Elapsed.TotalMilliseconds,(end-begin)*1000.0/Stopwatch.Frequency,(drawn-begin)*1000.0/Stopwatch.Frequency,(end-drawn)*1000.0/Stopwatch.Frequency));
+                if(measured)frames.Add(new(sequence,overall.Elapsed.TotalMilliseconds,(end-begin)*1000.0/Stopwatch.Frequency,(drawn-begin)*1000.0/Stopwatch.Frequency,(end-drawn)*1000.0/Stopwatch.Frequency){ProducerAllocatedBytes=allocated});
             }
-            while(warm.Elapsed.TotalSeconds<2)Frame(false);result.WarmupFrames=sequence;result.WarmupMilliseconds=warm.Elapsed.TotalMilliseconds;
-            var measure=Stopwatch.StartNew();while(measure.Elapsed.TotalSeconds<measureSeconds)Frame(true);result.MeasuredMilliseconds=measure.Elapsed.TotalMilliseconds;result.Frames=frames.ToArray();
-            result.PresentPerSecond=frames.Count*1000.0/result.MeasuredMilliseconds;result.Frame=GpuPerformanceStats.Create(frames.Select(f=>f.TotalMilliseconds));result.Producer=GpuPerformanceStats.Create(frames.Select(f=>f.ProducerMilliseconds));result.ProtocolAndPresent=GpuPerformanceStats.Create(frames.Select(f=>f.ConsumerAndProtocolMilliseconds));
+            SharedGpuPresentObservation Drain()
+            {
+                Write(child.StandardInput,new("drain"));var completed=Read(child.StandardOutput);
+                Require(completed.Kind=="drained"&&completed.Observation is{PendingPresentCount:0}&&completed.Observation.PresentCount==sequence&&completed.Observation.QueuedPresentCount==sequence&&completed.Observation.LastCompletedSequence==sequence&&completed.Resources is{}resources&&resources.Submitted==resources.Completed&&resources.Submitted==sequence,"PERFORMANCE_PRESENT_DRAIN");
+                var observation=completed.Observation??throw new InvalidOperationException("PERFORMANCE_PRESENT_DRAIN_OBSERVATION");
+                result.Present=observation;return observation;
+            }
+            while(warm.Elapsed.TotalSeconds<2)Frame(false);result.MeasurementStartPresentCount=Drain().PresentCount;result.WarmupFrames=sequence;result.WarmupMilliseconds=warm.Elapsed.TotalMilliseconds;
+            var measure=Stopwatch.StartNew();while(measure.Elapsed.TotalSeconds<measureSeconds)Frame(true);result.EnqueueMilliseconds=measure.Elapsed.TotalMilliseconds;
+            var drainClock=Stopwatch.StartNew();result.MeasurementPresent=Drain();result.FinalDrainMilliseconds=drainClock.Elapsed.TotalMilliseconds;result.MeasuredMilliseconds=measure.Elapsed.TotalMilliseconds;result.Frames=frames.ToArray();
+            result.MeasurementEndPresentCount=result.MeasurementPresent.PresentCount;result.RetiredMeasuredPresents=result.MeasurementEndPresentCount-result.MeasurementStartPresentCount;
+            Require(result.RetiredMeasuredPresents==frames.Count,"PERFORMANCE_RETIRED_PRESENT_COUNT");
+            result.PresentPerSecond=result.RetiredMeasuredPresents*1000.0/result.MeasuredMilliseconds;result.Frame=GpuPerformanceStats.Create(frames.Select(f=>f.TotalMilliseconds));result.Producer=GpuPerformanceStats.Create(frames.Select(f=>f.ProducerMilliseconds));result.ProtocolAndPresent=GpuPerformanceStats.Create(frames.Select(f=>f.ConsumerAndProtocolMilliseconds));
             Frame(false,true);
             string rawReflectionId=effectPrefix is null?"user-reflection-raw":"user-"+effectPrefix+"-reflection-raw";
             string rawAoId=effectPrefix is null?"user-buffer-ao-raw":"user-buffer-"+effectPrefix+"-ao-raw";
@@ -161,7 +174,8 @@ internal static partial class GpuSharingProbe
     }
 }
 
-internal sealed record GpuPerformanceFrame(long Sequence,double CompletionMilliseconds,double TotalMilliseconds,double ProducerMilliseconds,double ConsumerAndProtocolMilliseconds);
+internal sealed record GpuPerformanceFrame(long Sequence,double CompletionMilliseconds,double TotalMilliseconds,double ProducerMilliseconds,double ConsumerAndProtocolMilliseconds)
+{public long ProducerAllocatedBytes{get;init;}}
 internal sealed record GpuPerformanceStats(double Mean,double P50,double P95,double Maximum)
 {
     internal static GpuPerformanceStats Create(IEnumerable<double> values){var a=values.Order().ToArray();if(a.Length==0)throw new RenderContractException("PERFORMANCE_NO_FRAMES");return new(a.Average(),a[(int)Math.Ceiling(a.Length*.5)-1],a[(int)Math.Ceiling(a.Length*.95)-1],a[^1]);}
@@ -173,6 +187,7 @@ internal sealed class GpuPerformanceCase
 {
     public string Status{get;set;}="failed";public string? Failure{get;set;}public string? PayloadSha256{get;set;}public int PackageBytes{get;set;}public int ExpandedBytes{get;set;}public double SaveMilliseconds{get;set;}
     public VulkanDeviceInfo? Device{get;set;}public int ConsumerProcessId{get;set;}public long WarmupFrames{get;set;}public double WarmupMilliseconds{get;set;}public double MeasuredMilliseconds{get;set;}public double PresentPerSecond{get;set;}
+    public bool Pipelined{get;set;}public int PresentContexts{get;set;}public long MeasurementStartPresentCount{get;set;}public long MeasurementEndPresentCount{get;set;}public long RetiredMeasuredPresents{get;set;}public double EnqueueMilliseconds{get;set;}public double FinalDrainMilliseconds{get;set;}public string CompletionScope{get;set;}="";public SharedGpuPresentObservation? MeasurementPresent{get;set;}
     public GpuPerformanceFrame[] Frames{get;set;}=[];public GpuPerformanceStats? Frame{get;set;}public GpuPerformanceStats? Producer{get;set;}public GpuPerformanceStats? ProtocolAndPresent{get;set;}public GpuPerformanceStats? PipelineGpu{get;set;}public GpuPerformanceStats? DeferredGpu{get;set;}public GpuPerformanceStats? DeferredFrameSpan{get;set;}public GpuPerformancePass[] Passes{get;set;}=[];
     public GpuPerformanceSignals? Signals{get;set;}public GpuProfileMemory[] Memory{get;set;}=[];public SharedGpuPresentObservation? Present{get;set;}public SharedGpuDiagnosticObservation? Diagnostic{get;set;}public string? DiagnosticSha256{get;set;}public SharedGpuResources? ConsumerResources{get;set;}public ForwardNativeResources? ProducerResources{get;set;}public SharedGpuProducerObservation? Sharing{get;set;}
 }

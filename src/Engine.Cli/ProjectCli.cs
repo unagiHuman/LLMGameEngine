@@ -20,6 +20,10 @@ internal partial class ProjectJson : JsonSerializerContext;
 internal static class ProjectCli
 {
     private const string DescriptorName = "engine-project.json";
+    // Match DevelopmentPipelinePackage.Load, including Deferred DPV5 and compressed Color DPV6.
+    private static bool IsOwnedPipelineHeader(ReadOnlySpan<byte> magic)
+        => magic.SequenceEqual("DPV1"u8)||magic.SequenceEqual("DPV2"u8)||magic.SequenceEqual("DPV3"u8)
+        ||magic.SequenceEqual("DPV4"u8)||magic.SequenceEqual("DPV5"u8)||magic.SequenceEqual("DPV6"u8);
     internal static int Run(string[] args)
     {
         string command = args.Length > 0 ? args[0] : "help";
@@ -28,7 +32,7 @@ internal static class ProjectCli
             if (args.Length == 0 || args.Length == 1 && args[0] == "--help" || args.Length == 2 && args[1] == "--help")
                 return Reply(new("engine.project.help", true, "supported", Help: [
                     "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
-                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv1>] [--gpu-game-view] [--console] [--save <complete-save>]",
+                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv|pipeline.tpb>] [--water <water-recipe.json>] [--pipeline-reload <candidate.dpv>] [--probe-file <probe.spb>] [--visibility-file <visibility.spv>] [--probe-authoring <CSharp-manifest.json>] [--gpu-game-view] [--gpu-present-contexts 2|3] [--console] [--save <complete-save>]",
                     "project impact --root <directory> --index <index-directory> --id <symbol-id> [--pageSize <1..128>] [--cursor <cursor>]"
                 ]));
             args=args.SelectMany(a=>a is "--gpu-game-view" or "--console"?new[]{a,"true"}:new[]{a}).ToArray();
@@ -36,12 +40,13 @@ internal static class ProjectCli
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 1; i < args.Length; i += 2)
                 if (!options.TryAdd(args[i], args[i + 1])) return Usage(command, "Duplicate option: " + args[i]);
-            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--gpu-game-view", "--save","--console"];
+            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--water", "--pipeline-reload", "--probe-file", "--visibility-file", "--probe-authoring", "--gpu-game-view", "--gpu-present-contexts", "--save","--console"];
             if (command is not ("create" or "open") || options.Keys.Except(allowed).Any() || !options.ContainsKey("--path") || command == "create" && !options.ContainsKey("--name"))
                 return Usage(command, "Unknown command or incorrect option set. See project --help.");
             if (options.Values.Any(string.IsNullOrWhiteSpace)) return Usage(command, "Option values must not be empty.");
             string? runtime = options.GetValueOrDefault("--runtime");
             if (runtime is not (null or "CoreCLR" or "NativeAOT")) return Usage(command, "runtime must be CoreCLR or NativeAOT.");
+            if(options.TryGetValue("--gpu-present-contexts",out var presentContexts)&&(presentContexts is not("2" or "3")||!options.ContainsKey("--gpu-game-view")))return Usage(command,"--gpu-present-contexts requires --gpu-game-view and a value of 2 or 3.");
             return command == "create" ? Create(options, runtime ?? "CoreCLR") : Open(options, runtime);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or JsonException or GameException or System.ComponentModel.Win32Exception)
@@ -85,7 +90,37 @@ internal static class ProjectCli
     {
         if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Project open currently supports Windows x64 development Console.");
         string? pipeline=options.TryGetValue("--pipeline",out var pipelineOption)?Path.GetFullPath(pipelineOption):null;
-        if(pipeline is not null){var file=new FileInfo(pipeline);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded DPV1 pipeline asset.");using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);if(!magic.SequenceEqual("DPV1"u8))throw new ArgumentException("Use a DPV1 pipeline asset.");}
+        int probePipeline=0;
+        if(pipeline is not null)
+        {
+            var file=new FileInfo(pipeline);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
+            using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);probePipeline=magic.SequenceEqual("TPB2"u8)?2:magic.SequenceEqual("TPB1"u8)?1:0;
+            if(probePipeline==0&&!IsOwnedPipelineHeader(magic)||probePipeline!=0&&file.Length<48)throw new ArgumentException("Use an owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
+        }
+        string? water=options.TryGetValue("--water",out var waterOption)?Path.GetFullPath(waterOption):null;
+        string? pipelineReload=options.TryGetValue("--pipeline-reload",out var reloadOption)?Path.GetFullPath(reloadOption):null;
+        if(water is not null)
+        {
+            if(pipeline is null||probePipeline!=0||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--water requires an owned DPV --pipeline and --gpu-game-view.");
+            var file=new FileInfo(water);if(!file.Exists||file.Length is <=0 or >8192)throw new ArgumentException("Use a bounded existing water recipe JSON.");
+        }
+        if(pipelineReload is not null)
+        {
+            if(pipeline is null||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--pipeline-reload requires --pipeline and --gpu-game-view.");
+            var file=new FileInfo(pipelineReload);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded existing owned DPV reload candidate.");
+            using var stream=File.OpenRead(pipelineReload);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);
+            if(!IsOwnedPipelineHeader(magic))throw new ArgumentException("Use an owned DPV1 through DPV6 reload candidate.");
+        }
+        string? probeFile=options.TryGetValue("--probe-file",out var probeOption)?Path.GetFullPath(probeOption):null;
+        string? visibilityFile=options.TryGetValue("--visibility-file",out var visibilityOption)?Path.GetFullPath(visibilityOption):null;
+        string? probeAuthoring=options.TryGetValue("--probe-authoring",out var authorOption)?Path.GetFullPath(authorOption):null;
+        if(probeAuthoring is not null&&(probePipeline!=2||!options.ContainsKey("--gpu-game-view")))throw new ArgumentException("--probe-authoring requires a TPB2 --pipeline and --gpu-game-view.");
+        if(probeFile is not null)
+        {
+            if(probePipeline==0||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--probe-file requires a TPB1/TPB2 --pipeline and --gpu-game-view.");
+            if((probePipeline==2)!=(visibilityFile is not null))throw new ArgumentException("TPB2 Probe updates require --visibility-file; TPB1 Probe updates do not accept it.");
+        }
+        if(visibilityFile is not null&&probeFile is null)throw new ArgumentException("--visibility-file requires --probe-file, a TPB2 --pipeline and --gpu-game-view.");
         string path = Path.GetFullPath(options["--path"]);
         string directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!;
         if (!Directory.Exists(directory) || !Directory.Exists(path) && !File.Exists(path)) throw new IOException("The selected project does not exist.");
@@ -131,6 +166,7 @@ internal static class ProjectCli
         }
         if (selectedProject is null || !File.Exists(selectedProject)) throw new IOException("The project .csproj is missing.");
         runtime ??= descriptor?.DefaultRuntime ?? "CoreCLR";
+        if(water is not null&&(!isSample||runtime!="CoreCLR"))throw new ArgumentException("--water currently supports the CoreCLR Gravity Gate Sample only.");
         string session = Path.Combine(root, "artifacts/development-console/project-open-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N")[..8]);
         // The script owns the session directory; launcher logs live alongside it.
         Directory.CreateDirectory(Path.GetDirectoryName(session)!);
@@ -141,7 +177,13 @@ internal static class ProjectCli
         foreach (string arg in new[] { "-NoProfile", "-File", Path.Combine(root, "eng/launch-project.ps1"), "-Game", isSample ? "Sample" : "SdkV2", "-Runtime", runtime, "-OutputDirectory", session, "-LaunchReceipt", receiptPath }) info.ArgumentList.Add(arg);
         if (!isSample) { info.ArgumentList.Add("-SdkProject"); info.ArgumentList.Add(selectedProject); }
         if(pipeline is not null){info.ArgumentList.Add("-Pipeline");info.ArgumentList.Add(pipeline);}
+        if(water is not null){info.ArgumentList.Add("-WaterConfiguration");info.ArgumentList.Add(water);}
+        if(pipelineReload is not null){info.ArgumentList.Add("-PipelineReload");info.ArgumentList.Add(pipelineReload);}
+        if(probeFile is not null){info.ArgumentList.Add("-ProbeFile");info.ArgumentList.Add(probeFile);}
+        if(visibilityFile is not null){info.ArgumentList.Add("-VisibilityFile");info.ArgumentList.Add(visibilityFile);}
+        if(probeAuthoring is not null){info.ArgumentList.Add("-ProbeAuthoring");info.ArgumentList.Add(probeAuthoring);}
         if(options.ContainsKey("--gpu-game-view"))info.ArgumentList.Add("-GpuGameView");
+        if(options.TryGetValue("--gpu-present-contexts",out var presentContexts)){info.ArgumentList.Add("-GpuPresentContexts");info.ArgumentList.Add(presentContexts);}
         using var launcher = Process.Start(info) ?? throw new InvalidOperationException("Cannot start the project launcher.");
         // The detached script owns logging and waits for the Console to close.
         var timer = Stopwatch.StartNew(); LaunchReceipt? receipt = null;
@@ -173,7 +215,7 @@ internal static class ProjectCli
     private static readonly System.Text.UTF8Encoding DevelopmentUtf8 = new(false);
     private static int OpenPhysicsDevelopment(Dictionary<string,string> options,EngineProject? descriptor,TemplateManifest? sdk,string root,string directory,string? project,string? runtime)
     {
-        if(options.ContainsKey("--pipeline")||options.ContainsKey("--gpu-game-view"))throw new ArgumentException("Physics ECS Console uses the game-authored readback presentation.");
+        if(options.ContainsKey("--pipeline")||options.ContainsKey("--water")||options.ContainsKey("--pipeline-reload")||options.ContainsKey("--probe-file")||options.ContainsKey("--visibility-file")||options.ContainsKey("--probe-authoring")||options.ContainsKey("--gpu-game-view")||options.ContainsKey("--gpu-present-contexts"))throw new ArgumentException("Physics ECS Console uses the game-authored readback presentation; GPU Present contexts are unsupported.");
         bool mutable=sdk?.SchemaVersion is 5 or 6 or 7||project?.Equals(Path.Combine(root,"src/Samples.PhysicsMutable/Samples.PhysicsMutable.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         bool controller=sdk?.SchemaVersion==8||project?.Equals(Path.Combine(root,"src/Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         if(sdk is not null)
@@ -205,7 +247,7 @@ internal static class ProjectCli
     }
     private static int OpenPhysics(Dictionary<string,string> options,EngineProject? descriptor,TemplateManifest? sdk,string root,string directory,string? project,string? runtime)
     {
-        if(options.ContainsKey("--pipeline")||options.ContainsKey("--gpu-game-view"))throw new ArgumentException("PhysicsWalk opens its dedicated readback Window; pipeline / GPU Console options are unsupported.");
+        if(options.ContainsKey("--pipeline")||options.ContainsKey("--water")||options.ContainsKey("--pipeline-reload")||options.ContainsKey("--probe-file")||options.ContainsKey("--visibility-file")||options.ContainsKey("--probe-authoring")||options.ContainsKey("--gpu-game-view")||options.ContainsKey("--gpu-present-contexts"))throw new ArgumentException("PhysicsWalk opens its dedicated readback Window; pipeline / GPU Console options and Present contexts are unsupported.");
         if(sdk is not null)
         {
             if(sdk.SchemaVersion!=3||sdk.TemplateId!="physics-walk-v1"||string.IsNullOrWhiteSpace(sdk.GameName)||Path.GetFileName(sdk.GameName)!=sdk.GameName||!Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk.EngineRoot)).Equals(root,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Invalid PhysicsWalk SDK identity.");

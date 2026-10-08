@@ -58,7 +58,10 @@ public sealed record DevCapabilities(bool DataTransactions, bool MethodUpdate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LightweightPreview = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BinaryPreview = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactFullReply = null,
-    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? SharedGpuPresentation = null);
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? SharedGpuPresentation = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? StagedAssetReload = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? AutomaticAssetReload = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? GpuConnectionReplacement = null);
 
 public sealed record DevSourceIdentity(string SourceRevision, string SourceScopeSha256,
     string GoalCompiledSourceSha256, string[] GoalSourceFiles);
@@ -133,7 +136,8 @@ public sealed record DevRequest(int SchemaVersion, int Sequence, string RunId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CompactReply = null,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DevGpuConnect? GpuConnect = null,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GpuToken = null,
-    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GpuReleaseJson = null);
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GpuReleaseJson = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? GpuRetiredConnectionId = null);
 public sealed record DevReply(int SchemaVersion, int Sequence, string RunId,
     int RunnerGeneration, string Status, string? Code, int ProcessId,
     GameBuildIdentity BuildIdentity, DevSourceIdentity SourceIdentity,

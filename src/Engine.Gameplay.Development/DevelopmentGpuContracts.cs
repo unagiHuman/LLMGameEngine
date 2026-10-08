@@ -16,3 +16,11 @@ public interface IDevGpuPresentationProvider
     DevGpuFrame CaptureGpu(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene);
     void DisconnectGpu();
 }
+/// <summary>Private sharing preparation; adoption retains the old producer until exact consumer-import retirement acknowledgment.</summary>
+public interface IDevGpuConnectionReplacementProvider : IDevGpuPresentationProvider
+{
+    string PrepareGpuReplacement(DevGpuConnect connect, DevSnapshot snapshot);
+    void CommitGpuReplacement(string connectionId, string retiredConnectionId, DevSnapshot snapshot);
+    void RetireGpuReplacement(string retiredConnectionId);
+    void CancelGpuReplacement(string connectionId);
+}

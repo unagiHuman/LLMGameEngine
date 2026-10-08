@@ -19,6 +19,7 @@ internal sealed record DevelopmentRendererRetirement(int ProcessId,long RenderEp
 [JsonSerializable(typeof(RenderPipelineSettings))]
 [JsonSerializable(typeof(GBufferProducerInspection))]
 [JsonSerializable(typeof(GBufferLightingInspection))]
+[JsonSerializable(typeof(StaticProbePipelineAssetInspection))]
 internal partial class DevelopmentReadbackJson:JsonSerializerContext;
 
 /// <summary>Opt-in sample glue. Full fixed-point DTOs are read only; presentation floats never return to gameplay.</summary>
@@ -32,6 +33,7 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
     private readonly string _compiledModuleSourceSha256,_contentManifestSha256;
     private ForwardRenderer? _renderer;
     private DevelopmentPipelinePackage? _pipelinePackage;
+    private StaticProbePipelineAsset? _probePipelineAsset;
     private readonly ReplyBudgetStream _budgetStream=new();
     private readonly List<DevelopmentRendererRetirement> _retirements=[];
     private DevFrameBundle? _lastFrame;
@@ -47,11 +49,11 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
     private string? _lastReadbackMode;
     private long _lastReadbackEpoch=-1;
     private bool _disposed;
-    public DevVisualContract InitialVisual{get;}
+    public DevVisualContract InitialVisual{get;private set;}
     public ForwardNativeResources? Resources=>_renderer?.Resources();
     public DevelopmentPresentation(GravityGateModule module,string shaderDirectory,string developmentShaderDirectory,string evidenceDirectory,string compiledModuleSourceSha256,bool gpuDisplay=false)
     {
-        _gpuDisplayCamera=gpuDisplay;
+        _gpuDisplayCamera=gpuDisplay;_developmentEffectsPath=Path.Combine(shaderDirectory,"effects.comp.spv");
         _module=module;_evidenceDirectory=Path.GetFullPath(evidenceDirectory);if(!GameFormat.IsHash(compiledModuleSourceSha256))throw new GameException("DEV_COMPILED_MODULE_SOURCE_IDENTITY");_compiledModuleSourceSha256=compiledModuleSourceSha256;_contentManifestSha256=module.ContentHash;ValidateModuleSource();
         _paths=new(Path.Combine(shaderDirectory,"forward.vert.spv"),Path.Combine(shaderDirectory,"forward.frag.spv"),Path.Combine(shaderDirectory,"shadow.vert.spv"),Path.Combine(shaderDirectory,"ui.vert.spv"),Path.Combine(shaderDirectory,"ui.frag.spv"),Path.Combine(shaderDirectory,"forward.frag.spv.reflection.json"));
         string materialJson=File.ReadAllText(Path.Combine(module.ContentRoot,"gravity-gate-material.gltf"));_baseMaterials=Enumerable.Range(0,4).Select(i=>ForwardGltfMaterial.MaterialFromGltfJson(materialJson,i)).ToArray();
@@ -66,15 +68,15 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         catch(RenderContractException error){throw new GameException(error.Code);}
         catch(Exception error)when(error is FormatException or InvalidOperationException or ArgumentException or NullReferenceException){throw new GameException("DEV_ASSET_SCHEMA");}
     }
-    private DevVisualContract PrepareCore(DevAssetCandidate candidate,DevSnapshot before)
+    private DevVisualContract PrepareCore(DevAssetCandidate candidate,DevSnapshot before,DevVisualContract? frozenInitialVisual=null)
     {
-        ValidateSnapshot(before);var copied=CopyCandidate(candidate);if(copied.ExpectedRenderEpoch!=before.State.RenderEpoch)throw new GameException("DEV_RENDER_EPOCH_STALE");
+        ValidateSnapshot(before,frozenInitialVisual:frozenInitialVisual);var copied=CopyCandidate(candidate);if(copied.ExpectedRenderEpoch!=before.State.RenderEpoch)throw new GameException("DEV_RENDER_EPOCH_STALE");
         if(copied.Kind=="mesh"&&copied.StableId!="game-sphere"||copied.Kind=="texture"&&copied.StableId!="gltf-material-0"||copied.Kind=="forward-fragment"&&copied.StableId!="forward-fragment")throw new GameException("DEV_ASSET_TARGET_UNSUPPORTED");
         byte[] payload=Convert.FromBase64String(copied.PayloadBase64);
         if(copied.Kind=="render-pipeline")
         {
-            if(copied.StableId!="render-pipeline"||copied.EncodingVersion!=1||payload.Length>524288||copied.SourceSha256!=GameFormat.Hash(payload)||copied.CookedSha256!=copied.SourceSha256)throw new GameException("DEV_PIPELINE_ASSET");
-            _=DevelopmentPipelinePackage.Load(payload);
+            if(copied.StableId!="render-pipeline"||copied.EncodingVersion is not(1 or 2 or 3 or 4)||payload.Length>524288||copied.SourceSha256!=GameFormat.Hash(payload)||copied.CookedSha256!=copied.SourceSha256)throw new GameException("DEV_PIPELINE_ASSET");
+            _=ReadPipeline(copied.EncodingVersion,payload);
         }
         else
         {
@@ -100,7 +102,7 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         ForwardRenderer? next=null;DevFrameBundle bundle;DevAssetResult result;
         try
         {
-            next=_pipelinePackage!.CreateRenderer();var capture=next.CapturePipelineDevelopment(input);
+            next=_pipelinePackage!.CreateRenderer();UpdateWaterTime(next,input);var capture=next.CapturePipelineDevelopment(input);
             var observation=next.DevelopmentObservation();bundle=Bundle(context,prepared,capture,PipelineObservation(observation,capture,next));
             DevelopmentServer.ValidateFrame(bundle,context,prepared);
             result=new(true,null,candidate.TxId,prepared.State.Visual,prepared.State.RenderEpoch,JsonSerializer.Serialize(observation with{ShadowDepthFloat32LittleEndianBase64=null},ForwardReloadJson.Default.ForwardReloadObservation));
@@ -141,13 +143,14 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         string directory=Path.Combine(_evidenceDirectory,"shadow-depth");Directory.CreateDirectory(directory);string path=Path.Combine(directory,hash+".f32");if(File.Exists(path)){if(GameFormat.Hash(File.ReadAllBytes(path))!=hash)throw new GameException("DEV_PIPELINE_SHADOW_ARTIFACT");}else File.WriteAllBytes(path,bytes);
         var metadata=JsonSerializer.SerializeToElement(observation with{ShadowDepthFloat32LittleEndianBase64=null},ForwardReloadJson.Default.ForwardReloadObservation);
         var pipeline=_pipelinePackage??throw new GameException("DEV_PIPELINE_OBSERVATION");
-        using var output=new MemoryStream();using(var writer=new Utf8JsonWriter(output)){writer.WriteStartObject();foreach(var field in metadata.EnumerateObject())field.WriteTo(writer);writer.WriteString("shadowDepthArtifact",path);writer.WriteNumber("shadowDepthWidth",edge);writer.WriteNumber("shadowDepthHeight",edge);writer.WriteNumber("shadowDepthBytes",bytes.Length);writer.WritePropertyName("pipelineSettings");JsonSerializer.Serialize(writer,pipeline.Settings,DevelopmentReadbackJson.Default.RenderPipelineSettings);writer.WriteString("materialCacheKey",pipeline.MaterialCacheKey);writer.WriteString("materialBindingAbi",pipeline.MaterialBindingAbi);writer.WriteNumber("materialIrSchemaVersion",pipeline.MaterialIrSchemaVersion);if(pipeline.MaterialSurfaceOutputs is {} surface){writer.WriteStartObject("materialSurfaceOutputs");writer.WriteNumber("baseColor",surface.BaseColor);writer.WriteNumber("metallic",surface.Metallic);writer.WriteNumber("roughness",surface.Roughness);writer.WriteNumber("emission",surface.Emission);writer.WriteNumber("normal",surface.Normal);writer.WriteEndObject();}writer.WriteString("postCacheKey",pipeline.PostCacheKey);writer.WriteString("pipelinePayloadSha256",pipeline.PayloadSha256);writer.WriteNumber("pipelinePayloadVersion",pipeline.PayloadVersion);WriteMaterialProgramObservation(writer,pipeline,renderer);if(pipeline.ColorPipeline is {} colorPlan){WriteColorPlanObservation(writer,colorPlan);WriteHistoryObservation(writer,renderer);if(colorPlan.Composition is not null){writer.WritePropertyName("deviceCapabilities");writer.WriteRawValue(RenderTargetCompositionJson.WriteCapabilities(renderer.Capabilities));}}writer.WriteEndObject();}return Encoding.UTF8.GetString(output.ToArray());
+        using var output=new MemoryStream();using(var writer=new Utf8JsonWriter(output)){writer.WriteStartObject();foreach(var field in metadata.EnumerateObject())field.WriteTo(writer);writer.WriteString("shadowDepthArtifact",path);writer.WriteNumber("shadowDepthWidth",edge);writer.WriteNumber("shadowDepthHeight",edge);writer.WriteNumber("shadowDepthBytes",bytes.Length);writer.WritePropertyName("pipelineSettings");JsonSerializer.Serialize(writer,pipeline.Settings,DevelopmentReadbackJson.Default.RenderPipelineSettings);writer.WriteString("materialCacheKey",pipeline.MaterialCacheKey);writer.WriteString("materialBindingAbi",pipeline.MaterialBindingAbi);writer.WriteNumber("materialIrSchemaVersion",pipeline.MaterialIrSchemaVersion);if(pipeline.MaterialSurfaceOutputs is {} surface){writer.WriteStartObject("materialSurfaceOutputs");writer.WriteNumber("baseColor",surface.BaseColor);writer.WriteNumber("metallic",surface.Metallic);writer.WriteNumber("roughness",surface.Roughness);writer.WriteNumber("emission",surface.Emission);writer.WriteNumber("normal",surface.Normal);writer.WriteEndObject();}writer.WriteString("postCacheKey",pipeline.PostCacheKey);if(_probePipelineAsset is{} probeArchive){writer.WritePropertyName("probePipeline");JsonSerializer.Serialize(writer,probeArchive.Inspect(),DevelopmentReadbackJson.Default.StaticProbePipelineAssetInspection);}writer.WriteString("pipelinePayloadSha256",pipeline.PayloadSha256);writer.WriteNumber("pipelinePayloadVersion",pipeline.PayloadVersion);WriteMaterialProgramObservation(writer,pipeline,renderer);if(pipeline.ColorPipeline is {} colorPlan){WriteColorPlanObservation(writer,colorPlan);WriteHistoryObservation(writer,renderer);if(colorPlan.Composition is not null){writer.WritePropertyName("deviceCapabilities");writer.WriteRawValue(RenderTargetCompositionJson.WriteCapabilities(renderer.Capabilities));}}writer.WriteEndObject();}return Encoding.UTF8.GetString(output.ToArray());
     }
 
     private static void WriteMaterialProgramObservation(Utf8JsonWriter writer,DevelopmentPipelinePackage pipeline,ForwardRenderer renderer)
     {
         WriteDirectionalShadowObservation(writer,renderer,pipeline.Deferred is not null);
         WriteDeferredObservation(writer,pipeline,renderer);
+        WriteWaterObservation(writer,pipeline,renderer);
         if(pipeline.MaterialPrograms is not {} library)return;
         writer.WriteStartArray("materialPrograms");foreach(var p in library.Programs.OrderBy(p=>p.Key,StringComparer.Ordinal)){writer.WriteStartObject();writer.WriteString("id",p.Key);writer.WriteString("cacheKey",p.Value.Manifest.CacheKey);writer.WriteString("bindingAbi",p.Value.Manifest.BindingAbi);writer.WriteNumber("irSchemaVersion",p.Value.Fragment.IrSchemaVersion);writer.WriteEndObject();}writer.WriteEndArray();
         writer.WriteStartArray("materialProgramBindings");foreach(var p in renderer.InspectMaterialPrograms()){writer.WriteStartObject();writer.WriteString("materialId",p.MaterialId);writer.WriteString("programId",p.ProgramId);writer.WriteString("cacheKey",p.CacheKey);writer.WriteString("bindingAbi",p.BindingAbi);writer.WriteString("bindingSha256",p.BindingSha256);writer.WriteString("vertexSha256",p.VertexSha256);writer.WriteString("fragmentSha256",p.FragmentSha256);writer.WriteString("shadowSha256",p.ShadowSha256);writer.WriteBoolean("drawnForward",p.DrawnForward);writer.WriteBoolean("drawnShadow",p.DrawnShadow);writer.WriteStartArray("uniforms");foreach(var u in p.Uniforms){writer.WriteStartObject();writer.WriteString("name",u.Name);writer.WriteString("type",u.Type);writer.WriteString("semantic",u.Semantic);writer.WriteNumber("slot",u.Slot);writer.WriteStartArray("value");foreach(float v in u.Value)writer.WriteNumberValue(v);writer.WriteEndArray();writer.WriteEndObject();}writer.WriteEndArray();writer.WriteStartArray("textures");foreach(var t in p.Textures){writer.WriteStartObject();writer.WriteString("name",t.Name);writer.WriteString("semantic",t.Semantic);writer.WriteString("contentSha256",t.ContentSha256);writer.WriteNumber("width",t.Width);writer.WriteNumber("height",t.Height);writer.WriteNumber("mipCount",t.MipCount);writer.WriteString("filter",t.Filter);writer.WriteString("address",t.Address);writer.WriteEndObject();}writer.WriteEndArray();writer.WriteEndObject();}writer.WriteEndArray();
@@ -166,15 +169,30 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         writer.WriteString("lightingCacheKey",deferred.Lighting.Manifest.CacheKey);writer.WriteString("guidesCacheKey",deferred.Guides?.Manifest.CacheKey);
         writer.WriteBoolean("guidesEnabled",guidesEnabled);writer.WriteBoolean("imageCpuTransferRequired",false);
         writer.WriteNumber("geometryRevision",geometry.DrawRevision);writer.WriteNumber("lightingRevision",lighting.Revision);
-        var guides=guidesEnabled?renderer.InspectDeferredGuides():null;
+        var guideStorage=renderer.InspectDeferredGuideStorage();
+        // Direct G-buffer guides alias the existing attachment and have no decoded producer.
+        var guides=guidesEnabled&&guideStorage.Storage==RenderDeferredGuideStorage.Decoded?renderer.InspectDeferredGuides():null;
         if(guides is null)writer.WriteNull("guidesRevision");else writer.WriteNumber("guidesRevision",guides.Revision);
+        writer.WriteStartObject("guideStorage");writer.WriteString("storage",guideStorage.Storage.ToString());
+        writer.WriteString("sourceAttachment",guideStorage.SourceAttachment);writer.WriteNumber("sampledImageView",guideStorage.SampledImageView);
+        writer.WriteBoolean("copiesGuide",guideStorage.CopiesGuide);writer.WriteNumber("guideStorageBytes",guideStorage.GuideStorageBytes);writer.WriteEndObject();
         writer.WriteStartArray("geometryCacheKeys");foreach(string key in geometry.ProgramCacheKeys)writer.WriteStringValue(key);writer.WriteEndArray();
         writer.WriteString("depthResourceId","gbuffer-"+deferred.Id+"-depth");writer.WriteString("objectIdResourceId","gbuffer-"+deferred.Id+"-objectId");
         writer.WriteString("diagnosticShadowKind","legacy-absent-clear-one");
         writer.WritePropertyName("geometry");JsonSerializer.Serialize(writer,geometry,DevelopmentReadbackJson.Default.GBufferProducerInspection);
         writer.WritePropertyName("lighting");JsonSerializer.Serialize(writer,lighting,DevelopmentReadbackJson.Default.GBufferLightingInspection);
         if(guides is not null){writer.WritePropertyName("guides");JsonSerializer.Serialize(writer,guides,DevelopmentReadbackJson.Default.GBufferLightingInspection);}
-        writer.WriteEndObject();
+        writer.WriteStartArray("layers");foreach(string id in deferred.Layers.Keys.Order(StringComparer.Ordinal))
+        {
+            var layer=renderer.InspectDeferredLayer(id);var definition=deferred.Layers[id];
+            writer.WriteStartObject();writer.WriteString("id",id);writer.WriteString("selection",definition.Selection.Mode.ToString());
+            writer.WriteStartArray("objectIds");foreach(uint objectId in definition.Selection.ObjectIds)writer.WriteNumberValue(objectId);writer.WriteEndArray();
+            writer.WriteString("depthResource","deferred-layer-"+id+"-depth");writer.WriteString("colorResource","deferred-layer-"+id+"-hdr");
+            writer.WriteNumber("completedSubmission",layer.CompletedSubmission);
+            writer.WritePropertyName("geometry");JsonSerializer.Serialize(writer,layer.Geometry,DevelopmentReadbackJson.Default.GBufferProducerInspection);
+            writer.WritePropertyName("lighting");JsonSerializer.Serialize(writer,layer.Lighting,DevelopmentReadbackJson.Default.GBufferLightingInspection);
+            writer.WriteEndObject();
+        }writer.WriteEndArray();writer.WriteEndObject();
     }
 
     private static void WriteDirectionalShadowObservation(Utf8JsonWriter writer,ForwardRenderer renderer,bool deferred)
@@ -236,7 +254,7 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         if(initial){if(_pipelinePackage is not null)_renderer=_pipelinePackage.CreateRenderer();else{if(GameFormat.Hash(File.ReadAllBytes(_paths.Fragment))!=ForwardReloadPayload.OriginalSpirvSha256)throw new GameException("DEV_BASE_FRAGMENT_HASH");_renderer=new(_paths);}}
         ResetHistoryBranch(snapshot.State.BranchId);var historyBefore=_renderer!.InspectColorHistory();
         ForwardFrameCapture capture;
-        if(_pipelinePackage is not null)capture=_renderer!.CapturePipelineDevelopment(input);
+        if(_pipelinePackage is not null){UpdateWaterTime(_renderer!,input);capture=_renderer!.CapturePipelineDevelopment(input);}
         else{var shader=snapshot.State.Visual.Assets.Single(a=>a.Kind=="forward-fragment");capture=_renderer!.CaptureDevelopment(input,initial?Convert.FromBase64String(shader.PayloadBase64):null,initial?shader.SourceSha256:null);_preparedPreview=_renderer.PrepareDevelopmentPreview();}
         RecordReadback(_pipelinePackage is null?"full":"pipeline-full",snapshot.State.Game.State.Tick,snapshot.State.RenderEpoch,capture.ColorRgba);var nativeObservation=_renderer.DevelopmentObservation();string observation=_pipelinePackage is null?JsonSerializer.Serialize(nativeObservation,ForwardReloadJson.Default.ForwardReloadObservation):PipelineObservation(nativeObservation,capture,_renderer!);var bundle=Bundle(context,snapshot,capture,observation);if(_pipelinePackage is not null)
         {
@@ -259,8 +277,8 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         var assets=visual.Assets;
         var meshes=new[]{"game-sphere","game-cube","game-ground"}.Select(id=>{var asset=assets.Single(a=>a.Kind=="mesh"&&a.StableId==id);return ForwardReloadPayload.DecodeMesh(id,Convert.FromBase64String(asset.PayloadBase64),asset.SourceSha256);}).ToArray();
         var materials=_baseMaterials.Select(material=>{var asset=assets.Single(a=>a.Kind=="texture"&&a.StableId==material.Id);return ForwardTexturePayload.Apply(material,Convert.FromBase64String(asset.PayloadBase64),asset.EncodingVersion,asset.CookedSha256);}).ToArray();
-        var pipeline=assets.SingleOrDefault(a=>a.Kind=="render-pipeline");var package=pipeline is null?null:DevelopmentPipelinePackage.Load(Convert.FromBase64String(pipeline.PayloadBase64));
-        _cachedMeshes=meshes;_cachedMaterials=materials;_pipelinePackage=package;_cachedVisualHash=visual.ManifestSha256;_cachedRenderEpoch=renderEpoch;
+        var pipeline=assets.SingleOrDefault(a=>a.Kind=="render-pipeline");var archive=pipeline is {EncodingVersion:2 or 3}?ReadProbePipeline(pipeline.EncodingVersion,Convert.FromBase64String(pipeline.PayloadBase64)):null;var package=pipeline is null?null:archive?.Package??ReadPipeline(pipeline.EncodingVersion,Convert.FromBase64String(pipeline.PayloadBase64));
+        RequireWaterVisual(visual,package);_cachedMeshes=meshes;_cachedMaterials=materials;_pipelinePackage=package;_probePipelineAsset=archive;_atmospherePipeline=pipeline is {EncodingVersion:4}?AtmospherePipelineAsset.Load(Convert.FromBase64String(pipeline.PayloadBase64)):null;_cachedVisualHash=visual.ManifestSha256;_cachedRenderEpoch=renderEpoch;
     }
     public DevPreviewFrame CapturePreview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene)=>Preview(context,view,scene,false);
     public DevPreviewFrame CaptureRawPreview(DevPreviewCaptureContext context,DevPreviewState view,GameScene scene)=>Preview(context,view,scene,true);
@@ -270,12 +288,12 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         if(context is null||view is null||scene is null||context.ProcessId!=Environment.ProcessId||context.RunnerGeneration<=0||context.RequestSequence<=0||context.PreviewFrameSequence<=0||!GameFormat.IsHash(context.BuildHash)||!GameFormat.IsHash(context.SourceScopeSha256))throw new GameException("DEV_PREVIEW_CONTEXT");
         if(_renderer is null||_cachedMeshes is null||_cachedMaterials is null||_cachedVisualHash!=view.VisualManifestSha256||_cachedRenderEpoch!=view.RenderEpoch)throw new GameException("DEV_PREVIEW_STATIC_CACHE");
         if(scene.SceneSha256!=view.Game.SceneSha256||scene.AssetManifestSha256!=_contentManifestSha256||view.Game.AssetManifestSha256!=_contentManifestSha256||view.GameStateSha256!=GameFormat.Hash(GameFormat.Canonical(view.Game)))throw new GameException("DEV_PREVIEW_STATE");
-        string canonical="p6-preview-state-v1\n"+DevelopmentFormat.PreviewCanonical(view),hash=DevelopmentFormat.PreviewHash(view);
+        string canonical=DevelopmentFormat.PreviewBindingCanonical(view),hash=DevelopmentFormat.PreviewHash(view);
         var binding=new ForwardBinding(context.RunId,context.BuildHash,canonical,hash,view.VisualManifestSha256,checked((int)view.Game.Tick),checked((uint)view.SimEpoch),checked((uint)view.RenderEpoch));
         ResetHistoryBranch(view.BranchId);var input=Input(view.Game,scene,view.GoalThresholdRaw,binding);
         ForwardBinding capturedBinding;byte[] color;int width,height;ForwardPassTiming[] timings;
         if(_pipelinePackage is not null)
-        {var capture=_renderer.CapturePipelineDevelopmentPreview(input);capturedBinding=capture.Binding;color=capture.ColorRgba;width=capture.Width;height=capture.Height;timings=capture.PassTimings;}
+        {UpdateWaterTime(_renderer,input);var capture=_renderer.CapturePipelineDevelopmentPreview(input);capturedBinding=capture.Binding;color=capture.ColorRgba;width=capture.Width;height=capture.Height;timings=capture.PassTimings;}
         else if(_fullPreviewReadback)
         {var capture=_renderer.CaptureDevelopment(input);capturedBinding=capture.Binding;color=capture.ColorRgba;width=capture.Width;height=capture.Height;timings=capture.PassTimings;}
         else if(_legacyPreparation)
@@ -300,19 +318,26 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         _readbacks.Add(new(Environment.ProcessId,tick,epoch,mode,GameFormat.Hash(color),observation,resources));_lastReadbackMode=mode;_lastReadbackEpoch=epoch;
     }
     private ForwardFrameInput Input(GameState state,GameScene scene,string goalRaw,ForwardBinding binding)
+        => _waterConfiguration is not null ? WaterInput(state,binding,_cachedMeshes!,_cachedMaterials!) : _atmospherePipeline?.ApplySun(Input(state,scene,goalRaw,binding,_cachedMeshes!,_cachedMaterials!,_gpuDisplayCamera)) ?? Input(state,scene,goalRaw,binding,_cachedMeshes!,_cachedMaterials!,_gpuDisplayCamera);
+    private static ForwardFrameInput Input(GameState state,GameScene scene,string goalRaw,ForwardBinding binding,
+        ForwardMesh[] meshes,ForwardMaterial[] materials,bool gpuDisplayCamera)
     {
         var p=state.Body.Position;float radius=Float(state.Body.RadiusRaw);float goal=Float(GameFormat.Raw(goalRaw));var instances=new List<ForwardInstance>{new(1,0,0,Matrix4x4.CreateScale(radius)*Matrix4x4.CreateTranslation(Float(p.XRaw),Float(p.YRaw),Float(p.ZRaw)),true,GravityGateModule.SphereId),new(2,2,1,Matrix4x4.CreateScale(2,1,1),false,"65000000-0000-4000-8000-000000000005"),new(4,1,3,Matrix4x4.CreateScale(.2f,.05f,1)*Matrix4x4.CreateTranslation(goal+.3f,.026f,0),false,"65000000-0000-4000-8000-000000000006")};
         foreach(var box in scene.Boxes)if(box.Enabled&&!state.GateOpen)instances.Add(new(3,1,2,Matrix4x4.CreateScale(Float(box.Half.XRaw),Float(box.Half.YRaw),Float(box.Half.ZRaw))*Matrix4x4.CreateTranslation(Float(box.Center.XRaw),Float(box.Center.YRaw),Float(box.Center.ZRaw)),true,box.Id));
         // These fixed Entity registrations have incarnation 1. Source identity and mesh/vertex
         // hashes are checked separately; simulation discontinuities reset the previous poses.
         var registered=instances.Select(instance=>instance with{MotionIdentity="gravity-gate/"+instance.SourceEntityId+"/registration-1"}).ToArray();
-        UiQuad[] ui=state.Phase is "title" or "paused" or "options"?[new(.02f,.02f,.3f,.04f,new(.08f,.12f,.2f,1))]:state.Phase=="goal"?[new(.02f,.02f,.3f,.04f,new(.05f,.8f,.12f,1))]:[];return new(binding,new(_cachedMeshes!,_cachedMaterials!,registered,_gpuDisplayCamera?ForwardCamera.Game with{ViewProjection=ForwardCamera.Game.ViewProjection*Matrix4x4.CreateScale(1080f/1920f,1,1)}:ForwardCamera.Game),state.Settings.QualityProfile,true,true,ui);
+        UiQuad[] ui=state.Phase is "title" or "paused" or "options"?[new(.02f,.02f,.3f,.04f,new(.08f,.12f,.2f,1))]:state.Phase=="goal"?[new(.02f,.02f,.3f,.04f,new(.05f,.8f,.12f,1))]:[];return new(binding,new(meshes,materials,registered,gpuDisplayCamera?ForwardCamera.Game with{ViewProjection=ForwardCamera.Game.ViewProjection*Matrix4x4.CreateScale(1080f/1920f,1,1)}:ForwardCamera.Game),state.Settings.QualityProfile,true,true,ui);
     }
-    private void ValidateSnapshot(DevSnapshot snapshot)
+    private void ValidateSnapshot(DevSnapshot snapshot,DevVisualContract? knownValidatedVisual=null,DevVisualContract? frozenInitialVisual=null)
     {
         ValidateModuleSource();if(snapshot is null||snapshot.State is null||snapshot.SchemaVersion!=1)throw new GameException("DEV_PRESENTATION_SNAPSHOT");var sealedState=DevelopmentFormat.Seal(snapshot.State);if(snapshot.StateSha256!=sealedState.StateSha256||snapshot.ContentSha256!=sealedState.ContentSha256||Encoding.UTF8.GetByteCount(DevelopmentFormat.SnapshotJson(snapshot))>DevelopmentFormat.MaximumBytes)throw new GameException("DEV_PRESENTATION_HASH");if(snapshot.State.RuntimeScene.AssetManifestSha256!=_contentManifestSha256||snapshot.State.Game.State.AssetManifestSha256!=_contentManifestSha256)throw new GameException("DEV_PRESENTATION_CONTENT_COMPATIBILITY");var visual=snapshot.State.Visual;
         if(visual is null||visual.SchemaVersion!=1||visual.ManifestSha256!=DevelopmentFormat.VisualHash(visual)||visual.Assets is not{Length:8 or 9}||visual.Assets.Select(a=>a.Kind+"/"+a.StableId).Distinct(StringComparer.Ordinal).Count()!=visual.Assets.Length||visual.Assets.Count(a=>a.Kind=="render-pipeline")!=visual.Assets.Length-8)throw new GameException("DEV_PRESENTATION_VISUAL");
-        foreach(var asset in visual.Assets){if(asset is null||(asset.EncodingVersion!=1&&(asset.Kind!="texture"||asset.EncodingVersion!=2))||asset.LogicalBytes is <=0 or >ForwardReloadPayload.MaximumPayloadBytes||!GameFormat.IsHash(asset.SourceSha256)||!GameFormat.IsHash(asset.CookedSha256))throw new GameException("DEV_PRESENTATION_ASSET");byte[] bytes=Convert.FromBase64String(asset.PayloadBase64);if(bytes.Length!=asset.LogicalBytes||GameFormat.Hash(bytes)!=asset.CookedSha256||asset.Kind is "mesh" or "texture" or "render-pipeline"&&asset.SourceSha256!=asset.CookedSha256)throw new GameException("DEV_PRESENTATION_ASSET_HASH");if(asset.Kind=="render-pipeline"){if(asset.StableId!="render-pipeline"||asset.LogicalBytes>524288)throw new GameException("DEV_PIPELINE_ASSET");_=DevelopmentPipelinePackage.Load(bytes);continue;}var baseline=InitialVisual.Assets.SingleOrDefault(a=>a.Kind==asset.Kind&&a.StableId==asset.StableId)??throw new GameException("DEV_PRESENTATION_ASSET_ID");if(asset.Kind=="mesh")_ =ForwardReloadPayload.DecodeMesh(asset.StableId,bytes,asset.SourceSha256);else if(asset.Kind=="texture"){_ =ForwardTexturePayload.Apply(_baseMaterials.Single(m=>m.Id==asset.StableId),bytes,asset.EncodingVersion,asset.CookedSha256);}else _=ForwardReloadPayload.DecodeFragment(bytes,asset.SourceSha256);if(asset.StableId is not("game-sphere" or "gltf-material-0" or "forward-fragment")&&(asset.CookedSha256!=baseline.CookedSha256||asset.SourceSha256!=baseline.SourceSha256))throw new GameException("DEV_PRESENTATION_RESTORE_UNSUPPORTED");}
+        RequireWaterVisual(visual);
+        // Only an internally retained, fully validated visual may reuse its typed asset decoding.
+        // The complete snapshot seal, byte bound, current module source and visual hash were checked above.
+        if(knownValidatedVisual is not null&&SameVisual(visual,knownValidatedVisual))return;
+        foreach(var asset in visual.Assets){if(asset is null||(asset.EncodingVersion!=1&&!(asset.Kind=="texture"&&asset.EncodingVersion==2||asset.Kind=="render-pipeline"&&asset.EncodingVersion is 2 or 3 or 4))||asset.LogicalBytes is <=0 or >ForwardReloadPayload.MaximumPayloadBytes||!GameFormat.IsHash(asset.SourceSha256)||!GameFormat.IsHash(asset.CookedSha256))throw new GameException("DEV_PRESENTATION_ASSET");byte[] bytes=Convert.FromBase64String(asset.PayloadBase64);if(bytes.Length!=asset.LogicalBytes||GameFormat.Hash(bytes)!=asset.CookedSha256||asset.Kind is "mesh" or "texture" or "render-pipeline"&&asset.SourceSha256!=asset.CookedSha256)throw new GameException("DEV_PRESENTATION_ASSET_HASH");if(asset.Kind=="render-pipeline"){if(asset.StableId!="render-pipeline"||asset.LogicalBytes>524288)throw new GameException("DEV_PIPELINE_ASSET");_=ReadPipeline(asset.EncodingVersion,bytes);continue;}var baseline=(frozenInitialVisual??InitialVisual).Assets.SingleOrDefault(a=>a.Kind==asset.Kind&&a.StableId==asset.StableId)??throw new GameException("DEV_PRESENTATION_ASSET_ID");if(asset.Kind=="mesh")_ =ForwardReloadPayload.DecodeMesh(asset.StableId,bytes,asset.SourceSha256);else if(asset.Kind=="texture"){_ =ForwardTexturePayload.Apply(_baseMaterials.Single(m=>m.Id==asset.StableId),bytes,asset.EncodingVersion,asset.CookedSha256);}else _=ForwardReloadPayload.DecodeFragment(bytes,asset.SourceSha256);if(asset.StableId is not("game-sphere" or "gltf-material-0" or "forward-fragment")&&(asset.CookedSha256!=baseline.CookedSha256||asset.SourceSha256!=baseline.SourceSha256))throw new GameException("DEV_PRESENTATION_RESTORE_UNSUPPORTED");}
     }
     private DevFrameBundle Bundle(DevCaptureContext context,DevSnapshot snapshot,ForwardFrameCapture capture,string observation)
     {
@@ -321,10 +346,17 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
     }
     private DevFrameObject Object(DevSnapshot snapshot,ForwardObjectProvenance value)
     {
+        if(_waterConfiguration is not null)return WaterObject(snapshot,value);
         bool goal=value.ObjectId==4;string path,symbol;byte[] source;
         if(goal){source=Convert.FromBase64String(snapshot.State.Goal.SourceUtf8Base64);if(GameFormat.Hash(source)!=snapshot.State.Goal.ActiveSourceSha256)throw new GameException("DEV_ACTIVE_SOURCE_HASH");string directory=Path.Combine(_evidenceDirectory,"active-sources");Directory.CreateDirectory(directory);path=Path.Combine(directory,snapshot.State.Goal.ActiveSourceSha256+".cs");if(File.Exists(path)){if(!File.ReadAllBytes(path).AsSpan().SequenceEqual(source))throw new GameException("DEV_ACTIVE_SOURCE_FILE_CHANGED");}else File.WriteAllBytes(path,source);symbol="ReloadGameplay.Step";}
         else{path=Path.Combine(_module.ContentRoot,"GravityGateModule.cs");source=File.ReadAllBytes(path);if(GameFormat.Hash(source)!=_compiledModuleSourceSha256)throw new GameException("DEV_MODULE_SOURCE_CHANGED");symbol=value.ObjectId==3?"GravityGateModule.Colliders":"GravityGateModule.CreateScene";}
         string text=DevelopmentFormat.Utf8.GetString(source);string[] lines=text.Replace("\r\n","\n",StringComparison.Ordinal).Split('\n');string marker=goal?"long Step(":value.ObjectId==3?"Colliders(":"CreateScene(";int line=Array.FindIndex(lines,l=>l.Contains(marker,StringComparison.Ordinal))+1;if(line<=0)throw new GameException("DEV_SOURCE_SPAN_MISSING");string snippet=string.Join("\n",lines.Skip(Math.Max(0,line-1)).Take(5));string name=value.ObjectId switch{1=>"Sphere",2=>"Floor",3=>"Gate",4=>"Goal",_=>"Unknown"};string provenance="{\"entityId\":\""+value.SourceEntityId+"\",\"snapshotSha256\":\""+snapshot.StateSha256+"\",\"fields\":\"GameSave.State.Body Q32.32; RuntimeScene gate.Enabled field4; readonly presentation\",\"meshSha256\":\""+value.MeshAssetSha256+"\",\"materialSha256\":\""+value.MaterialAssetSha256+"\"}";return new(value.ObjectId,value.SourceEntityId,name,value.MeshId,value.MaterialId,symbol,path,line,GameFormat.Hash(source),snippet,provenance);
+    }
+    private static DevelopmentPipelinePackage ReadPipeline(int encoding,byte[] bytes)
+        =>encoding switch{1=>DevelopmentPipelinePackage.Load(bytes),2 or 3=>ReadProbePipeline(encoding,bytes).Package,4=>AtmospherePipelineAsset.Load(bytes).Package,_=>throw new GameException("DEV_PIPELINE_ENCODING")};
+    private static StaticProbePipelineAsset ReadProbePipeline(int encoding,byte[] bytes)
+    {
+        var archive=StaticProbePipelineAsset.Load(bytes);if(archive.Inspect().Version+1!=encoding)throw new GameException("DEV_PIPELINE_ENCODING");return archive;
     }
     private static DevAssetCandidate CopyCandidate(DevAssetCandidate candidate)
     {
@@ -338,5 +370,5 @@ public sealed partial class DevelopmentPresentation:IDisposable,IDevAssetProvide
         renderer.Dispose();var observation=renderer.DevelopmentObservation();_retirements.Add(new(Environment.ProcessId,epoch,reason,renderer.Resources(),observation.DeviceWaitIdleResult,observation.DeviceDestroyed));Directory.CreateDirectory(_evidenceDirectory);
         File.WriteAllText(Path.Combine(_evidenceDirectory,"renderer-retirements.json"),JsonSerializer.Serialize(_retirements.ToArray(),DevelopmentReadbackJson.Default.DevelopmentRendererRetirementArray)+"\n",DevelopmentFormat.Utf8);
     }
-    public void Dispose(){if(_disposed)return;DisconnectGpu();_disposed=true;if(_renderer is not null){Retire(_renderer,_cachedRenderEpoch,"dispose");Directory.CreateDirectory(_evidenceDirectory);File.WriteAllText(Path.Combine(_evidenceDirectory,"renderer-readbacks.json"),JsonSerializer.Serialize(_readbacks.ToArray(),DevelopmentReadbackJson.Default.DevelopmentReadbackEvidenceArray)+"\n",DevelopmentFormat.Utf8);File.WriteAllText(Path.Combine(_evidenceDirectory,"renderer-dispose.json"),JsonSerializer.Serialize(_renderer.DevelopmentObservation(),ForwardReloadJson.Default.ForwardReloadObservation)+"\n",DevelopmentFormat.Utf8);}}
+    public void Dispose(){if(_disposed)return;_giScheduler?.Dispose();DisconnectGpu();DisposeStagedAssets();DisposeAutomaticGi();DisposeAtmosphere();_disposed=true;if(_renderer is not null){Retire(_renderer,_cachedRenderEpoch,"dispose");Directory.CreateDirectory(_evidenceDirectory);File.WriteAllText(Path.Combine(_evidenceDirectory,"renderer-readbacks.json"),JsonSerializer.Serialize(_readbacks.ToArray(),DevelopmentReadbackJson.Default.DevelopmentReadbackEvidenceArray)+"\n",DevelopmentFormat.Utf8);File.WriteAllText(Path.Combine(_evidenceDirectory,"renderer-dispose.json"),JsonSerializer.Serialize(_renderer.DevelopmentObservation(),ForwardReloadJson.Default.ForwardReloadObservation)+"\n",DevelopmentFormat.Utf8);}}
 }

@@ -26,6 +26,10 @@ internal static class StaticLocalProbeShader
             +"&&(asuint(dot(p-center,p-center))&2139095040)!=2139095040?pow(max(1.0-dot(p-center,p-center)/(radius*radius),0.0),2.0):asfloat(2143289344))",source);
         return graph.Call<ShaderFloat>("localProbeWeight",source,ShaderValue.From(position),ShaderValue.From(graph.Constant(center,ShaderSemantic.WorldPosition,source)),ShaderValue.From(graph.Constant(radius,source)));
     }
+    internal static ShaderExpr<ShaderFloat> Coverage(ShaderGraphBuilder graph, ShaderMaterialSurface surface, ShaderExpr<ShaderFloat3> position,
+        ShaderExpr<ShaderFloat> weight, string id, int index, Vector3 center, float radius, StaticProbeCoverageBuilder? coverage, ShaderSourceSpan source)
+        => coverage is null ? weight : graph.Multiply(weight, StaticProbeCoverage.RequireFactor(graph,
+            coverage(new(graph, position, surface, id, index, center, radius)), source), source);
     internal static ShaderExpr<ShaderFloat3> Blend(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat3> weighted,ShaderExpr<ShaderFloat> total,Vector3 outside,ShaderSourceSpan source)
     {
         Native(graph,"localProbeBlend",ShaderValueType.Float3,ShaderSemantic.LinearColor,

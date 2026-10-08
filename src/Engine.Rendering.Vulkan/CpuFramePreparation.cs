@@ -1,0 +1,113 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Rendering;
+
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>Owner-local CPU work counters. These do not certify GPU timing or image quality.</summary>
+public sealed record RenderCpuPreparationObservation(string Mode,long FrameIsolations,long FrameValidations,
+    long MaterialValidations,long PreparedSourceReuses,long MeshHashes,long MeshByteReuses,long InstancePacks,
+    long InstancePackReuses,long InstanceUploads,long InstanceUploadReuses,long UniformUploads,long UniformUploadReuses)
+{
+    public Dictionary<string,string> MeshContentSha256{get;init;}=new(StringComparer.Ordinal);
+    public long ValidatedFrameReuses {get;init;}
+}
+
+public sealed unsafe partial class ForwardRenderer
+{
+    // Comparison only: choose once for this renderer, never by Tick or by authored Sample identity.
+    private readonly bool _legacyCpuPreparation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_CPU_PREPARATION")=="1";
+    private long _cpuValidatedFrameReuses;
+    private long _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
+        _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
+        _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses;
+    public RenderCpuPreparationObservation InspectCpuPreparation()
+    {
+        Own();return new(_legacyCpuPreparation?"legacy-comparison":"isolated-frame-and-exact-bytes",
+            _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
+            _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
+            _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses)
+        {MeshContentSha256=_meshes.ToDictionary(p=>p.Key,p=>p.Value.Hash,StringComparer.Ordinal),ValidatedFrameReuses=_cpuValidatedFrameReuses};
+    }
+    // This proof is constructed only after the private snapshot passed all public frame/material checks and
+    // native asset preparation. It is valid for this exact input in the current synchronous Draw only.
+    private sealed record PreparedFrameAssets(ForwardFrameInput Input);
+    private ForwardFrameInput IsolateCpuFrame(ForwardFrameInput input)
+    {
+        ForwardFrameInput result;
+        try{result=CopyInput(input);}
+        catch(RenderContractException error) when(error.Code=="RELOAD_INPUT_NULL")
+        {
+            // Preserve the public frame diagnostic on malformed inputs; no private proof is issued.
+            ForwardFrameValidation.Validate(input);throw;
+        }
+        _cpuFrameIsolations++;return result;
+    }
+    private void RequirePreparedFrame(PreparedFrameAssets prepared,ForwardFrameInput input)
+    {
+        if(!ReferenceEquals(prepared.Input,input))throw new RenderContractException("CPU_PREPARATION_INPUT");
+        _cpuPreparedSourceReuses++;
+    }
+    private readonly byte[] _uploadedFrameUniform=new byte[208];
+    private bool _frameUniformUploaded;
+    private void UploadFrameUniform(ReadOnlySpan<byte> bytes)
+    {
+        if(!_legacyCpuPreparation&&_frameUniformUploaded&&bytes.SequenceEqual(_uploadedFrameUniform))
+        {_cpuUniformUploadReuses++;return;}
+        Write(_uniform,bytes);_cpuUniformUploads++;
+        if(!_legacyCpuPreparation){bytes.CopyTo(_uploadedFrameUniform);_frameUniformUploaded=true;}
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct InstancePackingKey(Matrix4x4 World,Vector4 BaseColor,float Metallic,float Roughness,
+        float Filter,float Address,uint ObjectId);
+    private sealed record InstancePackingSnapshot(InstancePackingKey[] Keys,byte[] Bytes);
+    private readonly List<InstancePackingSnapshot> _instancePackingSnapshots=[];
+    private byte[]? _uploadedInstancePayload;
+    private static InstancePackingKey InstanceKey(ForwardScene scene,ForwardInstance instance)
+    {
+        var material=scene.Materials[instance.MaterialIndex];
+        return new(instance.World,material.BaseColorLinear,material.Metallic,material.Roughness,
+            material.BaseTexture?.Filter==TextureFilter.Linear?1f:0f,material.BaseTexture?.Address==TextureAddress.Repeat?1f:0f,instance.ObjectId);
+    }
+    private byte[]? ReuseInstancePacking(ForwardScene scene,List<ForwardInstance> instances)
+    {
+        if(_legacyCpuPreparation)return null;
+        for(int slot=0;slot<_instancePackingSnapshots.Count;slot++)
+        {
+            var snapshot=_instancePackingSnapshots[slot];if(snapshot.Keys.Length!=instances.Count)continue;
+            bool equal=true;
+            for(int i=0;i<instances.Count;i++)
+            {
+                var key=InstanceKey(scene,instances[i]);
+                if(!MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref key,1)).SequenceEqual(
+                    MemoryMarshal.AsBytes(snapshot.Keys.AsSpan(i,1)))){equal=false;break;}
+            }
+            if(!equal)continue;
+            if(slot!=0){_instancePackingSnapshots.RemoveAt(slot);_instancePackingSnapshots.Insert(0,snapshot);}
+            _cpuInstancePackReuses++;return snapshot.Bytes;
+        }
+        return null;
+    }
+    private byte[] RememberInstancePacking(ForwardScene scene,List<ForwardInstance> instances,ReadOnlySpan<byte> bytes)
+    {
+        var keys=new InstancePackingKey[instances.Count];for(int i=0;i<keys.Length;i++)keys[i]=InstanceKey(scene,instances[i]);
+        var snapshot=new InstancePackingSnapshot(keys,bytes.ToArray());
+        // Source original order and Post extraction order can differ. Keep at most those two private payloads;
+        // arbitrary motion does not create an accumulating scene or frame cache.
+        if(_instancePackingSnapshots.Count==2)_instancePackingSnapshots.RemoveAt(1);
+        _instancePackingSnapshots.Insert(0,snapshot);return snapshot.Bytes;
+    }
+    private void UploadInstances(byte[] bytes)
+    {
+        if(!_legacyCpuPreparation&&_uploadedInstancePayload is {} previous&&bytes.AsSpan().SequenceEqual(previous))
+        {_cpuInstanceUploadReuses++;return;}
+        Write(_instances,bytes);_cpuInstanceUploads++;
+        _uploadedInstancePayload=_legacyCpuPreparation?null:bytes;
+    }
+    private void ReleaseCpuPreparationData()
+    {
+        foreach(var mesh in _meshes.Values){mesh.VertexBytes=[];mesh.IndexBytes=[];}
+        _instancePackingSnapshots.Clear();_uploadedInstancePayload=null;
+    }
+}

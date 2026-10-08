@@ -17,14 +17,15 @@ internal sealed partial class DevelopmentGameViewHost
     private long gpuRenderEpoch,lastPresentedGpu;
     private readonly List<DevelopmentGpuConsumerRetirement> gpuRetirements=[];
     private List<long>? gpuPresentTimes;
+    private long gpuPresentReceiptCursor;
     private long gpuRateStarted,gpuRateSampleStarted,gpuRateInitialPresents,gpuRateSamplePresents;
-    private string gpuRateText="Present FPS: waiting for Play";
+    private string gpuRateText="Present retirement receipts/s: waiting for Play";
     private void ResetGpuPresentRate()
     {
         if(!config.GpuDisplay||gpuPresenter is null)return;
         gpuRateStarted=gpuRateSampleStarted=System.Diagnostics.Stopwatch.GetTimestamp();
         gpuRateInitialPresents=gpuRateSamplePresents=gpuPresenter.Observation().PresentCount;
-        gpuRateText="Present FPS: measuring";
+        gpuRateText="Present retirement receipts/s: measuring";
     }
     private void UpdateGpuPresentRate()
     {
@@ -35,12 +36,31 @@ internal sealed partial class DevelopmentGameViewHost
         long presents=gpuPresenter.Observation().PresentCount;
         if(presents<gpuRateSamplePresents){ResetGpuPresentRate();return;}
         double totalSeconds=(double)(now-gpuRateStarted)/System.Diagnostics.Stopwatch.Frequency;
-        gpuRateText=FormattableString.Invariant($"Present FPS: {(presents-gpuRateSamplePresents)/seconds:F1}  |  Average: {(presents-gpuRateInitialPresents)/totalSeconds:F1} ({totalSeconds:F1}s)");
+        gpuRateText=FormattableString.Invariant($"Present retirement receipts/s: {(presents-gpuRateSamplePresents)/seconds:F1}  |  Average: {(presents-gpuRateInitialPresents)/totalSeconds:F1} ({totalSeconds:F1}s)");
         NativeWindow.Text(window,"C# Game Development Console | 1920x1080 | "+gpuRateText);
         gpuRateSampleStarted=now;gpuRateSamplePresents=presents;
     }
-    internal void EnableGpuPresentTimingForProbe()=>gpuPresentTimes=[];
+    internal void EnableGpuPresentTimingForProbe(){gpuPresentTimes=[];gpuPresentReceiptCursor=gpuPresenter?.Observation().PresentFenceCompletions??0;}
     internal long[] GpuPresentTimesForProbe()=>gpuPresentTimes?.ToArray()??[];
+    private void RecordGpuPresentCompletions(SharedGpuPresenter presenter)
+    {
+        if(gpuPresentTimes is null)return; // Ordinary display never copies the bounded receipt ring.
+        long completed=presenter.Observation().PresentFenceCompletions,delta=completed-gpuPresentReceiptCursor;
+        if(delta==0)return;var receipts=presenter.LastPresentCompletions();
+        if(delta<0||delta>receipts.Length)throw new GameException("DEV_GPU_PRESENT_RECEIPT_WINDOW");
+        for(int i=receipts.Length-(int)delta;i<receipts.Length;i++)
+            if(receipts[i].QueuePresentResult is 0 or 1000001003)gpuPresentTimes.Add(receipts[i].ObservedAtTicks); // VK_SUCCESS / VK_SUBOPTIMAL_KHR.
+        gpuPresentReceiptCursor=completed;
+    }
+    private void PollGpuPresents()
+    {if(config.GpuPresentContexts!=0&&gpuPresenter is{} presenter){presenter.PollPresentCompletions();RecordGpuPresentCompletions(presenter);UpdateGpuPresentRate();}}
+    private void DrainGpuPresents()
+    {if(gpuPresenter is{} presenter){presenter.DrainPresents();RecordGpuPresentCompletions(presenter);}}
+    internal void DrainGpuPresentsForProbe()
+    {
+        bool resume=playing;playing=false;
+        try{WaitPending();DrainGpuPresents();}finally{playing=resume&&LastError is null&&!Controller.Client.Exited;}
+    }
     internal SharedGpuPresentObservation? GpuObservation=>gpuPresenter?.Observation();
     internal SharedGpuDiagnosticObservation? GpuDiagnostics=>gpuPresenter?.DiagnosticObservation();
     internal Guid? GpuConnectionId=>gpuConnection?.Id;
@@ -52,7 +72,9 @@ internal sealed partial class DevelopmentGameViewHost
     {
         if(gpuWindow==0)return;int availableW=Math.Max(16,width-485),availableH=Math.Max(16,height-120);
         int w=Math.Min(1920,Math.Min(availableW,availableH*16/9)),h=Math.Max(16,w*9/16);w=Math.Max(16,w);ResizeGpuView(w,h);
-        int side=w+25;NativeWindow.Move(projectEditor,side,95,450,26,1);NativeWindow.Move(inspector,side,130,450,320,1);NativeWindow.Move(sourceEditor,side,465,450,410,1);
+        int side=w+25;NativeWindow.Move(projectEditor,side,visibilityEditor==0?95:108,450,26,1);NativeWindow.Move(inspector,side,visibilityEditor==0?130:140,450,visibilityEditor==0?320:310,1);NativeWindow.Move(sourceEditor,side,465,450,410,1);
+        if(probeEditor!=0){NativeWindow.Move(controls[ProbeId],side,8,130,34,1);NativeWindow.Move(probeEditor,side,48,450,26,1);}
+        if(visibilityEditor!=0)NativeWindow.Move(visibilityEditor,side,78,450,26,1);
     }
     internal string CaptureGpuDiagnostic(string directory)
     {
@@ -69,11 +91,12 @@ internal sealed partial class DevelopmentGameViewHost
         if(!config.GpuDisplay||width<16||height<16)return;
         if(NativeWindow.Move(gpuWindow,10,100,width,height,1)==0)throw new GameException("DEV_GPU_VIEW_RESIZE");
         gpuWidth=width;gpuHeight=height;gpuPresenter?.Resize((uint)width,(uint)height);
+        if(gpuPresenter is{} presenter)RecordGpuPresentCompletions(presenter);
     }
     private void PublishGpu(bool captureDiagnostic=false)
     {
         var client=Controller.Client;
-        if(gpuPresenter is null||gpuClient!=client||gpuRenderEpoch!=client.CurrentView.RenderEpoch)
+        if((gpuPresenter is null||gpuClient!=client||gpuRenderEpoch!=client.CurrentView.RenderEpoch)&&!TryReuseGpuConnection(client))
         {
             RetireGpuPresenter();gpuClient=client;
             var connected=client.GpuCommand("gpuConnect",connect:new(Environment.ProcessId)).GetAwaiter().GetResult();
@@ -86,6 +109,7 @@ internal sealed partial class DevelopmentGameViewHost
             }
             catch{client.Kill();SharedGpuConnection.CloseUnimportedHandles(connection);throw;}
             gpuConnection=connection;gpuPresenter=new(gpuWindow,connection);gpuRenderEpoch=client.CurrentView.RenderEpoch;lastPresentedGpu=0;
+            gpuPresentReceiptCursor=0;if(config.GpuPresentContexts!=0)gpuPresenter.PreparePipelinedPresentation(config.GpuPresentContexts);
         }
         var reply=client.GpuReply;
         if(captureDiagnostic||reply?.Frame is null)reply=client.GpuCommand("gpuFrame").GetAwaiter().GetResult();
@@ -93,16 +117,25 @@ internal sealed partial class DevelopmentGameViewHost
         var shared=JsonSerializer.Deserialize(frame.SharedFrameJson,DevelopmentGpuViewJson.Default.SharedGpuFrame)??throw new GameException("DEV_GPU_FRAME_JSON");
         if(shared.ConnectionId!=gpuConnection!.Id||shared.Sequence!=frame.Key.FrameSequence||shared.Sequence<lastPresentedGpu)throw new GameException("DEV_GPU_PRESENT_BINDING");
         if(shared.Sequence==lastPresentedGpu)return; // A binary ready semaphore is consumed exactly once.
-        long beforePresents=gpuPresentTimes is null?0:gpuPresenter!.Observation().PresentCount;
-        var release=gpuPresenter!.Present(shared,captureDiagnostic);if(gpuPresentTimes is not null&&gpuPresenter.Observation().PresentCount>beforePresents)gpuPresentTimes.Add(System.Diagnostics.Stopwatch.GetTimestamp());client.PendingGpuRelease=JsonSerializer.Serialize(release,DevelopmentGpuViewJson.Default.SharedGpuRelease);lastPresentedGpu=shared.Sequence;UpdateGpuPresentRate();
+        var presenter=gpuPresenter!;
+        var release=config.GpuPresentContexts==0?presenter.Present(shared,captureDiagnostic):presenter.PresentPipelined(shared,captureDiagnostic,config.GpuPresentContexts);
+        RecordGpuPresentCompletions(presenter);client.PendingGpuRelease=JsonSerializer.Serialize(release,DevelopmentGpuViewJson.Default.SharedGpuRelease);lastPresentedGpu=shared.Sequence;UpdateGpuPresentRate();
     }
     private void RetireGpuPresenter()
     {
         if(gpuPresenter is null)return;
         var old=gpuPresenter;var connection=gpuConnection!;gpuPresenter=null;gpuConnection=null;
-        old.Dispose();gpuRetirements.Add(new(connection.ProducerProcessId,connection.Id,old.Resources(),old.Observation()));
+        old.Dispose();RecordGpuPresentCompletions(old);gpuRetirements.Add(new(connection.ProducerProcessId,connection.Id,old.Resources(),old.Observation()));
         Directory.CreateDirectory(config.Output);File.WriteAllText(Path.Combine(config.Output,"gpu-consumer-retirements.json"),JsonSerializer.Serialize(gpuRetirements.ToArray(),DevelopmentGpuViewJson.Default.DevelopmentGpuConsumerRetirementArray),DevelopmentFormat.Utf8);
-        if(gpuClient is{} client&&!client.Exited)client.GpuCommand("gpuDisconnect").GetAwaiter().GetResult();gpuClient=null;
+        if(gpuClient is{} client&&!client.Exited)
+        {
+            // Dispose above destroys both the active and any prepared imports. Acknowledge each exact
+            // producer generation before the ordinary active-connection disconnect.
+            if(pendingGpuReplacement is{} pending)client.GpuCommand("gpuReplaceCancel",token:pending.ToString("D")).GetAwaiter().GetResult();
+            if(retiringGpuReplacement is{} retiring)client.GpuCommand("gpuReplaceRetire",retiredConnection:retiring.ToString("D")).GetAwaiter().GetResult();
+            client.GpuCommand("gpuDisconnect").GetAwaiter().GetResult();
+        }
+        pendingGpuReplacement=null;retiringGpuReplacement=null;gpuClient=null;
     }
     private void PickGpu(int x,int y)
     {

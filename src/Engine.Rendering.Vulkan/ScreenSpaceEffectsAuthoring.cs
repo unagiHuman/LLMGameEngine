@@ -10,6 +10,10 @@ public enum ScreenSurfaceGuideStorage { Image, Buffer }
 public sealed record ScreenSpaceEffectsOptions(long StorageBufferBudget)
 {
     public bool Temporal { get; init; } = true;
+    /// <summary>Skip irrelevant AO Depth and SSR hierarchy fetches. False reconstructs the previous public recipe for comparison.</summary>
+    public bool ConditionalEffectFetches { get; init; } = false;
+    /// <summary>Explicitly reuse the spatial filter's existing center samples and View depth. False preserves the previous declaration; GPU cost is device/compiler dependent.</summary>
+    public bool ReuseSpatialCenterFetches { get; init; } = false;
     /// <summary>Explicit same-frame guide storage; Buffer requires Deferred and avoids the sampled-image copy.</summary>
     public ScreenSurfaceGuideStorage GuideStorage {get;init;} = ScreenSurfaceGuideStorage.Image;
     /// <summary>Explicit lifetime of Hi-Z and pre-resolve AO buffers. Stored guide/identity/resolved outputs remain retained.</summary>
@@ -188,7 +192,7 @@ public static class ScreenSpaceEffectsAuthoring
         var ao = new RenderShaderBuilder(RenderShaderKind.Compute); var ag = ao.Graph; var auv = ag.Input<ShaderFloat2>("uv");
         var radius = ao.Uniform("radius", options.AmbientOcclusionRadius); var bias = ao.Uniform("bias", options.AmbientOcclusionBias);
         var visibility = ScreenSpaceAmbientOcclusion.Visibility(ag, ao.Depth("depth", scene.Depth), Normal(ao,"normal"),
-            radius.Expression, bias.Expression, options.AmbientOcclusionSamples);
+            radius.Expression, bias.Expression, options.AmbientOcclusionSamples, options.ConditionalEffectFetches);
         Compute("ao-raw", rawAo, ao.Build("screenAoRaw", TemporalScreenSpaceEffects.AmbientOcclusionRecord(ag, visibility,
             ag.Sample(ao.Buffer("guide", guide, TextureFilter.Nearest), auv, ag.Constant(0f)))), radius, bias);
 
@@ -198,7 +202,7 @@ public static class ScreenSpaceEffectsAuthoring
         var hit = ScreenSpaceReflectionQuality.TraceRefined(rg, ssr.Color("source", scene.Color, TextureFilter.Nearest),
             ssr.Depth("depth", scene.Depth), Normal(ssr,"normal"), Roughness(ssr,"roughness"),
             distance.Expression, thickness.Expression, roughness.Expression, options.ReflectionSteps, options.ReflectionRefinementSteps,
-            ScreenDepthHierarchyAuthoring.BindRender(ssr, "hiz", hierarchy[^1], options.HierarchyLevels - 1));
+            ScreenDepthHierarchyAuthoring.BindRender(ssr, "hiz", hierarchy[^1], options.HierarchyLevels - 1), options.ConditionalEffectFetches);
         var rawReflection = Color("reflection-raw", scene.Color, ssr.Build("screenReflectionRaw",
             TemporalScreenSpaceEffects.ReflectionRecord(rg, hit)), distance, thickness, roughness);
 
@@ -207,12 +211,12 @@ public static class ScreenSpaceEffectsAuthoring
         var ad = af.Uniform("depthTolerance", options.SpatialDepthTolerance); var an = af.Uniform("normalCos", options.SpatialNormalCosine);
         Compute("ao-spatial", spatialAo, af.Build("screenAoSpatial", ScreenSpaceDenoise.AmbientOcclusion(af.Graph,
             af.Buffer("signal", rawAo, TextureFilter.Nearest), af.Buffer("guide", guide, TextureFilter.Nearest),
-            af.Buffer("identity", identity, TextureFilter.Nearest), ad.Expression, an.Expression)), ad, an);
+            af.Buffer("identity", identity, TextureFilter.Nearest), ad.Expression, an.Expression, options.ReuseSpatialCenterFetches)), ad, an);
         var rf = new RenderShaderBuilder();
         var rd = rf.Uniform("depthTolerance", options.SpatialDepthTolerance); var rn = rf.Uniform("normalCos", options.SpatialNormalCosine);
         var spatialReflection = Color("reflection-spatial", rawReflection, rf.Build("screenReflectionSpatial", ScreenSpaceDenoise.Reflection(rf.Graph,
             rf.Color("signal", rawReflection, TextureFilter.Nearest), rf.Buffer("guide", guide, TextureFilter.Nearest),
-            rf.Buffer("identity", identity, TextureFilter.Nearest), rd.Expression, rn.Expression)), rd, rn);
+            rf.Buffer("identity", identity, TextureFilter.Nearest), rd.Expression, rn.Expression, options.ReuseSpatialCenterFetches)), rd, rn);
 
         var resolvedAo = spatialAo; var resolvedReflection = spatialReflection;
         ScreenSpaceEffectsHistories? histories = null;

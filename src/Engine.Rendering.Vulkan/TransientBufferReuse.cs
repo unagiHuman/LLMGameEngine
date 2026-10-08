@@ -5,12 +5,15 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record TransientBufferAllocation(string Resource,int Slot,int FirstPass,int LastPass,ulong Bytes,ulong BufferHandle);
 public sealed record TransientBufferReuseObservation(string Policy,int LogicalBuffers,int PhysicalBuffers,ulong SavedAllocationBytes,
-    string FiniteValidationShaderHash,TransientBufferAllocation[] Buffers);
+    string FiniteValidationShaderHash,TransientBufferAllocation[] Buffers)
+{public int InlineFiniteScans{get;init;}}
 
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly HashSet<string> _transientBufferIds=new(StringComparer.Ordinal);
-    private readonly Dictionary<string,(string Resource,int Index)> _transientProducers=new(StringComparer.Ordinal);
+    private readonly HashSet<string> _inlineTransientValidationIds=new(StringComparer.Ordinal);
+    private readonly bool _legacyTransientScan=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_TRANSIENT_SCAN")=="1";
+    private readonly Dictionary<string,List<(string Resource,int Index)>> _transientProducers=new(StringComparer.Ordinal);
     private readonly List<TransientBufferAllocation> _transientAllocations=[];
     private ulong _transientSavedAllocationBytes;
     private int _transientPhysicalBuffers;
@@ -23,10 +26,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();return new(_transientBufferIds.Count==0?"retained-or-legacy-product":"equal-size-nonoverlapping-single-queue",
             _transientBufferIds.Count,_transientPhysicalBuffers,_transientSavedAllocationBytes,
-            _transientBufferIds.Count==0?"":_finiteValidationShaderHash,_transientAllocations.ToArray());
+            _transientBufferIds.Count==0?"":_finiteValidationShaderHash,_transientAllocations.ToArray()){InlineFiniteScans=_inlineTransientValidationIds.Count};
     }
     private string[] FiniteOutputIds()=> (_pipelinePaths!.ColorPipeline is {} plan
-        ?plan.Passes.Select(p=>p.Kind=="image"?ImagePackingResource(plan.Images.Single(i=>i.Resource==p.Output).Id):p.Output).Prepend("extracted")
+        ?plan.Passes.SelectMany(p=>p.Kind=="image"?[ImagePackingResource(plan.Images.Single(i=>i.Resource==p.Output).Id)]:p.OutputResources).Prepend("extracted").Concat(plan.Deferred?.Outputs.Values.Select(o=>o.ResourceId)??[]).Concat(plan.Deferred?.Layers.Values.Select(layer=>layer.ColorResourceId)??[])
         :new[]{"extracted","tone"}).Distinct(StringComparer.Ordinal).ToArray();
 
     private void PrepareTransientReuseProduct()
@@ -60,10 +63,18 @@ public sealed unsafe partial class ForwardRenderer
                 _pipelineBuffers[id]=buffer;slots[slot].Resources.Add(id);
             }
             _transientBufferIds.Add(id);
-            _transientProducers.Add(life.LastWriter,(id,Array.IndexOf(ids,id)));
+            if(!_transientProducers.TryGetValue(life.LastWriter,out var produced))_transientProducers.Add(life.LastWriter,produced=[]);
+            produced.Add((id,Array.IndexOf(ids,id)));
             _transientAllocations.Add(new(id,slot,life.FirstPass,life.LastPass,buffer.Bytes,buffer.Handle.Handle));
         }
         _transientPhysicalBuffers=slots.Count;
+        foreach(var pass in _pipelinePaths!.ColorPipeline!.Passes.Where(p=>p.ComputePair is not null))
+            if(_pipelineBuffers[pass.Output].Handle.Handle==_pipelineBuffers[pass.ComputePair!.SecondResource].Handle.Handle)throw new RenderContractException("RENDER_COMPUTE_PAIR_NATIVE_ALIAS");
+        // Only outputs that will be overwritten need an inline scan. The final occupant
+        // remains available to the explicit complete candidate validator after the frame.
+        foreach(var slot in slots)
+            foreach(string id in _legacyTransientScan?slot.Resources:slot.Resources.Take(slot.Resources.Count-1))
+                _inlineTransientValidationIds.Add(id);
         // Bind every logical output, including the aliases. Transient dispatches execute immediately after their producer.
         EnsureFiniteValidationResources(asset,ids);
     }
@@ -80,7 +91,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void RecordTransientReuseBarrier(string passId)
     {
-        if(!_transientProducers.TryGetValue(passId,out var producer))return;
+        if(!_transientProducers.TryGetValue(passId,out var producers))return;
+        foreach(var producer in producers)
+        {
         var buffer=_pipelineBuffers[producer.Resource];
         // Logical graph edges cannot see a different resource sharing this VkBuffer. Cover prior consumers and the finite scan,
         // including the previous completed frame, before any compute/transfer producer overwrites it.
@@ -88,10 +101,14 @@ public sealed unsafe partial class ForwardRenderer
         FiniteValidationBarrier(buffer,source,source,access,access);
         var barrier=new GraphBarrier(passId,producer.Resource,"transient-slot-prior-use","transient-slot-overwrite","buffer","buffer","all-commands","all-commands","memory-read-write","memory-read-write");
         _executedBarriers.Add(new(barrier,0,buffer.Handle.Handle,(uint)source,(uint)source,(uint)access,(uint)access,"vkCmdPipelineBarrier-transient-reuse"));
+        }
     }
     private void RecordTransientValidation(string passId)
     {
-        if(!_transientProducers.TryGetValue(passId,out var producer))return;
+        if(!_transientProducers.TryGetValue(passId,out var producers))return;
+        foreach(var producer in producers)
+        {
+        if(!_inlineTransientValidationIds.Contains(producer.Resource))continue;
         var buffer=_pipelineBuffers[producer.Resource];
         FiniteValidationBarrier(buffer,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.ComputeShaderBit,
             AccessFlags.MemoryWriteBit|AccessFlags.MemoryReadBit,AccessFlags.ShaderReadBit);
@@ -103,6 +120,7 @@ public sealed unsafe partial class ForwardRenderer
         var p=new FiniteValidationParameters{Count=checked((uint)(buffer.Bytes/4)),CountStride=FiniteValidationStride,ResourceIndex=(uint)producer.Index};
         _vk.CmdPushConstants(_command,_finiteValidationLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(FiniteValidationParameters),&p);
         _vk.CmdDispatch(_command,(p.Count+FiniteValidationStride-1)/FiniteValidationStride,1,1);
+        }
     }
     private void ValidateTransientFiniteOutputs()
     {

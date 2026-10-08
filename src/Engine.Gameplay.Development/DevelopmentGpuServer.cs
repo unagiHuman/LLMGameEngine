@@ -16,6 +16,29 @@ public sealed partial class DevelopmentServer
             if(request.GpuReleaseJson is{} release){provider.ReleaseGpuFrame(release);releaseConsumed=true;}
             if(request.Action=="gpuConnect")
             {var options=request.GpuConnect!;if(options.ConsumerProcessId<=0||options.ConsumerProcessId==Environment.ProcessId||options.Width!=1920||options.Height!=1080)throw new GameException("DEV_GPU_CONNECT");connection=provider.ConnectGpu(options,session.Snapshot());gpuConnection=connection;gpuFrameSequence=0;}
+            else if(request.Action=="gpuReplacePrepare")
+            {
+                if(provider is not IDevGpuConnectionReplacementProvider replacement)throw new GameException("DEV_GPU_REPLACEMENT_UNSUPPORTED");
+                var options=request.GpuConnect!;
+                if(options.ConsumerProcessId<=0||options.ConsumerProcessId==Environment.ProcessId||options.Width!=1920||options.Height!=1080)throw new GameException("DEV_GPU_CONNECT");
+                connection=replacement.PrepareGpuReplacement(options,session.Snapshot());
+            }
+            else if(request.Action=="gpuReplaceCommit")
+            {
+                if(provider is not IDevGpuConnectionReplacementProvider replacement)throw new GameException("DEV_GPU_REPLACEMENT_UNSUPPORTED");
+                replacement.CommitGpuReplacement(request.GpuToken!,request.GpuRetiredConnectionId!,session.Snapshot());
+                gpuConnection=request.GpuToken;gpuFrameSequence=0;
+            }
+            else if(request.Action=="gpuReplaceRetire")
+            {
+                if(provider is not IDevGpuConnectionReplacementProvider replacement)throw new GameException("DEV_GPU_REPLACEMENT_UNSUPPORTED");
+                replacement.RetireGpuReplacement(request.GpuRetiredConnectionId!);
+            }
+            else if(request.Action=="gpuReplaceCancel")
+            {
+                if(provider is not IDevGpuConnectionReplacementProvider replacement)throw new GameException("DEV_GPU_REPLACEMENT_UNSUPPORTED");
+                replacement.CancelGpuReplacement(request.GpuToken!);
+            }
             else if(request.Action=="gpuImported")provider.ConfirmGpuImport(request.GpuToken!);
             else if(request.Action=="gpuDisconnect"){provider.DisconnectGpu();gpuConnection=null;}
             else if(request.Action is "gpuPlay" or "gpuPause")

@@ -68,6 +68,12 @@
           "Engine.Core": "[1.0.0, )"
         }
       },
+      "engine.development": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )"
+        }
+      },
       "engine.diagnostics": {
         "type": "Project",
         "dependencies": {
@@ -85,6 +91,12 @@
         "dependencies": {
           "Engine.Gameplay": "[1.0.0, )",
           "Engine.Reload": "[1.0.0, )"
+        }
+      },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
         }
       },
       "engine.reload": {

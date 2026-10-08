@@ -72,10 +72,10 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     internal int PaintCalls {get; private set;}
     internal int GdiScanlines {get; private set;}
     internal bool HasNativeWindow => window!=0 && NativeWindow.IsWindow(window)!=0;
-    internal int ControlCount => controls.Count+3;
+    internal int ControlCount => controls.Count+3+(probeEditor==0?0:1)+(visibilityEditor==0?0:1);
     internal List<int> Routes {get;}=[];
     internal List<string> Captures {get;}=[];
-    internal unsafe DevelopmentGameViewHost(DevelopmentConfiguration config, DevelopmentController controller, bool hidden)
+    internal unsafe DevelopmentGameViewHost(DevelopmentConfiguration config, DevelopmentController controller, bool hidden,string? probeFile=null,string? visibilityFile=null,string? probeAuthoring=null)
     {
         this.config=config; automaticTicks=!hidden; Controller=controller; module=NativeWindow.Module(null); nint name=Marshal.StringToHGlobalUni(className);
         try
@@ -86,9 +86,12 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
             if(window==0)throw new GameException("DEV_UI_CREATE"); Hosts.Add(window,this);
             string[] buttons=["Play","Pause","Step","Reset","Capture","Restart","Hot goal 4","Build goal 4","Gate enabled","Undo gate","Texture B","Mesh B","Shader B","Stop Runner","Ping UI","Jump source","Sphere","Gate","Goal","Open game"];
             for(int i=0;i<buttons.Length;i++) controls.Add(PlayId+i,Child("BUTTON",buttons[i],10+(i%10)*137,8+(i/10)*40,130,34,PlayId+i));
-            projectEditor=Child("EDIT",config.Project,config.GpuDisplay?1945:550,95,config.GpuDisplay?450:825,26,430,0x00800000);
-            inspector=Child("EDIT","",config.GpuDisplay?1945:550,130,config.GpuDisplay?450:825,320,431,0x00200844);
-            sourceEditor=Child("EDIT","Select an object and jump to its verified source.",config.GpuDisplay?1945:550,465,config.GpuDisplay?450:825,410,432,0x00300844);
+            CreateProbeControls(probeFile,visibilityFile);
+            CreatePipelineReloadControls();
+            projectEditor=Child("EDIT",config.Project,config.GpuDisplay?1945:550,visibilityFile is null?95:108,config.GpuDisplay?450:825,26,430,0x00800000);
+            inspector=Child("EDIT","",config.GpuDisplay?1945:550,visibilityFile is null?130:140,config.GpuDisplay?450:825,visibilityFile is null?320:310,431,0x00200844);
+            sourceEditor=Child("EDIT","Select an object and jump to its verified source.",config.GpuDisplay?1945:550,probeAuthoring is null?465:900,config.GpuDisplay?450:825,probeAuthoring is null?410:255,432,0x00300844);
+            CreateProbeAuthoringControls(probeAuthoring);
             if(config.GpuDisplay){gpuWindow=NativeWindow.Create(0,className,"GPU Game View",0x50000000,10,100,gpuWidth,gpuHeight,window,0,module,0);if(gpuWindow==0)throw new GameException("DEV_GPU_VIEW_CREATE");Hosts.Add(gpuWindow,this);}
             Publish(); if(!hidden){NativeWindow.Show(window,1);NativeWindow.SetTimer(window,1,16,0);NativeWindow.Update(window);}
         }
@@ -122,12 +125,15 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     }
     private void Poll()
     {
+        PollGpuPresents();
         if(pending is not null&&pending.IsCompleted)
         {var task=pending;pending=null;var completed=pendingCompleted;pendingCompleted=null;try{task.GetAwaiter().GetResult();if(nextController is not null){var old=Controller;Controller=nextController;nextController=null;try{old.Dispose();}catch(Exception error){File.WriteAllText(Path.Combine(config.Output,"old-game-retirement.log"),error.ToString(),DevelopmentFormat.Utf8);}}Publish();completed?.Invoke();if(resumeClock){realtime.Start();resumeClock=false;}}catch(Exception error){LastError=error.GetType().Name+":"+error.Message;playing=false;realtime.Stop();resumeClock=false;Publish();}}
+        PollProbeAuthoringBackground();
+        PollPipelineReload();PollAutomaticAssets();
         if(pending is null&&playing&&(Controller.Client.GpuReply?.Timings??preview?.Timings??Accepted.Timings).Any(t=>t.ActualAdvancedTicks==0&&(!config.GpuDisplay||t.Operation=="gpuAdvance")))
         {playing=false;realtime.Stop();resumeClock=false;pauseRequested=true;} // Finite input: stop rather than spin on zero-tick batches.
         if(pauseRequested&&pending is null&&!Controller.Client.Exited){pauseRequested=false;Begin(()=>Request("pause"));}
-        if(Controller.Client.Exited){playing=false;realtime.Stop();UpdateInspector();return;}
+        if(Controller.Client.Exited){playing=false;realtime.Stop();DrainGpuPresents();UpdateInspector();return;}
         if(diagnosticRequested is not null&&pending is null){var callback=diagnosticRequested;diagnosticRequested=null;Begin(async()=>{await Controller.Client.Synchronize();},completed:callback);}
         if(automaticTicks&&playing&&pending is null&&CurrentView.RunMode=="playing"&&CurrentGameState.Phase=="playing")
         {
@@ -137,12 +143,15 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
             if(debt>0){int count=(int)Math.Min(debt,DevelopmentSession.MaximumAdvanceTicks);Begin(()=>Controller.Client.AdvancePlayback(count),automatic:true);}
         }
         else if(pending is null&&CurrentGameState.Phase=="goal"){playing=false;realtime.Stop();}
+        if(config.GpuPresentContexts!=0&&!playing&&pending is null)DrainGpuPresents();
     }
     internal void WaitPending()
-    {var watch=System.Diagnostics.Stopwatch.StartNew();while(pending is not null){NativeWindow.Send(window,NativeWindow.Timer,1,0);if(watch.Elapsed>TimeSpan.FromMinutes(12))throw new GameException("DEV_UI_TIMEOUT");Thread.Sleep(5);}if(LastError is not null)throw new GameException(LastError);}
+    {var watch=System.Diagnostics.Stopwatch.StartNew();while(pending is not null||ProbeAuthoringBackgroundPending){NativeWindow.Send(window,NativeWindow.Timer,1,0);if(watch.Elapsed>TimeSpan.FromMinutes(12))throw new GameException("DEV_UI_TIMEOUT");Thread.Sleep(5);}if(LastError is not null)throw new GameException(LastError);}
     internal void Click(int id){NativeWindow.Send(controls[id],NativeWindow.ButtonClick,0,0);if(id!=PlayId)WaitPending();}
     internal void TimerMessage()=>NativeWindow.Send(window,NativeWindow.Timer,1,0);
-    internal void StopAutomaticForProbe(){playing=false;realtime.Stop();resumeClock=false;WaitPending();}
+    internal void BeginProbeAuthoringForProbe(bool bake)=>StartProbeAuthoringBackground(bake);
+    internal bool ProbeAuthoringInProgress=>ProbeAuthoringBackgroundPending;
+    internal void StopAutomaticForProbe(){playing=false;realtime.Stop();resumeClock=false;WaitPending();DrainGpuPresents();}
     internal void PaintMessage()=>NativeWindow.Send(window,NativeWindow.Paint,0,0);
     private void QueueRebuild(string source,string mode)
     {playing=false;Begin(async()=>{var result=await Controller.Rebuild(source,mode);if(result.Status!="passed")throw new GameException(result.Diagnostic??"DEV_REBUILD_FAILED");});}
@@ -159,8 +168,12 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
         if(id is SelectSphereId or SelectGateId or SelectGoalId){QueueDiagnostic(()=>{selected=id==SelectSphereId?1u:id==SelectGateId?3u:4u;UpdateInspector();});return;}
         if(id==SourceId){QueueDiagnostic(JumpSource);return;}
         if(id==CaptureId){QueueDiagnostic(()=>{string path=Path.Combine(config.Output,"capture-"+(++captures).ToString("D4",CultureInfo.InvariantCulture));CaptureAccepted(path);Captures.Add(path);});return;}
+        if(id==InspectProbeId){StartProbeAuthoringBackground(false);return;}
+        if(id==BakeProbeId){StartProbeAuthoringBackground(true);return;}
         if(id==PauseId&&pending is not null){playing=false;realtime.Stop();resumeClock=false;pauseRequested=true;return;}
         if(pending is not null)return;
+        if(id==PipelineReloadId){StartPipelineReload();return;}
+        if(id==ProbeId){Begin(ApplyProbeFile);return;}
         switch(id)
         {
             case PlayId:playing=true;realtimeStartTick=CurrentGameState.Tick;MaximumTickDebt=0;realtime.Reset();Begin(async()=>{await Controller.Play();},completed:ResetGpuPresentRate);break;
@@ -189,19 +202,19 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
         if(config.GpuDisplay&&Controller.Client.GpuReply is{} gpu)
         {
             var view=gpu.View;var gpuItem=accepted?.Frame?.Objects.SingleOrDefault(o=>o.ObjectId==selected);
-            NativeWindow.Text(inspector,$"Game: {view.Game.GameId} / {view.RunMode} / {view.Game.Phase}\r\nTick {view.Game.Tick}  Runner PID {gpu.ProcessId}\r\nGPU Game View: 1920 x 1080\r\n{gpuRateText}\r\nGame State {view.GameStateSha256}\r\nVisual {view.VisualManifestSha256}\r\nSelected {selected}: {gpuItem?.Name} / {gpuItem?.EntityId}\r\nCapture and selection obtain bounded current diagnostics.\r\n{LastError}");return;
+            NativeWindow.Text(inspector,$"Game: {view.Game.GameId} / {view.RunMode} / {view.Game.Phase}\r\nTick {view.Game.Tick}  Runner PID {gpu.ProcessId}\r\nGPU Game View: 1920 x 1080\r\n{gpuRateText}\r\nGame State {view.GameStateSha256}\r\nVisual {view.VisualManifestSha256}\r\nSelected {selected}: {gpuItem?.Name} / {gpuItem?.EntityId}\r\nCapture and selection obtain bounded current diagnostics.\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");return;
         }
         if(preview is{} p)
         {
             var view=p.View;var game=view.Game;
             string timing=p.Frame is null?"GPU unverified":string.Join("\r\n",p.Frame.Passes.Select(pass=>$"{pass.PassId}: CPU {pass.CpuRecordMilliseconds:F4} ms, GPU {pass.GpuMilliseconds?.ToString("F4",CultureInfo.InvariantCulture)??pass.GpuUnavailableReason}"));
-            NativeWindow.Text(inspector,$"Game: {game.GameId}   Runner PID {p.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nPreview: {view.RunMode} / {game.Phase}   Tick {game.Tick}   Input cursor {game.InputCursor}\r\nFixed simulation: 64 ticks/s target; catch-up debt peak {MaximumTickDebt} ticks\r\nCode/Sim/Render {view.CodeEpoch}/{view.SimEpoch}/{view.RenderEpoch}   Data {view.DataRevision}\r\nGame State {view.GameStateSha256}\r\nBuild {p.BuildHash}\r\nVisual {view.VisualManifestSha256}\r\nBody raw {game.Body.Position.XRaw}, {game.Body.Position.YRaw}, {game.Body.Position.ZRaw}\r\nLast complete recovery Snapshot: Tick {Accepted.Snapshot.State.Game.State.Tick}\r\nSelect / Jump source / Capture obtains current complete diagnostics.\r\nPreview pass timings\r\n{timing}\r\n{LastError}");
+            NativeWindow.Text(inspector,$"Game: {game.GameId}   Runner PID {p.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nPreview: {view.RunMode} / {game.Phase}   Tick {game.Tick}   Input cursor {game.InputCursor}\r\nFixed simulation: 64 ticks/s target; catch-up debt peak {MaximumTickDebt} ticks\r\nCode/Sim/Render {view.CodeEpoch}/{view.SimEpoch}/{view.RenderEpoch}   Data {view.DataRevision}\r\nGame State {view.GameStateSha256}\r\nBuild {p.BuildHash}\r\nVisual {view.VisualManifestSha256}\r\nBody raw {game.Body.Position.XRaw}, {game.Body.Position.YRaw}, {game.Body.Position.ZRaw}\r\nLast complete recovery Snapshot: Tick {Accepted.Snapshot.State.Game.State.Tick}\r\nSelect / Jump source / Capture obtains current complete diagnostics.\r\nPreview pass timings\r\n{timing}\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");
             return;
         }
         if(accepted is null)return;var state=accepted.Snapshot.State;var item=accepted.Frame?.Objects.SingleOrDefault(o=>o.ObjectId==selected);
         string fields=item?.FieldProvenanceJson??"CPU mode: GPU object selection unavailable";
         string passes=accepted.Frame is null?"GPU unverified":string.Join("\r\n",accepted.Frame.Passes.Select(p=>$"{p.PassId}: CPU record {p.CpuRecordMilliseconds:F4} ms, GPU {(p.GpuMilliseconds is null?p.GpuUnavailableReason:p.GpuMilliseconds.Value.ToString("F4",CultureInfo.InvariantCulture)+" ms")}"));
-        NativeWindow.Text(inspector,$"Game: {state.Game.State.GameId}   Runner PID {accepted.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nMode {state.RunMode} / {state.Game.State.Phase}   Tick {state.Game.State.Tick}   Input cursor {state.Game.State.InputCursor}\r\nFixed simulation: 64 ticks/s target; catch-up debt peak {MaximumTickDebt} ticks; preview is independently updated\r\nCode/Sim/Render {state.CodeEpoch}/{state.SimEpoch}/{state.RenderEpoch}   Data {state.DataRevision}\r\nFull State {accepted.StateSha256}\r\nBuild {accepted.BuildIdentity.BuildHash}\r\nVisual {state.Visual.ManifestSha256}\r\nSelected {selected}: {item?.Name} / {item?.EntityId}\r\nSaved gate {state.EditedScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}, runtime gate {state.RuntimeScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}\r\n{fields}\r\nRenderGraph / Profiler\r\n{passes}\r\nLast operation: {accepted.Status} {accepted.Code}\r\n{LastError}");
+        NativeWindow.Text(inspector,$"Game: {state.Game.State.GameId}   Runner PID {accepted.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nMode {state.RunMode} / {state.Game.State.Phase}   Tick {state.Game.State.Tick}   Input cursor {state.Game.State.InputCursor}\r\nFixed simulation: 64 ticks/s target; catch-up debt peak {MaximumTickDebt} ticks; preview is independently updated\r\nCode/Sim/Render {state.CodeEpoch}/{state.SimEpoch}/{state.RenderEpoch}   Data {state.DataRevision}\r\nFull State {accepted.StateSha256}\r\nBuild {accepted.BuildIdentity.BuildHash}\r\nVisual {state.Visual.ManifestSha256}\r\nSelected {selected}: {item?.Name} / {item?.EntityId}\r\nSaved gate {state.EditedScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}, runtime gate {state.RuntimeScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}\r\n{fields}\r\nRenderGraph / Profiler\r\n{passes}\r\nLast operation: {accepted.Status} {accepted.Code}\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");
     }
     private void JumpSource()
     {
@@ -238,7 +251,7 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
         {
             NativeWindow.Send(window,0x0318,(nuint)dc,0x00000004|0x00000010); // WM_PRINTCLIENT: real canvas and native children.
             // Each actual child paints at its native client coordinates into a temporary DC, then copies to the parent.
-            for(int i=0;i<controls.Count;i++)PrintChild(controls[PlayId+i],dc,10+(i%10)*137,8+(i/10)*40,130,34);
+            for(int i=0;i<=OpenId-PlayId;i++)PrintChild(controls[PlayId+i],dc,10+(i%10)*137,8+(i/10)*40,130,34);
             PrintChild(projectEditor,dc,550,95,825,26);PrintChild(inspector,dc,550,130,825,320);PrintChild(sourceEditor,dc,550,465,825,410);
             if(NativeWindow.Flush()==0)throw new GameException("DEV_UI_GDI_FLUSH");
             byte[] pixels=new byte[width*height*4];Marshal.Copy(bits,pixels,0,pixels.Length);byte[] result=new byte[54+pixels.Length];result[0]=(byte)'B';result[1]=(byte)'M';BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(2),result.Length);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(10),54);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(14),40);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(18),width);BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(22),-height);BinaryPrimitives.WriteInt16LittleEndian(result.AsSpan(26),1);BinaryPrimitives.WriteInt16LittleEndian(result.AsSpan(28),32);pixels.CopyTo(result,54);File.WriteAllBytes(path,result);
@@ -306,5 +319,5 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
         }
     }
     internal void PumpMessages(){while(NativeWindow.PeekMessage(out var message,0,0,0,1)!=0){if(message.Id==0x0012)throw new GameException("DEV_UI_PROBE_CLOSED");NativeWindow.Translate(ref message);NativeWindow.Dispatch(ref message);}}
-    public void Dispose(){if(disposed)return;disposed=true;playing=false;if(pending is not null){try{pending.GetAwaiter().GetResult();}catch{}}try{RetireGpuPresenter();if(gpuWindow!=0){Hosts.Remove(gpuWindow);NativeWindow.DestroyWindow(gpuWindow);gpuWindow=0;}if(window!=0){NativeWindow.KillTimer(window,1);NativeWindow.DestroyWindow(window);Hosts.Remove(window);window=0;}NativeWindow.Unregister(className,module);}finally{try{nextController?.Dispose();nextController=null;}finally{Controller.Dispose();}}}
+    public void Dispose(){if(disposed)return;disposed=true;playing=false;if(pending is not null){try{pending.GetAwaiter().GetResult();}catch{}}try{DisposeProbeAuthoring();RetireGpuPresenter();if(gpuWindow!=0){Hosts.Remove(gpuWindow);NativeWindow.DestroyWindow(gpuWindow);gpuWindow=0;}if(window!=0){NativeWindow.KillTimer(window,1);NativeWindow.DestroyWindow(window);Hosts.Remove(window);window=0;}NativeWindow.Unregister(className,module);}finally{try{nextController?.Dispose();nextController=null;}finally{Controller.Dispose();}}}
 }

@@ -27,6 +27,11 @@ if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'pipeline'){
     & (Join-Path $PSScriptRoot 'pipeline.ps1') @taskPipelineArguments
     exit $LASTEXITCODE
 }
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'probe'){
+    $taskProbeArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'probe.ps1') @taskProbeArguments
+    exit $LASTEXITCODE
+}
 if($args.Count-ge2-and$args[0]-ceq'shader'){
     $taskShaderArguments=@($args|Select-Object -Skip 1)
     & (Join-Path $PSScriptRoot 'shader.ps1') @taskShaderArguments
