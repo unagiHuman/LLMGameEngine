@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09のユーザー依頼で各セッションの開発成果をmainへ統合し、VFX用のcodex/vfxとartifacts/worktrees/vfxを作成した。[VFX・GPUパーティクル計画](plans/vfx-gpu-particles-plan.md)を参照。このチャットの実装はVFX checkoutで行い、元セッションのbranch／index／未コミット変更を維持する。VFXは計画段階で未実装。固定capacity GPU火花→Emitter／保存→透明時間品質→大量粒子→Scene連携を優先し、既存公開Compute／History／Graph／所有・失敗保持を再利用する。描画現在地10.67と未確認Target／性能の残務は維持する。
+
 2026-10-08の描画現在地は10.67。[影の比較結果補間・進捗](plans/shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](spec/shadow-interpolation-v1.md)。公開`RenderShadowFilter`／`WithFilter`でtexel中心のbilinear比較結果補間を明示し、radius0は最大4、radius1は重複をまとめて最大16texelを読む。Nearestの旧JSON1／2・IR・生成Source hashを維持し、新しいFilterはJSON3／4・IR22と明示Capabilityへ接続する。Filter変更は候補Cookを要し、投影・Cascade値更新／RefitはFilterを保持。Single／Cascade、Material／G-buffer／Color／Computeを同じ所有契約で扱う。
 
 Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179変更・1920×1080 producer→1440×810共有Present、4History世代1・通常画像転送0を確認。producer709／709・consumer23／23・NT9／9の回収、native peak857,786,768bytesは10.66と同じ。新helperだけで重み加算の丸めを0〜1へclampし、causticsの厳密な入力検査は維持する。Catalog v64／21契約・raw32,737bytesで32,768bytes内。独立oracle／性能の確定結果は専用進捗を参照。Slope bias／contact shadow／一般Cascade・Temporal品質、Native／SDK／他Target・安定60は後続。以下は各時点の履歴。

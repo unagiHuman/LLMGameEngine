@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-09のVFX追加計画: [GPUパーティクル・制作と受入](vfx-gpu-particles-plan.md)。各セッションの開発成果をmainへ統合し、codex/vfxを分岐した。固定capacityのGPU火花→Emitter／保存→煙と透明の時間品質→大量粒子→ribbon／Scene連携の順。VFX実装は未着手で、描画10.67・物理・RenderThreadの既存成果を再利用する。
+
 LLMでゲームを生成する開発の優先順: [共通制作基盤・生成→試遊→修正のロードマップ](llm-game-generation-roadmap.md)。2026-10-08の議論を反映した追加計画。共通SDK／公開API、探索・診断・自動反復、汎用入力・UI・音、必要素材の取り込み、小型ゲーム制作pilotを優先し、Animation／Navigation／VFX・広域World・通信・他Targetは作品に応じて進める。既存実装と別checkoutの成果を再利用し、原長期／104週計画・描画現在地は維持する。
 
 2026-10-08の描画現在地は10.67。[影の比較結果補間・進捗](shadow-interpolation-progress.md) / [公開C#・Filterと保存契約](../spec/shadow-interpolation-v1.md)。公開`RenderShadowFilter`／`WithFilter`でtexel中心のbilinear比較結果補間を明示し、radius0は最大4、radius1は重複をまとめて最大16texelを読む。Nearestの旧JSON1／2・IR・生成Source hashを維持し、新しいFilterはJSON3／4・IR22と明示Capabilityへ接続する。Filter変更は候補Cookを要し、投影・Cascade値更新／RefitはFilterを保持。Single／Cascade、Material／G-buffer／Color／Computeを同じ所有契約で扱う。
