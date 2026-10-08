@@ -1,0 +1,11 @@
+{
+  "status": "failed",
+  "failure": "Engine.Development.DevelopmentException: CONTROLLER_GAME_SAVE_VERSION\r\n   at Samples.PhysicsController.PhysicsControllerGame.FromSave(ReadOnlySpan\u00601 bytes) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Samples.PhysicsController\\ControllerGameSnapshot.cs:line 43\r\n   at Samples.PhysicsController.PhysicsControllerGame.FromSave(Byte[] bytes) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Samples.PhysicsController\\ControllerGameSnapshot.cs:line 36\r\n   at Samples.PhysicsController.ControllerProductionChecks.Resume(String path, String output) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Samples.PhysicsController\\ControllerProductionChecks.cs:line 127\r\n   at Samples.PhysicsController.ControllerProductionChecks.Run(String[] args) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\src\\Samples.PhysicsController\\ControllerProductionChecks.cs:line 61",
+  "processId": 25508,
+  "runtime": "CoreCLR",
+  "checks": 0,
+  "operation": "resume",
+  "cases": [],
+  "results": [],
+  "scope": "Short production owner/explicit profile and mode/full numeric and primary tape/DEVHOST boundary checks; eight numeric Steps per case. No numeric oracle changes, long matrix, general quality, ARM64 or real-time64 certification."
+}

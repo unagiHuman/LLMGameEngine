@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "scope": "Existing Joint18 CCD Tick4 checkpoint, canonical event payload and final World match original through 128 suffix ticks; no new TOI coverage claim",
+  "count": 2,
+  "checks": [
+    {
+      "actual": "artifacts\\ragdoll-coupled-position\\legacy-ccd-resume\\payload.tsv",
+      "expected": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-expected.tsv",
+      "bytes": 187292,
+      "allBytesEqual": true,
+      "sha256": "430b0c01de74e0eaef8ed5f0ee126ae47111672625d38e393934af4923ca11b1"
+    },
+    {
+      "actual": "artifacts\\ragdoll-coupled-position\\legacy-ccd-resume\\final.bin",
+      "expected": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics\\joint-ccd-20261004-v1\\CoreCLR\\joint-ccd-resume-final.bin",
+      "bytes": 1026,
+      "allBytesEqual": true,
+      "sha256": "9ab4067be79bff75394cc4c1c4db9187d2ca709f9b1d8543f74930a2583d369b"
+    }
+  ]
+}

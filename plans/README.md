@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Tree Jointと接触の位置連成](physics-coupled-position-progress.md)|明示Coupled／PHYJP643、tree Joint64rowと接触64件のglobal batch、同残差上限・全反復復元PGS。CoreCLR CPUを確認し、同Product通常Scene4worker最大37.24→25.15ms・予算超23→4／96Tick、反復1886→536。旧128Tick／新643 exact最適化の全hash一致、安定64Hz・新mode可視は未達／未確認。[公開契約](../spec/physics-coupled-position-v3.md)|
 |[整数kernel・接触割当の削減](physics-ragdoll-small-kernels-progress.md)|既存軌道／残差のまま小さい除算・sqrt、少数接触とphase行列receiptを改善。集中短窓ECS中央値28.84→25.94／28.19→25.20ms、割当約18%減。元128Tick保存／event一致、通常最大逐次36.06／4worker35.18msで64Hz未達|
 |[接触集中区間の準備削減](physics-ragdoll-contact-cost-progress.md)|成功済みprimitive root boundsとJoint行列のexact再利用。集中短窓ECS中央値逐次36.30→30.13／4worker36.30→28.55ms、通常Scene最大37.04／36.53msを観測。元の保存／event一致、64Hz未達|
 |[混在ラグドールの試用確認](physics-mixed-trial-progress.md)|依頼4項目の現在地。未確認だったConverged可視Lab20操作／Console20確認と固定時間Play、保存／cold Restart・GPU回収を確認。接触集中約41msと実get-upは残る|

@@ -121,7 +121,7 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
         var fields=game.Mixed?game.Inspect().SelectMany(entity=>entity.Fields).ToArray():[];
         string mixedField(string name)=>fields.Single(field=>field.Name==name).Value;
         string mixed=game.Mixed?$"\r\nECS Tick {mixedField("Mixed.ecsTick")} | workers {mixedField("Mixed.workerCount")}\r\nBox contacts {mixedField("Mixed.boxContacts")} | pending hits {mixedField("Mixed.pendingImpulses")}":"";
-        NativeLab.Text(hud,$"Game Tick {game.Tick} | numeric Tick {game.PhysicsTick}\r\nMode {game.Mode} | {(session.Paused?"PAUSED":"RUNNING")}\r\nGeneration {game.SimulationGeneration} | discrete position64\r\nBones {game.BoneBindings.Length} / bodies {world.Bodies.Length} / joints {joints.Length}\r\nRecovery weight raw {game.RecoveryWeight.Raw}\r\nSelected bone {selected.BoneId} / parent {binding.ParentBoneId} / Body {binding.BodyId}\r\nBone world position raw\r\n{vector(selected.WorldPose.Position)}\r\nBone origin velocity raw\r\n{vector(selected.WorldLinearVelocity)}\r\nJoint maximum anchor error raw {(joints.Length==0?0:joints.Max(j=>j.AnchorErrorRaw))}\r\n{session.SaveMagic} contains complete Game + pause + selection{mixed}\r\nLog {logging.Level.ToString().ToLowerInvariant()} / retained {logging.Events.Count}\r\nNumeric fixed poses feed the test skin in one direction.");
+        NativeLab.Text(hud,$"Game Tick {game.Tick} | numeric Tick {game.PhysicsTick}\r\nMode {game.Mode} | {(session.Paused?"PAUSED":"RUNNING")}\r\nGeneration {game.SimulationGeneration} | {(game.Coupled?"coupled tree position64":"discrete position64")}\r\nBones {game.BoneBindings.Length} / bodies {world.Bodies.Length} / joints {joints.Length}\r\nRecovery weight raw {game.RecoveryWeight.Raw}\r\nSelected bone {selected.BoneId} / parent {binding.ParentBoneId} / Body {binding.BodyId}\r\nBone world position raw\r\n{vector(selected.WorldPose.Position)}\r\nBone origin velocity raw\r\n{vector(selected.WorldLinearVelocity)}\r\nJoint maximum anchor error raw {(joints.Length==0?0:joints.Max(j=>j.AnchorErrorRaw))}\r\n{session.SaveMagic} contains complete Game + pause + selection{mixed}\r\nLog {logging.Level.ToString().ToLowerInvariant()} / retained {logging.Events.Count}\r\nNumeric fixed poses feed the test skin in one direction.");
         foreach(var pair in controls)NativeLab.Enable(pair.Value,uncertain&&pair.Key is not(SaveId or InspectId)?0:1);
         NativeLab.Enable(controls[PhysicsId],!uncertain&&game.Mode==RagdollPoseMode.Animation?1:0);
         NativeLab.Enable(controls[RecoveryId],!uncertain&&game.Mode==RagdollPoseMode.Physics?1:0);
@@ -185,17 +185,17 @@ internal sealed unsafe class RagdollLabWindow : IDisposable
     }
     private LabWindowObservation MixedSmoke()
     {
-        bool converged=session.Game.Converged;
+        bool converged=session.Game.Converged,coupled=session.Game.Coupled;
         Pump();Click(BoneId);Click(PhysicsId);Click(BoxHitId);Click(RagdollHitId);Click(SaveId);byte[] pending=session.Save();
-        Click(StepId);Click(LoadId);if(!pending.AsSpan().SequenceEqual(session.Save())||session.Game.Converged!=converged)throw new InvalidDataException("LAB_MIXED_RAGDOLL_PENDING_LOAD");
+        Click(StepId);Click(LoadId);if(!pending.AsSpan().SequenceEqual(session.Save())||session.Game.Converged!=converged||session.Game.Coupled!=coupled)throw new InvalidDataException("LAB_MIXED_RAGDOLL_PENDING_LOAD");
         Click(Step32Id);Click(Step32Id);Capture("ragdoll-mixed-physics-window.png");
         var fields=session.Game.Inspect().SelectMany(entity=>entity.Fields).ToArray();
         if(long.Parse(fields.Single(field=>field.Name=="Mixed.boxContacts").Value,CultureInfo.InvariantCulture)<=0)throw new InvalidDataException("LAB_MIXED_RAGDOLL_CONTACTS");
         Click(RecoveryId);Click(BlendId);Click(SaveId);byte[] mid=session.Save();long physical=session.Game.PhysicsTick;
         Click(StepId);if(session.Game.PhysicsTick!=physical+1)throw new InvalidDataException("LAB_MIXED_RAGDOLL_RECOVERY_TICK");
-        Click(LoadId);if(!mid.AsSpan().SequenceEqual(session.Save())||session.Game.Converged!=converged)throw new InvalidDataException("LAB_MIXED_RAGDOLL_RECOVERY_LOAD");
+        Click(LoadId);if(!mid.AsSpan().SequenceEqual(session.Save())||session.Game.Converged!=converged||session.Game.Coupled!=coupled)throw new InvalidDataException("LAB_MIXED_RAGDOLL_RECOVERY_LOAD");
         Click(InspectId);Click(BlendId);Click(BlendId);Click(BlendId);Click(AnimationId);physical=session.Game.PhysicsTick;Click(StepId);
-        if(session.Game.Mode!=RagdollPoseMode.Animation||session.Game.Converged!=converged||session.Game.PhysicsTick!=physical+1||logging.Events.Any(e=>!e.Applied))throw new InvalidDataException("LAB_MIXED_RAGDOLL_SMOKE_ACTION");
+        if(session.Game.Mode!=RagdollPoseMode.Animation||session.Game.Converged!=converged||session.Game.Coupled!=coupled||session.Game.PhysicsTick!=physical+1||logging.Events.Any(e=>!e.Applied))throw new InvalidDataException("LAB_MIXED_RAGDOLL_SMOKE_ACTION");
         Capture("ragdoll-animation-window.png");SaveLatest();PngCapture.Write(Path.Combine(output,"gpu-final.png"),rgba,256,256);
         NativeLab.Send(window,0x10,0,0);Pump();if(!closed)throw new InvalidOperationException("LAB_RAGDOLL_CLOSE");Dispose();return Observation();
     }

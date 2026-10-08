@@ -1,0 +1,66 @@
+{
+  "status": "passed",
+  "scope": "Same final Sample Product, same authored Scene and BoxHit at Tick1, explicit DOTNET_TieredCompilation=1, separate sequential processes. Different solver contracts and trajectories. Timed scene ticks33..128 only, Step CPU; no rendering/IPC/soak certification",
+  "hashChecks": [
+    {
+      "name": "old642-original-to-current",
+      "stateHashes": 128,
+      "eventHashes": 128,
+      "allEqual": true
+    },
+    {
+      "name": "new643-before-after-exact-optimizations",
+      "stateHashes": 128,
+      "eventHashes": 128,
+      "allEqual": true
+    }
+  ],
+  "normalScene": [
+    {
+      "mode": "old642",
+      "positionIterations": 1886,
+      "maximumIterations": 99,
+      "sceneCost": [
+        {
+          "name": "converged collision-scene serial; ticks33-128; 32 warm scene ticks",
+          "medianMs": 8.4756,
+          "maximumMs": 35.8778,
+          "sampleCount": 96,
+          "allThreadAllocatedBytes": null
+        },
+        {
+          "name": "converged collision-scene workers4; ticks33-128; 32 warm scene ticks",
+          "medianMs": 8.55095,
+          "maximumMs": 37.2375,
+          "sampleCount": 96,
+          "allThreadAllocatedBytes": null
+        }
+      ],
+      "overBudgetSerial": 23,
+      "overBudgetWorkers4": 23
+    },
+    {
+      "mode": "new643",
+      "positionIterations": 536,
+      "maximumIterations": 11,
+      "sceneCost": [
+        {
+          "name": "coupled collision-scene serial; ticks33-128; 32 warm scene ticks",
+          "medianMs": 8.07145,
+          "maximumMs": 28.4135,
+          "sampleCount": 96,
+          "allThreadAllocatedBytes": null
+        },
+        {
+          "name": "coupled collision-scene workers4; ticks33-128; 32 warm scene ticks",
+          "medianMs": 7.9336,
+          "maximumMs": 25.1536,
+          "sampleCount": 96,
+          "allThreadAllocatedBytes": null
+        }
+      ],
+      "overBudgetSerial": 5,
+      "overBudgetWorkers4": 4
+    }
+  ]
+}

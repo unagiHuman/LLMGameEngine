@@ -1,0 +1,136 @@
+{
+  "status": "passed",
+  "runtime": "CoreCLR",
+  "processId": 10620,
+  "buildHash": "b4beea84a6d0d10983cf7a1f5f259f134b2c0af3bbc6ba8edc47e72cbedd09b0",
+  "buildFiles": [
+    {
+      "path": "Engine.Contracts.dll",
+      "sha256": "bd25104789fc21c96b1911429af26ea5b35d51fd29268e5804bc8429dd0080df"
+    },
+    {
+      "path": "Engine.Core.dll",
+      "sha256": "fec8a346855eb3e4c486d8d279df9e4e4e0e9500f6587b36c78778f0c70d76c9"
+    },
+    {
+      "path": "Engine.Development.dll",
+      "sha256": "d9eda7fca92aa753d4130ad5a426aec56aa566d1dfe90acd401c7c27aed383af"
+    },
+    {
+      "path": "Engine.Physics.Lab.deps.json",
+      "sha256": "29dd043d1b53ccdafaf8642e4c797072c511f5aa4cf2a60cfbac76db68280566"
+    },
+    {
+      "path": "Engine.Physics.Lab.dll",
+      "sha256": "8e8188493007767d6c1110289bc244b048b6d043142739d830b5402d754502b6"
+    },
+    {
+      "path": "Engine.Physics.Lab.exe",
+      "sha256": "625878a5f40576011e27bdb347e09295dc3f17e8a0dc0b4bd7f3685d79390881"
+    },
+    {
+      "path": "Engine.Physics.Lab.runtimeconfig.json",
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "Engine.Physics.Session.dll",
+      "sha256": "6df5c27337b583f20310217887dac9275c9dafc0d0b684d323a32c63720f0383"
+    },
+    {
+      "path": "Engine.Physics.dll",
+      "sha256": "7c086646a17b76817baac3f206f4583a6ed43dcd24013e50c8c12fdc88bc7091"
+    },
+    {
+      "path": "Engine.Rendering.Vulkan.dll",
+      "sha256": "c44c1ea9ed37f5600fd7eb22aa234108f51282de4bc0cc1e1c30bd5b3e62499d"
+    },
+    {
+      "path": "Engine.Rendering.dll",
+      "sha256": "1e8a0e55912f25c1fcd8bb9a52003f7e80881d939db54617b9690d44dbddd677"
+    },
+    {
+      "path": "Engine.Simulation.dll",
+      "sha256": "b15df35208db8eb7e629c9d1b9bd40ca664ecac53301267bf4b1bc3d4d032500"
+    },
+    {
+      "path": "Microsoft.DotNet.PlatformAbstractions.dll",
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "path": "Microsoft.Extensions.DependencyModel.dll",
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "path": "Silk.NET.Core.dll",
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "path": "Silk.NET.Vulkan.dll",
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    }
+  ],
+  "checks": [
+    {
+      "name": "mixed-ragdoll-lab-pending-load",
+      "passed": true,
+      "detail": "The mixed envelope preserves queued next-tick impulses, the solver mode and the shared owner."
+    },
+    {
+      "name": "ragdoll-lab-complete-recovery-load",
+      "passed": true,
+      "detail": "The independent envelope retains complete Game, pause, selected bone and middle recovery state."
+    },
+    {
+      "name": "mixed-ragdoll-lab-live-recovery-world",
+      "passed": true,
+      "detail": "Recovery presentation remains separate while the shared numeric World and ECS continue stepping; the restored serial suffix matches workers."
+    },
+    {
+      "name": "mixed-ragdoll-lab-shared-world-ecs-jobs",
+      "passed": true,
+      "detail": "The visible owner includes unmapped boxes, mirrored ECS and a caller-owned four-worker pool."
+    },
+    {
+      "name": "ragdoll-lab-exact-recovery-suffix",
+      "passed": true,
+      "detail": "Full suffix after restore agrees, including fixed pose, Game clock, score and command checkpoint."
+    },
+    {
+      "name": "ragdoll-lab-malformed-owner-held",
+      "passed": true,
+      "detail": "Malformed external Load cannot replace committed Game or Lab metadata."
+    },
+    {
+      "name": "ragdoll-lab-authenticated-selection-held",
+      "passed": true,
+      "detail": "A rehashed envelope cannot publish a selected bone outside the owned mapping."
+    },
+    {
+      "name": "ragdoll-lab-capture-before-publication",
+      "passed": true,
+      "detail": "Native prepare failure retains complete old owner and is classified as isolated before commit."
+    },
+    {
+      "name": "ragdoll-lab-capture-commit-order",
+      "passed": true,
+      "detail": "Successful capture and commit precede complete Game publication, and lease disposal completes."
+    },
+    {
+      "name": "ragdoll-lab-frame-complete-binding",
+      "passed": true,
+      "detail": "Public skin binding commits to the whole Lab owner and presentation cannot advance physics."
+    }
+  ],
+  "gpuStatus": "unverified",
+  "window": null,
+  "logLevel": "test",
+  "uiEvents": 0,
+  "discardedUiEvents": 0,
+  "events": [],
+  "tick": 10,
+  "mode": "Animation",
+  "generation": 1,
+  "latestCheckpointSha256": null,
+  "failure": null,
+  "scope": "Explicit coupled tree Joint/contact position64 solver; full residual certification and nested World mode preservation. Shared rigid World and ECS \u002B PHYLABR2 pause and bone selection. Partial ragdoll map, live boxes in all modes, pending impulses and caller-owned4 worker pool; atomic candidate capture and one current checkpoint. Visible Win32/GDI presents Vulkan Color readback. Test fixture skin and explicit controls; no imported rig, direct GPU Present, full solver parallelization or 64Hz skin performance certification."
+}

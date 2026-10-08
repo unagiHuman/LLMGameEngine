@@ -21,13 +21,17 @@ internal static class RagdollMixedChecks
     {
         string output = args.SkipWhile(a => a != "--output").Skip(1).First();
         if (Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
-        bool converged = args.Contains("--verify-ragdoll-mixed-converged", StringComparer.Ordinal);
+        bool coupled = args.Contains("--verify-ragdoll-mixed-coupled", StringComparer.Ordinal);
+        bool converged = coupled || args.Contains("--verify-ragdoll-mixed-converged", StringComparer.Ordinal);
         var checks = new List<string>(); var measurements = new List<Measurement>(); var tickHashes = new List<(long Tick, string State, string Events)>();
         long positionIterations = 0; int maximumPositionIterations = 0;
+        long coupledFallbacks = 0;
         var sceneSerialTimes = new List<double>(); var sceneJobTimes = new List<double>();
         var scenePositionIterations = new List<int>();
+        var sceneCoupledFallbacks = new List<int>();
         byte[]? accepted = null, midpoint = null; string stage = "initial"; long lastAcceptedTick = 0;
         int boxContacts = 0, floorContacts = 0; long maximumAnchorErrorRaw = 0, maximumAxisErrorRaw = 0, sceneTick = 0, pelvisUpDotRaw = 0;
+        long maximumHingeLimitViolationRaw = 0, maximumContactPenetrationRaw = 0;
         PhysicsVector3 pelvisPosition = default; PhysicsQuaternion pelvisOrientation = default;
         void Check(string name, bool valid) { if (!valid) throw new DevelopmentException(name); checks.Add(name); }
         void Same(string name, byte[] a, byte[] b) => Check(name, a.AsSpan().SequenceEqual(b));
@@ -36,12 +40,14 @@ internal static class RagdollMixedChecks
         try
         {
             using var scheduler = new JobScheduler(4);
-            var serial = RagdollMixedScene.Create(converged); serial.EnterPhysics(serial.WorldBoneStates);
+            if (coupled) { stage = "coupled-independent-two-witness-and-opposed-hinge-fixtures"; CoupledBehaviorChecks(scheduler, Check, Same); stage = "coupled-profile-boundaries"; }
+            var serial = RagdollMixedScene.Create(converged, coupled); serial.EnterPhysics(serial.WorldBoneStates);
             if (converged)
             {
                 var currentPhysics = serial.Physics; byte[] physicsBytes = currentPhysics.Save();
-                Check("converged-profile-explicit-and-canonical", currentPhysics.ConvergedJointPosition64Enabled
-                    && physicsBytes.AsSpan(0, 8).SequenceEqual("PHYJP642"u8)
+                Check(coupled ? "coupled-profile-explicit-and-canonical" : "converged-profile-explicit-and-canonical", currentPhysics.ConvergedJointPosition64Enabled
+                    && currentPhysics.DiscreteJointPosition64Enabled && currentPhysics.CoupledJointPosition64Enabled == coupled
+                    && physicsBytes.AsSpan(0, 8).SequenceEqual(coupled ? "PHYJP643"u8 : "PHYJP642"u8)
                     && RigidDynamicsWorld.Load(physicsBytes).Save().AsSpan().SequenceEqual(physicsBytes));
                 byte[] invalid = (byte[])physicsBytes.Clone(); invalid[12] ^= 1;
                 SHA256.HashData(invalid.AsSpan(0, invalid.Length - 32)).CopyTo(invalid.AsSpan(invalid.Length - 32));
@@ -57,9 +63,25 @@ internal static class RagdollMixedChecks
                 var original = RagdollMixedScene.Create(); byte[] held = original.Save(); bool rejected = false;
                 try { original.Restore(serial.Save()); } catch (Exception e) when (e is EcsException or RigidBodyException or InvalidDataException) { rejected = true; }
                 Check("solver-profile-restore-mismatch-keeps-original-pair", rejected && held.AsSpan().SequenceEqual(original.Save()));
+                if (coupled) CoupledProfileChecks(serial, currentPhysics, Check, Same);
                 currentPhysics.Step(); rejected = false;
-                try { _ = currentPhysics.WithConvergedJointPosition64(); } catch (RigidBodyException e) when (e.Code == "JOINT_POSITION64_INITIAL_TICK") { rejected = true; }
+                try { _ = coupled ? currentPhysics.WithCoupledJointPosition64() : currentPhysics.WithConvergedJointPosition64(); } catch (RigidBodyException e) when (e.Code == "JOINT_POSITION64_INITIAL_TICK") { rejected = true; }
                 Check("solver-profile-only-selected-at-initial-tick", rejected);
+                if (coupled)
+                {
+                    byte[] beforeFailure = currentPhysics.Save(); int oldIterations = currentPhysics.LastConvergedPositionIterationCount;
+                    int oldFallbacks = currentPhysics.LastCoupledPositionFallbackCount;
+                    bool stepRejected = false;
+                    try { currentPhysics.Step(impulses: [new(uint.MaxValue, default, default)]); }
+                    catch (RigidBodyException e) when (e.Code == "DYNAMICS_UNKNOWN_BODY") { stepRejected = true; }
+                    Check("coupled-failed-step-keeps-success-diagnostics", stepRejected
+                        && currentPhysics.LastConvergedPositionIterationCount == oldIterations && currentPhysics.LastCoupledPositionFallbackCount == oldFallbacks);
+                    Same("coupled-failed-step-keeps-complete-world", beforeFailure, currentPhysics.Save());
+                    var restoredWorld = RigidDynamicsWorld.Load(beforeFailure);
+                    Check("coupled-diagnostics-excluded-from-authority", restoredWorld.LastConvergedPositionIterationCount == 0
+                        && restoredWorld.LastCoupledPositionFallbackCount == 0 && restoredWorld.CoupledJointPosition64Enabled);
+                    Same("coupled-diagnostic-reset-keeps-canonical-world", beforeFailure, restoredWorld.Save());
+                }
             }
             accepted = serial.Save(); var parallel = RagdollEcsSession.Load(accepted);
             Check("mapped-bones-discoverable-as-15-ecs-entities", serial.Query(RagdollEcsSession.BoneBindingComponentId).Length == 15);
@@ -90,15 +112,33 @@ internal static class RagdollMixedChecks
                 boxContacts += expected.Dynamics.Events.Count(e => IsBoxBone(e.Contact));
                 floorContacts += expected.Dynamics.Events.Count(e => e.Contact.BodyB == 10000 && e.NormalImpulseRaw > 0);
                 var tickPhysics = serial.Physics; finalBodies = tickPhysics.Bodies;
+                long tickHingeLimitViolationRaw = 0;
+                if (coupled)
+                {
+                    var definitions = tickPhysics.Joints.ToDictionary(d => d.Id);
+                    foreach (var diagnostic in tickPhysics.JointDiagnostics)
+                        tickHingeLimitViolationRaw = Math.Max(tickHingeLimitViolationRaw,
+                            RigidJointSolver.LimitViolationRaw(definitions[diagnostic.JointId], diagnostic.AngleRaw));
+                    maximumHingeLimitViolationRaw = Math.Max(maximumHingeLimitViolationRaw, tickHingeLimitViolationRaw);
+                    foreach (var contact in tickPhysics.Contacts) maximumContactPenetrationRaw = Math.Max(maximumContactPenetrationRaw, contact.PenetrationRaw);
+                }
                 if (converged)
                 {
                     Check($"tick-{tick}-exact-certificate-within-fixed-256-iteration-cap",
                         tickPhysics.ConvergedJointPosition64Enabled && tickPhysics.LastConvergedPositionIterationCount is >= 4 and <= 256
                         && tickPhysics.Contacts.All(c => c.PenetrationRaw <= RigidContactWorld.MaximumResidualRaw)
-                        && tickPhysics.JointDiagnostics.All(d => d.AnchorErrorRaw <= S / 1024 && d.AxisErrorRaw <= S / 1024));
+                        && tickPhysics.JointDiagnostics.All(d => d.AnchorErrorRaw <= S / 1024 && d.AxisErrorRaw <= S / 1024)
+                        && (!coupled || tickHingeLimitViolationRaw <= S / 512));
                     positionIterations += tickPhysics.LastConvergedPositionIterationCount;
                     scenePositionIterations.Add(tickPhysics.LastConvergedPositionIterationCount);
                     maximumPositionIterations = Math.Max(maximumPositionIterations, tickPhysics.LastConvergedPositionIterationCount);
+                    if (coupled)
+                    {
+                        Check($"tick-{tick}-coupled-profile-and-bounded-fallback-diagnostic", tickPhysics.CoupledJointPosition64Enabled
+                            && tickPhysics.LastCoupledPositionFallbackCount is >= 0 and <= 256);
+                        coupledFallbacks += tickPhysics.LastCoupledPositionFallbackCount;
+                        sceneCoupledFallbacks.Add(tickPhysics.LastCoupledPositionFallbackCount);
+                    }
                 }
                 foreach (var joint in tickPhysics.JointDiagnostics)
                 {
@@ -162,7 +202,7 @@ internal static class RagdollMixedChecks
             Check("decoded-root-destroy-pending-rejected", pendingDenied);
 
             stage = "postphysics-ecs-pair-rollback";
-            var failedPair = RagdollMixedScene.Create(converged); failedPair.EnterPhysics(failedPair.WorldBoneStates);
+            var failedPair = RagdollMixedScene.Create(converged, coupled); failedPair.EnterPhysics(failedPair.WorldBoneStates);
             byte[] pairBeforeFailure = failedPair.Save(); var regularSystems = RagdollMixedScene.Systems(); int drainedSystems = 0;
             EcsSystemInvocation[] failingSystems = [
                 new(regularSystems[0].Name, c => { regularSystems[0].Execute(c); Interlocked.Increment(ref drainedSystems); }),
@@ -179,7 +219,7 @@ internal static class RagdollMixedChecks
             Same("postphysics-ecs-failed-pair-retry-serial-events", Events(pairExpected.Dynamics), Events(pairRetry.Dynamics));
 
             stage = "ownership-pending-game-rollback";
-            var game = new RagdollGame(mixed: true, converged: converged); game.UseJobs(scheduler); game.Execute(new("ragdoll-physics", []), Logic);
+            var game = new RagdollGame(mixed: true, converged: converged, coupled: coupled); game.UseJobs(scheduler); game.Execute(new("ragdoll-physics", []), Logic);
             game.Execute(new("box-hit", []), Logic); byte[] onePending = game.Save(); bool duplicateHitDenied = false;
             try { game.Execute(new("box-hit", []), Logic); }
             catch (DevelopmentException e) when (e.Message == "RAGDOLL_MIXED_PENDING_DUPLICATE") { duplicateHitDenied = true; }
@@ -189,10 +229,24 @@ internal static class RagdollMixedChecks
             var loaded = RagdollGame.FromSave(pending); loaded.UseJobs(scheduler);
             if (converged)
             {
-                Check("converged-game-load-profile-and-inspect", loaded.Converged
-                    && loaded.Profile == "physics-ragdoll-mixed-converged-v1" && loaded.Physics.ConvergedJointPosition64Enabled);
+                Check(coupled ? "coupled-game-load-profile-and-inspect" : "converged-game-load-profile-and-inspect", loaded.Converged
+                    && loaded.Coupled == coupled && loaded.Physics.CoupledJointPosition64Enabled == coupled
+                    && loaded.Profile == (coupled ? "physics-ragdoll-mixed-coupled-v1" : "physics-ragdoll-mixed-converged-v1") && loaded.Physics.ConvergedJointPosition64Enabled);
                 var reset = RagdollGame.FromSave(pending); reset.Execute(new("reset", []), Logic);
-                Check("converged-game-reset-retains-solver", reset.Converged && reset.PhysicsTick == 0);
+                Check(coupled ? "coupled-game-reset-retains-solver" : "converged-game-reset-retains-solver", reset.Converged && reset.Coupled == coupled && reset.PhysicsTick == 0);
+                if (coupled)
+                {
+                    var gameFork = (RagdollGame)game.Fork();
+                    Check("coupled-game-fork-retains-solver", gameFork.Coupled && gameFork.Physics.CoupledJointPosition64Enabled);
+                    foreach (bool previousConverged in new[] { false, true })
+                    {
+                        var previous = new RagdollGame(mixed: true, converged: previousConverged); byte[] previousBytes = previous.Save();
+                        bool mismatch = false;
+                        try { previous.Load(pending); } catch (Exception e) when (e is DevelopmentException or RigidBodyException or InvalidDataException) { mismatch = true; }
+                        Check($"coupled-game-load-into-old-mode-{previousConverged}-rejected", mismatch);
+                        Same($"coupled-game-load-into-old-mode-{previousConverged}-keeps-state", previousBytes, previous.Save());
+                    }
+                }
             }
             Check("mixed-game-pending-hit-fullsave", game.PendingImpulseCount == 2 && loaded.PendingImpulseCount == 2 && pending.AsSpan(0, 8).SequenceEqual("RAGGAME2"u8));
             Same("mixed-game-pending-canonical-roundtrip", pending, loaded.Save());
@@ -210,8 +264,9 @@ internal static class RagdollMixedChecks
             stage = "batch-ecs-and-short-cost"; Batch(serial.World, Check, Same, measurements);
             if (converged)
             {
-                AddMeasurement("converged collision-scene serial; ticks33-128; 32 warm scene ticks", sceneSerialTimes.Skip(32).ToArray(), null, measurements);
-                AddMeasurement("converged collision-scene workers4; ticks33-128; 32 warm scene ticks", sceneJobTimes.Skip(32).ToArray(), null, measurements);
+                string mode = coupled ? "coupled" : "converged";
+                AddMeasurement($"{mode} collision-scene serial; ticks33-128; 32 warm scene ticks", sceneSerialTimes.Skip(32).ToArray(), null, measurements);
+                AddMeasurement($"{mode} collision-scene workers4; ticks33-128; 32 warm scene ticks", sceneJobTimes.Skip(32).ToArray(), null, measurements);
             }
             PhysicalCost(midpoint!, Check, Same, measurements);
             File.WriteAllBytes(Path.Combine(output, "midpoint.ragecs"), midpoint!); File.WriteAllBytes(Path.Combine(output, "final.ragecs"), accepted);
@@ -228,8 +283,10 @@ internal static class RagdollMixedChecks
             using var stream = File.Create(Path.Combine(output, "report.json")); using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
             writer.WriteStartObject(); writer.WriteString("status", status); writer.WriteString("contract", RagdollEcsSession.ContractId); writer.WriteNumber("count", checks.Count);
             writer.WriteBoolean("convergedJointPosition64", converged);
+            writer.WriteBoolean("coupledJointPosition64", coupled);
             writer.WriteString("tieredCompilationEnvironment", Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"));
             if (converged) { writer.WriteNumber("positionIterationsAcross128Ticks", positionIterations); writer.WriteNumber("maximumPositionIterationsPerTick", maximumPositionIterations); }
+            if (coupled) writer.WriteNumber("coupledFallbacksAcross128Ticks", coupledFallbacks);
             writer.WriteString("stage", stage); writer.WriteNumber("lastAcceptedTick", lastAcceptedTick); if (accepted is not null) writer.WriteString("lastAcceptedStateHash", Hash(accepted));
             writer.WriteStartObject("mixedSceneEvidence"); writer.WriteNumber("physicsTick", sceneTick);
             writer.WriteNumber("boxRagdollContactEvents", boxContacts); writer.WriteNumber("floorImpulseEvents", floorContacts);
@@ -238,6 +295,7 @@ internal static class RagdollMixedChecks
             writer.WriteNumber("pelvisHeightMeters", pelvisPosition.YRaw / (double)S); writer.WriteNumber("pelvisWorldUpDotRaw", pelvisUpDotRaw);
             writer.WriteNumber("pelvisWorldUpDot", pelvisUpDotRaw / (double)S); writer.WriteBoolean("pelvisTiltPast60Degrees", sceneTick > 0 && pelvisUpDotRaw <= S / 2);
             writer.WriteNumber("maximumJointAnchorErrorRaw", maximumAnchorErrorRaw); writer.WriteNumber("maximumJointAxisErrorRaw", maximumAxisErrorRaw);
+            if (coupled) { writer.WriteNumber("maximumHingeLimitViolationRaw", maximumHingeLimitViolationRaw); writer.WriteNumber("maximumContactPenetrationRaw", maximumContactPenetrationRaw); }
             writer.WriteString("fallCheckScope", "Downward movement is required; complete toppling is observed separately from pelvis tilt."); writer.WriteEndObject();
             writer.WriteStartArray("checks"); foreach (string check in checks) writer.WriteStringValue(check); writer.WriteEndArray();
             writer.WriteStartArray("ticks"); foreach (var tick in tickHashes) { writer.WriteStartObject(); writer.WriteNumber("tick", tick.Tick); writer.WriteString("stateHash", tick.State); writer.WriteString("eventHash", tick.Events); writer.WriteEndObject(); } writer.WriteEndArray();
@@ -248,7 +306,8 @@ internal static class RagdollMixedChecks
                 for (int i = 0; i < scenePositionIterations.Count; i++)
                 {
                     writer.WriteStartObject(); writer.WriteNumber("tick", i+1); writer.WriteNumber("serialMilliseconds", sceneSerialTimes[i]);
-                    writer.WriteNumber("workers4Milliseconds", sceneJobTimes[i]); writer.WriteNumber("positionIterations", scenePositionIterations[i]); writer.WriteEndObject();
+                    writer.WriteNumber("workers4Milliseconds", sceneJobTimes[i]); writer.WriteNumber("positionIterations", scenePositionIterations[i]);
+                    if (coupled) writer.WriteNumber("coupledFallbacks", sceneCoupledFallbacks[i]); writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
             }
@@ -262,6 +321,118 @@ internal static class RagdollMixedChecks
             }
             writer.WriteEndArray(); if (error is not null) { writer.WriteString("errorType", error.GetType().FullName); writer.WriteString("error", error.Message); }
             writer.WriteEndObject(); writer.Flush();
+        }
+    }
+    private static void CoupledBehaviorChecks(JobScheduler scheduler, Action<string, bool> check, Action<string, byte[], byte[]> same)
+    {
+        var quarter = new PhysicsQuaternion(0, 0, 3_037_000_500, 3_037_000_500);
+        long height = S / 4 - S / 1024;
+        var capsule = RigidShapeMassProperties.CreateBody(1, S, RigidGeometry.Capsule(S / 4, S / 2), new(0, height, 0), orientation: quarter);
+        var heavy = RigidShapeMassProperties.CreateBody(2, 16 * S, RigidGeometry.Sphere(S / 4), new(0, height + S, 0));
+        var floor = new RigidPlane(100, PhysicsVector3.UnitY, 0);
+        var initialContacts = RigidShapeCollision.AgainstPlane(capsule, floor);
+        check("coupled-mass16-pair-fixture-has-two-active-capsule-witnesses", initialContacts.Length == 2
+            && initialContacts.All(c => c.PenetrationRaw > RigidContactWorld.SlopRaw && c.PenetrationRaw <= RigidContactWorld.MaximumOverlapRaw));
+        var joint = new JointDefinition(1, JointKind.BallSocket, 1, 2, new(S, 0, 0), default, default, default, default, default);
+        var exclusions = new RigidCollisionConfiguration(disabledPairs: [new(1, 2)]);
+        var serial = new RigidDynamicsWorld([capsule, heavy], [floor], joints: [joint], collision: exclusions).WithCoupledJointPosition64();
+        check("coupled-mass16-pair-fixture-joint-starts-aligned", serial.JointDiagnostics.Single().AnchorErrorRaw <= 64);
+        var parallel = RigidDynamicsWorld.Load(serial.Save()); RigidDynamicsWorld? resumed = null;
+        for (int tick = 1; tick <= 4; tick++)
+        {
+            var expected = serial.Step(); var actual = parallel.StepJobs(scheduler);
+            same($"coupled-mass16-two-witness-tick{tick}-serial-workers4-world", serial.Save(), parallel.Save());
+            same($"coupled-mass16-two-witness-tick{tick}-serial-workers4-events", Events(expected), Events(actual));
+            if (resumed is not null)
+            {
+                var replay = resumed.Step();
+                same($"coupled-mass16-two-witness-tick{tick}-midpoint-world", serial.Save(), resumed.Save());
+                same($"coupled-mass16-two-witness-tick{tick}-midpoint-events", Events(expected), Events(replay));
+            }
+            check($"coupled-mass16-two-witness-tick{tick}-complete-residual-certificate", serial.Contacts.All(c => c.PenetrationRaw <= RigidContactWorld.MaximumResidualRaw)
+                && serial.JointDiagnostics.All(d => d.AnchorErrorRaw <= S / 1024 && d.AxisErrorRaw <= S / 1024)
+                && serial.LastConvergedPositionIterationCount is >= 4 and <= 256);
+            if (tick == 1)
+            {
+                check("coupled-mass16-two-witness-correction-keeps-both-connected-bodies-supported", serial.Bodies.All(b =>
+                    b.State.Position.YRaw > (b.State.Definition.Id == 1 ? capsule.State.Position.YRaw : heavy.State.Position.YRaw) + S / 8192));
+                check("coupled-mass16-two-witness-positive-metric-needs-no-fallback", serial.LastCoupledPositionFallbackCount == 0);
+            }
+            if (tick == 2) resumed = RigidDynamicsWorld.Load(serial.Save());
+        }
+        var first = RigidShapeMassProperties.CreateBody(1, S, RigidGeometry.Sphere(S / 4), new(0, S, 0));
+        var opposed = RigidShapeMassProperties.CreateBody(2, S, RigidGeometry.Sphere(S / 4), new(0, S, 0), orientation: new(S, 0, 0, 0));
+        var hinge = new JointDefinition(1, JointKind.Hinge, 1, 2, default, default, PhysicsVector3.UnitY, PhysicsVector3.UnitY,
+            PhysicsVector3.UnitX, PhysicsVector3.UnitX);
+        var fallback = new RigidDynamicsWorld([first, opposed], joints: [hinge], collision: exclusions).WithCoupledJointPosition64();
+        check("coupled-opposed-hinge-fixture-excludes-only-connected-collision-pair", fallback.CollisionConfiguration!.DisabledPairs.SequenceEqual(new DisabledCollisionPair[] { new(1, 2) })
+            && fallback.Contacts.Length == 0 && PhysicsVector3.Dot(first.State.Orientation.Rotate(hinge.LocalAxisA), opposed.State.Orientation.Rotate(hinge.LocalAxisB)).Raw == -S);
+        var fallbackParallel = RigidDynamicsWorld.Load(fallback.Save());
+        var fallbackResult = fallback.Step(); var fallbackJobResult = fallbackParallel.StepJobs(scheduler);
+        check("coupled-opposed-hinge-uses-prepose-pgs-fallback-and-certifies", fallback.LastCoupledPositionFallbackCount > 0
+            && fallback.JointDiagnostics.All(d => d.AnchorErrorRaw <= S / 1024 && d.AxisErrorRaw <= S / 1024)
+            && fallback.LastConvergedPositionIterationCount is >= 4 and <= 256);
+        same("coupled-opposed-hinge-fallback-serial-workers4-world", fallback.Save(), fallbackParallel.Save());
+        same("coupled-opposed-hinge-fallback-serial-workers4-events", Events(fallbackResult), Events(fallbackJobResult));
+        byte[] held = fallback.Save(); int iterations = fallback.LastConvergedPositionIterationCount, fallbacks = fallback.LastCoupledPositionFallbackCount;
+        bool rejected = false;
+        try { fallback.Step(impulses: [new(uint.MaxValue, default, default)]); }
+        catch (RigidBodyException e) when (e.Code == "DYNAMICS_UNKNOWN_BODY") { rejected = true; }
+        check("coupled-opposed-hinge-failed-step-keeps-fallback-and-iteration-diagnostics", rejected
+            && fallback.LastConvergedPositionIterationCount == iterations && fallback.LastCoupledPositionFallbackCount == fallbacks);
+        same("coupled-opposed-hinge-failed-step-keeps-complete-world", held, fallback.Save());
+        var fallbackResumed = RigidDynamicsWorld.Load(held);
+        var continued = fallback.Step(); var continuedReplay = fallbackResumed.Step();
+        same("coupled-opposed-hinge-postfallback-resume-world", fallback.Save(), fallbackResumed.Save());
+        same("coupled-opposed-hinge-postfallback-resume-events", Events(continued), Events(continuedReplay));
+    }
+    private static void CoupledProfileChecks(RagdollEcsSession selected, RigidDynamicsWorld selectedWorld,
+        Action<string, bool> check, Action<string, byte[], byte[]> same)
+    {
+        bool Reject(Action action, string code)
+        { try { action(); return false; } catch (RigidBodyException e) when (e.Code == code) { return true; } }
+        byte[] coupledBytes = selectedWorld.Save();
+        foreach (bool converged in new[] { false, true })
+        {
+            var previous = RagdollMixedScene.Create(converged); byte[] pair = previous.Save(); bool refused = false;
+            try { previous.Restore(selected.Save()); }
+            catch (Exception e) when (e is EcsException or RigidBodyException or InvalidDataException) { refused = true; }
+            check($"coupled-restore-into-previous-mode-{converged}-refused", refused);
+            same($"coupled-restore-into-previous-mode-{converged}-keeps-pair", pair, previous.Save());
+            var previousWorld = previous.Physics; byte[] world = previousWorld.Save();
+            check($"coupled-world-restore-into-previous-mode-{converged}-refused",
+                Reject(() => previousWorld.Restore(coupledBytes), "DYNAMICS_SNAPSHOT_TOPOLOGY"));
+            same($"coupled-world-restore-into-previous-mode-{converged}-keeps-world", world, previousWorld.Save());
+        }
+        check("coupled-explicit-selection-cannot-alias-previous-contracts", !coupledBytes.AsSpan().SequenceEqual(selectedWorld.WithConvergedJointPosition64().Save())
+            && !coupledBytes.AsSpan().SequenceEqual(selectedWorld.WithDiscreteJointPosition64().Save()));
+        check("coupled-previous-selection-clears-new-solver", !selectedWorld.WithConvergedJointPosition64().CoupledJointPosition64Enabled
+            && !selectedWorld.WithDiscreteJointPosition64().CoupledJointPosition64Enabled);
+        ContactBody Body(uint id) => RigidShapeMassProperties.CreateBody(id, S, RigidGeometry.Sphere(S / 8), new((long)id * S, 0, 0));
+        JointDefinition Joint(uint id, uint a, uint b) => new(id, JointKind.BallSocket, a, b, default, default, default, default, default, default);
+        ContactBody[] treeBodies = Enumerable.Range(1, 23).Select(i => Body((uint)i)).ToArray();
+        JointDefinition[] treeJoints = Enumerable.Range(1, 22).Select(i => Joint((uint)i, (uint)i, (uint)i + 1)).ToArray();
+        var rowLimited = new RigidDynamicsWorld(treeBodies, joints: treeJoints); byte[] rowsBefore = rowLimited.Save();
+        check("coupled-row64-cap-rejects-66-row-tree", Reject(() => rowLimited.WithCoupledJointPosition64(), "JOINT_POSITION64_COUPLED_ROW_CAPACITY"));
+        same("coupled-row-cap-rejection-keeps-source-world", rowsBefore, rowLimited.Save());
+        var admitted = new RigidDynamicsWorld(treeBodies.Take(22), joints: treeJoints.Take(21)).WithCoupledJointPosition64();
+        check("coupled-row64-cap-admits-63-row-tree", admitted.CoupledJointPosition64Enabled);
+        same("coupled-row-boundary-canonical-roundtrip", admitted.Save(), RigidDynamicsWorld.Load(admitted.Save()).Save());
+        var cyclic = new RigidDynamicsWorld(treeBodies.Take(3), joints: [Joint(1, 1, 2), Joint(2, 2, 3), Joint(3, 3, 1)]);
+        byte[] cycleBefore = cyclic.Save();
+        check("coupled-tree-cycle-refused", Reject(() => cyclic.WithCoupledJointPosition64(), "JOINT_POSITION64_COUPLED_TREE_REQUIRED"));
+        same("coupled-tree-cycle-rejection-keeps-source-world", cycleBefore, cyclic.Save());
+        var profiles = new[] {
+            new RigidDynamicsWorld(treeBodies.Take(2), joints: treeJoints.Take(1), continuousBodies: [1]),
+            new RigidDynamicsWorld(treeBodies.Take(2), joints: treeJoints.Take(1), sleep: new SleepSettings()),
+            new RigidDynamicsWorld([RigidShapeMassProperties.CreateKinematicBody(1, S, RigidGeometry.Sphere(S / 8), new(S, 0, 0)), Body(2)],
+                joints: treeJoints.Take(1), kinematicBodies: [1]) };
+        string[] profileNames = ["ccd", "sleep", "kinematic"];
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            byte[] before = profiles[i].Save();
+            check($"coupled-{profileNames[i]}-unsupported-profile-refused", Reject(() => profiles[i].WithCoupledJointPosition64(), "JOINT_POSITION64_PROFILE_UNSUPPORTED"));
+            same($"coupled-{profileNames[i]}-rejection-keeps-source-world", before, profiles[i].Save());
         }
     }
     private static bool IsBoxBone(RigidContact c) => RagdollMixedScene.IsBox(c.BodyA) && RagdollMixedScene.IsBone(c.BodyB)

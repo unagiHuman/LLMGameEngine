@@ -23,7 +23,9 @@ public sealed partial class RigidDynamicsWorld
         _scaleProfile = accepted._scaleProfile;
         _discreteJointPosition64Enabled = accepted._discreteJointPosition64Enabled;
         _convergedJointPosition64Enabled = accepted._convergedJointPosition64Enabled;
+        _coupledJointPosition64Enabled = accepted._coupledJointPosition64Enabled;
         LastConvergedPositionIterationCount = accepted.LastConvergedPositionIterationCount;
+        LastCoupledPositionFallbackCount = accepted.LastCoupledPositionFallbackCount;
         _jointTypesProfileEnabled = accepted._jointTypesProfileEnabled;
         _materialProfileEnabled = accepted._materialProfileEnabled;
         _materialBindings = (ColliderMaterialBinding[])accepted._materialBindings.Clone();

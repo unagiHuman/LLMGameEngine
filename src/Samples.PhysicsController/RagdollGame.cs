@@ -24,22 +24,25 @@ public sealed class RagdollGame : IDevelopmentGameFork, IDevelopmentGameBoundedH
     private long boxContacts;
     private JobScheduler? jobs;
     private readonly bool converged;
+    private readonly bool coupled;
     private long tick, score, commands;
     public RagdollGame() : this(false) { }
     public RagdollGame(bool mixed) : this(mixed, false) { }
-    public RagdollGame(bool mixed, bool converged)
+    public RagdollGame(bool mixed, bool converged, bool coupled = false)
     {
-        if (converged && !mixed) throw new DevelopmentException("RAGDOLL_GAME_CONVERGED_MIXED_REQUIRED");
-        this.converged = converged;
-        if (mixed) { shared=RagdollMixedScene.Create(converged); bridge=shared.Bridge; }
+        if ((converged || coupled) && !mixed) throw new DevelopmentException("RAGDOLL_GAME_CONVERGED_MIXED_REQUIRED");
+        this.converged = converged || coupled;
+        this.coupled = coupled;
+        if (mixed) { shared=RagdollMixedScene.Create(this.converged, coupled); bridge=shared.Bridge; }
         else bridge = Recipe.CreateBridge(new(new(0,-2*S,0),FrictionRaw:S/2),[new(10000,PhysicsVector3.UnitY,0)]);
     }
-    private RagdollGame(RagdollPoseBridge bridge,long tick,long score,long commands,bool converged=false) { this.bridge=bridge;this.tick=tick;this.score=score;this.commands=commands;this.converged=converged; }
+    private RagdollGame(RagdollPoseBridge bridge,long tick,long score,long commands,bool converged=false,bool coupled=false) { this.bridge=bridge;this.tick=tick;this.score=score;this.commands=commands;this.converged=converged||coupled;this.coupled=coupled; }
     public HumanoidRagdollRecipe Recipe => RagdollMixedScene.Recipe;
     public bool Mixed => shared is not null;
     public bool Converged => converged;
-    public string Profile => Converged ? "physics-ragdoll-mixed-converged-v1" : Mixed ? "physics-ragdoll-mixed-v1" : "physics-ragdoll-v1";
-    public string Contract => (Mixed ? MixedContractId+"|"+RagdollEcsSession.ContractId : ContractId+"|"+RagdollPoseBridge.ContractId)+"|"+(Converged?RigidDynamicsWorld.ConvergedJointPosition64ContractId:RigidDynamicsWorld.DiscreteJointPosition64ContractId);
+    public bool Coupled => coupled;
+    public string Profile => Coupled ? "physics-ragdoll-mixed-coupled-v1" : Converged ? "physics-ragdoll-mixed-converged-v1" : Mixed ? "physics-ragdoll-mixed-v1" : "physics-ragdoll-v1";
+    public string Contract => (Mixed ? MixedContractId+"|"+RagdollEcsSession.ContractId : ContractId+"|"+RagdollPoseBridge.ContractId)+"|"+(Coupled?RigidDynamicsWorld.CoupledJointPosition64ContractId:Converged?RigidDynamicsWorld.ConvergedJointPosition64ContractId:RigidDynamicsWorld.DiscreteJointPosition64ContractId);
     public int TickHz => 64;
     public long Tick => tick;
     public long Score => score;
@@ -64,9 +67,9 @@ public sealed class RagdollGame : IDevelopmentGameFork, IDevelopmentGameBoundedH
     // Rebase either a second of game time or 64 non-step controls. A batched Step
     // cannot leave thousands of physics ticks in the host's replay suffix.
     public long HistoryCheckpointSequence => commands/64+tick/64;
-    public IDevelopmentGame Fork() => new RagdollGame(bridge.Fork(),tick,score,commands,Converged)
+    public IDevelopmentGame Fork() => new RagdollGame(bridge.Fork(),tick,score,commands,Converged,Coupled)
         { shared=shared?.Fork(), pendingImpulses=(BodyImpulse[])pendingImpulses.Clone(), boxContacts=boxContacts, jobs=jobs };
-    public IDevelopmentGame Load(byte[] save) { var next=FromSave(save); if(next.Mixed!=Mixed||next.Converged!=Converged)throw new DevelopmentException("RAGDOLL_GAME_PROFILE"); next.UseJobs(jobs); return next; }
+    public IDevelopmentGame Load(byte[] save) { var next=FromSave(save); if(next.Mixed!=Mixed||next.Converged!=Converged||next.Coupled!=Coupled)throw new DevelopmentException("RAGDOLL_GAME_PROFILE"); next.UseJobs(jobs); return next; }
     public byte[] Save()
     {
         if(Mixed)return SaveMixed();
@@ -123,7 +126,7 @@ public sealed class RagdollGame : IDevelopmentGameFork, IDevelopmentGameBoundedH
                 var shifted=WorldBoneStates.Select(s=>s with{WorldPose=s.WorldPose with{Position=s.WorldPose.Position+delta}});if(shared is null)bridge.SetAnimation(shifted);else shared.SetAnimation(shifted);break;
             case "box-hit": NoArgs(args);QueueHit(RagdollMixedScene.BoxHit);break;
             case "ragdoll-hit": NoArgs(args);QueueHit(RagdollMixedScene.RagdollHit);break;
-            case "reset": NoArgs(args);var fresh=new RagdollGame(Mixed,Converged);bridge=fresh.bridge;shared=fresh.shared;pendingImpulses=[];boxContacts=0;tick=0;score=0;break;
+            case "reset": NoArgs(args);var fresh=new RagdollGame(Mixed,Converged,Coupled);bridge=fresh.bridge;shared=fresh.shared;pendingImpulses=[];boxContacts=0;tick=0;score=0;break;
             default:throw new DevelopmentException("RAGDOLL_GAME_COMMAND");
         }
     }
@@ -158,8 +161,9 @@ public sealed class RagdollGame : IDevelopmentGameFork, IDevelopmentGameBoundedH
         var shared=RagdollEcsSession.Load(bytes.Slice(offset,length));
         if(tick<0||tick==long.MaxValue||commands<0||commands==long.MaxValue||contacts<0||shared.Tick!=tick||shared.EcsTick!=tick)throw new DevelopmentException("RAGDOLL_MIXED_CLOCK");
         bool converged=shared.Physics.ConvergedJointPosition64Enabled;
-        var prototype=RagdollMixedScene.Create(converged);prototype.Restore(shared.Save());
-        var result=new RagdollGame(shared.Bridge,tick,score,commands,converged){shared=shared,pendingImpulses=pending,boxContacts=contacts};
+        bool coupled=shared.Physics.CoupledJointPosition64Enabled;
+        var prototype=RagdollMixedScene.Create(converged,coupled);prototype.Restore(shared.Save());
+        var result=new RagdollGame(shared.Bridge,tick,score,commands,converged,coupled){shared=shared,pendingImpulses=pending,boxContacts=contacts};
         if(!result.Save().AsSpan().SequenceEqual(bytes))throw new DevelopmentException("RAGDOLL_MIXED_CANONICAL");return result;
     }
     private static void NoArgs(string[] args) { if(args.Length!=0)throw new DevelopmentException("RAGDOLL_GAME_ARGUMENTS"); }
@@ -201,6 +205,8 @@ public sealed class RagdollGame : IDevelopmentGameFork, IDevelopmentGameBoundedH
                 Field("78100000-0000-4000-8000-000000000012","Mixed.ecsTick","Int64",Text(EcsTick)),
                 Field("78100000-0000-4000-8000-000000000013","Mixed.workerCount","Int64",Text(WorkerCount)),
                 Field("78100000-0000-4000-8000-000000000017","Mixed.convergedJointPosition64","Boolean",Converged?"true":"false")]};
+            if(Coupled)entities[0]=entities[0] with{Fields=[..entities[0].Fields,
+                Field("78100000-0000-4000-8000-000000000018","Mixed.coupledJointPosition64","Boolean","true")]};
             foreach(var entity in shared!.Entities){
                 uint id=checked((uint)entity.Components.Single(c=>c.ComponentId==EcsPhysicsSession.BindingComponentId).Get(EcsPhysicsSession.ColliderIdField).Raw);
                 if(!RagdollMixedScene.IsBox(id))continue;var body=bodies[id];

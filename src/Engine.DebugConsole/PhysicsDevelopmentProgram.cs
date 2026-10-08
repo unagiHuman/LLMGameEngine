@@ -38,7 +38,7 @@ internal static partial class PhysicsDevelopmentProgram
             if(File.Exists(manifest)){using var json=JsonDocument.Parse(File.ReadAllBytes(manifest));controllerProject|=json.RootElement.TryGetProperty("schemaVersion",out var schema)&&schema.GetInt32()==9&&json.RootElement.TryGetProperty("templateId",out var id)&&id.GetString()=="physics-controller-development-v1";}
             profile=controllerProject?"dynamic16":"walk";
         }
-        bool ragdoll=profile is "ragdoll" or "ragdoll-mixed" or "ragdoll-mixed-converged";
+        bool ragdoll=profile is "ragdoll" or "ragdoll-mixed" or "ragdoll-mixed-converged" or "ragdoll-mixed-coupled";
         bool production=profile is "dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28";
         if(!production&&!ragdoll&&profile is not("walk" or "mutable" or "controller"))throw new ArgumentException("Unsupported Physics Console profile.");
         if(stabilized is not null&&!production||(profile is "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")&&stabilized==true)throw new ArgumentException("Stabilization requires Dynamic16 or Joint18.");
@@ -75,7 +75,7 @@ internal static partial class PhysicsDevelopmentProgram
         if(measureLoad is not null&&(verify||profile!="controller"||snapshot is not null||loadIterations is <1 or >10)||measureLoad is null&&loadIterations!=3)throw new ArgumentException("--measure-controller-load requires controller without verify/startup snapshot; iterations 1..10.");
         if(gameProfile is not null&&(profile!="mutable"||gameProfile is not("bodies" or "joints" or "authoring")))throw new ArgumentException("--game-profile requires mutable bodies|joints|authoring.");
         if(maximumCatchUpSteps is <1 or >32||verifyFixedLoop&&(verify||measureLoad is not null))throw new ArgumentException("Use --max-catch-up-steps 1..32; --verify-fixed-loop is a separate focused check.");
-        if(verifyMixedTrial&&(verify||verifyFixedLoop||measureLoad is not null||profile!="ragdoll-mixed-converged"))throw new ArgumentException("--verify-mixed-trial requires the converged mixed profile and no other verification mode.");
+        if(verifyMixedTrial&&(verify||verifyFixedLoop||measureLoad is not null||profile is not("ragdoll-mixed-converged" or "ragdoll-mixed-coupled")))throw new ArgumentException("--verify-mixed-trial requires the converged or coupled mixed profile and no other verification mode.");
         Directory.CreateDirectory(output);var checks=new List<PhysicsConsoleCheck>();string? failure=null;int controls=0;
         void Check(string name,bool passed){checks.Add(new(name,passed));if(!passed)throw new DevelopmentException(name);}
         try
@@ -87,9 +87,9 @@ internal static partial class PhysicsDevelopmentProgram
             File.WriteAllText(Path.Combine(output,"phase.txt"),"window-ready");
             if(ready is not null){File.WriteAllText(ready+".pending",JsonSerializer.Serialize(new PhysicsConsoleReady(1,"started",Environment.ProcessId,controller.Client.Process.Id,runtime,output,(long)window.Handle),PhysicsConsoleJson.Default.PhysicsConsoleReady));File.Move(ready+".pending",ready,true);}
             if(measureLoad is not null)MeasureControllerLoad(controller,window,output,measureLoad,loadIterations,Check);
-            else if(verifyMixedTrial){MixedRagdollSmoke(controller,window,output,Check);window.Click(3);FixedLoopSmoke(controller,window,output,maximumCatchUpSteps,Check);Check("mixed-trial-converged-mode-kept",RagdollField(controller.Client.Reply,"Mixed.convergedJointPosition64")=="true");}
+            else if(verifyMixedTrial){MixedRagdollSmoke(controller,window,output,Check);window.Click(3);FixedLoopSmoke(controller,window,output,maximumCatchUpSteps,Check);bool coupled=profile=="ragdoll-mixed-coupled";Check(coupled?"mixed-trial-coupled-mode-kept":"mixed-trial-converged-mode-kept",controller.Client.Reply.Profile=="physics-"+profile+"-v1"&&RagdollField(controller.Client.Reply,coupled?"Mixed.coupledJointPosition64":"Mixed.convergedJointPosition64")=="true");}
             else if(verifyFixedLoop)FixedLoopSmoke(controller,window,output,maximumCatchUpSteps,Check);
-            else if(verify){if(profile is "ragdoll-mixed" or "ragdoll-mixed-converged")MixedRagdollSmoke(controller,window,output,Check);else if(ragdoll)RagdollSmoke(controller,window,output,Check);else if(production)ProductionControllerSmoke(controller,window,output,stabilized??ProductionState(controller.Client.Reply).GetProperty("stabilized").GetBoolean(),Check);else if(profile=="controller")ControllerSmoke(controller,window,output,Check);else if(controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3")AuthoringSmoke(controller,window,output,Check,legacySnapshot);else if(profile=="mutable")MutableSmoke(controller,window,output,Check,legacySnapshot);else Smoke(controller,window,output,Check);}else window.Run();
+            else if(verify){if(profile is "ragdoll-mixed" or "ragdoll-mixed-converged" or "ragdoll-mixed-coupled")MixedRagdollSmoke(controller,window,output,Check);else if(ragdoll)RagdollSmoke(controller,window,output,Check);else if(production)ProductionControllerSmoke(controller,window,output,stabilized??ProductionState(controller.Client.Reply).GetProperty("stabilized").GetBoolean(),Check);else if(profile=="controller")ControllerSmoke(controller,window,output,Check);else if(controller.Client.Reply.Profile=="physics-mutable-ecs-authoring-v3")AuthoringSmoke(controller,window,output,Check,legacySnapshot);else if(profile=="mutable")MutableSmoke(controller,window,output,Check,legacySnapshot);else Smoke(controller,window,output,Check);}else window.Run();
             File.WriteAllText(Path.Combine(output,"phase.txt"),"window-complete");controls=window.Actions;controller.Close();File.WriteAllText(Path.Combine(output,"phase.txt"),"controller-complete");
         }
         catch(Exception e){failure=e.ToString();Console.Error.WriteLine(failure);}
@@ -98,7 +98,7 @@ internal static partial class PhysicsDevelopmentProgram
     private static string ConsoleProfile(string savedProfile)=>savedProfile switch
     {
         "physics-controller-dynamic16-v1"=>"dynamic16","physics-controller-joint18-v1"=>"joint18","physics-controller-yaw17-v1"=>"yaw17","physics-controller-locomotion23-v1"=>"locomotion23","physics-controller-integrated24-v1"=>"integrated24","physics-controller-route25-v1"=>"route25","physics-controller-coupled26-v1"=>"coupled26","physics-controller-material27-v1"=>"material27","physics-controller-joint28-v1"=>"joint28",
-        "physics-ragdoll-v1"=>"ragdoll","physics-ragdoll-mixed-v1"=>"ragdoll-mixed","physics-ragdoll-mixed-converged-v1"=>"ragdoll-mixed-converged","physics-mutable-controller-v1"=>"controller","physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3"=>"mutable","physics-walk-ecs-v1"=>"walk",_=>throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE")
+        "physics-ragdoll-v1"=>"ragdoll","physics-ragdoll-mixed-v1"=>"ragdoll-mixed","physics-ragdoll-mixed-converged-v1"=>"ragdoll-mixed-converged","physics-ragdoll-mixed-coupled-v1"=>"ragdoll-mixed-coupled","physics-mutable-controller-v1"=>"controller","physics-mutable-ecs-v1" or "physics-mutable-ecs-joints-v2" or "physics-mutable-ecs-authoring-v3"=>"mutable","physics-walk-ecs-v1"=>"walk",_=>throw new DevelopmentException("DEVELOPMENT_CONSOLE_PROFILE")
     };
     private static void Smoke(PhysicsDevelopmentController c,PhysicsDevelopmentWindow w,string output,Action<string,bool> check)
     {

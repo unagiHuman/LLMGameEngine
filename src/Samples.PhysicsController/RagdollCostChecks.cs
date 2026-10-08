@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Engine.Core.Jobs;
@@ -13,13 +14,15 @@ internal static class RagdollCostChecks
 {
     private const int WarmTicks = 2, TimedTicks = 8, TotalTicks = WarmTicks + TimedTicks;
     private sealed record Measurement(string Layer, int Workers, double[] Samples, long Allocated,
-        double[]? PhaseMeans, long? PositionIterationReuses, string FinalPhysicsHash, string? FinalPairHash, string? FinalGameHash);
+        double[]? PhaseMeans, long? PositionIterationReuses, long? PositionIterations, long? CoupledFallbacks,
+        string FinalPhysicsHash, string? FinalPairHash, string? FinalGameHash);
     internal static int Run(string[] args)
     {
         var options = Parse(args); string output = options["--output"];
         if (Path.Exists(output)) throw new ArgumentException("Output must be new."); Directory.CreateDirectory(output);
         var checks = new List<string>(); var measurements = new List<Measurement>(); string stage = "load-existing-checkpoint";
-        byte[]? accepted = null; string? midpointHash = null, baselineHash = null; long acceptedTick = 64, midpointTick = 64; bool converged = false;
+        byte[]? accepted = null; string? midpointHash = null, baselineHash = null; long acceptedTick = 64, midpointTick = 64; bool converged = false, coupled = false;
+        string? costStartHash = null; long costStartTick = 64, preparationTicks = 0;
         void Check(string name, bool valid) { if (!valid) throw new DevelopmentException(name); checks.Add(name); }
         void Same(string name, byte[] expected, byte[] actual) => Check(name, expected.AsSpan().SequenceEqual(actual));
         try
@@ -33,7 +36,8 @@ internal static class RagdollCostChecks
                 t => t.GetProperty("tick").GetInt64(), t => (State: t.GetProperty("stateHash").GetString()!, Events: t.GetProperty("eventHash").GetString()!));
             var initial = RagdollEcsSession.Load(midpoint);
             converged = initial.Physics.ConvergedJointPosition64Enabled;
-            midpointTick = acceptedTick = initial.Tick;
+            coupled = initial.Physics.CoupledJointPosition64Enabled;
+            midpointTick = costStartTick = acceptedTick = initial.Tick;
             Check("same-accepted-physics-ecs-checkpoint", initial.Tick == initial.EcsTick && initial.Mode == RagdollPoseMode.Physics
                 && hashes.TryGetValue(initial.Tick, out var saved) && saved.State == midpointHash);
             accepted = midpoint;
@@ -41,6 +45,23 @@ internal static class RagdollCostChecks
             Same("session-returned-save-cannot-change-private-canonical-cache", midpoint, initial.Save());
             var savedFork = initial.Fork(); damagedSave = savedFork.Save(); damagedSave[0] ^= 1;
             Check("fork-returned-save-keeps-both-private-canonical-caches", midpoint.AsSpan().SequenceEqual(savedFork.Save()) && midpoint.AsSpan().SequenceEqual(initial.Save()));
+            if (options.TryGetValue("--start-tick", out var startValue))
+            {
+                stage = "prepare-existing-checkpoint-to-cost-start";
+                long requestedStart = long.Parse(startValue, NumberStyles.None, CultureInfo.InvariantCulture);
+                Check("cost-start-is-after-accepted-checkpoint-and-within-recorded-suffix", requestedStart >= initial.Tick
+                    && requestedStart <= long.MaxValue - TotalTicks && requestedStart <= hashes.Keys.Max() - TotalTicks);
+                Check("cost-start-has-complete-recorded-warm-and-timed-suffix", Enumerable.Range(1, TotalTicks).All(i => hashes.ContainsKey(requestedStart + i)));
+                var preparationSystems = RagdollMixedScene.Systems();
+                while (initial.Tick < requestedStart)
+                {
+                    var result = initial.Step(systems: preparationSystems); byte[] prepared = initial.Save(); long tick = initial.Tick;
+                    Check($"prepare-tick{tick}-baseline-complete-pair", hashes.TryGetValue(tick, out var expected) && expected.State == Hash(prepared));
+                    Check($"prepare-tick{tick}-baseline-full-events", expected.Events == Hash(Events(result.Dynamics)));
+                    accepted = prepared; acceptedTick = tick; preparationTicks++;
+                }
+                midpoint = initial.Save(); costStartTick = initial.Tick; costStartHash = Hash(midpoint);
+            }
             byte[] gameFixture = GameFixture(midpoint, initial.Tick);
             Same("synthetic-game-wrapper-owns-exact-checkpoint", midpoint, RagdollGame.FromSave(gameFixture).NumericBytes);
             var referencePhysics = new byte[TotalTicks][]; var referenceEvents = new byte[TotalTicks][]; var referencePair = new byte[TotalTicks][];
@@ -56,6 +77,7 @@ internal static class RagdollCostChecks
                     RagdollGame? game = layer == "game-execute-step" ? RagdollGame.FromSave(gameFixture) : null;
                     raw?.EnableStepTiming(); game?.UseJobs(scheduler);
                     long initialIterationReuses = raw?.PositionIterationReuses ?? 0;
+                    long positionIterations = 0, coupledFallbacks = 0;
                     var systems = RagdollMixedScene.Systems(); var stepCommand = new DevelopmentCommand("step", []);
                     Func<long, long, long> logic = static (s, d) => checked(s + d);
                     var times = new double[TimedTicks]; double[]? phases = raw is null ? null : new double[14]; long allocated = 0;
@@ -86,7 +108,10 @@ internal static class RagdollCostChecks
                             }
                         }
                         // Full snapshots, event encoding, hashes and diagnostics remain outside both cost measurements.
-                        endPhysics = raw?.Save() ?? (session?.Physics ?? game!.Physics).Save();
+                        var observedWorld = raw ?? session?.Physics ?? game!.Physics;
+                        endPhysics = observedWorld.Save();
+                        if (converged) positionIterations += observedWorld.LastConvergedPositionIterationCount;
+                        if (coupled) coupledFallbacks += observedWorld.LastCoupledPositionFallbackCount;
                         if (session is not null) endPair = session.Save(); else if (game is not null) endPair = game.NumericBytes;
                         long tick = initial.Tick + 1 + i;
                         if (workers == 0 && raw is not null) referencePhysics[i] = endPhysics;
@@ -110,6 +135,7 @@ internal static class RagdollCostChecks
                     if (phases is not null) for (int p = 0; p < phases.Length; p++) phases[p] /= TimedTicks;
                     if (game is not null) gameHash = Hash(game.Save());
                     measurements.Add(new(layer, workers, times, allocated, phases, raw is null ? null : raw.PositionIterationReuses - initialIterationReuses,
+                        converged ? positionIterations : null, coupled ? coupledFallbacks : null,
                         Hash(endPhysics), endPair.Length == 0 ? null : Hash(endPair), gameHash));
                 }
             }
@@ -128,9 +154,17 @@ internal static class RagdollCostChecks
             writer.WriteString("midpointSha256", midpointHash); writer.WriteString("baselineReportSha256", baselineHash);
             writer.WriteNumber("warmTicks", WarmTicks); writer.WriteNumber("timedTicks", TimedTicks); writer.WriteNumber("tickBudgetMilliseconds", 1000.0 / 64);
             writer.WriteBoolean("convergedJointPosition64", converged);
+            writer.WriteBoolean("coupledJointPosition64", coupled);
             writer.WriteNumber("midpointTick", midpointTick);
+            if (options.ContainsKey("--start-tick"))
+            {
+                writer.WriteString("originalCheckpointSha256", midpointHash); writer.WriteNumber("originalCheckpointTick", midpointTick);
+                writer.WriteNumber("requestedStartTick", long.Parse(options["--start-tick"], NumberStyles.None, CultureInfo.InvariantCulture));
+                writer.WriteString("costStartSha256", costStartHash); writer.WriteNumber("costStartTick", costStartTick); writer.WriteNumber("preparationTicks", preparationTicks);
+                writer.WriteString("preparationScope", "Advance the accepted shared Session with the same mixed-scene systems and no external inputs. Every preparatory complete pair and full event hash must match the supplied passed baseline. Preparation and its Save/hash checks are outside all route timing and allocation measurements. The supplied checkpoint and baseline are unchanged.");
+            }
             writer.WriteString("tieredCompilationEnvironment", Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"));
-            writer.WriteBoolean("syntheticGameCounters", true); writer.WriteString("scope", $"Same accepted Tick{midpointTick} state, no inputs, warm{midpointTick+1}-{midpointTick+2} and timed{midpointTick+3}-{midpointTick+10}. Raw route explicitly enables phase timing; other routes include their normal transaction/validation. Position joint/geometry/correction times are parts of position, not additional total. Capsule/plane/shape-bounds timings span the full raw Step and overlap its owning phases. Raw iteration reuse is the delta across all10 warm+timed ticks. All-thread managed allocation includes Step only. Save, event encoding, diagnostics, disk and GPU are outside timing. Game clock/score/command counters are synthetic{midpointTick}; its complete numeric pair is checked every tick. Game event output is unavailable and is not compared.");
+            writer.WriteBoolean("syntheticGameCounters", true); writer.WriteString("scope", $"Same accepted Tick{costStartTick} state, no inputs, warm{costStartTick+1}-{costStartTick+2} and timed{costStartTick+3}-{costStartTick+10}. Raw route explicitly enables phase timing; other routes include their normal transaction/validation. Position joint/geometry/correction times are parts of position, not additional total. Capsule/plane/shape-bounds timings span the full raw Step and overlap its owning phases. Raw iteration reuse is the delta across all10 warm+timed ticks. All-thread managed allocation includes Step only. Save, event encoding, diagnostics, disk and GPU are outside timing. Game clock/score/command counters are synthetic{costStartTick}; its complete numeric pair is checked every tick. Game event output is unavailable and is not compared.");
             writer.WriteStartArray("checks"); foreach (string check in checks) writer.WriteStringValue(check); writer.WriteEndArray();
             writer.WriteStartArray("routes"); foreach (var route in measurements)
             {
@@ -146,6 +180,8 @@ internal static class RagdollCostChecks
                     for (int i = 0; i < names.Length; i++) writer.WriteNumber(names[i], phases[i]); writer.WriteEndObject();
                 }
                 if (route.PositionIterationReuses is { } iterationReuses) writer.WriteNumber("positionIterationReusesAcross10Ticks", iterationReuses);
+                if (route.PositionIterations is { } iterations) writer.WriteNumber("positionIterationsAcross10Ticks", iterations);
+                if (route.CoupledFallbacks is { } fallbacks) writer.WriteNumber("coupledFallbacksAcross10Ticks", fallbacks);
                 writer.WriteString("finalPhysicsSha256", route.FinalPhysicsHash); writer.WriteString("finalPairSha256", route.FinalPairHash); writer.WriteString("finalGameSha256", route.FinalGameHash); writer.WriteEndObject();
             }
             writer.WriteEndArray(); if (error is not null) { writer.WriteString("errorType", error.GetType().FullName); writer.WriteString("error", error.Message); }
@@ -159,13 +195,15 @@ internal static class RagdollCostChecks
         {
             string key = args[i];
             if (key == "--benchmark-cost") { if (benchmark) throw new ArgumentException("Duplicate benchmark flag."); benchmark = true; continue; }
-            if (key is not "--midpoint" and not "--baseline-report" and not "--output" and not "--workers" || i + 1 == args.Length
+            if (key is not "--midpoint" and not "--baseline-report" and not "--output" and not "--workers" and not "--start-tick" || i + 1 == args.Length
                 || !options.TryAdd(key, args[++i])) throw new ArgumentException("Unknown, incomplete or duplicate option.");
         }
         if (!benchmark) throw new ArgumentException("Use --benchmark-cost.");
         foreach (string path in new[] { "--midpoint", "--baseline-report", "--output" })
             if (!options.TryGetValue(path, out var value) || !Path.IsPathFullyQualified(value)) throw new ArgumentException($"Use an absolute {path} path.");
         if (options.GetValueOrDefault("--workers", "0") is not "0" and not "4") throw new ArgumentException("Workers must be exactly 0 or 4.");
+        if (options.TryGetValue("--start-tick", out var startTick) && (!long.TryParse(startTick, NumberStyles.None, CultureInfo.InvariantCulture, out long parsedStartTick) || parsedStartTick < 0))
+            throw new ArgumentException("Start Tick must be a nonnegative decimal integer.");
         return options;
     }
     private static byte[] Read(string path, int maximum)
