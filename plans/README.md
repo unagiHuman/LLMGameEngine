@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-08の最新追加は[host／Presentの長め計測とCPU Jobs](render-host-tail-progress.md)／[公開C#・所有・失敗／join・計測契約](../spec/render-cpu-jobs-v1.md)。`codex/render-thread`で同条件6000通常frameのJobs0／2比較と、私有Mesh重複copy削減・共通CPU Job System接続を実施。focused CPU40／最終比較30確認passed、画像一致・4History世代保持・通常転送0・正常回収を確認した。総割当15.981→11.346GB（Jobs0）。Jobsの性能差は試行間で逆転したため既定worker0を維持し、長期安定60／高速化は未認証。次はMainへの完了伝達／採用・consumerのcopy Fence待ちとwatcher／CPU準備。成功済みGPU2とConsole工程、main再統合・故障同process回収・NativeAOT／SDK／他Target・映像品質は別工程とする。以下の旧「次」は履歴。
+
 2026-10-08の最新追加は[History／Motionを含むGPU2とConsole非同期](render-temporal-inflight-progress.md)。`codex/render-thread` の共通fused Deferred／PostへFrame別Descriptor／Geometry guardとscheduled／completedのHistory・Motion・cacheを接続し、Consoleは未Releaseを含め最大2枠の受付／完了に分離した。最終CoreCLR4製品Build警告0／error0、API5／海最終46／guard22／Console78確認passed。4 History・移動CameraのGPU1／2画像一致、通常画像転送0、Reload／2 Restart／Complete中Closeと正常回収を確認。Submit後guard失敗の未出版共有資源はprocess exitまで保持し、通常回収とは区別する。短期host throughput50.625→77.349FPSだがreply p95 18.041msで長期安定60未認証。一般Forward／ProfileのGPU2、CPU Jobs、異常consumer、NativeAOT／SDK／他Targetは後続。以下の未対応と旧「次」は各時点の履歴。
 
 2026-10-08の追加は[Console接続・Frame別GPU所有の進捗](render-thread-inflight-progress.md)。`codex/render-thread` で専用Console GPU ownerと、限定stateless Deferred／Postのnative容量2を実装した。最終CoreCLR4Buildは警告0／error0、CPU24／3mode親47／Temporal拒否6／Console50確認passed。4 HistoryのConsoleで1080p共有表示・Reload・2 Restart・失敗旧版保持・回収を確認し、旧Runner終了前のexact Release不足を修正した。GPU2のHistory／Motion／generated Geometry／cache／Profile、Console IPCの非同期化、海の長期60FPSは後続。以下の初回と過去の「次」は履歴として読む。

@@ -22,6 +22,7 @@ public sealed unsafe partial class ForwardRenderer
         internal SharedGpuPublication Publication;
         internal Action? Finish;
         internal long Serial, RendererId, Enqueued, Started;
+        internal long PreparationStarted,AssetsReady,Prepared,SubmittedAt;
         internal int Parameters;
         internal bool Submitted;
     }
@@ -81,14 +82,15 @@ public sealed unsafe partial class ForwardRenderer
     }
     internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderFramePacket packet, long id, long enqueued)
     {
+        long preparationStarted=FrameTimingClock();
         ValidateCompositionFrame(_pipelinePaths!.ColorPipeline!, packet.Scene, packet.SceneId);
-        var prepared = packet.Scene.CopyForRendering();
-        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, [], id, enqueued, prepared);
+        var prepared = packet.Scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);
+        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, [], id, enqueued, prepared,preparationStarted);
     }
     internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderForwardFramePacket packet, long id, long enqueued)
-        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], packet.OwnedUniformUpdates, id, enqueued, null);
+        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], packet.OwnedUniformUpdates, id, enqueued, null,FrameTimingClock());
     private Task<RenderFrameCompletion> SubmitGpuFrame(ForwardFrameInput input, long sequence,
-        IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued, RenderSceneFrame.RenderInput? prepared)
+        IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued, RenderSceneFrame.RenderInput? prepared,long preparationStarted)
     {
         Own();
         // A caller may configure three CPU admission slots with two native slots.
@@ -101,6 +103,7 @@ public sealed unsafe partial class ForwardRenderer
         var command = _command; var fence = _fence;
         slot.Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
+        slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
         slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Writes.Clear(); slot.Finish = null;
         _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;
         try
@@ -210,6 +213,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void CompleteGpuFrame(GpuFrameSlot slot)
     {
+        long fenceObserved=FrameTimingClock();
         _completed = slot.Serial;
         _submissions.Add(new(slot.Serial, slot.Fence.Handle, 0, true));
         if (_submissions.Count > 512) _submissions.RemoveAt(0);
@@ -218,7 +222,8 @@ public sealed unsafe partial class ForwardRenderer
         var completed = new RenderFrameCompletion(slot.RendererId, slot.Publication.Frame,
             _lastReadbackObservation, slot.Enqueued, slot.Started, Stopwatch.GetTimestamp(), slot.Parameters);
         _pendingGpuFrames.Dequeue(); _gpuFramesCompleted++;
-        completed=completed with{Temporal=CaptureGpuTemporalState()};
+        completed=completed with{Temporal=CaptureGpuTemporalState(),Execution=_frameTimingEnabled
+            ?new(slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,completed.CompletedTicks,Stopwatch.Frequency):null};
         var ticket = slot.Completion!; slot.Completion = null; ticket.TrySetResult(completed);
     }
     private void FailGpuFrameTickets(Exception error)

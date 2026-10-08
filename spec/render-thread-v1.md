@@ -198,3 +198,7 @@ Submit前の失敗は未提出の準備を破棄し、成功状態と先の受�
 - Window Closeはまだwireへ提出していないUI操作を取り消す。受付済みwire／native制御とFrame ticketの完了・退役は省略しない。
 
 実測の範囲、失敗原本、Product hashと次の工程は[追加工程の進捗](../plans/render-temporal-inflight-progress.md)へ記録する。短時間の海／Console確認を、安定60FPS、scanout、全SDK／NativeAOT／他Targetの認証へ拡張しない。
+
+## CPU Job System と host 診断の接続
+
+2026-10-08、immutable Mesh のコピーと Deferred culling を共通 CPU Job System へ接続した。公開 `RenderCpuJobOptions`、worker所有／join／失敗の契約と scalar timing の読み方は[Render CPU Jobs v1](render-cpu-jobs-v1.md)。既定 worker0 の inline を維持し、Vulkan と History commit は専用 render owner に残す。同条件の6000通常frame比較は[host／Present進捗](../plans/render-host-tail-progress.md)で判定する。初回GPU2／Consoleの成功済み工程を未着手として再開しない。

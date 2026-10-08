@@ -54,7 +54,11 @@ internal static class LiveShowcaseProgram
         try
         {
             if (renderThreadEnabled && legacySceneInput) throw new RenderContractException("LIVE_RENDER_THREAD_IMMUTABLE_INPUT_REQUIRED");
-            if (renderThreadEnabled) renderHost = new RenderThreadHost();
+            string? cpuJobsRequested = Environment.GetEnvironmentVariable("ENGINE_RENDER_CPU_JOBS");
+            int cpuWorkers = string.IsNullOrWhiteSpace(cpuJobsRequested) || cpuJobsRequested == "0" ? 0
+                : cpuJobsRequested == "2" ? 2 : throw new RenderContractException("LIVE_CPU_JOBS_WORKERS");
+            if (cpuWorkers != 0 && !renderThreadEnabled) throw new RenderContractException("LIVE_CPU_JOBS_RENDER_THREAD_REQUIRED");
+            if (renderThreadEnabled) renderHost = new RenderThreadHost(cpuJobs: new RenderCpuJobOptions(WorkerCount: cpuWorkers));
             var source = Sources(options, root);
             report.SourcePaths = source.Files;
             string initialFingerprint = Fingerprint(source.Files);
@@ -114,14 +118,16 @@ internal static class LiveShowcaseProgram
             int captureEvery = options.TryGetValue("--capture-every", out var captureStep) ? int.Parse(captureStep, System.Globalization.CultureInfo.InvariantCulture) : 0;
             if (captureEvery is < 0 or > 4096) throw new ArgumentOutOfRangeException("--capture-every");
             report.CaptureEveryFrames = captureEvery;
-            if (observeFrames) { report.FrameTimingFrequency = Stopwatch.Frequency; report.FrameTimings = new(Math.Clamp(limit > 0 ? limit : 4096, 1, 4096)); }
+            if (observeFrames) { report.FrameTimingFrequency = Stopwatch.Frequency; report.FrameTimingCapacity=Math.Clamp(limit > 0 ? limit : 4096,1,16384); report.FrameTimings = new(report.FrameTimingCapacity); report.GcStart=LiveGcSnapshot.Capture(); }
             report.Status = "running"; Save(output, report);
             for (long sequence = 1; ; sequence++)
             {
                 long loopStart = observeFrames ? Stopwatch.GetTimestamp() : 0;
+                int gc0=observeFrames?GC.CollectionCount(0):0,gc1=observeFrames?GC.CollectionCount(1):0,gc2=observeFrames?GC.CollectionCount(2):0;
                 if (File.Exists(Path.Combine(output, "close.request"))) break;
                 SendReadyDraws(child, presentationState, report, observeFrames);
                 CompleteReadyAcknowledgements(presentationState, report, startup, observeFrames);
+                long pumpDone=observeFrames?Stopwatch.GetTimestamp():0;
                 // Include unsent GPU tickets and sent frames awaiting exact consumer release.
                 // This leaves headroom in the three shared image slots without dropping frames.
                 if (presentationState.OutstandingFrames >= presentationState.MaximumPendingFrames)
@@ -130,6 +136,7 @@ internal static class LiveShowcaseProgram
                         SendNextDraw(child, presentationState, report, observeFrames);
                     ProcessPendingPresentation(child, presentationState, report, startup, observeFrames);
                 }
+                long pressureDone=observeFrames?Stopwatch.GetTimestamp():0;
                 if (presentationState.SaveRequested)
                 {
                     DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
@@ -137,6 +144,7 @@ internal static class LiveShowcaseProgram
                 }
                 if (presentationState.CloseRequested) break;
                 double now = clock.Elapsed.TotalSeconds; if (!presentationState.Paused) animation += animationStep ?? (float)Math.Min(.1, now - last); last = now;
+                long watcherStart=observeFrames?Stopwatch.GetTimestamp():0;
                 bool forced = TakeRequest(output, "reload.request");
                 if (clock.ElapsedMilliseconds >= nextPoll || forced)
                 {
@@ -163,10 +171,12 @@ internal static class LiveShowcaseProgram
                         Console.Error.WriteLine($"[live] {(result.Applied ? "applied" : "retained")}: C# {result.CompileMilliseconds:F1} ms, total {result.TotalMilliseconds:F1} ms; {result.Failure}");
                     }
                 }
+                long watcherDone=observeFrames?Stopwatch.GetTimestamp():0;
                 if (presentationState.CloseRequested) break;
                 bool capture = sequence == 8 || captureEvery > 0 && sequence % captureEvery == 0 || presentationState.RequestedCapture || TakeRequest(output, "capture.request") || limit > 0 && sequence == limit;
                 presentationState.RequestedCapture = false;
                 long firstNewPresentStart = pendingPresent is null ? 0 : Stopwatch.GetTimestamp();
+                long inputStart=observeFrames?Stopwatch.GetTimestamp():0;
                 var scene = module!.Instance.Frame(fixedTime ?? animation);
                 var updates = CollectParameters(module.Instance, fixedTime ?? animation);
                 var camera = scene.Camera;
@@ -176,10 +186,13 @@ internal static class LiveShowcaseProgram
                 if(capture)report.LastCapturedCameraPose=ObserveCamera(camera);
                 long inputReady = observeFrames ? Stopwatch.GetTimestamp() : 0;
                 var owner = active!;
+                long submitStart=observeFrames?Stopwatch.GetTimestamp():0;
                 var completion = owner.Submit(scene, module.Instance.SceneId, sequence, updates, legacySceneInput);
+                long submitReturned=observeFrames?Stopwatch.GetTimestamp():0;
                 report.ParameterUpdates += updates.Length;
                 presentationState.PendingDraws.Enqueue(new(owner, completion, report.Revision, capture, loopStart,
-                    inputReady, pendingPresent, firstNewPresentStart));
+                    inputReady, pendingPresent, firstNewPresentStart){HostWork=observeFrames?new(inputStart,submitStart,submitReturned,pumpDone-loopStart,pressureDone-pumpDone,watcherDone-watcherStart,
+                        GC.CollectionCount(0)-gc0,GC.CollectionCount(1)-gc1,GC.CollectionCount(2)-gc2):null});
                 pendingPresent = null;
                 report.PeakPendingFrames = Math.Max(report.PeakPendingFrames, presentationState.OutstandingFrames);
                 SendReadyDraws(child, presentationState, report, observeFrames);
@@ -193,6 +206,7 @@ internal static class LiveShowcaseProgram
                 if (presentationState.CloseRequested || limit > 0 && sequence >= limit) break;
             }
             DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+            if(observeFrames)report.GcEnd=LiveGcSnapshot.Capture();
             report.FinalHistoryGenerations = active!.InspectColorHistory().Select(h => h.Generation).ToArray();
             report.GpuInFlight=active.InspectGpuInFlight();
             report.GpuTemporal=active.InspectGpuTemporal();
@@ -291,6 +305,7 @@ internal static class LiveShowcaseProgram
                 catch (Exception error) { report.CleanupFailure = JoinCleanupFailure(report.CleanupFailure, error.ToString()); }
             }
             report.RenderThread = renderHost?.Inspect();
+            report.CpuJobs = renderHost?.TerminalCpuJobs;
             if (consumerExitConfirmed && report.CleanupFailure is not null) ObserveUnrecoveredOwner(active, report);
             foreach (var rejectedOwner in rejectedOwners)
             {
@@ -506,15 +521,17 @@ internal static class LiveShowcaseProgram
     {
         if (previous is not null) { _ = await previous.ConfigureAwait(false); previous = null; }
         string? line = await child.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+        long lineRead=Stopwatch.GetTimestamp();
         var message = JsonSerializer.Deserialize(line ?? throw new IOException("LIVE_PEER_EOF"), ShowcaseJson.Default.ShowcaseMessage)
             ?? throw new IOException("LIVE_PEER_MESSAGE");
         if (message.Kind == "failed") throw new IOException(message.Failure);
-        return new(message, Stopwatch.GetTimestamp());
+        return new(message, Stopwatch.GetTimestamp()){LineReadCompleteTicks=lineRead};
     }
     private static void ProcessPendingPresentation(Process child, LivePresentationState state, LiveShowcaseReport report,
         Stopwatch startup, bool observeFrames)
     {
         if (state.Pending.Count == 0) return;
+        long processingStart=observeFrames?Stopwatch.GetTimestamp():0;
         var pending = state.Pending.Peek();
         var reply = pending.ReplyRead is { } task ? task.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult()
             : new LivePresentationReply(Read(child), Stopwatch.GetTimestamp());
@@ -524,10 +541,11 @@ internal static class LiveShowcaseProgram
             || release.Slot != pending.Frame.Slot || release.ConsumerProcessId != child.Id)
             throw new IOException("LIVE_PRESENT_EXACT_RELEASE");
         // The queued owner, rather than a later active candidate, accepts this exact release.
+        long acknowledgementStart=observeFrames?Stopwatch.GetTimestamp():0;
         var acknowledgement = pending.Owner.AcknowledgeSharedGpuRelease(release);
         state.Pending.Dequeue(); if (state.Pending.Count == 0) state.LastReplyRead = null;
         state.Paused = presented.Paused; state.RequestedCapture |= presented.Capture; state.CloseRequested |= presented.Close;
-        state.PendingAcknowledgements.Enqueue(new(pending, reply, acknowledgement));
+        state.PendingAcknowledgements.Enqueue(new(pending, reply, acknowledgement){ProcessingStartedTicks=processingStart,AcknowledgementRequestedTicks=acknowledgementStart});
         CompleteReadyAcknowledgements(state, report, startup, observeFrames);
         if (state.PendingAcknowledgements.Count >= 2)
             CompleteNextAcknowledgement(state, report, startup, observeFrames);
@@ -546,14 +564,17 @@ internal static class LiveShowcaseProgram
         var pending = accepted.Pending; var reply = accepted.Reply; var presented = reply.Message;
         state.PendingAcknowledgements.Dequeue();
         report.Frames = pending.Frame.Sequence; report.Present = presented.Present;
-        if (observeFrames && report.FrameTimings!.Count < 4096)
+        if (observeFrames && report.FrameTimings!.Count < report.FrameTimingCapacity)
             report.FrameTimings.Add(new(pending.Frame.Sequence, pending.LoopStartTicks, pending.InputReadyTicks,
                 pending.DrawCompleteTicks, acknowledgement, pending.Capture, pending.Revision) {
                 FrameSentTicks = pending.FrameSentTicks, PresentReplyReadCompleteTicks = reply.ReadCompleteTicks,
                 PendingFramesAtSend = pending.PendingFramesAtSend, ConnectionId = pending.Frame.ConnectionId,
                 EnqueuedTicks = pending.EnqueuedTicks, RenderStartedTicks = pending.RenderStartedTicks,
-                Temporal = pending.Temporal
+                Temporal = pending.Temporal,HostWork=pending.HostWork,Execution=pending.Execution,Consumer=presented.FrameTiming,
+                FrameSendStartedTicks=pending.FrameSendStartedTicks,ReplyLineReadCompleteTicks=reply.LineReadCompleteTicks,
+                ReplyProcessingStartedTicks=accepted.ProcessingStartedTicks,AcknowledgementRequestedTicks=accepted.AcknowledgementRequestedTicks
             });
+        else if(observeFrames)report.FrameTimingDroppedFrames++;
         if (pending.FirstNewPresent is { } first)
         {
             // This observes host protocol receipt, not the consumer's unavailable generation time.
@@ -589,6 +610,7 @@ internal static class LiveShowcaseProgram
         var mapped = completed.Readback;
         if (mapped is null || mapped.HostMappedBytes != 0 || mapped.Copies.Length != 0)
             throw new InvalidOperationException("LIVE_NORMAL_READBACK");
+        long sendStart=observeFrames?Stopwatch.GetTimestamp():0;
         Write(child, new("frame", Frame: completed.Frame, Capture: draw.Capture));
         long sent = observeFrames ? Stopwatch.GetTimestamp() : 0;
         Task<LivePresentationReply>? replyRead = null;
@@ -598,7 +620,7 @@ internal static class LiveShowcaseProgram
             draw.InputReadyTicks, observeFrames ? completed.CompletedTicks : 0, sent, state.Pending.Count + 1,
             draw.FirstNewPresent, draw.FirstNewPresentStartTicks, replyRead)
             { EnqueuedTicks = completed.EnqueuedTicks, RenderStartedTicks = completed.StartedTicks,
-                Temporal = completed.Temporal });
+                Temporal = completed.Temporal,Execution=completed.Execution,HostWork=draw.HostWork,FrameSendStartedTicks=sendStart });
         state.PendingDraws.Dequeue();
         report.CompletedGpuFrames++;
     }
@@ -628,12 +650,12 @@ internal static class LiveShowcaseProgram
         internal Task<LivePresentationReply>? LastReplyRead;
         internal bool Paused, RequestedCapture, CloseRequested, SaveRequested;
     }
-    private readonly record struct LivePresentationReply(ShowcaseMessage Message, long ReadCompleteTicks);
+    private readonly record struct LivePresentationReply(ShowcaseMessage Message, long ReadCompleteTicks){internal long LineReadCompleteTicks{get;init;}}
     private readonly record struct LivePendingAcknowledgement(LivePendingPresentation Pending,
-        LivePresentationReply Reply, Task<long> Completed);
+        LivePresentationReply Reply, Task<long> Completed){internal long ProcessingStartedTicks{get;init;}internal long AcknowledgementRequestedTicks{get;init;}}
     private readonly record struct LivePendingDraw(LiveRenderOwner Owner, Task<RenderFrameCompletion> Completion,
         long Revision, bool Capture, long LoopStartTicks, long InputReadyTicks,
-        LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks);
+        LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks){internal LiveHostFrameWork? HostWork{get;init;}}
     private readonly record struct LivePendingPresentation(LiveRenderOwner Owner, SharedGpuFrame Frame, long Revision, bool Capture,
         long LoopStartTicks, long InputReadyTicks, long DrawCompleteTicks, long FrameSentTicks, int PendingFramesAtSend,
         LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks, Task<LivePresentationReply>? ReplyRead)
@@ -641,6 +663,9 @@ internal static class LiveShowcaseProgram
         internal long EnqueuedTicks { get; init; }
         internal long RenderStartedTicks { get; init; }
         internal RenderGpuTemporalObservation? Temporal { get; init; }
+        internal RenderFrameExecutionObservation? Execution{get;init;}
+        internal LiveHostFrameWork? HostWork{get;init;}
+        internal long FrameSendStartedTicks{get;init;}
     }
     private static void Save(string output, LiveShowcaseReport report)
     {
@@ -685,8 +710,13 @@ internal sealed class LiveReloadRecord
 }
 internal sealed class LiveShowcaseReport
 {
+    public int FrameTimingCapacity{get;set;}
+    public long FrameTimingDroppedFrames{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public LiveGcSnapshot? GcStart{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public LiveGcSnapshot? GcEnd{get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuInFlightObservation? GpuInFlight{get;set;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderGpuTemporalObservation? GpuTemporal{get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public RenderCpuJobObservation? CpuJobs{get;set;}
     public string Status { get; set; } = "preparing";
     public int ProducerPid { get; set; }
     public int ConsumerPid { get; set; }
@@ -710,7 +740,7 @@ internal sealed class LiveShowcaseReport
     public int CaptureEveryFrames { get; set; }
     public LiveCameraPose? InitialCameraPose { get; set; }
     public LiveCameraPose? LastCapturedCameraPose { get; set; }
-    public string FrameTimingContract { get; set; } = "EnqueuedTicks is accepted engine packet submission; RenderStartedTicks is owner execution start; DrawCompleteTicks is the producer owner Fence completion. FrameSentTicks is host flush completion. PresentReplyReadCompleteTicks is host protocol read/parse completion; PresentAckTicks is owner processing after exact release Ack. Their difference includes host processing delay. Consumer reply generation and physical scanout timestamps are unavailable. FIFO replies retain their frame's connection/revision, and observations are bounded to 4096.";
+    public string FrameTimingContract { get; set; } = "EnqueuedTicks is accepted engine packet submission. Execution holds owner asset/preparation/native Submit/Fence-observation/commit phases. HostWork separates input, watcher, ready-presentation pump and capacity wait. FrameSendStartedTicks/FrameSentTicks bracket pipe Write/Flush; ReplyLineReadCompleteTicks/PresentReplyReadCompleteTicks bracket decode; AcknowledgementRequestedTicks/PresentAckTicks bracket exact owner release. Consumer holds same-sequence process-local phases and native Present observations. Phases overlap across frames, native pending time includes host completion observation, and physical scanout is unavailable. No cross-process absolute timestamp subtraction. FrameTimingCapacity is explicit and bounded to 16384; discarded observations are reported.";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? FrameTimingFrequency { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<LiveFrameTiming>? FrameTimings { get; set; }
     public ShowcaseWindowInfo? Window { get; set; }
@@ -747,6 +777,19 @@ internal readonly record struct LiveFrameTiming(long Sequence, long LoopStartTic
     public long EnqueuedTicks { get; init; }
     public long RenderStartedTicks { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public RenderGpuTemporalObservation? Temporal { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public RenderFrameExecutionObservation? Execution{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public LiveHostFrameWork? HostWork{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseConsumerFrameTiming? Consumer{get;init;}
+    public long FrameSendStartedTicks{get;init;}
+    public long ReplyLineReadCompleteTicks{get;init;}
+    public long ReplyProcessingStartedTicks{get;init;}
+    public long AcknowledgementRequestedTicks{get;init;}
+}
+internal sealed record LiveHostFrameWork(long InputBuildStartedTicks,long SubmitStartedTicks,long SubmitReturnedTicks,
+    long ReadyPresentationPumpTicks,long CapacityBackpressureTicks,long WatcherTicks,int Gen0Collections,int Gen1Collections,int Gen2Collections);
+internal sealed record LiveGcSnapshot(long Ticks,long TotalAllocatedBytes,int Gen0,int Gen1,int Gen2)
+{
+    internal static LiveGcSnapshot Capture()=>new(Stopwatch.GetTimestamp(),GC.GetTotalAllocatedBytes(false),GC.CollectionCount(0),GC.CollectionCount(1),GC.CollectionCount(2));
 }
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(LiveShowcaseReport))]

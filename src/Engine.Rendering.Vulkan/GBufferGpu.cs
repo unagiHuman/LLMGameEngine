@@ -188,8 +188,20 @@ public sealed unsafe partial class ForwardRenderer
         var instances=input.Scene.Instances.ToList();WriteUniform(input,128);WriteInstances(input.Scene,instances);
         ProfileMark("deferred-geometry-uniform-instance-upload");
         var graph=GBufferGraph(target);_frameCopies.Clear();_lastReadbackObservation=null;
-        var visible=new bool[instances.Count];
-        for(int i=0;i<instances.Count;i++)visible[i]=_legacyDeferredDraws||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id)||PreparedRenderWorld.IsVisible(input.Scene,instances[i],1e-5f);
+        bool[] visible;
+        if(_cpuJobs is null)
+        {
+            visible=new bool[instances.Count];
+            for(int i=0;i<instances.Count;i++)visible[i]=_legacyDeferredDraws||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id)||PreparedRenderWorld.IsVisible(input.Scene,instances[i],1e-5f);
+        }
+        else
+        {
+            // Native ownership/cache decisions remain on this lane. Workers read the exact
+            // private frame and write disjoint bool indices; order is unchanged after join.
+            var forced=new bool[instances.Count];
+            for(int i=0;i<instances.Count;i++)forced[i]=_legacyDeferredDraws||_geometryStreams.ContainsKey(input.Scene.Meshes[instances[i].MeshIndex].Id);
+            visible=_cpuJobs.Cull(input.Scene,instances,forced);
+        }
         ProfileMark("deferred-geometry-culling");ProfileMark("deferred-geometry-prepare");
         return new(input,instances,graph,_uniformBytes.ToArray(),visible);
     }

@@ -85,7 +85,10 @@ public sealed class RenderFramePacket
 /// <summary>GPU Fence completion; neither consumer Present nor physical scanout completion.</summary>
 public sealed record RenderFrameCompletion(long RendererId, SharedGpuFrame Frame, ForwardReadbackObservation? Readback,
     long EnqueuedTicks, long StartedTicks, long CompletedTicks, int ParameterUpdateCount)
-{public RenderGpuTemporalObservation? Temporal {get;init;}}
+{
+    public RenderGpuTemporalObservation? Temporal {get;init;}
+    public RenderFrameExecutionObservation? Execution {get;init;}
+}
 public sealed record RenderThreadRendererRetirement(ForwardNativeResources Resources,
     SharedGpuProducerObservation Sharing, ForwardReloadObservation Development)
 {public RenderGpuTemporalObservation? Temporal {get;init;}}
@@ -106,6 +109,8 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     }
     private sealed class State
     {
+        internal RenderCpuJobService? CpuJobs;
+        internal RenderCpuJobObservation? ClosedJobs;
         internal readonly Dictionary<long, OwnedRenderer> Renderers = new();
         internal readonly object TransferGate=new();
         internal readonly HashSet<ForwardRenderer.IdleTransfer> PendingTransfers=[];
@@ -173,6 +178,8 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
                 }
             }
             // Imported images lacking retirement proof remain referenced by this host. Never claim recovery.
+            try{CpuJobs?.Dispose();Volatile.Write(ref ClosedJobs,CpuJobs?.Inspect());}
+            catch(Exception error){failure??=error;}
             if (failure is not null) throw failure;
         }
     }
@@ -181,14 +188,16 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     private readonly object submissionGate=new();
     private readonly int acceptedCapacity;
     private int outstandingFrames;
-    public RenderThreadHost(int frameCapacity = 2, int controlCapacity = 32)
+    public RenderThreadHost(int frameCapacity = 2, int controlCapacity = 32,RenderCpuJobOptions? cpuJobs=null)
     {
         acceptedCapacity=frameCapacity;
-        lane = new(() => state, s => s.Close(),
+        lane = new(() => {state.CpuJobs=new(cpuJobs);return state;}, s => s.Close(),
             error => state.HasPoisonedRenderer || error.Message.Contains("RESTART_REQUIRED", StringComparison.Ordinal),
             frameCapacity, controlCapacity,poll:s=>s.Poll(),pending:s=>s.HasPending);
     }
     public Task Completion => lane.Completion;
+    public RenderCpuJobObservation? TerminalCpuJobs=>Volatile.Read(ref state.ClosedJobs);
+    public Task<RenderCpuJobObservation> InspectCpuJobsAsync()=>lane.EnqueueControl(s=>s.CpuJobs!.Inspect());
     public RenderThreadHostObservation Inspect()
     {
         var value = lane.Inspect();
@@ -208,6 +217,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             try
             {
                 renderer.ConfigureGpuFramesInFlight(descriptor.GpuFramesInFlight);
+                renderer.ConfigureCpuJobs(s.CpuJobs!);
                 long id = checked(++s.NextId);
                 var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled,
                     renderer.DeferredFrameSubmissionMode);
@@ -237,6 +247,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
                 {
                     if (s.Renderers.Count >= 8) throw new RenderContractException("RENDER_THREAD_RENDERER_CAPACITY");
                     renderer.ConfigureGpuFramesInFlight(gpuFramesInFlight);
+                    renderer.ConfigureCpuJobs(s.CpuJobs!);
                     long id = checked(++s.NextId);
                     var handle = new RenderThreadRenderer(this, id, renderer.Capabilities, renderer.IsGpuProfilingEnabled, renderer.DeferredFrameSubmissionMode);
                     s.Renderers.Add(id, new(renderer, handle)); return handle;

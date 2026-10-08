@@ -251,7 +251,7 @@ public sealed unsafe partial class ForwardRenderer
         ValidateCompositionFrame(plan,scene,sceneId);
         long? profileStart=_gpuProfileEnabled?Stopwatch.GetTimestamp():null;
         if(_legacyCpuPreparation)return ProfiledDrawSharedGpuFrame(scene.ToForwardFrameInput(),sequence,profileStart:profileStart);
-        var prepared=scene.CopyForRendering();return ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
+        var prepared=scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);return ProfiledDrawSharedGpuFrame(prepared.Input,sequence,prepared,profileStart);
     }
     private PipelineFrameCapture CapturePipelineCore(ForwardFrameInput input,bool diagnostics,bool gpuOnly=false)
         =>ExecutePipelineCore(input,diagnostics,gpuOnly,true)!;
@@ -296,7 +296,7 @@ public sealed unsafe partial class ForwardRenderer
         else if(HasGeneratedGeometry)PrepareGeometryInstances(input,instances,used);
         else{for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);}
         WriteUniform(input,shadowSize);WriteDirectionalShadowUniforms();WriteInstances(input.Scene,instances);WritePipelineUi(input.Ui);WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
-        PrepareComputeReuse(view);var graph=ComputeReuseGraph((gpuOnly?_pipelineGpuGraph:diagnostics?_pipelineDiagnosticGraph:_pipelineGraph)!);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;Begin();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,(uint)graph.Passes.Length*2);
+        PrepareComputeReuse(view);var graph=ComputeReuseGraph((gpuOnly?_pipelineGpuGraph:diagnostics?_pipelineDiagnosticGraph:_pipelineGraph)!);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin();if(recordPostQueries&&_pipelineQueries.Handle!=0)_vk.CmdResetQueryPool(_command,_pipelineQueries,0,(uint)graph.Passes.Length*2);
         BeginGeometryValidation();
         if(deferredFrame is not null&&HasPreSourceCompute)
         {
