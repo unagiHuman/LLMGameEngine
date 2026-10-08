@@ -88,10 +88,11 @@ public sealed record RenderFrameCompletion(long RendererId, SharedGpuFrame Frame
 {
     public RenderGpuTemporalObservation? Temporal {get;init;}
     public RenderFrameExecutionObservation? Execution {get;init;}
+    public RenderFramePublicationObservation? Publication {get;init;}
 }
 public sealed record RenderThreadRendererRetirement(ForwardNativeResources Resources,
     SharedGpuProducerObservation Sharing, ForwardReloadObservation Development)
-{public RenderGpuTemporalObservation? Temporal {get;init;}}
+{public RenderGpuTemporalObservation? Temporal {get;init;} public RenderOwnedMeshCopyObservation? OwnedMeshCopies{get;init;}}
 public sealed record RenderThreadHostObservation(int OwnerThreadId, int QueuedFrames, int ActiveFrames,
     int QueuedControls, int ActiveControls, bool Closing, bool Closed, string? TerminalFailure)
 {
@@ -147,7 +148,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             entry.Renderer.DrainGpuFrames();entry.Renderer.RequireRetirement(retiredConsumerConnection);
             var temporal=entry.Renderer.CaptureGpuTemporalState();
             DisposeReclaimed(entry.Renderer);
-            var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation()){Temporal=temporal};
+            var receipt = new RenderThreadRendererRetirement(entry.Renderer.Resources(), entry.Renderer.SharedGpuProducerObservation(), entry.Renderer.DevelopmentObservation()){Temporal=temporal,OwnedMeshCopies=entry.Renderer.InspectOwnedMeshCopies()};
             entry.Handle.AcceptRetirement(receipt); Renderers.Remove(id); return receipt;
         }
         internal void Close()
@@ -188,9 +189,14 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     private readonly object submissionGate=new();
     private readonly int acceptedCapacity;
     private int outstandingFrames;
+    private readonly bool legacyFrameRelay=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_FRAME_RELAY")=="1";
+    private readonly bool observeFramePublication=Environment.GetEnvironmentVariable("ENGINE_RENDER_FRAME_TIMINGS")=="1";
+    private readonly Action frameSettled;
+    public string FrameCompletionMode=>legacyFrameRelay?"threadpool-relay":"owner-publication";
     public RenderThreadHost(int frameCapacity = 2, int controlCapacity = 32,RenderCpuJobOptions? cpuJobs=null)
     {
         acceptedCapacity=frameCapacity;
+        frameSettled=()=>Interlocked.Decrement(ref outstandingFrames);
         lane = new(() => {state.CpuJobs=new(cpuJobs);return state;}, s => s.Close(),
             error => state.HasPoisonedRenderer || error.Message.Contains("RESTART_REQUIRED", StringComparison.Ordinal),
             frameCapacity, controlCapacity,poll:s=>s.Poll(),pending:s=>s.HasPending);
@@ -266,6 +272,15 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     internal bool TrySubmit(long id, RenderFramePacket packet, out Task<RenderFrameCompletion>? result)
     {
         ArgumentNullException.ThrowIfNull(packet); long enqueued = Stopwatch.GetTimestamp();
+        if(!legacyFrameRelay)return AcceptDirectFrame((s,target)=>
+        {
+            long started=Stopwatch.GetTimestamp();var renderer=s.Require(id);
+            if(renderer.InspectGpuInFlight().Capacity>1){renderer.SubmitGpuFrame(packet,id,enqueued,target);return;}
+            Parameters(renderer,packet.OwnedParameterUpdates);
+            var frame=renderer.DrawSharedGpuFrame(packet.Scene,packet.SceneId,packet.Sequence);
+            target.TrySetResult(new(id,frame,renderer.LastReadbackObservation(),enqueued,started,
+                Stopwatch.GetTimestamp(),packet.OwnedParameterUpdates.Count));
+        },out result);
         return AcceptFrame(s =>
         {
             long started = Stopwatch.GetTimestamp(); var renderer = s.Require(id);
@@ -279,6 +294,15 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     internal bool TrySubmit(long id, RenderForwardFramePacket packet, out Task<RenderFrameCompletion>? result)
     {
         ArgumentNullException.ThrowIfNull(packet); long enqueued = Stopwatch.GetTimestamp();
+        if(!legacyFrameRelay)return AcceptDirectFrame((s,target)=>
+        {
+            long started=Stopwatch.GetTimestamp();var renderer=s.Require(id);
+            if(renderer.InspectGpuInFlight().Capacity>1){renderer.SubmitGpuFrame(packet,id,enqueued,target);return;}
+            foreach(var update in packet.OwnedUniformUpdates)renderer.SetColorUniforms(update.PassId,update.Values);
+            var frame=renderer.DrawSharedGpuFrame(packet.OwnedInput,packet.Sequence);
+            target.TrySetResult(new(id,frame,renderer.LastReadbackObservation(),enqueued,started,
+                Stopwatch.GetTimestamp(),packet.OwnedUniformUpdates.Count));
+        },out result);
         return AcceptFrame(s =>
         {
             long started = Stopwatch.GetTimestamp(); var renderer = s.Require(id);
@@ -293,20 +317,45 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
     {
         lock(submissionGate)
         {
-            if(outstandingFrames>=acceptedCapacity){result=null;return false;}
-            outstandingFrames++;
+            if(Volatile.Read(ref outstandingFrames)>=acceptedCapacity){result=null;return false;}
+            Interlocked.Increment(ref outstandingFrames);
             try
             {
                 if(lane.TryEnqueueFrame(operation,out var admitted)){result=AwaitFrame(admitted!);return true;}
-                outstandingFrames--;result=null;return false;
+                Interlocked.Decrement(ref outstandingFrames);result=null;return false;
             }
-            catch{outstandingFrames--;throw;}
+            catch{Interlocked.Decrement(ref outstandingFrames);throw;}
+        }
+    }
+    private bool AcceptDirectFrame(Action<State,RenderThreadDeferredCompletion<RenderFrameCompletion>> operation,
+        out Task<RenderFrameCompletion>? result)
+    {
+        lock(submissionGate)
+        {
+            if(Volatile.Read(ref outstandingFrames)>=acceptedCapacity){result=null;return false;}
+            Interlocked.Increment(ref outstandingFrames);
+            try
+            {
+                var target=new RenderThreadDeferredCompletion<RenderFrameCompletion>(frameSettled,
+                    observeFramePublication?static(frame,timing)=>frame with{Publication=timing}:null);
+                if(lane.TryEnqueueDeferredFrame(operation,target)){result=target.Task;return true;}
+                Interlocked.Decrement(ref outstandingFrames);result=null;return false;
+            }
+            catch{Interlocked.Decrement(ref outstandingFrames);throw;}
         }
     }
     private async Task<RenderFrameCompletion> AwaitFrame(Task<Task<RenderFrameCompletion>> admitted)
     {
-        try{return await (await admitted.ConfigureAwait(false)).ConfigureAwait(false);}
-        finally{lock(submissionGate)outstandingFrames--;}
+        bool released=false;
+        try
+        {
+            var frame=await (await admitted.ConfigureAwait(false)).ConfigureAwait(false);
+            long notification=observeFramePublication?Stopwatch.GetTimestamp():0;
+            Interlocked.Decrement(ref outstandingFrames);released=true;
+            long admission=observeFramePublication?Stopwatch.GetTimestamp():0;
+            return observeFramePublication?frame with{Publication=new(notification,admission,Stopwatch.GetTimestamp(),Stopwatch.Frequency)}:frame;
+        }
+        finally{if(!released)Interlocked.Decrement(ref outstandingFrames);}
     }
     internal Task<PipelineFrameCapture> Draw(long id, RenderFramePacket packet, bool capture)
         => Control(id, renderer =>
@@ -369,6 +418,7 @@ public sealed class RenderThreadRenderer : IDisposable
         }
     }
     public Task<bool> HasColorHistoryAsync() => host.Control(Id, r => r.HasColorHistory);
+    public Task<RenderOwnedMeshCopyObservation?> InspectOwnedMeshCopiesAsync()=>host.Control(Id,r=>r.InspectOwnedMeshCopies(),drain:false);
     public Task<RenderMotionObservation?> InspectRenderMotionAsync() => host.Control(Id, r => r.InspectRenderMotion());
     public Task ResetTemporalHistoryAsync(string reason) => host.Control(Id, r => { r.ResetTemporalHistory(reason); return true; });
     public Task ResetColorHistoryAsync(string reason) => host.Control(Id, r => { r.ResetColorHistory(reason); return true; });

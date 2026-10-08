@@ -1,5 +1,7 @@
 # Render CPU Jobs と host／Present の計測契約 v1
 
+2026-10-08の後続[直接通知・私有Mesh再利用](render-host-publication-v1.md)では、typed GPU2のrenderer bridgeはexact私有sourceの成功copyを再利用し、missだけを本資料のcopy serviceへ渡す。公開Export・raw互換・同期GPU1のfresh copyは維持する。下記の全Mesh copy数と初回GPU比較条件はその時点の契約・観測で、現在の各GPU2 Frameが全Meshをcopyする意味ではない。
+
 2026-10-08。専用[レンダースレッド](render-thread-v1.md)の CPU 準備を `Engine.Core.Jobs` へ接続する。Shader／Pass／Resource／History の公開 C# 制作と GPU2 の FIFO 契約を維持する。性能結果は[専用進捗](../plans/render-host-tail-progress.md)を参照する。
 
 ## 公開入口

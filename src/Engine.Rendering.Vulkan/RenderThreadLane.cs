@@ -28,6 +28,18 @@ internal sealed class RenderThreadLane<TResource> : IDisposable
         internal override void Complete() { Source.TrySetResult(result); result = default!; }
         internal override void Fail(Exception error) { action = null; result = default!; Source.TrySetException(error); }
     }
+    private sealed class DeferredWork<TResult>(Action<TResource, RenderThreadDeferredCompletion<TResult>> action,
+        RenderThreadDeferredCompletion<TResult> target) : Work(true)
+    {
+        private Action<TResource, RenderThreadDeferredCompletion<TResult>>? action = action;
+        private RenderThreadDeferredCompletion<TResult>? target = target;
+        internal override void Run(TResource resource)
+        {
+            var execute = action!; action = null; target!.BeginDispatch(); execute(resource, target);
+        }
+        internal override void Complete() { target!.EndDispatch(); target = null; }
+        internal override void Fail(Exception error) { action = null; target!.FailDispatch(error); target = null; }
+    }
     private readonly object gate = new();
     private readonly Queue<Work> queue = new();
     private readonly AutoResetEvent available = new(false);
@@ -95,6 +107,17 @@ internal sealed class RenderThreadLane<TResource> : IDisposable
                 throw new RenderContractException("RENDER_THREAD_CONTROL_CAPACITY");
             var accepted = new Work<TResult>(false, work); queue.Enqueue(accepted); queuedControls++;
             available.Set(); return accepted.Source.Task;
+        }
+    }
+    internal bool TryEnqueueDeferredFrame<TResult>(Action<TResource, RenderThreadDeferredCompletion<TResult>> work,
+        RenderThreadDeferredCompletion<TResult> target)
+    {
+        RequireCaller(); ArgumentNullException.ThrowIfNull(work); ArgumentNullException.ThrowIfNull(target);
+        lock (gate)
+        {
+            if (failure is not null || closing || closed || queuedFrames + activeFrames >= frameCapacity) return false;
+            queue.Enqueue(new DeferredWork<TResult>(work, target)); queuedFrames++;
+            available.Set(); return true;
         }
     }
     internal Task BarrierAsync() => EnqueueControl(_ => true);

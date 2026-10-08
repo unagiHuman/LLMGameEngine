@@ -11,6 +11,7 @@ internal sealed class LiveRenderOwner : IDisposable
     private readonly ForwardRenderer? inline;
     private readonly RenderThreadRenderer? threaded;
     private Guid? connectionId;
+    internal RenderOwnedMeshCopyObservation? RetiredOwnedMeshCopies { get; private set; }
 
     private LiveRenderOwner(ForwardRenderer renderer) => inline = renderer;
     private LiveRenderOwner(RenderThreadRenderer renderer) => threaded = renderer;
@@ -89,12 +90,14 @@ internal sealed class LiveRenderOwner : IDisposable
         => threaded?.InspectGpuInFlightAsync().GetAwaiter().GetResult();
     internal RenderGpuTemporalObservation? InspectGpuTemporal()
         => threaded?.InspectGpuTemporalAsync().GetAwaiter().GetResult();
+    internal RenderOwnedMeshCopyObservation? InspectOwnedMeshCopies()
+        => threaded?.InspectOwnedMeshCopiesAsync().GetAwaiter().GetResult();
     internal SharedGpuProducerObservation SharedGpuProducerObservation()
         => threaded is null ? inline!.SharedGpuProducerObservation() : threaded.SharedGpuProducerObservationAsync().GetAwaiter().GetResult();
     internal void Dispose(bool consumerRetired)
     {
         if (threaded is null) inline!.Dispose();
-        else threaded.DisposeAsync(consumerRetired ? connectionId : null).GetAwaiter().GetResult();
+        else RetiredOwnedMeshCopies = threaded.DisposeAsync(consumerRetired ? connectionId : null).GetAwaiter().GetResult().OwnedMeshCopies;
     }
     public void Dispose() => Dispose(false);
 }

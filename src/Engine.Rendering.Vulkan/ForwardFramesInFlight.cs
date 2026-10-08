@@ -18,7 +18,8 @@ public sealed unsafe partial class ForwardRenderer
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
         internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
         internal readonly List<(NativeBuffer Target, ulong Offset, byte[] Bytes)> Writes = [];
-        internal TaskCompletionSource<RenderFrameCompletion>? Completion;
+        internal RenderThreadDeferredCompletion<RenderFrameCompletion>? Completion;
+        internal RenderOwnedMeshCopyCache.Batch? MeshCopies;
         internal SharedGpuPublication Publication;
         internal Action? Finish;
         internal long Serial, RendererId, Enqueued, Started;
@@ -80,17 +81,25 @@ public sealed unsafe partial class ForwardRenderer
             _gpuFramesPeak, _gpuFramesSubmitted, _gpuFramesCompleted, _gpuFramesBeforeFirstCompletion,
             _gpuFrames.Sum(s => (long)(s.Upload?.Allocation ?? 0)), _gpuFrameUploadBytes, _gpuFrameWaits);
     }
-    internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderFramePacket packet, long id, long enqueued)
+    internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderFramePacket packet, long id, long enqueued,
+        RenderThreadDeferredCompletion<RenderFrameCompletion>? target=null)
     {
         long preparationStarted=FrameTimingClock();
         ValidateCompositionFrame(_pipelinePaths!.ColorPipeline!, packet.Scene, packet.SceneId);
-        var prepared = packet.Scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames);
-        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, [], id, enqueued, prepared,preparationStarted);
+        RenderOwnedMeshCopyCache.Batch? batch=null;
+        var prepared = _ownedMeshCopies is null
+            ?packet.Scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames)
+            :packet.Scene.CopyForRendering(sources=>(batch=_ownedMeshCopies.Prepare(sources,_cpuJobs!.CopyFrames)).Copies);
+        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, [], id, enqueued,
+            prepared,preparationStarted,target,batch);
     }
-    internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderForwardFramePacket packet, long id, long enqueued)
-        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], packet.OwnedUniformUpdates, id, enqueued, null,FrameTimingClock());
+    internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderForwardFramePacket packet, long id, long enqueued,
+        RenderThreadDeferredCompletion<RenderFrameCompletion>? target=null)
+        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], packet.OwnedUniformUpdates, id, enqueued, null,FrameTimingClock(),target,null);
     private Task<RenderFrameCompletion> SubmitGpuFrame(ForwardFrameInput input, long sequence,
-        IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued, RenderSceneFrame.RenderInput? prepared,long preparationStarted)
+        IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued,
+        RenderSceneFrame.RenderInput? prepared,long preparationStarted,RenderThreadDeferredCompletion<RenderFrameCompletion>? target,
+        RenderOwnedMeshCopyCache.Batch? meshCopies)
     {
         Own();
         // A caller may configure three CPU admission slots with two native slots.
@@ -101,7 +110,7 @@ public sealed unsafe partial class ForwardRenderer
         // Values-only updates below are captured into private bytes for this frame's GPU upload.
         PrepareGpuFrameAssets(input);
         var command = _command; var fence = _fence;
-        slot.Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        slot.Completion = target??new(static()=>{});slot.MeshCopies=meshCopies;
         slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
         slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
         slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Writes.Clear(); slot.Finish = null;
@@ -128,7 +137,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             _frameUniformUploaded = false; _uploadedInstancePayload = null;
             foreach(var material in _materials.Values)material.ValueHash="";
-            slot.Writes.Clear(); slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;
+            slot.Writes.Clear(); slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;
             if (slot.Submitted) { Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
             throw;
         }
@@ -218,6 +227,8 @@ public sealed unsafe partial class ForwardRenderer
         _submissions.Add(new(slot.Serial, slot.Fence.Handle, 0, true));
         if (_submissions.Count > 512) _submissions.RemoveAt(0);
         slot.Finish!(); slot.Finish = null;
+        if(slot.MeshCopies is{} meshCopies)_ownedMeshCopies!.Commit(meshCopies);
+        slot.MeshCopies=null;
         _lastReadbackObservation = new([], 0, slot.Serial, slot.Serial);
         var completed = new RenderFrameCompletion(slot.RendererId, slot.Publication.Frame,
             _lastReadbackObservation, slot.Enqueued, slot.Started, Stopwatch.GetTimestamp(), slot.Parameters);
@@ -229,7 +240,7 @@ public sealed unsafe partial class ForwardRenderer
     private void FailGpuFrameTickets(Exception error)
     {
         while (_pendingGpuFrames.TryDequeue(out var slot))
-        { slot.Completion?.TrySetException(error); slot.Completion = null; slot.Finish = null; slot.Writes.Clear(); }
+        { slot.Completion?.TrySetException(error); slot.Completion = null; slot.Finish = null; slot.MeshCopies=null;slot.Writes.Clear(); }
     }
     private void DestroyGpuFrameCommands()
     {

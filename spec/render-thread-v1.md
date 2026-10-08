@@ -1,5 +1,7 @@
 # 専用レンダースレッド v1
 
+2026-10-08の後続[owner直接完了通知・私有Mesh再利用](render-host-publication-v1.md)を参照する。public Taskの非inline continuationを維持してasync relayを外し、dispatch枠解放後に出版する。typed GPU2のbridgeは成功済みのexact私有Meshを再利用する。以下の初回copy／完了実装を未対応として再開しない。
+
 2026-10-08の追加ではConsoleの専用GPU ownerと、限定したfused Deferredのnative GPU容量2を接続した。初回のFence待ちとGPU複数frame未対応は下記の初回時点の記録であり、最新契約は末尾「Console接続とGPU frames in flight」を参照する。
 
 2026-10-08。main統合 `095e02a` を基礎とする初回実装の契約。専用の常駐threadがGPUを所有し、将来のJob SystemがCPUの描画準備を分担する。`codex/render-thread` で公開APIとLive接続を実装し、Windows CoreCLRの代表経路を確認した。[確認条件・性能・後続](../plans/render-thread-progress.md)。

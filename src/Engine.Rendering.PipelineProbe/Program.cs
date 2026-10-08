@@ -18,6 +18,7 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="render-host-publication-api-probe")return RenderHostPublicationApiRun();
         if(args.Length==1&&args[0]=="render-cpu-jobs-api-probe")return RenderCpuJobsApiRun();
         if(args.Length==1&&args[0]=="render-thread-api-probe")return RenderThreadApiRun();
         if(args.Length==1&&args[0]=="render-temporal-inflight-api-probe")return RenderTemporalInFlightApiRun();

@@ -1,5 +1,7 @@
 # 海GPU2の長めhost／Present計測
 
+2026-10-08の後続で[直接通知・私有Mesh再利用](render-host-publication-progress.md)を追加した。本資料のJobs0／2比較と以下の「残る優先工程」は当時の履歴として維持し、次の現在地は後続資料を参照する。成功済みCPU Jobs／GPU2／Console工程を未着手として再開しない。
+
 2026-10-08、`codex/render-thread` の `82aafe3` を基礎とする工程。[Temporal GPU2・Consoleの確定結果](render-temporal-inflight-progress.md)に続き、host返信の外れ値を切り分け、任意のCPU Job準備をrender ownerへ接続した。既存C#のTidal Cove、fixed step 1/60、GPU容量2、true NoProfile、producer1920×1080／従来consumer1440×810の共有表示を維持する。**CPU Jobは実行・所有・画像一致を確認したが、2回の長め比較でJobs0／2の性能順位が逆転し、高速化・安定60は認証しない。** Job無効を既定のまま維持する。過去48Frameの77.349FPS、初回基準計測、各比較の結果を合算しない。
 
 ## 条件と観測境界
