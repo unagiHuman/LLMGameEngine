@@ -187,7 +187,7 @@ public sealed partial class RagdollPoseBridge
     }
 
     // The pair owner calls this only on its independently forked, unpublished bridge.
-    // It validates and encodes the complete bridge/ECS pair before publishing either side.
+    // It validates complete semantics and exact snapshot size before publishing either side.
     // Public Step retains its own transaction boundary for independent bridge callers.
     internal DynamicsStepResult StepSharedOwnedCandidate(JobScheduler? scheduler,
         IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses)

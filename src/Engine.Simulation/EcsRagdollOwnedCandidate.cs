@@ -23,7 +23,7 @@ public sealed partial class EcsWorld
             {
                 // This Storage is unpublished and independently owned. Invalidate its
                 // inherited immutable byte receipt before the first possible write.
-                world._snapshotStorage = null; world._acceptedSnapshot = null;
+                world._snapshotStorage = null; world._acceptedSnapshot = null; world._acceptedSnapshotLength = 0;
                 ValidateUpdates(updates);
                 foreach (var update in updates) world.Change(world._state, update.Handle, update.Component, EcsCommandKind.Set);
                 // Keep SetComponents' complete validation and size rejection before
@@ -47,7 +47,18 @@ public sealed partial class EcsWorld
 
     internal ReadOnlySpan<byte> SaveAcceptedForOwner() { Outside(); return AcceptedSnapshot(); }
 
-    private void ValidateSnapshotSize(Storage storage)
+    internal int SnapshotLengthAcceptedForOwner()
+    {
+        Outside();
+        if (!ReferenceEquals(_snapshotStorage, _state))
+        {
+            ValidateStorage(_state);
+            AcceptStorage(_state, ValidateSnapshotSize(_state));
+        }
+        return _acceptedSnapshotLength;
+    }
+
+    private int ValidateSnapshotSize(Storage storage)
     {
         // Exact ECSWRL01 v1 length, including registry, slot flags, free list and SHA256.
         // Values and owner/reference relationships have already passed ValidateStorage.
@@ -75,6 +86,7 @@ public sealed partial class EcsWorld
             }
         }
         if (size > MaximumSnapshotBytes) throw new EcsException("ECS_SNAPSHOT_SIZE");
+        return checked((int)size);
     }
     private static long EncodedComponentSize(EcsComponent component)
     {

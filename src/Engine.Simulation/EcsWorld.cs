@@ -106,11 +106,11 @@ public sealed partial class EcsWorld
         // Copy the list so no structural callback or iterator can change the flush order.
         foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
         candidate.Pending.Clear(); candidate.Tick++;
-        ValidateStorage(candidate); var snapshot = SaveStorage(candidate);
+        ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate);
         var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
-        AcceptSnapshot(candidate, snapshot); return result;
+        AcceptStorage(candidate, snapshotLength); return result;
     }
-    private void Publish(Storage candidate) { ValidateStorage(candidate); var snapshot = SaveStorage(candidate); AcceptSnapshot(candidate, snapshot); }
+    private void Publish(Storage candidate) { ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate); AcceptStorage(candidate, snapshotLength); }
     private void Outside() { if (_executing) throw new EcsException("ECS_REENTRANT_MUTATION"); }
     private EcsComponentSchema Schema(ComponentId id) => _schemaMap.TryGetValue(id, out var schema) ? schema : throw new EcsException("ECS_COMPONENT_UNKNOWN");
     private void ValidateComponent(EcsComponent component)
@@ -119,7 +119,7 @@ public sealed partial class EcsWorld
         if (fields.Length != values.Length) throw new EcsException("ECS_COMPONENT_FIELDS");
         for (int i = 0; i < fields.Length; i++)
         { if (fields[i].Id != values[i].FieldId) throw new EcsException("ECS_COMPONENT_FIELDS"); EcsValidation.Value(fields[i], values[i].Value); }
-        if (SerializeComponent(component).Length > MaximumComponentBytes) throw new EcsException("ECS_COMPONENT_SIZE");
+        if (EncodedComponentSize(component) > MaximumComponentBytes) throw new EcsException("ECS_COMPONENT_SIZE");
     }
     private void ValidateDefinition(EcsEntityDefinition entity)
     { ArgumentNullException.ThrowIfNull(entity); foreach (var component in entity.ComponentSpan) ValidateComponent(component); }

@@ -307,6 +307,7 @@ public sealed partial class RigidDynamicsWorld
                 PlaneMilliseconds = narrowTiming.PlaneMilliseconds,
                 ShapeBoundsMilliseconds = narrowTiming.BoundsMilliseconds };
         }
+        StampRagdollSnapshotReceipt();
         return result;
     }
 
