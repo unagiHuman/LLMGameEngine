@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Jobs;
 
 namespace Engine.Physics.Batched;
 
@@ -6,7 +7,7 @@ namespace Engine.Physics.Batched;
 /// Scalar typed contact/Ball/Hinge batches. Preparation owns geometry, lookup and division;
 /// repeated sweeps read only numerical bodies and prepared local rows.
 /// </summary>
-internal sealed class BatchedConstraintSolver
+internal sealed partial class BatchedConstraintSolver
 {
     private const long S = Fix64.Scale, MaximumImpulse = 512 * S;
     private const int JointLanes = 7, StateVersion = 1;
@@ -22,6 +23,7 @@ internal sealed class BatchedConstraintSolver
     private WarmContact[] _warm = [], _nextWarm = [];
     private int _warmCount, _ballCount, _hingeCount;
     private long _frictionRaw;
+    private BatchedConstraintSchedule _schedule;
     internal int ContactCount { get; private set; }
     internal int ConstraintCount => ContactCount + _joints.Length;
     internal int RowCount => checked(3 * ContactCount + _ballCount + _hingeCount);
@@ -129,6 +131,9 @@ internal sealed class BatchedConstraintSolver
         }
         for (int i = 0; i < _joints.Length; i++) PrepareJoint(store, _joints[i], i * JointLanes, settings, hRaw);
         (_warm, _nextWarm) = (_nextWarm, _warm); _warmCount = contacts.Length; ContactCount = contacts.Length;
+        PrepareJointBlocks(store, settings);
+        _schedule = settings.ConstraintSchedule;
+        PrepareSchedule(store, settings);
     }
 
     private static long Recovery(long distance, BatchedSolverSettings settings, long hRaw)
@@ -240,13 +245,26 @@ internal sealed class BatchedConstraintSolver
     private void WarmRows(BatchedBodyStore store, ScalarRow[] rows, int count)
     { for (int i = 0; i < count; i++) Apply(store, rows[i], _jointImpulses[rows[i].ImpulseSlot]); }
 
-    internal void Solve(BatchedBodyStore store, int iterations)
+    internal void Solve(BatchedBodyStore store, int iterations, JobScheduler? scheduler = null)
     {
         if (iterations is < 1 or > 32) throw new RigidBodyException("BATCHED_ITERATIONS");
+        if (_schedule == BatchedConstraintSchedule.Colored) SolveScheduled(store, iterations, scheduler);
+        else SolveCanonical(store, iterations);
+        FinishWarmState();
+    }
+
+    private void SolveCanonical(BatchedBodyStore store, int iterations)
+    {
         for (int iteration = 0; iteration < iterations; iteration++)
         {
-            for (int i = 0; i < ContactCount; i++)
-            {
+            for (int i = 0; i < ContactCount; i++) SolveContact(store, i);
+            for (int i = 0; i < BallBlockCount; i++) SolveBallBlock(store, i);
+            for (int i = 0; i < HingeBlockCount; i++) SolveHingeBlock(store, i);
+        }
+    }
+
+    private void SolveContact(BatchedBodyStore store, int i)
+    {
                 ref var contact = ref _contacts[i];
                 SolveRow(store, contact.Normal, ref contact.NormalImpulse, 0, MaximumImpulse);
                 long radius = FrictionRadius(contact.NormalImpulse);
@@ -258,9 +276,10 @@ internal sealed class BatchedConstraintSolver
                 SolveRow(store, contact.X, ref contact.XImpulse, -boundX, boundX);
                 long boundY = Math.Min(side, diagonal - Math.Abs(contact.XImpulse));
                 SolveRow(store, contact.Y, ref contact.YImpulse, -boundY, boundY);
-            }
-            SolveRows(store, _ballRows, _ballCount); SolveRows(store, _hingeRows, _hingeCount);
-        }
+    }
+
+    private void FinishWarmState()
+    {
         for (int i = 0; i < ContactCount; i++)
         {
             ref var contact = ref _contacts[i];

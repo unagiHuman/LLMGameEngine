@@ -1,6 +1,44 @@
 # 数千Body対応の進捗
 
-最新は追加工程18の[BEPUを参考にした基盤再構成](physics-batched-foundation-plan.md)／[実験契約](../spec/physics-batched-foundation-v1.md)。永続数値Body・型別局所contact／Ball／Hinge拘束を新しい明示Solverとして実装し、Core／Nativeの初回確認済み。4ragの平均はCore42.526→3.496ms、Native65.019→5.091ms、密集64は58.900→48.864／106.110→88.490msで64Hz未達。方式と精度／反復数が異なる比較。Jobs／local block／speculative／active／ECS・制作接続／512組・長期は後続。工程17は三段階とも通常採用見送り・production復元・整理完了。以下は各時点の履歴。
+最新は18.2／18.3aの[局所ブロック・非競合Jobs・衝突候補](../spec/physics-batched-block-jobs-v2.md)。Core／Native同159sourceで各25初期＋800完全Save、worker480Tick、衝突経路153Tickと独立品質・energy・旧v1互換・失敗保持が一致。新構成4rag平均Core5.834／Native7.664ms、dense64は53.175／83.680msで64Hz未達。Jobsは条件により悪化し、Colored／Sweptは明示選択。Broadphaseは最終検査込み5→2、Narrowphaseは5を維持。speculative manifold／Narrowphase一回化、active／ECS・制作接続／512組・長期は後続。以下は各時点の履歴。
+
+## 工程18.2／18.3a：局所block・非競合JobsとTick包絡候補
+
+2026-10-09の「局所ブロック解法と非競合Jobs、その後に衝突処理の再構成」に従い、HEAD03f47c2から順に実装した。Ball3／Hinge5の対称Q32 LDL、Hinge limit scalar継続、Dynamic endpointだけのstable greedy colorと固定range16・色joinのJobs、外接球＋32m/s上限によるTick包絡から型別pairを一回作る経路を追加。既存Worldは変更せず、実験入口だけversion2へ進めた。[公開契約](../spec/physics-batched-block-jobs-v2.md)／[実装順](physics-batched-foundation-plan.md#182183aの実装)を参照する。
+
+衝突再構成は各substepで現pose root boundsを包絡へ照合し、exact overlapから同じNarrowphaseを呼び、最後は既存BVHの独立fresh全接触を検査する。初期Impulseが速度上限を一時超過し重力で戻る入力をSweptだけ早く拒否する検査差を静的監査で発見し修正した。速度検査は必要なdrift直前の成分上限に限定し、角速度／姿勢検査の時点を変えない。回帰fixtureも通過した。Sphere／Box／Capsule／PlaneとBall／Hinge＋limitの範囲を維持する。
+
+### 必要な確認
+
+最小Core／Physics／probeの159sourceを凍結し、CoreCLRとportable/default ISAのNativeAOTでBuild／Verify／Identity／Costを一回ずつ実行した。両Buildは警告／error0、両Verify・Identity・各10Cost cellはpassed。原本は `artifacts/physics-large-world/stage18-block-jobs-collision/candidate-v1`。
+
+- 独立BigInteger rational Gauss-Jordanによる3×3／5×5の4 SPD・4 nonSPD、84数値比較・28確認。逆／解の最大差1raw、結合残差2raw。対角だけの残差1,789,569,705rawと区別した。
+- 5fixture（1／4rag、limited Hinge、dense64、連結43Ball）×Canonical／Colored serial／1・2・4workerで各32Tick。各runtime25初期＋800完全Save trace、480worker TickがColored serialと一致。Joint fixtureの全成功Tickで実inverse解採用を確認した。
+- 43Joint／44Bodyの一つの連結系は色幅22、実192range＋join node/Tick、1／2／4workerで完全保存・Dynamic endpoint照合件数が一致。Static／Planeはread-only共有。Load suffixとForkも確認した。
+- 高速接近・回転Box・接触入替各8Tick、速度上限／重力順1Tick、最小Sphere／Box rest各64Tickの計153TickでFull／SweptのBodyと全warm保存が一致。設定のcollision enumだけ公開Load／Saveで正規化した。新しい接触、回転、左右入替、中心の通り抜け無しを実観測。restの独立並進＋回転＋位置energy増加最大0、接触S/1024 targetを通過。一般CCD／長期energy認証ではない。
+- artificial v1 schemaのemptyとwarm Hinge保存を旧設定で完全再保存、16Tick suffix一致。未知mode3件／未知versionを拒否した。前productを再Buildして比較したものではない。
+- Jointと接触を処理した後のdrift失敗でTick／全保存／公開統計を保持、scheduler正常再使用、候補reset後の再試行も全warm保存一致。worker内例外の注入、1024node単独境界は未検証。
+
+### 短い段階比較
+
+同product、通常JIT／自然GC、warm16／測定16Tickを各cell一回。保存・公開getter・hash・JSON・独立qualityは窓外で、測定16Tickのfresh品質と32Tick再実行を照合。Colored serial／Jobs、Full／Sweptは完全warm trace一致。Scalar／block、Canonical／Coloredは別軌道なので同じhard capの品質比較。固定順窓のJIT・外れ値・接触活動も含む短い観測で、長期性能や純粋な算法の因果効果とは区別する。
+
+|runtime／fixture|Scalar canonical full 平均／p95 ms|Block canonical full|Block colored serial|Block colored Jobs4 full|Block colored Jobs4 swept|
+|---|---:|---:|---:|---:|---:|
+|Core4rag|8.187／13.474|7.678／9.880|6.190／9.618|6.684／7.730|5.834／7.195|
+|Native4rag|5.151／5.649|6.367／8.196|6.375／6.932|10.471／24.255|7.664／12.630|
+|Core dense64|49.452／52.794|50.535／53.980|51.317／55.160|56.520／63.123|53.175／54.504|
+|Native dense64|91.993／94.627|88.581／97.293|89.889／92.226|82.880／85.518|83.680／88.961|
+
+CoreのColored serial→Jobs4はdenseで平均約5.20ms／1.43MB増、Swept追加でJobs4 fullから約3.34ms／1.18MB回復した。NativeはdenseのJobs4で平均約7.01ms減だが、ragのJobs4 fullはp95 24.255msまで悪化した。blockもNative ragではscalarより遅い。すべてのmodeを高速化扱いにせず、Colored／Sweptをopt-inとして保持する。denseはJoint0なのでScalar→blockの時間差を局所Joint解法の効果へ帰属しない。前工程のCore3.496msなどとの直接倍率も作らない。
+
+Swept新構成の割当はCore4rag284,523／dense9,832,269 bytes/Tick、Native334,326／9,770,233。最後の成功Tickでragはcolor4／幅20／320node、denseは36／幅37／3,856node。node数は全substep合算で、各graphの1024上限とは別。reuse=trueは全substep再利用のANDで、dense=falseを全phase再構築の証拠としない。最後のprepared rag接触0は、測定窓内接触／最終fresh接触が無かったことを意味しない。新構成rag測定16Tickの接触最大1.710mm、anchor最大0.336mmでhard cap内、旧0.488mm接触精度の認証とは異なる。
+
+### 整理と残務
+
+必要確認は完了した。Cleanupで今回のprivate source mirror／Build／product／CLI cache／stdoutの160,044,573bytesを削除し、小さいreport／source・product SHA／完了・整理記録13file・550,757bytesだけを残した。削除前に全target／ancestor／descendantの範囲とReparsePointを検査、保持記録のSHAを削除前後照合。共有dotnet／NuGet、前工程の小原本、他作業のcacheは触らない。整理の実bytesは同directoryのcleanup.jsonに記録した。
+
+密集64の15.625ms/Tick、512組、host60FPS、旧厳密精度、長期energy、ECS／制作移行は未達／未認証。18.2の機能と18.3a候補生成は完了したが、18.3全体のpersistent manifold／speculative contactとNarrowphase一回化は未実装。次はcolor配置署名とwarm identityの分離、graph実行領域の再利用、型別Narrowphaseのcaller-owned出力を検討する。今回phase別費用は測っていないため、支配箇所を断定しない。旧接触を無条件に再使用して検査を減らす変更はしていない。
 
 ## 工程18：BEPUを参考にした基盤再構成
 

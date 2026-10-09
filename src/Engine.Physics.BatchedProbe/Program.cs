@@ -8,7 +8,7 @@ using Engine.Physics.Batched;
 
 namespace Engine.Physics.BatchedProbe;
 
-internal static class Program
+internal static partial class Program
 {
     private const long S = Fix64.Scale;
     private const uint Floor = 1_000_000;
@@ -48,9 +48,9 @@ internal static class Program
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not "verify" and not "cost"
+            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost")
                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case verify|cost --output new-absolute-directory");
+                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var stream = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
@@ -58,8 +58,8 @@ internal static class Program
             writer.WriteString("framework", RuntimeInformation.FrameworkDescription); writer.WriteString("architecture", RuntimeInformation.ProcessArchitecture.ToString());
             writer.WriteString("os", RuntimeInformation.OSDescription); writer.WriteNumber("processorCount", Environment.ProcessorCount);
             writer.WriteNumber("contactCapRaw", ContactCap); writer.WriteNumber("anchorAxisLimitCapRaw", JointCap);
-            writer.WriteString("qualityContract", "Experimental velocity-only solver: final-pose contact <=1/128m; anchor <=1/64m, hinge axis-vector error and angle-limit violation <=1/64. These are looser than the existing strict contact1/2048m contract. No cross-backend bit identity, worker, host64Hz or512ragdoll certification.");
-            bool passed = mode == "verify" ? Verify(writer) : Cost(writer);
+            writer.WriteString("qualityContract", "Experimental velocity-only solver: final-pose contact <=1/128m; anchor <=1/64m, hinge axis-vector error and angle-limit violation <=1/64. Looser than the existing strict contact1/2048m contract. Worker and collision equivalence claims are limited to the explicit stage fixtures. No cross-backend bit identity, crossCPU, host64Hz or512ragdoll certification.");
+            bool passed = mode switch { "verify" => Verify(writer), "cost" => Cost(writer), "stages-verify" => VerifyStages(writer), _ => CostStages(writer) };
             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
             return passed ? 0 : 1;
         }
@@ -268,9 +268,9 @@ internal static class Program
         string? Reject(byte[] input) { try { BatchedRigidWorld.Load(input); return null; } catch (Exception error) { return Error(error); } }
         byte[] good = owner.Save(), badHash = (byte[])good.Clone(); badHash[^1] ^= 1;
         Require(Reject(badHash) == "BATCHED_SNAPSHOT_HASH", "snapshot-hash-reject");
-        byte[] badCount = (byte[])good.Clone(); BinaryPrimitives.WriteInt32LittleEndian(badCount.AsSpan(124, 4), -1); Rehash(badCount);
+        byte[] badCount = (byte[])good.Clone(); BinaryPrimitives.WriteInt32LittleEndian(badCount.AsSpan(136, 4), -1); Rehash(badCount);
         Require(Reject(badCount) == "BATCHED_SNAPSHOT_COUNT", "snapshot-negative-count-reject");
-        byte[] badFlag = (byte[])good.Clone(); badFlag[280] = 2; Rehash(badFlag);
+        byte[] badFlag = (byte[])good.Clone(); badFlag[292] = 2; Rehash(badFlag);
         Require(Reject(badFlag) == "BATCHED_SNAPSHOT_FLAG", "snapshot-noncanonical-flag-reject");
         byte[] trailing = new byte[good.Length + 1]; good.AsSpan(0, good.Length - 32).CopyTo(trailing); Rehash(trailing);
         Require(Reject(trailing) == "BATCHED_SNAPSHOT_TRAILING", "snapshot-rehashed-trailing-reject");

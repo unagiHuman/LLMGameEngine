@@ -7,7 +7,9 @@ namespace Engine.Physics.Batched;
 public sealed partial class BatchedRigidWorld
 {
     public const int MaximumSnapshotBytes = 32 * 1024 * 1024;
-    private static byte[] Fingerprint => SHA256.HashData(Encoding.UTF8.GetBytes(ContractId + "|" + Fix64.ContractId
+    private const string LegacyContractId = "physics-batched-local-q32-bias-softness-sub4-v1-experimental";
+    private static byte[] Fingerprint => ContractFingerprint(ContractId);
+    private static byte[] ContractFingerprint(string contract) => SHA256.HashData(Encoding.UTF8.GetBytes(contract + "|" + Fix64.ContractId
         + "|" + PhysicsMath.ContractId + "|" + PhysicsQuaternion.ContractId + "|" + RigidShapeCollision.ContractId
         + "|" + RigidCollision.ContractId + "|" + RigidJointSolver.ContractId));
 
@@ -17,10 +19,16 @@ public sealed partial class BatchedRigidWorld
         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
         _accepted.RefreshAdapter();
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
-        writer.Write("BATCHQ01"u8); writer.Write(1); writer.Write(Fingerprint); writer.Write(Tick);
+        writer.Write("BATCHQ01"u8); writer.Write(_snapshotVersion);
+        writer.Write(_snapshotVersion == 1 ? ContractFingerprint(LegacyContractId) : Fingerprint); writer.Write(Tick);
         writer.Write(_settings.Substeps); writer.Write(_settings.VelocityIterations);
         writer.Write(_settings.CorrectionFractionRaw); writer.Write(_settings.SoftnessRaw); writer.Write(_settings.MaximumRecoverySpeedRaw);
-        writer.Write(_settings.FrictionRaw); writer.Write(_settings.RestitutionRaw); WriteVector(writer, _gravity);
+        writer.Write(_settings.FrictionRaw); writer.Write(_settings.RestitutionRaw);
+        if (_snapshotVersion == 2)
+        {
+            writer.Write((int)_settings.JointSolveMode); writer.Write((int)_settings.ConstraintSchedule); writer.Write((int)_settings.CollisionMode);
+        }
+        WriteVector(writer, _gravity);
         writer.Write(_accepted.Count); writer.Write(_planes.Length); writer.Write(_joints.Length);
         foreach (var body in _accepted.Adapter)
         {
@@ -58,12 +66,16 @@ public sealed partial class BatchedRigidWorld
             // Own the caller bytes; no retained mutable input or lazy reader escapes.
             using var stream = new MemoryStream(bytes.AsSpan(0, bytes.Length - 32).ToArray(), false);
             using var reader = new BinaryReader(stream, Encoding.UTF8, true);
-            if (!reader.ReadBytes(8).AsSpan().SequenceEqual("BATCHQ01"u8) || reader.ReadInt32() != 1
-                || !reader.ReadBytes(32).AsSpan().SequenceEqual(Fingerprint)) throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
+            if (!reader.ReadBytes(8).AsSpan().SequenceEqual("BATCHQ01"u8)) throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
+            int version = reader.ReadInt32();
+            if (version is not (1 or 2) || !reader.ReadBytes(32).AsSpan().SequenceEqual(version == 1 ? ContractFingerprint(LegacyContractId) : Fingerprint))
+                throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
             long tick = reader.ReadInt64(); if (tick < 0) throw new RigidBodyException("BATCHED_SNAPSHOT_TICK");
             var settings = new BatchedSolverSettings { Substeps = reader.ReadInt32(), VelocityIterations = reader.ReadInt32(),
                 CorrectionFractionRaw = reader.ReadInt64(), SoftnessRaw = reader.ReadInt64(), MaximumRecoverySpeedRaw = reader.ReadInt64(),
-                FrictionRaw = reader.ReadInt64(), RestitutionRaw = reader.ReadInt64() };
+                FrictionRaw = reader.ReadInt64(), RestitutionRaw = reader.ReadInt64(), JointSolveMode = BatchedJointSolveMode.ScalarRows };
+            if (version == 2) settings = settings with { JointSolveMode = (BatchedJointSolveMode)reader.ReadInt32(),
+                ConstraintSchedule = (BatchedConstraintSchedule)reader.ReadInt32(), CollisionMode = (BatchedCollisionMode)reader.ReadInt32() };
             settings.Validate(); var gravity = ReadVector(reader);
             int bodyCount = ReadCount(reader, MaximumBodies), planeCount = ReadCount(reader, RigidContactWorld.MaximumPlanes), jointCount = ReadCount(reader, MaximumJoints);
             if ((long)bodyCount * 149 + (long)planeCount * 36 + (long)jointCount * 194 > stream.Length - stream.Position)
@@ -89,7 +101,7 @@ public sealed partial class BatchedRigidWorld
             var world = new BatchedRigidWorld(bodies, planes, joints, gravity, settings);
             world._acceptedSolver.ReadState(reader);
             if (stream.Position != stream.Length) throw new RigidBodyException("BATCHED_SNAPSHOT_TRAILING");
-            world.Tick = tick; return world;
+            world.Tick = tick; world._snapshotVersion = version; return world;
         }
         catch (EndOfStreamException) { throw new RigidBodyException("BATCHED_SNAPSHOT_TRUNCATED"); }
     }

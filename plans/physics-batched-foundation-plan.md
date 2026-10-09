@@ -50,3 +50,13 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 性能確認は新しい公開probeをCore／Physicsの最小closureへ接続し、同product内の旧Worldと比較する。旧Worldは変更しない。保存／getter／hashは費用窓外、runtime・CPU・ISA・Body／Joint／接触・実サンプルを小さいreportへ残す。必要な確認後、今回の私有source mirror、Build、product、CLI cache、stdoutを削除し、成功と失敗の小集計／SHAを維持する。成功済みGPU／Console／全SDK suiteは繰り返さない。
 
 18.1の初回はCore／Nativeの新7fixture224Tick、保存境界、全Tick完全保存trace一致と新旧各3短窓を通過した。[結果と残務](physics-large-world-progress.md#工程18bepuを参考にした基盤再構成)を参照する。1／4ragの費用が大きく減ったが、密集64の64Hzは両runtime未達。新scalar実験入口として保持し、Jobs／local block／speculative接触へ次工程を進める。512組・長期・energy・ECS／制作接続と旧厳密精度は未認証。
+
+## 18.2／18.3aの実装
+
+続く「局所ブロック解法と非競合Jobs、その後に衝突処理の再構成」に従い、Ball3／Hinge5の局所LDL、Dynamic Body非競合の固定colorとrange16のJobs、Tick包絡の型別候補pairを接続する。[v2公開契約](../spec/physics-batched-block-jobs-v2.md)を参照する。ScalarRows／Canonical／FullSubstepsの対照を明示modeとして保持し、v1保存は旧算法で再開・再保存する。
+
+衝突の初回再構成は18.3aとする。32m/sのdrift上限とprimitive外接球から保守的候補をTick一回構築し、各substepに現在root bounds包含を検査して同じNarrowphaseを実行する。sub4のBroadphase構築は最終独立検査を含め5→2、Narrowphaseは5を維持する。旧接触を使い続ける方式に進む前に、新規pair／回転／入替の一致と失敗保持を確認する。18.3全体のpersistent manifold／speculative contactとNarrowphase一回化は引き続き次工程であり、18.4のbulk Narrowphase／SIMDと混同しない。
+
+今回の受入は独立BigInteger局所oracle、同設定のColored逐次と1／2／4worker完全保存、Full／Swept経路一致、Load／Fork／旧v1／拒否保持、短いrest energyとfresh geometry。同source Core／Nativeの全trace照合後、段階別にScalar→block→Colored逐次→Jobs→Sweptの短窓を一回ずつ測る。異なる色順の軌道完全一致は要求しないが、品質gateは同じに保つ。計測で悪化したmodeも結果に残し、既定や性能達成の表現へ反映する。
+
+159同sourceのCore／Nativeで全受入と各10Cost cellはpassed。[18.2／18.3aの結果](physics-large-world-progress.md)に短窓の悪化も保存した。新構成4rag平均5.834／7.664ms、dense53.175／83.680msで64Hz未達。Colored／Sweptをopt-inとして保持し、旧Worldは切り替えない。今回private cacheを整理して正式記録へ残す。18.3全体と18.4以降の完了とは区別する。

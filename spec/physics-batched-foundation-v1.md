@@ -1,5 +1,7 @@
 # 永続数値Bodyと型別局所拘束の実験契約
 
+初回18.1の契約記録。現在の局所ブロック・非競合Jobs・衝突候補とversion2保存は[v2契約](physics-batched-block-jobs-v2.md)を参照する。version1保存の再開は下記のscalar算法を保持する。
+
 2026-10-09。[基盤再構成計画](../plans/physics-batched-foundation-plan.md)の18.1。公開namespaceは `Engine.Physics.Batched`。Q32.32／checked／nearest-evenの既存数学を使う新Solverで、既存Worldの数値完全一致とは異なる契約である。初回はserial固定順で、クロスCPU／他Targetは未認証。
 
 ```csharp
