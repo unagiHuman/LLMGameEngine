@@ -11,11 +11,42 @@ public sealed partial class ShaderGraphBuilder
     public const int MaximumNativeFunctions = 32;
     public const int MaximumResources = 8;
     public const string SampledBindingAbi = "engine-sampled-color-64-v1";
+    public const string NumericComponentsCapability = "numeric-components-v1";
+    public const string ComputeNativeFunctionsCapability = "compute-native-function-calls-v1";
     private readonly List<ShaderNode> nodes = [];
     private readonly Dictionary<string, ShaderNativeFunction> functions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ShaderResourceBinding> resources = new(StringComparer.Ordinal);
     private readonly HashSet<string> symbols = new(StringComparer.Ordinal);
     private bool frozen;
+    private bool usesOutlinedComputeValidation;
+    private bool usesComputeConstantProofs;
+    private readonly HashSet<string> outlinedComputeNativeFunctions = new(StringComparer.Ordinal);
+    private bool conditionalConstructionFailed;
+    private int conditionalConstructionDepth;
+    private readonly List<(int Start,int End)> closedConditionalBodies = [];
+    /// <summary>Keep built-in Compute finite checks, exponential checks, guarded division and raw-buffer reads
+    /// as function calls on the verified compiler target. Authored Native functions retain their normal policy.
+    /// This explicit structural choice is retained in IR; it adds no Native function or GPU resource.</summary>
+    public void OutlineComputeValidation()
+    {
+        Mutable(); usesOutlinedComputeValidation = true;
+    }
+    /// <summary>Explicitly retain calls to selected, already declared pure Native functions on the
+    /// verified Compute compiler. Names are copied, bounded and unique per call; repeated selections
+    /// are idempotent. Native declarations, expression checks and eager argument evaluation remain unchanged.</summary>
+    public void OutlineComputeNativeFunctions(params string[] names)
+    {
+        Mutable();
+        if(names is null || names.Length is <1 or >MaximumNativeFunctions || names.Any(name=>!ShaderTypes.Identifier(name))
+            || names.Distinct(StringComparer.Ordinal).Count()!=names.Length)
+            throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_NAMES","Select one through 32 unique bounded Native identifiers.");
+        foreach(string name in names)
+        {
+            if(!functions.TryGetValue(name,out var function))throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_UNDEFINED","An outlined Native function must already be declared.",actual:name);
+            if(!function.Stages.Contains(ShaderStage.Compute))throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_STAGE","An outlined Native function must support Compute.",actual:name);
+        }
+        foreach(string name in names)outlinedComputeNativeFunctions.Add(name);
+    }
     internal ShaderNode Node(int id) => id >= 0 && id < nodes.Count ? nodes[id] : throw ShaderErrors.Fail("SHADER_NODE_REFERENCE", "The node does not exist.");
     internal ShaderExpr<T> ReuseInput<T>(string name, ShaderSemantic semantic, ShaderSourceSpan? source = null) where T : struct
     {
@@ -166,6 +197,22 @@ public sealed partial class ShaderGraphBuilder
         => Append<ShaderFloat3>(ShaderOperation.Broadcast, ShaderSemantic.None, [Own(value).Id], [], null, Source(source, "", 0));
     public ShaderExpr<ShaderFloat3> Rgb(ShaderExpr<ShaderFloat4> value, ShaderSourceSpan? source = null)
     { ShaderNode node = Own(value); return Append<ShaderFloat3>(ShaderOperation.Rgb, node.Semantic, [node.Id], [], null, Source(source, "", 0)); }
+    /// <summary>Explicit numerical Float4/None component selection for Compute. The output tag determines the
+    /// required count (1..4); indices are 0..3, may repeat and are retained in IR. No color or coordinate conversion is implied.</summary>
+    public ShaderExpr<T> Components<T>(ShaderExpr<ShaderFloat4> value, params int[] components) where T : struct
+    {
+        Mutable(); var node = Own(value); var type = ShaderTypes.Type<T>();
+        if (node.Semantic != ShaderSemantic.None)
+            throw ShaderErrors.Fail("SHADER_COMPONENTS_SEMANTIC", "Component selection requires numerical Float4/None input.", node);
+        if (!ShaderTypes.Numeric(type) || components is null || components.Length != ShaderTypes.Components(type)
+            || components.Any(component => component is < 0 or > 3))
+            throw ShaderErrors.Fail("SHADER_COMPONENTS_INDICES", "The numeric output tag requires 1..4 indices matching its width, each within 0..3.", node);
+        return Append<T>(ShaderOperation.Components, ShaderSemantic.None, [node.Id],
+            components.Select(component => (float)component).ToArray(), null, new("<ShaderGraphBuilder.Components>", Symbol: "Components"));
+    }
+    /// <summary>Select one numerical Float4/None component (0..3) in Compute.</summary>
+    public ShaderExpr<ShaderFloat> Component(ShaderExpr<ShaderFloat4> value, int component)
+        => Components<ShaderFloat>(value, component);
     public ShaderExpr<ShaderFloat4> Compose(ShaderExpr<ShaderFloat3> rgb, ShaderExpr<ShaderFloat> alpha, ShaderSourceSpan? source = null)
     { ShaderNode node = Own(rgb); return Append<ShaderFloat4>(ShaderOperation.Compose, node.Semantic, [node.Id, Own(alpha).Id], [], null, Source(source, "", 0)); }
     public ShaderExpr<ShaderFloat> Dot(ShaderExpr<ShaderFloat3> a, ShaderExpr<ShaderFloat3> b, ShaderSourceSpan? source = null)
@@ -207,7 +254,7 @@ public sealed partial class ShaderGraphBuilder
         for (int i = 0; i < arguments.Length; i++)
         {
             if (!ReferenceEquals(arguments[i].Builder, this)) throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "Expressions belong to different graphs.");
-            ShaderNode node = Node(arguments[i].NodeId); var parameter = function.Parameters[i];
+            ShaderNode node = Node(arguments[i].NodeId); RequireConditionalReference(node); var parameter = function.Parameters[i];
             if (node.Type != parameter.Type || node.Semantic != parameter.Semantic)
                 throw ShaderErrors.Fail("SHADER_NATIVE_SIGNATURE", "The argument type or meaning does not match the explicit signature.", node, $"{parameter.Type}/{parameter.Semantic}", $"{node.Type}/{node.Semantic}");
             ids[i] = node.Id;
@@ -216,38 +263,39 @@ public sealed partial class ShaderGraphBuilder
     }
     public ShaderProgram Build(string entry, ShaderExpr<ShaderFloat4> output,ShaderStage stage=ShaderStage.Compute)
     {
-        Mutable(); Identifier(entry); ShaderNode node = Own(output);
+        Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); Identifier(entry); ShaderNode node = Own(output);
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
-        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray());
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray());
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
     public ShaderProgram BuildSurface(string entry,ShaderMaterialSurface surface)
     {
-        Mutable();Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
+        Mutable();RequireClosedConditionalConstruction();RequireClosedFoldConstruction();Identifier(entry);ArgumentNullException.ThrowIfNull(surface);
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
-        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs);
+        if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
+        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray());
         ShaderValidation.Program(program);frozen=true;return program;
     }
 
     /// <summary>Build two named Float4/None outputs from one graph. Their declared order is retained in IR and bindings.</summary>
     public ShaderProgram BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
     {
-        Mutable(); Identifier(entry); Identifier(first.Name); Identifier(second.Name);
+        Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); Identifier(entry); Identifier(first.Name); Identifier(second.Name);
         if (first.Name == second.Name) throw ShaderErrors.Fail("SHADER_COMPUTE_PAIR_NAME", "Compute output names must be distinct.");
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
         var outputs = new ShaderComputePairOutputs(new(first.Name, Own(first.Value).Id), new(second.Name, Own(second.Value).Id));
         var program = new ShaderProgram(entry, outputs.First.NodeId, nodes.ToArray(),
             functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), ShaderStage.Compute,
-            resources.Values.ToArray(), computePairOutputs: outputs);
+            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray());
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
     private ShaderNode Own<T>(ShaderExpr<T> value) where T : struct
     {
         if (!ReferenceEquals(value.Builder, this)) throw ShaderErrors.Fail("SHADER_GRAPH_OWNER", "Expressions belong to different graphs or are default values.");
-        ShaderNode node = Node(value.NodeId);
+        ShaderNode node = Node(value.NodeId); RequireConditionalReference(node); RequireFoldReference(node);
         if (node.Type != ShaderTypes.Type<T>()) throw ShaderErrors.Fail("SHADER_TYPE_MISMATCH", "The GPU value tag does not match the node.", node);
         return node;
     }
@@ -260,10 +308,11 @@ public sealed partial class ShaderGraphBuilder
     private ShaderExpr<T> Append<T>(ShaderOperation operation, ShaderSemantic semantic, int[] arguments, float[] values, string? name, ShaderSourceSpan source) where T : struct
     {
         Mutable(); if (nodes.Count >= MaximumNodes) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "The node limit is exceeded.");
+        foreach(int argument in arguments){RequireConditionalReference(Node(argument));RequireFoldReference(Node(argument));}
         var node = new ShaderNode(nodes.Count, operation, ShaderTypes.Type<T>(), semantic, arguments, values, name, source);
         ShaderValidation.Node(node, nodes, functions, resources); nodes.Add(node); return new(this, node.Id);
     }
-    private void Mutable() { if (frozen) throw ShaderErrors.Fail("SHADER_GRAPH_FROZEN", "Build completed; construct a separate candidate graph to make changes."); }
+    private void Mutable() { if(foldConstructionFailed)throw ShaderErrors.Fail("SHADER_FOLD_CONSTRUCTION_FAILED","A Fold step failed; construct a separate candidate graph."); if(conditionalConstructionFailed)throw ShaderErrors.Fail("SHADER_CONDITIONAL_CONSTRUCTION_FAILED","A conditional factory failed; construct a separate candidate graph."); if (frozen) throw ShaderErrors.Fail("SHADER_GRAPH_FROZEN", "Build completed; construct a separate candidate graph to make changes."); }
     private static void Identifier(string value) { if (!ShaderTypes.Identifier(value)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "Use a nonreserved ASCII Shader identifier of at most 64 characters.", actual: value); }
     private static void Numeric(ShaderNode node) { if (!ShaderTypes.Numeric(node.Type)) throw ShaderErrors.Fail("SHADER_NUMERIC_TYPE", "This operation requires a numeric value.", node); }
     private static void Arithmetic(ShaderNode node) { if (node.Semantic == ShaderSemantic.SrgbColor) throw ShaderErrors.Fail("SHADER_COLOR_SPACE", "Encoded color arithmetic requires an explicit decoding boundary.", node, "LinearColor", "SrgbColor"); }

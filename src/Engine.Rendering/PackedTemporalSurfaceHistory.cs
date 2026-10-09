@@ -143,7 +143,7 @@ public static class PackedTemporalSurfaceHistory
         Function(graph, "packedTemporalSurfaceUv", ShaderValueType.Float2, [V("decision")], "decision.xy");
         Function(graph, "packedTemporalSurfaceAccepted", ShaderValueType.Bool, [V("decision")], "decision.z==1.0&&decision.w==1.0");
         return new(graph, decision, graph.Call<ShaderFloat2>("packedTemporalSurfaceUv", null, ShaderValue.From(decision)),
-            graph.Call<ShaderBool>("packedTemporalSurfaceAccepted", null, ShaderValue.From(decision)));
+            graph.Call<ShaderBool>("packedTemporalSurfaceAccepted", null, ShaderValue.From(decision))) { PreviousGuide = oldGuide, CurrentIdentity = identity };
     }
 
     /// <summary>Independent double-precision diagnostic encoding; background uses depth=1/id=0. No normal bits are reinterpreted as float.</summary>

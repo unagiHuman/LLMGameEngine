@@ -101,7 +101,8 @@ public static partial class WaterSurfaceAuthoring
     private static WaterSurfaceComposition BuildCore(RenderAuthoringComposer composer, IRenderScreenOutputs surface,
         RenderDeferredLayerOutputs background, string id, WaterSurfaceOptions? options,
         RenderColor? reflection, RenderColor? backgroundColour, WaterFoamComposition? accumulatedFoam, RenderResourceLifetime signalLifetime,
-        WaterSurfaceAppearance? appearance = null)
+        WaterSurfaceAppearance? appearance = null, WaterSurfaceShadingFactory? shadingFactory = null,
+        Func<WaterSurfaceShadingData, RenderColor>? reflectionFactory = null)
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(surface); ArgumentNullException.ThrowIfNull(background);
         options ??= new(); options.Validate(); RenderCompositionDeclaration.Id(id);
@@ -122,7 +123,17 @@ public static partial class WaterSurfaceAuthoring
         var water = RenderViewShader.Reconstruct(g, uv, depth); var bottom = RenderViewShader.Reconstruct(g, uv, bgDepth);
         var appearanceBase = appearance is null ? normal : g.Select(All(g, water.Valid, g.Less(depth, g.Constant(1f))),
             normal, g.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));
-        if (appearance?.Normal is { } authoredNormal) normal = AppearanceNormal(b, authoredNormal, water.WorldPosition, appearanceBase);
+        ShaderExpr<ShaderFloat>? sharedFootprint = null;
+        if (shadingFactory is not null)
+        {
+            var shading = shadingFactory(b, water.WorldPosition, appearanceBase)
+                ?? throw new RenderContractException("WATER_SHARED_SHADING_FACTORY");
+            if (shading.Normal.Semantic != ShaderSemantic.WorldNormal || shading.Footprint.Semantic != ShaderSemantic.None)
+                throw new RenderContractException("WATER_SHARED_SHADING_SEMANTIC");
+            normal = AppearanceNormal(b, (_, _, _) => shading.Normal, water.WorldPosition, appearanceBase);
+            sharedFootprint = SharedFootprint(b, shading.Footprint);
+        }
+        else if (appearance?.Normal is { } authoredNormal) normal = AppearanceNormal(b, authoredNormal, water.WorldPosition, appearanceBase);
         var incident = RenderViewShader.IncidentDirection(g, water.WorldPosition);
         var mask = All(g, water.Valid, g.Less(depth, g.Constant(1f)), g.Less(depth, bgDepth),
             g.Less(g.Constant(0f), g.Call<ShaderFloat>("waterFacing", null, ShaderValue.From(incident), ShaderValue.From(geometricNormal))), RenderViewShader.DepthIsMonotonic(g, uv));
@@ -166,17 +177,36 @@ public static partial class WaterSurfaceAuthoring
         }
         if (appearance?.FoamCoverage is { } authoredFoam) coverage = AppearanceFoam(b, authoredFoam, water.WorldPosition, appearanceBase, coverage);
         var record = g.Call<ShaderFloat4>("waterSignal", null, ShaderValue.From(acceptedUv), ShaderValue.From(optical), ShaderValue.From(coverage));
-        var signalShader = b.Build("waterSignalMain", g.Select(mask, record, g.Constant(new Vector4(-1, -1, 0, 0))));
+        var opticalRecord = g.Select(mask, record, g.Constant(new Vector4(-1, -1, 0, 0)));
         string signalId = id + "-signal", compositeId = id + "-colour";
         var buffer = composer.Resources.StorageBuffer(signalId, RenderBufferExtent.Render, lifetime: signalLifetime);
-        composer.Compute(signalId, buffer, signalShader);
+        RenderShaderDefinition signalShader;
+        WaterSurfaceShadingData? sharedShading = null;
+        if (sharedFootprint is { } footprint)
+        {
+            var shadingBuffer = composer.Resources.StorageBuffer(id + "-shading", RenderBufferExtent.Render, lifetime: signalLifetime);
+            signalShader = b.BuildComputePair("waterSignalMain", new("optical", opticalRecord),
+                new("shading", SharedShadingRecord(b, normal, footprint)));
+            composer.ComputePair(signalId, signalShader, new("optical", buffer), new("shading", shadingBuffer));
+            sharedShading = new(shadingBuffer);
+            reflection = reflectionFactory!(sharedShading) ?? throw new RenderContractException("WATER_SHARED_REFLECTION_REQUIRED");
+            if (reflection.Owner != composer.Resources) throw new RenderContractException("COLOR_PLAN_OWNER");
+        }
+        else
+        {
+            signalShader = b.Build("waterSignalMain", opticalRecord);
+            composer.Compute(signalId, buffer, signalShader);
+        }
 
         var c = new RenderShaderBuilder(); var h = c.Graph; ColourMath(h);
         var pixelUv = h.Input<ShaderFloat2>("uv"); var input = h.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
         var signalSample = c.Buffer("waterSignal", buffer, TextureFilter.Nearest);
         var backgroundSample = c.Color("waterBackground", backgroundColour ?? background.Color, TextureFilter.Linear);
         var reflectionSample = reflection is null ? null : c.Color("waterReflection", reflection, TextureFilter.Nearest);
-        var mainDepth = c.Depth("waterDepth", surface.Depth); var mainNormal = c.Normal("waterNormal", surface.Normal);
+        var mainDepth = c.Depth("waterDepth", surface.Depth);
+        bool needsGeometricColourNormal = sharedShading is null || appearance?.SurfaceCoverage is not null
+            || appearance?.DiagnosticView == WaterSurfaceDiagnosticView.GeometricFacing;
+        var mainNormal = needsGeometricColourNormal ? c.Normal("waterNormal", surface.Normal) : null;
         var absorption = c.Uniform("waterAbsorption", options.Absorption); var scattering = c.Uniform("waterScattering", options.ScatteringColour, ShaderSemantic.LinearColor);
         var colourIor = c.Uniform("waterIor", options.IndexOfRefraction); var foamColour = c.Uniform("waterFoamColour", options.FoamColour, ShaderSemantic.LinearColor);
         var convention = c.Uniform("waterReflectionWeighted", options.ReflectionConvention == WaterReflectionConvention.AlreadyWeighted ? 1f : 0f);
@@ -185,9 +215,14 @@ public static partial class WaterSurfaceAuthoring
         var transmitted = h.SampleWhen(backgroundSample, refractedUv, h.Constant(0f), active, h.Constant(Vector4.Zero, ShaderSemantic.LinearColor));
         var reflected = reflectionSample is null ? input : h.Sample(reflectionSample, pixelUv, h.Constant(0f));
         var position = RenderViewShader.Reconstruct(h, pixelUv, h.SampleDepth(mainDepth, pixelUv));
-        var unitNormal = h.Call<ShaderFloat3>("waterUnitNormal", null, ShaderValue.From(h.SampleNormal(mainNormal, pixelUv)));
-        var geometricColourNormal = unitNormal;
-        if (appearance?.Normal is { } colourNormal) unitNormal = AppearanceNormal(c, colourNormal, position.WorldPosition,
+        var unitNormal = mainNormal is not null
+            ? h.Call<ShaderFloat3>("waterUnitNormal", null, ShaderValue.From(h.SampleNormal(mainNormal, pixelUv))) : default;
+        // Other diagnostic variants do not observe this argument. This finite placeholder is never
+        // passed to a geometric-normal appearance callback; those explicitly retain the real resource.
+        var geometricColourNormal = needsGeometricColourNormal ? unitNormal
+            : h.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal);
+        if (sharedShading is not null) unitNormal = sharedShading.Sample(c, pixelUv).Normal;
+        else if (appearance?.Normal is { } colourNormal) unitNormal = AppearanceNormal(c, colourNormal, position.WorldPosition,
             h.Select(active, unitNormal, h.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal)));
         var cos = h.Call<ShaderFloat>("waterFacing", null, ShaderValue.From(RenderViewShader.IncidentDirection(h, position.WorldPosition)), ShaderValue.From(unitNormal));
         var colour = h.Call<ShaderFloat4>("waterOpticalColour", null, ShaderValue.From(transmitted), ShaderValue.From(reflected), ShaderValue.From(signal), ShaderValue.From(absorption.Expression),
@@ -204,6 +239,13 @@ public static partial class WaterSurfaceAuthoring
             var surfaceCoverageValue=AppearanceCoverage(c,surfaceCoverage,position.WorldPosition,geometricColourNormal);
             if(appearance.DiagnosticView==WaterSurfaceDiagnosticView.None)
                 composite=h.Select(active,h.Lerp(h.Sample(backgroundSample,pixelUv,h.Constant(0f)),colour,surfaceCoverageValue),composite);
+        }
+        else if (appearance?.SurfaceCoverageFromPosition is { } positionCoverage)
+        {
+            var surfaceCoverageValue = AppearanceCoverage(c, (builder, world, _) => positionCoverage(builder, world),
+                position.WorldPosition, default);
+            if (appearance.DiagnosticView == WaterSurfaceDiagnosticView.None)
+                composite = h.Select(active, h.Lerp(h.Sample(backgroundSample, pixelUv, h.Constant(0f)), colour, surfaceCoverageValue), composite);
         }
         if(appearance?.CompositeClearBackground==true)
             composite=h.Select(h.Less(h.SampleDepth(mainDepth,pixelUv),h.Constant(1f)),composite,

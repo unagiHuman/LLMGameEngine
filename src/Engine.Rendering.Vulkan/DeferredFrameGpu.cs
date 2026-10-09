@@ -78,9 +78,9 @@ public sealed unsafe partial class ForwardRenderer
         // Called only after the common Source/Post/copy owner Fence. Source metadata,
         // every output and QueryPool now refer to the same completed GPU generation.
         CompleteGBufferDraw(prepared.GeometryTarget,prepared.Geometry,prepared.DrawCalls);
-        CompleteGBufferLighting(prepared.LightingTarget);
-        if(prepared.GuidesTarget is not null)CompleteGBufferLighting(prepared.GuidesTarget);
-        foreach(var output in prepared.Outputs)CompleteGBufferLighting(output.Target);
+        CompleteGBufferLighting(prepared.LightingTarget,prepared.Lighting);
+        if(prepared.GuidesTarget is not null)CompleteGBufferLighting(prepared.GuidesTarget,prepared.Guides!);
+        foreach(var output in prepared.Outputs)CompleteGBufferLighting(output.Target,output.Prepared);
         CompleteDeferredLayers(prepared.Layers);
         if(_gpuProfileActive)
         {

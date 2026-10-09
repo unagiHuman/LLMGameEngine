@@ -50,6 +50,9 @@ public static class RenderTargetCatalog
             {
                 "external-gpu-sharing-v1"=>profile.Target=="windows"&&capabilities.ExternalGpuSharing,
                 "forward-additive-hdr-v1"=>profile.Target=="windows"&&capabilities.Features.Contains(feature,StringComparer.Ordinal)&&capabilities.Supports(feature),
+                "forward-premultiplied-hdr-v1"=>profile.Target=="windows"&&capabilities.Features.Contains(feature,StringComparer.Ordinal)&&capabilities.Supports(feature),
+                ColorPipelinePlan.ForwardMaterialFieldCapability or ColorPipelinePlan.ScopedHistoryCapability or ColorPipelinePlan.TransparentLayerHistoryAppearanceCapability=>profile.Target=="windows"&&capabilities.Supports(feature),
+                MaterialShaderAuthoring.TransparentTemporalCapability=>profile.Target=="windows"&&capabilities.Features.Contains(feature,StringComparer.Ordinal)&&capabilities.Supports(feature),
                 _=>throw new RenderContractException("TARGET_FEATURE_UNSUPPORTED: target="+profile.Target+" feature="+feature)
             };
             if(!available)throw new RenderContractException("TARGET_FEATURE_UNAVAILABLE: target="+profile.Target+" feature="+feature);

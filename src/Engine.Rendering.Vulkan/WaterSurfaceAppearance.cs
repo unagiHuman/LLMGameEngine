@@ -11,6 +11,10 @@ public delegate ShaderExpr<ShaderFloat> WaterSurfaceFoam(RenderShaderBuilder sha
 /// Expressions are eager and must remain finite at reconstructed clear pixels as well.</summary>
 public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverage(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat3> geometricNormal);
+/// <summary>Position-only finite [0,1] water coverage. No geometric normal dependency is declared.
+/// The callback must remain finite at reconstructed opaque and clear pixels as well.</summary>
+public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromPosition(RenderShaderBuilder shader,
+    ShaderExpr<ShaderFloat3> worldPosition);
 
 /// <summary>Explicit game-authored appearance on the ordinary water passes. No additional buffer/History is required.
 /// Normal returns a finite nonzero WorldNormal; FoamCoverage returns finite coverage in [0,1].
@@ -23,6 +27,10 @@ public sealed record WaterSurfaceAppearance
     /// active water pixels blend the complete water radiance with the explicitly bound same-UV background.
     /// Opaque/clear pixels and structural diagnostic views keep their previous selection. No Pass or History is added.</summary>
     public WaterSurfaceCoverage? SurfaceCoverage { get; init; }
+    /// <summary>Explicit position-only alternative to SurfaceCoverage, with the same finite [0,1] guard
+    /// and compositing behavior. Mutually exclusive with SurfaceCoverage. Shared shading can omit the
+    /// Color pass's geometric normal resource when no geometric-normal diagnostic requires it.</summary>
+    public WaterSurfaceCoverageFromPosition? SurfaceCoverageFromPosition { get; init; }
     /// <summary>Optional continuous same-UV fallback optical path in Scene world units, independent of screen donor-depth validity.
     /// The callback executes in the existing Color Compute graph and must return finite [0, maximum] on that same builder.
     /// It changes Beer-Lambert transmission/scattering only; background RGB uses the existing same-UV donor unless FallbackRadiance is also supplied.
@@ -36,6 +44,11 @@ public sealed record WaterSurfaceAppearance
     /// It replaces only the fallback background RGB; accepted screen-space donor RGB still uses existing confidence.
     /// Null preserves the existing same-UV background Color and its identical graph.</summary>
     public WaterSurfaceFallbackRadiance? FallbackRadiance { get; init; }
+    /// <summary>Optional finite [0,1] multiplier for the existing strict screen-donor confidence.
+    /// It receives the same current normalized Snell ray and the authored fallback optical path,
+    /// after path authoring. It may reject a donor when the author's reference ray exits the View.
+    /// Eager evaluation includes inactive/clear pixels; null retains the previous graph and IR.</summary>
+    public WaterSurfaceRefractionDonorConfidence? RefractionDonorConfidence { get; init; }
     /// <summary>Use the explicitly supplied backgroundColour at pixels whose main surface depth is clear (depth=1).
     /// This combines Sky/Cloud clear background in the existing water Color pass, including diagnostic mode.
     /// Requires an explicit same-owner LinearColor backgroundColour. False preserves the original graph and output.</summary>
@@ -50,6 +63,8 @@ public sealed record WaterSurfaceAppearance
     {
         if (FallbackOpticalPath is not null && RefractedFallbackOpticalPath is not null)
             throw new RenderContractException("WATER_FALLBACK_PATH_CONFLICT");
+        if (SurfaceCoverage is not null && SurfaceCoverageFromPosition is not null)
+            throw new RenderContractException("WATER_SURFACE_COVERAGE_CONFLICT");
         if (!float.IsFinite(RefractionEdgeFadeUv) || RefractionEdgeFadeUv is < .00001f or > .25f
             || !float.IsFinite(RefractionRayErrorWorldUnits) || RefractionRayErrorWorldUnits is < .00001f or > 100
             || !float.IsFinite(RefractionRayErrorRelative) || RefractionRayErrorRelative is < 0 or > 1)
@@ -147,6 +162,9 @@ public static partial class WaterSurfaceAuthoring
         var fallbackColour = g.SampleWhen(backgroundColour, uv, g.Constant(0f), active, g.Constant(Vector4.Zero, ShaderSemantic.LinearColor));
         if (appearance.FallbackRadiance is { } radiance)
             fallbackColour = AppearanceFallbackRadiance(b, radiance, position.WorldPosition, incident);
+        if (appearance.RefractionDonorConfidence is { } donorConfidence)
+            confidence = g.Multiply(confidence, AppearanceRefractionDonorConfidence(b, donorConfidence,
+                position.WorldPosition, direction, path));
         Native(g, "waterAppearanceOpticalBlend", ShaderValueType.Float4, ShaderSemantic.LinearColor,
             [new("accepted", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("fallback", ShaderValueType.Float4, ShaderSemantic.LinearColor),
              new("reflection", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("s", ShaderValueType.Float4), new("path", ShaderValueType.Float),

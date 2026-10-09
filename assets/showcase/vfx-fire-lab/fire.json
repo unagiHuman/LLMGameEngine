@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "Module.cs", "FireAtlas.generated.cs", "CampfireAppearance.cs", "CampfireFuel.cs", "CampfireScene.cs", "CampfireVolume.cs"],
+  "type": "Samples.VfxFire.FireModule"
+}

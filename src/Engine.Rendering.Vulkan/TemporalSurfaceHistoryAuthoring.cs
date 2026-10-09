@@ -10,9 +10,12 @@ public sealed record TemporalSurfaceHistoryOptions
     public float DeviceDepthTolerance { get; init; } = .002f;
     /// <summary>The author threshold is never relaxed. Octahedral quantization subtracts a .003 dot margin; above .997 no donor is accepted.</summary>
     public float NormalCosThreshold { get; init; } = .8f;
+    /// <summary>AllAppearance is the existing reset contract. TransparentLayer is an explicit, structural selection for transparent recipes only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public RenderHistoryAppearanceScope AppearanceScope { get; init; }
     internal void Validate()
     {
-        if (!float.IsFinite(HistoryWeight) || HistoryWeight is < 0 or > TemporalAntiAliasing.MaximumHistoryWeight
+        if (!Enum.IsDefined(AppearanceScope) || !float.IsFinite(HistoryWeight) || HistoryWeight is < 0 or > TemporalAntiAliasing.MaximumHistoryWeight
             || !float.IsFinite(DeviceDepthTolerance) || DeviceDepthTolerance is <= 0 or >= 1
             || !float.IsFinite(NormalCosThreshold) || NormalCosThreshold is < 0 or > 1)
             throw new RenderContractException("TEMPORAL_SURFACE_OPTIONS");
@@ -26,6 +29,12 @@ public sealed class TemporalSurfaceHistoryComposition
     public RenderHistory SurfaceHistory { get; }
     public RenderHistory ColorHistory { get; }
     public RenderColor Color { get; }
+    /// <summary>Imported current premultiplied transparent emission layer; null for direct-image and ordinary opaque recipes.</summary>
+    public RenderColor? CurrentLayer { get; }
+    /// <summary>Current premultiplied transparent emission image for the direct-image recipe; null for imported and ordinary opaque recipes.</summary>
+    public RenderImage? CurrentLayerImage { get; }
+    /// <summary>Resolved transparent emission stored in ColorHistory; null for the ordinary opaque recipe.</summary>
+    public RenderColor? ResolvedLayer { get; }
     public string PackedPassId { get; }
     public string ResolvePassId { get; }
     public RenderShaderDefinition PackedShader { get; }
@@ -34,16 +43,19 @@ public sealed class TemporalSurfaceHistoryComposition
     public TemporalSurfaceHistoryOptions Options { get; }
     internal TemporalSurfaceHistoryComposition(RenderStorageBuffer packedSurface, RenderHistory surfaceHistory, RenderHistory colorHistory,
         RenderColor color, string packedPassId, string resolvePassId, RenderShaderDefinition packedShader, RenderShaderDefinition resolveShader,
-        Dictionary<string, RenderShaderParameter<ShaderFloat>> parameters, TemporalSurfaceHistoryOptions options)
+        Dictionary<string, RenderShaderParameter<ShaderFloat>> parameters, TemporalSurfaceHistoryOptions options,
+        RenderColor? currentLayer = null, RenderColor? resolvedLayer = null, RenderImage? currentLayerImage = null)
     {
         PackedSurface = packedSurface; SurfaceHistory = surfaceHistory; ColorHistory = colorHistory; Color = color;
         PackedPassId = packedPassId; ResolvePassId = resolvePassId; PackedShader = packedShader; ResolveShader = resolveShader;
         Parameters = new ReadOnlyDictionary<string, RenderShaderParameter<ShaderFloat>>(parameters); Options = options;
+        CurrentLayer = currentLayer; ResolvedLayer = resolvedLayer; CurrentLayerImage = currentLayerImage;
     }
     /// <summary>Return a same-IR resolve definition. Accepted changes follow the existing conservative appearance History reset policy.</summary>
     public RenderShaderDefinition WithOptions(TemporalSurfaceHistoryOptions options)
     {
         ArgumentNullException.ThrowIfNull(options); options.Validate();
+        if(options.AppearanceScope!=Options.AppearanceScope)throw new RenderContractException("TEMPORAL_SURFACE_APPEARANCE_SCOPE_REQUIRES_PLAN");
         return ResolveShader.WithParameter(Parameters["historyWeight"], options.HistoryWeight)
             .WithParameter(Parameters["deviceDepthTolerance"], options.DeviceDepthTolerance)
             .WithParameter(Parameters["normalCosThreshold"], options.NormalCosThreshold);
@@ -68,6 +80,7 @@ public static class TemporalSurfaceHistoryAuthoring
     {
         ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(view); ArgumentNullException.ThrowIfNull(inputColor);
         options ??= new(); options.Validate();
+        if(options.AppearanceScope!=RenderHistoryAppearanceScope.AllAppearance)throw new RenderContractException("TRANSPARENT_LAYER_HISTORY_FORWARD_RECIPE_REQUIRED");
         if (id is not { Length: > 0 and <= 24 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new RenderContractException("TEMPORAL_SURFACE_ID");
         if (view.Color.Owner != composer.Resources || view.Depth.Owner != composer.Resources || view.Motion.Owner != composer.Resources

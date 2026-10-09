@@ -158,7 +158,10 @@ public sealed unsafe partial class ForwardRenderer
         return DrawGBufferCore(target,scene.ToForwardFrameInput());
     }
     private sealed record PreparedGBufferDraw(ForwardFrameInput Input,List<ForwardInstance> Instances,CompiledRenderGraph Graph,byte[] Uniform,bool[] Visible)
-    {public DescriptorSet FrameSet{get;init;}}
+    {
+        public DescriptorSet FrameSet{get;init;}
+        public PreparedMaterialShadowReceipt[] MaterialShadowReceipts{get;set;}=[];
+    }
     private GBufferDrawObservation DrawGBufferCore(GBufferTarget target,ForwardFrameInput input,bool snapshotGraph=true)
     {
         if(HasGeneratedGeometry)throw new RenderContractException("RENDER_GEOMETRY_PIPELINE_DRAW_REQUIRED");

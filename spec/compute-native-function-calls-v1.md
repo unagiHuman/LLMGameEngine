@@ -1,0 +1,13 @@
+# Selected Compute Native function calls v1
+
+`ShaderGraphBuilder.OutlineComputeNativeFunctions(params string[] names)`は、既に宣言した純粋Nativeから1〜32の異なる名前を明示選択する。選択名はbounded ASCII identifier、実在Native、Computeを許可するStageであることをmutation前に検査する。複数呼出しは選択の和集合で、同名の再選択はidempotent。Native自体の式／署名／意味／Stage／要求Capabilityは変更しない。BuilderはMutable中だけ変更でき、Build後は拒否する。
+
+`ShaderProgram.OutlinedComputeNativeFunctions`はOrdinal順の私有copyを返す。使用時だけIR28へ移り、JSONに非空string array `outlinedComputeNativeFunctions`を保存する。未指定では当該fieldもCapabilityも生成しないため、旧schema／Canonical JSON／生成Source／hashを維持する。IR28はCompute専用で、既存のConstant proof／Validation calls、Numeric component、View、Resource、When／Pairを同時に保存・復元する。未知field、空／過大array、重複／不正名、未宣言／非Compute Native、他Stageは具体的に拒否する。
+
+ShaderCompilerは選択Nativeの定義だけへ`[noinline]`を付け、他Nativeと式の生成は維持する。Slang 2026.19／spirv／spirv_1_3だけを受け付け、他compiler／backend／profileは`SHADER_TARGET_UNSUPPORTED`。要求Capabilityは`compute-native-function-calls-v1`で、使用時だけmanifestへ追加する。明示Capabilitiesを渡すTargetはこのCapabilityも明示し、欠落を`SHADER_CAPABILITY_REQUIRED`で拒否する。これはcompiler方針で、新Device機能や他Targetの実機認証ではない。
+
+既存のargument evaluation・finite／Exp／Divide／resource guardと候補失敗旧版保持は維持する。noinlineはinline展開を抑える構造指定で、演算数・精度・検査を減らす入口ではない。SPIR-V容量やGPU費用は実Cook／実Deviceで判定する。4096node／32Native／24Pass／4History／96resource／1MiB package等の上限は上げない。
+
+Tidalのrich receiver mappingは`terrainHeightDecode`／`terrainHeightAtlasTapUv`／`terrainHeightTriangle`だけを選択する。同じShader構築内のreceiver callbackでは同owner／同NodeIdのheightを共有し、sourceWorldの二重評価1回を省く。4march／6refinementの独立点と全fieldのeager有限検査は保つ。Legacy receiverは旧callbackのまま。`TIDAL_CAUSTIC_NATIVE_OUTLINING=Legacy`はrich memoのみ、空／未指定／`FunctionCalls`は指定3Nativeのcallsを使う。Legacy scene全体を新生成へ移さない。
+
+確認は小fixtureの旧IR／Source一致、selectionのcopy／保存復元／生成・Target拒否、tiny GPU同値・失敗旧版保持・通常転送0・回収と、実rich mappingのpackage容量・GPU時間を分ける。これらが未実行なら容量削減成功や時間品質を認証しない。

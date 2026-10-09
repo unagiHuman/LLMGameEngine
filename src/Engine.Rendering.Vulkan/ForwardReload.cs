@@ -153,6 +153,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var m=_materials[asset.Id];var handles=new List<ForwardResourceHandle>{new("image",m.Image.Handle.Handle,m.LogicalBytes),new("image-memory",m.Image.Memory.Handle,m.Image.Allocation),new("image-view",m.Image.View.Handle,0),new("descriptor-pool",m.Pool.Handle,0),new("descriptor-set",m.Set.Handle,0)};
             if(m.AdditivePipeline.Handle!=0)handles.Add(new("forward-additive-pipeline",m.AdditivePipeline.Handle,0));
+            if(m.PremultipliedPipeline.Handle!=0)handles.Add(new("forward-premultiplied-pipeline",m.PremultipliedPipeline.Handle,0));
             if(m.ProgramUniform is{} uniform){handles.Add(new("material-program-uniform",uniform.Handle.Handle,uniform.Bytes));handles.Add(new("material-program-uniform-memory",uniform.Memory.Handle,uniform.Allocation));handles.Add(new("material-program-pool",m.ProgramPool.Handle,0));handles.Add(new("material-program-set",m.ProgramSet.Handle,0));}
             foreach(var image in m.ProgramImages.Values){handles.Add(new("material-program-image",image.Handle.Handle,0));handles.Add(new("material-program-image-memory",image.Memory.Handle,image.Allocation));handles.Add(new("material-program-image-view",image.View.Handle,0));}
             _assetRegistry.Set(new(asset.Id,"texture",m.Hash,handles.ToArray(),_submitted));

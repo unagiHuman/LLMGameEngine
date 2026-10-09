@@ -1,5 +1,9 @@
 # GPUパーティクル・初回V1進捗
 
+現在のroot追加は[炎の立体感と煙の流れ](vfx-volume-flow-progress.md)／[公開契約](../spec/vfx-volume-flow-v1.md)。一般の有界発光／吸収と出生点curl変位を使い、体積炎・横風・裂けた煙を21Pass／4Historyへ接続した。限定CoreCLR／GPU1のfocused118（CPU含む）／Catalog76、3atlas owned499,458bytesとbindingなしcold、実1080p共有720／Camera719・通常転送0・全回収を確認。[実GIF](../artifacts/vfx-volume-flow/vfx-volume-flow-final.gif)。以下の19Pass版と元checkoutのV1は各時点の履歴で、合格件数を合算しない。
+
+現在のroot追加結果は[共有Campfire・広いBloom・Heat](vfx-campfire-progress.md)／[公開契約](../spec/vfx-campfire-v1.md)。3Emitter／128slot・燃料／局所光／Bloom／Heatを19Pass／4Historyへ接続し、限定CoreCLRの統合116／Composite67／Bloom84／旧単体炎34／Catalog76確認、3atlas owned保存・2cold／1080p共有720・通常転送0・回収を確認した。[実GIF](../artifacts/vfx-campfire/vfx-campfire-final.gif)。以下は元checkoutのV1履歴で、root結果と成功件数を合算しない。
+
 2026-10-09。`codex/vfx`／`artifacts/worktrees/vfx`で、固定capacityのGPU mesh火花とHDR Forward Additiveを実装し、**限定V1の主要経路をWindows CoreCLR／GPU1で確認した**。[追加計画](vfx-gpu-particles-plan.md) / [公開C#・layout／clock／保存契約](../spec/vfx-gpu-particles-v1.md)。V0の契約とV1の縦切りを対象とし、一般Emitterや煙などV2以降は後続。
 
 ## Sourceの現在地

@@ -27,11 +27,12 @@ public sealed unsafe partial class ForwardRenderer
     // Raster camera and rigid World changes remain eligible for point reprojection. Lighting changes are
     // conservative: invalidate the complete derived temporal cache, including arbitrary authored Uniforms.
     // Explicit History clocks and numerical state inputs are excluded. State inputs are restricted
-    // to Compute with NumericHistory, on Plans without color History. All still participate in
+    // to Compute with Shared NumericHistory. Coexistence with View color caches is explicit. All still participate in
     // dispatch dependency/reuse validation; consumers own time, event and correspondence checks.
     private byte[]? PrepareMotionAppearance(ForwardFrameInput input)
     {
         if(!_usesMotion&&_colorHistories.Count==0)return null;
+        if(_pipelinePaths?.ColorPipeline is {UsesTransparentLayerHistoryAppearance:true} layerPlan)return PrepareTransparentLayerAppearance(input,layerPlan);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Integer(int value)
         {Span<int> data=stackalloc int[1];data[0]=value;hash.AppendData(MemoryMarshal.AsBytes(data));}
@@ -80,7 +81,21 @@ public sealed unsafe partial class ForwardRenderer
     }
     private string? TemporalDiscontinuity(ForwardFrameInput input,byte[]? appearance)
     {
+        bool scoped=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true;
+        // Effect state belongs to the accepted binding/correspondence. A manual Camera cut must
+        // never turn an epoch, rewind or identity discontinuity into a View-only reset.
+        if(scoped&&(TemporalBindingDiscontinuity(input)??TemporalGeometryDiscontinuity(input)) is {} identityReason)return identityReason;
         if(input.TemporalResetReason is {} reason)return reason;
+        if(!scoped&&TemporalBindingDiscontinuity(input) is {} bindingReason)return bindingReason;
+        if(TemporalMotionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic
+            ||scoped&&_transparentPreviousCamera is {} previousCamera&&input.Scene.Camera.Orthographic!=previousCamera.Orthographic)
+            return "projection-mode-change";
+        if(!scoped&&TemporalGeometryDiscontinuity(input) is {} geometryReason)return geometryReason;
+        if(appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&!appearance.AsSpan().SequenceEqual(oldAppearance))return "appearance-change";
+        return null;
+    }
+    private string? TemporalBindingDiscontinuity(ForwardFrameInput input)
+    {
         if(TemporalBindingPrevious is {} previous)
         {
             var a=input.Binding;var b=previous;
@@ -88,7 +103,10 @@ public sealed unsafe partial class ForwardRenderer
             if(a.BuildHash!=b.BuildHash||a.AssetHash!=b.AssetHash||a.RenderEpoch!=b.RenderEpoch)return "render-identity-change";
             if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return "simulation-discontinuity";
         }
-        if(TemporalMotionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic)return "projection-mode-change";
+        return null;
+    }
+    private string? TemporalGeometryDiscontinuity(ForwardFrameInput input)
+    {
         if(TemporalMotionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline?.UsesGeometryWorldGrid==true)
         {
             foreach(var geometry in _pipelinePaths.ColorPipeline.GeometryInputs.Where(g=>g.WorldGrid is not null))
@@ -99,7 +117,6 @@ public sealed unsafe partial class ForwardRenderer
                     return "geometry-correspondence-change";
             }
         }
-        if(appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&!appearance.AsSpan().SequenceEqual(oldAppearance))return "appearance-change";
         return null;
     }
     private RenderMotionFrame? PrepareMotionFrame(ForwardFrameInput input)
@@ -134,6 +151,9 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");
         if(_colorHistories.Count>0)ResetColorHistory(reason);else if(_usesMotion){Wait();ResetMotionState(reason);}else throw new RenderContractException("TEMPORAL_NOT_CONFIGURED");
     }
+    /// <summary>Clear only explicitly declared View caches and previous Camera; accepted numerical effect state is retained.</summary>
+    public void ResetViewHistory(string reason="camera-cut")
+    {Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");ResetColorHistories(reason,true);}
     private void CommitMotionFrame(RenderMotionFrame? frame,RenderMotionTable? table,ForwardBinding binding)
     {
         // Retain only small identity fields, not CanonicalState. Publish after the successful frame

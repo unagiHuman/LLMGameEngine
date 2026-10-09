@@ -18,6 +18,13 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="vfx-emitter-packed")return VfxEmitterPackedRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-billboards")return VfxBillboardRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-fire")return VfxFireRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-composite")return VfxCompositeRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-campfire")return VfxCampfireRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-volume-flow")return VfxVolumeFlowRun(args[1..]);
+        if(args.Length>0&&args[0]=="multi-scale-bloom")return MultiScaleBloomRun(args[1..]);
         if(args.Length>0&&args[0]=="vfx-emitters")return VfxEmittersRun(args[1..]);
         if(args.Length>0&&args[0]=="vfx-particles")return VfxParticlesRun(args[1..]);
         if(args.Length>0&&args[0]=="shadow-interpolation")return ShadowInterpolationRun(args[1..]);

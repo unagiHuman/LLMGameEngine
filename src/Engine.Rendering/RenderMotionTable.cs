@@ -6,6 +6,7 @@ namespace Engine.Rendering;
 
 public readonly record struct RenderMotionSample(Vector2 PreviousUv,float PreviousDeviceDepth,bool Valid)
 {public Vector4 Packed=>new(PreviousUv,PreviousDeviceDepth,Valid?1:0);}
+public readonly record struct RenderPreviousViewRay(Vector3 IncidentDirection,bool Valid);
 public sealed record RenderMotionObject(uint ObjectId,string SourceEntityId,string? MotionIdentity,string MeshHash,string VertexHash,Matrix4x4 World);
 /// <summary>Owned immutable camera/rigid-pose metadata. Contains no simulation state or GPU pixels.</summary>
 public sealed class RenderMotionFrame
@@ -34,6 +35,7 @@ public sealed class RenderMotionTable
 {
     public const int HeaderFloatCount=44,ObjectFloatCount=20,MaximumObjects=4096;
     public const int MaximumFloatCount=HeaderFloatCount+MaximumObjects*ObjectFloatCount;
+    public const int PreviousViewRayTailFloatCount=17;
     private readonly float[] data;
     private readonly RenderViewInputs current;
     private readonly RenderViewInputs? previous;
@@ -49,14 +51,16 @@ public sealed class RenderMotionTable
     {this.data=data;this.current=current;this.previous=previous;this.transforms=transforms;Valid=valid;ObjectCount=count;Width=width;Height=height;}
     public static RenderMotionTable Create(ForwardFrameInput current,ForwardFrameInput? previous,int width,int height,string vertexHash="fixed-forward")
         =>Create(RenderMotionFrame.Capture(current,vertexHash),previous is null?null:RenderMotionFrame.Capture(previous,vertexHash),width,height,current.TemporalResetReason is null);
-    public static RenderMotionTable Create(RenderMotionFrame current,RenderMotionFrame? previous,int width,int height,bool allowPrevious=true)
+    public static RenderMotionTable Create(RenderMotionFrame current,RenderMotionFrame? previous,int width,int height,bool allowPrevious=true,bool includePreviousViewRay=false)
     {
         ArgumentNullException.ThrowIfNull(current);_=RenderViewInputs.TexelUv(Vector2.Zero,width,height);
         var view=RenderViewInputs.Create(current.Camera);var old=previous is null?null:RenderViewInputs.Create(previous.Camera);
         var a=current.Binding;var b=previous?.Binding;
         bool valid=allowPrevious&&b is not null&&a.RunId==b.RunId&&a.BuildHash==b.BuildHash&&a.AssetHash==b.AssetHash&&a.SimEpoch==b.SimEpoch&&a.RenderEpoch==b.RenderEpoch&&a.Tick>=b.Tick&&current.Camera.Orthographic==previous!.Camera.Orthographic;
         var objects=current.ObjectData.ToArray();if(objects.Length>MaximumObjects||objects.Any(o=>o.ObjectId==0)||objects.Select(o=>o.ObjectId).Distinct().Count()!=objects.Length)throw new RenderContractException("MOTION_OBJECTS");
-        var values=new float[HeaderFloatCount+objects.Length*ObjectFloatCount];WriteMatrix(values,0,view.InverseViewProjection);
+        int tail=HeaderFloatCount+objects.Length*ObjectFloatCount;
+        var values=new float[tail+(includePreviousViewRay?PreviousViewRayTailFloatCount:0)];WriteMatrix(values,0,view.InverseViewProjection);
+        if(includePreviousViewRay){WriteMatrix(values,tail,old?.InverseViewProjection??Matrix4x4.Identity);values[tail+16]=old?.Orthographic==true?1:0;}
         WriteMatrix(values,16,old?.ViewProjection??Matrix4x4.Identity);values[32]=old?.Eye.X??0;values[33]=old?.Eye.Y??0;values[34]=old?.Eye.Z??0;values[35]=valid?1:0;
         values[36]=old?.Forward.X??0;values[37]=old?.Forward.Y??0;values[38]=old?.Forward.Z??0;values[39]=objects.Length;values[40]=width;values[41]=height;
         var known=previous?.Objects.ToDictionary(o=>o.ObjectId)??new();var transforms=new Dictionary<uint,Matrix4x4>();
@@ -69,6 +73,17 @@ public sealed class RenderMotionTable
             {var transform=inverse*p.World;if(RenderMath.Finite(transform)){values[offset+1]=1;WriteMatrix(values,offset+4,transform);transforms.Add(o.ObjectId,transform);}}
         }
         return new(values,view,old,transforms,valid,objects.Length,width,height);
+    }
+    /// <summary>CPU reference of the prior completed camera ray, using explicit normalized UV without clamping or Depth lookup.</summary>
+    public RenderPreviousViewRay PreviousIncidentDirectionAtUv(Vector2 uv)
+    {
+        if(!float.IsFinite(uv.X)||!float.IsFinite(uv.Y))throw new RenderContractException("PREVIOUS_VIEW_RAY_NONFINITE");
+        if(!Valid||previous is null||uv.X<0||uv.X>1||uv.Y<0||uv.Y>1)return default;
+        if(previous.Orthographic)return new(previous.Forward,true);
+        var position=previous.Sample(uv,.5f);
+        if(!position.SurfaceValid)return default;
+        var direction=previous.IncidentDirection(position.WorldPosition);
+        return direction==Vector3.Zero?default:new(direction,true);
     }
     public RenderMotionSample Sample(Vector2 uv,float deviceDepth,uint objectId)
     {

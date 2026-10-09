@@ -13,6 +13,7 @@ public sealed class RenderImage
     internal ColorPipelineBuilder Owner {get;}
     internal RenderImageDefinition Definition {get;}
     internal RenderDeferredAttachmentInput? DeferredAttachment {get;init;}
+    internal string? ForwardTemporalAttachment {get;init;}
     public string ResourceId=>Definition.Resource;
     public RenderImageFormat Format=>Definition.Format;
     public ShaderSemantic Semantic=>Definition.Semantic;
@@ -31,6 +32,8 @@ public sealed partial class ColorPipelineBuilder
         return new(this,new(attachmentId,"gbuffer-"+definition.Id+"-"+attachmentId,"deferred:"+definition.Id,RenderBufferExtent.Render,format,ShaderSemantic.None))
             {DeferredAttachment=new(definition.Id,attachmentId,definition.Layout.ContentSha256,attachment.Format)};
     }
+    internal RenderImage ForwardTemporalImage(string id)
+    {if(id is not("transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"))throw new RenderContractException("TRANSPARENT_TEMPORAL_RESOURCE");return new(this,new(id,id,"transparent-pass",RenderBufferExtent.Render,id=="transparent-coverage"?RenderImageFormat.R32Float:RenderImageFormat.Rgba32Float,id=="transparent-color"?ShaderSemantic.LinearColor:ShaderSemantic.None)){ForwardTemporalAttachment=id};}
     private readonly List<RenderImageDefinition> images=[];
     public RenderResourceProfile ResourceProfile {get;private set;}
     public void UseResourceProfile(RenderResourceProfile profile)

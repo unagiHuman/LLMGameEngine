@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "kind": "ai-authoring-sample-index",
+  "pathBase": "this-file-directory",
+  "samples": [
+    {
+      "id": "vfx.campfire-volume-flow",
+      "title": "体積炎・流れる煙・火の粉",
+      "category": "vfx",
+      "tags": ["炎", "焚き火", "煙", "火の粉", "GPU粒子", "体積", "curl", "Bloom", "fire", "smoke", "embers"],
+      "manifest": "vfx-fire-lab/ai-sample.json",
+      "guide": "vfx-fire-lab/README.md",
+      "preview": "vfx-fire-lab/preview.gif"
+    }
+  ]
+}

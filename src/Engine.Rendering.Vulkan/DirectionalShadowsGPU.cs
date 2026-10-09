@@ -42,6 +42,8 @@ public sealed unsafe partial class ForwardRenderer
         public string RecordedContentSha256="";
         public long RecordedSubmission;
     }
+    private sealed record PreparedMaterialShadowReceipt(DirectionalShadowTarget Target,DirectionalShadowMapTarget[] Maps,
+        ForwardFrameInput Frame,string ContentSha256,long Submission);
     private readonly Dictionary<string,DirectionalShadowTarget> _directionalShadows=new(StringComparer.Ordinal);
     private NativeBuffer? _directionalShadowReadback;
     private ForwardReadbackObservation? _directionalShadowReadbackObservation;
@@ -119,7 +121,8 @@ public sealed unsafe partial class ForwardRenderer
     // full same-frame caster table is used even when a Layer selects fewer Surface draws.
     private void RecordGBufferMaterialShadows(GBufferTarget target,PreparedGBufferDraw prepared)
     {
-        foreach(var shadow in GBufferMaterialShadowTargets(target))
+        var shadows=GBufferMaterialShadowTargets(target).ToArray();
+        foreach(var shadow in shadows)
         {
             bool sameBatch=shadow.RecordedSubmission==_submitted+1&&ReferenceEquals(shadow.RecordedFrame,prepared.Input)&&shadow.RecordedContentSha256==shadow.Definition.ContentSha256;
             if(sameBatch)continue;
@@ -138,13 +141,22 @@ public sealed unsafe partial class ForwardRenderer
             }
             shadow.RecordedFrame=prepared.Input;shadow.RecordedContentSha256=shadow.Definition.ContentSha256;shadow.RecordedSubmission=_submitted+1;
         }
+        // Recording identity remains owner-global for same-batch deduplication. A later
+        // in-flight frame may replace it before this frame's Fence is observed.
+        prepared.MaterialShadowReceipts=shadows.Select(shadow=>new PreparedMaterialShadowReceipt(shadow,shadow.Maps,
+            prepared.Input,shadow.RecordedContentSha256,shadow.RecordedSubmission)).ToArray();
     }
     private void CompleteGBufferMaterialShadows(GBufferTarget target,PreparedGBufferDraw prepared)
     {
-        foreach(var shadow in GBufferMaterialShadowTargets(target))
+        var shadows=GBufferMaterialShadowTargets(target).ToArray();
+        if(shadows.Length!=prepared.MaterialShadowReceipts.Length)throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_NOT_READY");
+        for(int index=0;index<shadows.Length;index++)
         {
-            if(!ReferenceEquals(shadow.RecordedFrame,prepared.Input)||shadow.RecordedContentSha256!=shadow.Definition.ContentSha256||shadow.RecordedSubmission>_completed)throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_NOT_READY");
-            foreach(var map in shadow.Maps){map.DrawnContentSha256=shadow.RecordedContentSha256;map.SourceCompletedSubmission=shadow.RecordedSubmission;}
+            var shadow=shadows[index];var receipt=prepared.MaterialShadowReceipts[index];
+            if(!ReferenceEquals(receipt.Target,shadow)||!ReferenceEquals(receipt.Maps,shadow.Maps)
+                ||!ReferenceEquals(receipt.Frame,prepared.Input)||receipt.ContentSha256!=shadow.Definition.ContentSha256
+                ||receipt.Submission<=0||receipt.Submission>_completed)throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_NOT_READY");
+            foreach(var map in receipt.Maps){map.DrawnContentSha256=receipt.ContentSha256;map.SourceCompletedSubmission=receipt.Submission;}
         }
     }
     private void RequireGBufferMaterialShadowFrame(DirectionalShadowTarget shadow,PreparedGBufferLighting prepared)

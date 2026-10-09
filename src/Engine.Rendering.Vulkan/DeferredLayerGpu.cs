@@ -58,7 +58,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var layer in layers)
         {
             CompleteGBufferDraw(layer.GeometryTarget, layer.Geometry, layer.DrawCalls);
-            CompleteGBufferLighting(layer.LightingTarget);
+            CompleteGBufferLighting(layer.LightingTarget,layer.Lighting);
             layer.Layer.CompletedSubmission = _completed;
         }
     }

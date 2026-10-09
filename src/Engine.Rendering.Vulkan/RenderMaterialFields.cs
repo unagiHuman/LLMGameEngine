@@ -23,6 +23,8 @@ public sealed partial class ColorPipelineBuilder
 
 public sealed partial class ColorPipelinePlan
 {
+    /// <summary>Explicit retained numerical fields sampled by the completed Forward GPU1 frame.</summary>
+    public const string ForwardMaterialFieldCapability="forward-material-field-v1";
     private readonly RenderMaterialFieldInput[] materialInputs;
     private readonly HashSet<string> materialPrepassIds;
     internal IReadOnlyList<RenderMaterialFieldInput> MaterialInputs=>materialInputs;

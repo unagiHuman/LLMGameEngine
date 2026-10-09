@@ -93,9 +93,11 @@ internal sealed class ShaderCookDiskCache
     private const int MaximumFileBytes = 1048576;
     private const long MaximumEntryBytes = 32L * 1024 * 1024;
     private readonly string root;
+    private readonly string recipe;
     internal string DirectoryPath => root;
-    internal ShaderCookDiskCache(string directory)
+    internal ShaderCookDiskCache(string directory, string recipe)
     {
+        this.recipe = recipe;
         root = Path.GetFullPath(directory);
         NoReparseAncestors(root); Directory.CreateDirectory(root); NoReparseAncestors(root);
     }
@@ -137,7 +139,7 @@ internal sealed class ShaderCookDiskCache
         if (!Directory.Exists(entry)) return null;
         var manifest = JsonSerializer.Deserialize(ReadBounded(Path.Combine(entry, "cache.json"), 65536), ShaderCookCacheJson.Default.ShaderCookCacheManifest)
             ?? throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_SCHEMA");
-        if (manifest.SchemaVersion != 1 || manifest.Family != family || manifest.DependencyKey != key || manifest.Recipe != Recipe ||
+        if (manifest.SchemaVersion != 1 || manifest.Family != family || manifest.DependencyKey != key || manifest.Recipe != recipe ||
             manifest.CompilerSha256 != PostShaderPackage.CompilerBinarySha256 || manifest.Target != "spirv" || manifest.Profile != "spirv_1_3" || manifest.Flags != "-O2" ||
             manifest.Files is not { Length: > 0 and <= MaximumFiles }) throw new RenderContractException("AUTHORING_PERSISTENT_CACHE_CONTRACT");
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal); long bytes = 0;
@@ -185,7 +187,7 @@ internal sealed class ShaderCookDiskCache
         Directory.CreateDirectory(pending);
         try
         {
-            var manifest = new ShaderCookCacheManifest(1, family, key, Recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", "-O2",
+            var manifest = new ShaderCookCacheManifest(1, family, key, recipe, PostShaderPackage.CompilerBinarySha256, "spirv", "spirv_1_3", "-O2",
                 files.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new ShaderCookCacheFile(p.Key, p.Value.Length, PostShaderPackage.Hash(p.Value))).ToArray());
             foreach (var file in files) WriteNew(Path.Combine(pending, file.Key), file.Value);
             WriteNew(Path.Combine(pending, "cache.json"), JsonSerializer.SerializeToUtf8Bytes(manifest, ShaderCookCacheJson.Default.ShaderCookCacheManifest));

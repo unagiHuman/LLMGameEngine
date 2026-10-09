@@ -33,8 +33,12 @@ public static class ShaderEvaluator
         var values=EvaluateNodes(program,parameters,sampler);Vector3 Three(int i)=>new(values[i].X,values[i].Y,values[i].Z);
         var value=new MaterialSurfaceValue(values[s.BaseColor],values[s.Metallic].X,values[s.Roughness].X,Three(s.Emission),Three(s.Normal)){LightingRadiance=s.LightingRadiance is {} light?Three(light):null};
         if(value.LightingRadiance is {} radiance&&(!RenderMath.Finite(radiance)||radiance.X<0||radiance.Y<0||radiance.Z<0))throw ShaderErrors.Fail("SHADER_SURFACE_LIGHTING_VALUE","Lighting radiance must be finite and nonnegative.");
-        if(!RenderMath.Finite(value.BaseColor)||!float.IsFinite(value.Metallic)||!float.IsFinite(value.Roughness)||!RenderMath.Finite(value.Emission)||!RenderMath.Finite(value.Normal)||value.BaseColor.W!=1||value.BaseColor.X<0||value.BaseColor.Y<0||value.BaseColor.Z<0||value.Metallic is <0 or >1||value.Roughness is <0 or >1||value.Emission.X<0||value.Emission.Y<0||value.Emission.Z<0||!float.IsFinite(value.Normal.LengthSquared())||value.Normal.LengthSquared()<1e-8f)
-            throw ShaderErrors.Fail("SHADER_SURFACE_VALUE","Opaque surface fields must be finite, nonnegative colors, alpha one, metallic/roughness in [0,1] and a nonzero normal.");
+        bool validAlpha=MaterialShaderAuthoring.IsPremultiplied(program)?value.BaseColor.W is >=0 and <=1:value.BaseColor.W==1;
+        if(!RenderMath.Finite(value.BaseColor)||!float.IsFinite(value.Metallic)||!float.IsFinite(value.Roughness)||!RenderMath.Finite(value.Emission)||!RenderMath.Finite(value.Normal)||!validAlpha||value.BaseColor.X<0||value.BaseColor.Y<0||value.BaseColor.Z<0||value.Metallic is <0 or >1||value.Roughness is <0 or >1||value.Emission.X<0||value.Emission.Y<0||value.Emission.Z<0||!float.IsFinite(value.Normal.LengthSquared())||value.Normal.LengthSquared()<1e-8f)
+            throw ShaderErrors.Fail("SHADER_SURFACE_VALUE","Surface fields must be finite with valid opacity, nonnegative colors, metallic/roughness in [0,1] and a nonzero normal.");
+        if(s.Temporal is {} temporal){var point=Three(temporal.PreviousWorldPosition);float identity=values[temporal.Identity].X,reactive=values[temporal.Reactive].X;
+            if(!RenderMath.Finite(point)||!float.IsFinite(identity)||identity is <1 or >16777216||identity!=MathF.Floor(identity)||!float.IsFinite(reactive)||reactive is <0 or >1)throw ShaderErrors.Fail("SHADER_TEMPORAL_SURFACE_VALUE","Previous point must be finite; identity is exact1..16777216 and reactive is unit.");
+            value=value with{Temporal=new(point,values[temporal.Valid].X!=0,identity,reactive)};}
         return value;
     }
     private static Vector4[] EvaluateNodes(ShaderProgram program,IReadOnlyDictionary<string,Vector4> parameters,Func<string,Vector2,float,Vector4>? sampler,RenderViewInputs? cameraView=null,int depthWidth=0,int depthHeight=0)
@@ -42,7 +46,8 @@ public static class ShaderEvaluator
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(parameters);
         ShaderValidation.Program(program); var values = new Vector4[program.NodeData.Length];
         bool sampled=program.ResourceData.Length>0,view=RenderViewInputs.RequiresView(program),surface=program.SurfaceOutputs is not null;
-        foreach (ShaderNode node in program.NodeData)
+        var projectedDepthArguments=program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth).Select(n=>n.Arguments[0]).ToHashSet();
+        void EvaluateOne(ShaderNode node)
         {
             Vector4 A(int index) => values[node.Arguments[index]];
             Vector4 ViewValue()
@@ -55,8 +60,13 @@ public static class ShaderEvaluator
                     if(node.Operation==ShaderOperation.ViewTexelUv){var uv=RenderViewInputs.TexelUv(new(A(0).X,A(0).Y),depthWidth,depthHeight);return new(uv.X,uv.Y,0,0);}
                     if(node.Operation==ShaderOperation.ViewDepthMonotonic)return new(cameraView.DepthIsMonotonic(new(A(0).X,A(0).Y))?1:0,0,0,0);
                     if(node.Operation==ShaderOperation.ViewIncidentDirection)return new(cameraView.IncidentDirection(new(A(0).X,A(0).Y,A(0).Z)),0);
-                    if(node.Operation is ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth or ShaderOperation.ViewProjectedValid)
+                    if(node.Operation is ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth)
                     {
+                        if(projectedDepthArguments.Contains(node.Arguments[0]))
+                        {
+                            var projectedDepth=cameraView.ProjectWithDepth(new(A(0).X,A(0).Y,A(0).Z));
+                            return node.Operation==ShaderOperation.ViewProjectedUv?new(projectedDepth.Uv.X,projectedDepth.Uv.Y,0,0):new(node.Operation switch{ShaderOperation.ViewProjectedValid=>projectedDepth.Valid?1:0,ShaderOperation.ViewProjectedViewDepth=>projectedDepth.ViewDepth,_=>projectedDepth.DeviceDepth},0,0,0);
+                        }
                         var projected=cameraView.Project(new(A(0).X,A(0).Y,A(0).Z));
                         return node.Operation==ShaderOperation.ViewProjectedUv?new(projected.Uv.X,projected.Uv.Y,0,0):new(node.Operation==ShaderOperation.ViewProjectedValid?projected.Valid?1:0:projected.DeviceDepth,0,0,0);
                     }
@@ -113,6 +123,7 @@ public static class ShaderEvaluator
                 ShaderOperation.Broadcast => new(A(0).X, A(0).X, A(0).X, 0),
                 ShaderOperation.Rgb => new(A(0).X, A(0).Y, A(0).Z, 0),
                 ShaderOperation.Compose => new(A(0).X, A(0).Y, A(0).Z, A(1).X),
+                ShaderOperation.Components => SelectComponents(A(0), node.Values),
                 ShaderOperation.Max => Zip(A(0), A(1), node.Type, MathF.Max),
                 ShaderOperation.Min => Zip(A(0), A(1), node.Type, MathF.Min),
                 ShaderOperation.Dot => new(A(0).X * A(1).X + A(0).Y * A(1).Y + A(0).Z * A(1).Z, 0, 0, 0),
@@ -127,11 +138,45 @@ public static class ShaderEvaluator
                 ShaderOperation.Sample2D => Sample(),
                 ShaderOperation.Sample2DWhen => ConditionalSample(),
                 ShaderOperation.SampleSurfaceIdentity => throw ShaderErrors.Fail("SHADER_REFERENCE_SURFACE_IDENTITY", "Surface identity requires the actual integer ObjectId and same-frame Depth attachments; the generic floating-point sampler cannot provide this GPU context.", node),
+                ShaderOperation.FoldIndex or ShaderOperation.FoldAccumulator or ShaderOperation.FoldRange => throw ShaderErrors.Fail("SHADER_REFERENCE_FOLD", "Fold execution requires a trusted independent oracle or GPU capture.", node),
                 _ when RenderPreviousViewShader.IsOperation(node.Operation)=>throw ShaderErrors.Fail("SHADER_REFERENCE_PREVIOUS_VIEW", "Previous View projection requires the previous completed camera context; the current View reference is insufficient.", node),
                 _ when RenderViewShader.IsOperation(node.Operation)=>ViewValue(),
                 _ => throw ShaderErrors.Fail("SHADER_OPERATION_UNSUPPORTED", "The operation has no CPU reference.", node)
             };
             values[node.Id] = result;
+        }
+        if(!program.UsesConditionalRegions)
+        {
+            foreach(var node in program.NodeData)EvaluateOne(node);
+        }
+        else
+        {
+            var nodes=program.NodeData.ToArray();var regions=ShaderConditionalRegions.Validate(program);
+            foreach(var node in nodes.Where(n=>n.Operation is ShaderOperation.Input or ShaderOperation.Uniform))EvaluateOne(node);
+            void Finite(Vector4 value,ShaderNode node)
+            {
+                for(int i=0;i<ShaderTypes.Components(node.Type);i++)
+                    if(!float.IsFinite(Component(value,i)))throw ShaderErrors.Fail("SHADER_REFERENCE_NONFINITE","Conditional fallback and selected output must be finite.",node);
+            }
+            void EvaluateRange(int start,int end)
+            {
+                for(int i=start;i<end;i++)
+                {
+                    var region=regions.Values.Where(r=>r.Start==i&&r.Result.Id<end).OrderByDescending(r=>r.Result.Id).FirstOrDefault();
+                    if(region is not null)
+                    {
+                        var node=region.Result;var result=values[node.Arguments[1]];Finite(result,node);
+                        if(values[node.Arguments[0]].X!=0)
+                        {
+                            EvaluateRange(region.Start,node.Id);result=values[node.Arguments[2]];Finite(result,node);
+                        }
+                        values[node.Id]=result;i=node.Id;continue;
+                    }
+                    if(nodes[i].Operation is ShaderOperation.Input or ShaderOperation.Uniform)continue;
+                    EvaluateOne(nodes[i]);
+                }
+            }
+            EvaluateRange(0,nodes.Length);
         }
         Vector4 output = values[program.OutputNodeId];
         if (!float.IsFinite(output.X) || !float.IsFinite(output.Y) || !float.IsFinite(output.Z) || !float.IsFinite(output.W))
@@ -146,5 +191,8 @@ public static class ShaderEvaluator
         ShaderTypes.Components(type) >= 3 ? apply(value.Z) : 0, ShaderTypes.Components(type) >= 4 ? apply(value.W) : 0);
     private static Vector4 Zip(Vector4 a, Vector4 b, ShaderValueType type, Func<float, float, float> apply) => new(apply(a.X, b.X), ShaderTypes.Components(type) >= 2 ? apply(a.Y, b.Y) : 0,
         ShaderTypes.Components(type) >= 3 ? apply(a.Z, b.Z) : 0, ShaderTypes.Components(type) >= 4 ? apply(a.W, b.W) : 0);
+    private static Vector4 SelectComponents(Vector4 value, float[] indices) => new(Component(value, (int)indices[0]),
+        indices.Length >= 2 ? Component(value, (int)indices[1]) : 0, indices.Length >= 3 ? Component(value, (int)indices[2]) : 0,
+        indices.Length >= 4 ? Component(value, (int)indices[3]) : 0);
     private static float Component(Vector4 value, int index) => index switch { 0 => value.X, 1 => value.Y, 2 => value.Z, _ => value.W };
 }

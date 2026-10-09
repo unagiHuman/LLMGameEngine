@@ -60,6 +60,32 @@ public static class TemporalAntiAliasing
         var center=RenderViewShader.TexelUv(graph,uv);
         return ResolveColor(graph,currentColor,currentSource,previousColor,center,surface.HistoryUv,surface.HistoryAccepted,historyWeight,graph.Constant(.01f));
     }
+    /// <summary>Resolve a linear float4 2D sampled current source with the same 3x3 RGB clamp and alpha preservation
+    /// as ResolveSurface. This explicit entry point accepts texture2D handles, including linear sampled images;
+    /// the caller must bind the current source with nearest/clamp sampling at the current view's render extent.
+    /// A shader handle does not prove an image-resource origin or a matching render-view owner/extent: those
+    /// checks belong to the composing resource API. Color buffers, numeric/depth resources and cube handles
+    /// are outside this entry point. Previous color remains a linear color-buffer declaration; the composing
+    /// resource API also proves its History ownership.</summary>
+    public static ShaderTemporalResolve ResolveSurfaceSampled(ShaderGraphBuilder graph,
+        ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
+        ShaderSampled2D previousColor,ShaderTemporalSurface surface,ShaderExpr<ShaderFloat> historyWeight)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        if(surface is null||!ReferenceEquals(surface.Owner,graph)||!ReferenceEquals(currentColor.Builder,graph)||!ReferenceEquals(historyWeight.Builder,graph))
+            throw new RenderContractException("TEMPORAL_EFFECT_OWNER");
+        if(currentColor.Semantic!=ShaderSemantic.LinearColor)throw new RenderContractException("TEMPORAL_COLOR_CONTRACT");
+        Require(currentSource,"texture2D",ShaderSemantic.LinearColor);
+        Require(previousColor,"colorBuffer",ShaderSemantic.LinearColor);
+        if(currentSource.Type!=ShaderValueType.Float4||previousColor.Type!=ShaderValueType.Float4)
+            throw new RenderContractException("TEMPORAL_RESOURCE_CONTRACT");
+        if(!ReferenceEquals(currentSource.Owner,graph)||!ReferenceEquals(previousColor.Owner,graph))
+            throw new RenderContractException("TEMPORAL_RESOURCE_OWNER");
+        Register(graph);
+        var uv=graph.ReuseInput<ShaderFloat2>("uv",ShaderSemantic.None);
+        var center=RenderViewShader.TexelUv(graph,uv);
+        return ResolveColor(graph,currentColor,currentSource,previousColor,center,surface.HistoryUv,surface.HistoryAccepted,historyWeight,graph.Constant(.01f));
+    }
     private static ShaderTemporalResolve ResolveDepthChecked(ShaderGraphBuilder graph,
         ShaderExpr<ShaderFloat4> currentColor,ShaderSampled2D currentSource,
         ShaderSampled2D previousColor,ShaderSampled2D previousDepth,ShaderMotionSample reprojection,

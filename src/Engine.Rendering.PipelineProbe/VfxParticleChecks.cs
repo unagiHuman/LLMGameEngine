@@ -162,6 +162,7 @@ internal static partial class Program
             var twoScene=b.BuildFrame(Input(report.BuildHash).Binding,"view",shadowEnabled:false);s.Capture(twoScene.ToForwardFrameInput());var two=s.ReadPipelineTensor("extracted");
             double error=0;int lit=0;bool alpha=true;for(int i=0;i<one.Length;i+=4){alpha&=one[i+3]==two[i+3]&&one[i+3]==baseHdr[i+3];if(one[i]-baseHdr[i]>.1){lit++;for(int c=0;c<3;c++)error=Math.Max(error,Math.Abs(two[i+c]-(2*one[i+c]-baseHdr[i+c])));}}
             Check("vfx-additive-readonly-depth",lit>10&&error<.001&&alpha,"A second overlapping instance contributes exactly twice HDR radiance, including its farther triangles; opaque alpha is retained; error="+error);
+            VfxBlendSwitchGpu(s,twoScene.ToForwardFrameInput(),two);
             b.AddInstance("wall-object","wall","wall-material",Matrix4x4.Identity,1,false);
             var blocked=b.BuildFrame(Input(report.BuildHash).Binding,"view",shadowEnabled:false).ToForwardFrameInput();var blockedFrame=s.Capture(blocked);
             var background=blocked with{Scene=blocked.Scene with{Instances=blocked.Scene.Instances.Where(i=>i.MaterialIndex==1).ToArray()}};var noParticles=s.Capture(background);
@@ -169,5 +170,35 @@ internal static partial class Program
             SaveCompositionCapture("vfx-overlap",single,report,output);
         }
         finally{s.Dispose();report.Teardowns.Add(s.Resources());}
+    }
+    private static void VfxBlendSwitchGpu(PipelineDevelopmentSession session,ForwardFrameInput additiveInput,float[] additiveHdr)
+    {
+        // Do not Apply a new candidate/owner: warm native material and managed hash state must see
+        // the same Material ID change its explicit Raster mode, then return to the original mode.
+        long revision=session.Revision;
+        var additive=session.InspectMaterialPrograms().Single(p=>p.MaterialId=="particle");
+        var opaqueInput=additiveInput with{Scene=additiveInput.Scene with{Materials=additiveInput.Scene.Materials
+            .Select(m=>m.Id==additive.MaterialId?m with{Blend=ForwardMaterialBlend.Opaque}:m).ToArray()}};
+        session.Capture(opaqueInput);var opaqueHdr=session.ReadPipelineTensor("extracted");
+        var opaque=session.InspectMaterialPrograms().Single(p=>p.MaterialId==additive.MaterialId);
+        var opaqueWarm=session.Resources();session.Draw(opaqueInput);var opaqueRepeated=session.Resources();
+        var opaqueAgain=session.InspectMaterialPrograms().Single(p=>p.MaterialId==additive.MaterialId);
+        session.Capture(additiveInput);var restoredHdr=session.ReadPipelineTensor("extracted");
+        var restored=session.InspectMaterialPrograms().Single(p=>p.MaterialId==additive.MaterialId);
+        var additiveWarm=session.Resources();session.Draw(additiveInput);var additiveRepeated=session.Resources();
+        var additiveAgain=session.InspectMaterialPrograms().Single(p=>p.MaterialId==additive.MaterialId);
+        bool pipelines=additive.Blend==ForwardMaterialBlend.Additive&&opaque.Blend==ForwardMaterialBlend.Opaque&&restored.Blend==ForwardMaterialBlend.Additive
+            &&additive.Pipeline!=0&&opaque.Pipeline!=0&&restored.Pipeline!=0&&additive.DrawnForward&&opaque.DrawnForward&&restored.DrawnForward
+            &&additive.PipelineLayout==opaque.PipelineLayout&&additive.PipelineLayout==restored.PipelineLayout
+            &&additive.ProgramId==opaque.ProgramId&&additive.ProgramId==restored.ProgramId
+            &&additive.BindingSha256==opaque.BindingSha256&&additive.BindingSha256==restored.BindingSha256;
+        bool repeats=opaqueAgain.Blend==ForwardMaterialBlend.Opaque&&opaqueAgain.Pipeline==opaque.Pipeline
+            &&additiveAgain.Blend==ForwardMaterialBlend.Additive&&additiveAgain.Pipeline==restored.Pipeline
+            &&opaqueRepeated.Created==opaqueWarm.Created&&opaqueRepeated.Destroyed==opaqueWarm.Destroyed&&opaqueRepeated.AllocationBytes==opaqueWarm.AllocationBytes
+            &&additiveRepeated.Created==additiveWarm.Created&&additiveRepeated.Destroyed==additiveWarm.Destroyed&&additiveRepeated.AllocationBytes==additiveWarm.AllocationBytes;
+        int brighter=0;for(int i=0;i<additiveHdr.Length;i+=4)if(additiveHdr[i]>opaqueHdr[i])brighter++;
+        bool hdr=brighter>10&&SameBits(additiveHdr,restoredHdr);
+        Check("vfx-same-owner-blend-switch",session.Revision==revision&&pipelines&&repeats&&hdr,
+            "Same owner/Material ID Additive->Opaque->Additive selects the corresponding native pipeline, restores exact HDR and keeps repeated-mode Draw allocation stable; pipelines="+pipelines+" repeats="+repeats+" hdr="+hdr+" brighterPixels="+brighter+". The enclosing fixture teardown is included in vfx-native-reclaimed.");
     }
 }

@@ -1,5 +1,10 @@
 # 計画書の索引
 
+AI用の制作素材は[索引](../assets/showcase/ai-samples.json)／[使い方](../assets/showcase/README.md)から探す。炎の`vfx.campfire-volume-flow`は[metadata](../assets/showcase/vfx-fire-lab/ai-sample.json)にSource・Live入口・調整点・品質所見を登録し、実録画をSample内の`preview.gif`へ保存した。新規炎制作では登録Sourceを複製し、公開C#から演出を調整する。現在の細部品質の残務と限定Runtimeを完成見本の認証へ読み替えない。
+
+2026-10-09のVFX追加は[炎の立体感と煙の流れ](vfx-volume-flow-progress.md)／[公開契約](../spec/vfx-volume-flow-v1.md)。一般の有界ellipsoid発光／吸収と、出生点のcurl解析変位を公開C#へ追加し、Sampleで16stepの体積炎・横風・裂けた煙を選択した。21Pass／20Buffer／4History、1080pだけ既存StorageBudget128MiBを明示し、既定と上限を維持。凍結限定CoreCLR／Forward／GPU1でfocused118（CPU含む）／Catalog76、3atlas owned499,458bytes・bindingなしcold、実共有720／Camera719・4History世代1・通常転送0・正常回収を確認。[実GIF](../assets/showcase/vfx-fire-lab/preview.gif)／[completion](../artifacts/vfx-volume-flow/completion.json)。全36 query span中央値5.499ms／Volume2Pass .785msは共有copy／Presentを含まず、安定60を認証しない。旧Smoke生成Source11hashを維持。固定timeの旧新多視点を別録画し、炎の細かい破断・広い煙渦と自然な分裂、joint optics・体積Temporal・局所影・流体／燃焼、GPU2／Native／SDK／他Targetは残務。root並行Rendering閉包と全root Buildをこの製品へ読み替えず、以下の旧「次」は各時点の履歴として読む。
+
+
 2026-10-09のVFX現在地はV2：[有限GPU Emitter・進捗と性能](vfx-gpu-emitters-progress.md) / [公開C#・入力と保存](../spec/vfx-gpu-emitters-v1.md) / [火花・雨・粉塵の制作例](../assets/showcase/vfx-emitter-lab/README.md)。rate／burst／開始停止／Move／Kill／pause-step、有限ring再利用、3 NumericHistoryとJSON26の明示入力役割を追加。focused34・別process復元2・旧V1回帰32・既存API90確認passed、1080p共有火花600／雨180／粉塵180frame、通常画像転送0と回収を確認した。次はV3のbillboard／alpha透明／煙。Color Historyとの混在／Forward GPU2／最大負荷・安定60／NativeAOT／SDK／他Targetは後続。以下は各工程の履歴。
 
 2026-10-09のVFX現在地: [GPUパーティクル・追加計画](vfx-gpu-particles-plan.md) / [限定V1進捗・検証台帳](vfx-gpu-particles-progress.md) / [公開C#契約](../spec/vfx-gpu-particles-v1.md)。各セッションをmainへ統合して分岐したcodex/vfxで、Windows CoreCLR／HDR Forward／GPU受付容量1（GPU1）を対象に、固定tetrahedral GPU火花・2 NumericHistory・JSON25／Geometry前依存・AdditiveをSource実装した。必要featureをLive Profileへ明示し、GPU state保存はcold再開始とする。Forward GPU2は未対応、focused32／既存API89確認passed、1080p共有180frame・通常画像転送0・回収とNoProfile600frameを確認。安定60／NativeAOT／SDK／他Targetは未認証。Emitter／保存拡張→煙と透明の時間品質→大量粒子→ribbon／Scene連携は後続で、描画10.67・物理・RenderThreadの既存成果を再利用する。

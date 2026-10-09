@@ -43,6 +43,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own(); if (capacity == 1) return;
         if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
+        if(_pipelinePaths?.ColorPipeline?.UsesViewHistory==true||UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
         if (!_gpuPresentation || !FusedDeferredFrame) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
         if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
         if (_legacySharedCopy || _legacyCpuPreparation) throw new RenderContractException("GPU_FRAMES_LEGACY_UNSUPPORTED");

@@ -6,7 +6,16 @@ namespace Engine.Rendering.Vulkan;
 public sealed record PreparedRendererRequest(DevelopmentPipelinePackage Package, ForwardFrameInput Frame, bool GpuPresentation = false);
 public enum PreparedRendererSetStage { Preparing, Ready, Completed, Canceled, Failed }
 public sealed record PreparedRendererRetirement(ForwardNativeResources Resources, ForwardReloadObservation Observation, SharedGpuProducerObservation Sharing);
-public sealed record PreparedRendererSetup(int Index, RendererInitializationTiming[] Timings, DriverPipelineCacheObservation Cache);
+public sealed record PreparedRendererSetup(int Index, RendererInitializationTiming[] Timings, DriverPipelineCacheObservation Cache)
+{
+    public double CreationMilliseconds { get; init; }
+    public double ValidationMilliseconds { get; init; }
+    public double FiniteReferenceMilliseconds { get; init; }
+    public long FiniteReadbackBytes { get; init; }
+    public bool FiniteReferenceMatched { get; init; }
+    public string[] PassIds { get; init; } = [];
+    public ColorHistoryState[] History { get; init; } = [];
+}
 public sealed record PreparedRendererSetObservation(PreparedRendererSetStage Stage, string? Code, bool Finished,
     double SetupAndValidationMilliseconds, double TeardownMilliseconds, ForwardNativeResources[] Teardowns)
 {
@@ -15,25 +24,36 @@ public sealed record PreparedRendererSetObservation(PreparedRendererSetStage Sta
 }
 
 /// <summary>Up to two private GPU candidates on one background lane. Take does not retire the old owner; callers validate their final frame before CommitRetire.</summary>
-public sealed class PreparedRendererSet : IDisposable
+public sealed partial class PreparedRendererSet : IDisposable
 {
     private sealed class Entry { internal ForwardRenderer.IdleTransfer? Candidate; internal ForwardRenderer? Taken, Adopted; internal bool Resolved, Accepted; }
     private sealed class Preparation
     {
-        internal PreparedRendererRequest[]? Frozen;
+        internal OwnedRequest[]? Frozen;
         internal Func<CancellationToken, PreparedRendererRequest[]>? Factory;
-        internal PreparedRendererRequest[] Produce(int count, CancellationToken cancellation)
+        internal Func<CancellationToken, PreparedRendererDeclarationRequest[]>? DeclarationFactory;
+        internal OwnedRequest[] Produce(int count, CancellationToken cancellation)
         {
             try
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (Frozen is { } frozen) return frozen;
-                var requests = Factory!(cancellation); cancellation.ThrowIfCancellationRequested();
-                var owned = FreezeRequests(requests, count, cancellation); cancellation.ThrowIfCancellationRequested(); return owned;
+                OwnedRequest[] owned;
+                if (Factory is { } factory)
+                {
+                    var requests = factory(cancellation); cancellation.ThrowIfCancellationRequested();
+                    owned = FreezeRequests(requests, count, cancellation).Select(r => new OwnedRequest(r, null)).ToArray();
+                }
+                else
+                {
+                    var requests = DeclarationFactory!(cancellation); cancellation.ThrowIfCancellationRequested();
+                    owned = FreezeDeclarations(requests, count, cancellation);
+                }
+                cancellation.ThrowIfCancellationRequested(); return owned;
             }
             finally { Clear(); }
         }
-        internal void Clear() { Frozen = null; Factory = null; }
+        internal void Clear() { Frozen = null; Factory = null; DeclarationFactory = null; }
     }
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly object gate = new();
@@ -55,7 +75,8 @@ public sealed class PreparedRendererSet : IDisposable
         ArgumentNullException.ThrowIfNull(requests); if (requests.Length is < 1 or > 2) throw new RenderContractException("RENDER_BACKGROUND_CANDIDATE_COUNT");
         options ??= new(); options.Validate();
         var frozen = FreezeRequests(requests, requests.Length, CancellationToken.None);
-        entries = frozen.Select(_ => new Entry()).ToArray(); Start(new() { Frozen = frozen }, options);
+        entries = frozen.Select(_ => new Entry()).ToArray();
+        Start(new() { Frozen = frozen.Select(r => new OwnedRequest(r, null)).ToArray() }, options);
     }
     /// <summary>Runs the request factory and private frame freezing on the existing single background lane.
     /// The invoking thread remains the Take/Accept/Retire owner. The factory must use private immutable inputs,
@@ -84,7 +105,12 @@ public sealed class PreparedRendererSet : IDisposable
     private void Start(Preparation preparation, RenderBackgroundOptions options)
     {
         RenderBackgroundLane? lane = null;
-        try { var acquired = RenderBackgroundLane.Acquire(); lane = acquired; options.Start(() => Run(preparation, options, acquired), "Engine Renderer Candidates"); }
+        try
+        {
+            var acquired = RenderBackgroundLane.Acquire(); lane = acquired;
+            if (ExecutionContext.IsFlowSuppressed()) options.Start(() => Run(preparation, options, acquired), "Engine Renderer Candidates");
+            else { using (ExecutionContext.SuppressFlow()) options.Start(() => Run(preparation, options, acquired), "Engine Renderer Candidates"); }
+        }
         catch { preparation.Clear(); lane?.Dispose(); cancellation.Dispose(); decision.Dispose(); throw; }
     }
     public ForwardRenderer TakeCandidate(int index)
@@ -173,7 +199,7 @@ public sealed class PreparedRendererSet : IDisposable
         long start = Stopwatch.GetTimestamp(); double preparedMs = 0, teardownMs = 0;
         var receipts = new List<PreparedRendererRetirement>(); var setups = new List<PreparedRendererSetup>();
         ForwardRenderer? constructing = null; var stage = PreparedRendererSetStage.Failed; string? code = null;
-        PreparedRendererRequest[]? requests = null;
+        OwnedRequest[]? requests = null;
         bool cleanupFailed = false;
         void Retire(ForwardRenderer renderer)
         {
@@ -192,9 +218,23 @@ public sealed class PreparedRendererSet : IDisposable
             requests = preparation.Produce(entries.Length, cancellation.Token);
             for (int i = 0; i < requests.Length; i++)
             {
-                cancellation.Token.ThrowIfCancellationRequested(); var request = requests[i]; constructing = options.Create(request.Package, request.GpuPresentation);
-                setups.Add(new(i, constructing.InitializationTimings(), constructing.DriverPipelineCacheObservation()));
-                PipelineCandidateValidation.Validate(constructing, request.Package.OwnedRuntimePaths().Effects, request.Frame, out _, out _, cancellation.Token, options, captureColor: false);
+                cancellation.Token.ThrowIfCancellationRequested(); var request = requests[i];
+                long creationStarted = Stopwatch.GetTimestamp();
+                constructing = CreatePreparedRenderer(request, options);
+                double creationMilliseconds = Stopwatch.GetElapsedTime(creationStarted).TotalMilliseconds;
+                setups.Add(new(i, constructing.InitializationTimings(), constructing.DriverPipelineCacheObservation())
+                    { CreationMilliseconds = creationMilliseconds });
+                if (request.Declaration is { } declaration)
+                {
+                    setups[i] = ValidateDeclaration(constructing, declaration, setups[i], cancellation.Token, options, out var finiteFailure);
+                    if (finiteFailure is not null) throw finiteFailure;
+                }
+                else
+                {
+                    var legacy = request.Legacy!;
+                    PipelineCandidateValidation.Validate(constructing, legacy.Package.OwnedRuntimePaths().Effects,
+                        legacy.Frame, out _, out _, cancellation.Token, options, captureColor: false);
+                }
                 var transfer = constructing.DetachUnsharedIdle(); constructing = null;
                 lock (gate) { entries[i].Candidate = transfer; cancellation.Token.ThrowIfCancellationRequested(); }
                 options.Yield(cancellation.Token);

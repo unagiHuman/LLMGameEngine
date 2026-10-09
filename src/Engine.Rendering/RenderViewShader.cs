@@ -5,10 +5,14 @@ public sealed record ShaderViewSurface(ShaderExpr<ShaderFloat3> WorldPosition,Sh
     ShaderExpr<ShaderFloat> CameraDistance,ShaderExpr<ShaderBool> Valid);
 /// <summary>Projection into the current Vulkan view. Invalid finite positions produce zero coordinates.</summary>
 public sealed record ShaderViewProjection(ShaderExpr<ShaderFloat2> Uv,ShaderExpr<ShaderFloat> DeviceDepth,ShaderExpr<ShaderBool> Valid);
+/// <summary>Current-view projection and signed linear distance along the camera's forward axis, computed from the same world point.</summary>
+public sealed record ShaderViewDepthProjection(ShaderExpr<ShaderFloat2> Uv,ShaderExpr<ShaderFloat> DeviceDepth,
+    ShaderExpr<ShaderFloat> ViewDepth,ShaderExpr<ShaderBool> Valid);
 
 /// <summary>Camera operations for public Color and numerical Compute declarations; camera values remain runtime-owned.</summary>
 public static class RenderViewShader
 {
+    public const string ProjectedViewDepthCapability = "projected-view-depth-v1";
     public static ShaderViewSurface Reconstruct(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderFloat> deviceDepth,ShaderSourceSpan? source=null)
     {
         ArgumentNullException.ThrowIfNull(graph);
@@ -18,6 +22,12 @@ public static class RenderViewShader
     {
         ArgumentNullException.ThrowIfNull(graph);
         return graph.ProjectView(worldPosition,source);
+    }
+    /// <summary>Project one known world point and obtain its linear View depth without an inverse reconstruction. Invalid finite projections return zero coordinates and depths.</summary>
+    public static ShaderViewDepthProjection ProjectWithDepth(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat3> worldPosition,ShaderSourceSpan? source=null)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        return graph.ProjectViewWithDepth(worldPosition,source);
     }
     public static ShaderExpr<ShaderFloat3> Eye(ShaderGraphBuilder graph,ShaderSourceSpan? source=null)
     {ArgumentNullException.ThrowIfNull(graph);return graph.ViewEye(source);}
@@ -34,7 +44,9 @@ public static class RenderViewShader
     {ArgumentNullException.ThrowIfNull(graph);return graph.ViewIncidentDirection(worldPosition,source);}
     internal static bool IsOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth
         or ShaderOperation.ViewDistance or ShaderOperation.ViewValid or ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth
-        or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewEye or ShaderOperation.ViewTexelUv or ShaderOperation.ViewIncidentDirection or ShaderOperation.ViewTexelSize or ShaderOperation.ViewDepthMonotonic;
+        or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth or ShaderOperation.ViewEye or ShaderOperation.ViewTexelUv or ShaderOperation.ViewIncidentDirection or ShaderOperation.ViewTexelSize or ShaderOperation.ViewDepthMonotonic;
+    public static bool RequiresProjectedViewDepth(ShaderProgram program)
+    {ArgumentNullException.ThrowIfNull(program);return program.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.ViewProjectedViewDepth);}
     public static bool RequiresCoordinates(ShaderProgram program)
     {ArgumentNullException.ThrowIfNull(program);return program.NodeData.ToArray().Any(n=>IsOperation(n.Operation));}
 }
@@ -56,6 +68,14 @@ public sealed partial class ShaderGraphBuilder
         int[] args=[Own(position).Id];var span=source??new("<RenderViewShader.Project>");
         return new(Append<ShaderFloat2>(ShaderOperation.ViewProjectedUv,ShaderSemantic.None,args,[],null,span),
             Append<ShaderFloat>(ShaderOperation.ViewProjectedDepth,ShaderSemantic.None,args,[],null,span),
+            Append<ShaderBool>(ShaderOperation.ViewProjectedValid,ShaderSemantic.None,args,[],null,span));
+    }
+    internal ShaderViewDepthProjection ProjectViewWithDepth(ShaderExpr<ShaderFloat3> position,ShaderSourceSpan? source)
+    {
+        int[] args=[Own(position).Id];var span=source??new("<RenderViewShader.ProjectWithDepth>");
+        return new(Append<ShaderFloat2>(ShaderOperation.ViewProjectedUv,ShaderSemantic.None,args,[],null,span),
+            Append<ShaderFloat>(ShaderOperation.ViewProjectedDepth,ShaderSemantic.None,args,[],null,span),
+            Append<ShaderFloat>(ShaderOperation.ViewProjectedViewDepth,ShaderSemantic.None,args,[],null,span),
             Append<ShaderBool>(ShaderOperation.ViewProjectedValid,ShaderSemantic.None,args,[],null,span));
     }
     internal ShaderExpr<ShaderFloat3> ViewEye(ShaderSourceSpan? source)=>Append<ShaderFloat3>(ShaderOperation.ViewEye,ShaderSemantic.WorldPosition,[],[],null,source??new("<RenderViewShader.Eye>"));

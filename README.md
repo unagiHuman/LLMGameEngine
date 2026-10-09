@@ -1,5 +1,10 @@
 # C# LLM-first Game Engine
 
+AI用の制作素材は[索引](assets/showcase/ai-samples.json)／[使い方](assets/showcase/README.md)から探す。炎の`vfx.campfire-volume-flow`は[metadata](assets/showcase/vfx-fire-lab/ai-sample.json)にSource・Live入口・調整点・品質所見を登録し、実録画をSample内の`preview.gif`へ保存した。新規炎制作では登録Sourceを複製し、公開C#から演出を調整する。現在の細部品質の残務と限定Runtimeを完成見本の認証へ読み替えない。
+
+2026-10-09のVFX追加は[炎の立体感と煙の流れ](plans/vfx-volume-flow-progress.md)／[公開契約](spec/vfx-volume-flow-v1.md)。一般の有界ellipsoid発光／吸収と、出生点のcurl解析変位を公開C#へ追加し、Sampleで16stepの体積炎・横風・裂けた煙を選択した。21Pass／20Buffer／4History、1080pだけ既存StorageBudget128MiBを明示し、既定と上限を維持。凍結限定CoreCLR／Forward／GPU1でfocused118（CPU含む）／Catalog76、3atlas owned499,458bytes・bindingなしcold、実共有720／Camera719・4History世代1・通常転送0・正常回収を確認。[実GIF](assets/showcase/vfx-fire-lab/preview.gif)／[completion](artifacts/vfx-volume-flow/completion.json)。全36 query span中央値5.499ms／Volume2Pass .785msは共有copy／Presentを含まず、安定60を認証しない。旧Smoke生成Source11hashを維持。固定timeの旧新多視点を別録画し、炎の細かい破断・広い煙渦と自然な分裂、joint optics・体積Temporal・局所影・流体／燃焼、GPU2／Native／SDK／他Targetは残務。root並行Rendering閉包と全root Buildをこの製品へ読み替えず、以下の旧「次」は各時点の履歴として読む。
+
+
 エンジンSDKとゲーム単体のビルド方法は[操作ガイド](spec/build-workflow-v1.md)。初回は `eng/engine.ps1 sdk setup`、配布エンジンは `sdk build`、独立ゲームはSDKの `new-game.ps1`／`build-game.ps1` を使う。[ビルドスキル](.agents/skills/llmgameengine-build/SKILL.md)も利用できる。
 
 物理の最新追加は[ControllerのLoad応答改善](plans/physics-controller-load-performance-progress.md)。受理済み状態のコピー・保存・保留編集で証明を再利用し、実ConsoleをCoreCLR94.0→48.5秒／NativeAOT102.6→53.0秒へ短縮した。外部の全履歴・幾何検査と完全保存を維持し、両Runtime各132検査、4別PID128Tick、SDK8・画像一致・正常回収を確認。[再利用条件と計測契約](spec/physics-controller-load-performance-v1.md)。全履歴コストが残り、応答は現在も数十秒かかる。以下の証明削減・90秒Loadを「次」とする記述は直前工程の履歴として読む。

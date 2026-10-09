@@ -122,10 +122,19 @@ public sealed class WorldTerrainHeight
 public sealed class WorldTerrainHeightBinding
 {
     public WorldTerrainHeight Source { get; }
+    /// <summary>The immutable shared Data atlas, or null when Bind owns the source's standalone texture.</summary>
+    public Texture2DAsset? Atlas { get; }
+    /// <summary>Level-zero texture dimensions. Atlas tile positions are integer texel coordinates.</summary>
+    public Vector2 AtlasSize { get; }
+    public Vector2 TexelOrigin { get; }
     internal RenderShaderBuilder Shader { get; }
     internal ShaderSampled2D Texture { get; }
-    internal WorldTerrainHeightBinding(WorldTerrainHeight source, RenderShaderBuilder shader, ShaderSampled2D texture)
-    { Source = source; Shader = shader; Texture = texture; }
+    internal WorldTerrainHeightBinding(WorldTerrainHeight source, RenderShaderBuilder shader, ShaderSampled2D texture,
+        Texture2DAsset? atlas = null, int x = 0, int y = 0)
+    {
+        Source = source; Shader = shader; Texture = texture; Atlas = atlas;
+        AtlasSize = new(atlas?.Width ?? source.Width, atlas?.Height ?? source.Height); TexelOrigin = new(x, y);
+    }
     public ShaderWorldTerrainHeightSample SampleWithGradient(ShaderExpr<ShaderFloat3> worldPosition)
         => WorldTerrainHeightAuthoring.SampleWithGradient(this, worldPosition);
     public ShaderExpr<ShaderFloat> Sample(ShaderExpr<ShaderFloat3> worldPosition) => SampleWithGradient(worldPosition).Height;
@@ -149,6 +158,29 @@ public static class WorldTerrainHeightAuthoring
             throw new RenderContractException("WORLD_TERRAIN_HEIGHT_STAGE");
         return new(source, shader, shader.Texture(bindingName, source.Texture));
     }
+    /// <summary>Read an exact copy of the source's RGBA float-byte knots inside a shared immutable Data atlas.
+    /// The complete tile must match before any Shader resource is declared. Explicit LOD zero texel centres
+    /// permit Nearest filtering, or Linear filtering when both atlas dimensions are powers of two.</summary>
+    public static WorldTerrainHeightBinding BindAtlas(RenderShaderBuilder shader, WorldTerrainHeight source,
+        Texture2DAsset atlas, int x, int y, string bindingName = "worldTerrainHeightAtlas")
+    {
+        ArgumentNullException.ThrowIfNull(shader); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(atlas);
+        if (shader.Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute or RenderShaderKind.Material))
+            throw new RenderContractException("WORLD_TERRAIN_HEIGHT_STAGE");
+        if (atlas.ColorSpace != TextureColorSpace.Data)
+            throw new RenderContractException("WORLD_TERRAIN_HEIGHT_ATLAS_FORMAT");
+        if (atlas.Filter is not (TextureFilter.Nearest or TextureFilter.Linear)
+            || atlas.Filter == TextureFilter.Linear && (!BitOperations.IsPow2((uint)atlas.Width) || !BitOperations.IsPow2((uint)atlas.Height)))
+            throw new RenderContractException("WORLD_TERRAIN_HEIGHT_ATLAS_FILTER");
+        if (x < 0 || y < 0 || x > atlas.Width - source.Width || y > atlas.Height - source.Height)
+            throw new RenderContractException("WORLD_TERRAIN_HEIGHT_ATLAS_BOUNDS");
+        var sourceBytes = source.Texture.CopyMip(0); var atlasBytes = atlas.CopyMip(0);
+        for (int row = 0; row < source.Height; row++)
+            if (!sourceBytes.AsSpan(row * source.Width * 4, source.Width * 4)
+                .SequenceEqual(atlasBytes.AsSpan(((y + row) * atlas.Width + x) * 4, source.Width * 4)))
+                throw new RenderContractException("WORLD_TERRAIN_HEIGHT_ATLAS_BYTES");
+        return new(source, shader, shader.Texture(bindingName, atlas), atlas, x, y);
+    }
     public static ShaderExpr<ShaderFloat> Sample(RenderShaderBuilder shader, WorldTerrainHeight source,
         ShaderExpr<ShaderFloat3> worldPosition, string bindingName = "worldTerrainHeight")
         => SampleWithGradient(shader, source, worldPosition, bindingName).Height;
@@ -169,10 +201,17 @@ public static class WorldTerrainHeightAuthoring
             "(" + Finite("p") + "&&" + Finite(coordinate) + "?" + coordinate + ":float2(" + Invalid + "))");
         var uv = g.Call<ShaderFloat2>("terrainHeightWorldUv", Source, ShaderValue.From(worldPosition),
             ShaderValue.From(g.Constant(domain.Origin)), ShaderValue.From(g.Constant(domain.Size)));
-        Native(g, "terrainHeightTapUv", ShaderValueType.Float2,
-            [new("uv", ShaderValueType.Float2), new("size", ShaderValueType.Float2), new("offset", ShaderValueType.Float2), new("weights", ShaderValueType.Float)],
-            "(" + Finite("uv") + "?(weights==1.0?clamp(saturate(uv)*(size-1.0)-min(floor(saturate(uv)*(size-1.0)),size-2.0),0.0,1.0)"
-            + ":(min(floor(saturate(uv)*(size-1.0)),size-2.0)+offset+0.5)/size):float2(0.5)/size)");
+        if (binding.Atlas is null)
+            Native(g, "terrainHeightTapUv", ShaderValueType.Float2,
+                [new("uv", ShaderValueType.Float2), new("size", ShaderValueType.Float2), new("offset", ShaderValueType.Float2), new("weights", ShaderValueType.Float)],
+                "(" + Finite("uv") + "?(weights==1.0?clamp(saturate(uv)*(size-1.0)-min(floor(saturate(uv)*(size-1.0)),size-2.0),0.0,1.0)"
+                + ":(min(floor(saturate(uv)*(size-1.0)),size-2.0)+offset+0.5)/size):float2(0.5)/size)");
+        else
+            Native(g, "terrainHeightAtlasTapUv", ShaderValueType.Float2,
+                [new("uv", ShaderValueType.Float2), new("size", ShaderValueType.Float2), new("offset", ShaderValueType.Float2),
+                 new("atlasSize", ShaderValueType.Float2), new("origin", ShaderValueType.Float2), new("weights", ShaderValueType.Float)],
+                "(" + Finite("uv") + "?(weights==1.0?clamp(saturate(uv)*(size-1.0)-min(floor(saturate(uv)*(size-1.0)),size-2.0),0.0,1.0)"
+                + ":(min(floor(saturate(uv)*(size-1.0)),size-2.0)+offset+origin+0.5)/atlasSize):(origin+0.5)/atlasSize)");
         string Bytes(string component) => "uint3(round(v." + component + "*255.0),0,0).x";
         string decoded = "asfloat(" + Bytes("x") + "|(" + Bytes("y") + "<<8)|(" + Bytes("z") + "<<16)|(" + Bytes("w") + "<<24))";
         Native(g, "terrainHeightDecode", ShaderValueType.Float, [new("v", ShaderValueType.Float4)],
@@ -181,14 +220,22 @@ public static class WorldTerrainHeightAuthoring
         Vector2[] offsets = [Vector2.Zero, Vector2.UnitX, Vector2.UnitY, Vector2.One];
         for (int i = 0; i < 4; i++)
         {
-            var tapUv = g.Call<ShaderFloat2>("terrainHeightTapUv", Source, ShaderValue.From(uv), ShaderValue.From(dimensions),
-                ShaderValue.From(g.Constant(offsets[i])), ShaderValue.From(g.Constant(0f)));
+            var tapUv = binding.Atlas is null
+                ? g.Call<ShaderFloat2>("terrainHeightTapUv", Source, ShaderValue.From(uv), ShaderValue.From(dimensions),
+                    ShaderValue.From(g.Constant(offsets[i])), ShaderValue.From(g.Constant(0f)))
+                : g.Call<ShaderFloat2>("terrainHeightAtlasTapUv", Source, ShaderValue.From(uv), ShaderValue.From(dimensions),
+                    ShaderValue.From(g.Constant(offsets[i])), ShaderValue.From(g.Constant(binding.AtlasSize)), ShaderValue.From(g.Constant(binding.TexelOrigin)),
+                    ShaderValue.From(g.Constant(0f)));
             taps[i] = g.Call<ShaderFloat>("terrainHeightDecode", Source, ShaderValue.From(g.Sample(binding.Texture, tapUv, g.Constant(0f))));
         }
         // Evaluate the cell fraction before normalization to texel centres. Reconstructing it from
         // normalized tap UV can flip the chosen diagonal through an avoidable floating-point round trip.
-        var weights = g.Call<ShaderFloat2>("terrainHeightTapUv", Source, ShaderValue.From(uv), ShaderValue.From(dimensions),
-            ShaderValue.From(g.Constant(Vector2.Zero)), ShaderValue.From(g.Constant(1f)));
+        var weights = binding.Atlas is null
+            ? g.Call<ShaderFloat2>("terrainHeightTapUv", Source, ShaderValue.From(uv), ShaderValue.From(dimensions),
+                ShaderValue.From(g.Constant(Vector2.Zero)), ShaderValue.From(g.Constant(1f)))
+            : g.Call<ShaderFloat2>("terrainHeightAtlasTapUv", Source, ShaderValue.From(uv), ShaderValue.From(dimensions),
+                ShaderValue.From(g.Constant(Vector2.Zero)), ShaderValue.From(g.Constant(binding.AtlasSize)), ShaderValue.From(g.Constant(binding.TexelOrigin)),
+                ShaderValue.From(g.Constant(1f)));
         string valid = Finite("uv") + "&&" + Finite("w") + "&&" + Finite("float4(a,b,c,d)")
             + "&&all(abs(float4(a,b,c,d))<=100000.0)&&(all(uv>=0.0)&&all(uv<=1.0)||boundary==0.0)";
         Native(g, "terrainHeightTriangle", ShaderValueType.Float,

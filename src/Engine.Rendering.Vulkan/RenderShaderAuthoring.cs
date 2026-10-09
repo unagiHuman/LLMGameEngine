@@ -178,6 +178,30 @@ public sealed class RenderShaderBuilder
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         return new(owner, Kind, Graph.BuildSurface(entry, surface), uniforms, samples,lighting,cubes,shadows);
     }
+    /// <summary>Explicit HDR Forward premultiplied surface. BaseColor.w is finite opacity in [0,1];
+    /// the backend multiplies final linear radiance once. Existing BuildSurface keeps opaque alpha one.</summary>
+    public RenderShaderDefinition BuildPremultipliedSurface(string entry,ShaderMaterialSurface surface)
+        =>BuildSurface(MaterialShaderAuthoring.PremultipliedEntryPoint(entry),surface);
+    /// <summary>Opt-in corresponding previous-world point, identity and reactive MRT guides. Existing opaque guides remain opaque.</summary>
+    public RenderShaderDefinition BuildPremultipliedTemporalSurface(string entry,ShaderMaterialSurface surface,ShaderMaterialTemporalSurface temporal)
+        {ArgumentNullException.ThrowIfNull(temporal);return BuildSurface(MaterialShaderAuthoring.PremultipliedTemporalEntryPoint(entry),surface with{Temporal=temporal});}
+    public ShaderExpr<ShaderFloat3> MaterialPreviousCameraRight()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat3>("materialPreviousCameraRight",ShaderSemantic.WorldDirection);}
+    public ShaderExpr<ShaderFloat3> MaterialPreviousCameraUp()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat3>("materialPreviousCameraUp",ShaderSemantic.WorldDirection);}
+    public ShaderExpr<ShaderBool> MaterialPreviousCameraValid()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderBool>("materialPreviousCameraValid",ShaderSemantic.None);}
+    /// <summary>Same-view opaque-only device depth sampled after opaque Raster. Artistic device-depth units, not metres.</summary>
+    public ShaderExpr<ShaderFloat> MaterialOpaqueDeviceDepth()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("opaqueDeviceDepth",ShaderSemantic.None);}
+    /// <summary>Current Fragment Vulkan device depth in [0,1]. Available only to an explicitly premultiplied surface.</summary>
+    public ShaderExpr<ShaderFloat> MaterialFragmentDeviceDepth()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("fragmentDeviceDepth",ShaderSemantic.None);}
+    /// <summary>Signed world-space distance along the current camera ray from this Fragment to the opaque-only depth.
+    /// Perspective and orthographic cameras use their current runtime projection. Empty opaque depth returns a finite far gap.
+    /// Available only to explicitly premultiplied surfaces; degenerate projections conservatively return zero.</summary>
+    public ShaderExpr<ShaderFloat> MaterialOpaqueRayDistanceGap()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("opaqueRayDistanceGap",ShaderSemantic.None);}
     /// <summary>Two ordered named numeric outputs share one owned Compute graph and one invocation.</summary>
     public RenderShaderDefinition BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
     {
