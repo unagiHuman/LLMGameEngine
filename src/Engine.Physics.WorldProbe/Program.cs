@@ -44,7 +44,7 @@ internal static class Program
                 || !options.TryGetValue("--runtime", out string? runtime) || runtime is not "CoreCLR" and not "NativeAOT"
                 || !options.TryGetValue("--variant", out string? variant) || variant is not "baseline" and not "candidate"
                 || !options.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14 --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
+                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15|cost15serial --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var file = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(file, new() { Indented = true });
@@ -57,6 +57,11 @@ internal static class Program
                 case "verify": Verify(writer); break;
                 case "stats": DiagnoseStatistics(writer); break;
                 case "residuals14": WorldResidualChecks.Verify(writer); break;
+#if WORLD_ITERATION_CHECKS
+                case "iterations15": WorldIterationChecks.Verify(writer); break;
+                case "cost15": WorldIterationChecks.Measure(writer); break;
+                case "cost15serial": WorldIterationChecks.Measure(writer, serialOnly: true); break;
+#endif
 #if WORLD_SESSION_CHECKS
                 case "session": WorldSessionChecks.Verify(writer); break;
                 case "numeric14": WorldNumericChecks.Verify(writer); break;

@@ -15,7 +15,9 @@ public sealed partial class RigidDynamicsWorld
             || contacts.Length + jointOrder.Length == 0) return false;
         int contactCount = contactOrder?.Length ?? contacts.Length, count = checked(contactCount + jointOrder.Length);
         var columns = workspace.Columns ??= new();
-        columns.Begin(Math.Min(checked(candidate.Length + _planes.Length + _meshes.Length), checked(count * 2)));
+        columns.Begin(Math.Min(checked(candidate.Length + _planes.Length + _meshes.Length), checked(count * 2)),
+            reuseBoxPoseValidation: shapeMode && jointOrder.Length == 0 && layout is null
+                && (scheduler is null || scheduler.WorkerCount == 1));
         var endpoints = new (int A, int B)[count];
         int Slot(uint id)
         {
@@ -122,6 +124,7 @@ public sealed partial class RigidDynamicsWorld
         {
             if (waves is not { ParallelWaveCount: > 0 }) statistics.SerialVelocity();
             statistics.VelocityColumnBodies = Math.Max(statistics.VelocityColumnBodies, columns.ActiveCount);
+            statistics.VelocityPoseValidationReuses += columns.PoseValidationReuses;
             statistics.VelocityWaves += waves?.ParallelWaveCount ?? 0;
             statistics.VelocityWaveJobRanges += waves?.JobRanges ?? 0;
         }

@@ -36,6 +36,8 @@ public readonly record struct RigidSolverJobStatistics(int WorkerCount, int Velo
     public int PositionWaveGroups { get; init; }
     /// <summary>Maximum number of writable bodies packed for one velocity phase across all islands.</summary>
     public int VelocityColumnBodies { get; init; }
+    /// <summary>Same-worker successful immutable Box pose checks reused during velocity phases.</summary>
+    public int VelocityPoseValidationReuses { get; init; }
     public long NarrowphaseBodyPairs { get; init; }
     public int NarrowphaseJobRanges { get; init; }
 }
@@ -94,6 +96,7 @@ public sealed partial class RigidDynamicsWorld
         internal int VelocityIslandJobs, PositionIslandJobs, MaxIslandCount;
         internal int VelocityJobRanges, PositionJobRanges;
         internal int VelocityWaves, VelocityWaveJobRanges, VelocityColumnBodies;
+        internal int VelocityPoseValidationReuses;
         internal int PositionWaves, PositionWaveJobRanges, PositionWaveGroups;
         internal int SerialVelocityPhases, SerialPositionIterations;
         internal RigidSolverJobFallback FallbackReasons;
@@ -103,6 +106,7 @@ public sealed partial class RigidDynamicsWorld
             MaxIslandCount, SerialVelocityPhases, SerialPositionIterations, FallbackReasons)
             { VelocityJobRanges = VelocityJobRanges, PositionJobRanges = PositionJobRanges,
               VelocityWaves = VelocityWaves, VelocityWaveJobRanges = VelocityWaveJobRanges, VelocityColumnBodies = VelocityColumnBodies,
+              VelocityPoseValidationReuses = VelocityPoseValidationReuses,
               PositionWaves = PositionWaves, PositionWaveJobRanges = PositionWaveJobRanges, PositionWaveGroups = PositionWaveGroups };
     }
 
@@ -222,6 +226,8 @@ public sealed partial class RigidDynamicsWorld
         {
             var island = islands[i]; var output = outputs[i];
             columnBodies += workspaces?.Island(i).Columns?.ActiveCount ?? 0;
+            if (island.ContactIndices.Length + island.JointIndices.Length != 0)
+                statistics.VelocityPoseValidationReuses += workspaces?.Island(i).Columns?.PoseValidationReuses ?? 0;
             foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[output.Layout.LocalIndex(bodyIndex)];
             for (int localIndex = 0; localIndex < island.JointIndices.Length; localIndex++)
                 states[island.JointIndices[localIndex]] = output.States[localIndex];

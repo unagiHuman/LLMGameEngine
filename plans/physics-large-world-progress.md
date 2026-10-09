@@ -1,6 +1,6 @@
 # 数千Body対応の進捗
 
-最新は追加工程11の[連続配列・SIMD・Jobs・NativeAOT実験](../spec/physics-aabb-simd-v1.md)。整数AABBの6列SoA kernelを両runtime／共有DLLで比較し、各27確認と30結果hashが一致。高hitのSIMDは改善するが早期拒否は悪化し、packingと小batch Jobsの費用を含めると利益が限られる。World／treeへ自動採用せず、密集／hostの64Hz改善とは区別する。工程10の結果は下記と末尾の工程別節へ維持する。
+最新は追加工程15の[検証再利用・Tick配列・位置収束の順次試行](../spec/physics-iteration-cost-v1.md)。工程14までの結果は末尾の工程別節へ維持する。工程15の未完了段階を改善済みとしない。
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
@@ -715,3 +715,33 @@ v4は候補だけのCoreCLR／NativeAOTを同じ5engine closureとfreezeからbu
 結果は `artifacts/physics-large-world/stage14-ecs-residuals{,-v2,-v3,-v4}/`。最終v4の`completion.json`に採用判断・各revisionの意味・必要な確認・全Cost履歴と原台帳SHAをまとめた。`audit.json`は実行source／productと保持baselineの照合を記録する。初期setupのレビュー、v2／v3の全悪化、32Tick数値sampleと原product／run台帳を変更せず残す。
 
 全foreground終了後、4taskの絶対prefix・祖先／全子孫ReparsePoint不在と実行lock不在を確認し、今回の私有source／build／CLI cache・CoreCLR／NativeAOT製品・重複成功stdoutだけを削除。4,495file・1,035,376,761bytes（約1.04GB）を回収し、59JSON・1,171,761bytes（約1.17MB）を保持した。保持58fileの削除前後SHA差分0、追加1fileは`cleanup.json`。共有.NET／NuGetと他taskは保持する。密集64Hz、一般Joint位置連成、同一World／ECS数値所有・dirty照合とhost長期Playを完成扱いしない。
+
+## 工程15：速度検証・Tick配列・位置収束の順次試行
+
+2026-10-09。ユーザー依頼「その順番に試してください」。初期baseline `3e6ba740f1822f0af027734c6c124c0ecf5e725b`。[事前契約と位置modeの固定受入](../spec/physics-iteration-cost-v1.md)。1：phase内で不変の速度検証、2：同Tickの未再利用配列、3：Joint／CCDなしBoxの明示位置収束modeの順で、前段の凍結・確認・採用判断後に次へ進める。graph coloringは今回の範囲外。
+
+### 15.1 初回：速度列の成功検証再利用
+
+原本 `artifacts/physics-large-world/stage15-velocity-validation/`。通常Geometry Boxで完全validatorに成功した同workerの不変pose／定義を再利用し、各Impulseの速度→角運動量boundsと角速度要求時の旧検証を維持した。CoreCLRの旧105／新117確認、保存・event29権威項目と3cellの完全状態が一致。raw／Jointは旧経路、再利用診断は時間外で確認した。
+
+通常JIT・自然GC、warm32／測定32、Stepだけの一組。時間内のgetter／Save／JSON／replayは無し。平均／p95／最大ms、全thread割当とGen2を含め、悪化も保持する。
+
+|Scene・実行|平均旧→新ms|p95旧→新ms|最大旧→新ms|割当旧→新MB/Tick|15.625ms超旧→新|
+|---|---:|---:|---:|---:|---:|
+|dense64 serial|61.7741→45.2036|91.4817→67.3106|99.3183→77.5544|10.14935→10.14980|32→32|
+|dense64 Jobs4|45.4339→49.1252|48.3416→92.5449|49.5384→93.8559|10.48497→10.48660|32→32|
+|moving64 Jobs4|17.0460→17.2241|23.9883→21.8751|25.9637→27.2536|13.18241→13.18215|14→20|
+
+Gen2は55→54／21→25／23→24。Jobs4が悪化したため、全経路版を採用しない。改善が出たcoordinator serial／Jobs1へ限定するv2に変更し、Jobs2以上／私有Islandでは旧validatorを使い、新proof配列も割当しない。v2は短い全経路の完全一致とserialだけの費用を確認する。初回候補を同じ条件で再測定して有利なrunを探さない。Nativeは初回候補では未実行。
+
+### 15.1 v2：coordinator逐次限定
+
+新原本 `artifacts/physics-large-world/stage15-velocity-validation-v2/`。CoreBuildは警告0／error0、旧117／新121確認・29権威項目一致。全Jobs2／4の再利用counter0、通常Geometry／回転BoxのJobs1で採用、raw／Jointは0を確認した。
+
+serialだけwarm32／測定32の一組で平均47.8877→41.4295ms、p95 64.8136→54.0076ms、最大66.0508→68.7511ms。全thread割当10.14966→10.43054MB/Tickは増加し、原因を特定済みとしない。Gen2 54→54、全32Tickが15.625ms超。v1とv2の異なるrunの改善率を合算しない。Coreの約13.5%改善を受け、同freezeのportable x64 NativeAOTを確認する。
+
+NativeAOTも旧117／新121確認・同じ29権威項目がCoreCLRと一致。portable x64のserial一組は平均88.7762→78.1441ms、p95 93.2277→80.9395ms、最大94.5538→84.2583ms。割当10.36222→10.36247MB/Tick、Gen2 54→54、32／32Tickが予算超。NativeもCoreより遅く、ISA指定や強制GCで数字を変えていない。
+
+採用はv2のcoordinator逐次限定。旧／新とruntimeの保存・eventは完全一致する。Core最大／割当の悪化と初回Jobs悪化を残し、GC削減とは呼ばない。Native／Coreとも両Build警告0・error0。Worldを呼ぶhost／描画の実時間性能、Joint／CCD一般経路、密集64Hzは未達／未確認のまま。
+
+最終auditの4source／product台帳、4rawrun、旧新Core／AOTの29権威項目とserial完全replay、currentcheckoutは差分0。初回v1原本も変更0。全process終了後、今回の私有source／build／CLI／productと不要stdout 1,516file・357,228,079bytesを削除した。JSONと初回候補・診断の小patchだけ保持し、共有工具／NuGet／別工程の証拠は維持する。次段baselineはこの採用commitを使う。
