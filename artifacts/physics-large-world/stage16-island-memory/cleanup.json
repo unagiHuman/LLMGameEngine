@@ -1,0 +1,149 @@
+{
+  "status": "complete",
+  "privateTargets": [
+    {
+      "path": "baseline/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-island-memory\\baseline\\.work",
+      "files": 501,
+      "bytes": 144575331
+    },
+    {
+      "path": "baseline/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-island-memory\\baseline\\products",
+      "files": 15,
+      "bytes": 29946379
+    },
+    {
+      "path": "candidate/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-island-memory\\candidate\\.work",
+      "files": 502,
+      "bytes": 144908000
+    },
+    {
+      "path": "candidate/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-island-memory\\candidate\\products",
+      "files": 15,
+      "bytes": 30084455
+    }
+  ],
+  "removedPrivateFiles": 1041,
+  "removedPrivateBytes": 349514473,
+  "removedExternalLogCount": 8,
+  "retainedFiles": 21,
+  "retainedBytes": 359438,
+  "retainedShaHeld": true,
+  "retainedEvidence": [
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 35561,
+      "sha256": "b58b902d2d6d719491eb5e516f487e0af8861f3bc40089052c6650a30c6bba70"
+    },
+    {
+      "path": "baseline/product-NativeAOT.json",
+      "bytes": 34472,
+      "sha256": "83e77bb107c686cf83d492acfcd020db48d29068bbad49a285e23e36731c0043"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6647,
+      "sha256": "a4b1fbd5bc433eff067e0be917b6a8d3913c78bf0751e1c915db9dac93fbb636"
+    },
+    {
+      "path": "build-NativeAOT-native.json",
+      "bytes": 6680,
+      "sha256": "1cbd9c12fccfce1a2e4f81d0c6d750a5734d4a8642c53b82b9867e01773c7dd3"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 35757,
+      "sha256": "ff17212961bbb2d810f620fe6f39e325097fee484f724bd4639b56abd85433d1"
+    },
+    {
+      "path": "candidate/product-NativeAOT.json",
+      "bytes": 34669,
+      "sha256": "3ec0d4841f6bd2829da857feb801295300e07efb89d3bba05393f9bb51c07435"
+    },
+    {
+      "path": "completion.json",
+      "bytes": 2123,
+      "sha256": "4b4c84d525fa9bbf157aa3ffc88a1a8ea843c20415632280251ef29c712444a3"
+    },
+    {
+      "path": "core-audit.json",
+      "bytes": 3760,
+      "sha256": "bb82276332d6162a4f93dd7c673866e3fdfd821b13d536ecb687da385bbda578"
+    },
+    {
+      "path": "final-audit.json",
+      "bytes": 8086,
+      "sha256": "fde0623d145c9340feb2baf494bdb1b719e94f8a68d706fe742a04768d82ddc9"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 7470,
+      "sha256": "b5b68c64f5a51c679a05505dfba481162b53ba18f067773ce660285268cbb00d"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 7477,
+      "sha256": "7e7b37d7ddd80163311c0481ce67b1c0682256c2c8e0cf36a1c3a309a7099be3"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3275,
+      "sha256": "b010a3f745e1f97f5b73dad1f7ae32de6eddf8b95871ba4d0258ee331622ec57"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 36538,
+      "sha256": "d1b90f1248c787d6fc1db83f0d14a21af610b3920d262e456558739cf3dbeb70"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 38019,
+      "sha256": "88ab506712aeefefae011b91ce0a4d5629335bccc3c09d6d8de472a401d9b586"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3277,
+      "sha256": "e0a153cd232974fe864c77a7024ba0a7cad5fe3c7f59926dc4743a84f53f4b29"
+    },
+    {
+      "path": "native/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 7461,
+      "sha256": "f9bbc35615a072d7a74c01e2db15b6f97e15294668aba4f2d5c69456d152cf11"
+    },
+    {
+      "path": "native/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 7464,
+      "sha256": "5e044ac368a3afdb32a0ccce38f5027e7173cbe11087c449fd9d1072d9295573"
+    },
+    {
+      "path": "native/cost/run.json",
+      "bytes": 3067,
+      "sha256": "9f9c6c89c52acfbaf8fb5f7aafe692680834f8b12d1c9da9417e9a628263f5e5"
+    },
+    {
+      "path": "native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 36543,
+      "sha256": "276526a6d3b18d8f0706dbd0e5fc60a9fe3cddce37243f4a2b03acc0637fc2af"
+    },
+    {
+      "path": "native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 38024,
+      "sha256": "39b78e3e540ac3213e0ec1ea0c367a0e4ee8e357394d5457869473daa0626989"
+    },
+    {
+      "path": "native/verify/run.json",
+      "bytes": 3068,
+      "sha256": "b1f8c2d15a8e43497b58031817d7df908a094a22ee3ec8fa07e27265a54c02e3"
+    }
+  ],
+  "scope": "Absolute targets and ancestors/descendants checked within physics workspace without ReparsePoint. No shared tools/NuGet/cache, other task evidence or foreground product removed.",
+  "removedTemporaryFinalizer": {
+    "path": "artifacts/physics-large-world/stage16-finalize-private.ps1",
+    "bytes": 7593,
+    "sha256": "f8d0c1cb289b254017f13a69ce178e246555249fccfda69f8e92e0a9fc61ecdf",
+    "checkedWorkspaceAncestorsWithoutReparse": true
+  }
+}

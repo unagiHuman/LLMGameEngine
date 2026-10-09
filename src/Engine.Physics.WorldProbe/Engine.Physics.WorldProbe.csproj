@@ -18,6 +18,12 @@
   <ItemGroup Condition="Exists('../Engine.Physics/RigidVelocityColumnIterationMemo.cs')">
     <Compile Include="../Engine.Physics/RigidVelocityColumnIterationMemo.cs" Link="Diagnostic/RigidVelocityColumnIterationMemo.cs" />
   </ItemGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidVelocityIslandArrays.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_VELOCITY_ISLAND_ARRAYS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidVelocityIslandArrays.cs')">
+    <Compile Include="../Engine.Physics/RigidVelocityIslandArrays.cs" Link="Diagnostic/RigidVelocityIslandArrays.cs" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('WorldBoxPositionChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_BOX_POSITION_CHECKS</DefineConstants>
   </PropertyGroup>

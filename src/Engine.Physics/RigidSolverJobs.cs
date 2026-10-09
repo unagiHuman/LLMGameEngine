@@ -203,44 +203,82 @@ public sealed partial class RigidDynamicsWorld
         var graph = new JobGraph();
         var outputs = new VelocityIslandOutput[islands.Length];
         var jobs = new Action[islands.Length];
-        for (int i = 0; i < islands.Length; i++)
+        try
         {
-            var island = islands[i];
-            var localContacts = island.ContactIndices.Select(index => contacts[index]).ToArray();
-            var localTarget = island.ContactIndices.Select(index => target[index]).ToArray();
-            var layout = CreateIslandBodyLayout(candidate, island, contacts);
-            var localStates = island.JointIndices.Select(index => states[index]).ToArray();
-            var output = new VelocityIslandOutput(layout.Bodies, localStates,
-                island.ContactIndices.Select(index => normal[index]).ToArray(),
-                island.ContactIndices.Select(index => tangent[index]).ToArray(), layout);
-            outputs[i] = output;
-            var workspace = workspaces?.Island(i);
-            jobs[i] = () => SolveOrdinaryVelocityPhase(output.Bodies, output.States, localContacts, localTarget,
-                output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace, layout: layout);
-        }
-        int jobRanges = AddSolverIslandJobs(graph, jobs, scheduler.WorkerCount);
-        CompleteSolverGraph(scheduler, graph);
-        // Stable minimum body ID order, merging only each island's dynamic authority and rows.
-        int columnBodies = 0;
-        for (int i = 0; i < islands.Length; i++)
-        {
-            var island = islands[i]; var output = outputs[i];
-            columnBodies += workspaces?.Island(i).Columns?.ActiveCount ?? 0;
-            if (island.ContactIndices.Length + island.JointIndices.Length != 0)
-                statistics.VelocityPoseValidationReuses += workspaces?.Island(i).Columns?.PoseValidationReuses ?? 0;
-            foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[output.Layout.LocalIndex(bodyIndex)];
-            for (int localIndex = 0; localIndex < island.JointIndices.Length; localIndex++)
-                states[island.JointIndices[localIndex]] = output.States[localIndex];
-            for (int localIndex = 0; localIndex < island.ContactIndices.Length; localIndex++)
+            for (int i = 0; i < islands.Length; i++)
             {
-                int contactIndex = island.ContactIndices[localIndex];
-                normal[contactIndex] = output.Normal[localIndex]; tangent[contactIndex] = output.Tangent[localIndex];
+                var island = islands[i]; var workspace = workspaces?.Island(i) ?? new();
+                var output = CreateVelocityIslandOutput(candidate, island, contacts, target, states, normal, tangent, workspace);
+                outputs[i] = output;
+                jobs[i] = () => SolveOrdinaryVelocityPhase(output.Bodies, output.States, output.Inputs.Contacts, output.Inputs.Target,
+                    output.Normal, output.Tangent, island.JointIndices, shapeMode, workspace: workspace, layout: output.Layout);
             }
+            int jobRanges = AddSolverIslandJobs(graph, jobs, scheduler.WorkerCount);
+            CompleteSolverGraph(scheduler, graph);
+            // Stable minimum body ID order, merging only each island's dynamic authority and rows.
+            int columnBodies = 0;
+            for (int i = 0; i < islands.Length; i++)
+            {
+                var island = islands[i]; var output = outputs[i];
+                columnBodies += workspaces?.Island(i).Columns?.ActiveCount ?? 0;
+                if (island.ContactIndices.Length + island.JointIndices.Length != 0)
+                    statistics.VelocityPoseValidationReuses += workspaces?.Island(i).Columns?.PoseValidationReuses ?? 0;
+                foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[output.Layout.LocalIndex(bodyIndex)];
+                for (int localIndex = 0; localIndex < island.JointIndices.Length; localIndex++)
+                    states[island.JointIndices[localIndex]] = output.States[localIndex];
+                for (int localIndex = 0; localIndex < island.ContactIndices.Length; localIndex++)
+                {
+                    int contactIndex = island.ContactIndices[localIndex];
+                    normal[contactIndex] = output.Normal[localIndex]; tangent[contactIndex] = output.Tangent[localIndex];
+                }
+            }
+            statistics.VelocityIslandJobs += islands.Length;
+            statistics.VelocityColumnBodies = Math.Max(statistics.VelocityColumnBodies, columnBodies);
+            statistics.VelocityJobRanges += jobRanges;
+            return true;
         }
-        statistics.VelocityIslandJobs += islands.Length;
-        statistics.VelocityColumnBodies = Math.Max(statistics.VelocityColumnBodies, columnBodies);
-        statistics.VelocityJobRanges += jobRanges;
-        return true;
+        finally
+        {
+            // Setup has no scheduled workers; Complete drains before returning
+            // or rethrowing. Keep Geometry references only through the merge.
+            foreach (var output in outputs) output?.Inputs.ClearBodyReferences();
+        }
+    }
+
+    private VelocityIslandOutput CreateVelocityIslandOutput(ContactBody[] candidate, SolverIsland island,
+        RigidContact[] contacts, long[] target, JointState[] states, long[] normal, PhysicsVector3[] tangent,
+        VelocityPhaseWorkspace workspace)
+    {
+        var members = new HashSet<int>(island.BodyIndices);
+        void Include(uint id)
+        {
+            // Plane and Mesh proxies retain their original synthesis in Read.
+            // Every rigid endpoint, including a shared Static, is copied here.
+            if (_indices.TryGetValue(id, out int worldIndex)) members.Add(worldIndex);
+        }
+        foreach (int contactIndex in island.ContactIndices)
+        { var contact = contacts[contactIndex]; Include(contact.BodyA); Include(contact.BodyB); }
+        foreach (int jointIndex in island.JointIndices)
+        { var joint = _joints[jointIndex]; Include(joint.BodyA); Include(joint.BodyB); }
+        var inputs = workspace.IslandArrays(members.Count, island.ContactIndices.Length, island.JointIndices.Length);
+        try
+        {
+            for (int local = 0; local < inputs.Contacts.Length; local++) inputs.Contacts[local] = contacts[island.ContactIndices[local]];
+            for (int local = 0; local < inputs.Target.Length; local++) inputs.Target[local] = target[island.ContactIndices[local]];
+            members.CopyTo(inputs.WorldIndices); Array.Sort(inputs.WorldIndices);
+            // Exact world-index sorting keeps the coordinator's canonical ID order.
+            for (int local = 0; local < inputs.Bodies.Length; local++) inputs.Bodies[local] = candidate[inputs.WorldIndices[local]];
+            for (int local = 0; local < inputs.States.Length; local++) inputs.States[local] = states[island.JointIndices[local]];
+            for (int local = 0; local < inputs.Normal.Length; local++) inputs.Normal[local] = normal[island.ContactIndices[local]];
+            for (int local = 0; local < inputs.Tangent.Length; local++) inputs.Tangent[local] = tangent[island.ContactIndices[local]];
+            var layout = new IslandBodyLayout(inputs.Bodies, inputs.WorldIndices);
+            return new(inputs.Bodies, inputs.States, inputs.Normal, inputs.Tangent, layout, inputs);
+        }
+        catch
+        {
+            // An incompletely filled output has not been registered or scheduled.
+            inputs.ClearBodyReferences(); throw;
+        }
     }
 
     private bool TrySolvePositionJobs(JobScheduler scheduler, ContactBody[] candidate, BodySleepState[]? activity,
@@ -325,7 +363,8 @@ public sealed partial class RigidDynamicsWorld
         }
     }
 
-    private sealed record VelocityIslandOutput(ContactBody[] Bodies, JointState[] States, long[] Normal, PhysicsVector3[] Tangent, IslandBodyLayout Layout);
+    private sealed record VelocityIslandOutput(ContactBody[] Bodies, JointState[] States, long[] Normal, PhysicsVector3[] Tangent,
+        IslandBodyLayout Layout, RigidVelocityIslandArrays Inputs);
     private sealed record SolverIsland(int[] BodyIndices, int[] ContactIndices, int[] JointIndices);
 
     // Explicit private indexing accompanies every compact candidate, including

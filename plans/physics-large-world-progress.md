@@ -1,6 +1,6 @@
 # 数千Body対応の進捗
 
-最新は追加工程16の[速度列の比較・独立Island配列](../spec/physics-column-memory-v1.md)を順次試行中。16.1は保存・event一致を確認したがNative denseの時間悪化により通常採用を見送り、試作と原結果を保持する。次は16.2の独立Island入力配列。工程15までの採用・限定試用は維持する。密集64Hz・一般Scene品質・host60FPSの完成とは区別する。
+最新は追加工程16の[速度列の比較・独立Island配列](../spec/physics-column-memory-v1.md)の二段階を試行・記録済み。16.1はNative denseの時間悪化により通常採用を見送り、試作と原結果を保持。16.2は割当削減とCore短窓改善として採用し、Native時間悪化も保持する。工程15までの採用・限定試用は維持する。密集64Hz・一般Scene品質・host60FPSの完成とは区別する。
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
@@ -846,3 +846,32 @@ CoreCLRの旧162／新163source・各11productを凍結し、最小Core／Physic
 Native dense平均は約4.9／10.9%悪化し、movingは約5.7%改善した。全32Tick予算超は維持。小さい割当減とCore短窓改善だけでは両runtimeの通常経路を置き換える根拠が足りないため、**16.1の標準採用を見送る**。測定反復・閾値探索・runtimeによる暗黙Solver選択は追加しない。試作の3file差分と新memo sourceを小さい `prototype/` に保存し、SHA照合・私有cache整理後にproductionを40ebf13へ戻す。`final-audit.json` はrollback前に凍結source／productと候補checkoutを照合した記録であり、戻したproductionの実行結果とは区別する。診断入口とraw原本を残し、その判断commitを16.2のbaselineにする。
 
 rootの4台帳source／product・候補checkout再照合は差分0。foreground終了後、絶対target・祖先・全子孫のReparsePoint不在を検査し、私有source／build／CLI／product・不要stdoutの1,041file・349,263,145bytesを削除した。共有工具／NuGet／他taskは変更していない。`rollback.json` で3production fileのGit blob／byte一致と新helper不在を確認した。保持原本24file・506,797bytesとcleanup台帳には、成功JSON・SHA・timing samples・小さい試作patch／memo Sourceだけを残す。参照SHAはcleanup後も一致。未採用を改善済みとして合算せず、第2段階へ進む。
+
+### 16.2：独立Island入力配列
+
+16.1判断commit `bdc076f279709d2dc423d2442d82e7b79bc0cbce` をbaselineとして開始。速度JobsだけのBodies／WorldIndices／Contacts／Target／JointState／Normal／Tangentを、Island slot私有のexact（closure Body数／contact数／Joint数）bundleへ置く。最大16寸法、毎phaseで現在のcanonical closureと全入力を上書きし、別Island／次Tickへ共有しない。新pool Body参照はsetup失敗時、または全drain／merge後に解除する。位置layoutとJobGraph／outputsは従来生成を維持する。
+
+実helperを同sourceリンクした寸法／alias／上限／参照解除確認と、複数Islandのworker／共有Static／Plane／Joint／寸法変化／再開／失敗保持を短く調べる。eventの非zero impulse row／endpoint数を実Solver配列の寸法と読み替えない。性能は独立Island Jobs4の一組だけで判断し、単一dense島の改善として合算しない。Build／確認／比較前のため現時点の効果は未測定。
+
+読み取りレビューでproduction3fileと診断2fileを凍結。実Joint入力のcurrent値copyを検査するため、上側Bodyへ合法なVX=S/64を与え、firstTick後の公開JointStatesのImpulse非zeroを要求した。ゼロのJointStateだけを比べるfixtureではcopy漏れを調べられないため、Build前にこの最小修正だけを加えた。
+
+CoreCLRの旧162／新163source・各11productは警告・error0でBuild。旧134／新167確認、共通81完全Save／event／contact authorityが一致した。追加33確認はactual bundle／pool sourceのexact寸法／同tuple再使用／別tuple・別owner非alias／16寸法上限／Body参照clear。手動sentinel refillの配列確認を実coordinator入力copyの証拠とは区別し、実Worldの全authorityを主証拠とする。
+
+5fixtureの3Tick、worker1／2／4、midLoad／Fork、raw、contact row失敗／後段bound失敗と保持・drain／修正retryが成功。共有Static／Plane／Jointの実独立Jobs、firstTick非zero JointStateも旧新で確認した。many-islandsのJobs4 firstTickはVelocityIslandJobs256／range16（4substep計）・最大writable columns64。changingの非zero impulse event row数32／12／0／0はevent観測であり、実Solver array Lengthの観測ではない。続いて同freezeのmany-islands Jobs4だけを一組比較する。
+
+Core Costは128Body（Dynamic64＋Static64）・共通Plane・64独立Islandの静止接触、Jobs4だけ、通常JIT／自然GCのwarm32／測定32で旧→新を一組実行。平均9.600825→8.734853ms（約9.0%短縮）、p95 13.2326→11.0683ms、最大13.5810→11.6515ms、割当3,947,393→3,606,537B/Tick（340,856B削減）。両方0／32が15.625ms超で、この条件は旧版から短窓予算内だった。各variantの時間外全Save／event replay・統計と旧新authorityが一致し、全replay Tickで独立Jobs採用を確認した。原本 `stage16-island-memory/core-audit.json` の9参照先とcandidate現checkout163source SHAも保持。単一dense島／動く一般Scene／host・長期64Hzの達成とはしない。同freezeのNative比較後に採用判断する。
+
+同freezeの既定portable x64 NativeAOTも警告・error0でBuildし、旧134／新167確認・81完全authorityが4product間で一致した。actual pool33確認、実Joint非zero、worker／全保存・再開・失敗保持の結果を含む。Nativeもmany-islands Jobs4の旧→新一組だけを測定し、Coreを追加実行していない。各variantのCore／Native initial／start／final Saveと時間外全eventが一致した。
+
+|64独立Island Jobs4|平均ms/Tick（旧→新）|p95 ms（旧→新）|最大ms（旧→新）|割当B/Tick（旧→新）|測定32TickのGen0回収（旧→新）|
+|---|---:|---:|---:|---:|---:|
+|CoreCLR|9.601→8.735|13.233→11.068|13.581→11.652|3,947,393→3,606,537|10→9|
+|NativeAOT|5.972→6.411|7.454→8.696|8.163→10.119|4,163,931→3,704,419|11→10|
+
+Native平均は約0.438416ms／7.34%悪化し、p95／最大も悪化した。一方、割当はCore約341KB／Native約460KB/Tick減り、Gen0は各1回減少、Gen1／2は全窓0。**16.2は割当削減とCoreの短窓時間改善として採用する**。Nativeの速度改善や一般GC／長期FPS改善を主張しない。4窓全て予算超0／32はこの静止・独立Sceneだけの結果であり、単一dense／一般移動／大量active／host64Hzの受入ではない。両runtimeの一組結果と全timing samplesを `stage16-island-memory/final-audit.json` と19原本参照へ保持する。再測定・有利な窓の選び直し・runtimeごとの暗黙Solver選択・新しいgraph coloringは追加せず、二段階の試行をここで終了する。
+
+### 工程16の最終整理
+
+16.2のroot auditでも4台帳の全source／product・現candidate163sourceのbyte／SHAに差分0。全foreground終了後、全絶対targetと祖先・子孫のReparsePoint不在を確認して私有source／build／CLI／product・不要stdoutの1,041file・349,514,473bytesを削除した。補助の私有整理scriptも、両段階の終了後に絶対path・祖先を検査して削除した。`stage16-island-memory/completion.json`／`cleanup.json` に採用・悪化・保存範囲を記録。
+
+二段階合計2,082file・698,777,618bytes（約699MB）のcacheを削除し、原結果45file・866,235bytesと2cleanup台帳を保持した。全保持原本のSHAは不変。共有工具／NuGet・他taskは変更していない。16.1見送りを性能改善へ合算せず、16.2の割当削減・Core短窓改善とNative悪化を並べて記録する。工程15までの限定採用・試用は維持し、密集64Hzとhost60FPSは残る。

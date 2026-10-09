@@ -2,7 +2,7 @@
 
 2026-10-09。ユーザーの「有効なものを順に試して」により、[工程15](physics-iteration-cost-v1.md)採用後の40ebf13を初期baselineとする。BEPU v2の[必要なBody成分のgather／scatter](https://github.com/bepu/bepuphysics2/blob/master/BepuPhysics/Bodies_GatherScatter.cs)と[分割Buffer・所有pool](https://github.com/bepu/bepuphysics2/blob/master/Documentation/GettingStarted.md)を参考に、既存のSoA／Jobs／同Tick poolを重複実装せず、残るコピー境界を二段階で試す。効果・悪化・採用判断は[進捗](../plans/physics-large-world-progress.md)へ記録する。
 
-第1段階は試行済みだが通常採用を見送った。以下の列比較／末scatterは保存した試作の契約であり、現在のproductionへ有効化した機能ではない。Core短窓改善とNative dense悪化を両方保持し、元のproductionをexactに戻した。第2段階はその判断commitから開始する。
+二段階の試行を完了した。第1段階は通常採用を見送った。以下の列比較／末scatterは保存した試作の契約であり、現在のproductionへ有効化した機能ではない。Core短窓改善とNative dense悪化を両方保持し、元のproductionをexactに戻した。第2段階は判断commit bdc076fから比較し、割当削減とCore短窓改善として採用。Nativeの平均／p95／最大悪化も保持し、全条件の時間改善とはしない。
 
 ## 1：接触のみの列比較とphase末scatter
 

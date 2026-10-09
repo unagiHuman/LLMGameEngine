@@ -41,6 +41,9 @@ public sealed partial class RigidDynamicsWorld
     {
         internal RigidBodyMathPreparation? BodyMath;
         internal RigidVelocityColumns? Columns;
+        private RigidVelocityIslandArrayPool? _islandArrays;
+        internal RigidVelocityIslandArrays IslandArrays(int bodies, int contacts, int joints)
+            => (_islandArrays ??= new()).Get(bodies, contacts, joints);
         internal Fix64[] NormalMetrics { get; private set; } = [];
         internal RigidFrictionSolver.PreparedMetric[] FrictionMetrics { get; private set; } = [];
         // Zero is unresolved, positive is the candidate-local index plus one,

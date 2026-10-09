@@ -78,7 +78,7 @@ internal static class WorldColumnMemoryChecks
                 bodies.Add(Box(id + 1, new(x + S / 4 - RigidContactWorld.SlopRaw / 2, S / 8, 0), true));
                 if (name == "islands-joint")
                 {
-                    bodies.Add(Box(id + 2, new(x, 3 * S / 4, 0)));
+                    bodies.Add(Box(id + 2, new(x, 3 * S / 4, 0), velocity: new(S / 64, 0, 0)));
                     joints.Add(new((uint)i + 1, JointKind.BallSocket, id, id + 2,
                         new(0, S / 4, 0), new(0, -3 * S / 8, 0), default, default, default, default));
                 }
@@ -131,6 +131,9 @@ internal static class WorldColumnMemoryChecks
                 for (int tick = 0; tick < expected.Length; tick++)
                 {
                     var result = reference.Step(); expected[tick] = (reference.Save(), Program.Events(result), Contacts(reference));
+                    if (name == "islands-joint" && tick == 0)
+                        Check(reference.JointStates.Any(s => s.LinearImpulse != default || s.AlignmentImpulse != default
+                            || s.LimitImpulseRaw != 0 || s.MotorImpulseRaw != 0), "islands-joint-real-current-nonzero-joint-state-first-tick");
                     hashes[name + "/tick" + tick + "/save"] = Program.Hash(expected[tick].Save);
                     hashes[name + "/tick" + tick + "/events"] = Program.Hash(expected[tick].Events);
                     hashes[name + "/tick" + tick + "/contacts"] = Program.Hash(expected[tick].Contacts);
@@ -170,6 +173,9 @@ internal static class WorldColumnMemoryChecks
 #if WORLD_COLUMN_ITERATION_MEMO
             if (!islands) MemoProperties(Check);
 #endif
+#if WORLD_VELOCITY_ISLAND_ARRAYS
+            if (islands) IslandArrayProperties(Check);
+#endif
         }
         catch (Exception error) { failure = error.GetType().Name + ": " + error.Message; }
         writer.WriteStartArray("checks"); foreach (string check in checks) writer.WriteStringValue(check); writer.WriteEndArray();
@@ -187,6 +193,11 @@ internal static class WorldColumnMemoryChecks
         writer.WriteBoolean("actualColumnMemoHelperLinked", true);
 #else
         writer.WriteBoolean("actualColumnMemoHelperLinked", false);
+#endif
+#if WORLD_VELOCITY_ISLAND_ARRAYS
+        writer.WriteBoolean("actualIslandArrayHelperLinked", true);
+#else
+        writer.WriteBoolean("actualIslandArrayHelperLinked", false);
 #endif
         writer.WriteString("scope", islands ? "Step2 focused exact independent-island input reuse. Shared static Body/Plane/Joint, actual Jobs2/4, changing per-substep nonzero impulse event row count and endpoint closure (not a direct solver-array dimension observation), linked actual pool properties, full Save/events/contact records, midpoint Load/Fork, late-bound held/retry, canonical wave failure after peer drain. No dense cost or previous suite rerun."
             : "Step1 focused exact column-memory optimization. Dense/moving friction, rotated Geometry Box with shared static Body/Plane and unreferenced Bodies, raw contact, mixed Joint, explicit BoxPosition16 mode, actual helper equality properties, full Save/events/contact records, workers1/2/4, midpoint Load/Fork, late-bound held/retry, canonical wave failure after peer drain. No previous suite rerun.");
@@ -238,6 +249,62 @@ internal static class WorldColumnMemoryChecks
         }
 #endif
     }
+
+#if WORLD_VELOCITY_ISLAND_ARRAYS
+    private static void IslandArrayProperties(Action<bool, string> check)
+    {
+        // Directly link and exercise the production allocator and cleanup. The
+        // full World traces above test coordinator refill/merge semantics.
+        static object[] Arrays(RigidVelocityIslandArrays a)
+            => [a.Bodies, a.WorldIndices, a.Contacts, a.Target, a.States, a.Normal, a.Tangent];
+        void Dimensions(RigidVelocityIslandArrays a, int bodies, int contacts, int joints, string name)
+            => check(a.Bodies.Length == bodies && a.WorldIndices.Length == bodies && a.Contacts.Length == contacts
+                && a.Target.Length == contacts && a.Normal.Length == contacts && a.Tangent.Length == contacts && a.States.Length == joints, name);
+        void Distinct(RigidVelocityIslandArrays a, RigidVelocityIslandArrays b, string name)
+            => check(!ReferenceEquals(a, b) && Arrays(a).Zip(Arrays(b)).All(pair => !ReferenceEquals(pair.First, pair.Second)), name);
+        var pool = new RigidVelocityIslandArrayPool(); var first = pool.Get(3, 2, 1);
+        Dimensions(first, 3, 2, 1, "island-pool-exact-initial-dimensions");
+        var same = pool.Get(3, 2, 1);
+        check(ReferenceEquals(first, same) && Arrays(first).Zip(Arrays(same)).All(pair => ReferenceEquals(pair.First, pair.Second)), "island-pool-same-exact-tuple-reuses-all-arrays");
+        foreach (var size in new[] { (B: 4, C: 2, J: 1), (B: 3, C: 3, J: 1), (B: 3, C: 2, J: 2) })
+        {
+            var changed = pool.Get(size.B, size.C, size.J); Dimensions(changed, size.B, size.C, size.J, "island-pool-changed-dimension-" + size);
+            Distinct(first, changed, "island-pool-different-exact-tuple-no-alias-" + size);
+        }
+        var separate = new RigidVelocityIslandArrayPool().Get(3, 2, 1);
+        Distinct(first, separate, "island-pool-concurrent-owner-no-alias");
+        var empty = pool.Get(0, 0, 0); Dimensions(empty, 0, 0, 0, "island-pool-zero-dimensions");
+        var bounded = new RigidVelocityIslandArrayPool(); var retained = new RigidVelocityIslandArrays[16];
+        for (int i = 0; i < retained.Length; i++) retained[i] = bounded.Get(i + 1, 1, 1);
+        for (int i = 0; i < retained.Length; i++) check(ReferenceEquals(retained[i], bounded.Get(i + 1, 1, 1)), "island-pool-retained-shape" + i);
+        var overflow = bounded.Get(17, 1, 1); Dimensions(overflow, 17, 1, 1, "island-pool-overflow-fresh-exact-dimensions");
+        Distinct(overflow, bounded.Get(17, 1, 1), "island-pool-seventeenth-shape-not-retained");
+        bool rejected = false; try { _ = pool.Get(-1, 2, 1); } catch (Exception error) when (error is OverflowException or ArgumentOutOfRangeException) { rejected = true; }
+        check(rejected && ReferenceEquals(first, pool.Get(3, 2, 1)), "island-pool-invalid-dimensions-preserve-held-shape");
+        void Refill(int seed)
+        {
+            for (int i = 0; i < first.Bodies.Length; i++) { first.Bodies[i] = Box((uint)(seed + i), new(i * S, 4 * S, 0)); first.WorldIndices[i] = seed + i; }
+            for (int i = 0; i < first.Contacts.Length; i++)
+            {
+                first.Contacts[i] = new((uint)(seed + i), Floor, (ulong)(seed + i), new(seed, i, 0), PhysicsVector3.UnitY, i);
+                first.Target[i] = seed + i; first.Normal[i] = seed + i + 1; first.Tangent[i] = new(seed, i, -seed);
+            }
+            for (int i = 0; i < first.States.Length; i++) first.States[i] = new((uint)(seed + i), new(seed, i, 0), new(0, seed, i), seed, seed + 1);
+        }
+        Refill(101); check(first.Bodies.All(body => body.Geometry is not null), "island-pool-body-reference-fixture");
+        first.ClearBodyReferences();
+        check(first.Bodies.All(body => body == default) && first.WorldIndices.SequenceEqual(new[] { 101, 102, 103 })
+            && first.Normal.SequenceEqual(new long[] { 102, 103 }), "island-pool-drained-clear-releases-only-body-references");
+        Refill(201);
+        check(first.Bodies.Select(body => body.State.Definition.Id).SequenceEqual(new uint[] { 201, 202, 203 })
+            && first.WorldIndices.SequenceEqual(new[] { 201, 202, 203 })
+            && first.Contacts.Select(c => c.FeatureId).SequenceEqual(new ulong[] { 201, 202 })
+            && first.Target.SequenceEqual(new long[] { 201, 202 }) && first.Normal.SequenceEqual(new long[] { 202, 203 })
+            && first.Tangent.SequenceEqual(new PhysicsVector3[] { new(201, 0, -201), new(201, 1, -201) })
+            && first.States[0] == new JointState(201, new(201, 0, 0), new(0, 201, 0), 201, 202), "island-pool-all-seven-arrays-accept-complete-current-phase-refill");
+        first.ClearBodyReferences(); check(first.Bodies.All(body => body.Geometry is null), "island-pool-final-body-reference-clear");
+    }
+#endif
 
     private static void ContactArithmeticFailure(Action<bool, string> check, SortedDictionary<string, string> hashes)
     {

@@ -1,0 +1,49 @@
+{
+  "status": "complete",
+  "decision": "Adopt for same-Tick allocation reduction and CoreCLR short-window improvement; retain Native mean/p95/max regression (+0.438416ms/+7.34%) and all original results. This stationary 64-independent-island sample does not certify single dense islands, host or long-term 64Hz.",
+  "foregroundBuildAndRuns": "All finished before root audit/cleanup",
+  "provenance": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "sourceCount": 162,
+      "productCount": 11,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": false,
+      "ledger": "baseline/product-CoreCLR.json",
+      "ledgerSha256": "b58b902d2d6d719491eb5e516f487e0af8861f3bc40089052c6650a30c6bba70"
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "sourceCount": 162,
+      "productCount": 4,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": false,
+      "ledger": "baseline/product-NativeAOT.json",
+      "ledgerSha256": "83e77bb107c686cf83d492acfcd020db48d29068bbad49a285e23e36731c0043"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "sourceCount": 163,
+      "productCount": 11,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": true,
+      "ledger": "candidate/product-CoreCLR.json",
+      "ledgerSha256": "ff17212961bbb2d810f620fe6f39e325097fee484f724bd4639b56abd85433d1"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "sourceCount": 163,
+      "productCount": 4,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": true,
+      "ledger": "candidate/product-NativeAOT.json",
+      "ledgerSha256": "3ec0d4841f6bd2829da857feb801295300e07efb89d3bba05393f9bb51c07435"
+    }
+  ],
+  "scope": "Frozen Core/Physics source and products plus current candidate checkout verified; full authority/cost results remain in original report and runtime audits. No general host/64Hz certification.",
+  "cleanup": "Complete; private task source/build/CLI/products/stdout only"
+}
