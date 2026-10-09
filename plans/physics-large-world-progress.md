@@ -562,3 +562,42 @@ MinXYZ／MaxXYZの6列long SoAへ小さいpure Scanを分離。signed比較だ�
 ### 整理
 
 全foreground実行終了後、task絶対prefix・祖先／子孫ReparsePoint不在を確認して、初回／v2の製品・私有mirror／build／CLI cacheと重複capability・空ログを削除。415file・147,286,747bytes（約147MB）を回収した。12JSON・約350KBの集計、全悪化・拒否／復旧、Source／Product SHAを保持。Build ledgerは原byte／SHAを維持し、runからの参照も照合済み。共有.NET／NuGetと他taskは保持。`comparison.json`／`cleanup.json`を参照する。
+
+## 工程12：Worldの接触・Joint拘束準備
+
+2026-10-09。旧productionはce3f700。[契約](../spec/physics-world-preparation-v1.md)、helper `eng/verify-physics-world-preparation.ps1`。工程11の連続配列と成功計算の再利用を実際のWorldへ接続した。新しい数値mode、SIMDのrow並べ替え、反復数削減や接触省略は追加しない。
+
+### 実装と必要な確認
+
+通常velocity接触の両Body位置をphase私有の2int連続配列へ一度だけ解決する。初回は元のA→B Readが成功した位置で準備し、以後も同じcandidateの現在速度・角運動量を毎回読む。rigid両endpointの行だけ直接A→B Storeし、Plane／Mesh代理endpointを含む行とLegacyは旧経路。serial／island別workspace、worker-local添字、毎phase reset、全Jobs drain後だけ同Step容量再使用を維持する。次Tick／World／Fork／Load／保存へ準備を引き継がない。
+
+Joint ProjectionのBall／Hinge anchor、axis、referenceを既存成功行列へ接続した。Geometryは完全Quaternion-keyのMatrixForOrientation、rawは元のToMatrix3とTransformを使う。A→B・後続Unit／Evaluateの順、Validate、反対軸fallback、row数・factor・世代／lease・初回RHS・残差を維持する。Advanced JointとCoupled contact Jobs／PGSは変更していない。
+
+新しいWorldProbeはEngine.Core／Engine.Physicsだけの最小2engine closure。Release win-x64、SDK10.0.401／runtime10.0.12、NativeAOTは既定x64命令セットでAVX2指定なし。実DynamicCodeSupportedはCoreCLR true／AOT false、両Workstation GC・論理16。4製品のcompile／publishは警告0／error0。初回Nativeは既知のsandbox taskhost MSB4216／4027で停止し、同source・同publishをsandbox外で復旧した。failed原台帳・短い失敗／復旧要約を保持し、sourceやSDKを変更して通したものではない。
+
+通常／Legacyの各4製品が79focused確認・47権威項目で一致。密集64Box、Coupled6Box／3Ball、一般3D回転Hinge raw／Geometry、非連続ID・共有Static、同contact数のendpoint置換／merge／split、materials、Plane／Mesh、Fork、Jobs1/2/4とmidpoint Loadの完全Save／eventを比較した。共有Staticでは実VelocityIslandJobs／JobRanges採用も検査した。raw Hingeには遠方Static Geometryを加え、raw endpointを維持してProjection分岐を実行する。接触を持つ候補の後段drift bound失敗はDYNAMICS_BOUNDSが一致し、元保存保持とretry成功を確認した。
+
+Cost／Phaseは各2cell×4製品を一組だけ実行。窓後の完全Load／reencodeと独立replayの終端Saveが一致し、replay event hashも共通。Phaseは測定中に返された全4Tick eventもreplayと照合した。Costのevent hashは窓外replay由来であり、測定中のevent traceを保持した値とは区別する。成功suiteの追加反復、ECS／Session／GPU／Console／全SDKの再検証はしない。変更していないECS／FIFO／RNG／Module契約は以前のfocused結果を維持する。
+
+### 短いWorld Tick比較
+
+通常JIT flag unset・自然GC、serial、timing無効、warm32／測定32Tick。Save／Load、getter、JSON、hashと完全replayは窓外。p95はnearest rank、割当MBは10進。次は同じ一組の旧→新で、以前の工程10やAABB実験の改善率を合算しない。
+
+|条件|平均ms|p95 ms|最大ms|割当MB/Tick|Gen2旧→新／32Tick|
+|---|---:|---:|---:|---:|---:|
+|CoreCLR dense64／初期1096接触|54.826→52.337|71.474→65.781|73.415→66.848|10.126→10.135|53→54|
+|NativeAOT dense64／初期1096接触|92.426→89.260|103.815→92.828|114.456→96.127|10.338→10.348|53→55|
+|CoreCLR Coupled6／初期24接触・3Ball|1.578→1.520|1.821→1.725|2.157→1.823|.1626→.1628|0→0|
+|NativeAOT Coupled6／初期24接触・3Ball|1.824→1.802|1.959→1.930|2.006→2.049|.1633→.1636|0→0|
+
+denseの平均は約4.5%／3.4%減。配列を追加するため割当は約8.56KB／9.93KB/Tick増え、GC回数も減っていない。この条件ではAOTがCoreCLRより遅く、native化すれば自動で物理Tickが速くなるという結果ではない。Native Coupledの最大は悪化した。Coupled6は安定した床接触の小sceneで、PositionJoint timingが0だったためProjection行列準備の時間短縮を実証した窓とはしない。Projectionの数値／経路一致は上記Hinge確認で検証した。
+
+別processのphase診断はwarm2／測定4、timing有効の短い窓。CoreCLR denseの総wall平均115.466→165.697ms、velocity65.792→101.263msへ悪化し、preparation／validation等も高くなった。Native denseは総92.541→88.969ms、velocity62.533→60.211ms。Core Coupled総1.938→3.485ms、Native1.958→2.010msも悪化として保持する。初期JIT／観測条件の影響も考えられる短窓だが、原因を特定したとはせず、warm32のCostと合算・置換しない。phase内position詳細は重複計測で総時間へ足さない。
+
+denseは両runtimeの全32Tickが15.625msを超え、64Hz未達。今回の採用は演算／保存／失敗契約を維持した小さい検索・準備削減で、長期Playや全入力の改善認証ではない。残る主費用は速度Solverの整数演算とBodyMath照合、位置／完全validation、全体copy・割当とECS／host。AABB scanの全面導入やnativeへの全面移植へは進めない。
+
+### 出所と整理
+
+結果は `artifacts/physics-large-world/stage12-world-preparation/`。旧archive／新freezeは各150source、各15productをSHA照合し、共通probe／helper3fileは同byte。全run参照raw product／report SHAも確認した。`completion.json`は比較・意味確認・出所をまとめる。Product台帳は原byteで保持する。
+
+全foreground終了後、今回の私有source／product／build／CLI cacheと重複成功stdoutだけを削除。task絶対prefix・祖先／全子孫ReparsePoint不在を検査し、1,029file・320,722,131bytes（約321MB）を回収した。29JSON・約330KBの集計、失敗／復旧、source／product／runのraw台帳を保持。Costの32Tick数値sampleは小さい必要な計測記録として残し、全Body保存／eventの毎Tick traceは出力していない。全保持SHAとrunからのreport／product参照は不変。共有工具／NuGetと他taskは保持。`cleanup.json`を参照する。

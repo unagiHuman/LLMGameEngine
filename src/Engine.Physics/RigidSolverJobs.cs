@@ -80,8 +80,10 @@ public sealed partial class RigidDynamicsWorld
         workspace ??= new();
         using var bodyMath = RigidBodyMathPreparation.BeginReusable(candidate, prepareBodyMath, ref workspace.BodyMath);
         bool prepareJoints = prepareBodyMath && jointOrder.Length != 0;
-        var jointPreparations = workspace.Begin(contacts.Length, jointOrder.Length, prepareJoints);
+        bool prepareContacts = !RigidSolverPreparationPolicy.Legacy;
+        var jointPreparations = workspace.Begin(contacts.Length, jointOrder.Length, prepareJoints, prepareContacts);
         var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
+        var contactBodyA = workspace.ContactBodyA; var contactBodyB = workspace.ContactBodyB;
         var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;
         bool unchangedIteration = false;
         for (int iteration = 0; iteration < VelocityIterations; iteration++)
@@ -91,7 +93,23 @@ public sealed partial class RigidDynamicsWorld
             for (int row = 0; row < (contactOrder?.Length ?? contacts.Length); row++)
             {
                 int i = contactOrder is null ? row : contactOrder[row];
-                var c = contacts[i]; var a = Read(candidate, c.BodyA, layout); var b = Read(candidate, c.BodyB, layout);
+                var c = contacts[i];
+                int ai = prepareContacts ? contactBodyA[i] : -1, bi = prepareContacts ? contactBodyB[i] : -1;
+                // Resolve lazily at the original A then B Read sites. Ordinary
+                // velocity iterations preserve IDs, pose and layout; always read
+                // the current candidate's velocity and momentum, never a snapshot.
+                var a = ai > 0 ? candidate[ai - 1] : Read(candidate, c.BodyA, layout);
+                var b = bi > 0 ? candidate[bi - 1] : Read(candidate, c.BodyB, layout);
+                if (ai == 0)
+                {
+                    if (_indices.TryGetValue(c.BodyA, out int worldA) && _indices.TryGetValue(c.BodyB, out int worldB))
+                    {
+                        ai = (layout is null ? worldA : layout.LocalIndex(worldA)) + 1;
+                        bi = (layout is null ? worldB : layout.LocalIndex(worldB)) + 1;
+                    }
+                    else ai = bi = -1;
+                    contactBodyA[i] = ai; contactBodyB[i] = bi;
+                }
                 var velocityError = Fix64.FromRaw(target[i]) - RigidContactSolver.NormalVelocity(a, b, c);
                 if (normalMetrics[i].Raw == 0) normalMetrics[i] = RigidContactSolver.EffectiveMass(a, b, c);
                 var change = velocityError / normalMetrics[i];
@@ -99,7 +117,9 @@ public sealed partial class RigidDynamicsWorld
                 if (next > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
                 var impulse = c.Normal * Fix64.FromRaw(next - normal[i]); normal[i] = next;
                 a = RigidContactSolver.Apply(a, -impulse, c.Point, shapeMode); b = RigidContactSolver.Apply(b, impulse, c.Point, shapeMode);
-                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]); Store(candidate, a, layout); Store(candidate, b, layout);
+                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]);
+                if (ai > 0) { candidate[ai - 1] = a; candidate[bi - 1] = b; }
+                else { Store(candidate, a, layout); Store(candidate, b, layout); }
             }
             for (int jointRow = 0; jointRow < jointOrder.Length; jointRow++)
             {

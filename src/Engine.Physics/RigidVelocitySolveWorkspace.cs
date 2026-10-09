@@ -23,8 +23,12 @@ public sealed partial class RigidDynamicsWorld
         internal RigidBodyMathPreparation? BodyMath;
         internal Fix64[] NormalMetrics { get; private set; } = [];
         internal RigidFrictionSolver.PreparedMetric[] FrictionMetrics { get; private set; } = [];
+        // Zero is unresolved, positive is the candidate-local index plus one,
+        // and -1 keeps an entire proxy contact on the original Read/Store path.
+        internal int[] ContactBodyA { get; private set; } = [];
+        internal int[] ContactBodyB { get; private set; } = [];
         private RigidJointSolver.VelocityPreparation?[] _jointPreparations = [];
-        internal RigidJointSolver.VelocityPreparation?[]? Begin(int contactCount, int jointCount, bool prepareJoints)
+        internal RigidJointSolver.VelocityPreparation?[]? Begin(int contactCount, int jointCount, bool prepareJoints, bool prepareContacts)
         {
             if (NormalMetrics.Length < contactCount)
             {
@@ -35,6 +39,17 @@ public sealed partial class RigidDynamicsWorld
             {
                 Array.Clear(NormalMetrics, 0, contactCount);
                 Array.Clear(FrictionMetrics, 0, contactCount);
+            }
+            if (prepareContacts)
+            {
+                if (ContactBodyA.Length < contactCount)
+                {
+                    ContactBodyA = new int[contactCount]; ContactBodyB = new int[contactCount];
+                }
+                else
+                {
+                    Array.Clear(ContactBodyA, 0, contactCount); Array.Clear(ContactBodyB, 0, contactCount);
+                }
             }
             if (!prepareJoints) return null;
             if (_jointPreparations.Length < jointCount)

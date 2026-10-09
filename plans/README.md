@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Worldの接触・Joint拘束準備](physics-large-world-progress.md#工程12worldの接触joint拘束準備)／[契約](../spec/physics-world-preparation-v1.md)|追加工程12。通常／Legacy各4製品の79確認・47権威項目、全保存／event一致。実Tickのendpoint配列・回転行列再利用。dense平均CoreCLR54.826→52.337ms／AOT92.426→89.260ms、割当は微増、Core短期phase悪化も保持。既定x64 AOTはこの条件で遅く、密集64Hz未達|
 |[連続配列・SIMD・Jobs・NativeAOTのAABB実験](physics-large-world-progress.md#工程11連続配列simdjobsnativeaotのaabb実験)／[契約](../spec/physics-aabb-simd-v1.md)|追加工程11。両runtime各27確認・30hash一致。4,096高hitの256bitはCoreCLR5.091→3.628µs／AOT6.493→3.552µs、早期拒否は悪化。packingと小batch Jobsの費用を記録し、World／treeへ自動採用せず。NativeAOTはAVX2専用|
 |[密集の整数除算・座標変換・Tick内scratch](physics-large-world-progress.md#工程10密集の整数除算座標変換tick内scratch)／[契約](../spec/physics-dense-scratch-v1.md)|追加工程10。除算854／座標変換312境界と21public・保存／event一致。密集64Boxの短い通常JIT平均61.023→52.864ms、割当11.638→10.128MB/Tick。初回悪化を保持し、密集64Hzは未達|
 |[稼働Body・密集Solverの費用削減](physics-large-world-progress.md#工程9稼働bodyと密集solverの準備)／[契約](../spec/physics-active-cost-v1.md)|追加工程9。41focused・完全保存／event一致。4,000 active128/256 raw割当ほぼ半減、平均14.976／12.469ms、Session21.422／21.665ms。密集の通常JIT改善率は未確定、固定JIT89.360→88.358msで限定。全体copy／ECSと一般64Hzは残る|
