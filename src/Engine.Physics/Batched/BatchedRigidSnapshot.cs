@@ -8,7 +8,10 @@ public sealed partial class BatchedRigidWorld
 {
     public const int MaximumSnapshotBytes = 32 * 1024 * 1024;
     private const string LegacyContractId = "physics-batched-local-q32-bias-softness-sub4-v1-experimental";
+    private const string LegacyContractIdV2 = "physics-batched-block-color-swept-q32-v2-experimental";
     private static byte[] Fingerprint => ContractFingerprint(ContractId);
+    private static byte[] VersionFingerprint(int version) => ContractFingerprint(version switch
+    { 1 => LegacyContractId, 2 => LegacyContractIdV2, _ => ContractId });
     private static byte[] ContractFingerprint(string contract) => SHA256.HashData(Encoding.UTF8.GetBytes(contract + "|" + Fix64.ContractId
         + "|" + PhysicsMath.ContractId + "|" + PhysicsQuaternion.ContractId + "|" + RigidShapeCollision.ContractId
         + "|" + RigidCollision.ContractId + "|" + RigidJointSolver.ContractId));
@@ -20,11 +23,11 @@ public sealed partial class BatchedRigidWorld
         _accepted.RefreshAdapter();
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         writer.Write("BATCHQ01"u8); writer.Write(_snapshotVersion);
-        writer.Write(_snapshotVersion == 1 ? ContractFingerprint(LegacyContractId) : Fingerprint); writer.Write(Tick);
+        writer.Write(VersionFingerprint(_snapshotVersion)); writer.Write(Tick);
         writer.Write(_settings.Substeps); writer.Write(_settings.VelocityIterations);
         writer.Write(_settings.CorrectionFractionRaw); writer.Write(_settings.SoftnessRaw); writer.Write(_settings.MaximumRecoverySpeedRaw);
         writer.Write(_settings.FrictionRaw); writer.Write(_settings.RestitutionRaw);
-        if (_snapshotVersion == 2)
+        if (_snapshotVersion >= 2)
         {
             writer.Write((int)_settings.JointSolveMode); writer.Write((int)_settings.ConstraintSchedule); writer.Write((int)_settings.CollisionMode);
         }
@@ -68,15 +71,17 @@ public sealed partial class BatchedRigidWorld
             using var reader = new BinaryReader(stream, Encoding.UTF8, true);
             if (!reader.ReadBytes(8).AsSpan().SequenceEqual("BATCHQ01"u8)) throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
             int version = reader.ReadInt32();
-            if (version is not (1 or 2) || !reader.ReadBytes(32).AsSpan().SequenceEqual(version == 1 ? ContractFingerprint(LegacyContractId) : Fingerprint))
+            if (version is not (1 or 2 or 3) || !reader.ReadBytes(32).AsSpan().SequenceEqual(VersionFingerprint(version)))
                 throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
             long tick = reader.ReadInt64(); if (tick < 0) throw new RigidBodyException("BATCHED_SNAPSHOT_TICK");
             var settings = new BatchedSolverSettings { Substeps = reader.ReadInt32(), VelocityIterations = reader.ReadInt32(),
                 CorrectionFractionRaw = reader.ReadInt64(), SoftnessRaw = reader.ReadInt64(), MaximumRecoverySpeedRaw = reader.ReadInt64(),
                 FrictionRaw = reader.ReadInt64(), RestitutionRaw = reader.ReadInt64(), JointSolveMode = BatchedJointSolveMode.ScalarRows };
-            if (version == 2) settings = settings with { JointSolveMode = (BatchedJointSolveMode)reader.ReadInt32(),
+            if (version >= 2) settings = settings with { JointSolveMode = (BatchedJointSolveMode)reader.ReadInt32(),
                 ConstraintSchedule = (BatchedConstraintSchedule)reader.ReadInt32(), CollisionMode = (BatchedCollisionMode)reader.ReadInt32() };
             settings.Validate(); var gravity = ReadVector(reader);
+            if (version < 3 && settings.CollisionMode == BatchedCollisionMode.SpeculativeManifold)
+                throw new RigidBodyException("BATCHED_SNAPSHOT_MODE");
             int bodyCount = ReadCount(reader, MaximumBodies), planeCount = ReadCount(reader, RigidContactWorld.MaximumPlanes), jointCount = ReadCount(reader, MaximumJoints);
             if ((long)bodyCount * 149 + (long)planeCount * 36 + (long)jointCount * 194 > stream.Length - stream.Position)
                 throw new RigidBodyException("BATCHED_SNAPSHOT_COUNTS");

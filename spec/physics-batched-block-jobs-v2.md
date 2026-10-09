@@ -1,5 +1,7 @@
 # 局所ブロック・非競合Jobs・衝突候補の再構成
 
+2026-10-09の「Narrowphase一回化」は[v3の接触モデル契約](physics-batched-manifold-v3.md)を参照する。以下のv2時点の未実装記述と測定は履歴として保持する。既定Full／明示Sweptは維持し、SpeculativeManifoldは別の数値軌道を持つ明示実験mode。v1／v2の保存は旧形式で再保存する。
+
 2026-10-09。[基盤再構成](../plans/physics-batched-foundation-plan.md)の18.2と18.3の候補生成部分。既存Worldは変更せず、実験用 `Engine.Physics.Batched` に追加する。数値品質のhard cap、対応形状／Joint、固定64Hz、二重ownerと失敗保持は[v1](physics-batched-foundation-v1.md)を維持する。
 
 ```csharp

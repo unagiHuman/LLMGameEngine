@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 7293185,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v1\\products"
+  ],
+  "retainedFiles": 5,
+  "retainedBytes": 532696,
+  "sharedToolsAndPackagesDeleted": false
+}

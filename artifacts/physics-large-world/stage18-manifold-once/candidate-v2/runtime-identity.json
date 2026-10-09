@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "sourceFiles": 162,
+  "comparedFields": [
+    "schema",
+    "case",
+    "contactCapRaw",
+    "anchorAxisLimitCapRaw",
+    "qualityContract",
+    "fixedTicks",
+    "supportEnergyGrowthCapRaw",
+    "ragdollEnergyGrowthCapRaw",
+    "fixtures",
+    "noInputEnergyFixtures",
+    "codecBoundsAndFailure",
+    "serialPrimaryCasesPassed",
+    "exactWorkerComparedTicks",
+    "remainingCoverageStoppedAfterFailure",
+    "scope",
+    "status"
+  ],
+  "coreReportSha256": "ea4c6f0c48a1d96bd00793e1f4b3cc06154598c7fa5ad5b946e168b654b94798",
+  "nativeReportSha256": "ea4c6f0c48a1d96bd00793e1f4b3cc06154598c7fa5ad5b946e168b654b94798",
+  "scope": "All deterministic stage verification fields, including local oracle, worker/state traces, collision equivalence, failure and codec. Same frozen source and Windows x64 host; not crossCPU or long-term certification."
+}

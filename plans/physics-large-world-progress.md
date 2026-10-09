@@ -1,6 +1,33 @@
 # 数千Body対応の進捗
 
-最新は18.2／18.3aの[局所ブロック・非競合Jobs・衝突候補](../spec/physics-batched-block-jobs-v2.md)。Core／Native同159sourceで各25初期＋800完全Save、worker480Tick、衝突経路153Tickと独立品質・energy・旧v1互換・失敗保持が一致。新構成4rag平均Core5.834／Native7.664ms、dense64は53.175／83.680msで64Hz未達。Jobsは条件により悪化し、Colored／Sweptは明示選択。Broadphaseは最終検査込み5→2、Narrowphaseは5を維持。speculative manifold／Narrowphase一回化、active／ECS・制作接続／512組・長期は後続。以下は各時点の履歴。
+最新は18.3bの[Tick初回Narrowphaseと接触モデル更新](../spec/physics-batched-manifold-v3.md)。正常TickはSolver1＋独立最終品質1で5→2回、証明不足は全状態を戻して再試行する。162同source Core／Nativeで新品質・完全保存／worker／再開・失敗保持が一致。dense平均Core52.153→44.196／Native94.878→80.672msだがNative p95／rag4は悪化。明示実験modeとして保持し、既定Fullと旧World／制作入口は切り替えない。64Hz／一般CCD・feature維持／長期energy／512組は未認証。今回private cache約169MBを削除し、必要な小原本を保持。以下は各時点の履歴。
+
+## 工程18.3b：Tick初回Narrowphaseと接触モデル更新
+
+2026-10-09着手、10-10確認・記録。「Narrowphase一回化」に従い、実験BatchedにSpeculativeManifoldを追加した。初回の離隔witnessと符号付きgap、substepの別々の接触腕と深さ更新、離隔時−gap/hとwarm／friction／restitution無効、条件付きV／Ω予測・回転／接線guard、accepted Body＋contact／Joint warmへ戻す全Tick Swept再試行を接続した。最後のfresh全接触／Joint hard capは維持する。
+
+正常TickのSolver用Narrowphaseは4→1、独立最終品質を含む合計は5→2。BroadphaseはSweep＋最終検査の2を維持。初回試行を捨ててから4substepをやり直す場合は、実際のSolver5＋品質1＝6回等を数える。一般CCDや全小形状のfeature維持を保証しない。接触中の共有点校正と離隔時の真の別表面witnessを区別する。v3保存で新modeを明示し、v1／v2は旧fingerprint／形式／modeを維持する。
+
+初回candidate-v1のCore品質は通過したが、広いmarginでrag4の最大準備76接触・測定17.474MB/Tickとなった。短窓平均はSwept8.028→Spec44.394ms、dense59.954→54.248ms。Nativeはこの案で実行せず、別sourceのcandidate-v2へ進めた。原本は上書きしない。
+
+candidate-v2は予測headroomをRecovery/8、角速度norm＋1rad/sへ絞り、初回Body AABBの距離下限を再利用した。両上限は各drift直前に検査し、超過は全Tick再試行する。hard cap、sub4／iter8、quality／energy上限は変えていない。初回案との時間差は窓・JIT／GCも異なり、純粋な改善率を合算しない。位相別費用・支配原因は今回未計測。
+
+162凍結sourceのCoreCLR／NativeAOTで各7primary、serial193Tickとworker1／2／4の579Tick比較を完了し、完全Saveの全trace・数値品質・統計が一致した。通常5case（dense、fast gap、回転、入替、全6primitive pair）は各32normal。rag4は31normal＋Tick11の1fallback、強い回転のcaseは1Tickの1fallback。強い回転の採用結果は同じ初期状態のSweptとmodeだけを正規化して全warm Save一致。高速Sphereは独立距離／減速・中心非交差を確認した。途中Loadの97suffixTick、各Fork、v2 hinge warm16＋suffix16、拒否保持、後段bounds失敗のSave／Tick／統計保持とscheduler drain／retryが通った。
+
+最小Sphere／Box支持と無入力1ragを各64Tick確認。energy増加の観測最大は各0で、保存則の一般証明とはしない。支持物体は64normal、無入力rag1は62normal＋2fallback。fresh最大接触は混在pair11,206,761raw（約2.609mm）、rag4 anchor1,358,382raw（約0.316mm）。最小支持深さSphere32,768raw／Box9,195rawで1/1024m target内。全caseで同じ接触1/128m／Joint1/64 hard capを維持し、energyは独立BigInteger uniform慣性oracleを使用した。
+
+|同product・Colored Jobs4、warm16／測定16|平均ms Swept→Spec|p95／最大ms Swept→Spec|割当B/Tick Swept→Spec|測定Spec normal／fallback|
+|---|---:|---|---|---|
+|CoreCLR rag4|11.203556→51.395225|16.6461→105.7330|325,330→7,716,095.5|16／0|
+|CoreCLR dense64|52.152569→44.196100|55.1627→47.4925|9,832,269→5,556,160|16／0|
+|NativeAOT rag4|6.989719→22.641756|7.5012→44.7883|334,331.5→8,072,517.5|16／0|
+|NativeAOT dense64|94.878038→80.671844|104.2184→112.1241|9,770,233→5,536,220|16／0|
+
+全8cellは同modeの32Tick完全Save再演算と測定16Tickすべての独立fresh品質を通過した。Save／getter／hash／oracle／JSONは計測外。各cell一窓・自然JIT／GC・Windows x64、16samplesのp95と最大は同じsampleである。別算法の軌道なので同一数値結果の高速化とはしない。rag4の測定末対照contact0／Spec20、denseは1,007／1,015準備点。Narrowphase回数削減だけではcold離隔距離・余分なrow準備の費用は解消しない。
+
+dense平均と割当約44%は改善したが、Native p95は悪化、rag4は両runtimeで悪化。既定Fullは維持し、Specを明示実験入口として保持する。dense64は15.625ms/Tick未達で、512組・host／描画込み60FPS、長期倒れ込み・一般energy／CCD、active／sleep、ECS／Game／Lab／Console／SDKの移行は未認証。次はcold離隔距離と形状別bulk準備・ゼロImpulse rowの費用を切り分ける。
+
+原本は `artifacts/physics-large-world/stage18-manifold-once/candidate-v1` と `candidate-v2`。Current sourceは凍結台帳162fileに一致。絶対target／祖先／子孫・リンク不在と残す原本SHAを検査し、私有source／Build／Product／CLI／stdoutを7,293,185＋161,714,932＝169,008,117bytes削除。共有工具・NuGetは維持する。小さい成功／悪化report、16samples、完全保存traceのSHA・source／product台帳だけを保持し、成功済みGPU／Console／SDK／旧全suiteは繰り返していない。
 
 ## 工程18.2／18.3a：局所block・非競合JobsとTick包絡候補
 

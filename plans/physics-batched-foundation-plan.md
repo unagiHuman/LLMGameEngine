@@ -38,7 +38,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |---:|---|---|
 |18.1|永続数値Body二重owner、contact／Ball／Hinge局所row、bias／softness、warm、固定64Hz、完全Snapshotを実際のTickへ接続|新serial実行のCoreCLR／NativeAOT再実行とLoad suffix一致、失敗保持。fresh接触／Joint品質と短いTick費用を記録|
 |18.2|Ball／Hinge局所block、Dynamic Body非競合の安定color＋typed bundle。Jobsとscratchをpersistent graphへ|1／2／4 workerで新backend完全一致、幅／仕事量とbarrier費用を実観測。大きいJoint Islandでも並列に動く|
-|18.3|speculative AABB／contact margin、persistent manifold、substep内のanchor／depth更新|新接触を取りこぼさず、高速／回転／接触入替の固定fixtureとエネルギーgateが通る。full NarrowphaseをTick内1回へ減らす|
+|18.3|speculative AABB／contact margin、Tick内manifold、substep内のanchor／depth更新|高速／回転／接触入替の固定fixtureとエネルギーgateが通る。正常TickのSolver用Narrowphase1＋独立最終検査1へ減らし、証明不足の再試行を数える|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -60,3 +60,9 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 今回の受入は独立BigInteger局所oracle、同設定のColored逐次と1／2／4worker完全保存、Full／Swept経路一致、Load／Fork／旧v1／拒否保持、短いrest energyとfresh geometry。同source Core／Nativeの全trace照合後、段階別にScalar→block→Colored逐次→Jobs→Sweptの短窓を一回ずつ測る。異なる色順の軌道完全一致は要求しないが、品質gateは同じに保つ。計測で悪化したmodeも結果に残し、既定や性能達成の表現へ反映する。
 
 159同sourceのCore／Nativeで全受入と各10Cost cellはpassed。[18.2／18.3aの結果](physics-large-world-progress.md)に短窓の悪化も保存した。新構成4rag平均5.834／7.664ms、dense53.175／83.680msで64Hz未達。Colored／Sweptをopt-inとして保持し、旧Worldは切り替えない。今回private cacheを整理して正式記録へ残す。18.3全体と18.4以降の完了とは区別する。
+
+## 18.3b：Tick初回Narrowphaseと接触モデル更新
+
+「Narrowphase一回化」に従い、明示SpeculativeManifoldを追加する。[v3契約](../spec/physics-batched-manifold-v3.md)に初回witness、substepの別々の腕・符号付き間隔、離隔の−gap/h、速度／回転／接線guard、全状態を戻したSwept再試行、v1／v2保存保持を定義する。通常はSolver1＋独立最終品質1の合計2回であり、最終検査を削除して一回と表示しない。
+
+初回案の広いmarginはCoreの4ragを悪化させたため、条件付き速度headroomと角速度予測を絞り、Body AABB下限の初回再利用を追加する。再試行は両案で維持し、品質boundを変えない。結果は[18.3bの進捗](physics-large-world-progress.md)に記録する。通常採用は費用と品質を区別して判断し、一般CCD・小形状のfeature維持・長期energy・512組・ECS制作入口の完成としない。次は18.4のcold距離／型別bulk Narrowphaseで、成功した今回の確認を再実行せず新しい変更に必要な確認を行う。

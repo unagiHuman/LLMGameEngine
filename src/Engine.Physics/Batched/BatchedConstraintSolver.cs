@@ -39,6 +39,7 @@ internal sealed partial class BatchedConstraintSolver
         internal ScalarRow Normal, X, Y;
         internal PhysicsVector3 TangentX, TangentY;
         internal long NormalImpulse, XImpulse, YImpulse;
+        internal bool FrictionEnabled;
     }
 
     internal BatchedConstraintSolver(Dictionary<uint, int> indices, JointDefinition[] joints, uint[] planeIds)
@@ -77,10 +78,12 @@ internal sealed partial class BatchedConstraintSolver
         Array.Resize(ref _contacts, capacity); Array.Resize(ref _warm, capacity); Array.Resize(ref _nextWarm, capacity);
     }
 
-    internal void Prepare(BatchedBodyStore store, RigidContact[] contacts, BatchedSolverSettings settings, long hRaw)
+    internal void Prepare(BatchedBodyStore store, RigidContact[] contacts, BatchedSolverSettings settings, long hRaw,
+        BatchedManifoldContact[]? manifold = null)
     {
         settings.Validate();
         if (hRaw != S / (64 * settings.Substeps)) throw new RigidBodyException("BATCHED_STEP_SIZE");
+        if (manifold is not null && manifold.Length != contacts.Length) throw new RigidBodyException("BATCHED_MANIFOLD_GEOMETRY");
         EnsureCapacity(contacts.Length); _warmIndex.Clear();
         for (int i = 0; i < _warmCount; i++) _warmIndex.Add(_warm[i].Key, i);
         ContactCount = _ballCount = _hingeCount = 0; _frictionRaw = settings.FrictionRaw;
@@ -94,13 +97,16 @@ internal sealed partial class BatchedConstraintSolver
             int a = _indices[contact.BodyA], b = _indices.TryGetValue(contact.BodyB, out int slot) ? slot : -1;
             CheckNormal(contact.Normal); DynamicsMath.Bound(contact.Point, 1040 * S);
             if (contact.PenetrationRaw < 0 || contact.PenetrationRaw > 32 * S) throw new RigidBodyException("BATCHED_CONTACT_GEOMETRY");
-            var ra = contact.Point - store.Position[a]; var rb = b < 0 ? default : contact.Point - store.Position[b];
+            var ra = manifold is null ? contact.Point - store.Position[a] : manifold[i].OffsetA;
+            var rb = manifold is null ? (b < 0 ? default : contact.Point - store.Position[b]) : manifold[i].OffsetB;
+            bool separated = manifold is not null && manifold[i].SignedSeparationRaw > 0;
             var localA = store.Orientation[a].Conjugate().Rotate(ra);
             var localB = b < 0 ? contact.Point : store.Orientation[b].Conjugate().Rotate(rb);
             var (x, y) = RigidFrictionSolver.Tangents(contact.Normal);
-            long target = Recovery(Math.Max(0, contact.PenetrationRaw - RigidContactWorld.SlopRaw), settings, hRaw);
+            long target = separated ? -(Fix64.FromRaw(manifold![i].SignedSeparationRaw) / Fix64.FromRaw(hRaw)).Raw
+                : Recovery(Math.Max(0, contact.PenetrationRaw - RigidContactWorld.SlopRaw), settings, hRaw);
             var normal = PointRow(store, a, b, ra, rb, contact.Normal, target, settings.SoftnessRaw, 0, MaximumImpulse);
-            if (settings.RestitutionRaw != 0)
+            if (!separated && settings.RestitutionRaw != 0)
             {
                 long incoming = Velocity(store, normal);
                 if (incoming < -S / 8)
@@ -108,7 +114,7 @@ internal sealed partial class BatchedConstraintSolver
                         (Fix64.FromRaw(-incoming) * Fix64.FromRaw(settings.RestitutionRaw)).Raw) };
             }
             long normalImpulse = 0, xImpulse = 0, yImpulse = 0;
-            if (_warmIndex.TryGetValue(key, out int oldIndex))
+            if (!separated && _warmIndex.TryGetValue(key, out int oldIndex))
             {
                 var old = _warm[oldIndex];
                 if (PhysicsVector3.Dot(old.Normal, contact.Normal).Raw >= 99 * S / 100
@@ -125,7 +131,8 @@ internal sealed partial class BatchedConstraintSolver
                 Normal = normal,
                 X = PointRow(store, a, b, ra, rb, x, 0, settings.SoftnessRaw, -2 * MaximumImpulse, 2 * MaximumImpulse),
                 Y = PointRow(store, a, b, ra, rb, y, 0, settings.SoftnessRaw, -2 * MaximumImpulse, 2 * MaximumImpulse),
-                TangentX = x, TangentY = y, NormalImpulse = normalImpulse, XImpulse = xImpulse, YImpulse = yImpulse
+                TangentX = x, TangentY = y, NormalImpulse = normalImpulse, XImpulse = xImpulse, YImpulse = yImpulse,
+                FrictionEnabled = !separated
             };
             _nextWarm[i] = new(key, contact.Normal, localA, localB, normalImpulse, default);
         }
@@ -267,7 +274,7 @@ internal sealed partial class BatchedConstraintSolver
     {
                 ref var contact = ref _contacts[i];
                 SolveRow(store, contact.Normal, ref contact.NormalImpulse, 0, MaximumImpulse);
-                long radius = FrictionRadius(contact.NormalImpulse);
+                long radius = contact.FrictionEnabled ? FrictionRadius(contact.NormalImpulse) : 0;
                 long x = contact.XImpulse, y = contact.YImpulse; ClampOctagon(ref x, ref y, radius);
                 Apply(store, contact.X, checked(x - contact.XImpulse)); contact.XImpulse = x;
                 Apply(store, contact.Y, checked(y - contact.YImpulse)); contact.YImpulse = y;

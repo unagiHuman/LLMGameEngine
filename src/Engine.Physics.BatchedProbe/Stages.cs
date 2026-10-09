@@ -179,11 +179,11 @@ internal static partial class Program
         return new("connected-chain43", bodies, [], joints, default, inputs, 0);
     }
 
-    // This changes only the documented V2 collision enum and exercises the public codec.
+    // This changes only the documented V2/V3 collision enum and exercises the public codec.
     // It retains every Body, contact warm lane, Joint warm lane and Tick byte.
     private static byte[] FullCollisionSave(byte[] save)
     {
-        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) == 2, "normalization-v2-required");
+        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3, "normalization-v2-or-v3-required");
         int mode = BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)); Require(mode is 0 or 1, "normalization-known-collision-mode");
         byte[] normalized = (byte[])save.Clone(); BinaryPrimitives.WriteInt32LittleEndian(normalized.AsSpan(108, 4), 0); Rehash(normalized);
         var world = BatchedRigidWorld.Load(normalized); byte[] canonical = world.Save();
@@ -192,12 +192,23 @@ internal static partial class Program
     }
     private static byte[] LegacyScalarSave(byte[] save)
     {
-        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) == 2
+        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3
             && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(100, 4)) == 0 && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(104, 4)) == 0
-            && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)) == 0, "legacy-normalization-scalar-canonical-full-v2");
+            && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)) == 0, "legacy-normalization-scalar-canonical-full-v2-or-v3");
         byte[] legacy = new byte[save.Length - 12]; save.AsSpan(0, 100).CopyTo(legacy); save.AsSpan(112, save.Length - 112 - 32).CopyTo(legacy.AsSpan(100));
         BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, 4), 1);
         string contract = "physics-batched-local-q32-bias-softness-sub4-v1-experimental|" + Fix64.ContractId + "|" + PhysicsMath.ContractId + "|"
+            + PhysicsQuaternion.ContractId + "|" + RigidShapeCollision.ContractId + "|" + RigidCollision.ContractId + "|" + RigidJointSolver.ContractId;
+        SHA256.HashData(Encoding.UTF8.GetBytes(contract)).CopyTo(legacy, 12); Rehash(legacy); return legacy;
+    }
+    // V2 has the same payload layout as V3; only its contract fingerprint and
+    // version change. Its collision enum still excludes the new speculative mode.
+    private static byte[] LegacyV2Save(byte[] save)
+    {
+        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3
+            && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)) is 0 or 1, "legacy-v2-known-layout-and-collision-mode");
+        byte[] legacy = (byte[])save.Clone(); BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, 4), 2);
+        string contract = "physics-batched-block-color-swept-q32-v2-experimental|" + Fix64.ContractId + "|" + PhysicsMath.ContractId + "|"
             + PhysicsQuaternion.ContractId + "|" + RigidShapeCollision.ContractId + "|" + RigidCollision.ContractId + "|" + RigidJointSolver.ContractId;
         SHA256.HashData(Encoding.UTF8.GetBytes(contract)).CopyTo(legacy, 12); Rehash(legacy); return legacy;
     }
@@ -206,28 +217,42 @@ internal static partial class Program
         var settings = StageSettings(BatchedJointSolveMode.ScalarRows); var empty = new BatchedRigidWorld([], [], [], default, settings);
         byte[] emptyLegacy = LegacyScalarSave(empty.Save()); var emptyLoaded = BatchedRigidWorld.Load(emptyLegacy);
         Require(emptyLoaded.Save().AsSpan().SequenceEqual(emptyLegacy), "empty-legacy-codec-exact");
+        byte[] emptyLegacyV2 = LegacyV2Save(empty.Save()); var emptyLoadedV2 = BatchedRigidWorld.Load(emptyLegacyV2);
+        Require(emptyLoadedV2.Save().AsSpan().SequenceEqual(emptyLegacyV2), "empty-legacy-v2-codec-exact");
         var fixture = Make("hinge-limit"); var scalar = StageWorld(fixture, settings);
         for (int tick = 0; tick < 16; tick++) { scalar.Step(fixture.Inputs[tick]); Require(scalar.LastStatistics.LocalBlockCount == 0, "scalar-mode-local-block-count-zero"); }
         byte[] legacy = LegacyScalarSave(scalar.Save()); var loaded = BatchedRigidWorld.Load(legacy);
         Require(loaded.Save().AsSpan().SequenceEqual(legacy) && loaded.Settings.JointSolveMode == BatchedJointSolveMode.ScalarRows
             && loaded.Settings.ConstraintSchedule == BatchedConstraintSchedule.Canonical && loaded.Settings.CollisionMode == BatchedCollisionMode.FullSubsteps, "warm-legacy-codec-and-settings");
+        byte[] legacyV2 = LegacyV2Save(scalar.Save()); var loadedV2 = BatchedRigidWorld.Load(legacyV2);
+        Require(loadedV2.Save().AsSpan().SequenceEqual(legacyV2) && loadedV2.Settings == settings, "warm-legacy-v2-codec-and-settings");
         for (int tick = 16; tick < Ticks; tick++)
         {
-            scalar.Step(fixture.Inputs[tick]); loaded.Step(fixture.Inputs[tick]);
+            scalar.Step(fixture.Inputs[tick]); loaded.Step(fixture.Inputs[tick]); loadedV2.Step(fixture.Inputs[tick]);
             Require(LegacyScalarSave(scalar.Save()).AsSpan().SequenceEqual(loaded.Save()) && StageBodiesEqual(scalar.Bodies, loaded.Bodies), "legacy-full-warm-suffix-exact");
+            Require(LegacyV2Save(scalar.Save()).AsSpan().SequenceEqual(loadedV2.Save()) && StageBodiesEqual(scalar.Bodies, loadedV2.Bodies), "legacy-v2-full-warm-suffix-exact");
         }
         byte[] owner = scalar.Save(); string? Reject(byte[] bytes) { try { BatchedRigidWorld.Load(bytes); return null; } catch (Exception error) { return Error(error); } }
         foreach (int offset in new[] { 100, 104, 108 })
         {
-            byte[] invalid = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(invalid.AsSpan(offset, 4), 2); Rehash(invalid);
+            byte[] invalid = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(invalid.AsSpan(offset, 4), offset == 108 ? 3 : 2); Rehash(invalid);
             Require(Reject(invalid) == "BATCHED_SETTINGS", "invalid-mode-enum-rejected");
         }
-        byte[] version = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(version.AsSpan(8, 4), 3); Rehash(version);
+        byte[] version = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(version.AsSpan(8, 4), 4); Rehash(version);
         Require(Reject(version) == "BATCHED_SNAPSHOT_VERSION" && owner.AsSpan().SequenceEqual(scalar.Save()), "unknown-version-rejected-owner-held");
+        var sweptSettings = StageSettings(schedule: BatchedConstraintSchedule.Colored, collision: BatchedCollisionMode.SweptPairs);
+        byte[] oldSwept = LegacyV2Save(StageWorld(fixture, sweptSettings).Save()); var oldSweptLoaded = BatchedRigidWorld.Load(oldSwept);
+        Require(oldSweptLoaded.Save().AsSpan().SequenceEqual(oldSwept) && oldSweptLoaded.Settings == sweptSettings, "legacy-v2-block-colored-swept-codec-and-settings");
+        byte[] oldFull = LegacyV2Save(StageWorld(fixture, StageSettings(schedule: BatchedConstraintSchedule.Colored)).Save());
+        Require(FullCollisionSave(oldSwept).AsSpan().SequenceEqual(oldFull), "legacy-v2-normalization-retains-version-fingerprint-and-payload");
+        byte[] oldSpeculative = (byte[])oldSwept.Clone(); BinaryPrimitives.WriteInt32LittleEndian(oldSpeculative.AsSpan(108, 4), 2); Rehash(oldSpeculative);
+        Require(Reject(oldSpeculative) == "BATCHED_SNAPSHOT_MODE", "legacy-v2-speculative-mode-refused");
         writer.WriteString("legacyFixture", "hinge-limit"); writer.WriteNumber("legacyPrefixTicks", 16); writer.WriteNumber("legacyExactSuffixTicks", 16);
         writer.WriteString("legacyEmptySaveSha256", Hash(emptyLegacy)); writer.WriteString("legacyWarmSaveSha256", Hash(legacy));
-        writer.WriteString("legacyFinalSaveSha256", Hash(loaded.Save())); writer.WriteNumber("invalidEnumsRejected", 3);
-        writer.WriteString("legacyScope", "Artificial V1 schema from V2 scalar warm authority using the documented old fingerprint; prior product is not rebuilt or timed.");
+        writer.WriteString("legacyFinalSaveSha256", Hash(loaded.Save())); writer.WriteString("legacyV2EmptySaveSha256", Hash(emptyLegacyV2));
+        writer.WriteString("legacyV2WarmSaveSha256", Hash(legacyV2)); writer.WriteString("legacyV2FinalSaveSha256", Hash(loadedV2.Save()));
+        writer.WriteNumber("invalidEnumsRejected", 3); writer.WriteNumber("legacyV2ModesPreserved", 3); writer.WriteNumber("legacyV2NewModesRefused", 1);
+        writer.WriteString("legacyScope", "Artificial V1/V2 schemas from current scalar warm authority using the documented old fingerprints; V2 also preserves block/color/swept modes and rejects speculative mode. Prior products are not rebuilt or timed.");
     }
     private static void VerifyStageFailure(Utf8JsonWriter writer)
     {

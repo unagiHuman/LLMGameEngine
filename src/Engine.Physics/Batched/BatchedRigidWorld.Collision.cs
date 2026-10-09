@@ -11,6 +11,81 @@ public sealed partial class BatchedRigidWorld
     private TypedPair[] _sweptPairs = [];
     private int _sweptPairCount;
     private readonly List<RigidContact> _collisionContacts = [];
+    private readonly List<BatchedManifoldSeed> _manifoldSeeds = [];
+
+    private static long MaximumComponent(PhysicsVector3 value) => checked((long)Int128.Max(
+        Int128.Max(Int128.Abs((Int128)value.XRaw), Int128.Abs((Int128)value.YRaw)), Int128.Abs((Int128)value.ZRaw)));
+
+    private long PredictedComponentSpeed(BatchedBodyStore store)
+    {
+        long speed = 0;
+        for (int i = 0; i < store.Count; i++) if (!store.Templates[i].IsStatic)
+            speed = Math.Max(speed, MaximumComponent(store.Velocity[i]));
+        return Math.Min(32 * S, checked(speed + (_settings.MaximumRecoverySpeedRaw + 7) / 8 + (MaximumComponent(_gravity) + 63) / 64));
+    }
+
+    private static long PredictedAngularSpeed(BatchedBodyStore store)
+    {
+        long speed = 0;
+        for (int i = 0; i < store.Count; i++) if (!store.Templates[i].IsStatic)
+            speed = Math.Max(speed, RigidShapeGeometry.LengthCeiling(store.Omega[i]));
+        return Math.Min(16 * S, checked(speed + S));
+    }
+
+    private static long PrimitiveRadius(ContactBody body) => body.Geometry is { } geometry
+        ? RigidShapeGeometry.BoundingRadiusRaw(geometry)
+        : body.State.Definition.Shape == RigidShape.Sphere ? body.State.Definition.Dimensions.XRaw
+        : RigidShapeGeometry.LengthCeiling(body.State.Definition.Dimensions);
+
+    private BatchedManifoldSeed[] BuildSpeculativeSeeds(BatchedBodyStore store, long predictedSpeed, long predictedAngularSpeed)
+    {
+        store.RefreshAdapter(); _manifoldSeeds.Clear();
+        // Every drift is checked against both predictions (angular cap16rad/s).
+        // Ceil and skin cover rounded drifts/rotations. No velocity extrapolation is
+        // treated as unconditional authority: a failed proof triggers a full restart.
+        long translation = (RigidShapeGeometry.LengthCeiling(new(predictedSpeed, predictedSpeed, predictedSpeed)) + 63) / 64;
+        long Margin(ContactBody a, ContactBody? b)
+        {
+            long radius = a.IsStatic ? 0 : PrimitiveRadius(a);
+            if (b is { IsStatic: false } other) radius = checked(radius + PrimitiveRadius(other));
+            long linear = checked((a.IsStatic ? 0 : translation) + (b is { IsStatic: false } ? translation : 0));
+            long angular = checked((long)(((Int128)radius * predictedAngularSpeed + 64 * (Int128)S - 1) / (64 * S)));
+            long margin = checked(linear + angular + S / 2048 + 64);
+            if (margin > 8 * S) throw new RigidBodyException("BATCHED_SPECULATIVE_GEOMETRY_FALLBACK");
+            return margin;
+        }
+        for (int i = 0; i < store.Count; i++) _currentBounds[i] = CurrentBounds(store.Adapter[i]);
+        for (int i = 0; i < _sweptPairCount; i++)
+        {
+            var pair = _sweptPairs[i]; var a = store.Adapter[pair.A]; var b = store.Adapter[pair.B];
+            long margin = Margin(a, b);
+            if (!BoundsWithinMargin(_currentBounds[pair.A], _currentBounds[pair.B], margin)) continue;
+            AppendSeeds(BatchedSpeculativeGeometry.Generate(a, b, margin));
+        }
+        foreach (var body in store.Adapter) if (!body.IsStatic)
+            foreach (var plane in _planes)
+                AppendSeeds(BatchedSpeculativeGeometry.AgainstPlane(body, plane, Margin(body, null)));
+        _manifoldSeeds.Sort(static (a, b) =>
+        {
+            int order = a.Geometry.BodyA.CompareTo(b.Geometry.BodyA); if (order != 0) return order;
+            order = a.Geometry.BodyB.CompareTo(b.Geometry.BodyB); return order != 0 ? order : a.Geometry.FeatureId.CompareTo(b.Geometry.FeatureId);
+        });
+        return _manifoldSeeds.ToArray();
+    }
+
+    private static bool BoundsWithinMargin(PhysicsAabb a, PhysicsAabb b, long margin)
+    {
+        long dx = Math.Max(0, Math.Max(b.Min.XRaw - a.Max.XRaw, a.Min.XRaw - b.Max.XRaw));
+        long dy = Math.Max(0, Math.Max(b.Min.YRaw - a.Max.YRaw, a.Min.YRaw - b.Max.YRaw));
+        long dz = Math.Max(0, Math.Max(b.Min.ZRaw - a.Max.ZRaw, a.Min.ZRaw - b.Max.ZRaw));
+        return checked(checked((Int128)dx * dx + (Int128)dy * dy) + (Int128)dz * dz) <= (Int128)margin * margin;
+    }
+
+    private void AppendSeeds(BatchedManifoldSeed[] seeds)
+    {
+        if (_manifoldSeeds.Count + seeds.Length > MaximumContacts) throw new RigidBodyException("BATCHED_CONTACT_COUNT");
+        _manifoldSeeds.AddRange(seeds);
+    }
 
     // A conservative envelope covers every validated substep drift, including solver-created
     // velocity. It does not extrapolate just the incoming velocity. Any orientation lies inside
