@@ -1,8 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <Compile Include="../Engine.Physics/Batched/BatchedLocalBlock.cs" Link="BatchedLocalBlock.cs" />
-    <Compile Include="../Engine.Physics/Batched/BatchedSurfaceFriction.cs" Link="BatchedSurfaceFriction.cs" />
-  </ItemGroup>
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>

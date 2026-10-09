@@ -1,0 +1,225 @@
+{
+  "status": "passed",
+  "baselineHead": "b2055f2",
+  "sourceFiles": 168,
+  "finalWorkspaceSourceDifferences": 0,
+  "runtimeVerifyReportsByteIdentical": true,
+  "verifySha256": "7155079d7e001293432da358dcba857cb21db664e02ae77ad7cd74bbcd37215d",
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "comparedCompleteSaves": 153,
+      "additionalWorkerComparedTicks": 64,
+      "loadForkSuffixSteps": 112,
+      "windows": [
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LegacyRows",
+          "meanMilliseconds": 42.234899999999996,
+          "medianMilliseconds": 40.8322,
+          "p95Milliseconds": 58.994,
+          "maxMilliseconds": 58.994,
+          "allocatedBytesPerTick": 8887321.5
+        },
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LocalSurface",
+          "meanMilliseconds": 37.39386249999999,
+          "medianMilliseconds": 36.1052,
+          "p95Milliseconds": 45.0154,
+          "maxMilliseconds": 45.0154,
+          "allocatedBytesPerTick": 8844308.5
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LegacyRows",
+          "meanMilliseconds": 4.7379750000000005,
+          "medianMilliseconds": 4.3184,
+          "p95Milliseconds": 9.7644,
+          "maxMilliseconds": 9.7644,
+          "allocatedBytesPerTick": 285600.5
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LocalSurface",
+          "meanMilliseconds": 4.321868750000001,
+          "medianMilliseconds": 4.2329,
+          "p95Milliseconds": 4.9402,
+          "maxMilliseconds": 4.9402,
+          "allocatedBytesPerTick": 285595
+        }
+      ],
+      "separateProfileWindows": [
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LegacyRows",
+          "meanTotalMilliseconds": 36.439775,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.026875,
+            "Broadphase": 0.16485000000000002,
+            "BodyPreparation": 0.23232500000000003,
+            "Collision": 12.0455625,
+            "ConstraintPreparation": 8.485675,
+            "Solver": 11.9311125,
+            "IntegrationAndValidation": 0.35350000000000004,
+            "FinalQuality": 3.196975
+          }
+        },
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LocalSurface",
+          "meanTotalMilliseconds": 36.9942,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.021900000000000003,
+            "Broadphase": 0.1642,
+            "BodyPreparation": 0.2460375,
+            "Collision": 12.26585,
+            "ConstraintPreparation": 8.387500000000001,
+            "Solver": 12.300862500000001,
+            "IntegrationAndValidation": 0.376875,
+            "FinalQuality": 3.2283000000000004
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LegacyRows",
+          "meanTotalMilliseconds": 4.0687125,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.009337500000000002,
+            "Broadphase": 0.04643750000000001,
+            "BodyPreparation": 0.15565,
+            "Collision": 0.2131,
+            "ConstraintPreparation": 1.129975,
+            "Solver": 2.133675,
+            "IntegrationAndValidation": 0.2443875,
+            "FinalQuality": 0.1349875
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LocalSurface",
+          "meanTotalMilliseconds": 3.9831250000000002,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0083125,
+            "Broadphase": 0.047275,
+            "BodyPreparation": 0.15452500000000002,
+            "Collision": 0.2068625,
+            "ConstraintPreparation": 1.1151125,
+            "Solver": 2.0783125,
+            "IntegrationAndValidation": 0.240325,
+            "FinalQuality": 0.13122500000000004
+          }
+        }
+      ]
+    },
+    {
+      "runtime": "NativeAOT",
+      "comparedCompleteSaves": 153,
+      "additionalWorkerComparedTicks": 64,
+      "loadForkSuffixSteps": 112,
+      "windows": [
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LegacyRows",
+          "meanMilliseconds": 63.145662499999986,
+          "medianMilliseconds": 62.7567,
+          "p95Milliseconds": 67.9503,
+          "maxMilliseconds": 67.9503,
+          "allocatedBytesPerTick": 8789455
+        },
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LocalSurface",
+          "meanMilliseconds": 63.308049999999994,
+          "medianMilliseconds": 63.2723,
+          "p95Milliseconds": 64.844,
+          "maxMilliseconds": 64.844,
+          "allocatedBytesPerTick": 8789452.5
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LegacyRows",
+          "meanMilliseconds": 6.670518749999999,
+          "medianMilliseconds": 6.6554,
+          "p95Milliseconds": 6.8548,
+          "maxMilliseconds": 6.8548,
+          "allocatedBytesPerTick": 335401
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LocalSurface",
+          "meanMilliseconds": 6.685056249999999,
+          "medianMilliseconds": 6.681,
+          "p95Milliseconds": 7.1336,
+          "maxMilliseconds": 7.1336,
+          "allocatedBytesPerTick": 335398
+        }
+      ],
+      "separateProfileWindows": [
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LegacyRows",
+          "meanTotalMilliseconds": 63.3327875,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.023450000000000002,
+            "Broadphase": 0.19407500000000003,
+            "BodyPreparation": 0.48955000000000004,
+            "Collision": 23.1203125,
+            "ConstraintPreparation": 15.614825000000002,
+            "Solver": 17.419475000000002,
+            "IntegrationAndValidation": 0.6513,
+            "FinalQuality": 5.8187
+          }
+        },
+        {
+          "fixture": "dense64",
+          "bodyAccess": "LocalSurface",
+          "meanTotalMilliseconds": 63.215174999999995,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.028700000000000003,
+            "Broadphase": 0.1804625,
+            "BodyPreparation": 0.5011749999999999,
+            "Collision": 22.878825,
+            "ConstraintPreparation": 15.3241625,
+            "Solver": 17.7238875,
+            "IntegrationAndValidation": 0.6549125,
+            "FinalQuality": 5.921787500000001
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LegacyRows",
+          "meanTotalMilliseconds": 6.756825,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0087,
+            "Broadphase": 0.0429375,
+            "BodyPreparation": 0.3455375,
+            "Collision": 0.4101250000000001,
+            "ConstraintPreparation": 2.1218125000000003,
+            "Solver": 3.0791749999999998,
+            "IntegrationAndValidation": 0.4692375,
+            "FinalQuality": 0.2785125
+          }
+        },
+        {
+          "fixture": "ragdoll4",
+          "bodyAccess": "LocalSurface",
+          "meanTotalMilliseconds": 6.6441875,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.007825,
+            "Broadphase": 0.042862500000000005,
+            "BodyPreparation": 0.3464375,
+            "Collision": 0.4063,
+            "ConstraintPreparation": 2.1325625,
+            "Solver": 2.9795000000000003,
+            "IntegrationAndValidation": 0.46541250000000006,
+            "FinalQuality": 0.262425
+          }
+        }
+      ]
+    }
+  ],
+  "adoption": "Retain local gather/scatter in the explicit experimental SurfaceManifolds backend. Core main short window improves, Native mean is flat/slightly worse; separate profiles do not establish solver speedup. No causal or stable64Hz claim. PointRows and original World/production entry points unchanged.",
+  "next": "Box-specific bulk collision and reusable outputs, then constraint preparation and Jobs dispatch overhead. Current dense profile collision+constraint preparation+fresh final quality exceeds solver time.",
+  "scope": "153 legacy/new complete Save pairs,64extra worker Tick comparisons,112Load/Fork suffix Steps per runtime. Shared static A/B32single/128multiple features with96actualJobs, forced scalar friction branch32counts and actualSpeculative fallback1. Same168source and Windows x64 host, fixed bounds. No prior full suites, crossCPU, long-term, host or512ragdoll certification."
+}

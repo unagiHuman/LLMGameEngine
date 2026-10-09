@@ -48,7 +48,7 @@ internal static partial class Program
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost")
+            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost")
                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
                 throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost --output new-absolute-directory");
             Directory.CreateDirectory(output);
@@ -61,7 +61,8 @@ internal static partial class Program
             writer.WriteString("qualityContract", "Experimental velocity-only solver: final-pose contact <=1/128m; anchor <=1/64m, hinge axis-vector error and angle-limit violation <=1/64. Looser than the existing strict contact1/2048m contract. Worker and collision equivalence claims are limited to the explicit stage fixtures. No cross-backend bit identity, crossCPU, host64Hz or512ragdoll certification.");
             bool passed = mode switch { "verify" => Verify(writer), "cost" => Cost(writer), "stages-verify" => VerifyStages(writer),
                 "stages-cost" => CostStages(writer), "manifold-verify" => VerifyManifoldStages(writer), "manifold-cost" => CostManifoldStages(writer),
-                "surface-verify" => VerifySurfaceStages(writer), _ => CostSurfaceStages(writer) };
+                "surface-verify" => VerifySurfaceStages(writer), "surface-cost" => CostSurfaceStages(writer),
+                "body-access-verify" => VerifyBodyAccess(writer), _ => CostBodyAccess(writer) };
             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
             return passed ? 0 : 1;
         }

@@ -1,5 +1,38 @@
 # 数千Body対応の進捗
 
+最新は18.3dの[面内Bodyアクセス集約](../spec/physics-surface-body-access-v1.md)。面全体でA/Bを一度gather、同じQ32行順で局所更新、成功後Dynamicだけscatterする。168同sourceのCore／Nativeで旧新153Tick、追加worker64Tick、Load／Fork112Stepとverify全bytes一致。Core短窓dense42.235→37.394ms、Native63.146→63.308msでほぼ横ばい。速度寄与は未確定の構造改善としてSurface実験modeに保持する。工程別診断では衝突生成・拘束準備・最終品質の費用が大きく、次はBox専用bulk／出力再利用。64Hz未達、既定PointRows／旧World／制作入口は維持。以下18.3c以前の「最新」「次」は各時点の履歴。
+
+## 工程18.3d：面内Body読み書きの一回化
+
+2026-10-10の「つぎよろ」に従い、BEPUのgather→Solve→scatterを参考にした第一段階。開始HEAD `b2055f2`、既存physics checkoutを再利用。A/BのV・Momentum・Omega・逆質量・staticを一度取得し、全法線→共有接線2×2／円幅X→Y fallback→ねじれを同じQ32演算順で局所更新する。面成功後だけDynamicを書き戻し、eligible0も法線を反映する。共有static／Planeは書かない。WarmStart、Point、Joint、衝突処理と公開設定、v4／fingerprintは変更しない。比較用Legacy経路と時計はfriend probeの派生状態で保存しない。
+
+### 必要な差分確認
+
+`eng/verify-physics-batched-foundation.ps1 -Probe BodyAccess`。Core／Physics／Probeの168同source、Windows x64 CoreCLR／NativeAOTで全verify report bytesのSHAが `7155079d7e001293432da358dcba857cb21db664e02ae77ad7cd74bbcd37215d` と一致した。15fixtureの旧serial／新Jobs4の完全Save＋決定論的統計153Tick、denseの追加worker1／2各32Tick（計64）、Load／Fork各4Tick suffix（計112Step）が一致。fresh接触1/128m・Joint1/64・最小支持1/1024mを維持する。
+
+staticのA/B双方でSphere32点／Box128点、実96Jobs/Tickを確認。滑り・純spin・stack、混在Speculativeと正gapの法線のみ、Point対照を含む。準備済み面をprobeだけでcoordinate fallbackへ切り替え、実旧／新SolveSurfaceの8Tick・32fallbackを比較した。自然な近特異の認証ではない。回転による実Speculative fallback1回も完全一致。late boundsの候補失敗保持、全drain／scheduler再使用、retryを確認した。成功済み数学oracle／旧codec／GPU／Console／SDK／旧全suiteは反復しない。
+
+初回の追加static床20mはprimitive half-extent上限4mを超え、fixture構築で `SHAPE_DIMENSIONS`。比較Tick0で停止した。中間8mのBuildも未使用として破棄し、床4mと内部gridへ修正したv3の同sourceで全確認と費用を実施した。上限を緩めていない。初回failureとsource/product ledger・小さい摘要を残し、中間cacheは削除した。Native Buildは前回既知のsandbox TaskHost起動失敗を踏まえ制限外でlocal packageのみpublishし、今回は新しい失敗なし。
+
+### 同productの短窓費用と判断
+
+両経路Surface／Swept／LocalBlocks／Colored Jobs4／sub4×iter8を固定。同product内のLegacy→Local、warm16／測定16、自然GC／JIT、主窓の工程時計は無効。対向アクセスの完全最終Save再実行と全測定Tickの独立品質は計測外。前工程の倍率と合算せず、計測順・JIT／GC／温度の寄与も分離未測定とする。
+
+|Runtime／fixture|Legacy平均ms|Local平均ms|Legacy→Local p95／最大ms|割当B/Tick Legacy→Local|
+|---|---:|---:|---:|---:|
+|Core dense64|42.2349|37.3938625|58.994→45.0154|8,887,321.5→8,844,308.5|
+|Native dense64|63.1456625|63.30805|67.9503→64.844|8,789,455→8,789,452.5|
+|Core rag4|4.737975|4.32186875|9.7644→4.9402|285,600.5→285,595|
+|Native rag4|6.67051875|6.68505625|6.8548→7.1336|335,401→335,398|
+
+Core主窓は約11.5%／8.8%減、Native平均は約0.26%／0.22%増でほぼ横ばい。割当を削る変更ではなく、Coreの約43KB差をBody local化の確定効果としない。Surface実験modeの数値一致を保つ構造改善として保持するが、Solver高速化が確定したとは扱わない。
+
+別のwarm16／profile8ではdense Total Core36.4398→36.9942ms、Native63.3328→63.2152ms、Solver（Jobs待機込み）は11.9311→12.3009／17.4195→17.7239msへ微悪化した。主窓の改善との一貫した因果は示せない。LocalのCollision／ConstraintPreparation／FinalQualityはCore12.266／8.388／3.228ms（計23.882）、Native22.879／15.324／5.922ms（計44.125）で、Solver12.301／17.724msより合計費用が大きい。Collision単体とSolverも同規模で、純計算とqueue待機の内訳は未測定。
+
+時計はStepCore内で、入口の空JobGraph検査やhostを含まない。PrepareにはWarmStart、Solverには待機／FinishWarmState、FinalQualityには独立fresh broad/narrowを含む。毎Tickの保存は計測外で、今回の支配原因として再提案しない。次は18.4のBox専用bulk Narrowphase・cold距離と出力／作業領域再利用、その後拘束準備とJobs同期へ進む。64Hz／512／全active数千Body／長期energy／制作入口移行は未達／未認証。
+
+原本は `artifacts/physics-large-world/stage18-surface-body-access-v3/` の両runtime verify／cost、source/product ledger、runtime identity、completion、failure摘要、cleanup。private source／Build／product／CLI cacheをv3で163,389,167bytes、先行2Buildで15,208,934bytes削除し、不要な中間metadata74,852bytesも回収した（合計178,672,953bytes、約179MB）。約222KBの小原本だけを残し、共有tools／packageと前工程の証拠を保持する。最終workspaceの168sourceと凍結manifestは全て一致した。
+
 最新は18.3cの[接触面単位Solver](../spec/physics-batched-surface-friction-v4.md)。全Feature法線を保持し、面で2×2接線摩擦・荷重付きねじれ摩擦を共有、Jobsも面単位へ変更した。165同sourceのCore／Nativeで限定品質・完全保存・worker／Load／Fork・拒否保持が一致。dense64の同product短窓は平均54.102→37.980／83.968→64.653ms、約30%／23%減。64Hzの15.625msは未達。明示SurfaceManifoldsを保持し、既定PointRows／旧World／制作入口は切り替えない。以下18.3b以前の「最新」「次」は各時点の履歴。
 
 ## 工程18.3c：接触面の共有摩擦と群単位Jobs

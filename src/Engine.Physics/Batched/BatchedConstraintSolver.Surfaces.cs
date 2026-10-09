@@ -150,6 +150,11 @@ internal sealed partial class BatchedConstraintSolver
     }
     private void SolveSurface(BatchedBodyStore store, int index)
     {
+        if (LegacySurfaceBodyAccess) SolveSurfaceLegacy(store, index);
+        else SolveSurfaceLocal(store, index);
+    }
+    private void SolveSurfaceLegacy(BatchedBodyStore store, int index)
+    {
         ref var surface = ref _surfaces[index];
         for (int i = surface.Start; i < surface.Start + surface.Count; i++)
             SolveRow(store, _contacts[i].Normal, ref _contacts[i].NormalImpulse, 0, MaximumImpulse);

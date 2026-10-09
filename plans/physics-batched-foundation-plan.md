@@ -40,6 +40,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |18.2|Ball／Hinge局所block、Dynamic Body非競合の安定color＋typed bundle。Jobsとscratchをpersistent graphへ|1／2／4 workerで新backend完全一致、幅／仕事量とbarrier費用を実観測。大きいJoint Islandでも並列に動く|
 |18.3|speculative AABB／contact margin、Tick内manifold、substep内のanchor／depth更新|高速／回転／接触入替の固定fixtureとエネルギーgateが通る。正常TickのSolver用Narrowphase1＋独立最終検査1へ減らし、証明不足の再試行を数える|
 |18.3c（追加）|接触面共有2×2摩擦／ねじれと群単位Jobs|全法線点を保持し、worker／Load／Fork／面warmの完全一致、滑り／spin／stack／rest energy、同product Point→Surfaceの短窓を確認|
+|18.3d（追加）|面内Body一度gather／局所Q32更新／末scatter、工程別診断|旧新完全Save153Tick、worker64Tick、Load／Fork112Step、static共有とfallback／失敗保持。両runtimeの同product比較で因果未確定・横ばいも記録|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -73,3 +74,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 2026-10-10の追加依頼に従い、18.4の前に[面Solver v4](../spec/physics-batched-surface-friction-v4.md)を実装した。全Feature法線を残し、exact-normal面で接線2方向とねじれを共有する。連立2×2、円の保守投影、離隔除外、面warmの所有・v4、面単位の非競合Jobsへ接続する。近特異行列のfallbackは円のcoordinate幅で逐次解き、energy増加反例を除いた。
 
 165同sourceのCore／Nativeで512serial／960worker比較・240Load／Fork suffix・旧codec／拒否保持と全verify report bytesが一致した。同product・両Swept／Colored Jobs4のdense64平均54.102→37.980／83.968→64.653ms、約30%／23%減。既定PointRowsを維持し、64Hz未達・rag4 Native平均微悪化・割当微増も[進捗](physics-large-world-progress.md)に保持する。次は18.4のcold距離と型別bulkで、18.3bとの性能倍率合算・未測定のphase支配原因の断定をしない。
+
+## 18.3d：面内Bodyアクセスの集約（追加）
+
+2026-10-10の「つぎよろ」で[面Bodyアクセス契約](../spec/physics-surface-body-access-v1.md)を実装した。A/Bを一度取得し、同じQ32行順で局所更新、成功後Dynamicだけ書き戻す。168同sourceのCore／Nativeで旧新完全Save153Tick／追加worker64Tick／Load・Fork112Stepと全verify bytesが一致。Core主窓dense42.235→37.394ms、Native63.146→63.308msで横ばい。別profileではSolver改善を裏付けず、構造改善としてSurface実験内に保持する。衝突生成・拘束準備・独立fresh検査の合計費用が大きいため、次は予定18.4のBox bulk／出力再利用。詳細・失敗fixture修正・全原本・整理は[進捗](physics-large-world-progress.md)へ。既定Point／旧World／制作入口を切り替えず、成功した差分確認を反復しない。

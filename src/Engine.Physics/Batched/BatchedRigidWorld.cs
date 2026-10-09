@@ -143,6 +143,10 @@ public sealed partial class BatchedRigidWorld
         _stepping = true;
         try
         {
+            var phaseClock = _phaseClockForProbe;
+            phaseClock?.Clear();
+            long stepStarted = phaseClock?.Start() ?? 0;
+            long phaseStarted = phaseClock?.Start() ?? 0;
             long nextTick = checked(Tick + 1);
             var inputs = (impulses ?? []).Take(MaximumBodies + 1).OrderBy(input => input.BodyId).ToArray();
             if (inputs.Length > MaximumBodies) throw new RigidBodyException("BATCHED_INPUT_COUNT");
@@ -160,8 +164,10 @@ public sealed partial class BatchedRigidWorld
             int broadphaseBuilds = 0, solverPasses = 0, qualityPasses = 0, candidatePairs = 0;
             int refreshes = 0, speculativeContacts = 0, manifoldFallbacks = 0;
             int contactManifolds = 0, surfaceFrictionFallbacks = 0;
+            phaseClock?.Record(BatchedMeasuredPhase.InputAndCopy, phaseStarted);
             for (int attempt = 0; ; attempt++)
             {
+                phaseStarted = phaseClock?.Start() ?? 0;
                 _candidate.ResetFrom(_accepted); _candidateSolver.ResetFrom(_acceptedSolver);
                 foreach (var input in inputs)
                 {
@@ -172,18 +178,24 @@ public sealed partial class BatchedRigidWorld
                 var mode = attempt == 0 ? _settings.CollisionMode : BatchedCollisionMode.SweptPairs;
                 var settings = attempt == 0 ? _settings : _settings with { CollisionMode = mode };
                 long predictedSpeed = 0, predictedAngularSpeed = 0;
+                phaseClock?.Record(BatchedMeasuredPhase.InputAndCopy, phaseStarted);
                 try
                 {
                     if (mode != BatchedCollisionMode.FullSubsteps)
                     {
+                        phaseStarted = phaseClock?.Start() ?? 0;
                         broadphaseBuilds++; PrepareSweptPairs(_candidate);
                         candidatePairs = Math.Max(candidatePairs, _sweptPairCount);
+                        phaseClock?.Record(BatchedMeasuredPhase.Broadphase, phaseStarted);
                     }
                     for (int substep = 0; substep < _settings.Substeps; substep++)
                     {
+                        phaseStarted = phaseClock?.Start() ?? 0;
                         for (int i = 0; i < _candidate.Count; i++) if (!_candidate.Templates[i].IsStatic)
                             _candidate.Velocity[i] += _gravity * h;
                         _candidate.Prepare();
+                        phaseClock?.Record(BatchedMeasuredPhase.BodyPreparation, phaseStarted);
+                        phaseStarted = phaseClock?.Start() ?? 0;
                         BatchedManifoldContact[]? manifold = null;
                         RigidContact[] contacts;
                         if (mode == BatchedCollisionMode.SpeculativeManifold)
@@ -212,9 +224,16 @@ public sealed partial class BatchedRigidWorld
                             if (mode == BatchedCollisionMode.FullSubsteps) broadphaseBuilds++;
                             contacts = mode == BatchedCollisionMode.SweptPairs ? BuildSweptContacts(_candidate) : BuildContacts(_candidate);
                         }
+                        phaseClock?.Record(BatchedMeasuredPhase.Collision, phaseStarted);
+                        phaseStarted = phaseClock?.Start() ?? 0;
                         _candidateSolver.Prepare(_candidate, contacts, settings, hRaw, manifold);
+                        if (_forceSurfaceFallbackForProbe) _candidateSolver.ForcePreparedSurfaceFallbackForProbe();
                         _candidateSolver.WarmStart(_candidate);
+                        phaseClock?.Record(BatchedMeasuredPhase.ConstraintPreparation, phaseStarted);
+                        phaseStarted = phaseClock?.Start() ?? 0;
                         _candidateSolver.Solve(_candidate, _settings.VelocityIterations, scheduler);
+                        phaseClock?.Record(BatchedMeasuredPhase.Solver, phaseStarted);
+                        phaseStarted = phaseClock?.Start() ?? 0;
                         if (_settings.JointSolveMode == BatchedJointSolveMode.LocalBlocks)
                             blockCount = Math.Max(blockCount, _candidateSolver.BallBlockCount + _candidateSolver.HingeBlockCount);
                         blockFallbacks += _candidateSolver.BlockFallbackCount;
@@ -250,9 +269,12 @@ public sealed partial class BatchedRigidWorld
                         }
                         _candidate.RefreshAdapter();
                         foreach (var body in _candidate.Adapter) RigidContactSolver.Validate(body);
+                        phaseClock?.Record(BatchedMeasuredPhase.IntegrationAndValidation, phaseStarted);
                     }
+                    phaseStarted = phaseClock?.Start() ?? 0;
                     if (mode == BatchedCollisionMode.SpeculativeManifold) _manifold.ValidateFinal(_candidate);
                     broadphaseBuilds++; qualityPasses++; ValidateQuality(_candidate);
+                    phaseClock?.Record(BatchedMeasuredPhase.FinalQuality, phaseStarted);
                     break;
                 }
                 catch (RigidBodyException error) when (attempt == 0 && mode == BatchedCollisionMode.SpeculativeManifold
@@ -271,6 +293,7 @@ public sealed partial class BatchedRigidWorld
                 broadphaseBuilds, solverPasses + qualityPasses, candidatePairs, proofChecks,
                 solverPasses, qualityPasses, refreshes, speculativeContacts, manifoldFallbacks,
                 contactManifolds, surfaceFrictionFallbacks);
+            phaseClock?.Finish(stepStarted);
         }
         finally { _stepping = false; }
     }

@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "priorPrivateCacheRemovedBytes": 15208934,
+  "obsoleteMetadataRemovedBytes": 74852,
+  "initialFailureAndLedgerRetained": true,
+  "sharedToolsAndPackagesDeleted": false
+}
