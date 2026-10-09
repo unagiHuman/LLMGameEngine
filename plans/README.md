@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[位置Body計算・摩擦除算・反復配分](physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)／[契約](../spec/physics-solver-kernels-v1.md)|追加工程17を三段階で試行中。各段階の採否・source/product SHA・私有cache整理後に次へ進む。旧完全一致と別Solverの固定品質boundを分け、密集64Hzや未測定の効果を認証しない|
 |[速度列の比較・独立Island入力配列](physics-large-world-progress.md#工程16速度列の比較独立island入力配列)／[契約](../spec/physics-column-memory-v1.md)|追加工程16の二段階試行完了。16.1はCore改善／Native dense悪化で通常採用見送り。16.2は両runtime134／167確認・81権威項目一致、静止64独立Island Jobs4でCore9.601→8.735ms／Native5.972→6.411msへ悪化、割当約341／460KB/Tick減として採用。小さい原本とSHAを残し私有cache合計約699MB削除。単一dense64Hz・host60FPSの達成とはしない|
 |[速度検証・Tick配列・位置収束の順次試行](physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)／[事前契約](../spec/physics-iteration-cost-v1.md)|追加工程15.1～15.3の順次試行完了。Box成功検証はserial／Jobs1限定、同Tick配列再利用で約300KB/Tick減。固定品質・新接触caseと両runtimeの保存／event一致を確認し、位置収束は明示選択だけを残す。Core dense Jobs4平均61.996→48.628ms、Native88.807→89.952msへ悪化。全条件の時間改善・一般品質・密集64Hz・host60FPSを認証しない|
 |[一般ECS数値ページ・接触位置フェーズの残務](physics-large-world-progress.md#工程14一般ecs数値ページ接触位置フェーズの残務)／[契約](../spec/physics-ecs-residuals-v1.md)|追加工程14。Int64／Booleanの32slot数値列、公開chunk／bulk、実Sessionの変更Pose一括同期。両runtimeの数値／Session旧26／新42確認・12権威項目一致。位置waveは保存／event順序を維持する明示試行に限定し、通常位置経路は維持。実Session65の短窓2.228→1.429msだが割当増加、位置の自動採用による時間悪化も保持。密集64Hz・一般Joint位置連成・共有buffer／dirty照合は残る|

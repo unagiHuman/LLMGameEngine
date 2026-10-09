@@ -1,0 +1,92 @@
+{
+  "status": "passed",
+  "decision": "Reject normal adoption after exact four-product quality and one performance pair; preserve small prototype, audit before explicit predecessor byte rollback.",
+  "candidateCurrentProductionHeld": true,
+  "candidateProductionComparisons": 274,
+  "checks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 164,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 164,
+      "productCount": 4,
+      "sourceHeld": true,
+      "productHeld": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 165,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 165,
+      "productCount": 4,
+      "sourceHeld": true,
+      "productHeld": true
+    }
+  ],
+  "runs": [
+    {
+      "path": "final/cost/run.json",
+      "status": "passed",
+      "action": "Cost",
+      "runtime": "CoreCLR",
+      "results": 2,
+      "reportShaHeld": true
+    },
+    {
+      "path": "final/verify/run.json",
+      "status": "passed",
+      "action": "Verify",
+      "runtime": "CoreCLR",
+      "results": 2,
+      "reportShaHeld": true
+    },
+    {
+      "path": "native/cost/run.json",
+      "status": "failed",
+      "action": "Cost",
+      "runtime": "NativeAOT",
+      "results": 0,
+      "reportShaHeld": true
+    },
+    {
+      "path": "native/verify/run.json",
+      "status": "passed",
+      "action": "Verify",
+      "runtime": "NativeAOT",
+      "results": 2,
+      "reportShaHeld": true
+    },
+    {
+      "path": "native-cost/cost/run.json",
+      "status": "passed",
+      "action": "Cost",
+      "runtime": "NativeAOT",
+      "results": 2,
+      "reportShaHeld": true
+    }
+  ],
+  "foregroundRunsCompleted": true,
+  "scope": "Frozen source/product/report SHA verified before private deletion; candidate source evidence precedes any explicit rollback."
+}

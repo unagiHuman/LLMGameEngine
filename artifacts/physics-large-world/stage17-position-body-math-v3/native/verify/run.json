@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "stage": "Step1",
+  "requestedBaseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "position17",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\native\\verify\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3695.4813
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "position17",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\native\\verify\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3738.1496
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "native/verify/NativeAOT/baseline/result/report.json",
+      "reportSha256": "320518e89e5d73042ff651edab4822916afde762597fd57d479aaac20e8347e5",
+      "productLedgerSha256": "fb5a512424410adada0c6ca8fbd661937cb5cd87e9181cf427bd4fab0eaee069",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "native/verify/NativeAOT/candidate/result/report.json",
+      "reportSha256": "c0967ef907f94cd5307343e0aafd8189493a9f4baf5e5dc0e786de663e65ea34",
+      "productLedgerSha256": "4e1b8870a43f1359991029ef94a14a32fcd286dc19861778d1a4913dad8be1bb",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage17 sequential solver experiments; only Step1 position pure math is implemented here. Immutable predecessor/current source and same diagnostic overlay. Source/product SHA held, new focused position17 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. Two Jobs4 cells warm32/measured32 natural GC/JIT; Save/getters/reflection/JSON outside timing. No original full Body copy removal, preceding case/suite rerun, later stage premature execution or favorable timing search."
+}

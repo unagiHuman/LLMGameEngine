@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "oldChecks": 152,
+  "newChecks": 210,
+  "fullAuthorityEntries": 101,
+  "coreSourceAndProductsHeld": true,
+  "decision": "Small CoreCLR mean gains with allocation regression; root authorizes one same-freeze portable NativeAOT quality/cost comparison before adoption",
+  "repeatedSuccessfulSuite": false
+}

@@ -44,11 +44,11 @@ internal static class Program
                 || !options.TryGetValue("--runtime", out string? runtime) || runtime is not "CoreCLR" and not "NativeAOT"
                 || !options.TryGetValue("--variant", out string? variant) || variant is not "baseline" and not "candidate"
                 || !options.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15|cost15serial|position15|cost15position|column16|islands16|cost16column|cost16islands --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
+                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15|cost15serial|position15|cost15position|column16|islands16|cost16column|cost16islands|position17|cost17position --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var file = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(file, new() { Indented = true });
-            bool passed = true; bool deferredStatus = mode is "position15" or "column16" or "islands16";
+            bool passed = true; bool deferredStatus = mode is "position15" or "column16" or "islands16" or "position17";
             writer.WriteStartObject(); writer.WriteNumber("schema", 1); if (!deferredStatus) writer.WriteString("status", "passed");
             writer.WriteString("case", mode); writer.WriteString("runtime", runtime); writer.WriteString("variant", variant);
             writer.WriteBoolean("legacyPreparation", Legacy); EnvironmentReport(writer);
@@ -68,6 +68,10 @@ internal static class Program
                 case "islands16": passed = WorldColumnMemoryChecks.Verify(writer, islands: true); break;
                 case "cost16column": WorldColumnMemoryChecks.Measure(writer, islands: false); break;
                 case "cost16islands": WorldColumnMemoryChecks.Measure(writer, islands: true); break;
+#endif
+#if WORLD_SOLVER_KERNEL_CHECKS
+                case "position17": passed = WorldSolverKernelChecks.VerifyPosition(writer); break;
+                case "cost17position": WorldSolverKernelChecks.MeasurePosition(writer); break;
 #endif
 #if WORLD_BOX_POSITION_CHECKS
                 case "position15": passed = WorldBoxPositionChecks.Verify(writer, variant); break;

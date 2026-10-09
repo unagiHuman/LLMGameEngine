@@ -1,0 +1,14 @@
+{
+  "status": "failed",
+  "failure": "One matching prior result required for baseline",
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "stage": "Step1",
+  "requestedBaseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "commands": [],
+  "results": [],
+  "scope": "Stage17 sequential solver experiments; only Step1 position pure math is implemented here. Immutable predecessor/current source and same diagnostic overlay. Source/product SHA held, new focused position17 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. Two Jobs4 cells warm32/measured32 natural GC/JIT; Save/getters/reflection/JSON outside timing. No original full Body copy removal, preceding case/suite rerun, later stage premature execution or favorable timing search."
+}

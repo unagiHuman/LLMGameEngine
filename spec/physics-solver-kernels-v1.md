@@ -1,0 +1,38 @@
+# 位置Body計算・摩擦除算・反復配分の順次試行
+
+2026-10-09。ユーザーの「順次よろしく」により、工程16判断後の `bb54067f6f7b455779a33483e0de2aaff2c54066` を初期baselineとし、次の三段階を順に試す。各段階を採用または見送りとして記録・整理・コミットし、そのcommitを次のbaselineにする。[結果](../plans/physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)へ悪化・失敗も残す。
+
+17.1は試行済み・通常採用見送り。以下の位置数値cacheは保存した試作の契約で、現在のproductionは元に戻している。17.2／17.3は未試行。採否と容量整理は進捗を参照する。
+
+## 1：位置補正のBody別数値再利用
+
+Geometry BoxとPlane／静的Boxのcontact-only、通常coordinator位置補正だけに限定する。同じBodyのoriginal／current Quaternionの行列を別槽へ置き、Geometry参照・Body定義・質量・Quaternionの完全一致だけで再利用する。慣性tensorも同じ不変入力で一致させる。成功した数値だけを記憶し、検証の成功証明として扱わない。
+
+checked Conjugate→点と位置の差、行列→BodyInverseInertia、transpose→inverse→rotationの三つの丸め付きTransform、接触group／拘束順序を維持する。Originalsの全コピーとfullSame、witness、全validationは残す。Joint／Mesh／CCD／Sleep／kinematic／特殊Controller／Legacy／projection／private position layout／実position waveは旧経路。同Tickのworkspace容量だけを再利用し、各scopeの開始・終了で全key・参照・readyを破棄する。World／保存／Forkへキャッシュを持ち越さない。
+
+## 2：摩擦の定数除数を準備
+
+摩擦metricの同じ正のdeterminantを使う二除算について、準備済みの整数除算をまずpure kernelで試す。unsigned絶対値、正確な共通2^32因子の除去、商・余り・nearest-even、符号とchecked Int64境界を旧式と完全一致させる。Int128.MinValueと最大値、tie、pow2、無効denominatorを確認する。hot loopでBigIntegerを使わない。checked numeratorとdx→dyの例外順は維持する。
+
+準備費用込みの短いkernel比較で利点がなければWorldへ接続せず見送る。有望な場合だけ既存PreparedMetricへ接続し、同じfull authorityとwhole-Tick比較へ進む。丸め誤差を受け入れる近似除算はこの段階へ含めない。
+
+## 3：明示した反復配分の別Solver
+
+旧defaultの四substep・各velocity12反復・position16を維持し、別のTick0選択として四substepのvelocity上限を固定 `[4,2,2,2]` にする試作を比較する。各substepの時間幅とposition16は変えず、wall timeに依存する適応や閾値探索を行わない。Geometry Box＋Planeのcontact-onlyに限定し、Joint／CCD／Sleep／Mesh／kinematic／Controller、既存の別position modeとの併用は拒否する。mode識別・保存／再開・Fork／Restore・topology候補を照合し、default保存互換性と失敗時旧状態保持を維持する。mode内の完全決定性と、旧Solverへの誤差を区別する。
+
+初回実行前の品質条件を次に固定する。結果を見て緩めない。
+
+- 32Tickの各Tickでfreshな全接触と支持床の沈みが旧残差 `Scale/2048` 以下。
+- 各Dynamic Bodyの旧結果との差がCOM `Scale/512` 以下、Quaternion符号を除いた回転角0.5度以下。
+- 運動エネルギーが旧値＋`max(旧値の1%, Dynamic Body数×10µJ)` 以下。potential差は別に記録する。
+- workers1／2／4、CoreCLR／NativeAOT、途中Load／Forkのmode内完全Save／event一致。未対応profileと後段失敗は旧状態を保持する。
+
+品質違反なら小さい失敗原本と試作を残して通常採用を見送る。速度phaseだけの短縮や平均誤差で相殺して採用しない。これらは限定fixtureの受入条件であり、一般Scene品質の数学的保証ではない。
+
+## 必要な確認・測定・整理
+
+新しいfocused caseと最小Core／Physics closureを旧／新の同じ診断sourceで凍結する。1は実補正する回転・共有Geometry、原姿勢／現姿勢交互、raw／Joint等fallback、途中Load／Fork、後段bound失敗保持に絞る。2は除算の独立oracleと合法境界。3でSession保存を変更する場合だけ必要なSession closureと一fixtureを追加する。旧suite／GPU／Console／SDKを繰り返さない。
+
+1の性能はCoreCLR通常JIT・自然GC、dense64 Jobs4とmoving64 Jobs4、各warm32／測定32の一組。2はまず準備費用を含むkernel一組。3は事前品質が通った場合だけwhole Tickを一組比較する。有望な候補だけ同freezeの既定portable NativeAOTへ進む。悪化を消すための再測定はしない。
+
+source／product／baseline SHAを監査後、今回の私有source・build・CLI・productと不要ログを削除し、小さい成功／失敗JSON・SHA・timing samples・見送り試作だけ残す。共有工具／NuGetや他taskのデータは対象外。密集64Hz・一般Joint／Controller／CCD・host60FPS・長期品質の完成扱いはしない。

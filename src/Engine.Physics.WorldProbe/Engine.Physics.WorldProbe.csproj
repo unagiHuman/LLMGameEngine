@@ -12,6 +12,15 @@
   <PropertyGroup Condition="Exists('WorldColumnMemoryChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_COLUMN_MEMORY_CHECKS</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('WorldSolverKernelChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_SOLVER_KERNEL_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidPositionPoseMathMemo.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_POSITION_POSE_MATH_MEMO</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidPositionPoseMathMemo.cs')">
+    <Compile Include="../Engine.Physics/RigidPositionPoseMathMemo.cs" Link="Diagnostic/RigidPositionPoseMathMemo.cs" />
+  </ItemGroup>
   <PropertyGroup Condition="Exists('../Engine.Physics/RigidVelocityColumnIterationMemo.cs')">
     <DefineConstants>$(DefineConstants);WORLD_COLUMN_ITERATION_MEMO</DefineConstants>
   </PropertyGroup>

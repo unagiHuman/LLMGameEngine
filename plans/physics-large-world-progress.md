@@ -1,6 +1,6 @@
 # 数千Body対応の進捗
 
-最新は追加工程16の[速度列の比較・独立Island配列](../spec/physics-column-memory-v1.md)の二段階を試行・記録済み。16.1はNative denseの時間悪化により通常採用を見送り、試作と原結果を保持。16.2は割当削減とCore短窓改善として採用し、Native時間悪化も保持する。工程15までの採用・限定試用は維持する。密集64Hz・一般Scene品質・host60FPSの完成とは区別する。
+最新は追加工程17の[位置Body計算・摩擦除算・反復配分](../spec/physics-solver-kernels-v1.md)を順次試行中。初期baselineはbb54067。位置の数値再利用→準備済み整数除算→固定反復配分の別Solverを、各段階の採否・整理・commit後に進める。工程16までの採用・限定試用を維持し、未測定の効果や密集64Hzを改善済みとしない。
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
@@ -875,3 +875,33 @@ Native平均は約0.438416ms／7.34%悪化し、p95／最大も悪化した。�
 16.2のroot auditでも4台帳の全source／product・現candidate163sourceのbyte／SHAに差分0。全foreground終了後、全絶対targetと祖先・子孫のReparsePoint不在を確認して私有source／build／CLI／product・不要stdoutの1,041file・349,514,473bytesを削除した。補助の私有整理scriptも、両段階の終了後に絶対path・祖先を検査して削除した。`stage16-island-memory/completion.json`／`cleanup.json` に採用・悪化・保存範囲を記録。
 
 二段階合計2,082file・698,777,618bytes（約699MB）のcacheを削除し、原結果45file・866,235bytesと2cleanup台帳を保持した。全保持原本のSHAは不変。共有工具／NuGet・他taskは変更していない。16.1見送りを性能改善へ合算せず、16.2の割当削減・Core短窓改善とNative悪化を並べて記録する。工程15までの限定採用・試用は維持し、密集64Hzとhost60FPSは残る。
+
+## 工程17：位置Body計算・摩擦除算・反復配分
+
+2026-10-09。ユーザー依頼により三段階を順次実行する。[事前契約](../spec/physics-solver-kernels-v1.md)で完全一致と別Solverの固定品質boundを分けた。最初は位置補正の行列・慣性数値だけをBody別に再利用し、Originals／fullSameや拘束順を維持する。各段階の試行終了後に採否・悪化・原本SHAと容量整理を追記する。
+
+### 17.1：位置Body数値の試行
+
+Originals／fullSame・validation・group順は維持し、通常owner位置iterationだけBody別original／current行列とinverse tensorの成功値を再利用する。容量だけ同Tickへ持ち、各iteration出口で全key／参照を消す。Joint／CCD profile（dormant flagを含む）／Sleep／Mesh／kinematic／特殊Controller／Legacy／private layout／実waveは旧経路。
+
+初回は新診断のnullable-flow CS8602でCompile失敗し、明示Current ?? throw guardへ修正した。v2は旧版でもJobs1がprivate Islandを使う点を誤ってownerと仮定した診断を拒否。gravity／V／L=0の通常Stepで実補正を確認し、Jobs1／2／4は全てprivate Islandと照合するv3へ修正した。計算実装をこの二修正で変えず、失敗原本・SHAを保持、v1／v2のcache合計27,118,333bytesを削除した。性能・candidate品質の失敗として数えない。
+
+v3 CoreCLRは旧152／新210確認・共通101完全Save／event／contact権威項目が一致。回転・共有Geometry・異質量・実補正、workers1／2／4、途中Load／Fork、位置scope後のbound失敗保持とretry、actual helperのexact key／original-current交互／三丸め／失敗非採用／scope破棄を確認した。Core／Physics＋共通新診断だけをBuildし、警告／error0。
+
+|CoreCLR Jobs4・warm32／測定32|旧平均ms|試作平均ms|旧p95→試作ms|旧最大→試作ms|割当B/Tick 旧→試作|
+|---|---:|---:|---|---|---|
+|dense64|50.2171|49.4867|66.7230→66.6630|69.4937→69.6614|10,187,780.5→10,500,596|
+|dense64-moving|58.9953|57.1403|61.1470→59.1198|76.6973→59.3904|9,518,039.75→9,711,054|
+
+両cell全32Tickが15.625ms超。時間差は小さく、割当が約313／193KB/Tick増えた。dense最大は悪化。通常JIT／自然GCの一組の結果であり、改善率を前工程や別runへ合算しない。このfreezeの既定portable NativeAOTを一組比較して採否を決める。
+
+|NativeAOT Jobs4・同freeze・warm32／測定32|旧平均ms|試作平均ms|旧p95→試作ms|旧最大→試作ms|割当B/Tick 旧→試作|
+|---|---:|---:|---|---|---|
+|dense64|89.3633|88.6747|93.2496→91.9003|93.5773→92.4146|10,402,506.75→10,431,562.75|
+|dense64-moving|103.3967|101.4500|105.1661→105.8092|125.5660→107.4766|9,654,607→9,684,814.25|
+
+Nativeも旧152／新210・共通101権威項目がCoreと一致、Build警告／error0。ISA指定無しのportable x64。初回Native Costは確認済みrun名を誤指定してguard停止し、測定実行0。正しいNative Verify名からnative-costを1組だけ実行した。成功窓を繰り返していない。
+
+採否は**通常採用見送り**。Core平均約1.5／3.1%、Native約0.8／1.9%の小差に対し、両runtimeの割当増と一部指標の悪化があり、新cacheの費用・複雑さを正当化する明確な利点としない。数値品質の失敗ではない。prototype patch＋helperを保存し、production3fileをbb54067へbyte完全一致で戻し、新helperを削除した。復元後の全suiteを再実行せずGit archiveとSHAで照合した。
+
+v3の4product source／product／report SHAとcandidate current sourceを監査後、私有source／build／CLI／productとログ1,045file・351,425,630bytesを削除した。v1／v2を含む17.1合計378,543,963bytes（約379MB）を削除。小さい成功／失敗原本・SHA・timingと試作を保持し、cleanup台帳に全保持原本を列挙した。final-auditはrollback前、rollback.jsonが現在productionの根拠。次はこの判断commitをbaselineに摩擦の準備済み整数除算を試す。
