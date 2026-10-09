@@ -18,6 +18,9 @@
   <ItemGroup Condition="Exists('../Engine.Physics/RigidConstraintWaves.cs')">
     <Compile Include="../Engine.Physics/RigidConstraintWaves.cs" Link="Diagnostic/RigidConstraintWaves.cs" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('../Engine.Simulation/EcsNumericColumns.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_NUMERIC_COLUMNS</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
     <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
   </PropertyGroup>

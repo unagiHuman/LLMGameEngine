@@ -507,17 +507,25 @@ public sealed partial class MutableRigidSession
     }
     private static PhysicsMirror MirrorPoses(EcsWorld ecs, RigidDynamicsWorld physics)
     {
-        var mirror = new PhysicsMirror(physics); var updates = new List<EcsComponentUpdate>();
+        var mirror = new PhysicsMirror(physics);
+        var handles = new List<EcsEntityHandle>(); var values = new List<long>();
+        Span<long> actual = stackalloc long[10]; Span<long> expected = stackalloc long[10];
         foreach (var binding in ecs.AcceptedComponentsForOwner(EcsPhysicsSession.BindingComponentId))
         {
             uint id = ColliderId(binding.Component);
-            if (TryGetPose(id, mirror, out _, out _, out _))
-            {
-                var actual = ecs.GetComponent(binding.EntityId, EcsPhysicsSession.PoseComponentId);
-                if (!PoseMatches(actual, id, mirror)) updates.Add(new(binding.Handle, Pose(id, mirror)!));
-            }
+            if (!TryGetPose(id, mirror, out var position, out var orientation, out var velocity)) continue;
+            ecs.CopyNumericRow(binding.Handle, EcsPhysicsSession.PoseComponentId, actual);
+            WritePoseRaw(expected, position, orientation, velocity);
+            if (actual.SequenceEqual(expected)) continue;
+            handles.Add(binding.Handle);
+            for (int field = 0; field < expected.Length; field++) values.Add(expected[field]);
         }
-        if (updates.Count != 0) ecs.SetComponents(updates); return mirror;
+        // Only changed rows are transferred; an all-Sleep Tick allocates no
+        // full-World pose buffers. The bulk boundary owns and validates values
+        // without an intermediate EcsComponent/field array per changed Body.
+        if (handles.Count != 0) ecs.SetNumericRows(EcsPhysicsSession.PoseComponentId,
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(handles), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));
+        return mirror;
     }
     private static void Protect(ComponentId component)
     { if (component == EcsPhysicsSession.BindingComponentId || component == EcsPhysicsSession.PoseComponentId) throw new EcsException("MUTABLE_PROTECTED_COMPONENT"); }
@@ -558,18 +566,18 @@ public sealed partial class MutableRigidSession
         else if (!_fixedBindings.Select(b => b.ColliderId).Order().SequenceEqual(mirror.FixedIds)
             || _fixedBindings.Any(b => !bindings.Contains(b))) throw new EcsException("MUTABLE_FIXED_BINDINGS");
         var byEntity = entries.ToDictionary(e => e.EntityId, e => e.Component);
-        var poses = ecs.AcceptedComponentsForOwner(EcsPhysicsSession.PoseComponentId).ToDictionary(e => e.EntityId, e => e.Component);
+        var poses = ecs.AcceptedNumericHandlesForOwner(EcsPhysicsSession.PoseComponentId).ToDictionary(e => e.EntityId, e => e.Handle);
         // Preserve the old EntityId diagnostic order, including unbound poses,
         // without allocating all entity snapshots or their gameplay components.
         foreach (var entity in byEntity.Keys.Concat(poses.Keys).Distinct().Order())
         {
-            poses.TryGetValue(entity, out var actual);
+            bool hasPose = poses.TryGetValue(entity, out var actual);
             if (!byEntity.TryGetValue(entity, out var binding))
-            { if (actual is not null) throw new EcsException("MUTABLE_UNBOUND_POSE"); continue; }
+            { if (hasPose) throw new EcsException("MUTABLE_UNBOUND_POSE"); continue; }
             uint id = ColliderId(binding);
             if (!BindingMatches(binding, id, mirror)) throw new EcsException("MUTABLE_BINDING");
             bool expected = TryGetPose(id, mirror, out _, out _, out _);
-            if (!expected ? actual is not null : actual is null || !PoseMatches(actual, id, mirror)) throw new EcsException("MUTABLE_POSE");
+            if (!expected ? hasPose : !hasPose || !PoseMatches(ecs, actual, id, mirror)) throw new EcsException("MUTABLE_POSE");
         }
     }
     private static EcsEntityDefinition RootEntity(EntityId entity, string name, uint id, RigidDynamicsWorld physics, IEnumerable<EcsComponent> extra)
@@ -616,18 +624,18 @@ public sealed partial class MutableRigidSession
         if (!mirror.Meshes.TryGetValue(id, out var mesh)) return false;
         position = mesh.Position; return true;
     }
-    private static bool PoseMatches(EcsComponent actual, uint id, PhysicsMirror mirror)
+    private static void WritePoseRaw(Span<long> values, PhysicsVector3 position, PhysicsQuaternion orientation, PhysicsVector3 velocity)
+    {
+        values[0] = position.XRaw; values[1] = position.YRaw; values[2] = position.ZRaw;
+        values[3] = orientation.XRaw; values[4] = orientation.YRaw; values[5] = orientation.ZRaw; values[6] = orientation.WRaw;
+        values[7] = velocity.XRaw; values[8] = velocity.YRaw; values[9] = velocity.ZRaw;
+    }
+    private static bool PoseMatches(EcsWorld ecs, EcsEntityHandle handle, uint id, PhysicsMirror mirror)
     {
         if (!TryGetPose(id, mirror, out var position, out var orientation, out var velocity)) return false;
-        return actual.Get(EcsPhysicsSession.PositionXField).Raw == position.XRaw
-            && actual.Get(EcsPhysicsSession.PositionYField).Raw == position.YRaw
-            && actual.Get(EcsPhysicsSession.PositionZField).Raw == position.ZRaw
-            && actual.Get(EcsPhysicsSession.OrientationXField).Raw == orientation.XRaw
-            && actual.Get(EcsPhysicsSession.OrientationYField).Raw == orientation.YRaw
-            && actual.Get(EcsPhysicsSession.OrientationZField).Raw == orientation.ZRaw
-            && actual.Get(EcsPhysicsSession.OrientationWField).Raw == orientation.WRaw
-            && actual.Get(EcsPhysicsSession.VelocityXField).Raw == velocity.XRaw
-            && actual.Get(EcsPhysicsSession.VelocityYField).Raw == velocity.YRaw
-            && actual.Get(EcsPhysicsSession.VelocityZField).Raw == velocity.ZRaw;
+        Span<long> actual = stackalloc long[10]; Span<long> expected = stackalloc long[10];
+        ecs.CopyNumericRow(handle, EcsPhysicsSession.PoseComponentId, actual);
+        WritePoseRaw(expected, position, orientation, velocity);
+        return actual.SequenceEqual(expected);
     }
 }

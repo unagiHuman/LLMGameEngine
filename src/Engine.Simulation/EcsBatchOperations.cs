@@ -60,7 +60,7 @@ public sealed partial class EcsWorld
     internal bool AcceptedHasEntityReferencesForOwner() { Outside(); return HasEntityReferences(_state); }
     private static bool HasEntityReferences(Storage storage)
     {
-        foreach (var set in storage.Components.Values)
+        foreach (var set in storage.Components.Values.Where(set => !set.IsNumeric))
             foreach (var entry in set)
                 foreach (var field in entry.Value.FieldSpan)
                     if (field.Value.Reference is not null) return true;

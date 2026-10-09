@@ -44,7 +44,7 @@ internal static class Program
                 || !options.TryGetValue("--runtime", out string? runtime) || runtime is not "CoreCLR" and not "NativeAOT"
                 || !options.TryGetValue("--variant", out string? variant) || variant is not "baseline" and not "candidate"
                 || !options.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
+                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14 --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var file = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(file, new() { Indented = true });
@@ -56,9 +56,13 @@ internal static class Program
                 case "capabilities": break;
                 case "verify": Verify(writer); break;
                 case "stats": DiagnoseStatistics(writer); break;
+                case "residuals14": WorldResidualChecks.Verify(writer); break;
 #if WORLD_SESSION_CHECKS
                 case "session": WorldSessionChecks.Verify(writer); break;
+                case "numeric14": WorldNumericChecks.Verify(writer); break;
 #endif
+                case "cost14": WorldResidualCost.Measure(writer, runtime); break;
+                case "cost14-pool": WorldResidualCost.Measure(writer, runtime, poolOnly: true); break;
                 case "cost": Measure(writer, false); break;
                 case "phase": Measure(writer, true); break;
                 default: throw new ArgumentException("unknown case");
@@ -123,8 +127,8 @@ internal static class Program
     {
         byte[] bytes = world.Save(); Require(bytes.AsSpan().SequenceEqual(RigidDynamicsWorld.Load(bytes).Save()), "full-codec-roundtrip"); return bytes;
     }
-    private static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
-    private static void Require(bool valid, string name) { if (!valid) throw new InvalidOperationException(name); }
+    internal static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+    internal static void Require(bool valid, string name) { if (!valid) throw new InvalidOperationException(name); }
     private static DynamicsStepResult Step(RigidDynamicsWorld world, JobScheduler? jobs)
         => jobs is null ? world.Step() : world.StepJobs(jobs);
 

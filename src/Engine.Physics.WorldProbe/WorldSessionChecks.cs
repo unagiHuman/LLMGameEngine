@@ -57,7 +57,7 @@ internal static class WorldSessionChecks
         writer.WriteString("scope", "CoreCLR only: actual MutableRigidSession.StepChangesJobs uses physics.StepJobs before mirrored ECS jobs. Connected64 GeometryBox/Plane1096 contacts plus one queued Entity. Late ECS RNG callback failure drains its same-wave peer, keeps full accepted physics/ECS/pending/RNG, then jobs4 retry and one midpoint-Load suffix match serial full snapshots, compact Entity/component changes and all events. Generic ECS storage/SoA was not changed. No Sample/Game/host, private reflection, long trace, or NativeAOT Session closure.");
     }
 
-    private static string ResultHash(MutableRigidStepChangesResult result)
+    internal static string ResultHash(MutableRigidStepChangesResult result)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         void Handle(EcsEntityHandle handle) { writer.Write(handle.Index); writer.Write(handle.Generation); }

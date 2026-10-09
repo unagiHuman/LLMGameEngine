@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "1b5624166c8f906ddc4b7bdb44b887d7b5f51189",
+  "baseline": "1b56241",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v3\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "residuals14",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v3\\final-native\\verify\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 5609.154
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v3\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "residuals14",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage14-ecs-residuals-v3\\final-native\\verify\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 5760.4057
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "final-native/verify/NativeAOT/baseline/result/report.json",
+      "reportSha256": "ae8d53e2281717010e1018f0878e79e79b54e253ea273ecd917db010d1fb1c8e",
+      "productLedgerSha256": "41f358ec09fa8aee8b8cd423d305f8cd421dd579b657442dd9d8682c943e3bbb",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "final-native/verify/NativeAOT/candidate/result/report.json",
+      "reportSha256": "9411b398ad820965254665cde09f2b3d8a0cd5bf9e2859e1a0ea07a6fa466846",
+      "productLedgerSha256": "f5955a41afb9bf2902a1ac714d231cd5638db18adf95752a57de7787bf4e414f",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage14 residuals only, sequential CoreCLR/default portable x64 NativeAOT with immutable per-runtime ledgers and matching Core Verify before native publish. Five-engine closure for both runtimes. Focused position plus public numeric API/generic ECS and actual Mutable Session failure/retry. Core five World/one Session cost cells, Native three position cells; compare all present common cost cells without requiring absent Core-only cells on Native. No old143, Legacy/Phase, forced GC/JIT overrides, concurrent measurement, Sample/SDK/GPU or prior broad suites."
+}

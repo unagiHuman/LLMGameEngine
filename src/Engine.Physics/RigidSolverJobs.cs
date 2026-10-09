@@ -30,6 +30,10 @@ public readonly record struct RigidSolverJobStatistics(int WorkerCount, int Velo
     /// <summary>Dependency waves actually scheduled; counts phase structure, not repeated dispatches.</summary>
     public int VelocityWaves { get; init; }
     public int VelocityWaveJobRanges { get; init; }
+    /// <summary>Position contact dependency graph structure; not repeated dispatch count.</summary>
+    public int PositionWaves { get; init; }
+    public int PositionWaveJobRanges { get; init; }
+    public int PositionWaveGroups { get; init; }
     /// <summary>Maximum number of writable bodies packed for one velocity phase across all islands.</summary>
     public int VelocityColumnBodies { get; init; }
     public long NarrowphaseBodyPairs { get; init; }
@@ -43,12 +47,12 @@ public sealed partial class RigidDynamicsWorld
     /// <summary>
     /// Batches body-pair Narrowphase and runs independent velocity components or
     /// conflict-free canonical dependency waves on caller-owned workers.
-    /// Ordinary position contacts also run independently when there are no joints, sleep,
-    /// meshes, or CCD position guard. Every worker uses private state; publication stays atomic.
+    /// Independent position islands retain their existing execution. Contact position
+    /// waves require the explicit trial API. Publication stays atomic.
     /// </summary>
     public DynamicsStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null)
-        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: false);
+        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: false, forcePositionWaves: false);
 
     /// <summary>
     /// Explicit trial of narrower canonical velocity dependency waves. Preserves
@@ -56,16 +60,22 @@ public sealed partial class RigidDynamicsWorld
     /// </summary>
     public DynamicsStepResult StepJobsWithVelocityWaves(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null)
-        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: true);
+        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: true, forcePositionWaves: false);
+
+    /// <summary>Explicit trial of contact position dependency waves. Synchronization
+    /// may outweigh parallel work. Joint projection and CCD retain owner execution.</summary>
+    public DynamicsStepResult StepJobsWithPositionWaves(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null)
+        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: false, forcePositionWaves: true);
 
     private DynamicsStepResult StepJobsCore(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches,
-        IEnumerable<BodyImpulse>? impulses, bool forceVelocityWaves)
+        IEnumerable<BodyImpulse>? impulses, bool forceVelocityWaves, bool forcePositionWaves)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         // Validate pool lifetime/busy/worker reentrancy even if the phase later has zero jobs.
         scheduler.Schedule(new JobGraph()).Complete();
         using var contactBatch = RigidContactBatchScope.Begin(scheduler);
-        var statistics = new SolverJobStatisticsBuilder(scheduler.WorkerCount, forceVelocityWaves);
+        var statistics = new SolverJobStatisticsBuilder(scheduler.WorkerCount, forceVelocityWaves, forcePositionWaves);
         try
         {
             var result = StepCandidate(wrenches, impulses, scheduler, statistics);
@@ -76,12 +86,15 @@ public sealed partial class RigidDynamicsWorld
         finally { _kinematicStepMoving = null; _kinematicCcdResponders = null; }
     }
 
-    private sealed class SolverJobStatisticsBuilder(int workerCount, bool forceVelocityWaves = false)
+    private sealed class SolverJobStatisticsBuilder(int workerCount, bool forceVelocityWaves = false, bool forcePositionWaves = false)
     {
         internal int MinimumVelocityWaveWidth => forceVelocityWaves ? 6 : 16;
+        internal bool PositionWavesEnabled => forcePositionWaves;
+        internal int MinimumPositionWaveWidth => forcePositionWaves ? 6 : 16;
         internal int VelocityIslandJobs, PositionIslandJobs, MaxIslandCount;
         internal int VelocityJobRanges, PositionJobRanges;
         internal int VelocityWaves, VelocityWaveJobRanges, VelocityColumnBodies;
+        internal int PositionWaves, PositionWaveJobRanges, PositionWaveGroups;
         internal int SerialVelocityPhases, SerialPositionIterations;
         internal RigidSolverJobFallback FallbackReasons;
         internal void SerialVelocity(RigidSolverJobFallback reason = RigidSolverJobFallback.None)
@@ -89,7 +102,8 @@ public sealed partial class RigidDynamicsWorld
         internal RigidSolverJobStatistics Build() => new(workerCount, VelocityIslandJobs, PositionIslandJobs,
             MaxIslandCount, SerialVelocityPhases, SerialPositionIterations, FallbackReasons)
             { VelocityJobRanges = VelocityJobRanges, PositionJobRanges = PositionJobRanges,
-              VelocityWaves = VelocityWaves, VelocityWaveJobRanges = VelocityWaveJobRanges, VelocityColumnBodies = VelocityColumnBodies };
+              VelocityWaves = VelocityWaves, VelocityWaveJobRanges = VelocityWaveJobRanges, VelocityColumnBodies = VelocityColumnBodies,
+              PositionWaves = PositionWaves, PositionWaveJobRanges = PositionWaveJobRanges, PositionWaveGroups = PositionWaveGroups };
     }
 
     // This exact loop is shared by the original serial route and each private island job.
@@ -282,11 +296,16 @@ public sealed partial class RigidDynamicsWorld
         return true;
     }
 
-    private void PositionSolvePrimitiveContacts(ContactBody[] candidate, RigidContact[] contacts, IslandBodyLayout? layout = null)
+    private void PositionSolvePrimitiveContacts(ContactBody[] candidate, RigidContact[] contacts, IslandBodyLayout? layout = null,
+        JobScheduler? scheduler = null, SolverJobStatisticsBuilder? statistics = null, TickPositionWorkspace? workspace = null)
     {
-        foreach (var pair in contacts.GroupBy(c => (c.BodyA, c.BodyB)))
+        if (layout is null && TrySolvePrimitivePositionWaves(candidate, contacts, scheduler, statistics, workspace)) return;
+        var representatives = workspace?.WavePlan is { Shapes: false } plan && ReferenceEquals(plan.Geometry, contacts)
+            ? plan.Groups.Select(group => group[0])
+            : contacts.GroupBy(c => (c.BodyA, c.BodyB)).Select(pair => pair.OrderByDescending(x => x.PenetrationRaw)
+                .ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).First());
+        foreach (var c in representatives)
         {
-            var c = pair.OrderByDescending(x => x.PenetrationRaw).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).First();
             if (c.PenetrationRaw > RigidContactWorld.MaximumOverlapRaw) throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
             if (c.PenetrationRaw <= RigidContactWorld.SlopRaw) continue;
             var a = Read(candidate, c.BodyA, layout); var b = Read(candidate, c.BodyB, layout);

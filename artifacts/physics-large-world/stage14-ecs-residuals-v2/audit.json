@@ -1,0 +1,99 @@
+{
+  "status": "passed",
+  "baseline": "1b56241",
+  "ledgers": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "ledger": "baseline/product-CoreCLR.json",
+      "sha256": "930a75153e3474f5fd295e49d02612bae405e1c7040571c865212c9167dd6e77",
+      "sourceCount": 234,
+      "productCount": 20,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "ledger": "baseline/product-NativeAOT.json",
+      "sha256": "97ed9731dd6c93998d9f66fec19bb1ddda17e4f60d7f4c27c22c7ffe378b72ff",
+      "sourceCount": 234,
+      "productCount": 7,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "a667c87d7848bc20b8f8cd9d85ff9447246e2b6330cd3a6d9acafa3cd3502e2e",
+      "sourceCount": 236,
+      "productCount": 20,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "ledger": "candidate/product-NativeAOT.json",
+      "sha256": "792dd50bfc8c2781cbe41033cb077b93571ae15e9e6825c95cfabb22c1adbcd8",
+      "sourceCount": 236,
+      "productCount": 7,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "1c60e16fda4f0fc4df214d25efc693af6b83d0da7661bf1ac3731db85b65f8ea",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final/numeric/run.json",
+      "sha256": "823f6af9e7567dafb9cfcc09587c6591ea7ad565c83c10ca61fffdcff7dc5c11",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final/cost/run.json",
+      "sha256": "dc3b1d74b8d2581a73b81a2f69f83e554ca0a7510cdb70c576ecd658fc19e31a",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/verify/run.json",
+      "sha256": "51ed64b5d3c8d3b10a0f7d2f110087868589be805d6dd2db1a392c6ca5ddb895",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/numeric/run.json",
+      "sha256": "821b80ac7dfc923274e8ecc5ad4b71b9863b57e7b94fe749dd281035d94633f6",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/cost/run.json",
+      "sha256": "543e8ed3137c860cb9fd89e3fc2780828bc6106e145e8806458499dca81c6f6d",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    }
+  ],
+  "worldChecks": {
+    "commonAuthority": 22,
+    "baseline": 69,
+    "candidate": 101
+  },
+  "numericSessionChecks": {
+    "commonAuthority": 12,
+    "baseline": 26,
+    "candidate": 42
+  },
+  "crossRuntimeAuthorityEqual": true,
+  "presentCommonCostAuthorityEqual": true,
+  "foregroundRunsEnded": true,
+  "legacyPhaseOld143GpuSdkRun": false,
+  "scope": "v2 source/product/raw-ledger SHA unchanged and candidate source matches checkout before parent pool edit. Core/Native new five-engine closure,34 common verify/numeric authorities; Native3 present cost cells match Core counterpart. v2 costs retained including moving Jobs and allocation regressions; no further v2 run."
+}

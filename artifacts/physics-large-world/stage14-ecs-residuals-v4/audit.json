@@ -1,0 +1,154 @@
+{
+  "status": "passed",
+  "baseline": "1b56241",
+  "ledgers": [
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "217a87c1111fefa3b17e6d54188dd3beeed738f7cd59916bdad2ee6807214ffb",
+      "sourceCount": 236,
+      "productCount": 20,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "compileDiagnosticWarnings": 0,
+      "compileDiagnosticErrors": 0,
+      "compileLog": "candidate/.work/candidate-CoreCLR-build.log",
+      "compileLogSha256": "0cd80a1fdc3ce29d46d045ba7bf6c19f1ee03f6caf468d83a2155d7b15108846"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "ledger": "candidate/product-NativeAOT.json",
+      "sha256": "9a18bc16774dd2029ce965f339c50fb89fd234f058c58ca9477a7cb204510f6c",
+      "sourceCount": 236,
+      "productCount": 7,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "compileDiagnosticWarnings": 0,
+      "compileDiagnosticErrors": 0,
+      "compileLog": "candidate/.work/candidate-NativeAOT-publish.log",
+      "compileLogSha256": "a159bcb8d6519590934734c789814bb8ddc1c96a27fb58be7dbbc8b4b42407c2"
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "bbb2a71a805e0da5c0a8ea405b8bf8e8f0a44af5d3367d3a8f4415ed25357aff",
+      "results": 1,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/verify/run.json",
+      "sha256": "63b959626f8c3de79c8d801afc1e80276de4c583e7da80639dbde98b2c0fc45a",
+      "results": 1,
+      "reportLedgerReferenceChanges": 0
+    }
+  ],
+  "priorBaselineReferences": [
+    {
+      "runtime": "CoreCLR",
+      "revision": "stage14-ecs-residuals-v3",
+      "report": "final/verify/CoreCLR/baseline/result/report.json",
+      "reportSha256": "83d5aad4d462e22eb98d1c22c3c4c9bc1903cacc21fe2b9984f461e9577d73c0",
+      "baselineProductLedgerSha256": "a7fb5d0d0e710edf21dc567bbd5e0d8e91cb54a1ae8efa180277bdf1cf0a770a",
+      "authorityEntries": 22,
+      "v4CandidateEqual": true,
+      "baselineRebuilt": false,
+      "baselineRerun": false
+    },
+    {
+      "runtime": "NativeAOT",
+      "revision": "stage14-ecs-residuals-v3",
+      "report": "final-native/verify/NativeAOT/baseline/result/report.json",
+      "reportSha256": "ae8d53e2281717010e1018f0878e79e79b54e253ea273ecd917db010d1fb1c8e",
+      "baselineProductLedgerSha256": "41f358ec09fa8aee8b8cd423d305f8cd421dd579b657442dd9d8682c943e3bbb",
+      "authorityEntries": 22,
+      "v4CandidateEqual": true,
+      "baselineRebuilt": false,
+      "baselineRerun": false
+    }
+  ],
+  "crossRuntimeAuthorityEqual": true,
+  "priorBothRuntimeBaselineAuthorityEqual": true,
+  "observations": [
+    {
+      "runtime": "CoreCLR",
+      "checks": 113,
+      "defaultOrSingleWorkerZeroObservations": 32,
+      "explicitMultiWorkerTrialAdoptedObservations": 12,
+      "authorityEntries": 22
+    },
+    {
+      "runtime": "NativeAOT",
+      "checks": 113,
+      "defaultOrSingleWorkerZeroObservations": 32,
+      "explicitMultiWorkerTrialAdoptedObservations": 12,
+      "authorityEntries": 22
+    }
+  ],
+  "changedFromV3Sources": [
+    {
+      "path": "src/Engine.Physics.WorldProbe/WorldResidualChecks.cs",
+      "sha256": "3d846906245c277bb9a195216b0dc5b37077b151d513bb7c65216a8f6a93fc86"
+    },
+    {
+      "path": "src/Engine.Physics/RigidPositionWaves.cs",
+      "sha256": "b10c344363d9e90385edcad35bcc1da56db1a0fc3e7f10e7c146132dc785856e"
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "6b46e8a9e0b0ff865f2c3d5e8339e95f99465ea9171b70c2e06112946aaee0ce"
+    }
+  ],
+  "unchangedEcsSessionSources": [
+    {
+      "path": "src/Engine.Simulation/EcsBatchOperations.cs",
+      "sha256": "e71704a0b43df64302a6dfeee623942547851d7427fd45c09fd6b66c3cee9d18",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsPagedComponentSet.cs",
+      "sha256": "7e47d2bf7720326177309314077d7391cbd94dd37e5cddfd47f4f08d948fa048",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsRagdollOwnedCandidate.cs",
+      "sha256": "6f112e6df287ef1be6ce35ff1d4f6e46e3cde6dc0d664da2abc35300d20b529b",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsSnapshot.cs",
+      "sha256": "bf7edc078b9aadf37a7fa8530fccae199d3ed315b21f3acb0c763113d8fac20a",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsStepChanges.cs",
+      "sha256": "45945ad5eb4ed6fd8fdd4cd3fdbcde57ca931a4e0ff8e2854eeaa92cc5ecb6fc",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsWorld.cs",
+      "sha256": "1e19cae338b53c60a5ad7cdf12fae5719c3be73879a18a9955ac421e16d5565b",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsNumericColumns.cs",
+      "sha256": "439ef688edba9886e28f284e65082ae09185eba787e4539238b8b1777aa978a9",
+      "v2v3v4CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidSession.cs",
+      "sha256": "7983a0ec06f8439acfa33eee67319a3e92c422dfa120a3191258ab41bcdd940d",
+      "v2v3v4CheckoutEqual": true
+    }
+  ],
+  "baselineRebuilt": false,
+  "baselineRerun": false,
+  "numericSessionRerun": false,
+  "costRerun": false,
+  "v2v3CostResultsRetained": true,
+  "foregroundRunsEnded": true,
+  "furtherRunsPlanned": false,
+  "scope": "Final v4 adoption-only patch, explicit position-wave trial retained and normal StepJobs gated before planning. Candidate-only fresh CoreCLR Build/World Verify then same frozen NativeAOT Build/World Verify; five-engine closure, analyzers and default portable x64 target maintained. Common22 authority entries externally compared against existing successful v3 baseline raw reports in both runtimes, without baseline rebuild/rerun. No Numeric/Session/cost rerun; unchanged ECS8 SHA and prior applicability inference retained, source identity is not a substitute for broader certification. v2/v3 unfavorable performance measurements kept and not presented as final v4 performance. No old143/Legacy/Phase/GPU/Console/SDK/full solution."
+}

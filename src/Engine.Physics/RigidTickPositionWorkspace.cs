@@ -13,6 +13,29 @@ public sealed partial class RigidDynamicsWorld
         private readonly Dictionary<int, ContactBatch> _batches = new();
         private PositionIterationMemo? _iterations;
         private PositionWitnessMemo? _witnesses;
+        internal PositionWavePlan? WavePlan;
+        private PositionWitnessMemo[] _groupWitnesses = [];
+        internal void BeginWavePhase()
+        {
+            WavePlan = null;
+            // Keep capacity for this Tick, never a previous phase's proof.
+            foreach (var memo in _groupWitnesses) memo.ResetPhase();
+        }
+        internal PositionWitnessMemo[] GroupWitnesses(RigidContact[][] groups)
+        {
+            if (_groupWitnesses.Length < groups.Length)
+            {
+                var expanded = new PositionWitnessMemo[groups.Length];
+                Array.Copy(_groupWitnesses, expanded, _groupWitnesses.Length);
+                for (int row = _groupWitnesses.Length; row < expanded.Length; row++) expanded[row] = new();
+                _groupWitnesses = expanded;
+            }
+            // A new geometry plan also invalidates all of its row witnesses.
+            // All jobs of the preceding plan have already completed here.
+            foreach (var memo in _groupWitnesses) memo.ResetPhase();
+            for (int row = 0; row < groups.Length; row++) _groupWitnesses[row].BeginGeometry(groups[row]);
+            return _groupWitnesses;
+        }
 
         internal PositionWitnessMemo BeginPositionWitnesses()
         {

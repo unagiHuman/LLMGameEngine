@@ -77,7 +77,7 @@ public sealed partial class EcsWorld
             {
                 prior.Components.TryGetValue(schema.Id, out var oldSet);
                 candidate.Components.TryGetValue(schema.Id, out var newSet);
-                if (oldSet is not null && newSet is not null && oldSet.SharesPage(newSet, index)) continue;
+                if (oldSet is not null && newSet is not null && (oldSet.SharesPage(newSet, index) || oldSet.SameValue(newSet, index))) continue;
                 EcsComponent? oldValue = null, newValue = null;
                 if (oldSet is not null && oldSet.TryGetValue(index, out var oldFound)) oldValue = oldFound;
                 if (newSet is not null && newSet.TryGetValue(index, out var newFound)) newValue = newFound;

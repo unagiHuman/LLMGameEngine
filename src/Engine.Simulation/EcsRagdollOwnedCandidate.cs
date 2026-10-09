@@ -69,7 +69,7 @@ public sealed partial class EcsWorld
         {
             size += 44L + EcsValidation.Utf8.GetByteCount(identity.Value.Name);
             foreach (var set in storage.Components.Values)
-                if (set.TryGetValue(identity.Key, out var component)) size += EncodedComponentSize(component);
+                if (set.ContainsKey(identity.Key)) size += set.IsNumeric ? set.NumericEncodedSize : EncodedComponentSize(set[identity.Key]);
         }
         foreach (var command in storage.Pending)
         {

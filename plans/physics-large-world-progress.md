@@ -656,3 +656,62 @@ dense平均はCore serial／Jobsで約16.4／16.5%、AOTで約11.4／12.7%減。
 初期記録は `artifacts/physics-large-world/stage13-ecs-structure/`、悪化候補は `stage13-ecs-structure-v2/`、最終は `stage13-ecs-structure-v3/`。最終旧227／新231source、Core各20／Native各4productを凍結し、source／product／全run参照SHAを再照合した。同じ4診断sourceを旧／新へoverlayし、NativeへCore凍結sourceを引き継いだ。raw台帳とCostの小さい32Tick数値sampleを保持する。最終照合・整理は `completion.json`／`cleanup.json` を参照する。
 
 全foreground終了後、3候補の私有source／product／build／CLI cacheと不要なstdout／logを整理した。task絶対prefixと祖先・全子孫のReparsePoint不在を検査し、2,839file・382,887,084bytes（約383MB）を削除。44JSON・1,037,231bytes（約1.04MB）の必要な成功／失敗原本、SHA・集計台帳だけを残し、保持原本のSHA不変を確認した。共有工具／NuGetと他taskは変更していない。
+## 工程14：一般ECS数値ページ・接触位置フェーズの残務
+
+2026-10-09。旧productionは1b56241。[公開契約と範囲](../spec/physics-ecs-residuals-v1.md)、helper `eng/verify-physics-ecs-residuals.ps1`。工程13の残務から、一般ECSの数値配置、実Mutable Sessionの一括Pose同期、接触位置補正の順序保持並列化と、動くSceneの短い実Tick比較を進めた。
+
+### 実装
+
+Int64／Booleanだけのschemaを32slotのfield別long列と存在maskへ格納した。Forkは所有tokenを分離して変更pageだけをCOWし、immutable ComponentはGet等の境界で復元する。String／EntityReference混在schema、全range／generation／owner／容量検査、従来codecと保存byteは維持する。公開`NumericChunks`は独立したreadonly snapshot、`CopyNumericRow`は完全handleの行コピー、`SetNumericRows`は全行を検査してから一度公開する。SystemContextは既存read／write・thread／lease権限を適用し、bulkの途中失敗をcatchしてもprefixを残さない。
+
+実`MutableRigidSession`のPose同期は、stackallocの10raw値で現在列と照合し、変更行だけを一度の数値bulkへ渡す。最終Pose照合もraw列を使う。World／ECS／FIFO／RNGのatomic確定を維持する。公開chunkとbulkのコピー、全Bodyの変更照合、完全Get／Saveの復元は残り、一般archetype化や物理Worldとの同一buffer所有の完成とはしない。
+
+projection無しの形状位置補正は支持firstのcanonical group、primitiveは従来のpair内代表を一行として、同じDynamic Bodyへ触れる前行より後のwaveへ配置する。2点manifoldは一つのCorrectPairで実行し、全row算術が成功してからDynamicだけを公開する。Static／kinematic／proxyへの同値Storeも省き共有書込みを避ける。全Jobs drainと最初のcanonical例外、元のBody内演算順を維持する。
+
+v2／v3では通常Jobsは幅16以上、公開`StepJobsWithPositionWaves`は明示試行として幅6以上、64group以上／既存1024node内だけを採用した。速度Solverの選択と既存3引数入口は変えない。幅不足では準備済みgroupをownerの旧ループで再使用する。Joint補正後のprojection-nullだけが対象で、global Joint projection、Sleep／Mesh／CCD／特殊Controller policy／Legacy／private Island workerは従来経路を維持する。最終v4の採用判断は下記を参照する。
+
+### 確認範囲と初期記録
+
+初回v1は両Core buildがwarning／error0。実行前のprobeレビューでMixedSchemaのFieldIdが他schemaと重複していることを見つけ、番号を固有にした。Verify／Numeric／Costは実行していない。reviewとsource／product／buildの原台帳を保持し、物理の実行失敗とは区別する。
+
+v2はCoreCLR／NativeAOTともCore／Physics／Contracts／Simulation／Physics.Sessionの最小5engine closureを構築した。SDK10.0.401／runtime10.0.12、Release win-x64、Workstation GC、論理16。AOTは既定portable x64、ISA override無し、実DynamicCodeSupported=false。4製品のcompile／publishはwarning0／error0。既知sandbox taskhost制約を避ける固定承認経路で同source／analyzerを使った。
+
+新しいWorld確認は各runtime旧69／新101、共通22権威項目がruntime間でも完全一致。shape／primitive／ladder／moving密集のworkers1／2／4、通常／明示位置入口、全Save／event、Fork／midpoint Load、後段bound失敗保持／retry、canonical最初例外とpeer drainを確認した。
+
+数値ECS／実Session確認は各runtime旧26／新42、共通12権威項目がruntime間でも完全一致。65Entityの3page境界、gap／削除再利用generation、Fork双方書込み、mixed String／Reference、重複／後段不正／stale／権限／thread／lease拒否、catch後のbulk prefix不在を確認した。実65Body Sessionの10Pose raw、遅いRNG callback失敗時のPhysics／ECS／FIFO／RNG保持、peer drain、retry／再開suffixとcompact deltaも一致した。旧143suite／Legacy／Phase／GPU／Console／全SDKは追加実行していない。
+
+### v2の短い計測と割当増加
+
+通常JIT flag unset、自然GC、timing無効、warm32／測定32Tickを条件ごとに一組だけ実行した。Core6cell／AOT3cell。Save／hash／Load／独立replayと採用counterの読取りは時間外。測定終端Saveはreplayと一致、event hashは時間外replay由来で測定中traceとは区別する。以下のMBは10進、p95はnearest rank。他工程やv3の改善率を合算しない。
+
+|v2条件|平均ms 旧→新|p95 ms|最大ms|割当MB/Tick|Gen2／32Tick|
+|---|---:|---:|---:|---:|---:|
+|Core dense serial|50.503→50.101|68.068→66.641|78.644→67.665|10.430→10.150|54→54|
+|Core dense Jobs4通常|52.517→48.960|67.675→62.322|71.278→64.415|10.766→13.514|36→43|
+|Core dense Jobs4明示位置|50.509→48.126|73.002→58.360|82.024→63.003|10.767→13.515|39→40|
+|Core moving serial|18.138→17.129|22.484→18.902|24.607→19.103|13.012→12.733|26→25|
+|Core moving Jobs4|15.545→15.983|16.391→17.274|16.419→18.905|13.462→15.906|26→25|
+|Core 実Session65 Jobs4|2.228→1.429|3.000→2.507|3.466→2.841|.3784→.4041|0→0|
+|AOT dense serial|92.386→90.826|113.050→103.989|122.286→113.382|10.361→10.363|54→53|
+|AOT dense Jobs4通常|96.644→91.314|130.612→100.057|133.242→138.187|10.701→13.740|48→54|
+|AOT dense Jobs4明示位置|101.110→96.646|145.161→121.812|145.816→130.340|10.701→13.744|49→54|
+
+denseの通常Jobs平均は改善したが、位置groupごとの辞書を4substepで作り直し、割当はCore約2.75MB／AOT約3.04MB増えた。moving Jobsの時間・予算超過15→24／32TickとAOT通常の最大も悪化として保持する。個別費用の寄与を分離計測したものではない。動くSceneはNarrowphase採用を含む実Tick全体の比較で、Narrowphase単独kernelの高速化を証明しない。実Sessionの時間短縮と約25.63KB/Tickの割当増加も両方残す。
+
+v3ではgroup witnessの辞書容量だけを同Tickのworkspaceで再使用する。各substepと新しいgeometry planで全証明・参照をclearし、未使用slotもresetする。全Jobs join後だけ再使用し、次Tick／Fork／Load／保存へ持ち越さない。読み取りレビューでbarrier、拡張失敗保持、row私有、元算術／最初例外／Dynamic出版の維持を確認した。
+
+### 自動採用の判断
+
+v3のCore CostPoolは通常Jobs4のdense／movingだけを一組で比較した。dense平均47.642→48.485ms、割当10.768→11.222MB/Tick、Gen2 53→52／32Tick。moving平均16.000→17.749ms、p95 21.714→34.076ms、最大21.960→35.155ms、割当13.463→13.619MB/Tick、Gen2 26→23、15.625ms超11→19／32Tickだった。AOTのdense通常Jobs4は平均92.248→95.214ms、p95 98.258→101.293ms、最大99.891→102.528ms、割当10.701→11.457MB/Tick、Gen2 54→53、全32Tick予算超で悪化した。辞書容量再使用で大きい割当増加は縮小したが、別runの比率を合算せず時間改善の認証とはしない。
+
+movingはv2／v3とも時間が悪化したため、位置waveは明示`StepJobsWithPositionWaves`だけへ限定する。通常`StepJobs`と`StepJobsWithVelocityWaves`は、group／graph／poolを準備する前に新位置経路を抜け、従来の位置補正を使う。既存の独立Island位置Jobs、velocity列／wave、Narrowphaseバッチは維持する。入力ごとの幅閾値をさらに探索したり、都合のよいCost窓へ置き換えたりせず、この採用判断の必要なSave／event確認だけを行う。
+
+数値ECS7sourceと実Session1sourceはv2以後同じ。Session fixtureは半径1/8mのraw Sphere65個を2m格子に置き、gravity／Plane／Mesh／Jointなし。速度と64Tick（1秒）の移動範囲を含めても接触しないため、新位置poolの64geometry条件を満たさない。v2の数値／Session確認と2.228→1.429msの短窓は、この変更しない経路の証拠として保持し、最終版で追加実行したとは記さない。dense64Hz、一般Joint位置連成、共有数値buffer／dirty照合とhost長期Playは残る。
+
+### 最終確認と整理
+
+v4は候補だけのCoreCLR／NativeAOTを同じ5engine closureとfreezeからbuild／publishし、warning0／error0。Worldは両runtime各113確認passed、共通22権威項目がv3の保持済みbaseline raw両runtimeへ完全一致した。baselineの再build／再runはしない。通常またはworker1の32観測はPositionWaves／Ranges／Groups全0、明示3Sceneのworker2／4の12観測は採用を確認した。v3→v4のsource変更は予定したgate2fileとprobe assertion1fileのみ。現checkout・product・raw report／ledger参照のSHA差分0、ECS8sourceはv2／v3／v4で同一。最終v4のCostは追加実行していない。
+
+結果は `artifacts/physics-large-world/stage14-ecs-residuals{,-v2,-v3,-v4}/`。最終v4の`completion.json`に採用判断・各revisionの意味・必要な確認・全Cost履歴と原台帳SHAをまとめた。`audit.json`は実行source／productと保持baselineの照合を記録する。初期setupのレビュー、v2／v3の全悪化、32Tick数値sampleと原product／run台帳を変更せず残す。
+
+全foreground終了後、4taskの絶対prefix・祖先／全子孫ReparsePoint不在と実行lock不在を確認し、今回の私有source／build／CLI cache・CoreCLR／NativeAOT製品・重複成功stdoutだけを削除。4,495file・1,035,376,761bytes（約1.04GB）を回収し、59JSON・1,171,761bytes（約1.17MB）を保持した。保持58fileの削除前後SHA差分0、追加1fileは`cleanup.json`。共有.NET／NuGetと他taskは保持する。密集64Hz、一般Joint位置連成、同一World／ECS数値所有・dirty照合とhost長期Playを完成扱いしない。

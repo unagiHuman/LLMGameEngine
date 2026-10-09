@@ -1,0 +1,862 @@
+{
+  "schema": "physics-ecs-residuals-completion-v1",
+  "date": "2026-10-09",
+  "status": "passed-scoped",
+  "baseline": "1b5624166c8f906ddc4b7bdb44b887d7b5f51189",
+  "adopted": [
+    "Generic 32-slot Int64/Boolean authoritative numeric columns and independent public chunk snapshots",
+    "Atomic public numeric bulk with schema/handle/owner/range/capacity and SystemContext permissions",
+    "Actual MutableRigidSession changed-Pose bulk and raw validation",
+    "Explicit-only canonical contact position waves; same per-Body order, full drain and earliest failure"
+  ],
+  "defaultPositionWavesEnabled": false,
+  "explicitPositionApi": "StepJobsWithPositionWaves",
+  "finalVerification": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "checks": 113,
+      "authorityHashes": 22,
+      "report": "final/verify/CoreCLR/candidate/result/report.json",
+      "priorBaseline": "stage14-ecs-residuals-v3",
+      "priorBaselineRebuilt": false,
+      "priorBaselineRerun": false,
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "checks": 113,
+      "authorityHashes": 22,
+      "report": "final-native/verify/NativeAOT/candidate/result/report.json",
+      "priorBaseline": "stage14-ecs-residuals-v3",
+      "priorBaselineRebuilt": false,
+      "priorBaselineRerun": false,
+      "authorityEqual": true
+    }
+  ],
+  "numericSessionEvidence": {
+    "revision": "stage14-ecs-residuals-v2",
+    "baselineChecks": 26,
+    "candidateChecks": 42,
+    "authorityHashes": 12,
+    "bothRuntimes": true,
+    "v3v4Rerun": false,
+    "sourceHashes": [
+      {
+        "path": "src/Engine.Simulation/EcsBatchOperations.cs",
+        "sha256": "e71704a0b43df64302a6dfeee623942547851d7427fd45c09fd6b66c3cee9d18",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Simulation/EcsPagedComponentSet.cs",
+        "sha256": "7e47d2bf7720326177309314077d7391cbd94dd37e5cddfd47f4f08d948fa048",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Simulation/EcsRagdollOwnedCandidate.cs",
+        "sha256": "6f112e6df287ef1be6ce35ff1d4f6e46e3cde6dc0d664da2abc35300d20b529b",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Simulation/EcsSnapshot.cs",
+        "sha256": "bf7edc078b9aadf37a7fa8530fccae199d3ed315b21f3acb0c763113d8fac20a",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Simulation/EcsStepChanges.cs",
+        "sha256": "45945ad5eb4ed6fd8fdd4cd3fdbcde57ca931a4e0ff8e2854eeaa92cc5ecb6fc",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Simulation/EcsWorld.cs",
+        "sha256": "1e19cae338b53c60a5ad7cdf12fae5719c3be73879a18a9955ac421e16d5565b",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Simulation/EcsNumericColumns.cs",
+        "sha256": "439ef688edba9886e28f284e65082ae09185eba787e4539238b8b1777aa978a9",
+        "v2v3v4CheckoutEqual": true
+      },
+      {
+        "path": "src/Engine.Physics.Session/MutableRigidSession.cs",
+        "sha256": "7983a0ec06f8439acfa33eee67319a3e92c422dfa120a3191258ab41bcdd940d",
+        "v2v3v4CheckoutEqual": true
+      }
+    ],
+    "reason": "Eight ECS/Session sources unchanged. Noncontact Sphere65 fixture never satisfies the position-wave geometry gate; source/math applicability proof is recorded in v3 audit. Session cost belongs to v2, not a final v4 repeat."
+  },
+  "historicalCost": [
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 0,
+      "explicitPosition": false,
+      "meanMilliseconds": 50.50251874999999,
+      "p95Milliseconds": 68.0683,
+      "maxMilliseconds": 78.6435,
+      "allocatedBytesPerTick": 10429981.25,
+      "collections": [
+        64,
+        60,
+        54
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 52.516662499999995,
+      "p95Milliseconds": 67.6747,
+      "maxMilliseconds": 71.2779,
+      "allocatedBytesPerTick": 10766465.25,
+      "collections": [
+        48,
+        36,
+        36
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": true,
+      "meanMilliseconds": 50.50915937500001,
+      "p95Milliseconds": 73.0015,
+      "maxMilliseconds": 82.0236,
+      "allocatedBytesPerTick": 10766551,
+      "collections": [
+        51,
+        39,
+        39
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "workers": 0,
+      "explicitPosition": false,
+      "meanMilliseconds": 18.1381625,
+      "p95Milliseconds": 22.4843,
+      "maxMilliseconds": 24.6071,
+      "allocatedBytesPerTick": 13012376.5,
+      "collections": [
+        52,
+        26,
+        26
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 15.545346875000002,
+      "p95Milliseconds": 16.391,
+      "maxMilliseconds": 16.419,
+      "allocatedBytesPerTick": 13462359,
+      "collections": [
+        53,
+        26,
+        26
+      ],
+      "exceed15_625": 15,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "session65-pose",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 2.2282,
+      "p95Milliseconds": 2.9999,
+      "maxMilliseconds": 3.4656,
+      "allocatedBytesPerTick": 378435.75,
+      "collections": [
+        1,
+        1,
+        0
+      ],
+      "exceed15_625": 0,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 0,
+      "explicitPosition": false,
+      "meanMilliseconds": 50.10128437500001,
+      "p95Milliseconds": 66.6413,
+      "maxMilliseconds": 67.6645,
+      "allocatedBytesPerTick": 10149746.5,
+      "collections": [
+        64,
+        60,
+        54
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 48.959621874999996,
+      "p95Milliseconds": 62.3224,
+      "maxMilliseconds": 64.4148,
+      "allocatedBytesPerTick": 13514149,
+      "collections": [
+        63,
+        58,
+        43
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": true,
+      "meanMilliseconds": 48.125865625,
+      "p95Milliseconds": 58.3604,
+      "maxMilliseconds": 63.0027,
+      "allocatedBytesPerTick": 13514600.5,
+      "collections": [
+        60,
+        57,
+        40
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "workers": 0,
+      "explicitPosition": false,
+      "meanMilliseconds": 17.12861875,
+      "p95Milliseconds": 18.9022,
+      "maxMilliseconds": 19.1033,
+      "allocatedBytesPerTick": 12732547.5,
+      "collections": [
+        51,
+        25,
+        25
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 15.982618749999999,
+      "p95Milliseconds": 17.2737,
+      "maxMilliseconds": 18.9046,
+      "allocatedBytesPerTick": 15906171.25,
+      "collections": [
+        49,
+        27,
+        25
+      ],
+      "exceed15_625": 24,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "session65-pose",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 1.4287874999999999,
+      "p95Milliseconds": 2.5066,
+      "maxMilliseconds": 2.841,
+      "allocatedBytesPerTick": 404065.25,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "exceed15_625": 0,
+      "report": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 0,
+      "explicitPosition": false,
+      "meanMilliseconds": 92.38639687500002,
+      "p95Milliseconds": 113.0499,
+      "maxMilliseconds": 122.2858,
+      "allocatedBytesPerTick": 10361416.75,
+      "collections": [
+        64,
+        59,
+        54
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 96.64372187500004,
+      "p95Milliseconds": 130.6115,
+      "maxMilliseconds": 133.2417,
+      "allocatedBytesPerTick": 10701182,
+      "collections": [
+        60,
+        48,
+        48
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": true,
+      "meanMilliseconds": 101.11031874999999,
+      "p95Milliseconds": 145.1613,
+      "maxMilliseconds": 145.8155,
+      "allocatedBytesPerTick": 10701423,
+      "collections": [
+        60,
+        49,
+        49
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 0,
+      "explicitPosition": false,
+      "meanMilliseconds": 90.825525,
+      "p95Milliseconds": 103.989,
+      "maxMilliseconds": 113.3821,
+      "allocatedBytesPerTick": 10362550.5,
+      "collections": [
+        63,
+        58,
+        53
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 91.31378750000002,
+      "p95Milliseconds": 100.0571,
+      "maxMilliseconds": 138.1868,
+      "allocatedBytesPerTick": 13740414.5,
+      "collections": [
+        75,
+        71,
+        54
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v2",
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": true,
+      "meanMilliseconds": 96.64562187500002,
+      "p95Milliseconds": 121.8124,
+      "maxMilliseconds": 130.3398,
+      "allocatedBytesPerTick": 13744079.5,
+      "collections": [
+        74,
+        70,
+        54
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v3",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 47.64220624999999,
+      "p95Milliseconds": 62.1142,
+      "maxMilliseconds": 63.4013,
+      "allocatedBytesPerTick": 10767755.5,
+      "collections": [
+        64,
+        59,
+        53
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v3/final/costpool/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v3",
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 15.999578125000003,
+      "p95Milliseconds": 21.7141,
+      "maxMilliseconds": 21.9596,
+      "allocatedBytesPerTick": 13462992.5,
+      "collections": [
+        53,
+        26,
+        26
+      ],
+      "exceed15_625": 11,
+      "report": "stage14-ecs-residuals-v3/final/costpool/CoreCLR/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v3",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 48.48519375,
+      "p95Milliseconds": 62.8432,
+      "maxMilliseconds": 63.3152,
+      "allocatedBytesPerTick": 11222309.25,
+      "collections": [
+        66,
+        63,
+        52
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v3/final/costpool/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v3",
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 17.749096875000003,
+      "p95Milliseconds": 34.0756,
+      "maxMilliseconds": 35.1554,
+      "allocatedBytesPerTick": 13619287.25,
+      "collections": [
+        52,
+        49,
+        23
+      ],
+      "exceed15_625": 19,
+      "report": "stage14-ecs-residuals-v3/final/costpool/CoreCLR/candidate/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v3",
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 92.248040625,
+      "p95Milliseconds": 98.2576,
+      "maxMilliseconds": 99.8909,
+      "allocatedBytesPerTick": 10700936.5,
+      "collections": [
+        65,
+        60,
+        54
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v3/final-native/costpool/NativeAOT/baseline/result/report.json"
+    },
+    {
+      "revision": "stage14-ecs-residuals-v3",
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 95.21420937500001,
+      "p95Milliseconds": 101.2934,
+      "maxMilliseconds": 102.5278,
+      "allocatedBytesPerTick": 11456697.25,
+      "collections": [
+        68,
+        66,
+        53
+      ],
+      "exceed15_625": 32,
+      "report": "stage14-ecs-residuals-v3/final-native/costpool/NativeAOT/candidate/result/report.json"
+    }
+  ],
+  "finalV4CostMeasured": false,
+  "performanceDecision": "v2 moving and v3 Core/Native position default costs worsened. v4 skips position group/graph/pool preparation on normal StepJobs before plan construction. No further cost window or threshold tuning; explicit trial retained for experimentation.",
+  "revisions": {
+    "v1": "Both Core builds passed; diagnostic duplicate FieldId found before Verify/Numeric/Cost. review.json retained.",
+    "v2": "Full new World and Numeric/Session checks on both runtimes; first cost matrix including unfavorable results.",
+    "v3": "Tick-private group dictionary capacity reuse; World checks and minimum CostPool follow-up. All unfavorable costs retained.",
+    "v4": "Candidate-only builds and World checks. Compared final22 authorities to retained v3 baseline reports on both runtimes; no baseline/Numeric/Session/Cost rerun."
+  },
+  "reviews": [
+    "ECS atomic pages/bulk read-only review",
+    "Position per-row math, static sharing and failure order review",
+    "v3 witness-pool reset/barrier ownership review",
+    "v4 pre-plan default gate and trial unchanged math review"
+  ],
+  "remaining": [
+    "Dense64Hz budget15.625ms not met by auto-enabled experimental position runs",
+    "General Joint global position projection parallelism",
+    "Full archetype/direct World-ECS shared numeric buffer and dirty-body synchronization",
+    "Long host/play and all-active thousands-body certification"
+  ],
+  "excludedRuns": [
+    "Old143 broad World suite",
+    "Legacy/Phase",
+    "GPU/Console/full SDK",
+    "Forced GC/JIT settings",
+    "Further timing search"
+  ],
+  "rawEvidence": [
+    {
+      "path": "stage14-ecs-residuals/build-CoreCLR-final.json",
+      "bytes": 8290,
+      "sha256": "4cdb769b736105343aabab29105dfa57ab65ff5200ee167edf909ffebee06d1f"
+    },
+    {
+      "path": "stage14-ecs-residuals/review.json",
+      "bytes": 574,
+      "sha256": "e62488247141e26f33eb75d4168df8dc39280511f32c4e47fb2a88843b47da04"
+    },
+    {
+      "path": "stage14-ecs-residuals/baseline/product-CoreCLR.json",
+      "bytes": 51627,
+      "sha256": "34feffe0cd01c3b65906dc5f54f0118ed5524edec36a613e57ec0f1aeadf90c2"
+    },
+    {
+      "path": "stage14-ecs-residuals/candidate/product-CoreCLR.json",
+      "bytes": 52005,
+      "sha256": "a609c086268c934181aa29f59957f226c8fb66f77bcab47d699ac692f9c8d242"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/audit.json",
+      "bytes": 3368,
+      "sha256": "83b100a18b2cb67795e3f4b404d714559071aa6ae2508b9ba10027f4af3e297d"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/build-CoreCLR-final.json",
+      "bytes": 8344,
+      "sha256": "a7f8b29cc3e8fd2e0a136b70c87e226f59be0b359ee081ea83d5cfc56cacba32"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/build-NativeAOT-final.json",
+      "bytes": 6746,
+      "sha256": "df085f94a707f4dac94f54c5833a37fec1de989fd23cf8e4553b9d4b690dc08e"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/baseline/product-CoreCLR.json",
+      "bytes": 51654,
+      "sha256": "930a75153e3474f5fd295e49d02612bae405e1c7040571c865212c9167dd6e77"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/baseline/product-NativeAOT.json",
+      "bytes": 48757,
+      "sha256": "97ed9731dd6c93998d9f66fec19bb1ddda17e4f60d7f4c27c22c7ffe378b72ff"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/candidate/product-CoreCLR.json",
+      "bytes": 52032,
+      "sha256": "a667c87d7848bc20b8f8cd9d85ff9447246e2b6330cd3a6d9acafa3cd3502e2e"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/candidate/product-NativeAOT.json",
+      "bytes": 49130,
+      "sha256": "792dd50bfc8c2781cbe41033cb077b93571ae15e9e6825c95cfabb22c1adbcd8"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/cost/run.json",
+      "bytes": 3173,
+      "sha256": "dc3b1d74b8d2581a73b81a2f69f83e554ca0a7510cdb70c576ecd658fc19e31a"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 40396,
+      "sha256": "ad00a3732f1bb50713ef3f03415a87bc38b4919062c344d5600cd034436bf47d"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 40415,
+      "sha256": "73737c6bc5638c1ff3262ccf8fdd17898e33d59cd36ee1bee66ab69112f79a9b"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/numeric/run.json",
+      "bytes": 3190,
+      "sha256": "823f6af9e7567dafb9cfcc09587c6591ea7ad565c83c10ca61fffdcff7dc5c11"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/numeric/CoreCLR/baseline/result/report.json",
+      "bytes": 4149,
+      "sha256": "e63d0017a41d926c06fdc676308a27a6eb2dfadd0c650151e87cc1b1ce25624e"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/numeric/CoreCLR/candidate/result/report.json",
+      "bytes": 4849,
+      "sha256": "16bc71b3a6c39b29e496e817694a2899d44b8e2244400b5c83e6f5f1857cceab"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/verify/run.json",
+      "bytes": 3191,
+      "sha256": "1c60e16fda4f0fc4df214d25efc693af6b83d0da7661bf1ac3731db85b65f8ea"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 21862,
+      "sha256": "83d5aad4d462e22eb98d1c22c3c4c9bc1903cacc21fe2b9984f461e9577d73c0"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 23899,
+      "sha256": "07d6f99782d0972736e6afb21fa35ed46f6e0fbd78faccad8d7f7bda5cb411b7"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/cost/run.json",
+      "bytes": 2991,
+      "sha256": "543e8ed3137c860cb9fd89e3fc2780828bc6106e145e8806458499dca81c6f6d"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 21432,
+      "sha256": "33cd29350ad0ccbff05f52260f48133e39a57c04f07f7a2ea1a2aed0f3740c06"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 21421,
+      "sha256": "4fb4797bce67ac83a8b14f21c291c01ff00798393368e730a5c9d50c0989f8cb"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/numeric/run.json",
+      "bytes": 3006,
+      "sha256": "821b80ac7dfc923274e8ecc5ad4b71b9863b57e7b94fe749dd281035d94633f6"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/numeric/NativeAOT/baseline/result/report.json",
+      "bytes": 4154,
+      "sha256": "360302f4b53d93635e6510f63af412ded7b1e81a22c33faec37f74be71570776"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/numeric/NativeAOT/candidate/result/report.json",
+      "bytes": 4854,
+      "sha256": "65b6bbf5ff456239754d8f4fe2d5f3c825319eb32a360854e9b15817b944b04b"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/verify/run.json",
+      "bytes": 3009,
+      "sha256": "51ed64b5d3c8d3b10a0f7d2f110087868589be805d6dd2db1a392c6ca5ddb895"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 21867,
+      "sha256": "ae8d53e2281717010e1018f0878e79e79b54e253ea273ecd917db010d1fb1c8e"
+    },
+    {
+      "path": "stage14-ecs-residuals-v2/final-native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 23904,
+      "sha256": "9411b398ad820965254665cde09f2b3d8a0cd5bf9e2859e1a0ea07a6fa466846"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/audit.json",
+      "bytes": 7823,
+      "sha256": "e65633c63a29706010b1414b9f1b7e7fd89d3bc8ee5c554ebf24c286b6548fe1"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/build-CoreCLR-final.json",
+      "bytes": 8344,
+      "sha256": "e6bd6d45c77ff553529ad81d7107ba21c95c814035cd4e458ecefb2f564276a3"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/build-NativeAOT-final.json",
+      "bytes": 6746,
+      "sha256": "e68e8eb55cb3efd6629209a56046f83f5e50414ccccbe13d80caaa0c028b9c48"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/baseline/product-CoreCLR.json",
+      "bytes": 51654,
+      "sha256": "a7fb5d0d0e710edf21dc567bbd5e0d8e91cb54a1ae8efa180277bdf1cf0a770a"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/baseline/product-NativeAOT.json",
+      "bytes": 48757,
+      "sha256": "41f358ec09fa8aee8b8cd423d305f8cd421dd579b657442dd9d8682c943e3bbb"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/candidate/product-CoreCLR.json",
+      "bytes": 52032,
+      "sha256": "d0baf0b7c71251ecbc3c7ac035e5c0bdc0e3fb90da92f0de61a74258b6443754"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/candidate/product-NativeAOT.json",
+      "bytes": 49130,
+      "sha256": "f5955a41afb9bf2902a1ac714d231cd5638db18adf95752a57de7787bf4e414f"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final/costpool/run.json",
+      "bytes": 3200,
+      "sha256": "7e8cffa41c98f0e736793a4ca310b83d0e1e4f1bd97a2d94a3f920d735d76709"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final/costpool/CoreCLR/baseline/result/report.json",
+      "bytes": 14948,
+      "sha256": "2696e05299801b01b930e022f89ecb109566b831e9f89d97349306afc75bf315"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final/costpool/CoreCLR/candidate/result/report.json",
+      "bytes": 14954,
+      "sha256": "0720661cd782fb16b1acac0e8538e7df22f039ba139d7200a28b3b9a4fceb0c9"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final/verify/run.json",
+      "bytes": 3191,
+      "sha256": "f07ac02d7ae4357c17a1c1f8c210703e65d7ddda436a5e56a77a5ccf9efdb6da"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 21862,
+      "sha256": "83d5aad4d462e22eb98d1c22c3c4c9bc1903cacc21fe2b9984f461e9577d73c0"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 23899,
+      "sha256": "07d6f99782d0972736e6afb21fa35ed46f6e0fbd78faccad8d7f7bda5cb411b7"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final-native/costpool/run.json",
+      "bytes": 3019,
+      "sha256": "486969ca2d4fdaa65ba384aa9bb0243618717dc479368e664a815037f71a97b7"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final-native/costpool/NativeAOT/baseline/result/report.json",
+      "bytes": 8367,
+      "sha256": "a88aaed218ab415e0bf615366601c2faaff72d4999732272333df6e21e6f60e7"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final-native/costpool/NativeAOT/candidate/result/report.json",
+      "bytes": 8385,
+      "sha256": "06381d32a4690dcc86c9f5c6310bf0dc32785a9855751647ddd3129e03aafe23"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final-native/verify/run.json",
+      "bytes": 3008,
+      "sha256": "19b950f7aab2e5e21c69619fe1425a097e606edf0e09f70838f45c4538aaf4d2"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final-native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 21867,
+      "sha256": "ae8d53e2281717010e1018f0878e79e79b54e253ea273ecd917db010d1fb1c8e"
+    },
+    {
+      "path": "stage14-ecs-residuals-v3/final-native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 23904,
+      "sha256": "9411b398ad820965254665cde09f2b3d8a0cd5bf9e2859e1a0ea07a6fa466846"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/audit.json",
+      "bytes": 6293,
+      "sha256": "803eb75e8d2a11f78bb0460a933f7d768e87e167c5ea0c13a17b046029619d8f"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/build-CoreCLR-final.json",
+      "bytes": 4592,
+      "sha256": "55d8ed6ce2e015867802f669695aad31c4e1706697727ca2ec9a91b09874f299"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/build-NativeAOT-final.json",
+      "bytes": 3791,
+      "sha256": "a026cc2582cb63288157247a271fcfe863a3abb94683bdc420f5668248068745"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/candidate/product-CoreCLR.json",
+      "bytes": 52032,
+      "sha256": "217a87c1111fefa3b17e6d54188dd3beeed738f7cd59916bdad2ee6807214ffb"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/candidate/product-NativeAOT.json",
+      "bytes": 49129,
+      "sha256": "9a18bc16774dd2029ce965f339c50fb89fd234f058c58ca9477a7cb204510f6c"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/final/verify/run.json",
+      "bytes": 2013,
+      "sha256": "bbb2a71a805e0da5c0a8ea405b8bf8e8f0a44af5d3367d3a8f4415ed25357aff"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 24919,
+      "sha256": "f5cad1b5ed6352cc944c25e40fc13a720c19191b3e27814e7585f78dcb387ae2"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/final-native/verify/run.json",
+      "bytes": 1924,
+      "sha256": "63b959626f8c3de79c8d801afc1e80276de4c583e7da80639dbde98b2c0fc45a"
+    },
+    {
+      "path": "stage14-ecs-residuals-v4/final-native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 24924,
+      "sha256": "5c38444d4984d3d13a5cd5fb0ac88267771c72f34b76e14efa2abc493cda31f0"
+    }
+  ],
+  "foregroundRunsEnded": true
+}
