@@ -1,6 +1,41 @@
 # 数千Body対応の進捗
 
-最新は追加工程17の[位置Body計算・摩擦除算・反復配分](../spec/physics-solver-kernels-v1.md)を順次試行中。初期baselineはbb54067。位置の数値再利用→準備済み整数除算→固定反復配分の別Solverを、各段階の採否・整理・commit後に進める。工程16までの採用・限定試用を維持し、未測定の効果や密集64Hzを改善済みとしない。
+最新は追加工程18の[BEPUを参考にした基盤再構成](physics-batched-foundation-plan.md)／[実験契約](../spec/physics-batched-foundation-v1.md)。永続数値Body・型別局所contact／Ball／Hinge拘束を新しい明示Solverとして実装し、Core／Nativeの初回確認済み。4ragの平均はCore42.526→3.496ms、Native65.019→5.091ms、密集64は58.900→48.864／106.110→88.490msで64Hz未達。方式と精度／反復数が異なる比較。Jobs／local block／speculative／active／ECS・制作接続／512組・長期は後続。工程17は三段階とも通常採用見送り・production復元・整理完了。以下は各時点の履歴。
+
+## 工程18：BEPUを参考にした基盤再構成
+
+ユーザーの「BEPUとの差を把握し、基盤を作り変える勢いで参考にする」により、18.1を実装した。開始前HEADはbe12d694d798e0ade9e178ae83ea9d1731b25fba。既存Core／Physics／Sessionのtracked実装は変更していない。別の明示 `Engine.Physics.Batched.BatchedRigidWorld` に、永続数値二重owner、型別contact／Ball／Hingeの局所scalar row、bias／softness、prepared角応答／逆effective mass、warm、原子的なTick公開、完全新Snapshotを接続した。反復内の辞書・Body再構築・検証・行列・除算・全状態flushを外した。Sphere／Box／Capsule／Plane、Ball／Hinge＋limitを扱い、Motor／kinematic／Advanced／Hull等は具体的に拒否する。
+
+公式512組Demoは16Body／58拘束descriptor×512＝8192 Dynamic／29696 descriptor、TubeBenchmarkは32組512 Dynamicである。参照版はc230dd1178d6f481d8b3f03c0f595f8ad910b725。CPU／実測ms／active・接触率は公式sourceから未確認で、BEPUをBuild／実測していない。Bodyの参照実装は数値AoS、拘束がAoSoA。今回の新backendは型別scalar groupで、3×3／5自由度blockとSIMD／Jobsは後続である。
+
+### 必要な確認
+
+Core／Physics／新Probeだけの154sourceをprivate mirrorへ凍結し、Release CoreCLR／portable win-x64 NativeAOTを同じsourceでBuildした。Core警告0／error0、Native publish成功。新7fixture（4rag／1rag／dense64／Ball振り子／Hinge limit／最小SphereとBoxのrest）各32Tick、各runtime820 fixture確認＋11codec境界、途中Load16Tickのsuffix完全一致、Fork独立、公開getter copy、後段DYNAMICS_BOUNDSでSave／Tick／統計保持と取消Impulseによるretry完全一致を確認した。失敗codeは実観測で、特定code固定assertではない。
+
+7初期＋224Tickの完全Save trace、final、fresh品質、late retry、codecをCore／Nativeで直接照合し全一致した。Windows x64同一host・logical16・serialであり、クロスCPU／ARM／Jobsの認証ではない。Snapshot容量試験の8ragは120 Body／112 JointのconstructorとSave／Loadだけ、Tick0・Step0。Joint64上限を越えたcodec接続の証拠で、8ragの動作／速度を証明しない。512組は未実行。
+
+事前capはfresh接触7.8125mm、anchor15.625mm／axis-vector差1/64／limit0.015625rad、restの最小形状は0.9765625mm。4rag／1ragの最大接触1.552987mm、anchor0.205777mm、axis2.536e-6。dense接触0.154825mm、Ball anchor0.000862mm、Hinge anchor0.009435mm／limit近傍到達、rest Sphere0.003815mm／Box0.028808mm。新cap内だが、rag接触は旧S/2048（0.488281mm）精度に届かない。長期rest、energy、倒れ込み全般、一般高質量比とモータは未認証。
+
+### 同じ作者Sceneの短いTick費用
+
+natural JIT／GC、Sleep無し、gravity−2、friction0.5、restitution0、公開外乱、serial、warm16／測定16Tick。15骨1rag／4rag、64Box密集を同product内の旧／新で各一窓だけ比較した。新旧各3cellは両runtime成功。Save／getter／hash／JSONは窓外、測定16Tickのfresh品質は窓外の同backend完全replayで毎Tick照合した。新Step内のfresh品質gateは費用に含む。
+
+|runtime／Scene|旧→新平均ms|旧→新p95 ms|旧→新割当MB/Tick（10^6bytes）|
+|---|---:|---:|---:|
+|Core／1rag（15Body／14Joint）|15.7523→1.19835|21.2890→1.3543|1.0954→0.07465|
+|Core／4rag（60Body／56Joint）|42.5260→3.49636|58.5049→4.0311|3.9764→0.27344|
+|Core／dense64|58.8996→48.86377|69.2627→60.2548|16.1723→9.59373|
+|Native／1rag|17.4600→1.64461|18.8209→2.6390|1.1225→0.07690|
+|Native／4rag|65.0189→5.09142|68.7342→5.4723|4.0962→0.28260|
+|Native／dense64|106.1099→88.48988|131.7639→90.2570|16.3803→9.50083|
+
+これは旧4×12 velocity＋position最大16と、新4×8 velocity＋biasの別算法・別軌跡の比較で、永続配置だけの改善率ではない。品質許容、摩擦8角形、接触活動と反復仕事量の差を含む。以前の工程のdense約49msから今回の新値への改善率を作らない。今回のdense64は最小Box S/8・固定外乱で、旧工程のfixture／窓とは別。最後の成功Tickのsubstep最大値はdense1011 contact／3033 scalar rows、4ragは56 Joint／232 rowsで、fresh終点に16 contactがある。これは全窓の接触処理量や位相費用の測定ではない。
+
+1／4ragには大きな費用削減が出たため、18.1を実験公開入口として保持する。既存defaultを置換せず、密集64Hz、512組、host60FPS、ECS／Game／Lab／Console／SDKを達成扱いにしない。次は18.2の局所block＋非競合batch／Jobs、18.3のspeculative接触とsolver内substep、18.4以降のshape bulk／SIMD／active・制作接続へ進める。並列前に既存の数値順と違う新固定batch順を定義し、worker数非依存を確認する。
+
+原本は `artifacts/physics-large-world/stage18-batched-foundation`。Core初回Verifyはwrapperの1要素引数が文字列連結になり起動前に失敗、typed string[]へ修正して初めて実行した。Identity追加時のPowerShell改行parse失敗も修正し、既存raw reportの照合だけ再実行した。これらは物理結果の失敗や都合のよい再計測ではない。小さい失敗記録も保持し、必要確認後のprivate Build／source／product／CLI／stdoutは削除する。
+
+整理完了。全target／ancestor／descendantのscopeとReparsePointを削除前に照合し、157,329,859bytes（約157MB）のprivate source／Build／product／CLI／stdoutを削除した。14小原本285,819bytes（約286KB）、source／product SHAと全Tick品質・短窓サンプルを維持、DLL／EXE／PDB／LOG／ZIP0、work／products0。共有工具／NuGetと他工程のcacheは保持。Cleanup集計のOrderedDictionary Measureがnullを返す表示だけを明示foreach合計へ修正し、実削除量を上書き再実行せず最終実filesからretained byte値を補正した。
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 

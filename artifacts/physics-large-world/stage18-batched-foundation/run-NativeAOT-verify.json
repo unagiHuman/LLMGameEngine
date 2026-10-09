@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "NativeAOT-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-batched-foundation\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-batched-foundation\\NativeAOT\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 5183.1166
+    }
+  ],
+  "productLedgerSha256": "9561af2c1015af3f8ce46b77b8fc6c9aff770020937b7dfd7bf42e2e5b0663a2"
+}

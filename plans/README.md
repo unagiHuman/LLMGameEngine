@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[BEPUを参考にした物理基盤再構成](physics-batched-foundation-plan.md)／[結果](physics-large-world-progress.md#工程18bepuを参考にした基盤再構成)／[契約](../spec/physics-batched-foundation-v1.md)|追加工程18.1。永続数値owner／型別局所拘束／bias／新Snapshotの明示実験Solver、Core／Native7fixture各32Tick・完全保存trace一致。4rag平均42.526→3.496／65.019→5.091ms、denseは64Hz未達。方式・反復・品質契約が異なる。block／Jobs／speculative／active／ECS移行へ次工程、512／旧精度／長期未認証|
 |[位置Body計算・摩擦除算・反復配分](physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)／[契約](../spec/physics-solver-kernels-v1.md)|追加工程17三段階の試行・整理完了、全て通常採用見送り。位置cacheは効果小と割当増、準備除算はNative悪化、固定反復配分はCore品質通過だがdense whole-Tick／割当悪化。production復元・約755MB削除、小さい原本と試作保持。密集64Hz／host60FPSは未達|
 |[速度列の比較・独立Island入力配列](physics-large-world-progress.md#工程16速度列の比較独立island入力配列)／[契約](../spec/physics-column-memory-v1.md)|追加工程16の二段階試行完了。16.1はCore改善／Native dense悪化で通常採用見送り。16.2は両runtime134／167確認・81権威項目一致、静止64独立Island Jobs4でCore9.601→8.735ms／Native5.972→6.411msへ悪化、割当約341／460KB/Tick減として採用。小さい原本とSHAを残し私有cache合計約699MB削除。単一dense64Hz・host60FPSの達成とはしない|
 |[速度検証・Tick配列・位置収束の順次試行](physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)／[事前契約](../spec/physics-iteration-cost-v1.md)|追加工程15.1～15.3の順次試行完了。Box成功検証はserial／Jobs1限定、同Tick配列再利用で約300KB/Tick減。固定品質・新接触caseと両runtimeの保存／event一致を確認し、位置収束は明示選択だけを残す。Core dense Jobs4平均61.996→48.628ms、Native88.807→89.952msへ悪化。全条件の時間改善・一般品質・密集64Hz・host60FPSを認証しない|

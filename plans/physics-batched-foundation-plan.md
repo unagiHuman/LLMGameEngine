@@ -1,0 +1,52 @@
+# BEPU v2を参考にした物理基盤の再構成
+
+2026-10-09のユーザー依頼。小さいmemoの追加を中心とした工程17は3案とも採用を見送った。ここからは、拘束と数値Bodyの所有、安定化、実行順、衝突生成の責務をまとめて再構成する。[数千Body計画](physics-large-world-plan.md)の追加工程18で、W40–47のJoint／決定性／Snapshot／最適化を具体化する。固定小数点の決定性を維持し、新しいSolverは別の数値契約として公開する。
+
+## 参照版と512の意味
+
+公式参照はBEPUphysics v2のcommit [`c230dd1178d6f481d8b3f03c0f595f8ad910b725`](https://github.com/bepu/bepuphysics2/commit/c230dd1178d6f481d8b3f03c0f595f8ad910b725)（2026-09-19）。public source／docsをread-onlyで確認した。repository全体のclone、BEPUのBuild／実測は行っていない。参考にするのは処理構造であり、BEPUのfloat SIMD式を固定小数点へそのまま移すものではない。
+
+|条件|512組RagdollDemo|RagdollTubeBenchmark|自前の比較入口|
+|---|---|---|---|
+|組数／Dynamic Body|512組／8192|32組／512|既存15骨を1／4組、15／60|
+|関節と拘束|15接続／58 descriptor×512|15接続／58 descriptor×32|14 Joint×組数。limit内包|
+|dt／反復|1/60、substep1、velocity8|1/60、substep1、velocity4|1/64、旧sub4×12＋position最大16、新sub4×8＋bias|
+|thread|DemoのCPU数依存dispatcher|single thread|初回serial|
+|形状|Capsule11／Box4／Sphere1、床Box|同じ16骨、床＋回転Compound筒|既存Recipeの15骨／同一作者条件|
+|CPU／実測ms／active／接触数|公式sourceから未確認|公式sourceから未確認|今回の短窓の実観測を記録|
+
+512組の根拠は[RagdollDemo](https://github.com/bepu/bepuphysics2/blob/c230dd1178d6f481d8b3f03c0f595f8ad910b725/Demos/Demos/RagdollDemo.cs)、32組のBenchmarkは[RagdollTubeBenchmark](https://github.com/bepu/bepuphysics2/blob/c230dd1178d6f481d8b3f03c0f595f8ad910b725/DemoBenchmarks/RagdollTubeBenchmark.cs)。デモは物理profilerであり、描画／ECS／host込みの60FPS認証ではない。形状、質量、接続除外、sleep、substep、品質が異なる測定の速度倍率を作らない。
+
+## 基盤の差
+
+|責務|BEPUの参照構造|既存実装と再構成|
+|---|---|---|
+|Body配置|数値BodyDynamicsはAoS、Collidable／Activityは別buffer。拘束からgather/scatter|ECS32slot参照pageとPhysicsのContactBodyは別。phaseごとのcolumns pack／Body再構築を永続数値ownerへ移す|
+|拘束|TypeBatchのBodyReferences／Prestep／ImpulseをAoSoAで保持|接触／Ball／Hingeの数値行を型別に保持。metadata解決、mass／Jacobian準備と反復を分離|
+|局所解法|contactとJointのbias／spring／softnessを速度Solverへ統合|新Solverは局所固定Q32行で一巡O(contact＋Joint)。別の位置投影／全Body応答配列を使わない|
+|並列|Dynamic Bodyを共有しないbatch、型別SIMD bundle|旧結果完全一致の依存waveはdense64で最大幅7。新契約では安定greedy coloringで幅を作り、worker数非依存のbatch順にする|
+|substep|衝突検出はTickごと、solver内のdepth更新|現sub4とposition反復からのContactsFor要求を整理。最初は各substep衝突判定を維持し、speculative候補＋新規接触保証後に頻度を減らす|
+|所有／割当|BufferPool、persistent batchとactive set|accepted／candidateの二重数値owner、warm authorityとworkspaceを分離。失敗時は公開前ownerを保持|
+
+Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https://github.com/bepu/bepuphysics2/blob/c230dd1178d6f481d8b3f03c0f595f8ad910b725/BepuPhysics/BodySet.cs)、[TypeBatch](https://github.com/bepu/bepuphysics2/blob/c230dd1178d6f481d8b3f03c0f595f8ad910b725/BepuPhysics/Constraints/TypeBatch.cs)、[BallSocket](https://github.com/bepu/bepuphysics2/blob/c230dd1178d6f481d8b3f03c0f595f8ad910b725/BepuPhysics/Constraints/BallSocket.cs)、[substepと古い接触の限界](https://github.com/bepu/bepuphysics2/blob/c230dd1178d6f481d8b3f03c0f595f8ad910b725/Documentation/Substepping.md)を照合する。
+
+自前dense64のJointは0であり、全体行列投影を通らない。Joint付きposition Jobsは既存経路で拒否されるが、それをdense64の約49msの支配原因とは扱わない。旧stage12のphase割合は別凍結版の診断で、現版の割合へ転用しない。接触cacheのhitにも全入力照合が残る一方、ContactsFor要求すべてがfull Narrowphaseを実行するわけではない。Sessionの遅延保存／変更pose同期は実装済みで、毎Tickのfull Saveを未実装の原因として再提案しない。
+
+## 実装順と受入
+
+|順序|変更|その段階の完了条件|
+|---:|---|---|
+|18.1|永続数値Body二重owner、contact／Ball／Hinge局所row、bias／softness、warm、固定64Hz、完全Snapshotを実際のTickへ接続|新serial実行のCoreCLR／NativeAOT再実行とLoad suffix一致、失敗保持。fresh接触／Joint品質と短いTick費用を記録|
+|18.2|Ball／Hinge局所block、Dynamic Body非競合の安定color＋typed bundle。Jobsとscratchをpersistent graphへ|1／2／4 workerで新backend完全一致、幅／仕事量とbarrier費用を実観測。大きいJoint Islandでも並列に動く|
+|18.3|speculative AABB／contact margin、persistent manifold、substep内のanchor／depth更新|新接触を取りこぼさず、高速／回転／接触入替の固定fixtureとエネルギーgateが通る。full NarrowphaseをTick内1回へ減らす|
+|18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
+|18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
+|18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
+
+初回の公開入口は `Engine.Physics.Batched.BatchedRigidWorld`。容量8192 Body／32768 Jointは新backendの明示数値予算で、512組の実時間性能の受入ではない。既存Worldの4096 Body／64 Joint上限を黙って変えない。初回はserial、Sphere／Box／Capsule／PlaneとBallSocket／Hinge＋limit。fixed topologyで、Motor、CCD、Sleep、kinematic、Controller、Mesh／Hull／Compoundの移行は後続。
+
+費用測定前の初回品質契約はfresh接触S/128（7.8125mm）、Joint anchor／axis／limit S/64（15.625mm／axis差約0.895°）をhard capとする。rest Planeの最小形状には接触S/1024（0.9765625mm）の別targetを固定する。旧接触S/2048とJointS/1024の精度採用と区別する。warm16／測定16Tickは短い局所費用であり、長期安定性、1秒の倒れ込み、512組、hostの60FPSとは区別する。検査に失敗したcaseの速度倍率を出さない。
+
+性能確認は新しい公開probeをCore／Physicsの最小closureへ接続し、同product内の旧Worldと比較する。旧Worldは変更しない。保存／getter／hashは費用窓外、runtime・CPU・ISA・Body／Joint／接触・実サンプルを小さいreportへ残す。必要な確認後、今回の私有source mirror、Build、product、CLI cache、stdoutを削除し、成功と失敗の小集計／SHAを維持する。成功済みGPU／Console／全SDK suiteは繰り返さない。
+
+18.1の初回はCore／Nativeの新7fixture224Tick、保存境界、全Tick完全保存trace一致と新旧各3短窓を通過した。[結果と残務](physics-large-world-progress.md#工程18bepuを参考にした基盤再構成)を参照する。1／4ragの費用が大きく減ったが、密集64の64Hzは両runtime未達。新scalar実験入口として保持し、Jobs／local block／speculative接触へ次工程を進める。512組・長期・energy・ECS／制作接続と旧厳密精度は未認証。
