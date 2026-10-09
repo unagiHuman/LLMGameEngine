@@ -1,0 +1,36 @@
+{
+  "original": "product-NativeAOT.failed-sandbox.json",
+  "status": "recovered",
+  "failure": "MSB4216/4027 ComputeManagedAssemblies task host connection in sandbox",
+  "sourceChanged": false,
+  "exitCode": 0,
+  "command": {
+    "name": "NativeAOT-approved-publish",
+    "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+    "arguments": [
+      "publish",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\.work\\source\\src\\Engine.Physics.BatchedProbe\\Engine.Physics.BatchedProbe.csproj",
+      "-r",
+      "win-x64",
+      "-m:1",
+      "-nr:false",
+      "--artifacts-path",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\.work\\build-NativeAOT",
+      "-p:PublishAot=true",
+      "-p:NuGetAudit=false",
+      "-p:RestoreLockedMode=false",
+      "-p:RestorePackagesWithLockFile=false",
+      "-p:NuGetLockFilePath=C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\.work\\build-NativeAOT\\unused.lock.json",
+      "-c",
+      "Release",
+      "--no-restore",
+      "-p:UseSharedCompilation=false",
+      "-o",
+      "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\products\\NativeAOT",
+      "-v:minimal"
+    ],
+    "exitCode": 0,
+    "milliseconds": 11780.4944
+  },
+  "scope": "Same frozen165source publish, no restore/download or source modification"
+}

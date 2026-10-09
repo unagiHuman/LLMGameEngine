@@ -3,7 +3,7 @@
 param(
     [ValidateSet('Build','Verify','Identity','Cost','Cleanup')][string]$Action='Verify',
     [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
-    [ValidateSet('Foundation','Stages','Manifold')][string]$Probe='Foundation',
+    [ValidateSet('Foundation','Stages','Manifold','Surface')][string]$Probe='Foundation',
     [string]$OutputDirectory='artifacts/physics-large-world/stage18-batched-foundation'
 )
 $ErrorActionPreference='Stop'
@@ -75,7 +75,7 @@ try{
         $taskCoreLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
         $taskNativeLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-NativeAOT.json') -Raw|ConvertFrom-Json
         if(($taskCoreLedger.source|ConvertTo-Json -Depth 8 -Compress) -cne ($taskNativeLedger.source|ConvertTo-Json -Depth 8 -Compress)){throw 'Runtime source ledgers differ'}
-        if($Probe -in @('Stages','Manifold')){
+        if($Probe -in @('Stages','Manifold','Surface')){
             $taskCompared=@()
             foreach($taskProperty in $taskCoreReport.PSObject.Properties){
                 if($taskProperty.Name -in @('framework','architecture','os','processorCount')){continue}
@@ -86,7 +86,7 @@ try{
                 $taskCompared+=$taskName
             }
             if($taskCoreLedger.probe -cne $Probe -or $taskNativeLedger.probe -cne $Probe){throw 'Matching stage products required'}
-            Write-TaskJson $taskIdentityPath ([ordered]@{status='passed';sourceFiles=$taskCoreLedger.source.Count;comparedFields=$taskCompared;coreReportSha256=(Get-FileHash -LiteralPath $taskCoreReportPath -Algorithm SHA256).Hash.ToLowerInvariant();nativeReportSha256=(Get-FileHash -LiteralPath $taskNativeReportPath -Algorithm SHA256).Hash.ToLowerInvariant();scope='All deterministic stage verification fields, including local oracle, worker/state traces, collision equivalence, failure and codec. Same frozen source and Windows x64 host; not crossCPU or long-term certification.'})
+            Write-TaskJson $taskIdentityPath ([ordered]@{status='passed';sourceFiles=$taskCoreLedger.source.Count;comparedFields=$taskCompared;coreReportSha256=(Get-FileHash -LiteralPath $taskCoreReportPath -Algorithm SHA256).Hash.ToLowerInvariant();nativeReportSha256=(Get-FileHash -LiteralPath $taskNativeReportPath -Algorithm SHA256).Hash.ToLowerInvariant();scope='All deterministic focused verification fields, including math oracles, worker/state traces, failure and codec. Same frozen source and Windows x64 host; not crossCPU or long-term certification.'})
             Write-Host 'CoreCLR/NativeAOT stage complete state identity passed';return
         }
         if($taskCoreReport.fixtures.Count -ne 7 -or $taskNativeReport.fixtures.Count -ne 7){throw 'Exactly seven fixtures required'}
@@ -180,7 +180,7 @@ try{
         $taskExecutable=if($Runtime -eq 'NativeAOT'){Join-Path $taskProduct 'Engine.Physics.BatchedProbe.exe'}else{$taskDotnet}
         [string[]]$taskArguments=if($Runtime -eq 'NativeAOT'){@()}else{@((Join-Path $taskProduct 'Engine.Physics.BatchedProbe.dll'))}
         try{
-            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};default{$taskMode}}
+            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};default{$taskMode}}
             Invoke-TaskCommand ($Runtime+'-'+$taskMode) $taskExecutable ($taskArguments+@('--case',$taskCase,'--output',$taskReportDirectory))
             Assert-TaskPassed $taskMode $Runtime
         }finally{

@@ -253,8 +253,8 @@ internal static partial class Program
     }
     private static byte[] ManifoldFallbackSweptSave(byte[] speculative)
     {
-        Require(BinaryPrimitives.ReadInt32LittleEndian(speculative.AsSpan(8, 4)) == 3
-            && BinaryPrimitives.ReadInt32LittleEndian(speculative.AsSpan(108, 4)) == 2, "fallback-normalization-v3-speculative-required");
+        Require(BinaryPrimitives.ReadInt32LittleEndian(speculative.AsSpan(8, 4)) is 3 or 4
+            && BinaryPrimitives.ReadInt32LittleEndian(speculative.AsSpan(108, 4)) == 2, "fallback-normalization-v3-or-v4-speculative-required");
         byte[] swept = (byte[])speculative.Clone(); BinaryPrimitives.WriteInt32LittleEndian(swept.AsSpan(108, 4), 1); Rehash(swept);
         var loaded = BatchedRigidWorld.Load(swept); byte[] canonical = loaded.Save();
         Require(loaded.Settings.CollisionMode == BatchedCollisionMode.SweptPairs && canonical.AsSpan().SequenceEqual(swept), "fallback-normalized-public-codec-canonical");
@@ -306,8 +306,9 @@ internal static partial class Program
         var fixture = StageCollisionFixture("velocity-cap-gravity-boundary"); var world = StageWorld(fixture, ManifoldSettings());
         world.Step(fixture.Inputs[0]); ManifoldCounters(world);
         Require(world.Bodies[0].State.Velocity.XRaw == 32 * S + S / 512 - S / 64, "manifold-incoming-input-gravity-validation-order");
-        byte[] good = world.Save(); Require(good.AsSpan().SequenceEqual(BatchedRigidWorld.Load(good).Save()), "manifold-mode-v3-codec-exact");
-        Require(BinaryPrimitives.ReadInt32LittleEndian(good.AsSpan(8, 4)) == 3 && BinaryPrimitives.ReadInt32LittleEndian(good.AsSpan(108, 4)) == 2, "manifold-explicit-snapshot-version-and-mode");
+        byte[] good = world.Save(); Require(good.AsSpan().SequenceEqual(BatchedRigidWorld.Load(good).Save()), "manifold-current-mode-codec-exact");
+        Require(BinaryPrimitives.ReadInt32LittleEndian(good.AsSpan(8, 4)) == 4 && BinaryPrimitives.ReadInt32LittleEndian(good.AsSpan(108, 4)) == 2
+            && BinaryPrimitives.ReadInt32LittleEndian(good.AsSpan(112, 4)) == 0, "manifold-explicit-v4-snapshot-collision-and-point-mode");
         byte[] bad = (byte[])good.Clone(); BinaryPrimitives.WriteInt32LittleEndian(bad.AsSpan(108, 4), 3); Rehash(bad); string? rejection = null;
         try { BatchedRigidWorld.Load(bad); } catch (Exception error) { rejection = Error(error); }
         Require(rejection == "BATCHED_SETTINGS" && good.AsSpan().SequenceEqual(world.Save()), "manifold-invalid-mode-owner-held");
@@ -339,6 +340,7 @@ internal static partial class Program
     }
     private static byte[] ManifoldLegacyV2Save(byte[] current)
     {
+        if (BinaryPrimitives.ReadInt32LittleEndian(current.AsSpan(8, 4)) == 4) current = SurfaceLegacyV3Save(current);
         Require(BinaryPrimitives.ReadInt32LittleEndian(current.AsSpan(8, 4)) == 3
             && BinaryPrimitives.ReadInt32LittleEndian(current.AsSpan(108, 4)) is 0 or 1, "legacy-v2-only-original-collision-modes");
         byte[] legacy = (byte[])current.Clone(); BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, 4), 2);

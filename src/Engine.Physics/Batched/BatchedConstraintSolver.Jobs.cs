@@ -41,7 +41,7 @@ internal sealed partial class BatchedConstraintSolver
         _schedulePreparedColored = settings.ConstraintSchedule == BatchedConstraintSchedule.Colored;
         if (!_schedulePreparedColored) return;
         if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
-        int groups = checked(ContactCount + BallBlockCount + HingeBlockCount);
+        int groups = checked(ContactGroupCount + BallBlockCount + HingeBlockCount);
         EnsureScheduleBuffers(groups, store.Count, ContactCount);
         if (ScheduleMatches(store, groups)) ScheduleReused = true;
         else BuildSchedule(store, groups);
@@ -76,19 +76,24 @@ internal sealed partial class BatchedConstraintSolver
     private ScheduledConstraint CurrentScheduledConstraint(BatchedBodyStore store, int ordinal)
     {
         ScheduledKind kind; int index, start, count; ScalarRow row;
-        if (ordinal < ContactCount)
+        if (ordinal < ContactGroupCount)
         {
-            kind = ScheduledKind.Contact; index = ordinal; start = ordinal; count = 3;
-            row = _contacts[index].Normal;
+            kind = ScheduledKind.Contact; index = ordinal;
+            if (_contactSolveMode == BatchedContactSolveMode.SurfaceManifolds)
+            {
+                start = _surfaces[index].Start; count = _surfaces[index].Count + (_surfaces[index].EligibleMask == 0 ? 0 : 3);
+            }
+            else { start = ordinal; count = 3; }
+            row = _contacts[start].Normal;
         }
-        else if (ordinal < ContactCount + BallBlockCount)
+        else if (ordinal < ContactGroupCount + BallBlockCount)
         {
-            kind = ScheduledKind.Ball; index = ordinal - ContactCount;
+            kind = ScheduledKind.Ball; index = ordinal - ContactGroupCount;
             start = BallBlockRowStart(index); count = 3; row = _ballRows[start];
         }
         else
         {
-            kind = ScheduledKind.Hinge; index = ordinal - ContactCount - BallBlockCount;
+            kind = ScheduledKind.Hinge; index = ordinal - ContactGroupCount - BallBlockCount;
             start = HingeBlockRowStart(index); count = HingeBlockRowCount(index); row = _hingeRows[start];
         }
         int a = row.A < 0 || store.Templates[row.A].IsStatic ? -1 : row.A;
@@ -270,7 +275,7 @@ internal sealed partial class BatchedConstraintSolver
         var constraint = _scheduleConstraints[ordinal];
         switch (constraint.Kind)
         {
-            case ScheduledKind.Contact: SolveContact(store, constraint.Index); break;
+            case ScheduledKind.Contact: SolveContactGroup(store, constraint.Index); break;
             case ScheduledKind.Ball: SolveBallBlock(store, constraint.Index); break;
             case ScheduledKind.Hinge: SolveHingeBlock(store, constraint.Index); break;
             default: throw new RigidBodyException("BATCHED_COLOR_KIND");

@@ -179,11 +179,11 @@ internal static partial class Program
         return new("connected-chain43", bodies, [], joints, default, inputs, 0);
     }
 
-    // This changes only the documented V2/V3 collision enum and exercises the public codec.
+    // This changes only the documented V2/V3/V4 collision enum and exercises the public codec.
     // It retains every Body, contact warm lane, Joint warm lane and Tick byte.
     private static byte[] FullCollisionSave(byte[] save)
     {
-        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3, "normalization-v2-or-v3-required");
+        Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3 or 4, "normalization-v2-v3-or-v4-required");
         int mode = BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)); Require(mode is 0 or 1, "normalization-known-collision-mode");
         byte[] normalized = (byte[])save.Clone(); BinaryPrimitives.WriteInt32LittleEndian(normalized.AsSpan(108, 4), 0); Rehash(normalized);
         var world = BatchedRigidWorld.Load(normalized); byte[] canonical = world.Save();
@@ -192,6 +192,7 @@ internal static partial class Program
     }
     private static byte[] LegacyScalarSave(byte[] save)
     {
+        if (BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) == 4) save = SurfaceLegacyV3Save(save);
         Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3
             && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(100, 4)) == 0 && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(104, 4)) == 0
             && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)) == 0, "legacy-normalization-scalar-canonical-full-v2-or-v3");
@@ -205,6 +206,7 @@ internal static partial class Program
     // version change. Its collision enum still excludes the new speculative mode.
     private static byte[] LegacyV2Save(byte[] save)
     {
+        if (BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) == 4) save = SurfaceLegacyV3Save(save);
         Require(BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(8, 4)) is 2 or 3
             && BinaryPrimitives.ReadInt32LittleEndian(save.AsSpan(108, 4)) is 0 or 1, "legacy-v2-known-layout-and-collision-mode");
         byte[] legacy = (byte[])save.Clone(); BinaryPrimitives.WriteInt32LittleEndian(legacy.AsSpan(8, 4), 2);
@@ -238,7 +240,7 @@ internal static partial class Program
             byte[] invalid = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(invalid.AsSpan(offset, 4), offset == 108 ? 3 : 2); Rehash(invalid);
             Require(Reject(invalid) == "BATCHED_SETTINGS", "invalid-mode-enum-rejected");
         }
-        byte[] version = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(version.AsSpan(8, 4), 4); Rehash(version);
+        byte[] version = (byte[])owner.Clone(); BinaryPrimitives.WriteInt32LittleEndian(version.AsSpan(8, 4), 5); Rehash(version);
         Require(Reject(version) == "BATCHED_SNAPSHOT_VERSION" && owner.AsSpan().SequenceEqual(scalar.Save()), "unknown-version-rejected-owner-held");
         var sweptSettings = StageSettings(schedule: BatchedConstraintSchedule.Colored, collision: BatchedCollisionMode.SweptPairs);
         byte[] oldSwept = LegacyV2Save(StageWorld(fixture, sweptSettings).Save()); var oldSweptLoaded = BatchedRigidWorld.Load(oldSwept);

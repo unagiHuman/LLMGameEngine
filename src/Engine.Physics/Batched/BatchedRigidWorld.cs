@@ -6,6 +6,7 @@ namespace Engine.Physics.Batched;
 public enum BatchedJointSolveMode { ScalarRows = 0, LocalBlocks = 1 }
 public enum BatchedConstraintSchedule { Canonical = 0, Colored = 1 }
 public enum BatchedCollisionMode { FullSubsteps = 0, SweptPairs = 1, SpeculativeManifold = 2 }
+public enum BatchedContactSolveMode { PointRows = 0, SurfaceManifolds = 1 }
 
 /// <summary>Explicit experimental Q32 solver settings. This is a different numerical contract from RigidDynamicsWorld.</summary>
 public sealed record BatchedSolverSettings
@@ -20,6 +21,7 @@ public sealed record BatchedSolverSettings
     public BatchedJointSolveMode JointSolveMode { get; init; } = BatchedJointSolveMode.LocalBlocks;
     public BatchedConstraintSchedule ConstraintSchedule { get; init; }
     public BatchedCollisionMode CollisionMode { get; init; }
+    public BatchedContactSolveMode ContactSolveMode { get; init; } = BatchedContactSolveMode.PointRows;
     internal void Validate()
     {
         const long s = Fix64.Scale;
@@ -29,7 +31,8 @@ public sealed record BatchedSolverSettings
             || FrictionRaw < 0 || FrictionRaw > 2 * s || RestitutionRaw < 0 || RestitutionRaw > s
             || JointSolveMode is not (BatchedJointSolveMode.ScalarRows or BatchedJointSolveMode.LocalBlocks)
             || ConstraintSchedule is not (BatchedConstraintSchedule.Canonical or BatchedConstraintSchedule.Colored)
-            || CollisionMode is not (BatchedCollisionMode.FullSubsteps or BatchedCollisionMode.SweptPairs or BatchedCollisionMode.SpeculativeManifold))
+            || CollisionMode is not (BatchedCollisionMode.FullSubsteps or BatchedCollisionMode.SweptPairs or BatchedCollisionMode.SpeculativeManifold)
+            || ContactSolveMode is not (BatchedContactSolveMode.PointRows or BatchedContactSolveMode.SurfaceManifolds))
             throw new RigidBodyException("BATCHED_SETTINGS");
     }
 }
@@ -39,7 +42,8 @@ public readonly record struct BatchedSolverStatistics(int BodyCount, int Contact
     int ColorCount = 0, int MaximumColorWidth = 0, int ScheduledJobCount = 0, bool ScheduleReused = false,
     int BroadphaseBuilds = 0, int NarrowphasePasses = 0, int CandidatePairCount = 0, int NonconflictProofCount = 0,
     int SolverNarrowphasePasses = 0, int QualityNarrowphasePasses = 0, int ManifoldRefreshes = 0,
-    int SpeculativeContactCount = 0, int ManifoldFallbackCount = 0);
+    int SpeculativeContactCount = 0, int ManifoldFallbackCount = 0,
+    int ContactManifoldCount = 0, int SurfaceFrictionFallbackCount = 0);
 
 /// <summary>
 /// Persistent numerical bodies and typed local constraints. A complete Tick writes a detached,
@@ -48,7 +52,7 @@ public readonly record struct BatchedSolverStatistics(int BodyCount, int Contact
 /// </summary>
 public sealed partial class BatchedRigidWorld
 {
-    public const string ContractId = "physics-batched-speculative-manifold-q32-v3-experimental";
+    public const string ContractId = "physics-batched-surface-friction-q32-v4-experimental";
     public const int MaximumBodies = 8192, MaximumJoints = 32768, MaximumContacts = 65536, MaximumPairs = 262144;
     public const long MaximumContactResidualRaw = Fix64.Scale / 128;
     public const long MaximumJointResidualRaw = Fix64.Scale / 64;
@@ -65,7 +69,7 @@ public sealed partial class BatchedRigidWorld
     private readonly BatchedContactManifold _manifold;
     private RigidContact[] _manifoldGeometry = [];
     private bool _stepping;
-    private int _snapshotVersion = 3;
+    private int _snapshotVersion = 4;
     public long Tick { get; private set; }
     public BatchedSolverStatistics LastStatistics { get; private set; }
     public ContactBody[] Bodies => _accepted.Export();
@@ -108,7 +112,8 @@ public sealed partial class BatchedRigidWorld
         }
         _accepted = new(canonical); _candidate = new(canonical);
         var planeIds = _planes.Select(plane => plane.Id).ToArray();
-        _acceptedSolver = new(_indices, _joints, planeIds); _candidateSolver = new(_indices, _joints, planeIds);
+        _acceptedSolver = new(_indices, _joints, planeIds, _settings.ContactSolveMode);
+        _candidateSolver = new(_indices, _joints, planeIds, _settings.ContactSolveMode);
         _manifold = new(_indices, planeIds);
     }
 
@@ -154,6 +159,7 @@ public sealed partial class BatchedRigidWorld
             bool reused = true;
             int broadphaseBuilds = 0, solverPasses = 0, qualityPasses = 0, candidatePairs = 0;
             int refreshes = 0, speculativeContacts = 0, manifoldFallbacks = 0;
+            int contactManifolds = 0, surfaceFrictionFallbacks = 0;
             for (int attempt = 0; ; attempt++)
             {
                 _candidate.ResetFrom(_accepted); _candidateSolver.ResetFrom(_acceptedSolver);
@@ -216,6 +222,8 @@ public sealed partial class BatchedRigidWorld
                         jobs += _candidateSolver.ScheduledJobCount; reused &= _candidateSolver.ScheduleReused;
                         proofChecks += _candidateSolver.NonconflictProofCount;
                         contactCount = Math.Max(contactCount, _candidateSolver.ContactCount);
+                        contactManifolds = Math.Max(contactManifolds, _candidateSolver.ContactManifoldCount);
+                        surfaceFrictionFallbacks += _candidateSolver.SurfaceFrictionFallbackCount;
                         constraints = Math.Max(constraints, _candidateSolver.ConstraintCount); rows = Math.Max(rows, _candidateSolver.RowCount);
                         _candidate.RefreshAdapter();
                         // The predictive margin is conditional on this bound after solving.
@@ -261,7 +269,8 @@ public sealed partial class BatchedRigidWorld
             Tick = nextTick; LastStatistics = new(_accepted.Count, contactCount, constraints, rows,
                 _settings.Substeps, _settings.VelocityIterations, blockCount, blockFallbacks, colors, width, jobs, reused,
                 broadphaseBuilds, solverPasses + qualityPasses, candidatePairs, proofChecks,
-                solverPasses, qualityPasses, refreshes, speculativeContacts, manifoldFallbacks);
+                solverPasses, qualityPasses, refreshes, speculativeContacts, manifoldFallbacks,
+                contactManifolds, surfaceFrictionFallbacks);
         }
         finally { _stepping = false; }
     }

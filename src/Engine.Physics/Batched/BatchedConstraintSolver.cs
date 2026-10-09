@@ -16,6 +16,7 @@ internal sealed partial class BatchedConstraintSolver
     private readonly Dictionary<uint, int> _indices;
     private readonly HashSet<uint> _planeIds;
     private readonly JointDefinition[] _joints;
+    private readonly BatchedContactSolveMode _contactSolveMode;
     private readonly long[] _jointImpulses;
     private readonly ScalarRow[] _ballRows, _hingeRows;
     private readonly Dictionary<ContactKey, int> _warmIndex = new();
@@ -25,8 +26,10 @@ internal sealed partial class BatchedConstraintSolver
     private long _frictionRaw;
     private BatchedConstraintSchedule _schedule;
     internal int ContactCount { get; private set; }
-    internal int ConstraintCount => ContactCount + _joints.Length;
-    internal int RowCount => checked(3 * ContactCount + _ballCount + _hingeCount);
+    private int ContactGroupCount => _contactSolveMode == BatchedContactSolveMode.SurfaceManifolds ? ContactManifoldCount : ContactCount;
+    internal int ConstraintCount => ContactGroupCount + _joints.Length;
+    internal int RowCount => checked((_contactSolveMode == BatchedContactSolveMode.SurfaceManifolds
+        ? ContactCount + 3 * _surfaceFrictionCount : 3 * ContactCount) + _ballCount + _hingeCount);
 
     private readonly record struct ContactKey(uint BodyA, uint BodyB, uint ChildA, uint ChildB, ulong FeatureId);
     private readonly record struct WarmContact(ContactKey Key, PhysicsVector3 Normal,
@@ -40,11 +43,14 @@ internal sealed partial class BatchedConstraintSolver
         internal PhysicsVector3 TangentX, TangentY;
         internal long NormalImpulse, XImpulse, YImpulse;
         internal bool FrictionEnabled;
+        internal PhysicsVector3 OffsetA, OffsetB;
     }
 
-    internal BatchedConstraintSolver(Dictionary<uint, int> indices, JointDefinition[] joints, uint[] planeIds)
+    internal BatchedConstraintSolver(Dictionary<uint, int> indices, JointDefinition[] joints, uint[] planeIds,
+        BatchedContactSolveMode contactSolveMode)
     {
         _indices = new(indices); _planeIds = new(planeIds); _joints = (JointDefinition[])joints.Clone();
+        _contactSolveMode = contactSolveMode;
         _jointImpulses = new long[checked(joints.Length * JointLanes)];
         int balls = 0, hinges = 0;
         foreach (var joint in joints)
@@ -59,7 +65,8 @@ internal sealed partial class BatchedConstraintSolver
     internal void ResetFrom(BatchedConstraintSolver accepted)
     {
         if (ReferenceEquals(this, accepted) || !_joints.AsSpan().SequenceEqual(accepted._joints)
-            || _indices.Count != accepted._indices.Count || !_planeIds.SetEquals(accepted._planeIds))
+            || _indices.Count != accepted._indices.Count || !_planeIds.SetEquals(accepted._planeIds)
+            || _contactSolveMode != accepted._contactSolveMode)
             throw new RigidBodyException("BATCHED_SOLVER_OWNER");
         foreach (var pair in _indices)
             if (!accepted._indices.TryGetValue(pair.Key, out int slot) || slot != pair.Value)
@@ -68,6 +75,7 @@ internal sealed partial class BatchedConstraintSolver
         Array.Copy(accepted._warm, _warm, accepted._warmCount); _warmCount = accepted._warmCount;
         accepted._jointImpulses.CopyTo(_jointImpulses, 0); _frictionRaw = accepted._frictionRaw;
         ContactCount = _ballCount = _hingeCount = 0; _warmIndex.Clear();
+        ResetSurfaceFrom(accepted);
     }
 
     private void EnsureCapacity(int count)
@@ -82,6 +90,7 @@ internal sealed partial class BatchedConstraintSolver
         BatchedManifoldContact[]? manifold = null)
     {
         settings.Validate();
+        if (settings.ContactSolveMode != _contactSolveMode) throw new RigidBodyException("BATCHED_SOLVER_OWNER");
         if (hRaw != S / (64 * settings.Substeps)) throw new RigidBodyException("BATCHED_STEP_SIZE");
         if (manifold is not null && manifold.Length != contacts.Length) throw new RigidBodyException("BATCHED_MANIFOLD_GEOMETRY");
         EnsureCapacity(contacts.Length); _warmIndex.Clear();
@@ -102,7 +111,8 @@ internal sealed partial class BatchedConstraintSolver
             bool separated = manifold is not null && manifold[i].SignedSeparationRaw > 0;
             var localA = store.Orientation[a].Conjugate().Rotate(ra);
             var localB = b < 0 ? contact.Point : store.Orientation[b].Conjugate().Rotate(rb);
-            var (x, y) = RigidFrictionSolver.Tangents(contact.Normal);
+            bool surface = _contactSolveMode == BatchedContactSolveMode.SurfaceManifolds;
+            var (x, y) = surface ? (default(PhysicsVector3), default(PhysicsVector3)) : RigidFrictionSolver.Tangents(contact.Normal);
             long target = separated ? -(Fix64.FromRaw(manifold![i].SignedSeparationRaw) / Fix64.FromRaw(hRaw)).Raw
                 : Recovery(Math.Max(0, contact.PenetrationRaw - RigidContactWorld.SlopRaw), settings, hRaw);
             var normal = PointRow(store, a, b, ra, rb, contact.Normal, target, settings.SoftnessRaw, 0, MaximumImpulse);
@@ -121,23 +131,27 @@ internal sealed partial class BatchedConstraintSolver
                     && (old.LocalA - localA).LengthRaw() <= S / 32 && (old.LocalB - localB).LengthRaw() <= S / 32)
                 {
                     normalImpulse = old.NormalImpulse;
-                    xImpulse = PhysicsVector3.Dot(old.TangentImpulse, x).Raw;
-                    yImpulse = PhysicsVector3.Dot(old.TangentImpulse, y).Raw;
-                    ClampOctagon(ref xImpulse, ref yImpulse, FrictionRadius(normalImpulse));
+                    if (!surface)
+                    {
+                        xImpulse = PhysicsVector3.Dot(old.TangentImpulse, x).Raw;
+                        yImpulse = PhysicsVector3.Dot(old.TangentImpulse, y).Raw;
+                        ClampOctagon(ref xImpulse, ref yImpulse, FrictionRadius(normalImpulse));
+                    }
                 }
             }
             _contacts[i] = new()
             {
                 Normal = normal,
-                X = PointRow(store, a, b, ra, rb, x, 0, settings.SoftnessRaw, -2 * MaximumImpulse, 2 * MaximumImpulse),
-                Y = PointRow(store, a, b, ra, rb, y, 0, settings.SoftnessRaw, -2 * MaximumImpulse, 2 * MaximumImpulse),
+                X = surface ? default : PointRow(store, a, b, ra, rb, x, 0, settings.SoftnessRaw, -2 * MaximumImpulse, 2 * MaximumImpulse),
+                Y = surface ? default : PointRow(store, a, b, ra, rb, y, 0, settings.SoftnessRaw, -2 * MaximumImpulse, 2 * MaximumImpulse),
                 TangentX = x, TangentY = y, NormalImpulse = normalImpulse, XImpulse = xImpulse, YImpulse = yImpulse,
-                FrictionEnabled = !separated
+                FrictionEnabled = !separated, OffsetA = ra, OffsetB = rb
             };
             _nextWarm[i] = new(key, contact.Normal, localA, localB, normalImpulse, default);
         }
         for (int i = 0; i < _joints.Length; i++) PrepareJoint(store, _joints[i], i * JointLanes, settings, hRaw);
         (_warm, _nextWarm) = (_nextWarm, _warm); _warmCount = contacts.Length; ContactCount = contacts.Length;
+        PrepareSurfaces(store, settings);
         PrepareJointBlocks(store, settings);
         _schedule = settings.ConstraintSchedule;
         PrepareSchedule(store, settings);
@@ -247,6 +261,7 @@ internal sealed partial class BatchedConstraintSolver
             ref var contact = ref _contacts[i];
             Apply(store, contact.Normal, contact.NormalImpulse); Apply(store, contact.X, contact.XImpulse); Apply(store, contact.Y, contact.YImpulse);
         }
+        WarmSurfaces(store);
         WarmRows(store, _ballRows, _ballCount); WarmRows(store, _hingeRows, _hingeCount);
     }
     private void WarmRows(BatchedBodyStore store, ScalarRow[] rows, int count)
@@ -264,10 +279,16 @@ internal sealed partial class BatchedConstraintSolver
     {
         for (int iteration = 0; iteration < iterations; iteration++)
         {
-            for (int i = 0; i < ContactCount; i++) SolveContact(store, i);
+            for (int i = 0; i < ContactGroupCount; i++) SolveContactGroup(store, i);
             for (int i = 0; i < BallBlockCount; i++) SolveBallBlock(store, i);
             for (int i = 0; i < HingeBlockCount; i++) SolveHingeBlock(store, i);
         }
+    }
+
+    private void SolveContactGroup(BatchedBodyStore store, int index)
+    {
+        if (_contactSolveMode == BatchedContactSolveMode.SurfaceManifolds) SolveSurface(store, index);
+        else SolveContact(store, index);
     }
 
     private void SolveContact(BatchedBodyStore store, int i)
@@ -293,6 +314,7 @@ internal sealed partial class BatchedConstraintSolver
             _warm[i] = _warm[i] with { NormalImpulse = contact.NormalImpulse,
                 TangentImpulse = contact.TangentX * Fix64.FromRaw(contact.XImpulse) + contact.TangentY * Fix64.FromRaw(contact.YImpulse) };
         }
+        FinishSurfaceWarmState();
     }
     private void SolveRows(BatchedBodyStore store, ScalarRow[] rows, int count)
     {
@@ -331,7 +353,8 @@ internal sealed partial class BatchedConstraintSolver
 
     internal void WriteState(BinaryWriter writer)
     {
-        writer.Write(StateVersion); writer.Write(_warmCount); writer.Write(_joints.Length); writer.Write(JointLanes);
+        writer.Write(_contactSolveMode == BatchedContactSolveMode.SurfaceManifolds ? 2 : StateVersion);
+        writer.Write(_warmCount); writer.Write(_joints.Length); writer.Write(JointLanes);
         for (int i = 0; i < _warmCount; i++)
         {
             var warm = _warm[i]; var key = warm.Key;
@@ -344,11 +367,13 @@ internal sealed partial class BatchedConstraintSolver
             writer.Write(_joints[i].Id);
             for (int lane = 0; lane < JointLanes; lane++) writer.Write(_jointImpulses[i * JointLanes + lane]);
         }
+        WriteSurfaceState(writer);
     }
 
     internal void ReadState(BinaryReader reader)
     {
-        if (reader.ReadInt32() != StateVersion) throw new RigidBodyException("BATCHED_WARM_VERSION");
+        if (reader.ReadInt32() != (_contactSolveMode == BatchedContactSolveMode.SurfaceManifolds ? 2 : StateVersion))
+            throw new RigidBodyException("BATCHED_WARM_VERSION");
         int count = reader.ReadInt32(), joints = reader.ReadInt32(), lanes = reader.ReadInt32();
         if (count < 0 || count > BatchedRigidWorld.MaximumContacts || joints != _joints.Length || lanes != JointLanes)
             throw new RigidBodyException("BATCHED_WARM_COUNT");
@@ -367,6 +392,8 @@ internal sealed partial class BatchedConstraintSolver
             long radius = 2 * normalImpulse, tolerance = checked((long)((Int128)radius * 256 >> 32) + 64);
             if (Math.Abs(PhysicsVector3.Dot(normal, tangent).Raw) > tolerance || tangent.LengthRaw() > radius + tolerance
                 || normalImpulse == 0 && tangent != default) throw new RigidBodyException("BATCHED_WARM_FRICTION");
+            if (_contactSolveMode == BatchedContactSolveMode.SurfaceManifolds && tangent != default)
+                throw new RigidBodyException("BATCHED_WARM_FRICTION");
             warm[i] = new(key, normal, localA, localB, normalImpulse, tangent);
         }
         for (int i = 0; i < joints; i++)
@@ -386,6 +413,7 @@ internal sealed partial class BatchedConstraintSolver
         }
         EnsureCapacity(count); Array.Copy(warm, _warm, count); impulses.CopyTo(_jointImpulses, 0);
         _warmCount = count; ContactCount = _ballCount = _hingeCount = 0; _warmIndex.Clear();
+        ReadSurfaceState(reader);
     }
     private void CheckKey(ContactKey key)
     {

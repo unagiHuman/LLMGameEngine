@@ -39,6 +39,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |18.1|永続数値Body二重owner、contact／Ball／Hinge局所row、bias／softness、warm、固定64Hz、完全Snapshotを実際のTickへ接続|新serial実行のCoreCLR／NativeAOT再実行とLoad suffix一致、失敗保持。fresh接触／Joint品質と短いTick費用を記録|
 |18.2|Ball／Hinge局所block、Dynamic Body非競合の安定color＋typed bundle。Jobsとscratchをpersistent graphへ|1／2／4 workerで新backend完全一致、幅／仕事量とbarrier費用を実観測。大きいJoint Islandでも並列に動く|
 |18.3|speculative AABB／contact margin、Tick内manifold、substep内のanchor／depth更新|高速／回転／接触入替の固定fixtureとエネルギーgateが通る。正常TickのSolver用Narrowphase1＋独立最終検査1へ減らし、証明不足の再試行を数える|
+|18.3c（追加）|接触面共有2×2摩擦／ねじれと群単位Jobs|全法線点を保持し、worker／Load／Fork／面warmの完全一致、滑り／spin／stack／rest energy、同product Point→Surfaceの短窓を確認|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -66,3 +67,9 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 「Narrowphase一回化」に従い、明示SpeculativeManifoldを追加する。[v3契約](../spec/physics-batched-manifold-v3.md)に初回witness、substepの別々の腕・符号付き間隔、離隔の−gap/h、速度／回転／接線guard、全状態を戻したSwept再試行、v1／v2保存保持を定義する。通常はSolver1＋独立最終品質1の合計2回であり、最終検査を削除して一回と表示しない。
 
 初回案の広いmarginはCoreの4ragを悪化させたため、条件付き速度headroomと角速度予測を絞り、Body AABB下限の初回再利用を追加する。再試行は両案で維持し、品質boundを変えない。結果は[18.3bの進捗](physics-large-world-progress.md)に記録する。通常採用は費用と品質を区別して判断し、一般CCD・小形状のfeature維持・長期energy・512組・ECS制作入口の完成としない。次は18.4のcold距離／型別bulk Narrowphaseで、成功した今回の確認を再実行せず新しい変更に必要な確認を行う。
+
+## 18.3c：接触面共有摩擦と群単位Jobs（追加）
+
+2026-10-10の追加依頼に従い、18.4の前に[面Solver v4](../spec/physics-batched-surface-friction-v4.md)を実装した。全Feature法線を残し、exact-normal面で接線2方向とねじれを共有する。連立2×2、円の保守投影、離隔除外、面warmの所有・v4、面単位の非競合Jobsへ接続する。近特異行列のfallbackは円のcoordinate幅で逐次解き、energy増加反例を除いた。
+
+165同sourceのCore／Nativeで512serial／960worker比較・240Load／Fork suffix・旧codec／拒否保持と全verify report bytesが一致した。同product・両Swept／Colored Jobs4のdense64平均54.102→37.980／83.968→64.653ms、約30%／23%減。既定PointRowsを維持し、64Hz未達・rag4 Native平均微悪化・割当微増も[進捗](physics-large-world-progress.md)に保持する。次は18.4のcold距離と型別bulkで、18.3bとの性能倍率合算・未測定のphase支配原因の断定をしない。

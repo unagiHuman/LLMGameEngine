@@ -1,5 +1,42 @@
 # 数千Body対応の進捗
 
+最新は18.3cの[接触面単位Solver](../spec/physics-batched-surface-friction-v4.md)。全Feature法線を保持し、面で2×2接線摩擦・荷重付きねじれ摩擦を共有、Jobsも面単位へ変更した。165同sourceのCore／Nativeで限定品質・完全保存・worker／Load／Fork・拒否保持が一致。dense64の同product短窓は平均54.102→37.980／83.968→64.653ms、約30%／23%減。64Hzの15.625msは未達。明示SurfaceManifoldsを保持し、既定PointRows／旧World／制作入口は切り替えない。以下18.3b以前の「最新」「次」は各時点の履歴。
+
+## 工程18.3c：接触面の共有摩擦と群単位Jobs
+
+2026-10-10の「接触点単位のSolverを、接触面単位へまとめる」依頼。開始HEAD75e3b8f、既存physics checkoutを再利用した。新明示 `BatchedContactSolveMode.SurfaceManifolds` は同pair／child・exact normalの最大連続run（最大8点）で法線点をまとめる。全Featureの法線row／warmを残し、接触中の点の別々のA／B腕を平均した中心に2×2接線摩擦とねじれ摩擦を置く。離隔Speculative点は摩擦荷重に含めない。2×2の交差項はRNE平均、円内投影はUInt128／ceil sqrt／ゼロ方向丸め。ねじれ上限はμ×Σ(normal impulse×接線半径)。法線は逐次であり4×4の連立法線解法ではない。
+
+群全体を一つのJobs拘束としてgreedy colorへ配置し、同じDynamic Bodyを同じ色で書かない。点warmは法線だけ、面warmは中心／mask／世界接線Impulse／ねじれを一回保存する。v4／warm2と明示ContactSolveModeを追加し、Pointはwarm1・v1～v3の旧layoutと再保存versionを保持する。旧RigidDynamicsWorld／ECS／Game／Lab／Console／SDKを変更していない。
+
+レビューでnear-singular異方行列の同時対角更新＋円の放射投影にexact energy増加49,682,668raw（約0.01157J）の反例を見つけた。fallbackを円のcoordinate幅内のX→Y逐次へ修正し、同じ入力で−32raw、6有限caseで事前固定16raw上限内を確認した。荷重縮小時のfeasibility補正と、固定荷重での座標解法を区別する。全World受入では2×2 fallback発生0であり、この境界はpure oracleの確認である。
+
+### 必要な確認
+
+`eng/verify-physics-batched-foundation.ps1 -Probe Surface`。Core／Physics／Probeの165凍結source、Windows x64 CoreCLR／NativeAOTでverify全report byteのSHAが `f6988ef46c2a6c7164e35f0e9a829fba76f6722b683e014e68198fa3499b306b` と一致した。10primaryのserial320Tick＋worker1／2／4の960Tickを完全Saveで比較し、各Load／2独立Forkの8Tick suffix（合計240Step）も完全一致。滑りと純spinの減衰、3段stack、最小支持、Speculative全6primitive pairの混在・正のgapの摩擦0を限定確認した。独立fresh接触1/128m・Joint1/64、最小支持1/1024mの事前基準を維持する。
+
+無入力Box／Sphere／rag1の各64Tick、計192Tickは独立BigInteger energy増加最大0。primaryと合わせserial512Tick。pure2×2 inverse37／multiply148／guard6／円投影30、coordinate幅5／拒否3、fallback energy6caseを確認した。未知enum、rehashed radius0／twist1の拒否、v1／v2空roundtrip、v3 PointのSwept／Spec各8prefix＋8suffix、Step後半bounds失敗時の全authority保持・worker完了／scheduler再使用・同入力retryを確認した。warm全保存を含む必要な確認であり、成功済み旧suite／GPU／Console／SDKは再実行していない。
+
+Native publishの初回はsandbox内のMSBuild TaskHost通信でMSB4216／4027。既存の同障害記録を照合し、同じ165source／同じpublish／no-restoreを制限外で再試行して成功した。失敗ledger・小さい原因摘要・SHAと復旧ledgerを保持し、ソースは変えていない。
+
+### 同productの短窓費用
+
+各Runtime内でPoint→Surfaceを一回比較。両方SweptPairs／LocalBlocks／Colored Jobs4／sub4×iter8、同Sceneと同入力、warm16／測定16、自然GC／JIT。独立品質と完全同mode replayは計測外で全測定Tickを確認。新旧摩擦・色順・軌道が異なるため、旧数値完全一致の高速化とは呼ばない。18.3bのSpec窓や他Productと倍率を合算しない。
+
+|Runtime／fixture|Point平均ms|Surface平均ms|Point→Surface p95／最大ms|割当B/Tick Point→Surface|
+|---|---:|---:|---:|---:|
+|Core dense64|54.1023625|37.979775|70.9818→42.274|9,832,301→8,844,248|
+|Native dense64|83.96824375|64.65340625|87.2627→67.765|9,770,235.5→8,789,392|
+|Core rag4|4.9099125|4.6752|9.7146→5.4323|284,496.5→285,534.5|
+|Native rag4|6.87396875|6.920925|7.2362→7.1414|334,350→335,337.5|
+
+denseの時間は約29.8%／23.0%減、割当は両方約10%減。rag4はNative平均約0.68%悪化し、両runtimeで割当が少し増えた。rag4測定窓は接触の少ない既存fixtureであり、密集ragdollや全Sceneの改善とは扱わない。denseの最終Tickのphase最大統計は法線点1007→995／row3021→1817、色36→9。Surface測定窓の面数274、法線点985～1009、row1807～1831、Jobs992/Tickを実観測した。点数は軌道差で変わり、法線点を削除して速くしたものではない。
+
+原本は `artifacts/physics-large-world/stage18-surface-friction-v4/` の両verify／cost、runtime-identity、completion、product／run ledger。確認後にprivate .work／productsの163,016,490bytesを削除した。cleanup直前の必要原本15file／1,022,702bytesとSHAを照合し、cleanup.jsonを追加保存した。共有工具・packageは削除していない。現checkoutの165sourceも凍結ledgerと変更0を照合した。
+
+### 判断と残務
+
+Surfaceは密集箱に効果が出た明示実験として保持する。既定はPointRows。64Hz／512組／全active数千Body／host60／長期energy／一般feature維持・CCD・新backendの全形状とJoint・ECS制作移行は未達／未認証。SweepとSpecを組み合わせたdense費用は今回未測定。phase別costを測っていないため、残る支配箇所を断定しない。次は18.4のBox専用cold距離／型別bulk Narrowphase・出力と作業領域を整理する。成功済み今回のsuiteを最初から再実行せず、次の変更に必要な差分確認を行う。
+
 最新は18.3bの[Tick初回Narrowphaseと接触モデル更新](../spec/physics-batched-manifold-v3.md)。正常TickはSolver1＋独立最終品質1で5→2回、証明不足は全状態を戻して再試行する。162同source Core／Nativeで新品質・完全保存／worker／再開・失敗保持が一致。dense平均Core52.153→44.196／Native94.878→80.672msだがNative p95／rag4は悪化。明示実験modeとして保持し、既定Fullと旧World／制作入口は切り替えない。64Hz／一般CCD・feature維持／長期energy／512組は未認証。今回private cache約169MBを削除し、必要な小原本を保持。以下は各時点の履歴。
 
 ## 工程18.3b：Tick初回Narrowphaseと接触モデル更新
