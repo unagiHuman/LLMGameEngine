@@ -24,11 +24,13 @@
 
 完全位置反復と全Jobs join後だけ、現在poseからfreshな全接触を取り直し、全点の残差が固定`3*Scale/8192`（約0.366mm）以下なら終了する。途中groupや旧接触だけを使わず、新接触も含める。未収束なら16まで続け、旧最終残差`Scale/2048`（約0.488mm）の検査を維持する。保存・再開はmodeを識別し、Fork／Restore／明示編集／Session固定契約へ照合する。旧modeとの完全bit一致と新mode内の決定性は区別する。
 
+試行入口はTick0専用`WithConvergedBoxPosition16()`、公開flagと固定StopResidualRaw、成功Tickの実反復数（4phase合計）とする。旧Joint64契約は変更しない。outer `PHYBPC01`／Version1は完全旧snapshotを内包し、contract／長さ／SHAを検査する80byte追加契約。相互nested modeは拒否し、旧保存予算を緩和せず、このenvelopeだけ80byteを加える。Fork／Restore／topology候補でflagを保持・照合し、Sessionではauthoring topology分岐より前にmodeを比較する。対応していない保存長shortcutはeagerへ戻す。
+
 このmodeの初回試行前に、次の短い受入を固定する。結果が上限を超えた場合に、成功するまで閾値を緩めない。
 
 - 各Tickのfresh全接触と支持床の沈みは旧MaximumResidual以下。
-- 32Tick（0.5秒）で、旧16反復に対する最大COM差は`Scale/512`（約1.953mm）、Quaternionの符号を除いた回転差は0.5度以下。
-- 運動エネルギーは旧値＋`max(旧値の1%, Body数×10µJ)`以下。位置補正によるpotential変化は別に記録する。
+- 32Tick（0.5秒）の各Dynamic Bodyで、旧16反復に対するCOM位置差の最大は`Scale/512`（約1.953mm）、Quaternionの符号を除いた回転差は0.5度以下。World平均で差を相殺しない。
+- Dynamicの運動エネルギーは旧値＋`max(旧値の1%, Dynamic Body数×10µJ)`以下。位置補正によるpotential変化は別に記録する。
 - workers1／2／4、CoreCLR／NativeAOT、新mode内の保存／event、途中Load／Fork suffixを一致させる。限定profile違反は元状態保持で拒否する。
 
 ## 必要な確認と費用比較
@@ -38,3 +40,5 @@
 CoreCLRのdense serial／dense Jobs4／moving Jobs4を通常JIT・自然GC、warm32／測定32の短い一組で比較する。測定loopへgetter／reflection／Save／JSONを入れず、完全replayと採用counterは窓外で確認する。有望な段階だけ同freezeのNativeAOTを確認する。旧143／Legacy全suite／Numeric／Session／GPU／Console／全SDKは反復しない。各stageの悪化・拒否と原台帳を保持し、終了後は今回の私有source／build／CLI／productを整理する。
 
 graph coloringは後続候補で、今回の三段階へ暗黙に追加しない。長期host／描画60FPS・一般Joint／Controller／CCD・全稼働数千Bodyの認証とは区別する。
+
+3の診断は旧defaultの共通authorityと新modeのauthorityを分け、APIの無いbaselineを新mode成功扱いにしない。Coreの固定品質boundに違反した場合、原本を保持してNative／Costへ進まない。候補が触るSessionもcompileするため、3だけCore／Physics／Contracts／Simulation／Sessionの5engine closureとし、mode保存・Restoreの1Session fixtureを短く確認する。Session全suite／Numericを繰り返さず、性能窓にSessionを混ぜない。

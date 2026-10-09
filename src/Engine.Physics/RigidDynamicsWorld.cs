@@ -210,7 +210,8 @@ public sealed partial class RigidDynamicsWorld
             if(activity is not null) contacts=contacts.OrderBy(c=>ConstraintIsland(activity,c.BodyA,c.BodyB)).ThenBy(c=>c.BodyA).ThenBy(c=>c.BodyB).ThenBy(c=>c.ChildA).ThenBy(c=>c.ChildB).ThenBy(c=>c.FeatureId).ToArray();
             var jointOrder=Enumerable.Range(0,_joints.Length).Where(j=>!ConstraintSleeping(activity,_joints[j].BodyA,_joints[j].BodyB)).ToArray();
             if(activity is not null)jointOrder=jointOrder.OrderBy(j=>ConstraintIsland(activity,_joints[j].BodyA,_joints[j].BodyB)).ThenBy(j=>_joints[j].Id).ToArray();
-            var normal = new long[contacts.Length]; var tangent = new PhysicsVector3[contacts.Length]; var target = new long[contacts.Length];
+            var contactBatch = velocityWorkspaces.Contacts(contacts.Length);
+            var normal = contactBatch.Normal; var tangent = contactBatch.Tangent; var target = contactBatch.Target;
             for (int i = 0; i < contacts.Length; i++)
             {
                 var c = contacts[i]; var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);

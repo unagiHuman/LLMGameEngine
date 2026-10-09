@@ -18,7 +18,7 @@ public sealed partial class RigidDynamicsWorld
         columns.Begin(Math.Min(checked(candidate.Length + _planes.Length + _meshes.Length), checked(count * 2)),
             reuseBoxPoseValidation: shapeMode && jointOrder.Length == 0 && layout is null
                 && (scheduler is null || scheduler.WorkerCount == 1));
-        var endpoints = new (int A, int B)[count];
+        var endpoints = workspace.Endpoints(count);
         int Slot(uint id)
         {
             if (columns.TrySlot(id, out int held)) return held;
@@ -34,7 +34,7 @@ public sealed partial class RigidDynamicsWorld
         }
         var preparations = workspace.Begin(contacts.Length, jointOrder.Length, shapeMode && jointOrder.Length != 0, false);
         var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
-        var memo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;
+        var memo = _joints.Length == 0 && contacts.Length != 0 ? workspace.Iterations(candidate, normal, tangent) : null;
         // Joint kernels still consume the established BodyMath preparation.
         // Columns serve contact arithmetic; never silently remove Joint reuse.
         using var bodyMath = RigidBodyMathPreparation.BeginReusable(candidate,
@@ -42,7 +42,7 @@ public sealed partial class RigidDynamicsWorld
         RigidConstraintWaves? waves = null;
         if (scheduler is { WorkerCount: > 1 } && count >= 64)
         {
-            var writable = new bool[columns.Count];
+            var writable = workspace.Writable(columns.Count);
             for (int i = 0; i < writable.Length; i++) writable[i] = columns.Writable(i);
             waves = new(endpoints, writable, scheduler, statistics?.MinimumVelocityWaveWidth ?? 16);
         }

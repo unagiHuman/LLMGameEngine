@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "stage": "Step2",
+  "baseline": "818e563bb78f8b943a4d6697a5e593473f0be8a8",
+  "runtime": "CoreCLR",
+  "ledgers": [
+    {
+      "variant": "baseline",
+      "ledger": "baseline/product-CoreCLR.json",
+      "sha256": "c1a2f195f56dd0b01a9d70ce2eade4e3a6fd15a60b47b01d560ec1de287f793c",
+      "sourceCount": 160,
+      "productCount": 11,
+      "changes": 0,
+      "candidateMatchesCheckout": false
+    },
+    {
+      "variant": "candidate",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "49a6f8398b5a7d59304b6e123b70b285453d5708c47e10acfec54f66cab3e545",
+      "sourceCount": 160,
+      "productCount": 11,
+      "changes": 0,
+      "candidateMatchesCheckout": true
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "2e59f7eb38ec3f34a8b0565e2f35cbe4b86dda02accf65770410cb74536cb749",
+      "changes": 0
+    },
+    {
+      "run": "final/cost/run.json",
+      "sha256": "a8d84134c7f25c54710d41d969779d83bec7611303b8eb64f5c2350ad20965d2",
+      "changes": 0
+    }
+  ],
+  "changedProductionSources": [
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "sha256": "12c907e733fd8eb86a5f328b6f5e68e4e281a4e6bee73b7efde43b2cbf7e1e8b"
+    },
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "a8b7e1f27c14af6e86d540ad14cbe58922d5dbeabef42e4224e5cda54413b3ae"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumnSolve.cs",
+      "sha256": "a03a0df67e02bbf3605ee816da3927e6a4c422e28f82cede68e06f58b7ff388b"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocitySolveWorkspace.cs",
+      "sha256": "0ce3bd8ed47949aa94f4fdfbc0126bbfb5baefdc0b2324b0c3ca1b0295548a9f"
+    }
+  ],
+  "commonDiagnosticUnchanged": true,
+  "worldChecks": "121/121",
+  "authorityEntries": 29,
+  "CoreForegroundEnded": true,
+  "NativeBuildAuthorizedAndRunning": true,
+  "scope": "Step2 Core first pair only, exact five fixtures plus All three warm32/measured32 cells. Four production source SHA match root freeze; common Stage15 helper/probe unchanged from accepted Step1. Final combined audit follows Native root-authorized same-freeze pair; Core p95 regressions retained. No repeat search or other suite."
+}

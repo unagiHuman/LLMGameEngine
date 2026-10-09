@@ -745,3 +745,33 @@ NativeAOTも旧117／新121確認・同じ29権威項目がCoreCLRと一致。po
 採用はv2のcoordinator逐次限定。旧／新とruntimeの保存・eventは完全一致する。Core最大／割当の悪化と初回Jobs悪化を残し、GC削減とは呼ばない。Native／Coreとも両Build警告0・error0。Worldを呼ぶhost／描画の実時間性能、Joint／CCD一般経路、密集64Hzは未達／未確認のまま。
 
 最終auditの4source／product台帳、4rawrun、旧新Core／AOTの29権威項目とserial完全replay、currentcheckoutは差分0。初回v1原本も変更0。全process終了後、今回の私有source／build／CLI／productと不要stdout 1,516file・357,228,079bytesを削除した。JSONと初回候補・診断の小patchだけ保持し、共有工具／NuGet／別工程の証拠は維持する。次段baselineはこの採用commitを使う。
+
+### 15.2：同Tickの配列容量
+
+baselineは15.1採用 `818e563bb78f8b943a4d6697a5e593473f0be8a8`。原本 `artifacts/physics-large-world/stage15-tick-buffers/`。coordinatorのnormal／tangent／targetをcontactCount別に保持し毎substep全clear、phase私有のendpoint／writableをexact-lengthで全上書き、既存VelocityIterationMemoをBody／contact寸法別に保持しBeginで全保存値を再設定する。各poolは最大16寸法、超過は局所new。4substep内の全Jobs join後だけ再使用し、Tickを跨がない。既存metrics／Columns／BodyMath／position witnessを重複実装せず、権威を持つsolved contact配列は再利用対象に含めない。
+
+4productionfileのみ変更。旧checked／比較順、private Island、失敗時の旧権威保持とscratchの外部非流出をread-onlyレビュー済み。確認・費用比較はCore先、結果後にNative実行／採用を判断する。
+
+Core旧／新Buildは警告0／error0、121／121確認・29権威項目と全3cellの完全Save／event一致。通常JIT・自然GC、warm32／測定32の一組を保持する。
+
+|Scene・実行|平均旧→新ms|p95旧→新ms|割当旧→新MB/Tick|15.625ms超旧→新|
+|---|---:|---:|---:|---:|
+|dense64 serial|42.1260→39.4066|57.0695→53.2965|10.43071→10.13122|32→32|
+|dense64 Jobs4|46.7777→46.1366|49.3661→52.8612|10.76591→10.46601|32→32|
+|moving64 Jobs4|15.6285→15.5185|20.4890→24.3547|13.46208→13.16177|5→4|
+
+全3cellで約299～300KB/Tick削減、serial平均約6.46%改善。Jobs／moving平均の改善は小さく、p95は悪化した。movingの平均が予算を僅かに下回っても、4／32Tickが超過し安定64Hzの証拠ではない。採用counter／Narrowphaseの観測は時間外の同Scene replayだけ。Coreのこの混在結果を保持し、同freezeでNativeを一組確認する。
+
+Core最大msはserial60.1518→54.5368、Jobs4 50.5141→56.1869、moving32.9040→28.6546。Gen2は54→54／25→20／24→24。割当／collection回数と個々の遅いTickは同じ指標ではなく、p95悪化の原因を特定済みとは扱わない。
+
+Native旧／新Buildも警告0／error0、121／121確認・29権威項目と全3cellのSave／eventがCoreと一致。Nativeの一組は以下。
+
+|Scene・実行|平均旧→新ms|p95旧→新ms|最大旧→新ms|Gen2旧→新|
+|---|---:|---:|---:|---:|
+|dense64 serial|79.4880→79.6829|85.5877→87.7543|89.1582→92.7245|54→54|
+|dense64 Jobs4|88.9741→87.6540|95.7931→92.7429|109.5214→98.2372|30→29|
+|moving64 Jobs4|28.5160→26.5670|45.0143→27.9371|66.1848→29.9270|25→24|
+
+全Native条件でも約299～301KB/Tickの割当を削減。Native serial平均約0.25%悪化とCore Jobs／moving p95悪化を保持し、時間が全条件で改善したとはしない。割当の確実な削減とCore serial／Native Jobs・movingの利益を受け、この4fileを採用する。全NativeTickが15.625msを超え、host／描画の64Hz・60FPSや長時間安定性を認証しない。次は別の明示Box位置収束modeを、事前固定の品質boundから評価する。
+
+最終audit：4source／product台帳、4rawrun、121確認／29権威項目、全3cellの完全replayとcurrentcheckoutは差分0。全process終了後、私有source／build／CLI／productと不要stdout 1,040file・344,038,191bytesを削除し、小さいJSONだけ保持した。前段と合わせ701,266,270bytesを整理。次段はこの採用commitをbaselineにする。

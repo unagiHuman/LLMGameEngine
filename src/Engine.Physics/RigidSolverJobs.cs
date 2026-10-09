@@ -130,7 +130,7 @@ public sealed partial class RigidDynamicsWorld
         var jointPreparations = workspace.Begin(contacts.Length, jointOrder.Length, prepareJoints, prepareContacts);
         var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
         var contactBodyA = workspace.ContactBodyA; var contactBodyB = workspace.ContactBodyB;
-        var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? new VelocityIterationMemo(candidate, normal, tangent) : null;
+        var iterationMemo = _joints.Length == 0 && contacts.Length != 0 ? workspace.Iterations(candidate, normal, tangent) : null;
         bool unchangedIteration = false;
         for (int iteration = 0; iteration < VelocityIterations; iteration++)
         {

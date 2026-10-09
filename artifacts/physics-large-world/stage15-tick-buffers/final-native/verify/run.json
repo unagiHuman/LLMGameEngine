@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "818e563bb78f8b943a4d6697a5e593473f0be8a8",
+  "stage": "Step2",
+  "costScope": "All",
+  "requestedBaseline": "818e563bb78f8b943a4d6697a5e593473f0be8a8",
+  "baseline": "818e563bb78f8b943a4d6697a5e593473f0be8a8",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "iterations15",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\final-native\\verify\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 1161.5658
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "iterations15",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-tick-buffers\\final-native\\verify\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 1167.8937
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "final-native/verify/NativeAOT/baseline/result/report.json",
+      "reportSha256": "fc5ab22abe6e6f05015ff2869022f69a132f6e443e0f4ae3a3c16536d31d3dbe",
+      "productLedgerSha256": "4c2c5fde139196f6768629d169435b4389890dfbf03fc49cd36abb2294a85ce9",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "final-native/verify/NativeAOT/candidate/result/report.json",
+      "reportSha256": "630d960daa899d434988658f8acf0aec9d85abc9dc0b155fb66ca10ac51c17db",
+      "productLedgerSha256": "958df7cf3f360eebab98e7b45e48a539765d24086934227ea95f59d1bf9bf9f5",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage15 exact steps1/2 only. Immutable full baseline commit and stage identified in every ledger; accepted step1 predecessor commit is supplied for step2, or unchanged initial predecessor when step1 is rejected. CostScope All is the three dense serial/Jobs4/movingJobs4 cells; Serial is only dense serial, selected by root for changed Step1 v2 owner-serial/worker1 eligibility policy while keeping the original v1 Jobs regressions. This specification change is not a search for favorable timing of the same candidate. Native only on root instruction after a promising Core result, same freeze requires matching Core Verify. Two-engine closure, serial and Jobs1/2/4 scoped World traces, warm32/measured32, Save/getters/JSON/replay outside measured window. No early-exit mode, old143/Legacy/Phase/Numeric/Session/GPU/Console/SDK/full solution, forced GC/JIT overrides or repeat search for a favorable cost."
+}

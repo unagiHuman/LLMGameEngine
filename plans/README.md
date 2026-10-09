@@ -5,7 +5,7 @@
 
 |資料|役割|
 |---|---|
-|[速度検証・Tick配列・位置収束の順次試行](physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)／[事前契約](../spec/physics-iteration-cost-v1.md)|追加工程15を順次確認中。初回速度検証はserial改善／Jobs4悪化を保持し、serial／Jobs1限定候補へ変更。次は同Tickの配列容量と明示Box位置収束mode。完了・採用判断は進捗の各段階を参照|
+|[速度検証・Tick配列・位置収束の順次試行](physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)／[事前契約](../spec/physics-iteration-cost-v1.md)|追加工程15.1／15.2を両runtimeで確認・採用。Box成功検証はserial／Jobs1限定、同Tickの配列再利用で約300KB/Tick減。Core serial42.126→39.407msだが全条件の時間改善ではなく、p95等の悪化も保持。次は明示Box位置収束modeの固定品質bound評価。密集64Hz・host60FPSは未達／未確認|
 |[一般ECS数値ページ・接触位置フェーズの残務](physics-large-world-progress.md#工程14一般ecs数値ページ接触位置フェーズの残務)／[契約](../spec/physics-ecs-residuals-v1.md)|追加工程14。Int64／Booleanの32slot数値列、公開chunk／bulk、実Sessionの変更Pose一括同期。両runtimeの数値／Session旧26／新42確認・12権威項目一致。位置waveは保存／event順序を維持する明示試行に限定し、通常位置経路は維持。実Session65の短窓2.228→1.429msだが割当増加、位置の自動採用による時間悪化も保持。密集64Hz・一般Joint位置連成・共有buffer／dirty照合は残る|
 |[計算用SoA・Narrowphaseバッチ・拘束フェーズ](physics-large-world-progress.md#工程13計算用soanarrowphaseバッチ拘束フェーズ)／[契約](../spec/physics-ecs-structure-v1.md)|追加工程13。両runtimeの旧121／新143確認・77権威項目、Core実Session後段失敗／再開が一致。通常Jobs4のdense平均CoreCLR55.589→46.406ms／AOT92.769→81.014ms、割当微増・Core最大悪化。幅6の並列化悪化を保持し通常幅16／明示試行を分離。一般ECS数値チャンク・位置連成・密集64Hzは残る|
 |[Worldの接触・Joint拘束準備](physics-large-world-progress.md#工程12worldの接触joint拘束準備)／[契約](../spec/physics-world-preparation-v1.md)|追加工程12。通常／Legacy各4製品の79確認・47権威項目、全保存／event一致。実Tickのendpoint配列・回転行列再利用。dense平均CoreCLR54.826→52.337ms／AOT92.426→89.260ms、割当は微増、Core短期phase悪化も保持。既定x64 AOTはこの条件で遅く、密集64Hz未達|
