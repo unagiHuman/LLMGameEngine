@@ -154,13 +154,18 @@ public sealed partial class RigidContactWorld
         bool boundedShapes = bodies.Any(b=>b.Geometry is not null);
         if (!validatedBodies) ValidatePairBodies(bodies);
         index ??= new RigidSpatialIndex(); index.Sync(bodies);
-        foreach (var pair in index.PairsBounded(physicalAllowed, false, candidateCapacity))
+        var pairs = index.PairsBounded(physicalAllowed, false, candidateCapacity);
+        if (RigidContactBatchScope.Current is not { } batch
+            || !batch.TryAppendPairs(pairs, bodies, indices, excluded, contacts, boundedShapes, contactCapacity))
         {
-            if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
-            var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
-            contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.BetweenOverlappingRoots(a, b));
-            if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
-                throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
+            foreach (var pair in pairs)
+            {
+                if (excluded?.Contains((pair.BodyA,pair.BodyB)) == true) continue;
+                var a = bodies[indices[pair.BodyA]]; var b = bodies[indices[pair.BodyB]];
+                contacts.AddRange(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State) : RigidShapeCollision.BetweenOverlappingRoots(a, b));
+                if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
+                    throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
+            }
         }
         foreach (var body in bodies) if (!body.IsStatic) foreach (var plane in planes)
         {

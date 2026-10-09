@@ -21,6 +21,7 @@ public sealed partial class RigidDynamicsWorld
     private sealed class VelocityPhaseWorkspace
     {
         internal RigidBodyMathPreparation? BodyMath;
+        internal RigidVelocityColumns? Columns;
         internal Fix64[] NormalMetrics { get; private set; } = [];
         internal RigidFrictionSolver.PreparedMetric[] FrictionMetrics { get; private set; } = [];
         // Zero is unresolved, positive is the candidate-local index plus one,

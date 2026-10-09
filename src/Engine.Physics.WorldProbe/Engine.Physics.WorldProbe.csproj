@@ -6,6 +6,18 @@
   <ItemGroup>
     <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true'">
+    <DefineConstants>$(DefineConstants);WORLD_SESSION_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeSessionChecks)' == 'true'">
+    <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidConstraintWaves.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_CONSTRAINT_WAVES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidConstraintWaves.cs')">
+    <Compile Include="../Engine.Physics/RigidConstraintWaves.cs" Link="Diagnostic/RigidConstraintWaves.cs" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
     <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
   </PropertyGroup>

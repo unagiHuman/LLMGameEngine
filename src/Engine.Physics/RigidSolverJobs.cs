@@ -27,6 +27,13 @@ public readonly record struct RigidSolverJobStatistics(int WorkerCount, int Velo
     /// <summary>Actual scheduled jobs; a large-world job can solve several independent islands.</summary>
     public int VelocityJobRanges { get; init; }
     public int PositionJobRanges { get; init; }
+    /// <summary>Dependency waves actually scheduled; counts phase structure, not repeated dispatches.</summary>
+    public int VelocityWaves { get; init; }
+    public int VelocityWaveJobRanges { get; init; }
+    /// <summary>Maximum number of writable bodies packed for one velocity phase across all islands.</summary>
+    public int VelocityColumnBodies { get; init; }
+    public long NarrowphaseBodyPairs { get; init; }
+    public int NarrowphaseJobRanges { get; init; }
 }
 
 public sealed partial class RigidDynamicsWorld
@@ -34,37 +41,55 @@ public sealed partial class RigidDynamicsWorld
     public RigidSolverJobStatistics LastSolverJobStatistics { get; private set; }
 
     /// <summary>
-    /// Runs independent fixed contact/joint velocity components on caller-owned workers.
+    /// Batches body-pair Narrowphase and runs independent velocity components or
+    /// conflict-free canonical dependency waves on caller-owned workers.
     /// Ordinary position contacts also run independently when there are no joints, sleep,
     /// meshes, or CCD position guard. Every worker uses private state; publication stays atomic.
     /// </summary>
     public DynamicsStepResult StepJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null)
+        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: false);
+
+    /// <summary>
+    /// Explicit trial of narrower canonical velocity dependency waves. Preserves
+    /// ordinary numerical order; synchronization may outweigh parallel work.
+    /// </summary>
+    public DynamicsStepResult StepJobsWithVelocityWaves(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
+        IEnumerable<BodyImpulse>? impulses = null)
+        => StepJobsCore(scheduler, wrenches, impulses, forceVelocityWaves: true);
+
+    private DynamicsStepResult StepJobsCore(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches,
+        IEnumerable<BodyImpulse>? impulses, bool forceVelocityWaves)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         // Validate pool lifetime/busy/worker reentrancy even if the phase later has zero jobs.
         scheduler.Schedule(new JobGraph()).Complete();
-        var statistics = new SolverJobStatisticsBuilder(scheduler.WorkerCount);
+        using var contactBatch = RigidContactBatchScope.Begin(scheduler);
+        var statistics = new SolverJobStatisticsBuilder(scheduler.WorkerCount, forceVelocityWaves);
         try
         {
             var result = StepCandidate(wrenches, impulses, scheduler, statistics);
-            LastSolverJobStatistics = statistics.Build();
+            LastSolverJobStatistics = statistics.Build() with
+            { NarrowphaseBodyPairs = contactBatch.Statistics.BodyPairJobs, NarrowphaseJobRanges = contactBatch.Statistics.JobRanges };
             return result;
         }
         finally { _kinematicStepMoving = null; _kinematicCcdResponders = null; }
     }
 
-    private sealed class SolverJobStatisticsBuilder(int workerCount)
+    private sealed class SolverJobStatisticsBuilder(int workerCount, bool forceVelocityWaves = false)
     {
+        internal int MinimumVelocityWaveWidth => forceVelocityWaves ? 6 : 16;
         internal int VelocityIslandJobs, PositionIslandJobs, MaxIslandCount;
         internal int VelocityJobRanges, PositionJobRanges;
+        internal int VelocityWaves, VelocityWaveJobRanges, VelocityColumnBodies;
         internal int SerialVelocityPhases, SerialPositionIterations;
         internal RigidSolverJobFallback FallbackReasons;
         internal void SerialVelocity(RigidSolverJobFallback reason = RigidSolverJobFallback.None)
         { SerialVelocityPhases++; FallbackReasons |= reason; }
         internal RigidSolverJobStatistics Build() => new(workerCount, VelocityIslandJobs, PositionIslandJobs,
             MaxIslandCount, SerialVelocityPhases, SerialPositionIterations, FallbackReasons)
-            { VelocityJobRanges = VelocityJobRanges, PositionJobRanges = PositionJobRanges };
+            { VelocityJobRanges = VelocityJobRanges, PositionJobRanges = PositionJobRanges,
+              VelocityWaves = VelocityWaves, VelocityWaveJobRanges = VelocityWaveJobRanges, VelocityColumnBodies = VelocityColumnBodies };
     }
 
     // This exact loop is shared by the original serial route and each private island job.
@@ -72,12 +97,15 @@ public sealed partial class RigidDynamicsWorld
     private void SolveOrdinaryVelocityPhase(ContactBody[] candidate, JointState[] states,
         RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent,
         int[] jointOrder, bool shapeMode, int[]? contactOrder = null, VelocityPhaseWorkspace? workspace = null,
-        IslandBodyLayout? layout = null)
+        IslandBodyLayout? layout = null, JobScheduler? scheduler = null, SolverJobStatisticsBuilder? statistics = null)
     {
+        workspace ??= new();
+        if (TrySolveColumnVelocityPhase(candidate, states, contacts, target, normal, tangent,
+            jointOrder, shapeMode, contactOrder, workspace, layout, scheduler, statistics)) return;
+        statistics?.SerialVelocity();
         bool prepareBodyMath = shapeMode && (contacts.Length != 0 || jointOrder.Length != 0) && !RigidSolverPreparationPolicy.Legacy
             && _controllerExecutionPolicy == ControllerExecutionPolicy.Legacy && !_jointTypesProfileEnabled
             && _continuousBodies.Length == 0 && !CcdPositionGuardActive;
-        workspace ??= new();
         using var bodyMath = RigidBodyMathPreparation.BeginReusable(candidate, prepareBodyMath, ref workspace.BodyMath);
         bool prepareJoints = prepareBodyMath && jointOrder.Length != 0;
         bool prepareContacts = !RigidSolverPreparationPolicy.Legacy;
@@ -175,9 +203,11 @@ public sealed partial class RigidDynamicsWorld
         int jobRanges = AddSolverIslandJobs(graph, jobs, scheduler.WorkerCount);
         CompleteSolverGraph(scheduler, graph);
         // Stable minimum body ID order, merging only each island's dynamic authority and rows.
+        int columnBodies = 0;
         for (int i = 0; i < islands.Length; i++)
         {
             var island = islands[i]; var output = outputs[i];
+            columnBodies += workspaces?.Island(i).Columns?.ActiveCount ?? 0;
             foreach (int bodyIndex in island.BodyIndices) candidate[bodyIndex] = output.Bodies[output.Layout.LocalIndex(bodyIndex)];
             for (int localIndex = 0; localIndex < island.JointIndices.Length; localIndex++)
                 states[island.JointIndices[localIndex]] = output.States[localIndex];
@@ -188,6 +218,7 @@ public sealed partial class RigidDynamicsWorld
             }
         }
         statistics.VelocityIslandJobs += islands.Length;
+        statistics.VelocityColumnBodies = Math.Max(statistics.VelocityColumnBodies, columnBodies);
         statistics.VelocityJobRanges += jobRanges;
         return true;
     }

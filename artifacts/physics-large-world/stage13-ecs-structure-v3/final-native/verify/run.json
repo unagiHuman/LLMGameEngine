@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "f4369c58348707d2c9a42d2a01f1440b67f1dd6b",
+  "baseline": "f4369c5",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v3\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "verify",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v3\\final-native\\verify\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 2521.1524
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v3\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "verify",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure-v3\\final-native\\verify\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3126.6008
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "final-native/verify/NativeAOT/baseline/result/report.json",
+      "reportSha256": "58fb0b02350c5a67623df4e7a1e14bc4f6a961dd3b5ae3667a98e88d0032cef4",
+      "productLedgerSha256": "01141b0aab254e182f588ed999d37ba0245c33ec6bfb9e5c3a5259f2c1eb2bec",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "final-native/verify/NativeAOT/candidate/result/report.json",
+      "reportSha256": "34454115434111958f2fbaf705908658b46f3fa634dbaa4be5e966baacb20b45",
+      "productLedgerSha256": "48bb79ec48ba78beeea010d729a385c49889b6b42215f5f8e5fd041ce6f2f149",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Sequential World CoreCLR/default portable x64 NativeAOT, immutable per-runtime ledgers. CoreCLR Verify precedes NativeAOT publish; separate Core-only Mutable session verifies physics+ECS jobs failure/retry. Four timing-OFF whole-Tick cost windows; optional Phase separately requested. Complete public snapshot/event hashes, fixed public-property counters and current-only linked pure-wave fault fixture. Legacy independent process policy. No forced GC/JIT overrides, concurrent measurement, Sample/SDK/GPU or prior broad suites."
+}

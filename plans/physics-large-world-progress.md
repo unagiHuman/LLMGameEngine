@@ -601,3 +601,58 @@ denseは両runtimeの全32Tickが15.625msを超え、64Hz未達。今回の採�
 結果は `artifacts/physics-large-world/stage12-world-preparation/`。旧archive／新freezeは各150source、各15productをSHA照合し、共通probe／helper3fileは同byte。全run参照raw product／report SHAも確認した。`completion.json`は比較・意味確認・出所をまとめる。Product台帳は原byteで保持する。
 
 全foreground終了後、今回の私有source／product／build／CLI cacheと重複成功stdoutだけを削除。task絶対prefix・祖先／全子孫ReparsePoint不在を検査し、1,029file・320,722,131bytes（約321MB）を回収した。29JSON・約330KBの集計、失敗／復旧、source／product／runのraw台帳を保持。Costの32Tick数値sampleは小さい必要な計測記録として残し、全Body保存／eventの毎Tick traceは出力していない。全保持SHAとrunからのreport／product参照は不変。共有工具／NuGetと他taskは保持。`cleanup.json`を参照する。
+
+## 工程13：計算用SoA・Narrowphaseバッチ・拘束フェーズ
+
+2026-10-09。旧productionはf4369c5。[契約と公開入口](../spec/physics-ecs-structure-v1.md)、helper `eng/verify-physics-ecs-structure.ps1`。ユーザーのECS性能構造の依頼に従い、計算用データ配置→Body-pair並列判定→同一Island内の依存フェーズを追加した。
+
+### 実装と選択
+
+通常velocity phaseで拘束に参加するBodyだけを一度解決し、位置・質量・速度・角運動量を連続long列へ配置する。Quaternion／Geometry／定義はreadonly metadata。phase私有で反復末尾にcandidateへflushし、同Tick容量だけ再使用する。小Islandへ一律32slotを確保せず、endpointの上限を一度予約する。Jointの既存BodyMath準備、全Body検証・位置補正・最終残差とwarm cacheは維持する。
+
+StepJobsのBody-pair Narrowphaseを256window／32pair以上で連続range化する。既存BVH・filter callback・default-comparer owned除外set・Plane／Mesh・canonical sortはownerに保持。workerのordinal別結果を全drain後に元pair順で採用し、各pair直後の容量拒否と最初の例外を保持する。
+
+contact→Jointのcanonical順に、同じDynamic Bodyを更新する前行より後の依存フェーズを作る。Staticはread-only。同一Bodyの演算順を変えず、数値mode／codecを増やさない。thin waveを一つのserial graph nodeへ連結し、各waveの失敗cutoffを維持する。成功行だけBody／Impulse／JointStateを反映し、後ordinalが先waveで失敗しても前ordinalの後waveを完了して元の最初の例外を返す。
+
+通常`StepJobs`は幅16以上、明示`StepJobsWithVelocityWaves`は幅6以上のwaveを3row目安のrangeへ割り当てる。既存3引数API・独立Island並列化を維持し、試行設定は呼出ごとで保存しない。Controller／Advanced Joint／CCD／Legacyの旧fallbackを保持する。内部phase並列化はvelocityに限定し、positionの一般連成や一般ECS数値チャンクの全面改造とは区別する。
+
+### 初期非採用と悪化の調査
+
+初期v1のCore Verifyは最初のdense Tickで全Save／event一致後、wave採用assertだけに失敗した。私有の小compileから凍結v1 DLLを呼び、public Contacts／Bodiesで依存レベルを独立再現した。1096行／216wave、最大幅7、旧nodeBudget432で、1024node上限ではなく幅16条件が非採用の原因だった。私有cacheや証明のreflection／書換えは行わない。v1 failure、product／runとstats-proofを保持する。
+
+v2では幅6を通常経路へ試し、Core121／137確認・77権威項目、実Mutable Sessionの失敗／再開を通過した。denseの実wave採用はColumnBodies64／論理864wave／1092range（4phase配置数、反復dispatch総数ではない）。moving traceではNarrow840pair／16rangeも採用した。通常JIT warm32／測定32の一組で、dense serial61.172→47.528msは改善したが、Jobs4は57.195→73.486ms、割当10.604→12.356MB/Tickへ悪化した。幅6試行の全体費用が利益を上回った実測を受け、v3で通常経路の幅16条件へ戻した。queue／join・反復graph copy・worker完全validation等の個別寄与は未計測。v2の悪化を消さず、明示入口だけで狭いwaveを試せるようにした。
+
+### 最終確認
+
+v3のWindows CoreCLR／NativeAOTは旧121／新143focused確認、共通77権威項目がruntime間でも完全一致。dense、moving密集、一般3D回転raw Sphere／Boxの摩擦、tiny CompoundHull、ordinary contact＋Ball、raw／Geometry Hinge、materials、Plane／Mesh、非連続ID／共有Static、endpoint置換／merge／split、Fork、workers1/2/4、midLoad、後段bound失敗保持を確認した。総4000／128Dynamic＋3872遠隔Staticも2Tick保存・eventが一致し、列のDynamic集合128を確認した。4000全稼働／自然Sleep性能の確認ではない。
+
+新入口は固定public signatureから発見し、workers1/2/4のdense2Tickの全Save／event・midLoadと実採用を6aggregateで確認。純粋なwave helperも同sourceのlinked testで、canonical Body順、後rowの先wave失敗より前rowの後wave失敗が優先されること、同waveの61peer完了とscheduler再使用を検査した。
+
+CoreCLRはCore／Physics／Contracts／Simulation／Physics.Sessionの最小5engine closure。実`MutableRigidSession.StepChangesJobs`でWorldの列計算→ECS pose同期→遅いRNG system失敗を起こし、peer drain、全Physics／ECS／FIFO／RNG保持、retryとmidLoad suffixの完全Save・compact delta／全eventを3aggregateで比較した。NativeはWorldのCore／PhysicsだけでSession／Game／GPUを追加実行しない。
+
+全4製品のcompile／publishはwarning0／error0。SDK10.0.401／runtime10.0.12、Workstation GC、論理16。AOTは既定portable win-x64で命令セットoverrideなし、DynamicCodeSupported=false。既知taskhost制約を避ける固定承認経路でpublishし、同sourceとanalyzerを維持した。Native Verifyの初回RunName重複は実行前guardに拒否され、Core成功原本を保持して`final-native`へ変更した。Native suiteの失敗や再実行ではない。
+
+### 最終の短いTick比較
+
+通常JIT flag unset・自然GC、timing無効、warm32／測定32Tick、serial／通常Jobs4。Save／Load、getter、hash／JSONと独立replayは窓外。全8cellの測定終端Saveが独立replayと一致し、旧／新／runtimeのstart／finalとreplay event hashも一致した。Costの測定32Tick eventを直接収集・比較したとはしない。p95はnearest rank、MBは10進。
+
+|条件|平均ms 旧→新|p95 ms 旧→新|最大ms 旧→新|割当MB/Tick 旧→新|Gen2旧→新／32Tick|
+|---|---:|---:|---:|---:|---:|
+|CoreCLR dense64 serial|54.822→45.836|68.381→56.335|82.039→57.610|10.415→10.448|54→54|
+|CoreCLR dense64 Jobs4|55.589→46.406|71.700→57.466|72.638→78.130|10.603→10.786|36→37|
+|Native dense64 serial|94.865→84.066|101.147→86.376|110.062→92.518|10.347→10.381|54→54|
+|Native dense64 Jobs4|92.769→81.014|108.444→85.569|122.709→86.812|10.537→10.719|36→37|
+|CoreCLR Coupled6 serial|1.803→1.153|3.441→1.272|3.787→1.299|.1628→.1693|0→0|
+|CoreCLR Coupled6 Jobs4|1.463→.800|1.877→.939|2.072→.950|.2178→.2286|0→0|
+|Native Coupled6 serial|1.830→1.392|1.910→1.607|1.931→2.058|.1636→.1700|0→0|
+|Native Coupled6 Jobs4|1.027→.798|1.335→.859|2.287→.941|.2210→.2318|0→0|
+
+dense平均はCore serial／Jobsで約16.4／16.5%、AOTで約11.4／12.7%減。割当はserial約33KB／Jobs約183KB増え、GC削減ではない。Core Jobs最大、Native Coupled serial最大は悪化した。異なるv2窓や工程12の改善率を合算しない。通常dense終端counterはColumns64／Waves0／Narrow0（cache再使用）、Coupled JobsはColumns6／既存Island12job。通常密集の時間短縮は列計算の効果で、狭いwaveやNarrowphaseの短縮を実証したCost窓ではない。
+
+全dense32Tickが両runtimeで15.625msを超え、64Hz未達。一般ECSは32slot Component参照のままで、Worldと同一bufferのarchetype／SoAや全体copy削減、dirty Body中心の完全走査省略は残る。位置Solverの連成並列化、数値順を変えるcoloring modeと誤差上限の評価、Narrowphaseの動くSceneでの性能、一般形状／Controller／CCD・4000全稼働・host／描画・長期Playは別工程。
+
+### 出所と整理
+
+初期記録は `artifacts/physics-large-world/stage13-ecs-structure/`、悪化候補は `stage13-ecs-structure-v2/`、最終は `stage13-ecs-structure-v3/`。最終旧227／新231source、Core各20／Native各4productを凍結し、source／product／全run参照SHAを再照合した。同じ4診断sourceを旧／新へoverlayし、NativeへCore凍結sourceを引き継いだ。raw台帳とCostの小さい32Tick数値sampleを保持する。最終照合・整理は `completion.json`／`cleanup.json` を参照する。
+
+全foreground終了後、3候補の私有source／product／build／CLI cacheと不要なstdout／logを整理した。task絶対prefixと祖先・全子孫のReparsePoint不在を検査し、2,839file・382,887,084bytes（約383MB）を削除。44JSON・1,037,231bytes（約1.04MB）の必要な成功／失敗原本、SHA・集計台帳だけを残し、保持原本のSHA不変を確認した。共有工具／NuGetと他taskは変更していない。

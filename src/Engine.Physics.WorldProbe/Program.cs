@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime;
 using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Security.Cryptography;
@@ -18,6 +19,15 @@ internal static class Program
     private const long S = Fix64.Scale;
     private const uint Floor = 1_000_000;
     private static readonly string[] FixtureNames = ["dense64", "coupled6"];
+    // Fixed public names root their accessors for AOT, while the same probe
+    // source still compiles against the baseline without these observations.
+    private static readonly PropertyInfo? ColumnBodies = typeof(RigidSolverJobStatistics).GetProperty("VelocityColumnBodies");
+    private static readonly PropertyInfo? Waves = typeof(RigidSolverJobStatistics).GetProperty("VelocityWaves");
+    private static readonly PropertyInfo? WaveRanges = typeof(RigidSolverJobStatistics).GetProperty("VelocityWaveJobRanges");
+    private static readonly PropertyInfo? NarrowPairs = typeof(RigidSolverJobStatistics).GetProperty("NarrowphaseBodyPairs");
+    private static readonly PropertyInfo? NarrowRanges = typeof(RigidSolverJobStatistics).GetProperty("NarrowphaseJobRanges");
+    private static readonly MethodInfo? ExplicitVelocityWaves = typeof(RigidDynamicsWorld).GetMethod("StepJobsWithVelocityWaves",
+        [typeof(JobScheduler), typeof(IEnumerable<BodyWrench>), typeof(IEnumerable<BodyImpulse>)]);
     private static bool Legacy => Environment.GetEnvironmentVariable("ENGINE_PHYSICS_LEGACY_JOINT_PREPARATION") == "1";
 
     private static int Main(string[] args)
@@ -34,7 +44,7 @@ internal static class Program
                 || !options.TryGetValue("--runtime", out string? runtime) || runtime is not "CoreCLR" and not "NativeAOT"
                 || !options.TryGetValue("--variant", out string? variant) || variant is not "baseline" and not "candidate"
                 || !options.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case capabilities|verify|cost|phase --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
+                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var file = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(file, new() { Indented = true });
@@ -45,6 +55,10 @@ internal static class Program
             {
                 case "capabilities": break;
                 case "verify": Verify(writer); break;
+                case "stats": DiagnoseStatistics(writer); break;
+#if WORLD_SESSION_CHECKS
+                case "session": WorldSessionChecks.Verify(writer); break;
+#endif
                 case "cost": Measure(writer, false); break;
                 case "phase": Measure(writer, true); break;
                 default: throw new ArgumentException("unknown case");
@@ -81,7 +95,7 @@ internal static class Program
     private static ContactBody Box(uint id, PhysicsVector3 position, bool isStatic = false)
         => RigidShapeMassProperties.CreateBody(id, S, RigidGeometry.Box(new(S / 8, S / 8, S / 8)), position, isStatic: isStatic);
 
-    private static RigidDynamicsWorld Fixture(string name)
+    internal static RigidDynamicsWorld Fixture(string name)
     {
         if (name == "dense64")
         {
@@ -114,7 +128,88 @@ internal static class Program
     private static DynamicsStepResult Step(RigidDynamicsWorld world, JobScheduler? jobs)
         => jobs is null ? world.Step() : world.StepJobs(jobs);
 
-    private static byte[] Events(DynamicsStepResult result)
+    private static long? Observation(RigidSolverJobStatistics value, PropertyInfo? property)
+        => property?.GetValue(value) is { } number ? Convert.ToInt64(number, System.Globalization.CultureInfo.InvariantCulture) : null;
+    private static void WriteStatistics(Utf8JsonWriter writer, RigidSolverJobStatistics statistics)
+    {
+        writer.WriteStartObject("jobStatistics"); writer.WriteNumber("workers", statistics.WorkerCount);
+        writer.WriteNumber("velocityIslandJobs", statistics.VelocityIslandJobs); writer.WriteNumber("velocityJobRanges", statistics.VelocityJobRanges);
+        writer.WriteNumber("positionIslandJobs", statistics.PositionIslandJobs); writer.WriteNumber("positionJobRanges", statistics.PositionJobRanges);
+        void Number(string name, PropertyInfo? property)
+        { if (Observation(statistics, property) is { } value) writer.WriteNumber(name, value); else writer.WriteNull(name); }
+        Number("velocityColumnBodies", ColumnBodies); Number("velocityWaves", Waves); Number("velocityWaveJobRanges", WaveRanges);
+        Number("narrowphaseBodyPairs", NarrowPairs); Number("narrowphaseJobRanges", NarrowRanges); writer.WriteEndObject();
+    }
+
+    private static void DiagnoseStatistics(Utf8JsonWriter writer)
+    {
+        var world = Fixture("dense64"); var contacts = world.Contacts;
+        var bodies = world.Bodies.ToDictionary(body => body.State.Definition.Id);
+        var last = new Dictionary<uint, int>(); var widths = new List<int>();
+        foreach (var row in contacts)
+        {
+            bool a = bodies.TryGetValue(row.BodyA, out var bodyA) && !bodyA.IsStatic;
+            bool b = bodies.TryGetValue(row.BodyB, out var bodyB) && !bodyB.IsStatic;
+            int wave = 1 + Math.Max(a && last.TryGetValue(row.BodyA, out int priorA) ? priorA : -1,
+                b && last.TryGetValue(row.BodyB, out int priorB) ? priorB : -1);
+            while (widths.Count <= wave) widths.Add(0); widths[wave]++;
+            if (a) last[row.BodyA] = wave; if (b) last[row.BodyB] = wave;
+        }
+        const int workers = 4;
+        int budget = 0, maximum = widths.Max();
+        for (int i = 0; i < widths.Count;)
+        {
+            if (widths[i] >= 16) { budget += Math.Min(workers, (widths[i] + 2) / 3) + 1; i++; }
+            else { do { i++; } while (i < widths.Count && widths[i] < 16); budget++; }
+        }
+        writer.WriteNumber("contactRows", contacts.Length); writer.WriteNumber("writableBodyCount", bodies.Values.Count(body => !body.IsStatic));
+        writer.WriteNumber("dependencyWaveCount", widths.Count); writer.WriteNumber("maximumWaveWidth", maximum); writer.WriteNumber("nodeBudget", budget);
+        writer.WriteBoolean("rowsAtLeast64", contacts.Length >= 64); writer.WriteBoolean("waveWidthAtLeast16", maximum >= 16);
+        writer.WriteBoolean("within1024NodeBudget", budget <= JobGraph.MaximumJobs);
+        writer.WriteBoolean("parallelGraphEligible", contacts.Length >= 64 && maximum >= 16 && budget <= JobGraph.MaximumJobs);
+        using var scheduler = new JobScheduler(workers); var result = world.StepJobs(scheduler);
+        WriteStatistics(writer, world.LastSolverJobStatistics);
+        writer.WriteString("finalSaveSha256", Hash(world.Save())); writer.WriteString("eventSha256", Hash(Events(result)));
+        writer.WriteString("scope", "One CoreCLR Tick against existing frozen candidate DLLs. Canonical dependency levels reconstructed independently from public Contacts and Bodies, respecting writable endpoints and shared Static/Plane proxies. Report all three graph gates and public LastSolverJobStatistics; no private reflection/cache mutation or cost measurement. The diagnostic executable is built separately without rebuilding production or altering original product/failure ledgers.");
+    }
+
+    private static IEnumerable<(string Name, RigidDynamicsWorld World)> StructureFixtures()
+    {
+        var dense = Fixture("dense64");
+        var moving = dense.Bodies.Select(body => body with { State = body.State with { Velocity = new(S / 64, 0, 0) } }).ToArray();
+        yield return ("dense64-moving-batch", new(moving, dense.Planes, new(default, FrictionRaw: S / 2), scaleProfile: RigidWorldScaleProfile.Test1024));
+        var q = new PhysicsQuaternion(S / 4, S / 5, S / 7, S);
+        Require(q.TryNormalize(out q), "structure-general-q-normalize"); q = q.Canonicalize();
+        foreach (RigidShape shape in new[] { RigidShape.Box, RigidShape.Sphere })
+        {
+            var dimensions = shape == RigidShape.Box ? new PhysicsVector3(S / 8, S / 8, S / 8) : new PhysicsVector3(S / 8, 0, 0);
+            var state = new FreeRigidBody(new(17, shape, S, dimensions), default, new(S / 16, 0, S / 32), q, new(S / 512, S / 768, S / 1024));
+            long height = -RigidCollision.Bounds(state).Min.YRaw;
+            yield return ("raw-" + shape.ToString().ToLowerInvariant() + "-general-q-friction",
+                new([new(state with { Position = new(0, height, 0) })], [new(Floor, PhysicsVector3.UnitY, 0)],
+                    new(new(0, -S, 0), FrictionRaw: S / 2), scaleProfile: RigidWorldScaleProfile.Test1024));
+        }
+        var cube = RigidGeometry.ConvexHull(RigidConvexHull.Cook(Enumerable.Range(0, 8).Select(i => new PhysicsVector3(
+            (i & 1) == 0 ? -S / 8 : S / 8, (i & 2) == 0 ? -S / 8 : S / 8, (i & 4) == 0 ? -S / 8 : S / 8))));
+        var compound = RigidGeometry.Compound([new(11, cube, new(-S / 4, 0, 0), PhysicsQuaternion.Identity, S),
+            new(22, cube, new(S / 4, 0, 0), PhysicsQuaternion.Identity, S)]);
+        yield return ("tiny-compound-hull-contact", new([RigidShapeMassProperties.CreateBody(17, S, compound, new(0, 2 * S, 0)),
+            RigidShapeMassProperties.CreateBody(71, S, RigidGeometry.Sphere(S / 8), new(S / 2 - S / 65536, 2 * S, 0), isStatic: true)],
+            settings: new(default, FrictionRaw: S / 3, WarmStart: false), scaleProfile: RigidWorldScaleProfile.Test1024));
+        var jointBodies = Enumerable.Range(0, 16).Select(i => Box((uint)(10 + i * 7), new(i * S, S / 8, 0))).ToArray();
+        var chain = Enumerable.Range(0, 15).Select(i => new JointDefinition((uint)i + 1, JointKind.BallSocket,
+            jointBodies[i].State.Definition.Id, jointBodies[i + 1].State.Definition.Id,
+            new(S / 2, 0, 0), new(-S / 2, 0, 0), default, default, default, default)).ToArray();
+        yield return ("ordinary-joint-contact-dependency", new(jointBodies, [new(Floor, PhysicsVector3.UnitY, 0)],
+            new(new(0, -S, 0), FrictionRaw: S / 2), joints: chain, scaleProfile: RigidWorldScaleProfile.Test1024));
+        var large = Enumerable.Range(0, 4000).Select(i => new ContactBody(new(new((uint)i + 1, RigidShape.Sphere, S, new(S / 8, 0, 0)),
+            i < 128 ? new(i % 16 * S, S / 8, i / 16 * S) : new(i % 64 * S, 8 * S, i / 64 * S),
+            default, PhysicsQuaternion.Identity, default), i >= 128)).ToArray();
+        yield return ("4000-roster-active128-static3872", new(large, [new(Floor, PhysicsVector3.UnitY, 0)],
+            new(new(0, -S, 0), FrictionRaw: S / 2), scaleProfile: RigidWorldScaleProfile.Test4096));
+    }
+
+    internal static byte[] Events(DynamicsStepResult result)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         void Vector(PhysicsVector3 vector) { writer.Write(vector.XRaw); writer.Write(vector.YRaw); writer.Write(vector.ZRaw); }
@@ -136,6 +231,7 @@ internal static class Program
     private static void Verify(Utf8JsonWriter writer)
     {
         var checks = new List<string>(); var hashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var observations = new List<(string Scene, int Tick, RigidSolverJobStatistics Statistics)>();
         void Check(bool valid, string name) { Require(valid, name); checks.Add(name); }
         void Trace(string name, RigidDynamicsWorld source, Action<RigidDynamicsWorld>? checkScene = null)
         {
@@ -154,12 +250,49 @@ internal static class Program
                 {
                     var result = parallel.StepJobs(scheduler);
                     Check(expected[tick].Save.AsSpan().SequenceEqual(Canonical(parallel)) && expected[tick].Events.AsSpan().SequenceEqual(Events(result)), name + "-worker" + workers + "-tick" + (tick + 1));
+                    observations.Add((name, tick + 1, parallel.LastSolverJobStatistics));
+                    if (ColumnBodies is not null && !Legacy)
+                    {
+                        if (name == "dense64" && workers == 4)
+                            Check(Observation(parallel.LastSolverJobStatistics, ColumnBodies) == 64
+                                && Observation(parallel.LastSolverJobStatistics, Waves) == 0
+                                && Observation(parallel.LastSolverJobStatistics, WaveRanges) == 0,
+                                "dense64-new-columns-and-automatic-thin-wave-fallback-tick" + (tick + 1));
+                        if (name == "dense64-moving-batch" && workers == 4)
+                            Check(Observation(parallel.LastSolverJobStatistics, NarrowPairs) > 0
+                                && Observation(parallel.LastSolverJobStatistics, NarrowRanges) > 0,
+                                "dense64-moving-new-pair-batch-tick" + (tick + 1));
+                        if (name == "4000-roster-active128-static3872")
+                            Check(Observation(parallel.LastSolverJobStatistics, ColumnBodies) == 128,
+                                "4000-active128-packed-worker" + workers + "-tick" + (tick + 1));
+                    }
                     if (tick == 0) parallel = RigidDynamicsWorld.Load(parallel.Save());
+                }
+            }
+            if (name == "dense64" && ExplicitVelocityWaves is not null && !Legacy)
+            {
+                foreach (int workers in new[] { 1, 2, 4 })
+                {
+                    using var scheduler = new JobScheduler(workers); var explicitOwner = RigidDynamicsWorld.Load(initial);
+                    for (int tick = 0; tick < 2; tick++)
+                    {
+                        var result = (DynamicsStepResult)ExplicitVelocityWaves.Invoke(explicitOwner, [scheduler, null, null])!;
+                        var statistics = explicitOwner.LastSolverJobStatistics;
+                        Check(expected[tick].Save.AsSpan().SequenceEqual(Canonical(explicitOwner))
+                            && expected[tick].Events.AsSpan().SequenceEqual(Events(result))
+                            && Observation(statistics, ColumnBodies) == 64
+                            && (workers == 1 ? Observation(statistics, Waves) == 0 && Observation(statistics, WaveRanges) == 0
+                                : Observation(statistics, Waves) > 0 && Observation(statistics, WaveRanges) > 0),
+                            "dense64-explicit-velocity-waves-exact-and-adoption-worker" + workers + "-tick" + (tick + 1));
+                        observations.Add(("dense64-explicit-velocity-waves", tick + 1, statistics));
+                        if (tick == 0) explicitOwner = RigidDynamicsWorld.Load(explicitOwner.Save());
+                    }
                 }
             }
             var fork = source.Fork(); fork.Step(); Check(initial.AsSpan().SequenceEqual(source.Save()) && expected[0].Save.AsSpan().SequenceEqual(fork.Save()), name + "-fork-owner");
         }
         foreach (string name in FixtureNames) Trace(name, Fixture(name));
+        foreach (var fixture in StructureFixtures()) Trace(fixture.Name, fixture.World);
         var orientation = new PhysicsQuaternion(S / 4, S / 5, S / 7, S);
         Require(orientation.TryNormalize(out orientation), "hinge-normalize"); orientation = orientation.Canonicalize();
         foreach (bool geometry in new[] { false, true })
@@ -226,10 +359,56 @@ internal static class Program
             Check(reference.Save().AsSpan().SequenceEqual(Canonical(retry)) && Events(expectedResult).AsSpan().SequenceEqual(Events(actualResult)), "late-bound-retry-worker" + workers);
         }
         hashes["late-bound/initial"] = Hash(beforeFailure); hashes["late-bound/error"] = errorCode!;
+#if WORLD_CONSTRAINT_WAVES
+        VerifyConstraintWaves(Check);
+#endif
         writer.WriteStartArray("checks"); foreach (string check in checks) writer.WriteStringValue(check); writer.WriteEndArray();
+        writer.WriteStartArray("observations"); foreach (var observation in observations)
+        { writer.WriteStartObject(); writer.WriteString("scene", observation.Scene); writer.WriteNumber("tick", observation.Tick); WriteStatistics(writer, observation.Statistics); writer.WriteEndObject(); } writer.WriteEndArray();
         writer.WriteStartObject("authorityHashes"); foreach (var pair in hashes) writer.WriteString(pair.Key, pair.Value); writer.WriteEndObject();
-        writer.WriteString("scope", "Public raw World only: connected64 GeometryBox/Plane1096 contacts, coupled6Box/3Ball/Plane24 contacts, full two-Tick Save/events with workers1/2/4 and midpoint Load, independent Fork, generally rotated raw/Geometry Hinge, non-contiguous IDs and shared Static closure with same-count endpoint replacement/merge/split, explicit materials, Plane/Mesh proxy fallback, legal initial state then late drift-bound failure/full rollback and successful retry. Same checks can run under process-fixed Legacy preparation. No private reflection, Session/ECS, broad prior suite or GPU.");
+        writer.WriteString("scope", "Existing79 focused World boundaries plus generally rotated raw Sphere/Box friction, tiny CompoundHull contact, ordinary Ball/contact dependencies and a4000-body roster with128 dynamic Floor contacts/3872 remote Static Sphere (no all-dynamic Sleep claim or large cost). Complete two-Tick Save/events, workers1/2/4, midpoint Load and Fork. Automatic dense Jobs adopts columns but keeps thin waves serial. If the fixed-signature public StepJobsWithVelocityWaves method exists, six separate derived checks verify two-Tick serial Save/event equality and explicit wave adoption on workers1/2/4; baseline absence is skipped. Public-property/method reflection is fixed-name and excluded from authority hashes. Legacy keeps exact authority but disables new adoption. No private cache/receipt reflection, scratch patch, long trace, previous broad suite or GPU. Session/ECS is a separate CoreCLR-only case.");
     }
+
+#if WORLD_CONSTRAINT_WAVES
+    // Link the product's pure helper into this diagnostic assembly. No World
+    // field/cache is patched or privately reflected.
+    private static void VerifyConstraintWaves(Action<bool, string> check)
+    {
+        var endpoints = new (int A, int B)[64]; endpoints[0] = (0, 1); endpoints[1] = (0, 2); endpoints[2] = (3, 4);
+        for (int i = 3; i < endpoints.Length; i++) endpoints[i] = (5 + (i - 3) * 2, 6 + (i - 3) * 2);
+        bool[] writable = Enumerable.Repeat(true, 127).ToArray();
+        void Apply(long[] values, int row)
+        {
+            var (a, b) = endpoints[row]; long va = checked(values[a] * 17 + row + 1), vb = checked(values[b] * 19 - row - 1);
+            values[a] = va; values[b] = vb; // Only a completely successful row commits.
+        }
+        var expected = Enumerable.Repeat(3L, writable.Length).ToArray();
+        for (int i = 0; i < endpoints.Length; i++) Apply(expected, i);
+        foreach (int workers in new[] { 1, 2, 4 })
+        {
+            using var scheduler = new JobScheduler(workers);
+            var actual = Enumerable.Repeat(3L, writable.Length).ToArray();
+            var waves = new RigidConstraintWaves(endpoints, writable, scheduler); waves.Execute(row => Apply(actual, row));
+            check(actual.SequenceEqual(expected) && (workers == 1 ? waves.ParallelWaveCount == 0 : waves.ParallelWaveCount > 0 && waves.JobRanges > 0),
+                "pure-wave-canonical-endpoint-order-and-adoption-worker" + workers);
+            int ordinal = 0, earlyWaveFailure = 0, lowRowFailure = 0, drained = 0; string? failure = null;
+            var faults = new RigidConstraintWaves(endpoints, writable, scheduler);
+            try
+            {
+                faults.Execute(row =>
+                {
+                    if (row == 2) { earlyWaveFailure = Interlocked.Increment(ref ordinal); throw new InvalidOperationException("later-row2-earlier-wave"); }
+                    if (row == 1) { lowRowFailure = Interlocked.Increment(ref ordinal); throw new InvalidOperationException("canonical-row1-later-wave"); }
+                    if (row >= 3) Interlocked.Increment(ref drained);
+                });
+            }
+            catch (InvalidOperationException error) { failure = error.Message; }
+            check(failure == "canonical-row1-later-wave" && earlyWaveFailure > 0 && lowRowFailure > earlyWaveFailure && drained == 61,
+                "pure-wave-first-canonical-failure-after-earlier-wave-drain-worker" + workers);
+            scheduler.Schedule(new JobGraph()).Complete();
+        }
+    }
+#endif
 
     private readonly record struct Sample(double Wall, long Allocated, int Gen0, int Gen1, int Gen2, RigidStepTiming Phase);
     private static void Measure(Utf8JsonWriter writer, bool phase)
@@ -237,17 +416,18 @@ internal static class Program
         int warm = phase ? 2 : 32, count = phase ? 4 : 32;
         writer.WriteNumber("warmTicks", warm); writer.WriteNumber("measuredTicks", count); writer.WriteBoolean("timingEnabled", phase);
         writer.WriteStartArray("windows");
-        foreach (string name in FixtureNames)
+        foreach (string name in FixtureNames) foreach (int workers in new[] { 0, 4 })
         {
+            using var scheduler = workers == 0 ? null : new JobScheduler(workers);
             var seed = Canonical(Fixture(name)); var owner = RigidDynamicsWorld.Load(seed);
-            for (int i = 0; i < warm; i++) owner.Step();
+            for (int i = 0; i < warm; i++) Step(owner, scheduler);
             byte[] start = Canonical(owner); var samples = new Sample[count]; var phaseEvents = phase ? new DynamicsStepResult[count] : null;
             owner.EnableStepTiming(phase); long windowAllocated = GC.GetTotalAllocatedBytes(true); int[] windowGc = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)];
             long windowStart = Stopwatch.GetTimestamp();
             for (int i = 0; i < count; i++)
             {
                 long allocated = GC.GetTotalAllocatedBytes(false); int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2); long started = Stopwatch.GetTimestamp();
-                var result = owner.Step(); if (phaseEvents is not null) phaseEvents[i] = result;
+                var result = Step(owner, scheduler); if (phaseEvents is not null) phaseEvents[i] = result;
                 double wall = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                 samples[i] = new(wall, GC.GetTotalAllocatedBytes(false) - allocated, GC.CollectionCount(0) - g0, GC.CollectionCount(1) - g1, GC.CollectionCount(2) - g2, phase ? owner.LastStepTiming : default);
             }
@@ -264,6 +444,7 @@ internal static class Program
             string eventHash = Convert.ToHexStringLower(events.GetHashAndReset());
             var times = samples.Select(s => s.Wall).Order().ToArray();
             writer.WriteStartObject(); writer.WriteString("fixture", name); writer.WriteNumber("bodies", name == "dense64" ? 64 : 6);
+            writer.WriteNumber("workers", workers); if (scheduler is not null) WriteStatistics(writer, owner.LastSolverJobStatistics);
             writer.WriteNumber("initialContacts", name == "dense64" ? 1096 : 24); writer.WriteNumber("initialJoints", name == "dense64" ? 0 : 3);
             writer.WriteString("startSaveSha256", Hash(start)); writer.WriteString("finalSaveSha256", Hash(final)); writer.WriteString("untimedEventTraceSha256", eventHash);
             writer.WriteNumber("windowMilliseconds", windowWall); writer.WriteNumber("meanMilliseconds", samples.Average(s => s.Wall)); writer.WriteNumber("medianMilliseconds", Percentile(times, .5));
@@ -280,7 +461,7 @@ internal static class Program
             writer.WriteEndArray(); writer.WriteEndObject();
         }
         writer.WriteEndArray();
-        writer.WriteString("scope", "Two public raw serial World windows only; timing-OFF warm32/measured32 is a short whole-Tick cost comparison, separate timing-ON warm2/measured4 is instrumented phase diagnosis. Normal CoreCLR JIT flags unset and natural GC, no forced collection. Constructor, Save/Load, getters, hash, JSON and complete replay are outside windows. Step results are discarded in cost windows; event hashes are from untimed complete replay, whose final Save equals the measured owner. Phase windows retain four returned event arrays and compare them to that replay outside timing. Per-Tick clocks/GC/all-thread allocation observations add bookkeeping overhead. Phase boundaries partition the Tick; position/narrow-function fields overlap and are not added to total. Default portable x64 NativeAOT executable without instruction-set override, no shared native DLL or host/GPU/64Hz certification.");
+        writer.WriteString("scope", "Four public World windows: dense64/coupled6 times serial/automatic Jobs4, timing-OFF warm32/measured32. Optional timing-ON warm2/measured4 is separate and not requested by default. Normal JIT and natural GC, no forced collection. Constructor, Save/Load, getters, hash, JSON, new public-property observations and complete serial replay are outside windows. Measured event arrays are discarded; measured final Save equals the untimed serial replay's final Save, and event hashes compare untimed replay traces across products. Phase retained events are compared outside timing. Per-Tick clocks/GC/all-thread allocation add bookkeeping overhead. Narrow detail timers are coordinator ThreadStatic only and do not include worker Narrow calls; Tick boundary wall includes Complete. Overlapping phase fields are not added to total. Coupled6 remains an existing fallback numeric mode, not a Projection/wave speed proof. Portable x64 NativeAOT without instruction override; no GPU/host/64Hz certification.");
     }
 
     private static double Percentile(double[] sorted, double percentile) => sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * percentile) - 1, 0, sorted.Length - 1)];

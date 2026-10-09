@@ -274,8 +274,8 @@ public sealed partial class RigidDynamicsWorld
             {
                 if(scheduler is null || !TrySolveVelocityJobs(scheduler,candidate,states,contacts,target,normal,tangent,jointOrder,shapeMode,jobStatistics!,workspaces:velocityWorkspaces))
                 {
-                    jobStatistics?.SerialVelocity();
-                    SolveOrdinaryVelocityPhase(candidate,states,contacts,target,normal,tangent,jointOrder,shapeMode,workspace:velocityWorkspaces.Serial);
+                    SolveOrdinaryVelocityPhase(candidate,states,contacts,target,normal,tangent,jointOrder,shapeMode,workspace:velocityWorkspaces.Serial,
+                        scheduler:scheduler,statistics:jobStatistics);
                 }
             }
             timing?.Boundary(StepTimingPhase.Velocity);

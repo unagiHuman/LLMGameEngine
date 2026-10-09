@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[計算用SoA・Narrowphaseバッチ・拘束フェーズ](physics-large-world-progress.md#工程13計算用soanarrowphaseバッチ拘束フェーズ)／[契約](../spec/physics-ecs-structure-v1.md)|追加工程13。両runtimeの旧121／新143確認・77権威項目、Core実Session後段失敗／再開が一致。通常Jobs4のdense平均CoreCLR55.589→46.406ms／AOT92.769→81.014ms、割当微増・Core最大悪化。幅6の並列化悪化を保持し通常幅16／明示試行を分離。一般ECS数値チャンク・位置連成・密集64Hzは残る|
 |[Worldの接触・Joint拘束準備](physics-large-world-progress.md#工程12worldの接触joint拘束準備)／[契約](../spec/physics-world-preparation-v1.md)|追加工程12。通常／Legacy各4製品の79確認・47権威項目、全保存／event一致。実Tickのendpoint配列・回転行列再利用。dense平均CoreCLR54.826→52.337ms／AOT92.426→89.260ms、割当は微増、Core短期phase悪化も保持。既定x64 AOTはこの条件で遅く、密集64Hz未達|
 |[連続配列・SIMD・Jobs・NativeAOTのAABB実験](physics-large-world-progress.md#工程11連続配列simdjobsnativeaotのaabb実験)／[契約](../spec/physics-aabb-simd-v1.md)|追加工程11。両runtime各27確認・30hash一致。4,096高hitの256bitはCoreCLR5.091→3.628µs／AOT6.493→3.552µs、早期拒否は悪化。packingと小batch Jobsの費用を記録し、World／treeへ自動採用せず。NativeAOTはAVX2専用|
 |[密集の整数除算・座標変換・Tick内scratch](physics-large-world-progress.md#工程10密集の整数除算座標変換tick内scratch)／[契約](../spec/physics-dense-scratch-v1.md)|追加工程10。除算854／座標変換312境界と21public・保存／event一致。密集64Boxの短い通常JIT平均61.023→52.864ms、割当11.638→10.128MB/Tick。初回悪化を保持し、密集64Hzは未達|

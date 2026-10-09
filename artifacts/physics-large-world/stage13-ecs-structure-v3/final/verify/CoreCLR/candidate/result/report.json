@@ -1,0 +1,1693 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "case": "verify",
+  "runtime": "CoreCLR",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": true,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": true,
+  "avx2Supported": true,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "checks": [
+    "dense64-worker1-tick1",
+    "dense64-worker1-tick2",
+    "dense64-worker2-tick1",
+    "dense64-worker2-tick2",
+    "dense64-worker4-tick1",
+    "dense64-new-columns-and-automatic-thin-wave-fallback-tick1",
+    "dense64-worker4-tick2",
+    "dense64-new-columns-and-automatic-thin-wave-fallback-tick2",
+    "dense64-explicit-velocity-waves-exact-and-adoption-worker1-tick1",
+    "dense64-explicit-velocity-waves-exact-and-adoption-worker1-tick2",
+    "dense64-explicit-velocity-waves-exact-and-adoption-worker2-tick1",
+    "dense64-explicit-velocity-waves-exact-and-adoption-worker2-tick2",
+    "dense64-explicit-velocity-waves-exact-and-adoption-worker4-tick1",
+    "dense64-explicit-velocity-waves-exact-and-adoption-worker4-tick2",
+    "dense64-fork-owner",
+    "coupled6-worker1-tick1",
+    "coupled6-worker1-tick2",
+    "coupled6-worker2-tick1",
+    "coupled6-worker2-tick2",
+    "coupled6-worker4-tick1",
+    "coupled6-worker4-tick2",
+    "coupled6-fork-owner",
+    "dense64-moving-batch-worker1-tick1",
+    "dense64-moving-batch-worker1-tick2",
+    "dense64-moving-batch-worker2-tick1",
+    "dense64-moving-batch-worker2-tick2",
+    "dense64-moving-batch-worker4-tick1",
+    "dense64-moving-new-pair-batch-tick1",
+    "dense64-moving-batch-worker4-tick2",
+    "dense64-moving-new-pair-batch-tick2",
+    "dense64-moving-batch-fork-owner",
+    "raw-box-general-q-friction-worker1-tick1",
+    "raw-box-general-q-friction-worker1-tick2",
+    "raw-box-general-q-friction-worker2-tick1",
+    "raw-box-general-q-friction-worker2-tick2",
+    "raw-box-general-q-friction-worker4-tick1",
+    "raw-box-general-q-friction-worker4-tick2",
+    "raw-box-general-q-friction-fork-owner",
+    "raw-sphere-general-q-friction-worker1-tick1",
+    "raw-sphere-general-q-friction-worker1-tick2",
+    "raw-sphere-general-q-friction-worker2-tick1",
+    "raw-sphere-general-q-friction-worker2-tick2",
+    "raw-sphere-general-q-friction-worker4-tick1",
+    "raw-sphere-general-q-friction-worker4-tick2",
+    "raw-sphere-general-q-friction-fork-owner",
+    "tiny-compound-hull-contact-worker1-tick1",
+    "tiny-compound-hull-contact-worker1-tick2",
+    "tiny-compound-hull-contact-worker2-tick1",
+    "tiny-compound-hull-contact-worker2-tick2",
+    "tiny-compound-hull-contact-worker4-tick1",
+    "tiny-compound-hull-contact-worker4-tick2",
+    "tiny-compound-hull-contact-fork-owner",
+    "ordinary-joint-contact-dependency-worker1-tick1",
+    "ordinary-joint-contact-dependency-worker1-tick2",
+    "ordinary-joint-contact-dependency-worker2-tick1",
+    "ordinary-joint-contact-dependency-worker2-tick2",
+    "ordinary-joint-contact-dependency-worker4-tick1",
+    "ordinary-joint-contact-dependency-worker4-tick2",
+    "ordinary-joint-contact-dependency-fork-owner",
+    "4000-roster-active128-static3872-worker1-tick1",
+    "4000-active128-packed-worker1-tick1",
+    "4000-roster-active128-static3872-worker1-tick2",
+    "4000-active128-packed-worker1-tick2",
+    "4000-roster-active128-static3872-worker2-tick1",
+    "4000-active128-packed-worker2-tick1",
+    "4000-roster-active128-static3872-worker2-tick2",
+    "4000-active128-packed-worker2-tick2",
+    "4000-roster-active128-static3872-worker4-tick1",
+    "4000-active128-packed-worker4-tick1",
+    "4000-roster-active128-static3872-worker4-tick2",
+    "4000-active128-packed-worker4-tick2",
+    "4000-roster-active128-static3872-fork-owner",
+    "rotated-hinge-raw-worker1-tick1",
+    "rotated-hinge-raw-worker1-tick2",
+    "rotated-hinge-raw-worker2-tick1",
+    "rotated-hinge-raw-worker2-tick2",
+    "rotated-hinge-raw-worker4-tick1",
+    "rotated-hinge-raw-worker4-tick2",
+    "rotated-hinge-raw-fork-owner",
+    "rotated-hinge-geometry-worker1-tick1",
+    "rotated-hinge-geometry-worker1-tick2",
+    "rotated-hinge-geometry-worker2-tick1",
+    "rotated-hinge-geometry-worker2-tick2",
+    "rotated-hinge-geometry-worker4-tick1",
+    "rotated-hinge-geometry-worker4-tick2",
+    "rotated-hinge-geometry-fork-owner",
+    "material-plane-proxy-present",
+    "material-plane-worker1-tick1",
+    "material-plane-worker1-tick2",
+    "material-plane-worker2-tick1",
+    "material-plane-worker2-tick2",
+    "material-plane-worker4-tick1",
+    "material-plane-worker4-tick2",
+    "material-plane-fork-owner",
+    "mesh-proxy-present",
+    "mesh-proxy-worker1-tick1",
+    "mesh-proxy-worker1-tick2",
+    "mesh-proxy-worker2-tick1",
+    "mesh-proxy-worker2-tick2",
+    "mesh-proxy-worker4-tick1",
+    "mesh-proxy-worker4-tick2",
+    "mesh-proxy-fork-owner",
+    "same-count-replaced-endpoint",
+    "shared-static-worker1",
+    "shared-static-worker1-scheduled-private-layouts",
+    "changed-endpoint-worker1",
+    "shared-static-worker2",
+    "shared-static-worker2-scheduled-private-layouts",
+    "changed-endpoint-worker2",
+    "shared-static-worker4",
+    "shared-static-worker4-scheduled-private-layouts",
+    "changed-endpoint-worker4",
+    "contact-split-after-replaced-endpoint",
+    "contact-split-worker1-tick1",
+    "contact-split-worker1-tick2",
+    "contact-split-worker2-tick1",
+    "contact-split-worker2-tick2",
+    "contact-split-worker4-tick1",
+    "contact-split-worker4-tick2",
+    "contact-split-fork-owner",
+    "contact-merge-restores-count",
+    "contact-merge-worker1-tick1",
+    "contact-merge-worker1-tick2",
+    "contact-merge-worker2-tick1",
+    "contact-merge-worker2-tick2",
+    "contact-merge-worker4-tick1",
+    "contact-merge-worker4-tick2",
+    "contact-merge-fork-owner",
+    "late-bound-rigid-contact-preparation-present",
+    "late-bound-held-worker0",
+    "late-bound-retry-worker0",
+    "late-bound-held-worker1",
+    "late-bound-retry-worker1",
+    "late-bound-held-worker2",
+    "late-bound-retry-worker2",
+    "late-bound-held-worker4",
+    "late-bound-retry-worker4",
+    "pure-wave-canonical-endpoint-order-and-adoption-worker1",
+    "pure-wave-first-canonical-failure-after-earlier-wave-drain-worker1",
+    "pure-wave-canonical-endpoint-order-and-adoption-worker2",
+    "pure-wave-first-canonical-failure-after-earlier-wave-drain-worker2",
+    "pure-wave-canonical-endpoint-order-and-adoption-worker4",
+    "pure-wave-first-canonical-failure-after-earlier-wave-drain-worker4"
+  ],
+  "observations": [
+    {
+      "scene": "dense64",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "dense64",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "dense64",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-explicit-velocity-waves",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-explicit-velocity-waves",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-explicit-velocity-waves",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 864,
+        "velocityWaveJobRanges": 932,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 2
+      }
+    },
+    {
+      "scene": "dense64-explicit-velocity-waves",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 864,
+        "velocityWaveJobRanges": 932,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-explicit-velocity-waves",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 864,
+        "velocityWaveJobRanges": 1092,
+        "narrowphaseBodyPairs": 210,
+        "narrowphaseJobRanges": 4
+      }
+    },
+    {
+      "scene": "dense64-explicit-velocity-waves",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 864,
+        "velocityWaveJobRanges": 1092,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "coupled6",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "coupled6",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "coupled6",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "coupled6",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "coupled6",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "coupled6",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 12,
+        "velocityJobRanges": 12,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 6,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving-batch",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving-batch",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "dense64-moving-batch",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 8
+      }
+    },
+    {
+      "scene": "dense64-moving-batch",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 8
+      }
+    },
+    {
+      "scene": "dense64-moving-batch",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 16
+      }
+    },
+    {
+      "scene": "dense64-moving-batch",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 64,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 840,
+        "narrowphaseJobRanges": 16
+      }
+    },
+    {
+      "scene": "raw-box-general-q-friction",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-box-general-q-friction",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-box-general-q-friction",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-box-general-q-friction",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-box-general-q-friction",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-box-general-q-friction",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-sphere-general-q-friction",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-sphere-general-q-friction",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-sphere-general-q-friction",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-sphere-general-q-friction",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-sphere-general-q-friction",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "raw-sphere-general-q-friction",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "tiny-compound-hull-contact",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "tiny-compound-hull-contact",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "tiny-compound-hull-contact",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "tiny-compound-hull-contact",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "tiny-compound-hull-contact",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "tiny-compound-hull-contact",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ordinary-joint-contact-dependency",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 16,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ordinary-joint-contact-dependency",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 16,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ordinary-joint-contact-dependency",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 16,
+        "velocityWaves": 76,
+        "velocityWaveJobRanges": 36,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ordinary-joint-contact-dependency",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 16,
+        "velocityWaves": 76,
+        "velocityWaveJobRanges": 36,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ordinary-joint-contact-dependency",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 16,
+        "velocityWaves": 76,
+        "velocityWaveJobRanges": 68,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "ordinary-joint-contact-dependency",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 16,
+        "velocityWaves": 76,
+        "velocityWaveJobRanges": 68,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "4000-roster-active128-static3872",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 512,
+        "velocityJobRanges": 4,
+        "positionIslandJobs": 8192,
+        "positionJobRanges": 64,
+        "velocityColumnBodies": 128,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "4000-roster-active128-static3872",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 512,
+        "velocityJobRanges": 4,
+        "positionIslandJobs": 8192,
+        "positionJobRanges": 64,
+        "velocityColumnBodies": 128,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "4000-roster-active128-static3872",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 512,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8192,
+        "positionJobRanges": 128,
+        "velocityColumnBodies": 128,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "4000-roster-active128-static3872",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 512,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8192,
+        "positionJobRanges": 128,
+        "velocityColumnBodies": 128,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "4000-roster-active128-static3872",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 512,
+        "velocityJobRanges": 16,
+        "positionIslandJobs": 8192,
+        "positionJobRanges": 256,
+        "velocityColumnBodies": 128,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "4000-roster-active128-static3872",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 512,
+        "velocityJobRanges": 16,
+        "positionIslandJobs": 8192,
+        "positionJobRanges": 256,
+        "velocityColumnBodies": 128,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-raw",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-raw",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-raw",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-raw",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-raw",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-raw",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-geometry",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-geometry",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-geometry",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-geometry",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-geometry",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "rotated-hinge-geometry",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "material-plane",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "material-plane",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "material-plane",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "material-plane",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "material-plane",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "material-plane",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "mesh-proxy",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "mesh-proxy",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "mesh-proxy",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "mesh-proxy",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "mesh-proxy",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "mesh-proxy",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-split",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-split",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-split",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-split",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-split",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-split",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 0,
+        "velocityJobRanges": 0,
+        "positionIslandJobs": 0,
+        "positionJobRanges": 0,
+        "velocityColumnBodies": 1,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-merge",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-merge",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 1,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-merge",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-merge",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 2,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-merge",
+      "tick": 1,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    },
+    {
+      "scene": "contact-merge",
+      "tick": 2,
+      "jobStatistics": {
+        "workers": 4,
+        "velocityIslandJobs": 8,
+        "velocityJobRanges": 8,
+        "positionIslandJobs": 8,
+        "positionJobRanges": 8,
+        "velocityColumnBodies": 2,
+        "velocityWaves": 0,
+        "velocityWaveJobRanges": 0,
+        "narrowphaseBodyPairs": 0,
+        "narrowphaseJobRanges": 0
+      }
+    }
+  ],
+  "authorityHashes": {
+    "4000-roster-active128-static3872/initial": "e2656e57e76df5f00646e4634f21a9995daa82b3fec6e8cdc0845d39658c88e1",
+    "4000-roster-active128-static3872/tick1/events": "d1b0cf6f7e86de7036cd65a7b4820c150f3ce45cf8b76b51ca9296c5a596a37f",
+    "4000-roster-active128-static3872/tick1/save": "9525c5a0a5695bd230a275f3eebb4a2ba5ed9f6c24101c5f79e59b7798d34237",
+    "4000-roster-active128-static3872/tick2/events": "2cd6c7217aaab0bd89f4a9ce9a563216bc5bd5cd2fd6d7ea788835fdbaa6f364",
+    "4000-roster-active128-static3872/tick2/save": "2fd9c4c637c18b95c42776d2727686fca359fade28e539ce6502ff396c5d643f",
+    "contact-merge/initial": "554c90019922aab1db040e6a3130bca1c4b4f0f992eed6b3bc65bc8c8379f4a8",
+    "contact-merge/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-merge/tick1/save": "8edfc93a7b086265f8cad3da0f85bd02e9696bcc4149d3405ce3d9fc52d487d5",
+    "contact-merge/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-merge/tick2/save": "7cf71392a21797e3b64528303d8b8346fb3b8db78847fd014165acadde177b6a",
+    "contact-split/initial": "baaef0e289df9e8f8f915197a502473417a4a958f70a395b67f76a4a3baba14b",
+    "contact-split/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-split/tick1/save": "bb3cc6bfd2fcbe493ce445e5b635d22ae1c4a4f40919746a94ede6ef10301d71",
+    "contact-split/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-split/tick2/save": "908d2f68348acacc797d540729410242a690d14a67b8f3af1b64bfbb38747886",
+    "coupled6/initial": "b1489e2565384a0c3922bc85000ef893851b29755d5194badf564dd9834f62ea",
+    "coupled6/tick1/events": "2d8370cde0d48a66ae8e1158b7bdadca74804b87e3aa21d00f098de91a1ba838",
+    "coupled6/tick1/save": "0f0d90b8ecd2610b71db7aabcbb3fda782d29b7c395f3bd79b5e7b806e18590a",
+    "coupled6/tick2/events": "fbaaa149f26bc6a7a06d5fe91f8391bd73895ab847a4df75e402193b59bce885",
+    "coupled6/tick2/save": "452b3dbb135d894fbd2afc17b6404c598c3a24759ca96cdcdc19981bbdd036ca",
+    "dense64-moving-batch/initial": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b",
+    "dense64-moving-batch/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving-batch/tick1/save": "e107eb280fd69917fee7c02a44e71f295a39230341744c3fd179db0be38b2ec2",
+    "dense64-moving-batch/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving-batch/tick2/save": "b41be9dc0e37347ad4c0c230508b2ef82ac1767907108d18d4fd64791f8b1841",
+    "dense64/initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+    "dense64/tick1/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "dense64/tick1/save": "a63b1a471b0f108981cfa858f25b567b7c1f54ec83047fd36daf78a4aa0f4baf",
+    "dense64/tick2/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "dense64/tick2/save": "cd93b834449b29a6c3f7efbd2638f17f962f286904b664a0e30604058bbb1279",
+    "late-bound/error": "DYNAMICS_BOUNDS",
+    "late-bound/initial": "15a989006e0b2932d61a8768d1b349c0e39185ef02388c83bdc2f80c9cebab60",
+    "material-plane/initial": "f22607c6eaeecf9b0317980e1d9086ab0381cb92552e825fca4e4d34e853d988",
+    "material-plane/tick1/events": "f54333d415f6f59712df0fee2b128d79137191021f38424eec81c2062d77ce03",
+    "material-plane/tick1/save": "00236499a961182602691413398ce5c050a6f0ff92f211d432b9d6b03622bc7f",
+    "material-plane/tick2/events": "f113a5c7fc35c9bb8ccf92a41255a000302c1631011b422234e240f28c92f776",
+    "material-plane/tick2/save": "42dc7cd25db02ddabbc75a06ab9d0ec08a10e179bffa6fd84c9698760161f99d",
+    "mesh-proxy/initial": "199d8443046ad7103fa2539af35e1b22414fc0b0bb2acbbd888edb8d31b784da",
+    "mesh-proxy/tick1/events": "f1d8543b8d71bc68719b64f61f6478dbfdf5e6b90c34a26bd81834b291af057f",
+    "mesh-proxy/tick1/save": "3909af7abdbea9643ccda795b186327b991a32f5438996fbad0d5a27c7c8a237",
+    "mesh-proxy/tick2/events": "ec16834d76ea8729b40ced3230ebe31c9d0e52123d94bc1a123a64a6f2bb048c",
+    "mesh-proxy/tick2/save": "892d89af4f2aa566aa334f31fe341b648a1b8817f2917fe3486a98a605ae2009",
+    "ordinary-joint-contact-dependency/initial": "b98f5af30a4553725db058d7cc735a2cad3158f9b5a09b0aa8533b89799f58fa",
+    "ordinary-joint-contact-dependency/tick1/events": "55b2c702bd5e8c60a9c45698a66e80bd26dd859fbcd1a2f806b01559da6a2ac6",
+    "ordinary-joint-contact-dependency/tick1/save": "34ee8898301ccc362b1dc545f7de899cc3f75fbc824cb8d4ae32cd89f5bd6e93",
+    "ordinary-joint-contact-dependency/tick2/events": "7eadb881d19e1d526f3106b1cef6f71a105c34f7c9a9f6989b050dcca95808d3",
+    "ordinary-joint-contact-dependency/tick2/save": "9ae256e305046c01f6a478bb4b0f3f29bc8c7757eb828a5c4c172382566cbb17",
+    "raw-box-general-q-friction/initial": "1c39bd1dee67be080354f6e3d5b4e765f6b5b51e84745f72e148f196aefdb077",
+    "raw-box-general-q-friction/tick1/events": "53572d0796faf3cf6feddde696149db8ecdcff5362609e88c67c749aa53207d0",
+    "raw-box-general-q-friction/tick1/save": "c82a2c4bd804463ebabd1dfa18c30008aa697fe9f867af3b35c6d6e869771f64",
+    "raw-box-general-q-friction/tick2/events": "4d6051918323facbf76e55430a3f93dcf72fd747180b2f08960fe5efb182c384",
+    "raw-box-general-q-friction/tick2/save": "89f786a8d8b8cb733075011e5471ff97957c6dcf6cac1ac39850dfd5ddc6279f",
+    "raw-sphere-general-q-friction/initial": "5a55cef7d9e4f0f8e8dcc3da69dae143635cd186dc4dad42c537a55b9218819b",
+    "raw-sphere-general-q-friction/tick1/events": "7a2a3c08938f4605052c9cb7fb8967544f7ac1d82c87adaf56c5ee49e72eab6e",
+    "raw-sphere-general-q-friction/tick1/save": "bcddf3303c57f73e13b59f0aa684819d0da55d8f4e1daa24b1a31bfd76e7b92d",
+    "raw-sphere-general-q-friction/tick2/events": "e9a7759893e389b8982d3476d6e8a6b58dd8aebf677d567e75485b9bda4a35e7",
+    "raw-sphere-general-q-friction/tick2/save": "549251990d15f68ac80d81cd553eed00618e2a781f261b80771150d6f43128eb",
+    "rotated-hinge-geometry/initial": "7440a312ef49d8bd21602070291ac505bab3282e14a634468f79666394b08813",
+    "rotated-hinge-geometry/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "rotated-hinge-geometry/tick1/save": "8b2063b752475541c162d51b73908fd33600643463ea1c1a6ae9645b399a2dff",
+    "rotated-hinge-geometry/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "rotated-hinge-geometry/tick2/save": "cdbc6880a01eb2bcaa82511c8b92798532a435f589bd59a7976ee14882615fb5",
+    "rotated-hinge-raw/initial": "e0c6d40c6cd87b95823ed48e03b36880b3304b24c47543c26035e936c46fabc6",
+    "rotated-hinge-raw/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "rotated-hinge-raw/tick1/save": "69cbd8751885bb04cb58d08a13905577854fdc73b1f903ebd6173a23ad7f1e01",
+    "rotated-hinge-raw/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "rotated-hinge-raw/tick2/save": "c937f91fc4f4c474318c0e194e47c058d9b9175382f1bb9bf42b7c88c1abe4ff",
+    "shared-static/changed": "554c90019922aab1db040e6a3130bca1c4b4f0f992eed6b3bc65bc8c8379f4a8",
+    "shared-static/final": "8edfc93a7b086265f8cad3da0f85bd02e9696bcc4149d3405ce3d9fc52d487d5",
+    "shared-static/final-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "shared-static/first-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "shared-static/first-save": "2f9ade06426d3e86f69de19a5ab9497595bc7a4ce04c1fc5815a21927d353b45",
+    "tiny-compound-hull-contact/initial": "d358eb7c6a09158e0881f31aa183ddf3dbf88eaefc4e3700208307beb4466dfa",
+    "tiny-compound-hull-contact/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "tiny-compound-hull-contact/tick1/save": "3df15a9debbd8d3266ed4bc4aeffed0753a081681925597e52b037f377cd3086",
+    "tiny-compound-hull-contact/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "tiny-compound-hull-contact/tick2/save": "44e55ff307846205d0fc87a5c87654ad1cc69f7fedc67037ee0aadbd7db02ad5"
+  },
+  "scope": "Existing79 focused World boundaries plus generally rotated raw Sphere/Box friction, tiny CompoundHull contact, ordinary Ball/contact dependencies and a4000-body roster with128 dynamic Floor contacts/3872 remote Static Sphere (no all-dynamic Sleep claim or large cost). Complete two-Tick Save/events, workers1/2/4, midpoint Load and Fork. Automatic dense Jobs adopts columns but keeps thin waves serial. If the fixed-signature public StepJobsWithVelocityWaves method exists, six separate derived checks verify two-Tick serial Save/event equality and explicit wave adoption on workers1/2/4; baseline absence is skipped. Public-property/method reflection is fixed-name and excluded from authority hashes. Legacy keeps exact authority but disables new adoption. No private cache/receipt reflection, scratch patch, long trace, previous broad suite or GPU. Session/ECS is a separate CoreCLR-only case."
+}
