@@ -1,0 +1,154 @@
+{
+  "status": "complete",
+  "decision": "Prepared exact division rejected before World integration: NativeAOT kernel regressed despite CoreCLR12-iteration gain; exact quality preserved.",
+  "privateTargets": [
+    {
+      "path": "baseline/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\baseline\\.work",
+      "files": 504,
+      "bytes": 146447744
+    },
+    {
+      "path": "baseline/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\baseline\\products",
+      "files": 15,
+      "bytes": 30740939
+    },
+    {
+      "path": "candidate/.work",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\candidate\\.work",
+      "files": 505,
+      "bytes": 146545122
+    },
+    {
+      "path": "candidate/products",
+      "absolutePath": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-prepared-division\\candidate\\products",
+      "files": 15,
+      "bytes": 30780387
+    }
+  ],
+  "removedFiles": 1047,
+  "removedBytes": 354514508,
+  "removedExternalLogs": 8,
+  "retainedFiles": 23,
+  "retainedBytes": 293766,
+  "retainedShaHeld": true,
+  "retainedEvidence": [
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 36206,
+      "sha256": "dd09032cb804b49bb36a45b41c740ab492a27a6a47b0cd7176b27a8640aabf14"
+    },
+    {
+      "path": "baseline/product-NativeAOT.json",
+      "bytes": 35117,
+      "sha256": "3ff03cce866884493e070f9e57ee355d430de23d4b01f093c3bafc3efd418df2"
+    },
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6924,
+      "sha256": "872898de4174f34fbe7b591b7e00d945ce6a0d0f95d8493e1389b87bc1b4086a"
+    },
+    {
+      "path": "build-NativeAOT-native.json",
+      "bytes": 6958,
+      "sha256": "207a738276d0bf59f5f8ac40e20ea71d75c522fec1ea11f744e992845d0c722a"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 36403,
+      "sha256": "7a7f307b11528e35ff201cfd403ff7e4ca0b68ea40c8c37f9dbc09127c73c651"
+    },
+    {
+      "path": "candidate/product-NativeAOT.json",
+      "bytes": 35314,
+      "sha256": "3acc649f7eb4029a0649c49b0d41719a92f5440a796bdbb46ecd6b532fecc267"
+    },
+    {
+      "path": "completion.json",
+      "bytes": 2280,
+      "sha256": "ba0815e3dfafbf72c2b17b36d3372402921ff45d93466ee25de30400d639599b"
+    },
+    {
+      "path": "core-audit.json",
+      "bytes": 571,
+      "sha256": "7ff4f50710b2f9384964010ed9203536980a3bf132dceffe6dd16525b9e2d2f1"
+    },
+    {
+      "path": "final-audit.json",
+      "bytes": 2356,
+      "sha256": "94e198b8490a3357edfffe6dd998d459c5fdd29d97123d703588fc84c626eada"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 19731,
+      "sha256": "23d3e51a06af2f1622c10117c07882808e83852a4d981225cad3d81361ef950e"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 19741,
+      "sha256": "1a32dc25bc414745ab9e84a9a10ef7a96d3976d30857d6f319e7d32e4ca7301b"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3512,
+      "sha256": "3305a935cd96a52b3808cd76356a4c7396ee8f4d74bca7fa02c93c153e0df706"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 8575,
+      "sha256": "0a8005589e63984e1840bae0cd58539367d9afb06620f770a5b0b9ba4f4f4b34"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 8929,
+      "sha256": "415db82821b891d77a272cc5124f39bd0cb58352f71f06568d0f56e0e229fe9e"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3514,
+      "sha256": "c37582167e45643bff0031941b0cd8e4ee98c7f107da4483a15e01db304dfa5b"
+    },
+    {
+      "path": "native-cost/cost/NativeAOT/baseline/result/report.json",
+      "bytes": 19744,
+      "sha256": "449bb66d391ee652b6c4b676f97aced7fdd4df4b649257fd6a0e6a73ec8d9a35"
+    },
+    {
+      "path": "native-cost/cost/NativeAOT/candidate/result/report.json",
+      "bytes": 19778,
+      "sha256": "900b30f87b6ed11ad2ccebef79c8b66020a741b4e8e28372b11ce913d71d1491"
+    },
+    {
+      "path": "native-cost/cost/run.json",
+      "bytes": 3326,
+      "sha256": "a49ab7f447ec7ec19270ce75aea86235cc95fe395cc1ea0cdc41f54daee796ec"
+    },
+    {
+      "path": "native/verify/NativeAOT/baseline/result/report.json",
+      "bytes": 8580,
+      "sha256": "746391ca30185ed833882beae6693cff7d9565ee2f2595f4fe84ca3ee9100013"
+    },
+    {
+      "path": "native/verify/NativeAOT/candidate/result/report.json",
+      "bytes": 8934,
+      "sha256": "1d99092e3f6122c9e1a75996b4f95723d6763c2bc94cbf9adf0c63133a66f4d3"
+    },
+    {
+      "path": "native/verify/run.json",
+      "bytes": 3307,
+      "sha256": "d6191f93950accf7e95a7edefcc838350c502fe6858b8d26c5b6001870da9669"
+    },
+    {
+      "path": "prototype/RigidPreparedDivision128.cs",
+      "bytes": 3653,
+      "sha256": "3e118c710c3e0752cac8adb97abb1575f582b28356bad3afdd2a2e76cde3e5f5"
+    },
+    {
+      "path": "rollback.json",
+      "bytes": 313,
+      "sha256": "9f08c06716c3c454036e87090a374165c6a30fb86f58d3e41fa6406da5a086bf"
+    }
+  ],
+  "scope": "Only the exact named stage private source/build/CLI/products and logs removed after all path checks and provenance audit; shared tools/NuGet and other tasks unchanged."
+}

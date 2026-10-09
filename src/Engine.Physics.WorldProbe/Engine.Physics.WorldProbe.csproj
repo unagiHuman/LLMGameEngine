@@ -15,6 +15,15 @@
   <PropertyGroup Condition="Exists('WorldSolverKernelChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_SOLVER_KERNEL_CHECKS</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('WorldPreparedDivisionChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_PREPARED_DIVISION_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidPreparedDivision128.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_PREPARED_DIVISION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidPreparedDivision128.cs')">
+    <Compile Include="../Engine.Physics/RigidPreparedDivision128.cs" Link="Diagnostic/RigidPreparedDivision128.cs" />
+  </ItemGroup>
   <PropertyGroup Condition="Exists('../Engine.Physics/RigidPositionPoseMathMemo.cs')">
     <DefineConstants>$(DefineConstants);WORLD_POSITION_POSE_MATH_MEMO</DefineConstants>
   </PropertyGroup>

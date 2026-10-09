@@ -12,7 +12,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$CoreCostRunName='final'
 )
 $ErrorActionPreference='Stop'
-if($Stage -ne 'Step1'){throw 'Stages2/3 require their separately reviewed future diagnostic contracts; no execution is implemented'}
+if($Stage -eq 'Step3'){throw 'Stage3 requires its separately reviewed future diagnostic contract; no execution is implemented'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskBaselineRows=@(& git -C $taskRoot -c ('safe.directory='+$taskRoot) rev-parse ($Baseline+'^{commit}'))
 if($LASTEXITCODE -or $taskBaselineRows.Count -ne 1 -or $taskBaselineRows[0] -notmatch '^[0-9a-f]{40}$'){throw 'Baseline must resolve to one immutable local commit'}
@@ -49,6 +49,7 @@ $taskShared=@('src/Engine.Physics.WorldProbe/Engine.Physics.WorldProbe.csproj','
     'src/Engine.Physics.WorldProbe/WorldNumericChecks.cs','src/Engine.Physics.WorldProbe/WorldResidualCost.cs',
     'src/Engine.Physics.WorldProbe/WorldIterationChecks.cs','src/Engine.Physics.WorldProbe/WorldColumnMemoryChecks.cs',
     'src/Engine.Physics.WorldProbe/WorldSolverKernelChecks.cs',
+    'src/Engine.Physics.WorldProbe/WorldPreparedDivisionChecks.cs',
     'eng/verify-physics-solver-kernels.ps1')
 $taskCommands=[Collections.Generic.List[object]]::new();$taskResults=[Collections.Generic.List[object]]::new()
 $taskStatus='failed';$taskFailure=$null;$taskLock=$null;$taskRun=$null
@@ -80,6 +81,36 @@ function Assert-TaskPrior([string]$Name,[string]$PriorAction,[string]$PriorRunti
     if($taskPriorRows.Count -ne 1){throw ('One matching prior result required for '+$PriorVariant)}
     $taskPriorReport=Assert-TaskPath (Join-Path $taskOutput $taskPriorRows[0].report) $taskOutput
     if((Get-FileHash -LiteralPath $taskPriorReport -Algorithm SHA256).Hash.ToLowerInvariant() -cne $taskPriorRows[0].reportSha256){throw 'Prior raw report changed'}
+}
+function Assert-TaskPredecessorDivide([string]$SourceDirectory){
+    $taskExpectedMethod='6b9f7858426b0946d916e2b5fadac2f19c6a381f738a1c107ce8cc3d98a33f39'
+    foreach($taskRelative in @('src/Engine.Physics/RigidFrictionSolver.cs','src/Engine.Physics.WorldProbe/WorldPreparedDivisionChecks.cs')){
+        $taskText=[IO.File]::ReadAllText((Join-Path $SourceDirectory $taskRelative)).Replace("`r`n","`n")
+        $taskStart=$taskText.IndexOf('    internal static long Divide(Int128 numerator, Int128 denominator)',[StringComparison]::Ordinal)
+        $taskEnd=$taskText.IndexOf("`n    }`n",$taskStart,[StringComparison]::Ordinal)
+        if($taskStart -lt 0 -or $taskEnd -lt $taskStart){throw 'Exact predecessor Divide method missing'}
+        $taskMethod=$taskText.Substring($taskStart,$taskEnd-$taskStart+7)
+        if([Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($taskUtf8.GetBytes($taskMethod))) -cne $taskExpectedMethod){throw 'Predecessor Divide exact LF source differs'}
+    }
+}
+function Get-TaskKernelCorpusAuthority([object]$Report){
+    if($Report.corpusSha256 -notmatch '^[0-9a-f]{64}$' -or $Report.corpusCount -lt 1 -or $Report.corpusCount -gt 24 -or !$Report.classCounts){throw 'Explicit kernel corpus authority missing'}
+    $taskClasses=[ordered]@{};$taskClassTotal=0
+    foreach($taskClass in @('full32Fallback','fullNonPowerOfTwo','powerOfTwo','reduced32')){
+        if($Report.classCounts.PSObject.Properties.Name -notcontains $taskClass -or $Report.classCounts.$taskClass -lt 0){throw 'Explicit kernel operand class count missing'}
+        $taskClasses[$taskClass]=[long]$Report.classCounts.$taskClass;$taskClassTotal+=[long]$Report.classCounts.$taskClass
+    }
+    if($taskClassTotal -ne 2*[long]$Report.corpusCount){throw 'Kernel class count does not cover both numerators'}
+    return [ordered]@{corpusSha256=$Report.corpusSha256;corpusCount=[long]$Report.corpusCount;classCounts=$taskClasses}
+}
+function Get-TaskKernelWindowAuthority([object]$Window){
+    $taskAuthority=Get-TaskKernelCorpusAuthority $Window
+    if($Window.iterations -notin @(2,12) -or $Window.repetitions -ne 1024 -or $Window.resultDigest -notmatch '^[0-9a-f]{64}$' -or $Window.resultChecksum -notmatch '^\d+$'){throw 'Explicit kernel result/iteration authority missing'}
+    if($Window.denominatorReuseGroupsPerSample -ne [long]$Window.corpusCount*1024 -or $Window.divisionsPerSample -ne 2*[long]$Window.corpusCount*1024*[long]$Window.iterations){throw 'Explicit kernel operation counts differ'}
+    $taskAuthority.iterations=[long]$Window.iterations;$taskAuthority.repetitions=[long]$Window.repetitions
+    $taskAuthority.denominatorReuseGroupsPerSample=[long]$Window.denominatorReuseGroupsPerSample;$taskAuthority.divisionsPerSample=[long]$Window.divisionsPerSample
+    $taskAuthority.resultDigest=$Window.resultDigest;$taskAuthority.resultChecksum=$Window.resultChecksum
+    return $taskAuthority|ConvertTo-Json -Depth 4 -Compress
 }
 Push-Location -LiteralPath $taskRoot
 try{
@@ -136,6 +167,7 @@ try{
                     Copy-Item -LiteralPath (Assert-TaskPath (Join-Path $taskRoot $taskRelative) $taskRoot) -Destination $taskDestination
                 }
             }
+            if($Stage -eq 'Step2'){Assert-TaskPredecessorDivide $taskMirror}
             $env:DOTNET_CLI_HOME=Join-Path $taskWork 'cli-home'
             $taskSource=Get-TaskInventory $taskMirror;$taskVariantStatus='failed';$taskVariantFailure=$null;$taskCommandStart=$taskCommands.Count
             try{
@@ -149,7 +181,7 @@ try{
                 Assert-TaskFrozen $taskSource $taskMirror;$taskVariantStatus='passed'
             }catch{$taskVariantFailure=$_.Exception.Message;throw}
             finally{
-                $taskLedger=[ordered]@{status=$taskVariantStatus;failure=$taskVariantFailure;variant=$taskVariant;stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;runtime=$Runtime;configuration='Release';rid='win-x64';nativeAotTarget='default portable x64; no IlcInstructionSet override';visualStudio=$taskVs[0];windowsSdkVersion=$taskSdkVersion;source=$taskSource;productDirectory=('products/'+$Runtime);products=@(if(Test-Path -LiteralPath $taskProduct){Get-TaskInventory $taskProduct});commands=@($taskCommands.ToArray()|Select-Object -Skip $taskCommandStart);scope='Stage17.1 two-engine Core/Physics closure and common new diagnostic overlay, IncludeSessionChecks=false. Analyzers enabled, offline private unlocked restore, separate raw products. Actual pure position math helper is linked only when present in the production source. No setup/download or previous case/suite, Numeric/Session/GPU/Console/SDK/full solution.'}
+                $taskLedger=[ordered]@{status=$taskVariantStatus;failure=$taskVariantFailure;variant=$taskVariant;stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;runtime=$Runtime;configuration='Release';rid='win-x64';nativeAotTarget='default portable x64; no IlcInstructionSet override';visualStudio=$taskVs[0];windowsSdkVersion=$taskSdkVersion;source=$taskSource;productDirectory=('products/'+$Runtime);products=@(if(Test-Path -LiteralPath $taskProduct){Get-TaskInventory $taskProduct});commands=@($taskCommands.ToArray()|Select-Object -Skip $taskCommandStart);scope='Stage17 two-engine Core/Physics closure and common new diagnostic overlay, IncludeSessionChecks=false. Analyzers enabled, offline private unlocked restore, separate raw products. Actual pure helper is linked only when present in production source. Step2 has no World integration. No setup/download or previous case/suite, Numeric/Session/GPU/Console/SDK/full solution.'}
                 [IO.File]::WriteAllText($taskLedgerPath,($taskLedger|ConvertTo-Json -Depth 12)+"`n",$taskUtf8)
             }
         }
@@ -159,8 +191,8 @@ try{
         [IO.Directory]::CreateDirectory($taskRun)|Out-Null
         $taskLockPath=Assert-TaskPath (Join-Path $taskOutput '.measurement.lock') $taskOutput
         $taskLock=[IO.File]::Open($taskLockPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-        $taskCase=if($Action -eq 'Verify'){'position17'}else{'cost17position'}
-        $taskReferenceAuthority=$null;$taskCellAuthority=@{}
+        $taskCase=if($Stage -eq 'Step2'){if($Action -eq 'Verify'){'division17'}else{'cost17division'}}else{if($Action -eq 'Verify'){'position17'}else{'cost17position'}}
+        $taskReferenceAuthority=$null;$taskReferenceCorpusAuthority=$null;$taskCellAuthority=@{}
         foreach($taskMode in $taskRuntimes){foreach($taskVariant in $taskVariants){
             $taskVariantRoot=Assert-TaskPath (Join-Path $taskOutput $taskVariant) $taskOutput
             $taskWork=Assert-TaskPath (Join-Path $taskVariantRoot '.work') $taskVariantRoot
@@ -181,6 +213,12 @@ try{
             $taskReportPath=Join-Path $taskResult 'report.json';$taskReport=Get-Content -LiteralPath $taskReportPath -Raw|ConvertFrom-Json
             $taskResults.Add([ordered]@{runtime=$taskMode;variant=$taskVariant;report=[IO.Path]::GetRelativePath($taskOutput,$taskReportPath).Replace('\','/');reportSha256=(Get-FileHash -LiteralPath $taskReportPath -Algorithm SHA256).Hash.ToLowerInvariant();productLedgerSha256=$taskLedgerSha;sourceAndProductHeld=$true;status=$taskReport.status;authorityEqual=$false})
             if($taskReport.status -ne 'passed' -or $taskCommands[$taskCommands.Count-1].exitCode){throw 'Focused report failed; retain raw identities and stop before further Native/Cost'}
+            if($Stage -eq 'Step2'){
+                if($taskReport.actualPreparedDivisionHelperLinked -ne ($taskVariant -ceq 'candidate')){throw 'Kernel must use actual source-linked helper only in candidate'}
+                $taskCorpusAuthority=Get-TaskKernelCorpusAuthority $taskReport|ConvertTo-Json -Depth 4 -Compress
+                if($taskReport.corpus.Count -ne $taskReport.corpusCount){throw 'Complete sampled initial corpus tuples missing'}
+                if($null -eq $taskReferenceCorpusAuthority){$taskReferenceCorpusAuthority=$taskCorpusAuthority}elseif($taskReferenceCorpusAuthority -cne $taskCorpusAuthority){throw 'Explicit kernel corpus/count/class authority differs across frozen products'}
+            }
             if($Action -eq 'Verify'){
                 $taskAuthority=$taskReport.authorityHashes|ConvertTo-Json -Depth 4 -Compress
                 if(!$taskReport.authorityHashes -or $taskAuthority -eq '{}'){throw 'Complete authority missing'}
@@ -189,20 +227,30 @@ try{
                     $taskCoreVerifyPath=Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $taskOutput $CoreVerifyRunName) 'verify') 'CoreCLR') $taskVariant) 'result/report.json'
                     $taskCoreVerify=Get-Content -LiteralPath $taskCoreVerifyPath -Raw|ConvertFrom-Json
                     if($taskCoreVerify.status -ne 'passed' -or ($taskCoreVerify.authorityHashes|ConvertTo-Json -Depth 4 -Compress) -cne $taskAuthority){throw 'Complete focused authority differs across Core/AOT'}
+                    if($Stage -eq 'Step2' -and (Get-TaskKernelCorpusAuthority $taskCoreVerify|ConvertTo-Json -Depth 4 -Compress) -cne $taskCorpusAuthority){throw 'Kernel initial corpus counts/classes differ across Core/AOT Verify'}
                 }
             }else{
+                if($Stage -eq 'Step2' -and ($taskReport.windows.Count -ne 2 -or (@($taskReport.windows.iterations|Sort-Object) -join ',') -cne '2,12')){throw 'Exactly the fixed2/12 kernel windows required'}
                 foreach($taskWindow in $taskReport.windows){
-                    $taskCell=$taskWindow.fixture+'/'+$taskWindow.workers
-                    $taskBits=([ordered]@{initial=$taskWindow.initialSaveSha256;start=$taskWindow.startSaveSha256;final=$taskWindow.finalSaveSha256;events=$taskWindow.untimedEventTraceSha256}|ConvertTo-Json -Compress)
+                    if($Stage -eq 'Step2'){
+                        $taskCell='kernel/'+$taskWindow.iterations;$taskBits=Get-TaskKernelWindowAuthority $taskWindow
+                        $taskPreparationCount=if($taskVariant -ceq 'candidate'){[long]$taskWindow.corpusCount*1024}else{0}
+                        if($taskWindow.actualPreparationsPerSample -ne $taskPreparationCount){throw 'Actual kernel preparation count differs from variant contract'}
+                        if((Get-TaskKernelCorpusAuthority $taskWindow|ConvertTo-Json -Depth 4 -Compress) -cne $taskCorpusAuthority){throw 'Kernel window input differs from captured representative corpus'}
+                    }else{
+                        $taskCell=$taskWindow.fixture+'/'+$taskWindow.workers
+                        $taskBits=([ordered]@{initial=$taskWindow.initialSaveSha256;start=$taskWindow.startSaveSha256;final=$taskWindow.finalSaveSha256;events=$taskWindow.untimedEventTraceSha256}|ConvertTo-Json -Compress)
+                    }
                     if($taskCellAuthority.ContainsKey($taskCell)){if($taskCellAuthority[$taskCell] -cne $taskBits){throw ('Complete Cost authority differs for '+$taskCell)}}else{$taskCellAuthority[$taskCell]=$taskBits}
                     if($taskMode -eq 'NativeAOT'){
                         $taskCoreCostPath=Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $taskOutput $CoreCostRunName) 'cost') 'CoreCLR') $taskVariant) 'result/report.json'
                         $taskCoreCost=Get-Content -LiteralPath $taskCoreCostPath -Raw|ConvertFrom-Json
-                        $taskCoreRows=@($taskCoreCost.windows|Where-Object{$_.fixture -ceq $taskWindow.fixture -and $_.workers -eq $taskWindow.workers})
+                        $taskCoreRows=if($Stage -eq 'Step2'){@($taskCoreCost.windows|Where-Object{$_.iterations -eq $taskWindow.iterations})}else{@($taskCoreCost.windows|Where-Object{$_.fixture -ceq $taskWindow.fixture -and $_.workers -eq $taskWindow.workers})}
                         if($taskCoreCost.status -ne 'passed' -or $taskCoreRows.Count -ne 1){throw 'Native Cost needs one matching Core present cell'}
                         $taskCoreCell=$taskCoreRows[0]
-                        $taskCoreBits=([ordered]@{initial=$taskCoreCell.initialSaveSha256;start=$taskCoreCell.startSaveSha256;final=$taskCoreCell.finalSaveSha256;events=$taskCoreCell.untimedEventTraceSha256}|ConvertTo-Json -Compress)
+                        $taskCoreBits=if($Stage -eq 'Step2'){Get-TaskKernelWindowAuthority $taskCoreCell}else{([ordered]@{initial=$taskCoreCell.initialSaveSha256;start=$taskCoreCell.startSaveSha256;final=$taskCoreCell.finalSaveSha256;events=$taskCoreCell.untimedEventTraceSha256}|ConvertTo-Json -Compress)}
                         if($taskCoreBits -cne $taskBits){throw 'Cost authority differs across Core/AOT present cell'}
+                        if($Stage -eq 'Step2' -and $taskCoreCell.actualPreparationsPerSample -ne $taskWindow.actualPreparationsPerSample){throw 'Actual preparation count differs across Core/AOT variant'}
                     }
                 }
             }
@@ -216,7 +264,7 @@ finally{
     if($null -eq $taskPreviousLegacy){Remove-Item -LiteralPath Env:ENGINE_PHYSICS_LEGACY_JOINT_PREPARATION -ErrorAction SilentlyContinue}else{$env:ENGINE_PHYSICS_LEGACY_JOINT_PREPARATION=$taskPreviousLegacy}
     if(Test-Path -LiteralPath $taskOutput){
         $taskRevision=@(& git -c ('safe.directory='+$taskRoot) rev-parse HEAD)
-        $taskRecord=[ordered]@{status=$taskStatus;failure=$taskFailure;action=$Action;variant=$Variant;runtime=$Runtime;gitHead=($taskRevision -join '');stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;commands=$taskCommands.ToArray();results=$taskResults.ToArray();scope='Stage17 sequential solver experiments; only Step1 position pure math is implemented here. Immutable predecessor/current source and same diagnostic overlay. Source/product SHA held, new focused position17 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. Two Jobs4 cells warm32/measured32 natural GC/JIT; Save/getters/reflection/JSON outside timing. No original full Body copy removal, preceding case/suite rerun, later stage premature execution or favorable timing search.'}
+        $taskRecord=[ordered]@{status=$taskStatus;failure=$taskFailure;action=$Action;variant=$Variant;runtime=$Runtime;gitHead=($taskRevision -join '');stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;commands=$taskCommands.ToArray();results=$taskResults.ToArray();scope='Stage17 sequential experiments; Step1 position17/cost17position, Step2 division17/cost17division only pure kernel and no World integration. Immutable predecessor/current source and same diagnostic overlay, source/product SHA held. Step2 explicit input/result/count/class authority, fixed first12distinct initial-contact representatives per fixture, prep+two divides at2/12iterations, warm32/measured32 repetitions1024 naturalGC/JIT; corpus/oracle/digests/JSON outside timing. Native requires same frozen Core Verify+Cost and explicit root decision. No preceding case/suite rerun, Stage3 premature execution or favorable timing search.'}
         $taskRecordPath=if($taskRun){Join-Path $taskRun 'run.json'}else{Join-Path $taskOutput ('build-'+$Runtime+'-'+$RunName+'.json')}
         if(!(Test-Path -LiteralPath $taskRecordPath)){[IO.File]::WriteAllText($taskRecordPath,($taskRecord|ConvertTo-Json -Depth 12)+"`n",$taskUtf8)}
     }

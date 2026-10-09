@@ -2,7 +2,7 @@
 
 2026-10-09。ユーザーの「順次よろしく」により、工程16判断後の `bb54067f6f7b455779a33483e0de2aaff2c54066` を初期baselineとし、次の三段階を順に試す。各段階を採用または見送りとして記録・整理・コミットし、そのcommitを次のbaselineにする。[結果](../plans/physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)へ悪化・失敗も残す。
 
-17.1は試行済み・通常採用見送り。以下の位置数値cacheは保存した試作の契約で、現在のproductionは元に戻している。17.2／17.3は未試行。採否と容量整理は進捗を参照する。
+17.1／17.2は試行済み・通常採用見送り。以下の位置数値cacheと準備済み除算は保存した試作の契約で、productionへ採用していない。17.3は未試行。採否と容量整理は進捗を参照する。
 
 ## 1：位置補正のBody別数値再利用
 
@@ -13,6 +13,8 @@ checked Conjugate→点と位置の差、行列→BodyInverseInertia、transpose
 ## 2：摩擦の定数除数を準備
 
 摩擦metricの同じ正のdeterminantを使う二除算について、準備済みの整数除算をまずpure kernelで試す。unsigned絶対値、正確な共通2^32因子の除去、商・余り・nearest-even、符号とchecked Int64境界を旧式と完全一致させる。Int128.MinValueと最大値、tie、pow2、無効denominatorを確認する。hot loopでBigIntegerを使わない。checked numeratorとdx→dyの例外順は維持する。
+
+初回入力はdense64-movingと固定回転・異質量Boxの初期接触から、canonical順で各最初12distinct tuple（最大24）を選ぶ。zero分子を自然に含む場合も除かない。初期poseの代表値であり、各phaseの分布を採取したものではない。Costはwarm32／測定32sample、各sampleで1024repetition、2／12反復、tupleごとに毎repetition一度準備してからdx→dyの二除算を行う。input・class・result digestと件数を時間外で照合する。
 
 準備費用込みの短いkernel比較で利点がなければWorldへ接続せず見送る。有望な場合だけ既存PreparedMetricへ接続し、同じfull authorityとwhole-Tick比較へ進む。丸め誤差を受け入れる近似除算はこの段階へ含めない。
 

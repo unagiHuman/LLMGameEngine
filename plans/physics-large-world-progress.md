@@ -905,3 +905,27 @@ Nativeも旧152／新210・共通101権威項目がCoreと一致、Build警告�
 採否は**通常採用見送り**。Core平均約1.5／3.1%、Native約0.8／1.9%の小差に対し、両runtimeの割当増と一部指標の悪化があり、新cacheの費用・複雑さを正当化する明確な利点としない。数値品質の失敗ではない。prototype patch＋helperを保存し、production3fileをbb54067へbyte完全一致で戻し、新helperを削除した。復元後の全suiteを再実行せずGit archiveとSHAで照合した。
 
 v3の4product source／product／report SHAとcandidate current sourceを監査後、私有source／build／CLI／productとログ1,045file・351,425,630bytesを削除した。v1／v2を含む17.1合計378,543,963bytes（約379MB）を削除。小さい成功／失敗原本・SHA・timingと試作を保持し、cleanup台帳に全保持原本を列挙した。final-auditはrollback前、rollback.jsonが現在productionの根拠。次はこの判断commitをbaselineに摩擦の準備済み整数除算を試す。
+
+### 17.2：摩擦の準備済み整数除算
+
+17.1判断commit 2b83d8795fda4084fc60ac8da852ed9bb2628fbe をbaselineとする。まずpure helperだけを試す。摩擦の成功分子はchecked(... * Scale)で低32bitが0となるため、分母も共通因子を持つ場合は縮約後のreciprocalを1本だけ準備する。任意の非縮約分子は旧native全除算へ戻し、pow2・RNE・符号・checked境界を維持する。
+
+入力は公開式で計算した初期poseのBox接触代表値であり、実Solver各phaseの分布を収集したものではない。準備込み・各反復2除算×2／12反復の固定kernel比較を行い、利点がなければWorldに接続しない。actual pure helper source-linkと独立BigInteger oracleを使い、計測中へJSON／oracleを入れない。
+
+CoreCLRはsigned／tie／pow2／共通32因子／fallback／Min／overflow／無効denominatorの7,985caseが独立BigInteger oracleと一致。試作の四limb high積49caseも一致した。初期接触のdistinct corpusは14tuple、全28分子がfull non-pow2で、pow2／縮約／fallbackはこの性能入力へ含まれない（品質caseでは確認）。実phase分布とは区別する。
+
+|CoreCLR kernel・各sample1024回・14tuple|旧平均ms|試作平均ms|旧p95→試作ms|旧最大→試作ms|
+|---|---:|---:|---|---|
+|2反復・57,344除算/sample|1.03117|1.05167|1.5905→1.4125|1.8458→1.4138|
+|12反復・344,064除算/sample|5.81773|2.69926|6.9513→3.5538|7.8345→3.7209|
+
+Candidateは毎sample14,336回の準備を時間内に含む。warm32／測定32、両variant総割当40bytes、全input／class／result／件数のauthority一致。12反復は約54%短縮、2反復平均は約2%悪化。このfreezeだけのNativeを1組比較する。まだWorld／通常Stepへ接続しておらず、物理Tickが54%速くなったという結果ではない。
+
+|NativeAOT kernel・同freeze・各sample1024回・14tuple|旧平均ms|試作平均ms|旧p95→試作ms|旧最大→試作ms|
+|---|---:|---:|---|---|
+|2反復・57,344除算/sample|1.64472|2.28570|1.7911→2.3725|2.0512→2.4912|
+|12反復・344,064除算/sample|9.67287|10.63733|11.1959→12.8972|14.2422→13.7917|
+
+Nativeも7,985oracle caseと試作high積49case、全input／class／result authorityがCoreと一致。Build警告／error0。2反復平均約39%、12反復約10%悪化したため、**pure kernel段階で通常採用を見送り**、World接続とwhole-Tick Costを実行しない。数値品質の失敗ではない。Coreだけ有利な結果を通常Stepの改善として採用せず、結果後の配分探索／再測定／runtimeによる暗黙切替を追加していない。
+
+4台帳source／product／reportとcurrent candidate productionを監査し、試作helper sourceを保持後、私有source／build／CLI／productとログ1,047file・354,514,508bytesを削除。小さい原本22file・293,453bytesとcleanup台帳を保持した。新helperをproductionから削除し、既存productionは17.1判断commitとbyte不変。次はこの判断commitから事前固定[4,2,2,2]の明示Solverを試す。
