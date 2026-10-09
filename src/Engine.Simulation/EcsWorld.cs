@@ -135,6 +135,7 @@ public sealed partial class EcsWorld
         if (storage.ById.ContainsKey(entity.Id)) throw new EcsException("ECS_ENTITY_DUPLICATE");
         if (storage.Identities.Count >= EntityCapacity) throw new EcsException("ECS_ENTITY_COUNT");
         int index;
+        storage.OwnAllocator();
         if (storage.Free.Count != 0) { index = storage.Free.Min; storage.Free.Remove(index); }
         else { index = storage.Generations.Count; storage.Generations.Add(1); }
         storage.Identities.Add(index, new(entity.Id, entity.Name)); storage.ById.Add(entity.Id, index);
@@ -145,6 +146,7 @@ public sealed partial class EcsWorld
     {
         ValidateHandle(storage, handle);
         if (storage.Generations[handle.Index] == uint.MaxValue) throw new EcsException("ECS_GENERATION_OVERFLOW");
+        storage.OwnAllocator();
         storage.ById.Remove(storage.Identities[handle.Index].Id); storage.Identities.Remove(handle.Index);
         foreach (var set in storage.Components.Values) set.Remove(handle.Index);
         storage.Generations[handle.Index]++; storage.Free.Add(handle.Index);
@@ -279,8 +281,22 @@ public sealed partial class EcsWorld
         internal SortedSet<int> Free = [];
         internal Dictionary<ComponentId, EcsPagedComponentSet> Components = [];
         internal List<EcsCommand> Pending = [];
-        internal Storage Copy() => new(Seed) { Tick = Tick, RngState = RngState, RngCursor = RngCursor, Generations = new(Generations),
-            Identities = new(Identities), ById = new(ById), Free = new(Free), Components = Components.ToDictionary(p => p.Key, p => p.Value.Copy()), Pending = new(Pending) };
+        private bool allocatorShared;
+        internal void OwnAllocator()
+        {
+            if (!allocatorShared) return;
+            Generations = new(Generations); Identities = new(Identities);
+            ById = new(ById); Free = new(Free); allocatorShared = false;
+        }
+        internal Storage Copy()
+        {
+            // Component/RNG/Tick changes leave identities and generations intact.
+            // Both sides must detach before their first structural mutation.
+            allocatorShared = true;
+            return new(Seed) { Tick = Tick, RngState = RngState, RngCursor = RngCursor,
+                Generations = Generations, Identities = Identities, ById = ById, Free = Free,
+                allocatorShared = true, Components = Components.ToDictionary(p => p.Key, p => p.Value.Copy()), Pending = new(Pending) };
+        }
     }
 
     internal EcsComponent ContextGet(Storage storage, EntityId entity, ComponentId component) => GetComponent(storage, Handle(storage, entity).Index, component);

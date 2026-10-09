@@ -1,0 +1,94 @@
+{
+  "status": "passed",
+  "date": "2026-10-09",
+  "deletedFiles": 2971,
+  "deletedBytes": 375323570,
+  "targets": [
+    "baseline/.work",
+    "candidate/.work",
+    "Generated replayable DEVHOST checkpoints and plugin products",
+    "Empty stderr/process messages and window markers"
+  ],
+  "recordedProcessIds": [
+    2104,
+    2788,
+    12216,
+    12640,
+    21496,
+    21824,
+    25268,
+    26192,
+    26412,
+    27816,
+    27956,
+    28360,
+    30592,
+    30780,
+    31276,
+    31436,
+    32384,
+    35028,
+    36428
+  ],
+  "allRecordedProcessesAbsent": true,
+  "processCheck": "Get-Process exact recorded IDs. CIM inventory was unavailable in sandbox; no process was killed.",
+  "deletedCheckpoints": [
+    {
+      "path": "baseline/console/accepted.devhost",
+      "bytes": 2219710,
+      "sha256": "c35b7027601cfad04712fcc66bd89dcd16377142848244862497cad02383e10c"
+    },
+    {
+      "path": "baseline/console/restarted/last-checkpoint.devhost",
+      "bytes": 2219743,
+      "sha256": "284d39bae72a9cd5996bf385bb6b3d0f3270ae739a2db111bd8305856ae7319a"
+    },
+    {
+      "path": "baseline/console/runner/last-checkpoint.devhost",
+      "bytes": 2219743,
+      "sha256": "284d39bae72a9cd5996bf385bb6b3d0f3270ae739a2db111bd8305856ae7319a"
+    },
+    {
+      "path": "baseline/host/isolated-capture/last-checkpoint.devhost",
+      "bytes": 15168,
+      "sha256": "fa5f630e0b00f1bcdf1c052a596697f078aab91b641e5d018076e84637ccbc7f"
+    },
+    {
+      "path": "baseline/host/metadata-budget/last-checkpoint.devhost",
+      "bytes": 413,
+      "sha256": "80a473594a3ae1b80a22a81906f457181d5c3244fa0fad1156e8eacdadf97a75"
+    },
+    {
+      "path": "candidate/console/accepted.devhost",
+      "bytes": 2219710,
+      "sha256": "c35b7027601cfad04712fcc66bd89dcd16377142848244862497cad02383e10c"
+    },
+    {
+      "path": "candidate/console/restarted/last-checkpoint.devhost",
+      "bytes": 2219743,
+      "sha256": "284d39bae72a9cd5996bf385bb6b3d0f3270ae739a2db111bd8305856ae7319a"
+    },
+    {
+      "path": "candidate/console/runner/last-checkpoint.devhost",
+      "bytes": 2219743,
+      "sha256": "284d39bae72a9cd5996bf385bb6b3d0f3270ae739a2db111bd8305856ae7319a"
+    },
+    {
+      "path": "candidate/host/isolated-capture/last-checkpoint.devhost",
+      "bytes": 15168,
+      "sha256": "fa5f630e0b00f1bcdf1c052a596697f078aab91b641e5d018076e84637ccbc7f"
+    },
+    {
+      "path": "candidate/host/metadata-budget/last-checkpoint.devhost",
+      "bytes": 413,
+      "sha256": "80a473594a3ae1b80a22a81906f457181d5c3244fa0fad1156e8eacdadf97a75"
+    }
+  ],
+  "keptFilesBeforeThisRecord": 40,
+  "keptBytesBeforeThisRecord": 460860,
+  "preserved": [
+    "Compact reports, source/product SHA inventories, intermediate dense result, exit and Module unload facts",
+    "Shared .tools and .cache/nuget/packages",
+    "Other task outputs and renderer checkout"
+  ]
+}

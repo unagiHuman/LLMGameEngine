@@ -58,8 +58,14 @@ public sealed partial class EcsWorld
 
     private EcsStepChangesResult CaptureChanges(Storage prior, Storage candidate)
     {
+        bool sameLifetimes = ReferenceEquals(prior.Identities, candidate.Identities)
+            && ReferenceEquals(prior.Generations, candidate.Generations);
+        if (sameLifetimes && prior.Components.Count == candidate.Components.Count
+            && prior.Components.All(set => candidate.Components.TryGetValue(set.Key, out var current) && set.Value.SharesAllPages(current)))
+            return new(candidate.Tick, [], [], []);
         var created = new List<EcsEntityState>(); var destroyed = new List<EcsEntityLifetime>();
         var changes = new List<EcsComponentChange>();
+        if (!sameLifetimes)
         foreach (var old in prior.Identities.OrderBy(p => p.Value.Id))
             if (!SameLifetime(prior, candidate, old.Key, old.Value.Id))
                 destroyed.Add(new(old.Value.Id, new(old.Key, prior.Generations[old.Key])));

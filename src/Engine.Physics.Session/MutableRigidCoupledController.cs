@@ -6,7 +6,7 @@ namespace Engine.Physics.Session;
 public sealed partial class MutableRigidSession
 {
     internal bool CoupledConvexHullProfileEnabled
-    {get{Outside();return _physics.ConvexHullProfileEnabled||_pending.Any(c=>c.Kind==Kind.CreateBody&&DecodeBody(c.Body!).Body.Geometry?.ContainsConvexHull==true);}}
+    {get{Outside();return _physics.ConvexHullProfileEnabled||_pending.Any(c=>c.Kind==Kind.CreateBody&&BodyAddition(c).Body.Geometry?.ContainsConvexHull==true);}}
     internal void ValidateCoupledControllerCommands(CoupledControllerActorState[] actors)
     {Outside();ValidateCoupledControllerCommandsCore(actors);}
     private void ValidateCoupledControllerCommandsCore(CoupledControllerActorState[] actors)
@@ -22,7 +22,7 @@ public sealed partial class MutableRigidSession
                 ||(command.Kind is Kind.Create or Kind.CreateBody or Kind.CreatePlane or Kind.CreateMesh)&&actors.Any(a=>a.Entity==command.Ecs.Entity!.Id))throw new EcsException("CPLCTL_PINNED_CONTROLLER");
             if(command.Kind==Kind.CreateBody)
             {
-                var addition=DecodeBody(command.Body!);var body=addition.Body;
+                var addition=BodyAddition(command);var body=addition.Body;
                 if(actors.Any(a=>a.Settings.BodyId==body.State.Definition.Id)||!CoupledCapsuleControllers.SupportsTerrainGeometry(body.Geometry))throw new EcsException("CPLCTL_BODY_PROFILE");
                 if(!body.IsStatic&&!addition.Continuous)throw new EcsException("CPLCTL_DYNAMIC_CCD_REQUIRED");
             }

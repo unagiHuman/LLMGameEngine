@@ -1,0 +1,16 @@
+{
+  "status": "resolved",
+  "failures": [
+    {
+      "case": "initial-baseline-Game",
+      "reason": "Existing CPU verifier requires DOTNET_TieredCompilation=0; first invocation omitted it and rejected before checks.",
+      "resolution": "Ran only existing Game verifier with fixed JIT; 93 checks passed. Normal-JIT window has all overrides unset."
+    },
+    {
+      "case": "first-normal-JIT-cost-helper",
+      "reason": "Setting process environment to null yielded an empty override value on this Windows runtime; normal-JIT guard rejected before fixture.",
+      "resolution": "Helper removes Env: entries explicitly; Cost/Host/Console and30s windows passed."
+    }
+  ],
+  "scope": "Startup guards only; no production state was advanced or published."
+}

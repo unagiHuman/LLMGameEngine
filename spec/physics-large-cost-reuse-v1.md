@@ -1,0 +1,35 @@
+# Large Worldのコピー・保存・接触準備の再利用
+
+2026-10-09。[数千Body計画](../plans/physics-large-world-plan.md)の残る費用へ対応する追加工程。数値Solver、反復予算、容量、PHYSCL37／ECSWRL02／RIGSES37／LMUTGM01／DEVHOST1の保存形式とfingerprintを変更しない。結果と未達条件は[進捗](../plans/physics-large-world-progress.md)へ記録する。
+
+## 受理状態の所有
+
+一般ECSの公開Forkは、受理済みStorageを読み取り専用として共有する。公開変更・Step／Jobsは既存のStorage.Copyで私有候補を作り、検査後だけ採用する。Ragdollの所有候補は直接更新する入口なので、そこだけ先にStorageを分離する。componentページの書込みtoken、失敗Jobのdrain、allocator世代・参照・FIFO・RNG・保存長の検査を維持する。
+
+Storage候補のGenerations／Identity／UUID索引／free集合も共有し、Create／Destroyの最初の構造書込み前に分離する。両ownerの分離flagをcopy時に立てる。Identity・generationのexact参照と全component pageのexact参照が同じ場合だけ、最終差分を空として返す。同じ寿命集合ではdestroyed走査を省略するが、変更componentの値比較・公開順と構造が変わった場合の全差分は従来通り維持する。
+
+Large Gameのlive／pending／backlog／input容器は私有共有し、最初の書込み前に分離する。前Step結果は内部で全体差替えするため共有し、公開取得は配列を防御copyする。成功済み寿命・input検査は、4容器のexact参照、Scene世代・ordinal・初期件数・Entity容量・選択寿命が同じ場合だけ再利用する。成功検査で容器を共有扱いへ固定し、後の同owner変更にもcopyを要求する。count／clock／profile／sentinel検査とSessionの正確な保存長は毎操作で維持する。外部Loadは証明なしで完全検査する。
+
+Mutableの私有Body authoring bytesは完全canonical Decode成功後、そのexact配列参照とimmutable Additionを保持する。受付・Step・Controllerの再読取はこの証明を使う。外部Loadは完全Decodeを通り、証明なし／参照違いは既存Decodeへ戻る。保留FIFOとpayloadは差替え専用で、Fork間共有しても公開保存bytesやcaller入力を保持しない。同期batchを暗黙のsplitへ変えず、prefix診断・失敗時のFIFO保持を維持する。
+
+## Physicsと接触
+
+SessionのPose同期用Body lookupは、凍結済みdense読取配列と不変のID索引を捕捉する。Body配列や値辞書をもう一つ作らず、read-only lookupだけを内部公開する。公開World／Bodiesの防御copyは維持する。Sleep表示には独立SleepState配列だけを取得し、追加World Forkを作らない。
+
+拘束が空のJobs phaseは、空Island判定のためのBody数ぶんの配列を作らず、従来のSingleActiveIsland fallbackへ戻る。通常形状のcoordinator位置補正はTick専用Originals配列へ毎反復copyし、配列の再割当を省く。支持→Body→pair順、同じ元Pose、CorrectPair、CCD guard、反復数と残差検査を維持する。worker間にworkspaceを共有せず、最大の一島を新しい並列Solverへ変えるものではない。
+
+位置witnessの辞書は最初の成功したwitness計算後、完成geometry配列の件数を最大8192に切り詰めて容量を予約する。段階的な大配列拡張・copyを避け、geometry変更時のClearでは容量を再利用する。成功witnessなしでは予約しない。旧上限判定を先行し、key・value・挿入順・計算・失敗順を変えない。coordinatorのphase私有領域に限定する。
+
+## hostとConsole
+
+DevelopmentOwnerは完全検査・保存writer・footer SHA・wire SHAが成功したDEVHOST1だけを私有再利用する。public Saveは独立配列、public ControlはBranch／InitialGame／Command／Argumentsを全copyする。私有Controlの更新は容器差替えのみ。pluginのLoad／Replayへ渡すauthoritative配列はcopyし、失敗callbackで旧ownerを変更させない。公開custom Forkのidentity検査、外部Load／replay、容量は維持する。
+
+Runnerは同候補の保存とcanonical hashを再利用する。Inspector予算は実JSONでnative capture前に検査し、公開Reply.Stateは独立copyする。checkpointは同じ私有成功bytesを保存し、isolated captureの失敗保持と不確実なpublication後のpoisonを維持する。
+
+Console clientは各受信packetを完全ReadReply／control／identity検査後に一括採用する。同じ返信のHUD取得では再度State SHA・JSONを解析しない。公開packet／Reply／Controlは防御copy、PaintとRestart比較は受理bytesのread-only spanを使う。受信失敗時は旧packetとmetadataを保持する。
+
+## 必要な確認
+
+`eng/verify-physics-large-cost.ps1`で9737b78のproductionと現行productionを固定し、同じfocused診断を最小Sample／CPU Console closureへcompileする。Game保存・イベント、両方向Fork、後段callback／Jobs失敗、外部Load／再開、公開配列の所有を確認する。64 Geometry Boxの接触1島／32独立pair島は逐次・4workerの完全保存とイベントを照合し、短い費用窓を別に測る。
+
+接触なし1,000／通常Sleep後4,000は通常JIT・自然GCの30秒Game Step窓を使う。実CPU Consoleは1,000個で8warm後32操作、Send(step)と16回のHUD取得を含め、child host／checkpoint／wireを含むwall時間と親clientの割当を区別する。GPU表示・密集4,000・長期64Hz・Native／SDKの再認証とは区別する。

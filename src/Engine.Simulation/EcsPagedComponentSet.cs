@@ -37,6 +37,13 @@ internal sealed class EcsPagedComponentSet : IEnumerable<KeyValuePair<int, EcsCo
         bool right = other._pages.TryGetValue(index / PageSize, out var b);
         return !left && !right || left && right && ReferenceEquals(a, b);
     }
+    internal bool SharesAllPages(EcsPagedComponentSet other)
+    {
+        if (_pages.Count != other._pages.Count) return false;
+        foreach (var page in _pages)
+            if (!other._pages.TryGetValue(page.Key, out var value) || !ReferenceEquals(page.Value, value)) return false;
+        return true;
+    }
     internal bool TryGetValue(int index, out EcsComponent value)
     {
         if (_pages.TryGetValue(index / PageSize, out var page) && page.Values[index % PageSize] is { } found)

@@ -6,7 +6,8 @@ public sealed partial class RigidDynamicsWorld
     // in a snapshot, or shared with simultaneous position jobs.
     private sealed class TickPositionWorkspace(int bodyCount)
     {
-        internal readonly RigidShapeJointProjection.CoupledWorkspace Coupled = new();
+        private RigidShapeJointProjection.CoupledWorkspace? _coupled;
+        internal RigidShapeJointProjection.CoupledWorkspace Coupled => _coupled ??= new();
         private ContactBody[]? _rollback;
         private ContactBody[]? _originals;
         private readonly Dictionary<int, ContactBatch> _batches = new();

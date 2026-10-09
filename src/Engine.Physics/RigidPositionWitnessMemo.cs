@@ -48,6 +48,11 @@ public sealed partial class RigidDynamicsWorld
             // Successful exact arithmetic only; storage is bounded by this contact
             // array's capacity. Velocity/momentum are not inputs to this expression.
             if (_entries.Count >= MaximumCache && !_entries.ContainsKey(contact)) return;
+            // The completed geometry array bounds the rows this phase can visit.
+            // Reserve on the first successful witness, avoiding several large
+            // dictionary growth copies. Clear retains capacity for later geometry;
+            // no allocation is needed for a phase with no successful witnesses.
+            if (_entries.Count == 0) _entries.EnsureCapacity(Math.Min(MaximumCache, _geometry?.Length ?? 0));
             _entries[contact] = new(Pose.From(originalA), Pose.From(originalB), Pose.From(currentA), Pose.From(currentB),
                 result.A, result.B, result.Depth);
         }

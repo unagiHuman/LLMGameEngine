@@ -43,7 +43,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     {
         if(maximumCatchUpSteps is <1 or >32)throw new ArgumentOutOfRangeException(nameof(maximumCatchUpSteps));
         this.controller=controller;this.output=output;
-        fixedLoop=new(System.Diagnostics.Stopwatch.Frequency,DevelopmentOwner.ControlOf(controller.Client.Current.State).TickHz,maximumCatchUpSteps);
+        fixedLoop=new(System.Diagnostics.Stopwatch.Frequency,controller.Client.CurrentControl.TickHz,maximumCatchUpSteps);
         fixedLoop.Reset(System.Diagnostics.Stopwatch.GetTimestamp(),paused:true);
         if(active is not null)throw new InvalidOperationException("One Console window.");active=this;
         nint name=Marshal.StringToHGlobalUni("Engine.PhysicsDevelopment.Console");
@@ -62,7 +62,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
         command=Control("EDIT","[\"step\"]",0x50800080,10,466,565,30,304);Button(10,"Execute",585,466,120);
         NativeWindow.Send(command,0xc5,MaximumCommandBytes,0);
         Control("STATIC",(ProductionController||Ragdoll?"PhysicsControllerLogic.cs":ControllerMutable?"PhysicsMutableControllerLogic.cs":LargeMutable||Mutable?"PhysicsMutableLogic.cs":"PhysicsWalkLogic.cs")+" — CoreCLR Method / build and restored process switch",0x50000000,10,510,695,22,0);
-        source=Control("EDIT",DevelopmentOwner.SourceOf(controller.Client.Current.State),0x50b010c4,10,535,695,195,305);
+        source=Control("EDIT",controller.Client.CurrentSource,0x50b010c4,10,535,695,195,305);
         NativeWindow.Send(source,0xc5,65536,0);
         Button(11,"Apply method",720,535,180);Button(18,"Build / Reload",720,575,180);
         if(Mutable)
@@ -274,7 +274,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
             switch(id)
             {
                 case 1:if(Ragdoll)RagdollStep();else controller.Client.Send("step");break;case 3:if(ControllerMutable)ControllerInput(0,true);else if(Mutable)SpawnBody("Sphere");else controller.Client.Send("jump");break;case 4:if(Mutable)SpawnBody("Box");else controller.Client.Send("floor");break;
-                case 5:File.WriteAllBytes(Path.Combine(output,"user.devhost"),controller.Client.Current.State);break;
+                case 5:File.WriteAllBytes(Path.Combine(output,"user.devhost"),controller.Client.CurrentStateSpan.ToArray());break;
                 case 6:if(controller.Client.Send("restore",state:File.ReadAllBytes(Path.Combine(output,"user.devhost"))).Status!="rejected"){removed=null;removedJoint=null;removedJointCommitted=false;removedTerrain=null;previousBodyEdit=null;controllerDeleted=null;}break;
                 case 7:controller.Client.Send("replay");break;case 8:if(controller.Client.Send("reset").Status!="rejected"){removed=null;removedJoint=null;removedJointCommitted=false;removedTerrain=null;previousBodyEdit=null;controllerDeleted=null;entitySelection=null;fieldSelection=null;jointSelection=null;}break;
                 case 9:controller.Reload();break;
@@ -388,7 +388,7 @@ internal sealed unsafe partial class PhysicsDevelopmentWindow:IDisposable
     }
     private void Paint(nint hwnd)
     {
-        nint dc=NativeWindow.BeginPaint(hwnd,out var paint);try{var rgba=controller.Client.Current.Image;if(rgba.Length==0)return;var bgra=rgba.ToArray();for(int i=0;i<bgra.Length;i+=4)(bgra[i],bgra[i+2])=(bgra[i+2],bgra[i]);var bitmap=new NativeWindow.BitmapInfo{Size=40,Width=256,Height=-256,Planes=1,Bits=32};fixed(byte* p=bgra)NativeWindow.Stretch(dc,720,80,420,420,0,0,256,256,p,ref bitmap,0,0xcc0020);}finally{NativeWindow.EndPaint(hwnd,ref paint);}
+        nint dc=NativeWindow.BeginPaint(hwnd,out var paint);try{var rgba=controller.Client.CurrentImageSpan;if(rgba.Length==0)return;var bgra=rgba.ToArray();for(int i=0;i<bgra.Length;i+=4)(bgra[i],bgra[i+2])=(bgra[i+2],bgra[i]);var bitmap=new NativeWindow.BitmapInfo{Size=40,Width=256,Height=-256,Planes=1,Bits=32};fixed(byte* p=bgra)NativeWindow.Stretch(dc,720,80,420,420,0,0,256,256,p,ref bitmap,0,0xcc0020);}finally{NativeWindow.EndPaint(hwnd,ref paint);}
     }
     private void Lifecycle(string phase)=>File.AppendAllText(Path.Combine(output,"window-lifecycle.txt"),phase+Environment.NewLine);
     internal void Run(){Lifecycle("run");while(!closed){Pump();if(!closed)Thread.Sleep(1);}work?.GetAwaiter().GetResult();work=null;Lifecycle("run-complete");}

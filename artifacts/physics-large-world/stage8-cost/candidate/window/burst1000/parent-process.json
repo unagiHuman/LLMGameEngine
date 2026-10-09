@@ -1,0 +1,158 @@
+{
+  "processId": 28360,
+  "exitCode": 0,
+  "sampledPrivatePeakBytes": 54259712,
+  "samples": [
+    {
+      "elapsedSeconds": 1.0257992,
+      "privateMemoryBytes": 54259712,
+      "workingSetBytes": 79978496
+    },
+    {
+      "elapsedSeconds": 2.0357292,
+      "privateMemoryBytes": 49700864,
+      "workingSetBytes": 78938112
+    },
+    {
+      "elapsedSeconds": 3.046527,
+      "privateMemoryBytes": 50683904,
+      "workingSetBytes": 79642624
+    },
+    {
+      "elapsedSeconds": 4.0507517,
+      "privateMemoryBytes": 52834304,
+      "workingSetBytes": 81739776
+    },
+    {
+      "elapsedSeconds": 5.0539398,
+      "privateMemoryBytes": 39469056,
+      "workingSetBytes": 68829184
+    },
+    {
+      "elapsedSeconds": 6.0719578,
+      "privateMemoryBytes": 39428096,
+      "workingSetBytes": 68829184
+    },
+    {
+      "elapsedSeconds": 7.0815502,
+      "privateMemoryBytes": 41422848,
+      "workingSetBytes": 70307840
+    },
+    {
+      "elapsedSeconds": 8.0889619,
+      "privateMemoryBytes": 39018496,
+      "workingSetBytes": 68427776
+    },
+    {
+      "elapsedSeconds": 9.0983663,
+      "privateMemoryBytes": 39301120,
+      "workingSetBytes": 68579328
+    },
+    {
+      "elapsedSeconds": 10.107111,
+      "privateMemoryBytes": 39108608,
+      "workingSetBytes": 68517888
+    },
+    {
+      "elapsedSeconds": 11.1227761,
+      "privateMemoryBytes": 39129088,
+      "workingSetBytes": 68399104
+    },
+    {
+      "elapsedSeconds": 12.1284095,
+      "privateMemoryBytes": 42455040,
+      "workingSetBytes": 71385088
+    },
+    {
+      "elapsedSeconds": 13.1336532,
+      "privateMemoryBytes": 38014976,
+      "workingSetBytes": 67424256
+    },
+    {
+      "elapsedSeconds": 14.1356508,
+      "privateMemoryBytes": 41357312,
+      "workingSetBytes": 70606848
+    },
+    {
+      "elapsedSeconds": 15.140382,
+      "privateMemoryBytes": 41172992,
+      "workingSetBytes": 70266880
+    },
+    {
+      "elapsedSeconds": 16.1420629,
+      "privateMemoryBytes": 41132032,
+      "workingSetBytes": 70148096
+    },
+    {
+      "elapsedSeconds": 17.1467291,
+      "privateMemoryBytes": 38014976,
+      "workingSetBytes": 67424256
+    },
+    {
+      "elapsedSeconds": 18.1574347,
+      "privateMemoryBytes": 41349120,
+      "workingSetBytes": 70311936
+    },
+    {
+      "elapsedSeconds": 19.1647541,
+      "privateMemoryBytes": 38047744,
+      "workingSetBytes": 67444736
+    },
+    {
+      "elapsedSeconds": 20.1747466,
+      "privateMemoryBytes": 38047744,
+      "workingSetBytes": 67444736
+    },
+    {
+      "elapsedSeconds": 21.1869128,
+      "privateMemoryBytes": 39624704,
+      "workingSetBytes": 69021696
+    },
+    {
+      "elapsedSeconds": 22.20243,
+      "privateMemoryBytes": 38948864,
+      "workingSetBytes": 68345856
+    },
+    {
+      "elapsedSeconds": 23.2075921,
+      "privateMemoryBytes": 42487808,
+      "workingSetBytes": 71405568
+    },
+    {
+      "elapsedSeconds": 24.2091699,
+      "privateMemoryBytes": 40296448,
+      "workingSetBytes": 69353472
+    },
+    {
+      "elapsedSeconds": 25.225578,
+      "privateMemoryBytes": 42586112,
+      "workingSetBytes": 71471104
+    },
+    {
+      "elapsedSeconds": 26.2318374,
+      "privateMemoryBytes": 41488384,
+      "workingSetBytes": 70692864
+    },
+    {
+      "elapsedSeconds": 27.2357212,
+      "privateMemoryBytes": 39239680,
+      "workingSetBytes": 68603904
+    },
+    {
+      "elapsedSeconds": 28.2479747,
+      "privateMemoryBytes": 41488384,
+      "workingSetBytes": 70377472
+    },
+    {
+      "elapsedSeconds": 29.2511432,
+      "privateMemoryBytes": 38146048,
+      "workingSetBytes": 67510272
+    },
+    {
+      "elapsedSeconds": 30.2668288,
+      "privateMemoryBytes": 42450944,
+      "workingSetBytes": 71421952
+    }
+  ],
+  "scope": "Parent one-second samples only inside child measured window; not an instantaneous peak. Sampling allocation is outside child all-thread totals."
+}

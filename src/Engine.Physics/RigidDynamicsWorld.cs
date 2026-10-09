@@ -181,9 +181,12 @@ public sealed partial class RigidDynamicsWorld
         foreach (var kick in kicks) { int i = _indices[kick.BodyId]; candidate[i] = RigidContactSolver.Apply(candidate[i], kick.Impulse, candidate[i].State.Position + kick.WorldOffset); }
         var events = new List<DynamicsImpulseEvent>(); int warmCount = 0, continuousCount = 0, coldJointCount = 0, coldContactCount = 0;
         int convergedPositionIterations = 0;
-        var positionWorkspace = _coupledJointPosition64Enabled ? new TickPositionWorkspace(candidate.Length) : null;
         var velocityWorkspaces = new VelocitySolveWorkspace();
         bool shapeMode=_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null);
+        // The coordinator owns this scratch for the complete Tick. Ordinary
+        // shape iterations need the same original poses, but can refill one
+        // buffer instead of allocating a full Body array on every iteration.
+        var positionWorkspace = _coupledJointPosition64Enabled || shapeMode ? new TickPositionWorkspace(candidate.Length) : null;
         for (int substep = 0; substep < 4; substep++)
         {
             WakeComponents(candidate,activity);

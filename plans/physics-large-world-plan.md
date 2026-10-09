@@ -25,7 +25,7 @@
 
 ## 計画作成時点の制約
 
-以下は計画作成時点の整理である。工程7.3までの限定対応・実測と、残る受入条件は[進捗](physics-large-world-progress.md)を参照する。
+以下は計画作成時点の整理である。追加工程8までの限定対応・実測と、残る受入条件は[進捗](physics-large-world-progress.md)を参照する。
 
 |領域|確認できる現状|数千個に向けて必要な変更|
 |---|---|---|
@@ -108,3 +108,5 @@ CCDは指定continuous Bodyの残り時間区間と回転を含む保守的bound
 Labは範囲・個数・seed・生成batch・削除・外乱・Sleep／wake・保存再開を操作でき、Inspectは選択Entityと集計を標準にする。全4,000 Entityの詳細JSONや全Tick保存を毎frame生成しない。表示更新は変更Bodyを使い、表示用instancing・描画上限は描画側の契約に従って別に確認する。
 
 通常ログは集計と失敗だけ、詳細traceは対象と直近区間へ限定する。大きいtrace・画像・全履歴を自動保存せず、今回必要な小さいJSON、再現seed／入力、必要なcheckpointだけを残す。完了後にtask専用Build・mirror・cacheを削除し、共有工具・受理原本を維持する。
+
+追加工程8では[受理copy・接触scratch・host再利用](../spec/physics-large-cost-reuse-v1.md)を実装し、1,000同期生成105.425ms、4,000全Sleep p95 3.506ms、実CPU Console Step＋HUD16取得p95 50.996msまで進んだ。密集1島64Boxは割当約25%減だが平均68.879msで時間改善なし。100ms生成・split後半、cold保存、密集の計算とhost全体64Hzを次の対象とし、詳しい同条件比較・中間悪化は進捗へ残す。

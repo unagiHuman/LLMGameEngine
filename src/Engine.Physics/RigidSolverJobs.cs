@@ -122,6 +122,11 @@ public sealed partial class RigidDynamicsWorld
         RigidContact[] contacts, long[] target, long[] normal, PhysicsVector3[] tangent, int[] jointOrder,
         bool shapeMode, SolverJobStatisticsBuilder statistics, VelocitySolveWorkspace? workspaces = null)
     {
+        if (contacts.Length == 0 && jointOrder.Length == 0)
+        {
+            statistics.FallbackReasons |= RigidSolverJobFallback.SingleActiveIsland;
+            return false;
+        }
         var islands = SolverIslands(candidate, contacts, jointOrder, out bool unowned);
         statistics.MaxIslandCount = Math.Max(statistics.MaxIslandCount, islands.Length);
         if (unowned || islands.Length < 2)
@@ -190,6 +195,11 @@ public sealed partial class RigidDynamicsWorld
                 statistics.FallbackReasons |= RigidSolverJobFallback.ExactPositionMemo;
                 return true;
             }
+        }
+        if (contacts.Length == 0)
+        {
+            statistics.FallbackReasons |= RigidSolverJobFallback.SingleActiveIsland;
+            return false;
         }
         var islands = SolverIslands(candidate, contacts, [], out bool unowned);
         statistics.MaxIslandCount = Math.Max(statistics.MaxIslandCount, islands.Length);

@@ -2,16 +2,19 @@
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
+最新は追加工程8。[コピー・接触準備・host再利用契約](../spec/physics-large-cost-reuse-v1.md)に従い、生成受付・毎Tickの所有コピー・接触scratch・Console返信を改善した。1,000同期生成は受付＋完了136.209→105.425ms、1,000／4,000全Sleepの割当は3.622→1.809／6.217→2.057MB/Tick。実CPU ConsoleのStep＋HUD16取得はp95 188.207→50.996ms。密集64Boxの割当は15.424→11.617MB/Tickだが、時間66.606→68.879msで改善は確認できず、一般密集・host全体64Hzは未達。以下の各工程結果はその時点の履歴。
+
 |工程|現在地|残る作業|
 |---:|---|---|
 |0|Test256基準観測・所有／保存境界を整理し、工程4で大規模byte予算、工程7.3で通常JIT・自然GCの30秒2条件を照合済み|稼働4,000・密集・host／描画を含む性能は未確認|
 |1|batch受付、私有Fork、Pose一括同期、遅延保存、限定Tick0生成と状態なし連続生成／削除を確認済み|状態のある一般生成／削除・混在FIFOのjournal集約|
 |2|ECS component page、compact Step、Bodyの受理page／dense adapterを実装・短時間確認済み|Solver denseの全copy・全page比較・二重保持、allocator copyは残る|
 |3|Body空間index・候補filter・Ray／Overlap／Triggerを確認済み。工程6.1でraw Sphere CCD候補を限定接続|一般Cast／Shape／Joint／Mesh CCD、索引copy・全witness検査|
-|4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burst、外側制作容量を確認済み|1,000同期生成の受付＋完了133msは100ms目標超過|
+|4|Test1024／4096・ECS2048／8192・FIFO・専用保存、1,000／4,000基本所有、128Tick再開と限定burst、外側制作容量を確認済み|工程8で1,000同期生成105.425msまで削減。100ms目標とsplit Tick予算は未達|
 |5|全Sleep証明、compact Island・Job区間、同値位置反復、UUID比較、Plane行を確認済み|一般active中心の全体処理、dense copy／Sleep graph／全ECS mirror、15.625ms予算|
 |6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る|
 |7|7.1a accepted Fork、7.1b Large Game／ECS、7.2可視Lab／Console、7.3独立SDK10・保存再利用・必要な再開・30秒2条件を確認済み|限定試用入口まで接続。host／描画を含む64Hz、稼働4,000・密集と生成burst予算は未達／未確認|
+|8|ECS allocator／Game容器のCOW、私有Body authoring証明・Pose lookup、空拘束と位置scratch、witness辞書容量、host完全保存／client返信再利用を確認済み|active中心処理、密集の計算時間、cold保存・wire・固定Play全体、生成budgetは残る|
 
 ## 初回の変更と証拠
 
@@ -375,3 +378,67 @@ coldとhitは同じ状態の別経路各1回で、旧→新AB改善率や平均�
 2. 工程2／5の全体copy・寿命集合・allocator・ECS mirrorとSleep graphを削減し、一般active数を中心に処理する。3.62／6.22MB/Tickを残したまま規模保証を広げない。
 3. 工程6の密な最大Island／Joint準備、一般Controller／Cast／Shape・Joint・Mesh CCDを必要なSceneから拡張する。既存の限定結果を一般4,000性能へ置き換えない。
 4. 工程7の新状態cold Save・外側checkpoint／wire・描画を含むPlay応答を短く測り、必要な費用を削減する。現在の同状態Save再利用だけでhost64Hzを達成したとはしない。
+
+## 工程8：生成・コピー・密集割当・host応答
+
+2026-10-09。旧productionは `9737b78`。[公開契約](../spec/physics-large-cost-reuse-v1.md)、再現helper `eng/verify-physics-large-cost.ps1`。最小Sample／CPU ConsoleのRelease CoreCLR closureだけをoffline buildし、警告0／error0。GPU、Lab、Native、全SDK生成、全旧suiteは追加実行しない。変更したGame3ファイルはSDK10 templateへ同bytesを反映し、共通8 C# sourceの照合を記録した。
+
+一般ECSの受理Storageとallocator metadata、Large Gameのlive／pending／backlog／input容器を読み取り専用共有し、最初の書込み前に分離する。完全寿命・metadata検査の成功をexact参照で再利用する。MutableのBody authoring bytesは完全Decode成功時に私有証明を作り、受付／Stepで同じ値を再解析しない。Pose同期は凍結Body lookupを読み、追加dense配列と辞書を作らない。公開getter／Saveは防御copy、外部Loadは完全検査を維持する。
+
+空拘束のIsland準備を省き、通常形状の位置補正用OriginalsはTick私有scratchをrefillする。密集時の位置witness辞書は、最初の成功計算後に既知contact数を最大8192へ切り詰めて予約し、大きな配列の段階的成長を減らす。数値順・反復数・上限・失敗保持とworker隔離は変更しない。hostは完全検査・writer・footer／wire SHA成功済みのDEVHOST1を再利用し、同候補のhash／checkpointを重複生成しない。Console clientは受信時に全検査してから返信を一括採用し、HUD getterでStateを再解析しない。pluginに渡すLoad／Replay配列も分離する。
+
+### 必要な確認と出所
+
+既存Large Game93確認／55hash／6拒否とcache35を確認した。追加のCost12確認／11hashはECS Default／Test2048の両方向Fork、allocator世代／minfree／FIFO／RNG／Restore、Large共有Ragdollの遅いcallback／Job失敗・drain／retryを含む。64 Geometry Boxは一つの接触島と32独立pair島を32Tick、逐次と4workerで毎Tick完全保存・全eventを照合し、Tick16に完全Loadした。最終の辞書予約変更後も11hashと128Tickの計測終端が旧版に一致した。
+
+Body receiptの16確認／10hash／4拒否は、Continuous raw Sphere＋filter、static Geometry Box、Trigger Capsuleの混合保留、両ownerで異なるFIFO／RNG、caller・Save配列の所有、jobs4／逐次・jobs2再開suffix、遅いECS失敗保持／retry、duplicate Bodyとfuture referenceの先頭診断を確認した。Host32確認／4hashはpublic Control／Save／Game、悪いcustom Fork、Replay入力変更＋失敗保持、固定8Tick／manual一致、isolated late captureの破棄・retry、Inspectorの実JSON容量を含む。実CPU Consoleは完全Restartとsuffixが旧版と同じ4hash、候補側public返信・packet所有と拒否保持8確認、4runner正常終了／Module4回収を確認した。合計84の共通保存／event hashと共通拒否が一致した。
+
+原本は `artifacts/physics-large-world/stage8-cost/`。最初のcandidate productを使ったGame／cache／Host／Consoleとreceipt、辞書予約を加えた最終Sampleのcost-reserved／30秒窓を区別し、`product-cost.json`／`product-final.json`へraw source／product SHAを残した。baseline30秒はproduction変更前に固定した旧sourceで、元診断の古いcheckpoint文字列 `421df54` をproduction証拠として使わない。実出所はsource inventoryと旧HEAD `9737b78`。起動時のJIT環境指定の拒否2件は短い失敗記録へ整理し、通常JIT窓と固定JITの既存Game確認を分けた。
+
+### 通常JIT・自然GCのGame Step窓
+
+Windows x64、CoreCLR10.0.12、論理CPU16、Workstation GC／Interactive。同条件の旧／新各30秒、4worker、無休止Game.Execute(Step)。1,000は接触なし・zero gravity・Sleepなしのraw Sphere／Box、4,000は通常64Tick後に3999 Dynamic全Sleep。両窓はhost Save／wire／描画を含まない。毎Tick保存・公開World getterや強制GCは使わない。
+
+|条件|旧→新 p95 ms|旧→新 p99 ms|旧→新最大 ms|旧→新割当 MB/Tick|15.625ms超 旧→新／測定Tick|
+|---|---:|---:|---:|---:|---:|
+|接触なし1,000|7.5665→7.3239|10.3215→8.8635|34.3661→25.0487|3.622→1.809|7→3／4876→5105|
+|4,000全Sleep|6.3298→3.5064|8.1629→4.1152|14.8084→7.6933|6.217→2.057|0→0／6366→10873|
+
+1,000の割当は約50%、4,000全Sleepは約67%減った。1,000には予算超過が残る。窓中の1秒sample private peakは候補54,259,712／73,121,792bytesで、瞬間最大や構築・完全保存時peakではない。各窓後に完全Save→保留Impulse／RNG→Load→1Stepの状態とdelta／event一致を確認した。壁時計窓の終了Tickは異なるため、旧／新の窓終端hash自体を同一入力の一致としない。
+
+### 生成・保存の窓外単発観測
+
+保護Body1を持つfresh ownerの同期1,000生成は、受付59.1770→47.3801ms、次Tick全件完了77.0322→58.0449ms、合計136.2092→105.4250ms。前工程の132.8103msとは別runで、改善率を合算しない。受付／完了の割当は46.937→31.053／38.385→18.018MB。100ms目標には未達。
+
+明示splitは256／256／256／232を4Tickで生成。旧22.2663／27.5132／30.8743／44.1116ms、新15.1294／20.3270／25.5632／48.0270ms。最後のTickは悪化しており、全Tick予算達成や一般稼働生成の改善済みとはしない。
+
+|明示操作|1,000 旧→新 ms|4,000 Sleep 旧→新 ms|
+|---|---:|---:|
+|cold完全Save|11.6694→13.1789|36.9984→59.3336|
+|同状態cache-hit Save|0.0938→0.2434|0.5956→0.6168|
+|完全外部Load|129.6378→147.4263|483.5199→560.2338|
+
+各1回・窓後のGC状態や終了Tickも異なるため、独立したold/new短観測として保持し、改善としない。保存形式／正確な予算／canonical検査を維持したままcold保存と外部Loadの費用は残る。
+
+### 密集接触と実CPU Console
+
+密集はGeometry Box64＋Plane、serial、warm32／測定96Tick。1島は1096接触、32独立pair島は384接触。最初のscratch変更だけでは割当15.424→15.107／3.705→3.570MB、時間66.606→66.158／9.466→9.728msで効果は小さかった。辞書予約を加えた最終候補は次の通り。途中結果を削除して成功だけを選ばない。
+
+|形状接触|旧→最終平均 ms/Tick|旧→最終最大 ms|旧→最終割当 MB/Tick|Gen2回数 旧→最終／96Tick|
+|---|---:|---:|---:|---:|
+|64Box接触1島|66.6058→68.8794|93.7040→91.8833|15.424→11.617|288→192|
+|32独立pair島|9.4662→9.5945|11.6606→11.3726|3.705→3.146|26→26|
+
+割当は約25%／15%減ったが時間の改善は確認できず、最大島の64Hzは未達。分離した公開timingや数値準備／Narrowphase費用を次に調べ、近似収束やcontact削除で成功扱いにしない。
+
+実CPU ConsoleはLarge1000／workers4、8warm後32回のSend(step)＋16回のHUD getter。wallはchild Game・host完全checkpoint・codec／wire・client受信検査を含む。p50 146.2544→34.3044ms、p95 188.2069→50.9963ms、最大195.2198→62.6863ms、親client割当151.608→10.612MB／操作。親割当にchild分は含めない。固定8Tick一括は278.3632→175.8574ms、完全Restart／Load／readyは3112.9933→2455.5483ms。checkpoint disk writeは1.1041→1.1995msだが、旧packet getterはalias、新版は独立copyを含むため、そのcopy量を性能悪化として比較しない。
+
+短い一組の観測であり、通常の実時間accumulator／GPU描画／一般host64Hzの認証ではない。32操作すべて15.625ms超。外側の完全保存・JSON／wireとPlay操作の頻度は次に削減する対象。
+
+### 次の優先順
+
+1. 同期生成の残るBody codec／ECS構造準備とsplit後半の費用を分け、100ms／Tick予算を目指す。状態のある一般journalは未集約。
+2. 密集の一島について公開timingで速度／位置／geometryを切り分け、exact数値準備と接触構築を改善する。最大島を巨大dense行列へ拡張しない。
+3. cold保存とhostのcheckpoint／wireを分け、手動Stepの検証経路を維持しながら実時間Playの1frameあたり費用を下げる。
+4. 一般active中心処理、Joint／Controller／Cast／Shape・Mesh CCDと描画を含む試用条件を必要Sceneから広げる。今回の疎配置／全Sleepを数千全activeの保証へ置き換えない。
+工程8の整理は、記録した19process IDが終了済みであることをGet-Processで確認し、task内部のリンクなし・絶対prefixを検査後に実行した。私有source mirror／build／CLI cache、再生成できるcheckpointとplugin product、空stderr・窓marker等を 2971 file・375323570 bytes 削除した。小さいreport／source・product hash／失敗要約／中間結果／終了・Module回収記録を保持し、共有工具／NuGetと他taskには触れない。詳細は cleanup.json。

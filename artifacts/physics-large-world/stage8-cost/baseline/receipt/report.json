@@ -1,0 +1,43 @@
+{
+  "status": "passed",
+  "case": "body-receipt",
+  "processId": 2104,
+  "checkCount": 16,
+  "checks": [
+    "three-owned-pending-bodies-accepted-before-physics",
+    "batch-and-single-receipt-wire-identical",
+    "caller-batch-definition-and-fields-containers-independent",
+    "fork-full-load-and-save-input-array-ownership",
+    "parent-clear-different-queue-and-rng-child-held",
+    "child-retained-fifo-extra-queue-two-rng-parent-held",
+    "mixed-pending-jobs4-full-load-save-delta-events-rng",
+    "raw-continuous-sphere-static-box-capsule-and-filter-preserved",
+    "caller-value-trigger-enter-and-parent-fifo-retained",
+    "parent-fifo-full-load-suffix-and-child-state-held",
+    "one-tick-full-load-jobs2-trigger-stay-exact-suffix",
+    "external-full-codec-corrupt-hash-refused-parent-held",
+    "late-ecs-failure-drained-full-fifo-rng-and-both-forks-held",
+    "late-ecs-retry-decoded-pending-full-save-delta-events-exact",
+    "duplicate-body-first-diagnostic-fifo-full-save-held",
+    "future-entity-reference-prefix-refused-fifo-full-save-held"
+  ],
+  "semanticHashes": {
+    "child-suffix": "833222a3e166bb4d0d94f77ea1cedfacc88e0dce3a52e04a1476efc385ce505f",
+    "duplicate-body-first-diagnostic-fifo-full-save-held": "0686f92c37cd47da5962b4d32fce92d3a344ac9c6a63dd2acf888bf9a31010cb",
+    "enter-result": "0fb5603069177e1ae06e2759d8beb5a30969f67c56ca919de2fbd9b658dc8b35",
+    "future-entity-reference-prefix-refused-fifo-full-save-held": "d930195b66ae4b0c2d32766ef0817399b7b6fad1513b6a634f5c62e7583039b4",
+    "late-held": "a8d593dcdddb755c9d26f1e6e328e7ff944985f4a94c998619915c99fbf54ee8",
+    "late-retry": "19e64022613a7716bb61fbe600d15208119ced6659ad62b14d75340ac464ca11",
+    "late-retry-result": "99665fef2b60eb22b29bf283ba72674111f029006d23a39fac1416c69be8a558",
+    "mixed-pending": "a8d593dcdddb755c9d26f1e6e328e7ff944985f4a94c998619915c99fbf54ee8",
+    "parent-different-fifo": "b7112df960f6a51436efc037b05c711cf57a63d04169673ded95c6a4620d4fc4",
+    "stay-result": "95159d72b21dcda5ba52592a11c53b521b1401922c6def089d7c02feff118fc8"
+  },
+  "refusals": {
+    "duplicate-body-first-diagnostic-fifo-full-save-held": "TOPOLOGY_ID_CONFLICT",
+    "future-entity-reference-prefix-refused-fifo-full-save-held": "ECS_REFERENCE_UNRESOLVED",
+    "late-ecs": "receipt-late-ecs",
+    "outer-hash": "MUTABLE_SNAPSHOT_HASH"
+  },
+  "scope": "Public-only small Large1024 Session with initial raw Sphere1 and three queued bodies: raw Continuous Sphere with solid Filter, static Geometry Box, overlapping static Trigger Geometry Capsule. Batch/single canonical pending bytes, bidirectional Fork/Clear/queue/RNG, caller containers/full Load ownership, serial/workers4 plus one workers2 suffix, full Save/compact delta/impulse\u002Btrigger\u002Btopology events, Trigger Enter/Stay, late ECS worker drain/rollback/retry, duplicate Body and future EntityReference prefix diagnostics, one full outer hash rejection. No private proof inspection, codec forgery, large timing, headers, long trace or old suite; pending decode optimization is separate from steady empty-FIFO allocation."
+}

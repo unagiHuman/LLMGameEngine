@@ -17,6 +17,20 @@ public sealed partial class PhysicsLargeMutableGame
     // reference escapes, and accepted Forks share this immutable derived value.
     private byte[]? canonicalSave;
     private long saveCacheBuildCount, saveCacheHitCount;
+    // A successful lifetime/input check freezes these private containers.
+    // Clock, count, profile and protected-body checks still run on every call.
+    // External Load starts without this derived witness.
+    private MetadataWitness? metadataWitness;
+    private sealed record MetadataWitness(Dictionary<int, LargeMutableBodyLifetime> Live,
+        List<PendingBodyOperation> Pending, List<LargeMutableBodyLifetime> Backlog, Dictionary<uint, PendingImpulse> Inputs,
+        ulong SceneEpoch, ulong SceneStartOrdinal, ulong NextOrdinal, int InitialCount, int EntityCapacity,
+        LargeMutableBodyLifetime? Selected)
+    {
+        public bool Same(PhysicsLargeMutableGame game) => ReferenceEquals(Live, game.live) && ReferenceEquals(Pending, game.pending)
+            && ReferenceEquals(Backlog, game.backlog) && ReferenceEquals(Inputs, game.inputs)
+            && SceneEpoch == game.sceneEpoch && SceneStartOrdinal == game.sceneStartOrdinal && NextOrdinal == game.nextOrdinal
+            && InitialCount == game.initialCount && EntityCapacity == game.session.EntityCapacity && Selected == game.selected;
+    }
     public long SaveCacheBuildCount { get { Outside(); return saveCacheBuildCount; } }
     public long SaveCacheHitCount { get { Outside(); return saveCacheHitCount; } }
     public int SaveCacheByteCount { get { Outside(); return canonicalSave?.Length ?? 0; } }
@@ -156,6 +170,7 @@ public sealed partial class PhysicsLargeMutableGame
             throw new DevelopmentException("LARGE_MUTABLE_GAME_PROFILE");
         if (!live.TryGetValue(0, out var sentinel) || sentinel.BirthOrdinal != sceneStartOrdinal)
             throw new DevelopmentException("LARGE_MUTABLE_GAME_PROTECTED");
+        if (metadataWitness is { } witness && witness.Same(this)) return;
         var slots = new HashSet<int>(); var ids = new HashSet<EntityId>();
         void CheckBody(LargeMutableBodyLifetime body, bool reserved)
         {
@@ -194,6 +209,10 @@ public sealed partial class PhysicsLargeMutableGame
         }
         if (selected is { } selection && (!live.TryGetValue(selection.Slot, out var selectedCurrent) || selectedCurrent != selection))
             throw new DevelopmentException("LARGE_MUTABLE_GAME_LIFETIME");
+        metadataWitness = new(live, pending, backlog, inputs, sceneEpoch, sceneStartOrdinal, nextOrdinal, initialCount,
+            session.EntityCapacity, selected);
+        // The witness must never observe an in-place edit, even before a Fork.
+        liveShared = pendingShared = backlogShared = inputsShared = true;
     }
     private void ValidateLoadedState()
     {

@@ -27,6 +27,9 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
     private List<PendingBodyOperation> pending = [];
     private List<LargeMutableBodyLifetime> backlog = [];
     private Dictionary<uint, PendingImpulse> inputs = [];
+    // Accepted containers are private and their values are immutable. Forks
+    // share them until either owner writes; publication carries ownership too.
+    private bool liveShared, pendingShared, backlogShared, inputsShared;
     private LargeMutableBodyLifetime? selected;
     private MutableRigidStepChangesResult? last;
     private int sleepingCount;
@@ -57,8 +60,13 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         sceneEpoch = accepted.sceneEpoch; sceneStartOrdinal = accepted.sceneStartOrdinal; nextOrdinal = accepted.nextOrdinal;
         tick = accepted.tick; commands = accepted.commands; historySequence = accepted.historySequence; score = accepted.score;
         tickWindow = accepted.tickWindow; operationWindow = accepted.operationWindow; lastRandom = accepted.lastRandom;
-        live = new(accepted.live); pending = new(accepted.pending); backlog = new(accepted.backlog); inputs = new(accepted.inputs);
-        selected = accepted.selected; last = accepted.last is { } value ? CloneResult(value) : null;
+        live = accepted.live; pending = accepted.pending; backlog = accepted.backlog; inputs = accepted.inputs;
+        liveShared = accepted.liveShared = true; pendingShared = accepted.pendingShared = true;
+        backlogShared = accepted.backlogShared = true; inputsShared = accepted.inputsShared = true;
+        metadataWitness = accepted.metadataWitness;
+        // Step results are replacement-only inside this owner. Public access
+        // still returns a defensive copy of every mutable result array.
+        selected = accepted.selected; last = accepted.last;
         sleepingCount = accepted.sleepingCount; jobs = accepted.jobs;
         displayToken = accepted.displayToken; displayPredecessor = accepted.displayPredecessor;
         displaySleepingBodies = accepted.displaySleepingBodies;
@@ -125,6 +133,9 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
             tick = candidate.tick; commands = candidate.commands; historySequence = candidate.historySequence; score = candidate.score;
             tickWindow = candidate.tickWindow; operationWindow = candidate.operationWindow; lastRandom = candidate.lastRandom;
             live = candidate.live; pending = candidate.pending; backlog = candidate.backlog; inputs = candidate.inputs;
+            liveShared = candidate.liveShared; pendingShared = candidate.pendingShared;
+            backlogShared = candidate.backlogShared; inputsShared = candidate.inputsShared;
+            metadataWitness = candidate.metadataWitness;
             selected = candidate.selected; last = candidate.last; sleepingCount = candidate.sleepingCount;
             displayToken = candidate.displayToken; displayPredecessor = candidate.displayPredecessor;
             displaySleepingBodies = candidate.displaySleepingBodies;
@@ -153,6 +164,7 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
                 if (PendingDelete(target) || inputs.ContainsKey(target.ColliderId)) throw new DevelopmentException("LARGE_MUTABLE_GAME_PENDING_CONFLICT");
                 var impulse = new PhysicsVector3(Raw(a[4]), Raw(a[5]), Raw(a[6]));
                 var offset = new PhysicsVector3(Raw(a[7]), Raw(a[8]), Raw(a[9])); CheckInput(impulse, offset);
+                OwnInputs();
                 inputs.Add(target.ColliderId, new(target, impulse, offset)); break;
             case "select":
                 if (a.Length == 0) selected = null;
@@ -170,14 +182,16 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
                 var fresh = LargeMutableScene.CreateSession(profile, recipe, resetCount, seed, epoch, start);
                 session = fresh; initialCount = resetCount; sceneEpoch = epoch; sceneStartOrdinal = start;
                 nextOrdinal = checked(start + (ulong)resetCount + 1);
-                pending.Clear(); backlog.Clear(); inputs.Clear(); BootstrapLive(); selected = live.Count > 1 ? live[1] : null;
+                pending = []; backlog = []; inputs = [];
+                pendingShared = backlogShared = inputsShared = false;
+                BootstrapLive(); selected = live.Count > 1 ? live[1] : null;
                 last = null; sleepingCount = 0; ResetDisplayOrigin(); break;
             default: throw new DevelopmentException("LARGE_MUTABLE_GAME_COMMAND");
         }
     }
     private void BootstrapLive()
     {
-        live = [];
+        live = []; liveShared = false;
         for (int slot = 0; slot < initialCount; slot++)
         {
             ulong ordinal = slot == 0 ? sceneStartOrdinal : checked(sceneStartOrdinal + (ulong)slot + 1);
@@ -199,10 +213,11 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         for (int slot = 1; slot < occupied.Length && index < count; slot++)
             if (!occupied[slot]) { reserved[index] = LargeMutableScene.Reservation(sceneEpoch, nextOrdinal + (ulong)index, slot); index++; }
         if (index != count) throw new DevelopmentException("LARGE_MUTABLE_GAME_CAPACITY");
-        if (split) backlog.AddRange(reserved);
+        if (split) { OwnBacklog(); backlog.AddRange(reserved); }
         else
         {
             session.QueueCreateBodies(reserved.Select(LargeMutableScene.Creation));
+            OwnPending();
             pending.AddRange(reserved.Select(b => new PendingBodyOperation(PendingBodyKind.Create, b)));
         }
         nextOrdinal += (ulong)count;
@@ -215,6 +230,7 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
             if (PendingDelete(body) || inputs.ContainsKey(body.ColliderId)) throw new DevelopmentException("LARGE_MUTABLE_GAME_PENDING_CONFLICT");
         }
         session.QueueDestroyBodies(targets.Select(b => b.Handle));
+        OwnPending();
         pending.AddRange(targets.Select(b => new PendingBodyOperation(PendingBodyKind.Destroy, b)));
     }
     private bool PendingDelete(LargeMutableBodyLifetime body) => pending.Any(p => p.Kind == PendingBodyKind.Destroy && p.Body == body);
@@ -233,11 +249,13 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
         if (drain > 0)
         {
             var rows = backlog.Take(drain).ToArray(); session.QueueCreateBodies(rows.Select(LargeMutableScene.Creation));
+            OwnPending(); OwnBacklog();
             pending.AddRange(rows.Select(b => new PendingBodyOperation(PendingBodyKind.Create, b))); backlog.RemoveRange(0, drain);
         }
         var kicks = inputs.Values.OrderBy(p => p.Body.ColliderId).Select(p => new BodyImpulse(p.Body.ColliderId, p.Impulse, p.Offset)).ToArray();
         var result = jobs is null ? session.StepChanges(impulses: kicks) : session.StepChangesJobs(jobs, impulses: kicks);
         var beforeByEntity = result.Ecs.DestroyedEntities.Length == 0 ? null : live.Values.ToDictionary(b => b.Entity);
+        if (result.Ecs.DestroyedEntities.Length != 0 || result.Ecs.CreatedEntities.Length != 0) OwnLive();
         foreach (var destroyed in result.Ecs.DestroyedEntities)
         {
             if (!beforeByEntity!.TryGetValue(destroyed.EntityId, out var body) || body.Handle != destroyed.Handle || !live.Remove(body.Slot))
@@ -249,11 +267,32 @@ public sealed partial class PhysicsLargeMutableGame : IDevelopmentGameFork, IDev
             if (!creates.TryGetValue(created.Id, out var body)) throw new DevelopmentException("LARGE_MUTABLE_GAME_LIFETIME");
             live.Add(body.Slot, body with { Handle = created.Handle });
         }
-        pending.Clear(); inputs.Clear();
+        if (pending.Count != 0) { pending = []; pendingShared = false; }
+        if (inputs.Count != 0) { inputs = []; inputsShared = false; }
         if (selected is { } selection && (!live.TryGetValue(selection.Slot, out var current) || current != selection)) selected = null;
         tick = checked(tick + 1); score = logic(score, 1); last = result;
         RefreshDisplaySleep();
         AdvanceDisplayOrigin();
+    }
+    private void OwnLive()
+    {
+        if (!liveShared) return;
+        live = new(live); liveShared = false;
+    }
+    private void OwnPending()
+    {
+        if (!pendingShared) return;
+        pending = new(pending); pendingShared = false;
+    }
+    private void OwnBacklog()
+    {
+        if (!backlogShared) return;
+        backlog = new(backlog); backlogShared = false;
+    }
+    private void OwnInputs()
+    {
+        if (!inputsShared) return;
+        inputs = new(inputs); inputsShared = false;
     }
     private void RecordHistory(bool stepped, bool reset)
     {

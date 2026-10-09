@@ -30,11 +30,15 @@ public sealed partial class MutableRigidSession
     private bool _busy;
     private enum Kind : uint { CreateBody = 1, Create = 2, Destroy = 3, Add = 4, Set = 5, Remove = 6, CreateJoint = 7, DestroyJoint = 8,
         CreatePlane = 9, CreateMesh = 10, DestroyTerrain = 11, EditBody = 12, EditMaterial = 13, EditJoint = 14 }
+    // A successful full decode certifies only these exact, privately owned bytes.
+    // The addition contains values and immutable geometry; it is never an owner
+    // receipt for the world into which a later FIFO boundary inserts the body.
+    private sealed record BodyAuthoringReceipt(byte[] Bytes, BodyTopologyAddition Addition);
     private sealed record Command(Kind Kind, EcsCommand Ecs, byte[]? Body = null,
         JointDefinition Joint = default, EcsEntityHandle EndpointB = default, MutableJointHandle JointHandle = default,
         RigidPrimitiveDefinition Expected = default, RigidPrimitiveDefinition Replacement = default,
         PhysicsMaterial? ExpectedMaterial = null, PhysicsMaterial? ReplacementMaterial = null,
-        JointDefinition ExpectedJoint = default);
+        JointDefinition ExpectedJoint = default, BodyAuthoringReceipt? BodyReceipt = null);
 
     public long Tick => _physics.Tick;
     public int PendingCount => _pending.Length;
@@ -46,6 +50,8 @@ public sealed partial class MutableRigidSession
     public PhysicsEntityBinding[] PhysicsBindings { get { Outside(); return Bindings(_ecs); } }
     public RigidWorldScaleProfile? ScaleProfile => _physics.ScaleProfile;
     public RigidSolverJobStatistics LastSolverJobStatistics => _physics.LastSolverJobStatistics;
+    /// <summary>Independent activity values without creating another World owner.</summary>
+    public BodySleepState[] SleepStates { get { Outside(); return _physics.SleepStates; } }
 
     public MutableRigidSession(RigidDynamicsWorld physics, IEnumerable<PhysicsEntityBinding> bindings,
         IEnumerable<EcsComponentSchema>? extraSchemas = null, ulong seed = 1,
@@ -99,7 +105,7 @@ public sealed partial class MutableRigidSession
     public void QueueCreateBody(EcsEntityDefinition entity, BodyTopologyAddition addition)
     {
         Outside(); ArgumentNullException.ThrowIfNull(entity); ProtectDefinition(entity);
-        Queue(new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: entity), EncodeBody(addition)));
+        Queue(CreateBodyCommand(entity, addition));
     }
     /// <summary>Atomically accepts an input-ordered batch into this profile's bounded FIFO.
     /// Each creation keeps the same structural boundary as QueueCreateBody. Resolve new
@@ -116,7 +122,7 @@ public sealed partial class MutableRigidSession
             for (int i = 0; i < owned.Length; i++)
             {
                 var creation = owned[i]; ArgumentNullException.ThrowIfNull(creation.Entity); ProtectDefinition(creation.Entity);
-                commands[i] = new(Kind.CreateBody, new(EcsCommandKind.Create, Entity: creation.Entity), EncodeBody(creation.Addition));
+                commands[i] = CreateBodyCommand(creation.Entity, creation.Addition);
                 // Stop before authoring the next body once this accepted-prefix
                 // budget is exceeded; a rejected batch never publishes its prefix.
                 if (LargeScaleProfileEnabled) { payloadLength += PendingCommandLength(commands[i]); CheckPendingPayloadLength(payloadLength); }
@@ -181,7 +187,7 @@ public sealed partial class MutableRigidSession
         {
             case Kind.CreateBody:
                 if (command.Body is null) throw new EcsException("MUTABLE_COMMAND_BODY");
-                _ = DecodeBody(command.Body); goto case Kind.Create;
+                _ = BodyAddition(command); goto case Kind.Create;
             case Kind.CreatePlane:
                 RequireAuthoringTopology(); _ = DecodePlane(command.Body!); goto case Kind.Create;
             case Kind.CreateMesh:
@@ -317,7 +323,7 @@ public sealed partial class MutableRigidSession
         var additions = new BodyTopologyAddition[end - begin];
         for (int i = begin; i < end; i++)
         {
-            additions[i - begin] = DecodeBody(_pending[i].Body!);
+            additions[i - begin] = BodyAddition(_pending[i]);
             if (additions[i - begin].Continuous || additions[i - begin].Body.IsKinematic
                 || !InitialCreationPrimitive(additions[i - begin].Body)
                 || physics.Tick != 0 && additions[i - begin].Filter is { IsTrigger: true }) return false;
@@ -387,7 +393,7 @@ public sealed partial class MutableRigidSession
         {
             case Kind.CreateBody:
             {
-                var old = BindingOwners(ecs); var addition = DecodeBody(command.Body!);
+                var old = BindingOwners(ecs); var addition = BodyAddition(command);
                 var change = physics.WithBodyChanges([addition], []);
                 ecs.Create(RootEntity(c.Entity!.Id, c.Entity.Name, addition.Body.State.Definition.Id, change.World, c.Entity.Components));
                 MapEvents(change.TriggerEvents, old, BindingOwners(ecs), events); physics = change.World; break;
@@ -488,12 +494,12 @@ public sealed partial class MutableRigidSession
     // validation instead of cloning the complete body array for every entity pose.
     private sealed class PhysicsMirror
     {
-        public readonly Dictionary<uint, ContactBody> Bodies;
+        public readonly RigidDynamicsWorld.AcceptedBodyLookup Bodies;
         public readonly Dictionary<uint, RigidStaticMeshCollider> Meshes;
         public readonly uint[] FixedIds, ColliderIds;
         public PhysicsMirror(RigidDynamicsWorld physics)
         {
-            Bodies = physics.Bodies.ToDictionary(b => b.State.Definition.Id);
+            Bodies = physics.BodiesAcceptedForOwner();
             Meshes = physics.Meshes.ToDictionary(m => m.Id);
             FixedIds = physics.Planes.Select(p => p.Id).Concat(Meshes.Keys).Order().ToArray();
             ColliderIds = Bodies.Keys.Concat(FixedIds).Order().ToArray();

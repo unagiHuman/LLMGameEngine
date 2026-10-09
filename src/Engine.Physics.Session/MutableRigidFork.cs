@@ -1,5 +1,3 @@
-using Engine.Simulation;
-
 namespace Engine.Physics.Session;
 
 public sealed partial class MutableRigidSession
@@ -26,20 +24,9 @@ public sealed partial class MutableRigidSession
         _scaleLimits = accepted._scaleLimits;
         _jointLifetimes = new Dictionary<uint, ulong>(accepted._jointLifetimes);
         _nextJointGeneration = accepted._nextJointGeneration;
-        _pending = new Command[accepted._pending.Length];
-        for (int i = 0; i < _pending.Length; i++)
-        {
-            var command = accepted._pending[i];
-            var entity = command.Ecs.Entity;
-            var ecsCommand = command.Ecs with
-            {
-                Entity = entity is null ? null : new EcsEntityDefinition(entity.Id, entity.Name, entity.Components)
-            };
-            _pending[i] = command with
-            {
-                Ecs = ecsCommand,
-                Body = command.Body is null ? null : (byte[])command.Body.Clone()
-            };
-        }
+        // Accepted commands, their immutable ECS values and private authoring
+        // bytes are never edited. Queue/Clear/Step/Restore replace the whole FIFO;
+        // a public save or decoded load owns independent caller/input arrays.
+        _pending = accepted._pending;
     }
 }

@@ -18,7 +18,7 @@ public sealed partial class EcsWorld
         Outside(); ArgumentNullException.ThrowIfNull(updates); _executing = true;
         try
         {
-            var world = new EcsWorld(this) { _executing = true };
+            var world = new EcsWorld(this, detachStorage: true) { _executing = true };
             try
             {
                 // This Storage is unpublished and independently owned. Invalidate its

@@ -25,7 +25,7 @@ public sealed partial class PhysicsLargeMutableGame
     private void RefreshDisplaySleep()
     {
         displaySleepingBodies = recipe == PhysicsLargeMutableRecipe.NaturalSleep
-            ? session.Physics.SleepStates.Where(s => s.BodyId != 1 && s.IsSleeping).Select(s => s.BodyId).ToHashSet() : [];
+            ? session.SleepStates.Where(s => s.BodyId != 1 && s.IsSleeping).Select(s => s.BodyId).ToHashSet() : [];
         sleepingCount = displaySleepingBodies.Count;
     }
     internal bool DisplaySleeping(uint collider) { Outside(); return displaySleepingBodies.Contains(collider); }
