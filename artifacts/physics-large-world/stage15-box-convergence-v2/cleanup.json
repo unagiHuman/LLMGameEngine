@@ -1,0 +1,421 @@
+{
+  "status": "complete",
+  "removedFiles": 2547,
+  "removedBytes": 587049343,
+  "earlierStage1And2RemovedBytes": 701266270,
+  "totalThisThreeStageTrialRemovedBytes": 1288315613,
+  "targets": [
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\baseline\\.work",
+      "fileCount": 359,
+      "bytes": 7116491.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\baseline\\products",
+      "fileCount": 20,
+      "bytes": 3203999.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\candidate\\.work",
+      "fileCount": 360,
+      "bytes": 7134899.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\candidate\\products",
+      "fileCount": 20,
+      "bytes": 3211711.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\.work",
+      "fileCount": 720,
+      "bytes": 168841482.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\products",
+      "fileCount": 27,
+      "bytes": 38716451.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\.work",
+      "fileCount": 721,
+      "bytes": 168922392.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\products",
+      "fileCount": 27,
+      "bytes": 38741619.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\.work",
+      "fileCount": 28,
+      "bytes": 311740.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\.work-native",
+      "fileCount": 237,
+      "bytes": 125553177.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\products",
+      "fileCount": 9,
+      "bytes": 2048507.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\products-native",
+      "fileCount": 4,
+      "bytes": 23246288.0,
+      "kind": "private source/build/CLI/product"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\mode\\CoreCLR\\baseline\\CoreCLR-baseline.log",
+      "fileCount": 1,
+      "bytes": 36,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\verify\\CoreCLR\\baseline\\CoreCLR-baseline.log",
+      "fileCount": 1,
+      "bytes": 38,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\verify\\CoreCLR\\candidate\\CoreCLR-candidate.log",
+      "fileCount": 1,
+      "bytes": 39,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\cost\\CoreCLR\\baseline\\CoreCLR-baseline.log",
+      "fileCount": 1,
+      "bytes": 40,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\cost\\CoreCLR\\candidate\\CoreCLR-candidate.log",
+      "fileCount": 1,
+      "bytes": 41,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\CoreCLR\\baseline\\CoreCLR-baseline.log",
+      "fileCount": 1,
+      "bytes": 36,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\CoreCLR\\candidate\\CoreCLR-candidate.log",
+      "fileCount": 1,
+      "bytes": 37,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\verify\\CoreCLR\\baseline\\CoreCLR-baseline.log",
+      "fileCount": 1,
+      "bytes": 38,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\verify\\CoreCLR\\candidate\\CoreCLR-candidate.log",
+      "fileCount": 1,
+      "bytes": 39,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\cost\\NativeAOT\\baseline\\NativeAOT-baseline.log",
+      "fileCount": 1,
+      "bytes": 42,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\cost\\NativeAOT\\candidate\\NativeAOT-candidate.log",
+      "fileCount": 1,
+      "bytes": 43,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\NativeAOT\\baseline\\NativeAOT-baseline.log",
+      "fileCount": 1,
+      "bytes": 38,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\NativeAOT\\candidate\\NativeAOT-candidate.log",
+      "fileCount": 1,
+      "bytes": 39,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\verify\\NativeAOT\\baseline\\NativeAOT-baseline.log",
+      "fileCount": 1,
+      "bytes": 40,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\verify\\NativeAOT\\candidate\\NativeAOT-candidate.log",
+      "fileCount": 1,
+      "bytes": 41,
+      "kind": "redundant stdout/build log; status retained in JSON/progress"
+    }
+  ],
+  "retainedCount": 49,
+  "retainedBytes": 1360257,
+  "retainedEvidence": [
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\audit.json",
+      "sha256": "bc18089796f94e97b3ba06f75f59c8253681987249cf779b382f906be4ce391c",
+      "bytes": 1590
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\build-CoreCLR-core-v1.json",
+      "sha256": "8678fa9aadc74ebc15249699948c90c903da0f17f0b98ca546eb4bb14b9b5c3a",
+      "bytes": 8963
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\diagnostic-fixture.cs",
+      "sha256": "156d35dedfa5a8ef3ff6bd33a9d8d6a0d5ad5d5f82854b653a52f8535fa1b9f6",
+      "bytes": 28647
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\baseline\\product-CoreCLR.json",
+      "sha256": "a55a5746e03e982971e75990104a3d028c5bac95dc44dca28602a1acaa25d533",
+      "bytes": 52638
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\candidate\\product-CoreCLR.json",
+      "sha256": "bb78d4e6d94766a6e3f53f35b38d70aedbf4e471fab267e69ee6a9216db2b5c8",
+      "bytes": 52841
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\mode\\run.json",
+      "sha256": "69752998ce21d9c6e8cab0c96d972b3595f1b24d2fc11f403c3659fe53852702",
+      "bytes": 2746
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\mode\\CoreCLR\\baseline\\result\\report.json",
+      "sha256": "8f6ca1a24023808b5f79d8ac94cd46397f2a3c2c823260ad6ea908125733fd79",
+      "bytes": 14759
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\verify\\run.json",
+      "sha256": "9246fb0cd1c943ffb33598a76e4f6fde083495ee9fc899149ac6d239cb2eea40",
+      "bytes": 3961
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\verify\\CoreCLR\\baseline\\result\\report.json",
+      "sha256": "04169826f307466dc1504787460c85aa28cd7fe0278bbef00211e632c7311b9b",
+      "bytes": 14765
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\core-v1\\verify\\CoreCLR\\candidate\\result\\report.json",
+      "sha256": "a611765456a7f7fe676a3e1c6cd2d156caabcb17685d87befd1fcbb90adb040a",
+      "bytes": 14766
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\audit-CoreCLR.json",
+      "sha256": "4d4e87f7e529a360ad797b9bb1f6092aa043ce5137d5daf91e445775a5e7467f",
+      "bytes": 5054
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\audit-NativeMode.json",
+      "sha256": "8b0f3cd2b321f0727d385e73e5989f054bc5b0417f9b3cef9fb5c79388185814",
+      "bytes": 4128
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\audit.json",
+      "sha256": "18a1793ba81ab2aa6e12755727977d8627a9ebf5a7f62224fe81302466cf71f5",
+      "bytes": 14328
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\build-CoreCLR-core-v2.json",
+      "sha256": "a42d6cec923c326e8f7a9874f65505ac9f81bf8680c44ab0841d58819034ada0",
+      "bytes": 9016
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\build-NativeAOT-native-v2.json",
+      "sha256": "1cf8773d1f94f7616d46e4a25a68aff7123d0345b461a6a3d34d514b8fb2421e",
+      "bytes": 7410
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\completion.json",
+      "sha256": "da5ccdf33953db39e5716433d58e3b1836d44d3499ad96b1aaf477d9e9e455b5",
+      "bytes": 8020
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\product-CoreCLR.json",
+      "sha256": "b5e04c36bc55b13ef7b13476d2919b405f19428bd9fde3335aaf48447fa5a377",
+      "bytes": 52664
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\product-NativeAOT.json",
+      "sha256": "2125388779978acee1de98f968203e8b96048d86d57bddbe59042591d45d528a",
+      "bytes": 49763
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\product-CoreCLR.json",
+      "sha256": "6d8cc0eaf7aea7f43e56ce6498b0756d3126a4ff145ee853a6d37e88af90bb48",
+      "bytes": 52868
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\product-NativeAOT.json",
+      "sha256": "d05d60d75141be4dfb4073d9d5c866d7bb0c0f50aaafdc896b4c2df3dd96894b",
+      "bytes": 49961
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\cost\\run.json",
+      "sha256": "5b731d782cb229b63631967ea3f7228271902cf5711a3aaa740f9023e0ceb489",
+      "bytes": 3972
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\cost\\CoreCLR\\baseline\\result\\report.json",
+      "sha256": "4258d0be0e34eca3096eae00f10f0bedffebf827fca2181df3428fb2d883fef3",
+      "bytes": 14247
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\cost\\CoreCLR\\candidate\\result\\report.json",
+      "sha256": "487909ae720ecb66f6f026528af24104466bf54cbf4e9ba15aeea157d136a92a",
+      "bytes": 14246
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\run.json",
+      "sha256": "da548fc2763e3ea778e07972ff6041a16942a51d5ef856c430656f44c59c821a",
+      "bytes": 4036
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\CoreCLR\\baseline\\result\\report.json",
+      "sha256": "1db53ddb90a108ee23049479a6494cb48b6562a7bf5dceeef5bb6c0c61386711",
+      "bytes": 21384
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\mode\\CoreCLR\\candidate\\result\\report.json",
+      "sha256": "8c003c96314a313717e504021ee13d56c9840a9ebcdca27e9092cf7a14277a8c",
+      "bytes": 138581
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\verify\\run.json",
+      "sha256": "d655f299f8efd253fe346fc02a284d563a9ce4dd5c69df7ded84c2cc9cdafbd7",
+      "bytes": 3973
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\verify\\CoreCLR\\baseline\\result\\report.json",
+      "sha256": "04169826f307466dc1504787460c85aa28cd7fe0278bbef00211e632c7311b9b",
+      "bytes": 14765
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\core-v2\\verify\\CoreCLR\\candidate\\result\\report.json",
+      "sha256": "a611765456a7f7fe676a3e1c6cd2d156caabcb17685d87befd1fcbb90adb040a",
+      "bytes": 14766
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\cost\\run.json",
+      "sha256": "01a78e1824d6a509d9715360ff79c5682b534c73f7fc2ec2dcc7b81912b63365",
+      "bytes": 3773
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\cost\\NativeAOT\\baseline\\result\\report.json",
+      "sha256": "22cd300ea829252fea8c330f91dd01d48b4d685de1003a52d46ae37cbdc6dac2",
+      "bytes": 7885
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\cost\\NativeAOT\\candidate\\result\\report.json",
+      "sha256": "35b86fb48a39cfc68341fd1d2238b89fc2e19a2fd5baee2937cc5ba75888aa04",
+      "bytes": 7883
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\run.json",
+      "sha256": "fdcedac40d55da65def2eec3063864074a652c1705ca974d88b19ccd3d6e8044",
+      "bytes": 3834
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\NativeAOT\\baseline\\result\\report.json",
+      "sha256": "6e368b70f018f37b4369eb0e9fa03ba5576bfd9fcf2ef5b6352ba0229e71fdaa",
+      "bytes": 21389
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\NativeAOT\\candidate\\result\\report.json",
+      "sha256": "8bae14b16b13b46248cfdc77cb6056e0b83c0655309bfda09e4ecd97004938cc",
+      "bytes": 138586
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\verify\\run.json",
+      "sha256": "2219a05a86a2c60dee3bf55747ee8eadf72732c75773506720ee694094008a34",
+      "bytes": 3771
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\verify\\NativeAOT\\baseline\\result\\report.json",
+      "sha256": "fc5ab22abe6e6f05015ff2869022f69a132f6e443e0f4ae3a3c16536d31d3dbe",
+      "bytes": 14770
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\verify\\NativeAOT\\candidate\\result\\report.json",
+      "sha256": "630d960daa899d434988658f8acf0aec9d85abc9dc0b155fb66ca10ac51c17db",
+      "bytes": 14771
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\BoundaryProbe.csproj",
+      "sha256": "0921cbc3517213d2c08c88076145e3f632666cab1758aa90beccae26e91099c7",
+      "bytes": 608
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\native-retry.ps1",
+      "sha256": "6a2cb1d7910abb2806ad2c8bdf911ba1cc27ae6c5a320c5432719521d705bd88",
+      "bytes": 8201
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\native-run.ps1",
+      "sha256": "0eb9482575258242f888c62b828d15fe4cff113ea3568b007f27c454ed53e201",
+      "bytes": 11434
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\Program.cs",
+      "sha256": "010ecc77ab06ff495f95f5b863325570c18be45ca6b823a7f8ad1b4eda2393e0",
+      "bytes": 16756
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\report-native.json",
+      "sha256": "a5ad5e2f9d6dec28b54f27245f4df2fd2dd3e4652d62f20d8d9abeca7697a18a",
+      "bytes": 158963
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\report.json",
+      "sha256": "a5ad5e2f9d6dec28b54f27245f4df2fd2dd3e4652d62f20d8d9abeca7697a18a",
+      "bytes": 158963
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\run-native-retry.json",
+      "sha256": "f063962bc54d0dcdc548fb30ff916dc73e672b10af689e2e7a8b443279ee513c",
+      "bytes": 34327
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\run-native.json",
+      "sha256": "86a1c29d1194ca2ee4d6dec223c39fef32e4a7533dc16f571c7eb359d8737d2f",
+      "bytes": 34501
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\run.json",
+      "sha256": "6b19645463d20942165a720c3fceb90eb8b25d82bcb295774fa8486158890423",
+      "bytes": 34395
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\run.ps1",
+      "sha256": "487053178b0a57f8e5d372c03abb9ae422f2c6da5c4d80e53c93cbe260fe2b78",
+      "bytes": 6432
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-boundary\\runtime-native.json",
+      "sha256": "a98cbb389356004786cac0f3067a9145f983932348e36ac16594cd1dfde974cc",
+      "bytes": 157
+    }
+  ],
+  "scope": "All task foreground stopped; all absolute targets inside physics workspace; ancestors and descendants verified free of ReparsePoint. Private stage15 source/build/CLI/products and redundant logs only. Shared .tools/.cache/NuGet/other tasks untouched; small raw success/failure/SHA/timing/probe source records retained."
+}

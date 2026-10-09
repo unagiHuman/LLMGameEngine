@@ -1,6 +1,6 @@
 # 数千Body対応の進捗
 
-最新は追加工程15の[検証再利用・Tick配列・位置収束の順次試行](../spec/physics-iteration-cost-v1.md)。工程14までの結果は末尾の工程別節へ維持する。工程15の未完了段階を改善済みとしない。
+最新は追加工程15の[検証再利用・Tick配列・位置収束の順次試行](../spec/physics-iteration-cost-v1.md)まで確認・記録・整理済み。1はserial／Jobs1限定、2は割当削減として採用し、3はCoreCLR向けの明示試用を残す。Nativeの時間悪化も保持し、通常modeは維持する。工程14までの結果は末尾の工程別節へ維持する。密集64Hz・一般Scene品質・host60FPSの完成とは区別する。
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
@@ -775,3 +775,42 @@ Native旧／新Buildも警告0／error0、121／121確認・29権威項目と全
 全Native条件でも約299～301KB/Tickの割当を削減。Native serial平均約0.25%悪化とCore Jobs／moving p95悪化を保持し、時間が全条件で改善したとはしない。割当の確実な削減とCore serial／Native Jobs・movingの利益を受け、この4fileを採用する。全NativeTickが15.625msを超え、host／描画の64Hz・60FPSや長時間安定性を認証しない。次は別の明示Box位置収束modeを、事前固定の品質boundから評価する。
 
 最終audit：4source／product台帳、4rawrun、121確認／29権威項目、全3cellの完全replayとcurrentcheckoutは差分0。全process終了後、私有source／build／CLI／productと不要stdout 1,040file・344,038,191bytesを削除し、小さいJSONだけ保持した。前段と合わせ701,266,270bytesを整理。次段はこの採用commitをbaselineにする。
+
+### 15.3：明示Box位置収束modeの試行
+
+baselineは15.2採用 `227333c617f166659f57a3e5e958d75c2ec5dc3b`。原本予定 `artifacts/physics-large-world/stage15-box-convergence/`。旧default／Joint64を保ち、Tick0の `WithConvergedBoxPosition16()` でGeometry Box／Planeだけの独立modeを選ぶ。完全反復とjoin後にfresh全接触が固定3*Scale/8192以下なら終了し、未収束は16上限と旧MaximumResidual検査を維持する。mode識別は80byte outer、保存・再開／Fork／Restore／topology／Sessionの固定契約へ接続する。
+
+事前specの32Tick・各Dynamic COM位置差Scale/512、回転差0.5度、運動エネルギー旧＋max(1%, Dynamic数×10µJ)、fresh接触／支持沈みScale/2048を変更しない。potential差は別に記録する。Core品質boundを通るまでNative／性能計測へ進まない。common旧defaultの完全bit検査と新mode内の決定性を分離し、APIの無いbaselineをmode成功扱いにしない。Sessionは変更fileのcompileとmode flag保存／Restoreの1fixtureだけで、性能窓には含めない。
+
+初回CoreBuildは旧新とも警告0／error0、common121／121確認・29権威項目一致。Modeはbaselineのanisotropic6構築で `SHAPE_DIMENSIONS`。検証fixtureのZ半寸法Scale/(16+i)が公開最小Scale/8を下回っており、新modeを一度も実行していない。誤ったfixtureによる失敗を品質評価成功／品質bound違反と扱わない。有効failed JSONと元source／product台帳を維持し、診断setupだけX=Scale/2、Y=Scale/4、Z=Scale/8+i*Scale/64へ修正する。productionと事前品質boundは変更せず、別freeze `stage15-box-convergence-v2/` で確認する。初回でNative／Costは未実行。
+
+v2のCoreBuildは警告0／error0、common121／121確認・29権威項目一致。旧defaultの3fixture・195保存／event hashが旧新で一致し、候補modeは820確認・208権威項目を通った。dense64／moving64／anisotropic6の各32Tickは固定品質bound内、workers1／2／4と途中Load／Fork、新modeの拒否・後段失敗保持／retry、1Session fixtureの保存／Restoreが一致した。Source／Product／currentcheckoutの差分0を `audit-CoreCLR.json` へ記録した。
+
+ただし、この3fixtureは最初から接触残差が小さく、全96Tickが4反復、旧との位置／回転差0、新pair0だった。大きい初期めり込みと新接触を含む停止判断の証拠が不足するため、凍結候補Core DLL2本だけを使うstandalone `stage15-box-boundary/` を追加した。Dynamic Box A／BはScale/64めり込み、Bの右にはScale/256隙間のStatic Box Cを置く。A-B補正により新B-C接触を作り、初回実反復数が4を超え新BCpairを検出することをfixture成立条件とした。品質閾値は変更せず、Engine再Build・旧820確認・Costは繰り返していない。
+
+境界Coreは295確認・324権威項目passed。初回12反復で新BCpair1、fresh最大残差906,496raw（約0.211mm）、支持沈み0。32Tickの各Body位置／回転差と運動／potential差は0、workers1／2／4の完全Save／eventとmidLoad／Fork suffixが一致した。probe Build警告0／error0、元Engine DLL／凍結Source／probe Sourceの前後SHA差分0。採用前に同freezeのNativeで決定性を確認する。
+
+Coreの短い費用比較は通常JIT・自然GC、warm32／測定32Tickを各配置で一組だけ実行した。窓内にSave／getter／hash／reflectionは入れず、完全replayと反復数は窓外で照合した。
+
+|Scene・Jobs4|平均旧→新ms|p95旧→新ms|最大旧→新ms|割当MB/Tick旧→新|15.625ms超／32Tick|
+|---|---:|---:|---:|---:|---:|
+|dense64|61.9957→48.6276|92.4523→63.7186|100.9636→66.4015|10.18795→10.46566|32→32|
+|moving64|18.6762→16.8809|26.8935→22.7355|29.3900→33.7786|12.88177→13.16071|30→17|
+
+両平均／p95は短縮したが、新modeの割当は約278～279KB/Tick増え、moving最大は悪化した。Gen2はdense55→54／moving24→24。fresh接触検査等を含むmode全体の差で、費用の寄与を個別に分離した測定ではない。新mode反復数4は時間外replayの観測で、深いめり込みの費用を測った窓ではない。工程15.2の別runや過去工程の改善率と合算しない。密集64Hz／host60FPS・長期品質は未認証。Nativeは同v2 Sourceを使い、共通195と新mode208、追加境界のCore／Native一致を採用前に確認する。
+
+### 15.3のNative確認・採用判断
+
+同v2 SourceのNative旧新Buildは警告0／error0。Verify121／121、新mode820確認・96品質Tickを通り、全4製品の共通29・旧default195と候補2製品の新mode208権威項目が完全一致した。両runtimeのSource238／239、Core各20／Native各7Productとcurrentcheckoutは差分0。Nativeは既定portable win-x64、ISAoverride無し、同じanalyzerとoffline工具を使用した。
+
+追加境界は凍結Core Engine DLL2本・同Programからstandalone Nativeをpublishした。初回は既知taskhostのMSB4216／MSB4027で実行前に停止し、failed台帳を保持して同じpublish command・analyzerの承認経路で再試行した。成功publishと実行は各一回。実DynamicCodeSupported=false／Compiled=false、.NET10.0.12 X64を記録した。Coreの295確認・324 authority・32品質Tick・fixture条件を含むreport全bytesまで一致し、SHAはa5ad5e2f9d6dec28b54f27245f4df2fd2dd3e4652d62f20d8d9abeca7697a18a。probe／元DLL／元Core原本／補足sourceの前後SHA差分0。読み取りレビューでも追加caseの主張に明確なblockerは無かった。
+
+Native Costはdense Jobs4だけ、同じwarm32／測定32Tickの旧→新一組を実行した。平均88.8066→89.9522ms、p95 91.4302→97.0537ms、最大91.6328→97.7554msで悪化。割当10.40179→10.39954MB/Tick、Gen2 54→53、両方とも全32Tick予算超。各variantのCore／Native initial／start／final／時間外全eventと同modeの完全replayが一致した。旧新の保存はmodeを識別するため、その間のbit一致を要求する比較ではない。Native moving・Core Cost再実行・閾値探索は追加していない。
+
+固定品質と決定性を通ったため、`WithConvergedBoxPosition16` はCoreCLRで試すための明示選択として残す。通常mode／Joint64を自動変更せず、Nativeでの時間改善を主張しない。短いCore密集平均約21.6%／moving約9.6%改善と、Native全時間指標・Core moving最大／割当の悪化を両方保持する。限定Boxの32Tickと新接触1caseの証拠であり、一般Sceneのenergy／軌道保証、深い密集接触の性能・Joint／CCD／Controller／host60FPS・長期64Hzは未認証。三段階の試行はここで終了し、graph coloring等へ自動着手しない。使い方は[公開契約](../spec/physics-iteration-cost-v1.md#明示box-modeの試用)を参照する。
+
+### 工程15の最終整理
+
+rootは6製品台帳の全Source／Productと最終candidate checkout、境界reportの完全SHAを再照合し差分0。`stage15-box-convergence-v2/completion.json`／`audit.json` と各raw原本へ出所・採用判断を残した。全foreground終了後、初回／v2／追加境界の私有source／build／CLI／productと不要stdoutだけを削除した。各絶対targetをphysics workspace内へ限定し、祖先・全子孫のReparsePoint不在を検査した。
+
+工程15.3では2,547file・587,049,343bytes、三段階合計1,288,315,613bytes（約1.29GB）を削除した。残した約1.36MBの原本49fileとcleanup台帳は、成功／失敗JSON・SHA・短いtiming samples・境界probe Sourceだけ。保持原本のSHA不変を確認し、共有工具／NuGet・他taskは変更していない。詳細は `stage15-box-convergence-v2/cleanup.json`。追加runや全回帰を繰り返さず、この試行を完了する。

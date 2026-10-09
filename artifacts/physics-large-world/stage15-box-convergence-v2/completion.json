@@ -1,0 +1,220 @@
+{
+  "status": "complete",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "stages": [
+    "serial/Jobs1 immutable validation adopted",
+    "same-Tick arrays adopted for allocation reduction",
+    "explicit Box/Plane convergence retained for CoreCLR trial; default unchanged"
+  ],
+  "stage3Ledgers": [
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\baseline\\product-CoreCLR.json",
+      "sha256": "a55a5746e03e982971e75990104a3d028c5bac95dc44dca28602a1acaa25d533",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 20
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence\\candidate\\product-CoreCLR.json",
+      "sha256": "bb78d4e6d94766a6e3f53f35b38d70aedbf4e471fab267e69ee6a9216db2b5c8",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 20
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\product-CoreCLR.json",
+      "sha256": "b5e04c36bc55b13ef7b13476d2919b405f19428bd9fde3335aaf48447fa5a377",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 20
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\product-NativeAOT.json",
+      "sha256": "2125388779978acee1de98f968203e8b96048d86d57bddbe59042591d45d528a",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 7
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\product-CoreCLR.json",
+      "sha256": "6d8cc0eaf7aea7f43e56ce6498b0756d3126a4ff145ee853a6d37e88af90bb48",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 20
+    },
+    {
+      "path": "artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\product-NativeAOT.json",
+      "sha256": "d05d60d75141be4dfb4073d9d5c866d7bb0c0f50aaafdc896b4c2df3dd96894b",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 7
+    }
+  ],
+  "sourceProductCheckoutMismatch": [],
+  "finalAudit": {
+    "path": "audit.json",
+    "sha256": "18a1793ba81ab2aa6e12755727977d8627a9ebf5a7f62224fe81302466cf71f5"
+  },
+  "boundaryCoreNativeReportSha256": "a5ad5e2f9d6dec28b54f27245f4df2fd2dd3e4652d62f20d8d9abeca7697a18a",
+  "boundaryChecks": 295,
+  "boundaryAuthorityCount": 324,
+  "boundaryInitialIterations": 12,
+  "boundaryNewBCPairs": 1,
+  "runtimeMode": {
+    "dynamicCodeSupported": false,
+    "dynamicCodeCompiled": false,
+    "framework": ".NET 10.0.12",
+    "processArchitecture": "X64",
+    "processId": 1640
+  },
+  "cost": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 61.995678125,
+      "p95": 92.4523,
+      "max": 100.9636,
+      "bytesPerTick": 10187946.25,
+      "collections": [
+        65,
+        62,
+        55
+      ],
+      "over15_625": 32,
+      "initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+      "start": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "final": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "mean": 18.676212500000002,
+      "p95": 26.8935,
+      "max": 29.39,
+      "bytesPerTick": 12881767,
+      "collections": [
+        50,
+        24,
+        24
+      ],
+      "over15_625": 30,
+      "initial": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b",
+      "start": "95690651f89febffedc19505b2364b0f288cf6e8425e1932e327a4369d772ff3",
+      "final": "7cc9e00d65807396d0dc87c34dfd975179d63eca2770e64f250b46d426c0e90d",
+      "completeUntimedEvents": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "mode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 48.627590624999996,
+      "p95": 63.7186,
+      "max": 66.4015,
+      "bytesPerTick": 10465662.5,
+      "collections": [
+        65,
+        63,
+        54
+      ],
+      "over15_625": 32,
+      "initial": "f426ed0d8a338e6f1f3861264b25b778a1a5bf10dce1bba9c6ba81ce33476be1",
+      "start": "d1685beb3b937f38fa72da3f4554bd5a733cdc0f9fac054dd4dd644a2d54b59c",
+      "final": "f68f0a58fee757cc0004a1c914ec20c49e25e29d632a918615ecf79b13fb2ac1",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "mean": 16.880915625,
+      "p95": 22.7355,
+      "max": 33.7786,
+      "bytesPerTick": 13160705,
+      "collections": [
+        50,
+        24,
+        24
+      ],
+      "over15_625": 17,
+      "initial": "18f6357c7901f331d9a2c03435f453338fb0977db07c19fb018e37d2a0d5eff5",
+      "start": "fb1f129b2d28d82f99c1f1fe025e97932249465d2f90a3204846cdc4c0821284",
+      "final": "5e48414de843082434ca7a59830dfa507774dc1e0106bd2b7bb35f759455ae74",
+      "completeUntimedEvents": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "mode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 88.80661562499999,
+      "p95": 91.4302,
+      "max": 91.6328,
+      "bytesPerTick": 10401786.75,
+      "collections": [
+        64,
+        62,
+        54
+      ],
+      "over15_625": 32,
+      "initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+      "start": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "final": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "mean": 89.952153125,
+      "p95": 97.0537,
+      "max": 97.7554,
+      "bytesPerTick": 10399540.75,
+      "collections": [
+        64,
+        61,
+        53
+      ],
+      "over15_625": 32,
+      "initial": "f426ed0d8a338e6f1f3861264b25b778a1a5bf10dce1bba9c6ba81ce33476be1",
+      "start": "d1685beb3b937f38fa72da3f4554bd5a733cdc0f9fac054dd4dd644a2d54b59c",
+      "final": "f68f0a58fee757cc0004a1c914ec20c49e25e29d632a918615ecf79b13fb2ac1",
+      "completeUntimedEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "mode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    }
+  ],
+  "failuresPreserved": [
+    "v1 anisotropic fixture minimum dimensions failure before new mode execution; only diagnostic setup repaired",
+    "boundary Native publish MSB4216/MSB4027 taskhost failure before execution; identical command/analyzers approved retry passed"
+  ],
+  "adoptionLimits": "Stage1 Jobs4 rejected; Stage2 mixed timings; Stage3 Native dense mean/p95/max and Core moving max/allocation worsen. Fixed 32-Tick quality only, explicit profile. Dense64Hz/host60FPS/general Scene/Joint/CCD/Controller not certified. No further measurements.",
+  "cleanup": "complete; private targets deleted, see cleanup.json",
+  "earlierCommits": [
+    "818e563bb78f8b943a4d6697a5e593473f0be8a8",
+    "227333c617f166659f57a3e5e958d75c2ec5dc3b"
+  ]
+}

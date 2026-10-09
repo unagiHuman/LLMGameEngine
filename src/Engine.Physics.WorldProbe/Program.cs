@@ -44,11 +44,12 @@ internal static class Program
                 || !options.TryGetValue("--runtime", out string? runtime) || runtime is not "CoreCLR" and not "NativeAOT"
                 || !options.TryGetValue("--variant", out string? variant) || variant is not "baseline" and not "candidate"
                 || !options.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15|cost15serial --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
+                throw new ArgumentException("--case capabilities|verify|session|stats|cost|phase|residuals14|numeric14|cost14|iterations15|cost15|cost15serial|position15|cost15position --runtime CoreCLR|NativeAOT --variant baseline|candidate --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var file = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(file, new() { Indented = true });
-            writer.WriteStartObject(); writer.WriteNumber("schema", 1); writer.WriteString("status", "passed");
+            bool passed = true; bool deferredStatus = mode == "position15";
+            writer.WriteStartObject(); writer.WriteNumber("schema", 1); if (!deferredStatus) writer.WriteString("status", "passed");
             writer.WriteString("case", mode); writer.WriteString("runtime", runtime); writer.WriteString("variant", variant);
             writer.WriteBoolean("legacyPreparation", Legacy); EnvironmentReport(writer);
             switch (mode)
@@ -62,6 +63,10 @@ internal static class Program
                 case "cost15": WorldIterationChecks.Measure(writer); break;
                 case "cost15serial": WorldIterationChecks.Measure(writer, serialOnly: true); break;
 #endif
+#if WORLD_BOX_POSITION_CHECKS
+                case "position15": passed = WorldBoxPositionChecks.Verify(writer, variant); break;
+                case "cost15position": WorldBoxPositionChecks.Measure(writer, runtime, variant); break;
+#endif
 #if WORLD_SESSION_CHECKS
                 case "session": WorldSessionChecks.Verify(writer); break;
                 case "numeric14": WorldNumericChecks.Verify(writer); break;
@@ -72,8 +77,9 @@ internal static class Program
                 case "phase": Measure(writer, true); break;
                 default: throw new ArgumentException("unknown case");
             }
+            if (deferredStatus) writer.WriteString("status", passed ? "passed" : "failed");
             writer.WriteEndObject(); writer.Flush();
-            Console.WriteLine($"{mode} {runtime} {variant}: passed"); return 0;
+            Console.WriteLine($"{mode} {runtime} {variant}: {(passed ? "passed" : "failed")}"); return passed ? 0 : 1;
         }
         catch (Exception error)
         {

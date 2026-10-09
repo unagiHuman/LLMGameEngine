@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の追加工程15は三段階の試行・記録まで完了。[公開契約・試用入口](spec/physics-iteration-cost-v1.md)／[結果と残務](plans/physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)。不変Box検証の再利用はserial／Jobs1限定、同Tickの配列再利用は約300KB/Tick削減として採用。位置収束はTick0の明示WithConvergedBoxPosition16だけを残し、default／Joint64は維持する。両runtimeの121共通確認、default195／mode208保存・eventと追加新接触case295確認／324authority・全report bytes一致。Core短窓dense Jobs4平均61.996→48.628ms、Native88.807→89.952msへ悪化、Core moving最大／割当も悪化。Native時間改善・一般Scene品質・密集64Hz／host60FPSを認証しない。成功済みsuiteやCostを最初から繰り返さず、次の作業は新しいユーザー依頼に従う。以下の15.2以前は各時点の履歴。
+
 2026-10-09の追加工程15.2は[同Tickの速度配列再利用](spec/physics-iteration-cost-v1.md)まで確認・採用済み。[進捗](plans/physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)。normal／tangent／targetを毎substep clearし、endpoint／writable／既存memoはexact寸法で全上書き。各privateStep／Islandの16寸法pool、全join後のみ再使用し次Tickへ持ち越さない。両runtime121／121確認・29保存／event権威項目と3Cost cellが一致、約300KB/Tick削減。Core serial42.126→39.407ms、Native moving28.516→26.567ms。一方Core Jobs／moving p95とNative serial平均は悪化、密集64Hz未達。次は事前固定boundの明示Box位置収束mode。以下の15.1以前は各時点の履歴。
 
 2026-10-09の追加工程15.1は[速度検証・Tick配列・位置収束の順次試行](spec/physics-iteration-cost-v1.md)の第一段階を確認済み。[進捗](plans/physics-large-world-progress.md#工程15速度検証tick配列位置収束の順次試行)。成功した不変Box検証の再利用はcoordinator serial／Jobs1だけへ限定し、mutable V→L bounds／角速度要求時の全検証を維持。初回Jobs4悪化を保持し、Jobs2以上／私有Islandは旧経路。両runtime旧117／新121確認・29保存／event権威項目一致、短窓serial平均Core47.888→41.430ms／AOT88.776→78.144ms。Core最大・割当は悪化、密集64Hz未達。次は同Tickの一時配列、その後明示Box位置収束modeを事前固定boundで試す。未完了段階・host60FPSを改善済みとしない。以下の工程14以前は各時点の履歴。

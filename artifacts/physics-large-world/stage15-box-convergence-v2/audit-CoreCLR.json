@@ -1,0 +1,139 @@
+{
+  "status": "Core-passed-awaiting-Native-decision",
+  "stage": "Step3",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "builds": [
+    {
+      "variant": "baseline",
+      "ledgerSha256": "b5e04c36bc55b13ef7b13476d2919b405f19428bd9fde3335aaf48447fa5a377",
+      "sourceCount": 238,
+      "productCount": 20,
+      "warningCount": 0,
+      "errorCount": 0
+    },
+    {
+      "variant": "candidate",
+      "ledgerSha256": "6d8cc0eaf7aea7f43e56ce6498b0756d3126a4ff145ee853a6d37e88af90bb48",
+      "sourceCount": 239,
+      "productCount": 20,
+      "warningCount": 0,
+      "errorCount": 0
+    }
+  ],
+  "setupRepairComparedToV1": [
+    "baseline/src/Engine.Physics.WorldProbe/WorldBoxPositionChecks.cs",
+    "candidate/src/Engine.Physics.WorldProbe/WorldBoxPositionChecks.cs"
+  ],
+  "commonVerify": {
+    "checks": 121,
+    "authority": 29,
+    "equal": true
+  },
+  "mode": {
+    "baselineExecuted": false,
+    "candidateStatus": "passed",
+    "candidateQualityPassed": true,
+    "checks": 820,
+    "qualityRows": 96,
+    "defaultAuthorityCount": 195,
+    "defaultAuthorityEqual": true,
+    "candidateAuthorityCount": 208,
+    "maximumPositionMetres": 0.0,
+    "maximumRotationDegrees": 0.0,
+    "maximumFreshResidualRaw": 524289.0,
+    "maximumSupportResidualRaw": 524276.0,
+    "positionIterationMin": 4.0,
+    "positionIterationMax": 4.0,
+    "newPairCount": 0.0,
+    "potentialRecordedSeparately": true
+  },
+  "cost": [
+    {
+      "variant": "baseline",
+      "fixture": "dense64",
+      "mean": 61.995678125,
+      "p95": 92.4523,
+      "max": 100.9636,
+      "bytesPerTick": 10187946.25,
+      "collections": [
+        65,
+        62,
+        55
+      ],
+      "over15_625": 32,
+      "initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+      "start": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+      "final": "898c671b00206fdadc9814dfd3764f687c6d7b50dd5ec361a1e22bbdd297f675",
+      "untimedCompleteEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "untimedMode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "mean": 18.676212500000002,
+      "p95": 26.8935,
+      "max": 29.39,
+      "bytesPerTick": 12881767,
+      "collections": [
+        50,
+        24,
+        24
+      ],
+      "over15_625": 30,
+      "initial": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b",
+      "start": "95690651f89febffedc19505b2364b0f288cf6e8425e1932e327a4369d772ff3",
+      "final": "7cc9e00d65807396d0dc87c34dfd975179d63eca2770e64f250b46d426c0e90d",
+      "untimedCompleteEvents": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "untimedMode": false,
+      "minIterations": 0,
+      "maxIterations": 0
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64",
+      "mean": 48.627590624999996,
+      "p95": 63.7186,
+      "max": 66.4015,
+      "bytesPerTick": 10465662.5,
+      "collections": [
+        65,
+        63,
+        54
+      ],
+      "over15_625": 32,
+      "initial": "f426ed0d8a338e6f1f3861264b25b778a1a5bf10dce1bba9c6ba81ce33476be1",
+      "start": "d1685beb3b937f38fa72da3f4554bd5a733cdc0f9fac054dd4dd644a2d54b59c",
+      "final": "f68f0a58fee757cc0004a1c914ec20c49e25e29d632a918615ecf79b13fb2ac1",
+      "untimedCompleteEvents": "bafb022aec7ae0d9698e54c81ea8c5b0c7f461da54549daa3e8c9c863db1a3a2",
+      "untimedMode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "mean": 16.880915625,
+      "p95": 22.7355,
+      "max": 33.7786,
+      "bytesPerTick": 13160705,
+      "collections": [
+        50,
+        24,
+        24
+      ],
+      "over15_625": 17,
+      "initial": "18f6357c7901f331d9a2c03435f453338fb0977db07c19fb018e37d2a0d5eff5",
+      "start": "fb1f129b2d28d82f99c1f1fe025e97932249465d2f90a3204846cdc4c0821284",
+      "final": "5e48414de843082434ca7a59830dfa507774dc1e0106bd2b7bb35f759455ae74",
+      "untimedCompleteEvents": "ef115a0e0c15cdc41958ca46b5b14b456115f4baec5e3ca68599d2a8f435e3b8",
+      "untimedMode": true,
+      "minIterations": 4,
+      "maxIterations": 4
+    }
+  ],
+  "sourceProductCheckoutMismatch": [],
+  "foreground": "Core Build/Verify/Mode/one Cost pair completed. No Native or extra cost; production and diagnostic frozen.",
+  "limitations": "Both mean/p95 improve in this short pair, moving max and both allocations worsen. 64Hz not reached. Fresh pair sets reconstructed each Tick but no newly formed pair in these three fixtures; general dynamic contact quality is not certified. v1 was a diagnostic authoring-minimum setup failure before mode execution; only half-dimensions line changed in v2, quality thresholds and production unchanged. Native/default195 runtime equality remains to be externally audited if authorized."
+}

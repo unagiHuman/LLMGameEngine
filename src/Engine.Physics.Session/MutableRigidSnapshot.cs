@@ -327,6 +327,7 @@ public sealed partial class MutableRigidSession
     }
     private static bool FixedContractSame(RigidDynamicsWorld a, RigidDynamicsWorld b, bool jointTopology, bool authoringTopology = false)
     {
+        if (a.ConvergedBoxPosition16Enabled != b.ConvergedBoxPosition16Enabled) return false;
         if (a.ScaleProfile != b.ScaleProfile || a.StabilizationV19Enabled != b.StabilizationV19Enabled || a.MaterialProfileEnabled != b.MaterialProfileEnabled || a.JointTypesProfileEnabled != b.JointTypesProfileEnabled) return false;
         if (authoringTopology)
             return a.ContactManifoldCcdProfile == b.ContactManifoldCcdProfile && a.Settings == b.Settings && a.SleepConfiguration == b.SleepConfiguration;

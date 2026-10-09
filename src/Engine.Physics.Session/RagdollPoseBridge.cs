@@ -289,6 +289,7 @@ public sealed partial class RagdollPoseBridge
     }
     private static void ValidateProfile(RigidDynamicsWorld world)
     {
+        if (world.ConvergedBoxPosition16Enabled) throw new RigidBodyException("RAGDOLL_WORLD_PROFILE_UNSUPPORTED");
         if (world.ContinuousBodies.Length != 0 || world.ContactManifoldCcdProfile || world.StabilizationV19Enabled
             || world.KinematicBodies.Length != 0 || world.PendingKinematicTargets.Length != 0 || world.SleepConfiguration is not null
             || world.Meshes.Length != 0 || world.JointTypesProfileEnabled || UnsupportedJoints(world.AcceptedRagdollJoints)

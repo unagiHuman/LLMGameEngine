@@ -42,3 +42,20 @@ CoreCLRのdense serial／dense Jobs4／moving Jobs4を通常JIT・自然GC、war
 graph coloringは後続候補で、今回の三段階へ暗黙に追加しない。長期host／描画60FPS・一般Joint／Controller／CCD・全稼働数千Bodyの認証とは区別する。
 
 3の診断は旧defaultの共通authorityと新modeのauthorityを分け、APIの無いbaselineを新mode成功扱いにしない。Coreの固定品質boundに違反した場合、原本を保持してNative／Costへ進まない。候補が触るSessionもcompileするため、3だけCore／Physics／Contracts／Simulation／Sessionの5engine closureとし、mode保存・Restoreの1Session fixtureを短く確認する。Session全suite／Numericを繰り返さず、性能窓にSessionを混ぜない。
+
+## 明示Box modeの試用
+
+制作済みのTick0 Worldが限定profileを満たす場合、返された独立Worldを使用する。
+
+```csharp
+var trial = authoredWorldAtTick0.WithConvergedBoxPosition16();
+trial.StepJobs(scheduler);
+int completedIterations = trial.LastConvergedBoxPositionIterationCount;
+var resumed = RigidDynamicsWorld.Load(trial.Save());
+```
+
+modeは保存から復元される。`completedIterations`は最後の成功Tickの4phase合計だけで、Load直後は0。通常Stepにも使え、既存defaultを自動変更しない。対応外のshape／Joint／CCD／Sleep／Mesh／kinematic／Controllerや併用solver modeは `BOX_POSITION16_PROFILE_UNSUPPORTED`、Tick0以外の選択は `BOX_POSITION16_INITIAL_TICK` を返す。topology編集も限定profileを再検査する。非共有Ragdoll Bridgeはこのmodeを拒否する。Game／Lab／SDKへの自動選択は追加していない。
+
+初回3fixtureは浅い接触だけだったため、実補正で新接触が生じる3Boxのstandalone境界caseを追加する。既存凍結Core DLL2本と同probe SourceをCore／AOTで使い、初回4反復超・fresh新BCpairを成立条件にする。固定品質boundとworkers1／2／4・midLoad／Fork一致を確認し、既存820確認と性能窓は繰り返さない。停止残差の条件は、一般Sceneの軌道／energy誤差を常に保証する定理とは区別する。
+
+2026-10-09の採用判断：1はserial／Jobs1限定、2は割当削減として採用。3は固定品質と両runtimeの決定性を確認し、CoreCLRで試すための明示選択として残す。NativeAOTの密集短窓は悪化したため、runtime共通の時間改善やdefaultへの採用を主張しない。失敗原本と悪化を含む実測は進捗資料へ記録する。

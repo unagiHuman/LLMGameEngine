@@ -9,6 +9,9 @@
   <PropertyGroup Condition="Exists('WorldIterationChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_ITERATION_CHECKS</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('WorldBoxPositionChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_BOX_POSITION_CHECKS</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true'">
     <DefineConstants>$(DefineConstants);WORLD_SESSION_CHECKS</DefineConstants>
   </PropertyGroup>

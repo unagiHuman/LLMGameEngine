@@ -1,0 +1,6264 @@
+{
+  "status": "passed",
+  "case": "box16-new-contact-boundary",
+  "failure": null,
+  "scale": 4294967296,
+  "requestedTicks": 32,
+  "qualityTicks": 32,
+  "fixedLimits": {
+    "positionRaw": 8388608,
+    "quaternionDegrees": 0.5,
+    "freshContactSupportRaw": 2097152,
+    "stopResidualRaw": 1572864,
+    "kineticRelative": 0.01,
+    "kineticPerDynamicJoules": 1E-05
+  },
+  "fixtureSetup": {
+    "ABDepthRaw": 67108864,
+    "BCGapRaw": 16777216,
+    "halfDimensionsRaw": 536870912,
+    "massRaw": 4294967296,
+    "gravityRaw": 0,
+    "frictionRaw": 0,
+    "planeUnitYAtZero": true,
+    "initialBodies": [
+      {
+        "id": 1,
+        "static": false,
+        "positionRaw": [
+          0,
+          536870912,
+          0
+        ],
+        "quaternionRaw": [
+          0,
+          0,
+          0,
+          4294967296
+        ],
+        "velocityRaw": [
+          0,
+          0,
+          0
+        ],
+        "momentumRaw": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 2,
+        "static": false,
+        "positionRaw": [
+          1006632960,
+          536870912,
+          0
+        ],
+        "quaternionRaw": [
+          0,
+          0,
+          0,
+          4294967296
+        ],
+        "velocityRaw": [
+          0,
+          0,
+          0
+        ],
+        "momentumRaw": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "id": 3,
+        "static": true,
+        "positionRaw": [
+          2097152000,
+          536870912,
+          0
+        ],
+        "quaternionRaw": [
+          0,
+          0,
+          0,
+          4294967296
+        ],
+        "velocityRaw": [
+          0,
+          0,
+          0
+        ],
+        "momentumRaw": [
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "checks": [
+    "setup-AB-overlap-Sover64",
+    "setup-BC-gap-Sover256-no-pair",
+    "mode-initial-codec",
+    "default-residual-support-tick0",
+    "fixture-mode-actually-corrected-more-than-four-iterations",
+    "fixture-fresh-new-BC-pair-after-correction",
+    "perDynamic-position-Sover512-tick0",
+    "sign-invariant-quaternion-half-degree-tick0",
+    "dynamic-energy-1percent-or10microJ-tick0",
+    "fresh-all-contact-support-Sover2048-tick0",
+    "four-phase-iteration-count-tick0",
+    "default-residual-support-tick1",
+    "perDynamic-position-Sover512-tick1",
+    "sign-invariant-quaternion-half-degree-tick1",
+    "dynamic-energy-1percent-or10microJ-tick1",
+    "fresh-all-contact-support-Sover2048-tick1",
+    "four-phase-iteration-count-tick1",
+    "default-residual-support-tick2",
+    "perDynamic-position-Sover512-tick2",
+    "sign-invariant-quaternion-half-degree-tick2",
+    "dynamic-energy-1percent-or10microJ-tick2",
+    "fresh-all-contact-support-Sover2048-tick2",
+    "four-phase-iteration-count-tick2",
+    "default-residual-support-tick3",
+    "perDynamic-position-Sover512-tick3",
+    "sign-invariant-quaternion-half-degree-tick3",
+    "dynamic-energy-1percent-or10microJ-tick3",
+    "fresh-all-contact-support-Sover2048-tick3",
+    "four-phase-iteration-count-tick3",
+    "default-residual-support-tick4",
+    "perDynamic-position-Sover512-tick4",
+    "sign-invariant-quaternion-half-degree-tick4",
+    "dynamic-energy-1percent-or10microJ-tick4",
+    "fresh-all-contact-support-Sover2048-tick4",
+    "four-phase-iteration-count-tick4",
+    "default-residual-support-tick5",
+    "perDynamic-position-Sover512-tick5",
+    "sign-invariant-quaternion-half-degree-tick5",
+    "dynamic-energy-1percent-or10microJ-tick5",
+    "fresh-all-contact-support-Sover2048-tick5",
+    "four-phase-iteration-count-tick5",
+    "default-residual-support-tick6",
+    "perDynamic-position-Sover512-tick6",
+    "sign-invariant-quaternion-half-degree-tick6",
+    "dynamic-energy-1percent-or10microJ-tick6",
+    "fresh-all-contact-support-Sover2048-tick6",
+    "four-phase-iteration-count-tick6",
+    "default-residual-support-tick7",
+    "perDynamic-position-Sover512-tick7",
+    "sign-invariant-quaternion-half-degree-tick7",
+    "dynamic-energy-1percent-or10microJ-tick7",
+    "fresh-all-contact-support-Sover2048-tick7",
+    "four-phase-iteration-count-tick7",
+    "default-residual-support-tick8",
+    "perDynamic-position-Sover512-tick8",
+    "sign-invariant-quaternion-half-degree-tick8",
+    "dynamic-energy-1percent-or10microJ-tick8",
+    "fresh-all-contact-support-Sover2048-tick8",
+    "four-phase-iteration-count-tick8",
+    "default-residual-support-tick9",
+    "perDynamic-position-Sover512-tick9",
+    "sign-invariant-quaternion-half-degree-tick9",
+    "dynamic-energy-1percent-or10microJ-tick9",
+    "fresh-all-contact-support-Sover2048-tick9",
+    "four-phase-iteration-count-tick9",
+    "default-residual-support-tick10",
+    "perDynamic-position-Sover512-tick10",
+    "sign-invariant-quaternion-half-degree-tick10",
+    "dynamic-energy-1percent-or10microJ-tick10",
+    "fresh-all-contact-support-Sover2048-tick10",
+    "four-phase-iteration-count-tick10",
+    "default-residual-support-tick11",
+    "perDynamic-position-Sover512-tick11",
+    "sign-invariant-quaternion-half-degree-tick11",
+    "dynamic-energy-1percent-or10microJ-tick11",
+    "fresh-all-contact-support-Sover2048-tick11",
+    "four-phase-iteration-count-tick11",
+    "default-residual-support-tick12",
+    "perDynamic-position-Sover512-tick12",
+    "sign-invariant-quaternion-half-degree-tick12",
+    "dynamic-energy-1percent-or10microJ-tick12",
+    "fresh-all-contact-support-Sover2048-tick12",
+    "four-phase-iteration-count-tick12",
+    "default-residual-support-tick13",
+    "perDynamic-position-Sover512-tick13",
+    "sign-invariant-quaternion-half-degree-tick13",
+    "dynamic-energy-1percent-or10microJ-tick13",
+    "fresh-all-contact-support-Sover2048-tick13",
+    "four-phase-iteration-count-tick13",
+    "default-residual-support-tick14",
+    "perDynamic-position-Sover512-tick14",
+    "sign-invariant-quaternion-half-degree-tick14",
+    "dynamic-energy-1percent-or10microJ-tick14",
+    "fresh-all-contact-support-Sover2048-tick14",
+    "four-phase-iteration-count-tick14",
+    "default-residual-support-tick15",
+    "perDynamic-position-Sover512-tick15",
+    "sign-invariant-quaternion-half-degree-tick15",
+    "dynamic-energy-1percent-or10microJ-tick15",
+    "fresh-all-contact-support-Sover2048-tick15",
+    "four-phase-iteration-count-tick15",
+    "default-residual-support-tick16",
+    "perDynamic-position-Sover512-tick16",
+    "sign-invariant-quaternion-half-degree-tick16",
+    "dynamic-energy-1percent-or10microJ-tick16",
+    "fresh-all-contact-support-Sover2048-tick16",
+    "four-phase-iteration-count-tick16",
+    "default-residual-support-tick17",
+    "perDynamic-position-Sover512-tick17",
+    "sign-invariant-quaternion-half-degree-tick17",
+    "dynamic-energy-1percent-or10microJ-tick17",
+    "fresh-all-contact-support-Sover2048-tick17",
+    "four-phase-iteration-count-tick17",
+    "default-residual-support-tick18",
+    "perDynamic-position-Sover512-tick18",
+    "sign-invariant-quaternion-half-degree-tick18",
+    "dynamic-energy-1percent-or10microJ-tick18",
+    "fresh-all-contact-support-Sover2048-tick18",
+    "four-phase-iteration-count-tick18",
+    "default-residual-support-tick19",
+    "perDynamic-position-Sover512-tick19",
+    "sign-invariant-quaternion-half-degree-tick19",
+    "dynamic-energy-1percent-or10microJ-tick19",
+    "fresh-all-contact-support-Sover2048-tick19",
+    "four-phase-iteration-count-tick19",
+    "default-residual-support-tick20",
+    "perDynamic-position-Sover512-tick20",
+    "sign-invariant-quaternion-half-degree-tick20",
+    "dynamic-energy-1percent-or10microJ-tick20",
+    "fresh-all-contact-support-Sover2048-tick20",
+    "four-phase-iteration-count-tick20",
+    "default-residual-support-tick21",
+    "perDynamic-position-Sover512-tick21",
+    "sign-invariant-quaternion-half-degree-tick21",
+    "dynamic-energy-1percent-or10microJ-tick21",
+    "fresh-all-contact-support-Sover2048-tick21",
+    "four-phase-iteration-count-tick21",
+    "default-residual-support-tick22",
+    "perDynamic-position-Sover512-tick22",
+    "sign-invariant-quaternion-half-degree-tick22",
+    "dynamic-energy-1percent-or10microJ-tick22",
+    "fresh-all-contact-support-Sover2048-tick22",
+    "four-phase-iteration-count-tick22",
+    "default-residual-support-tick23",
+    "perDynamic-position-Sover512-tick23",
+    "sign-invariant-quaternion-half-degree-tick23",
+    "dynamic-energy-1percent-or10microJ-tick23",
+    "fresh-all-contact-support-Sover2048-tick23",
+    "four-phase-iteration-count-tick23",
+    "default-residual-support-tick24",
+    "perDynamic-position-Sover512-tick24",
+    "sign-invariant-quaternion-half-degree-tick24",
+    "dynamic-energy-1percent-or10microJ-tick24",
+    "fresh-all-contact-support-Sover2048-tick24",
+    "four-phase-iteration-count-tick24",
+    "default-residual-support-tick25",
+    "perDynamic-position-Sover512-tick25",
+    "sign-invariant-quaternion-half-degree-tick25",
+    "dynamic-energy-1percent-or10microJ-tick25",
+    "fresh-all-contact-support-Sover2048-tick25",
+    "four-phase-iteration-count-tick25",
+    "default-residual-support-tick26",
+    "perDynamic-position-Sover512-tick26",
+    "sign-invariant-quaternion-half-degree-tick26",
+    "dynamic-energy-1percent-or10microJ-tick26",
+    "fresh-all-contact-support-Sover2048-tick26",
+    "four-phase-iteration-count-tick26",
+    "default-residual-support-tick27",
+    "perDynamic-position-Sover512-tick27",
+    "sign-invariant-quaternion-half-degree-tick27",
+    "dynamic-energy-1percent-or10microJ-tick27",
+    "fresh-all-contact-support-Sover2048-tick27",
+    "four-phase-iteration-count-tick27",
+    "default-residual-support-tick28",
+    "perDynamic-position-Sover512-tick28",
+    "sign-invariant-quaternion-half-degree-tick28",
+    "dynamic-energy-1percent-or10microJ-tick28",
+    "fresh-all-contact-support-Sover2048-tick28",
+    "four-phase-iteration-count-tick28",
+    "default-residual-support-tick29",
+    "perDynamic-position-Sover512-tick29",
+    "sign-invariant-quaternion-half-degree-tick29",
+    "dynamic-energy-1percent-or10microJ-tick29",
+    "fresh-all-contact-support-Sover2048-tick29",
+    "four-phase-iteration-count-tick29",
+    "default-residual-support-tick30",
+    "perDynamic-position-Sover512-tick30",
+    "sign-invariant-quaternion-half-degree-tick30",
+    "dynamic-energy-1percent-or10microJ-tick30",
+    "fresh-all-contact-support-Sover2048-tick30",
+    "four-phase-iteration-count-tick30",
+    "default-residual-support-tick31",
+    "perDynamic-position-Sover512-tick31",
+    "sign-invariant-quaternion-half-degree-tick31",
+    "dynamic-energy-1percent-or10microJ-tick31",
+    "fresh-all-contact-support-Sover2048-tick31",
+    "four-phase-iteration-count-tick31",
+    "workers1-exact-save-event-tick0",
+    "workers1-exact-save-event-tick1",
+    "workers1-exact-save-event-tick2",
+    "workers1-exact-save-event-tick3",
+    "workers1-exact-save-event-tick4",
+    "workers1-exact-save-event-tick5",
+    "workers1-exact-save-event-tick6",
+    "workers1-exact-save-event-tick7",
+    "workers1-exact-save-event-tick8",
+    "workers1-exact-save-event-tick9",
+    "workers1-exact-save-event-tick10",
+    "workers1-exact-save-event-tick11",
+    "workers1-exact-save-event-tick12",
+    "workers1-exact-save-event-tick13",
+    "workers1-exact-save-event-tick14",
+    "workers1-exact-save-event-tick15",
+    "workers1-exact-save-event-tick16",
+    "workers1-exact-save-event-tick17",
+    "workers1-exact-save-event-tick18",
+    "workers1-exact-save-event-tick19",
+    "workers1-exact-save-event-tick20",
+    "workers1-exact-save-event-tick21",
+    "workers1-exact-save-event-tick22",
+    "workers1-exact-save-event-tick23",
+    "workers1-exact-save-event-tick24",
+    "workers1-exact-save-event-tick25",
+    "workers1-exact-save-event-tick26",
+    "workers1-exact-save-event-tick27",
+    "workers1-exact-save-event-tick28",
+    "workers1-exact-save-event-tick29",
+    "workers1-exact-save-event-tick30",
+    "workers1-exact-save-event-tick31",
+    "workers2-exact-save-event-tick0",
+    "workers2-exact-save-event-tick1",
+    "workers2-exact-save-event-tick2",
+    "workers2-exact-save-event-tick3",
+    "workers2-exact-save-event-tick4",
+    "workers2-exact-save-event-tick5",
+    "workers2-exact-save-event-tick6",
+    "workers2-exact-save-event-tick7",
+    "workers2-exact-save-event-tick8",
+    "workers2-exact-save-event-tick9",
+    "workers2-exact-save-event-tick10",
+    "workers2-exact-save-event-tick11",
+    "workers2-exact-save-event-tick12",
+    "workers2-exact-save-event-tick13",
+    "workers2-exact-save-event-tick14",
+    "workers2-exact-save-event-tick15",
+    "mid-fork-owner-held-exact-suffix",
+    "mid-load-mode-count-reset-exact-save",
+    "workers2-exact-save-event-tick16",
+    "workers2-exact-save-event-tick17",
+    "workers2-exact-save-event-tick18",
+    "workers2-exact-save-event-tick19",
+    "workers2-exact-save-event-tick20",
+    "workers2-exact-save-event-tick21",
+    "workers2-exact-save-event-tick22",
+    "workers2-exact-save-event-tick23",
+    "workers2-exact-save-event-tick24",
+    "workers2-exact-save-event-tick25",
+    "workers2-exact-save-event-tick26",
+    "workers2-exact-save-event-tick27",
+    "workers2-exact-save-event-tick28",
+    "workers2-exact-save-event-tick29",
+    "workers2-exact-save-event-tick30",
+    "workers2-exact-save-event-tick31",
+    "workers4-exact-save-event-tick0",
+    "workers4-exact-save-event-tick1",
+    "workers4-exact-save-event-tick2",
+    "workers4-exact-save-event-tick3",
+    "workers4-exact-save-event-tick4",
+    "workers4-exact-save-event-tick5",
+    "workers4-exact-save-event-tick6",
+    "workers4-exact-save-event-tick7",
+    "workers4-exact-save-event-tick8",
+    "workers4-exact-save-event-tick9",
+    "workers4-exact-save-event-tick10",
+    "workers4-exact-save-event-tick11",
+    "workers4-exact-save-event-tick12",
+    "workers4-exact-save-event-tick13",
+    "workers4-exact-save-event-tick14",
+    "workers4-exact-save-event-tick15",
+    "workers4-exact-save-event-tick16",
+    "workers4-exact-save-event-tick17",
+    "workers4-exact-save-event-tick18",
+    "workers4-exact-save-event-tick19",
+    "workers4-exact-save-event-tick20",
+    "workers4-exact-save-event-tick21",
+    "workers4-exact-save-event-tick22",
+    "workers4-exact-save-event-tick23",
+    "workers4-exact-save-event-tick24",
+    "workers4-exact-save-event-tick25",
+    "workers4-exact-save-event-tick26",
+    "workers4-exact-save-event-tick27",
+    "workers4-exact-save-event-tick28",
+    "workers4-exact-save-event-tick29",
+    "workers4-exact-save-event-tick30",
+    "workers4-exact-save-event-tick31"
+  ],
+  "authorityHashes": {
+    "default/initial": "16123342905aab5408ea1784df9db71b606cdb03dfbbe9ddbaface001a012b1c",
+    "default/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick0/save": "76b699d54a93e3a8e9112e535a6251fb8e2fc1f2440066d9a35322d8a31a43b8",
+    "default/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick1/save": "492c6e972ef7f1bd28a3919ad7f64eb324120f6802b6babb7c6723ef668a81b6",
+    "default/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick10/save": "65abd559e389144acdc1f31c19ca1030af18d670c1c7117955c2b98ed482b44b",
+    "default/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick11/save": "f4181bef06b972429be4bb4b6874e8517a31442f52197fba09579d9bee569be1",
+    "default/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick12/save": "aff28412f42351d18a2699fbaba3a53b9e4d25b6c45e7d0ee2e9328540d1c83c",
+    "default/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick13/save": "5d1dab073b51368b9198cba33e06fcb2e3b77bcc919c771454bf1b472187d2fa",
+    "default/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick14/save": "e0deb469a144167db73c13a8b88d41eab8e0d382fcd4601a03f9f10526031ea9",
+    "default/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick15/save": "978fa00263d86dd0ce5e3cdba91f5485c2331075085e3e4ed0621fb5e44b2abe",
+    "default/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick16/save": "a1e00f6f8b729ab5168ad4c794919835ca180e22ab3e26799e6acb9d5d6a49be",
+    "default/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick17/save": "111c89d15ff76c1cb8bec22e3246911f62c85231b562f14efd023496f92caf5e",
+    "default/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick18/save": "0ca04248122d27ada088c137c9b5e1c552846a71fbe571e81289704c0c66656b",
+    "default/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick19/save": "fef9b8d33a53f7512d6685fcbe882bcdcc4eb0111abf51762f89300a8720fccf",
+    "default/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick2/save": "46ae27fa79e82978d8daecef6dbabe8ab8d5b7d58252809160ce06b6c7711a0a",
+    "default/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick20/save": "498d15c6e74f266bc90bd169f530ccae93d8f0e2bc2c2e90e9395152117dd5a7",
+    "default/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick21/save": "333db774fb087983c448d1cf485a6e18874388c33e8cbc382c1c27cfc9e57816",
+    "default/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick22/save": "69c7578260bca18e9f67c2487a3a397ffd7d6771044f34303169e23924c73314",
+    "default/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick23/save": "f1cf15c18dd495b7a26991a9f3a2978e90c324872fc6a0a963e99594f1fcfdf6",
+    "default/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick24/save": "be784fc55138b968b52dbb9d0c8cca945794e42ec1181e91dff650b568b29f6d",
+    "default/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick25/save": "ce113c593da7122d91548ff474f5ceeb60e8b263d5fc4becb7e222f7b502af93",
+    "default/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick26/save": "983a531c521abc324e9a449bb5871be1608d393123cd78f970b5a0246bb52457",
+    "default/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick27/save": "ad07832dea476fa96146f6eb4060e7523ff876db3c69eba5fab20ac2781eed2d",
+    "default/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick28/save": "7b83c045fac6c41b3f986a618d8266b050e35ef6568e16e98a590ba09762887d",
+    "default/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick29/save": "d39d06911b4178afe2f8f10bb000864b240dabc2e17a649b2d94514ffb84b653",
+    "default/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick3/save": "3e84d4fc391ae1a8bb27660e84c55b3f53913033d9e965a19405483a0cc6bced",
+    "default/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick30/save": "e82c0510b9b6fa0ee989c2a600faecc5d908a4e1746013ab64daff946fd98206",
+    "default/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick31/save": "f25437f52b31eaf30edddad05748af307e31156046ba0beb79aa17a15b2ab36e",
+    "default/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick4/save": "f75d9a9c414aae13463f5c88a876da683f612407b91fb26aa4283d45242b31a6",
+    "default/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick5/save": "e33e48bfab1125822f3bd0cad271666f47579f7898911b2b2dbb7f80d2958a39",
+    "default/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick6/save": "f927f6b78e1cd785e6a0ccab9d44f4598bcd111d0baffc41779d3f936064ba27",
+    "default/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick7/save": "239231eb04d5a6c3adfaf177e354e823e8503f6d23b9ed9487615452b5eb68ec",
+    "default/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick8/save": "abe9e26f612e80eabf304118ca1f3ece36fd8bf3ae82ee0e28ea2935817664a8",
+    "default/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "default/tick9/save": "81f11c5d897629f0866432e98d2f478d98a4071cf253373afb930ef2e65bf4b4",
+    "mid-fork/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mid-fork/save": "c0ad567fff173d15db278062663fda6845e2aa4cc2e1dff25627dd67243fcc86",
+    "mode/initial": "6fe23f2f29c8e5a4e9b8e5ded285b1381d6ef58b7430bcedd77b908325820464",
+    "mode/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick0/save": "13d38a4a62cb14ab775544d6793999ad7c86213e2391a52942352225fd77dedc",
+    "mode/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick1/save": "575d615ab5ae214a9eca8fc958eb617f44f0dd2ae7bc092d8823b8afafb79e80",
+    "mode/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick10/save": "5fb74c3201aab0be89b3f814ef68aa245e250e83d41f1b5b1a3c792ecbf49cda",
+    "mode/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick11/save": "455ceda6afd0cc869011b91bbc613ddefadefd82004bb398b67cd8971bd03e3a",
+    "mode/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick12/save": "3b10b750995fa6de14185e17e58d573df055af197c6e8dd5183f79344aabba42",
+    "mode/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick13/save": "b006f07e1bde30125018a220b2248d1bdc3699ccc67998dc5f48ccfb8693f855",
+    "mode/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick14/save": "9a95cc7446529431382104a97b10600674575b256b5949339a74e8ba158bc289",
+    "mode/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick15/save": "99fa1bf89bc215cc831d797b9b29bcc6e07126ba7a0da5d05b54e741c97274df",
+    "mode/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick16/save": "c0ad567fff173d15db278062663fda6845e2aa4cc2e1dff25627dd67243fcc86",
+    "mode/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick17/save": "db79ba66b8278e2508550b3f760df9495448c5d35f839c2b8689a16651751e7e",
+    "mode/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick18/save": "d50dd9343c80dceef57fa7b3b1ee739d0f9dffd000bb8558ff3e31714bbf7604",
+    "mode/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick19/save": "d522ce716a3567c9587859c10179a791e601f06c8f81332980a205f963626964",
+    "mode/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick2/save": "8d8075a888313ae8c0954b0554fa8f8287cb22b3bf4c72b0ffd54290211d69ad",
+    "mode/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick20/save": "5551b54b84d06162f5d4656a64645bf3230dbea7bb39848d490bc7a45d928f93",
+    "mode/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick21/save": "c41b8222083ad2895c97089e9192d127be0a1bbb3ebb13b3bd9491e92fdf55e6",
+    "mode/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick22/save": "087c968b487fd7d0343b414a3ad9b94bb84cda313ad19cde04ec1dafd9a66032",
+    "mode/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick23/save": "418314c14d59ad18dc9e57cd8e82842817457f342954ca36be3bfab6d1315c75",
+    "mode/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick24/save": "e20c2fd823b8a143063ee8bdffdde7d74a0724d0d749cf8b674e82e059c24c62",
+    "mode/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick25/save": "6b561c06264a0bcba5f3d86d4880ef615b0c93b7696fd43addd7b2ab653ac6d6",
+    "mode/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick26/save": "b2dd98942f5c5199f0f099e95a614e0584e0e39264e25b98f6033b602e5e42ac",
+    "mode/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick27/save": "cda53ac650adbdd786fd05e38b69499999209bca5d2ee2e8bbb20a76befa688e",
+    "mode/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick28/save": "b021889ad3cb8ce042ccc175430783e00a8d09e895cd813850ec52f88319bdc3",
+    "mode/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick29/save": "58459867e0a6b4dd6bfe59cd875f4964c78776ea93ebe38868e36e20eee5f847",
+    "mode/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick3/save": "d949a70dd3818dd2690139337d4898977c68dd73428c3860ea87ac09c5675cb7",
+    "mode/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick30/save": "bc0e32a211c6e62eca744f85d75c87f891aabf8b7218c3b18cd920529ee13cf4",
+    "mode/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick31/save": "ee8746618ce6f7a299fe2a11f0b7168dfc77e8e0987243f20622e49a53b1dc37",
+    "mode/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick4/save": "d8561d23b216cc756a0ff4f46ecd11d371ad67afaf10eb4e9371c0ea433a55e6",
+    "mode/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick5/save": "9d3dcffcd018c111a6245fd487ad1de7865d3eb008fc59757f504453eb272fc6",
+    "mode/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick6/save": "452c215a976b5b99c6fe00db2968cb5dfbf5a9445c14256d49910738e162b2a6",
+    "mode/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick7/save": "24c6c41ef83742ae9c147e19d0a8bd6e6847b80bbf9221f4c129e75f7b92d29d",
+    "mode/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick8/save": "52f7c8e7ff8be0d9aec6470c5e6d9638dd3048e864320cab39b92d3649ec8e13",
+    "mode/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "mode/tick9/save": "a177652156bfd18d8868cc91e31fabad0383c8ddf57da71971980714b43dbf0f",
+    "worker1/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick0/save": "13d38a4a62cb14ab775544d6793999ad7c86213e2391a52942352225fd77dedc",
+    "worker1/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick1/save": "575d615ab5ae214a9eca8fc958eb617f44f0dd2ae7bc092d8823b8afafb79e80",
+    "worker1/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick10/save": "5fb74c3201aab0be89b3f814ef68aa245e250e83d41f1b5b1a3c792ecbf49cda",
+    "worker1/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick11/save": "455ceda6afd0cc869011b91bbc613ddefadefd82004bb398b67cd8971bd03e3a",
+    "worker1/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick12/save": "3b10b750995fa6de14185e17e58d573df055af197c6e8dd5183f79344aabba42",
+    "worker1/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick13/save": "b006f07e1bde30125018a220b2248d1bdc3699ccc67998dc5f48ccfb8693f855",
+    "worker1/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick14/save": "9a95cc7446529431382104a97b10600674575b256b5949339a74e8ba158bc289",
+    "worker1/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick15/save": "99fa1bf89bc215cc831d797b9b29bcc6e07126ba7a0da5d05b54e741c97274df",
+    "worker1/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick16/save": "c0ad567fff173d15db278062663fda6845e2aa4cc2e1dff25627dd67243fcc86",
+    "worker1/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick17/save": "db79ba66b8278e2508550b3f760df9495448c5d35f839c2b8689a16651751e7e",
+    "worker1/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick18/save": "d50dd9343c80dceef57fa7b3b1ee739d0f9dffd000bb8558ff3e31714bbf7604",
+    "worker1/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick19/save": "d522ce716a3567c9587859c10179a791e601f06c8f81332980a205f963626964",
+    "worker1/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick2/save": "8d8075a888313ae8c0954b0554fa8f8287cb22b3bf4c72b0ffd54290211d69ad",
+    "worker1/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick20/save": "5551b54b84d06162f5d4656a64645bf3230dbea7bb39848d490bc7a45d928f93",
+    "worker1/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick21/save": "c41b8222083ad2895c97089e9192d127be0a1bbb3ebb13b3bd9491e92fdf55e6",
+    "worker1/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick22/save": "087c968b487fd7d0343b414a3ad9b94bb84cda313ad19cde04ec1dafd9a66032",
+    "worker1/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick23/save": "418314c14d59ad18dc9e57cd8e82842817457f342954ca36be3bfab6d1315c75",
+    "worker1/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick24/save": "e20c2fd823b8a143063ee8bdffdde7d74a0724d0d749cf8b674e82e059c24c62",
+    "worker1/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick25/save": "6b561c06264a0bcba5f3d86d4880ef615b0c93b7696fd43addd7b2ab653ac6d6",
+    "worker1/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick26/save": "b2dd98942f5c5199f0f099e95a614e0584e0e39264e25b98f6033b602e5e42ac",
+    "worker1/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick27/save": "cda53ac650adbdd786fd05e38b69499999209bca5d2ee2e8bbb20a76befa688e",
+    "worker1/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick28/save": "b021889ad3cb8ce042ccc175430783e00a8d09e895cd813850ec52f88319bdc3",
+    "worker1/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick29/save": "58459867e0a6b4dd6bfe59cd875f4964c78776ea93ebe38868e36e20eee5f847",
+    "worker1/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick3/save": "d949a70dd3818dd2690139337d4898977c68dd73428c3860ea87ac09c5675cb7",
+    "worker1/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick30/save": "bc0e32a211c6e62eca744f85d75c87f891aabf8b7218c3b18cd920529ee13cf4",
+    "worker1/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick31/save": "ee8746618ce6f7a299fe2a11f0b7168dfc77e8e0987243f20622e49a53b1dc37",
+    "worker1/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick4/save": "d8561d23b216cc756a0ff4f46ecd11d371ad67afaf10eb4e9371c0ea433a55e6",
+    "worker1/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick5/save": "9d3dcffcd018c111a6245fd487ad1de7865d3eb008fc59757f504453eb272fc6",
+    "worker1/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick6/save": "452c215a976b5b99c6fe00db2968cb5dfbf5a9445c14256d49910738e162b2a6",
+    "worker1/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick7/save": "24c6c41ef83742ae9c147e19d0a8bd6e6847b80bbf9221f4c129e75f7b92d29d",
+    "worker1/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick8/save": "52f7c8e7ff8be0d9aec6470c5e6d9638dd3048e864320cab39b92d3649ec8e13",
+    "worker1/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker1/tick9/save": "a177652156bfd18d8868cc91e31fabad0383c8ddf57da71971980714b43dbf0f",
+    "worker2/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick0/save": "13d38a4a62cb14ab775544d6793999ad7c86213e2391a52942352225fd77dedc",
+    "worker2/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick1/save": "575d615ab5ae214a9eca8fc958eb617f44f0dd2ae7bc092d8823b8afafb79e80",
+    "worker2/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick10/save": "5fb74c3201aab0be89b3f814ef68aa245e250e83d41f1b5b1a3c792ecbf49cda",
+    "worker2/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick11/save": "455ceda6afd0cc869011b91bbc613ddefadefd82004bb398b67cd8971bd03e3a",
+    "worker2/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick12/save": "3b10b750995fa6de14185e17e58d573df055af197c6e8dd5183f79344aabba42",
+    "worker2/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick13/save": "b006f07e1bde30125018a220b2248d1bdc3699ccc67998dc5f48ccfb8693f855",
+    "worker2/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick14/save": "9a95cc7446529431382104a97b10600674575b256b5949339a74e8ba158bc289",
+    "worker2/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick15/save": "99fa1bf89bc215cc831d797b9b29bcc6e07126ba7a0da5d05b54e741c97274df",
+    "worker2/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick16/save": "c0ad567fff173d15db278062663fda6845e2aa4cc2e1dff25627dd67243fcc86",
+    "worker2/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick17/save": "db79ba66b8278e2508550b3f760df9495448c5d35f839c2b8689a16651751e7e",
+    "worker2/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick18/save": "d50dd9343c80dceef57fa7b3b1ee739d0f9dffd000bb8558ff3e31714bbf7604",
+    "worker2/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick19/save": "d522ce716a3567c9587859c10179a791e601f06c8f81332980a205f963626964",
+    "worker2/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick2/save": "8d8075a888313ae8c0954b0554fa8f8287cb22b3bf4c72b0ffd54290211d69ad",
+    "worker2/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick20/save": "5551b54b84d06162f5d4656a64645bf3230dbea7bb39848d490bc7a45d928f93",
+    "worker2/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick21/save": "c41b8222083ad2895c97089e9192d127be0a1bbb3ebb13b3bd9491e92fdf55e6",
+    "worker2/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick22/save": "087c968b487fd7d0343b414a3ad9b94bb84cda313ad19cde04ec1dafd9a66032",
+    "worker2/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick23/save": "418314c14d59ad18dc9e57cd8e82842817457f342954ca36be3bfab6d1315c75",
+    "worker2/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick24/save": "e20c2fd823b8a143063ee8bdffdde7d74a0724d0d749cf8b674e82e059c24c62",
+    "worker2/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick25/save": "6b561c06264a0bcba5f3d86d4880ef615b0c93b7696fd43addd7b2ab653ac6d6",
+    "worker2/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick26/save": "b2dd98942f5c5199f0f099e95a614e0584e0e39264e25b98f6033b602e5e42ac",
+    "worker2/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick27/save": "cda53ac650adbdd786fd05e38b69499999209bca5d2ee2e8bbb20a76befa688e",
+    "worker2/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick28/save": "b021889ad3cb8ce042ccc175430783e00a8d09e895cd813850ec52f88319bdc3",
+    "worker2/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick29/save": "58459867e0a6b4dd6bfe59cd875f4964c78776ea93ebe38868e36e20eee5f847",
+    "worker2/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick3/save": "d949a70dd3818dd2690139337d4898977c68dd73428c3860ea87ac09c5675cb7",
+    "worker2/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick30/save": "bc0e32a211c6e62eca744f85d75c87f891aabf8b7218c3b18cd920529ee13cf4",
+    "worker2/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick31/save": "ee8746618ce6f7a299fe2a11f0b7168dfc77e8e0987243f20622e49a53b1dc37",
+    "worker2/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick4/save": "d8561d23b216cc756a0ff4f46ecd11d371ad67afaf10eb4e9371c0ea433a55e6",
+    "worker2/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick5/save": "9d3dcffcd018c111a6245fd487ad1de7865d3eb008fc59757f504453eb272fc6",
+    "worker2/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick6/save": "452c215a976b5b99c6fe00db2968cb5dfbf5a9445c14256d49910738e162b2a6",
+    "worker2/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick7/save": "24c6c41ef83742ae9c147e19d0a8bd6e6847b80bbf9221f4c129e75f7b92d29d",
+    "worker2/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick8/save": "52f7c8e7ff8be0d9aec6470c5e6d9638dd3048e864320cab39b92d3649ec8e13",
+    "worker2/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker2/tick9/save": "a177652156bfd18d8868cc91e31fabad0383c8ddf57da71971980714b43dbf0f",
+    "worker4/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick0/save": "13d38a4a62cb14ab775544d6793999ad7c86213e2391a52942352225fd77dedc",
+    "worker4/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick1/save": "575d615ab5ae214a9eca8fc958eb617f44f0dd2ae7bc092d8823b8afafb79e80",
+    "worker4/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick10/save": "5fb74c3201aab0be89b3f814ef68aa245e250e83d41f1b5b1a3c792ecbf49cda",
+    "worker4/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick11/save": "455ceda6afd0cc869011b91bbc613ddefadefd82004bb398b67cd8971bd03e3a",
+    "worker4/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick12/save": "3b10b750995fa6de14185e17e58d573df055af197c6e8dd5183f79344aabba42",
+    "worker4/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick13/save": "b006f07e1bde30125018a220b2248d1bdc3699ccc67998dc5f48ccfb8693f855",
+    "worker4/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick14/save": "9a95cc7446529431382104a97b10600674575b256b5949339a74e8ba158bc289",
+    "worker4/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick15/save": "99fa1bf89bc215cc831d797b9b29bcc6e07126ba7a0da5d05b54e741c97274df",
+    "worker4/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick16/save": "c0ad567fff173d15db278062663fda6845e2aa4cc2e1dff25627dd67243fcc86",
+    "worker4/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick17/save": "db79ba66b8278e2508550b3f760df9495448c5d35f839c2b8689a16651751e7e",
+    "worker4/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick18/save": "d50dd9343c80dceef57fa7b3b1ee739d0f9dffd000bb8558ff3e31714bbf7604",
+    "worker4/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick19/save": "d522ce716a3567c9587859c10179a791e601f06c8f81332980a205f963626964",
+    "worker4/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick2/save": "8d8075a888313ae8c0954b0554fa8f8287cb22b3bf4c72b0ffd54290211d69ad",
+    "worker4/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick20/save": "5551b54b84d06162f5d4656a64645bf3230dbea7bb39848d490bc7a45d928f93",
+    "worker4/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick21/save": "c41b8222083ad2895c97089e9192d127be0a1bbb3ebb13b3bd9491e92fdf55e6",
+    "worker4/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick22/save": "087c968b487fd7d0343b414a3ad9b94bb84cda313ad19cde04ec1dafd9a66032",
+    "worker4/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick23/save": "418314c14d59ad18dc9e57cd8e82842817457f342954ca36be3bfab6d1315c75",
+    "worker4/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick24/save": "e20c2fd823b8a143063ee8bdffdde7d74a0724d0d749cf8b674e82e059c24c62",
+    "worker4/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick25/save": "6b561c06264a0bcba5f3d86d4880ef615b0c93b7696fd43addd7b2ab653ac6d6",
+    "worker4/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick26/save": "b2dd98942f5c5199f0f099e95a614e0584e0e39264e25b98f6033b602e5e42ac",
+    "worker4/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick27/save": "cda53ac650adbdd786fd05e38b69499999209bca5d2ee2e8bbb20a76befa688e",
+    "worker4/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick28/save": "b021889ad3cb8ce042ccc175430783e00a8d09e895cd813850ec52f88319bdc3",
+    "worker4/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick29/save": "58459867e0a6b4dd6bfe59cd875f4964c78776ea93ebe38868e36e20eee5f847",
+    "worker4/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick3/save": "d949a70dd3818dd2690139337d4898977c68dd73428c3860ea87ac09c5675cb7",
+    "worker4/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick30/save": "bc0e32a211c6e62eca744f85d75c87f891aabf8b7218c3b18cd920529ee13cf4",
+    "worker4/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick31/save": "ee8746618ce6f7a299fe2a11f0b7168dfc77e8e0987243f20622e49a53b1dc37",
+    "worker4/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick4/save": "d8561d23b216cc756a0ff4f46ecd11d371ad67afaf10eb4e9371c0ea433a55e6",
+    "worker4/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick5/save": "9d3dcffcd018c111a6245fd487ad1de7865d3eb008fc59757f504453eb272fc6",
+    "worker4/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick6/save": "452c215a976b5b99c6fe00db2968cb5dfbf5a9445c14256d49910738e162b2a6",
+    "worker4/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick7/save": "24c6c41ef83742ae9c147e19d0a8bd6e6847b80bbf9221f4c129e75f7b92d29d",
+    "worker4/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick8/save": "52f7c8e7ff8be0d9aec6470c5e6d9638dd3048e864320cab39b92d3649ec8e13",
+    "worker4/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "worker4/tick9/save": "a177652156bfd18d8868cc91e31fabad0383c8ddf57da71971980714b43dbf0f"
+  },
+  "quality": [
+    {
+      "tick": 1,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 1,
+      "newBCPair": true,
+      "positionIterations": 12,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 2,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 3,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 4,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 5,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 6,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 7,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 8,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 9,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 10,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 11,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 12,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 13,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 14,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 15,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 16,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 17,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 18,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 19,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 20,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 21,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 22,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 23,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 24,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 25,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 26,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 27,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 28,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 29,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 30,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 31,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 32,
+      "maxPositionMetres": 0,
+      "maxPositionBody": 0,
+      "maxRotationDegrees": 0,
+      "maxRotationBody": 0,
+      "oldFreshResidualRaw": 906496,
+      "freshContactMaxResidualRaw": 906496,
+      "supportMaxResidualRaw": 0,
+      "newPairCount": 0,
+      "newBCPair": false,
+      "positionIterations": 4,
+      "oldKineticExactNumerator": "0",
+      "modeKineticExactNumerator": "0",
+      "oldKineticJoules": 0,
+      "modeKineticJoules": 0,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "oldBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "modeBodies": [
+        {
+          "id": 1,
+          "static": false,
+          "positionRaw": [
+            -49547109,
+            538706240,
+            -45806
+          ],
+          "quaternionRaw": [
+            31012,
+            -705827,
+            1187761,
+            4294967074
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "static": false,
+          "positionRaw": [
+            1024195471,
+            539615531,
+            45812
+          ],
+          "quaternionRaw": [
+            8683,
+            185001,
+            299834,
+            4294967282
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 3,
+          "static": true,
+          "positionRaw": [
+            2097152000,
+            536870912,
+            0
+          ],
+          "quaternionRaw": [
+            0,
+            0,
+            0,
+            4294967296
+          ],
+          "velocityRaw": [
+            0,
+            0,
+            0
+          ],
+          "momentumRaw": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "scope": "One frozen CoreCLR DLL boundary case only. Fixed thresholds, first quality failure stops; no engine rebuild, Native, Cost, Session, old fixtures, or threshold relaxation."
+}

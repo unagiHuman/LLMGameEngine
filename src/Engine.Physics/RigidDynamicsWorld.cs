@@ -144,6 +144,7 @@ public sealed partial class RigidDynamicsWorld
         _coupledPositionFallbacks = 0;
         _coupledContactPreparationBatches = 0;
         ValidateDiscreteJointPosition64();
+        ValidateConvergedBoxPosition16Profile();
         if (Tick == long.MaxValue) throw new RigidBodyException("DYNAMICS_TICK");
         var forces = (wrenches ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray(); var kicks = (impulses ?? []).Take(BodyCapacity + 1).OrderBy(x => x.BodyId).ToArray();
         if (forces.Length > BodyCapacity || kicks.Length > BodyCapacity) throw new RigidBodyException("DYNAMICS_INPUT_COUNT");
@@ -175,7 +176,7 @@ public sealed partial class RigidDynamicsWorld
         // ThreadStatic Current and keep the original complete validation.
         using var tickValidationReceipt = largePrimitivePreparation
             ? RigidBodyValidationReceipt.Begin(BodyCapacity + RigidContactWorld.MaximumPlanes) : null;
-        var noChangePositionMemo = largePrimitivePreparation && (scheduler is null || _sleepSettings is not null)
+        var noChangePositionMemo = !_convergedBoxPosition16Enabled && largePrimitivePreparation && (scheduler is null || _sleepSettings is not null)
             ? new NoChangePositionMemo(_bodies.Length, _sleepSettings is not null) : null;
         var candidate = _bodyPages.DetachDense(); var states = (JointState[])_jointStates.Clone(); var cache = (PersistentContact[])_cache.Clone();
         PrepareKinematicStep(candidate);
@@ -184,6 +185,7 @@ public sealed partial class RigidDynamicsWorld
         foreach (var kick in kicks) { int i = _indices[kick.BodyId]; candidate[i] = RigidContactSolver.Apply(candidate[i], kick.Impulse, candidate[i].State.Position + kick.WorldOffset); }
         var events = new List<DynamicsImpulseEvent>(); int warmCount = 0, continuousCount = 0, coldJointCount = 0, coldContactCount = 0;
         int convergedPositionIterations = 0;
+        int convergedBoxPositionIterations = 0;
         var velocityWorkspaces = new VelocitySolveWorkspace();
         bool shapeMode=_meshes.Length != 0 || candidate.Any(b=>b.Geometry is not null);
         // The coordinator owns this scratch for the complete Tick. Ordinary
@@ -298,6 +300,7 @@ public sealed partial class RigidDynamicsWorld
             timing?.Boundary(StepTimingPhase.Drift);
             int positionIterations = PositionSolve(candidate,activity,substep,events,forces,kicks,scheduler,jobStatistics,positionWorkspace,noChangePositionMemo);
             if (_convergedJointPosition64Enabled) convergedPositionIterations += positionIterations;
+            if (_convergedBoxPosition16Enabled) convergedBoxPositionIterations += positionIterations;
             timing?.Boundary(StepTimingPhase.Position);
             if(activity is not null || JointCcdProfile || _jointTypesProfileEnabled || _discreteJointPosition64Enabled)RefreshActivityLimits(candidate,states);
             var refreshed = new List<PersistentContact>();
@@ -326,6 +329,7 @@ public sealed partial class RigidDynamicsWorld
             for(int i=0;i<candidate.Length;i++)candidate[i]=candidate[i] with { KinematicAngularVelocity=default, CoupledControllerContext=false };
         _bodies = candidate; _cache = cache; _jointStates = states; _triggerPairs = triggerPairs; _pendingKinematicTargets=[]; if(activity is not null)_sleepStates=activity; Tick++;
         LastConvergedPositionIterationCount = convergedPositionIterations;
+        LastConvergedBoxPositionIterationCount = convergedBoxPositionIterations;
         LastCoupledPositionFallbackCount = _coupledPositionFallbacks;
         LastNoChangePositionIterationCount = noChangePositionMemo?.SkippedIterationCount ?? 0;
         LastStaticEmptyPositionIterationCount = _staticEmptyPositionIterations;
@@ -418,7 +422,11 @@ public sealed partial class RigidDynamicsWorld
                 }
             }
             if(scheduler is not null && TrySolvePositionJobs(scheduler,candidate,activity,witnessMemo,jobStatistics!))
-            { noChangeMemo?.Complete(candidate, activity); continue; }
+            {
+                noChangeMemo?.Complete(candidate, activity);
+                if (_convergedBoxPosition16Enabled && CertifyConvergedBoxPosition16(candidate)) break;
+                continue;
+            }
             if(jobStatistics is not null)jobStatistics.SerialPositionIterations++;
             if (iterationMemo?.TryReplay(candidate) == true)
             {
@@ -442,7 +450,7 @@ public sealed partial class RigidDynamicsWorld
                 noChangeMemo?.Complete(candidate, activity);
                 continue;
             }
-            if (iteration == 0 && scheduler is null && StaticEmptyPositionProfile(candidate))
+            if (!_convergedBoxPosition16Enabled && iteration == 0 && scheduler is null && StaticEmptyPositionProfile(candidate))
             {
                 long geometryStarted = StartPositionTiming();
                 var staticContacts = ContactsFor(candidate);
@@ -521,6 +529,7 @@ public sealed partial class RigidDynamicsWorld
                 iterationMemo?.CompleteIteration(candidate);
                 noChangeMemo?.Complete(candidate, activity);
                 if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
+                if (_convergedBoxPosition16Enabled && CertifyConvergedBoxPosition16(candidate)) break;
                 continue;
             }
             else PositionSolvePrimitiveContacts(candidate,ContactsFor(candidate),scheduler:scheduler,statistics:jobStatistics,workspace:workspace);
@@ -529,6 +538,7 @@ public sealed partial class RigidDynamicsWorld
             iterationMemo?.CompleteIteration(candidate);
             noChangeMemo?.Complete(candidate, activity);
             if (_convergedJointPosition64Enabled && CertifyConvergedJointPosition(candidate)) break;
+            if (_convergedBoxPosition16Enabled && CertifyConvergedBoxPosition16(candidate)) break;
         }
         var residual=ContactsFor(candidate).FirstOrDefault(c=>c.PenetrationRaw>RigidContactWorld.MaximumResidualRaw);
         if (residual.PenetrationRaw>RigidContactWorld.MaximumResidualRaw)

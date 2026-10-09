@@ -1,0 +1,71 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Mode",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "stage": "Step3",
+  "costScope": "All",
+  "requestedBaseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "position15",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3755.2455
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "position15",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage15-box-convergence-v2\\native-v2\\mode\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 20917.7251
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "native-v2/mode/NativeAOT/baseline/result/report.json",
+      "reportSha256": "6e368b70f018f37b4369eb0e9fa03ba5576bfd9fcf2ef5b6352ba0229e71fdaa",
+      "productLedgerSha256": "2125388779978acee1de98f968203e8b96048d86d57bddbe59042591d45d528a",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true,
+      "defaultAuthorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "native-v2/mode/NativeAOT/candidate/result/report.json",
+      "reportSha256": "8bae14b16b13b46248cfdc77cb6056e0b83c0655309bfda09e4ecd97004938cc",
+      "productLedgerSha256": "d05d60d75141be4dfb4073d9d5c866d7bb0c0f50aaafdc896b4c2df3dd96894b",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true,
+      "defaultAuthorityEqual": true
+    }
+  ],
+  "scope": "Stage15 Step3 explicit bounded Box/Plane position mode. Five-engine closure compiles Session but runs only commondefault29 and new default32Tick195 authority/candidate-only mode quality, workers1/2/4 exact traces, midpoint Load/Fork/profile and one real transactional Session. Candidate Core mode must execute and pass immutable bounds before Native or Cost. A valid failed quality report plus source/product identities is retained and stops further work. Core dense/moving Jobs4 and Native dense Jobs4 cost are a single warm32/measured32 pair; baseline default and candidate mode are not required to equal numerically. Each mode full replay must equal itself and Core/AOT present cells compare within each variant. No broad Session suite. Same frozen source/Product SHA, offline builds/analyzers, portable AOT, explicit root Native permission, warm32/measured32 natural GC/JIT, Save/getters/JSON/reflection/metrics outside timed window. No old143/Legacy/Phase/Numeric/GPU/Console/SDK/full solution, forced GC/JIT or repeated search for favorable cost."
+}
