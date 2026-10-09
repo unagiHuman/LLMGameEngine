@@ -1,6 +1,6 @@
 # 数千Body対応の進捗
 
-最新は追加工程15の[検証再利用・Tick配列・位置収束の順次試行](../spec/physics-iteration-cost-v1.md)まで確認・記録・整理済み。1はserial／Jobs1限定、2は割当削減として採用し、3はCoreCLR向けの明示試用を残す。Nativeの時間悪化も保持し、通常modeは維持する。工程14までの結果は末尾の工程別節へ維持する。密集64Hz・一般Scene品質・host60FPSの完成とは区別する。
+最新は追加工程16の[速度列の比較・独立Island配列](../spec/physics-column-memory-v1.md)を順次試行中。16.1は保存・event一致を確認したがNative denseの時間悪化により通常採用を見送り、試作と原結果を保持する。次は16.2の独立Island入力配列。工程15までの採用・限定試用は維持する。密集64Hz・一般Scene品質・host60FPSの完成とは区別する。
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
@@ -814,3 +814,35 @@ Native Costはdense Jobs4だけ、同じwarm32／測定32Tickの旧→新一組�
 rootは6製品台帳の全Source／Productと最終candidate checkout、境界reportの完全SHAを再照合し差分0。`stage15-box-convergence-v2/completion.json`／`audit.json` と各raw原本へ出所・採用判断を残した。全foreground終了後、初回／v2／追加境界の私有source／build／CLI／productと不要stdoutだけを削除した。各絶対targetをphysics workspace内へ限定し、祖先・全子孫のReparsePoint不在を検査した。
 
 工程15.3では2,547file・587,049,343bytes、三段階合計1,288,315,613bytes（約1.29GB）を削除した。残した約1.36MBの原本49fileとcleanup台帳は、成功／失敗JSON・SHA・短いtiming samples・境界probe Sourceだけ。保持原本のSHA不変を確認し、共有工具／NuGet・他taskは変更していない。詳細は `stage15-box-convergence-v2/cleanup.json`。追加runや全回帰を繰り返さず、この試行を完了する。
+
+## 工程16：速度列の比較・独立Island入力配列
+
+2026-10-09。ユーザーの「有効なものを順に試して」により、[事前契約](../spec/physics-column-memory-v1.md)の二段階を順次試す。初期baselineは40ebf13。最初はcontact-only columnの全Body memo／毎反復Flushを6raw列＋Impulseの完全比較／成功phase末Flushへ置き換える。次は独立Islandの入力配列を同Step workspaceへ再使用する。既存SoA／Jobs／poolや悪化した狭いwaveを新施策として再試行しない。
+
+第1段階のproduction4fileは凍結・読み取りレビュー済み。row式・checked検査・warm・元の全World Joint無しmemo条件を維持し、mixed／Jointは従来の書戻し。取消し変更を許す始点／終点の完全比較を同source helperで確認する。Build／確認・測定の結果が出るまで効果を改善済みとしない。必要な旧新Save／event・worker／再開・失敗保持だけの新caseを準備し、成功済み旧suiteやGPU／Console／全SDKは反復しない。
+
+### 16.1：列の完全比較と成功末scatter
+
+CoreCLRの旧162／新163source・各11productを凍結し、最小Core／Physics closureを警告・error0でBuildした。同じ新診断をoverlayした旧132／新159確認、共通92項目の完全Save／event／contact権威hashが一致した。6fixture・worker1／2／4、摩擦／回転／共有Static／Plane／参照外Body／raw／Joint fallback／明示Box位置mode、midLoad／Forkを短く確認。追加27確認は実際のmemo sourceをlinkし、6成分・normal／tangent差分、反復内の相殺、寸法拒否・phase全上書きを調べた。接触の成立後にdrift boundへ到達する失敗、Sphereの実row impulse bound失敗とWorld保持／drain／修正retryも確認した。
+
+通常JIT・自然GC、warm32／測定32、各条件の旧→新一組でTick全体を比較した。Save／hash／全event replayと統計は窓外。各variantの完全replayと、旧新の保存・event・contact authorityが一致した。
+
+|CoreCLR条件|平均ms/Tick（旧→新）|p95 ms（旧→新）|最大ms（旧→新）|割当差B/Tick|
+|---|---:|---:|---:|---:|
+|dense64 serial|41.627→40.769|55.689→53.731|56.754→64.511|-8,342|
+|dense64 Jobs4|46.679→45.232|48.036→47.599|50.278→52.619|-8,149|
+|dense64-moving Jobs4|58.574→55.131|61.499→58.164|62.091→58.564|-30,886|
+
+平均は約2.1／3.1／5.9%短縮したが、denseの2条件は最大が悪化した。全条件の全32Tickが15.625msを超え、密集64Hzの達成とはしない。原本は `artifacts/physics-large-world/stage16-column-memory/core-audit.json` と参照先JSON。candidateの現checkout163sourceとのSHA一致も確認済み。同freezeのNativeAOTを比較して採用判断し、その後に第2段階へ進む。Coreの再測定・成功済み旧suite・host／描画確認は追加しない。
+
+同freeze・既定portable x64 NativeAOTも警告・error0でBuildし、旧132／新159確認・共通92authorityがCoreを含む4product間で完全一致した。Native Costも三条件各一組だけ、完全replay／全eventと各variantのCore／Native endpointが一致した。
+
+|NativeAOT条件|平均ms/Tick（旧→新）|p95 ms（旧→新）|最大ms（旧→新）|割当差B/Tick|
+|---|---:|---:|---:|---:|
+|dense64 serial|78.022→81.854|81.649→102.904|90.439→117.305|-9,500|
+|dense64 Jobs4|89.717→99.462|92.011→121.069|92.098→155.679|-8,717|
+|dense64-moving Jobs4|122.688→115.714|158.300→154.374|166.265→165.613|-31,955|
+
+Native dense平均は約4.9／10.9%悪化し、movingは約5.7%改善した。全32Tick予算超は維持。小さい割当減とCore短窓改善だけでは両runtimeの通常経路を置き換える根拠が足りないため、**16.1の標準採用を見送る**。測定反復・閾値探索・runtimeによる暗黙Solver選択は追加しない。試作の3file差分と新memo sourceを小さい `prototype/` に保存し、SHA照合・私有cache整理後にproductionを40ebf13へ戻す。`final-audit.json` はrollback前に凍結source／productと候補checkoutを照合した記録であり、戻したproductionの実行結果とは区別する。診断入口とraw原本を残し、その判断commitを16.2のbaselineにする。
+
+rootの4台帳source／product・候補checkout再照合は差分0。foreground終了後、絶対target・祖先・全子孫のReparsePoint不在を検査し、私有source／build／CLI／product・不要stdoutの1,041file・349,263,145bytesを削除した。共有工具／NuGet／他taskは変更していない。`rollback.json` で3production fileのGit blob／byte一致と新helper不在を確認した。保持原本24file・506,797bytesとcleanup台帳には、成功JSON・SHA・timing samples・小さい試作patch／memo Sourceだけを残す。参照SHAはcleanup後も一致。未採用を改善済みとして合算せず、第2段階へ進む。

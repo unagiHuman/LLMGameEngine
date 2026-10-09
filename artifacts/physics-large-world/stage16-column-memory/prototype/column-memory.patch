@@ -1,0 +1,79 @@
+diff --git a/src/Engine.Physics/RigidVelocityColumnSolve.cs b/src/Engine.Physics/RigidVelocityColumnSolve.cs
+index b6e3d66..8a4ae50 100644
+--- a/src/Engine.Physics/RigidVelocityColumnSolve.cs
++++ b/src/Engine.Physics/RigidVelocityColumnSolve.cs
+@@ -34,7 +34,7 @@ public sealed partial class RigidDynamicsWorld
+         }
+         var preparations = workspace.Begin(contacts.Length, jointOrder.Length, shapeMode && jointOrder.Length != 0, false);
+         var normalMetrics = workspace.NormalMetrics; var frictionMetrics = workspace.FrictionMetrics;
+-        var memo = _joints.Length == 0 && contacts.Length != 0 ? workspace.Iterations(candidate, normal, tangent) : null;
++        var memo = _joints.Length == 0 && contacts.Length != 0 ? workspace.ColumnIterations(columns.Count, normal.Length) : null;
+         // Joint kernels still consume the established BodyMath preparation.
+         // Columns serve contact arithmetic; never silently remove Joint reuse.
+         using var bodyMath = RigidBodyMathPreparation.BeginReusable(candidate,
+@@ -114,12 +114,17 @@ public sealed partial class RigidDynamicsWorld
+         }
+         for (int iteration = 0; iteration < VelocityIterations; iteration++)
+         {
+-            memo?.Begin(candidate, normal, tangent);
++            memo?.Begin(columns.VelocityXRaw, columns.VelocityYRaw, columns.VelocityZRaw,
++                columns.MomentumXRaw, columns.MomentumYRaw, columns.MomentumZRaw, normal, tangent);
+             if (waves is { ParallelWaveCount: > 0 }) waves.Execute(Row);
+             else for (int row = 0; row < count; row++) Row(row);
+-            columns.Flush(candidate); // The old unchanged proof sees current V/L.
+-            if (memo?.Unchanged(candidate, normal, tangent) == true) break;
++            if (memo is null) columns.Flush(candidate);
++            else if (memo.Unchanged(columns.VelocityXRaw, columns.VelocityYRaw, columns.VelocityZRaw,
++                columns.MomentumXRaw, columns.MomentumYRaw, columns.MomentumZRaw, normal, tangent)) break;
+         }
++        // Contact-only rows mutate just V/L and impulses. Compare the complete
++        // initial/final raw state after every join, then scatter once on success.
++        if (memo is not null) columns.Flush(candidate);
+         if (statistics is not null)
+         {
+             if (waves is not { ParallelWaveCount: > 0 }) statistics.SerialVelocity();
+diff --git a/src/Engine.Physics/RigidVelocityColumns.cs b/src/Engine.Physics/RigidVelocityColumns.cs
+index 35bc2ca..e22617f 100644
+--- a/src/Engine.Physics/RigidVelocityColumns.cs
++++ b/src/Engine.Physics/RigidVelocityColumns.cs
+@@ -86,6 +86,12 @@ internal sealed class RigidVelocityColumns
+     internal ContactBody Body(int i) => Body(i, Velocity(i), Momentum(i));
+     internal void Write(int i, PhysicsVector3 velocity, PhysicsVector3 momentum)
+     { _vx[i] = velocity.XRaw; _vy[i] = velocity.YRaw; _vz[i] = velocity.ZRaw; _lx[i] = momentum.XRaw; _ly[i] = momentum.YRaw; _lz[i] = momentum.ZRaw; }
++    internal ReadOnlySpan<long> VelocityXRaw => _vx.AsSpan(0, Count);
++    internal ReadOnlySpan<long> VelocityYRaw => _vy.AsSpan(0, Count);
++    internal ReadOnlySpan<long> VelocityZRaw => _vz.AsSpan(0, Count);
++    internal ReadOnlySpan<long> MomentumXRaw => _lx.AsSpan(0, Count);
++    internal ReadOnlySpan<long> MomentumYRaw => _ly.AsSpan(0, Count);
++    internal ReadOnlySpan<long> MomentumZRaw => _lz.AsSpan(0, Count);
+     internal void Flush(ContactBody[] candidate)
+     {
+         for (int i = 0; i < Count; i++) if (Writable(i)) candidate[_candidate[i]] = Body(i);
+diff --git a/src/Engine.Physics/RigidVelocitySolveWorkspace.cs b/src/Engine.Physics/RigidVelocitySolveWorkspace.cs
+index f2684d0..2ae9f82 100644
+--- a/src/Engine.Physics/RigidVelocitySolveWorkspace.cs
++++ b/src/Engine.Physics/RigidVelocitySolveWorkspace.cs
+@@ -53,6 +53,7 @@ public sealed partial class RigidDynamicsWorld
+         private readonly Dictionary<int, (int A, int B)[]> _endpoints = [];
+         private readonly Dictionary<int, bool[]> _writable = [];
+         private readonly Dictionary<(int Bodies, int Contacts), VelocityIterationMemo> _iterations = [];
++        private readonly Dictionary<(int Bodies, int Contacts), RigidVelocityColumnIterationMemo> _columnIterations = [];
+         internal (int A, int B)[] Endpoints(int count) => ExactArray(_endpoints, count);
+         internal bool[] Writable(int count) => ExactArray(_writable, count);
+         private static T[] ExactArray<T>(Dictionary<int, T[]> pool, int count)
+@@ -71,6 +72,15 @@ public sealed partial class RigidDynamicsWorld
+             // Begin overwrites every saved body/impulse before any comparison.
+             return memo;
+         }
++        internal RigidVelocityColumnIterationMemo ColumnIterations(int bodies, int contacts)
++        {
++            var dimensions = (bodies, contacts);
++            if (_columnIterations.TryGetValue(dimensions, out var memo)) return memo;
++            memo = new(bodies, contacts);
++            if (_columnIterations.Count < 16) _columnIterations.Add(dimensions, memo);
++            // Only numeric capacity survives a phase; Begin overwrites all values.
++            return memo;
++        }
+         internal RigidJointSolver.VelocityPreparation?[]? Begin(int contactCount, int jointCount, bool prepareJoints, bool prepareContacts)
+         {
+             if (NormalMetrics.Length < contactCount)

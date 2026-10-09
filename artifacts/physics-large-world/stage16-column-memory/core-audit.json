@@ -1,0 +1,111 @@
+{
+  "status": "passed",
+  "stage": "Step1",
+  "runtime": "CoreCLR",
+  "baseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "currentGitHead": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "candidateCurrentSourceHeld": true,
+  "candidateCurrentSourceMismatches": [],
+  "oldChecks": 132,
+  "newChecks": 159,
+  "commonAuthorityCount": 92,
+  "completeAuthorityEqual": true,
+  "cells": [
+    {
+      "fixture": "dense64",
+      "workers": 0,
+      "oldMeanMilliseconds": 41.627412500000005,
+      "newMeanMilliseconds": 40.76941562499999,
+      "meanChangePercent": -2.0611342946189937,
+      "oldP95Milliseconds": 55.6891,
+      "newP95Milliseconds": 53.7305,
+      "oldMaxMilliseconds": 56.7541,
+      "newMaxMilliseconds": 64.5112,
+      "oldAllocatedBytesPerTick": 10131065.5,
+      "newAllocatedBytesPerTick": 10122723.5,
+      "allocationChangeBytesPerTick": -8342.0,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "fixture": "dense64",
+      "workers": 4,
+      "oldMeanMilliseconds": 46.67929375,
+      "newMeanMilliseconds": 45.232046874999995,
+      "meanChangePercent": -3.100404395042944,
+      "oldP95Milliseconds": 48.0362,
+      "newP95Milliseconds": 47.599,
+      "oldMaxMilliseconds": 50.2776,
+      "newMaxMilliseconds": 52.6191,
+      "oldAllocatedBytesPerTick": 10465598,
+      "newAllocatedBytesPerTick": 10457448.75,
+      "allocationChangeBytesPerTick": -8149.25,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    },
+    {
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "oldMeanMilliseconds": 58.573899999999995,
+      "newMeanMilliseconds": 55.13135624999999,
+      "meanChangePercent": -5.877265727568092,
+      "oldP95Milliseconds": 61.4987,
+      "newP95Milliseconds": 58.1643,
+      "oldMaxMilliseconds": 62.0909,
+      "newMaxMilliseconds": 58.5638,
+      "oldAllocatedBytesPerTick": 9681249.75,
+      "newAllocatedBytesPerTick": 9650364.25,
+      "allocationChangeBytesPerTick": -30885.5,
+      "oldBudgetExceeds": 32,
+      "newBudgetExceeds": 32
+    }
+  ],
+  "raw": [
+    {
+      "path": "build-CoreCLR-final.json",
+      "bytes": 6647,
+      "sha256": "5c0e020b801f73c81a8e6a5a206a2d34a0dbc630ef6def310eb4b64ed30c29eb"
+    },
+    {
+      "path": "baseline/product-CoreCLR.json",
+      "bytes": 35561,
+      "sha256": "e413c106f38358d0fc08b3695f203c3a78014f8a14db50c5ff4115ac5489f24a"
+    },
+    {
+      "path": "candidate/product-CoreCLR.json",
+      "bytes": 35764,
+      "sha256": "7a576af55a620daf8e6a004d42598788a634a4a22d2092bd6715ec3bc24be8bd"
+    },
+    {
+      "path": "final/verify/run.json",
+      "bytes": 3275,
+      "sha256": "cdc81ebe043f325c105b2881723dffb322557640d6e4e8a7d3a14c50c9de52dd"
+    },
+    {
+      "path": "final/verify/CoreCLR/baseline/result/report.json",
+      "bytes": 58326,
+      "sha256": "70ce554593094ad839ba14bf504b504535ca12573edb107c4ff1ccbfd1cb17c7"
+    },
+    {
+      "path": "final/verify/CoreCLR/candidate/result/report.json",
+      "bytes": 59514,
+      "sha256": "c8893280b7b089bce7c5c8aabd094a43df0bd2fe1be145515e5045e705acabaf"
+    },
+    {
+      "path": "final/cost/run.json",
+      "bytes": 3275,
+      "sha256": "35de61ea1494a93d48c39515845620878e8b01acb6bcd907ccb12f2745a05750"
+    },
+    {
+      "path": "final/cost/CoreCLR/baseline/result/report.json",
+      "bytes": 20056,
+      "sha256": "39bd8cd45904c0d4987eae4df9a0b1091d436cf0cc6e492eda08344fe950cf9f"
+    },
+    {
+      "path": "final/cost/CoreCLR/candidate/result/report.json",
+      "bytes": 20066,
+      "sha256": "eebdb3530cc65dc33e35cd43f6d804d64c1b38fc02d8e1a0cca7cd25d7b2f27d"
+    }
+  ],
+  "scope": "One frozen Core Build/Verify/Cost predecessor/candidate pair. 132/159 focused checks, 92 full Save/event/contact authority hashes, three whole-Tick cells warm32/measured32 natural GC/JIT. Complete untimed Save and ordered-event replay matches measured endpoint. Current checkout source equality is candidate closure only; unmeasured concurrent root rendering changes are outside this checkout. Max regressions and all32 Tick budget exceeds retained. No Native run yet, no old suite, repeated timing or general64Hz claim."
+}

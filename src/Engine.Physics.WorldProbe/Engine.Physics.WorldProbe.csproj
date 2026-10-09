@@ -9,6 +9,15 @@
   <PropertyGroup Condition="Exists('WorldIterationChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_ITERATION_CHECKS</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('WorldColumnMemoryChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_COLUMN_MEMORY_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidVelocityColumnIterationMemo.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_COLUMN_ITERATION_MEMO</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../Engine.Physics/RigidVelocityColumnIterationMemo.cs')">
+    <Compile Include="../Engine.Physics/RigidVelocityColumnIterationMemo.cs" Link="Diagnostic/RigidVelocityColumnIterationMemo.cs" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('WorldBoxPositionChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_BOX_POSITION_CHECKS</DefineConstants>
   </PropertyGroup>
