@@ -11,6 +11,42 @@
       "manifest": "vfx-fire-lab/ai-sample.json",
       "guide": "vfx-fire-lab/README.md",
       "preview": "vfx-fire-lab/preview.gif"
+    },
+    {
+      "id": "vfx.magic-birth-path",
+      "title": "曲線を飛ぶ魔法弾・残光・着弾火花",
+      "category": "vfx",
+      "tags": ["魔法", "魔法弾", "残光", "軌跡", "火花", "GPU粒子", "出生点軌道", "Bloom", "magic", "projectile", "afterglow"],
+      "manifest": "vfx-magic-lab/ai-sample.json",
+      "guide": "vfx-magic-lab/README.md",
+      "preview": "vfx-magic-lab/preview.gif"
+    },
+    {
+      "id": "vfx.twin-ribbon-trails",
+      "title": "双彗星・連結リボントレイル",
+      "category": "vfx",
+      "tags": ["トレイル", "連結リボン", "彗星", "魔法", "火花", "GPU生成頂点", "Bloom", "trail", "ribbon", "comet"],
+      "manifest": "vfx-trail-lab/ai-sample.json",
+      "guide": "vfx-trail-lab/README.md",
+      "preview": "vfx-trail-lab/preview.gif"
+    },
+    {
+      "id": "render.point-lines",
+      "title": "点列のLine Renderer・波線と稲妻と閉ループ",
+      "category": "rendering",
+      "tags": ["ライン", "点列", "変幅", "グラデーション", "閉ループ", "丸い角", "Bloom", "line renderer", "polyline", "beam", "lightning"],
+      "manifest": "line-renderer-lab/ai-sample.json",
+      "guide": "line-renderer-lab/README.md",
+      "preview": "line-renderer-lab/preview.gif"
+    },
+    {
+      "id": "vfx.lightning-strike",
+      "title": "枝分かれする落雷・再放電・接地arc・火花",
+      "category": "vfx",
+      "tags": ["落雷", "稲妻", "枝分かれ", "再放電", "接地arc", "火花", "Line Renderer", "Bloom", "lightning", "strike", "sparks"],
+      "manifest": "lightning-lab/ai-sample.json",
+      "guide": "lightning-lab/README.md",
+      "preview": "lightning-lab/preview.gif"
     }
   ]
 }

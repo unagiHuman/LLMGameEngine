@@ -18,6 +18,10 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="vfx-birth-path")return VfxBirthPathRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-trail-sample")return VfxTrailSampleRun(args[1..]);
+        if(args.Length>0&&args[0]=="line-renderer")return RenderLineRun(args[1..]);
+        if(args.Length>0&&args[0]=="lightning-sample")return LightningSampleRun(args[1..]);
         if(args.Length>0&&args[0]=="vfx-emitter-packed")return VfxEmitterPackedRun(args[1..]);
         if(args.Length>0&&args[0]=="vfx-billboards")return VfxBillboardRun(args[1..]);
         if(args.Length>0&&args[0]=="vfx-fire")return VfxFireRun(args[1..]);

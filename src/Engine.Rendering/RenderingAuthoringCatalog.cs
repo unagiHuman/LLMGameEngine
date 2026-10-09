@@ -19,7 +19,7 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v82";
+    public const string ApiVersion = "render-authoring-v83";
     public const int ColorPlanSchemaVersion = 28;
 
     private static readonly RenderingAuthoringContract[] contracts =
@@ -187,7 +187,7 @@ public static class RenderingAuthoringCatalog
             "b.Compute(\"c\",code,retained);",
             "Geometry:compute-geometry-v1. Pair:numeric-compute-pair-v1. FFT8..256/grid128/group0 legacy/1..3 explicit. RMS!=bounds; Coast!=SWE. Shared shading:unit Normal/footprint0..10000/same pixel;+1080p31.64MiB. Splat:grid8..256/residual0..8;2Compute;R32/RGBA32;default tent;quadratic opt-in preserves mass, not centroid. Surface donor match multiplies strict confidence; no extra read. No mesh/dispersion. Coordinate/optical reuse:false keeps old graph; true keeps eager guards."),
         new("vfx.gpu-burst", "authoring", "implemented-limited",
-            "Bounded presentation-only GPU burst.",
+            "Finite GPU burst.",
             ["GpuParticleAuthoring.BuildBurst", "GpuParticleAuthoring.CreateMesh", "GpuParticleAuthoring.EmissiveMaterial", "GpuParticleBurstOptions", "GpuParticleBurstComposition.WithTime", "GpuParticleBurstComposition.Positions/Velocities/Vertices", "ColorPipelinePlan.UsesGeometryHistory", "ForwardMaterial.Blend", "ForwardMaterialBlend", "RenderAuthoringJob.SetParameters/SaveCurrent", "ForwardRenderer.InspectGeometryValidation/InspectColorHistory", "PipelineDevelopmentSession.ReadPipelineTensor"],
             ["power-of-two capacity/seed", "Origin/Speed/Gravity/lifetime/radius/Bounds", "absolute clock/gap", "alpha1 texture/HDR radiance"],
             ["position/age;velocity/clock", "fixed tetrahedra", "Additive HDR RGB"],
@@ -198,13 +198,13 @@ public static class RenderingAuthoringCatalog
             ["spec/vfx-gpu-particles-v1.md", "plans/vfx-gpu-particles-progress.md"],
             "GpuParticleAuthoring.BuildBurst(c,\"burst\",\"mesh\",options);",
             "Fixed tetrahedra; 2 NumericHistory; conditional JSON25; Forward HDR RGB One+One; alpha/Depth/ID/Surface preserved; CastShadow=false. Clock idempotent; rewind/gap reset; save clock/declarations; load cold. HDR blend/independentBlend required; ordinary particle readback0."),
-        new("vfx.gpu-emitter","authoring","implemented-limited","Finite GPU emitter controls.",
-            ["GpuParticleEmitterAuthoring.BuildEmitter/CreateMesh/BuildEmitterWithGeometry","GpuParticleEmitterController","GpuParticleEmitterSnapshotJson","GpuParticleEmitterComposition.WithFrame","RenderShaderBuilder.NumericHistoryInputUniform"],
+        new("vfx.gpu-emitter","authoring","implemented-limited","GPU emitter.",
+            ["GpuParticleEmitterAuthoring.BuildEmitter/CreateMesh/BuildEmitterWithGeometry","GpuParticleEmitterController","GpuParticleEmitterSnapshotJson","GpuParticleEmitterComposition.WithFrame","RenderShaderBuilder.NumericHistoryInputUniform","GpuParticleEmitterOptions.BirthPath","GpuParticleBirthPathOptions"],
             ["finite rate/burst/clock/epoch"],["birth/velocity/generation","mesh stream"],["Compute","Geometry"],["storageBuffer","numeric History"],
             ["compute-geometry-history-v1","numeric-history-input-v1"],[new("capacity",16384,"slots"),new("sections",16,"events"),new("numericHistories",3,"legacy; packed2"),new("planSchema",26,"legacy; view-scoped27")],
             ["infinite event queue","free-list/indirect/atomic","Color History mixing","Forward GPU2","GPU checkpoint"],
-            ["spec/vfx-gpu-emitters-v1.md","plans/vfx-gpu-emitters-progress.md"],"GpuParticleEmitterAuthoring.BuildEmitter(c,id,mesh,options,input);",
-            "Finite ring; ordinal%capacity replaces oldest. Same clock holds; new epoch accepts. Opt-in interleaved state2 History; legacy3 unchanged. Owned analytical cold replay."),
+            ["spec/vfx-gpu-emitters-v1.md","spec/vfx-birth-path-v1.md"],"GpuParticleEmitterAuthoring.BuildEmitter(c,id,mesh,options,input);",
+            "Finite ring; ordinal%capacity replaces oldest. Same clock holds; new epoch accepts. Opt-in packed2 History; legacy3 unchanged. BirthPath:clamped quadratic offset at birth clock+section Origin; current/previous share saved Birth; path-only JSON3; no ribbon/collision. Owned analytical cold replay."),
         new("vfx.gpu-billboard","authoring","implemented-limited","Sorted GPU sprites.",
             ["GpuBillboardParticleAuthoring.BuildEmitter/CreateMesh/SpriteMaterial","GpuBillboardParticleOptions","GpuBillboardShapeOptions", "GpuBillboardShapeOptions.CurlFlow", "GpuParticleCurlFlowOptions", "GpuParticleCurlFlowAuthoring.Displacement","RenderScalarCurve4","GpuBillboardAppearanceOptions","GpuBillboardAppearanceAuthoring.Material","GpuBillboardParticleComposition.WithFrame","RenderShaderBuilder.BuildPremultipliedSurface/BuildPremultipliedTemporalSurface","RenderShaderBuilder.MaterialOpaqueDeviceDepth/MaterialFragmentDeviceDepth/MaterialOpaqueRayDistanceGap","TransparentTemporalHistoryAuthoring.Build/BuildFromImage","ForwardMaterialBlend.Premultiplied", "GpuParticleEffectAuthoring.Build/CreateMesh/Material", "GpuParticleEffectComposition.WithFrame", "GpuParticleEffectController", "GpuParticleEffectSnapshotJson.Write/Parse", "GpuParticleEffectOptions/Emitter/Frame"],
             ["View/finite emitter/Data atlas"],["sorted quad/HDR smoke"],["Compute","Forward Fragment"],["storageBuffer","numeric History","Depth snapshot"],

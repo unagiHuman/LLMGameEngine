@@ -193,12 +193,18 @@ public static class GpuParticleEmitterSnapshotJson
         frame.Validate(options);using var stream=new MemoryStream();using(var w=new Utf8JsonWriter(stream))
         {
             void V(string name,Vector3 value){w.WriteStartArray(name);w.WriteNumberValue(value.X);w.WriteNumberValue(value.Y);w.WriteNumberValue(value.Z);w.WriteEndArray();}
-            w.WriteStartObject();w.WriteNumber("schemaVersion",options.PackStateHistory?2:1);w.WriteString("algorithm","finite-ring-emitter-v1");
+            w.WriteStartObject();w.WriteNumber("schemaVersion",options.BirthPath is not null?3:options.PackStateHistory?2:1);w.WriteString("algorithm","finite-ring-emitter-v1");
             w.WriteStartObject("options");w.WriteNumber("capacity",options.Capacity);w.WriteNumber("seed",options.Seed);w.WriteNumber("rate",options.Rate);
             w.WriteNumber("lifetime",options.LifetimeSeconds);w.WriteNumber("radius",options.Radius);w.WriteNumber("maximumDelta",options.MaximumDeltaSeconds);
             V("origin",options.Origin);V("originMinimum",options.OriginMinimum);V("originMaximum",options.OriginMaximum);V("spawnExtent",options.SpawnExtent);
             V("velocity",options.Velocity);V("velocitySpread",options.VelocitySpread);V("gravity",options.Gravity);
-            if(options.PackStateHistory)w.WriteBoolean("packStateHistory",true);w.WriteEndObject();
+            if(options.PackStateHistory||options.BirthPath is not null)w.WriteBoolean("packStateHistory",options.PackStateHistory);
+            if(options.BirthPath is{} path)
+            {
+                w.WriteStartObject("birthPath");w.WriteNumber("startTime",path.StartTime);w.WriteNumber("endTime",path.EndTime);
+                V("startOffset",path.StartOffset);V("controlOffset",path.ControlOffset);V("endOffset",path.EndOffset);w.WriteEndObject();
+            }
+            w.WriteEndObject();
             w.WriteStartObject("frame");w.WriteNumber("time",frame.Time);w.WriteNumber("epoch",frame.Epoch);w.WriteNumber("killTime",frame.KillTime);
             w.WriteNumber("killedBirthCount",frame.KilledBirthCount);w.WriteBoolean("paused",frame.Paused);w.WriteNumber("lastCommand",frame.LastCommandTime);V("origin",frame.EmitterOrigin);
             w.WriteStartArray("sections");foreach(var row in frame.Sections)
@@ -216,15 +222,22 @@ public static class GpuParticleEmitterSnapshotJson
             using var doc=JsonDocument.Parse(json,new(){MaxDepth=6});var root=doc.RootElement;
             Fields(root,"schemaVersion","algorithm","options","frame");
             int version=root.GetProperty("schemaVersion").GetInt32();
-            if(version is not(1 or 2)||root.GetProperty("algorithm").GetString()!="finite-ring-emitter-v1")throw new RenderContractException("GPU_EMITTER_SNAPSHOT_VERSION");
+            if(version is not(1 or 2 or 3)||root.GetProperty("algorithm").GetString()!="finite-ring-emitter-v1")throw new RenderContractException("GPU_EMITTER_SNAPSHOT_VERSION");
             static Vector3 V(JsonElement value,string name){var a=value.GetProperty(name);if(a.GetArrayLength()!=3)throw new RenderContractException("GPU_EMITTER_SNAPSHOT_VECTOR");return new(a[0].GetSingle(),a[1].GetSingle(),a[2].GetSingle());}
             var o=root.GetProperty("options");
             string[] optionFields=["capacity","seed","rate","lifetime","radius","maximumDelta","origin","originMinimum","originMaximum","spawnExtent","velocity","velocitySpread","gravity"];
-            Fields(o,version==2?optionFields.Append("packStateHistory").ToArray():optionFields);
+            Fields(o,version==3?optionFields.Concat(["packStateHistory","birthPath"]).ToArray():version==2?optionFields.Append("packStateHistory").ToArray():optionFields);
             if(version==2&&!o.GetProperty("packStateHistory").GetBoolean())throw new RenderContractException("GPU_EMITTER_SNAPSHOT_VERSION");
+            GpuParticleBirthPathOptions? birthPath=null;
+            if(version==3)
+            {
+                var path=o.GetProperty("birthPath");Fields(path,"startTime","endTime","startOffset","controlOffset","endOffset");
+                birthPath=new(){StartTime=path.GetProperty("startTime").GetSingle(),EndTime=path.GetProperty("endTime").GetSingle(),
+                    StartOffset=V(path,"startOffset"),ControlOffset=V(path,"controlOffset"),EndOffset=V(path,"endOffset")};birthPath.Validate();
+            }
             var options=new GpuParticleEmitterOptions{Capacity=o.GetProperty("capacity").GetInt32(),Seed=o.GetProperty("seed").GetInt32(),
                 Rate=o.GetProperty("rate").GetSingle(),LifetimeSeconds=o.GetProperty("lifetime").GetSingle(),Radius=o.GetProperty("radius").GetSingle(),MaximumDeltaSeconds=o.GetProperty("maximumDelta").GetSingle(),
-                Origin=V(o,"origin"),OriginMinimum=V(o,"originMinimum"),OriginMaximum=V(o,"originMaximum"),SpawnExtent=V(o,"spawnExtent"),Velocity=V(o,"velocity"),VelocitySpread=V(o,"velocitySpread"),Gravity=V(o,"gravity"),PackStateHistory=version==2};
+                Origin=V(o,"origin"),OriginMinimum=V(o,"originMinimum"),OriginMaximum=V(o,"originMaximum"),SpawnExtent=V(o,"spawnExtent"),Velocity=V(o,"velocity"),VelocitySpread=V(o,"velocitySpread"),Gravity=V(o,"gravity"),PackStateHistory=version>=2&&o.GetProperty("packStateHistory").GetBoolean(),BirthPath=birthPath};
             var f=root.GetProperty("frame");Fields(f,"time","epoch","killTime","killedBirthCount","paused","lastCommand","origin","sections");
             var rows=f.GetProperty("sections");if(rows.GetArrayLength()>GpuParticleEmitterOptions.MaximumSections)throw new RenderContractException("GPU_EMITTER_SECTIONS");
             foreach(var row in rows.EnumerateArray())Fields(row,"start","end","firstOrdinal","fraction","burstCount","eventId","open","kill","origin");

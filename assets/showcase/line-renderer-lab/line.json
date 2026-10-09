@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "LineAppearance.cs", "Module.cs"],
+  "type": "Samples.RenderLine.LineModule"
+}

@@ -51,6 +51,16 @@ public sealed record GpuBillboardParticleOptions
             throw new RenderContractException("GPU_BILLBOARD_OPTIONS");
         if(TemporalAppearance&&(!InterpolatedAppearance||!Emitter.PackStateHistory))throw new RenderContractException("GPU_BILLBOARD_TEMPORAL_OPTIONS");
         Shape?.Validate();if(Shape is not null&&!InterpolatedAppearance)throw new RenderContractException("GPU_BILLBOARD_SHAPE_APPEARANCE_REQUIRED");
+        if(Emitter.BirthPath is{} path&&Shape?.CurlFlow is not null)
+        {
+            // The new combined recipe must keep every translated/noisy birth inside the published curl-flow domain.
+            // OffsetBounds includes control-hull arithmetic padding; no new restriction is applied to either legacy path.
+            var offsets=path.OffsetBounds;
+            var lo=Emitter.OriginMinimum+offsets.Minimum-Emitter.SpawnExtent;
+            var hi=Emitter.OriginMaximum+offsets.Maximum+Emitter.SpawnExtent;
+            if(lo.X< -1e6f||lo.Y< -1e6f||lo.Z< -1e6f||hi.X>1e6f||hi.Y>1e6f||hi.Z>1e6f)
+                throw new RenderContractException("GPU_BILLBOARD_BIRTH_PATH_FLOW_RANGE");
+        }
     }
 }
 

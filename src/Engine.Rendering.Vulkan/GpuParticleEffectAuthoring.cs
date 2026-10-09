@@ -194,6 +194,17 @@ public static partial class GpuParticleEffectAuthoring
             best=g.Call<ShaderFloat4>("effectBest",Source,ShaderValue.From(candidate),ShaderValue.From(best));kill=g.Call<ShaderFloat4>("effectKillSelect",Source,ShaderValue.From(row),ShaderValue.From(header),ShaderValue.From(kill),ShaderValue.From(index));
         }
         var origin=g.Constant(Vector3.Zero);for(int i=0;i<GpuParticleEffectOptions.MaximumSections;i++)origin=g.Call<ShaderFloat3>("effectOriginSelect",Source,ShaderValue.From(best),ShaderValue.From(g.Constant((float)i)),ShaderValue.From(Row(3+i*2)),ShaderValue.From(origin));
+        if(options.Emitters.Any(e=>e.Geometry.Emitter.BirthPath is not null))
+        {
+            var birthClock=Lane(g,best,0);var offset=g.Constant(Vector3.Zero);
+            for(int e=0;e<options.Emitters.Count;e++)
+            {
+                var emitter=options.Emitters[e].Geometry.Emitter;
+                if(emitter.BirthPath is{} path)
+                    offset=Pick(g,slot,options.SlotOffset(e),emitter.Capacity,GpuParticleBirthPathAuthoring.Evaluate(g,birthClock,path),offset,ShaderValueType.Float3);
+            }
+            origin=g.Add(origin,offset);
+        }
         var emission=g.Call<ShaderFloat>("effectOrdinal",Source,ShaderValue.From(best));var seed=Lane(g,partition,3);var random=Random(g,emission,seed);var spawn=Random(g,emission,g.Add(seed,g.Constant(197f)));
         var birthOrigin=g.Call<ShaderFloat3>("effectSpread",Source,ShaderValue.From(spawn),ShaderValue.From(origin),ShaderValue.From(spawnExtent));
         var velocity=g.Call<ShaderFloat3>("effectSpread",Source,ShaderValue.From(random),ShaderValue.From(initialVelocity),ShaderValue.From(velocitySpread));

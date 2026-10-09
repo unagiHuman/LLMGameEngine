@@ -7,6 +7,10 @@
 | 素材 | 用途 | 参照 |
 | --- | --- | --- |
 | `vfx.campfire-volume-flow` | 体積炎、煙の横流れと巻き込み、火の粉、暖色光、Heat／Bloom | [metadata](vfx-fire-lab/ai-sample.json)・[制作ガイド](vfx-fire-lab/README.md)・[実録画](vfx-fire-lab/preview.gif) |
+| `vfx.magic-birth-path` | 二次曲線を飛ぶ芯、出生位置へ残る青紫の残光、時刻指定の着弾火花、青PointLight／Bloom | [metadata](vfx-magic-lab/ai-sample.json)・[制作ガイド](vfx-magic-lab/README.md)・[実録画](vfx-magic-lab/preview.gif) |
+| `vfx.twin-ribbon-trails` | 台座を旋回する二本の連結帯、白い芯とcyan／violetの縁、先細りの尾、発光先端・火花・Bloom | [metadata](vfx-trail-lab/ai-sample.json)・[制作ガイド](vfx-trail-lab/README.md)・[実録画](vfx-trail-lab/preview.gif) |
+| `render.point-lines` | 任意の動的点列、変幅とHDR色、丸い角と端、local変換した閉ループ、LineRenderer相当の公開engine helper | [metadata](line-renderer-lab/ai-sample.json)・[制作ガイド](line-renderer-lab/README.md)・[実録画](line-renderer-lab/preview.gif) |
+| `vfx.lightning-strike` | 下降するleader、白い芯と青いhalo、6枝、二回の再放電、接地arc・ring、ballistic火花、同期する周辺光・Bloom | [metadata](lightning-lab/ai-sample.json)・[制作ガイド](lightning-lab/README.md)・[実録画](lightning-lab/preview.gif) |
 
 AIはまずSampleの用途とpreviewを読み、`sourceFiles`と`liveSource`を同じ作業directoryへ複製して公開C#を調整する。元Sampleを参照用に保ち、移植先のnamespaceとentry型を合わせる。APIの契約探索は既存の`shader catalog`、実行入口は既存Live manifestを使う。`ai-samples.json`／`ai-sample.json`はAI参照metadataであり、Live hostに渡すmanifestは各Sampleの`liveSource`である。
 

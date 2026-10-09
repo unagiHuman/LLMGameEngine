@@ -24,6 +24,10 @@ public sealed record GpuParticleEmitterOptions
     public Vector3 Velocity {get;init;}=new(0,2,0);
     public Vector3 VelocitySpread {get;init;}=new(2,1,2);
     public Vector3 Gravity {get;init;}=new(0,-3,0);
+    /// <summary>Opt-in immutable world-axis offset evaluated at each scheduled birth clock.
+    /// Section Origin remains an additive translation; null retains the legacy generated Source and snapshot format.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GpuParticleBirthPathOptions? BirthPath {get;init;}
     public RenderBufferExtent StateExtent=>new(Math.Min(Capacity,128),Math.Max(1,Capacity/128));
     public RenderBufferExtent PackedStateExtent=>new(StateExtent.Width*2,StateExtent.Height);
     public RenderBufferExtent VertexExtent=>new(Math.Min(Capacity*8,512),Math.Max(1,Capacity*8/512));
@@ -41,11 +45,19 @@ public sealed record GpuParticleEmitterOptions
             ||!Finite(Velocity)||!Finite(VelocitySpread)||VelocitySpread.X<0||VelocitySpread.Y<0||VelocitySpread.Z<0
             ||(Vector3.Abs(Velocity)+VelocitySpread).Length()>50||!Finite(Gravity)||Gravity.Length()>50)
             throw new RenderContractException("GPU_EMITTER_OPTIONS");
+        BirthPath?.Validate();
     }
     public RenderGeometryBounds Bounds
     {
         get{var r=SpawnExtent+(Vector3.Abs(Velocity)+VelocitySpread)*LifetimeSeconds+Vector3.Abs(Gravity)*(.5f*LifetimeSeconds*LifetimeSeconds)+new Vector3(Radius);
             var pad=r*.00001f+new Vector3(.0001f);var lo=OriginMinimum-r-pad;var hi=OriginMaximum+r+pad;
+            if(BirthPath is{} path)
+            {
+                var offset=path.OffsetBounds;
+                // Preserve the canonical dead point and the old origin envelope as well as all live path offsets.
+                lo=Vector3.Min(lo,OriginMinimum+offset.Minimum-r-pad);
+                hi=Vector3.Max(hi,OriginMaximum+offset.Maximum+r+pad);
+            }
             return new(new(MathF.BitDecrement(lo.X),MathF.BitDecrement(lo.Y),MathF.BitDecrement(lo.Z)),new(MathF.BitIncrement(hi.X),MathF.BitIncrement(hi.Y),MathF.BitIncrement(hi.Z)));}
     }
 }
@@ -200,6 +212,12 @@ public static class GpuParticleEmitterAuthoring
         Native(g,"emitterOriginSelect",ShaderValueType.Float3,[P("candidate",ShaderValueType.Float4),P("index",ShaderValueType.Float),P("origin",ShaderValueType.Float4),P("previous",ShaderValueType.Float3)],"candidate.z==index?origin.xyz:previous");
         var origin=g.Constant(Vector3.Zero);
         for(int i=0;i<GpuParticleEmitterOptions.MaximumSections;i++)origin=g.Call<ShaderFloat3>("emitterOriginSelect",Source,ShaderValue.From(best),ShaderValue.From(g.Constant((float)i)),ShaderValue.From(Read(3+i*2)),ShaderValue.From(origin));
+        if(o.BirthPath is{} path)
+        {
+            Native(g,"emitterBirthClock",ShaderValueType.Float,[P("candidate",ShaderValueType.Float4)],"candidate.x");
+            var birthClock=g.Call<ShaderFloat>("emitterBirthClock",Source,ShaderValue.From(best));
+            origin=g.Add(origin,GpuParticleBirthPathAuthoring.Evaluate(g,birthClock,path));
+        }
         Native(g,"emitterOrdinal",ShaderValueType.Float,[P("candidate",ShaderValueType.Float4)],"max(0.0,candidate.y-1.0)");
         var emission=g.Call<ShaderFloat>("emitterOrdinal",Source,ShaderValue.From(best));var random=Random(g,emission,o.Seed);var spawn=Random(g,emission,o.Seed+197);
         Native(g,"emitterSpread",ShaderValueType.Float3,[P("random",ShaderValueType.Float3),P("initial",ShaderValueType.Float3),P("spread",ShaderValueType.Float3)],"initial+(random*2.0-1.0)*spread");

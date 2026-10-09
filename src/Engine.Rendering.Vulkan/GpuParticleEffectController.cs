@@ -179,7 +179,8 @@ public static class GpuParticleEffectSnapshotJson
             void V(string name,Vector3 value){w.WriteStartArray(name);w.WriteNumberValue(value.X);w.WriteNumberValue(value.Y);w.WriteNumberValue(value.Z);w.WriteEndArray();}
             void S(string name,RenderScalarCurve4 value){w.WriteStartArray(name);foreach(var p in new[]{value.P0,value.P1,value.P2,value.P3}){w.WriteStartArray();w.WriteNumberValue(p.X);w.WriteNumberValue(p.Y);w.WriteEndArray();}w.WriteEndArray();}
             bool hasFlow=options.Emitters.Any(e=>e.Geometry.Shape?.CurlFlow is not null);
-            w.WriteStartObject();w.WriteNumber("schemaVersion",hasFlow?2:1);w.WriteString("algorithm","shared-finite-effect-v1");w.WriteNumber("capacity",options.TotalCapacity);
+            bool hasPath=options.Emitters.Any(e=>e.Geometry.Emitter.BirthPath is not null);
+            w.WriteStartObject();w.WriteNumber("schemaVersion",hasPath?3:hasFlow?2:1);w.WriteString("algorithm","shared-finite-effect-v1");w.WriteNumber("capacity",options.TotalCapacity);
             w.WriteNumber("time",frame.Time);w.WriteNumber("epoch",frame.Epoch);w.WriteBoolean("paused",frame.Paused);w.WriteStartArray("emitters");
             for(int i=0;i<options.Emitters.Count;i++)
             {
@@ -190,7 +191,7 @@ public static class GpuParticleEffectSnapshotJson
                 if(g.Shape is not{} shape)w.WriteNullValue();else
                 {w.WriteStartObject();S("size",shape.SizeOverLife);w.WriteStartArray("aspect");w.WriteNumberValue(shape.Aspect.X);w.WriteNumberValue(shape.Aspect.Y);w.WriteEndArray();
                     w.WriteNumber("rotation",shape.InitialRotationRadians);w.WriteNumber("rotationSpread",shape.RotationSpreadRadians);w.WriteNumber("angular",shape.AngularVelocityRadians);w.WriteNumber("angularSpread",shape.AngularVelocitySpreadRadians);V("sway",shape.SwayAmplitude);w.WriteNumber("frequency",shape.SwayFrequencyHz);
-                    if(hasFlow){w.WritePropertyName("curlFlow");if(shape.CurlFlow is not{} flow)w.WriteNullValue();else{w.WriteStartObject();V("wind",flow.WindVelocity);V("amplitude",flow.CurlAmplitude);w.WriteNumber("spatialFrequency",flow.SpatialFrequencyPerMetre);w.WriteNumber("frequency",flow.FrequencyHz);w.WriteEndObject();}}
+                    if(hasFlow||hasPath){w.WritePropertyName("curlFlow");if(shape.CurlFlow is not{} flow)w.WriteNullValue();else{w.WriteStartObject();V("wind",flow.WindVelocity);V("amplitude",flow.CurlAmplitude);w.WriteNumber("spatialFrequency",flow.SpatialFrequencyPerMetre);w.WriteNumber("frequency",flow.FrequencyHz);w.WriteEndObject();}}
                     w.WriteEndObject();}w.WriteEndObject();
                 w.WriteStartObject("appearance");w.WriteStartArray("color");foreach(var p in new[]{a.ColorOverLife.P0,a.ColorOverLife.P1,a.ColorOverLife.P2,a.ColorOverLife.P3})
                 {w.WriteStartArray();w.WriteNumberValue(p.Age);w.WriteNumberValue(p.Value.X);w.WriteNumberValue(p.Value.Y);w.WriteNumberValue(p.Value.Z);w.WriteEndArray();}w.WriteEndArray();
@@ -208,7 +209,7 @@ public static class GpuParticleEffectSnapshotJson
         {
             using var doc=JsonDocument.Parse(json,new(){MaxDepth=12});var root=doc.RootElement;Fields(root,"schemaVersion","algorithm","capacity","time","epoch","paused","emitters");
             int version=root.GetProperty("schemaVersion").GetInt32();
-            if(version is not(1 or 2)||root.GetProperty("algorithm").GetString()!="shared-finite-effect-v1")throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
+            if(version is not(1 or 2 or 3)||root.GetProperty("algorithm").GetString()!="shared-finite-effect-v1")throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
             static Vector3 V(JsonElement e){if(e.GetArrayLength()!=3)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VECTOR");return new(e[0].GetSingle(),e[1].GetSingle(),e[2].GetSingle());}
             static RenderScalarCurve4 S(JsonElement e)
             {if(e.GetArrayLength()!=4||e.EnumerateArray().Any(p=>p.GetArrayLength()!=2))throw new RenderContractException("GPU_EFFECT_SNAPSHOT_CURVE");Vector2 P(int i)=>new(e[i][0].GetSingle(),e[i][1].GetSingle());return new(P(0),P(1),P(2),P(3));}
@@ -221,7 +222,7 @@ public static class GpuParticleEffectSnapshotJson
                 if(sh.ValueKind!=JsonValueKind.Null)
                 {Fields(sh,version==1?["size","aspect","rotation","rotationSpread","angular","angularSpread","sway","frequency"]:["size","aspect","rotation","rotationSpread","angular","angularSpread","sway","frequency","curlFlow"]);var aspect=sh.GetProperty("aspect");if(aspect.GetArrayLength()!=2)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VECTOR");
                     GpuParticleCurlFlowOptions? flow=null;
-                    if(version==2&&sh.GetProperty("curlFlow") is{} f&&f.ValueKind!=JsonValueKind.Null)
+                    if(version>=2&&sh.GetProperty("curlFlow") is{} f&&f.ValueKind!=JsonValueKind.Null)
                     {Fields(f,"wind","amplitude","spatialFrequency","frequency");flow=new(){WindVelocity=V(f.GetProperty("wind")),CurlAmplitude=V(f.GetProperty("amplitude")),SpatialFrequencyPerMetre=f.GetProperty("spatialFrequency").GetSingle(),FrequencyHz=f.GetProperty("frequency").GetSingle()};flow.Validate();}
                     shape=new(){SizeOverLife=S(sh.GetProperty("size")),Aspect=new(aspect[0].GetSingle(),aspect[1].GetSingle()),InitialRotationRadians=sh.GetProperty("rotation").GetSingle(),RotationSpreadRadians=sh.GetProperty("rotationSpread").GetSingle(),AngularVelocityRadians=sh.GetProperty("angular").GetSingle(),AngularVelocitySpreadRadians=sh.GetProperty("angularSpread").GetSingle(),SwayAmplitude=V(sh.GetProperty("sway")),SwayFrequencyHz=sh.GetProperty("frequency").GetSingle(),CurlFlow=flow};}
                 var geometry=new GpuBillboardParticleOptions{Emitter=saved.Options,AtlasColumns=g.GetProperty("columns").GetInt32(),AtlasRows=g.GetProperty("rows").GetInt32(),InitialSizeFraction=g.GetProperty("initialSize").GetSingle(),FadeInFraction=g.GetProperty("fadeIn").GetSingle(),FadeOutFraction=g.GetProperty("fadeOut").GetSingle(),InterpolatedAppearance=true,TemporalAppearance=true,Shape=shape};
@@ -232,6 +233,8 @@ public static class GpuParticleEffectSnapshotJson
             }
             var options=new GpuParticleEffectOptions(recipes,root.GetProperty("capacity").GetInt32());
             if(version==2&&!options.Emitters.Any(e=>e.Geometry.Shape?.CurlFlow is not null))throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
+            bool hasPath=options.Emitters.Any(e=>e.Geometry.Emitter.BirthPath is not null);
+            if((version==3)!=hasPath)throw new RenderContractException("GPU_EFFECT_SNAPSHOT_VERSION");
             var frame=new GpuParticleEffectFrame(root.GetProperty("time").GetSingle(),root.GetProperty("epoch").GetInt32(),frames,root.GetProperty("paused").GetBoolean());frame.Validate(options);return new(options,frame);
         }
         catch(Exception e)when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
