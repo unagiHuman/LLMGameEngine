@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-09の追加工程17は三段階の試行・記録・整理まで完了、全て通常採用見送り。[契約](spec/physics-solver-kernels-v1.md)／[全結果](plans/physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)。17.1は効果小・割当増、17.2はNative除算kernel悪化。17.3固定[4,2,2,2]・旧position16はCore830確認、serial品質96／worker288Tick・既定195／mode208authority・保存再開／失敗保持／Sessionを通過したが、dense Jobs4平均48.835→61.482ms、割当約4.88MB/Tick増のため見送り、Native未実行。moving18.744→15.248msは工程15の一軸V・L0構成で17.1の一般移動と合算しない。品質はTick1～32、CostのTick33～64はper-Tick品質未認証、新BodyPair出現0。Physics／Sessionを開始前へbyte完全一致で戻し、試作・原本約1.24MBを保持、私有cache計754,500,190bytes（約755MB）を削除。成功済み確認／Costを反復せず、密集64Hz／host60FPSは未達。追加工程は新しいユーザー依頼に従う。以下は各時点の履歴。
+
 2026-10-09の追加工程17.2は準備済み整数除算をpure kernelで試行し、通常採用見送り。[契約](spec/physics-solver-kernels-v1.md)／[結果](plans/physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)。両runtimeの7,985oracle case・試作high積49caseは一致。Core12反復は5.818→2.699msだがNative2／12反復は1.645→2.286／9.673→10.637msへ悪化したため、World接続とwhole-Tick測定は行わずhelperを削除。production既存sourceは17.1判断commitとbyte不変。約355MBの私有cacheを削除、小さい原本と試作を保持。次は判断commitをbaselineに17.3の固定[4,2,2,2]・position16明示Solver。成功済み確認を反復せず、固定品質boundを結果後に緩めない。以下は各時点の履歴。
 
 2026-10-09の追加工程17は[位置Body計算・摩擦除算・反復配分](spec/physics-solver-kernels-v1.md)を順次試行中。[結果](plans/physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)。17.1は両runtime旧152／新210・101完全Save／event／contact authority一致。短窓平均の差はCore約1.5／3.1%、Native約0.8／1.9%と小さく、割当増のため通常採用を見送り。prototypeと原本を保持し、productionをbb54067へbyte完全一致で戻した。約379MBの私有cacheを削除。成功済み確認／Costを反復せず、次は判断commitから17.2の準備済み整数除算、その後17.3の事前固定boundの別Solverへ進む。未完了段階・密集64Hzを改善済みとしない。以下は各時点の履歴。

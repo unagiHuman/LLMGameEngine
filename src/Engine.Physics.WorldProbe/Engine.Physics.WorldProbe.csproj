@@ -18,6 +18,12 @@
   <PropertyGroup Condition="Exists('WorldPreparedDivisionChecks.cs')">
     <DefineConstants>$(DefineConstants);WORLD_PREPARED_DIVISION_CHECKS</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(IncludeSessionChecks)' == 'true' and Exists('WorldFrontLoadedVelocityChecks.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_FRONT_LOADED_VELOCITY_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('../Engine.Physics/RigidFrontLoadedBoxVelocity.cs')">
+    <DefineConstants>$(DefineConstants);WORLD_FRONT_LOADED_BOX_VELOCITY</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="Exists('../Engine.Physics/RigidPreparedDivision128.cs')">
     <DefineConstants>$(DefineConstants);WORLD_PREPARED_DIVISION</DefineConstants>
   </PropertyGroup>

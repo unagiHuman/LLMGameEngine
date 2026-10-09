@@ -2,7 +2,7 @@
 
 2026-10-09。ユーザーの「順次よろしく」により、工程16判断後の `bb54067f6f7b455779a33483e0de2aaff2c54066` を初期baselineとし、次の三段階を順に試す。各段階を採用または見送りとして記録・整理・コミットし、そのcommitを次のbaselineにする。[結果](../plans/physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)へ悪化・失敗も残す。
 
-17.1／17.2は試行済み・通常採用見送り。以下の位置数値cacheと準備済み除算は保存した試作の契約で、productionへ採用していない。17.3は未試行。採否と容量整理は進捗を参照する。
+17.1／17.2／17.3は試行・記録・整理まで完了し、全て通常採用見送り。以下は保存した試作の契約で、productionへ採用していない。17.3の品質はCoreの限定96Tickで通過したが、密集時のwhole-Tickと割当が悪化したためNativeを実行せず元に戻した。採否と容量整理は進捗を参照する。
 
 ## 1：位置補正のBody別数値再利用
 
@@ -24,6 +24,10 @@ checked Conjugate→点と位置の差、行列→BodyInverseInertia、transpose
 
 初回実行前の品質条件を次に固定する。結果を見て緩めない。
 
+fixtureはdense64／dense64-moving／anisotropic6の既存合法Box＋Plane構成とし、旧defaultを各32Tick保存する。新modeの品質はserialで先に判定し、最初の違反で有効な失敗JSONを閉じて以降のmode確認・Native・Costを止める。通過した場合だけworker1／2／4・再開・拒否・Session一fixtureへ進む。成功した既存工程15の確認全体は呼び出さない。
+
+試作入口は`WithFrontLoadedBoxVelocity()`／`FrontLoadedBoxVelocityEnabled`。保存は識別`PHYBFV01`・version1・固定配分fingerprintを持つ80byte outer envelopeとし、既存default保存byteを変えない。`LastFrontLoadedBoxVelocityIterationBudget`は成功したmode Tickの配分上限10を示す派生観測で、実際のrow計算回数ではない。保存せず、fresh Loadと成功Restoreは0、Forkは保持、失敗Tick／Restoreは前値を維持する。
+
 - 32Tickの各Tickでfreshな全接触と支持床の沈みが旧残差 `Scale/2048` 以下。
 - 各Dynamic Bodyの旧結果との差がCOM `Scale/512` 以下、Quaternion符号を除いた回転角0.5度以下。
 - 運動エネルギーが旧値＋`max(旧値の1%, Dynamic Body数×10µJ)` 以下。potential差は別に記録する。
@@ -35,6 +39,6 @@ checked Conjugate→点と位置の差、行列→BodyInverseInertia、transpose
 
 新しいfocused caseと最小Core／Physics closureを旧／新の同じ診断sourceで凍結する。1は実補正する回転・共有Geometry、原姿勢／現姿勢交互、raw／Joint等fallback、途中Load／Fork、後段bound失敗保持に絞る。2は除算の独立oracleと合法境界。3でSession保存を変更する場合だけ必要なSession closureと一fixtureを追加する。旧suite／GPU／Console／SDKを繰り返さない。
 
-1の性能はCoreCLR通常JIT・自然GC、dense64 Jobs4とmoving64 Jobs4、各warm32／測定32の一組。2はまず準備費用を含むkernel一組。3は事前品質が通った場合だけwhole Tickを一組比較する。有望な候補だけ同freezeの既定portable NativeAOTへ進む。悪化を消すための再測定はしない。
+1の性能はCoreCLR通常JIT・自然GC、dense64 Jobs4とmoving64 Jobs4、各warm32／測定32の一組。2はまず準備費用を含むkernel一組。3は事前品質が通った場合だけdense64／moving64 Jobs4のwhole Tickを同じwarm32／測定32の一組比較する。有望な候補だけ同freezeの既定portable NativeAOTへ進む。悪化を消すための再測定はしない。
 
 source／product／baseline SHAを監査後、今回の私有source・build・CLI・productと不要ログを削除し、小さい成功／失敗JSON・SHA・timing samples・見送り試作だけ残す。共有工具／NuGetや他taskのデータは対象外。密集64Hz・一般Joint／Controller／CCD・host60FPS・長期品質の完成扱いはしない。

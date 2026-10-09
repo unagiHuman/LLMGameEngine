@@ -929,3 +929,28 @@ Candidateは毎sample14,336回の準備を時間内に含む。warm32／測定32
 Nativeも7,985oracle caseと試作high積49case、全input／class／result authorityがCoreと一致。Build警告／error0。2反復平均約39%、12反復約10%悪化したため、**pure kernel段階で通常採用を見送り**、World接続とwhole-Tick Costを実行しない。数値品質の失敗ではない。Coreだけ有利な結果を通常Stepの改善として採用せず、結果後の配分探索／再測定／runtimeによる暗黙切替を追加していない。
 
 4台帳source／product／reportとcurrent candidate productionを監査し、試作helper sourceを保持後、私有source／build／CLI／productとログ1,047file・354,514,508bytesを削除。小さい原本22file・293,453bytesとcleanup台帳を保持した。新helperをproductionから削除し、既存productionは17.1判断commitとbyte不変。次はこの判断commitから事前固定[4,2,2,2]の明示Solverを試す。
+
+### 17.3：固定配分の明示Velocity Solver
+
+17.2判断commit `5ae98f905e351a1a4f131f5150268b77ebe74831` をbaselineに着手。四substepの時間幅とposition16を維持し、velocity上限だけ固定[4,2,2,2]にするTick0明示modeを試作する。defaultの4×12は維持する。Box Geometry＋Planeのcontact-only、既存position mode／Joint／CCD／Sleep／kinematic／Controller等を拒否し、mode保存・Fork／Restore・topologyと実Session一fixtureを接続する。
+
+dense64／dense64-moving／anisotropic6の各32TickでCOM S/512、符号不変回転0.5度、fresh全接触と8頂点床支持S/2048、Dynamic運動energy旧＋max(1%, N×10µJ)を初回前に固定する。旧default full Save／event authority195を両製品で照合し、modeは先にserial各Tick品質を判定する。最初の品質違反ではvalid failed JSON・試作を保存して停止、Native／Costを実行しない。品質成功の場合だけworker1／2／4・途中Load／Fork・拒否／失敗保持とSessionを完遂する。成功済み旧suiteの再実行や結果後のbound／配分探索はしない。
+
+Coreの最小5projectを旧243／新244source・各20productからBuildし、警告／error0。既定32Tick×3fixtureの195完全Save／event authorityが旧新で一致した。試作は830確認、serial品質96Tick、worker1／2／4の288Tick、208mode authority、途中Load／Fork／Restore、unsupported profile、後段bound失敗保持・retry、実SessionのECS失敗drain／FIFO／RNG／mode保持とretryを通過した。最大COM差0.0000258975m（約0.026mm）、符号不変回転0.00500324度、fresh残差557,290raw／8頂点床支持537,541rawで固定bound内。denseの運動energyは旧値がほぼ0のため絶対N×10µJ側で通過しており、「全energy差1%以内」とはしない。新BodyPair出現は0、一般的新接触の品質は未確認。
+
+|CoreCLR Jobs4・warm32／測定32|旧平均ms|試作平均ms|旧p95→試作ms|旧最大→試作ms|割当B/Tick 旧→試作|15.625ms超（旧→試作）|
+|---|---:|---:|---|---|---|---|
+|dense64|48.83474|61.48190|63.6428→77.4867|65.3828→89.8091|10,188,671.75→15,065,560.75|32→32／32|
+|dense64-moving|18.74360|15.24787|30.9259→16.8590|34.6118→17.0010|12,880,932→12,882,924.25|29→8／32|
+
+whole-Tick一組の結果は、主対象denseで平均約26%、p95／最大も悪化し、割当が4,876,889B/Tick増加した。moving平均は約19%短縮したが8／32Tickが予算超。**17.3は通常採用見送り**。密集の明確な悪化があるため、Native Build／品質／Costを実行しない。結果後の配分変更、品質bound緩和、有利な窓の再測定を行っていない。数値品質失敗や、反復数を減らす全方式が無効という結論ではなく、この固定配分実装のwhole-Tick採否である。位相別費用・悪化原因は今回測定していない。
+
+今回のmovingは工程15と同じVx=S/64・L=0・gravity=0。17.1の二軸velocity＋momentum構成とはinitial／start Save SHAが違うため、前工程の約59ms等からの改善率を合算しない。denseのinitial／startは17.1baselineと一致する。品質判定はTick1～32、Costはwarm32後のTick33～64で、後半32Tickのper-Tick品質は認証していない。短窓の限定品質・決定性と、一般Scene／長期品質・host60FPS／密集64Hzを区別する。
+
+rootと独立reviewで2productの全source／product／report SHAを照合し、prototype patch＋helperを保存後、私有source／build／CLI／productとログ769file・21,441,719bytesを削除。Physics／Session既存15fileを判断commitへGit archive byte完全一致で戻し、新helperを削除した。`final-audit.json`は復元前、`rollback.json`が現在productionの根拠。原本・SHA・96品質row・短いtiming samples・試作だけを保持する。
+
+### 工程17の最終整理
+
+三段階を順番に試し、全て通常採用を見送った。17.1は効果の小ささと割当増、17.2はNative kernel悪化、17.3はCore密集whole-Tickと割当悪化。production Physics／Sessionは工程17開始前の実装を維持し、採用されなかった効果を合算しない。
+
+全foreground終了と絶対target／祖先／子孫のリンク不在、保持原本SHAを検査して今回の私有cache合計754,500,190bytes（約755MB）を削除した。共有工具／NuGet・他taskは対象外。約1.24MBの小さい原本・台帳・試作だけを保持し、成功済み確認／Costや復元後の全suiteを繰り返していない。密集64Hz／host60FPSは残る。

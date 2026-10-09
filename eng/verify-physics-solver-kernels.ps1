@@ -12,7 +12,6 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$CoreCostRunName='final'
 )
 $ErrorActionPreference='Stop'
-if($Stage -eq 'Step3'){throw 'Stage3 requires its separately reviewed future diagnostic contract; no execution is implemented'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskBaselineRows=@(& git -C $taskRoot -c ('safe.directory='+$taskRoot) rev-parse ($Baseline+'^{commit}'))
 if($LASTEXITCODE -or $taskBaselineRows.Count -ne 1 -or $taskBaselineRows[0] -notmatch '^[0-9a-f]{40}$'){throw 'Baseline must resolve to one immutable local commit'}
@@ -43,13 +42,14 @@ Remove-Item -LiteralPath Env:ENGINE_PHYSICS_LEGACY_JOINT_PREPARATION -ErrorActio
 $taskVariants=if($Variant -eq 'Both'){@('baseline','candidate')}else{@($Variant)}
 $taskRuntimes=if($Runtime -eq 'Both'){@('CoreCLR','NativeAOT')}else{@($Runtime)}
 if($Action -eq 'Build' -and $Runtime -eq 'Both'){throw 'Build CoreCLR, Verify then Cost, and only then build NativeAOT from the same frozen source'}
-$taskProjects=@('Engine.Core','Engine.Physics')
+$taskProjects=if($Stage -eq 'Step3'){@('Engine.Core','Engine.Physics','Engine.Contracts','Engine.Simulation','Engine.Physics.Session')}else{@('Engine.Core','Engine.Physics')}
 $taskShared=@('src/Engine.Physics.WorldProbe/Engine.Physics.WorldProbe.csproj','src/Engine.Physics.WorldProbe/Program.cs',
     'src/Engine.Physics.WorldProbe/WorldSessionChecks.cs','src/Engine.Physics.WorldProbe/WorldResidualChecks.cs',
     'src/Engine.Physics.WorldProbe/WorldNumericChecks.cs','src/Engine.Physics.WorldProbe/WorldResidualCost.cs',
     'src/Engine.Physics.WorldProbe/WorldIterationChecks.cs','src/Engine.Physics.WorldProbe/WorldColumnMemoryChecks.cs',
     'src/Engine.Physics.WorldProbe/WorldSolverKernelChecks.cs',
     'src/Engine.Physics.WorldProbe/WorldPreparedDivisionChecks.cs',
+    'src/Engine.Physics.WorldProbe/WorldFrontLoadedVelocityChecks.cs',
     'eng/verify-physics-solver-kernels.ps1')
 $taskCommands=[Collections.Generic.List[object]]::new();$taskResults=[Collections.Generic.List[object]]::new()
 $taskStatus='failed';$taskFailure=$null;$taskLock=$null;$taskRun=$null
@@ -81,6 +81,10 @@ function Assert-TaskPrior([string]$Name,[string]$PriorAction,[string]$PriorRunti
     if($taskPriorRows.Count -ne 1){throw ('One matching prior result required for '+$PriorVariant)}
     $taskPriorReport=Assert-TaskPath (Join-Path $taskOutput $taskPriorRows[0].report) $taskOutput
     if((Get-FileHash -LiteralPath $taskPriorReport -Algorithm SHA256).Hash.ToLowerInvariant() -cne $taskPriorRows[0].reportSha256){throw 'Prior raw report changed'}
+    if($Stage -eq 'Step3' -and $PriorAction -eq 'verify' -and $PriorVariant -ceq 'candidate'){
+        $taskPriorQuality=Get-Content -LiteralPath $taskPriorReport -Raw|ConvertFrom-Json
+        if($taskPriorQuality.status -ne 'passed' -or !$taskPriorQuality.modeQualityPassed -or $taskPriorQuality.passedModeQualityTicks -ne 96){throw 'All three fixed32Tick mode quality traces must pass before Cost/Native'}
+    }
 }
 function Assert-TaskPredecessorDivide([string]$SourceDirectory){
     $taskExpectedMethod='6b9f7858426b0946d916e2b5fadac2f19c6a381f738a1c107ce8cc3d98a33f39'
@@ -123,6 +127,10 @@ try{
             $taskVswhere='C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
             $taskVs=@(& $taskVswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
             if($LASTEXITCODE -or $taskVs.Count -ne 1 -or !$taskVs[0]){throw 'NativeAOT needs installed x64 VC tools'}
+            if($Stage -eq 'Step3'){
+                $taskCandidateCoreLedger=Join-Path (Join-Path $taskOutput 'candidate') 'product-CoreCLR.json'
+                Assert-TaskPrior $CoreVerifyRunName 'verify' 'CoreCLR' 'candidate' ((Get-FileHash -LiteralPath $taskCandidateCoreLedger -Algorithm SHA256).Hash.ToLowerInvariant())
+            }
         }
         foreach($taskVariant in $taskVariants){
             $taskVariantRoot=Assert-TaskPath (Join-Path $taskOutput $taskVariant) $taskOutput
@@ -174,14 +182,15 @@ try{
                 $taskBuild=Assert-TaskPath (Join-Path $taskWork ('build-'+$Runtime)) $taskWork
                 $taskProject=Join-Path $taskMirror 'src/Engine.Physics.WorldProbe/Engine.Physics.WorldProbe.csproj'
                 $taskAot=if($Runtime -eq 'NativeAOT'){'true'}else{'false'}
-                $taskOptions=@('-r','win-x64','-m:1','-nr:false','--artifacts-path',$taskBuild,('-p:PublishAot='+$taskAot),'-p:IncludeSessionChecks=false','-p:NuGetAudit=false','-p:RestoreLockedMode=false','-p:RestorePackagesWithLockFile=false',('-p:NuGetLockFilePath='+(Join-Path $taskBuild 'unused.lock.json')))
+                $taskSessions=if($Stage -eq 'Step3'){'true'}else{'false'}
+                $taskOptions=@('-r','win-x64','-m:1','-nr:false','--artifacts-path',$taskBuild,('-p:PublishAot='+$taskAot),('-p:IncludeSessionChecks='+$taskSessions),'-p:NuGetAudit=false','-p:RestoreLockedMode=false','-p:RestorePackagesWithLockFile=false',('-p:NuGetLockFilePath='+(Join-Path $taskBuild 'unused.lock.json')))
                 Invoke-TaskCommand ($taskVariant+'-'+$Runtime+'-restore') $taskDotnet (@('restore',$taskProject)+$taskOptions+@('--source',$env:NUGET_PACKAGES,'-v:minimal')) $taskWork
                 $taskVerb=if($Runtime -eq 'NativeAOT'){'publish'}else{'build'}
                 Invoke-TaskCommand ($taskVariant+'-'+$Runtime+'-'+$taskVerb) $taskDotnet (@($taskVerb,$taskProject)+$taskOptions+@('-c','Release','--no-restore','-p:UseSharedCompilation=false','-o',$taskProduct,'-v:minimal')) $taskWork
                 Assert-TaskFrozen $taskSource $taskMirror;$taskVariantStatus='passed'
             }catch{$taskVariantFailure=$_.Exception.Message;throw}
             finally{
-                $taskLedger=[ordered]@{status=$taskVariantStatus;failure=$taskVariantFailure;variant=$taskVariant;stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;runtime=$Runtime;configuration='Release';rid='win-x64';nativeAotTarget='default portable x64; no IlcInstructionSet override';visualStudio=$taskVs[0];windowsSdkVersion=$taskSdkVersion;source=$taskSource;productDirectory=('products/'+$Runtime);products=@(if(Test-Path -LiteralPath $taskProduct){Get-TaskInventory $taskProduct});commands=@($taskCommands.ToArray()|Select-Object -Skip $taskCommandStart);scope='Stage17 two-engine Core/Physics closure and common new diagnostic overlay, IncludeSessionChecks=false. Analyzers enabled, offline private unlocked restore, separate raw products. Actual pure helper is linked only when present in production source. Step2 has no World integration. No setup/download or previous case/suite, Numeric/Session/GPU/Console/SDK/full solution.'}
+                $taskLedger=[ordered]@{status=$taskVariantStatus;failure=$taskVariantFailure;variant=$taskVariant;stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;runtime=$Runtime;configuration='Release';rid='win-x64';nativeAotTarget='default portable x64; no IlcInstructionSet override';visualStudio=$taskVs[0];windowsSdkVersion=$taskSdkVersion;source=$taskSource;productDirectory=('products/'+$Runtime);products=@(if(Test-Path -LiteralPath $taskProduct){Get-TaskInventory $taskProduct});commands=@($taskCommands.ToArray()|Select-Object -Skip $taskCommandStart);scope='Stage17 common new diagnostic overlay. Step1/2 Core+Physics; Step3 adds Contracts/Simulation/Physics.Session for one mode fixture only. Analyzers enabled, offline private unlocked restore, separate raw products. No setup/download or previous case/suite, Numeric/GPU/Console/SDK/full solution.'}
                 [IO.File]::WriteAllText($taskLedgerPath,($taskLedger|ConvertTo-Json -Depth 12)+"`n",$taskUtf8)
             }
         }
@@ -191,9 +200,14 @@ try{
         [IO.Directory]::CreateDirectory($taskRun)|Out-Null
         $taskLockPath=Assert-TaskPath (Join-Path $taskOutput '.measurement.lock') $taskOutput
         $taskLock=[IO.File]::Open($taskLockPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-        $taskCase=if($Stage -eq 'Step2'){if($Action -eq 'Verify'){'division17'}else{'cost17division'}}else{if($Action -eq 'Verify'){'position17'}else{'cost17position'}}
-        $taskReferenceAuthority=$null;$taskReferenceCorpusAuthority=$null;$taskCellAuthority=@{}
-        foreach($taskMode in $taskRuntimes){foreach($taskVariant in $taskVariants){
+        $taskCase=if($Stage -eq 'Step3'){if($Action -eq 'Verify'){'budget17'}else{'cost17budget'}}elseif($Stage -eq 'Step2'){if($Action -eq 'Verify'){'division17'}else{'cost17division'}}else{if($Action -eq 'Verify'){'position17'}else{'cost17position'}}
+        $taskReferenceAuthority=$null;$taskReferenceModeAuthority=$null;$taskReferenceCorpusAuthority=$null;$taskCellAuthority=@{}
+        foreach($taskMode in $taskRuntimes){
+        if($Stage -eq 'Step3' -and $Action -eq 'Cost'){
+            $taskCandidateLedger=Join-Path (Join-Path $taskOutput 'candidate') ('product-'+$taskMode+'.json')
+            Assert-TaskPrior $CoreVerifyRunName 'verify' $taskMode 'candidate' ((Get-FileHash -LiteralPath $taskCandidateLedger -Algorithm SHA256).Hash.ToLowerInvariant())
+        }
+        foreach($taskVariant in $taskVariants){
             $taskVariantRoot=Assert-TaskPath (Join-Path $taskOutput $taskVariant) $taskOutput
             $taskWork=Assert-TaskPath (Join-Path $taskVariantRoot '.work') $taskVariantRoot
             $taskMirror=Assert-TaskPath (Join-Path $taskWork 'source') $taskWork
@@ -212,6 +226,12 @@ try{
             Assert-TaskFrozen $taskFrozen.source $taskMirror;Assert-TaskFrozen $taskFrozen.products $taskProduct
             $taskReportPath=Join-Path $taskResult 'report.json';$taskReport=Get-Content -LiteralPath $taskReportPath -Raw|ConvertFrom-Json
             $taskResults.Add([ordered]@{runtime=$taskMode;variant=$taskVariant;report=[IO.Path]::GetRelativePath($taskOutput,$taskReportPath).Replace('\','/');reportSha256=(Get-FileHash -LiteralPath $taskReportPath -Algorithm SHA256).Hash.ToLowerInvariant();productLedgerSha256=$taskLedgerSha;sourceAndProductHeld=$true;status=$taskReport.status;authorityEqual=$false})
+            if($Stage -eq 'Step3' -and $Action -eq 'Verify'){
+                $taskDefault=$taskReport.defaultAuthorityHashes|ConvertTo-Json -Depth 4 -Compress
+                if(@($taskReport.defaultAuthorityHashes.PSObject.Properties).Count -ne 195){throw 'Exactly195 unchanged default authorities required, including in failed quality reports'}
+                if($null -eq $taskReferenceAuthority){$taskReferenceAuthority=$taskDefault}elseif($taskReferenceAuthority -cne $taskDefault){throw 'Unchanged default authority differs before mode quality result'}
+                $taskResults[$taskResults.Count-1].defaultAuthorityEqual=$true
+            }
             if($taskReport.status -ne 'passed' -or $taskCommands[$taskCommands.Count-1].exitCode){throw 'Focused report failed; retain raw identities and stop before further Native/Cost'}
             if($Stage -eq 'Step2'){
                 if($taskReport.actualPreparedDivisionHelperLinked -ne ($taskVariant -ceq 'candidate')){throw 'Kernel must use actual source-linked helper only in candidate'}
@@ -220,13 +240,25 @@ try{
                 if($null -eq $taskReferenceCorpusAuthority){$taskReferenceCorpusAuthority=$taskCorpusAuthority}elseif($taskReferenceCorpusAuthority -cne $taskCorpusAuthority){throw 'Explicit kernel corpus/count/class authority differs across frozen products'}
             }
             if($Action -eq 'Verify'){
-                $taskAuthority=$taskReport.authorityHashes|ConvertTo-Json -Depth 4 -Compress
-                if(!$taskReport.authorityHashes -or $taskAuthority -eq '{}'){throw 'Complete authority missing'}
+                $taskAuthorityRows=if($Stage -eq 'Step3'){$taskReport.defaultAuthorityHashes}else{$taskReport.authorityHashes}
+                $taskAuthority=$taskAuthorityRows|ConvertTo-Json -Depth 4 -Compress
+                if(!$taskAuthorityRows -or $taskAuthority -eq '{}'){throw 'Complete authority missing'}
+                if($Stage -eq 'Step3'){
+                    if(@($taskAuthorityRows.PSObject.Properties).Count -ne 195){throw 'Exactly195 unchanged default authorities required'}
+                    if($taskVariant -ceq 'candidate'){
+                        if(!$taskReport.modeExecuted -or !$taskReport.modeQualityPassed -or $taskReport.passedModeQualityTicks -ne 96){throw 'Fixed three32Tick mode quality traces incomplete/failed'}
+                        $taskModeAuthority=$taskReport.modeAuthorityHashes|ConvertTo-Json -Depth 4 -Compress
+                        if(!$taskReport.modeAuthorityHashes -or $taskModeAuthority -eq '{}'){throw 'Complete selected-mode authority missing'}
+                        if($null -eq $taskReferenceModeAuthority){$taskReferenceModeAuthority=$taskModeAuthority}elseif($taskReferenceModeAuthority -cne $taskModeAuthority){throw 'Same-mode authority differs across candidate runtimes'}
+                    }elseif($taskReport.modeExecuted){throw 'Baseline must execute only the unchanged default trace'}
+                }
                 if($null -eq $taskReferenceAuthority){$taskReferenceAuthority=$taskAuthority}elseif($taskAuthority -cne $taskReferenceAuthority){throw 'Complete Save/event/contact authority differs across frozen products'}
                 if($taskMode -eq 'NativeAOT'){
                     $taskCoreVerifyPath=Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $taskOutput $CoreVerifyRunName) 'verify') 'CoreCLR') $taskVariant) 'result/report.json'
                     $taskCoreVerify=Get-Content -LiteralPath $taskCoreVerifyPath -Raw|ConvertFrom-Json
-                    if($taskCoreVerify.status -ne 'passed' -or ($taskCoreVerify.authorityHashes|ConvertTo-Json -Depth 4 -Compress) -cne $taskAuthority){throw 'Complete focused authority differs across Core/AOT'}
+                    $taskCoreAuthorityRows=if($Stage -eq 'Step3'){$taskCoreVerify.defaultAuthorityHashes}else{$taskCoreVerify.authorityHashes}
+                    if($taskCoreVerify.status -ne 'passed' -or ($taskCoreAuthorityRows|ConvertTo-Json -Depth 4 -Compress) -cne $taskAuthority){throw 'Complete focused authority differs across Core/AOT'}
+                    if($Stage -eq 'Step3' -and $taskVariant -ceq 'candidate' -and (!$taskCoreVerify.modeQualityPassed -or ($taskCoreVerify.modeAuthorityHashes|ConvertTo-Json -Depth 4 -Compress) -cne $taskModeAuthority)){throw 'Candidate same-mode authority differs across Core/AOT'}
                     if($Stage -eq 'Step2' -and (Get-TaskKernelCorpusAuthority $taskCoreVerify|ConvertTo-Json -Depth 4 -Compress) -cne $taskCorpusAuthority){throw 'Kernel initial corpus counts/classes differ across Core/AOT Verify'}
                 }
             }else{
@@ -238,8 +270,12 @@ try{
                         if($taskWindow.actualPreparationsPerSample -ne $taskPreparationCount){throw 'Actual kernel preparation count differs from variant contract'}
                         if((Get-TaskKernelCorpusAuthority $taskWindow|ConvertTo-Json -Depth 4 -Compress) -cne $taskCorpusAuthority){throw 'Kernel window input differs from captured representative corpus'}
                     }else{
-                        $taskCell=$taskWindow.fixture+'/'+$taskWindow.workers
+                        $taskCell=if($Stage -eq 'Step3'){$taskVariant+'/'+$taskWindow.fixture+'/'+$taskWindow.workers}else{$taskWindow.fixture+'/'+$taskWindow.workers}
                         $taskBits=([ordered]@{initial=$taskWindow.initialSaveSha256;start=$taskWindow.startSaveSha256;final=$taskWindow.finalSaveSha256;events=$taskWindow.untimedEventTraceSha256}|ConvertTo-Json -Compress)
+                        if($Stage -eq 'Step3'){
+                            $taskUsesMode=$taskVariant -ceq 'candidate'
+                            if($taskWindow.explicitMode -ne $taskUsesMode -or $taskUsesMode -and (!$taskWindow.allUntimedReplayModeEnabled -or $taskWindow.untimedMinSelectedVelocityBudget -ne 10 -or $taskWindow.untimedMaxSelectedVelocityBudget -ne 10)){throw 'Mode cost needs the fixed selected logical budget10 in untimed replay'}
+                        }
                     }
                     if($taskCellAuthority.ContainsKey($taskCell)){if($taskCellAuthority[$taskCell] -cne $taskBits){throw ('Complete Cost authority differs for '+$taskCell)}}else{$taskCellAuthority[$taskCell]=$taskBits}
                     if($taskMode -eq 'NativeAOT'){
@@ -264,7 +300,7 @@ finally{
     if($null -eq $taskPreviousLegacy){Remove-Item -LiteralPath Env:ENGINE_PHYSICS_LEGACY_JOINT_PREPARATION -ErrorAction SilentlyContinue}else{$env:ENGINE_PHYSICS_LEGACY_JOINT_PREPARATION=$taskPreviousLegacy}
     if(Test-Path -LiteralPath $taskOutput){
         $taskRevision=@(& git -c ('safe.directory='+$taskRoot) rev-parse HEAD)
-        $taskRecord=[ordered]@{status=$taskStatus;failure=$taskFailure;action=$Action;variant=$Variant;runtime=$Runtime;gitHead=($taskRevision -join '');stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;commands=$taskCommands.ToArray();results=$taskResults.ToArray();scope='Stage17 sequential experiments; Step1 position17/cost17position, Step2 division17/cost17division only pure kernel and no World integration. Immutable predecessor/current source and same diagnostic overlay, source/product SHA held. Step2 explicit input/result/count/class authority, fixed first12distinct initial-contact representatives per fixture, prep+two divides at2/12iterations, warm32/measured32 repetitions1024 naturalGC/JIT; corpus/oracle/digests/JSON outside timing. Native requires same frozen Core Verify+Cost and explicit root decision. No preceding case/suite rerun, Stage3 premature execution or favorable timing search.'}
+        $taskRecord=[ordered]@{status=$taskStatus;failure=$taskFailure;action=$Action;variant=$Variant;runtime=$Runtime;gitHead=($taskRevision -join '');stage=$Stage;requestedBaseline=$Baseline;baseline=$taskBaseline;commands=$taskCommands.ToArray();results=$taskResults.ToArray();scope='Stage17 sequential focused cases only. Source/product SHA held. Step3 unchanged default195 authorities across old/new, explicit4222 velocity budget/position16 mode with three32Tick immutable quality gates; first quality failure closes failed JSON and prevents Native/Cost. Mode worker/runtime identity is separate from oldSolver quality bounds. Stage3 five-engine closure for one Session fixture; Step1/2 minimalCore/Physics remain unchanged in behavior. Native requires same frozen Core Verify+Cost and explicit root decision. No preceding case/suite rerun or favorable timing search.'}
         $taskRecordPath=if($taskRun){Join-Path $taskRun 'run.json'}else{Join-Path $taskOutput ('build-'+$Runtime+'-'+$RunName+'.json')}
         if(!(Test-Path -LiteralPath $taskRecordPath)){[IO.File]::WriteAllText($taskRecordPath,($taskRecord|ConvertTo-Json -Depth 12)+"`n",$taskUtf8)}
     }

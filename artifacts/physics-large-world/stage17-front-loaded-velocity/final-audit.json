@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "decision": "Fixed4222 Box velocity mode rejected after CoreCLR dense whole-Tick and allocation regression. Fixed quality passed; Native build/quality/cost intentionally skipped.",
+  "candidateCurrentProductionHeld": true,
+  "candidateProductionComparisons": 183,
+  "checks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+      "sourceCount": 243,
+      "productCount": 20,
+      "sourceHeld": true,
+      "productHeld": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+      "sourceCount": 244,
+      "productCount": 20,
+      "sourceHeld": true,
+      "productHeld": true
+    }
+  ],
+  "runs": [
+    {
+      "path": "final/cost/run.json",
+      "status": "passed",
+      "action": "Cost",
+      "runtime": "CoreCLR",
+      "results": 2,
+      "reportShaHeld": true
+    },
+    {
+      "path": "final/verify/run.json",
+      "status": "passed",
+      "action": "Verify",
+      "runtime": "CoreCLR",
+      "results": 2,
+      "reportShaHeld": true
+    }
+  ],
+  "foregroundRunsCompleted": true,
+  "scope": "Frozen source/product/report SHA verified before private deletion; candidate source evidence precedes any explicit rollback."
+}

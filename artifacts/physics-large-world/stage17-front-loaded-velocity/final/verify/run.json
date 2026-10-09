@@ -1,0 +1,72 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+  "stage": "Step3",
+  "requestedBaseline": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+  "baseline": "5ae98f905e351a1a4f131f5150268b77ebe74831",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "budget17",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\final\\verify\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3424.179
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "budget17",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-front-loaded-velocity\\final\\verify\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 14068.104
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/verify/CoreCLR/baseline/result/report.json",
+      "reportSha256": "b94f77eff4574e2f8162c3156e10b12abff95dde8244a146b88234dc3ddc1797",
+      "productLedgerSha256": "b9779a28bdfdf96b8660fc7acd0952adb03fca40188483c1826b8a7f86c0e71a",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true,
+      "defaultAuthorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/verify/CoreCLR/candidate/result/report.json",
+      "reportSha256": "cce709219e04f78025c880664465b1bd392beede80ffcb8d04d626e5fa0a2063",
+      "productLedgerSha256": "4c39eb4ba520f6d93658526dbec5fc0cd956960471ecf60b88fd597e39b95606",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true,
+      "defaultAuthorityEqual": true
+    }
+  ],
+  "scope": "Stage17 sequential focused cases only. Source/product SHA held. Step3 unchanged default195 authorities across old/new, explicit4222 velocity budget/position16 mode with three32Tick immutable quality gates; first quality failure closes failed JSON and prevents Native/Cost. Mode worker/runtime identity is separate from oldSolver quality bounds. Stage3 five-engine closure for one Session fixture; Step1/2 minimalCore/Physics remain unchanged in behavior. Native requires same frozen Core Verify+Cost and explicit root decision. No preceding case/suite rerun or favorable timing search."
+}
