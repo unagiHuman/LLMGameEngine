@@ -1,0 +1,1 @@
+{"status":"resolved-diagnostic-build-failure","baseline":"99bc953","codes":["IL2026","IL3050"],"location":"LargeDynamicsDivideChecks.cs JSON output","cause":"Reflection-based JsonSerializer.Serialize conflicts with existing trim/AOT analyzers","fix":"Use Utf8JsonWriter; production and analyzers unchanged","scope":"Both initial frozen builds","productionChangedAfterFreeze":false}

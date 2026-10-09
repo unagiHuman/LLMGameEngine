@@ -8,6 +8,8 @@ internal static class Program
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+        if(args.Contains("--contact-local-checks",StringComparer.Ordinal))return LargeContactLocalChecks.Run(args);
+        if(args.Contains("--dynamics-divide-checks",StringComparer.Ordinal))return LargeDynamicsDivideChecks.Run(args);
         if(args.Contains("--friction-projection-checks",StringComparer.Ordinal))return LargeFrictionProjectionChecks.Run(args);
         if(args.Contains("--shape-pose-checks",StringComparer.Ordinal))return LargeShapePoseChecks.Run(args);
         if(args.Contains("--large-active-cost",StringComparer.Ordinal))return LargeMutableActiveCostChecks.Run(args);

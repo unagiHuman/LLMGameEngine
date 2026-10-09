@@ -12,6 +12,14 @@ public sealed partial class RigidDynamicsWorld
         private ContactBody[]? _originals;
         private readonly Dictionary<int, ContactBatch> _batches = new();
         private PositionIterationMemo? _iterations;
+        private PositionWitnessMemo? _witnesses;
+
+        internal PositionWitnessMemo BeginPositionWitnesses()
+        {
+            _witnesses ??= new PositionWitnessMemo();
+            _witnesses.ResetPhase();
+            return _witnesses;
+        }
 
         internal ContactBody[] Rollback(ContactBody[] bodies)
         {

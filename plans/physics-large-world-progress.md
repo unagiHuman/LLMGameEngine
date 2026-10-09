@@ -2,7 +2,7 @@
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
-最新は追加工程9。[稼働Body・密集準備の契約](../spec/physics-active-cost-v1.md)。成功済みIsland graphを完全接続照合で再利用し、形状・姿勢の部分証明、摩擦のexact axis射影、同Vector慣性応答を追加した。4,000総Bodyのactive128／256 rawは平均23.260→14.976／19.913→12.469ms、割当32.519→15.921／33.018→16.421MB/Tick。ECS込みSessionは21.422／21.665msで15.625msを超える。密集の通常JITは62.887～200.312msとrun差が大きく改善率は未確定、固定JITの一組は89.360→88.358msで効果は小さい。41focused・完全保存／event一致。密集・一般host64Hzと全体copy／ECS照合は残る。以下の各工程結果はその時点の履歴。
+最新は追加工程10。[密集の整数除算・座標変換・scratch契約](../spec/physics-dense-scratch-v1.md)。Tick内の位置witness容量、正確な2^32共通係数の除去、warm contact座標変換の既存matrix再利用を接続した。密集64Box／初期1096接触の短い通常JIT比較で平均61.023→52.864ms、p95 68.315→55.621ms、割当11.638→10.128MB/Tick、Gen2 192→164／96Tick。約13%の時間・割当削減だが、全Tickが15.625msを超える。除算854／座標変換312境界と21public、完全保存・event一致。初回2変更だけの時間悪化／横ばいも保持する。一般active処理・密集／host64Hzと全体copy／ECS照合は残る。以下の各工程結果はその時点の履歴。
 
 |工程|現在地|残る作業|
 |---:|---|---|
@@ -16,6 +16,7 @@
 |7|7.1a accepted Fork、7.1b Large Game／ECS、7.2可視Lab／Console、7.3独立SDK10・保存再利用・必要な再開・30秒2条件を確認済み|限定試用入口まで接続。host／描画を含む64Hz、稼働4,000・密集と生成burst予算は未達／未確認|
 |8|ECS allocator／Game容器のCOW、私有Body authoring証明・Pose lookup、空拘束と位置scratch、witness辞書容量、host完全保存／client返信再利用を確認済み|active中心処理、密集の計算時間、cold保存・wire・固定Play全体、生成budgetは残る|
 |9|完全成功Island接続の再利用、形状・姿勢部分証明、exact axis摩擦射影と同Vector慣性応答を41focused確認。4,000 activeの割当ほぼ半減|全体Body／Activity走査・dense copy／ECS mirror、密集の大きいSolver時間、通常実行／hostの64Hzは残る|
+|10|Tick内の位置witness容量、整数除算の正確な約分、warm contact座標変換を再利用。密集64Boxの通常JIT平均61.023→52.864ms・割当約13%減、保存・event一致|大きいcontact／event配列、拘束ごとの速度演算と位置準備、全体copy／ECS／host、安定64Hzは残る|
 
 ## 初回の変更と証拠
 
@@ -487,3 +488,39 @@ Geometry Box64＋Plane、初期1096contact／1島、serial、同warm32／測定9
 工程9の整理は記録した 10 process ID の終了を確認し、task絶対prefix・ReparsePointなしを検査してから実行した。私有source mirror／build／CLI cacheを1613file・217,408,719bytes削除。小さい結果・失敗要約・悪化を含む全中間結果・source/product SHAだけ保持し、共有工具／NuGetと他taskは保持した。詳細はcleanup.json。
 
 容量整理の最後に、性能窓の1536件の毎Tick数値sampleを集計・p95／p99・SHAへ置換し、全JSONをcompact化した。必要なphase8sample／semantic hash／全source・product台帳／中間悪化は保持。最終記録は31file・約509.5KiBで、毎Tick traceや同一checkpointは残さない。
+
+## 工程10：密集の整数除算・座標変換・Tick内scratch
+
+2026-10-09。旧production `99bc953`。[契約](../spec/physics-dense-scratch-v1.md)、helper `eng/verify-physics-dense-scratch.ps1`。工程9のphaseでは密集のvelocityが約54～56%、validation約20%を占めた。今回はその結果から、領域の再作成と整数演算・warm contactの座標変換を改善した。
+
+### 実装と必要な確認
+
+1. PositionWitnessMemoをTickPositionWorkspaceに保持し、4substepで辞書容量だけを再利用する。PositionSolve入口でgeometry参照・unchanged入力・全entryを破棄し、phaseの成功証明を引き継がない。既存のMesh／CCD／activity条件、worker非共有とStep候補の寿命を維持する。
+2. DynamicsMath.Divideの非power2経路で、unsigned分子・正の分母が両方2^32倍の場合だけ約分する。商・剰余の比率・nearest-evenとchecked境界は同じ。先行するchecked numeratorとdenominator拒否の順を維持する。
+3. warm contactのLocalを既存PositionLocalへ接続する。Conjugate→point差→回転の順を保ち、Geometryの成功matrix.Transposeを再利用する。Compatible／Cached／ValidateStateの位置と短絡順、保存値・反復数・誤差上限は変えない。
+
+最小11project Sample closureをRelease CoreCLR／Windows x64でoffline build。最終警告0／error0。新診断の最初のJSON出力はIL2026／IL3050で拒否されたためUtf8JsonWriterへ直し、productionやanalyzer設定を変更して通したものではない。失敗は小さい要約だけ保持する。
+
+除算854caseは独立BigInteger oracleと比較し、308caseが非power2で共通係数を持つ。符号極値、denominator拒否の先頭順、2^32係数の有無、同率丸めとInt64境界を含む。Local312caseは元のConjugate.Rotateをoracleにし、raw／Geometry、正負identity、一般3D回転、norm64境界、nonunit、共役とpoint差のOverflow、同Geometryでの反復とPosition変更を比較した。いずれも内部pure-mathへ正規入力を渡し、private fieldを書き換えない。
+
+21publicは既存の自然Sleep／wake・Fork・Trigger・密集64Boxの逐次／worker2/4とmidpoint Load、Joint／Kinematic fallback、後段ECS失敗・drain／FIFO／RNG保持とretry。最終Local Productで再確認し、旧21 semantic hashが一致した。全6性能runの初期／終端／全eventの共通3hashも一致。性能窓後の独立replayと完全Load/reencodeを確認した。最終変更4production＋Program＋2診断の7source raw SHAを実Productへ照合した。Programは診断hook挿入の改行だけをcompiled mirrorに合わせ、内容を変えていない。
+
+### 短い密集比較
+
+Windows x64、CoreCLR10.0.12、論理CPU16、serial、自然Workstation GC、timing無効。Geometry Box64＋Plane、初期1096contact／1島、warm32／測定96Tick。保存、getter、event hashと独立replayは窓外。MBは10進、Gen2は96Tick全体。p95はnearest rank。通常JITと固定JITを合算しない。
+
+|候補・条件|旧→新 平均ms|旧→新 p95 ms|旧→新 最大ms|旧→新 割当MB/Tick|Gen2旧→新|
+|---|---:|---:|---:|---:|---:|
+|最初のscratch＋Divide、固定JIT|88.626→98.387|92.809→158.861|94.529→189.940|11.643→10.409|192→163|
+|同2変更、通常JIT|61.309→61.692|71.812→70.947|76.781→85.826|11.639→10.128|192→163|
+|Localも接続した最終版、通常JIT・fresh pair|61.023→52.864|68.315→55.621|75.602→69.371|11.638→10.128|192→164|
+
+最初の2変更だけでは割当は減ったが、固定JITの時間は悪化し通常JITはほぼ横ばいだった。このため、以前の読取監査で次順位だったLocalのmatrix経路を追加した。新しい変更に対してfresh通常JIT pairを一組だけ実行し、約13.4%の平均時間・13.0%の割当削減を確認した。個々の変更の改善率を足さず、初回の悪化も残す。最終版の固定JITは再実行していない。
+
+最終両窓は96/96Tickが15.625msを超え、密集64Hzは未達。通常JIT一組の短い観測であり、長期安定性、host／描画、一般4,000全稼働やJoint／Controller／CCDへ外挿しない。次の主対象はcontact／eventの大配列と辞書の残るLOH候補、毎rowの速度演算・位置準備、全体copy／ECS照合とhost保存・wire。実LOH容量・GC停止時間を計測したとは扱わない。
+
+### 出所と整理
+
+原本は `artifacts/physics-large-world/stage10-dense-scratch/`。旧は99bc953 archive。`product-final.json`は最初のscratch＋Divideと共通診断、`product-local.json`は最終Local＋共通追加診断。baselineのproductionは不変。候補の唯一の追加production変更はlocal-overlay.json、全比較と実source照合はcomparison.jsonへ記録した。GPU／Console／Native／全SDK／全旧suite／長期運転は追加実行しない。
+
+工程10の整理では、全foreground実行セッションの終了後、task内の絶対prefix・祖先／子孫のReparsePoint不在を確認して私有source／build／CLI cacheを削除した。1,618file・217,550,424bytesを回収。性能の576件の毎Tick sampleはp95／p99・予算超過数・SHAへ置換し、全JSONをcompact化した。21file・約320KBの集計、全中間悪化、数値境界・保存／event hash、source／product台帳と失敗要約を保持する。共有工具／NuGet・他taskは保持。詳細はcleanup.json。

@@ -26,6 +26,15 @@ internal static class DynamicsMath
         }
         else
         {
+            // Contact determinants and their Q32 numerators often share an
+            // exact 2^32 factor. Cancel it before the wide division: the
+            // rational value, quotient and nearest-even decision are identical.
+            // The unsigned magnitude also covers Int128.MinValue safely.
+            if ((n & uint.MaxValue) == 0 && (d & uint.MaxValue) == 0)
+            {
+                n >>= 32;
+                d >>= 32;
+            }
             q = n / d;
             // q*d <= n, so this exact remainder needs no second wide divide.
             r = n - q * d;

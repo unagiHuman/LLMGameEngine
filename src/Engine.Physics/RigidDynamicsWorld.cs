@@ -120,7 +120,10 @@ public sealed partial class RigidDynamicsWorld
         if (_bodies[i].IsStatic) throw new RigidBodyException("DYNAMICS_STATIC_INPUT"); return i;
     }
     private static bool Same(PersistentContact p, RigidContact c) => p.BodyA == c.BodyA && p.BodyB == c.BodyB && p.ChildA == c.ChildA && p.ChildB == c.ChildB && p.FeatureId == c.FeatureId;
-    private static PhysicsVector3 Local(ContactBody b, PhysicsVector3 point) => b.State.Orientation.Conjugate().Rotate(point - b.State.Position);
+    // Keep the original conjugation/point-subtraction order and reuse the same
+    // successful geometry matrix as position witnesses. It is pure pose math,
+    // never a certificate for warm-contact or Body validity.
+    private static PhysicsVector3 Local(ContactBody b, PhysicsVector3 point) => PositionLocal(b, point);
     private static bool Compatible(PersistentContact p, RigidContact c, ContactBody a, ContactBody b) =>
         (p.LocalAnchorA - Local(a, c.Point)).LengthRaw() <= S / 32 && (p.LocalAnchorB - Local(b, c.Point)).LengthRaw() <= S / 32
         && PhysicsVector3.Dot(p.Normal, c.Normal).Raw >= 99 * S / 100;
@@ -357,7 +360,8 @@ public sealed partial class RigidDynamicsWorld
         noChangeMemo?.ResetPhase();
         _ccdPositionPath = JointCcdProfile || MeshCcdProfile || ManifoldCcdActive ? new long[candidate.Length] : null;
         if (_stabilizationV19Enabled) SettleQuietPlaneSupports(candidate,activity,substep,events,forces,kicks);
-        var witnessMemo = activity is null && _meshes.Length == 0 && !CcdPositionGuardActive ? new PositionWitnessMemo() : null;
+        var witnessMemo = activity is null && _meshes.Length == 0 && !CcdPositionGuardActive
+            ? workspace?.BeginPositionWitnesses() ?? new PositionWitnessMemo() : null;
         var iterationMemo = !RigidSolverPreparationPolicy.Legacy && activity is null && _meshes.Length == 0
             && !CcdPositionGuardActive && _joints.Length != 0
             && _joints.All(joint => joint.Kind is JointKind.BallSocket or JointKind.Hinge)
