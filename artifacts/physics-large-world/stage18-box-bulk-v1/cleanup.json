@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 164115799,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-box-bulk-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-box-bulk-v1\\products"
+  ],
+  "retainedFiles": 12,
+  "retainedBytes": 155624,
+  "sharedToolsAndPackagesDeleted": false
+}

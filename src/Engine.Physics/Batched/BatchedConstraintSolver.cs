@@ -86,7 +86,7 @@ internal sealed partial class BatchedConstraintSolver
         Array.Resize(ref _contacts, capacity); Array.Resize(ref _warm, capacity); Array.Resize(ref _nextWarm, capacity);
     }
 
-    internal void Prepare(BatchedBodyStore store, RigidContact[] contacts, BatchedSolverSettings settings, long hRaw,
+    internal void Prepare(BatchedBodyStore store, ReadOnlySpan<RigidContact> contacts, BatchedSolverSettings settings, long hRaw,
         BatchedManifoldContact[]? manifold = null)
     {
         settings.Validate();

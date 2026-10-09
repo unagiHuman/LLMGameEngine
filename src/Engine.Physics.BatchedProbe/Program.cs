@@ -48,9 +48,9 @@ internal static partial class Program
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost")
+            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost")
                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost --output new-absolute-directory");
+                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var stream = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
@@ -62,7 +62,8 @@ internal static partial class Program
             bool passed = mode switch { "verify" => Verify(writer), "cost" => Cost(writer), "stages-verify" => VerifyStages(writer),
                 "stages-cost" => CostStages(writer), "manifold-verify" => VerifyManifoldStages(writer), "manifold-cost" => CostManifoldStages(writer),
                 "surface-verify" => VerifySurfaceStages(writer), "surface-cost" => CostSurfaceStages(writer),
-                "body-access-verify" => VerifyBodyAccess(writer), _ => CostBodyAccess(writer) };
+                "body-access-verify" => VerifyBodyAccess(writer), "body-access-cost" => CostBodyAccess(writer),
+                "bulk-box-verify" => VerifyBulkBox(writer), _ => CostBulkBox(writer) };
             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
             return passed ? 0 : 1;
         }

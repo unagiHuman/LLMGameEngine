@@ -12,6 +12,17 @@ public sealed partial class BatchedRigidWorld
     private int _sweptPairCount;
     private readonly List<RigidContact> _collisionContacts = [];
     private readonly List<BatchedManifoldSeed> _manifoldSeeds = [];
+    private RigidCollision.PreparedBox[] _preparedBoxes = [];
+    private RigidCollision.BoxWorkspace? _boxWorkspace;
+    private RigidContact[] _contactBuffer = [];
+    private int _contactBufferCount;
+    private static readonly Comparer<RigidContact> ContactOrder = Comparer<RigidContact>.Create(static (a, b) =>
+    {
+        int order = a.BodyA.CompareTo(b.BodyA); if (order != 0) return order;
+        order = a.BodyB.CompareTo(b.BodyB); if (order != 0) return order;
+        order = a.ChildA.CompareTo(b.ChildA); if (order != 0) return order;
+        order = a.ChildB.CompareTo(b.ChildB); return order != 0 ? order : a.FeatureId.CompareTo(b.FeatureId);
+    });
 
     private static long MaximumComponent(PhysicsVector3 value) => checked((long)Int128.Max(
         Int128.Max(Int128.Abs((Int128)value.XRaw), Int128.Abs((Int128)value.YRaw)), Int128.Abs((Int128)value.ZRaw)));
@@ -143,7 +154,75 @@ public sealed partial class BatchedRigidWorld
         }));
     }
 
-    private RigidContact[] BuildSweptContacts(BatchedBodyStore store)
+    private ReadOnlySpan<RigidContact> BuildSweptContacts(BatchedBodyStore store)
+    {
+        if (_legacyBoxCollisionForProbe) return BuildSweptContactsLegacy(store);
+        store.RefreshAdapter(); _contactBufferCount = 0;
+        if (_preparedBoxes.Length != store.Count) _preparedBoxes = new RigidCollision.PreparedBox[store.Count];
+        for (int i = 0; i < store.Count; i++)
+        {
+            var body = store.Adapter[i];
+            var bounds = CurrentBounds(body); var envelope = _tickEnvelopes[i];
+            if (bounds.Min.XRaw < envelope.Min.XRaw || bounds.Min.YRaw < envelope.Min.YRaw || bounds.Min.ZRaw < envelope.Min.ZRaw
+                || bounds.Max.XRaw > envelope.Max.XRaw || bounds.Max.YRaw > envelope.Max.YRaw || bounds.Max.ZRaw > envelope.Max.ZRaw)
+                throw new RigidBodyException("BATCHED_SWEPT_COVERAGE");
+            _currentBounds[i] = bounds;
+            // CurrentBounds validates each canonical root. This fixed-topology backend
+            // accepts only single primitives, so a Box child has the same pose/dimensions
+            // and Child0 as its legacy root. Only raw axes are prepared ahead of SAT.
+            if (body.State.Definition.Shape == RigidShape.Box)
+            {
+                _preparedBoxes[i] = RigidCollision.PrepareBoxUnchecked(body.State);
+                _boxWorkspace ??= new();
+            }
+        }
+        for (int i = 0; i < _sweptPairCount; i++)
+        {
+            var pair = _sweptPairs[i];
+            if (!BoundsOverlap(_currentBounds[pair.A], _currentBounds[pair.B])) continue;
+            if (pair.Type == 4)
+            {
+                var workspace = _boxWorkspace!;
+                int count = RigidCollision.BetweenPreparedBoxes(_preparedBoxes[pair.A], _preparedBoxes[pair.B], workspace, workspace.Output);
+                AppendBufferedContacts(workspace.Output[..count]);
+            }
+            else
+            {
+                var a = store.Adapter[pair.A]; var b = store.Adapter[pair.B];
+                AppendBufferedContacts(a.Geometry is null && b.Geometry is null ? RigidCollision.Between(a.State, b.State)
+                    : RigidShapeCollision.BetweenOverlappingRoots(a, b));
+            }
+        }
+        for (int i = 0; i < store.Count; i++) if (!store.Adapter[i].IsStatic)
+            foreach (var plane in _planes)
+            {
+                var body = store.Adapter[i];
+                if (body.State.Definition.Shape == RigidShape.Box)
+                {
+                    var workspace = _boxWorkspace!;
+                    int count = RigidCollision.AgainstPlanePreparedBox(_preparedBoxes[i], plane, workspace, workspace.Output);
+                    AppendBufferedContacts(workspace.Output[..count]);
+                }
+                else AppendBufferedContacts(body.Geometry is null ? RigidCollision.AgainstPlane(body.State, plane)
+                    : RigidShapeCollision.AgainstPlane(body, plane));
+            }
+        Array.Sort(_contactBuffer, 0, _contactBufferCount, ContactOrder);
+        // Solver.Prepare consumes synchronously and keeps its own rows, never this
+        // borrowed range. Failed attempts/reset/retry rebuild every prepared pose/count.
+        return _contactBuffer.AsSpan(0, _contactBufferCount);
+    }
+
+    private void AppendBufferedContacts(ReadOnlySpan<RigidContact> contacts)
+    {
+        int required = checked(_contactBufferCount + contacts.Length);
+        if (required > _contactBufferLimitForProbe) throw new RigidBodyException("BATCHED_CONTACT_COUNT");
+        if (_contactBuffer.Length < required)
+            Array.Resize(ref _contactBuffer, Math.Min(MaximumContacts, Math.Max(required, Math.Max(16, _contactBuffer.Length * 2))));
+        contacts.CopyTo(_contactBuffer.AsSpan(_contactBufferCount));
+        _contactBufferCount = required;
+    }
+
+    private RigidContact[] BuildSweptContactsLegacy(BatchedBodyStore store)
     {
         store.RefreshAdapter(); _collisionContacts.Clear();
         for (int i = 0; i < store.Count; i++)

@@ -1,5 +1,46 @@
 # 数千Body対応の進捗
 
+最新は18.4aの[Box型別処理と出力再利用](../spec/physics-box-bulk-workspace-v1.md)。単一Boxの現在行列／raw軸をphase共有し、SAT／clip／Plane作業領域と接触出力を再利用する。170同sourceのCore／Nativeでkernel接触全field、89Tick完全Save、worker16Tick、Load／Fork56Stepと全verify bytesが一致。dense64の同product短窓平均42.649→35.536／66.499→60.958ms、割当約68%減。rag4の別profile悪化を保持し一般速度倍率にはしない。実験Swept内で採用、64Hz未達。次は拘束準備の共有とJobs同期費用の削減を検討し、cold Spec距離／一般bulk・SIMDは残務。以下18.3d以前の「最新」「次」は各時点の履歴。
+
+## 工程18.4a：Box判定の作業領域と接触出力の再利用
+
+2026-10-10の「つぎよろしく」に従い、開始HEAD `ac93df6` のphysics checkoutを再利用した。BEPUの型別pair処理とmanifold出力を参考にしたscalar Q32の第一段階。既存の型別候補列でBoxBoxだけをprepared kernelへ送り、BoxPlaneにも同じ準備を使う。現在root検証と包絡包含を保持し、毎substepの回転行列とraw三軸を一度準備する。Normalizeは旧SAT／clipと同じ評価位置で実行する。
+
+Faceの四隅配列・clip List・候補List・Reduce Listとpair出力配列を、owner専用64slotの二面clip／候補と4接触へ置換した。4頂点から4clip各最大2倍の保守上限で、容量を幾何の浮動小数点近似に依存させない。strict SAT勝者、exact-zero cross、Q32のchecked／RNE、mask／Feature、uniqueと4点選択順は維持する。edgeは既存の厳密BigInteger演算と内部割当を残す。
+
+Worldの接触bufferは65536以内で増容量し、毎phaseで件数0から構築してcanonical sortする。Solver.PrepareはReadOnlySpanを同期消費し、自己所有row／warmへ値をコピーした後にJobsを開始する。借用Spanを保持せず、失敗後の再試行でも全Box姿勢と件数を再作成する。Sphere／Capsuleを含むpair、Speculative初回geometry、最終fresh broad/narrowと公開Contactsは旧経路。Snapshot v4／fingerprint、公開設定・統計、既定Point／旧World／制作入口は変更しない。
+
+### 必要な差分確認
+
+`eng/verify-physics-batched-foundation.ps1 -Probe BulkBox`。Core／Physics／Probeの170同source、Windows x64 CoreCLR／NativeAOTでBuild成功・警告／error0。凍結sourceと最終workspaceの170fileも一致した。両verify report bytesのSHAは `4c4eb55b2d2ec23d5727104599ea1fb2a7e7b63cb93ce6a1d141ae4bc694cf24` と一致した。
+
+元の配列SAT／List経路を独立oracleとして残し、234pair＋48Planeの接触全field、raw／Geometry4組合せを比較した。実観測は4点pair104、edge Feature57、referenceB Feature147、empty42。margin0／64／65と接触境界、1raw回転、clip境界、ID逆順、workspace4→0→4、短Span6拒否の出力保持を確認した。
+
+8fixtureの旧serial／新Jobs4で89Tickの完全Save＋決定論的統計が一致。dense64／rag4、raw／Geometry回転混在、S/B/C fallback、static A/B共有、Point対照、実Speculative→Swept再試行1回を含む。追加Jobs1／2各8Tick（計16）、Load／Fork各末尾4Tick（計56Step）も一致し、public Contactsを変更してもWorldは保持された。接触1/128m／Joint1/64mを維持する。
+
+friend probeの低接触buffer上限で `BATCHED_CONTACT_COUNT` を発生させ、Tick／統計／完全Save保持、scheduler再利用、上限復旧後の旧経路とのretry一致を確認した。Solver完了後のlate bounds失敗も保持・drain／再使用・retry一致を確認する。worker内算術例外の新規認証ではない。成功済み数学／codec／GPU／Console／SDK／全旧suiteは再実行していない。Native Buildは前回既知のsandbox TaskHost問題を避け、今回の同source・local packageだけを制限外publishし、新規失敗はなかった。
+
+### 同productの短窓費用と採用判断
+
+両経路Surface／Swept／LocalBlocks／Colored Jobs4、面Body local、sub4×iter8を固定。同product内LegacyArrays→PreparedScratch、warm16／measure16、自然GC／JIT、主窓の工程時計は無効。対向経路の完全最終Saveと全測定Tickの独立品質は計測外。前工程の倍率と合算しない。
+
+|Runtime／fixture|Legacy→新 平均ms|Legacy→新 中央値ms|Legacy→新 p95／最大ms|割当B/Tick Legacy→新|
+|---|---:|---:|---:|---:|
+|Core dense64|42.648875→35.5362625|37.2249→35.2509|80.8882→37.681|8,844,340.5→2,830,809|
+|Native dense64|66.49859375→60.95823125|66.7456→60.3931|68.6792→66.1352|8,789,455→2,818,169|
+|Core rag4|5.8392375→4.79529375|4.8142→4.5915|14.5003→5.8271|285,600.5→269,030.5|
+|Native rag4|7.47021875→6.85909375|6.9178→6.873|11.1123→7.1339|335,422→314,830.5|
+
+denseの割当はCore約68.0%／Native約67.9%減、主窓Gen0は12→4／11→4回。平均は約16.7%／8.3%減。ただしCoreの中央値は約5.3%減で、旧80.9msの外れ値を含む平均を一般速度倍率にしない。16sampleのp95は今回の最大と同じ。rag主窓平均は約17.9%／8.2%減でも、Native中央値は約0.65%減であり全用途の高速化を確定しない。
+
+別warm16／profile8のdense TotalはCore36.5325→34.7906ms／Native63.8912→59.5894ms。Collisionは12.0670→10.5512／23.0578→18.7857msへ減り、密集Boxの配列／作業領域削減と整合する。新経路のConstraintPreparationは8.3558／15.6611、Solver（Jobs待ち込み）は11.9017／17.8286、独立FinalQualityは3.2060／5.9124msで、残る費用が大きい。
+
+ragの別profile Totalは4.2465→4.4796／7.3547→8.8308msへ悪化し、Collisionも.2102→.2838／.4316→.5865msへ増えた。他phaseも増えているため、この短窓だけでkernel因果の改善・悪化を断定しない。JIT／GC／温度・計測順の寄与は未分離。悪化原本を保持し、成功するまで再測定しない。
+
+完全数値一致と両runtimeの密集割当削減を根拠に実験Swept内で採用する。64Hzの15.625ms、512ragdoll、数千active Body、host／長期は未達・未認証。次は拘束準備の数値共有と、色／反復ごとのJobs投入・完了待ちの費用を減らす候補を調べる。Solver時計は待機を含み、同期だけが原因とは未確定。cold Spec Box距離、Sphere／Capsuleのbulk、SIMDは18.4残務として扱う。
+
+原本は `artifacts/physics-large-world/stage18-box-bulk-v1/` の両runtime verify／cost、source/product ledger、runtime identity、completion、cleanupへ保存した。私有source／Build／product／CLI cacheの164,115,799bytes（約164MB）を削除し、約156KBの13小JSONだけを保持した。共有tools／packagesと旧工程の証拠を維持する。
+
 最新は18.3dの[面内Bodyアクセス集約](../spec/physics-surface-body-access-v1.md)。面全体でA/Bを一度gather、同じQ32行順で局所更新、成功後Dynamicだけscatterする。168同sourceのCore／Nativeで旧新153Tick、追加worker64Tick、Load／Fork112Stepとverify全bytes一致。Core短窓dense42.235→37.394ms、Native63.146→63.308msでほぼ横ばい。速度寄与は未確定の構造改善としてSurface実験modeに保持する。工程別診断では衝突生成・拘束準備・最終品質の費用が大きく、次はBox専用bulk／出力再利用。64Hz未達、既定PointRows／旧World／制作入口は維持。以下18.3c以前の「最新」「次」は各時点の履歴。
 
 ## 工程18.3d：面内Body読み書きの一回化

@@ -197,7 +197,7 @@ public sealed partial class BatchedRigidWorld
                         phaseClock?.Record(BatchedMeasuredPhase.BodyPreparation, phaseStarted);
                         phaseStarted = phaseClock?.Start() ?? 0;
                         BatchedManifoldContact[]? manifold = null;
-                        RigidContact[] contacts;
+                        ReadOnlySpan<RigidContact> contacts;
                         if (mode == BatchedCollisionMode.SpeculativeManifold)
                         {
                             if (substep == 0)

@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "sourceFiles": 170,
+  "comparedFields": [
+    "schema",
+    "case",
+    "contactCapRaw",
+    "anchorAxisLimitCapRaw",
+    "qualityContract",
+    "kernelDifferential",
+    "fixtures",
+    "contactBufferFailureAndRetry",
+    "lateFailureDrainAndRetry",
+    "comparedCompleteSaves",
+    "additionalWorkerComparedTicks",
+    "loadForkSuffixSteps",
+    "scope",
+    "status"
+  ],
+  "coreReportSha256": "4c4eb55b2d2ec23d5727104599ea1fb2a7e7b63cb93ce6a1d141ae4bc694cf24",
+  "nativeReportSha256": "4c4eb55b2d2ec23d5727104599ea1fb2a7e7b63cb93ce6a1d141ae4bc694cf24",
+  "scope": "All deterministic focused verification fields, including math oracles, worker/state traces, failure and codec. Same frozen source and Windows x64 host; not crossCPU or long-term certification."
+}

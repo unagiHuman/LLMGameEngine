@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Box型別処理と出力再利用](../spec/physics-box-bulk-workspace-v1.md)／[結果](physics-large-world-progress.md)／[基盤計画](physics-batched-foundation-plan.md)|最新18.4a。prepared Box SAT／clip／Planeと接触buffer再利用、170同source両runtimeの全接触field・89Tick全Save・worker16・Load／Fork56一致。dense短窓平均42.649→35.536／66.499→60.958ms・割当約68%減、rag別profile悪化保持。実験Swept内採用、64Hz未達。拘束準備／Jobs同期、cold Spec／一般bulk／SIMDが残る。下段の最新・次は履歴|
 |[面内Bodyアクセス集約](../spec/physics-surface-body-access-v1.md)／[結果](physics-large-world-progress.md)／[基盤計画](physics-batched-foundation-plan.md)|最新18.3d。面内gather／局所Q32／末scatterで旧新全Save一致。168同source両runtimeで153Tick・worker64・Load／Fork112Step。Core主窓dense42.235→37.394ms、Native63.146→63.308msで横ばい、別profileはSolver寄与未確定。Surface実験内の構造改善として保持、既定Point／旧Worldは維持。次はBox bulk／出力再利用、64Hz未達。下段の最新・次は各時点の履歴|
 |[BEPUを参考にした物理基盤再構成](physics-batched-foundation-plan.md)／[結果](physics-large-world-progress.md)／[面Solver v4](../spec/physics-batched-surface-friction-v4.md)|最新18.3c。法線保持・面共有2×2摩擦／ねじれ・群単位Jobs、v4完全面warm。165同source Core／Nativeの512serial／960worker比較・Load／Fork・拒否保持・全verify bytes一致。同product両Sweptのdense平均54.102→37.980／83.968→64.653ms、割当約10%減・色36→9。rag4 Native平均微悪化と割当微増、既定Point／旧Worldは維持。64Hz／512／長期energy未認証。cold距離／bulk／active／ECS制作接続が残る。18.3b以前は履歴保持|
 |[位置Body計算・摩擦除算・反復配分](physics-large-world-progress.md#工程17位置body計算摩擦除算反復配分)／[契約](../spec/physics-solver-kernels-v1.md)|追加工程17三段階の試行・整理完了、全て通常採用見送り。位置cacheは効果小と割当増、準備除算はNative悪化、固定反復配分はCore品質通過だがdense whole-Tick／割当悪化。production復元・約755MB削除、小さい原本と試作保持。密集64Hz／host60FPSは未達|

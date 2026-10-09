@@ -26,6 +26,8 @@ public sealed partial class BatchedRigidWorld
 {
     private BatchedPhaseClock? _phaseClockForProbe;
     private bool _forceSurfaceFallbackForProbe;
+    private bool _legacyBoxCollisionForProbe;
+    private int _contactBufferLimitForProbe = MaximumContacts;
     internal BatchedPhaseClock? PhaseClockForProbe => _phaseClockForProbe;
     internal void EnablePhaseClockForProbe()
     {
@@ -42,6 +44,17 @@ public sealed partial class BatchedRigidWorld
     {
         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
         _forceSurfaceFallbackForProbe = true;
+    }
+    internal void SetLegacyBoxCollisionForProbe(bool legacy)
+    {
+        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+        _legacyBoxCollisionForProbe = legacy;
+    }
+    internal void SetContactBufferLimitForProbe(int limit)
+    {
+        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+        if (limit < 0 || limit > MaximumContacts) throw new ArgumentOutOfRangeException(nameof(limit));
+        _contactBufferLimitForProbe = limit;
     }
 }
 
