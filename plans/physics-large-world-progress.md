@@ -1,8 +1,10 @@
 # 数千Body対応の進捗
 
+最新は追加工程11の[連続配列・SIMD・Jobs・NativeAOT実験](../spec/physics-aabb-simd-v1.md)。整数AABBの6列SoA kernelを両runtime／共有DLLで比較し、各27確認と30結果hashが一致。高hitのSIMDは改善するが早期拒否は悪化し、packingと小batch Jobsの費用を含めると利益が限られる。World／treeへ自動採用せず、密集／hostの64Hz改善とは区別する。工程10の結果は下記と末尾の工程別節へ維持する。
+
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
-最新は追加工程10。[密集の整数除算・座標変換・scratch契約](../spec/physics-dense-scratch-v1.md)。Tick内の位置witness容量、正確な2^32共通係数の除去、warm contact座標変換の既存matrix再利用を接続した。密集64Box／初期1096接触の短い通常JIT比較で平均61.023→52.864ms、p95 68.315→55.621ms、割当11.638→10.128MB/Tick、Gen2 192→164／96Tick。約13%の時間・割当削減だが、全Tickが15.625msを超える。除算854／座標変換312境界と21public、完全保存・event一致。初回2変更だけの時間悪化／横ばいも保持する。一般active処理・密集／host64Hzと全体copy／ECS照合は残る。以下の各工程結果はその時点の履歴。
+工程10の結果。[密集の整数除算・座標変換・scratch契約](../spec/physics-dense-scratch-v1.md)。Tick内の位置witness容量、正確な2^32共通係数の除去、warm contact座標変換の既存matrix再利用を接続した。密集64Box／初期1096接触の短い通常JIT比較で平均61.023→52.864ms、p95 68.315→55.621ms、割当11.638→10.128MB/Tick、Gen2 192→164／96Tick。約13%の時間・割当削減だが、全Tickが15.625msを超える。除算854／座標変換312境界と21public、完全保存・event一致。初回2変更だけの時間悪化／横ばいも保持する。一般active処理・密集／host64Hzと全体copy／ECS照合は残る。以下の各工程結果はその時点の履歴。
 
 |工程|現在地|残る作業|
 |---:|---|---|
@@ -17,6 +19,7 @@
 |8|ECS allocator／Game容器のCOW、私有Body authoring証明・Pose lookup、空拘束と位置scratch、witness辞書容量、host完全保存／client返信再利用を確認済み|active中心処理、密集の計算時間、cold保存・wire・固定Play全体、生成budgetは残る|
 |9|完全成功Island接続の再利用、形状・姿勢部分証明、exact axis摩擦射影と同Vector慣性応答を41focused確認。4,000 activeの割当ほぼ半減|全体Body／Activity走査・dense copy／ECS mirror、密集の大きいSolver時間、通常実行／hostの64Hzは残る|
 |10|Tick内の位置witness容量、整数除算の正確な約分、warm contact座標変換を再利用。密集64Boxの通常JIT平均61.023→52.864ms・割当約13%減、保存・event一致|大きいcontact／event配列、拘束ごとの速度演算と位置準備、全体copy／ECS／host、安定64Hzは残る|
+|11|整数AABBの連続配列kernel、Scalar／128／256、Jobs1/2/4と同source NativeAOT共有DLLをCoreCLR／AOTで実測。各27確認・30hash一致|高hitに限定したSIMD利益、毎回packingと小batch Jobsは不利。Worldへ未昇格、状態比較・拘束準備の実経路への適用と密集64Hzは残る|
 
 ## 初回の変更と証拠
 
@@ -524,3 +527,38 @@ Windows x64、CoreCLR10.0.12、論理CPU16、serial、自然Workstation GC、tim
 原本は `artifacts/physics-large-world/stage10-dense-scratch/`。旧は99bc953 archive。`product-final.json`は最初のscratch＋Divideと共通診断、`product-local.json`は最終Local＋共通追加診断。baselineのproductionは不変。候補の唯一の追加production変更はlocal-overlay.json、全比較と実source照合はcomparison.jsonへ記録した。GPU／Console／Native／全SDK／全旧suite／長期運転は追加実行しない。
 
 工程10の整理では、全foreground実行セッションの終了後、task内の絶対prefix・祖先／子孫のReparsePoint不在を確認して私有source／build／CLI cacheを削除した。1,618file・217,550,424bytesを回収。性能の576件の毎Tick sampleはp95／p99・予算超過数・SHAへ置換し、全JSONをcompact化した。21file・約320KBの集計、全中間悪化、数値境界・保存／event hash、source／product台帳と失敗要約を保持する。共有工具／NuGet・他taskは保持。詳細はcleanup.json。
+
+## 工程11：連続配列・SIMD・Jobs・NativeAOTのAABB実験
+
+2026-10-09。ユーザー依頼の4段階を整数AABBで試した。[契約](../spec/physics-aabb-simd-v1.md)、helper `eng/verify-physics-aabb-simd.ps1`。出所はff663b9、結果は `artifacts/physics-large-world/aabb-simd-v2/`、初回ビルド失敗は兄弟の `aabb-simd/`。今回のkernelはWorld／treeから呼ばず、既存数値・保存・event・候補順を変更しない。工程10の52.864ms/Tickを短縮した結果ではない。
+
+### 実装と最小確認
+
+MinXYZ／MaxXYZの6列long SoAへ小さいpure Scanを分離。signed比較だけで閉AABBを判定し、Scalar／128／256／Auto、caller所有byte出力、全検査前書込なし、端数Scalar、割当・辞書・Worldコピーなしとした。既存Core Jobs4sourceで固定範囲を分担し、Complete後にhit数・全出力を照合。共通kernel sourceをCoreCLR probe／NativeAOT probe／NativeAOT共有DLLへCompile Linkし、pointer/count/status ABIとhost／DLLそれぞれのGC counterを接続した。
+
+.NET SDK10.0.401／runtime10.0.12、Release win-x64、Workstation GC・論理16。NativeAOTはAVX2専用targetで、実CoreCLRのISAをpublish／起動前に確認する。全Target／portable AOTやC++比較ではない。DLLはprocess終了まで保持し、unloadしない。全経路のbuffer確保／pin、DLL Load・bootstrapとgraph宣言は窓外、Schedule／CompleteとDLL callは窓内である。
+
+初回はCoreCLR compile後、Native publishのComputeManagedAssemblies taskhost接続がMSB4216／4027で停止。固定host変数のretryも失敗し、同source・同publishを承認済みsandbox外経路で実行したところ成功した。fresh v2の3製品buildも成功。共有工具やSDKを変更せず、失敗2回と復旧を小さいsummary／log SHAへ残した。
+
+両runtime各27確認group・30結果hashが一致。空／尾部・signed極値・touch・mode／長さ／容量・全6入力列alias・query alias・巨大count metadata拒否、Jobs1/2/4を含む。Costの372窓も6種の共通input／全出力hashをVerify oracleと照合した。rootの13source SHAと凍結mirror、9product SHA一致。追加のWorld／GPU／Console／全SDK回帰は行わない。
+
+### 短い実測と採用判断
+
+通常JIT flag unset・自然GC、各runtime1run。mode別4096の10000call warmと各cell8warm、32sampleの固定内loop。全窓の計測時間合計はCoreCLR2.65秒／AOT2.38秒。p95／最大はsample平均call値で、個別call／Tickのtailではない。以下は事前packed・直接callの中央値、単位µs。
+
+|条件|CoreCLR Scalar→256|NativeAOT Scalar→256|
+|---|---:|---:|
+|4,096 高hit|5.091→3.628（約29%減）|6.493→3.552（約45%減）|
+|4,096 早期X拒否|2.520→3.887（悪化）|2.767→5.007（悪化）|
+|4,096 高hit・packing込み|16.476→15.093|17.922→14.912|
+|65,536 高hit・256・逐次→Jobs4|72.225→49.250|76.700→38.200|
+
+4,096高hit・256のJobs4はCoreCLR20.353µs／AOT18.938µsで逐次より遅い。JobのScheduleごとのcaller割当は4workerで1008／1032bytes。65,536ではJobs4の中央値改善があるが、CoreCLR最大sample平均402.4µsという外れも保持する。4,096高hitの同source DLL256はCoreCLR3.491µs、直接3.628µsとの差は小さく、nativeへ全面移植する根拠にはならない。初回64件のpacking窓などを含む全中間結果を保持し、都合のよいwindowだけへ置き換えない。
+
+通常のserial scan窓はcaller／DLLで割当0を観測。別のpack窓にcaller24／40bytesがあり、全process常時0とはしない。DLL側のserial窓は0。peak working setはCoreCLR59.19MiB／AOT36.01MiBで、World memoryの比較ではない。毎回のpackingは4096件で約10.5～11.5µsとなり、多くのkernel時間より大きい。
+
+結論は内部実験として保持し、World／treeへ自動採用しない。疎なtreeは比較自体を省くので全Body SIMD scanへ置き換えず、次の実適用ではdirty列の準備・必要範囲だけのbatch化と、主費用の状態比較／拘束準備を対象にする。SIMD幅とJobs分担は入力量・拒否分布込みで選ぶ。密集／ECS／hostの64Hzは未達のまま。
+
+### 整理
+
+全foreground実行終了後、task絶対prefix・祖先／子孫ReparsePoint不在を確認して、初回／v2の製品・私有mirror／build／CLI cacheと重複capability・空ログを削除。415file・147,286,747bytes（約147MB）を回収した。12JSON・約350KBの集計、全悪化・拒否／復旧、Source／Product SHAを保持。Build ledgerは原byte／SHAを維持し、runからの参照も照合済み。共有.NET／NuGetと他taskは保持。`comparison.json`／`cleanup.json`を参照する。
