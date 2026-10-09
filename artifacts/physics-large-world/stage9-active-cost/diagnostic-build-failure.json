@@ -1,0 +1,1 @@
+{"status":"failed","action":"baseline diagnostic Refresh","production":"3032a9a unchanged","reason":"Five trimming analyzer errors IL2026/IL2080 in new reflection diagnostic. No production failure. Fix literal type rooting and annotated receipt field; rerun focused compile."}

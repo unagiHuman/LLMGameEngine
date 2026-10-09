@@ -2,7 +2,7 @@
 
 2026-10-09。ユーザーの「計画を順番に実行」により[実装計画](physics-large-world-plan.md)の順で開始した。実装checkoutは `artifacts/physics-next/worktree`、branchは `codex/physics-controller-next`。描画の別checkoutへ切り替えない。
 
-最新は追加工程8。[コピー・接触準備・host再利用契約](../spec/physics-large-cost-reuse-v1.md)に従い、生成受付・毎Tickの所有コピー・接触scratch・Console返信を改善した。1,000同期生成は受付＋完了136.209→105.425ms、1,000／4,000全Sleepの割当は3.622→1.809／6.217→2.057MB/Tick。実CPU ConsoleのStep＋HUD16取得はp95 188.207→50.996ms。密集64Boxの割当は15.424→11.617MB/Tickだが、時間66.606→68.879msで改善は確認できず、一般密集・host全体64Hzは未達。以下の各工程結果はその時点の履歴。
+最新は追加工程9。[稼働Body・密集準備の契約](../spec/physics-active-cost-v1.md)。成功済みIsland graphを完全接続照合で再利用し、形状・姿勢の部分証明、摩擦のexact axis射影、同Vector慣性応答を追加した。4,000総Bodyのactive128／256 rawは平均23.260→14.976／19.913→12.469ms、割当32.519→15.921／33.018→16.421MB/Tick。ECS込みSessionは21.422／21.665msで15.625msを超える。密集の通常JITは62.887～200.312msとrun差が大きく改善率は未確定、固定JITの一組は89.360→88.358msで効果は小さい。41focused・完全保存／event一致。密集・一般host64Hzと全体copy／ECS照合は残る。以下の各工程結果はその時点の履歴。
 
 |工程|現在地|残る作業|
 |---:|---|---|
@@ -15,6 +15,7 @@
 |6|限定raw Sphere CCD、明示Large共有Ragdoll／ECS、固定terrain限定Capsule Controllerと空位置反復、既存Capsule／Hull／Compoundの大規模混在・codecを確認済み|密な最大Island／Jointの局所費用、一般Controller／CCD、Hull／Compound Ragdollは残る|
 |7|7.1a accepted Fork、7.1b Large Game／ECS、7.2可視Lab／Console、7.3独立SDK10・保存再利用・必要な再開・30秒2条件を確認済み|限定試用入口まで接続。host／描画を含む64Hz、稼働4,000・密集と生成burst予算は未達／未確認|
 |8|ECS allocator／Game容器のCOW、私有Body authoring証明・Pose lookup、空拘束と位置scratch、witness辞書容量、host完全保存／client返信再利用を確認済み|active中心処理、密集の計算時間、cold保存・wire・固定Play全体、生成budgetは残る|
+|9|完全成功Island接続の再利用、形状・姿勢部分証明、exact axis摩擦射影と同Vector慣性応答を41focused確認。4,000 activeの割当ほぼ半減|全体Body／Activity走査・dense copy／ECS mirror、密集の大きいSolver時間、通常実行／hostの64Hzは残る|
 
 ## 初回の変更と証拠
 
@@ -442,3 +443,47 @@ Windows x64、CoreCLR10.0.12、論理CPU16、Workstation GC／Interactive。同�
 3. cold保存とhostのcheckpoint／wireを分け、手動Stepの検証経路を維持しながら実時間Playの1frameあたり費用を下げる。
 4. 一般active中心処理、Joint／Controller／Cast／Shape・Mesh CCDと描画を含む試用条件を必要Sceneから広げる。今回の疎配置／全Sleepを数千全activeの保証へ置き換えない。
 工程8の整理は、記録した19process IDが終了済みであることをGet-Processで確認し、task内部のリンクなし・絶対prefixを検査後に実行した。私有source mirror／build／CLI cache、再生成できるcheckpointとplugin product、空stderr・窓marker等を 2971 file・375323570 bytes 削除した。小さいreport／source・product hash／失敗要約／中間結果／終了・Module回収記録を保持し、共有工具／NuGetと他taskには触れない。詳細は cleanup.json。
+
+## 工程9：稼働Bodyと密集Solverの準備
+
+2026-10-09。旧production `3032a9a`。[契約](../spec/physics-active-cost-v1.md)、helper `eng/verify-physics-active-cost.ps1`。今回も最小Sample closureのRelease CoreCLRだけをoffline buildし、最終警告0／error0。GPU、Console、Native、全SDK生成・全旧suiteを追加実行しない。
+
+### 実装と必要な一致確認
+
+Large／Meshなしの完成graphをowner私有で保持する。ContactsForの元の呼出・全検査を残し、owner索引・Body Id/Static・全Joint・順序付きcontact辺が同じ場合にunion/find、GroupBy、sortとBodyIds再生成を省く。姿勢が動いても接続が同じなら使える。接触出現・消失や構成変更は再構築し、caller提供contactは現在のprepared entry＋poseを照合する。公開Islands.BodyIdsは防御copy、Fork/Load scratchは独立。
+
+完全Body検査成功のshape/poseだけを再利用し、変化したV/L bounds、必要なstrict角速度の三丸め変換、kin/static/rate/context guardを維持する。摩擦の正確な±座標軸の射影は元のInt128/RNEと同じ成分ゼロ化で処理する。慣性応答はphase/worker私有の最後のVector/result1組だけ保持し、同pose・同raw Vectorの直後反復を省く。失敗計算を記憶せず、pose変更とscope終了で失効する。数値mode、演算順、反復数、保存形式と容量は変えない。
+
+21public確認は自然Sleep・外力wake、接触Island merge/split、Trigger、両方向Fork、公開BodyIds所有、workers1/2/4・midpoint Load、Ball JointとKinematic旧fallback、遅いECS失敗・drain／FIFO・RNG保持とretryを含む。16shape境界は既存内部scope/Validateを正規入力で呼び、bounds・診断順・全proof key・defer→strict・nested／worker隔離を確認。4math集約はpublic projection727、long極値／Overflow66、慣性応答16正常＋11retryを元演算／scope外の公開値と照合した。private証明・snapshotを改ざんしない。
+
+共通verify21hash、phase初期／終端／event9hash、初回Cost15hashが一致し、全6追加dense runの初期／終端／全eventも同じ3hashだった。最終value Productでpublic21とmath4を再確認し、変更11sourceのraw SHAが実Productに一致。shape16は同じshape sourceの直前Productでも再確認済み。
+
+### 稼働4,000個の短い通常JIT窓
+
+Windows x64／CoreCLR10.0.12、論理CPU16、自然Workstation GC、serial、timing無効、warm32／測定96Tick。raw Sphere、zero gravity、接触・Joint・CCDなし。通常Stepで4000全Sleepにした完全保存をLoadし、128／256件へ一度だけ公開Impulseを与える。WorldとMutable Session StepChangesを分ける。明示Save/Load、getter、event hashと独立replayは窓外。host／描画・長期64Hzの測定ではない。MBは10進。
+
+|条件|旧→候補 平均ms/Tick|旧→候補 最大ms|旧→候補 割当MB/Tick|
+|---|---:|---:|---:|
+|raw／active128|23.260→14.976|47.407→37.822|32.519→15.921|
+|Session／active128|33.661→21.422|99.321→40.484|38.521→21.956|
+|raw／active256|19.913→12.469|37.426→29.416|33.018→16.421|
+|Session／active256|28.926→21.665|57.616→39.024|39.364→22.798|
+
+raw割当は約51%／50%、Sessionは約43%／42%減。rawの平均が15.625ms以下でも最大は超え、Session平均は超える。全Body copy、Activity／形状／ECS全体照合をなくしたわけではない。これはgraph/shapeのみの中間Product `candidate/product-final.json` の窓で、最終追加math2fileは接触なしraw Sphereのこの経路では使われない。数千全稼働や密集へ外挿しない。
+
+### 密集の途中結果と最終判定
+
+Geometry Box64＋Plane、初期1096contact／1島、serial、同warm32／測定96、全状態・event完全一致。初回graph/shapeだけでは通常JIT平均70.838→70.913ms、割当11.354→11.635MBで時間改善なし。そのためexact axis射影とlast Vector応答を追加した。
+
+専用fresh processでは、旧76.153msに対して中間のreadonly参照引数を含む候補123.035msへ悪化した。数値は同じだがその引数変更を採用せず元valueへ戻した候補は62.887msだった。直後の旧版controlも200.312msに振れたため、参照渡しを原因と断定せず、通常JITの改善率を作らない。これらの原本と各source/product inventoryを保持する。
+
+最後にTieredCompilation=0／TieredPGO=0だけを指定した一組で実装費用を比較した。自然GC、同じ96Tick、旧／最終の平均89.360→88.358ms、中央値88.691→87.887ms、最大107.392→108.923ms、割当11.640→11.643MB、Gen0/1/2は両方224/192/192。演算省略は数値／例外を保って実装できたが、総時間の効果は約1%と小さく、最大は悪化。固定JITの比較を通常Playや一般64Hzの実績としない。追加計測はこの切り分けで止める。
+
+### 出所・整理・残る費用
+
+原本は `artifacts/physics-large-world/stage9-active-cost/`。旧archiveは3032a9a。`product-phase`、診断だけ更新した`product-checks`／`product-dense`、中間候補`product-final`、追加math＋実験引数`product-dense`、引数を戻した最終`product-value`を区別する。overlay JSONは変更2fileの実SHA、comparison.jsonは出所・共通hash・全窓の結果を記録する。初回reflection診断のtrimming analyzer5errorはliteral Type.GetTypeとDAM属性で修正し、productionを変更して通したものではない。失敗要約だけ残す。
+
+次の主な費用は、全体denseコピーとActivity membership走査、ECS binding／Pose／完全validate、密集の速度Solver・毎行の整数演算、位置witness用の大きい割当、cold保存とhost wireである。今回で密集／ECS／hostの64Hzを完成扱いしない。
+工程9の整理は記録した 10 process ID の終了を確認し、task絶対prefix・ReparsePointなしを検査してから実行した。私有source mirror／build／CLI cacheを1613file・217,408,719bytes削除。小さい結果・失敗要約・悪化を含む全中間結果・source/product SHAだけ保持し、共有工具／NuGetと他taskは保持した。詳細はcleanup.json。
+
+容量整理の最後に、性能窓の1536件の毎Tick数値sampleを集計・p95／p99・SHAへ置換し、全JSONをcompact化した。必要なphase8sample／semantic hash／全source・product台帳／中間悪化は保持。最終記録は31file・約509.5KiBで、毎Tick traceや同一checkpointは残さない。

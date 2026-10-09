@@ -14,7 +14,7 @@ public sealed partial class RigidDynamicsWorld
     private BodySleepState[] _sleepStates = [];
     public SleepSettings? SleepConfiguration => _sleepSettings;
     public BodySleepState[] SleepStates => (BodySleepState[])_sleepStates.Clone();
-    public PhysicsIsland[] Islands => BuildIslands(_bodies).Select(ids => new PhysicsIsland(ids[0], ids,
+    public PhysicsIsland[] Islands => BuildIslands(_bodies).Select(ids => new PhysicsIsland(ids[0], (uint[])ids.Clone(),
         _joints.Where(j => ids.Contains(j.BodyA) || ids.Contains(j.BodyB)).Select(j => j.Id).ToArray(),
         _sleepSettings is not null && ids.All(id => _sleepStates[_indices[id]].IsSleeping))).ToArray();
     private bool ExtendedProfile => _sleepSettings is not null || _continuousBodies.Length != 0 && (_meshes.Length != 0 || _bodies.Any(b => b.Geometry is not null));
@@ -26,6 +26,15 @@ public sealed partial class RigidDynamicsWorld
     }
     private uint[][] BuildIslands(ContactBody[] bodies, RigidContact[]? contacts = null)
     {
+        bool suppliedContacts = contacts is not null;
+        if (_activityGraphCache is { } previous && SameActivityGraphOwner(previous, bodies.Length))
+        {
+            // Unchanged owner/index bounds and the complete Joint witness prove
+            // the old pre-contact Join loop is pure and cannot reject this input.
+            // Retain its one complete contact call before reusing any graph.
+            contacts ??= ContactsFor(bodies);
+            if (TryReuseActivityGraph(bodies, contacts, suppliedContacts, out var prepared)) return prepared;
+        }
         var parent = Enumerable.Range(0, bodies.Length).ToArray();
         int Find(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
         void Join(uint a, uint b)
@@ -35,9 +44,12 @@ public sealed partial class RigidDynamicsWorld
             if (bodies[ar].State.Definition.Id < bodies[br].State.Definition.Id) parent[br] = ar; else parent[ar] = br;
         }
         foreach (var joint in _joints) Join(joint.BodyA, joint.BodyB);
-        foreach (var contact in contacts ?? ContactsFor(bodies)) Join(contact.BodyA, contact.BodyB);
-        return Enumerable.Range(0, bodies.Length).Where(i => !bodies[i].IsStatic).GroupBy(Find)
+        contacts ??= ContactsFor(bodies);
+        foreach (var contact in contacts) Join(contact.BodyA, contact.BodyB);
+        var graph = Enumerable.Range(0, bodies.Length).Where(i => !bodies[i].IsStatic).GroupBy(Find)
             .Select(g => g.Select(i => bodies[i].State.Definition.Id).Order().ToArray()).OrderBy(g => g[0]).ToArray();
+        RememberActivityGraph(bodies, contacts, suppliedContacts, graph);
+        return graph;
     }
     private static bool Sleeping(BodySleepState[]? state, Dictionary<uint, int> indices, uint id)
         => state is not null && indices.TryGetValue(id, out int i) && state[i].IsSleeping;
