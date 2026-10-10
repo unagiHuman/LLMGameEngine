@@ -1,5 +1,53 @@
 # 数千Body対応の進捗
 
+最新は18.4dの[接触と面warmの昇順照合試作](../spec/physics-warm-merge-v1.md)。176同source Core／Nativeで3構成の全Save・全統計122比較／worker8／Load・Fork24と5遷移、失敗保持・retry／全verify bytesは一致した。速度は安定せず、dense主窓旧→両mergeがCore38.056→65.650ms、Native55.826→54.903ms、rag Nativeも悪化。通常採用を見送り、productionを前回受理済みの173source／6903464へbyte一致で復元した。小さい再現試作と悪化原本を保持し、私有cacheを削除する。次はBox SATのpair内正規化済み軸をFace clipへ再利用する一件。密集64Hz・数千active Body／ECS制作移行は残る。以下18.4c以前の「最新」「次」は各時点の履歴。
+
+## 工程18.4d：接触と面warmの昇順照合を試行し、通常採用を見送り
+
+2026-10-10の「よろしく」に従い、開始HEAD `6903464` のphysics checkoutで試した。旧warmは厳密canonical昇順で、面warmも非重複group先頭キーの昇順。接触と面の独立local cursorが旧小キーを進め、一致indexを一回消費する方式へ、接触→面の順に置き換えた。通常mergeでは辞書を生成せず、旧対照だけlazy DictionaryのClear／Add／TryGetValueを使う。Body indexは対象外。normal／anchor／count／maskの採用条件、Impulse clamp、Q32計算順、v4／fingerprint・全Statisticsを保った。
+
+separated接触とeligible0面は元位置でlookupを飛ばし、次に検索するキーが旧要素を進める。mixed面の先頭だけseparatedでもgroup先頭Featureを使う。cursorは各Prepareで0へ戻すlocalで、Load／Resetや拒否候補から持ち越さない。比較counterはaccepted最後Prepare phaseだけで、全substep／Tickや再試行の合算ではない。key hitはImpulse採用数ではない。
+
+### 必要な差分確認
+
+試作版 `eng/verify-physics-batched-foundation.ps1 -Probe WarmMerge`。176凍結sourceのWindows x64 CoreCLR／NativeAOT Build成功、compiler警告／error0、測定前workspace176file一致。両verify全bytes SHAは `28b2252419ed22f2e19f110945f97f8cd4c2453824b9d200a73f7384b520b036` と一致。Nativeは既知sandbox TaskHost制約を避け、同source／既存local packageだけ制限外publishした。現行helperのWarmMerge入口はproduction復元時に戻したため、再現は保存したprototype patchを使う。
+
+同productの旧辞書、接触merge、接触＋面mergeの3構成を両Jobs4で比較。11case61Tick、旧対二候補の完全Save・全Statistics122組（JobCount含む）が一致。dense64、rag4、回転raw／Geometry、共有static A/B、Point／slide、準備済み面coordinate fallbackと実Spec再試行・positive gap／mixedを対象にした。追加worker1／2計8Tick、dense／回転／fallbackのLoadとFork計24Stepも一致。coordinate fallback16、実Spec fallback1とgap lookup省略を観測し、固定fresh接触1/128m／Joint1/64を維持した。
+
+直接Solverを使う5遷移をPoint／Surfaceと3構成で確認。消滅／挿入と後続一致、空→生成→消滅→復帰、早い全離隔group・先頭離隔mixed面と後続一致、先頭Feature変更とnormal境界の分割／結合、ulong Featureのlong境界越えを含む。Prepare→WarmStartとSolve後の全WriteState／Bodyが一致し、後続phaseで非ゼロの法線と面摩擦warmが実際に採用されたことも検査した。
+
+3構成各1caseのSolver後 `DYNAMICS_BOUNDS` でTick／統計／完全Save保持、drain後のscheduler再利用、反対経路のserial referenceとのretry Save一致を確認。旧新・両runtimeのheld／retry SHAも一致した。成功済み数学／codec／Box／Surface／Jobs失敗注入／GPU／Console／SDK全suiteは繰り返さない。
+
+### 短窓費用と不採用の判断
+
+Surface／Swept／LocalBlocks／Colored Jobs4、sub4×iter8と前工程の全構造改善を固定。同productの旧辞書→接触merge→接触＋面merge、warm16／measure16、自然GC／JIT、主窓工程時計は無効。対向経路の完全最終Save・全統計と全測定Tickの独立fresh品質は計測外。16sampleのp95は今回の最大と同じ。前工程の倍率と合算しない。
+
+|Runtime／fixture|平均ms：旧→接触→両方|中央値ms：旧→接触→両方|p95／最大ms：旧→接触→両方|割当B/Tick：旧→接触→両方|
+|---|---:|---:|---:|---:|
+|Core dense64|38.055644→38.438056→65.650481|35.5909→35.8033→61.9536|51.0608→47.5939→94.3968|2,839,894→2,830,809→2,830,809|
+|Native dense64|55.825869→54.304188→54.903006|54.6475→54.1067→54.0213|68.035→56.8652→61.8285|2,818,171.5→2,818,169→2,818,169|
+|Core rag4|5.858438→7.599475→9.035519|5.3363→6.006→6.6335|12.2273→21.0823→30.4816|255,491.5→256,257→255,486|
+|Native rag4|6.892300→6.809594→7.665913|6.7835→6.7899→6.8383|8.5138→7.3058→10.0751|301,465→301,462→301,462|
+
+dense測定の最後Prepare sample合計はcontact lookup15,635／key hit13,295、surface lookup4,384／key hit3,490で全構成・両runtime一致。旧index entries15,656／4,384を、新merge比較17,996／5,278へ置き換えた。全Tickの実行回数ではない。ragの測定窓にもcontact／surface lookup72と非ゼロwarmがあり、末尾manifold0や検証先頭8Tickだけから全測定を無作用と扱わない。Jobsはdense992／rag256で不変、割当減は小さい。Core contact-only ragの割当増・Gen0増（0→1）も保持する。
+
+別warm16／profile8の全体と準備（WarmStart込み）は次の通り。
+
+|Runtime／fixture|Total平均ms：旧→接触→両方|準備平均ms：旧→接触→両方|
+|---|---:|---:|
+|Core dense64|50.677713→44.821600→40.361500|9.805375→7.914563→6.681425|
+|Native dense64|56.094513→60.928488→59.772763|11.000288→11.641275→11.799188|
+|Core rag4|5.427750→4.324050→5.514613|1.501538→1.127613→1.496138|
+|Native rag4|8.462038→6.681813→7.115988|2.908088→2.122513→2.264200|
+
+Core denseの主窓とprofileが逆方向、Native denseのprofileは主窓に反して悪化した。Core denseのprofileではCollision13.608→13.088→10.842、Solver20.846→19.097→17.715msも変わり、照合だけの寄与とは分離できない。Native dense Collision18.847→20.225→20.070、Solver19.032→20.601→19.792ms。計測順・JIT／GC／CPU競合等の寄与は未分離で、原因を断定せず、良い結果が出るまで再計測しない。
+
+辞書依存と照合構造の削減自体は成功したが、通常経路へ採用するwhole Tickの安定した改善が不足した。接触だけもCore ragが悪化、面追加はNative ragを悪化させたため、両候補とも通常採用を見送り。productionのCore／Physics／Probe173sourceを前回受理済みledgerとbyte一致で復元した。数値を変えない試作でも性能悪化を無視して既定へ入れない。復元後の成功済みsuiteは繰り返さず、測定製品176sourceと復元production173sourceを別記録で区別した。
+
+次はBox SATで既に正規化した6軸のCanonicalAxis前の値を、同じpairのFace clipで使う候補。現在Facesは同じ2軸を4sideで再正規化する。workspace私有slotへ記録し、SAT15軸順・winner／tie・early return、signとQ32接触出力を維持すれば最大4回のsqrt／divisionを省ける。Plane／edgeと独立fresh品質検査は対象外。edgeのBigIntegerは分母と補間積がInt128を越え得るため、単純置換せず別工程とする。密集64Hz15.625ms、512ragdoll／数千active Body／ECS制作移行、host60FPS・長期は依然未達／未認証。
+
+原本は `artifacts/physics-large-world/stage18-warm-merge-v2/` の両runtime verify／cost、source/product ledger、identity、measured-source-match、production-restored、completion／cleanupと小さいprototype。弱いwarm assertionのv1 Buildは、非ゼロ再利用検査へ強化する前にsupersedeし、verify／costを実行していない。v1はBuild摘要・理由・不要ledgerのSHAだけを保持し、private cache8,065,242bytesと不要ledger37,685bytesを削除した。v2のprivate source／Build／product／CLI cache166,520,810bytesも削除し、今回合計174,623,737bytes（約175MB）を回収、22小ファイル約307KBだけを保持した。prototype patchのbaseline適用dry runも成功。共有tools／packagesと過去の原本を維持し、削除量をcleanup.jsonへ記録する。
+
 最新は18.4cの[接触面の対角応答再利用](../spec/physics-surface-metric-reuse-v1.md)。MakeRowのpre-softness kを直後の面XX／YYへ使い、同じ自己metricの再計算を削除した。173同source Core／Nativeで全Save・全統計61Tick、worker8、Load／Fork24、強制coordinate fallback16・実Spec再試行1、旧新late失敗保持／drain／retryと全verify bytes一致。dense同product短窓平均36.613→34.358／57.269→56.368ms、Core別profileの全体・準備悪化とrag Nativeの割当微増を保持する。実験Batched内採用、密集64Hz未達。次は接触warmの辞書再構築／lookupを昇順mergeへ置換し、その後に面warmへ適用する。cold Spec／一般bulk／SIMD／active・ECS制作移行は後続。以下18.4b以前の「最新」「次」は各時点の履歴。
 
 ## 工程18.4c：接触面の対角応答を直後の連立準備へ再利用

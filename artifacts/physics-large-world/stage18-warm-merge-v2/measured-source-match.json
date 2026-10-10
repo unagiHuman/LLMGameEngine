@@ -1,0 +1,6 @@
+{
+  "status": "passed",
+  "checkedFiles": 176,
+  "mismatches": [],
+  "scope": "Compiled Core/Physics/focused Probe inputs only, current physics checkout equals final frozen v2 source; no root rendering audit"
+}

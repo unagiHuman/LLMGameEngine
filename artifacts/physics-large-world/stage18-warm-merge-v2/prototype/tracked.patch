@@ -1,0 +1,171 @@
+diff --git a/eng/verify-physics-batched-foundation.ps1 b/eng/verify-physics-batched-foundation.ps1
+index 3c64858..1fe89e3 100644
+--- a/eng/verify-physics-batched-foundation.ps1
++++ b/eng/verify-physics-batched-foundation.ps1
+@@ -3,7 +3,7 @@
+ param(
+     [ValidateSet('Build','Verify','Identity','Cost','Cleanup')][string]$Action='Verify',
+     [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
+-    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric')][string]$Probe='Foundation',
++    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','WarmMerge')][string]$Probe='Foundation',
+     [string]$OutputDirectory='artifacts/physics-large-world/stage18-batched-foundation'
+ )
+ $ErrorActionPreference='Stop'
+@@ -75,7 +75,7 @@ try{
+         $taskCoreLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
+         $taskNativeLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-NativeAOT.json') -Raw|ConvertFrom-Json
+         if(($taskCoreLedger.source|ConvertTo-Json -Depth 8 -Compress) -cne ($taskNativeLedger.source|ConvertTo-Json -Depth 8 -Compress)){throw 'Runtime source ledgers differ'}
+-        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric')){
++        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','WarmMerge')){
+             $taskCompared=@()
+             foreach($taskProperty in $taskCoreReport.PSObject.Properties){
+                 if($taskProperty.Name -in @('framework','architecture','os','processorCount')){continue}
+@@ -180,7 +180,7 @@ try{
+         $taskExecutable=if($Runtime -eq 'NativeAOT'){Join-Path $taskProduct 'Engine.Physics.BatchedProbe.exe'}else{$taskDotnet}
+         [string[]]$taskArguments=if($Runtime -eq 'NativeAOT'){@()}else{@((Join-Path $taskProduct 'Engine.Physics.BatchedProbe.dll'))}
+         try{
+-            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};default{$taskMode}}
++            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};'WarmMerge'{'warm-merge-'+$taskMode};default{$taskMode}}
+             Invoke-TaskCommand ($Runtime+'-'+$taskMode) $taskExecutable ($taskArguments+@('--case',$taskCase,'--output',$taskReportDirectory))
+             Assert-TaskPassed $taskMode $Runtime
+         }finally{
+diff --git a/src/Engine.Physics.BatchedProbe/Program.cs b/src/Engine.Physics.BatchedProbe/Program.cs
+index d38d367..5e872a9 100644
+--- a/src/Engine.Physics.BatchedProbe/Program.cs
++++ b/src/Engine.Physics.BatchedProbe/Program.cs
+@@ -48,9 +48,9 @@ internal static partial class Program
+             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+             for (int i = 0; i < args.Length; i += 2)
+                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
+-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost")
++            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost" or "warm-merge-verify" or "warm-merge-cost")
+                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
+-                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost --output new-absolute-directory");
++                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost|warm-merge-verify|warm-merge-cost --output new-absolute-directory");
+             Directory.CreateDirectory(output);
+             using var stream = File.Create(Path.Combine(output, "report.json"));
+             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
+@@ -65,7 +65,8 @@ internal static partial class Program
+                 "body-access-verify" => VerifyBodyAccess(writer), "body-access-cost" => CostBodyAccess(writer),
+                 "bulk-box-verify" => VerifyBulkBox(writer), "bulk-box-cost" => CostBulkBox(writer),
+                 "preparation-jobs-verify" => VerifyPreparationJobs(writer), "preparation-jobs-cost" => CostPreparationJobs(writer),
+-                "surface-metric-verify" => VerifySurfaceMetric(writer), _ => CostSurfaceMetric(writer) };
++                "surface-metric-verify" => VerifySurfaceMetric(writer), "surface-metric-cost" => CostSurfaceMetric(writer),
++                "warm-merge-verify" => VerifyWarmMerge(writer), _ => CostWarmMerge(writer) };
+             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
+             return passed ? 0 : 1;
+         }
+diff --git a/src/Engine.Physics/Batched/BatchedConstraintSolver.Surfaces.cs b/src/Engine.Physics/Batched/BatchedConstraintSolver.Surfaces.cs
+index a62724c..7164716 100644
+--- a/src/Engine.Physics/Batched/BatchedConstraintSolver.Surfaces.cs
++++ b/src/Engine.Physics/Batched/BatchedConstraintSolver.Surfaces.cs
+@@ -21,7 +21,7 @@ internal sealed partial class BatchedConstraintSolver
+     private SurfaceRow[] _surfaces = [];
+     private long[] _surfaceRadii = [];
+     private WarmSurface[] _surfaceWarm = [], _nextSurfaceWarm = [];
+-    private readonly Dictionary<ContactKey, int> _surfaceWarmIndex = new();
++    private Dictionary<ContactKey, int>? _surfaceWarmIndex;
+     private int _surfaceWarmCount, _surfaceFrictionCount;
+     internal bool LegacySurfaceDiagonalPreparation { get; set; }
+     internal int SurfaceDiagonalReuseCountForProbe { get; private set; }
+@@ -41,18 +41,18 @@ internal sealed partial class BatchedConstraintSolver
+         Array.Copy(accepted._surfaceWarm, _surfaceWarm, accepted._surfaceWarmCount);
+         _surfaceWarmCount = accepted._surfaceWarmCount;
+         ContactManifoldCount = SurfaceFrictionFallbackCount = _surfaceFrictionCount = 0;
+-        _surfaceWarmIndex.Clear();
++        _surfaceWarmIndex?.Clear();
+     }
+     private void PrepareSurfaces(BatchedBodyStore store, BatchedSolverSettings settings)
+     {
+         ContactManifoldCount = SurfaceFrictionFallbackCount = _surfaceFrictionCount = 0;
+         SurfaceDiagonalReuseCountForProbe = SurfaceDiagonalLegacyMetricCountForProbe = 0;
++        ResetSurfaceWarmLookupDiagnostics();
+         if (_contactSolveMode != BatchedContactSolveMode.SurfaceManifolds) return;
+         EnsureSurfaceCapacity(ContactCount);
+         if (_surfaceRadii.Length < ContactCount) Array.Resize(ref _surfaceRadii, _contacts.Length);
+-        _surfaceWarmIndex.Clear();
+-        for (int i = 0; i < _surfaceWarmCount; i++) _surfaceWarmIndex.Add(_surfaceWarm[i].Key, i);
+-        int first = 0;
++        BeginSurfaceWarmLookup();
++        int first = 0, warmCursor = 0;
+         while (first < ContactCount)
+         {
+             int end = first + 1; var key = _warm[first].Key; var normal = _warm[first].Normal;
+@@ -110,7 +110,7 @@ internal sealed partial class BatchedConstraintSolver
+                     }
+                     _surfaceRadii[i] = radius; surface.MaximumRadius = Math.Max(surface.MaximumRadius, radius);
+                 }
+-                if (_surfaceWarmIndex.TryGetValue(key, out int oldIndex))
++                if (TryGetWarmSurfaceIndex(key, ref warmCursor, out int oldIndex))
+                 {
+                     var old = _surfaceWarm[oldIndex];
+                     if (old.Count == count && old.EligibleMask == surface.EligibleMask
+diff --git a/src/Engine.Physics/Batched/BatchedConstraintSolver.cs b/src/Engine.Physics/Batched/BatchedConstraintSolver.cs
+index 9cfbcc4..2dc66fa 100644
+--- a/src/Engine.Physics/Batched/BatchedConstraintSolver.cs
++++ b/src/Engine.Physics/Batched/BatchedConstraintSolver.cs
+@@ -19,7 +19,7 @@ internal sealed partial class BatchedConstraintSolver
+     private readonly BatchedContactSolveMode _contactSolveMode;
+     private readonly long[] _jointImpulses;
+     private readonly ScalarRow[] _ballRows, _hingeRows;
+-    private readonly Dictionary<ContactKey, int> _warmIndex = new();
++    private Dictionary<ContactKey, int>? _warmIndex;
+     private ContactRow[] _contacts = [];
+     private WarmContact[] _warm = [], _nextWarm = [];
+     private int _warmCount, _ballCount, _hingeCount;
+@@ -74,7 +74,7 @@ internal sealed partial class BatchedConstraintSolver
+         EnsureCapacity(accepted._warmCount);
+         Array.Copy(accepted._warm, _warm, accepted._warmCount); _warmCount = accepted._warmCount;
+         accepted._jointImpulses.CopyTo(_jointImpulses, 0); _frictionRaw = accepted._frictionRaw;
+-        ContactCount = _ballCount = _hingeCount = 0; _warmIndex.Clear();
++        ContactCount = _ballCount = _hingeCount = 0; _warmIndex?.Clear();
+         ResetSurfaceFrom(accepted);
+     }
+ 
+@@ -94,8 +94,8 @@ internal sealed partial class BatchedConstraintSolver
+         if (hRaw != S / (64 * settings.Substeps)) throw new RigidBodyException("BATCHED_STEP_SIZE");
+         if (manifold is not null && manifold.Length != contacts.Length) throw new RigidBodyException("BATCHED_MANIFOLD_GEOMETRY");
+         EnsureCapacity(contacts.Length);
+-        BeginLocalFramePreparation(store.Count); _warmIndex.Clear();
+-        for (int i = 0; i < _warmCount; i++) _warmIndex.Add(_warm[i].Key, i);
++        BeginLocalFramePreparation(store.Count); BeginContactWarmLookup();
++        int warmCursor = 0;
+         ContactCount = _ballCount = _hingeCount = 0; _frictionRaw = settings.FrictionRaw;
+         ContactKey previous = default;
+         for (int i = 0; i < contacts.Length; i++)
+@@ -125,7 +125,7 @@ internal sealed partial class BatchedConstraintSolver
+                         (Fix64.FromRaw(-incoming) * Fix64.FromRaw(settings.RestitutionRaw)).Raw) };
+             }
+             long normalImpulse = 0, xImpulse = 0, yImpulse = 0;
+-            if (!separated && _warmIndex.TryGetValue(key, out int oldIndex))
++            if (!separated && TryGetWarmContactIndex(key, ref warmCursor, out int oldIndex))
+             {
+                 var old = _warm[oldIndex];
+                 if (PhysicsVector3.Dot(old.Normal, contact.Normal).Raw >= 99 * S / 100
+@@ -424,7 +424,7 @@ internal sealed partial class BatchedConstraintSolver
+             }
+         }
+         EnsureCapacity(count); Array.Copy(warm, _warm, count); impulses.CopyTo(_jointImpulses, 0);
+-        _warmCount = count; ContactCount = _ballCount = _hingeCount = 0; _warmIndex.Clear();
++        _warmCount = count; ContactCount = _ballCount = _hingeCount = 0; _warmIndex?.Clear();
+         ReadSurfaceState(reader);
+     }
+     private void CheckKey(ContactKey key)
+diff --git a/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs b/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs
+index 7eb43a4..7eb9fe0 100644
+--- a/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs
++++ b/src/Engine.Physics/Batched/BatchedRigidWorld.Diagnostics.cs
+@@ -49,6 +49,13 @@ public sealed partial class BatchedRigidWorld
+     // Last accepted Prepare phase only; not all substeps or rejected/retry work.
+     internal int SurfaceDiagonalReuseCountForProbe => _acceptedSolver.SurfaceDiagonalReuseCountForProbe;
+     internal int SurfaceDiagonalLegacyMetricCountForProbe => _acceptedSolver.SurfaceDiagonalLegacyMetricCountForProbe;
++    internal void SetLegacyWarmLookupForProbe(bool legacyContacts, bool legacySurfaces)
++    {
++        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
++        _acceptedSolver.LegacyContactWarmLookup = _candidateSolver.LegacyContactWarmLookup = legacyContacts;
++        _acceptedSolver.LegacySurfaceWarmLookup = _candidateSolver.LegacySurfaceWarmLookup = legacySurfaces;
++    }
++    internal BatchedWarmLookupDiagnostics WarmLookupDiagnosticsForProbe => _acceptedSolver.WarmLookupDiagnosticsForProbe;
+     internal void ForceSurfaceFallbackForProbe()
+     {
+         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");

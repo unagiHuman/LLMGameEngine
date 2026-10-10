@@ -44,6 +44,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |18.4a（第一段階）|Box型別prepared判定、clip／出力／contact buffer再利用|170同source両runtimeのkernel全field／完全Save89Tick／worker16／Load・Fork56一致、容量失敗保持。dense短窓平均改善・割当約68%減、rag別profile悪化も保持。scalar、cold Spec／一般bulk／SIMDは残る|
 |18.4b（追加）|準備phaseのconjugate行列共有、幅16以下のrange＋finish Job融合|172同source両runtimeの全Save・統計162組／worker8／Load・Fork64一致、注入worker失敗とlate失敗の保持・drain・retry。dense準備削減、rag320→256／混在160→128Jobs。別profile／p95悪化も保持、密集64Hz未達|
 |18.4c（追加）|Surface X/YのMakeRow対角kを直後の自己metricへ再利用|173同source両runtimeの全Save・全統計61Tick／worker8／Load・Fork24一致、fallback／softness0／回転／static／Point／late失敗retry。dense短窓平均36.613→34.358／57.269→56.368ms、Core別profile悪化保持。密集64Hz未達、次は接触／面warm昇順merge|
+|18.4d（追加）|接触→面warmの辞書をcanonical昇順mergeへ置換して比較|試行完了・通常採用見送り。176同source両runtimeで全Save／全統計122比較／worker8／Load・Fork24、5遷移／失敗retry一致。Core dense38.056→65.650ms悪化・Native55.826→54.903ms、ragも悪化／profile逆方向。173sourceへbyte復元、小試作／原本保持・cache削除。次はBox SAT軸のFace clip再利用|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -99,3 +100,9 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 2026-10-10の「つぎよろ」で[対角応答契約](../spec/physics-surface-metric-reuse-v1.md)を実装。MakeRowの同じ左結合Q32のpre-softness kをX/Yから返し、元位置のXX／YYへ使う。scalar逆数とXY／YX、fallback、数値順と全公開状態は維持。173同source Core／Nativeの全Save・全統計61Tick／worker8／Load・Fork24、coordinatefallback16・Spec再試行1、旧新late失敗保持／drain／retryと全verify bytes一致。
 
 dense短窓平均36.613→34.358／57.269→56.368ms、Core別profileの全体／準備悪化、rag Core中央値／Native profileと割当微増を[進捗](physics-large-world-progress.md)へ保持した。完全一致と自己metric重複削減、主窓の小さい改善として実験Batched内に採用、密集64Hz未達。次は接触warmの辞書再構築／lookupを昇順cursor mergeへ、その後に面warmへ適用する。cold Spec／一般bulk／SIMD／active／ECS制作移行は別残務。成功した今回の限定検査を反復しない。
+
+## 18.4d：接触と面warmの昇順照合試作・通常採用見送り
+
+2026-10-10の「よろしく」で[試作契約](../spec/physics-warm-merge-v1.md)を確認した。昇順warmの独立cursorによりDictionary再構築／lookupを省き、数値・採用条件・v4／全統計を維持。176同source両runtimeで3構成の全Save・全統計122比較、worker8、Load／Fork24、非ゼロ再利用を含む5遷移・失敗drain／retryと全verify bytes一致。
+
+whole Tickの速度は安定せず、dense旧→両mergeの主窓はCore38.056→65.650ms悪化、Native55.826→54.903ms。ragも悪化、別profileは逆方向で照合だけの寄与を分離できないため、両候補とも通常採用を見送った。小さい再現patch／3sourceと悪化原本を残し、productionは前回受理済み173source／6903464へbyte一致で復元した。約175MBの私有cache／不要ログを削除、成功済みsuiteを繰り返さない。次はBox SATの正規化済み6軸を同pair Face clipへ再利用する一件。BigInteger edgeはwider整数／条件fallbackが必要で別工程、密集64Hz・active／ECS制作移行は残る。
