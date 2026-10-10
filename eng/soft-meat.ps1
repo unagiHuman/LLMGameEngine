@@ -6,6 +6,9 @@ param(
     [switch]$Progressive,
     [switch]$StrokeEnd,
     [switch]$Paced,
+    [switch]$Slice,
+    [ValidateRange(10,20)][double]$ThicknessMm=15,
+    [ValidateRange(1,60)][int]$CaptureEvery=4,
     [int]$Frames=1800,
     [int]$Warmup=180,
     [string]$OutputDirectory,
@@ -65,6 +68,8 @@ try{
         if($StrokeEnd){$taskArguments+=@('--stroke-end')}
         if($Paced){$taskArguments+=@('--pace60')}
         if($Record){$taskArguments+=@('--record')}
+        if($Slice){$taskArguments+=@('--slice','--thickness-mm',"$ThicknessMm")}
+        if($Record){$taskArguments+=@('--capture-every',"$CaptureEvery")}
         if($Benchmark -or $Record){$taskArguments+=@('--frames',"$Frames")}
         & $taskDotnet @taskArguments
     }

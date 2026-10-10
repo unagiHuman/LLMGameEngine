@@ -71,6 +71,48 @@ public static class SoftMeatChecks
         Check("progressive-600-frame-actual-three-pieces",progressive.Pieces==3&&progressive.Accepted>=3,progressive.Detail);
         Check("stroke-end-600-frame-numerical-bounds",committed.Stable,committed.Detail);
         Check("stroke-end-600-frame-actual-three-pieces",committed.Pieces==3&&committed.Accepted==3,committed.Detail);
+        rows.AddRange(RunSlice());
+        return rows.ToArray();
+    }
+
+    public static SoftMeatCheck[] RunSlice()
+    {
+        var rows=new List<SoftMeatCheck>();
+        foreach(double thickness in new[]{.010,.015,.020})
+        {
+            var model=SoftMeatModel.CreateSliceBlock(thickness);var initial=model.Inspect();
+            string prePush=model.StateFingerprint();bool noEarlyPush=!model.ApplyBladePush()&&prePush==model.StateFingerprint();
+            bool pushed=false,stable=true;int detachedFrame=-1,settledAt=-1,settledFrames=0;
+            double peakBend=0,peakRigidRms=0,penetration=0,minRatio=1;
+            for(int frame=0;frame<600;frame++)
+            {
+                if(frame is >=60 and <=120)
+                {
+                    float x=(float)model.SlicePlaneX,y0=.60f-(frame-60)*.11f/60,y1=.60f-(frame+1-60)*.11f/60;
+                    model.CutSweep(new(x,y0,.07f),new(x,y0,-.07f),new(x,y1,.07f),new(x,y1,-.07f));
+                    if(model.PieceCount==2&&!pushed)pushed=model.ApplyBladePush();
+                }
+                model.Step(SoftMeatModel.FixedStep);model.Step(SoftMeatModel.FixedStep);
+                var slice=model.InspectSlice();var volume=model.Inspect();
+                stable&=slice.IsFinite&&volume.IsFinite;minRatio=Math.Min(minRatio,volume.MinimumVolumeRatio);
+                if(slice.Detached)
+                {
+                    if(detachedFrame<0)detachedFrame=frame;
+                    peakBend=Math.Max(peakBend,slice.BendingMetres);peakRigidRms=Math.Max(peakRigidRms,slice.RigidFitRmsMetres);
+                    penetration=Math.Max(penetration,slice.BlockPenetrationMetres);
+                }
+                settledFrames=slice.Settled?settledFrames+1:0;
+                if(settledFrames==30&&settledAt<0)settledAt=frame;
+            }
+            var final=model.InspectSlice();var finalVolume=model.Inspect();
+            string name=$"slice-{thickness*1000:0}mm";
+            string detail=$"detached={detachedFrame}, settled30={settledAt}, bend={peakBend*1000:F3}mm, rigid-fit RMS={peakRigidRms*1000:F3}mm, tilt={final.TiltDegrees:F2}deg, height={(final.MaximumY-SoftMeatModel.FloorHeight)*1000:F3}mm, RMS/max speed={final.RmsSpeed:G4}/{final.MaximumSpeed:G4}m/s, contacts={final.FloorContacts}, block penetration={penetration:G4}m, tets/nodes={model.TetCount}/{model.NodeCount}, rejected={model.RejectedSteps}.";
+            rows.Add(new(name+"-actual-separation-and-flex",noEarlyPush&&pushed&&model.PieceCount==2&&detachedFrame>=0&&peakBend>.001&&peakRigidRms>.001,detail));
+            rows.Add(new(name+"-gravity-fall-and-board-rest",settledAt>detachedFrame&&final.Settled&&final.TiltDegrees>=75&&final.FloorContacts>=3&&final.MinimumY>=SoftMeatModel.FloorHeight-1e-7&&penetration<=.001,detail));
+            bool conserved=Math.Abs(finalVolume.RestVolume-initial.RestVolume)<1e-10&&Math.Abs(finalVolume.Mass-initial.Mass)<1e-9&&Math.Abs(final.Mass-1040*.08*.10*thickness)<1e-9;
+            rows.Add(new(name+"-stable-volume-and-mass",stable&&conserved&&minRatio>=.2&&model.RejectedSteps==0&&model.AppliedSteps==1200&&model.TetCount<=SoftMeatModel.MaximumTets&&model.NodeCount<=SoftMeatModel.MaximumNodes&&model.InspectTopology().IsConforming,detail));
+            string after=model.StateFingerprint();rows.Add(new(name+"-knife-impulse-only-once",!model.ApplyBladePush()&&after==model.StateFingerprint(),"A repeated knife push leaves the already-pushed model unchanged."));
+        }
         return rows.ToArray();
     }
     public static CutResult FullCut(SoftMeatModel model,float x)=>model.CutSweep(

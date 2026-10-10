@@ -2,10 +2,15 @@
 
 `codex/venison-butchery` の独立Windows CoreCLRサンプル。肉をつかむと体積が変形し、マウスで選んだ位置・向きの刃で切れ込みを入れ、横断すると分離する。分離した片も柔らかく、再びつかみ、再切断できる。
 
+1〜2cmの一枚を切り、たわんでまな板に倒れる追加モードは、`-Slice`で起動する。Sで肉塊を戻して有限刃の切断を開始する。既定は1.5cm、`-ThicknessMm 10`〜`20`で厚さを選べる。左でつかむ・右で自由切断・中で視点変更・R/C/Escも使える。[スライスの契約](../../spec/soft-meat-slice-v1.md)／[今回の実録画と測定](../../plans/soft-meat-slice-progress.md)を参照する。代表15mmの切断から静止までの常時60FPSは未達。
+
 このcheckoutで起動する。
 
 ```powershell
 pwsh -File eng/soft-meat.ps1
+
+# 1.5cmスライス。起動した窓でSを押す。
+pwsh -File eng/soft-meat.ps1 -Slice -ThicknessMm 15
 ```
 
 | 操作 | 動作 |
@@ -14,6 +19,7 @@ pwsh -File eng/soft-meat.ps1
 | 右ドラッグ | 深い刃で連続切断。肉の外から内側を横切ってもよい |
 | Shift＋右ドラッグ | 浅い切れ込み |
 | 中ドラッグ | 視点を回す。次の切断面の向きも変わる |
+| S（Sliceモード） | 新しい肉塊で一枚を切断し、転倒・静止まで観察する |
 | R / C / Esc | リセット / 診断画像を保存 / 終了 |
 
 赤い肉塊と明るい断面を、既存の公開Vulkan描画APIへ渡す。皮・骨・調理は次の工程。操作、計算、切断予算と近似の詳細は[契約](../../spec/soft-meat-sample-v1.md)、このPCの実測値と実録画は[進捗](../../plans/soft-meat-sample-progress.md)を参照する。
@@ -27,6 +33,10 @@ pwsh -File eng/soft-meat.ps1 -Benchmark -Paced -Frames 1800 -Warmup 600
 
 # 実画面の録画。録画の時間はFPS評価へ使わない。
 pwsh -File eng/soft-meat.ps1 -Benchmark -Paced -Record -Frames 600 -Warmup 0
+
+# スライスの主測定と、30fpsの実画像記録を別runにする。
+pwsh -File eng/soft-meat.ps1 -Slice -Benchmark -Paced -Frames 1800 -Warmup 600
+pwsh -File eng/soft-meat.ps1 -Slice -Benchmark -Paced -Record -CaptureEvery 2 -Frames 600 -Warmup 0
 ```
 
 出力は `artifacts/soft-meat/run-*`。`report.json`、`frames.jsonl`、`cuts.json`を残し、終了時にproducer／consumer両側のGPU資源を回収する。`-OutputDirectory`で新しい保存先を指定できる。`-ShadersDirectory`は既存の固定forward SPIR-V一式を指定する。省略時は祖先checkoutの工具・Shader cacheを使い、工具を自動downloadしない。

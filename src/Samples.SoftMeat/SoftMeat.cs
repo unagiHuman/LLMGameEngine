@@ -10,6 +10,12 @@ public readonly record struct SoftMeatDiagnostics(bool IsFinite, double RestVolu
     double MinimumVolumeRatio, double MaximumStrain, int SurfaceTriangles, int CutTriangles);
 public readonly record struct SoftMeatTopologyDiagnostics(bool IsConforming, int UnmatchedInternalFaces,
     int NonManifoldFaces, int BoundaryFaceMismatches, int NonManifoldSurfaceEdges);
+public readonly record struct SoftMeatSliceDiagnostics(bool Enabled, bool Detached, double Thickness,
+    int Nodes, double Mass, Vector3 Center, double TiltDegrees, double BendingMetres,
+    double RigidFitRmsMetres, double RigidFitMaximumMetres,
+    double RmsSpeed, double MaximumSpeed, int FloorContacts, double MinimumY, double MaximumY,
+    int BlockContacts, double BlockPenetrationMetres,
+    bool Settled, bool IsFinite);
 
 /// <summary>
 /// A bounded CPU experiment, not the Engine.Physics contract. Authoritative positions,
@@ -30,6 +36,14 @@ public sealed class SoftMeatModel
     private Grab? grab;
     private List<MaterialPlane> materialPlanes=[];
     private D[] savedPosition=[],savedVelocity=[];
+    private double strainModulus=6500, volumeModulus=70000, damping=1;
+    private bool bladePushApplied;
+    private int[] sliceContactIds=[],blockContactIds=[];
+    private long sliceContactRevision=-1;
+    private bool sliceDetached;
+    public bool IsSliceMode { get; private set; }
+    public double SliceThickness { get; private set; }
+    public double SlicePlaneX => .10-SliceThickness;
     public long RejectedSteps { get; private set; }
     public long AppliedSteps { get; private set; }
     public long StepCalls => AppliedSteps+RejectedSteps;
@@ -50,12 +64,26 @@ public sealed class SoftMeatModel
         }
     }
 
-    public SoftMeatModel()
+    public SoftMeatModel():this(Enumerable.Range(0,5).Select(x=>-.36+.72*x/4).ToArray(),.51,.28,2,-.20,.40,3) { }
+
+    /// <summary>A .20 x .08 x .10m volume block with two cells through the
+    /// proposed slice thickness. This changes resolution and material, not pose
+    /// animation: separated material keeps the same XPBD volume solver.</summary>
+    public static SoftMeatModel CreateSliceBlock(double thickness=.015)
     {
-        const int nx = 4, ny = 2, nz = 3;
+        if(!double.IsFinite(thickness)||thickness<.01||thickness>.02)throw new ArgumentOutOfRangeException(nameof(thickness));
+        double plane=.10-thickness;
+        var result=new SoftMeatModel([-.10,-.055,-.01,.035,.070,plane,plane+thickness/2,.10],.501,.08,4,-.05,.10,5)
+        {IsSliceMode=true,SliceThickness=thickness,strainModulus=1800,volumeModulus=70000,damping=2.5};
+        return result;
+    }
+
+    private SoftMeatModel(double[] xs,double bottom,double height,int ny,double back,double depth,int nz)
+    {
+        int nx=xs.Length-1;
         int Id(int x, int y, int z) => (z * (ny + 1) + y) * (nx + 1) + x;
         for (int z = 0; z <= nz; z++) for (int y = 0; y <= ny; y++) for (int x = 0; x <= nx; x++)
-            nodes.Add(new(new(-.36 + .72 * x / nx, .51 + .28 * y / ny, -.20 + .40 * z / nz)));
+            nodes.Add(new(new(xs[x],bottom+height*y/ny,back+depth*z/nz)));
         for (int z = 0; z < nz; z++) for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++)
         {
             int a = Id(x,y,z), b = Id(x+1,y,z), c = Id(x+1,y+1,z), d = Id(x,y+1,z);
@@ -77,12 +105,13 @@ public sealed class SoftMeatModel
     public void Step(double dt)
     {
         if (!double.IsFinite(dt) || dt <= 0 || dt > 1.0 / 30) throw new ArgumentOutOfRangeException(nameof(dt));
+        if(IsSliceMode)PrepareSliceContact();
         if(savedPosition.Length!=nodes.Count) { savedPosition=new D[nodes.Count]; savedVelocity=new D[nodes.Count]; }
         for(int i=0;i<nodes.Count;i++)
         {
             var n=nodes[i]; savedPosition[i]=n.P; savedVelocity[i]=n.Velocity;
             n.Old = n.P;
-            n.Velocity = (n.Velocity + new D(0,-9.81 * dt,0)) * Math.Exp(-1.0 * dt);
+            n.Velocity = (n.Velocity + new D(0,-9.81 * dt,0)) * Math.Exp(-damping * dt);
             n.P += n.Velocity * dt;
         }
         foreach (var t in tets) Array.Clear(t.Lambda);
@@ -110,6 +139,7 @@ public sealed class SoftMeatModel
                 for (int i = 0; i < 3; i++) nodes[g.Ids[i]].P += correction * (g.Weights[i] / nodes[g.Ids[i]].Mass);
             }
             foreach (var n in nodes) if (n.P.Y < FloorHeight) n.P = n.P with { Y = FloorHeight };
+            SolveSliceBlockContact();
         }
         // Contact and a small-cell volume barrier share an active set: a floor
         // node cannot be pushed downward by the volume correction. A floor clamp
@@ -118,6 +148,7 @@ public sealed class SoftMeatModel
         {
             foreach(var t in tets)SolveVolumeBarrier(t);
             foreach(var n in nodes)if(n.P.Y<FloorHeight)n.P=n.P with{Y=FloorHeight};
+            SolveSliceBlockContact();
         }
         foreach (var n in nodes)
         {
@@ -134,6 +165,28 @@ public sealed class SoftMeatModel
         else AppliedSteps++;
     }
 
+    // Slice-only bounded contact proxy: the main piece's current AABB is a
+    // one-sided +X obstacle. It follows the simulated main piece but supplies no
+    // reciprocal impulse. This is not general soft-body or fragment self-contact.
+    private void SolveSliceBlockContact()
+    {
+        if(!IsSliceMode||!sliceDetached)return;
+        var (lo,hi)=BlockContactBounds();
+        foreach(int id in sliceContactIds)
+        {
+            var n=nodes[id];
+            if(n.P.Y>=lo.Y-1e-8&&n.P.Y<=hi.Y&&n.P.Z>=lo.Z&&n.P.Z<=hi.Z&&n.P.X>=lo.X&&n.P.X<hi.X+.00005)
+                n.P=n.P with{X=hi.X+.00005};
+        }
+    }
+
+    private (D Minimum,D Maximum) BlockContactBounds()
+    {
+        D lo=new(double.PositiveInfinity,double.PositiveInfinity,double.PositiveInfinity),hi=-lo;
+        foreach(int id in blockContactIds){lo=D.Min(lo,nodes[id].P);hi=D.Max(hi,nodes[id].P);}
+        return(lo,hi);
+    }
+
     private void SolveStrain(Tet t, int i, int j, double dt)
     {
         var a = nodes[t.V[0]].P; var e1 = nodes[t.V[1]].P-a; var e2 = nodes[t.V[2]].P-a; var e3 = nodes[t.V[3]].P-a;
@@ -142,13 +195,13 @@ public sealed class SoftMeatModel
         double c = D.Dot(fi,fj) - (i == j ? 1 : 0);
         var g1 = fj*t.Inv[0,i]+fi*t.Inv[0,j]; var g2 = fj*t.Inv[1,i]+fi*t.Inv[1,j]; var g3 = fj*t.Inv[2,i]+fi*t.Inv[2,j];
         int k = i == j ? i : i == 0 ? j+2 : 5;
-        Solve(t,c,-g1-g2-g3,g1,g2,g3,1.0/(6500*t.Volume),dt,k);
+        Solve(t,c,-g1-g2-g3,g1,g2,g3,1.0/(strainModulus*t.Volume),dt,k);
     }
     private void SolveVolume(Tet t, double dt)
     {
         var a=nodes[t.V[0]].P; var b=nodes[t.V[1]].P-a; var c=nodes[t.V[2]].P-a; var d=nodes[t.V[3]].P-a;
         var g1=D.Cross(c,d)/(6*t.Volume); var g2=D.Cross(d,b)/(6*t.Volume); var g3=D.Cross(b,c)/(6*t.Volume);
-        Solve(t,D.Dot(b,D.Cross(c,d))/(6*t.Volume)-1,-g1-g2-g3,g1,g2,g3,1.0/(70000*t.Volume),dt,6);
+        Solve(t,D.Dot(b,D.Cross(c,d))/(6*t.Volume)-1,-g1-g2-g3,g1,g2,g3,1.0/(volumeModulus*t.Volume),dt,6);
     }
     private void SolveVolumeBarrier(Tet t)
     {
@@ -191,6 +244,112 @@ public sealed class SoftMeatModel
     public void MoveGrab(Vector3 target) { if(grab is { } g && TryCommand(target,out var p)) g.Target=p; }
     public void ReleaseGrab()=>grab=null;
 
+    /// <summary>A one-shot, mass-proportional knife-contact impulse on the
+    /// detached slice's upper region. Subsequent motion uses only the ordinary
+    /// gravity, elastic constraints and board contact; no rotation is prescribed.</summary>
+    public bool ApplyBladePush(double upperSpeed=.12)
+    {
+        if(!double.IsFinite(upperSpeed)||upperSpeed<0||upperSpeed>.25)throw new ArgumentOutOfRangeException(nameof(upperSpeed));
+        if(!IsSliceMode||bladePushApplied)return false;
+        var (ids,detached)=SliceNodes();if(!detached)return false;
+        foreach(int id in ids)
+        {
+            var n=nodes[id];double weight=Math.Clamp(((n.Rest.Y-.501)/.08-.25)/.75,0,1);
+            n.Velocity+=new D(upperSpeed*weight,0,0);
+        }
+        bladePushApplied=true;return true;
+    }
+
+    public SoftMeatSliceDiagnostics InspectSlice()
+    {
+        if(!IsSliceMode)return default;
+        var (ids,detached)=SliceNodes();double mass=0,speedSquared=0,maximumSpeedSquared=0;
+        double minimumY=double.PositiveInfinity,maximumY=double.NegativeInfinity;int contact=0;D center=default;
+        var bandMass=new double[5];var bandCenter=new D[5];var bandRest=new D[5];bool finite=true;
+        foreach(int id in ids)
+        {
+            var n=nodes[id];mass+=n.Mass;center+=n.P*n.Mass;
+            speedSquared+=n.Mass*n.Velocity.Squared;maximumSpeedSquared=Math.Max(maximumSpeedSquared,n.Velocity.Squared);
+            minimumY=Math.Min(minimumY,n.P.Y);maximumY=Math.Max(maximumY,n.P.Y);
+            if(n.P.Y<=FloorHeight+.0003)contact++;
+            int band=Math.Clamp((int)Math.Round((n.Rest.Y-.501)/.02),0,4);
+            bandMass[band]+=n.Mass;bandCenter[band]+=n.P*n.Mass;bandRest[band]+=n.Rest*n.Mass;
+            finite&=n.P.Finite&&n.Velocity.Finite&&double.IsFinite(n.Mass)&&n.Mass>0;
+        }
+        if(mass>0)center/=mass;
+        for(int b=0;b<5;b++)if(bandMass[b]>0){bandCenter[b]/=bandMass[b];bandRest[b]/=bandMass[b];}
+        var fit=RigidFit(ids,center,mass);
+        D axis=bandCenter[4]-bandCenter[0];
+        double tilt=Math.Acos(Math.Clamp(fit.Rotate(new(0,1,0)).Y,-1,1))*180/Math.PI;
+        double bend=0;
+        for(int b=1;b<4;b++)if(bandMass[b]>0)
+        {
+            var restCurve=bandRest[b]-(bandRest[0]+(bandRest[4]-bandRest[0])*(b/4.0));
+            bend=Math.Max(bend,(bandCenter[b]-(bandCenter[0]+axis*(b/4.0))-fit.Rotate(restCurve)).Length);
+        }
+        double rms=mass>0?Math.Sqrt(speedSquared/mass):0,maxSpeed=Math.Sqrt(maximumSpeedSquared);
+        bool settled=detached&&tilt>=75&&maximumY-FloorHeight<=SliceThickness+.015&&rms<=.005&&maxSpeed<=.02&&contact>=3;
+        int blockContacts=0;double penetration=0;
+        if(detached)
+        {
+            var (lo,hi)=BlockContactBounds();
+            foreach(int id in ids)
+            {
+                var p=nodes[id].P;
+                if(p.Y>=lo.Y-1e-8&&p.Y<=hi.Y&&p.Z>=lo.Z&&p.Z<=hi.Z&&p.X>=lo.X)
+                {if(p.X<=hi.X+.0002)blockContacts++;penetration=Math.Max(penetration,Math.Max(0,hi.X-p.X));}
+            }
+        }
+        return new(true,detached,SliceThickness,ids.Length,mass,center.Float,tilt,bend,fit.Rms,fit.Maximum,rms,maxSpeed,contact,minimumY,maximumY,blockContacts,penetration,settled,finite);
+    }
+
+    // Mass-weighted Horn quaternion fit removes rigid translation and rotation
+    // from the bending evidence. It uses authoritative volume nodes, including
+    // each node's lumped mass once, rather than duplicated rendering vertices.
+    private (Func<D,D> Rotate,double Rms,double Maximum) RigidFit(int[] ids,D center,double mass)
+    {
+        D restCenter=default;foreach(int id in ids)restCenter+=nodes[id].Rest*nodes[id].Mass;restCenter/=mass;
+        var s=new double[3,3];
+        foreach(int id in ids)
+        {
+            var n=nodes[id];var a=n.Rest-restCenter;var b=n.P-center;
+            double[] av=[a.X,a.Y,a.Z],bv=[b.X,b.Y,b.Z];
+            for(int i=0;i<3;i++)for(int j=0;j<3;j++)s[i,j]+=n.Mass*av[i]*bv[j];
+        }
+        double trace=s[0,0]+s[1,1]+s[2,2];
+        double[,] eigen={{trace,s[1,2]-s[2,1],s[2,0]-s[0,2],s[0,1]-s[1,0]},
+            {s[1,2]-s[2,1],s[0,0]-s[1,1]-s[2,2],s[0,1]+s[1,0],s[0,2]+s[2,0]},
+            {s[2,0]-s[0,2],s[0,1]+s[1,0],-s[0,0]+s[1,1]-s[2,2],s[1,2]+s[2,1]},
+            {s[0,1]-s[1,0],s[0,2]+s[2,0],s[1,2]+s[2,1],-s[0,0]-s[1,1]+s[2,2]}};
+        double shift=0;for(int i=0;i<4;i++){double row=0;for(int j=0;j<4;j++)row+=Math.Abs(eigen[i,j]);shift=Math.Max(shift,row);}
+        double[] q=[1,0,0,0],next=new double[4];
+        for(int iteration=0;iteration<40;iteration++)
+        {
+            double length=0;for(int i=0;i<4;i++){next[i]=shift*q[i];for(int j=0;j<4;j++)next[i]+=eigen[i,j]*q[j];length+=next[i]*next[i];}
+            if(length<1e-30)break;length=Math.Sqrt(length);for(int i=0;i<4;i++)q[i]=next[i]/length;
+        }
+        D imaginary=new(q[1],q[2],q[3]);
+        D Rotate(D v)=>v+D.Cross(imaginary,D.Cross(imaginary,v)+v*q[0])*2;
+        double squared=0,maximum=0;
+        foreach(int id in ids){var n=nodes[id];double residual=(n.P-center-Rotate(n.Rest-restCenter)).Squared;squared+=n.Mass*residual;maximum=Math.Max(maximum,residual);}
+        return(Rotate,Math.Sqrt(squared/mass),Math.Sqrt(maximum));
+    }
+
+    private (int[] Ids,bool Detached) SliceNodes()
+    {
+        PrepareSliceContact();return(sliceContactIds,sliceDetached);
+    }
+    private void PrepareSliceContact()
+    {
+        if(sliceContactRevision==TopologyRevision)return;
+        var labels=ComponentLabels();int tip=0;
+        for(int i=1;i<nodes.Count;i++)if(nodes[i].Rest.X>nodes[tip].Rest.X)tip=i;
+        int selected=labels[tip];bool detached=labels.Any(label=>label!=selected);
+        sliceContactIds=Enumerable.Range(0,nodes.Count).Where(i=>detached?labels[i]==selected:nodes[i].Rest.X>=SlicePlaneX-PlaneEpsilon).ToArray();
+        blockContactIds=detached?Enumerable.Range(0,nodes.Count).Where(i=>labels[i]!=selected).ToArray():[];
+        sliceDetached=detached;sliceContactRevision=TopologyRevision;
+    }
+
     public CutResult CutSweep(Vector3 bladeA0,Vector3 bladeB0,Vector3 bladeA1,Vector3 bladeB1)
     {
         if(cuts>=MaximumCuts) return new(false,"CUT_LIMIT_OLD_STATE_HELD",0);
@@ -224,7 +383,7 @@ public sealed class SoftMeatModel
         return new(true,"LOCAL_CELL_CUT_ACCEPTED",affected);
     }
 
-    private static int CoherentCut(List<Node> ns,ref List<Tet> ts,List<MaterialPlane> planes,D worldPoint,D worldNormal,Triangle[] region)
+    private int CoherentCut(List<Node> ns,ref List<Tet> ts,List<MaterialPlane> planes,D worldPoint,D worldNormal,Triangle[] region)
     {
         // A repeated coplanar stroke follows its first material-space cut plane.
         // This is a bounded authoring approximation: it does not continuously
@@ -245,6 +404,13 @@ public sealed class SoftMeatModel
             var restPoint=rest0+r1*bary.X+r2*bary.Y+r3*bary.Z;
             D Column(int k)=>x*first.Inv[0,k]+y*first.Inv[1,k]+z*first.Inv[2,k];
             var restNormal=new D(D.Dot(worldNormal,Column(0)),D.Dot(worldNormal,Column(1)),D.Dot(worldNormal,Column(2))).Normalized;
+            // The bounded slice fixture authors one known material plane in its
+            // mesh. First real world contact still supplies the finite patch's
+            // affine map. Holding that authored plane avoids a micron-wide cell
+            // beside the same mesh plane after the block settles under gravity.
+            // Other planes and the ordinary free-cut mode retain the old mapping.
+            if(IsSliceMode&&worldNormal.X>.999999&&Math.Abs(offset-SlicePlaneX)<.00002)
+            {restPoint=new(SlicePlaneX,.501,0);restNormal=new(1,0,0);}
             var w0=D.Cross(y,z)/det;var w1=D.Cross(z,x)/det;var w2=D.Cross(x,y)/det;
             D RestColumn(int k)=>r1*(k==0?w0.X:k==1?w0.Y:w0.Z)+r2*(k==0?w1.X:k==1?w1.Y:w1.Z)+r3*(k==0?w2.X:k==1?w2.Y:w2.Z);
             held=new(worldNormal,offset,restPoint,restNormal,p0,rest0,RestColumn(0),RestColumn(1),RestColumn(2));planes.Add(held);
@@ -542,14 +708,17 @@ public sealed class SoftMeatModel
         w.Write(tets.Count); foreach(var t in tets) { foreach(int id in t.V) w.Write(id); w.Write(t.Tags); foreach(double lambda in t.Lambda) w.Write(lambda); }
         w.Write(grab is not null); if(grab is { } g) { foreach(int id in g.Ids) w.Write(id); foreach(double weight in g.Weights) w.Write(weight); w.Write(g.Target.X); w.Write(g.Target.Y); w.Write(g.Target.Z); }
         w.Write(AppliedSteps);w.Write(RejectedSteps);w.Write(materialPlanes.Count);
+        w.Write(IsSliceMode);w.Write(SliceThickness);w.Write(strainModulus);w.Write(volumeModulus);w.Write(damping);w.Write(bladePushApplied);
         foreach(var p in materialPlanes)foreach(double v in new[]{p.WorldNormal.X,p.WorldNormal.Y,p.WorldNormal.Z,p.WorldOffset,p.RestPoint.X,p.RestPoint.Y,p.RestPoint.Z,p.RestNormal.X,p.RestNormal.Y,p.RestNormal.Z,p.WorldOrigin.X,p.WorldOrigin.Y,p.WorldOrigin.Z,p.RestOrigin.X,p.RestOrigin.Y,p.RestOrigin.Z,p.MapX.X,p.MapX.Y,p.MapX.Z,p.MapY.X,p.MapY.Y,p.MapY.Z,p.MapZ.X,p.MapZ.Y,p.MapZ.Z})w.Write(v);
         w.Flush(); return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));
     }
     private int Components()
+        =>ComponentLabels().Distinct().Count();
+    private int[] ComponentLabels()
     {
         var parent=Enumerable.Range(0,nodes.Count).ToArray(); int Find(int x) { while(parent[x]!=x) { parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
         foreach(var t in tets) for(int i=1;i<4;i++) { int a=Find(t.V[0]),b=Find(t.V[i]); parent[b]=a; }
-        return Enumerable.Range(0,nodes.Count).Select(Find).Distinct().Count();
+        return Enumerable.Range(0,nodes.Count).Select(Find).ToArray();
     }
     private static bool TryCommand(Vector3 value,out D result)
     {

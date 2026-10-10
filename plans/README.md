@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-10の鹿肉開発追加：[1〜2cmスライス・たわみ・転倒と実測](soft-meat-slice-progress.md)／[契約](../spec/soft-meat-slice-v1.md)。代表15mmの一枚を有限刃で切り離し、体積XPBDでたわみ・重力転倒・床での静止を制作した。CPU39確認、同製品の実PNG300と状態／資源回収を確認。600frame warmup後の切断〜静止351frameは中央値8.5302ms／p95 16.9189ms／最大35.6258ms、20超過で常時60未達。予定材料面20µm未満と+X一方向の非反作用AABB proxy・自己接触なしの限定Sampleで、性能残務を保持する。以下の自由切断はその工程の結果。
+
 2026-10-10の鹿肉開発：[柔らかい肉の自由切断Sampleと実測](soft-meat-sample-progress.md)／[操作入口](../src/Samples.SoftMeat/README.md)／[契約](../spec/soft-meat-sample-v1.md)。`codex/venison-butchery`で肉のgrab・浅切り・分離・断片の再grab／再切断を実装。適合tet接続、CPU27確認、実1080p録画、GPU共有・資源回収を確認した。60Hz測定は平均60.0347frame開始/秒、切断960frameの中央値8.032ms／p95 15.040ms／最大30.058ms、35超過で常時60未達。微小要素となる反復切断は旧状態を保持する制限あり。[剥皮・骨・調理の全体計画](venison-butchery-sample-plan.md)は後続へ保持する。
 
 2026-10-10のVFX追加：[着弾・爆発Sample](vfx-hit-samples-progress.md)／[有限clockと保存契約](../spec/vfx-hit-samples-v1.md)。飛来tracer・閃光・方向付き火花と、膨らむ体積火球・上昇煙・火の粉・地表衝撃波を独立制作した。受理済み全Engine／Live DLL再利用、着弾8Pass／0History・爆発20Pass／4History。限定focused各14と資源回収、owned234,815／479,604bytes・同Scene bindingなしcold、各1080p共有360／Camera359変更・通常画像転送0を確認。[AI素材と実録画](../assets/showcase/README.md)。一般衝突・damage・流体／物理破壊、SDK／他Target／安定60・全root Buildの認証とは区別する。

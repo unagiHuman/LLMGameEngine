@@ -8,7 +8,7 @@ internal sealed record MouseState(int X, int Y, int Width, int Height, bool Left
     bool Shallow, bool Reset, bool Capture, bool Close, bool Cancelled=false,
     bool LeftPressed=false, bool LeftReleased=false, bool RightPressed=false, bool RightReleased=false,
     int DownX=0,int DownY=0,int UpX=0,int UpY=0,bool RightPressShallow=false,int LeftDownX=0,int LeftDownY=0,
-    ButtonEdge[]? Edges=null);
+    ButtonEdge[]? Edges=null,bool SliceTrigger=false);
 
 // Input belongs to this sample. The existing Vulkan presenter owns the image.
 internal sealed class MeatWindow : IDisposable
@@ -30,6 +30,7 @@ internal sealed class MeatWindow : IDisposable
     private int downX,downY,upX,upY;
     private int leftDownX,leftDownY;
     private bool rightPressShallow;
+    private bool sliceTrigger;
     private readonly List<ButtonEdge> edges=[];
     internal nint Image { get; private set; }
     internal MeatWindow()
@@ -62,10 +63,11 @@ internal sealed class MeatWindow : IDisposable
     {
         GetClientRect(Image, out var rect);
         var result = new MouseState(x, y, rect.Right, rect.Bottom, left, right, middle, shallow, reset, capture, close,cancelled,
-            leftPressed,leftReleased,rightPressed,rightReleased,downX,downY,upX,upY,rightPressShallow,leftDownX,leftDownY,edges.ToArray());
+            leftPressed,leftReleased,rightPressed,rightReleased,downX,downY,upX,upY,rightPressShallow,leftDownX,leftDownY,edges.ToArray(),sliceTrigger);
         reset = capture = cancelled = false;
         leftPressed=leftReleased=rightPressed=rightReleased=false;
         edges.Clear();
+        sliceTrigger=false;
         return result;
     }
     private void Edge(string kind,int px,int py)
@@ -128,6 +130,7 @@ internal sealed class MeatWindow : IDisposable
                     if (wp == 0x1b) window.close = true;
                     if (wp == 0x52 && ((long)lp & (1L << 30)) == 0) window.reset = true;
                     if (wp == 0x43) window.capture = true;
+                    if (wp == 0x53 && ((long)lp & (1L << 30)) == 0) window.sliceTrigger = true;
                 }
                 return 0;
             }

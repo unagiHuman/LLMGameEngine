@@ -4,6 +4,8 @@
 
 開発ブランチは `codex/venison-butchery`。ユーザーの追加指示に従い、最初の制作単位を **柔らかい肉をつかみ、自由な刃操作で切り進め、分離した肉を再切断できる最小サンプルと、このPCの60FPS実測** へ変更した。[操作入口](../src/Samples.SoftMeat/README.md)・[実装契約](../spec/soft-meat-sample-v1.md)・[制作と実測の進捗](soft-meat-sample-progress.md)を参照する。皮・骨・調理はこの基礎を確認した後へ置く。
 
+追加で、厚さ10〜20mmの一枚を切り離し、たわんでまな板へ倒れ静止する[スライスSample](soft-meat-slice-progress.md)を制作した。[限定契約](../spec/soft-meat-slice-v1.md)の代表15mm、予定材料面20µm未満、+X一方向の非反作用AABB proxyでCPU39確認と実画像を受理。切断〜静止351frameの主測定は20frameが16.67msを超え、常時60FPSは未達として性能Backlogに残す。一般軟体接触や全体の剥皮・骨・調理の完成へ読み替えない。
+
 以下は当初の全体工程の計画。肉の「平面切断1回」という初回範囲は、現在の有限刃による反復切断サンプルへ更新された。Windows CoreCLRとマウス操作、独立C#エンジンの公開APIを使う方針は維持する。
 
 ## 最小サンプルの操作

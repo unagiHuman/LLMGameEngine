@@ -1,0 +1,37 @@
+# 1〜2cmスライス肉の切断・たわみ・転倒Sample契約
+
+2026-10-10。`Samples.SoftMeat --slice --thickness-mm 15`。通常自由切断の[契約](soft-meat-sample-v1.md)を保持し、20×8×10cmの肉塊から右端の一枚を切り離し、まな板に倒れて静止する限定モードを追加する。厚さは10〜20mm、代表15mm。皮・骨・調理はこの工程に含まれない。
+
+## 体積・切断・力
+
+`SoftMeatModel.CreateSliceBlock(thickness)`は、予定の材料切断面X=`.10-thickness`と厚さ方向の中間層を持つ非一様格子を作る。Yは4セル、Zは5セル。初期240node／840tet、厚さ方向は2セル。分離後も同じCPU doubleの体積XPBDを用い、既存の切断面・質量・signed体積・接続guard、node1500／tet2000／受理切断64回の上限を維持する。
+
+Slice材質はstrain modulus1800／volume modulus70000、速度減衰係数2.5を用いる。これはSampleの見た目を作る係数であり、鹿肉の実測物性として校正した値ではない。床Y=.50m、120Hz・6反復、床投影と体積barrierの処理は通常モードと共通。
+
+刃は既存`CutSweep`へ有限sweepを送る。材料切断面は格子内に作者指定し、その位置から20µm未満・法線Xが>.999999の代表刃だけ、その材料面を保持する。最初の実world接触を必要とし、そのcellのworld→rest mapで有限patchを写す。刃の通過部分から順に接続を解放する。自重変形後の同じ境界の再refinementで微小要素を作らないための限定近似であり、任意の斜め切断を格子面へ自動吸着させる方式ではない。他の刃面と通常自由切断は従来のmappingを使い、微小要素となる候補の旧状態保持も維持する。
+
+完全分離した薄片の上部へ`ApplyBladePush(.12)`で+X向きの速度impulseを一度だけ加える。rest高さの下1/4では0、上端で.12m/s、その間は線形。分離前や二回目の呼出しは適用しない。その後は重力・弾性・減衰・接触だけで動く。片の回転・移動・着地姿勢をclockやanimationで指定しない。
+
+## 接触の範囲
+
+床接触に加え、元肉塊の現在のAABBを一方向+Xの障害物として薄片nodeを投影する。AABBは動く肉塊から毎回求め、薄片から元肉塊へ反作用impulseを返さない。境界余裕は50µm。一般の柔軟体同士の面接触・自己接触・複数スライスの積み重なりを解決するcontractではない。`BlockContacts`と`BlockPenetrationMetres`はこのproxyに対して観測する。
+
+## 操作と代表負荷
+
+`-Slice -ThicknessMm 15`で起動し、Sを押すと新しい肉塊へ戻して代表刃を進める。左grab／右自由切断／中orbit／R reset／C Capture／Esc closeは保持する。右刃の深さは通常.14m、Shift押下で.025m。このモードの厚さ指定は代表材料面の厚さで、別の位置を自由切断した片の厚さを固定するものではない。
+
+benchmarkは600描画frame周期。frame0で戻し、60〜120でX=`SlicePlaneX`、Z=.070〜−.070mの刃をY=.600→.485mへ進める。受理cut後に分離していれば押し力を一度与え、残りのframeは観察する。各描画frameは120Hzの物理を2step。通常操作は実時間accumulatorで120Hzを更新する。両者の時間進行を混同しない。
+
+## 判定と計測
+
+`InspectSlice()`はauthoritative nodeの質量・位置・速度から、分離、厚さ、重心、傾き、たわみ、速度、床／block contactを求める。重心の移動と全体の回転は質量重み付きHorn quaternion fitで除き、`RigidFitRmsMetres`／`RigidFitMaximumMetres`を記録する。`BendingMetres`は高さ別の中心線について、restの質量分布による曲がりを同じfitで除いたずれ。描画vertexの重複を物理粒子として集計しない。
+
+Horn fitはseed quaternion `[1,0,0,0]`から40回反復する。厳密な180度反転など、seedが最大固有vectorと直交する特殊姿勢では最適回転へ到達せず、剛体運動をたわみとして数えたり傾きを誤診断したりする例外が残る。この診断を全姿勢の厳密なfit保証としない。体積XPBDの権威状態をこのfitで動かさない。
+
+静止候補は、分離済み、傾き75度以上、最高Y−床高が厚さ+.015m以内、質量重み付きRMS速度≤.005m/s、最大node速度≤.02m/s、床contact3node以上。Hostは切断終了後にこの条件を連続30frame確認して静止と記録する。benchmarkの切断開始frameからこの確認frameまでを`SliceActive`とし、切断・転倒・接地・静止確認の全費用を`SliceCutToSettle`へ含める。
+
+代表主測定は1080p producer／1440×810 consumer、FIFO・3 Present contexts、60Hz待機、600frame warmup後1800frame。PNG／内部GPU Profilerは停止する。起動後最初のcutを含むwarmup0の独立runも残す。WorkMsは入力・切断・solve・診断・surface生成・GPU Draw／共有copy・Present返信を含み、pacing、frame観測rowのbuffer追加とrun後のfile書出しは除く。入力／cut／slice cycle記録のbuffer費用は各stage内に含む。frame開始間隔はpacingと観測を含む。16.67msの期限、中央値／p95／最大、超過件数を記録し、平均60frame開始/秒だけで全frame期限達成としない。Present retirementの観測であり、physical scanoutの認証ではない。実測と達成判定は[制作進捗](../plans/soft-meat-slice-progress.md)へ記録する。
+
+`SliceCutToSettle`は切断中と切断終了後を含む。解析の`PostBladeFallAndSettleConfirmation`は刃操作が終わった後の転倒・静止確認だけを選ぶ。分離後も刃を進めるframeは`DetachedButStillCutting`であり、切断終了後の時間へ混ぜない。`ContactWhileActive`は切断中とも重なるため、これらのframe件数を単純に足さない。
+
+実録画は同製品の別runで、`-Record -CaptureEvery 2`なら30fps相当の実PNGを記録する。`captures.json`はsimulation tickと画像の対応を残す。録画runの費用をFPS判定へ入れない。

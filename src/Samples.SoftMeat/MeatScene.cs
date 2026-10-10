@@ -10,26 +10,30 @@ internal sealed class MeatScene
     private readonly string hash;
     private readonly ForwardMesh table;
     private readonly ForwardMaterial[] materials;
+    private readonly bool sliceMode;
     internal float Yaw, Pitch = .20f;
     internal Vector3 Eye { get; private set; }
     internal Vector3 Forward { get; private set; }
     internal Vector3 Right { get; private set; }
     internal Vector3 Up { get; private set; }
-    internal MeatScene(string buildHash)
+    internal MeatScene(string buildHash, bool slice=false)
     {
         hash = buildHash;
-        table = Box("table", new(-1.4f, .44f, -.8f), new(1.4f, .50f, .8f));
+        sliceMode = slice;
+        if(slice) { Yaw=.70f;Pitch=.42f; }
+        table = slice ? Box("board",new(-.25f,.48f,-.18f),new(.32f,.50f,.18f))
+            : Box("table", new(-1.4f, .44f, -.8f), new(1.4f, .50f, .8f));
         materials = [Material("outer-meat", new(.32f,.035f,.050f,1), .40f),
             Material("fresh-cut", new(.50f,.090f,.105f,1), .52f),
-            Material("table", new(.19f,.22f,.25f,1), .76f), Material("knife", new(.58f,.62f,.68f,1), .20f)];
+            Material("table", slice ? new(.32f,.23f,.14f,1) : new(.19f,.22f,.25f,1), .76f), Material("knife", new(.58f,.62f,.68f,1), .20f)];
         Camera();
     }
     private ForwardMaterial Material(string id, Vector4 color, float roughness)
         => new(id, color, id == "knife" ? .8f : 0, roughness, [255,255,255,255], hash, "Samples.SoftMeat.MeatScene");
     internal ForwardCamera Camera()
     {
-        var target = new Vector3(0,.66f,0);
-        Eye = target + 1.40f * new Vector3(MathF.Sin(Yaw)*MathF.Cos(Pitch),MathF.Sin(Pitch),MathF.Cos(Yaw)*MathF.Cos(Pitch));
+        var target = sliceMode ? new Vector3(.035f,.535f,0) : new Vector3(0,.66f,0);
+        Eye = target + (sliceMode ? .48f : 1.40f) * new Vector3(MathF.Sin(Yaw)*MathF.Cos(Pitch),MathF.Sin(Pitch),MathF.Cos(Yaw)*MathF.Cos(Pitch));
         Forward = Vector3.Normalize(target - Eye); Right = Vector3.Normalize(Vector3.Cross(Forward,Vector3.UnitY));
         Up = Vector3.Normalize(Vector3.Cross(Right,Forward));
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(.67f,16f/9,.02f,20); projection.M22 *= -1;
@@ -64,7 +68,7 @@ internal sealed class MeatScene
         Add(table,2,3);
         if(bladeA is {} a && bladeB is {} b)
         {
-            var d=Vector3.Normalize(b-a); var across=Vector3.Normalize(Vector3.Cross(d,Up))*.012f;
+            var d=Vector3.Normalize(b-a); var across=Vector3.Normalize(Vector3.Cross(d,Up))*(sliceMode ? .003f : .012f);
             Vector3 n=Vector3.Normalize(Vector3.Cross(across,d));
             Add(new("knife",[new(a-across,n,Vector2.Zero),new(a+across,n,Vector2.UnitX),new(b+across,n,Vector2.One),new(b-across,n,Vector2.UnitY)],
                 [0,1,2,0,2,3,2,1,0,3,2,0],hash,"Samples.SoftMeat.MeatScene.Knife"),3,4);

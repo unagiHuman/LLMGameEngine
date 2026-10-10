@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using Engine.Rendering.PipelineProbe;
@@ -15,12 +16,21 @@ internal sealed record Wire(string Kind, SharedGpuConnection? Connection=null, S
 internal sealed record FrameRow(int Frame, bool Warmup, bool Cutting, bool CutAccepted, string CutReason,
     int AffectedTets, int Nodes, int Tets, int Pieces, bool Grabbed, int CutTriangles, double InputMs, double CutMs, double PhysicsMs,
     double MeshMs, double DrawMs, double PresentReplyMs, double WorkMs, double IntervalMs,
-    double MinimumVolumeRatio, double MaximumStrain, long AppliedSteps, long RejectedSteps);
+    double MinimumVolumeRatio, double MaximumStrain, long AppliedSteps, long RejectedSteps,
+    int CyclePhase, bool SliceActive, bool BladePush, SoftMeatSliceDiagnostics? Slice);
 
 internal static class Program
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented=false };
-    private static readonly JsonSerializerOptions Pretty = new() { WriteIndented=true };
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented=false,Converters={new Vector3Json()} };
+    private static readonly JsonSerializerOptions Pretty = new() { WriteIndented=true,Converters={new Vector3Json()} };
+    private sealed class Vector3Json:JsonConverter<Vector3>
+    {
+        public override Vector3 Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
+        { using var document=JsonDocument.ParseValue(ref reader);var p=document.RootElement;
+            return new(p.GetProperty("X").GetSingle(),p.GetProperty("Y").GetSingle(),p.GetProperty("Z").GetSingle()); }
+        public override void Write(Utf8JsonWriter writer,Vector3 value,JsonSerializerOptions options)
+        { writer.WriteStartObject();writer.WriteNumber("X",value.X);writer.WriteNumber("Y",value.Y);writer.WriteNumber("Z",value.Z);writer.WriteEndObject(); }
+    }
     private static double Ms(long start) => Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     private static void Send(StreamWriter writer, Wire value) { writer.WriteLine(JsonSerializer.Serialize(value,Json)); writer.Flush(); }
     private static Wire Receive(StreamReader reader)
@@ -46,8 +56,8 @@ internal static class Program
         var flags=new HashSet<string>();
         for(int i=0;i<args.Length;i++)
         {
-            if(args[i] is "--consumer" or "--bench" or "--record" or "--progressive" or "--stroke-end" or "--pace60") { flags.Add(args[i]); continue; }
-            if(i+1>=args.Length || args[i] is not ("--output" or "--shaders" or "--frames" or "--warmup"))
+            if(args[i] is "--consumer" or "--bench" or "--record" or "--progressive" or "--stroke-end" or "--pace60" or "--slice") { flags.Add(args[i]); continue; }
+            if(i+1>=args.Length || args[i] is not ("--output" or "--shaders" or "--frames" or "--warmup" or "--thickness-mm" or "--capture-every"))
                 throw new ArgumentException("Use --output <new> --shaders <path> [--bench --frames 1800 --warmup 180] [--record].");
             options.Add(args[i],args[++i]);
         }
@@ -97,6 +107,11 @@ internal static class Program
         if(Directory.Exists(output)||File.Exists(output)) throw new IOException("MEAT_OUTPUT_EXISTS");
         Directory.CreateDirectory(output); Directory.CreateDirectory(Path.Combine(output,"captures"));
         bool bench=flags.Contains("--bench"), record=flags.Contains("--record"), progressive=!flags.Contains("--stroke-end");
+        bool sliceMode=flags.Contains("--slice");
+        double thicknessMm=double.Parse(options.GetValueOrDefault("--thickness-mm","15"));
+        int captureEvery=int.Parse(options.GetValueOrDefault("--capture-every",sliceMode?"4":"15"));
+        if(!double.IsFinite(thicknessMm)||thicknessMm<10||thicknessMm>20||captureEvery<1||captureEvery>60)
+            throw new ArgumentException("MEAT_SLICE_OPTIONS");
         bool paced=!bench||flags.Contains("--pace60");
         int limit=int.Parse(options.GetValueOrDefault("--frames",bench?"1800":"0"));
         int warmup=int.Parse(options.GetValueOrDefault("--warmup","180"));
@@ -104,9 +119,13 @@ internal static class Program
         var rows=new List<FrameRow>(limit>0?limit:4096);
         var cuts=new List<object>();
         var inputEvents=new List<object>();
+        var sliceCycles=new List<object>();
+        var captureFrames=new List<object>();
+        int captureIndex=0;
         string product=Path.Combine(AppContext.BaseDirectory,"Samples.SoftMeat.dll");
         string hash=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(product)));
-        var scene=new MeatScene(hash); var model=new SoftMeatModel();
+        SoftMeatModel CreateModel()=>sliceMode?SoftMeatModel.CreateSliceBlock(thicknessMm/1000):new();
+        var scene=new MeatScene(hash,sliceMode); var model=CreateModel();
         ForwardRenderer? renderer=null; Process? child=null; Task<string>? errors=null;
         SharedGpuResources? consumerResources=null; SharedGpuPresentObservation? finalPresent=null;
         ForwardNativeResources? producerResources=null;
@@ -135,6 +154,8 @@ internal static class Program
             bool grabbed=false,blade=false; int tick=0; double accumulator=0;
             float bladeDepth=.60f;
             string cutFeedback="";
+            int autoSliceStart=-1,stableFrames=0,sliceStarted=-1,sliceDetached=-1,sliceSettled=-1;
+            double peakBending=0,peakRigidRms=0,peakRigidMaximum=0;
             long previousStart=0;
             using var pacer=new MeatFramePacer(paced);
             var run=Stopwatch.StartNew();
@@ -145,8 +166,17 @@ internal static class Program
                 double interval=previousStart==0?0:Stopwatch.GetElapsedTime(previousStart,frameStart).TotalMilliseconds;
                 previousStart=frameStart;
                 long stage=Stopwatch.GetTimestamp(); bool cutting=false;
-                if(!bench && inputEvents.Count<40000 && (mouse.Cancelled||mouse.Reset||mouse.Edges is {Length:>0}))
+                bool bladePushed=false;
+                if(!bench && inputEvents.Count<40000 && (mouse.Cancelled||mouse.Reset||mouse.SliceTrigger||mouse.Edges is {Length:>0}))
                     inputEvents.Add(new { frame,Input=mouse });
+                if(sliceMode&&!bench&&mouse.SliceTrigger)
+                { model=CreateModel();autoSliceStart=frame;tick=0;accumulator=0;grabbed=blade=false;cutFeedback=""; }
+                int slicePhase=sliceMode?(bench?frame%600:autoSliceStart>=0?frame-autoSliceStart:-1):-1;
+                if(sliceMode&&slicePhase==0)
+                {
+                    if(bench)model=CreateModel();
+                    tick=0;grabbed=blade=false;stableFrames=0;sliceStarted=sliceDetached=sliceSettled=-1;peakBending=peakRigidRms=peakRigidMaximum=0;
+                }
                 Vector3? displayA=null,displayB=null;
                 Vector3 nextA=default,nextB=default; bool sweep=false;
                 CutResult cut=new(false,"no-stroke",0); double cutMs=0;
@@ -161,12 +191,13 @@ internal static class Program
                     if(result.Accepted)
                     {
                         grabbed=model.IsGrabbed;
+                        if(sliceMode&&model.ApplyBladePush())bladePushed=true;
                         cuts.Add(new { frame,result.Reason,result.AffectedTets,model.NodeCount,model.TetCount,
-                            model.PieceCount,BladeDepth=Vector3.Distance(a,b) });
+                            model.PieceCount,BladeDepth=Vector3.Distance(a,b),BladePush=bladePushed });
                     }
                     cutMs+=Ms(cutStart);
                 }
-                if(bench)
+                if(bench&&!sliceMode)
                 {
                     int phase=frame%600;
                     if(phase==0) { model=new(); tick=0; grabbed=false; }
@@ -193,10 +224,11 @@ internal static class Program
                     if(phase is >=510 and <570 && grabbed) model.MoveGrab(dragPoint+new Vector3(.08f,.08f,.02f)*(phase-510)/60f);
                     if(phase==570) { model.ReleaseGrab();grabbed=false; }
                 }
-                else
+                else if(!bench)
                 {
-                    if(mouse.Cancelled) { model.ReleaseGrab();grabbed=blade=false; }
-                    if(mouse.Reset) { model=new();tick=0;accumulator=0;grabbed=blade=false;cutFeedback=""; }
+                    if(mouse.Cancelled) { model.ReleaseGrab();grabbed=blade=false;autoSliceStart=-1; }
+                    if(mouse.Reset) { model=CreateModel();tick=0;accumulator=0;grabbed=blade=false;cutFeedback="";autoSliceStart=-1;
+                        sliceStarted=sliceDetached=sliceSettled=-1;stableFrames=0;peakBending=peakRigidRms=peakRigidMaximum=0; }
                     if(mouse.Middle)
                     { scene.Yaw+=(mouse.X-previous.X)*.006f;scene.Pitch=Math.Clamp(scene.Pitch-(mouse.Y-previous.Y)*.006f,-1.15f,1.15f); }
                     foreach(var edge in mouse.Edges??[])
@@ -217,7 +249,7 @@ internal static class Program
                             knifeNormal=scene.Forward;
                             knifePlanePoint=(bounds.Maximum+bounds.Minimum)*.5f-knifeNormal*(Vector3.Dot(half,Vector3.Abs(knifeNormal))+.008f);
                             lastBladeA=scene.OnPlane(point,knifePlanePoint,knifeNormal);
-                            bladeDepth=edge.Shallow? .10f:.60f;
+                            bladeDepth=edge.Shallow ? (sliceMode ? .025f : .10f) : (sliceMode ? .14f : .60f);
                             lastBladeB=lastBladeA+knifeNormal*bladeDepth;blade=true;
                         }
                         if(edge.Kind=="right-up" && blade)
@@ -237,6 +269,18 @@ internal static class Program
                         displayA=nextA;displayB=nextB;sweep=progressive&&Vector3.DistanceSquared(nextA,lastBladeA)>.000001f;
                     }
                 }
+                if(sliceMode&&!bench&&autoSliceStart<0)slicePhase=-1;
+                if(sliceMode&&slicePhase is >=60 and <=120)
+                {
+                    if(sliceStarted<0)sliceStarted=frame;
+                    cutting=true;
+                    float y=.600f-(slicePhase-60)/60f*.115f;
+                    nextA=new((float)model.SlicePlaneX,y,.070f);nextB=nextA-new Vector3(0,0,.140f);
+                    if(slicePhase==60){lastBladeA=nextA;lastBladeB=nextB;}
+                    sweep=progressive?slicePhase>60:slicePhase==120;
+                    displayA=nextA;displayB=nextB;
+                }
+                if(sliceMode&&cutting&&sliceStarted<0)sliceStarted=frame;
                 double inputMs=Ms(stage)-cutMs;
                 if(sweep)
                 {
@@ -249,6 +293,26 @@ internal static class Program
                 else accumulator=Math.Min(.05,accumulator+Math.Min(.05,interval/1000));
                 while(accumulator>=1.0/120-.0000001) { model.Step(1.0/120);accumulator-=1.0/120;tick++; }
                 var diagnostics=model.Inspect();
+                SoftMeatSliceDiagnostics? slice=sliceMode?model.InspectSlice():null;
+                if(slice is {} sd)
+                {
+                    if(sd.Detached&&!sd.IsFinite)throw new InvalidOperationException("MEAT_SLICE_NONFINITE");
+                    if(sd.Detached)
+                    {
+                        peakBending=Math.Max(peakBending,sd.BendingMetres);
+                        peakRigidRms=Math.Max(peakRigidRms,sd.RigidFitRmsMetres);
+                        peakRigidMaximum=Math.Max(peakRigidMaximum,sd.RigidFitMaximumMetres);
+                    }
+                    if(sd.Detached&&sliceDetached<0)sliceDetached=frame;
+                    if(sd.Settled&&!cutting&&sd.Detached)stableFrames++;else stableFrames=0;
+                    if(stableFrames>=30&&sliceSettled<0)
+                    {
+                        sliceSettled=frame;
+                        sliceCycles.Add(new {StartFrame=sliceStarted,DetachedFrame=sliceDetached,SettledFrame=frame,
+                            Warmup=sliceStarted<warmup,PeakBendingMetres=peakBending,
+                            PeakRigidFitRmsMetres=peakRigidRms,PeakRigidFitMaximumMetres=peakRigidMaximum,Final=sd});
+                    }
+                }
                 int pieces=model.PieceCount;
                 if(!diagnostics.IsFinite || diagnostics.MinimumVolumeRatio<.199999 || diagnostics.MaximumStrain>2)
                     throw new InvalidOperationException($"MEAT_PHYSICS_QUALITY frame={frame} volume={diagnostics.MinimumVolumeRatio} strain={diagnostics.MaximumStrain}");
@@ -260,9 +324,11 @@ internal static class Program
                 var readback=renderer.LastReadbackObservation();
                 ordinaryImageBytes+=checked((long)(readback?.HostMappedBytes??0));
                 stage=Stopwatch.GetTimestamp();
-                bool capture=record && frame%15==0 || !bench && mouse.Capture;
+                bool capture=record && frame%captureEvery==0 || !bench && mouse.Capture;
+                if(capture)captureFrames.Add(new {Frame=frame,Tick=tick,File=$"captures/frame-{captureIndex++:D4}.png",Slice=slice});
                 Send(child.StandardInput,new("frame",Frame:gpu,Capture:capture,
-                    Title:frame%30==0?$"Soft meat | {pieces} pieces | Left grab / Right cut / Shift shallow / Middle orbit / R reset | {cutFeedback}":null));
+                    Title:frame%30==0?(sliceMode?$"Slice {thicknessMm:F0} mm | {pieces} pieces | S slice / Left grab / Right cut / Middle orbit / R reset | {cutFeedback}"
+                        :$"Soft meat | {pieces} pieces | Left grab / Right cut / Shift shallow / Middle orbit / R reset | {cutFeedback}"):null));
                 var presented=Receive(child.StandardOutput);
                 renderer.AcknowledgeSharedGpuRelease(presented.Release??throw new IOException("MEAT_RELEASE"));
                 finalPresent=presented.Present;previous=mouse;mouse=presented.Input??throw new IOException("MEAT_INPUT");
@@ -270,7 +336,8 @@ internal static class Program
                 // Buffer observations in memory; file I/O and screenshots are outside the main benchmark.
                 if(rows.Count<40000) rows.Add(new(frame,frame<warmup,cutting,cut.Accepted,cut.Reason,cut.AffectedTets,
                     model.NodeCount,model.TetCount,pieces,model.IsGrabbed,diagnostics.CutTriangles,inputMs,cutMs,physicsMs,meshMs,drawMs,presentMs,workMs,interval,
-                    diagnostics.MinimumVolumeRatio,diagnostics.MaximumStrain,model.AppliedSteps-appliedBefore,model.RejectedSteps-rejectedBefore));
+                    diagnostics.MinimumVolumeRatio,diagnostics.MaximumStrain,model.AppliedSteps-appliedBefore,model.RejectedSteps-rejectedBefore,
+                    slicePhase,sliceMode&&(cutting||sliceStarted>=0&&(sliceSettled<0||sliceSettled==frame)),bladePushed,slice));
                 if(frame%300==0) Console.Error.WriteLine($"frame {frame}: work {workMs:F3}ms, {model.NodeCount} nodes / {model.TetCount} tets / {pieces} pieces");
                 if(mouse.Close) break;
             }
@@ -295,6 +362,8 @@ internal static class Program
         using(var writer=new StreamWriter(Path.Combine(output,"frames.jsonl")))
             foreach(var row in rows) writer.WriteLine(JsonSerializer.Serialize(row,Json));
         File.WriteAllText(Path.Combine(output,"cuts.json"),JsonSerializer.Serialize(cuts,Pretty));
+        File.WriteAllText(Path.Combine(output,"slice-cycles.json"),JsonSerializer.Serialize(sliceCycles,Pretty));
+        File.WriteAllText(Path.Combine(output,"captures.json"),JsonSerializer.Serialize(captureFrames,Pretty));
         using(var writer=new StreamWriter(Path.Combine(output,"input.jsonl")))
             foreach(var observation in inputEvents)writer.WriteLine(JsonSerializer.Serialize(observation,Json));
         var measured=rows.Where(r=>!r.Warmup).ToArray();
@@ -318,9 +387,14 @@ internal static class Program
         var report=new { Status=status,Failure=failure,Device=device,Runtime="Windows CoreCLR",Width=1920,Height=1080,
             PresenterWidth=1440,PresenterHeight=810,Visible=true,Benchmark=bench,Recording=record,WarmupFrames=warmup,
             RequestedRenderHz=paced?60:0,
+            Scenario=sliceMode?"15mm-class deformable slice cut / blade push / gravity fall / board settle":"free-cut soft block",
+            SliceThicknessMm=sliceMode?thicknessMm:(double?)null,CaptureEvery=record?captureEvery:(int?)null,
             CutMode=progressive?"per-frame finite swept blade":"one finite swept blade per right-button release",
             FrameLimit=limit,PhysicsHz=120,All=Summary(measured),Cutting=Summary(measured.Where(r=>r.Cutting)),
             ActualTopologyChanges=Summary(measured.Where(r=>r.CutAccepted)),
+            SliceCutToSettle=Summary(measured.Where(r=>r.SliceActive)),
+            SliceFalling=Summary(measured.Where(r=>r.SliceActive&&!r.Cutting&&r.Slice is {Detached:true})),
+            SliceCycles=sliceCycles,FinalSlice=sliceMode?(SoftMeatSliceDiagnostics?)model.InspectSlice():null,
             FrameIntervals= intervals.Length==0?null:new {Count=intervals.Length,MeanMs=intervals.Average(),
                 P95Ms=intervals[(int)((intervals.Length-1)*.95)],MaximumMs=intervals[^1],
                 MeanFrameStartFps=1000/intervals.Average(),Over1667=intervals.Count(v=>v>1000.0/60)},
