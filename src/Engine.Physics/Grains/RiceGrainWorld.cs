@@ -325,6 +325,10 @@ public sealed partial class RiceGrainWorld
     private void BuildPairs(GrainVector[] positions)
     {
         grid.Build(positions); positions.CopyTo(pairOrigin, 0); pairCount = 0;
+        if (SolverMode == RiceSolverMode.SphereCcd)
+        {
+            BuildSphereGridPairs(positions); pairRevision = unchecked(pairRevision + 1); return;
+        }
         long reach = Cell;
         for (int i = 0; i < Count; i++)
         {

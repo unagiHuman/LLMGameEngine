@@ -32,6 +32,7 @@ public sealed partial class RiceGrainWorld
             spherePairWorkSlots = new int[capacity];
             sphereBowlSamplePositions = new GrainVector[Count];
             sphereBowlSampleY = new long[Count]; sphereBowlSampleLength = new long[Count];
+            sphereGridHeads = new int[Count * 27];
         }
         Array.Clear(sphereTickKeys); sphereTickPreparationCount = 0; sphereTickMappingValid = false;
         spherePreparationEntries = sphereSeparationProofReuses = spherePreparationCacheResets = sphereBowlGeometryReuses = 0;
