@@ -9,41 +9,10 @@ internal sealed partial class TidalCovePipeline
     /// <summary>Keep the existing half-resolution cloud transport and resolve Sky/Sun plus clouds in one full-resolution Color pass.</summary>
     private RenderColor BuildSkyCloud(RenderAuthoringComposer c, IRenderScreenOutputs source, RenderColor input)
     {
-        var lighting = cloudLighting ?? throw new InvalidOperationException("Cloud lighting must be declared before Sky/cloud composition.");
         var options = new VolumetricCloudOptions { Medium = scene.Cloud, Steps = scene.CloudViewSteps, MaxDistance = 220 };
         var resolution = new VolumeTransportResolutionOptions
         { DownsampleLevel = 1, RelativeDepthTolerance = .025f, UseComputePair = true };
-        // Mirror the public low-resolution Cloud recipe: identical values, same density delegate,
-        // same retained to-Sun table and ambient approximation. Only its full-resolution composition is fused.
-        var transport = VolumeTransportAuthoring.Build(c, "tidal-visible-cloud", resolution, shader =>
-        {
-            var g = shader.Graph; var p = options.Medium;
-            g.ReuseComputeConstantProofs();
-            var start = shader.Uniform("cloudStartDepth", options.StartDeviceDepth);
-            var maximum = shader.Uniform("cloudMaxDistance", options.MaxDistance);
-            var minimum = shader.Uniform("cloudMinimum", p.LayerMinimum);
-            var maximumBounds = shader.Uniform("cloudMaximum", p.LayerMaximum);
-            var extinction = shader.Uniform("cloudExtinctionValue", p.ExtinctionPerWorldUnit);
-            var albedo = shader.Uniform("cloudAlbedo", p.SingleScatteringAlbedo);
-            var sun = shader.Uniform("cloudSun", p.SunDirection);
-            var solar = shader.Uniform("cloudSolar", p.SolarIrradiance);
-            var phase = shader.Uniform("cloudAnisotropy", p.Anisotropy);
-            var coverage = shader.Uniform("cloudCoverage", p.Coverage);
-            var samples = cloudDensity(shader) ?? throw new RenderContractException("CLOUD_DENSITY_REQUIRED");
-            var ambient = CloudAmbient(shader);
-            var table = lighting.Bind(shader);
-            VolumetricCloudSelfTransmissionBuilder selfTransmission = position =>
-                VolumetricCloudLightingLutShader.Transmittance(g, table, position,
-                    minimum.Expression, maximumBounds.Expression, lighting.Settings);
-            var uvLow = RenderViewShader.TexelUv(g, g.Input<ShaderFloat2>("uv"));
-            var depthLow = g.SampleDepth(shader.Depth("cloudSceneDepth", source.Depth), uvLow);
-            var ray = VolumeFogShader.Ray(g, uvLow, depthLow, start.Expression, maximum.Expression);
-            var values = new ShaderVolumetricCloudParameters(minimum.Expression, maximumBounds.Expression,
-                extinction.Expression, albedo.Expression, sun.Expression, solar.Expression, phase.Expression, coverage.Expression);
-            var cloud = VolumetricCloudShader.Integrate(g, ray, values, samples, options.Steps,
-                solarTransmission: null, worldShadow: null, selfTransmission: selfTransmission, ambientRadiance: ambient);
-            return new ShaderVolumeTransportEvaluation(new(cloud.ScatteringRadiance, cloud.Transmittance), depthLow);
-        });
+        var transport = BuildCloudTransport(c, source, options, resolution);
 
         visibleCloudTransport = transport;
         var b = new RenderShaderBuilder(RenderShaderKind.Color); var graph = b.Graph;
@@ -87,6 +56,45 @@ internal sealed partial class TidalCovePipeline
             b.Buffer("volumeTransmission", transport.Transmittance, TextureFilter.Nearest), uv, depth, resolution);
         var output = AtmosphereShader.Composite(graph, skyColor, cloudTransport.Transport);
         return c.Color("tidal-visible-cloud-composite", input, b.Build("tidalSkyCloudComposite", output));
+    }
+
+    // The same public transport declaration for fused and ordinary compositions. Reader choice
+    // is an author-time branch, so View and Reflection cannot silently use different reconstruction.
+    private VolumeTransportComposition BuildCloudTransport(RenderAuthoringComposer c, IRenderScreenOutputs source,
+        VolumetricCloudOptions options, VolumeTransportResolutionOptions resolution)
+    {
+        var lighting = cloudLighting ?? throw new InvalidOperationException("Cloud lighting must be declared before cloud transport.");
+        // Mirror the public low-resolution Cloud recipe: identical values, same density delegate,
+        // same retained to-Sun table and ambient approximation. Only its full-resolution composition is fused.
+        return VolumeTransportAuthoring.Build(c, "tidal-visible-cloud", resolution, shader =>
+        {
+            var g = shader.Graph; var p = options.Medium;
+            g.ReuseComputeConstantProofs();
+            var start = shader.Uniform("cloudStartDepth", options.StartDeviceDepth);
+            var maximum = shader.Uniform("cloudMaxDistance", options.MaxDistance);
+            var minimum = shader.Uniform("cloudMinimum", p.LayerMinimum);
+            var maximumBounds = shader.Uniform("cloudMaximum", p.LayerMaximum);
+            var extinction = shader.Uniform("cloudExtinctionValue", p.ExtinctionPerWorldUnit);
+            var albedo = shader.Uniform("cloudAlbedo", p.SingleScatteringAlbedo);
+            var sun = shader.Uniform("cloudSun", p.SunDirection);
+            var solar = shader.Uniform("cloudSolar", p.SolarIrradiance);
+            var phase = shader.Uniform("cloudAnisotropy", p.Anisotropy);
+            var coverage = shader.Uniform("cloudCoverage", p.Coverage);
+            var samples = cloudDensity(shader) ?? throw new RenderContractException("CLOUD_DENSITY_REQUIRED");
+            var ambient = CloudAmbient(shader);
+            var table = lighting.Bind(shader);
+            VolumetricCloudSelfTransmissionBuilder selfTransmission = position =>
+                AtmosphereAppearance.LightingTransmittance(g, table, position,
+                    minimum.Expression, maximumBounds.Expression, scene.SmoothCloudLighting, lighting.Settings);
+            var uvLow = RenderViewShader.TexelUv(g, g.Input<ShaderFloat2>("uv"));
+            var depthLow = g.SampleDepth(shader.Depth("cloudSceneDepth", source.Depth), uvLow);
+            var ray = VolumeFogShader.Ray(g, uvLow, depthLow, start.Expression, maximum.Expression);
+            var values = new ShaderVolumetricCloudParameters(minimum.Expression, maximumBounds.Expression,
+                extinction.Expression, albedo.Expression, sun.Expression, solar.Expression, phase.Expression, coverage.Expression);
+            var cloud = VolumetricCloudShader.Integrate(g, ray, values, samples, options.Steps,
+                solarTransmission: null, worldShadow: null, selfTransmission: selfTransmission, ambientRadiance: ambient);
+            return new ShaderVolumeTransportEvaluation(new(cloud.ScatteringRadiance, cloud.Transmittance), depthLow);
+        });
     }
 
     // An explicit distant appearance in the existing clear-background pass, not additional Scene
@@ -146,17 +154,22 @@ internal sealed partial class TidalCovePipeline
             + "+offset.y*cross(ray,normalize(cross(abs(ray.y)<0.95?float3(0.0,1.0,0.0):float3(1.0,0.0,0.0),ray)))))", stages);
         Native(g, "tidalDistantSeaFresnel", ShaderValueType.Float, ShaderSemantic.None,
             [new("ray", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("n", ShaderValueType.Float3, ShaderSemantic.WorldNormal)],
-            "0.0203731878+0.9796268122*pow(1.0-clamp(dot(n,-ray),0.0,1.0),5.0)", stages);
+            scene.MicrofacetSolarReflection ? SolarFresnelExpression("dot(n,-ray)")
+                : "0.0203731878+0.9796268122*pow(1.0-clamp(dot(n,-ray),0.0,1.0),5.0)", stages);
         Native(g, "tidalDistantSeaSun", ShaderValueType.Float, ShaderSemantic.None,
             [new("n", ShaderValueType.Float3, ShaderSemantic.WorldNormal), new("i", ShaderValueType.Float3, ShaderSemantic.WorldDirection),
                 new("sun", ShaderValueType.Float3, ShaderSemantic.WorldDirection), new("rough", ShaderValueType.Float)],
-            "dot(n,sun)>0.0&&dot(n,-i)>0.0001?pow(rough,4.0)"
-            + "/max(12.5663706144*max(dot(n,-i),0.0001)*pow(pow(dot(n,normalize(sun-i)),2.0)*(pow(rough,4.0)-1.0)+1.0,2.0),1e-8)"
-            + "*(2.0*dot(n,-i)/max(dot(n,-i)+sqrt(pow(rough,4.0)+(1.0-pow(rough,4.0))*pow(dot(n,-i),2.0)),1e-6))"
-            + "*(2.0*dot(n,sun)/max(dot(n,sun)+sqrt(pow(rough,4.0)+(1.0-pow(rough,4.0))*pow(dot(n,sun),2.0)),1e-6)):0.0", stages);
-        Native(g, "tidalDistantSeaSeam", ShaderValueType.Float, ShaderSemantic.None,
-            [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition)],
-            "smoothstep(-2.0,0.0,max(abs(p.x)-32.0,max(-40.0-p.z,p.z-16.0)))", stages);
+            SolarKernelExpression(scene.MicrofacetSolarReflection), stages);
+        if (cameraLattice is null)
+            Native(g, "tidalDistantSeaSeam", ShaderValueType.Float, ShaderSemantic.None,
+                [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition)],
+                "smoothstep(-2.0,0.0,max(abs(p.x)-32.0,max(-40.0-p.z,p.z-16.0)))", stages);
+        else
+            Native(g, "tidalDistantSeaSeam", ShaderValueType.Float, ShaderSemantic.None,
+                [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
+                    new("corner", ShaderValueType.Float4), new("size", ShaderValueType.Float2)],
+                "all((asuint(corner)&2139095040)!=2139095040)?smoothstep(-2.0,0.0,"
+                + "max(max(corner.x-p.x,p.x-corner.x-size.x),max(corner.z-p.z,p.z-corner.z-size.y))):asfloat(2143289344)", stages);
 
         var eye = RenderViewShader.Eye(g);
         var enabled = g.Call<ShaderBool>("tidalDistantSeaVisible", null,
@@ -223,7 +236,14 @@ internal sealed partial class TidalCovePipeline
             // Same near-water scattering color and 1.333 IOR; infinite-depth absorption has no seabed
             // donor. No near-field Film/foam/clamped terrain or offscreen sand is extrapolated offshore.
             var color = g.Compose(g.Lerp(g.Constant(new Vector3(.012f, .15f, .24f), ShaderSemantic.LinearColor), reflection, fresnel), g.Constant(1f));
-            var seam = g.Call<ShaderFloat>("tidalDistantSeaSeam", null, ShaderValue.From(point));
+            // Follow the accepted current mesh, including SmoothCell movement. FFT phase stays
+            // anchored to its original periodic domain; only clear-background overlap moves.
+            var seam = cameraLattice is null
+                ? g.Call<ShaderFloat>("tidalDistantSeaSeam", null, ShaderValue.From(point))
+                : g.Call<ShaderFloat>("tidalDistantSeaSeam", null, ShaderValue.From(point),
+                    ShaderValue.From(g.LoadBufferTexel(b.Buffer("distantSeaGeometryOrigin", cameraLattice.Geometry.Vertices,
+                        TextureFilter.Nearest), g.Constant(Vector2.Zero))),
+                    ShaderValue.From(g.Constant(cameraLattice.Definition.Grid.Size)));
             // A declared 2m overlap only in the clear background closes the displaced mesh silhouette.
             // Its interior is suppressed; displayed near water and opaque land are never overwritten.
             return g.Lerp(background, color, seam);

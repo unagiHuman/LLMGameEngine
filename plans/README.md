@@ -1,5 +1,17 @@
 # 計画書の索引
 
+10.97：[太陽反射の角度接続と解析bridge](ocean-solar-glint-quality-progress.md)／[制作契約](../spec/ocean-solar-glint-quality-v1.md)。近／遠SunだけF(V.H)/F(N.V)で補正し、Reference CameraLodの共通8modeへ3.2m／同4%波を接続。旧Sun・他格子のbandとPSFを保持、24Pass／4History・Engine19製品再利用。最終stage-v3、実1080p共有720／Camera719・通常転送0・回収。GPU18.686368ms／Draw22.8695ms・native同量、安定60未達。遠景白帯は弱まるが近景の白い峰／規則輝点は残る。次はTone前の切り分け・必要な局所帯域／footprint・光学応答。雲／泡／Filmと参考品質の残務を保持。原本は専用進捗へ。以下は履歴。
+
+10.96：[雲照明C1と内部密度](ocean-cloud-reconstruction-progress.md)／[制作契約](../spec/ocean-cloud-reconstruction-v1.md)。同8tap・5Native・容量内で補間とbody帯域を調整し、fallbackも同じreaderへ接続。Engine19製品・24Pass／4History維持、1080p共有720／Camera719・転送0・回収。可視雲1.536064ms／GPU17.522976ms、Draw26.5483msで全体高速化・安定60未認証。横帯／輪郭と参考品質は残る。次の主制作は太陽反射・輝点・光学応答、雲のsampling／Temporalは別工程として保持。原本と限定確認は専用進捗へ。以下は履歴。
+
+10.95：[雲body・輪郭とSun照明](ocean-cloud-edge-quality-progress.md)／[制作契約](../spec/ocean-cloud-edge-quality-v1.md)。共通密度・tight範囲と位相／Skyfillを制作し、Engine19製品・24Pass／4History・native量を維持。32step既定は費用未受理、通常16/8で1080p共有720・転送0・回収。可視雲1.588912ms／全GPU19.227648ms、安定60未達。横帯・内部LUT陰影と時間品質を次に整え、その後太陽反射。以下は履歴。
+
+10.94：[白板の層診断と輸送泡の表示密度](ocean-shore-layer-quality-progress.md)／[制作契約](../spec/ocean-shore-layer-quality-v1.md)。同clockの診断からstored foamを共通の年齢coreへ合わせ、白sheetを薄い欠けた尾部へ変更。通常1080p／共有720・通常転送0・回収、Engine19製品／24Pass・4Historyとnative量を維持。新GPU時間は未測定。次は空・雲の積分帯と縁照明、泡の自然な破断とFilm筋は残務として保持。以下は履歴。
+
+2026-10-10の海制作10.93：[薄い水際の泡支持・厚み・実Normal](ocean-foam-relief-progress.md)／[制作契約](../spec/ocean-shore-foam-relief-v1.md)。unlifted contactの局所支持・積微分、実depthの表示gate、岸寄りCameraLodと現在頂点の遠景接続を制作。Shore1080／CoastSun360共有Present・通常画像転送0・回収、Engine／Live19製品再利用・24Pass／4History維持。GPU20.166432ms・native64bytes増・安定60未達。初回gray seamを修正したが、白板・Film筋・短い尾部の輪郭は残る。第1工程の仕上げ→空・雲→太陽反射の順を維持する。以下は履歴。
+
+2026-10-10の海制作10.92：[泡密度と年齢応答の初回改修](ocean-foam-appearance-progress.md)／[公開C#制作契約](../spec/ocean-foam-appearance-v1.md)。規則的edge網をfilled densityへ交換し、fresh・輸送尾部・古い残留応答と符号付きflow sourceを調整。Engine／Live19製品再利用、CPU12、全景720／Shore1080共有Present・通常画像転送0・回収を確認。24Pass／4History・既存予算・native量を維持。参考品質と第1工程の完成は未達で、次は水際の泡厚み・Normal・Film境界と崩れる輪郭、その後に空・雲。GPU約20ms・安定60未達。実比較と凍結記録は専用進捗へ。
+
 2026-10-10のVFX追加：[着弾・爆発Sample](vfx-hit-samples-progress.md)／[有限clockと保存契約](../spec/vfx-hit-samples-v1.md)。飛来tracer・閃光・方向付き火花と、膨らむ体積火球・上昇煙・火の粉・地表衝撃波を独立制作した。受理済み全Engine／Live DLL再利用、着弾8Pass／0History・爆発20Pass／4History。限定focused各14と資源回収、owned234,815／479,604bytes・同Scene bindingなしcold、各1080p共有360／Camera359変更・通常画像転送0を確認。[AI素材と実録画](../assets/showcase/README.md)。一般衝突・damage・流体／物理破壊、SDK／他Target／安定60・全root Buildの認証とは区別する。
 
 2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。

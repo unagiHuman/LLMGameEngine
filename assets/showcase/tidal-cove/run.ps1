@@ -5,6 +5,7 @@ param(
     [ValidateSet('Surface','Underwater')][string]$Mode = 'Surface',
     [ValidateSet('Beach','Shore','Offshore','Runup','Shallows','CoastSun')][string]$View = 'Beach',
     [ValidateSet('None','AirSideMask','GeometricFacing','RefractionConfidence','FallbackValidity','OpticalPath')][string]$WaterDiagnostic = 'None',
+    [ValidateSet('None','Layers')][string]$ShoreLayerDiagnostic = 'None',
     [ValidateRange(0,4096)][int]$Frames = 0,
     [ValidateRange(-1,1000000)][float]$FixedTime = -1,
     [ValidateRange(0,.1)][float]$AnimationStep = 0,
@@ -17,7 +18,10 @@ param(
     [ValidateSet('Off','Physical','Coastal')][string]$AirMode = 'Coastal',
     [ValidateSet('Direct','Half','Quarter')][string]$AirQuality = 'Half',
     [ValidateSet('Nearest','Interpolated')][string]$ShadowFilter = 'Interpolated',
-    [ValidateSet('Balanced','High')][string]$CloudQuality = 'Balanced',
+    [ValidateSet('Balanced','VisibleHigh','High')][string]$CloudQuality = 'Balanced',
+    [ValidateSet('Auto','Legacy','Cumulus')][string]$CloudAppearance = 'Auto',
+    [ValidateSet('Auto','Linear','Smooth')][string]$CloudReconstruction = 'Auto',
+    [ValidateSet('Auto','Legacy','Microfacet')][string]$SolarReflection = 'Auto',
     [ValidateSet('Legacy','Coherent','Bands')][string]$FineWaveQuality = 'Bands',
     [ValidateSet('Auto','Virtual','Grid')][string]$GeometryDetail = 'Auto',
     [ValidateSet('Fixed','CameraHeightfield','CameraLod')][string]$GeometryGrid = 'Fixed',
@@ -77,6 +81,7 @@ if ($Mode -eq 'Underwater' -and $View -ne 'Beach') { throw 'Underwater has its o
 if ($Mode -eq 'Underwater' -and $ReferenceView -eq 'Clearwater') { throw 'Clearwater reference framing requires Surface mode.' }
 if ($Mode -eq 'Underwater' -and $RefractionHeight -ne 'Exact') { throw 'Baked refraction height applies to Surface fallback rays.' }
 if ($ShadowDiagnostic -and $WaterDiagnostic -ne 'None') { throw 'Select one of shadow visibility or water optics diagnostics.' }
+if ($ShoreLayerDiagnostic -ne 'None' -and ($Mode -ne 'Surface' -or $ShadowDiagnostic -or $WaterDiagnostic -ne 'None')) { throw 'Shore Layers requires Surface without another diagnostic.' }
 $tidalManifestName = if ($Mode -eq 'Underwater') { 'live-underwater.json' }
     elseif ($View -eq 'Shore') { 'live-shore.json' }
     elseif ($View -eq 'Offshore') { 'live-offshore.json' }
@@ -96,8 +101,8 @@ if ($AnimationStep -gt 0) { $tidalArgs += @('--animation-step',$AnimationStep.To
 if ($CaptureEvery -gt 0) { $tidalArgs += @('--capture-every',[string]$CaptureEvery) }
 if ($CaptureTensors.Count -gt 0) { $tidalArgs += @('--capture-tensors',($CaptureTensors -join ',')) }
 $tidalOptions = @('ENGINE_SHOWCASE_PIPELINED_PRESENT','ENGINE_SHOWCASE_FRAME_TIMINGS','ENGINE_GPU_PROFILE_DIRECTORY',
-    'TIDAL_WATER_DIAGNOSTIC','TIDAL_SHADOW_DIAGNOSTIC','TIDAL_AIR_MODE','TIDAL_AIR_QUALITY','TIDAL_SHADOW_FILTER','TIDAL_CLOUD_QUALITY',
-    'TIDAL_FINE_WAVE_QUALITY','TIDAL_GEOMETRY_DETAIL','TIDAL_GEOMETRY_GRID','TIDAL_GEOMETRY_TRACKING','TIDAL_SURFACE_TIME_MODEL','TIDAL_FOAM_TRANSPORT','TIDAL_FOAM_DEFORMATION','TIDAL_LENS_MODE','TIDAL_LENS_QUALITY','TIDAL_CAMERA_MOTION','TIDAL_REFERENCE_VIEW',
+    'TIDAL_CLOUD_RECONSTRUCTION','TIDAL_CLOUD_APPEARANCE','TIDAL_SHORE_LAYER_DIAGNOSTIC','TIDAL_WATER_DIAGNOSTIC','TIDAL_SHADOW_DIAGNOSTIC','TIDAL_AIR_MODE','TIDAL_AIR_QUALITY','TIDAL_SHADOW_FILTER','TIDAL_CLOUD_QUALITY',
+    'TIDAL_SOLAR_REFLECTION','TIDAL_FINE_WAVE_QUALITY','TIDAL_GEOMETRY_DETAIL','TIDAL_GEOMETRY_GRID','TIDAL_GEOMETRY_TRACKING','TIDAL_SURFACE_TIME_MODEL','TIDAL_FOAM_TRANSPORT','TIDAL_FOAM_DEFORMATION','TIDAL_LENS_MODE','TIDAL_LENS_QUALITY','TIDAL_CAMERA_MOTION','TIDAL_REFERENCE_VIEW',
     'TIDAL_LIGHTING_PRESET','TIDAL_COAST_QUALITY','TIDAL_FOAM_LIGHTING','TIDAL_WATER_LIGHTING','TIDAL_OPTICAL_REUSE','TIDAL_GRID_COORDINATE_REUSE','TIDAL_REFRACTION_HEIGHT',
     'TIDAL_CAUSTIC_QUALITY','TIDAL_CAUSTIC_SURFACE','TIDAL_CAUSTIC_NATIVE_OUTLINING','TIDAL_REFRACTION_BOUNDARY','TIDAL_WATER_TEMPORAL','DOTNET_CLI_HOME','NUGET_PACKAGES')
 $tidalPrevious = @{}
@@ -107,11 +112,15 @@ try {
     [Environment]::SetEnvironmentVariable('ENGINE_SHOWCASE_PIPELINED_PRESENT','1','Process')
     [Environment]::SetEnvironmentVariable('ENGINE_SHOWCASE_FRAME_TIMINGS','1','Process')
     [Environment]::SetEnvironmentVariable('TIDAL_WATER_DIAGNOSTIC',$WaterDiagnostic,'Process')
+    [Environment]::SetEnvironmentVariable('TIDAL_SHORE_LAYER_DIAGNOSTIC',$ShoreLayerDiagnostic,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_SHADOW_DIAGNOSTIC',$(if ($ShadowDiagnostic) { '1' } else { [NullString]::Value }),'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_AIR_MODE',$AirMode,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_AIR_QUALITY',$AirQuality,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_SHADOW_FILTER',$ShadowFilter,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_CLOUD_QUALITY',$CloudQuality,'Process')
+    [Environment]::SetEnvironmentVariable('TIDAL_CLOUD_APPEARANCE',$CloudAppearance,'Process')
+    [Environment]::SetEnvironmentVariable('TIDAL_CLOUD_RECONSTRUCTION',$CloudReconstruction,'Process')
+    [Environment]::SetEnvironmentVariable('TIDAL_SOLAR_REFLECTION',$SolarReflection,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_FINE_WAVE_QUALITY',$FineWaveQuality,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_GEOMETRY_GRID',$GeometryGrid,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_GEOMETRY_TRACKING',$GeometryTracking,'Process')
@@ -148,9 +157,13 @@ try {
     }
     $tidalExitCode = $LASTEXITCODE
     if (Test-Path -LiteralPath $OutputDirectory) {
-        [ordered]@{ schemaVersion=2; mode=$Mode; view=$View; waterDiagnostic=$WaterDiagnostic;
+        [ordered]@{ schemaVersion=2; mode=$Mode; view=$View; waterDiagnostic=$WaterDiagnostic; shoreLayerDiagnostic=$ShoreLayerDiagnostic;
             fixedTime=$FixedTime; animationStep=$AnimationStep; frames=$Frames; captureEvery=$CaptureEvery;
             profilingRequested=[bool]$Profile; shadowDiagnostic=[bool]$ShadowDiagnostic; airMode=$AirMode; airQuality=$AirQuality; shadowFilter=$ShadowFilter; cloudQuality=$CloudQuality; productDirectory=$ProductDirectory; shaderDirectory=$ShaderDirectory; sourceDirectory=$tidalSource;
+            cloudReconstructionRequested=$CloudReconstruction;
+            cloudReconstructionResolved=$(if ($CloudReconstruction -eq 'Auto') { if ($CloudAppearance -eq 'Cumulus' -or ($CloudAppearance -eq 'Auto' -and $CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface')) { 'Smooth' } else { 'Linear' } } else { $CloudReconstruction });
+            cloudAppearanceRequested=$CloudAppearance; cloudAppearanceResolved=$(if ($CloudAppearance -eq 'Auto') { if ($CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface') { 'Cumulus' } else { 'Legacy' } } else { $CloudAppearance });
+            solarReflectionRequested=$SolarReflection; solarReflectionResolved=$(if ($SolarReflection -eq 'Auto') { if ($CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface') { 'Microfacet' } else { 'Legacy' } } else { $SolarReflection });
             fineWaveQuality=$FineWaveQuality; geometryDetail=$GeometryDetail; surfaceTimeModelRequested=$SurfaceTimeModel;
             foamTransportRequested=$FoamTransport;
             foamDeformationRequested=$FoamDeformation;

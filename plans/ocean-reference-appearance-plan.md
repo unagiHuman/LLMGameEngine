@@ -1,6 +1,18 @@
 # 海岸の参照画質へ向けた制作順の再調整
 
+10.97：[太陽反射の角度接続と解析bridge](ocean-solar-glint-quality-progress.md)／[制作契約](../spec/ocean-solar-glint-quality-v1.md)。近／遠SunだけF(V.H)/F(N.V)で補正し、Reference CameraLodの共通8modeへ3.2m／同4%波を接続。旧Sun・他格子のbandとPSFを保持、24Pass／4History・Engine19製品再利用。最終stage-v3、実1080p共有720／Camera719・通常転送0・回収。GPU18.686368ms／Draw22.8695ms・native同量、安定60未達。遠景白帯は弱まるが近景の白い峰／規則輝点は残る。次はTone前の切り分け・必要な局所帯域／footprint・光学応答。雲／泡／Filmと参考品質の残務を保持。原本は専用進捗へ。以下は履歴。
+
+10.96：[雲照明C1と内部密度](ocean-cloud-reconstruction-progress.md)／[制作契約](../spec/ocean-cloud-reconstruction-v1.md)。同8tap・5Native・容量内で補間とbody帯域を調整し、fallbackも同じreaderへ接続。Engine19製品・24Pass／4History維持、1080p共有720／Camera719・転送0・回収。可視雲1.536064ms／GPU17.522976ms、Draw26.5483msで全体高速化・安定60未認証。横帯／輪郭と参考品質は残る。次の主制作は太陽反射・輝点・光学応答、雲のsampling／Temporalは別工程として保持。原本と限定確認は専用進捗へ。以下は履歴。
+
+10.95の[雲body・輪郭と照明の初回制作](ocean-cloud-edge-quality-progress.md)を反映した。tight共有範囲・直交noiseとbody侵食・同Sun／Skyfillを公開C#で制作し、通常16/8は可視雲1.588912ms／全GPU19.227648ms。32step既定と群別ray clipは費用／画質で未受理。24Pass／4History・Engine19製品・native量を維持し、1080p共有720・転送0・回収。第2工程の横帯／LUT面状陰影・輪郭の時間品質は残り、次はその仕上げ、その後太陽反射へ進む。参考品質と安定60は未達。以下は履歴。
+
+10.94の[層診断とstored tail表示](ocean-shore-layer-quality-progress.md)で、同clockの泡／Film／反射を切り分け、白板の泡寄与を実画像で確認した。stored appearanceをGeometryと共通の(qF)^2へ変更し、12秒の旧新比較で薄く欠けた尾部へ寄せた。24Pass／4History・19製品再利用と容量を維持。自然破断とFilm三角筋は第1工程の残務として保持し、次の主制作は空・雲の積分帯／輪郭・縁照明、その後太陽反射へ進む。第1工程全体と参考品質は未完成、NoProfileで新GPU時間の主張なし。以下は各時点の履歴。
+
+10.93の[薄い水際の支持・厚み・実Normal](ocean-foam-relief-progress.md)で、同contact／地形の局所tail、積微分、最終表示depth、岸寄りの細密格子と実cornerの遠景接続を制作した。低いShore18秒・全景6秒を実表示。初回の灰色の隙間は修正したが、白板・Film筋と崩れる輪郭は未達で、第1工程の完了判断は維持する。次は白い部分を反射・泡・Filmへ切り分けて短い尾部・局所輪郭を仕上げ、その後に空・雲→太陽反射。以下の調査時点・10.92の記録は履歴として読む。
+
 2026-10-10、10.91実装後の画質レビュー。ユーザーの「泡立った波打ち際、空、太陽の反射、雲の縁の光が参考に達していない」という指摘を次の制作条件へ反映する。今回は実画像・参考映像・受理済みSourceの読み取りと計画調整であり、描画コード変更、Build、Cook、追加GPU実行は行っていない。
+
+10.92の[第1工程初回改修](ocean-foam-appearance-progress.md)でowned密度atlas、符号付きflow source、fresh／mean-ageの見た目を変更し、全景12秒・低いShore18秒を実表示した。広い規則網は減ったが、平らな白い部分・Film筋・波頭の立体的な崩れは残る。第1工程全体の完了ではない。次は薄い水際の支持・厚み・Normalと輪郭を優先し、その後に以下の空・雲→太陽反射へ進む。本文冒頭の「調査のみ」は10.91後の計画追加時点の履歴である。
 
 ## 判断と比較資料
 

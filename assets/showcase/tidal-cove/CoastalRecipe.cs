@@ -138,7 +138,8 @@ internal sealed partial class TidalCovePipeline
             ? ReferenceWhitewaterMaximumHeight + ReferenceFoamTailMaximumHeight : 0;
         bool lattice = scene.GeometryGrid != TidalCoveGeometryGrid.Fixed;
         return new(new(lattice ? -40 : bounds.Minimum.X, MathF.Min(bounds.Minimum.Y, scene.Ground.MinimumHeight - .03f) - detail, lattice ? -48 : bounds.Minimum.Z),
-            new(lattice ? 40 : bounds.Maximum.X, MathF.Max(bounds.Maximum.Y, scene.Ground.MaximumHeight) + detail + whitewater, lattice ? 24 : bounds.Maximum.Z));
+            new(lattice ? 40 : bounds.Maximum.X, MathF.Max(bounds.Maximum.Y, scene.Ground.MaximumHeight) + detail + whitewater,
+                lattice ? scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod ? ShoreLodMaximumCorner.Y + 56 : 24 : bounds.Maximum.Z));
     }
     private static ShaderExpr<ShaderFloat3> Rest(RenderShaderBuilder b, ShaderExpr<ShaderFloat2> uv)
     {
@@ -431,7 +432,7 @@ internal sealed partial class TidalCovePipeline
     }
 
     private readonly record struct TemporalCoastalSurface(OceanSurfaceTemporalExpressions Surface,
-        ShaderCoastalRunupSample Contact, ShaderExpr<ShaderFloat4> Events);
+        ShaderCoastalRunupSample Contact, ShaderExpr<ShaderFloat4> Events, ShaderWorldTerrainHeightSample Ground);
 
     private TemporalCoastalSurface CoastalTemporalSample(RenderShaderBuilder b, ShaderExpr<ShaderFloat2> parameterUv,
         WorldTerrainHeightBinding terrain, ShaderExpr<ShaderFloat3>? expectedWorld = null,
@@ -511,7 +512,7 @@ internal sealed partial class TidalCovePipeline
                     new(world.Height, world.Gradient, world.HeightRate), phaseWave).Surface
                 : CoastalRunupAuthoring.SampleExpressions(b, point, ground.Height, Xz(ground.WorldGradient),
                     new(world.Height, world.Gradient, world.HeightRate), Runup);
-            return new(withEvents, contact, events.Signal);
+            return new(withEvents, contact, events.Signal, ground);
         }
         ShaderOceanCoastalSurface coastal;
         if (scene.ReferenceCoastQuality)
@@ -554,21 +555,44 @@ internal sealed partial class TidalCovePipeline
             rendered = OceanSurfaceTemporalAuthoring.AddWorldHeight(b, rendered, g.Component(numeric, 0),
                 g.Components<ShaderFloat2>(numeric, 1, 2), detailRate);
         }
-        return new(rendered, coastal.Contact, events.Signal);
+        return new(rendered, coastal.Contact, events.Signal, ground);
     }
 }
 
 internal sealed partial class TidalCovePipeline
 {
     internal const float ReferenceFoamTailMaximumHeight = .035f;
+    internal const float ShoreFoamTailWetStart = .025f, ShoreFoamTailWetFull = .12f;
+    internal const float ShoreFoamTailOffshoreStart = .18f, ShoreFoamTailOffshoreEnd = .6f;
+    internal const float ShoreFoamTailDepthFraction = .35f;
+    internal static readonly Vector2 ShoreLodCameraOffset = new(0, -2);
+    internal static readonly Vector2 ShoreLodMaximumCorner = new(-24, -24);
     private static readonly WaterCoastMaterialReliefOptions FoamTailRelief = new()
     { MaximumHeight = ReferenceFoamTailMaximumHeight, AgeFadeStartSeconds = 1.5f, AgeFadeEndSeconds = 8 };
+
+    // A shallow-water appearance envelope over UNLIFTED contact depth. The rational
+    // cap keeps the added height below .35*d without a piecewise clamp corner.
+    private static (ShaderExpr<ShaderFloat> Value, ShaderExpr<ShaderFloat> Derivative) ShoreFoamTailEnvelope(
+        RenderShaderBuilder b, ShaderExpr<ShaderFloat> depth)
+    {
+        var g = b.Graph;
+        var rise = WhitewaterSmoothDerivative(b, depth, ShoreFoamTailWetStart, ShoreFoamTailWetFull);
+        var fall = WhitewaterSmoothDerivative(b, depth, ShoreFoamTailOffshoreStart, ShoreFoamTailOffshoreEnd);
+        var shallow = g.Subtract(g.Constant(1f), fall.Value);
+        var band = g.Multiply(rise.Value, shallow);
+        var bandDerivative = g.Subtract(g.Multiply(rise.Derivative, shallow), g.Multiply(rise.Value, fall.Derivative));
+        const float capDepth = ReferenceFoamTailMaximumHeight / ShoreFoamTailDepthFraction;
+        var denominator = g.Add(depth, g.Constant(capDepth));
+        var cap = g.Divide(depth, denominator);
+        var capDerivative = g.Divide(g.Constant(capDepth), g.Multiply(denominator, denominator));
+        return (g.Multiply(band, cap), g.Add(g.Multiply(bandDerivative, cap), g.Multiply(band, capDerivative)));
+    }
 
     // This is a spatial modifier of the current frame's transported Coast state. The
     // renderer's previous successful vertices provide Motion; no continuous time rate
     // of the discrete advection/injection recurrence is fabricated or exported.
     private OceanSurfaceExpressions ApplyFoamTailRelief(RenderShaderBuilder b, OceanSurfaceExpressions surface,
-        WorldTerrainHeightBinding terrain, ShaderExpr<ShaderFloat>? clock)
+        ShaderCoastalRunupSample contact, ShaderWorldTerrainHeightSample ground, ShaderExpr<ShaderFloat>? clock)
     {
         if (!scene.ReferenceCoastQuality || !usesSpectralTime
             || (!usesGeometryDetail && scene.GeometryGrid != TidalCoveGeometryGrid.CameraLod) || materialCoast is null)
@@ -577,30 +601,18 @@ internal sealed partial class TidalCovePipeline
         var g = b.Graph;
         var relief = WaterFoamAuthoring.SampleMaterialRelief(b, materialCoast, surface.Position,
             FoamTailRelief, clock, "tidalFoamTailMaterial");
-        // Reuse the already declared exact terrain atlas resource and its Native helpers.
-        var ground = terrain.SampleWithGradient(surface.Position);
-        var depth = g.Subtract(g.Dot(surface.Position, g.Constant(Vector3.UnitY)), ground.Height);
-        var (wet, wetDerivative) = WhitewaterSmoothDerivative(b, depth,
-            ReferenceWhitewaterMinimumDepth, ReferenceWhitewaterFullDepth);
-
-        ShaderExpr<ShaderFloat> Axis(ShaderExpr<ShaderFloat3> vector, Vector3 axis)
-            => g.Dot(vector, g.Constant(axis));
-        var xx = Axis(surface.TangentX, Vector3.UnitX); var xz = Axis(surface.TangentX, Vector3.UnitZ);
-        var zx = Axis(surface.TangentZ, Vector3.UnitX); var zz = Axis(surface.TangentZ, Vector3.UnitZ);
-        var xy = Axis(surface.TangentX, Vector3.UnitY); var zy = Axis(surface.TangentZ, Vector3.UnitY);
-        var jacobian = g.Subtract(g.Multiply(xx, zz), g.Multiply(xz, zx));
-        // The continuous incoming recipe already guards its positive horizontal map.
-        // This modifier leaves that map unchanged and retains numeric division guards.
-        var waterX = g.Divide(g.Subtract(g.Multiply(xy, zz), g.Multiply(zy, xz)), jacobian);
-        var waterZ = g.Divide(g.Subtract(g.Multiply(zy, xx), g.Multiply(xy, zx)), jacobian);
-        var depthX = g.Subtract(waterX, Axis(ground.WorldGradient, Vector3.UnitX));
-        var depthZ = g.Subtract(waterZ, Axis(ground.WorldGradient, Vector3.UnitZ));
-        var height = g.Multiply(relief.Height, wet);
-        var gx = g.Add(g.Multiply(Axis(relief.WorldGradient, Vector3.UnitX), wet),
-            g.Multiply(g.Multiply(relief.Height, wetDerivative), depthX));
-        var gz = g.Add(g.Multiply(Axis(relief.WorldGradient, Vector3.UnitZ), wet),
-            g.Multiply(g.Multiply(relief.Height, wetDerivative), depthZ));
-        var gradient = g.Add(g.Scale(g.Constant(Vector2.UnitX), gx), g.Scale(g.Constant(Vector2.UnitY), gz));
+        // Contact and ground belong to the same incoming world sample, before Film,
+        // crest shell and this relief. No second FFT/terrain query or self-grown support.
+        var envelope = ShoreFoamTailEnvelope(b, contact.Thickness);
+        ShaderExpr<ShaderFloat2> Xz(ShaderExpr<ShaderFloat3> v)
+            => g.Add(g.Scale(g.Constant(Vector2.UnitX), g.Dot(v, g.Constant(Vector3.UnitX))),
+                g.Scale(g.Constant(Vector2.UnitY), g.Dot(v, g.Constant(Vector3.UnitZ))));
+        var baseHeight = g.Scale(g.Multiply(relief.Height, relief.Height), g.Constant(1f / ReferenceFoamTailMaximumHeight));
+        var baseGradient = g.Scale(Xz(relief.WorldGradient), g.Scale(relief.Height, g.Constant(2f / ReferenceFoamTailMaximumHeight)));
+        var depthGradient = g.Subtract(contact.HeightGradient, Xz(ground.WorldGradient));
+        var height = g.Multiply(baseHeight, envelope.Value);
+        var gradient = g.Add(g.Scale(baseGradient, envelope.Value),
+            g.Scale(depthGradient, g.Multiply(baseHeight, envelope.Derivative)));
         return OceanSurfaceAuthoring.AddWorldHeight(b, surface, height, gradient);
     }
 }

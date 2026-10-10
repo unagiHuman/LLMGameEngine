@@ -99,6 +99,19 @@ internal sealed class TidalCoveScene
     internal OceanFftDefinition Waves { get; }
     internal VolumetricCloudParameters Cloud { get; }
     internal Vector3 CloudAmbientRadiance { get; }
+    internal bool CumulusAppearance { get; }
+    internal bool SmoothCloudLighting { get; }
+    internal bool MicrofacetSolarReflection { get; }
+    internal static bool ReadMicrofacetSolarReflection(bool reference, bool underwater = false) =>
+        System.Environment.GetEnvironmentVariable("TIDAL_SOLAR_REFLECTION") switch
+        {
+            null or "" or "Auto" => reference && !underwater,
+            "Legacy" => false,
+            "Microfacet" when !underwater => true,
+            "Microfacet" => throw new InvalidOperationException("TIDAL_SOLAR_REFLECTION: Microfacet requires Surface mode."),
+            _ => throw new InvalidOperationException("TIDAL_SOLAR_REFLECTION: Expected Auto, Legacy or Microfacet.")
+        };
+    internal float CloudAmbientScale => CumulusAppearance ? .4f : 1f;
     internal int CloudViewSteps { get; }
     internal int CloudReflectionSteps { get; }
     internal int SeabedStoneCount { get; private set; }
@@ -109,6 +122,19 @@ internal sealed class TidalCoveScene
         this.underwater = underwater;
         this.view = view;
         ReferenceCoastQuality = ReadReferenceCoastQuality(underwater);
+        MicrofacetSolarReflection = ReadMicrofacetSolarReflection(ReferenceCoastQuality, underwater);
+        CumulusAppearance = System.Environment.GetEnvironmentVariable("TIDAL_CLOUD_APPEARANCE") switch
+        {
+            null or "" or "Auto" => ReferenceCoastQuality,
+            "Legacy" => false, "Cumulus" => true,
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_APPEARANCE: Expected Auto, Legacy or Cumulus.")
+        };
+        SmoothCloudLighting = System.Environment.GetEnvironmentVariable("TIDAL_CLOUD_RECONSTRUCTION") switch
+        {
+            null or "" or "Auto" => CumulusAppearance,
+            "Linear" => false, "Smooth" => true,
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_RECONSTRUCTION: Expected Auto, Linear or Smooth.")
+        };
         GeometryGrid = System.Environment.GetEnvironmentVariable("TIDAL_GEOMETRY_GRID") switch
         {
             null or "" or "Fixed" => TidalCoveGeometryGrid.Fixed,
@@ -143,8 +169,9 @@ internal sealed class TidalCoveScene
         (CloudViewSteps, CloudReflectionSteps) = cloudQuality switch
         {
             "Balanced" => (16, 8),
+            "VisibleHigh" => (32, 8),
             "High" => (32, 16),
-            _ => throw new InvalidOperationException("TIDAL_CLOUD_QUALITY: Expected Balanced or High.")
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_QUALITY: Expected Balanced, VisibleHigh or High.")
         };
         // Clear daytime is the default. Preserve the old low Sun and the explicit comparison view.
         // Rebuild one complete atmosphere so sky, direct light, clouds and optics stay consistent.
@@ -176,7 +203,7 @@ internal sealed class TidalCoveScene
         SkyRadianceGain = clearDay ? 1.35f : 1f;
         SkyRadiance = clearDay ? AtmosphereAppearance.ClearDayRadiance(Sky.Radiance, SkyBlueWeight, SkyRadianceGain) : Sky.Radiance;
         Environment = EnvironmentLighting.Bake(SkyRadiance, diffuseSize: 8, specularSize: 16, samples: 64);
-        CloudAmbientRadiance = AtmosphereAppearance.MeanSkyRadiance(SkyRadiance);
+        CloudAmbientRadiance = AtmosphereAppearance.MeanSkyRadiance(SkyRadiance) * CloudAmbientScale;
         Lighting = new([
             RenderLight.Directional("sun", sun, atmosphere.DirectSunIrradiance, 1, castShadow: true),
             RenderLight.Point("amber-beacon", new(-13, 3.5f, -4), new(1, .25f, .045f), 6, 10),
@@ -193,8 +220,9 @@ internal sealed class TidalCoveScene
             LayerMinimum = new(-80, 16, -180), LayerMaximum = new(80, 56, -20),
             ExtinctionPerWorldUnit = new(.18f), SingleScatteringAlbedo = new(.97f),
             SunDirection = sun, SolarIrradiance = atmosphere.DirectSunIrradiance,
-            Coverage = .85f, DetailFrequency = .14f, Anisotropy = .55f
+            Coverage = .85f, DetailFrequency = .14f, Anisotropy = CumulusAppearance ? .68f : .55f
         };
+        if(CumulusAppearance) Cloud = AtmosphereAppearance.TightCloudMedium(Cloud);
         var waveSettings = new OceanFftSettings
         {
             Resolution = 64, Size = WaterSize, Origin = WaterOrigin, MaximumAmplitude = 1.2f,
@@ -347,7 +375,11 @@ internal sealed class TidalCoveScene
                 AssetSha256 = Hash(material.AssetSha256 + updated.ContentSha256) });
         }
         assetHash = Hash(assetHash + "scene-fitted-shadow-v1" + SunShadow.ContentSha256
-            + (ReferenceCoastQuality ? ";reference-coast-background-sea-headland-v2" : ""));
+            + (ReferenceCoastQuality ? ";reference-coast-background-sea-headland-v2" : "")
+            + (CumulusAppearance ? ";cloud-cumulus-v10.96;shape-rot-bands024-13-26;body-filtered;tight-support-box;hg68;skyfill40" : "")
+            + (SmoothCloudLighting ? ";cloud-lighting-c1-v1" : "")
+            + (MicrofacetSolarReflection ? ";solar-half-angle-fresnel-v1;ior1.333" : "")
+            + (TidalCovePipeline.GlintBridgeEnabled ? ";analytic-glint-bridge3.2-v1" : ""));
     }
 
     private RenderDirectionalShadow FitShadow(ForwardScene authored, RenderDirectionalShadow shadow,
