@@ -1,6 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
   <ItemGroup><ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-lab/Scene.cs" Link="VfxLabScene.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-emitter-lab/Scene.cs" Link="VfxEmitterLabScene.cs" /><Compile Include="../../assets/showcase/vfx-smoke-lab/Scene.cs" Link="VfxSmokeLabScene.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/Scene.cs" Link="VfxFireLabScene.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/FireAtlas.generated.cs" Link="VfxFireAtlas.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireAppearance.cs" Link="CampfireAppearance.cs" /><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireFuel.cs" Link="CampfireFuel.cs" /><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireScene.cs" Link="CampfireScene.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireVolume.cs" Link="CampfireVolume.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-magic-lab/Scene.cs" Link="MagicScene.cs" /><Compile Include="../../assets/showcase/vfx-magic-lab/MagicAppearance.cs" Link="MagicAppearance.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-trail-lab/Scene.cs" Link="TrailScene.cs" /><Compile Include="../../assets/showcase/vfx-trail-lab/TrailAppearance.cs" Link="TrailAppearance.cs" /><Compile Include="../../assets/showcase/vfx-trail-lab/TrailRibbon.cs" Link="TrailRibbon.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/line-renderer-lab/Scene.cs" Link="LineScene.cs" /><Compile Include="../../assets/showcase/line-renderer-lab/LineAppearance.cs" Link="LineAppearance.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/lightning-lab/Scene.cs" Link="LightningScene.cs" /><Compile Include="../../assets/showcase/lightning-lab/LightningGeometry.cs" Link="LightningGeometry.cs" /><Compile Include="../../assets/showcase/lightning-lab/LightningAppearance.cs" Link="LightningAppearance.cs" /></ItemGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
   <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'"><Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib')" Text="Restore eng/WindowsSdk/WindowsSdk.csproj before NativeAOT publishing." /></Target>

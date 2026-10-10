@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><AssemblyName>SlashProbe</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><IsAotCompatible>false</IsAotCompatible>
+    <PublishAot>false</PublishAot><RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <Target Name="RequireAcceptedEngine" BeforeTargets="ResolveReferences" Condition="'$(SlashEngineRuntime)' == ''">
+    <Error Text="Pass SlashEngineRuntime pointing to accepted CoreCLR engine DLLs; this sample probe does not build engine sources." />
+  </Target>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(SlashEngineRuntime)/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(SlashEngineRuntime)/Engine.Rendering.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(SlashEngineRuntime)/Engine.Rendering.Vulkan.dll</HintPath></Reference>
+    <Reference Include="Silk.NET.Core"><HintPath>$(SlashEngineRuntime)/Silk.NET.Core.dll</HintPath></Reference>
+    <Reference Include="Silk.NET.Vulkan"><HintPath>$(SlashEngineRuntime)/Silk.NET.Vulkan.dll</HintPath></Reference>
+    <Compile Include="../../assets/showcase/vfx-slash-lab/Scene.cs" Link="Sample/Scene.cs" />
+    <Compile Include="../../assets/showcase/vfx-slash-lab/SlashAppearance.cs" Link="Sample/SlashAppearance.cs" />
+    <Compile Include="../../assets/showcase/vfx-slash-lab/SlashRibbon.cs" Link="Sample/SlashRibbon.cs" />
+  </ItemGroup>
+</Project>

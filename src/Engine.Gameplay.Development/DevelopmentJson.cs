@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Runtime.CompilerServices;
 
 namespace Engine.Gameplay.Development;
 
@@ -11,8 +12,19 @@ public static class DevelopmentFormat
     public const string GoalAbi = "p6-goal-x-static-int64-int64-to-int64-v1";
     public static readonly UTF8Encoding Utf8 = new(false, true);
     public static string Canonical(DevRuntimeState state) => JsonSerializer.Serialize(state, DevelopmentJson.Default.DevRuntimeState);
-    public static string PreviewCanonical(DevPreviewState view) => JsonSerializer.Serialize(view, DevelopmentJson.Default.DevPreviewState);
-    public static string PreviewHash(DevPreviewState view) => GameFormat.Hash("p6-preview-state-v1\n" + PreviewCanonical(view));
+    // Preview and all of its child records are immutable. A new record gets a new identity;
+    // entries disappear with their view and never trust an incoming hash.
+    private sealed record PreviewIdentity(string Canonical,string BindingCanonical,string Hash);
+    private static readonly ConditionalWeakTable<DevPreviewState,PreviewIdentity> PreviewIdentities=new();
+    private static PreviewIdentity Identity(DevPreviewState view)=>PreviewIdentities.GetValue(view,static value=>
+    {
+        string canonical=JsonSerializer.Serialize(value,DevelopmentJson.Default.DevPreviewState);
+        string binding="p6-preview-state-v1\n"+canonical;
+        return new(canonical,binding,GameFormat.Hash(binding));
+    });
+    public static string PreviewCanonical(DevPreviewState view) => Identity(view).Canonical;
+    public static string PreviewBindingCanonical(DevPreviewState view) => Identity(view).BindingCanonical;
+    public static string PreviewHash(DevPreviewState view) => Identity(view).Hash;
     public static string SnapshotJson(DevSnapshot snapshot) => JsonSerializer.Serialize(snapshot, DevelopmentJson.Default.DevSnapshot);
     public static DevSnapshot Seal(DevRuntimeState state)
     {
@@ -40,6 +52,8 @@ public static class DevelopmentFormat
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(DevRequest))]
 [JsonSerializable(typeof(DevGpuReply))]
+[JsonSerializable(typeof(DevStagedAssetReply))]
+[JsonSerializable(typeof(DevAutomaticAssetObservation))]
 [JsonSerializable(typeof(DevReply))]
 [JsonSerializable(typeof(DevRuntimeState))]
 [JsonSerializable(typeof(DevSnapshot))]

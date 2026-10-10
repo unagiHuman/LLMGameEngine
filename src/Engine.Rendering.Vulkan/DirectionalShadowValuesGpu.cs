@@ -14,8 +14,11 @@ public sealed unsafe partial class ForwardRenderer
         =>(_materialProgramLibrary?.DeclaredShadows.Values??Enumerable.Empty<RenderDirectionalShadow>())
             .Concat(_pipelinePaths?.ColorPipeline?.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).Select(s=>s.ShadowProducer!)??[])
             .Concat(_directionalShadows.Values.Select(t=>t.Declaration))
-            .Concat(_pipelinePaths?.ColorPipeline?.Deferred?.Binding.Shadows.Values??Enumerable.Empty<RenderDirectionalShadow>());
-    private bool IsConfiguredLightingTarget(GBufferLightingTarget target)=>ReferenceEquals(target.Handle,_deferredLighting);
+            .Concat(_pipelinePaths?.ColorPipeline?.Deferred?.Binding.Shadows.Values??Enumerable.Empty<RenderDirectionalShadow>())
+            .Concat(_pipelinePaths?.ColorPipeline?.Deferred?.Outputs.Values.SelectMany(o=>o.Binding.Shadows.Values)??Enumerable.Empty<RenderDirectionalShadow>())
+            .Concat(_pipelinePaths?.ColorPipeline?.Deferred?.Layers.Values.SelectMany(layer=>layer.Binding.Shadows.Values)??Enumerable.Empty<RenderDirectionalShadow>());
+    private bool IsConfiguredLightingTarget(GBufferLightingTarget target)=>ReferenceEquals(target.Handle,_deferredLighting)||ReferenceEquals(target.SharedShadowOwner?.Handle,_deferredLighting)&&target.SharedShadowOwner is not null
+        ||_deferredLayers.Values.Any(layer=>ReferenceEquals(layer.Lighting,target.Handle));
     private RenderDirectionalShadow DeclaredDirectionalShadow(string id,string code="RENDER_SHADOW_PRODUCER_REQUIRED")
     {
         var definitions=ConfiguredDirectionalShadows().Where(s=>s.Id==id).ToArray();

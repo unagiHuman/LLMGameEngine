@@ -1,0 +1,43 @@
+#Requires -Version 7.0
+function Resolve-BinarySdkDotnet {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$SdkRoot)
+    $sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SdkRoot))
+    $candidates=[Collections.Generic.List[string]]::new()
+    for($ancestor=$sdk;$ancestor;$ancestor=[IO.Path]::GetDirectoryName($ancestor)){
+        $candidates.Add((Join-Path $ancestor '.tools/dotnet/dotnet.exe'))
+    }
+    if($env:DOTNET_ROOT){$candidates.Add((Join-Path $env:DOTNET_ROOT 'dotnet.exe'))}
+    $installed=Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
+    if($installed){$candidates.Add($installed.Source)}
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    foreach($candidate in $candidates){
+        try{$hostPath=[IO.Path]::GetFullPath($candidate)}catch{continue}
+        if(-not $seen.Add($hostPath) -or -not [IO.File]::Exists($hostPath)){continue}
+        $remaining=[int][Math]::Max(0,30000-$clock.ElapsedMilliseconds)
+        if($remaining -eq 0){break}
+        $process=[Diagnostics.Process]::new()
+        try{
+            $process.StartInfo.FileName=$hostPath
+            $process.StartInfo.WorkingDirectory=$sdk
+            $process.StartInfo.UseShellExecute=$false
+            $process.StartInfo.CreateNoWindow=$true
+            $process.StartInfo.RedirectStandardOutput=$true
+            $process.StartInfo.RedirectStandardError=$true
+            $process.StartInfo.ArgumentList.Add('--version')
+            if(-not $process.Start()){continue}
+            $stdout=$process.StandardOutput.ReadToEndAsync()
+            $stderr=$process.StandardError.ReadToEndAsync()
+            if(-not $process.WaitForExit($remaining)){
+                try{$process.Kill($true)}catch{}
+                continue
+            }
+            $remaining=[int][Math]::Max(0,30000-$clock.ElapsedMilliseconds)
+            if($process.ExitCode -eq 0 -and $stdout.Wait($remaining) -and $stdout.Result.Trim() -ceq '10.0.401'){return $hostPath}
+        }catch{
+            # A missing, incompatible or unavailable host does not prevent trying the next candidate.
+        }finally{$process.Dispose()}
+    }
+    throw 'No .NET SDK 10.0.401 host found. Install .NET SDK 10.0.401 or pass -Dotnet <dotnet.exe>.'
+}

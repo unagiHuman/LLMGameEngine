@@ -21,6 +21,13 @@ public static class ScreenSpaceReflectionQuality
         ShaderSampled2D normal,ShaderSampled2D roughness,ShaderExpr<ShaderFloat> maxDistance,
         ShaderExpr<ShaderFloat> thickness,ShaderExpr<ShaderFloat> maxRoughness,int steps=16,int refinementSteps=4,
         ShaderScreenDepthLevel? hierarchy=null)
+        =>TraceRefined(graph,color,depth,normal,roughness,maxDistance,thickness,maxRoughness,steps,refinementSteps,hierarchy,conditionalHierarchyFetch:false);
+
+    /// <summary>Optionally skip hierarchy fetches after the coarse hit or outside the View. March/refinement arithmetic is unchanged.</summary>
+    public static ShaderScreenReflection TraceRefined(ShaderGraphBuilder graph,ShaderSampled2D color,ShaderSampled2D depth,
+        ShaderSampled2D normal,ShaderSampled2D roughness,ShaderExpr<ShaderFloat> maxDistance,
+        ShaderExpr<ShaderFloat> thickness,ShaderExpr<ShaderFloat> maxRoughness,int steps,int refinementSteps,
+        ShaderScreenDepthLevel? hierarchy,bool conditionalHierarchyFetch)
     {
         ArgumentNullException.ThrowIfNull(graph);
         if(steps is <8 or >64)throw new RenderContractException("SCREEN_SSR_STEPS");
@@ -53,7 +60,11 @@ public static class ScreenSpaceReflectionQuality
             var probe=RenderViewShader.Reconstruct(graph,projected.Uv,projected.DeviceDepth);
             if(hierarchy is not null)
             {
-                var range=hierarchy.IsRenderRelative?ScreenDepthHierarchy.SampleView(graph,hierarchy.Resource,projected.Uv,hierarchy.Level):ScreenDepthHierarchy.Sample(graph,hierarchy.Resource,projected.Uv,hierarchy.BaseExtent,hierarchy.Level);
+                var range=conditionalHierarchyFetch
+                    ?hierarchy.IsRenderRelative?ScreenDepthHierarchy.SampleViewWhen(graph,hierarchy.Resource,projected.Uv,hierarchy.Level,read)
+                        :ScreenDepthHierarchy.SampleWhen(graph,hierarchy.Resource,projected.Uv,hierarchy.BaseExtent,hierarchy.Level,read)
+                    :hierarchy.IsRenderRelative?ScreenDepthHierarchy.SampleView(graph,hierarchy.Resource,projected.Uv,hierarchy.Level)
+                        :ScreenDepthHierarchy.Sample(graph,hierarchy.Resource,projected.Uv,hierarchy.BaseExtent,hierarchy.Level);
                 var minimum=RenderViewShader.Reconstruct(graph,texel,range.Minimum);
                 provenFront=And(projected.Valid,And(range.AnySurface,And(RenderViewShader.DepthIsMonotonic(graph,texel),And(minimum.Valid,graph.Less(probe.ViewDepth,minimum.ViewDepth)))));
                 read=graph.Call<ShaderBool>("qualityReadDepth",null,ShaderValue.From(projected.Valid),ShaderValue.From(found),ShaderValue.From(range.AnySurface),ShaderValue.From(provenFront));

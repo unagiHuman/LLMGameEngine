@@ -10,6 +10,7 @@ public sealed record DirectionalShadowObservation(string Id,string SceneId,strin
 {
     public int CascadeIndex{get;init;}
     public string MapId{get;init;}="";
+    public RenderShadowFilter Filter{get;init;}
     public float? NearDepth{get;init;}
     public float? FarDepth{get;init;}
     public long AllocationBytes{get;init;}
@@ -17,6 +18,8 @@ public sealed record DirectionalShadowObservation(string Id,string SceneId,strin
     public long ValuesRevision{get;init;}=1;
     public string DrawnContentSha256{get;init;}="";
     public bool ValuesPending{get;init;}
+    /// <summary>Owner submission that completed this map's draw; explicit later diagnostics do not advance it.</summary>
+    public long SourceCompletedSubmission{get;init;}
 }
 
 public sealed unsafe partial class ForwardRenderer
@@ -28,13 +31,19 @@ public sealed unsafe partial class ForwardRenderer
         public DescriptorPool Pool;
         public int CasterDraws;
         public string DrawnContentSha256="";
+        public long SourceCompletedSubmission;
     }
     private sealed class DirectionalShadowTarget
     {
         public required RenderDirectionalShadow Definition;
         public required RenderDirectionalShadow Declaration;
         public DirectionalShadowMapTarget[] Maps=[];
+        public ForwardFrameInput? RecordedFrame;
+        public string RecordedContentSha256="";
+        public long RecordedSubmission;
     }
+    private sealed record PreparedMaterialShadowReceipt(DirectionalShadowTarget Target,DirectionalShadowMapTarget[] Maps,
+        ForwardFrameInput Frame,string ContentSha256,long Submission);
     private readonly Dictionary<string,DirectionalShadowTarget> _directionalShadows=new(StringComparer.Ordinal);
     private NativeBuffer? _directionalShadowReadback;
     private ForwardReadbackObservation? _directionalShadowReadbackObservation;
@@ -88,10 +97,74 @@ public sealed unsafe partial class ForwardRenderer
     private void WriteDirectionalShadowUniforms()
     {
         Span<byte> bytes=stackalloc byte[208];
-        foreach(var target in _directionalShadows.Values)for(int index=0;index<target.Maps.Length;index++)
+        foreach(var target in _directionalShadows.Values.Where(t=>!IsDeferred||!GBufferUsesMaterialShadows(GBuffer(_deferredGeometry!))))for(int index=0;index<target.Maps.Length;index++)
         {
             _uniformBytes.CopyTo(bytes);Matrix(MemoryMarshal.Cast<byte,float>(bytes),16,ShadowMapProjection(target.Definition,index));Write(target.Maps[index].Uniform!,bytes);
         }
+    }
+    private static bool GBufferUsesMaterialShadows(GBufferTarget target)
+        =>target.Programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0);
+    private IEnumerable<DirectionalShadowTarget> GBufferMaterialShadowTargets(GBufferTarget target)
+        =>GBufferUsesMaterialShadows(target)?_directionalShadows.Values.Where(s=>s.Definition.SceneId==target.Handle.SceneId):[];
+    private bool IsDeferredLayerGBuffer(GBufferTarget target)
+        =>_deferredLayers.Values.Any(layer=>ReferenceEquals(layer.Geometry,target.Handle));
+    private void PrepareGBufferMaterialShadows(GBufferTarget target,ForwardFrameInput input,byte[] frameUniform)
+    {
+        Span<byte> bytes=stackalloc byte[208];
+        foreach(var shadow in GBufferMaterialShadowTargets(target))
+        {
+            ValidateDirectionalShadowScene(shadow.Definition,input.Scene);
+            for(int index=0;index<shadow.Maps.Length;index++){frameUniform.CopyTo(bytes);Matrix(MemoryMarshal.Cast<byte,float>(bytes),16,ShadowMapProjection(shadow.Definition,index));Write(shadow.Maps[index].Uniform!,bytes);}
+        }
+    }
+    // Called inside the Geometry query interval, before beginning its render pass. The
+    // full same-frame caster table is used even when a Layer selects fewer Surface draws.
+    private void RecordGBufferMaterialShadows(GBufferTarget target,PreparedGBufferDraw prepared)
+    {
+        var shadows=GBufferMaterialShadowTargets(target).ToArray();
+        foreach(var shadow in shadows)
+        {
+            bool sameBatch=shadow.RecordedSubmission==_submitted+1&&ReferenceEquals(shadow.RecordedFrame,prepared.Input)&&shadow.RecordedContentSha256==shadow.Definition.ContentSha256;
+            if(sameBatch)continue;
+            if(IsDeferredLayerGBuffer(target))throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_PRIMARY_NOT_READY");
+            if(shadow.RecordedSubmission==_submitted+1)throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_FRAME_CONFLICT");
+            for(int index=0;index<shadow.Maps.Length;index++)
+            {
+                var map=shadow.Maps[index];string resource=ShadowResource(shadow.Definition,index);
+                var write=prepared.Graph.Barriers.Single(b=>b.ResourceId==resource&&b.NextAccess=="depth-write");
+                Transition(map.Depth.Image,ImageLayout.Undefined,ImageLayout.DepthStencilAttachmentOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,0,AccessFlags.DepthStencilAttachmentWriteBit);
+                _executedBarriers.Add(new(write,map.Depth.Image.Handle.Handle,0,(uint)PipelineStageFlags.TopOfPipeBit,(uint)(PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit),0,(uint)AccessFlags.DepthStencilAttachmentWriteBit,"vkCmdPipelineBarrier-material-shadow"));
+                RecordDirectionalShadowMap(map,prepared.Input.Scene,prepared.Instances);
+                var sample=prepared.Graph.Barriers.Single(b=>b.ResourceId==resource&&b.PreviousAccess=="depth-write"&&b.NextAccess=="sampled-read");
+                Transition(map.Depth.Image,ImageLayout.DepthStencilAttachmentOptimal,ImageLayout.DepthStencilReadOnlyOptimal,PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit,PipelineStageFlags.FragmentShaderBit|PipelineStageFlags.ComputeShaderBit,AccessFlags.DepthStencilAttachmentWriteBit,AccessFlags.ShaderReadBit);
+                _executedBarriers.Add(new(sample,map.Depth.Image.Handle.Handle,0,(uint)(PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit),(uint)(PipelineStageFlags.FragmentShaderBit|PipelineStageFlags.ComputeShaderBit),(uint)AccessFlags.DepthStencilAttachmentWriteBit,(uint)AccessFlags.ShaderReadBit,"vkCmdPipelineBarrier-material-shadow"));
+            }
+            shadow.RecordedFrame=prepared.Input;shadow.RecordedContentSha256=shadow.Definition.ContentSha256;shadow.RecordedSubmission=_submitted+1;
+        }
+        // Recording identity remains owner-global for same-batch deduplication. A later
+        // in-flight frame may replace it before this frame's Fence is observed.
+        prepared.MaterialShadowReceipts=shadows.Select(shadow=>new PreparedMaterialShadowReceipt(shadow,shadow.Maps,
+            prepared.Input,shadow.RecordedContentSha256,shadow.RecordedSubmission)).ToArray();
+    }
+    private void CompleteGBufferMaterialShadows(GBufferTarget target,PreparedGBufferDraw prepared)
+    {
+        var shadows=GBufferMaterialShadowTargets(target).ToArray();
+        if(shadows.Length!=prepared.MaterialShadowReceipts.Length)throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_NOT_READY");
+        for(int index=0;index<shadows.Length;index++)
+        {
+            var shadow=shadows[index];var receipt=prepared.MaterialShadowReceipts[index];
+            if(!ReferenceEquals(receipt.Target,shadow)||!ReferenceEquals(receipt.Maps,shadow.Maps)
+                ||!ReferenceEquals(receipt.Frame,prepared.Input)||receipt.ContentSha256!=shadow.Definition.ContentSha256
+                ||receipt.Submission<=0||receipt.Submission>_completed)throw new RenderContractException("GBUFFER_MATERIAL_SHADOW_NOT_READY");
+            foreach(var map in receipt.Maps){map.DrawnContentSha256=receipt.ContentSha256;map.SourceCompletedSubmission=receipt.Submission;}
+        }
+    }
+    private void RequireGBufferMaterialShadowFrame(DirectionalShadowTarget shadow,PreparedGBufferLighting prepared)
+    {
+        var definition=prepared.Binding.Shadows.Values.Single();
+        bool sameBatch=shadow.RecordedSubmission==_submitted+1;
+        bool completed=shadow.RecordedSubmission>0&&shadow.RecordedSubmission<=_completed&&shadow.Maps.All(map=>map.DrawnContentSha256==definition.ContentSha256);
+        if(!ReferenceEquals(shadow.RecordedFrame,prepared.Frame)||shadow.RecordedContentSha256!=definition.ContentSha256||(!sameBatch&&!completed))throw new RenderContractException("GBUFFER_LIGHTING_MATERIAL_SHADOW_NOT_READY");
     }
     private bool RecordDirectionalShadow(string passId,ForwardFrameInput input,List<ForwardInstance> instances)
     {
@@ -139,7 +212,7 @@ public sealed unsafe partial class ForwardRenderer
         var cascade=definition.IsCascaded?definition.Cascades[index]:null;
         var projection=ShadowMapProjection(definition,index);
         return new(definition.Id,definition.SceneId,definition.LightId,definition.ContentSha256,ShadowMapSize(definition,index),map.Depth.Image.Handle.Handle,map.Depth.Image.View.Handle,map.Depth.Framebuffer.Handle,map.Uniform?.Handle.Handle??0,map.Depth.Set.Handle,resource,pass,map.CasterDraws,_completed)
-        {CascadeIndex=index,MapId=ShadowMapId(definition,index),NearDepth=cascade?.NearDepth,FarDepth=cascade?.FarDepth,AllocationBytes=checked((long)map.Depth.Image.Allocation+(long)(map.Uniform?.Allocation??0)),ViewProjection=[projection.M11,projection.M12,projection.M13,projection.M14,projection.M21,projection.M22,projection.M23,projection.M24,projection.M31,projection.M32,projection.M33,projection.M34,projection.M41,projection.M42,projection.M43,projection.M44],ValuesRevision=_directionalShadowValueRevisions.GetValueOrDefault(definition.Id,1),DrawnContentSha256=map.DrawnContentSha256,ValuesPending=map.DrawnContentSha256!=definition.ContentSha256};
+        {CascadeIndex=index,MapId=ShadowMapId(definition,index),Filter=definition.Filter,NearDepth=cascade?.NearDepth,FarDepth=cascade?.FarDepth,AllocationBytes=checked((long)map.Depth.Image.Allocation+(long)(map.Uniform?.Allocation??0)),ViewProjection=[projection.M11,projection.M12,projection.M13,projection.M14,projection.M21,projection.M22,projection.M23,projection.M24,projection.M31,projection.M32,projection.M33,projection.M34,projection.M41,projection.M42,projection.M43,projection.M44],ValuesRevision=_directionalShadowValueRevisions.GetValueOrDefault(definition.Id,1),DrawnContentSha256=map.DrawnContentSha256,ValuesPending=map.DrawnContentSha256!=definition.ContentSha256,SourceCompletedSubmission=map.SourceCompletedSubmission};
     }
     /// <summary>Explicit export of one retained independent map. No rendering or History advance.</summary>
     public float[] ReadDirectionalShadow(string id)=>ReadDirectionalShadow(id,0);

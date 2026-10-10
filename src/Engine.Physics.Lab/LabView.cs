@@ -17,6 +17,7 @@ internal sealed partial class LabView
     internal string AssetHash { get; }
     private readonly Dictionary<(long Radius,long Half),int> capsuleMeshes = [];
     private readonly Dictionary<string,int> terrainMeshes = [];
+    private readonly int convexMesh;
     private readonly string build, run;
     internal LabView(string build, string run)
     {
@@ -26,6 +27,7 @@ internal sealed partial class LabView
         { var key=(geometry.Dimensions.XRaw,geometry.Dimensions.YRaw);capsuleMeshes[key]=meshes.Count;meshes.Add(Capsule(key.Item1,key.Item2)); }
         terrainMeshes[LabFixtures.Terrain.AssetHash]=meshes.Count; meshes.Add(TerrainMesh(LabFixtures.Terrain));
         terrainMeshes[LabFixtures.CcdWall.AssetHash]=meshes.Count; meshes.Add(TerrainMesh(LabFixtures.CcdWall));
+        convexMesh=meshes.Count; meshes.Add(ConvexMesh(LabFixtures.Convex));
         Meshes=meshes.ToArray();
         Vector3[] palette=[new(.23f,.65f,.95f),new(.95f,.42f,.22f),new(.38f,.82f,.38f),new(.76f,.38f,.9f),new(.95f,.75f,.15f),new(.2f,.8f,.76f),new(.85f,.36f,.62f),new(.65f,.63f,.35f)];
         var materials=new List<ForwardMaterial>();
@@ -37,7 +39,7 @@ internal sealed partial class LabView
     internal static Vector3 V(PhysicsVector3 v)=>new((float)(v.XRaw/S),(float)(v.YRaw/S),(float)(v.ZRaw/S));
     internal static Quaternion Q(PhysicsQuaternion q)=>new((float)(q.XRaw/S),(float)(q.YRaw/S),(float)(q.ZRaw/S),(float)(q.WRaw/S));
     internal ForwardFrameInput Initial(LabSession session)
-    { if(session.ControllerEditing)return ControllerFrame(session);if(session.AuthoringEditing)return AuthoringFrame(session);var frame=Frame(session);return new(frame.Binding,new(Meshes,Materials,frame.Instances,frame.Camera),frame.Profile,frame.ShadowEnabled,frame.Instanced,frame.Ui); }
+    { if(session.ProductionControllerEditing)return ProductionControllerFrame(session);if(session.ControllerEditing)return ControllerFrame(session);if(session.AuthoringEditing)return AuthoringFrame(session);var frame=Frame(session);return new(frame.Binding,new(Meshes,Materials,frame.Instances,frame.Camera),frame.Profile,frame.ShadowEnabled,frame.Instanced,frame.Ui); }
     private ForwardFrameInput ControllerFrame(LabSession session)
     {
         var frame=new Samples.PhysicsMutableController.PhysicsMutableControllerPresentation(build).Frame(session.ControllerOwner.Game);
@@ -73,6 +75,7 @@ internal sealed partial class LabView
             if(geometry.ShapeKind==RigidGeometryKind.Box){mesh=0;scale=V(geometry.Dimensions);}
             else if(geometry.ShapeKind==RigidGeometryKind.Sphere){mesh=1;scale=new((float)(geometry.Dimensions.XRaw/S));}
             else if(geometry.ShapeKind==RigidGeometryKind.Capsule){mesh=capsuleMeshes[(geometry.Dimensions.XRaw,geometry.Dimensions.YRaw)];scale=Vector3.One;}
+            else if(geometry.ShapeKind==RigidGeometryKind.ConvexHull && geometry.Hull!.Equals(LabFixtures.Convex)){mesh=convexMesh;scale=Vector3.One;}
             else throw new InvalidDataException("LAB_RENDER_GEOMETRY");
             instances.Add(new(next++,mesh,material,Matrix4x4.CreateScale(scale)*pose,true,source));
         }
@@ -193,7 +196,7 @@ internal sealed partial class LabView
     }
     internal static string Hud(LabSession s)
     {
-        if(s.ControllerEditing)return ControllerHud(s);var w=s.World;var islands=w.Islands;long depth=w.Contacts.Select(c=>c.PenetrationRaw).DefaultIfEmpty().Max();var diagnostics=w.JointDiagnostics;
+        if(s.ProductionControllerEditing)return ProductionControllerHud(s);if(s.ControllerEditing)return ControllerHud(s);var w=s.World;var islands=w.Islands;long depth=w.Contacts.Select(c=>c.PenetrationRaw).DefaultIfEmpty().Max();var diagnostics=w.JointDiagnostics;
         long anchor=diagnostics.Select(j=>j.AnchorErrorRaw).DefaultIfEmpty().Max();int asleep=w.SleepStates.Count(b=>b.IsSleeping);
         if(s.MutableSession is {} mutable)
         {

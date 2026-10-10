@@ -68,58 +68,40 @@ public sealed class StaticDiffuseProbe
 public sealed record StaticDiffuseProbeBakeResult(StaticDiffuseProbe Probe, TextureCubeAsset CapturedRadiance,
     int CapturedFaces, long ExplicitLinearTensorReadbackBytes, ForwardNativeResources Teardown);
 
-/// <summary>Dedicated synchronous renderer ownership: six authoring captures, CPU convolution, then teardown. Never feeds Simulation.</summary>
+/// <summary>Dedicated synchronous renderer ownership: six authoring captures with guaranteed teardown, followed by owned CPU convolution. Never feeds Simulation.</summary>
 public sealed class StaticDiffuseProbeBakeJob
 {
     private readonly int owner = Environment.CurrentManagedThreadId;
+    internal static void ValidateCaptureInput(DevelopmentPipelinePackage capturePackage, ForwardFrameInput source, StaticDiffuseProbeCaptureOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(capturePackage); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(options);
+        options.Validate(); ForwardFrameValidation.Validate(source); ValidateSource(capturePackage, source, options);
+        for (int face = 0; face < 6; face++) _ = CameraForFace(source.Scene.Camera, options, (CubeFace)face);
+    }
     public StaticDiffuseProbeBakeResult Bake(DevelopmentPipelinePackage capturePackage, ForwardFrameInput source,
         StaticDiffuseProbeCaptureOptions options, CancellationToken cancellation = default)
     {
         if (Environment.CurrentManagedThreadId != owner) throw new RenderContractException("AUTHORING_THREAD");
-        ArgumentNullException.ThrowIfNull(capturePackage); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(options);
-        options.Validate(); ForwardFrameValidation.Validate(source); ValidateSource(capturePackage, source, options);
-        cancellation.ThrowIfCancellationRequested();
-        // Only the independent owned snapshot is used after this point. Camera changes do not alter its simulation binding.
-        var owned = CopySource(source); ForwardFrameValidation.Validate(owned); var shadow=ValidateSource(capturePackage, owned, options);
-        if(options.IncludeDeclaredShadows)owned=owned with{Scene=owned.Scene with{DirectionalShadowSelectionCamera=owned.Scene.DirectionalShadowSelectionCamera??owned.Scene.Camera}};
-        string sourceHash = SourceHash(capturePackage, owned, options);
-        // Reject an unrepresentable camera before allocating any native renderer resources.
-        var cameras = Enumerable.Range(0, 6).Select(i => CameraForFace(owned.Scene.Camera, options, (CubeFace)i)).ToArray();
-        var faces = new float[6][]; ForwardRenderer? renderer = null;
-        StaticDiffuseProbe? probe = null; TextureCubeAsset? captured = null;
-        try
-        {
-            renderer = capturePackage.CreateRenderer();
-            for (int face = 0; face < 6; face++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var input = owned with { Scene = owned.Scene with { Camera = cameras[face] } };
-                var diagnostics = renderer.CapturePipelineDevelopment(input); var rgba = renderer.ReadPipelineTensor("extracted");
-                if (diagnostics.Width != options.CaptureSize || diagnostics.Height != options.CaptureSize
-                    || diagnostics.Depth.Length != options.CaptureSize * options.CaptureSize || rgba.Length != options.CaptureSize * options.CaptureSize * 4)
-                    throw new RenderContractException("PROBE_CAPTURE_EXTENT");
-                for (int pixel = 0; pixel < diagnostics.Depth.Length; pixel++)
-                {
-                    int offset = pixel * 4;
-                    if (diagnostics.Depth[pixel] == 1)
-                    { rgba[offset] = options.BackgroundRadiance.X; rgba[offset + 1] = options.BackgroundRadiance.Y; rgba[offset + 2] = options.BackgroundRadiance.Z; }
-                    // Radiance assets use opaque alpha independently of diagnostic or postprocessing alpha.
-                    rgba[offset + 3] = 1;
-                }
-                faces[face] = rgba;
-            }
-            cancellation.ThrowIfCancellationRequested(); captured = new(options.CaptureSize, faces);
-            // Specular size one keeps the existing bake bounded; this API exposes only its diffuse result.
-            var environment = EnvironmentLighting.Bake(captured, options.DiffuseSize, specularSize: 1, samples: options.Samples);
-            var provenance = new StaticDiffuseProbeProvenance(sourceHash, owned.Binding.StateSha256, capturePackage.PayloadSha256,
-                captured.ContentSha256, options.CaptureSize, options.DiffuseSize, options.Samples, options.NearPlane, options.FarPlane, options.BackgroundRadiance,
-                Shadows:options.IncludeDeclaredShadows,ShadowDeclarationSha256:shadow?.ContentSha256??"",ShadowSelectionSha256:shadow is null?"":SelectionHash(owned.Scene.DirectionalShadowSelectionCamera??owned.Scene.Camera));
-            probe = new(options.Id, options.Position, options.InfluenceRadius, environment.DiffuseCube, provenance);
-        }
-        finally { renderer?.Dispose(); }
-        return new(probe!, captured!, 6, checked(6L * options.CaptureSize * options.CaptureSize * 16), renderer!.Resources());
+        var prepared = StaticProbeCapture.Prepare(capturePackage, source, options, cancellation);
+        var captured = StaticProbeCapture.Run(prepared, radiance: true, depth: false, cancellation);
+        var probe = FromCapture(captured, cancellation);
+        return new(probe, captured.Radiance!, 6, checked(6L * options.CaptureSize * options.CaptureSize * 16), captured.Teardown);
     }
 
+    internal static StaticDiffuseProbe FromCapture(StaticProbeCaptureResult captured, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested(); var options = captured.Input.Options;
+        // The diffuse-only job preserves its existing size-one specular work and logical estimate.
+        var environment = EnvironmentLighting.Bake(captured.Radiance!, options.DiffuseSize, specularSize: 1, samples: options.Samples);
+        cancellation.ThrowIfCancellationRequested();
+        return FromCapture(captured, environment.DiffuseCube);
+    }
+
+    internal static StaticDiffuseProbe FromCapture(StaticProbeCaptureResult captured, TextureCubeAsset diffuse)
+    {
+        var options = captured.Input.Options;
+        return new(options.Id, options.Position, options.InfluenceRadius, diffuse, captured.Input.Provenance(captured.Radiance!));
+    }
     /// <summary>Check source edits before reusing a baked probe. A stale asset is rejected; it is never rebaked implicitly.</summary>
     public static void RequireCurrentSource(StaticDiffuseProbe probe, DevelopmentPipelinePackage capturePackage,
         ForwardFrameInput source, StaticDiffuseProbeCaptureOptions options)
@@ -145,20 +127,27 @@ public sealed class StaticDiffuseProbeBakeJob
             Eye = options.Position, ViewDirection = -forward, Orthographic = false, JitterPixels = Vector2.Zero, Exposure = 1, Ambient = 0 };
         camera.Validate(); _ = RenderViewInputs.Create(camera); return camera;
     }
-    private static RenderDirectionalShadow? ValidateSource(DevelopmentPipelinePackage package, ForwardFrameInput input, StaticDiffuseProbeCaptureOptions options)
+    internal static RenderDirectionalShadow? ValidateSource(DevelopmentPipelinePackage package, ForwardFrameInput input, StaticDiffuseProbeCaptureOptions options)
     {
+        if(input.Scene.Materials.Any(m=>m.Blend!=ForwardMaterialBlend.Opaque))throw new RenderContractException("PROBE_CAPTURE_BLEND_UNSUPPORTED");
         var settings = package.Settings;int size=options.CaptureSize;
         if (settings.RenderWidth != size || settings.RenderHeight != size || settings.OutputWidth != size || settings.OutputHeight != size)
             throw new RenderContractException("PROBE_CAPTURE_EXTENT");
         if(package.Deferred is not null)throw new RenderContractException("PROBE_CAPTURE_PIPELINE");
         if (input.ShadowEnabled || !options.IncludeDeclaredShadows&&(package.MaterialPrograms?.DeclaredShadows.Count > 0 || input.Scene.Materials.Any(m=>m.ProgramBinding?.Shadows.Count>0))) throw new RenderContractException("PROBE_CAPTURE_SHADOW_UNSUPPORTED");
+        var materialLibrary=package.MaterialPrograms;
+        if(materialLibrary is null)
+        {
+            if(input.Scene.Materials.Any(m=>m.ProgramBinding is not null))throw new RenderContractException("MATERIAL_PROGRAM_LIBRARY_REQUIRED");
+        }
+        else foreach(var material in input.Scene.Materials)
+            if(materialLibrary.Resolve(material) is{} binding)materialLibrary.Validate(binding);
         RenderDirectionalShadow? shadow=null;
         if(options.IncludeDeclaredShadows)
         {
             var library=package.MaterialPrograms;
             if(library is null||library.DeclaredShadows.Count!=1)throw new RenderContractException("PROBE_CAPTURE_SHADOW_PRODUCER_REQUIRED");
             shadow=library.DeclaredShadows.Values.Single();
-            foreach(var material in input.Scene.Materials)if(library.Resolve(material) is{} binding)library.Validate(binding);
             var selection=input.Scene.DirectionalShadowSelectionCamera??input.Scene.Camera;
             if(shadow.IsCascaded&&!shadow.MatchesSelectionView(selection))throw new RenderContractException("RENDER_SHADOW_CASCADE_VIEW_MISMATCH");
         }
@@ -175,11 +164,11 @@ public sealed class StaticDiffuseProbeBakeJob
             throw new RenderContractException("PROBE_CAPTURE_RECURSIVE_CUBE");
         return shadow;
     }
-    private static ForwardFrameInput CopySource(ForwardFrameInput source) => source with { Scene = source.Scene with {
+    internal static ForwardFrameInput CopySource(ForwardFrameInput source) => source with { Scene = source.Scene with {
         Meshes = source.Scene.Meshes.Select(m => m with { Vertices = m.Vertices.ToArray(), Indices = m.Indices.ToArray() }).ToArray(),
         Materials = source.Scene.Materials.Select(m => m with { BaseColorSrgbRgba = m.BaseColorSrgbRgba.ToArray() }).ToArray(),
         Instances = source.Scene.Instances.ToArray() }, Ui = [] };
-    private static string SourceHash(DevelopmentPipelinePackage package, ForwardFrameInput input, StaticDiffuseProbeCaptureOptions options)
+    internal static string SourceHash(DevelopmentPipelinePackage package, ForwardFrameInput input, StaticDiffuseProbeCaptureOptions options)
     {
         using var stream = new MemoryStream(); using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
         {
@@ -209,7 +198,7 @@ public sealed class StaticDiffuseProbeBakeJob
         }
         return StaticDiffuseProbe.Hash(stream);
     }
-    private static string SelectionHash(ForwardCamera selection)
+    internal static string SelectionHash(ForwardCamera selection)
     {
         using var stream=new MemoryStream();using(var writer=new BinaryWriter(stream,System.Text.Encoding.UTF8,true))
         {writer.Write("directional-shadow-selection-camera-v1");StaticDiffuseProbe.Vector(writer,selection.Eye);StaticDiffuseProbe.Vector(writer,selection.ViewDirection);}
@@ -221,7 +210,7 @@ public sealed class StaticDiffuseProbeBakeJob
 public static partial class MaterialDiffuseProbe
 {
     public static ShaderExpr<ShaderFloat3> Radiance(RenderShaderBuilder builder, ShaderMaterialSurface surface,
-        IEnumerable<StaticDiffuseProbe> probes, float intensity = 1, Vector3 outsideIrradiance = default, string name = "probe")
+        IEnumerable<StaticDiffuseProbe> probes, float intensity = 1, Vector3 outsideIrradiance = default, string name = "probe", StaticProbeCoverageBuilder? coverage = null)
     {
         ArgumentNullException.ThrowIfNull(builder); ArgumentNullException.ThrowIfNull(surface); ArgumentNullException.ThrowIfNull(probes);
         if (builder.Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
@@ -250,6 +239,7 @@ public static partial class MaterialDiffuseProbe
         {
             var probe = owned[i]; var weight = graph.Call<ShaderFloat>("diffuseProbeWeight", source, ShaderValue.From(position),
                 ShaderValue.From(graph.Constant(probe.Position, ShaderSemantic.WorldPosition)), ShaderValue.From(graph.Constant(probe.InfluenceRadius)));
+            weight = StaticLocalProbeShader.Coverage(graph, surface, position, weight, probe.Id, i, probe.Position, probe.InfluenceRadius, coverage, source);
             var color = graph.Rgb(graph.SampleCube(builder.Cube(name + "_" + i, probe.DiffuseCube), direction, graph.Constant(0f), source));
             weighted = graph.Add(weighted, graph.Scale(color, weight)); total = graph.Add(total, weight);
         }

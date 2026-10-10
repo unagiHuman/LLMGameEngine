@@ -1,0 +1,4 @@
+interface:
+  display_name: "物理エンジンのログ運用"
+  short_description: "Console・Lab・SDKで試遊と通常テストのログ量を切り替える"
+  default_prompt: "$llmgameengine-physics-logging を使い、今回の目的に合うログレベルで物理エンジンを実行してください。"

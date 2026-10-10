@@ -21,6 +21,9 @@ public sealed class RenderShaderBuilder
 {
     private readonly object owner = new();
     private readonly Dictionary<string, float[]> uniforms = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, object> parameters = new(StringComparer.Ordinal);
+    private readonly HashSet<string> historyClocks = new(StringComparer.Ordinal);
+    private readonly HashSet<string> numericHistoryInputs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ColorSampleBinding> samples = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TextureCubeAsset> cubes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RenderDirectionalShadow> shadows = new(StringComparer.Ordinal);
@@ -39,6 +42,17 @@ public sealed class RenderShaderBuilder
     public RenderShaderParameter<ShaderFloat> Uniform(string name, float value,
         [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => Parameter(name, [value], () => Graph.Uniform<ShaderFloat>(name, source: new(file, line)));
+    /// <summary>Declare a finite scalar animation clock whose value changes keep derived History warm.
+    /// The author must validate elapsed time and point correspondence in the History consumer.
+    /// This changes Pass metadata only; the Uniform still participates in dispatch and reuse dependencies.</summary>
+    public RenderShaderParameter<ShaderFloat> HistoryClockUniform(string name, float value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        if (Kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
+            throw new RenderContractException("AUTHORING_HISTORY_CLOCK_KIND");
+        var parameter = Parameter(name, [value], () => Graph.Uniform<ShaderFloat>(name, source: new(file, line)));
+        historyClocks.Add(name); return parameter;
+    }
     public RenderShaderParameter<ShaderFloat2> Uniform(string name, Vector2 value,
         [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => Parameter(name, [value.X, value.Y], () => Graph.Uniform<ShaderFloat2>(name, source: new(file, line)));
@@ -48,12 +62,40 @@ public sealed class RenderShaderBuilder
     public RenderShaderParameter<ShaderFloat4> Uniform(string name, Vector4 value, ShaderSemantic semantic = ShaderSemantic.None,
         [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => Parameter(name, [value.X, value.Y, value.Z, value.W], () => Graph.Uniform<ShaderFloat4>(name, semantic, new(file, line)));
+    /// <summary>Declare a finite numerical state input whose value changes keep NumericHistory warm.
+    /// Compute must sample NumericHistory; color History cannot share the initial input-role Plan.
+    /// The consumer owns event/reset semantics. Dispatch and reuse still depend on these values.</summary>
+    public RenderShaderParameter<ShaderFloat> NumericHistoryInputUniform(string name, float value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => NumericHistoryInputParameter(name, [value], () => Graph.Uniform<ShaderFloat>(name, source: new(file, line)));
+    public RenderShaderParameter<ShaderFloat2> NumericHistoryInputUniform(string name, Vector2 value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => NumericHistoryInputParameter(name, [value.X, value.Y], () => Graph.Uniform<ShaderFloat2>(name, source: new(file, line)));
+    public RenderShaderParameter<ShaderFloat3> NumericHistoryInputUniform(string name, Vector3 value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => NumericHistoryInputParameter(name, [value.X, value.Y, value.Z], () => Graph.Uniform<ShaderFloat3>(name, ShaderSemantic.None, new(file, line)));
+    public RenderShaderParameter<ShaderFloat4> NumericHistoryInputUniform(string name, Vector4 value,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => NumericHistoryInputParameter(name, [value.X, value.Y, value.Z, value.W], () => Graph.Uniform<ShaderFloat4>(name, ShaderSemantic.None, new(file, line)));
+    private RenderShaderParameter<T> NumericHistoryInputParameter<T>(string name, float[] value, Func<ShaderExpr<T>> expression) where T : struct
+    {
+        if (Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_NUMERIC_HISTORY_INPUT_KIND");
+        var parameter = Parameter(name, value, expression); numericHistoryInputs.Add(name); return parameter;
+    }
     private RenderShaderParameter<T> Parameter<T>(string name, float[] value, Func<ShaderExpr<T>> expression) where T : struct
     {
         if (Kind == RenderShaderKind.Material && name is "factor" or "metallic" or "roughness")
             throw new RenderContractException("AUTHORING_MATERIAL_FIXED_PARAMETER");
         if (value.Any(v => !float.IsFinite(v))) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
-        var result = expression(); uniforms.Add(name, value); return new(owner, name, result);
+        var result = expression(); uniforms.Add(name, value); var parameter = new RenderShaderParameter<T>(owner, name, result);
+        parameters.Add(name, parameter); return parameter;
+    }
+    /// <summary>Read the same typed handle from a composition callback without declaring a duplicate symbol.
+    /// Does not create a parameter or infer its type; missing and mismatched declarations are diagnosed.</summary>
+    public RenderShaderParameter<T> RequireParameter<T>(string name) where T : struct
+    {
+        if (!parameters.TryGetValue(name, out var parameter)) throw new RenderContractException("AUTHORING_PARAMETER_MISSING");
+        return parameter as RenderShaderParameter<T> ?? throw new RenderContractException("AUTHORING_PARAMETER_TYPE");
     }
     /// <summary>Fixed surface inputs come from the Scene material; custom Uniforms carry separate owned values.</summary>
     public ShaderMaterialSurface MaterialSurface()
@@ -72,14 +114,15 @@ public sealed class RenderShaderBuilder
     }
     public ShaderSampledCube Cube(string name, TextureCubeAsset asset)
     {
-        if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ArgumentNullException.ThrowIfNull(asset);
-        var resource = Graph.TextureCube(name); cubes.Add(name, asset); return resource;
+        var resource = Graph.TextureCube(name);
+        if(Kind==RenderShaderKind.Material)cubes.Add(name,asset);else samples.Add(name,ColorSampleBinding.Cube(asset));
+        return resource;
     }
     public ShaderShadowMap2D Shadow(string name,RenderDirectionalShadow shadow)
     {
         ArgumentNullException.ThrowIfNull(shadow);
-        var resource=shadow.IsCascaded?Graph.ShadowCascades2D(name):Graph.ShadowMap2D(name);if(Kind==RenderShaderKind.Material)shadows.Add(name,shadow);else samples.Add(name,ColorSampleBinding.Shadow(shadow));return resource;
+        var resource=shadow.IsCascaded?Graph.ShadowCascades2D(name,shadow.Filter):Graph.ShadowMap2D(name,shadow.Filter);if(Kind==RenderShaderKind.Material)shadows.Add(name,shadow);else samples.Add(name,ColorSampleBinding.Shadow(shadow));return resource;
     }
     public ShaderSampled2D Color(string name, RenderColor color, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
@@ -128,12 +171,42 @@ public sealed class RenderShaderBuilder
     public RenderShaderDefinition Build(string entry, ShaderExpr<ShaderFloat4> output)
     {
         if (Kind == RenderShaderKind.Material) throw new RenderContractException("AUTHORING_MATERIAL_SURFACE_REQUIRED");
-        return new(owner, Kind, Graph.Build(entry, output), uniforms, samples);
+        return new(owner, Kind, Graph.Build(entry, output), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs);
     }
     public RenderShaderDefinition BuildSurface(string entry, ShaderMaterialSurface surface)
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         return new(owner, Kind, Graph.BuildSurface(entry, surface), uniforms, samples,lighting,cubes,shadows);
+    }
+    /// <summary>Explicit HDR Forward premultiplied surface. BaseColor.w is finite opacity in [0,1];
+    /// the backend multiplies final linear radiance once. Existing BuildSurface keeps opaque alpha one.</summary>
+    public RenderShaderDefinition BuildPremultipliedSurface(string entry,ShaderMaterialSurface surface)
+        =>BuildSurface(MaterialShaderAuthoring.PremultipliedEntryPoint(entry),surface);
+    /// <summary>Opt-in corresponding previous-world point, identity and reactive MRT guides. Existing opaque guides remain opaque.</summary>
+    public RenderShaderDefinition BuildPremultipliedTemporalSurface(string entry,ShaderMaterialSurface surface,ShaderMaterialTemporalSurface temporal)
+        {ArgumentNullException.ThrowIfNull(temporal);return BuildSurface(MaterialShaderAuthoring.PremultipliedTemporalEntryPoint(entry),surface with{Temporal=temporal});}
+    public ShaderExpr<ShaderFloat3> MaterialPreviousCameraRight()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat3>("materialPreviousCameraRight",ShaderSemantic.WorldDirection);}
+    public ShaderExpr<ShaderFloat3> MaterialPreviousCameraUp()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat3>("materialPreviousCameraUp",ShaderSemantic.WorldDirection);}
+    public ShaderExpr<ShaderBool> MaterialPreviousCameraValid()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderBool>("materialPreviousCameraValid",ShaderSemantic.None);}
+    /// <summary>Same-view opaque-only device depth sampled after opaque Raster. Artistic device-depth units, not metres.</summary>
+    public ShaderExpr<ShaderFloat> MaterialOpaqueDeviceDepth()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("opaqueDeviceDepth",ShaderSemantic.None);}
+    /// <summary>Current Fragment Vulkan device depth in [0,1]. Available only to an explicitly premultiplied surface.</summary>
+    public ShaderExpr<ShaderFloat> MaterialFragmentDeviceDepth()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("fragmentDeviceDepth",ShaderSemantic.None);}
+    /// <summary>Signed world-space distance along the current camera ray from this Fragment to the opaque-only depth.
+    /// Perspective and orthographic cameras use their current runtime projection. Empty opaque depth returns a finite far gap.
+    /// Available only to explicitly premultiplied surfaces; degenerate projections conservatively return zero.</summary>
+    public ShaderExpr<ShaderFloat> MaterialOpaqueRayDistanceGap()
+    {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");return Graph.ReuseInput<ShaderFloat>("opaqueRayDistanceGap",ShaderSemantic.None);}
+    /// <summary>Two ordered named numeric outputs share one owned Compute graph and one invocation.</summary>
+    public RenderShaderDefinition BuildComputePair(string entry, ShaderComputeOutput first, ShaderComputeOutput second)
+    {
+        if (Kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_SHADER_KIND");
+        return new(owner, Kind, Graph.BuildComputePair(entry, first, second), uniforms, samples, historyClocks: historyClocks, numericHistoryInputs: numericHistoryInputs);
     }
 }
 
@@ -145,22 +218,51 @@ public sealed class RenderShaderDefinition
     private readonly Dictionary<string, ColorSampleBinding> samples;
     private readonly Dictionary<string, TextureCubeAsset> cubes;
     private readonly Dictionary<string, RenderDirectionalShadow> shadows;
+    private readonly string[] historyClocks;
+    private readonly string[] numericHistoryInputs;
+    private readonly bool legacyValueUpdates;
     public ShaderProgram Program { get; }
     public RenderShaderKind Kind { get; }
     public RenderLighting? Lighting {get;}
+    /// <summary>Constructor-fixed policy used by future WithParameter calls, not the initial declaration validation.</summary>
+    public string ValueUpdateMode => legacyValueUpdates ? "legacy-declaration" : "validated-values";
     public IReadOnlyDictionary<string, float[]> Uniforms => uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
     public IReadOnlyDictionary<string, ColorSampleBinding> Samples => new Dictionary<string, ColorSampleBinding>(samples, StringComparer.Ordinal);
     public IReadOnlyDictionary<string, TextureCubeAsset> Cubes => new Dictionary<string, TextureCubeAsset>(cubes, StringComparer.Ordinal);
     public IReadOnlyDictionary<string, RenderDirectionalShadow> Shadows => new Dictionary<string, RenderDirectionalShadow>(shadows, StringComparer.Ordinal);
+    /// <summary>Explicit animation clock Uniforms excluded only from the temporal appearance signature.</summary>
+    public IReadOnlyList<string> HistoryClockUniforms => Array.AsReadOnly(historyClocks.ToArray());
+    /// <summary>Explicit finite state-input Uniforms excluded from NumericHistory appearance resets.</summary>
+    public IReadOnlyList<string> NumericHistoryInputUniforms => Array.AsReadOnly(numericHistoryInputs.ToArray());
+    // Engine-only read access to immutable private values. No array or mutable container is returned.
+    internal int OwnedUniformCount=>uniforms.Count;
+    internal ReadOnlySpan<float> OwnedUniformValue(string name)=>uniforms.TryGetValue(name,out var value)?value:ReadOnlySpan<float>.Empty;
+    internal int OwnedSampleCount=>samples.Count;
+    internal bool TryGetOwnedSample(string name,out ColorSampleBinding value)=>samples.TryGetValue(name,out value!);
+    internal ReadOnlySpan<string> OwnedHistoryClockUniforms=>historyClocks;
+    internal ReadOnlySpan<string> OwnedNumericHistoryInputUniforms=>numericHistoryInputs;
     internal RenderShaderDefinition(object owner, RenderShaderKind kind, ShaderProgram program,
-        IReadOnlyDictionary<string, float[]> values, IReadOnlyDictionary<string, ColorSampleBinding> resources,RenderLighting? lighting=null,IReadOnlyDictionary<string, TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string, RenderDirectionalShadow>? shadows=null)
+        IReadOnlyDictionary<string, float[]> values, IReadOnlyDictionary<string, ColorSampleBinding> resources,RenderLighting? lighting=null,IReadOnlyDictionary<string, TextureCubeAsset>? cubes=null,IReadOnlyDictionary<string, RenderDirectionalShadow>? shadows=null,IEnumerable<string>? historyClocks=null,bool? legacyValueUpdates=null,IEnumerable<string>? numericHistoryInputs=null)
     {
         this.owner = owner; Kind = kind; Program = program;Lighting=lighting;
+        this.legacyValueUpdates = legacyValueUpdates ?? Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_SHADER_VALUE_UPDATES") == "1";
         if(lighting is not null&&kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");
         uniforms = values.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
         samples = new(resources, StringComparer.Ordinal);
         this.cubes = cubes is null ? new(StringComparer.Ordinal) : new(cubes, StringComparer.Ordinal);
         this.shadows=shadows is null?new(StringComparer.Ordinal):new(shadows,StringComparer.Ordinal);
+        this.historyClocks = ColorPipelineBuilder.ValidateHistoryClockUniforms(program, historyClocks ?? []);
+        this.numericHistoryInputs = ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(program, numericHistoryInputs ?? []);
+        if (this.historyClocks.Length > 0 && kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
+            throw new RenderContractException("AUTHORING_HISTORY_CLOCK_KIND");
+        if (this.numericHistoryInputs.Length > 0)
+        {
+            if (kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_NUMERIC_HISTORY_INPUT_KIND");
+            if (!samples.Values.Any(s=>s.Kind=="storageBuffer"&&s.HistoryHandle?.ColorSpace==ShaderSemantic.None))
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED");
+            if (this.numericHistoryInputs.Intersect(this.historyClocks,StringComparer.Ordinal).Any())
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
+        }
         if (this.cubes.Count > 0 && kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         if(this.shadows.Count>0&&kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");
         switch (kind)
@@ -173,15 +275,24 @@ public sealed class RenderShaderDefinition
         }
         if (kind == RenderShaderKind.Material) _ = MaterialBinding("validation");
         else _ = ColorPipelineBuilder.ValidateUniforms(program, uniforms);
-        var sampledResources = kind == RenderShaderKind.Material ? MaterialShaderAuthoring.TextureResources(program) : program.Resources;
+        var sampledResources = kind == RenderShaderKind.Material ? MaterialShaderAuthoring.TextureResources(program).Concat(MaterialShaderAuthoring.FieldResources(program)).ToArray() : program.Resources;
         if (samples.Count + this.cubes.Count != sampledResources.Length) throw new RenderContractException("COLOR_SAMPLE_BINDINGS");
         foreach (var resource in sampledResources)
-            if (resource.Kind == "textureCube")
+            if (kind==RenderShaderKind.Material&&resource.Kind == "textureCube")
             {
                 if (!this.cubes.ContainsKey(resource.Name) || resource.Semantic != ShaderSemantic.LinearColor) throw new RenderContractException("MATERIAL_CUBE_BINDING");
             }
             else if (!samples.TryGetValue(resource.Name, out var binding) || binding.Kind != resource.Kind || binding.Semantic != resource.Semantic)
                 throw new RenderContractException("COLOR_SAMPLE_KIND");
+    }
+    // Only Change may enter here, after checking one typed Uniform in the already validated
+    // immutable declaration. Shared private arrays and resource dictionaries are never mutated;
+    // public exports still copy every mutable container. Structural edits use the full constructor.
+    private RenderShaderDefinition(RenderShaderDefinition source, Dictionary<string, float[]> values)
+    {
+        owner = source.owner; Kind = source.Kind; Program = source.Program; Lighting = source.Lighting;
+        uniforms = values; samples = source.samples; cubes = source.cubes; shadows = source.shadows;
+        historyClocks = source.historyClocks; numericHistoryInputs = source.numericHistoryInputs; legacyValueUpdates = source.legacyValueUpdates;
     }
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat> parameter, float value) => Change(parameter, [value]);
     public RenderShaderDefinition WithParameter(RenderShaderParameter<ShaderFloat2> parameter, Vector2 value) => Change(parameter, [value.X, value.Y]);
@@ -191,28 +302,58 @@ public sealed class RenderShaderDefinition
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         ArgumentNullException.ThrowIfNull(lighting);
-        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows);
+        return new(owner, Kind, Program, uniforms, samples, lighting, cubes,shadows,historyClocks,legacyValueUpdates,numericHistoryInputs);
     }
     private RenderShaderDefinition Change<T>(RenderShaderParameter<T> parameter, float[] values) where T : struct
     {
         if (parameter is null || !ReferenceEquals(owner, parameter.Owner)) throw new RenderContractException("AUTHORING_PARAMETER_OWNER");
-        var node = Program.Nodes.SingleOrDefault(n => n.Id == parameter.Expression.NodeId);
-        if (node is null || node.Name != parameter.Name || !uniforms.TryGetValue(parameter.Name, out var current) || values.Length != current.Length)
+        int nodeId = parameter.Expression.NodeId;
+        bool bound;
+        if (legacyValueUpdates)
+        {
+            var node = Program.Nodes.SingleOrDefault(n => n.Id == nodeId);
+            bound = node is not null && node.Operation == nameof(ShaderOperation.Uniform)
+                && node.Name == parameter.Name && node.Type == parameter.Expression.Type;
+        }
+        else
+        {
+            // ShaderProgram validation guarantees contiguous immutable IDs. Avoid exporting
+            // the whole graph (including every Arguments/Values array) for a value-only edit.
+            var nodes = Program.NodeData;
+            bound = (uint)nodeId < (uint)nodes.Length && nodes[nodeId].Id == nodeId
+                && nodes[nodeId].Operation == ShaderOperation.Uniform
+                && nodes[nodeId].Name == parameter.Name && nodes[nodeId].Type == parameter.Expression.Type;
+        }
+        int width = parameter.Expression.Type switch
+        { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, ShaderValueType.Float4 => 4, _ => 0 };
+        if (!bound || !uniforms.TryGetValue(parameter.Name, out var current) || current.Length != width || values.Length != width)
             throw new RenderContractException("AUTHORING_PARAMETER_BINDING");
-        if (values.Any(v => !float.IsFinite(v))) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
-        var next = uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal); next[parameter.Name] = values;
-        return new(owner, Kind, Program, next, samples,Lighting,cubes,shadows);
+        foreach (float value in values)
+            if (!float.IsFinite(value)) throw new RenderContractException("AUTHORING_PARAMETER_NONFINITE");
+        if (legacyValueUpdates)
+        {
+            var copied = uniforms.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal); copied[parameter.Name] = values;
+            return new(owner, Kind, Program, copied, samples,Lighting,cubes,shadows,historyClocks,legacyValueUpdates,numericHistoryInputs);
+        }
+        var next = new Dictionary<string, float[]>(uniforms, StringComparer.Ordinal) { [parameter.Name] = values };
+        return new(this, next);
     }
     public MaterialProgramBinding MaterialBinding(string programId)
     {
         if (Kind != RenderShaderKind.Material) throw new RenderContractException("AUTHORING_SHADER_KIND");
         var textures = new Dictionary<string, Texture2DAsset>(StringComparer.Ordinal);
+        var fields = new Dictionary<string, RenderMaterialFieldBinding>(StringComparer.Ordinal);
         foreach (var pair in samples)
         {
+            if(pair.Value.BufferProducer is {} field)
+            {
+                if(field.Lifetime!=RenderResourceLifetime.Retained||field.Format!=RenderBufferFormat.Rgba32Float||field.Extent.Width==0)throw new RenderContractException("MATERIAL_FIELD_LAYOUT");
+                fields.Add(pair.Key,new(field.ResourceId,field.Extent.Width,field.Extent.Height,pair.Value.Filter,pair.Value.Address));continue;
+            }
             if (pair.Value.Asset is not { } texture) throw new RenderContractException("MATERIAL_RESOURCE_UNSUPPORTED");
             textures.Add(pair.Key, texture);
         }
-        var binding = new MaterialProgramBinding(programId, uniforms, textures,Lighting,cubes,shadows);
+        var binding = new MaterialProgramBinding(programId, uniforms, textures,Lighting,cubes,shadows,fields);
         MaterialShaderAuthoring.ValidateBinding(Program, binding); return binding;
     }
 }

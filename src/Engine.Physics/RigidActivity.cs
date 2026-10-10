@@ -24,7 +24,7 @@ public sealed partial class RigidDynamicsWorld
             || settings.AngularThresholdRaw < 0 || settings.AngularThresholdRaw > S / 16 || settings.QuietTicks is 0 or > 4096))
             throw new RigidBodyException("ACTIVITY_SETTINGS");
     }
-    private uint[][] BuildIslands(ContactBody[] bodies)
+    private uint[][] BuildIslands(ContactBody[] bodies, RigidContact[]? contacts = null)
     {
         var parent = Enumerable.Range(0, bodies.Length).ToArray();
         int Find(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
@@ -35,7 +35,7 @@ public sealed partial class RigidDynamicsWorld
             if (bodies[ar].State.Definition.Id < bodies[br].State.Definition.Id) parent[br] = ar; else parent[ar] = br;
         }
         foreach (var joint in _joints) Join(joint.BodyA, joint.BodyB);
-        foreach (var contact in ContactsFor(bodies)) Join(contact.BodyA, contact.BodyB);
+        foreach (var contact in contacts ?? ContactsFor(bodies)) Join(contact.BodyA, contact.BodyB);
         return Enumerable.Range(0, bodies.Length).Where(i => !bodies[i].IsStatic).GroupBy(Find)
             .Select(g => g.Select(i => bodies[i].State.Definition.Id).Order().ToArray()).OrderBy(g => g[0]).ToArray();
     }
@@ -44,20 +44,30 @@ public sealed partial class RigidDynamicsWorld
     private bool ConstraintSleeping(BodySleepState[]? state, uint a, uint b)
         => state is not null && (!_indices.TryGetValue(a, out int ai) || _bodies[ai].IsStatic && !ActiveKinematic(a) || state[ai].IsSleeping)
             && (!_indices.TryGetValue(b, out int bi) || _bodies[bi].IsStatic && !ActiveKinematic(b) || state[bi].IsSleeping);
-    private void WakeComponents(ContactBody[] bodies, BodySleepState[]? state, IEnumerable<uint>? requested = null)
+    private uint[][]? WakeComponents(ContactBody[] bodies, BodySleepState[]? state, IEnumerable<uint>? requested = null,
+        bool reusePositionGeometry = false)
     {
-        if (state is null) return;
+        if (state is null) return null;
         var wake = requested is null ? new HashSet<uint>() : requested.ToHashSet();
-        if(KinematicProfile)wake.UnionWith(KinematicAffected(bodies));
-        foreach (var joint in _joints) if (joint.MotorEnabled && joint.MaximumMotorTorqueRaw > 0) { wake.Add(joint.BodyA); wake.Add(joint.BodyB); }
-        foreach (var ids in BuildIslands(bodies))
+        RigidContact[]? contacts = null;
+        if (KinematicProfile)
+        {
+            // Joint18 position prefix only: no body or geometry changes precede the graph consumer.
+            if (reusePositionGeometry) contacts = ContactsFor(bodies);
+            wake.UnionWith(KinematicAffected(bodies, contacts));
+        }
+        foreach (var joint in _joints) if (RigidJointSolver.HasActiveDrive(joint)) { wake.Add(joint.BodyA); wake.Add(joint.BodyB); }
+        var islands = BuildIslands(bodies, contacts);
+        var memberCounts = ActivityMemberCounts(state);
+        foreach (var ids in islands)
         {
             bool hasSleep = ids.Any(id => state[_indices[id]].IsSleeping);
             bool hasAwake = ids.Any(id => !state[_indices[id]].IsSleeping);
-            bool changed = ids.Any(id => state[_indices[id]].IslandId != ids[0]) || state.Count(s => s.IslandId == ids[0]) != ids.Length;
+            bool changed = ids.Any(id => state[_indices[id]].IslandId != ids[0]) || memberCounts.GetValueOrDefault(ids[0]) != ids.Length;
             if (!ids.Any(wake.Contains) && !(hasSleep && hasAwake) && !changed) continue;
-            foreach (uint id in ids) state[_indices[id]] = new(id, ids[0], 0, false);
+            foreach (uint id in ids) StoreActivityMember(state, _indices[id], new(id, ids[0], 0, false), memberCounts);
         }
+        return islands;
     }
     private uint ConstraintIsland(BodySleepState[] state, uint a, uint b)
     {
@@ -69,6 +79,8 @@ public sealed partial class RigidDynamicsWorld
     {
         for(int i=0;i<_joints.Length;i++)
         {
+            if(RigidJointSolver.AdvancedKind(_joints[i].Kind))
+            { var advancedDefinition=_joints[i];RigidJointSolver.RefreshAdvancedLimits(advancedDefinition,Read(bodies,advancedDefinition.BodyA),Read(bodies,advancedDefinition.BodyB),ref states[i]);continue; }
             if(states[i].LimitImpulseRaw==0)continue;
             var d=_joints[i];var a=Read(bodies,d.BodyA);var b=Read(bodies,d.BodyB);
             try{RigidJointSolver.ValidateState(d,states[i],a,b,HRaw);}
@@ -82,9 +94,9 @@ public sealed partial class RigidDynamicsWorld
             }
         }
     }
-    private void PositionActivityIteration(ContactBody[] candidate, BodySleepState[] state)
+    private void PositionActivityIteration(ContactBody[] candidate, BodySleepState[] state, uint[][]? samePoseIslands = null)
     {
-        foreach (var ids in BuildIslands(candidate))
+        foreach (var ids in samePoseIslands ?? BuildIslands(candidate))
         {
             if (ids.All(id => state[_indices[id]].IsSleeping)) continue;
             var members = ids.ToHashSet();
@@ -101,7 +113,7 @@ public sealed partial class RigidDynamicsWorld
             else foreach (var j in joints)
             {
                 int ai = Array.FindIndex(local, b => b.State.Definition.Id == j.BodyA), bi = Array.FindIndex(local, b => b.State.Definition.Id == j.BodyB);
-                var a = local[ai]; var b = local[bi]; var prior=new[]{a,b};RigidJointSolver.SolvePosition(j, ref a, ref b);GuardCcdPosition(prior,[a,b]); local[ai] = a; local[bi] = b;
+                var a = local[ai]; var b = local[bi]; var prior=CcdPositionGuardActive?new[]{a,b}:null;RigidJointSolver.SolvePosition(j, ref a, ref b);if(prior is not null)GuardCcdPosition(prior,[a,b]); local[ai] = a; local[bi] = b;
             }
             foreach (var b in local) Store(candidate, b);
             PositionSolveShapesIteration(candidate, projection, members, projection is null ? null : local);
@@ -111,13 +123,14 @@ public sealed partial class RigidDynamicsWorld
     {
         if (state is null || _sleepSettings is null) return;
         var driven=KinematicProfile?KinematicAffected(bodies):[];
+        var memberCounts = ActivityMemberCounts(state);
         foreach (var ids in BuildIslands(bodies))
         {
             bool sameMembers = ids.All(id => state[_indices[id]].IslandId == ids[0])
-                && state.Count(s => s.IslandId == ids[0]) == ids.Length;
+                && memberCounts.GetValueOrDefault(ids[0]) == ids.Length;
             bool quiet = ids.All(id => bodies[_indices[id]].State.Velocity.LengthRaw() <= _sleepSettings.LinearThresholdRaw
                 && RigidContactSolver.AngularVelocity(bodies[_indices[id]]).LengthRaw() <= _sleepSettings.AngularThresholdRaw)
-                && !ids.Any(driven.Contains) && !_joints.Any(j => j.MotorEnabled && j.MaximumMotorTorqueRaw > 0 && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)));
+                && !ids.Any(driven.Contains) && !_joints.Any(j => RigidJointSolver.HasActiveDrive(j) && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)));
             // Sleep removes the outgoing velocity certificate used by one-way
             // curve CCD. Do not freeze a body while that certificate is still
             // required to pass through the back of a mesh.
@@ -127,7 +140,7 @@ public sealed partial class RigidDynamicsWorld
             bool asleep = count == _sleepSettings.QuietTicks;
             foreach (uint id in ids)
             {
-                int i = _indices[id]; state[i] = new(id, ids[0], count, asleep);
+                int i = _indices[id]; StoreActivityMember(state, i, new(id, ids[0], count, asleep), memberCounts);
                 if (asleep) bodies[i] = bodies[i] with { State = bodies[i].State with { Velocity = default, AngularMomentum = default } };
             }
         }
@@ -153,11 +166,11 @@ public sealed partial class RigidDynamicsWorld
                     || s.IsSleeping && (b.State.Velocity != default || b.State.AngularMomentum != default)
                     || s.QuietTicks > 0 && (b.State.Velocity.LengthRaw() > _sleepSettings.LinearThresholdRaw || RigidContactSolver.AngularVelocity(b).LengthRaw() > _sleepSettings.AngularThresholdRaw)) throw new RigidBodyException("ACTIVITY_STATE");
             }
-            if (first.QuietTicks > 0 && _joints.Any(j => j.MotorEnabled && j.MaximumMotorTorqueRaw > 0 && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)))) throw new RigidBodyException("ACTIVITY_MOTOR_STATE");
+            if (first.QuietTicks > 0 && _joints.Any(j => RigidJointSolver.HasActiveDrive(j) && (ids.Contains(j.BodyA) || ids.Contains(j.BodyB)))) throw new RigidBodyException("ACTIVITY_MOTOR_STATE");
             if(KinematicProfile&&first.QuietTicks>0&&ids.Any(KinematicAffected(bodies).Contains))throw new RigidBodyException("ACTIVITY_KINEMATIC_STATE");
             if (MeshCcdProfile && first.QuietTicks > 0 && !MeshStoppedIslandSupported(bodies,ids)) throw new RigidBodyException("ACTIVITY_MESH_STOP");
         }
         for (int i = 0; i < bodies.Length; i++) if (bodies[i].IsStatic && state[i] != new BodySleepState(bodies[i].State.Definition.Id, 0, 0, false)) throw new RigidBodyException("ACTIVITY_STATIC");
-        if ((cache??_cache).Any(p => ConstraintSleeping(state,p.BodyA,p.BodyB)) || (jointStates??_jointStates).Where((s,i)=>ConstraintSleeping(state,_joints[i].BodyA,_joints[i].BodyB)).Any(s=>s.LinearImpulse!=default||s.AlignmentImpulse!=default||s.LimitImpulseRaw!=0||s.MotorImpulseRaw!=0)) throw new RigidBodyException("ACTIVITY_SLEEP_ACCUMULATOR");
+        if ((cache??_cache).Any(p => ConstraintSleeping(state,p.BodyA,p.BodyB)) || (jointStates??_jointStates).Where((s,i)=>ConstraintSleeping(state,_joints[i].BodyA,_joints[i].BodyB)).Any(s=>s.LinearImpulse!=default||s.AlignmentImpulse!=default||s.LimitImpulseRaw!=0||s.MotorImpulseRaw!=0||s.Advanced!=default)) throw new RigidBodyException("ACTIVITY_SLEEP_ACCUMULATOR");
     }
 }

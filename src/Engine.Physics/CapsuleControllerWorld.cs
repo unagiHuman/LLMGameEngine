@@ -53,6 +53,14 @@ public sealed partial class CapsuleControllerWorld
         ValidateSettings(settings); Settings = settings; _world = world; _state = state; _pendingInput = input;
         ValidateProfile(_world); ValidateState();
     }
+    // Only an already accepted controller can supply this private copy. Its numeric
+    // world is independently decoded; Settings/State/input keep that owner's proof.
+    // No caller-provided World or State can enter this constructor.
+    private CapsuleControllerWorld(CapsuleControllerWorld accepted)
+    {
+        Settings = accepted.Settings; _world = RigidDynamicsWorld.Load(accepted._world.Save());
+        _state = accepted._state; _pendingInput = accepted._pendingInput;
+    }
     private static void ValidateSettings(CapsuleControllerSettings s)
     {
         if (s.BodyId == 0 || s.GravityRaw < -32 * S || s.GravityRaw > 0 || s.SkinRaw < S / 4096 || s.SkinRaw > S / 1024
@@ -65,6 +73,10 @@ public sealed partial class CapsuleControllerWorld
         => world.Bodies.Single(b => b.State.Definition.Id == Settings.BodyId);
     private void ValidateProfile(RigidDynamicsWorld world)
     {
+        if (world.ScaleProfileEnabled) throw new RigidBodyException("CONTROLLER_WORLD_SCALE_UNSUPPORTED");
+        if (world.DiscreteJointPosition64Enabled) throw new RigidBodyException("CONTROLLER_JOINT_POSITION64_UNSUPPORTED");
+        if(world.JointTypesProfileEnabled)throw new RigidBodyException("CONTROLLER_JOINT_TYPES_PROFILE");
+        if (world.StabilizationV19Enabled) throw new RigidBodyException("CONTROLLER_STABILIZATION_UNSUPPORTED");
         var bodies = world.Bodies;
         if (bodies.Any(b => !b.IsStatic) || world.Joints.Length != 0) throw new RigidBodyException("CONTROLLER_WORLD_PROFILE");
         var found = bodies.Where(b => b.State.Definition.Id == Settings.BodyId).ToArray();
@@ -136,7 +148,11 @@ public sealed partial class CapsuleControllerWorld
     public CapsuleControllerStepResult Step()
     {
         if (_world.Tick == long.MaxValue) throw new RigidBodyException("DYNAMICS_TICK");
-        var candidate = RigidDynamicsWorld.Load(_world.Save()); ValidateProfile(candidate); ValidateState();
+        // This owner is accepted by construction or by the previous complete Step/Restore.
+        // SetInput validates its value, and SetKinematicTargets changes future targets only.
+        // The owned current geometry has not changed; movement and the new state are
+        // fully checked below before either layer is published.
+        var candidate = RigidDynamicsWorld.Load(_world.Save()); ValidateProfile(candidate);
         var initial = Controller(candidate); var input = _pendingInput ?? new CapsuleControllerInput(default); ValidateInput(input);
         var hits = new List<RigidQueryHit>();
         var endBodies = PredictedBodies(candidate); var carry = CarryTerrain(candidate, initial, endBodies, hits);

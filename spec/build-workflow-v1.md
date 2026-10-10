@@ -1,0 +1,57 @@
+# エンジンとゲームのビルド操作
+
+人が通常覚える入口を「SDK準備／SDK Build」「ゲーム生成」「ゲームBuild」にまとめる。低水準のcache、MSBuild、manifest検査は既存の仕組みで維持する。
+
+## Source checkoutでエンジンDLLを作る
+
+PowerShell 7を使い、対象のcheckoutを作業ディレクトリにする。
+
+```powershell
+# 初回だけ。固定工具・packageを準備する
+pwsh -File eng/engine.ps1 sdk setup
+
+# エンジンDLLと配布SDKを作る
+pwsh -File eng/engine.ps1 sdk build
+```
+
+エンジン変更がなければ受理済み製品を再利用する。出力は `artifacts/binary-sdk/EngineSdk-*` に自動採番し、最後に絶対pathを表示する。このdirを配布先で `EngineSdk` として置ける。既存SDKの更新・上書きは行わない。固定の新規出力が必要なら `sdk build --output <path>` を指定する。相対pathはcaller cwd基準で、Source workspace内に限る。
+
+ここで作るのはGravity／Physicsの対応profile用エンジンIL、生成tool、依存packageと固定Shader。全Engine project／全Targetを一括Build・認証する入口ではない。通常CLIとConsoleのtoolsは、それぞれの起動入口で必要時に自動Buildする。
+
+## SDKだけでゲームを作る
+
+配布先では.NET SDK 10.0.401とPowerShell 7を用意する。SDKとゲームを置く親dirで実行する。
+
+生成／Buildのwrapperは、SDKから上の `.tools/dotnet/`、`DOTNET_ROOT`、PATHの順に固定.NETを探す。Source内で使う場合は `sdk setup` が用意したhostを自動で使うので、普段のPATHに別versionしかなくても指定不要。配布先でも固定versionが必要で、wrapper自体はインストールしない。明示選択は `-Dotnet <dotnet.exe>`。
+
+```powershell
+pwsh -File ./EngineSdk/new-game.ps1 -Name MyGame
+pwsh -File ./EngineSdk/build-game.ps1 -Project ./MyGame
+```
+
+生成は `gravity-gate-development`、BuildはCoreCLRが既定。Physicsの制作なら `new-game.ps1 -Template physics-walk-development -Name MyGame` のように選ぶ。既存の同名ゲームは拒否し、上書きしない。
+
+ゲーム内からはproject指定も不要。
+
+```powershell
+Set-Location -LiteralPath ./MyGame
+pwsh -File ../EngineSdk/build-game.ps1
+pwsh -File ../EngineSdk/build-game.ps1 -Runtime NativeAOT
+```
+
+NativeAOTにはVisual Studio C++工具が必要。ゲームは配布engine ILを参照するが、最終の全体ILC／linkは行う。Runtimeの大小文字は正規化する。
+
+ゲームのmanifestが示すcsprojを選び、製品を兄弟の `.build/MyGame/<Runtime>-*` へ自動採番する。Buildが成功すると製品の絶対pathを最後に表示する。同じコマンドを繰り返しても旧製品を残す。`-Project <csproj>`、`-OutputDirectory <new-path>`、`-Dotnet <host>`、`-BinaryLog <path>` の詳細指定も使える。
+
+旧配布SDKは省略形に対応しない場合がある。固定manifestを壊してscriptだけ更新せず、旧wrapperへ明示project／新規outputを渡すか、新SDKへの更新を明示的に行う。
+
+## Consoleを使うSource SDK
+
+```powershell
+pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
+pwsh -File eng/engine.ps1 project open --path games/MyGame
+```
+
+Source checkoutを記録する別経路で、必要な工具／ゲームの準備とConsole内のBuild／Reloadを使う。binary SDKのConsole接続は未実施。独立ゲームをこの入口へ混ぜない。
+
+初回準備のdownload、固定version、配布境界、SDK更新・AI参照sourceは[バイナリSDK契約](binary-game-sdk-v1.md)を参照する。通常Buildに全回帰suiteを要求しない。スキルは[llmgameengine-build](../.agents/skills/llmgameengine-build/SKILL.md)、実際の確認範囲は[進捗](../plans/build-interface-progress.md)に記録する。

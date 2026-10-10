@@ -20,6 +20,10 @@ internal partial class ProjectJson : JsonSerializerContext;
 internal static class ProjectCli
 {
     private const string DescriptorName = "engine-project.json";
+    // Match DevelopmentPipelinePackage.Load, including Deferred DPV5 and compressed Color DPV6.
+    private static bool IsOwnedPipelineHeader(ReadOnlySpan<byte> magic)
+        => magic.SequenceEqual("DPV1"u8)||magic.SequenceEqual("DPV2"u8)||magic.SequenceEqual("DPV3"u8)
+        ||magic.SequenceEqual("DPV4"u8)||magic.SequenceEqual("DPV5"u8)||magic.SequenceEqual("DPV6"u8);
     internal static int Run(string[] args)
     {
         string command = args.Length > 0 ? args[0] : "help";
@@ -27,8 +31,8 @@ internal static class ProjectCli
         {
             if (args.Length == 0 || args.Length == 1 && args[0] == "--help" || args.Length == 2 && args[1] == "--help")
                 return Reply(new("engine.project.help", true, "supported", Help: [
-                    "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
-                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv1>] [--gpu-game-view] [--console] [--save <complete-save>]",
+                    "project create --name <CSharpName> --path <new-directory> [--template GravityGate|PhysicsWalk|PhysicsWalkDevelopment|PhysicsMutableDevelopment|PhysicsMutableControllerDevelopment|PhysicsControllerDevelopment] [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT]",
+                    "project open --path <project-directory|engine-project.json|game.csproj> [--engine-root <engine-directory>] [--runtime CoreCLR|NativeAOT] [--pipeline <pipeline.dpv|pipeline.tpb>] [--water <water-recipe.json>] [--pipeline-reload <candidate.dpv>] [--probe-file <probe.spb>] [--visibility-file <visibility.spv>] [--probe-authoring <CSharp-manifest.json>] [--gpu-game-view] [--gpu-present-contexts 2|3] [--console] [--save <complete-save>] [--controller-profile dynamic16|joint18|yaw17|locomotion23|integrated24|route25|coupled26|material27|joint28 (omission inherits save profile)] [--stabilized true|false (Dynamic16/Joint18)] [--scene-editing true|false (Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true)] [--log-level play|test|detailed (SDK9/production)] [--history 1s|5s|10s|full (PHYCGM21/22/23/24/25/26/27/28/30)]",
                     "project impact --root <directory> --index <index-directory> --id <symbol-id> [--pageSize <1..128>] [--cursor <cursor>]"
                 ]));
             args=args.SelectMany(a=>a is "--gpu-game-view" or "--console"?new[]{a,"true"}:new[]{a}).ToArray();
@@ -36,12 +40,13 @@ internal static class ProjectCli
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 1; i < args.Length; i += 2)
                 if (!options.TryAdd(args[i], args[i + 1])) return Usage(command, "Duplicate option: " + args[i]);
-            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--gpu-game-view", "--save","--console"];
+            string[] allowed = command == "create" ? ["--name", "--path", "--engine-root", "--runtime", "--template"] : ["--path", "--engine-root", "--runtime", "--pipeline", "--water", "--pipeline-reload", "--probe-file", "--visibility-file", "--probe-authoring", "--gpu-game-view", "--gpu-present-contexts", "--save","--console","--controller-profile","--stabilized","--scene-editing","--log-level","--history"];
             if (command is not ("create" or "open") || options.Keys.Except(allowed).Any() || !options.ContainsKey("--path") || command == "create" && !options.ContainsKey("--name"))
                 return Usage(command, "Unknown command or incorrect option set. See project --help.");
             if (options.Values.Any(string.IsNullOrWhiteSpace)) return Usage(command, "Option values must not be empty.");
             string? runtime = options.GetValueOrDefault("--runtime");
             if (runtime is not (null or "CoreCLR" or "NativeAOT")) return Usage(command, "runtime must be CoreCLR or NativeAOT.");
+            if(options.TryGetValue("--gpu-present-contexts",out var presentContexts)&&(presentContexts is not("2" or "3")||!options.ContainsKey("--gpu-game-view")))return Usage(command,"--gpu-present-contexts requires --gpu-game-view and a value of 2 or 3.");
             return command == "create" ? Create(options, runtime ?? "CoreCLR") : Open(options, runtime);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or JsonException or GameException or System.ComponentModel.Win32Exception)
@@ -58,7 +63,7 @@ internal static class ProjectCli
         string destination = Path.GetFullPath(options["--path"]);
         string name = options["--name"];
         string template=options.GetValueOrDefault("--template")??"GravityGate";
-        if(template is not("GravityGate" or "PhysicsWalk" or "PhysicsWalkDevelopment" or "PhysicsMutableDevelopment" or "PhysicsMutableControllerDevelopment"))throw new ArgumentException("Unsupported project template.");
+        if(template is not("GravityGate" or "PhysicsWalk" or "PhysicsWalkDevelopment" or "PhysicsMutableDevelopment" or "PhysicsMutableControllerDevelopment" or "PhysicsControllerDevelopment"))throw new ArgumentException("Unsupported project template.");
         string device = name.Split('.')[0].ToUpperInvariant();
         if (device is "CON" or "PRN" or "AUX" or "NUL" || Enumerable.Range(1, 9).Any(n => device == "COM" + n || device == "LPT" + n))
             throw new ArgumentException("The project name is reserved by Windows.");
@@ -68,7 +73,7 @@ internal static class ProjectCli
         string stage = Path.Combine(parent, ".engine-create-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Engine.Gameplay.SdkGenerator.Program.Generate(Path.Combine(root, template=="PhysicsWalk"?"assets/templates/physics-walk":template=="PhysicsWalkDevelopment"?"assets/templates/physics-walk-development":template=="PhysicsMutableDevelopment"?"assets/templates/physics-mutable-development":template=="PhysicsMutableControllerDevelopment"?"assets/templates/physics-mutable-controller-development":"assets/templates/gravity-gate-development"), root, name, stage);
+            Engine.Gameplay.SdkGenerator.Program.Generate(Path.Combine(root, template=="PhysicsWalk"?"assets/templates/physics-walk":template=="PhysicsWalkDevelopment"?"assets/templates/physics-walk-development":template=="PhysicsMutableDevelopment"?"assets/templates/physics-mutable-development":template=="PhysicsMutableControllerDevelopment"?"assets/templates/physics-mutable-controller-development":template=="PhysicsControllerDevelopment"?"assets/templates/physics-controller-development":"assets/templates/gravity-gate-development"), root, name, stage);
             TemplateManifest sdk = ReadSdk(stage);
             var descriptor = new EngineProject(1, name, name + ".csproj", root, sdk.TemplateId, runtime);
             File.WriteAllText(Path.Combine(stage, DescriptorName), JsonSerializer.Serialize(descriptor, ProjectJson.Default.EngineProject) + "\n", DevelopmentUtf8);
@@ -85,7 +90,37 @@ internal static class ProjectCli
     {
         if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Project open currently supports Windows x64 development Console.");
         string? pipeline=options.TryGetValue("--pipeline",out var pipelineOption)?Path.GetFullPath(pipelineOption):null;
-        if(pipeline is not null){var file=new FileInfo(pipeline);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded DPV1 pipeline asset.");using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);if(!magic.SequenceEqual("DPV1"u8))throw new ArgumentException("Use a DPV1 pipeline asset.");}
+        int probePipeline=0;
+        if(pipeline is not null)
+        {
+            var file=new FileInfo(pipeline);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
+            using var stream=File.OpenRead(pipeline);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);probePipeline=magic.SequenceEqual("TPB2"u8)?2:magic.SequenceEqual("TPB1"u8)?1:0;
+            if(probePipeline==0&&!IsOwnedPipelineHeader(magic)||probePipeline!=0&&file.Length<48)throw new ArgumentException("Use an owned DPV1 through DPV6, TPB1 or TPB2 Pipeline.");
+        }
+        string? water=options.TryGetValue("--water",out var waterOption)?Path.GetFullPath(waterOption):null;
+        string? pipelineReload=options.TryGetValue("--pipeline-reload",out var reloadOption)?Path.GetFullPath(reloadOption):null;
+        if(water is not null)
+        {
+            if(pipeline is null||probePipeline!=0||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--water requires an owned DPV --pipeline and --gpu-game-view.");
+            var file=new FileInfo(water);if(!file.Exists||file.Length is <=0 or >8192)throw new ArgumentException("Use a bounded existing water recipe JSON.");
+        }
+        if(pipelineReload is not null)
+        {
+            if(pipeline is null||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--pipeline-reload requires --pipeline and --gpu-game-view.");
+            var file=new FileInfo(pipelineReload);if(!file.Exists||file.Length is <12 or >524288)throw new ArgumentException("Use a bounded existing owned DPV reload candidate.");
+            using var stream=File.OpenRead(pipelineReload);Span<byte> magic=stackalloc byte[4];stream.ReadExactly(magic);
+            if(!IsOwnedPipelineHeader(magic))throw new ArgumentException("Use an owned DPV1 through DPV6 reload candidate.");
+        }
+        string? probeFile=options.TryGetValue("--probe-file",out var probeOption)?Path.GetFullPath(probeOption):null;
+        string? visibilityFile=options.TryGetValue("--visibility-file",out var visibilityOption)?Path.GetFullPath(visibilityOption):null;
+        string? probeAuthoring=options.TryGetValue("--probe-authoring",out var authorOption)?Path.GetFullPath(authorOption):null;
+        if(probeAuthoring is not null&&(probePipeline!=2||!options.ContainsKey("--gpu-game-view")))throw new ArgumentException("--probe-authoring requires a TPB2 --pipeline and --gpu-game-view.");
+        if(probeFile is not null)
+        {
+            if(probePipeline==0||!options.ContainsKey("--gpu-game-view"))throw new ArgumentException("--probe-file requires a TPB1/TPB2 --pipeline and --gpu-game-view.");
+            if((probePipeline==2)!=(visibilityFile is not null))throw new ArgumentException("TPB2 Probe updates require --visibility-file; TPB1 Probe updates do not accept it.");
+        }
+        if(visibilityFile is not null&&probeFile is null)throw new ArgumentException("--visibility-file requires --probe-file, a TPB2 --pipeline and --gpu-game-view.");
         string path = Path.GetFullPath(options["--path"]);
         string directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!;
         if (!Directory.Exists(directory) || !Directory.Exists(path) && !File.Exists(path)) throw new IOException("The selected project does not exist.");
@@ -111,10 +146,15 @@ internal static class ProjectCli
         if (descriptor is not null && !Path.TrimEndingDirectorySeparator(Path.GetFullPath(descriptor.EngineRoot)).Equals(root, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The project descriptor references a different engine checkout.");
         bool mutableSample=selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsMutable/Samples.PhysicsMutable.csproj"),StringComparison.OrdinalIgnoreCase)==true;
+        bool productionSample=selectedProject?.Equals(Path.Combine(root,"src","Samples.PhysicsController","Samples.PhysicsController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         bool controllerSample=selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
-        if(sdk?.SchemaVersion is 4 or 5 or 6 or 7 or 8||mutableSample||controllerSample||options.ContainsKey("--console")&&selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj"),StringComparison.OrdinalIgnoreCase)==true)
+        if(sdk?.SchemaVersion is 4 or 5 or 6 or 7 or 8 or 9||mutableSample||controllerSample||productionSample||options.ContainsKey("--console")&&selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj"),StringComparison.OrdinalIgnoreCase)==true)
             return OpenPhysicsDevelopment(options,descriptor,sdk,root,directory,selectedProject,runtime);
-        if(options.ContainsKey("--console"))throw new ArgumentException("--console requires a physics development sample or SDK v4 through v8.");
+        if(options.ContainsKey("--console"))throw new ArgumentException("--console requires a physics development sample or SDK v4 through v9.");
+        if(options.ContainsKey("--controller-profile")||options.ContainsKey("--stabilized"))throw new ArgumentException("Controller options require SDK9 or Samples.PhysicsController.");
+        if(options.ContainsKey("--log-level"))throw new ArgumentException("--log-level requires SDK9 or Samples.PhysicsController.");
+        if(options.ContainsKey("--history"))throw new ArgumentException("--history requires PHYCGM21 SDK9 or Samples.PhysicsController.");
+        if(options.ContainsKey("--scene-editing"))throw new ArgumentException("--scene-editing requires PHYCGM22-capable SDK9 or Samples.PhysicsController.");
         if(sdk?.SchemaVersion==3||selectedProject?.Equals(Path.Combine(root,"src/Samples.PhysicsWalk/Samples.PhysicsWalk.csproj"),StringComparison.OrdinalIgnoreCase)==true)
             return OpenPhysics(options,descriptor,sdk,root,directory,selectedProject,runtime);
         if(options.ContainsKey("--save"))throw new ArgumentException("--save is supported by PhysicsWalk only.");
@@ -131,6 +171,7 @@ internal static class ProjectCli
         }
         if (selectedProject is null || !File.Exists(selectedProject)) throw new IOException("The project .csproj is missing.");
         runtime ??= descriptor?.DefaultRuntime ?? "CoreCLR";
+        if(water is not null&&(!isSample||runtime!="CoreCLR"))throw new ArgumentException("--water currently supports the CoreCLR Gravity Gate Sample only.");
         string session = Path.Combine(root, "artifacts/development-console/project-open-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N")[..8]);
         // The script owns the session directory; launcher logs live alongside it.
         Directory.CreateDirectory(Path.GetDirectoryName(session)!);
@@ -141,7 +182,13 @@ internal static class ProjectCli
         foreach (string arg in new[] { "-NoProfile", "-File", Path.Combine(root, "eng/launch-project.ps1"), "-Game", isSample ? "Sample" : "SdkV2", "-Runtime", runtime, "-OutputDirectory", session, "-LaunchReceipt", receiptPath }) info.ArgumentList.Add(arg);
         if (!isSample) { info.ArgumentList.Add("-SdkProject"); info.ArgumentList.Add(selectedProject); }
         if(pipeline is not null){info.ArgumentList.Add("-Pipeline");info.ArgumentList.Add(pipeline);}
+        if(water is not null){info.ArgumentList.Add("-WaterConfiguration");info.ArgumentList.Add(water);}
+        if(pipelineReload is not null){info.ArgumentList.Add("-PipelineReload");info.ArgumentList.Add(pipelineReload);}
+        if(probeFile is not null){info.ArgumentList.Add("-ProbeFile");info.ArgumentList.Add(probeFile);}
+        if(visibilityFile is not null){info.ArgumentList.Add("-VisibilityFile");info.ArgumentList.Add(visibilityFile);}
+        if(probeAuthoring is not null){info.ArgumentList.Add("-ProbeAuthoring");info.ArgumentList.Add(probeAuthoring);}
         if(options.ContainsKey("--gpu-game-view"))info.ArgumentList.Add("-GpuGameView");
+        if(options.TryGetValue("--gpu-present-contexts",out var presentContexts)){info.ArgumentList.Add("-GpuPresentContexts");info.ArgumentList.Add(presentContexts);}
         using var launcher = Process.Start(info) ?? throw new InvalidOperationException("Cannot start the project launcher.");
         // The detached script owns logging and waits for the Console to close.
         var timer = Stopwatch.StartNew(); LaunchReceipt? receipt = null;
@@ -173,8 +220,25 @@ internal static class ProjectCli
     private static readonly System.Text.UTF8Encoding DevelopmentUtf8 = new(false);
     private static int OpenPhysicsDevelopment(Dictionary<string,string> options,EngineProject? descriptor,TemplateManifest? sdk,string root,string directory,string? project,string? runtime)
     {
-        if(options.ContainsKey("--pipeline")||options.ContainsKey("--gpu-game-view"))throw new ArgumentException("Physics ECS Console uses the game-authored readback presentation.");
+        if(options.ContainsKey("--pipeline")||options.ContainsKey("--water")||options.ContainsKey("--pipeline-reload")||options.ContainsKey("--probe-file")||options.ContainsKey("--visibility-file")||options.ContainsKey("--probe-authoring")||options.ContainsKey("--gpu-game-view")||options.ContainsKey("--gpu-present-contexts"))throw new ArgumentException("Physics ECS Console uses the game-authored readback presentation; GPU Present contexts are unsupported.");
         bool mutable=sdk?.SchemaVersion is 5 or 6 or 7||project?.Equals(Path.Combine(root,"src/Samples.PhysicsMutable/Samples.PhysicsMutable.csproj"),StringComparison.OrdinalIgnoreCase)==true;
+        bool production=sdk?.SchemaVersion==9||project?.Equals(Path.Combine(root,"src","Samples.PhysicsController","Samples.PhysicsController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
+        bool hullSdk=sdk?.SchemaVersion==9&&sdk.TemplateId=="physics-controller-development-v1"&&sdk.Serializer=="DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28+PHYCGM30"&&sdk.SaveMigration=="version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-version27-material-version28-jointtypes-version30-hull-strict-no-profile-or-layout-migration";
+        string selectedController=options.GetValueOrDefault("--controller-profile")??"dynamic16",selectedMode=options.GetValueOrDefault("--stabilized")??"false";
+        if(production&&(selectedController is not("dynamic16" or "joint18" or "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")||selectedMode is not("true" or "false")||(selectedController is "yaw17" or "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")&&selectedMode=="true")||!production&&(options.ContainsKey("--controller-profile")||options.ContainsKey("--stabilized")))throw new ArgumentException("Use Dynamic16/Joint18 for stabilization; Controller options require SDK9.");
+        if(selectedController=="locomotion23"&&sdk is not null&&!hullSdk&&sdk.Serializer is not("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28"))throw new ArgumentException("Locomotion23 requires PHYCGM23-capable SDK9 or Samples.PhysicsController.");
+        if(selectedController=="integrated24"&&sdk is not null&&!hullSdk&&sdk.Serializer is not("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28"))throw new ArgumentException("Integrated24 requires PHYCGM24-capable SDK9 or Samples.PhysicsController.");
+        if(selectedController=="route25"&&sdk is not null&&!hullSdk&&sdk.Serializer is not("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28"))throw new ArgumentException("Route25 requires PHYCGM25-capable SDK9 or Samples.PhysicsController.");
+        if(selectedController=="coupled26"&&sdk is not null&&!hullSdk&&sdk.Serializer is not("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28"))throw new ArgumentException("Coupled26 requires PHYCGM26-capable SDK9 or Samples.PhysicsController.");
+        if(selectedController=="material27"&&sdk is not null&&!hullSdk&&sdk.Serializer is not("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28"))throw new ArgumentException("Material27 requires PHYCGM27-capable SDK9 or Samples.PhysicsController.");
+        if(selectedController=="joint28"&&sdk is not null&&!hullSdk&&sdk.Serializer!="DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28")throw new ArgumentException("Joint28 requires PHYCGM28-capable SDK9 or Samples.PhysicsController.");
+        if(!production&&options.ContainsKey("--log-level"))throw new ArgumentException("--log-level requires SDK9 or Samples.PhysicsController.");
+        string? history=options.GetValueOrDefault("--history");
+        if(history is not null&&(!production||history is not("1s" or "5s" or "10s" or "full")||sdk?.Serializer=="DEVHOST1/PHYCGM20"))throw new ArgumentException("--history requires PHYCGM21 SDK9 or Samples.PhysicsController and exact 1s|5s|10s|full.");
+        string? sceneEditing=options.GetValueOrDefault("--scene-editing");
+        if(sceneEditing is not null&&(!production||sceneEditing is not("true" or "false")||sceneEditing=="true"&&selectedController=="yaw17"||(selectedController is "locomotion23" or "integrated24" or "route25" or "coupled26" or "material27" or "joint28")&&sceneEditing=="false"||sdk is not null&&!hullSdk&&sdk.Serializer is not("DEVHOST1/PHYCGM21+PHYCGM22" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27" or "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28")))throw new ArgumentException("--scene-editing requires PHYCGM22/23/24/25/26/27/28-capable SDK9 or Samples.PhysicsController and exact true|false; editable Yaw17 is unsupported and Locomotion23/Integrated24/Route25/Coupled26/Material27/Joint28 require true.");
+        string selectedLogLevel=options.GetValueOrDefault("--log-level")??"test";
+        if(production&&selectedLogLevel is not("play" or "test" or "detailed"))throw new ArgumentException("DEVELOPMENT_LOG_LEVEL");
         bool controller=sdk?.SchemaVersion==8||project?.Equals(Path.Combine(root,"src/Samples.PhysicsMutableController/Samples.PhysicsMutableController.csproj"),StringComparison.OrdinalIgnoreCase)==true;
         if(sdk is not null)
         {
@@ -183,29 +247,43 @@ internal static class ProjectCli
                 (5, "physics-mutable-v1", "DEVHOST1/MUTGAME1/RIGSES12") or
                 (6, "physics-mutable-v2", "DEVHOST1/MUTGAME2/RIGSES13") or
                 (7, "physics-mutable-v3", "DEVHOST1/MUTGAME3/RIGSES14") or
-                (8, "physics-mutable-controller-v1", "DEVHOST1/MUTCGM01");
+                (8, "physics-mutable-controller-v1", "DEVHOST1/MUTCGM01") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM20") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28") or
+                (9, "physics-controller-development-v1", "DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28+PHYCGM30");
             if(!validVersion||Path.GetFileName(sdk.GameName)!=sdk.GameName||!Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk.EngineRoot)).Equals(root,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Invalid physics development SDK.");
             if(sdk.SchemaVersion==7&&(sdk.SaveMigration!="version3-strict-legacy-v1-v2-no-layout-migration"||sdk.Factory!="Generated."+sdk.GameName+".PhysicsMutableGame"))throw new ArgumentException("Invalid SDK7 authoring factory contract.");
             if(sdk.SchemaVersion==8&&(sdk.SaveMigration!="version1-strict-no-layout-migration"||sdk.Factory!="Generated."+sdk.GameName+".PhysicsMutableControllerGame"))throw new ArgumentException("Invalid SDK8 controller factory contract.");
+            if(sdk.SchemaVersion==9&&((sdk.Serializer,sdk.SaveMigration) is not(("DEVHOST1/PHYCGM20","version20-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21","version21-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22","version21-fixed-version22-editable-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23","version21-fixed-version22-editable-version23-locomotion-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24","version21-fixed-version22-editable-version23-locomotion-version24-integrated-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-version27-material-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-version27-material-version28-jointtypes-strict-no-profile-or-layout-migration") or ("DEVHOST1/PHYCGM21+PHYCGM22+PHYCGM23+PHYCGM24+PHYCGM25+PHYCGM26+PHYCGM27+PHYCGM28+PHYCGM30","version21-fixed-version22-editable-version23-locomotion-version24-integrated-version25-route-version26-coupled-version27-material-version28-jointtypes-version30-hull-strict-no-profile-or-layout-migration"))||sdk.Factory!="Generated."+sdk.GameName+".PhysicsControllerGame"))throw new ArgumentException("Invalid SDK9 controller factory contract.");
             string expected=Path.Combine(directory,sdk.GameName+".csproj");if(project is not null&&!project.Equals(expected,StringComparison.OrdinalIgnoreCase)||descriptor is not null&&(descriptor.Name!=sdk.GameName||descriptor.TemplateId!=sdk.TemplateId))throw new ArgumentException("Physics development project identity.");project=expected;
         }
         if(project is null||!File.Exists(project))throw new IOException("Physics development project missing.");runtime??=descriptor?.DefaultRuntime??"CoreCLR";
-        string session=Path.Combine(root,(controller?"artifacts/physics-controller-dev/project-open-":mutable?"artifacts/physics-mutable-dev/project-open-":"artifacts/physics-ecs-dev/project-open-")+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N")[..8]);Directory.CreateDirectory(Path.GetDirectoryName(session)!);string receipt=session+".launch.json";
+        string session=Path.Combine(root,(production?"artifacts/physics-controller-production/project-open-":controller?"artifacts/physics-controller-dev/project-open-":mutable?"artifacts/physics-mutable-dev/project-open-":"artifacts/physics-ecs-dev/project-open-")+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N")[..8]);Directory.CreateDirectory(Path.GetDirectoryName(session)!);string receipt=session+".launch.json";
         var start=new ProcessStartInfo("pwsh"){UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=root};
         foreach(string a in new[]{"-NoProfile","-File",Path.Combine(root,"eng/launch-physics-console.ps1"),"-Runtime",runtime,"-ProjectPath",project,"-OutputDirectory",session,"-LaunchReceipt",receipt})start.ArgumentList.Add(a);
-        start.ArgumentList.Add("-Profile");start.ArgumentList.Add(controller?"controller":mutable?"mutable":"walk");
+        if(!production||options.ContainsKey("--controller-profile")){start.ArgumentList.Add("-Profile");start.ArgumentList.Add(production?selectedController:controller?"controller":mutable?"mutable":"walk");}
+        if(production){if(options.ContainsKey("--stabilized")){start.ArgumentList.Add("-Stabilized");start.ArgumentList.Add(selectedMode);}start.ArgumentList.Add("-LogLevel");start.ArgumentList.Add(selectedLogLevel);}
+        if(history is not null){start.ArgumentList.Add("-History");start.ArgumentList.Add(history);}
+        if(sceneEditing is not null){start.ArgumentList.Add("-SceneEditing");start.ArgumentList.Add(sceneEditing);}
         if(options.TryGetValue("--save",out string? save)){string path=Path.GetFullPath(save);if(!File.Exists(path)||new FileInfo(path).Length>64*1024*1024)throw new ArgumentException("Use a bounded DEVHOST1 save.");start.ArgumentList.Add("-SavePath");start.ArgumentList.Add(path);}
         using var launcher=Process.Start(start)!;var timer=Stopwatch.StartNew();while(timer.Elapsed<TimeSpan.FromMinutes(15))
         {
             if(File.Exists(receipt))
-            {using var json=JsonDocument.Parse(File.ReadAllBytes(receipt));var r=json.RootElement;if(r.GetProperty("status").GetString()=="failed")throw new InvalidOperationException(r.GetProperty("message").GetString());if(r.GetProperty("status").GetString()=="started"){using var console=Process.GetProcessById(r.GetProperty("processId").GetInt32());if(!console.HasExited&&console.MainWindowHandle!=0)return Reply(new("engine.project.open",true,"opened",descriptor?.Name??sdk?.GameName??(controller?"PhysicsMutableController":mutable?"PhysicsMutable":"PhysicsWalk"),project,root,runtime,console.Id,session));}}
+            {using var json=JsonDocument.Parse(File.ReadAllBytes(receipt));var r=json.RootElement;if(r.GetProperty("status").GetString()=="failed")throw new InvalidOperationException(r.GetProperty("message").GetString());if(r.GetProperty("status").GetString()=="started"){using var console=Process.GetProcessById(r.GetProperty("processId").GetInt32());if(!console.HasExited&&console.MainWindowHandle!=0)return Reply(new("engine.project.open",true,"opened",descriptor?.Name??sdk?.GameName??(production?"PhysicsController":controller?"PhysicsMutableController":mutable?"PhysicsMutable":"PhysicsWalk"),project,root,runtime,console.Id,session));}}
             if(launcher.HasExited)throw new InvalidOperationException("Physics Console launcher exited before readiness. "+session+".launcher.log");Thread.Sleep(100);
         }
         launcher.Kill(true);throw new InvalidOperationException("Physics Console preparation timed out.");
     }
     private static int OpenPhysics(Dictionary<string,string> options,EngineProject? descriptor,TemplateManifest? sdk,string root,string directory,string? project,string? runtime)
     {
-        if(options.ContainsKey("--pipeline")||options.ContainsKey("--gpu-game-view"))throw new ArgumentException("PhysicsWalk opens its dedicated readback Window; pipeline / GPU Console options are unsupported.");
+        if(options.ContainsKey("--pipeline")||options.ContainsKey("--water")||options.ContainsKey("--pipeline-reload")||options.ContainsKey("--probe-file")||options.ContainsKey("--visibility-file")||options.ContainsKey("--probe-authoring")||options.ContainsKey("--gpu-game-view")||options.ContainsKey("--gpu-present-contexts"))throw new ArgumentException("PhysicsWalk opens its dedicated readback Window; pipeline / GPU Console options and Present contexts are unsupported.");
         if(sdk is not null)
         {
             if(sdk.SchemaVersion!=3||sdk.TemplateId!="physics-walk-v1"||string.IsNullOrWhiteSpace(sdk.GameName)||Path.GetFileName(sdk.GameName)!=sdk.GameName||!Path.TrimEndingDirectorySeparator(Path.GetFullPath(sdk.EngineRoot)).Equals(root,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Invalid PhysicsWalk SDK identity.");

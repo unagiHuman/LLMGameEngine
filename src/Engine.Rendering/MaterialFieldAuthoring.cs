@@ -1,0 +1,39 @@
+using System.Text;
+
+namespace Engine.Rendering;
+
+/// <summary>Metadata of one retained same-owner current RGBA32F field. The execution plan establishes ownership and its pre-raster writer.</summary>
+public sealed record RenderMaterialFieldBinding(string ResourceId,int Width,int Height,
+    TextureFilter Filter=TextureFilter.Linear,TextureAddress Address=TextureAddress.Clamp)
+{
+    public void Validate()
+    {
+        if(ResourceId is not {Length:>0 and <=128}||ResourceId.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not('-' or '_')))
+            throw new RenderContractException("MATERIAL_FIELD_RESOURCE_ID");
+        if(Width is <1 or >512||Height is <1 or >512)throw new RenderContractException("MATERIAL_FIELD_EXTENT");
+        if(!Enum.IsDefined(Filter)||!Enum.IsDefined(Address))throw new RenderContractException("MATERIAL_FIELD_SAMPLER");
+    }
+}
+
+public static partial class MaterialShaderAuthoring
+{
+    public const string FieldSurfaceBindingAbi="engine-material-field-surface-v7";
+    public const string FieldCapability="material-field-v1";
+    public static ShaderResourceBinding[] FieldResources(ShaderProgram program)
+        =>program.Resources.Where(resource=>resource.Kind=="storageBuffer").OrderBy(resource=>resource.Name,StringComparer.Ordinal).ToArray();
+    public static int UniformByteCount(ShaderProgram program)
+        =>FieldResources(program).Length>0?MaterialProgramBinding.FieldUniformBytes:MaterialProgramBinding.UniformBytes;
+
+    private static string FieldHelpers(ShaderProgram program)
+    {
+        var text=new StringBuilder();var fields=FieldResources(program);
+        for(int index=0;index<fields.Length;index++)
+        {
+            string resource="_engineMaterialField"+index,metadata="_engineMaterialParameters.values["+(20+index)+"]",name=fields[index].Name;
+            text.AppendLine($"[[vk::binding({12+index},2)]] StructuredBuffer<float4> {resource};");
+            text.AppendLine($"float4 _engineMaterialFieldLevel{index}(float2 uv){{float4 metadata={metadata};int2 size=int2(metadata.xy);bool repeat=metadata.w>0;uv=repeat?frac(uv):saturate(uv);float2 pixel=uv*float2(size);if(metadata.z==0){{int2 point=engineAddressTexel(int2(floor(pixel)),size,repeat);return {resource}[point.y*size.x+point.x];}}pixel-=.5;int2 origin=int2(floor(pixel));float2 weight=frac(pixel);int2 a=engineAddressTexel(origin,size,repeat),b=engineAddressTexel(origin+int2(1,0),size,repeat),c=engineAddressTexel(origin+int2(0,1),size,repeat),d=engineAddressTexel(origin+int2(1,1),size,repeat);return lerp(lerp({resource}[a.y*size.x+a.x],{resource}[b.y*size.x+b.x],weight.x),lerp({resource}[c.y*size.x+c.x],{resource}[d.y*size.x+d.x],weight.x),weight.y);}}");
+            text.AppendLine($"float4 _engineSample_{name}(float2 uv,float lod){{if(!_engineSurfaceFinite(uv)||!_engineSurfaceFinite(lod)||lod!=0){{_engineSurfaceInvalid=true;return float4(0);}}float4 value=_engineMaterialFieldLevel{index}(uv);if(!_engineSurfaceFinite(value)){{_engineSurfaceInvalid=true;return float4(0);}}return value;}}");
+        }
+        return text.ToString();
+    }
+}

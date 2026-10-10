@@ -176,6 +176,10 @@ internal static class GraphicsShowcase
     }
     private static int Consume(string output)
     {
+        bool observe=Environment.GetEnvironmentVariable("ENGINE_RENDER_FRAME_TIMINGS")=="1";
+        string? requestedContexts=Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_GPU_PRESENT_CONTEXTS");
+        int presentContexts=string.IsNullOrWhiteSpace(requestedContexts)||requestedContexts=="1"?1:
+            requestedContexts=="2"?2:throw new RenderContractException("SHOWCASE_PRESENT_CONTEXTS");
         SharedGpuPresenter? presenter = null; ShowcaseWindow? window = null;
         var reader = new StreamReader(Console.OpenStandardInput()); var writer = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
         try
@@ -202,19 +206,29 @@ internal static class GraphicsShowcase
                         Capture: window.TakeCaptureRequest())); continue;
                 }
                 var frame = message.Frame ?? throw new IOException("SHOWCASE_FRAME");
-                var release = presenter.Present(frame, message.Capture); string? path = null;
+                long received=observe?Stopwatch.GetTimestamp():0;
+                long presentStarted=observe?Stopwatch.GetTimestamp():0;
+                var release = presentContexts==1 ? presenter.Present(frame, message.Capture)
+                    : presenter.PresentPipelined(frame, message.Capture, presentContexts); string? path = null;
+                long presentReturned=observe?Stopwatch.GetTimestamp():0;
                 if (message.Capture)
                 {
                     var rgba = presenter.CaptureDiagnosticRgba(); path = Path.Combine(output, "aureole-" + frame.Sequence + ".png");
                     PngCapture.Write(path, rgba, (int)frame.Width, (int)frame.Height);
                 }
+                long diagnosticDone=observe?Stopwatch.GetTimestamp():0;
                 ShowcaseWindow.Pump(); var observation = presenter.Observation();
-                window.Title("AUREOLE | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close");
+                window.Title("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close");
+                long uiDone=observe?Stopwatch.GetTimestamp():0;
                 Write(writer, new("presented", Release: release, Present: observation, CapturePath: path,
-                    Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()));
+                    Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
+                    FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
             }
+            // Exact source Release still follows the draw/copy Fence. Close also observes all
+            // queued maintenance1 Present retirement Fences, independently of that Release.
+            var finalPresent=presenter.DrainPresents();
             presenter.Dispose(); var resources = presenter.Resources(); presenter = null; window.Dispose(); window = null;
-            Write(writer, new("closed", Resources: resources)); return resources.Live == 0 && resources.AllocationBytes == 0 ? 0 : 1;
+            Write(writer, new("closed", Resources: resources, Present: finalPresent)); return resources.Live == 0 && resources.AllocationBytes == 0 ? 0 : 1;
         }
         catch (Exception error) { try { Write(writer, new("failed", Failure: error.ToString())); } catch (IOException) { } return 1; }
         finally { presenter?.Dispose(); window?.Dispose(); }
@@ -262,7 +276,9 @@ internal sealed class ShowcaseReport
 internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connection = null, SharedGpuFrame? Frame = null,
     SharedGpuRelease? Release = null, SharedGpuResources? Resources = null, SharedGpuPresentObservation? Present = null,
     string? CapturePath = null, bool Capture = false, bool Paused = false, bool Close = false, string? Failure = null,
-    ShowcaseWindowInfo? Window = null);
+    ShowcaseWindowInfo? Window = null){[JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public ShowcaseConsumerFrameTiming? FrameTiming{get;init;}}
+internal sealed record ShowcaseConsumerFrameTiming(long Sequence,long ReceivedTicks,long PresentStartedTicks,long PresentReturnedTicks,
+    long DiagnosticCompletedTicks,long UiCompletedTicks,long ReplyReadyTicks,long Frequency,SharedGpuFrameTiming? Native);
 internal sealed record ShowcaseWindowInfo(string ParentHandle, string ImageHandle, bool ParentVisible, bool ImageVisible,
     int Left, int Top, int Right, int Bottom, string Station, string Desktop);
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
@@ -298,7 +314,7 @@ internal sealed class ShowcaseWindow : IDisposable
                 if (NativeDemo.Register(ref wc) == 0) throw new InvalidOperationException("SHOWCASE_REGISTER_WINDOW"); registered = true;
             }
             finally { Marshal.FreeHGlobal(name); }
-            parent = NativeDemo.Create(0, className, "AUREOLE | LLM Game Engine | Vulkan 1080p | Space: pause | C: capture | Esc: close",
+            parent = NativeDemo.Create(0, className, "LLM Game Engine | Vulkan 1080p | Space: pause | C: capture | Esc: close",
                 0x10ca0000, 120, 80, 1456, 849, 0, 0, instance, 0);
             if (parent == 0) throw new InvalidOperationException("SHOWCASE_CREATE_WINDOW"); Windows.Add(parent, this);
             Image = NativeDemo.Create(0, className, "Aureole GPU View", 0x50000000, 0, 0, 1440, 810, parent, 0, instance, 0);

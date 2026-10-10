@@ -46,7 +46,7 @@ public sealed partial class RigidDynamicsWorld
             PoseDrift(bodies,advance,activity);duration-=advance;WakeComponents(bodies,activity,[found.BodyA,found.BodyB]);
             if(KinematicProfile)foreach(uint id in new[]{found.BodyA,found.BodyB})if(_indices.TryGetValue(id,out int index)&&!bodies[index].IsStatic){enabled.Add(id);_kinematicCcdResponders!.Add(id);}
             var c=new RigidContact(found.BodyA,found.BodyB,found.FeatureId,found.Point,found.Normal,0,found.ChildA,found.ChildB);
-            var impact=RigidFrictionSolver.ResolveImpact(Read(bodies,found.BodyA),Read(bodies,found.BodyB),c,_settings.RestitutionRaw,_settings.FrictionRaw);
+            var impact=ResolveMaterialImpact(Read(bodies,found.BodyA),Read(bodies,found.BodyB),c);
             if(impact.NormalImpulseRaw<=0)throw new RigidBodyException("DYNAMICS_CCD_NO_PROGRESS");
             Store(bodies,impact.BodyA);Store(bodies,impact.BodyB);
             events.Add(new(substep,c,impact.NormalImpulseRaw,impact.TangentImpulse,true,found.ProximityBand));count++;

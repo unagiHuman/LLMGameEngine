@@ -7,11 +7,35 @@ namespace Engine.Simulation;
 public sealed partial class EcsWorld
 {
     private const int MaximumRegistryBytes = 1024 * 1024;
-    public byte[] Save() { Outside(); ValidateStorage(_state); return SaveStorage(_state); }
+    // Only this exact accepted Storage owns the receipt. Canonical bytes stay private;
+    // all public saves remain independent caller-owned arrays.
+    private Storage? _snapshotStorage;
+    private byte[]? _acceptedSnapshot;
+    private int _acceptedSnapshotLength;
+    public byte[] Save() { Outside(); return (byte[])AcceptedSnapshot().Clone(); }
+    private byte[] AcceptedSnapshot()
+    {
+        if (ReferenceEquals(_snapshotStorage, _state) && _acceptedSnapshot is { } accepted) return accepted;
+        int length = SnapshotLengthAcceptedForOwner();
+        var snapshot = SaveStorage(_state);
+        if (snapshot.Length != length) throw new EcsException("ECS_SNAPSHOT_SIZE");
+        AcceptSnapshot(_state, snapshot); return snapshot;
+    }
+    private void AcceptSnapshot(Storage storage, byte[] snapshot)
+    { _state = storage; _snapshotStorage = storage; _acceptedSnapshot = snapshot; _acceptedSnapshotLength = snapshot.Length; }
+    private void AcceptStorage(Storage storage, int snapshotLength)
+    { _state = storage; _snapshotStorage = storage; _acceptedSnapshot = null; _acceptedSnapshotLength = snapshotLength; }
     private byte[] SaveStorage(Storage storage)
     {
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, EcsValidation.Utf8, true);
-        writer.Write("ECSWRL01"u8); writer.Write(1u); writer.Write(_fingerprint); writer.Write(_registryBytes.Length);
+        if (_scaleProfile is { } profile)
+        {
+            writer.Write("ECSWRL02"u8); writer.Write(2u); writer.Write(_fingerprint);
+            writer.Write((uint)profile); writer.Write(EntityCapacity); writer.Write(PendingCapacity); writer.Write(SnapshotByteCapacity);
+            writer.Write(_scaleFingerprint!);
+        }
+        else { writer.Write("ECSWRL01"u8); writer.Write(1u); writer.Write(_fingerprint); }
+        writer.Write(_registryBytes.Length);
         writer.Write(storage.Tick); writer.Write(storage.Seed); writer.Write(storage.RngState); writer.Write(storage.RngCursor);
         writer.Write(storage.Generations.Count); writer.Write(storage.Pending.Count); writer.Write(_registryBytes);
         for (int index = 0; index < storage.Generations.Count; index++)
@@ -35,24 +59,44 @@ public sealed partial class EcsWorld
             }
         }
         writer.Flush(); var payload = stream.ToArray();
-        if (payload.Length + 32 > MaximumSnapshotBytes) throw new EcsException("ECS_SNAPSHOT_SIZE");
+        if (payload.Length + 32 > SnapshotByteCapacity) throw new EcsException("ECS_SNAPSHOT_SIZE");
         return [.. payload, .. SHA256.HashData(payload)];
     }
     public static EcsWorld Load(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); return Load(bytes.AsSpan()); }
     public static EcsWorld Load(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < 124 || bytes.Length > MaximumSnapshotBytes) throw new EcsException("ECS_SNAPSHOT_SIZE");
+        if (bytes.Length < 124 || bytes.Length > GetScaleLimits(EcsScaleProfile.Test8192).SnapshotByteCapacity)
+            throw new EcsException("ECS_SNAPSHOT_SIZE");
+        bool scaleFormat = bytes[..8].SequenceEqual("ECSWRL02"u8);
+        // Preserve the original codec's size rejection before hash validation. Only
+        // the explicit new magic can enter a larger bounded decoder.
+        if (scaleFormat ? bytes.Length < 124 + ScaleSnapshotHeaderBytes : bytes.Length > MaximumSnapshotBytes)
+            throw new EcsException("ECS_SNAPSHOT_SIZE");
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new EcsException("ECS_SNAPSHOT_HASH");
         var reader = new Reader(bytes[..^32]);
-        if (!reader.Bytes(8).SequenceEqual("ECSWRL01"u8) || reader.UInt() != 1) throw new EcsException("ECS_SNAPSHOT_FORMAT");
-        var fingerprint = reader.Bytes(32).ToArray(); int registryLength = reader.Count(MaximumRegistryBytes);
+        var magic = reader.Bytes(8); uint version = reader.UInt();
+        if (scaleFormat ? !magic.SequenceEqual("ECSWRL02"u8) || version != 2
+            : !magic.SequenceEqual("ECSWRL01"u8) || version != 1) throw new EcsException("ECS_SNAPSHOT_FORMAT");
+        var fingerprint = reader.Bytes(32).ToArray();
+        EcsScaleProfile? scaleProfile = null; var limits = GetScaleLimits(null);
+        if (scaleFormat)
+        {
+            scaleProfile = (EcsScaleProfile)reader.UInt(); limits = GetScaleLimits(scaleProfile);
+            if (reader.UInt() != (uint)limits.EntityCapacity || reader.UInt() != (uint)limits.PendingCapacity
+                || reader.UInt() != (uint)limits.SnapshotByteCapacity) throw new EcsException("ECS_SCALE_LIMITS");
+            var scaleFingerprint = reader.Bytes(32);
+            if (bytes.Length > limits.SnapshotByteCapacity) throw new EcsException("ECS_SNAPSHOT_SIZE");
+            if (!ComputeScaleFingerprint(scaleProfile.Value, limits, fingerprint).AsSpan().SequenceEqual(scaleFingerprint))
+                throw new EcsException("ECS_SCALE_FINGERPRINT");
+        }
+        int registryLength = reader.Count(MaximumRegistryBytes);
         long tick = reader.Long(); ulong seed = reader.ULong(), rng = reader.ULong(), cursor = reader.ULong();
-        int slots = reader.Count(MaximumEntities), pending = reader.Count(MaximumPendingCommands);
+        int slots = reader.Count(limits.EntityCapacity), pending = reader.Count(limits.PendingCapacity);
         var registry = reader.Bytes(registryLength);
         if (!SHA256.HashData(registry).AsSpan().SequenceEqual(fingerprint)) throw new EcsException("ECS_REGISTRY_HASH");
         var registryReader = new Reader(registry); var schemas = ReadSchemas(ref registryReader); var systems = ReadSystems(ref registryReader);
         if (registryReader.Remaining != 0) throw new EcsException("ECS_REGISTRY_LENGTH");
-        var world = new EcsWorld(schemas, systems, seed);
+        var world = new EcsWorld(schemas, systems, seed, scaleProfile);
         if (!world._registryBytes.AsSpan().SequenceEqual(registry)) throw new EcsException("ECS_REGISTRY_CANONICAL");
         var storage = new Storage(seed) { Tick = tick, RngState = rng, RngCursor = cursor };
         for (int index = 0; index < slots; index++)
@@ -66,10 +110,10 @@ public sealed partial class EcsWorld
                 foreach (var component in entity.ComponentSpan) SetValue(storage, index, component);
             }
         }
-        int freeCount = reader.Count(MaximumEntities); int previousFree = -1;
+        int freeCount = reader.Count(limits.EntityCapacity); int previousFree = -1;
         for (int i = 0; i < freeCount; i++)
         {
-            int index = reader.Count(MaximumEntities - 1);
+            int index = reader.Count(limits.EntityCapacity - 1);
             if (index <= previousFree) throw new EcsException("ECS_ALLOCATOR_ORDER"); previousFree = index; storage.Free.Add(index);
         }
         for (int i = 0; i < pending; i++)
@@ -78,7 +122,7 @@ public sealed partial class EcsWorld
             if (kind == EcsCommandKind.Create) command = new(kind, Entity: ReadEntity(ref reader));
             else
             {
-                var handle = new EcsEntityHandle(reader.Count(MaximumEntities - 1), reader.UInt());
+                var handle = new EcsEntityHandle(reader.Count(limits.EntityCapacity - 1), reader.UInt());
                 command = kind switch
                 {
                     EcsCommandKind.Destroy => new(kind, handle),
@@ -90,16 +134,18 @@ public sealed partial class EcsWorld
             world.ValidateCommandSyntax(command); storage.Pending.Add(command);
         }
         if (reader.Remaining != 0) throw new EcsException("ECS_SNAPSHOT_TRAILING");
-        world.ValidateStorage(storage); world._state = storage;
-        if (!world.Save().AsSpan().SequenceEqual(bytes)) throw new EcsException("ECS_SNAPSHOT_CANONICAL");
+        world.ValidateStorage(storage); var canonical = world.SaveStorage(storage);
+        if (!canonical.AsSpan().SequenceEqual(bytes)) throw new EcsException("ECS_SNAPSHOT_CANONICAL");
+        world.AcceptSnapshot(storage, canonical);
         return world;
     }
     public void Restore(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); Restore(bytes.AsSpan()); }
     public void Restore(ReadOnlySpan<byte> bytes)
     {
         Outside(); var candidate = Load(bytes);
-        if (!_registryBytes.AsSpan().SequenceEqual(candidate._registryBytes) || _state.Seed != candidate._state.Seed) throw new EcsException("ECS_RESTORE_SCHEMA");
-        _state = candidate._state;
+        if (_scaleProfile != candidate._scaleProfile || !_registryBytes.AsSpan().SequenceEqual(candidate._registryBytes)
+            || _state.Seed != candidate._state.Seed) throw new EcsException("ECS_RESTORE_SCHEMA");
+        AcceptSnapshot(candidate._state, candidate._acceptedSnapshot!);
     }
     private static byte[] SerializeRegistry(EcsComponentSchema[] schemas, EcsSystemDefinition[] systems)
     {
@@ -153,11 +199,6 @@ public sealed partial class EcsWorld
             systems[i] = new(name, reads, writes, rng, structure);
         }
         return systems;
-    }
-    private static byte[] SerializeComponent(EcsComponent component)
-    {
-        using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, EcsValidation.Utf8, true);
-        WriteComponent(writer, component); writer.Flush(); return stream.ToArray();
     }
     private static void WriteEntity(BinaryWriter writer, EcsEntityDefinition entity)
     {

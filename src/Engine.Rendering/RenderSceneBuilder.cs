@@ -1,8 +1,22 @@
 using System.Numerics;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Engine.Rendering;
+
+/// <summary>Owner-local CPU vertex-validation counts, not GPU or whole-frame timing measurements.</summary>
+/// <param name="Mode">Constructor-fixed comparison mode or exact-owned-instance-vertices.</param>
+/// <param name="VertexScans">Instance vertex-loop executions, including rejected-frame attempts; not the number of vertices.</param>
+/// <param name="VertexScanReuses">Instance vertex loops skipped by an exact private receipt, including rejected-frame attempts.</param>
+/// <param name="CachedInstances">Current private receipts, bounded by 4096 and removed immediately with retired instances or geometry.</param>
+public readonly record struct RenderSceneValidationObservation(string Mode,long VertexScans,long VertexScanReuses,int CachedInstances)
+{
+    /// <summary>Changed-camera vertex loops replaced by a conservative numeric-headroom proof over a previously validated exact Mesh and World.</summary>
+    public long CameraHeadroomReuses{get;init;}
+    /// <summary>Changed-camera proofs with insufficient headroom that used the original complete vertex loop. This is not an error count.</summary>
+    public long CameraHeadroomFallbacks{get;init;}
+}
 
 /// <summary>A directional light for the current Forward profile. Ambient and exposure remain camera parameters.</summary>
 public sealed record RenderDirectionalLight(Matrix4x4 ViewProjection, Vector3 DirectionToLight, Vector3 Color, float Intensity)
@@ -30,6 +44,71 @@ public sealed record RenderDirectionalLight(Matrix4x4 ViewProjection, Vector3 Di
 /// </summary>
 public sealed partial class RenderSceneBuilder
 {
+    private readonly bool legacyBuilderValidation;
+    private Dictionary<string,VertexValidationReceipt> vertexValidationReceipts=new(StringComparer.Ordinal);
+    private long vertexScans,vertexScanReuses,cameraHeadroomReuses,cameraHeadroomFallbacks;
+    public RenderSceneBuilder():this(Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_BUILDER_VALIDATION")=="1"){}
+    private RenderSceneBuilder(bool legacyBuilderValidation)=>this.legacyBuilderValidation=legacyBuilderValidation;
+    public RenderSceneValidationObservation InspectValidation()=>new(legacyBuilderValidation?"legacy-comparison":"exact-owned-instance-vertices",vertexScans,vertexScanReuses,vertexValidationReceipts.Count)
+    {CameraHeadroomReuses=cameraHeadroomReuses,CameraHeadroomFallbacks=cameraHeadroomFallbacks};
+    // Mesh references in these receipts come only from this builder's private copied arrays. No
+    // mutator changes those arrays in place; a replacement always installs a new private copy.
+    private readonly record struct MaximumPosition(double X,double Y,double Z);
+    private sealed record VertexValidationReceipt(ForwardMesh Mesh,Matrix4x4 World,Matrix4x4 ViewProjection,
+        Matrix4x4 LightViewProjection,Vector3 Eye,bool Orthographic,MaximumPosition PositionMaximum,MaximumPosition WorldMaximum)
+    {
+        internal bool Matches(ForwardMesh mesh,ForwardInstance instance,ForwardCamera camera)=>ReferenceEquals(Mesh,mesh)
+            &&Bits(World,instance.World)&&Bits(ViewProjection,camera.ViewProjection)&&Bits(LightViewProjection,camera.LightViewProjection)
+            &&Bits(Eye,camera.Eye)&&Orthographic==camera.Orthographic;
+        internal bool MatchesWorld(ForwardMesh mesh,ForwardInstance instance)=>ReferenceEquals(Mesh,mesh)&&Bits(World,instance.World);
+        internal VertexValidationReceipt WithCamera(ForwardCamera camera)=>this with
+        {ViewProjection=camera.ViewProjection,LightViewProjection=camera.LightViewProjection,Eye=camera.Eye,Orthographic=camera.Orthographic};
+        internal static VertexValidationReceipt Create(ForwardMesh mesh,ForwardInstance instance,ForwardCamera camera)
+        {
+            double px=0,py=0,pz=0,wx=0,wy=0,wz=0;
+            foreach(var vertex in mesh.Vertices)
+            {
+                px=Math.Max(px,Math.Abs((double)vertex.Position.X));py=Math.Max(py,Math.Abs((double)vertex.Position.Y));pz=Math.Max(pz,Math.Abs((double)vertex.Position.Z));
+                var world=Vector4.Transform(new Vector4(vertex.Position,1),instance.World);
+                wx=Math.Max(wx,Math.Abs((double)world.X));wy=Math.Max(wy,Math.Abs((double)world.Y));wz=Math.Max(wz,Math.Abs((double)world.Z));
+            }
+            return new(mesh,instance.World,camera.ViewProjection,camera.LightViewProjection,camera.Eye,camera.Orthographic,new(px,py,pz),new(wx,wy,wz));
+        }
+        internal bool HasCameraHeadroom(ForwardInstance instance,ForwardCamera camera)
+        {
+            // The full validator still checks current Camera, inverse and composed clip matrices.
+            // A dot product uses at most four multiplies and three adds (possibly fused). Each
+            // product and partial absolute sum is bounded in double. MaxFloat/32 leaves much
+            // more room than their float roundoff, regardless of SIMD/FMA evaluation order.
+            // Insufficient room is never a rejection: the original exact vertex loop decides.
+            if(!FiniteTransform(PositionMaximum,instance.World*camera.ViewProjection)
+                ||!FiniteTransform(PositionMaximum,instance.World*camera.LightViewProjection))return false;
+            if(camera.Orthographic)return true;
+            double x=Math.Abs((double)camera.Eye.X)+WorldMaximum.X;
+            double y=Math.Abs((double)camera.Eye.Y)+WorldMaximum.Y;
+            double z=Math.Abs((double)camera.Eye.Z)+WorldMaximum.Z;
+            // World coordinates are the actual already-validated float transform outputs. This
+            // bounds each Eye subtraction and every partial sum of LengthSquared, without
+            // changing its original near-zero policy or allowing an overflow cancellation.
+            return double.IsFinite(x)&&double.IsFinite(y)&&double.IsFinite(z)&&x*x+y*y+z*z<float.MaxValue/32d;
+        }
+        private static bool FiniteTransform(MaximumPosition p,Matrix4x4 m)
+        {
+            const double limit=(double)float.MaxValue/32d;
+            return RenderMath.Finite(m)
+                &&p.X*Math.Abs((double)m.M11)+p.Y*Math.Abs((double)m.M21)+p.Z*Math.Abs((double)m.M31)+Math.Abs((double)m.M41)<limit
+                &&p.X*Math.Abs((double)m.M12)+p.Y*Math.Abs((double)m.M22)+p.Z*Math.Abs((double)m.M32)+Math.Abs((double)m.M42)<limit
+                &&p.X*Math.Abs((double)m.M13)+p.Y*Math.Abs((double)m.M23)+p.Z*Math.Abs((double)m.M33)+Math.Abs((double)m.M43)<limit
+                &&p.X*Math.Abs((double)m.M14)+p.Y*Math.Abs((double)m.M24)+p.Z*Math.Abs((double)m.M34)+Math.Abs((double)m.M44)<limit;
+        }
+        private static bool Bits<T>(T a,T b)where T:unmanaged=>MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref a,1))
+            .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref b,1)));
+    }
+    private void InvalidateVertexReceipts(ForwardMesh mesh)
+    {
+        foreach(string id in vertexValidationReceipts.Where(p=>ReferenceEquals(p.Value.Mesh,mesh)).Select(p=>p.Key).ToArray())
+            vertexValidationReceipts.Remove(id);
+    }
     private SortedDictionary<string, ForwardMesh> meshes = new(StringComparer.Ordinal);
     private SortedDictionary<string, MaterialEntry> materials = new(StringComparer.Ordinal);
     private Dictionary<string, Texture2DAsset> textures = new(StringComparer.Ordinal);
@@ -177,7 +256,8 @@ public sealed partial class RenderSceneBuilder
     /// identity is validated unchanged; it is not inferred from presentation data.
     /// </summary>
     public RenderSceneFrame BuildFrame(ForwardBinding binding, string cameraId, string? lightId = null,
-        string profile = "Desktop", bool shadowEnabled = true, bool instanced = true)
+        string profile = "Desktop", bool shadowEnabled = true, bool instanced = true,
+        ForwardCamera? directionalShadowSelectionCamera=null)
     {
         ArgumentNullException.ThrowIfNull(binding); Id(cameraId);
         var camera = Find(cameras, cameraId);
@@ -187,7 +267,10 @@ public sealed partial class RenderSceneBuilder
             camera = camera with { LightViewProjection = light.ViewProjection, DirectionToLight = light.DirectionToLight,
                 LightColor = light.Color, LightIntensity = light.Intensity };
         }
-        var meshArray = meshes.Values.Select(CopyMesh).ToArray();
+        var privateMeshes=meshes.Values.ToArray();
+        // Registration/replacement owns these arrays and never mutates them in place. The private
+        // frame may retain them; public export and the renderer bridge still copy their storage.
+        var meshArray = privateMeshes;
         var materialArray = materials.Values.Select(entry =>
         {
             var material = CopyMaterial(entry.Material);
@@ -204,10 +287,33 @@ public sealed partial class RenderSceneBuilder
         var instanceArray = instances.Select(pair => new ForwardInstance(pair.Value.ObjectId,
             Find(meshIndices, pair.Value.MeshId), Find(materialIndices, pair.Value.MaterialId), pair.Value.World,
             pair.Value.CastShadow, pair.Key){MotionIdentity=owner.MotionId+":"+Generation(RenderSceneElementKind.Instance,pair.Key).ToString(System.Globalization.CultureInfo.InvariantCulture)}).ToArray();
-        var input = new ForwardFrameInput(binding, new(meshArray, materialArray, instanceArray, camera), profile,
+        var input = new ForwardFrameInput(binding, new(meshArray, materialArray, instanceArray, camera)
+            {DirectionalShadowSelectionCamera=directionalShadowSelectionCamera}, profile,
             shadowEnabled, instanced, ui.ToArray());
-        ForwardFrameValidation.Validate(input);
-        return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None);
+        var nextReceipts=new Dictionary<string,VertexValidationReceipt>(StringComparer.Ordinal);
+        bool ReuseVertices(ForwardInstance instance)
+        {
+            var mesh=privateMeshes[instance.MeshIndex];
+            VertexValidationReceipt? next=null;
+            if(!legacyBuilderValidation&&vertexValidationReceipts.TryGetValue(instance.SourceEntityId,out var previous)
+                &&previous.MatchesWorld(mesh,instance))
+            {
+                if(previous.Matches(mesh,instance,camera))
+                {nextReceipts.Add(instance.SourceEntityId,previous);vertexScanReuses++;return true;}
+                next=previous.WithCamera(camera);
+                if(previous.HasCameraHeadroom(instance,camera))
+                {nextReceipts.Add(instance.SourceEntityId,next);vertexScanReuses++;cameraHeadroomReuses++;return true;}
+                cameraHeadroomFallbacks++;
+            }
+            vertexScans++;
+            if(!legacyBuilderValidation)nextReceipts.Add(instance.SourceEntityId,next??VertexValidationReceipt.Create(mesh,instance,camera));
+            return false;
+        }
+        var validated=ForwardFrameValidation.ValidateOwned(input,ReuseVertices);
+        // Publish receipts only after the complete private frame, including Binding and UI, passed.
+        // One entry per current instance retains at most 4096 proofs, with no accumulating pose history.
+        vertexValidationReceipts=nextReceipts;
+        return new(input, cameraId, lightId, Revision, LastChange?.Impact ?? RenderSceneChangeImpact.None,validated);
     }
 
     private static void Id(string id)
@@ -244,6 +350,7 @@ public sealed partial class RenderSceneBuilder
             writer.Write(material.Metallic); writer.Write(material.Roughness); writer.Write(material.BaseColorSrgbRgba);
             writer.Write(material.BaseTexture?.ContentSha256 ?? "");
             if(material.ProgramBinding is {} binding)writer.Write(binding.StaticContentSha256);
+            if(material.Blend!=ForwardMaterialBlend.Opaque){writer.Write("forward-material-blend-v1");writer.Write((int)material.Blend);}
         }
         return Convert.ToHexStringLower(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
@@ -260,6 +367,8 @@ public sealed class RenderSceneFrame
     public string CameraId { get; }
     public string? LightId { get; }
     public ForwardBinding Binding => input.Binding;
+    /// <summary>The immutable value-only raster camera of this validated frame.</summary>
+    public ForwardCamera Camera => input.Scene.Camera;
     public string Profile => input.Profile;
     public int MeshCount => input.Scene.Meshes.Length;
     public int MaterialCount => input.Scene.Materials.Length;
@@ -268,24 +377,42 @@ public sealed class RenderSceneFrame
     public RenderSceneChangeImpact ChangeImpact { get; }
 
     internal RenderSceneFrame(ForwardFrameInput ownedInput, string cameraId, string? lightId, long authoringRevision,
-        RenderSceneChangeImpact changeImpact)
-    { input = ownedInput; CameraId = cameraId; LightId = lightId; AuthoringRevision = authoringRevision; ChangeImpact = changeImpact; }
+        RenderSceneChangeImpact changeImpact,ForwardFrameValidation.ValidatedFrame? validated=null)
+    {
+        // Every constructor path validates the exact private frame before it can issue a render copy.
+        if(validated is null)ForwardFrameValidation.Validate(ownedInput);else validated.Require(ownedInput);
+        input = ownedInput; CameraId = cameraId; LightId = lightId; AuthoringRevision = authoringRevision; ChangeImpact = changeImpact;
+    }
 
-    public ForwardFrameInput ToForwardFrameInput() => input with
+    public ForwardFrameInput ToForwardFrameInput() => CopyInput();
+    private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => input with
     {
         Scene = input.Scene with
         {
-            Meshes = input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray(),
+            Meshes = copyMeshes is null?input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray():copyMeshes(input.Scene.Meshes),
             Materials = input.Scene.Materials.Select(RenderSceneBuilder.CopyMaterial).ToArray(),
             Instances = input.Scene.Instances.ToArray()
         },
         Ui = input.Ui.ToArray()
     };
+    // Only this immutable frame can create this token. Its fresh private copy never travels through
+    // a public ForwardFrameInput, and the renderer must check the exact copy before using the proof.
+    internal sealed class RenderInput
+    {
+        internal ForwardFrameInput Input { get; }
+        private RenderInput(ForwardFrameInput input) => Input = input;
+        internal static RenderInput Copy(RenderSceneFrame frame,Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => new(frame.CopyInput(copyMeshes));
+        internal void Require(ForwardFrameInput candidate)
+        {
+            if (!ReferenceEquals(Input, candidate)) throw new RenderContractException("CPU_PREPARATION_INPUT");
+        }
+    }
+    internal RenderInput CopyForRendering(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => RenderInput.Copy(this,copyMeshes);
     public RenderSceneFrame WithTemporalReset(string reason)
-    {var next=input with{TemporalResetReason=reason};ForwardFrameValidation.Validate(next);return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
+    {var next=input with{TemporalResetReason=reason};return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
     /// <summary>Keep a declared Cascade selection view separate from this snapshot's raster camera. Null restores the raster-camera contract.</summary>
     public RenderSceneFrame WithDirectionalShadowSelectionCamera(ForwardCamera? camera)
-    {var next=input with{Scene=input.Scene with{DirectionalShadowSelectionCamera=camera}};ForwardFrameValidation.Validate(next);return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
+    {var next=input with{Scene=input.Scene with{DirectionalShadowSelectionCamera=camera}};return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
 
     /// <summary>Replace the known explicit Material Shadow bindings with validated values of the same producer layout.
     /// A frame using only library-default bindings is unchanged. Camera and Simulation identity remain caller-owned.
@@ -300,7 +427,7 @@ public sealed class RenderSceneFrame
         if(known[0].ContentSha256==values.ContentSha256)return this;
         var materials=input.Scene.Materials.Select(m=>m.ProgramBinding is not{} binding||binding.Shadows.Count==0?m:m with
         {ProgramBinding=binding.WithShadows(binding.Shadows.ToDictionary(p=>p.Key,_=>values,StringComparer.Ordinal))}).ToArray();
-        var next=input with{Scene=input.Scene with{Materials=materials}};ForwardFrameValidation.Validate(next);
+        var next=input with{Scene=input.Scene with{Materials=materials}};
         return new(next,CameraId,LightId,checked(AuthoringRevision+1),RenderSceneChangeImpact.Values);
     }
 }

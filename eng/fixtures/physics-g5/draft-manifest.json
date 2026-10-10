@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "stage": "OUTER preparation only; not built or executed",
+  "profile": "physics-g5-first-numeric-win-x64-single-v1-draft",
+  "scopeManifestSha256": "b112d8009f2fa844f361b7f5ea8ee9799c004c0ea065367e421160f59d1cc07b",
+  "reviews": [
+    "dynamic_controller_design: Fixtures API/profile read-only review, no obvious refusal; numerical reachability unmeasured",
+    "integrated_regression_plan: focused Program/Raw/Save/Load/performance read-only review, no must-fix; no compile or placement verification"
+  ],
+  "remaining": [
+    "root formal stage6 acceptance",
+    "independent whole-fixture/oracle review and compiler checks",
+    "private build then first numerical smoke; failed originals retained",
+    "serial source/product/environment/PID guarded helper and 3 producer matrix",
+    "actual distinct-PID checkpoint suffixes per Runtime",
+    "performance and external-work/kernel/long-Session/general-G5 gaps remain explicit"
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 13426,
+      "sha256": "8bfd4095ef98c22e22e0ad00ff1759db8bda6371eff59ff4ae4d1291cf826343"
+    },
+    {
+      "path": "scope-manifest.json",
+      "bytes": 4428,
+      "sha256": "b112d8009f2fa844f361b7f5ea8ee9799c004c0ea065367e421160f59d1cc07b"
+    },
+    {
+      "path": "tests/Engine.Physics.G5.Probe/Engine.Physics.G5.Probe.csproj",
+      "bytes": 1158,
+      "sha256": "573b006f69a2a3f64ee5772d263a87b84c9ac1f2b08775504cbd3474419f4cef"
+    },
+    {
+      "path": "tests/Engine.Physics.G5.Probe/Fixtures.cs",
+      "bytes": 11573,
+      "sha256": "a8a5fe42ff637508f058524f6bd303856edf486daba3afc48e2464fe97ecadbf"
+    },
+    {
+      "path": "tests/Engine.Physics.G5.Probe/Oracles.cs",
+      "bytes": 18082,
+      "sha256": "cafedd805f2f3e565e0c7387be3ece3b272b29f653e92aad05fb0dbe10012b94"
+    },
+    {
+      "path": "tests/Engine.Physics.G5.Probe/Performance.cs",
+      "bytes": 3938,
+      "sha256": "86baf851329a8622a29850d24d2d5c032148d393c9183286ca95bd238ba7740b"
+    },
+    {
+      "path": "tests/Engine.Physics.G5.Probe/Program.cs",
+      "bytes": 25275,
+      "sha256": "29fc35f3aadf385cbea0ee35f92ffbd80789c055dcfe576913682e652c891e1a"
+    },
+    {
+      "path": "tests/Engine.Physics.G5.Probe/Raw.cs",
+      "bytes": 8968,
+      "sha256": "c15a801310280679089a69b4de6eba27912041da97f48dc049b3584b41292596"
+    }
+  ]
+}

@@ -73,7 +73,10 @@ internal static partial class Program
         Check("environment-constant-convolution",good,"Cosine irradiance/pi and normalized GGX prefilter preserve constant HDR radiance independently of roughness.");
         Reject("cube-zero-direction",()=>cube.Sample(Vector3.Zero));Reject("cube-invalid-face",()=>cube.CopyFace(6));Reject("environment-bake-budget",()=>EnvironmentLighting.Bake(cube,samples:257));
         var graph=new ShaderGraphBuilder();var res=graph.TextureCube("cube");var sample=graph.SampleCube(res,graph.Constant(Vector3.UnitZ,ShaderSemantic.WorldDirection),graph.Constant(0f));
-        try{_=graph.Build("badStage",sample);throw new RenderContractException("VERIFY_CUBE_STAGE");}catch(ShaderBuildException e){Check("cube-stage-explicit",e.Diagnostic.Code=="SHADER_CUBE_STAGE",e.Diagnostic.Code);}
+        var cubeProgram=graph.Build("genericCube",sample);
+        var wrongAbi=ShaderCompiler.Generate(cubeProgram);
+        Check("cube-abi-explicit",!wrongAbi.Success&&wrongAbi.Diagnostics.Any(d=>d.Code=="SHADER_CUBE_ABI"),"Generic Cube IR requires an explicit Color or numerical Compute Cube ABI.");
+        Check("cube-color-stage-supported",ColorShaderAuthoring.Generate(cubeProgram).Success,"Public Color Compute accepts HDR Cube sampling with its declared sampler contract.");
     }
     private static (RenderShaderDefinition Shader,RenderShaderParameter<ShaderFloat3> Direction,RenderShaderParameter<ShaderFloat> Lod) CubeMaterial(TextureCubeAsset cube)
     {

@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "kind": "ai-authoring-sample",
+  "id": "vfx.impact-sparks",
+  "title": "着弾・金属火花と青白いエネルギーHit",
+  "pathBase": "this-file-directory",
+  "status": "reusable-reference",
+  "purpose": "公開Compute Geometryから、短いtracer、瞬間閃光、方向と寿命が異なる火花、連結ring、周辺光とBloomを組み合わせた着弾を制作する出発点。",
+  "liveSource": "impact.json",
+  "entryType": "Samples.VfxImpact.ImpactModule",
+  "sourceFiles": [
+    "Scene.cs",
+    "ImpactGeometry.cs",
+    "ImpactAppearance.cs",
+    "Module.cs"
+  ],
+  "guide": "README.md",
+  "preview": {
+    "path": "preview.gif",
+    "kind": "actual-gpu-capture",
+    "width": 960,
+    "height": 540,
+    "frames": 120,
+    "frameDurationMs": 50,
+    "durationMs": 6000,
+    "note": "1080p実GPU Capture120枚をRGB変換・LANCZOS縮小・GIF palette変換。生成画像・補間frameなし。50msの再生cadenceは実機FPSを表さない。",
+    "sha256": "9ac88e9a61c6df83362657a6cfaf73b6595bfab1564f3224c3d44d916b4e57b4"
+  },
+  "configuration": {
+    "hitCount": 2,
+    "sparksPerHit": 32,
+    "sparkCount": 64,
+    "ringSegments": 48,
+    "vertexCapacity": 512,
+    "eventStartsSeconds": [
+      0.65,
+      3.0
+    ],
+    "tracerSecondsBeforeHit": 0.26,
+    "flashDurationSeconds": 0.095,
+    "ringDurationSeconds": 0.24,
+    "finishedBySeconds": 3.85,
+    "authoringPasses": 8,
+    "computePasses": 6,
+    "buffers": 8,
+    "histories": 0,
+    "atlasCount": 0,
+    "composition": [
+      "ComputeGeometry",
+      "HDRForward",
+      "AdditiveSurface",
+      "MultiScaleBloom",
+      "TargetTone"
+    ]
+  },
+  "editPoints": [
+    {
+      "file": "ImpactGeometry.cs",
+      "symbol": "Start/Target/ProjectileStart/Clock",
+      "purpose": "着弾の開始時刻・位置・tracerの接近。CPU診断式とGPU Native式を同時に調整"
+    },
+    {
+      "file": "ImpactGeometry.cs",
+      "symbol": "SparkLife/SparkVelocity/EvaluateSpark/impactPosition",
+      "purpose": "方向・寿命・初速・重力・細長い火花の幅と減衰"
+    },
+    {
+      "file": "ImpactGeometry.cs",
+      "symbol": "CreateMesh/Material/Bounds",
+      "purpose": "連結ring・閃光・暖色金属Hitと青白いenergy Hit、固定topologyと保守Bounds"
+    },
+    {
+      "file": "Scene.cs",
+      "symbol": "FrameAt/Camera/Compose",
+      "purpose": "金属板と台座、独立した効果とCameraのclock、露光とBloom"
+    },
+    {
+      "file": "ImpactAppearance.cs",
+      "symbol": "Lighting",
+      "purpose": "二つの着弾と同期する暖色・青色Point Light。局所影なし"
+    },
+    {
+      "file": "Module.cs",
+      "symbol": "Parameters/InspectSource",
+      "purpose": "GPU生成頂点のclock入力とSource診断"
+    }
+  ],
+  "requirements": {
+    "target": "windows",
+    "runtime": "CoreCLR",
+    "pipeline": "HDR Forward",
+    "gpuFramesInFlight": 1,
+    "engineNamespaces": [
+      "Engine.Rendering",
+      "Engine.Rendering.Vulkan",
+      "Engine.Rendering.Live"
+    ],
+    "sampleCompilation": "impact.jsonの4個のC#をLive hostでCompile。ai-sample.jsonは参照metadataでLive manifestではない。",
+    "engineChangeScope": "none; accepted engine DLLs and Live host reused",
+    "sdkBundled": false
+  },
+  "reuseGuidance": [
+    "impact.jsonとsourceFilesを一緒に複製し、namespaceとmanifestのtypeを移植先へ合わせる。",
+    "GPUのclock・速度・寿命式、CPU診断式、固定topologyと宣言Boundsを一緒に調整する。",
+    "Geometry.PassIdへInput(effectTime)を更新し、同clockのFrameAtでMaterialと周辺光を供給する。",
+    "FrameAtでeffectTimeを固定してCamera timeだけを動かし、火花の投影方向や遮蔽を確認できる。",
+    "Start/Targetは作者の固定event。ゲーム側の命中結果を接続する処理は移植先で追加する。",
+    "SaveCurrentの復元にも同じcaller-supplied Scene Mesh・instance・Cameraを渡す。Sceneの自動Pipeline保存やHistory checkpointを前提にしない。",
+    "対象検査入口はeng/verify-vfx-hit-samples.ps1。受理済みDLLを明示し、新しい出力directoryへ検査する。"
+  ],
+  "qualityNotes": [
+    "短い暖色金属Hitと青白いenergy Hitを比較できる小型Scene。全視点・長時間・完成ゲーム空間の品質認証ではない。",
+    "火花は解析速度・重力から生成し、現在Cameraへ速度方向を投影する。0.08mの作者水平面より下ではcollapseするが、一般Scene collisionやbounceではない。",
+    "閃光、ring、tracerと火花はAdditive。吸収する煙、rigidbody破片、damage、物理破壊、局所光の影は含まない。",
+    "対象はWindows CoreCLR/HDR Forward/GPU1。GPU2、NativeAOT、SDK同梱、他Target、安定60FPS、全root BuildはこのSampleの確認範囲へ拡張しない。"
+  ],
+  "references": [
+    "../../../spec/vfx-hit-samples-v1.md",
+    "../vfx-slash-lab/README.md",
+    "../../../plans/vfx-hit-samples-progress.md"
+  ],
+  "verification": {
+    "status": "passed",
+    "gpuStatus": "passed",
+    "scope": "2026-10-10の限定Windows CoreCLR/HDR Forward/GPU1。新Sampleのみ、受理済みEngine/Live DLLを再利用。全root Buildとは区別。",
+    "focusedChecks": 14,
+    "cpuApiCookChecksIncluded": true,
+    "nativeReclamationCheck": true,
+    "probeBuildWarnings": 0,
+    "probeBuildErrors": 0,
+    "ownedSaveCurrentBytes": 234815,
+    "ownedSaveLimitBytes": 524288,
+    "sameClockExact": true,
+    "bindinglessCold": true,
+    "coldScope": "同じcaller Sceneとowned Shader/defaultsによる頂点/pixelsのexact再生成。Scene自動保存を含まない。",
+    "liveFrames": 360,
+    "cameraChanges": 359,
+    "profileFrames": 360,
+    "normalImageTransferBytes": 0,
+    "histories": 0,
+    "historyGenerations": [],
+    "reclamation": "passed",
+    "nativeGraphSpanMedianMs": 1.770688,
+    "nativeStageCount": 17,
+    "timingScope": "NoCapture Profileのwarm330件。active/idleを含むnative stage span、共有copy/consumer Presentを含まない。安定60FPSの認証ではない。",
+    "optionalLocalEvidence": "../../../artifacts/vfx-hit-samples/completion.json",
+    "evidenceNote": "artifactsはGit管理外。永続Sourceと実録画は各Sample内、限定結果はplans/vfx-hit-samples-progress.mdに記録。"
+  }
+}

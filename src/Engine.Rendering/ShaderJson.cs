@@ -6,6 +6,13 @@ namespace Engine.Rendering;
 /// <summary>Explicit schema writers avoid reflective serialization and dynamic code in CoreCLR and NativeAOT.</summary>
 internal static class ShaderJson
 {
+    private static void WriteComputePair(Utf8JsonWriter writer, ShaderComputePairOutputs pair)
+    {
+        writer.WriteStartObject("computePairOutputs");
+        void Output(string field, ShaderComputeOutputNode output)
+        {writer.WriteStartObject(field);writer.WriteString("name",output.Name);writer.WriteNumber("nodeId",output.NodeId);writer.WriteEndObject();}
+        Output("first",pair.First);Output("second",pair.Second);writer.WriteEndObject();
+    }
     private static string Json(Action<Utf8JsonWriter> write)
     {
         using var stream = new MemoryStream();
@@ -15,9 +22,13 @@ internal static class ShaderJson
     internal static string Write(ShaderProgram program) => Json(writer =>
     {
         writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.IrSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
+        if(program.UsesOutlinedComputeValidation)writer.WriteString("computeValidation","FunctionCalls");
+        if(program.UsesComputeConstantProofs)writer.WriteString("computeConstantProofs","FiniteLiterals");
+        if(program.UsesOutlinedComputeNativeFunctions){writer.WriteStartArray("outlinedComputeNativeFunctions");foreach(string name in program.OutlinedComputeNativeFunctions)writer.WriteStringValue(name);writer.WriteEndArray();}
         writer.WriteString("entryPoint", program.EntryPoint); writer.WriteNumber("outputNodeId", program.OutputNodeId);
         if(program.SurfaceOutputs is {} s)
-        {writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);writer.WriteEndObject();}
+        {writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}writer.WriteEndObject();}
+        if(program.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
         if (program.ResourceData.Length != 0 || program.IrSchemaVersion is 7 or 12)
         {
             writer.WriteStartArray("resources");
@@ -59,41 +70,107 @@ internal static class ShaderJson
             if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();string stageText=String(root,"stage");
-            if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 17 are supported.");
-            if(schema is 5 or 7 or 8 or 13 || schema==15&&stageText=="fragment")Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","resources","nodes","nativeFunctions");
+            if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 30 are supported.");
+            if(schema==30&&stageText!="compute")throw ShaderErrors.Fail("SHADER_PREVIOUS_VIEW_STAGE","Previous View rays require Compute.",actual:stageText);
+            if(schema==29&&stageText!="compute")throw ShaderErrors.Fail("SHADER_FOLD_STAGE","Fold requires Compute.",actual:stageText);
+            if(schema==28&&stageText!="compute")throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_STAGE","Outlined Native functions require the Compute stage.",actual:stageText);
+            if(schema==27&&stageText!="compute")throw ShaderErrors.Fail("SHADER_COMPONENTS_STAGE","Numerical component selection requires the Compute stage.",actual:stageText);
+            if(schema is 23 or 24 or 25&&stageText!="compute")throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE",schema==25?"Projected linear View depth requires the Compute stage.":"Outlined Compute validation requires the Compute stage.",actual:stageText);
+            if(schema is not(18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30)&&stageText=="compute"&&root.TryGetProperty("resources",out var declaredResources)&&declaredResources.ValueKind==JsonValueKind.Array)
+            {
+                bool HasKind(string kind)=>declaredResources.EnumerateArray().Any(r=>r.ValueKind==JsonValueKind.Object&&r.TryGetProperty("kind",out var value)&&value.ValueKind==JsonValueKind.String&&value.GetString()==kind);
+                if(HasKind("textureCube")&&!HasKind(RenderGBufferSampling.Kind))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Generic Cube Color and numerical Compute require schema 18.");
+            }
+            bool outlined=schema==23;
+            bool constantProofs=false;
+            string[] outlinedNative=[];
+            if(schema==26){var keys=new List<string>{"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","nodes","nativeFunctions"};if(root.TryGetProperty("resources",out _))keys.Add("resources");Keys(root,keys.ToArray());}
+            else if(schema is 24 or 25 or 27 or 28 or 29 or 30)
+            {
+                var keys=new List<string>{"schemaVersion","stage","entryPoint","outputNodeId","nodes","nativeFunctions"};
+                if(schema==28||schema is 29 or 30&&root.TryGetProperty("outlinedComputeNativeFunctions",out _))
+                {
+                    keys.Add("outlinedComputeNativeFunctions");var names=root.GetProperty("outlinedComputeNativeFunctions");Array(names,1,ShaderGraphBuilder.MaximumNativeFunctions);
+                    outlinedNative=names.EnumerateArray().Select(name=>name.ValueKind==JsonValueKind.String?name.GetString()!:throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_NAMES","An outlined Native identifier must be a string.")).ToArray();
+                }
+                if(root.TryGetProperty("computeValidation",out var validation))
+                {
+                    keys.Add("computeValidation");
+                    if(validation.ValueKind!=JsonValueKind.String||validation.GetString()!="FunctionCalls")throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_MODE","computeValidation must be FunctionCalls.");
+                    outlined=true;
+                }
+                if(root.TryGetProperty("computeConstantProofs",out var proof))
+                {
+                    keys.Add("computeConstantProofs");
+                    if(proof.ValueKind!=JsonValueKind.String||proof.GetString()!="FiniteLiterals")throw ShaderErrors.Fail("SHADER_COMPUTE_PROOF_MODE","computeConstantProofs must be FiniteLiterals.");
+                    constantProofs=true;
+                }
+                if(root.TryGetProperty("computePairOutputs",out _))keys.Add("computePairOutputs");
+                if(root.TryGetProperty("resources",out _))keys.Add("resources");
+                Keys(root,keys.ToArray());
+            }
+            else if(schema==23)
+            {
+                var keys=new List<string>{"schemaVersion","stage","computeValidation","entryPoint","outputNodeId","nodes","nativeFunctions"};
+                if(root.TryGetProperty("surfaceOutputs",out _))keys.Add("surfaceOutputs");
+                else if(root.TryGetProperty("computePairOutputs",out _))keys.Add("computePairOutputs");
+                if(root.TryGetProperty("resources",out _))keys.Add("resources");
+                Keys(root,keys.ToArray());
+                var mode=root.GetProperty("computeValidation");
+                if(mode.ValueKind!=JsonValueKind.String||mode.GetString()!="FunctionCalls")throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_MODE","Schema 23 requires computeValidation FunctionCalls.");
+            }
+            else if(schema==22)
+            {
+                if(stageText=="fragment")Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","resources","nodes","nativeFunctions");
+                else if(root.TryGetProperty("computePairOutputs",out _))Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","computePairOutputs","resources","nodes","nativeFunctions");
+                else Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","resources","nodes","nativeFunctions");
+            }
+            else if(schema is 20 or 21)
+            {
+                if(root.TryGetProperty("computePairOutputs",out _))Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","computePairOutputs","resources","nodes","nativeFunctions");
+                else Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","resources","nodes","nativeFunctions");
+            }
+            else if(schema==19)
+            {
+                if(root.TryGetProperty("resources",out _))Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","computePairOutputs","resources","nodes","nativeFunctions");
+                else Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","computePairOutputs","nodes","nativeFunctions");
+            }
+            else if(schema is 5 or 7 or 8 or 13 || schema==15&&stageText=="fragment")Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","resources","nodes","nativeFunctions");
             else if(schema is 4 or 5)Keys(root,"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","nodes","nativeFunctions");
-            else if (schema is 3 or 6 or 10 or 11 or 12 or 14 or 15 or 16 or 17 || schema==9&&root.TryGetProperty("resources",out _)) Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "resources", "nodes", "nativeFunctions");
+            else if (schema is 3 or 6 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 || schema==9&&root.TryGetProperty("resources",out _)) Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "resources", "nodes", "nativeFunctions");
             else Keys(root, "schemaVersion", "stage", "entryPoint", "outputNodeId", "nodes", "nativeFunctions");
-            ShaderStage stage=stageText switch{"compute" when schema is 1 or 3 or 6 or 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17=>ShaderStage.Compute,"vertex" when schema==2=>ShaderStage.Vertex,"fragment" when schema is 2 or 4 or 5 or 7 or 8 or 13 or 15=>ShaderStage.Fragment,_=>throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Shader stage and schema version disagree.")};
+            ShaderStage stage=stageText switch{"compute" when schema is 1 or 3 or 6 or 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30=>ShaderStage.Compute,"vertex" when schema==2=>ShaderStage.Vertex,"fragment" when schema is 2 or 4 or 5 or 7 or 8 or 13 or 15 or 22 or 26=>ShaderStage.Fragment,_=>throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Shader stage and schema version disagree.")};
             string entry = String(root, "entryPoint");
             // Validate before copying the entry into per-node provenance. A bounded JSON file must not amplify an oversized name by node count.
             if (!ShaderTypes.Identifier(entry)) throw ShaderErrors.Fail("SHADER_IDENTIFIER", "The entry point must be a bounded nonreserved ASCII identifier.", actual: entry.Length > 64 ? "length:" + entry.Length : entry);
             var resources = new List<ShaderResourceBinding>();
-            if (schema is 3 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 || schema==9&&root.TryGetProperty("resources",out _))
+            if (schema is 3 or 5 or 6 or 7 or 8 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 20 or 21 or 22 || schema is 9 or 19 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30&&root.TryGetProperty("resources",out _))
             {
-                var resourceArray = root.GetProperty("resources"); Array(resourceArray, schema is 7 or 12?0:1, ShaderGraphBuilder.MaximumResources);
+                var resourceArray = root.GetProperty("resources"); Array(resourceArray, schema is 7 or 12 or 19 or 23 or 24 or 25 or 27 or 28 or 29 or 30?0:1, ShaderGraphBuilder.MaximumResources);
                 foreach (var item in resourceArray.EnumerateArray())
                 {
                     Keys(item, "name", "kind", "type", "semantic");
                     var resource = new ShaderResourceBinding(String(item, "name"), String(item, "kind"),
                         EnumValue<ShaderValueType>(item, "type"), EnumValue<ShaderSemantic>(item, "semantic"));
                     ShaderValidation.Resource(resource);
-                    if (RenderSurfaceSampling.IsSurfaceResource(resource.Kind) && schema is not(6 or 9 or 10 or 11 or 12 or 16 or 17)) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Surface sampling requires schema 6 or coordinate/motion/identity schema 9/10/11.");
+                    if (RenderSurfaceSampling.IsSurfaceResource(resource.Kind) && schema is not(6 or 9 or 10 or 11 or 12 or 16 or 17 or 18 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30)) throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Surface sampling requires schema 6 or coordinate/motion/identity schema 9/10/11, buffer/shadow schema 16/17, generic Cube schema 18 or raw buffer schema 20.");
                     resources.Add(resource);
                 }
             }
             var nodeArray = root.GetProperty("nodes"); Array(nodeArray, 1, ShaderGraphBuilder.MaximumNodes);
-            if (schema is not(9 or 10 or 11 or 12 or 16 or 17)&&(schema == 6) != resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)))
+            if (schema is not(9 or 10 or 11 or 12 or 16 or 17 or 18 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30)&&(schema == 6) != resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)))
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED", "Schema 6 requires a Forward surface data resource.");
             var nodes = new ShaderNode[nodeArray.GetArrayLength()];
             for (int i = 0; i < nodes.Length; i++)
             {
                 var item = nodeArray[i]; Keys(item, "id", "operation", "type", "semantic", "arguments", "values", "name");
                 var arguments = item.GetProperty("arguments"); var values = item.GetProperty("values"); Array(arguments, 0, 16); Array(values, 0, 4);
-                int[] ids = arguments.EnumerateArray().Select(value => value.GetInt32()).ToArray(); float[] literals = values.EnumerateArray().Select(value => value.GetSingle()).ToArray();
+                var operation = EnumValue<ShaderOperation>(item, "operation");
+                int[] ids = arguments.EnumerateArray().Select(value => value.GetInt32()).ToArray();
+                float[] literals = values.EnumerateArray().Select(value => operation is ShaderOperation.Components or ShaderOperation.FoldRange ? (float)value.GetInt32() : value.GetSingle()).ToArray();
                 if (literals.Any(value => !float.IsFinite(value))) throw ShaderErrors.Fail("SHADER_CONSTANT_NONFINITE", "Constants must be finite float32 values.");
                 string? name = item.GetProperty("name").ValueKind == JsonValueKind.Null ? null : String(item, "name");
-                nodes[i] = new(item.GetProperty("id").GetInt32(), EnumValue<ShaderOperation>(item, "operation"), EnumValue<ShaderValueType>(item, "type"),
+                nodes[i] = new(item.GetProperty("id").GetInt32(), operation, EnumValue<ShaderValueType>(item, "type"),
                     EnumValue<ShaderSemantic>(item, "semantic"), ids, literals, name, new("<shader-asset>", 0, 0, entry + "/node/" + i));
             }
             var functionArray = root.GetProperty("nativeFunctions"); Array(functionArray, 0, ShaderGraphBuilder.MaximumNativeFunctions);
@@ -111,18 +188,45 @@ internal static class ShaderJson
                     capabilities.EnumerateArray().Select(value => value.GetString() ?? throw ShaderErrors.Fail("SHADER_ASSET_JSON", "A capability is not a string.")).ToArray()));
             }
             ShaderSurfaceOutputs? surface=null;
-            if(schema is 4 or 5 or 7 or 8 or 13 || schema==15&&stage==ShaderStage.Fragment){var s=root.GetProperty("surfaceOutputs");bool hasLight=s.TryGetProperty("lightingRadiance",out var light);if(schema==7||(schema is 8 or 13 or 15)&&hasLight)Keys(s,"baseColor","metallic","roughness","emission","normal","lightingRadiance");else Keys(s,"baseColor","metallic","roughness","emission","normal");surface=new(s.GetProperty("baseColor").GetInt32(),s.GetProperty("metallic").GetInt32(),s.GetProperty("roughness").GetInt32(),s.GetProperty("emission").GetInt32(),s.GetProperty("normal").GetInt32(),hasLight?light.GetInt32():null);}
-            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface);
+            if(schema is 4 or 5 or 7 or 8 or 13 || schema is 15 or 22&&stage==ShaderStage.Fragment || schema is 23 or 26&&root.TryGetProperty("surfaceOutputs",out _)){var s=root.GetProperty("surfaceOutputs");bool hasLight=s.TryGetProperty("lightingRadiance",out var light);if(schema==26){var fields=new List<string>{"baseColor","metallic","roughness","emission","normal","temporal"};if(hasLight)fields.Add("lightingRadiance");Keys(s,fields.ToArray());}else if(schema==7||(schema is 8 or 13 or 15 or 22 or 23)&&hasLight)Keys(s,"baseColor","metallic","roughness","emission","normal","lightingRadiance");else Keys(s,"baseColor","metallic","roughness","emission","normal");surface=new(s.GetProperty("baseColor").GetInt32(),s.GetProperty("metallic").GetInt32(),s.GetProperty("roughness").GetInt32(),s.GetProperty("emission").GetInt32(),s.GetProperty("normal").GetInt32(),hasLight?light.GetInt32():null);if(schema==26){var t=s.GetProperty("temporal");Keys(t,"previousWorldPosition","valid","identity","reactive");surface=surface with{Temporal=new(t.GetProperty("previousWorldPosition").GetInt32(),t.GetProperty("valid").GetInt32(),t.GetProperty("identity").GetInt32(),t.GetProperty("reactive").GetInt32())};}}
+            ShaderComputePairOutputs? pair=null;
+            if(schema==19||schema is 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29 or 30&&root.TryGetProperty("computePairOutputs",out _))
+            {
+                var p=root.GetProperty("computePairOutputs");Keys(p,"first","second");
+                ShaderComputeOutputNode Output(string name)
+                {var item=p.GetProperty(name);Keys(item,"name","nodeId");return new(String(item,"name"),item.GetProperty("nodeId").GetInt32());}
+                pair=new(Output("first"),Output("second"));
+            }
+            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative);
             ShaderValidation.Program(result);
-            if(schema!=17&&(schema==15)!=RenderShadowSampling.RequiresCascades(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Directional cascades require schema 15.");
-            if(schema is not(14 or 15 or 17)&&(schema==13)!=RenderShadowSampling.RequiresShadow(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Directional shadow resources require schema 13, G-buffer schema 14 or cascades schema 15.");
-            if(schema is not(15 or 17)&&(schema==14)!=RenderGBufferSampling.RequiresGBuffer(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","G-buffer Surface resources require schema 14 or cascade schema 15.");
-            if(schema is not(12 or 16 or 17)&&(schema==11)!=RenderMotionSampling.RequiresSurfaceIdentity(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Surface identity operations require schema 11.");
-            if(schema is not(12 or 16 or 17)&&(schema is 10 or 11)!=RenderMotionSampling.RequiresMotion(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Motion resources require schema 10 or 11 or 12.");
-            if(schema is not(10 or 11 or 12 or 16 or 17)&&(schema==9)!=RenderViewShader.RequiresCoordinates(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Coordinate View operations require schema 9.");
-            if(schema is not(16 or 17)&&(schema==12)!=result.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Conditional sampling and depth monotonicity require schema 12.");
-            if(schema!=17&&(schema==16)!=RenderSurfaceSampling.RequiresBuffer(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Buffer Surface guides require schema 16.");
-            if((schema==17)!=RenderShadowSampling.IsGeneric(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Generic Shadow Compute requires schema 17.");
+            if(schema is not(28 or 29 or 30)&&(schema==27)!=result.UsesNumericComponents)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Numerical component selection requires schema27, and schema27 requires that operation.");
+            if(schema is not(29 or 30)&&(schema==28)!=result.UsesOutlinedComputeNativeFunctions)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Outlined Native functions require schema28 and a nonempty named selection.");
+            if(schema!=30&&(schema==29)!=result.UsesFoldRanges)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Fold requires schema29 and schema29 requires a Fold declaration.");
+            if((schema==30)!=RenderPreviousViewShader.RequiresIncidentDirection(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Previous View rays require schema30, and schema30 requires that operation.");
+            if(schema==26&&!MaterialShaderAuthoring.IsTemporal(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema26 requires explicit premultiplied temporal fields.");
+            if(schema is not(27 or 28 or 29 or 30)&&(schema==25)!=RenderViewShader.RequiresProjectedViewDepth(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Projected linear View depth requires schema25, and schema25 requires that operation.");
+            if(schema==26){var keys=new List<string>{"schemaVersion","stage","entryPoint","outputNodeId","surfaceOutputs","nodes","nativeFunctions"};if(root.TryGetProperty("resources",out _))keys.Add("resources");Keys(root,keys.ToArray());}
+            else if(schema is 24 or 25 or 27 or 28 or 29 or 30)
+            {
+                if(schema==24&&!result.UsesConditionalRegions&&!result.UsesComputeConstantProofs)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema24 requires scoped conditionals or explicit constant proofs.");
+            }
+            else if(result.UsesConditionalRegions||result.UsesComputeConstantProofs)throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Scoped conditionals and constant proofs require schema24.");
+            if(schema is not(23 or 24 or 25 or 26 or 27 or 28 or 29 or 30))
+            {
+            if(schema is not(21 or 22)&&(schema==20)!=result.NodeData.ToArray().Any(n=>n.Operation==ShaderOperation.SampleBufferTexel))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Raw buffer texel loads require schema 20, and schema 20 requires a raw buffer texel load.");
+            if(schema is not(19 or 20 or 21 or 22)&&(schema==RenderCubeSampling.IrSchemaVersion)!=RenderCubeSampling.IsGeneric(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Generic Cube Color and numerical Compute require schema 18 with a Cube resource and no G-buffer or Surface output.");
+            if(schema is not(17 or 18 or 19 or 20 or 21 or 22)&&(schema==15)!=RenderShadowSampling.RequiresCascades(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Directional cascades require schema 15.");
+            if(schema is not(14 or 15 or 17 or 18 or 19 or 20 or 21 or 22)&&(schema==13)!=RenderShadowSampling.RequiresShadow(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Directional shadow resources require schema 13, G-buffer schema 14 or cascades schema 15.");
+            if(schema is not(15 or 17 or 18 or 19 or 20 or 21 or 22)&&(schema==14)!=RenderGBufferSampling.RequiresGBuffer(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","G-buffer Surface resources require schema 14 or cascade schema 15.");
+            if(schema is not(12 or 16 or 17 or 18 or 19 or 20 or 21 or 22)&&(schema==11)!=RenderMotionSampling.RequiresSurfaceIdentity(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Surface identity operations require schema 11.");
+            if(schema is not(12 or 16 or 17 or 18 or 19 or 20 or 21 or 22)&&(schema is 10 or 11)!=RenderMotionSampling.RequiresMotion(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Motion resources require schema 10 or 11 or 12.");
+            if(schema is not(10 or 11 or 12 or 16 or 17 or 18 or 19 or 20 or 21 or 22)&&(schema==9)!=RenderViewShader.RequiresCoordinates(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Coordinate View operations require schema 9.");
+            if(schema is not(16 or 17 or 18 or 19 or 20 or 21 or 22)&&(schema==12)!=result.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Conditional sampling and depth monotonicity require schema 12.");
+            if(schema is not(17 or 18 or 19 or 20 or 21 or 22)&&(schema==16)!=RenderSurfaceSampling.RequiresBuffer(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Buffer Surface guides require schema 16.");
+            if(schema is not(18 or 19 or 20 or 21 or 22)&&(schema==17)!=RenderShadowSampling.IsGeneric(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Generic Shadow Compute requires schema 17.");
+            if(schema!=22&&(schema==21)!=RenderPreviousViewShader.RequiresPreviousView(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Previous completed View projection requires schema 21, and schema 21 requires that operation.");
+            if((schema==22)!=RenderShadowSampling.RequiresInterpolated(result))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Interpolated shadow resources require schema 22, and schema 22 requires an interpolated shadow resource.");
+            }
             return result;
         }
         catch (ShaderBuildException) { throw; }
@@ -135,7 +239,8 @@ internal static class ShaderJson
         writer.WriteString("sourceSha256", manifest.SourceSha256); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("compilerId", manifest.CompilerId);
         writer.WriteString("backend", manifest.Backend); writer.WriteString("profile", manifest.Profile); writer.WriteString("bindingAbi", manifest.BindingAbi);
         writer.WriteString("entryPoint", manifest.EntryPoint); writer.WriteString("stage", manifest.Stage); writer.WriteString("outputSemantic", manifest.OutputSemantic.ToString());
-        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);writer.WriteEndObject();}
+        if(manifest.SurfaceOutputs is {} s){writer.WriteStartObject("surfaceOutputs");writer.WriteNumber("baseColor",s.BaseColor);writer.WriteNumber("metallic",s.Metallic);writer.WriteNumber("roughness",s.Roughness);writer.WriteNumber("emission",s.Emission);writer.WriteNumber("normal",s.Normal);if(s.LightingRadiance is {} light)writer.WriteNumber("lightingRadiance",light);if(s.Temporal is {} temporal){writer.WriteStartObject("temporal");writer.WriteNumber("previousWorldPosition",temporal.PreviousWorldPosition);writer.WriteNumber("valid",temporal.Valid);writer.WriteNumber("identity",temporal.Identity);writer.WriteNumber("reactive",temporal.Reactive);writer.WriteEndObject();}writer.WriteEndObject();}
+        if(manifest.ComputePairOutputs is {} pair)WriteComputePair(writer,pair);
         writer.WriteStartArray("parameters"); foreach (ShaderParameter parameter in manifest.Parameters)
         { writer.WriteStartObject(); writer.WriteString("name", parameter.Name); writer.WriteString("type", parameter.Type.ToString()); writer.WriteString("semantic", parameter.Semantic.ToString()); writer.WriteString("kind", parameter.Kind); writer.WriteEndObject(); }
         writer.WriteEndArray(); writer.WriteStartArray("capabilities"); foreach (string capability in manifest.Capabilities) writer.WriteStringValue(capability); writer.WriteEndArray(); writer.WriteEndObject();

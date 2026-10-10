@@ -8,7 +8,7 @@ namespace Engine.DebugConsole;
 
 internal sealed record DevelopmentConfiguration(string Root, string Dotnet, string Project, string Runtime,
     string Input, string Shaders, string DevelopmentShaders, string Output, string SourceRevision, bool Cpu)
-{internal bool GpuDisplay{get;init;}};
+{internal bool ReuseGpuConnection{get;init;}=true; internal bool GpuDisplay{get;init;} internal int GpuPresentContexts{get;init;} internal string? AutomaticGi{get;init;} internal string? Atmosphere{get;init;} internal string? Water{get;init;} internal string? PipelineReloadPath{get;init;} internal string? BuiltRunner{get;init;}};
 internal sealed record DevelopmentExchange(int Sequence, string Action, long Started, long Completed, long Frequency,
     string RequestFile, string ReplyFile, string Status, string BeforeStateSha256, string AfterStateSha256);
 internal sealed record DevelopmentPreviewExchange(int Sequence, long Started, long Completed, long Frequency,
@@ -66,6 +66,9 @@ internal sealed partial class DevelopmentClient : IDisposable
         foreach (string value in new[] {"--serve-development", "--run-id", RunId, "--generation", generation.ToString(System.Globalization.CultureInfo.InvariantCulture), "--input", config.Input,
             "--output", RunnerOutput, "--source-revision", config.SourceRevision, "--source-scope-sha", scopeHash, "--shaders", config.Shaders, "--development-shaders", config.DevelopmentShaders}) start.ArgumentList.Add(value);
         if (cpu) start.ArgumentList.Add("--cpu");if(gpuDisplay)start.ArgumentList.Add("--gpu-display");
+        if (config.AutomaticGi is { } gi) { start.ArgumentList.Add("--automatic-gi"); start.ArgumentList.Add(gi); }
+        if (config.Atmosphere is { } atmosphere) { start.ArgumentList.Add("--atmosphere"); start.ArgumentList.Add(atmosphere); }
+        if (config.Water is { } water) { start.ArgumentList.Add("--water"); start.ArgumentList.Add(water); }
         if (snapshot is not null) foreach (string value in new[] {"--snapshot", snapshot, "--restore-mode", restoreMode}) start.ArgumentList.Add(value);
         if(transportControl is not null){start.ArgumentList.Add("--development-transport-control");start.ArgumentList.Add(transportControl);}
         start.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
@@ -82,15 +85,18 @@ internal sealed partial class DevelopmentClient : IDisposable
         try { client.Accepted = await client.Read(0, true);client.ObserveProcess("ready-observation.json",client.launchStarted,"ready"); return client; } catch(Exception error) { File.WriteAllText(Path.Combine(output,"startup-failure.log"),error.ToString(),DevelopmentFormat.Utf8);client.Dispose(); throw; }
     }
     internal async Task<DevReply> Request(string action, DevDataTransaction? transaction = null, string? undo = null,
-        DevMethodCandidate? method = null, DevAssetCandidate? asset = null, int? ticks = null)
+        DevMethodCandidate? method = null, DevAssetCandidate? asset = null, int? ticks = null, string? token = null)
     {
         if (disconnected || child.HasExited) throw new GameException("DEV_CONSOLE_DISCONNECTED");
+        if(PendingGpuFrames!=0)throw new GameException("DEV_GPU_PENDING_DRAIN_REQUIRED");
+        if(AsyncGpuFrames)await FlushGpuReleases();
+        if(OutstandingGpuFrames!=0)throw new GameException("DEV_GPU_PENDING_DRAIN_REQUIRED");
         if (Interlocked.CompareExchange(ref inFlight, 1, 0) != 0) throw new GameException("DEV_CONSOLE_BUSY");
         try
         {
             // A preview is a display receipt, not a complete checkpoint. Refresh before strict operations.
-            if ((PreviewMetadata is not null||GpuReply is not null) && action != "snapshot") await RequestFull("snapshot");
-            return await RequestFull(action, transaction, undo, method, asset, ticks);
+            if ((PreviewMetadata is not null||GpuReply is not null) && action is not ("snapshot" or "assetCommit")) await RequestFull("snapshot");
+            return await RequestFull(action, transaction, undo, method, asset, ticks, token);
         }
         catch { disconnected = true; Kill(); throw; }
         finally { Volatile.Write(ref inFlight, 0); }
@@ -103,9 +109,9 @@ internal sealed partial class DevelopmentClient : IDisposable
             s.BranchId,s.Goal.ActiveCodeSha256,s.Goal.GoalThresholdRaw,s.Visual.ManifestSha256);
     }
     private async Task<(int Sequence,string File,long Started,DevelopmentLogSlice Slice)> WriteRequest(string action,string prefix,
-        DevDataTransaction? transaction=null,string? undo=null,DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
+        DevDataTransaction? transaction=null,string? undo=null,DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null,string? token=null)
     {
-        int next=checked(++sequence);var request=new DevRequest(1,next,RunId,Generation,action,transaction,undo,method,asset,ticks,prefix=="request-"&&Accepted.Capabilities.CompactFullReply==true?true:null);
+        int next=checked(++sequence);var request=new DevRequest(1,next,RunId,Generation,action,transaction,undo,method,asset,ticks,prefix=="request-"&&Accepted.Capabilities.CompactFullReply==true?true:null,GpuToken:token);
         var line=requestWriter.StageJsonLine(request,DevelopmentJson.Default.DevRequest,DevelopmentFormat.MaximumBytes-1,"DEV_CONSOLE_REQUEST_SIZE");
         try
         {
@@ -126,10 +132,10 @@ internal sealed partial class DevelopmentClient : IDisposable
         finally { requestWriter.ReleaseStagedJson(); }
     }
     private async Task<DevReply> RequestFull(string action,DevDataTransaction? transaction=null,string? undo=null,
-        DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null)
+        DevMethodCandidate? method=null,DevAssetCandidate? asset=null,int? ticks=null,string? token=null)
     {
         var previousPreview=PreviewMetadata;string before=Accepted.StateSha256;
-        var request=await WriteRequest(action,"request-",transaction,undo,method,asset,ticks);
+        var request=await WriteRequest(action,"request-",transaction,undo,method,asset,ticks,token);
         var reply=await Read(request.Sequence,false,Accepted.Capabilities.CompactFullReply==true);long completed=Stopwatch.GetTimestamp();
         if(previousPreview is not null&&action=="snapshot"&&reply.Status=="ok")
         {
@@ -140,11 +146,11 @@ internal sealed partial class DevelopmentClient : IDisposable
             "reply-"+request.Sequence.ToString("D6",System.Globalization.CultureInfo.InvariantCulture)+".json",reply.Status,before,reply.StateSha256));
         File.WriteAllText(Path.Combine(output,"exchanges.json"),JsonSerializer.Serialize(Exchanges.ToArray(),DevelopmentConsoleJson.Default.DevelopmentExchangeArray)+"\n",DevelopmentFormat.Utf8);
         if(GpuReply is{} gpu&&action=="snapshot"&&reply.Status=="ok"&&ViewOf(reply)!=gpu.View)throw new GameException("DEV_GPU_CHECKPOINT_STATE");
-        Accepted=reply;GpuReply=null;gpuReceipts?.Flush();previewStore.Clear();FlushPreviewExchanges();return reply;
+        Accepted=reply;GpuReply=null;scheduledGpuView=null;gpuReceipts?.Flush();previewStore.Clear();FlushPreviewExchanges();return reply;
     }
     internal async Task AdvancePlayback(int ticks)
     {
-        if(gpuDisplay){await GpuCommand("gpuAdvance",ticks);return;}
+        if(gpuDisplay){if(AsyncGpuFrames){await SubmitGpuFrame(ticks);await CompleteGpuFrame(true);}else await GpuCommand("gpuAdvance",ticks);return;}
         if(Accepted.Capabilities.LightweightPreview!=true)
         {var full=await Request("advance",ticks:ticks);if(full.Status!="ok")throw new GameException(full.Code??"DEV_ADVANCE_FAILED");return;}
         if(disconnected||child.HasExited)throw new GameException("DEV_CONSOLE_DISCONNECTED");

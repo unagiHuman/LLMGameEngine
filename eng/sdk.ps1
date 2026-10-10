@@ -1,0 +1,75 @@
+#Requires -Version 7.0
+# Human entry point: eng/engine.ps1 sdk setup|build [--output <new-sdk-directory>]
+$ErrorActionPreference='Stop'
+$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+function Show-SdkHelp {
+    Write-Output @'
+SDK setup and engine DLL build (Windows x64)
+  pwsh -File eng/engine.ps1 sdk setup
+  pwsh -File eng/engine.ps1 sdk build [--output <new-directory>]
+
+setup prepares the locked .NET SDK, Shader compiler and dependency packages.
+build compiles/reuses the Gravity/Physics engine DLLs and exports a complete SDK.
+Without --output, build creates a new artifacts/binary-sdk/EngineSdk-* directory.
+The final line prints the SDK's absolute path. Existing SDKs are never replaced.
+Game consumers use that SDK's new-game.ps1 and build-game.ps1.
+NativeAOT games additionally need installed Visual Studio C++ tools.
+'@
+}
+try {
+    if($args.Count -eq 0 -or ($args.Count -eq 1 -and $args[0] -ceq '--help')){Show-SdkHelp;exit 0}
+    $taskAction=[string]$args[0]
+    if($taskAction -cnotin @('setup','build')){throw 'Use sdk setup or sdk build. See sdk --help.'}
+    $taskExport=@{}
+    if($taskAction -ceq 'build'){
+        if($args.Count -ne 1 -and ($args.Count -ne 3 -or $args[1] -cne '--output' -or [string]::IsNullOrWhiteSpace($args[2]))){throw 'Use sdk build [--output <new-directory>].'}
+        if($args.Count -eq 3){$taskExport.OutputDirectory=[IO.Path]::GetFullPath([string]$args[2])}
+        & (Join-Path $PSScriptRoot 'export-binary-sdk.ps1') @taskExport
+        exit 0
+    }
+    if($args.Count -ne 1){throw 'sdk setup does not take options.'}
+    $taskPwsh=(Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    foreach($taskBootstrap in @('bootstrap.ps1','bootstrap-shaders.ps1')){
+        & $taskPwsh -NoProfile -File (Join-Path $PSScriptRoot $taskBootstrap)
+        if($LASTEXITCODE -ne 0){throw ('SDK setup failed: '+$taskBootstrap)}
+    }
+    # Download the exact archives required by the binary exporter. This neutral
+    # PackageDownload project restores tools/packages only; it has no game or
+    # engine ProjectReference and does not compile any source project.
+    $taskPackages=@{}
+    foreach($taskLock in @('src/Samples.GravityGate/packages.development-coreclr.lock.json','src/Samples.GravityGate/packages.development-native.lock.json','src/Samples.PhysicsWalk/packages.development-coreclr.lock.json','src/Samples.PhysicsWalk/packages.development-native.lock.json','src/Engine.Gameplay.SdkGenerator/packages.lock.json','eng/WindowsSdk/packages.lock.json')){
+        $taskData=Get-Content -LiteralPath (Join-Path $taskRoot $taskLock) -Raw | ConvertFrom-Json -AsHashtable
+        foreach($taskTarget in $taskData.dependencies.Values){foreach($taskEntry in $taskTarget.GetEnumerator()){
+            if($taskEntry.Value.type -ceq 'Project'){continue}
+            $taskName=([string]$taskEntry.Key).ToLowerInvariant();$taskVersion=[string]$taskEntry.Value.resolved
+            if($taskName -cnotmatch '^[a-z0-9_.-]{1,100}$' -or $taskVersion -cnotmatch '^[A-Za-z0-9.+-]+$'){throw 'Invalid fixed SDK dependency.'}
+            if($taskPackages.ContainsKey($taskName) -and $taskPackages[$taskName] -cne $taskVersion){throw 'Conflicting fixed SDK dependency.'}
+            $taskPackages[$taskName]=$taskVersion
+        }}
+    }
+    $taskDownloads=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') -Raw | ConvertFrom-Json
+    if($taskDownloads.schemaVersion -ne 1 -or $taskDownloads.sdkVersion -cne '10.0.401' -or $taskDownloads.runtimeIdentifier -cne 'win-x64' -or @($taskDownloads.packages).Count -ne 4){throw 'Unsupported fixed SDK download manifest.'}
+    foreach($taskPackage in $taskDownloads.packages){
+        if($taskPackage.name -cnotmatch '^microsoft\.(netcore|windowsdesktop|aspnetcore)\.app\.runtime(\.nativeaot)?\.win-x64$' -or $taskPackage.version -cne '10.0.12' -or $taskPackages.ContainsKey($taskPackage.name)){throw 'Invalid or duplicate framework package.'}
+        $taskPackages[$taskPackage.name]=$taskPackage.version
+    }
+    . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
+    $taskPrepare=Join-Path $taskRoot ('.cache/sdk-setup/'+[Guid]::NewGuid().ToString('N'))
+    Assert-EngineBuildDirectory $taskPrepare $taskRoot -SkipSubtree
+    $null=[IO.Directory]::CreateDirectory($taskPrepare)
+    $taskUtf8=[Text.UTF8Encoding]::new($false)
+    foreach($taskAnchor in @('Directory.Build.props','Directory.Build.targets')){[IO.File]::WriteAllText((Join-Path $taskPrepare $taskAnchor),'<Project />',$taskUtf8)}
+    $taskItems=($taskPackages.GetEnumerator() | Sort-Object Key | ForEach-Object {'<PackageDownload Include="'+$_.Key+'" Version="['+$_.Value+']" />'}) -join "`n"
+    $taskProject=Join-Path $taskPrepare 'SdkDependencies.csproj'
+    [IO.File]::WriteAllText($taskProject,('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup>'+$taskItems+'</ItemGroup></Project>'),$taskUtf8)
+    $taskEnvironment=@{}
+    try {
+        foreach($taskName in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH')){$taskEnvironment[$taskName]=[Environment]::GetEnvironmentVariable($taskName,'Process')}
+        $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
+        $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
+        & (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') restore $taskProject --configfile (Join-Path $taskRoot 'NuGet.Config')
+        if($LASTEXITCODE -ne 0){throw 'Fixed SDK package preparation failed. Existing SDK exports remain available.'}
+    } finally {foreach($taskName in $taskEnvironment.Keys){[Environment]::SetEnvironmentVariable($taskName,$taskEnvironment[$taskName],'Process')}}
+    Write-Output ('SDK prerequisites ready: '+$taskRoot)
+    exit 0
+} catch {[Console]::Error.WriteLine($_.Exception.Message);exit 1}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "LLMGameEngineのビルド"
+  short_description: "エンジンSDKとゲーム単体のビルド・初回準備・Console利用を案内"
+  default_prompt: "$llmgameengine-build を使って、対象のエンジンまたはゲームを必要な範囲でビルドしてください。"

@@ -17,7 +17,8 @@ public static partial class ColorShaderAuthoring
     public const string MotionBindingAbi = "engine-motion-sampled-color-64-v1";
     public const string SurfaceBufferBindingAbi = "engine-surface-buffer-color-64-v1";
     public static bool UsesView(ShaderProgram program)=>RenderViewInputs.RequiresView(program);
-    public static string AbiFor(ShaderProgram program)=>RenderShadowSampling.IsGeneric(program)?RenderShadowSampling.ColorBindingAbi:RenderSurfaceSampling.RequiresBuffer(program)?SurfaceBufferBindingAbi:RenderMotionSampling.RequiresMotion(program)?MotionBindingAbi:RenderViewShader.RequiresCoordinates(program)
+    public static string AbiFor(ShaderProgram program)=>RenderCubeSampling.WithCubeAbi(BaseAbiFor(program),program);
+    private static string BaseAbiFor(ShaderProgram program)=>RenderShadowSampling.IsGeneric(program)?RenderShadowSampling.ColorBindingAbi:RenderSurfaceSampling.RequiresBuffer(program)?SurfaceBufferBindingAbi:RenderMotionSampling.RequiresMotion(program)?MotionBindingAbi:RenderViewShader.RequiresCoordinates(program)
         ?RenderSurfaceSampling.RequiresSurface(program)?SurfaceCoordinateBindingAbi:program.Resources.Length==0?CoordinateBindingAbi:CoordinateSampledBindingAbi
         :RenderSurfaceSampling.RequiresSurface(program)
         ?UsesView(program)?SurfaceViewSampledBindingAbi:SurfaceSampledBindingAbi
@@ -58,11 +59,12 @@ public static partial class ColorShaderAuthoring
     public static void Validate(ShaderProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
+        if(program.ComputePairOutputs is not null)throw new RenderContractException("COLOR_SHADER_COMPUTE_PAIR_UNSUPPORTED");
         if(RenderGBufferSampling.RequiresGBuffer(program))throw new RenderContractException("COLOR_SHADER_GBUFFER_ABI_REQUIRED");
         if (program.Stage != ShaderStage.Compute) throw new RenderContractException("COLOR_SHADER_STAGE");
         bool view=UsesView(program);
         bool ViewReserved(string name)=>view&&(name.StartsWith("_engineView",StringComparison.Ordinal)||RenderViewInputs.IsViewInput(name));
-        bool Reserved(string name)=>name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p" || name.StartsWith("sampleResource",StringComparison.Ordinal)||ViewReserved(name)||RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal);
+        bool Reserved(string name)=>name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p" || name.StartsWith("sampleResource",StringComparison.Ordinal)||RenderCubeSampling.RequiresCube(program)&&name.StartsWith("_engineColorCube",StringComparison.Ordinal)||ViewReserved(name)||RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal);
         if(Reserved(program.EntryPoint)||program.NativeFunctions.Any(f=>Reserved(f.Name))||program.Resources.Any(r=>ViewReserved(r.Name)))throw new RenderContractException("COLOR_SHADER_RESERVED_SYMBOL");
         if (!Color(program.OutputSemantic)) throw new RenderContractException("COLOR_SHADER_OUTPUT_SPACE");
         foreach (var p in program.Parameters)

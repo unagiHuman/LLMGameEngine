@@ -5,6 +5,11 @@ namespace Engine.Physics;
 public readonly record struct ContactBody(FreeRigidBody State, bool IsStatic = false, RigidGeometry? Geometry = null)
 {
     public bool IsKinematic { get; internal init; }
+    // Candidate-only velocity of the explicit Integrated24 execution policy.
+    // Cleared before authority is published; old snapshots never encode it.
+    internal long KinematicYawRateRaw { get; init; }
+    internal PhysicsVector3 KinematicAngularVelocity { get; init; }
+    internal bool CoupledControllerContext { get; init; }
 }
 public readonly record struct ContactSettings(PhysicsVector3 Gravity, long RestitutionRaw = 0);
 public readonly record struct ContactImpulseResult(ContactBody BodyA, ContactBody BodyB, long ImpulseRaw, long EffectiveMassRaw);
@@ -15,14 +20,22 @@ public static class RigidContactSolver
 {
     public const string ContractId = "physics-contact-normal-angular-sub4-iter8-pos16-v0";
     private const long S = Fix64.Scale;
-    public static PhysicsVector3 AngularVelocity(ContactBody body) => body.IsStatic ? default : body.Geometry is null
-        ? FreeRigidBodyWorld.AngularVelocity(body.State) : WorldInverseInertia(body, body.State.AngularMomentum);
+    public static PhysicsVector3 AngularVelocity(ContactBody body)
+    {
+        if (body.IsKinematic && body.KinematicAngularVelocity != default) return body.KinematicAngularVelocity;
+        if (body.IsKinematic && body.KinematicYawRateRaw != 0) return new(0, body.KinematicYawRateRaw, 0);
+        if (body.IsStatic) return default;
+        if (body.Geometry is null) return FreeRigidBodyWorld.AngularVelocity(body.State);
+        if (RigidBodyMathPreparation.Current is { } preparation && preparation.TryAngularVelocity(body, out var prepared)) return prepared;
+        return WorldInverseInertia(body, body.State.AngularMomentum);
+    }
     public static PhysicsVector3 WorldInverseInertia(ContactBody body, PhysicsVector3 vector)
     {
         if (body.IsStatic) return default;
         if (body.Geometry is not null)
         {
-            var rotation = body.State.Orientation.ToMatrix3();
+            if (RigidBodyMathPreparation.Current is { } preparation && preparation.TryWorldInverseInertia(body, vector, out var prepared)) return prepared;
+            var rotation = body.Geometry.MatrixForOrientation(body.State.Orientation);
             return rotation.Transform(RigidShapeMassProperties.BodyInverseInertia(body).Transform(rotation.Transpose().Transform(vector)));
         }
         var inverse = FreeRigidBodyWorld.BodyInverseInertia(body.State.Definition);
@@ -33,8 +46,22 @@ public static class RigidContactSolver
     internal static Fix64 InverseMass(ContactBody b) => b.IsStatic ? Fix64.Zero : Fix64.One / Fix64.FromRaw(b.State.Definition.MassRaw);
     internal static void Validate(ContactBody b, bool validateAngularSpeed = true)
     {
+        var receipt = RigidBodyValidationReceipt.Current;
+        if (receipt?.TryReuse(b, validateAngularSpeed) == true) return;
+        ValidateCore(b, validateAngularSpeed);
+        receipt?.Remember(b, validateAngularSpeed);
+    }
+
+    private static void ValidateCore(ContactBody b, bool validateAngularSpeed)
+    {
         if (b.Geometry is null) FreeRigidBodyWorld.Validate(b.State,validateAngularSpeed); else RigidShapeMassProperties.Validate(b,validateAngularSpeed);
         if (b.IsKinematic && (!b.IsStatic || b.Geometry is null || b.State.AngularMomentum != default)) throw new RigidBodyException("KINEMATIC_BODY");
+        if (b.KinematicYawRateRaw != 0 && (!b.IsKinematic || b.Geometry?.ShapeKind != RigidGeometryKind.Box
+            || b.State.Orientation.XRaw != 0 || b.State.Orientation.ZRaw != 0
+            || Int128.Abs((Int128)b.KinematicYawRateRaw) > 4 * S)) throw new RigidBodyException("INTEGRATED_YAW_RATE");
+        if (b.KinematicAngularVelocity != default && (!b.CoupledControllerContext || !b.IsKinematic
+            || b.Geometry?.ShapeKind != RigidGeometryKind.Box || RigidShapeGeometry.LengthCeiling(b.KinematicAngularVelocity) > 4 * S))
+            throw new RigidBodyException("COUPLED_ANGULAR_RATE");
         if(b.IsKinematic && (Int128.Abs((Int128)b.State.Velocity.XRaw)>8*S || Int128.Abs((Int128)b.State.Velocity.YRaw)>8*S || Int128.Abs((Int128)b.State.Velocity.ZRaw)>8*S
             || b.State.Velocity.XRaw%64!=0 || b.State.Velocity.YRaw%64!=0 || b.State.Velocity.ZRaw%64!=0))throw new RigidBodyException("KINEMATIC_VELOCITY");
         if (b.IsStatic && ((!b.IsKinematic && b.State.Velocity != default) || b.State.AngularMomentum != default)) throw new RigidBodyException("CONTACT_STATIC_STATE");
@@ -74,6 +101,15 @@ public static class RigidContactSolver
     internal static ContactBody Apply(ContactBody body, PhysicsVector3 impulse, PhysicsVector3 point, bool deferAngularSpeed = false)
     {
         if (body.IsStatic) return body;
+        if (impulse == default && body.State.Definition.MassRaw > 0)
+        {
+            // Zero / positive mass and the two zero additions preserve every
+            // State bit. Keep the original checked arm subtraction and all
+            // validation; nonpositive mass stays on the original arithmetic path.
+            _ = point - body.State.Position;
+            Validate(body, !deferAngularSpeed);
+            return body;
+        }
         var state = body.State with
         {
             Velocity = body.State.Velocity + impulse / Fix64.FromRaw(body.State.Definition.MassRaw),

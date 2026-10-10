@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "SlashAppearance.cs", "SlashRibbon.cs", "Module.cs"],
+  "type": "Samples.VfxSlash.SlashModule"
+}

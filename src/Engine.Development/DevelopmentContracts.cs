@@ -23,6 +23,12 @@ public interface IDevelopmentGame
 public sealed record DevelopmentCodeResult(string Classification,bool Applied,string SourceSha256,string? ModuleVersionId,int Generation,string[] Diagnostics);
 /// <summary>Optional owned copy of already accepted state. External Load remains the strict codec.</summary>
 public interface IDevelopmentGameFork:IDevelopmentGame { IDevelopmentGame Fork(); }
+/// <summary>Opt-in retained replay window. A changed checkpoint sequence tells the host to rebase its current-source journal to the accepted current state.</summary>
+public interface IDevelopmentGameBoundedHistory:IDevelopmentGame
+{
+    bool UsesBoundedHistory {get;}
+    long HistoryCheckpointSequence {get;}
+}
 public interface IDevelopmentCode : IDisposable
 {
     string Source {get;}

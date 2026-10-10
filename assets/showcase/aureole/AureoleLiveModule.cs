@@ -5,7 +5,7 @@ using Engine.Rendering.Vulkan;
 namespace Engine.Rendering.PipelineProbe;
 
 // Game-side entry point. Edit Scene/Pipeline C# while the --watch host remains running.
-public sealed class AureoleLiveModule : IRenderLiveModule
+public sealed class AureoleLiveModule : IRenderLiveBackgroundModule
 {
     private readonly GraphicsShowcaseScene scene;
     public string SceneId => "world";

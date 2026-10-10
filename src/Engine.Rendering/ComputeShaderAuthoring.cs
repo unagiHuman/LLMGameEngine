@@ -12,11 +12,20 @@ public static class ComputeShaderAuthoring
     public const string MotionBindingAbi = "engine-motion-storage-compute-64-v1";
     public const string SurfaceBufferBindingAbi = "engine-surface-buffer-storage-compute-64-v1";
     private const string PackedSuffix = "-packed-buffer-v1";
+    private const string PairSuffix = "-pair-v1";
+    public const string PairCapability = "numeric-compute-pair-v1";
     public static bool UsesPackedBuffers(string? abi)=>abi?.EndsWith(PackedSuffix,StringComparison.Ordinal)==true;
     public static string WithoutPackedBuffers(string abi)=>UsesPackedBuffers(abi)?abi[..^PackedSuffix.Length]:abi;
     public static string WithPackedBuffers(string abi)=>UsesPackedBuffers(abi)?abi:abi+PackedSuffix;
-    public static bool IsBindingAbi(string abi) => WithoutPackedBuffers(abi) is BindingAbi or SurfaceBindingAbi or ViewBindingAbi or SurfaceViewBindingAbi or MotionBindingAbi or SurfaceBufferBindingAbi or RenderShadowSampling.ComputeBindingAbi;
-    public static string AbiFor(ShaderProgram program) => RenderShadowSampling.IsGeneric(program)?RenderShadowSampling.ComputeBindingAbi:RenderSurfaceSampling.RequiresBuffer(program)?SurfaceBufferBindingAbi:RenderMotionSampling.RequiresMotion(program)?MotionBindingAbi:RenderViewShader.RequiresCoordinates(program)?RenderSurfaceSampling.RequiresSurface(program)?SurfaceViewBindingAbi:ViewBindingAbi:RenderSurfaceSampling.RequiresSurface(program) ? SurfaceBindingAbi : BindingAbi;
+    public static bool UsesPairOutputs(string? abi) => abi is not null && WithoutPackedBuffers(abi).EndsWith(PairSuffix, StringComparison.Ordinal);
+    /// <summary>Remove the outer pair suffix. Remove a packed-buffer suffix first when present.</summary>
+    public static string WithoutPairOutputs(string abi) => abi.EndsWith(PairSuffix, StringComparison.Ordinal) ? abi[..^PairSuffix.Length] : abi;
+    public static bool IsBindingAbi(string abi) => RenderCubeSampling.WithoutCubeAbi(WithoutPairOutputs(WithoutPackedBuffers(abi))) is BindingAbi or SurfaceBindingAbi or ViewBindingAbi or SurfaceViewBindingAbi or MotionBindingAbi or SurfaceBufferBindingAbi or RenderShadowSampling.ComputeBindingAbi;
+    public static string AbiFor(ShaderProgram program)
+    {
+        string abi = RenderCubeSampling.WithCubeAbi(RenderShadowSampling.IsGeneric(program)?RenderShadowSampling.ComputeBindingAbi:RenderSurfaceSampling.RequiresBuffer(program)?SurfaceBufferBindingAbi:RenderMotionSampling.RequiresMotion(program)?MotionBindingAbi:RenderViewShader.RequiresCoordinates(program)?RenderSurfaceSampling.RequiresSurface(program)?SurfaceViewBindingAbi:ViewBindingAbi:RenderSurfaceSampling.RequiresSurface(program) ? SurfaceBindingAbi : BindingAbi,program);
+        return program.ComputePairOutputs is not null ? abi + PairSuffix : abi;
+    }
 
     public static ShaderBuildResult Generate(ShaderProgram program)
         =>Generate(program,false);
@@ -32,7 +41,9 @@ public static class ComputeShaderAuthoring
         if (program.OutputSemantic != ShaderSemantic.None)
             throw new RenderContractException("COMPUTE_SHADER_OUTPUT_MEANING");
         bool Reserved(string name) => name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p"
+            || program.ComputePairOutputs is not null && name == "secondOutputValues"
             || name.StartsWith("sampleResource", StringComparison.Ordinal)
+            || RenderCubeSampling.RequiresCube(program)&&name.StartsWith("_engineColorCube",StringComparison.Ordinal)
             || RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal)
             || RenderViewShader.RequiresCoordinates(program)&&name.StartsWith("_engineView",StringComparison.Ordinal)
             || RenderViewInputs.IsViewInput(name);
@@ -110,6 +121,27 @@ public static class ComputeShaderAuthoring
             outputValues[index]=_engineComputeBits.x;outputValues[index+1]=_engineComputeBits.y;outputValues[index+2]=_engineComputeBits.z;outputValues[index+3]=_engineComputeBits.w;
         }
         """ + "\n";
+        if (program.ComputePairOutputs is not null)
+        {
+            // The paired ABI owns two RGBA32F outputs; packed input sampling remains available.
+            // Preserve the legacy wrapper verbatim when there is no pair metadata.
+            string firstGuard = "    uint4 _engineComputeBits=(_engineSampleInvalid||" + (view ? "_engineViewInvalid||" : "")
+                + "!_engineSampleFinite(_engineComputeResult))?uint4(0x7fc00000u):asuint(_engineComputeResult);\n";
+            source = source.Replace("[[vk::binding(4,0)]] StructuredBuffer<float> auxValues;",
+                    "[[vk::binding(4,0)]] RWStructuredBuffer<uint> secondOutputValues;", StringComparison.Ordinal)
+                .Replace("    float4 _engineComputeResult=" + program.EntryPoint + "(" + arguments + ");\n",
+                    "    _engineComputePair _engineComputeResults=" + program.EntryPoint + "(" + arguments + ");\n"
+                    + "    float4 _engineComputeResult=_engineComputeResults.first;\n"
+                    + "    float4 _engineComputeSecondResult=_engineComputeResults.second;\n", StringComparison.Ordinal)
+                .Replace(firstGuard, "    bool _engineComputePairInvalid=_engineSampleInvalid||" + (view ? "_engineViewInvalid||" : "")
+                    + "!_engineSampleFinite(_engineComputeResult)||!_engineSampleFinite(_engineComputeSecondResult);\n"
+                    + "    uint4 _engineComputeBits=_engineComputePairInvalid?uint4(0x7fc00000u):asuint(_engineComputeResult);\n"
+                    + "    uint4 _engineComputeSecondBits=_engineComputePairInvalid?uint4(0x7fc00000u):asuint(_engineComputeSecondResult);\n", StringComparison.Ordinal)
+                .Replace("outputValues[index+3]=_engineComputeBits.w;", "outputValues[index+3]=_engineComputeBits.w;\n"
+                    + "    secondOutputValues[index]=_engineComputeSecondBits.x;secondOutputValues[index+1]=_engineComputeSecondBits.y;"
+                    + "secondOutputValues[index+2]=_engineComputeSecondBits.z;secondOutputValues[index+3]=_engineComputeSecondBits.w;", StringComparison.Ordinal);
+            return source;
+        }
         if(!packed)return source;
         // The full authored result is guarded before any channel is discarded. Narrow storage is explicit in the owning Plan.
         return source.Replace("uint index=(tid.y*p.outWidth+tid.x)*4;","uint channels=p.pad0==0?4:p.pad0; uint index=(tid.y*p.outWidth+tid.x)*channels;",StringComparison.Ordinal)

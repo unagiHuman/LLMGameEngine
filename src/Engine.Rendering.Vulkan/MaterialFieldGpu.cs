@@ -1,0 +1,138 @@
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>Same-owner current numeric fields sampled by an authored Material program.</summary>
+public sealed record RenderMaterialFieldObservation(string ProgramId,string SampleName,string ResourceId,
+    int Width,int Height,string Filter,string Address,ulong Buffer,ulong LogicalBytes,long CompletedSubmission);
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private readonly Dictionary<string,(CompiledRenderGraph Original,CompiledRenderGraph Augmented)> _materialSourceGraphs=new(StringComparer.Ordinal);
+    private bool HasMaterialFields=>_pipelinePaths?.ColorPipeline?.MaterialInputs.Count>0;
+    private bool HasPreSourceCompute=>HasGeneratedGeometry||HasMaterialFields;
+    private bool IsSourcePrepass(string passId)=>IsGeometryPrepass(passId)
+        ||HasMaterialFields&&_pipelinePaths!.ColorPipeline!.MaterialPrepassIds.Contains(passId);
+
+    private void ValidateMaterialFieldDeclarations()
+    {
+        if(!HasMaterialFields&&!LibraryUsesMaterialFields)return;
+        var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("MATERIAL_FIELD_PIPELINE_REQUIRED");
+        ValidateMaterialFieldSubmission();
+        if(_materialProgramLibrary is null)throw new RenderContractException("MATERIAL_FIELD_PROGRAM_LIBRARY_REQUIRED");
+        foreach(var input in plan.MaterialInputs)
+            if(!_materialProgramLibrary.Programs.TryGetValue(input.ProgramId,out var package)
+                ||!MaterialShaderAuthoring.FieldResources(package.Fragment).Any(resource=>resource.Name==input.SampleName))
+                throw new RenderContractException("MATERIAL_FIELD_PROGRAM_DECLARATION: "+input.ProgramId+"/"+input.SampleName);
+        foreach(var program in _materialProgramLibrary.Programs)
+            foreach(var resource in MaterialShaderAuthoring.FieldResources(program.Value.Fragment))
+                if(!plan.MaterialInputs.Any(input=>input.ProgramId==program.Key&&input.SampleName==resource.Name))
+                    throw new RenderContractException("MATERIAL_FIELD_DECLARATION_REQUIRED: "+program.Key+"/"+resource.Name);
+    }
+
+    public RenderMaterialFieldObservation[] InspectMaterialFields()
+    {
+        Own();if(_pipelinePaths?.ColorPipeline is not {} plan)return [];
+        return plan.MaterialInputs.Select(input=>
+        {
+            var buffer=_pipelineBuffers[input.ResourceId];
+            return new RenderMaterialFieldObservation(input.ProgramId,input.SampleName,input.ResourceId,input.Width,input.Height,
+                input.Filter.ToString(),input.Address.ToString(),buffer.Handle.Handle,buffer.Bytes,_completed);
+        }).ToArray();
+    }
+
+    private void ValidateMaterialFieldOwner(ShaderProgram program,MaterialProgramBinding binding)
+    {
+        var resources=MaterialShaderAuthoring.FieldResources(program);if(resources.Length==0)return;
+        var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("MATERIAL_FIELD_PIPELINE_REQUIRED");
+        ValidateMaterialFieldSubmission();
+        foreach(var resource in resources)
+        {
+            if(!binding.Fields.TryGetValue(resource.Name,out var field))throw new RenderContractException("MATERIAL_FIELD_BINDINGS: "+binding.ProgramId+"/"+resource.Name);
+            var declared=plan.MaterialInputs.SingleOrDefault(input=>input.ProgramId==binding.ProgramId&&input.SampleName==resource.Name)
+                ??throw new RenderContractException("MATERIAL_FIELD_DECLARATION_REQUIRED: "+binding.ProgramId+"/"+resource.Name);
+            if(field.ResourceId!=declared.ResourceId||field.Width!=declared.Width||field.Height!=declared.Height
+                ||field.Filter!=declared.Filter||field.Address!=declared.Address)
+                throw new RenderContractException("MATERIAL_FIELD_DECLARATION_MISMATCH: "+binding.ProgramId+"/"+resource.Name);
+            if(!_pipelineBuffers.TryGetValue(field.ResourceId,out var buffer)||buffer.Bytes!=checked((ulong)field.Width*(uint)field.Height*16))
+                throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);
+        }
+    }
+
+    private void ValidateMaterialFieldSubmission()
+    {
+        // Deferred keeps its one-owner fused submission contract. Forward fields use
+        // the existing completed GPU1 frame; Forward GPU2 remains unsupported.
+        if(IsDeferred&&!FusedDeferredFrame)throw new RenderContractException("MATERIAL_FIELD_FUSED_SUBMISSION_REQUIRED");
+        if(!IsDeferred&&_gpuFrames.Count>1)throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED");
+        string capability=IsDeferred?MaterialShaderAuthoring.FieldCapability:ColorPipelinePlan.ForwardMaterialFieldCapability;
+        if(!Capabilities.Supports(capability))throw new RenderContractException("MATERIAL_FIELD_DEVICE_UNSUPPORTED: "+capability);
+    }
+
+    private bool LibraryUsesMaterialFields=>_materialProgramLibrary?.Programs.Values.Any(package=>MaterialShaderAuthoring.FieldResources(package.Fragment).Length>0)==true;
+    private void AddMaterialFieldLayoutBindings(DescriptorSetLayoutBinding* bindings,ref uint count)
+    {
+        if(!LibraryUsesMaterialFields)return;
+        _vk.GetPhysicalDeviceProperties(_physical,out var properties);var limits=properties.Limits;
+        if(limits.MaxPerStageDescriptorStorageBuffers<4||limits.MaxDescriptorSetStorageBuffers<4
+            ||limits.MaxUniformBufferRange<MaterialShaderAuthoring.UniformByteCount(_materialProgramLibrary!.Programs.Values.First(p=>MaterialShaderAuthoring.FieldResources(p.Fragment).Length>0).Fragment))
+            throw new RenderContractException("MATERIAL_FIELD_GPU_LIMIT");
+        for(uint index=0;index<4;index++)bindings[count++]=new(12+index,DescriptorType.StorageBuffer,1,ShaderStageFlags.FragmentBit);
+    }
+
+    private uint WriteMaterialFieldDescriptors(MaterialTarget target,ShaderProgram program,MaterialProgramBinding binding,
+        DescriptorBufferInfo* buffers,WriteDescriptorSet* writes,uint writeCount)
+    {
+        if(!LibraryUsesMaterialFields)return writeCount;
+        var resources=MaterialShaderAuthoring.FieldResources(program);
+        for(uint index=0;index<4;index++)
+        {
+            var buffer=index<resources.Length?_pipelineBuffers[binding.Fields[resources[index].Name].ResourceId]:_pipelineBuffers["dummy"];
+            buffers[index]=new(buffer.Handle,0,buffer.Bytes);
+            writes[writeCount++]=new(){SType=StructureType.WriteDescriptorSet,DstSet=target.ProgramSet,DstBinding=12+index,
+                DescriptorCount=1,DescriptorType=DescriptorType.StorageBuffer,PBufferInfo=&buffers[index]};
+        }
+        return writeCount;
+    }
+
+    private void AddMaterialFieldGraph(List<GraphResource> resources,List<GraphPass> passes)
+    {
+        if(!HasMaterialFields)return;
+        var fields=_pipelinePaths!.ColorPipeline!.MaterialInputs.Select(input=>input.ResourceId).Distinct(StringComparer.Ordinal).ToArray();
+        for(int index=0;index<passes.Count;index++)if(passes[index].Id=="forward-pass")
+            passes[index]=passes[index] with{Accesses=passes[index].Accesses.Concat(fields.Where(id=>!passes[index].Accesses.Any(a=>a.ResourceId==id))
+                .Select(id=>new GraphAccess(id,"fragment-read"))).ToArray()};
+        var prepasses=passes.Where(pass=>IsSourcePrepass(pass.Id)).ToArray();
+        passes.RemoveAll(pass=>IsSourcePrepass(pass.Id));passes.InsertRange(0,prepasses);
+    }
+
+    private CompiledRenderGraph AddMaterialSourceGraphInputs(CompiledRenderGraph graph)
+    {
+        if(!HasMaterialFields)return graph;
+        string cacheId=graph.Passes[0].Id;
+        if(!_legacyFrameMetadata&&_materialSourceGraphs.TryGetValue(cacheId,out var cached)&&ReferenceEquals(cached.Original,graph))return cached.Augmented;
+        var fields=_pipelinePaths!.ColorPipeline!.MaterialInputs.Select(input=>input.ResourceId).Distinct(StringComparer.Ordinal).ToArray();
+        var passes=graph.Passes.Select(pass=>pass.SourceSymbol=="ForwardRenderer.DrawGBuffer"
+            ?pass with{Accesses=pass.Accesses.Concat(fields.Where(id=>!pass.Accesses.Any(a=>a.ResourceId==id))
+                .Select(id=>new GraphAccess(id,"fragment-read"))).ToArray()}:pass).ToArray();
+        if(!passes.Where((pass,index)=>!ReferenceEquals(pass,graph.Passes[index])).Any())return graph;
+        var resources=graph.Resources.Concat(fields.Where(id=>!graph.Resources.Any(r=>r.Id==id))
+            .Select(id=>new GraphResource(id,"buffer","float32",true,null){InitialAccess="compute-write"})).ToArray();
+        var augmented=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity);
+        if(!_legacyFrameMetadata)_materialSourceGraphs[cacheId]=(graph,augmented);
+        return augmented;
+    }
+
+    private void RecordMaterialSourceBarrier(PreparedDeferredFrame frame)
+    {
+        if(!HasMaterialFields)return;
+        string raster="gbuffer-"+frame.GeometryTarget.Handle.Id+"-raster";
+        foreach(var resource in _pipelinePaths!.ColorPipeline!.MaterialInputs.Select(input=>input.ResourceId).Distinct(StringComparer.Ordinal))
+        {
+            // The one pre-source field generation remains visible to every later main/layer raster.
+            var barrier=frame.Geometry.Graph.Barriers.Single(b=>b.BeforePass==raster&&b.ResourceId==resource&&b.NextAccess=="fragment-read");
+            ApplyPipelineBarrier(barrier,_shadows[128]);
+        }
+    }
+}

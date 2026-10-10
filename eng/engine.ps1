@@ -2,6 +2,10 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+if($args.Count-ge1-and$args[0]-ceq'sdk'){
+    & (Join-Path $PSScriptRoot 'sdk.ps1') @($args | Select-Object -Skip 1)
+    exit $LASTEXITCODE
+}
 if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'showcase'){
     $taskShowcaseArguments=@($args|Select-Object -Skip 2)
     & (Join-Path $PSScriptRoot 'showcase.ps1') @taskShowcaseArguments
@@ -25,6 +29,11 @@ if($args.Count-ge2-and$args[0]-ceq'physics'-and$args[1]-ceq'lab'){
 if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'pipeline'){
     $taskPipelineArguments=@($args|Select-Object -Skip 2)
     & (Join-Path $PSScriptRoot 'pipeline.ps1') @taskPipelineArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'probe'){
+    $taskProbeArguments=@($args|Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'probe.ps1') @taskProbeArguments
     exit $LASTEXITCODE
 }
 if($args.Count-ge2-and$args[0]-ceq'shader'){
@@ -70,8 +79,9 @@ function Invoke-EnginePreparation([string]$Executable, [string[]]$Arguments) {
 try {
     if (-not (Test-Path -LiteralPath $taskDotnet -PathType Leaf)) { Invoke-EnginePreparation 'pwsh' @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'bootstrap.ps1')) }
     $taskCli = Join-Path $taskRoot 'src/Engine.Cli/Engine.Cli.csproj'
-    Invoke-EnginePreparation $taskDotnet @('restore', $taskCli, '-r', 'win-x64', '-p:PublishAot=true', '--locked-mode')
-    Invoke-EnginePreparation $taskDotnet @('build', $taskCli, '-c', 'Release', '-r', 'win-x64', '--no-restore', '-p:PublishAot=false', '-o', $taskProducts)
+    . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
+    $taskBuilt = Get-EngineCliProduct $taskRoot $taskCli 'engine-cli' 'Engine.Cli'
+    $taskProducts = $taskBuilt.Products
     # Preserve the caller's cwd so relative --path values refer to their directory.
     # Project commands also find the checkout when invoked outside it.
     $taskCliArguments = @($args)

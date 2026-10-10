@@ -25,12 +25,13 @@ public sealed partial class ShaderDevelopmentCooker
             out RenderGBufferLightingPackage? restored))
         { Store(gBufferLightingCache, key, restored!.ExportFiles()); return new(restored, key, true); }
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        var package = CookGBufferLightingCore(program, layout, output, cancellation, compiler, CompilerStarted, CompilerCompleted);
+        var package = CookGBufferLightingCore(program, layout, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
         files = package.ExportFiles(); Store(gBufferLightingCache, key, files); PublishPersistent("gbuffer-lighting", key, files); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferLightingPackage CookGBufferLightingToDirectory(ShaderProgram program, RenderGBufferLayout layout, string engineRoot, string outputDirectory, CancellationToken cancellation = default)
     { cancellation.ThrowIfCancellationRequested(); return CookGBufferLightingCore(program, layout, outputDirectory, cancellation, VerifyCompiler(engineRoot)); }
-    private static RenderGBufferLightingPackage CookGBufferLightingCore(ShaderProgram program, RenderGBufferLayout layout, string outputDirectory, CancellationToken cancellation, string compiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null)
+    private static RenderGBufferLightingPackage CookGBufferLightingCore(ShaderProgram program, RenderGBufferLayout layout, string outputDirectory, CancellationToken cancellation, string compiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
+        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
     {
         cancellation.ThrowIfCancellationRequested(); var generated = GBufferLightingShaderAuthoring.Generate(program); Require(generated);
         string source = GBufferLightingShaderAuthoring.Wrap(program, layout, generated), output = Path.GetFullPath(outputDirectory); Destination(output, "lighting.spv");
@@ -38,7 +39,7 @@ public sealed partial class ShaderDevelopmentCooker
         Write("program.ir.json", program.CanonicalJson); Write("layout.json", layout.CanonicalJson); Write("lighting.slang", source);
         string binary = Path.Combine(output, "lighting.spv"), reflection = Path.Combine(output, "lighting.reflection.json");
         Compile(compiler, Path.Combine(output, "lighting.slang"), binary, GBufferLightingShaderAuthoring.EntryPoint, "compute", Path.Combine(output, "compiler.log"), cancellation,
-            (log, line) => generated.CompilerDiagnostic(log, line), reflection, compilerStarted, compilerCompleted);
+            (log, line) => generated.CompilerDiagnostic(log, line), reflection, compilerStarted, compilerCompleted, reflectionEncoding);
         var products = new[] { new MaterialShaderProduct("lighting", GBufferLightingShaderAuthoring.EntryPoint, "compute", HashFile(binary), HashFile(reflection)) };
         var manifest = new RenderGBufferLightingManifest(1, HashFile(compiler), GBufferLightingShaderAuthoring.AbiFor(program), layout.ContentSha256, program.IrSha256, PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source)), products, "");
         manifest = manifest with { CacheKey = RenderGBufferLightingPackage.ComputeKey(manifest) }; Write("package.json", JsonSerializer.Serialize(manifest, GBufferLightingPackageJson.Default.RenderGBufferLightingManifest));

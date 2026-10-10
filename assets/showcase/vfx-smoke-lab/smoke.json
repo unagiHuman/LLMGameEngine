@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "Module.cs"],
+  "type": "Samples.VfxSmoke.SmokeModule"
+}

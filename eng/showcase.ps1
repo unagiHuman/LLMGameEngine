@@ -31,7 +31,7 @@ try {
     }
     $taskSeen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     for ($taskIndex = 0; $taskIndex -lt $taskArguments.Count; $taskIndex += 2) {
-        if ($taskArguments[$taskIndex] -cnotin @('--output', '--frames','--cook-cache','--pipeline-cache','--fixed-time','--live-source') -or -not $taskSeen.Add($taskArguments[$taskIndex])) {
+        if ($taskArguments[$taskIndex] -cnotin @('--output', '--frames','--cook-cache','--pipeline-cache','--fixed-time','--live-source','--animation-step','--save-pipeline','--save-size') -or -not $taskSeen.Add($taskArguments[$taskIndex])) {
             throw 'Unknown or duplicate showcase argument.'
         }
         if ($taskArguments[$taskIndex] -ceq '--output' -and (Test-Path -LiteralPath $taskArguments[$taskIndex + 1])) {
@@ -43,8 +43,15 @@ try {
                 throw '--frames must be between 1 and 4096.'
             }
         }
+        if ($taskArguments[$taskIndex] -ceq '--animation-step') {
+            $taskStep = 0.0
+            if (-not [double]::TryParse($taskArguments[$taskIndex + 1], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$taskStep) -or -not [double]::IsFinite($taskStep) -or $taskStep -le 0 -or $taskStep -gt .1) {
+                throw '--animation-step must be finite and between 0 (exclusive) and .1 seconds.'
+            }
+        }
+        if ($taskArguments[$taskIndex] -ceq '--save-pipeline' -and $taskArguments[$taskIndex + 1] -cnotin @('true','false')) { throw '--save-pipeline expects true or false.' }
     }
-    if ('--live-source' -cin $taskArguments -and -not $taskLive) { throw '--live-source requires --watch.' }
+    if (@('--live-source','--animation-step','--save-pipeline','--save-size').Where({ $_ -cin $taskArguments }).Count -gt 0 -and -not $taskLive) { throw 'Live source, animation steps and pipeline save require --watch.' }
     $taskSourcePaths = @('eng/shader-toolchain.json', 'assets/shaders/w66-forward/forward.slang', 'assets/shaders/w66-forward/ui.slang',
         'assets/shaders/pipeline/hdr.slang', 'assets/shaders/pipeline/effects.slang', 'assets/shaders/pipeline/neural.slang', 'assets/shaders/pipeline/finite-validation.slang', 'assets/shaders/pipeline/resource-pack.slang')
     $taskKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(

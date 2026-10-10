@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><AssemblyName>HitSamplesProbe</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><IsAotCompatible>false</IsAotCompatible>
+    <PublishAot>false</PublishAot><RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <Target Name="RequireAcceptedEngine" BeforeTargets="ResolveReferences" Condition="'$(HitSamplesEngineRuntime)' == ''">
+    <Error Text="Pass HitSamplesEngineRuntime pointing to accepted CoreCLR engine DLLs; this sample probe does not build engine sources." />
+  </Target>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>$(HitSamplesEngineRuntime)/Engine.Core.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering"><HintPath>$(HitSamplesEngineRuntime)/Engine.Rendering.dll</HintPath></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(HitSamplesEngineRuntime)/Engine.Rendering.Vulkan.dll</HintPath></Reference>
+    <Reference Include="Silk.NET.Core"><HintPath>$(HitSamplesEngineRuntime)/Silk.NET.Core.dll</HintPath></Reference>
+    <Reference Include="Silk.NET.Vulkan"><HintPath>$(HitSamplesEngineRuntime)/Silk.NET.Vulkan.dll</HintPath></Reference>
+    <Compile Include="../../assets/showcase/vfx-impact-lab/Scene.cs" Link="Sample/Scene.cs" />
+    <Compile Include="../../assets/showcase/vfx-impact-lab/ImpactAppearance.cs" Link="Sample/SlashAppearance.cs" />
+    <Compile Include="../../assets/showcase/vfx-impact-lab/ImpactGeometry.cs" Link="Sample/SlashRibbon.cs" />
+    <Compile Include="../../assets/showcase/vfx-explosion-lab/Scene.cs" Link="Explosion/Scene.cs" />
+    <Compile Include="../../assets/showcase/vfx-explosion-lab/ExplosionAppearance.cs" Link="Explosion/ExplosionAppearance.cs" />
+    <Compile Include="../../assets/showcase/vfx-explosion-lab/ExplosionVolume.cs" Link="Explosion/ExplosionVolume.cs" />
+  </ItemGroup>
+</Project>
+

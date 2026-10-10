@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$OutputDirectory)
+param([string]$OutputDirectory, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
@@ -13,6 +13,12 @@ if (-not $taskOutput.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [
 $null = New-Item -ItemType Directory -Path $taskOutput
 $taskDotnet = Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 if (-not (Test-Path -LiteralPath $taskDotnet)) { $taskDotnet = (Get-Command dotnet -ErrorAction Stop).Source }
+$taskRestoreSourceArgs = @()
+if ($Offline) {
+    $taskCachedPackages = Join-Path $taskRoot '.cache/nuget/packages'
+    if (-not (Test-Path -LiteralPath $taskCachedPackages -PathType Container)) { throw 'Offline physics verification requires the populated package cache.' }
+    $taskRestoreSourceArgs = @('--source', $taskCachedPackages, '-p:NuGetAudit=false')
+}
 $env:DOTNET_CLI_HOME = Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $taskRoot '.cache/nuget/packages'
 $env:NUGET_HTTP_CACHE_PATH = Join-Path $taskRoot '.cache/nuget/http'
@@ -184,7 +190,7 @@ try {
     $taskBefore = @(Get-PhysicsSourceSnapshot); Write-PhysicsJson (Join-Path $taskOutput 'source-before.json') $taskBefore
     Confirm-Physics 'source-required-files-exist' (@($taskBefore | Where-Object { -not $_.exists }).Count -eq 0) $taskBefore
     $taskGit = Get-PhysicsGitMetadata; Write-PhysicsJson (Join-Path $taskOutput 'git-context.json') $taskGit
-    $null = Invoke-Physics 'restore-locked' $taskDotnet @('restore', $taskProject, '-r', 'win-x64', '-p:PublishAot=true', '--locked-mode', '--artifacts-path', $taskProducts)
+    $null = Invoke-Physics 'restore-locked' $taskDotnet (@('restore', $taskProject, '-r', 'win-x64', '-p:PublishAot=true', '--locked-mode', '--artifacts-path', $taskProducts) + $taskRestoreSourceArgs)
     $taskMainReports = @{}
     foreach ($taskMode in @('CoreCLR', 'NativeAOT')) {
         $taskBuild = Join-Path $taskOutput ('build-' + $taskMode)
@@ -379,7 +385,7 @@ finally {
     Write-PhysicsJson (Join-Path $taskOutput 'build-files.json') $taskBuilds.ToArray()
     Write-PhysicsJson (Join-Path $taskOutput 'report.json') ([ordered]@{
         schemaVersion = 1; suiteVersion = 'physics-session-v10'; status = $(if ($null -eq $taskFailure) { 'passed' } else { 'failed' }); failure = $taskFailure
-        generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); git = $taskGit; sourceBefore = 'source-before.json'; sourceAfter = 'source-after.json'; sourceChanges = $taskSourceChanges
+        generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('o'); git = $taskGit; offline = [bool]$Offline; restoreSourceArguments = $taskRestoreSourceArgs; sourceBefore = 'source-before.json'; sourceAfter = 'source-after.json'; sourceChanges = $taskSourceChanges
         commands = $taskCommands.ToArray(); checks = $taskChecks.ToArray(); reports = $taskReports.ToArray(); comparisons = $taskComparisons.ToArray(); builds = $taskBuilds.ToArray()
         scope = 'Windows x64 CoreCLR/NativeAOT fixed Entity UUID Physics Session registration/input/terrain targets/Body-Mesh poses/Ground-Trigger mapping with pending/staged-step full Save, upright Capsule controller, translation-only Kinematic, Query/filter/endpoint triggers, static Mesh Cook/BVH/finite contacts and bounded rotational CCD, Joint/newshape CCD, Island/Sleep, inertia oracle and previous physics paths. Complete bytes/events and fifteen separate 128Tick resume domains. Harness timing is not solver performance or G5 acceptance.'
         unverified = @('GPU', 'ARM64', 'other OS/Target', 'all old regressions', 'fresh clone', 'hosted CI', 'formal release/save-point acceptance')

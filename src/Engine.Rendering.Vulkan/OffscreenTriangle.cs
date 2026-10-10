@@ -7,7 +7,13 @@ namespace Engine.Rendering.Vulkan;
 public sealed record VulkanDeviceInfo(string Name, string DeviceType, uint VendorId, uint DeviceId,
     uint DriverVersionRaw, string ApiVersion, string LoaderVersion, uint QueueFamily,
     string RequiredApiVersion, string[] EnabledExtensions, string ValidationStatus,
-    string LoaderLibraryPath, string LoaderLibrarySha256);
+    string LoaderLibraryPath, string LoaderLibrarySha256)
+{
+    /// <summary>Queried filtering coordinate fraction precision; null means this renderer did not report it.</summary>
+    public uint? SubTexelPrecisionBits { get; init; }
+    /// <summary>Queried mip interpolation fraction precision; null means this renderer did not report it.</summary>
+    public uint? MipmapPrecisionBits { get; init; }
+}
 public sealed record ShaderReplacement(bool Accepted, string Diagnostic, uint RenderEpoch, string ActiveFragmentSha256);
 
 /// <summary>W3 synchronous 256x256 Vulkan 1.1 prototype. GPU shaders own every rendered pixel.</summary>

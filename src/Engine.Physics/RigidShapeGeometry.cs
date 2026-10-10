@@ -1,9 +1,10 @@
 using System.Numerics;
+using System.Threading;
 using Engine.Core.Numerics.Prototypes;
 
 namespace Engine.Physics;
 
-public enum RigidGeometryKind : uint { Sphere = 1, Box = 2, Capsule = 3, Compound = 4 }
+public enum RigidGeometryKind : uint { Sphere = 1, Box = 2, Capsule = 3, Compound = 4, ConvexHull = 5 }
 public readonly record struct RigidShapeChild(uint Id, RigidGeometry Geometry, PhysicsVector3 LocalPosition,
     PhysicsQuaternion LocalOrientation, long WeightRaw);
 
@@ -13,12 +14,58 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
     public const string ContractId = "physics-owned-capsule-flatcompound-centroid64-q32.32-v2";
     private const long S = Fix64.Scale;
     private readonly RigidShapeChild[] _children;
+    private sealed record InverseInertiaMemo(long MassRaw, PhysicsMatrix3 Tensor);
+    private InverseInertiaMemo? _inverseInertiaMemo;
+    private sealed record OrientationMatrixMemo(PhysicsQuaternion Orientation, PhysicsMatrix3 Matrix);
+    private OrientationMatrixMemo? _orientationMatrixMemo;
     public RigidGeometryKind ShapeKind { get; }
     public PhysicsVector3 Dimensions { get; }
+    public RigidConvexHull? Hull { get; }
+    /// <summary>True for a single hull or a flat compound with at least one hull child.</summary>
+    public bool ContainsConvexHull => Hull is not null || _children.Any(c=>c.Geometry.Hull is not null);
     public RigidShapeChild[] Children => (RigidShapeChild[])_children.Clone();
     internal ReadOnlySpan<RigidShapeChild> ChildSpan => _children;
     public PhysicsMatrix3 UnitInertia { get; }
     public PhysicsMatrix3 UnitInverseInertia { get; }
+
+    internal PhysicsMatrix3 InverseInertiaForMass(long massRaw)
+    {
+        // Geometry is immutable and may be shared by independent World owners.
+        // Publish one complete successful result; it is not a Body validation receipt.
+        var memo = Volatile.Read(ref _inverseInertiaMemo);
+        if (memo is not null && memo.MassRaw == massRaw) return memo.Tensor;
+        var tensor = RigidShapeMassProperties.ScaleInverseInertia(this, massRaw);
+        Volatile.Write(ref _inverseInertiaMemo, new InverseInertiaMemo(massRaw, tensor));
+        return tensor;
+    }
+
+    internal PhysicsMatrix3 MatrixForOrientation(PhysicsQuaternion orientation)
+    {
+        // An ordinary position phase owns bounded struct receipts. Replacing
+        // its latest exact orientation needs no heap memo or shared write.
+        // The matrix receipt never certifies any other Body state field.
+        var phase = RigidSolverPreparationPolicy.Legacy ? null : RigidBodyValidationReceipt.Current;
+        if (phase is not null)
+        {
+            if (phase.TryReadOrientationMatrix(this, orientation, out var held, out bool canRemember)) return held;
+            if (canRemember)
+            {
+                var shared = Volatile.Read(ref _orientationMatrixMemo);
+                var computed = shared is not null && shared.Orientation == orientation
+                    ? shared.Matrix : orientation.ToMatrix3();
+                phase.RememberOrientationMatrix(this, orientation, computed);
+                return computed;
+            }
+        }
+
+        // The complete raw quaternion is the key. A hit certifies only the
+        // same successful ToMatrix3 calculation, never Body validation.
+        var memo = Volatile.Read(ref _orientationMatrixMemo);
+        if (memo is not null && memo.Orientation == orientation) return memo.Matrix;
+        var matrix = orientation.ToMatrix3();
+        Volatile.Write(ref _orientationMatrixMemo, new OrientationMatrixMemo(orientation, matrix));
+        return matrix;
+    }
 
     public RigidGeometry(RigidGeometryKind shapeKind, PhysicsVector3 dimensions, IEnumerable<RigidShapeChild>? children = null)
     {
@@ -71,6 +118,12 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
         UnitInverseInertia = RigidShapeMassProperties.Inverse(UnitInertia);
     }
 
+    private RigidGeometry(RigidConvexHull hull)
+    {
+        ArgumentNullException.ThrowIfNull(hull); ShapeKind=RigidGeometryKind.ConvexHull; Dimensions=default; Hull=hull; _children=[];
+        UnitInertia=hull.UnitInertia; UnitInverseInertia=RigidShapeMassProperties.Inverse(UnitInertia);
+    }
+    public static RigidGeometry ConvexHull(RigidConvexHull hull) => new(hull);
     public static RigidGeometry Sphere(long radiusRaw) => new(RigidGeometryKind.Sphere, new(radiusRaw, 0, 0));
     public static RigidGeometry Box(PhysicsVector3 halfExtents) => new(RigidGeometryKind.Box, halfExtents);
     public static RigidGeometry Capsule(long radiusRaw, long halfSegmentRaw) => new(RigidGeometryKind.Capsule, new(radiusRaw, halfSegmentRaw, 0));
@@ -78,7 +131,7 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
     { ArgumentNullException.ThrowIfNull(children); return new(RigidGeometryKind.Compound, default, children); }
 
     public bool Equals(RigidGeometry? other) => ReferenceEquals(this, other) || other is not null && ShapeKind == other.ShapeKind
-        && Dimensions == other.Dimensions && _children.AsSpan().SequenceEqual(other._children);
+        && Dimensions == other.Dimensions && Equals(Hull,other.Hull) && _children.AsSpan().SequenceEqual(other._children);
     public override bool Equals(object? obj) => obj is RigidGeometry geometry && Equals(geometry);
     public override int GetHashCode()
     {
@@ -86,7 +139,7 @@ public sealed class RigidGeometry : IEquatable<RigidGeometry>
         // avoids runtime-randomized object hashing for structural authoring values.
         uint hash = 2166136261;
         void Add(long value) { unchecked { hash = (hash ^ (uint)value) * 16777619; hash = (hash ^ (uint)(value >> 32)) * 16777619; } }
-        Add((long)ShapeKind); Add(Dimensions.XRaw); Add(Dimensions.YRaw); Add(Dimensions.ZRaw);
+        Add((long)ShapeKind); if(Hull is not null) Add(Hull.GetHashCode()); Add(Dimensions.XRaw); Add(Dimensions.YRaw); Add(Dimensions.ZRaw);
         foreach (var c in _children)
         {
             Add(c.Id); Add(c.Geometry.GetHashCode()); Add(c.LocalPosition.XRaw); Add(c.LocalPosition.YRaw); Add(c.LocalPosition.ZRaw);
@@ -104,7 +157,7 @@ public static class RigidShapeGeometry
 
     internal static PhysicsAabb TransformedBounds(RigidGeometry geometry, PhysicsVector3 position, PhysicsQuaternion orientation)
     {
-        var r = orientation.ToMatrix3();
+        var r = RigidSolverPreparationPolicy.Legacy ? orientation.ToMatrix3() : geometry.MatrixForOrientation(orientation);
         if (geometry.ShapeKind == RigidGeometryKind.Compound)
         {
             bool first = true; PhysicsAabb bound = default;
@@ -117,12 +170,27 @@ public static class RigidShapeGeometry
             }
             return bound;
         }
-        return PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, orientation);
+        if(geometry.Hull is {} hull)
+        {
+            var points=hull.VertexData.Select(v=>position+r.Transform(v)).ToArray();
+            // Matrix transform rounds once; reserve one raw outward for affine rounding.
+            return new(new(points.Min(v=>v.XRaw)-1,points.Min(v=>v.YRaw)-1,points.Min(v=>v.ZRaw)-1),
+                new(points.Max(v=>v.XRaw)+1,points.Max(v=>v.YRaw)+1,points.Max(v=>v.ZRaw)+1));
+        }
+        return RigidSolverPreparationPolicy.Legacy
+            ? PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, orientation)
+            : PrimitiveBounds(geometry.ShapeKind, geometry.Dimensions, position, r);
     }
 
     internal static PhysicsAabb PrimitiveBounds(RigidGeometryKind kind, PhysicsVector3 d, PhysicsVector3 position, PhysicsQuaternion orientation)
     {
-        var r = orientation.ToMatrix3(); PhysicsVector3 extent;
+        if(kind==RigidGeometryKind.ConvexHull)throw new RigidBodyException("HULL_GEOMETRY_REQUIRED");
+        return PrimitiveBounds(kind, d, position, orientation.ToMatrix3());
+    }
+
+    private static PhysicsAabb PrimitiveBounds(RigidGeometryKind kind, PhysicsVector3 d, PhysicsVector3 position, PhysicsMatrix3 r)
+    {
+        PhysicsVector3 extent;
         if (kind == RigidGeometryKind.Sphere) extent = new(d.XRaw, d.XRaw, d.XRaw);
         else if (kind == RigidGeometryKind.Capsule)
             extent = new(checked(d.XRaw + ProductCeiling(Abs(r.M12Raw), d.YRaw)), checked(d.XRaw + ProductCeiling(Abs(r.M22Raw), d.YRaw)),
@@ -135,7 +203,7 @@ public static class RigidShapeGeometry
         new(Math.Max(a.Max.XRaw, b.Max.XRaw), Math.Max(a.Max.YRaw, b.Max.YRaw), Math.Max(a.Max.ZRaw, b.Max.ZRaw)));
     internal static long BoundingRadiusRaw(RigidGeometry geometry) => geometry.ShapeKind switch
     { RigidGeometryKind.Sphere => geometry.Dimensions.XRaw, RigidGeometryKind.Box => LengthCeiling(geometry.Dimensions),
-        RigidGeometryKind.Capsule => checked(geometry.Dimensions.XRaw + geometry.Dimensions.YRaw), _ => throw new RigidBodyException("SHAPE_CHILD_KIND") };
+        RigidGeometryKind.Capsule => checked(geometry.Dimensions.XRaw + geometry.Dimensions.YRaw), RigidGeometryKind.ConvexHull => geometry.Hull!.RadiusRaw, _ => throw new RigidBodyException("SHAPE_CHILD_KIND") };
     internal static long LengthCeiling(PhysicsVector3 vector)
     {
         UInt128 square = checked(checked((UInt128)((Int128)vector.XRaw * vector.XRaw) + (UInt128)((Int128)vector.YRaw * vector.YRaw))

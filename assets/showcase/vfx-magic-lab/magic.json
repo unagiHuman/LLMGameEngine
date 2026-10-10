@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "MagicAppearance.cs", "Module.cs"],
+  "type": "Samples.VfxMagic.MagicModule"
+}

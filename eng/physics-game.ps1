@@ -27,16 +27,19 @@ function Invoke-WalkPreparation([string]$Name,[string]$Executable,[string[]]$Arg
     try{$taskStdout=$taskProcess.StandardOutput.ReadToEndAsync();$taskStderr=$taskProcess.StandardError.ReadToEndAsync();$taskProcess.WaitForExit();[IO.File]::WriteAllText((Join-Path $taskPreparation ($Name+'.log')),$taskStdout.GetAwaiter().GetResult()+$taskStderr.GetAwaiter().GetResult());if($taskProcess.ExitCode-ne0){throw ($Name+' failed. See '+$taskPreparation)}}finally{$taskProcess.Dispose()}
 }
 # Generated projects get their first lock here; subsequent invocations are locked.
-$taskRestore=@('restore',$taskProject,'-r','win-x64','-p:PublishAot=true','--artifacts-path',$taskProducts)
-if(Test-Path -LiteralPath (Join-Path (Split-Path $taskProject -Parent) 'packages.lock.json')){$taskRestore+='--locked-mode'}
-Invoke-WalkPreparation 'restore' $taskDotnet $taskRestore
-Invoke-WalkPreparation 'build' $taskDotnet @($(if($taskRuntime-ceq'NativeAOT'){'publish'}else{'build'}),$taskProject,'-c','Release','-r','win-x64','--no-restore',('-p:PublishAot='+($taskRuntime-ceq'NativeAOT').ToString().ToLowerInvariant()),'--artifacts-path',$taskProducts,'-o',$taskBuild)
-$taskShaders=Join-Path $taskPreparation 'shaders'
-Invoke-WalkPreparation 'shaders' 'pwsh' @('-NoProfile','-File',(Join-Path $PSScriptRoot 'build-p6-shaders.ps1'),'-OutputDirectory',$taskShaders)
+if(-not(Test-Path -LiteralPath (Join-Path (Split-Path $taskProject -Parent) 'packages.lock.json'))){Invoke-WalkPreparation 'restore-first-lock' $taskDotnet @('restore',$taskProject,'-r','win-x64','-p:PublishAot=true','--artifacts-path',$taskProducts)}
+. (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
+$taskName=[IO.Path]::GetFileNameWithoutExtension($taskProject)
+$taskBuilt=Get-EngineCliProduct $taskRoot $taskProject 'physics-game' $taskName -Runtime $taskRuntime
+$taskBuild=$taskBuilt.Products
+$taskBuilt | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $taskPreparation 'build-receipt.json') -Encoding utf8
+. (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
+$taskShaderBuilt=Get-EngineP6ShaderProduct -Root $taskRoot
+$taskShaders=$taskShaderBuilt.Products
+$taskShaderBuilt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $taskPreparation 'shader-receipt.json') -Encoding utf8
 $taskProgramArgs=@($(if($taskVerify){'--verify'}else{'--show'}),'--output',$taskOutput,'--shaders',(Join-Path $taskShaders 'a'))
 if($taskVerify){$taskProgramArgs+='--gpu'}
 if($taskOptions.ContainsKey('--ready-file')){$taskProgramArgs+=@('--ready-file',$taskOptions['--ready-file'])}
 if($taskOptions.ContainsKey('--load')){$taskProgramArgs+=@('--load',$taskOptions['--load'])}
-$taskName=[IO.Path]::GetFileNameWithoutExtension($taskProject)
 if($taskRuntime-ceq'CoreCLR'){& $taskDotnet (Join-Path $taskBuild ($taskName+'.dll')) @taskProgramArgs}else{& (Join-Path $taskBuild ($taskName+'.exe')) @taskProgramArgs}
 exit $LASTEXITCODE

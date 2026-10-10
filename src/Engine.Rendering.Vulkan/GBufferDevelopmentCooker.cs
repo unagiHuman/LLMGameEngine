@@ -28,7 +28,7 @@ public sealed partial class ShaderDevelopmentCooker
             out RenderGBufferPackage? restored))
         { Store(gBufferCache, key, restored!.ExportFiles()); return new(restored, key, true); }
         string output = Path.Combine(outputRoot, "cook-" + (++attempt).ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        var package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted);
+        var package = CookGBufferCore(fragment, vertex, layout, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted, ReflectionEncoding);
         files = package.ExportFiles(); Store(gBufferCache, key, files); PublishPersistent("gbuffer", key, files); CookCount++; return new(package, key, false);
     }
     public static RenderGBufferPackage CookGBufferToDirectory(ShaderProgram fragment, RenderGBufferLayout layout,
@@ -39,7 +39,8 @@ public sealed partial class ShaderDevelopmentCooker
         return CookGBufferCore(fragment, vertex, layout, engineRoot, outputDirectory, cancellation, VerifyCompiler(engineRoot));
     }
     private static RenderGBufferPackage CookGBufferCore(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout,
-        string engineRoot, string outputDirectory, CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null)
+        string engineRoot, string outputDirectory, CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double>? compilerCompleted = null,
+        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson)
     {
         cancellation.ThrowIfCancellationRequested(); MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
         var (fixedSource, _) = FixedMaterialSources(engineRoot); string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, fixedSource, layout);
@@ -54,7 +55,7 @@ public sealed partial class ShaderDevelopmentCooker
         {
             string binary = Path.Combine(output, name + ".spv"), reflection = Path.Combine(output, name + ".reflection.json");
             Compile(verifiedCompiler, Path.Combine(output, "gbuffer.slang"), binary, entry, stage, Path.Combine(output, name + ".compiler.log"), cancellation,
-                (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted);
+                (log, line) => { var origin = maps.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd); return new("GBUFFER_COMPILER", "error", log, origin?.NodeId, origin?.Source, Hint: "Product=" + name + "; generatedLine=" + line); }, reflection, compilerStarted, compilerCompleted, reflectionEncoding);
             products.Add(new(name, entry, stage, HashFile(binary), HashFile(reflection)));
         }
         var manifest = new RenderGBufferManifest(1, HashFile(verifiedCompiler), MaterialShaderAuthoring.AbiFor(fragment),

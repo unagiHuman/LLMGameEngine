@@ -6,20 +6,21 @@ namespace Engine.Rendering;
 public static partial class MaterialShaderAuthoring
 {
     public const string GBufferFragmentEntry = "fragmentGBufferMain";
-    /// <summary>The first producer evaluates Surface attributes only. Light-dependent Surface recipes require an explicit later lighting stage.</summary>
+    /// <summary>Evaluates Surface attributes, including explicitly declared same-frame Shadow samples. LightingRadiance, Scene lights and environment Cubes still require a later lighting stage.</summary>
     public static void ValidateGBuffer(ShaderProgram fragment, ShaderProgram vertex, RenderGBufferLayout layout)
     {
         ArgumentNullException.ThrowIfNull(fragment); ArgumentNullException.ThrowIfNull(vertex); ArgumentNullException.ThrowIfNull(layout);
+        if(IsPremultiplied(fragment))throw new RenderContractException("GBUFFER_PREMULTIPLIED_SURFACE_UNSUPPORTED");
         if (fragment.SurfaceOutputs is null) throw new RenderContractException("GBUFFER_SURFACE_REQUIRED");
         if (fragment.SurfaceOutputs.LightingRadiance is {} radiance) throw ShaderErrors.Fail("GBUFFER_LIGHTING_RECIPE_UNSUPPORTED",
             "Move the authored lighting recipe to an explicit lighting pass; the Surface producer cannot discard LightingRadiance.",
             fragment.NodeData[radiance],"Surface attributes without LightingRadiance","LightingRadiance",
             "Keep BaseColor/Metallic/Roughness/Emission/Normal in the producer and evaluate lighting in its consumer.");
-        if (fragment.Resources.FirstOrDefault(r => r.Kind is "sceneLights" or "textureCube" || RenderShadowSampling.IsShadow(r.Kind)) is {} resource)
+        if (fragment.Resources.FirstOrDefault(r => r.Kind is "sceneLights" or "textureCube") is {} resource)
             throw ShaderErrors.Fail("GBUFFER_RESOURCE_STAGE_UNSUPPORTED",
                 "The Surface raster producer cannot read this lighting resource: "+resource.Name,
-                fragment.NodeData.ToArray().FirstOrDefault(n=>n.Name==resource.Name),"Texture2D / numeric Uniform in Surface Fragment",resource.Name+" / "+resource.Kind,
-                "Bind Light/Cube/Shadow in an explicit later lighting pass; no implicit replacement is performed.");
+                fragment.NodeData.ToArray().FirstOrDefault(n=>n.Name==resource.Name),"Texture2D / numeric Uniform / explicit Shadow in Surface Fragment",resource.Name+" / "+resource.Kind,
+                "Bind Scene lights and environment Cubes in an explicit later lighting pass; no implicit replacement is performed.");
         if (vertex.IrSha256 != Vertex().IrSha256) throw new RenderContractException("GBUFFER_VERTEX_UNSUPPORTED");
         Validate(fragment, vertex);
         if (fragment.EntryPoint == GBufferFragmentEntry || fragment.NativeFunctions.Any(f => f.Name == GBufferFragmentEntry)) throw new RenderContractException("GBUFFER_RESERVED_SYMBOL");
@@ -51,6 +52,16 @@ public static partial class MaterialShaderAuthoring
             declarations.Append($"float4 plane{a}:SV_Target{a};");
             body.Append($"o.plane{a}=float4(").Append(string.Join(',', attachments[a].Channels.Select(GBufferExpression))).AppendLine(");");
         }
+        var halfPlanes = Enumerable.Range(0, attachments.Length)
+            .Where(a => attachments[a].StorageFormat == RenderGBufferAttachmentFormat.Rgba16Float).ToArray();
+        if (halfPlanes.Length > 0)
+        {
+            // Check before the attachment conversion: a device may saturate an out-of-range
+            // finite float32 value to binary16 max instead of producing Inf. Neither is accepted.
+            body.Append("if(").Append(string.Join("||", halfPlanes.Select(a => $"any(abs(o.plane{a})>65504.0)"))).AppendLine("){");
+            for (int a = 0; a < attachments.Length; a++) body.AppendLine($"o.plane{a}=asfloat(uint4(0x7fc00000u));");
+            body.AppendLine("return o;}");
+        }
         declarations.Append($"uint objectId:SV_Target{layout.ObjectIdLocation};}};"); body.AppendLine("return o;\n}");
         source = source[..start] + body + source[end..];
         source = source.Replace(signature, "_engineGBufferOutput " + GBufferFragmentEntry + "(", StringComparison.Ordinal);
@@ -73,6 +84,8 @@ public static partial class MaterialShaderAuthoring
         RenderGBufferChannel.EmissionG => "_engineAuthoredSurface.emission.g",
         RenderGBufferChannel.EmissionB => "_engineAuthoredSurface.emission.b",
         RenderGBufferChannel.Coverage => "1.0",
+        RenderGBufferChannel.SurfaceUvX => "i.uv.x",
+        RenderGBufferChannel.SurfaceUvY => "i.uv.y",
         _ => throw new RenderContractException("GBUFFER_CHANNEL_TYPE")
     };
     /// <summary>Validates the existing descriptor ABI plus exact float4/uint MRT output locations for the new product.</summary>

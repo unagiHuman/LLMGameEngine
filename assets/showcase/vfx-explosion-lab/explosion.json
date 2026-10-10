@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "ExplosionAppearance.cs", "ExplosionVolume.cs", "Module.cs"],
+  "type": "Samples.VfxExplosion.ExplosionModule"
+}

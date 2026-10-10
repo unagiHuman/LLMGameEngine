@@ -1,0 +1,114 @@
+# 独立ゲーム用 binary SDK v1
+
+2026-10-07。Windows x64 の固定ゲームテンプレートを、エンジンの source checkout に依存せず生成・Buildする配布契約。エンジンは検査済み IL DLL として配布し、ゲーム側の C# と生成コードを Compile する。AI と人間向けのエンジン source snapshot を同梱するが、ゲームの Build 入力には含めない。
+
+W73「SDK・Package境界」の限定実装として扱う。長期計画§11の Code／State 分離と NativeAOT の rebuild／restart 方針を維持する。[Console内のゲーム・エンジンBuild分離](game-engine-build-separation-v1.md)とは利用経路を分ける。本書は実装の公開契約であり、全テンプレートの実Build／実行、GPU／UI、性能の受入結果は個別の report で確認する。
+
+## 対象と前提
+
+対象は `.NET SDK 10.0.401`、`net10.0`、`win-x64`、Release の CoreCLR／NativeAOT。ゲームに固定 `global.json` を生成し、SDK の roll-forward を無効にする。別SDK／TargetFramework／RIDを、同じ配布製品の対応範囲として受理しない。
+
+PowerShell wrapper には PowerShell 7 が必要。`.NET SDK 10.0.401` は利用者が別途用意する。NativeAOT ではさらに Windows x64 の Visual Studio C++ Build Tools が必要で、MSVC 工具・library の選択は外部の installed toolchain に依存する。Windows SDK CPP library は固定 NuGet package から Restore する。描画には Vulkan loader／対応driverが必要で、配布 SDK が GPU 環境を提供するものではない。
+
+ゲーム出力と利用者の `NUGET_PACKAGES` は短いpathへ配置する。検証では260文字のruntime DLL pathに対してMSBuildのcopyがMSB3030を返し、同じSDKを短いpathで全件Buildした。長いpathを全外部工具が扱えることは本契約へ含めない。実行済みの範囲と原本は[進捗](../plans/binary-game-sdk-progress.md)を参照する。
+
+利用できるテンプレートは次の8種類。schemaVersion は各ゲームテンプレートの版であり、binary SDK manifest の schemaVersion とは別である。
+
+| `new-game.ps1 -Template` | templateId | template schemaVersion |
+|---|---|---:|
+| `gravity-gate` | `gravity-gate-public-sdk-v1` | 1 |
+| `gravity-gate-development` | `gravity-gate-public-sdk-development-v2` | 2 |
+| `physics-walk` | `physics-walk-v1` | 3 |
+| `physics-walk-development` | `physics-walk-v2` | 4 |
+| `physics-mutable-development-legacy-v1` | `physics-mutable-v1` | 5 |
+| `physics-mutable-development-legacy-v2` | `physics-mutable-v2` | 6 |
+| `physics-mutable-development` | `physics-mutable-v3` | 7 |
+| `physics-mutable-controller-development` | `physics-mutable-controller-v1` | 8 |
+
+## 配布物と依存
+
+`eng/export-binary-sdk.ps1` は既知の Gravity／Physics engine bundle の固定閉包から、familyごとの CoreCLR／NativeAOT 用 IL 製品を準備する。公開 API の一覧と、実行に必要な推移 assembly 閉包を区別し、game project は閉包の DLL を明示 `Reference`／`HintPath` で参照する。engine の `ProjectReference` と aggregate `Engine.GameBundle` の実行製品をゲームへ持ち込まない。
+
+配布ディレクトリの主な内容は次の通り。
+
+| path | 内容 |
+|---|---|
+| `binary-sdk.json` | 固定 SDK 契約、profile、Build payload の完全一覧・長さ・SHA256 |
+| `lib/{gravity,physics}/{coreclr,nativeaot}/` | engine DLL、関連製品。CoreCLR は固定 Roslyn／satellite と Reload sidecar を含む |
+| `build/` | 共通・family・template profile の MSBuild props、固定 framework download 宣言 |
+| `packages/` | 固定依存 package と暗黙 framework download の `.nupkg` local feed |
+| `tools/generator/` | `Engine.Gameplay.SdkGenerator` と自己完結した managed 依存製品 |
+| `templates/` | 8種類のゲーム C# 雛形、descriptor、Content |
+| `shaders/` | 固定テンプレート用の Cook 済み Shader／reflection等 |
+| `new-game.ps1`／`build-game.ps1` | 独立生成・Restore・Build wrapper |
+| `sources/` | Build と分離した AI／人間向け source snapshot と専用 manifest |
+| `LICENSE`／`notices/`／`THIRD-PARTY-NOTICES.md` | engine と第三者配布物の license／notice／package metadata |
+
+CoreCLR profile は `Engine.Reload.CoreClr`、固定 SDK の `Microsoft.CodeAnalysis`／`Microsoft.CodeAnalysis.CSharp` と satellite DLL、Reload の `.exe`／`.deps.json`／`.runtimeconfig.json` を維持する。NativeAOT profile は CoreCLR 専用 Reload／Roslyn 製品を参照しない。Gravity と Physics の Native 閉包も同一ではないため、family別の固定 Reference を使う。
+
+`Silk.NET.Vulkan [2.23.0,2.23.0]` はゲームの `PackageReference` として保持する。これにより Silk.NET.Core、PlatformAbstractions、DependencyModel の推移 package／runtime metadata を NuGet graph に残す。第三者 DLL だけを HintPath に置き換えて package graph を消さない。Native profile は `Microsoft.Windows.SDK.CPP.x64 [10.0.26100.9169]` を Restore し、CPP の推移依存と `um/x64`／`ucrt/x64` library path を維持する。
+
+ILLink／ILCompiler／win-x64 ILCompiler は固定 SDK と対応する `10.0.12` の package を feed に含める。通常の `packages.lock.json` に記録されない SDK の `PackageDownload` は `build/framework-downloads.json` で別に固定する。対象は .NETCore／WindowsDesktop／AspNetCore の win-x64 runtime と .NETCore NativeAOT win-x64 runtime、いずれも `10.0.12`。export時に固定 SDK の bundled runtime version と照合し、package archive は NuGet の contentHash 方式で検査する。署名を含む archive の単純 SHA512 を lock の contentHash と同一視しない。
+
+ゲームの NuGet.Config は package source を clear し、SDK の local feed のみを参照する。初回 Restore が runtime別 lockを生成し、その後 wrapper は `--locked-mode` を使う。ファイル名は `packages.binary-coreclr.lock.json` と `packages.binary-nativeaot.lock.json`。SDK にない新規 package をゲームへ追加する場合は、その依存を含む別の明示契約が必要である。
+
+外部の installed .NET／MSVC 全bytes、利用者の展開済み NuGet cache は SDK payload manifest の認証対象ではない。local feed と固定 prerequisites の契約を、空の cache／新しい環境で実Restore・Buildする受入と区別する。
+
+## Manifest と相対 binding
+
+`binary-sdk.json` は `schemaVersion: 1`、`contract: engine-binary-sdk-v1`、固定 `sdkVersion`／`targetFramework`／`runtimeIdentifier` を持つ。`files` の各entryは SDK 相対 `path`、`bytes`、小文字hexの `sha256`。DLL、props、generator、templates、shaders、package archive、wrapper、設定、notice を含む、`sources/` 以外の完全な file 集合を記録する。manifest 自身の SHA256 は生成ゲーム側で固定する。
+
+`profiles` の各entryは `templateId`、`propsPath`、`publicAssemblies`、`binariesPathCoreClr`、`binariesPathNativeAot` を持つ。公開 assembly の存在だけで実行閉包を省略しない。未知field、重複entry、範囲外path、転送先を変える link、欠落／追加 payload、長さ・hash不一致、Native profileへの CoreCLR専用製品混入を検査器が拒否する。検査上限は manifest 1MiB、payload file 4,096件、1file 512MiB、合計2GiB。
+
+生成 csproj は SDK root と profile props をゲームからの相対pathで参照する。`EngineBinarySdkManifestSha256` と `EngineBinarySdkProfile` を固定し、`game-sdk-manifest.json.binarySdk` に同じ binding を保存する。SDKとゲームを相対配置ごと移動できる。同じhashの配布物へ移動することと、別版SDKへ更新することを区別する。更新時は明示的に再生成／rebindし、manifest の固定値だけを無検査で書き換えない。
+
+wrapper は Restore 前にゲームの binding と SDK root を照合し、固定 manifest SHA／profile を指定して検査する。MSBuild props も `PrepareForBuild` 前に同じ payload 検査と SDK／TargetFramework／RID guard を実行する。各検査はその時点の SDK file 全bytesを読む。Build全工程の外部工具／cacheのsnapshot lockを提供する契約ではない。
+
+ゲーム生成は SDK 内への出力を拒否する。SDK がゲームの子ディレクトリとして置かれる場合も、既存の別ゲームや無関係なfileを上書きしない。Build wrapper の製品出力は新しいディレクトリに限定し、ゲームsource／SDKと重ならない位置にする。生成projectの `Directory.Build.props`／`.targets` は外側の checkout から設定を暗黙継承しないための空ファイルである。
+
+## 使用例
+
+通常の操作は[ビルド操作ガイド](build-workflow-v1.md)を参照する。初回 `eng/engine.ps1 sdk setup`、配布Buildは `eng/engine.ps1 sdk build`。SDK exportとゲーム製品は出力先の省略時に新しい世代を自動採番し、絶対pathを表示する。ゲーム生成はNameだけ、ゲームBuildはmanifestを持つdirectoryまたは現在位置から選べる。以下の明示指定も維持する。
+
+source checkout の root で、未使用の出力先へ export する。exportには checkout の固定工具／packageを用意する通常の前提があり、必要時に engine、generator、固定 Shader を準備する。配布 SDK を使う側のゲーム Build には元の engine project は不要。
+
+```powershell
+pwsh -NoProfile -File eng/export-binary-sdk.ps1 -OutputDirectory artifacts/binary-sdk/export-v1
+```
+
+exportしたディレクトリを `EngineSdk` として配置し、その親で実行する。ゲーム名は generator が受理する名前を使い、各製品出力は新しい場所にする。
+
+```powershell
+pwsh -NoProfile -File ./EngineSdk/new-game.ps1 -Template physics-walk-development -Name MyGame -OutputDirectory ./MyGame
+pwsh -NoProfile -File ./EngineSdk/build-game.ps1 -Project ./MyGame/MyGame.csproj -Runtime CoreCLR -OutputDirectory ./Products/MyGame-core-01
+pwsh -NoProfile -File ./EngineSdk/build-game.ps1 -Project ./MyGame/MyGame.csproj -Runtime NativeAOT -OutputDirectory ./Products/MyGame-native-01
+```
+
+`-Dotnet <dotnet.exe>` で利用する .NET host を指定できる。Build wrapper の `-BinaryLog <path>` はゲームの Build／Publish binlog を保存する。独立検査と generator の直接呼出しは次の通り。
+
+```powershell
+dotnet ./EngineSdk/tools/generator/Engine.Gameplay.SdkGenerator.dll --verify-binary-sdk ./EngineSdk
+dotnet ./EngineSdk/tools/generator/Engine.Gameplay.SdkGenerator.dll --binarySdk ./EngineSdk --template ./EngineSdk/templates/gravity-gate-development --name MyGate --output ./MyGate
+```
+
+生成ゲームのディレクトリで通常の `dotnet build -c Release -r win-x64`、`dotnet publish -c Release -r win-x64 -p:PublishAot=true` も利用できる。これらは生成propsの検査を通る。wrapper はさらに Restore前のbinding検査、runtime別locked Restore、新規製品出力境界を実施する。
+
+GPUを使うテンプレートの起動では SDK の `shaders/` をゲームの `--shaders` optionへ渡す。CPU headless の入力や検証CLIは各ゲームの既存契約に従う。binary SDKの配布だけで全テンプレートのUI／GPU／保存互換を認証したとは扱わない。
+
+## AI 参照 source と engine 更新
+
+AI と人間はまず `sources/README.md`／`sources/source-manifest.json` を読み、対応する `sources/src/Engine.*` の実装、`sources/spec` の公開契約、`sources/plans` の設計・現在地を参照する。source snapshotには engine C#／project／lock と資料を含め、bin／objなどの生成物を除く。
+
+`sourceRevision` は export時の checkout の HEAD。dirty workspace を同じ commit の内容と偽らない。`sourceFingerprint` と source manifest の file 一覧・長さ・SHA256 が、実際にコピーした参照snapshotを識別する。uncommitted変更を含む場合があるため、revisionだけから source 全bytesや DLL を再現したと判断しない。exportはコピーした source のbytes／一覧を再照合し、受理した engine source／tool／package入力も最後に再照合する。DLLの識別は別の binary manifest で行う。
+
+`sources/` 全体は binary payload 検査から外し、生成ゲームの `DefaultItemExcludes` と `Compile Remove` で SDK 内のC#をゲームCompileから除外する。AI参照sourceの編集／削除は、配布DLLの変更やゲームへのengine Compile追加を意味しない。source manifestは export時の出所であり、その後変更した参照fileを同じsnapshotとして追認しない。
+
+ゲームの通常制作では公開 API を使い、ゲーム側C#とContentを変更してBuildする。engine実装を変える場合は元の source checkout で実装・検証し、新しい出力先へ SDK をexportする。その後ゲームを新SDKへ明示的に再生成／rebindし、実Build／実行と必要な保存移行を確認する。AI参照fileを patch しただけでengine変更を完了したとは扱わない。
+
+## Runtime と Console の境界
+
+CoreCLR のゲームBuildは既存engine ILを参照し、engine sourceのCscを実行しない。標準 .NET の analyzer／JsonSerializerContext source generation とゲーム固有の生成Targetは維持する。`Engine.Generators` は engine開発用の別CLIであり、既知ゲームの analyzerとして配布する必要はない。
+
+NativeAOT は事前Compile済みengine ILとゲームを全体として ILC／linkする。独立native engine DLL、変更ゲームだけのnative link、動的managed assembly reload、別C ABIを導入しない。ゲーム変更で engine の C# Compile を省略しても、最終全体変換・link費用は残る。
+
+source checkout の `ProjectCli.Open`／Consoleと、その候補Build・State保存・旧Runner保持・Reload／Restartの既存経路は維持する。binary SDKの独立生成・Build・standalone実行を、そのConsoleへそのまま開ける契約として拡張しない。SDK更新時のState移行も、長期§11およびゲームごとの明示契約・試験に従う。Windows以外、任意MSBuild project、任意package、新しい動的reload機構、全旧回帰／clean install認証は別の受入である。

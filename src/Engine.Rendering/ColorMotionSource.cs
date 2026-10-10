@@ -2,6 +2,43 @@ namespace Engine.Rendering;
 
 public static partial class ColorShaderAuthoring
 {
+    private static string PreviousViewRaySource() => """
+    float4 _enginePreviousViewRay(float2 uv)
+    {
+        if(!_engineSampleFinite(uv)){_engineSampleInvalid=true;return float4(0);}
+        if(_engineMotionValues[35]==0||any(uv<0)||any(uv>1))return float4(0);
+        uint tail=44+uint(_engineMotionValues[39])*20;
+        float3 forward=float3(_engineMotionValues[36],_engineMotionValues[37],_engineMotionValues[38]);
+        if(_engineMotionValues[tail+16]!=0)return float4(forward,1);
+        float4 world=_engineMotionTransform(float4(uv*2-1,0.5,1),tail);
+        if(!_engineSampleFinite(world)||abs(world.w)<1e-8)return float4(0);
+        float3 eye=float3(_engineMotionValues[32],_engineMotionValues[33],_engineMotionValues[34]);
+        float3 delta=world.xyz/world.w-eye;
+        float squared=dot(delta,delta);
+        if(!_engineSampleFinite(delta)||!_engineSampleFinite(squared)||squared<1e-16)return float4(0);
+        float3 direction=delta/sqrt(squared);
+        if(!_engineSampleFinite(direction))return float4(0);
+        return float4(direction,1);
+    }
+    """ + "\n";
+    private static string PreviousViewSource() => """
+    float4 _enginePreviousViewProject(float3 worldPosition)
+    {
+        if(!_engineSampleFinite(worldPosition)){_engineSampleInvalid=true;return float4(0);}
+        if(_engineMotionValues[35]==0)return float4(0);
+        float3 eye=float3(_engineMotionValues[32],_engineMotionValues[33],_engineMotionValues[34]);
+        float3 forward=float3(_engineMotionValues[36],_engineMotionValues[37],_engineMotionValues[38]);
+        float forwardDepth=dot(worldPosition-eye,forward);
+        float4 clip=_engineMotionTransform(float4(worldPosition,1),16);
+        if(!_engineSampleFinite(clip)||!_engineSampleFinite(forwardDepth)){_engineSampleInvalid=true;return float4(0);}
+        if(forwardDepth<0||clip.w<1e-8)return float4(0);
+        float3 ndc=clip.xyz/clip.w;
+        if(!_engineSampleFinite(ndc)){_engineSampleInvalid=true;return float4(0);}
+        float2 uv=ndc.xy*.5+.5;
+        if(any(uv<0)||any(uv>1)||ndc.z<0||ndc.z>=1)return float4(0);
+        return float4(uv,ndc.z,1);
+    }
+    """ + "\n";
     private static string MotionSource(int descriptor)=>"[[vk::binding("+descriptor+",0)]] StructuredBuffer<float> _engineMotionValues;\n"+"""
     float4 _engineMotionTransform(float4 value,uint start)
     {

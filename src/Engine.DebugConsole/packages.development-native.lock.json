@@ -68,6 +68,12 @@
           "Engine.Core": "[1.0.0, )"
         }
       },
+      "engine.development": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )"
+        }
+      },
       "engine.diagnostics": {
         "type": "Project",
         "dependencies": {
@@ -87,6 +93,12 @@
           "Engine.Reload": "[1.0.0, )"
         }
       },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
       "engine.reload": {
         "type": "Project",
         "dependencies": {
@@ -99,6 +111,7 @@
       "engine.rendering.vulkan": {
         "type": "Project",
         "dependencies": {
+          "Engine.Core": "[1.0.0, )",
           "Engine.Rendering": "[1.0.0, )",
           "Silk.NET.Vulkan": "[2.23.0, 2.23.0]"
         }

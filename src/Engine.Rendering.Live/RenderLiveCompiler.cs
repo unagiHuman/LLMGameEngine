@@ -26,6 +26,7 @@ public sealed class RenderLiveCompiler : IDisposable
     private readonly object gate = new();
     private readonly string[] sourcePaths;
     private readonly string typeName;
+    private readonly Type moduleContract;
     private readonly Dictionary<string, SourceState> sources = new(StringComparer.OrdinalIgnoreCase);
     private MetadataReference[] references;
     private CSharpCompilation? compilation;
@@ -41,12 +42,15 @@ public sealed class RenderLiveCompiler : IDisposable
     private sealed record Emission(string SourceSha256, bool Succeeded, byte[] Image, byte[] Symbols,
         RenderLiveDiagnostic[] Diagnostics);
 
-    public RenderLiveCompiler(string[] sourcePaths, string fullyQualifiedTypeName)
+    public RenderLiveCompiler(string[] sourcePaths, string fullyQualifiedTypeName, Type? moduleContract = null)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported)
             throw new NotSupportedException("LIVE_DYNAMIC_CODE_UNSUPPORTED: CoreCLR dynamic code is required.");
         ArgumentNullException.ThrowIfNull(sourcePaths);
         ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedTypeName);
+        this.moduleContract = moduleContract ?? typeof(IRenderLiveModule);
+        if (!this.moduleContract.IsInterface || this.moduleContract.ContainsGenericParameters || !this.moduleContract.IsVisible)
+            throw new ArgumentException("LIVE_MODULE_CONTRACT: Select a public closed interface.", nameof(moduleContract));
         if (sourcePaths.Length is < 1 or > MaximumSourceFiles)
             throw new ArgumentException("LIVE_SOURCE_COUNT: Supply between 1 and 16 C# source files.", nameof(sourcePaths));
         this.sourcePaths = sourcePaths.Select(path =>
@@ -57,7 +61,8 @@ public sealed class RenderLiveCompiler : IDisposable
         if (this.sourcePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != this.sourcePaths.Length)
             throw new ArgumentException("LIVE_SOURCE_DUPLICATE: A source file can only be declared once.", nameof(sourcePaths));
         typeName = fullyQualifiedTypeName;
-        references = ReferencePaths().Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+        references = ReferencePaths().Append(this.moduleContract.Assembly.Location).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => MetadataReference.CreateFromFile(path)).ToArray();
         var globals = CSharpSyntaxTree.ParseText(SourceText.From(ImplicitUsings, Utf8, SourceHashAlgorithm.Sha256), ParseOptions, "<implicit-usings>");
         compilation = CSharpCompilation.Create("EngineRenderLiveAuthoring", [globals], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug,
@@ -66,7 +71,12 @@ public sealed class RenderLiveCompiler : IDisposable
     }
 
     /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
-    public RenderLiveCompilationResult Compile(string buildIdentity)
+    public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
+
+    /// <summary>When required, inspect the shared background marker before executing a module constructor.
+    /// An unmarked entry retains its successful emission and returns LIVE_BACKGROUND_HANDOFF_NOT_DECLARED;
+    /// callers may explicitly retry normal authoring on Main with the same cached emission.</summary>
+    public RenderLiveCompilationResult Compile(string buildIdentity, bool requireBackgroundHandoff)
     {
         ArgumentNullException.ThrowIfNull(buildIdentity);
         lock (gate)
@@ -99,7 +109,7 @@ public sealed class RenderLiveCompiler : IDisposable
                 clock.Stop();
                 var current = emission!;
                 if (!current.Succeeded) return new(false, current.Diagnostics.ToArray(), clock.Elapsed.TotalMilliseconds, sourceSha256, null, reused);
-                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused);
+                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused, requireBackgroundHandoff);
             }
             catch (Exception error) when (Recoverable(error))
             {
@@ -129,7 +139,8 @@ public sealed class RenderLiveCompiler : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private RenderLiveCompilationResult LoadCandidate(Emission product, string buildIdentity, double compileMilliseconds, bool reused)
+    private RenderLiveCompilationResult LoadCandidate(Emission product, string buildIdentity, double compileMilliseconds, bool reused,
+        bool requireBackgroundHandoff)
     {
         var clock = Stopwatch.StartNew(); var context = new SharedAuthoringContext();
         var weak = new WeakReference(context, trackResurrection: true);
@@ -140,11 +151,14 @@ public sealed class RenderLiveCompiler : IDisposable
             var assembly = context.LoadFromStream(pe, pdb);
             var type = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
             if (type is null) throw new ModuleException("LIVE_MODULE_TYPE", "Module type '" + typeName + "' was not found.");
-            if (!type.IsVisible || type.IsAbstract || type.ContainsGenericParameters || !typeof(IRenderLiveModule).IsAssignableFrom(type))
-                throw new ModuleException("LIVE_MODULE_CONTRACT", "The entry must be a public concrete IRenderLiveModule using the shared engine contract.");
+            if (!type.IsVisible || type.IsAbstract || type.ContainsGenericParameters || !moduleContract.IsAssignableFrom(type))
+                throw new ModuleException("LIVE_MODULE_CONTRACT", "The entry must be a public concrete " + moduleContract.FullName + " using the shared engine contract.");
+            if (requireBackgroundHandoff && !typeof(IRenderLiveBackgroundModule).IsAssignableFrom(type))
+                throw new ModuleException("LIVE_BACKGROUND_HANDOFF_NOT_DECLARED",
+                    "The module must explicitly implement IRenderLiveBackgroundModule before its constructor and initial authoring may execute on a preparation worker.");
             var constructor = type.GetConstructor([typeof(string)]);
             if (constructor is null) throw new ModuleException("LIVE_MODULE_CONSTRUCTOR", "The entry requires a public constructor(string identity).");
-            var instance = (IRenderLiveModule)constructor.Invoke([buildIdentity]);
+            var instance = constructor.Invoke([buildIdentity]);
             var candidate = new RenderLiveCandidate(context, assembly, instance, product.Image, product.Symbols, product.SourceSha256);
             clock.Stop();
             return new(true, product.Diagnostics.ToArray(), compileMilliseconds, product.SourceSha256, candidate, reused, clock.Elapsed.TotalMilliseconds);
@@ -180,6 +194,7 @@ public sealed class RenderLiveCompiler : IDisposable
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Utf8.GetBytes("engine-render-live-v1\nCSharp14\nDebug\nNullableEnable\n" + typeName + "\n" + ImplicitUsings));
+        if (moduleContract != typeof(IRenderLiveModule)) hash.AppendData(Utf8.GetBytes("\ncontract:" + moduleContract.AssemblyQualifiedName + "\n"));
         Span<byte> length = stackalloc byte[8];
         foreach (var source in input)
         {

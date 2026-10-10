@@ -1,0 +1,55 @@
+namespace Engine.Physics;
+
+public sealed partial class RigidDynamicsWorld
+{
+    // Scoped to one ordinary position phase. Mesh/CCD/activity retain their old
+    // transient-dependent path. A new geometry receipt drops all prior witnesses.
+    private sealed class PositionWitnessMemo
+    {
+        private RigidContact[]? _geometry;
+        private ContactBody[]? _unchangedInputs;
+        private readonly Dictionary<RigidContact, Witness> _entries = new();
+        private readonly record struct Pose(PhysicsVector3 Position, PhysicsQuaternion Orientation)
+        {
+            internal static Pose From(ContactBody body) => new(body.State.Position, body.State.Orientation);
+        }
+        private readonly record struct Witness(Pose OriginalA, Pose OriginalB, Pose CurrentA, Pose CurrentB,
+            PhysicsVector3 A, PhysicsVector3 B, long Depth);
+        internal void BeginGeometry(RigidContact[] geometry)
+        {
+            if (ReferenceEquals(_geometry, geometry)) return;
+            _geometry = geometry; _entries.Clear(); _unchangedInputs = null;
+        }
+        internal bool RepeatUnchanged(ContactBody[] bodies) => _unchangedInputs is { } prior && Same(prior, bodies);
+        internal void RememberIteration(ContactBody[] before, ContactBody[] after)
+            => _unchangedInputs = Same(before, after) ? before : null;
+        internal static bool Same(ContactBody[] a, ContactBody[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i].State != b[i].State || a[i].IsStatic != b[i].IsStatic || !ReferenceEquals(a[i].Geometry, b[i].Geometry)
+                    || a[i].IsKinematic != b[i].IsKinematic || a[i].KinematicYawRateRaw != b[i].KinematicYawRateRaw
+                    || a[i].KinematicAngularVelocity != b[i].KinematicAngularVelocity
+                    || a[i].CoupledControllerContext != b[i].CoupledControllerContext) return false;
+            return true;
+        }
+        internal bool TryRead(RigidContact contact, ContactBody originalA, ContactBody originalB,
+            ContactBody currentA, ContactBody currentB, out (PhysicsVector3 A, PhysicsVector3 B, long Depth) result)
+        {
+            if (_entries.TryGetValue(contact, out var held) && held.OriginalA == Pose.From(originalA)
+                && held.OriginalB == Pose.From(originalB) && held.CurrentA == Pose.From(currentA)
+                && held.CurrentB == Pose.From(currentB))
+            { result = (held.A, held.B, held.Depth); return true; }
+            result = default; return false;
+        }
+        internal void Remember(RigidContact contact, ContactBody originalA, ContactBody originalB,
+            ContactBody currentA, ContactBody currentB, (PhysicsVector3 A, PhysicsVector3 B, long Depth) result)
+        {
+            // Successful exact arithmetic only; storage is bounded by this contact
+            // array's capacity. Velocity/momentum are not inputs to this expression.
+            if (_entries.Count >= MaximumCache && !_entries.ContainsKey(contact)) return;
+            _entries[contact] = new(Pose.From(originalA), Pose.From(originalB), Pose.From(currentA), Pose.From(currentB),
+                result.A, result.B, result.Depth);
+        }
+    }
+}

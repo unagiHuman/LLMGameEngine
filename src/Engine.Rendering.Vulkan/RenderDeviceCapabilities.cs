@@ -24,6 +24,8 @@ public sealed class RenderDeviceCapabilities
     /// <summary>RGBA32 float sampled color attachment and independent write masks for the optional third Forward output.</summary>
     public bool SurfaceDataSupported { get; }
     public bool MotionSamplingSupported {get;}
+    /// <summary>RGBA32F Cube image upload, explicit LOD and linear filtering through the generic Compute executor. Missing declared facts remain false.</summary>
+    public bool CubeSamplingSupported {get;}
     public bool ColorTransferOutput { get; }
     public uint MaxColorAttachments { get; }
     public uint MaxStorageBufferRange { get; }
@@ -45,7 +47,7 @@ public sealed class RenderDeviceCapabilities
         uint maxPushConstantsSize, string depthFormat, bool externalGpuSharing,
         IEnumerable<string>? implementations = null, bool isHardware = true,
         string backend = "vulkan-forward-v1", string origin = "declared",
-        string target = "windows", IEnumerable<string>? features = null, bool surfaceDataSupported = true,bool motionSamplingSupported=true)
+        string target = "windows", IEnumerable<string>? features = null, bool surfaceDataSupported = true,bool motionSamplingSupported=true,bool cubeSamplingSupported=false)
     {
         if (deviceName is not { Length: > 0 and <= 256 } || apiVersion is not { Length: > 0 and <= 32 }
             || depthFormat is null || depthFormat.Length > 48 || !Identifier(backend) || !Identifier(origin))
@@ -59,6 +61,7 @@ public sealed class RenderDeviceCapabilities
         HdrColorAttachmentSampled = hdrColorAttachmentSampled; DepthAttachmentSampled = depthAttachmentSampled;
         SurfaceDataSupported=surfaceDataSupported;
         MotionSamplingSupported=motionSamplingSupported;
+        CubeSamplingSupported=cubeSamplingSupported;
         ColorTransferOutput = colorTransferOutput; MaxColorAttachments = maxColorAttachments;
         MaxStorageBufferRange = maxStorageBufferRange; MaxComputeWorkGroupInvocations = maxComputeWorkGroupInvocations;
         MaxPushConstantsSize = maxPushConstantsSize; DepthFormat = depthFormat; ExternalGpuSharing = externalGpuSharing;
@@ -82,13 +85,18 @@ public sealed class RenderDeviceCapabilities
             && MaxStorageBufferRange >= 64u * 1024 * 1024 && MaxComputeWorkGroupInvocations >= 64;
         if (color)
         {
-            compatible.AddRange(["color-shader-v1", "tone-v1", "bloom-v1", "fxaa-v1", "history-v1", "numeric-compute-v1", "buffer-copy-v1", "sampled-image-v1"]);
+            if(Target=="windows"&&features.Contains("forward-additive-hdr-v1",StringComparer.Ordinal))compatible.Add("forward-additive-hdr-v1");
+            if(Target=="windows"&&features.Contains("forward-premultiplied-hdr-v1",StringComparer.Ordinal))compatible.Add("forward-premultiplied-hdr-v1");
+            if(Target=="windows"&&MaxColorAttachments>=7&&features.Contains(MaterialShaderAuthoring.TransparentTemporalCapability,StringComparer.Ordinal))compatible.Add(MaterialShaderAuthoring.TransparentTemporalCapability);
+            if(Target=="windows")compatible.AddRange(["compute-geometry-v1","compute-geometry-history-v1",ColorPipelinePlan.NumericHistoryInputCapability,ColorPipelinePlan.ScopedHistoryCapability,ColorPipelinePlan.ForwardMaterialFieldCapability,ColorPipelinePlan.TransparentLayerHistoryAppearanceCapability]);
+            compatible.AddRange(["color-shader-v1", "tone-v1", "bloom-v1", "fxaa-v1", "history-v1", "numeric-compute-v1", "numeric-compute-pair-v1", "buffer-copy-v1", "sampled-image-v1"]);
             // Initial Deferred uses at least three RGBA32F Surface planes plus a uint identity attachment.
             // Layout-specific format/extent and total attachment queries still run before GPU resource creation.
-            if (Target=="windows" && MaxColorAttachments>=4) compatible.Add("deferred-surface-v1");
+            if (Target=="windows" && MaxColorAttachments>=4) { compatible.Add("deferred-surface-v1"); compatible.Add(MaterialShaderAuthoring.FieldCapability); compatible.Add(RenderDeferredLayerDefinition.Capability); }
             if (DepthAttachmentSampled) compatible.Add("depth-sampling-v1");
             if (SurfaceDataSupported&&MaxColorAttachments>=3) compatible.Add("surface-data-v1");
             if(MotionSamplingSupported)compatible.Add("rigid-motion-v1");
+            if(CubeSamplingSupported)compatible.Add("hdr-cube-sampling-v1");
         }
         return compatible.ToArray();
     }

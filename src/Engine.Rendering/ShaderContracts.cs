@@ -70,7 +70,7 @@ public readonly struct ShaderExpr<T> where T : struct
     public static ShaderExpr<T> operator /(ShaderExpr<T> a, ShaderExpr<T> b) => a.Owner.Divide(a, b);
 }
 
-internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed }
+internal enum ShaderOperation { Input, Uniform, Constant, Add, Subtract, Multiply, Divide, Scale, Broadcast, Rgb, Compose, Max, Min, Dot, Lerp, Saturate, Exp, Pow, Less, Select, LinearToSrgb, Native, Sample2D, DirectLighting, SampleCube, ViewWorldPosition, ViewDepth, ViewDistance, ViewValid, ViewProjectedUv, ViewProjectedDepth, ViewProjectedValid, ViewEye, ViewTexelUv, ViewIncidentDirection, ViewTexelSize, SampleSurfaceIdentity, Sample2DWhen, ViewDepthMonotonic, ShadowVisibility, DirectLightingShadowed, SampleBufferTexel, PreviousViewProjectedUv, PreviousViewProjectedDepth, PreviousViewProjectedValid, When, ViewProjectedViewDepth, Components, FoldIndex, FoldAccumulator, FoldRange, PreviousViewIncidentDirection, PreviousViewIncidentValid }
 internal sealed record ShaderNode(int Id, ShaderOperation Operation, ShaderValueType Type, ShaderSemantic Semantic,
     int[] Arguments, float[] Values, string? Name, ShaderSourceSpan Source);
 public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueType Type, ShaderSemantic Semantic,
@@ -79,12 +79,25 @@ public sealed record ShaderNodeInspection(int Id, string Operation, ShaderValueT
 /// <summary>Five typed opaque Surface fields from one builder; Normal is explicitly in world space.</summary>
 public sealed record ShaderMaterialSurface(ShaderExpr<ShaderFloat4> BaseColor,ShaderExpr<ShaderFloat> Metallic,
     ShaderExpr<ShaderFloat> Roughness,ShaderExpr<ShaderFloat3> Emission,ShaderExpr<ShaderFloat3> Normal)
-{ public ShaderExpr<ShaderFloat3>? LightingRadiance {get;init;} }
+{ public ShaderExpr<ShaderFloat3>? LightingRadiance {get;init;} public ShaderMaterialTemporalSurface? Temporal {get;init;} }
+/// <summary>Explicit previous corresponding world point and exact nonzero identity. Invalid/newborn points reject History;
+/// Reactive is a finite unit confidence loss. This does not change authoritative simulation state.</summary>
+public sealed record ShaderMaterialTemporalSurface(ShaderExpr<ShaderFloat3> PreviousWorldPosition,ShaderExpr<ShaderBool> Valid,
+    ShaderExpr<ShaderFloat> Identity,ShaderExpr<ShaderFloat> Reactive);
+public sealed record ShaderTemporalSurfaceOutputs(int PreviousWorldPosition,int Valid,int Identity,int Reactive);
 /// <summary>Owned immutable field-to-node mapping retained in canonical IR and package inspection.</summary>
-public sealed record ShaderSurfaceOutputs(int BaseColor,int Metallic,int Roughness,int Emission,int Normal,[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]int? LightingRadiance=null);
+public sealed record ShaderSurfaceOutputs(int BaseColor,int Metallic,int Roughness,int Emission,int Normal,[property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]int? LightingRadiance=null)
+{[System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public ShaderTemporalSurfaceOutputs? Temporal {get;init;}}
+/// <summary>One named numeric float4 root of a same-graph Compute pair.</summary>
+public readonly record struct ShaderComputeOutput(string Name, ShaderExpr<ShaderFloat4> Value);
+/// <summary>Immutable name-to-node identity retained by a paired Compute program.</summary>
+public sealed record ShaderComputeOutputNode(string Name, int NodeId);
+/// <summary>Exactly two ordered numeric outputs, evaluated together by one Compute invocation.</summary>
+public sealed record ShaderComputePairOutputs(ShaderComputeOutputNode First, ShaderComputeOutputNode Second);
 /// <summary>CPU expression values before lighting and before normal normalization.</summary>
 public readonly record struct MaterialSurfaceValue(Vector4 BaseColor,float Metallic,float Roughness,Vector3 Emission,Vector3 Normal)
-{public Vector3? LightingRadiance {get;init;}}
+{public Vector3? LightingRadiance {get;init;}public MaterialTemporalSurfaceValue? Temporal {get;init;}}
+public sealed record MaterialTemporalSurfaceValue(Vector3 PreviousWorldPosition,bool Valid,float Identity,float Reactive);
 
 /// <summary>An owned, validated expression program. Returned graph data is isolated from the compiled program.</summary>
 public sealed class ShaderProgram
@@ -93,11 +106,28 @@ public sealed class ShaderProgram
     private readonly ShaderNativeFunction[] nativeFunctions;
     private readonly ShaderParameter[] parameters;
     private readonly ShaderResourceBinding[] resources;
+    private readonly string[] outlinedComputeNativeFunctions;
     public const int SchemaVersion = 1;
     public string EntryPoint { get; }
     public ShaderStage Stage { get; }
-    public int IrSchemaVersion => RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
+    public int IrSchemaVersion => RenderPreviousViewShader.RequiresIncidentDirection(this)?30:UsesFoldRanges?29:UsesOutlinedComputeNativeFunctions?28:UsesNumericComponents?27:SurfaceOutputs?.Temporal is not null?26:RenderViewShader.RequiresProjectedViewDepth(this)?25:UsesConditionalRegions || UsesComputeConstantProofs ? 24 : UsesOutlinedComputeValidation?23:RenderShadowSampling.RequiresInterpolated(this)?22:RenderPreviousViewShader.RequiresPreviousView(this)?21:nodes.Any(n=>n.Operation==ShaderOperation.SampleBufferTexel)?20:ComputePairOutputs is not null?19:RenderCubeSampling.IsGeneric(this)?RenderCubeSampling.IrSchemaVersion:RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
+    /// <summary>Explicit compiler policy: built-in Compute finite/exponential checks, guarded division and
+    /// raw-buffer reads remain function calls on the verified target. Authored Native functions are unaffected.</summary>
+    public bool UsesOutlinedComputeValidation { get; }
+    /// <summary>Explicit pure Native call policy. Returned names are copied and sorted; this does not
+    /// change Native signatures, expressions or eager Compute validation.</summary>
+    public string[] OutlinedComputeNativeFunctions => [..outlinedComputeNativeFunctions];
+    public bool UsesOutlinedComputeNativeFunctions => outlinedComputeNativeFunctions.Length!=0;
+    /// <summary>Explicit scoped conditional execution; inactive body expressions are not evaluated.</summary>
+    public bool UsesConditionalRegions => nodes.Any(n => n.Operation == ShaderOperation.When);
+    /// <summary>Explicit numerical Float4 component selection, available to Compute programs.</summary>
+    public bool UsesNumericComponents => nodes.Any(n => n.Operation == ShaderOperation.Components);
+    /// <summary>Bounded non-unrolled numerical Compute loops, with saved lexical accumulator scope.</summary>
+    public bool UsesFoldRanges => nodes.Any(n => n.Operation is ShaderOperation.FoldRange or ShaderOperation.FoldIndex or ShaderOperation.FoldAccumulator);
+    /// <summary>Reuse validation of finite numeric literals when emitting numerical Compute checks.</summary>
+    public bool UsesComputeConstantProofs { get; }
     public ShaderSurfaceOutputs? SurfaceOutputs {get;}
+    public ShaderComputePairOutputs? ComputePairOutputs {get;}
     public int OutputNodeId { get; }
     public ShaderSemantic OutputSemantic => nodes[OutputNodeId].Semantic;
     public string CanonicalJson { get; }
@@ -111,10 +141,27 @@ public sealed class ShaderProgram
     internal ReadOnlySpan<ShaderNativeFunction> NativeData => nativeFunctions;
     internal ReadOnlySpan<ShaderResourceBinding> ResourceData => resources;
     internal ShaderProgram(string entry, int output, ShaderNode[] nodes, ShaderNativeFunction[] functions,ShaderStage stage=ShaderStage.Compute,
-        ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null)
+        ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
+        bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null)
     {
         if(!Enum.IsDefined(stage))throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Unknown Shader stage.");
-        EntryPoint = entry; OutputNodeId = output;Stage=stage;SurfaceOutputs=surfaceOutputs;
+        if(usesOutlinedComputeValidation&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:stage.ToString());
+        string[] selected=outlinedComputeNativeFunctions is null?[]:outlinedComputeNativeFunctions.ToArray();
+        if(selected.Length>ShaderGraphBuilder.MaximumNativeFunctions || selected.Any(name=>!ShaderTypes.Identifier(name))
+            || selected.Distinct(StringComparer.Ordinal).Count()!=selected.Length)
+            throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_NAMES","Outlined Native names must be unique bounded identifiers, at most 32.");
+        if(selected.Length!=0&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_STAGE","Outlined Native functions require the Compute stage.",actual:stage.ToString());
+        foreach(string name in selected)
+        {
+            var function=functions.FirstOrDefault(function=>function.Name==name);
+            if(function is null)throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_UNDEFINED","An outlined Native function must be declared.",actual:name);
+            if(!function.Stages.Contains(ShaderStage.Compute))throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_STAGE","An outlined Native function must support Compute.",actual:name);
+        }
+        this.outlinedComputeNativeFunctions=selected.Order(StringComparer.Ordinal).ToArray();
+        EntryPoint = entry; OutputNodeId = output;Stage=stage;SurfaceOutputs=surfaceOutputs;ComputePairOutputs=computePairOutputs;
+        UsesOutlinedComputeValidation=usesOutlinedComputeValidation;
+        if(usesComputeConstantProofs&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_PROOF_STAGE","Finite literal proof reuse requires the Compute stage.",actual:stage.ToString());
+        UsesComputeConstantProofs=usesComputeConstantProofs;
         this.nodes = nodes.Select(node => node with { Arguments = [.. node.Arguments], Values = [.. node.Values] }).ToArray();
         nativeFunctions = functions.Select(ShaderTypes.Copy).ToArray();
         this.resources = resources is null ? [] : resources.OrderBy(resource => resource.Name, StringComparer.Ordinal).ToArray();
@@ -130,7 +177,7 @@ public sealed record ShaderTargetProfile(string CompilerId = "slang-2026.19", st
 public sealed record ShaderPackageManifest(int SchemaVersion, string IrSha256, string SourceSha256, string CacheKey,
     string CompilerId, string Backend, string Profile, string BindingAbi, string EntryPoint, string Stage,
     ShaderSemantic OutputSemantic, ShaderParameter[] Parameters, string[] Capabilities)
-{public ShaderSurfaceOutputs? SurfaceOutputs{get;init;}}
+{public ShaderSurfaceOutputs? SurfaceOutputs{get;init;}public ShaderComputePairOutputs? ComputePairOutputs{get;init;}}
 
 /// <summary>Generation evidence, not a claim that a compiler, Reflection or GPU execution has succeeded.</summary>
 public sealed class ShaderBuildResult

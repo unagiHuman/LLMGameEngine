@@ -18,7 +18,6 @@ public sealed partial class RenderSceneBuilder
     public long Revision { get; private set; }
     public RenderSceneChange? LastChange => lastChange is null ? null : lastChange with { Subjects = lastChange.Subjects.ToArray() };
 
-    public RenderSceneBuilder() { }
 
     public RenderGeometryHandle CreateGeometry(ForwardMesh geometry) { AddMesh(geometry); return GetGeometry(geometry.Id); }
     public RenderTextureHandle CreateTexture(string id, Texture2DAsset texture) { AddTexture(id, texture); return GetTexture(id); }
@@ -59,8 +58,8 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetGeometry(string id, ForwardMesh value)
     {
         BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); ArgumentNullException.ThrowIfNull(value); value.Validate();
-        RequireMatchingId(id, value.Id); _ = Find(meshes, id); var copy = CopyMesh(value);
-        meshes[id] = copy; Changed(RenderSceneChangeImpact.Resources); return this;
+        RequireMatchingId(id, value.Id); var previous=Find(meshes, id); var copy = CopyMesh(value);
+        meshes[id] = copy; InvalidateVertexReceipts(previous); Changed(RenderSceneChangeImpact.Resources); return this;
     }
 
     public RenderSceneBuilder SetInstanceGeometry(RenderInstanceHandle instance, RenderGeometryHandle geometry)
@@ -69,7 +68,7 @@ public sealed partial class RenderSceneBuilder
     {
         BeginEdit(RenderSceneElementKind.Instance, instanceId); Id(instanceId); Id(geometryId);
         var instance = Find(instances, instanceId); _ = Find(meshes, geometryId);
-        instances[instanceId] = instance with { MeshId = geometryId }; Changed(RenderSceneChangeImpact.Topology); return this;
+        instances[instanceId] = instance with { MeshId = geometryId }; if(instance.MeshId!=geometryId)vertexValidationReceipts.Remove(instanceId); Changed(RenderSceneChangeImpact.Topology); return this;
     }
     public RenderSceneBuilder SetInstanceMaterial(RenderInstanceHandle instance, RenderMaterialHandle material)
     { ValidateHandle(instance); ValidateHandle(material); return SetInstanceMaterial(instance.Id, material.Id); }
@@ -172,7 +171,7 @@ public sealed partial class RenderSceneBuilder
         var entry = Find(materials, material.Id); var binding = entry.Material.ProgramBinding ?? throw new RenderContractException("SCENE_BUILDER_PROGRAM_MISSING");
         var values = binding.Textures.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (!values.ContainsKey(name)) { diagnosticPath = [diagnosticSubject!, "texture:" + name]; throw new RenderContractException("SCENE_BUILDER_TEXTURE_BINDING_MISSING"); }
-        values[name] = texture; var updated = new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, values);
+        values[name] = texture; var updated = new MaterialProgramBinding(binding.ProgramId, binding.Uniforms, values,binding.Lighting,binding.Cubes,binding.Shadows,binding.Fields);
         materials[material.Id] = entry with { Material = entry.Material with { ProgramBinding = updated }, GeneratedIdentity = true };
         Changed(RenderSceneChangeImpact.Resources); return this;
     }
@@ -184,7 +183,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder Remove(RenderDirectionalLightHandle light) { ValidateHandle(light); return RemoveDirectionalLight(light.Id); }
     public RenderSceneBuilder Remove(RenderInstanceHandle instance) { ValidateHandle(instance); return RemoveInstance(instance.Id); }
     public RenderSceneBuilder RemoveGeometry(string id)
-    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); _ = Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key)); meshes.Remove(id); Unregister(RenderSceneElementKind.Geometry, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Geometry, id); Id(id); var previous=Find(meshes, id); Referenced(instances.Where(p => p.Value.MeshId == id).Select(p => "Instance:" + p.Key)); meshes.Remove(id); InvalidateVertexReceipts(previous); Unregister(RenderSceneElementKind.Geometry, id); return this; }
     public RenderSceneBuilder RemoveMaterial(string id)
     { BeginEdit(RenderSceneElementKind.Material, id); Id(id); _ = Find(materials, id); Referenced(instances.Where(p => p.Value.MaterialId == id).Select(p => "Instance:" + p.Key)); materials.Remove(id); Unregister(RenderSceneElementKind.Material, id); return this; }
     public RenderSceneBuilder RemoveTexture(string id)
@@ -194,7 +193,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder RemoveDirectionalLight(string id)
     { BeginEdit(RenderSceneElementKind.DirectionalLight, id); Id(id); _ = Find(lights, id); lights.Remove(id); Unregister(RenderSceneElementKind.DirectionalLight, id); return this; }
     public RenderSceneBuilder RemoveInstance(string id)
-    { BeginEdit(RenderSceneElementKind.Instance, id); Id(id); var instance = Find(instances, id); instances.Remove(id); objectIds.Remove(instance.ObjectId); Unregister(RenderSceneElementKind.Instance, id); return this; }
+    { BeginEdit(RenderSceneElementKind.Instance, id); Id(id); var instance = Find(instances, id); instances.Remove(id); objectIds.Remove(instance.ObjectId); vertexValidationReceipts.Remove(id); Unregister(RenderSceneElementKind.Instance, id); return this; }
 
     public RenderSceneFrame BuildFrame(ForwardBinding binding, RenderCameraHandle camera, RenderDirectionalLightHandle? light = null,
         string profile = "Desktop", bool shadowEnabled = true, bool instanced = true)
@@ -222,6 +221,8 @@ public sealed partial class RenderSceneBuilder
             var result = new RenderSceneEditResult(true, nextRevision, publishedChange with { Subjects = publishedChange.Subjects.ToArray() }, []);
             meshes = candidate.meshes; materials = candidate.materials; textures = candidate.textures; cameras = candidate.cameras;
             lights = candidate.lights; instances = candidate.instances; objectIds = candidate.objectIds; ui = candidate.ui; generations = candidate.generations;
+            vertexValidationReceipts=candidate.vertexValidationReceipts;vertexScans=candidate.vertexScans;vertexScanReuses=candidate.vertexScanReuses;
+            cameraHeadroomReuses=candidate.cameraHeadroomReuses;cameraHeadroomFallbacks=candidate.cameraHeadroomFallbacks;
             Revision = nextRevision;
             lastChange = publishedChange;
             return result;
@@ -247,11 +248,13 @@ public sealed partial class RenderSceneBuilder
                 _ => []
             })).ToArray());
 
-    private RenderSceneBuilder CloneForEdit() => new()
+    private RenderSceneBuilder CloneForEdit() => new(legacyBuilderValidation)
     {
         owner = owner, meshes = new(meshes, StringComparer.Ordinal), materials = new(materials, StringComparer.Ordinal),
         textures = new(textures, StringComparer.Ordinal), cameras = new(cameras, StringComparer.Ordinal), lights = new(lights, StringComparer.Ordinal),
-        instances = new(instances, StringComparer.Ordinal), objectIds = new(objectIds), ui = new(ui), generations = new(generations), Revision = Revision, staged = true
+        instances = new(instances, StringComparer.Ordinal), objectIds = new(objectIds), ui = new(ui), generations = new(generations), Revision = Revision, staged = true,
+        vertexValidationReceipts=new(vertexValidationReceipts,StringComparer.Ordinal),vertexScans=vertexScans,vertexScanReuses=vertexScanReuses,
+        cameraHeadroomReuses=cameraHeadroomReuses,cameraHeadroomFallbacks=cameraHeadroomFallbacks
     };
     private RenderSceneEditResult EditFailure(string code, string message, long expectedRevision) => new(false, Revision, null,
         [RenderingAuthoringDiagnostics.Create(code, message, subject: "Scene", expected: expectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),

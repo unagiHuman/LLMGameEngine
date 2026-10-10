@@ -1,0 +1,295 @@
+using System.Diagnostics;
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed record RenderGpuInFlightObservation(int Capacity, int Pending, int PeakPending,
+    long SubmittedFrames, long CompletedFrames, int SubmissionsBeforeFirstCompletion,
+    long UploadAllocationBytes, long UploadBytes, long OwnerFenceWaits);
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private sealed class GpuFrameSlot(bool legacySnapshots)
+    {
+        internal CommandPool Pool; internal CommandBuffer Command; internal Fence Fence;
+        internal NativeBuffer? Upload;
+        internal readonly List<NativeBuffer> RetainedUploads = [];
+        internal DescriptorPool EffectPool;
+        internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
+        internal readonly Dictionary<string,NativeBuffer> GeometryReceipts=new(StringComparer.Ordinal);
+        internal readonly RenderGpuUploadStaging<NativeBuffer> Uploads = new(legacySnapshots);
+        internal RenderThreadDeferredCompletion<RenderFrameCompletion>? Completion;
+        internal RenderOwnedMeshCopyCache.Batch? MeshCopies;
+        internal SharedGpuPublication Publication;
+        internal Action? Finish;
+        internal long Serial, RendererId, Enqueued, Started;
+        internal long PreparationStarted,AssetsReady,Prepared,SubmittedAt;
+        internal int Parameters;
+        internal bool Submitted;
+    }
+    private readonly List<GpuFrameSlot> _gpuFrames = [];
+    private readonly Queue<GpuFrameSlot> _pendingGpuFrames = new(2);
+    private GpuFrameSlot? _recordingGpuFrame;
+    private CommandBuffer _baseCommandForFrames;
+    private Fence _baseFenceForFrames;
+    private int _gpuFramesPeak, _gpuFramesBeforeFirstCompletion;
+    private long _gpuFramesSubmitted, _gpuFramesCompleted, _gpuFrameUploadBytes, _gpuFrameWaits;
+    private readonly bool _legacyGpuUploadSnapshots=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_GPU_UPLOAD_SNAPSHOTS")=="1";
+    private long _retiredGpuUploadAppends,_retiredGpuUploadReuses,_retiredGpuUploadGrowths,_retiredGpuUploadCopiedBytes;
+    private long _directWriteCalls,_directWriteBytes;
+    internal bool HasPendingGpuFrames => _pendingGpuFrames.Count != 0;
+    internal void ConfigureGpuFramesInFlight(int capacity)
+    {
+        Own(); if (capacity == 1) return;
+        if (capacity != 2) throw new RenderContractException("GPU_FRAMES_CAPACITY");
+        if(_pipelinePaths?.ColorPipeline?.UsesViewHistory==true||UsesTransparentTemporal)throw new RenderContractException("SCOPED_HISTORY_FORWARD_GPU1_REQUIRED");
+        if (!_gpuPresentation || !FusedDeferredFrame) throw new RenderContractException("GPU_FRAMES_FUSED_DEFERRED_REQUIRED");
+        if (_gpuProfileEnabled) throw new RenderContractException("GPU_FRAMES_PROFILE_UNSUPPORTED");
+        if (_legacySharedCopy || _legacyCpuPreparation) throw new RenderContractException("GPU_FRAMES_LEGACY_UNSUPPORTED");
+        _baseCommandForFrames=_command;_baseFenceForFrames=_fence;
+        for (int i = 0; i < capacity; i++)
+        {
+            var slot = new GpuFrameSlot(_legacyGpuUploadSnapshots); _gpuFrames.Add(slot);
+            var create = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo,
+                QueueFamilyIndex = DeviceInfo.QueueFamily, Flags = CommandPoolCreateFlags.ResetCommandBufferBit };
+            Check(_vk.CreateCommandPool(_device, in create, null, out slot.Pool), "FramePool"); Created();
+            var allocate = new CommandBufferAllocateInfo { SType = StructureType.CommandBufferAllocateInfo,
+                CommandPool = slot.Pool, Level = CommandBufferLevel.Primary, CommandBufferCount = 1 };
+            Check(_vk.AllocateCommandBuffers(_device, in allocate, out slot.Command), "FrameCommand");
+            var fence = new FenceCreateInfo { SType = StructureType.FenceCreateInfo };
+            Check(_vk.CreateFence(_device, in fence, null, out slot.Fence), "FrameFence"); Created();
+            CreateGpuFrameDescriptors(slot);
+            foreach(var stream in _geometryStreams.Values)slot.GeometryReceipts.Add(stream.Input.MeshId,Buffer(16,BufferUsageFlags.TransferDstBit));
+        }
+    }
+    private void CreateGpuFrameDescriptors(GpuFrameSlot slot)
+    {
+        uint sampled=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0));
+        uint storage=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
+        uint samplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));
+        DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,(uint)_effectSteps.Count+sampled);
+        sizes[1]=new(DescriptorType.StorageBuffer,(uint)_effectSteps.Count*4+storage);if(samplers>0)sizes[2]=new(DescriptorType.Sampler,samplers);
+        var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=samplers>0?3u:2u,PPoolSizes=sizes};
+        Check(_vk.CreateDescriptorPool(_device,in pool,null,out slot.EffectPool),"CreateFrameEffectPool");Created();
+        foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9)))
+        {
+            var layout=_colorDescriptorLayouts.GetValueOrDefault(step.Id,_effectDescriptorLayout);
+            var allocate=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=slot.EffectPool,DescriptorSetCount=1,PSetLayouts=&layout};
+            Check(_vk.AllocateDescriptorSets(_device,in allocate,out DescriptorSet set),"AllocateFrameEffectSet");Created();slot.EffectSets.Add(step.Id,set);
+            WriteEffectDescriptors(step,set);
+        }
+    }
+    internal RenderGpuInFlightObservation InspectGpuInFlight()
+    {
+        Own(); return new(_gpuFrames.Count == 0 ? 1 : _gpuFrames.Count, _pendingGpuFrames.Count,
+            _gpuFramesPeak, _gpuFramesSubmitted, _gpuFramesCompleted, _gpuFramesBeforeFirstCompletion,
+            _gpuFrames.Sum(s => (long)(s.Upload?.Allocation ?? 0)+s.RetainedUploads.Sum(b=>(long)b.Allocation)), _gpuFrameUploadBytes, _gpuFrameWaits);
+    }
+    /// <summary>Managed slot snapshots and separate non-slot Write counters, including after Dispose.
+    /// This does not measure native staging capacity, GPU time or completed GPU work.</summary>
+    public RenderGpuUploadObservation InspectGpuUploads()
+    {
+        if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
+        int count=0,capacity=0,pending=0,terminal=0;long storage=0;
+        long appends=_retiredGpuUploadAppends,reuses=_retiredGpuUploadReuses,growths=_retiredGpuUploadGrowths,copied=_retiredGpuUploadCopiedBytes;
+        foreach(var slot in _gpuFrames)
+        {
+            var value=slot.Uploads.Inspect();count+=value.Count;capacity+=value.Capacity;
+            if(value.Pending)pending++;if(value.Terminal)terminal++;storage+=value.StorageBytes;
+            appends+=value.Appends;reuses+=value.Reuses;growths+=value.Growths;copied+=value.CopiedBytes;
+        }
+        return new(_ownerThread,_legacyGpuUploadSnapshots?"legacy-snapshots":"slot-arena",_gpuFrames.Count,
+            count,capacity,pending,terminal,appends,reuses,growths,storage,copied,_directWriteCalls,_directWriteBytes);
+    }
+    internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderFramePacket packet, long id, long enqueued,
+        RenderThreadDeferredCompletion<RenderFrameCompletion>? target=null)
+    {
+        long preparationStarted=FrameTimingClock();
+        ValidateCompositionFrame(_pipelinePaths!.ColorPipeline!, packet.Scene, packet.SceneId);
+        RenderOwnedMeshCopyCache.Batch? batch=null;
+        var prepared = _ownedMeshCopies is null
+            ?packet.Scene.CopyForRendering(_cpuJobs is null?null:_cpuJobs.CopyFrames)
+            :packet.Scene.CopyForRendering(sources=>(batch=_ownedMeshCopies.Prepare(sources,_cpuJobs!.CopyFrames)).Copies);
+        return SubmitGpuFrame(prepared.Input, packet.Sequence, packet.OwnedParameterUpdates, [], id, enqueued,
+            prepared,preparationStarted,target,batch);
+    }
+    internal Task<RenderFrameCompletion> SubmitGpuFrame(RenderForwardFramePacket packet, long id, long enqueued,
+        RenderThreadDeferredCompletion<RenderFrameCompletion>? target=null)
+        => SubmitGpuFrame(packet.OwnedInput, packet.Sequence, [], packet.OwnedUniformUpdates, id, enqueued, null,FrameTimingClock(),target,null);
+    private Task<RenderFrameCompletion> SubmitGpuFrame(ForwardFrameInput input, long sequence,
+        IReadOnlyList<RenderShaderParameterUpdate> parameters,IReadOnlyList<RenderShaderUniformUpdate> uniforms, long id, long enqueued,
+        RenderSceneFrame.RenderInput? prepared,long preparationStarted,RenderThreadDeferredCompletion<RenderFrameCompletion>? target,
+        RenderOwnedMeshCopyCache.Batch? meshCopies)
+    {
+        Own();
+        // A caller may configure three CPU admission slots with two native slots.
+        // Backpressure the owner instead of rejecting an already accepted frame.
+        if (_gpuFrames.All(s => s.Completion is not null)) DrainGpuFrames();
+        var slot = _gpuFrames.First(s => s.Completion is null);
+        // Resource/layout replacement and new asset uploads run only with no pending native users.
+        // Values-only updates below are captured into private bytes for this frame's GPU upload.
+        PrepareGpuFrameAssets(input);
+        slot.Uploads.BeginFrame();
+        var command = _command; var fence = _fence;
+        slot.Completion = target??new(static()=>{});slot.MeshCopies=meshCopies;
+        slot.RendererId = id; slot.Enqueued = enqueued; slot.Started = Stopwatch.GetTimestamp();
+        slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
+        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null;
+        _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;
+        try
+        {
+            slot.Publication = ReserveSharedGpuPublication(sequence);
+            foreach (var update in parameters) SetShaderParameters(update.PassId, update.Values);
+            foreach (var update in uniforms) SetColorUniforms(update.PassId,update.Values);
+            // Parameter operations are individually accepted, not an all-pass transaction.
+            // Resend accepted values so a previous unsubmitted recording cannot leave
+            // CPU inspection ahead of the native buffer contents.
+            var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
+            for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
+                if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
+            ExecutePipelineCore(input, false, true, false, slot.Publication, prepared);
+            if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
+            slot.Uploads.MarkSubmitted();
+            var ticket = slot.Completion.Task;
+            _pendingGpuFrames.Enqueue(slot); _gpuFramesSubmitted++;
+            _gpuFramesPeak = Math.Max(_gpuFramesPeak, _pendingGpuFrames.Count);
+            if (_gpuFramesCompleted == 0) _gpuFramesBeforeFirstCompletion++;
+            return ticket;
+        }
+        catch (Exception error)
+        {
+            _frameUniformUploaded = false; _uploadedInstancePayload = null;
+            foreach(var material in _materials.Values)material.ValueHash="";
+            slot.Finish = null; slot.Completion.TrySetException(error); slot.Completion = null;slot.MeshCopies=null;
+            if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
+            else { slot.Uploads.AbortBeforeSubmit();ReleaseRetainedGpuUploads(slot); }
+            throw;
+        }
+        finally { _recordingGpuFrame = null; _command = command; _fence = fence; }
+    }
+    private void PrepareGpuFrameAssets(ForwardFrameInput input)
+    {
+        ForwardFrameValidation.Validate(input); ValidateMaterialPrograms(input.Scene);
+        if (_meshes.Keys.Concat(input.Scene.Meshes.Select(m => m.Id)).Distinct(StringComparer.Ordinal).Count() > 128
+            || _materials.Keys.Concat(input.Scene.Materials.Select(m => m.Id)).Distinct(StringComparer.Ordinal).Count() > 128)
+            throw new RenderContractException("GPU_CACHE_CAPACITY");
+        bool replace = input.Scene.Meshes.Any(m => !_meshes.TryGetValue(m.Id, out var old)
+            || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
+            || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes))
+            || input.Scene.Materials.Any(m => !_materials.TryGetValue(m.Id, out var old) || old.Hash != MaterialNativeHash(m));
+        if (replace)
+        {
+            DrainGpuFrames(); foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh);
+            foreach (var material in input.Scene.Materials) EnsureMaterial(material);
+        }
+    }
+    private void RecordGpuFrameUploads()
+    {
+        var slot = _recordingGpuFrame; if (slot is null) return;
+        var boundary = new MemoryBarrier { SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit,
+            DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit,
+            0, 1, in boundary, 0, null, 0, null);
+        int first=slot.Uploads.RecordedCount;
+        if(first==slot.Uploads.Count)return;
+        int count=slot.Uploads.ByteCount;
+        if (slot.Upload is null || slot.Upload.Bytes < (ulong)count)
+        {
+            var grown=Buffer((ulong)((count + 4095) / 4096 * 4096), BufferUsageFlags.TransferSrcBit);
+            if (slot.Upload is not null)
+            {
+                // Recorded CmdCopyBuffer entries keep their source Handle until this slot's
+                // successful Fence, even if another Begin/Record grows the native staging.
+                if(first>0)slot.RetainedUploads.Add(slot.Upload);else Free(slot.Upload);
+            }
+            slot.Upload = grown;
+        }
+        long uploadBytes=0;
+        for(int i=first;i<slot.Uploads.Count;i++)
+        {
+            var write=slot.Uploads.At(i);ulong offset=(ulong)write.SourceOffset;
+            WriteImmediate(slot.Upload, slot.Uploads.Read(i), offset);
+            var copy = new BufferCopy(offset, write.TargetOffset, (ulong)write.Length);
+            _vk.CmdCopyBuffer(_command, slot.Upload.Handle, write.Target.Handle, 1, in copy);
+            // Source and Post can write the same uniform/instance range during preparation.
+            // Preserve the last host write even when staged GPU copies overlap.
+            var ordered=new MemoryBarrier{SType=StructureType.MemoryBarrier,
+                SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.TransferWriteBit};
+            _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.TransferBit,
+                0,1,in ordered,0,null,0,null);
+            uploadBytes+=write.Length;
+        }
+        _gpuFrameUploadBytes += uploadBytes;slot.Uploads.Recorded();
+        var ready = new MemoryBarrier { SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
+            0, 1, in ready, 0, null, 0, null);
+    }
+    internal void PollGpuFrames()
+    {
+        if (_poisoned) return;
+        while (_pendingGpuFrames.TryPeek(out var slot))
+        {
+            var status = _vk.GetFenceStatus(_device, slot.Fence);
+            if (status == Result.NotReady) return;
+            try { Check(status, "GpuFramePoll"); CompleteGpuFrame(slot); }
+            catch (Exception error) { Poison("GPU frame completion: " + error.Message); FailGpuFrameTickets(error); throw; }
+        }
+    }
+    internal void DrainGpuFrames()
+    {
+        if (_recordingGpuFrame is not null) return;
+        while (_pendingGpuFrames.TryPeek(out var slot))
+        {
+            try
+            {
+                Fence fence = slot.Fence; _gpuFrameWaits++;
+                Check(_vk.WaitForFences(_device, 1, in fence, true, 10_000_000_000), "GpuFrameDrain");
+                CompleteGpuFrame(slot);
+            }
+            catch (Exception error) { Poison("GPU frame drain: " + error.Message); FailGpuFrameTickets(error); throw; }
+        }
+    }
+    private void CompleteGpuFrame(GpuFrameSlot slot)
+    {
+        long fenceObserved=FrameTimingClock();
+        _completed = slot.Serial;
+        _submissions.Add(new(slot.Serial, slot.Fence.Handle, 0, true));
+        if (_submissions.Count > 512) _submissions.RemoveAt(0);
+        slot.Finish!(); slot.Finish = null;
+        if(slot.MeshCopies is{} meshCopies)_ownedMeshCopies!.Commit(meshCopies);
+        slot.MeshCopies=null;
+        slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);
+        _lastReadbackObservation = new([], 0, slot.Serial, slot.Serial);
+        var completed = new RenderFrameCompletion(slot.RendererId, slot.Publication.Frame,
+            _lastReadbackObservation, slot.Enqueued, slot.Started, Stopwatch.GetTimestamp(), slot.Parameters);
+        _pendingGpuFrames.Dequeue(); _gpuFramesCompleted++;
+        completed=completed with{Temporal=CaptureGpuTemporalState(),Execution=_frameTimingEnabled
+            ?new(slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,completed.CompletedTicks,Stopwatch.Frequency):null};
+        var ticket = slot.Completion!; slot.Completion = null; ticket.TrySetResult(completed);
+    }
+    private void FailGpuFrameTickets(Exception error)
+    {
+        while (_pendingGpuFrames.TryDequeue(out var slot))
+        { slot.Completion?.TrySetException(error); slot.Completion = null; slot.Finish = null; slot.MeshCopies=null;slot.Uploads.FailSubmitted(); }
+    }
+    private void ReleaseRetainedGpuUploads(GpuFrameSlot slot)
+    {foreach(var buffer in slot.RetainedUploads)Free(buffer);slot.RetainedUploads.Clear();}
+    private void DestroyGpuFrameCommands()
+    {
+        FailGpuFrameTickets(new RenderContractException("GPU_FRAMES_CLOSED"));
+        foreach (var slot in _gpuFrames)
+        {
+            var uploads=slot.Uploads.Inspect();
+            _retiredGpuUploadAppends+=uploads.Appends;_retiredGpuUploadReuses+=uploads.Reuses;
+            _retiredGpuUploadGrowths+=uploads.Growths;_retiredGpuUploadCopiedBytes+=uploads.CopiedBytes;
+            slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);
+            if(slot.EffectPool.Handle!=0){_vk.DestroyDescriptorPool(_device,slot.EffectPool,null);Destroyed();foreach(var set in slot.EffectSets.Values)if(set.Handle!=0)Destroyed();}
+            if (slot.Fence.Handle != 0) { _vk.DestroyFence(_device, slot.Fence, null); Destroyed(); }
+            if (slot.Pool.Handle != 0) { _vk.DestroyCommandPool(_device, slot.Pool, null); Destroyed(); }
+        }
+        _gpuFrames.Clear();
+    }
+}

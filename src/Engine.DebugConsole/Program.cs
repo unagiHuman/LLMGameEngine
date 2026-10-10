@@ -12,6 +12,7 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if(args.Contains("--console-build-cache-probe",StringComparer.Ordinal))return ConsoleBuildCacheProbe.Run(args);
         if(args.Contains("--physics-development",StringComparer.Ordinal))return PhysicsDevelopmentProgram.Run(args);
 #if ENABLE_GAME_DEVELOPMENT
         if(args.Contains("--development-stream-suite",StringComparer.Ordinal))return DevelopmentStreamSuite.Run(args);

@@ -4,9 +4,20 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class SharedGpuPresenter
 {
+    private sealed record PreparedConnection(SharedGpuConnection Connection, List<ConsumerSlot> Slots);
+    private PreparedConnection? _preparedConnection;
+    private long _connectionReplacements;
+    public long ConnectionReplacements => _connectionReplacements;
+
     /// <summary>Import another producer's same-device, same-extent images without replacing the window or swapchain.
-    /// All received handles are adopted, including on failure. A failed import preserves the previous connection.</summary>
+    /// After owner/process guards accept the call, received handles are adopted even on import failure.
+    /// A failed import preserves the previous connection.</summary>
     public void ReplaceConnection(SharedGpuConnection connection)
+    { PrepareConnection(connection); CommitPreparedConnection(); }
+
+    /// <summary>Adopts and imports new handles while retaining the active imports. Presentation is
+    /// suspended until Commit/Cancel. A rejected producer transaction can cancel without losing the old connection.</summary>
+    public void PrepareConnection(SharedGpuConnection connection)
     {
         Own(); ArgumentNullException.ThrowIfNull(connection);
         if (connection.ConsumerProcessId != Environment.ProcessId || connection.ProducerProcessId != _connection.ProducerProcessId)
@@ -24,7 +35,7 @@ public sealed unsafe partial class SharedGpuPresenter
                 || descriptors.Length != 3 || received.Count != 9
                 || descriptors.Where((s, i) => s is null || s.Index != i || s.AllocationSize == 0 || s.MemoryHandle <= 0 || s.ReadyHandle <= 0 || s.ReleasedHandle <= 0).Any())
                 throw new RenderContractException("GPU_SHARED_RECONNECT_METADATA");
-            WaitPresent(); SharedGpuNative.Check(_vk.DeviceWaitIdle(_device), "ReconnectIdle");
+            DrainPresentContexts(); SharedGpuNative.Check(_vk.DeviceWaitIdle(_device), "ReconnectIdle");
             _connection = connection with { Slots = descriptors };
             ImportSlots();
         }
@@ -34,8 +45,24 @@ public sealed unsafe partial class SharedGpuPresenter
             _connection = previous; _slots = previousSlots; _pendingHandles = previousPending;
             throw;
         }
-        DestroyConnectionSlots(previousSlots);
-        _lastSequence = 0; _lastSlot = -1; _diagnosticRgba = null; _diagnosticSequence = 0;
+        _preparedConnection = new(_connection, _slots);
+        _connection = previous; _slots = previousSlots; _pendingHandles = previousPending;
+    }
+    /// <summary>No allocation or submission. Call after producer adoption succeeds, then acknowledge
+    /// the retired connection to the producer after this method has destroyed its imports.</summary>
+    public void CommitPreparedConnection()
+    {
+        Own(true);
+        var pending = _preparedConnection ?? throw new RenderContractException("GPU_SHARED_RECONNECT_NOT_PREPARED");
+        var previous = _slots;
+        _connection = pending.Connection; _slots = pending.Slots; _preparedConnection = null;
+        DestroyConnectionSlots(previous); _connectionReplacements++;
+        _lastSequence = 0; _lastSlot = -1; _lastCompletedSequence=0;_lastCompletedSlot=-1;_diagnosticRgba = null; _diagnosticSequence = 0;
+    }
+    public void CancelPreparedConnection()
+    {
+        Own(true); if (_preparedConnection is not { } pending) return;
+        _preparedConnection = null; DestroyConnectionSlots(pending.Slots);
     }
 
     private void DestroyConnectionSlots(List<ConsumerSlot> slots)

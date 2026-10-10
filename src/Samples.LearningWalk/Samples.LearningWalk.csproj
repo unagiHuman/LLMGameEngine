@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
+    <Compile Include="../Samples.PhysicsWalk/PhysicsWalkGame.cs" Link="PhysicsWalkGame.cs" />
+    <Compile Include="../Samples.PhysicsWalk/PhysicsWalkScene.cs" Link="PhysicsWalkScene.cs" />
+  </ItemGroup>
+</Project>

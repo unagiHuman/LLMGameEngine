@@ -1,0 +1,4 @@
+{
+  "type": "Samples.PrismAtrium.PrismAtriumSpatialCenterLiveModule",
+  "files": ["Scene.cs", "Pipeline.cs", "Module.cs"]
+}

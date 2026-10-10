@@ -7,6 +7,8 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private bool _gpuSharingSupported;
+    // Snapshot the comparison switch when this renderer is constructed, like the other legacy paths.
+    private readonly bool _legacySharedCopy=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_SHARED_COPY")=="1";
     private SharedGpuConnection? _sharedConnection;
     private nint _sharedConsumerProcess;
     private bool _sharedImported;
@@ -16,6 +18,11 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<SharedProducerSlot> _sharedSlots=[];
     private sealed class SharedProducerSlot
     {internal Image Image;internal DeviceMemory Memory;internal ulong Allocation;internal VkSemaphore Ready,Released;internal bool Initialized,Outstanding,ReleaseAcknowledged;internal long Sequence;internal SharedGpuSlotDescriptor? Descriptor;}
+    // Reservation has no slot mutation. The one returned frame is allocated before any submission,
+    // and the value ticket stays on the owner thread through Record -> Submit/Wait -> Commit.
+    private readonly record struct SharedGpuPublication(SharedGpuConnection Connection,SharedProducerSlot Slot,int Index,
+        bool Initialized,long PreviousSequence,long BeforeSubmitted,SharedGpuFrame Frame);
+    private long _sharedCopySubmitted;
     public SharedGpuConnection ConfigureGpuSharing(int consumerProcessId,uint width=1920,uint height=1080)
     {
         Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height);
@@ -47,17 +54,81 @@ public sealed unsafe partial class ForwardRenderer
     }
     internal SharedGpuFrame PublishSharedGpuImage(Image source,uint sourceWidth,uint sourceHeight,ImageLayout sourceLayout,long sequence)
     {
-        Own();var connection=_sharedConnection??throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");if(!_sharedImported)throw new RenderContractException("GPU_SHARED_IMPORT_ACK_REQUIRED");if(source.Handle==0||sourceWidth==0||sourceHeight==0||sequence<=_sharedSequence)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");int index=-1;for(int n=0;n<_sharedSlots.Count;n++){int candidate=(_sharedCursor+n)%_sharedSlots.Count;if(!_sharedSlots[candidate].Outstanding){index=candidate;break;}}if(index<0)throw new RenderContractException("GPU_SHARED_SLOTS_BUSY");var slot=_sharedSlots[index];
-        Begin();if(slot.Initialized)
+        var publication=ReserveSharedGpuPublication(sequence);
+        ValidateSharedGpuSource(source,sourceWidth,sourceHeight);
+        try
         {
-            if(!slot.ReleaseAcknowledged)throw new RenderContractException("GPU_SHARED_RELEASE_ACK_REQUIRED");SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SharedGpuNative.ExternalFamily,DeviceInfo.QueueFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
+            Begin();RecordSharedGpuPublication(publication,source,sourceWidth,sourceHeight,sourceLayout);
+            SubmitSharedGpuPublication(publication);return CommitSharedGpuPublication(publication);
+        }
+        catch{PoisonSubmittedSharedPublication(publication);throw;}
+    }
+    private SharedGpuPublication ReserveSharedGpuPublication(long sequence)
+    {
+        Own();var connection=_sharedConnection??throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
+        if(!_sharedImported)throw new RenderContractException("GPU_SHARED_IMPORT_ACK_REQUIRED");
+        if(sequence<=_sharedSequence)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");
+        int index=-1;for(int n=0;n<_sharedSlots.Count;n++){int candidate=(_sharedCursor+n)%_sharedSlots.Count;if(!_sharedSlots[candidate].Outstanding){index=candidate;break;}}
+        if(index<0)throw new RenderContractException("GPU_SHARED_SLOTS_BUSY");
+        var slot=_sharedSlots[index];if(slot.Initialized&&!slot.ReleaseAcknowledged)throw new RenderContractException("GPU_SHARED_RELEASE_ACK_REQUIRED");
+        return new(connection,slot,index,slot.Initialized,slot.Sequence,_submitted,new(connection.Id,index,sequence,connection.Width,connection.Height));
+    }
+    private void ValidateSharedGpuPublication(SharedGpuPublication publication)
+    {
+        Own();if(!ReferenceEquals(_sharedConnection,publication.Connection)||!_sharedImported
+            ||publication.Index<0||publication.Index>=_sharedSlots.Count||!ReferenceEquals(_sharedSlots[publication.Index],publication.Slot))
+            throw new RenderContractException("GPU_SHARED_CONNECTION");
+        var slot=publication.Slot;
+        if(slot.Outstanding||slot.Initialized!=publication.Initialized||slot.Sequence!=publication.PreviousSequence
+            ||publication.Frame.Sequence<=_sharedSequence)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");
+        if(slot.Initialized&&!slot.ReleaseAcknowledged)throw new RenderContractException("GPU_SHARED_RELEASE_ACK_REQUIRED");
+    }
+    private static void ValidateSharedGpuSource(Image source,uint sourceWidth,uint sourceHeight)
+    {if(source.Handle==0||sourceWidth==0||sourceHeight==0)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");}
+    // The caller owns Begin/End; this can append to the Post command without resetting it.
+    private void RecordSharedGpuPublication(SharedGpuPublication publication,Image source,uint sourceWidth,uint sourceHeight,ImageLayout sourceLayout)
+    {
+        ValidateSharedGpuPublication(publication);ValidateSharedGpuSource(source,sourceWidth,sourceHeight);
+        var slot=publication.Slot;var connection=publication.Connection;
+        if(slot.Initialized)
+        {
+            SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SharedGpuNative.ExternalFamily,DeviceInfo.QueueFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
         }
         else SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
         if(sourceLayout!=ImageLayout.TransferSrcOptimal)SharedGpuNative.Barrier(_vk,_command,source,sourceLayout,ImageLayout.TransferSrcOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.MemoryWriteBit,AccessFlags.TransferReadBit,PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit);
         SharedGpuNative.Blit(_vk,_command,source,sourceWidth,sourceHeight,slot.Image,connection.Width,connection.Height);
         if(sourceLayout!=ImageLayout.TransferSrcOptimal)SharedGpuNative.Barrier(_vk,_command,source,ImageLayout.TransferSrcOptimal,sourceLayout,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferReadBit,AccessFlags.MemoryReadBit|AccessFlags.MemoryWriteBit,PipelineStageFlags.TransferBit,PipelineStageFlags.AllCommandsBit);
         SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferDstOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,DeviceInfo.QueueFamily,SharedGpuNative.ExternalFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
-        Check(_vk.EndCommandBuffer(_command),"SharedEnd");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"SharedResetFence");CommandBuffer command=_command;VkSemaphore ready=slot.Ready,released=slot.Released;PipelineStageFlags stage=PipelineStageFlags.AllCommandsBit;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=1,PSignalSemaphores=&ready,WaitSemaphoreCount=slot.Initialized?1u:0u,PWaitSemaphores=slot.Initialized?&released:null,PWaitDstStageMask=slot.Initialized?&stage:null};Check(_vk.QueueSubmit(_queue,1,in submit,_fence),"SharedSubmit");_submitted++;Wait();slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=sequence;_sharedSequence=sequence;_sharedCursor=(index+1)%_sharedSlots.Count;return new(connection.Id,index,sequence,connection.Width,connection.Height);
+    }
+    private void SubmitSharedGpuPublication(SharedGpuPublication publication)
+    {
+        ValidateSharedGpuPublication(publication);var slot=publication.Slot;
+        Check(_vk.EndCommandBuffer(_command),"SharedEnd");Fence fence=_fence;Check(_vk.ResetFences(_device,1,in fence),"SharedResetFence");
+        CommandBuffer command=_command;VkSemaphore ready=slot.Ready,released=slot.Released;PipelineStageFlags stage=PipelineStageFlags.AllCommandsBit;
+        var submit=new SubmitInfo{SType=StructureType.SubmitInfo,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=1,PSignalSemaphores=&ready,
+            WaitSemaphoreCount=slot.Initialized?1u:0u,PWaitSemaphores=slot.Initialized?&released:null,PWaitDstStageMask=slot.Initialized?&stage:null};
+        long latencySubmit=LatencySubmitStart();var sharedResult=_vk.QueueSubmit(_queue,1,in submit,_fence);LatencySubmitEnd(latencySubmit);Check(sharedResult,"SharedSubmit");
+        _submitted++;_sharedCopySubmitted=_submitted;
+        if(_recordingGpuFrame is{} pending)
+        {
+            pending.Serial=_submitted;pending.Submitted=true;pending.SubmittedAt=FrameTimingClock();
+            slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
+            _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;
+        }
+        else Wait();
+    }
+    private SharedGpuFrame CommitSharedGpuPublication(SharedGpuPublication publication)
+    {
+        ValidateSharedGpuPublication(publication);
+        if(_sharedCopySubmitted<=publication.BeforeSubmitted||_completed!=_sharedCopySubmitted)throw new RenderContractException("GPU_SHARED_PUBLICATION_NOT_COMPLETED");
+        var slot=publication.Slot;slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
+        _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;return publication.Frame;
+    }
+    // Once native Submit was accepted, binary semaphore state cannot be rolled back. No success
+    // frame is returned on a later exception; this owner must follow the existing retirement path.
+    private void PoisonSubmittedSharedPublication(SharedGpuPublication publication)
+    {
+        if(_sharedCopySubmitted>publication.BeforeSubmitted&&!_poisoned)Poison("Shared publication failed after QueueSubmit; consumer connection must retire");
     }
     public void DisconnectGpuSharing(){Own();Check(_vk.DeviceWaitIdle(_device),"SharedDisconnectIdle");DestroyGpuSharing();}
     private void DestroyGpuSharing()
