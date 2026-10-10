@@ -1,0 +1,58 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param(
+    [ValidateSet(256,512,1000)][int[]]$Grains=@(256,512,1000),
+    [ValidateRange(1,4096)][int]$Ticks=384,
+    [string]$OutputDirectory='',
+    [switch]$Identity
+)
+$ErrorActionPreference='Stop'
+$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+$taskPrivate=Join-Path $taskRoot ('.cache/physics-rice-verify/'+[Guid]::NewGuid().ToString('N'))
+$taskProduct=Join-Path $taskPrivate 'product'
+$taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
+if(-not$OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/physics-rice/run-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))}
+$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+if(Test-Path -LiteralPath $OutputDirectory){throw 'Use a new output directory.'}
+if(@($Grains|Select-Object -Unique).Count-ne$Grains.Count){throw 'Duplicate grain counts.'}
+$env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
+$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
+$env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:MSBUILDDISABLENODEREUSE='1';$env:DOTNET_CLI_USE_MSBUILD_SERVER='0'
+function Invoke-RiceProbe([string[]]$Arguments){
+    & $taskDotnet @Arguments
+    if($LASTEXITCODE-ne0){throw 'Rice probe failed; retain its report.'}
+}
+try{
+    $taskProject=Join-Path $taskRoot 'src/Engine.Physics.RiceProbe/Engine.Physics.RiceProbe.csproj'
+    $taskArgs=@('-m:1','-nr:false','-p:UseSharedCompilation=false','-p:PublishAot=false','-p:NuGetAudit=false',
+        '-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskPrivate 'unused.lock.json')))
+    Invoke-RiceProbe (@('restore',$taskProject,'-r','win-x64','--source',$env:NUGET_PACKAGES,'--artifacts-path',$taskPrivate)+$taskArgs)
+    Invoke-RiceProbe (@('build',$taskProject,'-c','Release','-r','win-x64','--no-restore','--artifacts-path',$taskPrivate,'-o',$taskProduct)+$taskArgs)
+    New-Item -ItemType Directory -Path $OutputDirectory|Out-Null
+    $taskSources=Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src/Engine.Physics/Grains'),(Join-Path $taskRoot 'src/Engine.Physics.RiceProbe') -File|
+        ForEach-Object{[pscustomobject]@{File=$_.FullName.Substring($taskRoot.Length+1);Sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()}}
+    [pscustomobject]@{Runtime='CoreCLR';SourceHead=(& git -C $taskRoot rev-parse HEAD);Sources=$taskSources;
+        PhysicsSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.dll')).Hash.ToLowerInvariant();
+        ProbeSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll')).Hash.ToLowerInvariant()}|
+        ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OutputDirectory 'product.json') -Encoding utf8
+    foreach($taskCount in $Grains){
+        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",'--output',(Join-Path $OutputDirectory "grains-$taskCount"))
+        if($Identity-and$taskCount-eq1000){$taskRun+='--identity'}
+        Invoke-RiceProbe $taskRun
+    }
+}finally{
+    $taskResolved=[IO.Path]::GetFullPath($taskPrivate)
+    $taskAllowed=[IO.Path]::GetFullPath((Join-Path $taskRoot '.cache/physics-rice-verify'))+[IO.Path]::DirectorySeparatorChar
+    if(-not$taskResolved.StartsWith($taskAllowed,[StringComparison]::OrdinalIgnoreCase)){throw 'Private cleanup escaped workspace.'}
+    if(Test-Path -LiteralPath $taskResolved){
+        $taskAncestor=Get-Item -LiteralPath $taskResolved -Force
+        while($null-ne$taskAncestor){
+            if($taskAncestor.Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Private cleanup refuses a reparse ancestor.'}
+            if($taskAncestor.FullName.Equals($taskRoot,[StringComparison]::OrdinalIgnoreCase)){break};$taskAncestor=$taskAncestor.Parent
+        }
+        if(@(Get-ChildItem -LiteralPath $taskResolved -Force -Recurse)|Where-Object{$_.Attributes-band[IO.FileAttributes]::ReparsePoint}){throw 'Private cleanup refuses reparse points.'}
+        Remove-Item -LiteralPath $taskResolved -Recurse -Force
+    }
+}
+Write-Host ('Rice report: '+$OutputDirectory)
