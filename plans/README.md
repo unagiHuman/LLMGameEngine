@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-10の鹿肉Jobs工程：[連続配列・component並列の品質と性能](soft-meat-jobs-progress.md)／[実行契約](../spec/soft-meat-jobs-v1.md)。最終component-v2は各片の元tet相対順と反復ごとの接触joinを保ち、Hostの既定は2worker。代表2片では19graph nodes・1tickあたり1回のSchedule、同時Jobは最大2。CPU物理単体は約15〜18%短縮、1／2／4workerの旧状態・surfaceと全主2,400row、録画300画素が一致した。描画込みの切断〜静止351frameは旧中央値12.0500ms／42超過、1worker8.3905ms／18、2worker9.9045ms／20、4worker9.4070ms／30で安定60未達。今回の総時間では1workerが最良、失敗wave候補・旧測定・全原本を保持する。
+
 2026-10-10の鹿肉性能工程：[スライスSampleの処理・allocation削減と同条件比較](soft-meat-slice-optimization-progress.md)。既存held coplanar・rest no-straddlingの全0hitだけclone前に返すStage2とcache／一時配列削減を凍結。CPU Cut allocationは約67%減、core1,860 checkpoint／主GPU旧新2,400frameの非時間field完全一致、CPU39/39、旧Engine3DLL／PDB完全再利用を確認した。主切断〜静止351frameは旧中央値24.7615ms→新版26.7642ms、p95 50.6877ms／最大144.8642ms／330超過で、FPS改善は確認できず常時60未達。cold117frameも71超過。実PNG300画像と診断は旧版に完全一致し、実GIFを保存。旧版今回2runも前回より遅かった因果は未確認、Stage1と以下の初回実測・全原本を保持する。
 
 2026-10-10の鹿肉開発追加：[1〜2cmスライス・たわみ・転倒と実測](soft-meat-slice-progress.md)／[契約](../spec/soft-meat-slice-v1.md)。代表15mmの一枚を有限刃で切り離し、体積XPBDでたわみ・重力転倒・床での静止を制作した。CPU39確認、同製品の実PNG300と状態／資源回収を確認。600frame warmup後の切断〜静止351frameは中央値8.5302ms／p95 16.9189ms／最大35.6258ms、20超過で常時60未達。予定材料面20µm未満と+X一方向の非反作用AABB proxy・自己接触なしの限定Sampleで、性能残務を保持する。以下の自由切断はその工程の結果。

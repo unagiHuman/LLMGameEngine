@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Engine.Core.Jobs;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using Engine.Rendering.PipelineProbe;
@@ -47,7 +48,11 @@ internal static class Program
         {
             int index=Array.IndexOf(args,"--output");
             string checkOutput=Path.GetFullPath(args[index+1]);Directory.CreateDirectory(checkOutput);
-            var checks=SoftMeatChecks.Run();
+            int workerIndex=Array.IndexOf(args,"--workers");
+            int checkWorkers=workerIndex>=0?int.Parse(args[workerIndex+1]):2;
+            if(checkWorkers is not (1 or 2 or 4))throw new ArgumentException("MEAT_WORKER_COUNT");
+            using var checkScheduler=checkWorkers>1?new JobScheduler(checkWorkers):null;
+            var checks=SoftMeatChecks.Run(checkScheduler);
             File.WriteAllText(Path.Combine(checkOutput,"checks.json"),JsonSerializer.Serialize(checks,Pretty));
             Console.WriteLine($"{checks.Count(c=>c.Passed)}/{checks.Length} checks passed");
             return checks.All(c=>c.Passed)?0:1;
@@ -56,9 +61,9 @@ internal static class Program
         var flags=new HashSet<string>();
         for(int i=0;i<args.Length;i++)
         {
-            if(args[i] is "--consumer" or "--bench" or "--record" or "--progressive" or "--stroke-end" or "--pace60" or "--slice") { flags.Add(args[i]); continue; }
-            if(i+1>=args.Length || args[i] is not ("--output" or "--shaders" or "--frames" or "--warmup" or "--thickness-mm" or "--capture-every"))
-                throw new ArgumentException("Use --output <new> --shaders <path> [--bench --frames 1800 --warmup 180] [--record].");
+            if(args[i] is "--consumer" or "--bench" or "--record" or "--progressive" or "--stroke-end" or "--pace60" or "--slice" or "--latency") { flags.Add(args[i]); continue; }
+            if(i+1>=args.Length || args[i] is not ("--output" or "--shaders" or "--frames" or "--warmup" or "--thickness-mm" or "--capture-every" or "--workers"))
+                throw new ArgumentException("Use --output <new> --shaders <path> [--workers 1|2|4] [--bench --frames 1800 --warmup 180] [--record].");
             options.Add(args[i],args[++i]);
         }
         string output=Path.GetFullPath(options["--output"]);
@@ -115,24 +120,32 @@ internal static class Program
         bool paced=!bench||flags.Contains("--pace60");
         int limit=int.Parse(options.GetValueOrDefault("--frames",bench?"1800":"0"));
         int warmup=int.Parse(options.GetValueOrDefault("--warmup","180"));
+        int workers=int.Parse(options.GetValueOrDefault("--workers","2"));
+        if(workers is not (1 or 2 or 4)) throw new ArgumentException("MEAT_WORKER_COUNT");
         if(limit<0||limit>36000||warmup<0||warmup>1200) throw new ArgumentException("MEAT_FRAME_LIMIT");
         var rows=new List<FrameRow>(limit>0?limit+warmup:4096);
         var cuts=new List<object>();
         var inputEvents=new List<object>();
         var sliceCycles=new List<object>();
         var captureFrames=new List<object>();
+        bool latencyDiagnostic=flags.Contains("--latency");
+        var drawLatency=new List<(int Frame,FrameLatencyObservation Observation)>();
         int captureIndex=0;
         string product=Path.Combine(AppContext.BaseDirectory,"Samples.SoftMeat.dll");
         string hash=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(product)));
         SoftMeatModel CreateModel()=>sliceMode?SoftMeatModel.CreateSliceBlock(thicknessMm/1000):new();
         var scene=new MeatScene(hash,sliceMode); var model=CreateModel();
         ForwardRenderer? renderer=null; Process? child=null; Task<string>? errors=null;
+        JobScheduler? scheduler=null;
         SharedGpuResources? consumerResources=null; SharedGpuPresentObservation? finalPresent=null;
         ForwardNativeResources? producerResources=null;
         string status="failed",device="",failure=""; long ordinaryImageBytes=0;
         var start=Stopwatch.StartNew(); double runMs=0;
         try
         {
+            // The owner thread schedules meat jobs and joins before cut/publication.
+            // Reuse this pool when the model resets; never schedule inside an ECS worker.
+            if(workers>1) scheduler=new(workers);
             string shaders=Path.GetFullPath(options["--shaders"]);
             var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),
                 Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),
@@ -291,7 +304,7 @@ internal static class Program
                 long appliedBefore=model.AppliedSteps,rejectedBefore=model.RejectedSteps;
                 if(bench) accumulator=2.0/120;
                 else accumulator=Math.Min(.05,accumulator+Math.Min(.05,interval/1000));
-                while(accumulator>=1.0/120-.0000001) { model.Step(1.0/120);accumulator-=1.0/120;tick++; }
+                while(accumulator>=1.0/120-.0000001) { model.Step(1.0/120,scheduler);accumulator-=1.0/120;tick++; }
                 var diagnostics=model.Inspect();
                 SoftMeatSliceDiagnostics? slice=sliceMode?model.InspectSlice():null;
                 if(slice is {} sd)
@@ -319,8 +332,10 @@ internal static class Program
                 double physicsMs=Ms(stage);stage=Stopwatch.GetTimestamp();
                 var input=scene.Frame(model,tick,displayA,displayB);
                 double meshMs=Ms(stage); stage=Stopwatch.GetTimestamp();
+                if(latencyDiagnostic)renderer.BeginFrameLatencyObservation();
                 var gpu=renderer.DrawSharedGpuFrame(input,frame+1L);
                 double drawMs=Ms(stage);
+                FrameLatencyObservation? latency=latencyDiagnostic?renderer.EndFrameLatencyObservation():null;
                 var readback=renderer.LastReadbackObservation();
                 ordinaryImageBytes+=checked((long)(readback?.HostMappedBytes??0));
                 stage=Stopwatch.GetTimestamp();
@@ -338,6 +353,7 @@ internal static class Program
                     model.NodeCount,model.TetCount,pieces,model.IsGrabbed,diagnostics.CutTriangles,inputMs,cutMs,physicsMs,meshMs,drawMs,presentMs,workMs,interval,
                     diagnostics.MinimumVolumeRatio,diagnostics.MaximumStrain,model.AppliedSteps-appliedBefore,model.RejectedSteps-rejectedBefore,
                     slicePhase,sliceMode&&(cutting||sliceStarted>=0&&(sliceSettled<0||sliceSettled==frame)),bladePushed,slice));
+                if(latency is not null)drawLatency.Add((frame,latency));
                 if(frame%300==0) Console.Error.WriteLine($"frame {frame}: work {workMs:F3}ms, {model.NodeCount} nodes / {model.TetCount} tets / {pieces} pieces");
                 if(mouse.Close) break;
             }
@@ -350,6 +366,7 @@ internal static class Program
         catch(Exception error) { failure=error.ToString();Console.Error.WriteLine(error); }
         finally
         {
+            scheduler?.Dispose();
             if(child is not null)
             {
                 try { if(!child.HasExited) { Send(child.StandardInput,new("close"));if(!child.WaitForExit(5000)) child.Kill(true); } }
@@ -364,6 +381,8 @@ internal static class Program
         File.WriteAllText(Path.Combine(output,"cuts.json"),JsonSerializer.Serialize(cuts,Pretty));
         File.WriteAllText(Path.Combine(output,"slice-cycles.json"),JsonSerializer.Serialize(sliceCycles,Pretty));
         File.WriteAllText(Path.Combine(output,"captures.json"),JsonSerializer.Serialize(captureFrames,Pretty));
+        if(latencyDiagnostic)File.WriteAllText(Path.Combine(output,"draw-latency.json"),
+            JsonSerializer.Serialize(drawLatency.Select(r=>new {r.Frame,r.Observation}),Pretty));
         using(var writer=new StreamWriter(Path.Combine(output,"input.jsonl")))
             foreach(var observation in inputEvents)writer.WriteLine(JsonSerializer.Serialize(observation,Json));
         var measured=rows.Where(r=>!r.Warmup).ToArray();
@@ -391,6 +410,9 @@ internal static class Program
             SliceThicknessMm=sliceMode?thicknessMm:(double?)null,CaptureEvery=record?captureEvery:(int?)null,
             CutMode=progressive?"per-frame finite swept blade":"one finite swept blade per right-button release",
             FrameLimit=limit,PhysicsHz=120,All=Summary(measured),Cutting=Summary(measured.Where(r=>r.Cutting)),
+            PhysicsWorkers=workers,
+            PhysicsExecution=model.InspectJobs(),
+            LatencyDiagnostic=latencyDiagnostic,
             ActualTopologyChanges=Summary(measured.Where(r=>r.CutAccepted)),
             SliceCutToSettle=Summary(measured.Where(r=>r.SliceActive)),
             SliceFalling=Summary(measured.Where(r=>r.SliceActive&&!r.Cutting&&r.Slice is {Detached:true})),

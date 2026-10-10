@@ -1,11 +1,13 @@
 using System.Numerics;
+using Engine.Core.Jobs;
 
 namespace Samples.SoftMeat;
 
 public sealed record SoftMeatCheck(string Name,bool Passed,string Detail);
 public static class SoftMeatChecks
 {
-    public static SoftMeatCheck[] Run()
+    public static SoftMeatCheck[] Run()=>Run(null);
+    public static SoftMeatCheck[] Run(JobScheduler? scheduler)
     {
         var rows=new List<SoftMeatCheck>();
         void Check(string name,bool passed,string detail)=>rows.Add(new(name,passed,detail));
@@ -15,10 +17,10 @@ public static class SoftMeatChecks
         var deformation=new SoftMeatModel();
         bool grabbed=deformation.TryGrab(new(0,.67f,2),new(0,0,-1),out var hit);
         if(grabbed) deformation.MoveGrab(hit+new Vector3(.12f,.22f,0));
-        for(int i=0;i<90;i++) deformation.Step(SoftMeatModel.FixedStep);
+        for(int i=0;i<90;i++) deformation.Step(SoftMeatModel.FixedStep,scheduler);
         var pulled=deformation.Inspect();
         Check("grab-deforms-live-volume",grabbed&&pulled.IsFinite&&pulled.MaximumStrain>.015,$"Barycentric grab deforms current volume; strain={pulled.MaximumStrain:G5}, minimum volume ratio={pulled.MinimumVolumeRatio:G5}.");
-        deformation.ReleaseGrab(); for(int i=0;i<90;i++) deformation.Step(SoftMeatModel.FixedStep);
+        deformation.ReleaseGrab(); for(int i=0;i<90;i++) deformation.Step(SoftMeatModel.FixedStep,scheduler);
         Check("release-floor-finite",deformation.Inspect().IsFinite&&deformation.Bounds.Minimum.Y>=SoftMeatModel.FloorHeight-1e-5,"Release advances the same soft-body state on the .50m table top.");
 
         var partial=new SoftMeatModel();
@@ -39,7 +41,7 @@ public static class SoftMeatChecks
         var second=FullCut(full,-.113f);
         Check("repeated-cut-adds-piece",first.Accepted&&second.Accepted&&full.PieceCount==3,$"Second cut accepted={second.Accepted}, reason={second.Reason}, pieces={full.PieceCount}.");
         Check("repeated-cut-conforming-volume-and-surface",first.Accepted&&second.Accepted&&full.InspectTopology().IsConforming,full.InspectTopology().ToString());
-        for(int i=0;i<120;i++) full.Step(SoftMeatModel.FixedStep);
+        for(int i=0;i<120;i++) full.Step(SoftMeatModel.FixedStep,scheduler);
         Check("all-fragments-remain-soft-finite",full.Inspect().IsFinite&&full.PieceCount==3&&full.TetCount>initial.TetCount,"All fragments retain tetrahedral constraints; no rigid replacement after cutting.");
 
         var old=full.StateFingerprint(); long revision=full.TopologyRevision;
@@ -66,16 +68,17 @@ public static class SoftMeatChecks
         var normal=Vector3.Normalize(new Vector3(1,.12f,.32f)); var u=Vector3.Normalize(Vector3.Cross(normal,Vector3.UnitY))*.6f; var v=Vector3.Cross(normal,u)*.7f;
         var oblique=rotated.CutSweep(center-u-v,center+u-v,center-u+v,center+u+v);
         Check("arbitrary-oblique-cut",oblique.Accepted&&rotated.PieceCount==2,$"Oblique finite sweep accepted={oblique.Accepted}, reason={oblique.Reason}, pieces={rotated.PieceCount}.");
-        var progressive=Cycle(false); var committed=Cycle(true);
+        var progressive=Cycle(false,scheduler); var committed=Cycle(true,scheduler);
         Check("progressive-600-frame-numerical-bounds",progressive.Stable,progressive.Detail);
         Check("progressive-600-frame-actual-three-pieces",progressive.Pieces==3&&progressive.Accepted>=3,progressive.Detail);
         Check("stroke-end-600-frame-numerical-bounds",committed.Stable,committed.Detail);
         Check("stroke-end-600-frame-actual-three-pieces",committed.Pieces==3&&committed.Accepted==3,committed.Detail);
-        rows.AddRange(RunSlice());
+        rows.AddRange(RunSlice(scheduler));
         return rows.ToArray();
     }
 
-    public static SoftMeatCheck[] RunSlice()
+    public static SoftMeatCheck[] RunSlice()=>RunSlice(null);
+    public static SoftMeatCheck[] RunSlice(JobScheduler? scheduler)
     {
         var rows=new List<SoftMeatCheck>();
         foreach(double thickness in new[]{.010,.015,.020})
@@ -92,7 +95,7 @@ public static class SoftMeatChecks
                     model.CutSweep(new(x,y0,.07f),new(x,y0,-.07f),new(x,y1,.07f),new(x,y1,-.07f));
                     if(model.PieceCount==2&&!pushed)pushed=model.ApplyBladePush();
                 }
-                model.Step(SoftMeatModel.FixedStep);model.Step(SoftMeatModel.FixedStep);
+                model.Step(SoftMeatModel.FixedStep,scheduler);model.Step(SoftMeatModel.FixedStep,scheduler);
                 var slice=model.InspectSlice();var volume=model.Inspect();
                 stable&=slice.IsFinite&&volume.IsFinite;minRatio=Math.Min(minRatio,volume.MinimumVolumeRatio);
                 if(slice.Detached)
@@ -117,7 +120,7 @@ public static class SoftMeatChecks
     }
     public static CutResult FullCut(SoftMeatModel model,float x)=>model.CutSweep(
         new(x,.40f,-.32f),new(x,.40f,.32f),new(x,.90f,-.32f),new(x,.90f,.32f));
-    private static (bool Stable,int Pieces,int Accepted,string Detail) Cycle(bool onRelease)
+    private static (bool Stable,int Pieces,int Accepted,string Detail) Cycle(bool onRelease,JobScheduler? scheduler)
     {
         var model=new SoftMeatModel(); Vector3 drag=default,lastA=default,lastB=default,firstA=default,firstB=default;
         bool grabbed=false,stable=true,firstGrab=false,secondGrab=false; Vector3[]? beforeRegrab=null;
@@ -150,7 +153,7 @@ public static class SoftMeatChecks
             if(phase==570){model.ReleaseGrab();grabbed=false;}
             for(int step=0;step<2;step++)
             {
-                model.Step(SoftMeatModel.FixedStep);var d=model.Inspect();
+                model.Step(SoftMeatModel.FixedStep,scheduler);var d=model.Inspect();
                 stable&=d.IsFinite&&d.MinimumVolumeRatio>=.2&&d.MinimumVolumeRatio<=4&&d.MaximumStrain<=2;
                 minRatio=Math.Min(minRatio,d.MinimumVolumeRatio);maxStrain=Math.Max(maxStrain,d.MaximumStrain);
             }

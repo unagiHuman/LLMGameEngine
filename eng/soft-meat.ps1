@@ -9,6 +9,7 @@ param(
     [switch]$Slice,
     [ValidateRange(10,20)][double]$ThicknessMm=15,
     [ValidateRange(1,60)][int]$CaptureEvery=4,
+    [ValidateSet(1,2,4)][int]$Workers=2,
     [int]$Frames=1800,
     [int]$Warmup=180,
     [string]$OutputDirectory,
@@ -41,7 +42,7 @@ try{
     if(-not $OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/soft-meat/run-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))}
     $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
     if($Checks){
-        & $taskDotnet $taskProduct --checks --output $OutputDirectory
+        & $taskDotnet $taskProduct --checks --output $OutputDirectory --workers "$Workers"
     }else{
         $taskShaderCandidates=@(
             (Join-Path $taskToolsRoot '.cache/shaders'),
@@ -62,7 +63,7 @@ try{
         if(-not $taskShaders){throw 'Set shader location in eng/soft-meat.ps1 after locating accepted fixed shaders.'}
         # Internal profiling and screenshots alter frame costs; the primary benchmark disables them.
         $env:ENGINE_GPU_PROFILE_DIRECTORY=''
-        $taskArguments=@($taskProduct,'--output',$OutputDirectory,'--shaders',$taskShaders,'--warmup',"$Warmup")
+        $taskArguments=@($taskProduct,'--output',$OutputDirectory,'--shaders',$taskShaders,'--warmup',"$Warmup",'--workers',"$Workers")
         if($Benchmark){$taskArguments+=@('--bench')}
         if($Progressive){$taskArguments+=@('--progressive')}
         if($StrokeEnd){$taskArguments+=@('--stroke-end')}

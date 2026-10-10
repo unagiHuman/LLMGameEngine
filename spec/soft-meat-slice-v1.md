@@ -38,6 +38,8 @@ Horn fitはseed quaternion `[1,0,0,0]`から40回反復する。厳密な180度�
 
 ## 最適化の補足
 
+連続配列とcomponent-v2 Jobsの[実行契約](soft-meat-jobs-v1.md)／[専用進捗](../plans/soft-meat-jobs-progress.md)を追加した。Hostの既定は2worker、既存`Step(double)`は逐次実行を保持する。分離後のcomponent内では元tet相対順を保ち、各反復の全component完了後に従来の接触処理を行う。係数・切断・解像度・静止条件と計測境界を維持し、描画込みの新しい性能値は専用進捗へ記録する。以下のStage2の数値と原本はJobs導入前の結果として保持する。
+
 2026-10-10のStage2はCPU品質、Source／製品freezeと主GPU測定を確認し、[進捗](../plans/soft-meat-slice-optimization-progress.md)へ記録する。主測定の非時間fieldと実録画の同Frame／Tick診断・decoded RGBAは旧版に一致するが、FPS改善と常時60の達成は確認できなかった。120Hz・6反復、CPU doubleの体積状態、有限patchの通過順、全候補guardと旧状態保持、切断予算、接触と静止条件、Work／frame開始間隔の計測範囲を維持する。
 
 rest辺長とinverse rest行列はtet生成時に求める不変値として扱う。cut候補の可変node、頂点ID、face tag、constraint multiplierは候補が所有し、不変値の共有で元状態を変更しない。componentと受理済みtopology診断は `TopologyRevision` が変わるまで再利用できるが、受理前の候補topology検査を省略しない。現在の位置・速度・変形の診断はそのframeで求める。

@@ -4,7 +4,9 @@
 
 1〜2cmの一枚を切り、たわんでまな板に倒れる追加モードは、`-Slice`で起動する。Sで肉塊を戻して有限刃の切断を開始する。既定は1.5cm、`-ThicknessMm 10`〜`20`で厚さを選べる。左でつかむ・右で自由切断・中で視点変更・R/C/Escも使える。[スライスの契約](../../spec/soft-meat-slice-v1.md)／[今回の実録画と測定](../../plans/soft-meat-slice-progress.md)を参照する。代表15mmの切断から静止までの常時60FPSは未達。
 
-処理とallocationを減らしたStage2の品質確認、旧新の同条件測定は[最適化の進捗](../../plans/soft-meat-slice-optimization-progress.md)へ記録する。CPU Cut allocationは約67%減り、主測定の非時間データと実PNG300画像は旧版に一致したが、FPS改善は確認できず常時60FPS未達。[新版の実録画](../../artifacts/soft-meat-optimize/slice-15mm-optimized.gif)も保存した。初回とStage1の実測原本は保持する。
+連続配列と既存JobSchedulerを使うcomponent-v2の[実行契約](../../spec/soft-meat-jobs-v1.md)／[品質・性能の進捗](../../plans/soft-meat-jobs-progress.md)を追加した。Hostの既定は2workerで、`-Workers 1`は逐次、`-Workers 2`／`4`は分離したcomponentを並列処理する。代表の2片では19graph nodes・1tickあたり1回のSchedule、同時Jobは最大2である。CPU物理単体は配列逐次から約15〜18%短縮したが、描画込みで安定60FPSは未達。今回の総時間では1workerが最良だった。[Jobs版の実録画](../../artifacts/soft-meat-jobs/slice-15mm-jobs.gif)300枚は旧版と画素単位で一致した。
+
+Jobs導入前に処理とallocationを減らしたStage2の品質確認、旧新の同条件測定は[最適化の進捗](../../plans/soft-meat-slice-optimization-progress.md)へ記録する。CPU Cut allocationは約67%減り、主測定の非時間データと実PNG300画像は旧版に一致したが、FPS改善は確認できず常時60FPS未達。[Stage2の実録画](../../artifacts/soft-meat-optimize/slice-15mm-optimized.gif)も保存した。初回とStage1の実測原本は保持する。
 
 このcheckoutで起動する。
 
@@ -13,6 +15,9 @@ pwsh -File eng/soft-meat.ps1
 
 # 1.5cmスライス。起動した窓でSを押す。
 pwsh -File eng/soft-meat.ps1 -Slice -ThicknessMm 15
+
+# 逐次処理で起動。既定は-Workers 2、4も明示選択できる。
+pwsh -File eng/soft-meat.ps1 -Slice -Workers 1
 ```
 
 | 操作 | 動作 |
@@ -27,7 +32,7 @@ pwsh -File eng/soft-meat.ps1 -Slice -ThicknessMm 15
 赤い肉塊と明るい断面を、既存の公開Vulkan描画APIへ渡す。皮・骨・調理は次の工程。操作、計算、切断予算と近似の詳細は[契約](../../spec/soft-meat-sample-v1.md)、このPCの実測値と実録画は[進捗](../../plans/soft-meat-sample-progress.md)を参照する。
 
 ```powershell
-# CPU機能確認
+# CPU機能確認。既定は2worker、1／4も明示選択できる。
 pwsh -File eng/soft-meat.ps1 -Checks
 
 # PNG録画・内部Profilerなしの固定負荷。毎描画frameで120Hzを2step。
@@ -42,5 +47,7 @@ pwsh -File eng/soft-meat.ps1 -Slice -Benchmark -Paced -Record -CaptureEvery 2 -F
 ```
 
 出力は `artifacts/soft-meat/run-*`。`report.json`、`frames.jsonl`、`cuts.json`を残し、終了時にproducer／consumer両側のGPU資源を回収する。`-OutputDirectory`で新しい保存先を指定できる。`-ShadersDirectory`は既存の固定forward SPIR-V一式を指定する。省略時は祖先checkoutの工具・Shader cacheを使い、工具を自動downloadしない。
+
+reportの`PhysicsExecution`は最後のモデルの診断で、scheduled／serial tick数はそのモデルのreset以降を数える。run全体の累積tick数とは異なる。詳細は[Jobsの診断契約](../../spec/soft-meat-jobs-v1.md)を参照する。
 
 通常の操作は60Hz描画・120Hz物理。benchmarkも `-Paced` で60Hz描画を選び、省略時は無待機の負荷試験になる。比較用に `-StrokeEnd`（右ボタン解放時に一括切断）を選べる。上限に達したらRでリセットする。今回の実測は有限の肉塊・切断操作ループであり、無制限の細分化を対象にしていない。

@@ -6,6 +6,8 @@
 
 追加で、厚さ10〜20mmの一枚を切り離し、たわんでまな板へ倒れ静止する[スライスSample](soft-meat-slice-progress.md)を制作した。[限定契約](../spec/soft-meat-slice-v1.md)の代表15mm、予定材料面20µm未満、+X一方向の非反作用AABB proxyでCPU39確認と実画像を受理。切断〜静止351frameの主測定は20frameが16.67msを超え、常時60FPSは未達として性能Backlogに残す。一般軟体接触や全体の剥皮・骨・調理の完成へ読み替えない。
 
+追加の性能工程は[連続配列・component並列の進捗](soft-meat-jobs-progress.md)／[実行契約](../spec/soft-meat-jobs-v1.md)を参照する。最終component-v2はHostの既定を2workerとし、分離した片の元tet相対順と接触処理の同期を保つ。CPU物理単体は短縮したが描画込みの安定60FPSは未達で、今回の総時間は1workerが最良だった。新測定は専用進捗へ記録し、上記の初回実測と旧最適化の原本は保持する。
+
 以下は当初の全体工程の計画。肉の「平面切断1回」という初回範囲は、現在の有限刃による反復切断サンプルへ更新された。Windows CoreCLRとマウス操作、独立C#エンジンの公開APIを使う方針は維持する。
 
 ## 最小サンプルの操作

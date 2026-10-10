@@ -1,4 +1,5 @@
 using System.Numerics;
+using Engine.Core.Jobs;
 
 namespace Samples.SoftMeat;
 
@@ -24,7 +25,7 @@ public readonly record struct SoftMeatSliceDiagnostics(bool Enabled, bool Detach
 /// refined with shared nodes before only its finite touched patch is released.
 /// The crack tip follows the boundaries of touched prepared plane triangles.
 /// </summary>
-public sealed class SoftMeatModel
+public sealed partial class SoftMeatModel
 {
     public const int MaximumNodes = 1500, MaximumTets = 2000, MaximumCuts = 64;
     public const double FixedStep = 1.0 / 120.0;
@@ -110,61 +111,35 @@ public sealed class SoftMeatModel
         RebuildMass(nodes,tets);
     }
 
-    public void Step(double dt)
+    public void Step(double dt)=>Step(dt,null);
+    public void Step(double dt,JobScheduler? scheduler)
     {
         if (!double.IsFinite(dt) || dt <= 0 || dt > 1.0 / 30) throw new ArgumentOutOfRangeException(nameof(dt));
         if(IsSliceMode)PrepareSliceContact();
+        PrepareSolverColumns();
         double decay=Math.Exp(-damping*dt);
         if(savedPosition.Length!=nodes.Count) { savedPosition=new D[nodes.Count]; savedVelocity=new D[nodes.Count]; }
         for(int i=0;i<nodes.Count;i++)
         {
             var n=nodes[i]; savedPosition[i]=n.P; savedVelocity[i]=n.Velocity;
-            n.Old = n.P;
-            n.Velocity = (n.Velocity + new D(0,-9.81 * dt,0)) * decay;
-            n.P += n.Velocity * dt;
+            solverOld[i]=n.P;
+            solverVelocity[i]=(n.Velocity+new D(0,-9.81*dt,0))*decay;
+            solverPosition[i]=n.P+solverVelocity[i]*dt;
         }
-        foreach (var t in tets) Array.Clear(t.Lambda);
-        for (int iteration = 0; iteration < 6; iteration++)
+        Array.Clear(solverLambda);
+        SolveColumnStep(dt,scheduler);
+        for(int i=0;i<nodes.Count;i++)
         {
-            foreach (var t in tets)
-            {
-                for (int axis = 0; axis < 3; axis++) SolveStrain(t,axis,axis,dt);
-                SolveStrain(t,0,1,dt); SolveStrain(t,0,2,dt); SolveStrain(t,1,2,dt);
-                SolveVolume(t,dt);
-            }
-            if (grab is { } g)
-            {
-                D p = default; double denominator = 1e-8 / (dt * dt);
-                for (int i = 0; i < 3; i++) { p += nodes[g.Ids[i]].P * g.Weights[i]; denominator += g.Weights[i]*g.Weights[i]/nodes[g.Ids[i]].Mass; }
-                D correction = (g.Target - p) / denominator;
-                // Bounded grab speed prevents an arbitrary mouse jump from
-                // teleporting a low-mass cut vertex through its incident cells.
-                double motion=correction.Length;
-                if(motion>0)
-                {
-                    double maximum=0; for(int i=0;i<3;i++) maximum=Math.Max(maximum,g.Weights[i]/nodes[g.Ids[i]].Mass);
-                    if(motion*maximum>.01) correction*=.01/(motion*maximum);
-                }
-                for (int i = 0; i < 3; i++) nodes[g.Ids[i]].P += correction * (g.Weights[i] / nodes[g.Ids[i]].Mass);
-            }
-            foreach (var n in nodes) if (n.P.Y < FloorHeight) n.P = n.P with { Y = FloorHeight };
-            SolveSliceBlockContact();
+            var velocity=(solverPosition[i]-solverOld[i])/dt;
+            if(velocity.Length>3)velocity*=3/velocity.Length;
+            if(solverPosition[i].Y<=FloorHeight+1e-8)velocity=new(velocity.X*.8,Math.Max(0,velocity.Y),velocity.Z*.8);
+            solverVelocity[i]=velocity;
+            // Node/Tet objects retain their cut identity. The continuous columns
+            // own every numerical update during this tick and publish only after
+            // all workers have drained; other APIs see the canonical objects.
+            var n=nodes[i];n.P=solverPosition[i];n.Old=solverOld[i];n.Velocity=velocity;
         }
-        // Contact and a small-cell volume barrier share an active set: a floor
-        // node cannot be pushed downward by the volume correction. A floor clamp
-        // alone can flatten a thin valid cell after its volume solve has finished.
-        for(int contact=0;contact<4;contact++)
-        {
-            foreach(var t in tets)SolveVolumeBarrier(t);
-            foreach(var n in nodes)if(n.P.Y<FloorHeight)n.P=n.P with{Y=FloorHeight};
-            SolveSliceBlockContact();
-        }
-        foreach (var n in nodes)
-        {
-            n.Velocity = (n.P - n.Old) / dt;
-            if(n.Velocity.Length>3) n.Velocity*=3/n.Velocity.Length;
-            if (n.P.Y <= FloorHeight+1e-8) n.Velocity = new(n.Velocity.X * .8,Math.Max(0,n.Velocity.Y),n.Velocity.Z * .8);
-        }
+        for(int i=0;i<tets.Count;i++)Array.Copy(solverLambda,i*7,tets[i].Lambda,0,7);
         if(!Admissible(nodes,tets))
         {
             for(int i=0;i<nodes.Count;i++) { nodes[i].P=savedPosition[i]; nodes[i].Old=savedPosition[i]; nodes[i].Velocity=savedVelocity[i]*.25; }
@@ -174,64 +149,11 @@ public sealed class SoftMeatModel
         else AppliedSteps++;
     }
 
-    // Slice-only bounded contact proxy: the main piece's current AABB is a
-    // one-sided +X obstacle. It follows the simulated main piece but supplies no
-    // reciprocal impulse. This is not general soft-body or fragment self-contact.
-    private void SolveSliceBlockContact()
-    {
-        if(!IsSliceMode||!sliceDetached)return;
-        var (lo,hi)=BlockContactBounds();
-        foreach(int id in sliceContactIds)
-        {
-            var n=nodes[id];
-            if(n.P.Y>=lo.Y-1e-8&&n.P.Y<=hi.Y&&n.P.Z>=lo.Z&&n.P.Z<=hi.Z&&n.P.X>=lo.X&&n.P.X<hi.X+.00005)
-                n.P=n.P with{X=hi.X+.00005};
-        }
-    }
-
     private (D Minimum,D Maximum) BlockContactBounds()
     {
         D lo=new(double.PositiveInfinity,double.PositiveInfinity,double.PositiveInfinity),hi=-lo;
         foreach(int id in blockContactIds){lo=D.Min(lo,nodes[id].P);hi=D.Max(hi,nodes[id].P);}
         return(lo,hi);
-    }
-
-    private void SolveStrain(Tet t, int i, int j, double dt)
-    {
-        var a = nodes[t.V[0]].P; var e1 = nodes[t.V[1]].P-a; var e2 = nodes[t.V[2]].P-a; var e3 = nodes[t.V[3]].P-a;
-        D Column(int k) => e1*t.Inv[0,k] + e2*t.Inv[1,k] + e3*t.Inv[2,k];
-        var fi = Column(i); var fj = Column(j);
-        double c = D.Dot(fi,fj) - (i == j ? 1 : 0);
-        var g1 = fj*t.Inv[0,i]+fi*t.Inv[0,j]; var g2 = fj*t.Inv[1,i]+fi*t.Inv[1,j]; var g3 = fj*t.Inv[2,i]+fi*t.Inv[2,j];
-        int k = i == j ? i : i == 0 ? j+2 : 5;
-        Solve(t,c,-g1-g2-g3,g1,g2,g3,1.0/(strainModulus*t.Volume),dt,k);
-    }
-    private void SolveVolume(Tet t, double dt)
-    {
-        var a=nodes[t.V[0]].P; var b=nodes[t.V[1]].P-a; var c=nodes[t.V[2]].P-a; var d=nodes[t.V[3]].P-a;
-        var g1=D.Cross(c,d)/(6*t.Volume); var g2=D.Cross(d,b)/(6*t.Volume); var g3=D.Cross(b,c)/(6*t.Volume);
-        Solve(t,D.Dot(b,D.Cross(c,d))/(6*t.Volume)-1,-g1-g2-g3,g1,g2,g3,1.0/(volumeModulus*t.Volume),dt,6);
-    }
-    private void SolveVolumeBarrier(Tet t)
-    {
-        var a=nodes[t.V[0]].P;var b=nodes[t.V[1]].P-a;var c=nodes[t.V[2]].P-a;var d=nodes[t.V[3]].P-a;
-        double ratio=D.Dot(b,D.Cross(c,d))/(6*t.Volume);if(ratio>=.55)return;
-        var g1=D.Cross(c,d)/(6*t.Volume);var g2=D.Cross(d,b)/(6*t.Volume);var g3=D.Cross(b,c)/(6*t.Volume);var g0=-g1-g2-g3;
-        D Mobile(D g,int id)=>nodes[id].P.Y<=FloorHeight+1e-8&&g.Y<0?g with{Y=0}:g;
-        g0=Mobile(g0,t.V[0]);g1=Mobile(g1,t.V[1]);g2=Mobile(g2,t.V[2]);g3=Mobile(g3,t.V[3]);
-        double denominator=g0.Squared/nodes[t.V[0]].Mass+g1.Squared/nodes[t.V[1]].Mass+g2.Squared/nodes[t.V[2]].Mass+g3.Squared/nodes[t.V[3]].Mass;
-        if(denominator<1e-20)return;double impulse=(.55-ratio)/denominator;
-        nodes[t.V[0]].P+=g0*(impulse/nodes[t.V[0]].Mass);nodes[t.V[1]].P+=g1*(impulse/nodes[t.V[1]].Mass);
-        nodes[t.V[2]].P+=g2*(impulse/nodes[t.V[2]].Mass);nodes[t.V[3]].P+=g3*(impulse/nodes[t.V[3]].Mass);
-    }
-    private void Solve(Tet t,double c,D g0,D g1,D g2,D g3,double compliance,double dt,int slot)
-    {
-        double alpha=compliance/(dt*dt), denominator=alpha;
-        denominator+=g0.Squared/nodes[t.V[0]].Mass+g1.Squared/nodes[t.V[1]].Mass+g2.Squared/nodes[t.V[2]].Mass+g3.Squared/nodes[t.V[3]].Mass;
-        if (denominator <= 1e-20) return;
-        double dl=(-c-alpha*t.Lambda[slot])/denominator; t.Lambda[slot]+=dl;
-        nodes[t.V[0]].P+=g0*(dl/nodes[t.V[0]].Mass); nodes[t.V[1]].P+=g1*(dl/nodes[t.V[1]].Mass);
-        nodes[t.V[2]].P+=g2*(dl/nodes[t.V[2]].Mass); nodes[t.V[3]].P+=g3*(dl/nodes[t.V[3]].Mass);
     }
 
     public bool TryPick(Vector3 rayOrigin,Vector3 rayDirection,out Vector3 hit)
