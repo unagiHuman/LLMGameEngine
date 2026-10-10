@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "coreBuildWarnings": 0,
+  "coreBuildErrors": 0,
+  "coreBuildMilliseconds": 26544.2455,
+  "nativePublish": "passed",
+  "sourceFiles": 178,
+  "logsAfterSummary": "task-private logs will be removed by Cleanup"
+}

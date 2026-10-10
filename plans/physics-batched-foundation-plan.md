@@ -2,6 +2,10 @@
 
 2026-10-09のユーザー依頼。小さいmemoの追加を中心とした工程17は3案とも採用を見送った。ここからは、拘束と数値Bodyの所有、安定化、実行順、衝突生成の責務をまとめて再構成する。[数千Body計画](physics-large-world-plan.md)の追加工程18で、W40–47のJoint／決定性／Snapshot／最適化を具体化する。固定小数点の決定性を維持し、新しいSolverは別の数値契約として公開する。
 
+2026-10-10の追加[工程19](physics-work-reduction-plan.md)は必要な処理回数・持続配置・実行単位へ進む。19.1は固定品質から1substep×8反復を受理、dense短窓平均Core12.474／Native18.217ms。公開既定4×8と旧Worldは維持、安定64Hz／制作移行は未達。[結果と残務](physics-large-world-progress.md)を最新とし、以下18の工程順は履歴と実装内訳として保持する。
+
+工程19第一試行は19.3まで記録済み。Featureと配置の寿命分離、独立fresh最終Box検査の私有scratchを採用し、後者の同product dense平均Core14.097→12.070／Native18.304→17.398ms、割当約2.26→0.725MB/Tick。粗いworkerはcallback／割当を減らしたが密集時間の利益不足で見送り、productionは受理済み177sourceへbyte復元した。一般SIMD numerical batch・衝突／品質の一括処理、制作World／ECS移行と密集64Hzは残る。別窓／別productの時間を連結して倍率を作らない。
+
 ## 参照版と512の意味
 
 公式参照はBEPUphysics v2のcommit [`c230dd1178d6f481d8b3f03c0f595f8ad910b725`](https://github.com/bepu/bepuphysics2/commit/c230dd1178d6f481d8b3f03c0f595f8ad910b725)（2026-09-19）。public source／docsをread-onlyで確認した。repository全体のclone、BEPUのBuild／実測は行っていない。参考にするのは処理構造であり、BEPUのfloat SIMD式を固定小数点へそのまま移すものではない。

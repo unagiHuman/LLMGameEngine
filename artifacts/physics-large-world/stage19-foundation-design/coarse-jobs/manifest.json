@@ -1,0 +1,52 @@
+{
+  "stage": "19.3-coarse-jobs-draft",
+  "status": "artifact-only-unbuilt-unmeasured",
+  "productionEdits": false,
+  "created": "2026-10-10",
+  "baseEngineSha256": "2c7b1f2fa60592b690e426127678e1f7bfd91b1602bf8b3850aa391b34085ed3",
+  "patchApplicationCheck": "passed",
+  "finishAbortPublishedBeforeGenerationRelease": true,
+  "verifyApi": "VerifyCoarseJobsStages",
+  "costApi": "CostCoarseJobsStages",
+  "suggestedCli": [
+    "coarse-jobs-verify",
+    "coarse-jobs-cost"
+  ],
+  "suggestedHelperProbe": "CoarseJobs",
+  "sources": [
+    "src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs",
+    "src/Engine.Physics.BatchedProbe/CoarseJobsStages.cs"
+  ],
+  "files": [
+    {
+      "sha256": "2c7b1f2fa60592b690e426127678e1f7bfd91b1602bf8b3850aa391b34085ed3",
+      "role": "base-engine-source",
+      "bytes": 19298,
+      "path": "src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs"
+    },
+    {
+      "sha256": "2895ce9a31355d7cd337f133f14056dda5208608b531aaaad02432efcc72b9ca",
+      "role": "proposed-engine-source",
+      "bytes": 26858,
+      "path": "artifacts/physics-large-world/stage19-foundation-design/coarse-jobs/BatchedConstraintSolver.Jobs.cs"
+    },
+    {
+      "sha256": "9c5240bc08de3650141bf72e05bf287cf888608ad210e92c82dbf085fbd986eb",
+      "role": "proposed-probe-source",
+      "bytes": 28475,
+      "path": "artifacts/physics-large-world/stage19-foundation-design/coarse-jobs/CoarseJobsStages.cs"
+    },
+    {
+      "sha256": "54adb35313942c7670d6153b720e052f58a9c5fc8ebe4c4e3a3e9e9063c04c6d",
+      "role": "application-patch",
+      "bytes": 40548,
+      "path": "artifacts/physics-large-world/stage19-foundation-design/coarse-jobs/tracked.patch"
+    },
+    {
+      "sha256": "63d873d8527ea0515ebf7ae5e423cb5baf65508fc5b3e67654e36de0c16db66e",
+      "role": "design-proof",
+      "bytes": 5514,
+      "path": "artifacts/physics-large-world/stage19-foundation-design/coarse-jobs/design.md"
+    }
+  ]
+}

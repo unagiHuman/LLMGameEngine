@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "removedDuplicateSourceBytes": 251267,
+  "deleted": [
+    {
+      "path": "BatchedConstraintSolver.Jobs.proposed.cs",
+      "bytes": 19298,
+      "sha256": "2c7b1f2fa60592b690e426127678e1f7bfd91b1602bf8b3850aa391b34085ed3"
+    },
+    {
+      "path": "BatchedConstraintSolver.ScheduleDiagnostics.proposed.cs",
+      "bytes": 1805,
+      "sha256": "57d7cf56904cc93534ed37f2b8a0dfc218f67cb2d44602319b316db176a389ac"
+    },
+    {
+      "path": "persistent-schedule-proposed.patch",
+      "bytes": 5686,
+      "sha256": "a049c3e049ce5de57a1674db90ba6228dfb2d80ed0f3d3c1ba1ca98957650796"
+    },
+    {
+      "path": "fresh-quality/BatchedRigidWorld.FreshQuality.cs",
+      "bytes": 9901,
+      "sha256": "c8d5513b3c0ae3060806c02b203ac65e29bfd33fb7e385d50afeccc7ec8e236d"
+    },
+    {
+      "path": "fresh-quality/FreshQualityStages.cs",
+      "bytes": 24965,
+      "sha256": "584fcc8e90466671ecadf670b26a9067427555f1bf5616444d0ac8230255a4a4"
+    },
+    {
+      "path": "fresh-quality/tracked.patch",
+      "bytes": 36521,
+      "sha256": "369dd1f1e262bba58a5ec6893e15f88046f19412befcff026c1c25d78cf31a1c"
+    },
+    {
+      "path": "coarse-jobs/BatchedConstraintSolver.Jobs.cs",
+      "bytes": 26858,
+      "sha256": "2895ce9a31355d7cd337f133f14056dda5208608b531aaaad02432efcc72b9ca"
+    },
+    {
+      "path": "coarse-jobs/CoarseJobsStages.cs",
+      "bytes": 28475,
+      "sha256": "9c5240bc08de3650141bf72e05bf287cf888608ad210e92c82dbf085fbd986eb"
+    },
+    {
+      "path": "box-seeds/RigidCollision.BoxSeeds.cs",
+      "bytes": 13974,
+      "sha256": "185f0d07b4734901865758c6cfa2924f26a642c341429ccdda6610aba07ee26a"
+    },
+    {
+      "path": "box-seeds/RigidCollision.BoxWorkspace.cs",
+      "bytes": 13675,
+      "sha256": "15f6121e61776d1721265e1cd0c8dcb4af62706a01800d016baaef3f1a0c9ee2"
+    },
+    {
+      "path": "coarse-baseline/eng/verify-physics-batched-foundation.ps1",
+      "bytes": 16983,
+      "sha256": "2aac98c01474f02a54e73614d5309dabf981ace171fec776295c9975b85f2e95"
+    },
+    {
+      "path": "coarse-baseline/src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs",
+      "bytes": 19298,
+      "sha256": "2c7b1f2fa60592b690e426127678e1f7bfd91b1602bf8b3850aa391b34085ed3"
+    },
+    {
+      "path": "coarse-baseline/src/Engine.Physics.BatchedProbe/Program.cs",
+      "bytes": 33828,
+      "sha256": "0ad565a2e9e76c00fe329b255e215cf790fd0878f2755edbc6e0bda51f0edd7d"
+    }
+  ],
+  "canonicalAcceptedSource": "Accepted177-source Engine.Physics and BatchedProbe, matching stage19-fresh-quality-v1 ledger and included in this task commit",
+  "canonicalDeferredPrototype": "box-seeds/tracked.patch",
+  "canonicalRejectedPrototype": "coarse-jobs/tracked.patch + wiring.patch",
+  "smallReviewsAndManifestRetained": true
+}

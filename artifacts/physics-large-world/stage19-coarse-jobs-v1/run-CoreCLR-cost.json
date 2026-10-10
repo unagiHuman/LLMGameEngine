@@ -1,0 +1,20 @@
+{
+  "runtime": "CoreCLR",
+  "case": "cost",
+  "commands": [
+    {
+      "name": "CoreCLR-cost",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-coarse-jobs-v1\\products\\CoreCLR\\Engine.Physics.BatchedProbe.dll",
+        "--case",
+        "coarse-jobs-cost",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-coarse-jobs-v1\\CoreCLR\\cost"
+      ],
+      "exitCode": 0,
+      "milliseconds": 4618.2982
+    }
+  ],
+  "productLedgerSha256": "44cefe4eeb1c00995aa05eba6e9d682bd709a8cafd9c9eddce5c3bea3737b76f"
+}

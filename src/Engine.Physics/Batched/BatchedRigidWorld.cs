@@ -300,7 +300,7 @@ public sealed partial class BatchedRigidWorld
 
     private void ValidateQuality(BatchedBodyStore store)
     {
-        foreach (var contact in BuildContacts(store))
+        foreach (var contact in BuildFreshQualityContacts(store))
             if (contact.PenetrationRaw > MaximumContactResidualRaw)
                 throw new RigidBodyException("BATCHED_CONTACT_RESIDUAL", $"tick={Tick},pair={contact.BodyA}/{contact.BodyB},depthRaw={contact.PenetrationRaw}");
         foreach (var joint in _joints)

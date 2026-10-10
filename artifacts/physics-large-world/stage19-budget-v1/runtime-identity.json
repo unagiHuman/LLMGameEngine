@@ -1,0 +1,33 @@
+{
+  "status": "passed",
+  "sourceFiles": 174,
+  "comparedFields": [
+    "schema",
+    "case",
+    "contactCapRaw",
+    "anchorAxisLimitCapRaw",
+    "qualityContract",
+    "primaryFixtureTicks",
+    "mixedAndApproachFixtureTicks",
+    "supportContactCapRaw",
+    "supportEnergyGrowthCapRaw",
+    "ragdollEnergyGrowthCapRaw",
+    "fixedSelectionPreference",
+    "selectionRule",
+    "candidateGates",
+    "energyQualification",
+    "candidateQualificationSummary",
+    "selectedBudget",
+    "selectedDeterminism",
+    "exactSerialJobs4ComparedTicks",
+    "additionalWorkerComparedTicks",
+    "loadForkSuffixSteps",
+    "selectedLateFailureDrainAndRetry",
+    "statisticsComparison",
+    "scope",
+    "status"
+  ],
+  "coreReportSha256": "0dd419bb16100cde8ee5a8301b8d29faeb64985404fca10b7152720ca5cb5ad2",
+  "nativeReportSha256": "0dd419bb16100cde8ee5a8301b8d29faeb64985404fca10b7152720ca5cb5ad2",
+  "scope": "All deterministic verification fields actually present in this focused report. Same frozen source and Windows x64 host; does not imply execution of absent math/codec suites, crossCPU or long-term certification."
+}

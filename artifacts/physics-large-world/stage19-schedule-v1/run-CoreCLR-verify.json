@@ -1,0 +1,20 @@
+{
+  "runtime": "CoreCLR",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "CoreCLR-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-schedule-v1\\products\\CoreCLR\\Engine.Physics.BatchedProbe.dll",
+        "--case",
+        "schedule-verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-schedule-v1\\CoreCLR\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 2011.7848
+    }
+  ],
+  "productLedgerSha256": "6783565be6d85b5ad1b52c141326f84e2e3b16b2e86ae50f07e88ff1447a82e0"
+}

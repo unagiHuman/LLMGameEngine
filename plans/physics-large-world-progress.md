@@ -1,5 +1,115 @@
 # 数千Body対応の進捗
 
+最新19.3の[粗いworker試行](../spec/physics-coarse-jobs-v1.md)は通常採用を見送った。178同source Core／Nativeで52Tickの旧新serial完全Save・比較統計、Load／Fork16・直接7遷移・旧node予算fallback、正規拘束／callback／finish／late失敗の保持・drain・retryと全verify bytes一致。dense callbacks248→3・約92KB/Tick減だが、平均短縮はCore16.447→16.075／Native17.723→17.447msと約1〜2%、両最大悪化・Native別profile利益なし。productionを19.2b受理済み177sourceへbyte復元。19.1の固定1×8と19.2a／bを採用し、未Build Box seedと19.3試作・小原本だけ保持する。密集64Hz／制作ECS移行は残る。以下19.2b以前の「最新」「次」は履歴。
+
+容量整理後、今回4工程の詳細原本は `report.json.gz` へ圧縮した。各 `evidence-compressed.json` に元path／SHAと展開bytes完全一致を記録し、原本SHAは圧縮前bytesを指す。completion／identity／source ledgerは通常JSONで読める。私有cache・重複・圧縮差分で計676,858,276bytesを回収し、今回の記録と小試作は約524KBだけ保持した。共有tools／packagesと以前の工程は削除しない。
+
+## 工程19.3：callbackを粗くまとめて比較し、通常採用を見送る
+
+一つのgraphにN=min(workers,ceil(最大color幅/16))個の長いcallbackを置いた。固定16group rangeとstable color・group内の数値順を維持し、range rをlane r%Nへ分担する。各色の末尾をMonitor generationで同期し、最後の参加者が最小canonical ordinalの失敗を選ぶ。graphは配置・反復・参加数変更で破棄し、callbackは今回のstore／最新rowを読む。旧eligibility・estimated node1024超のserial fallback、全drain後公開を維持する。N=1ではphase lockを使わない。
+
+callback／finishのinfrastructure失敗はabortを設定し、finallyの世代更新・PulseAllで全待機を解除する。finishはphase lock内でabortを公開してから解放する。ownerは全callbackのdrainまでcandidateを保持し、公開しない。通常拘束失敗はcanonical ordinal、infrastructureは記録済みlane昇順。infrastructureで未完了の色の拘束失敗優先順位は追加保証しない。同期／最新store／graph失効の独立read-only reviewも完了し、最終Jobs source SHAは `2895ce9a31355d7cd337f133f14056dda5208608b531aaaad02432efcc72b9ca`。
+
+`-Probe CoarseJobs`の試作。準備済み64独立groupでworkers1／2／4・同Nで8→4反復・別store・配置変更・15group fallbackの7遷移とestimated1056-node fallbackを確認した。synthetic rowはgeometry品質の認証と分ける。実Worldはdense16、rag4／sliding／Ball／Hinge各8、旧4substep PointRows dense4の52Tickで旧graph／新worker／serialの完全Save・全比較統計が一致。除外は実ScheduledJobCountだけ。dense／rag LoadとForkの16suffix Stepでは派生ScheduleReusedも除外した。
+
+正規拘束故障は旧新、callback／finish故障は各一回、late DYNAMICS_BOUNDSは旧新で、Tick／完全Save／全公開統計保持・全drain・同scheduler再利用・serial一致retryを確認した。178凍結source Core／Native全verify bytes SHA256 `af2a384c73e213fd11b65f497a2b6e5eeaefb3d265d9e44e8d17734d31f30469` が一致。Core Build26.544秒・警告0／error0、Native publish成功。旧全suiteを反復しない。
+
+同product paired warm16／measure16、自然GC・Step時計外の全thread割当検査。全測定統計・最終Saveを旧新と対向serial replayで照合し、fresh品質も計測外で確認した。別paired profile8を実行。16sampleのp95は最大と同じ。
+
+|Runtime／fixture|主窓平均ms：依存graph→粗いcallback|中央値ms：旧→新|p95＝最大ms：旧→新|割当B/Tick：旧→新|
+|---|---:|---:|---:|---:|
+|Core dense64|16.446831→16.074831|16.6428→16.3519|18.7059→20.0624|725,886.0→633,848.5|
+|Native dense64|17.722869→17.447450|17.8289→17.2352|18.8090→19.2030|725,312.5→633,744.5|
+|Core rag4|2.041325→1.464300|1.5685→1.3761|8.7298→1.7752|95,909.0→81,483.5|
+|Native rag4|2.368188→2.112350|2.2174→2.1321|2.9101→2.3893|113,972.5→99,619.5|
+
+dense末尾は248→3callback、ragは64→2。最大幅36のdenseでも72回の色同期は残る。別profile denseはCore Total12.169→11.359／Solver3.927→3.585ms、Native Total18.753→18.760／Solver5.026→5.038msで利益なし。rag別profile TotalはCore1.491→1.300／Native2.330→2.142msと減った。主窓とprofile・19.2bの別product間にも時間差があり、違う窓の値を連結して倍率を算出しない。
+
+割当とragの利益は保持するが、今回の密集箱目標では両主窓平均の短縮が約1〜2%に留まり、両最大悪化とNative別profileの結果から、rendezvousの複雑さを通常経路へ追加する利益が不足したと判断した。良い結果まで再測定せず、試作を保存し、今回の3fileだけを19.2b受理済みledgerへbyte一致で戻した。CoarseJobsStagesはproductionから削除し、受理済みCore／Physics／Probe177source全一致を確認。復元後に旧成功検査を繰り返さない。
+
+原本は `artifacts/physics-large-world/stage19-coarse-jobs-v1/`。私有Build／product／CLI cache170,006,895bytesを削除し、完全同一verifyはSHAとrun記録を残して一本化した。試作は `stage19-foundation-design/coarse-jobs/tracked.patch` とCLI／helperの `wiring.patch`、設計とmanifestへ保存。mixed CRLF contextのため適用は `git apply --ignore-space-change`、同flagのdry runは成功。重複するsourceコピーは削除しpatchから再構成する。共有tools／packagesは維持する。
+
+今回の根本改善は、1×8への必要処理量削減と独立最終検査の型別所有へ移った点。Box cold face seedは未Build、一般SIMD numerical batch・衝突／品質の一括数値処理、制作World／ECS接続は残る。同期数だけで密集箱の不足を解消できたとはしない。
+
+最新19.2bは[独立最終検査のBox準備・作業領域](../spec/physics-fresh-quality-v1.md)。177同source Core／Nativeで境界12case・World32完全Save／全統計／全fresh接触field、worker8・Load／Fork16・最終capacity失敗保持／drain／retryと全verify bytes一致。dense短窓平均Core14.097→12.070／Native18.304→17.398ms、割当約2.26→0.725MB/Tickとして採用。Nativeの64Hz15.625msは未達。次は同じcolor数値順を保つ粗いworkerで投入・同期費用を比較する。以下19.2a以前の「最新」「次」は履歴。
+
+## 工程19.2b：最終検査のBox準備と一時配列をWorldで所有する
+
+最終品質の検査回数を減らさず、candidateの現在姿勢から独立tight broadphaseを取り直す経路を保持した。Box／BoxとBox／Planeだけ既存prepared kernelへ接続し、World私有のPreparedBox・mask・workspace・sort／output配列を再利用する。初回使用時の姿勢準備は各Box一回、maskは検査ごとclearする。非Boxは旧generic経路、外側の旧collision Jobs scopeと公開Contacts getterも旧builderを使う。
+
+canonical pair／Plane順・除外・全接触fieldを維持し、sortの完全key tieへ元ordinalを加えて旧stable orderingを保った。旧capacity guardの位置とSHAPE／WORLD_SCALE診断を維持し、全接触残差とJoint診断を従来どおり検査する。Solver候補・swept bounds・warm接触や古い姿勢を最終品質へ流用しない。公開設定・Statistics・Snapshot v4・数値算法は不変。
+
+`-Probe FreshQuality`。raw／Geometry×微小gapの12World、dense16・回転primitive6組の混在8・rag4の8Tickで全fresh接触field／順・完全Save・全公開統計を旧新照合した。workers1／2の8Tick、dense／混在LoadとForkの16suffix Stepも一致。実Box work後の最終capacity0失敗を旧新で発生させ、Tick・完全Save・全統計保持、drain後scheduler再利用・対向serial retryのSaveと全fresh接触一致を確認。新数値算法ではないため既存energyや旧数学／codec／Box全suiteは反復しない。
+
+177凍結sourceのCore／Native全verify原本bytes SHA256 `b67eb9e34f8c9c65ebf7942ece1d7f6825ab374deaa1f6f156763cbb01a9f0f9` が一致。Core Build警告0／error0、Native publish成功。Core Build21.408秒、同source一致を測定後に確認した。
+
+同product paired warm16／measure16、別profile8、自然GC。Step時計からSave／getter／品質と全thread割当取得を外し、対向serial replayで全測定統計・最終Save／fresh接触を確認した。
+
+|Runtime／fixture|主窓平均ms：旧配列→私有scratch|中央値ms：旧→新|p95＝最大ms：旧→新|割当B/Tick：旧→新|
+|---|---:|---:|---:|---:|
+|Core dense64|14.097219→12.070281|13.7415→12.0062|16.6189→12.6577|2,286,745.0→725,880.5|
+|Native dense64|18.304100→17.398131|18.1448→17.1840|19.7475→19.2652|2,259,920.5→725,312.5|
+|Core rag4|1.787931→1.490075|1.4074→1.4090|6.5525→2.0194|100,549.0→95,903.5|
+|Native rag4|2.375469→2.399881|2.4178→2.2120|3.3451→3.9641|119,604.5→113,969.5|
+
+別profileのdense最終検査はCore3.412→2.820／Native5.841→4.903ms。主な対象のdenseで両runtime時間・割当が減ったため実験Batchedへ採用する。ragはBox4個のPlane判定しか対象がなく、Core中央値・Native平均／最大の悪化も保持し、全Scene速度向上としない。短窓Core denseは全16sample予算内だがNative平均は超過、安定64Hz／host60FPSや数千active・512ragの証明ではない。
+
+原本は `artifacts/physics-large-world/stage19-fresh-quality-v1/`。測定sourceの一致後に私有Build／product／CLI cacheを削除し、完全同一verifyはSHAとrun記録を残して一本化する。次は旧color順と失敗順位・全drain後公開を維持した一括worker試行。Box speculative face seed／Tick間manifoldは19.1選択budgetにはNarrowphase回数削減がないため保留する。
+
+最新19.2aは[拘束配置と接触Featureの寿命分離](../spec/physics-schedule-cache-v1.md)。175同source Core／Nativeで10直接Jobs遷移・World32全Save／統計、workers8・Load／Fork16・旧新失敗保持／drain／retryと全verify bytes一致。回転混在で実Featureだけの変更1Tickを観測し、配置／graphを保持した。dense／rag主窓は対象Feature変更0なので速度差を今回の効果としない。依存関係の整理として実験Batched内に保持。19.1の1×8と同じ数値結果で、密集64Hz・制作移行は未達。1substepでSolver Narrowphaseは既に1回となったため、次は独立fresh最終接触検査の型別処理・作業領域を優先する。Box speculative face seedと粗いworkerは後続。以下19.1以前の「最新」「次」は履歴。
+
+## 工程19.2a：接触キーと並列配置の寿命を分ける
+
+19.1凍結・整理後、旧Feature一致の失効条件をcolor／graphの依存関係から外した。全Body IDとDynamic区分、件数と順序付きKind／Index／Dynamic A/B／RowStart／RowCount／JointIdは維持する。featureが変わっても署名が一致すれば元のstable colorとgraphを保持し、最新のnumerical rowと実行storeから解く。warm辞書／Impulse・数値順・codec・公開既定は不変。毎Prepareの所有proofとcanonical failure scan／全drain後公開も維持する。変わる公開統計ScheduleReusedだけを旧新比較から除外した。
+
+`-Probe Schedule`、1substep×8反復。直接width32のJobsで10遷移を確認：同じ行、Featureのみ、最新腕／target、Dynamic endpoint、未使用BodyのDynamic区分・ID・件数、接触件数、同件数で面の行配置変更、摩擦eligible0への変化。Featureだけの変更では旧rebuild／新reuse、行・Body変更では両rebuildとなり、全Body／全warmとcolor／proof／実Job数は一致した。古い腕・targetの対照が別結果になるため、保持graphが新rowを実際に読んだことも確認した。
+
+Worldはdense16Tick・rigidに回転した6primitive pair8Tick・rag4の8Tickで完全Save・全比較統計一致、実6pair接触を確認。workers1／2の8Tick、dense／混在Load・Fork16suffix Stepも一致。旧新各1caseのlate DYNAMICS_BOUNDSでTick／全統計／完全Save保持、実wide Jobsを使うretryとdrain後scheduler再利用も確認。175同sourceのCore／Native全verify原本SHA256 `d7b62559a27b30a9ead1197c901fc0ab84bb03dffd2fbc9624af822ddae2530e` が一致。Core警告0／error0、Native publish成功。成功済み旧全suiteは反復しない。
+
+診断は最後のaccepted Prepareだけ。二重solver ownerは交互に使い、Feature変更は当該ownerの前回Prepareとの比較であって必ずしも直前World Tickではない。回転混在でFeature-only1Tick・reuse旧1／新2を観測。dense16は両reuse0、rag8は両6。Count等で署名が失敗した際のChangedContactKeys0はキー不変を認証しない。
+
+同product paired warm16／measure16、別profile8、自然GC。対向serial replayで全測定Tick統計とfresh品質・最終Saveを計測外照合した。両Costの最終保存hashは19.1受理1×8とも一致。
+
+|Runtime／fixture|主窓平均ms：Feature比較→構造比較|中央値ms：旧→新|p95＝最大ms：旧→新|割当B/Tick：旧→新|
+|---|---:|---:|---:|---:|
+|Core dense64|14.722938→14.201569|14.3904→14.0647|17.7493→15.2004|2,286,745.0→2,286,739.5|
+|Native dense64|17.994375→17.733319|17.8730→17.7657|18.8516→17.9754|2,259,920.5→2,259,920.5|
+|Core rag4|1.807450→1.487213|1.4476→1.4643|6.5029→1.7191|100,549.0→100,543.5|
+|Native rag4|2.300163→2.183125|2.0818→2.0588|2.8872→2.9558|119,625.5→119,601.5|
+
+主窓のFeature-only対象は両fixtureとも0、ragのreuse11／graph保持11も旧新同じ。時間差を今回の再構築削減の効果へ帰属しない。Native dense別profile Total17.893→18.728ms・Solver4.271→4.781msと逆方向も保持する。数値結果を変えず正しいcache依存へ整理する構造として採用し、速度改善は未確定。Narrowphase／行準備を減らした変更ではない。
+
+原本は `artifacts/physics-large-world/stage19-schedule-v1/`。今回の私有Build／product／CLI cacheは整理し、同一verify原本は一本化する。共有tools／packagesは維持する。19.1でsubstep反復を減らした結果、cold Specによる「4回を1回へ」の利益は選択1×8には適用できない。次は独立final broadphase／現在姿勢を維持したfresh Box判定のbatch・workspace化へ進み、幾何cacheを使って検査そのものを省くことはしない。
+
+最新19.1は[処理量を減らす構造改善](physics-work-reduction-plan.md)の[予算比較](../spec/physics-batched-work-budget-v1.md)。事前固定7候補の品質から1substep×8反復を選択、174同sourceのCore／Nativeで全verify bytes一致。dense64短窓平均38.235→12.474／55.462→18.217ms、rag4は4.625→1.863／6.781→1.959ms。公開既定4×8は維持。Core密集平均は15.625ms未満だが最大19.170ms、Native平均超過で安定64Hzは未達。まず必要回数の削減に大きな効果があり、次はFeatureと拘束配置の寿命分離、Box face seed、粗いworker。以下18.4e以前の「最新」「次」は履歴。
+
+## 工程19.1：必要なsubstep・反復数を品質から選ぶ
+
+2026-10-10の「そのように進めて」に従い、開始 `6b4b219` のphysics専用checkoutで実施した。[契約](../spec/physics-batched-work-budget-v1.md)の4×8対照、4×4、4×2、2×4、2×2、1×8、1×4を固定し、SurfaceManifolds／SweptPairs／LocalBlocks／Coloredと既存softness／回復速度を維持。選択は固定順位だけで行い、Costから候補を選ばない。
+
+各候補の9fixture×32Tickとprimitive混在／既存1m/s接近各16Tickを評価した。接触1/128m、Joint anchor／axis／limit1/64、最小支持1/1024mを緩めず、実接触・滑り／spinの減衰・Hinge limit到達も確認。1×4はrag4で12Tick目に接触残差36,054,372raw（約8.395mm）が上限33,554,432rawを越えた。他6候補はprimaryを通過。より優先する2×2は無入力rag1の15Tick目でenergy増加4,615,990,650raw（約1.075J）が既存1/4Jを越えたため拒否。対照と選択1×8はrest Box／Sphere／rag1の各64Tickを通過した。残り4×4、4×2、2×4のenergyは未実行で、全面受理済みとはしない。
+
+選択1×8は320Tickのserial／Jobs4完全Save・全比較統計、dense／ragのworkers1／2計32Tick、Loadと2Forkの48suffix Stepで一致した。serial対Jobsの実投入Job数、再開時の派生ScheduleReusedだけを該当比較で除外。実wide Joint JobsとBox接触面を通った後のDYNAMICS_BOUNDSでもTick／全統計／Save保持、drain後scheduler再利用、独立serialへのretry保存一致を確認した。
+
+同174凍結sourceのCoreCLR／NativeAOTで全verify原本bytesが一致、SHA256 `0dd419bb16100cde8ee5a8301b8d29faeb64985404fca10b7152720ca5cb5ad2`。Core Build警告0／error0、Native publish成功。既知TaskHost制約を避けNative Buildだけ同source／既存local packageで制限外実行した。旧数学／codec／Surface等全suite、GPU／SDK／Gameは反復していない。
+
+### 短窓の全Tick費用
+
+同productで対照と候補を毎Tick交互に先行させ、warm16／measure16、Jobs4・自然GCで比較。Step時計内にSave／getter／品質／JSONは置かず、全thread割当取得も時計外。各設定の独立serial replayで全測定Tick統計・fresh品質と最終完全Saveを照合した。設定間の軌道一致は要求しない。
+
+|Runtime／fixture|平均ms：4×8→1×8|中央値ms：4×8→1×8|p95＝最大ms：4×8→1×8|割当B/Tick：4×8→1×8|
+|---|---:|---:|---:|---:|
+|Core dense64|38.234669→12.473806|34.8471→11.3899|76.5793→19.1697|2,830,780.5→2,267,360.5|
+|Native dense64|55.461756→18.217194|54.5055→18.0163|62.0739→19.2553|2,818,108.5→2,259,920.5|
+|Core rag4|4.625200→1.862569|4.4544→1.3703|5.4093→7.2410|289,521.5→108,165.0|
+|Native rag4|6.780756→1.958669|6.7094→1.9706|7.5655→2.0303|305,001.5→119,604.5|
+
+別warm16／profile8のdense工程平均はCore：Collision10.485→2.586、準備6.452→1.553、Solver13.187→3.094、最終品質3.477→3.476ms。Native：18.912→4.684、11.082→2.656、18.152→4.331、6.255→5.952ms。Solver反復32→8、Solver Narrowphase4→1・最終独立1を含む合計5→2、準備4→1が大きい削減原因。残る最終品質は新Solverの接触を再利用せずfresh検査する。dense64は8×8の密な床配置であり、64段stackや任意Sceneの保証ではない。
+
+今回の明示Batched試用には1×8を受理する。既存APIの設定値・codecを使い公開既定4×8は変更しない。Core平均は64Hz予算内でも最大超過、Native平均18.217msは予算15.625ms超過。Core ragの最大悪化も保持し、長期・host60FPS・任意CCD／512ragを認証しない。
+
+原本は `artifacts/physics-large-world/stage19-budget-v1/`。174対象source一致を確認してから私有Build／product／CLI cache167,182,530bytesを削除。Native verifyの完全同一502,898bytesだけはSHAとrun記録を残してCore原本へ一本化した。共有tools／packagesと異なるCost原本は保持する。後続19.2のsource／productはこの凍結実測と分ける。
+
 最新18.4eは[Box SAT軸のFace clip再利用試作](../spec/physics-box-face-axes-v1.md)を両Runtimeで確認し、通常採用を見送った。174同sourceで18pair＋Plane全field・37Tick全Save／全統計、worker8・Load／Fork16、失敗保持／drain／retryと全verify bytes一致。dense主窓平均Core34.205→36.120ms、Native55.121→54.675ms、両p95悪化・割当同量。別profileのCollision短縮を保持するがwhole Tickの安定した改善は不足。試作を保存しproduction173sourceへbyte復元、必要な小原本以外のprivate cacheを削除する。次の候補は衝突専用RoundRatio(Int128)の商・剰余一回化。密集64Hz・数千active Body／ECS制作移行は残る。以下18.4d以前の「最新」「次」は履歴。
 
 ## 工程18.4e：SAT正規化済み軸を同pairのFace clipへ再利用する試作

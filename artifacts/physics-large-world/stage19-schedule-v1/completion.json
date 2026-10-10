@@ -1,0 +1,36 @@
+{
+  "status": "passed",
+  "phase": "19.2a",
+  "sourceFiles": 175,
+  "adopted": true,
+  "adoptionReason": "Derived cache dependencies match execution ownership and row layout; full numerical/warm authority unchanged",
+  "performanceBenefitCertified": false,
+  "verifyOriginalSha256": "d7b62559a27b30a9ead1197c901fc0ab84bb03dffd2fbc9624af822ddae2530e",
+  "directTransitions": 10,
+  "comparedWorldSaves": 32,
+  "additionalWorkerComparedTicks": 8,
+  "loadForkSuffixSteps": 16,
+  "bothVariantsLateFailureDrainAndRetry": "passed",
+  "actualFeatureOnlyWorldTicks": 1,
+  "mainDenseAndRagFeatureOnlyTicks": 0,
+  "coreBuildWarnings": 0,
+  "coreBuildErrors": 0,
+  "main": {
+    "CoreCLR": {
+      "denseOldMs": 14.7229375,
+      "denseNewMs": 14.20156875,
+      "ragOldMs": 1.80745,
+      "ragNewMs": 1.4872125
+    },
+    "NativeAOT": {
+      "denseOldMs": 17.994375,
+      "denseNewMs": 17.73331875,
+      "ragOldMs": 2.3001625,
+      "ragNewMs": 2.183125
+    }
+  },
+  "stable64HzCertified": false,
+  "privateCacheRemovedBytes": 168181891,
+  "duplicateOriginalRemovedBytes": 35547,
+  "next": "19.2b fresh final Box collision batch and private workspace; old Spec cold face seed deferred because selected budget already has one Solver Narrowphase"
+}

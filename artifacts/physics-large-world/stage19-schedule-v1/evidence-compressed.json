@@ -1,0 +1,34 @@
+{
+  "status": "passed",
+  "format": "gzip",
+  "hashMeaning": "Original report hashes refer to decompressed exact UTF8 bytes",
+  "reports": [
+    {
+      "originalPath": "CoreCLR/verify/report.json",
+      "storedPath": "CoreCLR/verify/report.json.gz",
+      "originalBytes": 35547,
+      "compressedBytes": 3839,
+      "originalSha256": "d7b62559a27b30a9ead1197c901fc0ab84bb03dffd2fbc9624af822ddae2530e",
+      "compressedSha256": "39ec0ec2f7321cb197b344af05d9fdd270636bdb075320f0e62ca3f44e37dbdd",
+      "decompressedByteIdentity": "passed"
+    },
+    {
+      "originalPath": "CoreCLR/cost/report.json",
+      "storedPath": "CoreCLR/cost/report.json.gz",
+      "originalBytes": 152151,
+      "compressedBytes": 7271,
+      "originalSha256": "4cbc6834c1b3c148ca0b31ac55e710026c78db12b473c04030d8d691142585c6",
+      "compressedSha256": "515f6720efb6592e5b12a77e1748daec583e42b2c9985407a4a0cdee58a385eb",
+      "decompressedByteIdentity": "passed"
+    },
+    {
+      "originalPath": "NativeAOT/cost/report.json",
+      "storedPath": "NativeAOT/cost/report.json.gz",
+      "originalBytes": 152066,
+      "compressedBytes": 7374,
+      "originalSha256": "4a41a8b6ea2a52526c6805537886b15adbf975250da4dba3522f80ca21f9f6a3",
+      "compressedSha256": "4585ee3ec53279b3f0c8b89ec10aea8def4c04bef66dc3095e98b9c413729883",
+      "decompressedByteIdentity": "passed"
+    }
+  ]
+}

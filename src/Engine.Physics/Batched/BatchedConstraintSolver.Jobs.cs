@@ -47,13 +47,23 @@ internal sealed partial class BatchedConstraintSolver
     {
         ColorCount = MaximumColorWidth = ScheduledJobCount = NonconflictProofCount = 0;
         ScheduleReused = false;
+        SchedulePreparationDiagnosticsForProbe = default;
         _schedulePreparedColored = settings.ConstraintSchedule == BatchedConstraintSchedule.Colored;
         if (!_schedulePreparedColored) return;
         if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
         int groups = checked(ContactGroupCount + BallBlockCount + HingeBlockCount);
         EnsureScheduleBuffers(groups, store.Count, ContactCount);
-        if (ScheduleMatches(store, groups)) ScheduleReused = true;
+        bool hadGraph = _scheduleGraph is not null;
+        if (ScheduleMatches(store, groups, out int changedKeys, out bool featureOnlyChange))
+        {
+            ScheduleReused = true;
+            // Keep observations relative to the previous Prepare, rather than the last rebuild.
+            if (changedKeys != 0)
+                for (int i = 0; i < ContactCount; i++) _scheduleContactKeys[i] = _warm[i].Key;
+        }
         else BuildSchedule(store, groups);
+        SchedulePreparationDiagnosticsForProbe = new(true, ScheduleReused, !ScheduleReused,
+            featureOnlyChange, changedKeys, ScheduleReused && hadGraph);
         ColorCount = _schedulePlanColorCount;
         for (int color = 0; color < ColorCount; color++)
             MaximumColorWidth = Math.Max(MaximumColorWidth, _scheduleWidths[color]);
@@ -112,18 +122,29 @@ internal sealed partial class BatchedConstraintSolver
         return new(kind, index, a, b, start, count, jointId);
     }
 
-    private bool ScheduleMatches(BatchedBodyStore store, int groups)
+    private bool ScheduleMatches(BatchedBodyStore store, int groups, out int changedKeys, out bool featureOnlyChange)
     {
+        changedKeys = 0; featureOnlyChange = false;
         if (!_scheduleValid || groups != _scheduleGroupCount || store.Count != _scheduleBodyCount
             || ContactCount != _scheduleContactCount) return false;
         for (int i = 0; i < store.Count; i++)
             if (_scheduleBodyIds[i] != store.Templates[i].State.Definition.Id
                 || _scheduleDynamic[i] != !store.Templates[i].IsStatic) return false;
-        for (int i = 0; i < ContactCount; i++)
-            if (_scheduleContactKeys[i] != _warm[i].Key) return false;
+        // The stable coloring and graph depend on this complete ordered ownership/layout signature,
+        // not on numerical contact values or clip feature identity. All callbacks read the new rows.
         for (int i = 0; i < groups; i++)
             if ((_scheduleConstraints[i] with { Color = 0 }) != CurrentScheduledConstraint(store, i)) return false;
-        return true;
+        bool onlyFeatures = true;
+        for (int i = 0; i < ContactCount; i++)
+        {
+            var oldKey = _scheduleContactKeys[i]; var newKey = _warm[i].Key;
+            if (oldKey == newKey) continue;
+            changedKeys++;
+            onlyFeatures &= oldKey.BodyA == newKey.BodyA && oldKey.BodyB == newKey.BodyB
+                && oldKey.ChildA == newKey.ChildA && oldKey.ChildB == newKey.ChildB;
+        }
+        featureOnlyChange = changedKeys != 0 && onlyFeatures;
+        return !_legacyFeatureScheduleForProbe || changedKeys == 0;
     }
 
     private void BuildSchedule(BatchedBodyStore store, int groups)
@@ -317,5 +338,42 @@ internal sealed partial class BatchedConstraintSolver
             catch (ThreadInterruptedException) { /* Retain the candidate until the run is quiescent. */ }
             catch (JobExecutionException) { return; } // Complete reports worker failures only after drain.
         }
+    }
+}
+
+// Derived cache observations for the last Prepare only. They are never Snapshot authority.
+// ChangedContactKeys is counted only after the complete schedule signature matches; otherwise zero.
+// GraphPreservedAtPrepare refers to the existing graph at Prepare, before Solve checks iterations.
+internal readonly record struct BatchedSchedulePreparationDiagnostics(
+    bool Colored, bool Reused, bool Rebuilt, bool FeatureOnlyChange, int ChangedContactKeys,
+    bool GraphPreservedAtPrepare);
+
+public sealed partial class BatchedRigidWorld
+{
+    internal void SetLegacyFeatureScheduleForProbe(bool legacy)
+    {
+        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+        _acceptedSolver.SetLegacyFeatureScheduleForProbe(legacy);
+        _candidateSolver.SetLegacyFeatureScheduleForProbe(legacy);
+    }
+
+    // Last accepted Prepare only; does not accumulate other substeps or rejected/retry work.
+    internal BatchedSchedulePreparationDiagnostics SchedulePreparationDiagnosticsForProbe
+        => _acceptedSolver.SchedulePreparationDiagnosticsForProbe;
+
+    // An attempted candidate's last Prepare. Use only to inspect a rejected Step.
+    internal BatchedSchedulePreparationDiagnostics CandidateSchedulePreparationDiagnosticsForProbe
+        => _candidateSolver.SchedulePreparationDiagnosticsForProbe;
+}
+
+internal sealed partial class BatchedConstraintSolver
+{
+    private bool _legacyFeatureScheduleForProbe;
+    internal BatchedSchedulePreparationDiagnostics SchedulePreparationDiagnosticsForProbe { get; private set; }
+
+    internal void SetLegacyFeatureScheduleForProbe(bool legacy)
+    {
+        if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
+        _legacyFeatureScheduleForProbe = legacy;
     }
 }

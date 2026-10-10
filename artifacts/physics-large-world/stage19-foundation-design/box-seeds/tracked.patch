@@ -1,0 +1,249 @@
+diff --git a/src/Engine.Physics/RigidCollision.BoxWorkspace.cs b/src/Engine.Physics/RigidCollision.BoxWorkspace.cs
+--- a/src/Engine.Physics/RigidCollision.BoxWorkspace.cs
++++ b/src/Engine.Physics/RigidCollision.BoxWorkspace.cs
+@@ -34,7 +34,7 @@
+     /// between concurrent workers. BigInteger edge arithmetic keeps its existing
+     /// internal allocations; the face path creates no per-pair arrays or lists.
+     /// </summary>
+-    internal sealed class BoxWorkspace
++    internal sealed partial class BoxWorkspace
+     {
+         internal const int ContactCapacity = 4;
+         private const int ClipCapacity = 64;
+diff --git a/src/Engine.Physics/RigidCollision.BoxSeeds.cs b/src/Engine.Physics/RigidCollision.BoxSeeds.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics/RigidCollision.BoxSeeds.cs
+@@ -0,0 +1,232 @@
++using Engine.Core.Numerics.Prototypes;
++
++namespace Engine.Physics;
++
++public static partial class RigidCollision
++{
++    /// <summary>A separated, certified face-patch witness pair. The normal points from canonical A to B.</summary>
++    internal readonly record struct BoxSeedContact(RigidContact Geometry,
++        PhysicsVector3 WitnessA, PhysicsVector3 WitnessB, long SignedSeparationRaw);
++
++    /// <summary>ExistingGeometry asks the owner to use its original overlap/closest-feature path.</summary>
++    internal enum BoxSeedStatus : byte { Empty, FaceSeparated, ExistingGeometry }
++
++    /// <summary>
++    /// This helper is deliberately limited to disjoint box faces. It does not replace overlap
++    /// geometry, edge closest points, the speculative motion proof or final independent quality.
++    /// No caller output is changed unless FaceSeparated is returned.
++    /// </summary>
++    internal static BoxSeedStatus SeparatedSeedsPreparedBoxes(in PreparedBox first, in PreparedBox second,
++        BoxWorkspace workspace, Span<BoxSeedContact> output, out int count, long marginRaw) =>
++        workspace.SeparatedSeeds(first, second, output, out count, marginRaw);
++
++    internal sealed partial class BoxWorkspace
++    {
++        // Both surfaces are reconstructed from bounded author-local face coordinates.
++        // Their transformed, rounded witnesses can differ from the exact affine surfaces
++        // by at most half a raw unit per coordinate. The pair therefore has <2 raw units
++        // of Euclidean distance uncertainty; reserve that amount from the margin.
++        private const long SeedTransformDistanceReserveRaw = 2;
++        private const long SeedSnapToleranceRaw = 64;
++        private const long SeedAlignmentToleranceRaw = 64;
++        private readonly BoxSeedContact[] _boxSeedCandidates = new BoxSeedContact[ClipCapacity];
++        private readonly BoxSeedContact[] _boxSeedOutput = new BoxSeedContact[ContactCapacity];
++        private readonly RigidContact[] _boxSeedContactOutput = new RigidContact[ContactCapacity];
++
++        internal Span<BoxSeedContact> SeedOutput => _boxSeedOutput;
++
++        internal BoxSeedStatus SeparatedSeeds(in PreparedBox first, in PreparedBox second,
++            Span<BoxSeedContact> output, out int count, long marginRaw)
++        {
++            count = 0;
++            if (output.Length < ContactCapacity)
++                throw new ArgumentException("Four seed slots are required.", nameof(output));
++            if (marginRaw < 0 || marginRaw > 8 * S)
++                throw new ArgumentOutOfRangeException(nameof(marginRaw));
++            if (first.Body.Definition.Id == second.Body.Definition.Id)
++                throw new RigidBodyException("RIGID_CONTACT_ID");
++            var preparedA = first.Body.Definition.Id < second.Body.Definition.Id ? first : second;
++            var preparedB = first.Body.Definition.Id < second.Body.Definition.Id ? second : first;
++            var a = AsBox(preparedA); var b = AsBox(preparedB);
++            // Fixed-width products below are bounded by the existing primitive contract.
++            // A future wider child-pose/shape caller must use its existing geometry path.
++            if (!SeedBoxWithinScope(a) || !SeedBoxWithinScope(b)) return BoxSeedStatus.ExistingGeometry;
++            var delta = b.Body.Position - a.Body.Position;
++            var best = new SatResult(-1, PhysicsVector3.Zero, long.MinValue);
++            for (int index = 0; index < 15; index++)
++            {
++                PhysicsVector3 axis;
++                if (index < 3) axis = Normalize(a.Axis(index));
++                else if (index < 6) axis = Normalize(b.Axis(index - 3));
++                else
++                {
++                    int cross = index - 6;
++                    if (!CrossAxis(a.Axis(cross / 3), b.Axis(cross % 3), out axis)) continue;
++                }
++                axis = CanonicalAxis(axis);
++                long separation = Dot(delta, axis);
++                long gap = checked(Abs(separation) - Radius(a, axis) - Radius(b, axis));
++                if (gap > marginRaw)
++                    return SeedProvesBeyondMargin(a, b, axis, marginRaw)
++                        ? BoxSeedStatus.Empty : BoxSeedStatus.ExistingGeometry;
++                var normal = separation < 0 ? -axis : axis;
++                if (gap > best.GapRaw) best = new(index, normal, gap);
++            }
++            // Keep touch/quantization cases and all overlapping lever arms on the original
++            // path. An exact projected support lower bound separately proves disjointness.
++            if (best.GapRaw <= ContactMarginRaw || best.AxisIndex is < 0 or >= 6
++                || marginRaw <= SeedTransformDistanceReserveRaw
++                || !SeedProvesBeyondMargin(a, b, best.Normal, 0))
++                return BoxSeedStatus.ExistingGeometry;
++            int candidates = SeparatedFaceSeedCandidates(a, b, best, marginRaw);
++            if (candidates <= 0) return BoxSeedStatus.ExistingGeometry;
++            int selected = ReduceInto(candidates, _boxSeedContactOutput);
++            // ReduceInto preserves the existing feature/point selection. Keep witnesses in
++            // a separate unchanged list and recover each selected contact without an index
++            // allocation or a new tie-breaking rule. Exact duplicate points are discarded.
++            for (int i = 0; i < selected; i++)
++            {
++                bool found = false;
++                for (int j = 0; j < candidates; j++)
++                    if (_boxSeedCandidates[j].Geometry == _boxSeedContactOutput[i])
++                    {
++                        _boxSeedOutput[i] = _boxSeedCandidates[j]; found = true; break;
++                    }
++                if (!found) throw new RigidBodyException("RIGID_CONTACT_WORKSPACE");
++            }
++            _boxSeedOutput.AsSpan(0, selected).CopyTo(output);
++            count = selected;
++            return BoxSeedStatus.FaceSeparated;
++        }
++
++        private int SeparatedFaceSeedCandidates(Box a, Box b, SatResult sat, long marginRaw)
++        {
++            bool referenceA = sat.AxisIndex < 3;
++            var reference = referenceA ? a : b; var incident = referenceA ? b : a;
++            int referenceAxis = referenceA ? sat.AxisIndex : sat.AxisIndex - 3;
++            var outward = referenceA ? sat.Normal : -sat.Normal;
++            int referenceSign = Dot(outward, reference.Axis(referenceAxis)) < 0 ? -1 : 1;
++            int referenceFace = referenceAxis * 2 + (referenceSign > 0 ? 1 : 0);
++            var center = reference.Body.Position + reference.Axis(referenceAxis)
++                * Fix64.FromRaw(referenceSign * reference.Extent(referenceAxis));
++            int incidentAxis = 0;
++            long largest = Abs(Dot(outward, incident.X));
++            for (int i = 1; i < 3; i++)
++            {
++                long d = Abs(Dot(outward, incident.Axis(i)));
++                if (d > largest) { largest = d; incidentAxis = i; }
++            }
++            int incidentSign = Dot(outward, incident.Axis(incidentAxis)) > 0 ? -1 : 1;
++            int incidentFace = incidentAxis * 2 + (incidentSign > 0 ? 1 : 0);
++            var tangent = OtherAxes(incidentAxis);
++            int faceBits = incidentSign > 0 ? 1 << incidentAxis : 0;
++            _clipFirst[0] = new(incident.Vertex(faceBits), (byte)(1 << faceBits), 0);
++            int bits = faceBits | 1 << tangent.First;
++            _clipFirst[1] = new(incident.Vertex(bits), (byte)(1 << bits), 0);
++            bits |= 1 << tangent.Second;
++            _clipFirst[2] = new(incident.Vertex(bits), (byte)(1 << bits), 0);
++            bits = faceBits | 1 << tangent.Second;
++            _clipFirst[3] = new(incident.Vertex(bits), (byte)(1 << bits), 0);
++            int polygonCount = 4;
++            var polygon = _clipFirst; var scratch = _clipSecond;
++            var referenceTangents = OtherAxes(referenceAxis);
++            for (int side = 0; side < 4 && polygonCount != 0; side++)
++            {
++                int clipAxis = side < 2 ? referenceTangents.First : referenceTangents.Second;
++                int sign = (side & 1) != 0 ? 1 : -1;
++                var planeNormal = Normalize(reference.Axis(clipAxis)) * Fix64.FromInt64(sign);
++                var planePoint = center + reference.Axis(clipAxis) * Fix64.FromRaw(sign * reference.Extent(clipAxis));
++                polygonCount = ClipInto(polygon.AsSpan(0, polygonCount), scratch, planePoint, planeNormal, side);
++                (polygon, scratch) = (scratch, polygon);
++            }
++            int count = 0;
++            for (int i = 0; i < polygonCount; i++)
++            {
++                var vertex = polygon[i];
++                long clipGap = Dot(vertex.Point - center, outward);
++                if (clipGap > marginRaw) continue;
++                if (clipGap <= 0) return -1;
++                var projected = vertex.Point - outward * Fix64.FromRaw(clipGap);
++                // Construct both witnesses from actual local surface coordinates. The
++                // transpose only proposes those coordinates; closeness to the original
++                // clip/projection and normal alignment certify its use. It is not taken
++                // as an exact affine inverse or used to certify surface membership.
++                if (!SeedSnapToSurfaceFace(incident, incidentAxis, incidentSign, vertex.Point, out var incidentWitness)
++                    || !SeedSnapToSurfaceFace(reference, referenceAxis, referenceSign, projected, out var referenceWitness))
++                    return -1;
++                var witnessA = referenceA ? referenceWitness : incidentWitness;
++                var witnessB = referenceA ? incidentWitness : referenceWitness;
++                var difference = witnessB - witnessA;
++                long gap = Dot(difference, sat.Normal);
++                if (gap <= 0 || gap > marginRaw
++                    || !SeedWithinRawTolerance(difference - sat.Normal * Fix64.FromRaw(gap), SeedAlignmentToleranceRaw)
++                    || SeedSquaredLength(difference) > (Int128)(marginRaw - SeedTransformDistanceReserveRaw)
++                        * (marginRaw - SeedTransformDistanceReserveRaw))
++                    return -1;
++                ulong feature = FaceFeature | (referenceA ? 1UL << 32 : 0) | (ulong)referenceFace << 24
++                    | (ulong)incidentFace << 20 | (ulong)vertex.VertexMask << 8 | vertex.PlaneMask;
++                var geometry = Contact(a.Body.Definition.Id, b.Body.Definition.Id, feature,
++                    witnessA, witnessB, sat.Normal, gap);
++                _candidates[count] = geometry;
++                _boxSeedCandidates[count++] = new(geometry, witnessA, witnessB, gap);
++            }
++            return count;
++        }
++
++        private static bool SeedSnapToSurfaceFace(Box box, int axis, int sign, PhysicsVector3 proposed,
++            out PhysicsVector3 witness)
++        {
++            var local = box.Rotation.Transpose().Transform(proposed - box.Body.Position);
++            var dimensions = box.Body.Definition.Dimensions;
++            long x = Math.Clamp(local.XRaw, -dimensions.XRaw, dimensions.XRaw);
++            long y = Math.Clamp(local.YRaw, -dimensions.YRaw, dimensions.YRaw);
++            long z = Math.Clamp(local.ZRaw, -dimensions.ZRaw, dimensions.ZRaw);
++            if (axis == 0) x = sign * dimensions.XRaw;
++            else if (axis == 1) y = sign * dimensions.YRaw;
++            else z = sign * dimensions.ZRaw;
++            witness = box.Body.Position + box.Rotation.Transform(new(x, y, z));
++            return SeedWithinRawTolerance(witness - proposed, SeedSnapToleranceRaw);
++        }
++
++        private static bool SeedBoxWithinScope(Box box)
++        {
++            var dimensions = box.Body.Definition.Dimensions;
++            return dimensions.XRaw is > 0 and <= 8 * S && dimensions.YRaw is > 0 and <= 8 * S
++                && dimensions.ZRaw is > 0 and <= 8 * S
++                && SeedWithinRawTolerance(box.Body.Position, 1024 * S)
++                && SeedWithinRawTolerance(box.X, S + 64)
++                && SeedWithinRawTolerance(box.Y, S + 64)
++                && SeedWithinRawTolerance(box.Z, S + 64);
++        }
++
++        private static bool SeedProvesBeyondMargin(Box a, Box b, PhysicsVector3 axis, long marginRaw)
++        {
++            // Project the exact affine boxes onto this fixed raw axis. Rounded SAT
++            // gaps alone are not distance proofs. Support sums are rounded upwards,
++            // and the raw axis norm is also rounded upwards; strict > therefore
++            // proves true Euclidean separation > margin, even near a SAT threshold.
++            Int128 centerProjection = Int128.Abs(SeedExactDot(b.Body.Position - a.Body.Position, axis));
++            Int128 support = checked(SeedSupportProjectionUpper(a, axis) + SeedSupportProjectionUpper(b, axis));
++            Int128 gap = checked(centerProjection - support);
++            if (gap <= 0) return false;
++            long lengthCeiling = RigidShapeGeometry.LengthCeiling(axis);
++            return gap > (Int128)marginRaw * lengthCeiling;
++        }
++
++        private static Int128 SeedSupportProjectionUpper(Box box, PhysicsVector3 axis)
++        {
++            Int128 sum = checked(checked(Int128.Abs(SeedExactDot(axis, box.X)) * box.Extent(0)
++                + Int128.Abs(SeedExactDot(axis, box.Y)) * box.Extent(1))
++                + Int128.Abs(SeedExactDot(axis, box.Z)) * box.Extent(2));
++            return checked((sum + S - 1) / S);
++        }
++
++        private static Int128 SeedExactDot(PhysicsVector3 left, PhysicsVector3 right) =>
++            checked(checked((Int128)left.XRaw * right.XRaw + (Int128)left.YRaw * right.YRaw)
++                + (Int128)left.ZRaw * right.ZRaw);
++        private static Int128 SeedSquaredLength(PhysicsVector3 value) => SeedExactDot(value, value);
++        private static bool SeedWithinRawTolerance(PhysicsVector3 value, long tolerance) =>
++            Int128.Abs((Int128)value.XRaw) <= tolerance && Int128.Abs((Int128)value.YRaw) <= tolerance
++                && Int128.Abs((Int128)value.ZRaw) <= tolerance;
++    }
++}
