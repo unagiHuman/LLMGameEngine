@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-10の鹿肉解体開発：[最小サンプル計画](plans/venison-butchery-sample-plan.md)。描画・VFX・最新物理・Buildの保存時点をmainへ統合し、`codex/venison-butchery` で骨付き一部位の切開・剥皮・脱骨・肉切断・調理を検討した。最初の制作は層と付着graph、マウス道具入力、CPU表面判定。皮の途中剥離と肉の実断面を終了条件へ含める。今回は計画であり実装済みとしない。独立C#／公開API／権威CPU状態と既存の検証方針を維持する。
+
 2026-10-10の工程19第一試行は[処理量と所有の再構成](plans/physics-work-reduction-plan.md)／[結果](plans/physics-large-world-progress.md)。19.1で固定品質から1×8を受理、19.2aでFeatureと配置の寿命を分離、19.2bで独立fresh最終Box検査の準備・scratchをWorldへ移した。19.2bの177同source Core／Native全接触field・Save／全統計・失敗drain／retryと全verify bytes一致、dense平均14.097→12.070／18.304→17.398ms、割当約2.26→0.725MB/Tickで採用。19.3粗いworkerも178sourceの52Save・全verify bytes一致、248→3callback・約92KB減だがdense時間約1〜2%短縮／両最大悪化・Native別profile利益なしで通常採用見送り、production177sourceへbyte復元した。公開既定4×8・v4・旧World維持。約674MBの私有Build／product／CLI cacheを削除し、小原本・未採用patchだけ保持。共有tools／packages維持、成功済み確認を反復しない。Box face seed未Build、一般SIMD batch／衝突と品質の数値一括処理・制作ECS移行／長期host64Hz・512認証は残る。以下19.1以前は各時点の履歴。
 
 2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](plans/ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。
