@@ -30,7 +30,7 @@ public sealed partial class RiceGrainWorld
         ref var certificate = ref separationCertificates[pair];
         certificate.Margin = 0;
         long witnessLength = witnessDirection.LengthRaw();
-        if (SolverMode == RiceSolverMode.SphereContacts)
+        if (SphereLowIteration)
         {
             // Sphere witnesses are COMs: floor distance minus L1 relative drift is a
             // separating lower bound. No normal/axis projection needs preparing.

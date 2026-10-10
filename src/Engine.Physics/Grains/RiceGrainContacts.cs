@@ -20,6 +20,7 @@ public sealed partial class RiceGrainWorld
     public void Step(bool toss = false)
     {
         if (SolverMode == RiceSolverMode.Legacy) { StepLegacy(toss); return; }
+        if (SolverMode == RiceSolverMode.SphereCcd) { StepSphereCcd(toss); return; }
         if (SolverMode is RiceSolverMode.PersistentContacts or RiceSolverMode.SphereContacts) { StepPersistent(toss); return; }
         if (SolverMode == RiceSolverMode.LocalContacts) { StepLocal(toss, null); return; }
         StepContacts(toss);
@@ -188,7 +189,9 @@ public sealed partial class RiceGrainWorld
 
     private void EnsurePairs(ref int maximumPairs)
     {
-        if (PairMarginExhausted()) BuildPairs(candidatePosition);
+        // CCD candidates cover the complete pending interval, including pairs
+        // absent from the static grid. Do not overwrite them before integration.
+        if (!sphereSweptPairs && PairMarginExhausted()) BuildPairs(candidatePosition);
         maximumPairs = Math.Max(maximumPairs, pairCount);
     }
 
