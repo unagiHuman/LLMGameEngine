@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-11の肉Sample最適化：[実装と全測定原本](plans/soft-meat-deadline-progress.md)／[再利用・所有契約](spec/soft-meat-deadline-v1.md)。柔らかさ・材質・120Hz／6反復／4barrier・切断guardを保ち、境界Face／UV／Inspect／完了済みMesh bufferを再利用、代表19→2callbackへ削減。旧柔らかい版との6809状態／500cut／3000frame入力と実PNG300枚・全画素一致、既存39・故障注入290／9・受理済みProbe hostの描画68確認を通過。最終366入力と再build製品が凍結v7へ一致。通常frame割当中央値約80→16KB、最良runは357中2超過だが通常再測定169超過／p9541.8564ms、逐次171超過で安定60未達。待機変更／逆質量／NoGC／affinity／優先度／QoS候補を通常採用せず原本保持。全root Probe buildの既存CS0121、cold初回／SDK／Native／他Target・一般soft contact／皮骨調理は未認証。以下の鹿肉計画と過去値は各時点の履歴。
+
 2026-10-10の鹿肉解体開発：[最小サンプル計画](plans/venison-butchery-sample-plan.md)。描画・VFX・最新物理・Buildの保存時点をmainへ統合し、`codex/venison-butchery` で骨付き一部位の切開・剥皮・脱骨・肉切断・調理を検討した。最初の制作は層と付着graph、マウス道具入力、CPU表面判定。皮の途中剥離と肉の実断面を終了条件へ含める。今回は計画であり実装済みとしない。独立C#／公開API／権威CPU状態と既存の検証方針を維持する。
 
 2026-10-10の工程19第一試行は[処理量と所有の再構成](plans/physics-work-reduction-plan.md)／[結果](plans/physics-large-world-progress.md)。19.1で固定品質から1×8を受理、19.2aでFeatureと配置の寿命を分離、19.2bで独立fresh最終Box検査の準備・scratchをWorldへ移した。19.2bの177同source Core／Native全接触field・Save／全統計・失敗drain／retryと全verify bytes一致、dense平均14.097→12.070／18.304→17.398ms、割当約2.26→0.725MB/Tickで採用。19.3粗いworkerも178sourceの52Save・全verify bytes一致、248→3callback・約92KB減だがdense時間約1〜2%短縮／両最大悪化・Native別profile利益なしで通常採用見送り、production177sourceへbyte復元した。公開既定4×8・v4・旧World維持。約674MBの私有Build／product／CLI cacheを削除し、小原本・未採用patchだけ保持。共有tools／packages維持、成功済み確認を反復しない。Box face seed未Build、一般SIMD batch／衝突と品質の数値一括処理・制作ECS移行／長期host64Hz・512認証は残る。以下19.1以前は各時点の履歴。

@@ -2,13 +2,15 @@
 
 `codex/venison-butchery` の独立Windows CoreCLRサンプル。肉をつかむと体積が変形し、マウスで選んだ位置・向きの刃で切れ込みを入れ、横断すると分離する。分離した片も柔らかく、再びつかみ、再切断できる。
 
-現在の肉は、形状剛性を通常6500→4500、スライス1800→1200へ下げて少し柔らかくした。体積・減衰・切断guardは保つ。既存39確認、grab／切断／静止の実動作が通過し、代表15mmの剛体回転を除いた最大RMS変形は約18%増えた。[調整結果と再測定](../../plans/soft-meat-softness-progress.md)／[新しい実録画](../../assets/showcase/soft-meat-appearance/softer-preview.gif)。今回の切断〜静止357frameは中央値9.5494ms／p95 17.7306ms、22超過で安定60FPS未達。以下の材質・Jobs・最適化の測定は各工程時点の履歴として読む。
+現在は、柔らかさ・材質・切断guardを保って、境界面／UV／診断の再利用、Vulkanの完了済みMesh buffer再利用、2個の長い物理callbackへ最適化した。10／15／20mmと自由切断の6809状態・500cut結果・3000frame入力、実画像300枚が柔らかさ調整版と一致する。通常frameの割当中央値は約80KBから16KBへ減ったが、安定60FPSは未達。[今回の実装・再測定と失敗原本](../../plans/soft-meat-deadline-progress.md)／[所有と再利用の契約](../../spec/soft-meat-deadline-v1.md)。
+
+現在の肉は、形状剛性を通常6500→4500、スライス1800→1200へ下げて少し柔らかくした。体積・減衰・切断guardは保つ。既存39確認、grab／切断／静止の実動作が通過し、代表15mmの剛体回転を除いた最大RMS変形は約18%増えた。[調整結果と再測定](../../plans/soft-meat-softness-progress.md)／[同じ品質の実録画](../../assets/showcase/soft-meat-appearance/softer-preview.gif)。柔らかさ調整時の切断〜静止357frameは中央値9.5494ms／p95 17.7306ms、22超過で安定60FPS未達。以下の材質・Jobs・最適化の測定は各工程時点の履歴として読む。
 
 鹿肉らしい深い赤、筋繊維、薄い結合組織と湿った艶を追加した。外面と切断面で材質を分け、変形前の材料座標から模様を肉片へ追従させる。[実画像・録画と性能](../../plans/soft-meat-appearance-progress.md)／[材質の契約](../../spec/soft-meat-appearance-v1.md)／[生成素材とPrompt](../../assets/showcase/soft-meat-appearance/README.md)。物理状態は旧Jobs版と一致し、今回の切断〜静止351frameは中央値9.4581ms／p95 18.2182ms、22超過で安定60FPS未達。現在の起動はSurface材質のためHDRと固定Slang compilerを使う。
 
 1〜2cmの一枚を切り、たわんでまな板に倒れる追加モードは、`-Slice`で起動する。Sで肉塊を戻して有限刃の切断を開始する。既定は1.5cm、`-ThicknessMm 10`〜`20`で厚さを選べる。左でつかむ・右で自由切断・中で視点変更・R/C/Escも使える。[スライスの契約](../../spec/soft-meat-slice-v1.md)／[今回の実録画と測定](../../plans/soft-meat-slice-progress.md)を参照する。代表15mmの切断から静止までの常時60FPSは未達。
 
-連続配列と既存JobSchedulerを使うcomponent-v2の[実行契約](../../spec/soft-meat-jobs-v1.md)／[品質・性能の進捗](../../plans/soft-meat-jobs-progress.md)を追加した。Hostの既定は2workerで、`-Workers 1`は逐次、`-Workers 2`／`4`は分離したcomponentを並列処理する。代表の2片では19graph nodes・1tickあたり1回のSchedule、同時Jobは最大2である。CPU物理単体は配列逐次から約15〜18%短縮したが、描画込みで安定60FPSは未達。今回の総時間では1workerが最良だった。[Jobs版の実録画](../../artifacts/soft-meat-jobs/slice-15mm-jobs.gif)300枚は旧版と画素単位で一致した。
+連続配列と既存JobSchedulerを使うcomponent-v2の[実行契約](../../spec/soft-meat-jobs-v1.md)／[導入時の品質・性能の進捗](../../plans/soft-meat-jobs-progress.md)を参照する。Hostの既定は2workerで、`-Workers 1`は逐次、`-Workers 2`／`4`は分離したcomponentを並列処理する。現在の代表2片は2graph nodes・1tickあたり1回のSchedule、同時Jobは最大2である。導入時は19nodes、CPU物理単体で配列逐次から約15〜18%短縮したが、描画込みで安定60FPSは未達だった。[Jobs導入時の実録画](../../artifacts/soft-meat-jobs/slice-15mm-jobs.gif)300枚は旧版と画素単位で一致した。
 
 Jobs導入前に処理とallocationを減らしたStage2の品質確認、旧新の同条件測定は[最適化の進捗](../../plans/soft-meat-slice-optimization-progress.md)へ記録する。CPU Cut allocationは約67%減り、主測定の非時間データと実PNG300画像は旧版に一致したが、FPS改善は確認できず常時60FPS未達。[Stage2の実録画](../../artifacts/soft-meat-optimize/slice-15mm-optimized.gif)も保存した。初回とStage1の実測原本は保持する。
 

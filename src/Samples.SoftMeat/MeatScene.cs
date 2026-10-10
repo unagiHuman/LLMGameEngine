@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.InteropServices;
 using Engine.Rendering;
 
 namespace Samples.SoftMeat;
@@ -14,6 +15,7 @@ internal sealed class MeatScene
     private readonly ForwardInstance[]?[] instanceLayouts=new ForwardInstance[8][];
     private int[] outerIndexSource=[],cutIndexSource=[];
     private uint[] outerIndices=[],cutIndices=[];
+    private readonly MaterialStream outerStream=new(),cutStream=new();
     private ForwardCamera? camera;
     private float cameraYaw,cameraPitch;
     internal float Yaw, Pitch = .20f;
@@ -64,7 +66,7 @@ internal sealed class MeatScene
     }
     internal ForwardFrameInput Frame(SoftMeatModel model, int tick, Vector3? bladeA=null, Vector3? bladeB=null)
     {
-        var surface=model.ExportSurface();
+        var surface=model.UpdateSurface();
         int layout=(surface.Indices.Length>0?1:0)|(surface.CutIndices.Length>0?2:0)|(bladeA is not null&&bladeB is not null?4:0);
         int count=1+((layout&1)!=0?1:0)+((layout&2)!=0?1:0)+((layout&4)!=0?1:0);
         var meshes=new ForwardMesh[count];int next=0;
@@ -72,8 +74,8 @@ internal sealed class MeatScene
         { meshes[next++]=mesh; }
         // Compare actual indices, including current winding and degenerate-face
         // filtering. Only the unchanged, privately owned conversion is reused.
-        if(surface.Indices.Length>0) Add(new("meat",MaterialVertices(surface,surface.Indices),ConvertIndices(surface.Indices,ref outerIndexSource,ref outerIndices),hash,"Samples.SoftMeat.SoftMeatModel"));
-        if(surface.CutIndices.Length>0) Add(new("cut",MaterialVertices(surface,surface.CutIndices),ConvertIndices(surface.CutIndices,ref cutIndexSource,ref cutIndices),hash,"Samples.SoftMeat.SoftMeatModel.CutSweep"));
+        if(surface.Indices.Length>0) Add(new("meat",MaterialVertices(surface,surface.Indices,outerStream),ConvertIndices(surface.Indices,ref outerIndexSource,ref outerIndices),hash,"Samples.SoftMeat.SoftMeatModel"));
+        if(surface.CutIndices.Length>0) Add(new("cut",MaterialVertices(surface,surface.CutIndices,cutStream),ConvertIndices(surface.CutIndices,ref cutIndexSource,ref cutIndices),hash,"Samples.SoftMeat.SoftMeatModel.CutSweep"));
         Add(table);
         if(bladeA is {} a && bladeB is {} b)
         {
@@ -86,9 +88,29 @@ internal sealed class MeatScene
         var binding=new ForwardBinding("soft-meat",hash,state,Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state))),hash,tick,1,1);
         return new(binding,new(meshes,materials,Instances(layout),Camera()),"Desktop",true,false,[]);
     }
-    private static ForwardVertex[] MaterialVertices(SurfaceData surface,int[] indices)
+    private sealed class MaterialStream
     {
-        var result=new ForwardVertex[indices.Length];
+        internal ForwardVertex[] Vertices=[];
+        internal Vector3[] Rest=[];
+        internal Vector2[] Uv=[];
+    }
+    private static ForwardVertex[] MaterialVertices(SurfaceData surface,int[] indices,MaterialStream stream)
+    {
+        bool unchanged=stream.Vertices.Length==indices.Length;
+        if(unchanged)for(int i=0;i<indices.Length;i++)
+        {
+            var rest=surface.RestPositions[indices[i]];
+            if(!MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref rest,1)).SequenceEqual(MemoryMarshal.AsBytes(stream.Rest.AsSpan(i,1))))
+            {unchanged=false;break;}
+        }
+        if(stream.Vertices.Length!=indices.Length)
+        {stream.Vertices=new ForwardVertex[indices.Length];stream.Rest=new Vector3[indices.Length];stream.Uv=new Vector2[indices.Length];}
+        var result=stream.Vertices;
+        if(unchanged)
+        {
+            for(int i=0;i<indices.Length;i++){int id=indices[i];result[i]=new(surface.Positions[id],surface.Normals[id],stream.Uv[i]);}
+            return result;
+        }
         for(int triangle=0;triangle<indices.Length;triangle+=3)
         {
             var a=surface.RestPositions[indices[triangle]];
@@ -104,6 +126,7 @@ internal sealed class MeatScene
                 int id=indices[triangle+corner];var rest=surface.RestPositions[id];
                 var uv=(axis==0?new Vector2(rest.Z,rest.Y-.5f):axis==1?new Vector2(rest.X,rest.Z):new Vector2(rest.X,rest.Y-.5f))/MeatAppearance.MeatTileMetres;
                 result[triangle+corner]=new(surface.Positions[id],surface.Normals[id],uv);
+                stream.Rest[triangle+corner]=rest;stream.Uv[triangle+corner]=uv;
             }
         }
         return result;
@@ -111,7 +134,7 @@ internal sealed class MeatScene
     private static uint[] ConvertIndices(int[] source,ref int[] previous,ref uint[] converted)
     {
         if(!source.AsSpan().SequenceEqual(previous))
-        {converted=Enumerable.Range(0,source.Length).Select(i=>(uint)i).ToArray();previous=source;}
+        {converted=Enumerable.Range(0,source.Length).Select(i=>(uint)i).ToArray();previous=source.ToArray();}
         return converted;
     }
     private ForwardInstance[] Instances(int layout)

@@ -61,7 +61,7 @@ internal static class Program
         var flags=new HashSet<string>();
         for(int i=0;i<args.Length;i++)
         {
-            if(args[i] is "--consumer" or "--bench" or "--record" or "--progressive" or "--stroke-end" or "--pace60" or "--slice" or "--latency") { flags.Add(args[i]); continue; }
+            if(args[i] is "--consumer" or "--bench" or "--record" or "--progressive" or "--stroke-end" or "--pace60" or "--slice" or "--latency" or "--allocations" or "--no-gc-window" or "--job-timing") { flags.Add(args[i]); continue; }
             if(i+1>=args.Length || args[i] is not ("--output" or "--shaders" or "--frames" or "--warmup" or "--thickness-mm" or "--capture-every" or "--workers"))
                 throw new ArgumentException("Use --output <new> --shaders <path> [--workers 1|2|4] [--bench --frames 1800 --warmup 180] [--record].");
             options.Add(args[i],args[++i]);
@@ -130,10 +130,18 @@ internal static class Program
         var captureFrames=new List<object>();
         bool latencyDiagnostic=flags.Contains("--latency");
         var drawLatency=new List<(int Frame,FrameLatencyObservation Observation)>();
+        bool allocationDiagnostic=flags.Contains("--allocations");
+        var allocationRows=new List<object>(allocationDiagnostic?limit+warmup:0);
+        bool jobTimingDiagnostic=flags.Contains("--job-timing");
+        var jobTimingRows=new List<object>();
         int captureIndex=0;
         string product=Path.Combine(AppContext.BaseDirectory,"Samples.SoftMeat.dll");
         string hash=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(product)));
-        SoftMeatModel CreateModel()=>sliceMode?SoftMeatModel.CreateSliceBlock(thicknessMm/1000):new();
+        SoftMeatModel CreateModel()
+        {
+            var created=sliceMode?SoftMeatModel.CreateSliceBlock(thicknessMm/1000):new();
+            created.EnableJobTiming=jobTimingDiagnostic;return created;
+        }
         MeatScene? scene=null; MeatAppearance? appearance=null; var model=CreateModel();
         ForwardRenderer? renderer=null; Process? child=null; Task<string>? errors=null;
         JobScheduler? scheduler=null;
@@ -141,6 +149,8 @@ internal static class Program
         ForwardNativeResources? producerResources=null;
         string status="failed",device="",failure=""; long ordinaryImageBytes=0;
         var start=Stopwatch.StartNew(); double runMs=0;
+        bool noGcStarted=false,noGcEnded=false;
+        const long noGcBudget=512L*1024*1024;
         try
         {
             // The owner thread schedules meat jobs and joins before cut/publication.
@@ -178,11 +188,17 @@ internal static class Program
             int autoSliceStart=-1,stableFrames=0,sliceStarted=-1,sliceDetached=-1,sliceSettled=-1;
             double peakBending=0,peakRigidRms=0,peakRigidMaximum=0;
             long previousStart=0;
+            // Optional bounded diagnostic window; never changes the numerical
+            // model. Reserve before showing the running loop, including warmup.
+            if(flags.Contains("--no-gc-window"))noGcStarted=GC.TryStartNoGCRegion(noGcBudget,disallowFullBlockingGC:true);
             using var pacer=new MeatFramePacer(paced);
             var run=Stopwatch.StartNew();
             for(int frame=0;limit==0||frame<limit+warmup;frame++)
             {
                 pacer.Wait();
+                long allocatedBefore=allocationDiagnostic?GC.GetTotalAllocatedBytes(false):0;
+                TimeSpan pauseBefore=allocationDiagnostic?GC.GetTotalPauseDuration():default;
+                int gen0=allocationDiagnostic?GC.CollectionCount(0):0,gen1=allocationDiagnostic?GC.CollectionCount(1):0,gen2=allocationDiagnostic?GC.CollectionCount(2):0;
                 long frameStart=Stopwatch.GetTimestamp();
                 double interval=previousStart==0?0:Stopwatch.GetElapsedTime(previousStart,frameStart).TotalMilliseconds;
                 previousStart=frameStart;
@@ -221,7 +237,7 @@ internal static class Program
                 if(bench&&!sliceMode)
                 {
                     int phase=frame%600;
-                    if(phase==0) { model=new(); tick=0; grabbed=false; }
+                    if(phase==0) { model=CreateModel(); tick=0; grabbed=false; }
                     if(phase==30) grabbed=model.TryGrab(new(.25f,.71f,1),-Vector3.UnitZ,out dragPoint);
                     if(phase is >=30 and <100 && grabbed)
                         model.MoveGrab(dragPoint+new Vector3(.07f,.07f,0)*MathF.Sin((phase-30)/70f*MathF.PI/2));
@@ -312,9 +328,18 @@ internal static class Program
                 long appliedBefore=model.AppliedSteps,rejectedBefore=model.RejectedSteps;
                 if(bench) accumulator=2.0/120;
                 else accumulator=Math.Min(.05,accumulator+Math.Min(.05,interval/1000));
-                while(accumulator>=1.0/120-.0000001) { model.Step(1.0/120,scheduler);accumulator-=1.0/120;tick++; }
+                while(accumulator>=1.0/120-.0000001)
+                {
+                    model.Step(1.0/120,scheduler);accumulator-=1.0/120;tick++;
+                    if(jobTimingDiagnostic)jobTimingRows.Add(new {Frame=frame,Tick=tick,Timing=model.LastJobTiming});
+                }
+                double stepPairMs=allocationDiagnostic?Ms(stage):0;
+                long inspectStart=allocationDiagnostic?Stopwatch.GetTimestamp():0;
                 var diagnostics=model.Inspect();
+                double inspectMs=allocationDiagnostic?Ms(inspectStart):0;
+                inspectStart=allocationDiagnostic?Stopwatch.GetTimestamp():0;
                 SoftMeatSliceDiagnostics? slice=sliceMode?model.InspectSlice():null;
+                double inspectSliceMs=allocationDiagnostic?Ms(inspectStart):0;
                 if(slice is {} sd)
                 {
                     if(sd.Detached&&!sd.IsFinite)throw new InvalidOperationException("MEAT_SLICE_NONFINITE");
@@ -356,6 +381,10 @@ internal static class Program
                 renderer.AcknowledgeSharedGpuRelease(presented.Release??throw new IOException("MEAT_RELEASE"));
                 finalPresent=presented.Present;previous=mouse;mouse=presented.Input??throw new IOException("MEAT_INPUT");
                 double presentMs=Ms(stage),workMs=Ms(frameStart);
+                if(allocationDiagnostic)allocationRows.Add(new {Frame=frame,AllocatedBytes=GC.GetTotalAllocatedBytes(false)-allocatedBefore,
+                    GcPauseMs=(GC.GetTotalPauseDuration()-pauseBefore).TotalMilliseconds,
+                    Gen0=GC.CollectionCount(0)-gen0,Gen1=GC.CollectionCount(1)-gen1,Gen2=GC.CollectionCount(2)-gen2,
+                    StepPairMs=stepPairMs,InspectMs=inspectMs,InspectSliceMs=inspectSliceMs});
                 // Buffer observations in memory; file I/O and screenshots are outside the main benchmark.
                 if(rows.Count<40000) rows.Add(new(frame,frame<warmup,cutting,cut.Accepted,cut.Reason,cut.AffectedTets,
                     model.NodeCount,model.TetCount,pieces,model.IsGrabbed,diagnostics.CutTriangles,inputMs,cutMs,physicsMs,meshMs,drawMs,presentMs,workMs,interval,
@@ -374,6 +403,11 @@ internal static class Program
         catch(Exception error) { failure=error.ToString();Console.Error.WriteLine(error); }
         finally
         {
+            if(noGcStarted)
+            {
+                try{GC.EndNoGCRegion();noGcEnded=true;}
+                catch(InvalidOperationException){ }
+            }
             scheduler?.Dispose();
             if(child is not null)
             {
@@ -389,6 +423,8 @@ internal static class Program
         File.WriteAllText(Path.Combine(output,"cuts.json"),JsonSerializer.Serialize(cuts,Pretty));
         File.WriteAllText(Path.Combine(output,"slice-cycles.json"),JsonSerializer.Serialize(sliceCycles,Pretty));
         File.WriteAllText(Path.Combine(output,"captures.json"),JsonSerializer.Serialize(captureFrames,Pretty));
+        if(allocationDiagnostic)File.WriteAllText(Path.Combine(output,"allocations.json"),JsonSerializer.Serialize(allocationRows,Pretty));
+        if(jobTimingDiagnostic)File.WriteAllText(Path.Combine(output,"job-timing.json"),JsonSerializer.Serialize(jobTimingRows,Pretty));
         if(latencyDiagnostic)File.WriteAllText(Path.Combine(output,"draw-latency.json"),
             JsonSerializer.Serialize(drawLatency.Select(r=>new {r.Frame,r.Observation}),Pretty));
         using(var writer=new StreamWriter(Path.Combine(output,"input.jsonl")))
@@ -422,6 +458,9 @@ internal static class Program
             PhysicsExecution=model.InspectJobs(),
             Appearance=appearance?.Inspect(),
             LatencyDiagnostic=latencyDiagnostic,
+            AllocationDiagnostic=allocationDiagnostic,
+            JobTimingDiagnostic=jobTimingDiagnostic,
+            NoGcWindow=new {Requested=flags.Contains("--no-gc-window"),Started=noGcStarted,EndedWithinBudget=noGcEnded,BudgetBytes=noGcBudget},
             ActualTopologyChanges=Summary(measured.Where(r=>r.CutAccepted)),
             SliceCutToSettle=Summary(measured.Where(r=>r.SliceActive)),
             SliceFalling=Summary(measured.Where(r=>r.SliceActive&&!r.Cutting&&r.Slice is {Detached:true})),

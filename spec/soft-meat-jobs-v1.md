@@ -26,9 +26,9 @@ Hostがpoolを一つ所有し、モデルresetをまたいで再利用する。�
 
 最終のcomponent-v2経路は頂点の接続componentごとにtetをまとめ、各componentの元tet相対順を保つ。別componentは頂点を共有しない。単一componentは配列で直接逐次処理し、分離後はcomponent全体をworker数以下、最大4のbatchへ安定配分する。各tetの3対角strain・3shear・volume、double演算式と加算順を保つ。
 
-graphはrevisionと借用schedulerのidentityでcacheする。6反復それぞれのbatch Jobから接触処理へ依存をつなぎ、次反復はその完了後に開始する。2worker以上で2componentを処理する並列経路は19graph nodes・一tickあたり1回のSchedule、最大4batchでも31nodesであり、既存 `JobGraph.MaximumJobs=1024` を変更しない。
+graphはrevisionと借用schedulerのidentityでcacheする。現在は各batchのcallback内で6反復を続け、反復ごとにVolatileのphaseで参加者を同期する。leaderのbatch 0だけが全batch完了後に接触を処理し、contact phaseを公開してから次反復へ進む。代表2componentでは2graph nodes・一tickあたり1回のSchedule、最大4batchでも4nodesである。従来の19／31nodesは過去の製品として保持し、既存 `JobGraph.MaximumJobs=1024` は変更しない。
 
-各反復末尾のgrab→床→主肉の現在AABB→slice接触をjoin後に行う。4回のvolume barrier／床／slice接触は元の順で一つの逐次callbackへまとめる。120Hz・6反復・4barrier、係数、刃、解像度、切断予算、guardと静止条件を減らさない。
+各反復末尾のgrab→床→主肉の現在AABB→slice接触をjoin後に行う。4回のvolume barrier／床／slice接触は元の順でleaderが最後に処理する。参加者の例外は共有abortを公開し、phase待機には5秒の失敗上限を設ける。この上限はフレーム予算や任意の停止callbackを強制終了する保証ではない。全callbackをdrainしてからworking setを再使用する。120Hz・6反復・4barrier、係数、刃、解像度、切断予算、guardと静止条件を減らさない。
 
 既存ECSと同様にownerがJob graphを進めて結果を公開する。今回のSampleはEcsWorldへ登録せず、solverのデータ配置と既存worker poolを利用する。ECSのsystem登録だけでtetが自動分割されるとは扱わない。workerから別のgraphをSchedule／Complete／Disposeしない。
 
@@ -41,5 +41,9 @@ graphはrevisionと借用schedulerのidentityでcacheする。6反復それぞ�
 主測定は旧版と1／2／4workerで、15mm、600frame warmup＋1,800frame、1920×1080 producer／1440×810 consumer、FIFO・3 Present contexts、60Hz pacing、2×120Hzを保持する。Capture・内部GPU Profile・追加latency診断を停止する。Work／frame開始間隔の既存境界を保持し、切断から静止確認までの全frameの16.67ms期限とtailを記録する。
 
 `--latency` は独立した診断runでのみ選択する。公開Begin／EndFrameLatencyObservationでDrawのQueueSubmit、FenceWaitと残りwall時間を記録する。残りwallを純CPU時間、FenceWaitを純GPU実行時間とは呼ばない。録画も主性能とは別runにし、再生速度を実wall FPSの根拠へ換算しない。
+
+`EnableJobTiming`／製品の`--job-timing`は既定OFFの追加診断。`LastJobTiming`は全callback完了・drain後のdeep copyを返し、観測中の取得は拒否する。batchごとに6反復のtet演算・phase待機wall時間、thread／processorの開始・終了、Windowsの生thread cyclesを残す。cyclesを経過msへ換算しない。ScheduleCompleteとbatch時間は重複し、合計してCPU時間としない。callbackの絶対入場時刻は測らない。`Succeeded`はSolveの完了であり、その後のStepのAdmissible受理とは区別する。
+
+`--allocations`はGC allocation／pauseとStep・Inspectの境界を観測する。`--no-gc-window`は512MiB予約の独立実験で、通常起動には使わない。SampleのCoreCLRは初回から最適化JITを使うため`TieredCompilation=false`を指定する。材質・物理の精度は同じで、起動時のコンパイル費用は残る。[今回の最適化と測定](../plans/soft-meat-deadline-progress.md)に旧製品と失敗原本を保持する。
 
 主要確認は旧状態・surface・cut結果の厳密比較、各workerの既存39項目、Job失敗時の旧状態保持、描画込みの同条件比較と資源回収。性能未達や並列処理の費用増を原本へ保持し、閾値や品質を緩めない。SDK／NativeAOT／他Target／一般soft contact／皮・骨・調理は今回の範囲に含めない。
