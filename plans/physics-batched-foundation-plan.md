@@ -43,6 +43,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |18.3d（追加）|面内Body一度gather／局所Q32更新／末scatter、工程別診断|旧新完全Save153Tick、worker64Tick、Load／Fork112Step、static共有とfallback／失敗保持。両runtimeの同product比較で因果未確定・横ばいも記録|
 |18.4a（第一段階）|Box型別prepared判定、clip／出力／contact buffer再利用|170同source両runtimeのkernel全field／完全Save89Tick／worker16／Load・Fork56一致、容量失敗保持。dense短窓平均改善・割当約68%減、rag別profile悪化も保持。scalar、cold Spec／一般bulk／SIMDは残る|
 |18.4b（追加）|準備phaseのconjugate行列共有、幅16以下のrange＋finish Job融合|172同source両runtimeの全Save・統計162組／worker8／Load・Fork64一致、注入worker失敗とlate失敗の保持・drain・retry。dense準備削減、rag320→256／混在160→128Jobs。別profile／p95悪化も保持、密集64Hz未達|
+|18.4c（追加）|Surface X/YのMakeRow対角kを直後の自己metricへ再利用|173同source両runtimeの全Save・全統計61Tick／worker8／Load・Fork24一致、fallback／softness0／回転／static／Point／late失敗retry。dense短窓平均36.613→34.358／57.269→56.368ms、Core別profile悪化保持。密集64Hz未達、次は接触／面warm昇順merge|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -92,3 +93,9 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 2026-10-10の「つぎよろ」で[準備／Jobs契約](../spec/physics-preparation-jobs-v1.md)を実装した。接触点／面centroidのconjugate行列をBody別にlazy共有し、phaseごとに破棄して同じQ32 Transformを行う。既存の全色・全反復一graphは維持し、幅16以下のrange＋finishだけ一callbackへ融合。wide並列、canonical例外選択、旧node予算、drainと候補保持を維持する。
 
 172同source Core／Nativeの完全Save・統計162組、worker8Tick、Load／Fork64Step、注入worker失敗／late失敗・再試行と全verify bytes一致。dense別profile準備は旧→共有9.292→6.781／17.293→12.842ms、rag320→256／混在160→128Jobs。主窓新dense36.090／57.903msで64Hz未達。rag別profile・Native p95悪化とdense観測最大／末尾992Jobs維持も記録し、普遍的倍率・純同期利益へ読み替えない。実験Batched内の完全一致・準備重複とnode／割当削減として採用する。次は面の対角応答再利用、cold Spec／一般bulk／SIMD／activeとECS制作移行は後続。[結果と今回のcache整理](physics-large-world-progress.md)を参照し、成功した限定確認を反復しない。
+
+## 18.4c：面の対角応答再利用（追加）
+
+2026-10-10の「つぎよろ」で[対角応答契約](../spec/physics-surface-metric-reuse-v1.md)を実装。MakeRowの同じ左結合Q32のpre-softness kをX/Yから返し、元位置のXX／YYへ使う。scalar逆数とXY／YX、fallback、数値順と全公開状態は維持。173同source Core／Nativeの全Save・全統計61Tick／worker8／Load・Fork24、coordinatefallback16・Spec再試行1、旧新late失敗保持／drain／retryと全verify bytes一致。
+
+dense短窓平均36.613→34.358／57.269→56.368ms、Core別profileの全体／準備悪化、rag Core中央値／Native profileと割当微増を[進捗](physics-large-world-progress.md)へ保持した。完全一致と自己metric重複削減、主窓の小さい改善として実験Batched内に採用、密集64Hz未達。次は接触warmの辞書再構築／lookupを昇順cursor mergeへ、その後に面warmへ適用する。cold Spec／一般bulk／SIMD／active／ECS制作移行は別残務。成功した今回の限定検査を反復しない。

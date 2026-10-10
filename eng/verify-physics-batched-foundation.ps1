@@ -3,7 +3,7 @@
 param(
     [ValidateSet('Build','Verify','Identity','Cost','Cleanup')][string]$Action='Verify',
     [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
-    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs')][string]$Probe='Foundation',
+    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric')][string]$Probe='Foundation',
     [string]$OutputDirectory='artifacts/physics-large-world/stage18-batched-foundation'
 )
 $ErrorActionPreference='Stop'
@@ -75,7 +75,7 @@ try{
         $taskCoreLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
         $taskNativeLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-NativeAOT.json') -Raw|ConvertFrom-Json
         if(($taskCoreLedger.source|ConvertTo-Json -Depth 8 -Compress) -cne ($taskNativeLedger.source|ConvertTo-Json -Depth 8 -Compress)){throw 'Runtime source ledgers differ'}
-        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs')){
+        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric')){
             $taskCompared=@()
             foreach($taskProperty in $taskCoreReport.PSObject.Properties){
                 if($taskProperty.Name -in @('framework','architecture','os','processorCount')){continue}
@@ -180,7 +180,7 @@ try{
         $taskExecutable=if($Runtime -eq 'NativeAOT'){Join-Path $taskProduct 'Engine.Physics.BatchedProbe.exe'}else{$taskDotnet}
         [string[]]$taskArguments=if($Runtime -eq 'NativeAOT'){@()}else{@((Join-Path $taskProduct 'Engine.Physics.BatchedProbe.dll'))}
         try{
-            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};default{$taskMode}}
+            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};default{$taskMode}}
             Invoke-TaskCommand ($Runtime+'-'+$taskMode) $taskExecutable ($taskArguments+@('--case',$taskCase,'--output',$taskReportDirectory))
             Assert-TaskPassed $taskMode $Runtime
         }finally{

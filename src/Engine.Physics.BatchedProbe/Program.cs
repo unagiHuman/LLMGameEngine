@@ -48,9 +48,9 @@ internal static partial class Program
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost")
+            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost")
                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost --output new-absolute-directory");
+                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var stream = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
@@ -64,7 +64,8 @@ internal static partial class Program
                 "surface-verify" => VerifySurfaceStages(writer), "surface-cost" => CostSurfaceStages(writer),
                 "body-access-verify" => VerifyBodyAccess(writer), "body-access-cost" => CostBodyAccess(writer),
                 "bulk-box-verify" => VerifyBulkBox(writer), "bulk-box-cost" => CostBulkBox(writer),
-                "preparation-jobs-verify" => VerifyPreparationJobs(writer), _ => CostPreparationJobs(writer) };
+                "preparation-jobs-verify" => VerifyPreparationJobs(writer), "preparation-jobs-cost" => CostPreparationJobs(writer),
+                "surface-metric-verify" => VerifySurfaceMetric(writer), _ => CostSurfaceMetric(writer) };
             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
             return passed ? 0 : 1;
         }

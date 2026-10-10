@@ -1,0 +1,366 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "stage": "18.4c",
+  "startHead": "0465ce7",
+  "date": "2026-10-10",
+  "sourceFiles": 173,
+  "workspaceSourceMatchesFrozen": true,
+  "runtimeIdentity": "passed",
+  "verifyFullBytesSha256": "28d5be10d3f5a90acdd41151269c6058d19db7d3294d5ce3e7d08f3f7304ca00",
+  "completeSaveAndEveryStatisticTicks": 61,
+  "additionalWorkerTicks": 8,
+  "loadForkSteps": 24,
+  "surfaceCoordinateFallbacks": 16,
+  "actualSpeculativeRewinds": 1,
+  "lateFailureVariants": 2,
+  "lateFailure": "DYNAMICS_BOUNDS",
+  "runtimes": [
+    {
+      "runtime": "CoreCLR",
+      "buildCommands": [
+        {
+          "name": "CoreCLR-restore",
+          "exitCode": 0,
+          "milliseconds": 2365.2072
+        },
+        {
+          "name": "CoreCLR-build",
+          "exitCode": 0,
+          "milliseconds": 21922.5034
+        }
+      ],
+      "compilerDiagnosticCount": 0,
+      "verify": "passed",
+      "cost": "passed",
+      "windows": [
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanMilliseconds": 36.61276875,
+          "medianMilliseconds": 35.0033,
+          "p95Milliseconds": 48.3391,
+          "maxMilliseconds": 48.3391,
+          "allocatedBytesPerTick": 2833561,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 0,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 8768,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanMilliseconds": 34.35810000000001,
+          "medianMilliseconds": 33.7739,
+          "p95Milliseconds": 36.0819,
+          "maxMilliseconds": 36.0819,
+          "allocatedBytesPerTick": 2830809,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 8768,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 0,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanMilliseconds": 5.2818812500000005,
+          "medianMilliseconds": 4.874,
+          "p95Milliseconds": 10.1803,
+          "maxMilliseconds": 10.1803,
+          "allocatedBytesPerTick": 255491.5,
+          "collections": [
+            1,
+            0,
+            0
+          ],
+          "scheduledJobCount": 256,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 0,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 144,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanMilliseconds": 4.913424999999999,
+          "medianMilliseconds": 4.9028,
+          "p95Milliseconds": 5.3924,
+          "maxMilliseconds": 5.3924,
+          "allocatedBytesPerTick": 255486,
+          "collections": [
+            0,
+            0,
+            0
+          ],
+          "scheduledJobCount": 256,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 144,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 0,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        }
+      ],
+      "profiles": [
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanTotalMilliseconds": 34.178362500000006,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0304,
+            "Broadphase": 0.16945,
+            "BodyPreparation": 0.24317499999999997,
+            "Collision": 10.391887500000001,
+            "ConstraintPreparation": 6.526375,
+            "Solver": 13.077037500000001,
+            "IntegrationAndValidation": 0.37882499999999997,
+            "FinalQuality": 3.3571000000000004
+          },
+          "finalPrepareDiagonalReuseCount": 0,
+          "finalPrepareLegacySelfMetricCount": 548,
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanTotalMilliseconds": 43.428512500000004,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.030924999999999998,
+            "Broadphase": 0.17527500000000001,
+            "BodyPreparation": 0.33195,
+            "Collision": 13.17675,
+            "ConstraintPreparation": 8.238125000000002,
+            "Solver": 16.78815,
+            "IntegrationAndValidation": 0.47802500000000003,
+            "FinalQuality": 4.200875000000001
+          },
+          "finalPrepareDiagonalReuseCount": 548,
+          "finalPrepareLegacySelfMetricCount": 0,
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanTotalMilliseconds": 6.474325000000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.02425,
+            "Broadphase": 0.05468750000000001,
+            "BodyPreparation": 0.236325,
+            "Collision": 0.3283125,
+            "ConstraintPreparation": 1.7804000000000002,
+            "Solver": 3.362575,
+            "IntegrationAndValidation": 0.437975,
+            "FinalQuality": 0.2469375
+          },
+          "finalPrepareDiagonalReuseCount": 0,
+          "finalPrepareLegacySelfMetricCount": 16,
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanTotalMilliseconds": 4.437,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.011750000000000002,
+            "Broadphase": 0.0476875,
+            "BodyPreparation": 0.16480000000000003,
+            "Collision": 0.2686625,
+            "ConstraintPreparation": 1.2296625,
+            "Solver": 2.3069,
+            "IntegrationAndValidation": 0.262475,
+            "FinalQuality": 0.1436375
+          },
+          "finalPrepareDiagonalReuseCount": 16,
+          "finalPrepareLegacySelfMetricCount": 0,
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        }
+      ]
+    },
+    {
+      "runtime": "NativeAOT",
+      "buildCommands": [
+        {
+          "name": "NativeAOT-restore",
+          "exitCode": 0,
+          "milliseconds": 1150.9791
+        },
+        {
+          "name": "NativeAOT-publish",
+          "exitCode": 0,
+          "milliseconds": 27881.5106
+        }
+      ],
+      "compilerDiagnosticCount": 0,
+      "verify": "passed",
+      "cost": "passed",
+      "windows": [
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanMilliseconds": 57.26895,
+          "medianMilliseconds": 56.9055,
+          "p95Milliseconds": 60.7343,
+          "maxMilliseconds": 60.7343,
+          "allocatedBytesPerTick": 2818171.5,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 0,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 8768,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanMilliseconds": 56.3675625,
+          "medianMilliseconds": 55.859,
+          "p95Milliseconds": 60.243,
+          "maxMilliseconds": 60.243,
+          "allocatedBytesPerTick": 2818169,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 8768,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 0,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanMilliseconds": 7.629775,
+          "medianMilliseconds": 7.6629,
+          "p95Milliseconds": 8.8338,
+          "maxMilliseconds": 8.8338,
+          "allocatedBytesPerTick": 301486,
+          "collections": [
+            1,
+            0,
+            0
+          ],
+          "scheduledJobCount": 256,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 0,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 144,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanMilliseconds": 7.2792625,
+          "medianMilliseconds": 7.0791,
+          "p95Milliseconds": 8.4103,
+          "maxMilliseconds": 8.4103,
+          "allocatedBytesPerTick": 301528,
+          "collections": [
+            1,
+            1,
+            0
+          ],
+          "scheduledJobCount": 256,
+          "sumOfMeasuredFinalPrepareDiagonalReuseCounts": 144,
+          "sumOfMeasuredFinalPrepareLegacySelfMetricCounts": 0,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        }
+      ],
+      "profiles": [
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanTotalMilliseconds": 57.26391250000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0286375,
+            "Broadphase": 0.187375,
+            "BodyPreparation": 0.5273625000000001,
+            "Collision": 19.2391125,
+            "ConstraintPreparation": 11.515775000000001,
+            "Solver": 18.93045,
+            "IntegrationAndValidation": 0.8358125000000001,
+            "FinalQuality": 5.9981
+          },
+          "finalPrepareDiagonalReuseCount": 0,
+          "finalPrepareLegacySelfMetricCount": 548,
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "dense64",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanTotalMilliseconds": 56.06273750000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.025462500000000002,
+            "Broadphase": 0.194275,
+            "BodyPreparation": 0.512325,
+            "Collision": 18.870625,
+            "ConstraintPreparation": 11.26045,
+            "Solver": 18.436850000000003,
+            "IntegrationAndValidation": 0.6665625000000001,
+            "FinalQuality": 6.0948125
+          },
+          "finalPrepareDiagonalReuseCount": 548,
+          "finalPrepareLegacySelfMetricCount": 0,
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "LegacySelfMetric",
+          "meanTotalMilliseconds": 7.119575,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.03576250000000001,
+            "Broadphase": 0.0456625,
+            "BodyPreparation": 0.36256250000000007,
+            "Collision": 0.4190125,
+            "ConstraintPreparation": 2.3298125,
+            "Solver": 3.123725,
+            "IntegrationAndValidation": 0.5130750000000001,
+            "FinalQuality": 0.2890375
+          },
+          "finalPrepareDiagonalReuseCount": 0,
+          "finalPrepareLegacySelfMetricCount": 16,
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        },
+        {
+          "fixture": "ragdoll4",
+          "surfaceMetric": "ReuseRowDiagonal",
+          "meanTotalMilliseconds": 7.314250000000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0136125,
+            "Broadphase": 0.043862500000000006,
+            "BodyPreparation": 0.35006250000000005,
+            "Collision": 0.3966,
+            "ConstraintPreparation": 2.30665,
+            "Solver": 3.4186125,
+            "IntegrationAndValidation": 0.49527499999999997,
+            "FinalQuality": 0.2886875
+          },
+          "finalPrepareDiagonalReuseCount": 16,
+          "finalPrepareLegacySelfMetricCount": 0,
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        }
+      ]
+    }
+  ],
+  "measurement": "Same frozen product LegacySelfMetric -> ReuseRowDiagonal, new local frames/fused Jobs/prepared Box/local Body access in both. Warm16/measure16, naturalGC/JIT, main phase clocks disabled; separate warm16/profile8. Opposite replay complete Save/all stats and every measured Tick fresh quality outside timing.",
+  "counterScope": "Last accepted successful Prepare phase sample only, not all substeps or rejected/retry work. Dense measured samples sum8768, rag144 in both runtimes; rag initial8 verification samples0 do not make the later cost window a no-op.",
+  "decision": "Adopt in experimental Batched backend: exact Q32 state/statistics equivalence and fewer redundant self metrics, small main-window mean improvement in both runtimes. Core dense separate profile worsened across multiple phases; rag Core median and Native profile/allocated bytes worsened. No stable universal or preparation-only speed multiplier claim.",
+  "publicContract": "ScalarRow size, Settings, Snapshot v4/fingerprint, complete Statistics and all old World/production entrypoints unchanged. Preserve scalar inverse divisions/fallback and separately rounded XY/YX.",
+  "next": "Replace contact warm Dictionary rebuild/lookup with a canonical monotonic merge, then Surface warm merge; preserve gate/order/load validation/failure reset. Cold Spec/general bulk/SIMD/active and ECS production migration remain separate.",
+  "notCertified": [
+    "64Hz15.625ms",
+    "512ragdolls",
+    "Thousands of all-active Bodies",
+    "Long-term host60FPS",
+    "CrossCPU/otherTarget",
+    "SIMD/native kernel"
+  ],
+  "cleanup": "passed: removed 165191301 bytes of private .work/products; retained small results and SHA; shared tools/packages preserved"
+}

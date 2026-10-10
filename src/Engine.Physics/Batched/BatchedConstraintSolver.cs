@@ -169,8 +169,18 @@ internal sealed partial class BatchedConstraintSolver
         => MakeRow(store, a, b, -axis, axis, -PhysicsVector3.Cross(ra, axis), PhysicsVector3.Cross(rb, axis),
             target, softness, minimum, maximum, impulseSlot);
 
+    private static ScalarRow PointRow(BatchedBodyStore store, int a, int b, PhysicsVector3 ra, PhysicsVector3 rb,
+        PhysicsVector3 axis, long target, long softness, long minimum, long maximum, out long diagonal)
+        => MakeRow(store, a, b, -axis, axis, -PhysicsVector3.Cross(ra, axis), PhysicsVector3.Cross(rb, axis),
+            target, softness, minimum, maximum, -1, out diagonal);
+
     private static ScalarRow MakeRow(BatchedBodyStore store, int a, int b, PhysicsVector3 linearA, PhysicsVector3 linearB,
         PhysicsVector3 angularA, PhysicsVector3 angularB, long target, long softness, long minimum, long maximum, int impulseSlot)
+        => MakeRow(store, a, b, linearA, linearB, angularA, angularB, target, softness, minimum, maximum, impulseSlot, out _);
+
+    private static ScalarRow MakeRow(BatchedBodyStore store, int a, int b, PhysicsVector3 linearA, PhysicsVector3 linearB,
+        PhysicsVector3 angularA, PhysicsVector3 angularB, long target, long softness, long minimum, long maximum, int impulseSlot,
+        out long diagonal)
     {
         var responseA = store.Response(a, angularA); var responseB = store.Response(b, angularB);
         var k = (a < 0 ? Fix64.Zero : store.InverseMass[a] * PhysicsVector3.Dot(linearA, linearA))
@@ -178,6 +188,7 @@ internal sealed partial class BatchedConstraintSolver
             + PhysicsVector3.Dot(angularA, responseA) + PhysicsVector3.Dot(angularB, responseB);
         if (k.Raw <= 0) throw new RigidBodyException("BATCHED_EFFECTIVE_MASS");
         long inverse = (Fix64.One / (k + Fix64.FromRaw(softness))).Raw;
+        diagonal = k.Raw;
         return new(a, b, linearA, linearB, angularA, angularB, responseA, responseB, inverse, target, softness, minimum, maximum, impulseSlot);
     }
 

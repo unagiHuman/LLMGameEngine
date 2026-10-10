@@ -40,6 +40,15 @@ public sealed partial class BatchedRigidWorld
         _acceptedSolver.LegacySurfaceBodyAccess = legacy;
         _candidateSolver.LegacySurfaceBodyAccess = legacy;
     }
+    internal void SetLegacySurfaceDiagonalForProbe(bool legacy)
+    {
+        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+        _acceptedSolver.LegacySurfaceDiagonalPreparation = legacy;
+        _candidateSolver.LegacySurfaceDiagonalPreparation = legacy;
+    }
+    // Last accepted Prepare phase only; not all substeps or rejected/retry work.
+    internal int SurfaceDiagonalReuseCountForProbe => _acceptedSolver.SurfaceDiagonalReuseCountForProbe;
+    internal int SurfaceDiagonalLegacyMetricCountForProbe => _acceptedSolver.SurfaceDiagonalLegacyMetricCountForProbe;
     internal void ForceSurfaceFallbackForProbe()
     {
         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");

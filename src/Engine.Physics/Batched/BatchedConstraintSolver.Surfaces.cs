@@ -23,6 +23,9 @@ internal sealed partial class BatchedConstraintSolver
     private WarmSurface[] _surfaceWarm = [], _nextSurfaceWarm = [];
     private readonly Dictionary<ContactKey, int> _surfaceWarmIndex = new();
     private int _surfaceWarmCount, _surfaceFrictionCount;
+    internal bool LegacySurfaceDiagonalPreparation { get; set; }
+    internal int SurfaceDiagonalReuseCountForProbe { get; private set; }
+    internal int SurfaceDiagonalLegacyMetricCountForProbe { get; private set; }
     internal int ContactManifoldCount { get; private set; }
     internal int SurfaceFrictionFallbackCount { get; private set; }
 
@@ -43,6 +46,7 @@ internal sealed partial class BatchedConstraintSolver
     private void PrepareSurfaces(BatchedBodyStore store, BatchedSolverSettings settings)
     {
         ContactManifoldCount = SurfaceFrictionFallbackCount = _surfaceFrictionCount = 0;
+        SurfaceDiagonalReuseCountForProbe = SurfaceDiagonalLegacyMetricCountForProbe = 0;
         if (_contactSolveMode != BatchedContactSolveMode.SurfaceManifolds) return;
         EnsureSurfaceCapacity(ContactCount);
         if (_surfaceRadii.Length < ContactCount) Array.Resize(ref _surfaceRadii, _contacts.Length);
@@ -76,13 +80,18 @@ internal sealed partial class BatchedConstraintSolver
                 surface.LocalB = b < 0 ? planePoint : TransformToLocalFrame(store, b, offsetB);
                 (surface.TangentX, surface.TangentY) = RigidFrictionSolver.Tangents(normal);
                 surface.X = PointRow(store, a, b, offsetA, offsetB, surface.TangentX, 0, settings.SoftnessRaw,
-                    -MaximumSurfaceImpulse, MaximumSurfaceImpulse);
+                    -MaximumSurfaceImpulse, MaximumSurfaceImpulse, out long xDiagonal);
                 surface.Y = PointRow(store, a, b, offsetA, offsetB, surface.TangentY, 0, settings.SoftnessRaw,
-                    -MaximumSurfaceImpulse, MaximumSurfaceImpulse);
+                    -MaximumSurfaceImpulse, MaximumSurfaceImpulse, out long yDiagonal);
                 surface.Twist = MakeRow(store, a, b, default, default, -normal, normal,
                     0, settings.SoftnessRaw, -MaximumSurfaceImpulse, MaximumSurfaceImpulse, -1);
-                long xx = checked(BlockMetric(store, surface.X, surface.X) + settings.SoftnessRaw);
-                long yy = checked(BlockMetric(store, surface.Y, surface.Y) + settings.SoftnessRaw);
+                // MakeRow already evaluated the identical left-associated self
+                // metric, before softness. Keep both scalar inverses for fallback,
+                // and add softness here after X, Y and Twist preparation as before.
+                long xx = checked((LegacySurfaceDiagonalPreparation ? BlockMetric(store, surface.X, surface.X) : xDiagonal) + settings.SoftnessRaw);
+                long yy = checked((LegacySurfaceDiagonalPreparation ? BlockMetric(store, surface.Y, surface.Y) : yDiagonal) + settings.SoftnessRaw);
+                if (LegacySurfaceDiagonalPreparation) SurfaceDiagonalLegacyMetricCountForProbe += 2;
+                else SurfaceDiagonalReuseCountForProbe += 2;
                 long xy = BatchedLocalBlock.SymmetricAverage(BlockMetric(store, surface.X, surface.Y), BlockMetric(store, surface.Y, surface.X));
                 surface.Coupled = BatchedSurfaceFriction.TryInvert(xx, xy, yy, out surface.InverseXX, out surface.InverseXY, out surface.InverseYY);
                 if (!surface.Coupled) SurfaceFrictionFallbackCount++;
