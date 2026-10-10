@@ -15,8 +15,11 @@
 |スキル|使う場面|
 |---|---|
 |[llmgameengine-physics-logging](llmgameengine-physics-logging/SKILL.md)|物理ControllerのConsole／Lab／SDK9で、試遊・通常テスト・詳細調査のログ量を選ぶ|
+|[llmgameengine-gpu-profiling](llmgameengine-gpu-profiling/SKILL.md)|Nsight Graphicsの接続・GPU負荷計測・結果照合と同条件の速度比較|
 
 呼出し例：`$llmgameengine-physics-logging 普段のテスト用にLabを起動してください`。
+
+GPU計測の呼出し例：`$llmgameengine-gpu-profiling この製品のGPU負荷をNsightで調べてください`。
 
 branch／worktreeごとに実装の対応範囲が異なる。スキルの配置先とエンジン実行先を区別し、対応するcheckoutを確認してから実行する。スキルの存在だけで全手順の実行を依頼されたとは扱わない。
 

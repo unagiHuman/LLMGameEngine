@@ -296,6 +296,7 @@ Unityのプロフェッショナル
 - 物理Controllerの試遊・通常テスト・詳細調査のログ切替: [llmgameengine-physics-logging](.agents/skills/llmgameengine-physics-logging/SKILL.md)。Console／Lab／SDK9のログ運用に適用する。
 - スキルの配置先と実装checkoutは別に確認する。別作業中のbranchを切り替えず、対応する既存worktreeを再利用する。スキル文書は全手順の実行許可を意味しない。
 
+- Nsight Graphicsの接続・GPU負荷計測・結果照合: [llmgameengine-gpu-profiling](.agents/skills/llmgameengine-gpu-profiling/SKILL.md)。接続確認、Shader分析、同条件の速度比較を目的に応じて選ぶ。
 ## 計画書の参照
 
 - History／MotionのGPU2とConsole非同期（2026-10-08、Windows CoreCLR代表確認済み）: [結果・失敗原本・性能と次](plans/render-temporal-inflight-progress.md) / [公開契約](spec/render-thread-v1.md)
