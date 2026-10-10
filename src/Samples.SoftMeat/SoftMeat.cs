@@ -1,0 +1,601 @@
+using System.Numerics;
+
+namespace Samples.SoftMeat;
+
+public readonly record struct CutResult(bool Accepted, string Reason, int AffectedTets)
+{ public int Affected => AffectedTets; }
+public sealed record SurfaceData(Vector3[] Positions, Vector3[] Normals, int[] Indices, int[] CutIndices);
+public readonly record struct SoftMeatBounds(Vector3 Minimum, Vector3 Maximum);
+public readonly record struct SoftMeatDiagnostics(bool IsFinite, double RestVolume, double Mass,
+    double MinimumVolumeRatio, double MaximumStrain, int SurfaceTriangles, int CutTriangles);
+public readonly record struct SoftMeatTopologyDiagnostics(bool IsConforming, int UnmatchedInternalFaces,
+    int NonManifoldFaces, int BoundaryFaceMismatches, int NonManifoldSurfaceEdges);
+
+/// <summary>
+/// A bounded CPU experiment, not the Engine.Physics contract. Authoritative positions,
+/// rest shapes, velocities and masses are doubles. Float vectors enter only through
+/// quantized commands or leave through presentation. A material plane is globally
+/// refined with shared nodes before only its finite touched patch is released.
+/// The crack tip follows the boundaries of touched prepared plane triangles.
+/// </summary>
+public sealed class SoftMeatModel
+{
+    public const int MaximumNodes = 1500, MaximumTets = 2000, MaximumCuts = 64;
+    public const double FixedStep = 1.0 / 120.0;
+    public const double FloorHeight = .50;
+    public const string Algorithm = "CPU double / XPBD Green-strain + signed volume / conforming plane refinement + finite patch separation";
+    private const double Density = 1040, MinimumRestVolume = 1e-10, PlaneEpsilon = 1e-8;
+    private List<Node> nodes = [];
+    private List<Tet> tets = [];
+    private Grab? grab;
+    private List<MaterialPlane> materialPlanes=[];
+    private D[] savedPosition=[],savedVelocity=[];
+    public long RejectedSteps { get; private set; }
+    public long AppliedSteps { get; private set; }
+    public long StepCalls => AppliedSteps+RejectedSteps;
+    private int cuts;
+    public long TopologyRevision { get; private set; }
+    public int NodeCount => nodes.Count;
+    public int TetCount => tets.Count;
+    public int PieceCount => Components();
+    public bool IsGrabbed => grab is not null;
+    public SoftMeatBounds Bounds
+    {
+        get
+        {
+            var lo = new D(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+            var hi = new D(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+            foreach (var n in nodes) { lo = D.Min(lo, n.P); hi = D.Max(hi, n.P); }
+            return new(lo.Float, hi.Float);
+        }
+    }
+
+    public SoftMeatModel()
+    {
+        const int nx = 4, ny = 2, nz = 3;
+        int Id(int x, int y, int z) => (z * (ny + 1) + y) * (nx + 1) + x;
+        for (int z = 0; z <= nz; z++) for (int y = 0; y <= ny; y++) for (int x = 0; x <= nx; x++)
+            nodes.Add(new(new(-.36 + .72 * x / nx, .51 + .28 * y / ny, -.20 + .40 * z / nz)));
+        for (int z = 0; z < nz; z++) for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++)
+        {
+            int a = Id(x,y,z), b = Id(x+1,y,z), c = Id(x+1,y+1,z), d = Id(x,y+1,z);
+            int e = Id(x,y,z+1), f = Id(x+1,y,z+1), g = Id(x+1,y+1,z+1), h = Id(x,y+1,z+1);
+            foreach (var v in new[] { new[]{a,b,c,g}, new[]{a,c,d,g}, new[]{a,d,h,g}, new[]{a,h,e,g}, new[]{a,e,f,g}, new[]{a,f,b,g} })
+                tets.Add(MakeTet(v, new byte[4], nodes));
+        }
+        var faces = new Dictionary<FaceKey, List<(Tet Tet,int Face)>>();
+        foreach (var t in tets) for (int f = 0; f < 4; f++)
+        {
+            var face = Face(t.V, f); var key = FaceKey.Of(face[0],face[1],face[2]);
+            if (!faces.TryGetValue(key,out var list)) faces[key] = list = [];
+            list.Add((t,f));
+        }
+        foreach (var face in faces.Values) if (face.Count == 1) face[0].Tet.Tags[face[0].Face] = 1;
+        RebuildMass(nodes,tets);
+    }
+
+    public void Step(double dt)
+    {
+        if (!double.IsFinite(dt) || dt <= 0 || dt > 1.0 / 30) throw new ArgumentOutOfRangeException(nameof(dt));
+        if(savedPosition.Length!=nodes.Count) { savedPosition=new D[nodes.Count]; savedVelocity=new D[nodes.Count]; }
+        for(int i=0;i<nodes.Count;i++)
+        {
+            var n=nodes[i]; savedPosition[i]=n.P; savedVelocity[i]=n.Velocity;
+            n.Old = n.P;
+            n.Velocity = (n.Velocity + new D(0,-9.81 * dt,0)) * Math.Exp(-1.0 * dt);
+            n.P += n.Velocity * dt;
+        }
+        foreach (var t in tets) Array.Clear(t.Lambda);
+        for (int iteration = 0; iteration < 6; iteration++)
+        {
+            foreach (var t in tets)
+            {
+                for (int axis = 0; axis < 3; axis++) SolveStrain(t,axis,axis,dt);
+                SolveStrain(t,0,1,dt); SolveStrain(t,0,2,dt); SolveStrain(t,1,2,dt);
+                SolveVolume(t,dt);
+            }
+            if (grab is { } g)
+            {
+                D p = default; double denominator = 1e-8 / (dt * dt);
+                for (int i = 0; i < 3; i++) { p += nodes[g.Ids[i]].P * g.Weights[i]; denominator += g.Weights[i]*g.Weights[i]/nodes[g.Ids[i]].Mass; }
+                D correction = (g.Target - p) / denominator;
+                // Bounded grab speed prevents an arbitrary mouse jump from
+                // teleporting a low-mass cut vertex through its incident cells.
+                double motion=correction.Length;
+                if(motion>0)
+                {
+                    double maximum=0; for(int i=0;i<3;i++) maximum=Math.Max(maximum,g.Weights[i]/nodes[g.Ids[i]].Mass);
+                    if(motion*maximum>.01) correction*=.01/(motion*maximum);
+                }
+                for (int i = 0; i < 3; i++) nodes[g.Ids[i]].P += correction * (g.Weights[i] / nodes[g.Ids[i]].Mass);
+            }
+            foreach (var n in nodes) if (n.P.Y < FloorHeight) n.P = n.P with { Y = FloorHeight };
+        }
+        // Contact and a small-cell volume barrier share an active set: a floor
+        // node cannot be pushed downward by the volume correction. A floor clamp
+        // alone can flatten a thin valid cell after its volume solve has finished.
+        for(int contact=0;contact<4;contact++)
+        {
+            foreach(var t in tets)SolveVolumeBarrier(t);
+            foreach(var n in nodes)if(n.P.Y<FloorHeight)n.P=n.P with{Y=FloorHeight};
+        }
+        foreach (var n in nodes)
+        {
+            n.Velocity = (n.P - n.Old) / dt;
+            if(n.Velocity.Length>3) n.Velocity*=3/n.Velocity.Length;
+            if (n.P.Y <= FloorHeight+1e-8) n.Velocity = new(n.Velocity.X * .8,Math.Max(0,n.Velocity.Y),n.Velocity.Z * .8);
+        }
+        if(!Admissible(nodes,tets))
+        {
+            for(int i=0;i<nodes.Count;i++) { nodes[i].P=savedPosition[i]; nodes[i].Old=savedPosition[i]; nodes[i].Velocity=savedVelocity[i]*.25; }
+            foreach(var t in tets) Array.Clear(t.Lambda);
+            RejectedSteps++;
+        }
+        else AppliedSteps++;
+    }
+
+    private void SolveStrain(Tet t, int i, int j, double dt)
+    {
+        var a = nodes[t.V[0]].P; var e1 = nodes[t.V[1]].P-a; var e2 = nodes[t.V[2]].P-a; var e3 = nodes[t.V[3]].P-a;
+        D Column(int k) => e1*t.Inv[0,k] + e2*t.Inv[1,k] + e3*t.Inv[2,k];
+        var fi = Column(i); var fj = Column(j);
+        double c = D.Dot(fi,fj) - (i == j ? 1 : 0);
+        var g1 = fj*t.Inv[0,i]+fi*t.Inv[0,j]; var g2 = fj*t.Inv[1,i]+fi*t.Inv[1,j]; var g3 = fj*t.Inv[2,i]+fi*t.Inv[2,j];
+        int k = i == j ? i : i == 0 ? j+2 : 5;
+        Solve(t,c,-g1-g2-g3,g1,g2,g3,1.0/(6500*t.Volume),dt,k);
+    }
+    private void SolveVolume(Tet t, double dt)
+    {
+        var a=nodes[t.V[0]].P; var b=nodes[t.V[1]].P-a; var c=nodes[t.V[2]].P-a; var d=nodes[t.V[3]].P-a;
+        var g1=D.Cross(c,d)/(6*t.Volume); var g2=D.Cross(d,b)/(6*t.Volume); var g3=D.Cross(b,c)/(6*t.Volume);
+        Solve(t,D.Dot(b,D.Cross(c,d))/(6*t.Volume)-1,-g1-g2-g3,g1,g2,g3,1.0/(70000*t.Volume),dt,6);
+    }
+    private void SolveVolumeBarrier(Tet t)
+    {
+        var a=nodes[t.V[0]].P;var b=nodes[t.V[1]].P-a;var c=nodes[t.V[2]].P-a;var d=nodes[t.V[3]].P-a;
+        double ratio=D.Dot(b,D.Cross(c,d))/(6*t.Volume);if(ratio>=.55)return;
+        var g1=D.Cross(c,d)/(6*t.Volume);var g2=D.Cross(d,b)/(6*t.Volume);var g3=D.Cross(b,c)/(6*t.Volume);var g0=-g1-g2-g3;
+        D Mobile(D g,int id)=>nodes[id].P.Y<=FloorHeight+1e-8&&g.Y<0?g with{Y=0}:g;
+        g0=Mobile(g0,t.V[0]);g1=Mobile(g1,t.V[1]);g2=Mobile(g2,t.V[2]);g3=Mobile(g3,t.V[3]);
+        double denominator=g0.Squared/nodes[t.V[0]].Mass+g1.Squared/nodes[t.V[1]].Mass+g2.Squared/nodes[t.V[2]].Mass+g3.Squared/nodes[t.V[3]].Mass;
+        if(denominator<1e-20)return;double impulse=(.55-ratio)/denominator;
+        nodes[t.V[0]].P+=g0*(impulse/nodes[t.V[0]].Mass);nodes[t.V[1]].P+=g1*(impulse/nodes[t.V[1]].Mass);
+        nodes[t.V[2]].P+=g2*(impulse/nodes[t.V[2]].Mass);nodes[t.V[3]].P+=g3*(impulse/nodes[t.V[3]].Mass);
+    }
+    private void Solve(Tet t,double c,D g0,D g1,D g2,D g3,double compliance,double dt,int slot)
+    {
+        double alpha=compliance/(dt*dt), denominator=alpha;
+        denominator+=g0.Squared/nodes[t.V[0]].Mass+g1.Squared/nodes[t.V[1]].Mass+g2.Squared/nodes[t.V[2]].Mass+g3.Squared/nodes[t.V[3]].Mass;
+        if (denominator <= 1e-20) return;
+        double dl=(-c-alpha*t.Lambda[slot])/denominator; t.Lambda[slot]+=dl;
+        nodes[t.V[0]].P+=g0*(dl/nodes[t.V[0]].Mass); nodes[t.V[1]].P+=g1*(dl/nodes[t.V[1]].Mass);
+        nodes[t.V[2]].P+=g2*(dl/nodes[t.V[2]].Mass); nodes[t.V[3]].P+=g3*(dl/nodes[t.V[3]].Mass);
+    }
+
+    public bool TryPick(Vector3 rayOrigin,Vector3 rayDirection,out Vector3 hit)
+    { var selected=Pick(rayOrigin,rayDirection); hit=selected is null?default:selected.Target.Float; return selected is not null; }
+    public bool TryGrab(Vector3 rayOrigin,Vector3 rayDirection,out Vector3 hit)
+    { var selected=Pick(rayOrigin,rayDirection); hit=selected is null?default:selected.Target.Float; if(selected is null)return false;grab=selected;return true; }
+    private Grab? Pick(Vector3 rayOrigin,Vector3 rayDirection)
+    {
+        if (!TryCommand(rayOrigin,out var origin)||!TryCommand(rayDirection,out var direction)||direction.Squared<1e-12) return null;
+        direction=direction.Normalized; double best=double.PositiveInfinity; Grab? selected=null;
+        foreach (var t in tets) for(int f=0;f<4;f++) if(t.Tags[f]!=0)
+        {
+            var ids=Face(t.V,f);
+            if (!RayTriangle(origin,direction,nodes[ids[0]].P,nodes[ids[1]].P,nodes[ids[2]].P,out double distance,out double u,out double v)||distance>=best) continue;
+            best=distance; selected=new(ids,[1-u-v,u,v],origin+direction*distance);
+        }
+        return selected;
+    }
+    public void MoveGrab(Vector3 target) { if(grab is { } g && TryCommand(target,out var p)) g.Target=p; }
+    public void ReleaseGrab()=>grab=null;
+
+    public CutResult CutSweep(Vector3 bladeA0,Vector3 bladeB0,Vector3 bladeA1,Vector3 bladeB1)
+    {
+        if(cuts>=MaximumCuts) return new(false,"CUT_LIMIT_OLD_STATE_HELD",0);
+        if(!TryCommand(bladeA0,out var a)||!TryCommand(bladeB0,out var b)||!TryCommand(bladeA1,out var c)||!TryCommand(bladeB1,out var d)) return new(false,"CUT_COMMAND_NONFINITE_OLD_STATE_HELD",0);
+        var n1=D.Cross(b-a,d-a); var n2=D.Cross(d-a,c-a);
+        if(n1.Squared<1e-16 && n2.Squared<1e-16) return new(false,"CUT_DEGENERATE_OLD_STATE_HELD",0);
+        var candidateNodes=nodes.Select(n=>n.Copy()).ToList(); var candidateTets=tets.Select(t=>t.Copy()).ToList();
+        var candidatePlanes=new List<MaterialPlane>(materialPlanes);
+        double before=tets.Sum(t=>t.Volume); int affected=0;
+        try
+        {
+            if(n1.Squared>=1e-16 && n2.Squared>=1e-16 && Math.Abs(D.Dot(n1.Normalized,c-a))<PlaneEpsilon)
+                affected=CoherentCut(candidateNodes,ref candidateTets,candidatePlanes,a,n1.Normalized,[new(a,b,d),new(a,d,c)]);
+            else
+            {
+                if(n1.Squared>=1e-16) affected+=CoherentCut(candidateNodes,ref candidateTets,candidatePlanes,a,n1.Normalized,[new(a,b,d)]);
+                if(n2.Squared>=1e-16) affected+=CoherentCut(candidateNodes,ref candidateTets,candidatePlanes,a,n2.Normalized,[new(a,d,c)]);
+            }
+            if(affected==0) return new(false,"CUT_NO_NEW_MATERIAL",0);
+            if(candidateTets.Count>MaximumTets||candidateNodes.Count>MaximumNodes) return new(false,"CUT_TOPOLOGY_BUDGET_OLD_STATE_HELD",0);
+            double after=candidateTets.Sum(t=>t.Volume);
+            if(Math.Abs(after-before)>Math.Max(1e-12,before*1e-9)) return new(false,"CUT_REST_VOLUME_OLD_STATE_HELD",0);
+            Compact(candidateNodes,candidateTets); RebuildMass(candidateNodes,candidateTets);
+            var topology=Topology(candidateTets);
+            if(!topology.IsConforming)return new(false,$"CUT_NONCONFORMING_TOPOLOGY_{topology.UnmatchedInternalFaces}_{topology.NonManifoldFaces}_{topology.BoundaryFaceMismatches}_{topology.NonManifoldSurfaceEdges}_OLD_STATE_HELD",0);
+            if(candidateNodes.Any(n=>!n.P.Finite||!n.Rest.Finite||!n.Velocity.Finite||!double.IsFinite(n.Mass)||n.Mass<=0)) return new(false,"CUT_STATE_INVALID_OLD_STATE_HELD",0);
+            if(!Admissible(candidateNodes,candidateTets)) return new(false,"CUT_DEFORMATION_INVALID_OLD_STATE_HELD",0);
+        }
+        catch(CutException e) { return new(false,e.Message+"_OLD_STATE_HELD",0); }
+        nodes=candidateNodes; tets=candidateTets; materialPlanes=candidatePlanes; grab=null; cuts++; TopologyRevision++;
+        return new(true,"LOCAL_CELL_CUT_ACCEPTED",affected);
+    }
+
+    private static int CoherentCut(List<Node> ns,ref List<Tet> ts,List<MaterialPlane> planes,D worldPoint,D worldNormal,Triangle[] region)
+    {
+        // A repeated coplanar stroke follows its first material-space cut plane.
+        // This is a bounded authoring approximation: it does not continuously
+        // reslice a deforming cap against the unchanged world-space blade plane.
+        // First contact requires current-world blade/tet intersection. Later
+        // sweeps on that held plane select only their transformed finite patch.
+        if((Math.Abs(worldNormal.X)>=Math.Abs(worldNormal.Y)&&Math.Abs(worldNormal.X)>=Math.Abs(worldNormal.Z)?worldNormal.X:Math.Abs(worldNormal.Y)>=Math.Abs(worldNormal.Z)?worldNormal.Y:worldNormal.Z)<0) worldNormal=-worldNormal;
+        double offset=D.Dot(worldNormal,worldPoint);
+        var held=planes.FirstOrDefault(p=>D.Dot(p.WorldNormal,worldNormal)>.999999&&Math.Abs(p.WorldOffset-offset)<.0001);
+        if(held is null)
+        {
+            var first=ts.FirstOrDefault(t=>region.Any(r=>TriangleTouchesTet(r,t,ns)));
+            if(first is null)return 0;
+            var p0=ns[first.V[0]].P;var x=ns[first.V[1]].P-p0;var y=ns[first.V[2]].P-p0;var z=ns[first.V[3]].P-p0;
+            double det=D.Dot(x,D.Cross(y,z)); if(Math.Abs(det)<1e-12)throw new CutException("CUT_CURRENT_TET_DEGENERATE");
+            var delta=worldPoint-p0;var bary=new D(D.Dot(delta,D.Cross(y,z))/det,D.Dot(delta,D.Cross(z,x))/det,D.Dot(delta,D.Cross(x,y))/det);
+            var rest0=ns[first.V[0]].Rest;var r1=ns[first.V[1]].Rest-rest0;var r2=ns[first.V[2]].Rest-rest0;var r3=ns[first.V[3]].Rest-rest0;
+            var restPoint=rest0+r1*bary.X+r2*bary.Y+r3*bary.Z;
+            D Column(int k)=>x*first.Inv[0,k]+y*first.Inv[1,k]+z*first.Inv[2,k];
+            var restNormal=new D(D.Dot(worldNormal,Column(0)),D.Dot(worldNormal,Column(1)),D.Dot(worldNormal,Column(2))).Normalized;
+            var w0=D.Cross(y,z)/det;var w1=D.Cross(z,x)/det;var w2=D.Cross(x,y)/det;
+            D RestColumn(int k)=>r1*(k==0?w0.X:k==1?w0.Y:w0.Z)+r2*(k==0?w1.X:k==1?w1.Y:w1.Z)+r3*(k==0?w2.X:k==1?w2.Y:w2.Z);
+            held=new(worldNormal,offset,restPoint,restNormal,p0,rest0,RestColumn(0),RestColumn(1),RestColumn(2));planes.Add(held);
+        }
+        // A coplanar drag advances in the first-contact material coordinates.
+        // Re-querying a deforming prepared cap with an unchanged world plane
+        // otherwise stalls the incision as soon as that cap moves away.
+        D Map(D p)
+        {
+            var delta=p-held.WorldOrigin;
+            var material=held.RestOrigin+held.MapX*delta.X+held.MapY*delta.Y+held.MapZ*delta.Z;
+            return material-held.RestNormal*D.Dot(material-held.RestPoint,held.RestNormal);
+        }
+        return CutPlane(ns,ref ts,held.RestPoint,held.RestNormal,region.Select(r=>new Triangle(Map(r.A),Map(r.B),Map(r.C))).ToArray());
+    }
+    private static int CutPlane(List<Node> ns,ref List<Tet> ts,D point,D normal,Triangle[] finiteRegion)
+    {
+        // Refinement and separation are distinct operations. Refining only hit
+        // cells leaves hanging face vertices, allowing a volume-valid hinge tear.
+        // Every crossing cell now shares the same edge intersection and the same
+        // face triangulation, including cells outside the finite knife sweep.
+        var result=new List<Tet>(ts.Count); var edges=new Dictionary<(int,int),int>();
+        double Distance(int id)=>D.Dot(ns[id].Rest-point,normal);
+        int Intersection(int u,int v)
+        {
+            double du=Distance(u),dv=Distance(v);
+            if(Math.Abs(du)<=PlaneEpsilon) return u;
+            if(Math.Abs(dv)<=PlaneEpsilon) return v;
+            var key=(Math.Min(u,v),Math.Max(u,v)); if(edges.TryGetValue(key,out int found)) return found;
+            double alpha=du/(du-dv); int id=ns.Count; ns.Add(Node.Interpolate(ns[u],ns[v],alpha)); edges[key]=id; return id;
+        }
+        foreach(var t in ts)
+        {
+            var signed=t.V.Select(Distance).ToArray(); int positive=signed.Count(x=>x>PlaneEpsilon),negative=signed.Count(x=>x< -PlaneEpsilon);
+            if(positive==0||negative==0) { result.Add(t); continue; }
+            foreach(int side in new[]{1,-1})
+            {
+                var polygons=new List<(List<int> Vertices,byte Tag)>();
+                for(int f=0;f<4;f++)
+                {
+                    var input=Face(t.V,f); var output=new List<int>();
+                    for(int i=0;i<3;i++)
+                    {
+                        int u=input[i],v=input[(i+1)%3]; double du=Distance(u)*side,dv=Distance(v)*side;
+                        bool inside=du>= -PlaneEpsilon,next=dv>= -PlaneEpsilon;
+                        if(inside) AddUnique(output,u);
+                        if(inside!=next) AddUnique(output,Intersection(u,v));
+                    }
+                    if(output.Count>=3) polygons.Add((output,t.Tags[f]));
+                }
+                var cap=new List<int>();
+                for(int i=0;i<4;i++)
+                {
+                    if(Math.Abs(signed[i])<=PlaneEpsilon) AddUnique(cap,t.V[i]);
+                    for(int j=i+1;j<4;j++) if(signed[i]*signed[j]<0 && Math.Abs(signed[i])>PlaneEpsilon && Math.Abs(signed[j])>PlaneEpsilon) AddUnique(cap,Intersection(t.V[i],t.V[j]));
+                }
+                if(cap.Count<3) throw new CutException("CUT_CAP_DEGENERATE");
+                D center=default; foreach(int id in cap) center+=ns[id].Rest; center/=cap.Count;
+                var axis=Math.Abs(normal.X)<.8?new D(1,0,0):new D(0,1,0); var uAxis=D.Cross(normal,axis).Normalized; var vAxis=D.Cross(normal,uAxis);
+                cap=cap.OrderBy(id=>Math.Atan2(D.Dot(ns[id].Rest-center,vAxis),D.Dot(ns[id].Rest-center,uAxis))).ToList(); polygons.Add((cap,0));
+                var unique=polygons.SelectMany(p=>p.Vertices).Distinct().ToArray(); var centroid=new Node(default);
+                foreach(int id in unique) { centroid.P+=ns[id].P; centroid.Rest+=ns[id].Rest; centroid.Velocity+=ns[id].Velocity; }
+                centroid.P/=unique.Length; centroid.Rest/=unique.Length; centroid.Velocity/=unique.Length; centroid.Old=centroid.P;
+                int centerId=ns.Count; ns.Add(centroid);
+                foreach(var polygon in polygons)
+                {
+                    int start=polygon.Vertices.IndexOf(polygon.Vertices.Min()); var p=polygon.Vertices;
+                    for(int k=1;k<p.Count-1;k++)
+                    {
+                        int i0=p[start],i1=p[(start+k)%p.Count],i2=p[(start+k+1)%p.Count];
+                        result.Add(MakeTet([centerId,i0,i1,i2],[polygon.Tag,0,0,0],ns));
+                    }
+                }
+            }
+            if(result.Count>MaximumTets||ns.Count>MaximumNodes) throw new CutException("CUT_TOPOLOGY_BUDGET");
+        }
+        // A finite interior patch needs a face-center: its three old corners can
+        // all be crack-tip nodes connected through surrounding uncut faces.
+        // Both incident tets receive the same face-center and subdivision.
+        var faces=FaceAdjacency(result);var selected=new List<List<(Tet Tet,int Face)>>();
+        foreach(var pair in faces.Values) if(pair.Count==2&&pair.All(x=>x.Tet.Tags[x.Face]==0))
+        {
+            var ids=Face(pair[0].Tet.V,pair[0].Face);
+            if(!ids.All(id=>Math.Abs(Distance(id))<=PlaneEpsilon))continue;
+            if(!finiteRegion.Any(tr=>pair.Any(x=>TriangleTouchesTet(tr,x.Tet,ns,true))))continue;
+            selected.Add(pair);
+        }
+        if(selected.Count==0)return 0;
+        var replaced=new HashSet<Tet>();var additions=new List<Tet>();var fanNodes=new HashSet<int>();
+        foreach(var pair in selected)
+        {
+            var ids=Face(pair[0].Tet.V,pair[0].Face);var center=new Node(default);
+            foreach(int id in ids){center.Rest+=ns[id].Rest/3;center.P+=ns[id].P/3;center.Old+=ns[id].Old/3;center.Velocity+=ns[id].Velocity/3;fanNodes.Add(id);}
+            int centerId=ns.Count;ns.Add(center);fanNodes.Add(centerId);
+            foreach(var entry in pair)
+            {
+                var t=entry.Tet;replaced.Add(t);int opposite=t.V[entry.Face];
+                for(int edge=0;edge<3;edge++)
+                {
+                    int a=ids[edge],b=ids[(edge+1)%3],missing=ids[(edge+2)%3];
+                    int oldFace=Array.IndexOf(t.V,missing);
+                    additions.Add(MakeTet([opposite,centerId,a,b],[2,t.Tags[oldFace],0,0],ns));
+                }
+            }
+        }
+        result.RemoveAll(t=>replaced.Contains(t));result.AddRange(additions);
+        if(result.Count>MaximumTets||ns.Count>MaximumNodes)throw new CutException("CUT_TOPOLOGY_BUDGET");
+        // Duplicate a plane node only between incident-tet fans disconnected by
+        // the selected cut faces. Uncut fan paths keep genuine partial attachment.
+        SplitNodeFans(ns,result,fanNodes);
+        // Two cut faces can meet along an edge whose endpoints both remain
+        // crack-tip nodes. Its midpoint must split between the two sides too.
+        // Bisect that edge in its entire tetrahedral star before splitting the
+        // new node fan, so no hidden hanging face is introduced by this repair.
+        for(int repair=0;repair<4;repair++)
+        {
+            var bad=BoundaryEdges(result).Where(x=>x.Value>2).Select(x=>x.Key).ToArray();
+            if(bad.Length==0)break;
+            foreach(var (a,b) in bad)
+            {
+                int midpoint=ns.Count;ns.Add(Node.Interpolate(ns[a],ns[b],.5));
+                var refined=new List<Tet>(result.Count);
+                foreach(var t in result)
+                {
+                    int ia=Array.IndexOf(t.V,a),ib=Array.IndexOf(t.V,b);
+                    if(ia<0||ib<0){refined.Add(t);continue;}
+                    var va=(int[])t.V.Clone();var vb=(int[])t.V.Clone();va[ib]=midpoint;vb[ia]=midpoint;
+                    var ta=(byte[])t.Tags.Clone();var tb=(byte[])t.Tags.Clone();ta[ia]=0;tb[ib]=0;
+                    refined.Add(MakeTet(va,ta,ns));refined.Add(MakeTet(vb,tb,ns));
+                }
+                result=refined;SplitNodeFans(ns,result,[midpoint]);
+                if(result.Count>MaximumTets||ns.Count>MaximumNodes)throw new CutException("CUT_TOPOLOGY_BUDGET");
+            }
+        }
+        ts=result;return selected.Count*2;
+    }
+    private static void SplitNodeFans(List<Node> ns,List<Tet> result,IEnumerable<int> candidates)
+    {
+        var fanNodes=candidates.ToHashSet();
+        var tetIds=result.Select((t,i)=>(t,i)).ToDictionary(x=>x.t,x=>x.i);
+        var incident=new Dictionary<int,List<int>>();var links=new Dictionary<int,List<(int,int)>>();
+        foreach(int id in fanNodes){incident[id]=[];links[id]=[];}
+        for(int i=0;i<result.Count;i++)foreach(int id in result[i].V)if(incident.TryGetValue(id,out var list))list.Add(i);
+        foreach(var pair in FaceAdjacency(result).Values)if(pair.Count==2&&pair.All(x=>x.Tet.Tags[x.Face]==0))
+        {
+            foreach(int id in Face(pair[0].Tet.V,pair[0].Face))if(links.TryGetValue(id,out var list))list.Add((tetIds[pair[0].Tet],tetIds[pair[1].Tet]));
+        }
+        foreach(int id in fanNodes)
+        {
+            var parent=incident[id].ToDictionary(i=>i,i=>i);
+            int Find(int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+            foreach(var (a,b) in links[id])parent[Find(b)]=Find(a);
+            var groups=incident[id].GroupBy(Find).ToArray();
+            for(int group=1;group<groups.Length;group++)
+            {
+                int duplicate=ns.Count;ns.Add(ns[id].Copy());
+                foreach(int tet in groups[group])for(int v=0;v<4;v++)if(result[tet].V[v]==id)result[tet].V[v]=duplicate;
+            }
+        }
+    }
+    private static Dictionary<(int A,int B),int> BoundaryEdges(List<Tet> ts)
+    {
+        var edges=new Dictionary<(int,int),int>();
+        foreach(var t in ts)for(int f=0;f<4;f++)if(t.Tags[f]!=0)
+        {
+            var ids=Face(t.V,f);
+            for(int i=0;i<3;i++){int a=ids[i],b=ids[(i+1)%3];if(a>b)(a,b)=(b,a);edges[(a,b)]=edges.GetValueOrDefault((a,b))+1;}
+        }
+        return edges;
+    }
+    private static Dictionary<FaceKey,List<(Tet Tet,int Face)>> FaceAdjacency(List<Tet> ts)
+    {
+        var faces=new Dictionary<FaceKey,List<(Tet Tet,int Face)>>();
+        foreach(var t in ts)for(int f=0;f<4;f++)
+        {
+            var ids=Face(t.V,f);var key=FaceKey.Of(ids[0],ids[1],ids[2]);
+            if(!faces.TryGetValue(key,out var entries))faces[key]=entries=[];
+            entries.Add((t,f));
+        }
+        return faces;
+    }
+    private static void AddUnique(List<int> list,int id) { if(!list.Contains(id)) list.Add(id); }
+    private static bool TriangleTouchesTet(Triangle triangle,Tet t,List<Node> ns,bool material=false)
+    {
+        D Position(int id)=>material?ns[id].Rest:ns[id].P;
+        var polygon=new List<D>{triangle.A,triangle.B,triangle.C};
+        for(int f=0;f<4 && polygon.Count>=3;f++)
+        {
+            var ids=Face(t.V,f); var a=Position(ids[0]); var normal=D.Cross(Position(ids[1])-a,Position(ids[2])-a);
+            if(normal.Squared<1e-20) throw new CutException("CUT_CURRENT_TET_DEGENERATE");
+            if(D.Dot(normal,Position(t.V[f])-a)>0) normal=-normal; normal=normal.Normalized;
+            var next=new List<D>();
+            for(int i=0;i<polygon.Count;i++)
+            {
+                var u=polygon[i]; var v=polygon[(i+1)%polygon.Count]; double du=D.Dot(u-a,normal),dv=D.Dot(v-a,normal);
+                bool inside=du<=PlaneEpsilon,other=dv<=PlaneEpsilon;
+                if(inside) next.Add(u);
+                if(inside!=other) next.Add(u+(v-u)*(du/(du-dv)));
+            }
+            polygon=next;
+        }
+        if(polygon.Count<3) return false;
+        D area=default; for(int i=1;i<polygon.Count-1;i++) area+=D.Cross(polygon[i]-polygon[0],polygon[i+1]-polygon[0]);
+        return area.Squared>1e-16;
+    }
+
+    private static Tet MakeTet(int[] ids,byte[] tags,List<Node> ns)
+    {
+        var v=(int[])ids.Clone(); var flags=(byte[])tags.Clone();
+        var a=ns[v[1]].Rest-ns[v[0]].Rest; var b=ns[v[2]].Rest-ns[v[0]].Rest; var c=ns[v[3]].Rest-ns[v[0]].Rest;
+        double determinant=D.Dot(a,D.Cross(b,c));
+        if(Math.Abs(determinant)/6<MinimumRestVolume) throw new CutException("CUT_TINY_ELEMENT");
+        if(determinant<0) { (v[2],v[3])=(v[3],v[2]); (flags[2],flags[3])=(flags[3],flags[2]); (b,c)=(c,b); determinant=-determinant; }
+        var r0=D.Cross(b,c)/determinant; var r1=D.Cross(c,a)/determinant; var r2=D.Cross(a,b)/determinant;
+        double[,] inverse={{r0.X,r0.Y,r0.Z},{r1.X,r1.Y,r1.Z},{r2.X,r2.Y,r2.Z}};
+        return new(v,flags,determinant/6,inverse);
+    }
+    private static int[] Face(int[] v,int opposite)=>opposite switch
+    { 0=>[v[1],v[2],v[3]],1=>[v[0],v[3],v[2]],2=>[v[0],v[1],v[3]],_=>[v[0],v[2],v[1]] };
+    private static void Compact(List<Node> ns,List<Tet> ts)
+    {
+        var used=ts.SelectMany(t=>t.V).Distinct().Order().ToArray(); var map=new int[ns.Count]; var compact=new List<Node>(used.Length);
+        foreach(int id in used) { map[id]=compact.Count; compact.Add(ns[id]); }
+        foreach(var t in ts) for(int i=0;i<4;i++) t.V[i]=map[t.V[i]];
+        ns.Clear(); ns.AddRange(compact);
+    }
+    private static void RebuildMass(List<Node> ns,List<Tet> ts)
+    { foreach(var n in ns) n.Mass=0; foreach(var t in ts) foreach(int id in t.V) ns[id].Mass+=t.Volume*Density/4; }
+    private static bool Admissible(List<Node> ns,List<Tet> ts)
+    {
+        if(ns.Any(n=>!n.P.Finite||!n.Velocity.Finite))return false;
+        foreach(var t in ts)
+        {
+            var a=ns[t.V[0]].P;var b=ns[t.V[1]].P-a;var c=ns[t.V[2]].P-a;var d=ns[t.V[3]].P-a;
+            double ratio=D.Dot(b,D.Cross(c,d))/(6*t.Volume);if(!double.IsFinite(ratio)||ratio<.2||ratio>4)return false;
+            for(int i=0;i<4;i++)for(int j=i+1;j<4;j++)
+            {double stretch=(ns[t.V[i]].P-ns[t.V[j]].P).Squared/(ns[t.V[i]].Rest-ns[t.V[j]].Rest).Squared;if(!double.IsFinite(stretch)||stretch>9)return false;}
+        }
+        return true;
+    }
+
+    public SurfaceData ExportSurface()
+    {
+        var positions=nodes.Select(n=>n.P.Float).ToList(); var normals=nodes.Select(_=>Vector3.Zero).ToList(); var outer=new List<int>(); var cut=new List<int>();
+        foreach(var t in tets) for(int f=0;f<4;f++) if(t.Tags[f]!=0)
+        {
+            var ids=Face(t.V,f); var a=nodes[ids[0]].P; var n=D.Cross(nodes[ids[1]].P-a,nodes[ids[2]].P-a);
+            if(D.Dot(n,nodes[t.V[f]].P-a)>0) { (ids[1],ids[2])=(ids[2],ids[1]); n=-n; }
+            if(n.Squared<1e-20) continue;
+            if(t.Tags[f]==1)
+            { outer.AddRange(ids); foreach(int id in ids) normals[id]+=n.Float; }
+            else foreach(int id in ids) { cut.Add(positions.Count); positions.Add(nodes[id].P.Float); normals.Add(n.Normalized.Float); }
+        }
+        for(int i=0;i<normals.Count;i++) normals[i]=normals[i].LengthSquared()>1e-16f?Vector3.Normalize(normals[i]):Vector3.UnitY;
+        return new(positions.ToArray(),normals.ToArray(),outer.ToArray(),cut.ToArray());
+    }
+    public SoftMeatDiagnostics Inspect()
+    {
+        bool finite=nodes.All(n=>n.P.Finite&&n.Velocity.Finite&&n.Rest.Finite&&double.IsFinite(n.Mass)); double ratio=double.PositiveInfinity,strain=0;
+        int outer=0,cut=0;
+        foreach(var t in tets)
+        {
+            var a=nodes[t.V[0]].P; var b=nodes[t.V[1]].P-a; var c=nodes[t.V[2]].P-a; var d=nodes[t.V[3]].P-a;
+            ratio=Math.Min(ratio,D.Dot(b,D.Cross(c,d))/(6*t.Volume));
+            for(int i=0;i<4;i++) for(int j=i+1;j<4;j++)
+            { double rest=(nodes[t.V[i]].Rest-nodes[t.V[j]].Rest).Length; strain=Math.Max(strain,Math.Abs((nodes[t.V[i]].P-nodes[t.V[j]].P).Length/rest-1)); }
+            outer+=t.Tags.Count(x=>x==1); cut+=t.Tags.Count(x=>x==2);
+        }
+        return new(finite,tets.Sum(t=>t.Volume),nodes.Sum(n=>n.Mass),ratio,strain,outer,cut);
+    }
+    public SoftMeatTopologyDiagnostics InspectTopology()=>Topology(tets);
+    private static SoftMeatTopologyDiagnostics Topology(List<Tet> ts)
+    {
+        int unmatched=0,nonManifold=0,boundaryMismatch=0;
+        var boundaryEdges=new Dictionary<(int,int),int>();
+        foreach(var pair in FaceAdjacency(ts).Values)
+        {
+            if(pair.Count>2)nonManifold++;
+            if(pair.Count==1&&pair[0].Tet.Tags[pair[0].Face]==0)unmatched++;
+            if(pair.Count==2&&pair.Any(x=>x.Tet.Tags[x.Face]!=0))boundaryMismatch++;
+            if(pair.Count==1&&pair[0].Tet.Tags[pair[0].Face]!=0)
+            {
+                var ids=Face(pair[0].Tet.V,pair[0].Face);
+                for(int i=0;i<3;i++){int a=ids[i],b=ids[(i+1)%3];if(a>b)(a,b)=(b,a);boundaryEdges[(a,b)]=boundaryEdges.GetValueOrDefault((a,b))+1;}
+            }
+        }
+        int badEdges=boundaryEdges.Values.Count(n=>n!=2);
+        return new(unmatched==0&&nonManifold==0&&boundaryMismatch==0&&badEdges==0,unmatched,nonManifold,boundaryMismatch,badEdges);
+    }
+    public string StateFingerprint()
+    {
+        using var stream=new MemoryStream(); using var w=new BinaryWriter(stream);
+        w.Write(TopologyRevision); w.Write(cuts); w.Write(nodes.Count);
+        foreach(var n in nodes) foreach(double v in new[]{n.P.X,n.P.Y,n.P.Z,n.Old.X,n.Old.Y,n.Old.Z,n.Rest.X,n.Rest.Y,n.Rest.Z,n.Velocity.X,n.Velocity.Y,n.Velocity.Z,n.Mass}) w.Write(v);
+        w.Write(tets.Count); foreach(var t in tets) { foreach(int id in t.V) w.Write(id); w.Write(t.Tags); foreach(double lambda in t.Lambda) w.Write(lambda); }
+        w.Write(grab is not null); if(grab is { } g) { foreach(int id in g.Ids) w.Write(id); foreach(double weight in g.Weights) w.Write(weight); w.Write(g.Target.X); w.Write(g.Target.Y); w.Write(g.Target.Z); }
+        w.Write(AppliedSteps);w.Write(RejectedSteps);w.Write(materialPlanes.Count);
+        foreach(var p in materialPlanes)foreach(double v in new[]{p.WorldNormal.X,p.WorldNormal.Y,p.WorldNormal.Z,p.WorldOffset,p.RestPoint.X,p.RestPoint.Y,p.RestPoint.Z,p.RestNormal.X,p.RestNormal.Y,p.RestNormal.Z,p.WorldOrigin.X,p.WorldOrigin.Y,p.WorldOrigin.Z,p.RestOrigin.X,p.RestOrigin.Y,p.RestOrigin.Z,p.MapX.X,p.MapX.Y,p.MapX.Z,p.MapY.X,p.MapY.Y,p.MapY.Z,p.MapZ.X,p.MapZ.Y,p.MapZ.Z})w.Write(v);
+        w.Flush(); return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));
+    }
+    private int Components()
+    {
+        var parent=Enumerable.Range(0,nodes.Count).ToArray(); int Find(int x) { while(parent[x]!=x) { parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
+        foreach(var t in tets) for(int i=1;i<4;i++) { int a=Find(t.V[0]),b=Find(t.V[i]); parent[b]=a; }
+        return Enumerable.Range(0,nodes.Count).Select(Find).Distinct().Count();
+    }
+    private static bool TryCommand(Vector3 value,out D result)
+    {
+        result=default; if(!float.IsFinite(value.X)||!float.IsFinite(value.Y)||!float.IsFinite(value.Z)||Math.Abs(value.X)>16||Math.Abs(value.Y)>16||Math.Abs(value.Z)>16) return false;
+        double Q(float x)=>Math.Round(x*100000,MidpointRounding.ToEven)/100000;
+        result=new(Q(value.X),Q(value.Y),Q(value.Z)); return true;
+    }
+    private static bool RayTriangle(D origin,D direction,D a,D b,D c,out double distance,out double u,out double v)
+    {
+        distance=u=v=0; var e1=b-a; var e2=c-a; var p=D.Cross(direction,e2); double det=D.Dot(e1,p); if(Math.Abs(det)<1e-12) return false;
+        var t=origin-a; u=D.Dot(t,p)/det; if(u<0||u>1) return false; var q=D.Cross(t,e1); v=D.Dot(direction,q)/det;
+        if(v<0||u+v>1) return false; distance=D.Dot(e2,q)/det; return distance>=0;
+    }
+    private readonly record struct Triangle(D A,D B,D C);
+    private sealed record MaterialPlane(D WorldNormal,double WorldOffset,D RestPoint,D RestNormal,
+        D WorldOrigin,D RestOrigin,D MapX,D MapY,D MapZ);
+    private readonly record struct FaceKey(int A,int B,int C)
+    { public static FaceKey Of(int a,int b,int c) { if(a>b)(a,b)=(b,a); if(b>c)(b,c)=(c,b); if(a>b)(a,b)=(b,a); return new(a,b,c); } }
+    private sealed class CutException(string message):Exception(message);
+    private sealed class Grab(int[] ids,double[] weights,D target)
+    { public int[] Ids=ids; public double[] Weights=weights; public D Target=target; }
+    private sealed class Node(D rest)
+    {
+        public D Rest=rest,P=rest,Old=rest,Velocity; public double Mass;
+        public Node Copy()=>new(Rest){P=P,Old=Old,Velocity=Velocity,Mass=Mass};
+        public static Node Interpolate(Node a,Node b,double t)=>new(a.Rest+(b.Rest-a.Rest)*t)
+        { P=a.P+(b.P-a.P)*t,Old=a.Old+(b.Old-a.Old)*t,Velocity=a.Velocity+(b.Velocity-a.Velocity)*t };
+    }
+    private sealed class Tet(int[] vertices,byte[] tags,double volume,double[,] inverse)
+    {
+        public int[] V=vertices; public byte[] Tags=tags; public double Volume=volume; public double[,] Inv=inverse; public double[] Lambda=new double[7];
+        public Tet Copy()=>new((int[])V.Clone(),(byte[])Tags.Clone(),Volume,(double[,])Inv.Clone());
+    }
+    private readonly record struct D(double X,double Y,double Z)
+    {
+        public bool Finite=>double.IsFinite(X)&&double.IsFinite(Y)&&double.IsFinite(Z);
+        public double Squared=>X*X+Y*Y+Z*Z; public double Length=>Math.Sqrt(Squared); public D Normalized=>this/Length;
+        public Vector3 Float=>new((float)X,(float)Y,(float)Z);
+        public static D operator +(D a,D b)=>new(a.X+b.X,a.Y+b.Y,a.Z+b.Z);
+        public static D operator -(D a,D b)=>new(a.X-b.X,a.Y-b.Y,a.Z-b.Z);
+        public static D operator -(D a)=>new(-a.X,-a.Y,-a.Z);
+        public static D operator *(D a,double b)=>new(a.X*b,a.Y*b,a.Z*b);
+        public static D operator /(D a,double b)=>new(a.X/b,a.Y/b,a.Z/b);
+        public static double Dot(D a,D b)=>a.X*b.X+a.Y*b.Y+a.Z*b.Z;
+        public static D Cross(D a,D b)=>new(a.Y*b.Z-a.Z*b.Y,a.Z*b.X-a.X*b.Z,a.X*b.Y-a.Y*b.X);
+        public static D Min(D a,D b)=>new(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Min(a.Z,b.Z));
+        public static D Max(D a,D b)=>new(Math.Max(a.X,b.X),Math.Max(a.Y,b.Y),Math.Max(a.Z,b.Z));
+    }
+}
