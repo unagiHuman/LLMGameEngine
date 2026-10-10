@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[群衆物理の実表示](physics-crowd-lab-progress.md)|16ラグドール＋128 Box／368 Body・224 Jointの1080p可視Labと実GIF。新Solver1×8は倒れ込み1秒で大腿／足の接触残差により停止。上限は維持し失敗をHUD表示、表示・操作入口と再現条件を保存。速度fixtureの成功を一般倒れ込みへ拡張しない|
 |[処理量と所有の再構成](physics-work-reduction-plan.md)／[fresh最終検査](../spec/physics-fresh-quality-v1.md)／[粗いworker試行](../spec/physics-coarse-jobs-v1.md)／[結果](physics-large-world-progress.md)|最新19.3第一試行済み。1×8・Feature寿命分離・fresh Box scratchを採用。19.2b dense平均Core12.070／Native17.398ms・約0.725MB/Tick、177source両runtime一致。粗いworkerは密集利益不足で見送り、177sourceへ復元。private cache約674MB削除。一般SIMD batch／制作ECS・密集64Hzは残る。下段の最新・次は履歴|
 |[処理量を減らす構造改善](physics-work-reduction-plan.md)／[予算比較](../spec/physics-batched-work-budget-v1.md)／[結果](physics-large-world-progress.md)|最新19.1。固定品質から1substep×8反復を受理、174同source両runtimeの全verify bytes一致。dense平均38.235→12.474／55.462→18.217ms、公開既定4×8維持。Core最大19.170ms／Native平均超過で安定64Hz未達。次はFeatureと拘束配置の寿命分離、Box face seed、粗いworker。以下の最新・次は履歴|
 |[Box SAT軸のFace clip再利用試作](../spec/physics-box-face-axes-v1.md)／[結果](physics-large-world-progress.md)|最新18.4eは通常採用見送り。174同source両runtimeで18pair＋Plane全field、37Tick全Save／全統計・worker8・Load／Fork16・失敗retry一致。dense平均Core34.205→36.120／Native55.121→54.675ms、両p95悪化・割当同量。173sourceへ復元、小試作／原本保持・cache削除。次候補は衝突RoundRatioの商剰余一回化、密集64Hz未達。以下の最新・次は履歴|
