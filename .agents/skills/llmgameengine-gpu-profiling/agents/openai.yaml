@@ -1,0 +1,4 @@
+interface:
+  display_name: "LLMGameEngineのGPU負荷検証"
+  short_description: "Nsight Graphicsへの接続・有限GPU計測・結果照合と速度比較を案内"
+  default_prompt: "$llmgameengine-gpu-profiling を使って、対象製品のGPU負荷を必要な範囲で計測し、条件と結果を検証してください。"
