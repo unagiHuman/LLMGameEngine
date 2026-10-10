@@ -7,6 +7,7 @@ using Engine.Core.Numerics.Prototypes;
 using Engine.Development;
 using Engine.Physics.Grains;
 using Engine.Rendering.Vulkan;
+using Engine.Core.Jobs;
 
 namespace Engine.Physics.Lab;
 
@@ -20,6 +21,7 @@ internal sealed unsafe class RiceWindow : IDisposable
     private readonly nint instance = NativeLab.Module(null);
     private RiceGrainWorld world;
     private readonly RiceOptions options;
+    private readonly JobScheduler? scheduler;
     private readonly RiceView view;
     private readonly ForwardRenderer renderer;
     private readonly ForwardPreparedPreview preview;
@@ -36,9 +38,9 @@ internal sealed unsafe class RiceWindow : IDisposable
     private const int PauseId = 500, StepId = 501, ResetId = 502, TossId = 503, LeftId = 504, RightId = 505, InId = 506, OutId = 507;
     internal string? Failure { get; private set; }
 
-    internal RiceWindow(RiceGrainWorld world, ForwardShaderPaths paths, string build, RiceOptions options)
+    internal RiceWindow(RiceGrainWorld world, ForwardShaderPaths paths, string build, RiceOptions options, JobScheduler? scheduler)
     {
-        this.world = world; this.options = options; view = new(world, build, Path.GetFileName(options.Output));
+        this.world = world; this.options = options; this.scheduler = scheduler; view = new(world, build, Path.GetFileName(options.Output));
         renderer = new(paths, null, null, null, gpuPresentation: true);
         try
         {
@@ -127,7 +129,7 @@ internal sealed unsafe class RiceWindow : IDisposable
     private void Step()
     {
         bool toss = tossPending || options.AutoToss && Program.AutoToss(world.Tick); long before = world.Tick, start = Stopwatch.GetTimestamp();
-        world.Step(toss); tossPending = false; if (toss) tossInputs.Add(before);
+        Program.Advance(world, toss, scheduler); tossPending = false; if (toss) tossInputs.Add(before);
         double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds; successfulSteps++; totalStepMilliseconds += elapsed;
         maximumStepMilliseconds = Math.Max(maximumStepMilliseconds, elapsed);
         var actual = world.LastStatistics; maximumPair = Math.Max(maximumPair, actual.MaximumPairPenetrationRaw);
@@ -177,7 +179,8 @@ internal sealed unsafe class RiceWindow : IDisposable
         var summary = new RiceRunSummary("physics-rice-lab-v2", "CoreCLR", world.Count, .01, world.Tick, world.Tick / 64d, clock.Elapsed.TotalSeconds,
             successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps, maximumStepMilliseconds, fixedLoop.TotalDiscardedElapsedSeconds,
             frames, width, height, visible, Failure, captures.ToArray(), tossInputs.ToArray(), s.Substeps, s.Contacts, s.CandidatePairs,
-            maximumPair, maximumBowl, maximumEscaped, peakAirborne, world.SolverMode.ToString(), world.SimulationContract);
+            maximumPair, maximumBowl, maximumEscaped, peakAirborne, world.SolverMode.ToString(), world.SimulationContract,
+            options.Workers, s.LocalGroups, s.BodyIntegrations, s.PredictionRestarts, s.JobPhases, s.JobBatches, s.PositionRepairs);
         string target = Path.Combine(options.Output, "summary.json"), pending = target + ".pending";
         File.WriteAllText(pending, JsonSerializer.Serialize(summary, RiceJson.Default.RiceRunSummary)); File.Move(pending, target, true);
     }

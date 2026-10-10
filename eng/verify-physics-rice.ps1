@@ -3,13 +3,15 @@
 param(
     [ValidateSet(256,512,1000)][int[]]$Grains=@(256,512,1000),
     [ValidateRange(1,4096)][int]$Ticks=384,
-    [ValidateSet('legacy','cached','persistent')][string]$Solver='cached',
+    [ValidateSet('legacy','cached','persistent','local')][string]$Solver='cached',
+    [ValidateRange(1,8)][int]$Workers=1,
     [string]$Load='',
     [ValidateRange(0,256)][int]$Warmup=0,
     [string]$OutputDirectory='',
     [switch]$Identity
 )
 $ErrorActionPreference='Stop'
+if($Workers-ne1-and$Solver-ne'local'){throw 'Multiple Workers require Solver local.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskPrivate=Join-Path $taskRoot ('.cache/physics-rice-verify/'+[Guid]::NewGuid().ToString('N'))
 $taskProduct=Join-Path $taskPrivate 'product'
@@ -40,13 +42,14 @@ try{
     New-Item -ItemType Directory -Path $OutputDirectory|Out-Null
     $taskSources=Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src/Engine.Physics/Grains'),(Join-Path $taskRoot 'src/Engine.Physics.RiceProbe') -File|
         ForEach-Object{[pscustomobject]@{File=$_.FullName.Substring($taskRoot.Length+1);Sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()}}
-    [pscustomobject]@{Runtime='CoreCLR';Solver=$Solver;Load=$Load;Warmup=$Warmup;SourceHead=(& git -C $taskRoot rev-parse HEAD);Sources=$taskSources;
+    [pscustomobject]@{Runtime='CoreCLR';Solver=$Solver;Workers=$Workers;Load=$Load;Warmup=$Warmup;SourceHead=(& git -C $taskRoot rev-parse HEAD);Sources=$taskSources;
         PhysicsSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.dll')).Hash.ToLowerInvariant();
         ProbeSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll')).Hash.ToLowerInvariant()}|
         ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OutputDirectory 'product.json') -Encoding utf8
     foreach($taskCount in $Grains){
         $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",'--solver',$Solver,
             '--warmup',"$Warmup",'--output',(Join-Path $OutputDirectory "grains-$taskCount"))
+        if($Solver-eq'local'){$taskRun+=@('--workers',"$Workers")}
         if($Load){$taskRun+=@('--load',$Load)}
         if($Identity-and($taskCount-eq1000-or$Load)){$taskRun+='--identity'}
         Invoke-RiceProbe $taskRun

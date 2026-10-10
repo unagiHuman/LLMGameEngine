@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Engine.Physics;
 using Engine.Physics.Grains;
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Jobs;
 
 internal sealed record RiceCostWindow(string Phase, int Ticks, double MeanMilliseconds, double P50Milliseconds,
     double P95Milliseconds, double MaximumMilliseconds, int OverBudgetTicks, double AllocatedBytesPerTick);
@@ -21,19 +22,21 @@ internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, l
     int ReplayTicks = 0, int LoadSuffixTicks = 0, bool? NegativeAndCopyChecks = null,
     int MaximumPairTests = 0, int MaximumVelocitySolves = 0, int MaximumGeometryChecks = 0, int MaximumRefinementPasses = 0,
     int MaximumManifoldRefreshes = 0, int MaximumWarmStartedContacts = 0, int MaximumReusedManifolds = 0, int MaximumPersistentContacts = 0,
+    int Workers = 1, int MaximumLocalGroups = 0, int MaximumBodyIntegrations = 0, int MaximumPredictionRestarts = 0,
+    int MaximumJobPhases = 0, int MaximumJobBatches = 0, int MaximumPositionRepairs = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfileTick[]? ProfileTicks = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfilePhase[]? ProfilePhases = null);
 [JsonSerializable(typeof(RiceProbeResult))]
 internal partial class RiceJson : JsonSerializerContext { }
 
-internal static class Program
+internal static partial class Program
 {
     private static double Float(long raw) => (double)raw / Fix64.Scale;
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        string[] switches = ["--identity", "--static", "--profile"];
-        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures"];
+        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
@@ -50,11 +53,21 @@ internal static class Program
         int count = int.Parse(Read("--grains", "256"), CultureInfo.InvariantCulture), ticks = int.Parse(Read("--ticks", "384"), CultureInfo.InvariantCulture);
         int warmup = int.Parse(Read("--warmup", "0"), CultureInfo.InvariantCulture);
         RiceSolverMode solver = Read("--solver", "cached") switch
-        { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, "persistent" => RiceSolverMode.PersistentContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+        { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, "persistent" => RiceSolverMode.PersistentContacts,
+            "local" => RiceSolverMode.LocalContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+        int workers = int.Parse(Read("--workers", "1"), CultureInfo.InvariantCulture);
+        if (workers is < 1 or > 8 || workers != 1 && solver != RiceSolverMode.LocalContacts) throw new ArgumentException("RICE_WORKERS_OPTION");
+        using var scheduler = solver == RiceSolverMode.LocalContacts ? new JobScheduler(workers) : null;
         string output = Path.GetFullPath(Read("--output", "artifacts/physics-rice/probe-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)));
         if (Directory.Exists(output) || File.Exists(output) || ticks is < 1 or > 4096 || warmup is < 0 or > 256)
             throw new ArgumentException("New output, 1..4096 ticks and 0..256 warmup required.");
         bool identity = flags.ContainsKey("--identity"), moving = !flags.ContainsKey("--static"), profile = flags.ContainsKey("--profile");
+        if (flags.ContainsKey("--local-fixtures"))
+        {
+            if (solver != RiceSolverMode.LocalContacts || flags.ContainsKey("--load")) throw new ArgumentException("RICE_LOCAL_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output);
+            return RunLocalFixtures(output);
+        }
         RiceGrainWorld world;
         if (flags.TryGetValue("--load", out string? source))
         {
@@ -68,7 +81,7 @@ internal static class Program
         string? failure = null; int warmed = 0;
         for (; warmed < warmup; warmed++)
         {
-            try { world.Step(moving && world.Tick is 128 or 256); }
+            try { Advance(world, moving && world.Tick is 128 or 256, scheduler); }
             catch (Exception e) { failure = e.Message; if (profile) ReportReject(world.Tick, "warmup", e); break; }
         }
         long startTick = world.Tick;
@@ -85,12 +98,13 @@ internal static class Program
         long maxPair = 0, maxBowl = 0; int maxContacts = 0, maxPairs = 0, maxSteps = 0, maxIterations = 0, retries = 0, maxAirborne = 0, maxEscaped = 0;
         int maxPairTests = 0, maxVelocitySolves = 0, maxGeometryChecks = 0, maxRefinementPasses = 0;
         int maxManifoldRefreshes = 0, maxWarmStartedContacts = 0, maxReusedManifolds = 0, maxPersistentContacts = 0;
+        int maxLocalGroups = 0, maxBodyIntegrations = 0, maxPredictionRestarts = 0, maxJobPhases = 0, maxJobBatches = 0, maxPositionRepairs = 0;
         double oraclePair = 0, oracleBowl = 0;
         for (int i = 0; failure is null && i < ticks; i++)
         {
             bool toss = moving && world.Tick is 128 or 256;
             long allocated = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
-            try { world.Step(toss); }
+            try { Advance(world, toss, scheduler); }
             catch (Exception e) { failure = e.Message; if (profile) ReportReject(world.Tick, "measured", e); break; }
             double stepMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds; timings.Add(stepMilliseconds);
             allocations.Add(GC.GetAllocatedBytesForCurrentThread() - allocated);
@@ -107,13 +121,17 @@ internal static class Program
             maxGeometryChecks = Math.Max(maxGeometryChecks, s.GeometryChecks); maxRefinementPasses = Math.Max(maxRefinementPasses, s.RefinementPasses);
             maxManifoldRefreshes = Math.Max(maxManifoldRefreshes, s.ManifoldRefreshes); maxWarmStartedContacts = Math.Max(maxWarmStartedContacts, s.WarmStartedContacts);
             maxReusedManifolds = Math.Max(maxReusedManifolds, s.ReusedManifolds); maxPersistentContacts = Math.Max(maxPersistentContacts, s.PersistentContacts);
+            maxLocalGroups = Math.Max(maxLocalGroups, s.LocalGroups); maxBodyIntegrations = Math.Max(maxBodyIntegrations, s.BodyIntegrations);
+            maxPredictionRestarts = Math.Max(maxPredictionRestarts, s.PredictionRestarts); maxJobPhases = Math.Max(maxJobPhases, s.JobPhases);
+            maxJobBatches = Math.Max(maxJobBatches, s.JobBatches); maxPositionRepairs = Math.Max(maxPositionRepairs, s.PositionRepairs);
             maxAirborne = Math.Max(maxAirborne, s.AirborneGrains); maxEscaped = Math.Max(maxEscaped, s.EscapedGrains);
             if (world.Tick == 128) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), world.Save());
             if (identity)
             {
+                // Local replay uses the same phase order without worker dispatch, checking worker-independent authority.
                 if (i < 16) { replay!.Step(moving && replay.Tick is 128 or 256); replayExact &= world.Save().AsSpan().SequenceEqual(replay.Save()); replayTicks++; }
                 if (loaded is not null && loadTicks < 32)
-                { loaded.Step(moving && loaded.Tick is 128 or 256); loadExact &= world.Save().AsSpan().SequenceEqual(loaded.Save()); loadTicks++; }
+                { Advance(loaded, moving && loaded.Tick is 128 or 256, scheduler); loadExact &= world.Save().AsSpan().SequenceEqual(loaded.Save()); loadTicks++; }
                 else if (loaded is null && world.Tick == loadCheckpoint)
                 { loaded = RiceGrainWorld.Load(world.Save()); loadExact &= loaded.SolverMode == solver; }
             }
@@ -144,13 +162,15 @@ internal static class Program
         byte[] save = world.Save();
         File.WriteAllBytes(Path.Combine(output, "final.rice.bin"), save);
         var result = new RiceProbeResult(world.SimulationContract, count, world.Tick, startTick, warmed,
-            world.SolverMode switch { RiceSolverMode.Legacy => "legacy", RiceSolverMode.CachedContacts => "cached", _ => "persistent" }, failure,
+            world.SolverMode switch { RiceSolverMode.Legacy => "legacy", RiceSolverMode.CachedContacts => "cached",
+                RiceSolverMode.PersistentContacts => "persistent", _ => "local" }, failure,
             [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, startTick + ticks)],
             Float(maxPair) * 10, Float(maxBowl) * 10, maxContacts, maxPairs, maxSteps, maxIterations, retries, maxAirborne, maxEscaped,
             identity ? replayExact : null, identity && loadTicks > 0 ? loadExact : null, oraclePair, oracleBowl,
             Convert.ToHexStringLower(SHA256.HashData(save)), save.Length, replayTicks, loadTicks, identity ? Sanity(solver) : null,
             maxPairTests, maxVelocitySolves, maxGeometryChecks, maxRefinementPasses,
             maxManifoldRefreshes, maxWarmStartedContacts, maxReusedManifolds, maxPersistentContacts,
+            workers, maxLocalGroups, maxBodyIntegrations, maxPredictionRestarts, maxJobPhases, maxJobBatches, maxPositionRepairs,
             profileTicks?.ToArray(), profile ? [ProfilePhase("Integration", t => t.Integration), ProfilePhase("Preparation", t => t.Preparation),
                 ProfilePhase("Velocity", t => t.Velocity), ProfilePhase("Position", t => t.Position), ProfilePhase("Geometry", t => t.Geometry),
                 ProfilePhase("Total", t => t.Total)] : null);
@@ -158,6 +178,9 @@ internal static class Program
         Console.WriteLine(JsonSerializer.Serialize(result, RiceJson.Default.RiceProbeResult));
         return failure is null && (!identity || replayExact && loadExact && result.NegativeAndCopyChecks == true) ? 0 : 1;
     }
+
+    private static void Advance(RiceGrainWorld world, bool toss, JobScheduler? scheduler)
+    { if (scheduler is null) world.Step(toss); else world.StepJobs(scheduler, toss); }
 
     private static void ReportReject(long acceptedTick, string phase, Exception error)
     {
@@ -188,7 +211,7 @@ internal static class Program
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, false));
         return reader.ReadString() switch
-        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" => 44, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
     }
     private static bool Sanity(RiceSolverMode solver)
     {
@@ -198,11 +221,20 @@ internal static class Program
         byte[] invalidAxis = (byte[])before.Clone(); Array.Clear(invalidAxis, data + 24, 24);
         try { RiceGrainWorld.Load(invalidAxis); success = false; } catch (RigidBodyException) { }
         try { RiceGrainWorld.Load([..before, 0]); success = false; } catch (RigidBodyException) { }
-        // Valid decoded speed, refused sweep budget: publication must retain complete authority.
+        // Local CCD may accept this isolated speed; every refused route must retain authority.
         byte[] speed = (byte[])before.Clone(); BitConverter.GetBytes(399L * 65536).CopyTo(speed, data + 48);
         var refused = RiceGrainWorld.Load(speed); var state = refused.Save(); var stats = refused.LastStatistics;
-        try { refused.Step(true); success = false; } catch (RigidBodyException e) { success &= e.Message == "RICE_SWEEP_SPEED"; }
-        success &= refused.Save().AsSpan().SequenceEqual(state) && refused.LastStatistics == stats;
+        try
+        {
+            refused.Step(true);
+            var oracle = Oracle(refused);
+            success &= solver == RiceSolverMode.LocalContacts && refused.Tick == 1 && oracle.Pair <= .2501 && oracle.Bowl <= .2501;
+        }
+        catch (RigidBodyException e)
+        {
+            success &= (solver == RiceSolverMode.LocalContacts || e.Message == "RICE_SWEEP_SPEED")
+                && refused.Save().AsSpan().SequenceEqual(state) && refused.LastStatistics == stats;
+        }
         // Late candidate capacity refusal after integration, without publishing the proposed toss.
         byte[] overlap = new RiceGrainWorld(1000, solver).Save(); int overlapData = SnapshotDataOffset(overlap);
         for (int i = 0; i < 1000; i++) Array.Clear(overlap, overlapData + i * 96, 24);
@@ -233,7 +265,7 @@ internal static class Program
                 var oracle = Oracle(first);
                 if (!first.Save().AsSpan().SequenceEqual(second.Save()) || oracle.Pair > .2501 || oracle.Bowl > .2501) return false;
             }
-            if (solver == RiceSolverMode.PersistentContacts && !warmChecked)
+            if ((solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts) && !warmChecked)
             {
                 if (!PersistentSnapshotChecks(first)) return false;
                 warmChecked = true;
@@ -246,25 +278,27 @@ internal static class Program
     {
         const long unit = 65536;
         byte[] warm = source.Save(); int data = SnapshotDataOffset(warm);
+        bool local = source.SolverMode == RiceSolverMode.LocalContacts; int stride = local ? 180 : 172;
         int contacts = BitConverter.ToInt32(warm, 32), contactData = data + source.Count * 96;
         if (data != 44 || contacts <= 0) return false;
         bool hasImpulse = false;
-        for (int i = 0; i < contacts; i++) hasImpulse |= BitConverter.ToInt64(warm, contactData + i * 172 + 148) > 0;
+        for (int i = 0; i < contacts; i++) hasImpulse |= BitConverter.ToInt64(warm, contactData + i * stride + 148) > 0;
         if (!hasImpulse) return false;
         var first = RiceGrainWorld.Load(warm); var second = RiceGrainWorld.Load(warm);
-        if (!first.Save().AsSpan().SequenceEqual(warm) || first.SolverMode != RiceSolverMode.PersistentContacts) return false;
+        if (!first.Save().AsSpan().SequenceEqual(warm) || first.SolverMode != source.SolverMode) return false;
         for (int i = 0; i < 4; i++)
         {
             first.Step(); second.Step();
             if (!first.Save().AsSpan().SequenceEqual(second.Save())) return false;
         }
         // Mode conversion drops warm state while retaining every body and the clock.
-        foreach (var mode in new[] { RiceSolverMode.Legacy, RiceSolverMode.CachedContacts })
+        foreach (var mode in new[] { RiceSolverMode.Legacy, RiceSolverMode.CachedContacts, RiceSolverMode.PersistentContacts, RiceSolverMode.LocalContacts })
         {
+            if (mode == source.SolverMode) continue;
             var converted = RiceGrainWorld.Load(warm, mode); byte[] cold = converted.Save();
             if (converted.Tick != source.Tick || converted.SolverMode != mode
                 || !cold.AsSpan(SnapshotDataOffset(cold), source.Count * 96).SequenceEqual(warm.AsSpan(data, source.Count * 96))) return false;
-            byte[] fresh = RiceGrainWorld.Load(cold, RiceSolverMode.PersistentContacts).Save();
+            byte[] fresh = RiceGrainWorld.Load(cold, source.SolverMode).Save();
             if (BitConverter.ToInt32(fresh, 32) != 0 || BitConverter.ToInt64(fresh, 36) != 0) return false;
         }
         static byte[] LongMutation(byte[] bytes, int offset, long value)
@@ -281,14 +315,19 @@ internal static class Program
             LongMutation(warm, contactData + 100, 64 * unit + 1), warm[..^1]
         };
         malformed.Add([..warm, 0]);
+        if (local)
+        {
+            malformed.Add(LongMutation(warm, contactData + 172, 0));
+            malformed.Add(LongMutation(warm, contactData + 172, 17));
+        }
         byte[] zeroNormal = (byte[])warm.Clone(); Array.Clear(zeroNormal, contactData + 28, 24); malformed.Add(zeroNormal);
         byte[] zeroAxis = (byte[])warm.Clone(); Array.Clear(zeroAxis, contactData + 52, 24); malformed.Add(zeroAxis);
         if (contacts > 1)
         {
-            byte[] duplicate = (byte[])warm.Clone(); Array.Copy(duplicate, contactData, duplicate, contactData + 172, 172); malformed.Add(duplicate);
+            byte[] duplicate = (byte[])warm.Clone(); Array.Copy(duplicate, contactData, duplicate, contactData + stride, stride); malformed.Add(duplicate);
         }
         foreach (byte[] invalid in malformed)
-        foreach (var mode in new[] { RiceSolverMode.PersistentContacts, RiceSolverMode.Legacy, RiceSolverMode.CachedContacts })
+        foreach (var mode in new[] { RiceSolverMode.PersistentContacts, RiceSolverMode.LocalContacts, RiceSolverMode.Legacy, RiceSolverMode.CachedContacts })
         {
             try { RiceGrainWorld.Load(invalid, mode); return false; }
             catch (RigidBodyException) { }
@@ -296,9 +335,16 @@ internal static class Program
         // A refused Tick must retain warm impulses as well as poses, clock, toss and statistics.
         var refused = RiceGrainWorld.Load(LongMutation(warm, data + 48, 399 * unit));
         byte[] state = refused.Save(); var statistics = refused.LastStatistics;
-        try { refused.Step(true); return false; }
-        catch (RigidBodyException error) { if (error.Message != "RICE_SWEEP_SPEED") return false; }
-        return refused.Save().AsSpan().SequenceEqual(state) && refused.LastStatistics == statistics;
+        try
+        {
+            refused.Step(true); var oracle = Oracle(refused);
+            return local && refused.Tick == source.Tick + 1 && oracle.Pair <= .2501 && oracle.Bowl <= .2501;
+        }
+        catch (RigidBodyException error)
+        {
+            return (local || error.Message == "RICE_SWEEP_SPEED") && refused.Save().AsSpan().SequenceEqual(state)
+                && refused.LastStatistics == statistics;
+        }
     }
 
     // Scalar double closest-segment oracle. millimetre outputs, rendering values never return to simulation.

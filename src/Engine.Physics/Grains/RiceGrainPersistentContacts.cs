@@ -6,6 +6,7 @@ internal struct GrainPersistentContact
     internal long ParameterA, ParameterB;
     internal GrainVector Normal, AxisA, AxisB, PositionA, PositionB;
     internal long NormalImpulse, TangentImpulse0, TangentImpulse1;
+    internal long PreviousStep;
 }
 
 public sealed partial class RiceGrainWorld
@@ -24,7 +25,7 @@ public sealed partial class RiceGrainWorld
 
     private void InitializePersistentStorage()
     {
-        if (SolverMode != RiceSolverMode.PersistentContacts) return;
+        if (SolverMode is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) return;
         persistentContacts = new GrainPersistentContact[PersistentContactCapacity];
         workingPersistentContacts = new GrainPersistentContact[PersistentContactCapacity];
         persistentKeys = new int[65536]; persistentSlots = new int[65536]; persistentStamps = new int[65536];
@@ -60,6 +61,7 @@ public sealed partial class RiceGrainWorld
                 && Math.Abs(old.ParameterA - value.ParameterA) <= S / 25 && Math.Abs(old.ParameterB - value.ParameterB) <= S / 25)
             {
                 value.NormalImpulse = old.NormalImpulse;
+                value.PreviousStep = old.PreviousStep;
                 if (old.Normal == value.Normal)
                 { value.TangentImpulse0 = old.TangentImpulse0; value.TangentImpulse1 = old.TangentImpulse1; }
             }
@@ -200,6 +202,8 @@ public sealed partial class RiceGrainWorld
         for (int at = 0; at < activePersistentCount; at++)
         {
             int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+            if (SolverMode == RiceSolverMode.LocalContacts)
+                ratio = contact.PreviousStep == 0 ? GrainScalar.Zero : dt / F(contact.PreviousStep);
             var oldNormal = normalVelocity[index].Axis.Impulse;
             var oldTangent0 = tangentVelocity0[index].Impulse; var oldTangent1 = tangentVelocity1[index].Impulse;
             long gap = PersistentGap(ref contact, pose, out var armA, out var armB, out var wall);
@@ -258,7 +262,8 @@ public sealed partial class RiceGrainWorld
         long gap = persistentGaps[index];
         if (gap > 0) return -F(gap) / dt;
         // Deterministic angular frequency 1024 rad/s, critical damping.
-        return soft ? -F(Math.Min(0, gap + PositionSlop)) * (F(1024 * S) / (F(2 * S) + dt * F(1024 * S))) : GrainScalar.Zero;
+        long frequency = SolverMode == RiceSolverMode.LocalContacts ? 2048 * S : 1024 * S;
+        return soft ? -F(Math.Min(0, gap + PositionSlop)) * (F(frequency) / (F(2 * S) + dt * F(frequency))) : GrainScalar.Zero;
     }
     private void SolvePersistentNormals(GrainScalar dt, bool soft)
     {

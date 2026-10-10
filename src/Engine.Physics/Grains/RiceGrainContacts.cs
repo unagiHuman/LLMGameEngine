@@ -21,6 +21,7 @@ public sealed partial class RiceGrainWorld
     {
         if (SolverMode == RiceSolverMode.Legacy) { StepLegacy(toss); return; }
         if (SolverMode == RiceSolverMode.PersistentContacts) { StepPersistent(toss); return; }
+        if (SolverMode == RiceSolverMode.LocalContacts) { StepLocal(toss, null); return; }
         StepContacts(toss);
     }
 
