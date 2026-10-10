@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "privateCacheRemovedBytes": 674360025,
+  "duplicateVerificationBytes": 585045,
+  "duplicatePrototypeBytes": 251267,
+  "totalRemovedBytes": 676858276,
+  "sharedToolsAndPackagesDeleted": false,
+  "sourceAndTaskBranchesOutsidePhysicsCheckoutChanged": false,
+  "retainedStageRecordsBytesExcludingThisSummary": 523492,
+  "detailedOriginalBytesBeforeCompression": 1767409,
+  "compressedOriginalBytes": 105470,
+  "compressionNetReclaimedBytes": 1661939
+}

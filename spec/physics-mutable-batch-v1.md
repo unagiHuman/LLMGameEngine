@@ -30,7 +30,13 @@ session.Step();
 
 外部Physicsを渡す初期constructorでは従来の完全Load(Save)検査を維持する。公開World／Physicsは独立したForkであり、公開配列やSaveのbyte列から私有状態を変更できない。Forkは未保存の診断値も保持するため、旧Loadによる診断値の初期化とは異なるが、権威ある状態と保存bytesは同じである。
 
-連続CreateBodyの実行を1回のWithBodyChangesへまとめるのは、Tick0、Sphere／Box、CCDなし、kinematicなし、Sleepなし、Meshなしの入力に限る。単調な件数検査とEntity参照の各境界を維持する。集約候補が拒否された場合は旧逐次適用へ戻り、最初の失敗と診断順を維持する。Tick進行後、混在操作、削除は旧構造境界を維持する。Trigger event、warm破棄、wakeのある一般journalは後続工程で扱う。
+連続CreateBodyの初回集約はTick0、Sphere／Box、CCDなし、kinematicなし、Sleepなし、Meshなしの入力に限る。単調な件数検査とEntity参照の各境界を維持する。集約候補が拒否された場合は旧逐次適用へ戻り、最初の失敗と診断順を維持する。
+
+工程4.1では、flat Scale codecの連続CreateBodyをTick進行後にも、連続したBody削除も同じ厳しい条件下で集約する。Joint／warm cache／Trigger pair／Sleep／CCD／kinematic／Mesh／安定化はなく、すべてのCollider filterが非Triggerであること、Sphere／Boxだけであることを要求する。追加するBodyのfilterも非Triggerとし、削除はBody bindingを持つfull handleだけを扱う。Entity参照を持つECS状態はMutable削除集約から外す。最終Bodyを消すことや重複削除を許可しない。CreateとDestroyや途中の別Kindをまとめず、それぞれの連続区間で処理する。Trigger event、warm破棄、wakeのある一般journalは後続工程に残す。
+
+PhysicsとECSの試行は別の私有候補へ置き、両方の検査が完了した場合だけStep候補の両参照を置換する。試行失敗時は区間開始状態から元の単体操作列へ戻り、先頭の拒否と原状態保持を維持する。最終状態だけで途中の不正を修復しない。
+
+`EcsWorld.DestroyEntities(IEnumerable<EcsEntityHandle>)`は入力順に世代を検査・更新して一度だけ公開する。重複は単体Destroyと同じ`ECS_HANDLE_STALE`を返す。非null Entity参照がある状態では各削除直後に全参照整合を検査し、後の削除で前の不正を救済しない。参照なしではallocator候補のcopy・全検査・保存長検査を一度にできる。既存pending、RNG、Tickを実行・変更しない。
 
 ## 保存
 

@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 157329859,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-batched-foundation\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-batched-foundation\\products"
+  ],
+  "retainedFiles": 13,
+  "retainedBytes": 285328.0,
+  "sharedToolsAndPackagesDeleted": false
+}

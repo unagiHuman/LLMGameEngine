@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>PhysicsBoxBoundaryProbe</AssemblyName>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Core"><HintPath>../stage15-box-convergence-v2/candidate/products/CoreCLR/Engine.Core.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Physics"><HintPath>../stage15-box-convergence-v2/candidate/products/CoreCLR/Engine.Physics.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>

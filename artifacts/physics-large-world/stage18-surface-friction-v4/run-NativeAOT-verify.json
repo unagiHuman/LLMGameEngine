@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "NativeAOT-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "surface-verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\NativeAOT\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 13918.6362
+    }
+  ],
+  "productLedgerSha256": "34c77cf6f8cde2e9e58fd5df9c0d3f7a729b261374419cd08d4e557004d835b2"
+}

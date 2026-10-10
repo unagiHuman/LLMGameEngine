@@ -1,0 +1,4478 @@
+{
+  "schema": 1,
+  "case": "budget17",
+  "runtime": "CoreCLR",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": true,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": true,
+  "avx2Supported": true,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "modeAvailable": true,
+  "modeExecuted": true,
+  "modeQualityPassed": true,
+  "failure": null,
+  "passedChecks": 830,
+  "reportedModeQualityTicks": 96,
+  "passedModeQualityTicks": 96,
+  "passedModeWorkerTicks": 288,
+  "profileAndFailurePassed": true,
+  "sessionPassed": true,
+  "defaultAuthorityHashes": {
+    "anisotropic6/initial": "77a9ba80c3099e540665e8015340e6183ee1afc455da2b7cee0d8ba1418d91ff",
+    "anisotropic6/tick0/events": "24b52a1bd4f2e9e7ad28ca4f2834657a5ed62bd4554100bd2ad00f8f3e17febe",
+    "anisotropic6/tick0/save": "0068e25b6ecbfc7326cbcca9a7858fd237bad942a7f5cf2de5d60afa9602b3ad",
+    "anisotropic6/tick1/events": "629de60413ddfe44b3cffb988385d571d23dfa88f828fe6ce4ec28533d1c107d",
+    "anisotropic6/tick1/save": "11d33c647b60b8bff21449838599ca57c9bf0bd82e955ae1b49a53c039f8fd7f",
+    "anisotropic6/tick10/events": "c267e204cd01706b2b663ed6cd4bd0826fc1601c5963483a8792bdd278895781",
+    "anisotropic6/tick10/save": "ec45ebd3bf2df8eb01795532e3297f4299eaa01772ab3cdd6af4eb479c6108a7",
+    "anisotropic6/tick11/events": "7b6c3220650a0475c8847f21932cc8f59cc6f8234910fa17d0bd2260dbec1c7f",
+    "anisotropic6/tick11/save": "cb70bca63657d6ebe771d8ad8f48180491fabb2b36cdda38f05c7eb186bea0c4",
+    "anisotropic6/tick12/events": "6407e790710e4ceedfeb1004f93737745ae754b8ab514acfe95051d953b9542e",
+    "anisotropic6/tick12/save": "91dae8773550917f95e563937ddd79312603b519e0965f8cdeaab2917b3f8924",
+    "anisotropic6/tick13/events": "4be28dbfe92c0d9cdcacc95a04407a02e358234a6bb1f718645f07e1086f963f",
+    "anisotropic6/tick13/save": "ceca436a0ef524f472ecd8b3d9e2acc58d8226fcb53412f7ef28b27857c753cd",
+    "anisotropic6/tick14/events": "3b28c686f037eba12006269f3ad6362864240a24e257ec518792f5836fb2f4cc",
+    "anisotropic6/tick14/save": "0d22afcee5c0b279f8b146c21bd3b0498898acc43ed7e651e4e83cf6da0cac58",
+    "anisotropic6/tick15/events": "e873f411b408222f68c857ca7cd3f121cb270bdf47ec64e22d6c640ef62ba82c",
+    "anisotropic6/tick15/save": "63ef0759ae39db2a6dabf0f17b0e633bf7b3f4909c0b36d2468c3b6719c03dae",
+    "anisotropic6/tick16/events": "3686dac0d7be1bca68e96ddc822648d9db12bcfdac3b1d31f20a124379b3c865",
+    "anisotropic6/tick16/save": "252d2619cd2a453d304e2badfa99f6bbb46c8ec91be2675ff066bd823ce8a8bb",
+    "anisotropic6/tick17/events": "237d576603cd70242225b1cc1d59a20c69572807f25d81b054154e85f5eea339",
+    "anisotropic6/tick17/save": "c709ce51b2866dd19cb6fb8cb162e2a2482c70bc079b0ad36ecc9bd7362424b2",
+    "anisotropic6/tick18/events": "b288f5555aef9e70bff7854ea27ba3177518032124f08e8259d42a0b1e26b3fb",
+    "anisotropic6/tick18/save": "ea2b70572bdf015884a45c69cea25cdb118758c5d4c429147c0cd533d9c67b6f",
+    "anisotropic6/tick19/events": "1738e856a379a369fa9806d462f2b613e537a66e6edb84bed3c58b3283fe4f5a",
+    "anisotropic6/tick19/save": "315bacca7e95433455d8356eef39c5bc2357c82175e7a4ca22c3d00f3e394fea",
+    "anisotropic6/tick2/events": "dc912da55326a24348f5d10579fe4b86e2971d4d6331b6a93aecd25f3dc8147a",
+    "anisotropic6/tick2/save": "e7a3602f1d05d07f98872984fb9b228110b1f42f027e52eba8dd45cb9b07cd78",
+    "anisotropic6/tick20/events": "88fdea0e69bff104814b405bb93252ea4ec228fa3139ce9e21a429d8a1576559",
+    "anisotropic6/tick20/save": "3c3271d0923b449d3e00f01f1661eefba14bea4f6cd241aaa5e5b78afa8e7e1d",
+    "anisotropic6/tick21/events": "06c634e94b2670c915a692472c7ee141da6834a59c4e4b95396cf4c45a07375e",
+    "anisotropic6/tick21/save": "00fc5fd1183fe3644a53682544d7f19a67ed54931456fa7221498dca886bbe57",
+    "anisotropic6/tick22/events": "08100d0e3732c511f8c36ad3064e10c8612d24a50ee87a8921935ae9eb8fac20",
+    "anisotropic6/tick22/save": "1e8e4ec58f887c3a017776ef54c01407395762df81f2ef4ed8b1d2a17c7d2e24",
+    "anisotropic6/tick23/events": "146611edf4551f80ce3e40dadbb5cf41583044affa5caf2d7b8f814203581303",
+    "anisotropic6/tick23/save": "8cf887b5809e7d9bf8b15ef54967d69b9235e84d586f9944b00f686cd9b1dd10",
+    "anisotropic6/tick24/events": "33105ebd3010ec85c9df46341f7d149a0a41b94eb51fefb900edb7eaa5e3cb9f",
+    "anisotropic6/tick24/save": "dce584379bcb2e4d3091d0a77ce5a65f66c573b1a23ca864ee7c3a3869fb0b1b",
+    "anisotropic6/tick25/events": "04eb48733942a3b6c87e0635d218cb0f954b39b5580699c1de9c765db42674a7",
+    "anisotropic6/tick25/save": "0f066cbe747977cb7bc0686142e41c18ef2f88de949858c9f7c81cd3e1d8dfe3",
+    "anisotropic6/tick26/events": "18fc186513da7fbdafd7ebb64b504533667ecb28cba446e741c21b074d0a11e5",
+    "anisotropic6/tick26/save": "2a0cef68b118da3e350f4f2cccf4e0e452536a42fd6b2e3042df532aaadce947",
+    "anisotropic6/tick27/events": "9aea31d1edf84bbc536a33832e1ef2a8c1a0a14f36b9ba21f0f901094462a818",
+    "anisotropic6/tick27/save": "f59b20335f2d6b4b7e6c922854ed8162c38cee027add8180ce83c84a0ce633a4",
+    "anisotropic6/tick28/events": "2b37636412fc79385edd4bcd8c40894f7c2460c1739a2f5e1d7682468c28bfa4",
+    "anisotropic6/tick28/save": "06b765ce904ed8a61fcd5dc3fc167e198f3cd333ea3d1d89e7ddf442654c98c8",
+    "anisotropic6/tick29/events": "9989e42ad797ee15ab470df9d7617da453f4b808261e775dc61f95ad9c023314",
+    "anisotropic6/tick29/save": "93a2fce2b77848c69c0f2f031190cf9a5050dba4498f27074eaf1f65dea90613",
+    "anisotropic6/tick3/events": "d10b2c017445f25e17c8092e768b8cae9d528984c63e501c78dd71ff6db36694",
+    "anisotropic6/tick3/save": "14764c38cab229d6696d0082d3f9b91e48053bf180828e2a483bb43d14df21da",
+    "anisotropic6/tick30/events": "4b26287b70f23fe95f19e51df168e18bbe2bc18e54cf52d010170faca63298c2",
+    "anisotropic6/tick30/save": "b66ead9f119f2bfbda151a2d565df59e4dcf949816d196ea55822c72d4825bf7",
+    "anisotropic6/tick31/events": "76b52c4da315c14c7824461e6f4886c43bf77ecd300accbb0b7fbd29dfbe6cb9",
+    "anisotropic6/tick31/save": "8f49f40b9ca25fed2e4157e67fc0a7bcd4a5a6936580e1b2b312bd9b9ee90ecf",
+    "anisotropic6/tick4/events": "ebcb976c124e6a790f723543f96d5a713ffe55d1b310e1868f928e1f8683722b",
+    "anisotropic6/tick4/save": "4bba84ea5b3f7fde51d779b29837f07d561c3bc5646a2ec3f28a73284bdcd9ef",
+    "anisotropic6/tick5/events": "19590f75503dd921908577410cc47a92d03e3572212d723804469569b29d5f47",
+    "anisotropic6/tick5/save": "0d08fa65a8523e72d4b9dcdae51529bdfb1649d224e13699d2ae1eb01d1bbdba",
+    "anisotropic6/tick6/events": "b0fa6250856551edcb0b46a7bffc3d8f55c14a74148b717fb0a88c5f2fd2eee6",
+    "anisotropic6/tick6/save": "d8c573c85f42acf19eb1a635b965aa9dc46a3bf057f772e64f4da7cedc6c4ff4",
+    "anisotropic6/tick7/events": "a5771cc45e7465932196d442734001812ddbef32c86512019c7636e7ce13feec",
+    "anisotropic6/tick7/save": "4c5030c2165bfc4dec1ae18bfdf1de26891946ea7651578ae74ce27cd7ae2f40",
+    "anisotropic6/tick8/events": "c70e52c49318d271cb59418c968075521809a6cbc34d70f30558c3c60b5e7e77",
+    "anisotropic6/tick8/save": "07ccc6ca18a2f8c27a140eddefb4fa8be820d6d02c7452dce9cb9e2b7747d3cf",
+    "anisotropic6/tick9/events": "26167eea6bd4cdd3232975369768df450fb2bbe415939c826af99a1212b30b5a",
+    "anisotropic6/tick9/save": "62212f3da07621ffb1d36c6fcd08db50d80dae857f250afe9f35a73032171f6b",
+    "dense64-moving/initial": "e4762de373fefe0288176205eb6bbbe74c4e30ce80d17bd50b8facf103e8a04b",
+    "dense64-moving/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick0/save": "e107eb280fd69917fee7c02a44e71f295a39230341744c3fd179db0be38b2ec2",
+    "dense64-moving/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick1/save": "b41be9dc0e37347ad4c0c230508b2ef82ac1767907108d18d4fd64791f8b1841",
+    "dense64-moving/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick10/save": "344cab4866917ae93ef24539e62cab6fc213e50fb2845c288f72b9e189c1ecca",
+    "dense64-moving/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick11/save": "efa16b35aa6cb7d258e00b439cd0006b592b2ea04890fbf92c6af26ece2ae372",
+    "dense64-moving/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick12/save": "bc00419f7a98222dbfd4361db629555fcf43aed94c6dde264091d76f0bfaecf5",
+    "dense64-moving/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick13/save": "a17fb9f1a074bd5c15dc9f683eb94f137b6de0880725b62e6ff25e41fcb639c5",
+    "dense64-moving/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick14/save": "d51f4055c1b9ba9e385033738db4ab886e66a2cc5fbf75b7f3581de46ff748bd",
+    "dense64-moving/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick15/save": "572da20e7ea63d4c897d884c43ec2e0b2b6ef3ea6150ee6ac903925305b72e27",
+    "dense64-moving/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick16/save": "e0d8fa31539b4d32bbe47f25e5e3b1e09612c92fd197216db3b83b0dd3fa29f5",
+    "dense64-moving/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick17/save": "20be7e6f9b559e4207f82b51e67429dc15bab23ded327e942230dc649d5bf89c",
+    "dense64-moving/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick18/save": "2a6d2ef8a8302d6ae3d94c21fe7810611b1b9b9cef04d4c84fbea0878a4b5f5f",
+    "dense64-moving/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick19/save": "eca97dc9290884e58e57acc0808ee87c091f236e727f6aa559e5f766c0bd5750",
+    "dense64-moving/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick2/save": "6421af9f3cbb1a0c1d78ab3043ce37d9766ab944b24a0d7abbcc4b9bf2889a1a",
+    "dense64-moving/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick20/save": "2f232d6c494e9ced617ead6bf3f1e93af427f2fa2f08c989176a02c89397c0f1",
+    "dense64-moving/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick21/save": "2cf76e12f82a46fb9a25310d7a17b46f0ff31afe9e889ae243020b4fbd46c344",
+    "dense64-moving/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick22/save": "208d17d5e0b520a86fd18fcf69efc5ab52015095eb6e3ba344135444d51b7fb0",
+    "dense64-moving/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick23/save": "d748cb8c4a5755efcec5cb9a018d05a1654332e6bbbcb4c2dcee7a2f6d426fd5",
+    "dense64-moving/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick24/save": "8b467f6ecee6260633cbb050c0b67d4ae6a3128575cbd3c996c86b61e5a66e2a",
+    "dense64-moving/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick25/save": "6140054064dc9d6608a53e1a82cac3c60c1f70048c0170d2942652684e426246",
+    "dense64-moving/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick26/save": "f931fcdf9d0d65b7e096cad1877b8793de6dc2011f60aad0f16511f1ea20c162",
+    "dense64-moving/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick27/save": "301c628b46351b89e20287b549c1b2f308fb976a96e4cad0639b34c711593100",
+    "dense64-moving/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick28/save": "824fd2896afe3c9bdfd6c6f6d6ebb06eba4ef6b789fe193a7f2bb5f27cc0231e",
+    "dense64-moving/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick29/save": "7053bef48ff58fa6a4fceb98cdefd1062d3ddcae90b5ea6ffd098b7b9b0f3048",
+    "dense64-moving/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick3/save": "2aeca4909c893bb8a5de54c0f789a3bd33ce318173ebf72cc81b89912812fd59",
+    "dense64-moving/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick30/save": "322407eaaea8194a4021883a45b657724e2e61852a1a86776334d2e9b5cb4646",
+    "dense64-moving/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick31/save": "95690651f89febffedc19505b2364b0f288cf6e8425e1932e327a4369d772ff3",
+    "dense64-moving/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick4/save": "a034292c901a3d563674b5a9834dde75d05c866ec0ab060c07cd376e1dde987e",
+    "dense64-moving/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick5/save": "0bbaa12a22a0ff832c6f171771eb5e68a91912633260fa7350d696bf1ca10210",
+    "dense64-moving/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick6/save": "2bda87f96d692618c1b10a0465f9fd0b2274f76dbc10bd15a42c3f240a02b155",
+    "dense64-moving/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick7/save": "e3304e54fbdb46417999c7ccbd5d2c9c16b9c4364e573e46ff24241bb6d79c92",
+    "dense64-moving/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick8/save": "e7a1d45df7e49aeab294ad7a8faa3bb635ca1111573402d57a6d76c1f67dfbbc",
+    "dense64-moving/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick9/save": "3edb601cd28ff06ff7c9764fa75d30fc95b826375b4c4ca81fa7d3dccdee3534",
+    "dense64/initial": "627d1e4b53eb75e3b9346f7e9bd95c1e27994035e9896e1bfb316f6f500fd77b",
+    "dense64/tick0/events": "0676024f139c4b9e1bdbb1928893b0a65ff9611c5278625006f51e40042db751",
+    "dense64/tick0/save": "a63b1a471b0f108981cfa858f25b567b7c1f54ec83047fd36daf78a4aa0f4baf",
+    "dense64/tick1/events": "19212ecc92ccab4b95b6dd4e09783db8023a54deadb860a625c07a4666307b70",
+    "dense64/tick1/save": "cd93b834449b29a6c3f7efbd2638f17f962f286904b664a0e30604058bbb1279",
+    "dense64/tick10/events": "a21955e45c2c4f04a1451ce10b9c0962ce4042eca7fe5e8ac286a689dc68fce4",
+    "dense64/tick10/save": "9eeadcd74b1fbbfeb827a53e0a214c969c2abddf33810a4260f64f7189bd47bf",
+    "dense64/tick11/events": "33055c5c4f30751539e7788bf60fe023e66e76a3c01e4e5a755c517bbd30b889",
+    "dense64/tick11/save": "ea42ce85e81f2c5d7d30b6d600cca8addd0b26789fd4debd9865efe7a80cec0f",
+    "dense64/tick12/events": "652b645e8092ae1b8a43dbb33b37666921aba5b74c1f49772a81e8fc41346d4d",
+    "dense64/tick12/save": "7f0496162187c6b61f4846e7285dd299744ec171a14b16fa5f5579319927f61e",
+    "dense64/tick13/events": "6fb8e48cad8e75e60f3f23be82501eac259d3c302d6ad3832ab23eccbbaf94c6",
+    "dense64/tick13/save": "e2c900f75131fa76f16a0d41b45884301443d69d28450e3084593ba3088dc05b",
+    "dense64/tick14/events": "aae82693f4ae5faaa0a105aeacb3eabee608b49aff8159b2e04a314a0b114f8b",
+    "dense64/tick14/save": "85388b953172b2b3a464fd7f373f6e4e3b87c19b6a2b198583a9d59b657bd175",
+    "dense64/tick15/events": "1c72a284ff8127d58b3e51a89893b5074e5e9b9205051148f3918ec3375a39f4",
+    "dense64/tick15/save": "87bed4b0523967f5041b9481c2ae396f16c42b18ece92323af3c69ad9668ea98",
+    "dense64/tick16/events": "b0236fb5604e35b5fff2276cb699a949fb92fe92061785e93cb4c0819bbb9cbb",
+    "dense64/tick16/save": "45fdd75b17a2834cce31faaaa157060a0ec884d541f6f67ee9e0333c0c3dc3e7",
+    "dense64/tick17/events": "b75dfb03193135ee2332a675b83e9103d83a6ea6e02204430ee58935df311cc4",
+    "dense64/tick17/save": "f61e066ddb67b9f4d7ba379ca6bd6f6685207b8ff4b7d145937a935c8123a4f0",
+    "dense64/tick18/events": "c0d2cf793d3054115c86cd21f03ae0bd913dedefe261c1f4a17889b86486cb1e",
+    "dense64/tick18/save": "033d69057634f0296332614908b9d8ed7b50e205e0610df92e39c0c3e21483c3",
+    "dense64/tick19/events": "c6d9a0ec72f2fb9f46fa658093863855c3f45641bb8afed1dbde6a24bb967e42",
+    "dense64/tick19/save": "c8a5fcc17c43f6506232e6400ff6ce832ee6142f21f9b069a6675ad68ecc6dcc",
+    "dense64/tick2/events": "ed92440326e45c4d8affd56d3c15d0b065aa6f3656f535fe3fae88b4a2f82099",
+    "dense64/tick2/save": "ee32f8eaf818c4dfdbd6b02979f2b98a27d0fdc0f1ee7b2251a603fcbbe5ae7b",
+    "dense64/tick20/events": "86ecd9482bc8c07583fb77f7f782b285ce5a4e206dd43e17b44909cd484898f9",
+    "dense64/tick20/save": "35a1cb9fcf1853443fba001aaedae621ee7a23cecce52de4ee5887a6f7631f0f",
+    "dense64/tick21/events": "2e5bea96f7b4bc571b53ab7617b7bcf7b911f2e0dceb3c17557c4a9f8f175b96",
+    "dense64/tick21/save": "e14ecf0ddf26dc626d70a4579c5a0f0a14fa86217159fd9a9b2c765d313cd308",
+    "dense64/tick22/events": "d2346d142e7b4589a9cafb11f2d1d7d0eaed8ef747bac1ba97300dbcba8bd626",
+    "dense64/tick22/save": "4fd12771dd3f60a724ad3c85a80517037f3b3d4417d08625a8a39c41ba849fa7",
+    "dense64/tick23/events": "0182d6b6aa1bc5f722a112e87c14fb515e37c646f556e90faf976c94945a76bf",
+    "dense64/tick23/save": "c3c0a88d4e69c4efd83763ba88caed9ba2dac4520726d91e3a7ec3edf2fbe375",
+    "dense64/tick24/events": "0666d91a6b62e5dae0297c882146e74779b49ea14f317cc5353f14271123a591",
+    "dense64/tick24/save": "d05477cc3b88cdc4ac50900f672de6a28aa087b2faf0079dcca95bd328dcb2ca",
+    "dense64/tick25/events": "c897de6f3038ba7523452dc71265b5ebad9d6a7d74c32bff2c3e94febda7f4e1",
+    "dense64/tick25/save": "5be8ae2a2ce9945df3b04926aab974e2f1f0262f013003fa51a0a09e55a4d49a",
+    "dense64/tick26/events": "8b0e661b0483b7a94e03d487099a8d2126e849eb3ffb51bc7781ce84285fdb2d",
+    "dense64/tick26/save": "ff05f6a18c9b962e4963f8182cdd8788bc9ee1e9d6c423f52bcbe29470300e56",
+    "dense64/tick27/events": "0f1aae6b2e3a3119281654b3b01f630ea87885e3575c85df447e8626737bc9e5",
+    "dense64/tick27/save": "145404b679f029b1c857a698f5407c7622a2bf838e0a09bd72ac68ac8273267f",
+    "dense64/tick28/events": "4ad2301aefd4594ac72deb6fbaf391759ade42c266511fdc04d9b98a4f330d2a",
+    "dense64/tick28/save": "d54f3f698ebe36353457a194727bbc39b2d201f8672249ef14c5869e0141add3",
+    "dense64/tick29/events": "87bc67f4869ca1cf4cc64015a26c245102541dec2c3c674a95cee8a36af4f7ef",
+    "dense64/tick29/save": "1dfb0602d8fbba67645082dfff85da012a888c4aea109ff146616055d4fe3b36",
+    "dense64/tick3/events": "9b3c2693478b72aebd75e1494616545554c615b137348aa792106e4db344caf1",
+    "dense64/tick3/save": "40d524606d44dc87591e0ebf240ad5ba8e18ebfd9a4f922c1cdf5778dd8b4a77",
+    "dense64/tick30/events": "a5105b7bbec9041832793e54f5fcd6a75e5df6b0df004a610a00f99009e93552",
+    "dense64/tick30/save": "38a54a77636e40f17b3e90ee67e7ccf19dfa10a3035d26ef6afd0801cfc2301b",
+    "dense64/tick31/events": "06309e9083fda9c92f184a1c96533104fce2263d6fcdb8d64034a059cd385b89",
+    "dense64/tick31/save": "a63b1d93858d6165be9c9a8695b17afbefd01ee57029a79b694e421040cf2cb7",
+    "dense64/tick4/events": "d72e8d52f59081cd929a8172656c4925587c0703fafbd29351a677a8499cbe03",
+    "dense64/tick4/save": "ccc1675d561f4388798989972ca738b11c223e69581eeb11af71eefe0db10ece",
+    "dense64/tick5/events": "e974ab7fb351a676b8c730a0e446664bda2a4ae84ea99a092c082bf308fc8e81",
+    "dense64/tick5/save": "42c2c74e06e30e23bc1fbc87f588c301397c4c16f57758a679b4a7c2cdabdd4b",
+    "dense64/tick6/events": "df3c5bda0ae0d6b9da59e6d15bc48db244fe031a5639e27ed1c7a3452719f5a0",
+    "dense64/tick6/save": "37532a8c3480d4d8a1b3dd262af427dbda268bab99ede8af910362448400b3ff",
+    "dense64/tick7/events": "42a1c11bd13703b60556f8d538e065c113e2f8bd72d1bc0b3e003619d88e5296",
+    "dense64/tick7/save": "d98a8bec29668ab131c0996fcc2f40b58d8c2bbfc5ff9585ebfe4d9c85efd2bb",
+    "dense64/tick8/events": "6e8dcb815e1e5d5c5683e1c243548b14d6926ceed2808aadd258c0803b26461e",
+    "dense64/tick8/save": "8087a38a95adaf8b033aa2db972df3d0e525059b7f6bb56515d296bbc9d0f71d",
+    "dense64/tick9/events": "2bb680eeff8076f6cdaa241b52759c7aa31a08e1686845436ef04e9fbeaf7608",
+    "dense64/tick9/save": "14f6f5f1177f8f551daf8dc708d2be9a5790c02c0fc7833fc4661225ce52a3f5"
+  },
+  "modeAuthorityHashes": {
+    "anisotropic6/initial": "d4e7e5e06347706620016356bdbda50b8a9a695741cc4d2f6364ec08971d7009",
+    "anisotropic6/tick0/events": "e5f5dc422e2f788651bc4561019784768181b7cbea8901fd2ee42c4f23b80e42",
+    "anisotropic6/tick0/save": "a5b44b8f8fc97feae82ee318e87b87dade894065ffe071b7eca96c2efc447c00",
+    "anisotropic6/tick1/events": "287b3edf4823f0c32da9231d1d77ac79f199bb2d1b1f7f7d8d9468cb64d066f9",
+    "anisotropic6/tick1/save": "138ac24c5eae57475587012f3314bb609634a01cab6bbe758accffa46378903b",
+    "anisotropic6/tick10/events": "7cc3678fc98a3826aa66e0ef0f01ca9587b0208f15954e1aae0e33dc6053ce0d",
+    "anisotropic6/tick10/save": "9014ab8fac3d6eed8a546a788e88ce20f7a289a55c6db1de36a4fa75882f393a",
+    "anisotropic6/tick11/events": "a1dc3fcfde9475870178e0c4a33ae760e773c84e30a0ec2193cbf10062f9fa9e",
+    "anisotropic6/tick11/save": "990889a70b2a17120d8618a7577c0b074fb4244795595fa3259ade2da9c128d6",
+    "anisotropic6/tick12/events": "7b7f39fee97350d90b9c157b585bb6d9c2ed11b687598bec16450f32113b4990",
+    "anisotropic6/tick12/save": "92504350651c7512318755b696e273a3d7ba618edd49b734ffb88c1294f6ca16",
+    "anisotropic6/tick13/events": "4206309fa220a49aad4bd32478d57d08da30dc54e865a4d801b292acb07b21c4",
+    "anisotropic6/tick13/save": "38f755fa3cbb4981ca8d2a692dbd9bc957e6a079daff9cb9dfa1c218752f550a",
+    "anisotropic6/tick14/events": "276f4125a5c6322aac1f64abfcaa013ff622bba7ae994edbfa8e3abaf5c8295a",
+    "anisotropic6/tick14/save": "613bc7c12478754c088b7476992a8f41b4c513c5f593862a34ab4175268ec99b",
+    "anisotropic6/tick15/events": "be25068e379ebdabc6f4a00ab34f01c44c5f61202a7ce19e8bde46690ee1b2bb",
+    "anisotropic6/tick15/save": "512a1b25fe57c203e31fa23419b7150c2498ea9ac106e1d2e362d9d85e76c6e9",
+    "anisotropic6/tick16/events": "73a81eb2fafebdcf034c2348be0aa3ace9f2025a883c6d3c890cef279bbe0324",
+    "anisotropic6/tick16/save": "47a78619638bd257985a228312806c040b651d613d1df3793a31cca10a8548f6",
+    "anisotropic6/tick17/events": "bf3f9b261df658ad9c87b0705f0df6664a7a863fad8d96667deaa2cc44b68009",
+    "anisotropic6/tick17/save": "a4dadcd45a34dfe83ef46e6c57d373731a8d1d952b7cdd1c477a03a6748b4a3a",
+    "anisotropic6/tick18/events": "0b82a8adaa5d77fd2a97fd71fb3ac4d3a9fa65b9e080bcd6f070a43daf4bbd1e",
+    "anisotropic6/tick18/save": "a26cba8b1faca65d0fa09e65c0ccbe8f3791e6e3b113fab9475d964c577edce9",
+    "anisotropic6/tick19/events": "b33845f5d6127379b010931faf31667d8a292a71fdbe0067950493348c1de75f",
+    "anisotropic6/tick19/save": "6837a88725136cade4630cc35d42b558d6f7b627a20320b7a368b2cfc4f9ea86",
+    "anisotropic6/tick2/events": "e66a3e5162bfff62d1b72f2bc714651fa1e25adb83d79179118d857adfe264bf",
+    "anisotropic6/tick2/save": "9a3ed03671eac32e508f36e52713ae23a21c2c9c595bf1db044f6ffb22b1193a",
+    "anisotropic6/tick20/events": "00724cba1162396bea6b396b87249566aec75642ff2c0e885cdef2d26410d290",
+    "anisotropic6/tick20/save": "8b80a33d7280db297022c7f865182f581520f780f8111a1f2382ced6d94def89",
+    "anisotropic6/tick21/events": "dfd83f9b775bb1d5912df92cb7fb62b25dc5eaf7023e3c13c7d570529820f405",
+    "anisotropic6/tick21/save": "a40ba883d14511da1633fc60ec76851c2c7a1b479fc7d86005af2cad2ed94685",
+    "anisotropic6/tick22/events": "a647b3a0b53307b4a7acc969c9039ec16f39c878cda3d78b48ca61349a60036c",
+    "anisotropic6/tick22/save": "4ee543857fc6c8b22d53d5a9c4960e20b575497dda195fdabc7c7f3cc6f64e04",
+    "anisotropic6/tick23/events": "709850979573e48bfeb4cc79635b2dde90c441f20a8206a69ad210d8d3880e89",
+    "anisotropic6/tick23/save": "def004b0f0310648fba15aad081d6f4ea40f56b9e9db694de20365df46914d95",
+    "anisotropic6/tick24/events": "f2c38d9e6d7469f304f1d58ebdcf0edf03e830485ff63e48f7bf990a1dfee541",
+    "anisotropic6/tick24/save": "88365c62718d1cdd1a51a50584d6b9e6f535354ed0f32b190e02cf5154f5962e",
+    "anisotropic6/tick25/events": "8385977dea68825d45b20e23623ec16c2ed1640ffd7e64c721c7d37e13b800d3",
+    "anisotropic6/tick25/save": "d10111ae294ef68f7d523b1a7ced6194c461076a14bf8b451264223e0aaf57df",
+    "anisotropic6/tick26/events": "ac6776fa127501e294e7fc3f96373cc0446ff74b79086d257a4059dac621dc62",
+    "anisotropic6/tick26/save": "99491e2fa98b1e5d14a1edfda76f7f9e94bcad3569be165ae47647c27bd5b4c6",
+    "anisotropic6/tick27/events": "afb2db71dc591e53976b01f7a2cea31f0572118fd495d3e5a23c6a45ec6266e3",
+    "anisotropic6/tick27/save": "4d8730b543c9f7cb276b29834100a39577ff9099ce3ab1e9a50b4221fffd30b7",
+    "anisotropic6/tick28/events": "96ed5488e1986adfc832e3377ee3460b16ab7bd3961653c4cfdbf6dd3862c126",
+    "anisotropic6/tick28/save": "440b71cd0366e656abe69315c5b49fb8f0c9ef7634ceaf69179ed22c6b3c63f3",
+    "anisotropic6/tick29/events": "a726a5661b2ef1201bc1828527a71e34edab4096c9e96777adb729ed89dbcd6b",
+    "anisotropic6/tick29/save": "820e6b8f816333724b16583af48a97fb13411577784597b48813d85b88dcd0c2",
+    "anisotropic6/tick3/events": "8dd929737cf7a87aec403fe2122ffe681102a4431d20bb7ae46d3765f4a2e6a7",
+    "anisotropic6/tick3/save": "637bd56b715662aff42625e8fab02edf924a34f948cc169b43f1f23e52c65d9e",
+    "anisotropic6/tick30/events": "888e79146065d589e24f98ebd9762788da5e6f53fc987c0d72340580c9fe3c5f",
+    "anisotropic6/tick30/save": "cc7c3d53d6c3db8ee955ec0111f20503bea74ad21fc26d60b0cc2905e6720d7e",
+    "anisotropic6/tick31/events": "235afdda325bec6c3a4a0d1f4d443788c65a551256bc485d255bddd00f2c4411",
+    "anisotropic6/tick31/save": "2f9b7f4fe0a94939f74f7ccaa88265baaad5463a519453e1e66d5c8ff1ce17fc",
+    "anisotropic6/tick4/events": "1b8d6ee45e1dc55af588167a6e94514148d6f5c5e0329fb15faf0fb71dc86549",
+    "anisotropic6/tick4/save": "375453a9bf076f868a451c79e1428924780df91a242642fcd8074afd631b10bd",
+    "anisotropic6/tick5/events": "ce16f95dafea7d98c41d5ef340a1a298c8d3e646aeeedabb98fa02dc67f9ef0c",
+    "anisotropic6/tick5/save": "8885efb19ed2e315b9c11ba5e34167b10598fc3c556430820edd2b21e2fe73d8",
+    "anisotropic6/tick6/events": "b985c7cc105d1ebb6fe40a7faadc47fb13edf2d07cf582886534b7a4d9a4ec2a",
+    "anisotropic6/tick6/save": "308d6a99e6511e0388c9c17aa21b46445c50ad770ab1726b729015753f408826",
+    "anisotropic6/tick7/events": "fd3439517c47764b57c52c1f1c4024b03c38e2f23fa7f369fbc8525d4005d19e",
+    "anisotropic6/tick7/save": "e9e89e1b84a559f1ce790f1fd16f2a7f287b3ca6cbbaae8f32d81684f3505fd9",
+    "anisotropic6/tick8/events": "0d3e5f805788d64b94395e386ea8466758528359c43048b92c700046fe42f9d2",
+    "anisotropic6/tick8/save": "38ad7a717af485d13d9e9d33720f473eb8a36801bbcd7fc1cce6438881e99649",
+    "anisotropic6/tick9/events": "5703414969706197d9707a88b8dc1209a9e53df13eab5fb8373f916d27a9303c",
+    "anisotropic6/tick9/save": "b868b2abd1f8ac7a77d818a1e35dbfa86604f1a10e12d2ab3fb7fbe148d27a8d",
+    "dense64-moving/initial": "c6cb3f57c44a72af50044f3d26a31a70fed4a039ba2f26a4f436780b0820bd8c",
+    "dense64-moving/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick0/save": "2f0fb8ec378ca0f41b5fbc439d399f5533dfe75305a4899468edac0021076c6b",
+    "dense64-moving/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick1/save": "e3458e8ef1604704825bf327b75b77668faad16426ab88bcc2d00c4da750a8a9",
+    "dense64-moving/tick10/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick10/save": "31a27674d6c3cfab67b25c782a89b65925b2d570f547434d8a8adaf22457ccf6",
+    "dense64-moving/tick11/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick11/save": "d5d928ede83681ed785d2bd9a8909523a9da0eb8d7aa160b11e20f9ece2a6624",
+    "dense64-moving/tick12/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick12/save": "4e9d277db579f2b6468501dcc947eea9347354b3ea1424971eefde5ea69fe35c",
+    "dense64-moving/tick13/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick13/save": "c6b7323c1985f2ed64e2be4a0a1b8fb26cd851d8fd860c6897e3aa7af4ce408d",
+    "dense64-moving/tick14/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick14/save": "d4cad1273c0f4fb39d421fc2f424a4b3f7af176a96b73df0ed57b59cbfc5cd2c",
+    "dense64-moving/tick15/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick15/save": "a04e0a30ad29c985a1347156bb6f23214072b0d19ed990acf19b719cda9663cc",
+    "dense64-moving/tick16/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick16/save": "de22abc890571a2bd9fccdba4978417688a5e4706aff226ea589c14baed2e4b7",
+    "dense64-moving/tick17/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick17/save": "9b5514758039d773f29c9b1f634847da7ba1bf76699c23f6a63f5a44679bb9dd",
+    "dense64-moving/tick18/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick18/save": "19ca29af4bf9102743a8b1fcd270ba1bc74f8e55352d92bcf8d5f01bd364fb03",
+    "dense64-moving/tick19/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick19/save": "dc20531738a744d0d54bda57ae325f459f8250aacaec8fe98a3fb27f7333d232",
+    "dense64-moving/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick2/save": "d2b28f4670366bc286d4bb253ac69468cbf3192317bcd86dd7fd8b91f57f2c95",
+    "dense64-moving/tick20/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick20/save": "17b464e8a66ffd67e2565ad99d13251343558961715dba4362df15efaf7f99df",
+    "dense64-moving/tick21/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick21/save": "c9bb69a2e52755612d07d24bbb1382f71ab10eba945a9d8c27ce9b8b2e0491d3",
+    "dense64-moving/tick22/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick22/save": "f176e22605de0a8c3824c6ee1692c40a2f22aaad01f03fe69616d6f5be4b2041",
+    "dense64-moving/tick23/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick23/save": "373da06547e66e621e75f7d354ad23f368d4c0a682114d9ebeff3a8a02e9dde9",
+    "dense64-moving/tick24/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick24/save": "b72691406eaae4ab64487120ddd94b9fa1b1d835b83a24177a99a0c162980a46",
+    "dense64-moving/tick25/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick25/save": "0acec2a4345838a234d5e40e1f9cb23211ad144599f00c9a70505175c9c21b4c",
+    "dense64-moving/tick26/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick26/save": "e5d990f3521a19d30ef7b989ad38f1d71295a08c601b583b112b8fbdd5f9ac22",
+    "dense64-moving/tick27/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick27/save": "93686c5b2ce30291dfedcb4e801a2674d0b27e1766d3ce634148e44ce481c8be",
+    "dense64-moving/tick28/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick28/save": "dabaaf613a16e1eff2bcc36afbe7769564fc14572c4dc3ec4472722340f4c0d6",
+    "dense64-moving/tick29/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick29/save": "831ddaa7d475682a2ebdbffad705158e259beb06d192d02219b57dff56d79f02",
+    "dense64-moving/tick3/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick3/save": "3759ad031303b3a007b50eb054315754c1b7da532a1ad7b3a6eb20fbb1f91ce6",
+    "dense64-moving/tick30/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick30/save": "310045bb3f25e11cdae466e7a9f4bbce8543c4f11b92bc492dc3e56e6f89ded7",
+    "dense64-moving/tick31/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick31/save": "03a4a0e03d39e277a7728e0c24b72209ea7e8f569c3a62dd2e488dc4b70ee0c8",
+    "dense64-moving/tick4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick4/save": "d24e326fa37066433391da35836991a021bddce4a6bea421e264ead92fea7e63",
+    "dense64-moving/tick5/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick5/save": "5757e3bc5d961be3d76d56631ebee463a931cc04614eaab7f3fc3efcba82c0ba",
+    "dense64-moving/tick6/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick6/save": "56e8c0de1c59cd394f92b5fae3d48c415e67de54a2c7a66e47087de25110377e",
+    "dense64-moving/tick7/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick7/save": "e2b3be38f053e1f95f0c1eac199ba9dbfac247683e8b6f90960fe9ab2b73e644",
+    "dense64-moving/tick8/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick8/save": "3d9e1968ebaaf6f30bd0ddb32634d00d219363b3216f33700909d86a9edb0b26",
+    "dense64-moving/tick9/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "dense64-moving/tick9/save": "764b9dcaf11480268e6f8149d26573f8baa5e9b510d0044c3430ceeb101a8250",
+    "dense64/initial": "c08fe1ef8c14deaa72810f938f1ee7b3e95aa0cf398fde9ca33e2e6f8195ad55",
+    "dense64/tick0/events": "e49d5278a81ba969dd1de382012b899352cc11d4454b3d4f00d9fcf2426b77c5",
+    "dense64/tick0/save": "e2e5ec220f6f78cf8997367513418eb16f1f8f3f69eb2d4e6c7d57393adccf3f",
+    "dense64/tick1/events": "666d9c2506a46cd937715f62862bebfa46c703ec2a4a75139c89373c3637744f",
+    "dense64/tick1/save": "9d5c3aac7916665961891715b1f44017e5317b6858e80f7883acfdfb3f609865",
+    "dense64/tick10/events": "6e54bb11a44a6f57c8387aa24004b9c1a07b4942abcc08482f189d39722e4ba1",
+    "dense64/tick10/save": "7d4f81c6de1d76857d1b57b8c56ef793cf26d0f90876deedf523e85f3b0252bb",
+    "dense64/tick11/events": "f5af5e2729023358c38d9f74743b84032ca4dcf88c6d57557bf8a61c794c854f",
+    "dense64/tick11/save": "8a353993065e9aee65ee9ec9cfac00bc26c8b209a3a767bf2417cb3418d9afa6",
+    "dense64/tick12/events": "11bf8c2ae8c32dcf116e4eebd52d3080b98b36535dd015a8b440d8d8768ee6df",
+    "dense64/tick12/save": "8f5e2f32242d270f1f8ad27fb01b7e5a4184027dcdb9375f89202c75132e5bcd",
+    "dense64/tick13/events": "27da74ed2a52eb6491607717d52da188500ba2fe74e71bd19969021f598de7a5",
+    "dense64/tick13/save": "aed76a12c7b8c9b6e6deea6c2175c32f5f756718b60aac259b9a6779b597662b",
+    "dense64/tick14/events": "f4b71f3f671537e19e1ddeeaf70be9ebbe9890cfb4773f44dad0258677e2832d",
+    "dense64/tick14/save": "20b867609f0e4df49da642fecdcfdeb7362d0e22f5442dba5cdf03dfd3e80052",
+    "dense64/tick15/events": "3906491498b480c7358ea1af06d40105eeff35323974692029076686971f766a",
+    "dense64/tick15/save": "efe20f5698204a580ac40f17efb1019b2a2fe2d839f47b24a2ce924a4a3dc3ce",
+    "dense64/tick16/events": "ed1bcd58794e82d62749c277cbd8854e796629ad08a5f5deb679a0a8737a8213",
+    "dense64/tick16/save": "091396e363641d30f7144d0b984981ecfe4028edfbc63842e858a58d1ece1327",
+    "dense64/tick17/events": "aa44e807c85f369d750aff6150d8f0e5b2e7137e807c9e184126fa1da7d71f99",
+    "dense64/tick17/save": "8d5cfd82b51a1c9fe9783e8e09a554a18b6a313a000dddcb9d812105281ee1b9",
+    "dense64/tick18/events": "cba61d4269346fc753ef9c27cf91968822838163cad6717783104693de80941a",
+    "dense64/tick18/save": "d50e8d6303c8ac7c53d30abc5703e4561a81c0d677fda2c67129601a59b25748",
+    "dense64/tick19/events": "1437102aa170aad21de66e586dc81ee7524253c7652e258faa57b2cf22ac41eb",
+    "dense64/tick19/save": "6014f43cb61636367cea5954bf64f7330aabc70139788f2d03c12eb6adcc841e",
+    "dense64/tick2/events": "28bb2e747834f87060e31aac78e7e3afff23a739ecaaca209847a8b3d92ff685",
+    "dense64/tick2/save": "0cf634ea4f9995531e6a8a970058c46437a4df92feb77d7fa789a0a2ceb2d495",
+    "dense64/tick20/events": "6c7b0c360392fe87bafbb490e92494ebbb6f721d48d61773da46d33d056b05cc",
+    "dense64/tick20/save": "57576db5f38447f8a11f1fd63a2e3d849fb41224b4863ff341f3894d6260852c",
+    "dense64/tick21/events": "208896a32be652dc7d0010d32476b5a9508e73c65347690ee209b6244ef265da",
+    "dense64/tick21/save": "11a6496198a9f59b325a0f19ec706f3bdf36654027d9769e4737cf0265ce2a89",
+    "dense64/tick22/events": "a00ffa82c08c6461c3e74225bf1845619468ebac07861d9800cc3cb555fbb245",
+    "dense64/tick22/save": "3a92a97c1ebe7aba8ce062e60225ee479639022d19e7cf9ed416556f257bfabf",
+    "dense64/tick23/events": "b91069e34bc775f4748e7c58ff1fafa59057bf054e59b904359c9e2c1a86da43",
+    "dense64/tick23/save": "362078f78685257dc8fb2b47a8afb5eef5eeff696f09275b43ff4c65203e570d",
+    "dense64/tick24/events": "05507bef70701b82966fc19237e96295ec27224424a877440ef54657eb9db470",
+    "dense64/tick24/save": "bac0f8a29baa10df211083d59a1d87eaa3948a15f37e06f626f50d0a4367ccc0",
+    "dense64/tick25/events": "d79b338395ae96883d611c98759bbccf7f355cb8c3d179ab689543f401525f2c",
+    "dense64/tick25/save": "832aaf8eb1b0abad430f26e699d59d1d76f584605fa698a402166c23b15519b7",
+    "dense64/tick26/events": "639824e4014e41e157720662fd8f131abddebf76b4cdab4f989bf4ffba8d0fdc",
+    "dense64/tick26/save": "f257d2f0e0f36c26d80df36bd978340208b9667f2a2e1ea61ef060f7dc46cf61",
+    "dense64/tick27/events": "b67d4916f5687cfbed5e06693949b8d0c263b61a325c74a2a072f275a82338b1",
+    "dense64/tick27/save": "4db470729b0c5168abad53a318ae30d2e0d74eb316d2c6e7710cea0eddff9a8a",
+    "dense64/tick28/events": "bb7777979aa71ac232b6b1eb325efa71dc448566d966ce719fc06b218d1f6f4a",
+    "dense64/tick28/save": "f124a01c0213edaf67f7818db63cd99133064af64e93c8869cf4c6fd2569bc52",
+    "dense64/tick29/events": "784d04257220a582b4097bc7012cf74601c015d4afa8dcbd01325ef9c5467843",
+    "dense64/tick29/save": "a9e20a1962d7ec0d70d54a4c7f1519656c486059f4d31cdb5d5141191958f267",
+    "dense64/tick3/events": "12abb020b51fff8dd7d1e8f7a419193e0e2ee44e2ce4e02552b47115c9fdcf37",
+    "dense64/tick3/save": "06d8500ae227cc1979af22d8f9ad5abb61571110684a2f3f71a61faa9d047e13",
+    "dense64/tick30/events": "08df5f60fbfdd06a52d211116a1af32ada6f63d9d3c4895f164b9e6f2afa1b51",
+    "dense64/tick30/save": "56b307e0b3690e57194e610e3784eed823678110966e6b199bb74956adf973ee",
+    "dense64/tick31/events": "2738db14302c3355a5cac916491e59e1e32676962f69cbdf45c6fa9b6b24314b",
+    "dense64/tick31/save": "d42e5b78cdf080f7f3738df28c748d6dfdda040ce9f10017befccbec08b0dd4d",
+    "dense64/tick4/events": "ffb5941790971a310176e08445eec4f46123210912080a01c4031796f7370cc6",
+    "dense64/tick4/save": "2648167705c64ef1106a0e8383a535f40dad3d4624c32fd7543eb5e9739334e1",
+    "dense64/tick5/events": "8d5b8bbda0b1d1dab618fc6574cef29d80e33c9c2dab480a662389cac208b11e",
+    "dense64/tick5/save": "168b91a2c865986294f27fc5365e47c5b2bebc16b575aa95cdec2809c08608a2",
+    "dense64/tick6/events": "ae056147d71bb3459f9abe3d63f29754d9b70f5236eec42e8c9de8516725df46",
+    "dense64/tick6/save": "203b156f8e9e696e7c915d89d5d2e0fd266a89f2a65bd9e7513dd37893140038",
+    "dense64/tick7/events": "ff4d1a53e26e5bcde7b22a6d92c1163ecd2c344b6cab654a269427c379483a05",
+    "dense64/tick7/save": "eba7ade8154b78bdd03c9b1e05f196d8b08e9951e59338cf482e3b12343e526c",
+    "dense64/tick8/events": "7405f67a00c5da50337d9e85ecca89e135017e17751d87a9b988c596bd294650",
+    "dense64/tick8/save": "8ae7d1214a47bcf4f5956d3e327125be0562034417bf19385fa4d7f604e6f74d",
+    "dense64/tick9/events": "48f1a085b2b40d6469cdbf6f1f493cf8428f7ca81a4b7a4b7c8725dac20fa816",
+    "dense64/tick9/save": "5e86aef8cfbeb3eabb10667172b00b0b2ff3005c3d540149a0427cecd8fe62ff",
+    "late-bound/worker0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "late-bound/worker0/save": "1f168bd1f2687146670b86a3762dab7ce876a41367b750cf67b8b1beae45d599",
+    "late-bound/worker1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "late-bound/worker1/save": "1f168bd1f2687146670b86a3762dab7ce876a41367b750cf67b8b1beae45d599",
+    "late-bound/worker2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "late-bound/worker2/save": "1f168bd1f2687146670b86a3762dab7ce876a41367b750cf67b8b1beae45d599",
+    "late-bound/worker4/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "late-bound/worker4/save": "1f168bd1f2687146670b86a3762dab7ce876a41367b750cf67b8b1beae45d599",
+    "session/pending": "bad17e4dc5d7edb89e1fa8e3b647653e4aee76cbd39f4f7f5d04ac5ef7d8c393",
+    "session/retry-result": "53e6a8815454f2bab6177a37e72f33ae893f40e72a3d3a36d4cfd4db5f3cfe2a",
+    "session/retry-save": "ce5ae86092d894cf4cffdda6ea7fab63533be3ba470fa167e2dcebd9308bbb81",
+    "session/suffix-result": "22380f08f908ed59ab799ad70da5471d7a0869383568940e0218af396b4b86b2",
+    "session/suffix-save": "c79ccecacb09c4edb8f48d5492989c6121309ea504ceeaddcce2dbd1d9320091"
+  },
+  "quality": [
+    {
+      "fixture": "dense64",
+      "tick": 1,
+      "maxPositionBody": 5,
+      "maxPositionMetres": 1.0272565955344004E-05,
+      "maxRotationBody": 25,
+      "maxRotationDegrees": 0.0031048008949309965,
+      "freshContactMaxResidualRaw": 524573,
+      "supportMaxResidualRaw": 84342,
+      "freshContactCount": 1003,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.63207727782644E-18,
+      "modeKineticJoules": 4.6184526611591143E-07,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999359347857535,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1946603945",
+      "oldKineticNumerator": "575525617664",
+      "modeKineticNumerator": "73182303600550183174144",
+      "worstComOldRaw": [
+        4292870146,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        4292865706,
+        536827621,
+        -7258
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87535,
+        -128,
+        76670,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 2,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0320636660133351E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.0031147249359054995,
+      "freshContactMaxResidualRaw": 524599,
+      "supportMaxResidualRaw": 84665,
+      "freshContactCount": 1003,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.469446951953614E-18,
+      "modeKineticJoules": 3.2958078676143324E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357348307967,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1964864926",
+      "oldKineticNumerator": "549755813888",
+      "modeKineticNumerator": "5222416027022786560",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219648071,
+        536827424,
+        -7277
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87938,
+        -219,
+        76774,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 3,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0318281483049341E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.0031151737671725466,
+      "freshContactMaxResidualRaw": 524548,
+      "supportMaxResidualRaw": 84661,
+      "freshContactCount": 1003,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.577867169202165E-18,
+      "modeKineticJoules": 9.281432285061786E-12,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357385095209,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1963968261",
+      "oldKineticNumerator": "566935683072",
+      "modeKineticNumerator": "1470701650892029952",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219648066,
+        536827435,
+        -7278
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87942,
+        -220,
+        76795,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 4,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0317368935140198E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.0031157891084811536,
+      "freshContactMaxResidualRaw": 524565,
+      "supportMaxResidualRaw": 84663,
+      "freshContactCount": 988,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.469446951953614E-18,
+      "modeKineticJoules": 1.3241408783250946E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357447726652,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1963620890",
+      "oldKineticNumerator": "549755813888",
+      "modeKineticNumerator": "2098184973994426368",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219648066,
+        536827440,
+        -7284
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87970,
+        -220,
+        76798,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 5,
+      "maxPositionBody": 5,
+      "maxPositionMetres": 1.0314960554473679E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.003115735300212101,
+      "freshContactMaxResidualRaw": 524560,
+      "supportMaxResidualRaw": 84650,
+      "freshContactCount": 1027,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.2255014631443757E-18,
+      "modeKineticJoules": 1.142989880260209E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357518739998,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1962704262",
+      "oldKineticNumerator": "511101108224",
+      "modeKineticNumerator": "1811139759708307456",
+      "worstComOldRaw": [
+        4292870146,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        4292865588,
+        536827450,
+        -7272
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87935,
+        -219,
+        76835,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 6,
+      "maxPositionBody": 5,
+      "maxPositionMetres": 1.0317588613289403E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.0031176297275176206,
+      "freshContactMaxResidualRaw": 524581,
+      "supportMaxResidualRaw": 84679,
+      "freshContactCount": 1018,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.2255014631443757E-18,
+      "modeKineticJoules": 2.7401317976780137E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357575085014,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1963704510",
+      "oldKineticNumerator": "511101108224",
+      "modeKineticNumerator": "4341912147538739200",
+      "worstComOldRaw": [
+        4292870146,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        4292865577,
+        536827443,
+        -7292
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87955,
+        -218,
+        76920,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 7,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0320318219368427E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.003122479359819093,
+      "freshContactMaxResidualRaw": 524593,
+      "supportMaxResidualRaw": 84754,
+      "freshContactCount": 997,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.469446951953614E-18,
+      "modeKineticJoules": 1.9392154494615038E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357634689659,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1964743677",
+      "oldKineticNumerator": "549755813888",
+      "modeKineticNumerator": "3072809535602163712",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219648015,
+        536827439,
+        -7323
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -88123,
+        -221,
+        77004,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 8,
+      "maxPositionBody": 6,
+      "maxPositionMetres": 1.0325770358090592E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0031253233011169167,
+      "freshContactMaxResidualRaw": 524610,
+      "supportMaxResidualRaw": 84825,
+      "freshContactCount": 997,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.469446951953614E-18,
+      "modeKineticJoules": 1.3686591383886906E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357676832005,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1966820141",
+      "oldKineticNumerator": "549755813888",
+      "modeKineticNumerator": "2168726972857843712",
+      "worstComOldRaw": [
+        5366087682,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        5366083078,
+        536827423,
+        -7364
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -87626,
+        -115,
+        77730,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 9,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.035082574928845E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.0031379400120367103,
+      "freshContactMaxResidualRaw": 524618,
+      "supportMaxResidualRaw": 85078,
+      "freshContactCount": 1000,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.550762114890027E-18,
+      "modeKineticJoules": 6.32144008091886E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357735505328,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1976376665",
+      "oldKineticNumerator": "562640715776",
+      "modeKineticNumerator": "10016721641104474112",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -4848,
+        536827320,
+        -7245
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -88550,
+        -226,
+        77396,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 10,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.0367540488500661E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0031439224235506316,
+      "freshContactMaxResidualRaw": 524631,
+      "supportMaxResidualRaw": 85238,
+      "freshContactCount": 994,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.4423418976414766E-18,
+      "modeKineticJoules": 4.354100364761457E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357809312642,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1982764811",
+      "oldKineticNumerator": "545460846592",
+      "modeKineticNumerator": "6899347426054766592",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -4917,
+        536827260,
+        -7278
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -88077,
+        -126,
+        78272,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 11,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.0402257009251163E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.003160687104725443,
+      "freshContactMaxResidualRaw": 524726,
+      "supportMaxResidualRaw": 85561,
+      "freshContactCount": 979,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.2255014631443757E-18,
+      "modeKineticJoules": 5.5228786415050315E-11,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357943190262,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1996065930",
+      "oldKineticNumerator": "511101108224",
+      "modeKineticNumerator": "8751350531114401792",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -5061,
+        536827133,
+        -7330
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -89213,
+        -211,
+        77933,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 12,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.038122320624974E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.003177664307868176,
+      "freshContactMaxResidualRaw": 524679,
+      "supportMaxResidualRaw": 85650,
+      "freshContactCount": 1000,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.198396408832238E-18,
+      "modeKineticJoules": 1.1748734694535037E-10,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.9993580230511725,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1988001832",
+      "oldKineticNumerator": "506806140928",
+      "modeKineticNumerator": "18616613234311954432",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219647648,
+        536827275,
+        -7687
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -89615,
+        -185,
+        78440,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 13,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.041317329830128E-05,
+      "maxRotationBody": 3,
+      "maxRotationDegrees": 0.003173804514868963,
+      "freshContactMaxResidualRaw": 524666,
+      "supportMaxResidualRaw": 85727,
+      "freshContactCount": 1027,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.4423418976414766E-18,
+      "modeKineticJoules": 4.796258367952087E-10,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358105007559,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2000257533",
+      "oldKineticNumerator": "545460846592",
+      "modeKineticNumerator": "75999747487301632000",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -4875,
+        536827093,
+        -7501
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -89562,
+        -113,
+        78281,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 14,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.0446633534700078E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0031741554320745837,
+      "freshContactMaxResidualRaw": 524776,
+      "supportMaxResidualRaw": 85900,
+      "freshContactCount": 1015,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.333921680392926E-18,
+      "modeKineticJoules": 3.894563524757186E-10,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358210712671,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2013132882",
+      "oldKineticNumerator": "528280977408",
+      "modeKineticNumerator": "61711822372317691904",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -4929,
+        536826977,
+        -7644
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -89569,
+        -96,
+        78293,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 15,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.0448142216009313E-05,
+      "maxRotationBody": 2,
+      "maxRotationDegrees": 0.0031790605370691115,
+      "freshContactMaxResidualRaw": 524984,
+      "supportMaxResidualRaw": 85923,
+      "freshContactCount": 1009,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.333921680392926E-18,
+      "modeKineticJoules": 2.8433722450106266E-10,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.9993583902250975,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2013714389",
+      "oldKineticNumerator": "528280977408",
+      "modeKineticNumerator": "45055031663250112512",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -4973,
+        536826971,
+        -7619
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -88319,
+        -501,
+        79973,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 16,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.0485230809830428E-05,
+      "maxRotationBody": 4,
+      "maxRotationDegrees": 0.003271830382547074,
+      "freshContactMaxResidualRaw": 525501,
+      "supportMaxResidualRaw": 87065,
+      "freshContactCount": 1003,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.1712913545201005E-18,
+      "modeKineticJoules": 1.7190071450166357E-10,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358553672209,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2028036245",
+      "oldKineticNumerator": "502511173632",
+      "modeKineticNumerator": "27238755489711915008",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -5156,
+        536826833,
+        -7640
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -91227,
+        -689,
+        81939,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 17,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.075166482232536E-05,
+      "maxRotationBody": 3,
+      "maxRotationDegrees": 0.0033317065755685627,
+      "freshContactMaxResidualRaw": 525835,
+      "supportMaxResidualRaw": 88379,
+      "freshContactCount": 1015,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.333921680392926E-18,
+      "modeKineticJoules": 3.525275607183225E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358355300501,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2132412190",
+      "oldKineticNumerator": "528280977408",
+      "modeKineticNumerator": "558602217426968903680",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -5884,
+        536825818,
+        -8012
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -98090,
+        1036,
+        77263,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 18,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0817094431796912E-05,
+      "maxRotationBody": 3,
+      "maxRotationDegrees": 0.0033516717639257986,
+      "freshContactMaxResidualRaw": 526153,
+      "supportMaxResidualRaw": 88191,
+      "freshContactCount": 969,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.279711571768651E-18,
+      "modeKineticJoules": 4.25376548956048E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358147382736,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2158444890",
+      "oldKineticNumerator": "519691042816",
+      "modeKineticNumerator": "674036047008933871616",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219647275,
+        536825269,
+        -6826
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -98490,
+        -1034,
+        77964,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 19,
+      "maxPositionBody": 1,
+      "maxPositionMetres": 1.0839770816272324E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0033628811979112654,
+      "freshContactMaxResidualRaw": 528594,
+      "supportMaxResidualRaw": 89804,
+      "freshContactCount": 1030,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.550762114890027E-18,
+      "modeKineticJoules": 3.1188202035878614E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358499189839,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2167504075",
+      "oldKineticNumerator": "562640715776",
+      "modeKineticNumerator": "494196787885260144640",
+      "worstComOldRaw": [
+        2,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        -6613,
+        536825622,
+        -8512
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -93087,
+        -40,
+        84972,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 20,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0939401333510778E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0034135091863612965,
+      "freshContactMaxResidualRaw": 530224,
+      "supportMaxResidualRaw": 90455,
+      "freshContactCount": 991,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.4423418976414766E-18,
+      "modeKineticJoules": 6.503947648381575E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358163680881,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2207531115",
+      "oldKineticNumerator": "545460846592",
+      "modeKineticNumerator": "1030591642540485640192",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219647463,
+        536824808,
+        -7440
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -93814,
+        774,
+        86981,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 21,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0966070343426625E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0034358380504410095,
+      "freshContactMaxResidualRaw": 530490,
+      "supportMaxResidualRaw": 90981,
+      "freshContactCount": 1021,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.3068166260807885E-18,
+      "modeKineticJoules": 5.825226199573496E-10,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358124099672,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2218307652",
+      "oldKineticNumerator": "523986010112",
+      "modeKineticNumerator": "92304393604431872000",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219647400,
+        536824717,
+        -7555
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -94073,
+        778,
+        87931,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 22,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.0986200045850232E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0034583675787094653,
+      "freshContactMaxResidualRaw": 530814,
+      "supportMaxResidualRaw": 91402,
+      "freshContactCount": 1047,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.4423418976414766E-18,
+      "modeKineticJoules": 1.3561107228214197E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358094763011,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2226459133",
+      "oldKineticNumerator": "545460846592",
+      "modeKineticNumerator": "214884321470063837184",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219647474,
+        536824652,
+        -7745
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -93846,
+        770,
+        89402,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 23,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.1002850570029398E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.003370651644178982,
+      "freshContactMaxResidualRaw": 530730,
+      "supportMaxResidualRaw": 90298,
+      "freshContactCount": 1030,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.577867169202165E-18,
+      "modeKineticJoules": 1.628858913905757E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999358095461503,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2233213025",
+      "oldKineticNumerator": "566935683072",
+      "modeKineticNumerator": "258102997487466840064",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073209918,
+        536825473,
+        -10504
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -88137,
+        2036,
+        90480,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 24,
+      "maxPositionBody": 4,
+      "maxPositionMetres": 1.1174857439505968E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0034712517198977346,
+      "freshContactMaxResidualRaw": 532251,
+      "supportMaxResidualRaw": 92179,
+      "freshContactCount": 1005,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.4423418976414766E-18,
+      "modeKineticJoules": 7.30235796063774E-09,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357834924012,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2303582154",
+      "oldKineticNumerator": "545460846592",
+      "modeKineticNumerator": "1157104806485477556224",
+      "worstComOldRaw": [
+        3219652610,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        3219647523,
+        536824054,
+        -9051
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -90442,
+        2809,
+        93478,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 25,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.1368594312353122E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0037021562782978096,
+      "freshContactMaxResidualRaw": 532975,
+      "supportMaxResidualRaw": 95272,
+      "freshContactCount": 1031,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.550762114890027E-18,
+      "modeKineticJoules": 1.0197277706128693E-08,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357674038038,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2384148269",
+      "oldKineticNumerator": "562640715776",
+      "modeKineticNumerator": "1615823150608497508352",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073206862,
+        536824351,
+        -10106
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -95718,
+        904,
+        100448,
+        4294967294
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 26,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.206466357392892E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.003975961079343066,
+      "freshContactMaxResidualRaw": 533195,
+      "supportMaxResidualRaw": 98598,
+      "freshContactCount": 1004,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.4423418976414766E-18,
+      "modeKineticJoules": 2.2761179951989556E-08,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357546446845,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2685036257",
+      "oldKineticNumerator": "545460846592",
+      "modeKineticNumerator": "3606652928505287802880",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073204700,
+        536822166,
+        -11997
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -103659,
+        -4809,
+        106946,
+        4294967293
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 27,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.2663174985834884E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.004231793134109981,
+      "freshContactMaxResidualRaw": 535914,
+      "supportMaxResidualRaw": 101404,
+      "freshContactCount": 1013,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.577867169202165E-18,
+      "modeKineticJoules": 5.446506709427443E-08,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999357211170718,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2958046106",
+      "oldKineticNumerator": "566935683072",
+      "modeKineticNumerator": "8630334374190971355136",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073200262,
+        536821220,
+        -13790
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -108529,
+        -10877,
+        115146,
+        4294967293
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 28,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.3618324584995169E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0045303292456503694,
+      "freshContactMaxResidualRaw": 541137,
+      "supportMaxResidualRaw": 103678,
+      "freshContactCount": 1004,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.333921680392926E-18,
+      "modeKineticJoules": 1.0763200657926369E-07,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999355933861807,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "3421110365",
+      "oldKineticNumerator": "528280977408",
+      "modeKineticNumerator": "17054972217996544573440",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073195002,
+        536819423,
+        -16186
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -117084,
+        -13488,
+        122227,
+        4294967293
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 29,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.5132104195781057E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.004707369398948917,
+      "freshContactMaxResidualRaw": 550186,
+      "supportMaxResidualRaw": 106323,
+      "freshContactCount": 991,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.415236843329339E-18,
+      "modeKineticJoules": 1.1107667866283545E-07,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999354724539444,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "4223946109",
+      "oldKineticNumerator": "541165879296",
+      "modeKineticNumerator": "17600802297287689633792",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073187210,
+        536816172,
+        -17537
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -121717,
+        -14563,
+        126887,
+        4294967292
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 30,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.553479703391593E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.0048687266939727815,
+      "freshContactMaxResidualRaw": 554622,
+      "supportMaxResidualRaw": 107339,
+      "freshContactCount": 988,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.2255014631443757E-18,
+      "modeKineticJoules": 3.133523117642301E-08,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999354545259848,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "4451751251",
+      "oldKineticNumerator": "511101108224",
+      "modeKineticNumerator": "4965265576135369949184",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073184681,
+        536815872,
+        -18510
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -124589,
+        -14466,
+        132538,
+        4294967292
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 31,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.6957157018217924E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.005003236824020084,
+      "freshContactMaxResidualRaw": 557290,
+      "supportMaxResidualRaw": 111008,
+      "freshContactCount": 984,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.577867169202165E-18,
+      "modeKineticJoules": 9.853162518525102E-08,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999353346182033,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "5304272237",
+      "oldKineticNumerator": "566935683072",
+      "modeKineticNumerator": "15612959225943297097728",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073177877,
+        536813817,
+        -21709
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -130165,
+        -21524,
+        133256,
+        4294967292
+      ]
+    },
+    {
+      "fixture": "dense64",
+      "tick": 32,
+      "maxPositionBody": 2,
+      "maxPositionMetres": 1.7067269255810415E-05,
+      "maxRotationBody": 1,
+      "maxRotationDegrees": 0.00491223369558971,
+      "freshContactMaxResidualRaw": 557222,
+      "supportMaxResidualRaw": 111661,
+      "freshContactCount": 959,
+      "newPairCount": 0,
+      "oldKineticJoules": 3.2255014631443757E-18,
+      "modeKineticJoules": 7.224575105101464E-08,
+      "oldPotentialJoules": 8.000000014901161,
+      "modePotentialJoules": 7.999351913807914,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "5373383069",
+      "oldKineticNumerator": "511101108224",
+      "modeKineticNumerator": "11447796210469743624192",
+      "worstComOldRaw": [
+        1073217538,
+        536870913,
+        1
+      ],
+      "worstComModeRaw": [
+        1073176900,
+        536813734,
+        -21271
+      ],
+      "worstRotationOldRaw": [
+        3,
+        0,
+        -5,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        -129310,
+        -21880,
+        129213,
+        4294967292
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 1,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        1048576,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        1048576,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 2,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        2097152,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        2097152,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 3,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        3145728,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        3145728,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 4,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        4194304,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        4194304,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 5,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        5242880,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        5242880,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 6,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        6291456,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        6291456,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 7,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        7340032,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        7340032,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 8,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        8388608,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        8388608,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 9,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        9437184,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        9437184,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 10,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        10485760,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        10485760,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 11,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        11534336,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        11534336,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 12,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        12582912,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        12582912,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 13,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        13631488,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        13631488,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 14,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        14680064,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        14680064,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 15,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        15728640,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        15728640,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 16,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        16777216,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        16777216,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 17,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        17825792,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        17825792,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 18,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        18874368,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        18874368,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 19,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        19922944,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        19922944,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 20,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        20971520,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        20971520,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 21,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        22020096,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        22020096,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 22,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        23068672,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        23068672,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 23,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        24117248,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        24117248,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 24,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        25165824,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        25165824,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 25,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        26214400,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        26214400,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 26,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        27262976,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        27262976,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 27,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        28311552,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        28311552,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 28,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        29360128,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        29360128,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 29,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        30408704,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        30408704,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 30,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        31457280,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        31457280,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 31,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        32505856,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        32505856,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "dense64-moving",
+      "tick": 32,
+      "maxPositionBody": 0,
+      "maxPositionMetres": 0,
+      "maxRotationBody": 0,
+      "maxRotationDegrees": 0,
+      "freshContactMaxResidualRaw": 524288,
+      "supportMaxResidualRaw": 0,
+      "freshContactCount": 1096,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0078125,
+      "modeKineticJoules": 0.0078125,
+      "oldPotentialJoules": 0,
+      "modePotentialJoules": 0,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "0",
+      "oldKineticNumerator": "1237940039285380274899124224",
+      "modeKineticNumerator": "1237940039285380274899124224",
+      "worstComOldRaw": [
+        33554432,
+        536870912,
+        0
+      ],
+      "worstComModeRaw": [
+        33554432,
+        536870912,
+        0
+      ],
+      "worstRotationOldRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ],
+      "worstRotationModeRaw": [
+        0,
+        0,
+        0,
+        4294967296
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 1,
+      "maxPositionBody": 101,
+      "maxPositionMetres": 2.4483897702387757E-06,
+      "maxRotationBody": 103,
+      "maxRotationDegrees": 0.0001645724832307709,
+      "freshContactMaxResidualRaw": 537541,
+      "supportMaxResidualRaw": 537541,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0024910231669201944,
+      "modeKineticJoules": 0.0024940814900188484,
+      "oldPotentialJoules": 8.17902106884867,
+      "modePotentialJoules": 8.178996139438823,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "110581082",
+      "oldKineticNumerator": "394718376591101221912182784",
+      "modeKineticNumerator": "395202987230063752378318848",
+      "worstComOldRaw": [
+        503548,
+        1863661271,
+        -223964
+      ],
+      "worstComModeRaw": [
+        498603,
+        1863652162,
+        -222188
+      ],
+      "worstRotationOldRaw": [
+        694834055,
+        595680304,
+        462948175,
+        4170706615
+      ],
+      "worstRotationModeRaw": [
+        694837182,
+        595681680,
+        462953152,
+        4170705346
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 2,
+      "maxPositionBody": 101,
+      "maxPositionMetres": 2.8533243768727253E-06,
+      "maxRotationBody": 105,
+      "maxRotationDegrees": 0.00012921068017633292,
+      "freshContactMaxResidualRaw": 536808,
+      "supportMaxResidualRaw": 536808,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.0071010913335611036,
+      "modeKineticJoules": 0.007102779391203809,
+      "oldPotentialJoules": 8.173864347394556,
+      "modePotentialJoules": 8.173837116686627,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "150183429",
+      "oldKineticNumerator": "1125212836408026439274725376",
+      "modeKineticNumerator": "1125480319818525892826628096",
+      "worstComOldRaw": [
+        1277315,
+        1862857803,
+        -530713
+      ],
+      "worstComModeRaw": [
+        1270683,
+        1862847772,
+        -528351
+      ],
+      "worstRotationOldRaw": [
+        526225333,
+        468441991,
+        382184738,
+        4219517496
+      ],
+      "worstRotationModeRaw": [
+        526228446,
+        468442888,
+        382188247,
+        4219516691
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 3,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 3.4674650114421386E-06,
+      "maxRotationBody": 106,
+      "maxRotationDegrees": 0.000124989662522037,
+      "freshContactMaxResidualRaw": 536667,
+      "supportMaxResidualRaw": 536667,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.014163691002521545,
+      "modeKineticJoules": 0.014166638475188509,
+      "oldPotentialJoules": 8.165975882904604,
+      "modePotentialJoules": 8.165944840759039,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "221790989",
+      "oldKineticNumerator": "2244326425099201041487888384",
+      "modeKineticNumerator": "2244793470786130420495810560",
+      "worstComOldRaw": [
+        4297165208,
+        1787732949,
+        4293926285
+      ],
+      "worstComModeRaw": [
+        4297156110,
+        1787721853,
+        4293930272
+      ],
+      "worstRotationOldRaw": [
+        467734974,
+        422666013,
+        350016520,
+        4234006370
+      ],
+      "worstRotationModeRaw": [
+        467738441,
+        422666506,
+        350019556,
+        4234005687
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 4,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 4.174211993587439E-06,
+      "maxRotationBody": 106,
+      "maxRotationDegrees": 0.0001210794321007824,
+      "freshContactMaxResidualRaw": 536425,
+      "supportMaxResidualRaw": 536425,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.023687078030770654,
+      "modeKineticJoules": 0.023691339808373818,
+      "oldPotentialJoules": 8.155349780572578,
+      "modePotentialJoules": 8.155314929317683,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "321416913",
+      "oldKineticNumerator": "3753367335419915961148375040",
+      "modeKineticNumerator": "3754042641037002128654073856",
+      "worstComOldRaw": [
+        4298427147,
+        1785921894,
+        4293348059
+      ],
+      "worstComModeRaw": [
+        4298415640,
+        1785909104,
+        4293353101
+      ],
+      "worstRotationOldRaw": [
+        465810640,
+        422234210,
+        348097781,
+        4234419763
+      ],
+      "worstRotationModeRaw": [
+        465813982,
+        422234707,
+        348100738,
+        4234419103
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 5,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 4.887943563502848E-06,
+      "maxRotationBody": 106,
+      "maxRotationDegrees": 0.00011706354451252337,
+      "freshContactMaxResidualRaw": 536058,
+      "supportMaxResidualRaw": 536058,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.03568255806158224,
+      "modeKineticJoules": 0.035688148515410176,
+      "oldPotentialJoules": 8.141978179104626,
+      "modePotentialJoules": 8.141939526190981,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "440729467",
+      "oldKineticNumerator": "5654127018055422034441142272",
+      "modeKineticNumerator": "5655012860824237964385058816",
+      "worstComOldRaw": [
+        4299960352,
+        1783654646,
+        4292650902
+      ],
+      "worstComModeRaw": [
+        4299946435,
+        1783640159,
+        4292656999
+      ],
+      "worstRotationOldRaw": [
+        463363112,
+        421705646,
+        345688058,
+        4234938348
+      ],
+      "worstRotationModeRaw": [
+        463366322,
+        421706151,
+        345690937,
+        4234937712
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 6,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 5.605897175670502E-06,
+      "maxRotationBody": 103,
+      "maxRotationDegrees": 0.00016608037202824906,
+      "freshContactMaxResidualRaw": 535536,
+      "supportMaxResidualRaw": 535536,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.05016444693648894,
+      "modeKineticJoules": 0.050171386471148965,
+      "oldPotentialJoules": 8.1258512258064,
+      "modePotentialJoules": 8.125808771466836,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "579708913",
+      "oldKineticNumerator": "7948873908644671844727652352",
+      "modeKineticNumerator": "7949973521804307547625095168",
+      "worstComOldRaw": [
+        4301763806,
+        1780929039,
+        4291835192
+      ],
+      "worstComModeRaw": [
+        4301747478,
+        1780912854,
+        4291842344
+      ],
+      "worstRotationOldRaw": [
+        688145116,
+        593130706,
+        452936299,
+        4173277495
+      ],
+      "worstRotationModeRaw": [
+        688139545,
+        593131549,
+        452933874,
+        4173278556
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 7,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 6.3279765621283625E-06,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.00022673759166972842,
+      "freshContactMaxResidualRaw": 534833,
+      "supportMaxResidualRaw": 534833,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.06715001288081017,
+      "modeKineticJoules": 0.06715832877758149,
+      "oldPotentialJoules": 8.106957106851041,
+      "modePotentialJoules": 8.106910847593099,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "738668274",
+      "oldKineticNumerator": "10640344266711543518309908480",
+      "modeKineticNumerator": "10641661973153243392745930752",
+      "worstComOldRaw": [
+        4303836295,
+        1777742486,
+        4290901381
+      ],
+      "worstComModeRaw": [
+        4303817552,
+        1777724598,
+        4290909590
+      ],
+      "worstRotationOldRaw": [
+        818617920,
+        684143314,
+        501822854,
+        4129979483
+      ],
+      "worstRotationModeRaw": [
+        818612103,
+        684142783,
+        501816998,
+        4129981435
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 8,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 7.05358845596985E-06,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.00028864115985743373,
+      "freshContactMaxResidualRaw": 533925,
+      "supportMaxResidualRaw": 533925,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.08665940983579652,
+      "modeKineticJoules": 0.08666913519111742,
+      "oldPotentialJoules": 8.085282088257372,
+      "modePotentialJoules": 8.085232014302164,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "917782889",
+      "oldKineticNumerator": "13731731611721450207924191232",
+      "modeKineticNumerator": "13733272655785195799563993088",
+      "worstComOldRaw": [
+        4306176406,
+        1774091981,
+        4289849994
+      ],
+      "worstComModeRaw": [
+        4306155246,
+        1774072381,
+        4289859261
+      ],
+      "worstRotationOldRaw": [
+        816684250,
+        683111808,
+        497822525,
+        4131017054
+      ],
+      "worstRotationModeRaw": [
+        816677076,
+        683110971,
+        497814862,
+        4131019534
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 9,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 7.782385635063544E-06,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.000350937319619161,
+      "freshContactMaxResidualRaw": 532783,
+      "supportMaxResidualRaw": 532783,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.10871559448225335,
+      "modeKineticJoules": 0.10872677043461676,
+      "oldPotentialJoules": 8.060810552444309,
+      "modePotentialJoules": 8.060756655642763,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1117236761",
+      "oldKineticNumerator": "17226673574949655068635299840",
+      "modeKineticNumerator": "17228444475289856959722815488",
+      "worstComOldRaw": [
+        4308782536,
+        1769974103,
+        4288681630
+      ],
+      "worstComModeRaw": [
+        4308758954,
+        1769952784,
+        4288691956
+      ],
+      "worstRotationOldRaw": [
+        814501947,
+        681951307,
+        493320825,
+        4132179525
+      ],
+      "worstRotationModeRaw": [
+        814493407,
+        681950164,
+        493311351,
+        4132182528
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 10,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 8.51437863786559E-06,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0004134345438132687,
+      "freshContactMaxResidualRaw": 531382,
+      "supportMaxResidualRaw": 531382,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.13334424229131703,
+      "modeKineticJoules": 0.13335691404350639,
+      "oldPotentialJoules": 8.03352505969815,
+      "modePotentialJoules": 8.033467329805717,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1337290137",
+      "oldKineticNumerator": "21129238597195814519053484032",
+      "modeKineticNumerator": "21131246516479409155534225408",
+      "worstComOldRaw": [
+        4311652892,
+        1765385033,
+        4287396958
+      ],
+      "worstComModeRaw": [
+        4311626884,
+        1765361985,
+        4287408345
+      ],
+      "worstRotationOldRaw": [
+        812069187,
+        680662277,
+        488317162,
+        4133465002
+      ],
+      "worstRotationModeRaw": [
+        812059271,
+        680660833,
+        488305878,
+        4133468521
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 11,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 9.249320010854245E-06,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.00047619143798760056,
+      "freshContactMaxResidualRaw": 529692,
+      "supportMaxResidualRaw": 529692,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.16057363972534247,
+      "modeKineticJoules": 0.1605878601992701,
+      "oldPotentialJoules": 8.003406409407035,
+      "modePotentialJoules": 8.003344828495756,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1578117492",
+      "oldKineticNumerator": "25443908847332734295932403712",
+      "modeKineticNumerator": "25446162171371470343433617408",
+      "worstComOldRaw": [
+        4314785496,
+        1760320558,
+        4285996717
+      ],
+      "worstComModeRaw": [
+        4314757058,
+        1760295770,
+        4286009165
+      ],
+      "worstRotationOldRaw": [
+        809383964,
+        679245258,
+        482810912,
+        4134871361
+      ],
+      "worstRotationModeRaw": [
+        809372656,
+        679243517,
+        482797819,
+        4134875389
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 12,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 9.988257024890468E-06,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0005391578886111936,
+      "freshContactMaxResidualRaw": 527690,
+      "supportMaxResidualRaw": 527690,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.1904345744039131,
+      "modeKineticJoules": 0.19045040133378205,
+      "oldPotentialJoules": 7.97043370292522,
+      "modePotentialJoules": 7.9703682474792,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "1840344558",
+      "oldKineticNumerator": "30175562818415980420949606400",
+      "modeKineticNumerator": "30178070695559500783528443904",
+      "worstComOldRaw": [
+        4318178194,
+        1754776083,
+        4284481708
+      ],
+      "worstComModeRaw": [
+        4318147319,
+        1754749541,
+        4284495221
+      ],
+      "worstRotationOldRaw": [
+        806444085,
+        677700861,
+        476801435,
+        4136396251
+      ],
+      "worstRotationModeRaw": [
+        806431374,
+        677698830,
+        476786530,
+        4136400780
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 13,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.0731223523215297E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0006024037117493498,
+      "freshContactMaxResidualRaw": 525349,
+      "supportMaxResidualRaw": 525349,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.22296021489739426,
+      "modeKineticJoules": 0.2229777125212046,
+      "oldPotentialJoules": 7.934584403876215,
+      "modePotentialJoules": 7.934515051078051,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2124311521",
+      "oldKineticNumerator": "35329456280212107426934030336",
+      "modeKineticNumerator": "35332228889377824707857874944",
+      "worstComOldRaw": [
+        4321828656,
+        1748746645,
+        4282852803
+      ],
+      "worstComModeRaw": [
+        4321795336,
+        1748718334,
+        4282867383
+      ],
+      "worstRotationOldRaw": [
+        803247188,
+        676029775,
+        470288075,
+        4138037083
+      ],
+      "worstRotationModeRaw": [
+        803233057,
+        676027459,
+        470271356,
+        4138042105
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 14,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.1478072446469125E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.00066583397692035,
+      "freshContactMaxResidualRaw": 522646,
+      "supportMaxResidualRaw": 522646,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.2581859788939148,
+      "modeKineticJoules": 0.25820521609083025,
+      "oldPotentialJoules": 7.895834431052208,
+      "modePotentialJoules": 7.8957611510995775,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2430287458",
+      "oldKineticNumerator": "40911201389423014896665100288",
+      "modeKineticNumerator": "40914249644950087814166347776",
+      "worstComOldRaw": [
+        4325734383,
+        1742226920,
+        4281110933
+      ],
+      "worstComModeRaw": [
+        4325698612,
+        1742196824,
+        4281126584
+      ],
+      "worstRotationOldRaw": [
+        799790742,
+        674232775,
+        463270171,
+        4139791028
+      ],
+      "worstRotationModeRaw": [
+        799775176,
+        674230181,
+        463251638,
+        4139796532
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 15,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.2229226349713054E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.000729548456678641,
+      "freshContactMaxResidualRaw": 519553,
+      "supportMaxResidualRaw": 519553,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.29614939269498414,
+      "modeKineticJoules": 0.29617044096448647,
+      "oldPotentialJoules": 7.854158224072307,
+      "modePotentialJoules": 7.854080988094211,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "2758783941",
+      "oldKineticNumerator": "46926744425877784783134654464",
+      "modeKineticNumerator": "46930079657311334702335918080",
+      "worstComOldRaw": [
+        4329892718,
+        1735211244,
+        4279257090
+      ],
+      "worstComModeRaw": [
+        4329854487,
+        1735179346,
+        4279273814
+      ],
+      "worstRotationOldRaw": [
+        796072056,
+        672310720,
+        455747076,
+        4141655013
+      ],
+      "worstRotationModeRaw": [
+        796055037,
+        672307855,
+        455726726,
+        4141660989
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 16,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.2984915368110007E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0007934805259797067,
+      "freshContactMaxResidualRaw": 516044,
+      "supportMaxResidualRaw": 516044,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.3368899438058455,
+      "modeKineticJoules": 0.33691288182164797,
+      "oldPotentialJoules": 7.80952884000726,
+      "modePotentialJoules": 7.809447609819472,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "3110269125",
+      "oldKineticNumerator": "53382342434541823110370295808",
+      "modeKineticNumerator": "53385977108229321938712920064",
+      "worstComOldRaw": [
+        4334300847,
+        1727693621,
+        4277292323
+      ],
+      "worstComModeRaw": [
+        4334260147,
+        1727659903,
+        4277310124
+      ],
+      "worstRotationOldRaw": [
+        792088291,
+        670264566,
+        447718162,
+        4143625715
+      ],
+      "worstRotationModeRaw": [
+        792069801,
+        670261437,
+        447695995,
+        4143632152
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 17,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.3745653942352283E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.000857647818871258,
+      "freshContactMaxResidualRaw": 512094,
+      "supportMaxResidualRaw": 512094,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.3804489222987424,
+      "modeKineticJoules": 0.38047383627875886,
+      "oldPotentialJoules": 7.761918033706024,
+      "modePotentialJoules": 7.761832775780931,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "3485383208",
+      "oldKineticNumerator": "60284538088522974857191751680",
+      "modeKineticNumerator": "60288485866238220436143865856",
+      "worstComOldRaw": [
+        4338955810,
+        1719667747,
+        4275217736
+      ],
+      "worstComModeRaw": [
+        4338912632,
+        1719632187,
+        4275236618
+      ],
+      "worstRotationOldRaw": [
+        787836464,
+        668095365,
+        439182828,
+        4145699556
+      ],
+      "worstRotationModeRaw": [
+        787816481,
+        668091983,
+        439158845,
+        4145706439
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 18,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.4511697874554239E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0009220423350479436,
+      "freshContactMaxResidualRaw": 507679,
+      "supportMaxResidualRaw": 507679,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.42686926948279197,
+      "modeKineticJoules": 0.4268962448861976,
+      "oldPotentialJoules": 7.7112963534891605,
+      "modePotentialJoules": 7.711207026150078,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "3884688309",
+      "oldKineticNumerator": "67640135709855884988592947200",
+      "modeKineticNumerator": "67644410133145703779454156800",
+      "worstComOldRaw": [
+        4343854508,
+        1711127016,
+        4273034484
+      ],
+      "worstComModeRaw": [
+        4343808840,
+        1711089593,
+        4273054450
+      ],
+      "worstRotationOldRaw": [
+        783313457,
+        665804273,
+        430140520,
+        4147872696
+      ],
+      "worstRotationModeRaw": [
+        783291962,
+        665800647,
+        430114721,
+        4147880013
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 19,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.5282880735776522E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.000986669822550023,
+      "freshContactMaxResidualRaw": 502775,
+      "supportMaxResidualRaw": 502775,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.4761953985929669,
+      "modeKineticJoules": 0.4762245271164301,
+      "oldPotentialJoules": 7.6576332377735525,
+      "modePotentialJoules": 7.657539802137762,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "4308540409",
+      "oldKineticNumerator": "75456172856536930027764187136",
+      "modeKineticNumerator": "75460788455318419387554201600",
+      "worstComOldRaw": [
+        4348993707,
+        1702064546,
+        4270743771
+      ],
+      "worstComModeRaw": [
+        4348945539,
+        1702025237,
+        4270764823
+      ],
+      "worstRotationOldRaw": [
+        778516031,
+        663392558,
+        420590739,
+        4150141035
+      ],
+      "worstRotationModeRaw": [
+        778493002,
+        663388698,
+        420563125,
+        4150148770
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 20,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.6060096025578977E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0010515247590640808,
+      "freshContactMaxResidualRaw": 497358,
+      "supportMaxResidualRaw": 497358,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.5284730335128841,
+      "modeKineticJoules": 0.5285044131413986,
+      "oldPotentialJoules": 7.600897117285058,
+      "modePotentialJoules": 7.600799523293972,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "4757907536",
+      "oldKineticNumerator": "83739894767130095770805469184",
+      "modeKineticNumerator": "83744867067745273067901812736",
+      "worstComOldRaw": [
+        4354370053,
+        1692473193,
+        4268346843
+      ],
+      "worstComModeRaw": [
+        4354319373,
+        1692431973,
+        4268368987
+      ],
+      "worstRotationOldRaw": [
+        773440829,
+        660861601,
+        410533048,
+        4152500201
+      ],
+      "worstRotationModeRaw": [
+        773416245,
+        660857516,
+        410503620,
+        4152508339
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 21,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.6842960976222045E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0011166523764612234,
+      "freshContactMaxResidualRaw": 491404,
+      "supportMaxResidualRaw": 491404,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.5837490289611773,
+      "modeKineticJoules": 0.5837827596316327,
+      "oldPotentialJoules": 7.541055503999814,
+      "modePotentialJoules": 7.540953706018627,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "5233070762",
+      "oldKineticNumerator": "92498725868160313319604879360",
+      "modeKineticNumerator": "92504070706241427800345018368",
+      "worstComOldRaw": [
+        4359980075,
+        1682345568,
+        4265844990
+      ],
+      "worstComModeRaw": [
+        4359926871,
+        1682302413,
+        4265868229
+      ],
+      "worstRotationOldRaw": [
+        768084397,
+        658212900,
+        399967086,
+        4154945552
+      ],
+      "worstRotationModeRaw": [
+        768058231,
+        658208604,
+        399935847,
+        4154954077
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 22,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.7631738476618314E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0011820742025291607,
+      "freshContactMaxResidualRaw": 484895,
+      "supportMaxResidualRaw": 484895,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.6420712010358592,
+      "modeKineticJoules": 0.6421073837009426,
+      "oldPotentialJoules": 7.478075104998425,
+      "modePotentialJoules": 7.477969053899869,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "5734690625",
+      "oldKineticNumerator": "101740242922795897154481160192",
+      "modeKineticNumerator": "101745976294934735314573328384",
+      "worstComOldRaw": [
+        4365820199,
+        1671674062,
+        4263239539
+      ],
+      "worstComModeRaw": [
+        4365764459,
+        1671628946,
+        4263263876
+      ],
+      "worstRotationOldRaw": [
+        762443190,
+        655448082,
+        388892576,
+        4157472169
+      ],
+      "worstRotationModeRaw": [
+        762415416,
+        655443586,
+        388859527,
+        4157481062
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 23,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.842741122354733E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0012476014077596775,
+      "freshContactMaxResidualRaw": 477807,
+      "supportMaxResidualRaw": 477807,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.7034881436353714,
+      "modeKineticJoules": 0.7035268824831693,
+      "oldPotentialJoules": 7.4119219209533185,
+      "modePotentialJoules": 7.4118115599267185,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "6263951374",
+      "oldKineticNumerator": "111472145941602677804660424704",
+      "modeKineticNumerator": "111478284357060577560417533952",
+      "worstComOldRaw": [
+        4371886751,
+        1660450860,
+        4260531848
+      ],
+      "worstComModeRaw": [
+        4371828461,
+        1660403755,
+        4260557291
+      ],
+      "worstRotationOldRaw": [
+        756513576,
+        652568901,
+        377309338,
+        4160074852
+      ],
+      "worstRotationModeRaw": [
+        756484173,
+        652564221,
+        377274485,
+        4160084094
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 24,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 1.922917879999513E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0013134313475559641,
+      "freshContactMaxResidualRaw": 470120,
+      "supportMaxResidualRaw": 470120,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.7680490546280249,
+      "modeKineticJoules": 0.7680904554968129,
+      "oldPotentialJoules": 7.34256134624593,
+      "modePotentialJoules": 7.342446621041745,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "6820892389",
+      "oldKineticNumerator": "121702230637992492211057459200",
+      "modeKineticNumerator": "121708790867513622332050505728",
+      "worstComOldRaw": [
+        4378175972,
+        1648667966,
+        4257723310
+      ],
+      "worstComModeRaw": [
+        4378115120,
+        1648618844,
+        4257749861
+      ],
+      "worstRotationOldRaw": [
+        750291864,
+        649577248,
+        365217296,
+        4162748121
+      ],
+      "worstRotationModeRaw": [
+        750260801,
+        649572396,
+        365180644,
+        4162757692
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 25,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.003785814154211E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0013795312514614572,
+      "freshContactMaxResidualRaw": 461812,
+      "supportMaxResidualRaw": 461812,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.8358035610173199,
+      "modeKineticJoules": 0.835847732848295,
+      "oldPotentialJoules": 7.269958278397098,
+      "modePotentialJoules": 7.269839130574837,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "7406658446",
+      "oldKineticNumerator": "132438360724562148497259757568",
+      "modeKineticNumerator": "132445360030568256011119886336",
+      "worstComOldRaw": [
+        4384684023,
+        1636317221,
+        4254815338
+      ],
+      "worstComModeRaw": [
+        4384620596,
+        1636266052,
+        4254843004
+      ],
+      "worstRotationOldRaw": [
+        743774298,
+        646475148,
+        352616489,
+        4165486210
+      ],
+      "worstRotationModeRaw": [
+        743741549,
+        646470141,
+        352578040,
+        4165496089
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 26,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.085342631528188E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.001445918541430064,
+      "freshContactMaxResidualRaw": 452870,
+      "supportMaxResidualRaw": 452870,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.9068015447067749,
+      "modeKineticJoules": 0.9068486013465269,
+      "oldPotentialJoules": 7.194077225634828,
+      "modePotentialJoules": 7.193953596521169,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "8021850539",
+      "oldKineticNumerator": "143688440304428600680475787264",
+      "modeKineticNumerator": "143695896726631900655818637312",
+      "worstComOldRaw": [
+        4391406999,
+        1623390323,
+        4251809368
+      ],
+      "worstComModeRaw": [
+        4391340982,
+        1623337078,
+        4251838153
+      ],
+      "worstRotationOldRaw": [
+        736957081,
+        643264771,
+        339507073,
+        4168283066
+      ],
+      "worstRotationModeRaw": [
+        736922617,
+        643259625,
+        339466831,
+        4168293231
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 27,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.167568886539786E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0015125120037609622,
+      "freshContactMaxResidualRaw": 443270,
+      "supportMaxResidualRaw": 443270,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 0.9810929796511468,
+      "modeKineticJoules": 0.981143031007187,
+      "oldPotentialJoules": 7.114882400259376,
+      "modePotentialJoules": 7.114754231413826,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "8666935000",
+      "oldKineticNumerator": "155460388066809802514411552768",
+      "modeKineticNumerator": "155468319020750625888291258368",
+      "worstComOldRaw": [
+        4398340934,
+        1609878851,
+        4248706855
+      ],
+      "worstComModeRaw": [
+        4398272314,
+        1609823501,
+        4248736765
+      ],
+      "worstRotationOldRaw": [
+        729836388,
+        639948429,
+        325889329,
+        4171132349
+      ],
+      "worstRotationModeRaw": [
+        729800181,
+        639943163,
+        325847301,
+        4171142776
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 28,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.2505083938312388E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0015793501743473783,
+      "freshContactMaxResidualRaw": 432999,
+      "supportMaxResidualRaw": 432999,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 1.0587277634092178,
+      "modeKineticJoules": 1.0587809237735217,
+      "oldPotentialJoules": 7.0323378255125135,
+      "modePotentialJoules": 7.0322050547692925,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "9342884859",
+      "oldKineticNumerator": "167762110595498254782521409536",
+      "modeKineticNumerator": "167770534191463034029523075072",
+      "worstComOldRaw": [
+        4405481815,
+        1595774286,
+        4245509266
+      ],
+      "worstComModeRaw": [
+        4405410578,
+        1595716799,
+        4245540305
+      ],
+      "worstRotationOldRaw": [
+        722408372,
+        636528587,
+        311763671,
+        4174027430
+      ],
+      "worstRotationModeRaw": [
+        722370392,
+        636523220,
+        311719864,
+        4174038094
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 29,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.3342106964119095E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0016464200746343467,
+      "freshContactMaxResidualRaw": 422042,
+      "supportMaxResidualRaw": 422042,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 1.1397555624807574,
+      "modeKineticJoules": 1.1398119465703778,
+      "oldPotentialJoules": 6.946407437091693,
+      "modePotentialJoules": 6.946270001819357,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "10050781512",
+      "oldKineticNumerator": "180601477861524441869813022720",
+      "modeKineticNumerator": "180610412277155744133435883520",
+      "worstComOldRaw": [
+        4412825589,
+        1581068031,
+        4242218076
+      ],
+      "worstComModeRaw": [
+        4412751719,
+        1581008375,
+        4242250250
+      ],
+      "worstRotationOldRaw": [
+        714669182,
+        633007853,
+        297130649,
+        4176961391
+      ],
+      "worstRotationModeRaw": [
+        714629400,
+        633002406,
+        297085070,
+        4176972266
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 30,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.4186354785922363E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0017137829684681053,
+      "freshContactMaxResidualRaw": 410387,
+      "supportMaxResidualRaw": 410387,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 1.2242256646459841,
+      "modeKineticJoules": 1.2242853869061003,
+      "oldPotentialJoules": 6.857055177213624,
+      "modePotentialJoules": 6.856913010589778,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "10790971881",
+      "oldKineticNumerator": "193986299825410626436582080512",
+      "modeKineticNumerator": "193995763195271046582658662400",
+      "worstComOldRaw": [
+        4420368172,
+        1565751432,
+        4238834762
+      ],
+      "worstComModeRaw": [
+        4420291655,
+        1565689576,
+        4238868078
+      ],
+      "worstRotationOldRaw": [
+        706614978,
+        629388994,
+        281990954,
+        4179927026
+      ],
+      "worstRotationModeRaw": [
+        706573363,
+        629383486,
+        281943609,
+        4179938084
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 31,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.5038164565497134E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0017813507859707643,
+      "freshContactMaxResidualRaw": 398022,
+      "supportMaxResidualRaw": 398022,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 1.312186828938464,
+      "modeKineticJoules": 1.3122500027790218,
+      "oldPotentialJoules": 6.7642450872808695,
+      "modePotentialJoules": 6.7640981299337,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "11564442513",
+      "oldKineticNumerator": "207924302664427603153679024128",
+      "modeKineticNumerator": "207934312959040364079552135168",
+      "worstComOldRaw": [
+        4428105461,
+        1549815800,
+        4235360803
+      ],
+      "worstComModeRaw": [
+        4428026281,
+        1549751712,
+        4235395266
+      ],
+      "worstRotationOldRaw": [
+        698241940,
+        625674923,
+        266345412,
+        4182916839
+      ],
+      "worstRotationModeRaw": [
+        698198462,
+        625669377,
+        266296311,
+        4182928052
+      ]
+    },
+    {
+      "fixture": "anisotropic6",
+      "tick": 32,
+      "maxPositionBody": 102,
+      "maxPositionMetres": 2.5897509779671607E-05,
+      "maxRotationBody": 102,
+      "maxRotationDegrees": 0.0018492224749054528,
+      "freshContactMaxResidualRaw": 384938,
+      "supportMaxResidualRaw": 384938,
+      "freshContactCount": 6,
+      "newPairCount": 0,
+      "oldKineticJoules": 1.4036871574882,
+      "modeKineticJoules": 1.4037538951973567,
+      "oldPotentialJoules": 6.667941412655637,
+      "modePotentialJoules": 6.6677895952016115,
+      "selectedVelocityIterationBudget": 10,
+      "positionSquaredRaw": "12371880998",
+      "oldKineticNumerator": "222423108465321758994607374336",
+      "modeKineticNumerator": "222433683477455541603026337792",
+      "worstComOldRaw": [
+        4436033340,
+        1533252432,
+        4231797671
+      ],
+      "worstComModeRaw": [
+        4435951482,
+        1533186079,
+        4231833286
+      ],
+      "worstRotationOldRaw": [
+        689546284,
+        621868706,
+        250194994,
+        4185923049
+      ],
+      "worstRotationModeRaw": [
+        689500909,
+        621863147,
+        250144146,
+        4185934388
+      ]
+    }
+  ],
+  "scope": "Stage17.3: unchanged default32Tick traces are common authority, candidate explicit mode alone must satisfy immutable per-body maximum COM S/512, sign-invariant quaternion0.5degree, each-Tick Dynamic kinetic old\u002Bmax(1percent,10microJ*DynamicCount), fresh all-contact/support S/2048. Potential recorded separately. dense64/moving64/general3D anisotropic6, workers1/2/4 exact mode Save/events, midLoad/Fork, mode profile and transactional rejection/retry plus one actual Session. Baseline absence is not mode execution or mode success. First quality failure preserves valid failed JSON and forbids Native/Cost; thresholds are not relaxed. No old143/Numeric/GPU/Console/SDK or general quality/64Hz certification.",
+  "status": "passed"
+}

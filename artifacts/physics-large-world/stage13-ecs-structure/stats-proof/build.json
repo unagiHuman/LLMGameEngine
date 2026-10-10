@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "source": [
+    {
+      "path": "Program.cs",
+      "bytes": 37696,
+      "sha256": "db08ac83276cb8f2ba7311bdb25fff4cb47d72a64cdb62375e247e99c6acd317"
+    },
+    {
+      "path": "StatsProof.csproj",
+      "bytes": 733,
+      "sha256": "735430735cf595e0701e9d8b4f713788d5097a3425e5c2e88bb14338fee48d87"
+    }
+  ],
+  "products": [
+    {
+      "path": "Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "947158142faa4f758d4df2ec8b052ea4414e5cd907a2c742336c51cae6c3a4c4"
+    },
+    {
+      "path": "Engine.Core.pdb",
+      "bytes": 25808,
+      "sha256": "79806b6932e4af7ab361c2b31bd8e805b818301f1fa664c2d81d61c57495441b"
+    },
+    {
+      "path": "Engine.Physics.dll",
+      "bytes": 1092608,
+      "sha256": "b8882105e402b9a5934201f5c3370cdcaab1b64276a4d499e4dcc90488d87fc5"
+    },
+    {
+      "path": "Engine.Physics.pdb",
+      "bytes": 657120,
+      "sha256": "72f396b142c80407f8226440ea1991ad4e360169b069d0775c1eec5d1493b19d"
+    },
+    {
+      "path": "StatsProof.deps.json",
+      "bytes": 1234,
+      "sha256": "b0e067bc3a344004b0641b4b4e0e25307901f3ebdf9149d965ef694c0e6c88bd"
+    },
+    {
+      "path": "StatsProof.dll",
+      "bytes": 51200,
+      "sha256": "64b544a68907a9e6bf541ec00e345a1d1c01418887303fc97a0f18c6328e9df3"
+    },
+    {
+      "path": "StatsProof.exe",
+      "bytes": 162304,
+      "sha256": "e66c2c83fe0a5d4d667d610bfc83d71e59e8c35541e0bf02e2d8fc763aeacf0f"
+    },
+    {
+      "path": "StatsProof.pdb",
+      "bytes": 29520,
+      "sha256": "69006e653c090f237a404f90f9d1627b5b06701fddee0f90d911d7f4bc931a59"
+    },
+    {
+      "path": "StatsProof.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    }
+  ],
+  "frozenReferences": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure\\candidate\\products\\CoreCLR\\Engine.Core.dll",
+      "sha256": "947158142faa4f758d4df2ec8b052ea4414e5cd907a2c742336c51cae6c3a4c4"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage13-ecs-structure\\candidate\\products\\CoreCLR\\Engine.Physics.dll",
+      "sha256": "b8882105e402b9a5934201f5c3370cdcaab1b64276a4d499e4dcc90488d87fc5"
+    }
+  ],
+  "productLedgerSha256": "b08fedbd85ab3f945942b6ce58ac94b9cc20e33167881ca5652393eaa87308d8",
+  "reportSha256": "1261a8fab72e413d37d711b45b69ff604bea388c3f44fe8f748753b2074d23fc",
+  "scope": "Separate small diagnostic compile references the existing frozen v1 candidate Core/Physics DLLs. No production rebuild, original source/product/failure/run JSON changes, private reflection or cost."
+}

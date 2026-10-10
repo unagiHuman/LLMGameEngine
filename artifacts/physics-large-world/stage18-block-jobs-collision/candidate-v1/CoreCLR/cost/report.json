@@ -1,0 +1,1892 @@
+{
+  "schema": 1,
+  "case": "stages-cost",
+  "framework": ".NET 10.0.12",
+  "architecture": "X64",
+  "os": "Microsoft Windows 10.0.26200",
+  "processorCount": 16,
+  "contactCapRaw": 33554432,
+  "anchorAxisLimitCapRaw": 67108864,
+  "qualityContract": "Experimental velocity-only solver: final-pose contact \u003C=1/128m; anchor \u003C=1/64m, hinge axis-vector error and angle-limit violation \u003C=1/64. Looser than the existing strict contact1/2048m contract. Worker and collision equivalence claims are limited to the explicit stage fixtures. No cross-backend bit identity, crossCPU, host64Hz or512ragdoll certification.",
+  "warmTicks": 16,
+  "measuredTicks": 16,
+  "windows": [
+    {
+      "fixture": "ragdoll4",
+      "bodyCount": 60,
+      "jointCount": 56,
+      "planeCount": 1,
+      "ragdollCount": 4,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "scalar-canonical-full",
+      "jointSolveMode": "ScalarRows",
+      "constraintSchedule": "Canonical",
+      "collisionMode": "FullSubsteps",
+      "workers": 0,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 131.4243,
+      "meanMilliseconds": 8.186681250000001,
+      "medianMilliseconds": 7.5951,
+      "p95Milliseconds": 13.4738,
+      "maxMilliseconds": 13.4738,
+      "allThreadAllocatedBytes": 4375168,
+      "allocatedBytesPerTick": 273448,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 7.5459,
+          "allocatedBytes": 244976,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 7.4811,
+          "allocatedBytes": 236776,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 7.3217,
+          "allocatedBytes": 245232,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 7.4419,
+          "allocatedBytes": 269320,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 8.1712,
+          "allocatedBytes": 277776,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 7.7682,
+          "allocatedBytes": 277776,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 7.6121,
+          "allocatedBytes": 277776,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 7.5683,
+          "allocatedBytes": 277520,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 7.9511,
+          "allocatedBytes": 277776,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 9.8754,
+          "allocatedBytes": 277776,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 7.9655,
+          "allocatedBytes": 277616,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 7.5951,
+          "allocatedBytes": 277520,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 7.5185,
+          "allocatedBytes": 237032,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 7.3994,
+          "allocatedBytes": 244976,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 13.4738,
+          "allocatedBytes": 326720,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 8.2977,
+          "allocatedBytes": 343120,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "cae91b97d02aa8bb2b1eaaefe1f5ca1511c318ca7fe3d5fdddc77090376b373e",
+      "untimedInitialAndTickSaveTraceSha256": "6f03ca00f16325f88d803981674534fae14ecd7ace29e19c439aac51a2a008bf",
+      "freshContactMaxRaw": 6670029,
+      "anchorMaxRaw": 819724,
+      "axisVectorMaxRaw": 10892,
+      "limitViolationMaxRaw": 830,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2798927902,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 0,
+      "maximumColorWidth": 0,
+      "scheduledJobCount": 0,
+      "scheduleReused": false,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 0
+    },
+    {
+      "fixture": "ragdoll4",
+      "bodyCount": 60,
+      "jointCount": 56,
+      "planeCount": 1,
+      "ragdollCount": 4,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-canonical-full",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Canonical",
+      "collisionMode": "FullSubsteps",
+      "workers": 0,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 122.8757,
+      "meanMilliseconds": 7.677875,
+      "medianMilliseconds": 7.1554,
+      "p95Milliseconds": 9.8796,
+      "maxMilliseconds": 9.8796,
+      "allThreadAllocatedBytes": 4373776,
+      "allocatedBytesPerTick": 273361,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 8.9441,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 8.3354,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 8.7251,
+          "allocatedBytes": 237800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 9.2987,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 9.8796,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 9.8584,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 9.3248,
+          "allocatedBytes": 273592,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 8.4195,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 7.1554,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 6.6408,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 6.4892,
+          "allocatedBytes": 287000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 6.132,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 5.713,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 5.5892,
+          "allocatedBytes": 237800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 6.4125,
+          "allocatedBytes": 328000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 5.9283,
+          "allocatedBytes": 344400,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "34d6d7f73a97f0df13439e526bc368ad86011bcdac664358c0f2dd57cd305d7c",
+      "untimedInitialAndTickSaveTraceSha256": "76741341aa9501f0fda0f9d6edbb3e8e8b94cfbefc75a0a8ade7b80a39490070",
+      "freshContactMaxRaw": 7296913,
+      "anchorMaxRaw": 886890,
+      "axisVectorMaxRaw": 11599,
+      "limitViolationMaxRaw": 842,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799361684,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 0,
+      "maximumColorWidth": 0,
+      "scheduledJobCount": 0,
+      "scheduleReused": false,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 0
+    },
+    {
+      "fixture": "ragdoll4",
+      "bodyCount": 60,
+      "jointCount": 56,
+      "planeCount": 1,
+      "ragdollCount": 4,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-colored-serial-full",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Colored",
+      "collisionMode": "FullSubsteps",
+      "workers": 0,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 99.0852,
+      "meanMilliseconds": 6.19041875,
+      "medianMilliseconds": 5.912,
+      "p95Milliseconds": 9.6182,
+      "maxMilliseconds": 9.6182,
+      "allThreadAllocatedBytes": 4375056,
+      "allocatedBytesPerTick": 273441,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 5.1877,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 5.7093,
+          "allocatedBytes": 237800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 5.6099,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 5.8193,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 6.1959,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 5.914,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 6.3005,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 5.932,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 5.8195,
+          "allocatedBytes": 278800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 6.4773,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 5.8788,
+          "allocatedBytes": 287000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 5.912,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 6.008,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 5.6811,
+          "allocatedBytes": 246000,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 6.9832,
+          "allocatedBytes": 319800,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 9.6182,
+          "allocatedBytes": 347584,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "0fa3071bf0419ec691b6393b7981c207a73d04f4f1e6308ecd7ab50b4eb75afc",
+      "untimedInitialAndTickSaveTraceSha256": "d1f6a2f7b245c465fcfcc43c888b20da99f9a4892362058f3ca811a071390fe7",
+      "freshContactMaxRaw": 7342360,
+      "anchorMaxRaw": 1440766,
+      "axisVectorMaxRaw": 66344,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799741830,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 0,
+      "scheduleReused": true,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448
+    },
+    {
+      "fixture": "ragdoll4",
+      "bodyCount": 60,
+      "jointCount": 56,
+      "planeCount": 1,
+      "ragdollCount": 4,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-colored-jobs4-full",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Colored",
+      "collisionMode": "FullSubsteps",
+      "workers": 4,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 106.9716,
+      "meanMilliseconds": 6.68421875,
+      "medianMilliseconds": 6.5342,
+      "p95Milliseconds": 7.7304,
+      "maxMilliseconds": 7.7304,
+      "allThreadAllocatedBytes": 5286560,
+      "allocatedBytesPerTick": 330410,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 6.827,
+          "allocatedBytes": 303400,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 6.4046,
+          "allocatedBytes": 295272,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 6.4713,
+          "allocatedBytes": 303400,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 6.4806,
+          "allocatedBytes": 352600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 6.4804,
+          "allocatedBytes": 352632,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 6.4953,
+          "allocatedBytes": 336200,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 6.4775,
+          "allocatedBytes": 328024,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 6.5284,
+          "allocatedBytes": 336200,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 6.7309,
+          "allocatedBytes": 325040,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 6.7594,
+          "allocatedBytes": 344320,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 7.7304,
+          "allocatedBytes": 369032,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 6.6564,
+          "allocatedBytes": 385424,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 6.5342,
+          "allocatedBytes": 278816,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 6.5882,
+          "allocatedBytes": 278848,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 6.7452,
+          "allocatedBytes": 336232,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 7.0377,
+          "allocatedBytes": 360824,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "0fa3071bf0419ec691b6393b7981c207a73d04f4f1e6308ecd7ab50b4eb75afc",
+      "untimedInitialAndTickSaveTraceSha256": "d1f6a2f7b245c465fcfcc43c888b20da99f9a4892362058f3ca811a071390fe7",
+      "freshContactMaxRaw": 7342360,
+      "anchorMaxRaw": 1440766,
+      "axisVectorMaxRaw": 66344,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799741830,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 320,
+      "scheduleReused": true,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448
+    },
+    {
+      "fixture": "ragdoll4",
+      "bodyCount": 60,
+      "jointCount": 56,
+      "planeCount": 1,
+      "ragdollCount": 4,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-colored-jobs4-swept",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Colored",
+      "collisionMode": "SweptPairs",
+      "workers": 4,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 93.3733,
+      "meanMilliseconds": 5.83448125,
+      "medianMilliseconds": 5.6509,
+      "p95Milliseconds": 7.1952,
+      "maxMilliseconds": 7.1952,
+      "allThreadAllocatedBytes": 4552368,
+      "allocatedBytesPerTick": 284523,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 5.6509,
+          "allocatedBytes": 246008,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 5.4904,
+          "allocatedBytes": 246016,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 5.5697,
+          "allocatedBytes": 254264,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 5.6314,
+          "allocatedBytes": 303408,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 6.9108,
+          "allocatedBytes": 287032,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 7.1952,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 5.5107,
+          "allocatedBytes": 278856,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 5.4433,
+          "allocatedBytes": 270632,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 5.537,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 5.5395,
+          "allocatedBytes": 270600,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 5.8777,
+          "allocatedBytes": 311616,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 5.6594,
+          "allocatedBytes": 319824,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 5.6803,
+          "allocatedBytes": 270624,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 5.797,
+          "allocatedBytes": 269944,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 5.8607,
+          "allocatedBytes": 328016,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 5.9977,
+          "allocatedBytes": 344456,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "b00f70188915d269d561e7d0b450c4515b716c17f215163d2217795fca36ad38",
+      "untimedInitialAndTickSaveTraceSha256": "d7d95176b66c3284f9d62a8688ef5ebdf62cabde08c14f319c23f6e3b74c4286",
+      "freshContactMaxRaw": 7342360,
+      "anchorMaxRaw": 1440766,
+      "axisVectorMaxRaw": 66344,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799741830,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 320,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448
+    },
+    {
+      "fixture": "dense64",
+      "bodyCount": 64,
+      "jointCount": 0,
+      "planeCount": 1,
+      "ragdollCount": 0,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "scalar-canonical-full",
+      "jointSolveMode": "ScalarRows",
+      "constraintSchedule": "Canonical",
+      "collisionMode": "FullSubsteps",
+      "workers": 0,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 791.2763,
+      "meanMilliseconds": 49.45179999999999,
+      "medianMilliseconds": 49.2621,
+      "p95Milliseconds": 52.7941,
+      "maxMilliseconds": 52.7941,
+      "allThreadAllocatedBytes": 152803320,
+      "allocatedBytesPerTick": 9550207.5,
+      "collections": [
+        12,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 49.5218,
+          "allocatedBytes": 9665936,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 52.4123,
+          "allocatedBytes": 9712840,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 52.7941,
+          "allocatedBytes": 9729072,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 48.7125,
+          "allocatedBytes": 9485392,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 48.4379,
+          "allocatedBytes": 9423792,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 47.219,
+          "allocatedBytes": 9616216,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 48.9296,
+          "allocatedBytes": 9472944,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 49.0779,
+          "allocatedBytes": 9471376,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 50.9575,
+          "allocatedBytes": 9851536,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 49.5625,
+          "allocatedBytes": 9447568,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 47.3752,
+          "allocatedBytes": 9460856,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 48.3616,
+          "allocatedBytes": 9490488,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 49.2621,
+          "allocatedBytes": 9653664,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 49.3949,
+          "allocatedBytes": 9422880,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 49.8049,
+          "allocatedBytes": 9460656,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 49.405,
+          "allocatedBytes": 9434568,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "145507895d608a95fd64d4aed0de1e73a624b62ec58e090a0dc74cdc924ae9ca",
+      "untimedInitialAndTickSaveTraceSha256": "7c8e51345c7fe25976e76a41010b918ae301973fed206b1f228542ee0e8cb7c0",
+      "freshContactMaxRaw": 664227,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1031,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 0,
+      "maximumColorWidth": 0,
+      "scheduledJobCount": 0,
+      "scheduleReused": false,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 1011,
+      "constraintCount": 1011,
+      "rowCount": 3033,
+      "nonconflictProofCount": 0
+    },
+    {
+      "fixture": "dense64",
+      "bodyCount": 64,
+      "jointCount": 0,
+      "planeCount": 1,
+      "ragdollCount": 0,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-canonical-full",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Canonical",
+      "collisionMode": "FullSubsteps",
+      "workers": 0,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 808.6081,
+      "meanMilliseconds": 50.534524999999995,
+      "medianMilliseconds": 50.2643,
+      "p95Milliseconds": 53.9804,
+      "maxMilliseconds": 53.9804,
+      "allThreadAllocatedBytes": 152807352,
+      "allocatedBytesPerTick": 9550459.5,
+      "collections": [
+        12,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 51.2371,
+          "allocatedBytes": 9673368,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 50.9735,
+          "allocatedBytes": 9708032,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 49.9863,
+          "allocatedBytes": 9724216,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 52.2821,
+          "allocatedBytes": 9486712,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 50.2355,
+          "allocatedBytes": 9427320,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 50.2643,
+          "allocatedBytes": 9616272,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 50.6794,
+          "allocatedBytes": 9467560,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 48.8899,
+          "allocatedBytes": 9476400,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 51.0299,
+          "allocatedBytes": 9851600,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 53.9804,
+          "allocatedBytes": 9443592,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 51.4543,
+          "allocatedBytes": 9463608,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 50.0853,
+          "allocatedBytes": 9490528,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 50.7761,
+          "allocatedBytes": 9654864,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 48.9583,
+          "allocatedBytes": 9423928,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 48.9972,
+          "allocatedBytes": 9465248,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 48.7228,
+          "allocatedBytes": 9430592,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "46d1289f91c323d757ea7389b756ea874697b1d93ab76c01d9de5742caa8e199",
+      "untimedInitialAndTickSaveTraceSha256": "1b146c81bce02fab1f777b57f4d0f62107971f38b11da894728eaec6a196a34a",
+      "freshContactMaxRaw": 664227,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1031,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 0,
+      "maximumColorWidth": 0,
+      "scheduledJobCount": 0,
+      "scheduleReused": false,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 1011,
+      "constraintCount": 1011,
+      "rowCount": 3033,
+      "nonconflictProofCount": 0
+    },
+    {
+      "fixture": "dense64",
+      "bodyCount": 64,
+      "jointCount": 0,
+      "planeCount": 1,
+      "ragdollCount": 0,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-colored-serial-full",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Colored",
+      "collisionMode": "FullSubsteps",
+      "workers": 0,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 821.1067,
+      "meanMilliseconds": 51.31714375000001,
+      "medianMilliseconds": 50.523,
+      "p95Milliseconds": 55.1596,
+      "maxMilliseconds": 55.1596,
+      "allThreadAllocatedBytes": 153353064,
+      "allocatedBytesPerTick": 9584566.5,
+      "collections": [
+        13,
+        1,
+        1
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 50.3744,
+          "allocatedBytes": 9610352,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 50.2251,
+          "allocatedBytes": 9544712,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 51.297,
+          "allocatedBytes": 9519976,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 50.8379,
+          "allocatedBytes": 9805384,
+          "gen0": 2,
+          "gen1": 1,
+          "gen2": 1
+        },
+        {
+          "tick": 21,
+          "milliseconds": 50.0066,
+          "allocatedBytes": 9563616,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 52.4841,
+          "allocatedBytes": 9544328,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 53.2498,
+          "allocatedBytes": 9538904,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 55.1596,
+          "allocatedBytes": 9788424,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 53.7911,
+          "allocatedBytes": 9472960,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 53.0444,
+          "allocatedBytes": 9519032,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 50.523,
+          "allocatedBytes": 9533752,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 50.4196,
+          "allocatedBytes": 9587192,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 51.7092,
+          "allocatedBytes": 9780184,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 49.0073,
+          "allocatedBytes": 9525312,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 49.8624,
+          "allocatedBytes": 9497616,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 49.0828,
+          "allocatedBytes": 9524608,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "316e6ca9afb62323ca4f13f2b92d20f1d8a97e979cb9c560cf0af1dab0a5d930",
+      "untimedInitialAndTickSaveTraceSha256": "11e0cd04775a850ae8b7617aa34a2281b3a1ac60dc8a3887d25e389043c65c9c",
+      "freshContactMaxRaw": 608959,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1024,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 36,
+      "maximumColorWidth": 37,
+      "scheduledJobCount": 0,
+      "scheduleReused": false,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 1007,
+      "constraintCount": 1007,
+      "rowCount": 3021,
+      "nonconflictProofCount": 6968
+    },
+    {
+      "fixture": "dense64",
+      "bodyCount": 64,
+      "jointCount": 0,
+      "planeCount": 1,
+      "ragdollCount": 0,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-colored-jobs4-full",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Colored",
+      "collisionMode": "FullSubsteps",
+      "workers": 4,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 904.3377,
+      "meanMilliseconds": 56.51950625,
+      "medianMilliseconds": 55.5176,
+      "p95Milliseconds": 63.1229,
+      "maxMilliseconds": 63.1229,
+      "allThreadAllocatedBytes": 176224848,
+      "allocatedBytesPerTick": 11014053,
+      "collections": [
+        15,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 63.1229,
+          "allocatedBytes": 11065168,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 60.6689,
+          "allocatedBytes": 10979392,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 55.5176,
+          "allocatedBytes": 10932544,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 57.1377,
+          "allocatedBytes": 11232456,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 53.2342,
+          "allocatedBytes": 10997792,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 53.7546,
+          "allocatedBytes": 10957216,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 52.8489,
+          "allocatedBytes": 10948656,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 55.2619,
+          "allocatedBytes": 11201328,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 58.7527,
+          "allocatedBytes": 10921376,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 56.0074,
+          "allocatedBytes": 10948800,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 61.8943,
+          "allocatedBytes": 10944008,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 56.4351,
+          "allocatedBytes": 11009928,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 60.6438,
+          "allocatedBytes": 11223512,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 53.7485,
+          "allocatedBytes": 10945200,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 53.0098,
+          "allocatedBytes": 10930832,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 52.2738,
+          "allocatedBytes": 10968448,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "316e6ca9afb62323ca4f13f2b92d20f1d8a97e979cb9c560cf0af1dab0a5d930",
+      "untimedInitialAndTickSaveTraceSha256": "11e0cd04775a850ae8b7617aa34a2281b3a1ac60dc8a3887d25e389043c65c9c",
+      "freshContactMaxRaw": 608959,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1024,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 36,
+      "maximumColorWidth": 37,
+      "scheduledJobCount": 3856,
+      "scheduleReused": false,
+      "broadphaseBuilds": 5,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 0,
+      "contactCount": 1007,
+      "constraintCount": 1007,
+      "rowCount": 3021,
+      "nonconflictProofCount": 6968
+    },
+    {
+      "fixture": "dense64",
+      "bodyCount": 64,
+      "jointCount": 0,
+      "planeCount": 1,
+      "ragdollCount": 0,
+      "gravityRaw": [
+        0,
+        -8589934592,
+        0
+      ],
+      "fixtureScope": "Fixed public primitive metadata and impulse sequence; no sleep/motors; adjacent Joint endpoint pairs excluded. Ragdoll fixtures retain the existing15Body/14Joint recipe. Chain and pair fixtures have their own explicit zero or boundary gravity.",
+      "stage": "block-colored-jobs4-swept",
+      "jointSolveMode": "LocalBlocks",
+      "constraintSchedule": "Colored",
+      "collisionMode": "SweptPairs",
+      "workers": 4,
+      "substeps": 4,
+      "velocityIterations": 8,
+      "windowMilliseconds": 850.8308,
+      "meanMilliseconds": 53.175112500000004,
+      "medianMilliseconds": 52.9391,
+      "p95Milliseconds": 54.5042,
+      "maxMilliseconds": 54.5042,
+      "allThreadAllocatedBytes": 157316304,
+      "allocatedBytesPerTick": 9832269,
+      "collections": [
+        13,
+        0,
+        0
+      ],
+      "ticks": [
+        {
+          "tick": 17,
+          "milliseconds": 53.8669,
+          "allocatedBytes": 9890848,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 18,
+          "milliseconds": 51.8741,
+          "allocatedBytes": 9816192,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 19,
+          "milliseconds": 52.5867,
+          "allocatedBytes": 9782192,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 20,
+          "milliseconds": 54.1966,
+          "allocatedBytes": 9937168,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 21,
+          "milliseconds": 54.0914,
+          "allocatedBytes": 9837576,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 22,
+          "milliseconds": 52.9391,
+          "allocatedBytes": 9818448,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 23,
+          "milliseconds": 52.4533,
+          "allocatedBytes": 9801312,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 24,
+          "milliseconds": 54.2586,
+          "allocatedBytes": 9876872,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 25,
+          "milliseconds": 51.4502,
+          "allocatedBytes": 9768408,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 26,
+          "milliseconds": 53.9769,
+          "allocatedBytes": 9800600,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 27,
+          "milliseconds": 54.3826,
+          "allocatedBytes": 9799672,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 28,
+          "milliseconds": 52.2487,
+          "allocatedBytes": 9838464,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 29,
+          "milliseconds": 54.5042,
+          "allocatedBytes": 9921192,
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 30,
+          "milliseconds": 51.5039,
+          "allocatedBytes": 9820976,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 31,
+          "milliseconds": 52.3788,
+          "allocatedBytes": 9766696,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        {
+          "tick": 32,
+          "milliseconds": 54.0898,
+          "allocatedBytes": 9816120,
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        }
+      ],
+      "status": "passed",
+      "failure": null,
+      "untimedMeasuredQualityTicks": 16,
+      "finalSaveSha256": "e664a32e3f87612ffed2c3718522080ebfc3201b3827adae33fae2fbd7abdc6c",
+      "untimedInitialAndTickSaveTraceSha256": "3bf36febe316720a73d77cc1a83b675ad67c7fdffe0ec964c4dcf77cc5c11935",
+      "freshContactMaxRaw": 608959,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1024,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 36,
+      "maximumColorWidth": 37,
+      "scheduledJobCount": 3856,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 1007,
+      "constraintCount": 1007,
+      "rowCount": 3021,
+      "nonconflictProofCount": 6968
+    }
+  ],
+  "passedCells": 10,
+  "plannedCells": 10,
+  "workerFullTraceComparisons": 2,
+  "sweptFullTraceComparisons": 2,
+  "comparisonComplete": true,
+  "scope": "Five fixed stages per ragdoll4/dense64, one window each, warm16/measure16, naturalGC/JIT. Scalar/LocalBlocks and Canonical/Colored have separate quality contracts with the same experimental hardcaps; their states need not be identical. Colored serial/Jobs4 and Full/Swept compare32 replay snapshots exactly, normalizing only collision-mode bytes through public Load/Save. Timed body includes Step/StepJobs and its own final fresh quality check; Save/getter/hash/JSON/independent oracle are outside timing. All-thread allocation and16 raw Tick samples retained, failed cells retain successful samples without speed ratios. No previous production comparison or512ragdoll result.",
+  "status": "passed"
+}

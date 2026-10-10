@@ -1,0 +1,22 @@
+{
+  "beforeCommit": "2042da8",
+  "cleanup": {
+    "reparsePoints": 0,
+    "remainingBytes": 251607.0,
+    "target": "stage1/.work",
+    "removedFiles": 757,
+    "removedBytes": 29103044.0,
+    "sharedToolsUntouched": true,
+    "remainingFiles": 5
+  },
+  "sourceDiagnosticMatches": 10,
+  "limits": "Test256 only. No 1000/4000 capacity or long-term real-time claim.",
+  "stage": "Mutable batch / Pose / deferred snapshot first increment",
+  "buildErrors": 0,
+  "baselineReportSha256": "8d43e64265295571af6e1ddee9840eca77fe2abc73b149993ed40597075fd406",
+  "focusedAfter": 52,
+  "focusedBefore": 25,
+  "status": "passed",
+  "buildWarnings": 0,
+  "comparisonReportSha256": "1f85551dc0b6c083cb9aecb79d07bb52cff9c60ef516d9bbd6153876c5c0e5d3"
+}

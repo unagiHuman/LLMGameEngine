@@ -69,10 +69,12 @@ public sealed partial class RigidDynamicsWorld
     }
     private RigidContact[] ComputeContactsFor(ContactBody[] bodies)
     {
-        var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded, BodyCapacity);
-        if (ScaleProfileEnabled && baseline.Length > MaximumCache) throw new RigidBodyException("WORLD_SCALE_CONTACT_COUNT");
+        var baseline = RigidContactWorld.ContactsForAcceptedTopology(bodies, _planes, _indices, _physicalExcluded,
+            BodyCapacity, PhysicalPairAllowed, _physicalBodyIndex, ContactCapacity,
+            LargeScaleProfileEnabled ? CandidateCapacity : int.MaxValue, PlaneContactRowProvider());
+        if (ScaleProfileEnabled && baseline.Length > ContactCapacity) throw new RigidBodyException("WORLD_SCALE_CONTACT_COUNT");
         if (_meshes.Length == 0) return baseline;
-        if (baseline.Length > MaximumCache) throw new RigidBodyException("MESH_CONTACT_COUNT");
+        if (baseline.Length > ContactCapacity) throw new RigidBodyException("MESH_CONTACT_COUNT");
         var merged = new List<RigidContact>(baseline);
         var enabled=MeshCcdProfile?JointClosure(bodies,_continuousBodies.Concat(KinematicProfile?KinematicAffected(bodies,baseline):[])):[];
         foreach (var body in bodies) if (!body.IsStatic) foreach (var mesh in _meshes)
@@ -89,7 +91,7 @@ public sealed partial class RigidDynamicsWorld
                     &&RigidContactSolver.NormalVelocity(body,Read(bodies,c.BodyB),c).Raw>=0)continue;
                 merged.Add(c);
             }
-            if (merged.Count > MaximumCache) throw new RigidBodyException("MESH_CONTACT_COUNT");
+            if (merged.Count > ContactCapacity) throw new RigidBodyException("MESH_CONTACT_COUNT");
         }
         var result = merged.OrderBy(c => c.BodyA).ThenBy(c => c.BodyB).ThenBy(c => c.ChildA).ThenBy(c => c.ChildB).ThenBy(c => c.FeatureId).ToArray();
         for (int i = 1; i < result.Length; i++)

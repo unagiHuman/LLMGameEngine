@@ -1,0 +1,226 @@
+{
+  "status": "passed",
+  "baseline": "1b56241",
+  "ledgers": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "ledger": "baseline/product-CoreCLR.json",
+      "sha256": "a7fb5d0d0e710edf21dc567bbd5e0d8e91cb54a1ae8efa180277bdf1cf0a770a",
+      "sourceCount": 234,
+      "productCount": 20,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "ledger": "baseline/product-NativeAOT.json",
+      "sha256": "41f358ec09fa8aee8b8cd423d305f8cd421dd579b657442dd9d8682c943e3bbb",
+      "sourceCount": 234,
+      "productCount": 7,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "d0baf0b7c71251ecbc3c7ac035e5c0bdc0e3fb90da92f0de61a74258b6443754",
+      "sourceCount": 236,
+      "productCount": 20,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "ledger": "candidate/product-NativeAOT.json",
+      "sha256": "f5955a41afb9bf2902a1ac714d231cd5638db18adf95752a57de7787bf4e414f",
+      "sourceCount": 236,
+      "productCount": 7,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "f07ac02d7ae4357c17a1c1f8c210703e65d7ddda436a5e56a77a5ccf9efdb6da",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final/costpool/run.json",
+      "sha256": "7e8cffa41c98f0e736793a4ca310b83d0e1e4f1bd97a2d94a3f920d735d76709",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/verify/run.json",
+      "sha256": "19b950f7aab2e5e21c69619fe1425a097e606edf0e09f70838f45c4538aaf4d2",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/costpool/run.json",
+      "sha256": "486969ca2d4fdaa65ba384aa9bb0243618717dc479368e664a815037f71a97b7",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    }
+  ],
+  "worldChecks": [
+    {
+      "variant": "baseline",
+      "CoreCLR": 69,
+      "NativeAOT": 69,
+      "authorityEntries": 22,
+      "crossRuntimeEqual": true
+    },
+    {
+      "variant": "candidate",
+      "CoreCLR": 101,
+      "NativeAOT": 101,
+      "authorityEntries": 22,
+      "crossRuntimeEqual": true
+    }
+  ],
+  "crossRuntimeAuthorityEqual": true,
+  "presentCommonCostAuthorityEqual": true,
+  "commonCostCellsPerVariant": 1,
+  "costPool": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 47.64220624999999,
+      "p95Milliseconds": 62.1142,
+      "maxMilliseconds": 63.4013,
+      "allocatedBytesPerTick": 10767755.5,
+      "Gen2": 53,
+      "exceed15_625": 32
+    },
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 15.999578125000003,
+      "p95Milliseconds": 21.7141,
+      "maxMilliseconds": 21.9596,
+      "allocatedBytesPerTick": 13462992.5,
+      "Gen2": 26,
+      "exceed15_625": 11
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 92.248040625,
+      "p95Milliseconds": 98.2576,
+      "maxMilliseconds": 99.8909,
+      "allocatedBytesPerTick": 10700936.5,
+      "Gen2": 54,
+      "exceed15_625": 32
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 48.48519375,
+      "p95Milliseconds": 62.8432,
+      "maxMilliseconds": 63.3152,
+      "allocatedBytesPerTick": 11222309.25,
+      "Gen2": 52,
+      "exceed15_625": 32
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 17.749096875000003,
+      "p95Milliseconds": 34.0756,
+      "maxMilliseconds": 35.1554,
+      "allocatedBytesPerTick": 13619287.25,
+      "Gen2": 23,
+      "exceed15_625": 19
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 4,
+      "explicitPosition": false,
+      "meanMilliseconds": 95.21420937500001,
+      "p95Milliseconds": 101.2934,
+      "maxMilliseconds": 102.5278,
+      "allocatedBytesPerTick": 11456697.25,
+      "Gen2": 53,
+      "exceed15_625": 32
+    }
+  ],
+  "unchangedEcsSessionSources": [
+    {
+      "path": "src/Engine.Simulation/EcsBatchOperations.cs",
+      "sha256": "e71704a0b43df64302a6dfeee623942547851d7427fd45c09fd6b66c3cee9d18",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsPagedComponentSet.cs",
+      "sha256": "7e47d2bf7720326177309314077d7391cbd94dd37e5cddfd47f4f08d948fa048",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsRagdollOwnedCandidate.cs",
+      "sha256": "6f112e6df287ef1be6ce35ff1d4f6e46e3cde6dc0d664da2abc35300d20b529b",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsSnapshot.cs",
+      "sha256": "bf7edc078b9aadf37a7fa8530fccae199d3ed315b21f3acb0c763113d8fac20a",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsStepChanges.cs",
+      "sha256": "45945ad5eb4ed6fd8fdd4cd3fdbcde57ca931a4e0ff8e2854eeaa92cc5ecb6fc",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsWorld.cs",
+      "sha256": "1e19cae338b53c60a5ad7cdf12fae5719c3be73879a18a9955ac421e16d5565b",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Simulation/EcsNumericColumns.cs",
+      "sha256": "439ef688edba9886e28f284e65082ae09185eba787e4539238b8b1777aa978a9",
+      "v2v3CheckoutEqual": true
+    },
+    {
+      "path": "src/Engine.Physics.Session/MutableRigidSession.cs",
+      "sha256": "7983a0ec06f8439acfa33eee67319a3e92c422dfa120a3191258ab41bcdd940d",
+      "v2v3CheckoutEqual": true
+    }
+  ],
+  "numericSessionEvidence": {
+    "revision": "stage14-ecs-residuals-v2",
+    "CoreCLRBaselineChecks": 26,
+    "CoreCLRCandidateChecks": 42,
+    "NativeAOTBaselineChecks": 26,
+    "NativeAOTCandidateChecks": 42,
+    "v3Rerun": false,
+    "reason": "Eight ECS/MutableSession source SHA unchanged. Real Session65 fixture is raw Sphere radius1/8m, 2m grid, gravity0, no plane/mesh/joint/CCD; max horizontal relative movement within the 64Tick/1second cost window is below1/32m X and1/128m Z versus1/4m diameter and2m spacing. Geometry.Length0 is below the64 geometry position-wave gate, no support/body contacts, and no GroupWitnesses capacity pool is used. This applicability is source/math inference; v2 raw Session reports contain no adoption counters and are unchanged. Source identity is not a substitute for broader new certification."
+  },
+  "foregroundRunsEnded": true,
+  "furtherBuildCostRun": false,
+  "legacyPhaseOld143GpuSdkRun": false,
+  "scope": "v3 witness-capacity pool follow-up only. New World4fixture both runtime verification and Core2/Native1 CostPool cells. All unfavorable v2/v3 costs retained; no rerun search for a favorable value. Candidate source checkout match audited before parent default-opt-out patch. Parent owns further adoption decision."
+}

@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "NativeAOT-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-block-jobs-collision\\candidate-v1\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "stages-verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-block-jobs-collision\\candidate-v1\\NativeAOT\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 19974.9765
+    }
+  ],
+  "productLedgerSha256": "1d669ea3109db98ecae432d727cb1cdea5a3b9604554887f0c40f546bcee5422"
+}

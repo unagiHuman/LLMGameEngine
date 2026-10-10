@@ -1,0 +1,219 @@
+{
+  "status": "passed",
+  "stage": "Step1",
+  "revision": "v2",
+  "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+  "costScope": "Serial",
+  "eligibilityPolicy": "owner layout-null Geometry Box with no Joint and deferred angular-speed check, scheduler null or worker1 only; no proof arrays for Jobs2/4 or private islands",
+  "ledgers": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "stage": "Step1",
+      "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+      "ledger": "baseline/product-CoreCLR.json",
+      "sha256": "bdd3fdf4ddb1bd2b3e909d47da4df11827f93c42c3f12a983cb88764105f2393",
+      "sourceCount": 160,
+      "productCount": 11,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "baseline/.work/baseline-CoreCLR-build.log",
+      "compileLogSha256": "8cda632034eb7744d460ca92b466681732294168db825ae568464eb21d7afa25"
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "stage": "Step1",
+      "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+      "ledger": "baseline/product-NativeAOT.json",
+      "sha256": "baba25f5a2ce8e16c3b3adec5cc1e50ce27176d1f2fb03a7c2de2191e623cef9",
+      "sourceCount": 160,
+      "productCount": 4,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "baseline/.work/baseline-NativeAOT-publish.log",
+      "compileLogSha256": "79963954385ee031aff2bd42fa1db1c29a3c1370b6233b9ac7a7a5f3e8797d6f"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "stage": "Step1",
+      "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "09d59d4a98f349350cb3b0a117c09f511999f7677467ede86f07f888493aecd1",
+      "sourceCount": 160,
+      "productCount": 11,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "candidate/.work/candidate-CoreCLR-build.log",
+      "compileLogSha256": "2c0a2b5867ff3420f1e07244d83395225276192ad60518888569c99e9a8cca61"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "stage": "Step1",
+      "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+      "ledger": "candidate/product-NativeAOT.json",
+      "sha256": "25d3510ef3cd66b9bf759b7a9795fdff359863fa45d5ad1da1f9c991403621b7",
+      "sourceCount": 160,
+      "productCount": 4,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "candidate/.work/candidate-NativeAOT-publish.log",
+      "compileLogSha256": "903ff7f64ac51f5454a032d1e646e75013513be8f8166018015aa301b83e8184"
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "c65498a545c6b8448e1ea9ab5693b1174d8b9a4cb0cfc7c0d9b873882d6d9a63",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final/cost/run.json",
+      "sha256": "d1a17edb13c3bc8b8a3810dcc6ff81aeddcc7a8f8c03883b57f20af769763a19",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/verify/run.json",
+      "sha256": "ac962e444295c0a6e3167d835819679cbb2f077d2725da3fb3a87ebecf73fcbe",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final-native/cost/run.json",
+      "sha256": "52345c197fc0228e3e701a745efebb496314d95cd968276f2e86b1b54e61dc96",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    }
+  ],
+  "commonDiagnosticEqual": true,
+  "changedProductionSources": [
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "61f285e9e2e983c58942b323ddf7ddcf6536073b9813a33735f61cb9c52a724d"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumns.cs",
+      "sha256": "ac144d7555d1ba25293c0d7a33e10dd995fe685bb15034839652eaafc929bb12"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumnSolve.cs",
+      "sha256": "55625fcc9d28ea0fd12d25c91c9da4b275c2ca7f32b7f814f01486e6a738ff8c"
+    }
+  ],
+  "worldChecks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "checks": 117,
+      "authorityEntries": 29,
+      "ownerWorker1DenseRotatedAdopted": false,
+      "allJobs2Or4AndRawJointReusesZero": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "checks": 121,
+      "authorityEntries": 29,
+      "ownerWorker1DenseRotatedAdopted": true,
+      "allJobs2Or4AndRawJointReusesZero": true
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "checks": 117,
+      "authorityEntries": 29,
+      "ownerWorker1DenseRotatedAdopted": false,
+      "allJobs2Or4AndRawJointReusesZero": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "checks": 121,
+      "authorityEntries": 29,
+      "ownerWorker1DenseRotatedAdopted": true,
+      "allJobs2Or4AndRawJointReusesZero": true
+    }
+  ],
+  "commonAuthorityEntries": 29,
+  "fullSaveEventsCrossRuntimeAuthorityEqual": true,
+  "serialCostAuthorityEqual": true,
+  "cost": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 47.887703124999994,
+      "p95Milliseconds": 64.8136,
+      "maxMilliseconds": 66.0508,
+      "allocatedBytesPerTick": 10149655.5,
+      "Gen2": 54,
+      "exceed15_625": 32
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 41.42945625000001,
+      "p95Milliseconds": 54.0076,
+      "maxMilliseconds": 68.7511,
+      "allocatedBytesPerTick": 10430542,
+      "Gen2": 54,
+      "exceed15_625": 32
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 88.77622187499998,
+      "p95Milliseconds": 93.2277,
+      "maxMilliseconds": 94.5538,
+      "allocatedBytesPerTick": 10362223.75,
+      "Gen2": 54,
+      "exceed15_625": 32
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 78.14408749999997,
+      "p95Milliseconds": 80.9395,
+      "maxMilliseconds": 84.2583,
+      "allocatedBytesPerTick": 10362467.5,
+      "Gen2": 54,
+      "exceed15_625": 32
+    }
+  ],
+  "nativeCondition": {
+    "CoreVerifyPassed": true,
+    "minimumMeanImprovementPercent": 5,
+    "observedCoreMeanImprovementPercent": 13.486232275835397,
+    "satisfied": true,
+    "nativePairRuns": 1
+  },
+  "v1PriorEvidence": {
+    "audit": "../stage15-velocity-validation/audit-CoreCLR.json",
+    "auditSha256": "586514f35fc4def86569bf9cde4edd9b0e881eca5ddf41a0a144f363901676aa",
+    "ledgersRunsReportsUnchanged": true,
+    "JobsRegressionsRetained": true,
+    "reason": "v2 changed eligibility to serial/worker1 and no private-island or multiworker proof-array allocation. It is a revised policy comparison, not a repeat search for favorable timing of the same v1 candidate."
+  },
+  "foregroundRunsEnded": true,
+  "furtherRunsPlanned": false,
+  "scope": "Step1 v2 serial/worker1 policy only, common new Stage15 diagnostic and two-engine closure over immutable initial baseline. Core117/121 scoped checks and one dense serial cost pair; after passing Core authority and13.486percent mean improvement, same freeze Native scoped checks and one serial pair. Measured loop has no getter/Save/JSON/metadata access; final Save and complete untimed replay event authority agree. Same-mode Jobs1/2/4 fullSave/events, Load/Fork and late-bound held/retry preserve exact math. Both runtimes default portable x64 with analyzers retained. Core allocation and maximum regressions and original v1 Jobs regressions kept; no64Hz/performance-stability certification. No Step2/early-exit/old143/Numeric/Session/GPU/Console/SDK/full solution."
+}

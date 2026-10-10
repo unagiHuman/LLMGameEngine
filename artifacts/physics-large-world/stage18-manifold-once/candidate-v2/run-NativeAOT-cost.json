@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "cost",
+  "commands": [
+    {
+      "name": "NativeAOT-cost",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v2\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "manifold-cost",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v2\\NativeAOT\\cost"
+      ],
+      "exitCode": 0,
+      "milliseconds": 13192.0367
+    }
+  ],
+  "productLedgerSha256": "864c118cbd78b34943a41a9107e626fd0a34fcdd1d9fe37581636a2a694f9c9d"
+}

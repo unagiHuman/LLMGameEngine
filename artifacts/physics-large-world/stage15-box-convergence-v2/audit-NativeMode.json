@@ -1,0 +1,129 @@
+{
+  "status": "Native-Build-Verify-Mode-passed-awaiting-boundary-and-Cost-permission",
+  "stage": "Step3",
+  "baseline": "227333c617f166659f57a3e5e958d75c2ec5dc3b",
+  "builds": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 20,
+      "ledgerSha256": "b5e04c36bc55b13ef7b13476d2919b405f19428bd9fde3335aaf48447fa5a377",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 20,
+      "ledgerSha256": "6d8cc0eaf7aea7f43e56ce6498b0756d3126a4ff145ee853a6d37e88af90bb48",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "status": "passed",
+      "sourceCount": 238,
+      "productCount": 7,
+      "ledgerSha256": "2125388779978acee1de98f968203e8b96048d86d57bddbe59042591d45d528a",
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "status": "passed",
+      "sourceCount": 239,
+      "productCount": 7,
+      "ledgerSha256": "d05d60d75141be4dfb4073d9d5c866d7bb0c0f50aaafdc896b4c2df3dd96894b",
+      "warnings": 0,
+      "errors": 0
+    }
+  ],
+  "authorityComparisons": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 1,
+      "modeExecuted": false,
+      "modeQualityPassed": false,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 0,
+      "mode208Equal": null,
+      "qualityRows": 0
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 820,
+      "modeExecuted": true,
+      "modeQualityPassed": true,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 208,
+      "mode208Equal": true,
+      "qualityRows": 96
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 1,
+      "modeExecuted": false,
+      "modeQualityPassed": false,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 0,
+      "mode208Equal": null,
+      "qualityRows": 0
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "verifyStatus": "passed",
+      "verifyChecks": 121,
+      "default29Count": 29,
+      "default29Equal": true,
+      "modeStatus": "passed",
+      "modeChecks": 820,
+      "modeExecuted": true,
+      "modeQualityPassed": true,
+      "default195Count": 195,
+      "default195Equal": true,
+      "mode208Count": 208,
+      "mode208Equal": true,
+      "qualityRows": 96
+    }
+  ],
+  "sourceProductCheckoutMismatch": [],
+  "NativeQuality": {
+    "maximumPositionMetres": 0.0,
+    "maximumRotationDegrees": 0.0,
+    "maximumFreshResidualRaw": 524289.0,
+    "maximumSupportResidualRaw": 524276.0,
+    "minIterations": 4.0,
+    "maxIterations": 4.0,
+    "newPairCount": 0.0
+  },
+  "foreground": "Native Build/Verify/Mode all completed; no Native Cost and no Core replay. All production/diagnostic sources frozen.",
+  "scope": "Same v2 Core freeze, five-engine portable NativeAOT compile with analyzers/offline restore; existing taskhost constraint handled through approved same-command execution. External audit supplements helper with complete default195 Core/Native comparison; default29 and candidate mode208 also match. Native boundary is a separately owned frozen-DLL standalone, not run by this agent. Original v1 setup failure and Core timing/allocation regressions retained."
+}

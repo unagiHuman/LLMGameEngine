@@ -6,11 +6,43 @@ public sealed partial class RigidDynamicsWorld
     // in a snapshot, or shared with simultaneous position jobs.
     private sealed class TickPositionWorkspace(int bodyCount)
     {
-        internal readonly RigidShapeJointProjection.CoupledWorkspace Coupled = new();
+        private RigidShapeJointProjection.CoupledWorkspace? _coupled;
+        internal RigidShapeJointProjection.CoupledWorkspace Coupled => _coupled ??= new();
         private ContactBody[]? _rollback;
         private ContactBody[]? _originals;
         private readonly Dictionary<int, ContactBatch> _batches = new();
         private PositionIterationMemo? _iterations;
+        private PositionWitnessMemo? _witnesses;
+        internal PositionWavePlan? WavePlan;
+        private PositionWitnessMemo[] _groupWitnesses = [];
+        internal void BeginWavePhase()
+        {
+            WavePlan = null;
+            // Keep capacity for this Tick, never a previous phase's proof.
+            foreach (var memo in _groupWitnesses) memo.ResetPhase();
+        }
+        internal PositionWitnessMemo[] GroupWitnesses(RigidContact[][] groups)
+        {
+            if (_groupWitnesses.Length < groups.Length)
+            {
+                var expanded = new PositionWitnessMemo[groups.Length];
+                Array.Copy(_groupWitnesses, expanded, _groupWitnesses.Length);
+                for (int row = _groupWitnesses.Length; row < expanded.Length; row++) expanded[row] = new();
+                _groupWitnesses = expanded;
+            }
+            // A new geometry plan also invalidates all of its row witnesses.
+            // All jobs of the preceding plan have already completed here.
+            foreach (var memo in _groupWitnesses) memo.ResetPhase();
+            for (int row = 0; row < groups.Length; row++) _groupWitnesses[row].BeginGeometry(groups[row]);
+            return _groupWitnesses;
+        }
+
+        internal PositionWitnessMemo BeginPositionWitnesses()
+        {
+            _witnesses ??= new PositionWitnessMemo();
+            _witnesses.ResetPhase();
+            return _witnesses;
+        }
 
         internal ContactBody[] Rollback(ContactBody[] bodies)
         {

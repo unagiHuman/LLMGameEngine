@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "NativeAOT",
+  "gitHead": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "stage": "Step1",
+  "requestedBaseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "baseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "commands": [
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "cost16column",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\native\\cost\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 34534.8172
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "cost16column",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\native\\cost\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 37107.0863
+    }
+  ],
+  "results": [
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "native/cost/NativeAOT/baseline/result/report.json",
+      "reportSha256": "a3673ce9a2ef38006c77391edd1b2dccd0087e1f725a70de91ad98c883428e24",
+      "productLedgerSha256": "8351282584229695047d4ae6132a2d594c81b298acea085b8b4507230e007227",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "native/cost/NativeAOT/candidate/result/report.json",
+      "reportSha256": "2e57b9c577b5f519d3168255655bf41e5d963daac1dfd5180d03c5a56f66537b",
+      "productLedgerSha256": "65cc843abd67f7af871604c17954cd1fd6f57c5913bc4c297b58b9a704781d41",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage16 sequential exact experiments; Step2 baseline is Step1 adoption/rejection commit. Two-engine closure, source/product SHA held, new focused column16/islands16 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. One warm32/measured32 natural GC/JIT pair per relevant cell, Save/getters/reflection/JSON outside timing; no prior suite rerun or favorable timing search."
+}

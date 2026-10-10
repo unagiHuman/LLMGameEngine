@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "cost",
+  "commands": [
+    {
+      "name": "NativeAOT-cost",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v2\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "warm-merge-cost",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-warm-merge-v2\\NativeAOT\\cost"
+      ],
+      "exitCode": 0,
+      "milliseconds": 16679.1818
+    }
+  ],
+  "productLedgerSha256": "45bee060e0bc58d54a4d5ffc1ce0730788b30e2e8df70b268fc2331d487445a4"
+}

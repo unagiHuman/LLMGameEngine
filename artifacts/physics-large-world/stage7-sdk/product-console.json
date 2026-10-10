@@ -1,0 +1,163 @@
+{
+  "status": "passed",
+  "buildMilliseconds": 44634.4656,
+  "products": [
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Authoring.dll",
+      "bytes": 17408,
+      "sha256": "37a1b180ed2c5ab06c7eee0f7b6716141faffda858ee5169409144c7e3cdeb72"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Authoring.pdb",
+      "bytes": 18516,
+      "sha256": "4326e45c8bd7a4241350ccfeef396bb24ef780e6f72d9bef59ef7b68d061c3a0"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Commands.dll",
+      "bytes": 52736,
+      "sha256": "c69e5895145ff9f0804abf432a3275d1fde6e5524c66984b37ffbd15a267de93"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Commands.pdb",
+      "bytes": 30752,
+      "sha256": "3741193bd8851159fc212b5de53ebc9efcc7322c7baa19f0a8cdc8da77104f83"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Contracts.dll",
+      "bytes": 37376,
+      "sha256": "951dde3edd2adc5dc1fa55b7de1460293d249522e88dc834fe55618d513122d4"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Contracts.pdb",
+      "bytes": 23732,
+      "sha256": "ac06c5238d24e5e808a32160df0ac112c24dd1f7fb0986febb25bea22a373977"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Core.dll",
+      "bytes": 22016,
+      "sha256": "afde0c114105946fd49fbd7e1a371b6579c546b08237c677b7ac8b94182632b6"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Core.pdb",
+      "bytes": 25768,
+      "sha256": "48ca53c843a2f31fe797bd8a2e5ea3607ebdab0667464392c28f4d6fac8d04ce"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Course.dll",
+      "bytes": 191488,
+      "sha256": "8968cdac198be73df3d4e73b1e637c3cc569722473a5f3e779094b63c666cf5a"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Course.pdb",
+      "bytes": 110168,
+      "sha256": "ba4ba1bb80b464b44302a37bc35c04cdac6b01287b5f3301790d2aa8534c48f0"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.DebugConsole.deps.json",
+      "bytes": 7738,
+      "sha256": "c2f67afb20327a4a551f10f136ea09feb8a5a4a8ec1bdf2b2f707a41d681ec16"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.DebugConsole.dll",
+      "bytes": 668672,
+      "sha256": "7b4fbc13558e596ef5accdf066d4d2024b144b878cd1909676bc3c785b69b1fa"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.DebugConsole.exe",
+      "bytes": 162816,
+      "sha256": "8b604a0b1e3f54d26f34690bc38b57aba62ffd0685a12e7d3f1a97033c6d39b7"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.DebugConsole.pdb",
+      "bytes": 352008,
+      "sha256": "e7f7b5abf027ccaccc0f5350134d91dd41bf3205c7d395e6416a23a06d422d8d"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.DebugConsole.runtimeconfig.json",
+      "bytes": 420,
+      "sha256": "fc8762cf9424c33fd5cd4d58f4110509075c26daab2798fa9fded26faf18c7b1"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Development.dll",
+      "bytes": 144896,
+      "sha256": "13a0dcd3025f90557aa0356e9897f4e761899993fea833d76ab6a914f76f5c3f"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Development.pdb",
+      "bytes": 93040,
+      "sha256": "edb114a80042b5b00498ce12ac66fefe32eb1191ab2a25c3594b985a75ef11ac"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Diagnostics.dll",
+      "bytes": 517632,
+      "sha256": "aa6015236d627beb548377d643be5c8853dea40a92e981853ad63db5668afac4"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Diagnostics.pdb",
+      "bytes": 244976,
+      "sha256": "24bbe48745445751b10aae163a5b77f95fbf130eb8dba4927fdc379c6a196c35"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Physics.dll",
+      "bytes": 1062912,
+      "sha256": "2c6a1b7cba2e78dc614199bfaaf65004a5919fe9caf95fce49d0b61fe1430405"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Physics.pdb",
+      "bytes": 633136,
+      "sha256": "efce8fc71e3e126c31040cc552df6250442452233efdaab88938c72e8a33e66a"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Rendering.dll",
+      "bytes": 1112576,
+      "sha256": "ead287c12cee34df4a312fb60dd31c1ea64dc83bd8457aac1f5044438e2cea7f"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Rendering.pdb",
+      "bytes": 485928,
+      "sha256": "e4cbc7d909a0fac528b2d22e28a5fa085c2cb2d7991a4ace347f92aab557422f"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Rendering.Vulkan.dll",
+      "bytes": 1240576,
+      "sha256": "361c28269773b615b0f752d1a5ebd8c52c7358fcb48899a2dc04d091d2ddcc9e"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Rendering.Vulkan.pdb",
+      "bytes": 657712,
+      "sha256": "9d9fda27ad4955477c0f4c543ca8dbe46b286d54ca5c6d071aa1976ed47128ae"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Simulation.dll",
+      "bytes": 108544,
+      "sha256": "6167a757c23c41e38eaf6af295d7550c4fa0a5e055bd280bde75bcc7efddf80e"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Engine.Simulation.pdb",
+      "bytes": 67356,
+      "sha256": "828378d43b9568e84e92324ba8e91ab1a29a6df198bdc3e5285c5108bac5f2a7"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Microsoft.DotNet.PlatformAbstractions.dll",
+      "bytes": 23424,
+      "sha256": "b1f4ad169fb192747f5d2d3111c01db4257e3ec1f7f18f301f7fc4be3b869ff3"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 85280,
+      "sha256": "48cb00c7cb7debe78133f435d66dfe92c951897c608b58fb993d73254d0973ac"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Silk.NET.Core.dll",
+      "bytes": 310032,
+      "sha256": "56e4a018bd9a4e0fb94f97331191db7e86af98b0e23082ea36863f146e217a5c"
+    },
+    {
+      "path": "bin/Engine.DebugConsole/release_win-x64/Silk.NET.Vulkan.dll",
+      "bytes": 3251984,
+      "sha256": "5a56f1fe4db712091b6db94e16b6f7e71049027e48f0ee72e001846f1d7a5f45"
+    }
+  ],
+  "sourceReceipt": "product-cli.json",
+  "scope": "Compile only the modified Console SDK10 manifest inference branch in the same frozen private source. No former GPU/UI suite repeated."
+}

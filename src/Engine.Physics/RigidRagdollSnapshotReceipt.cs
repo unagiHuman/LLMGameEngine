@@ -56,7 +56,7 @@ public sealed partial class RigidDynamicsWorld
     {
         // This is the primitive discrete subset accepted by RagdollPoseBridge,
         // plus writer busy/count guards. Other/future formats keep eager Save.
-        if (_scaleProfile is not null and not RigidWorldScaleProfile.Test256
+        if (_convergedBoxPosition16Enabled || _scaleProfile is not null and not RigidWorldScaleProfile.Test256
             || _continuousBodies.Length != 0 || ContactManifoldCcdProfile || _stabilizationV19Enabled
             || _kinematicBodies.Length != 0 || _pendingKinematicTargets.Length != 0
             || _sleepSettings is not null || _sleepStates.Length != 0 || _meshes.Length != 0 || _jointTypesProfileEnabled
@@ -94,13 +94,13 @@ public sealed partial class RigidDynamicsWorld
         long innerLength = completeLength;
         if (_discreteJointPosition64Enabled)
         {
-            if (completeLength > MaximumDiscreteJointPositionSnapshotBytes)
+            if (completeLength > (LargeScaleProfileEnabled ? MaximumLargeDiscreteJointPositionSnapshotBytes : MaximumDiscreteJointPositionSnapshotBytes))
                 throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
             innerLength -= 80;
         }
         if (ScaleProfileEnabled)
         {
-            if (innerLength > MaximumScaleSnapshotBytes)
+            if (innerLength > ScaleSnapshotByteCapacity)
                 throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
         }
         else if (_materialProfileEnabled && innerLength > MaximumMaterialSnapshotBytes)

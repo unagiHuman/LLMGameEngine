@@ -1,0 +1,70 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Verify",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "stage": "Step1",
+  "requestedBaseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "position17",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\final\\verify\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3453.6602
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "position17",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math-v3\\final\\verify\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 3710.9046
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/verify/CoreCLR/baseline/result/report.json",
+      "reportSha256": "408d479aec6d59a36acf1a6bffc7a13882362e0cacf7e809e5ace96104da24d6",
+      "productLedgerSha256": "2df901cb778c7b7063fe15a29e789f04bcfdf52f805eaa21b21b5929e70c96da",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/verify/CoreCLR/candidate/result/report.json",
+      "reportSha256": "219aab55157bc869fb0fc5f8eebe226b90586ece8ee3318e0935720319dbdfb9",
+      "productLedgerSha256": "8d115607f6c3370663d52d3706e86f46da8662b475136e209bbd245526d0e216",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage17 sequential solver experiments; only Step1 position pure math is implemented here. Immutable predecessor/current source and same diagnostic overlay. Source/product SHA held, new focused position17 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. Two Jobs4 cells warm32/measured32 natural GC/JIT; Save/getters/reflection/JSON outside timing. No original full Body copy removal, preceding case/suite rerun, later stage premature execution or favorable timing search."
+}

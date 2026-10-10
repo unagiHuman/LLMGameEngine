@@ -20,6 +20,7 @@ public sealed partial class RigidDynamicsWorld
         private FrozenBodyPages(ContactBody[] dense, ContactBody[][] pages, RigidBodyPageStatistics statistics)
         { Dense = dense; _pages = pages; Statistics = statistics; }
         internal ContactBody[] DetachDense() => (ContactBody[])Dense.Clone();
+        internal FrozenBodyPages AllShared() => new(Dense, _pages, new(_pages.Length, 0, _pages.Length));
 
         internal static FrozenBodyPages Accept(ContactBody[] owned, FrozenBodyPages prior)
         {

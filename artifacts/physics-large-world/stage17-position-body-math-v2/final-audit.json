@@ -1,0 +1,40 @@
+{
+  "status": "passed",
+  "decision": "Predecessor rejected diagnostic Jobs1 route assumption; numeric correction equality passed. Retain failed raw report and source/product SHA, correct only route assertion for common v3 overlay; no Cost executed.",
+  "candidateCurrentProductionHeld": true,
+  "candidateProductionComparisons": 137,
+  "checks": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 164,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "buildStatus": "passed",
+      "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+      "sourceCount": 165,
+      "productCount": 11,
+      "sourceHeld": true,
+      "productHeld": true
+    }
+  ],
+  "runs": [
+    {
+      "path": "final/verify/run.json",
+      "status": "failed",
+      "action": "Verify",
+      "runtime": "CoreCLR",
+      "results": 1,
+      "reportShaHeld": true
+    }
+  ],
+  "foregroundRunsCompleted": true,
+  "scope": "Frozen source/product/report SHA verified before private deletion; candidate source evidence precedes any explicit rollback."
+}

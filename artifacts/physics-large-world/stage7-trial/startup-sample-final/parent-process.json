@@ -1,0 +1,11 @@
+{
+  "case": "startup",
+  "processId": 29968,
+  "exitCode": 0,
+  "wallMilliseconds": 1136.4049,
+  "sampledPrivatePeakBytes": null,
+  "sampleCount": 0,
+  "intervalSeconds": 1,
+  "samples": [],
+  "scope": "Parent samples actual child private/working bytes only while window-active exists and window-complete does not. Sampling allocation is outside child all-thread totals. Private peak is sampled at one-second intervals, not an exact instantaneous maximum; constructor/warm and explicit Save/Load are excluded. Child peak WorkingSet is separately a process lifetime peak."
+}

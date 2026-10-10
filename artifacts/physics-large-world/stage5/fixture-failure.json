@@ -1,0 +1,5 @@
+{
+  "status": "diagnostic-fixture-failed",
+  "reason": "Authored ECS Storage.Tick bypassed accepted canonical bytes; Physics serialized Tick 2 and ECS child Tick 0 produced MUTABLE_TICK during baseline Load.",
+  "action": "Repair fixture through SHA-correct ECS bytes and public Restore; no production change or benchmark conclusion."
+}

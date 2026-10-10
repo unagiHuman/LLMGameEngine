@@ -1,7 +1,8 @@
 namespace Engine.Physics;
 
-// A private ordinary position phase owns this successful-validation receipt.
-// No receipt crosses the phase, worker thread, load, or snapshot boundary.
+// A private ordinary position phase or restricted large primitive Tick owns
+// this successful-validation receipt. No receipt crosses that owner scope,
+// worker thread, load, or snapshot boundary; nested scopes restore Current.
 internal sealed class RigidBodyValidationReceipt : IDisposable
 {
     [ThreadStatic] private static RigidBodyValidationReceipt? _current;
@@ -30,6 +31,21 @@ internal sealed class RigidBodyValidationReceipt : IDisposable
     internal bool TryReuse(ContactBody body, bool validateAngularSpeed)
         => _bodies.TryGetValue(body.State.Definition.Id, out var entry)
             && Same(entry.Body, body) && (!validateAngularSpeed || entry.AngularSpeedValidated);
+
+    // A completed Body validation also proves its immutable definition and
+    // exact pose. Velocity and momentum remain unproved after either changes;
+    // shape validation must still check their bounds and requested angular
+    // speed, followed by the caller's kinematic/static checks.
+    internal bool TryReuseShapePose(ContactBody body)
+        => body.Geometry is not null && _bodies.TryGetValue(body.State.Definition.Id, out var entry)
+            && entry.Body.State.Definition == body.State.Definition
+            && entry.Body.State.Position == body.State.Position
+            && entry.Body.State.Orientation == body.State.Orientation
+            && ReferenceEquals(entry.Body.Geometry, body.Geometry)
+            && entry.Body.IsStatic == body.IsStatic && entry.Body.IsKinematic == body.IsKinematic
+            && entry.Body.KinematicYawRateRaw == body.KinematicYawRateRaw
+            && entry.Body.KinematicAngularVelocity == body.KinematicAngularVelocity
+            && entry.Body.CoupledControllerContext == body.CoupledControllerContext;
 
     internal bool TryReadOrientationMatrix(RigidGeometry geometry, PhysicsQuaternion orientation,
         out PhysicsMatrix3 matrix, out bool canRemember)

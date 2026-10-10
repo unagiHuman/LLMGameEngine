@@ -1,0 +1,1229 @@
+{
+  "schema": 1,
+  "case": "islands16",
+  "runtime": "NativeAOT",
+  "variant": "candidate",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": false,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": false,
+  "avx2Supported": false,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "checks": [
+    "many-islands-initial-codec",
+    "many-islands-worker1-tick0",
+    "many-islands-mid-fork-owner-held-worker1",
+    "many-islands-mid-load-worker1",
+    "many-islands-worker1-tick1",
+    "many-islands-worker1-tick2",
+    "many-islands-worker2-tick0",
+    "many-islands-real-independent-island-jobs-worker2-tick0",
+    "many-islands-mid-fork-owner-held-worker2",
+    "many-islands-mid-load-worker2",
+    "many-islands-worker2-tick1",
+    "many-islands-real-independent-island-jobs-worker2-tick1",
+    "many-islands-worker2-tick2",
+    "many-islands-real-independent-island-jobs-worker2-tick2",
+    "many-islands-worker4-tick0",
+    "many-islands-real-independent-island-jobs-worker4-tick0",
+    "many-islands-mid-fork-owner-held-worker4",
+    "many-islands-mid-load-worker4",
+    "many-islands-worker4-tick1",
+    "many-islands-real-independent-island-jobs-worker4-tick1",
+    "many-islands-worker4-tick2",
+    "many-islands-real-independent-island-jobs-worker4-tick2",
+    "many-islands-initial-fork-owner-held",
+    "islands-changing-initial-codec",
+    "islands-changing-worker1-tick0",
+    "islands-changing-nonzero-impulse-event-dimensions-and-closure-worker1",
+    "islands-changing-mid-fork-owner-held-worker1",
+    "islands-changing-mid-load-worker1",
+    "islands-changing-worker1-tick1",
+    "islands-changing-worker1-tick2",
+    "islands-changing-worker2-tick0",
+    "islands-changing-real-independent-island-jobs-worker2-tick0",
+    "islands-changing-nonzero-impulse-event-dimensions-and-closure-worker2",
+    "islands-changing-mid-fork-owner-held-worker2",
+    "islands-changing-mid-load-worker2",
+    "islands-changing-worker2-tick1",
+    "islands-changing-real-independent-island-jobs-worker2-tick1",
+    "islands-changing-worker2-tick2",
+    "islands-changing-real-independent-island-jobs-worker2-tick2",
+    "islands-changing-worker4-tick0",
+    "islands-changing-real-independent-island-jobs-worker4-tick0",
+    "islands-changing-nonzero-impulse-event-dimensions-and-closure-worker4",
+    "islands-changing-mid-fork-owner-held-worker4",
+    "islands-changing-mid-load-worker4",
+    "islands-changing-worker4-tick1",
+    "islands-changing-real-independent-island-jobs-worker4-tick1",
+    "islands-changing-worker4-tick2",
+    "islands-changing-real-independent-island-jobs-worker4-tick2",
+    "islands-changing-initial-fork-owner-held",
+    "islands-shared-static-initial-codec",
+    "islands-shared-static-worker1-tick0",
+    "islands-shared-static-mid-fork-owner-held-worker1",
+    "islands-shared-static-mid-load-worker1",
+    "islands-shared-static-worker1-tick1",
+    "islands-shared-static-worker1-tick2",
+    "islands-shared-static-worker2-tick0",
+    "islands-shared-static-real-independent-island-jobs-worker2-tick0",
+    "islands-shared-static-mid-fork-owner-held-worker2",
+    "islands-shared-static-mid-load-worker2",
+    "islands-shared-static-worker2-tick1",
+    "islands-shared-static-real-independent-island-jobs-worker2-tick1",
+    "islands-shared-static-worker2-tick2",
+    "islands-shared-static-real-independent-island-jobs-worker2-tick2",
+    "islands-shared-static-worker4-tick0",
+    "islands-shared-static-real-independent-island-jobs-worker4-tick0",
+    "islands-shared-static-mid-fork-owner-held-worker4",
+    "islands-shared-static-mid-load-worker4",
+    "islands-shared-static-worker4-tick1",
+    "islands-shared-static-real-independent-island-jobs-worker4-tick1",
+    "islands-shared-static-worker4-tick2",
+    "islands-shared-static-real-independent-island-jobs-worker4-tick2",
+    "islands-shared-static-initial-fork-owner-held",
+    "islands-joint-initial-codec",
+    "islands-joint-real-current-nonzero-joint-state-first-tick",
+    "islands-joint-worker1-tick0",
+    "islands-joint-mid-fork-owner-held-worker1",
+    "islands-joint-mid-load-worker1",
+    "islands-joint-worker1-tick1",
+    "islands-joint-worker1-tick2",
+    "islands-joint-worker2-tick0",
+    "islands-joint-real-independent-island-jobs-worker2-tick0",
+    "islands-joint-mid-fork-owner-held-worker2",
+    "islands-joint-mid-load-worker2",
+    "islands-joint-worker2-tick1",
+    "islands-joint-real-independent-island-jobs-worker2-tick1",
+    "islands-joint-worker2-tick2",
+    "islands-joint-real-independent-island-jobs-worker2-tick2",
+    "islands-joint-worker4-tick0",
+    "islands-joint-real-independent-island-jobs-worker4-tick0",
+    "islands-joint-mid-fork-owner-held-worker4",
+    "islands-joint-mid-load-worker4",
+    "islands-joint-worker4-tick1",
+    "islands-joint-real-independent-island-jobs-worker4-tick1",
+    "islands-joint-worker4-tick2",
+    "islands-joint-real-independent-island-jobs-worker4-tick2",
+    "islands-joint-initial-fork-owner-held",
+    "raw-contact-initial-codec",
+    "raw-contact-worker1-tick0",
+    "raw-contact-mid-fork-owner-held-worker1",
+    "raw-contact-mid-load-worker1",
+    "raw-contact-worker1-tick1",
+    "raw-contact-worker1-tick2",
+    "raw-contact-worker2-tick0",
+    "raw-contact-mid-fork-owner-held-worker2",
+    "raw-contact-mid-load-worker2",
+    "raw-contact-worker2-tick1",
+    "raw-contact-worker2-tick2",
+    "raw-contact-worker4-tick0",
+    "raw-contact-mid-fork-owner-held-worker4",
+    "raw-contact-mid-load-worker4",
+    "raw-contact-worker4-tick1",
+    "raw-contact-worker4-tick2",
+    "raw-contact-initial-fork-owner-held",
+    "late-bound-contact-phase-before-drift-fault",
+    "late-bound-owner-held-worker0",
+    "late-bound-retry-worker0",
+    "late-bound-owner-held-worker1",
+    "late-bound-retry-worker1",
+    "late-bound-owner-held-worker2",
+    "late-bound-retry-worker2",
+    "late-bound-owner-held-worker4",
+    "late-bound-retry-worker4",
+    "contact-arithmetic-centered-sphere-support-row-present",
+    "contact-arithmetic-owner-held-worker0",
+    "contact-arithmetic-drained-retry-worker0",
+    "contact-arithmetic-owner-held-worker1",
+    "contact-arithmetic-drained-retry-worker1",
+    "contact-arithmetic-owner-held-worker2",
+    "contact-arithmetic-drained-retry-worker2",
+    "contact-arithmetic-owner-held-worker4",
+    "contact-arithmetic-drained-retry-worker4",
+    "column16-canonical-error-after-peer-drain-worker1",
+    "column16-canonical-error-after-peer-drain-worker2",
+    "column16-canonical-error-after-peer-drain-worker4",
+    "island-pool-exact-initial-dimensions",
+    "island-pool-same-exact-tuple-reuses-all-arrays",
+    "island-pool-changed-dimension-(4, 2, 1)",
+    "island-pool-different-exact-tuple-no-alias-(4, 2, 1)",
+    "island-pool-changed-dimension-(3, 3, 1)",
+    "island-pool-different-exact-tuple-no-alias-(3, 3, 1)",
+    "island-pool-changed-dimension-(3, 2, 2)",
+    "island-pool-different-exact-tuple-no-alias-(3, 2, 2)",
+    "island-pool-concurrent-owner-no-alias",
+    "island-pool-zero-dimensions",
+    "island-pool-retained-shape0",
+    "island-pool-retained-shape1",
+    "island-pool-retained-shape2",
+    "island-pool-retained-shape3",
+    "island-pool-retained-shape4",
+    "island-pool-retained-shape5",
+    "island-pool-retained-shape6",
+    "island-pool-retained-shape7",
+    "island-pool-retained-shape8",
+    "island-pool-retained-shape9",
+    "island-pool-retained-shape10",
+    "island-pool-retained-shape11",
+    "island-pool-retained-shape12",
+    "island-pool-retained-shape13",
+    "island-pool-retained-shape14",
+    "island-pool-retained-shape15",
+    "island-pool-overflow-fresh-exact-dimensions",
+    "island-pool-seventeenth-shape-not-retained",
+    "island-pool-invalid-dimensions-preserve-held-shape",
+    "island-pool-body-reference-fixture",
+    "island-pool-drained-clear-releases-only-body-references",
+    "island-pool-all-seven-arrays-accept-complete-current-phase-refill",
+    "island-pool-final-body-reference-clear"
+  ],
+  "failure": null,
+  "observations": [
+    {
+      "fixture": "many-islands",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 4,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 4,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 4,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 8,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 8,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 8,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 16,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 16,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "many-islands",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 256,
+      "velocityJobRanges": 16,
+      "velocityColumnBodies": 64,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        12,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,5,9,10,13,17,18,21,25,26,29,1000000",
+        "1,2,5,9,10,13,17,18,21,25,26,29,1000000",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        16,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,9,10,17,18,25,26,1000000",
+        "1,2,9,10,17,18,25,26,1000000",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        12,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,5,9,10,13,17,18,21,25,26,29,1000000",
+        "1,2,5,9,10,13,17,18,21,25,26,29,1000000",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        16,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,9,10,17,18,25,26,1000000",
+        "1,2,9,10,17,18,25,26,1000000",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        12,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,5,9,10,13,17,18,21,25,26,29,1000000",
+        "1,2,5,9,10,13,17,18,21,25,26,29,1000000",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        16,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,9,10,17,18,25,26,1000000",
+        "1,2,9,10,17,18,25,26,1000000",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-changing",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        64,
+        32,
+        8,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,901,1000000",
+        "1,2,3,4,5,6,7,8,901,1000000",
+        "1,2,3,4,5,6,7,8,1000000",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        64,
+        32,
+        8,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,901,1000000",
+        "1,2,3,4,5,6,7,8,901,1000000",
+        "1,2,3,4,5,6,7,8,1000000",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        64,
+        32,
+        8,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,3,4,5,6,7,8,901,1000000",
+        "1,2,3,4,5,6,7,8,901,1000000",
+        "1,2,3,4,5,6,7,8,1000000",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-shared-static",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 8,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        8,
+        8,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30,1000000",
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30",
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        8,
+        8,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30,1000000",
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30",
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        32,
+        8,
+        8,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30,1000000",
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30",
+        "1,2,5,6,9,10,13,14,17,18,21,22,25,26,29,30",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "islands-joint",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 32,
+      "velocityJobRanges": 32,
+      "velocityColumnBodies": 16,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 1,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 1,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 1,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 2,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 2,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 2,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 4,
+      "tick": 0,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 4,
+      "tick": 1,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    },
+    {
+      "fixture": "raw-contact",
+      "workers": 4,
+      "tick": 2,
+      "velocityIslandJobs": 0,
+      "velocityJobRanges": 0,
+      "velocityColumnBodies": 2,
+      "velocityWaves": 0,
+      "substepNonzeroImpulseEventRows": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "substepNonzeroImpulseEventClosures": [
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000",
+        "13,79,1000000"
+      ]
+    }
+  ],
+  "authorityHashes": {
+    "contact-arithmetic/initial": "22138c3d52acc48f43ccd8a7270a143552e602f3290aa221ec8669c72c0b7062",
+    "contact-arithmetic/worker0/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker0/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker0/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "contact-arithmetic/worker1/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker1/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker1/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "contact-arithmetic/worker2/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker2/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker2/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "contact-arithmetic/worker4/code": "DYNAMICS_IMPULSE_BOUNDS",
+    "contact-arithmetic/worker4/retry-events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "contact-arithmetic/worker4/retry-save": "1b6c7cf08bf677d871ba8b61a2a05c3ddeb91e2461cbfb902aa5ac95c07c16ca",
+    "islands-changing/initial": "01eeb187143350518a416750181673e30dfdebd95728484a3a9492def2ebea5c",
+    "islands-changing/initial-contacts": "fde5f3eebfe2855715c1920531363054bbb675dc9419210c420e7dcfb53ddecc",
+    "islands-changing/tick0/contacts": "b8e9d3ad0d78054afed32e7536d647ef7504cfd961d58fcf6bc16552536dfdcd",
+    "islands-changing/tick0/events": "ec2ecbc07c8932473f45f71dd5784f2e1c18c7caebc72deebaf526e21abfd23c",
+    "islands-changing/tick0/save": "0b66f2ca1a3110bd1b7bc84caa5e8bc01927ecd1efe92f05543233b1b0913f78",
+    "islands-changing/tick1/contacts": "0998c7c39005d503d3ec25618b59e7dce0156e0fb0b3f58651a8bfb9fdb4d4a1",
+    "islands-changing/tick1/events": "4ebcf6d117f099bc93dd315c3e0824426ed8bc4779b48740d328850ff0497af1",
+    "islands-changing/tick1/save": "340d68e103d4070e6065815c0272b92d45b5212054c6ef66792a1e4214698bdf",
+    "islands-changing/tick2/contacts": "560b2854294df352397fc01dc2a0b037ddfcba2fd46878271a5d6d9fd2e4a8d3",
+    "islands-changing/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "islands-changing/tick2/save": "bf9efb06762455872d5d10c4e95a26e01cfbce05857bee5f64b9c7cd65cd17d7",
+    "islands-joint/initial": "a21e97b9b23251af33c80c86792dc3dddaae8bc756fc3d00adb465060382a5c5",
+    "islands-joint/initial-contacts": "f09da5bf648415a3a147a51f745b215f794c0ff68340329aa1796bd56693331c",
+    "islands-joint/tick0/contacts": "b926e3d920b347999d6869b758118cb67ff40ddd8ac57e53c421f3f795641cab",
+    "islands-joint/tick0/events": "57c83a9d4a573824d75c2376a0a6f163cca1aa048cfb0921e50765a400487c08",
+    "islands-joint/tick0/save": "76c6d4be7415d2ad8d5287c8b445850462fcc49b38e2426cd9a7c7dfd1889645",
+    "islands-joint/tick1/contacts": "b83879c914f0f17f3ebd378d7047b5fc1ab8a191af5eee32c4b0f4de4558fb6e",
+    "islands-joint/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "islands-joint/tick1/save": "d1731b146722396d5758e1d7a29d6238cbba2bf7e97550622e9d5889654ea068",
+    "islands-joint/tick2/contacts": "53b36fb42cdac325c7db693be9454c9cb09ff62aeef47d39adc74724ac4e2758",
+    "islands-joint/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "islands-joint/tick2/save": "8dbd315666e9a218bf3200d43936024e8fd162291178230119f5276b1a918edb",
+    "islands-shared-static/initial": "55481c9476bca99ac290691b20da4dadb14690a89d3465bd54afae7a213aecdb",
+    "islands-shared-static/initial-contacts": "91ed341b0e509018bfdc7b26898e856ec041ddf3e7b2b9028a5b68691d98b009",
+    "islands-shared-static/tick0/contacts": "082c3f8e67f756c8038c3f48772e62d99336fa262c35d8ea2da6b307064d90a8",
+    "islands-shared-static/tick0/events": "a166779a6398fd4041f9edc4b76c5b0d784162645c3a652dc72604e6ad7ac66d",
+    "islands-shared-static/tick0/save": "e7928e1881a220e5d67e0e56b165d80c1d2ac580fa5c2ac90017ce4317379fce",
+    "islands-shared-static/tick1/contacts": "8e133bf13cc0276db4b30a963706765605b2a120f4724965ee0bf6c7b254201a",
+    "islands-shared-static/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "islands-shared-static/tick1/save": "97ae30d8a1b252031e2461aa3cfcb0768355ee61607d0a77fb7dbd14a1c5ecd0",
+    "islands-shared-static/tick2/contacts": "303e57680783a4b211ba9bce139dfeb4520ddb9f6024249478c1c954063c9349",
+    "islands-shared-static/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "islands-shared-static/tick2/save": "2cd8db5940419f67da81b4a5b921375dd0bba2285dc13cd94ccc09264eea8e5b",
+    "late-bound/initial": "e2230b3456ea47e058b09eb9ffb0d03d66e88ecafa3fc0a7e0a0afc004a2e1fd",
+    "late-bound/worker0/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker0/retry-events": "cf3d892bedb3f8c5f082df7a7f2a8e8f7dabf69003bedfe594469fbaf9337329",
+    "late-bound/worker0/retry-save": "d0a72a1ae585da53c1a0a10a2f54ab1e05cc19bd1586a64f11bd1bec40763aa2",
+    "late-bound/worker1/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker1/retry-events": "cf3d892bedb3f8c5f082df7a7f2a8e8f7dabf69003bedfe594469fbaf9337329",
+    "late-bound/worker1/retry-save": "d0a72a1ae585da53c1a0a10a2f54ab1e05cc19bd1586a64f11bd1bec40763aa2",
+    "late-bound/worker2/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker2/retry-events": "cf3d892bedb3f8c5f082df7a7f2a8e8f7dabf69003bedfe594469fbaf9337329",
+    "late-bound/worker2/retry-save": "d0a72a1ae585da53c1a0a10a2f54ab1e05cc19bd1586a64f11bd1bec40763aa2",
+    "late-bound/worker4/code": "DYNAMICS_BOUNDS",
+    "late-bound/worker4/retry-events": "cf3d892bedb3f8c5f082df7a7f2a8e8f7dabf69003bedfe594469fbaf9337329",
+    "late-bound/worker4/retry-save": "d0a72a1ae585da53c1a0a10a2f54ab1e05cc19bd1586a64f11bd1bec40763aa2",
+    "many-islands/initial": "42e6f54ad5bc270f24b51d5c82dd2578bd169f6bd320e49dc87b8771c85e2488",
+    "many-islands/initial-contacts": "2906a75b2d7564197e04f080a0bd294712fc5ff78f8edc9f12f4551cc48d8826",
+    "many-islands/tick0/contacts": "2906a75b2d7564197e04f080a0bd294712fc5ff78f8edc9f12f4551cc48d8826",
+    "many-islands/tick0/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "many-islands/tick0/save": "96ed85d17ee19d68a4f207816b3bb256db4df471bb26fa991441266a4496090b",
+    "many-islands/tick1/contacts": "2906a75b2d7564197e04f080a0bd294712fc5ff78f8edc9f12f4551cc48d8826",
+    "many-islands/tick1/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "many-islands/tick1/save": "32304d962e564cf9d21530f14d4a0881f43dcc62ce3d0735375ff660a66fbf64",
+    "many-islands/tick2/contacts": "2906a75b2d7564197e04f080a0bd294712fc5ff78f8edc9f12f4551cc48d8826",
+    "many-islands/tick2/events": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0",
+    "many-islands/tick2/save": "dc7e154718cb0d277a192661a803d4b063fdaea6279aad703d6b440ee275b48b",
+    "raw-contact/initial": "8fa6bea887ce5e524a6df7374aa07f984aacf702bc38c28484afc0d7bcf4614e",
+    "raw-contact/initial-contacts": "18508df7b2dfc2485c929b934a567847b555e6d93216d4239217dfadf8d705bc",
+    "raw-contact/tick0/contacts": "0244a64ba1ec83326a4ff61b3e96a5be8e295eaf963a3929f9580da7b0cc41ee",
+    "raw-contact/tick0/events": "b7ec1cf7bd9ead8cb531123fc4191449b3721a80abce0c4d5db52e9c77614be6",
+    "raw-contact/tick0/save": "e57fa5f3967f35755244bd5e9d0febd3cc17fdc79523439cbf152533f5653e06",
+    "raw-contact/tick1/contacts": "0244a64ba1ec83326a4ff61b3e96a5be8e295eaf963a3929f9580da7b0cc41ee",
+    "raw-contact/tick1/events": "b4aef477b028aefbddbc524283ede8bfb3c1ab65a9fa6bbf676fbb53d2e76f88",
+    "raw-contact/tick1/save": "d604cacbbaade93df281502ff132d938b23ac7cc12f7e30d61e637c4504aea91",
+    "raw-contact/tick2/contacts": "0244a64ba1ec83326a4ff61b3e96a5be8e295eaf963a3929f9580da7b0cc41ee",
+    "raw-contact/tick2/events": "61087bf129740c8626e1823b5097adad249712395d06b1ae104bb6c343dd61f5",
+    "raw-contact/tick2/save": "4862df6c64a27603452b63e8b0cf33c549dd7fef34e3f10f03a63717fc93cb97"
+  },
+  "actualColumnMemoHelperLinked": false,
+  "actualIslandArrayHelperLinked": true,
+  "scope": "Step2 focused exact independent-island input reuse. Shared static Body/Plane/Joint, actual Jobs2/4, changing per-substep nonzero impulse event row count and endpoint closure (not a direct solver-array dimension observation), linked actual pool properties, full Save/events/contact records, midpoint Load/Fork, late-bound held/retry, canonical wave failure after peer drain. No dense cost or previous suite rerun.",
+  "status": "passed"
+}

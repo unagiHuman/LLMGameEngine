@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "baseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "oracleCases": 7985,
+  "newHighProductCases": 49,
+  "corpusCount": 14,
+  "classCounts": {
+    "fullNonPowerOfTwo": 28,
+    "powerOfTwo": 0,
+    "reduced32": 0,
+    "full32Fallback": 0
+  },
+  "coreAuthorityEqual": true,
+  "worldIntegrated": false,
+  "decision": "12-iteration preparation-inclusive kernel gain is promising; two-iteration mean flat/slightly worse. Authorize one same-freeze portable NativeAOT kernel quality/cost pair; World integration remains pending."
+}

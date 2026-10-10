@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "sourceFiles": 178,
+  "comparedFields": [
+    "schema",
+    "case",
+    "contactCapRaw",
+    "anchorAxisLimitCapRaw",
+    "qualityContract",
+    "directPlanInvalidation",
+    "fixtures",
+    "failureDrainAndRetry",
+    "comparedCompleteSaves",
+    "loadForkSuffixSteps",
+    "scope",
+    "status"
+  ],
+  "coreReportSha256": "af2a384c73e213fd11b65f497a2b6e5eeaefb3d265d9e44e8d17734d31f30469",
+  "nativeReportSha256": "af2a384c73e213fd11b65f497a2b6e5eeaefb3d265d9e44e8d17734d31f30469",
+  "scope": "All deterministic verification fields actually present in this focused report. Same frozen source and Windows x64 host; does not imply execution of absent math/codec suites, crossCPU or long-term certification."
+}

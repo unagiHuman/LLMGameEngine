@@ -1,0 +1,12 @@
+{
+  "status": "recovered",
+  "original": "product-NativeAOT.failed-sandbox.json",
+  "logBytes": 2335,
+  "logSha256": "0db21cbffa7a066bc5a4d72f274fad90b21d907887c51abb10b3ed22dd7f26fd",
+  "relevantLines": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.cache\\nuget\\packages\\microsoft.net.illink.tasks\\10.0.12\\build\\Microsoft.NET.ILLink.targets(325,5): error MSB4216: MSBuild がランタイム \"NET\" とアーキテクチャ \"x64\" を持つタスク ホストを作成できなかった、またはこのホストに接続できなかったため、\"ComputeManagedAssemblies\" タスクを実行できませんでした。次のことを確認してください。(1) 要求されたランタイムとアーキテクチャの両方またはいずれかがコンピューター上にあること。(2) 必要な実行可能ファイル \"C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\sdk\\10.0.401\\MSBuild.exe\" が存在し、実行可能であること。 [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\.work\\source\\src\\Engine.Physics.BatchedProbe\\Engine.Physics.BatchedProbe.csproj]",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.cache\\nuget\\packages\\microsoft.net.illink.tasks\\10.0.12\\build\\Microsoft.NET.ILLink.targets(326,7): error MSB4027: \"ComputeManagedAssemblies\" タスクは \"ManagedAssemblies\" 出力パラメーターから無効な項目を生成しました。This object is no longer valid because the MetadataLoadContext that created it has been disposed. [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-surface-friction-v4\\.work\\source\\src\\Engine.Physics.BatchedProbe\\Engine.Physics.BatchedProbe.csproj]"
+  ],
+  "retry": "native-build-recovery.json",
+  "sourceChanged": false
+}

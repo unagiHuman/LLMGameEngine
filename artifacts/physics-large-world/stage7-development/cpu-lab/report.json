@@ -1,0 +1,57 @@
+{
+  "status": "passed",
+  "runtime": "CoreCLR",
+  "processId": 22076,
+  "buildHash": "93b82af7873304a21a7cf1d8a2db6f8bb27461c58c3fd147f0daf5e4173b7c39",
+  "profile": "physics-large-mutable-1000-v1",
+  "recipe": "Burst",
+  "workers": 4,
+  "logLevel": "test",
+  "tick": 2,
+  "physicsTick": 2,
+  "bodies": 4,
+  "backlog": 0,
+  "uiEvents": 0,
+  "discardedUiEvents": 0,
+  "events": [],
+  "checks": [
+    {
+      "name": "large-lab-fork-fixed-step",
+      "passed": true,
+      "detail": "Caller-owned Jobs and complete Game authority agree after one manual fixed Step."
+    },
+    {
+      "name": "large-lab-current-load",
+      "passed": true,
+      "detail": "LMUTGM01 preserves current authority; loaded presentation starts without a delta predecessor."
+    },
+    {
+      "name": "large-lab-isolated-failure-held",
+      "passed": true,
+      "detail": "An isolated failed capture disposes the candidate and keeps complete Game bytes, display token and pause."
+    },
+    {
+      "name": "large-lab-shared-failure-uncertain",
+      "passed": true,
+      "detail": "A touched shared capture keeps authority and reports the restart boundary."
+    },
+    {
+      "name": "large-lab-commit-before-adoption",
+      "passed": true,
+      "detail": "Capture Commit runs while the old Game is held; only afterward does the complete successful candidate publish."
+    },
+    {
+      "name": "large-lab-render-budget",
+      "passed": true,
+      "detail": "One instance per Body plus the Plane fits the existing renderer budget."
+    },
+    {
+      "name": "large-lab-bounded-clock",
+      "passed": true,
+      "detail": "A long wall-time gap offers at most eight fixed Steps."
+    }
+  ],
+  "window": null,
+  "failure": null,
+  "scope": "Explicit Large World/ECS/Mutable Game; independent LMUTGM01 current saves. Fixed 64Hz bounded catchup/manual Step, full-lifetime commands, opaque derived projection proof, staged Commit. Win32/GDI presents Vulkan readback, not direct GPU Present. CPU/GPU focused coverage does not certify 64Hz throughput or all targets."
+}

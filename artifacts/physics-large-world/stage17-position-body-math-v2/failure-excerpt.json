@@ -1,0 +1,12 @@
+{
+  "status": "failed",
+  "action": "CoreCLR baseline route assertion",
+  "error": "kernel17-owner-or-private-island-position-route-worker1",
+  "repair": "Existing Jobs1 also uses private position Island arrays for two independent bodies; require private Island jobs for all three worker counts. Serial Step proves eligible owner position route.",
+  "productionChanged": false,
+  "costExecuted": false,
+  "candidateVerifyExecuted": false,
+  "oldSaveEventContactWorker1AlreadyPassed": true,
+  "frozenDiagnosticSha256": "142fc3d54d0c9fcc1e98bafc7195291198f75def3d996febd2b8dab83973f56e",
+  "result": "Diagnostic assumption rejected on predecessor; no candidate regression or performance conclusion."
+}

@@ -1,0 +1,250 @@
+[
+  {
+    "id": "00000000-0000-0002-0000-000000000007",
+    "index": 1,
+    "generation": 1,
+    "name": "large/aggregate",
+    "fields": [
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000001",
+        "name": "gameTick",
+        "kind": "Int64",
+        "value": "5",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000002",
+        "name": "physicsTick",
+        "kind": "Int64",
+        "value": "5",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000003",
+        "name": "bodies",
+        "kind": "Int64",
+        "value": "640",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000004",
+        "name": "staticBodies",
+        "kind": "Int64",
+        "value": "1",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000005",
+        "name": "dynamicBodies",
+        "kind": "Int64",
+        "value": "639",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000006",
+        "name": "planes",
+        "kind": "Int64",
+        "value": "1",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000007",
+        "name": "reservedBodies",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000008",
+        "name": "backlog",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000009",
+        "name": "pendingDeletes",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000000a",
+        "name": "pendingImpulses",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000000b",
+        "name": "sleepingBodies",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000000c",
+        "name": "sceneEpoch",
+        "kind": "Int64",
+        "value": "2",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000000d",
+        "name": "nextOrdinal",
+        "kind": "Int64",
+        "value": "648",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000000e",
+        "name": "score",
+        "kind": "Int64",
+        "value": "5",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000000f",
+        "name": "lastRandom",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000010",
+        "name": "bodyCapacity",
+        "kind": "Int64",
+        "value": "1024",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000011",
+        "name": "worldBodyCapacity",
+        "kind": "Int64",
+        "value": "1024",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000012",
+        "name": "ecsEntityCapacity",
+        "kind": "Int64",
+        "value": "2048",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000013",
+        "name": "gameSnapshotByteCapacity",
+        "kind": "Int64",
+        "value": "12582912",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000014",
+        "name": "sessionSnapshotByteCapacity",
+        "kind": "Int64",
+        "value": "33554432",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000015",
+        "name": "pendingCapacity",
+        "kind": "Int64",
+        "value": "1024",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000016",
+        "name": "workerCount",
+        "kind": "Int64",
+        "value": "4",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000017",
+        "name": "lastVelocityIslandJobs",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000018",
+        "name": "lastPositionIslandJobs",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-000000000019",
+        "name": "lastVelocityJobRanges",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000001a",
+        "name": "lastPositionJobRanges",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000001b",
+        "name": "lastJobFallbackReasons",
+        "kind": "Int64",
+        "value": "1",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000001c",
+        "name": "lastCreatedEntities",
+        "kind": "Int64",
+        "value": "256",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000001d",
+        "name": "lastDestroyedEntities",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      },
+      {
+        "componentId": "7e710000-0000-4000-8000-000000000001",
+        "fieldId": "7e720000-0000-4000-8000-00000000001e",
+        "name": "lastComponentChanges",
+        "kind": "Int64",
+        "value": "0",
+        "writable": false
+      }
+    ]
+  }
+]

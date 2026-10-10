@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 168988709,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-fresh-quality-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-fresh-quality-v1\\products"
+  ],
+  "retainedFiles": 12,
+  "retainedBytes": 446149,
+  "sharedToolsAndPackagesDeleted": false
+}

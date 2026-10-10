@@ -1,0 +1,112 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "Both",
+  "gitHead": "ce3f7009c8fc61c57c6c04122cdd2bad86d75e11",
+  "baseline": "ce3f700",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\final\\cost\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 6374.2697
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\final\\cost\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 6179.483
+    },
+    {
+      "name": "NativeAOT-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\baseline\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "cost",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\final\\cost\\NativeAOT\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 9145.9489
+    },
+    {
+      "name": "NativeAOT-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\candidate\\products\\NativeAOT\\Engine.Physics.WorldProbe.exe",
+      "arguments": [
+        "--case",
+        "cost",
+        "--runtime",
+        "NativeAOT",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\final\\cost\\NativeAOT\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 8958.3218
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/cost/CoreCLR/baseline/result/report.json",
+      "reportSha256": "065ac7179bd47ac6b5f5828a10e25ce9204c5066f7d9fc6121c28588ab863fc5",
+      "productLedgerSha256": "4e101e6ecb588b91d71527cbacfb945d30f37b744c184f4676b31e76c3418ef6",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/cost/CoreCLR/candidate/result/report.json",
+      "reportSha256": "8e01a2fb2a9a501b9e4ad1f1c6d892645632c2076da178ff0cc2370a81a61b4f",
+      "productLedgerSha256": "93456742c3c7da701aed3c030325eda6e02e5f64b41d521656a689950982f9ca",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "report": "final/cost/NativeAOT/baseline/result/report.json",
+      "reportSha256": "fdff26ae91380c33b8c48c8e4a19ed3c854620e44b0ab11d3e5aca3dec9ac12a",
+      "productLedgerSha256": "4e101e6ecb588b91d71527cbacfb945d30f37b744c184f4676b31e76c3418ef6",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "report": "final/cost/NativeAOT/candidate/result/report.json",
+      "reportSha256": "00a118c1625099924b664e0313de3f6e858cbd6cf9b3acfc877fb4039aaa46ee",
+      "productLedgerSha256": "93456742c3c7da701aed3c030325eda6e02e5f64b41d521656a689950982f9ca",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Sequential actual World CoreCLR/default portable x64 NativeAOT processes from frozen two-engine-project products. Whole-Tick timing-OFF and short phase timing-ON are separate. Verify compares complete public snapshot/event hashes; Legacy uses an independent process-fixed environment and can compare to the same run normal Verify. No forced GC/JIT overrides, concurrent measurement, DLL unload, Sample/Session/GPU or repeated old suites."
+}

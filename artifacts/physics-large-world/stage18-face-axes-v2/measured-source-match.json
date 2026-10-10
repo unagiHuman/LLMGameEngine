@@ -1,0 +1,10 @@
+{
+  "status": "passed",
+  "sourceFiles": 174,
+  "sameSourceAcrossRuntimes": true,
+  "currentWorkspaceMatchesMeasuredSource": true,
+  "coreLedgerSha256": "8220d449b5885156976de838388cff79f0195b71fe13890ca02d51f45aec7f00",
+  "nativeLedgerSha256": "79e5b2f9ad7c30265cb554e0076d6ba328f9930bb38111a0f8a82a3989033ae1",
+  "scope": "Exactly frozen Core/Physics/BatchedProbe and three build input files, not unrelated root/Rendering/ECS/SDK. The recorded currentWorkspaceMatchesMeasuredSource=true refers to that earlier174-source audit time, not restored production.",
+  "capturedPhase": "Before production restoration; current compiled production is173-source baseline, see production-restored.json."
+}

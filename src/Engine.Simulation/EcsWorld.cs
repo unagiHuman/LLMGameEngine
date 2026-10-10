@@ -27,9 +27,11 @@ public sealed partial class EcsWorld
     public EcsCommand[] PendingCommands { get { Outside(); return _state.Pending.ToArray(); } }
     public EcsEntityState[] Entities { get { Outside(); return CaptureEntities(_state); } }
 
-    public EcsWorld(IEnumerable<EcsComponentSchema> schemas, IEnumerable<EcsSystemDefinition>? systems = null, ulong seed = 1)
+    public EcsWorld(IEnumerable<EcsComponentSchema> schemas, IEnumerable<EcsSystemDefinition>? systems = null, ulong seed = 1,
+        EcsScaleProfile? scaleProfile = null)
     {
         ArgumentNullException.ThrowIfNull(schemas);
+        _scaleLimits = GetScaleLimits(scaleProfile); _scaleProfile = scaleProfile;
         _schemas = schemas.Take(MaximumSchemas + 1).OrderBy(s => s?.Id).ToArray()!;
         _systems = (systems ?? []).Take(MaximumSystems + 1).ToArray();
         if (_schemas.Length is < 1 or > MaximumSchemas || _schemas.Any(s => s is null)
@@ -42,6 +44,7 @@ public sealed partial class EcsWorld
         _state = new Storage(seed);
         _registryBytes = SerializeRegistry(_schemas, _systems);
         _fingerprint = System.Security.Cryptography.SHA256.HashData(_registryBytes);
+        _scaleFingerprint = scaleProfile is { } profile ? ComputeScaleFingerprint(profile, _scaleLimits, _fingerprint) : null;
     }
     public bool TryGetHandle(EntityId id, out EcsEntityHandle handle)
     {
@@ -89,6 +92,9 @@ public sealed partial class EcsWorld
         finally { _executing = false; }
     }
     private EcsStepResult StepGuarded(IEnumerable<EcsSystemInvocation>? invocations, bool ownsCandidate)
+        => StepGuarded(invocations, ownsCandidate, candidate => new EcsStepResult(candidate.Tick, CaptureEntities(candidate)));
+    private TResult StepGuarded<TResult>(IEnumerable<EcsSystemInvocation>? invocations, bool ownsCandidate,
+        Func<Storage, TResult> captureResult)
     {
         // Enumeration happens under the reentrancy guard, before the candidate runs.
         var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
@@ -107,7 +113,7 @@ public sealed partial class EcsWorld
         foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
         candidate.Pending.Clear(); candidate.Tick++;
         ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate);
-        var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
+        var result = captureResult(candidate);
         AcceptStorage(candidate, snapshotLength); return result;
     }
     private void Publish(Storage candidate) { ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate); AcceptStorage(candidate, snapshotLength); }
@@ -127,8 +133,9 @@ public sealed partial class EcsWorld
     {
         ValidateDefinition(entity);
         if (storage.ById.ContainsKey(entity.Id)) throw new EcsException("ECS_ENTITY_DUPLICATE");
-        if (storage.Identities.Count >= MaximumEntities) throw new EcsException("ECS_ENTITY_COUNT");
+        if (storage.Identities.Count >= EntityCapacity) throw new EcsException("ECS_ENTITY_COUNT");
         int index;
+        storage.OwnAllocator();
         if (storage.Free.Count != 0) { index = storage.Free.Min; storage.Free.Remove(index); }
         else { index = storage.Generations.Count; storage.Generations.Add(1); }
         storage.Identities.Add(index, new(entity.Id, entity.Name)); storage.ById.Add(entity.Id, index);
@@ -139,6 +146,7 @@ public sealed partial class EcsWorld
     {
         ValidateHandle(storage, handle);
         if (storage.Generations[handle.Index] == uint.MaxValue) throw new EcsException("ECS_GENERATION_OVERFLOW");
+        storage.OwnAllocator();
         storage.ById.Remove(storage.Identities[handle.Index].Id); storage.Identities.Remove(handle.Index);
         foreach (var set in storage.Components.Values) set.Remove(handle.Index);
         storage.Generations[handle.Index]++; storage.Free.Add(handle.Index);
@@ -148,6 +156,7 @@ public sealed partial class EcsWorld
         ValidateHandle(storage, handle); ValidateComponent(component);
         bool present = storage.Components.TryGetValue(component.ComponentId, out var set) && set.ContainsKey(handle.Index);
         if (kind == EcsCommandKind.Add && present || kind == EcsCommandKind.Set && !present) throw new EcsException("ECS_COMPONENT_PRESENCE");
+        if (present && set!.Matches(handle.Index, component)) return;
         SetValue(storage, handle.Index, component);
     }
     private void Remove(Storage storage, EcsEntityHandle handle, ComponentId componentId)
@@ -155,9 +164,9 @@ public sealed partial class EcsWorld
         ValidateHandle(storage, handle); Schema(componentId);
         if (!storage.Components.TryGetValue(componentId, out var set) || !set.Remove(handle.Index)) throw new EcsException("ECS_COMPONENT_PRESENCE");
     }
-    private static void SetValue(Storage storage, int index, EcsComponent component)
+    private void SetValue(Storage storage, int index, EcsComponent component)
     {
-        if (!storage.Components.TryGetValue(component.ComponentId, out var set)) storage.Components.Add(component.ComponentId, set = []);
+        if (!storage.Components.TryGetValue(component.ComponentId, out var set)) storage.Components.Add(component.ComponentId, set = new(Schema(component.ComponentId)));
         set[index] = component;
     }
     private static EcsEntityHandle Handle(Storage storage, EntityId id) => storage.ById.TryGetValue(id, out int index)
@@ -202,10 +211,10 @@ public sealed partial class EcsWorld
                 Schema(command.ComponentId); break;
             default: throw new EcsException("ECS_COMMAND");
         }
-        if (command.Kind != EcsCommandKind.Create && (command.Handle.Index < 0 || command.Handle.Index >= MaximumEntities || command.Handle.Generation == 0)) throw new EcsException("ECS_COMMAND_HANDLE");
+        if (command.Kind != EcsCommandKind.Create && (command.Handle.Index < 0 || command.Handle.Index >= EntityCapacity || command.Handle.Generation == 0)) throw new EcsException("ECS_COMMAND_HANDLE");
     }
-    private static void Enqueue(Storage storage, EcsCommand command)
-    { if (storage.Pending.Count >= MaximumPendingCommands) throw new EcsException("ECS_COMMAND_COUNT"); storage.Pending.Add(command); }
+    private void Enqueue(Storage storage, EcsCommand command)
+    { if (storage.Pending.Count >= PendingCapacity) throw new EcsException("ECS_COMMAND_COUNT"); storage.Pending.Add(command); }
     private void Apply(Storage storage, EcsCommand command)
     {
         switch (command.Kind)
@@ -219,8 +228,8 @@ public sealed partial class EcsWorld
     }
     private void ValidateStorage(Storage storage)
     {
-        if (storage.Tick < 0 || storage.Generations.Count > MaximumEntities || storage.Identities.Count > MaximumEntities
-            || storage.Pending.Count > MaximumPendingCommands || storage.ById.Count != storage.Identities.Count
+        if (storage.Tick < 0 || storage.Generations.Count > EntityCapacity || storage.Identities.Count > EntityCapacity
+            || storage.Pending.Count > PendingCapacity || storage.ById.Count != storage.Identities.Count
             || storage.RngState != RandomStateAt(storage.Seed, storage.RngCursor)) throw new EcsException("ECS_STATE");
         for (int i = 0; i < storage.Generations.Count; i++)
         {
@@ -233,11 +242,14 @@ public sealed partial class EcsWorld
         foreach (var set in storage.Components)
         {
             Schema(set.Key);
-            foreach (var entry in set.Value)
+            foreach (int index in set.Value.Indices())
             {
-                if (!storage.Identities.ContainsKey(entry.Key) || entry.Value.ComponentId != set.Key) throw new EcsException("ECS_COMPONENT_OWNER");
-                ValidateComponent(entry.Value);
-                foreach (var field in entry.Value.FieldSpan) if (field.Value.Reference is { } target && !storage.ById.ContainsKey(target)) throw new EcsException("ECS_REFERENCE_UNRESOLVED");
+                if (!storage.Identities.ContainsKey(index)) throw new EcsException("ECS_COMPONENT_OWNER");
+                if (set.Value.IsNumeric) { set.Value.ValidateNumericValues(index); continue; }
+                var component = set.Value[index];
+                if (component.ComponentId != set.Key) throw new EcsException("ECS_COMPONENT_OWNER");
+                ValidateComponent(component);
+                foreach (var field in component.FieldSpan) if (field.Value.Reference is { } target && !storage.ById.ContainsKey(target)) throw new EcsException("ECS_REFERENCE_UNRESOLVED");
             }
         }
         foreach (var command in storage.Pending) ValidateCommandSyntax(command);
@@ -270,10 +282,24 @@ public sealed partial class EcsWorld
         internal Dictionary<int, Identity> Identities = [];
         internal Dictionary<EntityId, int> ById = [];
         internal SortedSet<int> Free = [];
-        internal Dictionary<ComponentId, Dictionary<int, EcsComponent>> Components = [];
+        internal Dictionary<ComponentId, EcsPagedComponentSet> Components = [];
         internal List<EcsCommand> Pending = [];
-        internal Storage Copy() => new(Seed) { Tick = Tick, RngState = RngState, RngCursor = RngCursor, Generations = new(Generations),
-            Identities = new(Identities), ById = new(ById), Free = new(Free), Components = Components.ToDictionary(p => p.Key, p => new Dictionary<int, EcsComponent>(p.Value)), Pending = new(Pending) };
+        private bool allocatorShared;
+        internal void OwnAllocator()
+        {
+            if (!allocatorShared) return;
+            Generations = new(Generations); Identities = new(Identities);
+            ById = new(ById); Free = new(Free); allocatorShared = false;
+        }
+        internal Storage Copy()
+        {
+            // Component/RNG/Tick changes leave identities and generations intact.
+            // Both sides must detach before their first structural mutation.
+            allocatorShared = true;
+            return new(Seed) { Tick = Tick, RngState = RngState, RngCursor = RngCursor,
+                Generations = Generations, Identities = Identities, ById = ById, Free = Free,
+                allocatorShared = true, Components = Components.ToDictionary(p => p.Key, p => p.Value.Copy()), Pending = new(Pending) };
+        }
     }
 
     internal EcsComponent ContextGet(Storage storage, EntityId entity, ComponentId component) => GetComponent(storage, Handle(storage, entity).Index, component);
@@ -285,7 +311,7 @@ public sealed partial class EcsWorld
 }
 
 /// <summary>A lease over one candidate system invocation. A retained lease expires on return.</summary>
-public sealed class EcsSystemContext
+public sealed partial class EcsSystemContext
 {
     private readonly EcsWorld _world;
     private readonly EcsWorld.Storage _storage;

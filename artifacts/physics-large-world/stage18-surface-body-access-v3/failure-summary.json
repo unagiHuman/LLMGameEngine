@@ -1,0 +1,16 @@
+{
+  "status": "resolved",
+  "initialFailure": "SHAPE_DIMENSIONS",
+  "phase": "probe static fixture construction before numerical comparisons",
+  "comparisonTicks": 0,
+  "primitiveHalfExtentMaximumRaw": 17179869184,
+  "firstFloorHalfExtentRaw": 85899345920,
+  "intermediateUnusedBuildHalfExtentRaw": 34359738368,
+  "finalFloorHalfExtentRaw": 17179869184,
+  "resolution": "Floor and grid placed inside existing4m primitive half-extent contract. Complete focused verification and costs passed on final v3. No physics bounds relaxed.",
+  "initialFailureSha256": "17d3d67da1d656d643b2ed53bb87f38d7c1c97b82a8c606979200699a68fae48",
+  "initialProductLedgerSha256": "2b814815e2db75c2c1b58c8a00ae681e605c2713e602eb93cba2cd84851ddcc6",
+  "intermediateUnusedBuildLedgerSha256": "e3bc24d28157bd9a0a26ada781c14319f8b7f05e614ab0c9988c83612fe9f88e",
+  "nativeBuildOutsideSandbox": true,
+  "nativeBuildReason": "Previously observed sandbox MSBuild TaskHost failure; current same-source local package publish succeeded without a new failure."
+}

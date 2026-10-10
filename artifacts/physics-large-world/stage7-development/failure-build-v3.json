@@ -1,0 +1,26 @@
+{
+  "status": "failed",
+  "checkpoint": "46c272a",
+  "phase": "third attempt, Lab compile",
+  "errors": [
+    "CS0246 ForwardNativeResources namespace missing at Large Lab Window line14",
+    "SYSLIB1030/1031 downstream sourcegen"
+  ],
+  "warnings": 0,
+  "labCompileMilliseconds": 3230,
+  "passedProducts": [
+    {
+      "compileMilliseconds": 34610,
+      "warnings": 0,
+      "errors": 0,
+      "project": "Samples.PhysicsMutable"
+    },
+    {
+      "compileMilliseconds": 20750,
+      "warnings": 0,
+      "errors": 0,
+      "project": "Engine.DebugConsole"
+    }
+  ],
+  "repair": "Added using Engine.Rendering to Lab Window only; reused unchanged Sample and Console products. Lab-only repair build."
+}

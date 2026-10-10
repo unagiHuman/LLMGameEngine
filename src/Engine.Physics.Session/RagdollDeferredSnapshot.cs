@@ -7,6 +7,9 @@ public sealed partial class RagdollPoseBridge
     internal int ValidateDeferredSnapshotLength()
     {
         ValidateComplete();
+        // Large codecs retain the complete writer path until a dedicated child
+        // receipt is proved. Existing small-format receipts are not widened.
+        if (_largeSharedWorldEnabled) return Save().Length;
         if (!_physics.TryRagdollSnapshotVariableLength(out long currentVariable)
             || !_prototype.TryRagdollPrototypeSnapshotVariableLength(out long prototypeVariable))
             return Save().Length;

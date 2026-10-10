@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "checkpoint": "46c272a",
+  "runtime": "CoreCLR",
+  "checks": [
+    "gpu-first-candidate-isolated-unpublished",
+    "gpu-4001-instances-captured-before-commit",
+    "gpu-projection-accepted-after-capture",
+    "gpu-all-native-resources-released"
+  ],
+  "semanticHashes": {},
+  "pixelsSha256": "e2391dc55ef37b01c5839119fc4d83448cada6c82577e61921d1273f7841f0b5",
+  "resources": {
+    "created": 97,
+    "destroyed": 97,
+    "live": 0,
+    "allocationBytes": 0,
+    "peakBytes": 4476352
+  },
+  "scope": "One 4000 Body plus Plane frame on real Vulkan; full Native resource recovery. No long GPU timing or full old suites."
+}

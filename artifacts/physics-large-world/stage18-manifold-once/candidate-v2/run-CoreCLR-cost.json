@@ -1,0 +1,20 @@
+{
+  "runtime": "CoreCLR",
+  "case": "cost",
+  "commands": [
+    {
+      "name": "CoreCLR-cost",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v2\\products\\CoreCLR\\Engine.Physics.BatchedProbe.dll",
+        "--case",
+        "manifold-cost",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v2\\CoreCLR\\cost"
+      ],
+      "exitCode": 0,
+      "milliseconds": 9272.1844
+    }
+  ],
+  "productLedgerSha256": "b5175018341af784f2a5e32e8c9132345c3fd1dc1467faf2ba12b902f472951a"
+}

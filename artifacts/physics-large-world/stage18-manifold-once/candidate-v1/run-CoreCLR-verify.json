@@ -1,0 +1,20 @@
+{
+  "runtime": "CoreCLR",
+  "case": "verify",
+  "commands": [
+    {
+      "name": "CoreCLR-verify",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v1\\products\\CoreCLR\\Engine.Physics.BatchedProbe.dll",
+        "--case",
+        "manifold-verify",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-manifold-once\\candidate-v1\\CoreCLR\\verify"
+      ],
+      "exitCode": 0,
+      "milliseconds": 17119.3545
+    }
+  ],
+  "productLedgerSha256": "7fc5f3a4ef2c96d458a84c395430d133e62691592d57ea26d6a66a2da8d4cbdb"
+}

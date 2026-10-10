@@ -17,7 +17,8 @@ internal sealed class RigidBodyMathPreparation
         internal ContactBody PoseBody;
         internal PhysicsMatrix3 Rotation, Transpose, Inverse;
         internal PhysicsVector3 Momentum, Omega;
-        internal bool HasPose, HasOmega;
+        internal PhysicsVector3 ResponseVector, Response;
+        internal bool HasPose, HasOmega, HasResponse;
     }
 
     private RigidBodyMathPreparation(ContactBody[] candidate)
@@ -108,9 +109,17 @@ internal sealed class RigidBodyMathPreparation
         if (!TryIndex(body, out int index)) { result = default; return false; }
         ref var entry = ref _entries[index];
         Prepare(ref entry, body);
+        // The last successful response has the exact same pose and raw input.
+        // In particular, the friction y/y and x/y metrics apply inverse inertia
+        // to the same second-direction arm immediately in that order.
+        if (entry.HasResponse && entry.ResponseVector == vector) { result = entry.Response; return true; }
         // Keep the three original rounded transforms; forming a world inverse
         // tensor or an incremental omega would change their fixed-point result.
         result = entry.Rotation.Transform(entry.Inverse.Transform(entry.Transpose.Transform(vector)));
+        // No failed transform can replace the successful response receipt.
+        entry.ResponseVector = vector;
+        entry.Response = result;
+        entry.HasResponse = true;
         return true;
     }
 
@@ -150,6 +159,7 @@ internal sealed class RigidBodyMathPreparation
         entry.Inverse = inverse;
         entry.HasPose = true;
         entry.HasOmega = false;
+        entry.HasResponse = false;
     }
 
     private static bool SamePose(ContactBody a, ContactBody b)

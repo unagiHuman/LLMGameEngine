@@ -1,0 +1,114 @@
+{
+  "status": "passed",
+  "checkpoint": "46c272a",
+  "checks": {
+    "gpuLargeFrame": 4,
+    "gpuConsole": 20,
+    "cpuLab": 7,
+    "gpuLab": 2,
+    "cpuProjection": 60
+  },
+  "semanticHashes": 11,
+  "sourceFileCount": 642,
+  "sourceSha256": "696e5c95f1aca55827a101917894decddd411cc859a3a908912e3d8301d504a5",
+  "nativeCreated": 582,
+  "nativeDestroyed": 582,
+  "moduleUnloaded": 4,
+  "moduleOwners": 4,
+  "cleanup": {
+    "files": 1898,
+    "directories": [
+      {
+        "path": ".work",
+        "files": 1245,
+        "bytes": 142252728
+      },
+      {
+        "path": "gpu-console/reload-build-2",
+        "files": 294,
+        "bytes": 53161578
+      },
+      {
+        "path": "gpu-console/reload-build-3",
+        "files": 311,
+        "bytes": 58241559
+      },
+      {
+        "path": "gpu-console/runner-0001",
+        "files": 8,
+        "bytes": 633727
+      },
+      {
+        "path": "gpu-console/runner-0002",
+        "files": 17,
+        "bytes": 1446208
+      },
+      {
+        "path": "gpu-console/runner-0003",
+        "files": 8,
+        "bytes": 14785
+      },
+      {
+        "path": "gpu-console/runner-0004",
+        "files": 8,
+        "bytes": 13853
+      }
+    ],
+    "bytes": 260713337,
+    "obsoleteFiles": [
+      {
+        "path": "gpu-console/candidate-1.devhost",
+        "bytes": 623422,
+        "sha256": "4a7da829e43357c54d515748b75190e6903388abaed215a34aa02d8f3069cd61"
+      },
+      {
+        "path": "gpu-console/candidate-2.devhost",
+        "bytes": 1433091,
+        "sha256": "b3f06ae6d06a6e33a28f4f09af615b8e8d780def37a667ddde0b7b53b8bf4e35"
+      },
+      {
+        "path": "gpu-console/candidate-3.devhost",
+        "bytes": 1433091,
+        "sha256": "eb76dbc88eadb453a44840ffcb60484e9aecafed31a6dcf115c4e6aed2f75fa7"
+      },
+      {
+        "path": "gpu-console/candidate-4.devhost",
+        "bytes": 8588,
+        "sha256": "1ecaac6f708824fc6744353036df3753c58caf4c909cc9c56dbfa5b8dc004d18"
+      },
+      {
+        "path": "gpu-console/user.devhost",
+        "bytes": 1432987,
+        "sha256": "eccb9481ba67cb4e4b628ec3fff7ab705986999b2d8aef1cf4e282ca4094892b"
+      },
+      {
+        "path": "cpu-lab/latest.lmutgame",
+        "bytes": 6195,
+        "sha256": "8c5cfaa395072a6e4c59e9ff0f64bfbf5864770f2b7d5cf0636a94147877e6af"
+      },
+      {
+        "path": "cpu-lab/inspect.json",
+        "bytes": 11525,
+        "sha256": "40295de5dda77e7247289f41d8c16f492f2c535e40e17a9f02ee351e9e7c1c1e"
+      }
+    ]
+  },
+  "retainedSaves": [
+    {
+      "path": "gpu-console/final.devhost",
+      "bytes": 8588,
+      "sha256": "1ecaac6f708824fc6744353036df3753c58caf4c909cc9c56dbfa5b8dc004d18"
+    },
+    {
+      "path": "gpu-lab/latest.lmutgame",
+      "bytes": 610954,
+      "sha256": "e393e5ff5db69273a33260025b718b85c33d4aef8ac78f3d7df4112cf7344e09"
+    },
+    {
+      "path": "gpu-lab/session.lmutgame",
+      "bytes": 125067,
+      "sha256": "e5f1bc31b9e2a4dc43f543de615a7ae4ddb8ed2ef0b1d8c969a935c3e24d5590"
+    }
+  ],
+  "scope": "New Large Sample/Console/Lab only. Manual UI operations, actual CoreCLR Method and failed/corrected Build exchange, complete pending Save/Load/Replay/Restart, one4001instance frame, staged ownership and zeroNative live. No performance/longPlay/Native/SDK/fullold128Tick or complete legacy suites."
+}

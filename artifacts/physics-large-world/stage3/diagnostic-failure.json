@@ -1,0 +1,8 @@
+{
+  "productionBuild": "before/current warnings0/errors0",
+  "phase": "stage3-diagnostic-initial",
+  "correction": "Use explicit stable writer, same diagnostic in both products",
+  "location": "SpatialIndexChecks.cs Queries",
+  "reason": "Diagnostic Queries used reflection JSON serialization, disabled by project runtime",
+  "status": "failed"
+}

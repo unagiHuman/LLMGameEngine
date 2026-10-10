@@ -1,0 +1,6 @@
+{
+  "status": "passed",
+  "sourceFiles": 178,
+  "mismatchCount": 0,
+  "scope": "Compiled Core/Physics/Probe source after both focused verifies; before adoption/cleanup"
+}

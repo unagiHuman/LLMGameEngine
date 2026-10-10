@@ -1,0 +1,16 @@
+{
+  "status": "failed",
+  "sourceSha256": "4fe7e89b3f8ea1ff227049d0e33de1e5e9f39b295538cb622c8234936e53a290",
+  "programSha256": "d92af2b8423edb9be3c9f0d83930c2e66246a7f343af294d1ac1f4d4a754acd2",
+  "failure": "METHOD_UPDATE_DISABLED",
+  "reason": "Diagnostic nested runner omitted DOTNET_MODIFIABLE_ASSEMBLIES=debug required by existing GameplayModule ctor; normal DebugConsole client already sets it.",
+  "scope": "CPU saved startup before ready only; production Save-cache checks passed. Fix diagnostic nested child environment, not physics results.",
+  "runnerExit": {
+    "status": "failed",
+    "processId": 29992,
+    "runtime": "CoreCLR",
+    "buildHash": "ffc213db7a0cb97cc985039d0a23ad53beafddc4d3c5630c30d3ee3116d99154",
+    "failure": "Engine.Reload.ReloadException: METHOD_UPDATE_DISABLED\r\n   at Engine.Reload.CoreClr.GameplayModule..ctor(String source, String output) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-trial\\.work\\current-source\\src\\Engine.Reload.CoreClr\\GameplayModule.cs:line 53\r\n   at Samples.PhysicsMutable.DevelopmentCoreCode..ctor(String source, String output) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-trial\\.work\\current-source\\src\\Samples.PhysicsMutable\\DevelopmentCode.cs:line 29\r\n   at Samples.PhysicsMutable.DevelopmentProgram.Run(String[] args) in C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage7-trial\\.work\\current-source\\src\\Samples.PhysicsMutable\\DevelopmentProgram.cs:line 51",
+    "resources": null
+  }
+}

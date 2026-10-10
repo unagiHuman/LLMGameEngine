@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "baselineCommit": "6903464",
+  "verifiedSourceFiles": 173,
+  "mismatches": [],
+  "referenceLedger": "stage18-surface-metric-v1/product-CoreCLR.json",
+  "scope": "Production compiled inputs restored byte-for-byte to the previously accepted173-source baseline. No old successful suite repeated."
+}

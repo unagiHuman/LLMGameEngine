@@ -1,0 +1,57 @@
+diff --git a/src/Engine.Physics.BatchedProbe/Program.cs b/src/Engine.Physics.BatchedProbe/Program.cs
+index df6f7a9..1fc097e 100644
+--- a/src/Engine.Physics.BatchedProbe/Program.cs
++++ b/src/Engine.Physics.BatchedProbe/Program.cs
+@@ -48,9 +48,9 @@ internal static partial class Program
+             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+             for (int i = 0; i < args.Length; i += 2)
+                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
+-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost" or "budget-verify" or "budget-cost" or "schedule-verify" or "schedule-cost" or "fresh-quality-verify" or "fresh-quality-cost")
++            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost" or "budget-verify" or "budget-cost" or "schedule-verify" or "schedule-cost" or "fresh-quality-verify" or "fresh-quality-cost" or "coarse-jobs-verify" or "coarse-jobs-cost")
+                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
+-                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost|budget-verify|budget-cost|schedule-verify|schedule-cost|fresh-quality-verify|fresh-quality-cost --output new-absolute-directory");
++                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost|budget-verify|budget-cost|schedule-verify|schedule-cost|fresh-quality-verify|fresh-quality-cost|coarse-jobs-verify|coarse-jobs-cost --output new-absolute-directory");
+             Directory.CreateDirectory(output);
+             using var stream = File.Create(Path.Combine(output, "report.json"));
+             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
+@@ -68,7 +68,8 @@ internal static partial class Program
+                 "surface-metric-verify" => VerifySurfaceMetric(writer), "surface-metric-cost" => CostSurfaceMetric(writer),
+                 "budget-verify" => VerifyBudgetStages(writer), "budget-cost" => CostBudgetStages(writer, output),
+                 "schedule-verify" => VerifyScheduleStages(writer), "schedule-cost" => CostScheduleStages(writer),
+-                "fresh-quality-verify" => VerifyFreshQualityStages(writer), _ => CostFreshQualityStages(writer) };
++                "fresh-quality-verify" => VerifyFreshQualityStages(writer), "fresh-quality-cost" => CostFreshQualityStages(writer),
++                "coarse-jobs-verify" => VerifyCoarseJobsStages(writer), _ => CostCoarseJobsStages(writer) };
+             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
+             return passed ? 0 : 1;
+         }
+diff --git a/eng/verify-physics-batched-foundation.ps1 b/eng/verify-physics-batched-foundation.ps1
+index ec6d147..8624f63 100644
+--- a/eng/verify-physics-batched-foundation.ps1
++++ b/eng/verify-physics-batched-foundation.ps1
+@@ -3,7 +3,7 @@
+ param(
+     [ValidateSet('Build','Verify','Identity','Cost','Cleanup')][string]$Action='Verify',
+     [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
+-    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality')][string]$Probe='Foundation',
++    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality','CoarseJobs')][string]$Probe='Foundation',
+     [string]$OutputDirectory='artifacts/physics-large-world/stage18-batched-foundation'
+ )
+ $ErrorActionPreference='Stop'
+@@ -75,7 +75,7 @@ try{
+         $taskCoreLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
+         $taskNativeLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-NativeAOT.json') -Raw|ConvertFrom-Json
+         if(($taskCoreLedger.source|ConvertTo-Json -Depth 8 -Compress) -cne ($taskNativeLedger.source|ConvertTo-Json -Depth 8 -Compress)){throw 'Runtime source ledgers differ'}
+-        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality')){
++        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality','CoarseJobs')){
+             $taskCompared=@()
+             foreach($taskProperty in $taskCoreReport.PSObject.Properties){
+                 if($taskProperty.Name -in @('framework','architecture','os','processorCount')){continue}
+@@ -180,7 +180,7 @@ try{
+         $taskExecutable=if($Runtime -eq 'NativeAOT'){Join-Path $taskProduct 'Engine.Physics.BatchedProbe.exe'}else{$taskDotnet}
+         [string[]]$taskArguments=if($Runtime -eq 'NativeAOT'){@()}else{@((Join-Path $taskProduct 'Engine.Physics.BatchedProbe.dll'))}
+         try{
+-            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};'Budget'{'budget-'+$taskMode};'Schedule'{'schedule-'+$taskMode};'FreshQuality'{'fresh-quality-'+$taskMode};default{$taskMode}}
++            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};'Budget'{'budget-'+$taskMode};'Schedule'{'schedule-'+$taskMode};'FreshQuality'{'fresh-quality-'+$taskMode};'CoarseJobs'{'coarse-jobs-'+$taskMode};default{$taskMode}}
+             Invoke-TaskCommand ($Runtime+'-'+$taskMode) $taskExecutable ($taskArguments+@('--case',$taskCase,'--output',$taskReportDirectory))
+             Assert-TaskPassed $taskMode $Runtime
+         }finally{

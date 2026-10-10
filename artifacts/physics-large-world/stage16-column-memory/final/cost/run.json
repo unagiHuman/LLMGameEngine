@@ -1,0 +1,70 @@
+{
+  "status": "passed",
+  "failure": null,
+  "action": "Cost",
+  "variant": "Both",
+  "runtime": "CoreCLR",
+  "gitHead": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "stage": "Step1",
+  "requestedBaseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "baseline": "40ebf13c77d9fa2f571339f8677db2642b76b86d",
+  "commands": [
+    {
+      "name": "CoreCLR-baseline",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\baseline\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost16column",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "baseline",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\final\\cost\\CoreCLR\\baseline\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 18860.4373
+    },
+    {
+      "name": "CoreCLR-candidate",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\candidate\\products\\CoreCLR\\Engine.Physics.WorldProbe.dll",
+        "--case",
+        "cost16column",
+        "--runtime",
+        "CoreCLR",
+        "--variant",
+        "candidate",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage16-column-memory\\final\\cost\\CoreCLR\\candidate\\result"
+      ],
+      "exitCode": 0,
+      "elapsedMilliseconds": 18474.3816
+    }
+  ],
+  "results": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "report": "final/cost/CoreCLR/baseline/result/report.json",
+      "reportSha256": "39bd8cd45904c0d4987eae4df9a0b1091d436cf0cc6e492eda08344fe950cf9f",
+      "productLedgerSha256": "e413c106f38358d0fc08b3695f203c3a78014f8a14db50c5ff4115ac5489f24a",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "report": "final/cost/CoreCLR/candidate/result/report.json",
+      "reportSha256": "eebdb3530cc65dc33e35cd43f6d804d64c1b38fc02d8e1a0cca7cd25d7b2f27d",
+      "productLedgerSha256": "7a576af55a620daf8e6a004d42598788a634a4a22d2092bd6715ec3bc24be8bd",
+      "sourceAndProductHeld": true,
+      "status": "passed",
+      "authorityEqual": true
+    }
+  ],
+  "scope": "Stage16 sequential exact experiments; Step2 baseline is Step1 adoption/rejection commit. Two-engine closure, source/product SHA held, new focused column16/islands16 quality before Cost. Native requires same frozen Core Verify+Cost and explicit root decision. One warm32/measured32 natural GC/JIT pair per relevant cell, Save/getters/reflection/JSON outside timing; no prior suite rerun or favorable timing search."
+}

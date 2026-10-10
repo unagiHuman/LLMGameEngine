@@ -1,0 +1,7 @@
+{
+  "status": "passed",
+  "reviewedEngineSha256": "2895ce9a31355d7cd337f133f14056dda5208608b531aaaad02432efcc72b9ca",
+  "scope": "Read-only rendezvous, cancellation, same-color ownership, latest-store and graph invalidation review",
+  "finishAbortPublishedBeforeRelease": true,
+  "unresolvedCorrectnessDefects": 0
+}

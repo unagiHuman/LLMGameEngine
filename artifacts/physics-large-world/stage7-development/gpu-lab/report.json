@@ -1,0 +1,206 @@
+{
+  "status": "passed",
+  "runtime": "CoreCLR",
+  "processId": 26180,
+  "buildHash": "93b82af7873304a21a7cf1d8a2db6f8bb27461c58c3fd147f0daf5e4173b7c39",
+  "profile": "physics-large-mutable-1000-v1",
+  "recipe": "Burst",
+  "workers": 4,
+  "logLevel": "test",
+  "tick": 5,
+  "physicsTick": 5,
+  "bodies": 640,
+  "backlog": 0,
+  "uiEvents": 15,
+  "discardedUiEvents": 0,
+  "events": [
+    {
+      "control": 313,
+      "action": "clear",
+      "beforeTick": 0,
+      "afterTick": 0,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 314,
+      "action": "spawn-batch",
+      "beforeTick": 0,
+      "afterTick": 0,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 311,
+      "action": "step",
+      "beforeTick": 0,
+      "afterTick": 1,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 320,
+      "action": "select-next",
+      "beforeTick": 1,
+      "afterTick": 1,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 321,
+      "action": "impulse-up",
+      "beforeTick": 1,
+      "afterTick": 1,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 326,
+      "action": "save",
+      "beforeTick": 1,
+      "afterTick": 1,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 311,
+      "action": "step",
+      "beforeTick": 1,
+      "afterTick": 2,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 327,
+      "action": "load",
+      "beforeTick": 2,
+      "afterTick": 1,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 311,
+      "action": "step",
+      "beforeTick": 1,
+      "afterTick": 2,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 322,
+      "action": "destroy",
+      "beforeTick": 2,
+      "afterTick": 2,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 311,
+      "action": "step",
+      "beforeTick": 2,
+      "afterTick": 3,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 318,
+      "action": "spawn-split",
+      "beforeTick": 3,
+      "afterTick": 3,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 311,
+      "action": "step",
+      "beforeTick": 3,
+      "afterTick": 4,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 311,
+      "action": "step",
+      "beforeTick": 4,
+      "afterTick": 5,
+      "applied": true,
+      "failure": null
+    },
+    {
+      "control": 328,
+      "action": "inspect",
+      "beforeTick": 5,
+      "afterTick": 5,
+      "applied": true,
+      "failure": null
+    }
+  ],
+  "checks": [
+    {
+      "name": "large-lab-visible-vulkan",
+      "passed": true,
+      "detail": "Visible Win32 controls paint actual Vulkan readback."
+    },
+    {
+      "name": "large-lab-release",
+      "passed": true,
+      "detail": "Normal Close releases all staged renderer owners."
+    }
+  ],
+  "window": {
+    "windowHandle": 25495804,
+    "wasVisible": true,
+    "frames": 14,
+    "paintCalls": 16,
+    "gpuRgbaSha256": "c20daf57e324e900fbc925a1be3ee8be3abacb11d496476954f9e10bb39baa2c",
+    "resources": {
+      "created": 97,
+      "destroyed": 97,
+      "live": 0,
+      "allocationBytes": 0,
+      "peakAllocationBytes": 4476352,
+      "submittedSerial": 19,
+      "completedSerial": 19,
+      "poisoned": false,
+      "poisonReason": null
+    },
+    "device": {
+      "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
+      "deviceType": "DiscreteGpu",
+      "vendorId": 4318,
+      "deviceId": 10272,
+      "driverVersionRaw": 2559803392,
+      "apiVersion": "1.4.341",
+      "loaderVersion": "1.4.341",
+      "queueFamily": 0,
+      "requiredApiVersion": "1.1.0",
+      "enabledExtensions": [
+        "VK_KHR_external_memory_win32",
+        "VK_KHR_external_semaphore_win32"
+      ],
+      "validationStatus": "not-enabled-unverified",
+      "loaderLibraryPath": "C:\\WINDOWS\\system32\\vulkan-1.dll",
+      "loaderLibrarySha256": "2a710e6b6eaadfdc70041a5b3f6071aca3e88b1f4d3d470b8564d3da84f0f67c"
+    },
+    "captures": [
+      {
+        "generation": 1,
+        "assetHash": "5086ea74f8cf6b3cd07af51be8c399459c4f15ec3ca662e844d9184e6f34ccfd",
+        "accepted": true,
+        "resources": {
+          "created": 97,
+          "destroyed": 97,
+          "live": 0,
+          "allocationBytes": 0,
+          "peakAllocationBytes": 4476352,
+          "submittedSerial": 19,
+          "completedSerial": 19,
+          "poisoned": false,
+          "poisonReason": null
+        }
+      }
+    ]
+  },
+  "failure": null,
+  "scope": "Explicit Large World/ECS/Mutable Game; independent LMUTGM01 current saves. Fixed 64Hz bounded catchup/manual Step, full-lifetime commands, opaque derived projection proof, staged Commit. Win32/GDI presents Vulkan readback, not direct GPU Present. CPU/GPU focused coverage does not certify 64Hz throughput or all targets."
+}

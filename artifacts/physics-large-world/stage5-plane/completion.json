@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "baseline": "90a0acb",
+  "diagnosticFiles": 17,
+  "focusedBefore": 57,
+  "focusedAfter": 88,
+  "semanticHashes": 16,
+  "rejections": 3,
+  "workerCounts": [
+    1,
+    2,
+    4
+  ],
+  "legacyControl": "passed",
+  "privateCleanup": {
+    "files": 797,
+    "bytes": 32291358.0,
+    "removed": true
+  },
+  "scope": "Limited full-witness Plane row reuse and bulk no-change position iterations. Two partial4000 Session short windows; ~44/39ms remains. All-body validation/copy/Sleep graph and Fork dictionary copy remain; no general dense/tail/64Hz certification."
+}

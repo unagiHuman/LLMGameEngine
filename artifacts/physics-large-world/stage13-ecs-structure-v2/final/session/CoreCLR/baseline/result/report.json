@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "case": "session",
+  "runtime": "CoreCLR",
+  "variant": "baseline",
+  "legacyPreparation": false,
+  "framework": ".NET 10.0.12",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processorCount": 16,
+  "dynamicCodeSupported": true,
+  "serverGc": false,
+  "vector128HardwareAccelerated": true,
+  "vector256HardwareAccelerated": true,
+  "avx2Supported": true,
+  "nativeAotTarget": "win-x64 default portable x64 instruction set; no IlcInstructionSet override",
+  "jitEnvironment": {
+    "DOTNET_TieredCompilation": null,
+    "COMPlus_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "COMPlus_TieredPGO": null,
+    "DOTNET_TC_QuickJit": null,
+    "COMPlus_TC_QuickJit": null
+  },
+  "checks": [
+    "late-ecs-drained-full-physics-ecs-fifo-rng-held",
+    "retry-actual-physics-jobs4-full-save-compact-delta-and-events",
+    "midpoint-load-one-tick-jobs4-suffix-full-save-and-events"
+  ],
+  "authorityHashes": {
+    "pending": "03e7928c51cb03cce40bcab4fddb26cea6108fefdf2b9db62a2e7827fe243aab",
+    "retry-save": "9695748f739a130b8d6ae4f48ef22d56cd74bfff9a34cae0f6b3cac4d38cce23",
+    "retry-result": "de1194334256b99c963dc3a0073cb213b96cca253d2d7768a7dcc7e5603e6cb4",
+    "suffix-save": "40114ca77f5d9dc8dd84387d51c08fa7283911e5903dea690f652f3616e0c897",
+    "suffix-result": "4cbf67d2a97daf0e61e0a50b7273740a875936d7e2fbefbc6c3147bff439aeb0",
+    "failure": "stage13-late-ecs"
+  },
+  "scope": "CoreCLR only: actual MutableRigidSession.StepChangesJobs uses physics.StepJobs before mirrored ECS jobs. Connected64 GeometryBox/Plane1096 contacts plus one queued Entity. Late ECS RNG callback failure drains its same-wave peer, keeps full accepted physics/ECS/pending/RNG, then jobs4 retry and one midpoint-Load suffix match serial full snapshots, compact Entity/component changes and all events. Generic ECS storage/SoA was not changed. No Sample/Game/host, private reflection, long trace, or NativeAOT Session closure."
+}

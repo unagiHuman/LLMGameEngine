@@ -1,0 +1,23 @@
+# Box接触面の正規化済み軸再利用
+
+2026-10-10の「よろしく」「続きを」による18.4e試作の契約。実験BatchedのSwept Box／Boxで、SATで求めた正規化済みface軸を同じpairのclipに再利用した。174同source両Runtimeで数値一致を確認したが、whole Tickの改善が不足し通常採用を見送った。productionは受理済み173source／開始HEAD302b910へbyte復元済み。以下は保存prototypeの数値・所有・確認の契約で、現行productionでの有効化を意味しない。
+
+## 数値と所有
+
+BoxWorkspace.Betweenは従来どおりcanonical ID順A／Bの15SAT軸を評価する。index0〜5のNormalizeが元位置で成功した後、CanonicalAxisの前の値を6私有slotへ記録する。先に6軸を一括計算しない。SATのstrict winner比較、exact-zero cross、gap／margin、early returnを保ち、旧経路で評価されない軸へ新しい例外・費用を追加しない。
+
+Facesへ到達するpairは6軸を全て評価済みである。referenceAならslot[clipAxis]、referenceBならslot[3+clipAxis]を使い、元と同じFix64 sign乗算でplaneNormalを作る。CanonicalAxis後の値やwinner Normal、forward行列transposeで代用しない。center／planePoint／extentには従来のraw reference.Axisを使う。side順、clip境界／mask、InterpolateのQ32丸めとchecked、候補選択・Feature／接触出力を変えない。最大4sideのNormalizeを除く。polygonが空になる場合は元と同じsideで終了し、実際に実行したsideだけ再利用する。
+
+slotの寿命は同pair内。early separation／edgeや失敗で一部が古くても、次のFacesへ来るまでに全6slotがそのpairで上書きされるためclearやpose越し有効flagを使わない。workspaceはWorld逐次collision所有者の私有で、Solver Jobsと共有せず、別World／Forkは別owner。Load／Reset／Snapshotへ軸をコピーしない。Plane／edge BigInteger、Sphere／Capsule、Speculative初回seed、FullSubsteps、公開配列oracleと独立fresh最終品質検査は元経路を維持する。
+
+friend probeのLegacyFaceAxisNormalizationは同じworkspaceで元のsideごとのNormalizeを選ぶ。legacyではslot記録を省き、元計算を差分oracleとして保持する。公開設定・v4／fingerprint・全Statisticsは変更しない。
+
+workspace counterとLastFaceReferenceは最後のBetweenだけを表し、Between入口で0へ戻す。AgainstPlaneは変更しない。World counterはouter Step入口で0へ戻し、そのStep中の全Betweenをfinallyで合計する。Spec再試行や途中失敗の部分workも含む「試行したStep全体」で、accepted最後phaseやSnapshot authorityではない。失敗時のTick／Save／公開Statistics保持と区別する。
+
+## 必要な確認と測定
+
+試作版 `eng/verify-physics-batched-foundation.ps1 -Probe FaceAxes`。現行helperにこの入口はなく、再現は `artifacts/physics-large-world/stage18-face-axes-v2/prototype/` のtracked.patchと1追加sourceを開始commitへ適用する。直接kernelは18pairとPlaneについて面A／B、strict tie、clip境界／margin、canonical ID反転、負raw軸・一般3D回転、raw／Geometry、early return／edge／Plane後の同workspace再利用を旧side Normalize・新slot・独立配列oracleの接触全fieldで照合した。旧234pair全suiteは反復しない。Worldはdense16、回転混在8、rag8、実Spec fallback1、Point／Plane負対照4Tickの全37Tick完全Save・全Statistics、worker1／2計8、dense／mixed LoadとFork計16Step、実面処理後のlate失敗保持／drain／retryを確認した。fresh接触1/128m・Joint1/64を維持した。
+
+同一凍結sourceのWindows x64 CoreCLR／NativeAOTで全focused verify fieldを比較する。数学／codec／GPU／Console／SDK全suiteを繰り返さない。主CostはSurface／Swept／LocalBlocks／Colored Jobs4、両Worldのwarm16とmeasure16をTickごとに交互に実行し、old/newの先行順もTickごとに交代する。主窓工程時計は無効、自然GC／JIT、割当取得は時計の外で各Step前後に行いGCを強制しない。完全最終Saveと測定Tick全統計の対向再実行・独立fresh品質は計測外。別paired warm16／profile8でCollisionと全phaseを区別する。交互計測もCPU競合／JIT等を全て分離するものではない。
+
+採用判断と全数値は[進捗](../plans/physics-large-world-progress.md)へ記録する。確認後は今回の私有source／Build／product／CLI cacheを削除し、小さい原本とSHAだけを残す。共有tools／packagesと過去の原本を維持する。短窓を密集64Hz、512ragdoll／数千active Body、host60FPS・長期・crossCPUへ読み替えない。

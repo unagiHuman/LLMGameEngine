@@ -1,0 +1,11 @@
+{
+  "status": "failed",
+  "action": "CoreCLR candidate diagnostic compile",
+  "error": "CS8602 at WorldSolverKernelChecks.cs:178",
+  "productionBuild": "Engine.Core and Engine.Physics compiled; only new diagnostic nullable-flow guard failed",
+  "qualityExecuted": false,
+  "costExecuted": false,
+  "frozenDiagnosticSha256": "db97b7c8e467c2e13e2aade97653c3f2fa99d797aaf633c4a58d89e07004e6c8",
+  "repair": "Use explicit Current ?? throw setup guard before helper checks; analyzers remain enabled",
+  "excerpt": "  Engine.Core -> C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math\\candidate\\products\\CoreCLR\\Engine.Core.dll\n  Engine.Physics -> C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math\\candidate\\products\\CoreCLR\\Engine.Physics.dll\nC:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe\\WorldSolverKernelChecks.cs(178,19): error CS8602: null 参照の可能性があるものの逆参照です。 [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe\\Engine.Physics.WorldProbe.csproj]\n\nビルドに失敗しました。\n\nC:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe\\WorldSolverKernelChecks.cs(178,19): error CS8602: null 参照の可能性があるものの逆参照です。 [C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage17-position-body-math\\candidate\\.work\\source\\src\\Engine.Physics.WorldProbe\\Engine.Physics.WorldProbe.csproj]\n    0 個の警告\n    1 エラー\n\n経過時間 00:00:19.00"
+}

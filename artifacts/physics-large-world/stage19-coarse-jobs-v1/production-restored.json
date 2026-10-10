@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "restoredSourceFiles": 177,
+  "acceptedLedger": "../stage19-fresh-quality-v1/product-CoreCLR.json",
+  "mismatchCount": 0,
+  "restoredOwnFiles": 3,
+  "removedTrialProbe": true,
+  "previousSuccessSuitesRerun": false
+}

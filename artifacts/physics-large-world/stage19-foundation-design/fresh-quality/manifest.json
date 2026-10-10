@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "status": "prototype-not-applied-not-built",
+  "algorithm": "Fresh final-pose Box SAT/clipping/Plane workspace; existing generic current-pose narrowphase for all other pairs",
+  "authorityChanged": false,
+  "sources": [
+    {
+      "sha256": "c8d5513b3c0ae3060806c02b203ac65e29bfd33fb7e385d50afeccc7ec8e236d",
+      "file": "BatchedRigidWorld.FreshQuality.cs"
+    },
+    {
+      "sha256": "584fcc8e90466671ecadf670b26a9067427555f1bf5616444d0ac8230255a4a4",
+      "file": "FreshQualityStages.cs"
+    }
+  ],
+  "patchSha256": "369dd1f1e262bba58a5ec6893e15f88046f19412befcff026c1c25d78cf31a1c",
+  "productionHook": "BatchedRigidWorld.ValidateQuality contact builder only",
+  "candidateBroadphase": "Existing RigidSpatialIndex Sync/PairsBounded, canonical current-pose pairs; no Solver candidate or contact reuse",
+  "capacityCodes": [
+    "SHAPE_CONTACT_COUNT",
+    "WORLD_SCALE_CONTACT_COUNT"
+  ],
+  "ambientLegacyBatchScope": "Generic final builder fallback when RigidContactBatchScope.Current is installed",
+  "capacityGuard": "Original boundedShapes || contactCapacity != MaximumCache condition retained, including Probe limit8192",
+  "newDiagnostic": "Last fresh contact build work, including partial rejected candidate; old per-kernel counts unknown -1",
+  "probeApi": [
+    "VerifyFreshQualityStages(Utf8JsonWriter)",
+    "CostFreshQualityStages(Utf8JsonWriter)"
+  ],
+  "probeScope": "12 tiny current-pose raw/Geometry boundary worlds; dense16/mixed8/ragdoll8 old/new complete final contacts/Save/all-stat; workers1/2x4; Load/Fork16 suffix steps; 2 post-Solver fresh capacity failures plus exact retry; paired warm16/measure16/profile8",
+  "validation": "Not run. Parent owns applying and focused CoreCLR/NativeAOT verification after prior phase cleanup."
+}

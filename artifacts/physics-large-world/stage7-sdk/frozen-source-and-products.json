@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "sampleSourceFiles": 432,
+  "sampleSourceSha256": "fd0a976c1a5803fd394206078c037a3df11ccf40baa7c8451b8896bacaf99c52",
+  "sampleSourceBytes": 4055825.0,
+  "sdkSourceFiles": 583,
+  "sdkSourceSha256": "a0550b2eb16c4e69e2e507f98946483796d23c9cac7a28ee71ff6d63491bc484",
+  "sdkSourceBytes": 5286352.0,
+  "sdkNamespaceAndCurrentSourceChecks": 18,
+  "sampleHelperSha256": "90acf610bb3d2e7eaa06a84cf14e6c8d31d2a57e13f462d8bdd49c171f5fe5a0",
+  "sdkHelperSha256": "0ff828bfd34687d3248b803af612314aa1b3a058fd12d4e4608e252b5ef39296",
+  "scope": "Actual checkout source and every recorded final CLI/Console/Sample/SDK product byte/hash rechecked after all focused runs, before private cleanup."
+}

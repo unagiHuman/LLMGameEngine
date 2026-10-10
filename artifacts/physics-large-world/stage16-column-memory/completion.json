@@ -1,0 +1,51 @@
+{
+  "status": "complete",
+  "decision": "Not adopted: Core short means improve 2-6%, but Native dense means regress 4.9/10.9%; retain prototype/source patch and all regressions, then restore production and proceed to Step2.",
+  "foregroundBuildAndRuns": "All finished before root audit/cleanup",
+  "provenance": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "sourceCount": 162,
+      "productCount": 11,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": false,
+      "ledger": "baseline/product-CoreCLR.json",
+      "ledgerSha256": "e413c106f38358d0fc08b3695f203c3a78014f8a14db50c5ff4115ac5489f24a"
+    },
+    {
+      "variant": "baseline",
+      "runtime": "NativeAOT",
+      "sourceCount": 162,
+      "productCount": 4,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": false,
+      "ledger": "baseline/product-NativeAOT.json",
+      "ledgerSha256": "8351282584229695047d4ae6132a2d594c81b298acea085b8b4507230e007227"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "sourceCount": 163,
+      "productCount": 11,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": true,
+      "ledger": "candidate/product-CoreCLR.json",
+      "ledgerSha256": "7a576af55a620daf8e6a004d42598788a634a4a22d2092bd6715ec3bc24be8bd"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "NativeAOT",
+      "sourceCount": 163,
+      "productCount": 4,
+      "sourceAndProductShaHeld": true,
+      "currentCheckoutCandidateHeld": true,
+      "ledger": "candidate/product-NativeAOT.json",
+      "ledgerSha256": "65cc843abd67f7af871604c17954cd1fd6f57c5913bc4c297b58b9a704781d41"
+    }
+  ],
+  "scope": "Frozen Core/Physics source and products plus current candidate checkout verified; full authority/cost results remain in original report and runtime audits. No general host/64Hz certification.",
+  "cleanup": "Complete; private task source/build/CLI/products/stdout only",
+  "provenanceAuditPoint": "Before rollback; frozen measured prototype, not a claim that rejected candidate is currently enabled",
+  "rollbackRecord": "rollback.json"
+}

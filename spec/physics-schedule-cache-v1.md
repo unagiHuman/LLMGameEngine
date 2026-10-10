@@ -1,0 +1,9 @@
+# 拘束配置と接触Featureの寿命分離
+
+19.2aはQ32数値順を維持する派生cache変更。接触Feature／Childのwarm identityと、Jobsの色・callback配置を分ける。元のvalid・group／Body／接触件数、全Body IDとDynamic mask、順序付きKind／Index／Dynamic A/B／RowStart／RowCount／JointIdを全て照合する。これらが同じなら接触キーだけの変更では配置とgraphを保持する。数値rowは元通り毎Prepare生成し、callbackが最新rowと実行ownerを読む。毎Prepareの非競合proof、変更反復数でのgraph再構築、canonical failure選択とdrain後公開を維持する。
+
+Snapshot・warm・公開設定／既定・品質上限は不変。派生統計ScheduleReusedだけは旧比較と変わり得る。friend旧キー比較対照との完全Saveとそれ以外の全統計を照合し、直接Jobs遷移で実Feature変更の保持、最新値の利用、Body／配置変更の再構築を確認する。診断は各Solver ownerの最後Prepareだけ。二重ownerは交互に使うので、そのownerの前回Prepareとの比較であり、Worldの直前Tickや全Tickの累積値とは限らない。所有署名不一致のChangedContactKeys=0はキー不変の証明ではない。
+
+`-Probe Schedule` は19.1の受理済み1substep×8反復を固定し、World旧新／worker／Load／Forkと失敗保持／drain／retryを短く確認する。Costはgateを繰り返さずpaired warm16／measure16と別profile8。Save／getter／割当取得／品質をStep時計外に置き、全測定Tickの対向serial統計・fresh品質と最終Saveを確認する。実Feature変更のないfixtureは今回の再構築削減の効果測定とはしない。
+
+持続する幾何manifold／数値row、粗いworker、cold Box face seedは後続。今回の全Tick利益と判断は[進捗](../plans/physics-large-world-progress.md)へ記録する。

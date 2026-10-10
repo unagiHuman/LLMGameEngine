@@ -1,0 +1,87 @@
+{
+  "stage": "17.2",
+  "baseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "decision": "rejected-before-World-integration",
+  "reason": "CoreCLR12-iteration kernel improved, but NativeAOT2/12-iteration kernels regressed. Exact arithmetic quality passed; runtime-independent normal adoption not justified.",
+  "qualityCases": 7985,
+  "candidateHighProductCases": 49,
+  "worldIntegrated": false,
+  "wholeTickCostExecuted": false,
+  "warmSamples": 32,
+  "measureSamples": 32,
+  "windows": [
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "iterations": 2,
+      "meanMs": 1.031171875,
+      "p95Ms": 1.5905,
+      "maxMs": 1.8458,
+      "allocatedBytes": 40
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "baseline",
+      "iterations": 12,
+      "meanMs": 5.817724999999999,
+      "p95Ms": 6.9513,
+      "maxMs": 7.8345,
+      "allocatedBytes": 40
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "iterations": 2,
+      "meanMs": 1.0516687499999997,
+      "p95Ms": 1.4125,
+      "maxMs": 1.4138,
+      "allocatedBytes": 40
+    },
+    {
+      "runtime": "CoreCLR",
+      "variant": "candidate",
+      "iterations": 12,
+      "meanMs": 2.699259375,
+      "p95Ms": 3.5538,
+      "maxMs": 3.7209,
+      "allocatedBytes": 40
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "iterations": 2,
+      "meanMs": 1.64471875,
+      "p95Ms": 1.7911,
+      "maxMs": 2.0512,
+      "allocatedBytes": 80
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "baseline",
+      "iterations": 12,
+      "meanMs": 9.672868749999997,
+      "p95Ms": 11.1959,
+      "maxMs": 14.2422,
+      "allocatedBytes": 40
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "iterations": 2,
+      "meanMs": 2.2857031249999995,
+      "p95Ms": 2.3725,
+      "maxMs": 2.4912,
+      "allocatedBytes": 80
+    },
+    {
+      "runtime": "NativeAOT",
+      "variant": "candidate",
+      "iterations": 12,
+      "meanMs": 10.637328125,
+      "p95Ms": 12.8972,
+      "maxMs": 13.7917,
+      "allocatedBytes": 40
+    }
+  ],
+  "prototypeSha256": "3e118c710c3e0752cac8adb97abb1575f582b28356bad3afdd2a2e76cde3e5f5"
+}

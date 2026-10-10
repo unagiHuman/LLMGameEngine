@@ -9,18 +9,33 @@ public sealed partial class RigidDynamicsWorld
     private static byte[] ScaleFingerprint => SHA256.HashData([.. Fingerprint, .. CompoundHullFingerprint,
         .. JointTypesFingerprint, .. StabilizationV19Fingerprint, .. CollisionFingerprint,
         .. KinematicFingerprint, .. JointCcdFingerprint, .. Encoding.UTF8.GetBytes(WorldScaleContractId)]);
+    private static byte[] LargeScaleFingerprint => SHA256.HashData([.. ScaleFingerprint, .. Encoding.UTF8.GetBytes(LargeWorldScaleContractId)]);
+    private static bool IsScaleSnapshot(ReadOnlySpan<byte> bytes) => bytes.Length >= 8
+        && (bytes[..8].SequenceEqual("PHYSCL31"u8) || bytes[..8].SequenceEqual("PHYSCL37"u8));
 
     // A flat, explicit profile never asks an old decoder to admit a larger count.
     // All persistent facets are owned here; geometry and Joint assets retain their codecs.
     private byte[] SaveScale()
+    {
+        using MemoryStream stream = LargeScaleProfileEnabled ? new ScaleSnapshotBudgetStream(ScaleSnapshotByteCapacity - 32) : new MemoryStream();
+        using var w = new BinaryWriter(stream, Encoding.UTF8, true);
+        WriteScalePayload(w);
+        w.Flush(); var payload = stream.ToArray();
+        if (payload.Length + 32 > ScaleSnapshotByteCapacity) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
+        return [.. payload, .. SHA256.HashData(payload)];
+    }
+    private void WriteScalePayload(BinaryWriter w)
     {
         if (!ScaleProfileEnabled) throw new RigidBodyException("WORLD_SCALE_PROFILE_REQUIRED");
         if (_controllerContactRecovery || _integratedYawRates.Length != 0 || _coupledAngularRates.Length != 0
             || _kinematicStepMoving is not null) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_BUSY");
         ValidateStabilizationV19Profile(); ValidateKinematicTargets(_pendingKinematicTargets);
         ValidateState(_bodies, _cache, _jointStates); ValidateActivity(_bodies, _sleepStates, Tick); ValidateTriggerState();
-        using var stream = new MemoryStream(); using var w = new BinaryWriter(stream, Encoding.UTF8, true);
-        w.Write("PHYSCL31"u8); w.Write(31u); w.Write(ScaleFingerprint); w.Write((uint)_scaleProfile!.Value); w.Write(Tick);
+        w.Write(LargeScaleProfileEnabled ? "PHYSCL37"u8 : "PHYSCL31"u8);
+        w.Write(LargeScaleProfileEnabled ? 37u : 31u);
+        w.Write(LargeScaleProfileEnabled ? LargeScaleFingerprint : ScaleFingerprint); w.Write((uint)_scaleProfile!.Value);
+        if (LargeScaleProfileEnabled) WriteScaleLimits(w, ScaleLimits);
+        w.Write(Tick);
         Write(w, _settings.Gravity); w.Write(_settings.RestitutionRaw); w.Write(_settings.FrictionRaw); w.Write(_settings.WarmStart);
         w.Write(ContactManifoldCcdProfile); w.Write(_stabilizationV19Enabled); w.Write(_materialProfileEnabled); w.Write(_jointTypesProfileEnabled);
         w.Write(_bodies.Length); w.Write(_planes.Length); w.Write(_meshes.Length); w.Write(_joints.Length); w.Write(_cache.Length);
@@ -77,24 +92,28 @@ public sealed partial class RigidDynamicsWorld
             w.Write(m.StaticFrictionRaw); w.Write(m.DynamicFrictionRaw); w.Write(m.RestitutionRaw);
             w.Write((uint)m.FrictionCombine); w.Write((uint)m.RestitutionCombine);
         }
-        w.Flush(); var payload = stream.ToArray();
-        if (payload.Length + 32 > MaximumScaleSnapshotBytes) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
-        return [.. payload, .. SHA256.HashData(payload)];
     }
 
     private static RigidDynamicsWorld LoadScale(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length is < 155 or > MaximumScaleSnapshotBytes) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
+        bool large = bytes.Length >= 8 && bytes[..8].SequenceEqual("PHYSCL37"u8);
+        if (bytes.Length < 155 || bytes.Length > (large ? MaximumLargeScaleSnapshotBytes : MaximumScaleSnapshotBytes))
+            throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_HASH");
         var r = new DynamicsReader(bytes[..^32]);
-        if (!r.Bytes(8).SequenceEqual("PHYSCL31"u8) || r.UInt() != 31 || !r.Bytes(32).SequenceEqual(ScaleFingerprint))
+        if (!r.Bytes(8).SequenceEqual(large ? "PHYSCL37"u8 : "PHYSCL31"u8) || r.UInt() != (large ? 37u : 31u)
+            || !r.Bytes(32).SequenceEqual(large ? LargeScaleFingerprint : ScaleFingerprint))
             throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_FORMAT");
         var profile = (RigidWorldScaleProfile)r.UInt(); int capacity = ScaleBodyCapacity(profile), colliderCapacity = capacity + 32;
+        if (large != (profile is RigidWorldScaleProfile.Test1024 or RigidWorldScaleProfile.Test4096))
+            throw new RigidBodyException("WORLD_SCALE_PROFILE");
+        var limits = GetScaleLimits(profile);
+        if (large && ReadScaleLimits(ref r) != limits) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LIMITS");
         long tick = r.Raw(); if (tick < 0) throw new RigidBodyException("DYNAMICS_TICK");
         var settings = new DynamicsSettings(r.Vector(), r.Raw(), r.Raw(), r.Flag());
         bool manifold = r.Flag(), stabilized = r.Flag(), materials = r.Flag(), jointTypes = r.Flag();
         int nb = r.Count(capacity), np = r.Count(RigidContactWorld.MaximumPlanes), nm = r.Count(MaximumMeshColliders);
-        int nj = r.Count(MaximumJoints), nc = r.Count(MaximumCache), nccd = r.Count(capacity), nk = r.Count(capacity), nt = r.Count(capacity);
+        int nj = r.Count(MaximumJoints), nc = r.Count(limits.PersistentContacts), nccd = r.Count(capacity), nk = r.Count(capacity), nt = r.Count(capacity);
         // Body, plane, Mesh, Joint/state and cache minimum strides precede allocations.
         long minimum = 147L * nb + 36L * np + 32L * nm + 168L * nj + 128L * nc + 4L * (nccd + nk) + 60L * nt + 10;
         if (minimum > r.Remaining) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
@@ -139,7 +158,8 @@ public sealed partial class RigidDynamicsWorld
         {
             uint collisionProfileRaw = r.UInt(); RigidWorldScaleProfile? collisionProfile = collisionProfileRaw == 0 ? null : (RigidWorldScaleProfile)collisionProfileRaw;
             int collisionCapacity = ScaleBodyCapacity(collisionProfile) + 32;
-            int nf = r.Count(collisionCapacity), nd = r.Count(collisionProfile is null ? RigidCollisionConfiguration.MaximumPairs : 41328);
+            if (collisionProfile is { } declared && declared != profile) throw new RigidBodyException("WORLD_SCALE_COLLISION_PROFILE");
+            int nf = r.Count(collisionCapacity), nd = r.Count(GetScaleLimits(collisionProfile).DisabledPairs);
             if (13L * nf + 8L * nd > r.Remaining) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
             var filters = new ColliderCollisionFilter[nf]; previous = 0;
             for (int i = 0; i < nf; i++) { uint id = r.UInt(); ScaleOrder(id, ref previous); filters[i] = new(id, r.UInt(), r.UInt(), r.Flag()); }
@@ -147,7 +167,7 @@ public sealed partial class RigidDynamicsWorld
             for (int i = 0; i < nd; i++) { var pair = ScalePair(ref r, ref prior); disabled[i] = new(pair.Item1, pair.Item2); }
             collision = new(filters, disabled, collisionProfile);
         }
-        int ntrigger = r.Count(41328); if (8L * ntrigger > r.Remaining) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
+        int ntrigger = r.Count(limits.Triggers); if (8L * ntrigger > r.Remaining) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
         var triggers = new TriggerPair[ntrigger]; (uint, uint) priorTrigger = default;
         for (int i = 0; i < ntrigger; i++) { var pair = ScalePair(ref r, ref priorTrigger); triggers[i] = new(pair.Item1, pair.Item2); }
         int nmaterial = r.Count(colliderCapacity);
@@ -169,6 +189,14 @@ public sealed partial class RigidDynamicsWorld
 
     private static void ScaleOrder(uint id, ref uint previous)
     { if (id <= previous) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_ORDER"); previous = id; }
+    private static void WriteScaleLimits(BinaryWriter writer, RigidWorldScaleLimits limits)
+    {
+        writer.Write(limits.Bodies); writer.Write(limits.Colliders); writer.Write(limits.Candidates);
+        writer.Write(limits.Contacts); writer.Write(limits.PersistentContacts); writer.Write(limits.Triggers); writer.Write(limits.DisabledPairs); writer.Write(limits.SnapshotBytes);
+    }
+    private static RigidWorldScaleLimits ReadScaleLimits(ref DynamicsReader reader) => new(
+        reader.Count(int.MaxValue), reader.Count(int.MaxValue), reader.Count(int.MaxValue), reader.Count(int.MaxValue),
+        reader.Count(int.MaxValue), reader.Count(int.MaxValue), reader.Count(int.MaxValue), reader.Count(int.MaxValue));
     private static uint[] ScaleIds(ref DynamicsReader reader, int count)
     {
         var ids = new uint[count]; uint previous = 0;

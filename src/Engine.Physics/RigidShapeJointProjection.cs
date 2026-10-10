@@ -45,17 +45,27 @@ internal static partial class RigidShapeJointProjection
                 if(rows.Count>maximumRows)return false;
                 continue;
             }
-            var ra = a.State.Orientation.Rotate(d.LocalAnchorA); var rb = b.State.Orientation.Rotate(d.LocalAnchorB);
+            // Keep the first A/B transforms in their original order. Later hinge
+            // directions reuse the same successful matrix, with no pose changes.
+            bool prepareRotation = !RigidSolverPreparationPolicy.Legacy;
+            PhysicsMatrix3 rotationA = default, rotationB = default;
+            var ra = prepareRotation
+                ? (rotationA = a.Geometry is { } geometryA ? geometryA.MatrixForOrientation(a.State.Orientation) : a.State.Orientation.ToMatrix3()).Transform(d.LocalAnchorA)
+                : a.State.Orientation.Rotate(d.LocalAnchorA);
+            var rb = prepareRotation
+                ? (rotationB = b.Geometry is { } geometryB ? geometryB.MatrixForOrientation(b.State.Orientation) : b.State.Orientation.ToMatrix3()).Transform(d.LocalAnchorB)
+                : b.State.Orientation.Rotate(d.LocalAnchorB);
             var error = b.State.Position + rb - a.State.Position - ra;
             foreach (var axis in preparation is null ? new[] { PhysicsVector3.UnitX, PhysicsVector3.UnitY, PhysicsVector3.UnitZ } : WorkspaceAxes)
             {rows.Add(PointRow(ai, bi, ra, rb, axis, PhysicsVector3.Dot(error, axis).Raw));owners.Add((d.Id,0));}
             if (d.Kind == JointKind.Hinge)
             {
-                var axisA = Unit(a.State.Orientation.Rotate(d.LocalAxisA)); var axisB = Unit(b.State.Orientation.Rotate(d.LocalAxisB));
+                var axisA = Unit(prepareRotation ? rotationA.Transform(d.LocalAxisA) : a.State.Orientation.Rotate(d.LocalAxisA));
+                var axisB = Unit(prepareRotation ? rotationB.Transform(d.LocalAxisB) : b.State.Orientation.Rotate(d.LocalAxisB));
                 // At opposite axes the cross-product linearization is ambiguous;
                 // preserve the existing angle solver through a pre-pose fallback.
                 if (PhysicsVector3.Dot(axisA, axisB).Raw <= 0) return false;
-                var tangent = a.State.Orientation.Rotate(d.LocalReferenceA);
+                var tangent = prepareRotation ? rotationA.Transform(d.LocalReferenceA) : a.State.Orientation.Rotate(d.LocalReferenceA);
                 tangent = Unit(tangent - axisA * PhysicsVector3.Dot(tangent, axisA));
                 var bitangent = Unit(PhysicsVector3.Cross(axisA, tangent));
                 var cross = PhysicsVector3.Cross(axisA, axisB);

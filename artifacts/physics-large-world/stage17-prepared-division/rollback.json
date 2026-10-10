@@ -1,0 +1,8 @@
+{
+  "status": "passed",
+  "baseline": "2b83d8795fda4084fc60ac8da852ed9bb2628fbe",
+  "existingProductionByteUnchanged": true,
+  "newHelperAbsent": true,
+  "prototypeHeld": true,
+  "scope": "Only pure helper was added to production for source-link kernel trial; no existing World/Friction source changed."
+}

@@ -9,6 +9,7 @@ public sealed partial class RigidDynamicsWorld
     public const string ConvergedJointPosition64ContractId = "physics-discrete-ballhinge-position64-sequential-pgs-complete-iteration-joint-first-current-contact-certificate-postpose-limitwarm-refresh-v2";
     public const string CoupledJointPosition64ContractId = "physics-discrete-ballhinge-acyclic-row64-position64-coupled-minimumdegree-symbolicfill-canonicalrowtie-rawldl-pivot64raw-linearresidual1024plus-l1rhs4096over-scale-globalcontact64-cold-nonnegative-pgs64-directedrawcertificate-slophalf-oneapply-commonposecap-scalequarter-inward1raw-postjointmetric-or-linearresidual-fulliterationpose-rollback-pgs-precertpose-skip-jointcertfirstmetric-reuse-postcomplete-current-contact-certificate-postpose-limitwarm-refresh-v3";
     public const int MaximumDiscreteJointPositionSnapshotBytes = MaximumScaleSnapshotBytes + 80;
+    public const int MaximumLargeDiscreteJointPositionSnapshotBytes = MaximumLargeScaleSnapshotBytes + 80;
     private bool _discreteJointPosition64Enabled;
     private bool _convergedJointPosition64Enabled;
     private bool _coupledJointPosition64Enabled;
@@ -103,12 +104,15 @@ public sealed partial class RigidDynamicsWorld
         writer.Write(_coupledJointPosition64Enabled ? "PHYJP643"u8 : _convergedJointPosition64Enabled ? "PHYJP642"u8 : "PHYJP641"u8);
         writer.Write(1u); writer.Write(_coupledJointPosition64Enabled ? CoupledJointPositionFingerprint : _convergedJointPosition64Enabled ? ConvergedJointPositionFingerprint : DiscreteJointPositionFingerprint); writer.Write(nested.Length);
         writer.Write(nested); writer.Flush(); var payload = stream.ToArray();
-        if (payload.Length + 32 > MaximumDiscreteJointPositionSnapshotBytes) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
+        if (payload.Length + 32 > (LargeScaleProfileEnabled ? MaximumLargeDiscreteJointPositionSnapshotBytes : MaximumDiscreteJointPositionSnapshotBytes))
+            throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
         return [.. payload, .. SHA256.HashData(payload)];
     }
     private static RigidDynamicsWorld LoadDiscreteJointPosition64(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < 80 || bytes.Length > MaximumDiscreteJointPositionSnapshotBytes) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
+        if (bytes.Length < 80 || bytes.Length > MaximumLargeDiscreteJointPositionSnapshotBytes) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
+        if (bytes.Length > MaximumDiscreteJointPositionSnapshotBytes && !bytes.Slice(48, 8).SequenceEqual("PHYSCL37"u8))
+            throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
         if (!SHA256.HashData(bytes[..^32]).AsSpan().SequenceEqual(bytes[^32..])) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_HASH");
         var reader = new DynamicsReader(bytes[..^32]);
         var magic = reader.Bytes(8);
@@ -117,9 +121,11 @@ public sealed partial class RigidDynamicsWorld
         if (!converged && !magic.SequenceEqual("PHYJP641"u8) || reader.UInt() != 1
             || !reader.Bytes(32).SequenceEqual(coupled ? CoupledJointPositionFingerprint : converged ? ConvergedJointPositionFingerprint : DiscreteJointPositionFingerprint))
             throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_FORMAT");
-        int length = reader.Count(MaximumScaleSnapshotBytes);
+        int length = reader.Count(MaximumLargeScaleSnapshotBytes);
         if (reader.Remaining != length) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
         var nested = reader.Bytes(length);
+        bool large = nested.Length >= 8 && nested[..8].SequenceEqual("PHYSCL37"u8);
+        if (!large && bytes.Length > MaximumDiscreteJointPositionSnapshotBytes) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_SIZE");
         if (IsJointPosition64Snapshot(nested)) throw new RigidBodyException("JOINT_POSITION64_SNAPSHOT_NESTED");
         var world = Load(nested); world._discreteJointPosition64Enabled = true; world._convergedJointPosition64Enabled = converged; world._coupledJointPosition64Enabled = coupled;
         world.ValidateDiscreteJointPosition64();

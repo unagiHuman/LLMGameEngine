@@ -1,0 +1,26 @@
+{
+  "status": "passed",
+  "baseline": "64bcf1b",
+  "scope": "Stage3 Body spatial index, candidate filters, Ray/Overlap/Trigger; old64/Test256 profile only",
+  "build": "Minimal6 Release win-x64 CoreCLR, before/current warnings0/errors0",
+  "runtime": "CoreCLR10.0.12",
+  "logicalProcessors": 16,
+  "fixedJit": true,
+  "beforeFocused": 129,
+  "afterFocused": 205,
+  "semanticHashes": 21,
+  "legacySixFixtureManifest": "exact",
+  "diagnosticSourceFiles": 12,
+  "diagnosticFailure": "diagnostic-failure.json; explicit writer repaired, same source in both products",
+  "allBodyPairs": 32385,
+  "newBranchTests": 4799,
+  "newLeafTests": 0,
+  "oldMaskExclusions": 32640,
+  "newMaskExclusions": 0,
+  "cleanup": {
+    "bytes": 30200624.0,
+    "files": 774,
+    "target": "stage3/.work"
+  },
+  "limits": "Three255 Body serial short cells8samples/product only; floor time worsened; no p95/p99/1000/4000/64Hz proof; Cast/CCD legacy"
+}

@@ -1,0 +1,469 @@
+{
+  "schema": 1,
+  "status": "passed",
+  "stage": "18.4b",
+  "startHead": "94d435f",
+  "date": "2026-10-10",
+  "sourceFiles": 172,
+  "workspaceSourceMatchesFrozen": true,
+  "runtimeIdentity": "passed",
+  "verifyFullBytesSha256": "34a32ef60670acc5f153d7411292b208c1fcc904f26687b06e2a08bc96f94fb5",
+  "runtimeIdentityScopeWordingCorrectedWithoutRerun": true,
+  "fixtureTicks": 81,
+  "completeSaveAndStatisticsPairs": 162,
+  "additionalWorkerTicks": 8,
+  "loadForkSteps": 64,
+  "forcedScheduledFailures": 4,
+  "lateFailure": "DYNAMICS_BOUNDS",
+  "actualJobs": {
+    "dense64": "992 -> 992",
+    "ragdoll4": "320 -> 256",
+    "hybridWide32Narrow16": "160 -> 128"
+  },
+  "runtimes": [
+    {
+      "runtime": "CoreCLR",
+      "build": "passed",
+      "buildCommands": [
+        {
+          "name": "CoreCLR-restore",
+          "exitCode": 0,
+          "milliseconds": 2665.5193
+        },
+        {
+          "name": "CoreCLR-build",
+          "exitCode": 0,
+          "milliseconds": 19378.5036
+        }
+      ],
+      "compilerDiagnosticCount": 0,
+      "verify": "passed",
+      "cost": "passed",
+      "windows": [
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LegacyBoth",
+          "meanMilliseconds": 44.236975,
+          "medianMilliseconds": 43.1364,
+          "p95Milliseconds": 59.5034,
+          "maxMilliseconds": 59.5034,
+          "allocatedBytesPerTick": 2840764,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFrames",
+          "meanMilliseconds": 35.02794375,
+          "medianMilliseconds": 35.2934,
+          "p95Milliseconds": 37.2568,
+          "maxMilliseconds": 37.2568,
+          "allocatedBytesPerTick": 2830809,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanMilliseconds": 36.09033125,
+          "medianMilliseconds": 35.0807,
+          "p95Milliseconds": 44.1821,
+          "maxMilliseconds": 44.1821,
+          "allocatedBytesPerTick": 2830809,
+          "collections": [
+            3,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LegacyBoth",
+          "meanMilliseconds": 5.2756375,
+          "medianMilliseconds": 4.841,
+          "p95Milliseconds": 10.7651,
+          "maxMilliseconds": 10.7651,
+          "allocatedBytesPerTick": 269036,
+          "collections": [
+            0,
+            0,
+            0
+          ],
+          "scheduledJobCount": 320,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFrames",
+          "meanMilliseconds": 4.623743750000001,
+          "medianMilliseconds": 4.5541,
+          "p95Milliseconds": 6.5537,
+          "maxMilliseconds": 6.5537,
+          "allocatedBytesPerTick": 269030.5,
+          "collections": [
+            1,
+            0,
+            0
+          ],
+          "scheduledJobCount": 320,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanMilliseconds": 4.319156249999999,
+          "medianMilliseconds": 4.236,
+          "p95Milliseconds": 4.811,
+          "maxMilliseconds": 4.811,
+          "allocatedBytesPerTick": 255486,
+          "collections": [
+            1,
+            0,
+            0
+          ],
+          "scheduledJobCount": 256,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        }
+      ],
+      "separateProfiles": [
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LegacyBoth",
+          "meanTotalMilliseconds": 38.665175000000005,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.031325000000000006,
+            "Broadphase": 0.1764,
+            "BodyPreparation": 0.2583625,
+            "Collision": 10.88665,
+            "ConstraintPreparation": 9.2917625,
+            "Solver": 14.284374999999999,
+            "IntegrationAndValidation": 0.3924,
+            "FinalQuality": 3.338775
+          },
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFrames",
+          "meanTotalMilliseconds": 36.183350000000004,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.029650000000000003,
+            "Broadphase": 0.174825,
+            "BodyPreparation": 0.2486875,
+            "Collision": 10.607412499999999,
+            "ConstraintPreparation": 6.7811875,
+            "Solver": 14.297975,
+            "IntegrationAndValidation": 0.37445000000000006,
+            "FinalQuality": 3.6642875
+          },
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanTotalMilliseconds": 34.19645,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0269,
+            "Broadphase": 0.191675,
+            "BodyPreparation": 0.25250000000000006,
+            "Collision": 10.5757875,
+            "ConstraintPreparation": 6.773812500000001,
+            "Solver": 12.454125000000001,
+            "IntegrationAndValidation": 0.38572500000000004,
+            "FinalQuality": 3.5319
+          },
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LegacyBoth",
+          "meanTotalMilliseconds": 4.2106875,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0130125,
+            "Broadphase": 0.0487625,
+            "BodyPreparation": 0.15991249999999999,
+            "Collision": 0.22010000000000002,
+            "ConstraintPreparation": 1.1594000000000002,
+            "Solver": 2.2208750000000004,
+            "IntegrationAndValidation": 0.2494875,
+            "FinalQuality": 0.1378
+          },
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFrames",
+          "meanTotalMilliseconds": 4.486912500000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.014325000000000001,
+            "Broadphase": 0.04622500000000001,
+            "BodyPreparation": 0.165,
+            "Collision": 0.23160000000000003,
+            "ConstraintPreparation": 1.2437750000000003,
+            "Solver": 2.3529125,
+            "IntegrationAndValidation": 0.2697375,
+            "FinalQuality": 0.16162500000000002
+          },
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanTotalMilliseconds": 4.5192375,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.012712500000000002,
+            "Broadphase": 0.045937500000000006,
+            "BodyPreparation": 0.1587875,
+            "Collision": 0.21856250000000002,
+            "ConstraintPreparation": 1.243725,
+            "Solver": 2.4120874999999997,
+            "IntegrationAndValidation": 0.2758625,
+            "FinalQuality": 0.15026250000000002
+          },
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        }
+      ]
+    },
+    {
+      "runtime": "NativeAOT",
+      "build": "passed",
+      "buildCommands": [
+        {
+          "name": "NativeAOT-restore",
+          "exitCode": 0,
+          "milliseconds": 1171.1874
+        },
+        {
+          "name": "NativeAOT-publish",
+          "exitCode": 0,
+          "milliseconds": 32808.1601
+        }
+      ],
+      "compilerDiagnosticCount": 0,
+      "verify": "passed",
+      "cost": "passed",
+      "windows": [
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LegacyBoth",
+          "meanMilliseconds": 67.68145000000001,
+          "medianMilliseconds": 64.0023,
+          "p95Milliseconds": 84.995,
+          "maxMilliseconds": 84.995,
+          "allocatedBytesPerTick": 2818171.5,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFrames",
+          "meanMilliseconds": 67.42043125000001,
+          "medianMilliseconds": 63.9691,
+          "p95Milliseconds": 113.3817,
+          "maxMilliseconds": 113.3817,
+          "allocatedBytesPerTick": 2818169,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanMilliseconds": 57.9029125,
+          "medianMilliseconds": 56.1411,
+          "p95Milliseconds": 64.7397,
+          "maxMilliseconds": 64.7397,
+          "allocatedBytesPerTick": 2818169,
+          "collections": [
+            4,
+            0,
+            0
+          ],
+          "scheduledJobCount": 992,
+          "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LegacyBoth",
+          "meanMilliseconds": 7.67524375,
+          "medianMilliseconds": 7.6303,
+          "p95Milliseconds": 8.7603,
+          "maxMilliseconds": 8.7603,
+          "allocatedBytesPerTick": 314854.5,
+          "collections": [
+            1,
+            0,
+            0
+          ],
+          "scheduledJobCount": 320,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFrames",
+          "meanMilliseconds": 7.470475000000002,
+          "medianMilliseconds": 7.0351,
+          "p95Milliseconds": 9.204,
+          "maxMilliseconds": 9.204,
+          "allocatedBytesPerTick": 314830.5,
+          "collections": [
+            1,
+            0,
+            0
+          ],
+          "scheduledJobCount": 320,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanMilliseconds": 7.1319875,
+          "medianMilliseconds": 6.9096,
+          "p95Milliseconds": 9.197,
+          "maxMilliseconds": 9.197,
+          "allocatedBytesPerTick": 301462,
+          "collections": [
+            0,
+            0,
+            0
+          ],
+          "scheduledJobCount": 256,
+          "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d"
+        }
+      ],
+      "separateProfiles": [
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LegacyBoth",
+          "meanTotalMilliseconds": 67.12899999999999,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.029250000000000005,
+            "Broadphase": 0.22103750000000003,
+            "BodyPreparation": 0.585025,
+            "Collision": 20.157912500000002,
+            "ConstraintPreparation": 17.293350000000004,
+            "Solver": 21.1232125,
+            "IntegrationAndValidation": 0.9066624999999999,
+            "FinalQuality": 6.811137500000001
+          },
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFrames",
+          "meanTotalMilliseconds": 63.81570000000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.0271375,
+            "Broadphase": 0.19725,
+            "BodyPreparation": 0.5354625000000001,
+            "Collision": 20.972625,
+            "ConstraintPreparation": 12.841537500000001,
+            "Solver": 21.621675000000003,
+            "IntegrationAndValidation": 0.723675,
+            "FinalQuality": 6.8949625
+          },
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "dense64",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanTotalMilliseconds": 58.1160625,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.031087499999999997,
+            "Broadphase": 0.18365,
+            "BodyPreparation": 0.5179125,
+            "Collision": 18.732237500000004,
+            "ConstraintPreparation": 11.7146375,
+            "Solver": 20.25775,
+            "IntegrationAndValidation": 0.6807875000000001,
+            "FinalQuality": 5.996675000000001
+          },
+          "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LegacyBoth",
+          "meanTotalMilliseconds": 7.067687500000001,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.011725000000000001,
+            "Broadphase": 0.04517500000000001,
+            "BodyPreparation": 0.3575375,
+            "Collision": 0.4078500000000001,
+            "ConstraintPreparation": 2.2184125000000003,
+            "Solver": 3.238775,
+            "IntegrationAndValidation": 0.512225,
+            "FinalQuality": 0.27482500000000004
+          },
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFrames",
+          "meanTotalMilliseconds": 7.2467,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.012737500000000002,
+            "Broadphase": 0.0439875,
+            "BodyPreparation": 0.34958750000000005,
+            "Collision": 0.4034750000000001,
+            "ConstraintPreparation": 2.2673,
+            "Solver": 3.334125,
+            "IntegrationAndValidation": 0.5304625,
+            "FinalQuality": 0.3040125
+          },
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        },
+        {
+          "fixture": "ragdoll4",
+          "preparationAndJobs": "LocalFramesAndFused",
+          "meanTotalMilliseconds": 7.1613875,
+          "meanPhaseMilliseconds": {
+            "InputAndCopy": 0.011762500000000002,
+            "Broadphase": 0.0446375,
+            "BodyPreparation": 0.36045000000000005,
+            "Collision": 0.4433250000000001,
+            "ConstraintPreparation": 2.1677625000000003,
+            "Solver": 3.3549875000000005,
+            "IntegrationAndValidation": 0.4961375,
+            "FinalQuality": 0.2813875
+          },
+          "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+        }
+      ]
+    }
+  ],
+  "measurement": "Same frozen product, LegacyBoth -> LocalFrames -> LocalFramesAndFused, warm16/measure16, main phase clocks disabled, naturalGC/JIT; separate warm16/profile8. Complete Save replay and fresh measured-Tick quality outside timing.",
+  "decision": "Adopt within experimental Batched backend: exact numerical/state equivalence, phase-local conjugate matrix reuse, and single-range job/allocated-work reduction. Dense observed maximum/terminal jobs remain 992; per-Tick node counts were not recorded, so speed differences cannot be attributed to fusion. Rag separate profiles and Native p95 worsening retained; no stable speed multiplier claim.",
+  "publicContract": "Settings/Snapshot v4/fingerprint unchanged; ScheduledJobCount is derived actual nodes. Old World/Game/Lab/Console/SDK paths unchanged.",
+  "failureScope": "Actual worker catch/canonical finish exercised using injected first/last-ordinal failures. No new natural arithmetic overflow certification.",
+  "next": "Reuse Surface MakeRow diagonal k in immediate identical BlockMetric(X,X)/(Y,Y); separately evaluate warm index merge and remaining cold Spec/general bulk. No range-size change in this stage.",
+  "notCertified": [
+    "64Hz 15.625ms",
+    "512 ragdolls",
+    "Thousands of all-active Bodies",
+    "Long-term host60FPS",
+    "CrossCPU/otherTarget",
+    "SIMD/native kernel"
+  ],
+  "cleanup": "passed: removed 164794937 bytes of private .work/products; retained small reports and SHA; shared tools/packages preserved"
+}

@@ -24,7 +24,7 @@ public sealed partial class MutableRigidSession
             {
                 case Kind.CreateBody:
                 {
-                    var addition = DecodeBody(command.Body!); var body = addition.Body;
+                    var addition = BodyAddition(command); var body = addition.Body;
                     if (body.IsKinematic) throw new EcsException("MUTJNT_KINEMATIC_PROFILE");
                     if (body.Geometry is null || body.Geometry.ShapeKind is not
                         (RigidGeometryKind.Sphere or RigidGeometryKind.Box or RigidGeometryKind.Capsule))

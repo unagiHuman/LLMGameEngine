@@ -1,0 +1,29 @@
+{
+  "status": "complete",
+  "baseline": "bb54067f6f7b455779a33483e0de2aaff2c54066",
+  "productionRestoredByteExact": true,
+  "restoredFiles": [
+    {
+      "path": "src/Engine.Physics/RigidDynamicsWorld.cs",
+      "bytes": 55531,
+      "sha256": "4fb3524a2ca6cb5a2f377d692b8d7839b5f626a6ebcab9fd195c83ece6283c0c",
+      "matchesGitArchive": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidTickPositionWorkspace.cs",
+      "bytes": 3616,
+      "sha256": "0b43f3d483c25b34b7a8d6606b7cd58c9fe044bb703386190b15b0ee3eac59b6",
+      "matchesGitArchive": true
+    },
+    {
+      "path": "src/Engine.Physics/RigidContactSolver.cs",
+      "bytes": 8782,
+      "sha256": "22bbed0b320ae8e4e4a99cab57717c5b059d640a3d84f3d28cc7a4f5eda8223c",
+      "matchesGitArchive": true
+    }
+  ],
+  "newProductionMemoRemoved": true,
+  "prototype": "prototype/",
+  "candidateAudit": "final-audit.json verifies candidate before rollback",
+  "successfulVerificationRepeated": false
+}

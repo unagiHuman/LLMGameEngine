@@ -79,7 +79,9 @@ public static class LargeScaleChecks
     }
     private static void Time(string name, Action action, List<Measurement> rows) => _ = Time(name, () => { action(); return true; }, rows);
 
-    public static string Run()
+    public static string Run() => RunCore(false);
+    public static string RunBurst() => RunCore(true);
+    private static string RunCore(bool burstOnly)
     {
         var checks = new List<string>(); var rejections = new List<(string Name, string Error)>(); var common = new SortedDictionary<string, string>(); var hashes = new SortedDictionary<string, string>();
         var metrics = new List<Measurement>(); var lengths = new SortedDictionary<string, int>(); var profileRows = new List<(int Profile, int Bodies, int Ecs, int Pending, int Payload, int Snapshot)>();
@@ -103,6 +105,8 @@ public static class LargeScaleChecks
 
         if (Available)
         {
+            if (!burstOnly)
+            {
             foreach (int profile in new[] { 2, 3 })
             {
                 var physics = Physics(1, (RigidWorldScaleProfile)profile); var session = Session(physics); var ecs = OwnedEcs(session);
@@ -164,6 +168,7 @@ public static class LargeScaleChecks
             object index = typeof(RigidContactWorld).GetField("_bodySpatialIndex", Members)!.GetValue(dense)!; var bounded = index.GetType().GetMethod("PairsBounded", Members)!;
             Reject(() => _ = bounded.Invoke(index, [null, false, 3]), "candidate-enumeration-cap3-before-full-output", "WORLD_SCALE_CANDIDATE_COUNT");
             Check(((CollisionPair[])bounded.Invoke(index, [null, false, 15])!).SequenceEqual(fullPairs) && fullPairs.Length == 15, "candidate-exact-cap15-and-retry");
+            }
 
             var thousand = Session(Physics(1, (RigidWorldScaleProfile)2), true); var input999 = Creations(2, 999);
             Time("1000-queue-create999", () => thousand.QueueCreateBodies(input999), metrics); byte[] queued = Save(thousand, "1000-pending-create999"); var queuedReplay = MutableRigidSession.Load(queued);
@@ -171,15 +176,18 @@ public static class LargeScaleChecks
             Check(created.Ecs.CreatedEntities.Length == 999 && OwnedPhysics(thousand).Bodies.Length == 1000 && OwnedEcs(thousand).Entities.Length == 1001, "1000-batch-created-complete-counts");
             byte[] createdBytes = Save(thousand, "1000-created", true); var createdLoad = Time("1000-created-load", () => MutableRigidSession.Load(createdBytes), metrics);
             Check(createdBytes.AsSpan().SequenceEqual(createdLoad.Save()) && createdBytes.AsSpan().SequenceEqual(queuedReplay.Save()) && Events(created) == Events(createdReplay), "1000-pending-resume-and-canonical");
+            hashes.Add("1000-created-events", Events(created));
             var priorHandles = Enumerable.Range(2, 999).Select(i => Handle(thousand, (uint)i)).ToArray();
             Time("1000-queue-destroy999", () => thousand.QueueDestroyBodies(priorHandles), metrics);
             var destroyed = Time("1000-flush-destroy999-stepchanges", () => thousand.StepChanges(systems: Good()), metrics);
             Check(destroyed.Ecs.DestroyedEntities.Length == 999 && OwnedPhysics(thousand).Bodies.Length == 1 && OwnedEcs(thousand).Entities.Length == 2, "1000-destroy999-sentinel-and-plane-held");
             Save(thousand, "1000-after-destroy999"); Time("1000-queue-recreate999", () => thousand.QueueCreateBodies(input999), metrics);
+            hashes.Add("1000-destroyed-events", Events(destroyed));
             var recreated = Time("1000-flush-recreate999-stepchanges", () => thousand.StepChanges(systems: Good()), metrics);
             var newHandles = Enumerable.Range(2, 999).Select(i => Handle(thousand, (uint)i)).ToArray();
             Check(recreated.Ecs.CreatedEntities.Length == 999 && newHandles.Zip(priorHandles).All(p => p.First.Index == p.Second.Index && p.First.Generation != p.Second.Generation), "1000-same-uuid-reuses-slot-with-new-generation");
             Held(thousand, () => _ = thousand.Get(priorHandles[0]), "1000-old-full-handle-refused", "ECS_HANDLE_STALE"); Save(thousand, "1000-after-recreate999");
+            hashes.Add("1000-recreated-events", Events(recreated));
 
             // Late ECS refusal happens after the large physical candidate, Mirror,
             // FIFO command and RNG execution, with all worker callbacks drained.
@@ -191,6 +199,7 @@ public static class LargeScaleChecks
                 Check(failureBefore.AsSpan().SequenceEqual(thousand.Save()) && thousand.PendingCount == 1 && OwnedEcs(thousand).RngCursor == cursor, "1000-late-failure-fullsave-pending-rng-held");
                 var retry = MutableRigidSession.Load(failureBefore); var a = retry.StepChanges(systems: Good()); var b = thousand.StepChangesJobs(jobs, systems: Good());
                 Check(thousand.Save().AsSpan().SequenceEqual(retry.Save()) && Events(a) == Events(b), "1000-late-retry-serial-jobs4-save-events");
+                hashes.Add("1000-late-retry-events", Events(b));
             }
             Save(thousand, "1000-late-retry");
 
@@ -199,6 +208,8 @@ public static class LargeScaleChecks
             for (int i = 0; i < 4; i++) _ = Time("1000-steady-stepchanges-tick" + (shortStep.Tick + 1), () => shortStep.StepChanges(systems: Good()), metrics);
             Save(shortStep, "1000-steady-short-final");
 
+            if (!burstOnly)
+            {
             var continuous = Session(Physics(1000, (RigidWorldScaleProfile)2), true); Save(continuous, "1000-trace-tick0"); MutableRigidSession? resumed = null; var eventTrace = new List<string>(); var suffixTrace = new List<string>();
             void Input(MutableRigidSession owner, int tick)
             {
@@ -237,6 +248,7 @@ public static class LargeScaleChecks
             var fourDestroyed = Time("4000-flush-destroy64-stepchanges", () => four.StepChanges(), metrics);
             Check(fourDestroyed.Ecs.DestroyedEntities.Length == 64 && OwnedPhysics(four).Bodies.Length == 4000 && OwnedEcs(four).Entities.Length == 4001, "4000-small-destroy64-counts");
             Save(four, "4000-after-small-burst");
+            }
         }
         return Json(w =>
         {
@@ -246,7 +258,9 @@ public static class LargeScaleChecks
             w.WriteStartArray("rejections"); foreach (var row in rejections) { w.WriteStartObject(); w.WriteString("name", row.Name); w.WriteString("error", row.Error); w.WriteEndObject(); } w.WriteEndArray();
             w.WriteStartArray("profiles"); foreach (var row in profileRows) { w.WriteStartObject(); w.WriteNumber("profile", row.Profile); w.WriteNumber("bodyCapacity", row.Bodies); w.WriteNumber("entityCapacity", row.Ecs); w.WriteNumber("pendingCapacity", row.Pending); w.WriteNumber("pendingPayloadByteCapacity", row.Payload); w.WriteNumber("snapshotByteCapacity", row.Snapshot); w.WriteEndObject(); } w.WriteEndArray();
             w.WriteStartArray("measurements"); foreach (var row in metrics) { w.WriteStartObject(); w.WriteString("name", row.Name); w.WriteNumber("wallMilliseconds", row.Milliseconds); w.WriteNumber("coordinatorAllocatedBytes", row.CoordinatorAllocatedBytes); w.WriteNumber("gen0", row.Gen0); w.WriteNumber("gen1", row.Gen1); w.WriteNumber("gen2", row.Gen2); w.WriteEndObject(); } w.WriteEndArray();
-            w.WriteString("scope", "New-profile functional acceptance, not an old-performance comparison.1000 sparse primitive Sphere plus Plane: Tick0 batch999, compact Step, destroy/recreate999 with full generations, late ECS failure/Jobs4 retry, fixed-seed128 Ticks with Tick64 pending FIFO/RNG checkpoint and complete suffix Saves at96/128. Full snapshots only at required boundaries, per-Tick event hashes stay small.4000 constructor/Load plus64 create/destroy only; no full4000 deletion or dense narrowphase. Header limits/checksums are tested separately for World/ECS/Session; small candidate-cap3 verifies early bounded enumeration against exact15. Burst acceptance/flush/Save/Load and one warm2/measured4 compact Step window are separate. Stopwatch includes coordinator allocations only, no retained peak or worker allocation. No30-second tails,64Hz,SDK/Game/Console or all-shape certification."); w.WriteEndObject();
+            w.WriteString("scope", burstOnly
+                ? "Stage4.1: same1000 sparse primitive Sphere plus Plane burst once per product: Tick0 create999, Tick>0 destroy/recreate999, full generations, pending canonical, late ECS failure/Jobs4 retry. Required boundary Saves/events/RNG/FIFO hashes are compared exactly across products. One warm2/measured4 compact Step window. Earlier128-Tick/4000/header checks and legacy timing cells are not repeated. Queue/flush/Save/Load intervals are separate; preparation and observers lie outside. Coordinator allocation excludes workers and retained peak; single bursts do not certify tails/64Hz or general edits."
+                : "New-profile functional acceptance, not an old-performance comparison.1000 sparse primitive Sphere plus Plane: Tick0 batch999, compact Step, destroy/recreate999 with full generations, late ECS failure/Jobs4 retry, fixed-seed128 Ticks with Tick64 pending FIFO/RNG checkpoint and complete suffix Saves at96/128. Full snapshots only at required boundaries, per-Tick event hashes stay small.4000 constructor/Load plus64 create/destroy only; no full4000 deletion or dense narrowphase. Header limits/checksums are tested separately for World/ECS/Session; small candidate-cap3 verifies early bounded enumeration against exact15. Burst acceptance/flush/Save/Load and one warm2/measured4 compact Step window are separate. Stopwatch includes coordinator allocations only, no retained peak or worker allocation. No30-second tails,64Hz,SDK/Game/Console or all-shape certification."); w.WriteEndObject();
         });
     }
     private sealed class ProductContext(string directory) : AssemblyLoadContext(isCollectible: false)

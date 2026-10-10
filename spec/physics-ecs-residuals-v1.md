@@ -1,0 +1,40 @@
+# ECS数値列・接触位置フェーズの追加工程
+
+2026-10-09。[工程13](physics-ecs-structure-v1.md)の残務を進める追加工程14。旧productionは1b56241。実行範囲・結果・残る課題は[数千Bodyの進捗](../plans/physics-large-world-progress.md)へ記録する。
+
+## 一般ECSの数値配置と公開入口
+
+Int64／Booleanだけのschemaは、32slotのpageへfield別の連続long列と存在maskを格納する。これが数値の権威ある値となる。String／EntityReferenceを含むschemaは従来のimmutable Component参照を使う。Fix64は既存のInt64 rawとschemaのunitを使い、新しいvalue kindやcodecを追加しない。
+
+Forkは共有pageを読み、変更したpageの列だけをCOWする。双方の所有tokenをCopy時に更新し、accepted pageへ書き込まない。Get／Query／保存／完全結果で必要なimmutable Componentは境界で復元する。Component cacheは数値の権威ではなく、raw更新時に無効化する。完全Validate、snapshot長、差分判定は数値列を直接走査し、全値のrange／Boolean／handle／owner／容量検査を維持する。mixed schemaのreference検査も従来どおり行う。
+
+- `EcsWorld.NumericChunks(component)`：最大32slotの独立snapshotをslot昇順で返す。各chunkのEntity／完全handle／FieldId／ColumnをReadOnlySpanで読める。liveなWorld列を露出しない。
+- `CopyNumericRow(handle, component, destination)`：schemaのFieldId昇順で1行をコピーする。
+- `SetNumericRows(component, handles, values)`：row-majorの数値を一括置換する。入力を所有コピーし、重複handle、全generation、field数、各値、presence、完全候補の容量を検査してから一度公開する。
+- `EcsSystemContext.NumericChunks`／`SetNumericRows`：同じ数値契約へ宣言済みread／write権限と既存thread／lease検査を適用する。bulkの途中エラーをゲーム側でcatchしてもprefixを残さない。
+
+`MutableRigidSession`の物理Pose同期は、この一括数値更新を実際に使う。stackallocの10raw値で現在列と比較し、変化した行だけを集める。Sleep等で全行が等しければ行storageの容量を増設せず、bulkも呼ばない。空のList容器などの小さい割当は残る。Poseの最終照合もraw列を使う。World・ECS・FIFO・RNGの最終atomic確定は従来のSession transactionを維持する。
+
+一般ECSの数値systemは連続Columnを読めるが、snapshotコピーとbulk受付コピーは残る。全archetype化、Worldとの同一buffer所有、全Body照合のdirty化、完全Get／Save結果の復元費用を解消したとはしない。
+
+## 接触位置の依存フェーズ
+
+projection無しの形状接触は、従来の支持first・stable順の`BodyA／BodyB／ChildA／ChildB` groupを1行とする。2点manifoldは一つのCorrectPairとして実行し、group内の順序も維持する。Primitiveは従来のpair内Penetration／Child／Feature優先で選んだ代表1件を1行とする。
+
+同じDynamic endpointへ触れる行はcanonical前行より後のwaveに置く。Static／kinematic／Plane proxyは共有読取りとし、同値のStoreも行わない。全witness／depth／補正はrow callback内で旧順に計算し、その行が全部成功した後だけDynamicを公開する。後ordinalの先wave失敗より前ordinalの後wave失敗を優先し、全job完了後に最初の例外を返す。
+
+通常`StepJobs`と`StepJobsWithVelocityWaves`は、group／graph／poolを準備する前に新位置経路を抜け、従来の位置補正を使う。`StepJobsWithPositionWaves(scheduler, wrenches, impulses)`だけが明示試行として幅6以上を選ぶ。64group以上・既存1024node上限内の場合だけjob化し、速度Solverの選択は変更しない。幅不足ではownerのcanonicalループを使い、準備済みのgroupを重複生成しない。短いmoving比較で通常への自動採用が悪化したため、この選択を採用した。
+
+group planは一つの位置phaseだけが所有する。完成したgeometry配列のexact参照が同じ場合だけgroup／graphを再使用し、original poseとcurrent poseは毎iteration読み直す。substep開始時にplanと全group witnessの証明を破棄する。groupの辞書容量だけは同Tickのworkspaceで再使用し、新しいgeometry planでも全証明をclearしてから使う。workerはgroup別の私有witness scratchを使い、ownerのThreadStatic validation／BodyMath receiptを引き継がない。ContactsFor／geometry確定／unchanged証明／最終残差はownerに残す。
+
+成功Jobsの派生statisticsへ`PositionWaves`、`PositionWaveJobRanges`、`PositionWaveGroups`を追加する。wave／rangeは採用したplan構造の数で、反復dispatch数ではない。失敗Tickは前回成功statisticsを維持し、保存やsimulation入力へ追加しない。
+
+Joint補正は先にownerで完了し、projectionが無い接触行だけを並列化できる。Joint projectionは拘束先以外も含むglobal responseを更新するため、このendpoint分割から除く。Sleep／Mesh／CCD／Controller特殊policy／Legacy／private Island worker内も旧経路を維持する。一般Joint位置連成や新coloring数値modeの実装とは区別する。
+
+## 今回の確認
+
+新規helper `eng/verify-physics-ecs-residuals.ps1`は最小closure、旧／新同じprobe、private freezeと新しいrun ledgerを使う。接触位置のworker1／2／4・再開・完全Save／event、数値page境界・Fork双方書込み・generation／mixed schema・bulk拒否、実Sessionの後段失敗保持／retryを今回の追加確認とする。旧143suiteや無関係なGPU／Console／全SDKの再実行を要求しない。
+
+性能は通常JIT／自然GCの短い一組で、実Tickと実Sessionを測る。動くSceneのNarrowphase採用はpublic counterを時間外で確認し、単独Narrowphase kernelの改善と混同しない。旧／新の平均・p95・最大・割当と悪化した条件も進捗へ残す。密集64Hzや長期host／描画の受入とは区別する。
+
+v2の数値ECS／実Sessionは両runtimeで確認した。v3は変更した位置scratchだけを再確認し、v4は通常位置経路を維持する最終選択の確認とする。数値ECS7fileとSession1fileのSHAが不変であり、接触無しSession fixtureには位置poolが適用されないことを根拠に、成功済みNumeric／Session／Costの追加反復はしない。各revisionの原結果とsource／product／run台帳を保持する。

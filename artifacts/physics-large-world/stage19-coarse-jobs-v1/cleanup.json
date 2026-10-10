@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 170006895,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-coarse-jobs-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-coarse-jobs-v1\\products"
+  ],
+  "retainedFiles": 15,
+  "retainedBytes": 431876,
+  "sharedToolsAndPackagesDeleted": false
+}

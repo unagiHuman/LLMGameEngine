@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 10,
+  "id": "physics-large-mutable-development-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "PhysicsLargeMutableGame",
+  "serializer": "DEVHOST1/LMUTGM01/RIGSES37",
+  "saveMigration": "current-only-version1-strict-no-profile-or-layout-migration",
+  "sourceFiles": [
+    "PhysicsLargeMutableGame.cs.template", "LargeMutableScene.cs.template", "LargeMutableGameSnapshot.cs.template",
+    "LargeMutableDisplay.cs.template", "PhysicsLargeMutablePresentation.cs.template", "PhysicsLargeMutableCapture.cs.template",
+    "PhysicsMutableLogic.cs.template", "DevelopmentCode.cs.template", "DevelopmentProgram.cs.template", "Program.cs.template"
+  ],
+  "contentFiles": [],
+  "publicProjects": ["Engine.Contracts", "Engine.Core", "Engine.Physics", "Engine.Physics.Session", "Engine.Simulation", "Engine.Rendering", "Engine.Rendering.Vulkan", "Engine.Development"],
+  "shaderFiles": ["forward.vert.spv", "forward.frag.spv", "shadow.vert.spv", "ui.vert.spv", "ui.frag.spv", "forward.frag.spv.reflection.json"]
+}

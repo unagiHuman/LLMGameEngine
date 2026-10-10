@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 160044573,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-block-jobs-collision\\candidate-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-block-jobs-collision\\candidate-v1\\products"
+  ],
+  "retainedFiles": 11,
+  "retainedBytes": 533915,
+  "sharedToolsAndPackagesDeleted": false
+}

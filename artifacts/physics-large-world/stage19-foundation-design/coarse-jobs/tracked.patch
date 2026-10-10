@@ -1,0 +1,539 @@
+diff --git a/src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs b/src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs
+index 947234b..48a6e65 100644
+--- a/src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs
++++ b/src/Engine.Physics/Batched/BatchedConstraintSolver.Jobs.cs
+@@ -24,16 +24,46 @@ internal sealed partial class BatchedConstraintSolver
+     private bool _scheduleValid, _schedulePreparedColored;
+     private JobGraph? _scheduleGraph;
+     private int _scheduleGraphIterations;
++    // Zero selects the legacy dependency graph; a positive count selects that many
++    // independent long-lived callbacks. Worker count is execution state, not authority.
++    private int _scheduleGraphParticipants;
+     private BatchedBodyStore? _scheduledStore;
+     private ExceptionDispatchInfo? _scheduledFailure;
+     private bool _legacyColorGraphForProbe;
++    private bool _legacyCoarseJobsForProbe;
++    private readonly object _coarsePhaseGate = new();
++    private readonly ExceptionDispatchInfo?[] _coarseCallbackFailures = new ExceptionDispatchInfo?[JobScheduler.MaximumWorkers];
++    private int _coarseParticipants, _coarseArrivals, _coarseGeneration;
++    private volatile bool _coarseAborted;
++    private int _probeCoarseFailureLane = -1;
++    private bool _probeCoarseFinishFailure;
+ 
+     internal void SetLegacyColorGraphForProbe(bool legacy)
+     {
+         if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
+         if (_legacyColorGraphForProbe == legacy) return;
+         _legacyColorGraphForProbe = legacy;
+-        _scheduleGraph = null; _scheduleGraphIterations = 0;
++        _scheduleGraph = null; _scheduleGraphIterations = _scheduleGraphParticipants = 0;
++    }
++
++    internal void SetLegacyCoarseJobsForProbe(bool legacy)
++    {
++        if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
++        if (_legacyCoarseJobsForProbe == legacy) return;
++        _legacyCoarseJobsForProbe = legacy;
++        _scheduleGraph = null; _scheduleGraphIterations = _scheduleGraphParticipants = 0;
++    }
++
++    internal void SetCoarseInfrastructureFaultForProbe(int lane, bool finish)
++    {
++        if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
++        if (lane < -1 || lane >= JobScheduler.MaximumWorkers) throw new ArgumentOutOfRangeException(nameof(lane));
++        _probeCoarseFailureLane = lane; _probeCoarseFinishFailure = finish;
++    }
++    private void ThrowCoarseFinishFaultForProbe()
++    {
++        if (_probeCoarseFailureLane >= 0 && _probeCoarseFinishFailure)
++            throw new RigidBodyException("BATCHED_PROBE_COARSE_FINISH");
+     }
+ 
+     internal int ColorCount { get; private set; }
+@@ -149,7 +179,7 @@ internal sealed partial class BatchedConstraintSolver
+ 
+     private void BuildSchedule(BatchedBodyStore store, int groups)
+     {
+-        _scheduleValid = false; _scheduleGraph = null; _scheduleGraphIterations = 0;
++        _scheduleValid = false; _scheduleGraph = null; _scheduleGraphIterations = _scheduleGraphParticipants = 0;
+         for (int i = 0; i < store.Count; i++)
+         {
+             _scheduleUsedColors[i]?.Clear(); _scheduleFirstFree[i] = 0;
+@@ -225,6 +255,7 @@ internal sealed partial class BatchedConstraintSolver
+         long nodesPerIteration = 0;
+         for (int color = 0; color < ColorCount; color++)
+             nodesPerIteration += (_scheduleWidths[color] + ScheduledRangeSize - 1) / ScheduledRangeSize + 1;
++        bool coarse = !_legacyCoarseJobsForProbe && !_legacyColorGraphForProbe;
+         if (scheduler is null || _scheduleGroupCount < MinimumScheduledGroups || MaximumColorWidth < 2
+             || nodesPerIteration * iterations > JobGraph.MaximumJobs)
+         {
+@@ -235,11 +266,17 @@ internal sealed partial class BatchedConstraintSolver
+                     ExecuteScheduledConstraint(store, _scheduleOrder[position]);
+             return;
+         }
+-        if (_scheduleGraph is null || _scheduleGraphIterations != iterations)
++        int participants = coarse ? Math.Min(scheduler.WorkerCount,
++            (MaximumColorWidth + ScheduledRangeSize - 1) / ScheduledRangeSize) : 0;
++        if (_scheduleGraph is null || _scheduleGraphIterations != iterations
++            || _scheduleGraphParticipants != participants)
+         {
+-            _scheduleGraph = BuildScheduledGraph(iterations); _scheduleGraphIterations = iterations;
++            _scheduleGraph = participants == 0 ? BuildScheduledGraph(iterations)
++                : BuildScheduledCoarseGraph(iterations, participants);
++            _scheduleGraphIterations = iterations; _scheduleGraphParticipants = participants;
+         }
+         var graph = _scheduleGraph ?? throw new RigidBodyException("BATCHED_COLOR_GRAPH");
++        ResetScheduledCoarsePhase(participants);
+         _scheduledStore = store; _scheduledFailure = null;
+         JobCompletion? completion = null;
+         try
+@@ -249,6 +286,11 @@ internal sealed partial class BatchedConstraintSolver
+             catch (JobExecutionException error) when (error.InnerException is not null)
+             { ExceptionDispatchInfo.Capture(error.InnerException).Throw(); throw; }
+             _scheduledFailure?.Throw();
++            // Infrastructure failures select a fixed lane after every callback has drained.
++            // Ordinary constraint failures keep the existing canonical ordinal selection.
++            if (_coarseAborted)
++                for (int lane = 0; lane < participants; lane++)
++                    _coarseCallbackFailures[lane]?.Throw();
+         }
+         finally
+         {
+@@ -257,10 +299,111 @@ internal sealed partial class BatchedConstraintSolver
+             {
+                 _scheduledStore = null; _scheduledFailure = null;
+                 Array.Clear(_scheduleFailures, 0, _scheduleGroupCount);
++                ResetScheduledCoarsePhase(0);
+             }
+         }
+     }
+ 
++    private JobGraph BuildScheduledCoarseGraph(int iterations, int participants)
++    {
++        var graph = new JobGraph();
++        for (int lane = 0; lane < participants; lane++)
++        {
++            int capturedLane = lane;
++            graph.Add(() => ExecuteScheduledCoarseLoop(iterations, participants, capturedLane));
++        }
++        return graph;
++    }
++
++    private void ResetScheduledCoarsePhase(int participants)
++    {
++        lock (_coarsePhaseGate)
++        {
++            // This runs before submission or after Complete has drained every callback.
++            // A previous generation cannot overlap a later run, even after a failed Step.
++            if (_coarseArrivals != 0) throw new RigidBodyException("BATCHED_COLOR_PHASE_ACTIVE");
++            _coarseParticipants = participants; _coarseGeneration = 0;
++            _coarseAborted = false;
++            Array.Clear(_coarseCallbackFailures);
++        }
++    }
++
++    private void ExecuteScheduledCoarseLoop(int iterations, int participants, int lane)
++    {
++        try
++        {
++            if (_probeCoarseFailureLane == lane && !_probeCoarseFinishFailure)
++                throw new RigidBodyException("BATCHED_PROBE_COARSE_CALLBACK_" + lane);
++            for (int iteration = 0; iteration < iterations; iteration++)
++                for (int color = 0; color < ColorCount; color++)
++                {
++                    if (_coarseAborted) return;
++                    int begin = _scheduleStarts[color], width = _scheduleWidths[color];
++                    // Keep fixed 16-group ranges. Lane assignment changes no arithmetic:
++                    // every dynamic endpoint belongs to at most one group in this color.
++                    int rangeCount = (width + ScheduledRangeSize - 1) / ScheduledRangeSize;
++                    for (int range = lane; range < rangeCount; range += participants)
++                    {
++                        int start = begin + range * ScheduledRangeSize;
++                        ExecuteScheduledRange(start, Math.Min(ScheduledRangeSize, begin + width - start));
++                    }
++                    if (participants == 1)
++                    { ThrowCoarseFinishFaultForProbe(); FinishScheduledColor(begin, width); }
++                    else FinishScheduledCoarsePhase(begin, width, lane);
++                    if (_scheduledFailure is not null || _coarseAborted) return;
++                }
++        }
++        catch (Exception error) { AbortScheduledCoarseRun(lane, error); }
++    }
++
++    private void AbortScheduledCoarseRun(int lane, Exception error)
++    {
++        lock (_coarsePhaseGate)
++        {
++            _coarseAborted = true;
++            try { _coarseCallbackFailures[lane] ??= ExceptionDispatchInfo.Capture(error); }
++            finally
++            {
++                // A participant that cannot arrive cancels this generation. All waiting or
++                // later-arriving lanes leave together; the owner keeps the store until drain.
++                _coarseArrivals = 0; _coarseGeneration = unchecked(_coarseGeneration + 1);
++                Monitor.PulseAll(_coarsePhaseGate);
++            }
++        }
++    }
++
++    private void FinishScheduledCoarsePhase(int begin, int width, int lane)
++    {
++        lock (_coarsePhaseGate)
++        {
++            if (_coarseAborted) return;
++            int generation = _coarseGeneration;
++            if (++_coarseArrivals == _coarseParticipants)
++            {
++                try { ThrowCoarseFinishFaultForProbe(); FinishScheduledColor(begin, width); }
++                catch (Exception error)
++                {
++                    // Publish cancellation before releasing this generation, so no waiter
++                    // starts the next color after a phase-finish infrastructure failure.
++                    _coarseAborted = true;
++                    _coarseCallbackFailures[lane] ??= ExceptionDispatchInfo.Capture(error);
++                }
++                finally
++                {
++                    _coarseArrivals = 0; _coarseGeneration = unchecked(generation + 1);
++                    Monitor.PulseAll(_coarsePhaseGate);
++                }
++            }
++            else
++                while (_coarseGeneration == generation && !_coarseAborted)
++                {
++                    try { Monitor.Wait(_coarsePhaseGate); }
++                    catch (ThreadInterruptedException)
++                    { /* A registered participant stays until this phase has drained. */ }
++                }
++        }
++    }
++
+     private JobGraph BuildScheduledGraph(int iterations)
+     {
+         var graph = new JobGraph(); JobHandle[] previous = [];
+@@ -350,6 +493,20 @@ internal readonly record struct BatchedSchedulePreparationDiagnostics(
+ 
+ public sealed partial class BatchedRigidWorld
+ {
++    internal void SetCoarseInfrastructureFaultForProbe(int lane, bool finish)
++    {
++        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
++        _acceptedSolver.SetCoarseInfrastructureFaultForProbe(lane, finish);
++        _candidateSolver.SetCoarseInfrastructureFaultForProbe(lane, finish);
++    }
++
++    internal void SetLegacyCoarseJobsForProbe(bool legacy)
++    {
++        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
++        _acceptedSolver.SetLegacyCoarseJobsForProbe(legacy);
++        _candidateSolver.SetLegacyCoarseJobsForProbe(legacy);
++    }
++
+     internal void SetLegacyFeatureScheduleForProbe(bool legacy)
+     {
+         if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+diff --git a/src/Engine.Physics.BatchedProbe/CoarseJobsStages.cs b/src/Engine.Physics.BatchedProbe/CoarseJobsStages.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Engine.Physics.BatchedProbe/CoarseJobsStages.cs
+@@ -0,0 +1,300 @@
++using System.Diagnostics;
++using System.Text.Json;
++using Engine.Core.Jobs;
++using Engine.Physics.Batched;
++
++namespace Engine.Physics.BatchedProbe;
++
++internal static partial class Program
++{
++    private static BatchedSolverSettings CoarseJobsSettings() => SurfaceSettings() with { Substeps = 1, VelocityIterations = 8 };
++    private static BatchedRigidWorld CoarseJobsWorld(Fixture fixture, bool legacy, BatchedSolverSettings? settings = null)
++    {
++        var world = StageWorld(fixture, settings ?? CoarseJobsSettings()); world.SetLegacyCoarseJobsForProbe(legacy); return world;
++    }
++    private static BatchedSolverStatistics CoarseJobsComparable(BatchedSolverStatistics statistics, bool cold = false) =>
++        cold ? statistics with { ScheduledJobCount = 0, ScheduleReused = false } : statistics with { ScheduledJobCount = 0 };
++
++    internal static bool VerifyCoarseJobsStages(Utf8JsonWriter writer)
++    {
++        bool passed = true; int compared = 0, suffixSteps = 0;
++        writer.WriteStartObject("directPlanInvalidation");
++        try { VerifyCoarseJobsDirect(writer); writer.WriteString("status", "passed"); }
++        catch (Exception error) { passed = false; writer.WriteString("failure", Error(error)); writer.WriteString("status", "failed"); }
++        writer.WriteEndObject(); writer.WriteStartArray("fixtures");
++        var settings = CoarseJobsSettings();
++        var tests = new[] { (Fixture: Make("dense64"), Settings: settings, Ticks: 16),
++            (Fixture: Make("ragdoll4"), Settings: settings, Ticks: 8),
++            (Fixture: SurfaceFixture("surface-sliding-box"), Settings: settings, Ticks: 8),
++            (Fixture: Make("ball-pendulum"), Settings: settings, Ticks: 8),
++            (Fixture: Make("hinge-limit"), Settings: settings, Ticks: 8),
++            (Fixture: Make("dense64") with { Name = "dense64-point-rows" },
++                Settings: settings with { Substeps = 4, ContactSolveMode = BatchedContactSolveMode.PointRows }, Ticks: 4) };
++        foreach (var test in tests)
++        {
++            writer.WriteStartObject(); StageFixtureFields(writer, test.Fixture); WriteSurfaceSettings(writer, test.Settings, 4);
++            if (!passed) { writer.WriteString("status", "not-run"); writer.WriteEndObject(); continue; }
++            string? failure = null; int completed = 0; Quality maximum = default;
++            try
++            {
++                using var scheduler = new JobScheduler(4); var old = CoarseJobsWorld(test.Fixture, true, test.Settings);
++                var current = CoarseJobsWorld(test.Fixture, false, test.Settings); var serial = CoarseJobsWorld(test.Fixture, false, test.Settings);
++                byte[] initial = old.Save(); Require(initial.AsSpan().SequenceEqual(current.Save()), "coarse-jobs-initial-authority");
++                var saves = new byte[test.Ticks][]; var statistics = new BatchedSolverStatistics[test.Ticks];
++                for (int tick = 0; tick < test.Ticks; tick++)
++                {
++                    var input = BodyAccessInput(test.Fixture, tick); old.StepJobs(scheduler, input); current.StepJobs(scheduler, input); serial.Step(input);
++                    saves[tick] = old.Save(); statistics[tick] = old.LastStatistics;
++                    Require(saves[tick].AsSpan().SequenceEqual(current.Save()) && saves[tick].AsSpan().SequenceEqual(serial.Save())
++                        && CoarseJobsComparable(statistics[tick]) == CoarseJobsComparable(current.LastStatistics)
++                        && CoarseJobsComparable(statistics[tick]) == CoarseJobsComparable(serial.LastStatistics),
++                        "coarse-jobs-every-complete-save-and-every-statistic-except-job-count");
++                    var quality = Inspect(test.Fixture, current.Bodies); maximum = MergeQuality(maximum, quality);
++                    Require(Within(quality), "coarse-jobs-independent-fresh-quality");
++                    if (test.Fixture.Name == "dense64") Require(current.LastStatistics.ScheduledJobCount > 0
++                        && current.LastStatistics.ScheduledJobCount <= 4 && old.LastStatistics.ScheduledJobCount > current.LastStatistics.ScheduledJobCount,
++                        "coarse-jobs-real-reduced-callback-count");
++                    completed++; compared++;
++                }
++                if (test.Fixture.Name is "dense64" or "ragdoll4")
++                {
++                    int prefix = test.Ticks - 4; var loaded = BatchedRigidWorld.Load(saves[prefix - 1]); var fork = loaded.Fork();
++                    for (int tick = prefix; tick < test.Ticks; tick++)
++                    {
++                        byte[] heldFork = fork.Save(); loaded.StepJobs(scheduler, BodyAccessInput(test.Fixture, tick));
++                        Require(heldFork.AsSpan().SequenceEqual(fork.Save()), "coarse-jobs-fork-owner-independent"); fork.StepJobs(scheduler, BodyAccessInput(test.Fixture, tick));
++                        foreach (var world in new[] { loaded, fork }) Require(saves[tick].AsSpan().SequenceEqual(world.Save())
++                            && CoarseJobsComparable(statistics[tick], true) == CoarseJobsComparable(world.LastStatistics, true),
++                            "coarse-jobs-cold-load-fork-full-suffix-authority-and-physical-statistics");
++                        suffixSteps += 2;
++                    }
++                }
++                writer.WriteString("initialSha256", Hash(initial)); writer.WriteString("completeTickSaveTraceSha256", StageDigest(initial, saves));
++                writer.WriteString("finalSaveSha256", Hash(current.Save())); writer.WriteStartObject("legacyStatistics"); WriteBudgetStatistics(writer, old.LastStatistics); writer.WriteEndObject();
++                writer.WriteStartObject("coarseStatistics"); WriteBudgetStatistics(writer, current.LastStatistics); writer.WriteEndObject();
++            }
++            catch (Exception error) { passed = false; failure = Error(error); }
++            writer.WriteNumber("comparedCompleteSaves", completed); WriteQuality(writer, maximum); writer.WriteString("failure", failure);
++            writer.WriteString("status", failure is null ? "passed" : "failed"); writer.WriteEndObject();
++        }
++        writer.WriteEndArray(); writer.WriteStartObject("failureDrainAndRetry");
++        if (passed) try { VerifyCoarseJobsFailures(writer); writer.WriteString("status", "passed"); }
++            catch (Exception error) { passed = false; writer.WriteString("failure", Error(error)); writer.WriteString("status", "failed"); }
++        else writer.WriteString("status", "not-run");
++        writer.WriteEndObject(); writer.WriteNumber("comparedCompleteSaves", compared); writer.WriteNumber("loadForkSuffixSteps", suffixSteps);
++        writer.WriteString("scope", "One graph with N=min(workers,ceil(maximumColorWidth/16)) long callbacks, fixed16-group ranges, one phase rendezvous per iteration/color, exact existing colored arithmetic/order within each group. Original eligibility and estimated1024-node fallback retained. Main old/new/serial compares complete Save and every statistic except ScheduledJobCount. Cold Load/Fork also excludes derived ScheduleReused. Direct prepared-contact proofs cover workers1/2/4, iteration/cache invalidation and serial fallback; synthetic rows are not geometry quality evidence. Domain failure remains canonical ordinal; callback/finish infrastructure cancellation, late bounds, full authority retention, scheduler reuse and serial-exact retry are focused proofs. No old full suite or stable64Hz certification.");
++        return passed;
++    }
++
++    private static void VerifyCoarseJobsDirect(Utf8JsonWriter writer)
++    {
++        ContactBody[] independent = Enumerable.Range(1, 65).Select(id => RigidShapeMassProperties.CreateBody((uint)id,
++            S, RigidGeometry.Sphere(S / 8), new((id - 1) * S / 2, S / 8 - S / 2048, 0))).ToArray();
++        RigidContact[] original = Enumerable.Range(0, 64).Select(index => new RigidContact((uint)index + 1,
++            Floor, 1, new(index * S / 2, 0, 0), -PhysicsVector3.UnitY, S / 512)).ToArray();
++        var old = ScheduleDirectSolver(independent, false); old.SetLegacyCoarseJobsForProbe(true);
++        var current = ScheduleDirectSolver(independent, false); current.SetLegacyCoarseJobsForProbe(false);
++        var before = new BatchedBodyStore(independent); var after = new BatchedBodyStore(independent);
++        using var one = new JobScheduler(1); using var two = new JobScheduler(2); using var four = new JobScheduler(4);
++        var sequence = new[] { (Scheduler: four, Iterations: 8, Count: 64), (Scheduler: four, Iterations: 4, Count: 64),
++            (Scheduler: one, Iterations: 4, Count: 64), (Scheduler: two, Iterations: 4, Count: 64),
++            (Scheduler: four, Iterations: 8, Count: 17), (Scheduler: four, Iterations: 8, Count: 64),
++            (Scheduler: four, Iterations: 8, Count: 15) };
++        writer.WriteStartArray("transitions");
++        try { foreach (var stage in sequence)
++        {
++            // Replace store ownership while retaining numerical values; cached callbacks must
++            // select the current submission's store rather than an earlier store capture.
++            before = new(before.Export()); after = new(after.Export());
++            var contacts = original.Take(stage.Count).Select(contact => contact with
++                { Point = contact.Point + new PhysicsVector3(S / 64, 0, 0), PenetrationRaw = S / 128 }).ToArray();
++            var settings = CoarseJobsSettings() with { VelocityIterations = stage.Iterations };
++            before.Prepare(); after.Prepare(); old.Prepare(before, contacts, settings, S / 64); current.Prepare(after, contacts, settings, S / 64);
++            old.WarmStart(before); current.WarmStart(after); old.Solve(before, stage.Iterations, stage.Scheduler); current.Solve(after, stage.Iterations, stage.Scheduler);
++            Require(before.Export().AsSpan().SequenceEqual(after.Export()) && ScheduleSolverState(old).AsSpan().SequenceEqual(ScheduleSolverState(current)),
++                "coarse-jobs-direct-latest-store-rows-full-numerical-and-warm-exact");
++            Require(old.ColorCount == current.ColorCount && old.MaximumColorWidth == current.MaximumColorWidth
++                && old.NonconflictProofCount == current.NonconflictProofCount && old.ScheduleReused == current.ScheduleReused,
++                "coarse-jobs-direct-same-layout-color-ownership-proof-and-reuse");
++            int expected = stage.Count < 16 ? 0 : Math.Min(stage.Scheduler.WorkerCount, (current.MaximumColorWidth + 15) / 16);
++            Require(current.ScheduledJobCount == expected, "coarse-jobs-direct-participant-iteration-layout-cache-key");
++            writer.WriteStartObject(); writer.WriteNumber("workers", stage.Scheduler.WorkerCount); writer.WriteNumber("iterations", stage.Iterations);
++            writer.WriteNumber("groups", stage.Count); writer.WriteNumber("legacyJobs", old.ScheduledJobCount); writer.WriteNumber("coarseJobs", current.ScheduledJobCount);
++            writer.WriteNumber("colors", current.ColorCount); writer.WriteNumber("width", current.MaximumColorWidth);
++            writer.WriteString("warmStateSha256", Hash(ScheduleSolverState(current))); writer.WriteString("status", "passed"); writer.WriteEndObject();
++        } }
++        finally { writer.WriteEndArray(); }
++        // 512 independent ranges give(ceil(512/16)+1)*32=1056 estimated legacy nodes.
++        ContactBody[] bodies = Enumerable.Range(1, 512).Select(id => RigidShapeMassProperties.CreateBody((uint)id, S,
++            RigidGeometry.Sphere(S / 8), new((id - 1) * S / 2, S / 8 - S / 2048, 0))).ToArray();
++        RigidContact[] fallback = Enumerable.Range(0, 512).Select(index => new RigidContact((uint)index + 1,
++            Floor, 1, new(index * S / 2, 0, 0), -PhysicsVector3.UnitY, S / 512)).ToArray();
++        var oldFallback = ScheduleDirectSolver(bodies, false); oldFallback.SetLegacyCoarseJobsForProbe(true);
++        var newFallback = ScheduleDirectSolver(bodies, false); var oldStore = new BatchedBodyStore(bodies); var newStore = new BatchedBodyStore(bodies);
++        var fallbackSettings = CoarseJobsSettings() with { VelocityIterations = 32 };
++        oldFallback.Prepare(oldStore, fallback, fallbackSettings, S / 64); newFallback.Prepare(newStore, fallback, fallbackSettings, S / 64);
++        oldFallback.WarmStart(oldStore); newFallback.WarmStart(newStore); oldFallback.Solve(oldStore, 32, four); newFallback.Solve(newStore, 32, four);
++        Require(oldFallback.ScheduledJobCount == 0 && newFallback.ScheduledJobCount == 0 && oldStore.Export().AsSpan().SequenceEqual(newStore.Export())
++            && ScheduleSolverState(oldFallback).AsSpan().SequenceEqual(ScheduleSolverState(newFallback)), "coarse-jobs-existing-estimated1024-node-serial-fallback-exact");
++        writer.WriteNumber("estimatedNodeFallback", 1056); writer.WriteString("fallbackWarmStateSha256", Hash(ScheduleSolverState(newFallback)));
++    }
++
++    private static void CoarseJobsDrain(JobScheduler scheduler)
++    {
++        int completed = 0; var graph = new JobGraph(); graph.Add(() => Interlocked.Increment(ref completed)); scheduler.Schedule(graph).Complete();
++        Require(completed == 1, "coarse-jobs-all-participants-drained-and-same-scheduler-reusable");
++    }
++    private static void VerifyCoarseJobsFailures(Utf8JsonWriter writer)
++    {
++        writer.WriteStartArray("domainFailures");
++        try { foreach (bool legacy in new[] { true, false })
++        {
++            using var scheduler = new JobScheduler(4); var fixture = Make("dense64"); var world = CoarseJobsWorld(fixture, legacy);
++            byte[] held = world.Save(); var statistics = world.LastStatistics; world.SetScheduledFaultColorForProbe(17, BatchedRigidWorld.MaximumContacts + BatchedRigidWorld.MaximumJoints);
++            string? observed = null; try { world.StepJobs(scheduler); } catch (Exception error) { observed = Error(error); }
++            Require(observed is not null && observed == world.ScheduledFaultExpectedCodeForProbe && world.Tick == 0
++                && held.AsSpan().SequenceEqual(world.Save()) && world.LastStatistics == statistics, "coarse-jobs-canonical-domain-failure-and-held-authority");
++            CoarseJobsDrain(scheduler); world.SetScheduledFaultColorForProbe(0, 0); var reference = CoarseJobsWorld(fixture, legacy);
++            world.StepJobs(scheduler); reference.Step(); Require(world.Save().AsSpan().SequenceEqual(reference.Save())
++                && CoarseJobsComparable(world.LastStatistics, true) == CoarseJobsComparable(reference.LastStatistics, true), "coarse-jobs-domain-failure-serial-exact-retry");
++            writer.WriteStartObject(); writer.WriteBoolean("legacy", legacy); writer.WriteString("failure", observed);
++            writer.WriteString("heldSaveSha256", Hash(held)); writer.WriteString("retrySaveSha256", Hash(world.Save())); writer.WriteString("status", "passed"); writer.WriteEndObject();
++        } }
++        finally { writer.WriteEndArray(); }
++        writer.WriteStartArray("infrastructureFailures");
++        try { foreach (bool finish in new[] { false, true })
++        {
++            using var scheduler = new JobScheduler(4); var fixture = Make("dense64"); var world = CoarseJobsWorld(fixture, false);
++            byte[] held = world.Save(); var statistics = world.LastStatistics; world.SetCoarseInfrastructureFaultForProbe(0, finish);
++            string? observed = null; try { world.StepJobs(scheduler); } catch (Exception error) { observed = Error(error); }
++            Require(observed == (finish ? "BATCHED_PROBE_COARSE_FINISH" : "BATCHED_PROBE_COARSE_CALLBACK_0") && world.Tick == 0
++                && world.LastStatistics == statistics && held.AsSpan().SequenceEqual(world.Save()), "coarse-jobs-infrastructure-abort-held-authority");
++            CoarseJobsDrain(scheduler); world.SetCoarseInfrastructureFaultForProbe(-1, false); var reference = CoarseJobsWorld(fixture, true);
++            world.StepJobs(scheduler); reference.Step(); Require(world.Save().AsSpan().SequenceEqual(reference.Save())
++                && CoarseJobsComparable(world.LastStatistics, true) == CoarseJobsComparable(reference.LastStatistics, true), "coarse-jobs-infrastructure-generation-reset-serial-exact-retry");
++            writer.WriteStartObject(); writer.WriteString("phase", finish ? "finish" : "callback"); writer.WriteString("failure", observed);
++            writer.WriteString("heldSaveSha256", Hash(held)); writer.WriteString("retrySaveSha256", Hash(world.Save())); writer.WriteString("status", "passed"); writer.WriteEndObject();
++        } }
++        finally { writer.WriteEndArray(); }
++        writer.WriteStartArray("lateBoundsFailures");
++        try { foreach (bool legacy in new[] { true, false })
++        {
++            var chain = StageChain(); var bodies = chain.Bodies.ToList(); bodies.Add(RigidShapeMassProperties.CreateBody(1000, S,
++                RigidGeometry.Sphere(S / 8), new(1024 * S - 3 * S / 512, 4 * S, 0), new(S, 0, 0)));
++            var fixture = chain with { Name = "coarse-jobs-late-bounds", Bodies = bodies.ToArray() };
++            using var scheduler = new JobScheduler(4); var world = CoarseJobsWorld(fixture, legacy); byte[] held = world.Save(); var statistics = world.LastStatistics;
++            string? observed = null; try { world.StepJobs(scheduler); } catch (Exception error) { observed = Error(error); }
++            Require(observed == "DYNAMICS_BOUNDS" && world.Tick == 0 && world.LastStatistics == statistics && held.AsSpan().SequenceEqual(world.Save()),
++                "coarse-jobs-late-bounds-held-complete-authority-and-statistics"); CoarseJobsDrain(scheduler);
++            var reference = BatchedRigidWorld.Load(held); BodyImpulse[] retry = [new(1000, new(-S, 0, 0), default)]; world.StepJobs(scheduler, retry); reference.Step(retry);
++            Require(world.Save().AsSpan().SequenceEqual(reference.Save()) && CoarseJobsComparable(world.LastStatistics, true) == CoarseJobsComparable(reference.LastStatistics, true),
++                "coarse-jobs-late-bounds-discarded-candidate-and-serial-exact-retry"); Require(world.LastStatistics.ScheduledJobCount > 0, "coarse-jobs-late-retry-actual-worker-loop");
++            writer.WriteStartObject(); writer.WriteBoolean("legacy", legacy); writer.WriteString("failure", observed); writer.WriteString("heldSaveSha256", Hash(held));
++            writer.WriteString("retrySaveSha256", Hash(world.Save())); writer.WriteString("status", "passed"); writer.WriteEndObject();
++        } }
++        finally { writer.WriteEndArray(); }
++    }
++    internal static bool CostCoarseJobsStages(Utf8JsonWriter writer)
++    {
++        bool passed = true; writer.WriteNumber("warmTicks", Warm); writer.WriteNumber("measuredTicks", Measured);
++        writer.WriteNumber("separateProfileTicks", 8); WriteSurfaceSettings(writer, CoarseJobsSettings(), 4); writer.WriteStartArray("pairedWindows");
++        foreach (string name in new[] { "dense64", "ragdoll4" })
++        {
++            writer.WriteStartObject(); writer.WriteString("fixture", name); string? failure = null;
++            try { CoarseJobsCostWindow(writer, Make(name), false); } catch (Exception error) { passed = false; failure = Error(error); }
++            writer.WriteString("failure", failure); writer.WriteString("status", failure is null ? "passed" : "failed"); writer.WriteEndObject(); if (!passed) break;
++        }
++        writer.WriteEndArray(); writer.WriteStartArray("separateProfileWindows");
++        if (passed) foreach (string name in new[] { "dense64", "ragdoll4" })
++        {
++            writer.WriteStartObject(); writer.WriteString("fixture", name); string? failure = null;
++            try { CoarseJobsCostWindow(writer, Make(name), true); } catch (Exception error) { passed = false; failure = Error(error); }
++            writer.WriteString("failure", failure); writer.WriteString("status", failure is null ? "passed" : "failed"); writer.WriteEndObject(); if (!passed) break;
++        }
++        writer.WriteEndArray(); writer.WriteString("scope", "No verification gate rerun. One paired window per fixture, alternating dependency-graph/coarse-loop first on every Tick, warm16/measure16, naturalGC. All-thread allocation queries surround Step timing; Save/getters/diagnostics/quality/statistics/JSON are outside measured clocks. Timed variants compare every measured statistic except ScheduledJobCount and exact final complete Save. Opposite comparison serial replay validates every measured physical/proof statistic except derived ScheduleReused and ScheduledJobCount and exact final complete Save, with fresh quality on every measured Tick. Separate paired warm16/profile8. Listed diagnostics are last accepted Prepare only; no full-Step graph-reuse inference or stable64Hz claim.");
++        return passed;
++    }
++    private static void CoarseJobsCostWindow(Utf8JsonWriter writer, Fixture fixture, bool profile)
++    {
++        using var scheduler = new JobScheduler(4); BatchedRigidWorld[] worlds = [CoarseJobsWorld(fixture, true), CoarseJobsWorld(fixture, false)];
++        var samples = new[] { new List<Sample>(Measured), new List<Sample>(Measured) };
++        var statistics = new[] { new List<BatchedSolverStatistics>(Measured), new List<BatchedSolverStatistics>(Measured) };
++        var diagnostics = new[] { new List<BatchedSchedulePreparationDiagnostics>(Measured), new List<BatchedSchedulePreparationDiagnostics>(Measured) };
++        var phases = new[] { new List<double[]>(8), new List<double[]>(8) }; int measured = profile ? 8 : Measured;
++        _ = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp()).TotalMilliseconds;
++        for (int tick = 0; tick < Warm; tick++)
++        { int first = tick & 1; worlds[first].StepJobs(scheduler, BodyAccessInput(fixture, tick)); worlds[1 - first].StepJobs(scheduler, BodyAccessInput(fixture, tick)); }
++        if (profile) foreach (var world in worlds) world.EnablePhaseClockForProbe();
++        for (int index = 0; index < measured; index++)
++        {
++            int tick = Warm + index, first = index & 1;
++            for (int order = 0; order < 2; order++)
++            {
++                int variant = order == 0 ? first : 1 - first; var world = worlds[variant]; var input = BodyAccessInput(fixture, tick);
++                long bytes = profile ? 0 : GC.GetTotalAllocatedBytes(true); int a = GC.CollectionCount(0), b = GC.CollectionCount(1), c = GC.CollectionCount(2);
++                long clock = Stopwatch.GetTimestamp(); world.StepJobs(scheduler, input); double elapsed = Stopwatch.GetElapsedTime(clock).TotalMilliseconds;
++                long allocated = profile ? 0 : GC.GetTotalAllocatedBytes(true) - bytes;
++                samples[variant].Add(new(elapsed, allocated, GC.CollectionCount(0) - a, GC.CollectionCount(1) - b, GC.CollectionCount(2) - c));
++                if (profile)
++                {
++                    var phaseClock = world.PhaseClockForProbe!; var row = new double[9]; row[0] = phaseClock.TotalMilliseconds;
++                    foreach (var phase in Enum.GetValues<BatchedMeasuredPhase>()) row[(int)phase + 1] = phaseClock.Milliseconds(phase); phases[variant].Add(row);
++                }
++            }
++            Require(CoarseJobsComparable(worlds[0].LastStatistics) == CoarseJobsComparable(worlds[1].LastStatistics),
++                "coarse-jobs-cost-every-measured-statistic-except-actual-job-count");
++            for (int variant = 0; variant < 2; variant++)
++            { ScheduleCounters(worlds[variant]); statistics[variant].Add(worlds[variant].LastStatistics); diagnostics[variant].Add(worlds[variant].SchedulePreparationDiagnosticsForProbe); }
++        }
++        Require(worlds[0].Save().AsSpan().SequenceEqual(worlds[1].Save()), "coarse-jobs-cost-paired-final-complete-save-exact");
++        writer.WriteStartArray("variants");
++        try { for (int variant = 0; variant < 2; variant++)
++        {
++            byte[] final = worlds[variant].Save(); var replay = CoarseJobsWorld(fixture, variant != 0); Quality maximum = default;
++            for (int tick = 0; tick < Warm + measured; tick++)
++            {
++                replay.Step(BodyAccessInput(fixture, tick)); if (tick < Warm) continue;
++                var quality = Inspect(fixture, replay.Bodies); maximum = MergeQuality(maximum, quality); Require(Within(quality), "coarse-jobs-cost-independent-every-measured-quality");
++                Require(CoarseJobsComparable(statistics[variant][tick - Warm], true) == CoarseJobsComparable(replay.LastStatistics, true),
++                    "coarse-jobs-cost-opposite-comparison-serial-every-measured-statistic");
++            }
++            Require(final.AsSpan().SequenceEqual(replay.Save()), "coarse-jobs-cost-opposite-comparison-complete-final-save");
++            writer.WriteStartObject(); writer.WriteString("executionStructure", variant == 0 ? "DependencyGraph" : "CoarseWorkerLoop");
++            var times = samples[variant].Select(sample => sample.Milliseconds).Order().ToArray();
++            writer.WriteNumber("meanMilliseconds", times.Average()); writer.WriteNumber("medianMilliseconds", times[(times.Length - 1) / 2]);
++            writer.WriteNumber("p95Milliseconds", times[(int)Math.Ceiling(.95 * times.Length) - 1]); writer.WriteNumber("maxMilliseconds", times[^1]);
++            writer.WriteNumber("untimedMeasuredQualityTicks", measured); WriteQuality(writer, maximum); writer.WriteString("finalSaveSha256", Hash(final));
++            if (!profile)
++            {
++                long allocation = samples[variant].Sum(sample => sample.Bytes); writer.WriteNumber("allThreadAllocatedBytes", allocation);
++                writer.WriteNumber("allocatedBytesPerTick", (double)allocation / measured); writer.WriteStartArray("collections");
++                writer.WriteNumberValue(samples[variant].Sum(sample => sample.Gen0)); writer.WriteNumberValue(samples[variant].Sum(sample => sample.Gen1));
++                writer.WriteNumberValue(samples[variant].Sum(sample => sample.Gen2)); writer.WriteEndArray();
++            }
++            writer.WriteStartArray("ticks"); for (int index = 0; index < measured; index++)
++            {
++                var sample = samples[variant][index]; writer.WriteStartArray(); writer.WriteNumberValue(Warm + index + 1); writer.WriteNumberValue(sample.Milliseconds);
++                writer.WriteNumberValue(sample.Bytes); writer.WriteNumberValue(sample.Gen0); writer.WriteNumberValue(sample.Gen1); writer.WriteNumberValue(sample.Gen2); writer.WriteEndArray();
++            }
++            writer.WriteEndArray(); writer.WriteStartArray("measuredStatistics"); foreach (var row in statistics[variant])
++            { writer.WriteStartObject(); WriteBudgetStatistics(writer, row); writer.WriteEndObject(); } writer.WriteEndArray();
++            writer.WriteNumber("acceptedLastPrepareReusedTicks", diagnostics[variant].Count(row => row.Reused));
++            writer.WriteNumber("acceptedLastPrepareRebuiltTicks", diagnostics[variant].Count(row => row.Rebuilt));
++            writer.WriteNumber("acceptedLastPrepareFeatureOnlyTicks", diagnostics[variant].Count(row => row.FeatureOnlyChange));
++            writer.WriteNumber("acceptedLastPrepareGraphPreservedTicks", diagnostics[variant].Count(row => row.GraphPreservedAtPrepare));
++            writer.WriteNumber("acceptedLastPrepareChangedContactKeys", diagnostics[variant].Sum(row => row.ChangedContactKeys));
++            writer.WriteStartArray("acceptedLastPrepareTicks"); foreach (var row in diagnostics[variant])
++            { writer.WriteStartObject(); WriteScheduleDiagnostics(writer, row); writer.WriteEndObject(); } writer.WriteEndArray();
++            if (profile)
++            {
++                writer.WriteNumber("meanPhaseClockTotalMilliseconds", phases[variant].Average(row => row[0])); writer.WriteStartObject("meanPhaseMilliseconds");
++                foreach (var phase in Enum.GetValues<BatchedMeasuredPhase>()) writer.WriteNumber(phase.ToString(), phases[variant].Average(row => row[(int)phase + 1]));
++                writer.WriteEndObject(); writer.WriteStartArray("phaseTicks"); foreach (var row in phases[variant])
++                { writer.WriteStartArray(); foreach (double milliseconds in row) writer.WriteNumberValue(milliseconds); writer.WriteEndArray(); } writer.WriteEndArray();
++            }
++            writer.WriteString("status", "passed"); writer.WriteEndObject();
++        } }
++        finally { writer.WriteEndArray(); }
++        writer.WriteString("executionOrder", "Dependency graph first on even measured indices; coarse loop first on odd. Warmup alternates identically.");
++    }
++}

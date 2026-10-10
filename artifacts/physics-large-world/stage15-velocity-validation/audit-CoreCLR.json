@@ -1,0 +1,163 @@
+{
+  "status": "passed",
+  "stage": "Step1",
+  "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+  "runtime": "CoreCLR",
+  "ledgers": [
+    {
+      "variant": "baseline",
+      "runtime": "CoreCLR",
+      "stage": "Step1",
+      "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+      "ledger": "baseline/product-CoreCLR.json",
+      "sha256": "25ad2f2b7bf2af481178dea64ccc04a75e8f0574bb0c3eaa214b3b5b72375d1b",
+      "sourceCount": 160,
+      "productCount": 11,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": false,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "baseline/.work/baseline-CoreCLR-build.log",
+      "compileLogSha256": "c3a0b97c1786e77753390120b5af6584c671f8d0863421cc0351a3ef4f3a183f"
+    },
+    {
+      "variant": "candidate",
+      "runtime": "CoreCLR",
+      "stage": "Step1",
+      "baseline": "3e6ba740f1822f0af027734c6c124c0ecf5e725b",
+      "ledger": "candidate/product-CoreCLR.json",
+      "sha256": "cd2b5fdc460e76a811d35f163e5795820ee2fa30945c9e4f3456437ad6522f2b",
+      "sourceCount": 160,
+      "productCount": 11,
+      "sourceProductChanges": 0,
+      "candidateMatchesCheckout": true,
+      "warnings": 0,
+      "errors": 0,
+      "compileLog": "candidate/.work/candidate-CoreCLR-build.log",
+      "compileLogSha256": "73fe936a794721c28cd82951e0cb3c46488d3f4615c2f4a1e9ace2a2b7053240"
+    }
+  ],
+  "runs": [
+    {
+      "run": "final/verify/run.json",
+      "sha256": "1031c2af65909abc8e8397572528618d3ec7aa5f9535828daeca5144e6634ed6",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    },
+    {
+      "run": "final/cost/run.json",
+      "sha256": "cdae0d60851bbd9462c52bf869fae58ad3fcbd2c571c915a2ebedf320805808f",
+      "results": 2,
+      "reportLedgerReferenceChanges": 0
+    }
+  ],
+  "commonDiagnosticEqual": true,
+  "changedProductionSources": [
+    {
+      "path": "src/Engine.Physics/RigidSolverJobs.cs",
+      "sha256": "61f285e9e2e983c58942b323ddf7ddcf6536073b9813a33735f61cb9c52a724d"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumns.cs",
+      "sha256": "98e73eff9d7f11b7e40e9f482a66cf4734b8327faa8df5bc400af32c3f481973"
+    },
+    {
+      "path": "src/Engine.Physics/RigidVelocityColumnSolve.cs",
+      "sha256": "2814b64b870974d63c29f68e3d3589996a91b2c9eaced862fb0fc9d4773fc6f3"
+    }
+  ],
+  "worldChecks": {
+    "baseline": 105,
+    "candidate": 117,
+    "commonAuthorityEntries": 29,
+    "fullSaveEventsAuthorityEqual": true,
+    "candidateDenseRotatedNonzero": true,
+    "rawJointFallbackZero": true
+  },
+  "costCells": 3,
+  "costAuthorityEqual": true,
+  "cost": [
+    {
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 61.774074999999996,
+      "p95Milliseconds": 91.4817,
+      "maxMilliseconds": 99.3183,
+      "allocatedBytesPerTick": 10149348.25,
+      "Gen2": 55,
+      "exceed15_625": 32,
+      "untimedReplayVelocityPoseValidationReuses": 0,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 0,
+      "meanMilliseconds": 45.20361874999998,
+      "p95Milliseconds": 67.3106,
+      "maxMilliseconds": 77.5544,
+      "allocatedBytesPerTick": 10149796.5,
+      "Gen2": 54,
+      "exceed15_625": 32,
+      "untimedReplayVelocityPoseValidationReuses": 0,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "baseline",
+      "fixture": "dense64",
+      "workers": 4,
+      "meanMilliseconds": 45.433937500000006,
+      "p95Milliseconds": 48.3416,
+      "maxMilliseconds": 49.5384,
+      "allocatedBytesPerTick": 10484973.25,
+      "Gen2": 21,
+      "exceed15_625": 32,
+      "untimedReplayVelocityPoseValidationReuses": 0,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64",
+      "workers": 4,
+      "meanMilliseconds": 49.12517499999999,
+      "p95Milliseconds": 92.5449,
+      "maxMilliseconds": 93.8559,
+      "allocatedBytesPerTick": 10486603.5,
+      "Gen2": 25,
+      "exceed15_625": 32,
+      "untimedReplayVelocityPoseValidationReuses": 2299520,
+      "allUntimedReplayNarrowphaseAdopted": false
+    },
+    {
+      "variant": "baseline",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "meanMilliseconds": 17.046025,
+      "p95Milliseconds": 23.9883,
+      "maxMilliseconds": 25.9637,
+      "allocatedBytesPerTick": 13182409.5,
+      "Gen2": 23,
+      "exceed15_625": 14,
+      "untimedReplayVelocityPoseValidationReuses": 0,
+      "allUntimedReplayNarrowphaseAdopted": true
+    },
+    {
+      "variant": "candidate",
+      "fixture": "dense64-moving",
+      "workers": 4,
+      "meanMilliseconds": 17.224112499999997,
+      "p95Milliseconds": 21.8751,
+      "maxMilliseconds": 27.2536,
+      "allocatedBytesPerTick": 13182154.5,
+      "Gen2": 24,
+      "exceed15_625": 20,
+      "untimedReplayVelocityPoseValidationReuses": 487424,
+      "allUntimedReplayNarrowphaseAdopted": true
+    }
+  ],
+  "foregroundRunsEnded": true,
+  "nativeAotExecuted": false,
+  "furtherCostRunsPlanned": false,
+  "scope": "Stage15 step1 one Core comparison pair only. Immutable initial3e6ba74 baseline/current candidate with common new Stage15 diagnostic overlay, two-engine Core/Physics closure and analyzer checks. Five fixture serial/Jobs1/2/4 two-Tick Save/event comparison, midpoint Load/Fork, late-bound owner-held and repaired-input retry. Warm32/measured32 dense serial/denseJobs4/movingJobs4; measured loop has no getter/Save/JSON/metadata access, complete final Save equals untimed serial and same-route replay and replay event traces match. New validation reuse and moving Narrowphase adoption observed on untimed same-scene replay, not directly during timed Ticks. Mixed performance retained, no repeat search for favorable results. Native waits for root decision; no early-exit/old143/Numeric/Session/GPU/Console/SDK/full solution."
+}

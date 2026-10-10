@@ -1,0 +1,30 @@
+{
+  "name": "baseline-NativeAOT-publish-recovery",
+  "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\.tools\\dotnet\\dotnet.exe",
+  "arguments": [
+    "publish",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\baseline\\.work\\source\\src\\Engine.Physics.WorldProbe\\Engine.Physics.WorldProbe.csproj",
+    "-r",
+    "win-x64",
+    "-m:1",
+    "-nr:false",
+    "--artifacts-path",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\baseline\\.work\\build-NativeAOT",
+    "-p:PublishAot=true",
+    "-p:NuGetAudit=false",
+    "-p:RestoreLockedMode=false",
+    "-p:RestorePackagesWithLockFile=false",
+    "-p:NuGetLockFilePath=C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\baseline\\.work\\build-NativeAOT\\unused.lock.json",
+    "-c",
+    "Release",
+    "--no-restore",
+    "-p:UseSharedCompilation=false",
+    "-o",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage12-world-preparation\\baseline\\products\\NativeAOT",
+    "-v:minimal"
+  ],
+  "exitCode": 0,
+  "elapsedMilliseconds": 10544.2854,
+  "scope": "Identical frozen publish outside sandbox; known MSBuild taskhost connection failure recovery, no source/toolchain changes",
+  "originalFailureLedgerSha256": "00170f261c7d342196fdad0df47f0f0bd1f0d9ae1e1953f586544f6a8809e04b"
+}

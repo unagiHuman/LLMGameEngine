@@ -6,13 +6,15 @@ public readonly record struct EcsComponentUpdate(EcsEntityHandle Handle, EcsComp
 
 public sealed partial class EcsWorld
 {
-    private EcsWorld(EcsWorld accepted)
+    private EcsWorld(EcsWorld accepted, bool detachStorage = false)
     {
-        // Definitions and registry bytes are private immutable data. Mutable allocator,
-        // sparse sets, pending FIFO, RNG and clock all belong to the independent copy.
+        // Public mutations always copy Storage before writing. Accepted Forks
+        // can therefore share the complete read-only state until the first
+        // transaction. The private owned-Step entrance explicitly detaches.
         _schemas = accepted._schemas; _systems = accepted._systems; _schemaMap = accepted._schemaMap;
         _registryBytes = accepted._registryBytes; _fingerprint = accepted._fingerprint;
-        _state = accepted._state.Copy();
+        _scaleProfile = accepted._scaleProfile; _scaleLimits = accepted._scaleLimits; _scaleFingerprint = accepted._scaleFingerprint;
+        _state = detachStorage ? accepted._state.Copy() : accepted._state;
         if (ReferenceEquals(accepted._snapshotStorage, accepted._state))
         { _snapshotStorage = _state; _acceptedSnapshot = accepted._acceptedSnapshot; _acceptedSnapshotLength = accepted._acceptedSnapshotLength; }
     }
@@ -30,7 +32,7 @@ public sealed partial class EcsWorld
         Outside(); ArgumentNullException.ThrowIfNull(updates); _executing = true;
         try
         {
-            var owned = updates.Take(MaximumEntities * MaximumSchemas + 1).ToArray();
+            var owned = updates.Take(EntityCapacity * MaximumSchemas + 1).ToArray();
             ValidateUpdates(owned);
             var candidate = _state.Copy();
             foreach (var update in owned) Change(candidate, update.Handle, update.Component, EcsCommandKind.Set);
@@ -38,9 +40,9 @@ public sealed partial class EcsWorld
         }
         finally { _executing = false; }
     }
-    private static void ValidateUpdates(EcsComponentUpdate[] updates)
+    private void ValidateUpdates(EcsComponentUpdate[] updates)
     {
-        if (updates.Length > MaximumEntities * MaximumSchemas) throw new EcsException("ECS_UPDATE_COUNT");
+        if (updates.Length > EntityCapacity * MaximumSchemas) throw new EcsException("ECS_UPDATE_COUNT");
         var identities = new HashSet<(EcsEntityHandle, ComponentId)>();
         foreach (var update in updates)
         {

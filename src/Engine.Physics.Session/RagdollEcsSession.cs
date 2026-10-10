@@ -66,25 +66,32 @@ public sealed partial class RagdollEcsSession
     {
         ArgumentNullException.ThrowIfNull(sharedBridge); ArgumentNullException.ThrowIfNull(roots);
         _bridge = sharedBridge.Fork();
+        _largeSharedWorldEnabled = _bridge.LargeSharedWorldEnabled; _scaleLimits = LimitsForBridge(_bridge);
         if (!_bridge.SharedWorldEnabled) throw new EcsException("RAGDOLL_ECS_SHARED_REQUIRED");
         if (_bridge.Tick != 0) throw new EcsException("RAGDOLL_ECS_INITIAL_TICK");
-        _roots = roots.Take(EcsWorld.MaximumEntities + 1).OrderBy(r => r.EntityId).ToArray();
-        var physics = _bridge.PhysicsAcceptedForSession; ValidateRoots(_roots, physics);
-        _world = new EcsWorld(new[] { EcsPhysicsSession.BindingSchema, EcsPhysicsSession.PoseSchema, BoneBindingSchema }.Concat(extraSchemas ?? []), systems, seed);
+        _roots = roots.Take(_scaleLimits.Roots + 1).OrderBy(r => r.EntityId).ToArray();
+        var physics = _bridge.PhysicsAcceptedForSession; ValidateRoots(_roots, physics, _scaleLimits.Roots);
+        _world = new EcsWorld(new[] { EcsPhysicsSession.BindingSchema, EcsPhysicsSession.PoseSchema, BoneBindingSchema }.Concat(extraSchemas ?? []), systems, seed, _scaleLimits.EcsProfile);
         var bodies = physics.Bodies.ToDictionary(b => b.State.Definition.Id); var meshes = physics.Meshes.ToDictionary(m => m.Id);
         var bones = _bridge.BoneBindings.ToDictionary(b => b.BodyId);
+        var entities = _largeSharedWorldEnabled ? new List<EcsEntityDefinition>(_roots.Length) : null;
         foreach (var root in _roots)
         {
             var components = new List<EcsComponent> { Binding(root.ColliderId, bodies, meshes) };
             if (Pose(root.ColliderId, bodies, meshes) is { } pose) components.Add(pose);
             if (bones.TryGetValue(root.ColliderId, out var bone)) components.Add(BoneBinding(bone, _bridge.InstanceId));
-            _world.Create(new(root.EntityId, Name(root.ColliderId), components));
+            if (entities is not null) entities.Add(new(root.EntityId, Name(root.ColliderId), components));
+            else _world.Create(new(root.EntityId, Name(root.ColliderId), components));
         }
+        if (entities is not null) _ = _world.CreateEntities(entities);
         ValidatePair(_bridge, _world); _snapshot = Encode(_bridge, _world); _snapshotLength = _snapshot.Length;
         _pairDefinitions = PrepareDefinitions(_bridge);
     }
     private RagdollEcsSession(RagdollPoseBridge bridge, EcsWorld world, PhysicsEntityBinding[] roots, byte[]? snapshot, PairDefinitions? definitions = null, int snapshotLength = 0)
-    { _bridge = bridge; _world = world; _roots = roots; _snapshot = snapshot; _pairDefinitions = definitions; _snapshotLength = snapshotLength; }
+    {
+        _bridge = bridge; _world = world; _roots = roots; _snapshot = snapshot; _pairDefinitions = definitions; _snapshotLength = snapshotLength;
+        _largeSharedWorldEnabled = bridge.LargeSharedWorldEnabled; _scaleLimits = LimitsForBridge(bridge);
+    }
 
     /// <summary>Independent accepted numeric/ECS authority, allocator, RNG, FIFO and presentation state.</summary>
     public RagdollEcsSession Fork()
@@ -179,7 +186,7 @@ public sealed partial class RagdollEcsSession
             throw new EcsException("RAGDOLL_ECS_PROTECTED_COMPONENT");
     }
     private void Outside() { if (_busy) throw new EcsException("RAGDOLL_ECS_REENTRANT"); }
-    private static void ValidateRoots(PhysicsEntityBinding[] roots, RigidDynamicsWorld physics)
+    private static void ValidateRoots(PhysicsEntityBinding[] roots, RigidDynamicsWorld physics, int rootCapacity = EcsWorld.MaximumEntities)
     {
         var bodies = physics.AcceptedRagdollBodies; var planes = physics.AcceptedRagdollPlanes; var meshes = physics.Meshes;
         var ids = new uint[bodies.Length + planes.Length + meshes.Length]; int next = 0;
@@ -187,13 +194,14 @@ public sealed partial class RagdollEcsSession
         foreach (var plane in planes) ids[next++] = plane.Id;
         foreach (var mesh in meshes) ids[next++] = mesh.Id;
         Array.Sort(ids);
-        if (roots.Length is < 1 or > EcsWorld.MaximumEntities || roots.Length != ids.Length || roots.Any(r => !r.EntityId.IsValid)
+        if (roots.Length < 1 || roots.Length > rootCapacity || roots.Length != ids.Length || roots.Any(r => !r.EntityId.IsValid)
             || roots.Select(r => r.EntityId).Distinct().Count() != roots.Length || !roots.Select(r => r.ColliderId).Order().SequenceEqual(ids)
             || !roots.Select(r => r.EntityId).SequenceEqual(roots.Select(r => r.EntityId).Order())) throw new EcsException("RAGDOLL_ECS_ROOTS");
     }
     private void ValidatePair(RagdollPoseBridge bridge, EcsWorld world, PairPoses? supplied = null,EcsEntityState[]? suppliedEntities = null)
     {
         if (!bridge.SharedWorldEnabled) throw new EcsException("RAGDOLL_ECS_SHARED_REQUIRED");
+        ValidateLargePairProfile(bridge, world);
         if (world.Tick != bridge.Tick) throw new EcsException("RAGDOLL_ECS_TICK");
         // Only accepted private forks carry this receipt. Registry/mapping/root
         // definitions are immutable; every external Load starts without it.
@@ -211,7 +219,7 @@ public sealed partial class RagdollEcsSession
             if (command.Kind == EcsCommandKind.Remove) Protect(command.ComponentId);
         }
         var physics = bridge.PhysicsAcceptedForSession;
-        if (definitions is null) ValidateRoots(_roots, physics);
+        if (definitions is null) ValidateRoots(_roots, physics, _scaleLimits.Roots);
         definitions ??= PrepareDefinitions(bridge);
         var prepared = supplied is not null && supplied.Matches(physics) ? supplied : PreparePoses(bridge);
         var entities = (suppliedEntities ?? world.Entities).ToDictionary(e => e.Id);
@@ -275,25 +283,36 @@ public sealed partial class RagdollEcsSession
     {
         int ragdollLength = bridge.ValidateDeferredSnapshotLength();
         int ecsLength = world.SnapshotLengthAcceptedForOwner();
-        long length = 88L + 40L * _roots.Length + ragdollLength + ecsLength;
-        if (length > MaximumSnapshotBytes) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
+        if (_largeSharedWorldEnabled && (ragdollLength > _scaleLimits.BridgeBytes || ecsLength > _scaleLimits.EcsBytes))
+            throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
+        long length = checked(88L + (_largeSharedWorldEnabled ? LargeSnapshotHeaderBytes : 0) + 40L * _roots.Length + ragdollLength + ecsLength);
+        if (length > _scaleLimits.SnapshotBytes) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
         return checked((int)length);
     }
     private byte[] Encode(RagdollPoseBridge bridge, EcsWorld world)
     {
+        ValidateLargePairProfile(bridge, world);
         byte[] ragdoll = bridge.Save(); var ecs = world.SaveAcceptedForOwner();
+        if (_largeSharedWorldEnabled && (ragdoll.Length > _scaleLimits.BridgeBytes || ecs.Length > _scaleLimits.EcsBytes))
+            throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
         using var stream = new MemoryStream(); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
-        writer.Write("RAGECS01"u8); writer.Write(1u); writer.Write(Fingerprint); writer.Write(_roots.Length); writer.Write(ragdoll.Length); writer.Write(ecs.Length);
+        writer.Write(_largeSharedWorldEnabled ? "RAGECS37"u8 : "RAGECS01"u8); writer.Write(_largeSharedWorldEnabled ? 37u : 1u);
+        writer.Write(_largeSharedWorldEnabled ? LargeFingerprint(_scaleLimits) : Fingerprint);
+        if (_largeSharedWorldEnabled) WriteLargeHeader(writer, _scaleLimits);
+        writer.Write(_roots.Length); writer.Write(ragdoll.Length); writer.Write(ecs.Length);
         foreach (var root in _roots) { writer.Write(Encoding.ASCII.GetBytes(root.EntityId.ToString())); writer.Write(root.ColliderId); }
         writer.Write(ragdoll); writer.Write(ecs); writer.Flush(); byte[] payload = stream.ToArray();
-        if ((long)payload.Length + 32 > MaximumSnapshotBytes) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
+        if ((long)payload.Length + 32 > _scaleLimits.SnapshotBytes) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
         return [.. payload, .. SHA256.HashData(payload)];
     }
     public static RagdollEcsSession Load(byte[] bytes) { ArgumentNullException.ThrowIfNull(bytes); return Load(bytes.AsSpan()); }
     public static RagdollEcsSession Load(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length is < 128 or > MaximumSnapshotBytes) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
+        bool large = bytes.Length >= 8 && bytes[..8].SequenceEqual("RAGECS37"u8);
+        if (bytes.Length < 128 + (large ? LargeSnapshotHeaderBytes : 0)
+            || bytes.Length > (large ? MaximumLargeSnapshotBytes : MaximumSnapshotBytes)) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_SIZE");
         if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes[..^32]), bytes[^32..])) throw new EcsException("RAGDOLL_ECS_SNAPSHOT_HASH");
+        if (large) return LoadLarge(bytes);
         if (!bytes[..8].SequenceEqual("RAGECS01"u8) || BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) != 1 || !bytes.Slice(12, 32).SequenceEqual(Fingerprint))
             throw new EcsException("RAGDOLL_ECS_SNAPSHOT_FORMAT");
         int roots = ReadCount(bytes[44..], EcsWorld.MaximumEntities), ragdollLength = ReadCount(bytes[48..], RagdollPoseBridge.MaximumSnapshotBytes),
@@ -323,6 +342,9 @@ public sealed partial class RagdollEcsSession
         try
         {
             var candidate = Load(bytes);
+            if (_largeSharedWorldEnabled != candidate._largeSharedWorldEnabled
+                || _largeSharedWorldEnabled && _scaleLimits.PhysicsProfile != candidate._scaleLimits.PhysicsProfile)
+                throw new EcsException("RAGDOLL_ECS_RESTORE_PROFILE");
             if (!_roots.SequenceEqual(candidate._roots)) throw new EcsException("RAGDOLL_ECS_RESTORE_ROOTS");
             var bridge = _bridge.Fork(); var world = _world.Fork(); bridge.Restore(candidate._bridge.Save()); world.Restore(candidate._world.Save());
             ValidatePair(bridge, world); var snapshot = Encode(bridge, world); _bridge = bridge; _world = world; _snapshot = snapshot; _snapshotLength = snapshot.Length;

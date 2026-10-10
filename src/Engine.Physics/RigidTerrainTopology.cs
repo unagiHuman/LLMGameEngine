@@ -92,6 +92,7 @@ public sealed partial class RigidDynamicsWorld
             _sleepSettings, meshes, collision, _kinematicBodies, ContactManifoldCcdProfile,
             _materialProfileEnabled ? _materialBindings.Where(b => !removedIds.Contains(b.ColliderId)) : null, _jointTypesProfileEnabled, _scaleProfile);
         PreserveDiscreteJointPosition64(candidate);
+        PreserveConvergedBoxPosition16(candidate);
         candidate._stabilizationV19Enabled = _stabilizationV19Enabled;
         candidate.ValidateStabilizationV19Profile();
         if (!candidate._bodies.SequenceEqual(_bodies)) throw new RigidBodyException("TERRAIN_TOPOLOGY_BODY_CANONICAL");

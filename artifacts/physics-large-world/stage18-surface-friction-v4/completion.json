@@ -1,0 +1,133 @@
+{
+  "status": "passed",
+  "baseCommit": "75e3b8f",
+  "sourceFiles": 165,
+  "contract": "physics-batched-surface-friction-q32-v4-experimental",
+  "defaultContactSolveMode": "PointRows",
+  "qualitySerialTicks": 512,
+  "workerComparedTicks": 960,
+  "loadAndIndependentForkSuffixTicks": 240,
+  "runtimeEntireVerifyReportIdentity": true,
+  "rows": [
+    {
+      "runtime": "CoreCLR",
+      "fixture": "dense64",
+      "pointMeanMs": 54.1023625,
+      "surfaceMeanMs": 37.979775000000004,
+      "meanReductionPercent": 29.800154290859282,
+      "pointP95Ms": 70.9818,
+      "surfaceP95Ms": 42.274,
+      "pointAllocatedBytesPerTick": 9832301,
+      "surfaceAllocatedBytesPerTick": 8844248,
+      "pointTraceSha256": "e25e82d4cfec513df7dd95523eb09821767ec7370c09d7bed565f445171a0d22",
+      "surfaceTraceSha256": "59a607bed3b8078084a389c6dc7012f94b3deadf9c719a5920198f51747fa197"
+    },
+    {
+      "runtime": "CoreCLR",
+      "fixture": "ragdoll4",
+      "pointMeanMs": 4.9099125,
+      "surfaceMeanMs": 4.6752,
+      "meanReductionPercent": 4.7803805057625715,
+      "pointP95Ms": 9.7146,
+      "surfaceP95Ms": 5.4323,
+      "pointAllocatedBytesPerTick": 284496.5,
+      "surfaceAllocatedBytesPerTick": 285534.5,
+      "pointTraceSha256": "3969ec831594a28bb2abd6dd6fa0f29e06092d25ecc92848d7806fae21e3eed4",
+      "surfaceTraceSha256": "8190b05f136ec592e36c15fbbffe43fd59a9a9c1f3aba0a22e4cf61a890a535d"
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "dense64",
+      "pointMeanMs": 83.96824375,
+      "surfaceMeanMs": 64.65340625,
+      "meanReductionPercent": 23.002550294497492,
+      "pointP95Ms": 87.2627,
+      "surfaceP95Ms": 67.765,
+      "pointAllocatedBytesPerTick": 9770235.5,
+      "surfaceAllocatedBytesPerTick": 8789392,
+      "pointTraceSha256": "e25e82d4cfec513df7dd95523eb09821767ec7370c09d7bed565f445171a0d22",
+      "surfaceTraceSha256": "59a607bed3b8078084a389c6dc7012f94b3deadf9c719a5920198f51747fa197"
+    },
+    {
+      "runtime": "NativeAOT",
+      "fixture": "ragdoll4",
+      "pointMeanMs": 6.873968749999999,
+      "surfaceMeanMs": 6.920925,
+      "meanReductionPercent": -0.6831024653698226,
+      "pointP95Ms": 7.2362,
+      "surfaceP95Ms": 7.1414,
+      "pointAllocatedBytesPerTick": 334350,
+      "surfaceAllocatedBytesPerTick": 335337.5,
+      "pointTraceSha256": "3969ec831594a28bb2abd6dd6fa0f29e06092d25ecc92848d7806fae21e3eed4",
+      "surfaceTraceSha256": "8190b05f136ec592e36c15fbbffe43fd59a9a9c1f3aba0a22e4cf61a890a535d"
+    }
+  ],
+  "scope": "Same frozen source, Windows x64, four ordered short cost windows/runtime. All feature normals retained; shared2x2 centroid friction and load/radius-bounded twist; exact-normal maximal runs max8. Both main cost modes SweptPairs/LocalBlocks/Colored Jobs4/sub4iter8. Algorithm trajectories differ. No phase dominance attribution,64Hz/host/512/long energy or production migration certification.",
+  "evidence": [
+    {
+      "path": "CoreCLR/cost/report.json",
+      "bytes": 68077,
+      "sha256": "2bfd77ecc32b9cdeb04a4fdacf39ad73dd2a0976f8f96228e296b50914cfff3e"
+    },
+    {
+      "path": "CoreCLR/verify/report.json",
+      "bytes": 384189,
+      "sha256": "f6988ef46c2a6c7164e35f0e9a829fba76f6722b683e014e68198fa3499b306b"
+    },
+    {
+      "path": "native-build-recovery.json",
+      "bytes": 1749,
+      "sha256": "3506949c85b53ec35fe270d0e9d045761bf0804e1a5c41a4d2e729a66a294969"
+    },
+    {
+      "path": "NativeAOT/cost/report.json",
+      "bytes": 68078,
+      "sha256": "f7b647574c39a13497db7da095ac6ebc81067b5ec9085d6f5fcfb7f5b4f2c008"
+    },
+    {
+      "path": "NativeAOT/verify/report.json",
+      "bytes": 384189,
+      "sha256": "f6988ef46c2a6c7164e35f0e9a829fba76f6722b683e014e68198fa3499b306b"
+    },
+    {
+      "path": "product-CoreCLR.json",
+      "bytes": 35549,
+      "sha256": "408a2cd05b24bc799ca7481354287255efcec2400057f2525ea5d47f84b696de"
+    },
+    {
+      "path": "product-NativeAOT.failed-sandbox.json",
+      "bytes": 33750,
+      "sha256": "54218363bab0ececa38c6b42c6c9479474bc7feebae69cf517ef2ba97b5b77e4"
+    },
+    {
+      "path": "product-NativeAOT.json",
+      "bytes": 35884,
+      "sha256": "34c77cf6f8cde2e9e58fd5df9c0d3f7a729b261374419cd08d4e557004d835b2"
+    },
+    {
+      "path": "run-CoreCLR-cost.json",
+      "bytes": 860,
+      "sha256": "4f931feb7c03c19471065303d89b66f3390d70938441b4f22f8b6c356c653e5d"
+    },
+    {
+      "path": "run-CoreCLR-verify.json",
+      "bytes": 869,
+      "sha256": "9fd99d534eea2dd3ccfc55da9eac2172c019307f20042f1d312bd43ab00c98fe"
+    },
+    {
+      "path": "run-NativeAOT-cost.json",
+      "bytes": 751,
+      "sha256": "93808b265713c018ff4c4da4dbfd998a424327e498010341fe5176c20dff46e8"
+    },
+    {
+      "path": "run-NativeAOT-verify.json",
+      "bytes": 759,
+      "sha256": "4ab6f994873bff44526cf173effe05bf2e8cda94992779fd043a9536c13c20bc"
+    },
+    {
+      "path": "runtime-identity.json",
+      "bytes": 852,
+      "sha256": "01fbc8f2fec14dec557f24c2716d8f72c496af222d7eb494accfc4f53b0cc879"
+    }
+  ]
+}

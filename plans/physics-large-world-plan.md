@@ -23,7 +23,9 @@
 
 生成burstにも完了条件を置く。初期案は、初期配置・停止中編集の1,000個同期batchを100ms以内、試遊中の明示分割を256個／Tick・1,000個の生成完了を4Tick以内とする。試遊中に1,000個を同じTickで生成するmodeは、生成を含むStepの15.625ms予算を満たした場合に昇格させる。分割modeは別の明示APIと固定入力で扱い、同期batchを黙って分割しない。0でこれらの目標と測定機を固定し、長いfreezeや受付だけの高速化で完了扱いにしない。
 
-## 現在の制約
+## 計画作成時点の制約
+
+以下は計画作成時点の整理である。追加工程8までの限定対応・実測と、残る受入条件は[進捗](physics-large-world-progress.md)を参照する。
 
 |領域|確認できる現状|数千個に向けて必要な変更|
 |---|---|---|
@@ -52,6 +54,16 @@
 |7|Game／Lab／Console／SDKに大量生成Scene、容量Inspect、保存・再開を接続。最終の短い試遊計測と記録・cache削除|対応件数・形状・active率・接触密度・Step時間・保存費用を明示して試用可能|
 
 手を付ける順序はこの表とし、最初の実装単位は1の「Mutableのbatch生成・削除とPose一括同期」。page化の前でも、同じ候補を1体ごとに作り直す費用を除ける。1,000個の主要経路が成立してから4,000個へ広げ、各段階の必要な確認が通れば次へ進む。計画作成時は保存だけだったが、その後のユーザー依頼により順次実装を開始した。[現在地と実測](physics-large-world-progress.md)を参照し、計画の記載を全工程の実行済みという意味にはしない。
+
+2026-10-09の工程6の分割は、6.1の限定raw Sphere CCD候補、6.2の明示Large共有Ragdoll／ECS、6.3の固定terrainに限定した単一Capsule Controllerの容量・保存接続の順とする。6.3の初回はactor以外のDynamic／kinematic、Joint／CCD／Sleep等を追加せず、既存Controllerの旧拒否を保持する明示入口で扱う。一般Dynamic／回転支持／Joint Controller、Shape／Joint／Mesh CCD、Capsule／Hull／Compoundの大規模混在と密な最大Islandは残る項目として記録する。工程5の一般active中心処理と全体copy／graphも残り、限定改善を全工程の受入としない。性能目標の超過だけで後続の制作接続を停止せず、各対応範囲・失敗保持・保存互換性を確認して工程7へ進む。
+
+工程6.3.1で全Static・接触空のposition反復を限定削減した後、6.4は既存PHYSCL37のCapsule／Hull／Compound混在、公開全探索Narrowphase、完全保存・Fork・asset／byte拒否の必要な確認に絞る。既に対応する資産codecを新API未実装として作り直さず、最大資産を全4,096 Bodyへ使う保存予算やRagdollの一般Hull受理を保証しない。
+
+工程7は7.1の独立Large Game／一般ECS、7.2のLab／Console、7.3のSDKと短い試遊の順に分ける。7.1でaccepted専用Mutable Session Fork、明示large1000／large4000 profile、current-onlyの12MiB Game保存、64Tick／操作ごとの既存host履歴rebase、集計＋選択1体のInspectを接続する。旧64Body Game／MUTGAME codecと外側のGame16MiB／checkpoint64MiB／wire66MiB／metadata512KiBは維持する。Body4,000（保護Bodyを含む）＋Plane表示1の4,001instanceは既存描画4,096枠内とし、PlaneはCollider／Entity／表示には数えるがBody枠には数えない。
+
+工程7.3の30秒連続Stepでは、静止・接触なし・Sleepなし1,000と、通常Sleep後の4,000について、Game Stepのp95／p99は提案予算内だった。これは固定dtのStepを休止なしで実行した費用で、64Hzの実時間Playやhost／描画の認証ではない。同期1,000生成の受付＋完了132.8103msは100ms目標に届かず、明示splitは4Tickで完了しても各26～37msで1Tick予算を超えた。全体copy／割当、一般active中心処理、密接触／Jointと一般Controller／CCD、host費用を残す。限定試用入口の接続を、全工程の性能受入・出荷完了と呼ばない。
+
+大量生成の同期batchは次の固定Tickですべて実行する受付として扱い、明示split modeだけ256Body／Tickの予約backlogを保存する。128／512／1,000の受付を黙ってsplitへ置き換えない。Sleep付き一般生成／削除は工程1のjournal残務で費用が残るため、burst向け状態なしrecipeと自然Sleep recipeの条件を分ける。Sleepの作者入力に診断用snapshot patchやprivate反射を使わない。selected／pending inputはUUID＋完全handle＋Colliderを照合し、削除予約と同じ対象へのImpulseを競合拒否する。resetではclockとordinalを巻き戻さず、sceneの世代を変えて旧handleが新Bodyへ通らないようにする。7.2／7.3でも対応規模・active率・密度・physics Stepとhost／描画費用を別に記録する。
 
 ## 大量生成と状態の所有
 
@@ -96,3 +108,5 @@ CCDは指定continuous Bodyの残り時間区間と回転を含む保守的bound
 Labは範囲・個数・seed・生成batch・削除・外乱・Sleep／wake・保存再開を操作でき、Inspectは選択Entityと集計を標準にする。全4,000 Entityの詳細JSONや全Tick保存を毎frame生成しない。表示更新は変更Bodyを使い、表示用instancing・描画上限は描画側の契約に従って別に確認する。
 
 通常ログは集計と失敗だけ、詳細traceは対象と直近区間へ限定する。大きいtrace・画像・全履歴を自動保存せず、今回必要な小さいJSON、再現seed／入力、必要なcheckpointだけを残す。完了後にtask専用Build・mirror・cacheを削除し、共有工具・受理原本を維持する。
+
+追加工程8では[受理copy・接触scratch・host再利用](../spec/physics-large-cost-reuse-v1.md)を実装し、1,000同期生成105.425ms、4,000全Sleep p95 3.506ms、実CPU Console Step＋HUD16取得p95 50.996msまで進んだ。密集1島64Boxは割当約25%減だが平均68.879msで時間改善なし。100ms生成・split後半、cold保存、密集の計算とhost全体64Hzを次の対象とし、詳しい同条件比較・中間悪化は進捗へ残す。

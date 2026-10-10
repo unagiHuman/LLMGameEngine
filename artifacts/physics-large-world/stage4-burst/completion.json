@@ -1,0 +1,20 @@
+{
+  "beforeChecks": 18,
+  "diagnosticFiles": 13,
+  "largeChecks": 15,
+  "cleanup": {
+    "cacheRemoved": true,
+    "bytes": 31044331.0,
+    "files": 784
+  },
+  "warnings": 0,
+  "errors": 0,
+  "remaining": "Sleep/Island, dense/CCD, production integration; general stateful structural journal",
+  "afterChecks": 18,
+  "newApiChecks": 6,
+  "stage": "4.1",
+  "status": "passed",
+  "exact": "all large/common/semantic hashes, snapshot lengths and rejections",
+  "baseline": "080d3b6",
+  "scope": "1000 destroy/recreate once per product; no repeat128/4000 or old timing cells"
+}

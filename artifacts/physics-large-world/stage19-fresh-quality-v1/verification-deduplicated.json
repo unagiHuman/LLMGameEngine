@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "deletedDuplicate": "NativeAOT/verify/report.json",
+  "originalBytes": 22891,
+  "originalSha256": "b67eb9e34f8c9c65ebf7942ece1d7f6825ab374deaa1f6f156763cbb01a9f0f9",
+  "canonicalEqualOriginal": "CoreCLR/verify/report.json.gz",
+  "runtimeIdentity": "runtime-identity.json",
+  "canonicalCompression": "gzip; original SHA is for decompressed bytes"
+}

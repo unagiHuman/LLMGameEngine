@@ -1,0 +1,161 @@
+{
+  "status": "passed",
+  "date": "2026-10-09",
+  "branch": "codex/physics-controller-next",
+  "baseline": "9737b78",
+  "runtime": "CoreCLR10.0.12",
+  "configuration": "Release win-x64",
+  "logicalProcessors": 16,
+  "gc": "Workstation / Interactive",
+  "builds": "Minimal Sample and CPU Console closures, offline; zero warnings/errors. Final witness capacity reservation rebuilt Sample closure only.",
+  "commonHashes": [
+    {
+      "case": "Game",
+      "matchingHashes": 55,
+      "exact": true
+    },
+    {
+      "case": "Cost-final",
+      "matchingHashes": 11,
+      "exact": true
+    },
+    {
+      "case": "Body-receipt",
+      "matchingHashes": 10,
+      "exact": true
+    },
+    {
+      "case": "Host",
+      "matchingHashes": 4,
+      "exact": true
+    },
+    {
+      "case": "CPU-Console",
+      "matchingHashes": 4,
+      "exact": true
+    }
+  ],
+  "commonRefusals": [
+    {
+      "case": "Game-refusals",
+      "matchingHashes": 6,
+      "exact": true
+    },
+    {
+      "case": "Body-refusals",
+      "matchingHashes": 4,
+      "exact": true
+    }
+  ],
+  "checks": {
+    "existingGame": 93,
+    "gameCache": 35,
+    "ecsRagdollShape": 12,
+    "bodyReceipt": 16,
+    "host": 32,
+    "consoleCommon": 16,
+    "consoleCandidateOwnership": 8
+  },
+  "runnerExitAndModuleUnload": [
+    {
+      "variant": "baseline",
+      "run": "runner",
+      "processId": 21824,
+      "status": "passed",
+      "moduleUnloaded": true,
+      "registrationsAfter": 0
+    },
+    {
+      "variant": "baseline",
+      "run": "restarted",
+      "processId": 27956,
+      "status": "passed",
+      "moduleUnloaded": true,
+      "registrationsAfter": 0
+    },
+    {
+      "variant": "candidate",
+      "run": "runner",
+      "processId": 31276,
+      "status": "passed",
+      "moduleUnloaded": true,
+      "registrationsAfter": 0
+    },
+    {
+      "variant": "candidate",
+      "run": "restarted",
+      "processId": 30780,
+      "status": "passed",
+      "moduleUnloaded": true,
+      "registrationsAfter": 0
+    }
+  ],
+  "templates": [
+    {
+      "source": "src/Samples.PhysicsMutable/DevelopmentCode.cs",
+      "template": "DevelopmentCode.cs.template",
+      "sha256": "78694210eaecd8370f334519b3ddeba3e0227ea2716dd058889655eb9803d3cb",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/LargeMutableDisplay.cs",
+      "template": "LargeMutableDisplay.cs.template",
+      "sha256": "258485b3d118405e05705cbf49bb2e264e9f1da4b464f5b48de11b9f83994359",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/LargeMutableGameSnapshot.cs",
+      "template": "LargeMutableGameSnapshot.cs.template",
+      "sha256": "0cfb567064ec985504681cc5f3b6771d0042800567e39ad64c3189266ed68507",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/LargeMutableScene.cs",
+      "template": "LargeMutableScene.cs.template",
+      "sha256": "604ef6d51f9365a3d6f39d025b0acb1ce80f516919f53f29f22212c66bd2c6ad",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/PhysicsLargeMutableCapture.cs",
+      "template": "PhysicsLargeMutableCapture.cs.template",
+      "sha256": "c205c7f30f2cd3ef6c77fdf2e404ac13319d1027d2e9e5afe083b4ce3b82d773",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/PhysicsLargeMutableGame.cs",
+      "template": "PhysicsLargeMutableGame.cs.template",
+      "sha256": "25295e778b29eccff4cc0d44d6cf8dd0fdfa72985c960d344d4956f18a31e002",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/PhysicsLargeMutablePresentation.cs",
+      "template": "PhysicsLargeMutablePresentation.cs.template",
+      "sha256": "aff74a3f06ea04198d36496cab1a87107c2ab525ec432c1b230f826c5c8dc8cd",
+      "exact": true
+    },
+    {
+      "source": "src/Samples.PhysicsMutable/PhysicsMutableLogic.cs",
+      "template": "PhysicsMutableLogic.cs.template",
+      "sha256": "83b8ba333628d6c91a5edef534297c9709e3b2dd5e95918b808157a3bfbe066d",
+      "exact": true
+    }
+  ],
+  "scope": "Production numerical order, iterations, schemas and capacities retained. Final cost-reserved and candidate window use product-final.json. Earlier Game/cache/Host/Console/receipt used initial candidate before witness dictionary capacity reservation; raw source/product inventories retained.",
+  "corrections": [
+    "Baseline 30s report checkpoint=421df54 is obsolete diagnostic label; source inventory establishes actual HEAD9737b78 production. Candidate report now refers to inventory.",
+    "Baseline acceptedCheckpointCopyAndWrite scope says defensive copy, but legacy client getter returned alias. Candidate pays required defensive copy; compare disk operation and ownership difference separately.",
+    "Diagnostic refresh copied only shared test sources; candidate final witness source was separately copied and rebuilt, recorded in product-final.json."
+  ],
+  "method": "One baseline/candidate 30s pair per sparse Game scene; independent dense32warm/96measured and actualCPUConsole8warm/32operations. Intermediate dense allocation result retained. No ABBA/timing-significance or general dense/host64Hz claim.",
+  "remaining": [
+    "100ms synchronous1000 generation and split-Tick budget",
+    "Dense one-island CPU time; final mean68.879ms",
+    "New-state coldSave/fullLoad and host checkpoint/codec/wire",
+    "General active-centered4000, Controller/Joint/shape and meshCCD, rendering-inclusive64Hz"
+  ],
+  "excluded": [
+    "New GPU/Lab run",
+    "Full SDK/Native/full regression suite",
+    "General all-active4000 or shipping certification"
+  ]
+}

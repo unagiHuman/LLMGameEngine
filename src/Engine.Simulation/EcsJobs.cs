@@ -47,6 +47,10 @@ public sealed partial class EcsWorld
     }
     private EcsStepResult StepJobsGuarded(JobScheduler scheduler, IEnumerable<EcsSystemInvocation>? invocations,
         EcsJobSystemPlan[] plan, bool ownsCandidate)
+        => StepJobsGuarded(scheduler, invocations, plan, ownsCandidate,
+            candidate => new EcsStepResult(candidate.Tick, CaptureEntities(candidate)));
+    private TResult StepJobsGuarded<TResult>(JobScheduler scheduler, IEnumerable<EcsSystemInvocation>? invocations,
+        EcsJobSystemPlan[] plan, bool ownsCandidate, Func<Storage, TResult> captureResult)
     {
         var calls = (invocations ?? []).Take(MaximumSystems + 1).ToArray();
         if (calls.Length != _systems.Length || calls.Any(c => c is null || c.Execute is null)
@@ -91,7 +95,7 @@ public sealed partial class EcsWorld
         foreach (var command in candidate.Pending.ToArray()) Apply(candidate, command);
         candidate.Pending.Clear(); candidate.Tick++;
         ValidateStorage(candidate); int snapshotLength = ValidateSnapshotSize(candidate);
-        var result = new EcsStepResult(candidate.Tick, CaptureEntities(candidate));
+        var result = captureResult(candidate);
         AcceptStorage(candidate, snapshotLength); return result;
     }
 }

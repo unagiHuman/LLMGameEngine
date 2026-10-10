@@ -1,0 +1,9 @@
+{
+  "reason": "Read-only old source: ControllerShapeCast ShapeCastCore QueryBound(endpoint) precedes target and raw-body validation. Repair fixture endpoint strictly beyond1024S; preserve product refusal order.",
+  "baseline": "17b326c",
+  "sourceExpected": "QUERY_BOUNDS",
+  "status": "diagnostic-fixture-failed",
+  "run": "final",
+  "expected": "DYNAMICS_BOUNDS",
+  "firstAssert": "old-late-move-position-bound-error"
+}

@@ -12,11 +12,15 @@ public sealed partial class RigidDynamicsWorld
     // until each wrapper can share its payload writer and child-length contract.
     internal int MeasureSnapshotLength()
     {
-        if (!ScaleProfileEnabled || _discreteJointPosition64Enabled) return Save().Length;
+        if (!ScaleProfileEnabled || _discreteJointPosition64Enabled)
+        { int eagerLength = Save().Length; LastSnapshotLengthReused = false; return eagerLength; }
+        if (TryIdleSnapshotLength(out int reusedLength)) return reusedLength;
         using var stream = new SnapshotCountingStream(ScaleSnapshotByteCapacity - 32); using var writer = new BinaryWriter(stream, Encoding.UTF8, true);
         WriteScalePayload(writer); writer.Flush(); long length = stream.Length + 32;
         if (length > ScaleSnapshotByteCapacity) throw new RigidBodyException("WORLD_SCALE_SNAPSHOT_LENGTH");
-        return checked((int)length);
+        int measuredLength = checked((int)length);
+        RememberIdleSnapshotLength(measuredLength);
+        return measuredLength;
     }
 }
 

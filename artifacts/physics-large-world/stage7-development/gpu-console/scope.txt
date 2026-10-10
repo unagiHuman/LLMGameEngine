@@ -1,0 +1,1 @@
+One small large-profile Win32 Console smoke with actual runner and optional Vulkan image; split FIFO, selected full lifetime, Save/Load/Replay, separate-process Restart, Method and candidate Build/Reload. Bounded Test logs. No 1000/4000 performance or previous full suites.

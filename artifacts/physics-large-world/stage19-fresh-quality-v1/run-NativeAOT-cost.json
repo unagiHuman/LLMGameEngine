@@ -1,0 +1,19 @@
+{
+  "runtime": "NativeAOT",
+  "case": "cost",
+  "commands": [
+    {
+      "name": "NativeAOT-cost",
+      "executable": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-fresh-quality-v1\\products\\NativeAOT\\Engine.Physics.BatchedProbe.exe",
+      "arguments": [
+        "--case",
+        "fresh-quality-cost",
+        "--output",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage19-fresh-quality-v1\\NativeAOT\\cost"
+      ],
+      "exitCode": 0,
+      "milliseconds": 4844.6987
+    }
+  ],
+  "productLedgerSha256": "c0ed9695a97fe3dbbc59a3c0954d6a908889ae007eb146ab8d4460f71028c340"
+}
