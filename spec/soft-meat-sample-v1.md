@@ -6,6 +6,8 @@
 
 ## CPUの状態と変形
 
+現在の通常肉はstrain modulus4500／volume modulus70000、速度減衰1。初回6500から形状剛性だけを下げた[柔らかさ調整](../plans/soft-meat-softness-progress.md)で、係数以外のcut・solver・品質guardは保つ。これらはSampleの制作係数であり、校正済み物性ではない。スライスの係数は別契約へ記録する。
+
 位置、前位置、rest形状、速度、質量、tetの逆rest行列とXPBDの乗数はCPUの`double`が権威を持つ。既存`Engine.Physics`／`Engine.Simulation`とは独立した有界実験で、その整数数値・保存・決定性契約へ変更を加えない。描画／GPUの結果を物理へ戻さず、`Vector3`への変換は操作入力と表示投影に限る。
 
 操作成分は有限かつ±16の範囲を検査し、1e-5単位のround-to-evenでdouble命令へ量子化する。画面から操作平面への投影も1e-4mへ丸める。これらの有限操作とCPU計算を用いる契約であり、跨Runtime／CPUのbit一致を保証するものではない。

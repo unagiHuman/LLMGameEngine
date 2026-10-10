@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-10の鹿肉柔らかさ調整：[形状剛性と実動作・再測定](soft-meat-softness-progress.md)。通常6500→4500／Slice1800→1200、体積・減衰・120Hz・反復・切断guardを保つ。CPU39全通過、15mm最大fit RMSは2.898→3.412mm、録画300・自由grab/cut100実画像と回収を確認した。主357frame中央値9.5494ms／p95 17.7306ms／22超過で安定60未達。旧exact状態一致は係数変更の意図ではなく、以下の旧工程の証拠を保持する。
+
 2026-10-10の鹿肉材質制作：[肉の色・繊維・切断面と実測](soft-meat-appearance-progress.md)／[材料座標の契約](../spec/soft-meat-appearance-v1.md)。深い赤、細かな筋と湿った艶、外面／切断面の別画像を公開C#から制作し、Rest UVで変形・分離へ追従させる。物理2,400row・録画300診断は旧Jobs版と一致、CPU39全通過・資源回収・通常転送0。代表切断〜静止351frameは中央値9.4581ms／p95 18.2182ms／22超過で安定60未達。原本・厳密Promptと実録画は[素材ガイド](../assets/showcase/soft-meat-appearance/README.md)へ保存する。
 
 2026-10-10の鹿肉Jobs工程：[連続配列・component並列の品質と性能](soft-meat-jobs-progress.md)／[実行契約](../spec/soft-meat-jobs-v1.md)。最終component-v2は各片の元tet相対順と反復ごとの接触joinを保ち、Hostの既定は2worker。代表2片では19graph nodes・1tickあたり1回のSchedule、同時Jobは最大2。CPU物理単体は約15〜18%短縮、1／2／4workerの旧状態・surfaceと全主2,400row、録画300画素が一致した。描画込みの切断〜静止351frameは旧中央値12.0500ms／42超過、1worker8.3905ms／18、2worker9.9045ms／20、4worker9.4070ms／30で安定60未達。今回の総時間では1workerが最良、失敗wave候補・旧測定・全原本を保持する。

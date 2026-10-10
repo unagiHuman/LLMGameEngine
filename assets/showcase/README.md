@@ -6,7 +6,7 @@
 
 | 素材 | 用途 | 参照 |
 | --- | --- | --- |
-| `material.venison-soft-cut` | 鹿肉の色・筋繊維・湿った艶、別の切断面画像、変形する肉片に追従する材料UV | [metadata](soft-meat-appearance/ai-sample.json)・[制作ガイドとPrompt](soft-meat-appearance/README.md)・[実録画](soft-meat-appearance/preview.gif) |
+| `material.venison-soft-cut` | 鹿肉の色・筋繊維・湿った艶、別の切断面画像、変形する肉片に追従する材料UV | [metadata](soft-meat-appearance/ai-sample.json)・[制作ガイドとPrompt](soft-meat-appearance/README.md)・[実録画](soft-meat-appearance/softer-preview.gif) |
 | `vfx.campfire-volume-flow` | 体積炎、煙の横流れと巻き込み、火の粉、暖色光、Heat／Bloom | [metadata](vfx-fire-lab/ai-sample.json)・[制作ガイド](vfx-fire-lab/README.md)・[実録画](vfx-fire-lab/preview.gif) |
 | `vfx.magic-birth-path` | 二次曲線を飛ぶ芯、出生位置へ残る青紫の残光、時刻指定の着弾火花、青PointLight／Bloom | [metadata](vfx-magic-lab/ai-sample.json)・[制作ガイド](vfx-magic-lab/README.md)・[実録画](vfx-magic-lab/preview.gif) |
 | `vfx.twin-ribbon-trails` | 台座を旋回する二本の連結帯、白い芯とcyan／violetの縁、先細りの尾、発光先端・火花・Bloom | [metadata](vfx-trail-lab/ai-sample.json)・[制作ガイド](vfx-trail-lab/README.md)・[実録画](vfx-trail-lab/preview.gif) |

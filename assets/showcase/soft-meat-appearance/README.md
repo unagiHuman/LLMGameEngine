@@ -48,6 +48,8 @@ Use case: photorealistic-natural. Asset type: seamless game albedo texture for f
 
 ## 実描画の確認
 
+現在のSampleは形状剛性だけを下げて少し柔らかくした。[新しい実録画](softer-preview.gif)／[柔らかさと再測定](../../../plans/soft-meat-softness-progress.md)。外面／断面の素材と材質式は同じで、つかむ・たわむときの物理変形が変わる。新版CPU39確認と資源回収は通過したが、安定60FPSは引き続き未達。以下の`preview.gif`と材質制作時の測定は柔らかさ調整前の原本として保持する。
+
 [実画像](preview.png)と[10秒の実録画](preview.gif)を保存した。素材原本は実描画の証拠とは分ける。録画は同製品`b616408292de7187880cd68bbb103ba0eebb0d1d2cd70869d7aad7dfbed6ad8a`、代表15mmの切断・たわみ・転倒・静止を実1080pで300PNG記録し、960×540へ形式変換した。GIFはsimulation clock再生で、実測wall FPSではない。
 
 Build／CPU39・旧版との物理状態・資源回収、自由grab／cutの実画面、別GPU queryを確認した。[実測と限定範囲](../../../plans/soft-meat-appearance-progress.md)。このPCの録画なし切断〜静止351frameは中央値9.4581ms／p95 18.2182ms、16.67ms超過22で安定60FPS未達。矩形の輪郭、粗い変形境界、全方位の繊維方向と内部散乱は残る。SDK・NativeAOT・他Target・長期性能の認証は含まない。

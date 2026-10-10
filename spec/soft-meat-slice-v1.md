@@ -6,7 +6,7 @@
 
 `SoftMeatModel.CreateSliceBlock(thickness)`は、予定の材料切断面X=`.10-thickness`と厚さ方向の中間層を持つ非一様格子を作る。Yは4セル、Zは5セル。初期240node／840tet、厚さ方向は2セル。分離後も同じCPU doubleの体積XPBDを用い、既存の切断面・質量・signed体積・接続guard、node1500／tet2000／受理切断64回の上限を維持する。
 
-Slice材質はstrain modulus1800／volume modulus70000、速度減衰係数2.5を用いる。これはSampleの見た目を作る係数であり、鹿肉の実測物性として校正した値ではない。床Y=.50m、120Hz・6反復、床投影と体積barrierの処理は通常モードと共通。
+Slice材質はstrain modulus1200／volume modulus70000、速度減衰係数2.5を用いる。初回のstrain1800から、[柔らかさ調整](../plans/soft-meat-softness-progress.md)で形状剛性だけを下げた。これはSampleの見た目を作る係数であり、鹿肉の実測物性として校正した値ではない。床Y=.50m、120Hz・6反復、床投影と体積barrierの処理は通常モードと共通。初回・最適化・Jobs・材質工程の旧実測は各時点の係数による結果として保持する。
 
 刃は既存`CutSweep`へ有限sweepを送る。材料切断面は格子内に作者指定し、その位置から20µm未満・法線Xが>.999999の代表刃だけ、その材料面を保持する。最初の実world接触を必要とし、そのcellのworld→rest mapで有限patchを写す。刃の通過部分から順に接続を解放する。自重変形後の同じ境界の再refinementで微小要素を作らないための限定近似であり、任意の斜め切断を格子面へ自動吸着させる方式ではない。他の刃面と通常自由切断は従来のmappingを使い、微小要素となる候補の旧状態保持も維持する。
 

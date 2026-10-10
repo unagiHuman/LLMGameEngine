@@ -10,7 +10,7 @@
       "tags": ["肉", "鹿肉", "切断", "筋繊維", "材質", "material", "venison"],
       "manifest": "soft-meat-appearance/ai-sample.json",
       "guide": "soft-meat-appearance/README.md",
-      "preview": "soft-meat-appearance/preview.gif"
+      "preview": "soft-meat-appearance/softer-preview.gif"
     },
     {
       "id": "vfx.campfire-volume-flow",

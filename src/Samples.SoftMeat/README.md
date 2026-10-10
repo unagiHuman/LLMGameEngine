@@ -2,6 +2,8 @@
 
 `codex/venison-butchery` の独立Windows CoreCLRサンプル。肉をつかむと体積が変形し、マウスで選んだ位置・向きの刃で切れ込みを入れ、横断すると分離する。分離した片も柔らかく、再びつかみ、再切断できる。
 
+現在の肉は、形状剛性を通常6500→4500、スライス1800→1200へ下げて少し柔らかくした。体積・減衰・切断guardは保つ。既存39確認、grab／切断／静止の実動作が通過し、代表15mmの剛体回転を除いた最大RMS変形は約18%増えた。[調整結果と再測定](../../plans/soft-meat-softness-progress.md)／[新しい実録画](../../assets/showcase/soft-meat-appearance/softer-preview.gif)。今回の切断〜静止357frameは中央値9.5494ms／p95 17.7306ms、22超過で安定60FPS未達。以下の材質・Jobs・最適化の測定は各工程時点の履歴として読む。
+
 鹿肉らしい深い赤、筋繊維、薄い結合組織と湿った艶を追加した。外面と切断面で材質を分け、変形前の材料座標から模様を肉片へ追従させる。[実画像・録画と性能](../../plans/soft-meat-appearance-progress.md)／[材質の契約](../../spec/soft-meat-appearance-v1.md)／[生成素材とPrompt](../../assets/showcase/soft-meat-appearance/README.md)。物理状態は旧Jobs版と一致し、今回の切断〜静止351frameは中央値9.4581ms／p95 18.2182ms、22超過で安定60FPS未達。現在の起動はSurface材質のためHDRと固定Slang compilerを使う。
 
 1〜2cmの一枚を切り、たわんでまな板に倒れる追加モードは、`-Slice`で起動する。Sで肉塊を戻して有限刃の切断を開始する。既定は1.5cm、`-ThicknessMm 10`〜`20`で厚さを選べる。左でつかむ・右で自由切断・中で視点変更・R/C/Escも使える。[スライスの契約](../../spec/soft-meat-slice-v1.md)／[今回の実録画と測定](../../plans/soft-meat-slice-progress.md)を参照する。代表15mmの切断から静止までの常時60FPSは未達。

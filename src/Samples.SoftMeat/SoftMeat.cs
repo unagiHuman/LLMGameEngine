@@ -42,7 +42,9 @@ public sealed partial class SoftMeatModel
     private Grab? grab;
     private List<MaterialPlane> materialPlanes=[];
     private D[] savedPosition=[],savedVelocity=[];
-    private double strainModulus=6500, volumeModulus=70000, damping=1;
+    // Lower shape stiffness gives a gentler pull and bend while retaining
+    // the existing volume stiffness, damping and numerical quality guards.
+    private double strainModulus=4500, volumeModulus=70000, damping=1;
     private bool bladePushApplied;
     private int[] sliceContactIds=[],blockContactIds=[];
     private long sliceContactRevision=-1;
@@ -88,7 +90,7 @@ public sealed partial class SoftMeatModel
         if(!double.IsFinite(thickness)||thickness<.01||thickness>.02)throw new ArgumentOutOfRangeException(nameof(thickness));
         double plane=.10-thickness;
         var result=new SoftMeatModel([-.10,-.055,-.01,.035,.070,plane,plane+thickness/2,.10],.501,.08,4,-.05,.10,5)
-        {IsSliceMode=true,SliceThickness=thickness,strainModulus=1800,volumeModulus=70000,damping=2.5};
+        {IsSliceMode=true,SliceThickness=thickness,strainModulus=1200,volumeModulus=70000,damping=2.5};
         return result;
     }
 
