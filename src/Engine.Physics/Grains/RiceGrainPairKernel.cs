@@ -31,7 +31,7 @@ public sealed partial class RiceGrainWorld
     private static long DotRaw(GrainVector x, GrainVector y)
         => checked(x.XRaw * y.XRaw + x.YRaw * y.YRaw + x.ZRaw * y.ZRaw);
 
-    private static long ClampedDivide(Int128 n, Int128 d)
+    private long ClampedDivide(Int128 n, Int128 d)
     {
         bool negative = n < 0; n = Int128.Abs(n);
         // The result is clamped to the segment before use. Outside this
@@ -42,14 +42,14 @@ public sealed partial class RiceGrainWorld
         return (long)Int128.Clamp(negative ? -q : q, -Half, Half);
     }
 
-    private static long ClampedDivide64(long n, long d)
+    private long ClampedDivide64(long n, long d)
     {
         long magnitude = Math.Abs(n);
         if (magnitude >= checked(d * Half)) return n < 0 ? -Half : Half;
         return Math.Clamp(Divide(n, d), -Half, Half);
     }
 
-    private static long SegmentSecondParameter(long n, long d)
+    private long SegmentSecondParameter(long n, long d)
     {
         // Prove a strict endpoint branch without evaluating its discarded
         // quotient. Keep the one-LSB rounding boundary on the original route.
@@ -63,6 +63,7 @@ public sealed partial class RiceGrainWorld
     // once, including the exact near-parallel branch, instead of in every sweep.
     private void PreparePairKernels()
     {
+        if (CollisionShape == RiceCollisionShape.Sphere) { pairKernelRevision = pairRevision; return; }
         for (int i = 0; i < Count; i++)
         {
             axisNorm20[i] = Dot20(candidateAxis[i], candidateAxis[i]);
@@ -84,6 +85,7 @@ public sealed partial class RiceGrainWorld
 
     private void ClosestPrepared(int pair, int ia, int ib, out GrainVector a, out GrainVector b)
     {
+        if (CollisionShape == RiceCollisionShape.Sphere) { a = candidatePosition[ia]; b = candidatePosition[ib]; return; }
         var pa = candidatePosition[ia]; var pb = candidatePosition[ib];
         var aa = candidateAxis[ia]; var ab = candidateAxis[ib]; var delta = pa - pb;
         ref var k = ref pairKernels[pair];

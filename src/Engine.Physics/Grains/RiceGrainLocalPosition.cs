@@ -13,6 +13,7 @@ public sealed partial class RiceGrainWorld
         ref var c = ref workingPersistentContacts[index];
         long gap = PersistentGap(ref c, pose, out var armA, out var armB, out _);
         var ja = GrainVector.Cross(armA, c.Normal); var jb = GrainVector.Cross(armB, c.Normal);
+        if (CollisionShape == RiceCollisionShape.Sphere) ja = jb = default;
         var ra = Response(ja, candidateAxis[c.A]); var rb = c.B >= 0 ? Response(jb, candidateAxis[c.B]) : default;
         return new() { A = c.A, B = c.B, Normal = c.Normal, JacobianA = ja, JacobianB = jb, ResponseA = ra, ResponseB = rb,
             Depth = gap < -InternalDepth ? F(-gap - PositionSlop + 2) : GrainScalar.Zero,
@@ -53,7 +54,8 @@ public sealed partial class RiceGrainWorld
         var turn = -(a.ResponseA * p + b.ResponseA * q);
         var oldAxis = candidateAxis[a.A];
         localPoseExtent[a.A] = MaximumComponents(localPoseExtent[a.A], LocalShapeExtent(oldAxis, MultiplyCeiling(2 * Half, Manhattan(turn)) + 16));
-        candidateAxis[a.A] = Normalize(candidateAxis[a.A] + GrainVector.Cross(turn, candidateAxis[a.A]));
+        if (CollisionShape != RiceCollisionShape.Sphere)
+            candidateAxis[a.A] = Normalize(candidateAxis[a.A] + GrainVector.Cross(turn, candidateAxis[a.A]));
         localPoseMovement[a.A] += Manhattan(shift) + MultiplyCeiling(Half, Manhattan(candidateAxis[a.A] - oldAxis)) + 4;
         halfAxes[a.A] = candidateAxis[a.A] * F(Half); solverOmega[a.A] = Response(candidateMomentum[a.A], candidateAxis[a.A]);
         if (a.B < 0) return;
@@ -63,7 +65,8 @@ public sealed partial class RiceGrainWorld
         turn = a.ResponseB * p + b.ResponseB * q;
         oldAxis = candidateAxis[a.B];
         localPoseExtent[a.B] = MaximumComponents(localPoseExtent[a.B], LocalShapeExtent(oldAxis, MultiplyCeiling(2 * Half, Manhattan(turn)) + 16));
-        candidateAxis[a.B] = Normalize(candidateAxis[a.B] + GrainVector.Cross(turn, candidateAxis[a.B]));
+        if (CollisionShape != RiceCollisionShape.Sphere)
+            candidateAxis[a.B] = Normalize(candidateAxis[a.B] + GrainVector.Cross(turn, candidateAxis[a.B]));
         localPoseMovement[a.B] += Manhattan(shift) + MultiplyCeiling(Half, Manhattan(candidateAxis[a.B] - oldAxis)) + 4;
         halfAxes[a.B] = candidateAxis[a.B] * F(Half); solverOmega[a.B] = Response(candidateMomentum[a.B], candidateAxis[a.B]);
     }

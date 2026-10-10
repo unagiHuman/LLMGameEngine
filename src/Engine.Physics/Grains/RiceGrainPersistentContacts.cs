@@ -94,8 +94,8 @@ public sealed partial class RiceGrainWorld
     {
         ref var row = ref workingPersistentContacts[index];
         long axisLimit = S / 40, driftLimit = S / 25;
-        if (Squared(candidateAxis[row.A] - row.AxisA) > (ulong)(axisLimit * axisLimit)
-            || Squared(candidateAxis[row.B] - row.AxisB) > (ulong)(axisLimit * axisLimit)) return false;
+        if (CollisionShape != RiceCollisionShape.Sphere && (Squared(candidateAxis[row.A] - row.AxisA) > (ulong)(axisLimit * axisLimit)
+            || Squared(candidateAxis[row.B] - row.AxisB) > (ulong)(axisLimit * axisLimit))) return false;
         var drift = candidatePosition[row.B] - candidatePosition[row.A] - (row.PositionB - row.PositionA);
         return Squared(drift) <= (ulong)(driftLimit * driftLimit);
     }
@@ -104,8 +104,8 @@ public sealed partial class RiceGrainWorld
         var delta = pb - pa;
         var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
         var normal = delta.LengthRaw() > 4 ? Normalize(Normalize(delta)) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
-        long sa = (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
-        long sb = (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;
+        long sa = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
+        long sb = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;
         int index = StorePersistent(new() { A = a, B = b, Feature = feature,
             ParameterA = Math.Clamp(sa, -Half, Half), ParameterB = Math.Clamp(sb, -Half, Half), Normal = normal,
             AxisA = candidateAxis[a], AxisB = candidateAxis[b], PositionA = candidatePosition[a], PositionB = candidatePosition[b] });
@@ -120,7 +120,7 @@ public sealed partial class RiceGrainWorld
     {
         Array.Clear(activePersistentFlags, 0, workingPersistentContactCount); activePersistentCount = 0;
         EnsurePairs(ref maximumPairs);
-        const long reach = 2 * Radius + S / 10;
+        long reach = 2 * Radius + S / 10;
         for (int p = 0; p < pairCount; p++)
         {
             var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
@@ -153,7 +153,7 @@ public sealed partial class RiceGrainWorld
             }
         }
         for (int i = 0; i < Count; i++)
-        for (int end = 0; end < 2; end++)
+        for (int end = 0; end < (CollisionShape == RiceCollisionShape.Sphere ? 1 : 2); end++)
         {
             long parameter = end == 0 ? -Half : Half;
             var point = candidatePosition[i] + candidateAxis[i] * F(parameter);
@@ -212,6 +212,8 @@ public sealed partial class RiceGrainWorld
             normalVelocity[index] = new() { A = contact.A, B = contact.B, WallVelocity = wall,
                 Axis = new() { Direction = contact.Normal, JacobianA = GrainVector.Cross(armA, contact.Normal),
                     JacobianB = GrainVector.Cross(armB, contact.Normal) } };
+            if (CollisionShape == RiceCollisionShape.Sphere)
+                normalVelocity[index].Axis.JacobianA = normalVelocity[index].Axis.JacobianB = default;
             ref var n = ref normalVelocity[index];
             n.Axis.Impulse = warm ? F(Math.Clamp((F(contact.NormalImpulse) * ratio).Raw, 0, 512 * S)) : oldNormal;
             tangentVelocity0[index] = tangentVelocity1[index] = default;
@@ -354,7 +356,7 @@ public sealed partial class RiceGrainWorld
     private void PublishPersistentContacts()
     {
         // Check every row before touching accepted warm state: late rejection is transactional.
-        for (int at = 0; at < activePersistentCount; at++) ValidateSnapshotContact(workingPersistentContacts[activePersistent[at]], Count);
+        for (int at = 0; at < activePersistentCount; at++) ValidateSnapshotContact(workingPersistentContacts[activePersistent[at]], Count, false, CollisionShape);
         int count = 0;
         for (int at = 0; at < activePersistentCount; at++)
         {
@@ -427,7 +429,8 @@ public sealed partial class RiceGrainWorld
                 for (int i = 0; i < Count; i++)
                 {
                     candidatePosition[i] += candidateVelocity[i] * dt;
-                    candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
+                    if (CollisionShape != RiceCollisionShape.Sphere)
+                        candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
                     halfAxes[i] = candidateAxis[i] * F(Half);
                     solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
                 }

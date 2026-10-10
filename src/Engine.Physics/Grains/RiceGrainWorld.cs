@@ -6,6 +6,7 @@ using System.Diagnostics;
 namespace Engine.Physics.Grains;
 
 public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts }
+public enum RiceCollisionShape { Capsule, Sphere }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
     PhysicsVector3 Velocity, PhysicsVector3 AngularVelocity);
@@ -50,7 +51,13 @@ public sealed partial class RiceGrainWorld
     public const string PersistentContactsContractId = "physics-rice-persistent-contacts-q16-v4-experimental";
     public const string LocalContactsContractId = "physics-rice-local-contacts-q16-v5-experimental";
     public RiceSolverMode SolverMode { get; }
-    public string SimulationContract => SolverMode switch
+    public RiceCollisionShape CollisionShape { get; }
+    public string SimulationContract => CollisionShape == RiceCollisionShape.Sphere ? SolverMode switch
+    {
+        RiceSolverMode.PersistentContacts => "physics-rice-sphere-persistent-q16-v6-experimental",
+        RiceSolverMode.LocalContacts => "physics-rice-sphere-local-q16-v6-experimental",
+        _ => throw new RigidBodyException("RICE_SHAPE_SOLVER")
+    } : SolverMode switch
     {
         RiceSolverMode.Legacy => ContractId,
         RiceSolverMode.CachedContacts => CachedContactsContractId,
@@ -58,9 +65,12 @@ public sealed partial class RiceGrainWorld
         RiceSolverMode.LocalContacts => LocalContactsContractId,
         _ => throw new RigidBodyException("RICE_SOLVER")
     };
-    private const long S = GrainScalar.Scale, Radius = S / 10, Half = 3 * S / 20;
+    private const long S = GrainScalar.Scale, CapsuleRadius = S / 10, CapsuleHalf = 3 * S / 20;
+    // Nearest integer cube to 2*R^3 = 2*r^3 + 3*r^2*h: equal volume to the quantized capsule.
+    private const long SphereRadius = 9707;
+    private readonly long Radius, Half;
     private const long BowlRadius = 10 * S, BowlDepth = 3 * S, Cell = 3 * S / 5;
-    private const long MaximumDepth = Radius / 4;
+    private const long MaximumDepth = CapsuleRadius / 4;
     public const long MaximumPenetrationRaw = (Fix64.Scale / 10) / 4;
     private readonly GrainScalar inverseAxial, inverseTransverse;
     private readonly GrainVector[] position, axis, velocity, momentum;
@@ -118,11 +128,17 @@ public sealed partial class RiceGrainWorld
 
     public RiceGrainWorld(int count = 1000) : this(count, RiceSolverMode.Legacy) { }
 
-    public RiceGrainWorld(int count, RiceSolverMode solver)
+    public RiceGrainWorld(int count, RiceSolverMode solver) : this(count, solver, RiceCollisionShape.Capsule) { }
+
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
         if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) throw new RigidBodyException("RICE_SOLVER");
+        if (shape is not (RiceCollisionShape.Capsule or RiceCollisionShape.Sphere)) throw new RigidBodyException("RICE_SHAPE");
+        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) throw new RigidBodyException("RICE_SHAPE_SOLVER");
         SolverMode = solver;
+        CollisionShape = shape; Radius = shape == RiceCollisionShape.Sphere ? SphereRadius : CapsuleRadius;
+        Half = shape == RiceCollisionShape.Sphere ? 0 : CapsuleHalf;
         position = new GrainVector[count]; axis = new GrainVector[count]; velocity = new GrainVector[count]; momentum = new GrainVector[count];
         candidatePosition = new GrainVector[count]; candidateAxis = new GrainVector[count];
         candidateVelocity = new GrainVector[count]; candidateMomentum = new GrainVector[count];
@@ -141,20 +157,26 @@ public sealed partial class RiceGrainWorld
         frictionPrepared = new bool[velocityCapacity];
         InitializePersistentStorage();
         // The existing homogeneous capsule formula, evaluated once without the general-world authoring bounds.
-        BigInteger r = Radius, h = Half, total = 3 * h + 2 * r;
-        long iy = Rne(3 * h * 5 * r * r + 2 * r * 4 * r * r, 10 * total * S);
-        long ix = Rne(3 * h * (15 * r * r + 20 * h * h) + 2 * r * (24 * r * r + 60 * h * h + 45 * h * r), 60 * total * S);
-        inverseAxial = GrainScalar.One / F(iy); inverseTransverse = GrainScalar.One / F(ix);
+        (inverseAxial, inverseTransverse) = InverseInertia(shape);
         int placed = 0;
         for (int layer = 0; placed < count; layer++)
         for (int z = -5; z <= 5 && placed < count; z++)
         for (int x = -11; x <= 11 && placed < count; x++)
         {
-            long px = x * 6 * S / 25, pz = z * 11 * S / 20;
+            long px = x * (shape == RiceCollisionShape.Sphere ? 31 * S / 100 : 6 * S / 25), pz = z * 11 * S / 20;
             if (px * (Int128)px + pz * (Int128)pz > (Int128)3 * S * 3 * S) continue;
-            position[placed] = new(px, (layer + 1) * 23 * S / 100 + 3 * S / 5, pz);
+            position[placed] = new(px, (layer + 1) * (shape == RiceCollisionShape.Sphere ? 31 * S / 100 : 23 * S / 100) + 3 * S / 5, pz);
             axis[placed] = GrainVector.UnitZ; placed++;
         }
+    }
+
+    private static (GrainScalar Axial, GrainScalar Transverse) InverseInertia(RiceCollisionShape shape)
+    {
+        BigInteger r = shape == RiceCollisionShape.Sphere ? SphereRadius : CapsuleRadius;
+        BigInteger h = shape == RiceCollisionShape.Sphere ? 0 : CapsuleHalf, total = 3 * h + 2 * r;
+        long iy = Rne(3 * h * 5 * r * r + 2 * r * 4 * r * r, 10 * total * S);
+        long ix = Rne(3 * h * (15 * r * r + 20 * h * h) + 2 * r * (24 * r * r + 60 * h * h + 45 * h * r), 60 * total * S);
+        return (GrainScalar.One / F(iy), GrainScalar.One / F(ix));
     }
 
     private static long Rne(BigInteger numerator, BigInteger denominator)
@@ -167,7 +189,8 @@ public sealed partial class RiceGrainWorld
     private static GrainScalar F(long raw) => GrainScalar.FromRaw(raw);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private GrainVector Response(GrainVector impulse, GrainVector direction)
-        => impulse * inverseTransverse + direction * (GrainVector.Dot(impulse, direction) * (inverseAxial - inverseTransverse));
+        => CollisionShape == RiceCollisionShape.Sphere ? impulse * inverseTransverse
+            : impulse * inverseTransverse + direction * (GrainVector.Dot(impulse, direction) * (inverseAxial - inverseTransverse));
     private static GrainVector Normalize(GrainVector value)
     {
         if (!value.TryNormalize(out var normalized)) throw new RigidBodyException("RICE_AXIS");
@@ -304,9 +327,9 @@ public sealed partial class RiceGrainWorld
         var d = GrainVector.Dot(aa, delta); var e = GrainVector.Dot(ab, delta);
         var denominator = GrainScalar.One - c * c;
         var s = denominator.Raw > 4 ? (c * e - d) / denominator : GrainScalar.Zero;
-        s = F(Math.Clamp(s.Raw, -Half, Half)); var t = c * s + e;
-        if (t.Raw < -Half) { t = F(-Half); s = F(Math.Clamp((c * t - d).Raw, -Half, Half)); }
-        else if (t.Raw > Half) { t = F(Half); s = F(Math.Clamp((c * t - d).Raw, -Half, Half)); }
+        s = F(Math.Clamp(s.Raw, -CapsuleHalf, CapsuleHalf)); var t = c * s + e;
+        if (t.Raw < -CapsuleHalf) { t = F(-CapsuleHalf); s = F(Math.Clamp((c * t - d).Raw, -CapsuleHalf, CapsuleHalf)); }
+        else if (t.Raw > CapsuleHalf) { t = F(CapsuleHalf); s = F(Math.Clamp((c * t - d).Raw, -CapsuleHalf, CapsuleHalf)); }
         a = pa + aa * s; b = pb + ab * t;
     }
 
@@ -331,7 +354,7 @@ public sealed partial class RiceGrainWorld
 
     private void SolveBowl(int i, GrainBowlPose previous, GrainBowlPose pose, bool solveVelocity = true)
     {
-        for (int end = -1; end <= 1; end += 2)
+        for (int end = -1; end <= (CollisionShape == RiceCollisionShape.Sphere ? -1 : 1); end += 2)
         {
             var offset = candidateAxis[i] * F(end * Half);
             var point = candidatePosition[i] + offset; var local = pose.InverseRotate(point - pose.Position);
@@ -370,7 +393,7 @@ public sealed partial class RiceGrainWorld
         }
     }
 
-    private static long InsideDepth(GrainVector local)
+    private long InsideDepth(GrainVector local)
     {
         if (local.YRaw > BowlDepth) return 0;
         long length = (local - new GrainVector(0, BowlRadius, 0)).LengthRaw();

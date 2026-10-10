@@ -16,6 +16,7 @@ public sealed partial class RiceGrainWorld
         out GrainVector pa0, out GrainVector pb0, out GrainVector pa1, out GrainVector pb1)
     {
         pa0 = pb0 = pa1 = pb1 = default;
+        if (CollisionShape == RiceCollisionShape.Sphere) return false;
         var aa = candidateAxis[a]; var bb = candidateAxis[b];
         var a2 = GrainVector.Dot(aa, aa); var b2 = GrainVector.Dot(bb, bb); var cross = GrainVector.Dot(aa, bb);
         long alignment = checked(cross.Raw * cross.Raw), norms = checked(a2.Raw * b2.Raw);

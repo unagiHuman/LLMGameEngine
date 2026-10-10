@@ -33,7 +33,7 @@ public sealed partial class RiceGrainWorld
         }
         for (int i = 0; i < Count; i++)
         {
-            var omega = Response(candidateMomentum[i], candidateAxis[i]);
+            var omega = CollisionShape == RiceCollisionShape.Sphere ? default : Response(candidateMomentum[i], candidateAxis[i]);
             long linear = LengthCeiling(candidateVelocity[i]);
             // Bound the wall velocity at this grain's contact neighborhood.
             // Both pivot translation and grain drift are linear over this
@@ -51,7 +51,7 @@ public sealed partial class RiceGrainWorld
                 long relative = LengthCeiling(candidateVelocity[i] - startPose.LinearVelocity);
                 movement = Math.Max(linear, checked(relative + MultiplyCeiling(angleRate, lever)));
             }
-            long speed = checked(movement + LengthCeiling(GrainVector.Cross(omega, candidateAxis[i]) * F(Half)));
+            long speed = CollisionShape == RiceCollisionShape.Sphere ? movement : checked(movement + LengthCeiling(GrainVector.Cross(omega, candidateAxis[i]) * F(Half)));
             // PoseAt interpolates u to half an LSB, rounds u*u, then each
             // rational rotation coefficient. Reserve 8 raw units per cm for
             // the difference of two rounded transforms at the contact point.

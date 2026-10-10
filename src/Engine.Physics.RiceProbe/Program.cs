@@ -14,7 +14,7 @@ internal sealed record RiceCostWindow(string Phase, int Ticks, double MeanMillis
 internal sealed record RiceProfileTick(long Tick, bool Toss, double StepMilliseconds, RiceGrainTimings Timings, RiceGrainStatistics Work);
 internal sealed record RiceProfilePhase(string Phase, int Ticks, double TotalMilliseconds, double MeanMilliseconds,
     double P50Milliseconds, double P95Milliseconds, double MaximumMilliseconds);
-internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, long StartTick, int Warmup, string Solver, string? Failure, RiceCostWindow[] Windows,
+internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, long StartTick, int Warmup, string Solver, string Shape, string Packing, string? Failure, RiceCostWindow[] Windows,
     double MaximumPairPenetrationMillimetres, double MaximumBowlPenetrationMillimetres, int MaximumContacts,
     int MaximumPairs, int MaximumSubsteps, int MaximumPositionIterations, int RetryTicks,
     int MaximumAirborneGrains, int MaximumEscapedGrains, bool? ReplayExact, bool? LoadExact,
@@ -35,8 +35,8 @@ internal static partial class Program
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures"];
-        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures"];
+        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
@@ -55,6 +55,10 @@ internal static partial class Program
         RiceSolverMode solver = Read("--solver", "cached") switch
         { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, "persistent" => RiceSolverMode.PersistentContacts,
             "local" => RiceSolverMode.LocalContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+        RiceCollisionShape shape = Read("--shape", "capsule") switch
+        { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere, _ => throw new ArgumentException("RICE_SHAPE_OPTION") };
+        string packing = Read("--packing", "original");
+        if (packing is not ("original" or "matched") || packing == "matched" && flags.ContainsKey("--load")) throw new ArgumentException("RICE_PACKING_OPTION");
         int workers = int.Parse(Read("--workers", "1"), CultureInfo.InvariantCulture);
         if (workers is < 1 or > 8 || workers != 1 && solver != RiceSolverMode.LocalContacts) throw new ArgumentException("RICE_WORKERS_OPTION");
         using var scheduler = solver == RiceSolverMode.LocalContacts ? new JobScheduler(workers) : null;
@@ -62,9 +66,16 @@ internal static partial class Program
         if (Directory.Exists(output) || File.Exists(output) || ticks is < 1 or > 4096 || warmup is < 0 or > 256)
             throw new ArgumentException("New output, 1..4096 ticks and 0..256 warmup required.");
         bool identity = flags.ContainsKey("--identity"), moving = !flags.ContainsKey("--static"), profile = flags.ContainsKey("--profile");
+        if (flags.ContainsKey("--sphere-fixtures"))
+        {
+            if (solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts) || shape != RiceCollisionShape.Sphere
+                || flags.ContainsKey("--load") || flags.ContainsKey("--local-fixtures")) throw new ArgumentException("RICE_SPHERE_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output);
+            return RunSphereFixtures(output, solver);
+        }
         if (flags.ContainsKey("--local-fixtures"))
         {
-            if (solver != RiceSolverMode.LocalContacts || flags.ContainsKey("--load")) throw new ArgumentException("RICE_LOCAL_FIXTURE_OPTIONS");
+            if (solver != RiceSolverMode.LocalContacts || shape != RiceCollisionShape.Capsule || flags.ContainsKey("--load")) throw new ArgumentException("RICE_LOCAL_FIXTURE_OPTIONS");
             Directory.CreateDirectory(output);
             return RunLocalFixtures(output);
         }
@@ -73,10 +84,11 @@ internal static partial class Program
         {
             string snapshot = Path.GetFullPath(source);
             if (new FileInfo(snapshot).Length > RiceGrainWorld.MaximumSnapshotBytes) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
-            world = RiceGrainWorld.Load(File.ReadAllBytes(snapshot), solver);
+            byte[] bytes = File.ReadAllBytes(snapshot);
+            world = flags.ContainsKey("--shape") ? RiceGrainWorld.Load(bytes, solver, shape) : RiceGrainWorld.Load(bytes, solver);
             if (world.Count != count) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
         }
-        else world = new RiceGrainWorld(count, solver);
+        else world = packing == "matched" ? MatchedPacking(count, solver, shape) : new RiceGrainWorld(count, solver, shape);
         Directory.CreateDirectory(output);
         string? failure = null; int warmed = 0;
         for (; warmed < warmup; warmed++)
@@ -89,7 +101,8 @@ internal static partial class Program
         var replay = identity ? RiceGrainWorld.Load(initial) : null;
         long loadCheckpoint = startTick < 128 && ticks > 128 - startTick ? 128 : startTick;
         RiceGrainWorld? loaded = identity && loadCheckpoint == startTick ? RiceGrainWorld.Load(initial) : null;
-        bool replayExact = replay is null || replay.SolverMode == solver, loadExact = loaded is null || loaded.SolverMode == solver;
+        bool replayExact = replay is null || replay.SolverMode == solver && replay.CollisionShape == world.CollisionShape;
+        bool loadExact = loaded is null || loaded.SolverMode == solver && loaded.CollisionShape == world.CollisionShape;
         int replayTicks = 0, loadTicks = 0;
         if (startTick == 128) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), initial);
         var timings = new List<double>(); var allocations = new List<long>();
@@ -133,7 +146,7 @@ internal static partial class Program
                 if (loaded is not null && loadTicks < 32)
                 { Advance(loaded, moving && loaded.Tick is 128 or 256, scheduler); loadExact &= world.Save().AsSpan().SequenceEqual(loaded.Save()); loadTicks++; }
                 else if (loaded is null && world.Tick == loadCheckpoint)
-                { loaded = RiceGrainWorld.Load(world.Save()); loadExact &= loaded.SolverMode == solver; }
+                { loaded = RiceGrainWorld.Load(world.Save()); loadExact &= loaded.SolverMode == solver && loaded.CollisionShape == world.CollisionShape; }
             }
             // Independent exhaustive geometric read, outside timed Step. No production grid or closest helper.
             if (world.Tick % 32 == 0 || i == ticks - 1)
@@ -163,11 +176,12 @@ internal static partial class Program
         File.WriteAllBytes(Path.Combine(output, "final.rice.bin"), save);
         var result = new RiceProbeResult(world.SimulationContract, count, world.Tick, startTick, warmed,
             world.SolverMode switch { RiceSolverMode.Legacy => "legacy", RiceSolverMode.CachedContacts => "cached",
-                RiceSolverMode.PersistentContacts => "persistent", _ => "local" }, failure,
+                RiceSolverMode.PersistentContacts => "persistent", _ => "local" }, world.CollisionShape.ToString().ToLowerInvariant(),
+            flags.ContainsKey("--load") ? "snapshot" : packing, failure,
             [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, startTick + ticks)],
             Float(maxPair) * 10, Float(maxBowl) * 10, maxContacts, maxPairs, maxSteps, maxIterations, retries, maxAirborne, maxEscaped,
             identity ? replayExact : null, identity && loadTicks > 0 ? loadExact : null, oraclePair, oracleBowl,
-            Convert.ToHexStringLower(SHA256.HashData(save)), save.Length, replayTicks, loadTicks, identity ? Sanity(solver) : null,
+            Convert.ToHexStringLower(SHA256.HashData(save)), save.Length, replayTicks, loadTicks, identity ? Sanity(solver, world.CollisionShape) : null,
             maxPairTests, maxVelocitySolves, maxGeometryChecks, maxRefinementPasses,
             maxManifoldRefreshes, maxWarmStartedContacts, maxReusedManifolds, maxPersistentContacts,
             workers, maxLocalGroups, maxBodyIntegrations, maxPredictionRestarts, maxJobPhases, maxJobBatches, maxPositionRepairs,
@@ -211,10 +225,11 @@ internal static partial class Program
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, false));
         return reader.ReadString() switch
-        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" => 48, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
     }
-    private static bool Sanity(RiceSolverMode solver)
+    private static bool Sanity(RiceSolverMode solver, RiceCollisionShape shape)
     {
+        if (shape == RiceCollisionShape.Sphere) return SphereSnapshotChecks(solver);
         var w = new RiceGrainWorld(2, solver); byte[] before = w.Save(); int data = SnapshotDataOffset(before); var copy = w.Grains; copy[0] = default;
         var roundTrip = RiceGrainWorld.Load(before);
         bool success = w.Save().AsSpan().SequenceEqual(before) && roundTrip.SolverMode == solver && roundTrip.Save().AsSpan().SequenceEqual(before);
@@ -360,7 +375,8 @@ internal static partial class Program
                 var q = Vector(grains[j].Position);
                 if ((q - p).LengthSquared() > .26f) continue;
                 var b = Vector(grains[j].Axis) * half;
-                maximum = Math.Max(maximum, (2 * radius - SegmentDistance(p - a, p + a, q - b, q + b)) * 10);
+                double distance = half == 0 ? (q - p).Length() : SegmentDistance(p - a, p + a, q - b, q + b);
+                maximum = Math.Max(maximum, (2 * radius - distance) * 10);
             }
             var bowl = world.Bowl; var orientation = bowl.Orientation;
             var qinverse = Quaternion.Conjugate(new((float)Float(orientation.XRaw), (float)Float(orientation.YRaw), (float)Float(orientation.ZRaw), (float)Float(orientation.WRaw)));

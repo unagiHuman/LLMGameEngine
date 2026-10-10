@@ -131,8 +131,7 @@ public sealed partial class RiceGrainWorld
         for (int at = localGroupStarts[group]; at < localGroupStarts[group] + localGroupSizes[group]; at++)
         {
             int i = localBodies[at]; var end = integrated ? candidatePosition[i] : candidatePosition[i] + candidateVelocity[i] * dt;
-            var extent = integrated ? localPoseExtent[i] : LocalShapeExtent(candidateAxis[i],
-                MultiplyCeiling(2 * Half, MultiplyCeiling(Manhattan(GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i])), dt.Raw)) + 16);
+            var extent = integrated ? localPoseExtent[i] : LocalShapeExtent(candidateAxis[i], LocalAngularMovement(candidateMomentum[i], candidateAxis[i], dt.Raw));
             var oldExtent = localShapeExtent[i]; localShapeExtent[i] = MaximumComponents(oldExtent, extent);
             bool shapeFits = oldExtent == localShapeExtent[i];
             bool poseFits = !integrated || localSweeps[i].Contains(localPoseSweeps[i].Minimum) && localSweeps[i].Contains(localPoseSweeps[i].Maximum);
@@ -168,14 +167,19 @@ public sealed partial class RiceGrainWorld
 
     private static GrainVector MaximumComponents(GrainVector a, GrainVector b)
         => new(Math.Max(a.XRaw, b.XRaw), Math.Max(a.YRaw, b.YRaw), Math.Max(a.ZRaw, b.ZRaw));
-    private static GrainVector LocalShapeExtent(GrainVector direction, long angularMovement)
+    private GrainVector LocalShapeExtent(GrainVector direction, long angularMovement)
     {
-        const long sphere = Half + Radius + 16;
+        if (CollisionShape == RiceCollisionShape.Sphere) return new(Radius + 16, Radius + 16, Radius + 16);
+        long sphere = Half + Radius + 16;
         var half = direction * F(Half);
         return new(Math.Min(sphere, Math.Abs(half.XRaw) + Radius + angularMovement),
             Math.Min(sphere, Math.Abs(half.YRaw) + Radius + angularMovement),
             Math.Min(sphere, Math.Abs(half.ZRaw) + Radius + angularMovement));
     }
+
+    private long LocalAngularMovement(GrainVector angularMomentum, GrainVector direction, long dtRaw)
+        => CollisionShape == RiceCollisionShape.Sphere ? 16
+            : MultiplyCeiling(2 * Half, MultiplyCeiling(Manhattan(GrainVector.Cross(Response(angularMomentum, direction), direction)), dtRaw)) + 16;
 
     private long LocalRemainingMargin(int pair, int a, int b)
     {
@@ -194,7 +198,7 @@ public sealed partial class RiceGrainWorld
         for (int at = localGroupStarts[group]; at < localGroupStarts[group] + localGroupSizes[group]; at++)
         {
             int i = localBodies[at];
-            long angular = MultiplyCeiling(2 * Half, MultiplyCeiling(Manhattan(GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i])), dt.Raw)) + 16;
+            long angular = LocalAngularMovement(candidateMomentum[i], candidateAxis[i], dt.Raw);
             localAngularMovement[i] = angular;
             long linear = MultiplyCeiling(Manhattan(candidateVelocity[i]), dt.Raw);
             long floorMove = MultiplyCeiling(Math.Abs(candidateVelocity[i].YRaw), dt.Raw) + angular + 4;
@@ -252,7 +256,7 @@ public sealed partial class RiceGrainWorld
         activePersistentCount = 0;
         // The post-Impulse relative movement bound is strictly below Radius/2.
         // Only this predictive neighborhood needs rows; the larger swept set remains for coverage.
-        const long reach = 2 * Radius + Radius / 2;
+        long reach = 2 * Radius + Radius / 2;
         for (int at = localPairStarts[group]; at < localPairStarts[group] + localPairCounts[group]; at++)
         {
             int p = localPairs[at]; var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
@@ -279,7 +283,7 @@ public sealed partial class RiceGrainWorld
         for (int at = localGroupStarts[group]; at < localGroupStarts[group] + localGroupSizes[group]; at++)
         {
             int i = localBodies[at];
-            for (int end = 0; end < 2; end++)
+            for (int end = 0; end < (CollisionShape == RiceCollisionShape.Sphere ? 1 : 2); end++)
             {
                 long parameter = end == 0 ? -Half : Half;
                 var point = candidatePosition[i] + candidateAxis[i] * F(parameter); var local = pose.InverseRotate(point - pose.Position);
@@ -381,6 +385,7 @@ public sealed partial class RiceGrainWorld
                 plane = new() { A = c.A, B = c.B, ArmA = armA, ArmB = armB, Normal = c.Normal };
                 row = new() { A = c.A, B = c.B, Axis = new() { Direction = c.Normal,
                     JacobianA = GrainVector.Cross(armA, c.Normal), JacobianB = GrainVector.Cross(armB, c.Normal) } };
+                if (CollisionShape == RiceCollisionShape.Sphere) row.Axis.JacobianA = row.Axis.JacobianB = default;
                 localNumericAxisA[i] = candidateAxis[c.A]; localNumericAxisB[i] = c.B >= 0 ? candidateAxis[c.B] : default;
                 tangentVelocity0[i] = tangentVelocity1[i] = default; frictionPrepared[i] = false;
             }
@@ -399,7 +404,7 @@ public sealed partial class RiceGrainWorld
     }
     private void PublishLocalContacts()
     {
-        for (int i = 0; i < workingPersistentContactCount; i++) if (localPublished[i]) ValidateSnapshotContact(workingPersistentContacts[i], Count, true);
+        for (int i = 0; i < workingPersistentContactCount; i++) if (localPublished[i]) ValidateSnapshotContact(workingPersistentContacts[i], Count, true, CollisionShape);
         int count = 0;
         for (int i = 0; i < workingPersistentContactCount; i++) if (localPublished[i]) persistentContacts[count++] = workingPersistentContacts[i];
         Array.Sort(persistentContacts, 0, count, PersistentComparer);
@@ -420,8 +425,7 @@ public sealed partial class RiceGrainWorld
             {
                 localSweeps[i] = new() { Minimum = position[i], Maximum = position[i] };
                 localSweeps[i].Include(position[i] + (velocity[i] + new GrainVector(0, -981 * S, 0) * F(S / 64)) * F(S / 64), S / 20);
-                localShapeExtent[i] = LocalShapeExtent(axis[i], MultiplyCeiling(2 * Half,
-                    MultiplyCeiling(Manhattan(GrainVector.Cross(Response(momentum[i], axis[i]), axis[i])), S / 64)) + 16);
+                localShapeExtent[i] = LocalShapeExtent(axis[i], LocalAngularMovement(momentum[i], axis[i], S / 64));
             }
             localBodyIntegrations = contactJobBatchCount = velocitySolveCount = 0;
             for (int restart = 0; ; restart++)
@@ -486,7 +490,8 @@ public sealed partial class RiceGrainWorld
                                 for (int at = localGroupStarts[group]; at < localGroupStarts[group] + localGroupSizes[group]; at++)
                                 {
                                     int i = localBodies[at]; candidatePosition[i] += candidateVelocity[i] * dt;
-                                    candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
+                                    if (CollisionShape != RiceCollisionShape.Sphere)
+                                        candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
                                     halfAxes[i] = candidateAxis[i] * F(Half); solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]); localBodyIntegrations++;
                                 }
                                 profilingIntegration += ProfileElapsed(stamp); stamp = ProfileStamp();

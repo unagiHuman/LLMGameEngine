@@ -3,6 +3,7 @@
 param(
     [ValidateSet(256,512,1000)][int]$Grains=1000,
     [ValidateSet('legacy','cached','persistent','local')][string]$Solver='cached',
+    [ValidateSet('capsule','sphere')][string]$Shape='capsule',
     [ValidateRange(1,8)][int]$Workers=1,
     [string]$OutputDirectory='',
     [string]$Shaders='',
@@ -18,6 +19,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($Workers-ne1-and$Solver-ne'local'){throw 'Multiple Workers require Solver local.'}
+if($Shape-eq'sphere'-and$Solver-notin@('persistent','local')){throw 'Sphere requires Solver persistent or local.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
@@ -100,6 +102,7 @@ if($BuildOnly){return}
 $taskRunArgs=@((Join-Path $Product 'Engine.Physics.RiceLab.dll'),'--grains',$Grains.ToString([Globalization.CultureInfo]::InvariantCulture),
     '--solver',$Solver,'--output',$OutputDirectory,'--shaders',$Shaders)
 if($Solver-eq'local'){$taskRunArgs+=@('--workers',$Workers.ToString([Globalization.CultureInfo]::InvariantCulture))}
+if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Shape')){$taskRunArgs+=@('--shape',$Shape)}
 if($CheckTicks-gt0){$taskRunArgs+=@('--check-ticks',$CheckTicks.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($Snapshot){$taskRunArgs+=@('--load',$Snapshot)}
 if($CaptureSeconds-gt0){$taskRunArgs+=@('--capture-seconds',$CaptureSeconds.ToString([Globalization.CultureInfo]::InvariantCulture))}

@@ -253,9 +253,10 @@ public sealed partial class RiceGrainWorld
 
     // Q20 dot products retain the measured (non-exact-unit) axis norm. Pair
     // deltas are bounded by the broadphase skin, so all intermediates fit Int64.
-    private static void ClosestGrain(GrainVector pa, GrainVector aa, GrainVector pb, GrainVector ab,
+    private void ClosestGrain(GrainVector pa, GrainVector aa, GrainVector pb, GrainVector ab,
         out GrainVector a, out GrainVector b)
     {
+        if (CollisionShape == RiceCollisionShape.Sphere) { a = pa; b = pb; return; }
         var delta = pa - pb;
         long aa2 = Dot20(aa, aa), bb2 = Dot20(ab, ab), c = Dot20(aa, ab);
         long d = Dot20(aa, delta), e = Dot20(ab, delta), denominator = checked(aa2 * bb2 - c * c);
@@ -270,7 +271,7 @@ public sealed partial class RiceGrainWorld
         else if (t > Half) { t = Half; s = Math.Clamp(Divide(checked(c * t - d * S), aa2), -Half, Half); }
         a = pa + aa * F(s); b = pb + ab * F(t);
     }
-    private static void ClosestParallel(GrainVector pa, GrainVector aa, GrainVector pb, GrainVector ab,
+    private void ClosestParallel(GrainVector pa, GrainVector aa, GrainVector pb, GrainVector ab,
         out GrainVector a, out GrainVector b)
     {
         var delta = pa - pb;
