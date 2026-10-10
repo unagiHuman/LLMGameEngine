@@ -5,7 +5,12 @@ namespace Samples.SoftMeat;
 
 public readonly record struct CutResult(bool Accepted, string Reason, int AffectedTets)
 { public int Affected => AffectedTets; }
-public sealed record SurfaceData(Vector3[] Positions, Vector3[] Normals, int[] Indices, int[] CutIndices);
+public sealed record SurfaceData(Vector3[] Positions, Vector3[] Normals, int[] Indices, int[] CutIndices)
+{
+    // Rendering coordinates remain attached to the cut's material state.
+    // Keep the original constructor and numerical surface streams unchanged.
+    public Vector3[] RestPositions { get; init; } = [];
+}
 public readonly record struct SoftMeatBounds(Vector3 Minimum, Vector3 Maximum);
 public readonly record struct SoftMeatDiagnostics(bool IsFinite, double RestVolume, double Mass,
     double MinimumVolumeRatio, double MaximumStrain, int SurfaceTriangles, int CutTriangles);
@@ -656,6 +661,7 @@ public sealed partial class SoftMeatModel
     public SurfaceData ExportSurface()
     {
         var positions=nodes.Select(n=>n.P.Float).ToList(); var normals=nodes.Select(_=>Vector3.Zero).ToList(); var outer=new List<int>(); var cut=new List<int>();
+        var restPositions=nodes.Select(n=>n.Rest.Float).ToList();
         foreach(var t in tets) for(int f=0;f<4;f++) if(t.Tags[f]!=0)
         {
             var ids=Face(t.V,f); var a=nodes[ids[0]].P; var n=D.Cross(nodes[ids[1]].P-a,nodes[ids[2]].P-a);
@@ -663,10 +669,10 @@ public sealed partial class SoftMeatModel
             if(n.Squared<1e-20) continue;
             if(t.Tags[f]==1)
             { outer.AddRange(ids); foreach(int id in ids) normals[id]+=n.Float; }
-            else foreach(int id in ids) { cut.Add(positions.Count); positions.Add(nodes[id].P.Float); normals.Add(n.Normalized.Float); }
+            else foreach(int id in ids) { cut.Add(positions.Count); positions.Add(nodes[id].P.Float); normals.Add(n.Normalized.Float); restPositions.Add(nodes[id].Rest.Float); }
         }
         for(int i=0;i<normals.Count;i++) normals[i]=normals[i].LengthSquared()>1e-16f?Vector3.Normalize(normals[i]):Vector3.UnitY;
-        return new(positions.ToArray(),normals.ToArray(),outer.ToArray(),cut.ToArray());
+        return new(positions.ToArray(),normals.ToArray(),outer.ToArray(),cut.ToArray()) { RestPositions=restPositions.ToArray() };
     }
     public SoftMeatDiagnostics Inspect()
     {

@@ -21,16 +21,15 @@ internal sealed class MeatScene
     internal Vector3 Forward { get; private set; }
     internal Vector3 Right { get; private set; }
     internal Vector3 Up { get; private set; }
-    internal MeatScene(string buildHash, bool slice=false)
+    internal MeatScene(string buildHash, MeatAppearance appearance, bool slice=false)
     {
         hash = buildHash;
         sliceMode = slice;
         if(slice) { Yaw=.70f;Pitch=.42f; }
         table = slice ? Box("board",new(-.25f,.48f,-.18f),new(.32f,.50f,.18f))
             : Box("table", new(-1.4f, .44f, -.8f), new(1.4f, .50f, .8f));
-        materials = [Material("outer-meat", new(.32f,.035f,.050f,1), .40f),
-            Material("fresh-cut", new(.50f,.090f,.105f,1), .52f),
-            Material("table", slice ? new(.32f,.23f,.14f,1) : new(.19f,.22f,.25f,1), .76f), Material("knife", new(.58f,.62f,.68f,1), .20f)];
+        materials = [appearance.Outer,appearance.Cut,appearance.Board,
+            Material("knife", new(.58f,.62f,.68f,1), .20f)];
         Camera();
     }
     private ForwardMaterial Material(string id, Vector4 color, float roughness)
@@ -43,10 +42,11 @@ internal sealed class MeatScene
         Forward = Vector3.Normalize(target - Eye); Right = Vector3.Normalize(Vector3.Cross(Forward,Vector3.UnitY));
         Up = Vector3.Normalize(Vector3.Cross(Right,Forward));
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(.67f,16f/9,.02f,20); projection.M22 *= -1;
-        var light = Matrix4x4.CreateOrthographic(4,4,.1f,10); light.M22 *= -1;
+        float lightExtent=sliceMode?.9f:3f;
+        var light = Matrix4x4.CreateOrthographic(lightExtent,lightExtent,.1f,10); light.M22 *= -1;
         cameraYaw=Yaw;cameraPitch=Pitch;
         return camera=new(Matrix4x4.CreateLookAt(Eye,target,Vector3.UnitY)*projection,Eye,-Forward,false,
-            Matrix4x4.CreateLookAt(new(1.5f,3,2),target,Vector3.UnitY)*light,Vector3.Normalize(new Vector3(.5f,1,.6f)),new(1,.94f,.87f),2.5f,.18f,1);
+            Matrix4x4.CreateLookAt(new(1.5f,3,2),target,Vector3.UnitY)*light,Vector3.Normalize(new Vector3(.5f,1,.6f)),new(1,.96f,.92f),2.5f,.16f,1);
     }
     internal (Vector3 Origin, Vector3 Direction) Ray(MouseState mouse)
     {
@@ -70,12 +70,10 @@ internal sealed class MeatScene
         var meshes=new ForwardMesh[count];int next=0;
         void Add(ForwardMesh mesh)
         { meshes[next++]=mesh; }
-        var vertices=new ForwardVertex[surface.Positions.Length];
-        for(int i=0;i<vertices.Length;i++) vertices[i]=new(surface.Positions[i],surface.Normals[i],new(surface.Positions[i].X,surface.Positions[i].Z));
         // Compare actual indices, including current winding and degenerate-face
         // filtering. Only the unchanged, privately owned conversion is reused.
-        if(surface.Indices.Length>0) Add(new("meat",vertices,ConvertIndices(surface.Indices,ref outerIndexSource,ref outerIndices),hash,"Samples.SoftMeat.SoftMeatModel"));
-        if(surface.CutIndices.Length>0) Add(new("cut",vertices,ConvertIndices(surface.CutIndices,ref cutIndexSource,ref cutIndices),hash,"Samples.SoftMeat.SoftMeatModel.CutSweep"));
+        if(surface.Indices.Length>0) Add(new("meat",MaterialVertices(surface,surface.Indices),ConvertIndices(surface.Indices,ref outerIndexSource,ref outerIndices),hash,"Samples.SoftMeat.SoftMeatModel"));
+        if(surface.CutIndices.Length>0) Add(new("cut",MaterialVertices(surface,surface.CutIndices),ConvertIndices(surface.CutIndices,ref cutIndexSource,ref cutIndices),hash,"Samples.SoftMeat.SoftMeatModel.CutSweep"));
         Add(table);
         if(bladeA is {} a && bladeB is {} b)
         {
@@ -86,19 +84,41 @@ internal sealed class MeatScene
         }
         string state=$"sample=soft-meat;tick={tick};topology={model.TopologyRevision};nodes={model.NodeCount};tets={model.TetCount};pieces={model.PieceCount}";
         var binding=new ForwardBinding("soft-meat",hash,state,Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state))),hash,tick,1,1);
-        return new(binding,new(meshes,materials,Instances(layout),Camera()),"Desktop",false,false,[]);
+        return new(binding,new(meshes,materials,Instances(layout),Camera()),"Desktop",true,false,[]);
+    }
+    private static ForwardVertex[] MaterialVertices(SurfaceData surface,int[] indices)
+    {
+        var result=new ForwardVertex[indices.Length];
+        for(int triangle=0;triangle<indices.Length;triangle+=3)
+        {
+            var a=surface.RestPositions[indices[triangle]];
+            var b=surface.RestPositions[indices[triangle+1]];
+            var c=surface.RestPositions[indices[triangle+2]];
+            var normal=Vector3.Abs(Vector3.Normalize(Vector3.Cross(b-a,c-a)));
+            // Quantized rest-face orientation selects a fixed material chart,
+            // independent of current deformation and the winding of a cut side.
+            float x=MathF.Round(normal.X*1e4f),y=MathF.Round(normal.Y*1e4f),z=MathF.Round(normal.Z*1e4f);
+            int axis=x>=y&&x>=z?0:y>=z?1:2;
+            for(int corner=0;corner<3;corner++)
+            {
+                int id=indices[triangle+corner];var rest=surface.RestPositions[id];
+                var uv=(axis==0?new Vector2(rest.Z,rest.Y-.5f):axis==1?new Vector2(rest.X,rest.Z):new Vector2(rest.X,rest.Y-.5f))/MeatAppearance.MeatTileMetres;
+                result[triangle+corner]=new(surface.Positions[id],surface.Normals[id],uv);
+            }
+        }
+        return result;
     }
     private static uint[] ConvertIndices(int[] source,ref int[] previous,ref uint[] converted)
     {
         if(!source.AsSpan().SequenceEqual(previous))
-        {converted=Array.ConvertAll(source,i=>(uint)i);previous=source;}
+        {converted=Enumerable.Range(0,source.Length).Select(i=>(uint)i).ToArray();previous=source;}
         return converted;
     }
     private ForwardInstance[] Instances(int layout)
     {
         if(instanceLayouts[layout] is {} instances)return instances;
         var result=new List<ForwardInstance>(4);
-        void Add(int material,uint id)=>result.Add(new(id,result.Count,material,Matrix4x4.Identity,false,"soft-meat-"+id));
+        void Add(int material,uint id)=>result.Add(new(id,result.Count,material,Matrix4x4.Identity,material!=2,"soft-meat-"+id));
         if((layout&1)!=0)Add(0,1);
         if((layout&2)!=0)Add(1,2);
         Add(2,3);

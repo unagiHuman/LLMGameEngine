@@ -2,6 +2,8 @@
 
 `codex/venison-butchery` の独立Windows CoreCLRサンプル。肉をつかむと体積が変形し、マウスで選んだ位置・向きの刃で切れ込みを入れ、横断すると分離する。分離した片も柔らかく、再びつかみ、再切断できる。
 
+鹿肉らしい深い赤、筋繊維、薄い結合組織と湿った艶を追加した。外面と切断面で材質を分け、変形前の材料座標から模様を肉片へ追従させる。[実画像・録画と性能](../../plans/soft-meat-appearance-progress.md)／[材質の契約](../../spec/soft-meat-appearance-v1.md)／[生成素材とPrompt](../../assets/showcase/soft-meat-appearance/README.md)。物理状態は旧Jobs版と一致し、今回の切断〜静止351frameは中央値9.4581ms／p95 18.2182ms、22超過で安定60FPS未達。現在の起動はSurface材質のためHDRと固定Slang compilerを使う。
+
 1〜2cmの一枚を切り、たわんでまな板に倒れる追加モードは、`-Slice`で起動する。Sで肉塊を戻して有限刃の切断を開始する。既定は1.5cm、`-ThicknessMm 10`〜`20`で厚さを選べる。左でつかむ・右で自由切断・中で視点変更・R/C/Escも使える。[スライスの契約](../../spec/soft-meat-slice-v1.md)／[今回の実録画と測定](../../plans/soft-meat-slice-progress.md)を参照する。代表15mmの切断から静止までの常時60FPSは未達。
 
 連続配列と既存JobSchedulerを使うcomponent-v2の[実行契約](../../spec/soft-meat-jobs-v1.md)／[品質・性能の進捗](../../plans/soft-meat-jobs-progress.md)を追加した。Hostの既定は2workerで、`-Workers 1`は逐次、`-Workers 2`／`4`は分離したcomponentを並列処理する。代表の2片では19graph nodes・1tickあたり1回のSchedule、同時Jobは最大2である。CPU物理単体は配列逐次から約15〜18%短縮したが、描画込みで安定60FPSは未達。今回の総時間では1workerが最良だった。[Jobs版の実録画](../../artifacts/soft-meat-jobs/slice-15mm-jobs.gif)300枚は旧版と画素単位で一致した。
@@ -29,7 +31,7 @@ pwsh -File eng/soft-meat.ps1 -Slice -Workers 1
 | S（Sliceモード） | 新しい肉塊で一枚を切断し、転倒・静止まで観察する |
 | R / C / Esc | リセット / 診断画像を保存 / 終了 |
 
-赤い肉塊と明るい断面を、既存の公開Vulkan描画APIへ渡す。皮・骨・調理は次の工程。操作、計算、切断予算と近似の詳細は[契約](../../spec/soft-meat-sample-v1.md)、このPCの実測値と実録画は[進捗](../../plans/soft-meat-sample-progress.md)を参照する。
+鹿肉の外面と新しい切断面を、既存の公開Vulkan描画APIへ渡す。皮・骨・調理は次の工程。操作、計算、切断予算と近似の詳細は[契約](../../spec/soft-meat-sample-v1.md)、初回の実測値と実録画は[進捗](../../plans/soft-meat-sample-progress.md)を参照する。
 
 ```powershell
 # CPU機能確認。既定は2worker、1／4も明示選択できる。
@@ -46,7 +48,7 @@ pwsh -File eng/soft-meat.ps1 -Slice -Benchmark -Paced -Frames 1800 -Warmup 600
 pwsh -File eng/soft-meat.ps1 -Slice -Benchmark -Paced -Record -CaptureEvery 2 -Frames 600 -Warmup 0
 ```
 
-出力は `artifacts/soft-meat/run-*`。`report.json`、`frames.jsonl`、`cuts.json`を残し、終了時にproducer／consumer両側のGPU資源を回収する。`-OutputDirectory`で新しい保存先を指定できる。`-ShadersDirectory`は既存の固定forward SPIR-V一式を指定する。省略時は祖先checkoutの工具・Shader cacheを使い、工具を自動downloadしない。
+出力は `artifacts/soft-meat/run-*`。`report.json`、`frames.jsonl`、`cuts.json`を残し、終了時にproducer／consumer両側のGPU資源を回収する。`-OutputDirectory`で新しい保存先を指定できる。`-ShadersDirectory`は既存の固定forward SPIR-V一式と`effects.comp.spv`を指定する。現在の既定cacheでは隣の`a/effects.comp.spv`も探す。省略時は祖先checkoutの工具・Shader cacheを使い、工具を自動downloadしない。Surface材質は祖先の固定Slang2026.19とwrapperから起動時にCookし、run専用`material-cook`へ残す。
 
 reportの`PhysicsExecution`は最後のモデルの診断で、scheduled／serial tick数はそのモデルのreset以降を数える。run全体の累積tick数とは異なる。詳細は[Jobsの診断契約](../../spec/soft-meat-jobs-v1.md)を参照する。
 

@@ -134,7 +134,7 @@ internal static class Program
         string product=Path.Combine(AppContext.BaseDirectory,"Samples.SoftMeat.dll");
         string hash=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(product)));
         SoftMeatModel CreateModel()=>sliceMode?SoftMeatModel.CreateSliceBlock(thicknessMm/1000):new();
-        var scene=new MeatScene(hash,sliceMode); var model=CreateModel();
+        MeatScene? scene=null; MeatAppearance? appearance=null; var model=CreateModel();
         ForwardRenderer? renderer=null; Process? child=null; Task<string>? errors=null;
         JobScheduler? scheduler=null;
         SharedGpuResources? consumerResources=null; SharedGpuPresentObservation? finalPresent=null;
@@ -147,10 +147,18 @@ internal static class Program
             // Reuse this pool when the model resets; never schedule inside an ECS worker.
             if(workers>1) scheduler=new(workers);
             string shaders=Path.GetFullPath(options["--shaders"]);
+            string toolRoot=FindAppearanceTools();
+            using var cooker=new ShaderDevelopmentCooker(toolRoot,Path.Combine(output,"material-cook"),
+                Path.Combine(Path.GetDirectoryName(output)!,"appearance-cook-cache"));
+            appearance=new(hash,cooker);scene=new(hash,appearance,sliceMode);
             var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"forward.frag.spv"),
                 Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),
-                Path.Combine(shaders,"forward.frag.spv.reflection.json"));
-            renderer=new(paths,null,null,gpuPresentation:true);
+                Path.Combine(shaders,"forward.frag.spv.reflection.json"))
+                {MaterialPackage=appearance.DefaultPackage,MaterialPrograms=appearance.Programs};
+            string effects=Path.Combine(shaders,"effects.comp.spv");
+            if(!File.Exists(effects))effects=Path.GetFullPath(Path.Combine(shaders,"../a/effects.comp.spv"));
+            renderer=new(paths,new RenderPipelineSettings(1920,1080,1920,1080,Bloom:false,Fxaa:false),
+                new RenderPipelineShaderPaths(effects),gpuPresentation:true);
             device=renderer.DeviceInfo.Name;
             var psi=new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true };
@@ -412,6 +420,7 @@ internal static class Program
             FrameLimit=limit,PhysicsHz=120,All=Summary(measured),Cutting=Summary(measured.Where(r=>r.Cutting)),
             PhysicsWorkers=workers,
             PhysicsExecution=model.InspectJobs(),
+            Appearance=appearance?.Inspect(),
             LatencyDiagnostic=latencyDiagnostic,
             ActualTopologyChanges=Summary(measured.Where(r=>r.CutAccepted)),
             SliceCutToSettle=Summary(measured.Where(r=>r.SliceActive)),
@@ -430,5 +439,12 @@ internal static class Program
             Scope="CPU input/cut/solve/quality/surface + 1080p GPU draw/share + consumer Present reply. FIFO, 3 Present contexts. Work time excludes startup, pacing and observation buffering/logging; frame intervals include pacing and observations. Fixed 2x120Hz steps per benchmark frame. Present receipts are resource-retirement fences, not physical scanout measurements. Recording runs are excluded from 60FPS claims." };
         File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(report,Pretty));
         return status=="completed"&&cleanup&&ordinaryImageBytes==0?0:1;
+    }
+    private static string FindAppearanceTools()
+    {
+        for(var directory=new DirectoryInfo(AppContext.BaseDirectory);directory is not null;directory=directory.Parent)
+            if(File.Exists(Path.Combine(directory.FullName,".tools/slang-2026.19/bin/slangc.exe"))
+                &&File.Exists(Path.Combine(directory.FullName,"assets/shaders/w66-forward/forward.slang")))return directory.FullName;
+        throw new IOException("MEAT_APPEARANCE_FIXED_COMPILER_NOT_FOUND");
     }
 }

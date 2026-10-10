@@ -4,6 +4,15 @@
   "pathBase": "this-file-directory",
   "samples": [
     {
+      "id": "material.venison-soft-cut",
+      "title": "柔らかい鹿肉・筋繊維と新しい切断面",
+      "category": "material",
+      "tags": ["肉", "鹿肉", "切断", "筋繊維", "材質", "material", "venison"],
+      "manifest": "soft-meat-appearance/ai-sample.json",
+      "guide": "soft-meat-appearance/README.md",
+      "preview": "soft-meat-appearance/preview.gif"
+    },
+    {
       "id": "vfx.campfire-volume-flow",
       "title": "体積炎・流れる煙・火の粉",
       "category": "vfx",
