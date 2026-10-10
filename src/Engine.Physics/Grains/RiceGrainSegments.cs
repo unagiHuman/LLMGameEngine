@@ -21,7 +21,7 @@ public sealed partial class RiceGrainWorld
     // The same endpoint displacement limit is checked after support impulses,
     // before committing any position/axis integration. Failed attempts replay
     // only this microstep with a smaller dyadic interval.
-    private bool SegmentMotionFits(GrainScalar dt, GrainBowlPose pose, long clock, long start)
+    private bool SegmentMotionFits(GrainScalar dt, GrainBowlPose pose, long clock, long start, bool relativeBowl = false)
     {
         long bowlSpeed = LengthCeiling(pose.LinearVelocity), angleRate = 0;
         var startPose = PoseAt(clock, start);
@@ -42,11 +42,21 @@ public sealed partial class RiceGrainWorld
             long lever = checked(LengthCeiling(candidatePosition[i] - startPose.Position)
                 + Half + Radius + 8 + MultiplyCeiling(linear, dt.Raw) + translation);
             long wall = checked(bowlSpeed + MultiplyCeiling(angleRate, lever));
-            long speed = checked(linear + LengthCeiling(GrainVector.Cross(omega, candidateAxis[i]) * F(Half)) + wall);
+            long movement = checked(linear + wall);
+            if (relativeBowl)
+            {
+                // The keyframe has a constant, exactly represented COM derivative.
+                // Keep the absolute bound for grains/floor and use relative translation
+                // for the bowl, with the same conservative rotational lever.
+                long relative = LengthCeiling(candidateVelocity[i] - startPose.LinearVelocity);
+                movement = Math.Max(linear, checked(relative + MultiplyCeiling(angleRate, lever)));
+            }
+            long speed = checked(movement + LengthCeiling(GrainVector.Cross(omega, candidateAxis[i]) * F(Half)));
             // PoseAt interpolates u to half an LSB, rounds u*u, then each
             // rational rotation coefficient. Reserve 8 raw units per cm for
             // the difference of two rounded transforms at the contact point.
             long poseRounding = angleRate == 0 ? 0 : 8 * ((lever + S - 1) / S);
+            if (relativeBowl && translation != 0) poseRounding += 4;
             if (MultiplyCeiling(speed, dt.Raw) + poseRounding > Radius / 2 - 4) return false;
         }
         return true;

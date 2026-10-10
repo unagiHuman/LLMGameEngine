@@ -1,5 +1,7 @@
 # 米の接触Solverの改善結果
 
+後続の持続manifold／warm start／Soft Stepは[明示v4の進捗](physics-rice-persistent-progress.md)へ。以下はv3製品と測定時点の履歴として保持する。
+
 2026-10-10。明示CachedContacts v3の1,000粒384Tickは品質・再現・保存再開の確認を通過した。64Hzの15.625ms/Tickは未達で、全384Tickが超過している。[採用契約](../spec/physics-rice-contact-solver-v3.md)／[元prototypeの記録](physics-rice-progress.md)と区別する。
 
 ## 最終受理結果

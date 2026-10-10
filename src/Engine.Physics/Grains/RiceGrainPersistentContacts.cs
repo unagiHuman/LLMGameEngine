@@ -1,0 +1,484 @@
+namespace Engine.Physics.Grains;
+
+internal struct GrainPersistentContact
+{
+    internal int A, B, Feature;
+    internal long ParameterA, ParameterB;
+    internal GrainVector Normal, AxisA, AxisB, PositionA, PositionB;
+    internal long NormalImpulse, TangentImpulse0, TangentImpulse1;
+}
+
+public sealed partial class RiceGrainWorld
+{
+    internal const int PersistentContactCapacity = 32768;
+    private GrainPersistentContact[] persistentContacts = [], workingPersistentContacts = [];
+    private int persistentContactCount, workingPersistentContactCount;
+    private long persistentStepRaw;
+    private int[] persistentKeys = [], persistentSlots = [], persistentStamps = [], activePersistent = [];
+    private bool[] activePersistentFlags = [], persistentEnabled = [];
+    private long[] persistentGaps = [];
+    private int persistentGeneration, activePersistentCount, manifoldRefreshes, warmStartedContacts, reusedManifolds;
+    private long workingPersistentStepRaw;
+    private IComparer<int>? persistentActiveComparer;
+    private static readonly IComparer<GrainPersistentContact> PersistentComparer = Comparer<GrainPersistentContact>.Create(SnapshotContactCompare);
+
+    private void InitializePersistentStorage()
+    {
+        if (SolverMode != RiceSolverMode.PersistentContacts) return;
+        persistentContacts = new GrainPersistentContact[PersistentContactCapacity];
+        workingPersistentContacts = new GrainPersistentContact[PersistentContactCapacity];
+        persistentKeys = new int[65536]; persistentSlots = new int[65536]; persistentStamps = new int[65536];
+        activePersistent = new int[PersistentContactCapacity]; activePersistentFlags = new bool[PersistentContactCapacity];
+        persistentEnabled = new bool[PersistentContactCapacity];
+        persistentGaps = new long[PersistentContactCapacity];
+        separationCertificates = new GrainSeparationCertificate[pairs.Length];
+        persistentActiveComparer = Comparer<int>.Create((a, b) => SnapshotContactCompare(workingPersistentContacts[a], workingPersistentContacts[b]));
+    }
+
+    private static int PersistentKey(int a, int b, int feature) => ((a * 1025 + b + 1) * 4) + feature;
+    private int PersistentHashSlot(int key)
+    {
+        int slot = (int)(unchecked((uint)key * 2654435761U) >> 16);
+        while (persistentStamps[slot] == persistentGeneration && persistentKeys[slot] != key) slot = (slot + 1) & 65535;
+        return slot;
+    }
+    private int FindPersistent(int a, int b, int feature)
+    {
+        int key = PersistentKey(a, b, feature), slot = PersistentHashSlot(key);
+        int index = persistentStamps[slot] == persistentGeneration ? persistentSlots[slot] : -1;
+        return index >= 0 && persistentEnabled[index] ? index : -1;
+    }
+    private int StorePersistent(GrainPersistentContact value)
+    {
+        int key = PersistentKey(value.A, value.B, value.Feature), slot = PersistentHashSlot(key);
+        if (persistentStamps[slot] == persistentGeneration)
+        {
+            int index = persistentSlots[slot];
+            var old = workingPersistentContacts[index];
+            // A feature key alone does not establish witness correspondence.
+            if (GrainVector.Dot(old.Normal, value.Normal).Raw > 19 * S / 20
+                && Math.Abs(old.ParameterA - value.ParameterA) <= S / 25 && Math.Abs(old.ParameterB - value.ParameterB) <= S / 25)
+            {
+                value.NormalImpulse = old.NormalImpulse;
+                if (old.Normal == value.Normal)
+                { value.TangentImpulse0 = old.TangentImpulse0; value.TangentImpulse1 = old.TangentImpulse1; }
+            }
+            workingPersistentContacts[index] = value; persistentEnabled[index] = true; return index;
+        }
+        if (workingPersistentContactCount == PersistentContactCapacity) throw new RigidBodyException("RICE_PERSISTENT_CONTACT_COUNT");
+        int created = workingPersistentContactCount++;
+        workingPersistentContacts[created] = value;
+        activePersistentFlags[created] = false; persistentEnabled[created] = true;
+        persistentStamps[slot] = persistentGeneration; persistentKeys[slot] = key; persistentSlots[slot] = created;
+        return created;
+    }
+    private void BeginPersistentContacts()
+    {
+        if (persistentGeneration == int.MaxValue) { Array.Clear(persistentStamps); persistentGeneration = 0; }
+        persistentGeneration++;
+        persistentContacts.AsSpan(0, persistentContactCount).CopyTo(workingPersistentContacts);
+        workingPersistentContactCount = persistentContactCount; workingPersistentStepRaw = persistentStepRaw;
+        Array.Clear(activePersistentFlags);
+        for (int i = 0; i < persistentContactCount; i++)
+        {
+            ref var row = ref workingPersistentContacts[i]; int key = PersistentKey(row.A, row.B, row.Feature), slot = PersistentHashSlot(key);
+            persistentStamps[slot] = persistentGeneration; persistentKeys[slot] = key; persistentSlots[slot] = i;
+            persistentEnabled[i] = true;
+        }
+        manifoldRefreshes = warmStartedContacts = reusedManifolds = 0;
+    }
+
+    private bool PersistentPairValid(int index)
+    {
+        ref var row = ref workingPersistentContacts[index];
+        long axisLimit = S / 40, driftLimit = S / 25;
+        if (Squared(candidateAxis[row.A] - row.AxisA) > (ulong)(axisLimit * axisLimit)
+            || Squared(candidateAxis[row.B] - row.AxisB) > (ulong)(axisLimit * axisLimit)) return false;
+        var drift = candidatePosition[row.B] - candidatePosition[row.A] - (row.PositionB - row.PositionA);
+        return Squared(drift) <= (ulong)(driftLimit * driftLimit);
+    }
+    private void AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb)
+    {
+        var delta = pb - pa;
+        var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
+        var normal = delta.LengthRaw() > 4 ? Normalize(Normalize(delta)) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
+        long sa = (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
+        long sb = (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;
+        int index = StorePersistent(new() { A = a, B = b, Feature = feature,
+            ParameterA = Math.Clamp(sa, -Half, Half), ParameterB = Math.Clamp(sb, -Half, Half), Normal = normal,
+            AxisA = candidateAxis[a], AxisB = candidateAxis[b], PositionA = candidatePosition[a], PositionB = candidatePosition[b] });
+        ActivatePersistent(index);
+    }
+    private void ActivatePersistent(int index)
+    {
+        if (activePersistentFlags[index]) return;
+        activePersistentFlags[index] = true; activePersistent[activePersistentCount++] = index;
+    }
+    private void PreparePersistentContacts(GrainBowlPose pose, ref int tests, ref int maximumPairs)
+    {
+        Array.Clear(activePersistentFlags, 0, workingPersistentContactCount); activePersistentCount = 0;
+        EnsurePairs(ref maximumPairs);
+        const long reach = 2 * Radius + S / 10;
+        for (int p = 0; p < pairCount; p++)
+        {
+            var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
+            if (Math.Abs(delta.XRaw) > Math.Abs(halfAxes[a].XRaw) + Math.Abs(halfAxes[b].XRaw) + reach + 4
+                || Math.Abs(delta.YRaw) > Math.Abs(halfAxes[a].YRaw) + Math.Abs(halfAxes[b].YRaw) + reach + 4
+                || Math.Abs(delta.ZRaw) > Math.Abs(halfAxes[a].ZRaw) + Math.Abs(halfAxes[b].ZRaw) + reach + 4) continue;
+            int first = FindPersistent(a, b, 0), second = FindPersistent(a, b, 1);
+            if (first >= 0 && PersistentPairValid(first) && (second < 0 || PersistentPairValid(second)))
+            {
+                reusedManifolds++;
+                ActivatePersistent(first); if (second >= 0) ActivatePersistent(second); continue;
+            }
+            if (SeparatedCertificateValid(p, a, b)) continue;
+            manifoldRefreshes++;
+            if (TryParallelPairWitnesses(a, b, reach, ref tests, out var pa0, out var pb0, out var pa1, out var pb1))
+            { AppendPersistentPair(a, b, 0, pa0, pb0); AppendPersistentPair(a, b, 1, pa1, pb1); }
+            else
+            {
+                if (second >= 0)
+                {
+                    persistentEnabled[second] = false;
+                    workingPersistentContacts[second].NormalImpulse = workingPersistentContacts[second].TangentImpulse0
+                        = workingPersistentContacts[second].TangentImpulse1 = 0;
+                    if (first >= 0) workingPersistentContacts[first].NormalImpulse = workingPersistentContacts[first].TangentImpulse0
+                        = workingPersistentContacts[first].TangentImpulse1 = 0;
+                }
+                tests++; ClosestGrain(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
+                if (Squared(pb - pa) <= (ulong)(reach * reach)) AppendPersistentPair(a, b, 0, pa, pb);
+                else CertifySeparatedPair(p, a, b, pb - pa, reach);
+            }
+        }
+        for (int i = 0; i < Count; i++)
+        for (int end = 0; end < 2; end++)
+        {
+            long parameter = end == 0 ? -Half : Half;
+            var point = candidatePosition[i] + candidateAxis[i] * F(parameter);
+            var local = pose.InverseRotate(point - pose.Position);
+            var radial = local - new GrainVector(0, BowlRadius, 0); long length = radial.LengthRaw();
+            if (local.YRaw <= BowlDepth && length > 4 && length <= BowlRadius + 3 * Radius && BowlRadius - Radius - length <= S / 10)
+            {
+                int index = StorePersistent(new() { A = i, B = -1, Feature = end, ParameterA = parameter,
+                    Normal = Normalize(pose.Rotate(radial)), AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
+                    PositionA = candidatePosition[i], PositionB = pose.Position });
+                ActivatePersistent(index);
+            }
+            if (point.YRaw - Radius + 4 * S <= S / 10)
+            {
+                int index = StorePersistent(new() { A = i, B = -1, Feature = end + 2, ParameterA = parameter,
+                    Normal = -GrainVector.UnitY, AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
+                    PositionA = candidatePosition[i], PositionB = default });
+                ActivatePersistent(index);
+            }
+        }
+        // Deterministic body/feature order, independent of hash traversal or scratch lifetime.
+        Array.Sort(activePersistent, 0, activePersistentCount, persistentActiveComparer);
+    }
+
+    private long PersistentGap(ref GrainPersistentContact contact, GrainBowlPose pose, out GrainVector armA, out GrainVector armB, out GrainVector wallVelocity)
+    {
+        var pointA = candidateAxis[contact.A] * F(contact.ParameterA);
+        armA = pointA + contact.Normal * F(Radius); armB = wallVelocity = default;
+        if (contact.B >= 0)
+        {
+            var pointB = candidateAxis[contact.B] * F(contact.ParameterB);
+            armB = pointB - contact.Normal * F(Radius);
+            return GrainVector.Dot(candidatePosition[contact.B] + armB - candidatePosition[contact.A] - armA, contact.Normal).Raw;
+        }
+        if (contact.Feature >= 2) return candidatePosition[contact.A].YRaw + pointA.YRaw - Radius + 4 * S;
+        var worldPoint = candidatePosition[contact.A] + pointA;
+        var local = pose.InverseRotate(worldPoint - pose.Position);
+        if (local.YRaw > BowlDepth) return S;
+        var radial = local - new GrainVector(0, BowlRadius, 0);
+        wallVelocity = pose.LinearVelocity + GrainVector.Cross(pose.AngularVelocity, worldPoint + contact.Normal * F(Radius) - pose.Position);
+        return BowlRadius - Radius - radial.LengthRaw();
+    }
+    private void PreparePersistentRows(GrainBowlPose pose, GrainScalar dt, bool warm = true)
+    {
+        var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+            var oldNormal = normalVelocity[index].Axis.Impulse;
+            var oldTangent0 = tangentVelocity0[index].Impulse; var oldTangent1 = tangentVelocity1[index].Impulse;
+            long gap = PersistentGap(ref contact, pose, out var armA, out var armB, out var wall);
+            persistentGaps[index] = gap;
+            contactPlanes[index] = new() { A = contact.A, B = contact.B, ArmA = armA, ArmB = armB, Normal = contact.Normal };
+            normalVelocity[index] = new() { A = contact.A, B = contact.B, WallVelocity = wall,
+                Axis = new() { Direction = contact.Normal, JacobianA = GrainVector.Cross(armA, contact.Normal),
+                    JacobianB = GrainVector.Cross(armB, contact.Normal) } };
+            ref var n = ref normalVelocity[index];
+            n.Axis.Impulse = warm ? F(Math.Clamp((F(contact.NormalImpulse) * ratio).Raw, 0, 512 * S)) : oldNormal;
+            tangentVelocity0[index] = tangentVelocity1[index] = default;
+            frictionPrepared[index] = false;
+            if (gap <= PositionSlop)
+            {
+                tangentVelocity0[index].Impulse = warm ? F(contact.TangentImpulse0) * ratio : oldTangent0;
+                tangentVelocity1[index].Impulse = warm ? F(contact.TangentImpulse1) * ratio : oldTangent1;
+            }
+            else if (!warm) { tangentVelocity0[index].Impulse = oldTangent0; tangentVelocity1[index].Impulse = oldTangent1; }
+            if (!warm) continue;
+            ClampPersistentFriction(index);
+            if (n.Axis.Impulse.Raw != 0) { EnsureNormalPrepared(index); ApplyPrepared(contact.A, contact.B, ref n.Axis, n.Axis.Impulse); warmStartedContacts++; }
+            if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0) EnsurePersistentFriction(index);
+            if (tangentVelocity0[index].Impulse.Raw != 0) ApplyPrepared(contact.A, contact.B, ref tangentVelocity0[index], tangentVelocity0[index].Impulse);
+            if (tangentVelocity1[index].Impulse.Raw != 0) ApplyPrepared(contact.A, contact.B, ref tangentVelocity1[index], tangentVelocity1[index].Impulse);
+        }
+    }
+    private void EnsurePersistentFriction(int index)
+    {
+        if (frictionPrepared[index]) return;
+        ref var contact = ref contactPlanes[index];
+        var old0 = tangentVelocity0[index].Impulse; var old1 = tangentVelocity1[index].Impulse;
+        var reference = Math.Abs(contact.Normal.XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitY;
+        var t0 = Normalize(GrainVector.Cross(contact.Normal, reference)); var t1 = Normalize(GrainVector.Cross(contact.Normal, t0));
+        tangentVelocity0[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t0);
+        tangentVelocity1[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t1);
+        tangentVelocity0[index].Impulse = old0; tangentVelocity1[index].Impulse = old1;
+        frictionPrepared[index] = true;
+    }
+    private void ClampPersistentFriction(int index)
+    {
+        ref var t0 = ref tangentVelocity0[index]; ref var t1 = ref tangentVelocity1[index];
+        long cap = (normalVelocity[index].Axis.Impulse * F(3 * S / 10)).Raw;
+        ulong square = checked((ulong)checked(t0.Impulse.Raw * t0.Impulse.Raw + t1.Impulse.Raw * t1.Impulse.Raw));
+        if (square > (ulong)(cap * cap))
+        {
+            // A rounded Q16 scale can grow the resulting circle by many raw units
+            // when the old impulse is large. Divide each signed numerator toward
+            // zero using an upper length, so quantization can only shrink friction.
+            long length = GrainVector.Root(square) + 1;
+            t0.Impulse = F(checked((long)((Int128)t0.Impulse.Raw * cap / length)));
+            t1.Impulse = F(checked((long)((Int128)t1.Impulse.Raw * cap / length)));
+        }
+    }
+    private GrainScalar PersistentTarget(int index, GrainScalar dt, bool soft)
+    {
+        long gap = persistentGaps[index];
+        if (gap > 0) return -F(gap) / dt;
+        // Deterministic angular frequency 1024 rad/s, critical damping.
+        return soft ? -F(Math.Min(0, gap + PositionSlop)) * (F(1024 * S) / (F(2 * S) + dt * F(1024 * S))) : GrainScalar.Zero;
+    }
+    private void SolvePersistentNormals(GrainScalar dt, bool soft)
+    {
+        var a = dt * F(1024 * S); var mass = a * (F(2 * S) + a);
+        mass /= GrainScalar.One + mass;
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+            if (at + 1 < activePersistentCount)
+            {
+                int second = activePersistent[at + 1]; ref var other = ref workingPersistentContacts[second];
+                if (contact.A == other.A && contact.B == other.B && contact.Feature % 2 == 0 && other.Feature == contact.Feature + 1
+                    && SolvePersistentBlock(index, second, dt, soft, mass)) { at++; continue; }
+            }
+            ref var row = ref normalVelocity[index]; var old = row.Axis.Impulse;
+            var correction = PersistentTarget(index, dt, soft) - RelativeSpeed(row.A, row.B, row.WallVelocity, ref row.Axis);
+            if (old.Raw == 0 && correction.Raw <= 0) { velocitySolveCount++; continue; }
+            EnsureNormalPrepared(index);
+            var m = soft && persistentGaps[index] <= 0 ? mass : GrainScalar.One;
+            var value = old + m * row.Axis.InverseMass * correction
+                - (GrainScalar.One - m) * old;
+            row.Axis.Impulse = F(Math.Clamp(value.Raw, 0, 512 * S));
+            var change = row.Axis.Impulse - old; if (change.Raw != 0) ApplyPrepared(row.A, row.B, ref row.Axis, change);
+            velocitySolveCount++;
+        }
+    }
+    private bool SolvePersistentBlock(int i, int j, GrainScalar dt, bool soft, GrainScalar mass)
+    {
+        ref var first = ref normalVelocity[i]; ref var second = ref normalVelocity[j];
+        var correction0 = PersistentTarget(i, dt, soft) - RelativeSpeed(first.A, first.B, first.WallVelocity, ref first.Axis);
+        var correction1 = PersistentTarget(j, dt, soft) - RelativeSpeed(second.A, second.B, second.WallVelocity, ref second.Axis);
+        if (first.Axis.Impulse.Raw == 0 && second.Axis.Impulse.Raw == 0 && correction0.Raw <= 0 && correction1.Raw <= 0)
+        { velocitySolveCount += 2; return true; }
+        EnsureNormalPrepared(i); EnsureNormalPrepared(j);
+        var cross01 = F(first.B >= 0 ? 2 * S : S) * GrainVector.Dot(first.Axis.Direction, second.Axis.Direction)
+            + GrainVector.Dot(first.Axis.JacobianA, second.Axis.ResponseA) + GrainVector.Dot(first.Axis.JacobianB, second.Axis.ResponseB);
+        var cross10 = F(first.B >= 0 ? 2 * S : S) * GrainVector.Dot(second.Axis.Direction, first.Axis.Direction)
+            + GrainVector.Dot(second.Axis.JacobianA, first.Axis.ResponseA) + GrainVector.Dot(second.Axis.JacobianB, first.Axis.ResponseB);
+        var cross = (cross01 + cross10) * F(S / 2);
+        var m0 = soft && persistentGaps[i] <= 0 ? mass : GrainScalar.One;
+        var m1 = soft && persistentGaps[j] <= 0 ? mass : GrainScalar.One;
+        var block = new GrainPairVelocityBlock { K00 = first.Axis.Denominator / m0, K01 = cross, K11 = second.Axis.Denominator / m1 };
+        var diagonal = block.K00 * block.K11; block.Determinant = diagonal - cross * cross;
+        if (block.Determinant.Raw <= Math.Max(8, diagonal.Raw / 1024)) return false;
+        var rhs0 = correction0
+            + first.Axis.Denominator * first.Axis.Impulse + cross * second.Axis.Impulse;
+        var rhs1 = correction1
+            + second.Axis.Denominator * second.Axis.Impulse + cross * first.Axis.Impulse;
+        if (!PairLcp(ref block, rhs0, rhs1, out var p, out var q)) return false;
+        p = F(Math.Min(512 * S, p.Raw)); q = F(Math.Min(512 * S, q.Raw));
+        var dp = p - first.Axis.Impulse; var dq = q - second.Axis.Impulse;
+        first.Axis.Impulse = p; second.Axis.Impulse = q;
+        if (dp.Raw != 0) ApplyPrepared(first.A, first.B, ref first.Axis, dp);
+        if (dq.Raw != 0) ApplyPrepared(second.A, second.B, ref second.Axis, dq);
+        velocitySolveCount += 2; return true;
+    }
+    private void SolvePersistentFriction()
+    {
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+            ref var t0 = ref tangentVelocity0[index]; ref var t1 = ref tangentVelocity1[index];
+            var old0 = t0.Impulse; var old1 = t1.Impulse;
+            if (normalVelocity[index].Axis.Impulse.Raw == 0 && old0.Raw == 0 && old1.Raw == 0) continue;
+            EnsurePersistentFriction(index);
+            if (persistentGaps[index] <= PositionSlop)
+            {
+                var wall = normalVelocity[index].WallVelocity;
+                t0.Impulse -= RelativeSpeed(contact.A, contact.B, wall, ref t0) * t0.InverseMass;
+                t1.Impulse -= RelativeSpeed(contact.A, contact.B, wall, ref t1) * t1.InverseMass;
+                ClampPersistentFriction(index);
+            }
+            else t0.Impulse = t1.Impulse = GrainScalar.Zero;
+            var change = t0.Impulse - old0; if (change.Raw != 0) ApplyPrepared(contact.A, contact.B, ref t0, change);
+            change = t1.Impulse - old1; if (change.Raw != 0) ApplyPrepared(contact.A, contact.B, ref t1, change);
+        }
+    }
+    private void FinishPersistentRows(GrainScalar dt)
+    {
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+            contact.NormalImpulse = normalVelocity[index].Axis.Impulse.Raw;
+            contact.TangentImpulse0 = tangentVelocity0[index].Impulse.Raw; contact.TangentImpulse1 = tangentVelocity1[index].Impulse.Raw;
+        }
+        workingPersistentStepRaw = dt.Raw;
+    }
+    private void PublishPersistentContacts()
+    {
+        // Check every row before touching accepted warm state: late rejection is transactional.
+        for (int at = 0; at < activePersistentCount; at++) ValidateSnapshotContact(workingPersistentContacts[activePersistent[at]], Count);
+        int count = 0;
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            var row = workingPersistentContacts[activePersistent[at]];
+            persistentContacts[count++] = row;
+        }
+        Array.Sort(persistentContacts, 0, count, PersistentComparer);
+        persistentContactCount = count; persistentStepRaw = count == 0 ? 0 : workingPersistentStepRaw;
+    }
+
+    private int SuggestedPersistentWidth(int clock, long start)
+    {
+        // No unconditional quarter-Tick boundaries. Prescribed keyframes are on whole Ticks.
+        int width = 1 << System.Numerics.BitOperations.Log2((uint)(S - clock));
+        var pose = PoseAt(Tick * S + clock, start);
+        while (width > S / 32 && !SegmentMotionFits(F(width / 64), pose, Tick * S + clock, start, relativeBowl: true)) width /= 2;
+        return width;
+    }
+
+    private void StepPersistent(bool toss)
+    {
+        if (stepping) throw new RigidBodyException("RICE_REENTRANT");
+        stepping = true;
+        try
+        {
+            long total = ProfileStamp();
+            profilingIntegration = profilingPreparation = profilingVelocity = profilingPosition = profilingGeometry = 0;
+            if (Tick > long.MaxValue / S - 64) throw new RigidBodyException("RICE_CLOCK");
+            long proposedToss = toss && (tossStart < 0 || Tick - tossStart >= 32) ? Tick : tossStart;
+            // Stage one retains the proven sweep/candidate coverage contract. Local CCD is a separate stage.
+            _ = SelectSubsteps(proposedToss);
+            position.CopyTo(candidatePosition, 0); axis.CopyTo(candidateAxis, 0);
+            velocity.CopyTo(candidateVelocity, 0); momentum.CopyTo(candidateMomentum, 0);
+            long profile = ProfileStamp(); BeginPersistentContacts(); BuildPairs(candidatePosition);
+            profilingPreparation += ProfileElapsed(profile);
+            int clock = 0, substeps = 0, tests = 0, maximumPairs = pairCount, segmentRetries = 0;
+            int geometryChecks = 0, projectionPasses = 0;
+            contactCount = velocitySolveCount = 0;
+            GrainBowlPose pose = acceptedBowl;
+            while (clock < S)
+            {
+                int width = SuggestedPersistentWidth(clock, proposedToss);
+                candidateVelocity.CopyTo(segmentVelocity, 0); candidateMomentum.CopyTo(segmentMomentum, 0);
+                GrainScalar dt;
+                while (true)
+                {
+                    profile = ProfileStamp(); dt = F(width / 64);
+                    var startPose = PoseAt(Tick * S + clock, proposedToss);
+                    pose = PoseAt(Tick * S + clock + width, proposedToss);
+                    var middle = PoseAt(Tick * S + clock + width / 2, proposedToss);
+                    var moving = startPose with { LinearVelocity = (pose.Position - startPose.Position) / dt, AngularVelocity = middle.AngularVelocity };
+                    for (int i = 0; i < Count; i++)
+                    {
+                        candidateVelocity[i] += new GrainVector(0, -981 * S, 0) * dt;
+                        halfAxes[i] = candidateAxis[i] * F(Half);
+                        solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
+                    }
+                    profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
+                    PreparePersistentContacts(moving, ref tests, ref maximumPairs);
+                    PreparePersistentRows(moving, dt);
+                    profilingPreparation += ProfileElapsed(profile); profile = ProfileStamp();
+                    SolvePersistentNormals(dt, true); SolvePersistentNormals(dt, true); SolvePersistentFriction();
+                    profilingVelocity += ProfileElapsed(profile);
+                    if (SegmentMotionFits(dt, moving, Tick * S + clock, proposedToss, relativeBowl: true)) break;
+                    if (width == S / 32) throw new RigidBodyException("RICE_SWEEP_SPEED");
+                    segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                    width /= 2; segmentRetries++;
+                }
+                profile = ProfileStamp();
+                for (int i = 0; i < Count; i++)
+                {
+                    candidatePosition[i] += candidateVelocity[i] * dt;
+                    candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
+                    halfAxes[i] = candidateAxis[i] * F(Half);
+                    solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
+                }
+                profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
+                // Remove the bias energy after pose integration; retain the relaxed support for the next segment.
+                PreparePersistentRows(pose, dt, false);
+                SolvePersistentNormals(dt, false); SolvePersistentFriction(); FinishPersistentRows(dt);
+                profilingVelocity += ProfileElapsed(profile);
+                clock += width; substeps++;
+            }
+            profile = ProfileStamp();
+            var final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
+            profilingGeometry += ProfileElapsed(profile);
+            // Bounded geometric repair remains a guard fallback, not the primary support solver.
+            while ((final.Pair > InternalDepth || final.Bowl > InternalDepth) && projectionPasses < 32)
+            {
+                profile = ProfileStamp(); EnsurePairs(ref maximumPairs); PreparePairKernels();
+                profilingPreparation += ProfileElapsed(profile); profile = ProfileStamp();
+                for (int c = 0; c < pairCount; c++)
+                {
+                    var (a, b) = pairs[c]; if (PositionPairSeparated(a, b)) continue;
+                    tests++; if (ProjectPair(c, a, b)) contactCount++;
+                }
+                for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
+                projectionPasses++; profilingPosition += ProfileElapsed(profile);
+                // Fresh checks at geometric budgets, rather than after every repair sweep.
+                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32)
+                {
+                    profile = ProfileStamp(); final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
+                    profilingGeometry += ProfileElapsed(profile);
+                }
+            }
+            if (final.Pair > InternalDepth || final.Bowl > InternalDepth) throw ResidualException(final.Pair, final.Bowl, projectionPasses);
+            int airborne = 0, escaped = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                Bound(candidatePosition[i], 64 * S, "RICE_POSITION"); Bound(candidateVelocity[i], 400 * S, "RICE_SPEED");
+                Bound(Response(candidateMomentum[i], candidateAxis[i]), 512 * S, "RICE_ANGULAR_SPEED");
+                if (Math.Abs(GrainVector.Dot(candidateAxis[i], candidateAxis[i]).Raw - S) > 4) throw new RigidBodyException("RICE_AXIS_NORM");
+                var local = pose.InverseRotate(candidatePosition[i] - pose.Position);
+                var direction = pose.InverseRotate(candidateAxis[i]) * F(Half);
+                long depth = Math.Max(InsideDepth(local + direction), InsideDepth(local - direction));
+                if (local.YRaw > BowlDepth || candidateVelocity[i].YRaw > 5 * S && depth == 0) airborne++;
+                if (local.YRaw < BowlDepth && (local - new GrainVector(0, BowlRadius, 0)).LengthRaw() > BowlRadius + Radius) escaped++;
+            }
+            PublishPersistentContacts();
+            candidatePosition.CopyTo(position, 0); candidateAxis.CopyTo(axis, 0);
+            candidateVelocity.CopyTo(velocity, 0); candidateMomentum.CopyTo(momentum, 0);
+            tossStart = proposedToss; Tick = checked(Tick + 1); acceptedBowl = PoseAt(Tick * S, proposedToss);
+            LastStatistics = new(substeps, activePersistentCount, maximumPairs, final.Pair << 16, final.Bowl << 16,
+                escaped, airborne, projectionPasses, 0, tests, velocitySolveCount, geometryChecks, projectionPasses, segmentRetries)
+            { ManifoldRefreshes = manifoldRefreshes, WarmStartedContacts = warmStartedContacts,
+                ReusedManifolds = reusedManifolds, PersistentContacts = persistentContactCount };
+            LastTimings = new(System.Diagnostics.Stopwatch.Frequency, profilingIntegration, profilingPreparation, profilingVelocity,
+                profilingPosition, profilingGeometry, ProfileElapsed(total));
+        }
+        finally { stepping = false; }
+    }
+}

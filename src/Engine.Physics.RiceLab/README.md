@@ -10,6 +10,7 @@ From the physics checkout:
 
 ```powershell
 pwsh -File eng/physics-rice-lab.ps1 -Grains 1000 -AutoToss
+pwsh -File eng/physics-rice-lab.ps1 -Grains 1000 -Solver persistent -AutoToss
 pwsh -File eng/physics-rice-lab.ps1 -Grains 512 -AutoToss -CaptureSeconds 8 -ExitAfterCapture
 pwsh -File eng/physics-rice-lab.ps1 -Grains 1000 -Snapshot artifacts/physics-rice/final-1000/before-toss.rice.bin -AutoToss -CaptureSeconds 6 -ExitAfterCapture
 ```
@@ -36,9 +37,20 @@ the core `Load(bytes)` preserves the saved mode. Reset keeps the selected mode.
 The original `new RiceGrainWorld(count)` API still selects Legacy; use
 `new RiceGrainWorld(count, RiceSolverMode.CachedContacts)` for v3.
 
-The HUD's **Contact work** counts repeated work across substeps and iterations
-(position corrections in v3); **Velocity rows** counts v3 normal constraint
-evaluations. **Rising / above rim** indicates grains above the rim, or rising
+Select `-Solver persistent` (`--solver persistent`) for the explicit v4
+experiment, or construct `new RiceGrainWorld(count, RiceSolverMode.PersistentContacts)`.
+Its `RICEW04` snapshot includes the accepted contact anchors, normal and friction
+impulses, and their previous substep duration because those values affect the
+next Tick. `Load(bytes)` retains that warm state; selecting `legacy` or `cached`
+validates and discards it. Loading an older snapshot as `persistent` starts with
+no warm state. W04 is bounded to 32,768 contacts and 6 MiB; W02/W03 retain the
+100,000-byte limit and their original layouts. The host's clock remains 64 Hz.
+An explicit solver choice does not establish that its Tick completes within
+the 15.625 ms real-time budget.
+
+The HUD's **Contact work** counts repeated position corrections in v3; in v4
+it shows the active contact count at the final substep. **Velocity rows** counts
+normal constraint evaluations across substeps and passes. **Rising / above rim** indicates grains above the rim, or rising
 faster than 5 units/second without touching the bowl; it is not a complete
 airborne-contact classification.
 
@@ -54,6 +66,7 @@ an expensive Tick is not interrupted midway.
 This dedicated prototype is separate from the
 general rigid-body World, controller/ECS integration, and a shipping acceptance.
 
-The v3 1,000-grain six-second CPU test averages about 123–145 ms/Tick by phase.
+The v4 1,000-grain six-second CPU test averages about 102–116 ms/Tick by phase.
 The fixed clock is 64 Hz; real-time 64 Hz requires 15.625 ms/Tick and is still
-unmet. See [contact solver results](../../plans/physics-rice-contact-progress.md).
+unmet. See [persistent solver results](../../plans/physics-rice-persistent-progress.md)
+and [earlier v3 results](../../plans/physics-rice-contact-progress.md).

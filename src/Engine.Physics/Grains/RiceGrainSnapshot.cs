@@ -4,17 +4,23 @@ namespace Engine.Physics.Grains;
 
 public sealed partial class RiceGrainWorld
 {
-    /// <summary>Small complete state. Scratch, wall-clock timings and statistics are derived and omitted.</summary>
+    /// <summary>Read limit covering the bounded v4 contact state; earlier formats retain their own 100,000-byte limit.</summary>
+    public const int MaximumSnapshotBytes = 6 * 1024 * 1024;
+    /// <summary>Complete accepted state, including v4 warm impulses. Scratch, wall-clock timings and statistics are omitted.</summary>
     public byte[] Save()
     {
         using var buffer = new MemoryStream(); using var writer = new BinaryWriter(buffer, Encoding.UTF8, true);
-        writer.Write(SolverMode == RiceSolverMode.Legacy ? "RICEW02" : "RICEW03");
+        writer.Write(SolverMode switch { RiceSolverMode.Legacy => "RICEW02", RiceSolverMode.CachedContacts => "RICEW03", _ => "RICEW04" });
         writer.Write(Count); writer.Write(Tick); writer.Write(tossStart);
         if (SolverMode != RiceSolverMode.Legacy) writer.Write((int)SolverMode);
+        if (SolverMode == RiceSolverMode.PersistentContacts)
+        { writer.Write(persistentContactCount); writer.Write(persistentStepRaw); }
         for (int i = 0; i < Count; i++)
         {
             Write(writer, position[i]); Write(writer, axis[i]); Write(writer, velocity[i]); Write(writer, momentum[i]);
         }
+        if (SolverMode == RiceSolverMode.PersistentContacts)
+            for (int i = 0; i < persistentContactCount; i++) Write(writer, persistentContacts[i]);
         writer.Flush(); return buffer.ToArray();
     }
     public static RiceGrainWorld Load(byte[] bytes) => LoadCore(bytes, null);
@@ -23,17 +29,41 @@ public sealed partial class RiceGrainWorld
     private static RiceGrainWorld LoadCore(byte[] bytes, RiceSolverMode? solver)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        if (bytes.Length > 100_000) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
+        if (bytes.Length > MaximumSnapshotBytes) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
         try
         {
             using var buffer = new MemoryStream(bytes, false); using var reader = new BinaryReader(buffer, Encoding.UTF8);
             string header = reader.ReadString();
-            if (header is not ("RICEW02" or "RICEW03")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
+            if (header is not ("RICEW02" or "RICEW03" or "RICEW04")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
+            if (header != "RICEW04" && bytes.Length > 100_000) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
             int count = reader.ReadInt32(); long tick = reader.ReadInt64(), start = reader.ReadInt64();
             var savedSolver = header == "RICEW02" ? RiceSolverMode.Legacy : (RiceSolverMode)reader.ReadInt32();
-            if (header == "RICEW03" && savedSolver != RiceSolverMode.CachedContacts) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
+            if (header == "RICEW03" && savedSolver != RiceSolverMode.CachedContacts
+                || header == "RICEW04" && savedSolver != RiceSolverMode.PersistentContacts) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
+            int warmCount = header == "RICEW04" ? reader.ReadInt32() : 0;
+            long warmStep = header == "RICEW04" ? reader.ReadInt64() : 0;
+            if (warmCount is < 0 or > PersistentContactCapacity) throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_COUNT");
+            if (warmCount == 0 ? warmStep != 0 : warmStep is not (16 or 32 or 64 or 128 or 256 or 512 or 1024))
+                throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_STEP");
             if (tick < 0 || tick > long.MaxValue / GrainScalar.Scale - 64 || start < -1 || start > tick)
                 throw new RigidBodyException("RICE_SNAPSHOT_CLOCK");
+            if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
+            long bodyOffset = buffer.Position;
+            if (header == "RICEW04")
+            {
+                if (bytes.Length != 44 + count * 96 + warmCount * 172) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
+                // Reject malformed warm state before allocating the large solver scratch arrays.
+                buffer.Position = bodyOffset + count * 96;
+                GrainPersistentContact previous = default;
+                for (int i = 0; i < warmCount; i++)
+                {
+                    var contact = ReadContact(reader);
+                    ValidateSnapshotContact(contact, count);
+                    if (i > 0 && SnapshotContactCompare(previous, contact) >= 0) throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_ORDER");
+                    previous = contact;
+                }
+                buffer.Position = bodyOffset;
+            }
             var world = new RiceGrainWorld(count, solver ?? savedSolver);
             for (int i = 0; i < count; i++)
             {
@@ -42,7 +72,15 @@ public sealed partial class RiceGrainWorld
                 if (Math.Abs(GrainVector.Dot(world.axis[i], world.axis[i]).Raw - S) > 4) throw new RigidBodyException("RICE_AXIS_NORM");
                 Bound(world.Response(world.momentum[i], world.axis[i]), 512 * S, "RICE_ANGULAR_SPEED");
             }
+            for (int i = 0; i < warmCount; i++)
+            {
+                var contact = ReadContact(reader);
+                // Validate all source contacts even when an explicit conversion drops warm state.
+                if (world.SolverMode == RiceSolverMode.PersistentContacts) world.persistentContacts[i] = contact;
+            }
             if (buffer.Position != buffer.Length) throw new RigidBodyException("RICE_SNAPSHOT_TRAILING");
+            if (world.SolverMode == RiceSolverMode.PersistentContacts)
+            { world.persistentContactCount = warmCount; world.persistentStepRaw = warmStep; }
             world.Tick = tick; world.tossStart = start; world.acceptedBowl = PoseAt(tick * S, start);
             return world;
         }
@@ -52,4 +90,54 @@ public sealed partial class RiceGrainWorld
     private static void Write(BinaryWriter writer, GrainVector value)
     { writer.Write(value.XRaw); writer.Write(value.YRaw); writer.Write(value.ZRaw); }
     private static GrainVector Read(BinaryReader reader) => new(reader.ReadInt64(), reader.ReadInt64(), reader.ReadInt64());
+    private static void Write(BinaryWriter writer, GrainPersistentContact value)
+    {
+        writer.Write(value.A); writer.Write(value.B); writer.Write(value.Feature);
+        writer.Write(value.ParameterA); writer.Write(value.ParameterB);
+        Write(writer, value.Normal); Write(writer, value.AxisA); Write(writer, value.AxisB);
+        Write(writer, value.PositionA); Write(writer, value.PositionB);
+        writer.Write(value.NormalImpulse); writer.Write(value.TangentImpulse0); writer.Write(value.TangentImpulse1);
+    }
+    private static GrainPersistentContact ReadContact(BinaryReader reader) => new()
+    {
+        A = reader.ReadInt32(), B = reader.ReadInt32(), Feature = reader.ReadInt32(),
+        ParameterA = reader.ReadInt64(), ParameterB = reader.ReadInt64(),
+        Normal = Read(reader), AxisA = Read(reader), AxisB = Read(reader), PositionA = Read(reader), PositionB = Read(reader),
+        NormalImpulse = reader.ReadInt64(), TangentImpulse0 = reader.ReadInt64(), TangentImpulse1 = reader.ReadInt64()
+    };
+    private static int SnapshotContactCompare(GrainPersistentContact a, GrainPersistentContact b)
+    {
+        int order = a.A.CompareTo(b.A);
+        if (order == 0) order = a.B.CompareTo(b.B);
+        return order != 0 ? order : a.Feature.CompareTo(b.Feature);
+    }
+    private static void ValidateSnapshotContact(GrainPersistentContact value, int count)
+    {
+        if (value.A < 0 || value.A >= count || value.B < -1 || value.B >= count
+            || value.B >= 0 && (value.A >= value.B || value.Feature is < 0 or > 1)
+            || value.B == -1 && value.Feature is < 0 or > 3)
+            throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_KEY");
+        if (value.ParameterA < -Half || value.ParameterA > Half || value.ParameterB < -Half || value.ParameterB > Half
+            || value.B == -1 && value.ParameterB != 0)
+            throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_PARAMETER");
+        Bound(value.PositionA, 64 * S, "RICE_SNAPSHOT_CONTACT_POSITION");
+        Bound(value.PositionB, 64 * S, "RICE_SNAPSHOT_CONTACT_POSITION");
+        // Bound components before dot products so malformed Int64 values cannot overflow validation.
+        Bound(value.Normal, S + 4, "RICE_SNAPSHOT_CONTACT_NORMAL");
+        Bound(value.AxisA, S + 4, "RICE_SNAPSHOT_CONTACT_AXIS");
+        Bound(value.AxisB, S + 4, "RICE_SNAPSHOT_CONTACT_AXIS");
+        if (Math.Abs(GrainVector.Dot(value.Normal, value.Normal).Raw - S) > 32)
+            throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_NORMAL");
+        if (Math.Abs(GrainVector.Dot(value.AxisA, value.AxisA).Raw - S) > 4
+            || Math.Abs(GrainVector.Dot(value.AxisB, value.AxisB).Raw - S) > 4)
+            throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_AXIS");
+        if (value.NormalImpulse is < 0 or > 512 * S)
+            throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_IMPULSE");
+        long tangentBound = (F(value.NormalImpulse) * F(3 * S / 10)).Raw + 4;
+        if (value.TangentImpulse0 < -tangentBound || value.TangentImpulse0 > tangentBound
+            || value.TangentImpulse1 < -tangentBound || value.TangentImpulse1 > tangentBound
+            || (Int128)value.TangentImpulse0 * value.TangentImpulse0 + (Int128)value.TangentImpulse1 * value.TangentImpulse1
+            > (Int128)tangentBound * tangentBound)
+            throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_FRICTION");
+    }
 }

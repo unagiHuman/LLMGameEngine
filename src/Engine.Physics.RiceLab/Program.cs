@@ -30,7 +30,7 @@ internal static class Program
         {
             if (args.Contains("--help", StringComparer.Ordinal))
             {
-                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver cached|legacy] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
+                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver persistent|cached|legacy] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
                 return 0;
             }
             string[] switches = ["--exit-after-capture", "--paused", "--auto-toss"];
@@ -55,7 +55,7 @@ internal static class Program
                 flags.ContainsKey("--exit-after-capture"), flags.ContainsKey("--paused"), flags.ContainsKey("--auto-toss"),
                 int.Parse(Read("--check-ticks", "0"), CultureInfo.InvariantCulture),
                 flags.TryGetValue("--load", out string? snapshot) ? Path.GetFullPath(snapshot) : null,
-                Read("--solver", "cached") switch { "cached" => RiceSolverMode.CachedContacts, "legacy" => RiceSolverMode.Legacy, _ => throw new ArgumentException("RICE_SOLVER_OPTION") });
+                Read("--solver", "cached") switch { "cached" => RiceSolverMode.CachedContacts, "legacy" => RiceSolverMode.Legacy, "persistent" => RiceSolverMode.PersistentContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") });
             if (options.Grains is not (256 or 512 or 1000) || options.CaptureSeconds is < 0 or > 30 || !double.IsFinite(options.CaptureSeconds)
                 || options.CheckTicks is < 0 or > 4096 || options.ExitAfterCapture && options.CaptureSeconds <= 0)
                 throw new ArgumentException("RICE_OPTIONS");
@@ -63,7 +63,7 @@ internal static class Program
             RiceGrainWorld world;
             if (options.Snapshot is not null)
             {
-                if (new FileInfo(options.Snapshot).Length > 100_000) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
+                if (new FileInfo(options.Snapshot).Length > RiceGrainWorld.MaximumSnapshotBytes) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
                 world = RiceGrainWorld.Load(File.ReadAllBytes(options.Snapshot), options.Solver);
                 if (world.Count != options.Grains) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
             }

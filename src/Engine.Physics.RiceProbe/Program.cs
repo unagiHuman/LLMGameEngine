@@ -20,6 +20,7 @@ internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, l
     double OracleMaximumPairMillimetres, double OracleMaximumBowlMillimetres, string SaveSha256, int SaveBytes,
     int ReplayTicks = 0, int LoadSuffixTicks = 0, bool? NegativeAndCopyChecks = null,
     int MaximumPairTests = 0, int MaximumVelocitySolves = 0, int MaximumGeometryChecks = 0, int MaximumRefinementPasses = 0,
+    int MaximumManifoldRefreshes = 0, int MaximumWarmStartedContacts = 0, int MaximumReusedManifolds = 0, int MaximumPersistentContacts = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfileTick[]? ProfileTicks = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfilePhase[]? ProfilePhases = null);
 [JsonSerializable(typeof(RiceProbeResult))]
@@ -49,7 +50,7 @@ internal static class Program
         int count = int.Parse(Read("--grains", "256"), CultureInfo.InvariantCulture), ticks = int.Parse(Read("--ticks", "384"), CultureInfo.InvariantCulture);
         int warmup = int.Parse(Read("--warmup", "0"), CultureInfo.InvariantCulture);
         RiceSolverMode solver = Read("--solver", "cached") switch
-        { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+        { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, "persistent" => RiceSolverMode.PersistentContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
         string output = Path.GetFullPath(Read("--output", "artifacts/physics-rice/probe-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)));
         if (Directory.Exists(output) || File.Exists(output) || ticks is < 1 or > 4096 || warmup is < 0 or > 256)
             throw new ArgumentException("New output, 1..4096 ticks and 0..256 warmup required.");
@@ -58,7 +59,7 @@ internal static class Program
         if (flags.TryGetValue("--load", out string? source))
         {
             string snapshot = Path.GetFullPath(source);
-            if (new FileInfo(snapshot).Length > 100_000) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
+            if (new FileInfo(snapshot).Length > RiceGrainWorld.MaximumSnapshotBytes) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
             world = RiceGrainWorld.Load(File.ReadAllBytes(snapshot), solver);
             if (world.Count != count) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
         }
@@ -83,6 +84,7 @@ internal static class Program
         world.CollectTimings = profile;
         long maxPair = 0, maxBowl = 0; int maxContacts = 0, maxPairs = 0, maxSteps = 0, maxIterations = 0, retries = 0, maxAirborne = 0, maxEscaped = 0;
         int maxPairTests = 0, maxVelocitySolves = 0, maxGeometryChecks = 0, maxRefinementPasses = 0;
+        int maxManifoldRefreshes = 0, maxWarmStartedContacts = 0, maxReusedManifolds = 0, maxPersistentContacts = 0;
         double oraclePair = 0, oracleBowl = 0;
         for (int i = 0; failure is null && i < ticks; i++)
         {
@@ -103,6 +105,8 @@ internal static class Program
             maxIterations = Math.Max(maxIterations, s.PositionIterations); if (s.RetryCount != 0) retries++;
             maxPairTests = Math.Max(maxPairTests, s.PairTests); maxVelocitySolves = Math.Max(maxVelocitySolves, s.VelocitySolves);
             maxGeometryChecks = Math.Max(maxGeometryChecks, s.GeometryChecks); maxRefinementPasses = Math.Max(maxRefinementPasses, s.RefinementPasses);
+            maxManifoldRefreshes = Math.Max(maxManifoldRefreshes, s.ManifoldRefreshes); maxWarmStartedContacts = Math.Max(maxWarmStartedContacts, s.WarmStartedContacts);
+            maxReusedManifolds = Math.Max(maxReusedManifolds, s.ReusedManifolds); maxPersistentContacts = Math.Max(maxPersistentContacts, s.PersistentContacts);
             maxAirborne = Math.Max(maxAirborne, s.AirborneGrains); maxEscaped = Math.Max(maxEscaped, s.EscapedGrains);
             if (world.Tick == 128) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), world.Save());
             if (identity)
@@ -140,12 +144,13 @@ internal static class Program
         byte[] save = world.Save();
         File.WriteAllBytes(Path.Combine(output, "final.rice.bin"), save);
         var result = new RiceProbeResult(world.SimulationContract, count, world.Tick, startTick, warmed,
-            world.SolverMode == RiceSolverMode.Legacy ? "legacy" : "cached", failure,
+            world.SolverMode switch { RiceSolverMode.Legacy => "legacy", RiceSolverMode.CachedContacts => "cached", _ => "persistent" }, failure,
             [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, startTick + ticks)],
             Float(maxPair) * 10, Float(maxBowl) * 10, maxContacts, maxPairs, maxSteps, maxIterations, retries, maxAirborne, maxEscaped,
             identity ? replayExact : null, identity && loadTicks > 0 ? loadExact : null, oraclePair, oracleBowl,
             Convert.ToHexStringLower(SHA256.HashData(save)), save.Length, replayTicks, loadTicks, identity ? Sanity(solver) : null,
             maxPairTests, maxVelocitySolves, maxGeometryChecks, maxRefinementPasses,
+            maxManifoldRefreshes, maxWarmStartedContacts, maxReusedManifolds, maxPersistentContacts,
             profileTicks?.ToArray(), profile ? [ProfilePhase("Integration", t => t.Integration), ProfilePhase("Preparation", t => t.Preparation),
                 ProfilePhase("Velocity", t => t.Velocity), ProfilePhase("Position", t => t.Position), ProfilePhase("Geometry", t => t.Geometry),
                 ProfilePhase("Total", t => t.Total)] : null);
@@ -183,7 +188,7 @@ internal static class Program
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, false));
         return reader.ReadString() switch
-        { "RICEW02" => 28, "RICEW03" => 32, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" => 44, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
     }
     private static bool Sanity(RiceSolverMode solver)
     {
@@ -213,6 +218,7 @@ internal static class Program
         // and the two-witness support route beyond the initial aligned pile.
         const long unit = 65536;
         (long X, long Z, long OffsetZ)[] cases = [(0, unit, 0), (0, -unit, 0), (1, unit, 0), (unit, 0, 0), (0, unit, 19 * unit / 64)];
+        bool warmChecked = false;
         foreach (var test in cases)
         {
             var source = new RiceGrainWorld(2, solver).Save(); int data = SnapshotDataOffset(source);
@@ -227,8 +233,72 @@ internal static class Program
                 var oracle = Oracle(first);
                 if (!first.Save().AsSpan().SequenceEqual(second.Save()) || oracle.Pair > .2501 || oracle.Bowl > .2501) return false;
             }
+            if (solver == RiceSolverMode.PersistentContacts && !warmChecked)
+            {
+                if (!PersistentSnapshotChecks(first)) return false;
+                warmChecked = true;
+            }
         }
         return true;
+    }
+
+    private static bool PersistentSnapshotChecks(RiceGrainWorld source)
+    {
+        const long unit = 65536;
+        byte[] warm = source.Save(); int data = SnapshotDataOffset(warm);
+        int contacts = BitConverter.ToInt32(warm, 32), contactData = data + source.Count * 96;
+        if (data != 44 || contacts <= 0) return false;
+        bool hasImpulse = false;
+        for (int i = 0; i < contacts; i++) hasImpulse |= BitConverter.ToInt64(warm, contactData + i * 172 + 148) > 0;
+        if (!hasImpulse) return false;
+        var first = RiceGrainWorld.Load(warm); var second = RiceGrainWorld.Load(warm);
+        if (!first.Save().AsSpan().SequenceEqual(warm) || first.SolverMode != RiceSolverMode.PersistentContacts) return false;
+        for (int i = 0; i < 4; i++)
+        {
+            first.Step(); second.Step();
+            if (!first.Save().AsSpan().SequenceEqual(second.Save())) return false;
+        }
+        // Mode conversion drops warm state while retaining every body and the clock.
+        foreach (var mode in new[] { RiceSolverMode.Legacy, RiceSolverMode.CachedContacts })
+        {
+            var converted = RiceGrainWorld.Load(warm, mode); byte[] cold = converted.Save();
+            if (converted.Tick != source.Tick || converted.SolverMode != mode
+                || !cold.AsSpan(SnapshotDataOffset(cold), source.Count * 96).SequenceEqual(warm.AsSpan(data, source.Count * 96))) return false;
+            byte[] fresh = RiceGrainWorld.Load(cold, RiceSolverMode.PersistentContacts).Save();
+            if (BitConverter.ToInt32(fresh, 32) != 0 || BitConverter.ToInt64(fresh, 36) != 0) return false;
+        }
+        static byte[] LongMutation(byte[] bytes, int offset, long value)
+        { byte[] copy = (byte[])bytes.Clone(); BitConverter.GetBytes(value).CopyTo(copy, offset); return copy; }
+        static byte[] IntMutation(byte[] bytes, int offset, int value)
+        { byte[] copy = (byte[])bytes.Clone(); BitConverter.GetBytes(value).CopyTo(copy, offset); return copy; }
+        var malformed = new List<byte[]>
+        {
+            IntMutation(warm, 32, -1), IntMutation(warm, 32, 32769), LongMutation(warm, 36, 0), LongMutation(warm, 36, 17),
+            IntMutation(warm, contactData, source.Count), IntMutation(warm, contactData + 4, source.Count),
+            IntMutation(warm, contactData + 8, 4), LongMutation(warm, contactData + 12, 3 * unit / 20 + 1),
+            LongMutation(warm, contactData + 148, -1), LongMutation(warm, contactData + 148, 512 * unit + 1),
+            LongMutation(warm, contactData + 156, long.MinValue), LongMutation(warm, contactData + 164, long.MaxValue),
+            LongMutation(warm, contactData + 100, 64 * unit + 1), warm[..^1]
+        };
+        malformed.Add([..warm, 0]);
+        byte[] zeroNormal = (byte[])warm.Clone(); Array.Clear(zeroNormal, contactData + 28, 24); malformed.Add(zeroNormal);
+        byte[] zeroAxis = (byte[])warm.Clone(); Array.Clear(zeroAxis, contactData + 52, 24); malformed.Add(zeroAxis);
+        if (contacts > 1)
+        {
+            byte[] duplicate = (byte[])warm.Clone(); Array.Copy(duplicate, contactData, duplicate, contactData + 172, 172); malformed.Add(duplicate);
+        }
+        foreach (byte[] invalid in malformed)
+        foreach (var mode in new[] { RiceSolverMode.PersistentContacts, RiceSolverMode.Legacy, RiceSolverMode.CachedContacts })
+        {
+            try { RiceGrainWorld.Load(invalid, mode); return false; }
+            catch (RigidBodyException) { }
+        }
+        // A refused Tick must retain warm impulses as well as poses, clock, toss and statistics.
+        var refused = RiceGrainWorld.Load(LongMutation(warm, data + 48, 399 * unit));
+        byte[] state = refused.Save(); var statistics = refused.LastStatistics;
+        try { refused.Step(true); return false; }
+        catch (RigidBodyException error) { if (error.Message != "RICE_SWEEP_SPEED") return false; }
+        return refused.Save().AsSpan().SequenceEqual(state) && refused.LastStatistics == statistics;
     }
 
     // Scalar double closest-segment oracle. millimetre outputs, rendering values never return to simulation.

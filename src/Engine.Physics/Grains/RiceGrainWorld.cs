@@ -5,7 +5,7 @@ using System.Diagnostics;
 
 namespace Engine.Physics.Grains;
 
-public enum RiceSolverMode { Legacy, CachedContacts }
+public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
     PhysicsVector3 Velocity, PhysicsVector3 AngularVelocity);
@@ -20,6 +20,10 @@ public readonly record struct RiceGrainStatistics(int Substeps, int Contacts, in
     public int GeometryChecks { get; init; }
     public int RefinementPasses { get; init; }
     public int SegmentRetries { get; init; }
+    public int ManifoldRefreshes { get; init; }
+    public int WarmStartedContacts { get; init; }
+    public int ReusedManifolds { get; init; }
+    public int PersistentContacts { get; init; }
     public RiceGrainStatistics(int substeps, int contacts, int candidatePairs, long maximumPairPenetrationRaw,
         long maximumBowlPenetrationRaw, int escapedGrains, int airborneGrains, int positionIterations, int retryCount,
         int pairTests, int velocitySolves, int geometryChecks, int refinementPasses, int segmentRetries)
@@ -37,9 +41,15 @@ public sealed partial class RiceGrainWorld
 {
     public const string ContractId = "physics-rice-capsule-bowl-q16-v2-experimental";
     public const string CachedContactsContractId = "physics-rice-cached-contacts-q16-v3-experimental";
+    public const string PersistentContactsContractId = "physics-rice-persistent-contacts-q16-v4-experimental";
     public RiceSolverMode SolverMode { get; }
-    public string SimulationContract => SolverMode == RiceSolverMode.Legacy
-        ? ContractId : CachedContactsContractId;
+    public string SimulationContract => SolverMode switch
+    {
+        RiceSolverMode.Legacy => ContractId,
+        RiceSolverMode.CachedContacts => CachedContactsContractId,
+        RiceSolverMode.PersistentContacts => PersistentContactsContractId,
+        _ => throw new RigidBodyException("RICE_SOLVER")
+    };
     private const long S = GrainScalar.Scale, Radius = S / 10, Half = 3 * S / 20;
     private const long BowlRadius = 10 * S, BowlDepth = 3 * S, Cell = 3 * S / 5;
     private const long MaximumDepth = Radius / 4;
@@ -56,7 +66,7 @@ public sealed partial class RiceGrainWorld
     private int pairRevision, pairKernelRevision = -1;
     private int velocitySolveCount;
     private readonly GrainVector[] pairOrigin;
-    private readonly GrainContactPlane[] contactPlanes = new GrainContactPlane[2 * 65536];
+    private readonly GrainContactPlane[] contactPlanes;
     private const int PairVelocityCapacity = 2 * 65536;
     private readonly GrainNormalVelocityRow[] normalVelocity;
     private readonly GrainVelocityAxis[] tangentVelocity0, tangentVelocity1;
@@ -103,7 +113,7 @@ public sealed partial class RiceGrainWorld
     public RiceGrainWorld(int count, RiceSolverMode solver)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
-        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts)) throw new RigidBodyException("RICE_SOLVER");
+        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts)) throw new RigidBodyException("RICE_SOLVER");
         SolverMode = solver;
         position = new GrainVector[count]; axis = new GrainVector[count]; velocity = new GrainVector[count]; momentum = new GrainVector[count];
         candidatePosition = new GrainVector[count]; candidateAxis = new GrainVector[count];
@@ -115,10 +125,12 @@ public sealed partial class RiceGrainWorld
         preparedPositions = new GrainVector[count];
         axisNorm20 = new long[count]; axisNormRaw = new long[count];
         bowlPlanes = new GrainContactPlane[count * 4];
-        int velocityCapacity = PairVelocityCapacity + bowlPlanes.Length;
+        contactPlanes = new GrainContactPlane[solver == RiceSolverMode.PersistentContacts ? PersistentContactCapacity : PairVelocityCapacity];
+        int velocityCapacity = solver == RiceSolverMode.PersistentContacts ? PersistentContactCapacity : PairVelocityCapacity + bowlPlanes.Length;
         normalVelocity = new GrainNormalVelocityRow[velocityCapacity];
         tangentVelocity0 = new GrainVelocityAxis[velocityCapacity]; tangentVelocity1 = new GrainVelocityAxis[velocityCapacity];
         frictionPrepared = new bool[velocityCapacity];
+        InitializePersistentStorage();
         // The existing homogeneous capsule formula, evaluated once without the general-world authoring bounds.
         BigInteger r = Radius, h = Half, total = 3 * h + 2 * r;
         long iy = Rne(3 * h * 5 * r * r + 2 * r * 4 * r * r, 10 * total * S);
@@ -245,7 +257,7 @@ public sealed partial class RiceGrainWorld
 
     private bool PairMarginExhausted()
     {
-        var common = SolverMode == RiceSolverMode.CachedContacts ? candidatePosition[0] - pairOrigin[0] : default;
+        var common = SolverMode != RiceSolverMode.Legacy ? candidatePosition[0] - pairOrigin[0] : default;
         for (int i = 0; i < Count; i++)
         {
             var delta = candidatePosition[i] - pairOrigin[i] - common;

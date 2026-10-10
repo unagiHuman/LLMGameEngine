@@ -3,7 +3,7 @@
 param(
     [ValidateSet(256,512,1000)][int[]]$Grains=@(256,512,1000),
     [ValidateRange(1,4096)][int]$Ticks=384,
-    [ValidateSet('legacy','cached')][string]$Solver='cached',
+    [ValidateSet('legacy','cached','persistent')][string]$Solver='cached',
     [string]$Load='',
     [ValidateRange(0,256)][int]$Warmup=0,
     [string]$OutputDirectory='',

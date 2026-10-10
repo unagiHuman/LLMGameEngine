@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet(256,512,1000)][int]$Grains=1000,
-    [ValidateSet('legacy','cached')][string]$Solver='cached',
+    [ValidateSet('legacy','cached','persistent')][string]$Solver='cached',
     [string]$OutputDirectory='',
     [string]$Shaders='',
     [string]$Product='',
