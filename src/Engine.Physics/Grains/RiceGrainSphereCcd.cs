@@ -209,6 +209,7 @@ public sealed partial class RiceGrainWorld
     private void StepSphereCcd(bool toss)
     {
         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+        long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
         for (int limit = (int)S, retry = 0; ; limit /= 2, retry++)
         {
             try
@@ -216,7 +217,9 @@ public sealed partial class RiceGrainWorld
                 StepPersistent(toss, limit);
                 LastStatistics = LastStatistics with { RetryCount = retry, BodyIntegrations = LastStatistics.Substeps * Count };
                 LastTimings = new(Stopwatch.Frequency, integration + profilingIntegration, preparation + profilingPreparation,
-                    velocityTime + profilingVelocity, positionTime + profilingPosition, geometry + profilingGeometry, ProfileElapsed(total));
+                    velocityTime + profilingVelocity, positionTime + profilingPosition, geometry + profilingGeometry, ProfileElapsed(total))
+                { CandidateCoverage = coverageTime + profilingCandidateCoverage,
+                    ContactDiscovery = discoveryTime + profilingContactDiscovery, ContactRows = rowsTime + profilingContactRows };
                 return;
             }
             catch (RigidBodyException e) when (e.Code == "RICE_CONTACT_RESIDUAL" && limit > S / 32)
@@ -225,6 +228,7 @@ public sealed partial class RiceGrainWorld
                 // not been published. BeginPersistentContacts resets trial caches.
                 integration += profilingIntegration; preparation += profilingPreparation; velocityTime += profilingVelocity;
                 positionTime += profilingPosition; geometry += profilingGeometry;
+                coverageTime += profilingCandidateCoverage; discoveryTime += profilingContactDiscovery; rowsTime += profilingContactRows;
             }
         }
     }

@@ -196,6 +196,8 @@ internal static partial class Program
             maxManifoldRefreshes, maxWarmStartedContacts, maxReusedManifolds, maxPersistentContacts,
             workers, maxLocalGroups, maxBodyIntegrations, maxPredictionRestarts, maxJobPhases, maxJobBatches, maxPositionRepairs,
             profileTicks?.ToArray(), profile ? [ProfilePhase("Integration", t => t.Integration), ProfilePhase("Preparation", t => t.Preparation),
+                ProfilePhase("CandidateCoverage", t => t.CandidateCoverage), ProfilePhase("ContactDiscovery", t => t.ContactDiscovery),
+                ProfilePhase("ContactRows", t => t.ContactRows),
                 ProfilePhase("Velocity", t => t.Velocity), ProfilePhase("Position", t => t.Position), ProfilePhase("Geometry", t => t.Geometry),
                 ProfilePhase("Total", t => t.Total)] : null);
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, RiceJson.Default.RiceProbeResult));

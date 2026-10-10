@@ -29,6 +29,10 @@ public readonly record struct RiceGrainStatistics(int Substeps, int Contacts, in
     public int BodyIntegrations { get; init; }
     public int PredictionRestarts { get; init; }
     public int CandidateExpansions { get; init; }
+    public int PairPreparationEntries { get; init; }
+    public int SeparationProofReuses { get; init; }
+    public int PreparationCacheResets { get; init; }
+    public int BowlGeometryReuses { get; init; }
     public int JobPhases { get; init; }
     public int JobBatches { get; init; }
     public int PositionRepairs { get; init; }
@@ -41,7 +45,13 @@ public readonly record struct RiceGrainStatistics(int Substeps, int Contacts, in
         RefinementPasses = refinementPasses; SegmentRetries = segmentRetries; }
 }
 public readonly record struct RiceGrainTimings(long Frequency, long Integration, long Preparation,
-    long Velocity, long Position, long Geometry, long Total);
+    long Velocity, long Position, long Geometry, long Total)
+{
+    // Disjoint parts of Preparation, not additional costs to add to Total.
+    public long CandidateCoverage { get; init; }
+    public long ContactDiscovery { get; init; }
+    public long ContactRows { get; init; }
+}
 
 /// <summary>Explicit equal-capsule granular prototype. One unit is one centimetre, one Tick 1/64 second.
 /// The prescribed open spherical bowl has infinite mass. No general rigid-world contract is changed.</summary>

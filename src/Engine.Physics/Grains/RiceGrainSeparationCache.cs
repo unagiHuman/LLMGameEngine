@@ -15,6 +15,14 @@ public sealed partial class RiceGrainWorld
 
     private bool SeparatedCertificateValid(int pair, int a, int b)
     {
+        if (SolverMode == RiceSolverMode.SphereCcd)
+        {
+            ref var prepared = ref SphereTickPair(pair);
+            if (prepared.Margin <= 0) return false;
+            long relativeDrift = Manhattan(candidatePosition[b] - candidatePosition[a] - prepared.RelativePosition);
+            if (relativeDrift >= prepared.Margin) return false;
+            sphereSeparationProofReuses++; return true;
+        }
         ref var certificate = ref separationCertificates[pair];
         if (certificate.Margin <= 0 || certificate.Revision != pairRevision) return false;
         // L1 bounds L2 without a square root. Relative COM motion cancels common transport.
@@ -27,6 +35,13 @@ public sealed partial class RiceGrainWorld
 
     private void CertifySeparatedPair(int pair, int a, int b, GrainVector witnessDirection, long reach)
     {
+        if (SolverMode == RiceSolverMode.SphereCcd)
+        {
+            ref var prepared = ref SphereTickPair(pair);
+            prepared.Margin = Math.Max(0, LengthFloor(witnessDirection) - reach - 64);
+            prepared.RelativePosition = witnessDirection;
+            return;
+        }
         ref var certificate = ref separationCertificates[pair];
         certificate.Margin = 0;
         long witnessLength = witnessDirection.LengthRaw();
