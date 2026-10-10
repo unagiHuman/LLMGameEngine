@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[群衆の脚・足接触停止修正](physics-crowd-recovery-progress.md)|元の16ラグドール＋128 Boxを維持し、移動後の新接触での拒否をv5のbounded recoveryで修正。両runtime512 Tick／8秒・worker1/4・Load448一致、旧v4拒否とdense32一致・失敗保持を確認。18 Tickだけ再計算、最大4×8。実GIF・更新product-v2、再計算ピークとhost64Hzは残る|
 |[群衆物理の実表示](physics-crowd-lab-progress.md)|16ラグドール＋128 Box／368 Body・224 Jointの1080p可視Labと実GIF。新Solver1×8は倒れ込み1秒で大腿／足の接触残差により停止。上限は維持し失敗をHUD表示、表示・操作入口と再現条件を保存。速度fixtureの成功を一般倒れ込みへ拡張しない|
 |[処理量と所有の再構成](physics-work-reduction-plan.md)／[fresh最終検査](../spec/physics-fresh-quality-v1.md)／[粗いworker試行](../spec/physics-coarse-jobs-v1.md)／[結果](physics-large-world-progress.md)|最新19.3第一試行済み。1×8・Feature寿命分離・fresh Box scratchを採用。19.2b dense平均Core12.070／Native17.398ms・約0.725MB/Tick、177source両runtime一致。粗いworkerは密集利益不足で見送り、177sourceへ復元。private cache約674MB削除。一般SIMD batch／制作ECS・密集64Hzは残る。下段の最新・次は履歴|
 |[処理量を減らす構造改善](physics-work-reduction-plan.md)／[予算比較](../spec/physics-batched-work-budget-v1.md)／[結果](physics-large-world-progress.md)|最新19.1。固定品質から1substep×8反復を受理、174同source両runtimeの全verify bytes一致。dense平均38.235→12.474／55.462→18.217ms、公開既定4×8維持。Core最大19.170ms／Native平均超過で安定64Hz未達。次はFeatureと拘束配置の寿命分離、Box face seed、粗いworker。以下の最新・次は履歴|

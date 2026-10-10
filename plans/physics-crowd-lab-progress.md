@@ -1,5 +1,7 @@
 # 群衆物理の実表示（2026-10-10）
 
+更新：[脚・足接触停止の修正](physics-crowd-recovery-progress.md)で、同Sceneを変更せずv5のbounded recoveryにより512 Tick／8秒の進行と両runtime一致を確認した。現在の製品は `product-v2`、新しい実GIFは修正進捗から参照する。以下は初回表示で発見した停止の履歴。
+
 ユーザーの「沢山のラグドールと沢山のBoxを実際に見たい」に対応し、独立した `Engine.Physics.CrowdLab` を追加した。16ラグドール・128 Box、368 Dynamic Body・224 Jointを一つの `BatchedRigidWorld` で動かす。Game／一般ECSへの新Solver統合はこの工程に含めない。
 
 ## 表示と操作
@@ -15,7 +17,7 @@ CoreCLR／Vulkanの実1920×1080 attachmentを、Win32の960×540表示へ接続
 pwsh -File eng/physics-crowd-lab.ps1 -Ragdolls 16 -Boxes 128 -Paused
 
 # 今回保存した製品と同梱Shaderを再利用して開く。
-pwsh -File eng/physics-crowd-lab.ps1 -Product artifacts/physics-crowd-lab/product-v1 -Paused
+pwsh -File eng/physics-crowd-lab.ps1 -Product artifacts/physics-crowd-lab/product-v2 -Paused
 ```
 
 録画は `-CaptureSeconds 8`。実GPU PNGと描画Tick／単調wall時刻だけを有限記録し、`eng/encode-physics-crowd-gif.py <run-directory>` でGIFへ変換する。GIFは連続する同じ画像のholdをまとめ、実wall時間を保持する。PNGを残す必要はなく、今回の中間列は変換後に回収した。

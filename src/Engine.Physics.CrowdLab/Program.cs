@@ -13,7 +13,8 @@ internal sealed record CrowdCapturedFrame(string File, long Tick, double WallSec
 internal sealed record CrowdRunSummary(string Contract, string Runtime, int Ragdolls, int Boxes, int Bodies, int Joints,
     int Workers, int Substeps, int VelocityIterations, long Tick, double SimulationSeconds, double WallSeconds,
     double MeanStepMilliseconds, double MaximumStepMilliseconds, double DiscardedWallSeconds,
-    int RenderedFrames, int Width, int Height, bool Visible, string? Failure, CrowdCapturedFrame[] Captures);
+    int RenderedFrames, int Width, int Height, bool Visible, string? Failure, CrowdCapturedFrame[] Captures,
+    int RecoveryTicks = 0, int RecoveryAttempts = 0, int MaximumEffectiveSubsteps = 0, int MaximumEffectiveIterations = 0);
 
 [JsonSerializable(typeof(CrowdRunSummary))]
 internal partial class CrowdJson : JsonSerializerContext { }
@@ -70,16 +71,22 @@ internal static class Program
     private static int Check(CrowdScene scene, JobScheduler jobs, CrowdOptions options)
     {
         var wall = Stopwatch.StartNew(); double total = 0, maximum = 0; string? failure = null;
+        int recoveryTicks = 0, recoveryAttempts = 0, maximumSubsteps = 0, maximumIterations = 0;
         for (int i = 0; i < options.CheckTicks; i++)
         {
             long start = Stopwatch.GetTimestamp();
             try { scene.Step(jobs); }
             catch (Exception error) { failure = error.Message; break; }
             double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds; total += elapsed; maximum = Math.Max(maximum, elapsed);
+            var actual = scene.World.LastStatistics;
+            if (actual.RecoveryRetryCount > 0) recoveryTicks++;
+            recoveryAttempts += actual.RecoveryRetryCount;
+            maximumSubsteps = Math.Max(maximumSubsteps, actual.Substeps); maximumIterations = Math.Max(maximumIterations, actual.VelocityIterations);
         }
-        var result = new CrowdRunSummary("physics-crowd-lab-v1", "CoreCLR", scene.RagdollCount, scene.BoxCount, scene.BodyCount, scene.JointCount,
+        var result = new CrowdRunSummary("physics-crowd-lab-v2", "CoreCLR", scene.RagdollCount, scene.BoxCount, scene.BodyCount, scene.JointCount,
             options.Workers, options.Substeps, scene.World.Settings.VelocityIterations, scene.World.Tick, scene.World.Tick / 64d, wall.Elapsed.TotalSeconds,
-            scene.World.Tick == 0 ? 0 : total / scene.World.Tick, maximum, 0, 0, 0, 0, false, failure, []);
+            scene.World.Tick == 0 ? 0 : total / scene.World.Tick, maximum, 0, 0, 0, 0, false, failure, [],
+            recoveryTicks, recoveryAttempts, maximumSubsteps, maximumIterations);
         File.WriteAllText(Path.Combine(options.Output, "summary.json"), JsonSerializer.Serialize(result, CrowdJson.Default.CrowdRunSummary));
         Console.WriteLine($"Crowd: {result.Ragdolls} ragdolls + {result.Boxes} boxes / Tick {result.Tick} / {(failure ?? "accepted")}");
         return failure is null ? 0 : 1;

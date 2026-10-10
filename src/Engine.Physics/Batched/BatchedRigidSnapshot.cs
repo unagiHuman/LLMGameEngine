@@ -10,9 +10,10 @@ public sealed partial class BatchedRigidWorld
     private const string LegacyContractId = "physics-batched-local-q32-bias-softness-sub4-v1-experimental";
     private const string LegacyContractIdV2 = "physics-batched-block-color-swept-q32-v2-experimental";
     private const string LegacyContractIdV3 = "physics-batched-speculative-manifold-q32-v3-experimental";
+    private const string LegacyContractIdV4 = "physics-batched-surface-friction-q32-v4-experimental";
     private static byte[] Fingerprint => ContractFingerprint(ContractId);
     private static byte[] VersionFingerprint(int version) => ContractFingerprint(version switch
-    { 1 => LegacyContractId, 2 => LegacyContractIdV2, 3 => LegacyContractIdV3, _ => ContractId });
+    { 1 => LegacyContractId, 2 => LegacyContractIdV2, 3 => LegacyContractIdV3, 4 => LegacyContractIdV4, _ => ContractId });
     private static byte[] ContractFingerprint(string contract) => SHA256.HashData(Encoding.UTF8.GetBytes(contract + "|" + Fix64.ContractId
         + "|" + PhysicsMath.ContractId + "|" + PhysicsQuaternion.ContractId + "|" + RigidShapeCollision.ContractId
         + "|" + RigidCollision.ContractId + "|" + RigidJointSolver.ContractId));
@@ -73,7 +74,7 @@ public sealed partial class BatchedRigidWorld
             using var reader = new BinaryReader(stream, Encoding.UTF8, true);
             if (!reader.ReadBytes(8).AsSpan().SequenceEqual("BATCHQ01"u8)) throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
             int version = reader.ReadInt32();
-            if (version is not (1 or 2 or 3 or 4) || !reader.ReadBytes(32).AsSpan().SequenceEqual(VersionFingerprint(version)))
+            if (version is not (1 or 2 or 3 or 4 or 5) || !reader.ReadBytes(32).AsSpan().SequenceEqual(VersionFingerprint(version)))
                 throw new RigidBodyException("BATCHED_SNAPSHOT_VERSION");
             long tick = reader.ReadInt64(); if (tick < 0) throw new RigidBodyException("BATCHED_SNAPSHOT_TICK");
             var settings = new BatchedSolverSettings { Substeps = reader.ReadInt32(), VelocityIterations = reader.ReadInt32(),

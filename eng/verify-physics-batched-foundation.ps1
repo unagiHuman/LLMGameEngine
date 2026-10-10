@@ -3,10 +3,11 @@
 param(
     [ValidateSet('Build','Verify','Identity','Cost','Cleanup')][string]$Action='Verify',
     [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',
-    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality')][string]$Probe='Foundation',
+    [ValidateSet('Foundation','Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality','Crowd')][string]$Probe='Foundation',
     [string]$OutputDirectory='artifacts/physics-large-world/stage18-batched-foundation'
 )
 $ErrorActionPreference='Stop'
+if($Probe -eq 'Crowd' -and $Action -eq 'Cost'){throw 'Crowd is a focused stability/replay check; it has no cost suite.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskUtf8=[Text.UTF8Encoding]::new($false)
 function Assert-TaskPath([string]$Path,[string]$Parent){
@@ -75,7 +76,7 @@ try{
         $taskCoreLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
         $taskNativeLedger=Get-Content -LiteralPath (Join-Path $taskOutput 'product-NativeAOT.json') -Raw|ConvertFrom-Json
         if(($taskCoreLedger.source|ConvertTo-Json -Depth 8 -Compress) -cne ($taskNativeLedger.source|ConvertTo-Json -Depth 8 -Compress)){throw 'Runtime source ledgers differ'}
-        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality')){
+        if($Probe -in @('Stages','Manifold','Surface','BodyAccess','BulkBox','PreparationJobs','SurfaceMetric','Budget','Schedule','FreshQuality','Crowd')){
             $taskCompared=@()
             foreach($taskProperty in $taskCoreReport.PSObject.Properties){
                 if($taskProperty.Name -in @('framework','architecture','os','processorCount')){continue}
@@ -130,7 +131,7 @@ try{
         [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
         if($Runtime -eq 'CoreCLR'){
             if(Test-Path -LiteralPath $taskSource){throw 'Use a new output for a new source build'}
-            $taskFiles=@('Directory.Build.props','global.json','NuGet.Config')
+            $taskFiles=@('Directory.Build.props','global.json','NuGet.Config','src/Engine.Physics.CrowdLab/CrowdScene.cs')
             foreach($taskProjectName in @('Engine.Core','Engine.Physics','Engine.Physics.BatchedProbe')){
                 $taskFiles+=@(& rg --files ('src/'+$taskProjectName)|Where-Object{$_ -match '\.(cs|csproj)$'})
                 if($LASTEXITCODE){throw 'Source inventory failed'}
@@ -142,7 +143,8 @@ try{
             }
             $taskSourceRows=Get-TaskInventory $taskSource
         }else{
-            Assert-TaskPassed 'verify' 'CoreCLR';Assert-TaskPassed 'cost' 'CoreCLR'
+            Assert-TaskPassed 'verify' 'CoreCLR'
+            if($Probe -ne 'Crowd'){Assert-TaskPassed 'cost' 'CoreCLR'}
             $taskCore=Get-Content -LiteralPath (Join-Path $taskOutput 'product-CoreCLR.json') -Raw|ConvertFrom-Json
             if($taskCore.status -cne 'passed'){throw 'Core build must pass first'}
             if($taskCore.probe -cne $Probe){throw 'Build probe differs from frozen source run'}
@@ -180,7 +182,7 @@ try{
         $taskExecutable=if($Runtime -eq 'NativeAOT'){Join-Path $taskProduct 'Engine.Physics.BatchedProbe.exe'}else{$taskDotnet}
         [string[]]$taskArguments=if($Runtime -eq 'NativeAOT'){@()}else{@((Join-Path $taskProduct 'Engine.Physics.BatchedProbe.dll'))}
         try{
-            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};'Budget'{'budget-'+$taskMode};'Schedule'{'schedule-'+$taskMode};'FreshQuality'{'fresh-quality-'+$taskMode};default{$taskMode}}
+            $taskCase=switch($Probe){'Stages'{'stages-'+$taskMode};'Manifold'{'manifold-'+$taskMode};'Surface'{'surface-'+$taskMode};'BodyAccess'{'body-access-'+$taskMode};'BulkBox'{'bulk-box-'+$taskMode};'PreparationJobs'{'preparation-jobs-'+$taskMode};'SurfaceMetric'{'surface-metric-'+$taskMode};'Budget'{'budget-'+$taskMode};'Schedule'{'schedule-'+$taskMode};'FreshQuality'{'fresh-quality-'+$taskMode};'Crowd'{'crowd-'+$taskMode};default{$taskMode}}
             Invoke-TaskCommand ($Runtime+'-'+$taskMode) $taskExecutable ($taskArguments+@('--case',$taskCase,'--output',$taskReportDirectory))
             Assert-TaskPassed $taskMode $Runtime
         }finally{

@@ -30,6 +30,7 @@ internal sealed unsafe class CrowdWindow : IDisposable
     private byte[] rgba = [], bgra = [];
     private int width, height, frames;
     private long renderedTick, successfulSteps;
+    private int recoveryTicks, recoveryAttempts, maximumSubsteps, maximumIterations;
     private double totalStepMilliseconds, maximumStepMilliseconds, nextFrame, nextCapture, nextSummary;
     private bool registered, closed, disposed, visible, captureFinished, renderingFailed;
     private const int PauseId = 400, StepId = 401, ResetId = 402, LeftId = 403, RightId = 404, InId = 405, OutId = 406;
@@ -133,6 +134,10 @@ internal sealed unsafe class CrowdWindow : IDisposable
         scene.Step(jobs);
         double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         successfulSteps++; totalStepMilliseconds += elapsed; maximumStepMilliseconds = Math.Max(maximumStepMilliseconds, elapsed);
+        var actual = scene.World.LastStatistics;
+        if (actual.RecoveryRetryCount > 0) recoveryTicks++;
+        recoveryAttempts += actual.RecoveryRetryCount;
+        maximumSubsteps = Math.Max(maximumSubsteps, actual.Substeps); maximumIterations = Math.Max(maximumIterations, actual.VelocityIterations);
     }
     private void AcceptPixels(byte[] pixels, int w, int h)
     {
@@ -166,7 +171,7 @@ internal sealed unsafe class CrowdWindow : IDisposable
     private void Refresh()
     {
         if (window == 0) return;
-        NativeLab.Text(hud, FormattableString.Invariant($"{scene.RagdollCount} ragdolls\r\n{scene.BoxCount} dynamic boxes\r\n{scene.BodyCount} bodies / {scene.JointCount} joints\r\n\r\nTick: {scene.World.Tick}\r\nSimulation: {scene.World.Tick / 64d:F2} sec\r\nFixed timestep: 1 / 64 sec\r\nSubsteps: {options.Substeps}\r\nIterations: {scene.World.Settings.VelocityIterations}\r\nJobs: {options.Workers}\r\n\r\nStep mean: {(successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps):F2} ms\r\nStep max: {maximumStepMilliseconds:F2} ms\r\nDiscarded wall: {fixedLoop.TotalDiscardedElapsedSeconds:F3} sec\r\nRender: {width} x {height}"));
+        NativeLab.Text(hud, FormattableString.Invariant($"{scene.RagdollCount} ragdolls\r\n{scene.BoxCount} dynamic boxes\r\n{scene.BodyCount} bodies / {scene.JointCount} joints\r\n\r\nTick: {scene.World.Tick}\r\nSimulation: {scene.World.Tick / 64d:F2} sec\r\nFixed timestep: 1 / 64 sec\r\nBase budget: {options.Substeps} x {scene.World.Settings.VelocityIterations}\r\nUsed budget: {scene.World.LastStatistics.Substeps} x {scene.World.LastStatistics.VelocityIterations}\r\nRecovery: {recoveryTicks} ticks / {recoveryAttempts} retries\r\nJobs: {options.Workers}\r\n\r\nStep mean: {(successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps):F2} ms\r\nStep max: {maximumStepMilliseconds:F2} ms\r\nDiscarded wall: {fixedLoop.TotalDiscardedElapsedSeconds:F3} sec\r\nRender: {width} x {height}"));
         string state = Failure is null ? fixedLoop.IsPaused ? "PAUSED" : "RUNNING" : "PAUSED: STEP / VIEW REFUSED";
         NativeLab.Text(status, state + "\r\n\r\n" + (Failure is null ? "Actual body collision shapes.\r\nOne shared physics World.\r\n\r\nCapture: " + captures.Count.ToString(CultureInfo.InvariantCulture) + " frames" + (captureFinished ? " (complete)" : "") : Failure + (renderingFailed ? "\r\nClose and restart the view." : "")));
     }
@@ -181,10 +186,10 @@ internal sealed unsafe class CrowdWindow : IDisposable
     }
     private void WriteSummary()
     {
-        var summary = new CrowdRunSummary("physics-crowd-lab-v1", "CoreCLR", scene.RagdollCount, scene.BoxCount, scene.BodyCount, scene.JointCount,
+        var summary = new CrowdRunSummary("physics-crowd-lab-v2", "CoreCLR", scene.RagdollCount, scene.BoxCount, scene.BodyCount, scene.JointCount,
             options.Workers, options.Substeps, scene.World.Settings.VelocityIterations, scene.World.Tick, scene.World.Tick / 64d, clock.Elapsed.TotalSeconds,
             successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps, maximumStepMilliseconds, fixedLoop.TotalDiscardedElapsedSeconds,
-            frames, width, height, visible, Failure, captures.ToArray());
+            frames, width, height, visible, Failure, captures.ToArray(), recoveryTicks, recoveryAttempts, maximumSubsteps, maximumIterations);
         string target = Path.Combine(options.Output, "summary.json"), pending = target + ".pending";
         File.WriteAllText(pending, JsonSerializer.Serialize(summary, CrowdJson.Default.CrowdRunSummary));
         File.Move(pending, target, true);
