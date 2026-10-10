@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "case": "face-axes-verify",
+  "framework": ".NET 10.0.12",
+  "architecture": "X64",
+  "os": "Microsoft Windows 10.0.26200",
+  "processorCount": 16,
+  "contactCapRaw": 33554432,
+  "anchorAxisLimitCapRaw": 67108864,
+  "qualityContract": "Experimental velocity-only solver: final-pose contact \u003C=1/128m; anchor \u003C=1/64m, hinge axis-vector error and angle-limit violation \u003C=1/64. Looser than the existing strict contact1/2048m contract. Worker and collision equivalence claims are limited to the explicit stage fixtures. No cross-backend bit identity, crossCPU, host64Hz or512ragdoll certification.",
+  "kernelDifferential": {
+    "failure": "RIGID_DEFINITION",
+    "status": "failed"
+  },
+  "fixtures": [],
+  "lateFailureDrainAndRetry": {
+    "status": "not-run"
+  },
+  "comparedCompleteSaveAndEveryStatisticTicks": 0,
+  "additionalWorkerComparedTicks": 0,
+  "loadForkSuffixSteps": 0,
+  "counterScope": "Workspace counters reset on each Between call; World counters sum optimized Box-Box clip sides during one attempted Step, including abandoned attempt/retry work. They exclude planes, generic shapes, Speculative initial contacts, public getters and independent final quality, and remain outside Save/Statistics.",
+  "scope": "Focused exact face-axis reuse only: explicit reference A/B, canonical IDs/arguments, general 3D signed axes, clipping/ties and raw64/65 margin boundaries with complete contact-output equality to the independent public/legacy oracle; one unaffected Plane call then immediate Face reentry on the same workspace. Short dense/mixed/rag4 full Save and all statistics with both Jobs4; plane-only Point and real Speculative retry no-op controls, dense workers1/2, dense/mixed Load/Fork suffix and both-route late bounds held/drain/opposite retry. No prior broad Box/math/codec suite repetition, crossCPU/long-term/host64Hz claim.",
+  "status": "failed"
+}

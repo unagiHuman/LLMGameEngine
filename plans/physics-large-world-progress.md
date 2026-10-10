@@ -1,5 +1,53 @@
 # 数千Body対応の進捗
 
+最新18.4eは[Box SAT軸のFace clip再利用試作](../spec/physics-box-face-axes-v1.md)を両Runtimeで確認し、通常採用を見送った。174同sourceで18pair＋Plane全field・37Tick全Save／全統計、worker8・Load／Fork16、失敗保持／drain／retryと全verify bytes一致。dense主窓平均Core34.205→36.120ms、Native55.121→54.675ms、両p95悪化・割当同量。別profileのCollision短縮を保持するがwhole Tickの安定した改善は不足。試作を保存しproduction173sourceへbyte復元、必要な小原本以外のprivate cacheを削除する。次の候補は衝突専用RoundRatio(Int128)の商・剰余一回化。密集64Hz・数千active Body／ECS制作移行は残る。以下18.4d以前の「最新」「次」は履歴。
+
+## 工程18.4e：SAT正規化済み軸を同pairのFace clipへ再利用する試作
+
+2026-10-10の「よろしく」「続きを」に従い、開始HEAD `302b910` のphysics checkoutで一件を試した。BoxWorkspaceの元SAT index0〜5でNormalizeが成功した直後、CanonicalAxis前の値を私有6slotへ記録。Facesでreference Aならoffset0、Bならoffset3から同じraw符号の軸を取り、元のsign乗算を行った。raw center／planePoint・extent、SAT15軸の評価順・strict winner／tie・early return、clip side順・境界・Q32丸め、Featureと全接触出力を維持し、実行した最大4sideの再Normalizeを省いた。先に6軸を評価せず、edge／Plane・Spec初回seedと独立fresh最終品質は元経路を維持する。
+
+Facesまで来るpairでは全6slotが上書き済みで、早期拒否やedge・失敗後の古いslotを読まない。World逐次collisionの私有workspaceでSolver Jobsと共有せず、別World／Forkは別owner。Load／Reset／Snapshotへ派生軸をコピーしない。friend旧対照はslot記録を省きsideごとのNormalizeを実行した。公開設定・v4／fingerprint・全Statisticsは不変。
+
+診断counterはworkspaceでは最後のBetweenだけ、Worldではouter Step入口から試行した全Betweenの実行side合計。途中失敗やSpec再試行の部分workも含み、受理された最後Prepare phase・保存authorityと区別する。AgainstPlaneはcounterを変更せず、WorldはBetweenだけ合算する。
+
+### 必要な差分確認
+
+試作版 `eng/verify-physics-batched-foundation.ps1 -Probe FaceAxes`。174凍結sourceのWindows x64 CoreCLR／NativeAOT Build成功、compiler警告／error0、測定時workspace一致。両verify全bytes SHAは `062bc78a2ebef065e79448532c97fcc5dd6cb52a20a873a6e4dd4ee9f1cdd09a` と一致。Nativeは既知sandbox TaskHost制約を避け、同source／既存local packageのみ制限外publishした。現行helperはproduction復元時に元へ戻したため、再現は保存prototypeを使う。
+
+直接18pair＋1Planeを旧side Normalize／新slot／独立public配列oracleの全接触fieldで照合した。reference A12／B2、edge Feature1、empty3、4点11、実行56sideを観測。canonical ID／引数反転、一般3Dと負raw軸、strict tie、64／65margin境界、raw／Geometry4組合せ、edge・空→Plane→Faceの同workspace再利用を含む。旧234pair等の成功suiteは反復しない。
+
+Worldはdense16／回転raw・Geometry混在8／rag4の8／実Spec fallback1／Point・Plane4の37Tickで、両Jobs4の完全Save・全Statisticsが一致。dense workers1／2計8Tick、dense／混在のLoadとFork計16Stepも一致。fresh接触1/128m、Joint anchor／axis／limit1/64を維持する。dense実43,820side・混在380side、plane-only負対照は0、実Spec fallback1を確認。旧新各1caseの実Box面処理後のlate DYNAMICS_BOUNDSでTick／統計／完全Save保持、drain後scheduler再利用と反対経路serial referenceへのretry Save一致も通った。retryのJob統計はserial参照と比較しない。
+
+初回v1はkernel第3 reference-bの半幅S/10が公開raw最小S/8未満でRIGID_DEFINITIONを返した。最初2pairだけ完了、World・Cost・Nativeは未実行。Probe入力だけS/8へ訂正しrefBとID反転refAの条件を保持、上限やengineは変更しない。v1失敗report・Build摘要・ledger SHAを保持する。
+
+### 短窓費用と通常採用見送り
+
+Surface／Swept／LocalBlocks／Colored Jobs4、sub4×iter8と前工程の構造を固定。同productで旧新をwarm16から各Tick交互に実行し、先行順も各Tick交代、measure16。主窓の工程時計は無効、自然GC／JIT、全thread割当取得は各Step時計の外。両World常駐の短窓で、CPU競合／JIT等の寄与を全て分離するものではない。対向経路の完全最終Save・全測定Tick統計と独立fresh品質は計測外で確認した。
+
+|Runtime／fixture|平均ms：旧→再利用|中央値ms：旧→再利用|p95／最大ms：旧→再利用|割当B/Tick：旧→再利用|
+|---|---:|---:|---:|---:|
+|Core dense64|34.205256→36.119569|33.5222→33.4241|38.5548→55.4792|2,830,778.5→2,830,778.5|
+|Native dense64|55.120900→54.674956|54.8445→54.1764|57.0105→59.6725|2,818,108.5→2,818,108.5|
+|Core rag4|6.587569→5.937731|6.3204→5.8323|11.4451→7.5597|259,031→259,025.5|
+|Native rag4|6.782994→6.809381|6.754→6.7213|7.1444→8.0008|305,004.5→305,001.5|
+
+denseの全試行Step合計は両Runtimeとも43,988sideの旧Normalize／新再利用が一致。rag主窓は両経路とも対象side0のため、時間差を今回の再利用の効果にしない。末尾Jobsはdense992／rag256で不変。16sampleのp95は最大と同じ。Core dense Gen0は3→4、Nativeは2→5だが、Core新最大55.4792msのTick21は各世代GC0であり悪化原因をGCと断定しない。
+
+別paired warm16／profile8は次の通り。FinalQualityは新slotを使わない独立旧geometry検査を維持する。
+
+|Runtime／fixture|Total平均ms：旧→再利用|Collision平均ms：旧→再利用|準備平均ms：旧→再利用|Solver平均ms：旧→再利用|
+|---|---:|---:|---:|---:|
+|Core dense64|37.306500→36.417138|11.077350→10.426038|6.758200→6.603225|14.901488→14.852638|
+|Native dense64|56.746013→56.014150|19.292750→18.423263|11.083025→11.092088|18.827288→18.828250|
+|Core rag4|5.914638→5.480338|0.299788→0.259575|1.762525→1.504000|3.051713→2.926963|
+|Native rag4|7.391275→7.035513|0.406063→0.403375|2.312813→2.208163|3.403400→3.195525|
+
+重複正規化の削除と数値一致は成立した。別profileでdense Collisionは両Runtime短縮したが、Core主窓平均約5.6%悪化・両p95悪化、Native主窓平均改善は約0.8%に留まり割当同量。通常経路へ採用する安定したwhole Tick利益が不足したため採用を見送る。良い結果まで再測定せず、試作patch＋1新sourceを保存し、productionのCore／Physics／Probe173sourceを開始時受理済みledgerへbyte一致で復元した。patch適用dry runも成功。復元後に旧成功suiteを反復しない。
+
+原本は `artifacts/physics-large-world/stage18-face-axes-v2/` の両verify／cost・source/product ledger・identity・measured-source-match・production-restored・prototypeとcompletion／cleanup。v1は失敗摘要と小report、不要ledgerのSHAだけ。v1私有cache8,056,659bytes＋不要ledger37,262bytes、v2私有source／Build／product／CLI cache165,915,739bytesを削除し、合計174,009,660bytes（約174MB）を回収、22小ファイル約226KBだけを保持した。共有tools／packagesと過去原本は維持する。削除量と残す小記録はcompletion／cleanupへ記録する。
+
+次に残る一件は `RigidCollision.RoundRatio(Int128)` の同じunsigned magnitudeに対する `n/d` と `n%d` をUInt128.DivRem等へまとめる候補。Normalize／CrossAxis／clip補間／midpointが使う小helperで、zero guard・符号・nearest-even・Int128.MinValue・checked Int64境界と例外順を維持する必要がある。JITが既に統合する可能性があり速度は未確認。既存PhysicsMathの2^32 shift／maskやFix64 DivRemを再提案せず、未対応の衝突専用helperだけを対象にする。edge BigIntegerの分母と補間積は単純Int128化不可、別工程。密集64Hz15.625ms／512ragdoll／数千active／ECS制作移行・host60FPS／長期は未達・未認証。
+
 最新は18.4dの[接触と面warmの昇順照合試作](../spec/physics-warm-merge-v1.md)。176同source Core／Nativeで3構成の全Save・全統計122比較／worker8／Load・Fork24と5遷移、失敗保持・retry／全verify bytesは一致した。速度は安定せず、dense主窓旧→両mergeがCore38.056→65.650ms、Native55.826→54.903ms、rag Nativeも悪化。通常採用を見送り、productionを前回受理済みの173source／6903464へbyte一致で復元した。小さい再現試作と悪化原本を保持し、私有cacheを削除する。次はBox SATのpair内正規化済み軸をFace clipへ再利用する一件。密集64Hz・数千active Body／ECS制作移行は残る。以下18.4c以前の「最新」「次」は各時点の履歴。
 
 ## 工程18.4d：接触と面warmの昇順照合を試行し、通常採用を見送り

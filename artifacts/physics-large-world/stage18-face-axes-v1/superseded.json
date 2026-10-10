@@ -1,0 +1,18 @@
+{
+  "status": "superseded-after-failed-verification",
+  "probe": "FaceAxes",
+  "baseCommit": "302b910",
+  "runtime": "CoreCLR",
+  "buildStatus": "passed",
+  "sourceFiles": 174,
+  "compilerWarnings": 0,
+  "compilerErrors": 0,
+  "verifyStatus": "failed",
+  "failure": "RIGID_DEFINITION",
+  "cause": "Direct reference-b raw Box halfExtent.X=S/10 violates existing public minimum S/8; first two valid pair comparisons completed, World checks not run.",
+  "correction": "Probe fixture only changed to S/8 in v2; engine bounds and kernel unchanged.",
+  "costAndNativeRun": false,
+  "failedReportSha256": "bbbc94f9077ad0db99f64f5b49e31f34ab386f13c8c260985276d3a191302404",
+  "removedProductLedgerSha256": "17e0d1c6e6e5b3b08983fe6e720eb5dcbdbe0c8bf6350efde34dd6c5f58e4ee4",
+  "removedProductLedgerBytes": 37262
+}

@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "removedBytes": 8056659,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-face-axes-v1\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-face-axes-v1\\products"
+  ],
+  "retainedFiles": 4,
+  "retainedBytes": 40868,
+  "sharedToolsAndPackagesDeleted": false,
+  "removedAdditionalProductLedgerBytes": 37262,
+  "removedTotalBytes": 8093921,
+  "retainedInventoryScope": "Original helper retainedFiles/retainedBytes are the pre-ledger-prune snapshot; removedProductLedger SHA and bytes are preserved in superseded.json. Final combined small-file inventory is in v2 completion."
+}

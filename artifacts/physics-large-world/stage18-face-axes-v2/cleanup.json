@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "removedBytes": 165915739,
+  "removedTargets": [
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-face-axes-v2\\.work",
+    "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\physics-next\\worktree\\artifacts\\physics-large-world\\stage18-face-axes-v2\\products"
+  ],
+  "retainedFiles": 17,
+  "retainedBytes": 220023,
+  "sharedToolsAndPackagesDeleted": false
+}

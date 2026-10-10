@@ -45,6 +45,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |18.4b（追加）|準備phaseのconjugate行列共有、幅16以下のrange＋finish Job融合|172同source両runtimeの全Save・統計162組／worker8／Load・Fork64一致、注入worker失敗とlate失敗の保持・drain・retry。dense準備削減、rag320→256／混在160→128Jobs。別profile／p95悪化も保持、密集64Hz未達|
 |18.4c（追加）|Surface X/YのMakeRow対角kを直後の自己metricへ再利用|173同source両runtimeの全Save・全統計61Tick／worker8／Load・Fork24一致、fallback／softness0／回転／static／Point／late失敗retry。dense短窓平均36.613→34.358／57.269→56.368ms、Core別profile悪化保持。密集64Hz未達、次は接触／面warm昇順merge|
 |18.4d（追加）|接触→面warmの辞書をcanonical昇順mergeへ置換して比較|試行完了・通常採用見送り。176同source両runtimeで全Save／全統計122比較／worker8／Load・Fork24、5遷移／失敗retry一致。Core dense38.056→65.650ms悪化・Native55.826→54.903ms、ragも悪化／profile逆方向。173sourceへbyte復元、小試作／原本保持・cache削除。次はBox SAT軸のFace clip再利用|
+|18.4e（追加）|SAT正規化済み6軸を同pair Face clipへ再利用して比較|試行完了・通常採用見送り。174同source両runtimeで18pair＋Plane全field、37Tick全Save／全統計・worker8・Load／Fork16・失敗retry一致。dense平均Core34.205→36.120／Native55.121→54.675ms、両p95悪化・割当同量。173sourceへbyte復元、小試作／原本保持・cache削除|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -106,3 +107,9 @@ dense短窓平均36.613→34.358／57.269→56.368ms、Core別profileの全体�
 2026-10-10の「よろしく」で[試作契約](../spec/physics-warm-merge-v1.md)を確認した。昇順warmの独立cursorによりDictionary再構築／lookupを省き、数値・採用条件・v4／全統計を維持。176同source両runtimeで3構成の全Save・全統計122比較、worker8、Load／Fork24、非ゼロ再利用を含む5遷移・失敗drain／retryと全verify bytes一致。
 
 whole Tickの速度は安定せず、dense旧→両mergeの主窓はCore38.056→65.650ms悪化、Native55.826→54.903ms。ragも悪化、別profileは逆方向で照合だけの寄与を分離できないため、両候補とも通常採用を見送った。小さい再現patch／3sourceと悪化原本を残し、productionは前回受理済み173source／6903464へbyte一致で復元した。約175MBの私有cache／不要ログを削除、成功済みsuiteを繰り返さない。次はBox SATの正規化済み6軸を同pair Face clipへ再利用する一件。BigInteger edgeはwider整数／条件fallbackが必要で別工程、密集64Hz・active／ECS制作移行は残る。
+
+## 18.4e：Box SAT軸のFace clip再利用試作・通常採用見送り
+
+2026-10-10の「よろしく」「続きを」で[軸再利用契約](../spec/physics-box-face-axes-v1.md)を試した。元SAT位置で正規化後・canonical化前の6軸を私有slotに記録し、同pairのreference A/Bのclipへ使う。174同source両Runtimeの18pair＋Plane全接触field、37Tick完全Save／全統計・worker8・Load／Fork16、実面処理後の失敗保持／drain／retryと全verify bytes一致。公開状態・品質boundを維持した。
+
+dense主窓の旧→再利用は平均Core34.205→36.120ms、Native55.121→54.675msで、両p95は悪化・割当同量。別profileのCollision11.077→10.426／19.293→18.423msと実43,988sideの重複Normalize除去を保持するが、安定whole Tick改善不足で通常採用を見送った。ragの主窓は対象side0で効果に含めない。小試作patch＋1source／原本を残し、production173sourceへbyte復元・private cache削除、成功suiteを反復しない。次候補は衝突専用RoundRatio(Int128)の商・剰余一回化。JIT既存統合と速度は未確認、密集64Hz・active／ECS制作移行は残る。

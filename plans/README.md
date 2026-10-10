@@ -5,6 +5,7 @@
 
 |資料|役割|
 |---|---|
+|[Box SAT軸のFace clip再利用試作](../spec/physics-box-face-axes-v1.md)／[結果](physics-large-world-progress.md)|最新18.4eは通常採用見送り。174同source両runtimeで18pair＋Plane全field、37Tick全Save／全統計・worker8・Load／Fork16・失敗retry一致。dense平均Core34.205→36.120／Native55.121→54.675ms、両p95悪化・割当同量。173sourceへ復元、小試作／原本保持・cache削除。次候補は衝突RoundRatioの商剰余一回化、密集64Hz未達。以下の最新・次は履歴|
 |[接触と面warmの昇順照合試作](../spec/physics-warm-merge-v1.md)／[結果](physics-large-world-progress.md)|最新18.4dは通常採用見送り。176同source両runtimeで3構成全Save／全統計122比較・worker8／Load・Fork24と失敗retry一致、速度は不安定でCore dense38.056→65.650ms悪化・Native55.826→54.903ms。受理済み173sourceへbyte復元、小試作と悪化原本保持／cache削除。次はBox SAT軸をFace clipへ再利用、密集64Hz未達。以下の最新・次は履歴|
 |[接触面の対角応答再利用](../spec/physics-surface-metric-reuse-v1.md)／[結果](physics-large-world-progress.md)／[基盤計画](physics-batched-foundation-plan.md)|最新18.4c。MakeRow kを直後の面XX/YYへ再利用、173同source両runtimeで全Save・全統計61Tick／worker8／Load・Fork24／fallback・失敗retry一致。dense短窓平均36.613→34.358／57.269→56.368ms、Core別profileとrag微悪化保持、密集64Hz未達。次は接触→面warmの昇順merge、cold Spec／一般bulk／SIMDは後続。下段の最新・次は履歴|
 |[拘束準備と単一range Jobs](../spec/physics-preparation-jobs-v1.md)／[結果](physics-large-world-progress.md)／[基盤計画](physics-batched-foundation-plan.md)|最新18.4b。conjugate行列のphase共有と幅16以下のrange＋finish融合、172同source両runtimeで完全Save・統計162組／worker8／Load・Fork64と失敗保持・retry一致。dense準備9.292→6.781／17.293→12.842ms、rag320→256／混在160→128Jobs。rag別profile・Native p95悪化保持、密集64Hz未達。次は面対角応答再利用、cold Spec／一般bulk／SIMDが残る。下段の最新・次は履歴|
