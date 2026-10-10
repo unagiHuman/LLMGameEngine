@@ -1,0 +1,1753 @@
+{
+  "schema": 1,
+  "case": "preparation-jobs-cost",
+  "framework": ".NET 10.0.12",
+  "architecture": "X64",
+  "os": "Microsoft Windows 10.0.26200",
+  "processorCount": 16,
+  "contactCapRaw": 33554432,
+  "anchorAxisLimitCapRaw": 67108864,
+  "qualityContract": "Experimental velocity-only solver: final-pose contact \u003C=1/128m; anchor \u003C=1/64m, hinge axis-vector error and angle-limit violation \u003C=1/64. Looser than the existing strict contact1/2048m contract. Worker and collision equivalence claims are limited to the explicit stage fixtures. No cross-backend bit identity, crossCPU, host64Hz or512ragdoll certification.",
+  "warmTicks": 16,
+  "measuredTicks": 16,
+  "windows": [
+    {
+      "fixture": "dense64",
+      "preparationAndJobs": "LegacyBoth",
+      "meanMilliseconds": 44.236975,
+      "medianMilliseconds": 43.1364,
+      "p95Milliseconds": 59.5034,
+      "maxMilliseconds": 59.5034,
+      "allThreadAllocatedBytes": 45452224,
+      "allocatedBytesPerTick": 2840764,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 625074,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1009,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 9,
+      "maximumColorWidth": 36,
+      "scheduledJobCount": 992,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 995,
+      "constraintCount": 274,
+      "rowCount": 1817,
+      "nonconflictProofCount": 1936,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 274,
+      "surfaceFrictionFallbackCount": 0,
+      "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0",
+      "ticks": [
+        [
+          17,
+          43.4555,
+          2818584,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          45.8542,
+          2873664,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          48.2705,
+          2797624,
+          1,
+          0,
+          0
+        ],
+        [
+          20,
+          44.442,
+          2875712,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          55.1768,
+          2844248,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          39.3339,
+          2847968,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          42.5666,
+          2813120,
+          1,
+          0,
+          0
+        ],
+        [
+          24,
+          48.0013,
+          2868584,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          59.5034,
+          2845904,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          43.1364,
+          2846344,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          36.8157,
+          2853944,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          48.1127,
+          2808416,
+          1,
+          0,
+          0
+        ],
+        [
+          29,
+          38.9631,
+          2838336,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          37.0629,
+          2823952,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          38.3615,
+          2829608,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          38.7351,
+          2818672,
+          1,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "dense64",
+      "preparationAndJobs": "LocalFrames",
+      "meanMilliseconds": 35.02794375,
+      "medianMilliseconds": 35.2934,
+      "p95Milliseconds": 37.2568,
+      "maxMilliseconds": 37.2568,
+      "allThreadAllocatedBytes": 45292944,
+      "allocatedBytesPerTick": 2830809,
+      "collections": [
+        4,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 625074,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1009,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 9,
+      "maximumColorWidth": 36,
+      "scheduledJobCount": 992,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 995,
+      "constraintCount": 274,
+      "rowCount": 1817,
+      "nonconflictProofCount": 1936,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 274,
+      "surfaceFrictionFallbackCount": 0,
+      "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0",
+      "ticks": [
+        [
+          17,
+          34.5405,
+          2772712,
+          1,
+          0,
+          0
+        ],
+        [
+          18,
+          35.4233,
+          2865312,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          36.1911,
+          2820144,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          35.4446,
+          2808576,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          35.2934,
+          2836032,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          35.565,
+          2800656,
+          1,
+          0,
+          0
+        ],
+        [
+          23,
+          33.478,
+          2838296,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          34.6164,
+          2852416,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          33.2992,
+          2845816,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          36.0758,
+          2811896,
+          1,
+          0,
+          0
+        ],
+        [
+          27,
+          36.1916,
+          2878288,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          33.3467,
+          2838680,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          33.305,
+          2817976,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          33.9734,
+          2824176,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          36.4463,
+          2823184,
+          1,
+          0,
+          0
+        ],
+        [
+          32,
+          37.2568,
+          2860912,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "dense64",
+      "preparationAndJobs": "LocalFramesAndFused",
+      "meanMilliseconds": 36.09033125,
+      "medianMilliseconds": 35.0807,
+      "p95Milliseconds": 44.1821,
+      "maxMilliseconds": 44.1821,
+      "allThreadAllocatedBytes": 45292944,
+      "allocatedBytesPerTick": 2830809,
+      "collections": [
+        3,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 625074,
+      "anchorMaxRaw": 0,
+      "axisVectorMaxRaw": 0,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 1009,
+      "worstAnchorJoint": 0,
+      "maxAbsoluteHingeAngleRaw": 0,
+      "localBlockCount": 0,
+      "blockFallbackCount": 0,
+      "colorCount": 9,
+      "maximumColorWidth": 36,
+      "scheduledJobCount": 992,
+      "scheduleReused": false,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 1650,
+      "contactCount": 995,
+      "constraintCount": 274,
+      "rowCount": 1817,
+      "nonconflictProofCount": 1936,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 274,
+      "surfaceFrictionFallbackCount": 0,
+      "finalSaveSha256": "f899a436cb6e0dd9c4ffe82178c94e95363a4264441af67d2d9b61c9a7c843c0",
+      "ticks": [
+        [
+          17,
+          36.2698,
+          2822696,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          33.7764,
+          2857264,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          34.558,
+          2809216,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          40.9097,
+          2774432,
+          1,
+          0,
+          0
+        ],
+        [
+          21,
+          44.1821,
+          2844176,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          35.0103,
+          2824080,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          38.0781,
+          2834080,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          35.2977,
+          2844216,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          34.9656,
+          2821680,
+          1,
+          0,
+          0
+        ],
+        [
+          26,
+          33.5561,
+          2867208,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          35.5373,
+          2862112,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          36.5398,
+          2829376,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          36.1282,
+          2784016,
+          1,
+          0,
+          0
+        ],
+        [
+          30,
+          33.9561,
+          2849472,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          35.0807,
+          2837584,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          33.5994,
+          2855824,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "ragdoll4",
+      "preparationAndJobs": "LegacyBoth",
+      "meanMilliseconds": 5.2756375,
+      "medianMilliseconds": 4.841,
+      "p95Milliseconds": 10.7651,
+      "maxMilliseconds": 10.7651,
+      "allThreadAllocatedBytes": 4304576,
+      "allocatedBytesPerTick": 269036,
+      "collections": [
+        0,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 7401122,
+      "anchorMaxRaw": 1445411,
+      "axisVectorMaxRaw": 76448,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799771902,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 320,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 0,
+      "surfaceFrictionFallbackCount": 0,
+      "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d",
+      "ticks": [
+        [
+          17,
+          4.5748,
+          229632,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          4.6272,
+          237800,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          5.1806,
+          229600,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          4.845,
+          287048,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          5.1121,
+          273016,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          4.5683,
+          254216,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          5.2033,
+          262432,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          4.9644,
+          254200,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          5.6641,
+          254232,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          4.841,
+          254216,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          4.5775,
+          311624,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          4.8213,
+          303464,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          4.7101,
+          246000,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          4.6375,
+          254200,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          10.7651,
+          311632,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          5.3179,
+          336200,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "ragdoll4",
+      "preparationAndJobs": "LocalFrames",
+      "meanMilliseconds": 4.623743750000001,
+      "medianMilliseconds": 4.5541,
+      "p95Milliseconds": 6.5537,
+      "maxMilliseconds": 6.5537,
+      "allThreadAllocatedBytes": 4304488,
+      "allocatedBytesPerTick": 269030.5,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 7401122,
+      "anchorMaxRaw": 1445411,
+      "axisVectorMaxRaw": 76448,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799771902,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 320,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 0,
+      "surfaceFrictionFallbackCount": 0,
+      "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d",
+      "ticks": [
+        [
+          17,
+          4.3874,
+          237800,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          4.3654,
+          229608,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          4.6925,
+          229632,
+          1,
+          0,
+          0
+        ],
+        [
+          20,
+          4.5634,
+          287064,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          4.6106,
+          270600,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          4.3627,
+          262336,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          4.2544,
+          262432,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          4.4058,
+          254200,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          4.4387,
+          254232,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          4.2234,
+          254216,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          4.5646,
+          311624,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          4.5767,
+          303464,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          4.5541,
+          246000,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          6.5537,
+          254200,
+          0,
+          0,
+          0
+        ],
+        [
+          31,
+          4.6751,
+          311608,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          4.7514,
+          340344,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    },
+    {
+      "fixture": "ragdoll4",
+      "preparationAndJobs": "LocalFramesAndFused",
+      "meanMilliseconds": 4.319156249999999,
+      "medianMilliseconds": 4.236,
+      "p95Milliseconds": 4.811,
+      "maxMilliseconds": 4.811,
+      "allThreadAllocatedBytes": 4087776,
+      "allocatedBytesPerTick": 255486,
+      "collections": [
+        1,
+        0,
+        0
+      ],
+      "freshContactMaxRaw": 7401122,
+      "anchorMaxRaw": 1445411,
+      "axisVectorMaxRaw": 76448,
+      "limitViolationMaxRaw": 0,
+      "freshContactCount": 8,
+      "worstAnchorJoint": 7,
+      "maxAbsoluteHingeAngleRaw": 2799771902,
+      "localBlockCount": 56,
+      "blockFallbackCount": 0,
+      "colorCount": 4,
+      "maximumColorWidth": 20,
+      "scheduledJobCount": 256,
+      "scheduleReused": true,
+      "broadphaseBuilds": 2,
+      "narrowphasePasses": 5,
+      "candidatePairCount": 292,
+      "contactCount": 0,
+      "constraintCount": 56,
+      "rowCount": 232,
+      "nonconflictProofCount": 448,
+      "solverNarrowphasePasses": 4,
+      "qualityNarrowphasePasses": 1,
+      "manifoldRefreshes": 0,
+      "speculativeContactCount": 0,
+      "manifoldFallbackCount": 0,
+      "contactManifoldCount": 0,
+      "surfaceFrictionFallbackCount": 0,
+      "finalSaveSha256": "9e42f3b87076b47a09c026b4c9fd0fdc77fa8683c62c051522cfde769a07719d",
+      "ticks": [
+        [
+          17,
+          3.8689,
+          229672,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          4.1,
+          221464,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          4.2227,
+          221432,
+          0,
+          0,
+          0
+        ],
+        [
+          20,
+          3.9557,
+          270608,
+          0,
+          0,
+          0
+        ],
+        [
+          21,
+          4.2949,
+          254208,
+          0,
+          0,
+          0
+        ],
+        [
+          22,
+          4.2303,
+          246048,
+          0,
+          0,
+          0
+        ],
+        [
+          23,
+          4.5143,
+          246088,
+          0,
+          0,
+          0
+        ],
+        [
+          24,
+          4.0598,
+          246088,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          4.0654,
+          237800,
+          0,
+          0,
+          0
+        ],
+        [
+          26,
+          4.236,
+          237808,
+          0,
+          0,
+          0
+        ],
+        [
+          27,
+          4.52,
+          287064,
+          0,
+          0,
+          0
+        ],
+        [
+          28,
+          4.7081,
+          278800,
+          0,
+          0,
+          0
+        ],
+        [
+          29,
+          4.2854,
+          237824,
+          0,
+          0,
+          0
+        ],
+        [
+          30,
+          4.7178,
+          235480,
+          1,
+          0,
+          0
+        ],
+        [
+          31,
+          4.811,
+          311576,
+          0,
+          0,
+          0
+        ],
+        [
+          32,
+          4.5162,
+          328016,
+          0,
+          0,
+          0
+        ]
+      ],
+      "failure": null,
+      "status": "passed"
+    }
+  ],
+  "separateProfileWindows": [
+    {
+      "fixture": "dense64",
+      "preparationAndJobs": "LegacyBoth",
+      "ticks": [
+        [
+          17,
+          40.6539,
+          0.0596,
+          0.1945,
+          0.3141,
+          10.8649,
+          9.462100000000001,
+          15.6317,
+          0.4697,
+          3.652
+        ],
+        [
+          18,
+          36.2423,
+          0.0253,
+          0.1791,
+          0.23240000000000002,
+          10.138200000000001,
+          8.9757,
+          13.175600000000001,
+          0.34550000000000003,
+          3.1666000000000003
+        ],
+        [
+          19,
+          37.8512,
+          0.023200000000000002,
+          0.1708,
+          0.23070000000000002,
+          10.2827,
+          8.8329,
+          14.6576,
+          0.37110000000000004,
+          3.2767
+        ],
+        [
+          20,
+          38.9681,
+          0.0223,
+          0.1583,
+          0.2326,
+          10.484300000000001,
+          9.2425,
+          15.1704,
+          0.3572,
+          3.2963
+        ],
+        [
+          21,
+          40.208,
+          0.0264,
+          0.1796,
+          0.32020000000000004,
+          11.309000000000001,
+          10.2102,
+          14.2995,
+          0.4567,
+          3.4004000000000003
+        ],
+        [
+          22,
+          39.476600000000005,
+          0.0281,
+          0.1714,
+          0.228,
+          11.8506,
+          9.619200000000001,
+          13.9177,
+          0.3624,
+          3.2944
+        ],
+        [
+          23,
+          36.8938,
+          0.0317,
+          0.1998,
+          0.23620000000000002,
+          10.480500000000001,
+          8.4326,
+          13.8185,
+          0.3587,
+          3.3304
+        ],
+        [
+          24,
+          39.0275,
+          0.034,
+          0.1577,
+          0.2727,
+          11.683,
+          9.558900000000001,
+          13.604000000000001,
+          0.4179,
+          3.2934
+        ]
+      ],
+      "meanTotalMilliseconds": 38.665175000000005,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.031325000000000006,
+        "Broadphase": 0.1764,
+        "BodyPreparation": 0.2583625,
+        "Collision": 10.88665,
+        "ConstraintPreparation": 9.2917625,
+        "Solver": 14.284374999999999,
+        "IntegrationAndValidation": 0.3924,
+        "FinalQuality": 3.338775
+      },
+      "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+    },
+    {
+      "fixture": "dense64",
+      "preparationAndJobs": "LocalFrames",
+      "ticks": [
+        [
+          17,
+          36.0414,
+          0.06810000000000001,
+          0.2011,
+          0.2316,
+          10.061,
+          6.5891,
+          13.6174,
+          0.41700000000000004,
+          4.851100000000001
+        ],
+        [
+          18,
+          39.0683,
+          0.027600000000000003,
+          0.2096,
+          0.3024,
+          11.9437,
+          7.6907000000000005,
+          15.3289,
+          0.3749,
+          3.1857
+        ],
+        [
+          19,
+          37.1557,
+          0.0233,
+          0.15460000000000002,
+          0.23040000000000002,
+          10.277000000000001,
+          6.6322,
+          16.020400000000002,
+          0.35450000000000004,
+          3.4598
+        ],
+        [
+          20,
+          37.563700000000004,
+          0.022500000000000003,
+          0.1635,
+          0.2793,
+          11.443900000000001,
+          6.9123,
+          15.035400000000001,
+          0.4086,
+          3.2928
+        ],
+        [
+          21,
+          35.9122,
+          0.0207,
+          0.1575,
+          0.2346,
+          10.2202,
+          6.6618,
+          13.486500000000001,
+          0.37,
+          4.7549
+        ],
+        [
+          22,
+          35.4581,
+          0.027100000000000003,
+          0.19410000000000002,
+          0.24650000000000002,
+          10.313500000000001,
+          6.7485,
+          14.285400000000001,
+          0.3507,
+          3.2865
+        ],
+        [
+          23,
+          33.9041,
+          0.0216,
+          0.1597,
+          0.23170000000000002,
+          10.3663,
+          6.4032,
+          13.215200000000001,
+          0.3569,
+          3.1449000000000003
+        ],
+        [
+          24,
+          34.3633,
+          0.0263,
+          0.1585,
+          0.233,
+          10.2337,
+          6.6117,
+          13.3946,
+          0.36300000000000004,
+          3.3386
+        ]
+      ],
+      "meanTotalMilliseconds": 36.183350000000004,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.029650000000000003,
+        "Broadphase": 0.174825,
+        "BodyPreparation": 0.2486875,
+        "Collision": 10.607412499999999,
+        "ConstraintPreparation": 6.7811875,
+        "Solver": 14.297975,
+        "IntegrationAndValidation": 0.37445000000000006,
+        "FinalQuality": 3.6642875
+      },
+      "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+    },
+    {
+      "fixture": "dense64",
+      "preparationAndJobs": "LocalFramesAndFused",
+      "ticks": [
+        [
+          17,
+          33.400600000000004,
+          0.021,
+          0.1521,
+          0.2349,
+          10.1136,
+          6.713,
+          12.2832,
+          0.36250000000000004,
+          3.5162
+        ],
+        [
+          18,
+          32.6366,
+          0.0279,
+          0.1605,
+          0.2313,
+          10.176,
+          6.5505,
+          11.9258,
+          0.36260000000000003,
+          3.1984000000000004
+        ],
+        [
+          19,
+          34.5477,
+          0.028200000000000003,
+          0.2792,
+          0.3034,
+          10.7371,
+          6.914000000000001,
+          12.6773,
+          0.403,
+          3.2014
+        ],
+        [
+          20,
+          32.8714,
+          0.0291,
+          0.16540000000000002,
+          0.23290000000000002,
+          10.1064,
+          6.589,
+          12.055,
+          0.3574,
+          3.3332
+        ],
+        [
+          21,
+          34.8507,
+          0.0324,
+          0.1579,
+          0.2421,
+          11.0939,
+          7.0799,
+          12.1317,
+          0.3718,
+          3.7358000000000002
+        ],
+        [
+          22,
+          33.4084,
+          0.0229,
+          0.1733,
+          0.22920000000000001,
+          10.2386,
+          6.6443,
+          12.0539,
+          0.4001,
+          3.6419
+        ],
+        [
+          23,
+          34.3294,
+          0.027,
+          0.1752,
+          0.256,
+          10.819,
+          6.934200000000001,
+          12.2918,
+          0.39590000000000003,
+          3.4255
+        ],
+        [
+          24,
+          37.5268,
+          0.0267,
+          0.26980000000000004,
+          0.2902,
+          11.3217,
+          6.7656,
+          14.214300000000001,
+          0.4325,
+          4.2028
+        ]
+      ],
+      "meanTotalMilliseconds": 34.19645,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.0269,
+        "Broadphase": 0.191675,
+        "BodyPreparation": 0.25250000000000006,
+        "Collision": 10.5757875,
+        "ConstraintPreparation": 6.773812500000001,
+        "Solver": 12.454125000000001,
+        "IntegrationAndValidation": 0.38572500000000004,
+        "FinalQuality": 3.5319
+      },
+      "finalSaveSha256": "fa9256270b376eef1799e543307e42346734b4f0eb0c4f0cffc27018eb10b8b5"
+    },
+    {
+      "fixture": "ragdoll4",
+      "preparationAndJobs": "LegacyBoth",
+      "ticks": [
+        [
+          17,
+          4.3317000000000005,
+          0.0115,
+          0.0472,
+          0.166,
+          0.2489,
+          1.1594,
+          2.301,
+          0.2614,
+          0.13470000000000001
+        ],
+        [
+          18,
+          4.0129,
+          0.013600000000000001,
+          0.041800000000000004,
+          0.1456,
+          0.199,
+          1.0727,
+          2.1666000000000003,
+          0.23970000000000002,
+          0.13290000000000002
+        ],
+        [
+          19,
+          4.4129000000000005,
+          0.010400000000000001,
+          0.045700000000000005,
+          0.1837,
+          0.24980000000000002,
+          1.183,
+          2.3407,
+          0.2664,
+          0.1317
+        ],
+        [
+          20,
+          4.3722,
+          0.0094,
+          0.0451,
+          0.15710000000000002,
+          0.20900000000000002,
+          1.1671,
+          2.4057,
+          0.24180000000000001,
+          0.136
+        ],
+        [
+          21,
+          4.2703,
+          0.0194,
+          0.0616,
+          0.1584,
+          0.21930000000000002,
+          1.1791,
+          2.2383,
+          0.251,
+          0.14200000000000002
+        ],
+        [
+          22,
+          4.1221000000000005,
+          0.0123,
+          0.0483,
+          0.1587,
+          0.2101,
+          1.1565,
+          2.1476,
+          0.24230000000000002,
+          0.1449
+        ],
+        [
+          23,
+          4.083200000000001,
+          0.017,
+          0.050800000000000005,
+          0.1521,
+          0.20950000000000002,
+          1.1749,
+          2.0838,
+          0.2489,
+          0.1443
+        ],
+        [
+          24,
+          4.0802000000000005,
+          0.0105,
+          0.049600000000000005,
+          0.1577,
+          0.2152,
+          1.1825,
+          2.0833,
+          0.2444,
+          0.1359
+        ]
+      ],
+      "meanTotalMilliseconds": 4.2106875,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.0130125,
+        "Broadphase": 0.0487625,
+        "BodyPreparation": 0.15991249999999999,
+        "Collision": 0.22010000000000002,
+        "ConstraintPreparation": 1.1594000000000002,
+        "Solver": 2.2208750000000004,
+        "IntegrationAndValidation": 0.2494875,
+        "FinalQuality": 0.1378
+      },
+      "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+    },
+    {
+      "fixture": "ragdoll4",
+      "preparationAndJobs": "LocalFrames",
+      "ticks": [
+        [
+          17,
+          4.3303,
+          0.0112,
+          0.0456,
+          0.1574,
+          0.2071,
+          1.1212,
+          2.4025000000000003,
+          0.2457,
+          0.138
+        ],
+        [
+          18,
+          4.48,
+          0.0135,
+          0.0429,
+          0.1477,
+          0.2101,
+          1.1028,
+          2.4221,
+          0.2846,
+          0.2541
+        ],
+        [
+          19,
+          4.9057,
+          0.0142,
+          0.0523,
+          0.2149,
+          0.2896,
+          1.3871,
+          2.491,
+          0.3154,
+          0.1389
+        ],
+        [
+          20,
+          4.8794,
+          0.0122,
+          0.042300000000000004,
+          0.1734,
+          0.2576,
+          1.4528,
+          2.5054000000000003,
+          0.2874,
+          0.14600000000000002
+        ],
+        [
+          21,
+          4.0822,
+          0.024,
+          0.043000000000000003,
+          0.1486,
+          0.2131,
+          1.1829,
+          2.0653,
+          0.248,
+          0.156
+        ],
+        [
+          22,
+          4.429600000000001,
+          0.0119,
+          0.047900000000000005,
+          0.1598,
+          0.2222,
+          1.1752,
+          2.4165,
+          0.24750000000000003,
+          0.1474
+        ],
+        [
+          23,
+          4.3293,
+          0.015300000000000001,
+          0.053700000000000005,
+          0.1549,
+          0.20650000000000002,
+          1.1826,
+          2.3222,
+          0.2506,
+          0.1421
+        ],
+        [
+          24,
+          4.4588,
+          0.0123,
+          0.042100000000000005,
+          0.1633,
+          0.2466,
+          1.3456000000000001,
+          2.1983,
+          0.2787,
+          0.1705
+        ]
+      ],
+      "meanTotalMilliseconds": 4.486912500000001,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.014325000000000001,
+        "Broadphase": 0.04622500000000001,
+        "BodyPreparation": 0.165,
+        "Collision": 0.23160000000000003,
+        "ConstraintPreparation": 1.2437750000000003,
+        "Solver": 2.3529125,
+        "IntegrationAndValidation": 0.2697375,
+        "FinalQuality": 0.16162500000000002
+      },
+      "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+    },
+    {
+      "fixture": "ragdoll4",
+      "preparationAndJobs": "LocalFramesAndFused",
+      "ticks": [
+        [
+          17,
+          4.7914,
+          0.0103,
+          0.0466,
+          0.1557,
+          0.2071,
+          1.1015000000000001,
+          2.7509,
+          0.3844,
+          0.1332
+        ],
+        [
+          18,
+          4.1796,
+          0.0112,
+          0.040400000000000005,
+          0.1464,
+          0.1942,
+          1.0685,
+          2.3427000000000002,
+          0.2403,
+          0.13470000000000001
+        ],
+        [
+          19,
+          4.015000000000001,
+          0.0143,
+          0.0478,
+          0.1456,
+          0.1955,
+          1.0655000000000001,
+          2.1638,
+          0.24580000000000002,
+          0.1358
+        ],
+        [
+          20,
+          5.173500000000001,
+          0.01,
+          0.046,
+          0.1573,
+          0.2156,
+          1.4131,
+          2.8172,
+          0.28700000000000003,
+          0.2262
+        ],
+        [
+          21,
+          5.472,
+          0.0252,
+          0.053000000000000005,
+          0.1928,
+          0.2758,
+          1.6296000000000002,
+          2.8556,
+          0.2806,
+          0.15760000000000002
+        ],
+        [
+          22,
+          4.5102,
+          0.0117,
+          0.0533,
+          0.1814,
+          0.2434,
+          1.3626,
+          2.2275,
+          0.2888,
+          0.1403
+        ],
+        [
+          23,
+          4.0722000000000005,
+          0.009600000000000001,
+          0.0398,
+          0.1462,
+          0.215,
+          1.1472,
+          2.1342000000000003,
+          0.23870000000000002,
+          0.1403
+        ],
+        [
+          24,
+          3.9400000000000004,
+          0.0094,
+          0.040600000000000004,
+          0.1449,
+          0.2019,
+          1.1618000000000002,
+          2.0048,
+          0.24130000000000001,
+          0.134
+        ]
+      ],
+      "meanTotalMilliseconds": 4.5192375,
+      "meanPhaseMilliseconds": {
+        "InputAndCopy": 0.012712500000000002,
+        "Broadphase": 0.045937500000000006,
+        "BodyPreparation": 0.1587875,
+        "Collision": 0.21856250000000002,
+        "ConstraintPreparation": 1.243725,
+        "Solver": 2.4120874999999997,
+        "IntegrationAndValidation": 0.2758625,
+        "FinalQuality": 0.15026250000000002
+      },
+      "finalSaveSha256": "77ba2054b64695d532b9cd41d5407611d1432e3f0e274b4ab451ce88a11066e8"
+    }
+  ],
+  "scope": "Same frozen product LegacyBoth\u2192LocalFrames\u2192LocalFramesAndFused, Surface/Swept/LocalBlocks/Colored Jobs4, scalar prepared Box collision and local Body access unchanged; warm16/measure16 naturalGC/JIT. Main clocks disabled, raw samples/all-thread allocation and actual jobs retained. Opposite-variant replay and independent every measured-Tick quality outside timing. Separate warm16/profile8 diagnosis: ConstraintPreparation includes WarmStart, Solver includes scheduler wait and warm-state finish, FinalQuality remains legacy fresh geometry. Local matrices share exact conjugate Transform inside a phase; single-range colors fuse range/finish callbacks, wide colors and the old graph-budget fallback retain their former structure. No SIMD, pure arithmetic/scheduler attribution or long-term/host64Hz certification.",
+  "status": "passed"
+}

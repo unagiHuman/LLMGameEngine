@@ -56,10 +56,64 @@ public sealed partial class BatchedRigidWorld
         if (limit < 0 || limit > MaximumContacts) throw new ArgumentOutOfRangeException(nameof(limit));
         _contactBufferLimitForProbe = limit;
     }
+    internal void SetLegacyPreparationAndJobsForProbe(bool legacyFrames, bool legacyGraph)
+    {
+        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+        _acceptedSolver.LegacyLocalFramePreparation = legacyFrames;
+        _candidateSolver.LegacyLocalFramePreparation = legacyFrames;
+        _acceptedSolver.SetLegacyColorGraphForProbe(legacyGraph);
+        _candidateSolver.SetLegacyColorGraphForProbe(legacyGraph);
+    }
+    internal void SetScheduledFaultColorForProbe(int minimumWidth, int maximumWidth)
+    {
+        if (_stepping) throw new RigidBodyException("BATCHED_REENTRANT");
+        _acceptedSolver.SetScheduledFaultColorForProbe(minimumWidth, maximumWidth);
+        _candidateSolver.SetScheduledFaultColorForProbe(minimumWidth, maximumWidth);
+    }
+    internal string? ScheduledFaultExpectedCodeForProbe => _candidateSolver.ScheduledFaultExpectedCodeForProbe;
+    internal int ScheduledFaultWidthForProbe => _candidateSolver.ScheduledFaultWidthForProbe;
 }
 
 internal sealed partial class BatchedConstraintSolver
 {
+    private int _probeFaultMinimumWidth, _probeFaultMaximumWidth;
+    private int _probeFaultFirstOrdinal = -1, _probeFaultLastOrdinal = -1;
+    private int _probeFaultWidth;
+    internal string? ScheduledFaultExpectedCodeForProbe => _probeFaultFirstOrdinal < 0 ? null : ScheduledFaultCode(_probeFaultFirstOrdinal);
+    internal int ScheduledFaultWidthForProbe => _probeFaultWidth;
+    internal void SetScheduledFaultColorForProbe(int minimumWidth, int maximumWidth)
+    {
+        if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
+        if (!(minimumWidth == 0 && maximumWidth == 0)
+            && (minimumWidth < 2 || maximumWidth < minimumWidth
+                || maximumWidth > BatchedRigidWorld.MaximumContacts + BatchedRigidWorld.MaximumJoints))
+            throw new ArgumentOutOfRangeException(nameof(minimumWidth));
+        _probeFaultMinimumWidth = minimumWidth; _probeFaultMaximumWidth = maximumWidth;
+        _probeFaultFirstOrdinal = _probeFaultLastOrdinal = -1;
+        _probeFaultWidth = 0;
+    }
+    private void PrepareScheduledFaultForProbe()
+    {
+        _probeFaultFirstOrdinal = _probeFaultLastOrdinal = -1;
+        _probeFaultWidth = 0;
+        if (_probeFaultMinimumWidth == 0) return;
+        for (int color = 0; color < ColorCount; color++)
+            if (_scheduleWidths[color] >= _probeFaultMinimumWidth && _scheduleWidths[color] <= _probeFaultMaximumWidth)
+            {
+                _probeFaultFirstOrdinal = _scheduleOrder[_scheduleStarts[color]];
+                _probeFaultLastOrdinal = _scheduleOrder[_scheduleStarts[color + 1] - 1];
+                _probeFaultWidth = _scheduleWidths[color];
+                return;
+            }
+        throw new RigidBodyException("BATCHED_PROBE_COLOR_MISSING");
+    }
+    private void ThrowScheduledFaultForProbe(int ordinal)
+    {
+        if (ordinal == _probeFaultFirstOrdinal || ordinal == _probeFaultLastOrdinal)
+            throw new RigidBodyException(ScheduledFaultCode(ordinal));
+    }
+    private static string ScheduledFaultCode(int ordinal) => "BATCHED_PROBE_SCHEDULED_FAILURE_" + ordinal;
+
     internal void ForcePreparedSurfaceFallbackForProbe()
     {
         for (int i = 0; i < ContactManifoldCount; i++)

@@ -26,6 +26,15 @@ internal sealed partial class BatchedConstraintSolver
     private int _scheduleGraphIterations;
     private BatchedBodyStore? _scheduledStore;
     private ExceptionDispatchInfo? _scheduledFailure;
+    private bool _legacyColorGraphForProbe;
+
+    internal void SetLegacyColorGraphForProbe(bool legacy)
+    {
+        if (_scheduledStore is not null) throw new RigidBodyException("BATCHED_COLOR_ACTIVE");
+        if (_legacyColorGraphForProbe == legacy) return;
+        _legacyColorGraphForProbe = legacy;
+        _scheduleGraph = null; _scheduleGraphIterations = 0;
+    }
 
     internal int ColorCount { get; private set; }
     internal int MaximumColorWidth { get; private set; }
@@ -49,6 +58,7 @@ internal sealed partial class BatchedConstraintSolver
         for (int color = 0; color < ColorCount; color++)
             MaximumColorWidth = Math.Max(MaximumColorWidth, _scheduleWidths[color]);
         ProveSchedule(store.Count);
+        PrepareScheduledFaultForProbe();
     }
 
     private void EnsureScheduleBuffers(int groups, int bodies, int contacts)
@@ -238,6 +248,14 @@ internal sealed partial class BatchedConstraintSolver
             {
                 int begin = _scheduleStarts[color], width = _scheduleWidths[color];
                 int rangeCount = (width + ScheduledRangeSize - 1) / ScheduledRangeSize;
+                if (!_legacyColorGraphForProbe && rangeCount == 1)
+                {
+                    // This color already has only one serial range. Keep its exact
+                    // constraint order and canonical failure scan, using one callback
+                    // rather than a range node followed by a separate finish node.
+                    previous = [graph.Add(() => ExecuteScheduledSingleRangeColor(begin, width), previous)];
+                    continue;
+                }
                 var ranges = new JobHandle[rangeCount];
                 for (int range = 0; range < rangeCount; range++)
                 {
@@ -250,6 +268,12 @@ internal sealed partial class BatchedConstraintSolver
         return graph;
     }
 
+    private void ExecuteScheduledSingleRangeColor(int start, int count)
+    {
+        ExecuteScheduledRange(start, count);
+        FinishScheduledColor(start, count);
+    }
+
     private void ExecuteScheduledRange(int start, int count)
     {
         if (_scheduledFailure is not null) return;
@@ -257,7 +281,11 @@ internal sealed partial class BatchedConstraintSolver
         for (int position = start; position < start + count; position++)
         {
             int ordinal = _scheduleOrder[position];
-            try { ExecuteScheduledConstraint(store, ordinal); }
+            try
+            {
+                ThrowScheduledFaultForProbe(ordinal);
+                ExecuteScheduledConstraint(store, ordinal);
+            }
             catch (Exception error) { _scheduleFailures[ordinal] = ExceptionDispatchInfo.Capture(error); }
         }
     }

@@ -1,5 +1,40 @@
 # 数千Body対応の進捗
 
+最新は18.4bの[拘束準備と単一range Jobs](../spec/physics-preparation-jobs-v1.md)。接触点／面centroidのconjugate行列を準備phase内だけBody別に共有し、幅16以下の色のrange＋finishを一つのJobへまとめた。172同sourceのCore／Nativeで162組完全Save・統計比較、worker8Tick、Load／Fork64Step、worker失敗注入／late失敗の保持・drain・retryと全verify bytesが一致。dense別profileの準備は旧→行列共有で9.292→6.781／17.293→12.842ms、rag Jobs320→256、混在160→128。dense観測最大／末尾Jobs992維持で融合の速度寄与は未確定、rag別profileとNative p95の悪化も保持する。実験Batched内に採用、密集64Hz未達。次は面準備の対角応答再利用、cold Spec／一般bulk／SIMDは残る。以下18.4a以前の「最新」「次」は各時点の履歴。
+
+## 工程18.4b：拘束準備の局所行列共有と単一range Jobs融合
+
+2026-10-10の「つぎよろ」に従い、開始HEAD `94d435f` のphysics checkoutを再利用した。接触点localA/Bと面centroidの元 `Conjugate().Rotate` を、同じconjugate quaternionから作るBody別行列へまとめる。Rotateと同じToMatrix3→Transform、checked／RNEと初回評価位置を維持し、元のforward行列transposeで代用しない。各Solver ownerが私有行列／validを持ち、毎Prepareでvalidを破棄、lazy初回生成する。準備中の姿勢は不変で、次substep・再試行では生成し直す。ResetFrom／Snapshotへ派生行列をコピーしない。
+
+Jobsは変更前から全色・全反復を一つのgraphへまとめ、Schedule／Completeはsubstepごとに一回だった。今回削るのは幅16以下の色の別finish nodeであり、同じrange順→canonical失敗scanを一つのcallbackで実行する。幅17以上の並列range＋join、色間の依存barrier、旧1024node予算でのserial fallback、全worker drain後の候補Store解放を維持する。公開設定・v4／fingerprint・数値順を変えず、ScheduledJobCountだけは実node数の派生統計として減り得る。
+
+### 必要な差分確認
+
+`eng/verify-physics-batched-foundation.ps1 -Probe PreparationJobs`。Core／Physics／Probeの172凍結source、Windows x64 CoreCLR／NativeAOTでBuild成功・compiler診断0。最終workspace172fileも凍結manifestと一致。両verify全bytesのSHAは `34a32ef60670acc5f153d7411292b208c1fcc904f26687b06e2a08bc96f94fb5` と一致した。identityのscope文言は実際に存在するfocused field照合へ修正し、実行していないmath／codec suiteを認証しない。
+
+同productの旧準備／旧graph、行列共有／旧graph、行列共有／融合graphの三構成。9fixture81Tickで旧→二構成の完全Save＋ScheduledJobCount以外の統計162組が一致した。dense64／rag4、回転raw／Geometry混在、spin／Point、static A/B共有、実Speculative再試行1回を含む。追加Jobs1／2各4Tick（計8）、Load／Fork各末尾4Tick（計64Step）も一致し、fresh接触1/128m・Joint1/64を維持した。
+
+共有static支持Box32＋Ball16のfixtureは実際にwide32／narrow16の二色を持ち、旧160→新128Jobs/Tick。rag4の観測最大／末尾Jobsは320→256、denseは992を維持した。wide／narrow各旧新の4caseで、選択色の最初／最後に異なる失敗を注入し、実range catch／FinishColorがcanonical最初のCodeを採ること、Tick／統計／完全Save保持、drain後scheduler再利用、注入解除後のretry Save一致を確認した。自然な算術overflowの新規認証ではない。Solver後のlate `DYNAMICS_BOUNDS` も保持・drain／retryが一致。成功済み数学／codec／Box kernel／GPU／Console／SDK suiteは反復しない。Nativeは既知sandbox TaskHost制約を避け、同source・local packageだけを制限外publishした。
+
+### 同productの短窓費用と採用判断
+
+Surface／Swept／LocalBlocks／Colored Jobs4、prepared Box／面Body local、sub4×iter8を固定。以下は旧→行列共有→行列共有＋融合、warm16／measure16、自然GC／JIT、主窓の工程時計は無効。対向経路の完全最終Saveと全測定Tickの独立fresh品質は計測外。16sampleのp95は今回の最大と同じ。前工程の倍率と合算しない。
+
+|Runtime／fixture|平均ms：旧→共有→共有＋融合|中央値ms：旧→共有→共有＋融合|p95／最大ms：旧→共有→共有＋融合|割当B/Tick：旧→共有→共有＋融合|
+|---|---:|---:|---:|---:|
+|Core dense64|44.236975→35.02794375→36.09033125|43.1364→35.2934→35.0807|59.5034→37.2568→44.1821|2,840,764→2,830,809→2,830,809|
+|Native dense64|67.68145→67.42043125→57.9029125|64.0023→63.9691→56.1411|84.995→113.3817→64.7397|2,818,171.5→2,818,169→2,818,169|
+|Core rag4|5.2756375→4.62374375→4.31915625|4.841→4.5541→4.236|10.7651→6.5537→4.811|269,036→269,030.5→255,486|
+|Native rag4|7.67524375→7.470475→7.1319875|7.6303→7.0351→6.9096|8.7603→9.204→9.197|314,854.5→314,830.5→301,462|
+
+別warm16／profile8のdense準備はCore9.2917625→6.7811875→6.7738125ms、Native17.29335→12.8415375→11.7146375ms。旧→行列共有の約27.0%／25.7%減は重複行列生成の削減と整合する。Totalは38.665175→36.18335→34.19645／67.129→63.8157→58.1160625ms、Solver（Jobs待ち／warm finish込み）は14.284375→14.297975→12.454125／21.1232125→21.621675→20.25775ms。最大／末尾Jobs992は同じで、全測定Tickのnode内訳は記録していないため、Solver時間差を融合の効果と断定しない。
+
+rag別profile TotalはCore4.2106875→4.4869125→4.5192375、Native7.0676875→7.2467→7.1613875msで旧より悪化した。Solverも2.220875→2.3529125→2.4120875／3.238775→3.334125→3.3549875msで改善を裏付けない。Native主窓ragの最大も8.7603→9.197msへ悪化し、dense行列共有のみの113.3817ms外れ値を保持する。計測順・JIT／GC／温度の寄与を未分離とし、安定倍率や純粋な同期費用の認証にはしない。
+
+完全数値一致、両runtimeの準備重複削減、rag／混在のnode削減とrag割当約13.4KB/Tick減を根拠に、実験Batched内で採用する。既定Point／旧World／制作入口は維持。新構成dense平均36.090／57.903msで、64Hzの15.625ms／512ragdoll／全active数千Body／host・長期は未達・未認証。次の小さい施策は、面のMakeRowで求めた対角kを直後の同一BlockMetric(X,X)／(Y,Y)へ再利用する案。warmのcanonical索引、cold Spec距離、一般bulk／SIMDとactive／ECS制作移行は後続として区別する。
+
+原本は `artifacts/physics-large-world/stage18-preparation-jobs-v1/` の両runtime verify／cost、source/product ledger、runtime identity、completion、cleanupへ保存した。私有source／Build／product／CLI cacheの164,794,937bytes（約165MB）を削除し、約207KBの13小JSONだけを残した。削除量・保持量はcleanup.jsonへ記録し、共有tools／packagesと旧工程の証拠は維持する。
+
 最新は18.4aの[Box型別処理と出力再利用](../spec/physics-box-bulk-workspace-v1.md)。単一Boxの現在行列／raw軸をphase共有し、SAT／clip／Plane作業領域と接触出力を再利用する。170同sourceのCore／Nativeでkernel接触全field、89Tick完全Save、worker16Tick、Load／Fork56Stepと全verify bytesが一致。dense64の同product短窓平均42.649→35.536／66.499→60.958ms、割当約68%減。rag4の別profile悪化を保持し一般速度倍率にはしない。実験Swept内で採用、64Hz未達。次は拘束準備の共有とJobs同期費用の削減を検討し、cold Spec距離／一般bulk・SIMDは残務。以下18.3d以前の「最新」「次」は各時点の履歴。
 
 ## 工程18.4a：Box判定の作業領域と接触出力の再利用

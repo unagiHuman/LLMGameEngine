@@ -72,8 +72,8 @@ internal sealed partial class BatchedConstraintSolver
             {
                 offsetA = Mean(ax, ay, az, eligible); offsetB = Mean(bx, by, bz, eligible); planePoint = Mean(px, py, pz, eligible);
                 int a = _contacts[first].Normal.A, b = _contacts[first].Normal.B;
-                surface.LocalA = store.Orientation[a].Conjugate().Rotate(offsetA);
-                surface.LocalB = b < 0 ? planePoint : store.Orientation[b].Conjugate().Rotate(offsetB);
+                surface.LocalA = TransformToLocalFrame(store, a, offsetA);
+                surface.LocalB = b < 0 ? planePoint : TransformToLocalFrame(store, b, offsetB);
                 (surface.TangentX, surface.TangentY) = RigidFrictionSolver.Tangents(normal);
                 surface.X = PointRow(store, a, b, offsetA, offsetB, surface.TangentX, 0, settings.SoftnessRaw,
                     -MaximumSurfaceImpulse, MaximumSurfaceImpulse);

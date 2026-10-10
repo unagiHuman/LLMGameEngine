@@ -93,7 +93,8 @@ internal sealed partial class BatchedConstraintSolver
         if (settings.ContactSolveMode != _contactSolveMode) throw new RigidBodyException("BATCHED_SOLVER_OWNER");
         if (hRaw != S / (64 * settings.Substeps)) throw new RigidBodyException("BATCHED_STEP_SIZE");
         if (manifold is not null && manifold.Length != contacts.Length) throw new RigidBodyException("BATCHED_MANIFOLD_GEOMETRY");
-        EnsureCapacity(contacts.Length); _warmIndex.Clear();
+        EnsureCapacity(contacts.Length);
+        BeginLocalFramePreparation(store.Count); _warmIndex.Clear();
         for (int i = 0; i < _warmCount; i++) _warmIndex.Add(_warm[i].Key, i);
         ContactCount = _ballCount = _hingeCount = 0; _frictionRaw = settings.FrictionRaw;
         ContactKey previous = default;
@@ -109,8 +110,8 @@ internal sealed partial class BatchedConstraintSolver
             var ra = manifold is null ? contact.Point - store.Position[a] : manifold[i].OffsetA;
             var rb = manifold is null ? (b < 0 ? default : contact.Point - store.Position[b]) : manifold[i].OffsetB;
             bool separated = manifold is not null && manifold[i].SignedSeparationRaw > 0;
-            var localA = store.Orientation[a].Conjugate().Rotate(ra);
-            var localB = b < 0 ? contact.Point : store.Orientation[b].Conjugate().Rotate(rb);
+            var localA = TransformToLocalFrame(store, a, ra);
+            var localB = b < 0 ? contact.Point : TransformToLocalFrame(store, b, rb);
             bool surface = _contactSolveMode == BatchedContactSolveMode.SurfaceManifolds;
             var (x, y) = surface ? (default(PhysicsVector3), default(PhysicsVector3)) : RigidFrictionSolver.Tangents(contact.Normal);
             long target = separated ? -(Fix64.FromRaw(manifold![i].SignedSeparationRaw) / Fix64.FromRaw(hRaw)).Raw

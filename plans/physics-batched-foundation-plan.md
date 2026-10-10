@@ -42,6 +42,7 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 |18.3c（追加）|接触面共有2×2摩擦／ねじれと群単位Jobs|全法線点を保持し、worker／Load／Fork／面warmの完全一致、滑り／spin／stack／rest energy、同product Point→Surfaceの短窓を確認|
 |18.3d（追加）|面内Body一度gather／局所Q32更新／末scatter、工程別診断|旧新完全Save153Tick、worker64Tick、Load／Fork112Step、static共有とfallback／失敗保持。両runtimeの同product比較で因果未確定・横ばいも記録|
 |18.4a（第一段階）|Box型別prepared判定、clip／出力／contact buffer再利用|170同source両runtimeのkernel全field／完全Save89Tick／worker16／Load・Fork56一致、容量失敗保持。dense短窓平均改善・割当約68%減、rag別profile悪化も保持。scalar、cold Spec／一般bulk／SIMDは残る|
+|18.4b（追加）|準備phaseのconjugate行列共有、幅16以下のrange＋finish Job融合|172同source両runtimeの全Save・統計162組／worker8／Load・Fork64一致、注入worker失敗とlate失敗の保持・drain・retry。dense準備削減、rag320→256／混在160→128Jobs。別profile／p95悪化も保持、密集64Hz未達|
 |18.4|形状pair別のbulk Narrowphase、数値bundleのSIMD適性評価|Sphere／Capsule／Box混在の同入力品質、Core／AOT、scalar対照。固定Q32のoverflow／RNEを守る|
 |18.5|active／sleep owner、安定handle／topology編集、大規模Jointと独立Island|8→32→128→256→512組を段階測定。全activeとsleep率を別記録、数値／保存容量だけで速度を保証しない|
 |18.6|一般ECS／共有Ragdoll／Game／Lab／Console／SDK、Controller／CCD／他Joint移行|Physics＋ECSのatomic公開、途中保存とRestart、試遊fixed loopを接続。対応範囲別に旧入口から切替|
@@ -85,3 +86,9 @@ Body全体をSoAと呼ぶのは参照実装に一致しない。[BodySet](https:
 2026-10-10の「つぎよろしく」で[Box workspace契約](../spec/physics-box-bulk-workspace-v1.md)を実装した。phaseで現在Box行列／raw軸を一度準備し、従来と同じSAT／clip／Planeを私有workspaceへ出力する。Worldも接触bufferを実件数Spanで同期Prepareへ渡す。170同sourceのCore／Nativeで234pair／48Plane／Geometry4組合せの全接触field、89Tick完全Save、worker16、Load／Fork56Step、容量とlate失敗保持が一致。両verify全bytesも一致した。
 
 同product短窓のdense64平均は42.649→35.536／66.499→60.958ms、割当約68%減。Core中央値は約5.3%減で平均倍率を一般化せず、rag4の別profile悪化を保持する。完全一致と密集割当削減として実験Swept内で採用し、既定Point／旧World／制作入口を維持する。次は拘束準備とJobs同期費用の共有・削減候補。edge BigInteger、Speculative初回cold距離、一般形状bulk／SIMDは残り、18.4全体／64Hz／512の完了ではない。結果と私有cache整理は[進捗](physics-large-world-progress.md)へ記録し、成功した今回のsuiteを反復しない。
+
+## 18.4b：準備の局所行列共有と単一range Jobs融合（追加）
+
+2026-10-10の「つぎよろ」で[準備／Jobs契約](../spec/physics-preparation-jobs-v1.md)を実装した。接触点／面centroidのconjugate行列をBody別にlazy共有し、phaseごとに破棄して同じQ32 Transformを行う。既存の全色・全反復一graphは維持し、幅16以下のrange＋finishだけ一callbackへ融合。wide並列、canonical例外選択、旧node予算、drainと候補保持を維持する。
+
+172同source Core／Nativeの完全Save・統計162組、worker8Tick、Load／Fork64Step、注入worker失敗／late失敗・再試行と全verify bytes一致。dense別profile準備は旧→共有9.292→6.781／17.293→12.842ms、rag320→256／混在160→128Jobs。主窓新dense36.090／57.903msで64Hz未達。rag別profile・Native p95悪化とdense観測最大／末尾992Jobs維持も記録し、普遍的倍率・純同期利益へ読み替えない。実験Batched内の完全一致・準備重複とnode／割当削減として採用する。次は面の対角応答再利用、cold Spec／一般bulk／SIMD／activeとECS制作移行は後続。[結果と今回のcache整理](physics-large-world-progress.md)を参照し、成功した限定確認を反復しない。
