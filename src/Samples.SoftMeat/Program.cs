@@ -13,7 +13,7 @@ namespace Samples.SoftMeat;
 internal sealed record Wire(string Kind, SharedGpuConnection? Connection=null, SharedGpuFrame? Frame=null,
     SharedGpuRelease? Release=null, MouseState? Input=null, SharedGpuResources? Resources=null,
     SharedGpuPresentObservation? Present=null, bool Capture=false, string? Title=null, string? Failure=null);
-internal sealed record FrameRow(int Frame, bool Warmup, bool Cutting, bool CutAccepted, string CutReason,
+internal readonly record struct FrameRow(int Frame, bool Warmup, bool Cutting, bool CutAccepted, string CutReason,
     int AffectedTets, int Nodes, int Tets, int Pieces, bool Grabbed, int CutTriangles, double InputMs, double CutMs, double PhysicsMs,
     double MeshMs, double DrawMs, double PresentReplyMs, double WorkMs, double IntervalMs,
     double MinimumVolumeRatio, double MaximumStrain, long AppliedSteps, long RejectedSteps,
@@ -116,7 +116,7 @@ internal static class Program
         int limit=int.Parse(options.GetValueOrDefault("--frames",bench?"1800":"0"));
         int warmup=int.Parse(options.GetValueOrDefault("--warmup","180"));
         if(limit<0||limit>36000||warmup<0||warmup>1200) throw new ArgumentException("MEAT_FRAME_LIMIT");
-        var rows=new List<FrameRow>(limit>0?limit:4096);
+        var rows=new List<FrameRow>(limit>0?limit+warmup:4096);
         var cuts=new List<object>();
         var inputEvents=new List<object>();
         var sliceCycles=new List<object>();

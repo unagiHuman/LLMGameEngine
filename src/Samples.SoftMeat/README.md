@@ -4,6 +4,8 @@
 
 1〜2cmの一枚を切り、たわんでまな板に倒れる追加モードは、`-Slice`で起動する。Sで肉塊を戻して有限刃の切断を開始する。既定は1.5cm、`-ThicknessMm 10`〜`20`で厚さを選べる。左でつかむ・右で自由切断・中で視点変更・R/C/Escも使える。[スライスの契約](../../spec/soft-meat-slice-v1.md)／[今回の実録画と測定](../../plans/soft-meat-slice-progress.md)を参照する。代表15mmの切断から静止までの常時60FPSは未達。
 
+処理とallocationを減らしたStage2の品質確認、旧新の同条件測定は[最適化の進捗](../../plans/soft-meat-slice-optimization-progress.md)へ記録する。CPU Cut allocationは約67%減り、主測定の非時間データと実PNG300画像は旧版に一致したが、FPS改善は確認できず常時60FPS未達。[新版の実録画](../../artifacts/soft-meat-optimize/slice-15mm-optimized.gif)も保存した。初回とStage1の実測原本は保持する。
+
 このcheckoutで起動する。
 
 ```powershell

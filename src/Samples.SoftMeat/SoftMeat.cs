@@ -41,6 +41,14 @@ public sealed class SoftMeatModel
     private int[] sliceContactIds=[],blockContactIds=[];
     private long sliceContactRevision=-1;
     private bool sliceDetached;
+    private long componentRevision=-1,topologyDiagnosticsRevision=-1;
+    private int[] componentLabels=[];
+    private int componentCount;
+    private SoftMeatTopologyDiagnostics topologyDiagnostics;
+    private long emptySweepRevision=-1;
+    private MaterialPlane? emptySweepPlane;
+    private bool emptySweepPrepared;
+    private List<List<(Tet Tet,int Face)>> emptySweepPairs=[];
     public bool IsSliceMode { get; private set; }
     public double SliceThickness { get; private set; }
     public double SlicePlaneX => .10-SliceThickness;
@@ -106,12 +114,13 @@ public sealed class SoftMeatModel
     {
         if (!double.IsFinite(dt) || dt <= 0 || dt > 1.0 / 30) throw new ArgumentOutOfRangeException(nameof(dt));
         if(IsSliceMode)PrepareSliceContact();
+        double decay=Math.Exp(-damping*dt);
         if(savedPosition.Length!=nodes.Count) { savedPosition=new D[nodes.Count]; savedVelocity=new D[nodes.Count]; }
         for(int i=0;i<nodes.Count;i++)
         {
             var n=nodes[i]; savedPosition[i]=n.P; savedVelocity[i]=n.Velocity;
             n.Old = n.P;
-            n.Velocity = (n.Velocity + new D(0,-9.81 * dt,0)) * Math.Exp(-damping * dt);
+            n.Velocity = (n.Velocity + new D(0,-9.81 * dt,0)) * decay;
             n.P += n.Velocity * dt;
         }
         foreach (var t in tets) Array.Clear(t.Lambda);
@@ -310,10 +319,11 @@ public sealed class SoftMeatModel
     {
         D restCenter=default;foreach(int id in ids)restCenter+=nodes[id].Rest*nodes[id].Mass;restCenter/=mass;
         var s=new double[3,3];
+        Span<double> av=stackalloc double[3],bv=stackalloc double[3];
         foreach(int id in ids)
         {
             var n=nodes[id];var a=n.Rest-restCenter;var b=n.P-center;
-            double[] av=[a.X,a.Y,a.Z],bv=[b.X,b.Y,b.Z];
+            av[0]=a.X;av[1]=a.Y;av[2]=a.Z;bv[0]=b.X;bv[1]=b.Y;bv[2]=b.Z;
             for(int i=0;i<3;i++)for(int j=0;j<3;j++)s[i,j]+=n.Mass*av[i]*bv[j];
         }
         double trace=s[0,0]+s[1,1]+s[2,2];
@@ -356,12 +366,22 @@ public sealed class SoftMeatModel
         if(!TryCommand(bladeA0,out var a)||!TryCommand(bladeB0,out var b)||!TryCommand(bladeA1,out var c)||!TryCommand(bladeB1,out var d)) return new(false,"CUT_COMMAND_NONFINITE_OLD_STATE_HELD",0);
         var n1=D.Cross(b-a,d-a); var n2=D.Cross(d-a,c-a);
         if(n1.Squared<1e-16 && n2.Squared<1e-16) return new(false,"CUT_DEGENERATE_OLD_STATE_HELD",0);
-        var candidateNodes=nodes.Select(n=>n.Copy()).ToList(); var candidateTets=tets.Select(t=>t.Copy()).ToList();
+        bool coplanar=n1.Squared>=1e-16 && n2.Squared>=1e-16 && Math.Abs(D.Dot(n1.Normalized,c-a))<PlaneEpsilon;
+        try
+        {
+            // Only a fully prepared, held coplanar plane can prove a no-op
+            // without candidate refinement. Any touched pair uses the old path.
+            if(coplanar&&PreparedSweepIsEmpty(a,n1.Normalized,new(a,b,d),new(a,d,c)))
+                return new(false,"CUT_NO_NEW_MATERIAL",0);
+        }
+        catch(CutException e) { return new(false,e.Message+"_OLD_STATE_HELD",0); }
+        var candidateNodes=new List<Node>(nodes.Count);foreach(var node in nodes)candidateNodes.Add(node.Copy());
+        var candidateTets=new List<Tet>(tets.Count);foreach(var tet in tets)candidateTets.Add(tet.Copy());
         var candidatePlanes=new List<MaterialPlane>(materialPlanes);
         double before=tets.Sum(t=>t.Volume); int affected=0;
         try
         {
-            if(n1.Squared>=1e-16 && n2.Squared>=1e-16 && Math.Abs(D.Dot(n1.Normalized,c-a))<PlaneEpsilon)
+            if(coplanar)
                 affected=CoherentCut(candidateNodes,ref candidateTets,candidatePlanes,a,n1.Normalized,[new(a,b,d),new(a,d,c)]);
             else
             {
@@ -381,6 +401,48 @@ public sealed class SoftMeatModel
         catch(CutException e) { return new(false,e.Message+"_OLD_STATE_HELD",0); }
         nodes=candidateNodes; tets=candidateTets; materialPlanes=candidatePlanes; grab=null; cuts++; TopologyRevision++;
         return new(true,"LOCAL_CELL_CUT_ACCEPTED",affected);
+    }
+
+    private bool PreparedSweepIsEmpty(D worldPoint,D worldNormal,Triangle first,Triangle second)
+    {
+        // Match CoherentCut's canonical plane and first held-plane lookup.
+        if((Math.Abs(worldNormal.X)>=Math.Abs(worldNormal.Y)&&Math.Abs(worldNormal.X)>=Math.Abs(worldNormal.Z)?worldNormal.X:Math.Abs(worldNormal.Y)>=Math.Abs(worldNormal.Z)?worldNormal.Y:worldNormal.Z)<0) worldNormal=-worldNormal;
+        double offset=D.Dot(worldNormal,worldPoint);
+        var held=materialPlanes.FirstOrDefault(p=>D.Dot(p.WorldNormal,worldNormal)>.999999&&Math.Abs(p.WorldOffset-offset)<.0001);
+        if(held is null)return false;
+        if(emptySweepRevision!=TopologyRevision||!ReferenceEquals(emptySweepPlane,held))
+        {
+            // Cache only authoritative rest topology. Failed candidate planes
+            // and faces never enter this cache; Step changes no rest geometry.
+            emptySweepRevision=TopologyRevision;emptySweepPlane=held;emptySweepPrepared=true;emptySweepPairs=[];
+            double Distance(int id)=>D.Dot(nodes[id].Rest-held.RestPoint,held.RestNormal);
+            foreach(var tet in tets)
+            {
+                int positive=0,negative=0;
+                for(int i=0;i<4;i++){double signed=Distance(tet.V[i]);if(signed>PlaneEpsilon)positive++;if(signed< -PlaneEpsilon)negative++;}
+                if(positive!=0&&negative!=0){emptySweepPrepared=false;break;}
+            }
+            if(emptySweepPrepared)
+                foreach(var pair in FaceAdjacency(tets).Values)if(pair.Count==2&&pair.All(x=>x.Tet.Tags[x.Face]==0))
+                {
+                    var ids=Face(pair[0].Tet.V,pair[0].Face);
+                    if(ids.All(id=>Math.Abs(Distance(id))<=PlaneEpsilon))emptySweepPairs.Add(pair);
+                }
+        }
+        if(!emptySweepPrepared)return false;
+        D Map(D p)
+        {
+            var delta=p-held.WorldOrigin;
+            var material=held.RestOrigin+held.MapX*delta.X+held.MapY*delta.Y+held.MapZ*delta.Z;
+            return material-held.RestNormal*D.Dot(material-held.RestPoint,held.RestNormal);
+        }
+        Triangle[] region=[new(Map(first.A),Map(first.B),Map(first.C)),new(Map(second.A),Map(second.B),Map(second.C))];
+        // Preserve CutPlane's pair -> region triangle -> incident tet order.
+        // A hit falls back immediately, so the old path still evaluates every
+        // later pair, including any exception and candidate state guard.
+        foreach(var pair in emptySweepPairs)
+            if(region.Any(tr=>pair.Any(x=>TriangleTouchesTet(tr,x.Tet,nodes,true))))return false;
+        return true;
     }
 
     private int CoherentCut(List<Node> ns,ref List<Tet> ts,List<MaterialPlane> planes,D worldPoint,D worldNormal,Triangle[] region)
@@ -433,6 +495,7 @@ public sealed class SoftMeatModel
         // Every crossing cell now shares the same edge intersection and the same
         // face triangulation, including cells outside the finite knife sweep.
         var result=new List<Tet>(ts.Count); var edges=new Dictionary<(int,int),int>();
+        Span<double> signed=stackalloc double[4];
         double Distance(int id)=>D.Dot(ns[id].Rest-point,normal);
         int Intersection(int u,int v)
         {
@@ -444,10 +507,12 @@ public sealed class SoftMeatModel
         }
         foreach(var t in ts)
         {
-            var signed=t.V.Select(Distance).ToArray(); int positive=signed.Count(x=>x>PlaneEpsilon),negative=signed.Count(x=>x< -PlaneEpsilon);
+            int positive=0,negative=0;
+            for(int i=0;i<4;i++){signed[i]=Distance(t.V[i]);if(signed[i]>PlaneEpsilon)positive++;if(signed[i]< -PlaneEpsilon)negative++;}
             if(positive==0||negative==0) { result.Add(t); continue; }
-            foreach(int side in new[]{1,-1})
+            for(int sideIndex=0;sideIndex<2;sideIndex++)
             {
+                int side=sideIndex==0?1:-1;
                 var polygons=new List<(List<int> Vertices,byte Tag)>();
                 for(int f=0;f<4;f++)
                 {
@@ -586,7 +651,7 @@ public sealed class SoftMeatModel
         var faces=new Dictionary<FaceKey,List<(Tet Tet,int Face)>>();
         foreach(var t in ts)for(int f=0;f<4;f++)
         {
-            var ids=Face(t.V,f);var key=FaceKey.Of(ids[0],ids[1],ids[2]);
+            var key=FaceKeyOf(t.V,f);
             if(!faces.TryGetValue(key,out var entries))faces[key]=entries=[];
             entries.Add((t,f));
         }
@@ -596,44 +661,57 @@ public sealed class SoftMeatModel
     private static bool TriangleTouchesTet(Triangle triangle,Tet t,List<Node> ns,bool material=false)
     {
         D Position(int id)=>material?ns[id].Rest:ns[id].P;
-        var polygon=new List<D>{triangle.A,triangle.B,triangle.C};
-        for(int f=0;f<4 && polygon.Count>=3;f++)
+        // With I inside vertices in a closed N-vertex loop, output count is
+        // I+transitions <= floor(3N/2), even with redundant epsilon vertices.
+        // Four clips bound 3->4->6->9->13. Preserve the old arithmetic order.
+        Span<D> polygon=stackalloc D[16],next=stackalloc D[16];int count=3;
+        polygon[0]=triangle.A;polygon[1]=triangle.B;polygon[2]=triangle.C;
+        for(int f=0;f<4 && count>=3;f++)
         {
-            var ids=Face(t.V,f); var a=Position(ids[0]); var normal=D.Cross(Position(ids[1])-a,Position(ids[2])-a);
+            var ids=FaceVertices(t.V,f); var a=Position(ids.A); var normal=D.Cross(Position(ids.B)-a,Position(ids.C)-a);
             if(normal.Squared<1e-20) throw new CutException("CUT_CURRENT_TET_DEGENERATE");
             if(D.Dot(normal,Position(t.V[f])-a)>0) normal=-normal; normal=normal.Normalized;
-            var next=new List<D>();
-            for(int i=0;i<polygon.Count;i++)
+            int nextCount=0;
+            for(int i=0;i<count;i++)
             {
-                var u=polygon[i]; var v=polygon[(i+1)%polygon.Count]; double du=D.Dot(u-a,normal),dv=D.Dot(v-a,normal);
+                var u=polygon[i]; var v=polygon[(i+1)%count]; double du=D.Dot(u-a,normal),dv=D.Dot(v-a,normal);
                 bool inside=du<=PlaneEpsilon,other=dv<=PlaneEpsilon;
-                if(inside) next.Add(u);
-                if(inside!=other) next.Add(u+(v-u)*(du/(du-dv)));
+                if(inside) next[nextCount++]=u;
+                if(inside!=other) next[nextCount++]=u+(v-u)*(du/(du-dv));
             }
-            polygon=next;
+            var previous=polygon;polygon=next;next=previous;count=nextCount;
         }
-        if(polygon.Count<3) return false;
-        D area=default; for(int i=1;i<polygon.Count-1;i++) area+=D.Cross(polygon[i]-polygon[0],polygon[i+1]-polygon[0]);
+        if(count<3) return false;
+        D area=default; for(int i=1;i<count-1;i++) area+=D.Cross(polygon[i]-polygon[0],polygon[i+1]-polygon[0]);
         return area.Squared>1e-16;
     }
 
     private static Tet MakeTet(int[] ids,byte[] tags,List<Node> ns)
     {
-        var v=(int[])ids.Clone(); var flags=(byte[])tags.Clone();
+        // Every caller transfers fresh arrays; ownership stays in this tet.
+        var v=ids; var flags=tags;
         var a=ns[v[1]].Rest-ns[v[0]].Rest; var b=ns[v[2]].Rest-ns[v[0]].Rest; var c=ns[v[3]].Rest-ns[v[0]].Rest;
         double determinant=D.Dot(a,D.Cross(b,c));
         if(Math.Abs(determinant)/6<MinimumRestVolume) throw new CutException("CUT_TINY_ELEMENT");
         if(determinant<0) { (v[2],v[3])=(v[3],v[2]); (flags[2],flags[3])=(flags[3],flags[2]); (b,c)=(c,b); determinant=-determinant; }
         var r0=D.Cross(b,c)/determinant; var r1=D.Cross(c,a)/determinant; var r2=D.Cross(a,b)/determinant;
         double[,] inverse={{r0.X,r0.Y,r0.Z},{r1.X,r1.Y,r1.Z},{r2.X,r2.Y,r2.Z}};
-        return new(v,flags,determinant/6,inverse);
+        var restEdges=new double[12];int edge=0;
+        for(int i=0;i<4;i++)for(int j=i+1;j<4;j++)
+        {double squared=(ns[v[i]].Rest-ns[v[j]].Rest).Squared;restEdges[edge]=squared;restEdges[edge+6]=Math.Sqrt(squared);edge++;}
+        return new(v,flags,determinant/6,inverse,restEdges);
     }
     private static int[] Face(int[] v,int opposite)=>opposite switch
     { 0=>[v[1],v[2],v[3]],1=>[v[0],v[3],v[2]],2=>[v[0],v[1],v[3]],_=>[v[0],v[2],v[1]] };
+    private static (int A,int B,int C) FaceVertices(int[] v,int opposite)=>opposite switch
+    {0=>(v[1],v[2],v[3]),1=>(v[0],v[3],v[2]),2=>(v[0],v[1],v[3]),_=>(v[0],v[2],v[1])};
+    private static FaceKey FaceKeyOf(int[] v,int opposite)
+    {var ids=FaceVertices(v,opposite);return FaceKey.Of(ids.A,ids.B,ids.C);}
     private static void Compact(List<Node> ns,List<Tet> ts)
     {
-        var used=ts.SelectMany(t=>t.V).Distinct().Order().ToArray(); var map=new int[ns.Count]; var compact=new List<Node>(used.Length);
-        foreach(int id in used) { map[id]=compact.Count; compact.Add(ns[id]); }
+        var used=new bool[ns.Count];foreach(var t in ts)foreach(int id in t.V)used[id]=true;
+        var map=new int[ns.Count]; var compact=new List<Node>(ns.Count);
+        for(int id=0;id<used.Length;id++)if(used[id]) { map[id]=compact.Count; compact.Add(ns[id]); }
         foreach(var t in ts) for(int i=0;i<4;i++) t.V[i]=map[t.V[i]];
         ns.Clear(); ns.AddRange(compact);
     }
@@ -646,8 +724,9 @@ public sealed class SoftMeatModel
         {
             var a=ns[t.V[0]].P;var b=ns[t.V[1]].P-a;var c=ns[t.V[2]].P-a;var d=ns[t.V[3]].P-a;
             double ratio=D.Dot(b,D.Cross(c,d))/(6*t.Volume);if(!double.IsFinite(ratio)||ratio<.2||ratio>4)return false;
+            int edge=0;
             for(int i=0;i<4;i++)for(int j=i+1;j<4;j++)
-            {double stretch=(ns[t.V[i]].P-ns[t.V[j]].P).Squared/(ns[t.V[i]].Rest-ns[t.V[j]].Rest).Squared;if(!double.IsFinite(stretch)||stretch>9)return false;}
+            {double stretch=(ns[t.V[i]].P-ns[t.V[j]].P).Squared/t.RestEdges[edge++];if(!double.IsFinite(stretch)||stretch>9)return false;}
         }
         return true;
     }
@@ -675,13 +754,19 @@ public sealed class SoftMeatModel
         {
             var a=nodes[t.V[0]].P; var b=nodes[t.V[1]].P-a; var c=nodes[t.V[2]].P-a; var d=nodes[t.V[3]].P-a;
             ratio=Math.Min(ratio,D.Dot(b,D.Cross(c,d))/(6*t.Volume));
+            int edge=6;
             for(int i=0;i<4;i++) for(int j=i+1;j<4;j++)
-            { double rest=(nodes[t.V[i]].Rest-nodes[t.V[j]].Rest).Length; strain=Math.Max(strain,Math.Abs((nodes[t.V[i]].P-nodes[t.V[j]].P).Length/rest-1)); }
+            { double rest=t.RestEdges[edge++]; strain=Math.Max(strain,Math.Abs((nodes[t.V[i]].P-nodes[t.V[j]].P).Length/rest-1)); }
             outer+=t.Tags.Count(x=>x==1); cut+=t.Tags.Count(x=>x==2);
         }
         return new(finite,tets.Sum(t=>t.Volume),nodes.Sum(n=>n.Mass),ratio,strain,outer,cut);
     }
-    public SoftMeatTopologyDiagnostics InspectTopology()=>Topology(tets);
+    public SoftMeatTopologyDiagnostics InspectTopology()
+    {
+        if(topologyDiagnosticsRevision!=TopologyRevision)
+        {topologyDiagnostics=Topology(tets);topologyDiagnosticsRevision=TopologyRevision;}
+        return topologyDiagnostics;
+    }
     private static SoftMeatTopologyDiagnostics Topology(List<Tet> ts)
     {
         int unmatched=0,nonManifold=0,boundaryMismatch=0;
@@ -713,12 +798,16 @@ public sealed class SoftMeatModel
         w.Flush(); return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream.ToArray()));
     }
     private int Components()
-        =>ComponentLabels().Distinct().Count();
+    {ComponentLabels();return componentCount;}
     private int[] ComponentLabels()
     {
-        var parent=Enumerable.Range(0,nodes.Count).ToArray(); int Find(int x) { while(parent[x]!=x) { parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
+        if(componentRevision==TopologyRevision)return componentLabels;
+        var parent=new int[nodes.Count];for(int i=0;i<parent.Length;i++)parent[i]=i;
+        int Find(int x) { while(parent[x]!=x) { parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
         foreach(var t in tets) for(int i=1;i<4;i++) { int a=Find(t.V[0]),b=Find(t.V[i]); parent[b]=a; }
-        return Enumerable.Range(0,nodes.Count).Select(Find).ToArray();
+        componentLabels=new int[nodes.Count];var roots=new HashSet<int>();
+        for(int i=0;i<componentLabels.Length;i++){int root=Find(i);componentLabels[i]=root;roots.Add(root);}
+        componentCount=roots.Count;componentRevision=TopologyRevision;return componentLabels;
     }
     private static bool TryCommand(Vector3 value,out D result)
     {
@@ -747,10 +836,11 @@ public sealed class SoftMeatModel
         public static Node Interpolate(Node a,Node b,double t)=>new(a.Rest+(b.Rest-a.Rest)*t)
         { P=a.P+(b.P-a.P)*t,Old=a.Old+(b.Old-a.Old)*t,Velocity=a.Velocity+(b.Velocity-a.Velocity)*t };
     }
-    private sealed class Tet(int[] vertices,byte[] tags,double volume,double[,] inverse)
+    private sealed class Tet(int[] vertices,byte[] tags,double volume,double[,] inverse,double[] restEdges)
     {
-        public int[] V=vertices; public byte[] Tags=tags; public double Volume=volume; public double[,] Inv=inverse; public double[] Lambda=new double[7];
-        public Tet Copy()=>new((int[])V.Clone(),(byte[])Tags.Clone(),Volume,(double[,])Inv.Clone());
+        public int[] V=vertices; public byte[] Tags=tags; public double Volume=volume; public readonly double[,] Inv=inverse; public double[] Lambda=new double[7];
+        public readonly double[] RestEdges=restEdges;
+        public Tet Copy()=>new((int[])V.Clone(),(byte[])Tags.Clone(),Volume,Inv,RestEdges);
     }
     private readonly record struct D(double X,double Y,double Z)
     {

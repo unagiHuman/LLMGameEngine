@@ -35,3 +35,13 @@ Horn fitはseed quaternion `[1,0,0,0]`から40回反復する。厳密な180度�
 `SliceCutToSettle`は切断中と切断終了後を含む。解析の`PostBladeFallAndSettleConfirmation`は刃操作が終わった後の転倒・静止確認だけを選ぶ。分離後も刃を進めるframeは`DetachedButStillCutting`であり、切断終了後の時間へ混ぜない。`ContactWhileActive`は切断中とも重なるため、これらのframe件数を単純に足さない。
 
 実録画は同製品の別runで、`-Record -CaptureEvery 2`なら30fps相当の実PNGを記録する。`captures.json`はsimulation tickと画像の対応を残す。録画runの費用をFPS判定へ入れない。
+
+## 最適化の補足
+
+2026-10-10のStage2はCPU品質、Source／製品freezeと主GPU測定を確認し、[進捗](../plans/soft-meat-slice-optimization-progress.md)へ記録する。主測定の非時間fieldと実録画の同Frame／Tick診断・decoded RGBAは旧版に一致するが、FPS改善と常時60の達成は確認できなかった。120Hz・6反復、CPU doubleの体積状態、有限patchの通過順、全候補guardと旧状態保持、切断予算、接触と静止条件、Work／frame開始間隔の計測範囲を維持する。
+
+rest辺長とinverse rest行列はtet生成時に求める不変値として扱う。cut候補の可変node、頂点ID、face tag、constraint multiplierは候補が所有し、不変値の共有で元状態を変更しない。componentと受理済みtopology診断は `TopologyRevision` が変わるまで再利用できるが、受理前の候補topology検査を省略しない。現在の位置・速度・変形の診断はそのframeで求める。
+
+`CutSweep`のno-op preflightは、既存held coplanar面と、全authoritative rest tetがその面をstraddleしないことを必要とする。未切断の内部face pairは `TopologyRevision` とheld planeのobject identityでcacheし、失敗候補のface／planeは使わない。従来のpair→有限triangle→incident entry順で全0hitを確認した場合だけ、clone前に `CUT_NO_NEW_MATERIAL` を返す。hitが一つでもあれば従来の候補処理へ戻し、初回heldなし／rest straddling／非coplanarも従来通り。入力・切断上限guard、拒否理由、accepted pathの全guardを保持する。
+
+SceneのCamera cacheはYaw／Pitchで更新する。index変換の再利用は現在のindex列全体の一致を条件とし、windingと退化face除外を保持する。頂点・法線の現在値とmeshのmaterial／instance対応は従来と同じ。公開Renderer／Presenterの契約は変更しない。

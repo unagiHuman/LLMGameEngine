@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-10の鹿肉性能工程：[スライスSampleの処理・allocation削減と同条件比較](soft-meat-slice-optimization-progress.md)。既存held coplanar・rest no-straddlingの全0hitだけclone前に返すStage2とcache／一時配列削減を凍結。CPU Cut allocationは約67%減、core1,860 checkpoint／主GPU旧新2,400frameの非時間field完全一致、CPU39/39、旧Engine3DLL／PDB完全再利用を確認した。主切断〜静止351frameは旧中央値24.7615ms→新版26.7642ms、p95 50.6877ms／最大144.8642ms／330超過で、FPS改善は確認できず常時60未達。cold117frameも71超過。実PNG300画像と診断は旧版に完全一致し、実GIFを保存。旧版今回2runも前回より遅かった因果は未確認、Stage1と以下の初回実測・全原本を保持する。
+
 2026-10-10の鹿肉開発追加：[1〜2cmスライス・たわみ・転倒と実測](soft-meat-slice-progress.md)／[契約](../spec/soft-meat-slice-v1.md)。代表15mmの一枚を有限刃で切り離し、体積XPBDでたわみ・重力転倒・床での静止を制作した。CPU39確認、同製品の実PNG300と状態／資源回収を確認。600frame warmup後の切断〜静止351frameは中央値8.5302ms／p95 16.9189ms／最大35.6258ms、20超過で常時60未達。予定材料面20µm未満と+X一方向の非反作用AABB proxy・自己接触なしの限定Sampleで、性能残務を保持する。以下の自由切断はその工程の結果。
 
 2026-10-10の鹿肉開発：[柔らかい肉の自由切断Sampleと実測](soft-meat-sample-progress.md)／[操作入口](../src/Samples.SoftMeat/README.md)／[契約](../spec/soft-meat-sample-v1.md)。`codex/venison-butchery`で肉のgrab・浅切り・分離・断片の再grab／再切断を実装。適合tet接続、CPU27確認、実1080p録画、GPU共有・資源回収を確認した。60Hz測定は平均60.0347frame開始/秒、切断960frameの中央値8.032ms／p95 15.040ms／最大30.058ms、35超過で常時60未達。微小要素となる反復切断は旧状態を保持する制限あり。[剥皮・骨・調理の全体計画](venison-butchery-sample-plan.md)は後続へ保持する。
