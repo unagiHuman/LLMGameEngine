@@ -59,15 +59,15 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(histories.Count==0)return;
         foreach(var h in histories)_completedHistoryBuffers[h.Key]=h.Value;
-        _historyValid=true;_historyFrames=frames;
+        _historyValid=true;_historyFrames=frames;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames=frames;}
         // The scheduling map may already point at a later accepted frame. Do not swap it here.
     }
-    private void ResetFrameTemporalHistory(string reason)
+    private void ResetFrameTemporalHistory(string reason,bool viewOnly=false)
     {
-        if(_recordingGpuFrame is null){ResetTemporalHistory(reason);return;}
+        if(_recordingGpuFrame is null){if(viewOnly)ResetViewHistory(reason);else ResetTemporalHistory(reason);return;}
         var slot=_recordingGpuFrame;var command=_command;var fence=_fence;
         _recordingGpuFrame=null;_command=_baseCommandForFrames;_fence=_baseFenceForFrames;
-        try{DrainGpuFrames();ResetTemporalHistory(reason);}
+        try{DrainGpuFrames();if(viewOnly)ResetViewHistory(reason);else ResetTemporalHistory(reason);}
         finally{_recordingGpuFrame=slot;_command=command;_fence=fence;}
     }
 }

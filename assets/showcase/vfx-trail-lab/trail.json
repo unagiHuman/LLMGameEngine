@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "TrailAppearance.cs", "TrailRibbon.cs", "Module.cs"],
+  "type": "Samples.VfxTrail.TrailModule"
+}

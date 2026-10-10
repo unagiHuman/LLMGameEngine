@@ -74,6 +74,8 @@ public static partial class MaterialShaderAuthoring
     /// <summary>Strict reflection for the fixed frame/base layout plus the bounded set2 extension.</summary>
     public static void ValidateReflection(string json,ShaderProgram program)
     {
+        if(RequiresOpaqueDepth(program))json=ValidateOpaqueDepthReflection(json);
+        if(IsTemporal(program))json=ValidatePreviousFrameReflection(json);
         if(!IsBound(program)){ForwardLayout.ValidateReflection(json);return;}
         try
         {

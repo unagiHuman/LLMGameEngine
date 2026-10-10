@@ -19,8 +19,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(!HasMaterialFields&&!LibraryUsesMaterialFields)return;
         var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("MATERIAL_FIELD_PIPELINE_REQUIRED");
-        if(!IsDeferred)throw new RenderContractException("MATERIAL_FIELD_DEFERRED_REQUIRED");
-        if(!FusedDeferredFrame)throw new RenderContractException("MATERIAL_FIELD_FUSED_SUBMISSION_REQUIRED");
+        ValidateMaterialFieldSubmission();
         if(_materialProgramLibrary is null)throw new RenderContractException("MATERIAL_FIELD_PROGRAM_LIBRARY_REQUIRED");
         foreach(var input in plan.MaterialInputs)
             if(!_materialProgramLibrary.Programs.TryGetValue(input.ProgramId,out var package)
@@ -47,8 +46,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         var resources=MaterialShaderAuthoring.FieldResources(program);if(resources.Length==0)return;
         var plan=_pipelinePaths?.ColorPipeline??throw new RenderContractException("MATERIAL_FIELD_PIPELINE_REQUIRED");
-        if(!IsDeferred)throw new RenderContractException("MATERIAL_FIELD_DEFERRED_REQUIRED");
-        if(!FusedDeferredFrame)throw new RenderContractException("MATERIAL_FIELD_FUSED_SUBMISSION_REQUIRED");
+        ValidateMaterialFieldSubmission();
         foreach(var resource in resources)
         {
             if(!binding.Fields.TryGetValue(resource.Name,out var field))throw new RenderContractException("MATERIAL_FIELD_BINDINGS: "+binding.ProgramId+"/"+resource.Name);
@@ -60,6 +58,16 @@ public sealed unsafe partial class ForwardRenderer
             if(!_pipelineBuffers.TryGetValue(field.ResourceId,out var buffer)||buffer.Bytes!=checked((ulong)field.Width*(uint)field.Height*16))
                 throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);
         }
+    }
+
+    private void ValidateMaterialFieldSubmission()
+    {
+        // Deferred keeps its one-owner fused submission contract. Forward fields use
+        // the existing completed GPU1 frame; Forward GPU2 remains unsupported.
+        if(IsDeferred&&!FusedDeferredFrame)throw new RenderContractException("MATERIAL_FIELD_FUSED_SUBMISSION_REQUIRED");
+        if(!IsDeferred&&_gpuFrames.Count>1)throw new RenderContractException("MATERIAL_FIELD_FORWARD_GPU1_REQUIRED");
+        string capability=IsDeferred?MaterialShaderAuthoring.FieldCapability:ColorPipelinePlan.ForwardMaterialFieldCapability;
+        if(!Capabilities.Supports(capability))throw new RenderContractException("MATERIAL_FIELD_DEVICE_UNSUPPORTED: "+capability);
     }
 
     private bool LibraryUsesMaterialFields=>_materialProgramLibrary?.Programs.Values.Any(package=>MaterialShaderAuthoring.FieldResources(package.Fragment).Length>0)==true;

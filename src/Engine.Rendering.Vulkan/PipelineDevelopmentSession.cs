@@ -76,6 +76,7 @@ public sealed partial class PipelineDevelopmentSession:IDisposable
     public ColorHistoryState[] InspectColorHistory() { Own(); return current.InspectColorHistory(); }
     public RenderMotionObservation? InspectRenderMotion(){Own();return current.InspectRenderMotion();}
     public void ResetTemporalHistory(string reason="explicit"){Own();current.ResetTemporalHistory(reason);}
+    public void ResetViewHistory(string reason="camera-cut"){Own();current.ResetViewHistory(reason);}
     public float[] ReadColorHistory(string id) { Own(); return current.ReadColorHistory(id); }
     public PipelineFrameCapture Draw(ForwardFrameInput input) { Own(); return current.DrawPipeline(input); }
     public float[] ReadPipelineTensor(string resourceId) { Own(); return current.ReadPipelineTensor(resourceId); }

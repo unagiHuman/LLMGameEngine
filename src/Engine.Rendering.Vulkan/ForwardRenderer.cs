@@ -67,7 +67,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private sealed class NativeImage{public Image Handle;public DeviceMemory Memory;public ImageView View;public ulong Allocation;public uint Width,Height,MipLevels=1,Layers=1;public Format Format;public ImageAspectFlags Aspect;}
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;}
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];}
-    private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public string ValueHash="";public long UniformWrites;}
+    private sealed class MaterialTarget{public NativeImage Image=null!;public DescriptorPool Pool;public DescriptorSet Set;public Sampler Sampler;public ulong LogicalBytes;public string Hash="";public ForwardMaterialBlend Blend;public Pipeline AdditivePipeline,PremultipliedPipeline;public ProgramTarget? Program;public MaterialProgramBinding? Binding;public NativeBuffer? ProgramUniform,ProgramLights,ProgramShadow;public DescriptorPool ProgramPool;public DescriptorSet ProgramSet;public readonly Dictionary<string,NativeImage> ProgramImages=new(StringComparer.Ordinal);public string ValueHash="";public long UniformWrites;}
     private sealed class GpuFailure(string message):InvalidOperationException(message);
     public ForwardRenderer(ForwardShaderPaths paths):this(paths,null,null,null){}
     public ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model=null,bool gpuPresentation=false,bool profileInitialization=false,string? pipelineCacheDirectory=null)
@@ -79,6 +79,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(paths.MaterialPackage is not null&&MaterialShaderAuthoring.IsBound(paths.MaterialPackage.Fragment))throw new RenderContractException("MATERIAL_PROGRAM_DEFAULT_BOUND");
         _materialProgramLibrary=paths.MaterialPrograms;
         _defaultMaterialPackage=paths.MaterialPackage;
+        if(paths.MaterialPackage is {} defaultMaterial&&MaterialShaderAuthoring.IsPremultiplied(defaultMaterial.Fragment))throw new RenderContractException("MATERIAL_PREMULTIPLIED_NAMED_PROGRAM_REQUIRED");
+        if(_materialProgramLibrary?.Programs.Values.Any(p=>MaterialShaderAuthoring.IsPremultiplied(p.Fragment))==true&&(settings is null||pipelinePaths?.ColorPipeline?.Deferred is not null))throw new RenderContractException("MATERIAL_PREMULTIPLIED_HDR_FORWARD_REQUIRED");
         if(_materialProgramLibrary?.Programs.Values.Any(p=>p.Fragment.SurfaceOutputs is not null)==true&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");
         if(paths.MaterialPackage?.Fragment.SurfaceOutputs is not null&&settings is null)throw new RenderContractException("MATERIAL_SURFACE_HDR_REQUIRED");
         if(pipelinePaths?.AuthoredPost is {} legacyPost&&legacyPost.Manifest.BindingAbi!=PostShaderPackage.Abi)throw new RenderContractException("POST_PIPELINE_ABI");
@@ -96,7 +98,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             long bytes=0;foreach(var buffer in general.Buffers){buffer.Extent.Validate();if(!Enum.IsDefined(buffer.Format))throw new RenderContractException("RENDER_BUFFER_FORMAT");var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)buffer.Format*4);}
             foreach(var image in general.Images){var extent=image.Extent.Resolve((int)_renderWidth,(int)_renderHeight);bytes=checked(bytes+(long)extent.Width*extent.Height*(int)image.Format*8);}if(bytes>general.StorageBufferBudget)throw new RenderContractException("RENDER_BUFFER_MEMORY_BUDGET");
         }
-        _usesSurfaceData=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
+        _usesSurfaceData=UsesTransparentTemporal||pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresSurface(p.Shader.Program))==true;
         _usesMotion=pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.ReadsMotion)==true;
         if(!IsDeferred&&pipelinePaths?.ColorPipeline?.UsesBufferGuides==true)throw new RenderContractException("SURFACE_BUFFER_REQUIRES_DEFERRED");
         _legacyDeferredAllocations=IsDeferred&&Environment.GetEnvironmentVariable("ENGINE_DEFERRED_LEGACY_ALLOCATIONS")=="1";
@@ -110,6 +112,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         try
         {
             CreateDevice();pipelinePaths?.ColorPipeline?.Composition?.ValidateDevice(Capabilities,pipelinePaths.ColorPipeline);
+            if(pipelinePaths?.ColorPipeline?.UsesNumericHistoryInputs==true&&!Capabilities.Supports(ColorPipelinePlan.NumericHistoryInputCapability))
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_DEVICE_UNSUPPORTED");
+            if(pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&!Capabilities.Supports(ColorPipelinePlan.ScopedHistoryCapability))throw new RenderContractException("SCOPED_HISTORY_DEVICE_UNSUPPORTED");
+            if(pipelinePaths?.ColorPipeline?.UsesTransparentLayerHistoryAppearance==true&&(IsDeferred||!Capabilities.Supports(ColorPipelinePlan.TransparentLayerHistoryAppearanceCapability)))throw new RenderContractException("TRANSPARENT_LAYER_HISTORY_APPEARANCE_UNSUPPORTED");
+            if(pipelinePaths?.ColorPipeline?.UsesTransparentTemporalInputs==true&&!UsesTransparentTemporal)throw new RenderContractException("TRANSPARENT_TEMPORAL_MATERIAL_REQUIRED");
             if(pipelinePaths?.ColorPipeline is {} bufferPlan)
                 foreach(var buffer in bufferPlan.Buffers){var extent=buffer.Extent.Resolve((int)_renderWidth,(int)_renderHeight);if(checked((ulong)extent.Width*(ulong)extent.Height*(uint)buffer.Format*4)>Capabilities.MaxStorageBufferRange)throw new RenderContractException("RENDER_BUFFER_DEVICE_RANGE");}
             InitializationStage("device-capabilities",ref initializationStage);
@@ -127,7 +134,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _uniform=Buffer(208,BufferUsageFlags.UniformBufferBit);_instances=Buffer(4096*160,BufferUsageFlags.VertexBufferBit);_ui=Buffer(CompactDeferredAllocations&&!_legacyDeferredDiagnosticStaging?16u:512*6*24,BufferUsageFlags.VertexBufferBit);
             _readback=Buffer(CompactDeferredAllocations?16u:_renderWidth*_renderHeight*(8+DepthBytes)+512*512*DepthBytes,BufferUsageFlags.TransferDstBit);
             InitializationStage("base-images-buffers",ref initializationStage);
-            CreatePasses();CreateShadow(512);CreateShadow(128);_forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);_shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);_uiPipeline=Pipeline(_uiVertex,_uiFragment,_forwardPass,_uiLayout,false,true);
+            CreateTransparentTemporal();CreatePasses();CreateOpaqueDepthPhase();CreateShadow(512);CreateShadow(128);_forwardPipeline=Pipeline(_vertex,_fragment,_forwardPass,_pipelineLayout,false,false);_shadowPipeline=Pipeline(_shadow,null,_shadowPass,_pipelineLayout,true,false);_uiPipeline=Pipeline(_uiVertex,_uiFragment,UsesTransparentTemporal?_transparentPass:_forwardPass,_uiLayout,false,true);
             InitializationStage("base-passes-pipelines",ref initializationStage);
             CreateDirectionalShadows();CreateMaterialProgramPipelines();
             InitializationStage("material-pipelines-shadows",ref initializationStage);
@@ -221,6 +228,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             DestroyDirectionalShadows();
             DestroyGpuSharing();DestroyGpuFrameCommands();
             DestroyRenderPipeline();
+            DestroyOpaqueDepthPhase();
             if(_framePool.Handle!=0){_vk.DestroyDescriptorPool(_device,_framePool,null);Destroyed();foreach(var target in _shadows.Values)if(target.Set.Handle!=0)Destroyed();}
             foreach(var target in _shadows.Values)if(target.Framebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,target.Framebuffer,null);Destroyed();}
             if(_forwardFramebuffer.Handle!=0){_vk.DestroyFramebuffer(_device,_forwardFramebuffer,null);Destroyed();}
@@ -237,5 +245,5 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context.Dispose();
     }
     private void FreeMaterialDescriptors(MaterialTarget material)
-    {FreeMaterialProgramInputs(material);if(material.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,material.Pool,null);Destroyed();material.Pool=default;if(material.Set.Handle!=0){Destroyed();material.Set=default;}}if(material.Sampler.Handle!=0){_vk.DestroySampler(_device,material.Sampler,null);Destroyed();material.Sampler=default;}}
+    {FreePipeline(material.AdditivePipeline);material.AdditivePipeline=default;FreePipeline(material.PremultipliedPipeline);material.PremultipliedPipeline=default;FreeMaterialProgramInputs(material);if(material.Pool.Handle!=0){_vk.DestroyDescriptorPool(_device,material.Pool,null);Destroyed();material.Pool=default;if(material.Set.Handle!=0){Destroyed();material.Set=default;}}if(material.Sampler.Handle!=0){_vk.DestroySampler(_device,material.Sampler,null);Destroyed();material.Sampler=default;}}
 }

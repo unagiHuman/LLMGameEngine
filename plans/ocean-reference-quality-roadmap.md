@@ -1,8 +1,34 @@
 # 海の参照映像に向けた品質ロードマップ
 
+2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。
+
+2026-10-10、10.88：[白波の細部・実lobesとFilm境界](ocean-whitewater-refinement-progress.md)／[制作契約](../spec/ocean-whitewater-refinement-v1.md)。生の発生coverageによる穴の再充填を止め、微細atlasと3方向の最大8cm形状、空洞照明近似を追加した。明示背景選択で水膜の緑wedgeを解消し、海岸・海・青空・太陽の構図を保持。最終1080p／共有360Present・通常画像転送0・回収、24Pass／4Historyと既存上限を確認した。粗い三角格子の細い筋と広い視点の斑点状の白波は残り、泡尾部の体積／spray・複数周期の品質を次に扱う。GPU中央値18.383376ms／Draw22.45575msで安定60未達。一般B4〜B6、参照品質と保存容量の残務を維持する。以下は各時点の履歴。
+
+2026-10-10、10.87：[波頭透過光・水散乱・白波の実形状](ocean-water-lighting-progress.md)／[公開C#契約](../spec/ocean-water-lighting-v1.md)。ScatteringRadiance／TransmissionRadianceから同Sun／Sky／geometry Shadowと明示local slabを組み立て、Reference Spectralの白波を最大8cm持ち上げる。薄いFilmのshellは除外し、同勾配・rate・保持頂点と集光へ接続。青空CoastalDay＋CoastSunで水際・海・空・太陽を映す。限定focused66（CPU48含む）、最終1080p／共有360Present・Camera359変更・通常転送0・回収、24作者Pass／4Historyと既存上限維持を確認。GPU stage中央値17.795232ms／Draw wall21.48555ms、安定60未達。次はFilm境界の筋、白波の体積・細部と逆光透過の調整、その後B4。local slabと瞬間shellを砕波solverや参照品質の完成とせず、全root／SDK／他Target／完全owned8MiBは継続する。
+
+2026-10-10、10.86：[方向付きcrestと泡の照明](ocean-crest-lighting-progress.md)／[公開C#契約](../spec/ocean-crest-lighting-v1.md)。低いShore視点で、同clock二点FFTの高さ・勾配・rateと同Sun／Sky／geometry Shadowを受ける泡を制作。focused82・旧null互換・旧版保持、1080p／共有720Present・通常転送0・回収を確認した。次は波頭透過光と水の散乱色、その後白波の立体形状。水平の前傾／overturn、景観と雲の仕上げ、参照品質・安定60・完全owned保存は未完了。
+
+2026-10-10、10.85：[水平線・沿岸波頭・波頭泡の初回制作](ocean-reference-production-progress.md)／[制作契約](../spec/ocean-reference-production-v1.md)。既存Sky合成へ限定遠景海を追加し、左の岬と右2島、滑らかな非対称crest、局所泡源と細部を公開C#で制作した。24作者Pass／4History・既存上限を維持し、最終1080p描画／共有720Present・通常転送0・回収を確認。次は低いCameraの波頭・水際と前傾／白波を仕上げ、その後B3照明へ接続する。遠景はclear背景の近似で、一般LOD／Depth／Motion／水中の広域化ではない。参照画質・安定60・完全owned保存の残務を維持する。
+
+2026-10-10の見直し：[指定X映像との差分レビュー](ocean-reference-gap-review-2026-10-10.md)。参考動画を再生し、最新10.84の実画像・Sourceと照合した。次の制作は水平線と景観→主波の輪郭→白波と水際→水・泡の照明を優先する。既存のFFT／集光／泡Historyを再利用し、数値passedを画質の完成へ置き換えない。古い10.59の波高・鉛直減衰を現在値として使わない。今回は調査・計画の調整で、新しい実装の完了ではない。
+
+2026-10-09の追加設計：[海のブラッシュアップ制作順](ocean-brushup-roadmap.md)／[六優先項目の仕様](../spec/ocean-brushup-design-v1.md)。指定LinkedInポストの見た目と現Sourceを照合し、既存Q0〜Q7を波面・泡・光学・広域LOD・連続水中・相互作用のB1〜B6へ対応付けた。最初はCoastal主波面と集光sourceの一致。現10.78の実測と残務は[近景集光・Temporal進捗](ocean-near-field-progress.md)を参照し、以下の各時点の「次」と数値は履歴として保持する。今回は計画の更新で、新しい実装の完了ではない。
+
+2026-10-09、10.77：[集光・屈折境界・細波Temporal](ocean-quality-stability-progress.md)の限定追加を実装・確認した。Q4はmassを保つ二次Filterと源帯域制限でdensity勾配を鮮鋭化し、同じ5岩も画面外fieldへ含めた。上面fieldを側面first-hitの拒否根拠にしないsample政策を追加。Q3は実細波Normalを既存packed Historyへ保存し、変化時に過去色の寄与を下げる。397focused確認、同Source／Productの固定pair・Moving Temporal比較、旧入口・24Pass／4History・通常転送0・全回収を確認。全GPU約20msを維持し、60は未達。12.5cm格子の細い焦線、描画choppy／岸taperとの一致、画面外first-hitと動的放射、視線だけ変わる反射のTemporalは未完了。次の品質順は近景の多重解像／連続受光面→実波面の一致→first-hitと動的fallback→反射方向／roughnessのTemporalとする。過去の成功suiteを繰り返さず、対象変更と同条件比較へ絞る。
+
+2026-10-09、10.75：[前方投影caustics→屈折境界→水底素材](forward-caustics-seabed-progress.md)の3工程をSourceへ実装した。Q4は公開`GridSplatAuthoring`／`WaterForwardCausticsAuthoring.ProjectToHeightfield`でFFT／細波とSunから屈折rayを静的海底上面へ投影し、非負massを有限tentで加算する。画面外の屈折は同53石の実mesh／Worldと同素材からBakeした上面・放射lookupを同Snell終点へ参照し、公開donor confidenceで画面端の切替を調整する。Q1／Q6の水底は53個・3meshを維持して7集積、埋まり、サイズ分布、2尺度Albedo／grain Normal／roughnessを調整する。N64の3stage FFTで空く2Passへmapping／densityを接続する。公開BindAtlasは28確認passed。同owned Data atlasへterrain97²のexact float bytesを共有し、初回Graph97個の拒否から現96個へ収め、既存24Pass／4History・資源／保存上限を維持する。
+
+加算基盤の小GPU・CPU oracle、FFT／Atlas対照とconfidence helperの計359確認passedを、**最新統合Sceneの実機表示・性能・動画品質の確認へ置き換えない**。旧default nullのJSON／Source一致と、最終全7Target Catalog32,366bytesは確認した。v5の下端境界をconfidence helperで改善したv6 Shallows固定120と、Beach固定6秒のflat.75m中心化候補120は限定確認済み。Beachの旧flat1m caustic包絡失敗は原本を保持し、productionへflat.75mを反映した。中心化は全時刻の包絡proofではなく、Packの各軸1m guardを保つ。最終SourceはShallows固定120とBeach120／Camera119変更、通常画像転送0・全回収を確認。同Product比較のGPU中央値19.024→20.021ms、追加native約.80MiB、初回準備は約71.89秒で、費用増と初回待ちが残る。現caustic sourceは減衰前FFTを使い、描画水面のchoppy変位／岸taper／runupへの完全な一致も次の課題とする。静的上面／有限rayとscalar point tent、制限したMaterial照明交換の近似であり、連続triangle投影、RGB分散、有限Sun、一般mesh first-hit、全照明の光束保存、動的画面外causticsは残る。次は一般色差・一般包絡とsource LOD／形状の一致、細波／反射の時間品質とGlare PSF、完全ownedの8MiB容量を進める。NativeAOT／SDK／他Target、全Q0〜Q7、安定60を完了扱いしない。以下の「現在」「次」と測定値は各時点の履歴として読む。
+
+2026-10-09、10.72：[公開条件付き評価によるGPU削減](gpu-conditional-performance-progress.md)。Q7として、画質設定を保つlazy Shader範囲・finite literal proof・小Signal inline・細波height再利用を追加。同Product1080pのGPU約12.18%減、VRAM・24Pass／4Historyを維持。次のGPU候補はworld SSRの既知rayのlinear ViewDepthと重複再構築削減。Q1〜Q4の前方屈折ray格子／受光、offscreen fallback、素材／Glare PSFと8MiB保存残務の順は維持し、短期改善を参照動画品質／安定60としない。
+
+2026-10-09、10.71：[水面Shading共有・容量削減](water-shading-sharing-progress.md)。Q7の性能・保存工程として、同画素Normal／Footprint共有と情報保持Compact Reflectionを追加。短期GPU約2.7%減とVRAM31.64MiB増を計測し、動くCameraの共有表示を確認。Save量は11.18→9.11MiBだが、8MiBに対し残1.11MiB。次の品質順は前方屈折ray格子／受光、offscreen fallback、素材／Glare PSFを維持する。大容量保存は明示の一般契約で扱い、既存上限の単純引上げを行わない。
+
 2026-10-08、10.59実装後のユーザー依頼「今の計画通りに海を実装したら、Xの参考動画ぐらいの見た目になるのか」に対応する追加調査・計画。計画追加時点の実装現在地は10.59。本資料は[Tidal Coveの従来の品質順](tidal-cove-progress.md#画質目標と次の制作順2026-10-08)を具体化し、今後の制作順と品質の完了条件を更新する。
 
 ## 判断
+
+2026-10-09の追加対応（10.70）: Clearwaterに近づける優先順で、Q1／Q4の水底制作→共有細波の集光→太陽きらめき→Glareを接続した。[浅瀬の実装・画面・性能・残務](shallow-water-appearance-progress.md)。53個の石と砂紋、共通8細波のheight／gradient／Hessian、同Sun Shadow、公開Target Bloomの明示置換をゲーム側C#で構成する。24Pass／4Historyと既存上限を維持し、代表1080p表示・Camera／時刻更新・回収を確認。次の品質は局所集光から前方屈折ray格子／terrain受光へ進める一般Compute／Raster接続と、画面端の屈折fallback・石素材の仕上げ。完全owned保存の8MiB展開容量、反射／Water Signalの主費用も残る。初回制作を参照動画品質、光束保存、lens FFT diffractionの完成へ拡張しない。
 
 2026-10-08の追加対応（10.64）: ユーザーの可視太陽の依頼により、Q1の空・照明を補う。[可視太陽円盤の進捗](visible-sun-progress.md) / [公開C#契約](../spec/visible-sun-v1.md)。既存円盤の画面外を構図で修正し、表示角直径・limb darkening・pixel edge filterを公開する。同SourceのSky／Sun／IBL／Shadow／Cloudと水面反射を維持する。太陽表示とQ1全体・海の参照品質の完成を区別する。
 
@@ -31,6 +57,8 @@
 Sourceの対応箇所は[Sceneの波設定・clamp](../assets/showcase/tidal-cove/Scene.cs#L57)、[係数正規化と包絡](../src/Engine.Rendering.Vulkan/OceanFftAuthoring.cs#L225)、[深度減衰式](../src/Engine.Rendering.Vulkan/WorldBathymetryAuthoring.cs#L205)、[現在のground接触](../assets/showcase/tidal-cove/Pipeline.cs#L213)、[微細法線](../assets/showcase/tidal-cove/Pipeline.cs#L363)。基準は10.59の[Source fingerprint](../artifacts/coast-material-fields/source-final.json)と[Product fingerprint](../artifacts/coast-material-fields/product-fingerprints.json)。法線の細部はpostの反射／水Signal／Colorに追加され、現在のMaterial G-buffer NormalとTemporal donorのguideは幾何Normalである。SSR接続と動画改善では、このguideの不一致も解消する。
 
 ## 不足と再利用できるもの
+
+以下は10.59調査時点の不足表である。反射／屈折／集光／素材の後続実装を未着手へ戻さず、10.75の範囲と残務は冒頭の更新・専用進捗から確認する。
 
 | 領域 | 現在の制約・不足 | 今後の制作・基盤課題 |
 |---|---|---|

@@ -1,5 +1,7 @@
 # Uniform準備の再利用と背景Reload監視の進捗
 
+2026-10-09の後続4項目は[Material Hash・Main採用・Present・背景Reload](render-residual-optimization-progress.md)へ記録した。本書の「次」は前工程時点の履歴として読む。
+
 2026-10-08、`codex/render-thread` の `0b9bd32` を基礎に、ユーザー指定の1→2を実装した。[公開契約](../spec/render-uniform-watch-v1.md)。Windows CoreCLRのfocused CPU32＋32、同製品3条件比較96、限定Live Reload20確認passed。Uniformの重複export／検査／packingを減らし、Liveのソースhashを背景へ移した。FPSの改善・安定60は認証しない。
 
 ## 実装と維持する境界

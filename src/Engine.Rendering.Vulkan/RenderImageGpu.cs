@@ -37,6 +37,7 @@ public sealed unsafe partial class ForwardRenderer
     public float[] ReadPipelineImage(string resourceId)
     {
         Own();if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
+        if(resourceId is "transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color")return ReadTransparentTemporalImage(resourceId);
         var definition=_pipelinePaths?.ColorPipeline?.Images.SingleOrDefault(i=>i.Resource==resourceId)??throw new RenderContractException("PIPELINE_IMAGE_ID");
         var image=_authoredImages[resourceId];ulong bytes=(ulong)image.Width*image.Height*(uint)definition.Format*4;
         Wait();var staging=EnsureTensorReadback(bytes);Begin();

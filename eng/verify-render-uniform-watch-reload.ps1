@@ -12,7 +12,26 @@ foreach($taskPath in @($taskLive,$taskDotnet)){if(-not(Test-Path -LiteralPath $t
 if(-not(Test-Path -LiteralPath $taskShaders -PathType Container)){throw 'Missing fixed Shader directory.'}
 [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
 $taskSource=Join-Path $taskOutput 'source';[IO.Directory]::CreateDirectory($taskSource)|Out-Null
-foreach($taskName in @('Scene.cs','Pipeline.cs','Module.cs','live-source.json')){Copy-Item -LiteralPath (Join-Path $taskRoot ('assets/showcase/tidal-cove/'+$taskName)) -Destination (Join-Path $taskSource $taskName)}
+$taskSourceRoot=[IO.Path]::GetFullPath((Join-Path $taskRoot 'assets/showcase/tidal-cove'))
+$taskManifestPath=Join-Path $taskSourceRoot 'live-source.json'
+$taskManifest=Get-Content -LiteralPath $taskManifestPath -Raw|ConvertFrom-Json
+if($taskManifest.files-isnot[array]-or$taskManifest.files.Count-eq0){throw 'Live source manifest must declare a nonempty files array.'}
+$taskDeclaredPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$taskCopies=@(foreach($taskName in $taskManifest.files){
+    if($taskName-isnot[string]-or[string]::IsNullOrWhiteSpace($taskName)-or[IO.Path]::IsPathRooted($taskName)){throw 'Live source files must be nonempty relative paths.'}
+    $taskInput=[IO.Path]::GetFullPath($taskName,$taskSourceRoot)
+    $taskDestination=[IO.Path]::GetFullPath($taskName,$taskSource)
+    if(-not$taskInput.StartsWith($taskSourceRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or-not$taskDestination.StartsWith($taskSource+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw ('Live source path leaves its source root: '+$taskName)}
+    if(-not(Test-Path -LiteralPath $taskInput -PathType Leaf)){throw ('Missing declared live source: '+$taskName)}
+    if(-not$taskDeclaredPaths.Add($taskInput)){throw ('Duplicate declared live source: '+$taskName)}
+    [pscustomobject]@{Source=$taskInput;Destination=$taskDestination}
+})
+if(-not$taskDeclaredPaths.Contains((Join-Path $taskSourceRoot 'Scene.cs'))){throw 'The reload fixture requires declared Scene.cs.'}
+foreach($taskCopy in $taskCopies){
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($taskCopy.Destination))|Out-Null
+    Copy-Item -LiteralPath $taskCopy.Source -Destination $taskCopy.Destination
+}
+Copy-Item -LiteralPath $taskManifestPath -Destination (Join-Path $taskSource 'live-source.json')
 $taskScene=Join-Path $taskSource 'Scene.cs';$taskOriginal=[IO.File]::ReadAllText($taskScene)
 $taskRun=Join-Path $taskOutput 'live';$taskReportPath=Join-Path $taskRun 'live.json'
 $taskChecks=[Collections.Generic.List[object]]::new();$taskSummary=[ordered]@{status='running';failure=$null;scope='Focused Live GPU2 integration of immutable Uniform preparation and background source monitoring on a private Tidal Cove source copy. Invalid C# retains accepted pixels, valid edit and same-source forced refresh reapply without producer/consumer restart, then exact shared retirement. No long performance or old Console suite.';checks=$taskChecks}

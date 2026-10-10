@@ -99,7 +99,7 @@ public sealed class OceanInteractionComposition
 
 /// <summary>Finite event-driven rendering expressions: moving radial/short-trail wave packets, smooth lifetime fade,
 /// exponential decay and analytic derivatives. No spray, fluid solver, physical impulses or GPU simulation authority is implied.</summary>
-public static class OceanInteractionAuthoring
+public static partial class OceanInteractionAuthoring
 {
     public const int MaximumEvents = 8;
     private const string Invalid = "asfloat(2143289344)";

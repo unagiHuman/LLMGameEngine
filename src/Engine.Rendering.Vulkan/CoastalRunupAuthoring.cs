@@ -70,7 +70,7 @@ public sealed record ShaderCoastalRunupSample(ShaderExpr<ShaderFloat4> Signal,
 /// then retreats with the same source phase. No Pass, Resource, History or clock is allocated.
 /// Same inputs give the same result at repeated, rewound and gapped clocks; any downstream History keeps its own clock policy.
 /// The caller must share the same signed terrain interpolation and complete offshore snapshot among all consumers.</summary>
-public static class CoastalRunupAuthoring
+public static partial class CoastalRunupAuthoring
 {
     private const string Invalid = "asfloat(2143289344)";
     private static readonly ShaderSourceSpan Source = new("<CoastalRunupAuthoring>");

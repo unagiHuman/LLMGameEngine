@@ -175,12 +175,17 @@ public sealed unsafe partial class ForwardRenderer
     }
     public GBufferLightingObservation DrawGBufferLighting(RenderGBufferLightingProducer producer,RenderGBufferLightingBinding? binding=null)
         =>DrawGBufferLightingCore(producer,binding,true);
-    private sealed record PreparedGBufferLighting(ForwardFrameInput Frame,List<ForwardInstance> Instances,RenderGBufferLightingBinding Binding,CompiledRenderGraph Graph);
+    private sealed record PreparedGBufferLighting(ForwardFrameInput Frame,List<ForwardInstance> Instances,RenderGBufferLightingBinding Binding,CompiledRenderGraph Graph)
+    {
+        public PreparedLightingShadowReceipt? ShadowReceipt{get;set;}
+    }
+    private sealed record PreparedLightingShadowReceipt(GBufferLightingTarget Target,GBufferLightingTarget Owner,
+        DirectionalShadowMapTarget[] Maps,ForwardFrameInput Frame,string ContentSha256,long Submission);
     private GBufferLightingObservation DrawGBufferLightingCore(RenderGBufferLightingProducer producer,RenderGBufferLightingBinding? binding,bool snapshotGraph)
     {
         Own();var t=GBufferLighting(producer);var source=t.Source;
         if(source.Frame is null||source.Revision==0)throw new RenderContractException("GBUFFER_LIGHTING_NO_GEOMETRY");
-        var prepared=PrepareGBufferLighting(t,source.Frame,source.FrameUniform,binding);Begin();RecordGBufferLighting(t,prepared);Submit();CompleteGBufferLighting(t);
+        var prepared=PrepareGBufferLighting(t,source.Frame,source.FrameUniform,binding);Begin();RecordGBufferLighting(t,prepared);Submit();CompleteGBufferLighting(t,prepared);
         return new(producer.Id,t.Revision,t.SourceRevision,_completed,snapshotGraph?SnapshotGraph(prepared.Graph):prepared.Graph,0,0);
     }
     private PreparedGBufferLighting PrepareGBufferLighting(GBufferLightingTarget t,ForwardFrameInput frame,byte[] frameUniform,RenderGBufferLightingBinding? binding=null,PreparedGBufferDraw? preparedGeometry=null)
@@ -236,6 +241,12 @@ public sealed unsafe partial class ForwardRenderer
             WriteDeferredStageTimestamp(t.TimingQueries,(uint)index*2+1,true);
         }
         if((ownsShadows||t.SharedMaterialShadowOwner is not null)&&t.ShadowMaps.Length>0){t.ShadowRecordedFrame=prepared.Frame;t.ShadowRecordedHash=binding.Shadows.Values.Single().ContentSha256;t.ShadowRecordedSubmission=_submitted+1;}
+        if(t.ShadowMaps.Length>0)
+        {
+            var shadowOwner=t.SharedShadowOwner??t;
+            prepared.ShadowReceipt=new(t,shadowOwner,t.ShadowMaps,prepared.Frame,
+                binding.Shadows.Values.Single().ContentSha256,shadowOwner.ShadowRecordedSubmission);
+        }
         WriteDeferredStageTimestamp(t.TimingQueries,timingComputeIndex,false);
         var uniformBarrier=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.HostWriteBit,DstAccessMask=AccessFlags.UniformReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.HostBit,PipelineStageFlags.ComputeShaderBit,0,1,in uniformBarrier,0,null,0,null);
         if(t.Revision>0){var reuse=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,Buffer=t.Output!.Handle,Size=t.Output.Bytes,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,SrcAccessMask=AccessFlags.ShaderWriteBit|AccessFlags.TransferReadBit,DstAccessMask=AccessFlags.ShaderWriteBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.ComputeShaderBit|PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit,0,0,null,1,in reuse,0,null);}
@@ -244,11 +255,16 @@ public sealed unsafe partial class ForwardRenderer
         WriteDeferredStageTimestamp(t.TimingQueries,timingComputeIndex+1,true);
         if(_gpuProfileActive)ProfileMark("deferred-"+timingName+"-record");
     }
-    private void CompleteGBufferLighting(GBufferLightingTarget t)
+    private void CompleteGBufferLighting(GBufferLightingTarget t,PreparedGBufferLighting prepared)
     {
         var source=t.Source;string timingName=GBufferLightingTimingName(t);
-        if(t.SharedShadowOwner is {} owner&&(owner.SourceRevision!=source.Revision||owner.ValuesPending||t.ShadowMaps.Any(map=>map.DrawnContentSha256!=t.Binding.Shadows.Values.Single().ContentSha256)))throw new RenderContractException("DEFERRED_OUTPUT_SHADOW_NOT_READY");
-        if(t.SharedMaterialShadowOwner is not null&&t.ShadowMaps.Any(map=>map.DrawnContentSha256!=t.Binding.Shadows.Values.Single().ContentSha256||map.SourceCompletedSubmission>_completed))throw new RenderContractException("GBUFFER_LIGHTING_MATERIAL_SHADOW_NOT_READY");
+        var receipt=prepared.ShadowReceipt;
+        if(t.ShadowMaps.Length>0&&(receipt is null||!ReferenceEquals(receipt.Target,t)
+            ||!ReferenceEquals(receipt.Owner,t.SharedShadowOwner??t)||!ReferenceEquals(receipt.Maps,t.ShadowMaps)
+            ||!ReferenceEquals(receipt.Frame,prepared.Frame)||receipt.ContentSha256!=prepared.Binding.Shadows.Values.Single().ContentSha256
+            ||receipt.Submission<=0||receipt.Submission>_completed))throw new RenderContractException("GBUFFER_LIGHTING_SHADOW_NOT_READY");
+        if(t.SharedShadowOwner is {} owner&&(owner.SourceRevision!=source.Revision||owner.ValuesPending||t.ShadowMaps.Any(map=>map.DrawnContentSha256!=receipt!.ContentSha256)))throw new RenderContractException("DEFERRED_OUTPUT_SHADOW_NOT_READY");
+        if(t.SharedMaterialShadowOwner is not null&&t.ShadowMaps.Any(map=>map.DrawnContentSha256!=receipt!.ContentSha256||map.SourceCompletedSubmission>_completed))throw new RenderContractException("GBUFFER_LIGHTING_MATERIAL_SHADOW_NOT_READY");
         t.GpuTimings=[];
         if(_gpuProfileActive)
         {
@@ -259,7 +275,7 @@ public sealed unsafe partial class ForwardRenderer
             ProfileMark("deferred-"+timingName+"-timestamp-results");
         }
         t.Revision++;t.SourceRevision=source.Revision;t.ValuesPending=false;_lastReadbackObservation=null;
-        if(GBufferLightingOwnsShadowMaps(t))foreach(var map in t.ShadowMaps){map.DrawnContentSha256=t.Binding.Shadows.Values.Single().ContentSha256;map.SourceCompletedSubmission=t.ShadowRecordedSubmission;}
+        if(GBufferLightingOwnsShadowMaps(t))foreach(var map in t.ShadowMaps){map.DrawnContentSha256=receipt!.ContentSha256;map.SourceCompletedSubmission=receipt.Submission;}
     }
     private CompiledRenderGraph GBufferLightingGraph(GBufferLightingTarget t)
     {

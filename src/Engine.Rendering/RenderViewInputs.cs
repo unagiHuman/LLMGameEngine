@@ -5,6 +5,8 @@ namespace Engine.Rendering;
 /// <summary>A reconstructed surface at the current pixel. Background and unreconstructable positions are zero and invalid.</summary>
 public readonly record struct RenderViewSample(Vector3 WorldPosition,float ViewDepth,float CameraDistance,bool SurfaceValid);
 public readonly record struct RenderViewProjection(Vector2 Uv,float DeviceDepth,bool Valid);
+/// <summary>One world-point projection with positive camera-forward depth in world units. Invalid points have zero outputs.</summary>
+public readonly record struct RenderViewDepthProjection(Vector2 Uv,float DeviceDepth,float ViewDepth,bool Valid);
 
 /// <summary>Owned single-view camera data for color shaders. Values use the renderer's row-vector, Vulkan device-depth convention.</summary>
 public sealed class RenderViewInputs
@@ -32,6 +34,10 @@ public sealed class RenderViewInputs
         return program.Parameters.Any(p=>p.Kind=="input"&&IsViewInput(p.Name))||RenderViewShader.RequiresCoordinates(program);
     }
     public static int RequiredUniformFloatCount(ShaderProgram program)=>RenderViewShader.RequiresCoordinates(program)?CoordinateUniformFloatCount:RequiresView(program)?UniformFloatCount:0;
+    /// <summary>Only implicit per-pixel surface inputs read the current scene Depth.
+    /// Eye/project/reconstruction from an explicitly supplied depth need Camera data only.</summary>
+    public static bool RequiresImplicitDepth(ShaderProgram program)
+    {ArgumentNullException.ThrowIfNull(program);return program.Parameters.Any(p=>p.Kind=="input"&&IsViewInput(p.Name));}
     public static bool IsViewInput(string name)=>name is WorldPositionInput or ViewDepthInput or CameraDistanceInput or SurfaceValidInput;
 
     public static RenderViewInputs Create(ForwardCamera camera)
@@ -93,6 +99,18 @@ public sealed class RenderViewInputs
         var ndc=RenderViewCoordinateMath.Divide(new Vector3(clip.X,clip.Y,clip.Z),clip.W);var uv=new Vector2(RenderViewCoordinateMath.Uv(ndc.X),RenderViewCoordinateMath.Uv(ndc.Y));
         if(!RenderMath.Finite(ndc)||uv.X<0||uv.X>1||uv.Y<0||uv.Y>1||ndc.Z<0||ndc.Z>=1)return default;
         return new(uv,ndc.Z,true);
+    }
+    /// <summary>Project a world point and retain its linear camera-forward depth from the same projection.
+    /// Depth is dot(worldPosition - Eye, Forward), not device depth or distance along the incident ray.</summary>
+    public RenderViewDepthProjection ProjectWithDepth(Vector3 worldPosition)
+    {
+        if(!RenderMath.Finite(worldPosition))throw new RenderContractException("COLOR_VIEW_PROJECT");
+        var clip=RenderViewCoordinateMath.Transform(new Vector4(worldPosition,1),ViewProjection);
+        float forwardDepth=RenderViewCoordinateMath.Dot(worldPosition-Eye,Forward);
+        if(!RenderMath.Finite(clip)||!float.IsFinite(forwardDepth)||forwardDepth<0||clip.W<MinimumHomogeneousW)return default;
+        var ndc=RenderViewCoordinateMath.Divide(new Vector3(clip.X,clip.Y,clip.Z),clip.W);var uv=new Vector2(RenderViewCoordinateMath.Uv(ndc.X),RenderViewCoordinateMath.Uv(ndc.Y));
+        if(!RenderMath.Finite(ndc)||uv.X<0||uv.X>1||uv.Y<0||uv.Y>1||ndc.Z<0||ndc.Z>=1)return default;
+        return new(uv,ndc.Z,forwardDepth,true);
     }
     public Vector3 IncidentDirection(Vector3 worldPosition)
     {

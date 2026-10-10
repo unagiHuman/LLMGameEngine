@@ -1,0 +1,79 @@
+# 海岸の参照画質へ向けた制作順の再調整
+
+2026-10-10、10.91実装後の画質レビュー。ユーザーの「泡立った波打ち際、空、太陽の反射、雲の縁の光が参考に達していない」という指摘を次の制作条件へ反映する。今回は実画像・参考映像・受理済みSourceの読み取りと計画調整であり、描画コード変更、Build、Cook、追加GPU実行は行っていない。
+
+## 判断と比較資料
+
+参考画質は未達。10.91で局所フィルター・格子配置・Motionの契約は成立したが、泡の形、雲の照明と輪郭、光の広がりの制作は不足している。次の主工程を **波打ち際の白波と泡 → 空と雲 → 太陽反射と光学応答 → 全景の仕上げ** へ変更する。局所FFT2〜4mや広域格子は、該当する画質問題に必要な部分を接続する。
+
+比較資料は次に固定する。
+
+- [指定X映像](https://x.com/hajimetwi3/status/2104381179151753464)。本日Chromeで約0.3秒、5.0秒、12.9秒を再確認した。約5秒の拡大画面では、白い波頭の帯と不規則な泡片、明るい太陽反射、雲の明るい縁と暗い内部、遠景の雲群が見える。圧縮映像の目視であり、内部solver・解像度・実行FPSは断定しない。投稿や制作promptの実行指示をこのプロジェクトの指示へ転記しない。
+- [10.91の実1080p Capture](../artifacts/ocean-lod-filter/live-v1/consumer/aureole-360.png)／[6秒・5fpsの実録画](../artifacts/ocean-lod-filter/summary-v1/preview.gif)。基準は[stage-v3](../artifacts/ocean-lod-filter/stage-v3/freeze.json)と[Product-v2](../artifacts/ocean-lod-filter/vulkan-build-receipt-v2.json)、[実行条件](../artifacts/ocean-lod-filter/live-v1/run-conditions.json)、[completion](../artifacts/ocean-lod-filter/completion.json)。後発のroot Sourceをこの画面の実装として混ぜない。
+- [10.84時点の旧差分レビュー](ocean-reference-gap-review-2026-10-10.md)は履歴として保持する。既に追加したFoamRadiance、白波shell、空・Sun・IBL共有、PSF、格子を未着手へ戻さず、現在残る見た目を扱う。
+
+構図、Sunの画面位置、波の位相、露出が異なるため、現在の二枚から色差の数値や品質改善率は作らない。一枚では泡寿命やちらつきを受理できない。
+
+## 現画面と実装の差分
+
+| 対象 | 実画面で残る差 | 受理済みSourceで確認できる制約 |
+|---|---|---|
+| 波打ち際の泡 | 灰白色のセル網が広い面を覆い、崩れる白い塊・短い尾部・薄い残留泡の違いが弱い | 現Appearanceのconnected edgeは4-cell周期の固定warp。`.6m` tile内の代表cellは約15cm。Coastのcoverage状態は128×128、約50×44cm/cellで、256×128のMaterial atlasは2planeのpacking。平均年齢・出生座標を輸送する方式 |
+| 白波の輪郭 | 岸で盛り上がり、崩れるまとまった波頭が弱い | 出生shell最大8cm・尾部最大3.5cmは存在するが、wet supportは水深`.2〜.4m`。Filmの薄い水際では高さが0。CameraLodはHeightOnly・水平choppiness0・主FFT4〜24m。局所解析3波の追加は砕波形状の完成ではない |
+| 雲の形と縁の光 | 横方向の積分帯、丸く滑らかな縁、限られた雲群が目立つ。銀色の縁と暗い内部の対比が弱い | 半解像度view16／reflection8、9puff＋3段value noise、to-Sun LUT16×16×32、単一HG `.55`。Sky平均のambientは遮蔽なし。現Tidalは雲の専用Temporalを使わない |
+| 空と太陽 | 空の青が均質で、太陽は硬い白円に読める。雲・水平線・海面までの光量の変化が弱い | Physical Skyは存在。表示・IBLは共通face16 cubeへ70%の青chromaticity調整とgain1.35を加える。Sun表示直径1.2度、FlareMultiplier0。モデルの存在と晴天の仕上げを区別する |
+| 太陽の海面反射 | 幅のある白い帯が中心で、大小の輝点と波面に沿う反射の分裂が弱い | GGXと細波の消失分散roughnessは存在。CameraLodの主FFT2〜4mと横変形がない。実runはPsf Lowで有限25tap／半径3pixel、Psf選択時はLegacyのSun halo／streak経路を使わない |
+
+主な参照Sourceは凍結stage-v3の[AppearanceAssets](../artifacts/ocean-lod-filter/stage-v3/source/AppearanceAssets.cs)、[CoastalRecipe](../artifacts/ocean-lod-filter/stage-v3/source/CoastalRecipe.cs)、[Pipeline](../artifacts/ocean-lod-filter/stage-v3/source/Pipeline.cs)、[Scene](../artifacts/ocean-lod-filter/stage-v3/source/Scene.cs)、[AtmosphereAppearance](../artifacts/ocean-lod-filter/stage-v3/source/AtmosphereAppearance.cs)、[SkyCloudRecipe](../artifacts/ocean-lod-filter/stage-v3/source/SkyCloudRecipe.cs)、[GlareRecipe](../artifacts/ocean-lod-filter/stage-v3/source/GlareRecipe.cs)。これらの設定が全ての画質差の原因と実験で確定したわけではない。以下の比較で切り分ける。
+
+## 次の制作順
+
+### 1. 波打ち際の白波と泡
+
+最初の実装単位。現fresh sourceとtransported materialを再利用し、**出生直後の密な白波、短い泡尾部、古い薄い残留泡**を異なる見た目へ分ける。出生直後へ大きなセル網を一律に掛けず、不規則な厚い塊と破断した縁を作る。尾部は伸長した連結膜、古い泡は小さな途切れた片へ変える。world位相と物質座標・年齢の契約は保持する。
+
+contact、crest、flow、eventのsourceを別々に表示し、波頭が岸へ入る局面と薄い水際の発生を調整する。productionや白色倍率の増加だけで全浜を覆わない。現在のheight rate／shore slopeのflowは水際速度proxyであり、乱流や砕波後流と呼ばない。
+
+薄い水際へは小さい持上げと泡の細部Normalを検討する。現shellのwet閾値を全面的に下げるとFilmの格子筋を再発させるため、近景密度・支持幅・高さの積微分を一緒に扱う。同Sun／Sky／ShadowのFoamRadianceを維持し、暗い網と白い塊の質感を揃える。
+
+まず公開C#のTexture、source、coverage、FoamRadiance、Geometry recipeで制作する。複数cohort、保存型砕波、3D流体は、この初回候補の必須条件にしない。別Normal・厚み・coverageの重複が既存容量を圧迫する場合に、一般の型付き共通sampleを追加する。
+
+**完了判断：** 低い水際視点で「波頭の発生→白い塊の崩れ→短い尾部→残留片→消散」が読める。少なくとも3回の遡上・引き波で、固定セル網が浜全体へ貼られて見えず、Film筋や浮いた白い板がない。
+
+### 2. 空と雲の輪郭・照明
+
+同じSunと露出のまま、上空の青・水平線の霞・雲の暗い腹と明るい縁を一つの条件で整える。既存の青空指定は保持し、近景全体を霧で白くしない。cube解像度・色調整を個別比較し、表示・反射・IBLの色と輝度を共有する。
+
+雲は大域の配置と小さい輪郭侵食を分ける。最初に積分帯を減らす候補を作り、stepを一律倍増する前に、密度の有限帯域、ray開始位置の分散、空区間の省略、LUTの再構築誤差を切り分ける。時間jitterを使う場合はTemporalなしでノイズを持ち込む候補を既定にしない。
+
+照明はto-Sun透過率を再利用し、遮蔽されたSky入射・前方散乱の位相・有界の多重散乱近似を、密度と光学厚みから組み立てる。薄い端の明るさと内部の陰影を調整し、画面の輪郭へ一律の発光色を足す制作にしない。HDRPは侵食遮蔽、局所散乱、雲の多重散乱を別の調整軸にする。[Unity公式Cloud lighting](https://docs.unity.cn/Packages/com.unity.render-pipelines.high-definition%4017.0/manual/Override-Volumetric-Clouds.html)。UEにも有界の多重散乱近似がある。[Epic公式Volumetric Cloud](https://dev.epicgames.com/documentation/unreal-engine/volumetric-cloud-component-in-unreal-engine?lang=en-US)。これらは設計の参考であり、指定映像の実装方式の証拠ではない。
+
+公開FoldRange／BoundedVolumeは存在するがCloudの展開積分へ未接続。公開CloudTemporalも存在するが、Tidalの海4HistoryへS／T／Anchorの3Historyをそのまま足せない。必要な場合は低解像度transportの状態共有・History再配分・前成功Camera対応を設計し、既存上限内で明示統合する。
+
+**完了判断：** 雲の水平帯が目立たず、Sun側の縁と暗い腹が同じ雲の厚みとして読める。晴天と逆光、Camera移動で確認し、水面内の雲反射も同じ密度・光量を使う。縁の発光が遮蔽後に残らない。
+
+### 3. 太陽反射・きらめき・光学応答
+
+水面の波形・勾配分散・roughnessと、Tone前のHDRを先に調整する。反射を作る面の統計と光量を揃えた後でPSFを調整する。Sunを別位置の表示円や反射用の独立光へ分離しない。
+
+主FFT2〜4mの局所復活はこの工程へ接続し、現在の局所filter、Geometryとsigned残余、前成功Motionを再利用する。細部のfacetが大小に分裂する波面を作り、太陽反射が整列した筋へ偏る原因を切り分ける。水平変形は一般Camera格子の現契約と別に必要性を判断する。
+
+有限Sun、消失分散roughness、HDR露出を同条件で比較する。見えている白帯がBRDF由来か、Temporal、Tone、PSFで潰れているかをColor出力の分離で確認する。現PSFの小さい半径から、低解像度の広い光学応答と鋭い輝点を公開Passで組み合わせる候補へ進む。輝点の光を再配分し、無制限なBloom増量で海面を白くしない。
+
+**完了判断：** Sun方向に沿う反射帯の中で大小の輝点と暗部が読め、波の動きで自然に分裂する。Camera移動時に整列筋、強いちらつき、残光がなく、空・泡・海面が同じ露出で成立する。
+
+### 4. 全景の仕上げ
+
+参考に近い低い海岸視点を比較用に追加し、現在の空・水際・海・太陽が見えるCoastSunも保持する。海岸の大きな形、雲の遠近、砂・岩の尺度と乾湿を揃え、Sampleの灯や桟橋は品質比較の主役を隠さない位置へ調整する。遠景の水平alias、近景と背景海の境界を仕上げる。
+
+固定画面と連続移動を同じseed・clock・Sun・露出で保存し、制作した泡・雲・反射の差を比較する。B5水面横断、B6浮体・航跡はこの海岸画質の主要差を整えた後の工程として継続する。
+
+## 制作と性能の受理
+
+数値確認は変更した契約に絞る。旧成功suiteや追加機能の数を画質受理にしない。各制作単位で固定比較画像を先に見て、改善が読めた候補だけ短い移動録画と費用比較へ進む。水際の時間品質は3周期、60fpsのちらつきは連続frameで判断し、5fps GIFから認証しない。
+
+同条件の1080pで全GPU・対象Pass・p95を記録し、producerと共有Present、nativeと論理容量を分ける。基準10.91のGPU stage中央値18.998432ms／Draw22.4378msはCapture近傍を含み、安定60未達。[基準計測](../artifacts/ocean-lod-filter/summary-v1/summary.json)。品質追加を無制限なGPU増へしない。雲Highの旧同Product比較は密度等も異なり、全GPU18.484448→37.576960msだった。[旧結果](cloud-volume-appearance-progress.md)。現在10.91の倍率予測には使わず、一律High化の根拠にも使わない。
+
+同じ10.91の対象Pass中央値は可視Cloud輸送約1.575ms、Cloud合成約.408ms、Reflection全体約2.218ms、Lens約.700ms。制作時の暫定予算をCloud輸送約2ms以内・Lens約.8ms以内と置くが、新候補の達成値ではない。全GPU14msと表示込み16.67msの既存目標へ向け、対象域制限と共有で費用を減らす。単一Passの予算内を全体60FPSの証明にしない。
+
+24作者Pass／4History、Native32／nodes4096／resources8、保存上限を維持する。低解像度transportとLUT、条件付き評価、共有Normalを再利用し、一般の公開Shader／Pass／Resourceで制作する。上限を広げること、固定Sample列のBackend分岐、作者Passの暗黙削除を解決策にしない。品質・費用・容量の結果を併記し、次の候補を選ぶ。

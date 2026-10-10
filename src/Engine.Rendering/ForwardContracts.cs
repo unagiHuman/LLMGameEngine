@@ -19,15 +19,20 @@ public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indic
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
     }
 }
-/// <summary>Opaque metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear.</summary>
+/// <summary>Forward raster composition. Additive sums linear HDR RGB after opaque draws, preserves destination alpha and opaque depth/identity, and cannot cast shadows.</summary>
+public enum ForwardMaterialBlend { Opaque=0,Additive=1,Premultiplied=2 }
+/// <summary>Metallic-roughness subset. Texture RGB is sRGB; factor and scalar parameters are linear. Alpha remains one; additive coverage/fading is authored in linear radiance.</summary>
 public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Metallic,float Roughness,byte[] BaseColorSrgbRgba,string AssetSha256,string SourceSymbol)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ForwardMaterialBlend Blend {get;init;}
     public string? ImportSourceSha256{get;init;}public string? ImportTextureSha256{get;init;}public string? ImportAdapter{get;init;}
     public Texture2DAsset? BaseTexture { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MaterialProgramBinding? ProgramBinding {get;init;}
     public void Validate()
     {
+        if(!Enum.IsDefined(Blend))throw new RenderContractException("MATERIAL_BLEND_UNSUPPORTED");
         if(string.IsNullOrEmpty(Id)||!RenderMath.Finite(BaseColorLinear)||!float.IsFinite(Metallic)||!float.IsFinite(Roughness))throw new RenderContractException("MATERIAL_NONFINITE");
         if(BaseColorLinear.X is <0 or >1||BaseColorLinear.Y is <0 or >1||BaseColorLinear.Z is <0 or >1||BaseColorLinear.W!=1||Metallic is <0 or >1||Roughness is <.045f or >1||BaseColorSrgbRgba is not {Length:4}||BaseColorSrgbRgba[3]!=255)throw new RenderContractException("MATERIAL_UNSUPPORTED");
         if(!RenderMath.Hash(AssetSha256)||string.IsNullOrWhiteSpace(SourceSymbol)||SourceSymbol.Length>4096)throw new RenderContractException("ASSET_PROVENANCE");
@@ -86,9 +91,13 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
     {
         Camera.Validate();DirectionalShadowSelectionCamera?.Validate();
         if(validateAssetIds&&(Meshes.Select(mesh=>mesh.Id).Distinct(StringComparer.Ordinal).Count()!=Meshes.Length||Materials.Select(material=>material.Id).Distinct(StringComparer.Ordinal).Count()!=Materials.Length))throw new RenderContractException("ASSET_DUPLICATE_ID");
-        var ids=new HashSet<uint>();foreach(var instance in Instances)
+        var ids=new HashSet<uint>();int premultipliedInstances=0;foreach(var instance in Instances)
         {
             if(instance.ObjectId==0||!ids.Add(instance.ObjectId)||instance.MeshIndex<0||instance.MeshIndex>=Meshes.Length||instance.MaterialIndex<0||instance.MaterialIndex>=Materials.Length||!RenderMath.Finite(instance.World)||!Matrix4x4.Invert(instance.World,out var inverse)||!RenderMath.Finite(inverse)||string.IsNullOrWhiteSpace(instance.SourceEntityId))throw new RenderContractException("INSTANCE_INVALID");
+            if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Additive)throw new RenderContractException("MATERIAL_ADDITIVE_CAST_SHADOW_UNSUPPORTED");
+            if(instance.CastShadow&&Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied)throw new RenderContractException("MATERIAL_PREMULTIPLIED_CAST_SHADOW_UNSUPPORTED");
+            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&instance.World!=Matrix4x4.Identity)throw new RenderContractException("MATERIAL_PREMULTIPLIED_IDENTITY_WORLD_REQUIRED");
+            if(Materials[instance.MaterialIndex].Blend==ForwardMaterialBlend.Premultiplied&&++premultipliedInstances>1)throw new RenderContractException("MATERIAL_PREMULTIPLIED_SINGLE_INSTANCE_REQUIRED");
             var clip=instance.World*Camera.ViewProjection;var lightClip=instance.World*Camera.LightViewProjection;var normal=Matrix4x4.Transpose(inverse);if(!RenderMath.Finite(clip)||!RenderMath.Finite(lightClip))throw new RenderContractException("INSTANCE_NONFINITE");
             if(reuseVertices?.Invoke(instance)==true)continue;
             foreach(var vertex in Meshes[instance.MeshIndex].Vertices){var p=new Vector4(vertex.Position,1);var world=Vector4.Transform(p,instance.World);var n=Vector3.TransformNormal(vertex.Normal,normal);var eyeDirection=Camera.Eye-new Vector3(world.X,world.Y,world.Z);if(!RenderMath.Finite(world)||!RenderMath.Finite(Vector4.Transform(p,clip))||!RenderMath.Finite(Vector4.Transform(p,lightClip))||!RenderMath.Finite(n)||!float.IsFinite(n.LengthSquared())||n.LengthSquared()<1e-8f||!Camera.Orthographic&&(!RenderMath.Finite(eyeDirection)||!float.IsFinite(eyeDirection.LengthSquared())))throw new RenderContractException("INSTANCE_NONFINITE");}

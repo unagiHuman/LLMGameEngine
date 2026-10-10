@@ -11,6 +11,9 @@ public sealed record OceanFftSettings
     /// <summary>Periodic drawing-grid cells per axis. Zero selects min(Resolution,128); an explicit power of two may coarsen the grid without changing the spectrum. Coarse geometry samples exact spectral knots; it is not an antialiasing or cascade filter.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int GridResolution { get; init; }
+    /// <summary>Zero preserves the original one/two-stage grouping. Explicit 1..3 changes dispatch grouping, not the spectrum or transform.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ButterflyStagesPerPass { get; init; }
     public Vector2 Size { get; init; } = new(8f, 8f);
     public Vector3 Origin { get; init; }
     public float MaximumAmplitude { get; init; } = .4f;
@@ -30,6 +33,7 @@ public sealed record OceanFftSettings
     internal void Validate()
     {
         if (Resolution is not (8 or 16 or 32 or 64 or 128 or 256)) throw new RenderContractException("OCEAN_FFT_RESOLUTION");
+        if (ButterflyStagesPerPass is < 0 or > 3) throw new RenderContractException("OCEAN_FFT_STAGE_GROUP");
         if (GridResolution != 0 && (GridResolution is < 2 or > 128 || !BitOperations.IsPow2((uint)GridResolution) || GridResolution > Resolution))
             throw new RenderContractException("OCEAN_FFT_GRID_RESOLUTION");
         if (!float.IsFinite(Size.X) || !float.IsFinite(Size.Y) || Size.X is < .1f or > 10000 || Size.Y is < .1f or > 10000
@@ -94,6 +98,10 @@ public sealed partial class OceanFftDefinition
     public int GridResolution => Settings.GridResolution == 0 ? Math.Min(Settings.Resolution, 128) : Settings.GridResolution;
     public OceanGridDefinition Grid => new(GridResolution + 1, GridResolution + 1, Settings.Size, Settings.Origin);
     public Texture2DAsset InitialSpectrum { get; }
+    /// <summary>Diagnostic decoder multiplier for the owned RGBA8 signed-16-bit seed coefficients.
+    /// Decode each real/imaginary component with the existing float32 seed expression; DC and Nyquist
+    /// axes are zero. This is an immutable authoring value, not per-frame CPU synthesis.</summary>
+    public float SeedCoefficientScale { get; }
     public RenderShaderDefinition Shader { get; }
     public RenderShaderParameter<ShaderFloat> Time { get; }
     public RenderGeometryBounds Bounds { get; }
@@ -101,8 +109,9 @@ public sealed partial class OceanFftDefinition
     /// <summary>All-time mathematical operator-norm bound for the declared horizontal displacement derivative, including Choppiness.
     /// Based on the owned quantized Fourier coefficients with numerical headroom; below one is a sufficient contraction condition, not a local determinant test.</summary>
     public float HorizontalDisplacementLipschitzBound { get; }
-    /// <summary>Small recipes retain their original one-stage passes. Larger recipes fuse two radix-2 stages per pass (four source taps).</summary>
-    public int MaximumButterflyStagesPerPass => Settings.Resolution <= 16 ? 1 : 2;
+    /// <summary>Zero preserves legacy one/two-stage grouping. Explicit one to three stages use two, four or eight source taps.</summary>
+    public int MaximumButterflyStagesPerPass => Settings.ButterflyStagesPerPass == 0
+        ? Settings.Resolution <= 16 ? 1 : 2 : Settings.ButterflyStagesPerPass;
     public int FieldComputePassCount => 1 + 2 * ((BitOperations.Log2((uint)Settings.Resolution) + MaximumButterflyStagesPerPass - 1) / MaximumButterflyStagesPerPass) + (Settings.Choppiness == 0 ? 0 : 1);
     public int ComputePassCount => FieldComputePassCount + 1;
     public long SeedTextureBytes => (long)Settings.Resolution * Settings.Resolution * 4;
@@ -110,8 +119,8 @@ public sealed partial class OceanFftDefinition
     public long LogicalFieldBufferBytes => FieldComputePassCount * SpectralBufferBytes;
     public long LogicalBufferBytes => LogicalFieldBufferBytes + Grid.VertexBufferBytes;
     internal OceanFftDefinition(OceanFftSettings settings, Texture2DAsset texture, Complex[] coefficients,
-        RenderShaderDefinition shader, RenderShaderParameter<ShaderFloat> time, RenderGeometryBounds bounds, float heightBound, float horizontalDisplacementLipschitzBound = 0)
-    { Settings = settings; InitialSpectrum = texture; this.coefficients = coefficients.ToArray(); Shader = shader; Time = time; Bounds = bounds; HeightBound = heightBound; HorizontalDisplacementLipschitzBound = horizontalDisplacementLipschitzBound; }
+        RenderShaderDefinition shader, RenderShaderParameter<ShaderFloat> time, RenderGeometryBounds bounds, float heightBound, float horizontalDisplacementLipschitzBound = 0, float seedCoefficientScale = 0)
+    { Settings = settings; InitialSpectrum = texture; SeedCoefficientScale = seedCoefficientScale; this.coefficients = coefficients.ToArray(); Shader = shader; Time = time; Bounds = bounds; HeightBound = heightBound; HorizontalDisplacementLipschitzBound = horizontalDisplacementLipschitzBound; }
     public RenderShaderDefinition WithTime(float seconds)
     { OceanWaveAuthoring.ValidateTime(seconds); return Shader.WithParameter(Time, seconds); }
     public ForwardMesh CreateGeometry(string id) => OceanWaveAuthoring.Build(Grid, [new(Vector2.UnitX, 0f, 1f)]).CreateGeometry(id);
@@ -139,11 +148,13 @@ public sealed partial class OceanFftDefinition
         composer.Compute(prefix + "-spectrum", current, Shader); stages.Add(new(prefix + "-spectrum", current, Shader));
         for (int axis = 0; axis < 2; axis++) for (int span = 2; span <= n;)
         {
-            bool pair = MaximumButterflyStagesPerPass == 2 && span * 2 <= n;
-            int finalSpan = pair ? span * 2 : span;
+            int group = 1;
+            while (group < MaximumButterflyStagesPerPass && span * (1 << group) <= n) group++;
+            int finalSpan = span * (1 << (group - 1));
             string id = prefix + (axis == 0 ? "-row-" : "-column-") + finalSpan;
             var next = composer.Resources.StorageBuffer(id, new(n, n));
-            var definition = pair ? OceanFftAuthoring.ButterflyPair(current, n, span, axis) : OceanFftAuthoring.Butterfly(current, n, span, axis);
+            var definition = group == 3 ? OceanFftAuthoring.ButterflyTriple(current, n, span, axis)
+                : group == 2 ? OceanFftAuthoring.ButterflyPair(current, n, span, axis) : OceanFftAuthoring.Butterfly(current, n, span, axis);
             composer.Compute(id, next, definition); stages.Add(new(id, next, definition)); current = next;
             span = finalSpan * 2;
         }
@@ -260,7 +271,7 @@ public static partial class OceanFftAuthoring
         var bounds = new RenderGeometryBounds(settings.Origin - radius, settings.Origin + radius); bounds.Validate();
         float lipschitz = settings.Choppiness == 0 || derivativeEnvelope == 0 ? 0
             : MathF.BitIncrement((float)(settings.Choppiness * derivativeEnvelope * 1.0001 + 1e-6));
-        return new(settings, texture, owned, definition, time, bounds, (float)envelope, lipschitz);
+        return new(settings, texture, owned, definition, time, bounds, (float)envelope, lipschitz, coefficientScale);
     }
 
     private static void Native(ShaderGraphBuilder graph, string name, ShaderValueType result, ShaderNativeParameter[] arguments, string expression)
@@ -339,6 +350,41 @@ public static partial class OceanFftAuthoring
         var right = g.Call<ShaderFloat4>("oceanFftPairButterfly", null, ShaderValue.From(values[2]), ShaderValue.From(values[3]), ShaderValue.From(firstTwiddle));
         return b.Build("oceanFftButterflyPairStage", g.Call<ShaderFloat4>("oceanFftPairButterfly", null,
             ShaderValue.From(left), ShaderValue.From(right), ShaderValue.From(secondTwiddle)));
+    }
+
+    internal static RenderShaderDefinition ButterflyTriple(RenderStorageBuffer previous, int n, int span, int axis)
+    {
+        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        string component = axis == 0 ? "x" : "y", other = axis == 0 ? "y" : "x";
+        string Modulo(int period) => "frac(floor(uv." + component + "*" + F(n) + ")/" + F(period) + ")*" + F(period);
+        string block = "floor(floor(uv." + component + "*" + F(n) + ")/" + F(span * 4) + ")*" + F(span * 4);
+        for (int tap = 0; tap < 8; tap++)
+        {
+            string index = "(" + block + "+" + Modulo(span / 2) + "+" + F(tap * span / 2) + "+0.5)/" + F(n);
+            string fixedOther = "(floor(uv." + other + "*" + F(n) + ")+0.5)/" + F(n);
+            Native(g, "oceanFftTripleUv" + tap, ShaderValueType.Float2, [new("uv", ShaderValueType.Float2)],
+                axis == 0 ? "float2(" + index + "," + fixedOther + ")" : "float2(" + fixedOther + "," + index + ")");
+        }
+        for (int stage = 0; stage < 3; stage++)
+        {
+            int period = span * (1 << stage);
+            Native(g, "oceanFftTripleTwiddle" + stage, ShaderValueType.Float2, [new("uv", ShaderValueType.Float2)],
+                "float2(cos((" + Modulo(period / 2) + ")*6.283185307179586/" + F(period) + "),sin(("
+                + Modulo(period / 2) + ")*6.283185307179586/" + F(period) + "))*((" + Modulo(period) + ")<" + F(period / 2) + "?1.0:-1.0)");
+        }
+        Native(g, "oceanFftTripleButterfly", ShaderValueType.Float4,
+            [new("a", ShaderValueType.Float4), new("b", ShaderValueType.Float4), new("w", ShaderValueType.Float2)],
+            "(a+float4(b.x*w.x-b.y*w.y,b.x*w.y+b.y*w.x,b.z*w.x-b.w*w.y,b.z*w.y+b.w*w.x))*0.5");
+        var uv = g.Input<ShaderFloat2>("uv"); var source = b.Buffer("previousStage", previous, TextureFilter.Nearest);
+        var values = Enumerable.Range(0, 8).Select(tap => g.Sample(source,
+            g.Call<ShaderFloat2>("oceanFftTripleUv" + tap, null, ShaderValue.From(uv)), g.Constant(0f))).ToArray();
+        for (int stage = 0; stage < 3; stage++)
+        {
+            var twiddle = g.Call<ShaderFloat2>("oceanFftTripleTwiddle" + stage, null, ShaderValue.From(uv));
+            values = Enumerable.Range(0, values.Length / 2).Select(i => g.Call<ShaderFloat4>("oceanFftTripleButterfly", null,
+                ShaderValue.From(values[i * 2]), ShaderValue.From(values[i * 2 + 1]), ShaderValue.From(twiddle))).ToArray();
+        }
+        return b.Build("oceanFftButterflyTripleStage", values[0]);
     }
 
     internal static RenderShaderDefinition Pack(RenderStorageBuffer spatial, OceanGridDefinition grid, int spectrumResolution = 0)

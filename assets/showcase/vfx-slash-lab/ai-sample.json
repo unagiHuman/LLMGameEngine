@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "kind": "ai-authoring-sample",
+  "id": "vfx.sword-slash-combo",
+  "title": "三連撃の斬撃・白い刃線と青紫の三日月",
+  "pathBase": "this-file-directory",
+  "status": "reusable-reference",
+  "purpose": "公開Compute Geometryから、剣と同期する先細りの斬撃、短い火花、周辺光とBloomを制作する出発点。",
+  "liveSource": "slash.json",
+  "entryType": "Samples.VfxSlash.SlashModule",
+  "sourceFiles": ["Scene.cs", "SlashAppearance.cs", "SlashRibbon.cs", "Module.cs"],
+  "guide": "README.md",
+  "preview": {
+    "path": "preview.gif", "kind": "actual-gpu-capture",
+    "sha256": "0499f9eb254fbb2bf6adc2fa23651d4c9025c33b7ce4ac2c655cf373c3556711",
+    "width": 960, "height": 540, "frames": 120, "frameDurationMs": 50, "durationMs": 6000,
+    "note": "1080pの実GPU Capture120枚をresizeとGIF palette変換。生成画像・補間frameなし。表示cadenceは実機FPSを表さない。"
+  },
+  "configuration": {
+    "slashCount": 3, "segmentsPerSlash": 64, "sparkCount": 24, "vertexCapacity": 512,
+    "eventStartsSeconds": [0.55, 2.3, 4.1], "swingDurationsSeconds": [0.22, 0.24, 0.28],
+    "tailSeconds": 0.22, "finishedBySeconds": 4.86,
+    "authoringPasses": 8, "computePasses": 6, "buffers": 8, "histories": 0, "atlasCount": 0,
+    "composition": ["ComputeGeometry", "HDRForward", "MultiScaleBloom", "TargetTone"]
+  },
+  "editPoints": [
+    {"file": "SlashRibbon.cs", "symbol": "Start/Duration/Angle/Plane/Clock", "purpose": "開始時刻・剣の速度・斬撃面と半径。CPU poseとGPU式を同時に調整"},
+    {"file": "SlashRibbon.cs", "symbol": "slashWidth/Material", "purpose": "三日月幅、先細り、白芯・彩色縁、寿命と短い火花"},
+    {"file": "Scene.cs", "symbol": "FrameAt/Blade/Compose", "purpose": "剣と台座、Camera、Bloom、独立した演出とCameraのclock"},
+    {"file": "SlashAppearance.cs", "symbol": "Pulse/Lighting", "purpose": "斬撃と同期する周辺光。局所影なし"},
+    {"file": "Module.cs", "symbol": "Parameters/InspectSource", "purpose": "GPU生成頂点用clockとSource診断"}
+  ],
+  "requirements": {
+    "target": "windows", "runtime": "CoreCLR", "pipeline": "HDR Forward", "gpuFramesInFlight": 1,
+    "engineNamespaces": ["Engine.Rendering", "Engine.Rendering.Vulkan", "Engine.Rendering.Live"],
+    "sampleCompilation": "slash.jsonの4個のC#をLive hostでCompile。ai-sample.jsonは参照metadataでLive manifestではない。",
+    "engineChangeScope": "none; accepted engine DLLs and Live host reused", "sdkBundled": false
+  },
+  "reuseGuidance": [
+    "slash.jsonとsourceFilesを一緒に複製し、namespaceとentryTypeを移植先へ合わせる。",
+    "GPUのClock/angle/plane式、CPUのStart/Duration/EvaluatePose、宣言Boundsを一緒に調整する。",
+    "生成GeometryとMaterialへ同じslashTimeを渡し、剣のtransformへ同clockのEvaluatePoseを使う。",
+    "FrameAtで効果とCameraの時刻を別々に保持して調整できる。",
+    "任意の武器pose履歴やdamage判定を含むものとして使わない。",
+    "独立復元にはSaveCurrentと同じcaller-supplied Scene入力を使う。"
+  ],
+  "qualityNotes": [
+    "輪郭が明快な手続き的三日月と短い火花の小型Scene。全視点・全速度の時間品質や完成ゲーム空間の認証ではない。",
+    "既知作者軌道を現在clockから解析再生成する実connected strip。キャラクターanimationの任意attachment履歴ではない。",
+    "火花は固定出生と解析速度・重力。Scene衝突、反発、damage、物理破壊は含まない。",
+    "帯の前頂点Motion/Temporal、局所影、GPU2、NativeAOT、SDK同梱、他Target、安定60FPSは確認範囲外。"
+  ],
+  "references": ["../../../spec/vfx-slash-sample-v1.md", "../../../plans/vfx-slash-sample-progress.md", "../../../spec/vfx-analytic-trail-sample-v1.md"],
+  "verification": {
+    "status": "passed", "scope": "2026-10-10の限定Windows CoreCLR/HDR Forward/GPU1。新Sampleのみで全root Buildとは区別。",
+    "focusedChecks": 16, "cpuApiCookChecksIncluded": true, "gpuStatus": "passed",
+    "probeBuildWarnings": 0, "probeBuildErrors": 0, "vertexNativeFunctions": 24,
+    "maximumIndependentStripErrorMetres": 0.00000453749544249149,
+    "ownedSaveCurrentBytes": 236632, "ownedSaveLimitBytes": 524288,
+    "sameClockExact": true, "bindinglessCold": true,
+    "coldScope": "同じcaller-supplied Scene入力とowned Shader/defaultsによる生成頂点と画像のexact再生成。GPU checkpoint/Scene自動保存を含まない。",
+    "liveFrames": 360, "cameraChanges": 359, "profileFrames": 360,
+    "normalImageTransferBytes": 0, "histories": 0, "reclamation": "passed",
+    "nativeGraphSpanMedianMs": 1.764288,
+    "timingScope": "native17stage spanのwarm330件。active/idleを含む。共有copy/consumer Presentを含まない。",
+    "optionalLocalEvidence": "../../../artifacts/vfx-slash-lab/completion.json",
+    "evidenceNote": "artifactsはGit管理外。永続SourceとpreviewはSample内、限定結果はreferencesに記録。"
+  }
+}

@@ -91,6 +91,7 @@ public sealed class RenderAuthoringComposer
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, cancellation).Package;
         var output = Resources.Shader(id, input, package, shader.Uniforms, auxiliary, shader.Samples);
         foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
+        foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);
         return output;
     }
     public void Compute(string id, RenderStorageBuffer output, RenderShaderDefinition shader)
@@ -102,6 +103,7 @@ public sealed class RenderAuthoringComposer
         ValidateSampleShadows(shader);var package = cooker.Cook(shader, output.Format,cancellation).Package;
         Resources.Compute(id, package, output, updateMode, shader.Uniforms, shader.Samples);
         foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
+        foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);
     }
     public void ComputePair(string id,RenderShaderDefinition shader,RenderComputeOutputBinding first,RenderComputeOutputBinding second,RenderComputeUpdateMode updateMode=RenderComputeUpdateMode.EveryFrame)
     {
@@ -110,6 +112,7 @@ public sealed class RenderAuthoringComposer
         ValidateSampleShadows(shader);var package=cooker.Cook(shader,RenderBufferFormat.Rgba32Float,cancellation).Package;
         Resources.ComputePair(id,package,first,second,updateMode,shader.Uniforms,shader.Samples);
         foreach(var clock in shader.HistoryClockUniforms)Resources.HistoryClock("user-"+id,clock);
+        foreach(var stateInput in shader.NumericHistoryInputUniforms)Resources.NumericHistoryInput("user-"+id,stateInput);
     }
     public MaterialProgramBinding Material(string id, RenderShaderDefinition shader)
     {

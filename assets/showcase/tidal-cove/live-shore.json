@@ -8,6 +8,14 @@
     "AtmosphereAppearance.cs",
     "CoastalRecipe.cs",
     "CausticsRecipe.cs",
-    "AirRecipe.cs"
+    "CausticSurfaceRecipe.cs",
+    "NearCausticsRecipe.cs",
+    "RefractionRecipe.cs",
+    "AirRecipe.cs",
+    "SkyCloudRecipe.cs",
+    "GlareRecipe.cs",
+    "FineWaveRecipe.cs",
+    "GeometryDetailRecipe.cs",
+    "FineWaveTemporalRecipe.cs"
   ]
 }

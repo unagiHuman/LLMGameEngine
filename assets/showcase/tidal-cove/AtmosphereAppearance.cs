@@ -9,6 +9,34 @@ namespace Samples.TidalCove;
 /// <summary>Static coastal cumulus density shared by the view, reflected rays and solar lighting LUT.</summary>
 internal static class AtmosphereAppearance
 {
+    /// <summary>Explicit daytime lookdev of the physical sky's HDR radiance, before display and IBL.
+    /// Preserve angular luminance before the declared gain; retain the physical ground hemisphere
+    /// and a smooth horizon transition. This is an artistic chromaticity choice, not extra scattering.</summary>
+    internal static TextureCubeAsset ClearDayRadiance(TextureCubeAsset physical, float blueWeight, float gain)
+    {
+        var luminanceWeights = new Vector3(.2126f, .7152f, .0722f);
+        var blueChromaticity = new Vector3(.025f, .18f, 1f);
+        blueChromaticity /= Vector3.Dot(blueChromaticity, luminanceWeights);
+        var faces = new float[6][];
+        for (int face = 0; face < 6; face++)
+        {
+            var values = faces[face] = physical.CopyFace(face);
+            for (int y = 0; y < physical.Size; y++) for (int x = 0; x < physical.Size; x++)
+            {
+                var direction = Cube.Direction((CubeFace)face, 2f * (x + .5f) / physical.Size - 1,
+                    2f * (y + .5f) / physical.Size - 1);
+                float heightFade = Math.Clamp(direction.Y / .12f, 0f, 1f);
+                heightFade *= heightFade * (3f - 2f * heightFade);
+                int i = (y * physical.Size + x) * 4;
+                var raw = new Vector3(values[i], values[i + 1], values[i + 2]);
+                var blue = blueChromaticity * Vector3.Dot(raw, luminanceWeights);
+                var radiance = Vector3.Lerp(raw, blue, blueWeight * heightFade) * (1f + (gain - 1f) * heightFade);
+                values[i] = radiance.X; values[i + 1] = radiance.Y; values[i + 2] = radiance.Z;
+            }
+        }
+        return new(physical.Size, faces);
+    }
+
     /// <summary>Solid-angle weighted mean of the same owned Sky cube, with its solar disk excluded.
     /// Used as an explicitly unoccluded isotropic incident-light approximation, not cloud multiple scattering.</summary>
     internal static Vector3 MeanSkyRadiance(TextureCubeAsset sky)
@@ -73,9 +101,9 @@ internal static class AtmosphereAppearance
                     new("center0", ShaderValueType.Float3), new("inverseRadius0", ShaderValueType.Float3),
                     new("center1", ShaderValueType.Float3), new("inverseRadius1", ShaderValueType.Float3),
                     new("center2", ShaderValueType.Float3), new("inverseRadius2", ShaderValueType.Float3)],
-                "max(max(1.0-dot((p-center0)*inverseRadius0,(p-center0)*inverseRadius0),"
-                    + "1.0-dot((p-center1)*inverseRadius1,(p-center1)*inverseRadius1)),"
-                    + "1.0-dot((p-center2)*inverseRadius2,(p-center2)*inverseRadius2))");
+                "max(0.0,1.0-dot((p-center0)*inverseRadius0,(p-center0)*inverseRadius0))"
+                    + "+max(0.0,1.0-dot((p-center1)*inverseRadius1,(p-center1)*inverseRadius1))"
+                    + "+max(0.0,1.0-dot((p-center2)*inverseRadius2,(p-center2)*inverseRadius2))");
 
             Vector3 size = maximum - minimum;
             (ShaderExpr<ShaderFloat3>, ShaderExpr<ShaderFloat3>) Puff(Vector3 center, Vector3 radius)
@@ -83,21 +111,21 @@ internal static class AtmosphereAppearance
                 Vector3 worldCenter = minimum + size * center, worldRadius = size * radius;
                 return (graph.Constant(worldCenter), graph.Constant(Vector3.One / worldRadius));
             }
-            // One lower lobe and two offset towers retain each weather group. Packing each triplet into
-            // one native evaluation bounds the unrolled view/LUT graph without adding native functions.
-            // These are overlapping three-dimensional puffs, with vertical radii comparable to their
-            // horizontal radii. An optically dense core and eroded edge replace the thin oval patches.
+            // Positive lobe sums preserve the overlapping necks of each weather group; a max plus
+            // a high threshold had reduced them to disconnected spherical cores. Broader support
+            // and closer, staggered towers form one body while the three noise bands erode its edge.
+            // Packing each triplet into one Native keeps the same declaration and node budget.
             lobes =
             [
-                Puff(new(.32f, .30f, .56f), new(.105f, .24f, .105f)),
-                Puff(new(.29f, .49f, .54f), new(.070f, .265f, .085f)),
-                Puff(new(.35f, .65f, .51f), new(.074f, .255f, .087f)),
-                Puff(new(.73f, .30f, .36f), new(.110f, .24f, .105f)),
-                Puff(new(.69f, .50f, .35f), new(.075f, .270f, .085f)),
-                Puff(new(.75f, .72f, .32f), new(.072f, .260f, .085f)),
-                Puff(new(.52f, .30f, .14f), new(.110f, .230f, .090f)),
-                Puff(new(.47f, .49f, .145f), new(.080f, .265f, .075f)),
-                Puff(new(.55f, .65f, .12f), new(.075f, .250f, .075f))
+                Puff(new(.32f, .31f, .56f), new(.125f, .270f, .120f)),
+                Puff(new(.30f, .46f, .55f), new(.105f, .290f, .105f)),
+                Puff(new(.35f, .60f, .52f), new(.095f, .280f, .100f)),
+                Puff(new(.73f, .31f, .36f), new(.130f, .270f, .120f)),
+                Puff(new(.70f, .48f, .35f), new(.110f, .290f, .105f)),
+                Puff(new(.75f, .64f, .33f), new(.100f, .280f, .100f)),
+                Puff(new(.52f, .31f, .14f), new(.130f, .260f, .110f)),
+                Puff(new(.48f, .47f, .145f), new(.110f, .285f, .100f)),
+                Puff(new(.55f, .61f, .13f), new(.105f, .280f, .100f))
             ];
             float Height(float fraction) => minimum.Y + size.Y * fraction;
             string baseProfile = "smoothstep(" + Number(Height(.06f)) + "+medium*" + Number(size.Y * .075f)
@@ -117,7 +145,8 @@ internal static class AtmosphereAppearance
                     new("shape", ShaderValueType.Float),
                     new("low", ShaderValueType.Float), new("medium", ShaderValueType.Float),
                     new("high", ShaderValueType.Float)],
-                "(all(abs(p)<=1000000.0)?smoothstep(0.0,1.0,shape*2.0+low*0.90+medium*0.50+high*0.30-1.65-"
+                "(all(abs(p)<=1000000.0)?smoothstep(0.0,0.22,shape)"
+                    + "*smoothstep(0.0,1.0,min(shape,0.80)*1.45+low*0.70+medium*1.65+high*1.35-2.45-"
                     + bottomFray + ")*"
                     + baseProfile + "*" + topProfile + "*" + Edge("x", minimum.X, maximum.X)
                     + "*" + Edge("z", minimum.Z, maximum.Z) + ":asfloat(2143289344))");
@@ -153,8 +182,15 @@ internal static class AtmosphereAppearance
                 ShaderValue.From(lobes[index + 1].Center), ShaderValue.From(lobes[index + 1].InverseRadius),
                 ShaderValue.From(lobes[index + 2].Center), ShaderValue.From(lobes[index + 2].InverseRadius));
             var shape = graph.Max(graph.Max(Group(0), Group(3)), Group(6));
+            // Outside every authored lobe, density is exactly zero. Keep the final point-domain
+            // guard eager; only the three expensive noise bands use the lazy region.
+            var hasShape = graph.Less(graph.Constant(0f), shape);
+            var noNoise = graph.Constant(0f);
+            var low = graph.When(hasShape, noNoise, () => Noise(0));
+            var medium = graph.When(hasShape, noNoise, () => Noise(1));
+            var high = graph.When(hasShape, noNoise, () => Noise(2));
             return graph.Call<ShaderFloat>("tidalCloudAppearanceDensity", null, ShaderValue.From(point), ShaderValue.From(shape),
-                ShaderValue.From(Noise(0)), ShaderValue.From(Noise(1)), ShaderValue.From(Noise(2)));
+                ShaderValue.From(low), ShaderValue.From(medium), ShaderValue.From(high));
         }
     }
 

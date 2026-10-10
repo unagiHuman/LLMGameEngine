@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "kind": "ai-authoring-sample",
+  "id": "vfx.explosion-fireball-smoke",
+  "title": "小型爆発・非対称体積火球から煙への遷移",
+  "pathBase": "this-file-directory",
+  "status": "reusable-reference",
+  "purpose": "公開Bounded Volumeと共有GPU Particle Effectから、白い点火、非対称火球、裂けた煙、暖色火の粉、地表ring、周辺光とBloomを組み合わせた有限爆発を制作する出発点。",
+  "liveSource": "explosion.json",
+  "entryType": "Samples.VfxExplosion.ExplosionModule",
+  "sourceFiles": [
+    "Scene.cs",
+    "ExplosionVolume.cs",
+    "ExplosionAppearance.cs",
+    "Module.cs"
+  ],
+  "guide": "README.md",
+  "preview": {
+    "path": "preview.gif",
+    "kind": "actual-gpu-capture",
+    "width": 960,
+    "height": 540,
+    "frames": 120,
+    "frameDurationMs": 50,
+    "durationMs": 6000,
+    "note": "1080p実GPU Capture120枚をRGB変換・LANCZOS縮小・GIF palette変換。生成画像・補間frameなし。50msの再生cadenceは実機FPSを表さない。",
+    "sha256": "babd3826f2cbb96e04624bd326baf31edda72a022b41e3e3d9a0670f680e29a5"
+  },
+  "configuration": {
+    "eventCount": 1,
+    "startSeconds": 0.65,
+    "fireEndSeconds": 1.85,
+    "emberEndSeconds": 2.3,
+    "smokeEndSeconds": 3.95,
+    "shockwaveEndSeconds": 1.29,
+    "volumeLobes": 4,
+    "volumeSteps": 16,
+    "volumeCenterMetres": [
+      0,
+      0.9,
+      0
+    ],
+    "volumeRadiiMetres": [
+      1.15,
+      1.3,
+      1.15
+    ],
+    "emitterCount": 2,
+    "sortedCapacity": 128,
+    "smokeSlots": 64,
+    "emberSlots": 32,
+    "unusedSlots": 32,
+    "emberBurstCount": 24,
+    "smokeBurstCount": 14,
+    "smokeBurstSeconds": 0.74,
+    "smokeEmissionStartSeconds": 0.8,
+    "smokeEmissionStopSeconds": 1.1,
+    "smokeRatePerSecond": 35,
+    "smokeLifetimeSeconds": 2.85,
+    "authoringPasses": 20,
+    "computePasses": 15,
+    "buffers": 20,
+    "histories": 4,
+    "particleHistories": 2,
+    "viewHistories": 2,
+    "atlasCount": 2,
+    "atlasLogicalBytes": 67840,
+    "smokeAtlasFrames": 4,
+    "smokeAtlasTileSize": 64,
+    "emberAtlasSize": 24,
+    "transparentHistoryWeight": 0.15,
+    "storageBudgetBytes": 134217728,
+    "composition": [
+      "SharedGpuParticleEffect",
+      "HDRForward",
+      "TransparentTemporal",
+      "BoundedVolume",
+      "CpuLineShockwave",
+      "MultiScaleBloom",
+      "TargetTone"
+    ]
+  },
+  "editPoints": [
+    {
+      "file": "ExplosionVolume.cs",
+      "symbol": "StartSeconds/FireDurationSeconds/Amount/Options",
+      "purpose": "火球の有限clock、固定world包絡、16stepの品質。Native式の時刻定数も一緒に調整"
+    },
+    {
+      "file": "ExplosionVolume.cs",
+      "symbol": "Medium",
+      "purpose": "四つの非対称lobe、3D hash/trilinear二尺度value noise、侵食、白い核、明部と吸収の比率"
+    },
+    {
+      "file": "Scene.cs",
+      "symbol": "constructor/CreateOptions",
+      "purpose": "煙と火の粉の有限出生、速度・寿命、色・opacity・HDR・size、出生点curlと風"
+    },
+    {
+      "file": "ExplosionAppearance.cs",
+      "symbol": "SmokeAtlas/EmberAtlas",
+      "purpose": "original procedural Data atlas。煙のCPU value noise/FBM、billow、侵食と明暗"
+    },
+    {
+      "file": "Scene.cs",
+      "symbol": "Shockwave/ShockwaveGain",
+      "purpose": "地表Lineの拡大と有限減衰。gainはMesh UV.xへ入れ、Material bindingを固定"
+    },
+    {
+      "file": "ExplosionAppearance.cs",
+      "symbol": "Lighting/LightAmount/Ring",
+      "purpose": "爆発と同期する暖色Point Light、ringのHDR色と断面coverage"
+    },
+    {
+      "file": "Scene.cs",
+      "symbol": "FrameAt/Camera/Compose",
+      "purpose": "独立した効果・Cameraのclock、舞台、露光、透明Historyと明示Bloom"
+    },
+    {
+      "file": "Module.cs",
+      "symbol": "Parameters/InspectSource",
+      "purpose": "共通particle packetと体積clock/Amountの更新、Source診断"
+    }
+  ],
+  "requirements": {
+    "target": "windows",
+    "runtime": "CoreCLR",
+    "pipeline": "HDR Forward",
+    "gpuFramesInFlight": 1,
+    "engineNamespaces": [
+      "Engine.Rendering",
+      "Engine.Rendering.Vulkan",
+      "Engine.Rendering.Live"
+    ],
+    "sampleCompilation": "explosion.jsonの4個のC#をLive hostでCompile。ai-sample.jsonは参照metadataでLive manifestではない。",
+    "resourceProfile": "Extended",
+    "engineChangeScope": "none; accepted engine DLLs and Live host reused",
+    "sdkBundled": false
+  },
+  "reuseGuidance": [
+    "explosion.jsonとsourceFilesを一緒に複製し、namespaceとmanifestのtypeを移植先へ合わせる。",
+    "Scene Frame、Input(effectTime)、VolumeAmount(effectTime)、周辺光を同じ有限効果clockへ揃える。",
+    "Particles.PassIdへWithFrame(Input)、Volume.IntegratePass.IdへWithValues(time,VolumeAmount)を更新する。",
+    "火球のCPU AmountとNative式の時刻定数、煙・火の粉のschedule、光の減衰を同じ意図へ調整する。",
+    "FrameAtでeffectTimeを固定してCamera timeだけを動かせる。必要ならcameraOverrideを渡す。",
+    "地表ringはCPU Line Mesh uploadを伴う。UV.xがgainというSample契約なので、長手textureのUVへ移植するときは変更する。",
+    "SaveCurrentはShader・有限入力・owned atlas・Material/light defaultsを保存する。同じcaller Sceneをcoldへ供給し、Scene自動保存やGPU History checkpointを前提にしない。",
+    "coldでは透明Historyが新規開始する。同clock/CameraでHistoryを落ち着かせてwarm画像と比較する。",
+    "対象検査入口はeng/verify-vfx-hit-samples.ps1。受理済みDLLを明示し、新しい出力directoryへ検査する。"
+  ],
+  "qualityNotes": [
+    "小型の一回限りの爆発。体積火球の明暗と穴、煙への移行を調整する見本で、写実的な燃焼・巨大爆発・全視点・長時間品質の認証ではない。",
+    "火球はbounded artistic emission/absorption field、煙は出生位置・時刻からの有限curl変位。流体・燃焼・逐次advection solverは含まない。",
+    "透明煙のresolve後へ体積を合成するため、joint opticsは近似。self shadowと局所光の影は含まない。",
+    "火の粉は解析速度・重力で動く。一般Scene collision、bounce、爆風圧力、damage、rigidbody破片、物理破壊は含まない。",
+    "対象はWindows CoreCLR/HDR Forward/GPU1。GPU2、NativeAOT、SDK同梱、他Target、安定60FPS、全root Build、既存海Sceneとの同時合成は確認範囲へ拡張しない。",
+    "最終録画でノイズの硬いセル境界を解消。火球の細かな破断・自然な煙の分裂、立体照明と時間方向の品質には改善余地がある。"
+  ],
+  "references": [
+    "../../../spec/vfx-hit-samples-v1.md",
+    "../../../spec/vfx-volume-flow-v1.md",
+    "../../../spec/vfx-campfire-v1.md",
+    "../../../spec/line-renderer-v1.md",
+    "../../../plans/vfx-hit-samples-progress.md"
+  ],
+  "verification": {
+    "status": "passed",
+    "gpuStatus": "passed",
+    "scope": "2026-10-10の限定Windows CoreCLR/HDR Forward/GPU1。新Sampleのみ、受理済みEngine/Live DLLを再利用。全root Buildとは区別。",
+    "focusedChecks": 14,
+    "cpuApiCookChecksIncluded": true,
+    "nativeReclamationCheck": true,
+    "probeBuildWarnings": 0,
+    "probeBuildErrors": 0,
+    "ownedSaveCurrentBytes": 479604,
+    "ownedSaveLimitBytes": 524288,
+    "sameClockExact": true,
+    "bindinglessCold": true,
+    "coldScope": "同じcaller Sceneとowned Shader/defaultsから再生成。爆発の画像は両ownerへ同clock/Cameraを16回与えて透明Historyをsettleして照合。Scene自動保存やHistory checkpointを含まない。",
+    "liveFrames": 360,
+    "cameraChanges": 359,
+    "profileFrames": 360,
+    "normalImageTransferBytes": 0,
+    "histories": 4,
+    "historyGenerations": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "reclamation": "passed",
+    "nativeGraphSpanMedianMs": 5.034687999999999,
+    "nativeStageCount": 35,
+    "timingScope": "NoCapture Profileのwarm330件。active/idleを含むnative stage span、共有copy/consumer Presentを含まない。安定60FPSの認証ではない。",
+    "optionalLocalEvidence": "../../../artifacts/vfx-hit-samples/completion.json",
+    "evidenceNote": "artifactsはGit管理外。永続Sourceと実録画は各Sample内、限定結果はplans/vfx-hit-samples-progress.mdに記録。"
+  }
+}

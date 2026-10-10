@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "kind": "ai-authoring-sample",
+  "id": "vfx.campfire-volume-flow",
+  "title": "体積炎・流れる煙・火の粉",
+  "pathBase": "this-file-directory",
+  "status": "reusable-reference",
+  "purpose": "公開C#から炎の立体感、煙の横流れと巻き込み、火の粉、暖色光、HeatとBloomを制作する出発点。",
+  "liveSource": "fire.json",
+  "entryType": "Samples.VfxFire.FireModule",
+  "sourceFiles": ["Scene.cs", "Module.cs", "FireAtlas.generated.cs", "CampfireAppearance.cs", "CampfireFuel.cs", "CampfireScene.cs", "CampfireVolume.cs"],
+  "guide": "README.md",
+  "preview": {
+    "path": "preview.gif",
+    "kind": "actual-gpu-capture",
+    "sha256": "fcad1f23e870dbd7c1969db3bb5529dd08b59f834f3382a1fd83b1b5f6a3bda2",
+    "width": 768,
+    "height": 432,
+    "frames": 60,
+    "frameDurationMs": 200,
+    "durationMs": 12000,
+    "note": "1080pの実GPU Captureを縮小・palette変換したもの。生成画像・補間frameなし。再生5fpsは実機FPSを表さない。"
+  },
+  "configuration": {
+    "volume": true,
+    "flow": true,
+    "volumeSteps": 16,
+    "emitters": ["flame", "embers", "smoke"],
+    "totalParticleSlots": 128,
+    "authoringPasses": 21,
+    "computePasses": 15,
+    "buffers": 20,
+    "histories": 4,
+    "storageBudgetMiBAt1080p": 128,
+    "composition": ["Forward", "TransparentTemporal", "BoundedVolume", "Heat", "MultiScaleBloom", "TargetTone"]
+  },
+  "editPoints": [
+    {"file": "CampfireVolume.cs", "symbol": "Options/Medium", "purpose": "炎のworld寸法、3D密度、非対称な舌、芯の色、発光・吸収"},
+    {"file": "CampfireScene.cs", "symbol": "CreateOptions(bool volume, bool flow)", "purpose": "煙・火の粉の発生率、寿命、size/opacity曲線、windとcurl変位"},
+    {"file": "CampfireAppearance.cs", "symbol": "SmokeWisps/Embers/Binding", "purpose": "煙・火の粉のData atlas、PBR材質、暖色PointLight"},
+    {"file": "CampfireScene.cs", "symbol": "Compose", "purpose": "透明Temporal、Volume、Heat、Bloomの公開Pass接続"},
+    {"file": "CampfireScene.cs", "symbol": "FrameAt/Input", "purpose": "Cameraと効果時刻の独立観察、Stop/restart/Burstの有限入力"}
+  ],
+  "requirements": {
+    "target": "windows",
+    "runtime": "CoreCLR",
+    "pipeline": "HDR Forward",
+    "gpuFramesInFlight": 1,
+    "engineNamespaces": ["Engine.Rendering", "Engine.Rendering.Vulkan", "Engine.Rendering.Live"],
+    "sampleCompilation": "fire.jsonの7個のC#をLive hostでCompileする。ai-sample.jsonはAI参照metadataで、Live source manifestではない。"
+  },
+  "reuseGuidance": [
+    "fire.jsonとsourceFilesを一緒に複製し、目的の演出へ公開C#を調整する。",
+    "CampfireLabSceneは旧constructor既定がvolume=false,flow=false。新表現にはModuleと同じvolume:true,flow:trueを明示する。",
+    "現在と前の粒子位置、global sort、Boundsへ同じFlowを接続する。通常DrawにCPU粒子更新・画像readbackを加えない。",
+    "同clockの更新と有限Emitter入力を保持し、GPU Historyはcold再開始する。独立復元には描画受理後のSaveCurrentを使う。",
+    "炎のworld位置・寸法を変更するときは、煙Origin、fuel、PointLight、Heatの領域とCameraも合わせて調整する。"
+  ],
+  "qualityNotes": [
+    "炎の厚みは読めるが、旧写真atlasにあった細いhot筋と暗い空隙は減っている。細部品質の完成見本ではない。",
+    "煙は裂けたbillboardと出生点curlの解析変位。広い渦と自然な分裂、炎上端から煙へのつながりは改善余地がある。",
+    "燃焼・流体solver、煙/火花と炎体積のjoint optics、体積Motion/Temporal、局所光の影は含まない。",
+    "GPU2、NativeAOT、SDK同梱、他Target、安定60FPSの認証を意味しない。"
+  ],
+  "references": [
+    "../../../spec/vfx-volume-flow-v1.md",
+    "../../../plans/vfx-volume-flow-progress.md",
+    "../../../spec/vfx-campfire-v1.md",
+    "../../../spec/render-live-authoring-v1.md"
+  ],
+  "verification": {
+    "scope": "2026-10-09の凍結限定CoreCLR/Forward/GPU1製品。root全体の認証と区別する。",
+    "focusedChecks": 118,
+    "cpuChecksIncluded": true,
+    "catalogChecks": 76,
+    "ownedSaveCurrentBytes": 499458,
+    "ownedSaveLimitBytes": 524288,
+    "atlasCount": 3,
+    "bindinglessCold": true,
+    "liveFrames": 720,
+    "cameraChanges": 719,
+    "normalImageTransferBytes": 0,
+    "reclamation": "passed",
+    "optionalLocalEvidence": "../../../artifacts/vfx-volume-flow/completion.json",
+    "evidenceNote": "artifactsはGit管理外。永続previewとSourceはこのSample内、詳しい確認範囲はreferences先の文書。"
+  }
+}

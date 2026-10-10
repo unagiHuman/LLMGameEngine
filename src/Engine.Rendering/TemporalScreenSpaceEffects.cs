@@ -9,6 +9,11 @@ public sealed class ShaderTemporalSurface
     public ShaderExpr<ShaderFloat4> Decision {get;}
     public ShaderExpr<ShaderFloat2> HistoryUv {get;}
     public ShaderExpr<ShaderBool> HistoryAccepted {get;}
+    /// <summary>The same nearest decoded donor guide, when the reprojection recipe exposes it.
+    /// This is a same-graph expression, not a new History or a raw pixel checkpoint.</summary>
+    public ShaderExpr<ShaderFloat4>? PreviousGuide { get; internal init; }
+    /// <summary>Same-frame exact identity used by this donor decision, when exposed by the recipe.</summary>
+    public ShaderExpr<ShaderFloat4>? CurrentIdentity { get; internal init; }
     internal ShaderTemporalSurface(ShaderGraphBuilder owner,ShaderExpr<ShaderFloat4> decision,
         ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderBool> accepted)
     {Owner=owner;Decision=decision;HistoryUv=uv;HistoryAccepted=accepted;}

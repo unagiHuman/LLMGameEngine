@@ -1,0 +1,4 @@
+{
+  "files": ["Scene.cs", "ImpactAppearance.cs", "ImpactGeometry.cs", "Module.cs"],
+  "type": "Samples.VfxImpact.ImpactModule"
+}

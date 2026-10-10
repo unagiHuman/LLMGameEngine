@@ -158,7 +158,10 @@ public sealed unsafe partial class ForwardRenderer
         return DrawGBufferCore(target,scene.ToForwardFrameInput());
     }
     private sealed record PreparedGBufferDraw(ForwardFrameInput Input,List<ForwardInstance> Instances,CompiledRenderGraph Graph,byte[] Uniform,bool[] Visible)
-    {public DescriptorSet FrameSet{get;init;}}
+    {
+        public DescriptorSet FrameSet{get;init;}
+        public PreparedMaterialShadowReceipt[] MaterialShadowReceipts{get;set;}=[];
+    }
     private GBufferDrawObservation DrawGBufferCore(GBufferTarget target,ForwardFrameInput input,bool snapshotGraph=true)
     {
         if(HasGeneratedGeometry)throw new RenderContractException("RENDER_GEOMETRY_PIPELINE_DRAW_REQUIRED");
@@ -178,6 +181,7 @@ public sealed unsafe partial class ForwardRenderer
         ProfileMark("deferred-geometry-frame-validation");
         foreach(var material in input.Scene.Materials)
         {
+            if(material.Blend!=ForwardMaterialBlend.Opaque)throw new RenderContractException("GBUFFER_MATERIAL_BLEND_UNSUPPORTED");
             var binding=ResolveMaterialProgram(material);
             if(binding is not null&&!target.Programs.ContainsKey(binding.ProgramId))throw new RenderContractException("GBUFFER_MATERIAL_PROGRAM: "+binding.ProgramId);
         }

@@ -26,7 +26,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool IsDeferred => _pipelinePaths?.ColorPipeline?.Deferred is not null;
     private bool UsesDeferredScreenGuides => IsDeferred && _pipelinePaths!.ColorPipeline!.Passes.Any(p=>p.ReadsDepth||p.ReadsSurface||p.ReadsMotion);
     private bool UsesForwardSurfaceData => _usesSurfaceData && !IsDeferred;
-    private bool UsesSurfaceImage => _pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program))==true;
+    private bool UsesSurfaceImage => UsesTransparentTemporal||_pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresImage(p.Shader.Program))==true;
     private NativeImage PipelineDepth => IsDeferred ? GBuffer(_deferredGeometry!).Depth! : _depth;
     private NativeImage PipelineObjectIds => IsDeferred ? GBuffer(_deferredGeometry!).Ids! : _ids;
     private const string DeferredGuideBuffer = "deferred-guide-buffer";
@@ -105,9 +105,9 @@ public sealed unsafe partial class ForwardRenderer
             int draws=RecordGBufferDraw(geometryTarget,geometry);RecordGBufferLighting(lightingTarget,lighting);
             if(guide is not null)RecordGBufferLighting(guidesTarget!,guide);
             foreach(var output in outputs)RecordGBufferLighting(output.Target,output.Prepared);
-            Submit();CompleteGBufferDraw(geometryTarget,geometry,draws);CompleteGBufferLighting(lightingTarget);
-            if(guidesTarget is not null)CompleteGBufferLighting(guidesTarget);
-            foreach(var output in outputs)CompleteGBufferLighting(output.Target);
+            Submit();CompleteGBufferDraw(geometryTarget,geometry,draws);CompleteGBufferLighting(lightingTarget,lighting);
+            if(guidesTarget is not null)CompleteGBufferLighting(guidesTarget,guide!);
+            foreach(var output in outputs)CompleteGBufferLighting(output.Target,output.Prepared);
             geometryGraph=geometry.Graph;lightingGraph=lighting.Graph;guides=guide?.Graph;
         }
         if(_gpuProfileActive)

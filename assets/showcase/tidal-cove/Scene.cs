@@ -8,11 +8,27 @@ using AppearanceAssets = Samples.TidalCove.TidalCoveAppearanceAssets;
 
 namespace Samples.TidalCove;
 
-internal enum TidalCoveView { Beach, Shore, Offshore, Runup }
+internal enum TidalCoveView { Beach, Shore, Offshore, Runup, Shallows, CoastSun }
+internal enum TidalCoveCameraMotion { Static, Moving }
+internal enum TidalCoveReferenceView { Scene, Clearwater }
+internal enum TidalCoveLightingPreset { ClearDay, GoldenHour, CoastalDay }
+internal enum TidalCoveGeometryGrid { Fixed, CameraHeightfield, CameraLod }
 
 /// <summary>A bounded coastal set, authored through the public Scene contracts.</summary>
 internal sealed class TidalCoveScene
 {
+    // One immutable authoring description feeds both instances and offscreen optical lookup.
+    // Rendering owns these values; they are not physics collision or simulation state.
+    internal sealed record SeabedStone(string Id, int Variant, string MaterialId, Vector3 Scale,
+        Vector3 Rotation, Vector3 Position, Vector3 BaseColor, float Roughness)
+    {
+        internal Matrix4x4 World => Matrix4x4.CreateScale(Scale) * Matrix4x4.CreateRotationX(Rotation.X)
+            * Matrix4x4.CreateRotationY(Rotation.Y) * Matrix4x4.CreateRotationZ(Rotation.Z)
+            * Matrix4x4.CreateTranslation(Position);
+    }
+    internal static readonly Vector3 SandBaseColor = new(.76f, .69f, .51f);
+    internal static IReadOnlyList<SeabedStone> SeabedStones { get; } = Array.AsReadOnly(CreateSeabedStones());
+    internal static IReadOnlyList<SeabedStone> SubmergedStones { get; } = Array.AsReadOnly(CreateSubmergedStones());
     internal const string WaterMesh = "tidal-water";
     internal static readonly Vector2 WaterSize = new(64, 56);
     internal static readonly Vector3 WaterOrigin = new(0, 0, -12);
@@ -24,7 +40,29 @@ internal sealed class TidalCoveScene
     private readonly bool underwater;
     private readonly TidalCoveView view;
     private readonly Matrix4x4 projection;
+    private readonly Vector3 referenceEye;
     private uint nextObject = 2;
+    internal TidalCoveCameraMotion CameraMotion { get; }
+    internal TidalCoveReferenceView ReferenceView { get; }
+    internal TidalCoveLightingPreset LightingPreset { get; }
+    internal bool ReferenceCoastQuality { get; }
+    internal TidalCoveGeometryGrid GeometryGrid { get; }
+    internal static bool ReadReferenceCoastQuality(bool underwater = false)
+    {
+        bool reference = System.Environment.GetEnvironmentVariable("TIDAL_COAST_QUALITY") switch
+        {
+            null or "" or "Reference" => true,
+            "Legacy" => false,
+            _ => throw new InvalidOperationException("TIDAL_COAST_QUALITY: Expected Reference or Legacy.")
+        };
+        return reference && !underwater;
+    }
+    internal string ResolvedLightingPreset => ReferenceView == TidalCoveReferenceView.Clearwater
+        ? "ClearwaterReference" : LightingPreset.ToString();
+    internal float VerticalFieldOfViewDegrees { get; }
+    internal const float ReferenceCentreDepthTarget = 1.6f;
+    internal Vector3 ReferenceMeanWaterCentre { get; }
+    internal float ReferenceCentreGroundDepth { get; }
     internal ForwardCamera Camera { get; private set; }
     internal RenderLighting Lighting { get; }
     internal RenderDirectionalShadow SunShadow { get; }
@@ -44,35 +82,101 @@ internal sealed class TidalCoveScene
         };
     }
     internal AtmosphereSky Sky { get; }
+    // One explicitly art-directed HDR cube is shared by display and environment lighting.
+    // The physical model still supplies white direct sunlight and atmospheric path transport.
+    internal TextureCubeAsset SkyRadiance { get; }
+    internal float SkyBlueWeight { get; }
+    internal float SkyRadianceGain { get; }
     // Apparent size is an explicit display choice; the atmosphere and all lighting keep one Sun source.
     internal AtmosphereSolarDiscSettings SolarDisc { get; } = new()
     { ApparentAngularDiameterDegrees = 1.2f, LimbDarkening = .6f, PixelEdgeFiltering = true,
-        FlareAngularDiameterDegrees = 10f, FlareFalloff = 4f, FlareMultiplier = .8f };
+        FlareAngularDiameterDegrees = 10f, FlareFalloff = 4f, FlareMultiplier = 0f };
     internal EnvironmentLighting Environment { get; }
     internal WorldBathymetry Bathymetry { get; }
     internal WorldTerrainHeight Ground { get; }
+    private Texture2DAsset? seabedLookup;
+    internal Texture2DAsset SeabedLookup => seabedLookup ??= TidalCovePipeline.BakeSeabedLookup(this);
     internal OceanFftDefinition Waves { get; }
     internal VolumetricCloudParameters Cloud { get; }
     internal Vector3 CloudAmbientRadiance { get; }
+    internal int CloudViewSteps { get; }
+    internal int CloudReflectionSteps { get; }
+    internal int SeabedStoneCount { get; private set; }
 
     internal TidalCoveScene(string identity, bool underwater = false, TidalCoveView view = TidalCoveView.Beach)
     {
         this.identity = identity;
         this.underwater = underwater;
         this.view = view;
-        // Low coastal Sun stays within the authored shoreline views, including the swash camera.
-        var sun = Vector3.Normalize(new Vector3(-.30f, .16f, -.94f));
+        ReferenceCoastQuality = ReadReferenceCoastQuality(underwater);
+        GeometryGrid = System.Environment.GetEnvironmentVariable("TIDAL_GEOMETRY_GRID") switch
+        {
+            null or "" or "Fixed" => TidalCoveGeometryGrid.Fixed,
+            "CameraHeightfield" when !underwater && ReferenceCoastQuality => TidalCoveGeometryGrid.CameraHeightfield,
+            "CameraHeightfield" => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: CameraHeightfield requires Reference Surface mode."),
+            "CameraLod" when !underwater && ReferenceCoastQuality => TidalCoveGeometryGrid.CameraLod,
+            "CameraLod" => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: CameraLod requires Reference Surface mode."),
+            _ => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: Expected Fixed, CameraHeightfield or CameraLod.")
+        };
+        CameraMotion = System.Environment.GetEnvironmentVariable("TIDAL_CAMERA_MOTION") switch
+        {
+            null or "" or "Moving" => TidalCoveCameraMotion.Moving,
+            "Static" => TidalCoveCameraMotion.Static,
+            _ => throw new InvalidOperationException("TIDAL_CAMERA_MOTION: Expected Static or Moving.")
+        };
+        ReferenceView = System.Environment.GetEnvironmentVariable("TIDAL_REFERENCE_VIEW") switch
+        {
+            null or "" or "Scene" => TidalCoveReferenceView.Scene,
+            "Clearwater" => TidalCoveReferenceView.Clearwater,
+            _ => throw new InvalidOperationException("TIDAL_REFERENCE_VIEW: Expected Clearwater or Scene.")
+        };
+        if (underwater && ReferenceView == TidalCoveReferenceView.Clearwater)
+            throw new InvalidOperationException("TIDAL_REFERENCE_VIEW: Clearwater requires the Surface mode.");
+        LightingPreset = System.Environment.GetEnvironmentVariable("TIDAL_LIGHTING_PRESET") switch
+        {
+            null or "" or "ClearDay" => TidalCoveLightingPreset.ClearDay,
+            "GoldenHour" => TidalCoveLightingPreset.GoldenHour,
+            "CoastalDay" => TidalCoveLightingPreset.CoastalDay,
+            _ => throw new InvalidOperationException("TIDAL_LIGHTING_PRESET: Expected ClearDay, GoldenHour or CoastalDay.")
+        };
+        string cloudQuality = System.Environment.GetEnvironmentVariable("TIDAL_CLOUD_QUALITY") ?? "Balanced";
+        (CloudViewSteps, CloudReflectionSteps) = cloudQuality switch
+        {
+            "Balanced" => (16, 8),
+            "High" => (32, 16),
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_QUALITY: Expected Balanced or High.")
+        };
+        // Clear daytime is the default. Preserve the old low Sun and the explicit comparison view.
+        // Rebuild one complete atmosphere so sky, direct light, clouds and optics stay consistent.
+        bool clearDay = ReferenceView == TidalCoveReferenceView.Scene
+            && LightingPreset is TidalCoveLightingPreset.ClearDay or TidalCoveLightingPreset.CoastalDay;
+        // CoastalDay is an explicit blue-daytime composition. Lower the one shared Sun instead
+        // of placing a separate display disc: direct light, sky, clouds, reflection and shadow agree.
+        float elevation = (LightingPreset == TidalCoveLightingPreset.CoastalDay ? 28f : 55f) * MathF.PI / 180f;
+        var clearDaySun = Vector3.Normalize(new Vector3(-.30f, 0, -.94f)) * MathF.Cos(elevation)
+            + Vector3.UnitY * MathF.Sin(elevation);
+        var sun = ReferenceView == TidalCoveReferenceView.Clearwater
+            ? ReferenceSunDirection()
+            : clearDay ? clearDaySun
+            : Vector3.Normalize(new Vector3(-.30f, view == TidalCoveView.Shallows ? .55f : .16f, -.94f));
         var atmosphere = new AtmosphereModel(new AtmosphereParameters
         {
             SunDirection = sun, ObserverAltitudeMetres = 1.72f, SolarIrradiance = new(5.5f),
-            MieScatteringPerMetre = new(1.2e-6f), MieAbsorptionPerMetre = new(.15e-6f),
-            GroundAlbedo = new(.24f, .21f, .15f), MultipleScatteringScale = 1
+            MieScatteringPerMetre = new(clearDay ? .2e-6f : 1.2e-6f),
+            MieAbsorptionPerMetre = new(clearDay ? .025e-6f : .15e-6f),
+            // The local isotropic approximation and warm ground feedback washed out the blue horizon.
+            // Keep their strengths explicit in the daytime appearance, rather than tinting the output.
+            GroundAlbedo = clearDay ? new(.12f) : new(.24f, .21f, .15f),
+            MultipleScatteringScale = clearDay ? .35f : 1f
         }, new() { MultipleScattering = new() { AltitudeSamples = 8, SunZenithSamples = 16,
             DirectionSamples = 16, GroundHemisphereSamples = 8 } });
         // The visible sky, reflected sky and environment bake share one authored atmosphere.
         Sky = AtmosphereSky.Create(atmosphere, faceSize: 16);
-        Environment = Sky.BakeEnvironment(diffuseSize: 8, specularSize: 16, samples: 64);
-        CloudAmbientRadiance = AtmosphereAppearance.MeanSkyRadiance(Sky.Radiance);
+        SkyBlueWeight = clearDay ? .7f : 0f;
+        SkyRadianceGain = clearDay ? 1.35f : 1f;
+        SkyRadiance = clearDay ? AtmosphereAppearance.ClearDayRadiance(Sky.Radiance, SkyBlueWeight, SkyRadianceGain) : Sky.Radiance;
+        Environment = EnvironmentLighting.Bake(SkyRadiance, diffuseSize: 8, specularSize: 16, samples: 64);
+        CloudAmbientRadiance = AtmosphereAppearance.MeanSkyRadiance(SkyRadiance);
         Lighting = new([
             RenderLight.Directional("sun", sun, atmosphere.DirectSunIrradiance, 1, castShadow: true),
             RenderLight.Point("amber-beacon", new(-13, 3.5f, -4), new(1, .25f, .045f), 6, 10),
@@ -94,15 +198,20 @@ internal sealed class TidalCoveScene
         var waveSettings = new OceanFftSettings
         {
             Resolution = 64, Size = WaterSize, Origin = WaterOrigin, MaximumAmplitude = 1.2f,
-            WindDirection = new(.8f, .3f), WindSpeed = 9, ShortWaveDamping = .12f,
-            MinimumWavelength = 2f, MaximumWavelength = 24, Seed = 23, Choppiness = .7f
+            // The FFT spectrum uses squared alignment: this changes its shore-normal anisotropy,
+            // not a guaranteed one-way breaker travel direction. Reversing the wind gives the same spectrum.
+            WindDirection = ReferenceCoastQuality ? new(.25f, 1f) : new(.8f, .3f), WindSpeed = 9, ShortWaveDamping = .12f,
+            // Far cell <= 1.3334m: 4m exceeds 2*cell*1.25 for this explicit LOD recipe.
+            MinimumWavelength = GeometryGrid == TidalCoveGeometryGrid.CameraLod ? 4f : 2f, MaximumWavelength = 24, Seed = 23, Choppiness = .7f,
+            ButterflyStagesPerPass = 3
         };
         // RMS specifies the visible height distribution; MaximumAmplitude remains a resolved safety envelope.
-        var calibrated = OceanFftAuthoring.BuildForHeightRms(waveSettings, .18f);
+        var calibrated = OceanFftAuthoring.BuildForHeightRms(waveSettings, view == TidalCoveView.Shallows ? .065f : .18f);
         var strong = calibrated;
         // A globally contracting horizontal field gives the world foam inverse a bounded solution.
         Waves = OceanFftAuthoring.Build(calibrated.Settings with
-        { Choppiness = MathF.Min(.7f, .12f * .7f / MathF.Max(strong.HorizontalDisplacementLipschitzBound, .000001f)) });
+        { Choppiness = GeometryGrid != TidalCoveGeometryGrid.Fixed ? 0
+            : MathF.Min(.7f, .12f * .7f / MathF.Max(strong.HorizontalDisplacementLipschitzBound, .000001f)) });
         const int knots = 33;
         var depths = new float[knots * knots];
         var corner = WaterOrigin - new Vector3(WaterSize.X / 2, 0, WaterSize.Y / 2);
@@ -118,7 +227,33 @@ internal sealed class TidalCoveScene
         Ground = WorldTerrainHeight.Create(WaterGrid.Width, WaterGrid.Height, ground,
             new() { Origin = new(corner.X, corner.Z), Size = WaterSize, Boundary = WorldTerrainHeightBoundary.Clamp });
 
-        projection = Matrix4x4.CreatePerspectiveFieldOfView(.95f, 16f / 9, .1f, 250);
+        if (ReferenceView == TidalCoveReferenceView.Clearwater)
+        {
+            // Move only the camera. The target is mean-water depth at the central water-plane ray,
+            // using the same triangle-interpolated terrain as Geometry, not a flat or moved bed.
+            const float x = -3.3f, height = 1.55f;
+            float offshore = -38f, shoreward = 8f;
+            if (-Ground.Sample(new(x, 0, offshore)) < ReferenceCentreDepthTarget
+                || -Ground.Sample(new(x, 0, shoreward)) > ReferenceCentreDepthTarget)
+                throw new InvalidOperationException("The Clearwater camera depth target is outside the existing terrain bracket.");
+            for (int iteration = 0; iteration < 32; iteration++)
+            {
+                float z = (offshore + shoreward) * .5f;
+                if (-Ground.Sample(new(x, 0, z)) < ReferenceCentreDepthTarget) shoreward = z;
+                else offshore = z;
+            }
+            ReferenceMeanWaterCentre = new(x, 0, (offshore + shoreward) * .5f);
+            ReferenceCentreGroundDepth = -Ground.Sample(ReferenceMeanWaterCentre);
+            if (MathF.Abs(ReferenceCentreGroundDepth - ReferenceCentreDepthTarget) > .00001f)
+                throw new InvalidOperationException("The Clearwater camera depth target did not converge on the existing terrain.");
+            var referenceDirection = Direction(0, -.72f);
+            var eyeAtTarget = ReferenceMeanWaterCentre - referenceDirection * (height / -referenceDirection.Y);
+            referenceEye = new(eyeAtTarget.X, height, eyeAtTarget.Z);
+        }
+        float fieldOfView = ReferenceView == TidalCoveReferenceView.Clearwater ? 64f * MathF.PI / 180f
+            : !underwater && view == TidalCoveView.CoastSun ? 76f * MathF.PI / 180f : .95f;
+        VerticalFieldOfViewDegrees = fieldOfView * 180f / MathF.PI;
+        projection = Matrix4x4.CreatePerspectiveFieldOfView(fieldOfView, 16f / 9, .1f, 250);
         projection.M22 *= -1;
         var eye = BaseEye();
         var direction = BaseDirection();
@@ -133,9 +268,12 @@ internal sealed class TidalCoveScene
         for (int rockVariant = 0; rockVariant < 3; rockVariant++)
             builder.AddMesh(AppearanceAssets.CreateRock("rock-" + rockVariant, rockVariant));
         Material("water", new(.025f, .09f, .11f, 1), 0, .12f, Vector3.Zero);
-        Material("sand", new(.76f, .69f, .51f, 1), 0, .83f, Vector3.Zero);
+        Material("sand", new(SandBaseColor, 1), 0, .83f, Vector3.Zero);
         Material("stone", new(.34f, .32f, .27f, 1), .02f, .76f, Vector3.Zero);
         Material("chalk", new(.66f, .62f, .49f, 1), 0, .79f, Vector3.Zero);
+        Material("pebble-light", new(.64f, .59f, .47f, 1), 0, .64f, Vector3.Zero);
+        Material("pebble-slate", new(.30f, .34f, .35f, 1), 0, .69f, Vector3.Zero);
+        Material("pebble-russet", new(.57f, .40f, .28f, 1), 0, .66f, Vector3.Zero);
         Material("wood", new(.34f, .235f, .14f, 1), 0, .72f, Vector3.Zero);
         Material("iron", new(.08f, .11f, .13f, 1), .65f, .3f, Vector3.Zero);
         Material("amber", new(1, .37f, .06f, 1), .1f, .2f, new(3.5f, .65f, .09f));
@@ -151,11 +289,13 @@ internal sealed class TidalCoveScene
                 new(2.0f + i % 2, height, 2.5f), new(x, TerrainHeight(x, z) + height * .55f, z),
                 new(.1f, i * 1.17f, .12f));
         }
-        for (int i = 0; i < 5; i++)
+        foreach (var stone in SubmergedStones)
+            builder.AddInstance(stone.Id, "rock-" + stone.Variant, stone.MaterialId, stone.World, nextObject++, true);
+        // Deposition clusters replace the repeated rows. Count, meshes and material slots stay bounded.
+        foreach (var stone in SeabedStones)
         {
-            float x = -10 + i * 4.4f, z = -10 - i % 2 * 4;
-            Add("submerged-rock-" + i, "rock-" + i % 3, "stone", new(.7f, .55f, 1.2f),
-                new(x, TerrainHeight(x, z) + .35f, z), new(0, i * .8f, .12f));
+            builder.AddInstance(stone.Id, "rock-" + stone.Variant, stone.MaterialId, stone.World, nextObject++, true);
+            SeabedStoneCount++;
         }
         // A small timber pier and two contrasting channel lights establish human scale.
         for (int i = 0; i < 22; i++)
@@ -169,12 +309,30 @@ internal sealed class TidalCoveScene
         Add("beacon-roof", "block", "iron", new(.4f, .06f, .4f), new(-13, 3.82f, -4));
         Add("channel-stem", "block", "iron", new(.09f, 1.2f, .09f), new(9, .05f, -23));
         Add("channel-light", "block", "cyan", new(.18f, .18f, .18f), new(9, 1.35f, -23));
-        // Distant, low rocky islands terminate the bounded water beyond the inspected walk.
-        for (int i = 0; i < 7; i++)
-            Add("island-" + i, "rock-" + i % 3, "stone", new(6 + i % 3, 2.5f + i % 2, 4),
-                new(-28 + i * 9, -1.3f, -42 - i % 2 * 2), new(0, i * .7f, 0));
-        assetHash = Hash("tidal-cove-v9;q1-rms018-depth08-materials-cloud;fft64-grid96;coast33;sky16-environment16;static-wake;shore-ripples-round-cloud40m-eroded-core-sky-ambient;cloud32-reflection16-lighting-lut16x16x32-sun16-shadow2048;" + Waves.InitialSpectrum.ContentSha256
-            + Bathymetry.ContentSha256 + Ground.ContentSha256 + "coastal-runup-v1" + Sky.SourceHash + Environment.ContentSha256);
+        if (ReferenceCoastQuality)
+        {
+            // Five interlocking, vertically stretched pieces make one left-hand rocky headland,
+            // rather than a row of round islands. Their buried bases overlap the existing terrain
+            // and the near water; the central offshore view stays open. Reuse all seven instance
+            // IDs and existing meshes/materials without creating a new coastal field or Pass.
+            Add("island-0", "rock-0", "stone", new(5.3f, 10f, 7.2f), new(-28f, -1.2f, -30f), new(.03f, .12f, -.05f));
+            Add("island-1", "rock-1", "chalk", new(4.4f, 9.3f, 5.6f), new(-25.5f, -1.1f, -25.5f), new(.04f, -.14f, .03f));
+            Add("island-2", "rock-2", "stone", new(4.6f, 9.8f, 5.8f), new(-28.5f, -1.4f, -37f), new(-.04f, .28f, .035f));
+            Add("island-3", "rock-0", "chalk", new(5f, 8.5f, 5.2f), new(-22.1f, -1.4f, -27f), new(.06f, .17f, -.11f));
+            Add("island-4", "rock-2", "stone", new(4.7f, 8.1f, 5.5f), new(-23.1f, -1.8f, -35.1f), new(-.04f, -.08f, .08f));
+            // Two smaller, offset islands balance the right edge without closing the horizon.
+            Add("island-5", "rock-1", "stone", new(4f, 2.8f, 3.4f), new(19.8f, -1.2f, -43f), new(0, .45f, 0));
+            Add("island-6", "rock-2", "stone", new(3.5f, 2.6f, 3f), new(27f, -1.25f, -46f), new(0, -.32f, 0));
+        }
+        else
+        {
+            // Distant, low rocky islands terminate the bounded water beyond the inspected walk.
+            for (int i = 0; i < 7; i++)
+                Add("island-" + i, "rock-" + i % 3, "stone", new(6 + i % 3, 2.5f + i % 2, 4),
+                    new(-28 + i * 9, -1.3f, -42 - i % 2 * 2), new(0, i * .7f, 0));
+        }
+        assetHash = Hash("tidal-cove-v13;clustered-buried-pebble-bed-multiscale-sediment;" + view + ";fft64-grid96;coast33;sky16-environment16;static-wake;shore-ripples-connected-cloud40m-capped-core-erosion-sky-ambient;cloud" + CloudViewSteps + "-reflection" + CloudReflectionSteps + "-lighting-lut16x16x32-sun16-shadow2048;" + Waves.InitialSpectrum.ContentSha256
+            + Bathymetry.ContentSha256 + Ground.ContentSha256 + "coastal-runup-v1;geometry-grid=" + GeometryGrid + ";" + Sky.SourceHash + Environment.ContentSha256);
         // Fit once to the complete authored set and the declared animated-water bounds.
         // Camera movement retains this projection, so it does not introduce texel-grid swimming.
         var authored = Frame(0).ToForwardFrameInput().Scene;
@@ -188,7 +346,8 @@ internal sealed class TidalCoveScene
             builder.SetMaterial(material.Id, material with { ProgramBinding = updated,
                 AssetSha256 = Hash(material.AssetSha256 + updated.ContentSha256) });
         }
-        assetHash = Hash(assetHash + "scene-fitted-shadow-v1" + SunShadow.ContentSha256);
+        assetHash = Hash(assetHash + "scene-fitted-shadow-v1" + SunShadow.ContentSha256
+            + (ReferenceCoastQuality ? ";reference-coast-background-sea-headland-v2" : ""));
     }
 
     private RenderDirectionalShadow FitShadow(ForwardScene authored, RenderDirectionalShadow shadow,
@@ -207,7 +366,7 @@ internal sealed class TidalCoveScene
             var mesh = authored.Meshes[instance.MeshIndex];
             if (mesh.Id == WaterMesh)
             {
-                var bounds = TidalCovePipeline.CoastalBounds(this);
+        var bounds = TidalCovePipeline.CoastalBounds(this);
                 for (int i = 0; i < 8; i++) Include(Vector3.Transform(new Vector3(
                     (i & 1) == 0 ? bounds.Minimum.X : bounds.Maximum.X,
                     (i & 2) == 0 ? bounds.Minimum.Y : bounds.Maximum.Y,
@@ -247,20 +406,28 @@ internal sealed class TidalCoveScene
         return fitted;
     }
 
+    internal Vector3 CameraEyeAt(float elapsed) => CameraMotion == TidalCoveCameraMotion.Moving
+        ? BaseEye() + new Vector3(MathF.Sin(elapsed * .08f) * (underwater ? .7f : 1.0f),
+            underwater ? 0 : MathF.Sin(elapsed * 1.45f) * .025f, -MathF.Sin(elapsed * .055f) * 1.2f)
+        : BaseEye();
+
     internal RenderSceneFrame Frame(float elapsed)
     {
         if (!float.IsFinite(elapsed) || elapsed < 0) throw new ArgumentOutOfRangeException(nameof(elapsed));
-        // The same builder retains every authored MotionIdentity. Time is evaluated absolutely.
-        var eye = BaseEye() + new Vector3(MathF.Sin(elapsed * .08f) * (underwater ? .7f : 1.0f),
-            underwater ? 0 : MathF.Sin(elapsed * 1.45f) * .025f, -MathF.Sin(elapsed * .055f) * 1.2f);
-        var baseDirection = BaseDirection();
-        float yaw = MathF.Atan2(baseDirection.X, -baseDirection.Z);
-        float pitch = MathF.Asin(baseDirection.Y);
-        var direction = Direction(yaw + MathF.Sin(elapsed * .065f) * .075f,
-            pitch + MathF.Sin(elapsed * .05f) * .025f);
-        Camera = Camera with { Eye = eye, ViewDirection = -direction,
-            ViewProjection = Matrix4x4.CreateLookAt(eye, eye + direction, Vector3.UnitY) * projection };
-        builder.SetCamera("view", Camera);
+        // Static freezes only the camera. Module Parameters(elapsed) still animates GPU waves,
+        // run-up, foam and caustics through their existing clocks; the Scene is not paused.
+        if (CameraMotion == TidalCoveCameraMotion.Moving)
+        {
+            var eye = CameraEyeAt(elapsed);
+            var baseDirection = BaseDirection();
+            float yaw = MathF.Atan2(baseDirection.X, -baseDirection.Z);
+            float pitch = MathF.Asin(baseDirection.Y);
+            var direction = Direction(yaw + MathF.Sin(elapsed * .065f) * .075f,
+                pitch + MathF.Sin(elapsed * .05f) * .025f);
+            Camera = Camera with { Eye = eye, ViewDirection = -direction,
+                ViewProjection = Matrix4x4.CreateLookAt(eye, eye + direction, Vector3.UnitY) * projection };
+            builder.SetCamera("view", Camera);
+        }
         const string state = "render-only/tidal-cove/v1";
         return builder.BuildFrame(new("tidal-cove", identity, state, Hash(state), assetHash, 0, 1, 1),
             "view", shadowEnabled: false);
@@ -268,27 +435,43 @@ internal sealed class TidalCoveScene
 
     private static Vector3 Direction(float yaw, float pitch)
         => new(MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), -MathF.Cos(yaw) * MathF.Cos(pitch));
-    private Vector3 BaseEye() => underwater ? new(-2, -.85f, -6) : view switch
+    private static Vector3 ReferenceSunDirection()
+    {
+        const float elevation = 31f * MathF.PI / 180f, azimuth = 6f * MathF.PI / 180f;
+        // Azimuth zero faces -Z, increasing toward +X, matching the authored camera yaw convention.
+        return new(MathF.Sin(azimuth) * MathF.Cos(elevation), MathF.Sin(elevation), -MathF.Cos(azimuth) * MathF.Cos(elevation));
+    }
+    private Vector3 BaseEye() => ReferenceView == TidalCoveReferenceView.Clearwater ? referenceEye
+        : underwater ? new(-2, -.85f, -6) : view switch
     {
         TidalCoveView.Shore => new(-2, 1.12f, 4.0f),
         TidalCoveView.Offshore => new(0, 1.30f, -16),
-        TidalCoveView.Runup => new(-2, 1.85f, 8.5f),
+        // Elevated shoreline framing keeps the foreground coast, open water and sky together.
+        TidalCoveView.Runup => new(-2, 6.0f, 15.0f),
+        // A separate wide composition includes the shore, offshore horizon and CoastalDay Sun.
+        // Keep the user's higher/farther Runup camera unchanged as an alternate inspection view.
+        TidalCoveView.CoastSun => new(-2, 3.2f, 8.0f),
+        TidalCoveView.Shallows => new(-3.3f, 1.45f, -1.5f),
         _ => new(-7, 1.75f, 8)
     };
-    private Vector3 BaseDirection() => underwater ? Direction(.02f, -.08f) : view switch
+    private Vector3 BaseDirection() => ReferenceView == TidalCoveReferenceView.Clearwater ? Direction(0, -.72f)
+        : underwater ? Direction(.02f, -.08f) : view switch
     {
         TidalCoveView.Shore => Direction(-.10f, -.065f),
         TidalCoveView.Offshore => Direction(.08f, -.025f),
-        TidalCoveView.Runup => Direction(-.10f, -.23f),
+        TidalCoveView.Runup => Direction(-.10f, -.28f),
+        TidalCoveView.CoastSun => Direction(-.15f, -.07f),
+        TidalCoveView.Shallows => Direction(-.08f, -.72f),
         _ => Direction(.24f, -.115f)
     };
     private void Material(string id, Vector4 colour, float metallic, float roughness, Vector3 emission, Texture2DAsset? texture = null)
     {
-        bool detailed = id is "sand" or "stone" or "chalk" or "wood";
+        bool pebble = id.StartsWith("pebble-", StringComparison.Ordinal);
+        bool detailed = pebble || id is "sand" or "stone" or "chalk" or "wood";
         var binding = TidalCovePipeline.MaterialBinding(emission, id == "sand" ? 1 : 0,
             persistentWetness:id=="sand"&&!underwater, detailed:detailed,
-            causticShadow:id=="sand"&&!underwater ? SunShadow : null);
-        if (detailed) binding = AppearanceAssets.Attach(binding, id switch
+            causticShadow:(id=="sand"||pebble)&&!underwater ? SunShadow : null);
+        if (detailed) binding = AppearanceAssets.Attach(binding, pebble ? AppearanceAssets.Kind.Rock : id switch
         {
             "sand" => AppearanceAssets.Kind.Sand,
             "stone" or "chalk" => AppearanceAssets.Kind.Rock,
@@ -303,11 +486,63 @@ internal sealed class TidalCoveScene
         => builder.AddInstance(id.Replace("--", "-n", StringComparison.Ordinal), mesh, material,
             Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationX(rotation.X) * Matrix4x4.CreateRotationY(rotation.Y)
             * Matrix4x4.CreateRotationZ(rotation.Z) * Matrix4x4.CreateTranslation(position), nextObject++, true);
+    private static SeabedStone[] CreateSeabedStones()
+    {
+        // Seven irregular gravel pockets leave clean sediment lanes. Golden-angle scatter has no row axis.
+        Vector2[] pockets = [new(-5.8f, -2.7f), new(-4.45f, -4f), new(-2.9f, -2.6f),
+            new(-1.2f, -4.4f), new(-5.7f, -5.6f), new(-3.4f, -6f), new(-.7f, -6.4f)];
+        var stones = new List<SeabedStone>(53);
+        void Stone(string id, int variant, int palette, Vector3 scale, Vector2 point, Vector3 rotation, float burial)
+        {
+            string material = palette == 0 ? "pebble-light" : palette == 1 ? "pebble-slate" : "pebble-russet";
+            var colour = palette == 0 ? new Vector3(.64f, .59f, .47f)
+                : palette == 1 ? new Vector3(.30f, .34f, .35f) : new Vector3(.57f, .40f, .28f);
+            float roughness = palette == 0 ? .64f : palette == 1 ? .69f : .66f;
+            stones.Add(new(id, variant, material, scale, rotation,
+                new(point.X, TerrainHeight(point.X, point.Y) + scale.Y * burial, point.Y), colour, roughness));
+        }
+        for (int i = 0; i < 47; i++)
+        {
+            int pocket = i % pockets.Length, slot = i / pockets.Length, variant = i % 3;
+            float phase = i * 2.3999632f + pocket * .37f;
+            float spread = MathF.Sqrt((slot + .4f) / 7) * (.58f + .09f * (pocket % 3));
+            var point = pockets[pocket] + new Vector2(MathF.Cos(phase) * spread, MathF.Sin(phase) * spread * .72f);
+            float rank = .5f + .5f * MathF.Sin(i * 4.173f + 1.2f);
+            // A small tail of larger stones gives scale cues without making every pebble equally prominent.
+            float radius = .10f + .155f * MathF.Pow(rank, 2.4f), height = radius * (.46f + .075f * variant);
+            var scale = new Vector3(radius * (variant == 1 ? 1.18f : 1), height,
+                radius * (variant == 2 ? .98f : 1.27f));
+            Stone("seabed-pebble-" + i, variant, i % 7 == 0 ? 2 : i % 3 == 0 ? 1 : 0, scale, point,
+                new(.10f * MathF.Sin(i * 1.7f), phase, .09f * MathF.Cos(i * 2.1f)), .22f + .08f * (i % 3));
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            var point = new Vector2(-6.4f + i * .94f, -3.9f - .65f * MathF.Sin(i * 1.7f));
+            float radius = .25f + .045f * (i % 3), height = .12f + .025f * (i % 2);
+            Stone("seabed-cobble-" + i, i % 3, i % 2 == 0 ? 1 : 0,
+                new(radius, height, radius * 1.4f), point, new(.07f, i * 1.17f, .08f), .24f);
+        }
+        return stones.ToArray();
+    }
+    private static SeabedStone[] CreateSubmergedStones()
+    {
+        var stones = new SeabedStone[5];
+        for (int i = 0; i < stones.Length; i++)
+        {
+            float x = -10 + i * 4.4f, z = -10 - i % 2 * 4;
+            stones[i] = new("submerged-rock-" + i, i % 3, "pebble-slate", new(.7f, .55f, 1.2f),
+                new(0, i * .8f, .12f), new(x, TerrainHeight(x, z) + .35f, z), new(.30f, .34f, .35f), .69f);
+        }
+        return stones;
+    }
     private static float TerrainHeight(float x, float z)
     {
         float shore = 2.5f + .011f * x * x + 1.1f * MathF.Sin(x * .18f);
         float slope = Math.Clamp((z - shore) * .17f, -7, 2.3f);
-        return slope + .045f * MathF.Sin(x * .7f) * MathF.Sin(z * .52f);
+        float shelf = MathF.Exp(-((x + 3.5f) * (x + 3.5f) / 36 + (z + 2.8f) * (z + 2.8f) / 20));
+        // Broad sediment pockets resolve on both the render grid and the bathymetry knots.
+        return slope + .045f * MathF.Sin(x * .7f) * MathF.Sin(z * .52f)
+            + shelf * (.10f + .045f * MathF.Sin(x * 1.1f + z * .35f));
     }
     private ForwardMesh Terrain()
     {

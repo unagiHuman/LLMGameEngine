@@ -2,6 +2,8 @@
 
 2026-10-08、10.66。既存公開Shader／Pass／Resourceの制作例であり、新しい固定描画方式を追加しない。制作Sourceは`assets/showcase/tidal-cove/AirRecipe.cs`、結果は[進捗](../plans/coastal-air-progress.md)へ記録する。
 
+本資料の .0045/m・近景からのmistは10.66時点の履歴。現在の低解像度／LUTと、.0015/m・距離20〜60mで近景を保つ制作仕様は[沿岸Airの現在契約](coastal-air-performance-v1.md#近景を保つ沿岸haze)を参照する。物理RGB大気の係数は維持する。
+
 ## 構成とSource
 
 同じSkyの`AtmosphereModel`から`AtmosphereAerialReference`を作り、最前面の同View Depth→`VolumeFogShader.Ray`→`AtmosphereShader.Integrate`→`CompositeGeometry`でRGBの遠景減衰・散乱を合成する。水を除外したLayerのDepthは使わず、空気を水面の奥まで積分しない。World1m=1m、海抜0の固定referenceを使い、動くEyeは公開Viewから取得する。通常Frameで大気Source／Cube／IBLを再作成しない。

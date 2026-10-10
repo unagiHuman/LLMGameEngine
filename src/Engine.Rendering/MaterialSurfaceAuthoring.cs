@@ -31,6 +31,7 @@ public static partial class MaterialShaderAuthoring
         if(fragment.Stage!=ShaderStage.Fragment||fragment.SurfaceOutputs is null||fragment.OutputSemantic!=ShaderSemantic.LinearColor||
             vertex.Stage!=ShaderStage.Vertex||vertex.EntryPoint!="engineVertex"||vertex.OutputSemantic!=ShaderSemantic.None||vertex.SurfaceOutputs is not null)
             throw new RenderContractException("MATERIAL_SHADER_CONTRACT");
+        if((fragment.SurfaceOutputs.Temporal is not null)!=IsTemporal(fragment))throw new RenderContractException("MATERIAL_TEMPORAL_SURFACE_ENTRY");
         bool Reserved(string name)=>SurfaceReserved.Contains(name)||name.StartsWith("_engine",StringComparison.Ordinal);
         if(Reserved(fragment.EntryPoint)||fragment.NativeFunctions.Any(f=>Reserved(f.Name)))throw new RenderContractException("MATERIAL_SHADER_RESERVED_SYMBOL");
         foreach(var p in fragment.Parameters)
@@ -44,7 +45,10 @@ public static partial class MaterialShaderAuthoring
                 "worldNormal"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldNormal,
                 "worldPosition"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldPosition,
                 "worldTangent" or "worldBitangent"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                "materialPreviousCameraRight" or "materialPreviousCameraUp"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                "materialPreviousCameraValid"=>IsTemporal(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Bool&&p.Semantic==ShaderSemantic.None,
                 "worldViewDirection"=>p.Kind=="input"&&p.Type==ShaderValueType.Float3&&p.Semantic==ShaderSemantic.WorldDirection,
+                "opaqueDeviceDepth" or "fragmentDeviceDepth" or "opaqueRayDistanceGap"=>IsPremultiplied(fragment)&&p.Kind=="input"&&p.Type==ShaderValueType.Float&&p.Semantic==ShaderSemantic.None,
                 _=>p.Kind=="uniform"&&!Reserved(p.Name)&&!FixedMaterialInputs.Contains(p.Name)
             };
             if(!valid)throw new RenderContractException("MATERIAL_SHADER_PARAMETER");
@@ -61,7 +65,7 @@ public static partial class MaterialShaderAuthoring
         "f0","one","f","diffuse","specular","linear","mapped","local","world"
     };
 
-    private static string SurfaceHelpers(bool radiance=false)
+    private static string SurfaceHelpers(bool radiance=false,bool premultiplied=false)
     {
         var text=new StringBuilder("""
         static bool _engineSurfaceInvalid;
@@ -84,7 +88,8 @@ public static partial class MaterialShaderAuthoring
             float normSquared=dot(s.normal,s.normal);return _engineSurfaceFinite(normSquared)&&normSquared>=1e-8;
         }
         """);
-        return radiance?text.ToString().Replace("float normSquared=dot(s.normal,s.normal);","if(!_engineSurfaceFinite(s.lightingRadiance)||any(s.lightingRadiance<0))return false;float normSquared=dot(s.normal,s.normal);",StringComparison.Ordinal):text.ToString();
+        string helpers=radiance?text.ToString().Replace("float normSquared=dot(s.normal,s.normal);","if(!_engineSurfaceFinite(s.lightingRadiance)||any(s.lightingRadiance<0))return false;float normSquared=dot(s.normal,s.normal);",StringComparison.Ordinal):text.ToString();
+        return premultiplied?helpers.Replace("s.baseColor.w!=1","(s.baseColor.w<0||s.baseColor.w>1)",StringComparison.Ordinal):helpers;
     }
     private const string SurfaceSampling="""
         int2 engineAddressTexel(int2 p,int2 size,bool repeat)
@@ -133,6 +138,9 @@ public static partial class MaterialShaderAuthoring
             "sampled"=>"engineSampleMaterial(i.uv,i.material.z,i.material.w)","factor"=>"i.color","uv"=>"i.uv",
             "metallic"=>"i.material.x","roughness"=>"i.material.y","worldNormal"=>"geometricNormal","worldPosition"=>"i.world",
             "worldTangent"=>"_engineTangent","worldBitangent"=>"_engineBitangent",
+            "opaqueDeviceDepth"=>"_engineOpaqueDepth.Load(int3(int2(i.position.xy),0))","fragmentDeviceDepth"=>"i.position.z",
+            "opaqueRayDistanceGap"=>"_engineOpaqueRayDistanceGap(i.world,i.position)",
+            "materialPreviousCameraRight"=>"_enginePreviousFrame.values[4].xyz","materialPreviousCameraUp"=>"_enginePreviousFrame.values[5].xyz","materialPreviousCameraValid"=>"(_enginePreviousFrame.values[6].x==1.0)",
             "worldViewDirection"=>"(frame.viewDirectionOrtho.w>0?normalizedOr(frame.viewDirectionOrtho.xyz,geometricNormal):normalizedOr(frame.eyeExposure.xyz-i.world,geometricNormal))",
             _=>BoundArgument(fragment,p)
         }));
@@ -146,7 +154,8 @@ public static partial class MaterialShaderAuthoring
             source=Once(source,"+base*frame.lightColorAmbient.w)*frame.eyeExposure.w;","+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
             string tail=hdr?" FragmentOutput o;o.color=float4(max(linear,0),1);":" linear=max(linear,0);";
-            return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+tail);
+            string output=hdr&&IsPremultiplied(fragment)?" FragmentOutput o;o.color=float4(max(linear,0)*_engineAuthoredSurface.baseColor.w,_engineAuthoredSurface.baseColor.w);":tail;
+            return Once(source,tail," if(!_engineSurfaceFinite(linear)){"+invalid+"}\n"+output);
         }
         const string vertexExpression="float4 world=i.position.x*i.m0+i.position.y*i.m1+i.position.z*i.m2+i.m3;";
         string forward=fixedForwardSource.Replace("\r\n","\n");
@@ -158,14 +167,16 @@ public static partial class MaterialShaderAuthoring
         forward=forward.Replace(vertexExpression,"float4 local=engineVertex("+vertexArgs+");float4 world=local.x*i.m0+local.y*i.m1+local.z*i.m2+local.w*i.m3;");
         forward=Body(forward,false);
         const string insertion="[shader(\"fragment\")]\nFragmentOutput fragmentMain";
-        forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")+insertion);
-        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null)+forward;
+        forward=Once(forward,insertion,SurfaceSampling+"\n"+(IsBound(fragment)?BoundHelpers(fragment):"")
+            +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+insertion);
+        string result=Scope(fs.GeneratedSource,fragment,"Fragment")+Scope(vs.GeneratedSource,vertex,"Vertex")+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,IsPremultiplied(fragment))+forward;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");
             result+=Body(hdr,true);
         }
-        return result;
+        result=WrapTemporalSurface(result,fragment);
+        return RequiresOpaqueDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
     }
     private const string TangentBasis="""
         float3 _engineDx=ddx(i.world),_engineDy=ddy(i.world);float2 _engineUvDx=ddx(i.uv),_engineUvDy=ddy(i.uv);

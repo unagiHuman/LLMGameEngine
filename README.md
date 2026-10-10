@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+AI向けの制作サンプル素材は[素材一覧](assets/showcase/README.md)／[JSON索引](assets/showcase/ai-samples.json)。炎エフェクトの`vfx.campfire-volume-flow`は、体積炎・流れる煙・火の粉の公開C#、実録画preview、調整点を[Sample](assets/showcase/vfx-fire-lab/README.md)に収めている。
+
 エンジンSDKとゲーム単体のビルド方法は[操作ガイド](spec/build-workflow-v1.md)。初回は `eng/engine.ps1 sdk setup`、配布エンジンは `sdk build`、独立ゲームはSDKの `new-game.ps1`／`build-game.ps1` を使う。[ビルドスキル](.agents/skills/llmgameengine-build/SKILL.md)も利用できる。
 
 物理の最新追加は[ControllerのLoad応答改善](plans/physics-controller-load-performance-progress.md)。受理済み状態のコピー・保存・保留編集で証明を再利用し、実ConsoleをCoreCLR94.0→48.5秒／NativeAOT102.6→53.0秒へ短縮した。外部の全履歴・幾何検査と完全保存を維持し、両Runtime各132検査、4別PID128Tick、SDK8・画像一致・正常回収を確認。[再利用条件と計測契約](spec/physics-controller-load-performance-v1.md)。全履歴コストが残り、応答は現在も数十秒かかる。以下の証明削減・90秒Loadを「次」とする記述は直前工程の履歴として読む。

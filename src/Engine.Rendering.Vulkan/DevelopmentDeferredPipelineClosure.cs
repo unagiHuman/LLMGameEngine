@@ -16,7 +16,7 @@ public sealed partial class DevelopmentPipelinePackage
     private static string DeferredOutputFolder(int index) => "deferred/output" + index.ToString("D2", CultureInfo.InvariantCulture) + "/";
     private static string DeferredLayerFolder(int index) => "deferred/layer" + index.ToString("D2", CultureInfo.InvariantCulture) + "/";
     private static string DeferredCubeName(int index) => "deferred/cube" + index.ToString("D3", CultureInfo.InvariantCulture) + ".cube";
-    private static byte[] CreateDeferred(MaterialShaderPackage material, RenderPipelineSettings settings, ForwardShaderPaths basePaths,
+    private static (byte[] Configuration, SortedDictionary<string, byte[]> Files) CollectDeferredFiles(MaterialShaderPackage material, RenderPipelineSettings settings, ForwardShaderPaths basePaths,
         string effectsPath, ColorPipelinePlan plan, MaterialProgramLibrary? library, Func<string, byte[]>? fixedResolver = null)
     {
         ValidateSettings(settings); var deferred = plan.Deferred ?? throw new RenderContractException("DEV_PIPELINE_DEFERRED_REQUIRED");
@@ -61,8 +61,14 @@ public sealed partial class DevelopmentPipelinePackage
         files.Add(ColorPlanName, Encoding.UTF8.GetBytes(ColorPipelineJson.Write(plan, p => shaderReferences[p.Manifest.CacheKey], s => s.CubeAsset is{} cube?colorCubeReferences[cube.ContentSha256]:colorReferences[s.Asset!.ContentSha256],
             d => RenderDeferredPipelineJson.Write(d, p => geometryReferences[p.Manifest.CacheKey], p => outputReferences.TryGetValue(p.Manifest.CacheKey,out var outputReference) ? outputReference : ReferenceEquals(p, d.Guides) ? "deferred/guides/package.json" : "deferred/lighting/package.json", c => lightingCubeReferences[c.ContentSha256]))));
         byte[] configuration = JsonSerializer.SerializeToUtf8Bytes(settings, DevelopmentPipelineJson.Default.RenderPipelineSettings);
+        return (configuration, files);
+    }
+    private static byte[] CreateDeferred(MaterialShaderPackage material, RenderPipelineSettings settings, ForwardShaderPaths basePaths,
+        string effectsPath, ColorPipelinePlan plan, MaterialProgramLibrary? library, Func<string, byte[]>? fixedResolver = null)
+    {
+        var (configuration, files) = CollectDeferredFiles(material, settings, basePaths, effectsPath, plan, library, fixedResolver);
         long rawLength = 8L + configuration.Length + files.Sum(p => 2L + Encoding.UTF8.GetByteCount(p.Key) + 4 + p.Value.Length);
-        if (rawLength > MaximumExpandedBytes || files.Count > 768) throw new RenderContractException("DEV_PIPELINE_EXPANDED_SIZE");
+        if (rawLength > MaximumExpandedBytes || files.Count > 768) throw DeferredCapacityError(configuration, files);
         byte[] Raw(bool packed)
         {
             using var stream = new MemoryStream(); using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
@@ -75,7 +81,7 @@ public sealed partial class DevelopmentPipelinePackage
                     writer.Write((ushort)name.Length); writer.Write(name); writer.Write(value.Length); writer.Write(value);
                 }
             }
-            if (stream.Length > MaximumExpandedBytes || files.Count > 768) throw new RenderContractException("DEV_PIPELINE_EXPANDED_SIZE"); return stream.ToArray();
+            if (stream.Length > MaximumExpandedBytes || files.Count > 768) throw DeferredCapacityError(configuration, files); return stream.ToArray();
         }
         byte[] data = Raw(false), compressed = new byte[BrotliEncoder.GetMaxCompressedLength(data.Length)];
         int Compress() { if (!BrotliEncoder.TryCompress(data, compressed, out int compressedCount, quality: 5, window: 22)) throw new RenderContractException("DEV_PIPELINE_COMPRESSION"); if (compressedCount + 16 > MaximumBytes && !BrotliEncoder.TryCompress(data, compressed, out compressedCount, quality: 9, window: 22)) throw new RenderContractException("DEV_PIPELINE_COMPRESSION"); return compressedCount; }

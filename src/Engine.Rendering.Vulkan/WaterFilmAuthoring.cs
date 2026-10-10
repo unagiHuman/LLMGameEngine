@@ -23,7 +23,7 @@ public readonly record struct WaterFilmSurface(float Height, Vector2 HeightGradi
 
 /// <summary>Blend a declared surface into the same terrain continuously, then fade radiance at its intersection.
 /// The author supplies height and gradients in the same world X/Z basis; no extra field, pass or History is allocated.</summary>
-public static class WaterFilmAuthoring
+public static partial class WaterFilmAuthoring
 {
     public const float MaximumAbsoluteHeight = 1000000, MaximumAbsoluteGradient = 10000;
     private const string Invalid = "asfloat(2143289344)";

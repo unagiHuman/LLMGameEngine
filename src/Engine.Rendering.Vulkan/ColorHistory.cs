@@ -32,6 +32,8 @@ public sealed unsafe partial class ForwardRenderer
     private long _historyFrames,_historyGeneration;
     private string _historyResetReason="created";
     private bool _historyValid;
+    private sealed class HistoryReceipt {public bool Valid;public long Frames,Generation;public string Reason="created";}
+    private readonly Dictionary<string,HistoryReceipt> _historyReceipts=new(StringComparer.Ordinal);
     private ColorHistoryInitializationObservation? _historyInitialization;
     private readonly bool _legacyHistoryInitialization=Environment.GetEnvironmentVariable("ENGINE_DEFERRED_LEGACY_HISTORY_INITIALIZATION")=="1";
     private bool CompactHistoryInitialization=>IsDeferred&&!_legacyHistoryInitialization;
@@ -41,7 +43,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var h in plan.Histories)
         {
             var extent=h.Extent.Resolve((int)_renderWidth,(int)_renderHeight);
-            _colorHistories.Add(h.Id,h);
+            _colorHistories.Add(h.Id,h);_historyReceipts.Add(h.Id,new());
             foreach(var id in new[]{h.Resource,h.NextResource})
             {
                 _historyBufferIds.Add(id);
@@ -51,10 +53,13 @@ public sealed unsafe partial class ForwardRenderer
         if(_colorHistories.Count>0)ResetColorHistory("created");
     }
     /// <summary>Clear the derived per-renderer cache after a camera cut or simulation branch. Does not change simulation state.</summary>
-    public void ResetColorHistory(string reason="explicit")
+    public void ResetColorHistory(string reason="explicit")=>ResetColorHistories(reason,false);
+    private void ResetColorHistories(string reason,bool viewOnly)
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("COLOR_HISTORY_RESET_REASON");
         if(_colorHistories.Count==0)throw new RenderContractException("COLOR_HISTORY_NOT_CONFIGURED");
+        var selected=_colorHistories.Values.Where(h=>!viewOnly||h.ResetScope==RenderHistoryResetScope.View).ToArray();
+        if(selected.Length==0)throw new RenderContractException("VIEW_HISTORY_NOT_CONFIGURED");
         Wait();var uploads=new List<NativeBuffer>();bool compact=CompactHistoryInitialization;
         long beforeAllocation=_allocation,withUploads=beforeAllocation;ulong targetBytes=0,uploadBytes=0,uploadAllocation=0;
         int copyCommands=0,fillCommands=0,nonzeroHistories=0;
@@ -63,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
             var data=new Dictionary<string,NativeBuffer>(StringComparer.Ordinal);
             var seeds=new Dictionary<(int,int,int,int),NativeBuffer>();
             Span<Vector4> initial=stackalloc Vector4[1];
-            foreach(var h in _colorHistories.Values.Where(h=>h.Initial!=Vector4.Zero))
+            foreach(var h in selected.Where(h=>h.Initial!=Vector4.Zero))
             {
                 nonzeroHistories++;
                 if(compact)
@@ -86,7 +91,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             withUploads=_allocation;uploadBytes=uploads.Aggregate(0UL,(sum,b)=>sum+b.Bytes);uploadAllocation=uploads.Aggregate(0UL,(sum,b)=>sum+b.Allocation);
             Begin();
-            foreach(var h in _colorHistories.Values)foreach(var id in new[]{h.Resource,h.NextResource})
+            foreach(var h in selected)foreach(var id in new[]{h.Resource,h.NextResource})
             {
                 var target=_pipelineBuffers[id];
                 targetBytes+=target.Bytes;
@@ -109,12 +114,13 @@ public sealed unsafe partial class ForwardRenderer
                 var ready=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.ShaderReadBit|AccessFlags.TransferReadBit|AccessFlags.TransferWriteBit,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=target.Handle,Size=target.Bytes};
                 _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit|PipelineStageFlags.TransferBit,0,0,null,1,in ready,0,null);
             }
-            Submit();_historyValid=false;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_historyFrames=0;_historyGeneration++;_historyResetReason=reason;if(_usesMotion)ResetMotionState(reason);
+            Submit();foreach(var h in selected){var receipt=_historyReceipts[h.Id];receipt.Valid=false;receipt.Frames=0;receipt.Generation++;receipt.Reason=reason;}
+            _historyValid=false;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;_historyFrames=0;_historyGeneration++;_historyResetReason=reason;if(_usesMotion)ResetMotionState(reason);ResetTransparentCamera();
             ClearScheduledTemporal();foreach(var h in _colorHistories.Values)_completedHistoryBuffers[h.Id]=(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]);
         }
         // An unsuccessful fence wait leaves resources owned by _buffers until terminal device teardown.
         finally{if(!_poisoned&&_submitted==_completed)foreach(var upload in uploads)Free(upload);}
-        _historyInitialization=new(compact?"seed-copy":"full-upload-reference",_colorHistories.Count*2,nonzeroHistories,uploads.Count,
+        _historyInitialization=new(compact?"seed-copy":"full-upload-reference",selected.Length*2,nonzeroHistories,uploads.Count,
             targetBytes,uploadBytes,uploadAllocation,beforeAllocation,withUploads,_allocation,copyCommands,fillCommands,_completed);
     }
     private void BindColorHistories()
@@ -146,14 +152,18 @@ public sealed unsafe partial class ForwardRenderer
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
             _completedHistoryBuffers[h.Id]=(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]);
         }
-        _historyValid=true;_historyFrames++;
+        _historyValid=true;_historyFrames++;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames++;}
         ClearScheduledTemporal();
     }
     public bool HasColorHistory{get{Own();return _colorHistories.Count!=0;}}
     public ColorHistoryState[] InspectColorHistory()
     {
         Own();return _colorHistories.Values.Select(h=>new ColorHistoryState(h.Id,h.Resource,h.Source,h.Space,h.Initial,
-            _historyValid,_historyFrames,_historyGeneration,_historyResetReason,_completedHistoryBuffers[h.Id].Read.Handle.Handle,_completedHistoryBuffers[h.Id].Write.Handle.Handle,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Width,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Height)).ToArray();
+            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Valid:_historyValid,
+            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Frames:_historyFrames,
+            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Generation:_historyGeneration,
+            _pipelinePaths?.ColorPipeline?.UsesViewHistory==true?_historyReceipts[h.Id].Reason:_historyResetReason,
+            _completedHistoryBuffers[h.Id].Read.Handle.Handle,_completedHistoryBuffers[h.Id].Write.Handle.Handle,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Width,h.Extent.Resolve((int)_renderWidth,(int)_renderHeight).Height)).ToArray();
     }
     /// <summary>Explicit allocating readback of history for the next frame. Never called by normal rendering.</summary>
     public float[] ReadColorHistory(string id)

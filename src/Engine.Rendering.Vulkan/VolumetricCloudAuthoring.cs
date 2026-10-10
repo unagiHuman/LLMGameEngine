@@ -105,6 +105,20 @@ public sealed class VolumetricCloudComposition
 /// </summary>
 public static class VolumetricCloudAuthoring
 {
+    // Retain the original CLR entry points for compiled callers. Defaults live on the extended
+    // overloads; requiring this full argument list avoids ambiguous optional-overload source calls.
+    public static VolumetricCloudComposition Build(RenderAuthoringComposer composer, IRenderScreenOutputs source,
+        string prefix, VolumetricCloudOptions options, VolumetricCloudDensityFactory? density,
+        VolumetricCloudSolarTransmissionFactory? solarTransmission, VolumetricCloudWorldShadowFactory? worldShadow,
+        VolumetricCloudLightingLutComposition? lightingLut)
+        => Build(composer, source, prefix, options, density, solarTransmission, worldShadow, lightingLut, ambientRadiance: null);
+
+    public static VolumetricCloudComposition Build(RenderAuthoringComposer composer, IRenderScreenOutputs source, RenderColor input,
+        string prefix, VolumetricCloudOptions options, VolumetricCloudDensityFactory? density,
+        VolumetricCloudSolarTransmissionFactory? solarTransmission, VolumetricCloudWorldShadowFactory? worldShadow,
+        VolumetricCloudLightingLutComposition? lightingLut)
+        => Build(composer, source, input, prefix, options, density, solarTransmission, worldShadow, lightingLut, ambientRadiance: null);
+
     public static VolumetricCloudComposition Build(RenderAuthoringComposer composer, IRenderScreenOutputs source,
         string prefix, VolumetricCloudOptions options, VolumetricCloudDensityFactory? density = null,
         VolumetricCloudSolarTransmissionFactory? solarTransmission = null, VolumetricCloudWorldShadowFactory? worldShadow = null,

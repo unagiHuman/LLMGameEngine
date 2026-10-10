@@ -16,21 +16,25 @@ public sealed unsafe partial class ForwardRenderer
     private byte[]? _completedAppearance;
     private readonly record struct CompletedTemporalBinding(string RunId,string BuildHash,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
     private CompletedTemporalBinding? _completedTemporalBinding;
+    private bool _usesPreviousViewRay;
     private void CreateMotionState()
     {
         if(!_usesMotion)return;
-        var buffer=Buffer(RenderMotionTable.MaximumFloatCount*4,BufferUsageFlags.StorageBufferBit);
+        _usesPreviousViewRay=_pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is {} shader&&RenderPreviousViewShader.RequiresIncidentDirection(shader.Program))==true;
+        var buffer=Buffer(checked((ulong)(RenderMotionTable.MaximumFloatCount+(_usesPreviousViewRay?RenderMotionTable.PreviousViewRayTailFloatCount:0))*4),BufferUsageFlags.StorageBufferBit);
         _pipelineBuffers.Add(RenderMotionSampling.TableResourceId,buffer);_colorUniformIds.Add(RenderMotionSampling.TableResourceId);
         var empty=new float[RenderMotionTable.HeaderFloatCount];empty[40]=_renderWidth;empty[41]=_renderHeight;Write(buffer,MemoryMarshal.AsBytes(empty.AsSpan()));
     }
     // Hash already accepted small value/asset identities, never Texture/Cube pixels, meshes or pose arrays.
     // Raster camera and rigid World changes remain eligible for point reprojection. Lighting changes are
     // conservative: invalidate the complete derived temporal cache, including arbitrary authored Uniforms.
-    // Only explicitly declared scalar History clocks are excluded. They still participate in dispatch
-    // dependency/reuse validation, and their consumers own elapsed-time and correspondence checks.
+    // Explicit History clocks and numerical state inputs are excluded. State inputs are restricted
+    // to Compute with Shared NumericHistory. Coexistence with View color caches is explicit. All still participate in
+    // dispatch dependency/reuse validation; consumers own time, event and correspondence checks.
     private byte[]? PrepareMotionAppearance(ForwardFrameInput input)
     {
         if(!_usesMotion&&_colorHistories.Count==0)return null;
+        if(_pipelinePaths?.ColorPipeline is {UsesTransparentLayerHistoryAppearance:true} layerPlan)return PrepareTransparentLayerAppearance(input,layerPlan);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Integer(int value)
         {Span<int> data=stackalloc int[1];data[0]=value;hash.AppendData(MemoryMarshal.AsBytes(data));}
@@ -66,10 +70,12 @@ public sealed unsafe partial class ForwardRenderer
         Integer(_colorUniformValues.Count);
         foreach(var pass in _colorUniformValues)
         {
-            var clocks=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key)?.HistoryClockUniforms;
-            Text(pass.Key);Integer(pass.Value.Count-(clocks?.Length??0));
+            var declaration=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key);
+            var clocks=declaration?.HistoryClockUniforms;
+            var inputs=declaration?.NumericHistoryInputUniforms;
+            Text(pass.Key);Integer(pass.Value.Count-(clocks?.Length??0)-(inputs?.Length??0));
             foreach(var uniform in pass.Value)
-                if(clocks?.Contains(uniform.Key,StringComparer.Ordinal)!=true){Text(uniform.Key);Floats(uniform.Value);}
+                if(clocks?.Contains(uniform.Key,StringComparer.Ordinal)!=true&&inputs?.Contains(uniform.Key,StringComparer.Ordinal)!=true){Text(uniform.Key);Floats(uniform.Value);}
         }
         Integer(_directionalShadowValues.Count);
         foreach(var shadow in _directionalShadowValues){Text(shadow.Key);Text(shadow.Value.ContentSha256);}
@@ -77,7 +83,21 @@ public sealed unsafe partial class ForwardRenderer
     }
     private string? TemporalDiscontinuity(ForwardFrameInput input,byte[]? appearance)
     {
+        bool scoped=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true;
+        // Effect state belongs to the accepted binding/correspondence. A manual Camera cut must
+        // never turn an epoch, rewind or identity discontinuity into a View-only reset.
+        if(scoped&&(TemporalBindingDiscontinuity(input)??TemporalGeometryDiscontinuity(input)) is {} identityReason)return identityReason;
         if(input.TemporalResetReason is {} reason)return reason;
+        if(!scoped&&TemporalBindingDiscontinuity(input) is {} bindingReason)return bindingReason;
+        if(TemporalMotionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic
+            ||scoped&&_transparentPreviousCamera is {} previousCamera&&input.Scene.Camera.Orthographic!=previousCamera.Orthographic)
+            return "projection-mode-change";
+        if(!scoped&&TemporalGeometryDiscontinuity(input) is {} geometryReason)return geometryReason;
+        if(appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&!appearance.AsSpan().SequenceEqual(oldAppearance))return "appearance-change";
+        return null;
+    }
+    private string? TemporalBindingDiscontinuity(ForwardFrameInput input)
+    {
         if(TemporalBindingPrevious is {} previous)
         {
             var a=input.Binding;var b=previous;
@@ -85,7 +105,10 @@ public sealed unsafe partial class ForwardRenderer
             if(a.BuildHash!=b.BuildHash||a.AssetHash!=b.AssetHash||a.RenderEpoch!=b.RenderEpoch)return "render-identity-change";
             if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return "simulation-discontinuity";
         }
-        if(TemporalMotionPrevious is {} motion&&input.Scene.Camera.Orthographic!=motion.Camera.Orthographic)return "projection-mode-change";
+        return null;
+    }
+    private string? TemporalGeometryDiscontinuity(ForwardFrameInput input)
+    {
         if(TemporalMotionPrevious is {} oldFrame&&_pipelinePaths?.ColorPipeline?.UsesGeometryWorldGrid==true)
         {
             foreach(var geometry in _pipelinePaths.ColorPipeline.GeometryInputs.Where(g=>g.WorldGrid is not null))
@@ -96,7 +119,6 @@ public sealed unsafe partial class ForwardRenderer
                     return "geometry-correspondence-change";
             }
         }
-        if(appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&!appearance.AsSpan().SequenceEqual(oldAppearance))return "appearance-change";
         return null;
     }
     private RenderMotionFrame? PrepareMotionFrame(ForwardFrameInput input)
@@ -121,7 +143,7 @@ public sealed unsafe partial class ForwardRenderer
         if(input.Scene.Instances.Any(i=>i.World.M14!=0||i.World.M24!=0||i.World.M34!=0||i.World.M44!=1))throw new RenderContractException("MOTION_WORLD_AFFINE");
     }
     private RenderMotionTable? PrepareMotionTable(RenderMotionFrame? frame,bool allowPrevious)
-        =>frame is null?null:RenderMotionTable.Create(frame,TemporalMotionPrevious,(int)_renderWidth,(int)_renderHeight,allowPrevious);
+        =>frame is null?null:RenderMotionTable.Create(frame,TemporalMotionPrevious,(int)_renderWidth,(int)_renderHeight,allowPrevious,includePreviousViewRay:_usesPreviousViewRay);
     private void WriteMotionTable(RenderMotionTable? table)
     {if(table is null)return;Write(_pipelineBuffers[RenderMotionSampling.TableResourceId],MemoryMarshal.AsBytes(table.Data));}
     private void ResetMotionState(string reason)
@@ -131,6 +153,9 @@ public sealed unsafe partial class ForwardRenderer
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");
         if(_colorHistories.Count>0)ResetColorHistory(reason);else if(_usesMotion){Wait();ResetMotionState(reason);}else throw new RenderContractException("TEMPORAL_NOT_CONFIGURED");
     }
+    /// <summary>Clear only explicitly declared View caches and previous Camera; accepted numerical effect state is retained.</summary>
+    public void ResetViewHistory(string reason="camera-cut")
+    {Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");ResetColorHistories(reason,true);}
     private void CommitMotionFrame(RenderMotionFrame? frame,RenderMotionTable? table,ForwardBinding binding)
     {
         // Retain only small identity fields, not CanonicalState. Publish after the successful frame

@@ -129,6 +129,7 @@ public sealed class StaticDiffuseProbeBakeJob
     }
     internal static RenderDirectionalShadow? ValidateSource(DevelopmentPipelinePackage package, ForwardFrameInput input, StaticDiffuseProbeCaptureOptions options)
     {
+        if(input.Scene.Materials.Any(m=>m.Blend!=ForwardMaterialBlend.Opaque))throw new RenderContractException("PROBE_CAPTURE_BLEND_UNSUPPORTED");
         var settings = package.Settings;int size=options.CaptureSize;
         if (settings.RenderWidth != size || settings.RenderHeight != size || settings.OutputWidth != size || settings.OutputHeight != size)
             throw new RenderContractException("PROBE_CAPTURE_EXTENT");

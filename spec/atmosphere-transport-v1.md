@@ -1,5 +1,7 @@
 # GPU大気LUT・多重散乱・動的更新・雲 v1
 
+2026-10-09、10.68の追加: 雲のview積分8／16／32と明示ambientの現契約は[体積雲の厚み・積分品質](cloud-volume-appearance-v1.md)を参照する。実画面・最終候補の確認範囲は[専用進捗](../plans/cloud-volume-appearance-progress.md)へ記録する。
+
 背景SkyとSolar diskの減衰は実Camera Eyeの球面高度／radial solar cosineで計算する。ReferenceWorldPositionは高度座標の基準であり、Eyeとの一致を要求しない。ObserverAltitudeとReferenceを変えて同じ物理Eyeを記述した場合、背景の輸送とdiskが一致する。太陽方向・光源energy・IBLの完全更新は下記世代契約を使う。
 
 ゲーム側の標準C#から、透過率のGPU producer、球状Skyと局所Aerial、地表反射を含む多重散乱近似、完全世代の背景準備、有限領域の雲を公開Shader／Pass／Resourceへ接続する。[初回のSky・IBL契約](atmosphere-sky-v1.md)を拡張する実装契約であり、固定Pipeline列やSample名の分岐を通常制作に要求しない。実測の範囲と原本は[本工程の進捗](../plans/atmosphere-transport-progress.md)へ記録する。
@@ -72,7 +74,7 @@ GPU接続は`AtmosphereTransportTable.Data`のlinear RGBA32F、single-mip CUB1�
 
 `VolumetricCloudAuthoring.Build(composer, screenSource, input, prefix, options, density, solarTransmission, worldShadow)`は元の同View Depthと任意の同owner LinearColor inputを接続する。有限world-space AABBへrayをclipし、geometryはDepth、clear Depth1はMaxDistanceを終点にする。layerの境界でexact parallel軸を扱い、no-hitはzero length。
 
-`VolumetricCloudOptions.Steps`は8／16、StartDeviceDepthは`[0,1)`、MaxDistanceは正のworld unitsで最大1,000,000。`VolumetricCloudParameters`のextinctionはinverse world units、大気係数のinverse metresとは異なる。RGB albedoは`[0,1]`、coverageは`[0,1]`、unit SunDirection、beam-normal RGB SolarIrradiance、HG anisotropyを検査する。
+`VolumetricCloudOptions.Steps`は8／16／32、StartDeviceDepthは`[0,1)`、MaxDistanceは正のworld unitsで最大1,000,000。`VolumetricCloudParameters`のextinctionはinverse world units、大気係数のinverse metresとは異なる。RGB albedoは`[0,1]`、coverageは`[0,1]`、unit SunDirection、beam-normal RGB SolarIrradiance、HG anisotropyを検査する。
 
 既定密度はsoft ellipsoidとbounded sine detail。`density` factoryは任意のtyped density `[0,1]`式を同builderへ宣言でき、Coverageを後から掛ける。`DensityOffset`は明示wind animation用のworld-space offsetで、自動clockはない。太陽側は同じ密度を四midpointで積分して**cloud self-shadow**を計算する。
 
@@ -80,7 +82,7 @@ GPU接続は`AtmosphereTransportTable.Data`のlinear RGBA32F、single-mip CUB1�
 
 factoryは`RenderShaderBuilder.RequireParameter<T>(name)`から同じbuilderの既存typed Uniform handleを取得できる。新しいUniformを宣言せず、missing／type mismatchを具体的に拒否する。雲の`cloudSun`はFloat3／Noneなので、`AtmosphereGpuShader.DirectionToSun`を通してWorldDirectionのframeへ渡す。unit・finiteを検査し、暗黙normalizeしない。これにより`WithMedium`で受理した雲の太陽方向を、同じ雲Shaderの大気透過callbackも読む。
 
-雲はsingle scattering、RGB Beer–Lambert、`input.rgb*T+S`でalphaを保持する。coverage0／vacuumはidentity transport、solar0は吸収だけを残す。`WithMedium`／`WithOptions`は同IR definitionを返し、Job.SetParametersへ渡す。steps変更は`CLOUD_STEPS_REAUTHOR_REQUIRED`、callback資源変更は再authoring。custom densityではDetailFrequency／DensityOffset handleはnull。
+雲はsingle scattering、RGB Beer–Lambert、`input.rgb*T+S`でalphaを保持する。coverage0／vacuumはidentity transport、solar0はambientを省略した場合に吸収だけを残す。明示ambientがある場合はその独立光源項を同じopacity／透過率で積分する。`WithMedium`／`WithOptions`は同IR definitionを返し、Job.SetParametersへ渡す。steps変更は`CLOUD_STEPS_REAUTHOR_REQUIRED`、callback資源変更は再authoring。custom densityではDetailFrequency／DensityOffset handleはnull。
 
 大気Colorの後に雲Colorを重ねる構成はsequentialな合成で、airとcloudを同一ray区間で共同積分する方式ではない。cloud multiple scattering、雲のground Shadow Map、3D weather／texture volume、Temporal／froxel／dirty cacheは提供しない。`VolumetricCloudReference.Evaluate`は別のCPU midpoint参照で、custom CPU density／transmission／Shadow callbackは作者が明示する。
 

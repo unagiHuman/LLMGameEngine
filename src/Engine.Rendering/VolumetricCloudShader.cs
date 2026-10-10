@@ -86,6 +86,18 @@ public static class VolumetricCloudShader
             ShaderValue.From(maximum), ShaderValue.From(frequency), ShaderValue.From(offset));
     }
 
+    /// <summary>Use the same compact clipping declarations as the explicit self-transmission LUT recipe.
+    /// This allows an authored lazy region to test box intersection without duplicate Native declarations.
+    /// False preserves the original clipping graph. The finite ray and box guards are unchanged.</summary>
+    public static ShaderVolumeFogRay ClipToLayer(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
+        ShaderExpr<ShaderFloat3> minimum, ShaderExpr<ShaderFloat3> maximum, bool compactDeclarations)
+    {
+        ArgumentNullException.ThrowIfNull(graph); ArgumentNullException.ThrowIfNull(ray);
+        if (!compactDeclarations) return ClipToLayer(graph, ray, minimum, maximum);
+        RegisterTransport(graph, true);
+        return ClipToLayerCompact(graph, ray, minimum, maximum);
+    }
+
     /// <summary>Intersect the explicit finite ray with a box. Exactly parallel axes are clipped without division by zero. No hit has zero length.</summary>
     public static ShaderVolumeFogRay ClipToLayer(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
         ShaderExpr<ShaderFloat3> minimum, ShaderExpr<ShaderFloat3> maximum)
@@ -137,6 +149,13 @@ public static class VolumetricCloudShader
         return new(origin, ray.Direction, distance);
     }
 
+    /// <summary>Preserve the original CLR method signature for already compiled clients. All arguments are explicit; omitted arguments use the extended overload.</summary>
+    public static ShaderVolumetricCloudResult Integrate(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
+        ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density,
+        int steps, VolumetricCloudSolarTransmissionBuilder? solarTransmission,
+        VolumetricCloudWorldShadowBuilder? worldShadow, VolumetricCloudSelfTransmissionBuilder? selfTransmission)
+        => IntegrateCore(graph, ray, parameters, density, steps, solarTransmission, worldShadow, selfTransmission, false, null);
+
     public static ShaderVolumetricCloudResult Integrate(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
         ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density,
         int steps = MinimumSteps, VolumetricCloudSolarTransmissionBuilder? solarTransmission = null,
@@ -144,6 +163,13 @@ public static class VolumetricCloudShader
         VolumetricCloudSelfTransmissionBuilder? selfTransmission = null,
         VolumetricCloudAmbientRadianceBuilder? ambientRadiance = null)
         => IntegrateCore(graph, ray, parameters, density, steps, solarTransmission, worldShadow, selfTransmission, false, ambientRadiance);
+
+    /// <summary>Preserve the original compact CLR method signature for already compiled clients, with all arguments explicit.</summary>
+    public static ShaderVolumetricCloudResult Integrate(ShaderGraphBuilder graph, ShaderVolumeFogRay ray,
+        ShaderVolumetricCloudParameters parameters, VolumetricCloudDensityBuilder density, bool compactDeclarations,
+        int steps, VolumetricCloudSolarTransmissionBuilder? solarTransmission,
+        VolumetricCloudWorldShadowBuilder? worldShadow, VolumetricCloudSelfTransmissionBuilder? selfTransmission)
+        => IntegrateCore(graph, ray, parameters, density, steps, solarTransmission, worldShadow, selfTransmission, compactDeclarations, null);
 
     /// <summary>Explicitly share identical unit-scalar guards and fold the numeric Sun validation into phase.
     /// Compact declarations require an external cloud-only self-transmission callback. The same density, Sun,
@@ -166,6 +192,9 @@ public static class VolumetricCloudShader
         ArgumentNullException.ThrowIfNull(graph); ArgumentNullException.ThrowIfNull(ray);
         ArgumentNullException.ThrowIfNull(parameters); ArgumentNullException.ThrowIfNull(density); ValidateSteps(steps);
         if (compactDeclarations && selfTransmission is null) throw new RenderContractException("CLOUD_COMPACT_SELF_TRANSMISSION_REQUIRED");
+        // The large 32-step graph requires retained validation calls on the verified compiler.
+        // Smaller graphs keep ordinary inlining unless their author explicitly selects this policy.
+        if (steps == 32) graph.OutlineComputeValidation();
         RegisterTransport(graph, compactDeclarations);
         var sun = compactDeclarations ? default : graph.Call<ShaderFloat3>("cloudSunDirection", Source, ShaderValue.From(parameters.SunDirection));
         var extinction = graph.Call<ShaderFloat3>("cloudExtinction", Source, ShaderValue.From(parameters.ExtinctionPerWorldUnit));
@@ -368,6 +397,12 @@ public static class VolumetricCloudReference
         return Math.Clamp((1f - q.LengthSquared()) * 2f, 0f, 1f)
             * (.65f + .35f * MathF.Sin(detail.X) * MathF.Sin(detail.Y * 1.31f) * MathF.Sin(detail.Z * .83f));
     }
+    /// <summary>Preserve the original CLR reference signature for already compiled clients, with all arguments explicit.</summary>
+    public static VolumetricCloudSample Evaluate(VolumetricCloudParameters medium, Vector3 origin, Vector3 direction,
+        float distance, int steps, Func<Vector3, float>? density,
+        Func<Vector3, Vector3>? solarTransmission, Func<Vector3, float>? worldShadow)
+        => Evaluate(medium, origin, direction, distance, steps, density, solarTransmission, worldShadow, null);
+
     public static VolumetricCloudSample Evaluate(VolumetricCloudParameters medium, Vector3 origin, Vector3 direction,
         float distance, int steps = VolumetricCloudShader.MinimumSteps, Func<Vector3, float>? density = null,
         Func<Vector3, Vector3>? solarTransmission = null, Func<Vector3, float>? worldShadow = null,

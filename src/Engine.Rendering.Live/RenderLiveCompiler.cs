@@ -71,7 +71,12 @@ public sealed class RenderLiveCompiler : IDisposable
     }
 
     /// <summary>Returns a fully emitted and instantiated private candidate. Compile failures never mutate previously returned candidates.</summary>
-    public RenderLiveCompilationResult Compile(string buildIdentity)
+    public RenderLiveCompilationResult Compile(string buildIdentity) => Compile(buildIdentity, requireBackgroundHandoff: false);
+
+    /// <summary>When required, inspect the shared background marker before executing a module constructor.
+    /// An unmarked entry retains its successful emission and returns LIVE_BACKGROUND_HANDOFF_NOT_DECLARED;
+    /// callers may explicitly retry normal authoring on Main with the same cached emission.</summary>
+    public RenderLiveCompilationResult Compile(string buildIdentity, bool requireBackgroundHandoff)
     {
         ArgumentNullException.ThrowIfNull(buildIdentity);
         lock (gate)
@@ -104,7 +109,7 @@ public sealed class RenderLiveCompiler : IDisposable
                 clock.Stop();
                 var current = emission!;
                 if (!current.Succeeded) return new(false, current.Diagnostics.ToArray(), clock.Elapsed.TotalMilliseconds, sourceSha256, null, reused);
-                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused);
+                return LoadCandidate(current, buildIdentity, clock.Elapsed.TotalMilliseconds, reused, requireBackgroundHandoff);
             }
             catch (Exception error) when (Recoverable(error))
             {
@@ -134,7 +139,8 @@ public sealed class RenderLiveCompiler : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private RenderLiveCompilationResult LoadCandidate(Emission product, string buildIdentity, double compileMilliseconds, bool reused)
+    private RenderLiveCompilationResult LoadCandidate(Emission product, string buildIdentity, double compileMilliseconds, bool reused,
+        bool requireBackgroundHandoff)
     {
         var clock = Stopwatch.StartNew(); var context = new SharedAuthoringContext();
         var weak = new WeakReference(context, trackResurrection: true);
@@ -147,6 +153,9 @@ public sealed class RenderLiveCompiler : IDisposable
             if (type is null) throw new ModuleException("LIVE_MODULE_TYPE", "Module type '" + typeName + "' was not found.");
             if (!type.IsVisible || type.IsAbstract || type.ContainsGenericParameters || !moduleContract.IsAssignableFrom(type))
                 throw new ModuleException("LIVE_MODULE_CONTRACT", "The entry must be a public concrete " + moduleContract.FullName + " using the shared engine contract.");
+            if (requireBackgroundHandoff && !typeof(IRenderLiveBackgroundModule).IsAssignableFrom(type))
+                throw new ModuleException("LIVE_BACKGROUND_HANDOFF_NOT_DECLARED",
+                    "The module must explicitly implement IRenderLiveBackgroundModule before its constructor and initial authoring may execute on a preparation worker.");
             var constructor = type.GetConstructor([typeof(string)]);
             if (constructor is null) throw new ModuleException("LIVE_MODULE_CONSTRUCTOR", "The entry requires a public constructor(string identity).");
             var instance = constructor.Invoke([buildIdentity]);

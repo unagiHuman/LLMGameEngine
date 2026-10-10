@@ -37,6 +37,20 @@ public static class VolumetricCloudLowResolutionAuthoring
 {
     public static VolumetricCloudLowResolutionComposition Build(RenderAuthoringComposer composer,
         IRenderScreenOutputs source, string prefix, VolumetricCloudOptions options,
+        VolumeTransportResolutionOptions resolutionOptions, VolumetricCloudDensityFactory? density,
+        VolumetricCloudSolarTransmissionFactory? solarTransmission, VolumetricCloudWorldShadowFactory? worldShadow,
+        VolumetricCloudLightingLutComposition? lightingLut, CloudTemporalOptions? temporal)
+        => Build(composer, source, prefix, options, resolutionOptions, density, solarTransmission, worldShadow, lightingLut, temporal, ambientRadiance: null);
+
+    public static VolumetricCloudLowResolutionComposition Build(RenderAuthoringComposer composer,
+        IRenderScreenOutputs source, RenderColor input, string prefix, VolumetricCloudOptions options,
+        VolumeTransportResolutionOptions resolutionOptions, VolumetricCloudDensityFactory? density,
+        VolumetricCloudSolarTransmissionFactory? solarTransmission, VolumetricCloudWorldShadowFactory? worldShadow,
+        VolumetricCloudLightingLutComposition? lightingLut, CloudTemporalOptions? temporal)
+        => Build(composer, source, input, prefix, options, resolutionOptions, density, solarTransmission, worldShadow, lightingLut, temporal, ambientRadiance: null);
+
+    public static VolumetricCloudLowResolutionComposition Build(RenderAuthoringComposer composer,
+        IRenderScreenOutputs source, string prefix, VolumetricCloudOptions options,
         VolumeTransportResolutionOptions resolutionOptions, VolumetricCloudDensityFactory? density = null,
         VolumetricCloudSolarTransmissionFactory? solarTransmission = null,
         VolumetricCloudWorldShadowFactory? worldShadow = null,

@@ -18,6 +18,24 @@ internal static partial class Program
     private static void Reject(string name,Action action){try{action();}catch(RenderContractException e){Check(name,true,e.Code);return;}throw new RenderContractException("VERIFY_REJECTION_"+name);}
     private static int Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="ocean-surface-recipe-api")return CoastalFocusedRun(()=>Checks.AddRange(OceanSurfaceRecipeApiChecks.Run()));
+        if(args.Length>0&&args[0]=="ocean-rendered-surface")return OceanRenderedSurfaceRun(args[1..]);
+        if(args.Length==1&&args[0]=="immutable-sampler-metadata-api")return CoastalFocusedRun(ImmutableSamplerMetadataCpuChecks);
+        if(args.Length>0&&args[0]=="cloud-ambient-probe")return CloudAmbientRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-particles")return VfxParticlesRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-emitters")return VfxEmittersRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-emitter-packed")return VfxEmitterPackedRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-billboards")return VfxBillboardRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-fire")return VfxFireRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-composite")return VfxCompositeRun(args[1..]);
+        if(args.Length>0&&args[0]=="multi-scale-bloom")return MultiScaleBloomRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-campfire")return VfxCampfireRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-volume-flow")return VfxVolumeFlowRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-birth-path")return VfxBirthPathRun(args[1..]);
+        if(args.Length>0&&args[0]=="vfx-trail-sample")return VfxTrailSampleRun(args[1..]);
+        if(args.Length>0&&args[0]=="line-renderer")return RenderLineRun(args[1..]);
+        if(args.Length>0&&args[0]=="lightning-sample")return LightningSampleRun(args[1..]);
+        if(args.Length==1&&args[0]=="authoring-catalog-api")return CoastalFocusedRun(AuthoringCatalogCpuChecks);
         if(args.Length>0&&args[0]=="shadow-interpolation")return ShadowInterpolationRun(args[1..]);
         if(args.Length==1&&args[0]=="visible-sun-api")return CoastalFocusedRun(()=>{VisibleSunCpuChecks();AuthoringCatalogCpuChecks();});
         if(args.Length>0&&args[0]=="visible-sun-gpu")return VisibleSunGpuRun(args[1..]);
@@ -39,6 +57,7 @@ internal static partial class Program
         if(args.Length==1&&args[0]=="ocean-spectrum-api")return OceanSpectrumRun();
         if(args.Length==1&&args[0]=="water-foam-detail-api")return WaterFoamDetailApiRun();
         if(args.Length==1&&args[0]=="texture-footprint-api")return TextureFootprintRun();
+        if(args.Length==1&&args[0]=="render-material-hash-api-probe")return RenderMaterialHashApiRun();
         if(args.Length==1&&args[0]=="render-uniform-preparation-api-probe")return RenderUniformPreparationApiRun();
         if(args.Length==1&&args[0]=="render-frame-allocation-api-probe")return RenderFrameAllocationApiRun();
         if(args.Length==1&&args[0]=="render-host-publication-api-probe")return RenderHostPublicationApiRun();

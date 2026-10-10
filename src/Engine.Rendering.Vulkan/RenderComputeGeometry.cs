@@ -66,6 +66,8 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<RenderGeometryBufferInput> GeometryInputs=>geometryInputs;
     internal IReadOnlySet<string> GeometryPrepassIds=>geometryPrepassIds;
     public bool UsesComputeGeometry=>geometryInputs.Length!=0;
+    /// <summary>Previous-frame numerical state is read by a generated vertex producer, before Raster.</summary>
+    public bool UsesGeometryHistory=>passes.Any(p=>geometryPrepassIds.Contains(p.Id)&&p.Samples.Values.Any(s=>s.HistoryHandle is not null));
     public bool UsesGeometryWorldGrid=>geometryInputs.Any(g=>g.WorldGrid is not null);
     public RenderGeometryBufferInput[] InspectGeometryInputs()=>geometryInputs.ToArray();
 
@@ -108,6 +110,7 @@ public sealed partial class ColorPipelinePlan
             foreach(var sample in pass.Samples.Values)
             {
                 if(sample.BufferProducer is {} producer)RequireProducer(producer.ResourceId);
+                else if(sample.HistoryHandle is {} history&&history.ColorSpace==ShaderSemantic.None&&histories.Any(h=>h.Resource==history.ResourceId))continue;
                 else if(sample.Kind=="texture2D"&&sample.Asset is not null||sample.Kind=="textureCube"&&sample.CubeAsset is not null)continue;
                 else throw new RenderContractException("GEOMETRY_BUFFER_SCENE_DEPENDENCY: "+sample.Kind);
             }

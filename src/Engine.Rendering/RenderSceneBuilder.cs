@@ -350,6 +350,7 @@ public sealed partial class RenderSceneBuilder
             writer.Write(material.Metallic); writer.Write(material.Roughness); writer.Write(material.BaseColorSrgbRgba);
             writer.Write(material.BaseTexture?.ContentSha256 ?? "");
             if(material.ProgramBinding is {} binding)writer.Write(binding.StaticContentSha256);
+            if(material.Blend!=ForwardMaterialBlend.Opaque){writer.Write("forward-material-blend-v1");writer.Write((int)material.Blend);}
         }
         return Convert.ToHexStringLower(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
     }
