@@ -313,7 +313,7 @@ Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179�
 |[描画機能のmain統合](rendering-main-integration-progress.md)|10.59と参照品質計画を固定し、mainのBuild／SDK更新を保持して統合。別チャットのQ0／Q1、LearningWalk、ログを除外。確認の範囲とCamera差は専用記録を参照|
 |[独立ゲーム用バイナリSDK](binary-game-sdk-progress.md)|DLL／固定依存／生成toolsを配布し、AI参照sourcesをBuildから除外する。Windows x64・8テンプレート・両Runtime。[SDK契約](../spec/binary-game-sdk-v1.md)。受入結果は専用進捗を参照|
 |[ビルド操作とスキル](build-interface-progress.md)|人間向けのSDK setup／build、ゲーム生成／単体Buildを整理。[操作ガイド](../spec/build-workflow-v1.md)／[スキル](../.agents/skills/llmgameengine-build/SKILL.md)|
-|[Windows Vulkanを維持するWebGPU公開ビルド案](webgpu-browser-build-plan.md)|2026-10-10の調査・提案。既存4 ShaderのWGSL生成を確認。Browser Host／WebGPU Backend／公開Buildは未実装。共通C#／IR、Target別Cook、必要機能と最初の実装単位|
+|[Windows Vulkanを維持するWebGPU公開ビルド案](webgpu-browser-build-plan.md)|`codex/webgpu`の実装計画。CoreCLR Editor／共通Slangを維持し、P0 AOT方式→P1 Target別Cook→P2 Shader高速化→P3 Browser実行→P4 CLI／SDK→P5描画拡張。既存4 ShaderはWGSL生成のみ確認済み。各工程は未着手|
 |[ゲームとエンジンのBuild分離](game-engine-build-separation-progress.md)|既知Console Sample／SDKの共有engine ILとgame-only MSBuild、両Runtime24case／216検査。MSBuildは短縮、追加照合で総待ち時間は増加。[分離契約](../spec/game-engine-build-separation-v1.md)|
 |[Console Buildの入力検査・工具準備削減](console-rebuild-validation-performance-progress.md)|工具snapshotの毎回照合、正常Nativeの入力Graph1回、全hash検査の.NET化。Native変更後24.599→20.405秒・同Source6.253→3.581秒（3交互中央値）。失敗復旧と適用範囲は進捗参照。[Build契約](../spec/console-build-cache-v1.md)|
 |[Console内のゲーム再ビルド高速化](console-rebuild-performance-progress.md)|実Console builderの固定mirror・Restore／差分Compile・製品再利用、CoreCLRのmemory hit維持、固定manifestに照合する並列コピー。両ゲームRuntime／生成SDKと失敗時旧Runner保持。[Build契約](../spec/console-build-cache-v1.md)|
