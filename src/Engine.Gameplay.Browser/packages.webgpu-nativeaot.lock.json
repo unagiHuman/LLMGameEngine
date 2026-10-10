@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Direct",
+        "requested": "[10.0.0-rc.1.26357.1, 10.0.0-rc.1.26357.1]",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "XrIZBfXRkiJX15BQUuMKui65GzhFtS/xfTvt0ueWup0kPvwIma4xXyS9aJJkcqsBrU8vHttcNREOx1rdg/WCKw=="
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "xi+BDjFpW+Sb+MHFHaH6Y/gV9I8BluFwRXc1QyCdoZbIK26eNiBeFuMTe/FMwc33G1wdHCyDg7CVTmb8OdQrMQ=="
+      },
+      "runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Direct",
+        "requested": "[10.0.0-rc.1.26357.1, 10.0.0-rc.1.26357.1]",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "zyb5LZvJAEy8P0LNhhy6iNtj36HCrHkpITm6HJK+XN/oleyiUKcSJvy2zw49QTgHLq61WqbKk8U7j4HFwz1zcA=="
+      },
+      "engine.core": {
+        "type": "Project"
+      },
+      "engine.gameplay": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.gameplay.browser.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0/browser-wasm": {
+      "Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Direct",
+        "requested": "[10.0.0-rc.1.26357.1, 10.0.0-rc.1.26357.1]",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "XrIZBfXRkiJX15BQUuMKui65GzhFtS/xfTvt0ueWup0kPvwIma4xXyS9aJJkcqsBrU8vHttcNREOx1rdg/WCKw==",
+        "dependencies": {
+          "runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM": "10.0.0-rc.1.26357.1"
+        }
+      },
+      "runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Transitive",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "aSmhsGDMsAnMPxT18btcanqanmc0VWTHyQ1lRuJZCtT9ivRu9s0HhG4VWXcXSUs3kDNEY75Ps7DEiI48gnTl5A=="
+      }
+    }
+  }
+}

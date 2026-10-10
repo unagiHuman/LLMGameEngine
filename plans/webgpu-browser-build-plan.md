@@ -1,6 +1,6 @@
 # Windows Vulkanを維持するWebGPU公開ビルド案
 
-2026-10-10。ユーザー依頼「Web公開用WebGPUビルドを検討し、Windows Vulkanで即確認する仕様を維持する」に対応する計画。セッションのNsightスキルと初回WebGPU調査をmainへ統合した`7bfc08f`から、`codex/webgpu`を作成した。以降のWebGPU作業はこのブランチで進める。Browser Host／WebGPU Backend／公開コマンドは未実装。今回確認したのは既存Shaderからの限定WGSL生成であり、ブラウザー描画の成功ではない。
+2026-10-10。ユーザー依頼「Web公開用WebGPUビルドを検討し、Windows Vulkanで即確認する仕様を維持する」に対応する計画。セッションのNsightスキルと初回WebGPU調査をmainへ統合した`7bfc08f`から、`codex/webgpu`を作成した。その後の実装で、GravityGate限定のNativeAOT-LLVM Browser Host、WebGPU描画、Source公開CLIと独立Browser SDK、Target別WGSL cacheとNative Slang APIを追加した。[実装結果・検証](webgpu-browser-progress.md)／[利用契約](../spec/webgpu-browser-profile-v1.md)を現在地とする。以下の初回4Shader調査と入口案は設計時点の履歴で、全EngineのBrowser対応を保証しない。
 
 ## 結論
 
@@ -14,7 +14,7 @@ Shaderの数式は既存の型付きIR／Slangを再利用できる見込みが�
 
 - 統合済みmain：Nsightスキル`46ff7e9`、WebGPU調査・変換原本`7bfc08f`。既存Build改善／エンジンとゲームの分離／binary SDKは元からmainに含まれる。
 - WebGPUブランチ：`codex/webgpu`。専用checkoutはrepository rootから`artifacts/worktrees/webgpu`。rootの別作業中checkoutを切り替えない。
-- 今回は計画の確定まで。P0以降の実装、ツールインストール、Browser／GPU実行、SDK生成は未着手。計画の記載を全工程の自動開始や全Target対応済みの証拠にしない。
+- P0／P1／P3、P4の初期GravityGate profileを実装・実Browser確認済み。P2は永続cache／Native API／bounded module再利用まで。汎用game profile、高度な描画P5、Vulkan Editorのservice接続とmodule永続化は後続。計画の全Target対応済みの証拠にしない。
 
 ## 公開C#のAOT方式を先に確認する
 
@@ -111,7 +111,7 @@ Web ProfileはWindows Profileと別に定義する。必須の作者Pass／表�
 
 ## 人間向けの入口案
 
-以下は**未実装の提案**。普段の確認は従来の入口を使い、公開時にTargetを一つ指定する。
+以下は設計時点の任意ゲーム向け入口案。現在実装した入口は`--path src/Samples.GravityGate --target webgpu`と`webgpu sdk build`。普段の確認は従来の入口を使う。
 
 ```powershell
 # 既存：Windows Vulkan／Consoleで即確認
@@ -123,7 +123,7 @@ pwsh -File eng/engine.ps1 project publish --path games/MyGame --target webgpu
 
 SDKの独立ゲームBuildにも`build-game.ps1 -Target WebGPU`を追加する案。Windows既定の引数・出力・Source参照SDKの扱いは維持する。Web指定時はBrowserWasmを選び、利用者にWindowsのCoreCLR／NativeAOTを選ばせない。初回はP0で決定したBrowser用ツール構成を準備し、成功時に配信directoryとlocal preview手順を出す。
 
-Web runtimeは.NETのWebAssembly経路を使う。AOT公開は`RunAOTCompilation`によるWASM生成を候補とし、既存Windows NativeAOTとはBuild経路を分ける。AOTはCPU速度とdownload size／起動時間の交換条件があるため、最小実装を動かしてから公開設定を測定する。[.NET Browser Host](https://learn.microsoft.com/en-us/aspnet/core/client-side/dotnet-interop/wasm-browser-app?view=aspnetcore-10.0)／[WebAssembly AOT](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-build-tools-and-aot?view=aspnetcore-10.0)
+採用したWeb runtimeはNativeAOT-LLVM。`RunAOTCompilation`によるMono WASM AOTは初期調査の比較候補で、実装のRuntime名には使用しない。最終WASMは約2.89MBで、既存Windows NativeAOTとはBuild経路を分ける。[NativeAOT-LLVM](https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/compiling.md)
 
 成果物はHTTPSの静的Hostで配信する。AssetとWASMのMIME／base pathを検査し、必要なBrowser capabilitiesを起動時に確認する。WebGPUを使うためにゲームServerは必要ない。オンラインGame機能がある場合は別途Serverを用意する。[WebGPUの起動条件](https://developer.mozilla.org/en-US/docs/Web/API/GPUAdapter/requestDevice)
 
@@ -150,7 +150,7 @@ Slang APIのlong-lived sessionと事前moduleは公式に再利用の入口が�
 
 ## 工程・変更単位・終了条件
 
-全工程は未着手。P0とP1が最初の実装単位で、P2を最小Sceneの制作と公開を待たせない範囲で進める。P3→P4で最初の公開可能なGameへ到達し、P5は必要機能ごとに分割する。
+工程表は当初の終了条件。初期GravityGateはP0／P1／P3／P4を限定確認済みで、P2のcache／Native APIも実装した。SDKとSourceの両方からlocalhostの実Browserで描画・保存復元・reset／resize／回収を確認した。外部HTTPS、汎用Game／制作API、P5は未完了。必要機能ごとに分割する。
 
 |工程|実装する内容|主な変更先・新設候補|終了条件|
 |---|---|---|---|

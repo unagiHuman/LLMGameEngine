@@ -2,6 +2,39 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+if($args.Count-ge3-and$args[0]-ceq'webgpu'-and$args[1]-ceq'sdk'-and$args[2]-ceq'build'){
+    try{if($args.Count-eq3){& (Join-Path $PSScriptRoot 'export-webgpu-sdk.ps1')}elseif($args.Count-eq5-and$args[3]-ceq'--output'){& (Join-Path $PSScriptRoot 'export-webgpu-sdk.ps1') -OutputDirectory $args[4]}else{throw 'Usage: webgpu sdk build [--output <new-directory>]'};exit 0}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}
+}
+if($args.Count-eq2-and$args[0]-ceq'webgpu'-and$args[1]-ceq'shader-setup'){
+    & (Join-Path $PSScriptRoot 'build-webgpu-slang-bridge.ps1');exit $LASTEXITCODE
+}
+if($args.Count-eq2-and$args[0]-ceq'webgpu'-and$args[1]-ceq'--help'){
+    Write-Output 'WebGPU initial profile (GravityGate):'
+    Write-Output '  webgpu setup'
+    Write-Output '  webgpu shader-setup (optional native Slang API; requires existing C++ tools)'
+    Write-Output '  webgpu sdk build [--output <new-directory>]'
+    Write-Output '  project publish --path src/Samples.GravityGate --target webgpu [--output <new-directory>]'
+    exit 0
+}
+if($args.Count-eq2-and$args[0]-ceq'webgpu'-and$args[1]-ceq'setup'){
+    & (Join-Path $PSScriptRoot 'bootstrap-webgpu.ps1')
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'project'-and$args[1]-ceq'publish'){
+    if($args.Count-eq3-and$args[2]-ceq'--help'){
+        Write-Output 'project publish --path src/Samples.GravityGate --target webgpu [--output <new-directory>]'
+        Write-Output 'Creates a static site using experimental NativeAOT-LLVM. Run webgpu setup first.'
+        exit 0
+    }
+    try {
+        $taskOptions=@{}
+        for($taskI=2;$taskI-lt$args.Count;$taskI+=2){if($taskI+1-ge$args.Count-or$taskOptions.ContainsKey($args[$taskI])){throw 'Use unique option/value pairs.'};$taskOptions[$args[$taskI]]=$args[$taskI+1]}
+        if($taskOptions['--target']-cne'webgpu'-or-not$taskOptions['--path']-or@($taskOptions.Keys|Where-Object{$_-notin@('--path','--target','--output')}).Count){throw 'Usage: project publish --path src/Samples.GravityGate --target webgpu [--output <new-directory>]'}
+        $taskPublish=@{Project=$taskOptions['--path']};if($taskOptions['--output']){$taskPublish.OutputDirectory=$taskOptions['--output']}
+        & (Join-Path $PSScriptRoot 'publish-webgpu.ps1') @taskPublish
+        exit 0
+    } catch {[Console]::Error.WriteLine($_.Exception.Message);exit 1}
+}
 if($args.Count-ge1-and$args[0]-ceq'sdk'){
     & (Join-Path $PSScriptRoot 'sdk.ps1') @($args | Select-Object -Skip 1)
     exit $LASTEXITCODE

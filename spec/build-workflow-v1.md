@@ -54,4 +54,16 @@ pwsh -File eng/engine.ps1 project open --path games/MyGame
 
 Source checkoutを記録する別経路で、必要な工具／ゲームの準備とConsole内のBuild／Reloadを使う。binary SDKのConsole接続は未実施。独立ゲームをこの入口へ混ぜない。
 
+## WebGPUへの公開
+
+初期対応はGravityGate。Windowsの通常入口を使い続け、Web公開時だけTargetを指定する。
+
+```powershell
+pwsh -File eng/engine.ps1 webgpu setup
+pwsh -File eng/engine.ps1 project publish --path src/Samples.GravityGate --target webgpu
+pwsh -File eng/engine.ps1 webgpu sdk build
+```
+
+初回setupは固定NativeAOT-LLVM用Emscriptenをcheckoutに用意する。publishは新しいHTML／JS／WASM／WGSL／Contentの配信directoryを表示する。SDKは3つのエンジンIL DLLを参照する独立ゲームの生成／公開wrapperとAI参照Sourceを持つ。初期profile、実験版Runtime、preview、Slang APIと未対応機能は[Browser契約](webgpu-browser-profile-v1.md)を確認する。Windows NativeAOTをBrowserへ変換する経路ではない。
+
 初回準備のdownload、固定version、配布境界、SDK更新・AI参照sourceは[バイナリSDK契約](binary-game-sdk-v1.md)を参照する。通常Buildに全回帰suiteを要求しない。スキルは[llmgameengine-build](../.agents/skills/llmgameengine-build/SKILL.md)、実際の確認範囲は[進捗](../plans/build-interface-progress.md)に記録する。

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "runtime": "NativeAOT-LLVM",
+  "sdkVersion": "10.0.401",
+  "targetFramework": "net10.0",
+  "runtimeIdentifier": "browser-wasm",
+  "compilerVersion": "10.0.0-rc.1.26357.1",
+  "compilerFeed": "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json",
+  "emscriptenVersion": "3.1.56",
+  "emsdkCommit": "ca7b40ae222a2d8763b6ac845388744b0e57cfb7",
+  "emsdkArchiveSha256": "4e2638f86ed5e7eec3a2af85e54bd1ff61f6790395271d1209db35991f89a263",
+  "experimental": true,
+  "documentation": "https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/compiling.md"
+}

@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-10のWebGPU：[初期公開ビルドの実装結果](webgpu-browser-progress.md)／[操作とSDK契約](../spec/webgpu-browser-profile-v1.md)。GravityGateの同じC#をNativeAOT-LLVMでWASMへ生成し、Source／独立DLL SDKの両方からChromeで7Shader・描画・保存復元／reset／resize／回収を限定確認。Windows CoreCLR／Vulkan既定を維持し、Target cache／Native Slang APIを追加した。高度な描画、汎用game profile、Vulkan EditorのAPI service接続、外部HTTPS／長期性能は後続。
+
 2026-10-10のVFX追加：[着弾・爆発Sample](vfx-hit-samples-progress.md)／[有限clockと保存契約](../spec/vfx-hit-samples-v1.md)。飛来tracer・閃光・方向付き火花と、膨らむ体積火球・上昇煙・火の粉・地表衝撃波を独立制作した。受理済み全Engine／Live DLL再利用、着弾8Pass／0History・爆発20Pass／4History。限定focused各14と資源回収、owned234,815／479,604bytes・同Scene bindingなしcold、各1080p共有360／Camera359変更・通常画像転送0を確認。[AI素材と実録画](../assets/showcase/README.md)。一般衝突・damage・流体／物理破壊、SDK／他Target／安定60・全root Buildの認証とは区別する。
 
 2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。

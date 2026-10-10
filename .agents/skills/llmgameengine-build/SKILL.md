@@ -1,6 +1,6 @@
 ---
 name: llmgameengine-build
-description: "LLMGameEngineのエンジンDLL・配布SDK・ゲーム単体をビルドし、初回準備やConsole開発の入口を案内する。エンジンとゲームのビルド方法、SDK生成、CoreCLR／NativeAOTの選択、ビルド失敗の調査で使う。Unity Editorのビルドや物理・GPUの全回帰検証には使わない。"
+description: "LLMGameEngineのエンジンDLL・配布SDK・ゲーム単体をビルドし、初回準備やConsole開発の入口を案内する。エンジンとゲームのビルド方法、SDK生成、CoreCLR／NativeAOTの選択、WebGPU公開、ビルド失敗の調査で使う。Unity Editorのビルドや物理・GPUの全回帰検証には使わない。"
 ---
 
 # LLMGameEngineのビルド
@@ -61,3 +61,18 @@ Source SDK／Sampleを開く依頼には、対応checkoutで `pwsh -File eng/eng
 配布DLLが実装で、SDKの `sources/` はAI／人間向けの対応snapshot。参照sourceの編集はDLLに反映されない。NativeAOTもエンジンのC# Compileを省くが、ゲームとengine ILの全体ILC／linkは残る。
 
 完了時は実行先、Runtime、実際のBuild結果、製品／SDKの絶対pathを短く伝える。Build成功をCPU／GPU／Consoleの動作認証と呼ばない。障害、前提不足、旧SDK、更新、ログ整理が関係する場合だけ[詳細](references/details.md)を読む。
+## WebGPU公開とBrowser SDK
+
+Web公開を指定された場合だけ、対応checkoutの `spec/webgpu-browser-profile-v1.md` を読む。初期profileは `src/Samples.GravityGate`。Windows CoreCLR／Vulkanの普段の入口は維持する。
+
+```powershell
+pwsh -File eng/engine.ps1 webgpu setup
+pwsh -File eng/engine.ps1 project publish --path src/Samples.GravityGate --target webgpu
+pwsh -File eng/engine.ps1 webgpu sdk build
+```
+
+`setup` は初回工具の準備、`publish` は新しい静的site、`sdk build` は独立Browser SDKを生成する。成功時に表示した絶対pathを使う。Slang CLIはfallbackで、既存C++工具からAPI bridgeを作る任意入口は `webgpu shader-setup`。無変更ShaderはTarget別cacheを再利用する。
+
+Browser SDKでは `new-game.ps1 -Path <new-game>` → `build-game.ps1 -Project <game> -EmsdkRoot <fixed-emsdk>` を使う。3つのengine IL DLLを参照し、`sources/` はAI参照だけに使う。配布wrapperは工具をdownloadしない。固定.NET10.0.401とEmscripten3.1.56が必要。
+
+Runtimeは実験版NativeAOT-LLVMで、Mono WASM AOTに読み替えない。初期Shader／game profileは限定され、Ocean／VFX、Shadow／Bloom実行／History／Motion、任意Console gameの自動変換は未実装。非対応profileを暗黙に通さない。NodeのWASM確認、WGSL生成、実Browser描画を区別し、Browser検証を頼まれたときは専用Browser操作を使う。公開Hostへはsite全体をHTTPS配信する。buildの指示だけで外部へdeployしない。

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>none</DebugType>
+    <LlvmCompilerVersion>10.0.0-rc.1.26357.1</LlvmCompilerVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[$(LlvmCompilerVersion),$(LlvmCompilerVersion)]" />
+    <PackageReference Include="runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM" Version="[$(LlvmCompilerVersion),$(LlvmCompilerVersion)]" />
+    <LinkerArg Include="-sMODULARIZE=1" />
+    <LinkerArg Include="-sEXPORT_NAME=createEngineGame" />
+    <LinkerArg Include="-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8" />
+    <LinkerArg Include="-sALLOW_MEMORY_GROWTH=1" />
+    <LinkerArg Include="-sENVIRONMENT=web,node" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Gameplay.Browser.Runtime/Engine.Gameplay.Browser.Runtime.csproj" />
+    <Compile Include="../Samples.GravityGate/GravityGateModule.cs" Link="Shared/GravityGateModule.cs" />
+  </ItemGroup>
+</Project>
