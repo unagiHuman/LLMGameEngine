@@ -45,7 +45,7 @@ public sealed partial class RiceGrainWorld
             sphereCanonicalSlots = new int[PersistentContactCapacity];
             sphereCanonicalScratch = new int[PersistentContactCapacity];
         }
-        if (SolverMode == RiceSolverMode.SphereCcd) BeginSphereTickPreparation();
+        if (SolverMode == RiceSolverMode.SphereCcd) { BeginSphereTickPreparation(); InitializeSphereNormalRows(); }
     }
 
     private int CompareActivePersistent(int a, int b)
@@ -586,12 +586,12 @@ public sealed partial class RiceGrainWorld
                     detail = ProfileStamp(); PreparePersistentContacts(moving, ref tests, ref maximumPairs);
                     if (ccd) profilingContactDiscovery += ProfileElapsed(detail);
                     detail = ProfileStamp();
-                    PreparePersistentRows(moving, dt);
+                    if (ccd) PrepareSphereCcdRows(moving, dt); else PreparePersistentRows(moving, dt);
                     if (ccd) profilingContactRows += ProfileElapsed(detail);
                     profilingPreparation += ProfileElapsed(profile); profile = ProfileStamp();
-                    SolvePersistentNormals(dt, true);
+                    if (ccd) SolveSphereCcdNormals(dt); else SolvePersistentNormals(dt, true);
                     if (!SphereLowIteration) SolvePersistentNormals(dt, true);
-                    SolvePersistentFriction();
+                    if (ccd) SolveSphereCcdFriction(); else SolvePersistentFriction();
                     profilingVelocity += ProfileElapsed(profile);
                     if (ccd)
                     {
@@ -623,10 +623,14 @@ public sealed partial class RiceGrainWorld
                 }
                 profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
                 // Remove the bias energy after pose integration; retain the relaxed support for the next segment.
-                PreparePersistentRows(pose, dt, false);
-                SolvePersistentNormals(dt, false);
-                if (SphereLowIteration) ClampRelaxedSphereFriction(); else SolvePersistentFriction();
-                FinishPersistentRows(dt);
+                if (ccd) RelaxSphereCcdRows(pose, dt);
+                else
+                {
+                    PreparePersistentRows(pose, dt, false);
+                    SolvePersistentNormals(dt, false);
+                    if (SphereLowIteration) ClampRelaxedSphereFriction(); else SolvePersistentFriction();
+                    FinishPersistentRows(dt);
+                }
                 profilingVelocity += ProfileElapsed(profile);
                 clock += width; substeps++;
             }
