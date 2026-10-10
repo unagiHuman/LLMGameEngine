@@ -5,7 +5,7 @@ using System.Diagnostics;
 
 namespace Engine.Physics.Grains;
 
-public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts }
+public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts, SphereContacts }
 public enum RiceCollisionShape { Capsule, Sphere }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
@@ -50,12 +50,14 @@ public sealed partial class RiceGrainWorld
     public const string CachedContactsContractId = "physics-rice-cached-contacts-q16-v3-experimental";
     public const string PersistentContactsContractId = "physics-rice-persistent-contacts-q16-v4-experimental";
     public const string LocalContactsContractId = "physics-rice-local-contacts-q16-v5-experimental";
+    public const string SphereContactsContractId = "physics-rice-sphere-contacts-q16-v7-experimental";
     public RiceSolverMode SolverMode { get; }
     public RiceCollisionShape CollisionShape { get; }
     public string SimulationContract => CollisionShape == RiceCollisionShape.Sphere ? SolverMode switch
     {
         RiceSolverMode.PersistentContacts => "physics-rice-sphere-persistent-q16-v6-experimental",
         RiceSolverMode.LocalContacts => "physics-rice-sphere-local-q16-v6-experimental",
+        RiceSolverMode.SphereContacts => SphereContactsContractId,
         _ => throw new RigidBodyException("RICE_SHAPE_SOLVER")
     } : SolverMode switch
     {
@@ -133,9 +135,10 @@ public sealed partial class RiceGrainWorld
     public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
-        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) throw new RigidBodyException("RICE_SOLVER");
+        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts)) throw new RigidBodyException("RICE_SOLVER");
         if (shape is not (RiceCollisionShape.Capsule or RiceCollisionShape.Sphere)) throw new RigidBodyException("RICE_SHAPE");
-        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) throw new RigidBodyException("RICE_SHAPE_SOLVER");
+        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts)
+            || solver == RiceSolverMode.SphereContacts && shape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SHAPE_SOLVER");
         SolverMode = solver;
         CollisionShape = shape; Radius = shape == RiceCollisionShape.Sphere ? SphereRadius : CapsuleRadius;
         Half = shape == RiceCollisionShape.Sphere ? 0 : CapsuleHalf;
@@ -149,7 +152,7 @@ public sealed partial class RiceGrainWorld
         preparedPositions = new GrainVector[count];
         axisNorm20 = new long[count]; axisNormRaw = new long[count];
         bowlPlanes = new GrainContactPlane[count * 4];
-        bool persistent = solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts;
+        bool persistent = solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts;
         contactPlanes = new GrainContactPlane[persistent ? PersistentContactCapacity : PairVelocityCapacity];
         int velocityCapacity = persistent ? PersistentContactCapacity : PairVelocityCapacity + bowlPlanes.Length;
         normalVelocity = new GrainNormalVelocityRow[velocityCapacity];
@@ -195,6 +198,14 @@ public sealed partial class RiceGrainWorld
     {
         if (!value.TryNormalize(out var normalized)) throw new RigidBodyException("RICE_AXIS");
         return normalized;
+    }
+    private static GrainVector NormalizeTwice(GrainVector value, long length)
+    {
+        var first = value / F(length);
+        ulong square = Squared(first);
+        // Root rounds to S exactly in this interval. Dividing by S is an identity.
+        if (square > (ulong)(S * S - S) && square <= (ulong)(S * S + S)) return first;
+        return Normalize(first);
     }
 
     private void StepLegacy(bool toss)

@@ -54,9 +54,11 @@ internal static partial class Program
         int warmup = int.Parse(Read("--warmup", "0"), CultureInfo.InvariantCulture);
         RiceSolverMode solver = Read("--solver", "cached") switch
         { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, "persistent" => RiceSolverMode.PersistentContacts,
-            "local" => RiceSolverMode.LocalContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+            "local" => RiceSolverMode.LocalContacts, "sphere" => RiceSolverMode.SphereContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
         RiceCollisionShape shape = Read("--shape", "capsule") switch
         { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere, _ => throw new ArgumentException("RICE_SHAPE_OPTION") };
+        if (solver == RiceSolverMode.SphereContacts && (shape != RiceCollisionShape.Sphere || !flags.ContainsKey("--shape")))
+            throw new ArgumentException("RICE_SPHERE_SOLVER_SHAPE_OPTION");
         string packing = Read("--packing", "original");
         if (packing is not ("original" or "matched") || packing == "matched" && flags.ContainsKey("--load")) throw new ArgumentException("RICE_PACKING_OPTION");
         int workers = int.Parse(Read("--workers", "1"), CultureInfo.InvariantCulture);
@@ -68,7 +70,7 @@ internal static partial class Program
         bool identity = flags.ContainsKey("--identity"), moving = !flags.ContainsKey("--static"), profile = flags.ContainsKey("--profile");
         if (flags.ContainsKey("--sphere-fixtures"))
         {
-            if (solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts) || shape != RiceCollisionShape.Sphere
+            if (solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts) || shape != RiceCollisionShape.Sphere
                 || flags.ContainsKey("--load") || flags.ContainsKey("--local-fixtures")) throw new ArgumentException("RICE_SPHERE_FIXTURE_OPTIONS");
             Directory.CreateDirectory(output);
             return RunSphereFixtures(output, solver);
@@ -176,7 +178,7 @@ internal static partial class Program
         File.WriteAllBytes(Path.Combine(output, "final.rice.bin"), save);
         var result = new RiceProbeResult(world.SimulationContract, count, world.Tick, startTick, warmed,
             world.SolverMode switch { RiceSolverMode.Legacy => "legacy", RiceSolverMode.CachedContacts => "cached",
-                RiceSolverMode.PersistentContacts => "persistent", _ => "local" }, world.CollisionShape.ToString().ToLowerInvariant(),
+                RiceSolverMode.PersistentContacts => "persistent", RiceSolverMode.SphereContacts => "sphere", _ => "local" }, world.CollisionShape.ToString().ToLowerInvariant(),
             flags.ContainsKey("--load") ? "snapshot" : packing, failure,
             [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, startTick + ticks)],
             Float(maxPair) * 10, Float(maxBowl) * 10, maxContacts, maxPairs, maxSteps, maxIterations, retries, maxAirborne, maxEscaped,
@@ -225,7 +227,7 @@ internal static partial class Program
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, false));
         return reader.ReadString() switch
-        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" => 48, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" or "RICEW07" => 48, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
     }
     private static bool Sanity(RiceSolverMode solver, RiceCollisionShape shape)
     {

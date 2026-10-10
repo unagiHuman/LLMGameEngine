@@ -18,8 +18,10 @@ public sealed partial class RiceGrainWorld
         ref var certificate = ref separationCertificates[pair];
         if (certificate.Margin <= 0 || certificate.Revision != pairRevision) return false;
         // L1 bounds L2 without a square root. Relative COM motion cancels common transport.
-        long movement = checked(Manhattan(candidatePosition[b] - candidatePosition[a] - certificate.RelativePosition)
-            + MultiplyCeiling(Half, checked(Manhattan(candidateAxis[a] - certificate.AxisA) + Manhattan(candidateAxis[b] - certificate.AxisB))));
+        long movement = Manhattan(candidatePosition[b] - candidatePosition[a] - certificate.RelativePosition);
+        if (CollisionShape != RiceCollisionShape.Sphere)
+            movement = checked(movement + MultiplyCeiling(Half,
+                checked(Manhattan(candidateAxis[a] - certificate.AxisA) + Manhattan(candidateAxis[b] - certificate.AxisB))));
         return movement < certificate.Margin;
     }
 
@@ -27,8 +29,19 @@ public sealed partial class RiceGrainWorld
     {
         ref var certificate = ref separationCertificates[pair];
         certificate.Margin = 0;
-        if (witnessDirection.LengthRaw() <= 4) return;
-        var normal = Normalize(Normalize(witnessDirection));
+        long witnessLength = witnessDirection.LengthRaw();
+        if (SolverMode == RiceSolverMode.SphereContacts)
+        {
+            // Sphere witnesses are COMs: floor distance minus L1 relative drift is a
+            // separating lower bound. No normal/axis projection needs preparing.
+            if ((ulong)(witnessLength * witnessLength) > Squared(witnessDirection)) witnessLength--;
+            long sphereMargin = witnessLength - reach - 64;
+            if (sphereMargin > 0) certificate = new() { Revision = pairRevision, Margin = sphereMargin,
+                RelativePosition = witnessDirection };
+            return;
+        }
+        if (witnessLength <= 4) return;
+        var normal = NormalizeTwice(witnessDirection, witnessLength);
         long length = LengthCeiling(normal);
         if (length == 0) return;
         var relative = candidatePosition[b] - candidatePosition[a];

@@ -44,6 +44,15 @@ public sealed partial class RiceGrainWorld
         ref var normal = ref normalVelocity[index];
         if (normal.ResponsePrepared) return;
         ref var a = ref normal.Axis;
+        if (CollisionShape == RiceCollisionShape.Sphere)
+        {
+            // Sphere normal impulses pass through COM. Retain the rounded normal norm.
+            a.ResponseA = a.ResponseB = default;
+            a.Denominator = F(normal.B >= 0 ? 2 * S : S) * GrainVector.Dot(a.Direction, a.Direction);
+            a.InverseMass = GrainScalar.One / a.Denominator;
+            normal.ResponsePrepared = true;
+            return;
+        }
         a.ResponseA = Response(a.JacobianA, candidateAxis[normal.A]);
         a.ResponseB = normal.B >= 0 ? Response(a.JacobianB, candidateAxis[normal.B]) : default;
         a.Denominator = F(normal.B >= 0 ? 2 * S : S) * GrainVector.Dot(a.Direction, a.Direction)
@@ -79,6 +88,21 @@ public sealed partial class RiceGrainWorld
     private GrainScalar RelativeSpeed(int a, int b, GrainVector wallVelocity, ref GrainVelocityAxis row)
         => GrainVector.Dot((b >= 0 ? candidateVelocity[b] : wallVelocity) - candidateVelocity[a], row.Direction)
             + (b >= 0 ? GrainVector.Dot(solverOmega[b], row.JacobianB) : GrainScalar.Zero) - GrainVector.Dot(solverOmega[a], row.JacobianA);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private GrainScalar RelativeNormalSpeed(int a, int b, GrainVector wallVelocity, ref GrainVelocityAxis row)
+        => CollisionShape == RiceCollisionShape.Sphere
+            ? GrainVector.Dot((b >= 0 ? candidateVelocity[b] : wallVelocity) - candidateVelocity[a], row.Direction)
+            : RelativeSpeed(a, b, wallVelocity, ref row);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ApplyNormalPrepared(int a, int b, ref GrainVelocityAxis row, GrainScalar change)
+    {
+        if (CollisionShape != RiceCollisionShape.Sphere) { ApplyPrepared(a, b, ref row, change); return; }
+        var linear = row.Direction * change;
+        candidateVelocity[a] -= linear;
+        if (b >= 0) candidateVelocity[b] += linear;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ApplyPrepared(int a, int b, ref GrainVelocityAxis row, GrainScalar change)

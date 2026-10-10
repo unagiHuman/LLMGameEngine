@@ -4,19 +4,19 @@ namespace Engine.Physics.Grains;
 
 public sealed partial class RiceGrainWorld
 {
-    /// <summary>Read limit covering the bounded v4/v5 contact state; earlier formats retain their 100,000-byte limit.</summary>
+    /// <summary>Read limit covering bounded warm contact formats; W02/W03 retain their 100,000-byte limit.</summary>
     public const int MaximumSnapshotBytes = 6 * 1024 * 1024;
     /// <summary>Complete accepted state, including warm impulses and v5 per-contact dt. Scratch, timings and statistics are omitted.</summary>
     public byte[] Save()
     {
         using var buffer = new MemoryStream(); using var writer = new BinaryWriter(buffer, Encoding.UTF8, true);
         bool sphere = CollisionShape == RiceCollisionShape.Sphere;
-        writer.Write(sphere ? "RICEW06" : SolverMode switch { RiceSolverMode.Legacy => "RICEW02", RiceSolverMode.CachedContacts => "RICEW03",
+        writer.Write(sphere ? (SolverMode == RiceSolverMode.SphereContacts ? "RICEW07" : "RICEW06") : SolverMode switch { RiceSolverMode.Legacy => "RICEW02", RiceSolverMode.CachedContacts => "RICEW03",
             RiceSolverMode.PersistentContacts => "RICEW04", _ => "RICEW05" });
         writer.Write(Count); writer.Write(Tick); writer.Write(tossStart);
         if (SolverMode != RiceSolverMode.Legacy) writer.Write((int)SolverMode);
         if (sphere) writer.Write((int)CollisionShape);
-        bool warm = SolverMode is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts;
+        bool warm = SolverMode is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts;
         bool local = SolverMode == RiceSolverMode.LocalContacts;
         if (warm)
         { writer.Write(persistentContactCount); writer.Write(persistentStepRaw); }
@@ -42,9 +42,9 @@ public sealed partial class RiceGrainWorld
         {
             using var buffer = new MemoryStream(bytes, false); using var reader = new BinaryReader(buffer, Encoding.UTF8);
             string header = reader.ReadString();
-            if (header is not ("RICEW02" or "RICEW03" or "RICEW04" or "RICEW05" or "RICEW06")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
-            bool sphere = header == "RICEW06";
-            bool warm = header is "RICEW04" or "RICEW05" or "RICEW06";
+            if (header is not ("RICEW02" or "RICEW03" or "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
+            bool sphere = header is "RICEW06" or "RICEW07";
+            bool warm = header is "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07";
             if (!warm && bytes.Length > 100_000) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
             int count = reader.ReadInt32(); long tick = reader.ReadInt64(), start = reader.ReadInt64();
             var savedSolver = header == "RICEW02" ? RiceSolverMode.Legacy : (RiceSolverMode)reader.ReadInt32();
@@ -54,7 +54,8 @@ public sealed partial class RiceGrainWorld
             if (header == "RICEW03" && savedSolver != RiceSolverMode.CachedContacts
                 || header == "RICEW04" && savedSolver != RiceSolverMode.PersistentContacts
                 || header == "RICEW05" && savedSolver != RiceSolverMode.LocalContacts
-                || sphere && savedSolver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
+                || header == "RICEW06" && savedSolver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)
+                || header == "RICEW07" && savedSolver != RiceSolverMode.SphereContacts) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
             int warmCount = warm ? reader.ReadInt32() : 0;
             long warmStep = warm ? reader.ReadInt64() : 0;
             if (warmCount is < 0 or > PersistentContactCapacity) throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_COUNT");

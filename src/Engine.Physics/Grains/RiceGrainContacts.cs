@@ -20,7 +20,7 @@ public sealed partial class RiceGrainWorld
     public void Step(bool toss = false)
     {
         if (SolverMode == RiceSolverMode.Legacy) { StepLegacy(toss); return; }
-        if (SolverMode == RiceSolverMode.PersistentContacts) { StepPersistent(toss); return; }
+        if (SolverMode is RiceSolverMode.PersistentContacts or RiceSolverMode.SphereContacts) { StepPersistent(toss); return; }
         if (SolverMode == RiceSolverMode.LocalContacts) { StepLocal(toss, null); return; }
         StepContacts(toss);
     }

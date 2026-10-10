@@ -33,7 +33,7 @@ internal static class Program
         {
             if (args.Contains("--help", StringComparer.Ordinal))
             {
-                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver local|persistent|cached|legacy] [--shape capsule|sphere (sphere: persistent/local)] [--workers 1..8 (local)] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
+                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver sphere|local|persistent|cached|legacy] [--shape capsule|sphere (solver sphere requires explicit shape sphere)] [--workers 1..8 (local)] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
                 return 0;
             }
             string[] switches = ["--exit-after-capture", "--paused", "--auto-toss"];
@@ -59,13 +59,16 @@ internal static class Program
                 int.Parse(Read("--check-ticks", "0"), CultureInfo.InvariantCulture),
                 flags.TryGetValue("--load", out string? snapshot) ? Path.GetFullPath(snapshot) : null,
                 Read("--solver", "cached") switch { "cached" => RiceSolverMode.CachedContacts, "legacy" => RiceSolverMode.Legacy,
-                    "persistent" => RiceSolverMode.PersistentContacts, "local" => RiceSolverMode.LocalContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") },
+                    "persistent" => RiceSolverMode.PersistentContacts, "local" => RiceSolverMode.LocalContacts,
+                    "sphere" => RiceSolverMode.SphereContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") },
                 int.Parse(Read("--workers", "1"), CultureInfo.InvariantCulture),
                 Read("--shape", "capsule") switch { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere,
                     _ => throw new ArgumentException("RICE_SHAPE_OPTION") }, flags.ContainsKey("--shape"));
             if (options.Grains is not (256 or 512 or 1000) || options.CaptureSeconds is < 0 or > 30 || !double.IsFinite(options.CaptureSeconds)
                 || options.CheckTicks is < 0 or > 4096 || options.ExitAfterCapture && options.CaptureSeconds <= 0)
                 throw new ArgumentException("RICE_OPTIONS");
+            if (options.Solver == RiceSolverMode.SphereContacts && (options.Shape != RiceCollisionShape.Sphere || !options.ShapeExplicit))
+                throw new ArgumentException("RICE_SPHERE_SOLVER_SHAPE_OPTION");
             if (options.Workers is < 1 or > 8 || options.Workers != 1 && options.Solver != RiceSolverMode.LocalContacts)
                 throw new ArgumentException("RICE_WORKERS_OPTION");
             using var scheduler = options.Solver == RiceSolverMode.LocalContacts ? new JobScheduler(options.Workers) : null;

@@ -1,6 +1,8 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
+[assembly: InternalsVisibleTo("Engine.Physics.RiceProbe")]
+
 namespace Engine.Physics.Grains;
 
 /// <summary>Bounded grain kernel, signed Q16.16. Checked Int64 intermediates and nearest-even arithmetic.
@@ -68,8 +70,13 @@ internal readonly record struct GrainVector(long XRaw, long YRaw, long ZRaw)
     internal static long Root(ulong value)
     {
         if (value == 0) return 0;
-        ulong root = 1UL << ((BitOperations.Log2(value) + 2) / 2);
-        while (true) { ulong next = (root + value / root) >> 1; if (next >= root) break; root = next; }
+        // Floating sqrt supplies only a search hint. Integer adjacent-square checks
+        // establish the exact floor, so hint rounding cannot change the result.
+        // A hint of 2^32 is possible near UInt64.MaxValue; clamp before squaring.
+        ulong root = Math.Min((ulong)Math.Sqrt(value), uint.MaxValue);
+        while (root * root > value) root--;
+        while (root < uint.MaxValue && (root + 1) * (root + 1) <= value) root++;
+        // There is no halfway integer input: (root + 1/2)^2 has fractional .25.
         if (value - root * root > root) root++;
         return checked((long)root);
     }

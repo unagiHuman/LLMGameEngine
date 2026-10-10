@@ -21,11 +21,16 @@ public sealed partial class RiceGrainWorld
     private int persistentGeneration, activePersistentCount, manifoldRefreshes, warmStartedContacts, reusedManifolds;
     private long workingPersistentStepRaw;
     private IComparer<int>? persistentActiveComparer;
+    private int[] spherePairContactSlots = [];
+    private int spherePairSlotRevision;
+    private bool spherePairSlotsValid;
+    private int[] sphereCanonicalSlots = [], sphereCanonicalScratch = [];
+    private int sphereCanonicalCount;
     private static readonly IComparer<GrainPersistentContact> PersistentComparer = Comparer<GrainPersistentContact>.Create(SnapshotContactCompare);
 
     private void InitializePersistentStorage()
     {
-        if (SolverMode is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)) return;
+        if (SolverMode is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts)) return;
         persistentContacts = new GrainPersistentContact[PersistentContactCapacity];
         workingPersistentContacts = new GrainPersistentContact[PersistentContactCapacity];
         persistentKeys = new int[65536]; persistentSlots = new int[65536]; persistentStamps = new int[65536];
@@ -33,7 +38,21 @@ public sealed partial class RiceGrainWorld
         persistentEnabled = new bool[PersistentContactCapacity];
         persistentGaps = new long[PersistentContactCapacity];
         separationCertificates = new GrainSeparationCertificate[pairs.Length];
-        persistentActiveComparer = Comparer<int>.Create((a, b) => SnapshotContactCompare(workingPersistentContacts[a], workingPersistentContacts[b]));
+        persistentActiveComparer = Comparer<int>.Create(CompareActivePersistent);
+        if (SolverMode == RiceSolverMode.SphereContacts)
+        {
+            spherePairContactSlots = new int[pairs.Length];
+            sphereCanonicalSlots = new int[PersistentContactCapacity];
+            sphereCanonicalScratch = new int[PersistentContactCapacity];
+        }
+    }
+
+    private int CompareActivePersistent(int a, int b)
+    {
+        ref readonly var x = ref workingPersistentContacts[a]; ref readonly var y = ref workingPersistentContacts[b];
+        int order = x.A.CompareTo(y.A);
+        if (order == 0) order = x.B.CompareTo(y.B);
+        return order == 0 ? x.Feature.CompareTo(y.Feature) : order;
     }
 
     private static int PersistentKey(int a, int b, int feature) => ((a * 1025 + b + 1) * 4) + feature;
@@ -55,7 +74,7 @@ public sealed partial class RiceGrainWorld
         if (persistentStamps[slot] == persistentGeneration)
         {
             int index = persistentSlots[slot];
-            var old = workingPersistentContacts[index];
+            ref readonly var old = ref workingPersistentContacts[index];
             // A feature key alone does not establish witness correspondence.
             if (GrainVector.Dot(old.Normal, value.Normal).Raw > 19 * S / 20
                 && Math.Abs(old.ParameterA - value.ParameterA) <= S / 25 && Math.Abs(old.ParameterB - value.ParameterB) <= S / 25)
@@ -88,6 +107,13 @@ public sealed partial class RiceGrainWorld
             persistentEnabled[i] = true;
         }
         manifoldRefreshes = warmStartedContacts = reusedManifolds = 0;
+        spherePairSlotsValid = false;
+        if (SolverMode == RiceSolverMode.SphereContacts)
+        {
+            // Accepted warm rows are canonical; working keys remain stable until this Tick ends.
+            sphereCanonicalCount = persistentContactCount;
+            for (int i = 0; i < sphereCanonicalCount; i++) sphereCanonicalSlots[i] = i;
+        }
     }
 
     private bool PersistentPairValid(int index)
@@ -99,17 +125,19 @@ public sealed partial class RiceGrainWorld
         var drift = candidatePosition[row.B] - candidatePosition[row.A] - (row.PositionB - row.PositionA);
         return Squared(drift) <= (ulong)(driftLimit * driftLimit);
     }
-    private void AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb)
+    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb)
     {
         var delta = pb - pa;
         var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
-        var normal = delta.LengthRaw() > 4 ? Normalize(Normalize(delta)) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
+        long length = delta.LengthRaw();
+        var normal = length > 4 ? NormalizeTwice(delta, length) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
         long sa = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
         long sb = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;
         int index = StorePersistent(new() { A = a, B = b, Feature = feature,
             ParameterA = Math.Clamp(sa, -Half, Half), ParameterB = Math.Clamp(sb, -Half, Half), Normal = normal,
             AxisA = candidateAxis[a], AxisB = candidateAxis[b], PositionA = candidatePosition[a], PositionB = candidatePosition[b] });
         ActivatePersistent(index);
+        return index;
     }
     private void ActivatePersistent(int index)
     {
@@ -120,6 +148,12 @@ public sealed partial class RiceGrainWorld
     {
         Array.Clear(activePersistentFlags, 0, workingPersistentContactCount); activePersistentCount = 0;
         EnsurePairs(ref maximumPairs);
+        bool sphereSlots = SolverMode == RiceSolverMode.SphereContacts;
+        if (sphereSlots && (!spherePairSlotsValid || spherePairSlotRevision != pairRevision))
+        {
+            spherePairContactSlots.AsSpan(0, pairCount).Fill(-2);
+            spherePairSlotRevision = pairRevision; spherePairSlotsValid = true;
+        }
         long reach = 2 * Radius + S / 10;
         for (int p = 0; p < pairCount; p++)
         {
@@ -127,7 +161,13 @@ public sealed partial class RiceGrainWorld
             if (Math.Abs(delta.XRaw) > Math.Abs(halfAxes[a].XRaw) + Math.Abs(halfAxes[b].XRaw) + reach + 4
                 || Math.Abs(delta.YRaw) > Math.Abs(halfAxes[a].YRaw) + Math.Abs(halfAxes[b].YRaw) + reach + 4
                 || Math.Abs(delta.ZRaw) > Math.Abs(halfAxes[a].ZRaw) + Math.Abs(halfAxes[b].ZRaw) + reach + 4) continue;
-            int first = FindPersistent(a, b, 0), second = FindPersistent(a, b, 1);
+            int first = sphereSlots ? spherePairContactSlots[p] : -2;
+            if (first == -2)
+            {
+                first = FindPersistent(a, b, 0);
+                if (sphereSlots) spherePairContactSlots[p] = first;
+            }
+            int second = CollisionShape == RiceCollisionShape.Sphere ? -1 : FindPersistent(a, b, 1);
             if (first >= 0 && PersistentPairValid(first) && (second < 0 || PersistentPairValid(second)))
             {
                 reusedManifolds++;
@@ -148,7 +188,11 @@ public sealed partial class RiceGrainWorld
                         = workingPersistentContacts[first].TangentImpulse1 = 0;
                 }
                 tests++; ClosestGrain(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
-                if (Squared(pb - pa) <= (ulong)(reach * reach)) AppendPersistentPair(a, b, 0, pa, pb);
+                if (Squared(pb - pa) <= (ulong)(reach * reach))
+                {
+                    int index = AppendPersistentPair(a, b, 0, pa, pb);
+                    if (sphereSlots) spherePairContactSlots[p] = index;
+                }
                 else CertifySeparatedPair(p, a, b, pb - pa, reach);
             }
         }
@@ -156,7 +200,8 @@ public sealed partial class RiceGrainWorld
         for (int end = 0; end < (CollisionShape == RiceCollisionShape.Sphere ? 1 : 2); end++)
         {
             long parameter = end == 0 ? -Half : Half;
-            var point = candidatePosition[i] + candidateAxis[i] * F(parameter);
+            var point = CollisionShape == RiceCollisionShape.Sphere ? candidatePosition[i]
+                : candidatePosition[i] + candidateAxis[i] * F(parameter);
             var local = pose.InverseRotate(point - pose.Position);
             var radial = local - new GrainVector(0, BowlRadius, 0); long length = radial.LengthRaw();
             if (local.YRaw <= BowlDepth && length > 4 && length <= BowlRadius + 3 * Radius && BowlRadius - Radius - length <= S / 10)
@@ -175,7 +220,33 @@ public sealed partial class RiceGrainWorld
             }
         }
         // Deterministic body/feature order, independent of hash traversal or scratch lifetime.
-        Array.Sort(activePersistent, 0, activePersistentCount, persistentActiveComparer);
+        if (sphereSlots) OrderSphereActiveContacts();
+        else Array.Sort(activePersistent, 0, activePersistentCount, persistentActiveComparer);
+    }
+
+    private void OrderSphereActiveContacts()
+    {
+        int previousCount = sphereCanonicalCount, count = workingPersistentContactCount;
+        if (count > previousCount)
+        {
+            for (int i = previousCount; i < count; i++) sphereCanonicalSlots[i] = i;
+            Array.Sort(sphereCanonicalSlots, previousCount, count - previousCount, persistentActiveComparer);
+            int old = 0, added = previousCount, written = 0;
+            while (old < previousCount && added < count)
+                sphereCanonicalScratch[written++] = CompareActivePersistent(sphereCanonicalSlots[old], sphereCanonicalSlots[added]) < 0
+                    ? sphereCanonicalSlots[old++] : sphereCanonicalSlots[added++];
+            while (old < previousCount) sphereCanonicalScratch[written++] = sphereCanonicalSlots[old++];
+            while (added < count) sphereCanonicalScratch[written++] = sphereCanonicalSlots[added++];
+            (sphereCanonicalSlots, sphereCanonicalScratch) = (sphereCanonicalScratch, sphereCanonicalSlots);
+            sphereCanonicalCount = count;
+        }
+        int active = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int slot = sphereCanonicalSlots[i];
+            if (activePersistentFlags[slot]) activePersistent[active++] = slot;
+        }
+        if (active != activePersistentCount) throw new RigidBodyException("RICE_SPHERE_CONTACT_ORDER");
     }
 
     private long PersistentGap(ref GrainPersistentContact contact, GrainBowlPose pose, out GrainVector armA, out GrainVector armB, out GrainVector wallVelocity)
@@ -199,6 +270,8 @@ public sealed partial class RiceGrainWorld
     private void PreparePersistentRows(GrainBowlPose pose, GrainScalar dt, bool warm = true)
     {
         var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
+        long frequency = SolverMode == RiceSolverMode.LocalContacts ? 2048 * S : 1024 * S;
+        var softResponse = warm ? F(frequency) / (F(2 * S) + dt * F(frequency)) : GrainScalar.Zero;
         for (int at = 0; at < activePersistentCount; at++)
         {
             int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
@@ -206,31 +279,62 @@ public sealed partial class RiceGrainWorld
                 ratio = contact.PreviousStep == 0 ? GrainScalar.Zero : dt / F(contact.PreviousStep);
             var oldNormal = normalVelocity[index].Axis.Impulse;
             var oldTangent0 = tangentVelocity0[index].Impulse; var oldTangent1 = tangentVelocity1[index].Impulse;
-            long gap = PersistentGap(ref contact, pose, out var armA, out var armB, out var wall);
-            persistentGaps[index] = gap;
-            contactPlanes[index] = new() { A = contact.A, B = contact.B, ArmA = armA, ArmB = armB, Normal = contact.Normal };
-            normalVelocity[index] = new() { A = contact.A, B = contact.B, WallVelocity = wall,
-                Axis = new() { Direction = contact.Normal, JacobianA = GrainVector.Cross(armA, contact.Normal),
-                    JacobianB = GrainVector.Cross(armB, contact.Normal) } };
+            long gap;
             if (CollisionShape == RiceCollisionShape.Sphere)
-                normalVelocity[index].Axis.JacobianA = normalVelocity[index].Axis.JacobianB = default;
-            ref var n = ref normalVelocity[index];
-            n.Axis.Impulse = warm ? F(Math.Clamp((F(contact.NormalImpulse) * ratio).Raw, 0, 512 * S)) : oldNormal;
-            tangentVelocity0[index] = tangentVelocity1[index] = default;
-            frictionPrepared[index] = false;
-            if (gap <= PositionSlop)
             {
-                tangentVelocity0[index].Impulse = warm ? F(contact.TangentImpulse0) * ratio : oldTangent0;
-                tangentVelocity1[index].Impulse = warm ? F(contact.TangentImpulse1) * ratio : oldTangent1;
+                ref var plane = ref contactPlanes[index]; ref var row = ref normalVelocity[index];
+                // Sphere coefficients depend on the exact normal and unit-mass pair/wall kind.
+                // COM, pose, Axis and dt only change the gap, wall speed and warm impulses.
+                bool same = row.Axis.Direction == contact.Normal && (row.B >= 0) == (contact.B >= 0);
+                if (!same)
+                {
+                    var arm = contact.Normal * F(Radius);
+                    plane = new() { ArmA = arm, ArmB = contact.B >= 0 ? -arm : default, Normal = contact.Normal };
+                    row = new() { Axis = new() { Direction = contact.Normal } };
+                    tangentVelocity0[index] = tangentVelocity1[index] = default;
+                    frictionPrepared[index] = false;
+                }
+                plane.A = row.A = contact.A; plane.B = row.B = contact.B;
+                gap = PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, out var wall);
+                row.WallVelocity = wall;
             }
-            else if (!warm) { tangentVelocity0[index].Impulse = oldTangent0; tangentVelocity1[index].Impulse = oldTangent1; }
+            else
+            {
+                gap = PersistentGap(ref contact, pose, out var armA, out var armB, out var wall);
+                contactPlanes[index] = new() { A = contact.A, B = contact.B, ArmA = armA, ArmB = armB, Normal = contact.Normal };
+                normalVelocity[index] = new() { A = contact.A, B = contact.B, WallVelocity = wall,
+                    Axis = new() { Direction = contact.Normal, JacobianA = GrainVector.Cross(armA, contact.Normal),
+                        JacobianB = GrainVector.Cross(armB, contact.Normal) } };
+                tangentVelocity0[index] = tangentVelocity1[index] = default;
+                frictionPrepared[index] = false;
+            }
+            persistentGaps[index] = gap;
+            ref var n = ref normalVelocity[index];
+            n.Target = gap > 0 ? -F(gap) / dt
+                : warm ? -F(Math.Min(0, gap + PositionSlop)) * softResponse : GrainScalar.Zero;
+            n.Axis.Impulse = warm ? F(Math.Clamp((F(contact.NormalImpulse) * ratio).Raw, 0, 512 * S)) : oldNormal;
+            tangentVelocity0[index].Impulse = warm ? gap <= PositionSlop ? F(contact.TangentImpulse0) * ratio : GrainScalar.Zero : oldTangent0;
+            tangentVelocity1[index].Impulse = warm ? gap <= PositionSlop ? F(contact.TangentImpulse1) * ratio : GrainScalar.Zero : oldTangent1;
             if (!warm) continue;
             ClampPersistentFriction(index);
-            if (n.Axis.Impulse.Raw != 0) { EnsureNormalPrepared(index); ApplyPrepared(contact.A, contact.B, ref n.Axis, n.Axis.Impulse); warmStartedContacts++; }
+            if (n.Axis.Impulse.Raw != 0) { EnsureNormalPrepared(index); ApplyNormalPrepared(contact.A, contact.B, ref n.Axis, n.Axis.Impulse); warmStartedContacts++; }
             if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0) EnsurePersistentFriction(index);
             if (tangentVelocity0[index].Impulse.Raw != 0) ApplyPrepared(contact.A, contact.B, ref tangentVelocity0[index], tangentVelocity0[index].Impulse);
             if (tangentVelocity1[index].Impulse.Raw != 0) ApplyPrepared(contact.A, contact.B, ref tangentVelocity1[index], tangentVelocity1[index].Impulse);
         }
+    }
+    private long PersistentSphereGap(ref GrainPersistentContact contact, GrainBowlPose pose, GrainVector armA, GrainVector armB, out GrainVector wallVelocity)
+    {
+        wallVelocity = default;
+        if (contact.B >= 0)
+            return GrainVector.Dot(candidatePosition[contact.B] + armB - candidatePosition[contact.A] - armA, contact.Normal).Raw;
+        if (contact.Feature >= 2) return candidatePosition[contact.A].YRaw - Radius + 4 * S;
+        var worldPoint = candidatePosition[contact.A];
+        var local = pose.InverseRotate(worldPoint - pose.Position);
+        if (local.YRaw > BowlDepth) return S;
+        var radial = local - new GrainVector(0, BowlRadius, 0);
+        wallVelocity = pose.LinearVelocity + GrainVector.Cross(pose.AngularVelocity, worldPoint + armA - pose.Position);
+        return BowlRadius - Radius - radial.LengthRaw();
     }
     private void EnsurePersistentFriction(int index)
     {
@@ -255,9 +359,17 @@ public sealed partial class RiceGrainWorld
             // when the old impulse is large. Divide each signed numerator toward
             // zero using an upper length, so quantization can only shrink friction.
             long length = GrainVector.Root(square) + 1;
-            t0.Impulse = F(checked((long)((Int128)t0.Impulse.Raw * cap / length)));
-            t1.Impulse = F(checked((long)((Int128)t1.Impulse.Raw * cap / length)));
+            t0.Impulse = F(ScaleSphereFriction(t0.Impulse.Raw, cap, length));
+            t1.Impulse = F(ScaleSphereFriction(t1.Impulse.Raw, cap, length));
         }
+    }
+    private static long ScaleSphereFriction(long impulse, long cap, long length)
+    {
+        // Normal is clamped to 512*S, hence cap <= 512*19660. Use identical
+        // signed division toward zero in the proven Int64 range, retaining fallback.
+        if (impulse is >= -(1L << 39) and <= (1L << 39) && cap <= 512 * (3 * S / 10))
+            return checked(impulse * cap) / length;
+        return checked((long)((Int128)impulse * cap / length));
     }
     private GrainScalar PersistentTarget(int index, GrainScalar dt, bool soft)
     {
@@ -274,29 +386,29 @@ public sealed partial class RiceGrainWorld
         for (int at = 0; at < activePersistentCount; at++)
         {
             int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
-            if (at + 1 < activePersistentCount)
+            if (CollisionShape != RiceCollisionShape.Sphere && at + 1 < activePersistentCount)
             {
                 int second = activePersistent[at + 1]; ref var other = ref workingPersistentContacts[second];
                 if (contact.A == other.A && contact.B == other.B && contact.Feature % 2 == 0 && other.Feature == contact.Feature + 1
                     && SolvePersistentBlock(index, second, dt, soft, mass)) { at++; continue; }
             }
             ref var row = ref normalVelocity[index]; var old = row.Axis.Impulse;
-            var correction = PersistentTarget(index, dt, soft) - RelativeSpeed(row.A, row.B, row.WallVelocity, ref row.Axis);
+            var correction = row.Target - RelativeNormalSpeed(row.A, row.B, row.WallVelocity, ref row.Axis);
             if (old.Raw == 0 && correction.Raw <= 0) { velocitySolveCount++; continue; }
             EnsureNormalPrepared(index);
             var m = soft && persistentGaps[index] <= 0 ? mass : GrainScalar.One;
             var value = old + m * row.Axis.InverseMass * correction
                 - (GrainScalar.One - m) * old;
             row.Axis.Impulse = F(Math.Clamp(value.Raw, 0, 512 * S));
-            var change = row.Axis.Impulse - old; if (change.Raw != 0) ApplyPrepared(row.A, row.B, ref row.Axis, change);
+            var change = row.Axis.Impulse - old; if (change.Raw != 0) ApplyNormalPrepared(row.A, row.B, ref row.Axis, change);
             velocitySolveCount++;
         }
     }
     private bool SolvePersistentBlock(int i, int j, GrainScalar dt, bool soft, GrainScalar mass)
     {
         ref var first = ref normalVelocity[i]; ref var second = ref normalVelocity[j];
-        var correction0 = PersistentTarget(i, dt, soft) - RelativeSpeed(first.A, first.B, first.WallVelocity, ref first.Axis);
-        var correction1 = PersistentTarget(j, dt, soft) - RelativeSpeed(second.A, second.B, second.WallVelocity, ref second.Axis);
+        var correction0 = first.Target - RelativeNormalSpeed(first.A, first.B, first.WallVelocity, ref first.Axis);
+        var correction1 = second.Target - RelativeNormalSpeed(second.A, second.B, second.WallVelocity, ref second.Axis);
         if (first.Axis.Impulse.Raw == 0 && second.Axis.Impulse.Raw == 0 && correction0.Raw <= 0 && correction1.Raw <= 0)
         { velocitySolveCount += 2; return true; }
         EnsureNormalPrepared(i); EnsureNormalPrepared(j);
@@ -318,8 +430,8 @@ public sealed partial class RiceGrainWorld
         p = F(Math.Min(512 * S, p.Raw)); q = F(Math.Min(512 * S, q.Raw));
         var dp = p - first.Axis.Impulse; var dq = q - second.Axis.Impulse;
         first.Axis.Impulse = p; second.Axis.Impulse = q;
-        if (dp.Raw != 0) ApplyPrepared(first.A, first.B, ref first.Axis, dp);
-        if (dq.Raw != 0) ApplyPrepared(second.A, second.B, ref second.Axis, dq);
+        if (dp.Raw != 0) ApplyNormalPrepared(first.A, first.B, ref first.Axis, dp);
+        if (dq.Raw != 0) ApplyNormalPrepared(second.A, second.B, ref second.Axis, dq);
         velocitySolveCount += 2; return true;
     }
     private void SolvePersistentFriction()
@@ -343,6 +455,24 @@ public sealed partial class RiceGrainWorld
             change = t1.Impulse - old1; if (change.Raw != 0) ApplyPrepared(contact.A, contact.B, ref t1, change);
         }
     }
+    private void ClampRelaxedSphereFriction()
+    {
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+            ref var t0 = ref tangentVelocity0[index]; ref var t1 = ref tangentVelocity1[index];
+            var old0 = t0.Impulse; var old1 = t1.Impulse;
+            if (old0.Raw == 0 && old1.Raw == 0) continue;
+            // Retain Coulomb support after bias relaxation without another tangential speed solve.
+            if (persistentGaps[index] > PositionSlop) t0.Impulse = t1.Impulse = GrainScalar.Zero;
+            else ClampPersistentFriction(index);
+            var change0 = t0.Impulse - old0; var change1 = t1.Impulse - old1;
+            if (change0.Raw == 0 && change1.Raw == 0) continue;
+            EnsurePersistentFriction(index);
+            if (change0.Raw != 0) ApplyPrepared(contact.A, contact.B, ref t0, change0);
+            if (change1.Raw != 0) ApplyPrepared(contact.A, contact.B, ref t1, change1);
+        }
+    }
     private void FinishPersistentRows(GrainScalar dt)
     {
         for (int at = 0; at < activePersistentCount; at++)
@@ -363,7 +493,7 @@ public sealed partial class RiceGrainWorld
             var row = workingPersistentContacts[activePersistent[at]];
             persistentContacts[count++] = row;
         }
-        Array.Sort(persistentContacts, 0, count, PersistentComparer);
+        // activePersistent already has the same A/B/Feature ordering; copying retains it.
         persistentContactCount = count; persistentStepRaw = count == 0 ? 0 : workingPersistentStepRaw;
     }
 
@@ -411,14 +541,16 @@ public sealed partial class RiceGrainWorld
                     for (int i = 0; i < Count; i++)
                     {
                         candidateVelocity[i] += new GrainVector(0, -981 * S, 0) * dt;
-                        halfAxes[i] = candidateAxis[i] * F(Half);
+                        if (CollisionShape != RiceCollisionShape.Sphere) halfAxes[i] = candidateAxis[i] * F(Half);
                         solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
                     }
                     profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
                     PreparePersistentContacts(moving, ref tests, ref maximumPairs);
                     PreparePersistentRows(moving, dt);
                     profilingPreparation += ProfileElapsed(profile); profile = ProfileStamp();
-                    SolvePersistentNormals(dt, true); SolvePersistentNormals(dt, true); SolvePersistentFriction();
+                    SolvePersistentNormals(dt, true);
+                    if (SolverMode != RiceSolverMode.SphereContacts) SolvePersistentNormals(dt, true);
+                    SolvePersistentFriction();
                     profilingVelocity += ProfileElapsed(profile);
                     if (SegmentMotionFits(dt, moving, Tick * S + clock, proposedToss, relativeBowl: true)) break;
                     if (width == S / 32) throw new RigidBodyException("RICE_SWEEP_SPEED");
@@ -431,13 +563,15 @@ public sealed partial class RiceGrainWorld
                     candidatePosition[i] += candidateVelocity[i] * dt;
                     if (CollisionShape != RiceCollisionShape.Sphere)
                         candidateAxis[i] = Normalize(candidateAxis[i] + GrainVector.Cross(Response(candidateMomentum[i], candidateAxis[i]), candidateAxis[i]) * dt);
-                    halfAxes[i] = candidateAxis[i] * F(Half);
+                    if (CollisionShape != RiceCollisionShape.Sphere) halfAxes[i] = candidateAxis[i] * F(Half);
                     solverOmega[i] = Response(candidateMomentum[i], candidateAxis[i]);
                 }
                 profilingIntegration += ProfileElapsed(profile); profile = ProfileStamp();
                 // Remove the bias energy after pose integration; retain the relaxed support for the next segment.
                 PreparePersistentRows(pose, dt, false);
-                SolvePersistentNormals(dt, false); SolvePersistentFriction(); FinishPersistentRows(dt);
+                SolvePersistentNormals(dt, false);
+                if (SolverMode == RiceSolverMode.SphereContacts) ClampRelaxedSphereFriction(); else SolvePersistentFriction();
+                FinishPersistentRows(dt);
                 profilingVelocity += ProfileElapsed(profile);
                 clock += width; substeps++;
             }
