@@ -105,7 +105,7 @@ internal sealed unsafe class RiceWindow : IDisposable
                     if (fixedLoop.IsPaused) fixedLoop.Resume(Stopwatch.GetTimestamp()); else fixedLoop.Pause(Stopwatch.GetTimestamp()); break;
                 case StepId: fixedLoop.Pause(Stopwatch.GetTimestamp()); if (Failure is null) Step(); break;
                 case ResetId:
-                    world = new RiceGrainWorld(options.Grains); Failure = null; tossPending = false; fixedLoop.Reset(Stopwatch.GetTimestamp(), true);
+                    world = new RiceGrainWorld(options.Grains, options.Solver); Failure = null; tossPending = false; fixedLoop.Reset(Stopwatch.GetTimestamp(), true);
                     successfulSteps = 0; totalStepMilliseconds = maximumStepMilliseconds = 0; maximumPair = maximumBowl = 0;
                     maximumEscaped = peakAirborne = 0; tossInputs.Clear(); break;
                 case TossId:
@@ -158,7 +158,7 @@ internal sealed unsafe class RiceWindow : IDisposable
     private void Refresh()
     {
         if (window == 0) return; var s = world.LastStatistics;
-        NativeLab.Text(hud, FormattableString.Invariant($"{world.Count} capsule grains\r\n1 unit = 1 cm\r\n\r\nTick: {world.Tick}\r\nSimulation: {world.Tick / 64d:F2} sec\r\nFixed timestep: 1 / 64 sec\r\nSubsteps: {s.Substeps}\r\nContact solves: {s.Contacts}\r\nCandidate pairs: {s.CandidatePairs}\r\nRising / above rim: {s.AirborneGrains}\r\nEscaped: {s.EscapedGrains}\r\n\r\nMax pair depth: {maximumPair * 10d / Fix64.Scale:F4} mm\r\nMax bowl depth: {maximumBowl * 10d / Fix64.Scale:F4} mm\r\nStep mean: {(successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps):F2} ms\r\nStep max: {maximumStepMilliseconds:F2} ms\r\nDiscarded wall: {fixedLoop.TotalDiscardedElapsedSeconds:F3} sec"));
+        NativeLab.Text(hud, FormattableString.Invariant($"{world.Count} capsule grains\r\n1 unit = 1 cm\r\n\r\nTick: {world.Tick}\r\nSimulation: {world.Tick / 64d:F2} sec\r\nFixed timestep: 1 / 64 sec\r\nSolver: {world.SolverMode}\r\nSubsteps: {s.Substeps}\r\nContact work: {s.Contacts}\r\nVelocity rows: {s.VelocitySolves}\r\nCandidate pairs: {s.CandidatePairs}\r\nRising / above rim: {s.AirborneGrains}\r\nEscaped: {s.EscapedGrains}\r\n\r\nMax pair depth: {maximumPair * 10d / Fix64.Scale:F4} mm\r\nMax bowl depth: {maximumBowl * 10d / Fix64.Scale:F4} mm\r\nStep mean: {(successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps):F2} ms\r\nStep max: {maximumStepMilliseconds:F2} ms\r\nDiscarded wall: {fixedLoop.TotalDiscardedElapsedSeconds:F3} sec"));
         string state = Failure is null ? fixedLoop.IsPaused ? "PAUSED" : "RUNNING" : "PAUSED: STEP / VIEW REFUSED";
         NativeLab.Text(status, state + "\r\n\r\n" + (Failure is null ? "Toss: T / button\r\nAuto toss: " + (options.AutoToss ? "Tick128 + Tick256" : "off")
             + "\r\n\r\nActual GPU capsules and bowl.\r\nCapture: " + captures.Count.ToString(CultureInfo.InvariantCulture) + (captureFinished ? " (complete)" : "")
@@ -177,7 +177,7 @@ internal sealed unsafe class RiceWindow : IDisposable
         var summary = new RiceRunSummary("physics-rice-lab-v2", "CoreCLR", world.Count, .01, world.Tick, world.Tick / 64d, clock.Elapsed.TotalSeconds,
             successfulSteps == 0 ? 0 : totalStepMilliseconds / successfulSteps, maximumStepMilliseconds, fixedLoop.TotalDiscardedElapsedSeconds,
             frames, width, height, visible, Failure, captures.ToArray(), tossInputs.ToArray(), s.Substeps, s.Contacts, s.CandidatePairs,
-            maximumPair, maximumBowl, maximumEscaped, peakAirborne);
+            maximumPair, maximumBowl, maximumEscaped, peakAirborne, world.SolverMode.ToString(), world.SimulationContract);
         string target = Path.Combine(options.Output, "summary.json"), pending = target + ".pending";
         File.WriteAllText(pending, JsonSerializer.Serialize(summary, RiceJson.Default.RiceRunSummary)); File.Move(pending, target, true);
     }

@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet(256,512,1000)][int]$Grains=1000,
+    [ValidateSet('legacy','cached')][string]$Solver='cached',
     [string]$OutputDirectory='',
     [string]$Shaders='',
     [string]$Product='',
@@ -95,7 +96,7 @@ foreach($taskShader in @('forward.vert.spv','forward.frag.spv','shadow.vert.spv'
 Write-Host ('Product: '+$Product)
 if($BuildOnly){return}
 $taskRunArgs=@((Join-Path $Product 'Engine.Physics.RiceLab.dll'),'--grains',$Grains.ToString([Globalization.CultureInfo]::InvariantCulture),
-    '--output',$OutputDirectory,'--shaders',$Shaders)
+    '--solver',$Solver,'--output',$OutputDirectory,'--shaders',$Shaders)
 if($CheckTicks-gt0){$taskRunArgs+=@('--check-ticks',$CheckTicks.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($Snapshot){$taskRunArgs+=@('--load',$Snapshot)}
 if($CaptureSeconds-gt0){$taskRunArgs+=@('--capture-seconds',$CaptureSeconds.ToString([Globalization.CultureInfo]::InvariantCulture))}

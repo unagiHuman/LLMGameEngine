@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -9,12 +10,18 @@ using Engine.Core.Numerics.Prototypes;
 
 internal sealed record RiceCostWindow(string Phase, int Ticks, double MeanMilliseconds, double P50Milliseconds,
     double P95Milliseconds, double MaximumMilliseconds, int OverBudgetTicks, double AllocatedBytesPerTick);
-internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, string? Failure, RiceCostWindow[] Windows,
+internal sealed record RiceProfileTick(long Tick, bool Toss, double StepMilliseconds, RiceGrainTimings Timings, RiceGrainStatistics Work);
+internal sealed record RiceProfilePhase(string Phase, int Ticks, double TotalMilliseconds, double MeanMilliseconds,
+    double P50Milliseconds, double P95Milliseconds, double MaximumMilliseconds);
+internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, long StartTick, int Warmup, string Solver, string? Failure, RiceCostWindow[] Windows,
     double MaximumPairPenetrationMillimetres, double MaximumBowlPenetrationMillimetres, int MaximumContacts,
     int MaximumPairs, int MaximumSubsteps, int MaximumPositionIterations, int RetryTicks,
     int MaximumAirborneGrains, int MaximumEscapedGrains, bool? ReplayExact, bool? LoadExact,
     double OracleMaximumPairMillimetres, double OracleMaximumBowlMillimetres, string SaveSha256, int SaveBytes,
-    int ReplayTicks = 0, int LoadSuffixTicks = 0, bool? NegativeAndCopyChecks = null);
+    int ReplayTicks = 0, int LoadSuffixTicks = 0, bool? NegativeAndCopyChecks = null,
+    int MaximumPairTests = 0, int MaximumVelocitySolves = 0, int MaximumGeometryChecks = 0, int MaximumRefinementPasses = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfileTick[]? ProfileTicks = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfilePhase[]? ProfilePhases = null);
 [JsonSerializable(typeof(RiceProbeResult))]
 internal partial class RiceJson : JsonSerializerContext { }
 
@@ -24,82 +31,204 @@ internal static class Program
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        int Read(string key, int fallback) { int i = Array.IndexOf(args, key); return i < 0 ? fallback : int.Parse(args[i + 1]); }
-        int count = Read("--grains", 256), ticks = Read("--ticks", 384);
-        int outputIndex = Array.IndexOf(args, "--output");
-        string output = outputIndex < 0 ? "artifacts/physics-rice/probe-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") : args[outputIndex + 1];
-        if (Directory.Exists(output) || ticks is < 1 or > 4096) throw new ArgumentException("New output and 1..4096 ticks required.");
-        Directory.CreateDirectory(output);
-        bool identity = args.Contains("--identity"), moving = !args.Contains("--static");
-        var world = new RiceGrainWorld(count); var replay = identity ? new RiceGrainWorld(count) : null;
-        RiceGrainWorld? loaded = null; bool replayExact = true, loadExact = true; int replayTicks = 0, loadTicks = 0;
-        var timings = new List<double>(); var allocations = new List<long>();
-        long maxPair = 0, maxBowl = 0; int maxContacts = 0, maxPairs = 0, maxSteps = 0, maxIterations = 0, retries = 0, maxAirborne = 0, maxEscaped = 0;
-        double oraclePair = 0, oracleBowl = 0; string? failure = null;
-        for (int i = 0; i < ticks; i++)
+        string[] switches = ["--identity", "--static", "--profile"];
+        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+        var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < args.Length; i++)
         {
-            bool toss = moving && i is 128 or 256;
+            string key = args[i], value = "true";
+            if (!allowed.Contains(key)) throw new ArgumentException("Unknown argument: " + key);
+            if (!switches.Contains(key, StringComparer.Ordinal))
+            {
+                if (++i == args.Length || args[i].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException("Missing value: " + key);
+                value = args[i];
+            }
+            if (!flags.TryAdd(key, value)) throw new ArgumentException("Duplicate argument: " + key);
+        }
+        string Read(string key, string fallback) => flags.GetValueOrDefault(key, fallback);
+        int count = int.Parse(Read("--grains", "256"), CultureInfo.InvariantCulture), ticks = int.Parse(Read("--ticks", "384"), CultureInfo.InvariantCulture);
+        int warmup = int.Parse(Read("--warmup", "0"), CultureInfo.InvariantCulture);
+        RiceSolverMode solver = Read("--solver", "cached") switch
+        { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+        string output = Path.GetFullPath(Read("--output", "artifacts/physics-rice/probe-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)));
+        if (Directory.Exists(output) || File.Exists(output) || ticks is < 1 or > 4096 || warmup is < 0 or > 256)
+            throw new ArgumentException("New output, 1..4096 ticks and 0..256 warmup required.");
+        bool identity = flags.ContainsKey("--identity"), moving = !flags.ContainsKey("--static"), profile = flags.ContainsKey("--profile");
+        RiceGrainWorld world;
+        if (flags.TryGetValue("--load", out string? source))
+        {
+            string snapshot = Path.GetFullPath(source);
+            if (new FileInfo(snapshot).Length > 100_000) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
+            world = RiceGrainWorld.Load(File.ReadAllBytes(snapshot), solver);
+            if (world.Count != count) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
+        }
+        else world = new RiceGrainWorld(count, solver);
+        Directory.CreateDirectory(output);
+        string? failure = null; int warmed = 0;
+        for (; warmed < warmup; warmed++)
+        {
+            try { world.Step(moving && world.Tick is 128 or 256); }
+            catch (Exception e) { failure = e.Message; if (profile) ReportReject(world.Tick, "warmup", e); break; }
+        }
+        long startTick = world.Tick;
+        byte[] initial = world.Save();
+        var replay = identity ? RiceGrainWorld.Load(initial) : null;
+        long loadCheckpoint = startTick < 128 && ticks > 128 - startTick ? 128 : startTick;
+        RiceGrainWorld? loaded = identity && loadCheckpoint == startTick ? RiceGrainWorld.Load(initial) : null;
+        bool replayExact = replay is null || replay.SolverMode == solver, loadExact = loaded is null || loaded.SolverMode == solver;
+        int replayTicks = 0, loadTicks = 0;
+        if (startTick == 128) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), initial);
+        var timings = new List<double>(); var allocations = new List<long>();
+        var profileTicks = profile ? new List<RiceProfileTick>() : null;
+        world.CollectTimings = profile;
+        long maxPair = 0, maxBowl = 0; int maxContacts = 0, maxPairs = 0, maxSteps = 0, maxIterations = 0, retries = 0, maxAirborne = 0, maxEscaped = 0;
+        int maxPairTests = 0, maxVelocitySolves = 0, maxGeometryChecks = 0, maxRefinementPasses = 0;
+        double oraclePair = 0, oracleBowl = 0;
+        for (int i = 0; failure is null && i < ticks; i++)
+        {
+            bool toss = moving && world.Tick is 128 or 256;
             long allocated = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
             try { world.Step(toss); }
-            catch (Exception e) { failure = e.Message; break; }
-            timings.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            catch (Exception e) { failure = e.Message; if (profile) ReportReject(world.Tick, "measured", e); break; }
+            double stepMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds; timings.Add(stepMilliseconds);
             allocations.Add(GC.GetAllocatedBytesForCurrentThread() - allocated);
             var s = world.LastStatistics; maxPair = Math.Max(maxPair, s.MaximumPairPenetrationRaw); maxBowl = Math.Max(maxBowl, s.MaximumBowlPenetrationRaw);
+            if (profile)
+            {
+                profileTicks!.Add(new(world.Tick, toss, stepMilliseconds, world.LastTimings, s));
+                if (timings.Count % 32 == 0)
+                    Console.Error.WriteLine(FormattableString.Invariant($"Rice profile: accepted {timings.Count}/{ticks}, Tick {world.Tick}, Step {stepMilliseconds:F3} ms, substeps {s.Substeps}, position iterations {s.PositionIterations}, pair tests {s.PairTests}"));
+            }
             maxContacts = Math.Max(maxContacts, s.Contacts); maxPairs = Math.Max(maxPairs, s.CandidatePairs); maxSteps = Math.Max(maxSteps, s.Substeps);
             maxIterations = Math.Max(maxIterations, s.PositionIterations); if (s.RetryCount != 0) retries++;
+            maxPairTests = Math.Max(maxPairTests, s.PairTests); maxVelocitySolves = Math.Max(maxVelocitySolves, s.VelocitySolves);
+            maxGeometryChecks = Math.Max(maxGeometryChecks, s.GeometryChecks); maxRefinementPasses = Math.Max(maxRefinementPasses, s.RefinementPasses);
             maxAirborne = Math.Max(maxAirborne, s.AirborneGrains); maxEscaped = Math.Max(maxEscaped, s.EscapedGrains);
-            if (i == 127) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), world.Save());
+            if (world.Tick == 128) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), world.Save());
             if (identity)
             {
-                if (i < 16) { replay!.Step(toss); replayExact &= world.Save().AsSpan().SequenceEqual(replay.Save()); replayTicks++; }
-                if (i == 127) loaded = RiceGrainWorld.Load(world.Save());
-                else if (loaded is not null && loadTicks < 32) { loaded.Step(toss); loadExact &= world.Save().AsSpan().SequenceEqual(loaded.Save()); loadTicks++; }
+                if (i < 16) { replay!.Step(moving && replay.Tick is 128 or 256); replayExact &= world.Save().AsSpan().SequenceEqual(replay.Save()); replayTicks++; }
+                if (loaded is not null && loadTicks < 32)
+                { loaded.Step(moving && loaded.Tick is 128 or 256); loadExact &= world.Save().AsSpan().SequenceEqual(loaded.Save()); loadTicks++; }
+                else if (loaded is null && world.Tick == loadCheckpoint)
+                { loaded = RiceGrainWorld.Load(world.Save()); loadExact &= loaded.SolverMode == solver; }
             }
             // Independent exhaustive geometric read, outside timed Step. No production grid or closest helper.
-            if (i % 32 == 31 || i == ticks - 1)
+            if (world.Tick % 32 == 0 || i == ticks - 1)
             {
                 var oracle = Oracle(world); oraclePair = Math.Max(oraclePair, oracle.Pair); oracleBowl = Math.Max(oracleBowl, oracle.Bowl);
                 if (oracle.Pair > .2501 || oracle.Bowl > .2501) { failure = "RICE_ORACLE_RESIDUAL"; break; }
             }
         }
-        RiceCostWindow Window(string phase, int first, int end)
+        RiceCostWindow Window(string phase, long firstTick, long endTick)
         {
-            int length = Math.Max(0, Math.Min(end, timings.Count) - first);
+            int first = (int)Math.Clamp(firstTick - startTick, 0, timings.Count);
+            int end = (int)Math.Clamp(endTick - startTick, 0, timings.Count), length = Math.Max(0, end - first);
             var values = timings.Skip(first).Take(length).Order().ToArray();
             return new(phase, length, values.Length == 0 ? 0 : values.Average(), values.Length == 0 ? 0 : values[(values.Length - 1) / 2],
                 values.Length == 0 ? 0 : values[(int)((values.Length - 1) * .95)], values.Length == 0 ? 0 : values[^1],
                 values.Count(t => t > 15.625), length == 0 ? 0 : allocations.Skip(first).Take(length).Average());
         }
+        RiceProfilePhase ProfilePhase(string phase, Func<RiceGrainTimings, long> read)
+        {
+            var values = profileTicks!.Where(t => t.Timings.Frequency > 0)
+                .Select(t => read(t.Timings) * 1000d / t.Timings.Frequency).Order().ToArray();
+            return new(phase, values.Length, values.Sum(), values.Length == 0 ? 0 : values.Average(),
+                values.Length == 0 ? 0 : values[(values.Length - 1) / 2],
+                values.Length == 0 ? 0 : values[(int)((values.Length - 1) * .95)], values.Length == 0 ? 0 : values[^1]);
+        }
         byte[] save = world.Save();
         File.WriteAllBytes(Path.Combine(output, "final.rice.bin"), save);
-        var result = new RiceProbeResult(RiceGrainWorld.ContractId, count, world.Tick, failure,
-            [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, ticks)],
+        var result = new RiceProbeResult(world.SimulationContract, count, world.Tick, startTick, warmed,
+            world.SolverMode == RiceSolverMode.Legacy ? "legacy" : "cached", failure,
+            [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, startTick + ticks)],
             Float(maxPair) * 10, Float(maxBowl) * 10, maxContacts, maxPairs, maxSteps, maxIterations, retries, maxAirborne, maxEscaped,
             identity ? replayExact : null, identity && loadTicks > 0 ? loadExact : null, oraclePair, oracleBowl,
-            Convert.ToHexStringLower(SHA256.HashData(save)), save.Length, replayTicks, loadTicks, identity ? Sanity() : null);
+            Convert.ToHexStringLower(SHA256.HashData(save)), save.Length, replayTicks, loadTicks, identity ? Sanity(solver) : null,
+            maxPairTests, maxVelocitySolves, maxGeometryChecks, maxRefinementPasses,
+            profileTicks?.ToArray(), profile ? [ProfilePhase("Integration", t => t.Integration), ProfilePhase("Preparation", t => t.Preparation),
+                ProfilePhase("Velocity", t => t.Velocity), ProfilePhase("Position", t => t.Position), ProfilePhase("Geometry", t => t.Geometry),
+                ProfilePhase("Total", t => t.Total)] : null);
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, RiceJson.Default.RiceProbeResult));
         Console.WriteLine(JsonSerializer.Serialize(result, RiceJson.Default.RiceProbeResult));
         return failure is null && (!identity || replayExact && loadExact && result.NegativeAndCopyChecks == true) ? 0 : 1;
     }
 
-    private static bool Sanity()
+    private static void ReportReject(long acceptedTick, string phase, Exception error)
     {
-        var w = new RiceGrainWorld(2); byte[] before = w.Save(); var copy = w.Grains; copy[0] = default;
-        bool success = w.Save().AsSpan().SequenceEqual(before) && RiceGrainWorld.Load(before).Save().AsSpan().SequenceEqual(before);
-        byte[] invalidAxis = (byte[])before.Clone(); Array.Clear(invalidAxis, 28 + 24, 24);
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject(); writer.WriteString("Profile", "rejected-step"); writer.WriteString("Phase", phase);
+            writer.WriteNumber("AcceptedTick", acceptedTick); writer.WriteNumber("AttemptedTick", acceptedTick + 1);
+            writer.WriteString("Failure", error.Message); writer.WriteStartObject("Data");
+            foreach (System.Collections.DictionaryEntry entry in error.Data)
+            {
+                string key = Convert.ToString(entry.Key, CultureInfo.InvariantCulture) ?? "unknown";
+                switch (entry.Value)
+                {
+                    case long longValue: writer.WriteNumber(key, longValue); break;
+                    case int intValue: writer.WriteNumber(key, intValue); break;
+                    case double doubleValue when double.IsFinite(doubleValue): writer.WriteNumber(key, doubleValue); break;
+                    case bool boolValue: writer.WriteBoolean(key, boolValue); break;
+                    default: writer.WriteString(key, Convert.ToString(entry.Value, CultureInfo.InvariantCulture)); break;
+                }
+            }
+            writer.WriteEndObject(); writer.WriteEndObject();
+        }
+        Console.Error.WriteLine(System.Text.Encoding.UTF8.GetString(buffer.ToArray()));
+    }
+
+    private static int SnapshotDataOffset(byte[] bytes)
+    {
+        using var reader = new BinaryReader(new MemoryStream(bytes, false));
+        return reader.ReadString() switch
+        { "RICEW02" => 28, "RICEW03" => 32, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+    }
+    private static bool Sanity(RiceSolverMode solver)
+    {
+        var w = new RiceGrainWorld(2, solver); byte[] before = w.Save(); int data = SnapshotDataOffset(before); var copy = w.Grains; copy[0] = default;
+        var roundTrip = RiceGrainWorld.Load(before);
+        bool success = w.Save().AsSpan().SequenceEqual(before) && roundTrip.SolverMode == solver && roundTrip.Save().AsSpan().SequenceEqual(before);
+        byte[] invalidAxis = (byte[])before.Clone(); Array.Clear(invalidAxis, data + 24, 24);
         try { RiceGrainWorld.Load(invalidAxis); success = false; } catch (RigidBodyException) { }
         try { RiceGrainWorld.Load([..before, 0]); success = false; } catch (RigidBodyException) { }
         // Valid decoded speed, refused sweep budget: publication must retain complete authority.
-        byte[] speed = (byte[])before.Clone(); BitConverter.GetBytes(399L * 65536).CopyTo(speed, 28 + 48);
+        byte[] speed = (byte[])before.Clone(); BitConverter.GetBytes(399L * 65536).CopyTo(speed, data + 48);
         var refused = RiceGrainWorld.Load(speed); var state = refused.Save(); var stats = refused.LastStatistics;
         try { refused.Step(true); success = false; } catch (RigidBodyException e) { success &= e.Message == "RICE_SWEEP_SPEED"; }
         success &= refused.Save().AsSpan().SequenceEqual(state) && refused.LastStatistics == stats;
         // Late candidate capacity refusal after integration, without publishing the proposed toss.
-        byte[] overlap = new RiceGrainWorld(1000).Save();
-        for (int i = 0; i < 1000; i++) Array.Clear(overlap, 28 + i * 96, 24);
+        byte[] overlap = new RiceGrainWorld(1000, solver).Save(); int overlapData = SnapshotDataOffset(overlap);
+        for (int i = 0; i < 1000; i++) Array.Clear(overlap, overlapData + i * 96, 24);
         refused = RiceGrainWorld.Load(overlap); state = refused.Save();
         try { refused.Step(true); success = false; } catch (RigidBodyException e) { success &= e.Message == "RICE_PAIR_COUNT"; }
-        return success && refused.Save().AsSpan().SequenceEqual(state) && refused.Tick == 0;
+        return success && refused.Save().AsSpan().SequenceEqual(state) && refused.Tick == 0 && ContactBoundaryChecks(solver);
+    }
+
+    private static bool ContactBoundaryChecks(RiceSolverMode solver)
+    {
+        // Parallel/anti-parallel, a one-LSB tilt, crossed rods and an overlap
+        // ending near a segment endpoint. These exercise both distance kernels
+        // and the two-witness support route beyond the initial aligned pile.
+        const long unit = 65536;
+        (long X, long Z, long OffsetZ)[] cases = [(0, unit, 0), (0, -unit, 0), (1, unit, 0), (unit, 0, 0), (0, unit, 19 * unit / 64)];
+        foreach (var test in cases)
+        {
+            var source = new RiceGrainWorld(2, solver).Save(); int data = SnapshotDataOffset(source);
+            static void Put(byte[] bytes, int at, long x, long y, long z)
+            { BitConverter.GetBytes(x).CopyTo(bytes, at); BitConverter.GetBytes(y).CopyTo(bytes, at + 8); BitConverter.GetBytes(z).CopyTo(bytes, at + 16); }
+            Put(source, data, 0, unit, 0); Put(source, data + 24, 0, 0, unit);
+            Put(source, data + 96, 19 * unit / 100, unit, test.OffsetZ); Put(source, data + 120, test.X, 0, test.Z);
+            var first = RiceGrainWorld.Load(source); var second = RiceGrainWorld.Load(source);
+            for (int i = 0; i < 16; i++)
+            {
+                first.Step(); second.Step();
+                var oracle = Oracle(first);
+                if (!first.Save().AsSpan().SequenceEqual(second.Save()) || oracle.Pair > .2501 || oracle.Bowl > .2501) return false;
+            }
+        }
+        return true;
     }
 
     // Scalar double closest-segment oracle. millimetre outputs, rendering values never return to simulation.

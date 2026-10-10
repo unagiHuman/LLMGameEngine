@@ -9,13 +9,14 @@ using Engine.Rendering.Vulkan;
 namespace Engine.Physics.Lab;
 
 internal sealed record RiceOptions(int Grains, string Output, string Shaders, double CaptureSeconds,
-    bool ExitAfterCapture, bool Paused, bool AutoToss, int CheckTicks, string? Snapshot);
+    bool ExitAfterCapture, bool Paused, bool AutoToss, int CheckTicks, string? Snapshot, RiceSolverMode Solver);
 internal sealed record RiceCapturedFrame(string File, long Tick, double WallSeconds, string RgbaSha256);
 internal sealed record RiceRunSummary(string Contract, string Runtime, int Grains, double UnitMetres, long Tick,
     double SimulationSeconds, double WallSeconds, double MeanStepMilliseconds, double MaximumStepMilliseconds,
     double DiscardedWallSeconds, int RenderedFrames, int Width, int Height, bool Visible, string? Failure,
     RiceCapturedFrame[] Captures, long[] TossInputTicks, int Substeps, int Contacts, int CandidatePairs,
-    long MaximumPairPenetrationRaw, long MaximumBowlPenetrationRaw, int MaximumEscapedGrains, int PeakAirborneGrains);
+    long MaximumPairPenetrationRaw, long MaximumBowlPenetrationRaw, int MaximumEscapedGrains, int PeakAirborneGrains,
+    string Solver, string SimulationContract);
 
 [JsonSerializable(typeof(RiceRunSummary))]
 internal partial class RiceJson : JsonSerializerContext { }
@@ -29,11 +30,11 @@ internal static class Program
         {
             if (args.Contains("--help", StringComparer.Ordinal))
             {
-                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
+                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver cached|legacy] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
                 return 0;
             }
             string[] switches = ["--exit-after-capture", "--paused", "--auto-toss"];
-            var allowed = new HashSet<string>(["--shaders", "--output", "--grains", "--load", "--capture-seconds", "--check-ticks", .. switches], StringComparer.Ordinal);
+            var allowed = new HashSet<string>(["--shaders", "--output", "--grains", "--solver", "--load", "--capture-seconds", "--check-ticks", .. switches], StringComparer.Ordinal);
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i++)
             {
@@ -53,7 +54,8 @@ internal static class Program
                 Path.GetFullPath(Read("--shaders", ".")), double.Parse(Read("--capture-seconds", "0"), CultureInfo.InvariantCulture),
                 flags.ContainsKey("--exit-after-capture"), flags.ContainsKey("--paused"), flags.ContainsKey("--auto-toss"),
                 int.Parse(Read("--check-ticks", "0"), CultureInfo.InvariantCulture),
-                flags.TryGetValue("--load", out string? snapshot) ? Path.GetFullPath(snapshot) : null);
+                flags.TryGetValue("--load", out string? snapshot) ? Path.GetFullPath(snapshot) : null,
+                Read("--solver", "cached") switch { "cached" => RiceSolverMode.CachedContacts, "legacy" => RiceSolverMode.Legacy, _ => throw new ArgumentException("RICE_SOLVER_OPTION") });
             if (options.Grains is not (256 or 512 or 1000) || options.CaptureSeconds is < 0 or > 30 || !double.IsFinite(options.CaptureSeconds)
                 || options.CheckTicks is < 0 or > 4096 || options.ExitAfterCapture && options.CaptureSeconds <= 0)
                 throw new ArgumentException("RICE_OPTIONS");
@@ -62,10 +64,10 @@ internal static class Program
             if (options.Snapshot is not null)
             {
                 if (new FileInfo(options.Snapshot).Length > 100_000) throw new ArgumentException("RICE_SNAPSHOT_LENGTH");
-                world = RiceGrainWorld.Load(File.ReadAllBytes(options.Snapshot));
+                world = RiceGrainWorld.Load(File.ReadAllBytes(options.Snapshot), options.Solver);
                 if (world.Count != options.Grains) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
             }
-            else world = new RiceGrainWorld(options.Grains);
+            else world = new RiceGrainWorld(options.Grains, options.Solver);
             Directory.CreateDirectory(options.Output);
             if (options.CheckTicks > 0) return Check(world, options);
             var paths = new ForwardShaderPaths(Path.Combine(options.Shaders, "forward.vert.spv"), Path.Combine(options.Shaders, "forward.frag.spv"),
@@ -94,7 +96,7 @@ internal static class Program
         var stats = world.LastStatistics;
         var result = new RiceRunSummary("physics-rice-lab-v2", "CoreCLR", world.Count, .01, world.Tick, world.Tick / 64d, wall.Elapsed.TotalSeconds,
             completed == 0 ? 0 : total / completed, maximum, 0, 0, 0, 0, false, failure, [], tosses.ToArray(), stats.Substeps, stats.Contacts,
-            stats.CandidatePairs, maxPair, maxBowl, escaped, airborne);
+            stats.CandidatePairs, maxPair, maxBowl, escaped, airborne, world.SolverMode.ToString(), world.SimulationContract);
         File.WriteAllText(Path.Combine(options.Output, "summary.json"), JsonSerializer.Serialize(result, RiceJson.Default.RiceRunSummary));
         Console.WriteLine($"Rice: {result.Grains} grains / Tick {result.Tick} / {(failure ?? "accepted")}");
         return failure is null ? 0 : 1;

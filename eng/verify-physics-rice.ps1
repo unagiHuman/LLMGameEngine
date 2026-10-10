@@ -3,6 +3,9 @@
 param(
     [ValidateSet(256,512,1000)][int[]]$Grains=@(256,512,1000),
     [ValidateRange(1,4096)][int]$Ticks=384,
+    [ValidateSet('legacy','cached')][string]$Solver='cached',
+    [string]$Load='',
+    [ValidateRange(0,256)][int]$Warmup=0,
     [string]$OutputDirectory='',
     [switch]$Identity
 )
@@ -15,6 +18,11 @@ if(-not$OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/physic
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Use a new output directory.'}
 if(@($Grains|Select-Object -Unique).Count-ne$Grains.Count){throw 'Duplicate grain counts.'}
+if($Load){
+    if($Grains.Count-ne1){throw 'A loaded snapshot requires one explicit Grains value.'}
+    $Load=[IO.Path]::GetFullPath($Load)
+    if(-not(Test-Path -LiteralPath $Load -PathType Leaf)){throw ('Rice snapshot is missing: '+$Load)}
+}
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
 $env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
 $env:DOTNET_NOLOGO='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
@@ -32,13 +40,15 @@ try{
     New-Item -ItemType Directory -Path $OutputDirectory|Out-Null
     $taskSources=Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src/Engine.Physics/Grains'),(Join-Path $taskRoot 'src/Engine.Physics.RiceProbe') -File|
         ForEach-Object{[pscustomobject]@{File=$_.FullName.Substring($taskRoot.Length+1);Sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()}}
-    [pscustomobject]@{Runtime='CoreCLR';SourceHead=(& git -C $taskRoot rev-parse HEAD);Sources=$taskSources;
+    [pscustomobject]@{Runtime='CoreCLR';Solver=$Solver;Load=$Load;Warmup=$Warmup;SourceHead=(& git -C $taskRoot rev-parse HEAD);Sources=$taskSources;
         PhysicsSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.dll')).Hash.ToLowerInvariant();
         ProbeSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll')).Hash.ToLowerInvariant()}|
         ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OutputDirectory 'product.json') -Encoding utf8
     foreach($taskCount in $Grains){
-        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",'--output',(Join-Path $OutputDirectory "grains-$taskCount"))
-        if($Identity-and$taskCount-eq1000){$taskRun+='--identity'}
+        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",'--solver',$Solver,
+            '--warmup',"$Warmup",'--output',(Join-Path $OutputDirectory "grains-$taskCount"))
+        if($Load){$taskRun+=@('--load',$Load)}
+        if($Identity-and($taskCount-eq1000-or$Load)){$taskRun+='--identity'}
         Invoke-RiceProbe $taskRun
     }
 }finally{

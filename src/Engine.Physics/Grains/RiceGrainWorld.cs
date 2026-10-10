@@ -1,7 +1,11 @@
 using Engine.Core.Numerics.Prototypes;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Diagnostics;
 
 namespace Engine.Physics.Grains;
+
+public enum RiceSolverMode { Legacy, CachedContacts }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
     PhysicsVector3 Velocity, PhysicsVector3 AngularVelocity);
@@ -9,13 +13,33 @@ public readonly record struct RiceBowlPose(PhysicsVector3 Position, PhysicsQuate
     PhysicsVector3 LinearVelocity, PhysicsVector3 AngularVelocity);
 public readonly record struct RiceGrainStatistics(int Substeps, int Contacts, int CandidatePairs,
     long MaximumPairPenetrationRaw, long MaximumBowlPenetrationRaw, int EscapedGrains, int AirborneGrains,
-    int PositionIterations = 2, int RetryCount = 0);
+    int PositionIterations = 2, int RetryCount = 0)
+{
+    public int PairTests { get; init; }
+    public int VelocitySolves { get; init; }
+    public int GeometryChecks { get; init; }
+    public int RefinementPasses { get; init; }
+    public int SegmentRetries { get; init; }
+    public RiceGrainStatistics(int substeps, int contacts, int candidatePairs, long maximumPairPenetrationRaw,
+        long maximumBowlPenetrationRaw, int escapedGrains, int airborneGrains, int positionIterations, int retryCount,
+        int pairTests, int velocitySolves, int geometryChecks, int refinementPasses, int segmentRetries)
+        : this(substeps, contacts, candidatePairs, maximumPairPenetrationRaw, maximumBowlPenetrationRaw,
+            escapedGrains, airborneGrains, positionIterations, retryCount)
+    { PairTests = pairTests; VelocitySolves = velocitySolves; GeometryChecks = geometryChecks;
+        RefinementPasses = refinementPasses; SegmentRetries = segmentRetries; }
+}
+public readonly record struct RiceGrainTimings(long Frequency, long Integration, long Preparation,
+    long Velocity, long Position, long Geometry, long Total);
 
 /// <summary>Explicit equal-capsule granular prototype. One unit is one centimetre, one Tick 1/64 second.
 /// The prescribed open spherical bowl has infinite mass. No general rigid-world contract is changed.</summary>
 public sealed partial class RiceGrainWorld
 {
     public const string ContractId = "physics-rice-capsule-bowl-q16-v2-experimental";
+    public const string CachedContactsContractId = "physics-rice-cached-contacts-q16-v3-experimental";
+    public RiceSolverMode SolverMode { get; }
+    public string SimulationContract => SolverMode == RiceSolverMode.Legacy
+        ? ContractId : CachedContactsContractId;
     private const long S = GrainScalar.Scale, Radius = S / 10, Half = 3 * S / 20;
     private const long BowlRadius = 10 * S, BowlDepth = 3 * S, Cell = 3 * S / 5;
     private const long MaximumDepth = Radius / 4;
@@ -29,9 +53,27 @@ public sealed partial class RiceGrainWorld
     private static readonly long[] TossY = [0, S / 2, 2 * S, 3 * S / 2, S, S / 2, 0, 0, 0];
     private static readonly long[] TossTilt = [0, -S / 20, -S / 10, -S / 20, S / 20, S / 20, 0, 0, 0];
     private int pairCount, contactCount;
+    private int pairRevision, pairKernelRevision = -1;
+    private int velocitySolveCount;
     private readonly GrainVector[] pairOrigin;
+    private readonly GrainContactPlane[] contactPlanes = new GrainContactPlane[2 * 65536];
+    private const int PairVelocityCapacity = 2 * 65536;
+    private readonly GrainNormalVelocityRow[] normalVelocity;
+    private readonly GrainVelocityAxis[] tangentVelocity0, tangentVelocity1;
+    private readonly bool[] frictionPrepared;
+    private readonly GrainContactPlane[] bowlPlanes;
+    private int bowlPlaneCount;
+    private readonly GrainVector[] halfAxes;
+    private readonly GrainVector[] solverOmega;
+    private readonly GrainVector[] preparedAxes;
+    private readonly GrainVector[] preparedPositions;
+    private readonly GrainPairKernel[] pairKernels = new GrainPairKernel[65536];
+    private readonly long[] axisNorm20, axisNormRaw;
+    private bool[] positionDirty, nextPositionDirty;
+    private int planeCount;
     private long tossStart = -1;
     private bool stepping;
+    private readonly GrainVector[] segmentVelocity, segmentMomentum;
     public int Count => position.Length;
     public long Tick { get; private set; }
     public long RadiusRaw => Radius << 16;
@@ -41,6 +83,11 @@ public sealed partial class RiceGrainWorld
     private GrainBowlPose acceptedBowl = new(default, S, 0, default, default);
     public RiceBowlPose Bowl => acceptedBowl.Export();
     public RiceGrainStatistics LastStatistics { get; private set; }
+    public bool CollectTimings { get; set; }
+    public RiceGrainTimings LastTimings { get; private set; }
+    private long profilingIntegration, profilingPreparation, profilingVelocity, profilingPosition, profilingGeometry;
+    private long ProfileStamp() => CollectTimings ? Stopwatch.GetTimestamp() : 0;
+    private long ProfileElapsed(long stamp) => CollectTimings ? Stopwatch.GetTimestamp() - stamp : 0;
     public RiceGrainState[] Grains
     {
         get
@@ -51,13 +98,27 @@ public sealed partial class RiceGrainWorld
         }
     }
 
-    public RiceGrainWorld(int count = 1000)
+    public RiceGrainWorld(int count = 1000) : this(count, RiceSolverMode.Legacy) { }
+
+    public RiceGrainWorld(int count, RiceSolverMode solver)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
+        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts)) throw new RigidBodyException("RICE_SOLVER");
+        SolverMode = solver;
         position = new GrainVector[count]; axis = new GrainVector[count]; velocity = new GrainVector[count]; momentum = new GrainVector[count];
         candidatePosition = new GrainVector[count]; candidateAxis = new GrainVector[count];
         candidateVelocity = new GrainVector[count]; candidateMomentum = new GrainVector[count];
         pairOrigin = new GrainVector[count]; previousPosition = new GrainVector[count]; previousAxis = new GrainVector[count]; grid = new(count, Cell);
+        halfAxes = new GrainVector[count]; solverOmega = new GrainVector[count]; positionDirty = new bool[count]; nextPositionDirty = new bool[count];
+        segmentVelocity = new GrainVector[count]; segmentMomentum = new GrainVector[count];
+        preparedAxes = new GrainVector[count];
+        preparedPositions = new GrainVector[count];
+        axisNorm20 = new long[count]; axisNormRaw = new long[count];
+        bowlPlanes = new GrainContactPlane[count * 4];
+        int velocityCapacity = PairVelocityCapacity + bowlPlanes.Length;
+        normalVelocity = new GrainNormalVelocityRow[velocityCapacity];
+        tangentVelocity0 = new GrainVelocityAxis[velocityCapacity]; tangentVelocity1 = new GrainVelocityAxis[velocityCapacity];
+        frictionPrepared = new bool[velocityCapacity];
         // The existing homogeneous capsule formula, evaluated once without the general-world authoring bounds.
         BigInteger r = Radius, h = Half, total = 3 * h + 2 * r;
         long iy = Rne(3 * h * 5 * r * r + 2 * r * 4 * r * r, 10 * total * S);
@@ -81,7 +142,9 @@ public sealed partial class RiceGrainWorld
         if (2 * r > denominator || 2 * r == denominator && !q.IsEven) q++;
         return checked((long)(numerator.Sign < 0 ? -q : q));
     }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static GrainScalar F(long raw) => GrainScalar.FromRaw(raw);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private GrainVector Response(GrainVector impulse, GrainVector direction)
         => impulse * inverseTransverse + direction * (GrainVector.Dot(impulse, direction) * (inverseAxial - inverseTransverse));
     private static GrainVector Normalize(GrainVector value)
@@ -90,7 +153,7 @@ public sealed partial class RiceGrainWorld
         return normalized;
     }
 
-    public void Step(bool toss = false)
+    private void StepLegacy(bool toss)
     {
         if (stepping) throw new RigidBodyException("RICE_REENTRANT");
         stepping = true;
@@ -182,9 +245,10 @@ public sealed partial class RiceGrainWorld
 
     private bool PairMarginExhausted()
     {
+        var common = SolverMode == RiceSolverMode.CachedContacts ? candidatePosition[0] - pairOrigin[0] : default;
         for (int i = 0; i < Count; i++)
         {
-            var delta = candidatePosition[i] - pairOrigin[i];
+            var delta = candidatePosition[i] - pairOrigin[i] - common;
             if (checked(delta.XRaw * delta.XRaw + delta.YRaw * delta.YRaw + delta.ZRaw * delta.ZRaw) > (S / 20) * (S / 20)) return true;
         }
         return false;
@@ -208,6 +272,7 @@ public sealed partial class RiceGrainWorld
                 pairs[pairCount++] = (i, j);
             }
         }
+        pairRevision = unchecked(pairRevision + 1);
     }
 
     // Equal normalized axes make this bounded closest-segment solve independent of general BigInteger geometry.
@@ -224,7 +289,7 @@ public sealed partial class RiceGrainWorld
         a = pa + aa * s; b = pb + ab * t;
     }
 
-    private void SolvePair(int a, int b)
+    private void SolvePair(int a, int b, bool solveVelocity = true)
     {
         Closest(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
         var delta = pb - pa;
@@ -234,7 +299,7 @@ public sealed partial class RiceGrainWorld
         var normal = length > 4 ? delta / F(length) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
         var ra = pa + normal * F(Radius) - candidatePosition[a];
         var rb = pb - normal * F(Radius) - candidatePosition[b];
-        Resolve(a, b, ra, rb, normal, default);
+        if (solveVelocity) Resolve(a, b, ra, rb, normal, default);
         if (depth > 0)
         {
             var shift = normal * F(depth / 2 + 1);
@@ -243,7 +308,7 @@ public sealed partial class RiceGrainWorld
         contactCount++;
     }
 
-    private void SolveBowl(int i, GrainBowlPose previous, GrainBowlPose pose)
+    private void SolveBowl(int i, GrainBowlPose previous, GrainBowlPose pose, bool solveVelocity = true)
     {
         for (int end = -1; end <= 1; end += 2)
         {
@@ -253,23 +318,33 @@ public sealed partial class RiceGrainWorld
             if (local.YRaw <= BowlDepth)
             {
                 long length = radial.LengthRaw(), depth = length - (BowlRadius - Radius);
-                var oldLocal = previous.InverseRotate(previousPosition[i] + previousAxis[i] * F(end * Half) - previous.Position);
-                bool insideBefore = oldLocal.YRaw <= BowlDepth && (oldLocal - new GrainVector(0, BowlRadius, 0)).LengthRaw() <= BowlRadius;
-                if (depth >= 0 && (length <= BowlRadius + 3 * Radius || insideBefore))
+                bool near = length <= BowlRadius + 3 * Radius;
+                bool insideBefore = false;
+                if (depth >= 0 && !near)
+                {
+                    var oldLocal = previous.InverseRotate(previousPosition[i] + previousAxis[i] * F(end * Half) - previous.Position);
+                    insideBefore = oldLocal.YRaw <= BowlDepth && (oldLocal - new GrainVector(0, BowlRadius, 0)).LengthRaw() <= BowlRadius;
+                }
+                if (depth >= 0 && (near || insideBefore))
                 {
                     var normal = pose.Rotate(radial / F(length));
                     var contactOffset = offset + normal * F(Radius);
                     var surfaceVelocity = pose.LinearVelocity + GrainVector.Cross(pose.AngularVelocity, point + normal * F(Radius) - pose.Position);
-                    Resolve(i, -1, contactOffset, default, normal, surfaceVelocity);
-                    candidatePosition[i] -= normal * F(depth + 1); contactCount++;
+                    if (solveVelocity) Resolve(i, -1, contactOffset, default, normal, surfaceVelocity);
+                    if (!solveVelocity && SolverMode == RiceSolverMode.CachedContacts) ProjectBowl(i, contactOffset, normal, depth);
+                    else candidatePosition[i] -= normal * F(depth + 1);
+                    contactCount++;
                 }
             }
             // Catch real spills on a stationary tabletop, four centimetres below the bowl bottom.
             long floorDepth = -4 * S - (point.YRaw - Radius);
             if (floorDepth >= 0)
             {
-                Resolve(i, -1, offset - GrainVector.UnitY * F(Radius), default, -GrainVector.UnitY, default);
-                candidatePosition[i] += GrainVector.UnitY * F(floorDepth + 1); contactCount++;
+                if (solveVelocity) Resolve(i, -1, offset - GrainVector.UnitY * F(Radius), default, -GrainVector.UnitY, default);
+                if (!solveVelocity && SolverMode == RiceSolverMode.CachedContacts)
+                    ProjectBowl(i, offset - GrainVector.UnitY * F(Radius), -GrainVector.UnitY, floorDepth);
+                else candidatePosition[i] += GrainVector.UnitY * F(floorDepth + 1);
+                contactCount++;
             }
         }
     }
@@ -284,6 +359,7 @@ public sealed partial class RiceGrainWorld
 
     private void Resolve(int a, int b, GrainVector ra, GrainVector rb, GrainVector normal, GrainVector wallVelocity)
     {
+        if (SolverMode == RiceSolverMode.CachedContacts) velocitySolveCount++;
         var va = candidateVelocity[a] + GrainVector.Cross(Response(candidateMomentum[a], candidateAxis[a]), ra);
         var vb = b >= 0 ? candidateVelocity[b] + GrainVector.Cross(Response(candidateMomentum[b], candidateAxis[b]), rb) : wallVelocity;
         var relative = vb - va; var closing = GrainVector.Dot(relative, normal);

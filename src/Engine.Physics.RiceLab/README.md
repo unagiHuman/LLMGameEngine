@@ -29,8 +29,16 @@ an authored toss. A paused toss advances one Tick for inspection. Left/right orb
 and up/down zoom. Auto toss requests are at Tick 128 and 256. The bowl ignores a
 new request during an active toss according to the physics contract.
 
-The HUD's **Contact solves** counts repeated contact work across substeps and
-iterations. **Rising / above rim** indicates grains above the rim, or rising
+The default Lab/Probe uses the explicit `cached` experimental solver. Select
+`-Solver legacy` (`--solver legacy` on the executable) for the original v2
+trajectory. Loading in the Lab explicitly converts to the selected solver;
+the core `Load(bytes)` preserves the saved mode. Reset keeps the selected mode.
+The original `new RiceGrainWorld(count)` API still selects Legacy; use
+`new RiceGrainWorld(count, RiceSolverMode.CachedContacts)` for v3.
+
+The HUD's **Contact work** counts repeated work across substeps and iterations
+(position corrections in v3); **Velocity rows** counts v3 normal constraint
+evaluations. **Rising / above rim** indicates grains above the rim, or rising
 faster than 5 units/second without touching the bowl; it is not a complete
 airborne-contact classification.
 
@@ -45,3 +53,7 @@ an expensive Tick is not interrupted midway.
 
 This dedicated prototype is separate from the
 general rigid-body World, controller/ECS integration, and a shipping acceptance.
+
+The v3 1,000-grain six-second CPU test averages about 123–145 ms/Tick by phase.
+The fixed clock is 64 Hz; real-time 64 Hz requires 15.625 ms/Tick and is still
+unmet. See [contact solver results](../../plans/physics-rice-contact-progress.md).

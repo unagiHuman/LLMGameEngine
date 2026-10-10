@@ -17,10 +17,15 @@ internal readonly record struct GrainScalar(long Raw)
         long floor = value >> 16, remainder = value & (Scale - 1);
         return checked(floor + (remainder > Scale / 2 || remainder == Scale / 2 && (floor & 1) != 0 ? 1 : 0));
     }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator +(GrainScalar a, GrainScalar b) => new(checked(a.Raw + b.Raw));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator -(GrainScalar a, GrainScalar b) => new(checked(a.Raw - b.Raw));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator -(GrainScalar a) => new(checked(-a.Raw));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator *(GrainScalar a, GrainScalar b) => new(Round(checked(a.Raw * b.Raw)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator /(GrainScalar a, GrainScalar b)
     {
         if (b.Raw == 0) throw new DivideByZeroException();
@@ -38,19 +43,28 @@ internal readonly record struct GrainVector(long XRaw, long YRaw, long ZRaw)
     internal static GrainVector UnitX => new(GrainScalar.Scale, 0, 0);
     internal static GrainVector UnitY => new(0, GrainScalar.Scale, 0);
     internal static GrainVector UnitZ => new(0, 0, GrainScalar.Scale);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainVector operator +(GrainVector a, GrainVector b) => new(checked(a.XRaw + b.XRaw), checked(a.YRaw + b.YRaw), checked(a.ZRaw + b.ZRaw));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainVector operator -(GrainVector a, GrainVector b) => new(checked(a.XRaw - b.XRaw), checked(a.YRaw - b.YRaw), checked(a.ZRaw - b.ZRaw));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainVector operator -(GrainVector a) => new(checked(-a.XRaw), checked(-a.YRaw), checked(-a.ZRaw));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainVector operator *(GrainVector a, GrainScalar scale) => new(
         GrainScalar.Round(checked(a.XRaw * scale.Raw)), GrainScalar.Round(checked(a.YRaw * scale.Raw)), GrainScalar.Round(checked(a.ZRaw * scale.Raw)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainVector operator /(GrainVector a, GrainScalar scale) => new(
         (new GrainScalar(a.XRaw) / scale).Raw, (new GrainScalar(a.YRaw) / scale).Raw, (new GrainScalar(a.ZRaw) / scale).Raw);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static GrainScalar Dot(GrainVector a, GrainVector b) => new(GrainScalar.Round(checked(checked(a.XRaw * b.XRaw + a.YRaw * b.YRaw) + a.ZRaw * b.ZRaw)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static GrainVector Cross(GrainVector a, GrainVector b) => new(
         GrainScalar.Round(checked(a.YRaw * b.ZRaw - a.ZRaw * b.YRaw)),
         GrainScalar.Round(checked(a.ZRaw * b.XRaw - a.XRaw * b.ZRaw)),
         GrainScalar.Round(checked(a.XRaw * b.YRaw - a.YRaw * b.XRaw)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long LengthRaw() => Root(checked(checked((ulong)(XRaw * XRaw) + (ulong)(YRaw * YRaw)) + (ulong)(ZRaw * ZRaw)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static long Root(ulong value)
     {
         if (value == 0) return 0;
@@ -59,6 +73,7 @@ internal readonly record struct GrainVector(long XRaw, long YRaw, long ZRaw)
         if (value - root * root > root) root++;
         return checked((long)root);
     }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryNormalize(out GrainVector normal)
     {
         long length = LengthRaw(); normal = length == 0 ? default : this / new GrainScalar(length); return length != 0;

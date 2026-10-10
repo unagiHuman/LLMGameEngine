@@ -1,5 +1,7 @@
 # 米と中華鍋の試作・性能結果
 
+現在の接触処理改善は[米の接触反復・再計算削減](physics-rice-contact-progress.md)を参照。以下はv2初回試作の履歴で、v3は別の決定論的な軌道を持つ明示試用mode。
+
 2026-10-10。チャーハン制作の可否を判断するため、米256／512／1,000粒と動く中華鍋を実装した。**限定した接触品質では動作するが、1,000粒の実時間64Hzは未達**。一般Rigid/Batched Worldの既定や品質を変更せず、明示的な粒子用試作として追加した。[数値・保存契約](../spec/physics-rice-prototype-v1.md)／[Lab操作](../src/Engine.Physics.RiceLab/README.md)。
 
 ## 実装
