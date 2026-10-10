@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "createdUtc": "2026-10-10T10:20:54.8788139Z",
+  "compiler": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\.tools\\slang-2026.19\\bin\\slangc.exe",
+  "compilerVersion": "2026.19",
+  "compilerSha256": "ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb",
+  "scope": "Existing-source Slang WGSL emission only; no Engine build, WebGPU validator, browser, GPU execution, or Web target integration",
+  "defaultToolchainChanged": false,
+  "protectedBefore": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "sha256": "ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\w66-forward\\forward.slang",
+      "sha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\pipeline\\hdr.slang",
+      "sha256": "7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\line-renderer\\video-v1\\cook\\cook-0011\\post.slang",
+      "sha256": "1cf55805b8ca8f8f4778737ac97d457946d4b719feeed5489bbe193c0c3a6f35"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\eng\\shader-toolchain.json",
+      "sha256": "5c559dd9604c15c58b53e273db6afea7a2ed2c6bf8b3ed40e0182051a4de9234"
+    }
+  ],
+  "protectedAfter": [
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\.tools\\slang-2026.19\\bin\\slangc.exe",
+      "sha256": "ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\w66-forward\\forward.slang",
+      "sha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\pipeline\\hdr.slang",
+      "sha256": "7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\line-renderer\\video-v1\\cook\\cook-0011\\post.slang",
+      "sha256": "1cf55805b8ca8f8f4778737ac97d457946d4b719feeed5489bbe193c0c3a6f35"
+    },
+    {
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\eng\\shader-toolchain.json",
+      "sha256": "5c559dd9604c15c58b53e273db6afea7a2ed2c6bf8b3ed40e0182051a4de9234"
+    }
+  ],
+  "protectedUnchanged": true,
+  "cases": [
+    {
+      "name": "forward-vertex",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "entry": "vertexMain",
+      "stage": "vertex",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "wgsl",
+        "-entry",
+        "vertexMain",
+        "-stage",
+        "vertex",
+        "-O2",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\forward-vertex.wgsl",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\forward-vertex.reflection.json"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "milliseconds": 250.1971,
+      "outputExists": true,
+      "reflectionExists": true,
+      "outputBytes": 2719,
+      "outputSha256": "c9892626bd2b19a917c978dfea7850317ef0ecd183d9390cfaeb426afdcaa0be",
+      "stdout": "forward-vertex.stdout.txt",
+      "stderr": "forward-vertex.stderr.txt"
+    },
+    {
+      "name": "forward-fragment",
+      "source": "assets/shaders/w66-forward/forward.slang",
+      "sourceSha256": "b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6",
+      "entry": "fragmentMain",
+      "stage": "fragment",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\w66-forward\\forward.slang",
+        "-target",
+        "wgsl",
+        "-entry",
+        "fragmentMain",
+        "-stage",
+        "fragment",
+        "-O2",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\forward-fragment.wgsl",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\forward-fragment.reflection.json"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "milliseconds": 274.3071,
+      "outputExists": true,
+      "reflectionExists": true,
+      "outputBytes": 8420,
+      "outputSha256": "b141575151b006cf023602d62aa9e4fd780fcac7c6c662019ccdc88b027b2762",
+      "stdout": "forward-fragment.stdout.txt",
+      "stderr": "forward-fragment.stderr.txt"
+    },
+    {
+      "name": "hdr-fragment",
+      "source": "assets/shaders/pipeline/hdr.slang",
+      "sourceSha256": "7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a",
+      "entry": "fragmentHdrMain",
+      "stage": "fragment",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\assets\\shaders\\pipeline\\hdr.slang",
+        "-target",
+        "wgsl",
+        "-entry",
+        "fragmentHdrMain",
+        "-stage",
+        "fragment",
+        "-O2",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\hdr-fragment.wgsl",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\hdr-fragment.reflection.json"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "milliseconds": 235.8889,
+      "outputExists": true,
+      "reflectionExists": true,
+      "outputBytes": 7455,
+      "outputSha256": "dcd08f4bb19c9f15df5d4659c71a798a3700b03da8d0d40a4a85107dc1bc0dff",
+      "stdout": "hdr-fragment.stdout.txt",
+      "stderr": "hdr-fragment.stderr.txt"
+    },
+    {
+      "name": "generated-bloom-compose",
+      "source": "artifacts/line-renderer/video-v1/cook/cook-0011/post.slang",
+      "sourceSha256": "1cf55805b8ca8f8f4778737ac97d457946d4b719feeed5489bbe193c0c3a6f35",
+      "entry": "authoredMain",
+      "stage": "compute",
+      "arguments": [
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\line-renderer\\video-v1\\cook\\cook-0011\\post.slang",
+        "-target",
+        "wgsl",
+        "-entry",
+        "authoredMain",
+        "-stage",
+        "compute",
+        "-O2",
+        "-o",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\generated-bloom-compose.wgsl",
+        "-reflection-json",
+        "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\webgpu-feasibility-20261010\\shader-probe\\generated-bloom-compose.reflection.json"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "milliseconds": 297.6995,
+      "outputExists": true,
+      "reflectionExists": true,
+      "outputBytes": 10237,
+      "outputSha256": "89fcfdb4b70fe6dca525425fa8df7a82fb4902430a68f4cf55d26c913dbfeba0",
+      "stdout": "generated-bloom-compose.stdout.txt",
+      "stderr": "generated-bloom-compose.stderr.txt"
+    }
+  ]
+}
