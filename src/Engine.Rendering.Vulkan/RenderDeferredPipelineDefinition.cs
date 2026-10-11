@@ -70,7 +70,29 @@ public sealed class RenderDeferredPipelineDefinition
             var layer = pair.Value;
             if (layer is null || pair.Key != layer.Id || layer.ProducerId == id || layer.ProducerId == "guides-" + PostShaderPackage.Hash(System.Text.Encoding.UTF8.GetBytes(id))[..32] || Outputs.Values.Any(o => o.ProducerId == layer.ProducerId))
                 throw new RenderContractException("DEFERRED_LAYER_ID");
-            if (layer.Package.Layout.ContentSha256 != defaultGeometry.Layout.ContentSha256) throw new RenderContractException("DEFERRED_LAYOUT_MISMATCH: " + pair.Key);
+            // CPU deformation correspondence is consumed by the primary Motion
+            // merge. An independent layer cannot introduce an unsupported baseline.
+            if(layer.Package.Layout.UsesDeformationMotion&&!defaultGeometry.Layout.UsesDeformationMotion)
+                throw new RenderContractException("CPU_DEFORMATION_PRIMARY_LAYOUT_REQUIRED");
+            if(layer.DefaultGeometry is null)
+            {
+                if(layer.Package.Layout.ContentSha256!=defaultGeometry.Layout.ContentSha256)
+                    throw new RenderContractException("DEFERRED_LAYOUT_MISMATCH: "+pair.Key);
+            }
+            else
+            {
+                // Independent attachment storage keeps the same Scene Material intent;
+                // the layout can change, while shader identities and named assignments cannot.
+                var layerPrograms=layer.GeometryPrograms!;
+                if(layer.DefaultGeometry.Fragment.IrSha256!=defaultGeometry.Fragment.IrSha256
+                    ||layer.DefaultGeometry.Vertex.IrSha256!=defaultGeometry.Vertex.IrSha256
+                    ||!layerPrograms.Keys.OrderBy(k=>k,StringComparer.Ordinal).SequenceEqual(owned.Keys.OrderBy(k=>k,StringComparer.Ordinal)))
+                    throw new RenderContractException("DEFERRED_LAYER_GEOMETRY_PROGRAMS: "+pair.Key);
+                foreach(var program in owned)
+                    if(layerPrograms[program.Key].Fragment.IrSha256!=program.Value.Fragment.IrSha256
+                        ||layerPrograms[program.Key].Vertex.IrSha256!=program.Value.Vertex.IrSha256)
+                        throw new RenderContractException("DEFERRED_LAYER_GEOMETRY_PROGRAMS: "+pair.Key+":"+program.Key);
+            }
             foreach (var shadow in layer.Binding.Shadows.Values) if (shadow.SceneId != sceneId) throw new RenderContractException("RENDER_SHADOW_SCENE");
             layerMap.Add(pair.Key, layer);
         }

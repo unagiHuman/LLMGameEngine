@@ -20,12 +20,31 @@ public sealed unsafe partial class ForwardRenderer
         _meshes.TryGetValue(mesh.Id,out var old);
         if(!_legacyCpuPreparation&&old is not null&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
         {_cpuMeshByteReuses++;return;}
-        byte[] vertices=vertexData.ToArray(),indices=indexData.ToArray();string hash;
-        if(_legacyCpuPreparation)hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));
+        byte[]? vertices=null,indices=null;string hash;
+        if(_legacyCpuPreparation)
+        {vertices=vertexData.ToArray();indices=indexData.ToArray();hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));}
         else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);hash=Convert.ToHexStringLower(content.GetHashAndReset());}
         _cpuMeshHashes++;
         if(old is not null&&old.Hash==hash)
-        {if(!_legacyCpuPreparation){old.VertexBytes=vertices;old.IndexBytes=indices;}return;}
+        {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
+        // The synchronous owner has already observed its previous Fence before EnsureMesh.
+        // A fixed-size deformation can therefore overwrite only the existing vertex buffer.
+        // Pending/recording GPU slots, changed topology and legacy comparison keep the full
+        // replacement path. Declared asset hashes never substitute for exact index bytes.
+        if(!_legacyCpuPreparation&&old is not null&&_recordingGpuFrame is null&&!HasPendingGpuFrames
+            &&_completed==_submitted&&old.Vertices.Bytes==(ulong)vertexData.Length
+            &&old.VertexBytes.Length==vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length
+            &&old.IndexCount==(uint)mesh.Indices.Length&&indexData.SequenceEqual(old.IndexBytes))
+        {
+            _preparedPreview=null;
+            Write(old.Vertices,vertexData);
+            // Publish new CPU bytes/content identity only after Map/copy/Unmap succeeded.
+            // A failed write cannot issue a false new-content receipt or reuse counter.
+            vertexData.CopyTo(old.VertexBytes);old.Hash=hash;
+            _cpuMeshVertexOnlyUpdates++;_cpuMeshVertexOnlyUploadBytes+=vertexData.Length;_cpuMeshIndexUploadReuses++;
+            return;
+        }
+        vertices??=vertexData.ToArray();indices??=indexData.ToArray();
         _preparedPreview=null;
         var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,Vertices=Buffer((ulong)vertices.Length,BufferUsageFlags.VertexBufferBit),Indices=Buffer((ulong)indices.Length,BufferUsageFlags.IndexBufferBit),VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices};Write(target.Vertices,vertices);Write(target.Indices,indices);
         if(old is not null){Free(old.Vertices);Free(old.Indices);}_meshes[mesh.Id]=target;
@@ -148,9 +167,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(uiCount>0){_vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,_uiPipeline);VkBuffer buffer=_ui.Handle;ulong offset=0;_vk.CmdBindVertexBuffers(_command,0,1,in buffer,in offset);_vk.CmdDraw(_command,uiCount,1,0,0);draws++;}
     }
-    private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count)
+    private void Draw(ForwardScene scene,ForwardInstance instance,int first,int count,bool deformationMotion=false)
     {
-        string meshId=scene.Meshes[instance.MeshIndex].Id;var mesh=_meshes[meshId];VkBuffer* buffers=stackalloc VkBuffer[2];buffers[0]=_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle;buffers[1]=_instances.Handle;ulong* offsets=stackalloc ulong[2];offsets[0]=0;offsets[1]=(ulong)(first*160);_vk.CmdBindVertexBuffers(_command,0,2,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
+        string meshId=scene.Meshes[instance.MeshIndex].Id;var mesh=_meshes[meshId];VkBuffer* buffers=stackalloc VkBuffer[3];buffers[0]=_geometryStreams.TryGetValue(meshId,out var generated)?generated.Safe.Handle:mesh.Vertices.Handle;buffers[1]=_instances.Handle;ulong* offsets=stackalloc ulong[3];offsets[0]=0;offsets[1]=(ulong)(first*160);offsets[2]=0;
+        if(deformationMotion)buffers[2]=scene.Meshes[instance.MeshIndex].FixedTopologyMotion
+            ?(_cpuDeformationVertices.TryGetValue(meshId,out var previous)?previous.Handle:throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"))
+            :(_cpuDeformationZero?.Handle??throw new RenderContractException("CPU_DEFORMATION_MOTION_NOT_PREPARED"));
+        _vk.CmdBindVertexBuffers(_command,0,deformationMotion?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,mesh.Indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
     }
     private void Apply(GraphBarrier barrier,ShadowTarget shadow)
     {

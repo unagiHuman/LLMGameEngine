@@ -289,6 +289,7 @@ public sealed unsafe partial class ForwardRenderer
         var motionFrame=PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);
         if(resetReason is not null)ResetFrameTemporalHistory(resetReason,_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change"));
         var motionTable=PrepareMotionTable(motionFrame,resetReason is null);
+        PrepareCpuDeformationMotion(input,motionFrame,motionTable);
         ProfileMark("pipeline-motion-prepare");
         PreparedDeferredFrame? deferredFrame=null;
         if(FusedDeferredFrame)deferredFrame=PrepareDeferredFrame(input,preparedSource?new PreparedFrameAssets(input):null);

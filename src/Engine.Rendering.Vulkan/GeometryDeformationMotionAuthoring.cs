@@ -86,7 +86,7 @@ public static class GeometryDeformationMotionAuthoring
         var record=g.Call<ShaderFloat4>("geometryMotionRecord",null,ShaderValue.From(identity),ShaderValue.From(g.Constant(new Vector2(objectId&65535u,objectId>>16))),ShaderValue.From(uv),
             ShaderValue.From(projection.Uv),ShaderValue.From(projection.DeviceDepth),ShaderValue.From(projection.Valid),
             ShaderValue.From(rigid.PreviousUv),ShaderValue.From(rigid.PreviousDeviceDepth),ShaderValue.From(rigid.Valid));
-        var shader=b.Build("geometryDeformationMotion",record);
+        var shader=b.Build("geometryDeformationMotion",CpuDeformationMotionAuthoring.Merge(b,view,screen,motion,record));
         var output=composer.Resources.StorageBuffer(id+"-motion",RenderBufferExtent.Render,lifetime:motionLifetime);
         composer.Compute(id,output,shader);composer.Resources.StoreHistory(history,vertices);
         return new(meshId,grid,id,history,output,shader);

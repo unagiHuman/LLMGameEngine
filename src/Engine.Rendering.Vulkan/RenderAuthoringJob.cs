@@ -16,6 +16,11 @@ public sealed class RenderAuthoringComposer
     internal string? Subject { get; private set; }
     public RenderTargetCompositionBuilder Graph { get; } = new();
     public ColorPipelineBuilder Resources => Graph.Colors;
+    /// <summary>Release the bounded development Cook cache at an explicit authoring
+    /// phase boundary. Previously returned owned packages and graph declarations remain
+    /// valid; later repeated recipes may load from disk or compile again. No files,
+    /// runtime GPU resources, counters or pipeline declarations are removed.</summary>
+    public void ReleaseCookCache()=>cooker.BeginJob();
     internal RenderAuthoringComposer(ShaderDevelopmentCooker cooker, CancellationToken cancellation,ShaderProgram? defaultSurface=null)
     { this.cooker = cooker; this.cancellation = cancellation;this.defaultSurface=defaultSurface; }
     public RenderForwardOutputs Forward(string id, string sceneId, string viewId) => Graph.Forward(id, sceneId, viewId);
@@ -50,11 +55,22 @@ public sealed class RenderAuthoringComposer
         foreach(var layer in layers??Array.Empty<RenderDeferredLayerAuthoringDefinition>())
         {
             if(layer is null||layer.Lighting is null||layer.Selection is null||layerDefinitions.ContainsKey(layer.Id))throw new RenderContractException("DEFERRED_LAYER_ID");
-            if(layer.Lighting.Layout.ContentSha256!=lighting.Layout.ContentSha256)throw new RenderContractException("DEFERRED_LAYOUT_MISMATCH: "+layer.Id);
             foreach(var shadow in layer.Lighting.Binding.Shadows.Values)
                 if(!shadows.TryGetValue(shadow.Id,out var declared)||!ReferenceEquals(declared,shadow))throw new RenderContractException("RENDER_SHADOW_OWNER");
             Subject="deferred-layer:"+layer.Id;
-            layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,layer.Lighting.Binding));
+            if(layer.Lighting.Layout.ContentSha256==lighting.Layout.ContentSha256)
+                layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,layer.Lighting.Binding));
+            else
+            {
+                // The author selected a different layer layout. Re-cook the identical
+                // Material surfaces for that explicit packing; no fields are silently
+                // removed and the primary packages keep their original byte path.
+                var layerGeometry=cooker.CookGBuffer(defaultSurface??this.defaultSurface??MaterialShaderAuthoring.SurfaceFragment(),layer.Lighting.Layout,cancellation:cancellation).Package;
+                var layerPrograms=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
+                foreach(var program in programs)layerPrograms.Add(program.Key,cooker.CookGBuffer(program.Value.Fragment,layer.Lighting.Layout,cancellation:cancellation).Package);
+                layerDefinitions.Add(layer.Id,new(layer.Id,layer.Selection,cooker.CookGBufferLighting(layer.Lighting,cancellation).Package,
+                    layer.Lighting.Binding,layerGeometry,layerPrograms));
+            }
         }
         var definition=new RenderDeferredPipelineDefinition(id,sceneId,viewId,geometry,light,lighting.Binding,named,memoryBudget,guides,extra,guideStorage,layerDefinitions);
         var result=Graph.Deferred(id,sceneId,viewId,definition);deferred=definition;return result;

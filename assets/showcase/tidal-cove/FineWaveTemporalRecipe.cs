@@ -60,13 +60,12 @@ internal sealed partial class TidalCovePipeline
         return g.Multiply(colorConfidence, normalConfidence);
     }
 
-    // This CPU-authored mesh deforms without a rigid previous-pose model.
-    // Explicitly reject its history rather than pretending its identity transform
-    // supplies correct motion. Water keeps successful-vertex Motion and History.
+    // Explicit legacy mode retains the old history rejection. The opted-in CPU mesh
+    // uses owner-completed vertices interpolated by the current raster triangle.
     private ShaderExpr<ShaderFloat> ShoreFoamHistoryConfidence(RenderShaderBuilder b,
         TemporalSurfaceAppearanceContext current,ShaderExpr<ShaderFloat> confidence)
     {
-        if(!scene.OpaqueShoreFoamClumps) return confidence;
+        if(!scene.OpaqueShoreFoamClumps||ShoreFoamClumpRecipe.DeformationMotionEnabled) return confidence;
         var g=b.Graph;
         var id=current.CurrentIdentity ?? throw new RenderContractException("TIDAL_TEMPORAL_IDENTITY_REQUIRED");
         var low=g.Subtract(g.Component(id,0),g.Constant((float)(scene.ShoreFoamObjectId&65535u)));

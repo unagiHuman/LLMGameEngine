@@ -19,8 +19,8 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v84";
-    public const int ColorPlanSchemaVersion = 28;
+    public const string ApiVersion = "render-authoring-v85";
+    public const int ColorPlanSchemaVersion = 29;
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
@@ -166,6 +166,17 @@ public static class RenderingAuthoringCatalog
             ["spec/render-composition-v1.md", "spec/render-view-inputs-v1.md", "spec/general-render-passes-v1.md", "spec/lens-psf-v1.md", "spec/vfx-campfire-v1.md"],
             "b.Build(b.ToneMap(\"tone\",c));",
             "One View. Lens:linear HDR/fraction[0,1]/zero-outside; normalized RGB pupil PSF; finite direct convolution, not image FFT. Bloom:levels0..4/radius128;MaximumPrefilterLevel1..2(default2);L3 default5Pass6Buffer, limit1=6Pass7Buffer;max7Pass8Buffer; Heat:offset0..8px/1Pass/foreground clipped; artistic HDR response."),
+        new("geometry.cpu-deformation-motion", "authoring", "implemented-limited",
+            "Previous successful indexed CPU surface correspondence; current raster triangle interpolation.",
+            ["ForwardMesh.FixedTopologyMotion", "RenderMotionFrame.TryGetPreviousDeformationWorldVertices", "RenderGBufferLayout.StandardHalfWithSurfaceUvAndDeformation", "RenderGBufferChannel.PreviousWorldX/PreviousWorldY/PreviousWorldZ/DeformationValid", "CpuDeformationMotionAuthoring.Merge", "ForwardRenderer.InspectCpuDeformationMotion"],
+            ["opted-in CPU indexed Mesh", "exact same vertex count/indices and instance incarnation", "completed previous owner / World / Camera"],
+            ["previous World XYZ and validity raster attachment", "previous UV / device depth / correspondence validity"],
+            ["Vulkan Deferred vertex/Fragment", "Compute"], ["RGBA32F raster attachment", "owner vertex buffer"], ["forward-v1", "surface-data-v1"],
+            [new("additionalAuthorPasses",0,"entries when merged"),new("additionalNumericHistories",0,"entries"),new("attachmentBytesPerPixel",16,"bytes"),new("gpuFramesInFlight",1,"completed owner")],
+            ["GPU2/scheduled baseline", "multiple instances per opted-in Mesh", "GPU-generated streams", "changing vertex/index correspondence", "skin/custom vertex deformation", "saved previous runtime baseline", "other Target certification"],
+            ["spec/cpu-deformation-motion-v1.md"],
+            "mesh = mesh with { FixedTopologyMotion = true }; // select the deformation GBuffer layout and Merge in the existing Motion shader",
+            "Explicit CPU contract. Old layouts/source/32-byte vertices remain unchanged; cold/reset/topology/incarnation invalidate correspondence. No extra authored Pass or History."),
         new("pipeline.surface-data", "declaration", "implemented-limited",
             "Surface guides.",
             ["RenderForwardOutputs.Normal/Roughness", "RenderDeferredOutputs.Depth/Normal/Roughness/Motion", "RenderDeferredGuidesAuthoring.Definition", "ColorSampleBinding.Normal/Roughness", "RenderShaderBuilder.Normal/Roughness", "RenderShaderBuilder.NormalBuffer/RoughnessBuffer", "ShaderGraphBuilder.SampleNormal/SampleRoughness", "RenderDeferredOutputs.Attachment", "RenderGBufferLayout.StandardHalfWithSurfaceUv", "RenderGBufferChannel.SurfaceUvX/SurfaceUvY"],
@@ -251,14 +262,14 @@ public static class RenderingAuthoringCatalog
             "Slang. CompactJson keeps the full JSON tree in a separate Cook/cache recipe; legacy bytes unchanged. compiler-free Load."),
         new("development.authoring-job", "development", "implemented-limited",
             "Lighting batch/Reload.",
-            ["RenderAuthoringJob", "RenderAuthoringComposer", "RenderAuthoringJob.Build", "RenderAuthoringJob.TryApply", "RenderAuthoringJob.SetParameters", "RenderAuthoringJob.SetDeferredLightingBatch/ReloadDeferredLighting", "RenderAuthoringJob.SaveCurrent", "IStaticProbePipelineAuthor", "RenderAuthoringComposer.Deferred(outputs)", "RenderDeferredOutputs.Lighting/Layers", "ForwardRenderer.InspectDeferredOutput/ReadDeferredOutput/InspectDeferredLayer/ReadDeferredLayerGBuffer/ReadDeferredLayerLighting", "RenderDeferredGuideStorage.GBufferImage", "RenderAuthoringComposer.Deferred(layers)", "RenderSceneSelection", "RenderGBufferLayout.StandardHalf", "RenderGBufferAttachmentFormat", "RenderGBufferAttachment.StorageFormat/BytesPerPixel"],
+            ["RenderAuthoringJob", "RenderAuthoringComposer", "RenderAuthoringJob.Build", "RenderAuthoringJob.TryApply", "RenderAuthoringJob.SetParameters", "RenderAuthoringJob.SetDeferredLightingBatch/ReloadDeferredLighting", "RenderAuthoringJob.SaveCurrent", "IStaticProbePipelineAuthor", "RenderAuthoringComposer.Deferred(outputs)", "RenderDeferredOutputs.Lighting/Layers", "ForwardRenderer.InspectDeferredOutput/ReadDeferredOutput/InspectDeferredLayer/ReadDeferredLayerGBuffer/ReadDeferredLayerLighting", "RenderDeferredGuideStorage.GBufferImage", "RenderAuthoringComposer.Deferred(layers)", "RenderDeferredLayerDefinition.DefaultGeometry/GeometryPrograms", "RenderAuthoringComposer.ReleaseCookCache", "RenderSceneSelection", "RenderGBufferLayout.StandardHalf", "RenderGBufferAttachmentFormat", "RenderGBufferAttachment.StorageFormat/BytesPerPixel"],
             ["Shader", "Scene/ID", "Revision", "Profile/Capability", "C#"],
             ["diagnostics", "ColorPipelinePlan/MaterialProgramLibrary", "DPV"], [],
             ["Pass/Resource", "Kind samples"], ["forward-v1"], [new("lightingOutputs",4,"per Deferred"),new("sameViewLayers",1,"per Deferred")],
             ["watch/async", "success warm History", "Compile != Runtime", "values != GPU proof", "atomic Scene/GPU"],
             ["src/Engine.Rendering.Vulkan/RenderAuthoringJob.cs", "plans/llm-rendering-authoring-roadmap.md", "spec/surface-lighting-authoring-v1.md", "spec/water-surface-and-fft-v1.md"],
             "job.SetDeferredLightingBatch(s,s.Revision,main,outputs);",
-            "Atomic Reload/old hold; layers:same-view-deferred-layer-v1/fused Windows; half<=65504; raw normals quantized."),
+            "Atomic Reload/old hold; layers:same-view-deferred-layer-v1/fused Windows; explicit own layout/products preserve Material IR/key assignment; owned Geometry9/Plan29. ReleaseCookCache retains owned graph products and disk cache, bounded32/64MiB. half<=65504; raw normals quantized."),
     ];
 
     /// <summary>Each request owns its returned arrays; callers cannot mutate the registered contracts.</summary>

@@ -351,8 +351,8 @@ internal sealed partial class TidalCovePipeline
                     var coastal = CoastalTemporalSample(b, TemporalWorldUv(b, rest), terrain,
                         renderedDetailClock: geometryDetailTime?.Expression, heightfieldRest: rest);
                     var rim = ApplyWaterlineRelief(b, coastal.Surface.Surface, coastal.Ground, geometryDetailTime!.Expression);
-                    var sample = ApplyFoamTailRelief(b, rim.Surface, coastal.Contact, coastal.Ground, geometryDetailTime?.Expression);
-                    var folded = ContinuousCrestRecipe.Fold(b, rest, sample, coastal.Ground, geometrySurfPhase!.Expression);
+                    var folded = ContinuousCrestRecipe.Fold(b, rest, rim.Surface, coastal.Ground, geometrySurfPhase!.Expression);
+                    folded = ApplyFoamTailRelief(b, folded, coastal.Contact, terrain.SampleWithGradient(folded.Position), geometryDetailTime?.Expression);
                     // Generic geometry stores local numerical coordinates. This identity
                     // instance projects WorldPosition explicitly, as the existing fixed
                     // OceanSurfaceRecipe does; no implicit semantic cast is introduced.
@@ -400,11 +400,17 @@ internal sealed partial class TidalCovePipeline
             else forwardCaustics=BuildForwardCaustics(c,geometry);
         }
         RegisterMaterials(c);
-        var layout = underwater ? RenderGBufferLayout.StandardHalf : RenderGBufferLayout.StandardHalfWithSurfaceUv;
+        var layout = underwater ? RenderGBufferLayout.StandardHalf
+            : scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled
+                ? RenderGBufferLayout.StandardHalfWithSurfaceUvAndDeformation : RenderGBufferLayout.StandardHalfWithSurfaceUv;
         var view = c.Deferred("tidal-view", "world", "view", Lighting("tidalMainLighting", layout, shadow),
             memoryBudget: RenderDeferredPipelineDefinition.MaximumMemoryBudget,
             guideStorage: RenderDeferredGuideStorage.GBufferImage,
-            layers: [new("background", RenderSceneSelection.Exclude(1), Lighting("tidalBackgroundLighting", layout, shadow))]);
+            layers: [new("background", RenderSceneSelection.Exclude(1), Lighting("tidalBackgroundLighting",
+                scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled ? RenderGBufferLayout.StandardHalf : layout, shadow))]);
+        // Main and background now retain distinct owned raster products. Release only
+        // the optional development cache before authoring Color/Compute; keep its 32/64MiB cap.
+        if(scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled)c.ReleaseCookCache();
         continuousCrestView = scene.ContinuousCrest ? view : null;
         if (ShadowDiagnostic) return view.Color;
         var background = view.Layers["background"];
@@ -1068,10 +1074,10 @@ internal sealed partial class TidalCovePipeline
         private readonly RenderShaderBuilder b;
         private readonly ShaderSampled2D texture;
         internal const float HoleTileMetres=2.6f, BridgeTileMetres=.70f;
-        internal ShoreFoamPattern(RenderShaderBuilder shader,string name)
+        internal ShoreFoamPattern(RenderShaderBuilder shader,string name,bool geometryOnly=false)
         {
             b=shader;texture=b.Texture(name,ReferenceFoamDetail.Texture);
-            Native(b.Graph,"tidalFoamPatternLod",ShaderValueType.Float,ShaderSemantic.None,
+            if(!geometryOnly) Native(b.Graph,"tidalFoamPatternLod",ShaderValueType.Float,ShaderSemantic.None,
                 [new("footprint",ShaderValueType.Float),new("scale",ShaderValueType.Float)],
                 "clamp(log2(max(footprint*128.0/scale,1.0)),0.0,7.0)",[ShaderStage.Compute,ShaderStage.Fragment]);
         }
@@ -1132,6 +1138,72 @@ internal sealed partial class TidalCovePipeline
         {
             var g=b.Graph;var t=g.Saturate(g.Divide(g.Subtract(value,low),g.Subtract(high,low)));
             return g.Multiply(g.Multiply(t,t),g.Subtract(g.Constant(3f),g.Scale(t,g.Constant(2f))));
+        }
+
+        // The coarse Geometry evaluates the same transported coordinates and age
+        // thresholds as RearCoverage. Small pores remain filtered material detail.
+        // Derivatives are of this exact bilinear mip, including all moving thresholds.
+        internal (ShaderExpr<ShaderFloat> Height,ShaderExpr<ShaderFloat2> Gradient) RearGeometry(
+            FoamCohortSample cohort,ShaderWaterFoamMaterialSample material,
+            ShaderExpr<ShaderFloat2> coverageGradient)
+        {
+            var g=b.Graph;
+            Native(g,"tidalFoamPatternCell",ShaderValueType.Float4,ShaderSemantic.None,
+                [new("coordinate",ShaderValueType.Float2),new("scale",ShaderValueType.Float),new("lod",ShaderValueType.Float)],
+                "float4((floor(frac(coordinate/scale)*(128.0/exp2(lod))-0.5)+0.5)/(128.0/exp2(lod)),frac(frac(coordinate/scale)*(128.0/exp2(lod))-0.5))");
+            ShaderExpr<ShaderFloat2> Pair(ShaderExpr<ShaderFloat> x,ShaderExpr<ShaderFloat> y)
+                =>g.Add(g.Scale(g.Constant(Vector2.UnitX),x),g.Scale(g.Constant(Vector2.UnitY),y));
+            (ShaderExpr<ShaderFloat> Value,ShaderExpr<ShaderFloat2> Gradient) Smooth(
+                ShaderExpr<ShaderFloat> value,ShaderExpr<ShaderFloat2> gradient,
+                ShaderExpr<ShaderFloat> low,ShaderExpr<ShaderFloat2> lowGradient,float width)
+            {
+                var u=g.Saturate(g.Scale(g.Subtract(value,low),g.Constant(1/width)));
+                var response=g.Multiply(g.Multiply(u,u),g.Subtract(g.Constant(3f),g.Scale(u,g.Constant(2f))));
+                var derivative=g.Scale(g.Multiply(u,g.Subtract(g.Constant(1f),u)),g.Constant(6/width));
+                return(response,g.Scale(g.Subtract(gradient,lowGradient),derivative));
+            }
+            (ShaderExpr<ShaderFloat> Value,ShaderExpr<ShaderFloat2> Gradient) TextureJet(float scale,float lod,Vector3 channel)
+            {
+                var cell=g.Call<ShaderFloat4>("tidalFoamPatternCell",null,ShaderValue.From(material.MaterialCoordinate),
+                    ShaderValue.From(g.Constant(scale)),ShaderValue.From(g.Constant(lod)));
+                var uv=Pair(g.Component(cell,0),g.Component(cell,1));
+                float n=128/MathF.Pow(2,lod);
+                ShaderExpr<ShaderFloat> Tap(int x,int y)=>Channel(g.Sample(texture,
+                    g.Add(uv,g.Constant(new Vector2(x/n,y/n))),g.Constant(lod)),channel);
+                var a=Tap(0,0);var c=Tap(0,1);var d=Tap(1,1);var bb=Tap(1,0);
+                var fx=g.Component(cell,2);var fy=g.Component(cell,3);
+                var value=g.Lerp(g.Lerp(a,bb,fx),g.Lerp(c,d,fx),fy);
+                var du=g.Scale(g.Lerp(g.Subtract(bb,a),g.Subtract(d,c),fy),g.Constant(n/scale));
+                var dv=g.Scale(g.Lerp(g.Subtract(c,a),g.Subtract(d,bb),fx),g.Constant(n/scale));
+                var j=cohort.RawMaterialGradient;
+                return(value,Pair(g.Add(g.Multiply(du,g.Component(j,0)),g.Multiply(dv,g.Component(j,2))),
+                    g.Add(g.Multiply(du,g.Component(j,1)),g.Multiply(dv,g.Component(j,3)))));
+            }
+            var zero=g.Constant(Vector2.Zero);
+            var age=Smooth(material.Age,cohort.AgeGradient,g.Constant(.25f),zero,4.25f);
+            var holes=TextureJet(HoleTileMetres,4,Vector3.UnitZ);
+            var bridges=TextureJet(BridgeTileMetres,6,Vector3.UnitX);
+            // Stretch already deforms the material coordinate map. Avoid a second
+            // strain-threshold heuristic whose spatial derivative needs a Hessian.
+            var threshold=g.Add(g.Constant(.20f),g.Add(g.Scale(age.Value,g.Constant(.34f)),
+                g.Scale(g.Subtract(g.Constant(1f),material.Coverage),g.Constant(.12f))));
+            var thresholdGradient=g.Subtract(g.Scale(age.Gradient,g.Constant(.34f)),g.Scale(coverageGradient,g.Constant(.12f)));
+            const float geometryFootprint=2*24f/112f;
+            var open=Smooth(holes.Value,holes.Gradient,threshold,thresholdGradient,
+                .035f+geometryFootprint/HoleTileMetres*.20f);
+            var bridgeThreshold=g.Add(g.Constant(.08f),g.Scale(age.Value,g.Constant(.28f)));
+            var bridge=Smooth(bridges.Value,bridges.Gradient,bridgeThreshold,g.Scale(age.Gradient,g.Constant(.28f)),.10f);
+            var bridgeWeight=g.Lerp(g.Constant(1f),bridge.Value,age.Value);
+            var bridgeGradient=g.Add(g.Scale(age.Gradient,g.Subtract(bridge.Value,g.Constant(1f))),g.Scale(bridge.Gradient,age.Value));
+            var live=Smooth(material.Coverage,coverageGradient,g.Constant(.018f),zero,.142f);
+            var mask=g.Multiply(open.Value,bridgeWeight);
+            var maskGradient=g.Add(g.Scale(open.Gradient,bridgeWeight),g.Scale(bridgeGradient,open.Value));
+            var rim=g.Scale(g.Multiply(open.Value,g.Subtract(g.Constant(1f),open.Value)),g.Constant(4f));
+            var rimGradient=g.Scale(open.Gradient,g.Subtract(g.Constant(4f),g.Scale(open.Value,g.Constant(8f))));
+            var body=g.Add(g.Scale(mask,g.Constant(.025f)),g.Scale(g.Multiply(rim,bridgeWeight),g.Constant(.070f)));
+            var bodyGradient=g.Add(g.Scale(maskGradient,g.Constant(.025f)),
+                g.Scale(g.Add(g.Scale(rimGradient,bridgeWeight),g.Scale(bridgeGradient,rim)),g.Constant(.070f)));
+            return(g.Multiply(body,live.Value),g.Add(g.Scale(bodyGradient,live.Value),g.Scale(live.Gradient,body)));
         }
     }
 
@@ -1227,7 +1299,7 @@ internal sealed partial class TidalCovePipeline
                     var materialFootprint=g.Multiply(footprint,g.Lerp(g.Constant(1f),g.Component(metrics,0),g.Component(metrics,3)));
                     var strain=g.Multiply(g.Component(metrics,3),FoamStageSmooth(b,g.Component(metrics,2),1.1f,2.5f));
                     oldDetail=pattern is null ? detail!.SampleDeformedMaterialCoverage(transported,footprint,oldOptions)
-                        : pattern.RearCoverage(transported.Material,materialFootprint,strain);
+                        : pattern.RearCoverage(transported.Material,materialFootprint,g.Constant(0f));
                     freshDetail=pattern is null ? detail!.SampleDeformedMaterialCoverage(identity,footprint,birthOptions)
                         : pattern.BirthCoverage(fresh,footprint,birthOptions.Detail);
                 }

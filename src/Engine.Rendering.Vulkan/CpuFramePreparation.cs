@@ -11,6 +11,12 @@ public sealed record RenderCpuPreparationObservation(string Mode,long FrameIsola
 {
     public Dictionary<string,string> MeshContentSha256{get;init;}=new(StringComparer.Ordinal);
     public long ValidatedFrameReuses {get;init;}
+    /// <summary>Successful fixed-size vertex writes after the previous completed Fence, preserving both native mesh buffers.</summary>
+    public long MeshVertexOnlyUpdates {get;init;}
+    /// <summary>Bytes in those successful CPU vertex writes; not GPU execution or image-transfer bytes.</summary>
+    public long MeshVertexOnlyUploadBytes {get;init;}
+    /// <summary>Unchanged exact index payloads whose native upload was omitted during a vertex-only update.</summary>
+    public long MeshIndexUploadReuses {get;init;}
 }
 
 public sealed unsafe partial class ForwardRenderer
@@ -18,6 +24,7 @@ public sealed unsafe partial class ForwardRenderer
     // Comparison only: choose once for this renderer, never by Tick or by authored Sample identity.
     private readonly bool _legacyCpuPreparation=Environment.GetEnvironmentVariable("ENGINE_RENDER_LEGACY_CPU_PREPARATION")=="1";
     private long _cpuValidatedFrameReuses;
+    private long _cpuMeshVertexOnlyUpdates,_cpuMeshVertexOnlyUploadBytes,_cpuMeshIndexUploadReuses;
     private long _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
         _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
         _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses;
@@ -27,7 +34,9 @@ public sealed unsafe partial class ForwardRenderer
             _cpuFrameIsolations,_cpuFrameValidations,_cpuMaterialValidations,_cpuPreparedSourceReuses,
             _cpuMeshHashes,_cpuMeshByteReuses,_cpuInstancePacks,_cpuInstancePackReuses,_cpuInstanceUploads,
             _cpuInstanceUploadReuses,_cpuUniformUploads,_cpuUniformUploadReuses)
-        {MeshContentSha256=_meshes.ToDictionary(p=>p.Key,p=>p.Value.Hash,StringComparer.Ordinal),ValidatedFrameReuses=_cpuValidatedFrameReuses};
+        {MeshContentSha256=_meshes.ToDictionary(p=>p.Key,p=>p.Value.Hash,StringComparer.Ordinal),ValidatedFrameReuses=_cpuValidatedFrameReuses,
+            MeshVertexOnlyUpdates=_cpuMeshVertexOnlyUpdates,MeshVertexOnlyUploadBytes=_cpuMeshVertexOnlyUploadBytes,
+            MeshIndexUploadReuses=_cpuMeshIndexUploadReuses};
     }
     // This proof is constructed only after the private snapshot passed all public frame/material checks and
     // native asset preparation. It is valid for this exact input in the current synchronous Draw only.

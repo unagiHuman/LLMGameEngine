@@ -30,13 +30,41 @@ public sealed unsafe partial class ForwardRenderer
     private NativeImage PipelineDepth => IsDeferred ? GBuffer(_deferredGeometry!).Depth! : _depth;
     private NativeImage PipelineObjectIds => IsDeferred ? GBuffer(_deferredGeometry!).Ids! : _ids;
     private const string DeferredGuideBuffer = "deferred-guide-buffer";
+    private long DeferredLogicalBytes(RenderDeferredPipelineDefinition definition,int width,int height)
+    {
+        try
+        {
+            // The declaration conservatively assigns a map to each lighting producer.
+            // Only an exact Material owner that the native producer will borrow can
+            // replace those maps. Outputs already exclude their shared source maps.
+            long logical=definition.LogicalBytes(width,height,(int)DepthBytes,includeSurfaceGuides:_usesSurfaceData,includeGuideImage:UsesSurfaceImage);
+            logical=checked(logical-DeferredBorrowedMaterialShadowBytes(definition.SceneId,definition.GeometryPrograms,definition.Binding));
+            foreach(var layer in definition.Layers.Values)
+                logical=checked(logical-DeferredBorrowedMaterialShadowBytes(definition.SceneId,layer.GeometryPrograms??definition.GeometryPrograms,layer.Binding));
+            return checked(logical+_directionalShadows.Values.Sum(shadow=>Enumerable.Range(0,shadow.Maps.Length).Sum(index=>
+                checked((long)ShadowMapSize(shadow.Definition,index)*ShadowMapSize(shadow.Definition,index)*DepthBytes+208))));
+        }
+        catch(OverflowException){throw new RenderContractException("DEFERRED_MEMORY_BUDGET");}
+    }
+    private long DeferredBorrowedMaterialShadowBytes(string sceneId,IReadOnlyDictionary<string,RenderGBufferPackage> programs,RenderGBufferLightingBinding binding)
+    {
+        // Match GBufferUsesMaterialShadows: the default package is not a named
+        // Material program and does not authorize borrowing a Material shadow map.
+        if(binding.Shadows.Count==0||!programs.Values.Any(p=>MaterialShaderAuthoring.ShadowResources(p.Fragment).Length>0))return 0;
+        var shadow=binding.Shadows.Values.Single();
+        if(!_directionalShadows.TryGetValue(shadow.Id,out var declared))return 0;
+        if(shadow.SceneId!=sceneId||!declared.Definition.HasSameLayout(shadow)||declared.Definition.ContentSha256!=shadow.ContentSha256||declared.Maps.Length!=ShadowMapCount(shadow))
+            throw new RenderContractException("GBUFFER_LIGHTING_MATERIAL_SHADOW_SHARED_REQUIRED");
+        // Each lighting producer retains its own metadata, Cube and Light buffers.
+        return Enumerable.Range(0,declared.Maps.Length).Sum(index=>checked((long)ShadowMapSize(shadow,index)*ShadowMapSize(shadow,index)*DepthBytes+208));
+    }
     private void CreateDeferredPipeline(RenderDeferredPipelineDefinition definition)
     {
         var s=_pipelineSettings!;definition.ValidatePlan(_pipelinePaths!.ColorPipeline!);
         if(definition.Layers.Count>0&&!FusedDeferredFrame)throw new RenderContractException("DEFERRED_LAYER_FUSED_FRAME_REQUIRED");
         if(definition.Layers.Count>0&&!Capabilities.Supports(RenderDeferredLayerDefinition.Capability))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         if(_neuralModel is not null)throw new RenderContractException("DEFERRED_NEURAL_UNSUPPORTED");
-        if(definition.LogicalBytes(s.RenderWidth,s.RenderHeight,(int)DepthBytes,includeSurfaceGuides:_usesSurfaceData,includeGuideImage:UsesSurfaceImage)>definition.MemoryBudget)
+        if(DeferredLogicalBytes(definition,s.RenderWidth,s.RenderHeight)>definition.MemoryBudget)
             throw new RenderContractException("DEFERRED_MEMORY_BUDGET");
         _deferredGeometry=CreateGBufferProducer(definition.Id,definition.SceneId,definition.ViewId,definition.DefaultGeometry,
             definition.GeometryPrograms,s.RenderWidth,s.RenderHeight,definition.MemoryBudget);

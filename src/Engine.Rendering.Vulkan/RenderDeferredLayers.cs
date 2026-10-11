@@ -32,7 +32,9 @@ public sealed class RenderSceneSelection
 
 public sealed record RenderDeferredLayerAuthoringDefinition(string Id, RenderSceneSelection Selection, RenderGBufferLightingDefinition Lighting);
 
-/// <summary>A selected same-view Surface raster and independently authored HDR lighting over the primary immutable geometry programs.</summary>
+/// <summary>A selected same-view Surface raster and independently authored HDR lighting.
+/// The legacy null geometry fields reuse primary immutable programs; explicit geometry
+/// packages permit an author-selected independent layout over the same Material shaders.</summary>
 public sealed class RenderDeferredLayerDefinition
 {
     public const int MaximumLayers = 1;
@@ -44,12 +46,37 @@ public sealed class RenderDeferredLayerDefinition
     public RenderSceneSelection Selection { get; }
     public RenderGBufferLightingPackage Package { get; }
     public RenderGBufferLightingBinding Binding { get; }
+    public RenderGBufferPackage? DefaultGeometry {get;}
+    public IReadOnlyDictionary<string,RenderGBufferPackage>? GeometryPrograms {get;}
     public RenderDeferredLayerDefinition(string id, RenderSceneSelection selection, RenderGBufferLightingPackage package, RenderGBufferLightingBinding binding)
+        :this(id,selection,package,binding,null,null) { }
+    /// <summary>Explicit layer raster products. Each geometry package must use the
+    /// lighting layout; the parent declaration and actual Material library still check
+    /// shader/Material correspondence. Null/null preserves the original primary reuse.</summary>
+    public RenderDeferredLayerDefinition(string id, RenderSceneSelection selection, RenderGBufferLightingPackage package,
+        RenderGBufferLightingBinding binding,RenderGBufferPackage? defaultGeometry,
+        IReadOnlyDictionary<string,RenderGBufferPackage>? geometryPrograms)
     {
         RenderCompositionDeclaration.Id(id); ArgumentNullException.ThrowIfNull(selection); ArgumentNullException.ThrowIfNull(package); ArgumentNullException.ThrowIfNull(binding);
         if (id.Length > 64) throw new RenderContractException("DEFERRED_LAYER_ID");
         if (package.Program.OutputSemantic != ShaderSemantic.LinearColor) throw new RenderContractException("DEFERRED_LAYER_LINEAR_COLOR_REQUIRED");
         GBufferLightingShaderAuthoring.ValidateBinding(package.Program, binding);
+        if(defaultGeometry is null)
+        {if(geometryPrograms is not null)throw new RenderContractException("DEFERRED_LAYER_GEOMETRY_CONTRACT");}
+        else
+        {
+            if(defaultGeometry.Layout.ContentSha256!=package.Layout.ContentSha256)throw new RenderContractException("DEFERRED_LAYER_GEOMETRY_LAYOUT");
+            if((geometryPrograms?.Count??0)>MaterialProgramLibrary.MaximumPrograms)throw new RenderContractException("GBUFFER_PROGRAM_CAPACITY");
+            var owned=new Dictionary<string,RenderGBufferPackage>(StringComparer.Ordinal);
+            foreach(var pair in geometryPrograms??new Dictionary<string,RenderGBufferPackage>())
+            {
+                _=new MaterialProgramBinding(pair.Key);ArgumentNullException.ThrowIfNull(pair.Value);
+                if(pair.Value.Layout.ContentSha256!=package.Layout.ContentSha256)throw new RenderContractException("DEFERRED_LAYER_GEOMETRY_LAYOUT");
+                owned.Add(pair.Key,pair.Value);
+            }
+            GeometryPrograms=new ReadOnlyDictionary<string,RenderGBufferPackage>(owned);
+        }
+        DefaultGeometry=defaultGeometry;
         Id = id; Selection = selection; Package = package; Binding = binding;
     }
     internal long LogicalBytes(int width, int height, int depthBytes) => checked(Package.Layout.LogicalBytes(width, height, depthBytes)

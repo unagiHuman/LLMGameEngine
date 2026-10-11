@@ -838,6 +838,12 @@ internal static class BreakingCrestRecipe
 /// simulation, GPU water-contact readback, or a replacement for transported residue.</summary>
 internal static class ShoreFoamClumpRecipe
 {
+    internal static bool DeformationMotionEnabled => Environment.GetEnvironmentVariable("TIDAL_FOAM_MOTION") switch
+    {
+        null or "" or "Deformation" => true,
+        "Legacy" => false,
+        _ => throw new InvalidOperationException("TIDAL_FOAM_MOTION: Expected Deformation or Legacy.")
+    };
     internal const string MeshId = "shore-foam-clumps", InstanceId = "shore-foam-front";
     internal const int LobeCount = 128, LobeSides = 12, LobeRings = 5;
     internal const int LobeVertexCount = LobeSides * LobeRings + 2;
@@ -854,6 +860,44 @@ internal static class ShoreFoamClumpRecipe
     private static readonly Lobe[] Lobes = CreateLobes();
     private static readonly StrandPocket[] StrandPockets = CreateStrandPockets();
     private static readonly uint[] Indices = CreateIndices();
+    private readonly record struct LobeVertexTemplate(Vector3 Unit, float Ring, float Upper,
+        float FixedRipple, float RippleAngle, float CrownAngle, Vector2 Uv);
+    private readonly record struct LobeFrameTemplate(float Cos, float Sin, float CrownSin, float CrownCos);
+    // Private immutable templates contain only shape/identity constants. Every CreateMesh still
+    // owns a fresh vertex array; no returned Mesh or retained Scene frame observes scratch reuse.
+    private static readonly LobeVertexTemplate[][] LobeTemplates = CreateLobeTemplates();
+    private static readonly LobeFrameTemplate[] LobeFrames = Lobes.Select(lobe => new LobeFrameTemplate(
+        MathF.Cos(lobe.Rotation), MathF.Sin(lobe.Rotation), MathF.Sin(lobe.Seed * 23), MathF.Cos(lobe.Seed * 19))).ToArray();
+
+    private static LobeVertexTemplate[][] CreateLobeTemplates()
+    {
+        var units = new Vector3[LobeVertexCount]; units[0] = Vector3.UnitY; units[^1] = -Vector3.UnitY;
+        for (int ring = 0; ring < LobeRings; ring++)
+        {
+            float phi = MathF.PI * (ring + 1) / (LobeRings + 1);
+            for (int side = 0; side < LobeSides; side++)
+            {
+                float theta = MathF.Tau * side / LobeSides;
+                units[1 + ring * LobeSides + side] = new(MathF.Sin(phi) * MathF.Cos(theta),
+                    MathF.Cos(phi), MathF.Sin(phi) * MathF.Sin(theta));
+            }
+        }
+        var result = new LobeVertexTemplate[LobeCount][];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var lobe = Lobes[i]; var shape = result[i] = new LobeVertexTemplate[LobeVertexCount];
+            for (int vertex = 0; vertex < shape.Length; vertex++)
+            {
+                var unit = units[vertex]; float theta = MathF.Atan2(unit.Z, unit.X);
+                shape[vertex] = new(unit, MathF.Sqrt(unit.X * unit.X + unit.Z * unit.Z), MathF.Max(unit.Y, 0),
+                    .19f * MathF.Sin(theta * 3 + lobe.Seed * 13), theta * 5 - lobe.Seed * 17,
+                    theta * 3 + lobe.Seed * 11,
+                    new(unit.X * lobe.Radius.X / .10f + 37f * lobe.Seed,
+                        unit.Z * lobe.Radius.Z / .10f + 29f * Random(i, 19)));
+            }
+        }
+        return result;
+    }
 
     private static float Random(int index, int lane)
     {
@@ -1125,60 +1169,54 @@ internal static class ShoreFoamClumpRecipe
             float centerY = -.34f + grown * (lobe.Residue ? .407f : .465f);
             var radius = lobe.Radius * scale; radius.Y *= settle;
             if (lobe.Residue) centerY = -.34f + grown * (.34f + radius.Y - .006f);
-            float cos = MathF.Cos(lobe.Rotation), sin = MathF.Sin(lobe.Rotation);
+            var frame = LobeFrames[i]; float cos = frame.Cos, sin = frame.Sin;
             int first = i * LobeVertexCount;
-            void Vertex(int vertex, Vector3 unit)
+            void Vertex(int vertex)
             {
-                float theta = MathF.Atan2(unit.Z, unit.X);
-                float ring = MathF.Sqrt(unit.X * unit.X + unit.Z * unit.Z);
+                var template = LobeTemplates[i][vertex]; var unit = template.Unit;
+                float ring = template.Ring;
                 // Larger, unequal outline lobes overlap into one broken front roll.
                 // An off-centre crown and different upper shoulders stop each closed
                 // piece reading as an isolated symmetric pillow. All modulation is
                 // local to its stable lobe identity and continuous through the wash.
-                float r = 1 + ring * (.19f * MathF.Sin(theta * 3 + lobe.Seed * 13)
-                    + .11f * MathF.Sin(theta * 5 - lobe.Seed * 17 + phase * .37f));
+                float r = 1 + ring * (template.FixedRipple
+                    + .11f * MathF.Sin(template.RippleAngle + phase * .37f));
                 float localX = unit.X * radius.X * r, localZ = unit.Z * radius.Z * r;
-                float upper = MathF.Max(unit.Y, 0);
-                localX += radius.X * .22f * upper * MathF.Sin(lobe.Seed * 23);
-                localZ += radius.Z * .18f * upper * MathF.Cos(lobe.Seed * 19);
+                float upper = template.Upper;
+                localX += radius.X * .22f * upper * frame.CrownSin;
+                localZ += radius.Z * .18f * upper * frame.CrownCos;
                 float worldX = x + localX * cos + localZ * sin;
                 float worldZ = z - localX * sin + localZ * cos;
-                float crown = .032f * scale * upper * ring * MathF.Sin(theta * 3 + lobe.Seed * 11 + phase * .13f);
+                float crown = .032f * scale * upper * ring * MathF.Sin(template.CrownAngle + phase * .13f);
                 float worldY = ground.Sample(new(worldX, 0, worldZ)) + centerY + unit.Y * radius.Y + crown;
                 vertices[first + vertex] = new(new(worldX, worldY, worldZ), Vector3.UnitY,
                     // Static lobe-local distances, not translated world X/Z: material
                     // pores stay attached while its body grows, advances and drains.
-                    new(unit.X * lobe.Radius.X / .10f + 37f * lobe.Seed,
-                        unit.Z * lobe.Radius.Z / .10f + 29f * Random(i, 19)));
+                    template.Uv);
             }
-            Vertex(0, Vector3.UnitY);
-            for (int ring = 0; ring < LobeRings; ring++)
-            {
-                float phi = MathF.PI * (ring + 1) / (LobeRings + 1);
-                for (int side = 0; side < LobeSides; side++)
-                {
-                    float theta = MathF.Tau * side / LobeSides;
-                    Vertex(1 + ring * LobeSides + side,
-                        new(MathF.Sin(phi) * MathF.Cos(theta), MathF.Cos(phi), MathF.Sin(phi) * MathF.Sin(theta)));
-                }
-            }
-            Vertex(LobeVertexCount - 1, -Vector3.UnitY);
+            for (int vertex = 0; vertex < LobeVertexCount; vertex++) Vertex(vertex);
         }
         AppendStrands(vertices, phase, ground);
         // Derive normals from the actual irregular, ground-fitting closed triangles;
         // a water normal or an unwarped sphere normal would erase their local volume.
-        var normals = new Vector3[vertices.Length];
-        for (int i = 0; i < Indices.Length; i += 3)
+        var normals = System.Buffers.ArrayPool<Vector3>.Shared.Rent(vertices.Length);
+        try
         {
-            int a = (int)Indices[i], b = (int)Indices[i + 1], c = (int)Indices[i + 2];
-            var n = Vector3.Cross(vertices[b].Position - vertices[a].Position, vertices[c].Position - vertices[a].Position);
-            normals[a] += n; normals[b] += n; normals[c] += n;
+            normals.AsSpan(0, vertices.Length).Clear();
+            for (int i = 0; i < Indices.Length; i += 3)
+            {
+                int a = (int)Indices[i], b = (int)Indices[i + 1], c = (int)Indices[i + 2];
+                var n = Vector3.Cross(vertices[b].Position - vertices[a].Position, vertices[c].Position - vertices[a].Position);
+                normals[a] += n; normals[b] += n; normals[c] += n;
+            }
+            for (int i = 0; i < vertices.Length; i++)
+                vertices[i].Normal = normals[i].LengthSquared() > 1e-20f ? Vector3.Normalize(normals[i]) : Vector3.UnitY;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
+            hash.AppendData(MemoryMarshal.AsBytes(Indices.AsSpan()));
+            return new(MeshId, vertices, Indices, Convert.ToHexStringLower(hash.GetHashAndReset()), "ShoreFoamClumpRecipe.CreateMesh")
+                {FixedTopologyMotion=DeformationMotionEnabled};
         }
-        for (int i = 0; i < vertices.Length; i++)
-            vertices[i].Normal = normals[i].LengthSquared() > 1e-20f ? Vector3.Normalize(normals[i]) : Vector3.UnitY;
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
-        hash.AppendData(MemoryMarshal.AsBytes(Indices.AsSpan()));
-        return new(MeshId, vertices, Indices, Convert.ToHexStringLower(hash.GetHashAndReset()), "ShoreFoamClumpRecipe.CreateMesh");
+        finally { System.Buffers.ArrayPool<Vector3>.Shared.Return(normals); }
     }
 }

@@ -399,10 +399,11 @@ public static class CameraHeightfieldLatticeAuthoring
                 new("uv", ShaderValueType.Float2), new("depth", ShaderValueType.Float), new("valid", ShaderValueType.Bool),
                 new("rigidUv", ShaderValueType.Float2), new("rigidDepth", ShaderValueType.Float), new("rigidValid", ShaderValueType.Bool)],
             "identity.w==1.0&&all(identity.xy==target)?float4(uv,depth,valid&&mapped.z==1.0?1.0:0.0):float4(rigidUv,rigidDepth,rigidValid?1.0:0.0)");
-        var shader = b.Build("cameraHeightfieldMotion", g.Call<ShaderFloat4>("cameraHeightfieldMotionRecord", null,
+        var record = g.Call<ShaderFloat4>("cameraHeightfieldMotionRecord", null,
             ShaderValue.From(identity), ShaderValue.From(g.Constant(new Vector2(objectId & 65535u, objectId >> 16))), ShaderValue.From(remap),
             ShaderValue.From(projected.Uv), ShaderValue.From(projected.DeviceDepth), ShaderValue.From(projected.Valid),
-            ShaderValue.From(rigid.PreviousUv), ShaderValue.From(rigid.PreviousDeviceDepth), ShaderValue.From(rigid.Valid)));
+            ShaderValue.From(rigid.PreviousUv), ShaderValue.From(rigid.PreviousDeviceDepth), ShaderValue.From(rigid.Valid));
+        var shader = b.Build("cameraHeightfieldMotion", CpuDeformationMotionAuthoring.Merge(b,view,screen,camera,record));
         var output = composer.Resources.StorageBuffer(id + "-motion", RenderBufferExtent.Render, lifetime: motionLifetime);
         composer.Compute(id, output, shader);
         return new(lattice.Geometry.MeshId, new(d.Grid.Width, d.Grid.Height, objectId), id, lattice.PreviousVertices, output, shader);

@@ -11,6 +11,11 @@ public struct ForwardVertex
 }
 public sealed record ForwardMesh(string Id,ForwardVertex[] Vertices,uint[] Indices,string AssetSha256,string SourceSymbol)
 {
+    /// <summary>Explicit CPU deformation correspondence. Vertex indices keep their logical identity across updates;
+    /// the owner retains positions only after a successful frame. Exact index topology, instance incarnation and
+    /// vertex program must still match. Change MotionIdentity or reset History when reassigning vertex identities.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FixedTopologyMotion {get;init;}
     public void Validate()
     {
         if(string.IsNullOrEmpty(Id)||Vertices is not {Length:>=3 and <=65536}||Indices is not {Length:>=3 and <=196608}||Indices.Length%3!=0)throw new RenderContractException("MESH_SHAPE");

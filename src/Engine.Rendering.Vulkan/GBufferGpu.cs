@@ -96,11 +96,11 @@ public sealed unsafe partial class ForwardRenderer
             target.Ids=Image((uint)width,(uint)height,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit);
             target.Depth=Image((uint)width,(uint)height,_depthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.SampledBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.DepthBit);
             CreateGBufferPass(target);
-            target.Pipelines.Add("",Pipeline(defaultPackage.Asset("vertex"),defaultPackage.Asset("gbuffer"),target.Pass,_pipelineLayout,false,false,surfaceAttachmentCount:(uint)(colorCount+1)));
+            target.Pipelines.Add("",Pipeline(defaultPackage.Asset("vertex"),defaultPackage.Asset("gbuffer"),target.Pass,_pipelineLayout,false,false,surfaceAttachmentCount:(uint)(colorCount+1),deformationMotion:defaultPackage.Layout.UsesDeformationMotion));
             foreach(var pair in named)
             {
                 var layout=_materialProgramPipelines[pair.Key].Layout;
-                target.Pipelines.Add(pair.Key,Pipeline(pair.Value.Asset("vertex"),pair.Value.Asset("gbuffer"),target.Pass,layout,false,false,surfaceAttachmentCount:(uint)(colorCount+1)));
+                target.Pipelines.Add(pair.Key,Pipeline(pair.Value.Asset("vertex"),pair.Value.Asset("gbuffer"),target.Pass,layout,false,false,surfaceAttachmentCount:(uint)(colorCount+1),deformationMotion:defaultPackage.Layout.UsesDeformationMotion));
             }
             _gBuffers.Add(id,target);return target.Handle;
         }
@@ -155,7 +155,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();var target=GBuffer(producer);ArgumentNullException.ThrowIfNull(scene);
         if(sceneId!=producer.SceneId||scene.CameraId!=producer.ViewId)throw new RenderContractException("GBUFFER_SCENE_VIEW");
-        return DrawGBufferCore(target,scene.ToForwardFrameInput());
+        var input=scene.ToForwardFrameInput();
+        // Only the complete pipeline prepares the previous successful vertex stream.
+        // An existing Deferred owner does not authorize a standalone candidate to
+        // reuse that stream, especially after the candidate's vertex count changed.
+        if(producer.Layout.UsesDeformationMotion&&input.Scene.Meshes.Any(m=>m.FixedTopologyMotion))
+            throw new RenderContractException("CPU_DEFORMATION_PIPELINE_MOTION_REQUIRED");
+        return DrawGBufferCore(target,input);
     }
     private sealed record PreparedGBufferDraw(ForwardFrameInput Input,List<ForwardInstance> Instances,CompiledRenderGraph Graph,byte[] Uniform,bool[] Visible)
     {
@@ -172,6 +178,12 @@ public sealed unsafe partial class ForwardRenderer
     private PreparedGBufferDraw PrepareGBufferDraw(GBufferTarget target,ForwardFrameInput input,PreparedFrameAssets? preparedAssets=null)
     {
         var producer=target.Handle;
+        if(producer.Layout.UsesDeformationMotion)
+        {
+            if(input.Scene.Meshes.Any(m=>m.FixedTopologyMotion)&&!IsDeferred)
+                throw new RenderContractException("CPU_DEFORMATION_PIPELINE_MOTION_REQUIRED");
+            EnsureCpuDeformationFallback(input.Scene);
+        }
         if(preparedAssets is null)
         {
             ForwardFrameValidation.Validate(input);_cpuFrameValidations++;ValidateMaterialPrograms(input.Scene);_cpuMaterialValidations++;
@@ -235,7 +247,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.CmdBindPipeline(_command,PipelineBindPoint.Graphics,target.Pipelines[binding?.ProgramId??""]);
             sets[0]=frame;sets[1]=gpu.Set;sets[2]=gpu.ProgramSet;
             _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,layout,0,binding is not null&&gpu.Program!.Bound?3u:2u,sets,0,null);
-            Draw(input.Scene,instances[i],i,count);draws++;if(count>1)instanceDraws++;i+=count;
+            Draw(input.Scene,instances[i],i,count,target.Handle.Layout.UsesDeformationMotion);draws++;if(count>1)instanceDraws++;i+=count;
         }
         _vk.CmdEndRenderPass(_command);
         foreach(var image in target.Colors.Append(target.Ids!))Transition(image,ImageLayout.ColorAttachmentOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.ColorAttachmentOutputBit,PipelineStageFlags.ComputeShaderBit,AccessFlags.ColorAttachmentWriteBit,AccessFlags.ShaderReadBit);

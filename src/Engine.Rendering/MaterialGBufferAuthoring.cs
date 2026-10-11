@@ -30,6 +30,7 @@ public static partial class MaterialShaderAuthoring
     {
         ValidateGBuffer(fragment, vertex, layout);
         string source = Wrap(fragment, vertex, fixedForwardSource);
+        if(layout.UsesDeformationMotion)source=WrapGBufferDeformationVertex(source);
         const string signature = "FragmentOutput fragmentMain(";
         int at = source.IndexOf(signature, StringComparison.Ordinal), start = at < 0 ? -1 : source.IndexOf('{', at);
         if (start < 0) throw new RenderContractException("GBUFFER_WRAPPER_SOURCE");
@@ -69,6 +70,25 @@ public static partial class MaterialShaderAuthoring
         if (source.Split(oldDeclaration, StringSplitOptions.None).Length != 2) throw new RenderContractException("GBUFFER_WRAPPER_SOURCE");
         return source.Replace(oldDeclaration, declarations.ToString(), StringComparison.Ordinal);
     }
+    // Opt-in only: the existing 32-byte vertex and descriptor ABI stay unchanged. The
+    // owner supplies a separate float4 stream containing prior completed world position
+    // and an exact correspondence flag. Current raster interpolation supplies the same
+    // triangle weights for the previous surface; material UV is never used as identity.
+    private static string WrapGBufferDeformationVertex(string source)
+    {
+        string Once(string original,string replacement)
+        {
+            if(source.Split(original,StringSplitOptions.None).Length!=2)throw new RenderContractException("GBUFFER_DEFORMATION_WRAPPER_SOURCE");
+            return source.Replace(original,replacement,StringComparison.Ordinal);
+        }
+        const string input="[[vk::location(12)]] uint objectId:TEXCOORD9;";
+        source=Once(input,input+" [[vk::location(13)]] float4 previousWorld:TEXCOORD10;");
+        const string output="[[vk::location(5)]] nointerpolation uint objectId:TEXCOORD4;";
+        source=Once(output,output+" [[vk::location(6)]] float3 previousWorld:TEXCOORD5; [[vk::location(7)]] nointerpolation float deformationValid:TEXCOORD6;");
+        const string assignment="o.material=i.material;o.objectId=i.objectId;return o;";
+        source=Once(assignment,"o.material=i.material;o.objectId=i.objectId;o.previousWorld=i.previousWorld.xyz;o.deformationValid=i.previousWorld.w;return o;");
+        return source;
+    }
     private static string GBufferExpression(RenderGBufferChannel field) => field switch
     {
         RenderGBufferChannel.Zero => "0.0",
@@ -86,6 +106,10 @@ public static partial class MaterialShaderAuthoring
         RenderGBufferChannel.Coverage => "1.0",
         RenderGBufferChannel.SurfaceUvX => "i.uv.x",
         RenderGBufferChannel.SurfaceUvY => "i.uv.y",
+        RenderGBufferChannel.PreviousWorldX => "i.previousWorld.x",
+        RenderGBufferChannel.PreviousWorldY => "i.previousWorld.y",
+        RenderGBufferChannel.PreviousWorldZ => "i.previousWorld.z",
+        RenderGBufferChannel.DeformationValid => "i.deformationValid",
         _ => throw new RenderContractException("GBUFFER_CHANNEL_TYPE")
     };
     /// <summary>Validates the existing descriptor ABI plus exact float4/uint MRT output locations for the new product.</summary>
@@ -96,6 +120,7 @@ public static partial class MaterialShaderAuthoring
         {
             using var doc = JsonDocument.Parse(json); var entries = doc.RootElement.GetProperty("entryPoints");
             if (entries.GetArrayLength() != 1 || entries[0].GetProperty("stage").GetString() != stage || entries[0].GetProperty("name").GetString() != (stage == "vertex" ? "vertexMain" : stage == "fragment" ? GBufferFragmentEntry : "")) throw new RenderContractException("GBUFFER_REFLECTION_ENTRY");
+            if(layout.UsesDeformationMotion)ValidateGBufferDeformationReflection(entries[0],stage);
             if (stage == "vertex") return;
             var result = entries[0].GetProperty("result"); var fields = result.GetProperty("type").GetProperty("fields");
             var binding = result.GetProperty("binding");
@@ -112,5 +137,36 @@ public static partial class MaterialShaderAuthoring
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
         { throw new RenderContractException("GBUFFER_REFLECTION_SCHEMA"); }
+    }
+    private static void ValidateGBufferDeformationReflection(JsonElement entry,string stage)
+    {
+        void Field(JsonElement fields,string name,string kind,int location,int components,int semanticIndex)
+        {
+            var field=fields.EnumerateArray().Single(f=>f.GetProperty("name").GetString()==name);
+            var binding=field.GetProperty("binding");var type=field.GetProperty("type");
+            bool scalar=components==1;
+            if(field.GetProperty("stage").GetString()!=stage||binding.GetProperty("kind").GetString()!=kind
+                ||binding.GetProperty("index").GetInt32()!=location||field.GetProperty("semanticName").GetString()!="TEXCOORD"
+                ||field.GetProperty("semanticIndex").GetInt32()!=semanticIndex
+                ||type.GetProperty("kind").GetString()!=(scalar?"scalar":"vector")
+                ||!scalar&&type.GetProperty("elementCount").GetInt32()!=components)
+                throw new RenderContractException("GBUFFER_DEFORMATION_REFLECTION");
+            var element=scalar?type:type.GetProperty("elementType");
+            if(element.GetProperty("kind").GetString()!="scalar"||element.GetProperty("scalarType").GetString()!="float32")
+                throw new RenderContractException("GBUFFER_DEFORMATION_REFLECTION");
+        }
+        var parameters=entry.GetProperty("parameters");
+        if(parameters.GetArrayLength()!=1)throw new RenderContractException("GBUFFER_DEFORMATION_REFLECTION");
+        var input=parameters[0];
+        if(stage=="vertex")
+        {
+            var binding=input.GetProperty("binding");
+            if(binding.GetProperty("kind").GetString()!="varyingInput"||binding.GetProperty("index").GetInt32()!=0
+                ||binding.GetProperty("count").GetInt32()!=14)throw new RenderContractException("GBUFFER_DEFORMATION_REFLECTION");
+            Field(input.GetProperty("type").GetProperty("fields"),"previousWorld","varyingInput",13,4,10);
+        }
+        var varying=stage=="vertex"?entry.GetProperty("result"):input;
+        var fields=varying.GetProperty("type").GetProperty("fields");string kind=stage=="vertex"?"varyingOutput":"varyingInput";
+        Field(fields,"previousWorld",kind,6,3,5);Field(fields,"deformationValid",kind,7,1,6);
     }
 }

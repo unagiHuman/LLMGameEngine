@@ -88,7 +88,7 @@ public sealed partial class RenderAuthoringJob
                 if (!deferred.Outputs.ContainsKey(pair.Key) || pair.Value is null || pair.Value.Layout.ContentSha256 != deferred.Layout.ContentSha256)
                     throw new RenderContractException("DEFERRED_OUTPUT_ID: " + pair.Key);
             foreach (var pair in layers ?? new Dictionary<string, RenderGBufferLightingDefinition>())
-                if (!deferred.Layers.ContainsKey(pair.Key) || pair.Value is null || pair.Value.Layout.ContentSha256 != deferred.Layout.ContentSha256)
+                if (!deferred.Layers.TryGetValue(pair.Key,out var layer) || pair.Value is null || pair.Value.Layout.ContentSha256 != layer.Package.Layout.ContentSha256)
                     throw new RenderContractException("DEFERRED_LAYER_ID: " + pair.Key);
             cancellation.ThrowIfCancellationRequested();
             RenderGBufferLightingPackage? main = null;
@@ -98,7 +98,8 @@ public sealed partial class RenderAuthoringJob
             { subject = "deferred-output:" + pair.Key; replacement.Add(pair.Key, new(pair.Key, cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding)); }
             var layerReplacement = new Dictionary<string, RenderDeferredLayerDefinition>(StringComparer.Ordinal);
             foreach (var pair in (layers ?? new Dictionary<string, RenderGBufferLightingDefinition>()).OrderBy(p=>p.Key,StringComparer.Ordinal))
-            { subject = "deferred-layer:" + pair.Key; layerReplacement.Add(pair.Key, new(pair.Key, deferred.Layers[pair.Key].Selection, cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding)); }
+            { subject = "deferred-layer:" + pair.Key;var old=deferred.Layers[pair.Key]; layerReplacement.Add(pair.Key, new(pair.Key, old.Selection,
+                cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding,old.DefaultGeometry,old.GeometryPrograms)); }
             var plan = new ColorPipelinePlan(current.Passes, current.OutputResource, current.Histories, current.Buffers,
                 current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs)
             { Deferred = deferred.WithLightingOutputs(main, lighting?.Binding, replacement, layerReplacement) };

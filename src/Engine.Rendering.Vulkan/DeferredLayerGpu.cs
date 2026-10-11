@@ -17,8 +17,8 @@ public sealed unsafe partial class ForwardRenderer
         var settings = _pipelineSettings!;
         foreach (var layer in definition.Layers.Values)
         {
-            var geometry = CreateGBufferProducer(layer.ProducerId, definition.SceneId, definition.ViewId, definition.DefaultGeometry,
-                definition.GeometryPrograms, settings.RenderWidth, settings.RenderHeight, definition.MemoryBudget);
+            var geometry = CreateGBufferProducer(layer.ProducerId, definition.SceneId, definition.ViewId, layer.DefaultGeometry??definition.DefaultGeometry,
+                layer.GeometryPrograms??definition.GeometryPrograms, settings.RenderWidth, settings.RenderHeight, definition.MemoryBudget);
             var lighting = CreateDeferredGBufferLightingProducer(layer.ProducerId, geometry, layer.Package, layer.Binding, definition.MemoryBudget, "layer-" + layer.Id);
             _deferredLayers.Add(layer.Id, new(layer, geometry, lighting));
             // Alias producer-owned resources. The terminal G-buffer/lighting ledgers own reclamation.
