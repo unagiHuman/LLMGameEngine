@@ -1,4 +1,14 @@
 {
-  "files": ["Scene.cs", "Module.cs", "FireAtlas.generated.cs", "CampfireAppearance.cs", "CampfireFuel.cs", "CampfireScene.cs", "CampfireVolume.cs"],
+  "files": [
+    "Scene.cs",
+    "Module.cs",
+    "FireAtlas.generated.cs",
+    "CampfireAppearance.cs",
+    "CampfireFuel.cs",
+    "CampfireScene.cs",
+    "CampfireVolume.cs",
+    "CampfireEnvironment.cs",
+    "CampfireTextureAssets.cs"
+  ],
   "type": "Samples.VfxFire.FireModule"
 }

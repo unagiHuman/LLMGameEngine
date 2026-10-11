@@ -5,9 +5,9 @@
   "samples": [
     {
       "id": "vfx.campfire-volume-flow",
-      "title": "体積炎・流れる煙・火の粉",
+      "title": "夜の森の焚き火・立て薪と炎・煙・火の粉",
       "category": "vfx",
-      "tags": ["炎", "焚き火", "煙", "火の粉", "GPU粒子", "体積", "curl", "Bloom", "fire", "smoke", "embers"],
+      "tags": ["炎", "焚き火", "立て薪", "炭", "石囲い", "夜の森", "煙", "火の粉", "GPU粒子", "体積", "curl", "Bloom", "fire", "campfire", "forest", "smoke", "embers"],
       "manifest": "vfx-fire-lab/ai-sample.json",
       "guide": "vfx-fire-lab/README.md",
       "preview": "vfx-fire-lab/preview.gif"

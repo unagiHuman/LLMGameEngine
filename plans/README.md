@@ -1,5 +1,15 @@
 # 計画書の索引
 
+2026-10-11：[不規則な波頭崩れと着水泡](ocean-crest-breakup-progress.md)／[公開C#制作仕様](../spec/ocean-crest-breakup-v1.md)。同packetの四区間で高さ・lip・fresh泡を下げ、薄wetのImpact出生と岸向きflowを既存Historyへ接続。最終stage-v3／coastsun-v2、Engine19製品再利用、24Pass／4History、実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-crest-breakup/recording-v2/preview.gif)。不要式を省きGPU26.043→22.412ms、代表4画面RGBA一致。旧rollより費用は増え、白い面・筋と着水泡の広がり、参考品質・安定60は残務。次は白波の細部／内部陰影→岸へ広がる泡。以下は履歴。
+
+2026-10-11：[波頭の肩・内側lipと泡座標](ocean-crest-roll-progress.md)／[公開C#制作仕様](../spec/ocean-crest-roll-v1.md)。Continuous＋CoastalParametric＋Virtualの同海面でY/Z別C2断面とfresh rest座標を実装。4game入力変更／Engine19製品再利用、新4群CPU・実1080p共有480／Camera479・通常転送0・回収、24Pass／4History維持。[8秒実録画](../artifacts/ocean-crest-roll/recording-v1/preview.gif)。GPU20.006ms／Draw30.059ms・memory同量、初回407.928秒・安定60未達。肩は丸くなったが正面の白い面／筋・内部遮蔽と自然な破断は残り参考画質未受理。次は輪郭破断と着水泡。以下は履歴。
+
+2026-10-11の[連続波頭の制作結果](ocean-continuous-crest-progress.md)／[公開C#制作契約](../spec/ocean-continuous-crest-v1.md)。Continuous＋CoastalParametric＋Virtualで分節白波を同frame GPU海面へ置換。最終stage-v9、実1080p／共有480Present・Camera479・通常転送0・回収、24Pass／4Historyを維持。[8秒の実録画](../artifacts/ocean-continuous-crest/recording-v9/preview.gif)。GPU19.874ms／Draw31.790ms・安定60未達。薄い面と縦筋が残り参考画質は未受理。次は厚み・内側の巻き込み・自然破断・着水泡。以下は履歴。
+
+2026-10-11、10.99後の[局所白波の前傾・落下試作](ocean-breaking-crest-progress.md)／[公開C#契約](../spec/ocean-breaking-crest-v1.md)。`-SurfPacket Breaking`は固定curl32断面＋48小片を同packet clockで動かす。最終stage-v7、Engine19製品再利用・24Pass／4History、実1080p共有900／Camera899・通常転送0・全回収。[15秒実録画](../artifacts/ocean-breaking-crest/recording-v7/preview.gif)。白い前傾・落下は出たが硬い分節が残り、白波工程全体の画質は未受理。GPU21.074ms／Draw34.469ms・安定60未達。次は連続した波頭Geometry・同frame実波面接続と80姿勢のCPU費用削減。以下は履歴。
+
+海の現在の制作単位は10.99の[泡の輪郭・立体感と砂浜へ残る尾部](ocean-surf-foam-finish-progress.md)／[制作契約](../spec/ocean-surf-foam-finish-v1.md)。同じ波頭へ6 lobeと16cm roller、保存泡のwet residueを接続。実1080p共有900・2周期・通常転送0・回収、24Pass／4History・Engine19製品再利用。GPU22.019msで安定60未達。粗い格子の筋・平らな泡片・自然な巻き崩れは残る。初回10.98は[沿岸波と同じ泡帯](ocean-surf-packet-progress.md)、実録画・原本・再現は各進捗へ。
+
 10.97：[太陽反射の角度接続と解析bridge](ocean-solar-glint-quality-progress.md)／[制作契約](../spec/ocean-solar-glint-quality-v1.md)。近／遠SunだけF(V.H)/F(N.V)で補正し、Reference CameraLodの共通8modeへ3.2m／同4%波を接続。旧Sun・他格子のbandとPSFを保持、24Pass／4History・Engine19製品再利用。最終stage-v3、実1080p共有720／Camera719・通常転送0・回収。GPU18.686368ms／Draw22.8695ms・native同量、安定60未達。遠景白帯は弱まるが近景の白い峰／規則輝点は残る。次はTone前の切り分け・必要な局所帯域／footprint・光学応答。雲／泡／Filmと参考品質の残務を保持。原本は専用進捗へ。以下は履歴。
 
 10.96：[雲照明C1と内部密度](ocean-cloud-reconstruction-progress.md)／[制作契約](../spec/ocean-cloud-reconstruction-v1.md)。同8tap・5Native・容量内で補間とbody帯域を調整し、fallbackも同じreaderへ接続。Engine19製品・24Pass／4History維持、1080p共有720／Camera719・転送0・回収。可視雲1.536064ms／GPU17.522976ms、Draw26.5483msで全体高速化・安定60未認証。横帯／輪郭と参考品質は残る。次の主制作は太陽反射・輝点・光学応答、雲のsampling／Temporalは別工程として保持。原本と限定確認は専用進捗へ。以下は履歴。
@@ -11,6 +21,8 @@
 2026-10-10の海制作10.93：[薄い水際の泡支持・厚み・実Normal](ocean-foam-relief-progress.md)／[制作契約](../spec/ocean-shore-foam-relief-v1.md)。unlifted contactの局所支持・積微分、実depthの表示gate、岸寄りCameraLodと現在頂点の遠景接続を制作。Shore1080／CoastSun360共有Present・通常画像転送0・回収、Engine／Live19製品再利用・24Pass／4History維持。GPU20.166432ms・native64bytes増・安定60未達。初回gray seamを修正したが、白板・Film筋・短い尾部の輪郭は残る。第1工程の仕上げ→空・雲→太陽反射の順を維持する。以下は履歴。
 
 2026-10-10の海制作10.92：[泡密度と年齢応答の初回改修](ocean-foam-appearance-progress.md)／[公開C#制作契約](../spec/ocean-foam-appearance-v1.md)。規則的edge網をfilled densityへ交換し、fresh・輸送尾部・古い残留応答と符号付きflow sourceを調整。Engine／Live19製品再利用、CPU12、全景720／Shore1080共有Present・通常画像転送0・回収を確認。24Pass／4History・既存予算・native量を維持。参考品質と第1工程の完成は未達で、次は水際の泡厚み・Normal・Film境界と崩れる輪郭、その後に空・雲。GPU約20ms・安定60未達。実比較と凍結記録は専用進捗へ。
+
+2026-10-10のVFX改修：[参照画像へ向けた夜の焚き火](vfx-campfire-reference-progress.md)／[公開C#制作契約](../spec/vfx-campfire-reference-v1.md)。立て薪5本・炭42個・不規則な石と暗い森、生成土／樹皮Scene textureを制作。16stepの根元体積と128炎atlasの長いsprite層、上昇煙・火の粉・同期光／Bloomへ配分した。12入力・受理済みEngine／Live製品再利用、21Pass／15Compute／20Buffer／4History維持。限定CoreCLR／GPU1のfocused20、owned509,446bytes・同Scene bindingなしcold exact／旧版保持／回収、実1080p共有720／Camera719・通常転送0、4History世代1を確認。[AI素材と12秒実録画](../assets/showcase/vfx-fire-lab/README.md)。短期36stage warm330中央値6.199888ms／体積1.229824msは共有copy／Presentを含まない。参照の細い破断・重なり、石／森と局所影には差が残り、流体／燃焼・SDK／Native／他Target・全root Build・安定60は未認証。失敗原本と凍結hashは専用進捗へ。
 
 2026-10-10のVFX追加：[着弾・爆発Sample](vfx-hit-samples-progress.md)／[有限clockと保存契約](../spec/vfx-hit-samples-v1.md)。飛来tracer・閃光・方向付き火花と、膨らむ体積火球・上昇煙・火の粉・地表衝撃波を独立制作した。受理済み全Engine／Live DLL再利用、着弾8Pass／0History・爆発20Pass／4History。限定focused各14と資源回収、owned234,815／479,604bytes・同Scene bindingなしcold、各1080p共有360／Camera359変更・通常画像転送0を確認。[AI素材と実録画](../assets/showcase/README.md)。一般衝突・damage・流体／物理破壊、SDK／他Target／安定60・全root Buildの認証とは区別する。
 
@@ -307,6 +319,7 @@ Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179�
 |[描画機能のmain統合](rendering-main-integration-progress.md)|10.59と参照品質計画を固定し、mainのBuild／SDK更新を保持して統合。別チャットのQ0／Q1、LearningWalk、ログを除外。確認の範囲とCamera差は専用記録を参照|
 |[独立ゲーム用バイナリSDK](binary-game-sdk-progress.md)|DLL／固定依存／生成toolsを配布し、AI参照sourcesをBuildから除外する。Windows x64・8テンプレート・両Runtime。[SDK契約](../spec/binary-game-sdk-v1.md)。受入結果は専用進捗を参照|
 |[ビルド操作とスキル](build-interface-progress.md)|人間向けのSDK setup／build、ゲーム生成／単体Buildを整理。[操作ガイド](../spec/build-workflow-v1.md)／[スキル](../.agents/skills/llmgameengine-build/SKILL.md)|
+|[Windows Vulkanを維持するWebGPU公開ビルド案](webgpu-browser-build-plan.md)|2026-10-10の調査・提案。既存4 ShaderのWGSL生成を確認。Browser Host／WebGPU Backend／公開Buildは未実装。共通C#／IR、Target別Cook、必要機能と最初の実装単位|
 |[ゲームとエンジンのBuild分離](game-engine-build-separation-progress.md)|既知Console Sample／SDKの共有engine ILとgame-only MSBuild、両Runtime24case／216検査。MSBuildは短縮、追加照合で総待ち時間は増加。[分離契約](../spec/game-engine-build-separation-v1.md)|
 |[Console Buildの入力検査・工具準備削減](console-rebuild-validation-performance-progress.md)|工具snapshotの毎回照合、正常Nativeの入力Graph1回、全hash検査の.NET化。Native変更後24.599→20.405秒・同Source6.253→3.581秒（3交互中央値）。失敗復旧と適用範囲は進捗参照。[Build契約](../spec/console-build-cache-v1.md)|
 |[Console内のゲーム再ビルド高速化](console-rebuild-performance-progress.md)|実Console builderの固定mirror・Restore／差分Compile・製品再利用、CoreCLRのmemory hit維持、固定manifestに照合する並列コピー。両ゲームRuntime／生成SDKと失敗時旧Runner保持。[Build契約](../spec/console-build-cache-v1.md)|

@@ -28,7 +28,8 @@ internal sealed partial class TidalCovePipeline
             // rendering lattice moves. Read its actual current origin before mapping UV.
             var surface=cameraLattice is not null
                 ? cameraLattice.SampleRenderedSurfaceAtWorldRest(b,rest,"causticGeometry")
-                : geometry.SampleRenderedSurface(b,WorldUv(b,rest),"causticGeometry",OceanGeometrySampleSpace.IdentityWorld);
+                : geometry.SampleRenderedSurface(b,scene.ContinuousCrest ? ContinuousCrestRecipe.Parameter(b, rest) : WorldUv(b,rest),
+                    "causticGeometry",OceanGeometrySampleSpace.IdentityWorld);
             var renderedClock=SampleCoastMaterialRecord(b,rest).Clock;
             var ripple=GeometryResidual(b,surface.Position,renderedClock,detail(surface.Position,renderedClock));
             var point=g.Add(surface.Position,g.Scale(g.Constant(Vector3.UnitY),g.Dot(ripple,g.Constant(Vector3.UnitX))));
