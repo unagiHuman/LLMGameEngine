@@ -73,26 +73,29 @@ public sealed partial class RiceGrainWorld
     {
         int key = PersistentKey(value.A, value.B, value.Feature), slot = PersistentHashSlot(key);
         if (persistentStamps[slot] == persistentGeneration)
-        {
-            int index = persistentSlots[slot];
-            ref readonly var old = ref workingPersistentContacts[index];
-            // A feature key alone does not establish witness correspondence.
-            if (GrainVector.Dot(old.Normal, value.Normal).Raw > 19 * S / 20
-                && Math.Abs(old.ParameterA - value.ParameterA) <= S / 25 && Math.Abs(old.ParameterB - value.ParameterB) <= S / 25)
-            {
-                value.NormalImpulse = old.NormalImpulse;
-                value.PreviousStep = old.PreviousStep;
-                if (old.Normal == value.Normal)
-                { value.TangentImpulse0 = old.TangentImpulse0; value.TangentImpulse1 = old.TangentImpulse1; }
-            }
-            workingPersistentContacts[index] = value; persistentEnabled[index] = true; return index;
-        }
+            return UpdatePersistent(persistentSlots[slot], value);
         if (workingPersistentContactCount == PersistentContactCapacity) throw new RigidBodyException("RICE_PERSISTENT_CONTACT_COUNT");
         int created = workingPersistentContactCount++;
         workingPersistentContacts[created] = value;
         activePersistentFlags[created] = false; persistentEnabled[created] = true;
         persistentStamps[slot] = persistentGeneration; persistentKeys[slot] = key; persistentSlots[slot] = created;
         return created;
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private int UpdatePersistent(int index, GrainPersistentContact value)
+    {
+        ref readonly var old = ref workingPersistentContacts[index];
+        // A known slot establishes the key, not witness correspondence. Keep
+        // the same warm transfer and re-enable behavior as the hash path.
+        if (GrainVector.Dot(old.Normal, value.Normal).Raw > 19 * S / 20
+            && Math.Abs(old.ParameterA - value.ParameterA) <= S / 25 && Math.Abs(old.ParameterB - value.ParameterB) <= S / 25)
+        {
+            value.NormalImpulse = old.NormalImpulse;
+            value.PreviousStep = old.PreviousStep;
+            if (old.Normal == value.Normal)
+            { value.TangentImpulse0 = old.TangentImpulse0; value.TangentImpulse1 = old.TangentImpulse1; }
+        }
+        workingPersistentContacts[index] = value; persistentEnabled[index] = true; return index;
     }
     private void BeginPersistentContacts()
     {
@@ -101,11 +104,15 @@ public sealed partial class RiceGrainWorld
         persistentContacts.AsSpan(0, persistentContactCount).CopyTo(workingPersistentContacts);
         workingPersistentContactCount = persistentContactCount; workingPersistentStepRaw = persistentStepRaw;
         Array.Clear(activePersistentFlags);
+        bool sphereWallSlots = SolverMode == RiceSolverMode.SphereCcd;
+        if (sphereWallSlots) Array.Fill(sphereWallContactSlots, -1);
         for (int i = 0; i < persistentContactCount; i++)
         {
             ref var row = ref workingPersistentContacts[i]; int key = PersistentKey(row.A, row.B, row.Feature), slot = PersistentHashSlot(key);
             persistentStamps[slot] = persistentGeneration; persistentKeys[slot] = key; persistentSlots[slot] = i;
             persistentEnabled[i] = true;
+            if (sphereWallSlots && row.B == -1 && row.Feature is 0 or 2)
+                sphereWallContactSlots[row.A * 2 + row.Feature / 2] = i;
         }
         manifoldRefreshes = warmStartedContacts = reusedManifolds = 0;
         spherePairSlotsValid = false;
@@ -126,7 +133,7 @@ public sealed partial class RiceGrainWorld
         var drift = candidatePosition[row.B] - candidatePosition[row.A] - (row.PositionB - row.PositionA);
         return Squared(drift) <= (ulong)(driftLimit * driftLimit);
     }
-    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb)
+    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, int knownSlot = -1)
     {
         var delta = pb - pa;
         var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
@@ -134,9 +141,10 @@ public sealed partial class RiceGrainWorld
         var normal = length > 4 ? NormalizeTwice(delta, length) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
         long sa = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
         long sb = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;
-        int index = StorePersistent(new() { A = a, B = b, Feature = feature,
+        var value = new GrainPersistentContact { A = a, B = b, Feature = feature,
             ParameterA = Math.Clamp(sa, -Half, Half), ParameterB = Math.Clamp(sb, -Half, Half), Normal = normal,
-            AxisA = candidateAxis[a], AxisB = candidateAxis[b], PositionA = candidatePosition[a], PositionB = candidatePosition[b] });
+            AxisA = candidateAxis[a], AxisB = candidateAxis[b], PositionA = candidatePosition[a], PositionB = candidatePosition[b] };
+        int index = knownSlot >= 0 ? UpdatePersistent(knownSlot, value) : StorePersistent(value);
         ActivatePersistent(index);
         return index;
     }
@@ -194,7 +202,7 @@ public sealed partial class RiceGrainWorld
                 tests++; ClosestGrain(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
                 if (Squared(pb - pa) <= (ulong)(reach * reach))
                 {
-                    int index = AppendPersistentPair(a, b, 0, pa, pb);
+                    int index = AppendPersistentPair(a, b, 0, pa, pb, tickPreparation ? first : -1);
                     if (tickPreparation) SphereTickPair(p).ContactSlot = index;
                     else if (sphereSlots) spherePairContactSlots[p] = index;
                 }
@@ -212,16 +220,18 @@ public sealed partial class RiceGrainWorld
             if (tickPreparation) CacheSphereBowlSample(i, point, local.YRaw, length);
             if (local.YRaw <= BowlDepth && length > 4 && length <= BowlRadius + 3 * Radius && BowlRadius - Radius - length <= S / 10)
             {
-                int index = StorePersistent(new() { A = i, B = -1, Feature = end, ParameterA = parameter,
+                var value = new GrainPersistentContact { A = i, B = -1, Feature = end, ParameterA = parameter,
                     Normal = Normalize(pose.Rotate(radial)), AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
-                    PositionA = candidatePosition[i], PositionB = pose.Position });
+                    PositionA = candidatePosition[i], PositionB = pose.Position };
+                int index = tickPreparation ? StoreSphereWall(value) : StorePersistent(value);
                 ActivatePersistent(index);
             }
             if (point.YRaw - Radius + 4 * S <= S / 10)
             {
-                int index = StorePersistent(new() { A = i, B = -1, Feature = end + 2, ParameterA = parameter,
+                var value = new GrainPersistentContact { A = i, B = -1, Feature = end + 2, ParameterA = parameter,
                     Normal = -GrainVector.UnitY, AxisA = candidateAxis[i], AxisB = GrainVector.UnitZ,
-                    PositionA = candidatePosition[i], PositionB = default });
+                    PositionA = candidatePosition[i], PositionB = default };
+                int index = tickPreparation ? StoreSphereWall(value) : StorePersistent(value);
                 ActivatePersistent(index);
             }
         }

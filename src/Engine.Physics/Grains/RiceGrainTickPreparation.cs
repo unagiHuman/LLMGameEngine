@@ -18,6 +18,7 @@ public sealed partial class RiceGrainWorld
     private long[] sphereBowlSampleY = [], sphereBowlSampleLength = [];
     private GrainBowlPose sphereBowlSamplePose;
     private bool sphereBowlSamplesValid;
+    private int[] sphereWallContactSlots = [];
     private long profilingCandidateCoverage, profilingContactDiscovery, profilingContactRows;
 
     private void BeginSphereTickPreparation()
@@ -33,6 +34,7 @@ public sealed partial class RiceGrainWorld
             sphereBowlSamplePositions = new GrainVector[Count];
             sphereBowlSampleY = new long[Count]; sphereBowlSampleLength = new long[Count];
             sphereGridHeads = new int[Count * 27];
+            sphereWallContactSlots = new int[Count * 2];
         }
         Array.Clear(sphereTickKeys); sphereTickPreparationCount = 0; sphereTickMappingValid = false;
         spherePreparationEntries = sphereSeparationProofReuses = spherePreparationCacheResets = sphereBowlGeometryReuses = 0;
@@ -80,5 +82,16 @@ public sealed partial class RiceGrainWorld
     {
         sphereBowlSamplePositions[body] = point;
         sphereBowlSampleY[body] = localY; sphereBowlSampleLength[body] = length;
+    }
+
+    private int StoreSphereWall(GrainPersistentContact value)
+    {
+        // Sphere walls have feature 0 (bowl) or 2 (floor). Working row slots
+        // stay stable until this trial ends; BeginPersistentContacts reseeds.
+        int key = value.A * 2 + value.Feature / 2, slot = sphereWallContactSlots[key];
+        if (slot >= 0) return UpdatePersistent(slot, value);
+        int index = StorePersistent(value);
+        sphereWallContactSlots[key] = index;
+        return index;
     }
 }
