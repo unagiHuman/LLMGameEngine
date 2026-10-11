@@ -30,6 +30,7 @@ public static partial class WebGpuRenderAuthoring
     public const string Profile = RenderTargetSupport.RenderAuthoringWebGpuProfile;
     public const string ManifestFileName = "authoring.manifest.json";
     public const int MaximumManifestBytes = RenderAuthoringPlanJson.MaximumBytes;
+    public const int MaximumCompositionManifestBytes = 32 * 1024 * 1024;
     public const long TransactionOwnedByteBudget = 256L * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
@@ -60,7 +61,7 @@ public static partial class WebGpuRenderAuthoring
             if (pass.Kind == "fxaa") result = await WebGpuPostShader.CookFxaaAsync(cooker, postSources!, cancellationToken).ConfigureAwait(false);
             else if (pass.Kind is "gbuffer-lighting" or "gbuffer-layer")
             {
-                var layout = plan.InspectGBuffer()!.Layout;
+                var layout = pass.Kind == "gbuffer-layer" ? plan.InspectLayers().Single(l => l.Id == pass.Id).Layout ?? plan.InspectGBuffer()!.Layout : plan.InspectGBuffer()!.Layout;
                 result = await WebGpuGBufferShader.CookLightingAsync(cooker, pass.Program!, layout, token: cancellationToken).ConfigureAwait(false);
                 WebGpuGBufferShader.ValidateLighting(result, pass.Program!, layout);
             }
@@ -79,7 +80,8 @@ public static partial class WebGpuRenderAuthoring
         var materials = await CookMaterials(plan, cooker, directory, materialSources, cancellationToken).ConfigureAwait(false);
         var shadowProducts = await CookShadows(plan, cooker, directory, cancellationToken).ConfigureAwait(false);
         byte[] manifest = WriteManifest(plan, products, materials, shadowProducts);
-        if (manifest.Length > MaximumManifestBytes) throw new WebGpuShaderCookException("WEBGPU_AUTHORING_MANIFEST_BOUNDS", "The executor manifest exceeds the existing 8 MiB authoring bound.");
+        int manifestBudget = plan.ResourceProfile == RenderAuthoringResourceProfile.BoundedComposition ? MaximumCompositionManifestBytes : MaximumManifestBytes;
+        if (manifest.Length > manifestBudget) throw new WebGpuShaderCookException("WEBGPU_AUTHORING_MANIFEST_BOUNDS", "The executor manifest exceeds its declared resource profile byte bound.");
         cancellationToken.ThrowIfCancellationRequested(); WebGpuShaderCooker.RefuseRedirected(directory); Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, ManifestFileName); WebGpuShaderCooker.RefuseRedirected(path);
         string candidate = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -93,7 +95,7 @@ public static partial class WebGpuRenderAuthoring
         WebGpuRenderResourceLayout layout = WebGpuRenderResourceLayout.Create(pass);
         var expected = new Dictionary<int, string> { [0] = "sampled-texture", [1] = "read-only-storage-buffer", [2] = "storage-buffer", [3] = "uniform-buffer", [4] = pass.ComputePairOutputs is null ? "read-only-storage-buffer" : "storage-buffer", [31] = "uniform-buffer" };
         foreach (var sample in layout.Samples.DistinctBy(sample => sample.Binding)) expected.Add(sample.Binding,
-            sample.Kind is "depth2D" or "motion2D" or "textureCube" || RenderShadowSampling.IsShadow(sample.Kind) ? "sampled-texture" : "read-only-storage-buffer");
+            sample.Kind is "depth2D" or "motion2D" or "textureCube" or "texture2D" || RenderShadowSampling.IsShadow(sample.Kind) ? "sampled-texture" : "read-only-storage-buffer");
         if (layout.MotionTableBinding is { } motion) expected.Add(motion, "read-only-storage-buffer");
         foreach (var binding in result.Manifest.Bindings)
             if (binding.Group != 0 || !expected.TryGetValue(binding.Binding, out var kind) || binding.Kind != kind
@@ -124,7 +126,7 @@ public static partial class WebGpuRenderAuthoring
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject(); writer.WriteNumber("schemaVersion", 1); writer.WriteString("profile", Profile);
-            writer.WriteNumber("transactionOwnedByteBudget", TransactionOwnedByteBudget);
+            writer.WriteNumber("transactionOwnedByteBudget", plan.ResourceProfile == RenderAuthoringResourceProfile.BoundedComposition ? 2147483648L : TransactionOwnedByteBudget);
             writer.WriteString("planSha256", planHash); writer.WriteString("planCanonicalJson", canonicalPlan);
             writer.WritePropertyName("plan"); writer.WriteRawValue(canonicalPlan);
             writer.WriteString("executionMetadataSha256", WebGpuShaderCooker.Hash(metadata)); writer.WriteString("executionMetadataJson", metadataJson);
@@ -135,6 +137,7 @@ public static partial class WebGpuRenderAuthoring
             if (plan.InspectGBuffer() is not null) { writer.WritePropertyName("gbuffer"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("gbuffer").GetRawText()); }
             if (plan.InspectLayers().Length > 0) { writer.WritePropertyName("layers"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("layers").GetRawText()); }
             if (plan.InspectLightingBindings().Length > 0) { writer.WritePropertyName("lightingBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("lightingBindings").GetRawText()); }
+            if (plan.InspectTextures().Length > 0) { writer.WritePropertyName("textures"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("textures").GetRawText()); }
             if (plan.InspectCubes().Length > 0) { writer.WritePropertyName("cubes"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("cubes").GetRawText()); }
             if (plan.InspectShadows().Length > 0) { writer.WritePropertyName("shadows"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("shadows").GetRawText()); }
             if (plan.InspectShadowBindings().Length > 0) { writer.WritePropertyName("shadowBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("shadowBindings").GetRawText()); }
@@ -239,12 +242,27 @@ public static partial class WebGpuRenderAuthoring
             if (plan.InspectGBuffer() is { } surface) WriteGBufferMetadata(writer, surface, materials);
             WriteLayerMetadata(writer, plan, materials);
             WriteLightingMetadata(writer, plan);
+            WriteTextureMetadata(writer, plan);
             WriteCubeMetadata(writer, plan);
             WriteShadowMetadata(writer, plan, shadowProducts);
             WriteCubeBindingMetadata(writer, plan);
             writer.WriteEndObject();
         }
         return stream.ToArray();
+    }
+    private static void WriteTextureMetadata(Utf8JsonWriter writer, RenderAuthoringPlan plan)
+    {
+        if (plan.InspectTextures().Length == 0) return;
+        writer.WriteStartArray("textures");
+        foreach (var item in plan.InspectTextures())
+        {
+            var t = item.Asset;
+            writer.WriteStartObject(); writer.WriteString("id", item.Id); writer.WriteString("resource", item.ResourceId);
+            writer.WriteStartObject("texture"); writer.WriteNumber("width", t.Width); writer.WriteNumber("height", t.Height);
+            writer.WriteString("colorSpace", t.ColorSpace.ToString()); writer.WriteString("filter", t.Filter.ToString()); writer.WriteString("address", t.Address.ToString()); writer.WriteString("contentSha256", t.ContentSha256);
+            writer.WriteStartArray("mips"); for (int i = 0; i < t.MipCount; i++) writer.WriteBase64StringValue(t.CopyMip(i)); writer.WriteEndArray(); writer.WriteEndObject(); writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
     }
     private static int Components(ShaderValueType type) => type switch
     { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, ShaderValueType.Float4 => 4, _ => throw new RenderContractException("WEBGPU_AUTHORING_UNIFORM_TYPE") };

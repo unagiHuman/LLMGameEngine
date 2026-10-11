@@ -37,18 +37,21 @@ public sealed class RenderAuthoringLayer
     public string Id { get; }
     public RenderAuthoringGBuffer SourceGBuffer { get; }
     public RenderAuthoringSceneSelection Selection { get; }
+    /// <summary>Explicit selected raster layout; null retains the original primary-layout contract.</summary>
+    public RenderGBufferLayout? Layout { get; }
     public string ResourceId => "layer-gbuffer-" + Id;
     public RenderAuthoringColor Color { get; }
     public RenderAuthoringDepth Depth { get; }
     internal RenderAuthoringLayer(RenderAuthoringBuilder owner, string id, RenderAuthoringGBuffer source,
-        RenderAuthoringSceneSelection selection, RenderAuthoringColor color)
-    { Owner = owner; Id = id; SourceGBuffer = source; Selection = selection; Color = color; Depth = new(owner, "layer-depth-" + id); }
+        RenderAuthoringSceneSelection selection, RenderAuthoringColor color, RenderGBufferLayout? layout = null)
+    { Owner = owner; Id = id; SourceGBuffer = source; Selection = selection; Color = color; Layout = layout; Depth = new(owner, "layer-depth-" + id); }
 }
 
 public sealed record RenderAuthoringLayerInspection(string Id, string SourceGBuffer, RenderAuthoringSceneSelection Selection,
     string ColorResourceId, string DepthResourceId)
 {
     public string ResourceId => "layer-gbuffer-" + Id;
+    public RenderGBufferLayout? Layout { get; init; }
 }
 
 public static class RenderLayerSampling
@@ -68,17 +71,17 @@ public sealed partial class RenderAuthoringBuilder
     private readonly Dictionary<string, RenderAuthoringLayer> layers = new(StringComparer.Ordinal);
 
     public RenderAuthoringLayer Layer(string id, RenderAuthoringGBuffer source, RenderAuthoringSceneSelection selection,
-        ShaderProgram lighting, IReadOnlyDictionary<string, float[]>? uniforms = null)
+        ShaderProgram lighting, IReadOnlyDictionary<string, float[]>? uniforms = null, RenderGBufferLayout? layout = null)
     {
         Identifier(id); OwnGBuffer(source); ArgumentNullException.ThrowIfNull(selection); ArgumentNullException.ThrowIfNull(lighting);
         if (layers.Count >= MaximumLayers) throw new RenderContractException("AUTHORING_LAYER_CAPACITY");
-        GBufferLightingShaderAuthoring.Validate(lighting, source.Layout);
+        GBufferLightingShaderAuthoring.Validate(lighting, layout ?? source.Layout);
         if (lighting.Resources.Any(r => r.Kind != RenderGBufferSampling.Kind)) throw new RenderContractException("AUTHORING_LAYER_LIGHTING_RESOURCES");
         if (lighting.OutputSemantic != ShaderSemantic.LinearColor || lighting.ComputePairOutputs is not null) throw new RenderContractException("AUTHORING_LAYER_LIGHTING_OUTPUT");
         var binding = new RenderGBufferLightingBinding(uniforms); GBufferLightingShaderAuthoring.ValidateBinding(lighting, binding);
         var color = Add(id, "gbuffer-layer", new(this, "layer-gbuffer-" + id, ShaderSemantic.LinearColor), null,
             ShaderSemantic.LinearColor, lighting, binding.Uniforms);
-        var layer = new RenderAuthoringLayer(this, id, source, selection, color); layers.Add(id, layer); return layer;
+        var layer = new RenderAuthoringLayer(this, id, source, selection, color, layout); layers.Add(id, layer); return layer;
     }
 
     /// <summary>Explicit opaque HDR composition. Valid strictly nearer front RGB is mixed by opacity; equal depth chooses back.

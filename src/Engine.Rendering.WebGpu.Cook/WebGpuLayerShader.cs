@@ -49,8 +49,28 @@ public static partial class WebGpuRenderAuthoring
             writer.WriteStartObject("selection"); writer.WriteString("mode", layer.Selection.Mode.ToString()); writer.WriteStartArray("objectIds");
             foreach (uint id in layer.Selection.ObjectIds) writer.WriteNumberValue(id);
             writer.WriteEndArray(); writer.WriteEndObject(); writer.WriteString("colorResource", layer.ColorResourceId); writer.WriteString("depthResource", layer.DepthResourceId);
-            writer.WritePropertyName("depthArtifact"); var product = materials[":layer-depth"];
-            WebGpuGBufferShader.WriteArtifact(writer, product.Result, product.Receipt, outputChannels: 4); writer.WriteEndObject();
+            writer.WritePropertyName("depthArtifact"); var prefix = layer.Layout is null ? "" : ":layer-" + layer.Id + ":"; var product = materials[prefix + ":layer-depth"];
+            WebGpuGBufferShader.WriteArtifact(writer, product.Result, product.Receipt, outputChannels: 4);
+            if (layer.Layout is { } layout)
+            {
+                writer.WritePropertyName("layout"); layout.WriteTo(writer);
+                var own = materials.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal)).ToDictionary(p => p.Key[prefix.Length..], p => p.Value, StringComparer.Ordinal);
+                WriteGBufferMetadata(writer, new RenderAuthoringGBufferInspection(layer.Id, layout), own);
+                // Selected materials retain their own layout-specific shader products.
+                writer.WriteStartArray("materialPrograms");
+                foreach (var material in plan.InspectMaterialPrograms())
+                {
+                    writer.WriteStartObject(); writer.WriteString("id", material.Id);
+                    foreach (var (name, key) in new[] { ("artifact", material.Id), ("surfaceUvArtifact", material.Id + ":surface-uv"), ("deformationArtifact", material.Id + ":deformation"), ("auxiliaryArtifact", material.Id + ":auxiliary"), ("fullArtifact", material.Id + ":full") })
+                    {
+                        if (!own.TryGetValue(key, out var p)) continue;
+                        writer.WritePropertyName(name); WebGpuGBufferShader.WriteArtifact(writer, p.Result, p.Receipt);
+                    }
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            }
+            writer.WriteEndObject();
         }
         writer.WriteEndArray();
     }

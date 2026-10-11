@@ -26,6 +26,13 @@ try {
     & $taskDotnet @taskBuild;if($LASTEXITCODE-ne0){throw 'WebGPU common rendering tool build failed.'}
     & $taskDotnet (Join-Path $taskArtifacts 'bin/Engine.Rendering.WebGpu.Tool/release/Engine.Rendering.WebGpu.Tool.dll') @taskToolArgs
     if($LASTEXITCODE-ne0){exit $LASTEXITCODE}
-    if($taskCommand-ceq'publish'){Write-Output ('Preview: node eng/webgpu-preview.cjs '+$taskOptions['--output'])}
+    if($taskCommand-ceq'publish'){
+        $taskSourceRoot=Split-Path ([IO.Path]::GetFullPath($taskOptions['--plan'],$taskRoot)) -Parent
+        if(Test-Path -LiteralPath (Join-Path $taskSourceRoot 'source-game.json')){
+            $taskPublished=[IO.Path]::GetFullPath($taskOptions['--output'],$taskRoot)
+            foreach($taskSourceName in @('source-game.json','source-export-receipt.json','runtime-game.cs','runtime-sources')){Copy-Item -LiteralPath (Join-Path $taskSourceRoot $taskSourceName) -Destination (Join-Path $taskPublished $taskSourceName) -Recurse}
+        }
+        Write-Output ('Preview: node eng/webgpu-preview.cjs '+$taskOptions['--output'])
+    }
     exit 0
 }catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}

@@ -186,7 +186,8 @@ public sealed unsafe partial class ForwardRenderer
             outputs:_deferredOutputs.ToDictionary(p=>p.Key,p=>new RenderDeferredLightingOutput(p.Key,GBufferLighting(p.Value).Package,
                 CurrentLightingShadowBinding(GBufferLighting(p.Value),GBufferLighting(p.Value).Binding,pendingShadow)),StringComparer.Ordinal),
             layers:_deferredLayers.ToDictionary(p=>p.Key,p=>new RenderDeferredLayerDefinition(p.Key,p.Value.Definition.Selection,GBufferLighting(p.Value.Lighting).Package,
-                CurrentLightingShadowBinding(GBufferLighting(p.Value.Lighting),GBufferLighting(p.Value.Lighting).Binding,pendingShadow)),StringComparer.Ordinal)):null;
+                CurrentLightingShadowBinding(GBufferLighting(p.Value.Lighting),GBufferLighting(p.Value.Lighting).Binding,pendingShadow),
+                p.Value.Definition.DefaultGeometry,p.Value.Definition.GeometryPrograms),StringComparer.Ordinal)):null;
         var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Deferred=deferred};
         var composition=plan.Composition;
         if(composition is not null)composition=new(composition.ForwardId,composition.SceneId,composition.ViewId,composition.Profile,composition.CompiledAgainst,composition.Requirements,valuePlan);

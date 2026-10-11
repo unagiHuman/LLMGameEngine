@@ -17,8 +17,24 @@ public sealed partial class ShaderGraphBuilder
         ShaderExpr<ShaderBool> enabled,ShaderExpr<ShaderFloat> fallback,ShaderSourceSpan? source=null)
     {
         var binding=Own(resource);
-        if(binding.Kind!="depth2D")throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleDepthWhen requires depth2D.");
+        if(binding.Kind is not("depth2D" or RenderLayerSampling.DepthBufferKind))throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleDepthWhen requires depth2D or layerDepthBuffer.");
         return Append<ShaderFloat>(ShaderOperation.Sample2DWhen,ShaderSemantic.None,
             [Own(uv).Id,Constant(0f).NodeId,Own(enabled).Id,Own(fallback).Id],[],binding.Name,source??new("<SampleDepthWhen>"));
+    }
+    /// <summary>Conditional typed surface fetch with explicit same-type fallback and constant zero LOD.</summary>
+    public ShaderExpr<ShaderFloat3> SampleNormalWhen(ShaderSampled2D resource,ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderBool> enabled,ShaderExpr<ShaderFloat3> fallback,ShaderSourceSpan? source=null)
+    {
+        var binding=Own(resource);if(binding.Kind!=RenderSurfaceSampling.NormalBufferKind)throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleNormalWhen requires normalBuffer.");
+        return Append<ShaderFloat3>(ShaderOperation.Sample2DWhen,ShaderSemantic.WorldNormal,[Own(uv).Id,Constant(0f).NodeId,Own(enabled).Id,Own(fallback).Id],[],binding.Name,source??new("<SampleNormalWhen>"));
+    }
+    public ShaderExpr<ShaderFloat> SampleRoughnessWhen(ShaderSampled2D resource,ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderBool> enabled,ShaderExpr<ShaderFloat> fallback,ShaderSourceSpan? source=null)
+    {
+        var binding=Own(resource);if(binding.Kind!=RenderSurfaceSampling.RoughnessBufferKind)throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleRoughnessWhen requires roughnessBuffer.");
+        return Append<ShaderFloat>(ShaderOperation.Sample2DWhen,ShaderSemantic.None,[Own(uv).Id,Constant(0f).NodeId,Own(enabled).Id,Own(fallback).Id],[],binding.Name,source??new("<SampleRoughnessWhen>"));
+    }
+    public ShaderExpr<ShaderFloat2> SampleSurfaceUvWhen(ShaderSampled2D resource,ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderBool> enabled,ShaderExpr<ShaderFloat2> fallback,ShaderSourceSpan? source=null)
+    {
+        var binding=Own(resource);if(binding.Kind!=RenderSurfaceSampling.SurfaceUvBufferKind)throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleSurfaceUvWhen requires surfaceUvBuffer.");
+        return Append<ShaderFloat2>(ShaderOperation.Sample2DWhen,ShaderSemantic.None,[Own(uv).Id,Constant(0f).NodeId,Own(enabled).Id,Own(fallback).Id],[],binding.Name,source??new("<SampleSurfaceUvWhen>"));
     }
 }

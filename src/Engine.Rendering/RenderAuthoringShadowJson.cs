@@ -39,7 +39,7 @@ public static partial class RenderAuthoringPlanJson
     {
         var result = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
         if (!root.TryGetProperty("shadowBindings", out var array)) return result;
-        Array(array, RenderAuthoringBuilder.MaximumExtendedPasses);
+        Array(array, Text(root, "resourceProfile") == nameof(RenderAuthoringResourceProfile.BoundedComposition) ? RenderAuthoringBuilder.MaximumCompositionPasses : RenderAuthoringBuilder.MaximumExtendedPasses);
         if (array.GetArrayLength() == 0) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
         foreach (var entry in array.EnumerateArray())
         {

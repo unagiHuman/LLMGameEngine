@@ -19,6 +19,7 @@ public static partial class RenderAuthoringPlanJson
                 writer.WritePropertyName("layout"); gbuffer.Layout.WriteTo(writer);
                 writer.WriteString("guidesResource", gbuffer.GuidesResourceId);
                 if (gbuffer.Layout.UsesSurfaceUv) writer.WriteString("surfaceUvResource", gbuffer.SurfaceUvResourceId);
+                if (gbuffer.Layout.UsesDeformationMotion) writer.WriteString("deformationResource", gbuffer.DeformationResourceId);
                 writer.WriteEndObject();
             }
             if (plan.InspectLayers().Length != 0)
@@ -28,7 +29,9 @@ public static partial class RenderAuthoringPlanJson
                 {
                     writer.WriteStartObject(); writer.WriteString("id", layer.Id); writer.WriteString("sourceGBuffer", layer.SourceGBuffer);
                     WriteLayerSelection(writer, layer.Selection); writer.WriteString("colorResource", layer.ColorResourceId);
-                    writer.WriteString("depthResource", layer.DepthResourceId); writer.WriteEndObject();
+                    writer.WriteString("depthResource", layer.DepthResourceId);
+                    if (layer.Layout is { } ownLayout) { writer.WritePropertyName("layout"); ownLayout.WriteTo(writer); }
+                    writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
             }
@@ -49,6 +52,7 @@ public static partial class RenderAuthoringPlanJson
                 }
                 writer.WriteEndArray();
             }
+            WriteTextures(writer, plan);
             WriteShadows(writer, plan);
             WriteCubeBindings(writer, plan);
             writer.WriteStartArray("requiredFeatures");
@@ -146,14 +150,16 @@ public static partial class RenderAuthoringPlanJson
     private static RenderAuthoringPlan ParseResources(JsonElement root)
     {
         int schema = root.GetProperty("schemaVersion").GetInt32();
-        if (schema is 7 or 8 or 9)
+        if (schema is 7 or 8 or 9 or 10)
         {
-            var fields = new List<string> { "schemaVersion", "geometry", "output", schema == 7 ? "cubes" : schema == 8 ? "shadows" : "cubeBindings", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes" };
+            var fields = new List<string> { "schemaVersion", "geometry", "output", schema == 7 ? "cubes" : schema == 8 ? "shadows" : schema == 9 ? "cubeBindings" : "requiredFeatures", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes" };
+            if (schema == 10) fields.RemoveAt(3);
             string[] optionalFields = schema switch
             {
                 7 => ["gbuffer", "layers", "lightingBindings"],
                 8 => ["gbuffer", "layers", "lightingBindings", "cubes", "shadowBindings"],
-                _ => ["gbuffer", "layers", "lightingBindings", "cubes", "shadows", "shadowBindings"]
+                9 => ["gbuffer", "layers", "lightingBindings", "cubes", "shadows", "shadowBindings"],
+                _ => ["gbuffer", "layers", "lightingBindings", "cubes", "shadows", "shadowBindings", "cubeBindings", "textures"]
             };
             foreach (string optional in optionalFields) if (root.TryGetProperty(optional, out _)) fields.Add(optional);
             Keys(root, fields.ToArray());
@@ -167,8 +173,8 @@ public static partial class RenderAuthoringPlanJson
         else if (schema == 4) Keys(root, "schemaVersion", "geometry", "output", "gbuffer", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes");
         else if (schema == 3) Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes");
         else Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "passes");
-        bool hasGBuffer = schema is 7 or 8 or 9 ? root.TryGetProperty("gbuffer", out _) : schema >= 4;
-        if (schema is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || Text(root, "geometry") != (hasGBuffer ? "deferred-surface-v1" : "forward-v1")
+        bool hasGBuffer = schema is 7 or 8 or 9 or 10 ? root.TryGetProperty("gbuffer", out _) : schema >= 4;
+        if (schema is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10) || Text(root, "geometry") != (hasGBuffer ? "deferred-surface-v1" : "forward-v1")
             || schema == 9 && (!hasGBuffer || !root.TryGetProperty("cubes", out _))
             || !hasGBuffer && (root.TryGetProperty("layers", out _) || root.TryGetProperty("lightingBindings", out _))) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
         var profile = EnumText<RenderAuthoringResourceProfile>(Text(root, "resourceProfile")); var builder = new RenderAuthoringBuilder(profile);
@@ -176,13 +182,16 @@ public static partial class RenderAuthoringPlanJson
         if (hasGBuffer)
         {
             var declaration = root.GetProperty("gbuffer"); var layout = RenderGBufferLayout.ParseJson(declaration.GetProperty("layout").GetRawText());
-            if (layout.UsesSurfaceUv) Keys(declaration, "id", "layout", "guidesResource", "surfaceUvResource");
+            if (layout.UsesDeformationMotion) Keys(declaration, "id", "layout", "guidesResource", "surfaceUvResource", "deformationResource");
+            else if (layout.UsesSurfaceUv) Keys(declaration, "id", "layout", "guidesResource", "surfaceUvResource");
             else Keys(declaration, "id", "layout", "guidesResource");
             gbuffer = builder.GBuffer(Text(declaration, "id"), layout);
             if (Text(declaration, "guidesResource") != gbuffer.GuidesResourceId) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");
             if (layout.UsesSurfaceUv && Text(declaration, "surfaceUvResource") != gbuffer.SurfaceUvResourceId) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");
+            if (layout.UsesDeformationMotion && Text(declaration, "deformationResource") != gbuffer.DeformationResourceId) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");
         }
-        var layerDeclarations = new Dictionary<string, (RenderAuthoringSceneSelection Selection, string Color, string Depth)>(StringComparer.Ordinal);
+        var textures = ReadTextures(root, builder);
+        var layerDeclarations = new Dictionary<string, (RenderAuthoringSceneSelection Selection, string Color, string Depth, RenderGBufferLayout? Layout)>(StringComparer.Ordinal);
         var layers = new Dictionary<string, RenderAuthoringLayer>(StringComparer.Ordinal);
         if (schema >= 5 && root.TryGetProperty("layers", out _))
         {
@@ -190,18 +199,18 @@ public static partial class RenderAuthoringPlanJson
             if (declarations.GetArrayLength() == 0) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
             foreach (var value in declarations.EnumerateArray())
             {
-                Keys(value, "id", "sourceGBuffer", "selection", "colorResource", "depthResource"); string id = Text(value, "id"); RenderAuthoringBuilder.Identifier(id);
+                Keys(value, value.TryGetProperty("layout", out _) ? ["id", "sourceGBuffer", "selection", "colorResource", "depthResource", "layout"] : ["id", "sourceGBuffer", "selection", "colorResource", "depthResource"]); string id = Text(value, "id"); RenderAuthoringBuilder.Identifier(id);
                 if (Text(value, "sourceGBuffer") != gbuffer!.ResourceId || Text(value, "colorResource") != "user-color-" + id || Text(value, "depthResource") != "layer-depth-" + id)
                     throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");
                 var selectionJson = value.GetProperty("selection"); Keys(selectionJson, "mode", "objectIds"); var objectIds = selectionJson.GetProperty("objectIds"); Array(objectIds, 4096);
                 var selection = new RenderAuthoringSceneSelection(EnumText<RenderAuthoringSceneSelectionMode>(Text(selectionJson, "mode")), objectIds.EnumerateArray().Select(v => v.GetUInt32()));
-                if (!layerDeclarations.TryAdd(id, (selection, Text(value, "colorResource"), Text(value, "depthResource")))) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_DUPLICATE");
+                if (!layerDeclarations.TryAdd(id, (selection, Text(value, "colorResource"), Text(value, "depthResource"), value.TryGetProperty("layout", out var layerLayout) ? RenderGBufferLayout.ParseJson(layerLayout.GetRawText()) : null))) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_DUPLICATE");
             }
         }
         var lightingDeclarations = new Dictionary<string, RenderLighting>(StringComparer.Ordinal); var usedLighting = new HashSet<string>(StringComparer.Ordinal);
         if (schema >= 6 && root.TryGetProperty("lightingBindings", out _))
         {
-            var declarations = root.GetProperty("lightingBindings"); Array(declarations, RenderAuthoringBuilder.MaximumExtendedPasses);
+            var declarations = root.GetProperty("lightingBindings"); Array(declarations, profile == RenderAuthoringResourceProfile.BoundedComposition ? RenderAuthoringBuilder.MaximumCompositionPasses : RenderAuthoringBuilder.MaximumExtendedPasses);
             if (declarations.GetArrayLength() == 0) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
             foreach (var value in declarations.EnumerateArray())
             {
@@ -243,7 +252,7 @@ public static partial class RenderAuthoringPlanJson
         var historyStores = new List<(RenderAuthoringHistory History, string Source)>();
         RenderAuthoringColor Color(string id) => colors.TryGetValue(id, out var color) ? color : throw new RenderContractException("AUTHORING_PLAN_RESOURCE_UNDEFINED");
         RenderAuthoringStorageBuffer Buffer(string id) => buffers.TryGetValue(id, out var buffer) ? buffer : throw new RenderContractException("AUTHORING_PLAN_RESOURCE_UNDEFINED");
-        var buffersJson = root.GetProperty("buffers"); Array(buffersJson, profile == RenderAuthoringResourceProfile.Extended ? RenderAuthoringBuilder.MaximumExtendedBuffers : RenderAuthoringBuilder.MaximumBuffers);
+        var buffersJson = root.GetProperty("buffers"); Array(buffersJson, profile == RenderAuthoringResourceProfile.Standard ? RenderAuthoringBuilder.MaximumBuffers : RenderAuthoringBuilder.MaximumExtendedBuffers);
         foreach (var value in buffersJson.EnumerateArray())
         {
             Keys(value, "id", "resource", "extent", "usage", "lifetime", "format");
@@ -266,7 +275,7 @@ public static partial class RenderAuthoringPlanJson
             if (!histories.TryAdd(history.ResourceId, history)) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_DUPLICATE");
             historyStores.Add((history, Text(value, "source")));
         }
-        var passesJson = root.GetProperty("passes"); Array(passesJson, profile == RenderAuthoringResourceProfile.Extended ? RenderAuthoringBuilder.MaximumExtendedPasses : RenderAuthoringBuilder.MaximumPasses);
+        var passesJson = root.GetProperty("passes"); Array(passesJson, profile == RenderAuthoringResourceProfile.BoundedComposition ? RenderAuthoringBuilder.MaximumCompositionPasses : profile == RenderAuthoringResourceProfile.Extended ? RenderAuthoringBuilder.MaximumExtendedPasses : RenderAuthoringBuilder.MaximumPasses);
         foreach (var value in passesJson.EnumerateArray())
         {
             Keys(value, "id", "kind", "input", "auxiliaryInput", "output", "outputSpace", "program", "uniforms", "samples", "updateMode", "computePair", "historyClocks", "numericHistoryInputs");
@@ -284,7 +293,11 @@ public static partial class RenderAuthoringPlanJson
                 string sampleKind = Text(sampleJson, "kind"), resource = Text(sampleJson, "resource");
                 var filter = EnumText<TextureFilter>(Text(sampleJson, "filter")); var address = EnumText<TextureAddress>(Text(sampleJson, "address"));
                 RenderAuthoringSample sample;
-                if (sampleKind == "colorBuffer") sample = histories.TryGetValue(resource, out var colorHistory) ? RenderAuthoringSample.History(colorHistory, filter, address) : RenderAuthoringSample.Color(Color(resource), filter, address);
+                if (sampleKind == "texture2D" && textures.TryGetValue(resource, out var texture)) sample = RenderAuthoringSample.Texture(texture);
+                else if (sampleKind == "texture2D" && gbuffer is not null && filter == TextureFilter.Nearest && address == TextureAddress.Clamp
+                    && gbuffer.Layout.Attachments.SingleOrDefault(a => resource == "gbuffer-" + gbuffer.Id + "-" + a.Id) is { } attachment) sample = RenderAuthoringSample.Attachment(gbuffer, attachment.Id);
+                else if (sampleKind == "storageBuffer" && gbuffer?.Layout.UsesDeformationMotion == true && resource == gbuffer.DeformationResourceId && filter == TextureFilter.Nearest && address == TextureAddress.Clamp) sample = RenderAuthoringSample.Deformation(gbuffer);
+                else if (sampleKind == "colorBuffer") sample = histories.TryGetValue(resource, out var colorHistory) ? RenderAuthoringSample.History(colorHistory, filter, address) : RenderAuthoringSample.Color(Color(resource), filter, address);
                 else if (sampleKind == "storageBuffer") sample = histories.TryGetValue(resource, out var numericHistory) ? RenderAuthoringSample.NumericHistory(numericHistory, filter, address) : RenderAuthoringSample.Buffer(Buffer(resource), filter, address);
                 else if (sampleKind == "depth2D" && resource == "depth" && filter == TextureFilter.Nearest && address == TextureAddress.Clamp) sample = RenderAuthoringSample.Depth();
                 else if (sampleKind == "textureCube" && cubes.TryGetValue(resource, out var cube) && filter == TextureFilter.Linear && address == TextureAddress.Clamp) sample = RenderAuthoringSample.Cube(cube);
@@ -342,12 +355,12 @@ public static partial class RenderAuthoringPlanJson
                         || !layerDeclarations.TryGetValue(id, out var declaration)) throw new RenderContractException("AUTHORING_PLAN_LAYER_FIELDS");
                     RenderAuthoringLayer layer;
                     if (lightingDeclarations.ContainsKey(id) || shadowDeclarations.ContainsKey(id) || cubeDeclarations.ContainsKey(id))
-                    { layer = builder.LayerBound(id, gbuffer, declaration.Selection, program, Bound(id, uniforms), cubeDeclarations.GetValueOrDefault(id)); if (cubeDeclarations.ContainsKey(id)) usedCubes.Add(id); if (lightingDeclarations.ContainsKey(id)) usedLighting.Add(id); }
+                    { layer = builder.LayerBound(id, gbuffer, declaration.Selection, program, Bound(id, uniforms), cubeDeclarations.GetValueOrDefault(id), declaration.Layout); if (cubeDeclarations.ContainsKey(id)) usedCubes.Add(id); if (lightingDeclarations.ContainsKey(id)) usedLighting.Add(id); }
                     else
                     {
                         if (MaterialLighting.RequiresLights(program)) throw new RenderContractException("AUTHORING_PLAN_LIGHTING_BINDING_REQUIRED");
                         if (RenderCubeSampling.RequiresCube(program)) throw new RenderContractException("AUTHORING_PLAN_CUBE_BINDING_REQUIRED");
-                        layer = builder.Layer(id, gbuffer, declaration.Selection, program, uniforms);
+                        layer = builder.Layer(id, gbuffer, declaration.Selection, program, uniforms, declaration.Layout);
                     }
                     layers.Add(id, layer); color = layer.Color;
                     if (declaration.Color != color.ResourceId || declaration.Depth != layer.Depth.ResourceId) throw new RenderContractException("AUTHORING_PLAN_RESOURCE_MISMATCH");

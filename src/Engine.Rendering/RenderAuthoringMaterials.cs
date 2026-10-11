@@ -14,8 +14,8 @@ public sealed record RenderAuthoringMaterialProgram(string Id, ShaderProgram Fra
         if (Fragment.SurfaceOutputs is null || MaterialShaderAuthoring.IsPremultiplied(Fragment) || MaterialShaderAuthoring.IsTemporal(Fragment))
             Reject("TARGET_MATERIAL_SURFACE_UNSUPPORTED", "The common Browser Material requires an opaque Surface program.", "opaque Surface", Fragment.EntryPoint);
         foreach (var resource in Fragment.Resources)
-            if (resource.Kind != "texture2D" && resource.Kind != "storageBuffer")
-                Reject("TARGET_MATERIAL_RESOURCE_UNSUPPORTED", "The common Browser Material supports Texture2D and retained RGBA32F fields.", "texture2D or storageBuffer", resource.Kind + ":" + resource.Name);
+            if (resource.Kind != "texture2D" && resource.Kind != "storageBuffer" && !RenderShadowSampling.IsShadow(resource.Kind))
+                Reject("TARGET_MATERIAL_RESOURCE_UNSUPPORTED", "The common Browser Material supports Texture2D, retained RGBA32F fields and owned Shadow.", "texture2D, storageBuffer or owned Shadow", resource.Kind + ":" + resource.Name);
         // Material worldPosition/worldNormal inputs are raster varyings, not the Color/Compute implicit View inputs.
         if (Fragment.Nodes.Any(n => n.Operation.StartsWith("View", StringComparison.Ordinal) || n.Operation.StartsWith("PreviousView", StringComparison.Ordinal)))
             Reject("TARGET_MATERIAL_VIEW_UNSUPPORTED", "Material Surface does not provide the Color/Compute View reconstruction ABI.", "raster Material inputs", "View shader node");
@@ -112,6 +112,8 @@ public sealed partial class RenderAuthoringBuilder
             {
                 if (buffers.Values.Any(b => b.ResourceId == sample.ResourceId)) RequireProducer(sample.ResourceId);
                 else if (histories.Values.Any(h => h.ResourceId == sample.ResourceId && h.ColorSpace == ShaderSemantic.None)) continue;
+                else if (sample.Kind == "texture2D" && textures.Values.Any(t => t.ResourceId == sample.ResourceId)) continue;
+                else if (sample.Kind == "textureCube" && cubes.Values.Any(c => c.ResourceId == sample.ResourceId)) continue;
                 else throw new RenderContractException("AUTHORING_MATERIAL_FIELD_SCENE_DEPENDENCY");
             }
             visiting.Remove(pass.Id); required.Add(pass.Id);

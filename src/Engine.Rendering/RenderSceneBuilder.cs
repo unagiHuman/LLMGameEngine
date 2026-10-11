@@ -385,6 +385,17 @@ public sealed class RenderSceneFrame
     }
 
     public ForwardFrameInput ToForwardFrameInput() => CopyInput();
+    /// <summary>Replace this owned snapshot's raster view, preserving assets and authoring identity.
+    /// An explicit preview may retain the original Cascade selection view; its shadow maps are not refitted.
+    /// Camera-dependent Pass parameters remain the caller's responsibility.</summary>
+    public RenderSceneFrame WithCamera(ForwardCamera camera, bool preserveDirectionalShadowSelection = false)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        var scene = input.Scene with { Camera = camera,
+            DirectionalShadowSelectionCamera = preserveDirectionalShadowSelection
+                ? input.Scene.DirectionalShadowSelectionCamera ?? input.Scene.Camera : input.Scene.DirectionalShadowSelectionCamera };
+        return new(input with { Scene = scene }, CameraId, LightId, AuthoringRevision, ChangeImpact);
+    }
     private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null) => input with
     {
         Scene = input.Scene with

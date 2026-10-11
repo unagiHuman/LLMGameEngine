@@ -12,10 +12,11 @@
 |---|---|
 | State | strict UTF-8 1MiB、NUL禁止 |
 | FrameUniform | null または52 finite float。null は成功済み Cameraを保持 |
-| Instances | 最大32、既存の非zero ObjectIdへ40 finite floatを更新 |
+| Instances | 最大4096、Sceneが明示したcapacity以内。既存の非zero ObjectIdへ40 finite floatを更新 |
 | Uniforms | 最大96、既存 PassId／名前へ1～4 finite floatを更新 |
+| MeshUpdates | 最大128、合計16MiB。固定index上の32byte little-endian ForwardVertex stream、vertexCount、不変indexSha256を所有する |
 
-名前は ASCII英数／underscore／hyphen の1～64文字。ObjectId・Uniform bindingの重複を拒否する。Instances patch は mesh／material／caster／Motion identity を変更しない。Mesh、Material、Shader、Plan、owned assets は静的 `Rendering/` publication に含める。Scene交換や実行時Shader Cookはこのpatchの範囲外である。
+名前は ASCII英数／underscore／hyphen の1～64文字。ObjectId・Uniform binding・MeshIdの重複を拒否する。Instances patch は mesh／material／caster／Motion identity を変更しない。MeshUpdatesは既存MeshのvertexCount／index SHA256を維持し、有限のposition／normal／UVだけを更新する。Material、Shader、Plan、owned assets と初期Mesh/indexは静的 `Rendering/` publication に含める。Scene交換、可変topology、実行時Shader Cookはこのpatchの範囲外である。proposal上限32MiBは、input／stateの1MiBとは別である。
 
 ## 成功後の受理
 
@@ -26,7 +27,31 @@
 
 失敗時は成功済みC# state／clock、Host Camera、描画の成功済みnumeric／Historyを進めない。同じ所有候補を `draw()` でretryでき、入力やUpdateを再評価しない。`discard()` は候補だけを破棄し、次Prepareのsequenceを新しくする。古いsequence、pending中の再Prepare／Dispose、描画中のexport操作を拒否する。
 
-NonMotion Historyは既存のfront/back二本を維持し、候補backへ初期値を書いてresetする。Motion Historyの既存private seedとreset scopeを維持する。Storage Buffer上限8、owner256MiB予算は変更しない。Native state/error textとproposal bufferを分離し、proposalは次の成功PrepareまたはDisposeまで所有する。
+NonMotion Historyは既存のfront/back二本を維持し、候補backへ初期値を書いてresetする。Motion Historyの既存private seedとreset scopeを維持する。CPU固定topology Motionの旧World頂点は、前成功streamから現在三角形上で補間する。候補描画が失敗しても旧streamは交換しない。Native state/error textとproposal bufferを分離し、proposalは次の成功PrepareまたはDisposeまで所有する。
+
+共通作者容量の `Standard`／`Extended` は既存契約を維持する。明示 `BoundedComposition` は作者Pass32、Geometry／History等を含むgraph40、Storage Buffer24、History4、descriptor96を上限とし、Storage Buffer論理予算256MiBを維持する。このprofileだけWebGPU候補front/back、GBuffer、History、Motion、arenaを含むowner予算を2GiBとする。1080pの実海はprivate候補Color等だけでも旧256MiBを超えるため、preflightは必要bytesと選択した上限を報告する。低解像度への暗黙変更やWindows予算の変更は行わない。deviceのstorage binding／buffer／attachment上限と実allocationの成功も別途必要である。
+
+## 元Live sourceからの共通出版
+
+CoreCLR source exporterは元 `IRenderLiveModule.Frame(0)` と `Compose` を実行し、公開Shader IR／Compute／History／Material Field／Geometry／Layer別layout／Shadow／owned Textureを共通Planへ写す。内部capture packageは未Compile宣言であり、GPU Assetアクセスとproduct exportを拒否する。Windows SPIR-VをWebGPU製品として流用せず、後続 `render publish` が同じIRをSlangでWGSLへCompileする。
+
+```powershell
+pwsh eng/engine.ps1 render export-source --manifest <live.json> --configuration <owned-values.json> --output artifacts/SourceCommon
+pwsh eng/engine.ps1 render publish --plan artifacts/SourceCommon/plan.json --scene artifacts/SourceCommon/scene.json --target webgpu --output artifacts/SourceSite
+pwsh eng/engine.ps1 webgpu sdk build --render-publication artifacts/SourceSite --output artifacts/SourceSdk
+pwsh artifacts/SourceSdk/new-game.ps1 -Path artifacts/SourceGame
+pwsh artifacts/SourceSdk/build-game.ps1 -Project artifacts/SourceGame -OutputDirectory artifacts/SourceBuild
+```
+
+manifestは既存Liveの完全修飾typeと最大16 source filesを指定する。optional configuration JSONは環境名→string/nullを固定する。省略した宣言キーはexport時のprocess環境値（未設定ならnull）を所有する。literal、const-string、literal/constを渡す単純helperのgetterを解析し、実行時に構築する未宣言keyは拒否する。元sourceのgetterだけを `RenderBuildConfiguration.GetEnvironmentVariable` へ機械変換し、raw／prepared SHA256と変換数をreceiptへ記録する。source gameの算法を別fixtureへ置換しない。
+
+生成Gameは同じ作者C#を静的にCompileし、shippingでは最小 `Engine.Rendering.Live.Contracts.dll` とengine ILを参照する。CoreCLR compiler assembly／Roslyn／動的DLLロードをSDKへ入れない。WASM初期化時にcapture-only Composeを一度実行して作者Parametersのhandleを初期化し、毎候補で同じFrame／SetViewCamera／全Parametersを呼ぶ。Cameraは作者Frameの値が既定で、明示Host modeだけ外部Cameraを使用する。owned configurationは各呼出しscopeで戻し、game再初期化で他gameの設定を消さない。
+
+`source-export-receipt.json` のstatus=captured／published=falseはビルド成功を意味しない。`desktop-probes/` は1/60、2/60、3/60、1、8秒のCamera52値、全Uniform、全Instance、CPU vertex streamを含み、実WASM同値検証の入力にできる。有限floatは絶対＋相対1e-5、固定index SHA256は完全一致を比較基準とする。実WASM、Browser GPU、画面、性能の結果は個別の実行artifactへ記録する。
+
+2026-10-11の実海source検証では、未変更の16 sourceとgetter変換後のCoreCLR出力が5clockで完全一致した。一方、実NativeAOT WASMのCPU頂点法線は絶対＋相対1e-5の基準を一部超え、最大差4.0591e-5だった。Windows／WASMの `MathF.Atan2` は同じ実lobe template入力で1ulp異なる。位置差は最大9.5368e-7、UVとindexは一致し、各Runtime自身の位置から元のCross／accumulate／NormalizeをCoreCLRで再計算すると全法線bitが一致した。描画Build成立とCPU浮動小数同値は別の受入項目であり、MathF／算法の置換や許容値変更でこのfailureを成功扱いにしない。[限定した進捗と原本](../plans/webgpu-ocean-source-progress.md)を参照する。
+
+同日の `codex/webgpu-ocean-local-20261011`／Build-v6は、[実Chrome154・Intel gen-12lpの1080p](../artifacts/OceanLatest/browser-v6/report.json)で17項目、58 WGSL module／54 pipeline、Moving Cameraと固定topology泡／History／Motion、失敗候補保持・retry・全回収を確認した。[80stepの8秒進行](../artifacts/OceanLatest/browser-cycle-v6/report.json)も成功し、1／4／8秒の実画像を保存した。最終WASMは数値failureのBuild-v2とbyte一致し、そのfailureを保持する。論理GPU受理容量約1.52GB、owner上限2GiBの重い構成で、凍結frameの4warmup＋12sampleはGPU中央値462.291ms、60FPS未達。低容量device／mobile対応やVulkan画質同等をこの確認から主張しない。再現コマンドと画像は上記進捗、最終製品と残務の集約は [completion.json](../artifacts/OceanLatest/completion.json) に記録する。
 
 ## 明示 Clock mapping
 
@@ -53,7 +78,7 @@ pwsh artifacts/MyBrowserSdk/build-game.ps1 -Project artifacts/MyBrowserGame -Out
 pwsh eng/engine.ps1 project publish --path artifacts/MyBrowserGame --target webgpu --output artifacts/MyOtherBuild
 ```
 
-公開SDKは同じ実装の `Engine.Core.dll`、`Engine.Gameplay.dll`、`Engine.Gameplay.Browser.Runtime.dll`、固定local NuGet feed、template、共通executor／Browser HostとCook済み描画を含む。Gameはこの三つのILだけを参照し、EngineのProjectReferenceを拒否する。`sources/` は閲覧用snapshotで、`Content/`／`Rendering/` とともにCompileから除外する。
+公開SDKはgame profileに必要な同実装のengine IL依存closure、固定local NuGet feed、template、共通executor／Browser HostとCook済み描画を含む。通常の純更新gameはCore／Gameplay／Browser.Runtimeの三DLL、source gameはRendering／Vulkan制作helper／最小Live.Contracts／Browser.AuthoringRuntime等も参照する。Gameは配布ILを参照し、EngineのProjectReferenceを拒否する。`sources/` はAI／人間が読む対応snapshotで、`Content/`／`Rendering/` とともにCompileから除外する。source gameの作者 `RuntimeSources/` は静的game Compileに含める。
 
 SDK manifestは全payloadのサイズ／SHA256／inventoryを固定し、GameのbindingはSDK manifest hashとprofileを固定する。改変・欠落・余剰・symlink・profile違いを拒否する。公開出力も全file inventoryを持つ。出力は新規directoryを使い、SDK／Game／入力publicationへ重ねない。失敗stageとログは保持する。exportはsource／publication provenanceを保存し、処理中に入力が変わった場合は公開しない。
 

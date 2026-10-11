@@ -8,15 +8,31 @@ public readonly record struct RenderMotionSample(Vector2 PreviousUv,float Previo
 {public Vector4 Packed=>new(PreviousUv,PreviousDeviceDepth,Valid?1:0);}
 public readonly record struct RenderPreviousViewRay(Vector3 IncidentDirection,bool Valid);
 public sealed record RenderMotionObject(uint ObjectId,string SourceEntityId,string? MotionIdentity,string MeshHash,string VertexHash,Matrix4x4 World);
-/// <summary>Owned immutable camera/rigid-pose metadata. Contains no simulation state or GPU pixels.</summary>
+/// <summary>Owned immutable camera/pose metadata and explicitly opted-in CPU deformation positions/topology.
+/// Contains no simulation state or GPU pixels. Capturing a candidate does not make it a successful baseline;
+/// the renderer's completed owner Fence and numerical guards must commit it.</summary>
 public sealed class RenderMotionFrame
 {
     private readonly RenderMotionObject[] objects;
+    private readonly Dictionary<uint,string> objectMeshes;
+    private readonly Dictionary<string,CpuDeformationSnapshot> cpuDeformations;
+    private readonly string? temporalResetReason;
+    private sealed class CpuDeformationSnapshot
+    {
+        internal readonly Vector3[] Positions;
+        internal readonly uint[] Indices;
+        internal CpuDeformationSnapshot(ForwardMesh mesh)
+        {Positions=mesh.Vertices.Select(v=>v.Position).ToArray();Indices=mesh.Indices.ToArray();}
+    }
     public ForwardBinding Binding {get;}
     public ForwardCamera Camera {get;}
     public RenderMotionObject[] Objects=>objects.ToArray();
+    /// <summary>Number of private immutable CPU snapshots; meshes without explicit opt-in retain no vertex payload.</summary>
+    public int CpuDeformationMeshCount=>cpuDeformations.Count;
     internal ReadOnlySpan<RenderMotionObject> ObjectData=>objects;
-    private RenderMotionFrame(ForwardBinding binding,ForwardCamera camera,RenderMotionObject[] objects){Binding=binding;Camera=camera;this.objects=objects;}
+    private RenderMotionFrame(ForwardBinding binding,ForwardCamera camera,RenderMotionObject[] objects,
+        Dictionary<uint,string> objectMeshes,Dictionary<string,CpuDeformationSnapshot> cpuDeformations,string? temporalResetReason)
+    {Binding=binding;Camera=camera;this.objects=objects;this.objectMeshes=objectMeshes;this.cpuDeformations=cpuDeformations;this.temporalResetReason=temporalResetReason;}
     public static RenderMotionFrame Capture(ForwardFrameInput input,string vertexHash="fixed-forward",IReadOnlyDictionary<string,string>? ownedMeshHashes=null,IReadOnlyDictionary<string,string>? materialVertexHashes=null)
     {ForwardFrameValidation.Validate(input);return CaptureValidated(input,vertexHash,ownedMeshHashes,materialVertexHashes);}
     internal static RenderMotionFrame CaptureValidated(ForwardFrameInput input,string vertexHash,IReadOnlyDictionary<string,string>? ownedMeshHashes=null,IReadOnlyDictionary<string,string>? materialVertexHashes=null)
@@ -27,7 +43,52 @@ public sealed class RenderMotionFrame
             if(ownedMeshHashes is not null&&ownedMeshHashes.TryGetValue(mesh.Id,out var hash))hashes.Add(mesh.Id,hash);
             else {using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);sha.AppendData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()));sha.AppendData(MemoryMarshal.AsBytes(mesh.Indices.AsSpan()));hashes.Add(mesh.Id,Convert.ToHexStringLower(sha.GetHashAndReset()));}
         }
-        return new(input.Binding,input.Scene.Camera,input.Scene.Instances.Select(i=>new RenderMotionObject(i.ObjectId,i.SourceEntityId,i.MotionIdentity,hashes[input.Scene.Meshes[i.MeshIndex].Id],materialVertexHashes is not null?materialVertexHashes[input.Scene.Materials[i.MaterialIndex].Id]:vertexHash,i.World)).OrderBy(i=>i.ObjectId).ToArray());
+        var objects=input.Scene.Instances.Select(i=>new RenderMotionObject(i.ObjectId,i.SourceEntityId,i.MotionIdentity,hashes[input.Scene.Meshes[i.MeshIndex].Id],materialVertexHashes is not null?materialVertexHashes[input.Scene.Materials[i.MaterialIndex].Id]:vertexHash,i.World)).OrderBy(i=>i.ObjectId).ToArray();
+        var objectMeshes=input.Scene.Instances.ToDictionary(i=>i.ObjectId,i=>input.Scene.Meshes[i.MeshIndex].Id);
+        var cpuDeformations=input.Scene.Meshes.Where(m=>m.FixedTopologyMotion).ToDictionary(m=>m.Id,m=>new CpuDeformationSnapshot(m),StringComparer.Ordinal);
+        return new(input.Binding,input.Scene.Camera,objects,objectMeshes,cpuDeformations,input.TemporalResetReason);
+    }
+
+    /// <summary>Match this candidate's indexed CPU surface to a caller-supplied previous successful owner frame.
+    /// Successful output is a fresh caller-owned array: previous World positions and canonical validity one.
+    /// UVs, elapsed time and mutable caller arrays never establish correspondence. False returns an empty array
+    /// and a specific cold/discontinuity reason; topology changes invalidate only this declared correspondence.</summary>
+    public bool TryGetPreviousDeformationWorldVertices(RenderMotionFrame? previous,uint objectId,bool allowPrevious,
+        out Vector4[] vertices,out string reason)
+    {
+        vertices=[];
+        static bool Reject(string value,out string rejection){rejection=value;return false;}
+        reason="";
+        if(!allowPrevious)return Reject("previous-disallowed",out reason);
+        if(temporalResetReason is not null)return Reject("temporal-reset",out reason);
+        if(previous is null)return Reject("cold",out reason);
+        var a=Binding;var b=previous.Binding;
+        if(a.RunId!=b.RunId)return Reject("run-change",out reason);
+        if(a.BuildHash!=b.BuildHash||a.AssetHash!=b.AssetHash||a.RenderEpoch!=b.RenderEpoch)return Reject("render-identity-change",out reason);
+        if(a.SimEpoch!=b.SimEpoch||a.Tick<b.Tick)return Reject("simulation-discontinuity",out reason);
+        if(Camera.Orthographic!=previous.Camera.Orthographic)return Reject("projection-mode-change",out reason);
+        var currentObject=objects.SingleOrDefault(o=>o.ObjectId==objectId);
+        var previousObject=previous.objects.SingleOrDefault(o=>o.ObjectId==objectId);
+        if(currentObject is null||previousObject is null)return Reject("object-not-matched",out reason);
+        if(string.IsNullOrWhiteSpace(currentObject.MotionIdentity)||currentObject.MotionIdentity!=previousObject.MotionIdentity
+            ||currentObject.SourceEntityId!=previousObject.SourceEntityId)return Reject("instance-incarnation-change",out reason);
+        if(currentObject.VertexHash!=previousObject.VertexHash)return Reject("vertex-program-change",out reason);
+        if(!objectMeshes.TryGetValue(objectId,out var meshId)||!previous.objectMeshes.TryGetValue(objectId,out var previousMeshId)
+            ||meshId!=previousMeshId)return Reject("mesh-assignment-change",out reason);
+        if(!cpuDeformations.TryGetValue(meshId,out var currentMesh)||!previous.cpuDeformations.TryGetValue(previousMeshId,out var previousMesh))
+            return Reject("cpu-deformation-not-declared",out reason);
+        if(currentMesh.Positions.Length!=previousMesh.Positions.Length||!currentMesh.Indices.AsSpan().SequenceEqual(previousMesh.Indices))
+            return Reject("topology-change",out reason);
+        static bool Affine(Matrix4x4 m)=>m.M14==0&&m.M24==0&&m.M34==0&&m.M44==1;
+        if(!Affine(currentObject.World)||!Affine(previousObject.World))return Reject("world-not-affine",out reason);
+        var result=new Vector4[previousMesh.Positions.Length];
+        for(int i=0;i<result.Length;i++)
+        {
+            var position=Vector4.Transform(new Vector4(previousMesh.Positions[i],1),previousObject.World);
+            if(!RenderMath.Finite(position)||position.W!=1)return Reject("previous-world-nonfinite",out reason);
+            result[i]=new(position.X,position.Y,position.Z,1);
+        }
+        vertices=result;reason="matched";return true;
     }
 }
 /// <summary>Version-one table: 44 header floats and 20 per current object. Object IDs retain exact uint bits.</summary>

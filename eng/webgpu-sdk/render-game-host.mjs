@@ -18,18 +18,21 @@ export class BrowserRenderHost {
   callText(name,value){const bytes=utf8.encode(JSON.stringify(value));if(bytes.length>1048576)throw fail('INPUT_BOUNDS');
     const m=this.module,p=m._engine_alloc(bytes.length+1);if(!p)throw fail('ALLOCATION');
     try{m.HEAPU8.set(bytes,p);this.check(m[name](p,bytes.length));}finally{m._engine_free(p);}}
-  prepare(deltaSeconds,input=[]){
+  prepare(deltaSeconds,input=[],camera=null){
     if(this.dead||this.busy||this.pending)throw fail('BUSY');
-    this.callText('_engine_render_prepare',{deltaSeconds,input,frameUniform:this.frame.uniform});
+    if(camera!==null&&(!fields(camera,['uniform','cut'])||typeof camera.cut!=='boolean'||camera.uniform!==null&&!numbers(camera.uniform,52)))throw fail('CAMERA_INPUT');
+    const request={deltaSeconds,input,frameUniform:camera?.uniform??this.frame.uniform};
+    if(camera?.uniform!==null&&camera?.uniform!==undefined)request.cameraOverride=true;
+    this.callText('_engine_render_prepare',request);
     const sequence=this.module._engine_render_sequence();let proposal;
     try{
       // UTF8ToString creates an owned JS string before any await or subsequent export can grow WASM memory.
       const pointer=this.module._engine_render_proposal();if(!pointer)throw fail('PROPOSAL');
-      const json=this.module.UTF8ToString(pointer);if(utf8.encode(json).length>1048576)throw fail('PROPOSAL_BOUNDS');proposal=JSON.parse(json);
-      if(!fields(proposal,['schemaVersion','sequence','tick','timeSeconds','state','frameUniform','instances','uniforms'])||proposal.schemaVersion!==1
+      const json=this.module.UTF8ToString(pointer);if(utf8.encode(json).length>33554432)throw fail('PROPOSAL_BOUNDS');proposal=JSON.parse(json);
+      if(!fields(proposal,['schemaVersion','sequence','tick','timeSeconds','state','frameUniform','instances','uniforms',...(Object.hasOwn(proposal,'meshUpdates')?['meshUpdates']:[])])||proposal.schemaVersion!==1
         ||!Number.isInteger(proposal.sequence)||proposal.sequence!==sequence||proposal.sequence<1||proposal.sequence>2147483647||proposal.tick!==this.tick+1
         ||!Number.isFinite(proposal.timeSeconds)||proposal.timeSeconds!==this.timeSeconds+deltaSeconds||typeof proposal.state!=='string'
-        ||proposal.frameUniform!==null&&!numbers(proposal.frameUniform,52)||!Array.isArray(proposal.instances)||proposal.instances.length>32
+        ||proposal.frameUniform!==null&&!numbers(proposal.frameUniform,52)||!Array.isArray(proposal.instances)||proposal.instances.length>4096
         ||!Array.isArray(proposal.uniforms)||proposal.uniforms.length>96)throw fail('PROPOSAL');
       const frame=structuredClone(this.frame),objects=new Set(),uniforms=structuredClone(proposal.uniforms),names=new Set();
       if(proposal.frameUniform!==null)frame.uniform=proposal.frameUniform.slice();
@@ -39,8 +42,17 @@ export class BrowserRenderHost {
       for(const u of uniforms){const key=u.passId+'/'+u.name;if(!fields(u,['passId','name','values'])||!identifier(u.passId)||!identifier(u.name)||names.has(key)||!Array.isArray(u.values)||u.values.length<1||u.values.length>4||!u.values.every(finite))throw fail('UNIFORM');names.add(key);}
       for(const c of this.clocks){const key=c.passId+'/'+c.name;if(names.has(key))throw fail('CLOCK_OVERRIDE');uniforms.push({...c,values:[proposal.timeSeconds]});}
       if(uniforms.length>96)throw fail('UNIFORM');
-      if(frame.motion){frame.motion.binding.tick=proposal.tick;frame.motion.resetReason=null;}
-      this.pending={proposal,frame,uniforms};return structuredClone(proposal);
+      const meshUpdates=structuredClone(proposal.meshUpdates??[]),meshNames=new Set();let meshBytes=0;
+      if(!Array.isArray(meshUpdates)||meshUpdates.length>128)throw fail('MESH_BOUNDS');
+      for(const mesh of meshUpdates){
+        if(!fields(mesh,['meshId','vertexCount','vertexBytesBase64','indexSha256'])||!identifier(mesh.meshId)||meshNames.has(mesh.meshId)
+          ||!Number.isInteger(mesh.vertexCount)||mesh.vertexCount<3||mesh.vertexCount>65536||typeof mesh.vertexBytesBase64!=='string'
+          ||mesh.vertexBytesBase64.length!==4*Math.ceil(mesh.vertexCount*32/3)||!/^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(mesh.vertexBytesBase64)
+          ||typeof mesh.indexSha256!=='string'||!/^[a-f0-9]{64}$/.test(mesh.indexSha256))throw fail('MESH_VALUE');
+        meshNames.add(mesh.meshId);meshBytes+=mesh.vertexCount*32;if(meshBytes>16777216)throw fail('MESH_BOUNDS');
+      }
+      if(frame.motion){frame.motion.binding.tick=proposal.tick;frame.motion.resetReason=camera?.cut?'camera-cut':null;}
+      this.pending={proposal,frame,uniforms,meshUpdates};return structuredClone(proposal);
     }catch(error){this.check(this.module._engine_render_discard(sequence));throw error;}
   }
   /** Retry keeps the same owned proposal, input edges, clock and module evaluation. */
@@ -48,7 +60,7 @@ export class BrowserRenderHost {
     if(this.dead||this.busy||!this.pending)throw fail('BUSY');this.busy=true;
     const pending=this.pending;
     try{
-      await this.renderer.drawUpdate(pending.frame,pending.uniforms,present);
+      await this.renderer.drawUpdate(pending.frame,pending.uniforms,present,pending.meshUpdates);
       // The matching C# commit path is an allocation-free swap. The Host serializes all exports while drawing.
       this.check(this.module._engine_render_commit(pending.proposal.sequence));
       this.frame=pending.frame;this.tick=pending.proposal.tick;this.timeSeconds=pending.proposal.timeSeconds;this.pending=null;

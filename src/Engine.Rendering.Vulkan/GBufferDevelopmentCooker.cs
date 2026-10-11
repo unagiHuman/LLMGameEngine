@@ -14,6 +14,7 @@ public sealed partial class ShaderDevelopmentCooker
     {
         Own(); cancellation.ThrowIfCancellationRequested(); vertex ??= MaterialShaderAuthoring.Vertex();
         MaterialShaderAuthoring.ValidateGBuffer(fragment, vertex, layout);
+        if(declarationOnly)return new(RenderGBufferPackage.Capture(fragment,vertex,layout),fragment.IrSha256+layout.ContentSha256,false);
         var (fixedSource, _) = FixedMaterialSources(engineRoot);
         string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, fixedSource, layout);
         string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));

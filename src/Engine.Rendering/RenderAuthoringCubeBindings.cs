@@ -45,7 +45,8 @@ public static partial class RenderAuthoringPlanJson
     {
         var result = new Dictionary<string, Dictionary<string, RenderAuthoringCube>>(StringComparer.Ordinal);
         if (!root.TryGetProperty("cubeBindings", out var array)) return result;
-        Array(array, RenderAuthoringBuilder.MaximumExtendedPasses * MaterialProgramBinding.MaximumTextures);
+        int passCapacity = Text(root, "resourceProfile") == nameof(RenderAuthoringResourceProfile.BoundedComposition) ? RenderAuthoringBuilder.MaximumCompositionPasses : RenderAuthoringBuilder.MaximumExtendedPasses;
+        Array(array, passCapacity * MaterialProgramBinding.MaximumTextures);
         if (array.GetArrayLength() == 0) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
         foreach (var entry in array.EnumerateArray())
         {

@@ -122,7 +122,11 @@ public static class ShaderCompiler
                 foreach (ShaderValueType type in new[] { ShaderValueType.Float, ShaderValueType.Float2, ShaderValueType.Float3, ShaderValueType.Float4 })
                 {lines.Add($"{ShaderTypes.Slang(type)} _engineComputeCheck({ShaderTypes.Slang(type)} v);");lines.Add($"{ShaderTypes.Slang(type)} _engineComputeExp({ShaderTypes.Slang(type)} v);");}
             if(program.IrSchemaVersion==12||program.IrSchemaVersion is 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 27 or 28 or 29&&program.NodeData.ToArray().Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic))
-            {lines.Add("void _engineConditionalCoordinates(float2 uv,float lod);");lines.Add("void _engineConditionalFallback(float v); void _engineConditionalFallback(float4 v);");}
+            {
+                lines.Add("void _engineConditionalCoordinates(float2 uv,float lod);");lines.Add("void _engineConditionalFallback(float v); void _engineConditionalFallback(float4 v);");
+                foreach(var type in program.NodeData.ToArray().Where(n=>n.Operation==ShaderOperation.Sample2DWhen&&n.Type is ShaderValueType.Float2 or ShaderValueType.Float3).Select(n=>n.Type).Distinct())
+                    lines.Add("void _engineConditionalFallback("+(type==ShaderValueType.Float2?"float2":"float3")+" v);");
+            }
             foreach (var resource in program.ResourceData)
             {
                 if(resource.Kind==RenderGBufferSampling.Kind)continue;
@@ -552,7 +556,7 @@ internal static class ShaderValidation
                     throw ShaderErrors.Fail("SHADER_RESOURCE_UNDEFINED", "A sample refers to an undeclared resource.", node, actual: node.Name);
                 Require(resource.Kind is not("sceneLights" or "textureCube")&&!RenderShadowSampling.IsShadow(resource.Kind)&&node.Type == resource.Type && node.Semantic == resource.Semantic, "SHADER_RESOURCE_TYPE");
                 if(node.Operation==ShaderOperation.Sample2DWhen)
-                    Require(resource.Kind is "texture2D" or "colorBuffer" or "storageBuffer" or "depth2D","SHADER_CONDITIONAL_SAMPLE_RESOURCE");
+                    Require(resource.Kind is "texture2D" or "colorBuffer" or "storageBuffer" or "depth2D"||RenderSurfaceSampling.IsBufferResource(resource.Kind),"SHADER_CONDITIONAL_SAMPLE_RESOURCE");
                 Require(A(0).Type == ShaderValueType.Float2 && A(0).Semantic == ShaderSemantic.None &&
                     A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None);
                 if (resource.Kind == "depth2D" || resource.Kind==RenderMotionSampling.Kind || RenderSurfaceSampling.IsSurfaceResource(resource.Kind))

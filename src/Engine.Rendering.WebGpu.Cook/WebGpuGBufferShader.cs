@@ -13,14 +13,21 @@ public static class WebGpuGBufferShader
     public const string LightingAbi = "engine-webgpu-gbuffer-lighting-v1";
     public const string GuidesAbi = "engine-webgpu-gbuffer-guides-v1";
     public const string SplitRasterAbi = "engine-webgpu-gbuffer-split-raster-v1";
+    public const string AuxiliaryRasterAbi = "engine-webgpu-gbuffer-auxiliary-raster-v1";
+    public const string AuxiliaryLayoutAbi = "engine-webgpu-gbuffer-auxiliary-layout-v1";
+    public const string AuxiliaryFragmentEntry = "fragmentGBufferAuxiliaryMain";
+    public const string FullRasterAbi = "engine-webgpu-gbuffer-full-raster-v1";
     public const string SurfaceUvRasterAbi = "engine-webgpu-gbuffer-uv-raster-v1";
+    public const string DeformationRasterAbi = "engine-webgpu-gbuffer-deformation-raster-v1";
+    public const string DeformationAbi = "engine-webgpu-gbuffer-deformation-v1";
+    public const string DeformationFragmentEntry = "fragmentGBufferDeformationMain";
     public const string SurfaceUvAbi = "engine-webgpu-gbuffer-surface-uv-v1";
     public const string BaseFragmentEntry = "fragmentGBufferBaseMain";
     public const string SurfaceUvFragmentEntry = "fragmentGBufferUvMain";
 
     public static string RasterSource(ShaderProgram fragment, ShaderProgram vertex, WebGpuMaterialShaderSources sources, RenderGBufferLayout layout)
     {
-        string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, sources.ForwardSource, layout);
+        string source = WebGpuShadowShader.LowerMaterial(MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, sources.ForwardSource, layout), fragment);
         source = source.Replace("baseMap.Load(", "commonLoadBase(", StringComparison.Ordinal)
             + "\nfloat4 commonLoadBase(int3 p) { float4 t=baseMap.Load(p);return float4(decodeSrgb(t.rgb),t.a); }\n";
         var textures = MaterialShaderAuthoring.TextureResources(fragment);
@@ -37,11 +44,26 @@ public static class WebGpuGBufferShader
     /// <summary>Project the complete shared Surface evaluation into core MRT and a second full-precision UV raster.</summary>
     public static string SplitRasterSource(ShaderProgram fragment, ShaderProgram vertex, WebGpuMaterialShaderSources sources, RenderGBufferLayout layout)
     {
-        if (layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUv.ContentSha256)
+        if (layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUv.ContentSha256
+            && layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUvAndDeformation.ContentSha256)
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_SPLIT_LAYOUT", "The split projection requires the exact shared StandardHalfWithSurfaceUv layout.");
-        if (fragment.EntryPoint is BaseFragmentEntry or SurfaceUvFragmentEntry || fragment.NativeFunctions.Any(f => f.Name is BaseFragmentEntry or SurfaceUvFragmentEntry))
+        if (fragment.EntryPoint is BaseFragmentEntry or SurfaceUvFragmentEntry or DeformationFragmentEntry or AuxiliaryFragmentEntry || fragment.NativeFunctions.Any(f => f.Name is BaseFragmentEntry or SurfaceUvFragmentEntry or DeformationFragmentEntry or AuxiliaryFragmentEntry))
             throw new RenderContractException("GBUFFER_RESERVED_SYMBOL");
-        return RasterSource(fragment, vertex, sources, layout) + "\n" + """
+        string source = RasterSource(fragment, vertex, sources, layout);
+        string fields = string.Concat(Enumerable.Range(0, layout.ColorAttachmentCount).Select(i => $"float4 plane{i}:SV_Target{i};"));
+        string declaration = "struct _engineGBufferOutput {" + fields + $"uint objectId:SV_Target{layout.ObjectIdLocation};}};";
+        string values = "struct _engineGBufferOutput {" + string.Concat(Enumerable.Range(0, layout.ColorAttachmentCount).Select(i => $"float4 plane{i};")) + "uint objectId;};";
+        if (source.Split(declaration, StringSplitOptions.None).Length != 2) throw new RenderContractException("GBUFFER_WRAPPER_SOURCE");
+        // The complete Surface result is an internal value. Slang maps its SV_Target
+        // semantics to duplicate WGSL locations when a different entry projects it.
+        // Only the actual projected entry below owns output semantics.
+        source = source.Replace(declaration, values, StringComparison.Ordinal);
+        const string attribute = "[shader(\"fragment\")]";
+        int function = source.IndexOf("_engineGBufferOutput " + MaterialShaderAuthoring.GBufferFragmentEntry + "(", StringComparison.Ordinal);
+        int marker = function < 0 ? -1 : source.LastIndexOf(attribute, function, StringComparison.Ordinal);
+        if (marker < 0 || source[(marker + attribute.Length)..function].Trim().Length != 0) throw new RenderContractException("GBUFFER_WRAPPER_SOURCE");
+        source = source.Remove(marker, attribute.Length);
+        return source + "\n" + """
 struct _engineWebGpuGBufferBaseOutput {
     float4 plane0:SV_Target0;
     float4 plane1:SV_Target1;
@@ -64,7 +86,45 @@ float2 fragmentGBufferUvMain(VertexOutput i):SV_Target0 {
     if(identity!=i.objectId)discard;
     return full.plane3.xy;
 }
-""" + "\n";
+""" + "\n" + (layout.UsesDeformationMotion ? """
+[shader("fragment")]
+float4 fragmentGBufferDeformationMain(VertexOutput i):SV_Target0 {
+    _engineGBufferOutput full=fragmentGBufferMain(i);
+    uint identity=_engineWebGpuGBufferCurrentIdentity.Load(int3(uint2(i.position.xy),0));
+    if(identity!=i.objectId)discard;
+    return full.plane4;
+}
+struct _engineWebGpuGBufferAuxiliaryOutput {
+    float2 surfaceUv:SV_Target0;
+    float4 deformation:SV_Target1;
+};
+[shader("fragment")]
+_engineWebGpuGBufferAuxiliaryOutput fragmentGBufferAuxiliaryMain(VertexOutput i) {
+    // Preserve the complete shared Surface guard and derivative evaluation once,
+    // before the lane-varying identity discard, for both full-precision outputs.
+    _engineGBufferOutput full=fragmentGBufferMain(i);
+    uint identity=_engineWebGpuGBufferCurrentIdentity.Load(int3(uint2(i.position.xy),0));
+    if(identity!=i.objectId)discard;
+    _engineWebGpuGBufferAuxiliaryOutput output;
+    output.surfaceUv=full.plane3.xy;output.deformation=full.plane4;
+    return output;
+}
+""" : "");
+    }
+
+    public static Task<WebGpuShaderResult> CookDeformationAsync(WebGpuShaderCooker cooker, RenderGBufferLayout layout, CancellationToken token)
+    {
+        if (!layout.UsesDeformationMotion) throw new RenderContractException("GBUFFER_DEFORMATION_LAYOUT_REQUIRED");
+        var program = GuidesProgram(); var generated = GBufferLightingShaderAuthoring.Generate(program);
+        string source = LightingSource(program, layout, generated);
+        string original = "float4 result=" + program.EntryPoint + "(";
+        int start = source.IndexOf(original, StringComparison.Ordinal), end = start < 0 ? -1 : source.IndexOf(';', start);
+        if (end < 0) throw new RenderContractException("GBUFFER_DEFORMATION_READER_SOURCE");
+        int attachment = layout.Find(RenderGBufferChannel.PreviousWorldX).Attachment;
+        string value = "plane" + attachment;
+        source = source[..start] + "float4 result=" + value + ";if(result.w!=0&&result.w!=1&&result.w!=-1)result=invalid" + source[end..];
+        return cooker.CookGeneratedAsync(new(source, GBufferLightingShaderAuthoring.EntryPoint, ShaderStage.Compute)
+        { SourceName = "common-gbuffer-deformation.slang", BindingAbi = DeformationAbi + ":" + layout.ContentSha256 + ":" + GBufferLightingShaderAuthoring.BindingAbi }, generated.SourceMap, token);
     }
 
     public static ShaderProgram GuidesProgram()

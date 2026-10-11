@@ -147,7 +147,7 @@ public sealed unsafe partial class ForwardRenderer
     private void WriteMotionTable(RenderMotionTable? table)
     {if(table is null)return;Write(_pipelineBuffers[RenderMotionSampling.TableResourceId],MemoryMarshal.AsBytes(table.Data));}
     private void ResetMotionState(string reason)
-    {_motionPrevious=null;_motionObservation=null;_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
+    {_motionPrevious=null;_motionObservation=null;_cpuDeformationObservation=null;_motionFrames=0;_motionGeneration++;_motionResetReason=reason;_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;ClearScheduledTemporal();}
     public void ResetTemporalHistory(string reason="explicit")
     {
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("TEMPORAL_RESET_REASON");

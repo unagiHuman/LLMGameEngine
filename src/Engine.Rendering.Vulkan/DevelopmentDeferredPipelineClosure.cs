@@ -34,7 +34,13 @@ public sealed partial class DevelopmentPipelinePackage
             for (int i = 0; i < cubes.Length; i++) { string name = "programs/cube" + i.ToString("D3", CultureInfo.InvariantCulture) + ".cube"; files.Add(name, CubePayload.Encode(cubes[i])); cubeReferences.Add(cubes[i].ContentSha256, name); }
             files.Add("programs/library.json", Encoding.UTF8.GetBytes(MaterialProgramLibraryJson.Write(library, p => references[p.Manifest.CacheKey], t => textureReferences[t.ContentSha256], c => cubeReferences[c.ContentSha256])));
         }
-        var geometryProducts = deferred.GeometryPrograms.Values.Append(deferred.DefaultGeometry).DistinctBy(p => p.Manifest.CacheKey).OrderBy(p => p.Manifest.CacheKey, StringComparer.Ordinal).ToArray(); var geometryReferences = new Dictionary<string, string>(StringComparer.Ordinal);
+        var geometryProducts = deferred.GeometryPrograms.Values.Append(deferred.DefaultGeometry)
+            .Concat(deferred.Layers.Values.Where(l=>l.DefaultGeometry is not null).SelectMany(l=>l.GeometryPrograms!.Values.Append(l.DefaultGeometry!)))
+            .DistinctBy(p => p.Manifest.CacheKey).OrderBy(p => p.Manifest.CacheKey, StringComparer.Ordinal).ToArray();
+        // The owned package keeps its existing nine geometry slots, including all
+        // explicitly selected layer products; independent layouts do not enlarge capacity.
+        if(geometryProducts.Length>MaterialProgramLibrary.MaximumPrograms+1)throw new RenderContractException("DEV_PIPELINE_DEFERRED_GEOMETRY_CAPACITY");
+        var geometryReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < geometryProducts.Length; i++) { string folder = DeferredGeometryFolder(i); Add(folder, geometryProducts[i].ExportFiles()); geometryReferences.Add(geometryProducts[i].Manifest.CacheKey, folder + "package.json"); }
         Add("deferred/lighting/", deferred.Lighting.ExportFiles());
         if (deferred.Guides is { } guides) Add("deferred/guides/", guides.ExportFiles());

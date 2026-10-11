@@ -7,6 +7,12 @@ public delegate ShaderExpr<ShaderFloat3> WaterSurfaceNormal(RenderShaderBuilder 
     ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat3> baseNormal);
 public delegate ShaderExpr<ShaderFloat> WaterSurfaceFoam(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat3> baseNormal, ShaderExpr<ShaderFloat> coverage);
+/// <summary>Explicit water visibility for conditional reads of water-only author data. The Boolean is the
+/// current depth/facing/monotonic mask. Use Graph.When for unsafe water-only coordinates; callbacks and
+/// final coverage guards are otherwise eager. This does not identify arbitrary Scene objects.</summary>
+public delegate ShaderExpr<ShaderFloat> WaterSurfaceFoamWithVisibility(RenderShaderBuilder shader,
+    ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat3> baseNormal, ShaderExpr<ShaderFloat> coverage,
+    ShaderExpr<ShaderBool> activeWater);
 /// <summary>Pure declaration on the existing Color Compute builder. World position and authored shading
 /// normal are from the same current water sample; coverage is the final optical Signal.w in [0,1].
 /// Returns same-builder Float3/LinearColor surface radiance, with finite RGB in [0,65536], before the
@@ -41,6 +47,11 @@ public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverage(RenderShaderBuilder
 /// The callback must remain finite at reconstructed opaque and clear pixels as well.</summary>
 public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromPosition(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat3> worldPosition);
+/// <summary>Finite [0,1] compositing coverage from the same current position and final optical foam
+/// coverage. Allows a raised porous rim to remain visible without reclassifying its lifted water depth.
+/// No additional texture, normal dependency or hidden contact query is introduced.</summary>
+public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromFoam(RenderShaderBuilder shader,
+    ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat> foamCoverage);
 
 /// <summary>Explicit game-authored appearance on the ordinary water passes. No additional buffer/History is required.
 /// Normal returns a finite nonzero WorldNormal; FoamCoverage returns finite coverage in [0,1].
@@ -49,6 +60,9 @@ public sealed record WaterSurfaceAppearance
 {
     public WaterSurfaceNormal? Normal { get; init; }
     public WaterSurfaceFoam? FoamCoverage { get; init; }
+    /// <summary>Explicit alternative to FoamCoverage with the existing water mask; mutually exclusive.
+    /// Adds no resource, Pass or History. Null retains the legacy callback's graph.</summary>
+    public WaterSurfaceFoamWithVisibility? FoamCoverageWithVisibility { get; init; }
     /// <summary>Optional explicitly shaded foam surface radiance. This replaces only the FoamColour
     /// contribution after the current shading normal is resolved, on the existing Color pass.
     /// FoamColour remains a valid WithOptions parameter but this callback takes precedence while present.
@@ -68,6 +82,9 @@ public sealed record WaterSurfaceAppearance
     /// and compositing behavior. Mutually exclusive with SurfaceCoverage. Shared shading can omit the
     /// Color pass's geometric normal resource when no geometric-normal diagnostic requires it.</summary>
     public WaterSurfaceCoverageFromPosition? SurfaceCoverageFromPosition { get; init; }
+    /// <summary>Explicit alternative using the already resolved Signal.w. Mutually exclusive with
+    /// the other coverage callbacks; guarded on inactive pixels and diagnostics as well.</summary>
+    public WaterSurfaceCoverageFromFoam? SurfaceCoverageFromFoam { get; init; }
     /// <summary>Explicitly composite rejected water pixels from the declared same-UV background
     /// instead of the primary surface Color. This covers facing/depth/monotonicity rejection, not
     /// failed numeric contracts; eager guards and structural diagnostics are unchanged.
@@ -115,7 +132,10 @@ public sealed record WaterSurfaceAppearance
     {
         if (FallbackOpticalPath is not null && RefractedFallbackOpticalPath is not null)
             throw new RenderContractException("WATER_FALLBACK_PATH_CONFLICT");
-        if (SurfaceCoverage is not null && SurfaceCoverageFromPosition is not null)
+        if (FoamCoverage is not null && FoamCoverageWithVisibility is not null)
+            throw new RenderContractException("WATER_FOAM_COVERAGE_CONFLICT");
+        if ((SurfaceCoverage is not null ? 1 : 0) + (SurfaceCoverageFromPosition is not null ? 1 : 0)
+            + (SurfaceCoverageFromFoam is not null ? 1 : 0) > 1)
             throw new RenderContractException("WATER_SURFACE_COVERAGE_CONFLICT");
         if (!float.IsFinite(RefractionEdgeFadeUv) || RefractionEdgeFadeUv is < .00001f or > .25f
             || !float.IsFinite(RefractionRayErrorWorldUnits) || RefractionRayErrorWorldUnits is < .00001f or > 100

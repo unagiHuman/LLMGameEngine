@@ -21,18 +21,18 @@ public static partial class RenderSceneDocumentJson
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
             int schema = root.GetProperty("schemaVersion").GetInt32();
             string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
-            Fields(root, schema == 3 ? fields.Append("shadowSceneId").ToArray() : fields);
-            if (schema is not (1 or 2 or 3) || Text(root, "format") != "render-scene-v1") throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            Fields(root, schema == 3 || schema == 4 && root.TryGetProperty("shadowSceneId", out _) ? fields.Append("shadowSceneId").ToArray() : fields);
+            if (schema is not (1 or 2 or 3 or 4) || Text(root, "format") != "render-scene-v1") throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             long bytes = 0;
             var meshes = Array(root, "meshes", 1, 128).Select(mesh =>
             {
-                Fields(mesh, "id", "vertices", "indices", "assetSha256", "sourceSymbol");
+                Fields(mesh, schema == 4 ? ["id", "vertices", "indices", "assetSha256", "sourceSymbol", "fixedTopologyMotion"] : ["id", "vertices", "indices", "assetSha256", "sourceSymbol"]);
                 var vertices = FloatArray(mesh, "vertices", 24, 65536 * 8); if (vertices.Length % 8 != 0) throw new RenderContractException("MESH_SHAPE");
                 var vertexArray = new ForwardVertex[vertices.Length / 8];
                 for (int i = 0; i < vertexArray.Length; i++) { int n = i * 8; vertexArray[i] = new(new(vertices[n], vertices[n + 1], vertices[n + 2]), new(vertices[n + 3], vertices[n + 4], vertices[n + 5]), new(vertices[n + 6], vertices[n + 7])); }
                 var indices = Array(mesh, "indices", 3, 196608).Select(v => v.GetUInt32()).ToArray();
                 bytes = Budget(bytes, (long)vertexArray.Length * 32 + (long)indices.Length * 4);
-                return new ForwardMesh(Text(mesh, "id"), vertexArray, indices, Text(mesh, "assetSha256"), Text(mesh, "sourceSymbol"));
+                return new ForwardMesh(Text(mesh, "id"), vertexArray, indices, Text(mesh, "assetSha256"), Text(mesh, "sourceSymbol")) { FixedTopologyMotion = schema == 4 && mesh.GetProperty("fixedTopologyMotion").GetBoolean() };
             }).ToArray();
             var materials = Array(root, "materials", 1, 128).Select(material =>
             {
@@ -56,7 +56,7 @@ public static partial class RenderSceneDocumentJson
             }).ToArray();
             var selection = root.GetProperty("directionalShadowSelectionCamera");
             var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection) };
-            var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), schema == 3 ? Text(root, "shadowSceneId") : null);
+            var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
             if (result.JsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
         }
@@ -76,7 +76,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteStartObject(); writer.WriteString("id", mesh.Id);
             Numbers(writer, "vertices", mesh.Vertices.SelectMany(v => new[] { v.Position.X, v.Position.Y, v.Position.Z, v.Normal.X, v.Normal.Y, v.Normal.Z, v.Uv.X, v.Uv.Y }));
             writer.WriteStartArray("indices"); foreach (uint index in mesh.Indices) writer.WriteNumberValue(index); writer.WriteEndArray();
-            writer.WriteString("assetSha256", mesh.AssetSha256); writer.WriteString("sourceSymbol", mesh.SourceSymbol); writer.WriteEndObject();
+            writer.WriteString("assetSha256", mesh.AssetSha256); writer.WriteString("sourceSymbol", mesh.SourceSymbol); if (document.JsonSchemaVersion == 4) writer.WriteBoolean("fixedTopologyMotion", mesh.FixedTopologyMotion); writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("materials");
         foreach (var material in scene.Materials)

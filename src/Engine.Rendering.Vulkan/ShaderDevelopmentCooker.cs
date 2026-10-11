@@ -21,6 +21,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     private readonly Dictionary<string, Dictionary<string, byte[]>> postCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, byte[]>> materialCache = new(StringComparer.Ordinal);
     private int attempt;
+    private readonly bool declarationOnly;
+    private ShaderDevelopmentCooker() {engineRoot="";outputRoot="";declarationOnly=true;}
+    /// <summary>Own public Shader IR and graph handles without loading files, compiling or creating GPU products.</summary>
+    public static ShaderDevelopmentCooker CreateDeclarationCapture() => new();
     public int CookCount { get; private set; }
     public int CacheHits { get; private set; }
     public long CacheBytes { get; private set; }
@@ -51,6 +55,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
+        if(declarationOnly){var declaration=PostShaderPackage.Capture(program,kind,packedBuffers);return new(declaration,program.IrSha256,false);}
         if(packedBuffers&&kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_PACKED_BUFFER_KIND");
         var generated = Generate(program, kind,packedBuffers); Require(generated);
         string source = Wrap(program, kind, generated);
@@ -70,6 +75,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     public MaterialCookProduct CookMaterial(ShaderProgram fragment, ShaderProgram? vertex = null, CancellationToken cancellation = default,bool screenData=false)
     {
         Own(); cancellation.ThrowIfCancellationRequested(); vertex ??= MaterialShaderAuthoring.Vertex(); MaterialShaderAuthoring.Validate(fragment, vertex);
+        if(declarationOnly)return new(MaterialShaderPackage.Capture(fragment,vertex,screenData),fragment.IrSha256,false);
         var (fixedSource, hdrSource) = FixedMaterialSources(engineRoot);
         string source = MaterialShaderAuthoring.Wrap(fragment, vertex, fixedSource, hdrSource);
         string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));

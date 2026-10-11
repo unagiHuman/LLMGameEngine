@@ -12,7 +12,7 @@ export function cubeLightingSourceAbi(layoutHash,program){
 function validateCubeBindings(m,resources){
   const declarations=m.plan.cubeBindings,metadata=m.cubeBindings;
   if(declarations===undefined){if(metadata!==undefined||m.plan.schemaVersion===9)throw fail('undeclared lighting Cube');return;}
-  if(m.plan.schemaVersion!==9||!m.plan.gbuffer||!Array.isArray(declarations)||!declarations.length||declarations.length>96
+  if(![9,10].includes(m.plan.schemaVersion)||!m.plan.gbuffer||!Array.isArray(declarations)||!declarations.length||declarations.length>(m.plan.resourceProfile==='BoundedComposition'?128:96)
     ||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('lighting Cube ownership');
   const seen=new Set();
   for(let i=0;i<declarations.length;i++){
@@ -38,7 +38,7 @@ export async function validateCubeMetadata(m){
       ||Object.values(p.samples||{}).some(s=>s.kind==='textureCube')))throw fail('undeclared Cube');
     return [];
   }
-  if(m.plan.schemaVersion!==(m.plan.cubeBindings?.length?9:m.plan.shadows?.length?8:7)||!Array.isArray(declarations)||!declarations.length||declarations.length>4
+  if(m.plan.schemaVersion!==10&&m.plan.schemaVersion!==(m.plan.cubeBindings?.length?9:m.plan.shadows?.length?8:7)||!Array.isArray(declarations)||!declarations.length||declarations.length>4
     ||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('declarations');
   const assets=[],resources=new Set();
   for(let i=0;i<declarations.length;i++){

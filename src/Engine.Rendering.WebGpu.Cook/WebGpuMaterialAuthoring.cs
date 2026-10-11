@@ -80,11 +80,21 @@ public static partial class WebGpuRenderAuthoring
             writer.WriteStartArray("textures"); foreach (var texture in MaterialShaderAuthoring.TextureResources(material.Fragment))
             { writer.WriteStartObject(); writer.WriteString("name", texture.Name); writer.WriteString("semantic", texture.Semantic.ToString()); writer.WriteEndObject(); } writer.WriteEndArray();
             writer.WriteStartArray("fields"); foreach (var field in MaterialShaderAuthoring.FieldResources(material.Fragment)) writer.WriteStringValue(field.Name); writer.WriteEndArray();
+            if (RenderShadowSampling.RequiresShadow(material.Fragment))
+            {
+                writer.WriteStartArray("shadows"); foreach (var shadow in MaterialShaderAuthoring.ShadowResources(material.Fragment))
+                { writer.WriteStartObject(); writer.WriteString("name", shadow.Name); writer.WriteString("kind", shadow.Kind); writer.WriteEndObject(); }
+                writer.WriteEndArray(); writer.WriteNumber("shadowUniformByteCount", RenderShadowSampling.ParameterBytes(material.Fragment));
+            }
             if (plan.InspectGBuffer() is not null)
             {
                 writer.WritePropertyName("artifact"); WebGpuGBufferShader.WriteArtifact(writer, result, receipt, vertex, vertexReceipt);
                 if (plan.InspectGBuffer()!.Layout.UsesSurfaceUv)
+                { var full = products[material.Id + ":full"]; writer.WritePropertyName("fullArtifact"); WebGpuGBufferShader.WriteArtifact(writer, full.Result, full.Receipt); }
+                if (plan.InspectGBuffer()!.Layout.UsesSurfaceUv && !plan.InspectGBuffer()!.Layout.UsesDeformationMotion)
                 { var uv = products[material.Id + ":surface-uv"]; writer.WritePropertyName("surfaceUvArtifact"); WebGpuGBufferShader.WriteArtifact(writer, uv.Result, uv.Receipt); }
+                if (plan.InspectGBuffer()!.Layout.UsesDeformationMotion)
+                { var auxiliary = products[material.Id + ":auxiliary"]; writer.WritePropertyName("auxiliaryArtifact"); WebGpuGBufferShader.WriteArtifact(writer, auxiliary.Result, auxiliary.Receipt); }
                 writer.WriteEndObject(); continue;
             }
             writer.WriteStartObject("artifact"); writer.WriteString("wgsl", Path.GetFileName(receipt.WgslPath));

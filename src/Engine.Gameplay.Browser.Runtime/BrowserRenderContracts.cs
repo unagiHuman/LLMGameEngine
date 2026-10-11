@@ -19,19 +19,22 @@ public sealed record BrowserRenderValue([property: JsonRequired] string Name, [p
 public sealed record BrowserRenderInput(
     [property: JsonRequired] double DeltaSeconds,
     [property: JsonRequired] BrowserRenderValue[] Input,
-    [property: JsonRequired] float[] FrameUniform);
+    [property: JsonRequired] float[] FrameUniform,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool CameraOverride=false);
 
 /// <summary>Replaces the values of an existing scene instance; asset identity remains in the scene.</summary>
 public sealed record BrowserRenderInstance(uint ObjectId, float[] Values);
 
 public sealed record BrowserRenderUniform(string PassId, string Name, float[] Values);
+/// <summary>Owned little-endian 32-byte ForwardVertex data over the Scene's immutable, exact index topology.</summary>
+public sealed record BrowserRenderMeshUpdate(string MeshId,int VertexCount,string VertexBytesBase64,string IndexSha256);
 
 /// <summary>Null FrameUniform retains the input camera. Empty patches retain scene instances/uniforms.</summary>
 public sealed record BrowserRenderUpdate(string State, float[]? FrameUniform,
-    BrowserRenderInstance[] Instances, BrowserRenderUniform[] Uniforms);
+    BrowserRenderInstance[] Instances, BrowserRenderUniform[] Uniforms, BrowserRenderMeshUpdate[]? MeshUpdates=null);
 
 public sealed record BrowserRenderProposal(int SchemaVersion, int Sequence, int Tick, double TimeSeconds,
-    string State, float[]? FrameUniform, BrowserRenderInstance[] Instances, BrowserRenderUniform[] Uniforms);
+    string State, float[]? FrameUniform, BrowserRenderInstance[] Instances, BrowserRenderUniform[] Uniforms, BrowserRenderMeshUpdate[] MeshUpdates);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, WriteIndented = false)]

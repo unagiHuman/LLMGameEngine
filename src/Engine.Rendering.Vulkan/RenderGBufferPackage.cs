@@ -22,8 +22,14 @@ public sealed class RenderGBufferPackage
     public string Reflection { get; }
     public RenderGBufferManifest Manifest => manifest with { Products = manifest.Products.ToArray() };
     public MaterialSourceMapEntry[] SourceMap => MaterialShaderAuthoring.SourceMap(Fragment, Vertex);
-    public Dictionary<string, byte[]> ExportFiles() => ownedFiles.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
-    internal SpirvAsset Asset(string name) => assets[name];
+    public Dictionary<string, byte[]> ExportFiles() => DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal);
+    internal bool DeclarationOnly { get; private init; }
+    internal SpirvAsset Asset(string name) => DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):assets[name];
+    internal static RenderGBufferPackage Capture(ShaderProgram fragment,ShaderProgram vertex,RenderGBufferLayout layout)
+    {
+        MaterialShaderAuthoring.ValidateGBuffer(fragment,vertex,layout);
+        return new("<uncooked-declaration>",new(0,"",MaterialShaderAuthoring.AbiFor(fragment),layout.ContentSha256,fragment.IrSha256,vertex.IrSha256,"",[],fragment.IrSha256+layout.ContentSha256),layout,fragment,vertex,new(),new(),"") {DeclarationOnly=true};
+    }
     private RenderGBufferPackage(string path, RenderGBufferManifest manifest, RenderGBufferLayout layout,
         ShaderProgram fragment, ShaderProgram vertex, Dictionary<string, SpirvAsset> assets, Dictionary<string, byte[]> files, string reflection)
     { PackagePath = path; this.manifest = manifest; Layout = layout; Fragment = fragment; Vertex = vertex; this.assets = assets; ownedFiles = files; Reflection = reflection; }

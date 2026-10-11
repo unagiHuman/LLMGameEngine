@@ -2,6 +2,8 @@
 
 2026-10-11。Linux の共通 C# Plan、Slang Cook、所有 manifest と WebGPU executor を、全精度 SurfaceUv と前成功生成頂点の Motion へ接続する。既存 Vulkan の固定グリッドの補間式と所有契約を共通 `Engine.Rendering` API へ移し、海専用の branch は作らない。実 GPU／Browser／画面／性能はこの工程で実行しない。
 
+現在のdevice能力別一回MRT／補助MRTと旧publication互換は[描画統合契約](webgpu-gbuffer-raster-paths-v1.md)を参照。以下の二回rasterは初期契約として保持する。
+
 ## 全精度 SurfaceUv の二回 raster
 
 公開 layout は既存 `RenderGBufferLayout.StandardHalfWithSurfaceUv` の canonical JSON と hash をそのまま保存する。layout schema3 の四 plane、SurfaceUvXY／zeroZW の意味を維持し、Plan schema は共通 GBuffer の4を使う。物理配置は次の二回で core の四 attachment／28 byte budget に収める。

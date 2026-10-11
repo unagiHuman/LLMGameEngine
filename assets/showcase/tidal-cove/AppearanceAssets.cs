@@ -308,8 +308,9 @@ internal static class TidalCoveAppearanceAssets
 }
 
 /// <summary>Owned periodic Data texels for irregular foam density (R) and small pore/grain
-/// attenuation (G). Coverage and age select sheet, tail and residual appearance; this texture
-/// owns neither foam mass nor a fracture graph, and does not move with the elapsed clock.</summary>
+/// attenuation (G), with a separate growing tail-hole level set (B). Coverage and age
+/// select sheet, tail and residual appearance; this texture owns neither foam mass nor
+/// a fracture graph, and does not move with the elapsed clock.</summary>
 internal static class CoastalFoamDetail
 {
     internal static FoamDetailTexture Create(int resolution, uint seed)
@@ -319,6 +320,9 @@ internal static class CoastalFoamDetail
         var pixels = new byte[resolution * resolution * 4];
         var warpPhases = new Vector4(Random(0, seed ^ 0x68bc21eb), Random(0, seed ^ 0x02e5be93),
             Random(0, seed ^ 0x967a889b), Random(0, seed ^ 0x368cc8b7)) * (2 * MathF.PI);
+        var holePhases = new Vector4(Random(0, seed ^ 0xd1b54a35), Random(0, seed ^ 0x94d049bb),
+            Random(0, seed ^ 0x369dea0f), Random(0, seed ^ 0xdb4f0b91)) * (2 * MathF.PI);
+        var holeSeeds = CreateTailHoleSeeds(seed);
         for (int y = 0; y < resolution; y++) for (int x = 0; x < resolution; x++)
         {
             var uv = new Vector2((x + .5f) / resolution, (y + .5f) / resolution);
@@ -343,7 +347,7 @@ internal static class CoastalFoamDetail
             float bubble = (.14f + .86f * (1 - .90f * pore)) * grain;
             int i = (y * resolution + x) * 4;
             pixels[i] = Byte(patch); pixels[i + 1] = Byte(bubble);
-            pixels[i + 2] = 0; pixels[i + 3] = 255;
+            pixels[i + 2] = Byte(TailHoleLevelSet(uv, holePhases, holeSeeds, seed)); pixels[i + 3] = 255;
         }
         // Public owned-texture payload preserves the numerical channel/sampler contract,
         // regenerates the same area mips and needs no engine helper or Shader extension.
@@ -353,7 +357,8 @@ internal static class CoastalFoamDetail
     }
     // Two static periodic shears vary the density while retaining an analytic inverse.
     // Each shear has determinant one; unlike simultaneous displacement, the continuous
-    // map cannot fold. Only R uses this map. G pores keep their original coordinates.
+    // map cannot fold. R keeps this original map. G pores keep their original
+    // coordinates; B uses an independently seeded map with the same inverse property.
     private static Vector2 WarpDensity(Vector2 uv, Vector4 phases)
     {
         float u = uv.X + .11f * MathF.Sin(6 * MathF.PI * uv.Y + phases.X)
@@ -361,6 +366,65 @@ internal static class CoastalFoamDetail
         float v = uv.Y + .08f * MathF.Sin(4 * MathF.PI * u + phases.Z)
             + .026f * MathF.Sin(6 * MathF.PI * u + phases.W);
         return new(u, v);
+    }
+    private readonly record struct TailHoleSeed(Vector2 Centre, Vector2 InverseRadius, float Cos, float Sin);
+    private static TailHoleSeed[] CreateTailHoleSeeds(uint seed)
+    {
+        // Nine larger openings and twenty-five smaller openings share one periodic
+        // tile. Jitter, unequal radii and rotated anisotropy erase square-cell rows.
+        // Growing low-B regions eventually meet, sever white bridges and leave
+        // curved branches/islands; no independently animated threshold noise is used.
+        var result = new TailHoleSeed[34]; int at = 0;
+        void Add(int cells, bool large)
+        {
+            for (int y = 0; y < cells; y++) for (int x = 0; x < cells; x++)
+            {
+                uint index = (uint)at;
+                float radius = large ? .060f + .065f * Random(index, seed ^ 0xa24baed5)
+                    : .016f + .020f * Random(index, seed ^ 0x9fb21c65);
+                float aspect = large ? 1.3f + 1.6f * Random(index, seed ^ 0xc13fa9a9)
+                    : 1.1f + 1.0f * Random(index, seed ^ 0x91e10da5);
+                float rootAspect = MathF.Sqrt(aspect);
+                float angle = 2 * MathF.PI * Random(index, seed ^ 0xd192ed03);
+                var centre = new Vector2((x + .5f + .84f * (Random(index, seed ^ 0x8cb92baa) - .5f)) / cells,
+                    (y + .5f + .84f * (Random(index, seed ^ 0x58f38ded) - .5f)) / cells);
+                result[at++] = new(centre, new(1 / (radius * rootAspect), rootAspect / radius),
+                    MathF.Cos(angle), MathF.Sin(angle));
+            }
+        }
+        Add(3, true); Add(5, false);
+        return result;
+    }
+    private static float TailHoleLevelSet(Vector2 uv, Vector4 phases, TailHoleSeed[] seeds, uint seed)
+    {
+        // Sequential periodic shears have determinant one and an explicit inverse:
+        // undo v(v,u), then u(u,v). The static material map cannot fold or jump.
+        float u = uv.X + .065f * MathF.Sin(4 * MathF.PI * uv.Y + phases.X)
+            + .025f * MathF.Sin(10 * MathF.PI * uv.Y + phases.Y);
+        float v = uv.Y + .055f * MathF.Sin(6 * MathF.PI * u + phases.Z)
+            + .020f * MathF.Sin(14 * MathF.PI * u + phases.W);
+        var p = new Vector2(u, v);
+        float nearest = float.PositiveInfinity;
+        foreach (var site in seeds)
+        {
+            var delta = p - site.Centre;
+            delta.X -= MathF.Round(delta.X); delta.Y -= MathF.Round(delta.Y);
+            // Rotated anisotropic distance needs all neighbouring torus images;
+            // a nearest-axis wrap alone would create artificial far-field seams.
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
+            {
+                float dx = delta.X + x, dy = delta.Y + y;
+                float a = (dx * site.Cos + dy * site.Sin) * site.InverseRadius.X;
+                float b = (-dx * site.Sin + dy * site.Cos) * site.InverseRadius.Y;
+                nearest = MathF.Min(nearest, a * a + b * b);
+            }
+        }
+        float ragged = .75f * PeriodicNoise(p, 19, seed ^ 0x6c8e9cf5)
+            + .25f * PeriodicNoise(p, 31, seed ^ 0xb5297a4d);
+        // A fixed scalar set makes every larger threshold contain the older holes.
+        // Low centres seed small holes; distance expands and connects those holes.
+        // R/G remain the exact former filled-density and fine-pore texels.
+        return Math.Clamp(.07f + .30f * MathF.Sqrt(nearest) * (.83f + .34f * ragged), 0, 1);
     }
     private static float PeriodicNoise(Vector2 uv, int cells, uint seed)
     {

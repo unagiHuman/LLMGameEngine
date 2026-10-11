@@ -10,9 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Content/**/*.cs;Rendering/**/*.cs" />
-    <Reference Include="Engine.Core"><HintPath>$(BrowserSdkRoot)lib/Engine.Core.dll</HintPath><Private>true</Private></Reference>
-    <Reference Include="Engine.Gameplay"><HintPath>$(BrowserSdkRoot)lib/Engine.Gameplay.dll</HintPath><Private>true</Private></Reference>
-    <Reference Include="Engine.Gameplay.Browser.Runtime"><HintPath>$(BrowserSdkRoot)lib/Engine.Gameplay.Browser.Runtime.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="$(BrowserSdkRoot)lib/*.dll"><Private>true</Private></Reference>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[10.0.0-rc.1.26357.1,10.0.0-rc.1.26357.1]" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="[10.0.0-rc.1.26357.1,10.0.0-rc.1.26357.1]" />
     <LinkerArg Include="-sMODULARIZE=1"/><LinkerArg Include="-sEXPORT_NAME=createEngineGame"/><LinkerArg Include="-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8"/><LinkerArg Include="-sALLOW_MEMORY_GROWTH=1"/><LinkerArg Include="-sENVIRONMENT=web,node"/>

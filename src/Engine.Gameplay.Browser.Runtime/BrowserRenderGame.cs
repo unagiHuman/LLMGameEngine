@@ -11,10 +11,13 @@ public sealed class BrowserRenderGame : IDisposable
 {
     public const int MaximumUtf8Bytes = 1_048_576;
     public const int MaximumInputs = 32;
-    public const int MaximumInstances = 32;
+    public const int MaximumInstances = 4096;
     public const int MaximumUniforms = 96;
     public const int FrameUniformFloats = 52;
     public const int InstanceFloats = 40;
+    public const int MaximumProposalUtf8Bytes=32*1024*1024;
+    public const int MaximumMeshes=128;
+    public const int MaximumMeshBytes=16*1024*1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly IBrowserRenderGame module;
     private readonly int ownerThread = Environment.CurrentManagedThreadId;
@@ -62,10 +65,11 @@ public sealed class BrowserRenderGame : IDisposable
             float[]? uniform = update.FrameUniform is null ? null : OwnFloats(update.FrameUniform, FrameUniformFloats, "BROWSER_RENDER_FRAME_UNIFORM");
             var instances = OwnInstances(update.Instances);
             var uniforms = OwnUniforms(update.Uniforms);
+            var meshes=OwnMeshes(update.MeshUpdates ?? []);
             int sequence = nextSequence + 1, tick = acceptedTick + 1;
-            var proposal = new BrowserRenderProposal(1, sequence, tick, time, state, uniform, instances, uniforms);
+            var proposal = new BrowserRenderProposal(1, sequence, tick, time, state, uniform, instances, uniforms,meshes);
             string json = JsonSerializer.Serialize(proposal, BrowserRenderJson.Default.BrowserRenderProposal);
-            CheckText(json, "BROWSER_RENDER_PROPOSAL_BOUNDS");
+            if(StrictUtf8.GetByteCount(json)>MaximumProposalUtf8Bytes)throw new GameException("BROWSER_RENDER_PROPOSAL_BOUNDS");
             var candidate = new Pending(sequence, tick, time, state, json);
             // No externally visible candidate exists until validation and serialization finish.
             nextSequence = sequence;
@@ -97,6 +101,7 @@ public sealed class BrowserRenderGame : IDisposable
         if (Environment.CurrentManagedThreadId != ownerThread) throw new GameException("BROWSER_RENDER_OWNER_THREAD");
         if (disposed) return;
         Available();
+        if(module is IDisposable disposable)disposable.Dispose();
         disposed = true;
     }
 
@@ -134,7 +139,7 @@ public sealed class BrowserRenderGame : IDisposable
                 throw new GameException("BROWSER_RENDER_INPUT_VALUE");
             values[i] = new(value.Name, value.Value);
         }
-        return new(input.DeltaSeconds, values, OwnFloats(input.FrameUniform, FrameUniformFloats, "BROWSER_RENDER_FRAME_UNIFORM"));
+        return new(input.DeltaSeconds, values, OwnFloats(input.FrameUniform, FrameUniformFloats, "BROWSER_RENDER_FRAME_UNIFORM"),input.CameraOverride);
     }
     private static BrowserRenderInstance[] OwnInstances(BrowserRenderInstance[] instances)
     {
@@ -147,6 +152,29 @@ public sealed class BrowserRenderGame : IDisposable
             if (instance is null || instance.ObjectId == 0 || !ids.Add(instance.ObjectId))
                 throw new GameException("BROWSER_RENDER_INSTANCE_ID");
             owned[i] = new(instance.ObjectId, OwnFloats(instance.Values, InstanceFloats, "BROWSER_RENDER_INSTANCE_VALUES"));
+        }
+        return owned;
+    }
+    private static BrowserRenderMeshUpdate[] OwnMeshes(BrowserRenderMeshUpdate[] meshes)
+    {
+        if(meshes.Length>MaximumMeshes)throw new GameException("BROWSER_RENDER_MESH_BOUNDS");
+        var ids=new HashSet<string>(StringComparer.Ordinal);long total=0;
+        var owned=new BrowserRenderMeshUpdate[meshes.Length];
+        for(int i=0;i<meshes.Length;i++)
+        {
+            var mesh=meshes[i];
+            if(mesh is null||!Identifier(mesh.MeshId)||!ids.Add(mesh.MeshId)||mesh.VertexCount is <3 or >65536
+                ||mesh.VertexBytesBase64 is null||mesh.VertexBytesBase64.Length>MaximumMeshBytes*4/3+4
+                ||mesh.IndexSha256 is null||mesh.IndexSha256.Length!=64||mesh.IndexSha256.Any(c=>c is not (>= '0' and <= '9') and not(>= 'a' and <= 'f')))
+                throw new GameException("BROWSER_RENDER_MESH_VALUE");
+            byte[] bytes;
+            try{bytes=Convert.FromBase64String(mesh.VertexBytesBase64);}catch(FormatException){throw new GameException("BROWSER_RENDER_MESH_VALUE");}
+            total+=bytes.Length;
+            if(bytes.Length!=checked(mesh.VertexCount*32)||total>MaximumMeshBytes)throw new GameException("BROWSER_RENDER_MESH_BOUNDS");
+            for(int offset=0;offset<bytes.Length;offset+=4)
+                if(!float.IsFinite(BitConverter.Int32BitsToSingle(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset,4)))))
+                    throw new GameException("BROWSER_RENDER_MESH_NONFINITE");
+            owned[i]=mesh with{VertexBytesBase64=Convert.ToBase64String(bytes)};
         }
         return owned;
     }

@@ -17,14 +17,20 @@ public sealed class MaterialShaderPackage
     private readonly Dictionary<string,SpirvAsset> assets;
     private readonly Dictionary<string,byte[]> ownedFiles;
     /// <summary>Independent owned files suitable for portable storage; editing the returned bytes cannot change this package.</summary>
-    public Dictionary<string,byte[]> ExportFiles()=>ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
+    public Dictionary<string,byte[]> ExportFiles()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
     public string PackagePath { get; }
     public ShaderProgram Fragment { get; }
     public ShaderProgram Vertex { get; }
     public bool HasScreenData=>manifest.SchemaVersion==2;
     public MaterialShaderManifest Manifest=>manifest with{Products=manifest.Products.ToArray()};
     internal string Reflection { get; }
-    internal SpirvAsset Asset(string name)=>assets[name];
+    internal bool DeclarationOnly { get; private init; }
+    internal SpirvAsset Asset(string name)=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):assets[name];
+    internal static MaterialShaderPackage Capture(ShaderProgram fragment,ShaderProgram vertex,bool screenData)
+    {
+        MaterialShaderAuthoring.Validate(fragment,vertex);
+        return new("<uncooked-declaration>",new(screenData?2:1,"",MaterialShaderAuthoring.AbiFor(fragment),fragment.IrSha256,vertex.IrSha256,"",[],fragment.IrSha256),fragment,vertex,new(),"",new()) {DeclarationOnly=true};
+    }
     private MaterialShaderPackage(string path,MaterialShaderManifest m,ShaderProgram fragment,ShaderProgram vertex,Dictionary<string,SpirvAsset> binaries,string reflection,Dictionary<string,byte[]> files)
     {PackagePath=path;manifest=m;Fragment=fragment;Vertex=vertex;assets=binaries;Reflection=reflection;ownedFiles=files;}
     public static MaterialShaderPackage Load(string path)

@@ -16,12 +16,20 @@ public sealed class PostShaderPackage
     public const string CompilerBinarySha256="ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb";
     private readonly SpirvAsset asset;
     private readonly Dictionary<string,byte[]> ownedFiles;
-    internal Dictionary<string,byte[]> ExportFiles()=>ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
+    internal Dictionary<string,byte[]> ExportFiles()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):ownedFiles.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
     public PostShaderManifest Manifest { get; }
     public ShaderProgram Program { get; }
     public string PackagePath { get; }
     private PostShaderPackage(string path,PostShaderManifest manifest,SpirvAsset asset,ShaderProgram program,Dictionary<string,byte[]> files){PackagePath=path;Manifest=manifest;this.asset=asset;Program=program;ownedFiles=files;}
-    internal SpirvAsset Asset()=>asset;
+    internal bool DeclarationOnly { get; private init; }
+    internal SpirvAsset Asset()=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_GPU_PRODUCT"):asset;
+    internal static PostShaderPackage Capture(ShaderProgram program,RenderShaderKind kind,bool packed)
+    {
+        var generated=ShaderDevelopmentCooker.Generate(program,kind,packed);
+        if(!generated.Success)throw new ShaderBuildException(generated.Diagnostics.First());
+        var hash=program.IrSha256;
+        return new("<uncooked-declaration>",new(0,"uncooked","","","",generated.Manifest!.BindingAbi,"","",hash,"","","",hash){ComputePairOutputs=program.ComputePairOutputs},null!,program,new()) {DeclarationOnly=true};
+    }
     public static PostShaderPackage Load(string manifestPath)=>LoadCore(manifestPath,null);
     internal static PostShaderPackage LoadFiles(IReadOnlyDictionary<string,byte[]> files)=>LoadCore("portable-post/package.json",files);
     private static PostShaderPackage LoadCore(string manifestPath,IReadOnlyDictionary<string,byte[]>? files)

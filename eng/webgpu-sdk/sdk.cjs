@@ -33,7 +33,7 @@ function rendering(root,out,settings={schemaVersion:1,clocks:[]}){
   if(fs.existsSync(to))fs.rmSync(to,{recursive:true});fs.cpSync(from,to,{recursive:true});
  }
  const m=JSON.parse(fs.readFileSync(path.join(out,'plan/authoring.manifest.json'))),scene=JSON.parse(fs.readFileSync(path.join(out,'scene.json')));
- if(m.profile!=='render-authoring-webgpu-v1'||!/^([a-f0-9]{64})$/.test(m.planSha256)||!/^([a-f0-9]{64})$/.test(scene.sceneSha256)||![2,3,4,5].includes(scene.schemaVersion))throw new Error('RENDER_PUBLICATION_PROFILE');
+ if(m.profile!=='render-authoring-webgpu-v1'||!/^([a-f0-9]{64})$/.test(m.planSha256)||!/^([a-f0-9]{64})$/.test(scene.sceneSha256)||![2,3,4,5,6].includes(scene.schemaVersion))throw new Error('RENDER_PUBLICATION_PROFILE');
  if(!settings||Object.keys(settings).sort().join()!=='clocks,schemaVersion'||settings.schemaVersion!==1||!Array.isArray(settings.clocks)||settings.clocks.length>96)throw new Error('RENDER_CLOCK_SETTINGS');
  const seen=new Set(),clocks=settings.clocks.map(c=>{
   if(!c||Object.keys(c).sort().join()!=='name,passId'||typeof c.passId!=='string'||typeof c.name!=='string'||!/^[-A-Za-z0-9_]{1,64}$/.test(c.passId)||!/^[-A-Za-z0-9_]{1,64}$/.test(c.name))throw new Error('RENDER_CLOCK_SETTINGS');

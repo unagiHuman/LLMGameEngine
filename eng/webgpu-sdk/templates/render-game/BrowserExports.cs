@@ -34,10 +34,10 @@ public static unsafe class BrowserExports
         try { return StrictUtf8.GetString(new ReadOnlySpan<byte>(ptr, bytes)); }
         catch (DecoderFallbackException) { throw new GameException("BROWSER_RENDER_INPUT_UTF8"); }
     }
-    private static nint AllocateText(string value)
+    private static nint AllocateText(string value,int maximumBytes=BrowserRenderGame.MaximumUtf8Bytes)
     {
         byte[] bytes = StrictUtf8.GetBytes(value);
-        if (bytes.Length > BrowserRenderGame.MaximumUtf8Bytes) throw new GameException("BROWSER_RENDER_TEXT_BOUNDS");
+        if (bytes.Length > maximumBytes) throw new GameException("BROWSER_RENDER_TEXT_BOUNDS");
         nint pointer = (nint)NativeMemory.Alloc((nuint)(bytes.Length + 1));
         if (pointer == 0) throw new OutOfMemoryException();
         try { bytes.CopyTo(new Span<byte>((void*)pointer, bytes.Length)); *((byte*)pointer + bytes.Length) = 0; }
@@ -95,7 +95,7 @@ public static unsafe class BrowserExports
             host = Required();
             string json = host.PrepareJson(Read(input, bytes));
             candidateSequence = host.PendingSequence;
-            nint candidate = AllocateText(json);
+            nint candidate = AllocateText(json,BrowserRenderGame.MaximumProposalUtf8Bytes);
             NativeMemory.Free((void*)proposal);
             proposal = candidate;
             error = "";

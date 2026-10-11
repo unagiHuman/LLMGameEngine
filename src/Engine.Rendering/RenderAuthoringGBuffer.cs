@@ -9,6 +9,7 @@ public sealed class RenderAuthoringGBuffer
     public string ResourceId => "gbuffer-" + Id;
     public string GuidesResourceId => "gbuffer-guides-" + Id;
     public string SurfaceUvResourceId => "gbuffer-surface-uv-" + Id;
+    public string DeformationResourceId => "gbuffer-deformation-" + Id;
     internal RenderAuthoringGBuffer(RenderAuthoringBuilder owner, string id, RenderGBufferLayout layout)
     { Owner = owner; Id = id; Layout = layout; }
 }
@@ -18,6 +19,7 @@ public sealed record RenderAuthoringGBufferInspection(string Id, RenderGBufferLa
     public string ResourceId => "gbuffer-" + Id;
     public string GuidesResourceId => "gbuffer-guides-" + Id;
     public string SurfaceUvResourceId => "gbuffer-surface-uv-" + Id;
+    public string DeformationResourceId => "gbuffer-deformation-" + Id;
 }
 
 public sealed partial class RenderAuthoringPlan
@@ -67,13 +69,27 @@ public sealed partial class RenderAuthoringBuilder
             || historySources.Values.Contains(SceneColor.ResourceId, StringComparer.Ordinal))
             throw new RenderContractException("AUTHORING_GBUFFER_FORWARD_COLOR_UNAVAILABLE");
         foreach (string id in geometryPrepasses.Concat(materialPrepasses))
-            if (passes.Single(p => p.Id == id).Samples.Values.Any(s => s.ResourceId == gbuffer.GuidesResourceId || s.ResourceId == gbuffer.SurfaceUvResourceId))
+            if (passes.Single(p => p.Id == id).Samples.Values.Any(s => s.ResourceId == gbuffer.GuidesResourceId || s.ResourceId == gbuffer.SurfaceUvResourceId || s.ResourceId == gbuffer.DeformationResourceId))
                 throw new RenderContractException("AUTHORING_GBUFFER_PREPASS_DEPENDENCY");
     }
 }
 
 public sealed partial class RenderAuthoringSample
 {
+    /// <summary>Exact current raw raster attachment. Same-frame numeric channels retain their declared format.</summary>
+    public static RenderAuthoringSample Attachment(RenderAuthoringGBuffer surface, string attachmentId)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        if (!surface.Layout.Attachments.Any(a => a.Id == attachmentId)) throw new RenderContractException("AUTHORING_GBUFFER_ATTACHMENT");
+        return new(surface.Owner, "texture2D", "gbuffer-" + surface.Id + "-" + attachmentId, ShaderSemantic.None, TextureFilter.Nearest, TextureAddress.Clamp);
+    }
+    /// <summary>Prior successful world position and correspondence flag from the current triangle raster.</summary>
+    public static RenderAuthoringSample Deformation(RenderAuthoringGBuffer surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        if (!surface.Layout.UsesDeformationMotion) throw new RenderContractException("AUTHORING_GBUFFER_DEFORMATION_LAYOUT_REQUIRED");
+        return new(surface.Owner, "storageBuffer", surface.DeformationResourceId, ShaderSemantic.None, TextureFilter.Nearest, TextureAddress.Clamp);
+    }
     /// <summary>Nearest/clamp final unit world Normal, decoded from the same-view G-buffer. Background is zero.</summary>
     public static RenderAuthoringSample Normal(RenderAuthoringGBuffer surface)
     {

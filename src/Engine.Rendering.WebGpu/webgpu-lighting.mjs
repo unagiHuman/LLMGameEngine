@@ -9,7 +9,7 @@ const vector=value=>Array.isArray(value)&&value.length===3&&value.every(finiteF3
 const sha=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 export const lightingUniformBytes=1040;
 export function lightingForPass(m,id){return m.plan.lightingBindings?.find(b=>b.passId===id);}
-export function lightingPlanSchema(m){return m.plan.cubeBindings?.length?9:m.plan.shadows?.length?8:m.plan.cubes?.length?7:m.plan.lightingBindings?.length?6:m.plan.layers?.length?5:4;}
+export function lightingPlanSchema(m){return m.plan.resourceProfile==='BoundedComposition'||m.plan.textures?.length||m.plan.layers?.some(l=>l.layout)||m.plan.gbuffer?.layout.schemaVersion===4?10: m.plan.cubeBindings?.length?9:m.plan.shadows?.length?8:m.plan.cubes?.length?7:m.plan.lightingBindings?.length?6:m.plan.layers?.length?5:4;}
 export function validateLightingPass(m,recipe,metadata){
   const resources=recipe.program?.resources||[],required=resources.some(r=>r.kind==='sceneLights'),owned=lightingForPass(m,recipe.id);
   if(resources.filter(r=>r.kind==='gbufferSurface').length!==1||resources.filter(r=>r.kind==='sceneLights').length>1
@@ -57,7 +57,7 @@ export async function validateLightingMetadata(m){
     if(metadata!==undefined||m.plan.schemaVersion===6||m.plan.passes.some(p=>p.program?.resources?.some(r=>r.kind==='sceneLights')))throw fail('undeclared lights');
     return;
   }
-  if(m.plan.schemaVersion!==lightingPlanSchema(m)||!m.plan.gbuffer||!Array.isArray(declarations)||!declarations.length||declarations.length>24
+  if(m.plan.schemaVersion!==lightingPlanSchema(m)||!m.plan.gbuffer||!Array.isArray(declarations)||!declarations.length||declarations.length>(m.plan.resourceProfile==='BoundedComposition'?32:24)
     ||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('declarations');
   for(let i=0;i<declarations.length;i++){
     const d=declarations[i],a=metadata[i],r=m.plan.passes.find(p=>p.id===d.passId),p=m.passes.find(p=>p.id===d.passId);

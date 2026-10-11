@@ -7,7 +7,7 @@ public enum RenderAuthoringBufferUsage { StorageRead = 1, StorageWrite = 2, Tran
 public enum RenderAuthoringBufferFormat { R32Float = 1, Rg32Float = 2, Rgba32Float = 4 }
 public enum RenderAuthoringResourceLifetime { Retained, FrameTransient }
 public enum RenderAuthoringComputeUpdateMode { EveryFrame, WhenInputsChange }
-public enum RenderAuthoringResourceProfile { Standard, Extended }
+public enum RenderAuthoringResourceProfile { Standard, Extended, BoundedComposition }
 public enum RenderAuthoringHistoryResetScope { Shared, View }
 public enum RenderAuthoringHistoryAppearanceScope { AllAppearance, TransparentLayer }
 
@@ -152,7 +152,7 @@ public sealed partial class RenderAuthoringPlan
     private readonly string[] geometryPrepassIds;
     public RenderAuthoringResourceProfile ResourceProfile { get; }
     public long StorageBufferBudget { get; }
-    public int JsonSchemaVersion => cubeBindings.Length != 0 ? 9 : shadows.Length != 0 ? 8 : cubes.Length != 0 ? 7 : lightingBindings.Length != 0 ? 6 : layers.Length != 0 ? 5 : gbuffer is not null ? 4 : materialPrograms.Length != 0 || materialInputs.Length != 0 ? 3 : ResourceProfile != RenderAuthoringResourceProfile.Standard || buffers.Length != 0 || histories.Length != 0
+    public int JsonSchemaVersion => textures.Length!=0 || layers.Any(l=>l.Layout is not null) || gbuffer?.Layout.UsesDeformationMotion == true || ResourceProfile==RenderAuthoringResourceProfile.BoundedComposition ? 10 : cubeBindings.Length != 0 ? 9 : shadows.Length != 0 ? 8 : cubes.Length != 0 ? 7 : lightingBindings.Length != 0 ? 6 : layers.Length != 0 ? 5 : gbuffer is not null ? 4 : materialPrograms.Length != 0 || materialInputs.Length != 0 ? 3 : ResourceProfile != RenderAuthoringResourceProfile.Standard || buffers.Length != 0 || histories.Length != 0
         || geometryInputs.Length != 0 || StorageBufferBudget != RenderAuthoringBuilder.DefaultStorageBufferBudget
         || passes.Any(p => p.HistoryClockUniforms.Length != 0 || p.NumericHistoryInputUniforms.Length != 0) ? 2 : SchemaVersion;
     public RenderAuthoringBufferInspection[] InspectBuffers() => buffers.ToArray();
@@ -167,6 +167,8 @@ public sealed partial class RenderAuthoringPlan
 public sealed partial class RenderAuthoringBuilder
 {
     public const int MaximumExtendedPasses = 24;
+    /// <summary>Includes up to 24 author passes plus separate raster-lighting producers and target effects.</summary>
+    public const int MaximumCompositionPasses = 32;
     public const int MaximumBuffers = 16;
     public const int MaximumExtendedBuffers = 24;
     public const int MaximumHistories = 4;
@@ -180,7 +182,7 @@ public sealed partial class RenderAuthoringBuilder
     private readonly Dictionary<string, RenderAuthoringHistory> histories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> historySources = new(StringComparer.Ordinal);
     private readonly List<RenderAuthoringGeometryInput> geometryInputs = [];
-    private int PassCapacity => resourceProfile == RenderAuthoringResourceProfile.Extended ? MaximumExtendedPasses : MaximumPasses;
+    private int PassCapacity => resourceProfile == RenderAuthoringResourceProfile.BoundedComposition ? MaximumCompositionPasses : resourceProfile == RenderAuthoringResourceProfile.Extended ? MaximumExtendedPasses : MaximumPasses;
     public void StorageBudget(long bytes)
     {
         if (bytes is < 1 or > MaximumStorageBufferBudget) throw new RenderContractException("AUTHORING_BUFFER_BUDGET");
@@ -196,7 +198,7 @@ public sealed partial class RenderAuthoringBuilder
         if (usage == 0 || (usage & ~(RenderAuthoringBufferUsage.All | RenderAuthoringBufferUsage.VertexRead)) != 0)
             throw new RenderContractException("AUTHORING_BUFFER_USAGE");
         if (!Enum.IsDefined(lifetime) || !Enum.IsDefined(format)) throw new RenderContractException("AUTHORING_BUFFER_LAYOUT");
-        if (buffers.Count >= (resourceProfile == RenderAuthoringResourceProfile.Extended ? MaximumExtendedBuffers : MaximumBuffers))
+        if (buffers.Count >= (resourceProfile != RenderAuthoringResourceProfile.Standard ? MaximumExtendedBuffers : MaximumBuffers))
             throw new RenderContractException("AUTHORING_BUFFER_CAPACITY");
         var buffer = new RenderAuthoringStorageBuffer(this, id, extent, usage, lifetime, format); buffers.Add(id, buffer); return buffer;
     }
@@ -293,6 +295,10 @@ public sealed partial class RenderAuthoringBuilder
         if (sample.ResourceId == "depth" && sample.Kind == "depth2D" || sample.ResourceId == SceneColor.ResourceId && sample.Kind == "colorBuffer") return;
         if (sample.Kind == RenderMotionSampling.Kind && sample.ResourceId == RenderMotionSampling.ResourceId
             && sample.Semantic == ShaderSemantic.None && sample.Filter == TextureFilter.Nearest && sample.Address == TextureAddress.Clamp) return;
+        if(sample.Kind=="texture2D"&&textures.Values.Any(t=>t.ResourceId==sample.ResourceId))return;
+        if (gbuffer is not null && sample.Kind == "texture2D" && sample.Semantic == ShaderSemantic.None
+            && sample.Filter == TextureFilter.Nearest && sample.Address == TextureAddress.Clamp
+            && gbuffer.Layout.Attachments.Any(a => sample.ResourceId == "gbuffer-" + gbuffer.Id + "-" + a.Id)) return;
         if (gbuffer is not null && (sample.ResourceId == gbuffer.GuidesResourceId && sample.Kind is RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind
             || gbuffer.Layout.UsesSurfaceUv && sample.ResourceId == gbuffer.SurfaceUvResourceId && sample.Kind == RenderSurfaceSampling.SurfaceUvBufferKind)
             && sample.Filter == TextureFilter.Nearest && sample.Address == TextureAddress.Clamp) return;
@@ -413,9 +419,9 @@ public sealed partial class RenderAuthoringBuilder
         if (histories.Values.Any(h => !historySources.ContainsKey(h.Id))) throw new RenderContractException("AUTHORING_HISTORY_STORE_REQUIRED");
         if (histories.Values.Any(h => h.AppearanceScope == RenderAuthoringHistoryAppearanceScope.TransparentLayer))
             throw new RenderContractException("AUTHORING_HISTORY_TRANSPARENT_LAYER_INPUT_REQUIRED");
-        bool extended = resourceProfile == RenderAuthoringResourceProfile.Extended;
+        bool extended = resourceProfile != RenderAuthoringResourceProfile.Standard;
         // Match the existing Forward backend's compiled graph and descriptor budgets; authored limits alone are insufficient.
-        if (passes.Count + histories.Count + geometryInputs.Count * 3 > (extended ? 32 : 17)
+        if (passes.Count + histories.Count + geometryInputs.Count * 3 > (resourceProfile==RenderAuthoringResourceProfile.BoundedComposition ? 40 : extended ? 32 : 17)
             || 18 + passes.Count + passes.Count(p => p.ComputePairOutputs is not null) + passes.Count(p => p.Program is not null)
                 + histories.Count * 2 + geometryInputs.Count * 3
                 + (passes.Any(p => p.Program is { } program && RenderSurfaceSampling.RequiresSurface(program)) ? 1 : 0)
@@ -467,6 +473,8 @@ public sealed partial class RenderAuthoringBuilder
             {
                 if (buffers.Values.Any(b => b.ResourceId == sample.ResourceId)) RequireProducer(sample.ResourceId);
                 else if (histories.Values.Any(h => h.ResourceId == sample.ResourceId && h.ColorSpace == ShaderSemantic.None)) continue;
+                else if (sample.Kind == "texture2D" && textures.Values.Any(t => t.ResourceId == sample.ResourceId)
+                    || sample.Kind == "textureCube" && cubes.Values.Any(c => c.ResourceId == sample.ResourceId)) continue;
                 else throw new RenderContractException("AUTHORING_GEOMETRY_SCENE_DEPENDENCY");
             }
             visiting.Remove(pass.Id); required.Add(pass.Id);

@@ -1,28 +1,51 @@
 // Browser execution is isolated from the Windows Vulkan host. No pixel readback in draw().
+import {WebGpuPreparation} from './webgpu-preparation.mjs';
+
 export class WebGpuRenderer {
-  constructor(canvas, report) { this.canvas=canvas;this.report=report;this.owned=new Set();this.resourceBytes=new Map();this.sizeOwned=new Set();this.dead=false; }
+  constructor(canvas, report, options={}) { this.canvas=canvas;this.report=report;this.options=options;this.owned=new Set();this.resourceBytes=new Map();this.sizeOwned=new Set();this.dead=false; }
   own(resource,size=false,bytes=0){this.owned.add(resource);this.resourceBytes.set(resource,bytes);if(size)this.sizeOwned.add(resource);this.memory();return resource;}
   memory(){const bytes=[...this.resourceBytes.values()].reduce((a,b)=>a+b,0);this.report.ownedResources=this.owned.size;this.report.logicalGpuBytes=bytes;this.report.peakLogicalGpuBytes=Math.max(this.report.peakLogicalGpuBytes||0,bytes);}
   buffer(label,data,usage){const bytes=Math.max(4,data.byteLength);const b=this.own(this.device.createBuffer({label,size:bytes,usage:usage|GPUBufferUsage.COPY_DST}),false,bytes);this.device.queue.writeBuffer(b,0,data);return b;}
   async initialize(){
+    if(this.initializing||this.disposed)throw new Error('WEBGPU_INITIALIZATION_BUSY');
+    const started=performance.now();this.report.hostInitialization={status:'initializing',milliseconds:0};
+    this.initializing=this.initializeResources();
+    try{await this.initializing;this.report.hostInitialization.status='ready';this.preparation.work('host-ready');}
+    catch(error){await this.preparation?.drain();this.report.hostInitialization.status='failed';throw error;}
+    finally{this.report.hostInitialization.milliseconds=performance.now()-started;this.initializing=null;}
+  }
+  async initializeResources(){
     if(!globalThis.isSecureContext)throw new Error('WebGPU requires HTTPS or localhost.');
     if(!navigator.gpu)throw new Error('WebGPU is unavailable in this browser.');
-    const adapter=await navigator.gpu.requestAdapter();if(!adapter)throw new Error('No WebGPU adapter available.');
+    const powerPreference=this.options.powerPreference??'high-performance';
+    if(!['high-performance','low-power','default'].includes(powerPreference))throw new Error('WEBGPU_POWER_PREFERENCE');
+    const attachmentByteLimit=this.options.attachmentByteLimit??52;
+    if(![32,52].includes(attachmentByteLimit))throw new Error('WEBGPU_ATTACHMENT_BYTE_LIMIT');
+    const adapter=await navigator.gpu.requestAdapter(powerPreference==='default'?{}:{powerPreference});if(!adapter)throw new Error('No WebGPU adapter available.');
     this.timestampAvailable=adapter.features.has('timestamp-query');
-    this.device=await adapter.requestDevice({requiredFeatures:this.timestampAvailable?['timestamp-query']:[]});
-    const info=adapter.info;this.report.adapter={vendor:info.vendor,architecture:info.architecture,device:info.device,description:info.description};this.report.errors=[];
+    // Device defaults remain at 32 bytes unless the advertised capacity is requested.
+    const attachmentBytes=Math.min(attachmentByteLimit,adapter.limits.maxColorAttachmentBytesPerSample??32);
+    this.device=await adapter.requestDevice({requiredFeatures:this.timestampAvailable?['timestamp-query']:[],requiredLimits:{maxColorAttachmentBytesPerSample:attachmentBytes}});
+    if(this.disposed)throw new Error('WEBGPU_PREPARATION_STOPPED');
+    this.preparation=new WebGpuPreparation(this.device,this.report,4,this.options.onPreparationProgress);this.preparation.work('adapter');
+    const info=adapter.info;this.report.adapter={requestedPowerPreference:powerPreference,vendor:info.vendor,architecture:info.architecture,device:info.device,description:info.description,isFallbackAdapter:info.isFallbackAdapter??null};this.report.errors=[];
+    const limitNames=['maxBufferSize','maxStorageBufferBindingSize','maxStorageBuffersPerShaderStage','maxSampledTexturesPerShaderStage','maxColorAttachments','maxColorAttachmentBytesPerSample','maxTextureDimension2D','maxBindGroups'];
+    this.report.deviceLimits=Object.fromEntries(limitNames.map(name=>[name,this.device.limits[name]]));
+    this.report.requestedDeviceLimits={maxColorAttachmentBytesPerSample:attachmentBytes};
     this.device.addEventListener('uncapturederror',e=>{this.report.errors.push(e.error.message);this.dead=true;this.report.status='failed';});
-    this.device.lost.then(info=>{if(!this.disposed){this.dead=true;this.report.status='device-lost';this.report.errors.push(info.message);}});
+    this.device.lost.then(info=>{if(!this.disposed){this.dead=true;this.preparation.close();this.report.status='device-lost';this.report.errors.push(info.message);}});
     this.context=this.canvas.getContext('webgpu');this.format=navigator.gpu.getPreferredCanvasFormat();
-    const names=['forward-vertex','forward-fragment','hdr-fragment','generated-bloom-compose','web-tone','web-present-vertex','web-present-fragment'];
-    this.artifacts={};this.report.shaders=[];
-    for(const name of names){
-      const [code,manifest]=await Promise.all([this.fetch('shaders/'+name+'.wgsl'),this.fetch('shaders/'+name+'.manifest.json',true)]);
-      const module=this.device.createShaderModule({label:name,code});const info=await module.getCompilationInfo();
-      const errors=info.messages.filter(m=>m.type==='error').map(m=>`${m.lineNum}:${m.linePos} ${m.message}`);
-      this.report.shaders.push({name,errors});if(errors.length)throw new Error(name+': '+errors.join('; '));
-      this.artifacts[name]={module,manifest};
-    }
+    // The forward-fragment and generated-bloom fixtures are not used by this Host.
+    const names=['forward-vertex','hdr-fragment','web-tone','web-present-vertex','web-present-fragment'];
+    this.artifacts={};this.report.shaders=names.map(name=>({name,status:'pending',errors:[]}));
+    const artifacts=await this.preparation.stage('host-shaders',()=>this.preparation.map(names,async(name,index)=>{
+      const entry=this.report.shaders[index];
+      try{
+        const [code,manifest]=await Promise.all([this.fetch('shaders/'+name+'.wgsl'),this.fetch('shaders/'+name+'.manifest.json',true)]);
+        const module=await this.preparation.module(code,name);entry.status='ready';return {module,manifest};
+      }catch(error){entry.status='failed';entry.errors=error.compilationErrors||[String(error.message||error)];throw error;}
+    },'host-shaders'));
+    names.forEach((name,index)=>{this.artifacts[name]=artifacts[index];});
     const vertex=this.artifacts['forward-vertex'];
     const attributes=vertex.manifest.vertexAttributes;
     const mesh=[],instance=[];
@@ -37,18 +60,23 @@ export class WebGpuRenderer {
       (['position','normal','uv'].includes(name)?mesh:instance).push(item);
     }
     if(mesh.length!==3||instance.length!==10)throw new Error('Forward vertex ABI mismatch.');
-    this.device.pushErrorScope('validation');
     this.forwardVertex={module:vertex.module,entryPoint:vertex.manifest.entryPoint,buffers:[{arrayStride:32,attributes:mesh},{arrayStride:160,stepMode:'instance',attributes:instance}]};
     let forwardLayout='auto';
+    this.device.pushErrorScope('validation');
+    try{
     if(this.depthSampling){
-      this.sharedFrameLayout=this.device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform',minBindingSize:208}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
-      this.sharedMaterialLayout=this.device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},{binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
-      forwardLayout=this.device.createPipelineLayout({bindGroupLayouts:[this.sharedFrameLayout,this.sharedMaterialLayout]});
+      this.sharedFrameLayout=this.preparation.groupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform',minBindingSize:208}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
+      this.sharedMaterialLayout=this.preparation.groupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},{binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
+      forwardLayout=this.preparation.pipelineLayout({bindGroupLayouts:[this.sharedFrameLayout,this.sharedMaterialLayout]});
     }
-    this.forward=await this.device.createRenderPipelineAsync({label:'engine-forward-hdr',layout:forwardLayout,vertex:this.forwardVertex,fragment:{module:this.artifacts['hdr-fragment'].module,entryPoint:'fragmentHdrMain',targets:[{format:'rgba16float'},{format:'r32uint'}]},primitive:{topology:'triangle-list'},depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}});
-    this.tone=await this.device.createComputePipelineAsync({label:'engine-tone',layout:'auto',compute:{module:this.artifacts['web-tone'].module,entryPoint:'toneMain'}});
-    this.present=await this.device.createRenderPipelineAsync({label:'engine-present',layout:'auto',vertex:{module:this.artifacts['web-present-vertex'].module,entryPoint:'presentVertex'},fragment:{module:this.artifacts['web-present-fragment'].module,entryPoint:'presentFragment',targets:[{format:this.format}]},primitive:{topology:'triangle-list'}});
-    const error=await this.device.popErrorScope();if(error)throw error;
+    const descriptors=[
+      ['render',{label:'engine-forward-hdr',layout:forwardLayout,vertex:this.forwardVertex,fragment:{module:this.artifacts['hdr-fragment'].module,entryPoint:'fragmentHdrMain',targets:[{format:'rgba16float'},{format:'r32uint'}]},primitive:{topology:'triangle-list'},depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}}],
+      ['compute',{label:'engine-tone',layout:'auto',compute:{module:this.artifacts['web-tone'].module,entryPoint:'toneMain'}}],
+      ['render',{label:'engine-present',layout:'auto',vertex:{module:this.artifacts['web-present-vertex'].module,entryPoint:'presentVertex'},fragment:{module:this.artifacts['web-present-fragment'].module,entryPoint:'presentFragment',targets:[{format:this.format}]},primitive:{topology:'triangle-list'}}]
+    ];
+    [this.forward,this.tone,this.present]=await this.preparation.stage('host-pipelines',()=>this.preparation.map(descriptors,([kind,descriptor])=>this.preparation.pipeline(kind,descriptor),'host-pipelines'));
+    }finally{const error=await this.device.popErrorScope();if(error)throw error;}
+    if(this.disposed)throw new Error('WEBGPU_PREPARATION_STOPPED');
     this.uniform=this.buffer('frame-uniform',new Float32Array(52),GPUBufferUsage.UNIFORM);
     this.instances=this.buffer('frame-instances',new Float32Array(32*40),GPUBufferUsage.VERTEX);
     this.texture=this.own(this.device.createTexture({label:'white-base',size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST}),false,4);this.device.queue.writeTexture({texture:this.texture},new Uint8Array([255,255,255,255]),{bytesPerRow:4},[1,1]);
@@ -62,8 +90,10 @@ export class WebGpuRenderer {
   }
   async fetch(url,json=false){const response=await fetch(new URL(url,document.baseURI));if(!response.ok)throw new Error(`${url}: HTTP ${response.status}`);return json?response.json():response.text();}
   resize(){
-    const width=Math.max(1,Math.min(this.device.limits.maxTextureDimension2D,Math.round(this.canvas.clientWidth*devicePixelRatio)));
-    const height=Math.max(1,Math.min(this.device.limits.maxTextureDimension2D,Math.round(this.canvas.clientHeight*devicePixelRatio)));
+    const size=this.options.renderSize;
+    if(size&&(!Array.isArray(size)||size.length!==2||size.some(x=>!Number.isInteger(x)||x<1||x>this.device.limits.maxTextureDimension2D)))throw new Error('WEBGPU_RENDER_SIZE');
+    const width=size?.[0]??Math.max(1,Math.min(this.device.limits.maxTextureDimension2D,Math.round(this.canvas.clientWidth*devicePixelRatio)));
+    const height=size?.[1]??Math.max(1,Math.min(this.device.limits.maxTextureDimension2D,Math.round(this.canvas.clientHeight*devicePixelRatio)));
     if(width===this.width&&height===this.height)return;
     for(const resource of this.sizeOwned){resource.destroy();this.owned.delete(resource);this.resourceBytes.delete(resource);}this.sizeOwned.clear();
     this.width=width;this.height=height;this.canvas.width=width;this.canvas.height=height;this.context.configure({device:this.device,format:this.format,alphaMode:'opaque'});
@@ -101,7 +131,7 @@ export class WebGpuRenderer {
       this.report.gpuTiming={supported:true,unit:'ms',warmup:10,frames:samples.length,forward:stats(samples.map(x=>x[0])),tone:stats(samples.map(x=>x[1])),present:stats(samples.map(x=>x[2])),stageSum:stats(samples.map(x=>x.reduce((a,b)=>a+b,0))),samples,scope:'GPU pass timestamps; queue gaps, map latency and compositor excluded'};
     }finally{timing.query.destroy();for(const resource of [timing.resolve,timing.read]){resource.destroy();this.owned.delete(resource);this.resourceBytes.delete(resource);}this.memory();}
   }
-  async dispose(){if(this.disposed)return;this.disposed=true;try{await this.device?.queue.onSubmittedWorkDone();}finally{for(const resource of this.owned)resource.destroy();this.report.destroyedResources=this.owned.size;this.owned.clear();this.resourceBytes.clear();this.sizeOwned.clear();this.memory();this.context?.unconfigure();this.device?.destroy();this.report.resourcesAfterDispose=0;}}
+  async dispose(){if(this.disposed)return;this.disposed=true;this.preparation?.close();try{await this.initializing?.catch(()=>{});await this.preparation?.drain();await this.device?.queue.onSubmittedWorkDone();}finally{for(const resource of this.owned)resource.destroy();this.report.destroyedResources=this.owned.size;this.owned.clear();this.resourceBytes.clear();this.sizeOwned.clear();this.memory();this.context?.unconfigure();this.device?.destroy();this.report.resourcesAfterDispose=0;}}
 }
 function normalize(a){const l=Math.hypot(...a);return a.map(x=>x/l);}
 function dot(a,b){return a.reduce((s,x,i)=>s+x*b[i],0);}

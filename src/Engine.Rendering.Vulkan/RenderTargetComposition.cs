@@ -179,9 +179,10 @@ public sealed class RenderCompositionDeclaration
         if(plan.Deferred is {} layerSource)foreach(var layer in layerSource.Layers.Values)
         {
             string root="gbuffer-"+layer.ProducerId,lightRoot="gbuffer-lighting-"+layer.ProducerId;
-            var planes=layerSource.Layout.Attachments.Select(a=>root+"-"+a.Id).Concat([layer.DepthResourceId,root+"-objectId"]).ToArray();
+            var layerGeometry=layer.DefaultGeometry??layerSource.DefaultGeometry;
+            var planes=layerGeometry.Layout.Attachments.Select(a=>root+"-"+a.Id).Concat([layer.DepthResourceId,root+"-objectId"]).ToArray();
             declarations.Add(new(layer.ProducerId,"surface-raster",["scene:"+scene,"view:"+view,"scene-material-bindings","selection:"+layer.Id+":"+layer.Selection.Mode+":"+string.Join(',',layer.Selection.ObjectIds)],planes,
-                ["deferred-surface-v1",RenderDeferredLayerDefinition.Capability],[root+"-raster"],layerSource.DefaultGeometry.Manifest.CacheKey));
+                ["deferred-surface-v1",RenderDeferredLayerDefinition.Capability],[root+"-raster"],layerGeometry.Manifest.CacheKey));
             var inputs=planes.Concat(["view:"+view,"layer-lighting-bindings:"+layer.Id]).ToList();
             foreach(var shadow in layer.Binding.Shadows.Values)
             {
@@ -241,7 +242,7 @@ public sealed class RenderCompositionDeclaration
         if(plan.Deferred is {} layerResources)foreach(var layer in layerResources.Layers.Values)
         {
             string root="gbuffer-"+layer.ProducerId,lightRoot="gbuffer-lighting-"+layer.ProducerId;
-            foreach(var a in layerResources.Layout.Attachments)rr.Add(new(root+"-"+a.Id,"image2D",a.Format,string.Join(";",a.Channels.Select((c,i)=>"rgba"[i]+"="+RenderGBufferLayout.Meaning(c))),"render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,root+"-"+a.Id));
+            foreach(var a in (layer.DefaultGeometry??layerResources.DefaultGeometry).Layout.Attachments)rr.Add(new(root+"-"+a.Id,"image2D",a.Format,string.Join(";",a.Channels.Select((c,i)=>"rgba"[i]+"="+RenderGBufferLayout.Meaning(c))),"render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,root+"-"+a.Id));
             rr.Add(new(layer.DepthResourceId,"image2D",capabilities.DepthFormat,"device-depth-zero-to-one;same-view-selected-objects","render",["depth-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,layer.DepthResourceId));
             rr.Add(new(root+"-objectId","image2D","R32_UINT","exact-object-id;background-zero;explicit-selection","render",["color-write","compute-sampled-read","transfer-read"],"plan-owned",layer.ProducerId,root+"-objectId"));
             rr.Add(new(layer.ColorResourceId,"buffer","float32x4","LinearColor;selected-same-view-G-buffer-radiance","render",["compute-write","compute-read","transfer-read"],"plan-owned",layer.ColorResourceId,layer.ColorResourceId));
@@ -315,7 +316,15 @@ public sealed class RenderCompositionDeclaration
         if(plan.UsesGeometryHistory)identity.Append("|compute-geometry-history-v1");
         if(plan.Deferred is {} deferredIdentity){identity.Append("|deferred=").Append(deferredIdentity.Layout.ContentSha256).Append(':').Append(deferredIdentity.DefaultGeometry.Manifest.CacheKey).Append(':').Append(deferredIdentity.Lighting.Manifest.CacheKey).Append(':').Append(deferredIdentity.Binding.StaticContentSha256).Append(':').Append(deferredIdentity.MemoryBudget);foreach(var o in deferredIdentity.Outputs.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append("|output=").Append(o.Key).Append(':').Append(o.Value.Package.Manifest.CacheKey).Append(':').Append(o.Value.Binding.StaticContentSha256);if(deferredIdentity.GuideStorage!=RenderDeferredGuideStorage.Decoded)identity.Append("|guide-storage=").Append(deferredIdentity.GuideStorage);if(deferredIdentity.Guides is {} guidesIdentity)identity.Append("|guides=").Append(guidesIdentity.Manifest.CacheKey);foreach(var p in deferredIdentity.GeometryPrograms.OrderBy(p=>p.Key,StringComparer.Ordinal))identity.Append('|').Append(p.Key).Append('=').Append(p.Value.Manifest.CacheKey);}
         if(plan.Deferred is {} layerIdentity)foreach(var layer in layerIdentity.Layers.OrderBy(p=>p.Key,StringComparer.Ordinal))
+        {
             identity.Append("|layer=").Append(layer.Key).Append(':').Append(layer.Value.Selection.Mode).Append(':').Append(string.Join(',',layer.Value.Selection.ObjectIds)).Append(':').Append(layer.Value.Package.Manifest.CacheKey).Append(':').Append(layer.Value.Binding.StaticContentSha256);
+            if(layer.Value.DefaultGeometry is {} layerGeometry)
+            {
+                identity.Append("|layer-geometry=").Append(layer.Key).Append(':').Append(layerGeometry.Manifest.CacheKey);
+                foreach(var program in layer.Value.GeometryPrograms!.OrderBy(p=>p.Key,StringComparer.Ordinal))
+                    identity.Append("|layer-program=").Append(layer.Key).Append('/').Append(program.Key).Append(':').Append(program.Value.Manifest.CacheKey);
+            }
+        }
         if(plan.Buffers.Count>0)foreach(var p in plan.Passes)identity.Append('|').Append(p.Id).Append("->").Append(p.Output).Append(':').Append(p.OutputSpace);
         Identity=PostShaderPackage.Hash(Encoding.UTF8.GetBytes(identity.ToString()));
     }
@@ -366,6 +375,9 @@ public sealed class RenderCompositionDeclaration
         if(plan.UsesViewHistory&&!CompiledAgainst.Supports(ColorPipelinePlan.ScopedHistoryCapability))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: scoped-history");
         if(plan.UsesTransparentTemporalInputs&&(GeometryKind!="forward"||!CompiledAgainst.Supports(MaterialShaderAuthoring.TransparentTemporalCapability)||!Profile.RequiredFeatures.Contains(MaterialShaderAuthoring.TransparentTemporalCapability,StringComparer.Ordinal)))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: transparent-temporal");
         if(plan.Deferred is {} deferred&&CompiledAgainst.MaxColorAttachments<(uint)(deferred.Layout.ColorAttachmentCount+1))throw new RenderContractException("GBUFFER_DEVICE_ATTACHMENTS");
+        if(plan.Deferred is {} layerAttachmentSource&&layerAttachmentSource.Layers.Values.Any(layer=>
+            CompiledAgainst.MaxColorAttachments<(uint)((layer.DefaultGeometry??layerAttachmentSource.DefaultGeometry).Layout.ColorAttachmentCount+1)))
+            throw new RenderContractException("GBUFFER_DEVICE_ATTACHMENTS");
         if(plan.Deferred?.Layers.Count>0&&(Profile.Target!="windows"||!CompiledAgainst.Supports(RenderDeferredLayerDefinition.Capability)))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: deferred-layer/"+RenderDeferredLayerDefinition.Capability);
         void Need(string capability,string pass){if(!CompiledAgainst.Implementations.Contains(capability,StringComparer.Ordinal))throw new RenderContractException("TARGET_PASS_UNSUPPORTED: pass="+pass+" required="+capability+" profile="+Profile.Id);}
         Need("tone-v1","user-target-tone");

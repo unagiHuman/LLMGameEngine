@@ -83,7 +83,7 @@ function validateRaster(a,vertex){
 export async function validateShadowMetadata(m){
   const declarations=m.plan.shadows,metadata=m.shadows;
   if(!declarations){if(metadata||m.shadowBindings||m.plan.shadowBindings||m.plan.schemaVersion===8||m.plan.passes.some(p=>p.program?.resources?.some(r=>shadowKinds.has(r.kind))))throw fail('undeclared producer');return;}
-  if(m.plan.schemaVersion!==(m.plan.cubeBindings?.length?9:8)||!Array.isArray(declarations)||declarations.length!==1||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('ownership');
+  if(m.plan.schemaVersion!==10&&m.plan.schemaVersion!==(m.plan.cubeBindings?.length?9:8)||!Array.isArray(declarations)||declarations.length!==1||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('ownership');
   for(let i=0;i<declarations.length;i++){
     const d=declarations[i],a=metadata[i];if(!fields(d,['id','resource','declaration'])||!a||a.id!==d.id||a.resource!==d.resource||d.resource!=='directional-shadow-'+d.id||d.id!==d.declaration?.id
       ||!fields(a,['id','resource','contentSha256','declaration','declarationCanonicalJson','uniformByteCount','uniformBytes','arraySize','mapCount','vertexArtifact','fragmentArtifact'])||!intentSame(a.declaration,d.declaration)
@@ -158,16 +158,16 @@ export function validateShadowFrame(frame,scene,m,boundsCache=null){
   }
 }
 async function artifact(owner,a,label){
-  if(!/^[a-zA-Z0-9_.-]+\.wgsl$/.test(a.wgsl))throw fail('artifact path');const r=await fetch(new URL(a.wgsl,owner.url));if(!r.ok)throw fail('artifact fetch');
-  const bytes=await r.arrayBuffer(),digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(!/^[a-zA-Z0-9_.-]+\.wgsl$/.test(a.wgsl))throw fail('artifact path');const r=await owner.preparation.fetchBytes(new URL(a.wgsl,owner.url));if(!r.ok)throw fail('artifact fetch');
+  const bytes=r.bytes,digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
   if(digest!==a.wgslSha256)throw fail('artifact hash');return owner.module(new TextDecoder().decode(bytes),label);
 }
 export async function prepareShadows(owner){
-  owner.shadows=new Map();owner.shadowBindings=new Map();owner.shadowBounds=new Map();
-  for(const a of owner.manifest.shadows||[]){
-    const vertex=await artifact(owner,a.vertexArtifact,a.id+'-shadow-vertex'),fragment=await artifact(owner,a.fragmentArtifact,a.id+'-shadow-fragment'),device=owner.device;
-    const layout=device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:'uniform',minBindingSize:64}}]});
-    const pipeline=await device.createRenderPipelineAsync({label:a.id+'-shadow',layout:device.createPipelineLayout({bindGroupLayouts:[layout]}),
+  owner.shadows=new Map((owner.manifest.shadows||[]).map(metadata=>[metadata.resource,null]));owner.shadowBindings=new Map();owner.shadowBounds=new Map();
+  await owner.preparation.map(owner.manifest.shadows||[],async a=>{
+    const [vertex,fragment]=await owner.preparation.map([[a.vertexArtifact,a.id+'-shadow-vertex'],[a.fragmentArtifact,a.id+'-shadow-fragment']],([source,label])=>artifact(owner,source,label)),device=owner.device,preparation=owner.preparation;
+    const layout=preparation.groupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:'uniform',minBindingSize:64}}]});
+    const pipeline=await preparation.renderPipeline({label:a.id+'-shadow',layout:preparation.pipelineLayout({bindGroupLayouts:[layout]}),
       vertex:{module:vertex,entryPoint:a.vertexArtifact.entryPoint,buffers:[{arrayStride:32,attributes:[{shaderLocation:a.vertexArtifact.vertexAttributes[0].location,offset:0,format:'float32x3'}]},
         {arrayStride:160,stepMode:'instance',attributes:Array.from({length:4},(_,i)=>({shaderLocation:a.vertexArtifact.vertexAttributes[i+1].location,offset:i*16,format:'float32x4'}))}]},
       fragment:{module:fragment,entryPoint:a.fragmentArtifact.entryPoint,targets:[{format:'r32float'}]},primitive:{topology:'triangle-list',cullMode:'none'},
@@ -177,7 +177,7 @@ export async function prepareShadows(owner){
       depth:owner.own(device.createTexture({label:a.id+'-shadow-depth',size:[size,size],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT}),size*size*4)};
     p.maps=shadowMaps(a.declaration).map(map=>{const uniform=owner.buffer(map.id+'-shadow-view',64,GPUBufferUsage.UNIFORM,new Float32Array(map.viewProjection));
       return {map,uniform,group:device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:uniform}}]})};});owner.shadows.set(a.resource,p);
-  }
+  });
   for(const a of owner.manifest.shadowBindings||[])owner.shadowBindings.set(a.passId,{metadata:a,uniform:owner.buffer(a.passId+'-shadow-parameters',a.uniformByteCount,GPUBufferUsage.UNIFORM,new Uint8Array(a.uniformBytes))});
 }
 export function shadowView(owner,resource){const p=owner.shadows.get(resource);if(!p)throw fail('producer binding');return p.back.createView({dimension:'2d-array'});}

@@ -67,6 +67,14 @@ internal static class WebGpuShaderVerification
                 runtimeBits.Contains("FloatBitsV1(2139095040u)", StringComparison.Ordinal) && runtimeBits.Contains("FloatBitsV1(4286578688u)", StringComparison.Ordinal));
             const string finiteBits = "bitcast<f32>((i32(1065353216))) bitcast<f32>((i32(-2147483648)))";
             Check("finite-and-negative-zero-bitcasts-unchanged", WebGpuShaderOutput.Lower(finiteBits) == finiteBits);
+            const string interpolated = "struct Values {\n @interpolate(flat) material : vec4<f32>,\n @interpolate(flat) objectId : u32,\n};\nstruct Interface {\n @location(3) @interpolate(flat) material : vec4<f32>,\n @location(4) @interpolate(flat) objectId : u32,\n};";
+            const string valueOnly = "struct Values {\n material : vec4<f32>,\n objectId : u32,\n};\nstruct Interface {\n @location(3) @interpolate(flat) material : vec4<f32>,\n @location(4) @interpolate(flat) objectId : u32,\n};";
+            Check("internal-value-interpolation-removed-interface-retained", WebGpuShaderOutput.Lower(interpolated) == valueOnly);
+            const string nestedNan = "_S72 = (bitcast<vec3<f32>>((vec3<u32>(vec3<i32>(i32(2143289344))))));";
+            Check("actual-nested-signed-vector-nan-runtime-bits", WebGpuShaderOutput.Lower(nestedNan).Contains("_engineWebGpuRuntimeFloatBitsV1Vec3(vec3<u32>(2143289344u))", StringComparison.Ordinal));
+            const string nestedFinite = "bitcast<vec3<f32>>((vec3<u32>(vec3<i32>(i32(1065353216)))))";
+            const string nestedDynamic = "bitcast<vec3<f32>>((vec3<u32>(vec3<i32>(i32(value)))))";
+            Check("nested-finite-and-nonconstant-vectors-byte-exact", WebGpuShaderOutput.Lower(nestedFinite) == nestedFinite && WebGpuShaderOutput.Lower(nestedDynamic) == nestedDynamic);
             foreach (var c in cases)
             {
                 var warm = await cooker.CookAsync(c.Request);

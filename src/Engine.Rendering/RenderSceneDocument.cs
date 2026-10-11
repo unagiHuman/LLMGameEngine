@@ -12,6 +12,7 @@ namespace Engine.Rendering;
 public sealed partial class RenderSceneDocument
 {
     public const int SchemaVersion = 1;
+    public const int MaximumInstanceCapacity = 4096;
     public const long MaximumOwnedBytes = 64L * 1024 * 1024;
     public const int MaximumJsonUtf8Bytes = 128 * 1024 * 1024;
     private readonly ForwardScene scene;
@@ -22,7 +23,7 @@ public sealed partial class RenderSceneDocument
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => ShadowSceneId is not null ? 3 : scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
+    public int JsonSchemaVersion => scene.Meshes.Any(m => m.FixedTopologyMotion) || scene.Materials.Any(m => m.ProgramBinding?.Shadows.Count > 0) ? 4 : ShadowSceneId is not null ? 3 : scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
 
     private RenderSceneDocument(ForwardScene source, Vector4 clearColor, bool shadowEnabled, string? shadowSceneId)
     {
@@ -122,7 +123,13 @@ public sealed partial class RenderSceneDocument
         }
         if (coverage.CanonicalTarget == "webgpu")
         {
-            if (scene.Instances.Length > 32) Reject("TARGET_SCENE_INSTANCE_CAPACITY", "The common WebGPU Scene has a fixed instance capacity.", "scene:instances", "1..32", scene.Instances.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (scene.Instances.Length > MaximumInstanceCapacity) Reject("TARGET_SCENE_INSTANCE_CAPACITY", "The common WebGPU Scene exceeds its declared bounded instance capacity.", "scene:instances", "1..4096", scene.Instances.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var mesh in scene.Meshes.Where(m => m.FixedTopologyMotion))
+            {
+                if (plan.InspectGBuffer()?.Layout.UsesDeformationMotion != true || !plan.UsesMotion) Reject("CPU_DEFORMATION_PIPELINE_MOTION_REQUIRED", "CPU deformation requires the declared primary prior-world plane and Motion consumer.", "mesh:" + mesh.Id, "primary Deformation layout and Motion", "missing");
+                if (scene.Instances.Count(i => i.MeshIndex == System.Array.IndexOf(scene.Meshes, mesh)) != 1) Reject("CPU_DEFORMATION_SINGLE_INSTANCE_REQUIRED", "A fixed topology mesh requires one stable current incarnation.", "mesh:" + mesh.Id, "one instance", "multiple or absent");
+                if (plan.InspectGeometryInputs().Any(g => g.MeshId == mesh.Id)) Reject("CPU_DEFORMATION_GPU_STREAM_UNSUPPORTED", "CPU deformation cannot substitute a generated GPU stream.", "mesh:" + mesh.Id, "CPU indexed vertices", "generated stream");
+            }
             if (shadows && plan.InspectShadows().Length == 0) Reject("TARGET_SCENE_SHADOW_UNSUPPORTED", "The common WebGPU Scene does not execute directional Shadow maps.", "scene:shadow", "ShadowEnabled=false", "true");
             if (scene.DirectionalShadowSelectionCamera is not null && !plan.InspectShadows().Any(s => s.Definition.IsCascaded)) Reject("TARGET_SCENE_SHADOW_SELECTION_UNSUPPORTED", "The common WebGPU Scene has no directional Cascade selection input.", "scene:shadow-selection-camera", "null", "declared");
             if (!plan.UsesMotion && scene.Camera.JitterPixels != Vector2.Zero) Reject("TARGET_SCENE_CAMERA_JITTER_UNSUPPORTED", "The common WebGPU Scene does not apply extent-dependent Camera jitter.", "scene:camera", "JitterPixels=(0,0)", scene.Camera.JitterPixels.ToString());
@@ -193,15 +200,18 @@ public sealed partial class RenderSceneDocument
     private string ToWebGpuPacketJsonCore(RenderAuthoringPlan? plan, ForwardBinding? binding, string? resetReason)
     {
         bool motion = plan?.UsesMotion == true; bool shadow = plan?.InspectShadows().Length > 0;
+        bool extended = scene.Instances.Length > 32 || scene.Meshes.Any(m => m.FixedTopologyMotion) || scene.Materials.Any(m => m.ProgramBinding?.Shadows.Count > 0);
+        int capacity = 32; while (capacity < scene.Instances.Length) capacity *= 2;
         if (motion && binding is null) throw new RenderContractException("SCENE_DOCUMENT_MOTION_BINDING_REQUIRED");
         var check = plan is null ? Check("webgpu", RenderTargetSupport.RenderAuthoringWebGpuProfile) : Check(plan, "webgpu", RenderTargetSupport.RenderAuthoringWebGpuProfile);
         if (!check.CanExecute) throw new RenderContractException(check.Diagnostics.First().Code);
         string body = RenderSceneDocumentJson.Json(writer =>
         {
-            writer.WriteStartObject(); writer.WriteStartArray("meshes");
+            writer.WriteStartObject(); if (extended) writer.WriteNumber("instanceCapacity", capacity); writer.WriteStartArray("meshes");
             foreach (var mesh in scene.Meshes)
             {
                 writer.WriteStartObject(); writer.WriteString("name", mesh.Id);
+                if (extended) writer.WriteBoolean("fixedTopologyMotion", mesh.FixedTopologyMotion);
                 RenderSceneDocumentJson.Numbers(writer, "vertices", mesh.Vertices.SelectMany(v => new[] { v.Position.X, v.Position.Y, v.Position.Z, v.Normal.X, v.Normal.Y, v.Normal.Z, v.Uv.X, v.Uv.Y }));
                 writer.WriteStartArray("indices"); foreach (uint index in mesh.Indices) writer.WriteNumberValue(index); writer.WriteEndArray(); writer.WriteEndObject();
             }
@@ -215,7 +225,7 @@ public sealed partial class RenderSceneDocument
                     var program = plan!.InspectMaterialPrograms().Single(p => p.Id == materialBinding.ProgramId);
                     WritePacketBinding(writer, materialBinding, program.Fragment);
                 }
-                else if (JsonSchemaVersion >= 2 || motion || shadow) writer.WriteNull("program");
+                else if (JsonSchemaVersion >= 2 || motion || shadow || extended) writer.WriteNull("program");
                 writer.WriteEndObject();
             }
             writer.WriteEndArray(); writer.WriteStartObject("frame");
@@ -256,7 +266,7 @@ public sealed partial class RenderSceneDocument
         });
         return RenderSceneDocumentJson.Json(writer =>
         {
-            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", shadow ? 5 : motion ? 4 : JsonSchemaVersion == 2 ? 3 : 2); writer.WriteString("sceneCanonicalJson", body); writer.WriteString("sceneSha256", ShaderTypes.Hash(body));
+            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", extended ? 6 : shadow ? 5 : motion ? 4 : JsonSchemaVersion == 2 ? 3 : 2); writer.WriteString("sceneCanonicalJson", body); writer.WriteString("sceneSha256", ShaderTypes.Hash(body));
             writer.WritePropertyName("scene"); writer.WriteRawValue(body); writer.WriteEndObject();
         });
     }

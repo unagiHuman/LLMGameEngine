@@ -45,7 +45,7 @@ static async Task<int> Run(string[] args)
         if(sceneDocument is not null){var sceneCheck=sceneDocument.Check(plan,"webgpu",WebGpuRenderAuthoring.Profile);if(!sceneCheck.CanExecute){Console.WriteLine(RenderTargetSupportJson.Write(sceneCheck));return 2;}}
         bool hasMotion=plan.InspectPasses().Any(p=>p.Program is {} g&&RenderMotionSampling.RequiresMotion(g));
         using var scene=JsonDocument.Parse(sceneDocument is null?sourceScene:hasMotion?sceneDocument.ToWebGpuPacketJson(plan,PublicationBinding(sceneDocument,plan)):sceneDocument.ToWebGpuPacketJson(plan));
-        var packet=scene.RootElement.GetProperty("schemaVersion").GetInt32() is 2 or 3 or 4 or 5?scene.RootElement.GetProperty("scene"):scene.RootElement;
+        var packet=scene.RootElement.GetProperty("schemaVersion").GetInt32() is 2 or 3 or 4 or 5 or 6?scene.RootElement.GetProperty("scene"):scene.RootElement;
         if(sceneDocument is null)ValidateScene(packet,plan);
         NewDirectory(output);
         using var cooker=new WebGpuShaderCooker(Need("--compiler"),Need("--cache"));
@@ -81,10 +81,12 @@ static async Task<int> Run(string[] args)
         shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(WebGpuShaderInputs.FromFile(fixture,"authoredMain",ShaderStage.Compute,Path.GetDirectoryName(fixture))),Path.Combine(output,"shaders"),"generated-bloom-compose"));
         File.WriteAllText(Path.Combine(output,"meshes.json"),packet.GetProperty("meshes").GetRawText());
         File.WriteAllText(Path.Combine(output,"scene.json"),scene.RootElement.GetRawText());
-        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs","webgpu-resources.mjs","webgpu-compute-reuse.mjs","webgpu-gbuffer.mjs","webgpu-layers.mjs","webgpu-lighting.mjs","webgpu-cubes.mjs","webgpu-shadows.mjs"})
+        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-preparation.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs","webgpu-resources.mjs","webgpu-compute-reuse.mjs","webgpu-gbuffer.mjs","webgpu-layers.mjs","webgpu-lighting.mjs","webgpu-cubes.mjs","webgpu-shadows.mjs"})
             File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
         foreach(string name in new[]{"index.html","main.mjs","scene-verification.mjs","view-material-verification.mjs","motion-verification.mjs","motion-history-verification.mjs"})
             File.Copy(Path.Combine(root,"assets/showcase/render-authoring-webgpu",name),Path.Combine(output,name));
+        foreach(string extension in new[]{"mjs","css"})
+            File.Copy(Path.Combine(root,"eng/webgpu-sdk","render-game-startup-ui."+extension),Path.Combine(output,"startup-ui."+extension));
         File.Copy(Path.Combine(root,"LICENSE"),Path.Combine(output,"LICENSE"));
         var checks=new List<(string,bool)>();int validationShaderInvocations=0;
         if(options.GetValueOrDefault("--verify")=="gbuffer")

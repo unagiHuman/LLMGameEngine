@@ -247,7 +247,8 @@ public static class RenderTargetSupport
                 if (authoringPlan.InspectGBuffer() is { } gbuffer)
                 {
                     if (gbuffer.Layout.ContentSha256 != RenderGBufferLayout.StandardHalf.ContentSha256
-                        && gbuffer.Layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUv.ContentSha256)
+                        && gbuffer.Layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUv.ContentSha256
+                        && gbuffer.Layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUvAndDeformation.ContentSha256)
                     {
                         executable = false;
                         Diagnostic("TARGET_WEBGPU_GBUFFER_LAYOUT_UNSUPPORTED", "The common G-buffer requires StandardHalf, optionally with full-precision SurfaceUv in a separate raster pass.", "gbuffer:" + gbuffer.Id,
@@ -263,12 +264,6 @@ public static class RenderTargetSupport
                             var d = RenderingAuthoringDiagnostics.FromException(error, "material-program:" + material.Id, target: "webgpu");
                             Diagnostic(d.Code, d.Message, "material-program:" + material.Id, d.Expected, d.Actual, d.Hint, ProgramSource(material.Fragment));
                         }
-                    }
-                    if (authoringPlan.UsesMaterialFields)
-                    {
-                        executable = false;
-                        Diagnostic("TARGET_WEBGPU_GBUFFER_MATERIAL_FIELD_UNSUPPORTED", "G-buffer raster fields are not connected to the current common Browser material contract.", "scene:gbuffer",
-                            "opaque Surface without retained fields", "MaterialField", "Keep the field declaration and implement its G-buffer binding and pre-raster ownership before publication.");
                     }
                 }
                 foreach (var material in authoringPlan.InspectMaterialPrograms())
@@ -311,6 +306,8 @@ public static class RenderTargetSupport
                     if (pass.Samples.Values.Any(s => s.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")
                         && !(authoringPlan.InspectGBuffer() is { } surface && (s.ResourceId == surface.GuidesResourceId && s.Kind is RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind
                             || surface.Layout.UsesSurfaceUv && s.ResourceId == surface.SurfaceUvResourceId && s.Kind == RenderSurfaceSampling.SurfaceUvBufferKind)
+                            || s.Kind == "texture2D" && authoringPlan.InspectTextures().Any(t => t.ResourceId == s.ResourceId)
+                            || s.Kind == "texture2D" && authoringPlan.InspectGBuffer()?.Layout.Attachments.Any(a => s.ResourceId == "gbuffer-" + authoringPlan.InspectGBuffer()!.Id + "-" + a.Id) == true
                             || s.Kind == RenderLayerSampling.DepthBufferKind && authoringPlan.InspectLayers().Any(l => l.DepthResourceId == s.ResourceId)
                             || s.Kind == "textureCube" && authoringPlan.InspectCubes().Any(c => c.ResourceId == s.ResourceId)
                             || RenderShadowSampling.IsShadow(s.Kind) && authoringPlan.InspectShadows().Any(shadow => shadow.ResourceId == s.ResourceId && RenderShadowSampling.KindFor(shadow.Definition) == s.Kind))))
@@ -442,7 +439,7 @@ public static class RenderTargetSupport
                         "post-raster Motion", "pre-raster Motion",
                         "Keep Motion consumers after raster; no producer dependency is silently removed.", ProgramSource(program));
                 }
-                if (pass.Kind != "material" && program.Resources.Any(r => r.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")
+                if (pass.Kind != "material" && program.Resources.Any(r => r.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D" or "texture2D")
                     && !(authoringPlan.InspectGBuffer() is not null && ((pass.Kind is "gbuffer-lighting" or "gbuffer-layer")
                         && (r.Kind == RenderGBufferSampling.Kind || r.Kind == "textureCube" && authoringPlan.InspectCubeBindings().Any(b => b.PassId == pass.Id && b.Name == r.Name) || r.Kind == "sceneLights" && authoringPlan.InspectLightingBindings().Any(b => b.PassId == pass.Id)
                             || RenderShadowSampling.IsShadow(r.Kind) && authoringPlan.InspectShadowBindings().Any(b => b.PassId == pass.Id && b.Name == r.Name))

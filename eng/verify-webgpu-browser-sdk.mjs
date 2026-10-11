@@ -57,7 +57,7 @@ function verifyPayload(publication){
 try{
   const manifest=readJson(path.join(site,'plan/authoring.manifest.json')),scene=readJson(path.join(site,'scene.json'));
   check('real-cooked-publication-profile',manifest.profile==='render-authoring-webgpu-v1'&&/^[a-f0-9]{64}$/.test(manifest.planSha256)
-    &&[2,3,4,5].includes(scene.schemaVersion)&&/^[a-f0-9]{64}$/.test(scene.sceneSha256));
+    &&[2,3,4,5,6].includes(scene.schemaVersion)&&/^[a-f0-9]{64}$/.test(scene.sceneSha256));
   report.inputs={site,il,planSha256:manifest.planSha256,sceneSha256:scene.sceneSha256,dlls:[]};
   for(const name of ['Engine.Core','Engine.Gameplay','Engine.Gameplay.Browser.Runtime']){
     const candidates=[path.join(il,name+'.dll'),path.join(il,name,'release',name+'.dll'),path.join(il,'bin',name,'release',name+'.dll')];
@@ -71,9 +71,9 @@ try{
     const file=path.join(sdk,'web',name);if(fs.existsSync(file))fs.unlinkSync(file);
   }
   const modules=fs.readdirSync(path.join(repository,'src/Engine.Rendering.WebGpu')).filter(name=>/^webgpu.*\.mjs$/.test(name)).sort();
-  check('twelve-current-executor-modules',modules.length===12&&modules.every(name=>fs.readFileSync(path.join(site,name)).equals(fs.readFileSync(path.join(repository,'src/Engine.Rendering.WebGpu',name)))));
+  check('thirteen-current-executor-modules',modules.length===13&&modules.includes('webgpu-preparation.mjs')&&modules.every(name=>fs.readFileSync(path.join(site,name)).equals(fs.readFileSync(path.join(repository,'src/Engine.Rendering.WebGpu',name)))));
   for(const name of modules){fs.copyFileSync(path.join(repository,'src/Engine.Rendering.WebGpu',name),path.join(sdk,'web',name));}
-  for(const [from,to] of [['render-game-host.mjs','render-game-host.mjs'],['render-game-main.mjs','main.mjs'],['render-game-index.html','index.html']]){
+  for(const [from,to] of [['render-game-host.mjs','render-game-host.mjs'],['render-game-main.mjs','main.mjs'],['render-game-index.html','index.html'],['render-game-startup-ui.mjs','startup-ui.mjs'],['render-game-startup-ui.css','startup-ui.css']]){
     fs.copyFileSync(path.join(repository,'eng/webgpu-sdk',from),path.join(sdk,'web',to));
   }
   copy(path.join(repository,'eng/webgpu-sdk/templates/render-game'),path.join(sdk,'templates/render-game'));
@@ -100,10 +100,21 @@ try{
     {cwd:game,encoding:'utf8',maxBuffer:8*1024*1024,env:{...process.env,EMSDK_NODE:process.execPath,MSBuildEnableWorkloadResolver:'false',DOTNET_NOLOGO:'1'}});
   if(evaluated.error)throw evaluated.error;write(path.join(output,'compile-items.stdout.json'),evaluated.stdout);write(path.join(output,'compile-items.stderr.txt'),evaluated.stderr);
   assert.equal(evaluated.status,0,evaluated.stderr);const items=JSON.parse(evaluated.stdout).Items;
+  const sdkLib=fs.realpathSync(path.join(sdk,'lib')),dllNames=['Engine.Core','Engine.Gameplay','Engine.Gameplay.Browser.Runtime'];
+  const referencePath=value=>path.resolve(game,value.replaceAll('\\',path.sep).replaceAll('/',path.sep));
+  const referenceDetails=items.Reference.map(item=>{
+    const name=path.posix.basename(item.Identity.replaceAll('\\','/')).replace(/\.dll$/i,'');
+    const paths=[item.HintPath,item.FullPath,...(/\.dll$/i.test(item.Identity)?[item.Identity]:[])].filter(Boolean).map(referencePath);
+    const expected=path.join(sdkLib,name+'.dll');
+    return {name,identity:item.Identity,hintPath:item.HintPath??null,fullPath:item.FullPath??null,paths,
+      sdkDll:dllNames.includes(name)&&paths.length>0&&paths.every(file=>inside(sdkLib,file)&&fs.existsSync(file)&&fs.realpathSync(file)===expected)};
+  });
   check('compile-excludes-content-rendering-sdk-sources',items.Compile.length===2
     &&items.Compile.map(item=>item.Identity.replaceAll('\\','/')).sort().join(',')==='BrowserExports.cs,Game.cs'
-    &&items.ProjectReference.length===0&&['Engine.Core','Engine.Gameplay','Engine.Gameplay.Browser.Runtime'].every(name=>items.Reference.some(item=>item.Identity===name)));
-  report.msbuild={evaluatedOnly:true,compiled:false,restored:false,compileInputs:items.Compile.map(i=>i.Identity),projectReferenceCount:items.ProjectReference.length};
+    &&items.ProjectReference.length===0);
+  check('engine-dll-references-resolve-inside-sdk-lib',referenceDetails.length===dllNames.length
+    &&referenceDetails.every(item=>item.sdkDll)&&dllNames.every(name=>referenceDetails.filter(item=>item.name===name).length===1),referenceDetails);
+  report.msbuild={evaluatedOnly:true,compiled:false,restored:false,compileInputs:items.Compile.map(i=>i.Identity),projectReferenceCount:items.ProjectReference.length,references:referenceDetails};
 
   write(path.join(native,'Engine.Gameplay.Browser.js'),"// Deliberate SDK assembly fixture. This is not a NativeAOT runtime.\nthrow new Error('SDK_RUNTIME_FIXTURE_NOT_NATIVEAOT');\n");
   write(path.join(native,'Engine.Gameplay.Browser.wasm'),Buffer.from([0,97,115,109,1,0,0,0]));
@@ -125,15 +136,18 @@ try{
   changeBinding({profile:'gravity-gate-webgpu-v1'},()=>command('validate',[game],'GAME_SDK_PROFILE'));check('game-sdk-profile-mismatch-rejected',true);
   const manifestFile=path.join(sdk,'browser-sdk.json'),badProfile=JSON.stringify({...readJson(manifestFile),profile:'unsupported'});
   replaceTemporarily(manifestFile,badProfile,()=>changeBinding({sdkManifestSha256:hash(badProfile)},()=>command('validate',[game],'SDK_PROFILE')));check('unsupported-sdk-profile-rejected',true);
-  const linkTarget=path.join(output,'reference-core.dll');write(linkTarget,dllBytes);
-  try{fs.unlinkSync(dll);fs.symlinkSync(linkTarget,dll);command('validate',[game],'SDK_REDIRECTED_PATH');}finally{fs.unlinkSync(dll);fs.writeFileSync(dll,dllBytes);}check('redirected-dll-rejected',true);
-  const redirect=path.join(output,'redirect'),destination=path.join(output,'redirect-target');fs.mkdirSync(destination);fs.symlinkSync(destination,redirect,'dir');
+  // Windows directory junctions exercise the same inventory boundary without file-symlink privileges.
+  const lib=path.join(sdk,'lib'),libBackup=path.join(output,'original-lib'),linkTarget=path.join(output,'reference-lib'),linkKind=process.platform==='win32'?'junction':'dir';
+  assert([lib,libBackup,linkTarget].every(file=>inside(output,file)));copy(lib,linkTarget);fs.renameSync(lib,libBackup);let linked=false;
+  try{fs.symlinkSync(linkTarget,lib,linkKind);linked=true;command('validate',[game],'SDK_REDIRECTED_PATH');}finally{if(linked)fs.unlinkSync(lib);fs.renameSync(libBackup,lib);}check('redirected-dll-directory-rejected',true);
+  const redirect=path.join(output,'redirect'),destination=path.join(output,'redirect-target');fs.mkdirSync(destination);fs.symlinkSync(destination,redirect,linkKind);
   try{command('assemble',[game,native,path.join(redirect,'site')],'OUTPUT_REDIRECTED');}finally{fs.unlinkSync(redirect);}check('redirected-output-ancestor-rejected',true);
   command('validate',[game,sdk,sdkHash]);check('sdk-restored-after-negative-cases',hash(fs.readFileSync(manifestFile))===sdkHash&&fs.readFileSync(dll).equals(dllBytes));
 
   // The recorded Motion publication has both time and rejectFrame roles. Only an explicit time map
   // is selected; neither adding a game nor assembly may turn every HistoryClock into elapsed time.
   const clockSource=path.join(repository,'artifacts/webgpu-linux/surface-uv-motion-20261011/motion-published');
+  if(fs.existsSync(path.join(clockSource,'plan/authoring.manifest.json'))){
   const clockManifest=readJson(path.join(clockSource,'plan/authoring.manifest.json'));
   const time={passId:'geometry-vertices',name:'time'},rejectFrame={passId:'geometry-resolve',name:'rejectFrame'};
   check('real-motion-clock-roles-available',clockManifest.plan.passes.some(p=>p.id===time.passId&&p.historyClocks?.includes(time.name))
@@ -150,6 +164,24 @@ try{
   replaceTemporarily(settings,JSON.stringify({schemaVersion:1,clocks:[time,time]}),()=>command('assemble',[clockGame,native,path.join(output,'rejected-clock-duplicate')],'RENDER_CLOCK_BINDING'));
   check('clock-role-and-duplicate-binding-rejected',true);
   report.clockPublication={source:clockSource,planSha256:clockManifest.planSha256,explicit:[time],unmapped:rejectFrame};
+  }else{
+    report.skipped=[{checks:['real-motion-clock-roles-available','history-clock-roles-do-not-auto-map','explicit-time-clock-only-reject-frame-retained','clock-role-and-duplicate-binding-rejected'],reason:'Recorded Motion clock publication is not present in this checkout',source:clockSource}];
+    // Verify the general mapping contract against this run's real cooked publication, while keeping
+    // the unavailable Motion/rejectFrame-specific evidence explicitly separate.
+    const clockGame=path.join(output,'ClockGame');command('new',[sdk,clockGame]);
+    const selected=manifest.plan.passes.flatMap(p=>(p.historyClocks||[]).filter(name=>manifest.passes.find(m=>m.id===p.id)?.uniforms.find(u=>u.name===name)?.count===1).map(name=>({passId:p.id,name})))[0];
+    assert.ok(selected,'Input publication needs a scalar HistoryClock');
+    const clockDefault=path.join(output,'assembled-clock-default');command('assemble',[clockGame,native,clockDefault]);verifyPayload(clockDefault);
+    check('current-publication-history-clocks-do-not-auto-map',readJson(path.join(clockDefault,'webgpu-game.json')).clocks.length===0);
+    const settings=path.join(clockGame,'browser-render.json');write(settings,JSON.stringify({schemaVersion:1,clocks:[selected]}));
+    const clockOut=path.join(output,'assembled-clock-explicit');command('assemble',[clockGame,native,clockOut]);verifyPayload(clockOut);
+    check('current-publication-explicit-clock-only-and-author-values-retained',JSON.stringify(readJson(path.join(clockOut,'webgpu-game.json')).clocks)===JSON.stringify([selected])
+      &&fs.readFileSync(path.join(clockOut,'plan/authoring.manifest.json')).equals(fs.readFileSync(path.join(site,'plan/authoring.manifest.json'))));
+    replaceTemporarily(settings,JSON.stringify({schemaVersion:1,clocks:[{passId:'missing-clock-role',name:'missing'}]}),()=>command('assemble',[clockGame,native,path.join(output,'rejected-clock-role')],'RENDER_CLOCK_BINDING'));
+    replaceTemporarily(settings,JSON.stringify({schemaVersion:1,clocks:[selected,selected]}),()=>command('assemble',[clockGame,native,path.join(output,'rejected-clock-duplicate')],'RENDER_CLOCK_BINDING'));
+    check('current-publication-invalid-and-duplicate-clock-bindings-rejected',true);
+    report.clockPublication={source:site,planSha256:manifest.planSha256,explicit:[selected],scope:'General SDK clock mapping only; recorded Motion/rejectFrame-specific tests skipped'};
+  }
 
   const legacy=path.join(output,'fixture-legacy-sdk'),legacyGame=path.join(output,'LegacyGame');copy(sdk,legacy);
   copy(path.join(repository,'src/Samples.GravityGate/GravityGateModule.cs'),path.join(legacy,'templates/gravity-gate/GravityGateModule.cs'));

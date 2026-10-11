@@ -63,7 +63,7 @@ Source SDK／Sampleを開く依頼には、対応checkoutで `pwsh -File eng/eng
 完了時は実行先、Runtime、実際のBuild結果、製品／SDKの絶対pathを短く伝える。Build成功をCPU／GPU／Consoleの動作認証と呼ばない。障害、前提不足、旧SDK、更新、ログ整理が関係する場合だけ[詳細](references/details.md)を読む。
 ## WebGPU公開とBrowser SDK
 
-Web公開を指定された場合だけ、対応checkoutの `spec/webgpu-browser-profile-v1.md` を読む。初期profileは `src/Samples.GravityGate`。Windows CoreCLR／Vulkanの普段の入口は維持する。
+Web公開を指定された場合、既存Live source／共通描画gameには `spec/webgpu-render-game-v1.md`、GravityGateには `spec/webgpu-browser-profile-v1.md` を読む。Windows CoreCLR／Vulkanの普段の入口は維持する。
 
 ```powershell
 pwsh -File eng/engine.ps1 webgpu setup
@@ -73,6 +73,8 @@ pwsh -File eng/engine.ps1 webgpu sdk build
 
 `setup` は初回工具の準備、`publish` は新しい静的site、`sdk build` は独立Browser SDKを生成する。成功時に表示した絶対pathを使う。Slang CLIはfallbackで、既存C++工具からAPI bridgeを作る任意入口は `webgpu shader-setup`。無変更ShaderはTarget別cacheを再利用する。
 
-Browser SDKでは `new-game.ps1 -Path <new-game>` → `build-game.ps1 -Project <game> -EmsdkRoot <fixed-emsdk>` を使う。3つのengine IL DLLを参照し、`sources/` はAI参照だけに使う。配布wrapperは工具をdownloadしない。固定.NET10.0.401とEmscripten3.1.56が必要。
+既存Live sourceを使う場合は、作者のmanifest／presetを固定して `render export-source --manifest <live.json> --configuration <owned-values.json> --output <new-declarations>` → `render publish --plan <declarations>/plan.json --scene <declarations>/scene.json --target webgpu --output <new-site>` → `webgpu sdk build --render-publication <site> --output <new-sdk>` の順に進める。Source exporterは元のComposeをcompilerなしで実行して共通Planを生成し、同じ作者C#の静的factoryと更新経路をSDKへ渡す。未対応宣言を削って通さない。
 
-Runtimeは実験版NativeAOT-LLVMで、Mono WASM AOTに読み替えない。初期Shader／game profileは限定され、Ocean／VFX、Shadow／Bloom実行／History／Motion、任意Console gameの自動変換は未実装。非対応profileを暗黙に通さない。NodeのWASM確認、WGSL生成、実Browser描画を区別し、Browser検証を頼まれたときは専用Browser操作を使う。公開Hostへはsite全体をHTTPS配信する。buildの指示だけで外部へdeployしない。
+Browser SDKでは `new-game.ps1 -Path <new-game>` → `build-game.ps1 -Project <game> -EmsdkRoot <fixed-emsdk>` を使う。engine ILの固定依存closureを参照し、`sources/` はAI参照だけに使う。作者の `RuntimeSources/` はgameとしてコンパイルする。配布wrapperは工具をdownloadしない。固定.NET10.0.401とEmscripten3.1.56が必要。
+
+Runtimeは実験版NativeAOT-LLVMで、Mono WASM AOTに読み替えない。共通profileはCompute／Geometry／Material Field／Shadow／Layer／History／Motionを明示宣言して検査する。固定topologyのCPU Mesh更新は32byte頂点streamと不変index SHA256を使い、描画成功後だけ旧形状を進める。任意Console game／全Targetの自動変換を意味しない。`BoundedComposition` のWebGPU owner上限2GiBは既存256MiB profileとは別であり、実必要容量のpreflight報告とdevice上限を確認する。Nodeの実WASM、WGSL生成、実Browser描画を区別し、Browser検証を頼まれたときは専用Browser操作を使う。公開Hostへはsite全体をHTTPS配信する。buildの指示だけで外部へdeployしない。

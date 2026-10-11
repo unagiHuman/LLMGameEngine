@@ -57,7 +57,12 @@ float shadowDepthMain(float4 position:SV_Position):SV_Target0 { return position.
         if (!RenderShadowSampling.RequiresShadow(program)) return wrapped;
         string prefix = generated.GeneratedSource + Environment.NewLine;
         if (!wrapped.StartsWith(prefix, StringComparison.Ordinal)) throw Fail("The shared lighting authoring prefix is not byte-exact.");
-        string suffix = wrapped[prefix.Length..]; bool cascade = RenderShadowSampling.RequiresCascades(program);
+        return prefix + LowerMaterial(wrapped[prefix.Length..], program);
+    }
+    internal static string LowerMaterial(string suffix, ShaderProgram program)
+    {
+        if (!RenderShadowSampling.RequiresShadow(program)) return suffix;
+        bool cascade = RenderShadowSampling.RequiresCascades(program);
         for (int i = 0; i < (cascade ? 4 : 1); i++)
         {
             string resource = "_engineMaterialShadowMap" + (cascade ? i.ToString() : "");
@@ -69,7 +74,7 @@ float shadowDepthMain(float4 position:SV_Position):SV_Target0 { return position.
             string layer = cascade ? "min(" + i + ",int(_engineMaterialShadowParameters.values[23].x)-1)" : "0";
             suffix = suffix.Replace(load, "_engineWebGpuShadowArray.Load(int4(texel," + layer + ",0))", StringComparison.Ordinal);
         }
-        return prefix + suffix;
+        return suffix;
     }
     private static WebGpuShaderCookException Fail(string message) => new("WEBGPU_SHADOW_ARRAY_ABI", message);
 }

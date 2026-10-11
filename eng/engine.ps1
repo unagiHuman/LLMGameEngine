@@ -2,6 +2,11 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-ceq'export-source'){
+    $taskSourceArguments=@($args | Select-Object -Skip 2)
+    & (Join-Path $PSScriptRoot 'export-source-webgpu.ps1') @taskSourceArguments
+    exit $LASTEXITCODE
+}
 if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-cin@('example-webgpu','publish')){
     $taskRenderArguments=@($args | Select-Object -Skip 1)
     & (Join-Path $PSScriptRoot 'render-webgpu.ps1') @taskRenderArguments

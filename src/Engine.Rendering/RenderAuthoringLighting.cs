@@ -23,15 +23,15 @@ public sealed partial class RenderAuthoringBuilder
     }
 
     public RenderAuthoringLayer LayerBound(string id, RenderAuthoringGBuffer source, RenderAuthoringSceneSelection selection,
-        ShaderProgram lighting, RenderGBufferLightingBinding binding, IReadOnlyDictionary<string, RenderAuthoringCube>? cubes = null)
+        ShaderProgram lighting, RenderGBufferLightingBinding binding, IReadOnlyDictionary<string, RenderAuthoringCube>? cubes = null, RenderGBufferLayout? layout = null)
     {
         Identifier(id); OwnGBuffer(source); ArgumentNullException.ThrowIfNull(selection);
         cubes = cubes?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (layers.Count >= MaximumLayers) throw new RenderContractException("AUTHORING_LAYER_CAPACITY");
-        ValidateCommonLightingBinding(lighting, source.Layout, binding, cubes);
+        ValidateCommonLightingBinding(lighting, layout ?? source.Layout, binding, cubes);
         var color = Add(id, "gbuffer-layer", new(this, "layer-gbuffer-" + id, ShaderSemantic.LinearColor), null,
             ShaderSemantic.LinearColor, lighting, binding.Uniforms);
-        var layer = new RenderAuthoringLayer(this, id, source, selection, color); layers.Add(id, layer);
+        var layer = new RenderAuthoringLayer(this, id, source, selection, color, layout); layers.Add(id, layer);
         CaptureLighting(id, binding); CaptureCubes(id, cubes); return layer;
     }
 

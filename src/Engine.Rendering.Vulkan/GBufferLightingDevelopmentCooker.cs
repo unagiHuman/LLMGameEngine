@@ -14,6 +14,7 @@ public sealed partial class ShaderDevelopmentCooker
     public RenderGBufferLightingCookProduct CookGBufferLighting(ShaderProgram program, RenderGBufferLayout layout, CancellationToken cancellation = default)
     {
         Own(); cancellation.ThrowIfCancellationRequested(); GBufferLightingShaderAuthoring.Validate(program, layout);
+        if(declarationOnly)return new(RenderGBufferLightingPackage.Capture(program,layout),program.IrSha256+layout.ContentSha256,false);
         var generated = GBufferLightingShaderAuthoring.Generate(program); Require(generated); string source = GBufferLightingShaderAuthoring.Wrap(program, layout, generated);
         string sourceHash = PostShaderPackage.Hash(Encoding.UTF8.GetBytes(source));
         string key = Key(program.IrSha256, sourceHash, GBufferLightingShaderAuthoring.AbiFor(program), "gbuffer-lighting-v1\n" + layout.ContentSha256);
