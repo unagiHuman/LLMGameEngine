@@ -1,5 +1,7 @@
 # Tidal Cove — 公開C#で組み立てる海の統合Scene
 
+2026-10-11：[白波の細部・内部陰影と岸への着水泡](../../../plans/ocean-whitewater-shore-progress.md)／[制作仕様](../../../spec/ocean-whitewater-shore-v1.md)。明示Continuous＋CoastalParametric＋Virtualでfresh孔・密度と泡の局所cavity照明を調整し、薄wetのImpact源を岸側3m／patch後2.3秒まで広げる。旧モードと24Pass／4History・既存上限を保持。[8秒実録画](../../../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)は凍結v4の実1080p共有480／Camera479・通常画像転送0・回収。公開v5は旧モードliteral復元と短い8Presentを別確認。GPU22.490ms、広い白い面・筋・塊状輪郭と参考品質／安定60は残る。再現は専用進捗の凍結Source・製品を使う。以下は履歴。
+
 2026-10-11：[波頭の不規則な崩れと着水泡](../../../plans/ocean-crest-breakup-progress.md)／[制作仕様](../../../spec/ocean-crest-breakup-v1.md)。同 `-SurfPacket Continuous -GeometryGrid CoastalParametric -GeometryDetail Virtual` で四patchの高さ・lip・fresh支持を順に下げ、遅いImpact出生を既存泡History／flowへ接続する。[8秒実録画](../../../artifacts/ocean-crest-breakup/recording-v2/preview.gif)。最終stage-v3／coastsun-v2、実1080p共有480・通常転送0・回収、24Pass／4History・native同量。不要式を除きGPU26.043→22.412ms、代表4画面RGBA一致。白い面／筋・着水泡の広がり、参考品質・安定60は残る。旧Off／Curved／Breakingを保持し、再現には専用進捗の凍結Sourceと同製品を使う。以下は履歴。
 
 2026-10-11：[波頭断面と泡UVの更新](../../../plans/ocean-crest-roll-progress.md)／[制作仕様](../../../spec/ocean-crest-roll-v1.md)。同じ `-SurfPacket Continuous -GeometryGrid CoastalParametric -GeometryDetail Virtual` でY/Z別のC2肩・内側lipとfresh poreのrest座標を使用する。最大水平.88m／追加高さ.24m、同surface接線・Bounds・前成功Motion、同Sun／Sky照明を保持。[実録画](../../../artifacts/ocean-crest-roll/recording-v1/preview.gif)。1080p共有480／Camera479・通常転送0・回収、24Pass／4History・memory同量。白い壁状の面／筋・自然破断／着水泡・内部遮蔽は残り、参考品質と安定60は未達。旧Off／Curved／Breakingの制作を保持する。以下は履歴。
