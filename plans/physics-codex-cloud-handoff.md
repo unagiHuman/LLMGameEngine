@@ -1,5 +1,7 @@
 # 物理エンジンのCodex Cloud引継ぎ
 
+2026-10-11の最新は[候補証明・摩擦走査の進捗](physics-rice-adaptive-frontier-progress.md)／[契約](../spec/physics-rice-adaptive-frontier-v1.md)。dense Futureから直後guardへ必要集合を渡し、摩擦必要行と球pairの対称丸め積を再利用した。3184fc1との同条件平均21.667→20.262ms／23.977→23.043ms、全Save／29統計・品質・再開・拒否保持・旧CCD一致、64Hz未達。次は初回domain／refitと現在接触の幾何・witness準備。baselineは前工程の凍結製品、W09入力はwarm保持、最終製品・比較条件を専用進捗へ記録。以下の「候補証明／行準備を次」とする記述は前工程の履歴。
+
 2026-10-11の続きは[候補探索・支持行走査の進捗](physics-rice-adaptive-scan-progress.md)／[走査契約](../spec/physics-rice-adaptive-scan-v1.md)。SphereAdaptiveの空間索引と支持gateの依存伝播で、leaf83〜85%／gate33〜36%を削減し、同じW09 warm入力の全Save／29統計を維持した。全Tickの速度利益は未確定で64Hz未達。次は候補証明・接触行準備の更新範囲。比較入力はwarm保持のW09で、以下の旧CCD対v9変換窓と性能値を混ぜない。再開時は専用進捗の最終製品・測定条件を参照し、下記私有Build手順を継続使用する。
 
 2026-10-11の再設計は[SphereAdaptive進捗](physics-rice-adaptive-progress.md)／[v9契約](../spec/physics-rice-sphere-adaptive-v9.md)。明示adaptive／Sphere／W09で全体細分化と全行再準備を減らし、同hostのあおり平均35.049→23.842ms／35.934→26.495ms。64Hzは未達。品質・自己Replay／Load・拒否保持、旧CCD全Save／整数統計一致、新規1,000粒の二回目あおりまで確認した。次はdomain query・候補証明と支持scanの更新範囲を絞る。以下の相対COMを次とする記述は前工程の履歴。私有CPU Build手順は継続使用する。

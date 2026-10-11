@@ -1,5 +1,7 @@
 # 球形米の同process比較
 
+候補証明・摩擦走査の[最新結果](../../plans/physics-rice-adaptive-frontier-progress.md)では、凍結3184fc1と同じW09 warm入力をこのexact入口で比較する。製品に存在するSubset／Future／Guard訪問とFriction行数も既存の整数work観測に含まれる。旧新でfieldが異なっても、各製品自身のReplay／Load suffixは全fieldを照合する。
+
 CoreCLR専用の独立比較Probe。Engine.PhysicsへのProjectReferenceを持たず、編集前baselineとcandidateの製品directoryを別々のAssemblyLoadContextへ読み込む。SDKはrepositoryの `global.json` と同じ **10.0.401** を使う。両製品にはそれぞれ同じBuild条件で作成した `Engine.Physics.dll` と `Engine.Core.dll` が必要。既定の `--comparison exact` は同じsolverの完全一致比較、`--comparison quality` は異なるSphere solverの品質・各自の再現性を検査する。
 
 ```sh

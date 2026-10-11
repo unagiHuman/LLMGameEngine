@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace Engine.Physics.Grains;
 
 /// <summary>Accepted v9 candidate work. CurrentCandidates describes the last discovery roster.
@@ -5,7 +8,10 @@ namespace Engine.Physics.Grains;
 public readonly record struct RiceAdaptiveCandidateWork(long DirtyBodies, long IncidentVisits,
     long PairRechecks, int StoredCandidates, int CurrentCandidates, long CandidateSyncs,
     long CandidateMappings, long NegativeProofReuses, long ActivePairVisits, long DensePairVisits, long GuardProofReuses, long SupportRowChecks, long SupportSolves, long FutureRows, long LocalUpdates,
-    long SupportGraphRows = 0, long SupportSeeds = 0);
+    long SupportGraphRows = 0, long SupportSeeds = 0, long SubsetBodyChecks = 0, long SubsetIncidentVisits = 0,
+    long SubsetActiveVisits = 0, long SubsetDenseFallbacks = 0, long SubsetRosterVisits = 0,
+    long FuturePairVisits = 0, long GuardPairVisits = 0, long GuardSubsetReuses = 0,
+    long FrictionRosterRows = 0, long FrictionSolveRows = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -13,7 +19,7 @@ public sealed partial class RiceGrainWorld
     private enum AdaptivePairState : byte { Unknown, Active, Separated }
     private struct AdaptivePairSlot
     {
-        internal int A, B, Key, ContactSlot, NextA, NextB, ActiveIndex, Roster;
+        internal int A, B, Key, ContactSlot, NextA, NextB, ActiveIndex, Roster, RosterIndex;
         internal AdaptivePairState State;
         internal long Margin, ExpiryA, ExpiryB;
         internal GrainVector RelativePosition;
@@ -30,6 +36,21 @@ public sealed partial class RiceGrainWorld
     private bool adaptiveFrontierBegun, adaptiveMappingValid;
     private long adaptiveDirtyBodies, adaptiveIncidentVisits, adaptivePairRechecks;
     private long adaptiveCandidateSyncs, adaptiveCandidateMappings, adaptiveNegativeProofReuses, adaptiveActivePairVisits, adaptiveDensePairVisits, adaptiveGuardProofReuses, adaptiveSupportRowChecks, adaptiveSupportSolves;
+    private ulong[] adaptiveSubsetBits = [], adaptiveSubsetGroups = [];
+    private int[] adaptiveSubsetBitGenerations = [], adaptiveSubsetDirtyBodies = [];
+    private ulong adaptiveSubsetRoot;
+    private int adaptiveSubsetGeneration;
+    private bool adaptiveSubsetDense, adaptiveFutureSubsetReady, adaptiveFutureSubsetIncludesActive;
+    private long adaptiveFutureSubsetStepRaw;
+    private int adaptiveFutureSubsetMappingRevision, adaptiveFutureSubsetRosterGeneration, adaptiveFutureSubsetPairCount;
+    private long adaptiveSubsetBodyChecks, adaptiveSubsetIncidentVisits, adaptiveSubsetActiveVisits;
+    private long adaptiveSubsetDenseFallbacks, adaptiveSubsetRosterVisits, adaptiveFuturePairVisits, adaptiveGuardPairVisits, adaptiveGuardSubsetReuses;
+
+    private struct AdaptiveSubsetCursor
+    {
+        internal ulong Root, Group, Pairs;
+        internal int GroupIndex, WordIndex;
+    }
 
     public RiceAdaptiveCandidateWork LastAdaptiveWork { get; private set; }
 
@@ -53,6 +74,10 @@ public sealed partial class RiceGrainWorld
             adaptiveMinimumExpiry = new long[Count];
             adaptivePendingMovement = new long[Count];
             adaptiveExpiryChanged = new bool[Count];
+            adaptiveSubsetBits = new ulong[AdaptivePairCapacity / 64];
+            adaptiveSubsetGroups = new ulong[AdaptivePairCapacity / (64 * 64)];
+            adaptiveSubsetBitGenerations = new int[AdaptivePairCapacity / 64];
+            adaptiveSubsetDirtyBodies = new int[Count];
         }
         Array.Clear(adaptivePairKeys);
         Array.Clear(adaptiveQueuedAt);
@@ -63,6 +88,9 @@ public sealed partial class RiceGrainWorld
         adaptivePairCount = adaptiveActiveCount = adaptiveQueueCount = adaptiveQueueGeneration = 0;
         adaptiveRosterGeneration = adaptiveMappedPairCount = adaptiveCurrentSeparated = 0;
         adaptiveMappingValid = false; adaptiveFrontierBegun = true;
+        adaptiveSubsetRoot = 0; adaptiveSubsetGeneration = 0;
+        adaptiveSubsetDense = adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+        Array.Clear(adaptiveSubsetBitGenerations);
         BeginAdaptiveSupport();
         if (resetWork)
         {
@@ -70,6 +98,9 @@ public sealed partial class RiceGrainWorld
             adaptiveCandidateSyncs = adaptiveCandidateMappings = adaptiveNegativeProofReuses = adaptiveActivePairVisits = adaptiveDensePairVisits = adaptiveGuardProofReuses = adaptiveSupportRowChecks = adaptiveSupportSolves = 0;
             adaptiveFutureRows = adaptiveLocalUpdates = 0;
             adaptiveSupportGraphRows = adaptiveSupportSeeds = 0;
+            adaptiveSubsetBodyChecks = adaptiveSubsetIncidentVisits = adaptiveSubsetActiveVisits = 0;
+            adaptiveSubsetDenseFallbacks = adaptiveSubsetRosterVisits = adaptiveFuturePairVisits = adaptiveGuardPairVisits = adaptiveGuardSubsetReuses = 0;
+            sphereFrictionRosterRows = sphereFrictionSolveRows = 0;
         }
         // LastAdaptiveWork remains the last accepted Tick on a rejected trial.
     }
@@ -78,13 +109,17 @@ public sealed partial class RiceGrainWorld
         => LastAdaptiveWork = new(adaptiveDirtyBodies, adaptiveIncidentVisits, adaptivePairRechecks,
             adaptivePairCount, adaptiveMappedPairCount, adaptiveCandidateSyncs, adaptiveCandidateMappings,
             adaptiveNegativeProofReuses, adaptiveActivePairVisits, adaptiveDensePairVisits, adaptiveGuardProofReuses, adaptiveSupportRowChecks, adaptiveSupportSolves, adaptiveFutureRows, adaptiveLocalUpdates,
-            adaptiveSupportGraphRows, adaptiveSupportSeeds);
+            adaptiveSupportGraphRows, adaptiveSupportSeeds, adaptiveSubsetBodyChecks, adaptiveSubsetIncidentVisits,
+            adaptiveSubsetActiveVisits, adaptiveSubsetDenseFallbacks, adaptiveSubsetRosterVisits,
+            adaptiveFuturePairVisits, adaptiveGuardPairVisits, adaptiveGuardSubsetReuses,
+            sphereFrictionRosterRows, sphereFrictionSolveRows);
 
     // Caller clears active persistent rows and synchronizes broadphase first.
     // This is a discovery proof at the current pose, not an interval/CCD proof:
     // the post-Impulse coverage and complete interval guards remain mandatory.
     private void PrepareAdaptivePairContacts(ref int tests)
     {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
         UpdateAdaptiveMovementClocks();
         UpdateAdaptivePendingMovement(adaptiveDiscoveryStep);
@@ -152,6 +187,7 @@ public sealed partial class RiceGrainWorld
         // incident walks. Retain unexpired negative proofs in that pass.
         adaptiveDirtyBodies += dirty;
         adaptiveActivePairVisits += adaptiveActiveCount;
+        Array.Fill(adaptiveMinimumExpiry, long.MaxValue);
         for (int p = 0; p < adaptiveMappedPairCount; p++)
         {
             int slot = adaptivePairMapping[p]; ref var pair = ref adaptivePairSlots[slot];
@@ -159,14 +195,10 @@ public sealed partial class RiceGrainWorld
             if (pair.State == AdaptivePairState.Separated
                 && checked(adaptiveMovementClocks[pair.A] + adaptivePendingMovement[pair.A]) < pair.ExpiryA
                 && checked(adaptiveMovementClocks[pair.B] + adaptivePendingMovement[pair.B]) < pair.ExpiryB)
-            { adaptiveNegativeProofReuses++; sphereSeparationProofReuses++; continue; }
-            RecheckAdaptivePair(slot, ref tests);
-        }
-        Array.Fill(adaptiveMinimumExpiry, long.MaxValue);
-        for (int p = 0; p < adaptiveMappedPairCount; p++)
-        {
-            ref var pair = ref adaptivePairSlots[adaptivePairMapping[p]];
-            adaptiveDensePairVisits++;
+            { adaptiveNegativeProofReuses++; sphereSeparationProofReuses++; }
+            else RecheckAdaptivePair(slot, ref tests);
+            // Recheck changes only this pair's state/expiry. Fold the endpoint
+            // minimum rebuild into the same ordered discovery pass.
             if (pair.State != AdaptivePairState.Separated) continue;
             adaptiveMinimumExpiry[pair.A] = Math.Min(adaptiveMinimumExpiry[pair.A], pair.ExpiryA);
             adaptiveMinimumExpiry[pair.B] = Math.Min(adaptiveMinimumExpiry[pair.B], pair.ExpiryB);
@@ -175,6 +207,7 @@ public sealed partial class RiceGrainWorld
 
     private void UpdateAdaptiveMovementClocks()
     {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         long x = 0, y = 0, z = 0;
         for (int body = 0; body < Count; body++)
         {
@@ -196,6 +229,7 @@ public sealed partial class RiceGrainWorld
 
     private void UpdateAdaptivePendingMovement(GrainScalar dt)
     {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         long x = 0, y = 0, z = 0;
         for (int body = 0; body < Count; body++)
         {
@@ -212,6 +246,7 @@ public sealed partial class RiceGrainWorld
 
     private void SyncAdaptivePairMapping()
     {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         // Within one complete coverage epoch, domains only append candidates.
         // Keep the existing prefix mapping, active set and endpoint minima.
         int first = adaptiveMappingValid ? adaptiveMappedPairCount : 0;
@@ -245,7 +280,8 @@ public sealed partial class RiceGrainWorld
             }
             ref var pair = ref adaptivePairSlots[slot];
             if (pair.Roster == adaptiveRosterGeneration) throw new RigidBodyException("RICE_ADAPTIVE_DUPLICATE_PAIR");
-            pair.Roster = adaptiveRosterGeneration; adaptivePairMapping[p] = slot; adaptiveCandidateMappings++;
+            pair.Roster = adaptiveRosterGeneration; pair.RosterIndex = p;
+            adaptivePairMapping[p] = slot; adaptiveCandidateMappings++;
             if (pair.State == AdaptivePairState.Separated)
             {
                 pair.ActiveIndex = -1; adaptiveCurrentSeparated++;
@@ -259,6 +295,105 @@ public sealed partial class RiceGrainWorld
             }
         }
         adaptiveMappingRevision = pairRevision; adaptiveMappedPairCount = pairCount; adaptiveMappingValid = true;
+    }
+
+    private void PrepareAdaptivePairSubset(bool future)
+    {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+        if (adaptiveSubsetGeneration == int.MaxValue)
+        { Array.Clear(adaptiveSubsetBitGenerations); adaptiveSubsetGeneration = 0; }
+        adaptiveSubsetGeneration++; adaptiveSubsetRoot = 0; adaptiveSubsetDense = false;
+        int dirty = 0;
+        // A changed mean velocity changes pending motion even for untouched
+        // Bodies. Preserve the complete endpoint gate before following edges.
+        for (int body = 0; body < Count; body++)
+        {
+            adaptiveSubsetBodyChecks++;
+            if (adaptiveMinimumExpiry[body] != long.MaxValue
+                && checked(adaptiveMovementClocks[body] + adaptivePendingMovement[body]) >= adaptiveMinimumExpiry[body])
+                adaptiveSubsetDirtyBodies[dirty++] = body;
+        }
+        if (dirty > Count / 4)
+        {
+            // Dense endpoint changes favor the old linear, ordered traversal
+            // over walking the same incident edge from both endpoints.
+            adaptiveSubsetDense = true; adaptiveSubsetDenseFallbacks++;
+            return;
+        }
+        AddAdaptiveActiveSubset(future);
+        for (int at = 0; at < dirty; at++)
+        {
+            int body = adaptiveSubsetDirtyBodies[at]; long minimum = long.MaxValue;
+            for (int slot = adaptiveIncidentHeads[body]; slot >= 0;)
+            {
+                ref var pair = ref adaptivePairSlots[slot]; adaptiveSubsetIncidentVisits++;
+                bool endpointA = body == pair.A;
+                if (pair.Roster == adaptiveRosterGeneration && pair.State == AdaptivePairState.Separated)
+                {
+                    minimum = Math.Min(minimum, endpointA ? pair.ExpiryA : pair.ExpiryB);
+                    if (checked(adaptiveMovementClocks[pair.A] + adaptivePendingMovement[pair.A]) >= pair.ExpiryA
+                        || checked(adaptiveMovementClocks[pair.B] + adaptivePendingMovement[pair.B]) >= pair.ExpiryB)
+                        AddAdaptiveSubsetPair(pair.RosterIndex);
+                }
+                slot = endpointA ? pair.NextA : pair.NextB;
+            }
+            // Sep removals leave a conservative old low minimum. Refresh it
+            // during the incident walk already required by that low value.
+            adaptiveMinimumExpiry[body] = minimum;
+        }
+    }
+
+    private void AddAdaptiveActiveSubset(bool future)
+    {
+        for (int at = 0; at < adaptiveActiveCount; at++)
+        {
+            ref var pair = ref adaptivePairSlots[adaptiveActivePairs[at]]; adaptiveSubsetActiveVisits++;
+            if (future && pair.State == AdaptivePairState.Active && pair.ContactSlot >= 0
+                && activePersistentFlags[pair.ContactSlot]) continue;
+            AddAdaptiveSubsetPair(pair.RosterIndex);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddAdaptiveSubsetPair(int index)
+    {
+        int word = index >> 6;
+        if (adaptiveSubsetBitGenerations[word] != adaptiveSubsetGeneration)
+        {
+            adaptiveSubsetBitGenerations[word] = adaptiveSubsetGeneration; adaptiveSubsetBits[word] = 0;
+            int group = word >> 6; ulong rootBit = 1UL << group;
+            if ((adaptiveSubsetRoot & rootBit) == 0)
+            { adaptiveSubsetRoot |= rootBit; adaptiveSubsetGroups[group] = 0; }
+            adaptiveSubsetGroups[group] |= 1UL << (word & 63);
+        }
+        adaptiveSubsetBits[word] |= 1UL << (index & 63);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool NextAdaptiveSubsetPair(ref AdaptiveSubsetCursor cursor, out int index)
+    {
+        // Cursor words are private copies: a zero-row future collection can be
+        // augmented with Active pairs and reused by the following guard.
+        while (true)
+        {
+            if (cursor.Pairs != 0)
+            {
+                int bit = BitOperations.TrailingZeroCount(cursor.Pairs);
+                cursor.Pairs &= cursor.Pairs - 1; index = (cursor.WordIndex << 6) + bit; return true;
+            }
+            if (cursor.Group != 0)
+            {
+                int bit = BitOperations.TrailingZeroCount(cursor.Group);
+                cursor.Group &= cursor.Group - 1; cursor.WordIndex = (cursor.GroupIndex << 6) + bit;
+                cursor.Pairs = adaptiveSubsetBits[cursor.WordIndex]; continue;
+            }
+            if (cursor.Root != 0)
+            {
+                cursor.GroupIndex = BitOperations.TrailingZeroCount(cursor.Root);
+                cursor.Root &= cursor.Root - 1; cursor.Group = adaptiveSubsetGroups[cursor.GroupIndex]; continue;
+            }
+            index = -1; return false;
+        }
     }
 
     private void QueueAdaptivePair(int slot)
@@ -315,6 +450,7 @@ public sealed partial class RiceGrainWorld
 
     private void CertifyAdaptiveSeparatedPair(int slot, GrainVector delta, long reach)
     {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         ref var pair = ref adaptivePairSlots[slot];
         long margin = checked(LengthFloor(delta) - reach - 64);
         if (margin <= 0) { SetAdaptiveActive(slot, AdaptivePairState.Unknown); return; }
@@ -335,6 +471,7 @@ public sealed partial class RiceGrainWorld
 
     private void SetAdaptiveActive(int slot, AdaptivePairState state)
     {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         ref var pair = ref adaptivePairSlots[slot];
         if (pair.State == AdaptivePairState.Separated)
         {

@@ -14,9 +14,15 @@ public sealed partial class RiceGrainWorld
         internal bool Prepared;
     }
     private GrainSphereNormalRow[] sphereNormalRows = [];
+    private int[] sphereFrictionRows = [];
+    private int sphereFrictionCount;
+    private long sphereFrictionRosterRows, sphereFrictionSolveRows;
 
     private void InitializeSphereNormalRows()
-        => sphereNormalRows = new GrainSphereNormalRow[PersistentContactCapacity];
+    {
+        sphereNormalRows = new GrainSphereNormalRow[PersistentContactCapacity];
+        sphereFrictionRows = new int[PersistentContactCapacity];
+    }
 
     private static long SphereGapSpeedScale(GrainScalar dt)
         => dt.Raw > 0 && dt.Raw <= S && (dt.Raw & (dt.Raw - 1)) == 0 ? S / dt.Raw : 0;
@@ -80,8 +86,8 @@ public sealed partial class RiceGrainWorld
             ApplySphereNormal(ref row, F(row.ImpulseRaw)); warmStartedContacts++;
         }
         if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0) EnsurePersistentFriction(index);
-        if (tangentVelocity0[index].Impulse.Raw != 0) ApplyPrepared(row.A, row.B, ref tangentVelocity0[index], tangentVelocity0[index].Impulse);
-        if (tangentVelocity1[index].Impulse.Raw != 0) ApplyPrepared(row.A, row.B, ref tangentVelocity1[index], tangentVelocity1[index].Impulse);
+        if (tangentVelocity0[index].Impulse.Raw != 0) ApplySphereFrictionPrepared(row.A, row.B, ref tangentVelocity0[index], tangentVelocity0[index].Impulse);
+        if (tangentVelocity1[index].Impulse.Raw != 0) ApplySphereFrictionPrepared(row.A, row.B, ref tangentVelocity1[index], tangentVelocity1[index].Impulse);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -98,6 +104,36 @@ public sealed partial class RiceGrainWorld
         var linear = row.Direction * change;
         candidateVelocity[row.A] -= linear;
         if (row.B >= 0) candidateVelocity[row.B] += linear;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ApplySphereFrictionPrepared(int a, int b, ref GrainVelocityAxis row, GrainScalar change)
+    {
+        // SphereFrictionAxis gives B=-A and RNE(-x)=-RNE(x). Reuse those rounded
+        // products without combining impulses or recomputing angular velocity.
+        // Retain the old B-side overflow if an unrounded A product is Int64.Min.
+        var linear = row.Direction * change;
+        candidateVelocity[a] -= linear;
+        var angular = SphereFrictionProduct(row.JacobianA, change, out bool angularOverflow);
+        candidateMomentum[a] -= angular;
+        var response = SphereFrictionProduct(row.ResponseA, change, out bool responseOverflow);
+        solverOmega[a] -= response;
+        if (b >= 0)
+        {
+            candidateVelocity[b] += linear;
+            if (angularOverflow) throw new OverflowException();
+            candidateMomentum[b] -= angular;
+            if (responseOverflow) throw new OverflowException();
+            solverOmega[b] -= response;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static GrainVector SphereFrictionProduct(GrainVector vector, GrainScalar change, out bool negationOverflow)
+    {
+        long x = checked(vector.XRaw * change.Raw), y = checked(vector.YRaw * change.Raw), z = checked(vector.ZRaw * change.Raw);
+        negationOverflow = x == long.MinValue || y == long.MinValue || z == long.MinValue;
+        return new(GrainScalar.Round(x), GrainScalar.Round(y), GrainScalar.Round(z));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -124,7 +160,18 @@ public sealed partial class RiceGrainWorld
     {
         var a = dt * F(1024 * S); var mass = a * (F(2 * S) + a);
         mass /= GrainScalar.One + mass;
-        for (int at = 0; at < activePersistentCount; at++) SolveSphereNormal(activePersistent[at], mass, true);
+        sphereFrictionCount = 0;
+        for (int at = 0; at < activePersistentCount; at++)
+        {
+            int index = activePersistent[at]; SolveSphereNormal(index, mass, true);
+            // Later normal rows change velocity, but cannot change this row's
+            // impulse, gap or tangential warm values. Collect the exact friction
+            // subset here, retaining the canonical order of the normal pass.
+            sphereFrictionRosterRows++;
+            if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0
+                || sphereNormalRows[index].ImpulseRaw != 0 && persistentGaps[index] <= PositionSlop)
+                sphereFrictionRows[sphereFrictionCount++] = index;
+        }
     }
 
     private void ClampSphereCcdFriction(int index)
@@ -143,8 +190,11 @@ public sealed partial class RiceGrainWorld
 
     private void SolveSphereCcdFriction()
     {
-        for (int at = 0; at < activePersistentCount; at++)
-            SolveSphereCcdFrictionRow(activePersistent[at]);
+        for (int at = 0; at < sphereFrictionCount; at++)
+        {
+            sphereFrictionSolveRows++;
+            SolveSphereCcdFrictionRow(sphereFrictionRows[at]);
+        }
     }
 
     private void SolveSphereCcdFrictionRow(int index)
@@ -153,6 +203,7 @@ public sealed partial class RiceGrainWorld
         ref var t0 = ref tangentVelocity0[index]; ref var t1 = ref tangentVelocity1[index];
         var old0 = t0.Impulse; var old1 = t1.Impulse;
         if (normal.ImpulseRaw == 0 && old0.Raw == 0 && old1.Raw == 0) return;
+        if (persistentGaps[index] > PositionSlop && old0.Raw == 0 && old1.Raw == 0) return;
         EnsurePersistentFriction(index);
         if (persistentGaps[index] <= PositionSlop)
         {
@@ -161,8 +212,8 @@ public sealed partial class RiceGrainWorld
             ClampSphereCcdFriction(index);
         }
         else t0.Impulse = t1.Impulse = GrainScalar.Zero;
-        var change = t0.Impulse - old0; if (change.Raw != 0) ApplyPrepared(normal.A, normal.B, ref t0, change);
-        change = t1.Impulse - old1; if (change.Raw != 0) ApplyPrepared(normal.A, normal.B, ref t1, change);
+        var change = t0.Impulse - old0; if (change.Raw != 0) ApplySphereFrictionPrepared(normal.A, normal.B, ref t0, change);
+        change = t1.Impulse - old1; if (change.Raw != 0) ApplySphereFrictionPrepared(normal.A, normal.B, ref t1, change);
     }
 
     private void RelaxSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
@@ -194,8 +245,8 @@ public sealed partial class RiceGrainWorld
                 if (change0.Raw != 0 || change1.Raw != 0)
                 {
                     EnsurePersistentFriction(index);
-                    if (change0.Raw != 0) ApplyPrepared(row.A, row.B, ref t0, change0);
-                    if (change1.Raw != 0) ApplyPrepared(row.A, row.B, ref t1, change1);
+                    if (change0.Raw != 0) ApplySphereFrictionPrepared(row.A, row.B, ref t0, change0);
+                    if (change1.Raw != 0) ApplySphereFrictionPrepared(row.A, row.B, ref t1, change1);
                 }
             }
             ref var contact = ref workingPersistentContacts[index];

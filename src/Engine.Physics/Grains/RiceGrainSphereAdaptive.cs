@@ -43,14 +43,33 @@ public sealed partial class RiceGrainWorld
         long profile = ProfileStamp();
         UpdateAdaptivePendingMovement(dt);
         if (!adaptiveMappingValid || adaptiveMappingRevision != pairRevision) SyncAdaptivePairMapping();
+        PrepareAdaptivePairSubset(future: true);
+        bool subset = !adaptiveSubsetDense;
+        var cursor = new AdaptiveSubsetCursor { Root = adaptiveSubsetRoot };
+        int linear = 0;
         int count = 0;
-        for (int p = 0; p < pairCount; p++)
+        while (true)
         {
+            int p;
+            if (subset)
+            { if (!NextAdaptiveSubsetPair(ref cursor, out p)) break; }
+            else
+            {
+                if (linear == pairCount) break;
+                p = linear++; adaptiveSubsetRosterVisits++;
+            }
+            adaptiveFuturePairVisits++;
             var (a, b) = pairs[p];
             int slot = adaptivePairMapping[p]; ref var pair = ref adaptivePairSlots[slot];
             if (pair.State == AdaptivePairState.Separated
                 && checked(adaptiveMovementClocks[a] + adaptivePendingMovement[a]) < pair.ExpiryA
                 && checked(adaptiveMovementClocks[b] + adaptivePendingMovement[b]) < pair.ExpiryB) continue;
+            // The dense future pass already visits the complete roster. Keep
+            // its remaining ranks, including prepared Active pairs, for the
+            // following guard without a second full collection pass.
+            if (!subset) AddAdaptiveSubsetPair(p);
+            if (pair.State == AdaptivePairState.Active && pair.ContactSlot >= 0
+                && activePersistentFlags[pair.ContactSlot]) continue;
             if (!AdaptiveFuturePairNeedsPreparation(a, b, dt, pair.ContactSlot,
                 currentChecked: pair.State != AdaptivePairState.Unknown)) continue;
             int knownSlot = pair.ContactSlot == -2 ? FindPersistent(a, b, 0) : pair.ContactSlot;
@@ -62,6 +81,19 @@ public sealed partial class RiceGrainWorld
         }
         if (count == 0)
         {
+            if (!subset)
+            {
+                adaptiveSubsetDense = false;
+                adaptiveFutureSubsetIncludesActive = true;
+            }
+            // Caller can reuse this endpoint collection only before any pose,
+            // velocity, mapping, state or expiry mutation. Every such frontier
+            // operation invalidates it; pendingPrepared verifies the caller's
+            // immediate zero-row phase as well.
+            adaptiveFutureSubsetReady = true; adaptiveFutureSubsetStepRaw = dt.Raw;
+            adaptiveFutureSubsetMappingRevision = adaptiveMappingRevision;
+            adaptiveFutureSubsetRosterGeneration = adaptiveRosterGeneration;
+            adaptiveFutureSubsetPairCount = pairCount;
             long elapsed = ProfileElapsed(profile);
             profilingPreparation += elapsed; profilingContactDiscovery += elapsed;
             return false;
@@ -132,8 +164,42 @@ public sealed partial class RiceGrainWorld
         long budget = Radius / 2 - 4;
         if (!pendingPrepared) UpdateAdaptivePendingMovement(dt);
         bool mapped = adaptiveMappingValid && adaptiveMappingRevision == pairRevision;
-        for (int p = 0; p < pairCount; p++)
+        bool reuse = pendingPrepared && adaptiveFutureSubsetReady && mapped
+            && adaptiveFutureSubsetStepRaw == dt.Raw && adaptiveFutureSubsetMappingRevision == adaptiveMappingRevision
+            && adaptiveFutureSubsetRosterGeneration == adaptiveRosterGeneration && adaptiveFutureSubsetPairCount == pairCount;
+        bool subset = false;
+        if (mapped)
         {
+            if (reuse)
+            {
+                if (!adaptiveSubsetDense)
+                {
+                    if (!adaptiveFutureSubsetIncludesActive) AddAdaptiveActiveSubset(future: false);
+                    adaptiveGuardSubsetReuses++;
+                }
+            }
+            else PrepareAdaptivePairSubset(future: false);
+            subset = !adaptiveSubsetDense;
+        }
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+        var cursor = new AdaptiveSubsetCursor { Root = adaptiveSubsetRoot };
+        int linear = 0, provedThrough = 0;
+        while (true)
+        {
+            int p;
+            if (subset)
+            {
+                if (!NextAdaptiveSubsetPair(ref cursor, out p)) break;
+                // Every gap is a current unexpired Separated pair. Preserve
+                // the old reuse count even if this candidate fails the guard.
+                adaptiveGuardProofReuses += p - provedThrough; provedThrough = p + 1;
+            }
+            else
+            {
+                if (linear == pairCount) break;
+                p = linear++; adaptiveSubsetRosterVisits++;
+            }
+            adaptiveGuardPairVisits++;
             if (mapped)
             {
                 ref var proof = ref adaptivePairSlots[adaptivePairMapping[p]];
@@ -170,6 +236,9 @@ public sealed partial class RiceGrainWorld
                 && lower >= 2 * Radius - InternalDepth) continue;
             return false;
         }
+        // The old loop counts the complete pair prefix before testing walls,
+        // including when a subsequent floor or bowl guard refuses the width.
+        if (subset) adaptiveGuardProofReuses += pairCount - provedThrough;
         var first = PoseAt(clock, start); var last = PoseAt(clock + dt.Raw * 64, start);
         long angleRate = 0, du = 0;
         if (start >= 0 && clock >= start * S && clock < (start + 32) * S)

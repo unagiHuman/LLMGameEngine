@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11：[球形米の候補証明・摩擦行走査](physics-rice-adaptive-frontier-progress.md)／[契約](../spec/physics-rice-adaptive-frontier-v1.md)。期限失効subsetとdense Future→guard集合再利用、dense最小期限再構築の融合、摩擦必要行／対称応答を実装。全Save／29統計・品質・Replay／Load・拒否保持・旧CCDが一致。平均6.48%／3.89%短縮、41/64Tickが予算超過で64Hz未達。最終分布・初期p95悪化・製品hash・残負荷は専用進捗へ。以下は履歴。
+
 2026-10-11：[球形米の候補探索・支持行走査](physics-rice-adaptive-scan-progress.md)／[走査契約](../spec/physics-rice-adaptive-scan-v1.md)。Morton順AABB木・支持gateの変更世代とdense／sparse伝播を実装。leaf83〜85%／gate33〜36%減、全Save／29統計・品質・Replay／途中Load・旧CCD互換が一致。全Tickの速度利益は未確定、64Hz未達。最終時間・CPU時間・中間悪化とhashは専用進捗へ。次は候補証明／接触行準備の更新範囲。以下は履歴。
 
 2026-10-11：[球形米の支持・衝突と時間分割の再構成](physics-rice-adaptive-progress.md)／[v9契約](../spec/physics-rice-sphere-adaptive-v9.md)。明示SphereAdaptive／W09で共通粗幅、Tick候補domain、衝突後の新行だけの準備を実装。あおり平均35.049→23.842ms／35.934→26.495ms、26〜32%短縮だが64Hz未達。品質・各自Replay／途中Load、adaptive27／sphere7、旧CCD厳密一致、新規1,000粒→288Tickを確認。次はdomain query・失効候補と支持scanの処理量削減。以下は各時点の履歴。

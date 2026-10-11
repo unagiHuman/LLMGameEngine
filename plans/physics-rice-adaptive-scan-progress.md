@@ -1,5 +1,7 @@
 # 球形米の候補探索・支持行走査の最適化
 
+後続の候補証明・摩擦subsetは[最新進捗](physics-rice-adaptive-frontier-progress.md)を参照。本書は3184fc1へ保存した空間索引・支持伝播工程の記録で、以下の時間・hash・次工程を後続製品へ付け替えない。
+
 2026-10-11。「残る主な負荷は候補探索と支持行の走査」の対応。[走査契約](../spec/physics-rice-adaptive-scan-v1.md)、[v9契約](../spec/physics-rice-sphere-adaptive-v9.md)、[比較Probe](../tests/Engine.Physics.RiceComparison.Probe/README.md)。対象は明示SphereAdaptive／Sphere／W09。旧版との全Save byte・全29整数統計の一致を保つ処理量削減として実装した。**中央値は5〜6%短縮したが、平均・p95の改善は安定せず、15.625ms/Tickは未達。**
 
 ## 変更
