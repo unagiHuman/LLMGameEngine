@@ -206,6 +206,12 @@ public static class RenderTargetSupport
             Diagnostic("TARGET_COMMON_CUBE_BACKEND_UNIMPLEMENTED", "The new common owned Cube declaration is not connected to this backend adapter.", "scene:cubes",
                 RenderAuthoringWebGpuProfile, backend, "Keep the existing Windows Cube entry until its common owned adapter is implemented.");
         }
+        if (authoringPlan?.InspectShadows().Length > 0 && canonical != "webgpu")
+        {
+            executable = false;
+            Diagnostic("TARGET_COMMON_SHADOW_BACKEND_UNIMPLEMENTED", "The new common owned Shadow declaration is not connected to this backend adapter.", "scene:shadows",
+                RenderAuthoringWebGpuProfile, backend, "Keep the existing Windows Shadow entry until its common owned adapter is implemented.");
+        }
         if (canonical == "webgpu")
         {
             if (request.ExecutionProfile is null)
@@ -273,6 +279,16 @@ public static class RenderTargetSupport
                     }
                 foreach (var pass in authoringPlan.InspectPasses())
                 {
+                    if (pass.Program is { } shadowProgram && RenderShadowSampling.RequiresShadow(shadowProgram))
+                    {
+                        if (pass.UpdateMode == RenderAuthoringComputeUpdateMode.WhenInputsChange || authoringPlan.InspectGeometryPrepassIds().Concat(authoringPlan.InspectMaterialPrepassIds()).Contains(pass.Id, StringComparer.Ordinal))
+                        {
+                            executable = false;
+                            Diagnostic("TARGET_WEBGPU_SHADOW_FRAME_DEPENDENCY", "Current Shadow maps depend on the successfully guarded current caster geometry.", "pass:" + pass.Id,
+                                "EveryFrame post-raster consumer", "reuse or pre-raster dependency", "Read current Shadow after its depth producer; no dependency is silently removed.", ProgramSource(shadowProgram));
+                        }
+                    }
+
                     if (pass.Program is { } lightProgram && MaterialLighting.RequiresLights(lightProgram))
                     {
                         var binding = authoringPlan.InspectLightingBindings().SingleOrDefault(b => b.PassId == pass.Id);
@@ -280,14 +296,9 @@ public static class RenderTargetSupport
                         {
                             executable = false; shaderCompatible = false;
                             Diagnostic("TARGET_WEBGPU_LIGHTING_BINDING_REQUIRED", "Common sceneLights require an owned primary or selected Layer lighting binding.", "pass:" + pass.Id,
-                                "GBufferLightingBound or LayerBound", "missing common lighting ownership", "Bind unshadowed RenderLighting values to this deferred pass before publication.", ProgramSource(lightProgram));
+                                "GBufferLightingBound or LayerBound", "missing common lighting ownership", "Bind owned RenderLighting values and any matching owned Shadow producer to this deferred pass before publication.", ProgramSource(lightProgram));
                         }
-                        else if (binding.Lighting.Lights.Any(light => light.CastShadow))
-                        {
-                            executable = false; shaderCompatible = false;
-                            Diagnostic("TARGET_WEBGPU_LIGHTING_SHADOW_UNSUPPORTED", "The current common sceneLights adapter executes unshadowed lights only.", "pass:" + pass.Id,
-                                "CastShadow=false", "shadow request", "Retain the shadow declaration until the common Shadow contract is implemented.", ProgramSource(lightProgram));
-                        }
+
                     }
                     if (authoringPlan.InspectGeometryPrepassIds().Concat(authoringPlan.InspectMaterialPrepassIds()).Contains(pass.Id, StringComparer.Ordinal)
                         && pass.Program is { } preProgram && (RenderViewInputs.RequiresImplicitDepth(preProgram)
@@ -301,7 +312,8 @@ public static class RenderTargetSupport
                         && !(authoringPlan.InspectGBuffer() is { } surface && (s.ResourceId == surface.GuidesResourceId && s.Kind is RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind
                             || surface.Layout.UsesSurfaceUv && s.ResourceId == surface.SurfaceUvResourceId && s.Kind == RenderSurfaceSampling.SurfaceUvBufferKind)
                             || s.Kind == RenderLayerSampling.DepthBufferKind && authoringPlan.InspectLayers().Any(l => l.DepthResourceId == s.ResourceId)
-                            || s.Kind == "textureCube" && authoringPlan.InspectCubes().Any(c => c.ResourceId == s.ResourceId))))
+                            || s.Kind == "textureCube" && authoringPlan.InspectCubes().Any(c => c.ResourceId == s.ResourceId)
+                            || RenderShadowSampling.IsShadow(s.Kind) && authoringPlan.InspectShadows().Any(shadow => shadow.ResourceId == s.ResourceId && RenderShadowSampling.KindFor(shadow.Definition) == s.Kind))))
                     {
                         executable = false;
                         Diagnostic("TARGET_WEBGPU_RESOURCE_UNSUPPORTED", "The common WebGPU executor supports Color, numerical Buffer, History, current Depth and rigid Motion samples.", "pass:" + pass.Id,
@@ -368,6 +380,7 @@ public static class RenderTargetSupport
                         || authoringPlan.InspectGBuffer() is not null && feature.Feature is "deferred-surface-v1" or "surface-data-v1"
                         || authoringPlan.InspectLayers().Length > 0 && feature.Feature == "same-view-deferred-layer-v1"
                         || authoringPlan.InspectCubes().Length > 0 && feature.Feature == "hdr-cube-sampling-v1"
+                        || authoringPlan.InspectShadows().Length > 0 && feature.Feature is "directional-shadow-v1" or "directional-shadow-cascades-v1" or "directional-shadow-interpolated-v1" or "generic-shadow-v1"
                     : feature.Feature is "forward-v1" or "tone-v1");
             if (!recognized)
             {
@@ -431,13 +444,15 @@ public static class RenderTargetSupport
                 }
                 if (pass.Kind != "material" && program.Resources.Any(r => r.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")
                     && !(authoringPlan.InspectGBuffer() is not null && ((pass.Kind is "gbuffer-lighting" or "gbuffer-layer")
-                        && (r.Kind == RenderGBufferSampling.Kind || r.Kind == "sceneLights" && authoringPlan.InspectLightingBindings().Any(b => b.PassId == pass.Id))
+                        && (r.Kind == RenderGBufferSampling.Kind || r.Kind == "sceneLights" && authoringPlan.InspectLightingBindings().Any(b => b.PassId == pass.Id)
+                            || RenderShadowSampling.IsShadow(r.Kind) && authoringPlan.InspectShadowBindings().Any(b => b.PassId == pass.Id && b.Name == r.Name))
                         || RenderSurfaceSampling.IsBufferResource(r.Kind))
-                        || (pass.Kind is "shader" or "compute") && r.Kind == "textureCube" && authoringPlan.InspectCubes().Length > 0)))
+                        || (pass.Kind is "shader" or "compute") && (r.Kind == "textureCube" && authoringPlan.InspectCubes().Length > 0
+                            || RenderShadowSampling.IsShadow(r.Kind) && authoringPlan.InspectShadows().Length > 0))))
                 {
                     shaderCompatible = false; executable = false;
-                    Diagnostic("TARGET_WEBGPU_SHADER_RESOURCE_UNSUPPORTED", "The common executor does not bind normal/roughness, image, shadow, cube or GBuffer resources.", "pass:" + pass.Id,
-                        "colorBuffer,storageBuffer,depth2D,motion2D", string.Join(",", program.Resources.Select(r => r.Kind).Distinct(StringComparer.Ordinal)),
+                    Diagnostic("TARGET_WEBGPU_SHADER_RESOURCE_UNSUPPORTED", "The pass declares a resource kind or ownership binding unsupported by the common executor.", "pass:" + pass.Id,
+                        "supported resource kinds with owned bindings for this pass", string.Join(",", program.Resources.Select(r => r.Kind).Distinct(StringComparer.Ordinal)),
                         "Retain these resources and implement their WebGPU contract; no declared operation is dropped.", ProgramSource(program));
                 }
             }

@@ -24,7 +24,9 @@ function inverse(m){
 function multiply(a,b){return Array.from({length:16},(_,i)=>{const r=i>>2,c=i%4;return f(f(f(f(a[r*4]*b[c])+f(a[r*4+1]*b[c+4]))+f(a[r*4+2]*b[c+8]))+f(a[r*4+3]*b[c+12]));});}
 function appearance(frame,owner){
   const uniforms=[...owner.passes.values()].map(p=>[p.recipe.id,Object.entries(p.uniforms).filter(([k])=>!(p.recipe.historyClocks||[]).includes(k)&&!(p.recipe.numericHistoryInputs||[]).includes(k))]);
-  return JSON.stringify([frame.uniform.slice(16,32),frame.uniform[35],frame.uniform.slice(40,48),frame.instances.map(i=>[i.objectId,i.materialId,i.values.slice(28,36)]),uniforms]);
+  const base=[frame.uniform.slice(16,32),frame.uniform[35],frame.uniform.slice(40,48),frame.instances.map(i=>[i.objectId,i.materialId,i.values.slice(28,36)]),uniforms];
+  if(owner.shadows?.size)base.push(frame.instances.map(i=>[i.objectId,i.castShadow]));
+  return JSON.stringify(base);
 }
 /** Owned CPU metadata only. Mesh pixels and simulation state are never retained here. */
 export function prepareMotionFrame(host,owner,frame){

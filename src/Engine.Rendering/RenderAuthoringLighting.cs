@@ -34,14 +34,14 @@ public sealed partial class RenderAuthoringBuilder
         CaptureLighting(id, binding); return layer;
     }
 
-    private static void ValidateCommonLightingBinding(ShaderProgram program, RenderGBufferLayout layout, RenderGBufferLightingBinding binding)
+    private void ValidateCommonLightingBinding(ShaderProgram program, RenderGBufferLayout layout, RenderGBufferLightingBinding binding)
     {
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(binding);
         GBufferLightingShaderAuthoring.Validate(program, layout);
-        if (program.Resources.Any(r => r.Kind is not (RenderGBufferSampling.Kind or "sceneLights"))
-            || program.Resources.Count(r => r.Kind == "sceneLights") > 1 || binding.Cubes.Count != 0 || binding.Shadows.Count != 0)
+        if (program.Resources.Any(r => r.Kind is not (RenderGBufferSampling.Kind or "sceneLights") && !RenderShadowSampling.IsShadow(r.Kind))
+            || program.Resources.Count(r => r.Kind == "sceneLights") > 1 || binding.Cubes.Count != 0)
             throw new RenderContractException("AUTHORING_LIGHTING_RESOURCE_UNSUPPORTED");
-        if (binding.Lighting?.Lights.Any(light => light.CastShadow) == true) throw new RenderContractException("AUTHORING_LIGHTING_SHADOW_UNSUPPORTED");
+        ValidateOwnedShadowBinding(binding);
         if (program.OutputSemantic != ShaderSemantic.LinearColor || program.ComputePairOutputs is not null) throw new RenderContractException("AUTHORING_LIGHTING_OUTPUT");
         GBufferLightingShaderAuthoring.ValidateBinding(program, binding);
     }
@@ -50,5 +50,6 @@ public sealed partial class RenderAuthoringBuilder
     {
         // RenderLighting and RenderLight are immutable; the source collection and exported bytes are defensive copies.
         if (binding.Lighting is { } lighting) lightingBindings.Add(id, lighting);
+        CaptureShadows(id, binding);
     }
 }

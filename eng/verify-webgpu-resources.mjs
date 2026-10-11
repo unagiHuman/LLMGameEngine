@@ -7,10 +7,11 @@ import {validatePassResourceLayout,passUniformByteSize,readOnlyArenaSlices,valid
 import {WebGpuAuthoringRenderer} from '../src/Engine.Rendering.WebGpu/webgpu-authoring.mjs';
 import {ComputeReuseState,validateComputeReusePlan} from '../src/Engine.Rendering.WebGpu/webgpu-compute-reuse.mjs';
 import {currentViewUniforms} from '../src/Engine.Rendering.WebGpu/webgpu-view.mjs';
-import {validateScenePacket,validateSceneAgainstPlan} from '../src/Engine.Rendering.WebGpu/webgpu-scene.mjs';
+import {validateScenePacket,validateSceneAgainstPlan,WebGpuSceneResources} from '../src/Engine.Rendering.WebGpu/webgpu-scene.mjs';
+import {shadowUniformValues,shadowKinds} from '../src/Engine.Rendering.WebGpu/webgpu-shadows.mjs';
 
 const options=new Map();for(let i=2;i<process.argv.length;i+=2)options.set(process.argv[i],process.argv[i+1]);
-if(!options.get('--site')||!options.get('--output'))throw new Error('Use --site <verified-site> [--gbuffer-site <focused-site>] [--uv-site <focused-site>] [--motion-site <focused-site>] [--layer-site <focused-site>] [--lighting-site <focused-site>] [--cube-site <focused-site>] [--focus gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube] --output <new-report.json>');
+if(!options.get('--site')||!options.get('--output'))throw new Error('Use --site <verified-site> [--gbuffer-site <focused-site>] [--uv-site <focused-site>] [--motion-site <focused-site>] [--layer-site <focused-site>] [--lighting-site <focused-site>] [--cube-site <focused-site>] [--shadow-site <focused-site>] [--focus gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube|shadow] --output <new-report.json>');
 const site=resolve(options.get('--site')),output=resolve(options.get('--output'));
 const gbufferSite=resolve(options.get('--gbuffer-site')||site);
 const uvSite=options.get('--uv-site')?resolve(options.get('--uv-site')):null;
@@ -18,21 +19,25 @@ const motionSite=options.get('--motion-site')?resolve(options.get('--motion-site
 const layerSite=options.get('--layer-site')?resolve(options.get('--layer-site')):null;
 const lightingSite=options.get('--lighting-site')?resolve(options.get('--lighting-site')):null;
 const cubeSite=options.get('--cube-site')?resolve(options.get('--cube-site')):null;
-const focus=options.get('--focus');if(focus&&!['gbuffer','gbuffer-uv','geometry-motion','layer','lighting','cube'].includes(focus))throw new Error('Unsupported --focus');
+const shadowSite=options.get('--shadow-site')?resolve(options.get('--shadow-site')):null;
+const focus=options.get('--focus');if(focus&&!['gbuffer','gbuffer-uv','geometry-motion','layer','lighting','cube','shadow'].includes(focus))throw new Error('Unsupported --focus');
 if(existsSync(output))throw new Error('Use a new report path.');
 const checks=[],check=(name,passed,detail)=>{checks.push({name,passed,detail});if(!passed)throw new Error(name);};
 const load=path=>JSON.parse(readFileSync(path,'utf8'));
 const sha=text=>createHash('sha256').update(text).digest('hex');
-const sameBytes=(a,b)=>Buffer.from(a).equals(Buffer.from(b));
+const byteBuffer=v=>ArrayBuffer.isView(v)?Buffer.from(v.buffer,v.byteOffset,v.byteLength):Buffer.from(v);
+const sameBytes=(a,b)=>byteBuffer(a).equals(byteBuffer(b));
 function rehash(m) {
   const execution={geometryPrepassIds:m.geometryPrepassIds,passes:m.passes};if(m.materialPrograms)execution.materialPrograms=m.materialPrograms;
   if(m.gbuffer)execution.gbuffer=m.gbuffer;
   if(m.layers)execution.layers=m.layers;
   if(m.lightingBindings)execution.lightingBindings=m.lightingBindings;
   if(m.cubes)execution.cubes=m.cubes;
+  if(m.shadows)execution.shadows=m.shadows;
+  if(m.shadowBindings)execution.shadowBindings=m.shadowBindings;
   m.executionMetadataJson=JSON.stringify(execution);m.executionMetadataSha256=sha(m.executionMetadataJson);return m;
 }
-globalThis.GPUBufferUsage={MAP_READ:1,COPY_SRC:4,COPY_DST:8,VERTEX:32,UNIFORM:64,STORAGE:128};
+globalThis.GPUBufferUsage={MAP_READ:1,COPY_SRC:4,COPY_DST:8,INDEX:16,VERTEX:32,UNIFORM:64,STORAGE:128};
 globalThis.GPUTextureUsage={COPY_SRC:1,COPY_DST:2,TEXTURE_BINDING:4,STORAGE_BINDING:8,RENDER_ATTACHMENT:16};
 globalThis.GPUShaderStage={VERTEX:1,FRAGMENT:2,COMPUTE:4};
 const nativeFetch=globalThis.fetch;
@@ -54,7 +59,7 @@ function fakeHost() {
       const actions=[];return {
         beginRenderPass(d){const record={descriptor:d,pipelines:[],draws:0,drawCommands:[]};renders.push(record);let pipeline,index;const bindGroups=[],vertices=[];
           return {setPipeline(p){record.pipelines.push(p.label);pipeline=p;},setBindGroup(i,g){bindGroups[i]=g;},setVertexBuffer(i,buffer,offset,size){vertices[i]={buffer,offset,size};},
-            setIndexBuffer(buffer,format){index={buffer,format};},drawIndexed(...args){record.draws++;record.drawCommands.push({pipeline,groups:bindGroups.slice(),vertices:vertices.slice(),index,args});},draw(){},end(){}};},
+            setViewport(...args){record.viewport=args;},setScissorRect(...args){record.scissor=args;},setIndexBuffer(buffer,format){index={buffer,format};},drawIndexed(...args){record.draws++;record.drawCommands.push({pipeline,groups:bindGroups.slice(),vertices:vertices.slice(),index,args});},draw(){},end(){if(d.label?.startsWith('shadow-'))actions.push(()=>{for(const a of d.colorAttachments){a.view.texture.writeStamp=(a.view.texture.writeStamp||0)+1;a.view.texture.lastShadowDraws=record.draws;}});}};},
         beginComputePass(d={}){let group,pipeline;const boundGroups=[];return {setPipeline(p){pipeline=p;},setBindGroup(i,g){boundGroups[i]=g;if(i===0)group=g;},dispatchWorkgroups(){dispatches.push(d.label);},end(){
           if(!group)return;const bindings=pipeline.entryPoint==='gbufferLightingMain'?[0]:d.label==='common-extract'||d.label==='tone'?[3]:[2,4];
           if(d.label?.startsWith('validate:')||d.label==='current-device-depth')return;
@@ -238,7 +243,7 @@ try {
   }
 
   const recordGBufferCheck=check;
-  for(const uvVariant of ['geometry-motion','layer','lighting','cube'].includes(focus)?[]:focus==='gbuffer-uv'?[true]:focus==='gbuffer'?[false]:[false,...(uvSite?[true]:[])]){
+  for(const uvVariant of ['geometry-motion','layer','lighting','cube','shadow'].includes(focus)?[]:focus==='gbuffer-uv'?[true]:focus==='gbuffer'?[false]:[false,...(uvSite?[true]:[])]){
   const check=(name,passed,detail)=>recordGBufferCheck(uvVariant?name.replace(/^gbuffer-/, 'gbuffer-uv-'):name,passed,detail);
   const fixtureRoot=uvVariant?(uvSite||site):gbufferSite,fixture=uvVariant?'gbuffer-uv':'gbuffer';
   const gbufferFile=join(fixtureRoot,fixture,'authoring.manifest.json'),gbufferManifest=load(gbufferFile);
@@ -864,6 +869,91 @@ try {
     }
   }
 
+  if(focus==='shadow'||!focus&&shadowSite){
+    const root=shadowSite||site,file=join(root,'shadow','authoring.manifest.json'),manifest=load(file),packet=load(join(root,'shadow','scene.packet.json'));
+    const validated=await validateScenePacket(packet),scene=validated.scene,frame=scene.frame;
+    const sign=m=>{m.planCanonicalJson=JSON.stringify(m.plan);m.planSha256=sha(m.planCanonicalJson);return rehash(m);};
+    const configure=async(f,v=validated)=>{const assets=new WebGpuSceneResources(f.host,v);await assets.initialize();f.host.sceneAssets=assets;f.host.meshes=assets.meshes;return assets;};
+    const f=fakeHost(),assets=await configure(f),host=f.host,owner=await host.prepare(manifest,pathToFileURL(file));host.authoring=owner;owner.receiptValid=async()=>{};
+    const producer=[...owner.shadows.values()][0],draw=fr=>host.drawOwned(owner,fr,false);
+    check('shadow-schema8-and-packet5-owned-scene',manifest.plan.schemaVersion===8&&packet.schemaVersion===5&&frame.instances.every(x=>typeof x.castShadow==='boolean'));
+    check('shadow-raster-r32-depth32-core-pipeline',f.pipelines.some(p=>p.label===producer.metadata.id+'-shadow'&&p.fragment.targets[0].format==='r32float'&&p.depthStencil.format==='depth32float'&&p.primitive.cullMode==='none'));
+    check('shadow-distinct-map-vp64-independent-main-camera',producer.maps.length===2&&producer.maps.every((p,i)=>p.uniform!==host.uniform&&p.uniform.descriptor.size===64&&sameBytes(p.uniform.bytes,new Float32Array(p.map.viewProjection)))&&producer.maps[0].uniform!==producer.maps[1].uniform&&!sameBytes(producer.maps[0].uniform.bytes,producer.maps[1].uniform.bytes));
+    const initial=producer.front,candidate=producer.back,generated=[...owner.safe.values()][0],safeCandidate=generated.back;
+    await draw(frame);
+    const shadowRenders=f.renders.filter(r=>r.descriptor.label?.startsWith('shadow-'));
+    check('shadow-all-cascades-render-clear-padding-and-own-viewport',shadowRenders.length===2&&shadowRenders.every((r,i)=>r.descriptor.colorAttachments[0].view.texture===candidate&&r.descriptor.colorAttachments[0].view.descriptor.baseArrayLayer===i&&r.descriptor.colorAttachments[0].clearValue[0]===1&&r.viewport[2]===producer.maps[i].map.size&&r.scissor[2]===producer.maps[i].map.size));
+    const casterIndices=frame.instances.map((x,i)=>x.castShadow?i:-1).filter(i=>i>=0);
+    check('shadow-caster-mask-preserves-original-instance-offsets',casterIndices.length>0&&casterIndices.length<frame.instances.length&&shadowRenders.every(r=>r.drawCommands.map(d=>d.vertices[1].offset).join(',')===casterIndices.map(i=>i*160).join(',')));
+    const selectedRenders=f.renders.filter(r=>r.descriptor.label?.startsWith('layer-')&&r.descriptor.label.endsWith('-gbuffer'));
+    check('shadow-casts-outside-selected-layer',selectedRenders.length===1&&selectedRenders[0].drawCommands.length>0&&casterIndices.some(i=>!selectedRenders[0].drawCommands.some(d=>d.vertices[1].offset===i*160)));
+    check('shadow-raster-uses-reflected-wgsl-vertex-locations',f.pipelines.find(p=>p.label===producer.metadata.id+'-shadow').vertex.buffers.flatMap(b=>b.attributes).every((a,i)=>a.shaderLocation===producer.metadata.vertexArtifact.vertexAttributes[i].location));
+    check('shadow-validated-generated-vertices-shared-with-primary',shadowRenders.some(r=>r.drawCommands.some(d=>d.vertices[0].buffer===safeCandidate))&&f.renders.filter(r=>r.descriptor.label==='common-gbuffer').some(r=>r.drawCommands.some(d=>d.vertices[0].buffer===safeCandidate))&&generated.front===safeCandidate);
+    check('shadow-success-swaps-once-and-publishes-generation',producer.front===candidate&&producer.back===initial&&producer.generation===1&&host.inspectShadows()[0].generation===1&&candidate.writeStamp===2);
+    for(const p of owner.passes.values())if(p.metadata.resourceLayout?.abi==='webgpu-resource-layout-v4'){
+      const metadata=p.metadata,layout=metadata.resourceLayout,group=f.groups.findLast(g=>g.entries.some(e=>e.resource.buffer===p.values));
+      const values=new Float32Array(p.values.bytes.buffer),shadow=metadata.samples.find(s=>shadowKinds.has(s.kind));
+      check('shadow-generic-v4-array-and-exact-appended-data/'+p.recipe.id,layout.abi==='webgpu-resource-layout-v4'&&group.entries.find(e=>e.binding===shadow.binding).resource.texture===candidate&&sameBytes(values.slice(metadata.shadowUniformOffset,metadata.shadowUniformOffset+metadata.shadowUniformFloatCount),shadowUniformValues(producer.metadata.declaration)));
+    }
+    const lightingShadowGroups=f.groups.filter(g=>g.entries.some(e=>e.binding===7&&e.resource.buffer?.descriptor.label?.endsWith('-shadow-parameters')));
+    check('shadow-primary-and-selected-layer-bind-shared-candidate-with-ordinal-data',owner.shadowBindings.size===2&&[...owner.shadowBindings.values()].every(b=>sameBytes(b.uniform.bytes,new Uint8Array(b.metadata.uniformBytes)))&&lightingShadowGroups.length===2&&lightingShadowGroups.every(g=>g.entries.find(e=>e.binding===8).resource.texture===candidate));
+    const snapshot=()=>({shadow:producer.front,stamp:producer.front.writeStamp,generation:producer.generation,frames:owner.frames,numeric:[...owner.resources.values()].map(r=>[r,r.front,r.front.bytes.slice()]),safe:generated.front,safeBytes:generated.front.bytes.slice(),history:JSON.stringify(host.inspectHistory()),reuse:JSON.stringify(host.inspectComputeReuse()),motion:owner.motionPrevious,revision:host.report.revision});
+    const unchanged=s=>producer.front===s.shadow&&producer.front.writeStamp===s.stamp&&producer.generation===s.generation&&owner.frames===s.frames&&s.numeric.every(([r,b,bytes])=>r.front===b&&sameBytes(b.bytes,bytes))&&generated.front===s.safe&&sameBytes(generated.front.bytes,s.safeBytes)&&JSON.stringify(host.inspectHistory())===s.history&&JSON.stringify(host.inspectComputeReuse())===s.reuse&&owner.motionPrevious===s.motion&&host.report.revision===s.revision;
+    for(const failure of ['numeric-receipt','gpu-scope','commit-scope']){
+      const before=snapshot(),back=producer.back,stamp=back.writeStamp||0;let receipts=0,pops=0,error;const pop=host.device.popErrorScope;
+      owner.receiptValid=async()=>{if(++receipts===2&&failure==='numeric-receipt')throw new Error('shadow-injected-numeric-failure');};
+      host.device.popErrorScope=async()=>{pops++;if(pops===(failure==='commit-scope'?3:1)&&failure!=='numeric-receipt')return new Error('shadow-injected-scope-failure');return null;};
+      try{await draw(frame);}catch(e){error=e.message;}finally{host.device.popErrorScope=pop;owner.receiptValid=async()=>{};}
+      check('shadow-failed-frame-retains-accepted-state/'+failure,!!error&&back.writeStamp>stamp&&unchanged(before),error);
+      await draw(frame);check('shadow-retry-renders-and-commits-once/'+failure,producer.front===back&&producer.generation===before.generation+1&&owner.frames===before.frames+1);
+    }
+    const caller=structuredClone(frame),beforeRenders=f.renders.length;let receipts=0;owner.receiptValid=async()=>{if(++receipts===1){caller.instances.forEach(x=>x.castShadow=false);caller.shadow.selectionView[12]+=10;}};
+    await draw(caller);owner.receiptValid=async()=>{};
+    const snapshotRenders=f.renders.slice(beforeRenders).filter(r=>r.descriptor.label?.startsWith('shadow-'));
+    check('shadow-frame-is-snapshotted-before-await',snapshotRenders.length===producer.maps.length&&snapshotRenders.every(r=>r.draws===casterIndices.length));
+    const empty=structuredClone(frame);empty.instances.forEach(x=>x.castShadow=false);const emptyStart=f.renders.length,emptyGeneration=producer.generation;await draw(empty);
+    const emptyRenders=f.renders.slice(emptyStart).filter(r=>r.descriptor.label?.startsWith('shadow-'));
+    check('shadow-empty-casters-clear-every-cascade-every-frame',producer.generation===emptyGeneration+1&&emptyRenders.length===producer.maps.length&&emptyRenders.every(r=>r.draws===0&&r.descriptor.colorAttachments[0].clearValue[0]===1));
+    for(const [name,mutate] of [
+      ['nonboolean-caster',fr=>{fr.instances[0].castShadow=1;}],['foreign-scene',fr=>{fr.shadow.sceneId='foreign';}],
+      ['changed-selection',fr=>{fr.shadow.selectionView[14]+=1;}],['projection-overflow',fr=>{fr.instances.find(x=>x.castShadow).values[12]=3e38;}]
+    ]){const bad=structuredClone(frame);mutate(bad);const before=snapshot(),writes=f.writes.length,renders=f.renders.length;let error;try{await draw(bad);}catch(e){error=e.message;}
+      check('shadow-forged-frame-rejected-before-submit/'+name,!!error&&unchanged(before)&&f.writes.length===writes&&f.renders.length===renders,error);}
+    for(const [name,mutate] of [
+      ['uniform-bytes',m=>{m.shadows[0].uniformBytes[0]^=1;}],['array-size',m=>{m.shadows[0].arraySize++;}],
+      ['raster-depth-output',m=>{m.shadows[0].fragmentArtifact.fragmentOutputs[0].format='float32x4';}],
+      ['null-binding',m=>{m.plan.shadowBindings=null;}],['empty-binding',m=>{m.plan.shadowBindings=[];m.shadowBindings=[];}],
+      ['reserved-numeric-alias',m=>{m.plan.passes.find(p=>p.id==='shadow-color').input=m.plan.shadows[0].resource;}],
+      ['uniform-layout',m=>{m.passes.find(p=>p.id==='shadow-color').shadowUniformOffset++;}],
+      ['dynamic-reuse',m=>{m.plan.passes.find(p=>p.id==='shadow-compute').updateMode='WhenInputsChange';}]
+    ]){const m=structuredClone(manifest);mutate(m);sign(m);const bad=fakeHost();await configure(bad);bad.descriptors.length=0;bad.textures.length=0;let error;try{await bad.host.prepare(m,pathToFileURL(file));}catch(e){error=e.message;}
+      check('shadow-rehashed-forgery-before-allocation/'+name,!!error&&bad.descriptors.length===0&&bad.textures.length===0,error);await bad.host.sceneAssets.dispose();}
+    const missing=fakeHost();let missingError;try{await missing.host.prepare(manifest,pathToFileURL(file));}catch(e){missingError=e.message;}
+    check('shadow-missing-scene-rejected-before-allocation',!!missingError&&missing.descriptors.length===0&&missing.textures.length===0,missingError);
+    for(const [name,limit,value] of [['map-size','maxTextureDimension2D',16],['cascade-count','maxTextureArrayLayers',1],['vp-uniform','maxUniformBufferBindingSize',48]]){
+      const limited=fakeHost();await configure(limited);limited.descriptors.length=0;limited.textures.length=0;limited.host.width=limited.host.height=16;limited.host.device.limits[limit]=value;let error;try{await limited.host.prepare(manifest,pathToFileURL(file));}catch(e){error=e.message;}
+      check('shadow-device-limit-before-allocation/'+name,!!error&&limited.descriptors.length===0&&limited.textures.length===0,error);await limited.host.sceneAssets.dispose();}
+    const allocation=fakeHost(),external=await configure(allocation),created=[];const makeTexture=allocation.host.device.createTexture;let count=0;
+    allocation.host.device.createTexture=d=>{if(d.label?.endsWith('-shadow-depth'))throw new Error('shadow-injected-allocation');const t=makeTexture(d);created.push(t);count++;return t;};let allocationError;
+    try{await allocation.host.prepare(manifest,pathToFileURL(file));}catch(e){allocationError=e.message;}
+    check('shadow-partial-allocation-disposes-candidate-retains-scene',!!allocationError&&count>0&&created.every(r=>r.destroyed)&&[...external.resources].every(r=>!r.destroyed)&&allocation.host.owned.size===external.resources.size,allocationError);await external.dispose();
+    const beforeExchange=snapshot(),oldAssets=host.sceneAssets,oldSceneResources=[...oldAssets.resources],prepare=host.prepare;let rejectedOwner,rejectedResources,rejectedSceneResources,exchangeError;
+    host.prepare=async(...args)=>{const o=await prepare.call(host,...args);rejectedOwner=o;rejectedResources=[...o.owned];rejectedSceneResources=[...host.sceneAssets.resources];let calls=0;o.receiptValid=async()=>{if(++calls===2)throw new Error('shadow-injected-scene');};return o;};
+    try{await host.applyScene(packet,manifest,pathToFileURL(file));}catch(e){exchangeError=e.message;}finally{host.prepare=prepare;}
+    check('shadow-scene-exchange-failure-retains-old-state-cleans-candidate',!!exchangeError&&host.authoring===owner&&host.sceneAssets===oldAssets&&unchanged(beforeExchange)&&rejectedResources.length>0&&rejectedResources.every(r=>r.destroyed)&&rejectedSceneResources.length>0&&rejectedSceneResources.every(r=>r.destroyed)&&oldSceneResources.every(r=>!r.destroyed),exchangeError);
+    host.prepare=async(...args)=>{const o=await prepare.call(host,...args);o.receiptValid=async()=>{};return o;};await host.applyScene(packet,manifest,pathToFileURL(file));host.prepare=prepare;
+    check('shadow-scene-exchange-success-retires-previous-owner',owner.disposed&&oldAssets.disposed&&oldSceneResources.every(r=>r.destroyed)&&host.authoring!==owner&&host.authoring.shadows.size===1&&host.report.revision===beforeExchange.revision+1);
+    await host.authoring.dispose();await host.sceneAssets.dispose();check('shadow-owned-cleanup',host.owned.size===0&&host.resourceBytes.size===0);
+    for(const fixture of ['shadow-single','shadow-interpolated','shadow-arena']){
+      const p=join(root,fixture,'authoring.manifest.json'),m=load(p),v=await validateScenePacket(load(join(root,fixture,'scene.packet.json'))),test=fakeHost();await configure(test,v);
+      const o=await test.host.prepare(m,pathToFileURL(p));test.host.authoring=o;o.receiptValid=async()=>{};await test.host.drawOwned(o,v.scene.frame,false);
+      check('shadow-alternate-real-cook-executes-and-commits/'+fixture,o.frames===1&&[...o.shadows.values()].every(s=>s.generation===1));
+      if(fixture==='shadow-single')check('shadow-single-80-byte-no-cascade-selection',m.shadows[0].uniformByteCount===80&&v.scene.frame.shadow.selectionView===null);
+      if(fixture==='shadow-interpolated'){const generic=m.passes.filter(p=>p.shadowUniformFloatCount);check('shadow-interpolated-core-texture-load-no-samplers',generic.length===2&&generic.every(p=>p.artifact.requiredLimits.samplersPerStage===0));}
+      if(fixture==='shadow-arena'){const p=o.passes.get('shadow-arena');check('shadow-v4-cube-and-six-storage-share-core-arena',p.metadata.resourceLayout.abi==='webgpu-resource-layout-v4'&&p.metadata.resourceLayout.storageBufferBindings===4&&p.arena.slices.length===6&&new Set(p.metadata.samples.map(s=>s.binding)).size===3);}
+      await o.dispose();await test.host.sceneAssets.dispose();check('shadow-alternate-cleanup/'+fixture,test.host.owned.size===0);
+    }
+  }
   if(!focus){
   const reuseFile=join(site,'compute-reuse','authoring.manifest.json'),reuseManifest=load(reuseFile);
   const downgraded=structuredClone(reuseManifest);delete downgraded.passes[0].resourceLayout;rehash(downgraded);

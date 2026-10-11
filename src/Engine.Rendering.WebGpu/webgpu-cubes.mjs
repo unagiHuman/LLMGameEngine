@@ -11,7 +11,7 @@ export async function validateCubeMetadata(m){
       ||Object.values(p.samples||{}).some(s=>s.kind==='textureCube')))throw fail('undeclared Cube');
     return [];
   }
-  if(m.plan.schemaVersion!==7||!Array.isArray(declarations)||!declarations.length||declarations.length>4
+  if(m.plan.schemaVersion!==(m.plan.shadows?.length?8:7)||!Array.isArray(declarations)||!declarations.length||declarations.length>4
     ||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('declarations');
   const assets=[],resources=new Set();
   for(let i=0;i<declarations.length;i++){

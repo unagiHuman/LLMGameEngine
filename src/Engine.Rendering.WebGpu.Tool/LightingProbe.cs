@@ -61,9 +61,9 @@ internal static class LightingProbe
         checks.Add(("lighting-input-collection-uniform-export-and-inspection-are-owned", owned.ExportBuffer().SequenceEqual(original) && owned.Count == 3
             && ownedPlan.InspectPasses().Single(p => p.Id == "owned").Uniforms["gain"].Single() == 1 && ownedPlan.InspectLightingBindings().Single().PassId == "owned"
             && RenderLighting.ParseJson(owned.ToJson()).ContentSha256 == owned.ContentSha256 && RenderLighting.ParseJson(owned.ToJson()).ExportBuffer().SequenceEqual(original)));
-        checks.Add(("lighting-rejects-missing-values-castshadow-cube-and-shadow-resource", Rejected(MissingLighting, "GBUFFER_LIGHTING_LIGHTS")
-            && Rejected(ShadowLighting, "AUTHORING_LIGHTING_SHADOW_UNSUPPORTED") && Rejected(CubeLighting, "AUTHORING_LIGHTING_RESOURCE_UNSUPPORTED")
-            && Rejected(ShadowResource, "AUTHORING_LIGHTING_RESOURCE_UNSUPPORTED")));
+        checks.Add(("lighting-rejects-missing-values-unbound-shadow-and-deferred-cube", Rejected(MissingLighting, "GBUFFER_LIGHTING_LIGHTS")
+            && Rejected(ShadowLighting, "GBUFFER_LIGHTING_SHADOW_REQUIRED") && Rejected(CubeLighting, "AUTHORING_LIGHTING_RESOURCE_UNSUPPORTED")
+            && Rejected(ShadowResource, "GBUFFER_LIGHTING_SHADOWS")));
         var missing = JsonNode.Parse(plan.CanonicalJson)!; missing["lightingBindings"] = new JsonArray(missing["lightingBindings"]!.AsArray().Where(p => p!["passId"]!.GetValue<string>() != WebGpuLightingRecipe.PrimaryPass).Select(p => p!.DeepClone()).ToArray());
         var orphan = JsonNode.Parse(plan.CanonicalJson)!; var orphanEntry = orphan["lightingBindings"]![0]!.DeepClone(); orphanEntry["passId"] = "tone"; orphan["lightingBindings"]!.AsArray().Add(orphanEntry);
         var duplicate = JsonNode.Parse(plan.CanonicalJson)!; duplicate["lightingBindings"]!.AsArray().Add(duplicate["lightingBindings"]![0]!.DeepClone());

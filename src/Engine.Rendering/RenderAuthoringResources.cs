@@ -152,7 +152,7 @@ public sealed partial class RenderAuthoringPlan
     private readonly string[] geometryPrepassIds;
     public RenderAuthoringResourceProfile ResourceProfile { get; }
     public long StorageBufferBudget { get; }
-    public int JsonSchemaVersion => cubes.Length != 0 ? 7 : lightingBindings.Length != 0 ? 6 : layers.Length != 0 ? 5 : gbuffer is not null ? 4 : materialPrograms.Length != 0 || materialInputs.Length != 0 ? 3 : ResourceProfile != RenderAuthoringResourceProfile.Standard || buffers.Length != 0 || histories.Length != 0
+    public int JsonSchemaVersion => shadows.Length != 0 ? 8 : cubes.Length != 0 ? 7 : lightingBindings.Length != 0 ? 6 : layers.Length != 0 ? 5 : gbuffer is not null ? 4 : materialPrograms.Length != 0 || materialInputs.Length != 0 ? 3 : ResourceProfile != RenderAuthoringResourceProfile.Standard || buffers.Length != 0 || histories.Length != 0
         || geometryInputs.Length != 0 || StorageBufferBudget != RenderAuthoringBuilder.DefaultStorageBufferBudget
         || passes.Any(p => p.HistoryClockUniforms.Length != 0 || p.NumericHistoryInputUniforms.Length != 0) ? 2 : SchemaVersion;
     public RenderAuthoringBufferInspection[] InspectBuffers() => buffers.ToArray();
@@ -248,6 +248,7 @@ public sealed partial class RenderAuthoringBuilder
             if (program.Parameters.Any(p => p.Kind == "input" && p.Name != "uv")) throw new RenderContractException("AUTHORING_COMPUTE_REUSE_FRAME_INPUT");
             foreach (var binding in bindings.Values)
             {
+                if (RenderShadowSampling.IsShadow(binding.Kind)) throw new RenderContractException("AUTHORING_COMPUTE_REUSE_SHADOW");
                 if (binding.Kind == "textureCube" && cubes.Values.Any(c => c.ResourceId == binding.ResourceId)) continue;
                 var producer = buffers.Values.SingleOrDefault(b => b.ResourceId == binding.ResourceId);
                 if (producer is null || producer.Lifetime != RenderAuthoringResourceLifetime.Retained
@@ -299,6 +300,8 @@ public sealed partial class RenderAuthoringBuilder
             && sample.Semantic == ShaderSemantic.None && sample.Filter == TextureFilter.Nearest && sample.Address == TextureAddress.Clamp) return;
         if (sample.Kind == "textureCube" && cubes.Values.Any(c => c.ResourceId == sample.ResourceId) && sample.Semantic == ShaderSemantic.LinearColor
             && sample.Filter == TextureFilter.Linear && sample.Address == TextureAddress.Clamp) return;
+        if (RenderShadowSampling.IsShadow(sample.Kind) && shadows.Values.Any(s => s.ResourceId == sample.ResourceId && RenderShadowSampling.KindFor(s.Definition) == sample.Kind)
+            && sample.Semantic == ShaderSemantic.None && sample.Filter == TextureFilter.Nearest && sample.Address == TextureAddress.Clamp) return;
         if (histories.Values.Any(h => h.ResourceId == sample.ResourceId)) return;
         var buffer = buffers.Values.SingleOrDefault(b => b.ResourceId == sample.ResourceId);
         if (buffer is not null) { ReadBuffer(buffer, RenderAuthoringBufferUsage.StorageRead); return; }

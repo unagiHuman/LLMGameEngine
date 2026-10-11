@@ -32,7 +32,7 @@ float3 _engineColorCubeRawDirection(int face,float2 uv) {
         var samples = layout.Samples;
         const string sampler = @"\[\[vk::binding\((\d+),0\)\]\] SamplerState _engineColorCubeSampler;";
         var samplers = Regex.Matches(suffix, sampler, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-        if (samplers.Count != 1 || int.Parse(samplers[0].Groups[1].Value, CultureInfo.InvariantCulture) != 5 + samples.Length + (layout.MotionTableBinding is null ? 0 : 1))
+        if (samplers.Count != 1 || int.Parse(samplers[0].Groups[1].Value, CultureInfo.InvariantCulture) != 5 + samples.Length + (layout.MotionTableBinding is null ? 0 : 1) + (layout.HasShadowCascades ? 3 : 0))
             throw Fail("The generic Cube wrapper must have its one legacy Cube sampler at the exact logical slot.");
         suffix = Regex.Replace(suffix, sampler, "", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
         for (int slot = 0; slot < samples.Length; slot++)

@@ -17,15 +17,17 @@ public sealed partial class RenderSceneDocument
     private readonly ForwardScene scene;
     public Vector4 ClearColor { get; }
     public bool ShadowEnabled { get; }
+    public string? ShadowSceneId { get; }
     /// <summary>Mesh/index and texture payload bytes. JSON and GPU driver overhead are separate.</summary>
     public long OwnedBytes { get; }
     public string CanonicalJson { get; }
     public string Sha256 { get; }
-    public int JsonSchemaVersion => scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
+    public int JsonSchemaVersion => ShadowSceneId is not null ? 3 : scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
 
-    private RenderSceneDocument(ForwardScene source, Vector4 clearColor, bool shadowEnabled)
+    private RenderSceneDocument(ForwardScene source, Vector4 clearColor, bool shadowEnabled, string? shadowSceneId)
     {
         ArgumentNullException.ThrowIfNull(source);
+        if (shadowSceneId is not null) RenderLight.ValidateId(shadowSceneId);
         if (!RenderMath.Finite(clearColor)) throw new RenderContractException("SCENE_DOCUMENT_CLEAR");
         if (source.Meshes is null || source.Materials is null || source.Instances is null || source.Camera is null
             || source.Meshes.Any(m => m is null) || source.Materials.Any(m => m is null) || source.Instances.Any(i => i is null))
@@ -56,14 +58,14 @@ public sealed partial class RenderSceneDocument
             Id(instance.SourceEntityId);
             if (instance.MotionIdentity is not null) Id(instance.MotionIdentity);
         }
-        scene = owned; ClearColor = clearColor; ShadowEnabled = shadowEnabled;
+        scene = owned; ClearColor = clearColor; ShadowEnabled = shadowEnabled; ShadowSceneId = shadowSceneId;
         CanonicalJson = RenderSceneDocumentJson.Write(this);
         if (Encoding.UTF8.GetByteCount(CanonicalJson) > MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
         Sha256 = ShaderTypes.Hash(CanonicalJson);
     }
 
-    public static RenderSceneDocument FromScene(ForwardScene scene, Vector4? clearColor = null, bool shadowEnabled = false)
-        => new(scene, clearColor ?? new Vector4(.02f, .025f, .04f, 1), shadowEnabled);
+    public static RenderSceneDocument FromScene(ForwardScene scene, Vector4? clearColor = null, bool shadowEnabled = false, string? shadowSceneId = null)
+        => new(scene, clearColor ?? new Vector4(.02f, .025f, .04f, 1), shadowEnabled, shadowSceneId);
 
     /// <summary>Returns new mutable mesh/index/material arrays for the existing Windows renderer.</summary>
     public ForwardScene ToForwardScene() => Copy(scene);
@@ -73,17 +75,17 @@ public sealed partial class RenderSceneDocument
 
     /// <summary>Checks the Scene and the complete plan together, including generated vertex count and rigid World.</summary>
     public RenderTargetCheckResult Check(RenderAuthoringPlan plan, string target, string? executionProfile = null)
-        => CheckCore(scene, target, executionProfile, ShadowEnabled, plan);
+        => CheckCore(scene, target, executionProfile, ShadowEnabled, plan, ShadowSceneId);
 
     /// <summary>Checks an existing Scene before export; custom programs receive a target diagnostic rather than being discarded.</summary>
     public static RenderTargetCheckResult Check(ForwardScene scene, string target, string? executionProfile = null, bool shadowEnabled = false)
         => CheckCore(scene, target, executionProfile, shadowEnabled, null);
 
     /// <summary>Check caller Scene values against an owned common declaration before any Shader cook.</summary>
-    public static RenderTargetCheckResult Check(ForwardScene scene, RenderAuthoringPlan plan, string target, string? executionProfile = null, bool shadowEnabled = false)
-        => CheckCore(scene, target, executionProfile, shadowEnabled, plan);
+    public static RenderTargetCheckResult Check(ForwardScene scene, RenderAuthoringPlan plan, string target, string? executionProfile = null, bool shadowEnabled = false, string? shadowSceneId = null)
+        => CheckCore(scene, target, executionProfile, shadowEnabled, plan, shadowSceneId);
 
-    private static RenderTargetCheckResult CheckCore(ForwardScene scene, string target, string? profile, bool shadows, RenderAuthoringPlan? plan)
+    private static RenderTargetCheckResult CheckCore(ForwardScene scene, string target, string? profile, bool shadows, RenderAuthoringPlan? plan, string? shadowSceneId = null)
     {
         ArgumentNullException.ThrowIfNull(scene);
         // Scene-only checks use a minimal complete default plan. They do not certify a separately authored plan.
@@ -121,13 +123,25 @@ public sealed partial class RenderSceneDocument
         if (coverage.CanonicalTarget == "webgpu")
         {
             if (scene.Instances.Length > 32) Reject("TARGET_SCENE_INSTANCE_CAPACITY", "The common WebGPU Scene has a fixed instance capacity.", "scene:instances", "1..32", scene.Instances.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            if (shadows) Reject("TARGET_SCENE_SHADOW_UNSUPPORTED", "The common WebGPU Scene does not execute directional Shadow maps.", "scene:shadow", "ShadowEnabled=false", "true");
-            if (scene.DirectionalShadowSelectionCamera is not null) Reject("TARGET_SCENE_SHADOW_SELECTION_UNSUPPORTED", "The common WebGPU Scene has no directional Cascade selection input.", "scene:shadow-selection-camera", "null", "declared");
+            if (shadows && plan.InspectShadows().Length == 0) Reject("TARGET_SCENE_SHADOW_UNSUPPORTED", "The common WebGPU Scene does not execute directional Shadow maps.", "scene:shadow", "ShadowEnabled=false", "true");
+            if (scene.DirectionalShadowSelectionCamera is not null && !plan.InspectShadows().Any(s => s.Definition.IsCascaded)) Reject("TARGET_SCENE_SHADOW_SELECTION_UNSUPPORTED", "The common WebGPU Scene has no directional Cascade selection input.", "scene:shadow-selection-camera", "null", "declared");
             if (!plan.UsesMotion && scene.Camera.JitterPixels != Vector2.Zero) Reject("TARGET_SCENE_CAMERA_JITTER_UNSUPPORTED", "The common WebGPU Scene does not apply extent-dependent Camera jitter.", "scene:camera", "JitterPixels=(0,0)", scene.Camera.JitterPixels.ToString());
             foreach (var material in scene.Materials)
             {
                 if (material.Blend != ForwardMaterialBlend.Opaque) Reject("TARGET_SCENE_BLEND_UNSUPPORTED", "The common WebGPU Scene implements opaque default PBR composition.", "material:" + material.Id, "Opaque", material.Blend.ToString());
             }
+        }
+        foreach (var shadow in plan.InspectShadows())
+        {
+            if (!shadows || shadowSceneId != shadow.Definition.SceneId)
+                Reject("AUTHORING_SHADOW_SCENE_ID", "An owned Shadow producer must name the explicitly enabled Scene document.", "shadow:" + shadow.Id, shadow.Definition.SceneId, shadowSceneId ?? "missing ShadowSceneId");
+            if (shadow.Definition.IsCascaded && !shadow.Definition.MatchesSelectionView(scene.DirectionalShadowSelectionCamera ?? scene.Camera))
+                Reject("RENDER_SHADOW_CASCADE_VIEW_MISMATCH", "Cascade selection must match its captured Camera.", "shadow:" + shadow.Id, "captured selection View", "changed Camera");
+        }
+        if (plan.InspectShadows().Length != 0)
+        {
+            try { RenderAuthoringShadowGeometry.Validate(scene, plan); }
+            catch (RenderContractException error) { Reject(error.Code, "Shadow casters require affine finite conservative clip bounds.", "scene:shadow-casters", "w=1; absolute envelope <= float.MaxValue/64", error.Code); }
         }
         ValidateMaterialBindings(scene, plan, coverage.CanonicalTarget, Reject);
         foreach (var layer in plan.InspectLayers())
@@ -178,7 +192,7 @@ public sealed partial class RenderSceneDocument
 
     private string ToWebGpuPacketJsonCore(RenderAuthoringPlan? plan, ForwardBinding? binding, string? resetReason)
     {
-        bool motion = plan?.UsesMotion == true;
+        bool motion = plan?.UsesMotion == true; bool shadow = plan?.InspectShadows().Length > 0;
         if (motion && binding is null) throw new RenderContractException("SCENE_DOCUMENT_MOTION_BINDING_REQUIRED");
         var check = plan is null ? Check("webgpu", RenderTargetSupport.RenderAuthoringWebGpuProfile) : Check(plan, "webgpu", RenderTargetSupport.RenderAuthoringWebGpuProfile);
         if (!check.CanExecute) throw new RenderContractException(check.Diagnostics.First().Code);
@@ -201,7 +215,7 @@ public sealed partial class RenderSceneDocument
                     var program = plan!.InspectMaterialPrograms().Single(p => p.Id == materialBinding.ProgramId);
                     WritePacketBinding(writer, materialBinding, program.Fragment);
                 }
-                else if (JsonSchemaVersion == 2 || motion) writer.WriteNull("program");
+                else if (JsonSchemaVersion >= 2 || motion || shadow) writer.WriteNull("program");
                 writer.WriteEndObject();
             }
             writer.WriteEndArray(); writer.WriteStartObject("frame");
@@ -210,6 +224,14 @@ public sealed partial class RenderSceneDocument
                 camera.Eye.X, camera.Eye.Y, camera.Eye.Z, camera.Exposure, camera.ViewDirection.X, camera.ViewDirection.Y, camera.ViewDirection.Z, camera.Orthographic ? 1 : 0,
                 direction.X, direction.Y, direction.Z, camera.LightIntensity, camera.LightColor.X, camera.LightColor.Y, camera.LightColor.Z, camera.Ambient, 0, 1, 0, .001f]);
             RenderSceneDocumentJson.Numbers(writer, "clear", [ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W]);
+            if (shadow)
+            {
+                writer.WriteStartObject("shadow"); writer.WriteString("sceneId", ShadowSceneId);
+                if (plan!.InspectShadows().Single().Definition.IsCascaded)
+                    RenderSceneDocumentJson.Numbers(writer, "selectionView", RenderSceneDocumentJson.Matrix(RenderDirectionalShadow.SelectionViewFor(scene.DirectionalShadowSelectionCamera ?? camera)));
+                else writer.WriteNull("selectionView");
+                writer.WriteEndObject();
+            }
             if (motion)
             {
                 writer.WriteStartObject("motion"); writer.WriteStartObject("binding");
@@ -223,6 +245,7 @@ public sealed partial class RenderSceneDocument
             {
                 var material = scene.Materials[instance.MaterialIndex]; Matrix4x4.Invert(instance.World, out var inverse); var normal = Matrix4x4.Transpose(inverse);
                 writer.WriteStartObject(); writer.WriteString("meshId", scene.Meshes[instance.MeshIndex].Id); writer.WriteString("materialId", material.Id); writer.WriteNumber("objectId", instance.ObjectId);
+                if (shadow) writer.WriteBoolean("castShadow", instance.CastShadow);
                 if (motion) { writer.WriteString("sourceEntityId", instance.SourceEntityId); writer.WriteString("motionIdentity", instance.MotionIdentity); }
                 RenderSceneDocumentJson.Numbers(writer, "values", [..RenderSceneDocumentJson.Matrix(instance.World), normal.M11, normal.M12, normal.M13, 0, normal.M21, normal.M22, normal.M23, 0,
                     normal.M31, normal.M32, normal.M33, 0, material.BaseColorLinear.X, material.BaseColorLinear.Y, material.BaseColorLinear.Z, material.BaseColorLinear.W,
@@ -233,7 +256,7 @@ public sealed partial class RenderSceneDocument
         });
         return RenderSceneDocumentJson.Json(writer =>
         {
-            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", motion ? 4 : JsonSchemaVersion == 2 ? 3 : 2); writer.WriteString("sceneCanonicalJson", body); writer.WriteString("sceneSha256", ShaderTypes.Hash(body));
+            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", shadow ? 5 : motion ? 4 : JsonSchemaVersion == 2 ? 3 : 2); writer.WriteString("sceneCanonicalJson", body); writer.WriteString("sceneSha256", ShaderTypes.Hash(body));
             writer.WritePropertyName("scene"); writer.WriteRawValue(body); writer.WriteEndObject();
         });
     }

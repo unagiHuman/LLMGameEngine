@@ -153,7 +153,7 @@ WebGPU 用の共通物理配置 map を wrapper・所有 manifest・Browser exec
 
 ## その後の実装順
 
-共通宣言／診断と物理配置、Shader IR／資源更新／FXAA、完全GBuffer／全精度SurfaceUv／固定グリッド生成頂点Motion、選択Layer Color／Depthと明示合成、owned LightingBindingsと汎用Color／Compute HDR Cubeを土台として、次は実Shadow producer／caster packet → 任意GameのWASM／Browser Host／公開SDKと進める。GBuffer lighting内Cubeとreflection probe producerの共通接続も後続とする。透明Material MRT／OIT、GBuffer MaterialField、他layoutと新Windows共通adapter、任意mesh／skinのMotion、disocclusionも後続とする。Browser Hostの一般化は独立した工程として並行できる。
+共通宣言／診断と物理配置、Shader IR／資源更新／FXAA、完全GBuffer／全精度SurfaceUv／固定グリッド生成頂点Motion、選択Layer Color／Depthと明示合成、owned LightingBindings、汎用Color／Compute HDR Cube、実Shadow producer／caster packetを土台として、次はprimary GBuffer／選択Layerのowned baked Cube・共通IBL → 任意GameのWASM／Browser Host／公開SDKと進める。Scene reflection probeのcapture／更新producerは独立した後続工程とする。透明Material MRT／OIT、GBuffer MaterialField、他layoutと新Windows共通adapter、任意mesh／skinのMotion、disocclusionも後続とする。Browser Hostの一般化は独立した工程として並行できる。
 
 固定グリッド以外の生成頂点Motionは、既存の「generatedはrigid correspondence対象外」という条件を外すだけでは実装にならない。今回のhelperは明示されたnormalizedUV／固定index順／identityWorldとNumericHistoryを使う。任意meshやskinには、その形状の前成功vertex／対応を現在の可視画素へ結ぶ別の明示契約が必要である。
 
@@ -162,3 +162,17 @@ WebGPU 用の共通物理配置 map を wrapper・所有 manifest・Browser exec
 - 形状時刻には `HistoryClock`、数値状態には `NumericHistoryInputUniform` のroleを使う。通常UniformのMaterial／照明appearance resetとView／Sharedの区別を維持する。
 
 各工程は少数の共通 Scene と今回の変更に直結する成功・失敗経路で確認する。海の FFT、泡輸送、水光学、大気はこれらの共通 Shader／Compute／Material／History を使って最後に接続する。Windows CoreCLR／Vulkan、数値契約、既存性能予算を維持する。全 Target 認証、外部 HTTPS、長期性能、海の品質完成は個別に確認する。
+
+## 汎用 Shadow producer／caster packet の追加
+
+2026-10-11、最新 `origin/main` の `af23924` を競合なく取り込み、共通 `RenderAuthoringBuilder.Shadow`／`RenderAuthoringSample.Shadow` をLinux Cook・executor・通常公開へ接続した。契約は [汎用 Shadow](../spec/webgpu-shadow-v1.md)、証拠は [completion.json](../artifacts/webgpu-linux/shadow-20261011/completion.json)。特定Sceneへの分岐は持たない。
+
+- Plan schema8／typed Scene3／browser packet5でowned directional producer、明示Scene ID、Cascade選択Camera、instanceごとの `castShadow` を保持する。既存schemaとunshadowed canonical hashは維持する。単一map／1～4 Cascade、Nearest／Interpolated、radius0/1 PCFを既存共通Shader式で使う。
+- R32Float arrayの成功済み／候補を別々に持ち、Depth32Float scratchと独立VP64 Uniformで全Cascadeを毎frame描く。実WGSL reflectionの頂点locationを使用し、異なるmap sizeのpaddingまでclear1する。CasterはLayer選択と独立し、生成Meshは同frameで検証済みの `safe.back` をprimary rasterと共有する。
+- Color／numeric Computeはv4の一つのarray bindingと80／384B metadataを使う。primary／Layer照明はLight UBO2/6、Shadow UBO2/7、Shadow array2/8を共有する。Cube＋六Storageのread-only arenaを併用でき、Storage上限8、256MiB owner予算、全精度depthを維持する。追加sampler／optional featureは不要。
+- 作者宣言／所有hash／Uniform bytes／Scene／選択Camera／caster affine bounds／device capacityを事前診断する。Shadowの `WhenInputsChange` とpre-raster循環は拒否する。scope／numeric receipt／commit失敗でも成功済みShadow array・numeric bytes・生成頂点・Historyを保持し、retryで一度だけ更新する。Scene交換の成功・失敗と部分allocation回収も確認した。
+- [host15項目](../artifacts/webgpu-linux/shadow-20261011/host-final/site/build-report.json) と [Node539項目](../artifacts/webgpu-linux/shadow-20261011/node-complete.json) が全成功。Shadow49項目は539項目に含む。Build警告／error0、初回成功Cookは新Shader compile／process6／6、data変更・最終warmは0／0。[通常Target check](../artifacts/webgpu-linux/shadow-20261011/target-check.json) はcanExecute=true／diagnostics0。[通常公開](../artifacts/webgpu-linux/shadow-20261011/published/build-report.json) は同じPlan／manifest hash、compile／process0／0、source12moduleがbyte一致した。
+
+生成Meshのfixture World／caster mask、WGSL vertex locationの対応、resources配列省略の初回失敗と修正前reportは保持する。意図したcompiler負例も保存した。今回Shadow fixtureはMotion／static reuseを有効にしていないため、それらとShadowを同時使用するrollbackは別途確認が必要。既存Motion／reuseの独立検証は統合539項目に含む。実GPU／画面／PCF数値／画質／時間／driver memoryは未検証。opaque depth caster以外のalpha／透明coverage、Point／Spot Shadow、新Windows共通adapterは後続とする。
+
+次の最小工程は、既存 `GBufferLightingBound`／`LayerBound` のowned baked diffuse／specular Cubeを、Vulkan内の既存graph-level IBL式から切り出す共通helperへ接続すること。共通helperは既存 `MaterialEnvironment` と同名にせず、既存Vulkan APIをforwardしてIR／式の互換性を保つ。group2/b1～4をmanual array samplingへlowerし、b5 samplerを除去、Light／Shadow b6～8と320B author UBOを維持する。primary／Layerの同asset共有、HalfUV＋Shadowとのbinding共存、data-only変更時のcache再利用、失敗保持を確認する。Scene probe capture／更新までをこの工程の完了条件には含めない。

@@ -19,9 +19,10 @@ public static partial class RenderSceneDocumentJson
         try
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); var root = document.RootElement;
-            Fields(root, "schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera");
             int schema = root.GetProperty("schemaVersion").GetInt32();
-            if (schema is not (1 or 2) || Text(root, "format") != "render-scene-v1") throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
+            string[] fields = ["schemaVersion", "format", "clear", "shadowEnabled", "meshes", "materials", "instances", "camera", "directionalShadowSelectionCamera"];
+            Fields(root, schema == 3 ? fields.Append("shadowSceneId").ToArray() : fields);
+            if (schema is not (1 or 2 or 3) || Text(root, "format") != "render-scene-v1") throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             long bytes = 0;
             var meshes = Array(root, "meshes", 1, 128).Select(mesh =>
             {
@@ -35,12 +36,12 @@ public static partial class RenderSceneDocumentJson
             }).ToArray();
             var materials = Array(root, "materials", 1, 128).Select(material =>
             {
-                if (schema == 2) Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter", "programBinding");
+                if (schema >= 2) Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter", "programBinding");
                 else Fields(material, "id", "baseColorLinear", "metallic", "roughness", "baseColorSrgbRgba", "assetSha256", "sourceSymbol", "blend", "baseTexture", "importSourceSha256", "importTextureSha256", "importAdapter");
                 byte[] pixel = Base64(material.GetProperty("baseColorSrgbRgba"), 4); if (pixel.Length != 4) throw new RenderContractException("MATERIAL_UNSUPPORTED");
                 var texture = material.GetProperty("baseTexture").ValueKind == JsonValueKind.Null ? null : ReadTexture(material.GetProperty("baseTexture"));
                 bytes = Budget(bytes, texture?.LogicalBytes ?? 4);
-                var binding = schema == 2 && material.GetProperty("programBinding").ValueKind != JsonValueKind.Null ? ReadBinding(material.GetProperty("programBinding")) : null;
+                var binding = schema >= 2 && material.GetProperty("programBinding").ValueKind != JsonValueKind.Null ? ReadBinding(material.GetProperty("programBinding")) : null;
                 bytes = Budget(bytes, binding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0);
                 return new ForwardMaterial(Text(material, "id"), Vector4Value(material, "baseColorLinear"), Number(material, "metallic"), Number(material, "roughness"), pixel, Text(material, "assetSha256"), Text(material, "sourceSymbol"))
                 { Blend = EnumValue<ForwardMaterialBlend>(material, "blend"), BaseTexture = texture, ProgramBinding = binding, ImportSourceSha256 = NullableText(material, "importSourceSha256"), ImportTextureSha256 = NullableText(material, "importTextureSha256"), ImportAdapter = NullableText(material, "importAdapter") };
@@ -55,7 +56,7 @@ public static partial class RenderSceneDocumentJson
             }).ToArray();
             var selection = root.GetProperty("directionalShadowSelectionCamera");
             var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection) };
-            var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean());
+            var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), schema == 3 ? Text(root, "shadowSceneId") : null);
             if (result.JsonSchemaVersion != schema) throw new RenderContractException("SCENE_DOCUMENT_SCHEMA");
             return result;
         }
@@ -68,6 +69,7 @@ public static partial class RenderSceneDocumentJson
         var scene = document.OwnedScene;
         writer.WriteStartObject(); writer.WriteNumber("schemaVersion", document.JsonSchemaVersion); writer.WriteString("format", "render-scene-v1");
         Numbers(writer, "clear", [document.ClearColor.X, document.ClearColor.Y, document.ClearColor.Z, document.ClearColor.W]); writer.WriteBoolean("shadowEnabled", document.ShadowEnabled);
+        if (document.ShadowSceneId is not null) writer.WriteString("shadowSceneId", document.ShadowSceneId);
         writer.WriteStartArray("meshes");
         foreach (var mesh in scene.Meshes)
         {
@@ -84,7 +86,7 @@ public static partial class RenderSceneDocumentJson
             writer.WriteString("assetSha256", material.AssetSha256); writer.WriteString("sourceSymbol", material.SourceSymbol); writer.WriteString("blend", material.Blend.ToString());
             if (material.BaseTexture is null) writer.WriteNull("baseTexture"); else Texture(writer, "baseTexture", material.BaseTexture);
             writer.WriteString("importSourceSha256", material.ImportSourceSha256); writer.WriteString("importTextureSha256", material.ImportTextureSha256); writer.WriteString("importAdapter", material.ImportAdapter);
-            if (document.JsonSchemaVersion == 2) { if (material.ProgramBinding is null) writer.WriteNull("programBinding"); else WriteBinding(writer, material.ProgramBinding); }
+            if (document.JsonSchemaVersion >= 2) { if (material.ProgramBinding is null) writer.WriteNull("programBinding"); else WriteBinding(writer, material.ProgramBinding); }
             writer.WriteEndObject();
         }
         writer.WriteEndArray(); writer.WriteStartArray("instances");

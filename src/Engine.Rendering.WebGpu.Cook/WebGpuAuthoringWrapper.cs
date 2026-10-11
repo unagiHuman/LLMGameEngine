@@ -15,6 +15,7 @@ internal static class WebGpuAuthoringWrapper
             throw Fail("The generated authoring function is not the exact wrapper prefix.");
         string suffix = wrapped[prefix.Length..];
         suffix = WebGpuCubeShader.LowerSuffix(suffix, layout);
+        suffix = WebGpuShadowShader.LowerGenericSuffix(suffix, layout);
         const string uniformDeclaration = "[[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;";
         if (suffix.Split(uniformDeclaration, StringSplitOptions.None).Length != 2)
             throw Fail("The legacy wrapper must declare exactly one author Uniform binding.");

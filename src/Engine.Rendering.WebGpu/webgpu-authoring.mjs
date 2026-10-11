@@ -10,6 +10,7 @@ import {validateLayerMetadata,validateLayerFrame,selectedLayerObjects,prepareLay
 import {validateLightingMetadata,prepareLightingBindings,lightingUniformBytes} from './webgpu-lighting.mjs';
 
 import {validateCubeMetadata,checkCubeLimits,prepareCubes} from './webgpu-cubes.mjs';
+import {validateShadowMetadata,shadowOwnedBytes,validateShadowFrame,prepareShadows,encodeShadows,commitShadows,shadowKinds,shadowView,shadowUniformValues} from './webgpu-shadows.mjs';
 
 const profile = 'render-authoring-webgpu-v1';
 const finite = v => Number.isFinite(v) && Number.isFinite(Math.fround(v));
@@ -34,15 +35,18 @@ async function validateManifest(m) {
   if(m.layers)metadata.layers=m.layers;
   if(m.lightingBindings)metadata.lightingBindings=m.lightingBindings;
   if(m.cubes)metadata.cubes=m.cubes;
+  if(m.shadows)metadata.shadows=m.shadows;
+  if(m.shadowBindings)metadata.shadowBindings=m.shadowBindings;
   if(typeof m.executionMetadataJson!=='string'||await hash(encode(m.executionMetadataJson))!==m.executionMetadataSha256||!same(JSON.parse(m.executionMetadataJson),metadata))throw fail('WEBGPU_AUTHORING_METADATA_HASH');
   const p=m.plan;
-  if(![1,2,3,4,5,6,7].includes(p.schemaVersion)||!['forward-v1','deferred-surface-v1'].includes(p.geometry)||!Array.isArray(p.passes)||p.passes.length>24||m.passes.length!==p.passes.length||(p.buffers||[]).length>24||(p.histories||[]).length>4||(p.geometryInputs||[]).length>16)throw fail('WEBGPU_AUTHORING_PLAN');
+  if(![1,2,3,4,5,6,7,8].includes(p.schemaVersion)||!['forward-v1','deferred-surface-v1'].includes(p.geometry)||!Array.isArray(p.passes)||p.passes.length>24||m.passes.length!==p.passes.length||(p.buffers||[]).length>24||(p.histories||[]).length>4||(p.geometryInputs||[]).length>16)throw fail('WEBGPU_AUTHORING_PLAN');
   if(new Set(p.passes.map(r=>r.id)).size!==p.passes.length||new Set(m.passes.map(a=>a.id)).size!==m.passes.length)throw fail('WEBGPU_AUTHORING_PASS_ID');
   const cubes=await validateCubeMetadata(m);
+  await validateShadowMetadata(m);
   await validateLightingMetadata(m);
   await validateGBufferMetadata(m);
   validateLayerMetadata(m);
-  const producer=new Map(),seen=new Set(['dummy','extracted','depth','objectId',...cubes.map(a=>a.resource),...(p.histories||[]).map(h=>h.resource)]);
+  const producer=new Map(),seen=new Set(['dummy','extracted','depth','objectId',...cubes.map(a=>a.resource),...(p.shadows||[]).map(a=>a.resource),...(p.histories||[]).map(h=>h.resource)]);
   if(m.gbuffer){seen.add('gbuffer-'+m.gbuffer.id);seen.add(m.gbuffer.guidesResourceId);if(hasGBufferSurfaceUv(m))seen.add(m.gbuffer.surfaceUvResourceId);}
   for(const layer of p.layers||[]){seen.add('layer-gbuffer-'+layer.id);seen.add(layer.depthResource);}
   for(let i=0;i<p.passes.length;i++){
@@ -77,7 +81,7 @@ async function validateManifest(m) {
     if(r.kind!=='compute'||r.outputSpace!=='None'||!state.some(h=>h.space==='None')||state.some(h=>h.resetScope==='View')||histories.some(h=>h.space!=='None'&&h.resetScope!=='View'))throw fail('WEBGPU_AUTHORING_HISTORY_SCOPE');
   }
   const layerInputs=new Set((p.layers||[]).flatMap(l=>[l.depthResource,'layer-gbuffer-'+l.id]));
-  const closure=new Set(),visit=id=>{const r=producer.get(id);if(!r){if(!seen.has(id)||id==='extracted'||id==='depth'||id==='objectId'||id===m.gbuffer?.guidesResourceId||id===m.gbuffer?.surfaceUvResourceId||id==='gbuffer-'+m.gbuffer?.id||layerInputs.has(id))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);return;}if(closure.has(r.id))return;if(!['compute','copy'].includes(r.kind))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);closure.add(r.id);for(const x of [r.input,r.auxiliaryInput,...Object.values(r.samples||{}).map(s=>s.resource)].filter(Boolean))visit(x);};
+  const closure=new Set(),visit=id=>{const r=producer.get(id);if(!r){if(!seen.has(id)||id==='extracted'||id==='depth'||id==='objectId'||id===m.gbuffer?.guidesResourceId||id===m.gbuffer?.surfaceUvResourceId||id==='gbuffer-'+m.gbuffer?.id||layerInputs.has(id)||p.shadows?.some(s=>s.resource===id))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);return;}if(closure.has(r.id))return;if(!['compute','copy'].includes(r.kind))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);closure.add(r.id);for(const x of [r.input,r.auxiliaryInput,...Object.values(r.samples||{}).map(s=>s.resource)].filter(Boolean))visit(x);};
   for(const g of p.geometryInputs||[])visit(g.resource);
   if(p.passes.some(r=>closure.has(r.id)&&r.updateMode==='WhenInputsChange'))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY');
   for(const f of p.materialInputs||[]){const b=(p.buffers||[]).find(b=>b.resource===f.resource);if(!b||b.format!=='Rgba32Float'||b.lifetime!=='Retained'||b.extent.width!==f.width||b.extent.height!==f.height)throw fail('WEBGPU_MATERIAL_FIELD_BINDING');visit(f.resource);}
@@ -112,7 +116,7 @@ function drawSceneRaster(host,owner,raster,frame,uv=false,context=null){
 function allocationBudget(m,w,h,device,sceneBytes=0,cubes=[]) {
   checkCubeLimits(cubes,device,m);
   checkGBufferLimits(m,device);
-  const p=m.plan;let storage=0,owned=52+cubes.reduce((sum,a)=>sum+a.logicalBytes,0);
+  const p=m.plan;let storage=0,owned=52+cubes.reduce((sum,a)=>sum+a.logicalBytes,0)+shadowOwnedBytes(m,device);
   const bound=(e,c=4,copies=2)=>{const [x,y]=extent(e,w,h);if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||y<1||!c||x*y*c*4>device.limits.maxStorageBufferBindingSize)throw fail('WEBGPU_AUTHORING_EXTENT');return x*y*c*4*copies;};
   owned+=bound({width:w,height:h})+48;
   for(const b of p.buffers||[]){storage+=bound(b.extent,channels(b.format),1);owned+=bound(b.extent,channels(b.format),b.lifetime==='FrameTransient'?1:2)+48;}
@@ -220,12 +224,12 @@ class Owner {
   async initialize() {
     const m=this.manifest,p=this.plan;
     const cubes=await validateManifest(m);
-    if(p.geometryInputs?.some(g=>g.worldGrid)||p.layers?.length){
-      if(!this.host.sceneAssets?.scene)throw fail(p.layers?.length?'WEBGPU_LAYER_SCENE_REQUIRED':'WEBGPU_WORLD_GRID_SCENE_REQUIRED');
+    if(p.geometryInputs?.some(g=>g.worldGrid)||p.layers?.length||p.shadows?.length){
+      if(!this.host.sceneAssets?.scene)throw fail(p.shadows?.length?'WEBGPU_SHADOW_SCENE_REQUIRED':p.layers?.length?'WEBGPU_LAYER_SCENE_REQUIRED':'WEBGPU_WORLD_GRID_SCENE_REQUIRED');
       validateSceneAgainstPlan(this.host.sceneAssets.scene,m);
     }
     this.reuse=new ComputeReuseState(p,m.cubes);
-    if(m.schemaVersion!==1||m.profile!==profile||!p||![1,2,3,4,5,6,7].includes(p.schemaVersion)||!Array.isArray(p.passes)||p.passes.length>24)throw fail('WEBGPU_AUTHORING_MANIFEST');
+    if(m.schemaVersion!==1||m.profile!==profile||!p||![1,2,3,4,5,6,7,8].includes(p.schemaVersion)||!Array.isArray(p.passes)||p.passes.length>24)throw fail('WEBGPU_AUTHORING_MANIFEST');
     const w=this.host.width,h=this.host.height;this.width=w;this.height=h;
     const {storage,owned}=allocationBudget(m,w,h,this.device,this.host.sceneAssets?.logicalBytes||0,cubes);
     this.storageBytes=storage;this.expectedOwnedBytes=owned;
@@ -268,6 +272,7 @@ class Owner {
     await prepareGBuffer(this);
     await prepareLayers(this);
     prepareLightingBindings(this);
+    await prepareShadows(this);
     for(const metadata of m.materialPrograms||[]){
       if(m.gbuffer){this.materialPrograms.set(metadata.id,await prepareGBufferMaterial(this,metadata));continue;}
       const a=metadata.artifact;if(!/^[a-zA-Z0-9_.-]+\.wgsl$/.test(a.wgsl))throw fail('WEBGPU_AUTHORING_ARTIFACT_PATH');
@@ -298,7 +303,7 @@ class Owner {
       if(bindings.some(b=>b.kind==='sampled-texture')) {
         if(metadata.requiresDepth&&!this.depth)throw fail('WEBGPU_VIEW_DEPTH_BINDING');
         const group=this.device.createBindGroupLayout({entries:bindings.map(b=>({binding:b.binding,visibility:GPUShaderStage.COMPUTE,
-          ...(b.kind==='sampled-texture'?{texture:{sampleType:metadata.samples.some(s=>s.binding===b.binding&&s.kind==='motion2D')?'uint':'unfilterable-float',viewDimension:metadata.samples.some(s=>s.binding===b.binding&&s.kind==='textureCube')?'2d-array':'2d'}}:{buffer:{type:b.kind==='uniform-buffer'?'uniform':b.kind==='storage-buffer'?'storage':'read-only-storage',minBindingSize:b.minBindingSize||0}})}))});
+          ...(b.kind==='sampled-texture'?{texture:{sampleType:metadata.samples.some(s=>s.binding===b.binding&&s.kind==='motion2D')?'uint':'unfilterable-float',viewDimension:metadata.samples.some(s=>s.binding===b.binding&&(s.kind==='textureCube'||shadowKinds.has(s.kind)))?'2d-array':'2d'}}:{buffer:{type:b.kind==='uniform-buffer'?'uniform':b.kind==='storage-buffer'?'storage':'read-only-storage',minBindingSize:b.minBindingSize||0}})}))});
         layout=this.device.createPipelineLayout({bindGroupLayouts:[group]});
       }
       pass.pipeline=await this.device.createComputePipelineAsync({label:recipe.id,layout,compute:{module,entryPoint:'authoredMain'}});
@@ -356,9 +361,10 @@ class Owner {
   group(pass) {
     const m=pass.metadata,r=pass.recipe,out=this.resources.get(r.output),data=new Float32Array(passUniformByteSize(m)/4);
     for(const u of m.uniforms)data.set(pass.uniforms[u.name],u.offset);
-    for(const s of m.samples){const a=['depth2D','motion2D'].includes(s.kind)?{width:this.width,height:this.height,channels:1}:s.kind==='textureCube'?this.cubes.get(s.resource):this.resources.get(s.resource);if(!a)throw fail('WEBGPU_AUTHORING_SAMPLE',s.resource);data.set([a.width,a.height,s.kind==='textureCube'?a.mipCount:1,s.filter==='Linear'?1:0,s.address==='Repeat'?1:0,a.channels],s.uniformOffset);}
+    for(const s of m.samples){const a=['depth2D','motion2D'].includes(s.kind)?{width:this.width,height:this.height,channels:1}:s.kind==='textureCube'?this.cubes.get(s.resource):shadowKinds.has(s.kind)?{width:this.shadows.get(s.resource)?.metadata.arraySize,height:this.shadows.get(s.resource)?.metadata.arraySize,channels:1}:this.resources.get(s.resource);if(!a)throw fail('WEBGPU_AUTHORING_SAMPLE',s.resource);data.set([a.width,a.height,s.kind==='textureCube'?a.mipCount:1,s.filter==='Linear'?1:0,s.address==='Repeat'?1:0,a.channels],s.uniformOffset);}
     if(pass.arena)for(const s of m.samples)if(s.binding===pass.arena.binding){const slice=pass.arena.slices.find(a=>a.resource===s.resource);data.set([slice.baseWord%65536,Math.floor(slice.baseWord/65536)],s.uniformOffset+6);}
     if(m.viewUniformFloatCount)writeCurrentView(data,m.uniformFloatCount+m.samples.length*16,m.viewUniformFloatCount,this.view);
+    if(m.shadowUniformFloatCount){const sample=m.samples.find(s=>shadowKinds.has(s.kind));data.set(shadowUniformValues(this.shadows.get(sample.resource).metadata.declaration),m.shadowUniformOffset);}
     this.device.queue.writeBuffer(pass.values,0,data);
     const params=new ArrayBuffer(64);new Uint32Array(params).set([this.width,this.height,out.width,out.height,0,0,out.channels,0]);this.device.queue.writeBuffer(pass.params,0,new Uint8Array(params));
     const resource=b=>{
@@ -368,7 +374,7 @@ class Owner {
       if(b.binding===3)return {buffer:pass.values};
       if(b.binding===m.motionTableBinding)return {buffer:this.motionTable};
       if(b.binding===pass.arena?.binding)return {buffer:this.readOnlyArena};
-      if(b.binding>=5){const s=m.samples.find(x=>x.binding===b.binding);if(s)return s.kind==='depth2D'?this.depth.createView():s.kind==='motion2D'?this.host.ids.createView():s.kind==='textureCube'?this.cubes.get(s.resource).view:{buffer:this.current(s.resource)};}
+      if(b.binding>=5){const s=m.samples.find(x=>x.binding===b.binding);if(s)return s.kind==='depth2D'?this.depth.createView():s.kind==='motion2D'?this.host.ids.createView():s.kind==='textureCube'?this.cubes.get(s.resource).view:shadowKinds.has(s.kind)?shadowView(this,s.resource):{buffer:this.current(s.resource)};}
       if(id)return {buffer:this.current(id)};
       throw fail('WEBGPU_AUTHORING_BINDING',r.id+' binding '+b.binding);
     };
@@ -477,11 +483,12 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     let scopes=true;
     this.device.pushErrorScope('validation');this.device.pushErrorScope('out-of-memory');
     try {
-      if(owner.motionTable||owner.layers.size)frame=clone(frame);
+      if(owner.motionTable||owner.layers.size||owner.shadows.size)frame=clone(frame);
       if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>32||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
       if(this.sceneAssets)validateForwardFrame(frame,this.sceneAssets.scene.materials);
       validateWorldGridFrame(frame,owner.plan.geometryInputs);
       validateLayerFrame(frame,owner.plan.layers);
+      validateShadowFrame(frame,this.sceneAssets?.scene,owner.manifest,owner.shadowBounds);
       if(owner.gbuffer||owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       const motion=owner.motionTable?prepareMotionFrame(this,owner,frame):null;
       owner.beginHistoryFrame(motion);
@@ -496,6 +503,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       owner.encodeGuard(encoder,preOutputs,false,timing);owner.encodeGuard(encoder,new Set([...owner.safe.values()].map(x=>x.resource)),true,timing);
       this.device.queue.submit([encoder.finish()]);await owner.receiptValid();
       encoder=this.device.createCommandEncoder({label:'common-scene-and-post'});
+      encodeShadows(owner,encoder,frame,timing);
       const attachments=owner.gbuffer?owner.gbuffer.planes.map(t=>({view:t.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}))
         :[{view:this.hdr.createView(),loadOp:'clear',storeOp:'store',clearValue:frame.clear||[.055,.095,.14,1]}];
       attachments.push({view:this.ids.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]});
@@ -543,6 +551,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       const commitOom=await this.device.popErrorScope(),commitValidation=await this.device.popErrorScope();scopes=false;if(commitOom||commitValidation)throw commitOom||commitValidation;
       for(const r of owner.resources.values())if(r.front!==r.back&&!owner.reuse.reusedResources.has(r.id))[r.front,r.back]=[r.back,r.front];for(const g of owner.safe.values())[g.front,g.back]=[g.back,g.front];owner.frames++;
       if(owner.depth)[owner.depth,owner.depthAccepted]=[owner.depthAccepted,owner.depth];
+      commitShadows(owner);
       owner.commitHistoryFrame(motion);
       owner.reuse.commit();
       if(motion){owner.motionPrevious=motion.current;owner.motionObservation={...motion.observation,frames:owner.frames,generation:owner.generation};if(present)this.report.motion=clone(owner.motionObservation);}
@@ -556,6 +565,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(v[16+i*4+j]-rows[i][j])>1e-4)throw fail('WEBGPU_AUTHORING_NORMAL_WORLD_REQUIRED');
   }
   inspectMotion(){return this.authoring?.motionObservation?clone(this.authoring.motionObservation):null;}
+  inspectShadows(){return [...(this.authoring?.shadows?.values()||[])].map(p=>({id:p.metadata.id,resource:p.metadata.resource,mapCount:p.metadata.mapCount,arraySize:p.metadata.arraySize,generation:p.generation,contentSha256:p.metadata.contentSha256}));}
   inspectHistory(){return (this.authoring?.histories||[]).map(r=>({id:r.definition.id,resource:r.id,resetScope:r.definition.resetScope,valid:r.valid,frames:r.frames,generation:r.generation,resetReason:r.resetReason,width:r.width,height:r.height}));}
   async readBuffer(id) {
     if(this.busy||this.applying||this.preparing||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');const r=this.authoring.resources.get(id);if(!r||r.lifetime==='FrameTransient')throw fail('WEBGPU_AUTHORING_TRANSIENT_READ',id);this.reading=true;

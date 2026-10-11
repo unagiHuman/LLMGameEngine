@@ -77,14 +77,15 @@ public static partial class WebGpuRenderAuthoring
             products.Add(pass.Id, (result, receipt));
         }
         var materials = await CookMaterials(plan, cooker, directory, materialSources, cancellationToken).ConfigureAwait(false);
-        byte[] manifest = WriteManifest(plan, products, materials);
+        var shadowProducts = await CookShadows(plan, cooker, directory, cancellationToken).ConfigureAwait(false);
+        byte[] manifest = WriteManifest(plan, products, materials, shadowProducts);
         if (manifest.Length > MaximumManifestBytes) throw new WebGpuShaderCookException("WEBGPU_AUTHORING_MANIFEST_BOUNDS", "The executor manifest exceeds the existing 8 MiB authoring bound.");
         cancellationToken.ThrowIfCancellationRequested(); WebGpuShaderCooker.RefuseRedirected(directory); Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, ManifestFileName); WebGpuShaderCooker.RefuseRedirected(path);
         string candidate = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         await File.WriteAllBytesAsync(candidate, manifest, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested(); File.Move(candidate, path, overwrite: true);
-        return new(path, plan.Sha256, WebGpuShaderCooker.Hash(manifest), products.Values.Concat(materials.Values).Select(p => p.Receipt).ToArray());
+        return new(path, plan.Sha256, WebGpuShaderCooker.Hash(manifest), products.Values.Concat(materials.Values).Concat(shadowProducts.Values).Select(p => p.Receipt).ToArray());
     }
 
     private static void ValidateExecutorBindings(RenderAuthoringPass pass, WebGpuShaderResult result)
@@ -92,12 +93,12 @@ public static partial class WebGpuRenderAuthoring
         WebGpuRenderResourceLayout layout = WebGpuRenderResourceLayout.Create(pass);
         var expected = new Dictionary<int, string> { [0] = "sampled-texture", [1] = "read-only-storage-buffer", [2] = "storage-buffer", [3] = "uniform-buffer", [4] = pass.ComputePairOutputs is null ? "read-only-storage-buffer" : "storage-buffer", [31] = "uniform-buffer" };
         foreach (var sample in layout.Samples.DistinctBy(sample => sample.Binding)) expected.Add(sample.Binding,
-            sample.Kind is "depth2D" or "motion2D" or "textureCube" ? "sampled-texture" : "read-only-storage-buffer");
+            sample.Kind is "depth2D" or "motion2D" or "textureCube" || RenderShadowSampling.IsShadow(sample.Kind) ? "sampled-texture" : "read-only-storage-buffer");
         if (layout.MotionTableBinding is { } motion) expected.Add(motion, "read-only-storage-buffer");
         foreach (var binding in result.Manifest.Bindings)
             if (binding.Group != 0 || !expected.TryGetValue(binding.Binding, out var kind) || binding.Kind != kind
                 || binding.Binding == 3 && binding.MinBindingSize != layout.UniformByteSize
-                || layout.Samples.Any(sample => sample.Binding == binding.Binding && sample.Kind == "textureCube") && binding.WgslType != "texture_2d_array<f32>"
+                || layout.Samples.Any(sample => sample.Binding == binding.Binding && (sample.Kind == "textureCube" || RenderShadowSampling.IsShadow(sample.Kind))) && binding.WgslType != "texture_2d_array<f32>"
                 || binding.Binding == 31 && binding.MinBindingSize != 64)
                 throw new WebGpuShaderCookException("WEBGPU_AUTHORING_BINDING_ABI", "Pass " + pass.Id + " has an active binding outside the implemented executor ABI: " + binding.Group + "/" + binding.Binding + "/" + binding.Kind + ".");
         if (result.Manifest.RequiredLimits.StorageBuffersPerStage > layout.StorageBufferBindings)
@@ -109,13 +110,14 @@ public static partial class WebGpuRenderAuthoring
 
     private static byte[] WriteManifest(RenderAuthoringPlan plan,
         Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> products,
-        Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> materials)
+        Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> materials,
+        Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> shadowProducts)
     {
         string canonicalPlan = plan.CanonicalJson;
         string planHash = WebGpuShaderCooker.Hash(Utf8.GetBytes(canonicalPlan));
         if (!string.Equals(planHash, plan.Sha256, StringComparison.Ordinal))
             throw new WebGpuShaderCookException("WEBGPU_AUTHORING_PLAN_IDENTITY", "The owned plan SHA does not match its exact canonical UTF8 JSON.");
-        byte[] metadata = WriteExecutionMetadata(plan, products, materials);
+        byte[] metadata = WriteExecutionMetadata(plan, products, materials, shadowProducts);
         string metadataJson = Utf8.GetString(metadata);
         using var metadataDocument = JsonDocument.Parse(metadata);
         using var stream = new MemoryStream();
@@ -134,6 +136,8 @@ public static partial class WebGpuRenderAuthoring
             if (plan.InspectLayers().Length > 0) { writer.WritePropertyName("layers"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("layers").GetRawText()); }
             if (plan.InspectLightingBindings().Length > 0) { writer.WritePropertyName("lightingBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("lightingBindings").GetRawText()); }
             if (plan.InspectCubes().Length > 0) { writer.WritePropertyName("cubes"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("cubes").GetRawText()); }
+            if (plan.InspectShadows().Length > 0) { writer.WritePropertyName("shadows"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("shadows").GetRawText()); }
+            if (plan.InspectShadowBindings().Length > 0) { writer.WritePropertyName("shadowBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("shadowBindings").GetRawText()); }
             writer.WriteString("validation", "compiler-emission-and-binding-inspection; browser-validation-required"); writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -141,7 +145,8 @@ public static partial class WebGpuRenderAuthoring
 
     private static byte[] WriteExecutionMetadata(RenderAuthoringPlan plan,
         Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> products,
-        Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> materials)
+        Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> materials,
+        Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)> shadowProducts)
     {
         var buffers = plan.InspectBuffers().ToDictionary(b => b.ResourceId, StringComparer.Ordinal);
         using var stream = new MemoryStream();
@@ -202,6 +207,7 @@ public static partial class WebGpuRenderAuthoring
                 int offset = 0; var uniforms = gbufferLighting ? GBufferLightingShaderAuthoring.UserUniforms(pass.Program!) : pass.Program?.Parameters.Where(p => p.Kind == "uniform").ToArray() ?? [];
                 int uniformFloats = gbufferLighting ? uniforms.Sum(p => Components(p.Type)) : layout?.UniformFloatCount ?? 0; writer.WriteNumber("uniformFloatCount", uniformFloats);
                 writer.WriteNumber("viewUniformFloatCount", gbufferLighting ? 44 : pass.Program is { } viewProgram ? RenderViewInputs.RequiredUniformFloatCount(viewProgram) : 0);
+                if (layout?.HasShadow == true) { writer.WriteNumber("shadowUniformOffset", layout.ShadowUniformOffset); writer.WriteNumber("shadowUniformFloatCount", layout.ShadowUniformFloatCount); }
                 if (layout?.MotionTableBinding is { } motion)
                 {
                     writer.WriteNumber("motionTableBinding", motion);
@@ -233,6 +239,7 @@ public static partial class WebGpuRenderAuthoring
             WriteLayerMetadata(writer, plan, materials);
             WriteLightingMetadata(writer, plan);
             WriteCubeMetadata(writer, plan);
+            WriteShadowMetadata(writer, plan, shadowProducts);
             writer.WriteEndObject();
         }
         return stream.ToArray();

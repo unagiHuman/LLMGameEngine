@@ -89,12 +89,12 @@ float2 fragmentGBufferUvMain(VertexOutput i):SV_Target0 {
     {
         var generated = GBufferLightingShaderAuthoring.Generate(program);
         if (!generated.Success) throw new WebGpuShaderCookException("WEBGPU_GBUFFER_IR_GENERATION", string.Join("; ", generated.Diagnostics.Select(d => d.Code)));
-        string source = GBufferLightingShaderAuthoring.Wrap(program, layout, generated);
+        string source = WebGpuShadowShader.LowerGBuffer(GBufferLightingShaderAuthoring.Wrap(program, layout, generated), generated, program);
         // currentViewUniforms owns the existing WebGPU coordinate mapping; retain the shared reader's clip reconstruction.
         return cooker.CookGeneratedAsync(new(source, GBufferLightingShaderAuthoring.EntryPoint, ShaderStage.Compute)
         {
             SourceName = "common-gbuffer-lighting.slang",
-            BindingAbi = (surfaceUv ? SurfaceUvAbi : guides ? GuidesAbi : LightingAbi) + ":" + layout.ContentSha256 + ":" + GBufferLightingShaderAuthoring.AbiFor(program)
+            BindingAbi = (surfaceUv ? SurfaceUvAbi : guides ? GuidesAbi : LightingAbi) + ":" + layout.ContentSha256 + ":" + GBufferLightingShaderAuthoring.AbiFor(program) + (RenderShadowSampling.RequiresShadow(program) ? ":" + WebGpuShadowShader.ArrayAbi : "")
         }, generated.SourceMap, token);
     }
 
@@ -110,25 +110,37 @@ float2 fragmentGBufferUvMain(VertexOutput i):SV_Target0 {
         };
         for (int i = 0; i < layout.ColorAttachmentCount; i++) expected.Add((0, 4 + i), ("sampled-texture", 0));
         if (MaterialLighting.RequiresLights(program)) expected.Add((2, 6), ("uniform-buffer", RenderLighting.LightBufferBytes));
+        if (RenderShadowSampling.RequiresShadow(program))
+        { expected.Add((2, 7), ("uniform-buffer", RenderShadowSampling.ParameterBytes(program))); expected.Add((2, 8), ("sampled-texture", 0)); }
         foreach (var b in result.Manifest.Bindings)
             if (!expected.TryGetValue((b.Group, b.Binding), out var e) || b.Kind != e.Kind || b.MinBindingSize != e.Size
-                || b.Group == 0 && b.Binding == 3 && !b.WgslType.Contains("u32", StringComparison.Ordinal))
+                || b.Group == 0 && b.Binding == 3 && !b.WgslType.Contains("u32", StringComparison.Ordinal)
+                || b.Group == 2 && b.Binding == 8 && b.WgslType != "texture_2d_array<f32>")
                 throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "Unexpected G-buffer reader binding " + b.Group + "/" + b.Binding + ".");
         var bindings = result.Manifest.Bindings.Select(b => (b.Group, b.Binding)).ToHashSet();
         if (!Enumerable.Range(0, 4 + layout.ColorAttachmentCount).All(i => bindings.Contains((0, i))))
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The shared guards require output, View, Depth, Identity and every Surface plane.");
         if (!bindings.Contains((0, 31)) || GBufferLightingShaderAuthoring.UserUniforms(program).Length > 0 && !bindings.Contains((2, 0)))
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "Required extent or author Uniform binding is missing.");
+        if (RenderShadowSampling.RequiresShadow(program) && (!bindings.Contains((2, 7)) || !bindings.Contains((2, 8))))
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The shared Shadow reader requires its exact metadata Uniform and float array texture.");
         if (MaterialLighting.RequiresLights(program) && !bindings.Contains((2, 6)))
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The authored sceneLights operation requires its exact owned 1040-byte Uniform at group2/binding6.");
     }
 
     internal static void WriteArtifact(Utf8JsonWriter writer, WebGpuShaderResult result, WebGpuShaderCliReceipt receipt,
-        WebGpuShaderResult? vertex = null, WebGpuShaderCliReceipt? vertexReceipt = null, int? outputChannels = null)
+        WebGpuShaderResult? vertex = null, WebGpuShaderCliReceipt? vertexReceipt = null, int? outputChannels = null, bool includeVertexAttributes = false)
     {
         var m = result.Manifest;
         writer.WriteStartObject(); writer.WriteString("wgsl", Path.GetFileName(receipt.WgslPath)); writer.WriteString("wgslSha256", m.WgslSha256);
         writer.WriteString("entryPoint", m.EntryPoint); writer.WriteString("stage", m.Stage); writer.WriteString("sourceBindingAbi", m.BindingAbi);
+        if (includeVertexAttributes)
+        {
+            writer.WriteStartArray("vertexAttributes");
+            foreach (var attribute in m.VertexAttributes)
+            { writer.WriteStartObject(); writer.WriteString("name", attribute.Name); writer.WriteNumber("location", attribute.Location); writer.WriteString("format", attribute.Format); writer.WriteEndObject(); }
+            writer.WriteEndArray();
+        }
         if (outputChannels is { } channels) writer.WriteNumber("outputChannels", channels);
         if (vertex is not null && vertexReceipt is not null)
         {

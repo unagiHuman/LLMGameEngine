@@ -1,6 +1,8 @@
+import {shadowKinds} from './webgpu-shadows.mjs';
 export const resourceLayoutAbi = 'webgpu-resource-layout-v1';
 export const resourceArenaAbi = 'webgpu-resource-layout-v2';
 export const resourceCubeAbi = 'webgpu-resource-layout-v3';
+export const resourceShadowAbi = 'webgpu-resource-layout-v4';
 const storageKinds = new Set(['colorBuffer','storageBuffer','normalBuffer','roughnessBuffer','surfaceUvBuffer','layerDepthBuffer']);
 const fail = () => new Error('WEBGPU_AUTHORING_RESOURCE_LAYOUT');
 const viewOperations=new Set(['ViewWorldPosition','ViewDepth','ViewDistance','ViewValid','ViewProjectedUv','ViewProjectedDepth',
@@ -12,13 +14,14 @@ export function programViewFloatCount(program) {
 
 /** Derive placement from the authored plan, so rehashed metadata cannot invent resource aliases. */
 export function validatePassResourceLayout(recipe, metadata) {
-  if(recipe.program?.resources?.some(r=>r.kind==='textureCube')&&metadata.resourceLayout?.abi!==resourceCubeAbi)throw fail();
+  if(['shader','compute'].includes(recipe.kind)&&recipe.program?.resources?.some(r=>shadowKinds.has(r.kind))&&metadata.resourceLayout?.abi!==resourceShadowAbi)throw fail();
+  if(recipe.program?.resources?.some(r=>r.kind==='textureCube')&&![resourceCubeAbi,resourceShadowAbi].includes(metadata.resourceLayout?.abi))throw fail();
   if(metadata.resourceLayout === undefined){
-    if([resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi].some(abi=>metadata.artifact?.sourceBindingAbi?.includes(':'+abi+':')))throw fail();
+    if([resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi,resourceShadowAbi].some(abi=>metadata.artifact?.sourceBindingAbi?.includes(':'+abi+':')))throw fail();
     return null; // Published legacy manifests retain their storage Uniform ABI.
   }
   const declared=metadata.resourceLayout,resources=recipe.program?(recipe.program.resources||[]):null;
-  if(!resources||resources.length>8||!['shader','compute'].includes(recipe.kind)||![resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi].includes(declared.abi))throw fail();
+  if(!resources||resources.length>8||!['shader','compute'].includes(recipe.kind)||![resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi,resourceShadowAbi].includes(declared.abi))throw fail();
   const counts={Float:1,Float2:2,Float3:3,Float4:4};let uniformFloatCount=0;
   const uniforms=recipe.program.nodes.filter(n=>n.operation==='Uniform').map(n=>{
     const count=counts[n.type];if(!count)throw fail();
@@ -29,8 +32,9 @@ export function validatePassResourceLayout(recipe, metadata) {
   const hasMotion=resources.some(r=>r.kind==='motion2D');
   const originalStorage=new Set(resources.filter(r=>storageKinds.has(r.kind)).map(r=>JSON.stringify([r.kind,recipe.samples?.[r.name]?.resource])));
   const hasCube=resources.some(r=>r.kind==='textureCube');
-  if(hasCube!==(declared.abi===resourceCubeAbi))throw fail();
-  const useArena=declared.abi===resourceArenaAbi||hasCube&&3+originalStorage.size+Number(hasMotion)>8;
+  const hasShadow=resources.some(r=>shadowKinds.has(r.kind));
+  const useArena=3+originalStorage.size+Number(hasMotion)>8;
+  if(declared.abi!==(hasShadow?resourceShadowAbi:hasCube?resourceCubeAbi:useArena?resourceArenaAbi:resourceLayoutAbi))throw fail();
   if(useArena&&3+originalStorage.size+Number(hasMotion)<=8)throw fail();
   const physical=new Map(),samples=[],arenaResources=[];let arenaBinding;
   let storageSampleBindings=0;
@@ -47,7 +51,10 @@ export function validatePassResourceLayout(recipe, metadata) {
   const readOnlyArena=useArena?{binding:arenaBinding,resources:arenaResources}:undefined;
   if(JSON.stringify(declared.readOnlyArena)!==JSON.stringify(readOnlyArena))throw fail();
   const motionTableBinding=hasMotion?5+physical.size:undefined;
-  const uniformByteSize=Math.max(16,Math.ceil((uniformFloatCount+resources.length*16+(metadata.viewUniformFloatCount||0))/4)*16);
+  const shadowUniformOffset=uniformFloatCount+resources.length*16+(metadata.viewUniformFloatCount||0),shadowResource=resources.find(r=>shadowKinds.has(r.kind)),
+    shadowUniformFloatCount=hasShadow?(shadowResource.kind.includes('Cascades')?96:20):0;
+  if(hasShadow?(metadata.shadowUniformOffset!==shadowUniformOffset||metadata.shadowUniformFloatCount!==shadowUniformFloatCount):metadata.shadowUniformOffset!==undefined||metadata.shadowUniformFloatCount!==undefined)throw fail();
+  const uniformByteSize=Math.max(16,Math.ceil((shadowUniformOffset+shadowUniformFloatCount)/4)*16);
   const storageBufferBindings=3+storageSampleBindings+Number(hasMotion);
   if(uniformByteSize>65536||storageBufferBindings>8||declared.uniformByteSize!==uniformByteSize||declared.sampleBindingCount!==physical.size
       ||declared.storageBufferBindings!==storageBufferBindings||metadata.motionTableBinding!==motionTableBinding
@@ -59,10 +66,10 @@ export function validatePassResourceLayout(recipe, metadata) {
   if(hasMotion)expected.set(motionTableBinding,'read-only-storage-buffer');
   const artifact=metadata.artifact,seen=new Set();
   if(!artifact||!artifact.sourceBindingAbi?.includes(':'+declared.abi+':')
-      ||[resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi].some(abi=>abi!==declared.abi&&artifact.sourceBindingAbi.includes(':'+abi+':')))throw fail();
+      ||[resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi,resourceShadowAbi].some(abi=>abi!==declared.abi&&artifact.sourceBindingAbi.includes(':'+abi+':')))throw fail();
   for(const b of artifact.bindings){
     if(b.group!==0||seen.has(b.binding)||expected.get(b.binding)!==b.kind
-        ||metadata.samples.some(s=>s.binding===b.binding&&s.kind==='textureCube')&&b.wgslType!=='texture_2d_array<f32>'
+        ||metadata.samples.some(s=>s.binding===b.binding&&(s.kind==='textureCube'||shadowKinds.has(s.kind)))&&b.wgslType!=='texture_2d_array<f32>'
         ||b.binding===3&&b.minBindingSize!==uniformByteSize||b.binding===31&&b.minBindingSize!==64)throw fail();
     seen.add(b.binding);
   }

@@ -1,6 +1,7 @@
 import { validateMotionFrame } from './webgpu-motion.mjs';
 import { currentViewUniforms } from './webgpu-view.mjs';
 import { validateLayerFrame } from './webgpu-layers.mjs';
+import {validateShadowFrame} from './webgpu-shadows.mjs';
 // Private browser resources exported from the existing C# ForwardScene contract.
 const finite = x => Number.isFinite(x) && Number.isFinite(Math.fround(x));
 const fail = code => new Error(code);
@@ -17,7 +18,7 @@ const bytes = s => {
 export async function validateScenePacket(envelope) {
   envelope=structuredClone(envelope);
   keys(envelope,['schemaVersion','sceneCanonicalJson','sceneSha256','scene']);
-  if(![2,3,4].includes(envelope.schemaVersion)||typeof envelope.sceneCanonicalJson!=='string'||new TextEncoder().encode(envelope.sceneCanonicalJson).length>134217728||await hash(new TextEncoder().encode(envelope.sceneCanonicalJson))!==envelope.sceneSha256||JSON.stringify(JSON.parse(envelope.sceneCanonicalJson))!==JSON.stringify(envelope.scene))throw fail('WEBGPU_SCENE_HASH');
+  if(![2,3,4,5].includes(envelope.schemaVersion)||typeof envelope.sceneCanonicalJson!=='string'||new TextEncoder().encode(envelope.sceneCanonicalJson).length>134217728||await hash(new TextEncoder().encode(envelope.sceneCanonicalJson))!==envelope.sceneSha256||JSON.stringify(JSON.parse(envelope.sceneCanonicalJson))!==JSON.stringify(envelope.scene))throw fail('WEBGPU_SCENE_HASH');
   const scene=structuredClone(envelope.scene);keys(scene,['meshes','materials','frame']);
   if(!Array.isArray(scene.meshes)||scene.meshes.length<1||scene.meshes.length>128||!Array.isArray(scene.materials)||scene.materials.length<1||scene.materials.length>128)throw fail('WEBGPU_SCENE_BOUNDS');
   let logicalBytes=0,textureBytes=0;const meshes=new Set(),materials=new Set();
@@ -40,12 +41,15 @@ export async function validateScenePacket(envelope) {
     }
   }
   if(textureBytes>67108864||logicalBytes>67108864)throw fail('WEBGPU_SCENE_BUDGET');
-  const f=scene.frame;keys(f,envelope.schemaVersion===4?['uniform','clear','instances','motion']:['uniform','clear','instances']);
+  const f=scene.frame,motion=envelope.schemaVersion===4||envelope.schemaVersion===5&&Object.hasOwn(f,'motion');
+  keys(f,['uniform','clear','instances',...(motion?['motion']:[]),...(envelope.schemaVersion===5?['shadow']:[])]);
+  if(envelope.schemaVersion===5){keys(f.shadow,['sceneId','selectionView']);if(typeof f.shadow.sceneId!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(f.shadow.sceneId)||f.shadow.selectionView!==null&&!numbers(f.shadow.selectionView,16))throw fail('WEBGPU_SCENE_SHADOW');}
   if(!numbers(f.uniform,52)||f.uniform[48]!==0||!numbers(f.clear,4)||!Array.isArray(f.instances)||f.instances.length<1||f.instances.length>32)throw fail('WEBGPU_SCENE_FRAME');
-  const objects=new Set();for(const i of f.instances){keys(i,envelope.schemaVersion===4?['meshId','materialId','objectId','values','sourceEntityId','motionIdentity']:['meshId','materialId','objectId','values']);
+  const objects=new Set();for(const i of f.instances){keys(i,['meshId','materialId','objectId','values',...(motion?['sourceEntityId','motionIdentity']:[]),...(envelope.schemaVersion===5?['castShadow']:[])]);
+    if(envelope.schemaVersion===5&&typeof i.castShadow!=='boolean')throw fail('WEBGPU_SCENE_SHADOW');
     if(!meshes.has(i.meshId)||!materials.has(i.materialId)||!Number.isInteger(i.objectId)||i.objectId<1||i.objectId>0xffffffff||objects.has(i.objectId)||!numbers(i.values,40)||i.values.slice(28,31).some(v=>v<0||v>1)||i.values[31]!==1||i.values[32]<0||i.values[32]>1||i.values[33]<.045-1e-7||i.values[33]>1)throw fail('WEBGPU_SCENE_INSTANCE');objects.add(i.objectId);
   }
-  validateForwardFrame(f,scene.materials);if(envelope.schemaVersion===4)validateMotionFrame(f);return {scene,logicalBytes,sha256:envelope.sceneSha256};
+  validateForwardFrame(f,scene.materials);if(motion)validateMotionFrame(f);return {scene,logicalBytes,sha256:envelope.sceneSha256};
 }
 
 async function validateTexture(t,base){
@@ -68,6 +72,7 @@ export function validateSceneAgainstPlan(scene,manifest){
   if(manifest.passes.some(p=>p.motionTableBinding!==undefined)){validateMotionFrame(scene.frame);currentViewUniforms(scene.frame,1,1);}
   validateWorldGridScene(scene,manifest.plan);
   validateLayerFrame(scene.frame,manifest.plan.layers);
+  validateShadowFrame(scene.frame,scene,manifest);
   for(const material of scene.materials){if(!material.program)continue;const p=material.program,m=(manifest.materialPrograms||[]).find(m=>m.id===p.id);
     if(!m||p.uniformBytes.length!==m.uniformByteCount||p.textures.length!==m.textures.length||p.fields.length!==m.fields.length)throw fail('WEBGPU_MATERIAL_PROGRAM_BINDING');
     for(let i=0;i<m.uniforms.length;i++){const u=m.uniforms[i];if(u.type==='Bool'&&![0,1].includes(p.uniformValues[i*4]))throw fail('WEBGPU_MATERIAL_UNIFORM_ABI');for(let k=u.count;k<4;k++)if(p.uniformValues[i*4+k]!==0)throw fail('WEBGPU_MATERIAL_UNIFORM_ABI');}
