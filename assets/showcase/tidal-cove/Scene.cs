@@ -12,7 +12,7 @@ internal enum TidalCoveView { Beach, Shore, Offshore, Runup, Shallows, CoastSun 
 internal enum TidalCoveCameraMotion { Static, Moving }
 internal enum TidalCoveReferenceView { Scene, Clearwater }
 internal enum TidalCoveLightingPreset { ClearDay, GoldenHour, CoastalDay }
-internal enum TidalCoveGeometryGrid { Fixed, CameraHeightfield, CameraLod }
+internal enum TidalCoveGeometryGrid { Fixed, CameraHeightfield, CameraLod, CoastalParametric }
 
 /// <summary>A bounded coastal set, authored through the public Scene contracts.</summary>
 internal sealed class TidalCoveScene
@@ -33,6 +33,7 @@ internal sealed class TidalCoveScene
     internal static readonly Vector2 WaterSize = new(64, 56);
     internal static readonly Vector3 WaterOrigin = new(0, 0, -12);
     internal static readonly OceanGridDefinition WaterGrid = new(97, 97, WaterSize, WaterOrigin);
+    internal OceanGridDefinition GeneratedGrid => ContinuousCrest ? ContinuousCrestRecipe.Grid : WaterGrid;
     // A visual shore taper; this does not solve shoaling, transport or dry-land run-up.
     internal const float FullWaveDepth = .8f;
     private readonly RenderSceneBuilder builder = new();
@@ -46,6 +47,9 @@ internal sealed class TidalCoveScene
     internal TidalCoveReferenceView ReferenceView { get; }
     internal TidalCoveLightingPreset LightingPreset { get; }
     internal bool ReferenceCoastQuality { get; }
+    internal bool SurfPacket { get; }
+    internal bool BreakingCrest { get; }
+    internal bool ContinuousCrest { get; }
     internal TidalCoveGeometryGrid GeometryGrid { get; }
     internal static bool ReadReferenceCoastQuality(bool underwater = false)
     {
@@ -99,6 +103,19 @@ internal sealed class TidalCoveScene
     internal OceanFftDefinition Waves { get; }
     internal VolumetricCloudParameters Cloud { get; }
     internal Vector3 CloudAmbientRadiance { get; }
+    internal bool CumulusAppearance { get; }
+    internal bool SmoothCloudLighting { get; }
+    internal bool MicrofacetSolarReflection { get; }
+    internal static bool ReadMicrofacetSolarReflection(bool reference, bool underwater = false) =>
+        System.Environment.GetEnvironmentVariable("TIDAL_SOLAR_REFLECTION") switch
+        {
+            null or "" or "Auto" => reference && !underwater,
+            "Legacy" => false,
+            "Microfacet" when !underwater => true,
+            "Microfacet" => throw new InvalidOperationException("TIDAL_SOLAR_REFLECTION: Microfacet requires Surface mode."),
+            _ => throw new InvalidOperationException("TIDAL_SOLAR_REFLECTION: Expected Auto, Legacy or Microfacet.")
+        };
+    internal float CloudAmbientScale => CumulusAppearance ? .4f : 1f;
     internal int CloudViewSteps { get; }
     internal int CloudReflectionSteps { get; }
     internal int SeabedStoneCount { get; private set; }
@@ -109,6 +126,28 @@ internal sealed class TidalCoveScene
         this.underwater = underwater;
         this.view = view;
         ReferenceCoastQuality = ReadReferenceCoastQuality(underwater);
+        SurfPacket = System.Environment.GetEnvironmentVariable("TIDAL_SURF_PACKET") switch
+        {
+            null or "" or "Off" => false,
+            "Curved" or "Breaking" or "Continuous" when !underwater && ReferenceCoastQuality => true,
+            "Curved" or "Breaking" or "Continuous" => throw new InvalidOperationException("TIDAL_SURF_PACKET: Surf packets require Reference Surface mode."),
+            _ => throw new InvalidOperationException("TIDAL_SURF_PACKET: Expected Off, Curved, Breaking or Continuous.")
+        };
+        BreakingCrest = System.Environment.GetEnvironmentVariable("TIDAL_SURF_PACKET") == "Breaking";
+        ContinuousCrest = System.Environment.GetEnvironmentVariable("TIDAL_SURF_PACKET") == "Continuous";
+        MicrofacetSolarReflection = ReadMicrofacetSolarReflection(ReferenceCoastQuality, underwater);
+        CumulusAppearance = System.Environment.GetEnvironmentVariable("TIDAL_CLOUD_APPEARANCE") switch
+        {
+            null or "" or "Auto" => ReferenceCoastQuality,
+            "Legacy" => false, "Cumulus" => true,
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_APPEARANCE: Expected Auto, Legacy or Cumulus.")
+        };
+        SmoothCloudLighting = System.Environment.GetEnvironmentVariable("TIDAL_CLOUD_RECONSTRUCTION") switch
+        {
+            null or "" or "Auto" => CumulusAppearance,
+            "Linear" => false, "Smooth" => true,
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_RECONSTRUCTION: Expected Auto, Linear or Smooth.")
+        };
         GeometryGrid = System.Environment.GetEnvironmentVariable("TIDAL_GEOMETRY_GRID") switch
         {
             null or "" or "Fixed" => TidalCoveGeometryGrid.Fixed,
@@ -116,8 +155,12 @@ internal sealed class TidalCoveScene
             "CameraHeightfield" => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: CameraHeightfield requires Reference Surface mode."),
             "CameraLod" when !underwater && ReferenceCoastQuality => TidalCoveGeometryGrid.CameraLod,
             "CameraLod" => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: CameraLod requires Reference Surface mode."),
-            _ => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: Expected Fixed, CameraHeightfield or CameraLod.")
+            "CoastalParametric" when ContinuousCrest => TidalCoveGeometryGrid.CoastalParametric,
+            "CoastalParametric" => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: CoastalParametric requires Continuous surf packet."),
+            _ => throw new InvalidOperationException("TIDAL_GEOMETRY_GRID: Expected Fixed, CameraHeightfield, CameraLod or CoastalParametric.")
         };
+        if (ContinuousCrest && GeometryGrid != TidalCoveGeometryGrid.CoastalParametric)
+            throw new InvalidOperationException("TIDAL_SURF_PACKET: Continuous requires CoastalParametric geometry.");
         CameraMotion = System.Environment.GetEnvironmentVariable("TIDAL_CAMERA_MOTION") switch
         {
             null or "" or "Moving" => TidalCoveCameraMotion.Moving,
@@ -143,8 +186,9 @@ internal sealed class TidalCoveScene
         (CloudViewSteps, CloudReflectionSteps) = cloudQuality switch
         {
             "Balanced" => (16, 8),
+            "VisibleHigh" => (32, 8),
             "High" => (32, 16),
-            _ => throw new InvalidOperationException("TIDAL_CLOUD_QUALITY: Expected Balanced or High.")
+            _ => throw new InvalidOperationException("TIDAL_CLOUD_QUALITY: Expected Balanced, VisibleHigh or High.")
         };
         // Clear daytime is the default. Preserve the old low Sun and the explicit comparison view.
         // Rebuild one complete atmosphere so sky, direct light, clouds and optics stay consistent.
@@ -176,7 +220,7 @@ internal sealed class TidalCoveScene
         SkyRadianceGain = clearDay ? 1.35f : 1f;
         SkyRadiance = clearDay ? AtmosphereAppearance.ClearDayRadiance(Sky.Radiance, SkyBlueWeight, SkyRadianceGain) : Sky.Radiance;
         Environment = EnvironmentLighting.Bake(SkyRadiance, diffuseSize: 8, specularSize: 16, samples: 64);
-        CloudAmbientRadiance = AtmosphereAppearance.MeanSkyRadiance(SkyRadiance);
+        CloudAmbientRadiance = AtmosphereAppearance.MeanSkyRadiance(SkyRadiance) * CloudAmbientScale;
         Lighting = new([
             RenderLight.Directional("sun", sun, atmosphere.DirectSunIrradiance, 1, castShadow: true),
             RenderLight.Point("amber-beacon", new(-13, 3.5f, -4), new(1, .25f, .045f), 6, 10),
@@ -193,8 +237,9 @@ internal sealed class TidalCoveScene
             LayerMinimum = new(-80, 16, -180), LayerMaximum = new(80, 56, -20),
             ExtinctionPerWorldUnit = new(.18f), SingleScatteringAlbedo = new(.97f),
             SunDirection = sun, SolarIrradiance = atmosphere.DirectSunIrradiance,
-            Coverage = .85f, DetailFrequency = .14f, Anisotropy = .55f
+            Coverage = .85f, DetailFrequency = .14f, Anisotropy = CumulusAppearance ? .68f : .55f
         };
+        if(CumulusAppearance) Cloud = AtmosphereAppearance.TightCloudMedium(Cloud);
         var waveSettings = new OceanFftSettings
         {
             Resolution = 64, Size = WaterSize, Origin = WaterOrigin, MaximumAmplitude = 1.2f,
@@ -202,7 +247,7 @@ internal sealed class TidalCoveScene
             // not a guaranteed one-way breaker travel direction. Reversing the wind gives the same spectrum.
             WindDirection = ReferenceCoastQuality ? new(.25f, 1f) : new(.8f, .3f), WindSpeed = 9, ShortWaveDamping = .12f,
             // Far cell <= 1.3334m: 4m exceeds 2*cell*1.25 for this explicit LOD recipe.
-            MinimumWavelength = GeometryGrid == TidalCoveGeometryGrid.CameraLod ? 4f : 2f, MaximumWavelength = 24, Seed = 23, Choppiness = .7f,
+            MinimumWavelength = GeometryGrid is TidalCoveGeometryGrid.CameraLod or TidalCoveGeometryGrid.CoastalParametric ? 4f : 2f, MaximumWavelength = 24, Seed = 23, Choppiness = .7f,
             ButterflyStagesPerPass = 3
         };
         // RMS specifies the visible height distribution; MaximumAmplitude remains a resolved safety envelope.
@@ -262,7 +307,7 @@ internal sealed class TidalCoveScene
             DirectionToLight = sun, LightColor = atmosphere.DirectSunIrradiance, LightIntensity = 1,
             Ambient = 0, Exposure = 1 };
         builder.AddCamera("view", Camera);
-        builder.AddMesh(OceanGeometryAuthoring.CreateGeometry(WaterGrid, WaterMesh));
+        builder.AddMesh(OceanGeometryAuthoring.CreateGeometry(GeneratedGrid, WaterMesh));
         builder.AddMesh(Terrain());
         builder.AddMesh(ForwardGeometry.Cube("block"));
         for (int rockVariant = 0; rockVariant < 3; rockVariant++)
@@ -280,6 +325,17 @@ internal sealed class TidalCoveScene
         Material("cyan", new(.04f, .52f, .75f, 1), .1f, .2f, new(.05f, 1.8f, 3));
         builder.AddInstance("water", WaterMesh, "water", Matrix4x4.Identity, 1, false);
         builder.AddInstance("coast", "terrain", "sand", Matrix4x4.Identity, nextObject++, false);
+        if (BreakingCrest)
+        {
+            builder.AddMesh(BreakingCrestRecipe.CreateCurlMesh()).AddMesh(BreakingCrestRecipe.CreateFragmentMesh());
+            Material("crest-whitewater", new(.92f, .95f, .95f, 1), 0, .95f, Vector3.Zero);
+            for (int i = 0; i < BreakingCrestRecipe.SectionCount; i++)
+                builder.AddInstance(BreakingCrestRecipe.SectionId(i), BreakingCrestRecipe.CurlMeshId, "crest-whitewater",
+                    BreakingCrestRecipe.SectionPose(i, 0, Ground), nextObject++, false);
+            for (int i = 0; i < BreakingCrestRecipe.FragmentCount; i++)
+                builder.AddInstance(BreakingCrestRecipe.FragmentId(i), BreakingCrestRecipe.FragmentMeshId, "crest-whitewater",
+                    BreakingCrestRecipe.FragmentPose(i, 0, Ground), nextObject++, false);
+        }
         // Exposed rock outcrops frame the open sea without covering the central reflection corridor.
         for (int i = 0; i < 10; i++)
         {
@@ -297,6 +353,9 @@ internal sealed class TidalCoveScene
             builder.AddInstance(stone.Id, "rock-" + stone.Variant, stone.MaterialId, stone.World, nextObject++, true);
             SeabedStoneCount++;
         }
+        // The focused surf study leaves the shore front unobstructed.
+        if (!SurfPacket)
+        {
         // A small timber pier and two contrasting channel lights establish human scale.
         for (int i = 0; i < 22; i++)
             Add("pier-plank-" + i, "block", "wood", new(1.6f, .09f, .35f), new(8, 1.2f, 9 - i * .77f));
@@ -309,6 +368,7 @@ internal sealed class TidalCoveScene
         Add("beacon-roof", "block", "iron", new(.4f, .06f, .4f), new(-13, 3.82f, -4));
         Add("channel-stem", "block", "iron", new(.09f, 1.2f, .09f), new(9, .05f, -23));
         Add("channel-light", "block", "cyan", new(.18f, .18f, .18f), new(9, 1.35f, -23));
+        }
         if (ReferenceCoastQuality)
         {
             // Five interlocking, vertically stretched pieces make one left-hand rocky headland,
@@ -347,7 +407,14 @@ internal sealed class TidalCoveScene
                 AssetSha256 = Hash(material.AssetSha256 + updated.ContentSha256) });
         }
         assetHash = Hash(assetHash + "scene-fitted-shadow-v1" + SunShadow.ContentSha256
-            + (ReferenceCoastQuality ? ";reference-coast-background-sea-headland-v2" : ""));
+            + (ReferenceCoastQuality ? ";reference-coast-background-sea-headland-v2" : "")
+            + (CumulusAppearance ? ";cloud-cumulus-v10.96;shape-rot-bands024-13-26;body-filtered;tight-support-box;hg68;skyfill40" : "")
+            + (SmoothCloudLighting ? ";cloud-lighting-c1-v1" : "")
+            + (MicrofacetSolarReflection ? ";solar-half-angle-fresnel-v1;ior1.333" : "")
+            + (TidalCovePipeline.GlintBridgeEnabled ? ";analytic-glint-bridge3.2-v1" : "")
+            + (SurfPacket ? ";curved-surf-packet-v3;breaker-lobes-retained-wet-tail" : "")
+            + (BreakingCrest ? ";breaking-crest-instances-v1;curl-fall-impact;fixed-mesh-rigid-motion" : "")
+            + (ContinuousCrest ? ";continuous-crest-detail-shore-v4;parametric-rest-grid;same-frame-fold;successful-vertex-motion" : ""));
     }
 
     private RenderDirectionalShadow FitShadow(ForwardScene authored, RenderDirectionalShadow shadow,
@@ -366,7 +433,8 @@ internal sealed class TidalCoveScene
             var mesh = authored.Meshes[instance.MeshIndex];
             if (mesh.Id == WaterMesh)
             {
-        var bounds = TidalCovePipeline.CoastalBounds(this);
+                var bounds = TidalCovePipeline.CoastalBounds(this);
+                if (ContinuousCrest) bounds = ContinuousCrestRecipe.Bounds(bounds);
                 for (int i = 0; i < 8; i++) Include(Vector3.Transform(new Vector3(
                     (i & 1) == 0 ? bounds.Minimum.X : bounds.Maximum.X,
                     (i & 2) == 0 ? bounds.Minimum.Y : bounds.Maximum.Y,
@@ -374,6 +442,11 @@ internal sealed class TidalCoveScene
             }
             else foreach (var vertex in mesh.Vertices) Include(Vector3.Transform(vertex.Position, instance.World));
         }
+        if (BreakingCrest)
+            for (int i = 0; i < 8; i++) Include(new Vector3(
+                (i & 1) == 0 ? BreakingCrestRecipe.BoundsMinimum.X : BreakingCrestRecipe.BoundsMaximum.X,
+                (i & 2) == 0 ? BreakingCrestRecipe.BoundsMinimum.Y : BreakingCrestRecipe.BoundsMaximum.Y,
+                (i & 4) == 0 ? BreakingCrestRecipe.BoundsMinimum.Z : BreakingCrestRecipe.BoundsMaximum.Z));
         // Padding covers all receivers, caster depth and the PCF border; snapping is conservative.
         const float padding = .5f;
         float width = maximum.X - minimum.X + 2 * padding;
@@ -414,6 +487,14 @@ internal sealed class TidalCoveScene
     internal RenderSceneFrame Frame(float elapsed)
     {
         if (!float.IsFinite(elapsed) || elapsed < 0) throw new ArgumentOutOfRangeException(nameof(elapsed));
+        if (BreakingCrest)
+        {
+            float phase = SurfPacketRecipe.PhaseSeconds(elapsed);
+            for (int i = 0; i < BreakingCrestRecipe.SectionCount; i++)
+                builder.SetTransform(BreakingCrestRecipe.SectionId(i), BreakingCrestRecipe.SectionPose(i, phase, Ground));
+            for (int i = 0; i < BreakingCrestRecipe.FragmentCount; i++)
+                builder.SetTransform(BreakingCrestRecipe.FragmentId(i), BreakingCrestRecipe.FragmentPose(i, phase, Ground));
+        }
         // Static freezes only the camera. Module Parameters(elapsed) still animates GPU waves,
         // run-up, foam and caustics through their existing clocks; the Scene is not paused.
         if (CameraMotion == TidalCoveCameraMotion.Moving)
@@ -444,23 +525,23 @@ internal sealed class TidalCoveScene
     private Vector3 BaseEye() => ReferenceView == TidalCoveReferenceView.Clearwater ? referenceEye
         : underwater ? new(-2, -.85f, -6) : view switch
     {
-        TidalCoveView.Shore => new(-2, 1.12f, 4.0f),
+        TidalCoveView.Shore => SurfPacket ? new(7, 1.65f, 6.5f) : new(-2, 1.12f, 4.0f),
         TidalCoveView.Offshore => new(0, 1.30f, -16),
         // Elevated shoreline framing keeps the foreground coast, open water and sky together.
         TidalCoveView.Runup => new(-2, 6.0f, 15.0f),
         // A separate wide composition includes the shore, offshore horizon and CoastalDay Sun.
         // Keep the user's higher/farther Runup camera unchanged as an alternate inspection view.
-        TidalCoveView.CoastSun => new(-2, 3.2f, 8.0f),
+        TidalCoveView.CoastSun => SurfPacket ? new(7, 2.0f, 8.0f) : new(-2, 3.2f, 8.0f),
         TidalCoveView.Shallows => new(-3.3f, 1.45f, -1.5f),
         _ => new(-7, 1.75f, 8)
     };
     private Vector3 BaseDirection() => ReferenceView == TidalCoveReferenceView.Clearwater ? Direction(0, -.72f)
         : underwater ? Direction(.02f, -.08f) : view switch
     {
-        TidalCoveView.Shore => Direction(-.10f, -.065f),
+        TidalCoveView.Shore => SurfPacket ? Direction(-.50f, -.16f) : Direction(-.10f, -.065f),
         TidalCoveView.Offshore => Direction(.08f, -.025f),
         TidalCoveView.Runup => Direction(-.10f, -.28f),
-        TidalCoveView.CoastSun => Direction(-.15f, -.07f),
+        TidalCoveView.CoastSun => SurfPacket ? Direction(-.45f, -.08f) : Direction(-.15f, -.07f),
         TidalCoveView.Shallows => Direction(-.08f, -.72f),
         _ => Direction(.24f, -.115f)
     };
@@ -470,7 +551,8 @@ internal sealed class TidalCoveScene
         bool detailed = pebble || id is "sand" or "stone" or "chalk" or "wood";
         var binding = TidalCovePipeline.MaterialBinding(emission, id == "sand" ? 1 : 0,
             persistentWetness:id=="sand"&&!underwater, detailed:detailed,
-            causticShadow:(id=="sand"||pebble)&&!underwater ? SunShadow : null);
+            causticShadow:(id=="sand"||pebble)&&!underwater ? SunShadow : null,
+            foamNormalWrap:BreakingCrest&&!detailed?0f:null);
         if (detailed) binding = AppearanceAssets.Attach(binding, pebble ? AppearanceAssets.Kind.Rock : id switch
         {
             "sand" => AppearanceAssets.Kind.Sand,
@@ -478,6 +560,7 @@ internal sealed class TidalCoveScene
             "wood" => AppearanceAssets.Kind.Wood,
             _ => AppearanceAssets.Kind.Plain
         });
+        if (id == "crest-whitewater") binding = TidalCovePipeline.MaterialBinding(Vector3.Zero, foamNormalWrap:3f);
         builder.AddMaterial(new(id, colour, metallic, roughness, [255, 255, 255, 255],
             Hash(id + binding.ContentSha256 + texture?.ContentSha256), "TidalCoveScene/" + id)
         { BaseTexture = texture, ProgramBinding = binding });
@@ -568,4 +651,149 @@ internal sealed class TidalCoveScene
         return new(id, vertices.ToArray(), indices.ToArray(), Convert.ToHexStringLower(hash.GetHashAndReset()), "TidalCoveScene/" + id);
     }
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+}
+
+/// <summary>Local authored whitewater, not a fluid solver. Meshes and identities stay fixed;
+/// only public instance transforms change. No per-frame mesh upload or GPU readback.</summary>
+internal static class BreakingCrestRecipe
+{
+    internal const int SectionCount = 32, FragmentCount = 48;
+    internal const string CurlMeshId = "breaking-crest-curl", FragmentMeshId = "breaking-crest-fragment";
+    internal static readonly Vector3 BoundsMinimum = new(-14, -4, -7);
+    internal static readonly Vector3 BoundsMaximum = new(8, 2.5f, 6);
+    private static readonly string[] Sections = Enumerable.Range(0, SectionCount).Select(i => "breaking-crest-section-" + i).ToArray();
+    private static readonly string[] Fragments = Enumerable.Range(0, FragmentCount).Select(i => "breaking-crest-fragment-" + i).ToArray();
+    internal static string SectionId(int i) => Sections[i];
+    internal static string FragmentId(int i) => Fragments[i];
+    private static float Smooth(float x, float a, float b)
+    { float u = Math.Clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); }
+    private static float Lateral(float dx) => Smooth(100 - dx * dx, 0, 64);
+    private static float Fade(float phase) => Smooth(phase, .6f, 1.2f) * (1 - Smooth(phase, 6.1f, 6.8f));
+    private static float Delay(float dx) => .26f * MathF.Sin(dx * .73f) + .11f * MathF.Cos(dx * 1.37f);
+
+    internal static Matrix4x4 SectionPose(int i, float phase, WorldTerrainHeight ground)
+    {
+        float dx = -9.2f + 18.4f * i / (SectionCount - 1), x = SurfPacketRecipe.CenterX + dx;
+        var path = SurfPacketRecipe.CrestPath(x, phase);
+        float support = Lateral(dx) * Fade(phase);
+        float impact = Smooth(phase, 3.2f + Delay(dx), 4.4f + Delay(dx));
+        support *= 1 - .88f * impact;
+        float lean = .88f * Smooth(phase, 1.4f + Delay(dx), 3.4f + Delay(dx));
+        float z = path.Z - .18f + .65f * impact;
+        float h = SurfPacketRecipe.SamplePhase(new(x, z), phase).Height;
+        float floor = ground.Sample(new Vector3(x, 0, z));
+        float y = MathF.Max(floor + .018f, h - .28f * (1 - impact));
+        // At the loop reset every section is tiny and safely below the terrain.
+        if (support < .005f) return Matrix4x4.CreateScale(.01f) * Matrix4x4.CreateTranslation(x, floor - .8f, z);
+        float uneven = .94f + .06f * MathF.Sin(dx * .91f);
+        return Matrix4x4.CreateScale(.78f * support, .80f * support * uneven, .78f * support)
+            * Matrix4x4.CreateRotationX(lean)
+            * Matrix4x4.CreateScale(1, 1 - .91f * impact, 1 + .8f * impact)
+            * Matrix4x4.CreateRotationY(-MathF.Atan(path.Slope))
+            * Matrix4x4.CreateTranslation(x, y, z);
+    }
+
+    internal static Matrix4x4 FragmentPose(int i, float phase, WorldTerrainHeight ground)
+    {
+        float dx = -8.8f + 17.6f * i / (FragmentCount - 1), x = SurfPacketRecipe.CenterX + dx;
+        float delay = Delay(dx) + .13f * MathF.Sin(i * 2.399963f);
+        float flight = Smooth(phase, 2.8f + delay, 5.1f + delay);
+        float visible = Lateral(dx) * Smooth(phase, 2.8f + delay, 3.1f + delay)
+            * (1 - Smooth(phase, 5.4f + delay, 6.1f + delay));
+        var path = SurfPacketRecipe.CrestPath(x, phase);
+        float z = path.Z + .12f + 1.0f * flight;
+        x += .12f * MathF.Sin(i * 1.713f) * flight;
+        float floor = ground.Sample(new Vector3(x, 0, z));
+        float h = SurfPacketRecipe.SamplePhase(new(x, z), phase).Height;
+        float y = MathF.Max(floor + .02f, h + .35f * (1 - flight) + .27f * MathF.Sin(MathF.PI * flight) - .12f * flight);
+        if (visible < .005f) return Matrix4x4.CreateScale(.01f) * Matrix4x4.CreateTranslation(x, floor - .8f, z);
+        float radius = (.03f + .025f * (.5f + .5f * MathF.Sin(i * 2.399963f))) * visible;
+        return Matrix4x4.CreateScale(radius * (1 + 1.4f * flight), radius * (1 - .65f * flight), radius * (1 + 2.1f * flight))
+            * Matrix4x4.CreateRotationY(i * 2.399963f) * Matrix4x4.CreateTranslation(x, y, z);
+    }
+
+    internal static ForwardMesh CreateCurlMesh()
+    {
+        var vertices = new List<ForwardVertex>(); var indices = new List<uint>();
+        const int along = 10, around = 22;
+        Vector3 Centre(float u, float t)
+        {
+            float theta = t * 3.55f;
+            float ripple = 1 + .025f * MathF.Sin(u * 4 + t * 9) + .015f * MathF.Cos(u * 7 - t * 5);
+            return new(u - .5f, .58f * MathF.Sin(theta) * ripple,
+                .42f * (1 - MathF.Cos(theta)) + .035f * MathF.Sin(u * 17) * MathF.Sin(theta));
+        }
+        Vector3 Normal(float u, float t)
+        {
+            const float d = .0001f;
+            return Vector3.Normalize(Vector3.Cross(Centre(u, t + d) - Centre(u, t - d), Centre(u + d, t) - Centre(u - d, t)));
+        }
+        ForwardVertex Surface(float u, float t, float side)
+        { var n = Normal(u, t); return new(Centre(u, t) + n * (.034f * side), n * side, new(u, t)); }
+        void Quad(ForwardVertex a, ForwardVertex b, ForwardVertex c, ForwardVertex d)
+        {
+            uint n = (uint)vertices.Count; vertices.AddRange([a,b,c,d]);
+            bool forward = Vector3.Dot(Vector3.Cross(b.Position - a.Position, c.Position - a.Position), a.Normal + b.Normal + c.Normal) > 0;
+            indices.AddRange(forward ? [n,n+1,n+2,n,n+2,n+3] : new uint[]{n,n+2,n+1,n,n+3,n+2});
+        }
+        foreach (float side in new[]{-1f,1f})
+        {
+            uint start = (uint)vertices.Count;
+            for (int x = 0; x <= along; x++) for (int t = 0; t <= around; t++)
+                vertices.Add(Surface((float)x/along,(float)t/around,side));
+            for (int x = 0; x < along; x++) for (int t = 0; t < around; t++)
+            {
+                uint a=start+(uint)(x*(around+1)+t), b=a+(uint)(around+1), c=b+1, d=a+1;
+                var va=vertices[(int)a];var vb=vertices[(int)b];var vc=vertices[(int)c];
+                bool forward=Vector3.Dot(Vector3.Cross(vb.Position-va.Position,vc.Position-va.Position),va.Normal+vb.Normal+vc.Normal)>0;
+                indices.AddRange(forward ? new uint[]{a,b,c,a,c,d} : new uint[]{a,c,b,a,d,c});
+            }
+        }
+        // Distinct normals close the thin shell at both lateral edges and both arc ends.
+        foreach (int edge in new[]{0,1})
+            for (int t = 0; t < around; t++)
+            {
+                var a=Surface(edge,(float)t/around,-1);var b=Surface(edge,(float)t/around,1);
+                var c=Surface(edge,(float)(t+1)/around,1);var d=Surface(edge,(float)(t+1)/around,-1);
+                a.Normal=b.Normal=c.Normal=d.Normal=edge==0 ? -Vector3.UnitX : Vector3.UnitX; Quad(a,b,c,d);
+            }
+        foreach (int edge in new[]{0,1})
+            for (int x = 0; x < along; x++)
+            {
+                var a=Surface((float)x/along,edge,-1);var b=Surface((float)(x+1)/along,edge,-1);
+                var c=Surface((float)(x+1)/along,edge,1);var d=Surface((float)x/along,edge,1);
+                var tangent=Vector3.Normalize(Centre(.5f,edge+.0001f)-Centre(.5f,edge-.0001f));
+                a.Normal=b.Normal=c.Normal=d.Normal=edge==0 ? -tangent : tangent; Quad(a,b,c,d);
+            }
+        return Mesh(CurlMeshId,vertices,indices);
+    }
+
+    internal static ForwardMesh CreateFragmentMesh()
+    {
+        var vertices=new List<ForwardVertex>();var indices=new List<uint>();
+        Vector3[] corners=[Vector3.UnitX,-Vector3.UnitX,Vector3.UnitY,-Vector3.UnitY,Vector3.UnitZ,-Vector3.UnitZ];
+        int[] faces=[2,0,4,2,4,1,2,1,5,2,5,0,3,4,0,3,1,4,3,5,1,3,0,5];
+        void Triangle(Vector3 a,Vector3 b,Vector3 c,int depth)
+        {
+            if(depth>0){var ab=Vector3.Normalize(a+b);var bc=Vector3.Normalize(b+c);var ca=Vector3.Normalize(c+a);
+                Triangle(a,ab,ca,depth-1);Triangle(ab,b,bc,depth-1);Triangle(ca,bc,c,depth-1);Triangle(ab,bc,ca,depth-1);return;}
+            uint n=(uint)vertices.Count;
+            foreach(var p in new[]{a,b,c})
+            {
+                float r=1+.10f*MathF.Sin(p.X*13+p.Z*9)+.06f*MathF.Cos(p.Y*17-p.X*5);
+                vertices.Add(new(p*r,p,new(.5f+MathF.Atan2(p.Z,p.X)/(2*MathF.PI),.5f-MathF.Asin(p.Y)/MathF.PI)));
+            }
+            indices.AddRange([n,n+2,n+1]);
+        }
+        for(int f=0;f<faces.Length;f+=3)Triangle(corners[faces[f]],corners[faces[f+1]],corners[faces[f+2]],2);
+        return Mesh(FragmentMeshId,vertices,indices);
+    }
+    private static ForwardMesh Mesh(string id,List<ForwardVertex> vertices,List<uint> indices)
+    {
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(vertices)));
+        hash.AppendData(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(indices)));
+        var mesh=new ForwardMesh(id,vertices.ToArray(),indices.ToArray(),Convert.ToHexStringLower(hash.GetHashAndReset()),"BreakingCrestRecipe/"+id);
+        mesh.Validate();return mesh;
+    }
 }

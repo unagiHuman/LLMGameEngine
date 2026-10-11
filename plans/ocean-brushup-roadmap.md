@@ -1,5 +1,31 @@
 # 海のブラッシュアップ制作ロードマップ
 
+2026-10-11：[不規則な崩れと着水泡の出生](ocean-crest-breakup-progress.md)。同Continuous packetの四つの非重複patchを順に下げ、実lip／fresh支持と高さの積微分を共有し、Impactを薄wetの既存History／flowへ接続した。最終実1080p共有480・回収、24Pass／4History・19製品再利用。不要式を省きGPU26.043→22.412msだが旧rollより費用が残る。白い面・縦筋、塊状輪郭と砂浜へ広がる泡は画質未受理。次は白波面の細部／内部陰影→着水泡の広がり・消散、同一本の波の画面を優先する。B2／B3全体の品質受理、砕波solver・独立泡体積、surface metric／Geometry細波、B4〜B6・参考品質／長期60は残務。以下は履歴。
+
+2026-10-11：[波頭の肩と内側lipの制作](ocean-crest-roll-progress.md)。Continuousの同海面で独立したY/Z profileとfresh rest座標を接続し、1080p共有480／Camera移動・回収を確認。上端の丸さを増やしたが白い面と縦筋、内部の遮蔽・自然な巻き崩れは残る。次は同packetの不規則な輪郭破断→着水／砂浜へ広がる泡、その制作で白い面と内部遮蔽も切り分ける。C2断面の制作を独立泡体積・砕波solver・B2/B3全体の品質受理へ読み替えず、surface metric／Geometry細波・B4〜B6を維持。以下は履歴。
+
+2026-10-11：[連続波頭の初回制作結果](ocean-continuous-crest-progress.md)。B2／B3の見た目制作として、分節白波を同frame GPU海面・SurfaceUv泡支持・同Sun／Sky照明へ置換した。最終Continuous＋CoastalParametric＋Virtual、480共有Present・通常転送0・回収、24Pass／4History。薄い板状の面と縦筋は残り、砕波solver／参考品質の完成とはしない。次の制作単位は厚みと内側への巻き込み→不規則な破断→着水／砂浜へ広がる泡。その後folded surface basisへGeometry細波を輸送する。一般LODや残るB4〜B6へ完成を読み替えない。以下は履歴。
+
+2026-10-11、10.99後の[局所白波の前傾・落下試作](ocean-breaking-crest-progress.md)／[公開C#契約](../spec/ocean-breaking-crest-v1.md)。明示Breakingで固定curl32断面と48小片を動かし、最終stage-v7の実1080p共有900・2周期／Camera899・通常転送0・回収を確認した。24Pass／4History・Engine19製品・既定Offを維持。白色と前傾・落下は出たが硬い分節が残り、白波工程の画質は未受理。次は連続Geometry・同frame実波面への接続とCPU80姿勢の費用削減、その後に自然破断・着水泡、水光学・太陽反射、空・雲群。GPU21.074ms／Draw34.469ms、安定60・参考品質は未達。以下は履歴。
+
+10.99：[泡の輪郭・立体感と砂浜へ残る尾部](ocean-surf-foam-finish-progress.md)／[制作契約](../spec/ocean-surf-foam-finish-v1.md)。同じ曲線状packetの6 lobe／16cm rollerと保存cohortの薄い残留層を制作し、波低下後の白い残留片を実2周期で確認した。参考品質や自然な巻き崩れの完成ではなく、粗い格子の筋・平らな泡片・細かな分裂は残る。次は必要な波頭Geometry／飛沫と時間品質を仕上げ、水の厚み・太陽反射→雲群→全景へ進む。GPU22.019ms・安定60未達、同packetの重複評価削減も必要。24Pass／4History・既存予算・Engine19製品を維持する。以下は履歴。
+
+10.98の制作単位：[曲線状の沿岸波一本と同じ泡帯](ocean-surf-packet-progress.md)／[契約](../spec/ocean-surf-packet-v1.md)。既存公開C#から共通height／gradient／rateと泡源を組み立てる。初回の形を実表示し、その後に尾部・水膜の仕上げへ進む。参考画質、巻き崩れ、sprayは未完成。
+
+2026-10-10、10.97後の再評価：[参照画質へ向けた次の制作単位](ocean-reference-appearance-plan.md)。指定Xの海岸画面と現10.97を見直し、参考との差は大きく、波が立ち上がり白波へ崩れて岸へ広がる大形状が未達と判断した。次の主制作を**曲線状の沿岸波一本と同じ泡帯→泡の尾部・水膜→水の厚みと太陽反射→空・雲群→全景**へ変更する。まず既存公開C#で一つの波のheight／gradient／rate／contact／泡出生を共通化し、低い視点の形を先に画面受理する。HeightOnlyで足りなければ水平変位・波頭Geometryの公開契約へ進む。今回は計画更新のみで、描画実装・製品は10.97を維持する。以下の各「次」は再評価前の履歴。
+
+10.97：[太陽反射の角度接続と解析bridge](ocean-solar-glint-quality-progress.md)／[制作契約](../spec/ocean-solar-glint-quality-v1.md)。近／遠SunだけF(V.H)/F(N.V)で補正し、Reference CameraLodの共通8modeへ3.2m／同4%波を接続。旧Sun・他格子のbandとPSFを保持、24Pass／4History・Engine19製品再利用。最終stage-v3、実1080p共有720／Camera719・通常転送0・回収。GPU18.686368ms／Draw22.8695ms・native同量、安定60未達。遠景白帯は弱まるが近景の白い峰／規則輝点は残る。次はTone前の切り分け・必要な局所帯域／footprint・光学応答。雲／泡／Filmと参考品質の残務を保持。原本は専用進捗へ。以下は履歴。
+
+10.96：[雲照明C1と内部密度](ocean-cloud-reconstruction-progress.md)／[制作契約](../spec/ocean-cloud-reconstruction-v1.md)。同8tap・5Native・容量内で補間とbody帯域を調整し、fallbackも同じreaderへ接続。Engine19製品・24Pass／4History維持、1080p共有720／Camera719・転送0・回収。可視雲1.536064ms／GPU17.522976ms、Draw26.5483msで全体高速化・安定60未認証。横帯／輪郭と参考品質は残る。次の主制作は太陽反射・輝点・光学応答、雲のsampling／Temporalは別工程として保持。原本と限定確認は専用進捗へ。以下は履歴。
+
+10.95で[雲body・輪郭とSun照明](ocean-cloud-edge-quality-progress.md)の初回制作を反映。共通密度・tight範囲・侵食と位相／fillを調整し、32step既定は費用で見送って通常16/8へ戻す。実1080p共有720・通常転送0・回収、24Pass／4History・Engine19製品・native量を維持。可視雲1.588912ms／全GPU19.227648ms、安定60未達。次は帯・LUT内部陰影と輪郭の時間品質を費用内で整え、その後太陽反射。泡の自然破断／Film筋と参考品質は残務。以下は履歴。
+
+10.94の[層診断と輸送泡の表示修正](ocean-shore-layer-quality-progress.md)で、白板の泡寄与を確認しstored coverageを共通の年齢core(qF)^2へ合わせた。12秒の実比較で大きいsheetを薄い欠けた尾部へ寄せ、24Pass／4History・19製品再利用・native量を維持。自然破断とFilm境界筋は残り、次の主制作は空・雲の輪郭／積分帯と縁照明、その後太陽反射。第1工程の残務・参考品質・安定60・完全owned8MiBを保持する。以下は履歴。
+
+10.93で[薄い水際の支持・厚み・実Normal](ocean-foam-relief-progress.md)を実装した。unlifted contactの浅水tail・積微分、実depth表示gate、岸寄りCameraLodと実頂点による遠景接続。Shore18秒／CoastSun6秒の実表示・通常転送0・回収、Engine／Live再利用・24Pass／4History維持、GPU20.166432ms・安定60未達。第1工程の白板・Film筋と短い尾部の輪郭は残り、まずその切り分けと仕上げ、その後空・雲→太陽反射へ進む。参考品質と第1工程の完成とはしない。以下は履歴。
+
+10.92で[泡密度・年齢応答の初回改修](ocean-foam-appearance-progress.md)を実施した。全景12秒／低い水際18秒で規則網の減少を確認したが、平らな白い部分・Film筋・波頭の崩れは残る。第1工程を完了扱いせず、水際の泡支持・厚み・Normal・輪郭を次に仕上げ、その後に空・雲→太陽反射へ進む。Engine／Live再利用・24Pass／4History・既存容量を維持し、GPU約20ms／安定60未達。以下は各時点の履歴。
+
 2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。
 
 2026-10-10の海制作10.91：[局所波面フィルターと格子移動の連続補間](ocean-lod-filter-progress.md)／[公開C#契約](../spec/ocean-lod-local-filter-v1.md)。CameraLodの近景3・中景1・遠景0の解析波を、現在の実格子cornerを中心とするC2 windowで接続した。高さと積微分、Normal・集光のsigned残余を共有し、公開SmoothCellで格子配置をC1連続にした。単一97×97矩形・FFT4〜24mを維持し、clipmap topologyのmorphは別工程。233凍結入力のhelper1本を変更し17製品を再利用、Build43.45秒・警告0・error0。CPU19／小GPU18、最終stage-v3・Product-v2の1080p producer／共有360Present・Camera359変更・通常画像転送0・正常回収を確認。24作者Pass／4History世代1・Native32／nodes4096／resources8を維持した。GPU stage中央値18.998432ms／Draw22.4378msはCapture近傍を含み、安定60未達。次は局所FFT2〜4mと遠景Depth／Motionの接続を検討する。泡・Filmの時間品質、参考品質、owned8MiB、初回Cook待ち、SDK／Native／他Targetは残務。失敗原本・製品照合・6秒の実録画は専用進捗へ。以下は各時点の履歴。

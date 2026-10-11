@@ -53,13 +53,21 @@ internal sealed partial class TidalCovePipeline
     private static readonly float[] BandDirectionOffsets = [.42f, -.65f, 1.37f, -1.12f, 2.31f, -2.46f, .89f, -.37f];
     private static readonly float[] BandSlopePowerFractions = [.04f, .06f, .20f, .24f, .20f, .14f, .08f, .04f];
     private static readonly float[] BandRippleFullSlopes = CreateBandFullSlopes();
-    private static readonly Vector4[] BandRippleSpectrum = CreateBandSpectrum();
+    private static readonly Vector4[] BandRippleSpectrum = CreateBandSpectrum(BandWavelengths);
+    // A single analytic bridge for CameraLod's global 4m FFT cutoff. All readers select
+    // the same eight immutable modes; Fixed/CameraHeightfield retain their 2m cutoff recipe.
+    private static readonly float[] GlintBandWavelengths = [3.2f, 1.17f, .74f, .47f, .30f, .19f, .12f, .065f];
+    private static readonly Vector4[] GlintBandRippleSpectrum = CreateBandSpectrum(GlintBandWavelengths);
+    internal static bool GlintBridgeEnabled => ReadFineWaveQuality() == TidalCoveFineWaveQuality.Bands
+        && Environment.GetEnvironmentVariable("TIDAL_GEOMETRY_GRID") is "CameraLod" or "CoastalParametric"
+        && TidalCoveScene.ReadReferenceCoastQuality()
+        && TidalCoveScene.ReadMicrofacetSolarReflection(reference: true);
     private static readonly (string HeightGradient, string Derivatives) LegacyRippleCode = BuildRippleCode(legacy: true);
     internal static Vector4[] ActiveRippleSpectrum => ReadFineWaveQuality() switch
     {
         TidalCoveFineWaveQuality.Legacy => LegacyRippleSpectrum,
         TidalCoveFineWaveQuality.Coherent => RippleSpectrum,
-        _ => BandRippleSpectrum
+        _ => GlintBridgeEnabled ? GlintBandRippleSpectrum : BandRippleSpectrum
     };
     internal static float[] ActiveRippleFullSlopeAmplitudes => ReadFineWaveQuality() switch
     {
@@ -75,13 +83,13 @@ internal sealed partial class TidalCovePipeline
         return BandSlopePowerFractions.Select(p => (float)Math.Sqrt(fullPower * p / weights)).ToArray();
     }
 
-    private static Vector4[] CreateBandSpectrum()
+    private static Vector4[] CreateBandSpectrum(float[] wavelengths)
     {
-        var result = new Vector4[BandWavelengths.Length];
+        var result = new Vector4[wavelengths.Length];
         double wind = Math.Atan2(.3, .8);
         for (int i = 0; i < result.Length; i++)
         {
-            double k = 2 * Math.PI / BandWavelengths[i], angle = wind + BandDirectionOffsets[i];
+            double k = 2 * Math.PI / wavelengths[i], angle = wind + BandDirectionOffsets[i];
             var vector = new Vector2((float)(k * Math.Cos(angle)), (float)(k * Math.Sin(angle)));
             double length = Math.Sqrt((double)vector.X * vector.X + (double)vector.Y * vector.Y);
             float omega = (float)Math.Sqrt(9.81 * length + .000074 * length * length * length);

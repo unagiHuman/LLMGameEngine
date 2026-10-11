@@ -1,0 +1,53 @@
+{
+  "generator": "built-in image_gen.imagegen",
+  "requestedExtent": [
+    1024,
+    1024
+  ],
+  "bitmapProcessing": "Selected original PNG copied byte-for-byte; original RGB decoded to RGBA with alpha255 and exact RGB bytes preserved. No resizing, crop, color edit or other image editing performed.",
+  "runtimeImport": {
+    "extent": [
+      512,
+      512
+    ],
+    "operation": "normalized bilinear sample in decoded linear sRGB, then encode sRGB; game C# texture import",
+    "textureColorSpace": "Srgb",
+    "filter": "Linear",
+    "address": "Repeat",
+    "generateMips": true
+  },
+  "assets": [
+    {
+      "id": "soil",
+      "sourceGeneratedName": "exec-b0e46add-c879-4602-bd79-fa389237cbdd.png",
+      "png": "assets/showcase/vfx-fire-lab/textures/soil-v1.png",
+      "pngSha256": "3038a8414547241948aa73e3425b0b2597025f4af28b09fa5c5ba613424c305a",
+      "originalExtent": [
+        1254,
+        1254
+      ],
+      "sourceMode": "RGB",
+      "rgbaGzip": "assets/showcase/vfx-fire-lab/textures/soil-v1.rgba.gz",
+      "rgbaBytes": 6290064,
+      "rgbaSha256": "1d2642f1787a4c7a3cb70fde8a9cd18f58741829f97696c3818db1b6ae0325cb",
+      "gzipBytes": 4527648,
+      "gzipSha256": "e70263630109d9ddd4db876d46e8ab67021d27beae20a39f82ded91a8562d96f"
+    },
+    {
+      "id": "bark",
+      "sourceGeneratedName": "exec-797940da-3ac2-40bd-81a4-bebe2aa29f6f.png",
+      "png": "assets/showcase/vfx-fire-lab/textures/bark-v1.png",
+      "pngSha256": "a17acb8284cc8b93f5137c574b71e3a2e0a05a0f2cc5d6197c02f823e94a5587",
+      "originalExtent": [
+        1254,
+        1254
+      ],
+      "sourceMode": "RGB",
+      "rgbaGzip": "assets/showcase/vfx-fire-lab/textures/bark-v1.rgba.gz",
+      "rgbaBytes": 6290064,
+      "rgbaSha256": "a5af8be78e94380ca175a22dde9478ee78a89585e12154ac75e7ccd3df6f2950",
+      "gzipBytes": 4558264,
+      "gzipSha256": "cf43949c122b1d87ac388bf5bafc864528f14ece6b2bf94690d114cb4a2da176"
+    }
+  ]
+}

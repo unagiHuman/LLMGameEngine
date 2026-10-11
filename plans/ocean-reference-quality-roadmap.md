@@ -1,5 +1,17 @@
 # 海の参照映像に向けた品質ロードマップ
 
+10.97：[太陽反射の角度接続と解析bridge](ocean-solar-glint-quality-progress.md)／[制作契約](../spec/ocean-solar-glint-quality-v1.md)。近／遠SunだけF(V.H)/F(N.V)で補正し、Reference CameraLodの共通8modeへ3.2m／同4%波を接続。旧Sun・他格子のbandとPSFを保持、24Pass／4History・Engine19製品再利用。最終stage-v3、実1080p共有720／Camera719・通常転送0・回収。GPU18.686368ms／Draw22.8695ms・native同量、安定60未達。遠景白帯は弱まるが近景の白い峰／規則輝点は残る。次はTone前の切り分け・必要な局所帯域／footprint・光学応答。雲／泡／Filmと参考品質の残務を保持。原本は専用進捗へ。以下は履歴。
+
+10.96：[雲照明C1と内部密度](ocean-cloud-reconstruction-progress.md)／[制作契約](../spec/ocean-cloud-reconstruction-v1.md)。同8tap・5Native・容量内で補間とbody帯域を調整し、fallbackも同じreaderへ接続。Engine19製品・24Pass／4History維持、1080p共有720／Camera719・転送0・回収。可視雲1.536064ms／GPU17.522976ms、Draw26.5483msで全体高速化・安定60未認証。横帯／輪郭と参考品質は残る。次の主制作は太陽反射・輝点・光学応答、雲のsampling／Temporalは別工程として保持。原本と限定確認は専用進捗へ。以下は履歴。
+
+10.95の[雲body・輪郭とSun照明](ocean-cloud-edge-quality-progress.md)を制作。通常16/8・共通密度・tight範囲で可視雲1.588912ms、全GPU19.227648ms、24Pass／4History・Engine19製品とnative量を維持。実1080p共有720・通常転送0・回収。帯・内部LUT陰影と輪郭の時間品質は残る。次は雲の残りを費用内で整え、太陽反射へ。第1工程の泡／Film、参考品質と安定60・完全owned8MiBは未完了。以下は履歴。
+
+10.94：[白板の層診断と輸送泡の表示密度](ocean-shore-layer-quality-progress.md)。同clock診断で泡寄与を切り分け、stored appearanceをGeometryと共通の年齢coreへ接続した。実12秒比較・1080p共有720・通常転送0・回収、24Pass／4History・19再利用製品・native量を維持。次の主制作は空・雲の積分帯／輪郭と縁照明→太陽反射。泡の自然な破断・Film筋を保持し、第1工程や参考品質を完了扱いしない。新GPU時間は未測定、安定60／owned8MiB等も継続。以下は履歴。
+
+10.93で[薄い水際の支持・厚み・実Normal](ocean-foam-relief-progress.md)を実装した。[制作契約](../spec/ocean-shore-foam-relief-v1.md)。実頂点のtailと接線、実depthの表示gate、岸寄りCameraLod、現在格子に追従する遠景接続を公開C#で構成。初回gray seamを修正しShore18秒／全景6秒を確認したが、白板・Film筋・自然な崩れは残る。第1工程を完了扱いせず、切り分けと輪郭仕上げ→空・雲→太陽反射の順を維持。GPU約20.17ms・安定60未達。以下は履歴。
+
+10.92で[泡密度・年齢応答の初回改修](ocean-foam-appearance-progress.md)を実施した。[公開C#契約](../spec/ocean-foam-appearance-v1.md)。規則網は減ったが、水際の平らな白い部分とFilm筋、波頭の立体的な崩れが残る。次は薄い水際の支持・厚み・Normal・輪郭を仕上げ、その後に空・雲→太陽反射へ進む。第1工程と参照品質の完成、安定60を認証しない。以下は各時点の履歴。
+
 2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。
 
 2026-10-10、10.88：[白波の細部・実lobesとFilm境界](ocean-whitewater-refinement-progress.md)／[制作契約](../spec/ocean-whitewater-refinement-v1.md)。生の発生coverageによる穴の再充填を止め、微細atlasと3方向の最大8cm形状、空洞照明近似を追加した。明示背景選択で水膜の緑wedgeを解消し、海岸・海・青空・太陽の構図を保持。最終1080p／共有360Present・通常画像転送0・回収、24Pass／4Historyと既存上限を確認した。粗い三角格子の細い筋と広い視点の斑点状の白波は残り、泡尾部の体積／spray・複数周期の品質を次に扱う。GPU中央値18.383376ms／Draw22.45575msで安定60未達。一般B4〜B6、参照品質と保存容量の残務を維持する。以下は各時点の履歴。

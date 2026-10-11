@@ -23,12 +23,14 @@ internal sealed partial class TidalCovePipeline
     internal static TidalCoveGeometryDetail ReadGeometryDetail()
     {
         string? selected = Environment.GetEnvironmentVariable(GeometryDetailEnvironment);
+        bool continuous = Environment.GetEnvironmentVariable("TIDAL_SURF_PACKET") == "Continuous";
         bool compatible = ReadFineWaveQuality() == TidalCoveFineWaveQuality.Bands
             && ReadCausticSurface() == TidalCoveCausticSurface.Rendered;
         return selected switch
         {
-            null or "" or "Auto" => compatible ? TidalCoveGeometryDetail.Grid : TidalCoveGeometryDetail.Virtual,
+            null or "" or "Auto" => compatible && !continuous ? TidalCoveGeometryDetail.Grid : TidalCoveGeometryDetail.Virtual,
             "Virtual" => TidalCoveGeometryDetail.Virtual,
+            "Grid" when continuous => throw new InvalidOperationException("TIDAL_GEOMETRY_DETAIL: Continuous currently requires Virtual fine waves; folded-surface detail transport is not implemented."),
             "Grid" when compatible => TidalCoveGeometryDetail.Grid,
             "Grid" => throw new InvalidOperationException("TIDAL_GEOMETRY_DETAIL: Grid requires TIDAL_FINE_WAVE_QUALITY=Bands and TIDAL_CAUSTIC_SURFACE=Rendered."),
             _ => throw new InvalidOperationException("TIDAL_GEOMETRY_DETAIL: Expected Auto, Virtual or Grid.")
@@ -227,6 +229,7 @@ internal sealed partial class TidalCovePipeline
     private ShaderExpr<ShaderFloat3> AcceptedLocalCorner(RenderShaderBuilder b)
     {
         if (localGeometryCorners.TryGetValue(b, out var corner)) return corner;
+        if (scene.ContinuousCrest) return b.Graph.Constant(new Vector3(-35, 0, -29.5f), ShaderSemantic.WorldPosition);
         if (cameraLattice is null) throw new InvalidOperationException("Local Geometry filter requires the accepted camera lattice.");
         var record = b.Graph.LoadBufferTexel(b.Buffer("tidalLocalGeometryOrigin", cameraLattice.Geometry.Vertices,
             TextureFilter.Nearest), b.Graph.Constant(Vector2.Zero));
@@ -264,8 +267,10 @@ internal sealed partial class TidalCovePipeline
         if (ReadFineWaveQuality() != TidalCoveFineWaveQuality.Bands)
             throw new InvalidOperationException("Local Geometry bands require the Bands spectrum.");
         var g = b.Graph; var corner = AcceptedLocalCorner(b);
-        var near = LocalWindow(b, point, corner, LocalGeometryNearInner, LocalGeometryNearOuter);
-        var middle = LocalWindow(b, point, corner, LocalGeometryMiddleInner, LocalGeometryMiddleOuter);
+        var near = LocalWindow(b, point, corner, LocalGeometryNearInner,
+            scene.ContinuousCrest ? new(8, 6.5f) : LocalGeometryNearOuter);
+        var middle = LocalWindow(b, point, corner, scene.ContinuousCrest ? new(8, 5) : LocalGeometryMiddleInner,
+            scene.ContinuousCrest ? new(12, 6.5f) : LocalGeometryMiddleOuter);
         ShaderNativeParameter[] parameters = [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
             new("time", ShaderValueType.Float), new("wave", ShaderValueType.Float4), new("footprint", ShaderValueType.Float),
             new("phaseOffset", ShaderValueType.Float)];
@@ -278,7 +283,8 @@ internal sealed partial class TidalCovePipeline
         var result = g.Constant(Vector4.Zero); var spectrum = ActiveRippleSpectrum;
         for (int i = 0; i < spectrum.Length; i++)
         {
-            double gn = LocalGeometryGain(spectrum[i], LocalGeometryNearCell), gm = LocalGeometryGain(spectrum[i], GeometryRippleCell);
+            double gn = LocalGeometryGain(spectrum[i], scene.ContinuousCrest ? ContinuousCrestRecipe.NearCell : LocalGeometryNearCell),
+                gm = LocalGeometryGain(spectrum[i], GeometryRippleCell);
             if (gn == 0 && gm == 0) continue;
             var coefficient = g.Add(g.Scale(middle, g.Constant((float)gm)), g.Scale(near, g.Constant((float)(gn - gm))));
             ShaderValue[] arguments = [ShaderValue.From(point), ShaderValue.From(clock), ShaderValue.From(g.Constant(spectrum[i])),
@@ -300,12 +306,12 @@ internal sealed partial class TidalCovePipeline
 
     private ShaderExpr<ShaderFloat3> SampleRepresentedGeometryRipple(RenderShaderBuilder b,
         ShaderExpr<ShaderFloat3> point, ShaderExpr<ShaderFloat> clock)
-        => scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod
+        => scene.GeometryGrid is TidalCoveGeometryGrid.CameraLod or TidalCoveGeometryGrid.CoastalParametric
             ? b.Graph.Components<ShaderFloat3>(SampleLocalGeometryRippleTemporal(b, point, clock, false), 0, 1, 2)
             : SampleGeometryRipple(b, point, clock);
     private ShaderExpr<ShaderFloat4> SampleRepresentedGeometryRippleTemporal(RenderShaderBuilder b,
         ShaderExpr<ShaderFloat3> point, ShaderExpr<ShaderFloat> clock)
-        => scene.GeometryGrid == TidalCoveGeometryGrid.CameraLod ? SampleLocalGeometryRippleTemporal(b, point, clock, true)
+        => scene.GeometryGrid is TidalCoveGeometryGrid.CameraLod or TidalCoveGeometryGrid.CoastalParametric ? SampleLocalGeometryRippleTemporal(b, point, clock, true)
             : SampleGeometryRippleTemporal(b, point, clock);
 
     private static (double Value, double First, double Second) LocalWindowAxis(double q, double inner, double outer)
