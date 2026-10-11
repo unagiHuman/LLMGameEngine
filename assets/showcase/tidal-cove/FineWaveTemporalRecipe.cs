@@ -61,17 +61,28 @@ internal sealed partial class TidalCovePipeline
     }
 
     // Explicit legacy mode retains the old history rejection. The opted-in CPU mesh
-    // uses owner-completed vertices interpolated by the current raster triangle.
+    // uses owner-completed vertices interpolated by the current raster triangle,
+    // with a stricter appearance response for changing attached pores and necks.
     private ShaderExpr<ShaderFloat> ShoreFoamHistoryConfidence(RenderShaderBuilder b,
         TemporalSurfaceAppearanceContext current,ShaderExpr<ShaderFloat> confidence)
     {
-        if(!scene.OpaqueShoreFoamClumps||ShoreFoamClumpRecipe.DeformationMotionEnabled) return confidence;
+        if(!scene.OpaqueShoreFoamClumps) return confidence;
         var g=b.Graph;
         var id=current.CurrentIdentity ?? throw new RenderContractException("TIDAL_TEMPORAL_IDENTITY_REQUIRED");
         var low=g.Subtract(g.Component(id,0),g.Constant((float)(scene.ShoreFoamObjectId&65535u)));
         var high=g.Subtract(g.Component(id,1),g.Constant((float)(scene.ShoreFoamObjectId>>16)));
         var same=g.Less(g.Add(g.Multiply(low,low),g.Multiply(high,high)),g.Constant(.25f));
-        return g.Select(same,g.Constant(0f),confidence);
+        if(!ShoreFoamClumpRecipe.DeformationMotionEnabled)
+            return g.Select(same,g.Constant(0f),confidence);
+        // Current/previous HDR are the existing exact selected donor. This only
+        // lowers the geometry-validated weight; it adds no sampler or History.
+        // With the ordinary .56 HistoryWeight, stable closed foam is capped at
+        // .308. Its changing porous contour can reject more strongly; water and
+        // other objects retain their original appearance confidence.
+        var strict=TemporalAppearanceAuthoring.ColorConfidence(b,current.CurrentColor,current.PreviousColor,
+            new() {AbsoluteColorTolerance=.018f,RelativeColorTolerance=.10f,RejectionMultiplier=3.5f});
+        var foamConfidence=g.Min(confidence,g.Scale(strict,g.Constant(.55f)));
+        return g.Select(same,foamConfidence,confidence);
     }
 
     internal RenderColor ApplyWaterTemporal(RenderAuthoringComposer composer, RenderDeferredOutputs view,

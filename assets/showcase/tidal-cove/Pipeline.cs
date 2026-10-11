@@ -74,7 +74,6 @@ internal sealed partial class TidalCovePipeline
     private readonly bool usesWaterLighting;
     private OceanGeometryComposition? generatedWater;
     private OceanGeometryVertexFieldComposition? waterlineGeometry;
-    private RenderShaderParameter<ShaderFloat>? foamBubbleTime;
     private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderBool>> foamWaterVisibility = [];
     private CameraHeightfieldLatticeComposition? cameraLattice;
     private RenderDeferredOutputs? continuousCrestView;
@@ -279,7 +278,7 @@ internal sealed partial class TidalCovePipeline
         shoreWashSamples.Clear();
         cohortGeometrySupports.Clear();
         geometrySurfPhase = coastSurfPhase = waterSurfPhase = null;
-        waterlineGeometry = null; foamBubbleTime = null;
+        waterlineGeometry = null;
         foamWaterVisibility.Clear();
         c.Resources.UseResourceProfile(RenderResourceProfile.Extended);
         c.Resources.StorageBudget(ColorPipelineBuilder.MaximumStorageBufferBudget);
@@ -575,11 +574,11 @@ internal sealed partial class TidalCovePipeline
             g.Constant(0f)),g.Constant(7f));
         Native(g,"tidalOpaqueFoamPores",ShaderValueType.Float4,ShaderSemantic.LinearColor,
             [new("base",ShaderValueType.Float4,ShaderSemantic.LinearColor),new("grain",ShaderValueType.Float4)],
-            "float4(base.rgb*(0.80+0.20*sqrt(grain.y))*(0.95+0.05*grain.x),base.a)",[ShaderStage.Fragment]);
+            "float4(base.rgb*(0.72+0.28*sqrt(grain.y))*(0.95+0.05*grain.x),base.a)",[ShaderStage.Fragment]);
         Native(g,"tidalOpaqueFoamNormal",ShaderValueType.Float3,ShaderSemantic.TangentNormal,
             [new("left",ShaderValueType.Float4),new("right",ShaderValueType.Float4),
              new("down",ShaderValueType.Float4),new("up",ShaderValueType.Float4),new("lod",ShaderValueType.Float)],
-            "normalize(float3(float2(left.w-right.w,down.w-up.w)*1.6*saturate((5.5-lod)/3.0),1.0))",[ShaderStage.Fragment]);
+            "normalize(float3(float2(left.w-right.w,down.w-up.w)*2.0*pow(saturate((5.5-lod)/3.0),2.0)*(3.0-2.0*saturate((5.5-lod)/3.0)),1.0))",[ShaderStage.Fragment]);
         Native(g,"tidalOpaqueFoamFrameU",ShaderValueType.Float3,ShaderSemantic.WorldDirection,
             [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("u",ShaderValueType.Float2)],
             "(ddx(p)*ddy(u).y-ddy(p)*ddx(u).y)*sign(ddx(u).x*ddy(u).y-ddx(u).y*ddy(u).x)",[ShaderStage.Fragment]);
@@ -730,8 +729,6 @@ internal sealed partial class TidalCovePipeline
             yield return new("user-" + water.SignalPassId, updated);
             if (expectedClocks == 2)
                 yield return new("user-" + water.CompositePassId, water.CompositeShader.WithParameter(waterDetailTimes[1], elapsed));
-            else if (foamBubbleTime is not null)
-                yield return new("user-" + water.CompositePassId, water.CompositeShader.WithParameter(foamBubbleTime, elapsed));
         }
         foreach (var update in YieldTemporalUpdates(elapsed)) yield return update;
     }
@@ -1365,11 +1362,13 @@ internal sealed partial class TidalCovePipeline
                     // Reuse the exact tail aperture/footprint. A constant .65
                     // edge population would otherwise refill its larger holes.
                     var pore=oldDetail;
-                    var core=ContinuousCrestRecipe.Smooth(b,leading,.045f,.30f).Value;
-                    var dense=ContinuousCrestRecipe.Smooth(b,freshRim,.20f,.70f).Value;
-                    // A freshly raised core is filled opaque froth. Water holes
-                    // belong chiefly to its outer skirt and the transported tail.
-                    // Age of an older underlying cohort must not drain the new roll.
+                    // Field X is the actual same-frame fresh relief height/.14m.
+                    // Its low skirt retains transported holes; only the raised cap
+                    // can fill dense whitewater. Raw Wash alone is too broad.
+                    var core=ContinuousCrestRecipe.Smooth(b,leading,.20f,.52f).Value;
+                    var dense=g.Multiply(ContinuousCrestRecipe.Smooth(b,leading,.48f,.74f).Value,
+                        ContinuousCrestRecipe.Smooth(b,freshRim,.50f,.85f).Value);
+                    // The retained cohort's age cannot drain a new raised cap.
                     var density=g.Lerp(pore,g.Add(g.Constant(.94f),g.Scale(pore,g.Constant(.06f))),dense);
                     edgeDetail=g.Scale(g.Multiply(core,density),g.Constant(.995f));
                 }
@@ -1468,15 +1467,9 @@ internal sealed partial class TidalCovePipeline
             // porous-cavity response. This is not a geometry shadow ray march.
             float foamWrap = scene.ContinuousCrest ? ContinuousFoamNormalWrap : .75f;
             var micro = g.Add(normal,g.Constant(Vector3.UnitY*foamWrap,ShaderSemantic.WorldNormal));
-            var bubbleCavity=g.Constant(1f);
-            if(scene.ContinuousCrest)
-            {
-                var bubbles=FoamBubbleRelief(b,point,normal);
-                micro=g.Subtract(micro,g.Add(
-                    g.Scale(g.Constant(Vector3.UnitX,ShaderSemantic.WorldNormal),g.Dot(bubbles.Gradient,g.Constant(Vector3.UnitX))),
-                    g.Scale(g.Constant(Vector3.UnitZ,ShaderSemantic.WorldNormal),g.Dot(bubbles.Gradient,g.Constant(Vector3.UnitZ)))));
-                bubbleCavity=bubbles.Cavity;
-            }
+            // Shade the actual current coarse rim. World-fixed clock-breathing
+            // bubble cells used to slide beneath transported coverage; attached
+            // fine pore normals belong to the closed shore mesh Material instead.
             micro=g.Scale(micro,g.Pow(g.Max(g.Dot(micro,micro),g.Constant(1e-12f)),g.Constant(-.5f)));
             var cosine=g.Saturate(g.Dot(micro,g.Constant(scene.Sky.Model.Parameters.SunDirection)));
             var upward=scene.Environment.DiffuseCube.Sample(Vector3.UnitY);
@@ -1492,62 +1485,10 @@ internal sealed partial class TidalCovePipeline
             // Preserve the old literals, including float rounding, in other modes.
             float skyGain=scene.ContinuousCrest ? 1-ContinuousFoamSkyCavityMinimum : .14f;
             float sunGain=scene.ContinuousCrest ? 1-ContinuousFoamSunCavityMinimum : .30f;
-            incoming=g.Scale(g.Add(g.Scale(sky,g.Add(g.Constant(skyFloor),g.Scale(core,g.Constant(skyGain)))),
-                g.Scale(solar,g.Add(g.Constant(sunFloor),g.Scale(core,g.Constant(sunGain))))),bubbleCavity);
+            incoming=g.Add(g.Scale(sky,g.Add(g.Constant(skyFloor),g.Scale(core,g.Constant(skyGain)))),
+                g.Scale(solar,g.Add(g.Constant(sunFloor),g.Scale(core,g.Constant(sunGain)))));
         }
         return g.Multiply(g.Constant(new Vector3(.82f, .87f, .88f), ShaderSemantic.LinearColor), incoming);
-    }
-
-    // Strongly jittered, variable-size pores on two rotated, incommensurate grids.
-    // Each C2 cap closes before its cell boundary, so its cell/hash change is
-    // continuous. The sampled pores darken a local bubble pocket rather than
-    // lighting an equally spaced array of beads above a uniformly grey sheet.
-    // Fine heights shade foam only: water Snell, SSR and its shared Normal are unchanged.
-    // This continuous breathing model is not a gas/particle solver; coverage/holes
-    // age and travel in the existing transported mean-cohort state.
-    private (ShaderExpr<ShaderFloat3> Gradient,ShaderExpr<ShaderFloat> Cavity) FoamBubbleRelief(
-        RenderShaderBuilder b,ShaderExpr<ShaderFloat3> point,ShaderExpr<ShaderFloat3> normal)
-    {
-        var g=b.Graph;foamBubbleTime=b.HistoryClockUniform("tidalFoamBubbleTime",0f);
-        string Number(float value)=>value.ToString("R",System.Globalization.CultureInfo.InvariantCulture);
-        string filter=ReadFineWaveQuality()==TidalCoveFineWaveQuality.Legacy
-            ? "length(p-eye)*texel.y*1.04/max(abs(dot(eye-p,n))*rsqrt(max(dot(eye-p,eye-p),1e-12)),0.13)"
-            : "sqrt(pow(length(p-eye)*texel.y*"+Number(RippleFootprintScale)
-                +"/max(abs(dot(eye-p,n))*rsqrt(max(dot(eye-p,eye-p),1e-12)),"+Number(RippleMinimumViewCosine)
-                +"),2.0)+"+Number(RippleMinimumFootprint*RippleMinimumFootprint)+")";
-        const string cell="floor(u)";
-        string Hash(float x,float z,float salt)=>"frac(sin(dot("+cell+",float2("+Number(x)+","+Number(z)+"))+"+Number(salt)+")*43758.5453)";
-        string radiusCode="(0.11+0.14*"+Hash(4.137f,17.73f,3.9f)+")*(0.93+0.07*sin(dot("+cell+",float2(7.81,19.31))+time*0.37))";
-        // Keep this pure Native expression inside the existing 64-parenthesis
-        // budget. The public typed graph owns rotation and inverse-gradient map.
-        // Radius <=.25 and offset <=.20 leave .05 before every cell boundary.
-        string delta="frac(u)-0.5-0.20*float2(2.0*"+Hash(12.9898f,78.233f,2.7f)+"-1.0,2.0*"+Hash(39.346f,11.135f,8.1f)+"-1.0)";
-        Native(g,"tidalFoamBubbleCell",ShaderValueType.Float4,ShaderSemantic.None,
-            [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("time",ShaderValueType.Float),new("u",ShaderValueType.Float2),
-                new("eye",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("n",ShaderValueType.Float3,ShaderSemantic.WorldNormal),new("texel",ShaderValueType.Float2)],
-            "float4("+delta+","+radiusCode+","
-            +filter+")");
-        var slope=g.Constant(Vector3.Zero);var cavity=g.Constant(1f);
-        foreach(var mode in new[]{(Size:.115f,Height:.0035f,Weight:.09f,Angle:.60f),(Size:.0479f,Height:.0012f,Weight:.05f,Angle:1.13f)})
-        {
-            var axisU=new Vector3(MathF.Cos(mode.Angle),0,MathF.Sin(mode.Angle));
-            var axisV=new Vector3(-axisU.Z,0,axisU.X);
-            var uv=g.Scale(g.Add(g.Scale(g.Constant(Vector2.UnitX),g.Dot(point,g.Constant(axisU))),
-                g.Scale(g.Constant(Vector2.UnitY),g.Dot(point,g.Constant(axisV)))),g.Constant(1/mode.Size));
-            var record=g.Call<ShaderFloat4>("tidalFoamBubbleCell",null,ShaderValue.From(point),
-                ShaderValue.From(foamBubbleTime.Expression),ShaderValue.From(uv),
-                ShaderValue.From(RenderViewShader.Eye(g)),ShaderValue.From(normal),ShaderValue.From(RenderViewShader.TexelSize(g)));
-            var x=g.Component(record,0);var z=g.Component(record,1);var radius=g.Component(record,2);
-            var xy=g.Add(g.Scale(g.Constant(axisU),x),g.Scale(g.Constant(axisV),z));
-            var r2=g.Multiply(radius,radius);var q=g.Divide(g.Add(g.Multiply(x,x),g.Multiply(z,z)),r2);
-            var cap=g.Saturate(g.Subtract(g.Constant(1f),q));var cap2=g.Multiply(cap,cap);var dome=g.Multiply(cap2,cap);
-            var resolved=g.Subtract(g.Constant(1f),FoamStageSmooth(b,g.Component(record,3),mode.Size*.12f,mode.Size*.42f));
-            var derivative=g.Scale(g.Divide(cap2,r2),g.Constant(-6*mode.Height/mode.Size));
-            slope=g.Add(slope,g.Scale(xy,g.Multiply(derivative,resolved)));
-            var local=g.Subtract(g.Constant(1f),g.Scale(dome,g.Constant(mode.Weight)));
-            cavity=g.Multiply(cavity,g.Lerp(g.Constant(1f),local,resolved));
-        }
-        return(slope,cavity);
     }
 
     private ShaderExpr<ShaderFloat3> FoamSkyRadiance(RenderShaderBuilder b,ShaderExpr<ShaderFloat3> normal)
