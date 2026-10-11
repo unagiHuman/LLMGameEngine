@@ -98,6 +98,10 @@ public sealed partial class RiceGrainWorld
     // when the pan transports the pile. The 16 raw padding covers endpoint
     // rounding; the extra skin prepares the same speculative rows as v7.
     private bool BuildSphereSweeps(GrainScalar dt, bool reset, out bool added, out bool needsReplay)
+        => BuildSphereSweepsCore(dt, reset, out added, out needsReplay, false);
+
+    private bool BuildSphereSweepsCore(GrainScalar dt, bool reset, out bool added, out bool needsReplay,
+        bool prepareCurrentPrediction)
     {
         InitializeSphereSweeps(); added = needsReplay = false;
         if (reset) { Array.Clear(sphereSweepMembers); pairCount = 0; pairRevision = unchecked(pairRevision + 1); }
@@ -109,7 +113,12 @@ public sealed partial class RiceGrainWorld
         if (SolverMode == RiceSolverMode.SphereAdaptive) extent += AdaptiveDomainPadding;
         for (int i = 0; i < Count; i++)
         {
-            var p = candidatePosition[i]; var q = p + (candidateVelocity[i] - common) * dt;
+            var p = candidatePosition[i]; var move = (candidateVelocity[i] - common) * dt; var q = p + move;
+            // Each checked Q16 product already succeeded above, so the rounded
+            // components are in [-2^47, 2^47] and Manhattan(move)+8 cannot throw.
+            // Partial writes are never reusable: only complete Coverage returns
+            // its local receipt, and the direct / old CCD wrapper stays false.
+            if (prepareCurrentPrediction) adaptivePendingMovement[i] = checked(Manhattan(move) + 8);
             sphereSweeps[i] = new() { Minimum = new(Math.Min(p.XRaw, q.XRaw) - extent, Math.Min(p.YRaw, q.YRaw) - extent, Math.Min(p.ZRaw, q.ZRaw) - extent),
                 Maximum = new(Math.Max(p.XRaw, q.XRaw) + extent, Math.Max(p.YRaw, q.YRaw) + extent, Math.Max(p.ZRaw, q.ZRaw) + extent) };
             sphereSweepOrder[i] = i;

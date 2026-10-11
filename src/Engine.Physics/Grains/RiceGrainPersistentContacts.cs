@@ -174,6 +174,10 @@ public sealed partial class RiceGrainWorld
         activePersistentFlags[index] = true; activePersistent[activePersistentCount++] = index;
     }
     private void PreparePersistentContacts(GrainBowlPose pose, ref int tests, ref int maximumPairs)
+        => PreparePersistentContactsWithCoveragePrediction(pose, ref tests, ref maximumPairs, false);
+
+    private void PreparePersistentContactsWithCoveragePrediction(GrainBowlPose pose, ref int tests,
+        ref int maximumPairs, bool predictionPrepared)
     {
         Array.Clear(activePersistentFlags, 0, workingPersistentContactCount); activePersistentCount = 0;
         EnsurePairs(ref maximumPairs);
@@ -192,7 +196,8 @@ public sealed partial class RiceGrainWorld
             spherePairSlotRevision = pairRevision; spherePairSlotsValid = true;
         }
         long reach = 2 * Radius + S / 10;
-        if (SolverMode == RiceSolverMode.SphereAdaptive) PrepareAdaptivePairContacts(ref tests);
+        if (SolverMode == RiceSolverMode.SphereAdaptive)
+            PrepareAdaptivePairContactsWithCoveragePrediction(ref tests, predictionPrepared);
         else for (int p = 0; p < pairCount; p++)
         {
             var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
@@ -672,7 +677,10 @@ public sealed partial class RiceGrainWorld
                     profilingIntegration += predictionIntegration; profilingPredictionIntegration += predictionIntegration;
                     profile = ProfileStamp();
                     detail = ProfileStamp();
-                    bool coverageReady = !ccd || PrepareSphereCoverage(dt, resetSweep);
+                    bool currentPredictionPrepared = false;
+                    bool coverageReady = !ccd || (SolverMode == RiceSolverMode.SphereAdaptive
+                        ? PrepareAdaptiveCoverageForCurrent(dt, out currentPredictionPrepared)
+                        : PrepareSphereCoverage(dt, resetSweep));
                     if (ccd)
                     {
                         long elapsed = ProfileElapsed(detail);
@@ -692,7 +700,8 @@ public sealed partial class RiceGrainWorld
                         adaptiveDiscoveryStep = dt; adaptiveDiscoveryEndPose = pose;
                         adaptiveDiscoveryCurve = AdaptiveBowlCurve(dt, Tick * S + clock, proposedToss);
                     }
-                    detail = ProfileStamp(); PreparePersistentContacts(moving, ref tests, ref maximumPairs);
+                    detail = ProfileStamp();
+                    PreparePersistentContactsWithCoveragePrediction(moving, ref tests, ref maximumPairs, currentPredictionPrepared);
                     if (ccd)
                     {
                         long elapsed = ProfileElapsed(detail);

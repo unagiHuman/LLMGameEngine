@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11のCloud米予測共有：[最新進捗](physics-rice-current-prediction-progress.md)／[契約](../spec/physics-rice-current-prediction-v1.md)。成功Coverageの予測を同じ試行の直後のCurrentDiscoveryへ共有し、初回54,000／二回目64,000Body分の再計算を省略。追加配列なしで丸め・checked順・候補／反復・warm／保存を維持し、全Save／29統計・既存work、各自Replay32／Load16の新Current2項、focused26＋Future16、旧CCD・fresh160再開／拒否保持が一致した。平均18.978→18.876ms／21.382→20.737msだが両窓p95・最大が悪化し、33/64Tickが15.625ms超過で64Hz未達。旧同一DLL対照約15.8%差も保持し全体速度利益は未確定。次は支持の全Body速度比較・copyを変更Bodyへ絞る案。Linux managed CPUの限定結果で、製品hash・原本は専用進捗へ。以下は前工程の履歴。
+
 Cloud米の最新は[現在接触・行準備の再利用](physics-rice-preparation-progress.md)／[契約](../spec/physics-rice-preparation-v1.md)。endpoint allowance、成功済み距離平方、normal逆質量、摩擦2軸の速度差、支持topology、call共通dt divisorの6変更を実装。allowance加算91.01%／91.11%、支持edge準備9.89%／11.03%を省略し、全Save／29統計・既存workと各自Replay32／Load16の新7公開work一致、focused・旧CCD・fresh160の再開／拒否保持を確認した。初回normal準備量はprivate診断で別観測する。平均18.933→18.186ms／21.001→20.504ms、二回目p95と旧CCD平均の悪化も保持し、31/64Tickが予算超過で64Hz未達。旧同一DLL対照約15.8%差があり速度利益は未確定。丸め・checked順・候補／warm／反復と既存準備の失効寿命を維持するLinux managed CPUの限定結果で、以下は各時点の履歴。
 
 2026-10-11：[米の知見から共通物理への反映](physics-engine-feedback-progress.md)／[契約](../spec/physics-engine-feedback-v1.md)。PhysicsMath／GrainRootのUInt64平方根hint＋整数確定を共有し、RigidFrictionの初回対角Crossを一接触あたり4回削減。公開API・丸め・checked例外・保存・反復を維持する限定実装。Linux focusedの平方根67,777／対角2,311caseと4World各32Tick・Load/Fork16、米Save／29統計・workの一致を確認。UInt64局所中央値約9%・同process摩擦32pair約14%短縮、初回摩擦悪化を保持し全World利益は未確定。新WorldProbeのfeedback-verify／feedback-cost／feedback-paired-cost、結果・製品hash・確認範囲は専用進捗へ。以下は履歴。

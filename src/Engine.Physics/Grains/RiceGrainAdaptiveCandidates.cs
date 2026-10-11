@@ -144,6 +144,9 @@ public sealed partial class RiceGrainWorld
     // This is a discovery proof at the current pose, not an interval/CCD proof:
     // the post-Impulse coverage and complete interval guards remain mandatory.
     private void PrepareAdaptivePairContacts(ref int tests)
+        => PrepareAdaptivePairContactsWithCoveragePrediction(ref tests, false);
+
+    private void PrepareAdaptivePairContactsWithCoveragePrediction(ref int tests, bool predictionPrepared)
     {
         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
@@ -155,7 +158,11 @@ public sealed partial class RiceGrainWorld
         // ranks whose current contact has actually been activated again.
         Array.Clear(adaptivePreparedPairRanks, 0, (adaptiveMappedPairCount + 63) / 64);
         UpdateAdaptiveMovementClocks();
-        UpdateAdaptivePendingMovement(adaptiveDiscoveryStep);
+        // Keep the original checked clock updates ahead of receipt consumption.
+        // The immediate caller has the same velocity and dt as successful
+        // Coverage; direct private callers keep the original preparation path.
+        if (predictionPrepared) ReuseAdaptiveCurrentPrediction();
+        else UpdateAdaptivePendingMovement(adaptiveDiscoveryStep);
         if (!adaptiveMappingValid || adaptiveMappingRevision != pairRevision) SyncAdaptivePairMapping();
         Array.Clear(adaptiveExpiryChanged);
         int dirty = 0;

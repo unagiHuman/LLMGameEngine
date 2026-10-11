@@ -1,5 +1,7 @@
 # 球形米の現在接触・行準備の削減
 
+2026-10-11のCloud米予測共有：[最新進捗](physics-rice-current-prediction-progress.md)／[契約](../spec/physics-rice-current-prediction-v1.md)。成功Coverageの予測を同じ試行の直後のCurrentDiscoveryへ共有し、初回54,000／二回目64,000Body分の再計算を省略。追加配列なしで丸め・checked順・候補／反復・warm／保存を維持し、全Save／29統計・既存work、各自Replay32／Load16の新Current2項、focused26＋Future16、旧CCD・fresh160再開／拒否保持が一致した。平均18.978→18.876ms／21.382→20.737msだが両窓p95・最大が悪化し、33/64Tickが15.625ms超過で64Hz未達。旧同一DLL対照約15.8%差も保持し全体速度利益は未確定。次は支持の全Body速度比較・copyを変更Bodyへ絞る案。Linux managed CPUの限定結果で、製品hash・原本は専用進捗へ。以下は前工程の履歴。
+
 2026-10-11。[契約](../spec/physics-rice-preparation-v1.md)／[前工程の共通物理への反映](physics-engine-feedback-progress.md)。現在接触探索とnormal／摩擦／支持行の重複準備を削減する。
 
 ## 実装

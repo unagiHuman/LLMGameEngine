@@ -10,7 +10,8 @@ public readonly record struct RiceAdaptiveCoverageWork(long CoverageChecks, long
     long DomainPairTests, long GlobalQueries, long TreeNodeVisits = 0, long TreeLeafVisits = 0, long TreeRefits = 0,
     long DenseExpansionBatches = 0, long PredictionBodies = 0, long PredictionReuseCalls = 0,
     long PredictionReuseBodies = 0, long BoundsSimdBuilds = 0, long BoundsCopiedBodies = 0,
-    long BoundsSimdBatches = 0, long BoundsScalarTests = 0);
+    long BoundsSimdBatches = 0, long BoundsScalarTests = 0,
+    long CurrentPredictionReuseCalls = 0, long CurrentPredictionReuseBodies = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -33,6 +34,7 @@ public sealed partial class RiceGrainWorld
     private long adaptiveCoverageNodeVisits, adaptiveCoverageLeafVisits, adaptiveCoverageRefits;
     private long adaptiveCoverageDenseExpansionBatches;
     private long adaptivePredictionBodies, adaptivePredictionReuseCalls, adaptivePredictionReuseBodies;
+    private long adaptiveCurrentPredictionReuseCalls, adaptiveCurrentPredictionReuseBodies;
 
     public RiceAdaptiveCoverageWork LastAdaptiveCoverageWork { get; private set; }
 
@@ -63,6 +65,7 @@ public sealed partial class RiceGrainWorld
             adaptiveCoverageNodeVisits = adaptiveCoverageLeafVisits = adaptiveCoverageRefits = 0;
             adaptiveCoverageDenseExpansionBatches = 0;
             adaptivePredictionBodies = adaptivePredictionReuseCalls = adaptivePredictionReuseBodies = 0;
+            adaptiveCurrentPredictionReuseCalls = adaptiveCurrentPredictionReuseBodies = 0;
             sphereBoundsSimdBuilds = sphereBoundsCopiedBodies = sphereBoundsSimdBatches = sphereBoundsScalarTests = 0;
         }
         // Public work remains the most recent accepted Tick after any refusal.
@@ -73,10 +76,16 @@ public sealed partial class RiceGrainWorld
             adaptiveCoveragePairTests, adaptiveCoverageGlobalQueries, adaptiveCoverageNodeVisits,
             adaptiveCoverageLeafVisits, adaptiveCoverageRefits, adaptiveCoverageDenseExpansionBatches,
             adaptivePredictionBodies, adaptivePredictionReuseCalls, adaptivePredictionReuseBodies,
-            sphereBoundsSimdBuilds, sphereBoundsCopiedBodies, sphereBoundsSimdBatches, sphereBoundsScalarTests);
+            sphereBoundsSimdBuilds, sphereBoundsCopiedBodies, sphereBoundsSimdBatches, sphereBoundsScalarTests,
+            adaptiveCurrentPredictionReuseCalls, adaptiveCurrentPredictionReuseBodies);
 
     private bool PrepareAdaptiveCoverage(GrainScalar dt)
         => UpdateAdaptiveCoverage(dt, out _, false, out _);
+
+    // The Tick caller consumes this local receipt at the immediately following
+    // current discovery, before either normal or friction changes velocity.
+    private bool PrepareAdaptiveCoverageForCurrent(GrainScalar dt, out bool currentPredictionPrepared)
+        => UpdateAdaptiveCoverageCore(dt, out _, false, out currentPredictionPrepared, true);
 
     private bool CheckAdaptiveCoverage(GrainScalar dt, out bool added, out bool needsReplay)
     {
@@ -93,6 +102,10 @@ public sealed partial class RiceGrainWorld
     }
 
     private bool UpdateAdaptiveCoverage(GrainScalar dt, out bool added, bool preparePrediction, out bool predictionPrepared)
+        => UpdateAdaptiveCoverageCore(dt, out added, preparePrediction, out predictionPrepared, false);
+
+    private bool UpdateAdaptiveCoverageCore(GrainScalar dt, out bool added, bool preparePrediction,
+        out bool predictionPrepared, bool prepareCurrentPrediction)
     {
         adaptiveCoverageChecks++; added = predictionPrepared = false;
         // A failed query can leave expanded domains and a partial candidate union.
@@ -101,13 +114,14 @@ public sealed partial class RiceGrainWorld
         if (!adaptiveCoverageInitialized)
         {
             adaptiveMappingValid = false;
-            if (!BuildSphereSweeps(dt, true, out added, out _))
+            if (!BuildSphereSweepsCore(dt, true, out added, out _, prepareCurrentPrediction))
             { adaptiveCoverageOverflowed = true; return false; }
             sphereSweeps.CopyTo(adaptiveCoverageDomains, 0);
             candidatePosition.CopyTo(adaptiveCoverageOrigins, 0);
             long treeProfile = ProfileStamp(); BuildAdaptiveCoverageTree();
             profilingCoverageTreeBuild += ProfileElapsed(treeProfile);
             adaptiveCoverageInitialized = true;
+            predictionPrepared = prepareCurrentPrediction;
             return true;
         }
 
@@ -135,7 +149,7 @@ public sealed partial class RiceGrainWorld
             // Its three-component Manhattan +8 therefore cannot overflow.
             // Prepare the existing pending column here without another array
             // or Future loop. Only a successful immediate caller may reuse it.
-            if (preparePrediction) adaptivePendingMovement[i] = checked(Manhattan(move) + 8);
+            if (preparePrediction || prepareCurrentPrediction) adaptivePendingMovement[i] = checked(Manhattan(move) + 8);
             var box = new GrainSweepBox
             {
                 Minimum = new(Math.Min(p.XRaw, q.XRaw) - extent, Math.Min(p.YRaw, q.YRaw) - extent, Math.Min(p.ZRaw, q.ZRaw) - extent),
@@ -151,7 +165,7 @@ public sealed partial class RiceGrainWorld
         }
         if (preparePrediction) adaptivePredictionBodies += Count;
         if (expandedCount == 0)
-        { sphereSweptPairs = true; predictionPrepared = preparePrediction; return true; }
+        { sphereSweptPairs = true; predictionPrepared = preparePrediction || prepareCurrentPrediction; return true; }
 
         if (expandedCount > Count / 8) adaptiveCoverageDenseExpansionBatches++;
         // All domains expand before any tree query. Monotone union refits are
@@ -171,7 +185,7 @@ public sealed partial class RiceGrainWorld
         if (added) pairRevision = unchecked(pairRevision + 1);
         sphereSweptPairs = true;
         if (!complete) adaptiveCoverageOverflowed = true;
-        predictionPrepared = complete && preparePrediction;
+        predictionPrepared = complete && (preparePrediction || prepareCurrentPrediction);
         return complete;
     }
 
@@ -180,6 +194,13 @@ public sealed partial class RiceGrainWorld
         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         adaptivePredictionReuseCalls++;
         adaptivePredictionReuseBodies += Count;
+    }
+
+    private void ReuseAdaptiveCurrentPrediction()
+    {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+        adaptiveCurrentPredictionReuseCalls++;
+        adaptiveCurrentPredictionReuseBodies += Count;
     }
 
     private void BuildAdaptiveCoverageTree()

@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+2026-10-11のCloud米予測共有：[最新進捗](plans/physics-rice-current-prediction-progress.md)／[契約](spec/physics-rice-current-prediction-v1.md)。成功Coverageの予測を同じ試行の直後のCurrentDiscoveryへ共有し、初回54,000／二回目64,000Body分の再計算を省略。追加配列なしで丸め・checked順・候補／反復・warm／保存を維持し、全Save／29統計・既存work、各自Replay32／Load16の新Current2項、focused26＋Future16、旧CCD・fresh160再開／拒否保持が一致した。平均18.978→18.876ms／21.382→20.737msだが両窓p95・最大が悪化し、33/64Tickが15.625ms超過で64Hz未達。旧同一DLL対照約15.8%差も保持し全体速度利益は未確定。次は支持の全Body速度比較・copyを変更Bodyへ絞る案。Linux managed CPUの限定結果で、製品hash・原本は専用進捗へ。以下は前工程の履歴。
+
 Cloudの球形米は[現在接触・行準備の再利用](plans/physics-rice-preparation-progress.md)／[契約](spec/physics-rice-preparation-v1.md)を実装した。endpoint allowance・成功済み距離平方・normal逆質量・摩擦2軸の速度差・支持topology・dt divisorの6箇所で重複準備を削減し、allowance加算91.01%／91.11%、支持edge準備9.89%／11.03%を省略。全Save／29統計・既存workと新7公開workの自己Replay／Load一致、focused・旧CCD・fresh160の再開／拒否保持を確認し、初回normal準備量はprivate診断で別観測する。平均18.933→18.186ms／21.001→20.504ms、二回目p95と旧CCD平均の悪化も保持。31/64Tickが予算超過で64Hz未達、旧同一DLL対照約15.8%差があるため速度利益は未確定。丸め・checked順と反復・既存準備の失効寿命を維持するLinux managed CPUの限定結果。以下は前工程の記録。
 
 米の最適化から[共通物理への反映](plans/physics-engine-feedback-progress.md)／[契約](spec/physics-engine-feedback-v1.md)を実装した。PhysicsMathとGrainRootでUInt64平方根のhint＋整数確定を共有し、RigidFrictionの初回対角準備でCrossを一接触あたり4回削減。公開API・丸め・例外・保存・反復を維持する契約で、Linux focusedの平方根67,777／対角2,311caseと4World各32Tick・Load/Fork16、米Save／29統計・workの一致を確認。UInt64局所中央値約9%・同process摩擦32pair約14%短縮、初回摩擦悪化を保持し全World利益は未確定。結果は専用進捗へ。Linux managed CPUの対象に限り、GPU／Native／SDKの確認には広げない。以下は前工程の記録。
