@@ -1,0 +1,249 @@
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering;
+
+namespace Engine.Rendering.WebGpu.Cook;
+
+internal sealed record WebGpuShaderVerificationCheck(string Name, bool Passed, string Detail);
+internal sealed record WebGpuShaderVerificationStage(string Name, WebGpuShaderTelemetry Telemetry, string CacheKey);
+internal sealed record WebGpuShaderVerificationReceipt(int SchemaVersion, string Status, string? Failure,
+    string Scope, WebGpuShaderVerificationCheck[] Checks, WebGpuShaderVerificationStage[] Stages);
+
+internal static class WebGpuShaderVerification
+{
+    public static async Task RunAsync(string repository, string compiler, string output, string? nativeBridge = null)
+    {
+        repository = Path.GetFullPath(repository); output = Path.GetFullPath(output);
+        WebGpuShaderCooker.RefuseRedirected(output);
+        if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any()) throw new ArgumentException("Use an empty verification output directory.");
+        Directory.CreateDirectory(output);
+        var checks = new List<WebGpuShaderVerificationCheck>();
+        var stages = new List<WebGpuShaderVerificationStage>();
+        string cache = Path.Combine(output, "cache");
+        string status = "failed"; string? failure = null;
+        void Check(string name, bool passed, string detail = "")
+        {
+            checks.Add(new(name, passed, detail));
+            if (!passed) throw new InvalidOperationException("Verification failed: " + name + " " + detail);
+        }
+        async Task Expect(string name, Func<Task> action, string code)
+        {
+            bool rejected = false;
+            try { await action(); } catch (WebGpuShaderCookException e) { rejected = e.Code == code; }
+            Check(name, rejected, code);
+        }
+        try
+        {
+            var cases = new[]
+            {
+                (Name: "forward-vertex", Request: WebGpuShaderInputs.FromFile(Path.Combine(repository, "assets/shaders/w66-forward/forward.slang"), "vertexMain", ShaderStage.Vertex)),
+                (Name: "forward-fragment", Request: WebGpuShaderInputs.FromFile(Path.Combine(repository, "assets/shaders/w66-forward/forward.slang"), "fragmentMain", ShaderStage.Fragment)),
+                (Name: "hdr-fragment", Request: WebGpuShaderInputs.FromFile(Path.Combine(repository, "assets/shaders/pipeline/hdr.slang"), "fragmentHdrMain", ShaderStage.Fragment)),
+                (Name: "generated-bloom-compose", Request: WebGpuShaderInputs.FromFile(Path.Combine(repository, "tests/Engine.Rendering.WebGpu.Fixtures/generated-bloom-compose.slang"), "authoredMain", ShaderStage.Compute))
+            };
+            string before = string.Join("\n", cases.Select(c => c.Request.Source).Concat(cases.SelectMany(c => c.Request.Dependencies.Select(d => d.Source))));
+            using var cooker = new WebGpuShaderCooker(compiler, cache);
+            var cold = new List<WebGpuShaderResult>();
+            foreach (var c in cases)
+            {
+                var result = await cooker.CookAsync(c.Request); cold.Add(result);
+                stages.Add(new("cold/" + c.Name, result.Telemetry, result.Manifest.CacheKey));
+                WebGpuShaderArtifacts.Write(result, Path.Combine(output, "shaders"), c.Name);
+                Check("cold-compile/" + c.Name, !result.Telemetry.CacheHit && result.Telemetry.CompileInvocations == 1 && result.Telemetry.ProcessStarts == 1);
+            }
+            Check("actual-forward-vertex-layout", cold[0].Manifest.VertexAttributes.Length == 13 &&
+                cold[0].Manifest.VertexAttributes.Single(a => a.Name == "normal").Location == 10 &&
+                cold[0].Manifest.VertexAttributes.Single(a => a.Name == "uv").Location == 11);
+            Check("forward-uniform-size", cold[0].Manifest.Bindings.Single(b => b.Kind == "uniform-buffer").MinBindingSize == 208);
+            Check("integer-mrt-retained", cold[1].Manifest.FragmentOutputs.Any(o => o.Format == "uint32"));
+            Check("push-lowered-to-explicit-uniform", cold[3].Manifest.Bindings.Any(b => b.Kind == "uniform-buffer" && b.Group == 0 && b.Binding == 31 && b.MinBindingSize == 64));
+            Check("generated-compute-layout", cold[3].Manifest.RequiredLimits.StorageBuffersPerStage == 5 && cold[3].Manifest.RequiredLimits.WorkgroupX == 8 && cold[3].Manifest.RequiredLimits.WorkgroupY == 8);
+            Check("generated-nan-guard-is-runtime-bitcast", cold[3].Wgsl.Contains("_engineWebGpuRuntimeFloatBitsV1(2143289344u)", StringComparison.Ordinal) &&
+                cold[3].Wgsl.Contains("return bitcast<f32>(bits)", StringComparison.Ordinal) && cold[3].Manifest.SlangWgslSha256 != cold[3].Manifest.WgslSha256);
+            const string nonFinite = "bitcast<f32>((i32(2143289344))) bitcast<f32>(u32(2139095040)) bitcast<f32>((i32(-8388608)))";
+            string runtimeBits = WebGpuShaderOutput.Lower(nonFinite);
+            Check("nan-and-signed-infinity-bits-preserved", runtimeBits.Contains("FloatBitsV1(2143289344u)", StringComparison.Ordinal) &&
+                runtimeBits.Contains("FloatBitsV1(2139095040u)", StringComparison.Ordinal) && runtimeBits.Contains("FloatBitsV1(4286578688u)", StringComparison.Ordinal));
+            const string finiteBits = "bitcast<f32>((i32(1065353216))) bitcast<f32>((i32(-2147483648)))";
+            Check("finite-and-negative-zero-bitcasts-unchanged", WebGpuShaderOutput.Lower(finiteBits) == finiteBits);
+            foreach (var c in cases)
+            {
+                var warm = await cooker.CookAsync(c.Request);
+                stages.Add(new("warm/" + c.Name, warm.Telemetry, warm.Manifest.CacheKey));
+                Check("warm-no-real-compile/" + c.Name, warm.Telemetry.CacheHit && warm.Telemetry.CompileInvocations == 0 && warm.Telemetry.ProcessStarts == 0);
+            }
+            using var fresh = new WebGpuShaderCooker(compiler, cache);
+            foreach (var c in cases)
+            {
+                var warm = await fresh.CookAsync(c.Request);
+                stages.Add(new("new-session/" + c.Name, warm.Telemetry, warm.Manifest.CacheKey));
+                Check("persistent-cache/" + c.Name, warm.Telemetry.CacheHit && warm.Telemetry.CompileInvocations == 0);
+            }
+            var changed = await cooker.CookAsync(cases[0].Request with { Source = cases[0].Request.Source + "\n// Independent source-change verification.\n" });
+            Check("changed-source-invalidates-own-entry", !changed.Telemetry.CacheHit && changed.Manifest.CacheKey != cold[0].Manifest.CacheKey);
+            var independent = await cooker.CookAsync(cases[3].Request);
+            Check("independent-entry-remains-cached", independent.Telemetry.CacheHit);
+            var hdr = cases[2].Request;
+            var sharedChange = await cooker.CookAsync(hdr with { Dependencies = hdr.Dependencies.Select(d => d with { Source = d.Source + "\n// Shared module change verification.\n" }).ToArray() });
+            Check("included-source-invalidates-dependent-entry", !sharedChange.Telemetry.CacheHit && sharedChange.Manifest.CacheKey != cold[2].Manifest.CacheKey);
+            var uniformUpdate = await cooker.CookAsync(cases[3].Request with { });
+            Check("runtime-uniform-values-excluded-from-cook-input", uniformUpdate.Telemetry.CacheHit && uniformUpdate.Telemetry.CompileInvocations == 0,
+                "Changing a runtime buffer does not change Source/IR/wrapper; literal source changes do invalidate.");
+            string receiptPath = Path.Combine(cache, cold[0].Manifest.CacheKey + ".json");
+            using var receipt = JsonDocument.Parse(File.ReadAllBytes(receiptPath));
+            string generation = receipt.RootElement.GetProperty("generation").GetString()!;
+            string productPath = Path.Combine(cache, generation, "shader.wgsl");
+            DateTime timestamp = File.GetLastWriteTimeUtc(productPath);
+            byte[] original = File.ReadAllBytes(productPath);
+            byte[] corrupt = [.. original]; corrupt[^1] ^= 1;
+            File.WriteAllBytes(productPath, corrupt); File.SetLastWriteTimeUtc(productPath, timestamp);
+            var repair = await cooker.CookAsync(cases[0].Request);
+            Check("timestamp-preserving-corruption-rejected", !repair.Telemetry.CacheHit && Encoding.UTF8.GetBytes(repair.Wgsl).SequenceEqual(original));
+            Check("corrupt-generation-preserved", File.ReadAllBytes(productPath).SequenceEqual(corrupt));
+            byte[] acceptedReceipt = File.ReadAllBytes(receiptPath);
+            await Expect("compiler-failure-rejected", () => cooker.CookAsync(cases[0].Request with { Source = "this is deliberately invalid Slang;" }), "WEBGPU_COMPILER");
+            Check("failed-candidate-preserves-accepted-receipt", File.ReadAllBytes(receiptPath).SequenceEqual(acceptedReceipt));
+            Check("old-product-reusable-after-failure", (await cooker.CookAsync(cases[0].Request)).Telemetry.CacheHit);
+            File.WriteAllText(receiptPath, "{malformed", Encoding.UTF8);
+            var receiptRepair = await cooker.CookAsync(cases[0].Request);
+            Check("malformed-receipt-repaired-in-fresh-generation", !receiptRepair.Telemetry.CacheHit && receiptRepair.Manifest.WgslSha256 == cold[0].Manifest.WgslSha256);
+            await Expect("missing-include-rejected-before-compile", () => cooker.CookAsync(hdr with { Dependencies = [] }), "WEBGPU_DEPENDENCY_MISSING");
+            await Expect("unsupported-import-syntax-rejected-before-compile", () => cooker.CookAsync(cases[0].Request with { Source = "export import untracked;\n" + cases[0].Request.Source }), "WEBGPU_DEPENDENCY_SYNTAX");
+            await Expect("unsupported-profile-rejected", () => cooker.CookAsync(cases[0].Request with { Profile = "vulkan" }), "WEBGPU_PROFILE");
+            await Expect("traversal-rejected", () => cooker.CookAsync(cases[0].Request with { SourceName = "../outside.slang" }), "WEBGPU_DEPENDENCY_PATH");
+            await Expect("push-binding-collision-rejected", () => cooker.CookAsync(cases[3].Request with { Source = "[[vk::binding(31,0)]] StructuredBuffer<float> collision;\n" + cases[3].Request.Source }), "WEBGPU_BINDING_COLLISION");
+            string overLimit = string.Join("\n", Enumerable.Range(0, 9).Select(i => $"[[vk::binding({i},0)]] RWStructuredBuffer<float> b{i};")) +
+                "\n[shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {" +
+                string.Join("", Enumerable.Range(0, 9).Select(i => $"b{i}[id.x]=float(id.x);")) + "}";
+            await Expect("storage-limit-rejected", () => cooker.CookAsync(new(overLimit, "main", ShaderStage.Compute)), "WEBGPU_PROFILE_LIMIT");
+            var builder = new ShaderGraphBuilder();
+            var program = builder.Build("shade", builder.Constant(new Vector4(0.1f, 0.2f, 0.3f, 1)));
+            var generated = ShaderCompiler.Generate(program);
+            Check("existing-generator-remains-spirv", generated.Success && generated.Manifest!.Backend == "spirv" && generated.Manifest.Profile == "spirv_1_3");
+            const string wrapper = "[[vk::binding(0,0)]] RWStructuredBuffer<float4> colors; [shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {colors[id.x]=shade();}";
+            var ir = await cooker.CookProgramAsync(program, wrapper, "main");
+            Check("typed-ir-cook-with-source-map", !ir.Telemetry.CacheHit && ir.Manifest.SourceMap.Length > 0 && ir.Manifest.RequiredLimits.StorageBuffersPerStage == 1);
+            WebGpuShaderArtifacts.Write(ir, Path.Combine(output, "shaders"), "typed-ir-compute");
+            var irWarm = await fresh.CookProgramAsync(program, wrapper, "main");
+            Check("typed-ir-source-map-persistent-roundtrip", irWarm.Telemetry.CacheHit && irWarm.Manifest.SourceMap.SequenceEqual(ir.Manifest.SourceMap));
+            const string fullscreen = "[shader(\"vertex\")] float4 main(uint id:SV_VertexID):SV_Position {return float4(float(id),0,0,1);}";
+            var builtinOnly = await cooker.CookAsync(new(fullscreen, "main", ShaderStage.Vertex));
+            Check("builtin-only-fullscreen-vertex", builtinOnly.Manifest.VertexAttributes.Length == 0);
+            string concurrent = Path.Combine(output, "concurrent-cache");
+            var children = Enumerable.Range(0, 2).Select(index =>
+            {
+                var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                string[] arguments = [typeof(WebGpuShaderCooker).Assembly.Location, "cook", "--source", Path.Combine(repository, cases[0].Request.SourceName),
+                    "--entry", "vertexMain", "--stage", "vertex", "--compiler", compiler, "--cache", concurrent,
+                    "--output", Path.Combine(output, "concurrent-" + index), "--name", "forward-vertex"];
+                foreach (string argument in arguments) start.ArgumentList.Add(argument);
+                return System.Diagnostics.Process.Start(start) ?? throw new Exception("Concurrent child could not start.");
+            }).ToArray();
+            var concurrentResults = new List<WebGpuShaderCliReceipt>();
+            try
+            {
+                foreach (var child in children)
+                {
+                    Task<string> childOutput = child.StandardOutput.ReadToEndAsync(), childError = child.StandardError.ReadToEndAsync();
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+                    await child.WaitForExitAsync(deadline.Token);
+                    Check("concurrent-child-exit", child.ExitCode == 0, await childError);
+                    concurrentResults.Add(JsonSerializer.Deserialize(await childOutput, WebGpuShaderJson.Default.WebGpuShaderCliReceipt)!);
+                }
+                Check("two-processes-compile-one-missing-key", concurrentResults.Count(r => r.Telemetry.CompileInvocations == 1) == 1 &&
+                    concurrentResults.Count(r => r.Telemetry.CompileInvocations == 0 && r.Telemetry.CacheHit) == 1 && concurrentResults[0].CacheKey == concurrentResults[1].CacheKey);
+            }
+            finally { foreach (var child in children) { if (!child.HasExited) child.Kill(entireProcessTree: true); child.Dispose(); } }
+            string after = string.Join("\n", cases.Select(c => WebGpuShaderInputs.FromFile(
+                c.Name == "generated-bloom-compose" ? Path.Combine(repository, "tests/Engine.Rendering.WebGpu.Fixtures/generated-bloom-compose.slang") :
+                    Path.Combine(repository, c.Request.SourceName), c.Request.EntryPoint, c.Request.Stage)).Select(r => r.Source)
+                .Concat(cases.SelectMany(c => WebGpuShaderInputs.FromFile(c.Name == "generated-bloom-compose" ?
+                    Path.Combine(repository, "tests/Engine.Rendering.WebGpu.Fixtures/generated-bloom-compose.slang") : Path.Combine(repository, c.Request.SourceName), c.Request.EntryPoint, c.Request.Stage).Dependencies.Select(d => d.Source))));
+            Check("all-input-source-bytes-preserved", before == after);
+            if (nativeBridge is not null)
+            {
+                string nativeCache = Path.Combine(output, "native-cache");
+                using var service = new WebGpuShaderCooker(compiler, nativeCache, nativeBridge);
+                var nativeCold = new List<WebGpuShaderResult>();
+                Check("native-global-initialization-measured", service.InitializationMilliseconds > 0,
+                    "Constructor including distribution hashing and global session: " + service.InitializationMilliseconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " ms. This is outside Cook timing.");
+                foreach (var c in cases)
+                {
+                    var result = await service.CookAsync(c.Request); nativeCold.Add(result);
+                    stages.Add(new("native-cold/" + c.Name, result.Telemetry, result.Manifest.CacheKey));
+                    WebGpuShaderArtifacts.Write(result, Path.Combine(output, "native-shaders"), c.Name);
+                    Check("native-real-compile-no-process/" + c.Name, !result.Telemetry.CacheHit && result.Telemetry.ProcessStarts == 0 &&
+                        result.Telemetry.CompileInvocations == 1 && result.Telemetry.LinkInvocations == 1 && result.Telemetry.TargetEmissions == 1);
+                    Check("native-target-abi-matches-cli/" + c.Name, result.Manifest.Bindings.SequenceEqual(cold[nativeCold.Count-1].Manifest.Bindings) &&
+                        result.Manifest.VertexAttributes.SequenceEqual(cold[nativeCold.Count-1].Manifest.VertexAttributes) &&
+                        result.Manifest.FragmentOutputs.SequenceEqual(cold[nativeCold.Count-1].Manifest.FragmentOutputs) &&
+                        result.Manifest.UniformFields.SequenceEqual(cold[nativeCold.Count-1].Manifest.UniformFields),
+                        "WGSL byte equality: " + (result.Wgsl == cold[nativeCold.Count-1].Wgsl));
+                    Check("native-wgsl-matches-cli-after-newline-normalization/" + c.Name,
+                        result.Wgsl.Replace("\r\n", "\n", StringComparison.Ordinal) == cold[nativeCold.Count-1].Wgsl.Replace("\r\n", "\n", StringComparison.Ordinal));
+                    Check("native-and-cli-products-separated/" + c.Name, result.Manifest.CacheKey != cold[nativeCold.Count-1].Manifest.CacheKey && result.Manifest.CompilerBackend == "slang-native-api");
+                }
+                Check("same-source-second-entry-reuses-frontend", nativeCold[0].Telemetry.FrontendLoads == 1 && nativeCold[1].Telemetry.FrontendLoads == 0);
+                foreach (var post in new[] { (Name: "web-tone", Entry: "toneMain", Stage: ShaderStage.Compute),
+                    (Name: "web-present-vertex", Entry: "presentVertex", Stage: ShaderStage.Vertex),
+                    (Name: "web-present-fragment", Entry: "presentFragment", Stage: ShaderStage.Fragment) })
+                {
+                    var request = WebGpuShaderInputs.FromFile(Path.Combine(repository, "assets/shaders/webgpu/post.slang"), post.Entry, post.Stage);
+                    var cli = await cooker.CookAsync(request); var result = await service.CookAsync(request);
+                    stages.Add(new("native-cold/" + post.Name, result.Telemetry, result.Manifest.CacheKey));
+                    WebGpuShaderArtifacts.Write(result, Path.Combine(output, "native-shaders"), post.Name);
+                    Check("native-post-compiles-no-process/" + post.Name, result.Telemetry.ProcessStarts == 0 && result.Telemetry.CompileInvocations == 1 && result.Telemetry.LinkInvocations == 1 && result.Telemetry.TargetEmissions == 1);
+                    Check("native-post-matches-cli/" + post.Name, result.Wgsl.Replace("\r\n", "\n", StringComparison.Ordinal) == cli.Wgsl.Replace("\r\n", "\n", StringComparison.Ordinal) &&
+                        result.Manifest.Bindings.SequenceEqual(cli.Manifest.Bindings) && result.Manifest.VertexAttributes.SequenceEqual(cli.Manifest.VertexAttributes));
+                }
+                foreach (var c in cases)
+                {
+                    var result = await service.CookAsync(c.Request); stages.Add(new("native-warm/" + c.Name, result.Telemetry, result.Manifest.CacheKey));
+                    Check("native-warm-no-compiler-work/" + c.Name, result.Telemetry.CacheHit && result.Telemetry.CompileInvocations == 0 && result.Telemetry.ProcessStarts == 0 && result.Telemetry.FrontendLoads == 0 && result.Telemetry.LinkInvocations == 0 && result.Telemetry.TargetEmissions == 0);
+                }
+                using (var another = new WebGpuShaderCooker(compiler, nativeCache, nativeBridge))
+                    Check("native-disk-cache-survives-service-restart", (await another.CookAsync(cases[0].Request)).Telemetry.CacheHit);
+                var sourceChanged = await service.CookAsync(cases[0].Request with { Source = cases[0].Request.Source + "\n// native source identity\n" });
+                Check("native-source-change-reloads-module", sourceChanged.Telemetry.FrontendLoads == 1 && sourceChanged.Manifest.CacheKey != nativeCold[0].Manifest.CacheKey);
+                var includeChanged = await service.CookAsync(hdr with { Dependencies = hdr.Dependencies.Select(d => d with { Source = d.Source + "\n// native closure identity\n" }).ToArray() });
+                Check("native-include-change-reloads-module", includeChanged.Telemetry.FrontendLoads == 1 && includeChanged.Manifest.CacheKey != nativeCold[2].Manifest.CacheKey);
+                var imported = new WebGpuShaderRequest("import helper; [[vk::binding(0,0)]] RWStructuredBuffer<uint> output; [shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {output[id.x]=addOne(id.x);}", "main", ShaderStage.Compute)
+                { Dependencies = [new("helper.slang", "public uint addOne(uint value) {return value+1;}")] };
+                var importedResult = await service.CookAsync(imported);
+                var importChanged = await service.CookAsync(imported with { Dependencies = [new("helper.slang", "public uint addOne(uint value) {return value+2;}")] });
+                Check("native-import-change-uses-fresh-session", importedResult.Telemetry.FrontendLoads == 1 && importChanged.Telemetry.FrontendLoads == 1 &&
+                    importedResult.Manifest.CacheKey != importChanged.Manifest.CacheKey && importedResult.Wgsl != importChanged.Wgsl);
+                string nativeReceipt = Path.Combine(nativeCache, nativeCold[0].Manifest.CacheKey + ".json"); byte[] accepted = File.ReadAllBytes(nativeReceipt);
+                await Expect("native-invalid-source-rejected", () => service.CookAsync(cases[0].Request with { Source = "invalid native Slang source;" }), "WEBGPU_COMPILER");
+                Check("native-failure-keeps-old-product", File.ReadAllBytes(nativeReceipt).SequenceEqual(accepted) && (await service.CookAsync(cases[0].Request)).Telemetry.CacheHit);
+                const string tiny = "[[vk::binding(0,0)]] RWStructuredBuffer<uint> output; [shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {output[id.x]=1;}";
+                var tinyRequest = new WebGpuShaderRequest(tiny, "main", ShaderStage.Compute);
+                int recycled = 0, maximumRetained = 0;
+                for (int index = 0; index < 66; index++)
+                {
+                    var result = await service.CookAsync(tinyRequest with { Source = tiny + "\n// unique closure " + index });
+                    recycled += result.Telemetry.GlobalRecycles; maximumRetained = Math.Max(maximumRetained, result.Telemetry.RetainedModules);
+                }
+                Check("native-live-modules-bounded", maximumRetained == 8);
+                Check("native-global-session-recycled-after-bounded-inputs", recycled >= 1);
+                File.WriteAllText(nativeReceipt, "{broken", Encoding.UTF8);
+                var afterEviction = await service.CookAsync(cases[0].Request);
+                Check("native-evicted-original-module-reloaded-after-recycling", afterEviction.Telemetry.FrontendLoads == 1 && afterEviction.Telemetry.ProcessStarts == 0 &&
+                    afterEviction.Wgsl == nativeCold[0].Wgsl);
+                service.Dispose();
+                bool disposedRejected = false;
+                try { await service.CookAsync(cases[0].Request); } catch (ObjectDisposedException) { disposedRejected = true; }
+                Check("native-disposed-service-rejects-use", disposedRejected);
+            }
+            status = "passed";
+        }
+        catch (Exception exception) { failure = exception.Message; }
+        var report = new WebGpuShaderVerificationReceipt(1, status, failure,
+            "Host Slang WGSL emission, reflection ABI, target cache, failure retention and basic typed IR. Browser WGSL/GPU execution is a separate verification.", [.. checks], [.. stages]);
+        File.WriteAllBytes(Path.Combine(output, "report.json"), JsonSerializer.SerializeToUtf8Bytes(report, WebGpuShaderJson.Default.WebGpuShaderVerificationReceipt));
+        Console.WriteLine($"WebGPU shader verification {status}: {checks.Count} checks. {Path.Combine(output, "report.json")}");
+        if (status != "passed") throw new InvalidOperationException(failure);
+    }
+}

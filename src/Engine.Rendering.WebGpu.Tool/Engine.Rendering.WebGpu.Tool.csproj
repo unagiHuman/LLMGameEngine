@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>false</IsAotCompatible>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <NuGetLockFilePath>packages.webgpu-cook.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Rendering.WebGpu.Cook/Engine.Rendering.WebGpu.Cook.csproj" />
+    <Compile Include="../../assets/showcase/render-authoring-resources/Recipe.cs" Link="ResourceRecipe.cs" />
+    <Compile Include="../../assets/showcase/render-authoring-common/Recipe.cs" Link="ColorRecipe.cs" />
+    <Compile Include="../../assets/showcase/render-authoring-scene/SceneRecipe.cs" Link="SceneRecipe.cs" />
+    <Compile Include="../../assets/showcase/render-authoring-view-material/SceneRecipe.cs" Link="ViewMaterialRecipe.cs" />
+    <Compile Include="../../assets/showcase/render-authoring-motion/SceneRecipe.cs" Link="MotionRecipe.cs" />
+    <Compile Include="../../assets/showcase/render-authoring-motion-history/SceneRecipe.cs" Link="MotionHistoryRecipe.cs" />
+  </ItemGroup>
+</Project>

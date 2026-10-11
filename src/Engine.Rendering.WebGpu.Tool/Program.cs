@@ -1,0 +1,218 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering;
+using Engine.Rendering.WebGpu.Cook;
+
+return await Run(args);
+
+static async Task<int> Run(string[] args)
+{
+    try
+    {
+        if (args.Length == 0) throw new ArgumentException("example --output <new-directory> / publish --plan <json> --scene <json> --output <new-directory> --repository <root> --compiler <slangc> --cache <cache> [--verify true]");
+        var options = new Dictionary<string,string>(StringComparer.Ordinal);
+        for (int i=1;i<args.Length;i+=2)
+            if (i+1>=args.Length||!options.TryAdd(args[i],args[i+1])) throw new ArgumentException("Use unique option/value pairs.");
+        string Need(string key)=>options.TryGetValue(key,out var value)?Path.GetFullPath(value):throw new ArgumentException("Missing "+key);
+        if (args[0]=="example")
+        {
+            if (options.Keys.Except(new[]{"--output","--recipe"}).Any()||options.GetValueOrDefault("--recipe","scene") is not ("scene" or "view-material" or "motion" or "motion-history")) throw new ArgumentException("example --output <new-directory> [--recipe scene|view-material|motion|motion-history]");
+            string directory=Need("--output");NewDirectory(directory);
+            bool viewMaterial=options.GetValueOrDefault("--recipe")=="view-material",motionRecipe=options.GetValueOrDefault("--recipe")=="motion";
+            bool motionHistory=options.GetValueOrDefault("--recipe")=="motion-history";
+            File.WriteAllText(Path.Combine(directory,"plan.json"),(motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildPlan():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildPlan():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildPlan():Showcase.CommonRendering.ResourceRecipe.Build()).CanonicalJson+"\n");
+            File.WriteAllText(Path.Combine(directory,"scene.json"),(motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildScene():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildScene():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildScene():Showcase.CommonRendering.SceneRecipe.Build()).CanonicalJson+"\n");
+            Console.WriteLine(directory);return 0;
+        }
+        if (args[0]!="publish"||options.Keys.Except(new[]{"--plan","--scene","--output","--repository","--compiler","--cache","--verify"}).Any())throw new ArgumentException("Unknown command or option.");
+        string root=Need("--repository"),output=Need("--output");
+        var plan=RenderAuthoringPlanJson.Load(Need("--plan"));
+        var check=WebGpuRenderAuthoring.Check(plan);
+        if (!check.CanExecute){Console.WriteLine(RenderTargetSupportJson.Write(check));return 2;}
+        string sourceScene=File.ReadAllText(Need("--scene"));
+        using var sourceDocument=JsonDocument.Parse(sourceScene);
+        RenderSceneDocument? sceneDocument=sourceDocument.RootElement.TryGetProperty("format",out var format)&&format.GetString()=="render-scene-v1"?RenderSceneDocumentJson.Parse(sourceScene):null;
+        if(sceneDocument is not null){var sceneCheck=sceneDocument.Check(plan,"webgpu",WebGpuRenderAuthoring.Profile);if(!sceneCheck.CanExecute){Console.WriteLine(RenderTargetSupportJson.Write(sceneCheck));return 2;}}
+        bool hasMotion=plan.InspectPasses().Any(p=>p.Program is {} g&&RenderMotionSampling.RequiresMotion(g));
+        using var scene=JsonDocument.Parse(sceneDocument is null?sourceScene:hasMotion?sceneDocument.ToWebGpuPacketJson(plan,PublicationBinding(sceneDocument,plan)):sceneDocument.ToWebGpuPacketJson(plan));
+        var packet=scene.RootElement.GetProperty("schemaVersion").GetInt32() is 2 or 3 or 4?scene.RootElement.GetProperty("scene"):scene.RootElement;
+        if(sceneDocument is null)ValidateScene(packet,plan);
+        NewDirectory(output);
+        using var cooker=new WebGpuShaderCooker(Need("--compiler"),Need("--cache"));
+        var shaders=new List<WebGpuShaderCliReceipt>();
+        string shaderRoot=Path.Combine(root,"assets/shaders");
+        var materialSources=new WebGpuMaterialShaderSources(File.ReadAllText(Path.Combine(shaderRoot,"w66-forward/forward.slang")),File.ReadAllText(Path.Combine(shaderRoot,"pipeline/hdr.slang")));
+        var receipt=await WebGpuRenderAuthoring.CookAsync(plan,cooker,Path.Combine(output,"plan"),materialSources:materialSources);
+        var vertex=WebGpuShaderInputs.FromFile(Path.Combine(shaderRoot,"w66-forward/forward.slang"),"commonVertexMain",ShaderStage.Vertex,shaderRoot);
+        vertex=vertex with { Source=vertex.Source+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n" };
+        shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(vertex),Path.Combine(output,"shaders"),"forward-vertex"));
+        foreach(var (file,entry,stage,name) in new[]{
+            ("w66-forward/forward.slang","fragmentMain",ShaderStage.Fragment,"forward-fragment"),
+            ("pipeline/hdr.slang","fragmentHdrMain",ShaderStage.Fragment,"hdr-fragment"),
+            ("webgpu/post.slang","toneMain",ShaderStage.Compute,"web-tone"),
+            ("webgpu/post.slang","presentVertex",ShaderStage.Vertex,"web-present-vertex"),
+            ("webgpu/post.slang","presentFragment",ShaderStage.Fragment,"web-present-fragment")})
+        {
+            var input=WebGpuShaderInputs.FromFile(Path.Combine(shaderRoot,file),entry,stage,shaderRoot);
+            if(name=="hdr-fragment")
+            {
+                // Reuse the Windows material wrapper's explicit interpolation and derivative LOD.
+                // The browser decodes each raw texel before interpolation, avoiding device sRGB LUT precision differences.
+                string material=MaterialShaderAuthoring.Wrap(MaterialShaderAuthoring.Fragment(),MaterialShaderAuthoring.Vertex(),
+                    File.ReadAllText(Path.Combine(shaderRoot,"w66-forward/forward.slang")),input.Source);
+                material=material.Replace("baseMap.Load(","commonLoadBase(",StringComparison.Ordinal)
+                    +"\nfloat4 commonLoadBase(int3 p) { float4 t=baseMap.Load(p);return float4(decodeSrgb(t.rgb),t.a); }\n";
+                input=input with{Source=material};
+            }
+            shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(input),Path.Combine(output,"shaders"),name));
+        }
+        string fixture=Path.Combine(root,"tests/Engine.Rendering.WebGpu.Fixtures/generated-bloom-compose.slang");
+        shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(WebGpuShaderInputs.FromFile(fixture,"authoredMain",ShaderStage.Compute,Path.GetDirectoryName(fixture))),Path.Combine(output,"shaders"),"generated-bloom-compose"));
+        File.WriteAllText(Path.Combine(output,"meshes.json"),packet.GetProperty("meshes").GetRawText());
+        File.WriteAllText(Path.Combine(output,"scene.json"),scene.RootElement.GetRawText());
+        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs"})
+            File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
+        foreach(string name in new[]{"index.html","main.mjs","scene-verification.mjs","view-material-verification.mjs","motion-verification.mjs","motion-history-verification.mjs"})
+            File.Copy(Path.Combine(root,"assets/showcase/render-authoring-webgpu",name),Path.Combine(output,name));
+        File.Copy(Path.Combine(root,"LICENSE"),Path.Combine(output,"LICENSE"));
+        var checks=new List<(string,bool)>();int validationShaderInvocations=0;
+        if(options.GetValueOrDefault("--verify")=="true")
+        {
+            checks.Add(("common-profile-plan",check.CanExecute));
+            checks.Add(("no-profile-still-rejected",!RenderTargetSupport.Check(plan,"webgpu").CanExecute));
+            checks.Add(("generic-request-cannot-claim-profile",!RenderTargetSupport.Check(new RenderTargetCheckRequest([],ExecutionProfile:WebGpuRenderAuthoring.Profile),"webgpu").CanExecute));
+            checks.Add(("windows-plan-still-supported",RenderTargetSupport.Check(plan,"windows").CanExecute));
+            bool hasMaterials=plan.InspectMaterialPrograms().Length>0;
+            if(hasMotion&&plan.InspectHistories().Length>0)checks.AddRange(MotionHistoryDocumentProbe.Run(sceneDocument!,plan));
+            else if(hasMotion)checks.AddRange(MotionDocumentProbe.Run(sceneDocument!,plan));
+            else if(hasMaterials)checks.AddRange(MaterialDocumentProbe.Run());
+            else if(sceneDocument is not null)checks.AddRange(SceneDocumentProbe.Run(sceneDocument.ToForwardScene(),plan));
+            var unsupportedBuilder=new RenderAuthoringBuilder();
+            var unsupported=unsupportedBuilder.Build(unsupportedBuilder.ToneMap("tone",unsupportedBuilder.Bloom("unsupported",unsupportedBuilder.SceneColor)));
+            string before=File.ReadAllText(receipt.ManifestPath);
+            bool rejected=false;
+            try { await WebGpuRenderAuthoring.CookAsync(unsupported,cooker,Path.GetDirectoryName(receipt.ManifestPath)!); }
+            catch(WebGpuRenderAuthoringException){rejected=true;}
+            checks.Add(("unsupported-before-cook-keeps-manifest",rejected&&before==File.ReadAllText(receipt.ManifestPath)));
+            if(hasMotion){var invalidReceipt=await WebGpuRenderAuthoring.CookAsync(InvalidMotionPlan(plan),cooker,Path.Combine(output,"invalid-motion-post"));validationShaderInvocations=invalidReceipt.Shaders.Sum(x=>x.Telemetry.CompileInvocations);}
+            else if(hasMaterials){var invalidReceipt=await WebGpuRenderAuthoring.CookAsync(InvalidMaterialPlan(plan),cooker,Path.Combine(output,"invalid-material-post"),materialSources:materialSources);validationShaderInvocations=invalidReceipt.Shaders.Sum(x=>x.Telemetry.CompileInvocations);}
+            else {
+            var bad=await WebGpuRenderAuthoring.CookAsync(Showcase.CommonRendering.ResourceRecipe.Build(true),cooker,Path.Combine(output,"invalid-geometry"));
+            var packed=await WebGpuRenderAuthoring.CookAsync(Packed(),cooker,Path.Combine(output,"packed"));
+            var large=await WebGpuRenderAuthoring.CookAsync(LargeGuard(false),cooker,Path.Combine(output,"large-guard"));
+            var largeInvalid=await WebGpuRenderAuthoring.CookAsync(LargeGuard(true),cooker,Path.Combine(output,"large-guard-invalid"));
+            _=bad;_=packed;_=large;_=largeInvalid;
+            }
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        File.WriteAllText(Path.Combine(output,"build-report.json"),Json(w=>{
+            w.WriteStartObject();w.WriteString("status","passed");w.WriteString("profile",WebGpuRenderAuthoring.Profile);w.WriteString("planSha256",plan.Sha256);w.WriteString("manifestSha256",receipt.ManifestSha256);
+            w.WriteNumber("shaderCompileInvocations",receipt.Shaders.Sum(x=>x.Telemetry.CompileInvocations)+shaders.Sum(x=>x.Telemetry.CompileInvocations));
+            w.WriteNumber("shaderProcessStarts",receipt.Shaders.Sum(x=>x.Telemetry.ProcessStarts)+shaders.Sum(x=>x.Telemetry.ProcessStarts));
+            w.WriteNumber("validationShaderCompileInvocations",validationShaderInvocations);
+            w.WriteString("sceneSha256",sceneDocument?.Sha256);w.WriteNumber("sceneOwnedBytes",sceneDocument?.OwnedBytes??0);
+            w.WriteStartArray("checks");foreach(var (name,passed) in checks){w.WriteStartObject();w.WriteString("name",name);w.WriteBoolean("passed",passed);w.WriteEndObject();}w.WriteEndArray();
+            w.WriteString("scope","CoreCLR build-host common-plan export and WGSL emission/ABI. Browser GPU validation is separate. Gameplay NativeAOT-LLVM route unchanged.");w.WriteEndObject();
+        }));
+        Console.WriteLine(output);return 0;
+    }
+    catch(Exception error){Console.Error.WriteLine(error.ToString());return 1;}
+}
+
+static RenderAuthoringPlan InvalidMotionPlan(RenderAuthoringPlan plan)
+{
+    var json=System.Text.Json.Nodes.JsonNode.Parse(plan.CanonicalJson)!;
+    json["passes"]!.AsArray().Single(p=>p!["uniforms"]?["rejectFrame"] is not null)!["uniforms"]!["rejectFrame"]![0]=1;
+    return RenderAuthoringPlanJson.Parse(json.ToJsonString());
+}
+
+// Static publication owns an initial render identity. A gameplay host supplies its real Binding when exporting dynamic frames.
+static ForwardBinding PublicationBinding(RenderSceneDocument scene,RenderAuthoringPlan plan)
+{
+    using var document=JsonDocument.Parse(scene.CanonicalJson);
+    string assets=document.RootElement.GetProperty("meshes").GetRawText()+document.RootElement.GetProperty("materials").GetRawText();
+    string state="render-publication-v1:"+scene.Sha256;
+    string Hash(string value)=>Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    return new("common-publication",plan.Sha256,state,Hash(state),Hash(assets),0,1,1);
+}
+
+static RenderAuthoringPlan InvalidMaterialPlan(RenderAuthoringPlan plan)
+{
+    var json=System.Text.Json.Nodes.JsonNode.Parse(plan.CanonicalJson)!;json["passes"]!.AsArray().Single(p=>p!["id"]!.GetValue<string>()=="view-depth")!["uniforms"]!["rejectFrame"]![0]=1;
+    return RenderAuthoringPlanJson.Parse(json.ToJsonString());
+}
+
+static void NewDirectory(string path)
+{
+    if(Directory.Exists(path)||File.Exists(path))throw new IOException("Use a new output directory.");
+    for(string? current=path;current is not null;current=Path.GetDirectoryName(current))
+        if((Directory.Exists(current)||File.Exists(current))&&(File.GetAttributes(current)&FileAttributes.ReparsePoint)!=0)throw new IOException("Redirected output paths are unsupported.");
+    Directory.CreateDirectory(path);
+}
+static string Json(Action<Utf8JsonWriter> action)
+{using var stream=new MemoryStream();using(var writer=new Utf8JsonWriter(stream,new(){Indented=true}))action(writer);return Encoding.UTF8.GetString(stream.ToArray());}
+static void ValidateScene(JsonElement root,RenderAuthoringPlan plan)
+{
+    static void Keys(JsonElement value,params string[] keys){if(value.ValueKind!=JsonValueKind.Object||value.EnumerateObject().Select(p=>p.Name).Except(keys,StringComparer.Ordinal).Any())throw new ArgumentException("WEBGPU_AUTHORING_SCENE_FIELDS");}
+    Keys(root,"schemaVersion","meshes","frame");
+    if(root.GetProperty("schemaVersion").GetInt32()!=1)throw new ArgumentException("WEBGPU_AUTHORING_SCENE_SCHEMA");
+    var meshNames=new HashSet<string>(StringComparer.Ordinal);
+    foreach(var mesh in root.GetProperty("meshes").EnumerateArray())
+    {
+        Keys(mesh,"name","vertices","indices");
+        string name=mesh.GetProperty("name").GetString()!;
+        var v=mesh.GetProperty("vertices").EnumerateArray().Select(x=>x.GetSingle()).ToArray();
+        var indices=mesh.GetProperty("indices").EnumerateArray().Select(x=>x.GetUInt32()).ToArray();
+        if(!meshNames.Add(name)||v.Length<24||v.Length%8!=0||v.Length/8>65536||v.Any(x=>!float.IsFinite(x))||indices.Length<3||indices.Length%3!=0||indices.Length>196608||indices.Any(i=>i>=v.Length/8))throw new ArgumentException("WEBGPU_AUTHORING_SCENE_MESH");
+        var binding=plan.InspectGeometryInputs().FirstOrDefault(g=>g.MeshId==name);
+        if(binding is not null){var buffer=plan.InspectBuffers().Single(b=>b.ResourceId==binding.ResourceId);if(buffer.Extent.Width*buffer.Extent.Height/2!=v.Length/8)throw new ArgumentException("WEBGPU_AUTHORING_SCENE_GEOMETRY_COUNT");}
+    }
+    if(meshNames.Count is <1 or >128||plan.InspectGeometryInputs().Any(g=>!meshNames.Contains(g.MeshId)))throw new ArgumentException("WEBGPU_AUTHORING_SCENE_MESH_BINDING");
+    var frame=root.GetProperty("frame");var u=frame.GetProperty("uniform").EnumerateArray().Select(x=>x.GetSingle()).ToArray();
+    Keys(frame,"uniform","clear","instances");
+    var clear=frame.GetProperty("clear").EnumerateArray().Select(x=>x.GetSingle()).ToArray();if(clear.Length!=4||clear.Any(v=>!float.IsFinite(v)))throw new ArgumentException("WEBGPU_AUTHORING_SCENE_CLEAR");
+    if(u.Length!=52||u.Any(x=>!float.IsFinite(x))||u[48]!=0)throw new ArgumentException("WEBGPU_AUTHORING_SCENE_FRAME: default Forward with Shadow disabled required");
+    var instances=frame.GetProperty("instances").EnumerateArray().ToArray();
+    if(instances.Length is <1 or >32)throw new ArgumentException("WEBGPU_AUTHORING_SCENE_INSTANCE_CAPACITY");
+    var ids=new HashSet<uint>();
+    foreach(var instance in instances)
+    {
+        Keys(instance,"meshId","objectId","values");
+        uint id=instance.GetProperty("objectId").GetUInt32();var v=instance.GetProperty("values").EnumerateArray().Select(x=>x.GetSingle()).ToArray();
+        if(id==0||!ids.Add(id)||!meshNames.Contains(instance.GetProperty("meshId").GetString()!)||v.Length!=40||v.Any(x=>!float.IsFinite(x)))throw new ArgumentException("WEBGPU_AUTHORING_SCENE_INSTANCE");
+    }
+}
+static RenderAuthoringPlan Packed()
+{
+    var b=new RenderAuthoringBuilder();
+    var source=b.StorageBuffer("packed",RenderAuthoringBufferExtent.RenderLevel(1),format:RenderAuthoringBufferFormat.R32Float);
+    var copy=b.StorageBuffer("copy",RenderAuthoringBufferExtent.RenderLevel(1),lifetime:RenderAuthoringResourceLifetime.FrameTransient,format:RenderAuthoringBufferFormat.R32Float);
+    var sample=b.StorageBuffer("sample",RenderAuthoringBufferExtent.RenderLevel(1));
+    var receipt=b.StorageBuffer("receipt",RenderAuthoringBufferExtent.RenderLevel(1),format:RenderAuthoringBufferFormat.R32Float);
+    var g=new ShaderGraphBuilder();b.Compute("packed",g.Build("packedValue",g.Constant(new Vector4(11,12,13,14))),source);b.Copy("copy",source,copy);b.Copy("receipt",copy,receipt);
+    var s=new ShaderGraphBuilder();var value=s.Sample(s.StorageBuffer("source"),s.Input<ShaderFloat2>("uv"),s.Constant(0f));b.Compute("sample",s.Build("packedSample",value),sample,samples:new Dictionary<string,RenderAuthoringSample>{["source"]=RenderAuthoringSample.Buffer(copy)});
+    var first=b.StorageBuffer("first",new(2,2));var second=b.StorageBuffer("second",new(2,2));var pair=new ShaderGraphBuilder();
+    b.ComputePair("pair",pair.BuildComputePair("paired",new("first",pair.Constant(Vector4.One)),new("second",pair.Constant(new Vector4(2)))),new("first",first),new("second",second));
+    return b.Build(b.ToneMap("tone",b.SceneColor));
+}
+// The late corner lies beyond four million f32 components at 1920x1080.
+// Browser verification must inspect the entire full-resolution output, not just its first dispatch range.
+static RenderAuthoringPlan LargeGuard(bool invalid)
+{
+    var b=new RenderAuthoringBuilder();
+    var color=b.SceneColor;
+    if(invalid)
+    {
+        var g=new ShaderGraphBuilder();
+        var uv=g.Input<ShaderFloat2>("uv");
+        var input=g.Input<ShaderFloat4>("color",ShaderSemantic.LinearColor);
+        g.RegisterNative(new("lateCorner",ShaderValueType.Float4,ShaderSemantic.LinearColor,
+            [new("uv",ShaderValueType.Float2),new("color",ShaderValueType.Float4,ShaderSemantic.LinearColor)],
+            "(uv.x>.999f&&uv.y>.999f?float4(asfloat(2143289344)):color)",[ShaderStage.Compute],["float32"]));
+        var value=g.Call<ShaderFloat4>("lateCorner",null,ShaderValue.From(uv),ShaderValue.From(input));
+        color=b.Shader("late-corner",color,g.Build("largeGuardCorner",value));
+    }
+    return b.Build(b.ToneMap("tone",color));
+}

@@ -6,6 +6,28 @@ namespace Engine.Rendering;
 
 public static class ShaderCompiler
 {
+    // Shared by emission and the compile-free Target preflight. Preserve this order:
+    // it is part of the existing generated manifest/cache identity.
+    internal static string[] DefaultCapabilities(ShaderProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        string stage=program.Stage.ToString().ToLowerInvariant();
+        string[] capabilities=program.ResourceData.Length!=0?[stage,"float32","sampled2d-explicit-lod"]:[stage,"float32"];
+        if(RenderCubeSampling.IsGeneric(program))capabilities=[..capabilities,RenderCubeSampling.Capability];
+        if(RenderShadowSampling.RequiresShadow(program))capabilities=[..capabilities,RenderShadowSampling.Capability];
+        if(RenderShadowSampling.RequiresCascades(program))capabilities=[..capabilities,RenderShadowSampling.CascadeCapability];
+        if(RenderShadowSampling.RequiresInterpolated(program))capabilities=[..capabilities,RenderShadowSampling.InterpolatedCapability];
+        if(RenderGBufferSampling.RequiresGBuffer(program))capabilities=[..capabilities,RenderGBufferSampling.Capability];
+        if(program.ComputePairOutputs is not null)capabilities=[..capabilities,ComputeShaderAuthoring.PairCapability];
+        if(program.UsesConditionalRegions)capabilities=[..capabilities,ShaderGraphBuilder.ConditionalRegionCapability];
+        if(RenderViewShader.RequiresProjectedViewDepth(program))capabilities=[..capabilities,RenderViewShader.ProjectedViewDepthCapability];
+        if(program.UsesNumericComponents)capabilities=[..capabilities,ShaderGraphBuilder.NumericComponentsCapability];
+        if(program.UsesOutlinedComputeNativeFunctions)capabilities=[..capabilities,ShaderGraphBuilder.ComputeNativeFunctionsCapability];
+        if(program.UsesFoldRanges)capabilities=[..capabilities,ShaderGraphBuilder.FoldRangeCapability];
+        if(RenderPreviousViewShader.RequiresIncidentDirection(program))capabilities=[..capabilities,RenderPreviousViewShader.IncidentDirectionCapability];
+        if(program.SurfaceOutputs is not null&&MaterialShaderAuthoring.FieldResources(program).Length>0)capabilities=[..capabilities,MaterialShaderAuthoring.FieldCapability];
+        return capabilities;
+    }
     public static ShaderBuildResult Generate(ShaderProgram program, ShaderTargetProfile? profile = null, string bindingAbi = "engine-shader-function-v1")
     {
         ArgumentNullException.ThrowIfNull(program); profile ??= new();
@@ -56,20 +78,7 @@ public static class ShaderCompiler
             if (profile.Backend != "spirv" || profile.Profile != "spirv_1_3") throw ShaderErrors.Fail("SHADER_TARGET_UNSUPPORTED", "Only Slang SPIR-V 1.3 function generation is implemented.", expected: "spirv/spirv_1_3", actual: profile.Backend + "/" + profile.Profile);
             if (!ShaderTypes.Capability(profile.CompilerId) || !ShaderTypes.Capability(bindingAbi)) throw ShaderErrors.Fail("SHADER_PACKAGE_IDENTITY", "Compiler and binding ABI identities are required.");
             string stage=program.Stage.ToString().ToLowerInvariant();
-            string[] capabilities = profile.Capabilities is null ? sampled ? [stage, "float32", "sampled2d-explicit-lod"] : [stage, "float32"] : [.. profile.Capabilities];
-            if(genericCube&&profile.Capabilities is null)capabilities=[..capabilities,RenderCubeSampling.Capability];
-            if(shadow&&profile.Capabilities is null)capabilities=[..capabilities,RenderShadowSampling.Capability];
-            if(cascades&&profile.Capabilities is null)capabilities=[..capabilities,RenderShadowSampling.CascadeCapability];
-            if(RenderShadowSampling.RequiresInterpolated(program)&&profile.Capabilities is null)capabilities=[..capabilities,RenderShadowSampling.InterpolatedCapability];
-            if(gbuffer&&profile.Capabilities is null)capabilities=[..capabilities,RenderGBufferSampling.Capability];
-            if(paired&&profile.Capabilities is null)capabilities=[..capabilities,ComputeShaderAuthoring.PairCapability];
-            if(program.UsesConditionalRegions&&profile.Capabilities is null)capabilities=[..capabilities,ShaderGraphBuilder.ConditionalRegionCapability];
-            if(RenderViewShader.RequiresProjectedViewDepth(program)&&profile.Capabilities is null)capabilities=[..capabilities,RenderViewShader.ProjectedViewDepthCapability];
-            if(program.UsesNumericComponents&&profile.Capabilities is null)capabilities=[..capabilities,ShaderGraphBuilder.NumericComponentsCapability];
-            if(program.UsesOutlinedComputeNativeFunctions&&profile.Capabilities is null)capabilities=[..capabilities,ShaderGraphBuilder.ComputeNativeFunctionsCapability];
-            if(program.UsesFoldRanges&&profile.Capabilities is null)capabilities=[..capabilities,ShaderGraphBuilder.FoldRangeCapability];
-            if(RenderPreviousViewShader.RequiresIncidentDirection(program)&&profile.Capabilities is null)capabilities=[..capabilities,RenderPreviousViewShader.IncidentDirectionCapability];
-            if(materialFields&&profile.Capabilities is null)capabilities=[..capabilities,MaterialShaderAuthoring.FieldCapability];
+            string[] capabilities = profile.Capabilities is null ? DefaultCapabilities(program) : [.. profile.Capabilities];
             if (capabilities.Length > 64 || capabilities.Any(value => !ShaderTypes.Capability(value)) || capabilities.Distinct(StringComparer.Ordinal).Count() != capabilities.Length)
                 throw ShaderErrors.Fail("SHADER_CAPABILITY_DECLARATION", "Capabilities must be unique bounded identifiers.");
             if (!capabilities.Contains(stage, StringComparer.Ordinal) || !capabilities.Contains("float32", StringComparer.Ordinal))

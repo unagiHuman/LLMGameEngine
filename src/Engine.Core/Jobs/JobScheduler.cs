@@ -12,10 +12,23 @@ public sealed class JobScheduler : IDisposable
     [ThreadStatic] private static JobScheduler? s_workerScheduler;
     private readonly object _gate = new();
     private readonly Thread[] _workers;
+    private readonly bool _inline;
     private Run? _active;
     private bool _disposing;
 
     public int WorkerCount { get; }
+
+    /// <summary>Runs the same dependency graph on the calling thread, without creating workers.</summary>
+    public static JobScheduler CreateInline() => new();
+
+    private JobScheduler()
+    {
+        _inline = true;
+        _workers = [];
+        // One execution lane on the caller; consumers use this count to partition work.
+        // No worker Thread is allocated by this constructor.
+        WorkerCount = 1;
+    }
 
     public JobScheduler(int workerCount)
     {
@@ -54,6 +67,26 @@ public sealed class JobScheduler : IDisposable
             var run = new Run(graph.Snapshot());
             var completion = new JobCompletion(this, run);
             if (run.Remaining == 0) run.Done = true;
+            else if (_inline)
+            {
+                _active = run;
+                s_workerScheduler = this;
+                try
+                {
+                    while (run.Ready.TryDequeue(out int index, out _))
+                    {
+                        run.Status[index] = JobStatus.Running;
+                        run.Finish(index, ExecuteJob(run, index));
+                    }
+                }
+                finally
+                {
+                    run.ReleaseCallbacks();
+                    run.Done = true;
+                    _active = null;
+                    s_workerScheduler = null;
+                }
+            }
             else { _active = run; Monitor.PulseAll(_gate); }
             return completion;
         }
@@ -80,7 +113,7 @@ public sealed class JobScheduler : IDisposable
         {
             _disposing = true;
             while (_active is not null) Monitor.Wait(_gate);
-            Monitor.PulseAll(_gate);
+            if (!_inline) Monitor.PulseAll(_gate);
         }
         // Multiple caller threads may dispose concurrently; each returns only after all workers exit.
         foreach (var worker in _workers) worker.Join();

@@ -1,12 +1,30 @@
 # Windows Vulkanを維持するWebGPU公開ビルド案
 
-2026-10-10。ユーザー依頼「Web公開用WebGPUビルドを検討し、Windows Vulkanで即確認する仕様を維持する」に対応する調査・提案。Browser Host／WebGPU Backend／公開コマンドは未実装。今回確認したのは既存Shaderからの限定WGSL生成であり、ブラウザー描画の成功ではない。
+2026-10-10。ユーザー依頼「Web公開用WebGPUビルドを検討し、Windows Vulkanで即確認する仕様を維持する」に対応する計画。セッションのNsightスキルと初回WebGPU調査をmainへ統合した`7bfc08f`から、`codex/webgpu`を作成した。その後の実装で、GravityGate限定のNativeAOT-LLVM Browser Host、WebGPU描画、Source公開CLIと独立Browser SDK、Target別WGSL cacheとNative Slang APIを追加した。[実装結果・検証](webgpu-browser-progress.md)／[利用契約](../spec/webgpu-browser-profile-v1.md)を現在地とする。以下の初回4Shader調査と入口案は設計時点の履歴で、全EngineのBrowser対応を保証しない。
 
 ## 結論
 
 同じC#ゲーム処理・描画制作コードから、Windows用とWeb用を別々にビルドする構成を採用する。既存WindowsのCoreCLR／NativeAOT、Vulkan SPIR-V、Console／共有Liveを既定として維持し、Webを追加Targetにする。
 
 Shaderの数式は既存の型付きIR／Slangを再利用できる見込みがある。既存Slang 2026.19でForward頂点・Fragment、HDR Fragment、Cook済みBloom Compose Computeの4例をWGSLへ生成できた。ただしVulkanのBinding／Vertex layoutとWebGPUの実行ABIは同一ではなく、コンパイラーのTarget切替だけでエンジン全体を移植できる状態ではない。
+
+通常Editor／ConsoleはCoreCLR、ShaderツールはWindows上のネイティブSlangを使う。開発時はSPIR-V、Web公開時はWGSLを出力する。C#のAOTとShader Cookを独立したBuild段階にし、AOTを選ぶだけでShaderコンパイルが速くなるという前提を置かない。
+
+## 実装ブランチと今回の範囲
+
+- 統合済みmain：Nsightスキル`46ff7e9`、WebGPU調査・変換原本`7bfc08f`。既存Build改善／エンジンとゲームの分離／binary SDKは元からmainに含まれる。
+- WebGPUブランチ：`codex/webgpu`。専用checkoutはrepository rootから`artifacts/worktrees/webgpu`。rootの別作業中checkoutを切り替えない。
+- P0／P1／P3、P4の初期GravityGate profileを実装・実Browser確認済み。P2は永続cache／Native API／bounded module再利用まで。汎用game profile、高度な描画P5、Vulkan Editorのservice接続とmodule永続化は後続。計画の全Target対応済みの証拠にしない。
+
+## 公開C#のAOT方式を先に確認する
+
+ユーザーが指定したNativeAOTを、最初のP0で実際のBrowser Hostと接続できるか確認する。現行の固定.NET SDKは10.0.401で、標準のBrowser向けAOTはMono系WASM AOTの`RunAOTCompilation`。Windows用`PublishAot`をBrowserへ変更するだけで成立するとは扱わない。
+
+NativeAOTそのものをWASMへ出す候補には、Microsoftの実験版[NativeAOT-LLVM](https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/README.md)がある。C# entry、JSとの相互呼出し、例外／GC、共有Game moduleの依存、必要なJSON codecを最小Probeで確認する。Console用WASMが生成できることだけでBrowser／WebGPU公開の成功としない。
+
+採用するツール・runtime・package/feedと版を明示し、Build時間、成果物bytes、HTTP起動、C#→JS／JS→C#、小さなTick処理を記録する。成立しない場合は不足する機能を示して公開Runtimeを決定する。標準Mono WASM AOTをNativeAOT対応と表記せず、NativeAOT固有要件を黙って置き換えない。.NET 11の試験経路を調べる場合も、既存Windowsのglobal.jsonや固定SDKを一括更新せず、独立したツール構成で扱う。
+
+Shader CookはこのRuntime選択から独立して進められる。Slangは開発PCのツールとして置き、公開BrowserにSlang／Roslynを同梱しない。
 
 ```mermaid
 flowchart TD
@@ -93,7 +111,7 @@ Web ProfileはWindows Profileと別に定義する。必須の作者Pass／表�
 
 ## 人間向けの入口案
 
-以下は**未実装の提案**。普段の確認は従来の入口を使い、公開時にTargetを一つ指定する。
+以下は設計時点の任意ゲーム向け入口案。現在実装した入口は`--path src/Samples.GravityGate --target webgpu`と`webgpu sdk build`。普段の確認は従来の入口を使う。
 
 ```powershell
 # 既存：Windows Vulkan／Consoleで即確認
@@ -103,23 +121,66 @@ pwsh -File eng/engine.ps1 project open --path games/MyGame
 pwsh -File eng/engine.ps1 project publish --path games/MyGame --target webgpu
 ```
 
-SDKの独立ゲームBuildにも`build-game.ps1 -Target WebGPU`を追加する案。Windows既定の引数・出力・Source参照SDKの扱いは維持する。Web指定時はBrowserWasmを選び、利用者にWindowsのCoreCLR／NativeAOTを選ばせない。初回だけ固定.NET SDKのWebAssembly toolsを準備し、成功時に配信directoryとlocal preview手順を出す。
+SDKの独立ゲームBuildにも`build-game.ps1 -Target WebGPU`を追加する案。Windows既定の引数・出力・Source参照SDKの扱いは維持する。Web指定時はBrowserWasmを選び、利用者にWindowsのCoreCLR／NativeAOTを選ばせない。初回はP0で決定したBrowser用ツール構成を準備し、成功時に配信directoryとlocal preview手順を出す。
 
-Web runtimeは.NETのWebAssembly経路を使う。AOT公開は`RunAOTCompilation`によるWASM生成を候補とし、既存Windows NativeAOTとはBuild経路を分ける。AOTはCPU速度とdownload size／起動時間の交換条件があるため、最小実装を動かしてから公開設定を測定する。[.NET Browser Host](https://learn.microsoft.com/en-us/aspnet/core/client-side/dotnet-interop/wasm-browser-app?view=aspnetcore-10.0)／[WebAssembly AOT](https://learn.microsoft.com/en-us/aspnet/core/blazor/webassembly-build-tools-and-aot?view=aspnetcore-10.0)
+採用したWeb runtimeはNativeAOT-LLVM。`RunAOTCompilation`によるMono WASM AOTは初期調査の比較候補で、実装のRuntime名には使用しない。最終WASMは約2.89MBで、既存Windows NativeAOTとはBuild経路を分ける。[NativeAOT-LLVM](https://github.com/dotnet/runtimelab/blob/feature/NativeAOT-LLVM/docs/using-nativeaot/compiling.md)
 
 成果物はHTTPSの静的Hostで配信する。AssetとWASMのMIME／base pathを検査し、必要なBrowser capabilitiesを起動時に確認する。WebGPUを使うためにゲームServerは必要ない。オンラインGame機能がある場合は別途Serverを用意する。[WebGPUの起動条件](https://developer.mozilla.org/en-US/docs/Web/API/GPUAdapter/requestDevice)
 
 キャッシュはSource／IR、compiler binary、Target、Binding ABI、Profile、format等のidentityを含めて区別する。既存Vulkan cache／Cook済みSPIR-VとWeb artifactを混ぜない。
 
-## 最初の実装単位と完了条件
+## Shaderビルドを速くする設計
 
-1. Web Target／WGSL wrapper／reflectionを追加し、今回の4代表ShaderをWGSL validatorで受理させる。Uniform bindingとVertex layoutの差をここで解決する。
-2. Browser Host＋WebGPU executorで、同じC# Sourceの小さなSceneを表示する。Mesh／Texture／Depth／Compute Buffer／Toneを含み、keyboard／pointerで操作できる形にする。
-3. 公開Buildから作ったdirectoryをlocal HTTPとHTTPSの静的Hostで起動する。Scene表示、Asset読取、resize、非対応通知、Device loss、資源回収を確認し、Windowsの既存入口も変更影響に絞って確認する。
-4. Bloom／基本Shadow／生成Geometry、必要なSaveや音を追加し、単純VFXを共有Sourceで確認する。
-5. History／Motion／透明Temporal／海・大気等を必要機能ごとに追加する。現在の海全24作者Pass／4Historyの互換や同じ性能を初回到達条件にしない。
+現行`ShaderDevelopmentCooker`にはmemory／persistent cacheがあるが、key・compiler引数・保存manifestはSPIR-V固定。これを生かし、Target別CookとWeb専用identityを追加する。既存Vulkan成果物をWGSLへ改名して使わない。
 
-最初の成果は「同じC#の小さなGameをWindowsでは従来Vulkanで即確認でき、Web向け公開BuildをURLで操作できる」。全Target、全Shader、数値決定性、海の品質、安定60FPSは、その後の対象別確認を伴う。
+|改善|作業内容と確認|
+|---|---|
+|依存するShaderだけ再Cook|Source／import／include／IR／entry／stageの依存を記録し、無変更、単独変更、共通module変更を区別する|
+|Target別の永続cache|compiler／archive bytes、Target、options、wrapper・Binding ABI、Profile、format、依存hash、artifact schemaをkeyと保存検査へ含める|
+|常駐Slang compilation service|CoreCLRから使うWindows側のworkerにSlang APIを接続し、再利用可能なmodule／sessionを保持。session設定や依存Sourceが変わった場合の無効化を明示する|
+|共通module事前Compile|照明・数値helper等を`.slang-module`へ分離。固定compilerと元Sourceの一致を検査して再利用し、Target別wrapper／link／最終出力だけを作る|
+|Uniform更新|色・強度などの値はShader構造と分ける。対応するUniform更新でSlangのCompile／linkを呼ばない|
+|Variant制御|Target／Materialの必要なvariantだけを作る。無制限の`#define`組合せを作らず、entry／specialization／layoutのidentityを追う|
+|C# AOTの再利用|Runtime Assemblyと依存・AOT optionsが不変の時だけ再利用する。Shader変更でRuntime Assemblyまで変わる構成では、AOT省略を保証しない|
+|Browserの初回GPU準備|WGSL配信後に必要なRender／Compute Pipelineをasync作成してから使用し、毎frame再作成しない|
+
+制作専用のC#宣言から作るShader／Planと、公開RuntimeのC#処理をBuild入口で分離する。これによりShader-only変更でRuntime Assemblyを変えない経路を作る。既存ゲームSourceが直接Vulkan ComposerやCookerへ到達する箇所は、互換入口を保って段階的に移す。
+
+Slang APIのlong-lived sessionと事前moduleは公式に再利用の入口がある。[Compilation API](https://shader-slang.org/docs/compilation-api/)／[module事前Compile](https://shader-slang.org/slang/user-guide/link-time-specialization)。現在のエンジンが常駐APIを利用しているという意味ではない。既存の`-O2`とVulkan outputを保ち、速度改善のためだけに最適化や数値検査を一括で弱めない。
+
+## 工程・変更単位・終了条件
+
+工程表は当初の終了条件。初期GravityGateはP0／P1／P3／P4を限定確認済みで、P2のcache／Native APIも実装した。SDKとSourceの両方からlocalhostの実Browserで描画・保存復元・reset／resize／回収を確認した。外部HTTPS、汎用Game／制作API、P5は未完了。必要機能ごとに分割する。
+
+|工程|実装する内容|主な変更先・新設候補|終了条件|
+|---|---|---|---|
+|P0 Runtime／ツール|NativeAOTのBrowser接続Probe、固定ツール構成、Browser依存closureと禁止依存の診断|新`eng`のWeb用ツール構成／Browser Probe、現行`global.json`・SDK closureは維持|AOT方式の採用根拠、相互呼出しと小さなTick、Build時間／容量／起動の記録。未解決なら理由と決定点を残す|
+|P1 Target別Cook|Web Target／Profile、共通IRからWeb wrapper、WGSL／reflection／所有manifest、validatorとSource map|`ShaderCompiler`、`RenderTargetCatalog`、`ShaderDevelopmentCooker`、Web用Cooker／Artifact|代表4 Shaderを正しいUniform／Vertex ABIでWGSL検証受理。異なるlayoutや対応外入力を具体的に拒否。既存SPIR-V出力を維持|
+|P2 Shader高速化|Web persistent cache、依存graph、常駐Slang API、共通module再利用、C# AOTとShader段階の分離|`ShaderCookPersistentCache`、新Windows compilation service、Cook telemetry／Build receipt|無変更Cook・対応Uniform更新は実Compile／link呼出し0。単独変更は依存entryだけCompile。Process起動回数も別記録。古いcacheと失敗候補を拒否し旧版を保持|
+|P3 Browser最小実行|共通Game処理、batched JS bridge、Mesh／Texture／Depth／Compute／Tone、Canvas・入力・Asset・resize、inline jobs|新`Engine.Gameplay.Browser`／`Engine.Rendering.WebGpu`（仮名）、共通Runtime契約、Jobs入口|同じ小さなC# GameをWindows VulkanとBrowserで操作できる。通常画像CPU readbackなし。作成／再作成／終了時の所有と回収を確認|
+|P4 公開CLI／SDK|`project publish --target webgpu`、Browser SDK profile、静的成果物・manifest／base path／MIME、local preview|`eng/engine.ps1`、`Engine.Cli`、SDK exporter／build-game wrapper／template・lock|Sourceと独立SDKの両方から公開directoryを生成し、localhostとHTTPSで起動。Windows既定Build・Console入口とAI参照Sourceを維持|
+|P5 描画拡張|Shadow／Bloom／Compute Geometry、次にHistory／Motion／透明Temporal、最後に海・大気の必要機能|WebGPU executor、公開Capability／format／Pass lowering|Featureごとに同clock／Cameraの代表比較、validation、cold/reset／回収、GPU時間・容量を限定確認|
+
+### このエンジン固有の変更点
+
+- `ShaderCompiler`のSPIR-V限定と、Fold／outlined validation／Native／PreviousViewのguardは、Web用の対応と検証がある機能だけへ個別に接続する。一括解除しない。
+- `RenderTargetCatalog.ValidateCompilation`のPush Constant 80bytes等はVulkan用条件。BrowserのUniform／binding／format／workgroup条件を別のBackend要求として検査する。Target名だけを追加して通す変更にしない。
+- `DevelopmentPipelinePackage.RecompileTarget`は旧`.spv`を保持する。新しい再Cook入口は所有IR／制作宣言からTarget別のArtifactを生成する。
+- 高レベルComposer／Scene／PlanはVulkan namespace内にある。P1で必要な宣言・実行DTOだけを共通に取り出し、旧公開namespace／署名を維持する。一般RHIや全Rendererの一括書換えを初回条件にしない。
+- `JobScheduler`はworker 1以上とThread／Monitor待機を前提とする。P3でinline実行方式を明示追加し、依存順・例外・成功時の公開を保つ。workerCount 0の指定だけで対応したことにしない。
+- OS File読取／Save、XInput／WinMM、Win32 Window、子ProcessはBrowserサービスへ接続する。必要な機能を黙って除外せず、対応Profileと理由を表示する。
+- SDKの`win-x64` guard／lockを一括緩和せず、Browser用依存とツールを別profileへ追加する。Source参照snapshotは配布DLL／WASM製品と出所を結ぶ。
+- 現在の海・VFXの各凍結製品はWindows限定の証拠。後発Source、mainの統合Source、Web新製品の結果を分けて記録する。
+
+### 通常確認と速度の判定
+
+確認は変更した工程と代表Sceneへ絞る。CPUのSource／IR生成、Slang frontend・Target出力、cache hit/miss、C# Compile／AOT／link、Browserのdownload／起動／Pipeline準備、通常FrameのCPU／GPU時間を分けて記録する。
+
+Shader速度は同Source・compiler・optionsでcold／warmを比較し、無変更・一Shader変更・共通module変更・Uniform変更を少数の固定条件で測る。Slangの実Compile／link呼出し数、Process起動回数、依存entry数を別々に保存する。中央値短縮とp95・メモリの変化を示し、cache hitだけの値をcold Compile速度と呼ばない。具体的な時間目標は最初のbaselineから決め、既存予算を上書きしない。
+
+失敗確認は、対応外Feature、Binding／format不一致、古いcache、コンパイラー失敗、Device loss等の今回の変更に直結するものを選ぶ。失敗時に旧候補が使えることと、必要な資源回収を確認する。保存schemaや数値契約を変える場合は直接関係する厳密確認を行う。文書変更だけで全root Build・旧GPU suiteを再実行しない。
+
+最初の公開成果は「同じC#の小さなGameをWindowsでは従来CoreCLR／Vulkanで即確認でき、Web向け公開BuildをURLで操作できる」。全Target、全Shader、数値決定性、海の品質、安定60FPSは、その後の対象別確認を伴う。
 
 ## 参考・判断の根拠
 

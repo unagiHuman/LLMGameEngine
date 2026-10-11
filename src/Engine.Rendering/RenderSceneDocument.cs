@@ -1,0 +1,251 @@
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+
+namespace Engine.Rendering;
+
+/// <summary>
+/// An owned, backend-neutral export of the existing Forward Scene contract. It accepts the current
+/// default PBR materials and owned custom Surface bindings. Uncooked Material program definitions
+/// and field producer declarations belong to the separately owned common plan.
+/// </summary>
+public sealed partial class RenderSceneDocument
+{
+    public const int SchemaVersion = 1;
+    public const long MaximumOwnedBytes = 64L * 1024 * 1024;
+    public const int MaximumJsonUtf8Bytes = 128 * 1024 * 1024;
+    private readonly ForwardScene scene;
+    public Vector4 ClearColor { get; }
+    public bool ShadowEnabled { get; }
+    /// <summary>Mesh/index and texture payload bytes. JSON and GPU driver overhead are separate.</summary>
+    public long OwnedBytes { get; }
+    public string CanonicalJson { get; }
+    public string Sha256 { get; }
+    public int JsonSchemaVersion => scene.Materials.Any(m => m.ProgramBinding is not null) ? 2 : SchemaVersion;
+
+    private RenderSceneDocument(ForwardScene source, Vector4 clearColor, bool shadowEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!RenderMath.Finite(clearColor)) throw new RenderContractException("SCENE_DOCUMENT_CLEAR");
+        if (source.Meshes is null || source.Materials is null || source.Instances is null || source.Camera is null
+            || source.Meshes.Any(m => m is null) || source.Materials.Any(m => m is null) || source.Instances.Any(i => i is null))
+            throw new RenderContractException("SCENE_NULL");
+        if (source.Meshes.Length is < 1 or > 128 || source.Materials.Length is < 1 or > 128 || source.Instances.Length is < 1 or > 4096)
+            throw new RenderContractException("SCENE_BOUNDS");
+        foreach (var mesh in source.Meshes)
+            if (mesh.Vertices is not { Length: >= 3 and <= 65536 } || mesh.Indices is not { Length: >= 3 and <= 196608 }) throw new RenderContractException("MESH_SHAPE");
+        foreach (var material in source.Materials)
+            if (material.BaseColorSrgbRgba is not { Length: 4 }) throw new RenderContractException("MATERIAL_UNSUPPORTED");
+        if (PayloadBytes(source) > MaximumOwnedBytes) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");
+        // Validate the exact private arrays that will be exported. Concurrent caller mutation cannot
+        // change an accepted document after this point, or race a prior external-array validation.
+        var owned = Copy(source);
+        OwnedBytes = PayloadBytes(owned);
+        if (OwnedBytes > MaximumOwnedBytes) throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET");
+        owned.Validate();
+        foreach (var mesh in owned.Meshes) Id(mesh.Id);
+        foreach (var material in owned.Materials)
+        {
+            Id(material.Id);
+            if (material.ProgramBinding is { } binding) ValidateExportBinding(binding);
+            if (material.ImportSourceSha256?.Length > 4096 || material.ImportTextureSha256?.Length > 4096 || material.ImportAdapter?.Length > 4096)
+                throw new RenderContractException("SCENE_DOCUMENT_TEXT");
+        }
+        foreach (var instance in owned.Instances)
+        {
+            Id(instance.SourceEntityId);
+            if (instance.MotionIdentity is not null) Id(instance.MotionIdentity);
+        }
+        scene = owned; ClearColor = clearColor; ShadowEnabled = shadowEnabled;
+        CanonicalJson = RenderSceneDocumentJson.Write(this);
+        if (Encoding.UTF8.GetByteCount(CanonicalJson) > MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
+        Sha256 = ShaderTypes.Hash(CanonicalJson);
+    }
+
+    public static RenderSceneDocument FromScene(ForwardScene scene, Vector4? clearColor = null, bool shadowEnabled = false)
+        => new(scene, clearColor ?? new Vector4(.02f, .025f, .04f, 1), shadowEnabled);
+
+    /// <summary>Returns new mutable mesh/index/material arrays for the existing Windows renderer.</summary>
+    public ForwardScene ToForwardScene() => Copy(scene);
+
+    public RenderTargetCheckResult Check(string target, string? executionProfile = null)
+        => Check(scene, target, executionProfile, ShadowEnabled);
+
+    /// <summary>Checks the Scene and the complete plan together, including generated vertex count and rigid World.</summary>
+    public RenderTargetCheckResult Check(RenderAuthoringPlan plan, string target, string? executionProfile = null)
+        => CheckCore(scene, target, executionProfile, ShadowEnabled, plan);
+
+    /// <summary>Checks an existing Scene before export; custom programs receive a target diagnostic rather than being discarded.</summary>
+    public static RenderTargetCheckResult Check(ForwardScene scene, string target, string? executionProfile = null, bool shadowEnabled = false)
+        => CheckCore(scene, target, executionProfile, shadowEnabled, null);
+
+    /// <summary>Check caller Scene values against an owned common declaration before any Shader cook.</summary>
+    public static RenderTargetCheckResult Check(ForwardScene scene, RenderAuthoringPlan plan, string target, string? executionProfile = null, bool shadowEnabled = false)
+        => CheckCore(scene, target, executionProfile, shadowEnabled, plan);
+
+    private static RenderTargetCheckResult CheckCore(ForwardScene scene, string target, string? profile, bool shadows, RenderAuthoringPlan? plan)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        // Scene-only checks use a minimal complete default plan. They do not certify a separately authored plan.
+        if (plan is null) { var builder = new RenderAuthoringBuilder(); plan = builder.Build(builder.ToneMap("scene-check-tone", builder.SceneColor)); }
+        var coverage = RenderTargetSupport.Check(plan, target, profile);
+        var diagnostics = coverage.Diagnostics.ToList();
+        void Reject(string code, string message, string subject, string expected, string actual)
+        {
+            if (diagnostics.Count < RenderTargetSupport.MaximumDiagnostics)
+                diagnostics.Add(RenderingAuthoringDiagnostics.Create(code, message, subject, expected, actual,
+                    "Retain the Windows Scene or use declarations supported by the selected target profile.", target: target, connectionPath: [subject]));
+        }
+        try { scene.Validate(); }
+        catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
+        if (diagnostics.Any(d => d.Subject == "scene")) return Result();
+        if (plan.UsesMotion || plan.InspectPasses().Any(p => p.Program is { } program && RenderViewInputs.RequiresView(program)))
+        {
+            try { _ = RenderViewInputs.Create(scene.Camera); }
+            catch (RenderContractException error) { Reject(error.Code, "The authored View requires a finite invertible source Camera.", "scene:camera", "finite invertible ViewProjection", error.Code); }
+        }
+        if (plan.UsesMotion)
+        {
+            foreach (var instance in scene.Instances)
+            {
+                string subject = "instance:" + instance.SourceEntityId;
+                if (string.IsNullOrWhiteSpace(instance.MotionIdentity))
+                    Reject("MOTION_IDENTITY_REQUIRED", "Motion requires an explicit stable instance incarnation.", subject, "nonempty MotionIdentity <= 256 characters", instance.MotionIdentity ?? "null");
+                else if (instance.MotionIdentity.Length > 256)
+                    Reject("MOTION_IDENTITY", "Motion requires a bounded instance incarnation.", subject, "MotionIdentity <= 256 characters", instance.MotionIdentity.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                var world = instance.World;
+                if (world.M14 != 0 || world.M24 != 0 || world.M34 != 0 || world.M44 != 1)
+                    Reject("MOTION_WORLD_AFFINE", "Rigid Motion requires the existing affine World contract.", subject, "affine invertible World", "non-affine World");
+            }
+        }
+        if (coverage.CanonicalTarget == "webgpu")
+        {
+            if (scene.Instances.Length > 32) Reject("TARGET_SCENE_INSTANCE_CAPACITY", "The common WebGPU Scene has a fixed instance capacity.", "scene:instances", "1..32", scene.Instances.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (shadows) Reject("TARGET_SCENE_SHADOW_UNSUPPORTED", "The common WebGPU Scene does not execute directional Shadow maps.", "scene:shadow", "ShadowEnabled=false", "true");
+            if (scene.DirectionalShadowSelectionCamera is not null) Reject("TARGET_SCENE_SHADOW_SELECTION_UNSUPPORTED", "The common WebGPU Scene has no directional Cascade selection input.", "scene:shadow-selection-camera", "null", "declared");
+            if (!plan.UsesMotion && scene.Camera.JitterPixels != Vector2.Zero) Reject("TARGET_SCENE_CAMERA_JITTER_UNSUPPORTED", "The common WebGPU Scene does not apply extent-dependent Camera jitter.", "scene:camera", "JitterPixels=(0,0)", scene.Camera.JitterPixels.ToString());
+            foreach (var material in scene.Materials)
+            {
+                if (material.Blend != ForwardMaterialBlend.Opaque) Reject("TARGET_SCENE_BLEND_UNSUPPORTED", "The common WebGPU Scene implements opaque default PBR composition.", "material:" + material.Id, "Opaque", material.Blend.ToString());
+            }
+        }
+        ValidateMaterialBindings(scene, plan, coverage.CanonicalTarget, Reject);
+        foreach (var geometry in plan.InspectGeometryInputs())
+        {
+            var mesh = scene.Meshes.FirstOrDefault(m => m.Id == geometry.MeshId);
+            if (mesh is null) { Reject("TARGET_SCENE_GEOMETRY_MESH_MISSING", "A generated Geometry input must name an exported Scene mesh.", "mesh:" + geometry.MeshId, "Scene mesh", "missing"); continue; }
+            var buffer = plan.InspectBuffers().FirstOrDefault(b => b.ResourceId == geometry.ResourceId);
+            if (buffer is null || buffer.Extent.Width == 0 || (long)buffer.Extent.Width * buffer.Extent.Height != (long)mesh.Vertices.Length * 2)
+                Reject("TARGET_SCENE_GEOMETRY_VERTEX_COUNT", "The fixed generated stream must match the exported mesh vertex count.", "mesh:" + mesh.Id, (mesh.Vertices.Length * 2L).ToString(System.Globalization.CultureInfo.InvariantCulture) + " RGBA32 elements", buffer is null ? "missing" : buffer.Extent.ToString());
+            if (coverage.CanonicalTarget == "webgpu")
+                foreach (var instance in scene.Instances.Where(i => scene.Meshes[i.MeshIndex].Id == mesh.Id))
+                    if (!Rigid(instance.World)) Reject("TARGET_SCENE_GEOMETRY_RIGID_WORLD_REQUIRED", "Generated Geometry in the common WebGPU profile uses a rigid affine World transform.", "instance:" + instance.SourceEntityId, "rigid affine World", "non-rigid World");
+        }
+        return Result();
+        RenderTargetCheckResult Result() => new(coverage.Target, coverage.CanonicalTarget, coverage.Backend, coverage.ShaderTarget,
+            coverage.CompilerImplemented, coverage.RuntimeImplemented, coverage.ShaderCompileCompatible,
+            coverage.CanExecute && diagnostics.Count == coverage.Diagnostics.Length, profile, diagnostics);
+    }
+
+    /// <summary>
+    /// Produces the checked Browser packet. The exact packet body and its SHA256 are retained in the envelope;
+    /// the 52/40-float renderer ABI is generated here rather than authored by the caller.
+    /// </summary>
+    public string ToWebGpuPacketJson() => ToWebGpuPacketJson(null);
+
+    /// <summary>Resolve custom Material program definitions and same-owner field metadata before producing the Browser packet.</summary>
+    public string ToWebGpuPacketJson(RenderAuthoringPlan? plan) => ToWebGpuPacketJsonCore(plan, null, null);
+
+    /// <summary>Export a Motion frame with the existing validated Binding. Only small render identity fields are sent;
+    /// simulation CanonicalState is never part of the Browser packet. Previous successful frames remain renderer-owned.</summary>
+    public string ToWebGpuPacketJson(RenderAuthoringPlan plan, ForwardBinding binding, string? resetReason = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan); ArgumentNullException.ThrowIfNull(binding);
+        ForwardFrameValidation.Validate(new(binding, scene, "Desktop", ShadowEnabled, false, []) { TemporalResetReason = resetReason });
+        if (binding.RunId.Length > 4096) throw new RenderContractException("SCENE_DOCUMENT_MOTION_BINDING");
+        return ToWebGpuPacketJsonCore(plan, binding, resetReason);
+    }
+
+    private string ToWebGpuPacketJsonCore(RenderAuthoringPlan? plan, ForwardBinding? binding, string? resetReason)
+    {
+        bool motion = plan?.UsesMotion == true;
+        if (motion && binding is null) throw new RenderContractException("SCENE_DOCUMENT_MOTION_BINDING_REQUIRED");
+        var check = plan is null ? Check("webgpu", RenderTargetSupport.RenderAuthoringWebGpuProfile) : Check(plan, "webgpu", RenderTargetSupport.RenderAuthoringWebGpuProfile);
+        if (!check.CanExecute) throw new RenderContractException(check.Diagnostics.First().Code);
+        string body = RenderSceneDocumentJson.Json(writer =>
+        {
+            writer.WriteStartObject(); writer.WriteStartArray("meshes");
+            foreach (var mesh in scene.Meshes)
+            {
+                writer.WriteStartObject(); writer.WriteString("name", mesh.Id);
+                RenderSceneDocumentJson.Numbers(writer, "vertices", mesh.Vertices.SelectMany(v => new[] { v.Position.X, v.Position.Y, v.Position.Z, v.Normal.X, v.Normal.Y, v.Normal.Z, v.Uv.X, v.Uv.Y }));
+                writer.WriteStartArray("indices"); foreach (uint index in mesh.Indices) writer.WriteNumberValue(index); writer.WriteEndArray(); writer.WriteEndObject();
+            }
+            writer.WriteEndArray(); writer.WriteStartArray("materials");
+            foreach (var material in scene.Materials)
+            {
+                writer.WriteStartObject(); writer.WriteString("id", material.Id);
+                RenderSceneDocumentJson.Texture(writer, "texture", material.BaseTexture ?? new Texture2DAsset(1, 1, material.BaseColorSrgbRgba));
+                if (material.ProgramBinding is { } materialBinding)
+                {
+                    var program = plan!.InspectMaterialPrograms().Single(p => p.Id == materialBinding.ProgramId);
+                    WritePacketBinding(writer, materialBinding, program.Fragment);
+                }
+                else if (JsonSchemaVersion == 2 || motion) writer.WriteNull("program");
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray(); writer.WriteStartObject("frame");
+            var camera = scene.Camera; var direction = Vector3.Normalize(camera.DirectionToLight);
+            RenderSceneDocumentJson.Numbers(writer, "uniform", [..RenderSceneDocumentJson.Matrix(camera.ViewProjection), ..RenderSceneDocumentJson.Matrix(camera.LightViewProjection),
+                camera.Eye.X, camera.Eye.Y, camera.Eye.Z, camera.Exposure, camera.ViewDirection.X, camera.ViewDirection.Y, camera.ViewDirection.Z, camera.Orthographic ? 1 : 0,
+                direction.X, direction.Y, direction.Z, camera.LightIntensity, camera.LightColor.X, camera.LightColor.Y, camera.LightColor.Z, camera.Ambient, 0, 1, 0, .001f]);
+            RenderSceneDocumentJson.Numbers(writer, "clear", [ClearColor.X, ClearColor.Y, ClearColor.Z, ClearColor.W]);
+            if (motion)
+            {
+                writer.WriteStartObject("motion"); writer.WriteStartObject("binding");
+                writer.WriteString("runId", binding!.RunId); writer.WriteString("buildHash", binding.BuildHash); writer.WriteString("assetHash", binding.AssetHash);
+                writer.WriteNumber("tick", binding.Tick); writer.WriteNumber("simEpoch", binding.SimEpoch); writer.WriteNumber("renderEpoch", binding.RenderEpoch);
+                writer.WriteEndObject(); writer.WriteString("resetReason", resetReason);
+                RenderSceneDocumentJson.Numbers(writer, "jitterPixels", [camera.JitterPixels.X, camera.JitterPixels.Y]); writer.WriteEndObject();
+            }
+            writer.WriteStartArray("instances");
+            foreach (var instance in scene.Instances)
+            {
+                var material = scene.Materials[instance.MaterialIndex]; Matrix4x4.Invert(instance.World, out var inverse); var normal = Matrix4x4.Transpose(inverse);
+                writer.WriteStartObject(); writer.WriteString("meshId", scene.Meshes[instance.MeshIndex].Id); writer.WriteString("materialId", material.Id); writer.WriteNumber("objectId", instance.ObjectId);
+                if (motion) { writer.WriteString("sourceEntityId", instance.SourceEntityId); writer.WriteString("motionIdentity", instance.MotionIdentity); }
+                RenderSceneDocumentJson.Numbers(writer, "values", [..RenderSceneDocumentJson.Matrix(instance.World), normal.M11, normal.M12, normal.M13, 0, normal.M21, normal.M22, normal.M23, 0,
+                    normal.M31, normal.M32, normal.M33, 0, material.BaseColorLinear.X, material.BaseColorLinear.Y, material.BaseColorLinear.Z, material.BaseColorLinear.W,
+                    material.Metallic, material.Roughness, material.BaseTexture?.Filter == TextureFilter.Linear ? 1 : 0, material.BaseTexture?.Address == TextureAddress.Repeat ? 1 : 0, 0, 0, 0, 0]);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray(); writer.WriteEndObject(); writer.WriteEndObject();
+        });
+        return RenderSceneDocumentJson.Json(writer =>
+        {
+            writer.WriteStartObject(); writer.WriteNumber("schemaVersion", motion ? 4 : JsonSchemaVersion == 2 ? 3 : 2); writer.WriteString("sceneCanonicalJson", body); writer.WriteString("sceneSha256", ShaderTypes.Hash(body));
+            writer.WritePropertyName("scene"); writer.WriteRawValue(body); writer.WriteEndObject();
+        });
+    }
+
+    internal ForwardScene OwnedScene => scene;
+    private static ForwardScene Copy(ForwardScene source) => source with
+    {
+        Meshes = source.Meshes.Select(m => m with { Vertices = m.Vertices.ToArray(), Indices = m.Indices.ToArray() }).ToArray(),
+        Materials = source.Materials.Select(m => m with { BaseColorSrgbRgba = m.BaseColorSrgbRgba.ToArray() }).ToArray(),
+        Instances = source.Instances.ToArray()
+    };
+    private static long PayloadBytes(ForwardScene source)
+    {
+        try { return checked(source.Meshes.Sum(m => checked((long)(m.Vertices?.Length ?? 0) * 32 + (long)(m.Indices?.Length ?? 0) * 4)) + source.Materials.Sum(m => (long)(m.BaseTexture?.LogicalBytes ?? 4) + (m.ProgramBinding?.Textures.Values.Sum(t => (long)t.LogicalBytes) ?? 0))); }
+        catch (OverflowException) { throw new RenderContractException("SCENE_DOCUMENT_OWNED_BUDGET"); }
+    }
+    private static void Id(string id) { if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new RenderContractException("SCENE_DOCUMENT_ID"); }
+    private static bool Rigid(Matrix4x4 m)
+    {
+        var a = new Vector3(m.M11, m.M12, m.M13); var b = new Vector3(m.M21, m.M22, m.M23); var c = new Vector3(m.M31, m.M32, m.M33);
+        return m.M14 == 0 && m.M24 == 0 && m.M34 == 0 && m.M44 == 1 && MathF.Abs(a.LengthSquared() - 1) <= 1e-4f
+            && MathF.Abs(b.LengthSquared() - 1) <= 1e-4f && MathF.Abs(c.LengthSquared() - 1) <= 1e-4f && MathF.Abs(Vector3.Dot(a, b)) <= 1e-4f
+            && MathF.Abs(Vector3.Dot(a, c)) <= 1e-4f && MathF.Abs(Vector3.Dot(b, c)) <= 1e-4f;
+    }
+}
