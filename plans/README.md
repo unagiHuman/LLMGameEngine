@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11：[物理セッションのCodex Cloud引継ぎ](physics-codex-cloud-handoff.md)。全ローカル開発を統合したmainから、球形米1,000粒・64Hzへ向けたCPU開発を再開する。最新約22.5ms/Tick、次は接触探索の相対COM差の共有。最小確認、Linuxの未実行コマンド案、固定小数点／保存／品質契約、ローカルだけにある製品と記録、開始指示をまとめた。
+
 2026-10-11：[白波の細部・内部陰影→岸への着水泡](ocean-whitewater-shore-progress.md)／[制作仕様](../spec/ocean-whitewater-shore-v1.md)。孔・密度と同Sun／Skyの局所cavity応答を調整後、wet出生源の岸側fadeを1.8〜3m／patch後1.5〜2.3秒へ広げた。24Pass／4History・Engine19製品再利用、v4実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)。GPU22.490ms、白い面・筋と参考品質／安定60は残務。公開v5の旧モードliteral復元と8Present確認はv4実測から分ける。次はfolded surface metricの細部→岸泡の自然な分裂・薄層輪郭。以下は履歴。
 
 2026-10-11：[不規則な波頭崩れと着水泡](ocean-crest-breakup-progress.md)／[公開C#制作仕様](../spec/ocean-crest-breakup-v1.md)。同packetの四区間で高さ・lip・fresh泡を下げ、薄wetのImpact出生と岸向きflowを既存Historyへ接続。最終stage-v3／coastsun-v2、Engine19製品再利用、24Pass／4History、実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-crest-breakup/recording-v2/preview.gif)。不要式を省きGPU26.043→22.412ms、代表4画面RGBA一致。旧rollより費用は増え、白い面・筋と着水泡の広がり、参考品質・安定60は残務。次は白波の細部／内部陰影→岸へ広がる泡。以下は履歴。
