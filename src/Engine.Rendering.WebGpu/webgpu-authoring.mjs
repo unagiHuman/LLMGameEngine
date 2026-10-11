@@ -1,7 +1,15 @@
 import { WebGpuRenderer } from './webgpu-renderer.mjs';
-import { WebGpuSceneResources, validateScenePacket, validateForwardFrame, validateSceneAgainstPlan } from './webgpu-scene.mjs';
+import { WebGpuSceneResources, validateScenePacket, validateForwardFrame, validateSceneAgainstPlan, validateWorldGridPlan, validateWorldGridFrame } from './webgpu-scene.mjs';
 import { currentViewUniforms, writeCurrentView } from './webgpu-view.mjs';
 import { prepareMotionFrame, motionTableFloatCount, validateMotionFrame } from './webgpu-motion.mjs';
+import { validatePassResourceLayout, passUniformByteSize, readOnlyArenaSlices, validatePostKernel } from './webgpu-resources.mjs';
+import { ComputeReuseState, validateComputeReusePlan } from './webgpu-compute-reuse.mjs';
+import { validateGBufferMetadata, checkGBufferLimits, prepareGBuffer, prepareGBufferMaterial, prepareGBufferLighting,
+  encodeGBufferLighting, encodeGBufferGuides, gbufferDefaultGroup, gbufferSurfaceUvIdentityGroup, hasGBufferSurfaceUv } from './webgpu-gbuffer.mjs';
+import {validateLayerMetadata,validateLayerFrame,selectedLayerObjects,prepareLayers,encodeLayerDepth} from './webgpu-layers.mjs';
+import {validateLightingMetadata,prepareLightingBindings,lightingUniformBytes} from './webgpu-lighting.mjs';
+
+import {validateCubeMetadata,checkCubeLimits,prepareCubes} from './webgpu-cubes.mjs';
 
 const profile = 'render-authoring-webgpu-v1';
 const finite = v => Number.isFinite(v) && Number.isFinite(Math.fround(v));
@@ -22,22 +30,39 @@ async function validateManifest(m) {
   if(!m||encode(JSON.stringify(m)).length>8388608||m.schemaVersion!==1||m.profile!==profile||m.transactionOwnedByteBudget!==268435456)throw fail('WEBGPU_AUTHORING_MANIFEST');
   if(typeof m.planCanonicalJson!=='string'||await hash(encode(m.planCanonicalJson))!==m.planSha256||!same(JSON.parse(m.planCanonicalJson),m.plan))throw fail('WEBGPU_AUTHORING_PLAN_HASH');
   const metadata={geometryPrepassIds:m.geometryPrepassIds,passes:m.passes};if(m.materialPrograms)metadata.materialPrograms=m.materialPrograms;
+  if(m.gbuffer)metadata.gbuffer=m.gbuffer;
+  if(m.layers)metadata.layers=m.layers;
+  if(m.lightingBindings)metadata.lightingBindings=m.lightingBindings;
+  if(m.cubes)metadata.cubes=m.cubes;
   if(typeof m.executionMetadataJson!=='string'||await hash(encode(m.executionMetadataJson))!==m.executionMetadataSha256||!same(JSON.parse(m.executionMetadataJson),metadata))throw fail('WEBGPU_AUTHORING_METADATA_HASH');
   const p=m.plan;
-  if(![1,2,3].includes(p.schemaVersion)||p.geometry!=='forward-v1'||!Array.isArray(p.passes)||p.passes.length>24||m.passes.length!==p.passes.length||(p.buffers||[]).length>24||(p.histories||[]).length>4||(p.geometryInputs||[]).length>16)throw fail('WEBGPU_AUTHORING_PLAN');
-  const producer=new Map(),seen=new Set(['dummy','extracted','depth','objectId',...(p.histories||[]).map(h=>h.resource)]);
+  if(![1,2,3,4,5,6,7].includes(p.schemaVersion)||!['forward-v1','deferred-surface-v1'].includes(p.geometry)||!Array.isArray(p.passes)||p.passes.length>24||m.passes.length!==p.passes.length||(p.buffers||[]).length>24||(p.histories||[]).length>4||(p.geometryInputs||[]).length>16)throw fail('WEBGPU_AUTHORING_PLAN');
+  if(new Set(p.passes.map(r=>r.id)).size!==p.passes.length||new Set(m.passes.map(a=>a.id)).size!==m.passes.length)throw fail('WEBGPU_AUTHORING_PASS_ID');
+  const cubes=await validateCubeMetadata(m);
+  await validateLightingMetadata(m);
+  await validateGBufferMetadata(m);
+  validateLayerMetadata(m);
+  const producer=new Map(),seen=new Set(['dummy','extracted','depth','objectId',...cubes.map(a=>a.resource),...(p.histories||[]).map(h=>h.resource)]);
+  if(m.gbuffer){seen.add('gbuffer-'+m.gbuffer.id);seen.add(m.gbuffer.guidesResourceId);if(hasGBufferSurfaceUv(m))seen.add(m.gbuffer.surfaceUvResourceId);}
+  for(const layer of p.layers||[]){seen.add('layer-gbuffer-'+layer.id);seen.add(layer.depthResource);}
   for(let i=0;i<p.passes.length;i++){
     const r=p.passes[i],a=m.passes[i];
-    if(a.id!==r.id||a.kind!==r.kind||producer.has(r.output)||!['shader','compute','copy','tone'].includes(r.kind)||r.updateMode==='WhenInputsChange'||!!a.artifact!==!!r.program)throw fail('WEBGPU_AUTHORING_PASS',r.id);
+    if(a.id!==r.id||a.kind!==r.kind||producer.has(r.output)||!['shader','compute','copy','tone','fxaa','gbuffer-lighting','gbuffer-layer'].includes(r.kind)||!!a.artifact!==!!(r.program||r.kind==='fxaa'))throw fail('WEBGPU_AUTHORING_PASS',r.id);
+    if(!['gbuffer-lighting','gbuffer-layer'].includes(r.kind))validatePostKernel(r,a);
+    if(r.kind==='fxaa'&&(!['shader','tone','fxaa'].includes(producer.get(r.input)?.kind)||producer.get(r.input)?.outputSpace!=='SrgbColor'))throw fail('WEBGPU_POST_KERNEL_ABI');
     for(const id of [r.input,r.auxiliaryInput,...Object.values(r.samples||{}).map(s=>s.resource)].filter(Boolean))if(!seen.has(id))throw fail('WEBGPU_AUTHORING_DEPENDENCY',id);
     producer.set(r.output,r);seen.add(r.output);if(r.computePair){producer.set(r.computePair.secondResource,r);seen.add(r.computePair.secondResource);}
     if(!same(Object.keys(r.uniforms||{}).sort(),a.uniforms.map(u=>u.name).sort())||a.uniforms.some(u=>!Number.isInteger(u.offset)||u.offset<0||r.uniforms[u.name].length!==u.count||!r.uniforms[u.name].every(finite)))throw fail('WEBGPU_AUTHORING_UNIFORM_METADATA',r.id);
-    if(a.samples.length!==Object.keys(r.samples||{}).length||a.samples.some((s,j)=>!same(r.samples[s.name],{kind:s.kind,resource:s.resource,semantic:s.semantic,filter:s.filter,address:s.address})||s.binding!==5+j||s.uniformOffset!==a.uniformFloatCount+j*16||s.metadataFloats!==16))throw fail('WEBGPU_AUTHORING_SAMPLE_METADATA',r.id);
+    const layout=validatePassResourceLayout(r,a);
+    if(a.samples.length!==Object.keys(r.samples||{}).length||a.samples.some((s,j)=>!same(r.samples[s.name],{kind:s.kind,resource:s.resource,semantic:s.semantic,filter:s.filter,address:s.address})||s.binding!==(layout?layout.samples[j].binding:5+j)||s.uniformOffset!==a.uniformFloatCount+j*16||s.metadataFloats!==16))throw fail('WEBGPU_AUTHORING_SAMPLE_METADATA',r.id);
     if(a.samples.some(s=>s.kind==='motion2D')!==(a.motionTableBinding!==undefined))throw fail('WEBGPU_MOTION_ABI');
     if(a.motionTableBinding!==undefined&&a.previousViewRay!==(r.program.nodes.some(n=>['PreviousViewIncidentDirection','PreviousViewIncidentValid'].includes(n.operation))))throw fail('WEBGPU_MOTION_ABI');
-    if(a.samples.some(s=>s.kind==='motion2D'&&(s.resource!=='objectId'||s.filter!=='Nearest'||s.address!=='Clamp'||s.semantic!=='None'))||a.motionTableBinding!==undefined&&(a.motionTableBinding!==5+a.samples.length||!a.samples.some(s=>s.kind==='motion2D'))||!a.samples.some(s=>s.kind==='motion2D')&&a.motionTableBinding!==undefined)throw fail('WEBGPU_MOTION_ABI');
+    if(a.samples.some(s=>s.kind==='motion2D'&&(s.resource!=='objectId'||s.filter!=='Nearest'||s.address!=='Clamp'||s.semantic!=='None'))||a.motionTableBinding!==undefined&&(a.motionTableBinding!==(layout?layout.motionTableBinding:5+a.samples.length)||!a.samples.some(s=>s.kind==='motion2D'))||!a.samples.some(s=>s.kind==='motion2D')&&a.motionTableBinding!==undefined)throw fail('WEBGPU_MOTION_ABI');
     if(![0,24,44].includes(a.viewUniformFloatCount||0)||a.samples.some(s=>s.kind==='depth2D'&&(s.resource!=='depth'||s.filter!=='Nearest'||s.address!=='Clamp'||s.semantic!=='None')))throw fail('WEBGPU_VIEW_ABI');
   }
+  validateComputeReusePlan(p,m.passes);
+  validateWorldGridPlan(p);
+  if(p.geometryInputs?.some(g=>g.worldGrid)&&(!hasGBufferSurfaceUv(m)||!m.passes.some(a=>a.motionTableBinding!==undefined)))throw fail('WEBGPU_WORLD_GRID_ABI');
   const histories=p.histories||[];
   if(new Set(histories.map(h=>h.id)).size!==histories.length||new Set(histories.map(h=>h.resource)).size!==histories.length)throw fail('WEBGPU_AUTHORING_HISTORY_SCOPE');
   for(const h of histories){
@@ -51,28 +76,64 @@ async function validateManifest(m) {
     const state=Object.values(r.samples||{}).map(s=>histories.find(h=>h.resource===s.resource)).filter(Boolean);
     if(r.kind!=='compute'||r.outputSpace!=='None'||!state.some(h=>h.space==='None')||state.some(h=>h.resetScope==='View')||histories.some(h=>h.space!=='None'&&h.resetScope!=='View'))throw fail('WEBGPU_AUTHORING_HISTORY_SCOPE');
   }
-  const closure=new Set(),visit=id=>{const r=producer.get(id);if(!r){if(!seen.has(id)||id==='extracted'||id==='depth'||id==='objectId')throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);return;}if(closure.has(r.id))return;if(!['compute','copy'].includes(r.kind))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);closure.add(r.id);for(const x of [r.input,r.auxiliaryInput,...Object.values(r.samples||{}).map(s=>s.resource)].filter(Boolean))visit(x);};
+  const layerInputs=new Set((p.layers||[]).flatMap(l=>[l.depthResource,'layer-gbuffer-'+l.id]));
+  const closure=new Set(),visit=id=>{const r=producer.get(id);if(!r){if(!seen.has(id)||id==='extracted'||id==='depth'||id==='objectId'||id===m.gbuffer?.guidesResourceId||id===m.gbuffer?.surfaceUvResourceId||id==='gbuffer-'+m.gbuffer?.id||layerInputs.has(id))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);return;}if(closure.has(r.id))return;if(!['compute','copy'].includes(r.kind))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY',id);closure.add(r.id);for(const x of [r.input,r.auxiliaryInput,...Object.values(r.samples||{}).map(s=>s.resource)].filter(Boolean))visit(x);};
   for(const g of p.geometryInputs||[])visit(g.resource);
+  if(p.passes.some(r=>closure.has(r.id)&&r.updateMode==='WhenInputsChange'))throw fail('WEBGPU_AUTHORING_GEOMETRY_DEPENDENCY');
   for(const f of p.materialInputs||[]){const b=(p.buffers||[]).find(b=>b.resource===f.resource);if(!b||b.format!=='Rgba32Float'||b.lifetime!=='Retained'||b.extent.width!==f.width||b.extent.height!==f.height)throw fail('WEBGPU_MATERIAL_FIELD_BINDING');visit(f.resource);}
   if(!same(m.geometryPrepassIds,p.passes.filter(r=>closure.has(r.id)).map(r=>r.id)))throw fail('WEBGPU_AUTHORING_PREPASS_METADATA');
   if((m.materialPrograms||[]).length!==(p.materialPrograms||[]).length||(m.materialPrograms||[]).length>8)throw fail('WEBGPU_MATERIAL_METADATA');
   if(!same((m.materialPrograms||[]).map(a=>a.id).sort(),(p.materialPrograms||[]).map(a=>a.id).sort())||new Set((m.materialPrograms||[]).map(a=>a.id)).size!==(m.materialPrograms||[]).length)throw fail('WEBGPU_MATERIAL_METADATA');
   for(const a of m.materialPrograms||[]){const r=p.materialPrograms.find(r=>r.id===a.id),resources=r?.fragment.resources||[];
-    if(!r||![320,384].includes(a.uniformByteCount)||a.uniformByteCount!==(a.fields.length?384:320)||a.textures.length>4||a.fields.length>4||a.uniforms.length>16||!same(a.textures.map(t=>t.name),resources.filter(t=>t.kind==='texture2D').map(t=>t.name))||!same(a.fields,resources.filter(t=>t.kind==='storageBuffer').map(t=>t.name).sort())||a.artifact.entryPoint!=='fragmentHdrMain')throw fail('WEBGPU_MATERIAL_METADATA');
+    if(!r||![320,384].includes(a.uniformByteCount)||a.uniformByteCount!==(a.fields.length?384:320)||a.textures.length>4||a.fields.length>4||a.uniforms.length>16||!same(a.textures.map(t=>t.name),resources.filter(t=>t.kind==='texture2D').map(t=>t.name))||!same(a.fields,resources.filter(t=>t.kind==='storageBuffer').map(t=>t.name).sort())||a.artifact.entryPoint!==(m.gbuffer?(hasGBufferSurfaceUv(m)?'fragmentGBufferBaseMain':'fragmentGBufferMain'):'fragmentHdrMain'))throw fail('WEBGPU_MATERIAL_METADATA');
     const fixed=new Set(['sampled','factor','uv','metallic','roughness','worldNormal','worldPosition','worldTangent','worldBitangent','worldViewDirection']),counts={Bool:1,Float:1,Float2:2,Float3:3,Float4:4};
     const uniforms=r.fragment.nodes.filter(n=>n.operation==='Uniform'&&!fixed.has(n.name)).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0).map(n=>({name:n.name,type:n.type,count:counts[n.type]}));
     if(!same(a.uniforms,uniforms)||a.textures.some((t,i)=>t.semantic!==resources.filter(r=>r.kind==='texture2D')[i].semantic))throw fail('WEBGPU_MATERIAL_METADATA');
   }
+  return cubes;
 }
-function allocationBudget(m,w,h,device,sceneBytes=0) {
-  const p=m.plan;let storage=0,owned=52;
+function drawSceneRaster(host,owner,raster,frame,uv=false,context=null){
+  const surface=context?.surface||owner.gbuffer,defaultProgram=uv?surface.default.surfaceUv:surface?.default;
+  const defaultPipeline=defaultProgram?.pipeline||host.forward;
+  raster.setPipeline(defaultPipeline);raster.setBindGroup(0,host.frameGroup);raster.setBindGroup(1,host.materialGroup);
+  for(let i=0;i<frame.instances.length;i++){
+    const x=frame.instances[i];if(context&&!context.selected.has(x.objectId))continue;
+    const mesh=host.meshes.find(m=>m.name===x.meshId),asset=host.sceneAssets?.materials.get(x.materialId);
+    const material=asset?.program?owner.materialPrograms.get(asset.program.definition.id):null,program=uv?material?.surfaceUv:material;
+    if(asset?.program&&!program)throw fail('WEBGPU_MATERIAL_PROGRAM_BINDING');
+    raster.setPipeline(program?.pipeline||defaultPipeline);raster.setBindGroup(0,host.frameGroup);raster.setBindGroup(1,asset?.group||host.materialGroup);
+    if(program)raster.setBindGroup(2,owner.materialGroup(asset,program));else if(surface)raster.setBindGroup(2,gbufferDefaultGroup(owner,uv,surface));
+    if(uv)raster.setBindGroup(3,gbufferSurfaceUvIdentityGroup(owner,program||defaultProgram,context?.ids||host.ids));
+    raster.setVertexBuffer(0,owner.safe.get(x.meshId)?.back||mesh.vertex);raster.setVertexBuffer(1,host.instances,i*160,160);
+    raster.setIndexBuffer(mesh.index,'uint32');raster.drawIndexed(mesh.count,1);
+  }
+  raster.end();
+}
+function allocationBudget(m,w,h,device,sceneBytes=0,cubes=[]) {
+  checkCubeLimits(cubes,device,m);
+  checkGBufferLimits(m,device);
+  const p=m.plan;let storage=0,owned=52+cubes.reduce((sum,a)=>sum+a.logicalBytes,0);
   const bound=(e,c=4,copies=2)=>{const [x,y]=extent(e,w,h);if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||y<1||!c||x*y*c*4>device.limits.maxStorageBufferBindingSize)throw fail('WEBGPU_AUTHORING_EXTENT');return x*y*c*4*copies;};
   owned+=bound({width:w,height:h})+48;
   for(const b of p.buffers||[]){storage+=bound(b.extent,channels(b.format),1);owned+=bound(b.extent,channels(b.format),b.lifetime==='FrameTransient'?1:2)+48;}
-  for(const r of p.passes){if(['shader','tone'].includes(r.kind))owned+=w*h*32+48;const a=m.passes.find(a=>a.id===r.id);if(a.artifact)owned+=64+Math.max(4,(a.uniformFloatCount+a.samples.length*16+(a.viewUniformFloatCount||0))*4);}
-  if(m.passes.some(a=>a.requiresDepth))owned+=w*h*8;
+  for(const r of p.passes){if(['shader','tone','fxaa','gbuffer-lighting','gbuffer-layer'].includes(r.kind))owned+=w*h*32+48;const a=m.passes.find(a=>a.id===r.id);if(a.artifact){const lighting=['gbuffer-lighting','gbuffer-layer'].includes(r.kind),bytes=lighting?320:passUniformByteSize(a);if(a.resourceLayout&&bytes>device.limits.maxUniformBufferBindingSize)throw fail('WEBGPU_AUTHORING_UNIFORM_LIMIT');owned+=(lighting?0:64)+bytes;}}
+  if(m.gbuffer)owned+=w*h*(24+32)+48+176+16+320*2;
+  if(hasGBufferSurfaceUv(m))owned+=w*h*(8+4+32)+48;
+  for(const layer of p.layers||[])owned+=w*h*(24+4+4+4+(hasGBufferSurfaceUv(m)?12:0))+bound({width:w,height:h})+48;
+  if(p.lightingBindings?.length){if(device.limits.maxUniformBufferBindingSize<lightingUniformBytes)throw fail('WEBGPU_LIGHTING_UNIFORM_LIMIT');owned+=p.lightingBindings.length*lightingUniformBytes;}
+  if(m.gbuffer||m.passes.some(a=>a.requiresDepth))owned+=w*h*8;
   if(m.passes.some(a=>a.motionTableBinding!==undefined))owned+=motionTableFloatCount*4;
   for(const h of p.histories||[])owned+=bound(h.extent,4,m.passes.some(a=>a.motionTableBinding!==undefined)?3:2);
+  const sizes=new Map([['extracted',{bytes:bound({width:w,height:h},4,1)}]]);
+  if(m.gbuffer)sizes.set(m.gbuffer.guidesResourceId,{bytes:bound({width:w,height:h},4,1)});
+  if(hasGBufferSurfaceUv(m))sizes.set(m.gbuffer.surfaceUvResourceId,{bytes:bound({width:w,height:h},4,1)});
+  for(const layer of p.layers||[])sizes.set(layer.depthResource,{bytes:bound({width:w,height:h},4,1)});
+  for(const b of p.buffers||[])sizes.set(b.resource,{bytes:bound(b.extent,channels(b.format),1)});
+  for(const h of p.histories||[])sizes.set(h.resource,{bytes:bound(h.extent,4,1)});
+  for(const r of p.passes)if(['shader','tone','fxaa','gbuffer-lighting','gbuffer-layer'].includes(r.kind))sizes.set(r.output,{bytes:bound({width:w,height:h},4,1)});
+  const arenaBytes=Math.max(0,...m.passes.map(a=>readOnlyArenaSlices(a,sizes)?.bytes||0));
+  if(arenaBytes>device.limits.maxStorageBufferBindingSize||arenaBytes>device.limits.maxBufferSize)throw fail('WEBGPU_AUTHORING_ARENA_LIMIT');
+  owned+=arenaBytes;
   for(const g of p.geometryInputs||[]){const b=(p.buffers||[]).find(b=>b.resource===g.resource);if(!b)throw fail('WEBGPU_AUTHORING_GEOMETRY_BINDING');const bytes=bound(b.extent,channels(b.format),1);storage+=bytes+32;owned+=bytes*2+48;}
   if(storage>(p.storageBufferBudget||67108864))throw fail('WEBGPU_AUTHORING_STORAGE_BUDGET');
   if(owned+w*h*20+sceneBytes+5336>m.transactionOwnedByteBudget)throw fail('WEBGPU_AUTHORING_OWNER_BUDGET');
@@ -125,6 +186,12 @@ fn reject(i:u32){atomicOr(&receipt[0],1u);atomicMin(&receipt[1],p.subject);atomi
  var n=vec3<f32>(values[j+3u],values[j+4u],values[j+5u]);let squared=dot(n,n);
  var ok=finite(squared)&&squared>=1e-8&&all(pos>=p.minimum.xyz)&&all(pos<=p.maximum.xyz);
  for(var k=0u;k<8u;k++){ok=ok&&finite(values[j+k]);}
+ if(p.pad==1u){
+   let w=u32(p.minimum.w);let h=u32(p.maximum.w);
+   if(w<2u||h<2u||p.count!=w*h){reject(i);return;}
+   let expected=vec2<f32>(f32(i%w)/f32(w-1u),f32(i/w)/f32(h-1u));
+   ok=ok&&all(vec2<f32>(values[j+6u],values[j+7u])==expected);
+ }
  if(!ok){reject(i);return;}n*=inverseSqrt(squared);
  for(var k=0u;k<8u;k++){safe[j+k]=values[j+k];}
  safe[j+3u]=n.x;safe[j+4u]=n.y;safe[j+5u]=n.z;
@@ -144,7 +211,7 @@ class Owner {
     const r={id,width,height,channels:count,bytes,lifetime,front:this.buffer(id+'-accepted',bytes,usage)};
     r.back=lifetime==='FrameTransient'?r.front:this.buffer(id+'-candidate',bytes,usage);this.resources.set(id,r);return r;
   }
-  current(id) { const r=this.resources.get(id);if(!r)throw fail('WEBGPU_AUTHORING_RESOURCE',id);return r.history?(this.frameHistoryReset?.has(id)?r.initial:r.front):r.back; }
+  current(id) { const r=this.resources.get(id);if(!r)throw fail('WEBGPU_AUTHORING_RESOURCE',id);return r.history?(this.frameHistoryReset?.has(id)?r.initial:r.front):this.reuse?.reusedResources.has(id)?r.front:r.back; }
   async module(code,label) {
     const module=this.device.createShaderModule({label,code}),info=await module.getCompilationInfo();
     const errors=info.messages.filter(x=>x.type==='error').map(x=>x.lineNum+':'+x.linePos+' '+x.message);
@@ -152,18 +219,27 @@ class Owner {
   }
   async initialize() {
     const m=this.manifest,p=this.plan;
-    await validateManifest(m);
-    if(m.schemaVersion!==1||m.profile!==profile||!p||![1,2,3].includes(p.schemaVersion)||!Array.isArray(p.passes)||p.passes.length>24)throw fail('WEBGPU_AUTHORING_MANIFEST');
+    const cubes=await validateManifest(m);
+    if(p.geometryInputs?.some(g=>g.worldGrid)||p.layers?.length){
+      if(!this.host.sceneAssets?.scene)throw fail(p.layers?.length?'WEBGPU_LAYER_SCENE_REQUIRED':'WEBGPU_WORLD_GRID_SCENE_REQUIRED');
+      validateSceneAgainstPlan(this.host.sceneAssets.scene,m);
+    }
+    this.reuse=new ComputeReuseState(p,m.cubes);
+    if(m.schemaVersion!==1||m.profile!==profile||!p||![1,2,3,4,5,6,7].includes(p.schemaVersion)||!Array.isArray(p.passes)||p.passes.length>24)throw fail('WEBGPU_AUTHORING_MANIFEST');
     const w=this.host.width,h=this.host.height;this.width=w;this.height=h;
-    const {storage,owned}=allocationBudget(m,w,h,this.device,this.host.sceneAssets?.logicalBytes||0);
+    const {storage,owned}=allocationBudget(m,w,h,this.device,this.host.sceneAssets?.logicalBytes||0,cubes);
     this.storageBytes=storage;this.expectedOwnedBytes=owned;
+    prepareCubes(this,cubes);
     this.data('extracted',w,h);
     for(const b of p.buffers||[]) {
       const [x,y]=extent(b.extent,w,h),c=channels(b.format);
       if(!Number.isInteger(x)||!Number.isInteger(y)||x<1||y<1||!c)throw fail('WEBGPU_AUTHORING_EXTENT',b.resource);
       this.data(b.resource,x,y,c,b.lifetime);
     }
-    for(const pass of p.passes)if(pass.kind==='shader'||pass.kind==='tone')this.data(pass.output,w,h);
+    for(const pass of p.passes)if(['shader','tone','fxaa','gbuffer-lighting','gbuffer-layer'].includes(pass.kind))this.data(pass.output,w,h);
+    if(m.gbuffer)this.data(m.gbuffer.guidesResourceId,w,h);
+    if(hasGBufferSurfaceUv(m))this.data(m.gbuffer.surfaceUvResourceId,w,h);
+    for(const layer of p.layers||[])this.data(layer.depthResource,w,h);
     for(const x of p.histories||[]) {
       const [a,b]=extent(x.extent,w,h),r=this.data(x.resource,a,b);r.history=true;r.definition=x;r.generation=1;r.frames=0;this.histories.push(r);
       if(x.appearanceScope!=='AllAppearance')throw fail('WEBGPU_AUTHORING_HISTORY_SCOPE');
@@ -177,7 +253,7 @@ class Owner {
     }
     for(const g of p.geometryInputs||[]) {
       const r=this.resources.get(g.resource),mesh=this.host.meshes.find(x=>x.name===g.meshId);
-      if(g.worldGrid||!r||r.channels!==4||r.lifetime!=='Retained'||r.width*r.height%2||!mesh||mesh.vertexCount!==r.width*r.height/2)throw fail('WEBGPU_AUTHORING_GEOMETRY_BINDING',g.meshId);
+      if(!r||r.channels!==4||r.lifetime!=='Retained'||r.width*r.height%2||!mesh||mesh.vertexCount!==r.width*r.height/2)throw fail('WEBGPU_AUTHORING_GEOMETRY_BINDING',g.meshId);
       this.safe.set(g.meshId,{...g,front:this.buffer(g.meshId+'-safe-accepted',r.bytes,GPUBufferUsage.STORAGE|GPUBufferUsage.VERTEX),back:this.buffer(g.meshId+'-safe-candidate',r.bytes,GPUBufferUsage.STORAGE|GPUBufferUsage.VERTEX)});
     }
     this.sizeUniform=this.buffer('common-extent',16,GPUBufferUsage.UNIFORM,new Uint32Array([w,h,0,0]));
@@ -186,10 +262,14 @@ class Owner {
     this.receiptRead=this.own(this.device.createBuffer({label:'validation-read',size:16,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST}),16);
     const bm=await this.module(builtin,'common-builtins'),gm=await this.module(guardSource,'common-guard');
     this.builtins={};for(const entryPoint of ['extract','tone','resolve','copyDepth'])this.builtins[entryPoint]=await this.device.createComputePipelineAsync({layout:'auto',compute:{module:bm,entryPoint}});
-    if(m.passes.some(a=>a.requiresDepth)){const texture=label=>this.own(this.device.createTexture({label,size:[w,h],format:'r32float',usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC}),w*h*4);this.depth=texture('candidate-device-depth');this.depthAccepted=texture('accepted-device-depth');}
+    if(m.gbuffer||m.passes.some(a=>a.requiresDepth)){const texture=label=>this.own(this.device.createTexture({label,size:[w,h],format:'r32float',usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC}),w*h*4);this.depth=texture('candidate-device-depth');this.depthAccepted=texture('accepted-device-depth');}
     if(m.passes.some(a=>a.motionTableBinding!==undefined))this.motionTable=this.buffer('previous-success-motion-table',motionTableFloatCount*4,GPUBufferUsage.STORAGE);
     this.guard=await this.device.createComputePipelineAsync({layout:'auto',compute:{module:gm,entryPoint:'validate'}});
+    await prepareGBuffer(this);
+    await prepareLayers(this);
+    prepareLightingBindings(this);
     for(const metadata of m.materialPrograms||[]){
+      if(m.gbuffer){this.materialPrograms.set(metadata.id,await prepareGBufferMaterial(this,metadata));continue;}
       const a=metadata.artifact;if(!/^[a-zA-Z0-9_.-]+\.wgsl$/.test(a.wgsl))throw fail('WEBGPU_AUTHORING_ARTIFACT_PATH');
       const response=await fetch(new URL(a.wgsl,this.url));if(!response.ok)throw fail('WEBGPU_AUTHORING_FETCH',a.wgsl);const bytes=await response.arrayBuffer();if(await hash(bytes)!==a.wgslSha256)throw fail('WEBGPU_AUTHORING_ARTIFACT_HASH',metadata.id);
       const module=await this.module(new TextDecoder().decode(bytes),metadata.id),bindings=a.bindings.filter(b=>b.group===2);
@@ -201,8 +281,10 @@ class Owner {
       this.materialPrograms.set(metadata.id,{metadata,pipeline,layout,bindings});
     }
     for(const recipe of p.passes) {
-      const metadata=m.passes.find(x=>x.id===recipe.id);if(!metadata||!['shader','compute','copy','tone'].includes(recipe.kind)||recipe.updateMode==='WhenInputsChange')throw fail('WEBGPU_AUTHORING_PASS',recipe.id);
+      const metadata=m.passes.find(x=>x.id===recipe.id);if(!metadata||!['shader','compute','copy','tone','fxaa','gbuffer-lighting','gbuffer-layer'].includes(recipe.kind))throw fail('WEBGPU_AUTHORING_PASS',recipe.id);
       const pass={recipe,metadata,uniforms:clone(recipe.uniforms||{})};this.passes.set(recipe.id,pass);
+      if(['gbuffer-lighting','gbuffer-layer'].includes(recipe.kind)){await prepareGBufferLighting(this,pass);continue;}
+      pass.arena=readOnlyArenaSlices(metadata,this.resources);
       if(!metadata.artifact)continue;
       const path=metadata.artifact.wgsl;
       if(!/^[a-zA-Z0-9_.-]+\.wgsl$/.test(path))throw fail('WEBGPU_AUTHORING_ARTIFACT_PATH');
@@ -216,20 +298,22 @@ class Owner {
       if(bindings.some(b=>b.kind==='sampled-texture')) {
         if(metadata.requiresDepth&&!this.depth)throw fail('WEBGPU_VIEW_DEPTH_BINDING');
         const group=this.device.createBindGroupLayout({entries:bindings.map(b=>({binding:b.binding,visibility:GPUShaderStage.COMPUTE,
-          ...(b.kind==='sampled-texture'?{texture:{sampleType:metadata.samples.some(s=>s.binding===b.binding&&s.kind==='motion2D')?'uint':'unfilterable-float'}}:{buffer:{type:b.kind==='uniform-buffer'?'uniform':b.kind==='storage-buffer'?'storage':'read-only-storage',minBindingSize:b.minBindingSize||0}})}))});
+          ...(b.kind==='sampled-texture'?{texture:{sampleType:metadata.samples.some(s=>s.binding===b.binding&&s.kind==='motion2D')?'uint':'unfilterable-float',viewDimension:metadata.samples.some(s=>s.binding===b.binding&&s.kind==='textureCube')?'2d-array':'2d'}}:{buffer:{type:b.kind==='uniform-buffer'?'uniform':b.kind==='storage-buffer'?'storage':'read-only-storage',minBindingSize:b.minBindingSize||0}})}))});
         layout=this.device.createPipelineLayout({bindGroupLayouts:[group]});
       }
       pass.pipeline=await this.device.createComputePipelineAsync({label:recipe.id,layout,compute:{module,entryPoint:'authoredMain'}});
       pass.params=this.buffer(recipe.id+'-parameters',64,GPUBufferUsage.UNIFORM);
-      pass.values=this.buffer(recipe.id+'-uniforms',Math.max(4,(metadata.uniformFloatCount+metadata.samples.length*16+(metadata.viewUniformFloatCount||0))*4),GPUBufferUsage.STORAGE);
+      pass.values=this.buffer(recipe.id+'-uniforms',passUniformByteSize(metadata),metadata.resourceLayout?GPUBufferUsage.UNIFORM:GPUBufferUsage.STORAGE);
     }
+    const arenaBytes=Math.max(0,...[...this.passes.values()].map(p=>p.arena?.bytes||0));
+    if(arenaBytes)this.readOnlyArena=this.buffer('read-only-sample-arena',arenaBytes,GPUBufferUsage.STORAGE);
     this.guardInputs=[];
     for(const [id,r] of this.resources)if(!r.history) {
       const params=this.buffer(id+'-finite',48,GPUBufferUsage.UNIFORM,new Uint32Array([r.bytes/4,0,this.guardInputs.length,0,0,0,0,0,0,0,0,0]));
       this.guardInputs.push({id,params,r});
     }
     for(const g of this.safe.values()) {
-      const r=this.resources.get(g.resource),data=new ArrayBuffer(48);new Uint32Array(data).set([r.bytes/32,1,this.guardInputs.length,0]);new Float32Array(data).set([...g.bounds.minimum,0,...g.bounds.maximum,0],4);
+      const r=this.resources.get(g.resource),data=new ArrayBuffer(48);new Uint32Array(data).set([r.bytes/32,1,this.guardInputs.length,g.worldGrid?1:0]);new Float32Array(data).set([...g.bounds.minimum,g.worldGrid?.width||0,...g.bounds.maximum,g.worldGrid?.height||0],4);
       const params=this.buffer(g.meshId+'-guard',48,GPUBufferUsage.UNIFORM,new Uint8Array(data));this.guardInputs.push({id:g.resource,params,r,safe:g});
     }
   }
@@ -270,9 +354,10 @@ class Owner {
     this.resetHistory(this.histories.some(r=>r.definition.resetScope==='View'),'appearance-change');
   }
   group(pass) {
-    const m=pass.metadata,r=pass.recipe,out=this.resources.get(r.output),data=new Float32Array(Math.max(1,m.uniformFloatCount+m.samples.length*16+(m.viewUniformFloatCount||0)));
+    const m=pass.metadata,r=pass.recipe,out=this.resources.get(r.output),data=new Float32Array(passUniformByteSize(m)/4);
     for(const u of m.uniforms)data.set(pass.uniforms[u.name],u.offset);
-    for(const s of m.samples){const a=['depth2D','motion2D'].includes(s.kind)?{width:this.width,height:this.height,channels:1}:this.resources.get(s.resource);if(!a)throw fail('WEBGPU_AUTHORING_SAMPLE',s.resource);data.set([a.width,a.height,1,s.filter==='Linear'?1:0,s.address==='Repeat'?1:0,a.channels],s.uniformOffset);}
+    for(const s of m.samples){const a=['depth2D','motion2D'].includes(s.kind)?{width:this.width,height:this.height,channels:1}:s.kind==='textureCube'?this.cubes.get(s.resource):this.resources.get(s.resource);if(!a)throw fail('WEBGPU_AUTHORING_SAMPLE',s.resource);data.set([a.width,a.height,s.kind==='textureCube'?a.mipCount:1,s.filter==='Linear'?1:0,s.address==='Repeat'?1:0,a.channels],s.uniformOffset);}
+    if(pass.arena)for(const s of m.samples)if(s.binding===pass.arena.binding){const slice=pass.arena.slices.find(a=>a.resource===s.resource);data.set([slice.baseWord%65536,Math.floor(slice.baseWord/65536)],s.uniformOffset+6);}
     if(m.viewUniformFloatCount)writeCurrentView(data,m.uniformFloatCount+m.samples.length*16,m.viewUniformFloatCount,this.view);
     this.device.queue.writeBuffer(pass.values,0,data);
     const params=new ArrayBuffer(64);new Uint32Array(params).set([this.width,this.height,out.width,out.height,0,0,out.channels,0]);this.device.queue.writeBuffer(pass.params,0,new Uint8Array(params));
@@ -282,7 +367,8 @@ class Owner {
       const id=b.binding===1?r.input:b.binding===2?r.output:b.binding===4?(r.computePair?.secondResource||r.auxiliaryInput):null;
       if(b.binding===3)return {buffer:pass.values};
       if(b.binding===m.motionTableBinding)return {buffer:this.motionTable};
-      if(b.binding>=5){const s=m.samples.find(x=>x.binding===b.binding);if(s)return s.kind==='depth2D'?this.depth.createView():s.kind==='motion2D'?this.host.ids.createView():{buffer:this.current(s.resource)};}
+      if(b.binding===pass.arena?.binding)return {buffer:this.readOnlyArena};
+      if(b.binding>=5){const s=m.samples.find(x=>x.binding===b.binding);if(s)return s.kind==='depth2D'?this.depth.createView():s.kind==='motion2D'?this.host.ids.createView():s.kind==='textureCube'?this.cubes.get(s.resource).view:{buffer:this.current(s.resource)};}
       if(id)return {buffer:this.current(id)};
       throw fail('WEBGPU_AUTHORING_BINDING',r.id+' binding '+b.binding);
     };
@@ -290,7 +376,10 @@ class Owner {
   }
   compute(encoder,pass,measure) {
     const r=pass.recipe;
+    if(['gbuffer-lighting','gbuffer-layer'].includes(r.kind)){encodeGBufferLighting(this,encoder,pass,measure);return;}
+    if(r.kind==='compute'){const output=this.resources.get(r.output);if(!this.reuse.execute(pass,[output.width,output.height],this.view))return;}
     if(r.kind==='copy'){const a=this.resources.get(r.input),b=this.resources.get(r.output);encoder.copyBufferToBuffer(this.current(r.input),0,this.current(r.output),0,b.bytes);return;}
+    if(pass.arena)for(const slice of pass.arena.slices)encoder.copyBufferToBuffer(this.current(slice.resource),0,this.readOnlyArena,slice.byteOffset,slice.bytes);
     const output=this.resources.get(r.output),pipeline=r.kind==='tone'?this.builtins.tone:pass.pipeline;
     const group=r.kind==='tone'?this.device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.sizeUniform}},{binding:2,resource:{buffer:this.current(r.input)}},{binding:3,resource:{buffer:this.current(r.output)}}]}):this.group(pass);
     const compute=encoder.beginComputePass({label:r.id,...this.host.timestamps(measure)});compute.setPipeline(pipeline);compute.setBindGroup(0,group);compute.dispatchWorkgroups(Math.ceil(output.width/8),Math.ceil(output.height/8));compute.end();
@@ -332,7 +421,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     let owner;
     let scopes=true;
     try { owner=new Owner(this,manifest,url);await owner.initialize();const oom=await this.device.popErrorScope(),validation=await this.device.popErrorScope();scopes=false;if(oom||validation)throw oom||validation;return owner; }
-    catch(e) { if(scopes){await this.device.popErrorScope();await this.device.popErrorScope();}await owner?.dispose();throw e; }
+    catch(e) { try{if(scopes){await this.device.popErrorScope();await this.device.popErrorScope();}}finally{await owner?.dispose();}throw e; }
     finally { this.preparing=false; }
   }
   resizeCandidate(width,height) {
@@ -353,10 +442,10 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     const previous=this.authoring,previousScene=this.sceneAssets,previousMeshes=this.meshes;let candidate,candidateScene,old,scopes=true,committed=false;
     this.device.pushErrorScope('validation');this.device.pushErrorScope('out-of-memory');
     try {
-      await validateManifest(manifest);
-      if(scene){const validated=await validateScenePacket(scene);validateSceneAgainstPlan(validated.scene,manifest);allocationBudget(manifest,this.width,this.height,this.device,validated.logicalBytes);candidateScene=new WebGpuSceneResources(this,validated);await candidateScene.initialize();this.sceneAssets=candidateScene;this.meshes=candidateScene.meshes;frame=candidateScene.scene.frame;}
+      const cubes=await validateManifest(manifest);
+      if(scene){const validated=await validateScenePacket(scene);validateSceneAgainstPlan(validated.scene,manifest);allocationBudget(manifest,this.width,this.height,this.device,validated.logicalBytes,cubes);candidateScene=new WebGpuSceneResources(this,validated);await candidateScene.initialize();this.sceneAssets=candidateScene;this.meshes=candidateScene.meshes;frame=candidateScene.scene.frame;}
       else if(this.sceneAssets)validateSceneAgainstPlan(this.sceneAssets.scene,manifest);
-      if(size){allocationBudget(manifest,...size,this.device,this.sceneAssets?.logicalBytes||0);old=this.resizeCandidate(...size);}
+      if(size){allocationBudget(manifest,...size,this.device,this.sceneAssets?.logicalBytes||0,cubes);old=this.resizeCandidate(...size);}
       candidate=await this.prepare(manifest,url);await this.drawOwned(candidate,frame,false);const oom=await this.device.popErrorScope(),validation=await this.device.popErrorScope();scopes=false;if(oom||validation)throw oom||validation;
       this.authoring=candidate;this.report.motion=candidate.motionObservation?clone(candidate.motionObservation):null;this.report.revision++;committed=true;
       try{
@@ -374,6 +463,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
   setUniform(id,name,values) { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.setUniform(id,name,values); }
   resetHistory(reason='explicit') { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.requestHistoryReset(reason); }
   resetViewHistory(reason='camera-cut') { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.requestHistoryReset(reason,true); }
+  resetComputeReuse(id) { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.reuse.reset(id); }
+  inspectComputeReuse(){return this.authoring?.reuse.inspect()||[];}
   async draw(frame,timing=null) {
     if(this.dead||this.disposed)throw fail('WEBGPU_AUTHORING_STOPPED');
     if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');
@@ -386,12 +477,15 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     let scopes=true;
     this.device.pushErrorScope('validation');this.device.pushErrorScope('out-of-memory');
     try {
-      if(owner.motionTable)frame=clone(frame);
+      if(owner.motionTable||owner.layers.size)frame=clone(frame);
       if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>32||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
       if(this.sceneAssets)validateForwardFrame(frame,this.sceneAssets.scene.materials);
-      if(owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
+      validateWorldGridFrame(frame,owner.plan.geometryInputs);
+      validateLayerFrame(frame,owner.plan.layers);
+      if(owner.gbuffer||owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       const motion=owner.motionTable?prepareMotionFrame(this,owner,frame):null;
       owner.beginHistoryFrame(motion);
+      owner.reuse.begin();
       const packet=new ArrayBuffer(32*160),floats=new Float32Array(packet),uints=new Uint32Array(packet);
       for(let i=0;i<frame.instances.length;i++){const x=frame.instances[i];if(!Array.isArray(x.values)||x.values.length!==40||!x.values.every(finite)||!Number.isInteger(x.objectId)||x.objectId<1||x.objectId>0xffffffff)throw fail('WEBGPU_AUTHORING_INSTANCE');floats.set(x.values,i*40);uints[i*40+36]=x.objectId;const g=owner.safe.get(x.meshId);if(g)this.rigid(x.values);if(!this.meshes.some(m=>m.name===x.meshId))throw fail('WEBGPU_AUTHORING_MESH',x.meshId);if(this.sceneAssets&&!this.sceneAssets.materials.has(x.materialId))throw fail('WEBGPU_AUTHORING_MATERIAL',x.materialId);}
       if(motion)this.device.queue.writeBuffer(owner.motionTable,0,motion.data);
@@ -402,13 +496,40 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       owner.encodeGuard(encoder,preOutputs,false,timing);owner.encodeGuard(encoder,new Set([...owner.safe.values()].map(x=>x.resource)),true,timing);
       this.device.queue.submit([encoder.finish()]);await owner.receiptValid();
       encoder=this.device.createCommandEncoder({label:'common-scene-and-post'});
-      const raster=encoder.beginRenderPass({label:'common-forward',...this.timestamps(timing),colorAttachments:[{view:this.hdr.createView(),loadOp:'clear',storeOp:'store',clearValue:frame.clear||[.055,.095,.14,1]},{view:this.ids.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}],depthStencilAttachment:{view:this.depth.createView(),depthLoadOp:'clear',depthStoreOp:'store',depthClearValue:1}});
-      raster.setPipeline(this.forward);raster.setBindGroup(0,this.frameGroup);raster.setBindGroup(1,this.materialGroup);
-      for(let i=0;i<frame.instances.length;i++){const x=frame.instances[i],m=this.meshes.find(m=>m.name===x.meshId),asset=this.sceneAssets?.materials.get(x.materialId),program=asset?.program?owner.materialPrograms.get(asset.program.definition.id):null;
-        if(asset?.program&&!program)throw fail('WEBGPU_MATERIAL_PROGRAM_BINDING');raster.setPipeline(program?.pipeline||this.forward);raster.setBindGroup(0,this.frameGroup);raster.setBindGroup(1,asset?.group||this.materialGroup);if(program)raster.setBindGroup(2,owner.materialGroup(asset,program));raster.setVertexBuffer(0,owner.safe.get(x.meshId)?.back||m.vertex);raster.setVertexBuffer(1,this.instances,i*160,160);raster.setIndexBuffer(m.index,'uint32');raster.drawIndexed(m.count,1);}raster.end();
+      const attachments=owner.gbuffer?owner.gbuffer.planes.map(t=>({view:t.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}))
+        :[{view:this.hdr.createView(),loadOp:'clear',storeOp:'store',clearValue:frame.clear||[.055,.095,.14,1]}];
+      attachments.push({view:this.ids.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]});
+      const raster=encoder.beginRenderPass({label:owner.gbuffer?'common-gbuffer':'common-forward',...this.timestamps(timing),colorAttachments:attachments,depthStencilAttachment:{view:this.depth.createView(),depthLoadOp:'clear',depthStoreOp:'store',depthClearValue:1}});
+      drawSceneRaster(this,owner,raster,frame);
+      if(owner.gbuffer?.surfaceUv){
+        const g=owner.gbuffer,uvRaster=encoder.beginRenderPass({label:'common-gbuffer-surface-uv',...this.timestamps(timing),
+          colorAttachments:[{view:g.surfaceUv.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}],
+          depthStencilAttachment:{view:g.surfaceUvDepth.createView(),depthLoadOp:'clear',depthStoreOp:'store',depthClearValue:1}});
+        drawSceneRaster(this,owner,uvRaster,frame,true);
+      }
+      for(const layer of owner.layers.values()){
+        const context={...layer,selected:selectedLayerObjects(frame,layer)};
+        const selectedRaster=encoder.beginRenderPass({label:'layer-'+layer.metadata.id+'-gbuffer',...this.timestamps(timing),
+          colorAttachments:[...layer.surface.planes.map(t=>({view:t.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]})),
+            {view:layer.ids.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}],
+          depthStencilAttachment:{view:layer.rasterDepth.createView(),depthLoadOp:'clear',depthStoreOp:'store',depthClearValue:1}});
+        drawSceneRaster(this,owner,selectedRaster,frame,false,context);
+        if(layer.surface.surfaceUv){
+          const selectedUv=encoder.beginRenderPass({label:'layer-'+layer.metadata.id+'-surface-uv',...this.timestamps(timing),
+            colorAttachments:[{view:layer.surface.surfaceUv.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}],
+            depthStencilAttachment:{view:layer.surface.surfaceUvDepth.createView(),depthLoadOp:'clear',depthStoreOp:'store',depthClearValue:1}});
+          drawSceneRaster(this,owner,selectedUv,frame,true,context);
+        }
+        // Same-view data is extracted before the authored layer lighting/consumer passes.
+        owner.device.queue.writeBuffer(layer.surface.view,0,owner.view);
+        encodeLayerDepth(owner,encoder,layer,timing);
+      }
       if(owner.depth){const pipeline=owner.builtins.copyDepth,group=this.device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:owner.sizeUniform}},{binding:5,resource:this.depth.createView()},{binding:6,resource:owner.depth.createView()}]});const c=encoder.beginComputePass({label:'current-device-depth',...this.timestamps(timing)});c.setPipeline(pipeline);c.setBindGroup(0,group);c.dispatchWorkgroups(Math.ceil(this.width/8),Math.ceil(this.height/8));c.end();}
-      const extract=this.device.createBindGroup({layout:owner.builtins.extract.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:owner.sizeUniform}},{binding:1,resource:this.hdr.createView()},{binding:3,resource:{buffer:owner.current('extracted')}}]});
-      const e=encoder.beginComputePass({label:'common-extract',...this.timestamps(timing)});e.setPipeline(owner.builtins.extract);e.setBindGroup(0,extract);e.dispatchWorkgroups(Math.ceil(this.width/8),Math.ceil(this.height/8));e.end();
+      if(owner.gbuffer)encodeGBufferGuides(owner,encoder,timing);
+      else{
+        const extract=this.device.createBindGroup({layout:owner.builtins.extract.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:owner.sizeUniform}},{binding:1,resource:this.hdr.createView()},{binding:3,resource:{buffer:owner.current('extracted')}}]});
+        const e=encoder.beginComputePass({label:'common-extract',...this.timestamps(timing)});e.setPipeline(owner.builtins.extract);e.setBindGroup(0,extract);e.dispatchWorkgroups(Math.ceil(this.width/8),Math.ceil(this.height/8));e.end();
+      }
       for(const [id,pass] of owner.passes)if(!pre.has(id))owner.compute(encoder,pass,timing);
       owner.beginGuard();owner.encodeGuard(encoder,new Set([...owner.resources.keys()]),false,timing);this.device.queue.submit([encoder.finish()]);await owner.receiptValid();
       await this.device.queue.onSubmittedWorkDone();const oom=await this.device.popErrorScope(),validation=await this.device.popErrorScope();scopes=false;if(oom||validation)throw oom||validation;
@@ -420,13 +541,14 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       if(timing){encoder.resolveQuerySet(timing.query,0,timing.index,timing.resolve,0);encoder.copyBufferToBuffer(timing.resolve,0,timing.read,0,timing.index*8);}
       this.device.queue.submit([encoder.finish()]);await this.device.queue.onSubmittedWorkDone();
       const commitOom=await this.device.popErrorScope(),commitValidation=await this.device.popErrorScope();scopes=false;if(commitOom||commitValidation)throw commitOom||commitValidation;
-      for(const r of owner.resources.values())if(r.front!==r.back)[r.front,r.back]=[r.back,r.front];for(const g of owner.safe.values())[g.front,g.back]=[g.back,g.front];owner.frames++;
+      for(const r of owner.resources.values())if(r.front!==r.back&&!owner.reuse.reusedResources.has(r.id))[r.front,r.back]=[r.back,r.front];for(const g of owner.safe.values())[g.front,g.back]=[g.back,g.front];owner.frames++;
       if(owner.depth)[owner.depth,owner.depthAccepted]=[owner.depthAccepted,owner.depth];
       owner.commitHistoryFrame(motion);
+      owner.reuse.commit();
       if(motion){owner.motionPrevious=motion.current;owner.motionObservation={...motion.observation,frames:owner.frames,generation:owner.generation};if(present)this.report.motion=clone(owner.motionObservation);}
       this.report.authoringFrames++;this.report.historyGeneration=owner.generation;this.report.historyFrames=owner.frames;this.report.declaredStorageBytes=owner.storageBytes;this.report.transactionOwnedBytes=owner.ownedBytes;if(present)this.report.frames++;
       return true;
-    } finally { owner.frameHistoryReset=null;if(scopes){await this.device.popErrorScope();await this.device.popErrorScope();}this.busy=false; }
+    } finally { owner.frameHistoryReset=null;owner.reuse?.begin();try{if(scopes){await this.device.popErrorScope();await this.device.popErrorScope();}}finally{this.busy=false;} }
   }
   rigid(v) {
     const rows=[v.slice(0,3),v.slice(4,7),v.slice(8,11)],dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);

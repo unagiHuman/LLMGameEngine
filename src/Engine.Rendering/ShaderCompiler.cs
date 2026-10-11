@@ -619,7 +619,8 @@ internal static class ShaderValidation
             "depth2D" => resource.Type == ShaderValueType.Float && resource.Semantic == ShaderSemantic.None,
             RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind or RenderShadowSampling.InterpolatedKind or RenderShadowSampling.InterpolatedCascadeKind=>resource.Type==ShaderValueType.Float&&resource.Semantic==ShaderSemantic.None,
             RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind => resource.Type == ShaderValueType.Float3 && resource.Semantic == ShaderSemantic.WorldNormal,
-            RenderSurfaceSampling.RoughnessKind or RenderSurfaceSampling.RoughnessBufferKind => resource.Type == ShaderValueType.Float && resource.Semantic == ShaderSemantic.None,
+            RenderSurfaceSampling.RoughnessKind or RenderSurfaceSampling.RoughnessBufferKind or RenderLayerSampling.DepthBufferKind => resource.Type == ShaderValueType.Float && resource.Semantic == ShaderSemantic.None,
+            RenderSurfaceSampling.SurfaceUvBufferKind => resource.Type == ShaderValueType.Float2 && resource.Semantic == ShaderSemantic.None,
             _ => false
         };
         if (!valid) throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "The resource kind, sample type and meaning do not agree.", actual: resource.Kind + "/" + resource.Type + "/" + resource.Semantic);

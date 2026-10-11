@@ -105,6 +105,42 @@ internal static class WebGpuShaderVerification
             await Expect("compiler-failure-rejected", () => cooker.CookAsync(cases[0].Request with { Source = "this is deliberately invalid Slang;" }), "WEBGPU_COMPILER");
             Check("failed-candidate-preserves-accepted-receipt", File.ReadAllBytes(receiptPath).SequenceEqual(acceptedReceipt));
             Check("old-product-reusable-after-failure", (await cooker.CookAsync(cases[0].Request)).Telemetry.CacheHit);
+            if (OperatingSystem.IsLinux())
+            {
+                // Keep the official tools unchanged. This private distribution uses their binaries
+                // and adds an unused versioned library to exercise identity and session invalidation.
+                string toolRoot = Path.Combine(output, "unix-toolchain-fixture");
+                string bin = Path.GetDirectoryName(compiler)!;
+                foreach (string folder in new[] { bin, Path.GetFullPath(Path.Combine(bin, "../lib")) }.Distinct())
+                {
+                    if (!Directory.Exists(folder)) continue;
+                    string ownedFolder = Path.Combine(toolRoot, folder == bin ? "bin" : "lib");
+                    foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                    {
+                        string link = Path.Combine(ownedFolder, Path.GetRelativePath(folder, file));
+                        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+                        File.CreateSymbolicLink(link, file);
+                    }
+                }
+                string fixtureCompiler = Path.Combine(toolRoot, "bin", Path.GetFileName(compiler));
+                string fixtureLib = Path.Combine(toolRoot, "lib", "libidentity-probe.so.1");
+                Directory.CreateDirectory(Path.GetDirectoryName(fixtureLib)!);
+                File.WriteAllText(fixtureLib, "first");
+                using var originalTools = new WebGpuShaderCooker(fixtureCompiler, cache);
+                var originalToolProduct = await originalTools.CookAsync(cases[0].Request);
+                string originalToolReceipt = Path.Combine(cache, originalToolProduct.Manifest.CacheKey + ".json");
+                byte[] heldToolReceipt = File.ReadAllBytes(originalToolReceipt);
+                File.WriteAllText(fixtureLib, "changed-library");
+                await Expect("unix-library-change-stops-session", () => originalTools.CookAsync(cases[0].Request), "WEBGPU_TOOLCHAIN_CHANGED");
+                using var changedTools = new WebGpuShaderCooker(fixtureCompiler, cache);
+                var newToolProduct = await changedTools.CookAsync(cases[0].Request);
+                Check("unix-library-change-invalidates-cache", !newToolProduct.Telemetry.CacheHit
+                    && newToolProduct.Manifest.ToolchainSha256 != originalToolProduct.Manifest.ToolchainSha256
+                    && newToolProduct.Manifest.CacheKey != originalToolProduct.Manifest.CacheKey);
+                Check("unix-library-change-keeps-old-receipt", heldToolReceipt.SequenceEqual(File.ReadAllBytes(originalToolReceipt)));
+                File.WriteAllText(Path.Combine(toolRoot, "lib", "libidentity-probe.so.2"), "added-version");
+                await Expect("unix-added-library-stops-session", () => changedTools.CookAsync(cases[0].Request), "WEBGPU_TOOLCHAIN_CHANGED");
+            }
             File.WriteAllText(receiptPath, "{malformed", Encoding.UTF8);
             var receiptRepair = await cooker.CookAsync(cases[0].Request);
             Check("malformed-receipt-repaired-in-fresh-generation", !receiptRepair.Telemetry.CacheHit && receiptRepair.Manifest.WgslSha256 == cold[0].Manifest.WgslSha256);
@@ -127,6 +163,30 @@ internal static class WebGpuShaderVerification
             WebGpuShaderArtifacts.Write(ir, Path.Combine(output, "shaders"), "typed-ir-compute");
             var irWarm = await fresh.CookProgramAsync(program, wrapper, "main");
             Check("typed-ir-source-map-persistent-roundtrip", irWarm.Telemetry.CacheHit && irWarm.Manifest.SourceMap.SequenceEqual(ir.Manifest.SourceMap));
+            var foldBuilder = new ShaderGraphBuilder();
+            foldBuilder.OutlineComputeValidation();
+            foldBuilder.RegisterNative(new("advance", ShaderValueType.Float, ShaderSemantic.None,
+                [new("accumulated", ShaderValueType.Float), new("index", ShaderValueType.Float)],
+                "accumulated+index", [ShaderStage.Compute], ["float32"]));
+            foldBuilder.OutlineComputeNativeFunctions("advance");
+            var foldSeed = foldBuilder.Uniform<ShaderFloat>("seed");
+            var foldValue = foldBuilder.FoldRange(4, foldSeed, (index, accumulated) =>
+                foldBuilder.Call<ShaderFloat>("advance", null, ShaderValue.From(accumulated), ShaderValue.From(index)));
+            var foldProgram = foldBuilder.Build("foldShade", foldBuilder.Compose(foldBuilder.Broadcast(foldValue), foldBuilder.Constant(1f)));
+            var foldGenerated = ShaderCompiler.Generate(foldProgram);
+            Check("typed-fold-and-outlined-policy-roundtrip", foldGenerated.Success && foldProgram.UsesFoldRanges
+                && foldProgram.UsesOutlinedComputeValidation && foldProgram.UsesOutlinedComputeNativeFunctions
+                && ShaderProgram.ParseJson(foldProgram.CanonicalJson).IrSha256 == foldProgram.IrSha256);
+            const string foldWrapper = "[[vk::binding(0,0)]] RWStructuredBuffer<float4> colors; [shader(\"compute\")] [numthreads(1,1,1)] void main(uint3 id:SV_DispatchThreadID) {colors[id.x]=foldShade(1);}";
+            var foldIr = await cooker.CookProgramAsync(foldProgram, foldWrapper, "main");
+            stages.Add(new("typed-fold", foldIr.Telemetry, foldIr.Manifest.CacheKey));
+            WebGpuShaderArtifacts.Write(foldIr, Path.Combine(output, "shaders"), "typed-fold-compute");
+            Check("typed-fold-wgsl-retains-loop-and-source-map", foldIr.Manifest.SourceMap.SequenceEqual(foldGenerated.SourceMap)
+                && System.Text.RegularExpressions.Regex.IsMatch(foldIr.Wgsl, @"\b(?:loop|for)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2))
+                && foldIr.Manifest.RequiredLimits.StorageBuffersPerStage == 1);
+            var foldWarm = await fresh.CookProgramAsync(foldProgram, foldWrapper, "main");
+            Check("typed-fold-persistent-cache-never-starts-compiler", foldWarm.Telemetry.CacheHit
+                && foldWarm.Telemetry.CompileInvocations == 0 && foldWarm.Telemetry.ProcessStarts == 0);
             const string fullscreen = "[shader(\"vertex\")] float4 main(uint id:SV_VertexID):SV_Position {return float4(float(id),0,0,1);}";
             var builtinOnly = await cooker.CookAsync(new(fullscreen, "main", ShaderStage.Vertex));
             Check("builtin-only-fullscreen-vertex", builtinOnly.Manifest.VertexAttributes.Length == 0);

@@ -1,5 +1,6 @@
 import { validateMotionFrame } from './webgpu-motion.mjs';
 import { currentViewUniforms } from './webgpu-view.mjs';
+import { validateLayerFrame } from './webgpu-layers.mjs';
 // Private browser resources exported from the existing C# ForwardScene contract.
 const finite = x => Number.isFinite(x) && Number.isFinite(Math.fround(x));
 const fail = code => new Error(code);
@@ -63,12 +64,47 @@ async function validateTexture(t,base){
 }
 
 export function validateSceneAgainstPlan(scene,manifest){
+  if(manifest.gbuffer)currentViewUniforms(scene.frame,1,1);
   if(manifest.passes.some(p=>p.motionTableBinding!==undefined)){validateMotionFrame(scene.frame);currentViewUniforms(scene.frame,1,1);}
+  validateWorldGridScene(scene,manifest.plan);
+  validateLayerFrame(scene.frame,manifest.plan.layers);
   for(const material of scene.materials){if(!material.program)continue;const p=material.program,m=(manifest.materialPrograms||[]).find(m=>m.id===p.id);
     if(!m||p.uniformBytes.length!==m.uniformByteCount||p.textures.length!==m.textures.length||p.fields.length!==m.fields.length)throw fail('WEBGPU_MATERIAL_PROGRAM_BINDING');
     for(let i=0;i<m.uniforms.length;i++){const u=m.uniforms[i];if(u.type==='Bool'&&![0,1].includes(p.uniformValues[i*4]))throw fail('WEBGPU_MATERIAL_UNIFORM_ABI');for(let k=u.count;k<4;k++)if(p.uniformValues[i*4+k]!==0)throw fail('WEBGPU_MATERIAL_UNIFORM_ABI');}
     for(let i=0;i<m.textures.length;i++){const r=m.textures[i],t=p.textures.find(t=>t.name===r.name)?.texture;if(!t||t.colorSpace!==(r.semantic==='LinearColor'?'Srgb':'Data'))throw fail('WEBGPU_MATERIAL_TEXTURE_BINDING');const v=p.uniformValues.slice(64+i*4,68+i*4);if(v[0]!==t.mips.length||v[1]!==Number(t.filter==='Linear')||v[2]!==Number(t.address==='Repeat')||v[3]!==0)throw fail('WEBGPU_MATERIAL_TEXTURE_ABI');}
     for(let i=0;i<m.fields.length;i++){const f=p.fields.find(f=>f.name===m.fields[i]),r=(manifest.plan.materialInputs||[]).find(r=>r.programId===p.id&&r.sampleName===m.fields[i]);if(!f||!r||['resource','width','height','filter','address'].some(k=>f[k]!==r[k]))throw fail('WEBGPU_MATERIAL_FIELD_BINDING');const v=p.uniformValues.slice(80+i*4,84+i*4);if(v[0]!==f.width||v[1]!==f.height||v[2]!==Number(f.filter==='Linear')||v[3]!==Number(f.address==='Repeat'))throw fail('WEBGPU_MATERIAL_FIELD_ABI');}
+  }
+}
+
+export function validateWorldGridPlan(plan){
+  for(const geometry of plan.geometryInputs||[]){
+    const grid=geometry.worldGrid;if(grid===null||grid===undefined)continue;
+    const buffer=plan.buffers?.find(b=>b.resource===geometry.resource),w=grid.width,h=grid.height;
+    if(Object.keys(grid).sort().join(',')!=='height,objectId,width'||!Number.isInteger(w)||w<2||w>256||!Number.isInteger(h)||h<2||h>512
+      ||w*h>65536||6*(w-1)*(h-1)>196608||!Number.isInteger(grid.objectId)||grid.objectId<1||grid.objectId>0xffffffff
+      ||!buffer||buffer.format!=='Rgba32Float'||buffer.lifetime!=='Retained'||buffer.extent.width!==w*2||buffer.extent.height!==h)
+      throw fail('WEBGPU_WORLD_GRID_LAYOUT');
+  }
+}
+export function validateWorldGridFrame(frame,geometryInputs){
+  for(const geometry of geometryInputs||[]){
+    const grid=geometry.worldGrid;if(!grid)continue;
+    const instances=frame.instances.filter(i=>i.meshId===geometry.meshId),i=instances[0];
+    if(instances.length!==1||i.objectId!==grid.objectId||i.values.slice(0,16).some((v,k)=>Math.fround(v)!==Number(k%5===0)))
+      throw fail('WEBGPU_WORLD_GRID_IDENTITY_INSTANCE');
+  }
+}
+function validateWorldGridScene(scene,plan){
+  validateWorldGridPlan(plan);validateWorldGridFrame(scene.frame,plan.geometryInputs);
+  for(const geometry of plan.geometryInputs||[]){
+    const grid=geometry.worldGrid;if(!grid)continue;
+    const mesh=scene.meshes.find(m=>m.name===geometry.meshId),w=grid.width,h=grid.height;
+    if(!mesh||mesh.vertices.length!==w*h*8||mesh.indices.length!==6*(w-1)*(h-1))throw fail('WEBGPU_WORLD_GRID_TOPOLOGY');
+    for(let i=0;i<w*h;i++)if(Math.fround(mesh.vertices[i*8+6])!==Math.fround((i%w)/(w-1))
+      ||Math.fround(mesh.vertices[i*8+7])!==Math.fround(Math.floor(i/w)/(h-1)))throw fail('WEBGPU_WORLD_GRID_UV');
+    let offset=0;for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){
+      const a=y*w+x,b=a+w;for(const index of [a,b,a+1,a+1,b,b+1])if(mesh.indices[offset++]!==index)throw fail('WEBGPU_WORLD_GRID_TOPOLOGY');
+    }
   }
 }
 

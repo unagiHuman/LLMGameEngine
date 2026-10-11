@@ -188,3 +188,6 @@ Shader速度は同Source・compiler・optionsでcold／warmを比較し、無変
 - [Slang Target一覧](https://shader-slang.org/slang/user-guide/targets)：WebGPU対応は進行中。固定compilerの生成物と実Browser受理を組み合わせて確認する。
 - [描画開発の共通設計](../spec/llm-rendering-development-architecture.md)：Browserを共通基盤の必須条件にせず、Shader IR／Pass Graph／制作Job／Targetを分離する。
 - [現行公開Target契約](../spec/render-target-composition-v1.md)／[移植性 v2](../spec/render-target-portability-v2.md)、[ビルド入口](../spec/build-workflow-v1.md)、[独立SDK契約](../spec/binary-game-sdk-v1.md)。
+## Linux での汎用ビルド引き継ぎ
+
+2026-10-11 の追加工程と 8 機能の現在地は [汎用 WebGPU ビルド計画](webgpu-generic-build-plan.md) を参照。共通 Plan の Linux 公開と早期資源診断を先に進め、Gameplay WASM と海全体の対応を段階的に接続する。

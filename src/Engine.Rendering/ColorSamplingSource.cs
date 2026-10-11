@@ -66,8 +66,8 @@ public static partial class ColorShaderAuthoring
             }
             else if(RenderSurfaceSampling.IsSurfaceResource(resource.Kind))
             {
-                string resultType=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
-                string channel=resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":"w";
+                string resultType=resource.Kind == RenderSurfaceSampling.SurfaceUvBufferKind?"float2":resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"float3":"float";
+                string channel=resource.Kind == RenderSurfaceSampling.SurfaceUvBufferKind?"xy":resource.Kind is RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind?"xyz":resource.Kind == RenderLayerSampling.DepthBufferKind?"x":"w";
                 string sample=RenderSurfaceSampling.IsBufferResource(resource.Kind)?$"{v}[xy.y*width+xy.x]":$"{v}.Load(int3(xy,0))";
                 text.AppendLine($"{resultType} _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)||lod!=0){{_engineSampleInvalid=true;return {resultType}(0);}} int width=int(uniformValues[{m}]),height=int(uniformValues[{m+1}]); int2 xy=min(int2(saturate(uv)*float2(width,height)),int2(width-1,height-1));return {sample}.{channel};}}");
             }

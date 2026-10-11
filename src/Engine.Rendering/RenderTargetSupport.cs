@@ -7,6 +7,15 @@ namespace Engine.Rendering;
 public sealed record RenderTargetPassCheck(string Id, string Kind, string[] RequiredFeatures,
     ShaderProgram? Program = null, int? StorageBufferBindings = null);
 
+/// <summary>Conservative declared stage bindings, before compiler optimization or any device query.</summary>
+public sealed record RenderTargetStorageBufferBudget(string PassId, string? Stage, int WrapperBindings,
+    string[] NamedResources, int MotionTableBindings, int CallerDeclaredBindings, int DeclaredBindings, int? Limit)
+{
+    public string? ResourceLayoutAbi { get; init; }
+    public int? LogicalDeclaredBindings { get; init; }
+    public int? PhysicalNamedBindings { get; init; }
+}
+
 /// <summary>Owned requirements for a dry target check. An execution profile identifies an existing specific host integration.</summary>
 public sealed class RenderTargetCheckRequest
 {
@@ -47,6 +56,7 @@ public sealed class RenderTargetCheckRequest
 public sealed class RenderTargetCheckResult
 {
     private readonly RenderingAuthoringDiagnostic[] diagnostics;
+    private readonly RenderTargetStorageBufferBudget[] storageBufferBudgets;
     public string Target { get; }
     public string CanonicalTarget { get; }
     public string Backend { get; }
@@ -59,13 +69,16 @@ public sealed class RenderTargetCheckResult
     public string? ExecutionProfile { get; }
     public string Scope => "static-engine-coverage; no-compiler-invocation; no-device-query; no-target-certification";
     public RenderingAuthoringDiagnostic[] Diagnostics => diagnostics.Select(Copy).ToArray();
+    public RenderTargetStorageBufferBudget[] StorageBufferBudgets => storageBufferBudgets
+        .Select(b => b with { NamedResources = b.NamedResources.ToArray() }).ToArray();
     internal RenderTargetCheckResult(string target, string canonicalTarget, string backend, string shaderTarget,
         bool compiler, bool runtime, bool shaderCompatible, bool canExecute, string? profile,
-        IEnumerable<RenderingAuthoringDiagnostic> diagnostics)
+        IEnumerable<RenderingAuthoringDiagnostic> diagnostics, IEnumerable<RenderTargetStorageBufferBudget>? storageBufferBudgets = null)
     {
         Target = target; CanonicalTarget = canonicalTarget; Backend = backend; ShaderTarget = shaderTarget;
         CompilerImplemented = compiler; RuntimeImplemented = runtime; ShaderCompileCompatible = shaderCompatible;
         CanExecute = canExecute; ExecutionProfile = profile; this.diagnostics = diagnostics.Select(Copy).ToArray();
+        this.storageBufferBudgets = storageBufferBudgets?.Select(b => b with { NamedResources = b.NamedResources.ToArray() }).ToArray() ?? [];
     }
     private static RenderingAuthoringDiagnostic Copy(RenderingAuthoringDiagnostic diagnostic) => diagnostic with { ConnectionPath = diagnostic.ConnectionPath.ToArray() };
 }
@@ -104,7 +117,8 @@ public static class RenderTargetSupport
     public static RenderTargetCheckResult Check(RenderAuthoringPlan plan, string target, string? executionProfile)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        var passes = new List<RenderTargetPassCheck> { new("scene:forward", "forward", ["forward-v1"]) };
+        bool deferred = plan.InspectGBuffer() is not null;
+        var passes = new List<RenderTargetPassCheck> { deferred ? new("scene:gbuffer", "deferred", ["deferred-surface-v1"]) : new("scene:forward", "forward", ["forward-v1"]) };
         var features = plan.RequiredFeatures.ToList();
         var prepasses = plan.InspectGeometryPrepassIds().ToHashSet(StringComparer.Ordinal);
         var declarations = plan.InspectPasses();
@@ -117,14 +131,16 @@ public static class RenderTargetSupport
         bool geometryHistory = declarations.Any(p => prepasses.Contains(p.Id) && p.Samples.Values.Any(s => s.ResourceId.StartsWith("user-history-read-", StringComparison.Ordinal)));
         foreach (var pass in declarations)
         {
-            string feature = pass.Kind switch { "shader" => "color-shader-v1", "compute" => "numeric-compute-v1", "copy" => "buffer-copy-v1", "bloom" => "bloom-v1", "tone" => "tone-v1", "fxaa" => "fxaa-v1", _ => "unsupported-pass-v1" };
+            string feature = pass.Kind switch { "gbuffer-lighting" => "deferred-surface-v1", "gbuffer-layer" => "same-view-deferred-layer-v1", "shader" => "color-shader-v1", "compute" => "numeric-compute-v1", "copy" => "buffer-copy-v1", "bloom" => "bloom-v1", "tone" => "tone-v1", "fxaa" => "fxaa-v1", _ => "unsupported-pass-v1" };
             var required = new List<string> { feature };
             if (pass.ComputePairOutputs is not null) required.Add("numeric-compute-pair-v1");
             if (pass.NumericHistoryInputUniforms.Length > 0) required.Add("numeric-history-input-v1");
             if (geometryHistory && prepasses.Contains(pass.Id)) required.Add("compute-geometry-history-v1");
             // The common Color ABI declares input/output/uniform/aux storage bindings.
             // Compiled reflection remains authoritative for active bindings after optimization.
-            int? bindings = pass.Program is null ? null : 4 + pass.Program.Resources.Count(r => r.Kind is "colorBuffer" or "storageBuffer" or "normalBuffer" or "roughnessBuffer");
+            int? bindings = pass.Kind is "gbuffer-lighting" or "gbuffer-layer" ? 1 : pass.Program is null ? pass.Kind == "fxaa" ? 2 : null : target == "webgpu" && executionProfile == RenderAuthoringWebGpuProfile
+                ? WebGpuRenderResourceLayout.Create(pass).StorageBufferBindings
+                : 4 + pass.Program.Resources.Count(r => RenderSurfaceSampling.IsStorageSample(r.Kind));
             passes.Add(new(pass.Id, pass.Kind, required.ToArray(), pass.Program, bindings));
         }
         var histories = plan.InspectHistories();
@@ -172,6 +188,24 @@ public static class RenderTargetSupport
             Diagnostic(canonical == "switch2" ? "TARGET_PLATFORM_SDK_REQUIRED" : "TARGET_COMPILER_NOT_IMPLEMENTED", "The target's shader cook route is not implemented in this engine.", "target", "implemented shader cook route", backend, "Use a registered implemented route or add the target backend and its platform integration.");
         if (known && !runtime)
             Diagnostic("TARGET_RUNTIME_NOT_IMPLEMENTED", "Shader cooking and runtime integration are separate; this target's engine host is not implemented.", "target", "implemented lifecycle/surface/runtime adapter", canonical, "Keep Windows development available; implement and validate the target host before publication.");
+        if (authoringPlan?.InspectGBuffer() is not null && canonical != "webgpu")
+        {
+            executable = false;
+            Diagnostic("TARGET_COMMON_GBUFFER_BACKEND_UNIMPLEMENTED", "This new common G-buffer declaration is not connected to this backend adapter.", "scene:gbuffer",
+                RenderAuthoringWebGpuProfile, backend, "Retain existing Windows Forward and Vulkan Deferred declarations; implement the common adapter before using this new declaration on another target.");
+        }
+        if (authoringPlan?.InspectLayers().Length > 0 && canonical != "webgpu")
+        {
+            executable = false;
+            Diagnostic("TARGET_COMMON_LAYER_BACKEND_UNIMPLEMENTED", "The new common selected Layer is not connected to this backend adapter.", "scene:layers",
+                RenderAuthoringWebGpuProfile, backend, "Keep the existing Windows Deferred Layer entry until its common adapter is implemented.");
+        }
+        if (authoringPlan?.InspectCubes().Length > 0 && canonical != "webgpu")
+        {
+            executable = false;
+            Diagnostic("TARGET_COMMON_CUBE_BACKEND_UNIMPLEMENTED", "The new common owned Cube declaration is not connected to this backend adapter.", "scene:cubes",
+                RenderAuthoringWebGpuProfile, backend, "Keep the existing Windows Cube entry until its common owned adapter is implemented.");
+        }
         if (canonical == "webgpu")
         {
             if (request.ExecutionProfile is null)
@@ -197,6 +231,40 @@ public static class RenderTargetSupport
             }
             if (request.ExecutionProfile == RenderAuthoringWebGpuProfile && authoringPlan is not null)
             {
+                foreach (var geometry in authoringPlan.InspectGeometryInputs().Where(g => g.WorldGrid is not null))
+                    if (authoringPlan.InspectGBuffer() is not { Layout.UsesSurfaceUv: true } || !authoringPlan.UsesMotion)
+                    {
+                        executable = false;
+                        Diagnostic("TARGET_WEBGPU_WORLD_GRID_CONTRACT_REQUIRED", "Fixed-grid correspondence requires full-precision same-view SurfaceUv and explicit Motion metadata.", "mesh:" + geometry.MeshId,
+                            "SurfaceUv G-buffer and Motion", "missing correspondence input", "Declare the common geometry Motion composition and retain the fixed grid and identity-instance contract.");
+                    }
+                if (authoringPlan.InspectGBuffer() is { } gbuffer)
+                {
+                    if (gbuffer.Layout.ContentSha256 != RenderGBufferLayout.StandardHalf.ContentSha256
+                        && gbuffer.Layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUv.ContentSha256)
+                    {
+                        executable = false;
+                        Diagnostic("TARGET_WEBGPU_GBUFFER_LAYOUT_UNSUPPORTED", "The common G-buffer requires StandardHalf, optionally with full-precision SurfaceUv in a separate raster pass.", "gbuffer:" + gbuffer.Id,
+                            "surface-standard-half or surface-standard-half-uv; base MRT 28 bytes/sample", gbuffer.Layout.Id + "; " + (gbuffer.Layout.ColorAttachmentCount + 1) + " logical attachments; " + (gbuffer.Layout.Attachments.Sum(a => a.BytesPerPixel) + 4) + " logical bytes/sample",
+                            "Retain full-precision SurfaceUv in the supported split raster; other layouts need an explicit compatible raster contract.");
+                    }
+                    foreach (var material in authoringPlan.InspectMaterialPrograms())
+                    {
+                        try { MaterialShaderAuthoring.ValidateGBuffer(material.Fragment, material.Vertex, gbuffer.Layout); }
+                        catch (Exception error) when (error is RenderContractException or ShaderBuildException)
+                        {
+                            executable = false; shaderCompatible = false;
+                            var d = RenderingAuthoringDiagnostics.FromException(error, "material-program:" + material.Id, target: "webgpu");
+                            Diagnostic(d.Code, d.Message, "material-program:" + material.Id, d.Expected, d.Actual, d.Hint, ProgramSource(material.Fragment));
+                        }
+                    }
+                    if (authoringPlan.UsesMaterialFields)
+                    {
+                        executable = false;
+                        Diagnostic("TARGET_WEBGPU_GBUFFER_MATERIAL_FIELD_UNSUPPORTED", "G-buffer raster fields are not connected to the current common Browser material contract.", "scene:gbuffer",
+                            "opaque Surface without retained fields", "MaterialField", "Keep the field declaration and implement its G-buffer binding and pre-raster ownership before publication.");
+                    }
+                }
                 foreach (var material in authoringPlan.InspectMaterialPrograms())
                     foreach (var diagnostic in material.CheckWebGpu())
                     {
@@ -205,6 +273,22 @@ public static class RenderTargetSupport
                     }
                 foreach (var pass in authoringPlan.InspectPasses())
                 {
+                    if (pass.Program is { } lightProgram && MaterialLighting.RequiresLights(lightProgram))
+                    {
+                        var binding = authoringPlan.InspectLightingBindings().SingleOrDefault(b => b.PassId == pass.Id);
+                        if (pass.Kind is not ("gbuffer-lighting" or "gbuffer-layer") || binding is null)
+                        {
+                            executable = false; shaderCompatible = false;
+                            Diagnostic("TARGET_WEBGPU_LIGHTING_BINDING_REQUIRED", "Common sceneLights require an owned primary or selected Layer lighting binding.", "pass:" + pass.Id,
+                                "GBufferLightingBound or LayerBound", "missing common lighting ownership", "Bind unshadowed RenderLighting values to this deferred pass before publication.", ProgramSource(lightProgram));
+                        }
+                        else if (binding.Lighting.Lights.Any(light => light.CastShadow))
+                        {
+                            executable = false; shaderCompatible = false;
+                            Diagnostic("TARGET_WEBGPU_LIGHTING_SHADOW_UNSUPPORTED", "The current common sceneLights adapter executes unshadowed lights only.", "pass:" + pass.Id,
+                                "CastShadow=false", "shadow request", "Retain the shadow declaration until the common Shadow contract is implemented.", ProgramSource(lightProgram));
+                        }
+                    }
                     if (authoringPlan.InspectGeometryPrepassIds().Concat(authoringPlan.InspectMaterialPrepassIds()).Contains(pass.Id, StringComparer.Ordinal)
                         && pass.Program is { } preProgram && (RenderViewInputs.RequiresImplicitDepth(preProgram)
                             || preProgram.Resources.Any(r => r.Kind == "depth2D")))
@@ -213,25 +297,17 @@ public static class RenderTargetSupport
                         Diagnostic("TARGET_WEBGPU_PREPASS_SCENE_DEPTH_UNSUPPORTED", "Pre-raster writers cannot read the current Scene Depth.", "pass:" + pass.Id,
                             "Camera-only View or prior numeric resources", "current Scene Depth", "Move this read after raster or remove the dependency cycle.", ProgramSource(preProgram));
                     }
-                    if (pass.UpdateMode != RenderAuthoringComputeUpdateMode.EveryFrame)
-                    {
-                        executable = false;
-                        Diagnostic("TARGET_WEBGPU_UPDATE_MODE_UNSUPPORTED", "The initial common WebGPU executor does not implement retained dispatch reuse.", "pass:" + pass.Id,
-                            "EveryFrame", pass.UpdateMode.ToString(), "Retain this plan for Windows or implement input-reuse semantics before WebGPU publication.", ProgramSource(pass.Program));
-                    }
-                    if (pass.Samples.Values.Any(s => s.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")))
+                    if (pass.Samples.Values.Any(s => s.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")
+                        && !(authoringPlan.InspectGBuffer() is { } surface && (s.ResourceId == surface.GuidesResourceId && s.Kind is RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind
+                            || surface.Layout.UsesSurfaceUv && s.ResourceId == surface.SurfaceUvResourceId && s.Kind == RenderSurfaceSampling.SurfaceUvBufferKind)
+                            || s.Kind == RenderLayerSampling.DepthBufferKind && authoringPlan.InspectLayers().Any(l => l.DepthResourceId == s.ResourceId)
+                            || s.Kind == "textureCube" && authoringPlan.InspectCubes().Any(c => c.ResourceId == s.ResourceId))))
                     {
                         executable = false;
                         Diagnostic("TARGET_WEBGPU_RESOURCE_UNSUPPORTED", "The common WebGPU executor supports Color, numerical Buffer, History, current Depth and rigid Motion samples.", "pass:" + pass.Id,
                             "colorBuffer,storageBuffer,depth2D,motion2D", string.Join(",", pass.Samples.Values.Select(s => s.Kind).Distinct(StringComparer.Ordinal)),
                             "Keep unsupported depth/image resources explicit and implement their target binding contract before publication.", ProgramSource(pass.Program));
                     }
-                }
-                foreach (var geometry in authoringPlan.InspectGeometryInputs().Where(g => g.WorldGrid is not null))
-                {
-                    executable = false;
-                    Diagnostic("TARGET_WEBGPU_WORLD_GRID_UNSUPPORTED", "Generated vertex streams are supported; the WorldGrid correspondence and guard contract is not implemented in this WebGPU profile.",
-                        "mesh:" + geometry.MeshId, "generated Geometry without WorldGrid", "WorldGrid", "Retain the WorldGrid contract and use Windows until its target guard is implemented.");
                 }
                 foreach (var history in authoringPlan.InspectHistories().Where(h => h.AppearanceScope != RenderAuthoringHistoryAppearanceScope.AllAppearance))
                 {
@@ -250,7 +326,8 @@ public static class RenderTargetSupport
             {
                 "forward" or "forward-geometry" => "forward-v1",
                 "material" => "forward-material-program-v1",
-                "deferred" or "surface-raster" or "authored-gbuffer-lighting" or "authored-gbuffer-output" or "authored-gbuffer-layer" => "deferred-surface-v1",
+                "deferred" or "surface-raster" or "gbuffer-lighting" or "authored-gbuffer-lighting" or "authored-gbuffer-output" or "authored-gbuffer-layer" => "deferred-surface-v1",
+                "gbuffer-layer" => "same-view-deferred-layer-v1",
                 "shader" => "color-shader-v1", "tone" or "present" or "output-compose" or "hdr-extract" => "tone-v1",
                 "bloom" => "bloom-v1", "fxaa" => "fxaa-v1", "compute" => "numeric-compute-v1",
                 "copy" => "buffer-copy-v1", "image" => "sampled-image-v1", "history" or "history-store" => "history-v1",
@@ -285,9 +362,12 @@ public static class RenderTargetSupport
             bool recognized = windowsFeatures.Contains(feature.Feature);
             bool available = canonical == "windows" ? recognized : canonical == "webgpu" &&
                 (request.ExecutionProfile == RenderAuthoringWebGpuProfile && authoringPlan is not null
-                    ? feature.Feature is "forward-v1" or "tone-v1" or "color-shader-v1" or "numeric-compute-v1" or "numeric-compute-pair-v1"
+                    ? feature.Feature is "forward-v1" or "tone-v1" or "fxaa-v1" or "color-shader-v1" or "numeric-compute-v1" or "numeric-compute-pair-v1"
                         or "buffer-copy-v1" or "history-v1" or "scoped-temporal-history-v1" or "numeric-history-input-v1"
                         or "compute-geometry-v1" or "compute-geometry-history-v1" or "depth-sampling-v1" or "rigid-motion-v1" or "forward-material-program-v1" or "material-field-v1" or "forward-material-field-v1"
+                        || authoringPlan.InspectGBuffer() is not null && feature.Feature is "deferred-surface-v1" or "surface-data-v1"
+                        || authoringPlan.InspectLayers().Length > 0 && feature.Feature == "same-view-deferred-layer-v1"
+                        || authoringPlan.InspectCubes().Length > 0 && feature.Feature == "hdr-cube-sampling-v1"
                     : feature.Feature is "forward-v1" or "tone-v1");
             if (!recognized)
             {
@@ -300,30 +380,48 @@ public static class RenderTargetSupport
                 Diagnostic("TARGET_FEATURE_UNSUPPORTED", "The target runtime does not execute this required feature.", feature.Subject, feature.Feature, backend + ":unsupported", "Retain the authored feature and implement its target executor; no pass is silently removed.", source);
             }
         }
+        var storageBufferBudgets = new List<RenderTargetStorageBufferBudget>();
+        var commonPasses = authoringPlan?.InspectPasses().ToDictionary(p => p.Id, StringComparer.Ordinal);
         foreach (var pass in request.Passes)
         {
             var program = pass.Program;
-            int declaredBuffers = pass.StorageBufferBindings ?? 0;
-            if (program is not null && pass.Kind is "shader" or "compute")
-                declaredBuffers = Math.Max(declaredBuffers, 4 + program.Resources.Count(r => r.Kind is "colorBuffer" or "storageBuffer" or "normalBuffer" or "roughnessBuffer")
-                    + (RenderMotionSampling.RequiresMotion(program) ? 1 : 0));
+            bool authoredWrapper = program is not null && pass.Kind is "shader" or "compute";
+            string[] namedResources = authoredWrapper ? program!.Resources
+                .Where(r => RenderSurfaceSampling.IsStorageSample(r.Kind))
+                .Select(r => r.Name + "(" + r.Kind + ")").ToArray() : [];
+            var layout = authoredWrapper && canonical == "webgpu" && request.ExecutionProfile == RenderAuthoringWebGpuProfile
+                && commonPasses is not null && commonPasses.TryGetValue(pass.Id, out var ownedPass)
+                ? WebGpuRenderResourceLayout.Create(ownedPass) : null;
+            int wrapperBindings = authoredWrapper ? layout is null ? 4 : 3 : pass.Kind == "fxaa" ? 2 : pass.Kind is "gbuffer-lighting" or "gbuffer-layer" ? 1 : 0;
+            int motionBindings = authoredWrapper && RenderMotionSampling.RequiresMotion(program!) ? 1 : 0;
+            int callerBindings = pass.StorageBufferBindings ?? 0;
+            int physicalNamed = layout?.StorageSampleBindings ?? namedResources.Length;
+            int declaredBuffers = Math.Max(callerBindings, wrapperBindings + physicalNamed + motionBindings);
+            string? stage = authoredWrapper || pass.Kind is "fxaa" or "gbuffer-lighting" or "gbuffer-layer" ? "compute" : program?.Stage.ToString().ToLowerInvariant();
+            if (program is not null || pass.StorageBufferBindings is not null)
+                storageBufferBudgets.Add(new(pass.Id, stage, wrapperBindings, namedResources, motionBindings,
+                    callerBindings, declaredBuffers, canonical == "webgpu" ? WebGpuStorageBufferLimit : null)
+                {
+                    ResourceLayoutAbi = layout?.LayoutAbi,
+                    LogicalDeclaredBindings = layout is null ? null : 4 + namedResources.Length + motionBindings,
+                    PhysicalNamedBindings = layout is null ? null : physicalNamed
+                });
             if (canonical == "webgpu" && declaredBuffers > WebGpuStorageBufferLimit)
             {
                 shaderCompatible = false; executable = false;
-                Diagnostic("TARGET_STORAGE_BUFFER_LIMIT", "The declared pass bindings exceed this engine's portable WebGPU profile.", "pass:" + pass.Id,
+                Diagnostic("TARGET_STORAGE_BUFFER_LIMIT", "The declared " + (stage ?? "unspecified") + " stage bindings exceed this engine's portable WebGPU profile. "
+                    + "Conservative wrapper=" + wrapperBindings + (pass.Kind == "fxaa" ? " (input/output)" : layout is null ? " (input/output/uniform/aux)" : " (input/output/aux; metadata in Uniform)") + ", named=" + physicalNamed
+                    + " [" + string.Join(",", namedResources) + "], motionTable=" + motionBindings + ", caller=" + callerBindings + ".", "pass:" + pass.Id,
                     "storage-buffer-bindings <= " + WebGpuStorageBufferLimit, declaredBuffers.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    "Pack compatible buffers or split the pass. This is the engine profile limit; inspect cooked reflection and actual adapter limits separately.", ProgramSource(program));
+                    "Count is max(caller, wrapper + physical named + motionTable); cooked reflection remains authoritative for active bindings. "
+                    + (layout is null ? "Use an owned common plan to apply target resource deduplication and metadata Uniforms. "
+                        : layout.ReadOnlyArenaBinding is null ? "Resource aliases and metadata Uniforms are already placed; read-only arena packing is selected when physical samples exceed the profile limit. "
+                        : "Read-only arena packing is already placed; check caller-declared lower bounds and fixed/write bindings. ")
+                    + "Additional bind groups or buffer suballocation alone do not reduce this per-stage limit.", ProgramSource(program));
             }
             if (program is null) continue;
             if (canonical == "webgpu" && request.ExecutionProfile == RenderAuthoringWebGpuProfile && authoringPlan is not null)
             {
-                if (program.UsesFoldRanges || program.UsesOutlinedComputeValidation || program.UsesOutlinedComputeNativeFunctions)
-                {
-                    shaderCompatible = false; executable = false;
-                    Diagnostic("TARGET_WEBGPU_IR_FEATURE_UNVERIFIED", "This shader uses an IR feature guarded by the current WebGPU cooker.", "pass:" + pass.Id,
-                        "IR without Fold or outlined validation/native functions", "schema:" + program.IrSchemaVersion,
-                        "Retain the authored feature for Windows until WebGPU compiler and browser validation cover it.", ProgramSource(program));
-                }
                 if (RenderMotionSampling.RequiresMotion(program) && authoringPlan.InspectGeometryPrepassIds().Concat(authoringPlan.InspectMaterialPrepassIds()).Contains(pass.Id, StringComparer.Ordinal))
                 {
                     shaderCompatible = false; executable = false;
@@ -331,7 +429,11 @@ public static class RenderTargetSupport
                         "post-raster Motion", "pre-raster Motion",
                         "Keep Motion consumers after raster; no producer dependency is silently removed.", ProgramSource(program));
                 }
-                if (pass.Kind != "material" && program.Resources.Any(r => r.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")))
+                if (pass.Kind != "material" && program.Resources.Any(r => r.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")
+                    && !(authoringPlan.InspectGBuffer() is not null && ((pass.Kind is "gbuffer-lighting" or "gbuffer-layer")
+                        && (r.Kind == RenderGBufferSampling.Kind || r.Kind == "sceneLights" && authoringPlan.InspectLightingBindings().Any(b => b.PassId == pass.Id))
+                        || RenderSurfaceSampling.IsBufferResource(r.Kind))
+                        || (pass.Kind is "shader" or "compute") && r.Kind == "textureCube" && authoringPlan.InspectCubes().Length > 0)))
                 {
                     shaderCompatible = false; executable = false;
                     Diagnostic("TARGET_WEBGPU_SHADER_RESOURCE_UNSUPPORTED", "The common executor does not bind normal/roughness, image, shadow, cube or GBuffer resources.", "pass:" + pass.Id,
@@ -372,7 +474,7 @@ public static class RenderTargetSupport
                 "target", expected: "at most " + MaximumDiagnostics + " diagnostics", actual: omittedDiagnostics.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 hint: "Repair the reported requirements and rerun the static check to reveal the remaining diagnostics.", target: target));
         return new(target, canonical, backend, shaderTarget, compiler, runtime, shaderCompatible, executable,
-            request.ExecutionProfile, diagnostics);
+            request.ExecutionProfile, diagnostics, storageBufferBudgets);
     }
     private static ShaderSourceSpan? ProgramSource(ShaderProgram? program)
         => program is null || program.NodeData.Length == 0 ? null : program.NodeData[0].Source;
@@ -400,6 +502,26 @@ public static class RenderTargetSupportJson
             writer.WriteBoolean("runtimeImplemented", result.RuntimeImplemented); writer.WriteBoolean("shaderCompileCompatible", result.ShaderCompileCompatible);
             writer.WriteBoolean("canExecute", result.CanExecute); writer.WriteBoolean("succeeded", result.Succeeded);
             writer.WriteString("executionProfile", result.ExecutionProfile); writer.WriteString("scope", result.Scope);
+            writer.WriteStartArray("storageBufferBudgets");
+            foreach (var budget in result.StorageBufferBudgets)
+            {
+                writer.WriteStartObject(); writer.WriteString("passId", budget.PassId); writer.WriteString("stage", budget.Stage);
+                writer.WriteString("basis", budget.ResourceLayoutAbi is null
+                    ? "conservative-declared-wrapper; active-bindings-require-cooked-reflection"
+                    : "conservative-physical-layout; active-bindings-require-cooked-reflection");
+                writer.WriteNumber("wrapperBindings", budget.WrapperBindings); writer.WriteStartArray("namedResources");
+                foreach (string name in budget.NamedResources) writer.WriteStringValue(name);
+                writer.WriteEndArray(); writer.WriteNumber("motionTableBindings", budget.MotionTableBindings);
+                writer.WriteNumber("callerDeclaredBindings", budget.CallerDeclaredBindings); writer.WriteNumber("declaredBindings", budget.DeclaredBindings);
+                if (budget.Limit is { } limit) writer.WriteNumber("limit", limit); else writer.WriteNull("limit");
+                if (budget.ResourceLayoutAbi is { } abi)
+                {
+                    writer.WriteString("resourceLayoutAbi", abi); writer.WriteNumber("logicalDeclaredBindings", budget.LogicalDeclaredBindings!.Value);
+                    writer.WriteNumber("physicalNamedBindings", budget.PhysicalNamedBindings!.Value);
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
             writer.WriteStartArray("diagnostics"); foreach (var diagnostic in result.Diagnostics) RenderingAuthoringDiagnostics.WriteTo(writer, diagnostic);
             writer.WriteEndArray(); writer.WriteEndObject();
         }

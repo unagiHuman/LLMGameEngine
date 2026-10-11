@@ -99,7 +99,7 @@ public sealed partial class RenderSceneDocument
         try { scene.Validate(); }
         catch (RenderContractException error) { Reject(error.Code, "The source Scene violates the existing Forward contract.", "scene", "valid ForwardScene", error.Code); }
         if (diagnostics.Any(d => d.Subject == "scene")) return Result();
-        if (plan.UsesMotion || plan.InspectPasses().Any(p => p.Program is { } program && RenderViewInputs.RequiresView(program)))
+        if (plan.InspectGBuffer() is not null || plan.UsesMotion || plan.InspectPasses().Any(p => p.Program is { } program && RenderViewInputs.RequiresView(program)))
         {
             try { _ = RenderViewInputs.Create(scene.Camera); }
             catch (RenderContractException error) { Reject(error.Code, "The authored View requires a finite invertible source Camera.", "scene:camera", "finite invertible ViewProjection", error.Code); }
@@ -130,6 +130,10 @@ public sealed partial class RenderSceneDocument
             }
         }
         ValidateMaterialBindings(scene, plan, coverage.CanonicalTarget, Reject);
+        foreach (var layer in plan.InspectLayers())
+            foreach (uint id in layer.Selection.ObjectIds)
+                if (!scene.Instances.Any(i => i.ObjectId == id))
+                    Reject("AUTHORING_LAYER_OBJECT_ID", "Every selected or excluded ObjectId must exist in the current Scene.", "layer:" + layer.Id, "current Scene ObjectId", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var geometry in plan.InspectGeometryInputs())
         {
             var mesh = scene.Meshes.FirstOrDefault(m => m.Id == geometry.MeshId);
@@ -140,11 +144,17 @@ public sealed partial class RenderSceneDocument
             if (coverage.CanonicalTarget == "webgpu")
                 foreach (var instance in scene.Instances.Where(i => scene.Meshes[i.MeshIndex].Id == mesh.Id))
                     if (!Rigid(instance.World)) Reject("TARGET_SCENE_GEOMETRY_RIGID_WORLD_REQUIRED", "Generated Geometry in the common WebGPU profile uses a rigid affine World transform.", "instance:" + instance.SourceEntityId, "rigid affine World", "non-rigid World");
+            if (geometry.WorldGrid is { } grid)
+            {
+                try { RenderAuthoringGeometryMotion.ValidateWorldGridScene(scene, mesh, grid); }
+                catch (RenderContractException error) { Reject(error.Code, "Fixed-grid deformation requires the exact indexed topology, normalized UV and one identity-World incarnation.", "mesh:" + mesh.Id,
+                    "fixed indexed grid; normalized UV; single matching ObjectId with identity World", error.Code); }
+            }
         }
         return Result();
         RenderTargetCheckResult Result() => new(coverage.Target, coverage.CanonicalTarget, coverage.Backend, coverage.ShaderTarget,
             coverage.CompilerImplemented, coverage.RuntimeImplemented, coverage.ShaderCompileCompatible,
-            coverage.CanExecute && diagnostics.Count == coverage.Diagnostics.Length, profile, diagnostics);
+            coverage.CanExecute && diagnostics.Count == coverage.Diagnostics.Length, profile, diagnostics, coverage.StorageBufferBudgets);
     }
 
     /// <summary>

@@ -32,22 +32,28 @@ export function prepareMotionFrame(host,owner,frame){
   const view=currentViewUniforms(frame,host.width,host.height),old=owner.motionPrevious;
   const current={binding:structuredClone(frame.motion.binding),jitterPixels:frame.motion.jitterPixels.map(f),view:Array.from(view),appearance:appearance(frame,owner),
     objects:frame.instances.map(i=>({objectId:i.objectId,sourceEntityId:i.sourceEntityId,motionIdentity:i.motionIdentity,world:i.values.slice(0,16).map(f),meshHash:host.sceneAssets.motionMeshHashes.get(i.meshId),
-      vertexHash:host.sceneAssets.materials.get(i.materialId)?.program?owner.materialPrograms.get(host.sceneAssets.materials.get(i.materialId).program.definition.id)?.metadata.artifact.vertexWgslSha256:host.artifacts['forward-vertex'].manifest.wgslSha256,
-      generated:owner.safe.has(i.meshId)})).sort((a,b)=>a.objectId-b.objectId)};
+      vertexHash:owner.manifest.gbuffer?owner.manifest.gbuffer.vertexArtifact.wgslSha256:host.sceneAssets.materials.get(i.materialId)?.program?owner.materialPrograms.get(host.sceneAssets.materials.get(i.materialId).program.definition.id)?.metadata.artifact.vertexWgslSha256:host.artifacts['forward-vertex'].manifest.wgslSha256,
+      generated:owner.safe.has(i.meshId),worldGrid:structuredClone(owner.safe.get(i.meshId)?.worldGrid||null)})).sort((a,b)=>a.objectId-b.objectId)};
   if(current.objects.some(i=>!i.meshHash||!i.vertexHash))throw fail('WEBGPU_MOTION_ASSET_IDENTITY');
   const a=current.binding,b=old?.binding;
-  let reason=!old?'cold':owner.pendingHistoryReset?.reason||frame.motion.resetReason;
+  const fullReasons=['run-change','render-identity-change','simulation-discontinuity','geometry-correspondence-change'];
+  const requestedFull=fullReasons.includes(frame.motion.resetReason);
+  let reason=!old?'cold':requestedFull?frame.motion.resetReason:owner.pendingHistoryReset?.reason||frame.motion.resetReason;
   let bindingReset=false;
-  if(old){if(a.runId!==b.runId){reason='run-change';bindingReset=true;}else if(a.buildHash!==b.buildHash||a.assetHash!==b.assetHash||a.renderEpoch!==b.renderEpoch){reason='render-identity-change';bindingReset=true;}else if(a.simEpoch!==b.simEpoch||a.tick<b.tick){reason='simulation-discontinuity';bindingReset=true;}else if(!reason&&current.view[40]!==old.view[40])reason='projection-mode-change';else if(!reason&&current.appearance!==old.appearance)reason='appearance-change';}
+  const previous=new Map(old?.objects.map(o=>[o.objectId,o])||[]);
+  const geometryReset=!!old&&current.objects.some(o=>{if(!o.worldGrid)return false;const p=previous.get(o.objectId);
+    return !p||o.sourceEntityId!==p.sourceEntityId||o.motionIdentity!==p.motionIdentity||o.meshHash!==p.meshHash||o.vertexHash!==p.vertexHash
+      ||JSON.stringify(o.worldGrid)!==JSON.stringify(p.worldGrid);});
+  if(old){if(a.runId!==b.runId){reason='run-change';bindingReset=true;}else if(a.buildHash!==b.buildHash||a.assetHash!==b.assetHash||a.renderEpoch!==b.renderEpoch){reason='render-identity-change';bindingReset=true;}else if(a.simEpoch!==b.simEpoch||a.tick<b.tick){reason='simulation-discontinuity';bindingReset=true;}else if(geometryReset)reason='geometry-correspondence-change';else if(!reason&&current.view[40]!==old.view[40])reason='projection-mode-change';else if(!reason&&current.appearance!==old.appearance)reason='appearance-change';}
   const valid=!!old&&!reason,data=new Float32Array(motionTableFloatCount),words=new Uint32Array(data.buffer);
   data.set(current.view.slice(0,16));data.set(old?.view.slice(24,40)||[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],16);
   if(old){data.set(old.view.slice(16,19),32);data.set(old.view.slice(20,23),36);}data[35]=Number(valid);data[39]=current.objects.length;data[40]=host.width;data[41]=host.height;
-  const previous=new Map(old?.objects.map(o=>[o.objectId,o])||[]);let matched=0;
+  let matched=0;
   current.objects.forEach((o,i)=>{const offset=44+i*20,p=previous.get(o.objectId);words[offset]=o.objectId;
     if(valid&&p&&!o.generated&&!p.generated&&o.sourceEntityId===p.sourceEntityId&&o.motionIdentity===p.motionIdentity&&o.meshHash===p.meshHash&&o.vertexHash===p.vertexHash){const transform=multiply(inverse(o.world),p.world);if(transform.every(finite)){data[offset+1]=1;data.set(transform,offset+4);matched++;}}
   });
   const tail=44+current.objects.length*20;data.set(old?.view.slice(0,16)||[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],tail);data[tail+16]=old?.view[40]||0;
   return{current,data,discontinuity:!!old&&!!reason,
-    fullHistoryReset:bindingReset||!owner.pendingHistoryReset&&['run-change','render-identity-change','simulation-discontinuity','geometry-correspondence-change'].includes(frame.motion.resetReason),
+    fullHistoryReset:bindingReset||geometryReset||requestedFull,
     observation:{valid,resetReason:reason||'none',objectCount:current.objects.length,matchedObjects:matched,currentViewProjection:current.view.slice(24,40),previousViewProjection:old?.view.slice(24,40)||null,currentJitterPixels:current.jitterPixels,previousJitterPixels:old?.jitterPixels||null}};
 }

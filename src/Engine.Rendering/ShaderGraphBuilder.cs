@@ -113,6 +113,8 @@ public sealed partial class ShaderGraphBuilder
     public ShaderSampled2D NormalBuffer(string name) => Resource(name, RenderSurfaceSampling.NormalBufferKind, ShaderValueType.Float3, ShaderSemantic.WorldNormal);
     /// <summary>Same-frame Deferred guide Buffer; explicit nearest/clamp authored roughness reader.</summary>
     public ShaderSampled2D RoughnessBuffer(string name) => Resource(name, RenderSurfaceSampling.RoughnessBufferKind, ShaderValueType.Float, ShaderSemantic.None);
+    /// <summary>Same-frame full-precision perspective-correct Surface UV; explicit nearest/clamp reader.</summary>
+    public ShaderSampled2D SurfaceUvBuffer(string name) => Resource(name, RenderSurfaceSampling.SurfaceUvBufferKind, ShaderValueType.Float2, ShaderSemantic.None);
     private ShaderSampled2D Resource(string name, string kind, ShaderValueType type, ShaderSemantic semantic)
     {
         Mutable(); Identifier(name);
@@ -153,6 +155,15 @@ public sealed partial class ShaderGraphBuilder
         if (binding.Kind is not(RenderSurfaceSampling.RoughnessKind or RenderSurfaceSampling.RoughnessBufferKind)) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleRoughness requires roughness2D or roughnessBuffer.", actual: binding.Kind);
         int coordinate = Own(uv).Id;
         return Append<ShaderFloat>(ShaderOperation.Sample2D, ShaderSemantic.None, [coordinate, Constant(0f, source, file, line).NodeId], [], binding.Name, Source(source, file, line));
+    }
+    /// <summary>Nearest/clamp full-precision Surface UV. Use current Depth at the same coordinate for validity.</summary>
+    public ShaderExpr<ShaderFloat2> SampleSurfaceUv(ShaderSampled2D resource, ShaderExpr<ShaderFloat2> uv,
+        ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var binding = Own(resource);
+        if (binding.Kind != RenderSurfaceSampling.SurfaceUvBufferKind) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleSurfaceUv requires surfaceUvBuffer.", actual: binding.Kind);
+        int coordinate = Own(uv).Id;
+        return Append<ShaderFloat2>(ShaderOperation.Sample2D, ShaderSemantic.None, [coordinate, Constant(0f, source, file, line).NodeId], [], binding.Name, Source(source, file, line));
     }
     private ShaderExpr<T> Parameter<T>(ShaderOperation operation, string name, ShaderSemantic semantic, ShaderSourceSpan source) where T : struct
     {

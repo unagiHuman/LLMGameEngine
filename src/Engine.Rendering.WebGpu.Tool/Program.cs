@@ -18,12 +18,18 @@ static async Task<int> Run(string[] args)
         string Need(string key)=>options.TryGetValue(key,out var value)?Path.GetFullPath(value):throw new ArgumentException("Missing "+key);
         if (args[0]=="example")
         {
-            if (options.Keys.Except(new[]{"--output","--recipe"}).Any()||options.GetValueOrDefault("--recipe","scene") is not ("scene" or "view-material" or "motion" or "motion-history")) throw new ArgumentException("example --output <new-directory> [--recipe scene|view-material|motion|motion-history]");
+            if (options.Keys.Except(new[]{"--output","--recipe"}).Any()||options.GetValueOrDefault("--recipe","scene") is not ("scene" or "view-material" or "motion" or "motion-history" or "gbuffer" or "gbuffer-uv" or "geometry-motion" or "layer" or "lighting" or "cube")) throw new ArgumentException("example --output <new-directory> [--recipe scene|view-material|motion|motion-history|gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube]");
             string directory=Need("--output");NewDirectory(directory);
             bool viewMaterial=options.GetValueOrDefault("--recipe")=="view-material",motionRecipe=options.GetValueOrDefault("--recipe")=="motion";
             bool motionHistory=options.GetValueOrDefault("--recipe")=="motion-history";
-            File.WriteAllText(Path.Combine(directory,"plan.json"),(motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildPlan():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildPlan():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildPlan():Showcase.CommonRendering.ResourceRecipe.Build()).CanonicalJson+"\n");
-            File.WriteAllText(Path.Combine(directory,"scene.json"),(motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildScene():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildScene():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildScene():Showcase.CommonRendering.SceneRecipe.Build()).CanonicalJson+"\n");
+            bool gbufferRecipe=options.GetValueOrDefault("--recipe")=="gbuffer";
+            bool gbufferUvRecipe=options.GetValueOrDefault("--recipe")=="gbuffer-uv";
+            bool geometryMotionRecipe=options.GetValueOrDefault("--recipe")=="geometry-motion";
+            bool layerRecipe=options.GetValueOrDefault("--recipe")=="layer";
+            bool lightingRecipe=options.GetValueOrDefault("--recipe")=="lighting";
+            bool cubeRecipe=options.GetValueOrDefault("--recipe")=="cube";
+            File.WriteAllText(Path.Combine(directory,"plan.json"),(cubeRecipe?WebGpuCubeRecipe.Build():lightingRecipe?WebGpuLightingRecipe.Build():layerRecipe?WebGpuLayerRecipe.Build():geometryMotionRecipe?WebGpuGeometryMotionRecipe.Build():gbufferUvRecipe?WebGpuGBufferUvRecipe.Build():gbufferRecipe?WebGpuGBufferRecipe.Build():motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildPlan():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildPlan():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildPlan():Showcase.CommonRendering.ResourceRecipe.Build()).CanonicalJson+"\n");
+            File.WriteAllText(Path.Combine(directory,"scene.json"),(cubeRecipe?WebGpuCubeRecipe.BuildScene():lightingRecipe?WebGpuLightingRecipe.BuildScene():layerRecipe?WebGpuLayerRecipe.BuildScene():geometryMotionRecipe?WebGpuGeometryMotionRecipe.BuildScene():gbufferUvRecipe?WebGpuGBufferUvRecipe.BuildScene():gbufferRecipe?WebGpuGBufferRecipe.BuildScene():motionHistory?Showcase.CommonRendering.MotionHistoryRecipe.BuildScene():motionRecipe?Showcase.CommonRendering.MotionRecipe.BuildScene():viewMaterial?Showcase.CommonRendering.ViewMaterialRecipe.BuildScene():Showcase.CommonRendering.SceneRecipe.Build()).CanonicalJson+"\n");
             Console.WriteLine(directory);return 0;
         }
         if (args[0]!="publish"||options.Keys.Except(new[]{"--plan","--scene","--output","--repository","--compiler","--cache","--verify"}).Any())throw new ArgumentException("Unknown command or option.");
@@ -44,7 +50,8 @@ static async Task<int> Run(string[] args)
         var shaders=new List<WebGpuShaderCliReceipt>();
         string shaderRoot=Path.Combine(root,"assets/shaders");
         var materialSources=new WebGpuMaterialShaderSources(File.ReadAllText(Path.Combine(shaderRoot,"w66-forward/forward.slang")),File.ReadAllText(Path.Combine(shaderRoot,"pipeline/hdr.slang")));
-        var receipt=await WebGpuRenderAuthoring.CookAsync(plan,cooker,Path.Combine(output,"plan"),materialSources:materialSources);
+        var postSources=new WebGpuPostShaderSources(File.ReadAllText(Path.Combine(shaderRoot,"pipeline/effects.slang")));
+        var receipt=await WebGpuRenderAuthoring.CookAsync(plan,cooker,Path.Combine(output,"plan"),materialSources:materialSources,postSources:postSources);
         var vertex=WebGpuShaderInputs.FromFile(Path.Combine(shaderRoot,"w66-forward/forward.slang"),"commonVertexMain",ShaderStage.Vertex,shaderRoot);
         vertex=vertex with { Source=vertex.Source+"\n[shader(\"vertex\")] VertexOutput commonVertexMain(VertexInput i) { VertexOutput o=vertexMain(i);o.position.y=-o.position.y;return o; }\n" };
         shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(vertex),Path.Combine(output,"shaders"),"forward-vertex"));
@@ -72,14 +79,51 @@ static async Task<int> Run(string[] args)
         shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(WebGpuShaderInputs.FromFile(fixture,"authoredMain",ShaderStage.Compute,Path.GetDirectoryName(fixture))),Path.Combine(output,"shaders"),"generated-bloom-compose"));
         File.WriteAllText(Path.Combine(output,"meshes.json"),packet.GetProperty("meshes").GetRawText());
         File.WriteAllText(Path.Combine(output,"scene.json"),scene.RootElement.GetRawText());
-        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs"})
+        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs","webgpu-resources.mjs","webgpu-compute-reuse.mjs","webgpu-gbuffer.mjs","webgpu-layers.mjs","webgpu-lighting.mjs","webgpu-cubes.mjs"})
             File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
         foreach(string name in new[]{"index.html","main.mjs","scene-verification.mjs","view-material-verification.mjs","motion-verification.mjs","motion-history-verification.mjs"})
             File.Copy(Path.Combine(root,"assets/showcase/render-authoring-webgpu",name),Path.Combine(output,name));
         File.Copy(Path.Combine(root,"LICENSE"),Path.Combine(output,"LICENSE"));
         var checks=new List<(string,bool)>();int validationShaderInvocations=0;
+        if(options.GetValueOrDefault("--verify")=="gbuffer")
+        {
+            checks.AddRange(await GBufferProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("GBuffer build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="gbuffer-uv")
+        {
+            checks.AddRange(await GBufferUvProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("GBuffer SurfaceUv build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="geometry-motion")
+        {
+            checks.AddRange(await GeometryMotionProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Geometry Motion build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="layer")
+        {
+            checks.AddRange(await LayerProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Selected Layer build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="lighting")
+        {
+            checks.AddRange(await LightingProbe.Run(cooker, output, materialSources, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("Scene lighting build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
+        if(options.GetValueOrDefault("--verify")=="cube")
+        {
+            checks.AddRange(await CubeProbe.Run(cooker, output, postSources));
+            if(checks.Any(x=>!x.Item2))throw new InvalidOperationException("HDR Cube build-host verification failed: "+string.Join(",",checks.Where(x=>!x.Item2).Select(x=>x.Item1)));
+        }
         if(options.GetValueOrDefault("--verify")=="true")
         {
+            checks.AddRange(TargetBudgetProbe.Run(plan, sceneDocument));
+            checks.AddRange(await ResourceLayoutProbe.Run(cooker, output));
+            checks.AddRange(await ComputeReuseProbe.Run(cooker, output));
+            checks.AddRange(await ArenaProbe.Run(cooker, output));
+            checks.AddRange(await ShaderIrProbe.Run(cooker, output));
+            checks.AddRange(await PostProbe.Run(cooker, output, postSources));
+            checks.AddRange(await GBufferProbe.Run(cooker, output, materialSources, postSources));
             checks.Add(("common-profile-plan",check.CanExecute));
             checks.Add(("no-profile-still-rejected",!RenderTargetSupport.Check(plan,"webgpu").CanExecute));
             checks.Add(("generic-request-cannot-claim-profile",!RenderTargetSupport.Check(new RenderTargetCheckRequest([],ExecutionProfile:WebGpuRenderAuthoring.Profile),"webgpu").CanExecute));

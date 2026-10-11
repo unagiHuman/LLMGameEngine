@@ -38,24 +38,40 @@ public static partial class WebGpuRenderAuthoring
 
     /// <summary>Validate every declaration before starting a compiler. Publish the executor manifest only after all content-addressed products exist.</summary>
     public static async Task<WebGpuRenderAuthoringReceipt> CookAsync(RenderAuthoringPlan plan, WebGpuShaderCooker cooker,
-        string outputDirectory, CancellationToken cancellationToken = default, WebGpuMaterialShaderSources? materialSources = null)
+        string outputDirectory, CancellationToken cancellationToken = default, WebGpuMaterialShaderSources? materialSources = null,
+        WebGpuPostShaderSources? postSources = null)
     {
         ArgumentNullException.ThrowIfNull(plan); ArgumentNullException.ThrowIfNull(cooker);
         RenderTargetCheckResult check = Check(plan);
         if (!check.Succeeded) throw new WebGpuRenderAuthoringException(check);
         if (plan.InspectMaterialPrograms().Length > 0 && materialSources is null)
             throw new WebGpuShaderCookException("WEBGPU_MATERIAL_HOST_SOURCES", "Authored Materials require the fixed Forward and HDR host sources.");
+        if (plan.InspectGBuffer() is not null && materialSources is null)
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_HOST_SOURCES", "G-buffer raster requires the fixed Forward host source.");
+        if (plan.InspectPasses().Any(p => p.Kind == "fxaa") && postSources is null)
+            throw new WebGpuShaderCookException("WEBGPU_POST_HOST_SOURCES", "FXAA requires the fixed pipeline effects source.");
         cancellationToken.ThrowIfCancellationRequested();
         string directory = Path.GetFullPath(outputDirectory); WebGpuShaderCooker.RefuseRedirected(directory);
         var buffers = plan.InspectBuffers().ToDictionary(b => b.ResourceId, StringComparer.Ordinal);
         var products = new Dictionary<string, (WebGpuShaderResult Result, WebGpuShaderCliReceipt Receipt)>(StringComparer.Ordinal);
         foreach (var pass in plan.InspectPasses())
         {
-            if (pass.Program is not { } program) continue;
-            bool packed = pass.Kind == "compute" && buffers.TryGetValue(pass.Output, out var output) && output.Format != RenderAuthoringBufferFormat.Rgba32Float
-                || pass.Samples.Values.Any(s => buffers.TryGetValue(s.ResourceId, out var sampled) && sampled.Format != RenderAuthoringBufferFormat.Rgba32Float);
-            WebGpuShaderResult result = await cooker.CookAuthoringProgramAsync(program, pass.Kind == "shader", packed, cancellationToken).ConfigureAwait(false);
-            ValidateExecutorBindings(pass, result);
+            WebGpuShaderResult result;
+            if (pass.Kind == "fxaa") result = await WebGpuPostShader.CookFxaaAsync(cooker, postSources!, cancellationToken).ConfigureAwait(false);
+            else if (pass.Kind is "gbuffer-lighting" or "gbuffer-layer")
+            {
+                var layout = plan.InspectGBuffer()!.Layout;
+                result = await WebGpuGBufferShader.CookLightingAsync(cooker, pass.Program!, layout, token: cancellationToken).ConfigureAwait(false);
+                WebGpuGBufferShader.ValidateLighting(result, pass.Program!, layout);
+            }
+            else if (pass.Program is not null)
+            {
+                bool packed = pass.Kind == "compute" && buffers.TryGetValue(pass.Output, out var output) && output.Format != RenderAuthoringBufferFormat.Rgba32Float
+                    || pass.Samples.Values.Any(s => buffers.TryGetValue(s.ResourceId, out var sampled) && sampled.Format != RenderAuthoringBufferFormat.Rgba32Float);
+                result = await cooker.CookAuthoringProgramAsync(pass, packed, cancellationToken).ConfigureAwait(false);
+                ValidateExecutorBindings(pass, result);
+            }
+            else continue;
             string name = "pass-" + pass.Id + "-" + result.Manifest.CacheKey;
             WebGpuShaderCliReceipt receipt = WebGpuShaderArtifacts.Write(result, directory, name);
             products.Add(pass.Id, (result, receipt));
@@ -73,14 +89,19 @@ public static partial class WebGpuRenderAuthoring
 
     private static void ValidateExecutorBindings(RenderAuthoringPass pass, WebGpuShaderResult result)
     {
-        var expected = new Dictionary<int, string> { [0] = "sampled-texture", [1] = "read-only-storage-buffer", [2] = "storage-buffer", [3] = "read-only-storage-buffer", [4] = pass.ComputePairOutputs is null ? "read-only-storage-buffer" : "storage-buffer", [31] = "uniform-buffer" };
-        for (int slot = 0; slot < pass.Program!.Resources.Length; slot++) expected.Add(5 + slot,
-            pass.Program.Resources[slot].Kind is "depth2D" or "motion2D" ? "sampled-texture" : "read-only-storage-buffer");
-        if (RenderMotionSampling.RequiresMotion(pass.Program)) expected.Add(5 + pass.Program.Resources.Length, "read-only-storage-buffer");
+        WebGpuRenderResourceLayout layout = WebGpuRenderResourceLayout.Create(pass);
+        var expected = new Dictionary<int, string> { [0] = "sampled-texture", [1] = "read-only-storage-buffer", [2] = "storage-buffer", [3] = "uniform-buffer", [4] = pass.ComputePairOutputs is null ? "read-only-storage-buffer" : "storage-buffer", [31] = "uniform-buffer" };
+        foreach (var sample in layout.Samples.DistinctBy(sample => sample.Binding)) expected.Add(sample.Binding,
+            sample.Kind is "depth2D" or "motion2D" or "textureCube" ? "sampled-texture" : "read-only-storage-buffer");
+        if (layout.MotionTableBinding is { } motion) expected.Add(motion, "read-only-storage-buffer");
         foreach (var binding in result.Manifest.Bindings)
             if (binding.Group != 0 || !expected.TryGetValue(binding.Binding, out var kind) || binding.Kind != kind
+                || binding.Binding == 3 && binding.MinBindingSize != layout.UniformByteSize
+                || layout.Samples.Any(sample => sample.Binding == binding.Binding && sample.Kind == "textureCube") && binding.WgslType != "texture_2d_array<f32>"
                 || binding.Binding == 31 && binding.MinBindingSize != 64)
                 throw new WebGpuShaderCookException("WEBGPU_AUTHORING_BINDING_ABI", "Pass " + pass.Id + " has an active binding outside the implemented executor ABI: " + binding.Group + "/" + binding.Binding + "/" + binding.Kind + ".");
+        if (result.Manifest.RequiredLimits.StorageBuffersPerStage > layout.StorageBufferBindings)
+            throw new WebGpuShaderCookException("WEBGPU_AUTHORING_BINDING_ABI", "Pass " + pass.Id + " exceeds its declared physical StorageBuffer layout.");
         if (result.Manifest.Stage != "compute" || result.Manifest.EntryPoint != "authoredMain"
             || result.Manifest.RequiredLimits.WorkgroupX != 8 || result.Manifest.RequiredLimits.WorkgroupY != 8 || result.Manifest.RequiredLimits.WorkgroupZ != 1)
             throw new WebGpuShaderCookException("WEBGPU_AUTHORING_DISPATCH_ABI", "Pass " + pass.Id + " does not retain the existing authoredMain 8x8x1 wrapper ABI.");
@@ -108,7 +129,11 @@ public static partial class WebGpuRenderAuthoring
             // Copy exact JSON slices, so the redundant object fields can be compared with the hashed string after parsing.
             writer.WritePropertyName("geometryPrepassIds"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("geometryPrepassIds").GetRawText());
             writer.WritePropertyName("passes"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("passes").GetRawText());
-            if (materials.Count > 0) { writer.WritePropertyName("materialPrograms"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("materialPrograms").GetRawText()); }
+            if (plan.InspectMaterialPrograms().Length > 0) { writer.WritePropertyName("materialPrograms"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("materialPrograms").GetRawText()); }
+            if (plan.InspectGBuffer() is not null) { writer.WritePropertyName("gbuffer"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("gbuffer").GetRawText()); }
+            if (plan.InspectLayers().Length > 0) { writer.WritePropertyName("layers"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("layers").GetRawText()); }
+            if (plan.InspectLightingBindings().Length > 0) { writer.WritePropertyName("lightingBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("lightingBindings").GetRawText()); }
+            if (plan.InspectCubes().Length > 0) { writer.WritePropertyName("cubes"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("cubes").GetRawText()); }
             writer.WriteString("validation", "compiler-emission-and-binding-inspection; browser-validation-required"); writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -128,7 +153,13 @@ public static partial class WebGpuRenderAuthoring
             writer.WriteStartArray("passes");
             foreach (var pass in plan.InspectPasses())
             {
-                writer.WriteStartObject(); writer.WriteString("id", pass.Id); writer.WriteString("kind", pass.Kind); writer.WritePropertyName("artifact");
+                bool gbufferLighting = pass.Kind is "gbuffer-lighting" or "gbuffer-layer";
+                WebGpuRenderResourceLayout? layout = pass.Program is null || gbufferLighting ? null : WebGpuRenderResourceLayout.Create(pass);
+                writer.WriteStartObject(); writer.WriteString("id", pass.Id); writer.WriteString("kind", pass.Kind);
+                if (pass.Kind == "fxaa") writer.WriteString("kernelAbi", WebGpuPostShader.FxaaAbi);
+                if (gbufferLighting) { writer.WriteString("kernelAbi", WebGpuGBufferShader.LightingKernelAbi); writer.WriteString("gbufferId", plan.InspectGBuffer()!.Id); }
+                if (pass.Kind == "gbuffer-layer") writer.WriteString("layerId", pass.Id);
+                writer.WritePropertyName("artifact");
                 if (!products.TryGetValue(pass.Id, out var product)) writer.WriteNullValue();
                 else
                 {
@@ -136,6 +167,7 @@ public static partial class WebGpuRenderAuthoring
                     writer.WriteStartObject(); writer.WriteString("wgsl", Path.GetFileName(receipt.WgslPath)); writer.WriteString("reflection", Path.GetFileName(receipt.ReflectionPath));
                     writer.WriteString("manifest", Path.GetFileName(receipt.ManifestPath)); writer.WriteString("cacheKey", manifest.CacheKey); writer.WriteString("wgslSha256", manifest.WgslSha256);
                     writer.WriteString("sourceBindingAbi", manifest.BindingAbi); writer.WriteString("entryPoint", manifest.EntryPoint);
+                    if (pass.Kind == "fxaa" || gbufferLighting) writer.WriteString("stage", manifest.Stage);
                     writer.WriteNumber("outputChannels", buffers.TryGetValue(pass.Output, out var output) ? (int)output.Format : 4);
                     writer.WriteStartArray("bindings");
                     foreach (var binding in manifest.Bindings)
@@ -150,38 +182,57 @@ public static partial class WebGpuRenderAuthoring
                     writer.WriteNumber("bindGroups", limits.BindGroups); writer.WriteNumber("storageBuffersPerStage", limits.StorageBuffersPerStage);
                     writer.WriteNumber("uniformBuffersPerStage", limits.UniformBuffersPerStage); writer.WriteNumber("sampledTexturesPerStage", limits.SampledTexturesPerStage);
                     writer.WriteNumber("samplersPerStage", limits.SamplersPerStage); writer.WriteNumber("vertexAttributes", limits.VertexAttributes);
-                    writer.WriteNumber("workgroupX", limits.WorkgroupX); writer.WriteNumber("workgroupY", limits.WorkgroupY); writer.WriteNumber("workgroupZ", limits.WorkgroupZ); writer.WriteEndObject(); writer.WriteEndObject();
+                    writer.WriteNumber("workgroupX", limits.WorkgroupX); writer.WriteNumber("workgroupY", limits.WorkgroupY); writer.WriteNumber("workgroupZ", limits.WorkgroupZ); writer.WriteEndObject();
+                    if (gbufferLighting) { writer.WriteStartArray("fragmentOutputs"); writer.WriteEndArray(); }
+                    writer.WriteEndObject();
                 }
-                int offset = 0; var uniforms = pass.Program?.Parameters.Where(p => p.Kind == "uniform").ToArray() ?? [];
-                int uniformFloats = uniforms.Sum(p => Components(p.Type)); writer.WriteNumber("uniformFloatCount", uniformFloats);
-                writer.WriteNumber("viewUniformFloatCount", pass.Program is { } viewProgram ? RenderViewInputs.RequiredUniformFloatCount(viewProgram) : 0);
-                if (pass.Program is { } motionProgram && RenderMotionSampling.RequiresMotion(motionProgram))
+                if (layout is not null)
                 {
-                    writer.WriteNumber("motionTableBinding", 5 + motionProgram.Resources.Length);
-                    writer.WriteBoolean("previousViewRay", RenderPreviousViewShader.RequiresIncidentDirection(motionProgram));
+                    writer.WriteStartObject("resourceLayout"); writer.WriteString("abi", layout.LayoutAbi);
+                    writer.WriteNumber("uniformByteSize", layout.UniformByteSize); writer.WriteNumber("storageBufferBindings", layout.StorageBufferBindings);
+                    writer.WriteNumber("sampleBindingCount", layout.UniqueSampleBindings);
+                    if (layout.ReadOnlyArenaBinding is { } arena)
+                    {
+                        writer.WriteStartObject("readOnlyArena"); writer.WriteNumber("binding", arena); writer.WriteStartArray("resources");
+                        foreach (string resource in layout.ReadOnlyArenaResources) writer.WriteStringValue(resource);
+                        writer.WriteEndArray(); writer.WriteEndObject();
+                    }
+                    writer.WriteEndObject();
                 }
-                writer.WriteBoolean("requiresDepth", products.TryGetValue(pass.Id, out var depthProduct)
+                int offset = 0; var uniforms = gbufferLighting ? GBufferLightingShaderAuthoring.UserUniforms(pass.Program!) : pass.Program?.Parameters.Where(p => p.Kind == "uniform").ToArray() ?? [];
+                int uniformFloats = gbufferLighting ? uniforms.Sum(p => Components(p.Type)) : layout?.UniformFloatCount ?? 0; writer.WriteNumber("uniformFloatCount", uniformFloats);
+                writer.WriteNumber("viewUniformFloatCount", gbufferLighting ? 44 : pass.Program is { } viewProgram ? RenderViewInputs.RequiredUniformFloatCount(viewProgram) : 0);
+                if (layout?.MotionTableBinding is { } motion)
+                {
+                    writer.WriteNumber("motionTableBinding", motion);
+                    writer.WriteBoolean("previousViewRay", RenderPreviousViewShader.RequiresIncidentDirection(pass.Program!));
+                }
+                writer.WriteBoolean("requiresDepth", gbufferLighting || products.TryGetValue(pass.Id, out var depthProduct)
                     && depthProduct.Result.Manifest.Bindings.Any(b => b.Group == 0 && b.Kind == "sampled-texture" && (b.Binding == 0
-                        || pass.Program!.Resources.ElementAtOrDefault(b.Binding - 5)?.Kind == "depth2D")));
+                        || layout!.Samples.Any(sample => sample.Binding == b.Binding && sample.Kind == "depth2D"))));
                 writer.WriteStartArray("uniforms");
                 foreach (var uniform in uniforms)
                 {
                     int count = Components(uniform.Type); writer.WriteStartObject(); writer.WriteString("name", uniform.Name); writer.WriteNumber("offset", offset);
-                    writer.WriteNumber("count", count); writer.WriteEndObject(); offset += count;
+                    writer.WriteNumber("count", count); writer.WriteEndObject(); offset += gbufferLighting ? 4 : count;
                 }
-                writer.WriteEndArray(); writer.WriteStartArray("samples"); int slot = 0;
-                foreach (var resource in pass.Program?.Resources ?? [])
+                writer.WriteEndArray(); writer.WriteStartArray("samples");
+                foreach (var placement in layout?.Samples ?? [])
                 {
-                    var sample = pass.Samples[resource.Name]; writer.WriteStartObject(); writer.WriteString("name", resource.Name); writer.WriteString("kind", sample.Kind);
+                    var sample = pass.Samples[placement.Name]; writer.WriteStartObject(); writer.WriteString("name", placement.Name); writer.WriteString("kind", sample.Kind);
                     writer.WriteString("resource", sample.ResourceId); writer.WriteString("semantic", sample.Semantic.ToString()); writer.WriteString("filter", sample.Filter.ToString());
-                    writer.WriteString("address", sample.Address.ToString()); writer.WriteNumber("uniformOffset", uniformFloats + slot * 16); writer.WriteNumber("metadataFloats", 16);
-                    writer.WriteNumber("binding", 5 + slot); writer.WriteNumber("formatChannels", buffers.TryGetValue(sample.ResourceId, out var buffer) ? (int)buffer.Format : 4);
-                    writer.WriteEndObject(); slot++;
+                    writer.WriteString("address", sample.Address.ToString()); writer.WriteNumber("uniformOffset", placement.UniformOffset); writer.WriteNumber("metadataFloats", placement.MetadataFloats);
+                    writer.WriteNumber("binding", placement.Binding); writer.WriteNumber("formatChannels", buffers.TryGetValue(sample.ResourceId, out var buffer) ? (int)buffer.Format : 4);
+                    writer.WriteEndObject();
                 }
                 writer.WriteEndArray(); writer.WriteEndObject();
             }
             writer.WriteEndArray();
-            if (materials.Count > 0) WriteMaterialMetadata(writer, plan, materials);
+            if (plan.InspectMaterialPrograms().Length > 0) WriteMaterialMetadata(writer, plan, materials);
+            if (plan.InspectGBuffer() is { } surface) WriteGBufferMetadata(writer, surface, materials);
+            WriteLayerMetadata(writer, plan, materials);
+            WriteLightingMetadata(writer, plan);
+            WriteCubeMetadata(writer, plan);
             writer.WriteEndObject();
         }
         return stream.ToArray();

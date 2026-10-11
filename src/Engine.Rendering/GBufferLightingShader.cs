@@ -48,6 +48,13 @@ public sealed partial class ShaderGraphBuilder
             ReuseInput<ShaderFloat2>("gbufferIdentity", ShaderSemantic.None, source), ReuseInput<ShaderFloat3>("worldPosition", ShaderSemantic.WorldPosition, source),
             ReuseInput<ShaderFloat3>("worldViewDirection", ShaderSemantic.WorldDirection, source), ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None, source));
     }
+    /// <summary>Perspective-correct raster Surface UV from a layout that explicitly stores both full-precision components.</summary>
+    public ShaderExpr<ShaderFloat2> SurfaceUv(ShaderGBufferSurface resource, ShaderSourceSpan? source = null)
+    {
+        if (resource is null || !ReferenceEquals(resource.Owner, this) || !resources.TryGetValue(resource.Name, out var binding) || binding != resource.Binding)
+            throw ShaderErrors.Fail("SHADER_RESOURCE_OWNER", "The G-buffer resource belongs to another graph.");
+        return ReuseInput<ShaderFloat2>("gbufferSurfaceUv", ShaderSemantic.None, source ?? new("<ShaderGraphBuilder.SurfaceUv>", Symbol: resource.Name));
+    }
 }
 
 /// <summary>Owned instance values for the dedicated G-buffer lighting ABI. Changing values does not recook the expression.</summary>
@@ -85,7 +92,7 @@ public static partial class GBufferLightingShaderAuthoring
         ["gbufferNormal"] = (ShaderValueType.Float3, ShaderSemantic.WorldNormal), ["gbufferDepth"] = (ShaderValueType.Float, ShaderSemantic.None),
         ["gbufferCoverage"] = (ShaderValueType.Float, ShaderSemantic.None), ["gbufferIdentity"] = (ShaderValueType.Float2, ShaderSemantic.None),
         ["worldPosition"] = (ShaderValueType.Float3, ShaderSemantic.WorldPosition), ["worldViewDirection"] = (ShaderValueType.Float3, ShaderSemantic.WorldDirection),
-        ["uv"] = (ShaderValueType.Float2, ShaderSemantic.None)
+        ["uv"] = (ShaderValueType.Float2, ShaderSemantic.None), ["gbufferSurfaceUv"] = (ShaderValueType.Float2, ShaderSemantic.None)
     };
     public static ShaderParameter[] UserUniforms(ShaderProgram program) => program.Parameters.Where(p => p.Kind == "uniform").OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
     private static bool Reserved(string name) => name.StartsWith("_engine", StringComparison.Ordinal) || name.StartsWith("gbuffer", StringComparison.Ordinal) || name is "p" or "factor" or "metallic" or "roughness" or EntryPoint;
@@ -109,6 +116,8 @@ public static partial class GBufferLightingShaderAuthoring
             if (!valid) throw new RenderContractException("GBUFFER_LIGHTING_PARAMETER");
         }
         if (layout is not null && layout.ColorAttachmentCount is < 1 or > RenderGBufferLayout.MaximumAttachments) throw new RenderContractException("GBUFFER_ATTACHMENTS");
+        if (layout is not null && !layout.UsesSurfaceUv && program.Parameters.Any(p => p.Name == "gbufferSurfaceUv"))
+            throw new RenderContractException("GBUFFER_LIGHTING_SURFACE_UV_LAYOUT_REQUIRED");
     }
     public static ShaderBuildResult Generate(ShaderProgram program) { Validate(program); return ShaderCompiler.Generate(program, bindingAbi: AbiFor(program)); }
     public static void ValidateBinding(ShaderProgram program, RenderGBufferLightingBinding binding)
@@ -173,6 +182,7 @@ public static partial class GBufferLightingShaderAuthoring
         string normalTolerance = halfNormal ? ".002" : ".0005";
         text.AppendLine("float normSquared=dot(gbufferNormal,gbufferNormal);\nif(" + finitePlanes + (padding.Length > 0 ? "||" + string.Join("||", padding) : "") + "||identity==0||gbufferCoverage!=1||!_engineSurfaceFinite(gbufferDepth)||gbufferDepth<0||gbufferDepth>=1||any(gbufferBaseColor.rgb<0)||any(gbufferEmission<0)||gbufferMetallic<0||gbufferMetallic>1||gbufferRoughness<0||gbufferRoughness>1||!_engineSurfaceFinite(normSquared)||abs(normSquared-1)>"+normalTolerance+"){_engineGBufferStore(index,invalid);return;}");
         if (halfNormal) text.AppendLine("gbufferNormal/=sqrt(normSquared);");
+        if (layout.UsesSurfaceUv) text.AppendLine("float2 gbufferSurfaceUv=float2(" + Field(RenderGBufferChannel.SurfaceUvX) + "," + Field(RenderGBufferChannel.SurfaceUvY) + ");");
         text.AppendLine("float2 uv=(float2(tid.xy)+.5)/float2(p.width,p.height);\nfloat4 clip=float4(uv*2-1,gbufferDepth,1);float4 homogeneous=clip.x*_engineGBufferView.values[0]+clip.y*_engineGBufferView.values[1]+clip.z*_engineGBufferView.values[2]+clip.w*_engineGBufferView.values[3];\nif(!_engineSurfaceFinite(homogeneous)||abs(homogeneous.w)<1e-8){_engineGBufferStore(index,invalid);return;}\nfloat3 worldPosition=homogeneous.xyz/homogeneous.w,delta=_engineGBufferView.values[4].xyz-worldPosition;float squared=dot(delta,delta);\nfloat3 worldViewDirection=_engineGBufferView.values[10].x!=0?-_engineGBufferView.values[5].xyz:delta/sqrt(max(squared,1e-16));\nif(!_engineSurfaceFinite(worldPosition)||!_engineSurfaceFinite(worldViewDirection)||!_engineSurfaceFinite(squared)||(_engineGBufferView.values[10].x==0&&squared<1e-16)){_engineGBufferStore(index,invalid);return;}\nfloat2 gbufferIdentity=float2(identity&65535u,identity>>16);");
         string Argument(ShaderParameter parameter)
         {

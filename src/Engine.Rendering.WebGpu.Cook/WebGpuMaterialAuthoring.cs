@@ -12,6 +12,11 @@ public static partial class WebGpuRenderAuthoring
         RenderAuthoringPlan plan, WebGpuShaderCooker cooker, string directory, WebGpuMaterialShaderSources? sources, CancellationToken token)
     {
         var products = new Dictionary<string, (WebGpuShaderResult, WebGpuShaderCliReceipt)>(StringComparer.Ordinal);
+        if (plan.InspectGBuffer() is not null)
+        {
+            if (sources is null) throw new WebGpuShaderCookException("WEBGPU_GBUFFER_HOST_SOURCES", "G-buffer raster requires the fixed Forward host source.");
+            return await CookGBufferMaterials(plan, cooker, directory, sources, token).ConfigureAwait(false);
+        }
         if (plan.InspectMaterialPrograms().Length > 0)
         {
             if (sources is null) throw new WebGpuShaderCookException("WEBGPU_MATERIAL_HOST_SOURCES", "Authored Materials require the fixed Forward and HDR host sources.");
@@ -75,6 +80,13 @@ public static partial class WebGpuRenderAuthoring
             writer.WriteStartArray("textures"); foreach (var texture in MaterialShaderAuthoring.TextureResources(material.Fragment))
             { writer.WriteStartObject(); writer.WriteString("name", texture.Name); writer.WriteString("semantic", texture.Semantic.ToString()); writer.WriteEndObject(); } writer.WriteEndArray();
             writer.WriteStartArray("fields"); foreach (var field in MaterialShaderAuthoring.FieldResources(material.Fragment)) writer.WriteStringValue(field.Name); writer.WriteEndArray();
+            if (plan.InspectGBuffer() is not null)
+            {
+                writer.WritePropertyName("artifact"); WebGpuGBufferShader.WriteArtifact(writer, result, receipt, vertex, vertexReceipt);
+                if (plan.InspectGBuffer()!.Layout.UsesSurfaceUv)
+                { var uv = products[material.Id + ":surface-uv"]; writer.WritePropertyName("surfaceUvArtifact"); WebGpuGBufferShader.WriteArtifact(writer, uv.Result, uv.Receipt); }
+                writer.WriteEndObject(); continue;
+            }
             writer.WriteStartObject("artifact"); writer.WriteString("wgsl", Path.GetFileName(receipt.WgslPath));
             writer.WriteString("wgslSha256", result.Manifest.WgslSha256); writer.WriteString("entryPoint", result.Manifest.EntryPoint);
             writer.WriteString("vertexWgsl", Path.GetFileName(vertexReceipt.WgslPath)); writer.WriteString("vertexWgslSha256", vertex.Manifest.WgslSha256); writer.WriteString("vertexEntryPoint", vertex.Manifest.EntryPoint);

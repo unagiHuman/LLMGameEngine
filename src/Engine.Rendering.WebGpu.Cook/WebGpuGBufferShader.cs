@@ -1,0 +1,149 @@
+using System.Text.Json;
+using Engine.Rendering;
+
+namespace Engine.Rendering.WebGpu.Cook;
+
+/// <summary>WebGPU adaptation of the shared lighting-free raster and same-view G-buffer reader.</summary>
+public static class WebGpuGBufferShader
+{
+    public const string LightingKernelAbi = GBufferLightingShaderAuthoring.BindingAbi;
+    public const string VertexAbi = "engine-webgpu-gbuffer-vertex-v1";
+    public const string RasterAbi = "engine-webgpu-gbuffer-raster-v1";
+    public const string LightingAbi = "engine-webgpu-gbuffer-lighting-v1";
+    public const string GuidesAbi = "engine-webgpu-gbuffer-guides-v1";
+    public const string SplitRasterAbi = "engine-webgpu-gbuffer-split-raster-v1";
+    public const string SurfaceUvRasterAbi = "engine-webgpu-gbuffer-uv-raster-v1";
+    public const string SurfaceUvAbi = "engine-webgpu-gbuffer-surface-uv-v1";
+    public const string BaseFragmentEntry = "fragmentGBufferBaseMain";
+    public const string SurfaceUvFragmentEntry = "fragmentGBufferUvMain";
+
+    public static string RasterSource(ShaderProgram fragment, ShaderProgram vertex, WebGpuMaterialShaderSources sources, RenderGBufferLayout layout)
+    {
+        string source = MaterialShaderAuthoring.WrapGBuffer(fragment, vertex, sources.ForwardSource, layout);
+        source = source.Replace("baseMap.Load(", "commonLoadBase(", StringComparison.Ordinal)
+            + "\nfloat4 commonLoadBase(int3 p) { float4 t=baseMap.Load(p);return float4(decodeSrgb(t.rgb),t.a); }\n";
+        var textures = MaterialShaderAuthoring.TextureResources(fragment);
+        for (int i = 0; i < textures.Length; i++)
+            if (textures[i].Semantic == ShaderSemantic.LinearColor)
+            {
+                string resource = "_engineMaterialTexture" + i, helper = "commonLoadMaterial" + i;
+                source = source.Replace(resource + ".Load(", helper + "(", StringComparison.Ordinal)
+                    + "\nfloat4 " + helper + "(int3 p) { float4 t=" + resource + ".Load(p);return float4(decodeSrgb(t.rgb),t.a); }\n";
+            }
+        return source;
+    }
+
+    /// <summary>Project the complete shared Surface evaluation into core MRT and a second full-precision UV raster.</summary>
+    public static string SplitRasterSource(ShaderProgram fragment, ShaderProgram vertex, WebGpuMaterialShaderSources sources, RenderGBufferLayout layout)
+    {
+        if (layout.ContentSha256 != RenderGBufferLayout.StandardHalfWithSurfaceUv.ContentSha256)
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_SPLIT_LAYOUT", "The split projection requires the exact shared StandardHalfWithSurfaceUv layout.");
+        if (fragment.EntryPoint is BaseFragmentEntry or SurfaceUvFragmentEntry || fragment.NativeFunctions.Any(f => f.Name is BaseFragmentEntry or SurfaceUvFragmentEntry))
+            throw new RenderContractException("GBUFFER_RESERVED_SYMBOL");
+        return RasterSource(fragment, vertex, sources, layout) + "\n" + """
+struct _engineWebGpuGBufferBaseOutput {
+    float4 plane0:SV_Target0;
+    float4 plane1:SV_Target1;
+    float4 plane2:SV_Target2;
+    uint objectId:SV_Target3;
+};
+[shader("fragment")]
+_engineWebGpuGBufferBaseOutput fragmentGBufferBaseMain(VertexOutput i) {
+    _engineGBufferOutput full=fragmentGBufferMain(i);
+    _engineWebGpuGBufferBaseOutput output;
+    output.plane0=full.plane0;output.plane1=full.plane1;output.plane2=full.plane2;output.objectId=full.objectId;
+    return output;
+}
+[[vk::binding(0,3)]] Texture2D<uint> _engineWebGpuGBufferCurrentIdentity;
+[shader("fragment")]
+float2 fragmentGBufferUvMain(VertexOutput i):SV_Target0 {
+    // Evaluate Surface and all derivatives before the lane-varying identity discard.
+    _engineGBufferOutput full=fragmentGBufferMain(i);
+    uint identity=_engineWebGpuGBufferCurrentIdentity.Load(int3(uint2(i.position.xy),0));
+    if(identity!=i.objectId)discard;
+    return full.plane3.xy;
+}
+""" + "\n";
+    }
+
+    public static ShaderProgram GuidesProgram()
+    {
+        var graph = new ShaderGraphBuilder(); var pixel = graph.CurrentPixel(graph.GBufferSurface());
+        graph.RegisterNative(new ShaderNativeFunction("commonGBufferGuide", ShaderValueType.Float4, ShaderSemantic.None,
+            [new("normal", ShaderValueType.Float3, ShaderSemantic.WorldNormal), new("roughness", ShaderValueType.Float, ShaderSemantic.None)],
+            "float4(normal, roughness)", [ShaderStage.Compute], []));
+        return graph.Build("commonGBufferGuides", graph.Call<ShaderFloat4>("commonGBufferGuide", null,
+            ShaderValue.From(pixel.Surface.Normal), ShaderValue.From(pixel.Surface.Roughness)));
+    }
+
+    public static ShaderProgram SurfaceUvProgram()
+    {
+        var graph = new ShaderGraphBuilder(); var surface = graph.GBufferSurface(); graph.CurrentPixel(surface);
+        graph.RegisterNative(new ShaderNativeFunction("commonGBufferSurfaceUv", ShaderValueType.Float4, ShaderSemantic.None,
+            [new("value", ShaderValueType.Float2, ShaderSemantic.None)], "float4(value,0,0)", [ShaderStage.Compute], []));
+        return graph.Build("commonSurfaceUv", graph.Call<ShaderFloat4>("commonGBufferSurfaceUv", null, ShaderValue.From(graph.SurfaceUv(surface))));
+    }
+
+    public static Task<WebGpuShaderResult> CookLightingAsync(WebGpuShaderCooker cooker, ShaderProgram program,
+        RenderGBufferLayout layout, bool guides = false, CancellationToken token = default, bool surfaceUv = false)
+    {
+        var generated = GBufferLightingShaderAuthoring.Generate(program);
+        if (!generated.Success) throw new WebGpuShaderCookException("WEBGPU_GBUFFER_IR_GENERATION", string.Join("; ", generated.Diagnostics.Select(d => d.Code)));
+        string source = GBufferLightingShaderAuthoring.Wrap(program, layout, generated);
+        // currentViewUniforms owns the existing WebGPU coordinate mapping; retain the shared reader's clip reconstruction.
+        return cooker.CookGeneratedAsync(new(source, GBufferLightingShaderAuthoring.EntryPoint, ShaderStage.Compute)
+        {
+            SourceName = "common-gbuffer-lighting.slang",
+            BindingAbi = (surfaceUv ? SurfaceUvAbi : guides ? GuidesAbi : LightingAbi) + ":" + layout.ContentSha256 + ":" + GBufferLightingShaderAuthoring.AbiFor(program)
+        }, generated.SourceMap, token);
+    }
+
+    internal static void ValidateLighting(WebGpuShaderResult result, ShaderProgram program, RenderGBufferLayout layout)
+    {
+        if (result.Manifest.Stage != "compute" || result.Manifest.EntryPoint != GBufferLightingShaderAuthoring.EntryPoint
+            || result.Manifest.RequiredLimits.WorkgroupX != 8 || result.Manifest.RequiredLimits.WorkgroupY != 8 || result.Manifest.RequiredLimits.WorkgroupZ != 1)
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The shared reader must retain its 8x8x1 compute entry.");
+        var expected = new Dictionary<(int, int), (string Kind, int Size)>
+        {
+            [(0, 0)] = ("storage-buffer", 0), [(0, 1)] = ("uniform-buffer", 176), [(0, 2)] = ("sampled-texture", 0),
+            [(0, 3)] = ("sampled-texture", 0), [(0, 31)] = ("uniform-buffer", 16), [(2, 0)] = ("uniform-buffer", 320)
+        };
+        for (int i = 0; i < layout.ColorAttachmentCount; i++) expected.Add((0, 4 + i), ("sampled-texture", 0));
+        if (MaterialLighting.RequiresLights(program)) expected.Add((2, 6), ("uniform-buffer", RenderLighting.LightBufferBytes));
+        foreach (var b in result.Manifest.Bindings)
+            if (!expected.TryGetValue((b.Group, b.Binding), out var e) || b.Kind != e.Kind || b.MinBindingSize != e.Size
+                || b.Group == 0 && b.Binding == 3 && !b.WgslType.Contains("u32", StringComparison.Ordinal))
+                throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "Unexpected G-buffer reader binding " + b.Group + "/" + b.Binding + ".");
+        var bindings = result.Manifest.Bindings.Select(b => (b.Group, b.Binding)).ToHashSet();
+        if (!Enumerable.Range(0, 4 + layout.ColorAttachmentCount).All(i => bindings.Contains((0, i))))
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The shared guards require output, View, Depth, Identity and every Surface plane.");
+        if (!bindings.Contains((0, 31)) || GBufferLightingShaderAuthoring.UserUniforms(program).Length > 0 && !bindings.Contains((2, 0)))
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "Required extent or author Uniform binding is missing.");
+        if (MaterialLighting.RequiresLights(program) && !bindings.Contains((2, 6)))
+            throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The authored sceneLights operation requires its exact owned 1040-byte Uniform at group2/binding6.");
+    }
+
+    internal static void WriteArtifact(Utf8JsonWriter writer, WebGpuShaderResult result, WebGpuShaderCliReceipt receipt,
+        WebGpuShaderResult? vertex = null, WebGpuShaderCliReceipt? vertexReceipt = null, int? outputChannels = null)
+    {
+        var m = result.Manifest;
+        writer.WriteStartObject(); writer.WriteString("wgsl", Path.GetFileName(receipt.WgslPath)); writer.WriteString("wgslSha256", m.WgslSha256);
+        writer.WriteString("entryPoint", m.EntryPoint); writer.WriteString("stage", m.Stage); writer.WriteString("sourceBindingAbi", m.BindingAbi);
+        if (outputChannels is { } channels) writer.WriteNumber("outputChannels", channels);
+        if (vertex is not null && vertexReceipt is not null)
+        {
+            writer.WriteString("vertexWgsl", Path.GetFileName(vertexReceipt.WgslPath)); writer.WriteString("vertexWgslSha256", vertex.Manifest.WgslSha256);
+            writer.WriteString("vertexEntryPoint", vertex.Manifest.EntryPoint);
+        }
+        writer.WriteStartArray("bindings");
+        foreach (var b in m.Bindings)
+        { writer.WriteStartObject(); writer.WriteString("name", b.Name); writer.WriteNumber("group", b.Group); writer.WriteNumber("binding", b.Binding); writer.WriteString("kind", b.Kind); writer.WriteString("wgslType", b.WgslType); writer.WriteNumber("minBindingSize", b.MinBindingSize); writer.WriteEndObject(); }
+        writer.WriteEndArray(); writer.WriteStartArray("fragmentOutputs");
+        foreach (var o in m.FragmentOutputs)
+        { writer.WriteStartObject(); writer.WriteString("name", o.Name); writer.WriteNumber("location", o.Location); writer.WriteString("format", o.Format); writer.WriteEndObject(); }
+        writer.WriteEndArray(); writer.WriteStartObject("requiredLimits"); var l = m.RequiredLimits;
+        writer.WriteNumber("bindGroups", l.BindGroups); writer.WriteNumber("storageBuffersPerStage", l.StorageBuffersPerStage); writer.WriteNumber("uniformBuffersPerStage", l.UniformBuffersPerStage);
+        writer.WriteNumber("sampledTexturesPerStage", l.SampledTexturesPerStage); writer.WriteNumber("samplersPerStage", l.SamplersPerStage); writer.WriteNumber("vertexAttributes", l.VertexAttributes);
+        writer.WriteNumber("workgroupX", l.WorkgroupX); writer.WriteNumber("workgroupY", l.WorkgroupY); writer.WriteNumber("workgroupZ", l.WorkgroupZ); writer.WriteEndObject(); writer.WriteEndObject();
+    }
+}

@@ -7,10 +7,11 @@ public static class RenderSurfaceSampling
     public const string RoughnessKind = "roughness2D";
     public const string NormalBufferKind = "normalBuffer";
     public const string RoughnessBufferKind = "roughnessBuffer";
+    public const string SurfaceUvBufferKind = "surfaceUvBuffer";
     public const string ResourceId = "surface-data";
     public const string BufferResourceId = "deferred-guide-buffer";
-    public static bool IsBufferResource(string kind) => kind is NormalBufferKind or RoughnessBufferKind;
-    public static bool IsSurfaceResource(string kind) => kind is NormalKind or RoughnessKind or NormalBufferKind or RoughnessBufferKind;
+    public static bool IsBufferResource(string kind) => kind is NormalBufferKind or RoughnessBufferKind or SurfaceUvBufferKind or RenderLayerSampling.DepthBufferKind;
+    public static bool IsSurfaceResource(string kind) => kind is NormalKind or RoughnessKind || IsBufferResource(kind);
     public static bool RequiresBuffer(ShaderProgram program) => program.Resources.Any(r => IsBufferResource(r.Kind));
     public static bool RequiresImage(ShaderProgram program) => program.Resources.Any(r => r.Kind is NormalKind or RoughnessKind);
     public static bool IsStorageSample(string kind) => kind is "colorBuffer" or "storageBuffer" || IsBufferResource(kind);

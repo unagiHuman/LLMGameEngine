@@ -15,6 +15,7 @@ public sealed class WebGpuShaderCooker : IDisposable
     private readonly string cacheDirectory;
     private readonly string compilerSha256;
     private readonly string toolchainSha256;
+    private readonly string[] compilerFiles;
     private readonly (string Path, long Length, DateTime Modified)[] toolFiles;
     private readonly NativeSlangCompiler? native;
     private readonly string backend;
@@ -33,9 +34,7 @@ public sealed class WebGpuShaderCooker : IDisposable
         RefuseRedirected(this.cacheDirectory);
         compilerSha256 = Hash(File.ReadAllBytes(this.compilerPath));
         string compilerDirectory = Path.GetDirectoryName(this.compilerPath)!;
-        string[] files = Directory.GetFiles(compilerDirectory, "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetExtension(f) is ".dll" or ".exe" or ".slang" or ".slang-module" ||
-                f.Contains("slang-standard-module", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+        string[] files = compilerFiles = CompilerFiles(this.compilerPath);
         backend = nativeBridgePath is null ? "slang-cli" : "slang-native-api";
         options = nativeBridgePath is null ? "wgsl;-O2;slangc-default-column-major" : NativeSlangCompiler.Options;
         bridgeSha256 = nativeBridgePath is null ? "" : Hash(File.ReadAllBytes(Path.GetFullPath(nativeBridgePath)));
@@ -52,7 +51,6 @@ public sealed class WebGpuShaderCooker : IDisposable
         string entryPoint, string sourceBindingAbi = "engine-shader-function-v1", CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(program);
-        ValidateProgramFeatures(program);
         ShaderBuildResult generated = ShaderCompiler.Generate(program, bindingAbi: sourceBindingAbi);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         var request = new WebGpuShaderRequest(generated.GeneratedSource + "\n" + stageWrapper, entryPoint, program.Stage)
@@ -64,7 +62,7 @@ public sealed class WebGpuShaderCooker : IDisposable
     public Task<WebGpuShaderResult> CookAuthoringProgramAsync(ShaderProgram program, bool colorPass,
         bool packedBuffers = false, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(program); ValidateProgramFeatures(program);
+        ArgumentNullException.ThrowIfNull(program);
         ShaderBuildResult generated = colorPass ? ColorShaderAuthoring.Generate(program, packedBuffers) : ComputeShaderAuthoring.Generate(program, packedBuffers);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         string wrapped = colorPass ? ColorShaderAuthoring.Wrap(program, generated) : ComputeShaderAuthoring.Wrap(program, generated);
@@ -73,20 +71,36 @@ public sealed class WebGpuShaderCooker : IDisposable
         return CookCoreAsync(request, generated.SourceMap, cancellationToken);
     }
 
-    private static void ValidateProgramFeatures(ShaderProgram program)
+    /// <summary>Cook a common Pass with its WebGPU Uniform and deduplicated physical sample layout.</summary>
+    public Task<WebGpuShaderResult> CookAuthoringProgramAsync(RenderAuthoringPass pass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default)
     {
-        if (program.UsesFoldRanges || program.UsesOutlinedComputeValidation || program.UsesOutlinedComputeNativeFunctions)
-            throw Fail("WEBGPU_IR_FEATURE_UNVERIFIED", "Fold and outlined validation/native functions retain their verified Windows target until Web validation is added.");
+        ArgumentNullException.ThrowIfNull(pass);
+        ShaderProgram program = pass.Program ?? throw Fail("WEBGPU_AUTHORING_PROGRAM", "An authored Shader or Compute Pass is required.");
+        WebGpuRenderResourceLayout layout = WebGpuRenderResourceLayout.Create(pass);
+        bool colorPass = pass.Kind == "shader";
+        ShaderBuildResult generated = colorPass ? ColorShaderAuthoring.Generate(program, packedBuffers) : ComputeShaderAuthoring.Generate(program, packedBuffers);
+        if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+        string wrapped = colorPass ? ColorShaderAuthoring.Wrap(program, generated) : ComputeShaderAuthoring.Wrap(program, generated);
+        string lowered = WebGpuAuthoringWrapper.Lower(wrapped, generated, layout);
+        var request = new WebGpuShaderRequest(lowered, "authoredMain", ShaderStage.Compute)
+        { BindingAbi = WebGpuAuthoringWrapper.BindingAbi(ArtifactAbi + ":" + generated.Manifest!.BindingAbi, layout) };
+        return CookCoreAsync(request, generated.SourceMap, cancellationToken);
     }
 
     public Task<WebGpuShaderResult> CookAsync(WebGpuShaderRequest request, CancellationToken cancellationToken = default)
         => CookCoreAsync(request, [], cancellationToken);
+
+    internal Task<WebGpuShaderResult> CookGeneratedAsync(WebGpuShaderRequest request, ShaderSourceMapEntry[] sourceMap, CancellationToken cancellationToken)
+        => CookCoreAsync(request, sourceMap, cancellationToken);
 
     private async Task<WebGpuShaderResult> CookCoreAsync(WebGpuShaderRequest request, ShaderSourceMapEntry[] sourceMap, CancellationToken token)
     {
         var elapsed = Stopwatch.StartNew();
         ObjectDisposedException.ThrowIf(disposed, this);
         Validate(request);
+        if (!CompilerFiles(compilerPath).SequenceEqual(compilerFiles))
+            throw Fail("WEBGPU_TOOLCHAIN_CHANGED", "The compiler distribution file set changed during this cooker session. Construct a fresh cooker before continuing.");
         foreach (var file in toolFiles)
         {
             var info = new FileInfo(file.Path);
@@ -170,6 +184,24 @@ public sealed class WebGpuShaderCooker : IDisposable
         return new(wgsl, reflection, manifest, new(false, 1, native is null ? 1 : 0, compile.Elapsed.TotalMilliseconds, elapsed.Elapsed.TotalMilliseconds)
         { FrontendLoads = nativeOutput?.FrontendLoads ?? 0, LinkInvocations = nativeOutput?.LinkInvocations ?? 0,
             TargetEmissions = nativeOutput?.TargetEmissions ?? 0, RetainedModules = nativeOutput?.RetainedModules ?? 0, GlobalRecycles = nativeOutput?.GlobalRecycles ?? 0 });
+    }
+
+    // Unix distributions keep the executable in bin/ and shared compiler libraries in lib/.
+    // Include versioned .so files and the extensionless executable in both cache identity and session guards.
+    private static string[] CompilerFiles(string compiler)
+    {
+        string bin = Path.GetDirectoryName(compiler)!;
+        var roots = new List<string> { bin };
+        if (Path.GetFileName(bin) == "bin")
+        {
+            string lib = Path.Combine(Path.GetDirectoryName(bin)!, "lib");
+            if (Directory.Exists(lib)) roots.Add(lib);
+        }
+        return roots.Where(Directory.Exists).SelectMany(root => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            .Where(file => file == compiler || Path.GetExtension(file) is ".dll" or ".exe" or ".slang" or ".slang-module" or ".so" or ".dylib"
+                || Path.GetFileName(file).Contains(".so.", StringComparison.Ordinal)
+                || file.Contains("slang-standard-module", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
     private async Task CompileCliAsync(WebGpuShaderRequest request, string sourceRoot, string candidate,
