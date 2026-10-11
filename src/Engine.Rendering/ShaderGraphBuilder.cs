@@ -132,7 +132,7 @@ public sealed partial class ShaderGraphBuilder
         ShaderSourceSpan? source = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         var binding = Own(resource);
-        if (binding.Kind != "depth2D") throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleDepth requires a depth2D resource.", actual: binding.Kind);
+        if (binding.Kind is not ("depth2D" or RenderIdentitySampling.Kind)) throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE", "SampleDepth requires depth2D or identityDepth2D.", actual: binding.Kind);
         int coordinate = Own(uv).Id;
         return Append<ShaderFloat>(ShaderOperation.Sample2D, ShaderSemantic.None, [coordinate, Constant(0f, source, file, line).NodeId], [], binding.Name, Source(source, file, line));
     }

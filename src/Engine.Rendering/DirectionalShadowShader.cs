@@ -86,7 +86,7 @@ public static partial class MaterialShaderAuthoring
         // Existing Material products retain their exact original source and inlining.
         source=source.Replace("float _engine","[noinline] float _engine",StringComparison.Ordinal);
         int slot=Array.FindIndex(program.Resources,r=>RenderShadowSampling.IsShadow(r.Kind));
-        int extra=5+program.Resources.Length+(RenderMotionSampling.RequiresMotion(program)?1:0);
+        int extra=5+program.Resources.Length+(RenderMotionSampling.RequiresMotion(program)?1:0)+RenderIdentitySampling.DescriptorCount(program);
         for(int i=3;i>=0;i--)source=source.Replace("_engineMaterialShadowMap"+i,"sampleResource"+(i==0?slot:extra+i-1),StringComparison.Ordinal);
         source=source.Replace("_engineMaterialShadowMap","sampleResource"+slot,StringComparison.Ordinal).Replace("_engineSurfaceFinite","_engineSampleFinite",StringComparison.Ordinal).Replace("_engineSurfaceInvalid","_engineSampleInvalid",StringComparison.Ordinal);
         source=System.Text.RegularExpressions.Regex.Replace(source,@"_engineMaterialShadowParameters\.values\[(\d+)\]",m=>{int start=offset+4*int.Parse(m.Groups[1].Value,System.Globalization.CultureInfo.InvariantCulture);return "float4("+string.Join(',',Enumerable.Range(start,4).Select(v=>"uniformValues["+v+"]"))+")";});

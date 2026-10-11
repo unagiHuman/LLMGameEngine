@@ -41,6 +41,7 @@ param(
     [ValidateSet('Reference','Legacy')][string]$CoastalQuality = 'Reference',
     [ValidateSet('Auto','Legacy','SunSky')][string]$FoamLighting = 'Auto',
     [ValidateSet('Auto','Legacy','SunSky')][string]$WaterLighting = 'Auto',
+    [ValidateSet('Auto','Raster','Legacy')][string]$FoamSubmersion = 'Auto',
     [ValidateSet('Legacy','Shared')][string]$OpticalReuse = 'Legacy',
     [ValidateSet('Legacy','Shared')][string]$GridCoordinateReuse = 'Legacy',
     [ValidateSet('Exact','Baked')][string]$RefractionHeight = 'Exact',
@@ -117,7 +118,7 @@ if ($CaptureTensors.Count -gt 0) { $tidalArgs += @('--capture-tensors',($Capture
 $tidalOptions = @('ENGINE_SHOWCASE_PIPELINED_PRESENT','ENGINE_SHOWCASE_FRAME_TIMINGS','ENGINE_GPU_PROFILE_DIRECTORY',
     'TIDAL_CLOUD_RECONSTRUCTION','TIDAL_CLOUD_APPEARANCE','TIDAL_SHORE_LAYER_DIAGNOSTIC','TIDAL_WATER_DIAGNOSTIC','TIDAL_SHADOW_DIAGNOSTIC','TIDAL_AIR_MODE','TIDAL_AIR_QUALITY','TIDAL_SHADOW_FILTER','TIDAL_CLOUD_QUALITY',
     'TIDAL_SURF_PACKET','TIDAL_WATERLINE_CLUMPS','TIDAL_SOLAR_REFLECTION','TIDAL_FINE_WAVE_QUALITY','TIDAL_GEOMETRY_DETAIL','TIDAL_GEOMETRY_GRID','TIDAL_GEOMETRY_TRACKING','TIDAL_SURFACE_TIME_MODEL','TIDAL_FOAM_TRANSPORT','TIDAL_FOAM_DEFORMATION','TIDAL_LENS_MODE','TIDAL_LENS_QUALITY','TIDAL_CAMERA_MOTION','TIDAL_REFERENCE_VIEW',
-    'TIDAL_LIGHTING_PRESET','TIDAL_COAST_QUALITY','TIDAL_FOAM_LIGHTING','TIDAL_WATER_LIGHTING','TIDAL_OPTICAL_REUSE','TIDAL_GRID_COORDINATE_REUSE','TIDAL_REFRACTION_HEIGHT',
+    'TIDAL_LIGHTING_PRESET','TIDAL_COAST_QUALITY','TIDAL_FOAM_LIGHTING','TIDAL_WATER_LIGHTING','TIDAL_FOAM_SUBMERSION','TIDAL_OPTICAL_REUSE','TIDAL_GRID_COORDINATE_REUSE','TIDAL_REFRACTION_HEIGHT',
     'TIDAL_CAUSTIC_QUALITY','TIDAL_CAUSTIC_SURFACE','TIDAL_CAUSTIC_NATIVE_OUTLINING','TIDAL_REFRACTION_BOUNDARY','TIDAL_WATER_TEMPORAL','DOTNET_CLI_HOME','NUGET_PACKAGES')
 $tidalPrevious = @{}
 foreach ($tidalOption in $tidalOptions) { $tidalPrevious[$tidalOption] = [Environment]::GetEnvironmentVariable($tidalOption,'Process') }
@@ -152,6 +153,7 @@ try {
     [Environment]::SetEnvironmentVariable('TIDAL_COAST_QUALITY',$CoastalQuality,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_FOAM_LIGHTING',$FoamLighting,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_WATER_LIGHTING',$WaterLighting,'Process')
+    [Environment]::SetEnvironmentVariable('TIDAL_FOAM_SUBMERSION',$FoamSubmersion,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_OPTICAL_REUSE',$(if ($OpticalReuse -eq 'Shared') { '1' } else { '0' }),'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_GRID_COORDINATE_REUSE',$(if ($GridCoordinateReuse -eq 'Shared') { '1' } else { '0' }),'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_REFRACTION_HEIGHT',$RefractionHeight,'Process')
@@ -189,6 +191,7 @@ try {
             coastalQualityRequested=$CoastalQuality; coastalQualityScope='Reference adds an explicit distant background ocean, smooth asymmetric coastal crests and localized crest foam; Legacy retains the previous recipe. Underwater keeps the existing mean-plane composition.';
             foamLightingRequested=$FoamLighting; foamLightingScope='SunSky authors unpremultiplied foam radiance from the same solar irradiance, geometry Shadow and positive six-axis baked Sky approximation. Coverage is applied once. Auto selects this for Reference Surface; Legacy keeps fixed RGB.';
             waterLightingRequested=$WaterLighting; waterLightingScope='SunSky authors the Beer-Lambert scattering source and a bounded local crest-slab single-scattering contribution before Fresnel/foam. Uses the same Sun, baked Sky and geometry Shadow; not an underside intersection or multiple-scattering solver.';
+            foamSubmersion=$FoamSubmersion; foamSubmersionScope='Raster recognizes the same-frame water-excluded background foam by its exact ObjectId at the snapped donor Depth texel. It skips only the static seabed match for that donor, retaining water-front visibility, strict ray/depth confidence and the existing donor-distance Beer-Lambert path. Camera submersion, underside exit and TIR are separate work.';
             geometryGrid=$GeometryGrid; opticalReuse=$OpticalReuse; gridCoordinateReuse=$GridCoordinateReuse; refractionHeight=$RefractionHeight;
             causticQuality=$CausticQuality; causticSurface=$CausticSurface; causticNativeOutlining=$CausticNativeOutlining; refractionBoundary=$RefractionBoundary; waterTemporal=$WaterTemporal; captureTensors=$CaptureTensors;
             opticalReuseEnvironment=$(if ($OpticalReuse -eq 'Shared') { '1' } else { '0' }); gridCoordinateReuseEnvironment=$(if ($GridCoordinateReuse -eq 'Shared') { '1' } else { '0' });

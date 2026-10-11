@@ -17,7 +17,7 @@ public sealed partial class ShaderGraphBuilder
         ShaderExpr<ShaderBool> enabled,ShaderExpr<ShaderFloat> fallback,ShaderSourceSpan? source=null)
     {
         var binding=Own(resource);
-        if(binding.Kind!="depth2D")throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleDepthWhen requires depth2D.");
+        if(binding.Kind is not ("depth2D" or RenderIdentitySampling.Kind))throw ShaderErrors.Fail("SHADER_RESOURCE_TYPE","SampleDepthWhen requires depth2D or identityDepth2D.");
         return Append<ShaderFloat>(ShaderOperation.Sample2DWhen,ShaderSemantic.None,
             [Own(uv).Id,Constant(0f).NodeId,Own(enabled).Id,Own(fallback).Id],[],binding.Name,source??new("<SampleDepthWhen>"));
     }

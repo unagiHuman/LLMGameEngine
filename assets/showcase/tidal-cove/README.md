@@ -1,5 +1,7 @@
 # Tidal Cove — 公開C#で組み立てる海の統合Scene
 
+2026-10-11：[動く実波面と閉泡の部分水没](../../../plans/ocean-foam-submersion-progress.md)／[公開Depth・exact Identity](../../../spec/deferred-layer-identity-v1.md)。同frameの水／背景rasterと泡IDを既存光路・Film coverageへ接続し、露出泡はopaqueを保持。新image／Pass／History0、24Pass／4History・既存上限維持。GPU測定v4は343凍結Sourceの32変更、Rendering3.80／Vulkan7.17秒・警告0error0、他21runtimeファイル再利用。最終v5は旧Layerログ表示の互換だけをCPU確認。CPU旧4／新12の3構成IR・Source・Uniform一致と最終小GPU36、owned cold・不正候補の旧状態保持・回収を確認。stage-v2の実1080p共有600Present／Camera599・通常画像転送0・全回収、Color1307nodes／Native32／resources8。GPU25.003ms／Draw30.439ms・native同量、安定60未達。[実GIF](../../../artifacts/ocean-foam-submersion/recording/foam-submersion.gif)。次の画質は粗い輪郭・孔縁と自然な崩れ、水際の時間品質。Camera水没／裏側・隠れたfirst-hit、参照品質／owned8MiB／全root・SDK・AOT・他Targetは残務。以下は履歴。
+
 2026-10-11：[CPU閉泡の前成功形状Motion](../../../plans/ocean-foam-motion-progress.md)／[公開C#・容量契約](../../../spec/cpu-deformation-motion-v1.md)。固定indexの旧World頂点を現在三角形でperspective補間し、既存Motion ComputeとTemporalへ接続。旧UV/32byte頂点・24Pass/4History・上限維持。公開Layer別layout/products・schema5/Plan29、明示ReleaseCookCacheで32製品/64MiB保持、共有Material Shadowのowner計上を修正。最終v6はRendering105/Vulkan236入力の25変更・他21runtimeファイル再利用、Build3.96/7.57秒・警告0error0。CPU49は同4Sourceのv3、小GPU59は最終v6を区別し、重複UV/移動/失敗旧baseline/owned cold/独立Draw拒否・回収を確認。stage-v3/moving-v4の実1080p共有600Present・Camera599・通常画像転送0・全回収、owner論理253.382MiBで256MiB内。GPU25.023ms/Draw30.452ms・tracked+17.57MiB・初回57.07秒、安定60未達。[実GIF](../../../artifacts/ocean-foam-motion/recording/foam-motion.gif)。次は動く実波面との部分水没。細い泡形状/参考品質、snapshot/upload/退役stream、owned8MiB・全root/SDK/AOT/他Targetは残務。以下は履歴。
 
 
@@ -94,6 +96,7 @@
 | `-OpticalReuse`／`-GridCoordinateReuse` | `Legacy`／`Legacy` | `Shared`でそれぞれの再利用候補を明示する。今回の比較で高速化を確認できていないため既定へ採用しない。 |
 | `-CausticQuality` | Shallows通常表示は`Sharp`、他は`Legacy` | 非負・mass保存の二次Filter、36.08mm幅と解像できる源帯域を選ぶ。12.5cm格子で細い集光線を再現したとはしない。 |
 | `-RefractionBoundary` | Shallows通常表示は`SurfaceMatched`、他は`Legacy` | 同水底の広域fieldとscreen donorを照合する。上面fieldで側面を判定できない5岩の近傍は既存strict donor検査を使う。`DonorOnly`／`WorldOnly`で切り分け可能。 |
+| `-FoamSubmersion` | `Auto` | 閉泡ありで`Raster`、なしで`Legacy`。新接続は`SurfaceMatched`のみで、同frameの背景Depth／exact ObjectIdへ既存光路とFilm coverageを接続する。露出した泡はopaque表示を保つ。明示Rasterで閉泡なしは拒否。Camera水没／裏側・隠れたfirst-hitは後続。 |
 | `-WaterTemporal` | Shallows通常表示は`FineWave`、他は`Legacy` | 既存Historyへ細波Normalを保存し、変化時に過去色を弱める。Depth／ID／Motion・4Historyを維持する。 |
 | `-CausticNativeOutlining` | `FunctionCalls` | 広域fieldを使うmappingだけ、選択した3純式Nativeの呼出しを保持する。`Legacy`は従来inlineで、現rich構成はSPIR-V1MiB超過となりうる。 |
 

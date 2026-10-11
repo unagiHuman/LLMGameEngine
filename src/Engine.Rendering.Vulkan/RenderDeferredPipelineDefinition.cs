@@ -156,6 +156,8 @@ public sealed class RenderDeferredPipelineDefinition
         }
         foreach (var sample in plan.Passes.SelectMany(p => p.Samples.Values).Where(s => s.Kind == "depth2D" && s.Resource != "depth"))
             if (!Layers.Values.Any(layer => layer.DepthResourceId == sample.Resource)) throw new RenderContractException("DEFERRED_LAYER_DEPTH_RESOURCE: " + sample.Resource);
+        foreach(var sample in plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.IdentityProducer is not null))
+            if(!Layers.Values.Any(layer=>layer.DepthResourceId==sample.IdentityProducer!.DepthResourceId&&layer.IdentityResourceId==sample.IdentityProducer.ObjectIdResourceId))throw new RenderContractException("DEFERRED_LAYER_IDENTITY_DECLARATION");
         if (GuideStorage == RenderDeferredGuideStorage.GBufferImage && plan.UsesBufferGuides)
             throw new RenderContractException("DEFERRED_DIRECT_GUIDE_IMAGE_REQUIRED: use Normal/Roughness image handles");
         foreach (var pass in plan.Passes)

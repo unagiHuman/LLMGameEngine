@@ -235,6 +235,9 @@ internal static class TidalCoveSourceInspection
             ["foamCohortGeometryMaximumHeightMetres"] = scene.ContinuousCrest ? TidalCovePipeline.FoamCohortMaximumHeight : 0,
             ["foamCohortGeometryFootprintMetres"] = scene.ContinuousCrest ? 2 * 24f / 112 : 0,
             ["opaqueShoreFoamClumps"] = scene.OpaqueShoreFoamClumps ? 1 : 0,
+            ["shoreFoamRasterSubmersion"] = scene.OpaqueShoreFoamClumps
+                && TidalCovePipeline.RefractionBoundary == TidalRefractionBoundary.SurfaceMatched
+                && TidalCovePipeline.ReadFoamSubmersion(true) == TidalFoamSubmersion.Raster ? 1 : 0,
             ["shoreFoamClumpVertices"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.VertexCount : 0,
             ["shoreFoamClumpIndices"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.IndexCount : 0,
             ["shoreFoamStrands"] = scene.OpaqueShoreFoamClumps ? ShoreFoamClumpRecipe.StrandCount : 0,
@@ -463,6 +466,11 @@ internal static class TidalCoveSourceInspection
             ["shoreFoamMotion"] = scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled
                 ? "Explicit fixed-topology CPU vertex correspondence: owner-completed private positions/indices, prior World, current-triangle perspective interpolation then prior Camera projection. No UV identity or elapsed-clock approximation. CPU/GPU1 single-instance; new RGBA32F attachment per producer; same existing Motion Compute/4History. Cold/reset/topology/incarnation reject correspondence, with normal donor/color/Normal checks retained. Ordinary rigid meshes keep fallback. Previous cache is not saved."
                 : "Legacy: opaque closed clumps explicitly reject appearance History; no prior deformation Motion.",
+            ["shoreFoamSubmersion"] = scene.OpaqueShoreFoamClumps
+                && TidalCovePipeline.RefractionBoundary == TidalRefractionBoundary.SurfaceMatched
+                && TidalCovePipeline.ReadFoamSubmersion(true) == TidalFoamSubmersion.Raster
+                ? "Same-frame current water/background raster Depth and exact low16/high16 donor ObjectId. Visible foam donors bypass only the additional static-seabed comparison. Existing ray/depth confidence and Beer-Lambert path remain; same-UV foam receives full active-water coverage. Air-side visible intersection, not hidden first-hit, closed-volume inside/outside or deformed underwater exit."
+                : "Legacy: static-seabed donor policy and original Film coverage.",
             ["waterlineFoam"] = scene.ContinuousCrest
                 ? "Continuous tall rim uses the same-frame curved Wash Leading q2.65-4.6m and pre-lift wet/land support; exact gradients add <=14cm fresh relief. Retained thin contact does not receive that tall rim: its transported tail relief and closed strand bodies remain separate. Float4 field x/y/z/w=support*lobe/original depth/fresh Wash Leading/ground; rim height=x*.14m. Same raster triangle and active-water Graph.When. Only fresh z support.20-.70 fills dense centers; older pores use transported material coordinates. Same atlas/History/Pass counts; Film receives foam once. Authored relief, not a fluid/gas solver."
                 : "Off: original foam and Film composition preserved.",

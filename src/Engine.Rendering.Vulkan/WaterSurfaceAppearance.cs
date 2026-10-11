@@ -52,6 +52,12 @@ public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromPosition(RenderS
 /// No additional texture, normal dependency or hidden contact query is introduced.</summary>
 public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromFoam(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat> foamCoverage);
+/// <summary>Finite [0,1] compositing coverage with current refraction donor evidence and final foam.
+/// Evaluated eagerly at inactive pixels too. Donor identity is optional unless explicitly requested.
+/// This changes only coverage between complete water radiance and same-UV background, not visibility,
+/// refraction confidence or the optical path. The result cannot make rejected water active.</summary>
+public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromDonor(RenderShaderBuilder shader,
+    WaterSurfaceRefractionDonorContext donor, ShaderExpr<ShaderFloat> foamCoverage);
 
 /// <summary>Explicit game-authored appearance on the ordinary water passes. No additional buffer/History is required.
 /// Normal returns a finite nonzero WorldNormal; FoamCoverage returns finite coverage in [0,1].
@@ -85,6 +91,10 @@ public sealed record WaterSurfaceAppearance
     /// <summary>Explicit alternative using the already resolved Signal.w. Mutually exclusive with
     /// the other coverage callbacks; guarded on inactive pixels and diagnostics as well.</summary>
     public WaterSurfaceCoverageFromFoam? SurfaceCoverageFromFoam { get; init; }
+    /// <summary>Explicit alternative to the other coverage callbacks, using the same refraction
+    /// context as donor surface confidence. Reuses the existing coverage guard/Pass; no new resource.
+    /// Null preserves the old graph. Identity requires ReadRefractionDonorIdentity=true.</summary>
+    public WaterSurfaceCoverageFromDonor? SurfaceCoverageFromDonor { get; init; }
     /// <summary>Explicitly composite rejected water pixels from the declared same-UV background
     /// instead of the primary surface Color. This covers facing/depth/monotonicity rejection, not
     /// failed numeric contracts; eager guards and structural diagnostics are unchanged.
@@ -113,6 +123,11 @@ public sealed record WaterSurfaceAppearance
     /// reconstructed World position and linear View depth. It retains strict depth/ray validity;
     /// numerical context and result are eager even at inactive pixels. Null preserves the old graph.</summary>
     public WaterSurfaceRefractionDonorSurfaceConfidence? RefractionDonorSurfaceConfidence { get; init; }
+    /// <summary>Read the water-excluded background's exact current ObjectId at the accepted Depth texel.
+    /// Exposes DonorIdentity on the surface-confidence context. Depth and identity share one declared
+    /// sampled resource; no image, Pass, Motion table or History is allocated. Requires an authored
+    /// Deferred background Identity. False retains the previous Shader graph and bindings.</summary>
+    public bool ReadRefractionDonorIdentity { get; init; }
     /// <summary>Explicitly share the authored fallback/accepted Beer-Lambert transmittance and Fresnel terms
     /// in the existing Color graph. Expressions and invalid-value guards remain eager, including inactive
     /// pixels; no resource, Pass or History is added. False preserves the previous IR and generated Source.
@@ -135,7 +150,8 @@ public sealed record WaterSurfaceAppearance
         if (FoamCoverage is not null && FoamCoverageWithVisibility is not null)
             throw new RenderContractException("WATER_FOAM_COVERAGE_CONFLICT");
         if ((SurfaceCoverage is not null ? 1 : 0) + (SurfaceCoverageFromPosition is not null ? 1 : 0)
-            + (SurfaceCoverageFromFoam is not null ? 1 : 0) > 1)
+            + (SurfaceCoverageFromFoam is not null ? 1 : 0)
+            + (SurfaceCoverageFromDonor is not null ? 1 : 0) > 1)
             throw new RenderContractException("WATER_SURFACE_COVERAGE_CONFLICT");
         if (!float.IsFinite(RefractionEdgeFadeUv) || RefractionEdgeFadeUv is < .00001f or > .25f
             || !float.IsFinite(RefractionRayErrorWorldUnits) || RefractionRayErrorWorldUnits is < .00001f or > 100
@@ -234,10 +250,14 @@ public static partial class WaterSurfaceAuthoring
         ShaderExpr<ShaderFloat4> reflection, ShaderSampled2D backgroundColour, WaterSurfaceOptions options,
         ShaderExpr<ShaderFloat3> absorption, ShaderExpr<ShaderFloat3> scatter, ShaderExpr<ShaderFloat3> foamColour,
         ShaderExpr<ShaderFloat> ior, ShaderExpr<ShaderFloat> convention, ShaderExpr<ShaderFloat3> geometricNormal,
-        ShaderExpr<ShaderFloat> waterDepth, ShaderExpr<ShaderFloat3>? transmissionRadiance = null)
+        ShaderExpr<ShaderFloat> waterDepth, out WaterSurfaceRefractionDonorContext donorContext,
+        ShaderExpr<ShaderFloat3>? transmissionRadiance = null)
     {
         var g = b.Graph;
-        var bgDepth = b.Depth("waterConfidenceDepth", background.Depth);
+        var bgDepth = appearance.ReadRefractionDonorIdentity
+            ? b.Identity("waterConfidenceDepth", background.Identity
+                ?? throw new RenderContractException("WATER_REFRACTION_BACKGROUND_IDENTITY_REQUIRED"))
+            : b.Depth("waterConfidenceDepth", background.Depth);
         var acceptedTexelUv = RenderViewShader.TexelUv(g, acceptedUv);
         var acceptedDepth = g.SampleDepthWhen(bgDepth, acceptedTexelUv, active, g.Constant(1f));
         var fallbackDepth = g.SampleDepth(bgDepth, uv);
@@ -280,10 +300,16 @@ public static partial class WaterSurfaceAuthoring
         if (appearance.RefractionDonorConfidence is { } donorConfidence)
             confidence = g.Multiply(confidence, AppearanceRefractionDonorConfidence(b, donorConfidence,
                 position.WorldPosition, direction, path));
+        donorContext = new(position.WorldPosition, direction, path, acceptedUv, acceptedTexelUv,
+            accepted.WorldPosition, accepted.ViewDepth, acceptedDepth, valid)
+        {
+            DonorIdentity = appearance.ReadRefractionDonorIdentity
+                ? RenderMotionShader.SurfaceIdentity(g, bgDepth, acceptedTexelUv) : null,
+            SameUvIdentity = appearance.ReadRefractionDonorIdentity
+                ? RenderMotionShader.SurfaceIdentity(g, bgDepth, uv) : null
+        };
         if (appearance.RefractionDonorSurfaceConfidence is { } surfaceConfidence)
-            confidence = g.Multiply(confidence, AppearanceRefractionDonorSurfaceConfidence(b, surfaceConfidence,
-                new(position.WorldPosition, direction, path, acceptedUv, acceptedTexelUv,
-                    accepted.WorldPosition, accepted.ViewDepth, acceptedDepth, valid)));
+            confidence = g.Multiply(confidence, AppearanceRefractionDonorSurfaceConfidence(b, surfaceConfidence, donorContext));
         if (!appearance.ReuseOpticalTerms) Native(g, "waterAppearanceOpticalBlend", ShaderValueType.Float4, ShaderSemantic.LinearColor,
             [new("accepted", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("fallback", ShaderValueType.Float4, ShaderSemantic.LinearColor),
              new("reflection", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("s", ShaderValueType.Float4), new("path", ShaderValueType.Float),

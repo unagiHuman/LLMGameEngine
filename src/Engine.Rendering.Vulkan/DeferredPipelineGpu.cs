@@ -230,8 +230,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private bool ApplyDeferredGuideBarrier(GraphBarrier barrier)
     {
-        if(!IsDeferred || barrier.ResourceId is not ("depth" or "objectId")&&!_deferredLayerDepths.ContainsKey(barrier.ResourceId))return false;
-        var image=barrier.ResourceId=="objectId"?PipelineObjectIds:PipelineDepthResource(barrier.ResourceId);
+        if(!IsDeferred || barrier.ResourceId is not ("depth" or "objectId")&&!_deferredLayerDepths.ContainsKey(barrier.ResourceId)&&!_deferredLayerIdentities.ContainsKey(barrier.ResourceId))return false;
+        var image=barrier.ResourceId=="objectId"?PipelineObjectIds:_deferredLayerIdentities.ContainsKey(barrier.ResourceId)?PipelineIdentityResource(barrier.ResourceId):PipelineDepthResource(barrier.ResourceId);
         var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);
         var sa=Mask(barrier.SourceMask);var da=Mask(barrier.DestinationMask);
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,sa,da);

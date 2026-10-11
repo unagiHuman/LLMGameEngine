@@ -53,6 +53,7 @@ public sealed class ColorSampleBinding
     internal RenderNormal? NormalProducer { get; private init; }
     internal RenderRoughness? RoughnessProducer { get; private init; }
     internal RenderMotion? MotionProducer { get; private init; }
+    internal RenderIdentity? IdentityProducer { get; private init; }
     internal RenderColor? Producer { get; }
     internal RenderHistory? HistoryHandle { get; }
     internal Texture2DAsset? Asset { get; }
@@ -80,6 +81,8 @@ public sealed class ColorSampleBinding
     { ArgumentNullException.ThrowIfNull(producer);if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("storageBuffer",null,null,null,filter,address){BufferProducer=producer}; }
     public static ColorSampleBinding Depth(RenderDepth producer)
     { ArgumentNullException.ThrowIfNull(producer);return new("depth2D",null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){DepthProducer=producer}; }
+    public static ColorSampleBinding Identity(RenderIdentity producer)
+    { ArgumentNullException.ThrowIfNull(producer);return new(RenderIdentitySampling.Kind,null,null,null,TextureFilter.Nearest,TextureAddress.Clamp){IdentityProducer=producer}; }
     public static ColorSampleBinding Normal(RenderNormal producer,TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp)
     { ArgumentNullException.ThrowIfNull(producer);SurfaceSampler(filter,address);return new(RenderSurfaceSampling.NormalKind,null,null,null,filter,address){NormalProducer=producer}; }
     public static ColorSampleBinding Roughness(RenderRoughness producer,TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp)
@@ -96,7 +99,7 @@ public sealed class ColorSampleBinding
     { ArgumentNullException.ThrowIfNull(history);if(history.ColorSpace==ShaderSemantic.None)throw new RenderContractException("COLOR_HISTORY_SPACE");if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("colorBuffer",null,null,null,filter,address,history); }
     public static ColorSampleBinding NumericHistory(RenderHistory history,TextureFilter filter=TextureFilter.Nearest,TextureAddress address=TextureAddress.Clamp)
     { ArgumentNullException.ThrowIfNull(history);if(history.ColorSpace!=ShaderSemantic.None)throw new RenderContractException("COLOR_HISTORY_SPACE");if(!Enum.IsDefined(filter)||!Enum.IsDefined(address))throw new RenderContractException("COLOR_SAMPLE_SAMPLER");return new("storageBuffer",null,null,null,filter,address,history); }
-    internal string Resource=>Kind switch { "depth2D"=>DepthProducer?.ResourceId??"depth", RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind or RenderShadowSampling.InterpolatedKind or RenderShadowSampling.InterpolatedCascadeKind=>"directional-shadow-"+ShadowProducer!.Id,"textureCube"=>"sample-cube-"+CubeAsset!.ContentSha256,"texture2D"=>ImageProducer?.ResourceId??"sample-texture-"+Asset!.ContentSha256,"colorBuffer"=>HistoryHandle?.ResourceId??Producer!.ResourceId,"storageBuffer"=>HistoryHandle?.ResourceId??BufferProducer!.ResourceId,RenderMotionSampling.Kind=>RenderMotionSampling.ResourceId,RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.RoughnessKind=>RenderSurfaceSampling.ResourceId,RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind=>RenderSurfaceSampling.BufferResourceId,_=>"depth" };
+    internal string Resource=>Kind switch { "depth2D"=>DepthProducer?.ResourceId??"depth", RenderIdentitySampling.Kind=>IdentityProducer!.DepthResourceId, RenderShadowSampling.Kind or RenderShadowSampling.CascadeKind or RenderShadowSampling.InterpolatedKind or RenderShadowSampling.InterpolatedCascadeKind=>"directional-shadow-"+ShadowProducer!.Id,"textureCube"=>"sample-cube-"+CubeAsset!.ContentSha256,"texture2D"=>ImageProducer?.ResourceId??"sample-texture-"+Asset!.ContentSha256,"colorBuffer"=>HistoryHandle?.ResourceId??Producer!.ResourceId,"storageBuffer"=>HistoryHandle?.ResourceId??BufferProducer!.ResourceId,RenderMotionSampling.Kind=>RenderMotionSampling.ResourceId,RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.RoughnessKind=>RenderSurfaceSampling.ResourceId,RenderSurfaceSampling.NormalBufferKind or RenderSurfaceSampling.RoughnessBufferKind=>RenderSurfaceSampling.BufferResourceId,_=>"depth" };
     internal ShaderSemantic Semantic=>Kind switch { "textureCube"=>ShaderSemantic.LinearColor,"texture2D"=>ImageProducer?.Semantic??(Asset!.ColorSpace==TextureColorSpace.Srgb?ShaderSemantic.LinearColor:ShaderSemantic.None),"colorBuffer"=>HistoryHandle?.ColorSpace??Producer!.ColorSpace,RenderSurfaceSampling.NormalKind or RenderSurfaceSampling.NormalBufferKind=>ShaderSemantic.WorldNormal,_=>ShaderSemantic.None };
 }
 internal sealed record ColorPassDefinition(string Id, string Kind, string Input, string? AuxiliaryInput, string Output,
@@ -110,6 +113,7 @@ internal sealed record ColorPassDefinition(string Id, string Kind, string Input,
     internal string[] OutputResources=>ComputePair is {} pair?[Output,pair.SecondResource]:[Output];
     internal bool Writes(string resource)=>Output==resource||ComputePair?.SecondResource==resource;
     internal bool ReadsDepth => Shader is not null&&(RenderViewInputs.RequiresImplicitDepth(Shader.Program)||Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")) || Samples.Values.Any(s=>s.Kind is "depth2D" or RenderMotionSampling.Kind);
+    internal bool ReadsIdentity => Samples.Values.Any(s=>s.Kind==RenderIdentitySampling.Kind);
     internal bool ReadsSurface => Samples.Values.Any(s=>RenderSurfaceSampling.IsSurfaceResource(s.Kind));
     internal bool ReadsMotion => Samples.Values.Any(s=>s.Kind==RenderMotionSampling.Kind);
 }
@@ -341,6 +345,8 @@ public sealed partial class ColorPipelineBuilder
     private void OwnSurface(ColorSampleBinding value)
     {
         OwnImage(value);
+        if(value.IdentityProducer is {} identity&&identity.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
+        if(value.Kind==RenderIdentitySampling.Kind&&(value.Filter!=TextureFilter.Nearest||value.Address!=TextureAddress.Clamp))throw new RenderContractException("COLOR_IDENTITY_SAMPLER");
         if(value.MotionProducer is {} motion&&motion.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");
         if(value.Kind==RenderMotionSampling.Kind&&(value.Filter!=TextureFilter.Nearest||value.Address!=TextureAddress.Clamp))throw new RenderContractException("COLOR_MOTION_SAMPLER");
         if(value.NormalProducer is {} normal&&normal.Owner!=this||value.RoughnessProducer is {} roughness&&roughness.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");

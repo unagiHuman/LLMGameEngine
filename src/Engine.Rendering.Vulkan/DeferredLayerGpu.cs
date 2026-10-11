@@ -10,6 +10,7 @@ public sealed unsafe partial class ForwardRenderer
         GBufferLightingTarget LightingTarget, PreparedGBufferLighting Lighting) { public int DrawCalls { get; set; } }
     private readonly Dictionary<string, DeferredLayerTarget> _deferredLayers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, NativeImage> _deferredLayerDepths = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, NativeImage> _deferredLayerIdentities = new(StringComparer.Ordinal);
     private CompiledRenderGraph[] _deferredLayerGraphs = [];
 
     private void CreateDeferredLayers(RenderDeferredPipelineDefinition definition)
@@ -24,11 +25,15 @@ public sealed unsafe partial class ForwardRenderer
             // Alias producer-owned resources. The terminal G-buffer/lighting ledgers own reclamation.
             _pipelineBuffers.Add(layer.ColorResourceId, GBufferLighting(lighting).Output!);
             _deferredLayerDepths.Add(layer.DepthResourceId, GBuffer(geometry).Depth!);
+            _deferredLayerIdentities.Add(layer.IdentityResourceId, GBuffer(geometry).Ids!);
         }
     }
     private NativeImage PipelineDepthResource(string resource)
         => resource == "depth" ? PipelineDepth : _deferredLayerDepths.TryGetValue(resource, out var image) ? image
             : throw new RenderContractException("DEFERRED_LAYER_DEPTH_RESOURCE: " + resource);
+    private NativeImage PipelineIdentityResource(string resource)
+        => _deferredLayerIdentities.TryGetValue(resource, out var image) ? image
+            : throw new RenderContractException("DEFERRED_LAYER_IDENTITY_RESOURCE: " + resource);
 
     private PreparedDeferredLayer[] PrepareDeferredLayers(PreparedGBufferDraw primary)
     {

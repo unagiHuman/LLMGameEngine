@@ -43,6 +43,7 @@ public sealed class RenderDeferredLayerDefinition
     public string ProducerId => "layer-" + PostShaderPackage.Hash(System.Text.Encoding.UTF8.GetBytes(Id))[..32];
     public string ColorResourceId => "deferred-layer-" + Id + "-hdr";
     public string DepthResourceId => "deferred-layer-" + Id + "-depth";
+    public string IdentityResourceId => "gbuffer-" + ProducerId + "-objectId";
     public RenderSceneSelection Selection { get; }
     public RenderGBufferLightingPackage Package { get; }
     public RenderGBufferLightingBinding Binding { get; }
@@ -84,6 +85,18 @@ public sealed class RenderDeferredLayerDefinition
         + Binding.Shadows.Values.Sum(s => s.IsCascaded ? s.Cascades.Sum(c => (long)c.Size * c.Size * depthBytes + 208) + 384 : (long)s.Size * s.Size * depthBytes + 80 + 208));
 }
 
-public sealed record RenderDeferredLayerOutputs(RenderColor Color, RenderDepth Depth, RenderSceneSelection Selection);
+public sealed record RenderDeferredLayerOutputs(RenderColor Color, RenderDepth Depth, RenderSceneSelection Selection)
+{
+    private RenderIdentity? identity;
+    /// <summary>Exact current ObjectId and Depth from this same selected View. No new attachment is allocated.
+    /// The legacy three-argument constructor does not infer an Identity from unrelated handles.</summary>
+    public RenderIdentity Identity { get => identity ?? throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED"); init => identity = value; }
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Color = ").Append(Color).Append(", Depth = ").Append(Depth).Append(", Selection = ").Append(Selection);
+        if(identity is not null)builder.Append(", Identity = ").Append(identity);
+        return true;
+    }
+}
 public sealed record RenderDeferredLayerInspection(string Id, string ColorResourceId, string DepthResourceId, RenderSceneSelectionMode SelectionMode,
     uint[] ObjectIds, string SceneId, string ViewId, long CompletedSubmission, GBufferProducerInspection Geometry, GBufferLightingInspection Lighting);

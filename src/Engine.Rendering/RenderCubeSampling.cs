@@ -13,5 +13,5 @@ public static class RenderCubeSampling
     public static string WithoutCubeAbi(string abi) => UsesCubeAbi(abi) ? abi[..^AbiSuffix.Length] : abi;
     public static string WithCubeAbi(string abi, ShaderProgram program) => RequiresCube(program)&&!UsesCubeAbi(abi) ? abi + AbiSuffix : abi;
     public static int SamplerBinding(ShaderProgram program) => 5 + program.Resources.Length
-        + (RenderMotionSampling.RequiresMotion(program) ? 1 : 0) + (RenderShadowSampling.RequiresCascades(program) ? 3 : 0);
+        + (RenderMotionSampling.RequiresMotion(program) ? 1 : 0) + RenderIdentitySampling.DescriptorCount(program) + (RenderShadowSampling.RequiresCascades(program) ? 3 : 0);
 }

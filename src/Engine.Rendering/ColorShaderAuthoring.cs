@@ -64,8 +64,8 @@ public static partial class ColorShaderAuthoring
         if (program.Stage != ShaderStage.Compute) throw new RenderContractException("COLOR_SHADER_STAGE");
         bool view=UsesView(program);
         bool ViewReserved(string name)=>view&&(name.StartsWith("_engineView",StringComparison.Ordinal)||RenderViewInputs.IsViewInput(name));
-        bool Reserved(string name)=>name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p" || name.StartsWith("sampleResource",StringComparison.Ordinal)||RenderCubeSampling.RequiresCube(program)&&name.StartsWith("_engineColorCube",StringComparison.Ordinal)||ViewReserved(name)||RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal);
-        if(Reserved(program.EntryPoint)||program.NativeFunctions.Any(f=>Reserved(f.Name))||program.Resources.Any(r=>ViewReserved(r.Name)))throw new RenderContractException("COLOR_SHADER_RESERVED_SYMBOL");
+        bool Reserved(string name)=>name is "depthValues" or "inputValues" or "outputValues" or "uniformValues" or "auxValues" or "authoredMain" or "Parameters" or "p" || name.StartsWith("sampleResource",StringComparison.Ordinal)||RenderCubeSampling.RequiresCube(program)&&name.StartsWith("_engineColorCube",StringComparison.Ordinal)||ViewReserved(name)||RenderMotionSampling.RequiresMotion(program)&&name.StartsWith("_engineMotion",StringComparison.Ordinal)||RenderIdentitySampling.RequiresIdentity(program)&&name.StartsWith("_engineIdentity",StringComparison.Ordinal);
+        if(Reserved(program.EntryPoint)||program.NativeFunctions.Any(f=>Reserved(f.Name))||program.Resources.Any(r=>ViewReserved(r.Name)||RenderIdentitySampling.RequiresIdentity(program)&&r.Name.StartsWith("_engineIdentity",StringComparison.Ordinal)))throw new RenderContractException("COLOR_SHADER_RESERVED_SYMBOL");
         if (!Color(program.OutputSemantic)) throw new RenderContractException("COLOR_SHADER_OUTPUT_SPACE");
         foreach (var p in program.Parameters)
         {

@@ -110,6 +110,12 @@ public static partial class WaterSurfaceAuthoring
         if (id.Length > 40) throw new RenderContractException("WATER_SURFACE_ID");
         if (background.Selection.Mode != RenderSceneSelectionMode.Exclude || background.Selection.ObjectIds.Count == 0)
             throw new RenderContractException("WATER_BACKGROUND_EXCLUSION_REQUIRED");
+        if (appearance?.ReadRefractionDonorIdentity == true)
+        {
+            var identity = background.Identity;
+            if (identity.Owner != composer.Resources || identity.DepthResourceId != background.Depth.ResourceId)
+                throw new RenderContractException("WATER_REFRACTION_BACKGROUND_IDENTITY_MISMATCH");
+        }
         var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph; SignalMath(g);
         var uv = g.Input<ShaderFloat2>("uv"); var primary = b.Depth("waterDepth", surface.Depth);
         var opaque = b.Depth("opaqueDepth", background.Depth); var normals = b.Normal("waterNormal", surface.Normal);
@@ -252,10 +258,11 @@ public static partial class WaterSurfaceAuthoring
             colour = h.Call<ShaderFloat4>("waterOpticalColour", null, ShaderValue.From(transmitted), ShaderValue.From(reflected), ShaderValue.From(signal), ShaderValue.From(absorption.Expression),
                 ShaderValue.From(scattering.Expression), ShaderValue.From(foamColour.Expression), ShaderValue.From(colourIor.Expression), ShaderValue.From(cos), ShaderValue.From(convention.Expression));
         }
+        WaterSurfaceRefractionDonorContext? colourDonor = null;
         if (appearance is not null) colour = AuthoredRefraction(c, appearance, surface, background, pixelUv, refractedUv,
             active, position, unitNormal, signal, transmitted, reflected, backgroundSample, options,
             absorption.Expression, scatteringRadiance, foamRadiance, colourIor.Expression, convention.Expression,
-            geometricColourNormal, appearance.DiagnosticView == WaterSurfaceDiagnosticView.None ? default : h.SampleDepth(mainDepth, pixelUv), transmissionRadiance);
+            geometricColourNormal, appearance.DiagnosticView == WaterSurfaceDiagnosticView.None ? default : h.SampleDepth(mainDepth, pixelUv), out colourDonor, transmissionRadiance);
         var inactiveColour = appearance is { CompositeRejectedSurfaceWithBackground: true, DiagnosticView: WaterSurfaceDiagnosticView.None }
             ? h.Sample(backgroundSample, pixelUv, h.Constant(0f)) : input;
         var composite=appearance is { DiagnosticView: not WaterSurfaceDiagnosticView.None }
@@ -278,6 +285,14 @@ public static partial class WaterSurfaceAuthoring
         {
             var surfaceCoverageValue = AppearanceCoverage(c,
                 (builder, world, _) => foamCoverage(builder, world, h.Component(signal, 3)), position.WorldPosition, default);
+            if (appearance.DiagnosticView == WaterSurfaceDiagnosticView.None)
+                composite = h.Select(active, h.Lerp(h.Sample(backgroundSample, pixelUv, h.Constant(0f)), colour, surfaceCoverageValue), composite);
+        }
+        else if (appearance?.SurfaceCoverageFromDonor is { } donorCoverage)
+        {
+            var donor = colourDonor ?? throw new RenderContractException("WATER_REFRACTION_CONTEXT_REQUIRED");
+            var surfaceCoverageValue = AppearanceCoverage(c,
+                (builder, _, _) => donorCoverage(builder, donor, h.Component(signal, 3)), position.WorldPosition, default);
             if (appearance.DiagnosticView == WaterSurfaceDiagnosticView.None)
                 composite = h.Select(active, h.Lerp(h.Sample(backgroundSample, pixelUv, h.Constant(0f)), colour, surfaceCoverageValue), composite);
         }

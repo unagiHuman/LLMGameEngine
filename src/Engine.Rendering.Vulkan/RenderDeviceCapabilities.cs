@@ -92,7 +92,7 @@ public sealed class RenderDeviceCapabilities
             compatible.AddRange(["color-shader-v1", "tone-v1", "bloom-v1", "fxaa-v1", "history-v1", "numeric-compute-v1", "numeric-compute-pair-v1", "buffer-copy-v1", "sampled-image-v1"]);
             // Initial Deferred uses at least three RGBA32F Surface planes plus a uint identity attachment.
             // Layout-specific format/extent and total attachment queries still run before GPU resource creation.
-            if (Target=="windows" && MaxColorAttachments>=4) { compatible.Add("deferred-surface-v1"); compatible.Add(MaterialShaderAuthoring.FieldCapability); compatible.Add(RenderDeferredLayerDefinition.Capability); }
+            if (Target=="windows" && MaxColorAttachments>=4) { compatible.Add("deferred-surface-v1"); compatible.Add(MaterialShaderAuthoring.FieldCapability); compatible.Add(RenderDeferredLayerDefinition.Capability); compatible.Add(RenderIdentitySampling.Capability); }
             if (DepthAttachmentSampled) compatible.Add("depth-sampling-v1");
             if (SurfaceDataSupported&&MaxColorAttachments>=3) compatible.Add("surface-data-v1");
             if(MotionSamplingSupported)compatible.Add("rigid-motion-v1");

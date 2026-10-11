@@ -110,7 +110,7 @@ public sealed unsafe partial class ForwardRenderer
         var bindings=stackalloc DescriptorSetLayoutBinding[5];bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);for(uint i=1;i<5;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         var layout=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=5,PBindings=bindings};Check(_vk.CreateDescriptorSetLayout(_device,in layout,null,out _effectDescriptorLayout),"CreateEffectDescriptorLayout");Created();
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));DescriptorSetLayout dsl=_effectDescriptorLayout;var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};Check(_vk.CreatePipelineLayout(_device,in pl,null,out _effectLayout),"CreateEffectLayout");Created();
-        uint sampledCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)),bufferCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
+        uint sampledCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>!RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.Shader is {} shader&&RenderShadowSampling.RequiresCascades(shader.Program)?3:0)+(p.Custom?.Shader is {} identityShader?RenderIdentitySampling.DescriptorCount(identityShader.Program):0)),bufferCount=(uint)_effectSteps.Sum(p=>(p.Custom?.Samples.Values.Count(s=>RenderSurfaceSampling.IsStorageSample(s.Kind))??0)+(p.Custom?.ReadsMotion==true?1:0));
         uint cubeSamplers=(uint)_effectSteps.Count(p=>p.Custom?.Shader is{} shader&&RenderCubeSampling.RequiresCube(shader.Program));DescriptorPoolSize* sizes=stackalloc DescriptorPoolSize[3];sizes[0]=new(DescriptorType.SampledImage,(uint)_effectSteps.Count+sampledCount);sizes[1]=new(DescriptorType.StorageBuffer,(uint)_effectSteps.Count*4+bufferCount);if(cubeSamplers>0)sizes[2]=new(DescriptorType.Sampler,cubeSamplers);var pool=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,MaxSets=(uint)_effectSteps.Count,PoolSizeCount=cubeSamplers>0?3u:2u,PPoolSizes=sizes};Check(_vk.CreateDescriptorPool(_device,in pool,null,out _effectPool),"CreateEffectPool");Created();
         foreach(var step in _effectSteps.Where(s=>s.Mode is not(7 or 9)))
         {
@@ -174,6 +174,8 @@ public sealed unsafe partial class ForwardRenderer
             resources.Add(new("objectId","color","R32_UINT",true,null){InitialAccess="compute-sampled-read"});
         }
         foreach(var depth in _deferredLayerDepths)resources.Add(new(depth.Key,"depth",_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM",true,null){InitialAccess="compute-sampled-read"});
+        foreach(var identity in _pipelinePaths?.ColorPipeline?.Passes.SelectMany(p=>p.Samples.Values).Select(s=>s.IdentityProducer).OfType<RenderIdentity>().DistinctBy(i=>i.ObjectIdResourceId)??[])
+            resources.Add(new(identity.ObjectIdResourceId,"color","R32_UINT",true,null){InitialAccess="compute-sampled-read"});
         if(diagnostics)resources.Add(new("diagnostic-readback","buffer","packed",false,null));
         if(UsesSurfaceImage)resources.Add(new("surface-data","color","RGBA32_SFLOAT",UsesDirectDeferredGuide,null){InitialAccess=UsesDirectDeferredGuide?"compute-sampled-read":"undefined"});
         resources.Add(new("ui","buffer","float32",true,null){InitialAccess="host-write"});
@@ -205,7 +207,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(step.Custom.ReadsMotion)list.Add(new(RenderMotionSampling.TableResourceId,"compute-read"));
                 list.Add(new(ColorUniformId(step.Id),"compute-read"));accesses=list.ToArray();
                 foreach(var binding in step.Custom.Samples.Values)
-                    if(binding.ShadowProducer is not null){foreach(var resource in GenericShadowResources(binding,_pipelinePaths!.ColorPipeline!))if(!list.Any(a=>a.ResourceId==resource))list.Add(new(resource,"compute-sampled-read"));}else if(!list.Any(a=>a.ResourceId==binding.Resource))list.Add(new(binding.Resource,RenderSurfaceSampling.IsStorageSample(binding.Kind)?"compute-read":"compute-sampled-read"));
+                    if(binding.IdentityProducer is {} pair){foreach(var resource in new[]{pair.DepthResourceId,pair.ObjectIdResourceId})if(!list.Any(a=>a.ResourceId==resource))list.Add(new(resource,"compute-sampled-read"));}else if(binding.ShadowProducer is not null){foreach(var resource in GenericShadowResources(binding,_pipelinePaths!.ColorPipeline!))if(!list.Any(a=>a.ResourceId==resource))list.Add(new(resource,"compute-sampled-read"));}else if(!list.Any(a=>a.ResourceId==binding.Resource))list.Add(new(binding.Resource,RenderSurfaceSampling.IsStorageSample(binding.Kind)?"compute-read":"compute-sampled-read"));
                 accesses=list.ToArray();
             }
             bool authored=step.Mode==2&&_pipelinePaths!.AuthoredPost is not null;

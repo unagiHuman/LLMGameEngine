@@ -158,6 +158,13 @@ public sealed class RenderShaderBuilder
         if(Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
         var binding=ColorSampleBinding.Motion(motion);var resource=Graph.Motion2D(name);samples.Add(name,binding);return resource;
     }
+    /// <summary>One explicit same-View resource supports both Depth and exact SurfaceIdentity reads,
+    /// borrowing the Layer's native attachments without allocating a Motion table.</summary>
+    public ShaderSampled2D Identity(string name, RenderIdentity identity)
+    {
+        if(Kind is not(RenderShaderKind.Color or RenderShaderKind.Compute))throw new RenderContractException("AUTHORING_SHADER_KIND");
+        var binding=ColorSampleBinding.Identity(identity);var resource=Graph.IdentityDepth2D(name);samples.Add(name,binding);return resource;
+    }
     public ShaderSampled2D History(string name, RenderHistory history, TextureFilter filter = TextureFilter.Linear, TextureAddress address = TextureAddress.Clamp)
     {
         var binding = ColorSampleBinding.History(history, filter, address);
