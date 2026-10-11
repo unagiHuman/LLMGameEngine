@@ -24,6 +24,20 @@
 
 2026-10-10のVFX改修：[参照画像へ向けた夜の焚き火](vfx-campfire-reference-progress.md)／[公開C#制作契約](../spec/vfx-campfire-reference-v1.md)。立て薪5本・炭42個・不規則な石と暗い森、生成土／樹皮Scene textureを制作。16stepの根元体積と128炎atlasの長いsprite層、上昇煙・火の粉・同期光／Bloomへ配分した。12入力・受理済みEngine／Live製品再利用、21Pass／15Compute／20Buffer／4History維持。限定CoreCLR／GPU1のfocused20、owned509,446bytes・同Scene bindingなしcold exact／旧版保持／回収、実1080p共有720／Camera719・通常転送0、4History世代1を確認。[AI素材と12秒実録画](../assets/showcase/vfx-fire-lab/README.md)。短期36stage warm330中央値6.199888ms／体積1.229824msは共有copy／Presentを含まない。参照の細い破断・重なり、石／森と局所影には差が残り、流体／燃焼・SDK／Native／他Target・全root Build・安定60は未認証。失敗原本と凍結hashは専用進捗へ。
 
+2026-10-11の肉Sample追加候補：[処理構造・品質・参考測定と再開](soft-meat-structure-progress.md)。主肉／薄片の一方向公開とtet読取り集約を独立実装し、各Golden10314行・機能39・故障検証を通過。候補patchと実buildを保存し、通常Sourceは受理済みv7を維持する。他開発継続中のため最終の速度比較・採否は終了後待機、安定60未達。[前工程の最適化](soft-meat-deadline-progress.md)を履歴として保持する。
+
+2026-10-10の鹿肉柔らかさ調整：[形状剛性と実動作・再測定](soft-meat-softness-progress.md)。通常6500→4500／Slice1800→1200、体積・減衰・120Hz・反復・切断guardを保つ。CPU39全通過、15mm最大fit RMSは2.898→3.412mm、録画300・自由grab/cut100実画像と回収を確認した。主357frame中央値9.5494ms／p95 17.7306ms／22超過で安定60未達。旧exact状態一致は係数変更の意図ではなく、以下の旧工程の証拠を保持する。
+
+2026-10-10の鹿肉材質制作：[肉の色・繊維・切断面と実測](soft-meat-appearance-progress.md)／[材料座標の契約](../spec/soft-meat-appearance-v1.md)。深い赤、細かな筋と湿った艶、外面／切断面の別画像を公開C#から制作し、Rest UVで変形・分離へ追従させる。物理2,400row・録画300診断は旧Jobs版と一致、CPU39全通過・資源回収・通常転送0。代表切断〜静止351frameは中央値9.4581ms／p95 18.2182ms／22超過で安定60未達。原本・厳密Promptと実録画は[素材ガイド](../assets/showcase/soft-meat-appearance/README.md)へ保存する。
+
+2026-10-10の鹿肉Jobs工程：[連続配列・component並列の品質と性能](soft-meat-jobs-progress.md)／[実行契約](../spec/soft-meat-jobs-v1.md)。最終component-v2は各片の元tet相対順と反復ごとの接触joinを保ち、Hostの既定は2worker。代表2片では19graph nodes・1tickあたり1回のSchedule、同時Jobは最大2。CPU物理単体は約15〜18%短縮、1／2／4workerの旧状態・surfaceと全主2,400row、録画300画素が一致した。描画込みの切断〜静止351frameは旧中央値12.0500ms／42超過、1worker8.3905ms／18、2worker9.9045ms／20、4worker9.4070ms／30で安定60未達。今回の総時間では1workerが最良、失敗wave候補・旧測定・全原本を保持する。
+
+2026-10-10の鹿肉性能工程：[スライスSampleの処理・allocation削減と同条件比較](soft-meat-slice-optimization-progress.md)。既存held coplanar・rest no-straddlingの全0hitだけclone前に返すStage2とcache／一時配列削減を凍結。CPU Cut allocationは約67%減、core1,860 checkpoint／主GPU旧新2,400frameの非時間field完全一致、CPU39/39、旧Engine3DLL／PDB完全再利用を確認した。主切断〜静止351frameは旧中央値24.7615ms→新版26.7642ms、p95 50.6877ms／最大144.8642ms／330超過で、FPS改善は確認できず常時60未達。cold117frameも71超過。実PNG300画像と診断は旧版に完全一致し、実GIFを保存。旧版今回2runも前回より遅かった因果は未確認、Stage1と以下の初回実測・全原本を保持する。
+
+2026-10-10の鹿肉開発追加：[1〜2cmスライス・たわみ・転倒と実測](soft-meat-slice-progress.md)／[契約](../spec/soft-meat-slice-v1.md)。代表15mmの一枚を有限刃で切り離し、体積XPBDでたわみ・重力転倒・床での静止を制作した。CPU39確認、同製品の実PNG300と状態／資源回収を確認。600frame warmup後の切断〜静止351frameは中央値8.5302ms／p95 16.9189ms／最大35.6258ms、20超過で常時60未達。予定材料面20µm未満と+X一方向の非反作用AABB proxy・自己接触なしの限定Sampleで、性能残務を保持する。以下の自由切断はその工程の結果。
+
+2026-10-10の鹿肉開発：[柔らかい肉の自由切断Sampleと実測](soft-meat-sample-progress.md)／[操作入口](../src/Samples.SoftMeat/README.md)／[契約](../spec/soft-meat-sample-v1.md)。`codex/venison-butchery`で肉のgrab・浅切り・分離・断片の再grab／再切断を実装。適合tet接続、CPU27確認、実1080p録画、GPU共有・資源回収を確認した。60Hz測定は平均60.0347frame開始/秒、切断960frameの中央値8.032ms／p95 15.040ms／最大30.058ms、35超過で常時60未達。微小要素となる反復切断は旧状態を保持する制限あり。[剥皮・骨・調理の全体計画](venison-butchery-sample-plan.md)は後続へ保持する。
+
 2026-10-10のVFX追加：[着弾・爆発Sample](vfx-hit-samples-progress.md)／[有限clockと保存契約](../spec/vfx-hit-samples-v1.md)。飛来tracer・閃光・方向付き火花と、膨らむ体積火球・上昇煙・火の粉・地表衝撃波を独立制作した。受理済み全Engine／Live DLL再利用、着弾8Pass／0History・爆発20Pass／4History。限定focused各14と資源回収、owned234,815／479,604bytes・同Scene bindingなしcold、各1080p共有360／Camera359変更・通常画像転送0を確認。[AI素材と実録画](../assets/showcase/README.md)。一般衝突・damage・流体／物理破壊、SDK／他Target／安定60・全root Buildの認証とは区別する。
 
 2026-10-10、10.91後の参照画質見直し：[泡・空・雲・太陽反射の制作順](ocean-reference-appearance-plan.md)。指定Xの約5秒の画面と最新の実1080pを再比較し、固定周期の泡網、雲の積分帯と弱い縁照明、白い反射帯を未達として確認した。次の主工程は白波と泡の段階別制作→空・雲の輪郭と照明→太陽反射・広い光学応答→全景の仕上げ。局所FFT2〜4mは反射の制作へ接続し、一般LODの拡張は画質上の必要性から進める。今回は調査と計画更新で、描画実装現在地10.91、製品と実行証拠、24作者Pass／4History等の制限を維持する。以下の過去の「次」は履歴として読む。

@@ -20,13 +20,33 @@ public sealed unsafe partial class ForwardRenderer
         _meshes.TryGetValue(mesh.Id,out var old);
         if(!_legacyCpuPreparation&&old is not null&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
         {_cpuMeshByteReuses++;return;}
-        byte[] vertices=vertexData.ToArray(),indices=indexData.ToArray();string hash;
-        if(_legacyCpuPreparation)hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));
+        string hash;
+        if(_legacyCpuPreparation)hash=Convert.ToHexStringLower(SHA256.HashData(vertexData.ToArray().Concat(indexData.ToArray()).ToArray()));
         else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);hash=Convert.ToHexStringLower(content.GetHashAndReset());}
         _cpuMeshHashes++;
         if(old is not null&&old.Hash==hash)
-        {if(!_legacyCpuPreparation){old.VertexBytes=vertices;old.IndexBytes=indices;}return;}
+        {
+            if(!_legacyCpuPreparation)
+            {
+                if(old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
+                {vertexData.CopyTo(old.VertexBytes);indexData.CopyTo(old.IndexBytes);}
+                else{old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}
+            }
+            return;
+        }
         _preparedPreview=null;
+        // Every caller has completed the previous submission (or drained all
+        // in-flight frames). Equal-size geometry can update its owned buffers
+        // without allocating and retiring Vulkan memory on every deformation.
+        if(!_legacyCpuPreparation&&_recordingGpuFrame is null&&old is not null&&old.Vertices.Bytes==(ulong)vertexData.Length&&old.Indices.Bytes==(ulong)indexData.Length&&old.VertexBytes.Length==vertexData.Length&&old.IndexBytes.Length==indexData.Length)
+        {
+            Write(old.Vertices,vertexData);Write(old.Indices,indexData);
+            old.Hash=hash;old.IndexCount=(uint)mesh.Indices.Length;
+            // These comparison snapshots are owned by the renderer. Commit
+            // their contents only after both writes have succeeded.
+            vertexData.CopyTo(old.VertexBytes);indexData.CopyTo(old.IndexBytes);return;
+        }
+        byte[] vertices=vertexData.ToArray(),indices=indexData.ToArray();
         var target=new MeshTarget{Hash=hash,IndexCount=(uint)mesh.Indices.Length,Vertices=Buffer((ulong)vertices.Length,BufferUsageFlags.VertexBufferBit),Indices=Buffer((ulong)indices.Length,BufferUsageFlags.IndexBufferBit),VertexBytes=_legacyCpuPreparation?[]:vertices,IndexBytes=_legacyCpuPreparation?[]:indices};Write(target.Vertices,vertices);Write(target.Indices,indices);
         if(old is not null){Free(old.Vertices);Free(old.Indices);}_meshes[mesh.Id]=target;
     }

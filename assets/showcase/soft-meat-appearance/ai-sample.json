@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "ai-authoring-sample",
+  "pathBase": "this-file-directory",
+  "id": "material.venison-soft-cut",
+  "title": "柔らかい鹿肉・筋繊維と新しい切断面",
+  "category": "material",
+  "guide": "README.md",
+  "preview": "softer-preview.gif",
+  "previousPreview": "preview.gif",
+  "sourceFiles": [
+    "../../../src/Samples.SoftMeat/MeatAppearance.cs",
+    "../../../src/Samples.SoftMeat/MeatScene.cs",
+    "../../../src/Samples.SoftMeat/Assets/venison-longitudinal.rgba",
+    "../../../src/Samples.SoftMeat/Assets/venison-cross-section.rgba"
+  ],
+  "entry": "../../../eng/soft-meat.ps1",
+  "entryArguments": "-Slice -ThicknessMm 15",
+  "runtime": "Windows CoreCLR / Vulkan / fixed Slang2026.19 startup cook; standalone sample, not a Live manifest",
+  "publicApis": ["Texture2DAsset", "ForwardMaterial", "MaterialProgramBinding", "ShaderDevelopmentCooker.CookMaterial", "MaterialNormalMapping.ToWorld"],
+  "tuning": ["Outer/Cut roughness and weak fiber slope in MeatAppearance.cs", "0.12m rest-coordinate texture scale", "C# wood texture and light setup"],
+  "generation": {"tool": "built-in imagegen", "count": 2, "prompts": "README.md", "originals": ["venison-longitudinal-source.png", "venison-cross-section-source.png"], "conversion": "originals unchanged; offline RGBA8 resize to 512x512"},
+  "validation": "Current softer coefficients: focused build, 39 CPU checks, 300 actual slice images plus 100 free grab/cut images, matched 600 measured/recorded physical rows and cleanup. Earlier appearance stage retains its 2400 old/new physical-row match and GPU query separately.",
+  "quality": "Deep red lean meat, distinct cut surface, weak moist gloss. Rectangular silhouette and coarse deformation remain. Stable 60FPS not achieved; SSS/transmission/skin/bone/cooking and SDK/NativeAOT/other targets not certified."
+}
