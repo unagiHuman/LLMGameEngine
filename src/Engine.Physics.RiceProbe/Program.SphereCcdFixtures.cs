@@ -9,7 +9,8 @@ internal sealed record RiceCcdReport(string Contract, bool Passed, bool FastBody
     int MixedSubsteps, RiceCcdFixture[] Fixtures, RiceAdaptiveSupportFixture? SupportDependencies = null,
     RiceSphereRowFixture? SphereRows = null, RiceAdaptiveSubsetFixture? CandidateSubset = null,
     RiceAdaptivePredictionFixture? PredictionSharing = null, RiceSphereBoundsSimdFixture? BoundsSimd = null,
-    RiceAdaptiveGeometryFixture? GeometryCache = null);
+    RiceAdaptiveGeometryFixture? GeometryCache = null,
+    RiceAdaptiveInitialGridFixture? InitialGridCache = null, RiceAdaptiveFutureRankFixture? FutureRanks = null);
 internal sealed record RiceCcdDiagnosticFixture(string Contract, bool Passed, bool SaveAndStatisticsExact,
     bool ImmutableAcceptedCopy, bool DisabledRetains, bool RefusalRetains, int AcceptedPrefixTicks,
     int RepeatedRefusals, string? Refusal, RiceCcdSubdivisionDiagnostics AcceptedDiagnostics);
@@ -95,6 +96,7 @@ internal static partial class Program
                 passed &= exact && atomic;
             }
             results.Add(new(name, passed, failure is null, failure, exact, atomic, oracle.Pair, oracle.Bowl, other.LastStatistics));
+            Console.Error.WriteLine($"Fixture completed: {name}");
             return other; // first accepted Tick, for performance/response comparison
         }
         var pile = new FixtureBody[16];
@@ -266,10 +268,15 @@ internal static partial class Program
         var prediction = adaptive ? RunAdaptivePredictionFixture() : null;
         var bounds = RunSphereBoundsSimdFixture();
         var geometryCache = adaptive ? RunAdaptiveGeometryFixture() : null;
+        var initialGrid = adaptive ? RunAdaptiveInitialGridFixture() : null;
+        Console.Error.WriteLine("Fixture completed: initial-grid; starting future-ranks");
+        var futureRanks = adaptive ? RunAdaptiveFutureRankFixture() : null;
+        Console.Error.WriteLine("Fixture completed: future-ranks");
         var report = new RiceCcdReport(adaptive ? "physics-rice-sphere-adaptive-fixtures-v1" : "physics-rice-sphere-ccd-fixtures-v1",
             pileExact && results.All(x => x.Passed) && (dependencies?.Passed ?? true) && sphereRows.Passed && (subset?.Passed ?? true)
-                && (prediction?.Passed ?? true) && bounds.Passed && (geometryCache?.Passed ?? true), pileExact,
-            baseline.LastStatistics.Substeps, mixed.LastStatistics.Substeps, results.ToArray(), dependencies, sphereRows, subset, prediction, bounds, geometryCache);
+                && (prediction?.Passed ?? true) && bounds.Passed && (geometryCache?.Passed ?? true)
+                && (initialGrid?.Passed ?? true) && (futureRanks?.Passed ?? true), pileExact,
+            baseline.LastStatistics.Substeps, mixed.LastStatistics.Substeps, results.ToArray(), dependencies, sphereRows, subset, prediction, bounds, geometryCache, initialGrid, futureRanks);
         string json = JsonSerializer.Serialize(report, CcdFixtureJson.Default.RiceCcdReport);
         File.WriteAllText(Path.Combine(output, "ccd-fixtures.json"), json); Console.WriteLine(json);
         return report.Passed && diagnosticPassed ? 0 : 1;

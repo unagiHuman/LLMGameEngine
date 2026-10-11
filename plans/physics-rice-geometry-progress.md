@@ -1,5 +1,7 @@
 # 球形米の幾何共有・細分計測の進捗
 
+後工程の最新結果は[初期候補共有・Future集合走査](physics-rice-roster-progress.md)／[契約](../spec/physics-rice-roster-v1.md)。Adaptiveの終端grid共有と準備済みrank省略を実装した。以下の計測・「次」は幾何工程時点の記録として保持する。
+
 2026-10-11。[契約](../spec/physics-rice-geometry-v1.md)、[前工程](physics-rice-simd-progress.md)。位置不変の再試行で粒間gapと鍋のdiscovery幾何を共有した。**全Save／29統計・既存workは一致。再計算量は減ったが、全Step速度利益はまだ未確定で64Hz未達。**
 
 ## 実装

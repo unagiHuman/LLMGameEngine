@@ -1,0 +1,27 @@
+# 球形米の初期候補共有・未来集合走査
+
+2026-10-11。明示SphereAdaptive／Sphere／W09だけを対象にする。[進捗](../plans/physics-rice-roster-progress.md)／[前工程](physics-rice-geometry-v1.md)。候補順、checked算術、warm、解法、保存と品質0.25mm／repair32は維持する。
+
+## 終端の静的候補
+
+受理Stepの終端で成功した静的BuildPairsの候補を、candidatePosition全rawがpairOriginと完全一致するときだけ次Tickの初期Buildに共有する。sphereSweptPairsはfalseであり、候補全tupleと順序をそのまま使う。公開状態へcommitしてからprivate validとpairRevisionを保存する。新たな候補配列や保存fieldは作らない。
+
+whole trial入口でvalidを必ず一度消費して無効化する。revisionとaccepted position全rawを再確認し、hitでも元の成功Buildと同じunchecked revision増分を行う。初期化・Load・位置修正・roster変更・拒否・外側retryでは、証明がなければ元のBuildへ戻る。BeginPersistentContacts／BeginSphereTickPreparationは候補を変更しない。終端repair後に位置がoriginと異なる場合は共有しない。
+
+private `adaptiveInitialGridReusedThisTrial` は処理量観測だけに使う。Load直後はcoldなので継続worldと異なり得るが、Save／29統計／公開workの再現性は維持する。比較Probeはこのboolを時計外で読む。
+
+## 準備済みrank
+
+8KBのprivate bitmapを現在rosterのrankで索引する。bitの必要条件は、現在mappingのpairがActiveかつContactSlot>=0かつactivePersistentFlagsがtrueであること。Unknown・Separatedや未activateのActiveを省略しない。
+
+whole trialとcurrent discoveryでclearする。mapping全交換はclear＋現在flagsで再seedし、prefix追加は新rankだけ更新する。Activate／Append後のSetAdaptiveActiveと、Unknown／Separatedへの変更でbitを更新する。width retryは必ずcurrent discoveryのclear／再準備を通る。warm rollbackを位置・速度の証明として流用しない。
+
+dense Futureはbitmapの補集合をword順・低bit順に走査する。末尾はpairCountでmaskし、残ったrankでは従来のexpiry・checked短絡条件とappend順を保つ。省略するActive rankは旧loopでも算術前にcontinueする。cursorのwordはprivate copyで、新rowの準備が変更するのは訪問済みown rankだけである。
+
+同時に準備済みbitsを既存subsetへword単位で加え、expired／Unknown等は元のloopで追加する。各wordのgenerationとgroup／rootを初期化し、古いsubset bitsを混ぜない。新rowが0の成功時だけ、旧dense Futureと同じ集合を直後guardへ渡す。guardの順序、early-fail prefix、GuardProofReusesを保つ。
+
+## 派生観測
+
+RiceAdaptiveCandidateWorkへoptional longのFuturePreparedSkips／FutureRankWordsを追加する。FuturePairVisits／SubsetRosterVisitsは実訪問へ減少する。whole Tick retryはresetWork=falseで累積し、accepted時だけ公開、拒否は前の値を保持する。Saveへ含めない。各製品自身のReplay／Loadでは追加fieldも全て照合する。private grid boolを公開workの代替に使わない。
+
+通常性能比較は同じW09 warm保持入力、traceなし、SDK10.0.401／CoreCLR／Release Linux x64／worker1。共有判定・bitmap管理費を全Step時計に含める。時間利益と訪問量の削減を区別し、前工程のJIT・短窓ばらつきを保持する。

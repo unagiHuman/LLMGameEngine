@@ -28,6 +28,7 @@ var report = new Dictionary<string, object?>
     ["order"] = "baseline first on even relative ticks, candidate first on odd relative ticks; same process, independent AssemblyLoadContexts",
     ["percentiles"] = "Median is midpoint of two middle sorted samples; p95 is nearest-rank ceil(0.95 * count).",
     ["phaseScope"] = "CandidateCoverage, ContactDiscovery and ContactRows are subdivisions of Preparation; phase sums are listed individually and must not be added to Total.",
+    ["initialGridReuseScope"] = "Optional private per-trial bool, reflected outside the Step clocks after accepted calls. A cold Load has no retained final grid, so this cache diagnostic is not compared across midpoint Load; full Save, all29 statistics and every public work field still are. Null means the product lacks the diagnostic.",
 };
 int comparedWarmTicks = 0, comparedMeasuredTicks = 0;
 try
@@ -396,6 +397,7 @@ static void Record(Product product, World world, Snapshot state, Sample sample, 
     sample.AdaptiveWork = product.AdaptiveWork(world);
     sample.CoverageWork = product.CoverageWork(world);
     sample.GeometryWork = product.GeometryWork(world);
+    sample.InitialGridReused = product.InitialGridReuse(world);
     if (profile) sample.Phases = product.Timings(world);
 }
 
@@ -537,6 +539,8 @@ static object Summarize(List<Sample> samples)
         medianMilliseconds = (times[(times.Length - 1) / 2] + times[times.Length / 2]) / 2,
         p95Milliseconds = times[(int)Math.Ceiling(times.Length * 0.95) - 1], maximumMilliseconds = times[^1],
         overBudgetCount = times.Count(time => time > 15.625),
+        initialGridReuseSampleCount = samples.Count(sample => sample.InitialGridReused.HasValue),
+        initialGridReuseCount = samples.Count(sample => sample.InitialGridReused == true),
         threadCpuSampleCount = cpuTimes.Length,
         meanThreadCpuMilliseconds = cpuTimes.Length == 0 ? (double?)null : cpuTimes.Average(),
         medianThreadCpuMilliseconds = cpuTimes.Length == 0 ? (double?)null : (cpuTimes[(cpuTimes.Length - 1) / 2] + cpuTimes[cpuTimes.Length / 2]) / 2,
@@ -600,6 +604,7 @@ sealed class Product
     private readonly Type solverType, shapeType;
     private readonly PropertyInfo collectTimings, statistics, timings;
     private readonly PropertyInfo? adaptiveWork, coverageWork, geometryWork;
+    private readonly FieldInfo? initialGridReuse;
     private readonly PropertyInfo[] statisticProperties, timingProperties;
     public string[] StatisticNames => statisticProperties.Select(property => property.Name).ToArray();
     public bool HasAdaptiveWork => adaptiveWork is not null;
@@ -622,6 +627,9 @@ sealed class Product
         adaptiveWork = worldType.GetProperty("LastAdaptiveWork");
         coverageWork = worldType.GetProperty("LastAdaptiveCoverageWork");
         geometryWork = worldType.GetProperty("LastAdaptiveGeometryWork");
+        initialGridReuse = worldType.GetField("adaptiveInitialGridReusedThisTrial", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (initialGridReuse is not null && initialGridReuse.FieldType != typeof(bool))
+            throw new InvalidOperationException("Initial grid reuse diagnostic must be a bool.");
         statisticProperties = statistics.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
         timingProperties = timings.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(property => property.Name != "Frequency").OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
         if (statisticProperties.Any(property => property.PropertyType != typeof(int) && property.PropertyType != typeof(long)))
@@ -657,6 +665,7 @@ sealed class Product
     public SortedDictionary<string, long>? AdaptiveWork(World world) => OptionalWork(adaptiveWork, world);
     public SortedDictionary<string, long>? CoverageWork(World world) => OptionalWork(coverageWork, world);
     public SortedDictionary<string, long>? GeometryWork(World world) => OptionalWork(geometryWork, world);
+    public bool? InitialGridReuse(World world) => (bool?)initialGridReuse?.GetValue(world.Instance);
     private static SortedDictionary<string, long>? OptionalWork(PropertyInfo? property, World world)
     {
         if (property is null) return null;
@@ -743,6 +752,9 @@ sealed record Sample(int RelativeTick, double Milliseconds, long AllocatedBytes,
     public SortedDictionary<string, long>? AdaptiveWork { get; set; }
     public SortedDictionary<string, long>? CoverageWork { get; set; }
     public SortedDictionary<string, long>? GeometryWork { get; set; }
+    // Cache performance only: the first call after Load is intentionally cold.
+    // Save/statistics/public work still undergo the full replay/suffix checks.
+    public bool? InitialGridReused { get; set; }
     public QualityReading? Quality { get; set; }
 }
 

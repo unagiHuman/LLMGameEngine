@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+Cloudの球形米の最新結果は[初期候補共有・Future集合走査](plans/physics-rice-roster-progress.md)／[契約](spec/physics-rice-roster-v1.md)。Adaptiveの終端grid共有と準備済みrankの省略でFuture pair訪問を39.38%／39.26%削減。全Save／29統計・品質とFuturePairVisits／SubsetRosterVisits以外の既存work、自己Replay／Loadと旧CCDを維持。平均21.932→20.535ms／24.177→23.486ms、二回目p95は悪化し42/64Tickが15.625ms超過。64Hz未達で、同一DLL対照約15.8%差があるため全Step速度利益は未確定。次は現在接触discoveryとnormal／friction／supportの更新範囲・二重準備削減。Linux CPUの限定結果で、GPU／Native／SDKは未認証。以下は前工程の記録。
+
 Cloudの球形米の最新結果は[同位置retryの幾何再利用](plans/physics-rice-geometry-progress.md)／[契約](spec/physics-rice-geometry-v1.md)。Adaptiveのpair gapと鍋sample／lazy normalを再利用し、pair gap評価を20.69%／26.23%削減。最終stage3の非trace平均21.711→21.117ms／24.296→23.287ms、全Save／29統計・既存work・品質を維持し、各自Replay32／Load16suffixはGeometryWorkも一致。43/64Tickが15.625ms超過で64Hz未達、同一DLL対照約15.8%差のため全Step速度利益は未確定。次は初期grid／Future候補rosterの訪問量削減。refitは約0.04ms。以下は前工程の記録。
 
 Cloudの球形米の最新結果は[予測共有・整数AABB SIMD](plans/physics-rice-simd-progress.md)／[契約](spec/physics-rice-simd-v1.md)。追加配列なしのpending共有とAdaptive限定AVX2を実装。計測付きcollector局所中央値は約半減、全Save／29統計・品質・再開・旧CCD一致。全Step速度利益は未確定、64Hz未達。測定の悪化・同一DLL対照も保持する。次はtree query／refitと現在接触の幾何準備。以下は前工程の記録。

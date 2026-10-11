@@ -598,6 +598,9 @@ public sealed partial class RiceGrainWorld
         stepping = true;
         try
         {
+            // Consume before any trial work; a refused or retried whole trial
+            // cannot reuse a roster that its scratch may have overwritten.
+            bool reuseInitialGrid = SolverMode == RiceSolverMode.SphereAdaptive && BeginAdaptiveInitialGrid();
             long total = ProfileStamp();
             profilingIntegration = profilingPreparation = profilingVelocity = profilingPosition = profilingGeometry = 0;
             profilingCandidateCoverage = profilingContactDiscovery = profilingContactRows = 0;
@@ -618,7 +621,9 @@ public sealed partial class RiceGrainWorld
                 BeginAdaptivePairFrontier(resetWork); BeginAdaptiveCoverage(resetWork);
                 BeginAdaptiveGeometry(resetWork);
             }
-            long detail = ProfileStamp(); BuildPairs(candidatePosition);
+            long detail = ProfileStamp();
+            if (SolverMode == RiceSolverMode.SphereAdaptive) BuildAdaptiveInitialGrid(reuseInitialGrid);
+            else BuildPairs(candidatePosition);
             if (ccd)
             {
                 long elapsed = ProfileElapsed(detail);
@@ -828,6 +833,7 @@ public sealed partial class RiceGrainWorld
                 profilingPosition, profilingGeometry, ProfileElapsed(total))
             { CandidateCoverage = profilingCandidateCoverage, ContactDiscovery = profilingContactDiscovery, ContactRows = profilingContactRows },
                 CaptureSphereDetailTimings());
+            if (SolverMode == RiceSolverMode.SphereAdaptive) SealAdaptiveInitialGrid();
         }
         finally { stepping = false; sphereSweptPairs = false; }
     }

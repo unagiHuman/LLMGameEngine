@@ -11,7 +11,8 @@ public readonly record struct RiceAdaptiveCandidateWork(long DirtyBodies, long I
     long SupportGraphRows = 0, long SupportSeeds = 0, long SubsetBodyChecks = 0, long SubsetIncidentVisits = 0,
     long SubsetActiveVisits = 0, long SubsetDenseFallbacks = 0, long SubsetRosterVisits = 0,
     long FuturePairVisits = 0, long GuardPairVisits = 0, long GuardSubsetReuses = 0,
-    long FrictionRosterRows = 0, long FrictionSolveRows = 0);
+    long FrictionRosterRows = 0, long FrictionSolveRows = 0,
+    long FuturePreparedSkips = 0, long FutureRankWords = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -78,6 +79,7 @@ public sealed partial class RiceGrainWorld
             adaptiveSubsetGroups = new ulong[AdaptivePairCapacity / (64 * 64)];
             adaptiveSubsetBitGenerations = new int[AdaptivePairCapacity / 64];
             adaptiveSubsetDirtyBodies = new int[Count];
+            adaptivePreparedPairRanks = new ulong[AdaptivePairCapacity / 64];
         }
         Array.Clear(adaptivePairKeys);
         Array.Clear(adaptiveQueuedAt);
@@ -91,6 +93,7 @@ public sealed partial class RiceGrainWorld
         adaptiveSubsetRoot = 0; adaptiveSubsetGeneration = 0;
         adaptiveSubsetDense = adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         Array.Clear(adaptiveSubsetBitGenerations);
+        Array.Clear(adaptivePreparedPairRanks);
         BeginAdaptiveSupport();
         if (resetWork)
         {
@@ -101,6 +104,7 @@ public sealed partial class RiceGrainWorld
             adaptiveSubsetBodyChecks = adaptiveSubsetIncidentVisits = adaptiveSubsetActiveVisits = 0;
             adaptiveSubsetDenseFallbacks = adaptiveSubsetRosterVisits = adaptiveFuturePairVisits = adaptiveGuardPairVisits = adaptiveGuardSubsetReuses = 0;
             sphereFrictionRosterRows = sphereFrictionSolveRows = 0;
+            adaptiveFuturePreparedSkips = adaptiveFutureRankWords = 0;
         }
         // LastAdaptiveWork remains the last accepted Tick on a rejected trial.
     }
@@ -112,7 +116,7 @@ public sealed partial class RiceGrainWorld
             adaptiveSupportGraphRows, adaptiveSupportSeeds, adaptiveSubsetBodyChecks, adaptiveSubsetIncidentVisits,
             adaptiveSubsetActiveVisits, adaptiveSubsetDenseFallbacks, adaptiveSubsetRosterVisits,
             adaptiveFuturePairVisits, adaptiveGuardPairVisits, adaptiveGuardSubsetReuses,
-            sphereFrictionRosterRows, sphereFrictionSolveRows);
+            sphereFrictionRosterRows, sphereFrictionSolveRows, adaptiveFuturePreparedSkips, adaptiveFutureRankWords);
 
     // Caller clears active persistent rows and synchronizes broadphase first.
     // This is a discovery proof at the current pose, not an interval/CCD proof:
@@ -121,6 +125,9 @@ public sealed partial class RiceGrainWorld
     {
         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
+        // The caller just cleared activePersistentFlags. Recheck will set only
+        // ranks whose current contact has actually been activated again.
+        Array.Clear(adaptivePreparedPairRanks, 0, (adaptiveMappedPairCount + 63) / 64);
         UpdateAdaptiveMovementClocks();
         UpdateAdaptivePendingMovement(adaptiveDiscoveryStep);
         if (!adaptiveMappingValid || adaptiveMappingRevision != pairRevision) SyncAdaptivePairMapping();
@@ -253,6 +260,7 @@ public sealed partial class RiceGrainWorld
         if (first > pairCount) throw new RigidBodyException("RICE_ADAPTIVE_ROSTER");
         if (!adaptiveMappingValid)
         {
+            Array.Clear(adaptivePreparedPairRanks);
             adaptiveRosterGeneration = checked(adaptiveRosterGeneration + 1);
             adaptiveActiveCount = adaptiveCurrentSeparated = 0;
             Array.Fill(adaptiveMinimumExpiry, long.MaxValue);
@@ -282,6 +290,7 @@ public sealed partial class RiceGrainWorld
             if (pair.Roster == adaptiveRosterGeneration) throw new RigidBodyException("RICE_ADAPTIVE_DUPLICATE_PAIR");
             pair.Roster = adaptiveRosterGeneration; pair.RosterIndex = p;
             adaptivePairMapping[p] = slot; adaptiveCandidateMappings++;
+            UpdateAdaptivePreparedPairRank(ref pair);
             if (pair.State == AdaptivePairState.Separated)
             {
                 pair.ActiveIndex = -1; adaptiveCurrentSeparated++;
@@ -356,8 +365,12 @@ public sealed partial class RiceGrainWorld
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddAdaptiveSubsetPair(int index)
+        => AddAdaptiveSubsetWord(index >> 6, 1UL << (index & 63));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddAdaptiveSubsetWord(int word, ulong bits)
     {
-        int word = index >> 6;
+        if (bits == 0) return;
         if (adaptiveSubsetBitGenerations[word] != adaptiveSubsetGeneration)
         {
             adaptiveSubsetBitGenerations[word] = adaptiveSubsetGeneration; adaptiveSubsetBits[word] = 0;
@@ -366,7 +379,7 @@ public sealed partial class RiceGrainWorld
             { adaptiveSubsetRoot |= rootBit; adaptiveSubsetGroups[group] = 0; }
             adaptiveSubsetGroups[group] |= 1UL << (word & 63);
         }
-        adaptiveSubsetBits[word] |= 1UL << (index & 63);
+        adaptiveSubsetBits[word] |= bits;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -467,6 +480,7 @@ public sealed partial class RiceGrainWorld
             RemoveAdaptiveActive(slot);
             pair.State = AdaptivePairState.Separated; adaptiveCurrentSeparated++;
         }
+        UpdateAdaptivePreparedPairRank(ref pair);
     }
 
     private void SetAdaptiveActive(int slot, AdaptivePairState state)
@@ -479,6 +493,7 @@ public sealed partial class RiceGrainWorld
             adaptiveExpiryChanged[pair.A] = adaptiveExpiryChanged[pair.B] = true;
         }
         pair.State = state; pair.Margin = 0;
+        UpdateAdaptivePreparedPairRank(ref pair);
         if (pair.ActiveIndex < 0)
         {
             if (adaptiveActiveCount == AdaptivePairCapacity) throw new RigidBodyException("RICE_ADAPTIVE_ACTIVE_COUNT");

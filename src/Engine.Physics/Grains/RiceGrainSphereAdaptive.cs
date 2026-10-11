@@ -47,7 +47,8 @@ public sealed partial class RiceGrainWorld
         PrepareAdaptivePairSubset(future: true);
         bool subset = !adaptiveSubsetDense;
         var cursor = new AdaptiveSubsetCursor { Root = adaptiveSubsetRoot };
-        int linear = 0;
+        int denseWord = -1;
+        ulong denseRemaining = 0;
         int count = 0;
         while (true)
         {
@@ -56,8 +57,8 @@ public sealed partial class RiceGrainWorld
             { if (!NextAdaptiveSubsetPair(ref cursor, out p)) break; }
             else
             {
-                if (linear == pairCount) break;
-                p = linear++; adaptiveSubsetRosterVisits++;
+                if (!NextAdaptiveDenseFutureRank(ref denseWord, ref denseRemaining, out p)) break;
+                adaptiveSubsetRosterVisits++;
             }
             adaptiveFuturePairVisits++;
             var (a, b) = pairs[p];
