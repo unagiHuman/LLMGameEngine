@@ -845,10 +845,10 @@ internal static class ShoreFoamClumpRecipe
         _ => throw new InvalidOperationException("TIDAL_FOAM_MOTION: Expected Deformation or Legacy.")
     };
     internal const string MeshId = "shore-foam-clumps", InstanceId = "shore-foam-front";
-    internal const int LobeCount = 128, LobeSides = 12, LobeRings = 5;
+    internal const int LobeCount = 128, LobeSides = 18, LobeRings = 6;
     internal const int LobeVertexCount = LobeSides * LobeRings + 2;
     internal const int LobeIndexCount = LobeSides * LobeRings * 6;
-    internal const int StrandCount = 30, StrandSides = 10, StrandRings = 17;
+    internal const int StrandCount = 30, StrandSides = 12, StrandRings = 17;
     internal const int StrandVertexCount = StrandSides * StrandRings + 2;
     internal const int StrandIndexCount = StrandSides * StrandRings * 6;
     internal const int VertexCount = LobeCount * LobeVertexCount + StrandCount * StrandVertexCount;
@@ -890,7 +890,7 @@ internal static class ShoreFoamClumpRecipe
             {
                 var unit = units[vertex]; float theta = MathF.Atan2(unit.Z, unit.X);
                 shape[vertex] = new(unit, MathF.Sqrt(unit.X * unit.X + unit.Z * unit.Z), MathF.Max(unit.Y, 0),
-                    .19f * MathF.Sin(theta * 3 + lobe.Seed * 13), theta * 5 - lobe.Seed * 17,
+                    .14f * MathF.Sin(theta * 3 + lobe.Seed * 13), theta * 5 - lobe.Seed * 17,
                     theta * 3 + lobe.Seed * 11,
                     new(unit.X * lobe.Radius.X / .10f + 37f * lobe.Seed,
                         unit.Z * lobe.Radius.Z / .10f + 29f * Random(i, 19)));
@@ -1015,6 +1015,12 @@ internal static class ShoreFoamClumpRecipe
             float width = pocket.Width * (branch == 0 ? 1 : .56f + .20f * seed);
             float height = pocket.Height * (branch == 0 ? 1 : .75f + .15f * seed);
             float neck = (4 + MathF.Floor(8 * seed)) / (StrandRings - 1);
+            // Independent unequal necks break the swollen body into several retained
+            // pieces. Both land on existing rings and remain spatially disjoint; no
+            // vertex is added, removed, reattached to the later front or reindexed.
+            float secondSeed = Random(strand, 55);
+            float neckGap = (4 + MathF.Floor(2 * secondSeed)) / (StrandRings - 1);
+            float secondNeck = neck < .5f ? neck + neckGap : neck - neckGap;
             int first = LobeCount * LobeVertexCount + strand * StrandVertexCount;
             var attached = MainStrandCurve(pocket, origin, length, attach).Position;
             (Vector2 Position, Vector2 Tangent) Curve(float u)
@@ -1042,8 +1048,13 @@ internal static class ShoreFoamClumpRecipe
                 gone *= 1 - Smooth(phase, 7.10f, 7.45f);
                 float contact = BirthWashSupport(ground, curve.Position, pocket.Birth);
                 float nearNeck = 1 - Smooth(MathF.Abs(u - neck), .045f, .115f);
+                float nearSecondNeck = 1 - Smooth(MathF.Abs(u - secondNeck), .035f, .105f);
                 float thin = 1 - .88f * nearNeck * Smooth(age, .40f + .2f * seed, .95f + .2f * seed);
+                thin *= 1 - .78f * nearSecondNeck * Smooth(age,
+                    .72f + .28f * secondSeed, 1.28f + .25f * secondSeed);
                 float cut = 1 - nearNeck * Smooth(age, .98f + .25f * seed, 1.50f + .25f * seed);
+                cut *= 1 - nearSecondNeck * Smooth(age,
+                    1.42f + .22f * secondSeed, 2.08f + .20f * secondSeed);
                 float emerged = born * gone * contact * cut;
                 float body = .60f + .72f * CompactBell(u, .20f + .10f * seed, .23f)
                     + .52f * CompactBell(u, .70f - .10f * seed, .21f);
@@ -1180,7 +1191,7 @@ internal static class ShoreFoamClumpRecipe
                 // piece reading as an isolated symmetric pillow. All modulation is
                 // local to its stable lobe identity and continuous through the wash.
                 float r = 1 + ring * (template.FixedRipple
-                    + .11f * MathF.Sin(template.RippleAngle + phase * .37f));
+                    + .06f * MathF.Sin(template.RippleAngle + phase * .37f));
                 float localX = unit.X * radius.X * r, localZ = unit.Z * radius.Z * r;
                 float upper = template.Upper;
                 localX += radius.X * .22f * upper * frame.CrownSin;

@@ -97,7 +97,7 @@ public sealed class TidalCoveFoamShapeChecksModule : IRenderLiveModule, IRenderL
         }, new Dictionary<string, string>
         {
             ["scope"] = "Actual C# mesh/ground, selected lifecycle clocks, closed topology and attached UV; CPU only, not GPU contact, transported material alignment, optical or all-frame quality proof.",
-            ["motion"] = "Authored same-packet closed geometry; existing exact foam identity rejects temporal history. Deforming previous-vertex Motion remains a later task."
+            ["motion"] = "Authored same-packet closed geometry; Deformation uses the previous successful fixed-topology vertex stream. Legacy explicitly rejects appearance History for the foam identity. This CPU check does not certify GPU Motion or water contact."
         });
     }
 }

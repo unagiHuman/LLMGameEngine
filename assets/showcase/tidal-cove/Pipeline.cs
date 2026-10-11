@@ -569,7 +569,7 @@ internal sealed partial class TidalCovePipeline
         Native(g,"tidalOpaqueFoamNormal",ShaderValueType.Float3,ShaderSemantic.TangentNormal,
             [new("left",ShaderValueType.Float4),new("right",ShaderValueType.Float4),
              new("down",ShaderValueType.Float4),new("up",ShaderValueType.Float4),new("lod",ShaderValueType.Float)],
-            "normalize(float3(float2(left.y-right.y,down.y-up.y)*2.2*saturate((5.5-lod)/3.0),1.0))",[ShaderStage.Fragment]);
+            "normalize(float3(float2(left.w-right.w,down.w-up.w)*1.6*saturate((5.5-lod)/3.0),1.0))",[ShaderStage.Fragment]);
         Native(g,"tidalOpaqueFoamFrameU",ShaderValueType.Float3,ShaderSemantic.WorldDirection,
             [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("u",ShaderValueType.Float2)],
             "(ddx(p)*ddy(u).y-ddy(p)*ddx(u).y)*sign(ddx(u).x*ddy(u).y-ddx(u).y*ddy(u).x)",[ShaderStage.Fragment]);
@@ -1116,9 +1116,12 @@ internal sealed partial class TidalCovePipeline
             var bridges=Channel(Sample(m.MaterialCoordinate,fp,BridgeTileMetres),Vector3.UnitX);
             var age=FoamStageSmooth(b,m.Age,.25f,4.5f);
             var sparse=g.Subtract(g.Constant(1f),m.Coverage);
-            var threshold=g.Add(g.Constant(.20f),g.Add(g.Scale(age,g.Constant(.34f)),
+            // The same static bridge density sets the local drainage rate. Thin
+            // material necks open first, rather than every aperture eroding at once.
+            var drain=g.Add(g.Constant(.24f),g.Scale(g.Subtract(g.Constant(1f),bridges),g.Constant(.20f)));
+            var threshold=g.Add(g.Constant(.18f),g.Add(g.Multiply(age,drain),
                 g.Add(g.Scale(sparse,g.Constant(.12f)),g.Scale(strain,g.Constant(.12f)))));
-            var edgeWidth=g.Add(g.Constant(.035f),g.Scale(g.Saturate(g.Scale(fp,g.Constant(1/HoleTileMetres))),g.Constant(.20f)));
+            var edgeWidth=g.Add(g.Constant(.020f),g.Scale(g.Saturate(g.Scale(fp,g.Constant(1/HoleTileMetres))),g.Constant(.20f)));
             var open=SmoothInterval(b,holes,threshold,g.Add(threshold,edgeWidth));
             var bridgeThreshold=g.Add(g.Constant(.08f),g.Add(g.Scale(age,g.Constant(.28f)),g.Scale(strain,g.Constant(.10f))));
             var bridge=SmoothInterval(b,bridges,bridgeThreshold,g.Add(bridgeThreshold,g.Constant(.10f)));
@@ -1185,12 +1188,14 @@ internal sealed partial class TidalCovePipeline
             var bridges=TextureJet(BridgeTileMetres,6,Vector3.UnitX);
             // Stretch already deforms the material coordinate map. Avoid a second
             // strain-threshold heuristic whose spatial derivative needs a Hessian.
-            var threshold=g.Add(g.Constant(.20f),g.Add(g.Scale(age.Value,g.Constant(.34f)),
+            var drain=g.Add(g.Constant(.24f),g.Scale(g.Subtract(g.Constant(1f),bridges.Value),g.Constant(.20f)));
+            var threshold=g.Add(g.Constant(.18f),g.Add(g.Multiply(age.Value,drain),
                 g.Scale(g.Subtract(g.Constant(1f),material.Coverage),g.Constant(.12f))));
-            var thresholdGradient=g.Subtract(g.Scale(age.Gradient,g.Constant(.34f)),g.Scale(coverageGradient,g.Constant(.12f)));
+            var thresholdGradient=g.Subtract(g.Subtract(g.Scale(age.Gradient,drain),
+                g.Scale(bridges.Gradient,g.Scale(age.Value,g.Constant(.20f)))),g.Scale(coverageGradient,g.Constant(.12f)));
             const float geometryFootprint=2*24f/112f;
             var open=Smooth(holes.Value,holes.Gradient,threshold,thresholdGradient,
-                .035f+geometryFootprint/HoleTileMetres*.20f);
+                .020f+geometryFootprint/HoleTileMetres*.20f);
             var bridgeThreshold=g.Add(g.Constant(.08f),g.Scale(age.Value,g.Constant(.28f)));
             var bridge=Smooth(bridges.Value,bridges.Gradient,bridgeThreshold,g.Scale(age.Gradient,g.Constant(.28f)),.10f);
             var bridgeWeight=g.Lerp(g.Constant(1f),bridge.Value,age.Value);
@@ -1200,9 +1205,9 @@ internal sealed partial class TidalCovePipeline
             var maskGradient=g.Add(g.Scale(open.Gradient,bridgeWeight),g.Scale(bridgeGradient,open.Value));
             var rim=g.Scale(g.Multiply(open.Value,g.Subtract(g.Constant(1f),open.Value)),g.Constant(4f));
             var rimGradient=g.Scale(open.Gradient,g.Subtract(g.Constant(4f),g.Scale(open.Value,g.Constant(8f))));
-            var body=g.Add(g.Scale(mask,g.Constant(.025f)),g.Scale(g.Multiply(rim,bridgeWeight),g.Constant(.070f)));
-            var bodyGradient=g.Add(g.Scale(maskGradient,g.Constant(.025f)),
-                g.Scale(g.Add(g.Scale(rimGradient,bridgeWeight),g.Scale(bridgeGradient,rim)),g.Constant(.070f)));
+            var body=g.Add(g.Scale(mask,g.Constant(.0125f)),g.Scale(g.Multiply(rim,bridgeWeight),g.Constant(.055f)));
+            var bodyGradient=g.Add(g.Scale(maskGradient,g.Constant(.0125f)),
+                g.Scale(g.Add(g.Scale(rimGradient,bridgeWeight),g.Scale(bridgeGradient,rim)),g.Constant(.055f)));
             return(g.Multiply(body,live.Value),g.Add(g.Scale(bodyGradient,live.Value),g.Scale(live.Gradient,body)));
         }
     }

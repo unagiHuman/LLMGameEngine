@@ -347,7 +347,13 @@ internal static class CoastalFoamDetail
             float bubble = (.14f + .86f * (1 - .90f * pore)) * grain;
             int i = (y * resolution + x) * 4;
             pixels[i] = Byte(patch); pixels[i + 1] = Byte(bubble);
-            pixels[i + 2] = Byte(TailHoleLevelSet(uv, holePhases, holeSeeds, seed)); pixels[i + 3] = 255;
+            pixels[i + 2] = Byte(TailHoleLevelSet(uv, holePhases, holeSeeds, seed));
+            // A stores the height of a fine porous cap, not alpha. The original
+            // RGB coverage/age fields keep their meanings. Raised pore rims and
+            // depressed interiors share G, so Fragment's existing four taps can
+            // shade them without an additional sampled resource or animated noise.
+            float poreWall = 4 * pore * (1 - pore);
+            pixels[i + 3] = Byte((.55f * (1 - pore) + .45f * poreWall) * grain);
         }
         // Public owned-texture payload preserves the numerical channel/sampler contract,
         // regenerates the same area mips and needs no engine helper or Shader extension.
