@@ -74,7 +74,7 @@ public static class RigidFrictionSolver
     private static PreparedMetric PrepareMetric(ContactBody a, ContactBody b, RigidContact c,
         PhysicsVector3 x, PhysicsVector3 y)
     {
-        long kxx = Metric(a, b, c, x, x), kyy = Metric(a, b, c, y, y), kxy = Metric(a, b, c, x, y);
+        long kxx = MetricDiagonal(a, b, c, x), kyy = MetricDiagonal(a, b, c, y), kxy = Metric(a, b, c, x, y);
         return new(x, y, kxx, kyy, kxy, 0);
     }
     internal static PhysicsVector3 RelativeVelocity(ContactBody a, ContactBody b, RigidContact c) =>
@@ -87,6 +87,17 @@ public static class RigidFrictionSolver
         return ((RigidContactSolver.InverseMass(a) + RigidContactSolver.InverseMass(b)) * PhysicsVector3.Dot(x, y)
             + PhysicsVector3.Dot(xa, RigidContactSolver.WorldInverseInertia(a, ya))
             + PhysicsVector3.Dot(xb, RigidContactSolver.WorldInverseInertia(b, yb))).Raw;
+    }
+    private static long MetricDiagonal(ContactBody a, ContactBody b, RigidContact c, PhysicsVector3 direction)
+    {
+        var armA = PhysicsVector3.Cross(c.Point - a.State.Position, direction);
+        var armB = PhysicsVector3.Cross(c.Point - b.State.Position, direction);
+        // The old diagonal Metric computed these same checked arms twice.
+        // Reuse only their successful values; keep the mass, transform and
+        // rounded sum order identical to Metric(direction, direction).
+        return ((RigidContactSolver.InverseMass(a) + RigidContactSolver.InverseMass(b)) * PhysicsVector3.Dot(direction, direction)
+            + PhysicsVector3.Dot(armA, RigidContactSolver.WorldInverseInertia(a, armA))
+            + PhysicsVector3.Dot(armB, RigidContactSolver.WorldInverseInertia(b, armB))).Raw;
     }
     internal static PhysicsVector3 Clamp(PhysicsVector3 tangent, PhysicsVector3 normal, long normalRaw, long frictionRaw)
     {

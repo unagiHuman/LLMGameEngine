@@ -1,5 +1,7 @@
 # 球形米の初期候補共有・未来集合走査の進捗
 
+後工程は[米の知見から共通物理への反映](physics-engine-feedback-progress.md)／[契約](../spec/physics-engine-feedback-v1.md)。UInt64平方根のhint＋整数確定共有とRigidFriction対角Cross再利用を実装し、一般数値／4World再開・米の厳密一致を確認。UInt64局所約9%・同process摩擦約14%短縮、初回悪化を保持し全World利益は未確定。以下の計測・「次」は米roster工程時点の記録として保持する。
+
 2026-10-11。[契約](../spec/physics-rice-roster-v1.md)、[前工程](physics-rice-geometry-progress.md)。明示SphereAdaptive／Sphere／W09で、受理終端の静的候補を次Tickへ共有し、dense Futureが準備済み接触を再訪する仕事を省く。**初期gridは27/32・21/32Tickで再利用、Future訪問は約39%減。全Save／29統計・品質と自身の全公開work再現性を維持したが、全Step速度利益は未確定で64Hz未達。**
 
 ## 実装

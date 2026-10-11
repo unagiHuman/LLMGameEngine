@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using System.Runtime.CompilerServices;
 
 namespace Engine.Physics;
 
@@ -11,7 +12,7 @@ public static class PhysicsMath
 {
     public const string ContractId = "physics-q32.32-vector-rne-checked-v0";
 
-    /// <summary>Returns the nearest raw Q32.32 square root without a floating-point conversion.</summary>
+    /// <summary>Returns the nearest raw Q32.32 square root, certified by integer arithmetic.</summary>
     public static Fix64 Sqrt(Fix64 value)
     {
         if (value.Raw < 0) throw new ArgumentOutOfRangeException(nameof(value), "A square root requires a nonnegative value.");
@@ -35,7 +36,7 @@ public static class PhysicsMath
         if (value >= unitSquare - (UInt128)Fix64.Scale + 1
             && value <= unitSquare + (UInt128)Fix64.Scale) return Fix64.Scale;
         ulong high = (ulong)(value >> 64);
-        if (high == 0) return SqrtNearestSmall((ulong)value);
+        if (high == 0) return SqrtNearestUInt64((ulong)value);
         int highest = 64 + System.Numerics.BitOperations.Log2(high);
         // An integer upper bound. The largest initial root is 2^64, so its
         // square must not be evaluated until Newton has reached the floor root.
@@ -53,23 +54,19 @@ public static class PhysicsMath
         return checked((long)root);
     }
 
-    private static long SqrtNearestSmall(ulong value)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static long SqrtNearestUInt64(ulong value)
     {
-        // Called only for nonzero UInt64 radicands. The initial upper bound is
-        // at most 2^32. Every iterate stays at or above the floor root, so
-        // root + value / root fits UInt64 while division uses its native width.
-        int highest = System.Numerics.BitOperations.Log2(value);
-        ulong root = 1UL << ((highest + 2) / 2);
-        while (true)
-        {
-            ulong next = (root + value / root) >> 1;
-            if (next >= root) break;
-            root = next;
-        }
-        // The floor root is at most UInt32.MaxValue, so this square is safe.
-        // Rounding may produce 2^32, which still fits the public Int64 result.
-        ulong remainder = value - root * root;
-        if (remainder > root) root++;
+        if (value == 0) return 0;
+        // Floating sqrt is only a search hint. Adjacent integer squares prove
+        // the exact floor before rounding, independent of hint/CPU rounding.
+        // Near UInt64.MaxValue the hint may be 2^32; clamp before squaring.
+        ulong root = Math.Min((ulong)Math.Sqrt(value), uint.MaxValue);
+        while (root * root > value) root--;
+        while (root < uint.MaxValue && (root + 1) * (root + 1) <= value) root++;
+        // An integer radicand cannot equal (root + 1/2)^2, whose fraction is .25.
+        // The nearest result can be 2^32, still within the public Int64 range.
+        if (value - root * root > root) root++;
         return checked((long)root);
     }
 

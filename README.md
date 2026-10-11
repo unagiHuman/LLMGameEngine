@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+米の最適化から[共通物理への反映](plans/physics-engine-feedback-progress.md)／[契約](spec/physics-engine-feedback-v1.md)を実装した。PhysicsMathとGrainRootでUInt64平方根のhint＋整数確定を共有し、RigidFrictionの初回対角準備でCrossを一接触あたり4回削減。公開API・丸め・例外・保存・反復を維持する契約で、Linux focusedの平方根67,777／対角2,311caseと4World各32Tick・Load/Fork16、米Save／29統計・workの一致を確認。UInt64局所中央値約9%・同process摩擦32pair約14%短縮、初回摩擦悪化を保持し全World利益は未確定。結果は専用進捗へ。Linux managed CPUの対象に限り、GPU／Native／SDKの確認には広げない。以下は前工程の記録。
+
 Cloudの球形米の最新結果は[初期候補共有・Future集合走査](plans/physics-rice-roster-progress.md)／[契約](spec/physics-rice-roster-v1.md)。Adaptiveの終端grid共有と準備済みrankの省略でFuture pair訪問を39.38%／39.26%削減。全Save／29統計・品質とFuturePairVisits／SubsetRosterVisits以外の既存work、自己Replay／Loadと旧CCDを維持。平均21.932→20.535ms／24.177→23.486ms、二回目p95は悪化し42/64Tickが15.625ms超過。64Hz未達で、同一DLL対照約15.8%差があるため全Step速度利益は未確定。次は現在接触discoveryとnormal／friction／supportの更新範囲・二重準備削減。Linux CPUの限定結果で、GPU／Native／SDKは未認証。以下は前工程の記録。
 
 Cloudの球形米の最新結果は[同位置retryの幾何再利用](plans/physics-rice-geometry-progress.md)／[契約](spec/physics-rice-geometry-v1.md)。Adaptiveのpair gapと鍋sample／lazy normalを再利用し、pair gap評価を20.69%／26.23%削減。最終stage3の非trace平均21.711→21.117ms／24.296→23.287ms、全Save／29統計・既存work・品質を維持し、各自Replay32／Load16suffixはGeometryWorkも一致。43/64Tickが15.625ms超過で64Hz未達、同一DLL対照約15.8%差のため全Step速度利益は未確定。次は初期grid／Future候補rosterの訪問量削減。refitは約0.04ms。以下は前工程の記録。
