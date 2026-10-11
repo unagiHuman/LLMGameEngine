@@ -71,7 +71,7 @@ internal static class OceanSurfaceRecipeApiChecks
         Reject("foreign-gradient", () => OceanSurfaceAuthoring.AddWorldHeight(local, ownSurface, local.Graph.Constant(0f), foreign.Graph.Constant(Vector2.Zero)));
         Reject("normal-tangent-semantic", () => OceanSurfaceAuthoring.Normal(local,
             ownSurface with { TangentX = local.Graph.Constant(Vector3.UnitX, ShaderSemantic.WorldNormal) }));
-        Reject("default-result", () => new OceanSurfaceRecipe((_, _) => default).SampleParameter(local, localParameter));
+        Reject("default-result", () => new OceanSurfaceRecipe((_, _) => default(OceanSurfaceExpressions)).SampleParameter(local, localParameter));
         foreach (var kind in new[] { RenderShaderKind.Color, RenderShaderKind.Material })
         {
             var wrongStage = new RenderShaderBuilder(kind);

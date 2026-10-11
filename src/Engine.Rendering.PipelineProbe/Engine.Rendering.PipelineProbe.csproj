@@ -7,6 +7,7 @@
   <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/FireAtlas.generated.cs" Link="VfxFireAtlas.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireAppearance.cs" Link="CampfireAppearance.cs" /><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireFuel.cs" Link="CampfireFuel.cs" /><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireScene.cs" Link="CampfireScene.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireVolume.cs" Link="CampfireVolume.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireEnvironment.cs" Link="CampfireEnvironment.cs" /><Compile Include="../../assets/showcase/vfx-fire-lab/CampfireTextureAssets.cs" Link="CampfireTextureAssets.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../assets/showcase/vfx-magic-lab/Scene.cs" Link="MagicScene.cs" /><Compile Include="../../assets/showcase/vfx-magic-lab/MagicAppearance.cs" Link="MagicAppearance.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../assets/showcase/vfx-trail-lab/Scene.cs" Link="TrailScene.cs" /><Compile Include="../../assets/showcase/vfx-trail-lab/TrailAppearance.cs" Link="TrailAppearance.cs" /><Compile Include="../../assets/showcase/vfx-trail-lab/TrailRibbon.cs" Link="TrailRibbon.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../assets/showcase/line-renderer-lab/Scene.cs" Link="LineScene.cs" /><Compile Include="../../assets/showcase/line-renderer-lab/LineAppearance.cs" Link="LineAppearance.cs" /></ItemGroup>
