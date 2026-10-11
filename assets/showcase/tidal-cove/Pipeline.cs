@@ -1132,6 +1132,13 @@ internal sealed partial class TidalCovePipeline
         }
         internal ShaderExpr<ShaderFloat> RearCoverage(ShaderWaterFoamMaterialSample m,
             ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain)
+            => RearCoverage(m,fp,strain,false,out _);
+        internal ShaderExpr<ShaderFloat> RearCoverageWithAperture(ShaderWaterFoamMaterialSample m,
+            ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain,out ShaderExpr<ShaderFloat> aperture)
+            => RearCoverage(m,fp,strain,true,out aperture);
+        private ShaderExpr<ShaderFloat> RearCoverage(ShaderWaterFoamMaterialSample m,
+            ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain,bool exposeAperture,
+            out ShaderExpr<ShaderFloat> aperture)
         {
             var g=b.Graph;
             var holes=Channel(Sample(m.MaterialCoordinate,fp,HoleTileMetres),Vector3.UnitZ);
@@ -1165,6 +1172,11 @@ internal sealed partial class TidalCovePipeline
                 g.Subtract(g.Constant(1f),g.Scale(strain,g.Constant(.35f))));
             var unresolved=FoamStageSmooth(b,fp,HoleTileMetres*.10f,HoleTileMetres*.40f);
             var mask=g.Lerp(resolved,g.Multiply(area,m.Coverage),unresolved);
+            // Only Signal asks for the existing fine opening. The raised coarse
+            // crown must not bridge an empty resolved pore. Unresolved footprints
+            // return to the coarse support, without another atlas read or Native.
+            aperture=exposeAperture ? g.Lerp(g.Saturate(g.Scale(open,g.Constant(4f))),g.Constant(1f),unresolved)
+                : g.Constant(1f);
             // Coverage is already the bounded transported tail core, including
             // age fade. The old .018-.16 saturation promoted raw q>=.4 to full
             // white; preserve its actual density without reducing stored mass.
@@ -1293,6 +1305,7 @@ internal sealed partial class TidalCovePipeline
                 var freshRim=g.Constant(0f);
                 var coarseTailSupport=g.Constant(1f);
                 var coarseTailCrown=g.Constant(0f);
+                var fineTailAperture=g.Constant(1f);
                 // With Material transport the engine's accumulatedFoam argument is null:
                 // incoming coverage is instantaneous, not the stored mean-cohort field.
                 // Detail both populations before their union so the raw crest/shore term
@@ -1365,7 +1378,7 @@ internal sealed partial class TidalCovePipeline
                     var materialFootprint=g.Multiply(footprint,g.Lerp(g.Constant(1f),g.Component(metrics,0),g.Component(metrics,3)));
                     var strain=g.Multiply(g.Component(metrics,3),FoamStageSmooth(b,g.Component(metrics,2),1.1f,2.5f));
                     oldDetail=pattern is null ? detail!.SampleDeformedMaterialCoverage(transported,footprint,oldOptions)
-                        : pattern.RearCoverage(transported.Material,materialFootprint,g.Constant(0f));
+                        : pattern.RearCoverageWithAperture(transported.Material,materialFootprint,g.Constant(0f),out fineTailAperture);
                     freshDetail=pattern is null ? detail!.SampleDeformedMaterialCoverage(identity,footprint,birthOptions)
                         : pattern.BirthCoverage(fresh,footprint,birthOptions.Detail);
                 }
@@ -1375,7 +1388,7 @@ internal sealed partial class TidalCovePipeline
                     oldAge = transported.Age;
                     transported = TailAppearanceMaterial(b, transported);
                     oldDetail=pattern is null ? detail!.SampleMaterialCoverage(transported,footprint,oldOptions.Detail)
-                        : pattern.RearCoverage(transported,footprint,g.Constant(0f));
+                        : pattern.RearCoverageWithAperture(transported,footprint,g.Constant(0f),out fineTailAperture);
                     freshDetail=pattern is null ? detail!.SampleMaterialCoverage(fresh,footprint,birthOptions.Detail)
                         : pattern.BirthCoverage(fresh,footprint,birthOptions.Detail);
                 }
@@ -1391,11 +1404,11 @@ internal sealed partial class TidalCovePipeline
                     // The coarse rim's white crown follows its actual current
                     // triangle. Flat interiors retain the lower transported density.
                     // Both inputs are bounded by the same body/rim support.
-                    oldDetail=g.Max(oldDetail,coarseTailCrown);
+                    oldDetail=g.Max(oldDetail,g.Multiply(coarseTailCrown,fineTailAperture));
                     // Reuse the exact tail aperture/footprint. A constant .65
                     // edge population would otherwise refill its larger holes.
                     var pore=oldDetail;
-                    // Field X is the actual same-frame fresh relief height/.14m.
+                    // Field X is the actual same-frame fresh relief height/WaterlineRimMaximumHeight.
                     // Its low skirt retains transported holes; only the raised cap
                     // can fill dense whitewater. Raw Wash alone is too broad.
                     var core=ContinuousCrestRecipe.Smooth(b,leading,.20f,.52f).Value;

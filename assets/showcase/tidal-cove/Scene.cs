@@ -437,7 +437,7 @@ internal sealed class TidalCoveScene
             + (TidalCovePipeline.GlintBridgeEnabled ? ";analytic-glint-bridge3.2-v1" : "")
             + (SurfPacket ? ";curved-surf-packet-v3;breaker-lobes-retained-wet-tail" : "")
             + (BreakingCrest ? ";breaking-crest-instances-v1;curl-fall-impact;fixed-mesh-rigid-motion" : "")
-            + (OpaqueShoreFoamClumps ? ";opaque-shore-foam-v2;closed-lobes-and-fractured-strands;one-cpu-mesh;developed-wash-shelf" : "")
+            + (OpaqueShoreFoamClumps ? ";opaque-shore-foam-v3;clustered-small-lobes-and-fine-forks;one-cpu-mesh;developed-wash-shelf" : "")
             + (ContinuousCrest ? ";continuous-waterline-rim-v3;transported-sand-pores;parametric-rest-grid;same-frame-fold;successful-vertex-motion" : ""));
     }
 
@@ -855,10 +855,10 @@ internal static class ShoreFoamClumpRecipe
         }
     }
     internal const string MeshId = "shore-foam-clumps", InstanceId = "shore-foam-front";
-    internal const int LobeCount = 128, LobeSides = 18, LobeRings = 6;
+    internal const int LobeCount = 256, LobeSides = 16, LobeRings = 3;
     internal const int LobeVertexCount = LobeSides * LobeRings + 2;
     internal const int LobeIndexCount = LobeSides * LobeRings * 6;
-    internal const int StrandCount = 30, StrandSides = 12, StrandRings = 17;
+    internal const int StrandCount = 36, StrandSides = 14, StrandRings = 13;
     internal const int StrandVertexCount = StrandSides * StrandRings + 2;
     internal const int StrandIndexCount = StrandSides * StrandRings * 6;
     internal const int VertexCount = LobeCount * LobeVertexCount + StrandCount * StrandVertexCount;
@@ -900,7 +900,7 @@ internal static class ShoreFoamClumpRecipe
             {
                 var unit = units[vertex]; float theta = MathF.Atan2(unit.Z, unit.X);
                 shape[vertex] = new(unit, MathF.Sqrt(unit.X * unit.X + unit.Z * unit.Z), MathF.Max(unit.Y, 0),
-                    .14f * MathF.Sin(theta * 3 + lobe.Seed * 13), theta * 5 - lobe.Seed * 17,
+                    .075f * MathF.Sin(theta * 3 + lobe.Seed * 13), theta * 2 - lobe.Seed * 17,
                     theta * 3 + lobe.Seed * 11,
                     new(unit.X * lobe.Radius.X / .10f + 37f * lobe.Seed,
                         unit.Z * lobe.Radius.Z / .10f + 29f * Random(i, 19)));
@@ -922,46 +922,45 @@ internal static class ShoreFoamClumpRecipe
     }
     private static Lobe[] CreateLobes()
     {
-        // Uneven spacing and multiple overlapping radii produce joined pockets,
-        // rather than a row of identical disconnected spheres. The companion lobe
-        // sits behind each scallop; sparse smaller pieces drain into the tail.
-        var result = new Lobe[LobeCount]; var coordinates = new float[52]; float total = 0;
+        // Reallocate the same bounded mesh into dense unequal four-piece clusters.
+        // Three touching front bubbles and a smaller draining neighbour replace
+        // broad pillows. Offset/size/birth identity is immutable, never world noise.
+        const int clusters = LobeCount / 4;
+        var result = new Lobe[LobeCount]; var coordinates = new float[clusters]; float total = 0;
         for (int i = 0; i < coordinates.Length; i++)
-        { coordinates[i] = total; total += .20f + .16f * Random(i, 0); }
+        { coordinates[i] = total; total += .14f + .18f * Random(i, 0); }
         float span = coordinates[^1];
         for (int i = 0; i < coordinates.Length; i++)
         {
             float x = SurfPacketRecipe.CenterX - 8.1f + 16.2f * coordinates[i] / span;
-            result[i * 2] = new(x, -.05f + .08f * Random(i, 1),
-                new(.205f + .110f * Random(i, 2), .065f + .040f * Random(i, 3), .12f + .055f * Random(i, 4)),
-                -.16f + .32f * Random(i, 5), Random(i, 6), false);
-            result[i * 2 + 1] = new(x - .065f + .13f * Random(i, 7), -.11f - .08f * Random(i, 8),
-                new(.15f + .11f * Random(i, 9), .045f + .055f * Random(i, 10), .105f + .085f * Random(i, 11)),
-                -.45f + .9f * Random(i, 12), Random(i, 13), false);
-        }
-        for (int i = 104; i < result.Length; i++)
-        {
-            // Unequal smaller crowns remain close to the joined rear pockets. Widely
-            // scattered, low ellipses looked like pebbles rather than draining foam.
-            int pocket = ((i - 104) * 13 + 5) % coordinates.Length;
-            result[i] = new(result[pocket * 2].X - .10f + .20f * Random(i, 1), -.25f - .35f * Random(i, 2),
-                new(.06f + .06f * Random(i, 3), .033f + .030f * Random(i, 4), .065f + .07f * Random(i, 5)),
-                MathF.Tau * Random(i, 6), Random(i, 7), true);
+            int first = i * 4;
+            result[first] = new(x, -.045f + .035f * Random(i, 1),
+                new(.070f + .035f * Random(i, 2), .029f + .018f * Random(i, 3), .060f + .035f * Random(i, 4)),
+                -.35f + .70f * Random(i, 5), Random(i, 6), false);
+            result[first + 1] = new(x - .095f + .045f * Random(i, 7), -.075f - .070f * Random(i, 8),
+                new(.050f + .038f * Random(i, 9), .022f + .018f * Random(i, 10), .045f + .035f * Random(i, 11)),
+                -.65f + 1.3f * Random(i, 12), Random(i, 13), false);
+            result[first + 2] = new(x + .075f + .065f * Random(i, 14), -.035f - .055f * Random(i, 15),
+                new(.035f + .037f * Random(i, 16), .018f + .016f * Random(i, 17), .040f + .030f * Random(i, 18)),
+                MathF.Tau * Random(i, 19), Random(i, 20), false);
+            result[first + 3] = new(x - .045f + .115f * Random(i, 21), -.175f - .17f * Random(i, 22),
+                new(.035f + .035f * Random(i, 23), .017f + .015f * Random(i, 24), .040f + .035f * Random(i, 25)),
+                MathF.Tau * Random(i, 26), Random(i, 27), true);
         }
         return result;
     }
     private static StrandPocket[] CreateStrandPockets()
     {
-        // Select unequal existing front pockets. Each root has a curving body and
-        // two different side branches; this is not a parallel row of equal tubes.
-        int[] roots = [5, 9, 14, 19, 23, 28, 32, 37, 42, 46];
+        // More short fine forks link unequal bubble clusters. Branches are closed
+        // touching shells with independent finite thinning, not a welded fluid mesh.
+        int[] roots = [4, 8, 13, 18, 24, 29, 35, 40, 45, 50, 55, 60];
         var result = new StrandPocket[roots.Length];
         for (int i = 0; i < result.Length; i++)
         {
             float seed = Random(i, 41);
-            result[i] = new(Lobes[roots[i] * 2].X, 5.0f + .20f * seed,
-                1.1f + .70f * Random(i, 42), -.60f + 1.2f * Random(i, 43), seed,
-                .030f + .038f * Random(i, 44), .040f + .030f * Random(i, 45));
+            result[i] = new(Lobes[roots[i] * 4].X, 5.0f + .20f * seed,
+                .62f + .48f * Random(i, 42), -.60f + 1.2f * Random(i, 43), seed,
+                .012f + .014f * Random(i, 44), .017f + .013f * Random(i, 45));
         }
         return result;
     }
@@ -977,16 +976,16 @@ internal static class ShoreFoamClumpRecipe
         float a = MathF.PI * u, sin = MathF.Sin(a), cos = MathF.Cos(a);
         float direction = pocket.Bend < 0 ? -1 : 1;
         float wave = 2 * a + pocket.Seed * 11;
-        float along = .09f * MathF.Sin(wave) * sin;
-        float alongRate = .09f * MathF.PI * (2 * MathF.Cos(wave) * sin + MathF.Sin(wave) * cos);
-        float bendWave = 3 * a + pocket.Seed * 17;
-        float cross = .055f * MathF.Sin(bendWave) * sin + .045f * direction * sin;
-        float crossRate = MathF.PI * (.055f * (3 * MathF.Cos(bendWave) * sin
-            + MathF.Sin(bendWave) * cos) + .045f * direction * cos);
-        float seaward = .10f + .12f * pocket.Seed;
+        float along = .032f * length * MathF.Sin(wave) * sin;
+        float alongRate = .032f * length * MathF.PI * (2 * MathF.Cos(wave) * sin + MathF.Sin(wave) * cos);
+        float bendWave = 2 * a + pocket.Seed * 17;
+        float cross = .032f * MathF.Sin(bendWave) * sin + .025f * direction * sin;
+        float crossRate = MathF.PI * (.032f * (2 * MathF.Cos(bendWave) * sin
+            + MathF.Sin(bendWave) * cos) + .025f * direction * cos);
+        float seaward = .075f + .09f * pocket.Seed;
         // The born network follows the shore shelf instead of the later incoming
-        // crest. Its X rate keeps one sign: the .09*3*pi perturbation is smaller
-        // than every authored main length, including the outer Bounds restriction.
+        // crest. Its X rate keeps one sign: the .032*3*pi relative perturbation is smaller
+        // than one, including the outer Bounds restriction.
         return (origin + new Vector2(direction * (length * u + along), -seaward * u + cross),
             new(direction * (length + alongRate), -seaward + crossRate));
     }
@@ -1018,19 +1017,19 @@ internal static class ShoreFoamClumpRecipe
             float direction = pocket.Bend < 0 ? -1 : 1;
             // Reserve space for side branches, outline ripple and cross-section.
             float edgeRoom = direction < 0 ? pocket.X + 12 : 6 - pocket.X;
-            float length = MathF.Min(pocket.Length, MathF.Max(.12f, edgeRoom - 1.10f));
+            float length = MathF.Min(pocket.Length, MathF.Max(.12f, edgeRoom - .65f));
             float attach = .27f + .32f * seed;
-            float branchReach = (branch == 1 ? -1 : 1) * (.42f + .40f * Random(strand, 52));
-            float branchDepth = (branch == 1 ? -1 : 1) * (.12f + .14f * Random(strand, 54));
+            float branchReach = (branch == 1 ? -1 : 1) * (.20f + .23f * Random(strand, 52));
+            float branchDepth = (branch == 1 ? -1 : 1) * (.075f + .095f * Random(strand, 54));
             float width = pocket.Width * (branch == 0 ? 1 : .56f + .20f * seed);
             float height = pocket.Height * (branch == 0 ? 1 : .75f + .15f * seed);
-            float neck = (4 + MathF.Floor(8 * seed)) / (StrandRings - 1);
+            float neck = (3 + MathF.Floor(5 * seed)) / (StrandRings - 1);
             // Independent unequal necks break the swollen body into several retained
             // pieces. Centres stay on existing rings; wider smooth shoulders may
             // overlap through finite products. No vertex is added, removed,
             // reattached to the later front or reindexed.
             float secondSeed = Random(strand, 55);
-            float neckGap = (4 + MathF.Floor(2 * secondSeed)) / (StrandRings - 1);
+            float neckGap = (3 + MathF.Floor(2 * secondSeed)) / (StrandRings - 1);
             float secondNeck = neck < .5f ? neck + neckGap : neck - neckGap;
             int first = LobeCount * LobeVertexCount + strand * StrandVertexCount;
             var attached = MainStrandCurve(pocket, origin, length, attach).Position;
@@ -1038,11 +1037,11 @@ internal static class ShoreFoamClumpRecipe
             {
                 if (branch == 0) return MainStrandCurve(pocket, origin, length, u);
                 float a = MathF.PI * u, sin = MathF.Sin(a), cos = MathF.Cos(a);
-                float side = .04f * MathF.Sin(2 * a + seed * 13) * sin;
-                float sideRate = .04f * MathF.PI * (2 * MathF.Cos(2 * a + seed * 13) * sin
+                float side = .016f * MathF.Sin(2 * a + seed * 13) * sin;
+                float sideRate = .016f * MathF.PI * (2 * MathF.Cos(2 * a + seed * 13) * sin
                     + MathF.Sin(2 * a + seed * 13) * cos);
-                float along = .035f * MathF.Sin(2 * a + seed * 7) * sin;
-                float alongRate = .035f * MathF.PI * (2 * MathF.Cos(2 * a + seed * 7) * sin
+                float along = .016f * MathF.Sin(2 * a + seed * 7) * sin;
+                float alongRate = .016f * MathF.PI * (2 * MathF.Cos(2 * a + seed * 7) * sin
                     + MathF.Sin(2 * a + seed * 7) * cos);
                 return (attached + new Vector2(branchReach * u + side, branchDepth * u + along),
                     new(branchReach + sideRate, branchDepth + alongRate));
@@ -1053,8 +1052,8 @@ internal static class ShoreFoamClumpRecipe
                 var across = Vector2.Normalize(new(-curve.Tangent.Y, curve.Tangent.X));
                 float age = phase - birth;
                 float born = Smooth(phase, birth + .22f * u, birth + .28f + .22f * u);
-                float nearNeck = 1 - Smooth(MathF.Abs(u - neck), .065f, .16f);
-                float nearSecondNeck = 1 - Smooth(MathF.Abs(u - secondNeck), .05f, .14f);
+                float nearNeck = 1 - Smooth(MathF.Abs(u - neck), .075f, .20f);
+                float nearSecondNeck = 1 - Smooth(MathF.Abs(u - secondNeck), .065f, .18f);
                 // The same birth age drains tips and weakened neck shoulders first.
                 // A stable spatial advance changes neither the curve nor attached UV.
                 float localAge = age + .20f * Smooth(u, .25f, .90f)
@@ -1071,18 +1070,19 @@ internal static class ShoreFoamClumpRecipe
                 cut *= 1 - nearSecondNeck * Smooth(age,
                     1.42f + .22f * secondSeed, 2.08f + .20f * secondSeed);
                 float emerged = born * gone * contact * cut;
-                float body = .60f + .72f * CompactBell(u, .20f + .10f * seed, .23f)
-                    + .52f * CompactBell(u, .70f - .10f * seed, .21f);
+                float body = .66f + .48f * CompactBell(u, .20f + .10f * seed, .25f)
+                    + .34f * CompactBell(u, .70f - .10f * seed, .23f);
                 // The attached root keeps its full join. The final fifth narrows
                 // continuously into the ground rather than ending in a full disk.
                 float tipScale = 1 - .85f * Smooth(u, .80f, 1);
-                float halfWidth = (.008f + width * body * thin * emerged) * tipScale;
-                float radiusY = (.004f + height * (.66f + .34f * CompactBell(u, .35f + .30f * seed, .4f)) * emerged) * tipScale;
-                // Sampled underside vertices stay at least 4mm inside the ground.
-                // Neck cuts lower closed sections through terrain, producing visible
-                // separated clumps without a topology swap or a hidden alpha mask.
+                float halfWidth = (.004f + width * body * thin * emerged) * tipScale;
+                float radiusY = (.003f + height * (.66f + .34f * CompactBell(u, .35f + .30f * seed, .4f)) * emerged) * tipScale;
+                // A finite 3cm authored Film seat follows this same emergence.
+                // The full body's underside remains under the developed wash;
+                // neck cuts lower the entire section through terrain as it drains.
+                // Birth-fixed curves are retained; no later crest reattachment.
                 float buried = 1 - emerged;
-                float centerY = radiusY - .008f - .30f * buried * buried;
+                float centerY = radiusY - .008f + .03f * emerged - .30f * buried * buried;
                 float uvU = u * (branch == 0 ? pocket.Length : .85f + .65f * seed) / .10f + 43 * seed;
                 float uvV = 31 * Random(strand, 53);
                 Vector3 center = new(curve.Position.X,
@@ -1192,28 +1192,31 @@ internal static class ShoreFoamClumpRecipe
             if (lobe.Residue) grown *= Smooth(phase, 4.35f + .3f * lobe.Seed, 4.95f + .3f * lobe.Seed);
             float settle = 1 - .12f * Smooth(phase, 5.4f + lobe.Seed, 6.6f + .5f * lobe.Seed);
             float scale = .15f + .85f * grown;
-            float centerY = -.34f + grown * (lobe.Residue ? .407f : .465f);
             var radius = lobe.Radius * scale; radius.Y *= settle;
-            if (lobe.Residue) centerY = -.34f + grown * (.34f + radius.Y - .006f);
+            // The developed authored Film is about 2.7cm over this shelf. Seat
+            // the compact body on that same grown wash, with a bounded 3cm base;
+            // this is no FFT/raster readback or exact water-contact certification.
+            // No supported wash means no seat and the complete body remains buried.
+            float centerY = -.34f + grown * (.34f + .03f + radius.Y * (lobe.Residue ? .25f : .45f) - .004f);
             var frame = LobeFrames[i]; float cos = frame.Cos, sin = frame.Sin;
             int first = i * LobeVertexCount;
             void Vertex(int vertex)
             {
                 var template = LobeTemplates[i][vertex]; var unit = template.Unit;
                 float ring = template.Ring;
-                // Larger, unequal outline lobes overlap into one broken front roll.
+                // Small unequal caps touch into broken dense clusters.
                 // An off-centre crown and different upper shoulders stop each closed
                 // piece reading as an isolated symmetric pillow. All modulation is
                 // local to its stable lobe identity and continuous through the wash.
                 float r = 1 + ring * (template.FixedRipple
-                    + .06f * MathF.Sin(template.RippleAngle + phase * .37f));
+                    + .035f * MathF.Sin(template.RippleAngle + phase * .37f));
                 float localX = unit.X * radius.X * r, localZ = unit.Z * radius.Z * r;
                 float upper = template.Upper;
                 localX += radius.X * .22f * upper * frame.CrownSin;
                 localZ += radius.Z * .18f * upper * frame.CrownCos;
                 float worldX = x + localX * cos + localZ * sin;
                 float worldZ = z - localX * sin + localZ * cos;
-                float crown = .032f * scale * upper * ring * MathF.Sin(template.CrownAngle + phase * .13f);
+                float crown = .008f * scale * upper * ring * MathF.Sin(template.CrownAngle + phase * .13f);
                 float worldY = ground.Sample(new(worldX, 0, worldZ)) + centerY + unit.Y * radius.Y + crown;
                 vertices[first + vertex] = new(new(worldX, worldY, worldZ), Vector3.UnitY,
                     // Static lobe-local distances, not translated world X/Z: material

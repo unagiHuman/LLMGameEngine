@@ -630,7 +630,7 @@ internal sealed partial class TidalCovePipeline
 
 internal sealed partial class TidalCovePipeline
 {
-    internal const float WaterlineRimMaximumHeight = .14f;
+    internal const float WaterlineRimMaximumHeight = .03f;
     private readonly Dictionary<RenderShaderBuilder,ShoreWashRecipe.Sample> shoreWashSamples=[];
     private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderFloat>> cohortGeometrySupports=[];
     private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderFloat>> cohortGeometryCrowns=[];
@@ -643,7 +643,7 @@ internal sealed partial class TidalCovePipeline
     // The original intermediate channels below retain their local meaning:
     // fresh Wash leading support and a temporary ground value. Compose replaces w
     // with the final coarse transported body/rim support after Fold/cohort relief.
-    // This is game-private field v2; the generic Float4 ABI is unchanged. Rim height is x*.14m;
+    // This is game-private field v2; the generic Float4 ABI is unchanged. Rim height is x*.03m;
     // z distinguishes a newly born roll from older thin-contact foam.
     // The generic field ABI remains Float4.
     private (OceanSurfaceExpressions Surface, ShaderExpr<ShaderFloat4> Field) ApplyWaterlineRelief(
@@ -673,7 +673,7 @@ internal sealed partial class TidalCovePipeline
         // still contribute zero; no foam is painted onto uncontacted sand.
         var wash=shoreWashSamples[b];
         // Continuous has separate transported tail relief and closed strand bodies.
-        // Raising every thin-film contact by the fresh 14cm rim hides those rear
+        // Raising every thin-film contact by the fresh rim hides those rear
         // bodies below a broad coarse sheet. Its tall rim belongs to this same-frame
         // fresh leading support; retained tails keep their own bounded relief.
         var combined=scene.ContinuousCrest ? wash.Leading
@@ -1264,7 +1264,7 @@ internal static class SurfPacketRecipe
 internal static class ContinuousCrestRecipe
 {
     internal static readonly OceanGridDefinition Grid = new(169, 193, TidalCoveScene.WaterSize, TidalCoveScene.WaterOrigin);
-    internal static readonly Vector2 NearCell = new(24f / 112, 13f / 128);
+    internal static readonly Vector2 NearCell = new(18f / 112, 13f / 128);
     // Independent C2 profiles form a rounded shoulder and returning inner lip.
     // A single shared bell would only push the face along one fixed direction.
     internal const float MaximumLean = .88f, MaximumLift = .24f;
@@ -1275,8 +1275,8 @@ internal static class ContinuousCrestRecipe
 
     // Knots coincide with integer grid vertices. Inverting this REST map is valid;
     // inverting a folded world-XZ point is deliberately never used.
-    internal static Vector3 Rest(Vector2 uv) => new(Axis(uv.X, -32, -15, 9, 32), 0, Axis(uv.Y, -40, -8, 5, 16));
-    internal static Vector2 Parameter(Vector3 rest) => new(Inverse(rest.X, -32, -15, 9, 32), Inverse(rest.Z, -40, -8, 5, 16));
+    internal static Vector3 Rest(Vector2 uv) => new(Axis(uv.X, -32, -12, 6, 32), 0, Axis(uv.Y, -40, -8, 5, 16));
+    internal static Vector2 Parameter(Vector3 rest) => new(Inverse(rest.X, -32, -12, 6, 32), Inverse(rest.Z, -40, -8, 5, 16));
     private static float Axis(float t, float a, float b, float c, float d) => t < FirstKnot
         ? a + (b - a) * t / FirstKnot : t < SecondKnot
         ? b + (c - b) * (t - FirstKnot) / (SecondKnot - FirstKnot) : c + (d - c) * (t - SecondKnot) / (1 - SecondKnot);
@@ -1312,12 +1312,12 @@ internal static class ContinuousCrestRecipe
     internal static ShaderExpr<ShaderFloat3> RestFromRecord(RenderShaderBuilder b,ShaderExpr<ShaderFloat4> record)
         => Rest(b,b.Graph.Component(record,0),b.Graph.Component(record,1));
     private static ShaderExpr<ShaderFloat3> Rest(RenderShaderBuilder b,ShaderExpr<ShaderFloat> x,ShaderExpr<ShaderFloat> z)
-        => b.Graph.Add(b.Graph.Scale(b.Graph.Constant(Vector3.UnitX,ShaderSemantic.WorldPosition),Axis(b,x,-32,-15,9,32)),
+        => b.Graph.Add(b.Graph.Scale(b.Graph.Constant(Vector3.UnitX,ShaderSemantic.WorldPosition),Axis(b,x,-32,-12,6,32)),
             b.Graph.Scale(b.Graph.Constant(Vector3.UnitZ,ShaderSemantic.WorldPosition),Axis(b,z,-40,-8,5,16)));
     internal static ShaderExpr<ShaderFloat2> Parameter(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> rest)
     {
         var g=b.Graph;
-        return g.Add(g.Scale(g.Constant(Vector2.UnitX),Inverse(b,g.Dot(rest,g.Constant(Vector3.UnitX)),-32,-15,9,32)),
+        return g.Add(g.Scale(g.Constant(Vector2.UnitX),Inverse(b,g.Dot(rest,g.Constant(Vector3.UnitX)),-32,-12,6,32)),
             g.Scale(g.Constant(Vector2.UnitY),Inverse(b,g.Dot(rest,g.Constant(Vector3.UnitZ)),-40,-8,5,16)));
     }
     internal static (ShaderExpr<ShaderFloat> Value,ShaderExpr<ShaderFloat> Derivative) Smooth(
