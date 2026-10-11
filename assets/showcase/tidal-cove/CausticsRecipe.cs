@@ -12,18 +12,18 @@ internal sealed partial class TidalCovePipeline
     { Strength=.8f,MaximumEnhancement=2.4f,ContactFadeDepth=.15f,DepthFadeStart=6,MaximumDepth=10,Extinction=.18f };
 
     // The public Coast record is RGBA=(coverage, absolute clock, wetness, valid).
-    private (ShaderExpr<ShaderFloat> Wetness, ShaderExpr<ShaderFloat> Clock) SampleCoastMaterialRecord(
-        RenderShaderBuilder b, ShaderExpr<ShaderFloat3> world)
+    private (ShaderExpr<ShaderFloat> Wetness, ShaderExpr<ShaderFloat> Clock, ShaderExpr<ShaderFloat>? Coverage) SampleCoastMaterialRecord(
+        RenderShaderBuilder b, ShaderExpr<ShaderFloat3> world, bool includeCoverage=false)
     {
         var g=b.Graph;
         if (materialCoast is not null)
         {
             var materialRecord = materialCoast.SampleRecord(b,world,"coastWetness");
-            if (b.Kind != RenderShaderKind.Material) return (g.Component(materialRecord,2),g.Component(materialRecord,1));
+            if (b.Kind != RenderShaderKind.Material) return (g.Component(materialRecord,2),g.Component(materialRecord,1),includeCoverage ? g.Component(materialRecord,0) : null);
             Native(g,"tidalCoastMaterialComponents",ShaderValueType.Float3,ShaderSemantic.None,
                 [new("v",ShaderValueType.Float4)],"v.xyz",[ShaderStage.Fragment,ShaderStage.Compute]);
             var components=g.Call<ShaderFloat3>("tidalCoastMaterialComponents",null,ShaderValue.From(materialRecord));
-            return (g.Dot(components,g.Constant(Vector3.UnitZ)),g.Dot(components,g.Constant(Vector3.UnitY)));
+            return (g.Dot(components,g.Constant(Vector3.UnitZ)),g.Dot(components,g.Constant(Vector3.UnitY)),includeCoverage ? g.Dot(components,g.Constant(Vector3.UnitX)) : null);
         }
         var options=coast!.Options.Foam;
         Native(g,"tidalCoastMaterialUv",ShaderValueType.Float2,ShaderSemantic.None,
@@ -40,7 +40,7 @@ internal sealed partial class TidalCovePipeline
             +"float3(all(uv>=0.0)&&all(uv<1.0)&&v.w==1.0?v.z:0.0,v.y,0.0):float3(asfloat(2143289344)))",
             [ShaderStage.Fragment,ShaderStage.Compute]);
         var values=g.Call<ShaderFloat3>("tidalCoastMaterialRecord",null,ShaderValue.From(record),ShaderValue.From(uv));
-        return (g.Dot(values,g.Constant(Vector3.UnitX)),g.Dot(values,g.Constant(Vector3.UnitY)));
+        return (g.Dot(values,g.Constant(Vector3.UnitX)),g.Dot(values,g.Constant(Vector3.UnitY)),null);
     }
 
     private GridSplatComposition BuildForwardCaustics(RenderAuthoringComposer c, OceanGeometryComposition geometry)

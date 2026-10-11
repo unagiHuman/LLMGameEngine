@@ -11,7 +11,7 @@ public interface IRenderLiveModule
     RenderColor Compose(RenderAuthoringComposer composer);
 }
 
-/// <summary>Explicitly permits private candidate construction and initial Frame, Compose and Parameters
+/// <summary>Explicitly permits private candidate construction and initial Frame, Compose, SetViewCamera and Parameters
 /// calls on a preparation worker, followed by exclusive ownership handoff to the main authoring caller.
 /// Implementations must not retain thread-affine authoring actors that reject this handoff. Worker and
 /// main calls never overlap. This marker does not permit concurrent access or move simulation ownership.</summary>
@@ -30,6 +30,15 @@ public interface IRenderLiveTargetProfile
 public interface IRenderLiveParameters
 {
     IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed);
+}
+
+/// <summary>Optional host-controlled preview view. Called on the authoring lane after Frame and before
+/// Parameters with the final raster camera, including when authored control is restored. Update camera-dependent
+/// numeric values (for example a camera-following geometry grid). This neither changes Compose nor permits
+/// concurrent callbacks; Frame must still return its authored camera so a preview can be enabled or disabled.</summary>
+public interface IRenderLiveView
+{
+    void SetViewCamera(ForwardCamera camera);
 }
 
 /// <summary>Optional CPU authoring inspection for a compiled and instantiated source candidate.

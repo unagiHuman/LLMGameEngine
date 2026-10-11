@@ -60,6 +60,21 @@ internal sealed partial class TidalCovePipeline
         return g.Multiply(colorConfidence, normalConfidence);
     }
 
+    // This CPU-authored mesh deforms without a rigid previous-pose model.
+    // Explicitly reject its history rather than pretending its identity transform
+    // supplies correct motion. Water keeps successful-vertex Motion and History.
+    private ShaderExpr<ShaderFloat> ShoreFoamHistoryConfidence(RenderShaderBuilder b,
+        TemporalSurfaceAppearanceContext current,ShaderExpr<ShaderFloat> confidence)
+    {
+        if(!scene.OpaqueShoreFoamClumps) return confidence;
+        var g=b.Graph;
+        var id=current.CurrentIdentity ?? throw new RenderContractException("TIDAL_TEMPORAL_IDENTITY_REQUIRED");
+        var low=g.Subtract(g.Component(id,0),g.Constant((float)(scene.ShoreFoamObjectId&65535u)));
+        var high=g.Subtract(g.Component(id,1),g.Constant((float)(scene.ShoreFoamObjectId>>16)));
+        var same=g.Less(g.Add(g.Multiply(low,low),g.Multiply(high,high)),g.Constant(.25f));
+        return g.Select(same,g.Constant(0f),confidence);
+    }
+
     internal RenderColor ApplyWaterTemporal(RenderAuthoringComposer composer, RenderDeferredOutputs view,
         RenderColor merged, RenderStorageBuffer motion)
     {
@@ -68,9 +83,9 @@ internal sealed partial class TidalCovePipeline
         if (!ReadFineWaveTemporal())
         {
             var legacy = TemporalSurfaceHistoryAuthoring.Build(composer, view, merged, "tidal-temporal", motion, options,
-                appearanceConfidence: (b, current) => TemporalAppearanceAuthoring.ColorConfidence(b,
+                appearanceConfidence: (b, current) => ShoreFoamHistoryConfidence(b,current,TemporalAppearanceAuthoring.ColorConfidence(b,
                     current.CurrentColor, current.PreviousColor,
-                    new() { AbsoluteColorTolerance = .035f, RelativeColorTolerance = .2f, RejectionMultiplier = 3 }));
+                    new() { AbsoluteColorTolerance = .035f, RelativeColorTolerance = .2f, RejectionMultiplier = 3 })));
             if (cameraLattice is not null)
             {
                 composer.Resources.HistoryResetScope(legacy.SurfaceHistory, RenderHistoryResetScope.View);
@@ -141,10 +156,12 @@ internal sealed partial class TidalCovePipeline
                 return TemporalAppearanceAuthoring.ReflectionConfidence(b, current.CurrentGuide, previousGuide,
                     ray, oldRay.IncidentDirection, oldRay.Valid, roughness, FineWaveTemporalReflectionOptions);
             });
-            return g.Multiply(fineWave, response);
+            return ShoreFoamHistoryConfidence(b,current,g.Multiply(fineWave, response));
         }
+        ShaderExpr<ShaderFloat> FineWaveConfidence(RenderShaderBuilder b,TemporalSurfaceAppearanceContext current)
+            => ShoreFoamHistoryConfidence(b,current,FineWaveAppearanceConfidence(b,current));
         fineWaveTemporal = TemporalSurfaceHistoryAuthoring.BuildWithGuideNormal(composer, view, merged,
-            "tidal-temporal", GuideNormal, motion, options, reflection ? ReflectionAppearanceConfidence : FineWaveAppearanceConfidence);
+            "tidal-temporal", GuideNormal, motion, options, reflection ? ReflectionAppearanceConfidence : FineWaveConfidence);
         if (cameraLattice is not null)
         {
             composer.Resources.HistoryResetScope(fineWaveTemporal.SurfaceHistory, RenderHistoryResetScope.View);

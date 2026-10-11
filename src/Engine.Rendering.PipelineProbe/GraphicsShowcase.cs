@@ -18,10 +18,11 @@ internal static class GraphicsShowcase
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--consumer") { consumer = true; continue; }
-            if (i + 1 >= args.Length || args[i] is not ("--output" or "--engine-root" or "--shaders" or "--frames" or "--cook-cache" or "--pipeline-cache" or "--fixed-time") ||
+            if (i + 1 >= args.Length || args[i] is not ("--output" or "--engine-root" or "--shaders" or "--frames" or "--cook-cache" or "--pipeline-cache" or "--fixed-time" or "--free-camera") ||
                 !options.TryAdd(args[i], args[++i])) return 2;
         }
         if (!options.ContainsKey("--output")) return 2;
+        if (options.TryGetValue("--free-camera", out var cameraOption) && cameraOption is not ("true" or "false")) return 2;
         if (consumer) return Consume(options["--output"]);
         if (!options.ContainsKey("--engine-root") || !options.ContainsKey("--shaders")) return 2;
         int frames = options.TryGetValue("--frames", out var value) ? int.Parse(value, System.Globalization.CultureInfo.InvariantCulture) : 0;
@@ -105,28 +106,38 @@ internal static class GraphicsShowcase
             foreach (var arg in new[] { "graphics-showcase", "--consumer", "--output", Path.Combine(output, "consumer") }) start.ArgumentList.Add(arg);
             child = Process.Start(start) ?? throw new IOException("SHOWCASE_START_PRESENTER"); childError = child.StandardError.ReadToEndAsync(); report.ConsumerPid = child.Id;
             var connection = renderer.ConfigureGpuSharing(child.Id);
-            Write(child.StandardInput, new("connect", Connection: connection));
+            Write(child.StandardInput, new("connect", Connection: connection) { FreeCamera = options.GetValueOrDefault("--free-camera") == "true" });
             if (Read(child.StandardOutput).Kind != "handles-adopted") throw new IOException("SHOWCASE_HANDLE_ADOPTION");
             renderer.ConnectionImported(connection.Id);
             var ready = Read(child.StandardOutput);
             if (ready.Kind != "ready") throw new IOException("SHOWCASE_PRESENTER_READY");
             report.Window = ready.Window;
+            var freeCamera = new ShowcaseFreeCamera();
+            var cameraInput = ready.CameraInput;
             RecordStage(output, report, "presenter", stage);
             float? fixedAnimation = options.TryGetValue("--fixed-time", out var fixedValue) ? float.Parse(fixedValue, System.Globalization.CultureInfo.InvariantCulture) : null;
             var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; bool paused = false, capture = true;
             for (long sequence = 1; ; sequence++)
             {
                 if (File.Exists(Path.Combine(output, "close.request"))) break;
-                double now = clock.Elapsed.TotalSeconds; if (!paused) animation += (float)Math.Min(.1, now - last); last = now;
+                double now = clock.Elapsed.TotalSeconds; float cameraDelta = (float)Math.Min(.1, now - last);
+                if (!paused) animation += cameraDelta; last = now;
                 if (paused && sequence > 1 && !capture)
                 {
                     Write(child.StandardInput, new("poll")); var control = Read(child.StandardOutput);
                     if (control.Kind != "state") throw new IOException("SHOWCASE_CONTROL");
                     paused = control.Paused; capture = control.Capture;
+                    cameraInput = control.CameraInput;
                     if (control.Close) break;
-                    if (paused && !capture) { Thread.Sleep(30); sequence--; continue; }
+                    if (paused && !capture && cameraInput is not { Enabled: true }) { Thread.Sleep(30); sequence--; continue; }
                 }
-                var input = scene.Frame(fixedAnimation ?? animation).ToForwardFrameInput();
+                var snapshot = scene.Frame(fixedAnimation ?? animation);
+                bool wasFree = freeCamera.Enabled;
+                var camera = freeCamera.Apply(snapshot.Camera, cameraInput, cameraDelta);
+                if (freeCamera.Enabled) snapshot = snapshot.WithCamera(camera, preserveDirectionalShadowSelection: true);
+                if (wasFree != freeCamera.Enabled) snapshot = snapshot.WithTemporalReset("showcase-camera-mode");
+                report.FreeCameraEnabled = freeCamera.Enabled;
+                var input = snapshot.ToForwardFrameInput();
                 var frame = renderer.DrawSharedGpuFrame(input, sequence);
                 var mapped = renderer.LastReadbackObservation();
                 if (mapped is null || mapped.HostMappedBytes != 0 || mapped.Copies.Length != 0) throw new InvalidOperationException("SHOWCASE_NORMAL_IMAGE_READBACK");
@@ -135,6 +146,7 @@ internal static class GraphicsShowcase
                 var presented = Read(child.StandardOutput);
                 if (presented.Kind != "presented" || presented.Release is null) throw new IOException("SHOWCASE_PRESENT");
                 renderer.AcknowledgeSharedGpuRelease(presented.Release); paused = presented.Paused; capture = presented.Capture;
+                cameraInput = presented.CameraInput;
                 report.Frames = sequence; report.Present = presented.Present; report.Resources = renderer.Resources();
                 if (sequence == 1) { report.StartupMilliseconds["first-present"] = startup.Elapsed.TotalMilliseconds; SaveReport(output, report); }
                 if (diagnostic)
@@ -184,9 +196,12 @@ internal static class GraphicsShowcase
         var reader = new StreamReader(Console.OpenStandardInput()); var writer = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
         try
         {
-            var connection = Read(reader).Connection ?? throw new IOException("SHOWCASE_CONNECT");
+            var connect = Read(reader);
+            var connection = connect.Connection ?? throw new IOException("SHOWCASE_CONNECT");
             if (connection.ConsumerProcessId != Environment.ProcessId) throw new IOException("SHOWCASE_CONSUMER_PID");
-            window = new(); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()));
+            window = new(); window.ConfigureCamera(connect.FreeCamera);
+            Write(writer, new("handles-adopted")); presenter = new(window.Image, connection);
+            Write(writer, new("ready", Window: window.Inspect()) { CameraInput = window.TakeCameraInput() });
             for (;;)
             {
                 var message = Read(reader, true); if (message.Kind == "close") break;
@@ -203,7 +218,7 @@ internal static class GraphicsShowcase
                 if (message.Kind == "poll")
                 {
                     ShowcaseWindow.Pump(); Write(writer, new("state", Paused: window.Paused, Close: window.CloseRequested,
-                        Capture: window.TakeCaptureRequest())); continue;
+                        Capture: window.TakeCaptureRequest()) { CameraInput = window.TakeCameraInput() }); continue;
                 }
                 var frame = message.Frame ?? throw new IOException("SHOWCASE_FRAME");
                 long received=observe?Stopwatch.GetTimestamp():0;
@@ -218,10 +233,11 @@ internal static class GraphicsShowcase
                 }
                 long diagnosticDone=observe?Stopwatch.GetTimestamp():0;
                 ShowcaseWindow.Pump(); var observation = presenter.Observation();
-                window.Title("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close");
+                window.Title("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | " + window.CameraHelp + " | Space: pause | C: capture | Esc: release/close");
                 long uiDone=observe?Stopwatch.GetTimestamp():0;
                 Write(writer, new("presented", Release: release, Present: observation, CapturePath: path,
                     Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
+                    CameraInput = window.TakeCameraInput(),
                     FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
             }
             // Exact source Release still follows the draw/copy Fence. Close also observes all
@@ -237,6 +253,7 @@ internal static class GraphicsShowcase
 
 internal sealed class ShowcaseReport
 {
+    public bool FreeCameraEnabled { get; set; }
     public string Status { get; set; } = "failed";
     public string Output { get; set; } = "";
     public string Device { get; set; } = "";
@@ -276,7 +293,12 @@ internal sealed class ShowcaseReport
 internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connection = null, SharedGpuFrame? Frame = null,
     SharedGpuRelease? Release = null, SharedGpuResources? Resources = null, SharedGpuPresentObservation? Present = null,
     string? CapturePath = null, bool Capture = false, bool Paused = false, bool Close = false, string? Failure = null,
-    ShowcaseWindowInfo? Window = null){[JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]public ShowcaseConsumerFrameTiming? FrameTiming{get;init;}}
+    ShowcaseWindowInfo? Window = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool FreeCamera { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseCameraInput? CameraInput { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseConsumerFrameTiming? FrameTiming { get; init; }
+}
 internal sealed record ShowcaseConsumerFrameTiming(long Sequence,long ReceivedTicks,long PresentStartedTicks,long PresentReturnedTicks,
     long DiagnosticCompletedTicks,long UiCompletedTicks,long ReplyReadyTicks,long Frequency,SharedGpuFrameTiming? Native);
 internal sealed record ShowcaseWindowInfo(string ParentHandle, string ImageHandle, bool ParentVisible, bool ImageVisible,
@@ -286,7 +308,7 @@ internal sealed record ShowcaseWindowInfo(string ParentHandle, string ImageHandl
 [JsonSerializable(typeof(ShowcaseReport))]
 internal sealed partial class ShowcaseJson : JsonSerializerContext;
 
-internal sealed class ShowcaseWindow : IDisposable
+internal sealed partial class ShowcaseWindow : IDisposable
 {
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern nint GetThreadDesktop(uint thread);
@@ -346,6 +368,7 @@ internal sealed class ShowcaseWindow : IDisposable
     {
         if (Windows.TryGetValue(hwnd, out var window))
         {
+            if (window.RouteCamera(message, wp, lp)) return message == 0x20 ? 1 : 0;
             if (message == 0x10) { window.CloseRequested = true; return 0; }
             if (message == 0x100)
             {
@@ -360,6 +383,7 @@ internal sealed class ShowcaseWindow : IDisposable
     }
     public void Dispose()
     {
+        ResetCameraInput();
         if (Image != 0) { Windows.Remove(Image); NativeDemo.Destroy(Image); Image = 0; }
         if (parent != 0) { Windows.Remove(parent); NativeDemo.Destroy(parent); parent = 0; }
         if (registered) { NativeDemo.Unregister(className, instance); registered = false; }

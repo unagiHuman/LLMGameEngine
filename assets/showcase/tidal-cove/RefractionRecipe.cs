@@ -156,16 +156,26 @@ internal sealed partial class TidalCovePipeline
             seabedLookupBindings.Add(b, binding = b.Texture("fallbackSeabed", scene.SeabedLookup));
         return binding;
     }
+    private static ShaderExpr<ShaderFloat2> ContinuousSeabedUv(RenderShaderBuilder b,ShaderExpr<ShaderFloat3> point)
+    {
+        var g=b.Graph;
+        ShaderExpr<ShaderFloat> ClampUv(ShaderExpr<ShaderFloat> v)=>g.Min(g.Max(
+            g.Divide(g.Add(v,g.Constant(8f)),g.Constant(10f)),g.Constant(.001953125f)),g.Constant(.998046875f));
+        return g.Add(g.Scale(g.Constant(Vector2.UnitX),g.Scale(ClampUv(g.Dot(point,g.Constant(Vector3.UnitX))),g.Constant(.5f))),
+            g.Scale(g.Constant(Vector2.UnitY),ClampUv(g.Dot(point,g.Constant(Vector3.UnitZ)))));
+    }
+
     internal ShaderExpr<ShaderFloat> SeabedHeight(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> point)
     {
         var g = b.Graph;
-        Native(g, "tidalSeabedUv", ShaderValueType.Float2, ShaderSemantic.None,
+        if(!scene.ContinuousCrest) Native(g, "tidalSeabedUv", ShaderValueType.Float2, ShaderSemantic.None,
             [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition)],
             "float2(clamp((p.x+8.0)/10.0,0.001953125,0.998046875)*0.5,clamp((p.z+8.0)/10.0,0.001953125,0.998046875))");
         Native(g, "tidalSeabedDomainWeight", ShaderValueType.Float, ShaderSemantic.None,
             [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition)],
             "smoothstep(0.0,0.12,min(min(p.x+8.0,p.z+8.0),min(2.0-p.x,2.0-p.z)))");
-        var uv = g.Call<ShaderFloat2>("tidalSeabedUv", null, ShaderValue.From(point));
+        var uv = scene.ContinuousCrest ? ContinuousSeabedUv(b,point)
+            : g.Call<ShaderFloat2>("tidalSeabedUv", null, ShaderValue.From(point));
         if (!UsesWideSeabed)
         {
             // Preserve the original declarations and checkpoint order for the default reader.
@@ -262,7 +272,8 @@ internal sealed partial class TidalCovePipeline
         if (!refractedGround.TryGetValue(b, out var hit))
             throw new InvalidOperationException("The refracted ground path must be declared before its radiance on the same builder.");
         var g = b.Graph;
-        var atlas = g.Sample(hit.Lookup, g.Call<ShaderFloat2>("tidalSeabedUv", null, ShaderValue.From(hit.End)), g.Constant(0f));
+        var atlas = g.Sample(hit.Lookup, scene.ContinuousCrest ? ContinuousSeabedUv(b,hit.End)
+            : g.Call<ShaderFloat2>("tidalSeabedUv", null, ShaderValue.From(hit.End)), g.Constant(0f));
         Native(g, "tidalSeabedSandUv", ShaderValueType.Float2, ShaderSemantic.None,
             [new("p", ShaderValueType.Float3, ShaderSemantic.WorldPosition)],
             "float2((256.5+frac(p.x*2.0)*63.0)/512.0,(0.5+frac(-p.z*2.0)*63.0)/256.0)");

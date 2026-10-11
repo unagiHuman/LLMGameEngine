@@ -59,7 +59,7 @@ internal sealed partial class TidalCovePipeline
     private static readonly float[] GlintBandWavelengths = [3.2f, 1.17f, .74f, .47f, .30f, .19f, .12f, .065f];
     private static readonly Vector4[] GlintBandRippleSpectrum = CreateBandSpectrum(GlintBandWavelengths);
     internal static bool GlintBridgeEnabled => ReadFineWaveQuality() == TidalCoveFineWaveQuality.Bands
-        && Environment.GetEnvironmentVariable("TIDAL_GEOMETRY_GRID") == "CameraLod"
+        && Environment.GetEnvironmentVariable("TIDAL_GEOMETRY_GRID") is "CameraLod" or "CoastalParametric"
         && TidalCoveScene.ReadReferenceCoastQuality()
         && TidalCoveScene.ReadMicrofacetSolarReflection(reference: true);
     private static readonly (string HeightGradient, string Derivatives) LegacyRippleCode = BuildRippleCode(legacy: true);

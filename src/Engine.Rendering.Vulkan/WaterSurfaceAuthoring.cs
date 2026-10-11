@@ -176,6 +176,9 @@ public static partial class WaterSurfaceAuthoring
             coverage = g.Call<ShaderFloat>("waterFoamUnion", null, ShaderValue.From(coverage), ShaderValue.From(accumulated));
         }
         if (appearance?.FoamCoverage is { } authoredFoam) coverage = AppearanceFoam(b, authoredFoam, water.WorldPosition, appearanceBase, coverage);
+        else if (appearance?.FoamCoverageWithVisibility is { } visibleFoam)
+            coverage = AppearanceFoam(b, (builder, point, n, f) => visibleFoam(builder, point, n, f, mask),
+                water.WorldPosition, appearanceBase, coverage);
         var record = g.Call<ShaderFloat4>("waterSignal", null, ShaderValue.From(acceptedUv), ShaderValue.From(optical), ShaderValue.From(coverage));
         var opticalRecord = g.Select(mask, record, g.Constant(new Vector4(-1, -1, 0, 0)));
         string signalId = id + "-signal", compositeId = id + "-colour";
@@ -268,6 +271,13 @@ public static partial class WaterSurfaceAuthoring
         {
             var surfaceCoverageValue = AppearanceCoverage(c, (builder, world, _) => positionCoverage(builder, world),
                 position.WorldPosition, default);
+            if (appearance.DiagnosticView == WaterSurfaceDiagnosticView.None)
+                composite = h.Select(active, h.Lerp(h.Sample(backgroundSample, pixelUv, h.Constant(0f)), colour, surfaceCoverageValue), composite);
+        }
+        else if (appearance?.SurfaceCoverageFromFoam is { } foamCoverage)
+        {
+            var surfaceCoverageValue = AppearanceCoverage(c,
+                (builder, world, _) => foamCoverage(builder, world, h.Component(signal, 3)), position.WorldPosition, default);
             if (appearance.DiagnosticView == WaterSurfaceDiagnosticView.None)
                 composite = h.Select(active, h.Lerp(h.Sample(backgroundSample, pixelUv, h.Constant(0f)), colour, surfaceCoverageValue), composite);
         }

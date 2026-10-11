@@ -125,6 +125,56 @@ public static class OceanGeometryAuthoring
         return new(grid, meshId, id, bounds, shader, vertices);
     }
 
+    /// <summary>Produce the ordinary geometry stream and an authored Float4/None vertex field in one ComputePair.
+    /// The factory receives the same exact base-grid UV and supplies both the final local surface and numerical data
+    /// belonging to that surface. Field values are duplicated in the two vertex lanes; no UV/normal channel is repurposed.
+    /// Adds one retained buffer with the geometry's extent and lifetime, without a new Pass, History or vertex ABI.
+    /// Bounds and geometry guards retain the ordinary Build contract; nonfinite field values reject the GPU candidate.</summary>
+    public static OceanGeometryVertexFieldComposition BuildWithVertexField(RenderAuthoringComposer composer,
+        OceanGridDefinition grid, string meshId, string id, RenderGeometryBounds bounds,
+        Func<RenderShaderBuilder, ShaderExpr<ShaderFloat2>,
+            (OceanSurfaceExpressions Surface, ShaderExpr<ShaderFloat4> Field)> factory)
+    {
+        ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(factory); grid.Validate(); bounds.Validate();
+        if (string.IsNullOrWhiteSpace(meshId) || meshId.Length > 128) throw new RenderContractException("GEOMETRY_BUFFER_MESH_ID");
+        if (id is not { Length: > 0 and <= 32 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+            throw new RenderContractException("OCEAN_GEOMETRY_ID");
+        var b = new RenderShaderBuilder(RenderShaderKind.Compute); var g = b.Graph;
+        void Native(string name, ShaderValueType result, ShaderNativeParameter[] parameters, string expression)
+            => g.RegisterNative(new(name, result, ShaderSemantic.None, parameters, expression, [ShaderStage.Compute], ["float32"])
+            { Source = new("<OceanGeometryAuthoring>", Symbol: name) });
+        var invocation = g.Input<ShaderFloat2>("uv");
+        Native("oceanAuthoredGridUv", ShaderValueType.Float2, [new("uv", ShaderValueType.Float2), new("grid", ShaderValueType.Float2)],
+            "float2(floor(floor(uv.x*grid.x*2.0)*0.5)/(grid.x-1.0),floor(uv.y*grid.y)/(grid.y-1.0))");
+        var uv = g.Call<ShaderFloat2>("oceanAuthoredGridUv", null, ShaderValue.From(invocation), ShaderValue.From(g.Constant(new Vector2(grid.Width, grid.Height))));
+        var result = factory(b, uv); var surface = result.Surface;
+        if (!ReferenceEquals(surface.Position.Builder, g) || !ReferenceEquals(surface.TangentX.Builder, g)
+            || !ReferenceEquals(surface.TangentZ.Builder, g) || !ReferenceEquals(result.Field.Builder, g))
+            throw new RenderContractException("OCEAN_VERTEX_FIELD_EXPRESSION_OWNER");
+        if (surface.Position.Semantic != ShaderSemantic.None || surface.TangentX.Semantic != ShaderSemantic.None
+            || surface.TangentZ.Semantic != ShaderSemantic.None || result.Field.Semantic != ShaderSemantic.None)
+            throw new RenderContractException("OCEAN_VERTEX_FIELD_EXPRESSION_SEMANTIC");
+        Native("oceanAuthoredNormal", ShaderValueType.Float3, [new("tx", ShaderValueType.Float3), new("tz", ShaderValueType.Float3)],
+            "dot(cross(tz,tx),cross(tz,tx))>1e-12?normalize(cross(tz,tx)):float3(asfloat(2143289344))");
+        var normal = g.Call<ShaderFloat3>("oceanAuthoredNormal", null, ShaderValue.From(surface.TangentX), ShaderValue.From(surface.TangentZ));
+        Native("oceanAuthoredVertexPack", ShaderValueType.Float4,
+            [new("invocation", ShaderValueType.Float2), new("position", ShaderValueType.Float3), new("normal", ShaderValueType.Float3), new("uv", ShaderValueType.Float2), new("width", ShaderValueType.Float)],
+            "frac(floor(invocation.x*width*2.0)*0.5)<0.25?float4(position,normal.x):float4(normal.yz,uv)");
+        var packed = g.Call<ShaderFloat4>("oceanAuthoredVertexPack", null, ShaderValue.From(invocation),
+            ShaderValue.From(surface.Position), ShaderValue.From(normal), ShaderValue.From(uv), ShaderValue.From(g.Constant((float)grid.Width)));
+        // ComputePair's ordinary output guard checks both complete Float4 results.
+        // Do not add a writer-only Native guard to the geometry recipe's budget.
+        var shader = b.BuildComputePair("oceanAuthoredVerticesWithField", new("vertices", packed), new("field", result.Field));
+        var vertices = composer.Resources.StorageBuffer(id + "-vertices", grid.BufferExtent,
+            RenderBufferUsage.All | RenderBufferUsage.VertexRead, RenderResourceLifetime.Retained, RenderBufferFormat.Rgba32Float);
+        var fieldBuffer = composer.Resources.StorageBuffer(id + "-field", grid.BufferExtent,
+            RenderBufferUsage.All, RenderResourceLifetime.Retained, RenderBufferFormat.Rgba32Float);
+        composer.ComputePair(id, shader, new("vertices", vertices), new("field", fieldBuffer));
+        composer.Resources.GeometryVertices(meshId, vertices, bounds);
+        var geometry = new OceanGeometryComposition(grid, meshId, id, bounds, shader, vertices);
+        return new(geometry, new OceanGeometryVertexField(geometry, fieldBuffer));
+    }
+
     /// <summary>Create the fixed indexed topology independently of the displacement producer.</summary>
     public static ForwardMesh CreateGeometry(OceanGridDefinition grid, string meshId)
     { grid.Validate(); return OceanWaveAuthoring.Build(grid, [new(Vector2.UnitX, 0f, 1f)]).CreateGeometry(meshId); }

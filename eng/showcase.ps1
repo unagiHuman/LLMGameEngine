@@ -27,11 +27,11 @@ function Invoke-ShowcasePreparation([string]$Executable, [string[]]$Arguments) {
 }
 try {
     if ($taskArguments.Count -lt 2 -or $taskArguments.Count % 2 -ne 0 -or '--output' -cnotin $taskArguments) {
-        throw 'Usage: render showcase --output <new-directory> [--watch] [--live-source <manifest.json>] [--frames <bounded-count>] [--cook-cache <directory|off>] [--pipeline-cache <directory|off>] [--fixed-time <seconds>].'
+        throw 'Usage: render showcase --output <new-directory> [--watch] [--live-source <manifest.json>] [--frames <bounded-count>] [--cook-cache <directory|off>] [--pipeline-cache <directory|off>] [--fixed-time <seconds>] [--free-camera <true|false>].'
     }
     $taskSeen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     for ($taskIndex = 0; $taskIndex -lt $taskArguments.Count; $taskIndex += 2) {
-        if ($taskArguments[$taskIndex] -cnotin @('--output', '--frames','--cook-cache','--pipeline-cache','--fixed-time','--live-source','--animation-step','--save-pipeline','--save-size') -or -not $taskSeen.Add($taskArguments[$taskIndex])) {
+        if ($taskArguments[$taskIndex] -cnotin @('--output', '--frames','--cook-cache','--pipeline-cache','--fixed-time','--live-source','--animation-step','--save-pipeline','--save-size','--free-camera') -or -not $taskSeen.Add($taskArguments[$taskIndex])) {
             throw 'Unknown or duplicate showcase argument.'
         }
         if ($taskArguments[$taskIndex] -ceq '--output' -and (Test-Path -LiteralPath $taskArguments[$taskIndex + 1])) {
@@ -50,6 +50,7 @@ try {
             }
         }
         if ($taskArguments[$taskIndex] -ceq '--save-pipeline' -and $taskArguments[$taskIndex + 1] -cnotin @('true','false')) { throw '--save-pipeline expects true or false.' }
+        if ($taskArguments[$taskIndex] -ceq '--free-camera' -and $taskArguments[$taskIndex + 1] -cnotin @('true','false')) { throw '--free-camera expects true or false.' }
     }
     if (@('--live-source','--animation-step','--save-pipeline','--save-size').Where({ $_ -cin $taskArguments }).Count -gt 0 -and -not $taskLive) { throw 'Live source, animation steps and pipeline save require --watch.' }
     $taskSourcePaths = @('eng/shader-toolchain.json', 'assets/shaders/w66-forward/forward.slang', 'assets/shaders/w66-forward/ui.slang',

@@ -49,6 +49,7 @@ internal static partial class LiveShowcaseProgram
             if (!build.Succeeded) throw new RenderContractException(string.Join("\n", build.Diagnostics.Select(d => d.Code + ": " + d.Message)));
             var descriptor = new RenderThreadRendererDescriptor(paths with { MaterialPrograms = build.MaterialPrograms }, settings,
                 effects with { ColorPipeline = build.RequirePlan() }, gpuPresentation: true, pipelineCacheDirectory: driverCache);
+            if (candidate.Instance is IRenderLiveView viewModule) viewModule.SetViewCamera(scene.Camera);
             var frame = new RenderFramePacket(scene, candidate.Instance.SceneId, 1, CollectParameters(candidate.Instance, request.Elapsed));
             var prepared = new PreparedRendererDeclarationRequest(descriptor, frame,
                 Path.Combine(Path.GetDirectoryName(effects.EffectsCompute)!, "finite-validation.comp.spv"), finiteReference);

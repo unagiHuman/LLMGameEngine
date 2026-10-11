@@ -15,6 +15,7 @@ internal static partial class LiveShowcaseProgram
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "graphics-showcase") args = args[1..];
+        if (args is ["free-camera-check"]) return CheckFreeCamera();
         if (args.Length == 3 && args[0] == "compiler-check" && args[1] == "--output") return LiveCompilerChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "source-monitor-check" && args[1] == "--output") return LiveSourceMonitorChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "completion-wait-check" && args[1] == "--output") return LiveCompletionWaitChecks.Run(args[2]);
@@ -29,6 +30,7 @@ internal static partial class LiveShowcaseProgram
         if (args.Contains("--inspect-source"))
             return options.ContainsKey("--output") && options.ContainsKey("--engine-root") ? InspectSource(options) : 2;
         if (!options.ContainsKey("--output") || !options.ContainsKey("--engine-root") || !options.ContainsKey("--shaders")) return 2;
+        if (options.TryGetValue("--free-camera", out var cameraOption) && cameraOption is not ("true" or "false")) return 2;
         int status = Run(options, out var report, out var retired);
         if (status == 2) return status;
         CollectRetired(retired); report.RetiredContexts = retired.Count; report.LiveRetiredContexts = retired.Count(w => w.IsAlive);
@@ -125,10 +127,12 @@ internal static partial class LiveShowcaseProgram
             foreach (string arg in new[] { "graphics-showcase", "--consumer", "--output", Path.Combine(output, "consumer") }) start.ArgumentList.Add(arg);
             child = Process.Start(start) ?? throw new IOException("LIVE_PRESENTER_START"); childError = child.StandardError.ReadToEndAsync(); report.ConsumerPid = child.Id;
             var connection = active.ConfigureGpuSharing(child.Id);
-            Write(child, new("connect", Connection: connection));
+            Write(child, new("connect", Connection: connection) { FreeCamera = options.GetValueOrDefault("--free-camera") == "true" });
             if (Read(child).Kind != "handles-adopted") throw new IOException("LIVE_HANDLE_ADOPTION");
             active.ConnectionImported(connection.Id);
             var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window;
+            presentationState.AcceptCameraInput(ready.CameraInput);
+            var freeCamera = new ShowcaseFreeCamera();
             string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0;
             long forcedRefresh = 0;
             var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; LiveReloadRecord? pendingPresent = null;
@@ -167,7 +171,8 @@ internal static partial class LiveShowcaseProgram
                     Save(output, report); presentationState.SaveRequested = false;
                 }
                 if (presentationState.CloseRequested) break;
-                double now = clock.Elapsed.TotalSeconds; if (!presentationState.Paused) animation += animationStep ?? (float)Math.Min(.1, now - last); last = now;
+                double now = clock.Elapsed.TotalSeconds; float cameraDelta = (float)Math.Min(.1, now - last);
+                if (!presentationState.Paused) animation += animationStep ?? cameraDelta; last = now;
                 long watcherStart=observeFrames?Stopwatch.GetTimestamp():0;
                 bool requestRefresh = TakeRequest(output, "reload.request");
                 if (requestRefresh) forcedRefresh = sourceMonitor.RequestRefresh();
@@ -226,6 +231,17 @@ internal static partial class LiveShowcaseProgram
                 long firstNewPresentStart = pendingPresent is null ? 0 : Stopwatch.GetTimestamp();
                 long inputStart=observeFrames?Stopwatch.GetTimestamp():0;
                 var scene = module!.Instance.Frame(fixedTime ?? animation);
+                bool wasFree = freeCamera.Enabled;
+                var cameraInput = presentationState.TakeCameraInput();
+                var viewCamera = freeCamera.Apply(scene.Camera, cameraInput, cameraDelta);
+                if (freeCamera.Enabled) scene = scene.WithCamera(viewCamera, preserveDirectionalShadowSelection: true);
+                if (wasFree != freeCamera.Enabled) scene = scene.WithTemporalReset("showcase-camera-mode");
+                if (module.Instance is IRenderLiveView viewModule) viewModule.SetViewCamera(viewCamera);
+                report.FreeCameraEnabled = freeCamera.Enabled;
+                report.FreeCameraInputChangedFrames = freeCamera.ChangedFrames;
+                report.FreeCameraInputPackets = presentationState.CameraInputPackets;
+                report.FreeCameraMouseCounts = [presentationState.CameraMouseX, presentationState.CameraMouseY];
+                report.CameraDependentModule = module.Instance is IRenderLiveView;
                 var updates = CollectParameters(module.Instance, fixedTime ?? animation);
                 foreach(var update in updates)valueUpdateModes.Add(update.Values.ValueUpdateMode);
                 var camera = scene.Camera;
@@ -437,6 +453,7 @@ internal static partial class LiveShowcaseProgram
             renderer = LiveRenderOwner.Create(renderHost, paths with { MaterialPrograms = build.MaterialPrograms }, settings, effects with { ColorPipeline = build.RequirePlan() },
                 gpuPresentation: true, pipelineCacheDirectory: driverCache);
             record.RendererMilliseconds = stage.Elapsed.TotalMilliseconds; stage.Restart();
+            if (candidate.Instance is IRenderLiveView viewModule) viewModule.SetViewCamera(scene.Camera);
             ApplyParameters(candidate.Instance, renderer, elapsed);
             renderer.DrawComposition(scene, candidate.Instance.SceneId);
             RenderContractException? finiteFailure = null;
@@ -627,6 +644,7 @@ internal static partial class LiveShowcaseProgram
         var acknowledgement = pending.Owner.AcknowledgeSharedGpuRelease(release);
         state.Pending.Dequeue(); if (state.Pending.Count == 0) state.LastReplyRead = null;
         state.Paused = presented.Paused; state.RequestedCapture |= presented.Capture; state.CloseRequested |= presented.Close;
+        state.AcceptCameraInput(presented.CameraInput);
         state.PendingAcknowledgements.Enqueue(new(pending, reply, acknowledgement){ProcessingStartedTicks=processingStart,AcknowledgementRequestedTicks=acknowledgementStart});
         CompleteReadyAcknowledgements(state, report, startup, observeFrames);
         if (state.PendingAcknowledgements.Count >= 2)
@@ -736,6 +754,25 @@ internal static partial class LiveShowcaseProgram
         internal int OutstandingFrames => Pending.Count + PendingDraws.Count;
         internal Task<LivePresentationReply>? LastReplyRead;
         internal bool Paused, RequestedCapture, CloseRequested, SaveRequested;
+        private ShowcaseCameraInput? cameraInput;
+        internal long CameraInputPackets, CameraMouseX, CameraMouseY;
+        internal void AcceptCameraInput(ShowcaseCameraInput? next)
+        {
+            if (next is null) return;
+            CameraInputPackets++; CameraMouseX += next.MouseX; CameraMouseY += next.MouseY;
+            bool continuing = cameraInput is { Focused: true }
+                && next.Focused && cameraInput.Enabled == next.Enabled;
+            int x = (int)Math.Clamp((long)next.MouseX + (continuing ? cameraInput!.MouseX : 0), -1000000, 1000000);
+            int y = (int)Math.Clamp((long)next.MouseY + (continuing ? cameraInput!.MouseY : 0), -1000000, 1000000);
+            // A button-up reply must not erase preceding, still-unconsumed raw motion.
+            cameraInput = next with { MouseX = x, MouseY = y, Looking = next.Looking || x != 0 || y != 0 };
+        }
+        internal ShowcaseCameraInput? TakeCameraInput()
+        {
+            var next = cameraInput;
+            if (next is not null) cameraInput = next with { MouseX = 0, MouseY = 0 };
+            return next;
+        }
     }
     private readonly record struct LivePresentationReply(ShowcaseMessage Message, long ReadCompleteTicks){internal long LineReadCompleteTicks{get;init;}}
     private readonly record struct LivePendingAcknowledgement(LivePendingPresentation Pending,
@@ -807,6 +844,11 @@ internal sealed class LiveReloadRecord
 }
 internal sealed class LiveShowcaseReport
 {
+    public bool FreeCameraEnabled { get; set; }
+    public bool CameraDependentModule { get; set; }
+    public long FreeCameraInputChangedFrames { get; set; }
+    public long FreeCameraInputPackets { get; set; }
+    public long[] FreeCameraMouseCounts { get; set; } = [0, 0];
     public string ReloadPreparationMode { get; set; } = "main-synchronous";
     public LiveReloadPreparationObservation? ReloadPreparationAfterClose { get; set; }
     public List<PreparedRendererSetObservation> ReloadGpuPreparations { get; set; } = [];
