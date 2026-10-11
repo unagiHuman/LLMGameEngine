@@ -5,7 +5,7 @@ using System.Diagnostics;
 
 namespace Engine.Physics.Grains;
 
-public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts, SphereContacts, SphereCcd }
+public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts, SphereContacts, SphereCcd, SphereAdaptive }
 public enum RiceCollisionShape { Capsule, Sphere }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
@@ -62,6 +62,7 @@ public sealed partial class RiceGrainWorld
     public const string PersistentContactsContractId = "physics-rice-persistent-contacts-q16-v4-experimental";
     public const string LocalContactsContractId = "physics-rice-local-contacts-q16-v5-experimental";
     public const string SphereContactsContractId = "physics-rice-sphere-contacts-q16-v7-experimental";
+    public const string SphereAdaptiveContractId = "physics-rice-sphere-adaptive-q16-v9-experimental";
     public const string SphereCcdContractId = "physics-rice-sphere-ccd-q16-v8-experimental";
     public RiceSolverMode SolverMode { get; }
     public RiceCollisionShape CollisionShape { get; }
@@ -71,6 +72,7 @@ public sealed partial class RiceGrainWorld
         RiceSolverMode.LocalContacts => "physics-rice-sphere-local-q16-v6-experimental",
         RiceSolverMode.SphereContacts => SphereContactsContractId,
         RiceSolverMode.SphereCcd => SphereCcdContractId,
+        RiceSolverMode.SphereAdaptive => SphereAdaptiveContractId,
         _ => throw new RigidBodyException("RICE_SHAPE_SOLVER")
     } : SolverMode switch
     {
@@ -148,10 +150,10 @@ public sealed partial class RiceGrainWorld
     public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
-        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)) throw new RigidBodyException("RICE_SOLVER");
+        if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)) throw new RigidBodyException("RICE_SOLVER");
         if (shape is not (RiceCollisionShape.Capsule or RiceCollisionShape.Sphere)) throw new RigidBodyException("RICE_SHAPE");
-        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd)
-            || (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd) && shape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SHAPE_SOLVER");
+        if (shape == RiceCollisionShape.Sphere && solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)
+            || (solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) && shape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SHAPE_SOLVER");
         SolverMode = solver;
         CollisionShape = shape; Radius = shape == RiceCollisionShape.Sphere ? SphereRadius : CapsuleRadius;
         Half = shape == RiceCollisionShape.Sphere ? 0 : CapsuleHalf;
@@ -165,13 +167,18 @@ public sealed partial class RiceGrainWorld
         preparedPositions = new GrainVector[count];
         axisNorm20 = new long[count]; axisNormRaw = new long[count];
         bowlPlanes = new GrainContactPlane[count * 4];
-        bool persistent = solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd;
+        bool persistent = solver is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive;
         contactPlanes = new GrainContactPlane[persistent ? PersistentContactCapacity : PairVelocityCapacity];
         int velocityCapacity = persistent ? PersistentContactCapacity : PairVelocityCapacity + bowlPlanes.Length;
-        normalVelocity = solver == RiceSolverMode.SphereCcd ? [] : new GrainNormalVelocityRow[velocityCapacity];
+        normalVelocity = solver is RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive ? [] : new GrainNormalVelocityRow[velocityCapacity];
         tangentVelocity0 = new GrainVelocityAxis[velocityCapacity]; tangentVelocity1 = new GrainVelocityAxis[velocityCapacity];
         frictionPrepared = new bool[velocityCapacity];
         InitializePersistentStorage();
+        if (solver == RiceSolverMode.SphereAdaptive)
+        {
+            BeginAdaptivePairFrontier(); BeginAdaptiveCoverage();
+            adaptiveTrialWarm = new GrainPersistentContact[PersistentContactCapacity];
+        }
         // The existing homogeneous capsule formula, evaluated once without the general-world authoring bounds.
         (inverseAxial, inverseTransverse) = InverseInertia(shape);
         int placed = 0;
@@ -325,7 +332,7 @@ public sealed partial class RiceGrainWorld
     private void BuildPairs(GrainVector[] positions)
     {
         grid.Build(positions); positions.CopyTo(pairOrigin, 0); pairCount = 0;
-        if (SolverMode == RiceSolverMode.SphereCcd)
+        if (SphereCcdFamily)
         {
             BuildSphereGridPairs(positions); pairRevision = unchecked(pairRevision + 1); return;
         }

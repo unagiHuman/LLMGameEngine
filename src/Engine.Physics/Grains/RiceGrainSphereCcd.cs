@@ -5,7 +5,8 @@ namespace Engine.Physics.Grains;
 
 public sealed partial class RiceGrainWorld
 {
-    private bool SphereLowIteration => SolverMode is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd;
+    private bool SphereCcdFamily => SolverMode is RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive;
+    private bool SphereLowIteration => SolverMode == RiceSolverMode.SphereContacts || SphereCcdFamily;
     private bool sphereSweptPairs;
     private bool sphereStaticCoverage;
     private GrainSweepBox[] sphereSweeps = [];
@@ -18,6 +19,7 @@ public sealed partial class RiceGrainWorld
     private int SuggestedSphereCcdWidth(int clock, long start, int limit)
     {
         int remaining = 1 << BitOperations.Log2((uint)(S - clock));
+        if (SolverMode == RiceSolverMode.SphereAdaptive && clock == 0) return Math.Min(limit, remaining);
         // A saved warm step supplies a deterministic hint after Load as well.
         // Grow only when the incoming relative sweeps already fit; the actual
         // post-Impulse guard remains authoritative in either case.
@@ -25,7 +27,7 @@ public sealed partial class RiceGrainWorld
             : Math.Max((int)S / 32, checked((int)workingPersistentStepRaw * 64));
         int width = Math.Min(Math.Min(limit, remaining), hint);
         while (width * 2 <= limit && width * 2 <= remaining
-            && SphereCcdMotionFits(F(width * 2 / 64), Tick * S + clock, start)) width *= 2;
+            && SphereCcdMotionFits(F(width * 2 / 64), Tick * S + clock, start, RiceCcdSubdivisionContext.WidthGrowth)) width *= 2;
         return width;
     }
 
@@ -48,6 +50,7 @@ public sealed partial class RiceGrainWorld
 
     private bool PrepareSphereCoverage(GrainScalar dt, bool reset)
     {
+        if (SolverMode == RiceSolverMode.SphereAdaptive) return PrepareAdaptiveCoverage(dt);
         if (reset)
         {
             if (!sphereStaticCoverage) BuildPairs(candidatePosition);
@@ -61,6 +64,7 @@ public sealed partial class RiceGrainWorld
 
     private bool CheckSphereCoverage(GrainScalar dt, out bool added, out bool needsReplay)
     {
+        if (SolverMode == RiceSolverMode.SphereAdaptive) return CheckAdaptiveCoverage(dt, out added, out needsReplay);
         added = needsReplay = false;
         if (sphereStaticCoverage)
         {
@@ -101,6 +105,7 @@ public sealed partial class RiceGrainWorld
         { x = checked(x + candidateVelocity[i].XRaw); y = checked(y + candidateVelocity[i].YRaw); z = checked(z + candidateVelocity[i].ZRaw); }
         var common = new GrainVector(x / Count, y / Count, z / Count);
         long extent = Radius + S / 20 + 16;
+        if (SolverMode == RiceSolverMode.SphereAdaptive) extent += AdaptiveDomainPadding;
         for (int i = 0; i < Count; i++)
         {
             var p = candidatePosition[i]; var q = p + (candidateVelocity[i] - common) * dt;
@@ -129,7 +134,8 @@ public sealed partial class RiceGrainWorld
                 // change coverage but cannot change this interval's impulses.
                 var delta = candidatePosition[second] - candidatePosition[first];
                 long reach = 2 * Radius + S / 10 + 4;
-                needsReplay |= Math.Abs(delta.XRaw) <= reach && Math.Abs(delta.YRaw) <= reach && Math.Abs(delta.ZRaw) <= reach;
+                needsReplay |= SolverMode == RiceSolverMode.SphereAdaptive
+                    || Math.Abs(delta.XRaw) <= reach && Math.Abs(delta.YRaw) <= reach && Math.Abs(delta.ZRaw) <= reach;
             }
         }
         if (added && !reset) pairRevision = unchecked(pairRevision + 1);
@@ -155,8 +161,11 @@ public sealed partial class RiceGrainWorld
         return (ulong)(root * root) > square ? root - 1 : root;
     }
 
-    private bool SphereCcdMotionFits(GrainScalar dt, long clock, long start)
+    private bool SphereCcdMotionFits(GrainScalar dt, long clock, long start,
+        RiceCcdSubdivisionContext context = RiceCcdSubdivisionContext.PostImpulse)
     {
+        if (SolverMode == RiceSolverMode.SphereAdaptive) return AdaptiveSphereMotionFits(dt, clock, start);
+        if (collectingCcdSubdivisionDiagnostics) RecordCcdSubdivisionCall(context);
         long budget = Radius / 2 - 4;
         for (int p = 0; p < pairCount; p++)
         {
@@ -165,6 +174,9 @@ public sealed partial class RiceGrainWorld
             // The near bound is relative, rather than absolute grain speed.
             if (Manhattan(move) + 8 <= budget) continue;
             if (SphereSweepDistanceLower(delta, move) > 2 * Radius + 16) continue;
+            if (collectingCcdSubdivisionDiagnostics)
+                RecordCcdSubdivisionFailure(context, RiceCcdSubdivisionKind.Pair, a, b, clock, dt, delta, move,
+                    LengthFloor(delta) - 2 * Radius, Manhattan(move) + 8, budget);
             return false;
         }
         var first = PoseAt(clock, start); var last = PoseAt(clock + dt.Raw * 64, start);
@@ -184,7 +196,14 @@ public sealed partial class RiceGrainWorld
             var point = candidatePosition[i]; var move = candidateVelocity[i] * dt; var end = point + move;
             // A linear sphere sweep cannot cross the floor if both ends clear it.
             if (Math.Min(point.YRaw, end.YRaw) < -4 * S + Radius + 16
-                && Math.Abs(move.YRaw) + 4 > budget) return false;
+                && Math.Abs(move.YRaw) + 4 > budget)
+            {
+                if (collectingCcdSubdivisionDiagnostics)
+                    RecordCcdSubdivisionFailure(context, RiceCcdSubdivisionKind.Floor, i, -1, clock, dt,
+                        new(0, point.YRaw + 4 * S, 0), move, point.YRaw - Radius + 4 * S,
+                        Math.Abs(move.YRaw) + 4, budget);
+                return false;
+            }
             // |C''(u)| <= 4*BowlRadius, hence chord deviation <= R*du^2/2.
             // 152 raw covers PoseAt rounding AND the Q16 inverse-rotation metric.
             long radius = Math.Max(LengthCeiling(point - center0), LengthCeiling(end - center1));
@@ -201,13 +220,24 @@ public sealed partial class RiceGrainWorld
             // transform bound proves that the entire sphere stays above it.
             long localY = first.InverseRotate(point - first.Position).YRaw;
             if (localY - Radius - wallMove > BowlDepth) continue;
-            if (wallMove > budget) return false;
+            if (wallMove > budget)
+            {
+                if (collectingCcdSubdivisionDiagnostics)
+                {
+                    var delta = point - center0; var relativeMove = move - (center1 - center0);
+                    RecordCcdSubdivisionFailure(context, RiceCcdSubdivisionKind.Bowl, i, -1, clock, dt,
+                        delta, relativeMove, BowlRadius - Radius - LengthFloor(delta), wallMove, budget,
+                        curve, relative, rotation, rounding);
+                }
+                return false;
+            }
         }
         return true;
     }
 
     private void StepSphereCcd(bool toss)
     {
+        BeginCcdSubdivisionDiagnostics();
         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
         for (int limit = (int)S, retry = 0; ; limit /= 2, retry++)
@@ -220,6 +250,9 @@ public sealed partial class RiceGrainWorld
                     velocityTime + profilingVelocity, positionTime + profilingPosition, geometry + profilingGeometry, ProfileElapsed(total))
                 { CandidateCoverage = coverageTime + profilingCandidateCoverage,
                     ContactDiscovery = discoveryTime + profilingContactDiscovery, ContactRows = rowsTime + profilingContactRows };
+                PublishCcdSubdivisionDiagnostics();
+                if (SolverMode == RiceSolverMode.SphereAdaptive)
+                { PublishAdaptivePairFrontierWork(); PublishAdaptiveCoverageWork(); }
                 return;
             }
             catch (RigidBodyException e) when (e.Code == "RICE_CONTACT_RESIDUAL" && limit > S / 32)

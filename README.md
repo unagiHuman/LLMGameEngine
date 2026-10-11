@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+Cloudの球形米最適化は[支持・衝突と時間分割の再構成](plans/physics-rice-adaptive-progress.md)／[v9契約](spec/physics-rice-sphere-adaptive-v9.md)。明示SphereAdaptive／W09で全体の分割と全接触再準備を減らし、1,000粒のあおり平均を26〜32%短縮した。15.625ms/Tickは未達。Linux CPUの品質・保存再開・旧CCD互換を確認し、Windows描画は未確認。
+
 AI向けの制作サンプル素材は[素材一覧](assets/showcase/README.md)／[JSON索引](assets/showcase/ai-samples.json)。炎エフェクトの`vfx.campfire-volume-flow`は、体積炎・流れる煙・火の粉の公開C#、実録画preview、調整点を[Sample](assets/showcase/vfx-fire-lab/README.md)に収めている。
 
 エンジンSDKとゲーム単体のビルド方法は[操作ガイド](spec/build-workflow-v1.md)。初回は `eng/engine.ps1 sdk setup`、配布エンジンは `sdk build`、独立ゲームはSDKの `new-game.ps1`／`build-game.ps1` を使う。[ビルドスキル](.agents/skills/llmgameengine-build/SKILL.md)も利用できる。

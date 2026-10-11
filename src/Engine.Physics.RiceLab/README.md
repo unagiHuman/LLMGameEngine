@@ -9,6 +9,7 @@ centimetre. The visual tabletop matches the physical floor at Y = -4 units.
 From the physics checkout:
 
 ```powershell
+pwsh -File eng/physics-rice-lab.ps1 -Grains 1000 -Solver adaptive -Shape sphere -AutoToss
 pwsh -File eng/physics-rice-lab.ps1 -Grains 1000 -AutoToss
 pwsh -File eng/physics-rice-lab.ps1 -Grains 1000 -Solver persistent -AutoToss
 pwsh -File eng/physics-rice-lab.ps1 -Grains 512 -AutoToss -CaptureSeconds 8 -ExitAfterCapture
@@ -24,6 +25,15 @@ the numerical prototype; focused physics acceptance belongs to the separate Prob
 state and requires its grain count to match `-Grains`. A before-toss snapshot at
 Tick 128 skips the initial settling period when recording. Reset still creates
 a fresh World at Tick 0 and pauses.
+
+`-Solver adaptive -Shape sphere` selects the explicit v9 experiment with coarse
+support intervals, Tick-owned candidate domains and local preparation of new
+impact partners. W09 saves its full accepted warm state. Explicit conversion from
+an older solver validates the source and drops its warm state. See the
+[v9 contract](../../spec/physics-rice-sphere-adaptive-v9.md) and
+[CPU results](../../plans/physics-rice-adaptive-progress.md). The Linux cloud checks
+cover the numerical Probe; this Lab's Windows/Vulkan rendering has not been
+verified there. The 15.625 ms budget remains unmet in the measured toss windows.
 
 Space pauses/resumes, N advances one fixed Tick, R resets and pauses, and T starts
 an authored toss. A paused toss advances one Tick for inspection. Left/right orbit

@@ -35,7 +35,7 @@ internal static partial class Program
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures"];
+        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--ccd-diagnostics"];
         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
@@ -55,10 +55,10 @@ internal static partial class Program
         RiceSolverMode solver = Read("--solver", "cached") switch
         { "legacy" => RiceSolverMode.Legacy, "cached" => RiceSolverMode.CachedContacts, "persistent" => RiceSolverMode.PersistentContacts,
             "local" => RiceSolverMode.LocalContacts, "sphere" => RiceSolverMode.SphereContacts,
-            "ccd" => RiceSolverMode.SphereCcd, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
+            "ccd" => RiceSolverMode.SphereCcd, "adaptive" => RiceSolverMode.SphereAdaptive, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
         RiceCollisionShape shape = Read("--shape", "capsule") switch
         { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere, _ => throw new ArgumentException("RICE_SHAPE_OPTION") };
-        if ((solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd) && (shape != RiceCollisionShape.Sphere || !flags.ContainsKey("--shape")))
+        if ((solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) && (shape != RiceCollisionShape.Sphere || !flags.ContainsKey("--shape")))
             throw new ArgumentException("RICE_SPHERE_SOLVER_SHAPE_OPTION");
         string packing = Read("--packing", "original");
         if (packing is not ("original" or "matched") || packing == "matched" && flags.ContainsKey("--load")) throw new ArgumentException("RICE_PACKING_OPTION");
@@ -69,6 +69,18 @@ internal static partial class Program
         if (Directory.Exists(output) || File.Exists(output) || ticks is < 1 or > 4096 || warmup is < 0 or > 256)
             throw new ArgumentException("New output, 1..4096 ticks and 0..256 warmup required.");
         bool identity = flags.ContainsKey("--identity"), moving = !flags.ContainsKey("--static"), profile = flags.ContainsKey("--profile");
+        bool ccdDiagnostics = flags.ContainsKey("--ccd-diagnostics");
+        if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+        if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+            throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+        if (flags.ContainsKey("--adaptive-fixtures"))
+        {
+            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+                || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures") || flags.ContainsKey("--ccd-fixtures"))
+                throw new ArgumentException("RICE_ADAPTIVE_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output);
+            return RunSphereCcdFixtures(output, true);
+        }
         if (flags.ContainsKey("--ccd-fixtures"))
         {
             if (solver != RiceSolverMode.SphereCcd || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
@@ -78,7 +90,7 @@ internal static partial class Program
         }
         if (flags.ContainsKey("--sphere-fixtures"))
         {
-            if (solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd) || shape != RiceCollisionShape.Sphere
+            if (solver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) || shape != RiceCollisionShape.Sphere
                 || flags.ContainsKey("--load") || flags.ContainsKey("--local-fixtures")) throw new ArgumentException("RICE_SPHERE_FIXTURE_OPTIONS");
             Directory.CreateDirectory(output);
             return RunSphereFixtures(output, solver);
@@ -117,7 +129,9 @@ internal static partial class Program
         if (startTick == 128) File.WriteAllBytes(Path.Combine(output, "before-toss.rice.bin"), initial);
         var timings = new List<double>(); var allocations = new List<long>();
         var profileTicks = profile ? new List<RiceProfileTick>() : null;
+        var subdivisionTicks = ccdDiagnostics ? new List<RiceCcdSubdivisionDiagnostics>() : null;
         world.CollectTimings = profile;
+        world.CollectCcdSubdivisionDiagnostics = ccdDiagnostics;
         long maxPair = 0, maxBowl = 0; int maxContacts = 0, maxPairs = 0, maxSteps = 0, maxIterations = 0, retries = 0, maxAirborne = 0, maxEscaped = 0;
         int maxPairTests = 0, maxVelocitySolves = 0, maxGeometryChecks = 0, maxRefinementPasses = 0;
         int maxManifoldRefreshes = 0, maxWarmStartedContacts = 0, maxReusedManifolds = 0, maxPersistentContacts = 0;
@@ -131,6 +145,7 @@ internal static partial class Program
             catch (Exception e) { failure = e.Message; if (profile) ReportReject(world.Tick, "measured", e); break; }
             double stepMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds; timings.Add(stepMilliseconds);
             allocations.Add(GC.GetAllocatedBytesForCurrentThread() - allocated);
+            if (ccdDiagnostics) subdivisionTicks!.Add(world.LastCcdSubdivisionDiagnostics);
             var s = world.LastStatistics; maxPair = Math.Max(maxPair, s.MaximumPairPenetrationRaw); maxBowl = Math.Max(maxBowl, s.MaximumBowlPenetrationRaw);
             if (profile)
             {
@@ -183,10 +198,14 @@ internal static partial class Program
                 values.Length == 0 ? 0 : values[(int)((values.Length - 1) * .95)], values.Length == 0 ? 0 : values[^1]);
         }
         byte[] save = world.Save();
+        if (ccdDiagnostics)
+            File.WriteAllText(Path.Combine(output, "ccd-subdivisions.json"),
+                JsonSerializer.Serialize(subdivisionTicks!.ToArray(), CcdDiagnosticJson.Default.RiceCcdSubdivisionDiagnosticsArray));
         File.WriteAllBytes(Path.Combine(output, "final.rice.bin"), save);
         var result = new RiceProbeResult(world.SimulationContract, count, world.Tick, startTick, warmed,
             world.SolverMode switch { RiceSolverMode.Legacy => "legacy", RiceSolverMode.CachedContacts => "cached",
-                RiceSolverMode.PersistentContacts => "persistent", RiceSolverMode.SphereContacts => "sphere", RiceSolverMode.SphereCcd => "ccd", _ => "local" }, world.CollisionShape.ToString().ToLowerInvariant(),
+                RiceSolverMode.PersistentContacts => "persistent", RiceSolverMode.SphereContacts => "sphere", RiceSolverMode.SphereCcd => "ccd",
+                RiceSolverMode.SphereAdaptive => "adaptive", _ => "local" }, world.CollisionShape.ToString().ToLowerInvariant(),
             flags.ContainsKey("--load") ? "snapshot" : packing, failure,
             [Window("cold-drop", 0, 32), Window("pile", 32, 128), Window("toss-landing", 128, startTick + ticks)],
             Float(maxPair) * 10, Float(maxBowl) * 10, maxContacts, maxPairs, maxSteps, maxIterations, retries, maxAirborne, maxEscaped,
@@ -237,7 +256,7 @@ internal static partial class Program
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, false));
         return reader.ReadString() switch
-        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" or "RICEW07" or "RICEW08" => 48, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09" => 48, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
     }
     private static bool Sanity(RiceSolverMode solver, RiceCollisionShape shape)
     {

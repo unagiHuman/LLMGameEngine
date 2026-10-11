@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11：[球形米の支持・衝突と時間分割の再構成](physics-rice-adaptive-progress.md)／[v9契約](../spec/physics-rice-sphere-adaptive-v9.md)。明示SphereAdaptive／W09で共通粗幅、Tick候補domain、衝突後の新行だけの準備を実装。あおり平均35.049→23.842ms／35.934→26.495ms、26〜32%短縮だが64Hz未達。品質・各自Replay／途中Load、adaptive27／sphere7、旧CCD厳密一致、新規1,000粒→288Tickを確認。次はdomain query・失効候補と支持scanの処理量削減。以下は各時点の履歴。
+
 2026-10-11：[球形米の相対COM差・摩擦行準備の再利用](physics-rice-relative-com-progress.md)／[契約](../spec/physics-rice-relative-com-v1.md)／[同process比較Probe](../tests/Engine.Physics.RiceComparison.Probe/README.md)。固定SDKのLinux CPU入口を確認し、SphereCcdだけで重複計算を削減。全128paired TickのSave・整数29項、摩擦6,264case、CCD12／再開／拒否保持／侵入上限が一致。全Tick平均35.475→34.870ms／38.009→37.837ms、短窓の限定改善で64Hzは未達。次はCandidateCoverage／Velocityの処理量を調べる。以下の引継ぎ時点と旧Windows値は履歴。
 
 2026-10-11：[物理セッションのCodex Cloud引継ぎ](physics-codex-cloud-handoff.md)。全ローカル開発を統合したmainから、球形米1,000粒・64Hzへ向けたCPU開発を再開する。最新約22.5ms/Tick、次は接触探索の相対COM差の共有。最小確認、Linuxの未実行コマンド案、固定小数点／保存／品質契約、ローカルだけにある製品と記録、開始指示をまとめた。

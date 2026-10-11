@@ -33,47 +33,51 @@ public sealed partial class RiceGrainWorld
         var response = F(1024 * S) / (F(2 * S) + dt * F(1024 * S));
         long speedScale = SphereGapSpeedScale(dt);
         for (int at = 0; at < activePersistentCount; at++)
+            PrepareSphereCcdRow(activePersistent[at], pose, dt, ratio, response, speedScale);
+    }
+
+    private void PrepareSphereCcdRow(int index, GrainBowlPose pose, GrainScalar dt,
+        GrainScalar ratio, GrainScalar response, long speedScale)
+    {
+        ref var contact = ref workingPersistentContacts[index];
+        ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
+        if (row.Direction != contact.Normal || (row.B >= 0) != (contact.B >= 0))
         {
-            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
-            ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
-            if (row.Direction != contact.Normal || (row.B >= 0) != (contact.B >= 0))
-            {
-                var arm = contact.Normal * F(Radius);
-                plane = new() { ArmA = arm, ArmB = contact.B >= 0 ? -arm : default, Normal = contact.Normal };
-                row = new() { Direction = contact.Normal };
-                tangentVelocity0[index] = tangentVelocity1[index] = default;
-                frictionPrepared[index] = false;
-            }
-            plane.A = row.A = contact.A; plane.B = row.B = contact.B;
-            long gap = PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, true, out row.WallVelocity);
-            persistentGaps[index] = gap;
-            row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw
-                : (-F(Math.Min(0, gap + PositionSlop)) * response).Raw;
-            // The saved normal is already bounded; retain the explicit clamp.
-            row.ImpulseRaw = Math.Clamp(ratio.Raw == 0 ? 0 : ratio.Raw == S ? contact.NormalImpulse
-                : (F(contact.NormalImpulse) * ratio).Raw, 0, 512 * S);
-            if (gap > PositionSlop || ratio.Raw == 0)
-                tangentVelocity0[index].Impulse = tangentVelocity1[index].Impulse = GrainScalar.Zero;
-            else if (ratio.Raw == S)
-            {
-                tangentVelocity0[index].Impulse = F(contact.TangentImpulse0);
-                tangentVelocity1[index].Impulse = F(contact.TangentImpulse1);
-            }
-            else
-            {
-                tangentVelocity0[index].Impulse = F(contact.TangentImpulse0) * ratio;
-                tangentVelocity1[index].Impulse = F(contact.TangentImpulse1) * ratio;
-            }
-            ClampSphereCcdFriction(index);
-            if (row.ImpulseRaw != 0)
-            {
-                EnsureSphereNormalPrepared(ref row);
-                ApplySphereNormal(ref row, F(row.ImpulseRaw)); warmStartedContacts++;
-            }
-            if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0) EnsurePersistentFriction(index);
-            if (tangentVelocity0[index].Impulse.Raw != 0) ApplyPrepared(row.A, row.B, ref tangentVelocity0[index], tangentVelocity0[index].Impulse);
-            if (tangentVelocity1[index].Impulse.Raw != 0) ApplyPrepared(row.A, row.B, ref tangentVelocity1[index], tangentVelocity1[index].Impulse);
+            var arm = contact.Normal * F(Radius);
+            plane = new() { ArmA = arm, ArmB = contact.B >= 0 ? -arm : default, Normal = contact.Normal };
+            row = new() { Direction = contact.Normal };
+            tangentVelocity0[index] = tangentVelocity1[index] = default;
+            frictionPrepared[index] = false;
         }
+        plane.A = row.A = contact.A; plane.B = row.B = contact.B;
+        long gap = PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, true, out row.WallVelocity);
+        persistentGaps[index] = gap;
+        row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw
+            : (-F(Math.Min(0, gap + PositionSlop)) * response).Raw;
+        // The saved normal is already bounded; retain the explicit clamp.
+        row.ImpulseRaw = Math.Clamp(ratio.Raw == 0 ? 0 : ratio.Raw == S ? contact.NormalImpulse
+            : (F(contact.NormalImpulse) * ratio).Raw, 0, 512 * S);
+        if (gap > PositionSlop || ratio.Raw == 0)
+            tangentVelocity0[index].Impulse = tangentVelocity1[index].Impulse = GrainScalar.Zero;
+        else if (ratio.Raw == S)
+        {
+            tangentVelocity0[index].Impulse = F(contact.TangentImpulse0);
+            tangentVelocity1[index].Impulse = F(contact.TangentImpulse1);
+        }
+        else
+        {
+            tangentVelocity0[index].Impulse = F(contact.TangentImpulse0) * ratio;
+            tangentVelocity1[index].Impulse = F(contact.TangentImpulse1) * ratio;
+        }
+        ClampSphereCcdFriction(index);
+        if (row.ImpulseRaw != 0)
+        {
+            EnsureSphereNormalPrepared(ref row);
+            ApplySphereNormal(ref row, F(row.ImpulseRaw)); warmStartedContacts++;
+        }
+        if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0) EnsurePersistentFriction(index);
+        if (tangentVelocity0[index].Impulse.Raw != 0) ApplyPrepared(row.A, row.B, ref tangentVelocity0[index], tangentVelocity0[index].Impulse);
+        if (tangentVelocity1[index].Impulse.Raw != 0) ApplyPrepared(row.A, row.B, ref tangentVelocity1[index], tangentVelocity1[index].Impulse);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -136,22 +140,25 @@ public sealed partial class RiceGrainWorld
     private void SolveSphereCcdFriction()
     {
         for (int at = 0; at < activePersistentCount; at++)
+            SolveSphereCcdFrictionRow(activePersistent[at]);
+    }
+
+    private void SolveSphereCcdFrictionRow(int index)
+    {
+        ref var normal = ref sphereNormalRows[index];
+        ref var t0 = ref tangentVelocity0[index]; ref var t1 = ref tangentVelocity1[index];
+        var old0 = t0.Impulse; var old1 = t1.Impulse;
+        if (normal.ImpulseRaw == 0 && old0.Raw == 0 && old1.Raw == 0) return;
+        EnsurePersistentFriction(index);
+        if (persistentGaps[index] <= PositionSlop)
         {
-            int index = activePersistent[at]; ref var normal = ref sphereNormalRows[index];
-            ref var t0 = ref tangentVelocity0[index]; ref var t1 = ref tangentVelocity1[index];
-            var old0 = t0.Impulse; var old1 = t1.Impulse;
-            if (normal.ImpulseRaw == 0 && old0.Raw == 0 && old1.Raw == 0) continue;
-            EnsurePersistentFriction(index);
-            if (persistentGaps[index] <= PositionSlop)
-            {
-                t0.Impulse -= RelativeSpeed(normal.A, normal.B, normal.WallVelocity, ref t0) * t0.InverseMass;
-                t1.Impulse -= RelativeSpeed(normal.A, normal.B, normal.WallVelocity, ref t1) * t1.InverseMass;
-                ClampSphereCcdFriction(index);
-            }
-            else t0.Impulse = t1.Impulse = GrainScalar.Zero;
-            var change = t0.Impulse - old0; if (change.Raw != 0) ApplyPrepared(normal.A, normal.B, ref t0, change);
-            change = t1.Impulse - old1; if (change.Raw != 0) ApplyPrepared(normal.A, normal.B, ref t1, change);
+            t0.Impulse -= RelativeSpeed(normal.A, normal.B, normal.WallVelocity, ref t0) * t0.InverseMass;
+            t1.Impulse -= RelativeSpeed(normal.A, normal.B, normal.WallVelocity, ref t1) * t1.InverseMass;
+            ClampSphereCcdFriction(index);
         }
+        else t0.Impulse = t1.Impulse = GrainScalar.Zero;
+        var change = t0.Impulse - old0; if (change.Raw != 0) ApplyPrepared(normal.A, normal.B, ref t0, change);
+        change = t1.Impulse - old1; if (change.Raw != 0) ApplyPrepared(normal.A, normal.B, ref t1, change);
     }
 
     private void RelaxSphereCcdRows(GrainBowlPose pose, GrainScalar dt)

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet(256,512,1000)][int]$Grains=1000,
-    [ValidateSet('legacy','cached','persistent','local','sphere','ccd')][string]$Solver='cached',
+    [ValidateSet('legacy','cached','persistent','local','sphere','ccd','adaptive')][string]$Solver='cached',
     [ValidateSet('capsule','sphere')][string]$Shape='capsule',
     [ValidateRange(1,8)][int]$Workers=1,
     [string]$OutputDirectory='',
@@ -19,8 +19,8 @@ param(
 )
 $ErrorActionPreference='Stop'
 if($Workers-ne1-and$Solver-ne'local'){throw 'Multiple Workers require Solver local.'}
-if($Shape-eq'sphere'-and$Solver-notin@('persistent','local','sphere','ccd')){throw 'Sphere shape requires Solver persistent, local, sphere or ccd.'}
-if($Solver -in @('sphere','ccd') -and ($Shape -ne 'sphere' -or -not $PSBoundParameters.ContainsKey('Shape'))){throw 'Solver sphere/ccd requires explicit Shape sphere.'}
+if($Shape-eq'sphere'-and$Solver-notin@('persistent','local','sphere','ccd','adaptive')){throw 'Sphere shape requires Solver persistent, local, sphere, ccd or adaptive.'}
+if($Solver -in @('sphere','ccd','adaptive') -and ($Shape -ne 'sphere' -or -not $PSBoundParameters.ContainsKey('Shape'))){throw 'Solver sphere/ccd/adaptive requires explicit Shape sphere.'}
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home'
