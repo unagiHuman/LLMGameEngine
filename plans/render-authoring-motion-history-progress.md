@@ -14,6 +14,8 @@ BrowserではHistoryのimmutable initialを追加し、cut／appearance／projec
 
 host18（新CPU13含む）、Windows63、Browser93が全て成功。対象BuildはTool12.21秒／Windows43.34秒、双方警告0／error0。旧0History suiteや全root／SDK／Nativeの確認を反復していない。結果原本は`artifacts/webgpu-motion-history`の`run-v2/site/build-report.json`、`windows-v1/report.json`、`run-v2/browser-report.json`。
 
+同dirの`completion.json`に今回の10 receipt照合、17選択Source／6対象DLLのhashを集約する。全依存Source／全エンジン製品の認証ではない。専用previewは停止し、空stderrと停止済みPID記録を整理した。再利用する工具／package／shader cacheと結果原本は保持する。
+
 Windows RTX4070 Laptop、121×81とfresh125×83 owner。同じC#とJSONからCookし、Motionが返したUVを使う独立Nearest／Clamp readerとColor blendを全pixelへ照合した。最大誤差1.1920929e-7（許容2e-5）、成功ColorのHistory storeはbit一致。cut／appearance／projectionはView、epoch／identity／巻き戻しは両方、clock／数値stepは継続、CPU不正binding／incarnation拒否後の旧History／Motion保持、通常readback0と回収を確認した。通常post GPU NaNのWindows rollbackを認証していない。Windows resizeは新ownerであり同ownerのin-place resize確認ではない。
 
 Chrome Intel gen-12lp、121×81→125×83。同じ入力から前成功History読取とblendを照合し、最大sampling誤差1.1920929e-8／resolve誤差3.2782555e-8（許容2e-4）。Camera＋object移動は3591可視pixelでUV移動を確認した。cut／appearance／projectionとShared継続、epoch＋cut／pending View要求の全reset優先、巻き戻し／binding変更、任意reasonのscope、post NaN／失敗full resetの旧front・世代・Depth・前Camera保持と再試行、失敗候補回収、resize coldを確認した。JSON保存リンクからdownloadした原本をworkspaceへ同bytesでコピーした。
