@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "engine.rendering": {
+        "type": "Project"
+      },
+      "engine.rendering.webgpu.cook": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

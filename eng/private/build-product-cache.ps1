@@ -432,11 +432,11 @@ function Get-EngineCliProduct {
     param([string]$Root,[string]$Project,[string]$Identity,[string]$Assembly,
         [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[switch]$GameDevelopment,[string]$CacheDirectory,[string]$EvidenceDirectory,
         [ValidateSet('Locked','PrivateOffline')][string]$RestoreMode='Locked',[switch]$RequireSupported,[switch]$CompactPaths,[switch]$CacheNativeEnvironment,
-        [ValidateRange(0,32767)][int]$MaximumCompilerPathLength=0)
+        [ValidateRange(0,32767)][int]$MaximumCompilerPathLength=0,[string]$Dotnet,[switch]$SingleProcess)
     if($Identity -cnotmatch '^[a-z][a-z0-9-]{0,63}$' -or $Assembly -cnotmatch '^[A-Za-z][A-Za-z0-9.]{0,127}$'){throw 'Invalid CLI cache identity.'}
     if($MaximumCompilerPathLength -gt 0 -and -not $RequireSupported){throw 'Compiler path bounds require the supported build profile.'}
     $taskWatch=[Diagnostics.Stopwatch]::StartNew();$taskRoot=[IO.Path]::GetFullPath($Root)
-    $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe';$taskProject=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($Project)){$Project}else{Join-Path $taskRoot $Project}))
+    $taskDotnet=if($Dotnet){[IO.Path]::GetFullPath($Dotnet)}else{Join-Path $taskRoot '.tools/dotnet/dotnet.exe'};$taskProject=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($Project)){$Project}else{Join-Path $taskRoot $Project}))
     $taskCacheRoot=if($CacheDirectory){[IO.Path]::GetFullPath($CacheDirectory)}else{Join-Path $taskRoot '.cache/cli-build'}
     Assert-EngineBuildDirectory $taskCacheRoot $taskRoot
     $null=New-Item -ItemType Directory -Path $taskCacheRoot -Force
@@ -532,6 +532,7 @@ function Get-EngineCliProduct {
             }
         }
         $taskCommon=@('-r','win-x64','-p:NuGetAudit=false','--artifacts-path',$taskArtifacts)
+        if($SingleProcess){$taskCommon+=@('-m:1','-nr:false','-p:UseSharedCompilation=false')}
         $taskRestoreArguments=@('--locked-mode')
         if($RestoreMode -ceq 'PrivateOffline'){
             $taskCommon+=@('-p:RestorePackagesWithLockFile=false','-p:RestoreLockedMode=false',('-p:NuGetLockFilePath='+(Join-Path $taskArtifacts 'unused-private.lock.json')))

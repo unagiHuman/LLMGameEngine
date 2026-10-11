@@ -38,7 +38,14 @@ export class WebGpuRenderer {
     }
     if(mesh.length!==3||instance.length!==10)throw new Error('Forward vertex ABI mismatch.');
     this.device.pushErrorScope('validation');
-    this.forward=await this.device.createRenderPipelineAsync({label:'engine-forward-hdr',layout:'auto',vertex:{module:vertex.module,entryPoint:vertex.manifest.entryPoint,buffers:[{arrayStride:32,attributes:mesh},{arrayStride:160,stepMode:'instance',attributes:instance}]},fragment:{module:this.artifacts['hdr-fragment'].module,entryPoint:'fragmentHdrMain',targets:[{format:'rgba16float'},{format:'r32uint'}]},primitive:{topology:'triangle-list'},depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}});
+    this.forwardVertex={module:vertex.module,entryPoint:vertex.manifest.entryPoint,buffers:[{arrayStride:32,attributes:mesh},{arrayStride:160,stepMode:'instance',attributes:instance}]};
+    let forwardLayout='auto';
+    if(this.depthSampling){
+      this.sharedFrameLayout=this.device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform',minBindingSize:208}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
+      this.sharedMaterialLayout=this.device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},{binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
+      forwardLayout=this.device.createPipelineLayout({bindGroupLayouts:[this.sharedFrameLayout,this.sharedMaterialLayout]});
+    }
+    this.forward=await this.device.createRenderPipelineAsync({label:'engine-forward-hdr',layout:forwardLayout,vertex:this.forwardVertex,fragment:{module:this.artifacts['hdr-fragment'].module,entryPoint:'fragmentHdrMain',targets:[{format:'rgba16float'},{format:'r32uint'}]},primitive:{topology:'triangle-list'},depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}});
     this.tone=await this.device.createComputePipelineAsync({label:'engine-tone',layout:'auto',compute:{module:this.artifacts['web-tone'].module,entryPoint:'toneMain'}});
     this.present=await this.device.createRenderPipelineAsync({label:'engine-present',layout:'auto',vertex:{module:this.artifacts['web-present-vertex'].module,entryPoint:'presentVertex'},fragment:{module:this.artifacts['web-present-fragment'].module,entryPoint:'presentFragment',targets:[{format:this.format}]},primitive:{topology:'triangle-list'}});
     const error=await this.device.popErrorScope();if(error)throw error;
@@ -48,7 +55,8 @@ export class WebGpuRenderer {
     this.shadow=this.own(this.device.createTexture({label:'disabled-shadow',size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST}),false,4);this.device.queue.writeTexture({texture:this.shadow},new Uint8Array([255,255,255,255]),{bytesPerRow:4},[1,1]);
     this.sampler=this.device.createSampler({minFilter:'nearest',magFilter:'nearest'});
     this.frameGroup=this.device.createBindGroup({layout:this.forward.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.uniform}},{binding:1,resource:this.shadow.createView()},{binding:2,resource:this.sampler}]});
-    this.materialGroup=this.device.createBindGroup({layout:this.forward.getBindGroupLayout(1),entries:[{binding:0,resource:this.texture.createView()},{binding:1,resource:this.sampler}]});
+    this.materialSamplerActive=!!this.depthSampling||this.artifacts['hdr-fragment'].manifest.bindings.some(b=>b.group===1&&b.binding===1&&b.kind==='sampler');
+    this.materialGroup=this.device.createBindGroup({layout:this.forward.getBindGroupLayout(1),entries:[{binding:0,resource:this.texture.createView()},...(this.materialSamplerActive?[{binding:1,resource:this.sampler}]:[])]});
     const meshes=await this.fetch('meshes.json',true);this.meshes=meshes.map(m=>({vertex:this.buffer(m.name+'-vertices',new Float32Array(m.vertices),GPUBufferUsage.VERTEX),index:this.buffer(m.name+'-indices',new Uint32Array(m.indices),GPUBufferUsage.INDEX),count:m.indices.length}));
     this.report.frames=0;this.report.normalPixelReadbacks=0;this.report.resizeCount=0;this.resize();
   }
@@ -61,8 +69,8 @@ export class WebGpuRenderer {
     this.width=width;this.height=height;this.canvas.width=width;this.canvas.height=height;this.context.configure({device:this.device,format:this.format,alphaMode:'opaque'});
     const texture=(label,format,usage)=>this.own(this.device.createTexture({label,size:[width,height],format,usage}),true,width*height*({rgba16float:8,r32uint:4,depth24plus:4,rgba8unorm:4}[format]));
     this.hdr=texture('hdr','rgba16float',GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING);
-    this.ids=texture('object-id','r32uint',GPUTextureUsage.RENDER_ATTACHMENT);
-    this.depth=texture('depth','depth24plus',GPUTextureUsage.RENDER_ATTACHMENT);
+    this.ids=texture('object-id','r32uint',GPUTextureUsage.RENDER_ATTACHMENT|(this.depthSampling?GPUTextureUsage.TEXTURE_BINDING:0));
+    this.depth=texture('depth','depth24plus',GPUTextureUsage.RENDER_ATTACHMENT|(this.depthSampling?GPUTextureUsage.TEXTURE_BINDING:0));
     this.ldr=texture('tone-output','rgba8unorm',GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING);
     this.toneGroup=this.device.createBindGroup({layout:this.tone.getBindGroupLayout(2),entries:[{binding:0,resource:this.hdr.createView()},{binding:1,resource:this.ldr.createView()}]});
     this.presentGroup=this.device.createBindGroup({layout:this.present.getBindGroupLayout(2),entries:[{binding:2,resource:this.ldr.createView()}]});

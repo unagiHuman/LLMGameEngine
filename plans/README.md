@@ -1,5 +1,19 @@
 # 計画書の索引
 
+2026-10-11のWebGPU次工程：[Motion／View History併用](render-authoring-motion-history-progress.md)／[公開契約](../spec/render-authoring-motion-history-v1.md)／[制作例・操作](../assets/showcase/render-authoring-motion-history/README.md)。Windows CoreCLR／Vulkanを維持し、rigid Motionによる前成功View Color読取とShared数値状態を同じPlanへ接続した。cut／appearanceはView、epoch／巻き戻しは全Historyを初期化し、WebGPUは失敗時の受理済みHistory／Motionを保持する。host18／Windows63／Browser93成功、通常画像転送0・全回収。次は生成Geometry対応、続いてdisocclusionと品質用Temporal resolve。条件・短期費用・未確認範囲は専用進捗へ。
+
+2026-10-11のWebGPU次工程：[共通PreviousView／Motionの実装と確認状況](render-authoring-motion-progress.md)／[公開契約](../spec/render-authoring-motion-v1.md)／[制作例と操作](../assets/showcase/render-authoring-motion/README.md)。通常Meshの前成功Camera／rigid Motionと現在ObjectIdを共通Plan／Sceneから接続した。Windows CoreCLR／Vulkanを維持し、0History代表のhost26／Windows32／Browser34成功、通常画像転送0・全回収。Motion＋Historyは上記の後続工程へ、生成Geometry対応と品質用Temporal resolveは引き続き残務。
+
+2026-10-11のWebGPU次工程：[共通View／Depth・作者Materialの実装と確認状況](render-authoring-view-material-progress.md)／[公開契約](../spec/render-authoring-view-material-v1.md)／[制作例と操作](../assets/showcase/render-authoring-view-material/README.md)。Windows CoreCLR／Vulkanを維持し、現在View／Depth、opaque identity Vertexの作者Material、Srgb・Data Texture2Dと描画前Retained fieldを共通Plan／Sceneから接続する。旧保存bytesと上限を維持し、最終証拠は`artifacts/webgpu-view-material/completion.json`へ集約待ち。Native／SDK／他Target・長期性能の認証は含めない。
+
+2026-10-11のWebGPU次工程：[共通Scene／Material／Textureの実装と確認](render-authoring-scene-progress.md)／[公開C#・保存・操作契約](../spec/render-authoring-scene-v1.md)。既存ForwardScene／RenderSceneBuilderからtyped Sceneを保存し、Planと合わせたTarget診断、材質別Texture／全Mip、候補一括交換をBrowserへ接続する。Windows CoreCLR／Vulkanを維持し、次はView／Depthと作者Materialの資源入力。
+
+2026-10-11のWebGPU次工程：[共通PlanのBrowser実行と限定確認](webgpu-render-authoring-progress.md)／[公開操作・対応範囲](../spec/webgpu-render-authoring-v1.md)。同じschema1／2からEveryFrame Compute／Pair／Copy／固定頂点Geometry／Historyを実行する初回profileを追加。Chrome実機で主要経路・失敗保持・resize／回収と1080pの数値guardを確認した。Windows CoreCLR／Vulkanは維持し、完全Scene／Material共通化と一般Gameplay NativeAOTは次工程。
+
+2026-10-11の制作API共通化：[Compute／Geometry／Historyの実装と確認状況](render-authoring-resources-progress.md)／[未Cook Resource契約](../spec/render-authoring-resources-v1.md)。共通schema2の宣言を既存Windows CoreCLR／Vulkanへ接続し、schema1と旧保存経路・上限を維持する。人の入口は `render example-resources`／`render check`、対象確認は `verify-render-authoring-common.ps1 -Resources`。検証結果は専用進捗に記録し、汎用Browser executorと完全Scene要求は後続。
+
+2026-10-10の制作API共通化：[実装と限定検証](render-authoring-target-check-progress.md)／[C#契約とTarget診断](../spec/render-authoring-target-check-v1.md)。`Engine.Rendering` の未Cook Forward／Color Planを既存Windows CoreCLR／Vulkanへ接続し、TargetのShader経路と実行実装をCook前に区別する。共通APIと旧APIの保存／画素一致、旧画面保持・回収、CoreCLR／NativeAOTのCLI診断一致を確認。数値Compute／Geometry／History宣言の共通化、完全なScene要求、汎用Browser executorは次工程。
+
 2026-10-10のWebGPU：[初期公開ビルドの実装結果](webgpu-browser-progress.md)／[操作とSDK契約](../spec/webgpu-browser-profile-v1.md)。GravityGateの同じC#をNativeAOT-LLVMでWASMへ生成し、Source／独立DLL SDKの両方からChromeで7Shader・描画・保存復元／reset／resize／回収を限定確認。Windows CoreCLR／Vulkan既定を維持し、Target cache／Native Slang APIを追加した。高度な描画、汎用game profile、Vulkan EditorのAPI service接続、外部HTTPS／長期性能は後続。
 
 2026-10-10のVFX追加：[着弾・爆発Sample](vfx-hit-samples-progress.md)／[有限clockと保存契約](../spec/vfx-hit-samples-v1.md)。飛来tracer・閃光・方向付き火花と、膨らむ体積火球・上昇煙・火の粉・地表衝撃波を独立制作した。受理済み全Engine／Live DLL再利用、着弾8Pass／0History・爆発20Pass／4History。限定focused各14と資源回収、owned234,815／479,604bytes・同Scene bindingなしcold、各1080p共有360／Camera359変更・通常画像転送0を確認。[AI素材と実録画](../assets/showcase/README.md)。一般衝突・damage・流体／物理破壊、SDK／他Target／安定60・全root Buildの認証とは区別する。

@@ -52,13 +52,31 @@ public sealed class WebGpuShaderCooker : IDisposable
         string entryPoint, string sourceBindingAbi = "engine-shader-function-v1", CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(program);
-        if (program.UsesFoldRanges || program.UsesOutlinedComputeValidation || program.UsesOutlinedComputeNativeFunctions || program.IrSchemaVersion == 30)
-            throw Fail("WEBGPU_IR_FEATURE_UNVERIFIED", "Fold, outlined validation/native functions and previous-view rays retain their verified Windows target until Web validation is added.");
+        ValidateProgramFeatures(program);
         ShaderBuildResult generated = ShaderCompiler.Generate(program, bindingAbi: sourceBindingAbi);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         var request = new WebGpuShaderRequest(generated.GeneratedSource + "\n" + stageWrapper, entryPoint, program.Stage)
         { BindingAbi = ArtifactAbi + ":" + sourceBindingAbi };
         return CookCoreAsync(request, generated.SourceMap, cancellationToken);
+    }
+
+    /// <summary>Generate the unchanged Windows authoring wrapper, then lower/cook it with the typed program guards and source map intact.</summary>
+    public Task<WebGpuShaderResult> CookAuthoringProgramAsync(ShaderProgram program, bool colorPass,
+        bool packedBuffers = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(program); ValidateProgramFeatures(program);
+        ShaderBuildResult generated = colorPass ? ColorShaderAuthoring.Generate(program, packedBuffers) : ComputeShaderAuthoring.Generate(program, packedBuffers);
+        if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+        string wrapped = colorPass ? ColorShaderAuthoring.Wrap(program, generated) : ComputeShaderAuthoring.Wrap(program, generated);
+        var request = new WebGpuShaderRequest(wrapped, "authoredMain", ShaderStage.Compute)
+        { BindingAbi = ArtifactAbi + ":" + generated.Manifest!.BindingAbi };
+        return CookCoreAsync(request, generated.SourceMap, cancellationToken);
+    }
+
+    private static void ValidateProgramFeatures(ShaderProgram program)
+    {
+        if (program.UsesFoldRanges || program.UsesOutlinedComputeValidation || program.UsesOutlinedComputeNativeFunctions)
+            throw Fail("WEBGPU_IR_FEATURE_UNVERIFIED", "Fold and outlined validation/native functions retain their verified Windows target until Web validation is added.");
     }
 
     public Task<WebGpuShaderResult> CookAsync(WebGpuShaderRequest request, CancellationToken cancellationToken = default)

@@ -2,6 +2,12 @@
 
 人が通常覚える入口を「SDK準備／SDK Build」「ゲーム生成」「ゲームBuild」にまとめる。低水準のcache、MSBuild、manifest検査は既存の仕組みで維持する。
 
+制作PlanのTarget対応を先に調べる入口は `pwsh -File eng/engine.ps1 render check --plan <common-plan.json> --target <target>`。Shader Cook／GPU／publishを起動せず診断を返す。入力は未Cookの共通Planで、対応範囲とC#例は[共通制作APIとTarget事前チェック](render-authoring-target-check-v1.md)へ。Windows CoreCLR／Vulkanの通常Buildは引き続き以下の入口を使う。
+
+Compute／生成Geometry／Historyの共通Planは `pwsh -File eng/engine.ps1 render example-resources --output <new.json>` で最小例を作り、同じ `render check` へ渡せる。[未Cook Resource制作契約](render-authoring-resources-v1.md)にC# APIと保存範囲をまとめる。Targetチェックの成功はそのゲームのpublish完了や実機認証ではない。
+
+共通PlanとC# SceneをWebGPUへ出す入口は `render example-webgpu --output <new-input-directory>` と `render publish --plan <plan.json> --scene <scene.json> --target webgpu --output <new-site-directory>`。事前チェックは `render check --plan <plan.json> --scene <scene.json> --target webgpu --profile render-authoring-webgpu-v1`。[共通Scene／Material／Texture](render-authoring-scene-v1.md)と[対応範囲](webgpu-render-authoring-v1.md)を確認する。こちらは描画PlanとSceneの静的サイトで、下記GravityGateのGameplay NativeAOT公開とは別入口。
+
 ## Source checkoutでエンジンDLLを作る
 
 PowerShell 7を使い、対象のcheckoutを作業ディレクトリにする。

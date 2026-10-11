@@ -2,6 +2,16 @@
 # Usage: pwsh -File eng/engine.ps1 project create --name MyGame --path games/MyGame
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-cin@('example-webgpu','publish')){
+    $taskRenderArguments=@($args | Select-Object -Skip 1)
+    & (Join-Path $PSScriptRoot 'render-webgpu.ps1') @taskRenderArguments
+    exit $LASTEXITCODE
+}
+if($args.Count-ge2-and$args[0]-ceq'render'-and$args[1]-cin@('check','targets','example','example-resources')){
+    $taskRenderArguments=@($args | Select-Object -Skip 1)
+    & (Join-Path $PSScriptRoot 'render-target.ps1') @taskRenderArguments
+    exit $LASTEXITCODE
+}
 if($args.Count-ge3-and$args[0]-ceq'webgpu'-and$args[1]-ceq'sdk'-and$args[2]-ceq'build'){
     try{if($args.Count-eq3){& (Join-Path $PSScriptRoot 'export-webgpu-sdk.ps1')}elseif($args.Count-eq5-and$args[3]-ceq'--output'){& (Join-Path $PSScriptRoot 'export-webgpu-sdk.ps1') -OutputDirectory $args[4]}else{throw 'Usage: webgpu sdk build [--output <new-directory>]'};exit 0}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}
 }
