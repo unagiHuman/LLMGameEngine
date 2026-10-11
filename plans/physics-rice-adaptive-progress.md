@@ -1,5 +1,7 @@
 # 球形米の支持・衝突と時間分割の再構成
 
+後続の[候補探索・支持行走査の最適化](physics-rice-adaptive-scan-progress.md)では、同じv9の全Save／29統計を保持して空間索引と支持依存伝播を導入した。下記の「次」は前工程の履歴。後続のwarm保持W09比較と、本書の旧CCD対v9・warm0変換窓は性能値を混ぜない。
+
 2026-10-11。1,000粒の処理負荷について「まだ根本がダメ」「これの対応」を受け、全体細分化と全接触再準備を減らす `SphereAdaptive` を実装した。[v9契約](../spec/physics-rice-sphere-adaptive-v9.md)、[比較Probe](../tests/Engine.Physics.RiceComparison.Probe/README.md)。明示 `--solver adaptive --shape sphere`、保存はW09。旧CCD／W08と既定cachedを維持する。**平均を26〜32%短縮したが、15.625ms/Tickは未達。**
 
 ## 変更と診断

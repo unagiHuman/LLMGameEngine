@@ -29,6 +29,7 @@ public sealed partial class RiceGrainWorld
 
     private void PrepareSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
     {
+        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportCacheValid = false;
         var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
         var response = F(1024 * S) / (F(2 * S) + dt * F(1024 * S));
         long speedScale = SphereGapSpeedScale(dt);
@@ -39,6 +40,9 @@ public sealed partial class RiceGrainWorld
     private void PrepareSphereCcdRow(int index, GrainBowlPose pose, GrainScalar dt,
         GrainScalar ratio, GrainScalar response, long speedScale)
     {
+        // Row data and its derived support cutoff are refreshed together at
+        // the next support gate; full preparation forces a dense first pass.
+        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportDirty[index] = true;
         ref var contact = ref workingPersistentContacts[index];
         ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
         if (row.Direction != contact.Normal || (row.B >= 0) != (contact.B >= 0))

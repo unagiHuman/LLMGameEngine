@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-11のCloud米走査最適化：[候補探索・支持行走査の進捗](plans/physics-rice-adaptive-scan-progress.md)／[走査契約](spec/physics-rice-adaptive-scan-v1.md)。SphereAdaptiveのdomain queryを整数Morton順AABB木へ、支持gateを速度変更世代・dense／sparse伝播へ変更。leaf検査83〜85%／支持gate33〜36%減、全Save／29整数統計と支持参照96callは一致。木の内部判定・初回準備と管理費用は残り、全Tick速度利益と64Hz到達は未確定／未達。最新時間・製品hashは専用進捗を参照。次は全候補の証明走査と行準備の失効範囲を絞る。以下の「次はdomain query・支持scan」は前工程の履歴。
+
 2026-10-11のCloud米再設計：[支持・衝突と時間分割の進捗](plans/physics-rice-adaptive-progress.md)／[v9契約](spec/physics-rice-sphere-adaptive-v9.md)。明示SphereAdaptive／Sphere／W09で共通粗幅、Tick候補domainと失効証明、Impulse後の新行だけの準備を実装。初回／二回目あおり平均35.049→23.842ms／35.934→26.495ms、64Hz未達。品質・自己Replay／Load・late拒否保持、adaptive27／sphere7、旧CCDのSave全byte／整数統計一致、新規1,000粒→288Tickを確認。次はdomain query・候補証明と支持scanの更新範囲削減。旧Ccd／W08と既定cachedを維持。Windows描画／GPU／Native／SDK／他workerは確認していない。以下は各時点の履歴。
 
 2026-10-11のCloud物理最適化：[球形米の相対COM差・摩擦行準備](plans/physics-rice-relative-com-progress.md)／[厳密再利用契約](spec/physics-rice-relative-com-v1.md)。固定SDK10.0.401／Linux CoreCLR／worker1でSphereCcdの重複計算を削減、128paired TickのSave全byte・整数29項と摩擦6,264caseが一致。CCD12／Replay16／Load32／拒否保持、米間0.248718mm／鍋床0.192719mm／逃出0を確認。全Tick平均35.475→34.870ms／38.009→37.837ms、64Hz未達。新比較Probeを保存し、次はCandidateCoverage／Velocityの処理量を測る。旧Windows性能との改善率・描画／GPU／Native／他worker認証は主張しない。以下は各時点の履歴。

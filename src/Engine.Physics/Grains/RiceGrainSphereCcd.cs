@@ -162,9 +162,9 @@ public sealed partial class RiceGrainWorld
     }
 
     private bool SphereCcdMotionFits(GrainScalar dt, long clock, long start,
-        RiceCcdSubdivisionContext context = RiceCcdSubdivisionContext.PostImpulse)
+        RiceCcdSubdivisionContext context = RiceCcdSubdivisionContext.PostImpulse, bool adaptivePendingPrepared = false)
     {
-        if (SolverMode == RiceSolverMode.SphereAdaptive) return AdaptiveSphereMotionFits(dt, clock, start);
+        if (SolverMode == RiceSolverMode.SphereAdaptive) return AdaptiveSphereMotionFits(dt, clock, start, adaptivePendingPrepared);
         if (collectingCcdSubdivisionDiagnostics) RecordCcdSubdivisionCall(context);
         long budget = Radius / 2 - 4;
         for (int p = 0; p < pairCount; p++)

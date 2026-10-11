@@ -91,33 +91,6 @@ public sealed partial class RiceGrainWorld
         return true;
     }
 
-    private void SolveAdaptiveSupport(GrainScalar dt)
-    {
-        // Propagate dangerous closing support with compact normal rows, without
-        // repeating discovery, friction preparation or body integration.
-        for (int pass = 0; pass < 4; pass++)
-        {
-            bool changed = false;
-            for (int at = 0; at < activePersistentCount; at++)
-            {
-                adaptiveSupportRowChecks++;
-                int index = activePersistent[at]; ref var row = ref sphereNormalRows[index];
-                long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
-                    - candidateVelocity[row.A], row.Direction).Raw;
-                if (speed >= row.TargetRaw
-                    || checked(persistentGaps[index] + (F(speed) * dt).Raw) >= -InternalDepth / 2) continue;
-                long before = row.ImpulseRaw;
-                SolveSphereNormal(index, GrainScalar.One, false);
-                adaptiveSupportSolves++;
-                changed |= row.ImpulseRaw != before;
-            }
-            // These corrections only increase normal support, so the existing
-            // tangent impulses remain inside its Coulomb circle. End relaxation
-            // still removes bias energy and clamps against the relaxed support.
-            if (!changed) break;
-        }
-    }
-
     private void BackupAdaptiveTrialWarm()
     {
         if (adaptiveTrialWarm.Length == 0) adaptiveTrialWarm = new GrainPersistentContact[PersistentContactCapacity];
@@ -154,10 +127,10 @@ public sealed partial class RiceGrainWorld
 
     // v9 permits coarse support intervals when the complete sweep is safe.
     // A speed bound remains the fallback for new / uncertified impacts.
-    private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start)
+    private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start, bool pendingPrepared = false)
     {
         long budget = Radius / 2 - 4;
-        UpdateAdaptivePendingMovement(dt);
+        if (!pendingPrepared) UpdateAdaptivePendingMovement(dt);
         bool mapped = adaptiveMappingValid && adaptiveMappingRevision == pairRevision;
         for (int p = 0; p < pairCount; p++)
         {

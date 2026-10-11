@@ -1,5 +1,7 @@
 # 物理エンジンのCodex Cloud引継ぎ
 
+2026-10-11の続きは[候補探索・支持行走査の進捗](physics-rice-adaptive-scan-progress.md)／[走査契約](../spec/physics-rice-adaptive-scan-v1.md)。SphereAdaptiveの空間索引と支持gateの依存伝播で、leaf83〜85%／gate33〜36%を削減し、同じW09 warm入力の全Save／29統計を維持した。全Tickの速度利益は未確定で64Hz未達。次は候補証明・接触行準備の更新範囲。比較入力はwarm保持のW09で、以下の旧CCD対v9変換窓と性能値を混ぜない。再開時は専用進捗の最終製品・測定条件を参照し、下記私有Build手順を継続使用する。
+
 2026-10-11の再設計は[SphereAdaptive進捗](physics-rice-adaptive-progress.md)／[v9契約](../spec/physics-rice-sphere-adaptive-v9.md)。明示adaptive／Sphere／W09で全体細分化と全行再準備を減らし、同hostのあおり平均35.049→23.842ms／35.934→26.495ms。64Hzは未達。品質・自己Replay／Load・拒否保持、旧CCD全Save／整数統計一致、新規1,000粒の二回目あおりまで確認した。次はdomain query・候補証明と支持scanの更新範囲を絞る。以下の相対COMを次とする記述は前工程の履歴。私有CPU Build手順は継続使用する。
 
 2026-10-11 Cloud実行後の現在地は[相対COM差・摩擦行準備の進捗](physics-rice-relative-com-progress.md)／[契約](../spec/physics-rice-relative-com-v1.md)。LinuxのCPU入口を固定SDKで確認し、本書の相対COM共有とSphere摩擦応答の再利用を実装した。保存・整数統計・品質を維持し、全Tick短窓平均35.475→34.870ms／38.009→37.837ms、64Hz未達。次はCandidateCoverage／Velocityの処理量削減。以下の開始手順とWindows値は引継ぎ時点の記録、私有Build手順は引き続き使用できる。

@@ -6,7 +6,7 @@ using Engine.Physics.Grains;
 internal sealed record RiceCcdFixture(string Name, bool Passed, bool Accepted, string? Refusal, bool ReplayExact,
     bool Atomic, double PairMillimetres, double BowlMillimetres, RiceGrainStatistics Work);
 internal sealed record RiceCcdReport(string Contract, bool Passed, bool FastBodyPileExact, int BaselineSubsteps,
-    int MixedSubsteps, RiceCcdFixture[] Fixtures);
+    int MixedSubsteps, RiceCcdFixture[] Fixtures, RiceAdaptiveSupportFixture? SupportDependencies = null);
 internal sealed record RiceCcdDiagnosticFixture(string Contract, bool Passed, bool SaveAndStatisticsExact,
     bool ImmutableAcceptedCopy, bool DisabledRetains, bool RefusalRetains, int AcceptedPrefixTicks,
     int RepeatedRefusals, string? Refusal, RiceCcdSubdivisionDiagnostics AcceptedDiagnostics);
@@ -246,8 +246,10 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(output, "ccd-diagnostic-fixture.json"),
                 JsonSerializer.Serialize(diagnosticReport, CcdFixtureJson.Default.RiceCcdDiagnosticFixture));
         }
-        var report = new RiceCcdReport(adaptive ? "physics-rice-sphere-adaptive-fixtures-v1" : "physics-rice-sphere-ccd-fixtures-v1", pileExact && results.All(x => x.Passed), pileExact,
-            baseline.LastStatistics.Substeps, mixed.LastStatistics.Substeps, results.ToArray());
+        var dependencies = adaptive ? RunAdaptiveSupportFixture() : null;
+        var report = new RiceCcdReport(adaptive ? "physics-rice-sphere-adaptive-fixtures-v1" : "physics-rice-sphere-ccd-fixtures-v1",
+            pileExact && results.All(x => x.Passed) && (dependencies?.Passed ?? true), pileExact,
+            baseline.LastStatistics.Substeps, mixed.LastStatistics.Substeps, results.ToArray(), dependencies);
         string json = JsonSerializer.Serialize(report, CcdFixtureJson.Default.RiceCcdReport);
         File.WriteAllText(Path.Combine(output, "ccd-fixtures.json"), json); Console.WriteLine(json);
         return report.Passed && diagnosticPassed ? 0 : 1;

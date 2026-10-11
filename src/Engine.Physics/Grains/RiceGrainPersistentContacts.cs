@@ -663,6 +663,7 @@ public sealed partial class RiceGrainWorld
                         bool covered = CheckSphereCoverage(dt, out bool added, out bool needsReplay);
                         if (covered && added) sphereCandidateExpansions++;
                         maximumPairs = Math.Max(maximumPairs, pairCount);
+                        bool adaptivePendingPrepared = false;
                         if (SolverMode == RiceSolverMode.SphereAdaptive)
                         {
                             long initialCoverage = ProfileElapsed(profile);
@@ -670,7 +671,13 @@ public sealed partial class RiceGrainWorld
                             needsReplay = false;
                             for (int updates = 0; covered; updates++)
                             {
-                                if (!PrepareAdaptiveFutureRows(moving, dt, ref tests)) break;
+                                if (!PrepareAdaptiveFutureRows(moving, dt, ref tests))
+                                {
+                                    // The zero-row scan just prepared pending movement for
+                                    // this dt and left every velocity unchanged.
+                                    adaptivePendingPrepared = true;
+                                    break;
+                                }
                                 spherePredictionRestarts++;
                                 profile = ProfileStamp();
                                 covered = CheckSphereCoverage(dt, out added, out _);
@@ -682,7 +689,8 @@ public sealed partial class RiceGrainWorld
                             }
                             profile = ProfileStamp();
                         }
-                        bool fits = covered && SphereCcdMotionFits(dt, Tick * S + clock, proposedToss);
+                        bool fits = covered && SphereCcdMotionFits(dt, Tick * S + clock, proposedToss,
+                            adaptivePendingPrepared: adaptivePendingPrepared);
                         if (!covered && SolverMode == RiceSolverMode.SphereAdaptive)
                         {
                             if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");

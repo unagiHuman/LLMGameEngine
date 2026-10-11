@@ -4,7 +4,8 @@ namespace Engine.Physics.Grains;
 /// Derived observations, never snapshot authority.</summary>
 public readonly record struct RiceAdaptiveCandidateWork(long DirtyBodies, long IncidentVisits,
     long PairRechecks, int StoredCandidates, int CurrentCandidates, long CandidateSyncs,
-    long CandidateMappings, long NegativeProofReuses, long ActivePairVisits, long DensePairVisits, long GuardProofReuses, long SupportRowChecks, long SupportSolves, long FutureRows, long LocalUpdates);
+    long CandidateMappings, long NegativeProofReuses, long ActivePairVisits, long DensePairVisits, long GuardProofReuses, long SupportRowChecks, long SupportSolves, long FutureRows, long LocalUpdates,
+    long SupportGraphRows = 0, long SupportSeeds = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -62,11 +63,13 @@ public sealed partial class RiceGrainWorld
         adaptivePairCount = adaptiveActiveCount = adaptiveQueueCount = adaptiveQueueGeneration = 0;
         adaptiveRosterGeneration = adaptiveMappedPairCount = adaptiveCurrentSeparated = 0;
         adaptiveMappingValid = false; adaptiveFrontierBegun = true;
+        BeginAdaptiveSupport();
         if (resetWork)
         {
             adaptiveDirtyBodies = adaptiveIncidentVisits = adaptivePairRechecks = 0;
             adaptiveCandidateSyncs = adaptiveCandidateMappings = adaptiveNegativeProofReuses = adaptiveActivePairVisits = adaptiveDensePairVisits = adaptiveGuardProofReuses = adaptiveSupportRowChecks = adaptiveSupportSolves = 0;
             adaptiveFutureRows = adaptiveLocalUpdates = 0;
+            adaptiveSupportGraphRows = adaptiveSupportSeeds = 0;
         }
         // LastAdaptiveWork remains the last accepted Tick on a rejected trial.
     }
@@ -74,7 +77,8 @@ public sealed partial class RiceGrainWorld
     private void PublishAdaptivePairFrontierWork()
         => LastAdaptiveWork = new(adaptiveDirtyBodies, adaptiveIncidentVisits, adaptivePairRechecks,
             adaptivePairCount, adaptiveMappedPairCount, adaptiveCandidateSyncs, adaptiveCandidateMappings,
-            adaptiveNegativeProofReuses, adaptiveActivePairVisits, adaptiveDensePairVisits, adaptiveGuardProofReuses, adaptiveSupportRowChecks, adaptiveSupportSolves, adaptiveFutureRows, adaptiveLocalUpdates);
+            adaptiveNegativeProofReuses, adaptiveActivePairVisits, adaptiveDensePairVisits, adaptiveGuardProofReuses, adaptiveSupportRowChecks, adaptiveSupportSolves, adaptiveFutureRows, adaptiveLocalUpdates,
+            adaptiveSupportGraphRows, adaptiveSupportSeeds);
 
     // Caller clears active persistent rows and synchronizes broadphase first.
     // This is a discovery proof at the current pose, not an interval/CCD proof:

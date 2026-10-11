@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+Cloudの球形米の続きは[候補探索・支持行走査の最適化](plans/physics-rice-adaptive-scan-progress.md)／[走査契約](spec/physics-rice-adaptive-scan-v1.md)。空間索引と変更依存の伝播でleaf検査83〜85%／支持gate33〜36%を削減し、全Save／29整数統計を維持。全Tickの速度利益は未確定で、15.625ms/Tickは未達。次段階は候補証明と接触行準備の更新範囲削減。
+
 Cloudの球形米最適化は[支持・衝突と時間分割の再構成](plans/physics-rice-adaptive-progress.md)／[v9契約](spec/physics-rice-sphere-adaptive-v9.md)。明示SphereAdaptive／W09で全体の分割と全接触再準備を減らし、1,000粒のあおり平均を26〜32%短縮した。15.625ms/Tickは未達。Linux CPUの品質・保存再開・旧CCD互換を確認し、Windows描画は未確認。
 
 AI向けの制作サンプル素材は[素材一覧](assets/showcase/README.md)／[JSON索引](assets/showcase/ai-samples.json)。炎エフェクトの`vfx.campfire-volume-flow`は、体積炎・流れる煙・火の粉の公開C#、実録画preview、調整点を[Sample](assets/showcase/vfx-fire-lab/README.md)に収めている。
