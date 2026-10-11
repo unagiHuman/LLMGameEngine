@@ -152,7 +152,7 @@ public sealed partial class RenderAuthoringPlan
     private readonly string[] geometryPrepassIds;
     public RenderAuthoringResourceProfile ResourceProfile { get; }
     public long StorageBufferBudget { get; }
-    public int JsonSchemaVersion => shadows.Length != 0 ? 8 : cubes.Length != 0 ? 7 : lightingBindings.Length != 0 ? 6 : layers.Length != 0 ? 5 : gbuffer is not null ? 4 : materialPrograms.Length != 0 || materialInputs.Length != 0 ? 3 : ResourceProfile != RenderAuthoringResourceProfile.Standard || buffers.Length != 0 || histories.Length != 0
+    public int JsonSchemaVersion => cubeBindings.Length != 0 ? 9 : shadows.Length != 0 ? 8 : cubes.Length != 0 ? 7 : lightingBindings.Length != 0 ? 6 : layers.Length != 0 ? 5 : gbuffer is not null ? 4 : materialPrograms.Length != 0 || materialInputs.Length != 0 ? 3 : ResourceProfile != RenderAuthoringResourceProfile.Standard || buffers.Length != 0 || histories.Length != 0
         || geometryInputs.Length != 0 || StorageBufferBudget != RenderAuthoringBuilder.DefaultStorageBufferBudget
         || passes.Any(p => p.HistoryClockUniforms.Length != 0 || p.NumericHistoryInputUniforms.Length != 0) ? 2 : SchemaVersion;
     public RenderAuthoringBufferInspection[] InspectBuffers() => buffers.ToArray();

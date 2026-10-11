@@ -37,9 +37,10 @@ async function validateManifest(m) {
   if(m.cubes)metadata.cubes=m.cubes;
   if(m.shadows)metadata.shadows=m.shadows;
   if(m.shadowBindings)metadata.shadowBindings=m.shadowBindings;
+  if(m.cubeBindings)metadata.cubeBindings=m.cubeBindings;
   if(typeof m.executionMetadataJson!=='string'||await hash(encode(m.executionMetadataJson))!==m.executionMetadataSha256||!same(JSON.parse(m.executionMetadataJson),metadata))throw fail('WEBGPU_AUTHORING_METADATA_HASH');
   const p=m.plan;
-  if(![1,2,3,4,5,6,7,8].includes(p.schemaVersion)||!['forward-v1','deferred-surface-v1'].includes(p.geometry)||!Array.isArray(p.passes)||p.passes.length>24||m.passes.length!==p.passes.length||(p.buffers||[]).length>24||(p.histories||[]).length>4||(p.geometryInputs||[]).length>16)throw fail('WEBGPU_AUTHORING_PLAN');
+  if(![1,2,3,4,5,6,7,8,9].includes(p.schemaVersion)||!['forward-v1','deferred-surface-v1'].includes(p.geometry)||!Array.isArray(p.passes)||p.passes.length>24||m.passes.length!==p.passes.length||(p.buffers||[]).length>24||(p.histories||[]).length>4||(p.geometryInputs||[]).length>16)throw fail('WEBGPU_AUTHORING_PLAN');
   if(new Set(p.passes.map(r=>r.id)).size!==p.passes.length||new Set(m.passes.map(a=>a.id)).size!==m.passes.length)throw fail('WEBGPU_AUTHORING_PASS_ID');
   const cubes=await validateCubeMetadata(m);
   await validateShadowMetadata(m);
@@ -229,7 +230,7 @@ class Owner {
       validateSceneAgainstPlan(this.host.sceneAssets.scene,m);
     }
     this.reuse=new ComputeReuseState(p,m.cubes);
-    if(m.schemaVersion!==1||m.profile!==profile||!p||![1,2,3,4,5,6,7,8].includes(p.schemaVersion)||!Array.isArray(p.passes)||p.passes.length>24)throw fail('WEBGPU_AUTHORING_MANIFEST');
+    if(m.schemaVersion!==1||m.profile!==profile||!p||![1,2,3,4,5,6,7,8,9].includes(p.schemaVersion)||!Array.isArray(p.passes)||p.passes.length>24)throw fail('WEBGPU_AUTHORING_MANIFEST');
     const w=this.host.width,h=this.host.height;this.width=w;this.height=h;
     const {storage,owned}=allocationBudget(m,w,h,this.device,this.host.sceneAssets?.logicalBytes||0,cubes);
     this.storageBytes=storage;this.expectedOwnedBytes=owned;

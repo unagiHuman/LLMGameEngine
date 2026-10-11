@@ -6,6 +6,7 @@ namespace Engine.Rendering.WebGpu.Cook;
 /// <summary>WebGPU adaptation of the shared lighting-free raster and same-view G-buffer reader.</summary>
 public static class WebGpuGBufferShader
 {
+    public const string CubeArrayAbi = WebGpuCubeShader.GBufferArrayAbi;
     public const string LightingKernelAbi = GBufferLightingShaderAuthoring.BindingAbi;
     public const string VertexAbi = "engine-webgpu-gbuffer-vertex-v1";
     public const string RasterAbi = "engine-webgpu-gbuffer-raster-v1";
@@ -84,17 +85,23 @@ float2 fragmentGBufferUvMain(VertexOutput i):SV_Target0 {
         return graph.Build("commonSurfaceUv", graph.Call<ShaderFloat4>("commonGBufferSurfaceUv", null, ShaderValue.From(graph.SurfaceUv(surface))));
     }
 
+    public static string LightingSource(ShaderProgram program, RenderGBufferLayout layout, ShaderBuildResult generated)
+    {
+        string source = WebGpuShadowShader.LowerGBuffer(GBufferLightingShaderAuthoring.Wrap(program, layout, generated), generated, program);
+        return WebGpuCubeShader.LowerGBuffer(source, generated, program);
+    }
+
     public static Task<WebGpuShaderResult> CookLightingAsync(WebGpuShaderCooker cooker, ShaderProgram program,
         RenderGBufferLayout layout, bool guides = false, CancellationToken token = default, bool surfaceUv = false)
     {
         var generated = GBufferLightingShaderAuthoring.Generate(program);
         if (!generated.Success) throw new WebGpuShaderCookException("WEBGPU_GBUFFER_IR_GENERATION", string.Join("; ", generated.Diagnostics.Select(d => d.Code)));
-        string source = WebGpuShadowShader.LowerGBuffer(GBufferLightingShaderAuthoring.Wrap(program, layout, generated), generated, program);
+        string source = LightingSource(program, layout, generated);
         // currentViewUniforms owns the existing WebGPU coordinate mapping; retain the shared reader's clip reconstruction.
         return cooker.CookGeneratedAsync(new(source, GBufferLightingShaderAuthoring.EntryPoint, ShaderStage.Compute)
         {
             SourceName = "common-gbuffer-lighting.slang",
-            BindingAbi = (surfaceUv ? SurfaceUvAbi : guides ? GuidesAbi : LightingAbi) + ":" + layout.ContentSha256 + ":" + GBufferLightingShaderAuthoring.AbiFor(program) + (RenderShadowSampling.RequiresShadow(program) ? ":" + WebGpuShadowShader.ArrayAbi : "")
+            BindingAbi = (surfaceUv ? SurfaceUvAbi : guides ? GuidesAbi : LightingAbi) + ":" + layout.ContentSha256 + ":" + GBufferLightingShaderAuthoring.AbiFor(program) + (RenderShadowSampling.RequiresShadow(program) ? ":" + WebGpuShadowShader.ArrayAbi : "") + (RenderCubeSampling.RequiresCube(program) ? ":" + CubeArrayAbi : "")
         }, generated.SourceMap, token);
     }
 
@@ -109,18 +116,19 @@ float2 fragmentGBufferUvMain(VertexOutput i):SV_Target0 {
             [(0, 3)] = ("sampled-texture", 0), [(0, 31)] = ("uniform-buffer", 16), [(2, 0)] = ("uniform-buffer", 320)
         };
         for (int i = 0; i < layout.ColorAttachmentCount; i++) expected.Add((0, 4 + i), ("sampled-texture", 0));
+        for (int i = 0; i < MaterialShaderAuthoring.TextureResources(program).Length; i++) expected.Add((2, i + 1), ("sampled-texture", 0));
         if (MaterialLighting.RequiresLights(program)) expected.Add((2, 6), ("uniform-buffer", RenderLighting.LightBufferBytes));
         if (RenderShadowSampling.RequiresShadow(program))
         { expected.Add((2, 7), ("uniform-buffer", RenderShadowSampling.ParameterBytes(program))); expected.Add((2, 8), ("sampled-texture", 0)); }
         foreach (var b in result.Manifest.Bindings)
             if (!expected.TryGetValue((b.Group, b.Binding), out var e) || b.Kind != e.Kind || b.MinBindingSize != e.Size
                 || b.Group == 0 && b.Binding == 3 && !b.WgslType.Contains("u32", StringComparison.Ordinal)
-                || b.Group == 2 && b.Binding == 8 && b.WgslType != "texture_2d_array<f32>")
+                || b.Group == 2 && (b.Binding == 8 || b.Binding is >= 1 and <= 4) && b.WgslType != "texture_2d_array<f32>")
                 throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "Unexpected G-buffer reader binding " + b.Group + "/" + b.Binding + ".");
         var bindings = result.Manifest.Bindings.Select(b => (b.Group, b.Binding)).ToHashSet();
         if (!Enumerable.Range(0, 4 + layout.ColorAttachmentCount).All(i => bindings.Contains((0, i))))
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The shared guards require output, View, Depth, Identity and every Surface plane.");
-        if (!bindings.Contains((0, 31)) || GBufferLightingShaderAuthoring.UserUniforms(program).Length > 0 && !bindings.Contains((2, 0)))
+        if (!bindings.Contains((0, 31)) || (GBufferLightingShaderAuthoring.UserUniforms(program).Length > 0 || result.Manifest.Bindings.Any(b => b.Group == 2 && b.Binding is >= 1 and <= 4)) && !bindings.Contains((2, 0)))
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "Required extent or author Uniform binding is missing.");
         if (RenderShadowSampling.RequiresShadow(program) && (!bindings.Contains((2, 7)) || !bindings.Contains((2, 8))))
             throw new WebGpuShaderCookException("WEBGPU_GBUFFER_LIGHTING_ABI", "The shared Shadow reader requires its exact metadata Uniform and float array texture.");

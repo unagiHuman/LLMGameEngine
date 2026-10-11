@@ -9,13 +9,14 @@ const vector=value=>Array.isArray(value)&&value.length===3&&value.every(finiteF3
 const sha=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 export const lightingUniformBytes=1040;
 export function lightingForPass(m,id){return m.plan.lightingBindings?.find(b=>b.passId===id);}
-export function lightingPlanSchema(m){return m.plan.shadows?.length?8:m.plan.cubes?.length?7:m.plan.lightingBindings?.length?6:m.plan.layers?.length?5:4;}
+export function lightingPlanSchema(m){return m.plan.cubeBindings?.length?9:m.plan.shadows?.length?8:m.plan.cubes?.length?7:m.plan.lightingBindings?.length?6:m.plan.layers?.length?5:4;}
 export function validateLightingPass(m,recipe,metadata){
   const resources=recipe.program?.resources||[],required=resources.some(r=>r.kind==='sceneLights'),owned=lightingForPass(m,recipe.id);
   if(resources.filter(r=>r.kind==='gbufferSurface').length!==1||resources.filter(r=>r.kind==='sceneLights').length>1
-    ||resources.some(r=>!['gbufferSurface','sceneLights'].includes(r.kind)&&!shadowKinds.has(r.kind)
+    ||resources.some(r=>!['gbufferSurface','sceneLights','textureCube'].includes(r.kind)&&!shadowKinds.has(r.kind)
       ||r.kind==='sceneLights'&&(r.name!=='sceneLights'||r.type!=='Float3'||r.semantic!=='LinearColor')
       ||r.kind==='gbufferSurface'&&(r.type!=='Float4'||r.semantic!=='None')
+      ||r.kind==='textureCube'&&(r.type!=='Float4'||r.semantic!=='LinearColor')
       ||shadowKinds.has(r.kind)&&(r.type!=='Float'||r.semantic!=='None'))||required!==!!owned)throw fail('pass resources');
   const bindings=metadata.artifact?.bindings.filter(b=>b.group===2&&b.binding===6)||[];
   if(required?(bindings.length!==1||bindings[0].kind!=='uniform-buffer'||bindings[0].minBindingSize!==lightingUniformBytes):bindings.length!==0)throw fail('light binding');

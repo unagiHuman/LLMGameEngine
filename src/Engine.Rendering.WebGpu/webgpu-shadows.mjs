@@ -83,7 +83,7 @@ function validateRaster(a,vertex){
 export async function validateShadowMetadata(m){
   const declarations=m.plan.shadows,metadata=m.shadows;
   if(!declarations){if(metadata||m.shadowBindings||m.plan.shadowBindings||m.plan.schemaVersion===8||m.plan.passes.some(p=>p.program?.resources?.some(r=>shadowKinds.has(r.kind))))throw fail('undeclared producer');return;}
-  if(m.plan.schemaVersion!==8||!Array.isArray(declarations)||declarations.length!==1||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('ownership');
+  if(m.plan.schemaVersion!==(m.plan.cubeBindings?.length?9:8)||!Array.isArray(declarations)||declarations.length!==1||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('ownership');
   for(let i=0;i<declarations.length;i++){
     const d=declarations[i],a=metadata[i];if(!fields(d,['id','resource','declaration'])||!a||a.id!==d.id||a.resource!==d.resource||d.resource!=='directional-shadow-'+d.id||d.id!==d.declaration?.id
       ||!fields(a,['id','resource','contentSha256','declaration','declarationCanonicalJson','uniformByteCount','uniformBytes','arraySize','mapCount','vertexArtifact','fragmentArtifact'])||!intentSame(a.declaration,d.declaration)

@@ -50,6 +50,7 @@ public static partial class RenderAuthoringPlanJson
                 writer.WriteEndArray();
             }
             WriteShadows(writer, plan);
+            WriteCubeBindings(writer, plan);
             writer.WriteStartArray("requiredFeatures");
             foreach (var feature in plan.RequiredFeatures)
             { writer.WriteStartObject(); writer.WriteString("feature", feature.Feature); writer.WriteString("subject", feature.Subject); writer.WriteEndObject(); }
@@ -145,10 +146,16 @@ public static partial class RenderAuthoringPlanJson
     private static RenderAuthoringPlan ParseResources(JsonElement root)
     {
         int schema = root.GetProperty("schemaVersion").GetInt32();
-        if (schema is 7 or 8)
+        if (schema is 7 or 8 or 9)
         {
-            var fields = new List<string> { "schemaVersion", "geometry", "output", schema == 7 ? "cubes" : "shadows", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes" };
-            foreach (string optional in schema == 8 ? new[] { "gbuffer", "layers", "lightingBindings", "cubes", "shadowBindings" } : new[] { "gbuffer", "layers", "lightingBindings" }) if (root.TryGetProperty(optional, out _)) fields.Add(optional);
+            var fields = new List<string> { "schemaVersion", "geometry", "output", schema == 7 ? "cubes" : schema == 8 ? "shadows" : "cubeBindings", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes" };
+            string[] optionalFields = schema switch
+            {
+                7 => ["gbuffer", "layers", "lightingBindings"],
+                8 => ["gbuffer", "layers", "lightingBindings", "cubes", "shadowBindings"],
+                _ => ["gbuffer", "layers", "lightingBindings", "cubes", "shadows", "shadowBindings"]
+            };
+            foreach (string optional in optionalFields) if (root.TryGetProperty(optional, out _)) fields.Add(optional);
             Keys(root, fields.ToArray());
         }
         else if (schema == 6)
@@ -160,8 +167,9 @@ public static partial class RenderAuthoringPlanJson
         else if (schema == 4) Keys(root, "schemaVersion", "geometry", "output", "gbuffer", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes");
         else if (schema == 3) Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "materialPrograms", "materialInputs", "passes");
         else Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "resourceProfile", "storageBufferBudget", "buffers", "histories", "geometryInputs", "passes");
-        bool hasGBuffer = schema is 7 or 8 ? root.TryGetProperty("gbuffer", out _) : schema >= 4;
-        if (schema is not (2 or 3 or 4 or 5 or 6 or 7 or 8) || Text(root, "geometry") != (hasGBuffer ? "deferred-surface-v1" : "forward-v1")
+        bool hasGBuffer = schema is 7 or 8 or 9 ? root.TryGetProperty("gbuffer", out _) : schema >= 4;
+        if (schema is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || Text(root, "geometry") != (hasGBuffer ? "deferred-surface-v1" : "forward-v1")
+            || schema == 9 && (!hasGBuffer || !root.TryGetProperty("cubes", out _))
             || !hasGBuffer && (root.TryGetProperty("layers", out _) || root.TryGetProperty("lightingBindings", out _))) throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");
         var profile = EnumText<RenderAuthoringResourceProfile>(Text(root, "resourceProfile")); var builder = new RenderAuthoringBuilder(profile);
         RenderAuthoringGBuffer? gbuffer = null;
@@ -217,12 +225,13 @@ public static partial class RenderAuthoringPlanJson
                 cubes.Add(cube.ResourceId, cube);
             }
         }
+        var cubeDeclarations = ReadCubeBindings(root, cubes); var usedCubes = new HashSet<string>(StringComparer.Ordinal);
         var shadows = ReadShadows(root, builder); var shadowDeclarations = ReadShadowBindings(root, shadows); var usedShadows = new HashSet<string>(StringComparer.Ordinal);
         RenderGBufferLightingBinding Bound(string id, IReadOnlyDictionary<string, float[]> values)
         {
             var bindings = new Dictionary<string, RenderDirectionalShadow>(StringComparer.Ordinal);
             if (shadowDeclarations.TryGetValue(id, out var owned)) { bindings.Add(owned.Name, shadows[owned.Resource].Definition); usedShadows.Add(id); }
-            return new(values, lightingDeclarations.GetValueOrDefault(id), shadows: bindings);
+            return new(values, lightingDeclarations.GetValueOrDefault(id), cubes: cubeDeclarations.GetValueOrDefault(id)?.ToDictionary(p => p.Key, p => p.Value.Asset, StringComparer.Ordinal), shadows: bindings);
         }
         builder.StorageBudget(root.GetProperty("storageBufferBudget").GetInt64());
         var features = root.GetProperty("requiredFeatures"); Array(features, RenderAuthoringBuilder.MaximumRequiredFeatures);
@@ -318,11 +327,12 @@ public static partial class RenderAuthoringPlanJson
                 {
                     if (gbuffer is null || program is null || input != gbuffer.ResourceId || auxiliary is not null || samples.Count != 0)
                         throw new RenderContractException("AUTHORING_PLAN_GBUFFER_LIGHTING_FIELDS");
-                    if (lightingDeclarations.ContainsKey(id) || shadowDeclarations.ContainsKey(id))
-                    { color = builder.GBufferLightingBound(id, gbuffer, program, Bound(id, uniforms)); if (lightingDeclarations.ContainsKey(id)) usedLighting.Add(id); }
+                    if (lightingDeclarations.ContainsKey(id) || shadowDeclarations.ContainsKey(id) || cubeDeclarations.ContainsKey(id))
+                    { color = builder.GBufferLightingBound(id, gbuffer, program, Bound(id, uniforms), cubeDeclarations.GetValueOrDefault(id)); if (cubeDeclarations.ContainsKey(id)) usedCubes.Add(id); if (lightingDeclarations.ContainsKey(id)) usedLighting.Add(id); }
                     else
                     {
                         if (MaterialLighting.RequiresLights(program)) throw new RenderContractException("AUTHORING_PLAN_LIGHTING_BINDING_REQUIRED");
+                        if (RenderCubeSampling.RequiresCube(program)) throw new RenderContractException("AUTHORING_PLAN_CUBE_BINDING_REQUIRED");
                         color = builder.GBufferLighting(id, gbuffer, program, uniforms);
                     }
                 }
@@ -331,11 +341,12 @@ public static partial class RenderAuthoringPlanJson
                     if (gbuffer is null || program is null || input != "layer-gbuffer-" + id || auxiliary is not null || samples.Count != 0
                         || !layerDeclarations.TryGetValue(id, out var declaration)) throw new RenderContractException("AUTHORING_PLAN_LAYER_FIELDS");
                     RenderAuthoringLayer layer;
-                    if (lightingDeclarations.ContainsKey(id) || shadowDeclarations.ContainsKey(id))
-                    { layer = builder.LayerBound(id, gbuffer, declaration.Selection, program, Bound(id, uniforms)); if (lightingDeclarations.ContainsKey(id)) usedLighting.Add(id); }
+                    if (lightingDeclarations.ContainsKey(id) || shadowDeclarations.ContainsKey(id) || cubeDeclarations.ContainsKey(id))
+                    { layer = builder.LayerBound(id, gbuffer, declaration.Selection, program, Bound(id, uniforms), cubeDeclarations.GetValueOrDefault(id)); if (cubeDeclarations.ContainsKey(id)) usedCubes.Add(id); if (lightingDeclarations.ContainsKey(id)) usedLighting.Add(id); }
                     else
                     {
                         if (MaterialLighting.RequiresLights(program)) throw new RenderContractException("AUTHORING_PLAN_LIGHTING_BINDING_REQUIRED");
+                        if (RenderCubeSampling.RequiresCube(program)) throw new RenderContractException("AUTHORING_PLAN_CUBE_BINDING_REQUIRED");
                         layer = builder.Layer(id, gbuffer, declaration.Selection, program, uniforms);
                     }
                     layers.Add(id, layer); color = layer.Color;
@@ -359,6 +370,7 @@ public static partial class RenderAuthoringPlanJson
             foreach (string stateInput in stateInputs) builder.NumericHistoryInput(id, stateInput);
         }
         if (layers.Count != layerDeclarations.Count) throw new RenderContractException("AUTHORING_PLAN_LAYER_PRODUCER_REQUIRED");
+        if (usedCubes.Count != cubeDeclarations.Count) throw new RenderContractException("AUTHORING_PLAN_CUBE_BINDING_PASS");
         if (usedShadows.Count != shadowDeclarations.Count) throw new RenderContractException("AUTHORING_PLAN_SHADOW_BINDING_PASS");
         if (usedLighting.Count != lightingDeclarations.Count) throw new RenderContractException("AUTHORING_PLAN_LIGHTING_PASS");
         foreach (var (history, source) in historyStores)

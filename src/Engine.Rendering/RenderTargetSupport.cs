@@ -444,7 +444,7 @@ public static class RenderTargetSupport
                 }
                 if (pass.Kind != "material" && program.Resources.Any(r => r.Kind is not ("colorBuffer" or "storageBuffer" or "depth2D" or "motion2D")
                     && !(authoringPlan.InspectGBuffer() is not null && ((pass.Kind is "gbuffer-lighting" or "gbuffer-layer")
-                        && (r.Kind == RenderGBufferSampling.Kind || r.Kind == "sceneLights" && authoringPlan.InspectLightingBindings().Any(b => b.PassId == pass.Id)
+                        && (r.Kind == RenderGBufferSampling.Kind || r.Kind == "textureCube" && authoringPlan.InspectCubeBindings().Any(b => b.PassId == pass.Id && b.Name == r.Name) || r.Kind == "sceneLights" && authoringPlan.InspectLightingBindings().Any(b => b.PassId == pass.Id)
                             || RenderShadowSampling.IsShadow(r.Kind) && authoringPlan.InspectShadowBindings().Any(b => b.PassId == pass.Id && b.Name == r.Name))
                         || RenderSurfaceSampling.IsBufferResource(r.Kind))
                         || (pass.Kind is "shader" or "compute") && (r.Kind == "textureCube" && authoringPlan.InspectCubes().Length > 0

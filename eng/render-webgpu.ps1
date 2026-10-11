@@ -9,7 +9,7 @@ try {
     for($taskI=1;$taskI-lt$args.Count;$taskI+=2){if($taskI+1-ge$args.Count-or$taskOptions.ContainsKey($args[$taskI])){throw 'Use unique option/value pairs.'};$taskOptions[$args[$taskI]]=$args[$taskI+1]}
     $taskCommand=$args[0]
     if($taskCommand-ceq'example-webgpu'){
-        if(-not$taskOptions['--output']-or@($taskOptions.Keys|Where-Object{$_-cnotin@('--output','--recipe')}).Count){throw 'render example-webgpu --output <new-directory> [--recipe scene|view-material|motion|motion-history|gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube|shadow]'}
+        if(-not$taskOptions['--output']-or@($taskOptions.Keys|Where-Object{$_-cnotin@('--output','--recipe')}).Count){throw 'render example-webgpu --output <new-directory> [--recipe scene|view-material|motion|motion-history|gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube|shadow|ibl]'}
         $taskToolArgs=@('example','--output',[IO.Path]::GetFullPath($taskOptions['--output'],$taskRoot))
         if($taskOptions['--recipe']){$taskToolArgs+=@('--recipe',$taskOptions['--recipe'])}
     } elseif($taskCommand-ceq'publish'){

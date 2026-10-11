@@ -1,6 +1,6 @@
 namespace Engine.Rendering;
 
-/// <summary>Owned unshadowed light values for one common deferred lighting pass. Shader code identity excludes these values.</summary>
+/// <summary>Owned light values for one common deferred lighting pass. Shader code identity excludes these values.</summary>
 public sealed record RenderAuthoringLightingInspection(string PassId, RenderLighting Lighting);
 
 public sealed partial class RenderAuthoringPlan
@@ -14,33 +14,35 @@ public sealed partial class RenderAuthoringBuilder
     private readonly Dictionary<string, RenderLighting> lightingBindings = new(StringComparer.Ordinal);
 
     public RenderAuthoringColor GBufferLightingBound(string id, RenderAuthoringGBuffer surface, ShaderProgram program,
-        RenderGBufferLightingBinding binding)
+        RenderGBufferLightingBinding binding, IReadOnlyDictionary<string, RenderAuthoringCube>? cubes = null)
     {
-        OwnGBuffer(surface); ValidateCommonLightingBinding(program, surface.Layout, binding);
+        OwnGBuffer(surface); cubes = cubes?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal); ValidateCommonLightingBinding(program, surface.Layout, binding, cubes);
         var color = Add(id, "gbuffer-lighting", new(this, surface.ResourceId, ShaderSemantic.LinearColor), null,
             ShaderSemantic.LinearColor, program, binding.Uniforms);
-        CaptureLighting(id, binding); return color;
+        CaptureLighting(id, binding); CaptureCubes(id, cubes); return color;
     }
 
     public RenderAuthoringLayer LayerBound(string id, RenderAuthoringGBuffer source, RenderAuthoringSceneSelection selection,
-        ShaderProgram lighting, RenderGBufferLightingBinding binding)
+        ShaderProgram lighting, RenderGBufferLightingBinding binding, IReadOnlyDictionary<string, RenderAuthoringCube>? cubes = null)
     {
         Identifier(id); OwnGBuffer(source); ArgumentNullException.ThrowIfNull(selection);
+        cubes = cubes?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         if (layers.Count >= MaximumLayers) throw new RenderContractException("AUTHORING_LAYER_CAPACITY");
-        ValidateCommonLightingBinding(lighting, source.Layout, binding);
+        ValidateCommonLightingBinding(lighting, source.Layout, binding, cubes);
         var color = Add(id, "gbuffer-layer", new(this, "layer-gbuffer-" + id, ShaderSemantic.LinearColor), null,
             ShaderSemantic.LinearColor, lighting, binding.Uniforms);
         var layer = new RenderAuthoringLayer(this, id, source, selection, color); layers.Add(id, layer);
-        CaptureLighting(id, binding); return layer;
+        CaptureLighting(id, binding); CaptureCubes(id, cubes); return layer;
     }
 
-    private void ValidateCommonLightingBinding(ShaderProgram program, RenderGBufferLayout layout, RenderGBufferLightingBinding binding)
+    private void ValidateCommonLightingBinding(ShaderProgram program, RenderGBufferLayout layout, RenderGBufferLightingBinding binding, IReadOnlyDictionary<string, RenderAuthoringCube>? cubes = null)
     {
         ArgumentNullException.ThrowIfNull(program); ArgumentNullException.ThrowIfNull(binding);
         GBufferLightingShaderAuthoring.Validate(program, layout);
-        if (program.Resources.Any(r => r.Kind is not (RenderGBufferSampling.Kind or "sceneLights") && !RenderShadowSampling.IsShadow(r.Kind))
-            || program.Resources.Count(r => r.Kind == "sceneLights") > 1 || binding.Cubes.Count != 0)
+        if (program.Resources.Any(r => r.Kind is not (RenderGBufferSampling.Kind or "sceneLights" or "textureCube") && !RenderShadowSampling.IsShadow(r.Kind))
+            || program.Resources.Count(r => r.Kind == "sceneLights") > 1)
             throw new RenderContractException("AUTHORING_LIGHTING_RESOURCE_UNSUPPORTED");
+        ValidateOwnedCubeBindings(binding, cubes);
         ValidateOwnedShadowBinding(binding);
         if (program.OutputSemantic != ShaderSemantic.LinearColor || program.ComputePairOutputs is not null) throw new RenderContractException("AUTHORING_LIGHTING_OUTPUT");
         GBufferLightingShaderAuthoring.ValidateBinding(program, binding);

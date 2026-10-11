@@ -138,6 +138,7 @@ public static partial class WebGpuRenderAuthoring
             if (plan.InspectCubes().Length > 0) { writer.WritePropertyName("cubes"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("cubes").GetRawText()); }
             if (plan.InspectShadows().Length > 0) { writer.WritePropertyName("shadows"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("shadows").GetRawText()); }
             if (plan.InspectShadowBindings().Length > 0) { writer.WritePropertyName("shadowBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("shadowBindings").GetRawText()); }
+            if (plan.InspectCubeBindings().Length > 0) { writer.WritePropertyName("cubeBindings"); writer.WriteRawValue(metadataDocument.RootElement.GetProperty("cubeBindings").GetRawText()); }
             writer.WriteString("validation", "compiler-emission-and-binding-inspection; browser-validation-required"); writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -240,6 +241,7 @@ public static partial class WebGpuRenderAuthoring
             WriteLightingMetadata(writer, plan);
             WriteCubeMetadata(writer, plan);
             WriteShadowMetadata(writer, plan, shadowProducts);
+            WriteCubeBindingMetadata(writer, plan);
             writer.WriteEndObject();
         }
         return stream.ToArray();

@@ -15,7 +15,7 @@ export function programViewFloatCount(program) {
 /** Derive placement from the authored plan, so rehashed metadata cannot invent resource aliases. */
 export function validatePassResourceLayout(recipe, metadata) {
   if(['shader','compute'].includes(recipe.kind)&&recipe.program?.resources?.some(r=>shadowKinds.has(r.kind))&&metadata.resourceLayout?.abi!==resourceShadowAbi)throw fail();
-  if(recipe.program?.resources?.some(r=>r.kind==='textureCube')&&![resourceCubeAbi,resourceShadowAbi].includes(metadata.resourceLayout?.abi))throw fail();
+  if(['shader','compute'].includes(recipe.kind)&&recipe.program?.resources?.some(r=>r.kind==='textureCube')&&![resourceCubeAbi,resourceShadowAbi].includes(metadata.resourceLayout?.abi))throw fail();
   if(metadata.resourceLayout === undefined){
     if([resourceLayoutAbi,resourceArenaAbi,resourceCubeAbi,resourceShadowAbi].some(abi=>metadata.artifact?.sourceBindingAbi?.includes(':'+abi+':')))throw fail();
     return null; // Published legacy manifests retain their storage Uniform ABI.

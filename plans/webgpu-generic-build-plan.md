@@ -153,7 +153,7 @@ WebGPU 用の共通物理配置 map を wrapper・所有 manifest・Browser exec
 
 ## その後の実装順
 
-共通宣言／診断と物理配置、Shader IR／資源更新／FXAA、完全GBuffer／全精度SurfaceUv／固定グリッド生成頂点Motion、選択Layer Color／Depthと明示合成、owned LightingBindings、汎用Color／Compute HDR Cube、実Shadow producer／caster packetを土台として、次はprimary GBuffer／選択Layerのowned baked Cube・共通IBL → 任意GameのWASM／Browser Host／公開SDKと進める。Scene reflection probeのcapture／更新producerは独立した後続工程とする。透明Material MRT／OIT、GBuffer MaterialField、他layoutと新Windows共通adapter、任意mesh／skinのMotion、disocclusionも後続とする。Browser Hostの一般化は独立した工程として並行できる。
+共通宣言／診断と物理配置、Shader IR／資源更新／FXAA、完全GBuffer／全精度SurfaceUv／固定グリッド生成頂点Motion、選択Layer Color／Depthと明示合成、owned LightingBindings、汎用Color／Compute HDR Cube、実Shadow producer／caster packet、primary GBuffer／選択Layerのowned baked Cube・共通IBLを土台として、次は任意GameのWASM／Browser Host／公開SDKへ進める。Scene reflection probeのcapture／更新producerは独立した後続工程とする。透明Material MRT／OIT、GBuffer MaterialField、他layoutと新Windows共通adapter、任意mesh／skinのMotion、disocclusionも後続とする。
 
 固定グリッド以外の生成頂点Motionは、既存の「generatedはrigid correspondence対象外」という条件を外すだけでは実装にならない。今回のhelperは明示されたnormalizedUV／固定index順／identityWorldとNumericHistoryを使う。任意meshやskinには、その形状の前成功vertex／対応を現在の可視画素へ結ぶ別の明示契約が必要である。
 
@@ -175,4 +175,18 @@ WebGPU 用の共通物理配置 map を wrapper・所有 manifest・Browser exec
 
 生成Meshのfixture World／caster mask、WGSL vertex locationの対応、resources配列省略の初回失敗と修正前reportは保持する。意図したcompiler負例も保存した。今回Shadow fixtureはMotion／static reuseを有効にしていないため、それらとShadowを同時使用するrollbackは別途確認が必要。既存Motion／reuseの独立検証は統合539項目に含む。実GPU／画面／PCF数値／画質／時間／driver memoryは未検証。opaque depth caster以外のalpha／透明coverage、Point／Spot Shadow、新Windows共通adapterは後続とする。
 
-次の最小工程は、既存 `GBufferLightingBound`／`LayerBound` のowned baked diffuse／specular Cubeを、Vulkan内の既存graph-level IBL式から切り出す共通helperへ接続すること。共通helperは既存 `MaterialEnvironment` と同名にせず、既存Vulkan APIをforwardしてIR／式の互換性を保つ。group2/b1～4をmanual array samplingへlowerし、b5 samplerを除去、Light／Shadow b6～8と320B author UBOを維持する。primary／Layerの同asset共有、HalfUV＋Shadowとのbinding共存、data-only変更時のcache再利用、失敗保持を確認する。Scene probe capture／更新までをこの工程の完了条件には含めない。
+Shadowに続くowned baked Cube・共通IBL工程は下記のとおり実装済み。Scene probe capture／更新producerは独立した後続工程とする。
+
+## GBuffer／選択Layerのowned HDR Cube・共通IBL
+
+2026-10-11、`GBufferLightingBound`／`LayerBound` にowned Cube handlesを接続し、既存Vulkanのgraph-level IBL式を共通 `MaterialEnvironmentShader` へ移した。既存Vulkan APIは同じ式／Native source spanを保ってforwardする。契約は [共通GBuffer IBL](../spec/webgpu-gbuffer-ibl-v1.md)、証拠は [completion.json](../artifacts/webgpu-linux/ibl-20261011/completion.json)。
+
+- schema9の `cubeBindings` がpass／logical name／owned resourceを保持する。Shader resource順のgroup2/b1～4を使い、logical aliasは別slotのまま同じasset／view／uploadを共有する。binding辞書の欠落・余剰、foreign owner、asset hash不一致を事前拒否する。schema1～8のcanonical hashを維持する。
+- GBuffer wrapperのsuffixだけを六layer array＋手動bilinear／trilinearへlowerし、既存方向／LOD／finite guardを維持する。320B author Uniformのslot16+iへ毎dispatch `[mipCount,baseSize,0,0]` を設定する。active CubeにはUniformを要求し、未使用CubeはSlangのDCEを許容する。Windows既存Uniform bytesは変更しない。
+- primary／Layerは同じowned diffuse／specular資産を共有する。Uniform intensity／yaw変更でCubeを再uploadせず、data-only asset変更はShader cacheを再利用する。Light／Shadow b6～8とHalfUVに共存し、追加sampler／optional float32 filtering featureを要求しない。Storage上限8、固定256MiB owner予算を維持する。
+- [C#13項目](../artifacts/webgpu-linux/ibl-20261011/host-first/site/build-report.json)、[Node577項目](../artifacts/webgpu-linux/ibl-20261011/node-final.json) が全成功。IBL38項目は577項目に含む。Build警告／error0。receipt／scope失敗、候補pipeline準備失敗、owner交換失敗で旧Cube／numeric bytes／Historyを保持し、候補を回収する。成功交換で旧ownerを破棄する。
+- [通常Target check](../artifacts/webgpu-linux/ibl-20261011/target-check.json) はcanExecute=true／diagnostics0。[通常公開](../artifacts/webgpu-linux/ibl-20261011/published/build-report.json) は同じPlan／manifest hash、compile／process0／0、source12moduleがbyte一致した。data-only／warm Cookも0／0。意図したcompiler負例の原本を保持する。
+
+実GPU／画面／IBL数値radiance／seam／画質／GPU時間／driver memoryは未検証。今回IBL fixtureはMotion／static reuseを有効にしていないため、それらとの同時使用rollbackは別途確認が必要。既存Motion／reuseの独立検証は統合577項目に含む。新Windows共通adapter、Scene probe capture／更新は後続とする。
+
+次の最小工程は、一般C# Gameを既存NativeAOT WASMへbuildし、共通Plan／Scene／AssetsとまとめるBrowser Host／公開SDKの接続。Scene clock・Camera・author Uniform更新を同じ契約で渡し、失敗した更新で成功済み描画状態を進めないことを確認する。その後にScene probe producer、海の共通Shader／Compute接続を進める。

@@ -49,7 +49,7 @@ public static partial class WebGpuRenderAuthoring
         {
             var pass = plan.InspectPasses().Single(p => p.Id == binding.PassId); var definition = plan.InspectShadows().Single(s => s.ResourceId == binding.ResourceId).Definition;
             var lights = plan.InspectLightingBindings().SingleOrDefault(b => b.PassId == pass.Id)?.Lighting;
-            var values = new RenderGBufferLightingBinding(pass.Uniforms, lights, shadows: new Dictionary<string, RenderDirectionalShadow> { [binding.Name] = definition });
+            var values = new RenderGBufferLightingBinding(pass.Uniforms, lights, cubes: plan.InspectCubeBindings().Where(b => b.PassId == pass.Id).ToDictionary(b => b.Name, b => plan.InspectCubes().Single(c => c.ResourceId == b.ResourceId).Asset, StringComparer.Ordinal), shadows: new Dictionary<string, RenderDirectionalShadow> { [binding.Name] = definition });
             byte[] bytes = GBufferLightingShaderAuthoring.ShadowData(pass.Program!, values);
             writer.WriteStartObject(); writer.WriteString("passId", binding.PassId); writer.WriteString("name", binding.Name); writer.WriteString("resource", binding.ResourceId);
             writer.WriteNumber("uniformByteCount", bytes.Length); WriteShadowBytes(writer, bytes); writer.WriteNumber("binding", 8); writer.WriteNumber("uniformBinding", 7); writer.WriteEndObject();

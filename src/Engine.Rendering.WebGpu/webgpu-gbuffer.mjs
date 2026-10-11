@@ -1,6 +1,7 @@
-import {shadowKinds,shadowView,shadowLightingSourceAbi} from './webgpu-shadows.mjs';
+import {shadowKinds,shadowView} from './webgpu-shadows.mjs';
 // The first common deferred profile shares the C# StandardHalf and lighting contracts.
 import {validateLightingPass,lightingPlanSchema} from './webgpu-lighting.mjs';
+import {cubeBindingsForPass,cubeLightingSourceAbi} from './webgpu-cubes.mjs';
 const fail = detail => new Error('WEBGPU_GBUFFER_ABI' + (detail ? ': ' + detail : ''));
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const sha = async value => [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -22,7 +23,7 @@ function validateArtifact(a,stage,entryPoint) {
     ||typeof a.sourceBindingAbi!=='string'||!a.sourceBindingAbi.startsWith('engine-webgpu-gbuffer-')
     ||new Set(a.bindings.map(b=>b.group+'/'+b.binding)).size!==a.bindings.length)throw fail('artifact');
 }
-export function validateGBufferLightingArtifact(a,planeCount=3,sceneLights=false,shadowBytes=0) {
+export function validateGBufferLightingArtifact(a,planeCount=3,sceneLights=false,shadowBytes=0,cubes=[]) {
   validateArtifact(a,'compute','gbufferLightingMain');
   const l=a.requiredLimits;
   if(!l||l.workgroupX!==8||l.workgroupY!==8||l.workgroupZ!==1||a.fragmentOutputs.length)throw fail('lighting dispatch');
@@ -32,12 +33,14 @@ export function validateGBufferLightingArtifact(a,planeCount=3,sceneLights=false
       ||b.binding>=2&&b.binding<4+planeCount&&b.kind==='sampled-texture'&&b.wgslType===(b.binding===3?'texture_2d<u32>':'texture_2d<f32>')
       ||b.binding===31&&b.kind==='uniform-buffer'&&b.minBindingSize===16)
       ||b.group===2&&b.kind==='uniform-buffer'&&(b.binding===0&&b.minBindingSize===320||sceneLights&&b.binding===6&&b.minBindingSize===1040||shadowBytes&&b.binding===7&&b.minBindingSize===shadowBytes)
-      ||shadowBytes&&b.group===2&&b.binding===8&&b.kind==='sampled-texture'&&b.wgslType==='texture_2d_array<f32>';
+      ||shadowBytes&&b.group===2&&b.binding===8&&b.kind==='sampled-texture'&&b.wgslType==='texture_2d_array<f32>'
+      ||b.group===2&&cubes.some(c=>c.binding===b.binding)&&b.kind==='sampled-texture'&&b.wgslType==='texture_2d_array<f32>';
     if(!valid)throw fail('lighting binding '+b.group+'/'+b.binding);
   }
   for(const index of [0,1,2,3,...Array.from({length:planeCount},(_,i)=>4+i),31])if(!a.bindings.some(b=>b.group===0&&b.binding===index))throw fail('missing lighting binding');
   if(sceneLights&&!a.bindings.some(b=>b.group===2&&b.binding===6))throw fail('missing sceneLights binding');
   if(shadowBytes&&![7,8].every(index=>a.bindings.some(b=>b.group===2&&b.binding===index)))throw fail('missing shadow binding');
+  if(a.bindings.some(b=>b.group===2&&cubes.some(c=>c.binding===b.binding))&&!a.bindings.some(b=>b.group===2&&b.binding===0))throw fail('missing Cube metadata Uniform');
 }
 function validateRasterArtifact(a,vertex=false,split=false,uv=false) {
   validateArtifact(a,vertex?'vertex':'fragment',vertex?'commonMaterialVertexMain':uv?'fragmentGBufferUvMain':split?'fragmentGBufferBaseMain':'fragmentGBufferMain');
@@ -109,8 +112,8 @@ export async function validateGBufferMetadata(m) {
       const uniforms=r.program.nodes.filter(n=>n.operation==='Uniform').sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
         .map((n,i)=>({name:n.name,offset:i*4,count:counts[n.type]}));
       if(uniforms.length>16||uniforms.some(u=>!u.count)||!same(uniforms,a.uniforms)||a.uniformFloatCount!==uniforms.reduce((sum,u)=>sum+u.count,0))throw fail('lighting uniforms');
-      validateGBufferLightingArtifact(a.artifact,planeCount,sceneLights,m.shadowBindings?.find(s=>s.passId===r.id)?.uniformByteCount||0);
-      if(a.artifact.sourceBindingAbi!==shadowLightingSourceAbi(g.layoutSha256,r.program)
+      validateGBufferLightingArtifact(a.artifact,planeCount,sceneLights,m.shadowBindings?.find(s=>s.passId===r.id)?.uniformByteCount||0,cubeBindingsForPass(m,r.id));
+      if(a.artifact.sourceBindingAbi!==cubeLightingSourceAbi(g.layoutSha256,r.program)
         ||uniforms.length&&!a.artifact.bindings.some(b=>b.group===2&&b.binding===0))throw fail('lighting source ABI');
     }
     for(const s of Object.values(r.samples||{}))if(['normalBuffer','roughnessBuffer','surfaceUvBuffer'].includes(s.kind)){
@@ -139,7 +142,7 @@ async function artifactModule(owner,a,label) {
 export async function lightingPipeline(owner,a,label) {
   const module=await artifactModule(owner,a,label),device=owner.device;
   const layouts=[0,1,2].map(group=>device.createBindGroupLayout({entries:a.bindings.filter(b=>b.group===group).map(b=>({
-    binding:b.binding,visibility:GPUShaderStage.COMPUTE,...(b.kind==='sampled-texture'?{texture:{sampleType:b.group===0&&b.binding===3?'uint':'unfilterable-float',viewDimension:b.group===2&&b.binding===8?'2d-array':'2d'}}
+    binding:b.binding,visibility:GPUShaderStage.COMPUTE,...(b.kind==='sampled-texture'?{texture:{sampleType:b.group===0&&b.binding===3?'uint':'unfilterable-float',viewDimension:b.group===2?'2d-array':'2d'}}
       :{buffer:{type:b.kind==='storage-buffer'?'storage':'uniform',minBindingSize:b.minBindingSize||0}})}))}));
   return device.createComputePipelineAsync({label,layout:device.createPipelineLayout({bindGroupLayouts:layouts}),compute:{module,entryPoint:a.entryPoint}});
 }
@@ -179,22 +182,24 @@ export async function prepareGBufferMaterial(owner,metadata,uv=false) {
 export async function prepareGBufferLighting(owner,pass) {
   pass.pipeline=await lightingPipeline(owner,pass.metadata.artifact,pass.recipe.id);
   pass.values=owner.buffer(pass.recipe.id+'-gbuffer-uniforms',320,GPUBufferUsage.UNIFORM);
+  pass.cubeBindings=cubeBindingsForPass(owner.manifest,pass.recipe.id);
 }
-function lightingGroups(owner,pipeline,artifact,output,values,context=null,lighting=null,shadow=null) {
+function lightingGroups(owner,pipeline,artifact,output,values,context=null,lighting=null,shadow=null,cubes=[]) {
   const g=context?.surface||owner.gbuffer,depth=context?.copiedDepth||owner.depth,ids=context?.ids||owner.host.ids;
   const group=index=>owner.device.createBindGroup({layout:pipeline.getBindGroupLayout(index),entries:artifact.bindings.filter(b=>b.group===index).map(b=>({binding:b.binding,resource:
-    index===2?(b.binding===8?shadowView(owner,shadow.metadata.resource):{buffer:b.binding===7?shadow.uniform:b.binding===6?lighting:values}):b.binding===0?{buffer:owner.current(output)}:b.binding===1?{buffer:g.view}:b.binding===2?depth.createView()
+    index===2?(b.binding>=1&&b.binding<=4?owner.cubes.get(cubes.find(c=>c.binding===b.binding).resource).view:b.binding===8?shadowView(owner,shadow.metadata.resource):{buffer:b.binding===7?shadow.uniform:b.binding===6?lighting:values}):b.binding===0?{buffer:owner.current(output)}:b.binding===1?{buffer:g.view}:b.binding===2?depth.createView()
       :b.binding===3?ids.createView():b.binding===31?{buffer:g.extent}:b.binding===7?g.surfaceUv.createView():g.planes[b.binding-4].createView()}))});
   return [group(0),group(1),group(2)];
 }
 export function encodeGBufferLighting(owner,encoder,pass,measure) {
   const values=new Float32Array(80);for(const u of pass.metadata.uniforms)values.set(pass.uniforms[u.name],u.offset);
+  for(const b of pass.cubeBindings){const asset=owner.cubes.get(b.resource);values.set([asset.mipCount,asset.size,0,0],(16+b.binding-1)*4);}
   owner.device.queue.writeBuffer(pass.values,0,values);
   dispatch(owner,encoder,pass.pipeline,pass.metadata.artifact,pass.recipe.output,pass.values,pass.recipe.id,measure,
-    pass.metadata.layerId?owner.layers.get(pass.metadata.layerId):null,owner.lightingBindings.get(pass.recipe.id),owner.shadowBindings.get(pass.recipe.id));
+    pass.metadata.layerId?owner.layers.get(pass.metadata.layerId):null,owner.lightingBindings.get(pass.recipe.id),owner.shadowBindings.get(pass.recipe.id),pass.cubeBindings);
 }
-export function dispatch(owner,encoder,pipeline,artifact,output,values,label,measure,context=null,lighting=null,shadow=null) {
-  const groups=lightingGroups(owner,pipeline,artifact,output,values,context,lighting,shadow),pass=encoder.beginComputePass({label,...owner.host.timestamps(measure)});
+export function dispatch(owner,encoder,pipeline,artifact,output,values,label,measure,context=null,lighting=null,shadow=null,cubes=[]) {
+  const groups=lightingGroups(owner,pipeline,artifact,output,values,context,lighting,shadow,cubes),pass=encoder.beginComputePass({label,...owner.host.timestamps(measure)});
   pass.setPipeline(pipeline);groups.forEach((g,i)=>pass.setBindGroup(i,g));pass.dispatchWorkgroups(Math.ceil(owner.width/8),Math.ceil(owner.height/8));pass.end();
 }
 export function encodeGBufferGuides(owner,encoder,measure) {

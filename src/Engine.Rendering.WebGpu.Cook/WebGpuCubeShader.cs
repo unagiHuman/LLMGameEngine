@@ -9,6 +9,7 @@ namespace Engine.Rendering.WebGpu.Cook;
 /// The v3 corner tap chooses one adjacent face; it is not a native three-face corner average.</summary>
 internal static class WebGpuCubeShader
 {
+    public const string GBufferArrayAbi = "engine-webgpu-gbuffer-cube-array-v1";
     private const string Helpers = """
 float3 _engineColorCubeProject(float3 direction) {
     float3 a=abs(direction);
@@ -60,6 +61,38 @@ float3 _engineColorCubeRawDirection(int face,float2 uv) {
         return Helpers + "\n" + suffix;
     }
 
+    public static string LowerGBuffer(string wrapped, ShaderBuildResult generated, ShaderProgram program)
+    {
+        if (!RenderCubeSampling.RequiresCube(program)) return wrapped;
+        string prefix = generated.GeneratedSource + Environment.NewLine;
+        if (!wrapped.StartsWith(prefix, StringComparison.Ordinal)) throw Fail("The shared lighting authoring prefix is not byte-exact.");
+        string suffix = wrapped[prefix.Length..]; const string sampler = "[[vk::binding(5,2)]] SamplerState _engineMaterialCubeSampler;";
+        if (suffix.Split(sampler, StringSplitOptions.None).Length != 2) throw Fail("The shared deferred Cube sampler must occur exactly once.");
+        suffix = suffix.Replace(sampler, "", StringComparison.Ordinal);
+        var resources = MaterialShaderAuthoring.TextureResources(program);
+        for (int slot = 0; slot < resources.Length; slot++)
+        {
+            if (resources[slot].Kind != "textureCube") throw Fail("The deferred common reader accepts owned Cubes only.");
+            string resource = "_engineMaterialTexture" + slot, declaration = "TextureCube<float4> " + resource + ";";
+            if (suffix.Split(declaration, StringSplitOptions.None).Length != 2) throw Fail("The deferred Cube declaration is not unique.");
+            suffix = suffix.Replace(declaration, "Texture2DArray<float4> " + resource + ";", StringComparison.Ordinal);
+            string pattern = @"float4 _engineSample_" + Regex.Escape(resources[slot].Name) + @"\(float3 direction,float lod\)\{[^\r\n]*\}";
+            int replacements = 0;
+            suffix = Regex.Replace(suffix, pattern, match =>
+            {
+                replacements++; string call = "float4 value=" + resource + ".SampleLevel(_engineMaterialCubeSampler,direction,lod);";
+                if (match.Value.Split(call, StringSplitOptions.None).Length != 2) throw Fail("The shared deferred Cube sampling call is not unique.");
+                string metadata = "_engineMaterialParameters.values[" + (16 + slot) + "]";
+                string lowered = "float3 projected=_engineColorCubeProject(direction);int low=int(floor(lod));float4 value=lerp(_engineColorCubeLevel" + slot
+                    + "(projected,low,int(" + metadata + ".y)),_engineColorCubeLevel" + slot + "(projected,min(low+1,int(" + metadata + ".x)-1),int(" + metadata + ".y)),lod-float(low));";
+                return ResourceHelpers(slot).Replace("sampleResource" + slot, resource, StringComparison.Ordinal) + "\n" + match.Value.Replace(call, lowered, StringComparison.Ordinal);
+            }, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+            if (replacements != 1) throw Fail("The deferred Cube reader is not unique.");
+        }
+        if (suffix.Contains("_engineMaterialCubeSampler", StringComparison.Ordinal) || suffix.Contains("TextureCube<", StringComparison.Ordinal)) throw Fail("Native deferred Cube sampling remains.");
+        return prefix + Helpers + "\n" + suffix;
+    }
+
     private static string ResourceHelpers(int slot) => $$"""
 float4 _engineColorCubeTap{{slot}}(float3 projected,int2 texel,int size,int mip) {
     int face=int(projected.x);
@@ -83,6 +116,20 @@ float4 _engineColorCubeLevel{{slot}}(float3 projected,int mip,int baseSize) {
 
 public static partial class WebGpuRenderAuthoring
 {
+    private static void WriteCubeBindingMetadata(Utf8JsonWriter writer, RenderAuthoringPlan plan)
+    {
+        if (plan.InspectCubeBindings().Length == 0) return;
+        writer.WriteStartArray("cubeBindings");
+        foreach (var binding in plan.InspectCubeBindings())
+        {
+            var pass = plan.InspectPasses().Single(p => p.Id == binding.PassId);
+            int slot = Array.FindIndex(MaterialShaderAuthoring.TextureResources(pass.Program!), r => r.Name == binding.Name);
+            if (slot < 0) throw new WebGpuShaderCookException("WEBGPU_GBUFFER_CUBE_BINDING", "An owned deferred Cube must retain its logical texture slot.");
+            writer.WriteStartObject(); writer.WriteString("passId", binding.PassId); writer.WriteString("name", binding.Name); writer.WriteString("resource", binding.ResourceId);
+            writer.WriteNumber("binding", slot + 1); writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
     private static void WriteCubeMetadata(Utf8JsonWriter writer, RenderAuthoringPlan plan)
     {
         if (plan.InspectCubes().Length == 0) return;

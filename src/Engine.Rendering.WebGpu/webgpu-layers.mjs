@@ -1,4 +1,4 @@
-import {shadowLightingSourceAbi} from './webgpu-shadows.mjs';
+import {cubeBindingsForPass,cubeLightingSourceAbi} from './webgpu-cubes.mjs';
 import {hasGBufferSurfaceUv,validateGBufferLightingArtifact,lightingPipeline,dispatch} from './webgpu-gbuffer.mjs';
 import {validateLightingPass,lightingPlanSchema} from './webgpu-lighting.mjs';
 
@@ -40,8 +40,8 @@ export function validateLayerMetadata(m){
       .map((n,i)=>({name:n.name,offset:i*4,count:counts[n.type]}));
     if(uniforms.length>16||uniforms.some(u=>!u.count)||!same(uniforms,p.uniforms)||p.uniformFloatCount!==uniforms.reduce((n,u)=>n+u.count,0))throw fail('uniforms');
     const planeCount=hasGBufferSurfaceUv(m)?4:3;
-    validateGBufferLightingArtifact(p.artifact,planeCount,sceneLights,m.shadowBindings?.find(s=>s.passId===r.id)?.uniformByteCount||0);validateGBufferLightingArtifact(a.depthArtifact,planeCount);
-    if(p.artifact.sourceBindingAbi!==shadowLightingSourceAbi(m.gbuffer.layoutSha256,r.program)
+    validateGBufferLightingArtifact(p.artifact,planeCount,sceneLights,m.shadowBindings?.find(s=>s.passId===r.id)?.uniformByteCount||0,cubeBindingsForPass(m,r.id));validateGBufferLightingArtifact(a.depthArtifact,planeCount);
+    if(p.artifact.sourceBindingAbi!==cubeLightingSourceAbi(m.gbuffer.layoutSha256,r.program)
       ||uniforms.length&&!p.artifact.bindings.some(b=>b.group===2&&b.binding===0)
       ||a.depthArtifact.outputChannels!==4||a.depthArtifact.sourceBindingAbi!=='engine-webgpu-gbuffer-layer-depth-v1:'+m.gbuffer.layoutSha256+':engine-gbuffer-lighting-compute-v1')throw fail('source ABI');
     const reserved=new Set([d.colorResource,d.depthResource,'layer-gbuffer-'+d.id]);

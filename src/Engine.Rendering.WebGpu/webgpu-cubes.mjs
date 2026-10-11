@@ -1,17 +1,44 @@
-// Immutable RGBA32F Cube assets. ABI v3 uses six array layers and explicit textureLoad filtering.
+import {shadowLightingSourceAbi} from './webgpu-shadows.mjs';
+// Immutable RGBA32F Cube assets use six array layers and explicit textureLoad filtering.
 const fail=detail=>new Error('WEBGPU_CUBE_ABI'+(detail?': '+detail:''));
 const fields=(v,names)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join()===names.slice().sort().join();
 const sha=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+export const gbufferCubeArrayAbi='engine-webgpu-gbuffer-cube-array-v1';
+export const cubeBindingsForPass=(m,passId)=>(m.cubeBindings||[]).filter(b=>b.passId===passId);
+export function cubeLightingSourceAbi(layoutHash,program){
+  return shadowLightingSourceAbi(layoutHash,program)+(program.resources?.some(r=>r.kind==='textureCube')?':'+gbufferCubeArrayAbi:'');
+}
+
+function validateCubeBindings(m,resources){
+  const declarations=m.plan.cubeBindings,metadata=m.cubeBindings;
+  if(declarations===undefined){if(metadata!==undefined||m.plan.schemaVersion===9)throw fail('undeclared lighting Cube');return;}
+  if(m.plan.schemaVersion!==9||!m.plan.gbuffer||!Array.isArray(declarations)||!declarations.length||declarations.length>96
+    ||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('lighting Cube ownership');
+  const seen=new Set();
+  for(let i=0;i<declarations.length;i++){
+    const d=declarations[i],a=metadata[i];if(!fields(d,['passId','name','resource'])||!fields(a,['passId','name','resource','binding']))throw fail('lighting Cube record');
+    const r=m.plan.passes.find(r=>r.id===d.passId),textures=r?.program?.resources?.filter(r=>r.kind==='textureCube')||[],slot=textures.findIndex(t=>t.name===d.name),key=d.passId+'/'+d.name;
+    if(seen.has(key)
+      ||i>0&&(d.passId<declarations[i-1].passId||d.passId===declarations[i-1].passId&&d.name<=declarations[i-1].name)
+      ||!r||!['gbuffer-lighting','gbuffer-layer'].includes(r.kind)||textures.length>4||slot<0||textures[slot].type!=='Float4'||textures[slot].semantic!=='LinearColor'
+      ||!resources.has(d.resource)||a.passId!==d.passId||a.name!==d.name||a.resource!==d.resource||a.binding!==slot+1)throw fail('lighting Cube binding');
+    seen.add(key);
+  }
+  for(const r of m.plan.passes)if(['gbuffer-lighting','gbuffer-layer'].includes(r.kind)){
+    const textures=r.program?.resources?.filter(r=>r.kind==='textureCube')||[],bindings=declarations.filter(d=>d.passId===r.id);
+    if(textures.length!==bindings.length||textures.some(t=>!seen.has(r.id+'/'+t.name)))throw fail('missing lighting Cube binding');
+  }
+}
 
 /** Validate owned payloads and every Cube reference before any GPU allocation. */
 export async function validateCubeMetadata(m){
   const declarations=m.plan.cubes,metadata=m.cubes;
   if(declarations===undefined){
-    if(metadata!==undefined||m.plan.schemaVersion===7||m.plan.passes.some(p=>p.program?.resources?.some(r=>r.kind==='textureCube')
+    if(metadata!==undefined||m.cubeBindings!==undefined||m.plan.cubeBindings!==undefined||[7,9].includes(m.plan.schemaVersion)||m.plan.passes.some(p=>p.program?.resources?.some(r=>r.kind==='textureCube')
       ||Object.values(p.samples||{}).some(s=>s.kind==='textureCube')))throw fail('undeclared Cube');
     return [];
   }
-  if(m.plan.schemaVersion!==(m.plan.shadows?.length?8:7)||!Array.isArray(declarations)||!declarations.length||declarations.length>4
+  if(m.plan.schemaVersion!==(m.plan.cubeBindings?.length?9:m.plan.shadows?.length?8:7)||!Array.isArray(declarations)||!declarations.length||declarations.length>4
     ||!Array.isArray(metadata)||metadata.length!==declarations.length)throw fail('declarations');
   const assets=[],resources=new Set();
   for(let i=0;i<declarations.length;i++){
@@ -37,6 +64,7 @@ export async function validateCubeMetadata(m){
     if(a.contentSha256!==await sha(bytes))throw fail('payload hash');
     resources.add(d.resource);assets.push({...a,bytes,levels});
   }
+  validateCubeBindings(m,resources);
   for(const r of m.plan.passes){
     if([r.input,r.auxiliaryInput,r.output,r.computePair?.secondResource].some(id=>resources.has(id)))throw fail('numeric resource');
     const ir=r.program?.resources||[];
@@ -46,7 +74,9 @@ export async function validateCubeMetadata(m){
         ||s.semantic!=='LinearColor'||s.filter!=='Linear'||s.address!=='Clamp'
         ||resource?.kind!=='textureCube'||resource.type!=='Float4'||resource.semantic!=='LinearColor')throw fail('sample contract');
     }
-    if(ir.some(a=>a.kind==='textureCube'&&(r.samples?.[a.name]?.kind!=='textureCube'||!resources.has(r.samples[a.name].resource))))throw fail('missing sample');
+    if(ir.some(a=>a.kind==='textureCube'&&(!['gbuffer-lighting','gbuffer-layer'].includes(r.kind)
+      ?r.samples?.[a.name]?.kind!=='textureCube'||!resources.has(r.samples[a.name].resource)
+      :!m.plan.cubeBindings?.some(b=>b.passId===r.id&&b.name===a.name))))throw fail('missing sample');
   }
   if((m.plan.buffers||[]).some(b=>resources.has(b.resource))||(m.plan.histories||[]).some(h=>resources.has(h.resource)||resources.has(h.source))
     ||(m.plan.geometryInputs||[]).some(g=>resources.has(g.resource))||(m.plan.materialInputs||[]).some(f=>resources.has(f.resource)))throw fail('numeric declaration');
