@@ -8,7 +8,9 @@ namespace Engine.Physics.Grains;
 /// rejected nodes; TreeLeafVisits counts reached leaves and TreeRefits changed bounds.</summary>
 public readonly record struct RiceAdaptiveCoverageWork(long CoverageChecks, long ExpandedDomains,
     long DomainPairTests, long GlobalQueries, long TreeNodeVisits = 0, long TreeLeafVisits = 0, long TreeRefits = 0,
-    long DenseExpansionBatches = 0);
+    long DenseExpansionBatches = 0, long PredictionBodies = 0, long PredictionReuseCalls = 0,
+    long PredictionReuseBodies = 0, long BoundsSimdBuilds = 0, long BoundsCopiedBodies = 0,
+    long BoundsSimdBatches = 0, long BoundsScalarTests = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -30,6 +32,7 @@ public sealed partial class RiceGrainWorld
     private long adaptiveCoverageChecks, adaptiveCoverageExpansionCount, adaptiveCoveragePairTests, adaptiveCoverageGlobalQueries;
     private long adaptiveCoverageNodeVisits, adaptiveCoverageLeafVisits, adaptiveCoverageRefits;
     private long adaptiveCoverageDenseExpansionBatches;
+    private long adaptivePredictionBodies, adaptivePredictionReuseCalls, adaptivePredictionReuseBodies;
 
     public RiceAdaptiveCoverageWork LastAdaptiveCoverageWork { get; private set; }
 
@@ -59,6 +62,8 @@ public sealed partial class RiceGrainWorld
             adaptiveCoverageChecks = adaptiveCoverageExpansionCount = adaptiveCoveragePairTests = adaptiveCoverageGlobalQueries = 0;
             adaptiveCoverageNodeVisits = adaptiveCoverageLeafVisits = adaptiveCoverageRefits = 0;
             adaptiveCoverageDenseExpansionBatches = 0;
+            adaptivePredictionBodies = adaptivePredictionReuseCalls = adaptivePredictionReuseBodies = 0;
+            sphereBoundsSimdBuilds = sphereBoundsCopiedBodies = sphereBoundsSimdBatches = sphereBoundsScalarTests = 0;
         }
         // Public work remains the most recent accepted Tick after any refusal.
     }
@@ -66,22 +71,30 @@ public sealed partial class RiceGrainWorld
     private void PublishAdaptiveCoverageWork()
         => LastAdaptiveCoverageWork = new(adaptiveCoverageChecks, adaptiveCoverageExpansionCount,
             adaptiveCoveragePairTests, adaptiveCoverageGlobalQueries, adaptiveCoverageNodeVisits,
-            adaptiveCoverageLeafVisits, adaptiveCoverageRefits, adaptiveCoverageDenseExpansionBatches);
+            adaptiveCoverageLeafVisits, adaptiveCoverageRefits, adaptiveCoverageDenseExpansionBatches,
+            adaptivePredictionBodies, adaptivePredictionReuseCalls, adaptivePredictionReuseBodies,
+            sphereBoundsSimdBuilds, sphereBoundsCopiedBodies, sphereBoundsSimdBatches, sphereBoundsScalarTests);
 
     private bool PrepareAdaptiveCoverage(GrainScalar dt)
-        => UpdateAdaptiveCoverage(dt, out _);
+        => UpdateAdaptiveCoverage(dt, out _, false, out _);
 
     private bool CheckAdaptiveCoverage(GrainScalar dt, out bool added, out bool needsReplay)
     {
         // v9 discovers and prepares future rows in its canonical local-update
         // phase. Coverage supplies the complete roster, not replay decisions.
         needsReplay = false;
-        return UpdateAdaptiveCoverage(dt, out added);
+        return UpdateAdaptiveCoverage(dt, out added, false, out _);
     }
 
-    private bool UpdateAdaptiveCoverage(GrainScalar dt, out bool added)
+    private bool CheckAdaptiveCoverage(GrainScalar dt, out bool added, out bool needsReplay, out bool predictionPrepared)
     {
-        adaptiveCoverageChecks++; added = false;
+        needsReplay = false;
+        return UpdateAdaptiveCoverage(dt, out added, true, out predictionPrepared);
+    }
+
+    private bool UpdateAdaptiveCoverage(GrainScalar dt, out bool added, bool preparePrediction, out bool predictionPrepared)
+    {
+        adaptiveCoverageChecks++; added = predictionPrepared = false;
         // A failed query can leave expanded domains and a partial candidate union.
         // Containment cannot certify that union until the caller restarts the trial.
         if (adaptiveCoverageOverflowed) return false;
@@ -114,7 +127,14 @@ public sealed partial class RiceGrainWorld
         {
             // The same constant shift and linear common motion apply to every
             // Body. Relative distances therefore keep the existing sweep proof.
-            var p = candidatePosition[i] - shift; var q = p + (candidateVelocity[i] - common) * dt;
+            var p = candidatePosition[i] - shift;
+            var move = (candidateVelocity[i] - common) * dt;
+            var q = p + move;
+            // A checked Int64 product rounded by Q16 is in [-2^47, 2^47].
+            // Its three-component Manhattan +8 therefore cannot overflow.
+            // Prepare the existing pending column here without another array
+            // or Future loop. Only a successful immediate caller may reuse it.
+            if (preparePrediction) adaptivePendingMovement[i] = checked(Manhattan(move) + 8);
             var box = new GrainSweepBox
             {
                 Minimum = new(Math.Min(p.XRaw, q.XRaw) - extent, Math.Min(p.YRaw, q.YRaw) - extent, Math.Min(p.ZRaw, q.ZRaw) - extent),
@@ -128,7 +148,9 @@ public sealed partial class RiceGrainWorld
             adaptiveCoverageExpandedBodies[expandedCount++] = i;
             adaptiveCoverageExpansionCount++;
         }
-        if (expandedCount == 0) { sphereSweptPairs = true; return true; }
+        if (preparePrediction) adaptivePredictionBodies += Count;
+        if (expandedCount == 0)
+        { sphereSweptPairs = true; predictionPrepared = preparePrediction; return true; }
 
         if (expandedCount > Count / 8) adaptiveCoverageDenseExpansionBatches++;
         // All domains expand before any tree query. Monotone union refits are
@@ -144,7 +166,15 @@ public sealed partial class RiceGrainWorld
         if (added) pairRevision = unchecked(pairRevision + 1);
         sphereSweptPairs = true;
         if (!complete) adaptiveCoverageOverflowed = true;
+        predictionPrepared = complete && preparePrediction;
         return complete;
+    }
+
+    private void ReuseAdaptiveCoveragePrediction()
+    {
+        adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+        adaptivePredictionReuseCalls++;
+        adaptivePredictionReuseBodies += Count;
     }
 
     private void BuildAdaptiveCoverageTree()

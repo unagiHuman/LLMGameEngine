@@ -1,5 +1,7 @@
 # 球形米の候補証明・摩擦行走査の進捗
 
+後続の最新結果は[予測共有・整数AABB SIMD](physics-rice-simd-progress.md)。局所collectorは約半減したが全Step速度利益は未確定、64Hz未達。以下の数値は本工程の凍結結果として保持する。
+
 2026-10-11。[走査契約](../spec/physics-rice-adaptive-frontier-v1.md)、[前工程](physics-rice-adaptive-scan-progress.md)、[比較Probe](../tests/Engine.Physics.RiceComparison.Probe/README.md)。SphereAdaptiveの候補証明と接触行の更新範囲を絞った。**同条件の平均は6.48%／3.89%短縮したが、64Hzは未達。** 保存形式や解法・品質上限を変更していない。
 
 ## 変更と比較条件

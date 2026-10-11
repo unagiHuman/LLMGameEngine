@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-11のCloud米予測・整数SIMD：[最新進捗](plans/physics-rice-simd-progress.md)／[契約](spec/physics-rice-simd-v1.md)。成功Coverage→Futureのpending直接共有と、明示Adaptive限定AVX2の整列AABB4候補比較。計測付きcollector局所中央値0.806→0.402ms／0.811→0.396ms、全Save／29統計・品質・再開・拒否保持・旧CCD一致。全Stepは初回mean25.120→22.547ms／二回目24.949→28.826msで増減し、同一DLL対照も約15.8%差。全体速度利益は未確定、44/64Tickが予算超過で64Hz未達。非対応CPU・旧CCDは元scalar。192source・最終製品／入力hash、全stage／局所比較scopeは専用進捗へ。次はtree query／refit・現在候補の幾何準備と大きなCPU尾の原因確認。以下は各時点の履歴。
+
 2026-10-11のCloud米証明・摩擦走査：[専用進捗](plans/physics-rice-adaptive-frontier-progress.md)／[契約](spec/physics-rice-adaptive-frontier-v1.md)。期限失効subsetとdense Future→guard集合再利用、最小期限再構築の融合、摩擦必要行と対称丸め積再利用を実装。全Save／29統計・品質・Replay／Load・拒否保持・旧CCDが一致。3184fc1との平均21.667→20.262ms／23.977→23.043ms、6.48%／3.89%短縮だが41/64Tickが15.625ms超過し64Hz未達。初期stageのp95悪化も保持。最新製品hash・条件は専用進捗を参照し、次は初回domain／refit・現在接触の幾何／witness準備。以下は各時点の履歴。
 
 2026-10-11のCloud米走査最適化：[候補探索・支持行走査の進捗](plans/physics-rice-adaptive-scan-progress.md)／[走査契約](spec/physics-rice-adaptive-scan-v1.md)。SphereAdaptiveのdomain queryを整数Morton順AABB木へ、支持gateを速度変更世代・dense／sparse伝播へ変更。leaf検査83〜85%／支持gate33〜36%減、全Save／29整数統計と支持参照96callは一致。木の内部判定・初回準備と管理費用は残り、全Tick速度利益と64Hz到達は未確定／未達。最新時間・製品hashは専用進捗を参照。次は全候補の証明走査と行準備の失効範囲を絞る。以下の「次はdomain query・支持scan」は前工程の履歴。

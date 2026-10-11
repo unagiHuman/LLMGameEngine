@@ -38,10 +38,11 @@ public sealed partial class RiceGrainWorld
         return AdaptiveFutureImpact(delta, move);
     }
 
-    private bool PrepareAdaptiveFutureRows(GrainBowlPose pose, GrainScalar dt, ref int tests)
+    private bool PrepareAdaptiveFutureRows(GrainBowlPose pose, GrainScalar dt, ref int tests, bool predictionPrepared = false)
     {
         long profile = ProfileStamp();
-        UpdateAdaptivePendingMovement(dt);
+        if (predictionPrepared) ReuseAdaptiveCoveragePrediction();
+        else UpdateAdaptivePendingMovement(dt);
         if (!adaptiveMappingValid || adaptiveMappingRevision != pairRevision) SyncAdaptivePairMapping();
         PrepareAdaptivePairSubset(future: true);
         bool subset = !adaptiveSubsetDense;

@@ -85,6 +85,7 @@ public sealed partial class RiceGrainWorld
         if (sphereSweeps.Length == Count) return;
         sphereSweeps = new GrainSweepBox[Count]; sphereSweepOrder = new int[Count];
         sphereSweepMembers = new ulong[Count * ((Count + 63) / 64)];
+        if (SolverMode == RiceSolverMode.SphereAdaptive) InitializeSphereBoundsSimd();
         sphereSweepComparer = Comparer<int>.Create((a, b) =>
         {
             int order = sphereSweeps[a].Minimum.XRaw.CompareTo(sphereSweeps[b].Minimum.XRaw);
@@ -114,28 +115,35 @@ public sealed partial class RiceGrainWorld
             sphereSweepOrder[i] = i;
         }
         Array.Sort(sphereSweepOrder, sphereSweepComparer);
-        int stride = (Count + 63) / 64;
-        for (int at = 0; at < Count; at++)
+        if (SolverMode == RiceSolverMode.SphereAdaptive && SphereBoundsSimdAvailable)
         {
-            int i = sphereSweepOrder[at]; ref readonly var a = ref sphereSweeps[i];
-            for (int next = at + 1; next < Count; next++)
+            if (!EnumerateSphereSweepBounds(true, ref added, ref needsReplay)) return false;
+        }
+        else
+        {
+            int stride = (Count + 63) / 64;
+            for (int at = 0; at < Count; at++)
             {
-                int j = sphereSweepOrder[next]; ref readonly var b = ref sphereSweeps[j];
-                if (b.Minimum.XRaw > a.Maximum.XRaw) break;
-                if (b.Minimum.YRaw > a.Maximum.YRaw || a.Minimum.YRaw > b.Maximum.YRaw
-                    || b.Minimum.ZRaw > a.Maximum.ZRaw || a.Minimum.ZRaw > b.Maximum.ZRaw) continue;
-                int first = Math.Min(i, j), second = Math.Max(i, j), slot = first * stride + second / 64;
-                ulong bit = 1UL << (second % 64);
-                if ((sphereSweepMembers[slot] & bit) != 0) continue;
-                if (pairCount == pairs.Length) return false;
-                sphereSweepMembers[slot] |= bit; pairs[pairCount++] = (first, second); added = true;
-                // Preparation always rejects a start witness outside this axis
-                // reach, including cached warm rows. Such a future partner can
-                // change coverage but cannot change this interval's impulses.
-                var delta = candidatePosition[second] - candidatePosition[first];
-                long reach = 2 * Radius + S / 10 + 4;
-                needsReplay |= SolverMode == RiceSolverMode.SphereAdaptive
-                    || Math.Abs(delta.XRaw) <= reach && Math.Abs(delta.YRaw) <= reach && Math.Abs(delta.ZRaw) <= reach;
+                int i = sphereSweepOrder[at]; ref readonly var a = ref sphereSweeps[i];
+                for (int next = at + 1; next < Count; next++)
+                {
+                    int j = sphereSweepOrder[next]; ref readonly var b = ref sphereSweeps[j];
+                    if (b.Minimum.XRaw > a.Maximum.XRaw) break;
+                    if (b.Minimum.YRaw > a.Maximum.YRaw || a.Minimum.YRaw > b.Maximum.YRaw
+                        || b.Minimum.ZRaw > a.Maximum.ZRaw || a.Minimum.ZRaw > b.Maximum.ZRaw) continue;
+                    int first = Math.Min(i, j), second = Math.Max(i, j), slot = first * stride + second / 64;
+                    ulong bit = 1UL << (second % 64);
+                    if ((sphereSweepMembers[slot] & bit) != 0) continue;
+                    if (pairCount == pairs.Length) return false;
+                    sphereSweepMembers[slot] |= bit; pairs[pairCount++] = (first, second); added = true;
+                    // Preparation always rejects a start witness outside this axis
+                    // reach, including cached warm rows. Such a future partner can
+                    // change coverage but cannot change this interval's impulses.
+                    var delta = candidatePosition[second] - candidatePosition[first];
+                    long reach = 2 * Radius + S / 10 + 4;
+                    needsReplay |= SolverMode == RiceSolverMode.SphereAdaptive
+                        || Math.Abs(delta.XRaw) <= reach && Math.Abs(delta.YRaw) <= reach && Math.Abs(delta.ZRaw) <= reach;
+                }
             }
         }
         if (added && !reset) pairRevision = unchecked(pairRevision + 1);

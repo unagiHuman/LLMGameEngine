@@ -660,7 +660,10 @@ public sealed partial class RiceGrainWorld
                     if (ccd)
                     {
                         profile = ProfileStamp();
-                        bool covered = CheckSphereCoverage(dt, out bool added, out bool needsReplay);
+                        bool predictionPrepared = false, added, needsReplay;
+                        bool covered = SolverMode == RiceSolverMode.SphereAdaptive
+                            ? CheckAdaptiveCoverage(dt, out added, out needsReplay, out predictionPrepared)
+                            : CheckSphereCoverage(dt, out added, out needsReplay);
                         if (covered && added) sphereCandidateExpansions++;
                         maximumPairs = Math.Max(maximumPairs, pairCount);
                         bool adaptivePendingPrepared = false;
@@ -671,7 +674,7 @@ public sealed partial class RiceGrainWorld
                             needsReplay = false;
                             for (int updates = 0; covered; updates++)
                             {
-                                if (!PrepareAdaptiveFutureRows(moving, dt, ref tests))
+                                if (!PrepareAdaptiveFutureRows(moving, dt, ref tests, predictionPrepared))
                                 {
                                     // The zero-row scan just prepared pending movement for
                                     // this dt and left every velocity unchanged.
@@ -680,7 +683,7 @@ public sealed partial class RiceGrainWorld
                                 }
                                 spherePredictionRestarts++;
                                 profile = ProfileStamp();
-                                covered = CheckSphereCoverage(dt, out added, out _);
+                                covered = CheckAdaptiveCoverage(dt, out added, out _, out predictionPrepared);
                                 if (covered && added) sphereCandidateExpansions++;
                                 maximumPairs = Math.Max(maximumPairs, pairCount);
                                 long updatedCoverage = ProfileElapsed(profile);
