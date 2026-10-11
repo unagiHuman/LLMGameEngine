@@ -1,5 +1,7 @@
 # 物理エンジンのCodex Cloud引継ぎ
 
+2026-10-11 Cloud実行後の現在地は[相対COM差・摩擦行準備の進捗](physics-rice-relative-com-progress.md)／[契約](../spec/physics-rice-relative-com-v1.md)。LinuxのCPU入口を固定SDKで確認し、本書の相対COM共有とSphere摩擦応答の再利用を実装した。保存・整数統計・品質を維持し、全Tick短窓平均35.475→34.870ms／38.009→37.837ms、64Hz未達。次はCandidateCoverage／Velocityの処理量削減。以下の開始手順とWindows値は引継ぎ時点の記録、私有Build手順は引き続き使用できる。
+
 2026-10-11。このローカルセッションをCodex Cloudへ引き継ぐための開始点。GitHubは `unagiHuman/LLMGameEngine`、開始branchは `main`。全ローカル開発の統合基点は `a2ebd6515f31437a3bd4c4ce4543ef06a3bdd689`、物理の最終実装commitは `f5bd2ec`。本書追加後のmainを使う。統合範囲・確認は [全セッション統合記録](local-main-integration-20261011.md) にある。
 
 ## ユーザーの目的と現在地

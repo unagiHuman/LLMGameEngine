@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11：[球形米の相対COM差・摩擦行準備の再利用](physics-rice-relative-com-progress.md)／[契約](../spec/physics-rice-relative-com-v1.md)／[同process比較Probe](../tests/Engine.Physics.RiceComparison.Probe/README.md)。固定SDKのLinux CPU入口を確認し、SphereCcdだけで重複計算を削減。全128paired TickのSave・整数29項、摩擦6,264case、CCD12／再開／拒否保持／侵入上限が一致。全Tick平均35.475→34.870ms／38.009→37.837ms、短窓の限定改善で64Hzは未達。次はCandidateCoverage／Velocityの処理量を調べる。以下の引継ぎ時点と旧Windows値は履歴。
+
 2026-10-11：[物理セッションのCodex Cloud引継ぎ](physics-codex-cloud-handoff.md)。全ローカル開発を統合したmainから、球形米1,000粒・64Hzへ向けたCPU開発を再開する。最新約22.5ms/Tick、次は接触探索の相対COM差の共有。最小確認、Linuxの未実行コマンド案、固定小数点／保存／品質契約、ローカルだけにある製品と記録、開始指示をまとめた。
 
 2026-10-11：[白波の細部・内部陰影→岸への着水泡](ocean-whitewater-shore-progress.md)／[制作仕様](../spec/ocean-whitewater-shore-v1.md)。孔・密度と同Sun／Skyの局所cavity応答を調整後、wet出生源の岸側fadeを1.8〜3m／patch後1.5〜2.3秒へ広げた。24Pass／4History・Engine19製品再利用、v4実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)。GPU22.490ms、白い面・筋と参考品質／安定60は残務。公開v5の旧モードliteral復元と8Present確認はv4実測から分ける。次はfolded surface metricの細部→岸泡の自然な分裂・薄層輪郭。以下は履歴。

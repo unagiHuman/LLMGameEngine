@@ -127,15 +127,23 @@ public sealed partial class RiceGrainWorld
     private bool PersistentPairValid(int index)
     {
         ref var row = ref workingPersistentContacts[index];
-        long axisLimit = S / 40, driftLimit = S / 25;
+        long axisLimit = S / 40;
         if (CollisionShape != RiceCollisionShape.Sphere && (Squared(candidateAxis[row.A] - row.AxisA) > (ulong)(axisLimit * axisLimit)
             || Squared(candidateAxis[row.B] - row.AxisB) > (ulong)(axisLimit * axisLimit))) return false;
-        var drift = candidatePosition[row.B] - candidatePosition[row.A] - (row.PositionB - row.PositionA);
+        return PersistentPairDriftValid(index, candidatePosition[row.B] - candidatePosition[row.A]);
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private bool PersistentPairDriftValid(int index, GrainVector relativePosition)
+    {
+        ref var row = ref workingPersistentContacts[index];
+        long driftLimit = S / 25;
+        var drift = relativePosition - (row.PositionB - row.PositionA);
         return Squared(drift) <= (ulong)(driftLimit * driftLimit);
     }
     private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, int knownSlot = -1)
+        => AppendPersistentPair(a, b, feature, pa, pb, pb - pa, knownSlot);
+    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, GrainVector delta, int knownSlot)
     {
-        var delta = pb - pa;
         var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
         long length = delta.LengthRaw();
         var normal = length > 4 ? NormalizeTwice(delta, length) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
@@ -178,6 +186,22 @@ public sealed partial class RiceGrainWorld
                 first = FindPersistent(a, b, 0);
                 if (tickPreparation) SphereTickPair(p).ContactSlot = first;
                 else if (sphereSlots) spherePairContactSlots[p] = first;
+            }
+            if (tickPreparation)
+            {
+                // Sphere witnesses are the COMs; share the entrance delta without
+                // changing the drift, separating proof or normal rounding.
+                if (first >= 0 && PersistentPairDriftValid(first, delta))
+                { reusedManifolds++; ActivatePersistent(first); continue; }
+                if (SeparatedSphereCertificateValid(p, delta)) continue;
+                manifoldRefreshes++; tests++;
+                if (Squared(delta) <= (ulong)(reach * reach))
+                {
+                    int index = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first);
+                    SphereTickPair(p).ContactSlot = index;
+                }
+                else CertifySeparatedPair(p, a, b, delta, reach);
+                continue;
             }
             int second = CollisionShape == RiceCollisionShape.Sphere ? -1 : FindPersistent(a, b, 1);
             if (first >= 0 && PersistentPairValid(first) && (second < 0 || PersistentPairValid(second)))
@@ -372,8 +396,16 @@ public sealed partial class RiceGrainWorld
         var old0 = tangentVelocity0[index].Impulse; var old1 = tangentVelocity1[index].Impulse;
         var reference = Math.Abs(contact.Normal.XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitY;
         var t0 = Normalize(GrainVector.Cross(contact.Normal, reference)); var t1 = Normalize(GrainVector.Cross(contact.Normal, t0));
-        tangentVelocity0[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t0);
-        tangentVelocity1[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t1);
+        if (SolverMode == RiceSolverMode.SphereCcd)
+        {
+            tangentVelocity0[index] = SphereFrictionAxis(contact.B, contact.ArmA, t0);
+            tangentVelocity1[index] = SphereFrictionAxis(contact.B, contact.ArmA, t1);
+        }
+        else
+        {
+            tangentVelocity0[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t0);
+            tangentVelocity1[index] = VelocityAxis(contact.A, contact.B, contact.ArmA, contact.ArmB, t1);
+        }
         tangentVelocity0[index].Impulse = old0; tangentVelocity1[index].Impulse = old1;
         frictionPrepared[index] = true;
     }

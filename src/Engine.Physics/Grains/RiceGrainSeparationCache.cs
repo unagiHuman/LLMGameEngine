@@ -19,9 +19,7 @@ public sealed partial class RiceGrainWorld
         {
             ref var prepared = ref SphereTickPair(pair);
             if (prepared.Margin <= 0) return false;
-            long relativeDrift = Manhattan(candidatePosition[b] - candidatePosition[a] - prepared.RelativePosition);
-            if (relativeDrift >= prepared.Margin) return false;
-            sphereSeparationProofReuses++; return true;
+            return SeparatedSphereCertificateValid(pair, candidatePosition[b] - candidatePosition[a]);
         }
         ref var certificate = ref separationCertificates[pair];
         if (certificate.Margin <= 0 || certificate.Revision != pairRevision) return false;
@@ -31,6 +29,16 @@ public sealed partial class RiceGrainWorld
             movement = checked(movement + MultiplyCeiling(Half,
                 checked(Manhattan(candidateAxis[a] - certificate.AxisA) + Manhattan(candidateAxis[b] - certificate.AxisB))));
         return movement < certificate.Margin;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private bool SeparatedSphereCertificateValid(int pair, GrainVector relativePosition)
+    {
+        ref var prepared = ref SphereTickPair(pair);
+        if (prepared.Margin <= 0) return false;
+        long relativeDrift = Manhattan(relativePosition - prepared.RelativePosition);
+        if (relativeDrift >= prepared.Margin) return false;
+        sphereSeparationProofReuses++; return true;
     }
 
     private void CertifySeparatedPair(int pair, int a, int b, GrainVector witnessDirection, long reach)

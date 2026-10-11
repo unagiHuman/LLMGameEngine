@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-11のCloud物理最適化：[球形米の相対COM差・摩擦行準備](plans/physics-rice-relative-com-progress.md)／[厳密再利用契約](spec/physics-rice-relative-com-v1.md)。固定SDK10.0.401／Linux CoreCLR／worker1でSphereCcdの重複計算を削減、128paired TickのSave全byte・整数29項と摩擦6,264caseが一致。CCD12／Replay16／Load32／拒否保持、米間0.248718mm／鍋床0.192719mm／逃出0を確認。全Tick平均35.475→34.870ms／38.009→37.837ms、64Hz未達。新比較Probeを保存し、次はCandidateCoverage／Velocityの処理量を測る。旧Windows性能との改善率・描画／GPU／Native／他worker認証は主張しない。以下は各時点の履歴。
+
 2026-10-11の肉Sample追加候補：[実装・品質・参考測定と再開](plans/soft-meat-structure-progress.md)／[個別patch](prototypes/soft-meat-structure-candidates/README.md)。one-wayは主肉の6strain＋4barrier AABBを10不変slotで公開、bundle-onlyは4ID／4double質量を7拘束で共有。各Golden10314行厳密一致・既存39、one-way新432／10＋旧fallback290／9、bundle旧290／9を通過。CPU ABBA3block／14cycleの27230checkpoint一致、中央値2.7427→2.7420msで速度利益未確定。200ms observer付きGPU9runは外部再開5runを除外し、観測PASS4runも参考に留める。ユーザーの他開発継続回答に従い最終比較・採否は終了後待機、通常Jobsはv7 a5bbへbyte復元、focused build警告0／error0と既存39を確認。候補／実build／失敗原本・集約は保存済み、安定60未達。次は他開発終了後の同条件再測定、その後採用版の実PNG300比較。以下は各時点の履歴。
 
 2026-10-11の肉Sample最適化：[実装と全測定原本](plans/soft-meat-deadline-progress.md)／[再利用・所有契約](spec/soft-meat-deadline-v1.md)。柔らかさ・材質・120Hz／6反復／4barrier・切断guardを保ち、境界Face／UV／Inspect／完了済みMesh bufferを再利用、代表19→2callbackへ削減。旧柔らかい版との6809状態／500cut／3000frame入力と実PNG300枚・全画素一致、既存39・故障注入290／9・受理済みProbe hostの描画68確認を通過。最終366入力と再build製品が凍結v7へ一致。通常frame割当中央値約80→16KB、最良runは357中2超過だが通常再測定169超過／p9541.8564ms、逐次171超過で安定60未達。待機変更／逆質量／NoGC／affinity／優先度／QoS候補を通常採用せず原本保持。全root Probe buildの既存CS0121、cold初回／SDK／Native／他Target・一般soft contact／皮骨調理は未認証。以下の鹿肉計画と過去値は各時点の履歴。
