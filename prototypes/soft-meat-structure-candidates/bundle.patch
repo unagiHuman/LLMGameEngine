@@ -1,0 +1,57 @@
+--- a/src/Samples.SoftMeat/SoftMeatJobs.cs
++++ b/src/Samples.SoftMeat/SoftMeatJobs.cs
+@@ -399,0 +400,9 @@
++    // Only immutable endpoint metadata is shared across the seven constraints.
++    // Every constraint still reloads current positions and its current lambda.
++    private readonly struct TetSolveNodes
++    {
++        public readonly int A0,A1,A2,A3;
++        public readonly double Mass0,Mass1,Mass2,Mass3;
++        public TetSolveNodes(int a0,int a1,int a2,int a3,double mass0,double mass1,double mass2,double mass3)
++        {A0=a0;A1=a1;A2=a2;A3=a3;Mass0=mass0;Mass1=mass1;Mass2=mass2;Mass3=mass3;}
++    }
+@@ -402,3 +411,5 @@
+-        for(int axis=0;axis<3;axis++)SolveColumnStrain(tet,axis,axis);
+-        SolveColumnStrain(tet,0,1);SolveColumnStrain(tet,0,2);SolveColumnStrain(tet,1,2);
+-        SolveColumnVolume(tet);
++        int v=tet*4,a0=solverVertices[v],a1=solverVertices[v+1],a2=solverVertices[v+2],a3=solverVertices[v+3];
++        var endpoints=new TetSolveNodes(a0,a1,a2,a3,solverMass[a0],solverMass[a1],solverMass[a2],solverMass[a3]);
++        for(int axis=0;axis<3;axis++)SolveColumnStrain(tet,in endpoints,axis,axis);
++        SolveColumnStrain(tet,in endpoints,0,1);SolveColumnStrain(tet,in endpoints,0,2);SolveColumnStrain(tet,in endpoints,1,2);
++        SolveColumnVolume(tet,in endpoints);
+@@ -449,3 +460,3 @@
+-    private void SolveColumnStrain(int tet,int i,int j)
+-    {
+-        int v=tet*4,a0=solverVertices[v],a1=solverVertices[v+1],a2=solverVertices[v+2],a3=solverVertices[v+3],m=tet*9;
++    private void SolveColumnStrain(int tet,in TetSolveNodes endpoints,int i,int j)
++    {
++        int a0=endpoints.A0,a1=endpoints.A1,a2=endpoints.A2,a3=endpoints.A3,m=tet*9;
+@@ -459,5 +470,5 @@
+-        SolveColumn(tet,c,-g1-g2-g3,g1,g2,g3,solverStrainAlpha[tet],k);
+-    }
+-    private void SolveColumnVolume(int tet)
+-    {
+-        int v=tet*4;var a=solverPosition[solverVertices[v]];var b=solverPosition[solverVertices[v+1]]-a;var c=solverPosition[solverVertices[v+2]]-a;var d=solverPosition[solverVertices[v+3]]-a;
++        SolveColumn(tet,in endpoints,c,-g1-g2-g3,g1,g2,g3,solverStrainAlpha[tet],k);
++    }
++    private void SolveColumnVolume(int tet,in TetSolveNodes endpoints)
++    {
++        var a=solverPosition[endpoints.A0];var b=solverPosition[endpoints.A1]-a;var c=solverPosition[endpoints.A2]-a;var d=solverPosition[endpoints.A3]-a;
+@@ -465 +476 @@
+-        SolveColumn(tet,D.Dot(b,cross)/solverVolumeSix[tet]-1,-g1-g2-g3,g1,g2,g3,solverVolumeAlpha[tet],6);
++        SolveColumn(tet,in endpoints,D.Dot(b,cross)/solverVolumeSix[tet]-1,-g1-g2-g3,g1,g2,g3,solverVolumeAlpha[tet],6);
+@@ -481,3 +492,3 @@
+-    private void SolveColumn(int tet,double c,D g0,D g1,D g2,D g3,double alpha,int slot)
+-    {
+-        int v=tet*4,a0=solverVertices[v],a1=solverVertices[v+1],a2=solverVertices[v+2],a3=solverVertices[v+3],lambda=tet*7+slot;
++    private void SolveColumn(int tet,in TetSolveNodes endpoints,double c,D g0,D g1,D g2,D g3,double alpha,int slot)
++    {
++        int a0=endpoints.A0,a1=endpoints.A1,a2=endpoints.A2,a3=endpoints.A3,lambda=tet*7+slot;
+@@ -485 +496 @@
+-        denominator+=g0.Squared/solverMass[a0]+g1.Squared/solverMass[a1]+g2.Squared/solverMass[a2]+g3.Squared/solverMass[a3];
++        denominator+=g0.Squared/endpoints.Mass0+g1.Squared/endpoints.Mass1+g2.Squared/endpoints.Mass2+g3.Squared/endpoints.Mass3;
+@@ -488,2 +499,2 @@
+-        solverPosition[a0]+=g0*(dl/solverMass[a0]);solverPosition[a1]+=g1*(dl/solverMass[a1]);
+-        solverPosition[a2]+=g2*(dl/solverMass[a2]);solverPosition[a3]+=g3*(dl/solverMass[a3]);
++        solverPosition[a0]+=g0*(dl/endpoints.Mass0);solverPosition[a1]+=g1*(dl/endpoints.Mass1);
++        solverPosition[a2]+=g2*(dl/endpoints.Mass2);solverPosition[a3]+=g3*(dl/endpoints.Mass3);

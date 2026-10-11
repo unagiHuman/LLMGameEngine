@@ -2,6 +2,8 @@
 
 `codex/venison-butchery` の独立Windows CoreCLRサンプル。肉をつかむと体積が変形し、マウスで選んだ位置・向きの刃で切れ込みを入れ、横断すると分離する。分離した片も柔らかく、再びつかみ、再切断できる。
 
+追加の最適化候補として、一方向の接触情報公開とtetの読取り集約を実装し、両方とも旧版の10,314行と厳密一致した。候補は個別patchと実buildで保存し、通常Sourceは受理済みv7を維持する。ほかの開発が継続中のため、最終の速度比較・採否は終了後まで待機する。[候補の実装・品質・参考測定と再開手順](../../plans/soft-meat-structure-progress.md)。安定60FPSは未達。
+
 現在は、柔らかさ・材質・切断guardを保って、境界面／UV／診断の再利用、Vulkanの完了済みMesh buffer再利用、2個の長い物理callbackへ最適化した。10／15／20mmと自由切断の6809状態・500cut結果・3000frame入力、実画像300枚が柔らかさ調整版と一致する。通常frameの割当中央値は約80KBから16KBへ減ったが、安定60FPSは未達。[今回の実装・再測定と失敗原本](../../plans/soft-meat-deadline-progress.md)／[所有と再利用の契約](../../spec/soft-meat-deadline-v1.md)。
 
 現在の肉は、形状剛性を通常6500→4500、スライス1800→1200へ下げて少し柔らかくした。体積・減衰・切断guardは保つ。既存39確認、grab／切断／静止の実動作が通過し、代表15mmの剛体回転を除いた最大RMS変形は約18%増えた。[調整結果と再測定](../../plans/soft-meat-softness-progress.md)／[同じ品質の実録画](../../assets/showcase/soft-meat-appearance/softer-preview.gif)。柔らかさ調整時の切断〜静止357frameは中央値9.5494ms／p95 17.7306ms、22超過で安定60FPS未達。以下の材質・Jobs・最適化の測定は各工程時点の履歴として読む。

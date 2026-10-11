@@ -1,0 +1,216 @@
+--- a/src/Samples.SoftMeat/SoftMeatJobs.cs
++++ b/src/Samples.SoftMeat/SoftMeatJobs.cs
+@@ -52,0 +53,6 @@
++    private bool solverGraphOneWay;
++    private long solverOneWayRevision=-1;
++    private bool solverOneWayAvailable;
++    private int[] solverOneWayOwners=[],solverProducerNodes=[],solverSliceNodes=[],solverProducerTets=[],solverSliceTets=[];
++    private D[] solverPassMinimum=[],solverPassMaximum=[];
++    private int solverOneWayGrabOwner=-1;
+@@ -55 +61 @@
+-    // Opt-in observations use private fixed 4-batch x 6-iteration slots. They
++    // Opt-in observations use private fixed 4-batch x 10-pass slots. They
+@@ -76,0 +83 @@
++    private int timingPassCount=6;
+@@ -83 +90 @@
+-            solverWorkers,solverExecutionMode=="ComponentJobs"?solverGraphs.Select(graph=>graph.Count).ToArray():[],
++            solverWorkers,solverParallelBatches>0?solverGraphs.Select(graph=>graph.Count).ToArray():[],
+@@ -167,2 +174,3 @@
+-        if(solverCollectJobTiming)timingExecutionMode="ComponentJobs";
+-        PrepareSolverGraphs(scheduler!);
++        bool oneWay=CanUseSliceOneWay();
++        if(solverCollectJobTiming){timingExecutionMode=oneWay?"SliceOneWayJobs":"ComponentJobs";timingPassCount=oneWay?10:6;}
++        PrepareSolverGraphs(scheduler!,oneWay);
+@@ -189,0 +198,8 @@
++        if(oneWay)
++        {
++            if(Volatile.Read(ref solverBatchFailure) is{}failure)ExceptionDispatchInfo.Capture(failure).Throw();
++            // A callback that returns without completing its work must not let
++            // the owner publish a partial tick, even when all jobs drained.
++            if(Volatile.Read(ref solverBatchPhases[0])!=10||Volatile.Read(ref solverBatchPhases[1])!=10)
++                throw new TimeoutException("MEAT_JOB_PARTICIPANT_TIMEOUT");
++        }
+@@ -203,4 +219,159 @@
+-    private void PrepareSolverGraphs(JobScheduler scheduler)
+-    {
+-        if(solverGraphRevision==TopologyRevision&&ReferenceEquals(solverGraphScheduler,scheduler))
+-        {solverParallelBatches=solverPreparedParallelBatches;solverExecutionMode="ComponentJobs";return;}
++    private bool CanUseSliceOneWay()
++    {
++        if(solverOneWayRevision!=TopologyRevision)
++        {
++            bool available=PrepareSliceOneWayTopology();
++            solverOneWayAvailable=available;solverOneWayRevision=TopologyRevision;
++        }
++        solverOneWayGrabOwner=-1;
++        if(!solverOneWayAvailable)return false;
++        if(grab is{}g)
++        {
++            if(g.Ids.Length!=3||g.Weights.Length!=3)return false;
++            int owner=-1;
++            foreach(int id in g.Ids)
++            {
++                if((uint)id>=(uint)solverOneWayOwners.Length)return false;
++                if(owner<0)owner=solverOneWayOwners[id];
++                else if(owner!=solverOneWayOwners[id])return false;
++            }
++            solverOneWayGrabOwner=owner;
++        }
++        return true;
++    }
++    private bool PrepareSliceOneWayTopology()
++    {
++        if(!IsSliceMode)return false;
++        PrepareSliceContact();
++        if(!sliceDetached||blockContactIds.Length==0||sliceContactIds.Length==0)return false;
++        var owners=new int[nodes.Count];Array.Fill(owners,-1);
++        int previous=-1;
++        foreach(int id in blockContactIds)
++        {if((uint)id>=(uint)owners.Length||id<=previous||owners[id]!=-1)return false;owners[id]=0;previous=id;}
++        previous=-1;
++        foreach(int id in sliceContactIds)
++        {if((uint)id>=(uint)owners.Length||id<=previous||owners[id]!=-1)return false;owners[id]=1;previous=id;}
++        var labels=ComponentLabels();int selected=labels[sliceContactIds[0]];
++        for(int id=0;id<owners.Length;id++)
++            if(owners[id]<0||(owners[id]==1)!=(labels[id]==selected))return false;
++        var used=new bool[nodes.Count];var producer=new List<int>();var slice=new List<int>();
++        for(int tet=0;tet<tets.Count;tet++)
++        {
++            int offset=tet*4,owner=-1;
++            for(int vertex=0;vertex<4;vertex++)
++            {
++                int id=solverVertices[offset+vertex];if((uint)id>=(uint)owners.Length)return false;
++                if(owner<0)owner=owners[id];else if(owner!=owners[id])return false;
++                used[id]=true;
++            }
++            if(owner==0)producer.Add(tet);else slice.Add(tet);
++        }
++        if(producer.Count==0||slice.Count==0||used.Any(value=>!value))return false;
++        // Both partitions are exhaustive and disjoint. Original global tet
++        // order and the original ascending AABB/node order are retained.
++        solverOneWayOwners=owners;solverProducerNodes=blockContactIds;solverSliceNodes=sliceContactIds;
++        solverProducerTets=producer.ToArray();solverSliceTets=slice.ToArray();
++        if(solverPassMinimum.Length!=10){solverPassMinimum=new D[10];solverPassMaximum=new D[10];}
++        return true;
++    }
++
++    private void RunSliceOneWayBatch(int participant)
++    {
++        bool timed=solverCollectJobTiming;var ids=participant==0?solverProducerTets:solverSliceTets;
++        long barriers=0;
++        try
++        {
++            if(timed)BeginBatchTiming(participant,ids.Length);
++            for(int pass=0;pass<10;pass++)
++            {
++                if(Volatile.Read(ref solverBatchFailure) is not null)return;
++                if(timed&&participant==0&&pass==6)barriers=Stopwatch.GetTimestamp();
++                if(timed)RunTimedOneWayTetPass(participant,ids,pass);
++                else RunOneWayTetPass(ids,pass);
++                if(timed&&participant==0&&pass<6)
++                {
++                    long contact=Stopwatch.GetTimestamp();
++                    try{if(!FinishSliceOneWayPass(participant,pass))return;}
++                    finally{timingContactWall[pass]=Stopwatch.GetTimestamp()-contact;}
++                }
++                else if(!FinishSliceOneWayPass(participant,pass))return;
++            }
++        }
++        catch(Exception error)
++        {Interlocked.CompareExchange(ref solverBatchFailure,error,null);throw;}
++        finally
++        {
++            if(timed)
++            {if(barriers!=0)timingBarrierWall=Stopwatch.GetTimestamp()-barriers;EndBatchTiming(participant);}
++        }
++    }
++    private void RunOneWayTetPass(int[] ids,int pass)
++    {
++        if(pass<6){foreach(int tet in ids)SolveColumnTet(tet);}
++        else{foreach(int tet in ids)SolveColumnBarrier(tet);}
++    }
++    private void RunTimedOneWayTetPass(int participant,int[] ids,int pass)
++    {
++        int slot=participant*10+pass;
++        long work=Stopwatch.GetTimestamp();bool cycleValid=ReadThreadCycles(out ulong cycles);
++        try{RunOneWayTetPass(ids,pass);}
++        finally
++        {
++            timingTetWall[slot]=Stopwatch.GetTimestamp()-work;
++            bool endValid=ReadThreadCycles(out ulong endCycles);
++            timingCycleValid[slot]=cycleValid&&endValid&&endCycles>=cycles;
++            if(timingCycleValid[slot])timingTetCycles[slot]=endCycles-cycles;
++        }
++    }
++    private bool FinishSliceOneWayPass(int participant,int pass)
++    {
++        if(pass<6&&solverOneWayGrabOwner==participant&&grab is{}g)
++        {
++            D p=default;double denominator=1e-8/(solverDt*solverDt);
++            for(int i=0;i<3;i++){p+=solverPosition[g.Ids[i]]*g.Weights[i];denominator+=g.Weights[i]*g.Weights[i]/solverMass[g.Ids[i]];}
++            D correction=(g.Target-p)/denominator;double motion=correction.Length;
++            if(motion>0)
++            {
++                double maximum=0;for(int i=0;i<3;i++)maximum=Math.Max(maximum,g.Weights[i]/solverMass[g.Ids[i]]);
++                if(motion*maximum>.01)correction*=.01/(motion*maximum);
++            }
++            for(int i=0;i<3;i++)solverPosition[g.Ids[i]]+=correction*(g.Weights[i]/solverMass[g.Ids[i]]);
++        }
++        var nodeIds=participant==0?solverProducerNodes:solverSliceNodes;
++        foreach(int id in nodeIds)if(solverPosition[id].Y<FloorHeight)solverPosition[id]=solverPosition[id] with{Y=FloorHeight};
++        if(participant==0)
++        {
++            D lo=new(double.PositiveInfinity,double.PositiveInfinity,double.PositiveInfinity),hi=-lo;
++            foreach(int id in solverProducerNodes){lo=D.Min(lo,solverPosition[id]);hi=D.Max(hi,solverPosition[id]);}
++            // Every pass owns a distinct slot for the entire tick. Publishing
++            // its phase releases both bounds before the producer can advance.
++            solverPassMinimum[pass]=lo;solverPassMaximum[pass]=hi;
++            Volatile.Write(ref solverBatchPhases[0],pass+1);
++        }
++        else
++        {
++            if(!WaitTimedColumnPhase(ref solverBatchPhases[0],pass+1,10+pass))return false;
++            var lo=solverPassMinimum[pass];var hi=solverPassMaximum[pass];
++            foreach(int id in solverSliceNodes)
++            {
++                var p=solverPosition[id];
++                if(p.Y>=lo.Y-1e-8&&p.Y<=hi.Y&&p.Z>=lo.Z&&p.Z<=hi.Z&&p.X>=lo.X&&p.X<hi.X+.00005)
++                    solverPosition[id]=p with{X=hi.X+.00005};
++            }
++            // Only actual contact completion counts, never a finally marker.
++            Volatile.Write(ref solverBatchPhases[1],pass+1);
++        }
++        return true;
++    }
++
++    private void PrepareSolverGraphs(JobScheduler scheduler,bool oneWay)
++    {
++        if(solverGraphRevision==TopologyRevision&&ReferenceEquals(solverGraphScheduler,scheduler)&&solverGraphOneWay==oneWay)
++        {solverParallelBatches=solverPreparedParallelBatches;solverExecutionMode=oneWay?"SliceOneWayJobs":"ComponentJobs";return;}
++        if(oneWay)
++        {
++            var oneWayGraph=new JobGraph();solverBatchPhases=new int[2];
++            oneWayGraph.Add(()=>RunSliceOneWayBatch(0));oneWayGraph.Add(()=>RunSliceOneWayBatch(1));
++            solverGraphs=[oneWayGraph];solverGraphScheduler=scheduler;solverGraphRevision=TopologyRevision;solverGraphOneWay=true;
++            solverParallelBatches=solverPreparedParallelBatches=2;solverExecutionMode="SliceOneWayJobs";return;
++        }
+@@ -227,0 +399 @@
++        solverGraphOneWay=false;
+@@ -273 +445 @@
+-                int slot=participant*6+iteration;
++                int slot=participant*10+iteration;
+@@ -327,2 +499,2 @@
+-            timingTetWall=new long[24];timingWaitWall=new long[24];timingContactWall=new long[6];
+-            timingTetCycles=new ulong[24];timingCycleValid=new bool[24];
++            timingTetWall=new long[40];timingWaitWall=new long[40];timingContactWall=new long[6];
++            timingTetCycles=new ulong[40];timingCycleValid=new bool[40];
+@@ -338 +510 @@
+-        timingExecutionMode="ColumnsSerial";timingBatchCount=0;
++        timingExecutionMode="ColumnsSerial";timingBatchCount=0;timingPassCount=6;
+@@ -372,3 +544,3 @@
+-            var work=new double[6];var wait=new double[6];var cycles=new ulong[6];var valid=new bool[6];
+-            for(int iteration=0;iteration<6;iteration++)
+-            {int slot=batch*6+iteration;work[iteration]=JobTimingMilliseconds(timingTetWall[slot]);wait[iteration]=JobTimingMilliseconds(timingWaitWall[slot]);cycles[iteration]=timingTetCycles[slot];valid[iteration]=timingCycleValid[slot];}
++            var work=new double[timingPassCount];var wait=new double[timingPassCount];var cycles=new ulong[timingPassCount];var valid=new bool[timingPassCount];
++            for(int iteration=0;iteration<timingPassCount;iteration++)
++            {int slot=batch*10+iteration;work[iteration]=JobTimingMilliseconds(timingTetWall[slot]);wait[iteration]=JobTimingMilliseconds(timingWaitWall[slot]);cycles[iteration]=timingTetCycles[slot];valid[iteration]=timingCycleValid[slot];}

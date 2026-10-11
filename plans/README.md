@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11の肉Sample追加候補：[処理構造・品質・参考測定と再開](soft-meat-structure-progress.md)。主肉／薄片の一方向公開とtet読取り集約を独立実装し、各Golden10314行・機能39・故障検証を通過。候補patchと実buildを保存し、通常Sourceは受理済みv7を維持する。他開発継続中のため最終の速度比較・採否は終了後待機、安定60未達。[前工程の最適化](soft-meat-deadline-progress.md)を履歴として保持する。
+
 2026-10-10の鹿肉柔らかさ調整：[形状剛性と実動作・再測定](soft-meat-softness-progress.md)。通常6500→4500／Slice1800→1200、体積・減衰・120Hz・反復・切断guardを保つ。CPU39全通過、15mm最大fit RMSは2.898→3.412mm、録画300・自由grab/cut100実画像と回収を確認した。主357frame中央値9.5494ms／p95 17.7306ms／22超過で安定60未達。旧exact状態一致は係数変更の意図ではなく、以下の旧工程の証拠を保持する。
 
 2026-10-10の鹿肉材質制作：[肉の色・繊維・切断面と実測](soft-meat-appearance-progress.md)／[材料座標の契約](../spec/soft-meat-appearance-v1.md)。深い赤、細かな筋と湿った艶、外面／切断面の別画像を公開C#から制作し、Rest UVで変形・分離へ追従させる。物理2,400row・録画300診断は旧Jobs版と一致、CPU39全通過・資源回収・通常転送0。代表切断〜静止351frameは中央値9.4581ms／p95 18.2182ms／22超過で安定60未達。原本・厳密Promptと実録画は[素材ガイド](../assets/showcase/soft-meat-appearance/README.md)へ保存する。
