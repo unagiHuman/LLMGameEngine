@@ -633,9 +633,14 @@ internal sealed partial class TidalCovePipeline
     internal const float WaterlineRimMaximumHeight = .14f;
     private readonly Dictionary<RenderShaderBuilder,ShoreWashRecipe.Sample> shoreWashSamples=[];
     private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderFloat>> cohortGeometrySupports=[];
+    private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderFloat>> cohortGeometryCrowns=[];
     // The compact support is evaluated before either rim or transported-tail lift.
     // The companion field crosses the very same published triangle as the visible UV.
-    // Its x/y/z/w contract is clump-weighted support, unlifted Film depth,
+    // Its intermediate x/y/z/w is clump-weighted support, unlifted Film depth,
+    // leading and ground. Compose publishes v3 by replacing unused Y with the
+    // current raised-tail optical crown, and W with its coarse body/rim support.
+    // Geometry contact still uses the original depth; no Film reader used field Y.
+    // The original intermediate channels below retain their local meaning:
     // fresh Wash leading support and a temporary ground value. Compose replaces w
     // with the final coarse transported body/rim support after Fold/cohort relief.
     // This is game-private field v2; the generic Float4 ABI is unchanged. Rim height is x*.14m;
@@ -851,6 +856,7 @@ private static FoamCohortSample ReadFoamCohort(RenderShaderBuilder b,
         var heightRestGradient=g.Scale(rearGradient,relief.Height);
         var support=g.Multiply(relief.Support,rearSupport);
         cohortGeometrySupports[b]=support;
+        cohortGeometryCrowns[b]=g.Multiply(relief.Crown,rearSupport);
         ShaderExpr<ShaderFloat2> Xz(ShaderExpr<ShaderFloat3> value)=>g.Add(
             g.Scale(g.Constant(Vector2.UnitX),g.Dot(value,g.Constant(Vector3.UnitX))),
             g.Scale(g.Constant(Vector2.UnitY),g.Dot(value,g.Constant(Vector3.UnitZ))));

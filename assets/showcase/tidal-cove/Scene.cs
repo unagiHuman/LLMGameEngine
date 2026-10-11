@@ -1026,8 +1026,9 @@ internal static class ShoreFoamClumpRecipe
             float height = pocket.Height * (branch == 0 ? 1 : .75f + .15f * seed);
             float neck = (4 + MathF.Floor(8 * seed)) / (StrandRings - 1);
             // Independent unequal necks break the swollen body into several retained
-            // pieces. Both land on existing rings and remain spatially disjoint; no
-            // vertex is added, removed, reattached to the later front or reindexed.
+            // pieces. Centres stay on existing rings; wider smooth shoulders may
+            // overlap through finite products. No vertex is added, removed,
+            // reattached to the later front or reindexed.
             float secondSeed = Random(strand, 55);
             float neckGap = (4 + MathF.Floor(2 * secondSeed)) / (StrandRings - 1);
             float secondNeck = neck < .5f ? neck + neckGap : neck - neckGap;
@@ -1052,13 +1053,17 @@ internal static class ShoreFoamClumpRecipe
                 var across = Vector2.Normalize(new(-curve.Tangent.Y, curve.Tangent.X));
                 float age = phase - birth;
                 float born = Smooth(phase, birth + .22f * u, birth + .28f + .22f * u);
-                float gone = 1 - Smooth(age, 2.65f + .1f * seed, 3.08f + .15f * seed);
+                float nearNeck = 1 - Smooth(MathF.Abs(u - neck), .065f, .16f);
+                float nearSecondNeck = 1 - Smooth(MathF.Abs(u - secondNeck), .05f, .14f);
+                // The same birth age drains tips and weakened neck shoulders first.
+                // A stable spatial advance changes neither the curve nor attached UV.
+                float localAge = age + .20f * Smooth(u, .25f, .90f)
+                    + .06f * MathF.Max(nearNeck, nearSecondNeck);
+                float gone = 1 - Smooth(localAge, 2.10f + .1f * seed, 2.62f + .15f * seed);
                 // All closed sections are buried before the shared 7.5s packet
                 // seam, including the later-born branches of the latest pocket.
                 gone *= 1 - Smooth(phase, 7.10f, 7.45f);
                 float contact = BirthWashSupport(ground, curve.Position, pocket.Birth);
-                float nearNeck = 1 - Smooth(MathF.Abs(u - neck), .045f, .115f);
-                float nearSecondNeck = 1 - Smooth(MathF.Abs(u - secondNeck), .035f, .105f);
                 float thin = 1 - .88f * nearNeck * Smooth(age, .40f + .2f * seed, .95f + .2f * seed);
                 thin *= 1 - .78f * nearSecondNeck * Smooth(age,
                     .72f + .28f * secondSeed, 1.28f + .25f * secondSeed);
@@ -1090,8 +1095,8 @@ internal static class ShoreFoamClumpRecipe
                 for (int side = 0; side < StrandSides; side++)
                 {
                     float theta = MathF.Tau * side / StrandSides;
-                    float ripple = 1 + .10f * MathF.Sin(theta * 3 + seed * 17 + u * 13)
-                        + .06f * MathF.Sin(theta * 5 - seed * 11 + u * 7);
+                    float ripple = 1 + .06f * MathF.Sin(theta * 3 + seed * 17 + u * 13)
+                        + .035f * MathF.Sin(theta * 2 - seed * 11 + u * 7);
                     float offset = MathF.Cos(theta) * halfWidth * ripple;
                     var point = curve.Position + across * offset;
                     float y = ground.Sample(new(point.X, 0, point.Y)) + centerY

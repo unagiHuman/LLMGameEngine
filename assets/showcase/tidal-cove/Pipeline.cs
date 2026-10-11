@@ -276,7 +276,7 @@ internal sealed partial class TidalCovePipeline
         impactFoamSamples.Clear();
         washFoamSamples.Clear();
         shoreWashSamples.Clear();
-        cohortGeometrySupports.Clear();
+        cohortGeometrySupports.Clear(); cohortGeometryCrowns.Clear();
         geometrySurfPhase = coastSurfPhase = waterSurfPhase = null;
         waterlineGeometry = null;
         foamWaterVisibility.Clear();
@@ -368,7 +368,9 @@ internal sealed partial class TidalCovePipeline
                     return (folded with { Position = g.Add(g.Add(g.Scale(g.Constant(Vector3.UnitX),g.Dot(p,g.Constant(Vector3.UnitX))),
                         g.Scale(g.Constant(Vector3.UnitY),g.Dot(p,g.Constant(Vector3.UnitY)))),
                         g.Scale(g.Constant(Vector3.UnitZ),g.Dot(p,g.Constant(Vector3.UnitZ)))) },
-                        g.Compose(g.Components<ShaderFloat3>(rim.Field,0,1,2),cohortGeometrySupports[b]));
+                        g.Compose(g.Add(g.Scale(g.Constant(Vector3.UnitX),g.Component(rim.Field,0)),
+                            g.Add(g.Scale(g.Constant(Vector3.UnitY),cohortGeometryCrowns[b]),
+                                g.Scale(g.Constant(Vector3.UnitZ),g.Component(rim.Field,2)))),cohortGeometrySupports[b]));
                 });
             geometry = generatedWater = waterlineGeometry.Geometry;
         }
@@ -1134,7 +1136,7 @@ internal sealed partial class TidalCovePipeline
             var g=b.Graph;
             var holes=Channel(Sample(m.MaterialCoordinate,fp,HoleTileMetres),Vector3.UnitZ);
             var bridges=Channel(Sample(m.MaterialCoordinate,fp,BridgeTileMetres),Vector3.UnitX);
-            var age=FoamStageSmooth(b,m.Age,.25f,4.5f);
+            var age=FoamStageSmooth(b,m.Age,.25f,3.3f);
             var sparse=g.Subtract(g.Constant(1f),m.Coverage);
             // The same static bridge density sets the local drainage rate. Thin
             // material necks open first, rather than every aperture eroding at once.
@@ -1145,16 +1147,28 @@ internal sealed partial class TidalCovePipeline
             var open=SmoothInterval(b,holes,threshold,g.Add(threshold,edgeWidth));
             var bridgeThreshold=g.Add(g.Constant(.08f),g.Add(g.Scale(age,g.Constant(.28f)),g.Scale(strain,g.Constant(.10f))));
             var bridge=SmoothInterval(b,bridges,bridgeThreshold,g.Add(bridgeThreshold,g.Constant(.10f)));
-            var resolved=g.Multiply(open,g.Lerp(g.Constant(1f),bridge,age));
+            // Retained foam drains into bright curved pore rims and sparse
+            // interior remnants instead of filling every open body opaque white.
+            // Mean age erodes the fixed material set; no texture clock is moved.
+            var rim=g.Scale(g.Multiply(open,g.Subtract(g.Constant(1f),open)),g.Constant(4f));
+            var interior=g.Multiply(g.Multiply(open,g.Lerp(g.Constant(.50f),g.Constant(.08f),age)),m.Coverage);
+            // Only the thin rim takes a thick froth optical path. Flat interior
+            // keeps actual density, so bright strands do not refill a white plate.
+            var rimDensity=g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),m.Coverage),g.Constant(6f)));
+            var shape=g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),g.Multiply(rim,rimDensity)),
+                g.Subtract(g.Constant(1f),interior)));
+            var resolved=g.Multiply(shape,g.Lerp(g.Constant(1f),bridge,age));
             // Filter to an explicit area response, rather than thresholding a
             // coarse mip mean into another filled white sheet. This is an
             // appearance approximation, not exact nonlinear area conservation.
-            var area=g.Multiply(g.Subtract(g.Constant(.72f),g.Scale(age,g.Constant(.43f))),
+            var area=g.Multiply(g.Subtract(g.Constant(.42f),g.Scale(age,g.Constant(.30f))),
                 g.Subtract(g.Constant(1f),g.Scale(strain,g.Constant(.35f))));
             var unresolved=FoamStageSmooth(b,fp,HoleTileMetres*.10f,HoleTileMetres*.40f);
-            var mask=g.Lerp(resolved,area,unresolved);
-            var live=FoamStageSmooth(b,m.Coverage,.018f,.16f);
-            return g.Scale(g.Multiply(live,mask),g.Constant(.975f));
+            var mask=g.Lerp(resolved,g.Multiply(area,m.Coverage),unresolved);
+            // Coverage is already the bounded transported tail core, including
+            // age fade. The old .018-.16 saturation promoted raw q>=.4 to full
+            // white; preserve its actual density without reducing stored mass.
+            return g.Scale(mask,g.Constant(.975f));
         }
         private static ShaderExpr<ShaderFloat> SmoothInterval(RenderShaderBuilder b,
             ShaderExpr<ShaderFloat> value,ShaderExpr<ShaderFloat> low,ShaderExpr<ShaderFloat> high)
@@ -1165,9 +1179,12 @@ internal sealed partial class TidalCovePipeline
 
         // The coarse Geometry evaluates the same transported coordinates and age
         // thresholds as RearCoverage. Small pores remain filtered material detail.
-        // Derivatives are of this exact bilinear mip, including all moving thresholds.
+        // A C1 convex four-tap interpolation softens coarse cell gradient jumps.
+        // Fine optical LOD remains view-filtered hardware interpolation, bounded
+        // by this same-frame coarse support; it is not an exact fine-hole mesh.
         internal (ShaderExpr<ShaderFloat> Height,ShaderExpr<ShaderFloat2> Gradient,
-            ShaderExpr<ShaderFloat> Support,ShaderExpr<ShaderFloat2> SupportGradient) RearGeometry(
+            ShaderExpr<ShaderFloat> Support,ShaderExpr<ShaderFloat2> SupportGradient,
+            ShaderExpr<ShaderFloat> Crown) RearGeometry(
             FoamCohortSample cohort,ShaderWaterFoamMaterialSample material,
             ShaderExpr<ShaderFloat2> coverageGradient)
         {
@@ -1195,16 +1212,21 @@ internal sealed partial class TidalCovePipeline
                 ShaderExpr<ShaderFloat> Tap(int x,int y)=>Channel(g.Sample(texture,
                     g.Add(uv,g.Constant(new Vector2(x/n,y/n))),g.Constant(lod)),channel);
                 var a=Tap(0,0);var c=Tap(0,1);var d=Tap(1,1);var bb=Tap(1,0);
-                var fx=g.Component(cell,2);var fy=g.Component(cell,3);
+                var tx=g.Component(cell,2);var ty=g.Component(cell,3);
+                ShaderExpr<ShaderFloat> Weight(ShaderExpr<ShaderFloat> t)
+                    =>g.Multiply(g.Multiply(t,t),g.Subtract(g.Constant(3f),g.Scale(t,g.Constant(2f))));
+                ShaderExpr<ShaderFloat> Rate(ShaderExpr<ShaderFloat> t)
+                    =>g.Scale(g.Multiply(t,g.Subtract(g.Constant(1f),t)),g.Constant(6f));
+                var fx=Weight(tx);var fy=Weight(ty);
                 var value=g.Lerp(g.Lerp(a,bb,fx),g.Lerp(c,d,fx),fy);
-                var du=g.Scale(g.Lerp(g.Subtract(bb,a),g.Subtract(d,c),fy),g.Constant(n/scale));
-                var dv=g.Scale(g.Lerp(g.Subtract(c,a),g.Subtract(d,bb),fx),g.Constant(n/scale));
+                var du=g.Multiply(g.Scale(g.Lerp(g.Subtract(bb,a),g.Subtract(d,c),fy),g.Constant(n/scale)),Rate(tx));
+                var dv=g.Multiply(g.Scale(g.Lerp(g.Subtract(c,a),g.Subtract(d,bb),fx),g.Constant(n/scale)),Rate(ty));
                 var j=cohort.RawMaterialGradient;
                 return(value,Pair(g.Add(g.Multiply(du,g.Component(j,0)),g.Multiply(dv,g.Component(j,2))),
                     g.Add(g.Multiply(du,g.Component(j,1)),g.Multiply(dv,g.Component(j,3)))));
             }
             var zero=g.Constant(Vector2.Zero);
-            var age=Smooth(material.Age,cohort.AgeGradient,g.Constant(.25f),zero,4.25f);
+            var age=Smooth(material.Age,cohort.AgeGradient,g.Constant(.25f),zero,3.05f);
             var holes=TextureJet(HoleTileMetres,4,Vector3.UnitZ);
             var bridges=TextureJet(BridgeTileMetres,6,Vector3.UnitX);
             // Stretch already deforms the material coordinate map. Avoid a second
@@ -1216,7 +1238,7 @@ internal sealed partial class TidalCovePipeline
                 g.Scale(bridges.Gradient,g.Scale(age.Value,g.Constant(.20f)))),g.Scale(coverageGradient,g.Constant(.12f)));
             const float geometryFootprint=2*24f/112f;
             var open=Smooth(holes.Value,holes.Gradient,threshold,thresholdGradient,
-                .020f+geometryFootprint/HoleTileMetres*.20f);
+                .060f+geometryFootprint/HoleTileMetres*.40f);
             var bridgeThreshold=g.Add(g.Constant(.08f),g.Scale(age.Value,g.Constant(.28f)));
             var bridge=Smooth(bridges.Value,bridges.Gradient,bridgeThreshold,g.Scale(age.Gradient,g.Constant(.28f)),.10f);
             var bridgeWeight=g.Lerp(g.Constant(1f),bridge.Value,age.Value);
@@ -1237,8 +1259,13 @@ internal sealed partial class TidalCovePipeline
                 g.Subtract(g.Constant(1f),rimSupport)));
             var supportGradient=g.Add(g.Scale(maskGradient,g.Subtract(g.Constant(1f),rimSupport)),
                 g.Scale(rimSupportGradient,g.Subtract(g.Constant(1f),mask)));
+            // The actual raised coarse rim gets a thicker optical path than its
+            // drained flat interior. Publish this same-frame scalar with the old
+            // Float4 field; no extra read or continuously differentiated rate.
+            var crownDensity=g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),material.Coverage),g.Constant(6f)));
+            var crown=g.Multiply(g.Multiply(rimSupport,live.Value),crownDensity);
             return(g.Multiply(body,live.Value),g.Add(g.Scale(bodyGradient,live.Value),g.Scale(live.Gradient,body)),
-                g.Multiply(support,live.Value),g.Add(g.Scale(supportGradient,live.Value),g.Scale(live.Gradient,support)));
+                g.Multiply(support,live.Value),g.Add(g.Scale(supportGradient,live.Value),g.Scale(live.Gradient,support)),crown);
         }
     }
 
@@ -1265,6 +1292,7 @@ internal sealed partial class TidalCovePipeline
                 var leading=scene.ContinuousCrest ? WaterlineFoamBand(b,depth,ground) : g.Constant(0f);
                 var freshRim=g.Constant(0f);
                 var coarseTailSupport=g.Constant(1f);
+                var coarseTailCrown=g.Constant(0f);
                 // With Material transport the engine's accumulatedFoam argument is null:
                 // incoming coverage is instantaneous, not the stored mean-cohort field.
                 // Detail both populations before their union so the raw crest/shore term
@@ -1295,6 +1323,7 @@ internal sealed partial class TidalCovePipeline
                         leading = g.Saturate(g.Component(rim,0));
                         freshRim=g.Saturate(g.Component(rim,2));
                         coarseTailSupport=g.Saturate(g.Component(rim,3));
+                        coarseTailCrown=g.Saturate(g.Component(rim,1));
                         packetPoint = ContinuousCrestRecipe.RestFromRecord(b, record);
                         // Fresh pores belong to the same rest triangle as their support.
                         // Projecting the folded world XZ would collapse/stretch detail
@@ -1359,6 +1388,10 @@ internal sealed partial class TidalCovePipeline
                     // raised aperture rim/body, including rear exclusion. View-filtered
                     // finer pores can only attenuate within that geometry support.
                     oldDetail=g.Multiply(oldDetail,coarseTailSupport);
+                    // The coarse rim's white crown follows its actual current
+                    // triangle. Flat interiors retain the lower transported density.
+                    // Both inputs are bounded by the same body/rim support.
+                    oldDetail=g.Max(oldDetail,coarseTailCrown);
                     // Reuse the exact tail aperture/footprint. A constant .65
                     // edge population would otherwise refill its larger holes.
                     var pore=oldDetail;
