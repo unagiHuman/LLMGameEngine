@@ -14,7 +14,7 @@ public sealed partial class RiceGrainWorld
             {
                 // Build inserts descending IDs, so the cell head is its first
                 // body in this ascending traversal. That body fills all 27
-                // heads once; every following body reads the same current row.
+                // heads once; following bodies advance only the rejected prefix.
                 int first = grid.Head(cell.X, cell.Y, cell.Z), offset = first * 27;
                 if (first == i)
                 {
@@ -23,8 +23,16 @@ public sealed partial class RiceGrainWorld
                         sphereGridHeads[offset + n++] = grid.Head(cell.X + dx, cell.Y + dy, cell.Z + dz);
                 }
                 for (int n = 0; n < 27; n++)
-                for (int j = sphereGridHeads[offset + n]; j >= 0; j = grid.Next[j])
-                    AppendSphereGridPair(positions, i, j, reach);
+                {
+                    int slot = offset + n, firstCandidate = sphereGridHeads[slot];
+                    // Cell links and this traversal both have ascending IDs.
+                    // Preserve the first eligible link, not the enumeration end:
+                    // later bodies still need every partner with a larger ID.
+                    while (firstCandidate >= 0 && firstCandidate <= i) firstCandidate = grid.Next[firstCandidate];
+                    sphereGridHeads[slot] = firstCandidate;
+                    for (int j = firstCandidate; j >= 0; j = grid.Next[j])
+                        AppendSphereGridPair(positions, i, j, reach);
+                }
             }
             else
             {
