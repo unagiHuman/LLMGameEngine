@@ -275,6 +275,11 @@ Runupの実画面で細かいShadow段差の改善、Beach180frame・Camera179�
 
 |資料|役割|
 |---|---|
+|[米の持続接触・warm基盤](physics-rice-persistent-progress.md)|明示v4のanchor・Soft Step／relaxation・W04保存、非接触の分離証明と鍋相対速度guard。1,000粒6秒／あおり二回・品質／保存一致を確認、平均102〜116msで64Hz未達。次は局所CCD・Tick準備・非競合Jobs、cached既定維持|
+|[米の接触反復・再計算削減](physics-rice-contact-progress.md)|明示v3の局所区間rollback・接触2点block・遅延準備・距離kernel再利用。1,000粒384Tickの一致・品質確認、平均123〜145msで64Hz未達。旧Legacyを保持しLab／Probeへ選択を追加|
+|[米と中華鍋の試作](physics-rice-progress.md)|v2のQ16同一Capsuleと動く球面cap、256／512／1,000粒の各384Tickを最大侵入0.25mm以内で受理。1,000粒平均約380〜392msで64Hz未達。限定Save一致・実GPU録画・操作Lab、初回試作の履歴|
+|[群衆の脚・足接触停止修正](physics-crowd-recovery-progress.md)|元の16ラグドール＋128 Boxを維持し、移動後の新接触での拒否をv5のbounded recoveryで修正。両runtime512 Tick／8秒・worker1/4・Load448一致、旧v4拒否とdense32一致・失敗保持を確認。18 Tickだけ再計算、最大4×8。実GIF・更新product-v2、再計算ピークとhost64Hzは残る|
+|[群衆物理の実表示](physics-crowd-lab-progress.md)|16ラグドール＋128 Box／368 Body・224 Jointの1080p可視Labと実GIF。新Solver1×8は倒れ込み1秒で大腿／足の接触残差により停止。上限は維持し失敗をHUD表示、表示・操作入口と再現条件を保存。速度fixtureの成功を一般倒れ込みへ拡張しない|
 |[処理量と所有の再構成](physics-work-reduction-plan.md)／[fresh最終検査](../spec/physics-fresh-quality-v1.md)／[粗いworker試行](../spec/physics-coarse-jobs-v1.md)／[結果](physics-large-world-progress.md)|最新19.3第一試行済み。1×8・Feature寿命分離・fresh Box scratchを採用。19.2b dense平均Core12.070／Native17.398ms・約0.725MB/Tick、177source両runtime一致。粗いworkerは密集利益不足で見送り、177sourceへ復元。private cache約674MB削除。一般SIMD batch／制作ECS・密集64Hzは残る。下段の最新・次は履歴|
 |[History／MotionのGPU2・Console非同期](render-temporal-inflight-progress.md)|共通scheduled／completed、Frame別Descriptor／Geometry guard／Compute receipt、2枠IPC。4 History画像比較・後Fence失敗／Reset・実Consoleと回収・短期性能の確定範囲|
 |[Console接続・Frame別GPU所有](render-thread-inflight-progress.md)|前工程のConsole GPU1／直列IPCとstateless native容量2の結果・原本。History／Motionと非同期IPCの追加結果は上記へ|

@@ -78,6 +78,12 @@ internal sealed partial class BatchedConstraintSolver
         ResetSurfaceFrom(accepted);
     }
 
+    internal void ClearWarmState()
+    {
+        _warmCount = _surfaceWarmCount = 0;
+        Array.Clear(_jointImpulses);
+    }
+
     private void EnsureCapacity(int count)
     {
         if (count > BatchedRigidWorld.MaximumContacts) throw new RigidBodyException("BATCHED_CONTACT_COUNT");

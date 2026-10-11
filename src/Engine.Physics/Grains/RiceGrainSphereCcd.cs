@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Numerics;
+
+namespace Engine.Physics.Grains;
+
+public sealed partial class RiceGrainWorld
+{
+    private bool SphereLowIteration => SolverMode is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd;
+    private bool sphereSweptPairs;
+    private bool sphereStaticCoverage;
+    private GrainSweepBox[] sphereSweeps = [];
+    private int[] sphereSweepOrder = [];
+    private ulong[] sphereSweepMembers = [];
+    private IComparer<int>? sphereSweepComparer;
+    private int spherePredictionRestarts;
+    private int sphereCandidateExpansions;
+
+    private int SuggestedSphereCcdWidth(int clock, long start, int limit)
+    {
+        int remaining = 1 << BitOperations.Log2((uint)(S - clock));
+        // A saved warm step supplies a deterministic hint after Load as well.
+        // Grow only when the incoming relative sweeps already fit; the actual
+        // post-Impulse guard remains authoritative in either case.
+        int hint = workingPersistentStepRaw == 0 ? (int)S / 4
+            : Math.Max((int)S / 32, checked((int)workingPersistentStepRaw * 64));
+        int width = Math.Min(Math.Min(limit, remaining), hint);
+        while (width * 2 <= limit && width * 2 <= remaining
+            && SphereCcdMotionFits(F(width * 2 / 64), Tick * S + clock, start)) width *= 2;
+        return width;
+    }
+
+    private bool StaticSphereSweepCovered(GrainScalar dt)
+    {
+        // Static candidates include every origin pair up to Cell. All starts
+        // and projected ends inside one common-translation ball of S/12 imply
+        // every omitted pair stays >Cell-2*S/12-64 >2R+skin throughout the line.
+        var shift = candidatePosition[0] - pairOrigin[0];
+        var common = candidateVelocity[0];
+        const long radius = S / 12 - 4;
+        for (int i = 0; i < Count; i++)
+        {
+            var p = candidatePosition[i] - pairOrigin[i] - shift;
+            if (Squared(p) > (ulong)(radius * radius)
+                || Squared(p + (candidateVelocity[i] - common) * dt) > (ulong)(radius * radius)) return false;
+        }
+        return true;
+    }
+
+    private bool PrepareSphereCoverage(GrainScalar dt, bool reset)
+    {
+        if (reset)
+        {
+            if (!sphereStaticCoverage) BuildPairs(candidatePosition);
+            sphereStaticCoverage = true;
+            if (StaticSphereSweepCovered(dt)) { sphereSweptPairs = true; return true; }
+            sphereStaticCoverage = false;
+            return BuildSphereSweeps(dt, true, out _, out _);
+        }
+        return BuildSphereSweeps(dt, false, out _, out _);
+    }
+
+    private bool CheckSphereCoverage(GrainScalar dt, out bool added, out bool needsReplay)
+    {
+        added = needsReplay = false;
+        if (sphereStaticCoverage)
+        {
+            if (StaticSphereSweepCovered(dt)) return true;
+            // Keep every prepared static pair before adding the post-Impulse
+            // sweep. Changing scratch pair indexes would invalidate row caches.
+            InitializeSphereSweeps(); Array.Clear(sphereSweepMembers);
+            int stride = (Count + 63) / 64;
+            for (int p = 0; p < pairCount; p++)
+            { var (a, b) = pairs[p]; sphereSweepMembers[a * stride + b / 64] |= 1UL << (b % 64); }
+            sphereStaticCoverage = false;
+        }
+        return BuildSphereSweeps(dt, false, out added, out needsReplay);
+    }
+
+    private void InitializeSphereSweeps()
+    {
+        if (sphereSweeps.Length == Count) return;
+        sphereSweeps = new GrainSweepBox[Count]; sphereSweepOrder = new int[Count];
+        sphereSweepMembers = new ulong[Count * ((Count + 63) / 64)];
+        sphereSweepComparer = Comparer<int>.Create((a, b) =>
+        {
+            int order = sphereSweeps[a].Minimum.XRaw.CompareTo(sphereSweeps[b].Minimum.XRaw);
+            return order == 0 ? a.CompareTo(b) : order;
+        });
+    }
+
+    // All COM trajectories share one clock. Subtracting one linear common
+    // translation preserves pair distances and avoids broadphase inflation
+    // when the pan transports the pile. The 16 raw padding covers endpoint
+    // rounding; the extra skin prepares the same speculative rows as v7.
+    private bool BuildSphereSweeps(GrainScalar dt, bool reset, out bool added, out bool needsReplay)
+    {
+        InitializeSphereSweeps(); added = needsReplay = false;
+        if (reset) { Array.Clear(sphereSweepMembers); pairCount = 0; pairRevision = unchecked(pairRevision + 1); }
+        long x = 0, y = 0, z = 0;
+        for (int i = 0; i < Count; i++)
+        { x = checked(x + candidateVelocity[i].XRaw); y = checked(y + candidateVelocity[i].YRaw); z = checked(z + candidateVelocity[i].ZRaw); }
+        var common = new GrainVector(x / Count, y / Count, z / Count);
+        long extent = Radius + S / 20 + 16;
+        for (int i = 0; i < Count; i++)
+        {
+            var p = candidatePosition[i]; var q = p + (candidateVelocity[i] - common) * dt;
+            sphereSweeps[i] = new() { Minimum = new(Math.Min(p.XRaw, q.XRaw) - extent, Math.Min(p.YRaw, q.YRaw) - extent, Math.Min(p.ZRaw, q.ZRaw) - extent),
+                Maximum = new(Math.Max(p.XRaw, q.XRaw) + extent, Math.Max(p.YRaw, q.YRaw) + extent, Math.Max(p.ZRaw, q.ZRaw) + extent) };
+            sphereSweepOrder[i] = i;
+        }
+        Array.Sort(sphereSweepOrder, sphereSweepComparer);
+        int stride = (Count + 63) / 64;
+        for (int at = 0; at < Count; at++)
+        {
+            int i = sphereSweepOrder[at]; ref readonly var a = ref sphereSweeps[i];
+            for (int next = at + 1; next < Count; next++)
+            {
+                int j = sphereSweepOrder[next]; ref readonly var b = ref sphereSweeps[j];
+                if (b.Minimum.XRaw > a.Maximum.XRaw) break;
+                if (b.Minimum.YRaw > a.Maximum.YRaw || a.Minimum.YRaw > b.Maximum.YRaw
+                    || b.Minimum.ZRaw > a.Maximum.ZRaw || a.Minimum.ZRaw > b.Maximum.ZRaw) continue;
+                int first = Math.Min(i, j), second = Math.Max(i, j), slot = first * stride + second / 64;
+                ulong bit = 1UL << (second % 64);
+                if ((sphereSweepMembers[slot] & bit) != 0) continue;
+                if (pairCount == pairs.Length) return false;
+                sphereSweepMembers[slot] |= bit; pairs[pairCount++] = (first, second); added = true;
+                // Preparation always rejects a start witness outside this axis
+                // reach, including cached warm rows. Such a future partner can
+                // change coverage but cannot change this interval's impulses.
+                var delta = candidatePosition[second] - candidatePosition[first];
+                long reach = 2 * Radius + S / 10 + 4;
+                needsReplay |= Math.Abs(delta.XRaw) <= reach && Math.Abs(delta.YRaw) <= reach && Math.Abs(delta.ZRaw) <= reach;
+            }
+        }
+        if (added && !reset) pairRevision = unchecked(pairRevision + 1);
+        sphereSweptPairs = true;
+        return true;
+    }
+
+    // Exact unscaled dot products choose a closest-point parameter. Flooring
+    // that parameter and rounding the point can only overestimate the true
+    // minimum by ceil(|move|/S)+4 raw; subtract it before certifying separation.
+    private static long SphereSweepDistanceLower(GrainVector delta, GrainVector move)
+    {
+        Int128 square = (Int128)move.XRaw * move.XRaw + (Int128)move.YRaw * move.YRaw + (Int128)move.ZRaw * move.ZRaw;
+        if (square == 0) return LengthFloor(delta);
+        Int128 dot = (Int128)delta.XRaw * move.XRaw + (Int128)delta.YRaw * move.YRaw + (Int128)delta.ZRaw * move.ZRaw;
+        long t = (long)Int128.Clamp(-dot * S / square, 0, S);
+        return LengthFloor(delta + move * F(t)) - (LengthCeiling(move) + S - 1) / S - 4;
+    }
+
+    private static long LengthFloor(GrainVector value)
+    {
+        ulong square = Squared(value); long root = GrainVector.Root(square);
+        return (ulong)(root * root) > square ? root - 1 : root;
+    }
+
+    private bool SphereCcdMotionFits(GrainScalar dt, long clock, long start)
+    {
+        long budget = Radius / 2 - 4;
+        for (int p = 0; p < pairCount; p++)
+        {
+            var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
+            var move = (candidateVelocity[b] - candidateVelocity[a]) * dt;
+            // The near bound is relative, rather than absolute grain speed.
+            if (Manhattan(move) + 8 <= budget) continue;
+            if (SphereSweepDistanceLower(delta, move) > 2 * Radius + 16) continue;
+            return false;
+        }
+        var first = PoseAt(clock, start); var last = PoseAt(clock + dt.Raw * 64, start);
+        long angleRate = 0, du = 0;
+        if (start >= 0 && clock >= start * S && clock < (start + 32) * S)
+        {
+            int key = (int)((clock - start * S) / (4 * S));
+            angleRate = 32 * Math.Abs(TossTilt[key + 1] - TossTilt[key]);
+            du = (Math.Abs(TossTilt[key + 1] - TossTilt[key]) * dt.Raw * 64 + 4 * S - 1) / (4 * S) + 1;
+        }
+        long curve = (long)(((Int128)BowlRadius * du * du + 2 * S * S - 1) / (2 * S * S));
+        var center0 = first.Position + first.Rotate(new(0, BowlRadius, 0));
+        var center1 = last.Position + last.Rotate(new(0, BowlRadius, 0));
+        long translation = LengthCeiling(last.Position - first.Position);
+        for (int i = 0; i < Count; i++)
+        {
+            var point = candidatePosition[i]; var move = candidateVelocity[i] * dt; var end = point + move;
+            // A linear sphere sweep cannot cross the floor if both ends clear it.
+            if (Math.Min(point.YRaw, end.YRaw) < -4 * S + Radius + 16
+                && Math.Abs(move.YRaw) + 4 > budget) return false;
+            // |C''(u)| <= 4*BowlRadius, hence chord deviation <= R*du^2/2.
+            // 152 raw covers PoseAt rounding AND the Q16 inverse-rotation metric.
+            long radius = Math.Max(LengthCeiling(point - center0), LengthCeiling(end - center1));
+            if (radius + curve + 152 <= BowlRadius - Radius) continue;
+            if (SphereSweepDistanceLower(point - center0, move - (center1 - center0)) - curve - 152 > BowlRadius + 3 * Radius + 16)
+                continue; // outside the existing finite membrane neighborhood for the entire interval
+            long lever = LengthCeiling(point - first.Position) + Radius + 8 + LengthCeiling(move) + translation;
+            long relative = MultiplyCeiling(Manhattan(candidateVelocity[i] - first.LinearVelocity), dt.Raw);
+            long rotation = MultiplyCeiling(MultiplyCeiling(angleRate, lever), dt.Raw);
+            long rounding = angleRate == 0 ? 0 : 8 * ((lever + S - 1) / S);
+            if (translation != 0) rounding += 4;
+            long wallMove = checked(relative + rotation + rounding + 8);
+            // Do not rely on endpoint-only open-lip tests. The same relative
+            // transform bound proves that the entire sphere stays above it.
+            long localY = first.InverseRotate(point - first.Position).YRaw;
+            if (localY - Radius - wallMove > BowlDepth) continue;
+            if (wallMove > budget) return false;
+        }
+        return true;
+    }
+
+    private void StepSphereCcd(bool toss)
+    {
+        long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+        long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+        for (int limit = (int)S, retry = 0; ; limit /= 2, retry++)
+        {
+            try
+            {
+                StepPersistent(toss, limit);
+                LastStatistics = LastStatistics with { RetryCount = retry, BodyIntegrations = LastStatistics.Substeps * Count };
+                LastTimings = new(Stopwatch.Frequency, integration + profilingIntegration, preparation + profilingPreparation,
+                    velocityTime + profilingVelocity, positionTime + profilingPosition, geometry + profilingGeometry, ProfileElapsed(total))
+                { CandidateCoverage = coverageTime + profilingCandidateCoverage,
+                    ContactDiscovery = discoveryTime + profilingContactDiscovery, ContactRows = rowsTime + profilingContactRows };
+                return;
+            }
+            catch (RigidBodyException e) when (e.Code == "RICE_CONTACT_RESIDUAL" && limit > S / 32)
+            {
+                // Accepted bodies, warm state, clock, statistics and timings have
+                // not been published. BeginPersistentContacts resets trial caches.
+                integration += profilingIntegration; preparation += profilingPreparation; velocityTime += profilingVelocity;
+                positionTime += profilingPosition; geometry += profilingGeometry;
+                coverageTime += profilingCandidateCoverage; discoveryTime += profilingContactDiscovery; rowsTime += profilingContactRows;
+            }
+        }
+    }
+}

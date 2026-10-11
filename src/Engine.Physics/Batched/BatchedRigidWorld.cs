@@ -43,7 +43,7 @@ public readonly record struct BatchedSolverStatistics(int BodyCount, int Contact
     int BroadphaseBuilds = 0, int NarrowphasePasses = 0, int CandidatePairCount = 0, int NonconflictProofCount = 0,
     int SolverNarrowphasePasses = 0, int QualityNarrowphasePasses = 0, int ManifoldRefreshes = 0,
     int SpeculativeContactCount = 0, int ManifoldFallbackCount = 0,
-    int ContactManifoldCount = 0, int SurfaceFrictionFallbackCount = 0);
+    int ContactManifoldCount = 0, int SurfaceFrictionFallbackCount = 0, int RecoveryRetryCount = 0);
 
 /// <summary>
 /// Persistent numerical bodies and typed local constraints. A complete Tick writes a detached,
@@ -52,7 +52,7 @@ public readonly record struct BatchedSolverStatistics(int BodyCount, int Contact
 /// </summary>
 public sealed partial class BatchedRigidWorld
 {
-    public const string ContractId = "physics-batched-surface-friction-q32-v4-experimental";
+    public const string ContractId = "physics-batched-bounded-recovery-q32-v5-experimental";
     public const int MaximumBodies = 8192, MaximumJoints = 32768, MaximumContacts = 65536, MaximumPairs = 262144;
     public const long MaximumContactResidualRaw = Fix64.Scale / 128;
     public const long MaximumJointResidualRaw = Fix64.Scale / 64;
@@ -69,7 +69,7 @@ public sealed partial class BatchedRigidWorld
     private readonly BatchedContactManifold _manifold;
     private RigidContact[] _manifoldGeometry = [];
     private bool _stepping;
-    private int _snapshotVersion = 4;
+    private int _snapshotVersion = 5;
     public long Tick { get; private set; }
     public BatchedSolverStatistics LastStatistics { get; private set; }
     public ContactBody[] Bodies => _accepted.Export();
@@ -157,26 +157,35 @@ public sealed partial class BatchedRigidWorld
                     throw new RigidBodyException("BATCHED_INPUT_BODY");
                 DynamicsMath.Bound(input.Impulse, 32 * S); DynamicsMath.Bound(input.WorldOffset, 16 * S); previous = input.BodyId;
             }
-            long hRaw = S / (64 * _settings.Substeps); var h = Fix64.FromRaw(hRaw);
+            int effectiveSubsteps = _settings.Substeps, effectiveIterations = _settings.VelocityIterations;
+            var mode = _settings.CollisionMode;
+            bool coldRetry = false;
             int contactCount = 0, constraints = 0, rows = 0;
             int blockCount = 0, blockFallbacks = 0, colors = 0, width = 0, jobs = 0, proofChecks = 0;
             bool reused = true;
             int broadphaseBuilds = 0, solverPasses = 0, qualityPasses = 0, candidatePairs = 0;
             int refreshes = 0, speculativeContacts = 0, manifoldFallbacks = 0;
-            int contactManifolds = 0, surfaceFrictionFallbacks = 0;
+            int contactManifolds = 0, surfaceFrictionFallbacks = 0, recoveryRetries = 0;
             phaseClock?.Record(BatchedMeasuredPhase.InputAndCopy, phaseStarted);
             for (int attempt = 0; ; attempt++)
             {
                 phaseStarted = phaseClock?.Start() ?? 0;
                 _candidate.ResetFrom(_accepted); _candidateSolver.ResetFrom(_acceptedSolver);
+                if (coldRetry) _candidateSolver.ClearWarmState();
                 foreach (var input in inputs)
                 {
                     int slot = _indices[input.BodyId];
                     _candidate.Velocity[slot] += input.Impulse * _candidate.InverseMass[slot];
                     _candidate.Momentum[slot] += PhysicsVector3.Cross(input.WorldOffset, input.Impulse);
                 }
-                var mode = attempt == 0 ? _settings.CollisionMode : BatchedCollisionMode.SweptPairs;
-                var settings = attempt == 0 ? _settings : _settings with { CollisionMode = mode };
+                if (attempt == 0 && _snapshotVersion >= 5 && inputs.Length != 0)
+                {
+                    // Invalid external impulses are rejected before entering the recovery budget.
+                    _candidate.RefreshAdapter();
+                    foreach (var input in inputs) RigidContactSolver.Validate(_candidate.Adapter[_indices[input.BodyId]]);
+                }
+                var settings = _settings with { CollisionMode = mode, Substeps = effectiveSubsteps, VelocityIterations = effectiveIterations };
+                long hRaw = S / (64 * effectiveSubsteps); var h = Fix64.FromRaw(hRaw);
                 long predictedSpeed = 0, predictedAngularSpeed = 0;
                 phaseClock?.Record(BatchedMeasuredPhase.InputAndCopy, phaseStarted);
                 try
@@ -188,7 +197,7 @@ public sealed partial class BatchedRigidWorld
                         candidatePairs = Math.Max(candidatePairs, _sweptPairCount);
                         phaseClock?.Record(BatchedMeasuredPhase.Broadphase, phaseStarted);
                     }
-                    for (int substep = 0; substep < _settings.Substeps; substep++)
+                    for (int substep = 0; substep < effectiveSubsteps; substep++)
                     {
                         phaseStarted = phaseClock?.Start() ?? 0;
                         for (int i = 0; i < _candidate.Count; i++) if (!_candidate.Templates[i].IsStatic)
@@ -231,7 +240,7 @@ public sealed partial class BatchedRigidWorld
                         _candidateSolver.WarmStart(_candidate);
                         phaseClock?.Record(BatchedMeasuredPhase.ConstraintPreparation, phaseStarted);
                         phaseStarted = phaseClock?.Start() ?? 0;
-                        _candidateSolver.Solve(_candidate, _settings.VelocityIterations, scheduler);
+                        _candidateSolver.Solve(_candidate, effectiveIterations, scheduler);
                         phaseClock?.Record(BatchedMeasuredPhase.Solver, phaseStarted);
                         phaseStarted = phaseClock?.Start() ?? 0;
                         if (_settings.JointSolveMode == BatchedJointSolveMode.LocalBlocks)
@@ -277,22 +286,35 @@ public sealed partial class BatchedRigidWorld
                     phaseClock?.Record(BatchedMeasuredPhase.FinalQuality, phaseStarted);
                     break;
                 }
-                catch (RigidBodyException error) when (attempt == 0 && mode == BatchedCollisionMode.SpeculativeManifold
+                catch (RigidBodyException error) when (mode == BatchedCollisionMode.SpeculativeManifold
                     && error.Code is "BATCHED_MANIFOLD_SPEED_FALLBACK" or "BATCHED_MANIFOLD_ROTATION_FALLBACK"
                         or "BATCHED_MANIFOLD_TANGENT_FALLBACK" or "BATCHED_SPECULATIVE_GEOMETRY_FALLBACK"
                         or "BATCHED_CONTACT_RESIDUAL" or "BATCHED_JOINT_RESIDUAL")
                 {
                     // Solve has completed/drained its graph. Nothing is published from this attempt.
                     manifoldFallbacks++;
+                    mode = BatchedCollisionMode.SweptPairs;
+                }
+                catch (RigidBodyException error) when (_snapshotVersion >= 5
+                    && error.Code is "BATCHED_CONTACT_RESIDUAL" or "BATCHED_JOINT_RESIDUAL" or "RIGID_ANGULAR_SPEED"
+                    && (effectiveSubsteps < 8 || effectiveIterations < 32))
+                {
+                    // Retry a detached Tick from its accepted pose, never from the rejected drift.
+                    // A smaller integration interval discovers new contact before the next drift;
+                    // old impulses are discarded because their duration no longer matches.
+                    if (effectiveSubsteps < 8) effectiveSubsteps *= 2;
+                    else effectiveIterations = Math.Min(32, effectiveIterations * 2);
+                    coldRetry = true;
+                    recoveryRetries++;
                 }
             }
             (_accepted, _candidate) = (_candidate, _accepted);
             (_acceptedSolver, _candidateSolver) = (_candidateSolver, _acceptedSolver);
             Tick = nextTick; LastStatistics = new(_accepted.Count, contactCount, constraints, rows,
-                _settings.Substeps, _settings.VelocityIterations, blockCount, blockFallbacks, colors, width, jobs, reused,
+                effectiveSubsteps, effectiveIterations, blockCount, blockFallbacks, colors, width, jobs, reused,
                 broadphaseBuilds, solverPasses + qualityPasses, candidatePairs, proofChecks,
                 solverPasses, qualityPasses, refreshes, speculativeContacts, manifoldFallbacks,
-                contactManifolds, surfaceFrictionFallbacks);
+                contactManifolds, surfaceFrictionFallbacks, recoveryRetries);
             phaseClock?.Finish(stepStarted);
         }
         finally { _stepping = false; }

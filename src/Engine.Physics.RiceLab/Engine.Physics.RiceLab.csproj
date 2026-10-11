@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <RiceRenderingProduct Condition="'$(RiceRenderingProduct)' == ''">$(MSBuildThisFileDirectory)../../artifacts/physics-crowd-lab/product-v2</RiceRenderingProduct>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics/Engine.Physics.csproj" />
+    <Reference Include="Engine.Rendering"><HintPath>$(RiceRenderingProduct)/Engine.Rendering.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Rendering.Vulkan"><HintPath>$(RiceRenderingProduct)/Engine.Rendering.Vulkan.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Silk.NET.Core"><HintPath>$(RiceRenderingProduct)/Silk.NET.Core.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Silk.NET.Vulkan"><HintPath>$(RiceRenderingProduct)/Silk.NET.Vulkan.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Microsoft.DotNet.PlatformAbstractions"><HintPath>$(RiceRenderingProduct)/Microsoft.DotNet.PlatformAbstractions.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Microsoft.Extensions.DependencyModel"><HintPath>$(RiceRenderingProduct)/Microsoft.Extensions.DependencyModel.dll</HintPath><Private>true</Private></Reference>
+    <Compile Include="../Engine.Physics.Lab/NativeLab.cs" Link="NativeLab.cs" />
+    <Compile Include="../Engine.Physics.Lab/PngCapture.cs" Link="PngCapture.cs" />
+    <Compile Include="../Engine.Development/DevelopmentFixedStepLoop.cs" Link="DevelopmentFixedStepLoop.cs" />
+  </ItemGroup>
+</Project>
