@@ -1,0 +1,90 @@
+# 物理エンジンのCodex Cloud引継ぎ
+
+2026-10-11。このローカルセッションをCodex Cloudへ引き継ぐための開始点。GitHubは `unagiHuman/LLMGameEngine`、開始branchは `main`。全ローカル開発の統合基点は `a2ebd6515f31437a3bd4c4ce4543ef06a3bdd689`、物理の最終実装commitは `f5bd2ec`。本書追加後のmainを使う。統合範囲・確認は [全セッション統合記録](local-main-integration-20261011.md) にある。
+
+## ユーザーの目的と現在地
+
+決定論的なC#物理エンジンをゲームのテスト・試遊で使う。現在の主対象は中華鍋をあおるチャーハンシミュレーターで、**球形当たり判定の米1,000粒を64Hz、15.625ms/Tickで動かす**。出荷認証を目的とした全Target・全機能の反復検証は求められていない。
+
+一般Worldは回転形状、Material、Joint、Controller、Query、CCD、Sleep／Island、ECS／Jobs、共有Worldのラグドール、Game／Lab／Consoleと手動Step・fixed timestepを実装済み。ただし米用 `Engine.Physics.Grains` の限定Solverと一般Worldの性能・対応範囲を混同しない。一般Worldの後続は [処理量の再構成](physics-work-reduction-plan.md)／[規模と性能の記録](physics-large-world-progress.md) を参照する。
+
+米は球形化、持続接触とwarm start、相対予測／CCD、Tick準備、compact rows、grid cell／candidate prefix、既知接触slot再利用まで進んだ。明示 `--solver ccd --shape sphere` が最新経路。公開既定のcached／Capsuleは維持している。
+
+- 最新受理内容：[接触slot再利用](physics-rice-contact-slots-progress.md)／[契約](../spec/physics-rice-contact-slots-v1.md)。壁のStore更新単体は約10.4%短縮したが、全Tick交互32は **22.591→22.487ms**、30/32が予算超過。中央値／p95は微増し、64Hzは未達。
+- 同比較の全Save・整数統計・goldenは一致。CCD12、二回目あおり32／Replay16／Load32が成功。米間最大0.248413mm、鍋床0.190277mm、逃出0。
+- 上記はWindows x64／CoreCLR10.0.12／SDK10.0.401／Release／worker1の限定記録。クラウドの別CPUやLinuxで同じ性能を認証したものではない。
+- main統合後は球形米1,000粒のTick288→292と旧Capsule256粒の4Tickを確認し、各21項目が直前受理版と一致。過去の成功suiteは反復していない。
+
+## 次に着手する順序
+
+1. クラウドで下記CPU入口をBuildし、4Tickだけ実行して再開環境を確認する。
+2. `RiceGrainPersistentContacts.cs` の接触探索で求める**相対COM差をdrift／分離証明／Sphere witnessで共有**し、重複読取・減算を削減する。既存Q16丸め・計算順とcounterを保てる限定変更から試す。
+3. 同じクラウドhost・入力でbaseline／candidateを短く比較する。全体利益が小さい場合は、[Tick準備の残課題](physics-rice-tick-preparation-progress.md) に従いgap／warm準備・速度拘束・候補／CCD guardの重複計算を測って次の対象を選ぶ。
+
+相対COM差の共有だけで64Hzに届く根拠はない。候補数・反復数・誤差上限を緩めて速度を達成しない。固定小数点の演算／丸め、候補順、warm継承、W08保存、拒否時の受理状態保持と再試行を維持する。品質0.25mm、最大32repairを維持する。別の数値解法へ変更する場合はexact再利用と分けて扱う。
+
+SphereCcdのProbeはworker1限定。複数workerのCLIは旧local Solverの経路なので、SphereCcdのJobs対応・worker決定性を既に確認済みと扱わない。
+
+## Codex Cloudの環境準備
+
+[公式の開始手順](https://learn.chatgpt.com/docs/cloud) に従い、Cloudの環境作成／選択でGitHubの `unagiHuman/LLMGameEngine` を指定する。新環境の場合はセットアップ結果を確認してPublishする。[環境設定](https://learn.chatgpt.com/docs/environments/cloud-environments) の準備会話には次を渡す。
+
+> mainの plans/physics-codex-cloud-handoff.md を読んで、CPU物理開発用の環境を準備してください。global.jsonどおり.NET SDK 10.0.401を用意し、Engine.Physics.RiceProbeだけをCoreCLRでrestore/buildしてください。下記の私有出力・lock保護を使い、4Tickのsmokeを一度だけ確認してください。準備に必要なSDK配布先とNuGetへのアクセスを設定してください。Linux対応は今回の結果で判断し、Windows用SDK一式・Vulkan可視Lab・全root Buildをセットアップの必須条件にしないでください。
+
+RiceProbeは `Engine.Physics` → `Engine.Core` のmanaged 3projectだけを参照し、この経路にWindows API／P/Invoke依存は見つからない。SDK10.0.401が完全固定、net10.0／C#14、警告はerror扱い。AOT互換解析用のNuGet依存は必要。**以下のLinuxコマンドはソースから確認した案で、このローカル引継ぎ作業ではLinux実行していない。** x64以外ならRIDを環境に合わせる。
+
+```bash
+set -euo pipefail
+test "$(dotnet --version)" = "10.0.401"
+task_tmp="$(mktemp -d /tmp/llmge-rice.XXXXXX)"
+project="src/Engine.Physics.RiceProbe/Engine.Physics.RiceProbe.csproj"
+private_args=(
+  -m:1 -nr:false -p:UseSharedCompilation=false -p:PublishAot=false
+  -p:NuGetAudit=false -p:RestorePackagesWithLockFile=false
+  -p:RestoreLockedMode=false "-p:NuGetLockFilePath=$task_tmp/unused.lock.json"
+)
+dotnet restore "$project" -r linux-x64 \
+  --artifacts-path "$task_tmp/build" "${private_args[@]}"
+dotnet build "$project" -c Release -r linux-x64 --no-restore \
+  --artifacts-path "$task_tmp/build" -o "$task_tmp/product" "${private_args[@]}"
+dotnet "$task_tmp/product/Engine.Physics.RiceProbe.dll" \
+  --grains 1000 --solver ccd --shape sphere --ticks 4 \
+  --output "$task_tmp/smoke"
+git diff --exit-code
+```
+
+私有restore契約は既存 `eng/verify-physics-rice.ps1` と同じ。tracked package lockとglobal.jsonを環境都合で書き換えない。既存PowerShell wrapperは `.tools/dotnet/dotnet.exe`、win-x64、ローカルNuGet cacheを前提とするためLinuxへそのまま流さない。Build成功とLinuxでの物理一致確認は別に記録する。
+
+セットアップのshell変数が新しい開発タスクに残るとは限らない。開始時に実製品pathを確認し、利用できれば再使用する。見つからなければ上記Build blockで私有製品を確保し、後続コマンドの `task_tmp` をそのpathに合わせる。
+
+## 変更に応じた必要な確認
+
+接触／CCDを変更した時はソース内生成の12fixtureへ絞る。
+
+```bash
+dotnet "$task_tmp/product/Engine.Physics.RiceProbe.dll" \
+  --solver ccd --shape sphere --ccd-fixtures --ticks 1 \
+  --output "$task_tmp/ccd-fixtures"
+```
+
+あおりの同一入力が必要になった時だけ、現行baselineから一度生成する。
+
+```bash
+dotnet "$task_tmp/product/Engine.Physics.RiceProbe.dll" \
+  --grains 1000 --solver ccd --shape sphere --warmup 128 --ticks 32 \
+  --identity --profile --output "$task_tmp/first-toss"
+```
+
+`before-toss.rice.bin` はTick128。以後は `--load <同じ保存>` で再利用し、cold128を毎比較繰り返さない。候補を編集する前にbaselineの保存と製品を確保する。比較はSave全byteと整数統計、拒否・通過防止、短い時間内訳を使う。`--identity` は最大Replay16／Load32と計時外oracleを追加する。出力directoryは未存在が必須。`--profile` あり／なしの時間を混ぜず、Windows旧値とクラウド新値で改善率を算出しない。
+
+## ローカルに残るもの・記録と容量
+
+GitHubへ渡るのはsource／spec／進捗・素材。ignoredの `artifacts/`、`.tools/`、`.cache/`、受理済みWindows DLL、W08の原保存、private比較harness・生ログは自動転送されない。旧証拠へのリンクがクラウドに無いことを新たな失敗と扱わず、必要な入力はProbeから生成する。旧原本が必要な監査はローカルで行う。
+
+`RiceLab` はignored Rendering／Vulkan／Silk製品を参照する。可視試遊・録画、Windows host全体の64Hz確認、NativeAOT／SDK／一般World・ECSへの横展開はCPU変更を固めてから個別に行う。
+
+ユーザーは容量を重視する。必要な短いreport、再現入力一つ、失敗原本、source HEAD・製品hash・測定条件だけを残す。不要な自分の私有Build出力・重複保存・ログを整理し、他作業と共有cacheは削除しない。mainへ結果を返す時は変更点・確認範囲・未達を短く記録する。
+
+## 開発タスクへ貼る開始指示
+
+> unagiHuman/LLMGameEngine の最新mainから、この物理開発セッションを引き継いでください。AGENTS.mdと plans/physics-codex-cloud-handoff.md、plans/physics-rice-contact-slots-progress.mdを読んで、専用codex/ブランチで進めてください。目標は球形米1,000粒の64Hz（15.625ms/Tick）、現状はWindowsの短い同条件比較で約22.5ms/Tickです。CPU RiceProbeの最小確認後、相対COM差をdrift／分離証明／Sphere witnessへ共有する限定改善から着手してください。Q16丸め・候補順・warm保存・拒否保持、品質0.25mm／最大32repairを維持し、変更に必要な短い比較だけ行ってください。クラウドで同じ入力のbaselineと比較し、Windows性能認証とは区別してください。容量を使う全suite反復や可視Labの初期Buildを避け、必要な短い記録と再現入力を残して私有cacheを整理し、レビュー可能なコミット／PRへまとめてください。
