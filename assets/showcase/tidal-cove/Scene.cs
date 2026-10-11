@@ -838,12 +838,22 @@ internal static class BreakingCrestRecipe
 /// simulation, GPU water-contact readback, or a replacement for transported residue.</summary>
 internal static class ShoreFoamClumpRecipe
 {
-    internal static bool DeformationMotionEnabled => Environment.GetEnvironmentVariable("TIDAL_FOAM_MOTION") switch
+    internal static bool DeformationMotionEnabled
     {
-        null or "" or "Deformation" => true,
-        "Legacy" => false,
-        _ => throw new InvalidOperationException("TIDAL_FOAM_MOTION: Expected Deformation or Legacy.")
-    };
+        get
+        {
+            bool requested=Environment.GetEnvironmentVariable("TIDAL_FOAM_MOTION") switch
+            {
+                null or "" or "Deformation" => true,
+                "Legacy" => false,
+                _ => throw new InvalidOperationException("TIDAL_FOAM_MOTION: Expected Deformation or Legacy.")
+            };
+            // Source diagnostics intentionally omit Motion/Temporal. Do not ask
+            // the renderer for a CPU correspondence attachment that is absent there.
+            // Ordinary display still uses the requested deformation Motion.
+            return requested && !TidalCovePipeline.ShoreLayerDiagnostic;
+        }
+    }
     internal const string MeshId = "shore-foam-clumps", InstanceId = "shore-foam-front";
     internal const int LobeCount = 128, LobeSides = 18, LobeRings = 6;
     internal const int LobeVertexCount = LobeSides * LobeRings + 2;

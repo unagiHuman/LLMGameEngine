@@ -5,7 +5,7 @@ param(
     [ValidateSet('Surface','Underwater')][string]$Mode = 'Surface',
     [ValidateSet('Beach','Shore','Offshore','Runup','Shallows','CoastSun')][string]$View = 'Beach',
     [ValidateSet('None','AirSideMask','GeometricFacing','RefractionConfidence','FallbackValidity','OpticalPath')][string]$WaterDiagnostic = 'None',
-    [ValidateSet('None','Layers')][string]$ShoreLayerDiagnostic = 'None',
+    [ValidateSet('None','Layers','Fresh','Transported','Edge')][string]$ShoreLayerDiagnostic = 'None',
     [ValidateRange(0,4096)][int]$Frames = 0,
     [ValidateRange(-1,1000000)][float]$FixedTime = -1,
     [ValidateRange(0,.1)][float]$AnimationStep = 0,
@@ -77,7 +77,10 @@ if ($GeometryTracking -ne 'Auto' -and $GeometryGrid -eq 'CoastalParametric') { t
 if (($SurfPacket -eq 'Continuous') -ne ($GeometryGrid -eq 'CoastalParametric')) { throw 'Continuous and CoastalParametric must be selected together.' }
 if ($GeometryTracking -eq 'SmoothCell' -and $GeometryGrid -eq 'Fixed') { throw 'SmoothCell requires a camera lattice.' }
 if ($SurfPacket -in @('Curved','Breaking','Continuous') -and ($Mode -ne 'Surface' -or $CoastalQuality -ne 'Reference' -or $SurfaceTimeModel -ne 'Spectral' -or $FoamTransport -ne 'Material' -or $WaterDiagnostic -ne 'None' -or $ShadowDiagnostic -or ($ShoreLayerDiagnostic -ne 'None' -and $SurfPacket -ne 'Continuous'))) {
-    throw 'Surf packets require Reference Surface, Spectral time, Material foam and normal display; Continuous also exposes Shore Layers.'
+    throw 'Surf packets require Reference Surface, Spectral time, Material foam and normal display; Continuous also exposes Shore Layers/Fresh/Transported/Edge.'
+}
+if ($ShoreLayerDiagnostic -in @('Fresh','Transported','Edge') -and ($SurfPacket -ne 'Continuous' -or $Mode -ne 'Surface' -or $CoastalQuality -ne 'Reference' -or $SurfaceTimeModel -ne 'Spectral' -or $FoamTransport -ne 'Material')) {
+    throw 'Fresh/Transported/Edge contribution diagnostics require Continuous, Reference Surface, Spectral time and Material foam.'
 }
 if ($Mode -eq 'Surface' -and $View -eq 'Shallows' -and $WaterDiagnostic -eq 'None' -and -not $ShadowDiagnostic) {
     # Select the verified shallow-water recipe; explicit selections retain their meaning.
@@ -94,7 +97,7 @@ if ($Mode -eq 'Underwater' -and $View -ne 'Beach') { throw 'Underwater has its o
 if ($Mode -eq 'Underwater' -and $ReferenceView -eq 'Clearwater') { throw 'Clearwater reference framing requires Surface mode.' }
 if ($Mode -eq 'Underwater' -and $RefractionHeight -ne 'Exact') { throw 'Baked refraction height applies to Surface fallback rays.' }
 if ($ShadowDiagnostic -and $WaterDiagnostic -ne 'None') { throw 'Select one of shadow visibility or water optics diagnostics.' }
-if ($ShoreLayerDiagnostic -ne 'None' -and ($Mode -ne 'Surface' -or $ShadowDiagnostic -or $WaterDiagnostic -ne 'None')) { throw 'Shore Layers requires Surface without another diagnostic.' }
+if ($ShoreLayerDiagnostic -ne 'None' -and ($Mode -ne 'Surface' -or $ShadowDiagnostic -or $WaterDiagnostic -ne 'None')) { throw 'Shore Layers/Fresh/Transported/Edge requires Surface without another diagnostic.' }
 $tidalManifestName = if ($Mode -eq 'Underwater') { 'live-underwater.json' }
     elseif ($View -eq 'Shore') { 'live-shore.json' }
     elseif ($View -eq 'Offshore') { 'live-offshore.json' }
@@ -176,6 +179,7 @@ try {
     $tidalExitCode = $LASTEXITCODE
     if (Test-Path -LiteralPath $OutputDirectory) {
         [ordered]@{ schemaVersion=2; mode=$Mode; view=$View; waterDiagnostic=$WaterDiagnostic; shoreLayerDiagnostic=$ShoreLayerDiagnostic;
+            shoreLayerDiagnosticScope='Layers preserves combined final foam/Film/reflection channels. Fresh/Transported/Edge select one post-gate optical coverage into Signal.w; R=that selected coverage, G=raw geometric Film coverage, B=max(G,R). B is the selected diagnostic blend, not normal combined coverage or the exact-ID Raster override. Same clock and Camera are required for comparisons. Air/Temporal/Lens and CPU deformation correspondence are omitted in the diagnostic candidate; no stored cohort or normal-display setting is changed.';
             fixedTime=$FixedTime; animationStep=$AnimationStep; frames=$Frames; captureEvery=$CaptureEvery;
             profilingRequested=[bool]$Profile; shadowDiagnostic=[bool]$ShadowDiagnostic; airMode=$AirMode; airQuality=$AirQuality; shadowFilter=$ShadowFilter; cloudQuality=$CloudQuality; productDirectory=$ProductDirectory; shaderDirectory=$ShaderDirectory; sourceDirectory=$tidalSource;
             cloudReconstructionRequested=$CloudReconstruction;

@@ -632,10 +632,13 @@ internal sealed partial class TidalCovePipeline
 {
     internal const float WaterlineRimMaximumHeight = .14f;
     private readonly Dictionary<RenderShaderBuilder,ShoreWashRecipe.Sample> shoreWashSamples=[];
+    private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderFloat>> cohortGeometrySupports=[];
     // The compact support is evaluated before either rim or transported-tail lift.
     // The companion field crosses the very same published triangle as the visible UV.
     // Its x/y/z/w contract is clump-weighted support, unlifted Film depth,
-    // fresh Wash leading support and static ground. Rim height is x*.14m;
+    // fresh Wash leading support and a temporary ground value. Compose replaces w
+    // with the final coarse transported body/rim support after Fold/cohort relief.
+    // This is game-private field v2; the generic Float4 ABI is unchanged. Rim height is x*.14m;
     // z distinguishes a newly born roll from older thin-contact foam.
     // The generic field ABI remains Float4.
     private (OceanSurfaceExpressions Surface, ShaderExpr<ShaderFloat4> Field) ApplyWaterlineRelief(
@@ -842,17 +845,28 @@ private static FoamCohortSample ReadFoamCohort(RenderShaderBuilder b,
         var rearSupport=g.Multiply(rear,rear);
         var rearGradient=g.Scale(wash.LeadingGradient,g.Scale(rear,g.Constant(-2f)));
         var h=g.Multiply(relief.Height,rearSupport);
-        var hg=g.Add(g.Scale(relief.Gradient,rearSupport),g.Scale(rearGradient,relief.Height));
+        // Cohort gradients are folded-world XZ; Wash was evaluated before Fold,
+        // where the horizontal map is identity. Keep its rest derivatives separate.
+        var heightWorldGradient=g.Scale(relief.Gradient,rearSupport);
+        var heightRestGradient=g.Scale(rearGradient,relief.Height);
+        var support=g.Multiply(relief.Support,rearSupport);
+        cohortGeometrySupports[b]=support;
         ShaderExpr<ShaderFloat2> Xz(ShaderExpr<ShaderFloat3> value)=>g.Add(
             g.Scale(g.Constant(Vector2.UnitX),g.Dot(value,g.Constant(Vector3.UnitX))),
             g.Scale(g.Constant(Vector2.UnitY),g.Dot(value,g.Constant(Vector3.UnitZ))));
-        var held=g.Divide(material.Coverage,g.Add(material.Coverage,g.Constant(.01f)));
-        var heldGradient=g.Scale(coverageGradient,g.Divide(g.Constant(.01f),
+        var heldRatio=g.Divide(material.Coverage,g.Add(material.Coverage,g.Constant(.01f)));
+        var ratioGradient=g.Scale(coverageGradient,g.Divide(g.Constant(.01f),
             g.Pow(g.Add(material.Coverage,g.Constant(.01f)),g.Constant(2f))));
+        // A hole owns no extra ground hold. This exact support is also published
+        // for optical coverage; fine appearance detail never adds new coarse support.
+        var held=g.Multiply(heldRatio,support);
+        var heldWorldGradient=g.Scale(g.Add(g.Scale(ratioGradient,relief.Support),
+            g.Scale(relief.SupportGradient,heldRatio)),rearSupport);
+        var heldRestGradient=g.Scale(rearGradient,g.Multiply(heldRatio,relief.Support));
         // Wet material owns a shallow residue above the same static ground.
         // Add a C1 positive part to retain a continuous transition as water drains.
         var target=g.Add(ground.Height,g.Scale(held,g.Constant(.018f)));
-        var targetGradient=g.Add(Xz(ground.WorldGradient),g.Scale(heldGradient,g.Constant(.018f)));
+        var targetGradient=g.Add(Xz(ground.WorldGradient),g.Scale(heldWorldGradient,g.Constant(.018f)));
         var delta=g.Subtract(target,g.Dot(surface.Position,g.Constant(Vector3.UnitY)));
         const float epsilon=.003f;
         var t=g.Saturate(g.Scale(delta,g.Constant(1/epsilon)));
@@ -868,16 +882,20 @@ private static FoamCohortSample ReadFoamCohort(RenderShaderBuilder b,
             [new("a",ShaderValueType.Float2),new("other",ShaderValueType.Float2)],"dot(a,other)");
         ShaderExpr<ShaderFloat> Dot2(ShaderExpr<ShaderFloat2> a,ShaderExpr<ShaderFloat2> other)
             =>g.Call<ShaderFloat>("tidalFoamCohortDot2",null,ShaderValue.From(a),ShaderValue.From(other));
-        ShaderExpr<ShaderFloat3> Tangent(ShaderExpr<ShaderFloat3> tangent)
+        ShaderExpr<ShaderFloat3> Tangent(ShaderExpr<ShaderFloat3> tangent,int axis)
         {
             var xz=Xz(tangent);
-            var deltaDerivative=g.Subtract(Dot2(xz,targetGradient),g.Dot(tangent,g.Constant(Vector3.UnitY)));
-            var extra=g.Add(Dot2(xz,hg),g.Add(
-                g.Multiply(g.Multiply(held,derivative),deltaDerivative),g.Multiply(positive,Dot2(xz,heldGradient))));
+            var basis=g.Constant(axis==0?Vector2.UnitX:Vector2.UnitY);
+            var heldDerivative=g.Add(Dot2(xz,heldWorldGradient),Dot2(heldRestGradient,basis));
+            var deltaDerivative=g.Subtract(g.Add(Dot2(xz,targetGradient),
+                g.Scale(Dot2(heldRestGradient,basis),g.Constant(.018f))),g.Dot(tangent,g.Constant(Vector3.UnitY)));
+            var heightDerivative=g.Add(Dot2(xz,heightWorldGradient),Dot2(heightRestGradient,basis));
+            var extra=g.Add(heightDerivative,g.Add(
+                g.Multiply(g.Multiply(held,derivative),deltaDerivative),g.Multiply(positive,heldDerivative)));
             return g.Add(tangent,g.Scale(g.Constant(Vector3.UnitY),extra));
         }
         var positioned=OceanSurfaceAuthoring.AddWorldHeight(b,surface,g.Add(h,lift),g.Constant(Vector2.Zero));
-        return new(positioned.Position,Tangent(surface.TangentX),Tangent(surface.TangentZ));
+        return new(positioned.Position,Tangent(surface.TangentX,0),Tangent(surface.TangentZ,1));
     }
 
     internal const float ReferenceFoamTailMaximumHeight = .035f;
