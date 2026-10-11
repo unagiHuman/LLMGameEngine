@@ -71,18 +71,28 @@ function Get-WebGpuPortableBuildArguments([string]$Root,[string]$Project) {
     $taskLocked=(Test-Path -LiteralPath (Join-Path $taskLocks ($taskProjectName+'.lock.json'))).ToString().ToLowerInvariant()
     return @(('-p:DirectoryBuildTargetsPath='+$taskTargets),('-p:RestoreLockedMode='+$taskLocked))
 }
-function Set-WebGpuEnvironment([string]$Root,[string]$Dotnet='') {
+function Set-WebGpuEmscriptenEnvironment([string]$Root,[string]$EmsdkRoot='') {
+    $taskProfilePath=Join-Path $Root 'eng/webgpu-toolchain.json';if(-not(Test-Path -LiteralPath $taskProfilePath)){$taskProfilePath=Join-Path $Root 'webgpu-toolchain.json'}
+    $taskProfile=Get-Content -LiteralPath $taskProfilePath -Raw|ConvertFrom-Json
+    if(-not$EmsdkRoot){for($taskParent=$Root;$taskParent;$taskParent=[IO.Path]::GetDirectoryName($taskParent)){$taskCandidate=Join-Path $taskParent '.tools/emsdk';if(Test-Path -LiteralPath (Join-Path $taskCandidate 'upstream/emscripten')){$EmsdkRoot=$taskCandidate;break}}}
+    if(-not$EmsdkRoot){throw 'Provide -EmsdkRoot for pinned Emscripten 3.1.56, or run webgpu setup.'}
+    if([Runtime.InteropServices.RuntimeInformation]::OSArchitecture-ne[Runtime.InteropServices.Architecture]::X64-or(-not$IsWindows-and-not$IsLinux)){throw 'Pinned Browser build hosts are Windows x64 and Linux x64.'}
+    $env:EMSDK=[IO.Path]::GetFullPath($EmsdkRoot)
+    $taskEmcc=Join-Path $env:EMSDK ('upstream/emscripten/'+$(if($IsWindows){'emcc.bat'}else{'emcc'}))
+    $env:EMSDK_NODE=Join-Path $env:EMSDK ('node/18.20.3_64bit/bin/'+$(if($IsWindows){'node.exe'}else{'node'}))
+    $env:EMSDK_PYTHON=if($IsWindows){Join-Path $env:EMSDK 'python/3.9.2-nuget_64bit/python.exe'}else{(Get-Command python3 -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source}
+    foreach($taskTool in @($taskEmcc,$env:EMSDK_NODE,$env:EMSDK_PYTHON)){if(-not(Test-Path -LiteralPath $taskTool -PathType Leaf)){throw ('Pinned Emscripten tool missing: '+$taskTool)}}
+    $env:PATH=(Join-Path $env:EMSDK 'upstream/emscripten')+[IO.Path]::PathSeparator+$env:PATH
+    $taskEmccVersion=@(& $taskEmcc --version)
+    if($LASTEXITCODE-ne0-or$taskEmccVersion[0]-notmatch('^emcc .* '+[regex]::Escape($taskProfile.emscriptenVersion)+'(?:\s|$)')){throw 'Pinned Emscripten version mismatch.'}
+}
+function Set-WebGpuEnvironment([string]$Root,[string]$Dotnet='', [string]$EmsdkRoot='') {
     $taskHost=Find-WebGpuTool $Root '.tools/dotnet/dotnet.exe' $Dotnet
     $taskProfile=Get-Content -LiteralPath (Join-Path $Root 'eng/webgpu-toolchain.json') -Raw|ConvertFrom-Json
     $taskVersion=& $taskHost --version;if($LASTEXITCODE-ne0-or$taskVersion-cne$taskProfile.sdkVersion){throw 'WebGPU requires the fixed .NET SDK.'}
     $env:DOTNET_CLI_HOME=Join-Path $Root '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $Root '.cache/nuget/packages';$env:NUGET_HTTP_CACHE_PATH=Join-Path $Root '.cache/nuget/http'
     $env:DOTNET_NOLOGO='1';$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1';$env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:MSBuildEnableWorkloadResolver='false'
-    $env:EMSDK=Join-Path $Root '.tools/emsdk'
-    if(-not(Test-Path -LiteralPath (Join-Path $env:EMSDK 'upstream/emscripten/emcc.bat'))){throw 'WebGPU Emscripten is missing. Run eng/engine.ps1 webgpu setup.'}
-    $env:PATH=(Join-Path $env:EMSDK 'upstream/emscripten')+';'+$env:PATH
-    $env:EMSDK_NODE=Join-Path $env:EMSDK 'node/18.20.3_64bit/bin/node.exe';$env:EMSDK_PYTHON=Join-Path $env:EMSDK 'python/3.9.2-nuget_64bit/python.exe'
-    $taskEmccVersion=& (Join-Path $env:EMSDK 'upstream/emscripten/emcc.bat') --version
-    if($LASTEXITCODE-ne0-or$taskEmccVersion[0]-notmatch ('^emcc .* '+[regex]::Escape($taskProfile.emscriptenVersion)+'(?:\s|$)')){throw 'WebGPU requires the pinned Emscripten version. Run webgpu setup.'}
+    Set-WebGpuEmscriptenEnvironment $Root $EmsdkRoot
     [xml]$taskBrowserProject=Get-Content -LiteralPath (Join-Path $Root 'src/Engine.Gameplay.Browser/Engine.Gameplay.Browser.csproj') -Raw
     if($taskBrowserProject.Project.PropertyGroup.LlvmCompilerVersion-cnotcontains$taskProfile.compilerVersion){throw 'WebGPU compiler package and toolchain profile disagree.'}
     return $taskHost

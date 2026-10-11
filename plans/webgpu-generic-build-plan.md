@@ -190,3 +190,17 @@ Shadowに続くowned baked Cube・共通IBL工程は下記のとおり実装済�
 実GPU／画面／IBL数値radiance／seam／画質／GPU時間／driver memoryは未検証。今回IBL fixtureはMotion／static reuseを有効にしていないため、それらとの同時使用rollbackは別途確認が必要。既存Motion／reuseの独立検証は統合577項目に含む。新Windows共通adapter、Scene probe capture／更新は後続とする。
 
 次の最小工程は、一般C# Gameを既存NativeAOT WASMへbuildし、共通Plan／Scene／AssetsとまとめるBrowser Host／公開SDKの接続。Scene clock・Camera・author Uniform更新を同じ契約で渡し、失敗した更新で成功済み描画状態を進めないことを確認する。その後にScene probe producer、海の共通Shader／Compute接続を進める。
+
+## 汎用 Browser Render Game／公開SDKの接続
+
+2026-10-11、`IBrowserRenderGame` の静的factory、候補更新C ABI、共通Plan／Scene／Assetsと合わせる `render-game-webgpu-v1` Host／三IL binary SDKを実装した。契約は [Browser Render Game](../spec/webgpu-render-game-v1.md)、証拠は [completion.json](../artifacts/webgpu-linux/browser-host-20261011/completion.json)。実NativeAOT WASMの確認は下記のネットワーク制約で未完了。
+
+- C#が所有するstate／clock／Camera／既存instance／author Uniformの候補を、real executorの成功後にのみ受理する。成功Commitはallocation 0、module再評価なし。失敗時は同じ所有候補をretry、またはdiscardできる。古いsequenceと処理中Disposeを拒否する。Uniform batch全体の事前検査とNonMotion候補History resetで、成功済みfrontを保持し既存二本の資源予算を維持する。
+- `browser-render.json` の時計指定は明示で、全HistoryClockを自動time更新しない。実Motion publicationのtimeのみ指定でき、rejectFrameは0を維持する。Gameの動的patchはstatic Mesh／Material／caster／Motion identityを保持する。
+- Linux x64／Windows x64のLLVM host packageを選択し、.NET／Emscripten／Nodeのportable path、SDK/Game相対path、fixed global.json、成功Restoreだけのlock固定を接続した。SDK source snapshotとContent／RenderingをCompileから除外し、三IL・全payload hash／inventory・profile bindingを検証する。通常CLIからbound SDK Gameのpublishを呼べる。
+- [CoreCLR/C ABI18項目](../artifacts/webgpu-linux/browser-host-20261011/coreclr-first/coreclr.json)、[Node592項目](../artifacts/webgpu-linux/browser-host-20261011/node-final.json)、[SDK境界22項目](../artifacts/webgpu-linux/browser-host-20261011/sdk-boundaries-complete/report.json)、[wrapper再試行2項目](../artifacts/webgpu-linux/browser-host-20261011/wrapper-retry.json)が成功した。SDK検証は実三DLL／実Cook payloadとMSBuild Compile評価を使い、Native bytesは明示fixtureで未実行。NodeのGame15項目は592に含む。既存Motion／Shadow／IBL等の独立検証も592に含むが、Game候補とそれらの同時使用rollbackは別途確認する。
+- Linux Emscripten 3.1.56 install／version確認とengine IL buildは成功、build警告／error0。共通描画の[通常公開](../artifacts/webgpu-linux/browser-host-20261011/published-rendering/build-report.json)はcompile／process0／0、source12moduleとmainがbyte一致した。SDK exportはfeedに存在する固定LLVM nupkgの303転送先でproxy CONNECT 403となり、成功SDK出力を公開していない。
+
+環境設定案へ、既存設定を保持してEmscripten setup／再開手順と実許可domainを保存した。Review/SaveとPublishが適用に必要。ネットワーク適用後、新規outputでSDK export／Game publishし、`eng/verify-webgpu-render-runtime.cjs` で実WASMとCoreCLRのproposal／C ABI同値を確認する。画面・実GPU・性能・Windows host・Game固有のAOT互換性は未確認。初回のfixture cleanup、古いLayer fixture選択、Python path列挙、失敗Restore由来のlock不整合と403の記録は残している。
+
+次は実WASM確認の完了、Scene reflection-probe capture／更新producer、その後に海の共通Shader／Compute接続とする。

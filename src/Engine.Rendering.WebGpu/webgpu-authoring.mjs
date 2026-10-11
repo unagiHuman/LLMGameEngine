@@ -216,7 +216,7 @@ class Owner {
     const r={id,width,height,channels:count,bytes,lifetime,front:this.buffer(id+'-accepted',bytes,usage)};
     r.back=lifetime==='FrameTransient'?r.front:this.buffer(id+'-candidate',bytes,usage);this.resources.set(id,r);return r;
   }
-  current(id) { const r=this.resources.get(id);if(!r)throw fail('WEBGPU_AUTHORING_RESOURCE',id);return r.history?(this.frameHistoryReset?.has(id)?r.initial:r.front):this.reuse?.reusedResources.has(id)?r.front:r.back; }
+  current(id) { const r=this.resources.get(id);if(!r)throw fail('WEBGPU_AUTHORING_RESOURCE',id);return r.history?(this.frameHistoryReset?.has(id)?r.initial||r.back:r.front):this.reuse?.reusedResources.has(id)?r.front:r.back; }
   async module(code,label) {
     const module=this.device.createShaderModule({label,code}),info=await module.getCompilationInfo();
     const errors=info.messages.filter(x=>x.type==='error').map(x=>x.lineNum+':'+x.linePos+' '+x.message);
@@ -337,15 +337,20 @@ class Owner {
     }else this.resetHistory(viewOnly,reason);
   }
   beginHistoryFrame(motion) {
-    this.frameHistoryReset=new Set();if(!motion)return;
+    this.frameHistoryReset=new Set();this.frameResetReason=null;
+    if(!motion){
+      if(this.pendingHistoryReset){const {reason,viewOnly}=this.pendingHistoryReset;this.frameResetReason=reason;for(const r of this.histories)if(!viewOnly||r.definition.resetScope==='View')this.frameHistoryReset.add(r.id);}
+      return;
+    }
     if(!motion.discontinuity)return;
+    this.frameResetReason=motion.observation.resetReason;
     const viewOnly=!motion.fullHistoryReset&&(this.pendingHistoryReset?.viewOnly??this.histories.some(r=>r.definition.resetScope==='View'));
     for(const r of this.histories)if(!viewOnly||r.definition.resetScope==='View')this.frameHistoryReset.add(r.id);
   }
   commitHistoryFrame(motion) {
     if(this.frameHistoryReset?.size)this.generation++;
     for(const r of this.histories){
-      if(this.frameHistoryReset?.has(r.id)){r.generation++;r.frames=0;r.resetReason=motion.observation.resetReason;}
+      if(this.frameHistoryReset?.has(r.id)){r.generation++;r.frames=0;r.resetReason=this.frameResetReason;}
       r.frames++;r.valid=true;
     }
     this.pendingHistoryReset=null;
@@ -468,6 +473,28 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     finally { try{if(scopes){await this.device.popErrorScope();await this.device.popErrorScope();}}finally{this.applying=false;} }
   }
   setUniform(id,name,values) { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.setUniform(id,name,values); }
+  /** Stage a complete game update without overwriting accepted History. Commit author values with the successful frame. */
+  async drawUpdate(frame,updates=[],present=true) {
+    if(this.dead||this.disposed)throw fail('WEBGPU_AUTHORING_STOPPED');
+    if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');
+    const owner=this.authoring;if(!owner)throw fail('WEBGPU_AUTHORING_NOT_READY');
+    if(!Array.isArray(updates)||updates.length>96||typeof present!=='boolean')throw fail('WEBGPU_AUTHORING_UNIFORM');
+    if(this.canvas.width!==owner.width||this.canvas.height!==owner.height)throw fail('WEBGPU_AUTHORING_RESIZE_REQUIRES_REBUILD');
+    const staged=new Map(),previous=new Map(),seen=new Set();let appearance=false;
+    for(const update of updates){
+      if(!update||Object.keys(update).sort().join()!=='name,passId,values')throw fail('WEBGPU_AUTHORING_UNIFORM');
+      const {passId,name,values}=update,p=owner.passes.get(passId),u=p?.metadata.uniforms.find(x=>x.name===name),key=passId+'/'+name;
+      if(!u||seen.has(key)||!Array.isArray(values)||values.length!==u.count||!values.every(finite))throw fail('WEBGPU_AUTHORING_UNIFORM');seen.add(key);
+      if(!staged.has(p)){previous.set(p,p.uniforms);staged.set(p,{...p.uniforms});}
+      staged.get(p)[name]=values.slice();
+      if(!values.every((v,i)=>Object.is(v,p.uniforms[name][i]))&&!(p.recipe.historyClocks||[]).includes(name)&&!(p.recipe.numericHistoryInputs||[]).includes(name))appearance=true;
+    }
+    const pending=owner.pendingHistoryReset,reset=owner.frameHistoryReset,reason=owner.frameResetReason;
+    for(const [p,values] of staged)p.uniforms=values;
+    if(appearance&&!owner.motionTable){const viewOnly=owner.histories.some(r=>r.definition.resetScope==='View');if(!pending||!viewOnly)owner.pendingHistoryReset={reason:'appearance-change',viewOnly};}
+    try{return await this.drawOwned(owner,frame,present);}
+    catch(error){for(const [p,values] of previous)p.uniforms=values;owner.pendingHistoryReset=pending;owner.frameHistoryReset=reset;owner.frameResetReason=reason;throw error;}
+  }
   resetHistory(reason='explicit') { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.requestHistoryReset(reason); }
   resetViewHistory(reason='camera-cut') { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.requestHistoryReset(reason,true); }
   resetComputeReuse(id) { if(this.busy||this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');if(!this.authoring)throw fail('WEBGPU_AUTHORING_NOT_READY');this.authoring.reuse.reset(id); }
@@ -493,6 +520,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       if(owner.gbuffer||owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       const motion=owner.motionTable?prepareMotionFrame(this,owner,frame):null;
       owner.beginHistoryFrame(motion);
+      // NonMotion reset reads the existing candidate History buffer as its seed. Accepted front stays untouched.
+      for(const r of owner.histories)if(owner.frameHistoryReset.has(r.id)&&!r.initial)this.device.queue.writeBuffer(r.back,0,owner.initialData(r));
       owner.reuse.begin();
       const packet=new ArrayBuffer(32*160),floats=new Float32Array(packet),uints=new Uint32Array(packet);
       for(let i=0;i<frame.instances.length;i++){const x=frame.instances[i];if(!Array.isArray(x.values)||x.values.length!==40||!x.values.every(finite)||!Number.isInteger(x.objectId)||x.objectId<1||x.objectId>0xffffffff)throw fail('WEBGPU_AUTHORING_INSTANCE');floats.set(x.values,i*40);uints[i*40+36]=x.objectId;const g=owner.safe.get(x.meshId);if(g)this.rigid(x.values);if(!this.meshes.some(m=>m.name===x.meshId))throw fail('WEBGPU_AUTHORING_MESH',x.meshId);if(this.sceneAssets&&!this.sceneAssets.materials.has(x.materialId))throw fail('WEBGPU_AUTHORING_MATERIAL',x.materialId);}

@@ -9,9 +9,10 @@ import {ComputeReuseState,validateComputeReusePlan} from '../src/Engine.Renderin
 import {currentViewUniforms} from '../src/Engine.Rendering.WebGpu/webgpu-view.mjs';
 import {validateScenePacket,validateSceneAgainstPlan,WebGpuSceneResources} from '../src/Engine.Rendering.WebGpu/webgpu-scene.mjs';
 import {shadowUniformValues,shadowKinds} from '../src/Engine.Rendering.WebGpu/webgpu-shadows.mjs';
+import {BrowserRenderHost} from './webgpu-sdk/render-game-host.mjs';
 
 const options=new Map();for(let i=2;i<process.argv.length;i+=2)options.set(process.argv[i],process.argv[i+1]);
-if(!options.get('--site')||!options.get('--output'))throw new Error('Use --site <verified-site> [--gbuffer-site <focused-site>] [--uv-site <focused-site>] [--motion-site <focused-site>] [--layer-site <focused-site>] [--lighting-site <focused-site>] [--cube-site <focused-site>] [--shadow-site <focused-site>] [--ibl-site <focused-site>] [--focus gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube|shadow|ibl] --output <new-report.json>');
+if(!options.get('--site')||!options.get('--output'))throw new Error('Use --site <verified-site> [--gbuffer-site <focused-site>] [--uv-site <focused-site>] [--motion-site <focused-site>] [--layer-site <focused-site>] [--lighting-site <focused-site>] [--cube-site <focused-site>] [--shadow-site <focused-site>] [--ibl-site <focused-site>] [--game-site <focused-site>] [--focus gbuffer|gbuffer-uv|geometry-motion|layer|lighting|cube|shadow|ibl|game] --output <new-report.json>');
 const site=resolve(options.get('--site')),output=resolve(options.get('--output'));
 const gbufferSite=resolve(options.get('--gbuffer-site')||site);
 const uvSite=options.get('--uv-site')?resolve(options.get('--uv-site')):null;
@@ -21,7 +22,8 @@ const lightingSite=options.get('--lighting-site')?resolve(options.get('--lightin
 const cubeSite=options.get('--cube-site')?resolve(options.get('--cube-site')):null;
 const shadowSite=options.get('--shadow-site')?resolve(options.get('--shadow-site')):null;
 const iblSite=options.get('--ibl-site')?resolve(options.get('--ibl-site')):null;
-const focus=options.get('--focus');if(focus&&!['gbuffer','gbuffer-uv','geometry-motion','layer','lighting','cube','shadow','ibl'].includes(focus))throw new Error('Unsupported --focus');
+const gameSite=options.get('--game-site')?resolve(options.get('--game-site')):null;
+const focus=options.get('--focus');if(focus&&!['gbuffer','gbuffer-uv','geometry-motion','layer','lighting','cube','shadow','ibl','game'].includes(focus))throw new Error('Unsupported --focus');
 if(existsSync(output))throw new Error('Use a new report path.');
 const checks=[],check=(name,passed,detail)=>{checks.push({name,passed,detail});if(!passed)throw new Error(name);};
 const load=path=>JSON.parse(readFileSync(path,'utf8'));
@@ -245,7 +247,7 @@ try {
   }
 
   const recordGBufferCheck=check;
-  for(const uvVariant of ['geometry-motion','layer','lighting','cube','shadow','ibl'].includes(focus)?[]:focus==='gbuffer-uv'?[true]:focus==='gbuffer'?[false]:[false,...(uvSite?[true]:[])]){
+  for(const uvVariant of ['geometry-motion','layer','lighting','cube','shadow','ibl','game'].includes(focus)?[]:focus==='gbuffer-uv'?[true]:focus==='gbuffer'?[false]:[false,...(uvSite?[true]:[])]){
   const check=(name,passed,detail)=>recordGBufferCheck(uvVariant?name.replace(/^gbuffer-/, 'gbuffer-uv-'):name,passed,detail);
   const fixtureRoot=uvVariant?(uvSite||site):gbufferSite,fixture=uvVariant?'gbuffer-uv':'gbuffer';
   const gbufferFile=join(fixtureRoot,fixture,'authoring.manifest.json'),gbufferManifest=load(gbufferFile);
@@ -1032,6 +1034,45 @@ try {
       }
       await o.dispose();await test.host.sceneAssets.dispose();check('ibl-alternate-cleanup/'+fixture,test.host.owned.size===0&&test.host.resourceBytes.size===0);
     }
+  }
+  if(focus==='game'||!focus&&gameSite){
+    const root=gameSite||site,file=join(root,'ibl','authoring.manifest.json'),manifest=load(file),validated=await validateScenePacket(load(join(root,'ibl','scene.packet.json'))),frame=validated.scene.frame;
+    const f=fakeHost(),host=f.host;host.canvas.width=97;host.canvas.height=65;let deviceDestroyed=false;host.context.unconfigure=()=>{};host.device.destroy=()=>deviceDestroyed=true;
+    const scene=new WebGpuSceneResources(host,validated);await scene.initialize();host.sceneAssets=scene;host.meshes=scene.meshes;
+    const owner=await host.prepare(manifest,pathToFileURL(file));host.authoring=owner;owner.receiptValid=async()=>{};await host.drawOwned(owner,frame,false);
+    const pass=owner.passes.get('lighting'),baseIntensity=pass.uniforms.intensity[0],snap=()=>({frames:owner.frames,generation:owner.generation,history:JSON.stringify(host.inspectHistory()),uniforms:JSON.stringify([...owner.passes.values()].map(p=>p.uniforms)),fronts:[...owner.resources.values()].map(r=>[r,r.front,r.front.bytes.slice()]),owned:host.owned.size,bytes:host.memory()});
+    const held=s=>owner.frames===s.frames&&owner.generation===s.generation&&JSON.stringify(host.inspectHistory())===s.history&&JSON.stringify([...owner.passes.values()].map(p=>p.uniforms))===s.uniforms&&s.fronts.every(([r,b,data])=>r.front===b&&sameBytes(b.bytes,data))&&host.owned.size===s.owned;
+    check('game-nonmotion-history-has-two-copies-without-extra-seed',owner.histories.length===1&&owner.histories.every(h=>!h.initial&&h.front!==h.back&&h.frames===1));
+    for(const failure of ['scope','receipt']){
+      const before=snap();if(failure==='scope')host.device.nextScopeError=true;let calls=0,error;owner.receiptValid=async()=>{if(failure==='receipt'&&++calls===2)throw new Error('game-injected-receipt');};
+      try{await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[baseIntensity+.01]}],false);}catch(e){error=e.message;}finally{owner.receiptValid=async()=>{};}
+      check('game-batch-failure-preserves-history-bytes-uniforms-and-budgets/'+failure,!!error&&held(before),error);
+      await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[baseIntensity+.01]}],false);
+      check('game-batch-retry-commits-reset-once/'+failure,owner.frames===before.frames+1&&owner.generation===before.generation+1&&owner.histories.every(h=>h.frames===1&&h.resetReason==='appearance-change')&&pass.uniforms.intensity[0]===baseIntensity+.01&&host.owned.size===before.owned);
+      // Change appearance on the next iteration as well.
+      await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[baseIntensity]}],false);
+    }
+    const beforeBad=snap(),writes=f.writes.length;let bad;
+    try{await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[.3]},{passId:'lighting',name:'missing',values:[1]}],false);}catch(e){bad=e.message;}
+    check('game-batch-prevalidates-all-uniforms-before-writing',bad==='WEBGPU_AUTHORING_UNIFORM'&&held(beforeBad)&&f.writes.length===writes,bad);
+    // This C ABI model exercises JS/GPU coordination. Actual C# function pointers are tested by RenderProbe; it is not a WASM execution claim.
+    let accepted='0',tick=0,time=0,sequence=0,pending=null;const stats={prepares:0,commits:0,discards:0},strings=new Map(),module={HEAPU8:new Uint8Array(1048578),_engine_alloc:()=>1,_engine_free(){},UTF8ToString:p=>strings.get(p),_engine_render_init:()=>1,_engine_render_sequence:()=>pending?.sequence||0,_engine_render_proposal:()=>{strings.set(2,JSON.stringify(pending));return 2;},_engine_render_error:()=>{strings.set(3,'model-error');return 3;},_engine_render_state:()=>{strings.set(4,accepted);return 4;},_engine_render_dispose:()=>1,
+      _engine_render_prepare(p,n){if(pending)return 0;const input=JSON.parse(new TextDecoder().decode(this.HEAPU8.subarray(p,p+n))),camera=input.frameUniform.slice(),instance=frame.instances[0],values=instance.values.slice();camera[32]+=.01;values[12]+=.125;
+        pending={schemaVersion:1,sequence:++sequence,tick:tick+1,timeSeconds:time+input.deltaSeconds,state:String(Number(accepted)+1),frameUniform:camera,instances:[{objectId:instance.objectId,values}],uniforms:[{passId:'lighting',name:'intensity',values:[.002]}]};stats.prepares++;return 1;},
+      _engine_render_commit(s){if(pending?.sequence!==s)return 0;accepted=pending.state;tick=pending.tick;time=pending.timeSeconds;pending=null;stats.commits++;return 1;},_engine_render_discard(s){if(pending?.sequence!==s)return 0;pending=null;stats.discards++;return 1;}};
+    const game=new BrowserRenderHost(module,host,frame),proposal=game.prepare(.1,[{name:'KeyA',value:1}]),beforeGame=snap();host.device.nextScopeError=true;let error;
+    try{await game.draw(false);}catch(e){error=e.message;}
+    check('game-failed-draw-keeps-pending-csharp-state-clock-and-accepted-gpu',!!error&&game.state()==='0'&&game.tick===0&&game.timeSeconds===0&&game.pending.proposal.sequence===proposal.sequence&&held(beforeGame));
+    let rejected=false;try{game.prepare(.1,[]);}catch{rejected=true;}check('game-rejects-second-evaluation-while-proposal-pending',rejected&&stats.prepares===1);
+    module.HEAPU8=new Uint8Array(2097156);strings.set(2,'changed-after-wasm-memory-growth');await game.draw(false);
+    check('game-retry-uses-owned-proposal-and-commits-state-clock-once',stats.prepares===1&&stats.commits===1&&game.state()==='1'&&game.tick===1&&game.timeSeconds===.1&&game.pending===null&&game.frame.uniform[32]===frame.uniform[32]+.01);
+    check('game-instance-patch-retains-static-identities',JSON.stringify({...game.frame.instances[0],values:frame.instances[0].values})===JSON.stringify(frame.instances[0])&&game.frame.instances[0].values[12]===frame.instances[0].values[12]+.125);
+    game.prepare(.1,[]);game.discard();check('game-discard-does-not-advance-accepted-state-or-clock',stats.discards===1&&game.state()==='1'&&game.tick===1&&game.timeSeconds===.1);
+    game.prepare(.1,[]);let release;const gate=new Promise(r=>release=r);owner.receiptValid=async()=>await gate;const drawing=game.draw(false);let busyDispose=false;
+    try{await game.dispose();}catch(e){busyDispose=e.message==='BROWSER_RENDER_BUSY';}check('game-serializes-disposal-during-inflight-gpu-work',busyDispose&&game.busy&&stats.commits===1);release();await drawing;owner.receiptValid=async()=>{};
+    check('game-inflight-commit-updates-candidate-once',game.tick===2&&game.timeSeconds===.2&&stats.commits===2);
+    host.dead=true;const beforeStopped=snap();let stopped;try{await host.drawUpdate(frame,[],false);}catch(e){stopped=e.message;}check('game-device-loss-stops-update-before-mutation',stopped==='WEBGPU_AUTHORING_STOPPED'&&held(beforeStopped));
+    await game.dispose();check('game-disposal-reclaims-render-owner-scene-and-resources',game.dead&&deviceDestroyed&&host.owned.size===0&&host.resourceBytes.size===0);
   }
   if(!focus){
   const reuseFile=join(site,'compute-reuse','authoring.manifest.json'),reuseManifest=load(reuseFile);

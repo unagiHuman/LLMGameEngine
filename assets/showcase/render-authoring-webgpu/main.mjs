@@ -8,7 +8,7 @@ const canvas=document.querySelector('#view'),status=document.querySelector('#sta
 const diagnostic=new URLSearchParams(location.search).has('verify');if(diagnostic){canvas.style.width='97px';canvas.style.height='65px';}
 const verifyButton=document.querySelector('#verify'),diagnostics=document.querySelector('#diagnostics'),reportView=document.querySelector('#report');if(diagnostic){verifyButton.hidden=false;diagnostics.hidden=false;}
 const renderer=new WebGpuAuthoringRenderer(canvas,report),manifestUrl=new URL('plan/authoring.manifest.json',document.baseURI);
-const scene=await (await fetch('scene.json')).json(),frame=[2,3,4].includes(scene.schemaVersion)?scene.scene.frame:scene.frame;
+const scene=await (await fetch('scene.json')).json(),frame=[2,3,4,5].includes(scene.schemaVersion)?scene.scene.frame:scene.frame;
 const check=(name,ok,details=null)=>{report.checks.push({name,passed:!!ok,...(details===null?{}:{details})});if(!ok)throw new Error('CHECK_FAILED: '+name);};
 const close=(a,b,tolerance=1e-5)=>a.length===b.length&&a.every((v,i)=>Math.abs(v-b[i])<=tolerance);
 const repeated=(v,n)=>Array.from({length:n},()=>v).flat();
@@ -16,7 +16,7 @@ const expectReject=async(name,fn,code)=>{let error='';try{await fn();}catch(e){e
 let manifest;
 function showReport(){reportView.textContent=JSON.stringify(report,null,2);const link=document.querySelector('#report-download');if(link.href)URL.revokeObjectURL(link.href);link.href=URL.createObjectURL(new Blob([reportView.textContent],{type:'application/json'}));link.download='webgpu-report.json';link.hidden=false;}
 try{
-  await renderer.initialize();manifest=await loadAuthoringManifest(manifestUrl);if([2,3,4].includes(scene.schemaVersion))await renderer.applyScene(scene,manifest,manifestUrl);else await renderer.apply(manifest,manifestUrl,frame);await renderer.draw(frame);
+  await renderer.initialize();manifest=await loadAuthoringManifest(manifestUrl);if([2,3,4,5].includes(scene.schemaVersion))await renderer.applyScene(scene,manifest,manifestUrl);else await renderer.apply(manifest,manifestUrl,frame);await renderer.draw(frame);
   report.status='ready';status.textContent='WebGPUで描画しました。';step.disabled=false;reset.disabled=false;verifyButton.disabled=false;
 }catch(error){report.status='failed';report.failure=String(error.stack||error);status.textContent=report.failure;await renderer.dispose();showReport();}
 step.onclick=async()=>{step.disabled=true;try{if(renderer.authoring.passes.get('counter')?.uniforms.step)renderer.setUniform('counter','step',[0,0,0,0]);await renderer.draw(frame);status.textContent='一コマ進めました。';}catch(e){status.textContent=e.message;}finally{step.disabled=false;}};

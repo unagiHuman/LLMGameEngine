@@ -33,6 +33,7 @@ foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskSite 'Content') 
 '<Project />'|Set-Content -LiteralPath (Join-Path $taskStage 'templates/gravity-gate/Directory.Build.props') -Encoding utf8NoBOM
 '<Project />'|Set-Content -LiteralPath (Join-Path $taskStage 'templates/gravity-gate/Directory.Build.targets') -Encoding utf8NoBOM
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-sdk/sdk.cjs') 'tools/sdk.cjs'
+Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'private/webgpu-environment.ps1') 'tools/webgpu-environment.ps1'
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-sdk/Browser.props') 'build/Browser.props'
 foreach($taskName in @('new-game.ps1','build-game.ps1')){Copy-BrowserSdkFile (Join-Path $PSScriptRoot ('webgpu-sdk/'+$taskName)) $taskName}
 Copy-BrowserSdkFile (Join-Path $PSScriptRoot 'webgpu-preview.cjs') 'preview.cjs'
