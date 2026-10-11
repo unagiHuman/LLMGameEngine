@@ -1,5 +1,7 @@
 # 海岸の参照画質へ向けた制作順の再調整
 
+2026-10-11：[白波の細部・内部陰影と着水泡の拡幅](ocean-whitewater-shore-progress.md)を順に制作した。wrapを弱めすぎて直射Sunが零になる暗いv1/v2は退け、白さを保つ2.5Yと局所cavity応答、同rest座標の孔を使う。Impact支持はwet条件を保ち岸側3m／patch後2.3秒へ拡幅。[8秒実録画](../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)では薄い岸泡が延びる一方、白い面・筋・丸い塊が残る。参考画質は未受理。次はfolded surface metricの細部、自然な分裂／薄層輪郭・sprayを優先し、水光学／太陽反射・空／雲群の残務も保持する。GPU22.490ms／安定60未達。v4測定とv5公開Sourceを分ける。以下は履歴。
+
 2026-10-11：[同packetの局所崩れ・着水泡](ocean-crest-breakup-progress.md)を制作。[8秒実録画](../artifacts/ocean-crest-breakup/recording-v2/preview.gif)は波頭の局所低下を示すが、白い壁状の面・筋と塊状の輪郭、砂浜へ広がる泡は未受理。次は白波面の細部／内部陰影→着水泡の広がり・消散を仕上げる。作者のImpact出生は実衝突／独立泡体積ではなく、数学的確認を参考品質の合格へ読み替えない。露出・同Sun／Sky・3Y泡照明を維持し、空／雲／反射の残務も保持する。GPU22.412ms、長期60と初回候補待ちは残務。以下は履歴。
 
 2026-10-11：[肩・内側lipとfresh泡UV](ocean-crest-roll-progress.md)を同海面の公開C#で更新した。[8秒実録画](../artifacts/ocean-crest-roll/recording-v1/preview.gif)では肩が丸くなる一方、白い壁状の面・筋が残り参考画質は未受理。次は輪郭の不規則な破断と着水泡を同packetで制作し、内部遮蔽と過剰な白い面も切り分ける。Sun／Sky／泡3Y／露出は維持し、光量増加を形状の完成として扱わない。空・雲・太陽反射の残務、GPU約20ms／長期60と初回候補待ちの課題を保持する。以下は履歴。

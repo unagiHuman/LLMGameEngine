@@ -1,5 +1,7 @@
 # 海のブラッシュアップ制作ロードマップ
 
+2026-10-11：[白波の細部・内部陰影→岸への着水泡](ocean-whitewater-shore-progress.md)を同Continuousの公開C#で調整した。局所cavity近似と光学密度を整え、現在wetのImpact支持を広げ、既存History／flowで残留泡を運ぶ。実v4共有480／Camera移動・回収、24Pass／4History、GPU22.490ms。[8秒実録画](../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)には白灰色の波頭と岸へ延びる薄い白い部分が出るが、広い面・筋と塊状輪郭が残る。参考品質を受理しない。次の主制作はfolded surface metricへの細部輸送→岸泡の自然な分裂・薄層輪郭とspray。選択的foam Shadow／透過Shadow、B2/B3全体とB4〜B6、保存容量／長期60の残務を維持。以下は履歴。
+
 2026-10-11：[不規則な崩れと着水泡の出生](ocean-crest-breakup-progress.md)。同Continuous packetの四つの非重複patchを順に下げ、実lip／fresh支持と高さの積微分を共有し、Impactを薄wetの既存History／flowへ接続した。最終実1080p共有480・回収、24Pass／4History・19製品再利用。不要式を省きGPU26.043→22.412msだが旧rollより費用が残る。白い面・縦筋、塊状輪郭と砂浜へ広がる泡は画質未受理。次は白波面の細部／内部陰影→着水泡の広がり・消散、同一本の波の画面を優先する。B2／B3全体の品質受理、砕波solver・独立泡体積、surface metric／Geometry細波、B4〜B6・参考品質／長期60は残務。以下は履歴。
 
 2026-10-11：[波頭の肩と内側lipの制作](ocean-crest-roll-progress.md)。Continuousの同海面で独立したY/Z profileとfresh rest座標を接続し、1080p共有480／Camera移動・回収を確認。上端の丸さを増やしたが白い面と縦筋、内部の遮蔽・自然な巻き崩れは残る。次は同packetの不規則な輪郭破断→着水／砂浜へ広がる泡、その制作で白い面と内部遮蔽も切り分ける。C2断面の制作を独立泡体積・砕波solver・B2/B3全体の品質受理へ読み替えず、surface metric／Geometry細波・B4〜B6を維持。以下は履歴。

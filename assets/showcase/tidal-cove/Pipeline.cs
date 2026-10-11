@@ -1096,8 +1096,11 @@ internal sealed partial class TidalCovePipeline
             var core=g.Pow(coverage,g.Constant(.65f));
             float skyFloor=scene.ContinuousCrest ? ContinuousFoamSkyCavityMinimum : .86f;
             float sunFloor=scene.ContinuousCrest ? ContinuousFoamSunCavityMinimum : .70f;
-            incoming=g.Add(g.Scale(sky,g.Add(g.Constant(skyFloor),g.Scale(core,g.Constant(1-skyFloor)))),
-                g.Scale(solar,g.Add(g.Constant(sunFloor),g.Scale(core,g.Constant(1-sunFloor)))));
+            // Preserve the old literals, including float rounding, in other modes.
+            float skyGain=scene.ContinuousCrest ? 1-ContinuousFoamSkyCavityMinimum : .14f;
+            float sunGain=scene.ContinuousCrest ? 1-ContinuousFoamSunCavityMinimum : .30f;
+            incoming=g.Add(g.Scale(sky,g.Add(g.Constant(skyFloor),g.Scale(core,g.Constant(skyGain)))),
+                g.Scale(solar,g.Add(g.Constant(sunFloor),g.Scale(core,g.Constant(sunGain)))));
         }
         return g.Multiply(g.Constant(new Vector3(.82f, .87f, .88f), ShaderSemantic.LinearColor), incoming);
     }

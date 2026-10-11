@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11：[白波の細部・内部陰影→岸への着水泡](ocean-whitewater-shore-progress.md)／[制作仕様](../spec/ocean-whitewater-shore-v1.md)。孔・密度と同Sun／Skyの局所cavity応答を調整後、wet出生源の岸側fadeを1.8〜3m／patch後1.5〜2.3秒へ広げた。24Pass／4History・Engine19製品再利用、v4実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)。GPU22.490ms、白い面・筋と参考品質／安定60は残務。公開v5の旧モードliteral復元と8Present確認はv4実測から分ける。次はfolded surface metricの細部→岸泡の自然な分裂・薄層輪郭。以下は履歴。
+
 2026-10-11：[不規則な波頭崩れと着水泡](ocean-crest-breakup-progress.md)／[公開C#制作仕様](../spec/ocean-crest-breakup-v1.md)。同packetの四区間で高さ・lip・fresh泡を下げ、薄wetのImpact出生と岸向きflowを既存Historyへ接続。最終stage-v3／coastsun-v2、Engine19製品再利用、24Pass／4History、実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-crest-breakup/recording-v2/preview.gif)。不要式を省きGPU26.043→22.412ms、代表4画面RGBA一致。旧rollより費用は増え、白い面・筋と着水泡の広がり、参考品質・安定60は残務。次は白波の細部／内部陰影→岸へ広がる泡。以下は履歴。
 
 2026-10-11：[波頭の肩・内側lipと泡座標](ocean-crest-roll-progress.md)／[公開C#制作仕様](../spec/ocean-crest-roll-v1.md)。Continuous＋CoastalParametric＋Virtualの同海面でY/Z別C2断面とfresh rest座標を実装。4game入力変更／Engine19製品再利用、新4群CPU・実1080p共有480／Camera479・通常転送0・回収、24Pass／4History維持。[8秒実録画](../artifacts/ocean-crest-roll/recording-v1/preview.gif)。GPU20.006ms／Draw30.059ms・memory同量、初回407.928秒・安定60未達。肩は丸くなったが正面の白い面／筋・内部遮蔽と自然な破断は残り参考画質未受理。次は輪郭破断と着水泡。以下は履歴。
