@@ -51,6 +51,19 @@ public readonly record struct RiceGrainTimings(long Frequency, long Integration,
     public long CandidateCoverage { get; init; }
     public long ContactDiscovery { get; init; }
     public long ContactRows { get; init; }
+    // Finer, nested measurements. FinalRepair spans Preparation/Position/Geometry;
+    // none of these fields should be added to Total or their parent phases.
+    public long CoverageBuild { get; init; }
+    public long CoverageUpdate { get; init; }
+    public long CurrentDiscovery { get; init; }
+    public long FutureDiscovery { get; init; }
+    public long MotionGuard { get; init; }
+    public long FinalRepair { get; init; }
+    public long CoverageTreeBuild { get; init; }
+    public long CoverageTreeRefit { get; init; }
+    public long CoverageTreeQuery { get; init; }
+    public long PredictionIntegration { get; init; }
+    public long AdvanceIntegration { get; init; }
 }
 
 /// <summary>Explicit equal-capsule granular prototype. One unit is one centimetre, one Tick 1/64 second.

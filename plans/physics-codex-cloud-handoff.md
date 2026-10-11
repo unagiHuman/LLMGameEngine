@@ -1,5 +1,7 @@
 # 物理エンジンのCodex Cloud引継ぎ
 
+2026-10-11の最新は[同位置retryの幾何再利用](physics-rice-geometry-progress.md)／[契約](../spec/physics-rice-geometry-v1.md)。SphereAdaptiveのpair gapと鍋discovery sample／lazy normalを再利用し、pair gap評価を20.69%／26.23%削減。最終stage3の非trace平均21.711→21.117ms／24.296→23.287ms、全Save／29整数統計・既存派生work・品質を維持し、各自Replay32／Load16suffixはGeometryWorkも一致。新側43/64Tickが15.625ms超過で64Hz未達、前工程の同一DLL対照約15.8%差を踏まえ全Step速度利益は未確定。次は初期grid／Future候補rosterの訪問量削減、refitは約0.04msで優先度が低い。最終製品・計測範囲・原本は専用進捗へ。下記私有Build手順は継続使用し、以下の最新・次は前工程の履歴。
+
 2026-10-11の最新は[予測共有・整数AABB SIMDの進捗](physics-rice-simd-progress.md)／[契約](../spec/physics-rice-simd-v1.md)。Coverage→Futureのpending共有で追加配列・追加全Bodyループを除去、Adaptiveの整列AABBへAVX2を限定導入。計測付きcollector局所中央値は約半減、全Save／29統計・品質・再開・拒否保持・旧CCD一致。全Stepは初回短縮／二回目悪化、同一DLL対照も約15.8%差で全体速度利益は未確定、64Hz未達。次はtree query／refitと現在候補の幾何準備、大きなCPU尾の原因確認。基準23dbc2b・W09 warm保持・192source／製品／原本は専用進捗へ。下記私有Build手順を継続使用し、以下の最新・次は前工程の履歴。
 
 2026-10-11の最新は[候補証明・摩擦走査の進捗](physics-rice-adaptive-frontier-progress.md)／[契約](../spec/physics-rice-adaptive-frontier-v1.md)。dense Futureから直後guardへ必要集合を渡し、摩擦必要行と球pairの対称丸め積を再利用した。3184fc1との同条件平均21.667→20.262ms／23.977→23.043ms、全Save／29統計・品質・再開・拒否保持・旧CCD一致、64Hz未達。次は初回domain／refitと現在接触の幾何・witness準備。baselineは前工程の凍結製品、W09入力はwarm保持、最終製品・比較条件を専用進捗へ記録。以下の「候補証明／行準備を次」とする記述は前工程の履歴。

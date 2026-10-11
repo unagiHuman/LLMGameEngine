@@ -12,6 +12,9 @@ public sealed partial class RiceGrainWorld
         internal GrainVector Direction, WallVelocity;
         internal long TargetRaw, ImpulseRaw, InverseMassRaw;
         internal bool Prepared;
+        // Fills the existing trailing alignment space; the friend Probe checks
+        // the managed row size. Zero means no position-owned pair gap.
+        internal int GapEpoch;
     }
     private GrainSphereNormalRow[] sphereNormalRows = [];
     private int[] sphereFrictionRows = [];
@@ -22,6 +25,7 @@ public sealed partial class RiceGrainWorld
     {
         sphereNormalRows = new GrainSphereNormalRow[PersistentContactCapacity];
         sphereFrictionRows = new int[PersistentContactCapacity];
+        InitializeAdaptiveGeometry();
     }
 
     private static long SphereGapSpeedScale(GrainScalar dt)
@@ -51,6 +55,9 @@ public sealed partial class RiceGrainWorld
         if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportDirty[index] = true;
         ref var contact = ref workingPersistentContacts[index];
         ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
+        // Slot identities can differ after the accepted roster is reseeded.
+        // Keep the old coefficient/friction reset rule, invalidating only gap.
+        if (row.A != contact.A || row.B != contact.B) row.GapEpoch = 0;
         if (row.Direction != contact.Normal || (row.B >= 0) != (contact.B >= 0))
         {
             var arm = contact.Normal * F(Radius);
@@ -60,7 +67,9 @@ public sealed partial class RiceGrainWorld
             frictionPrepared[index] = false;
         }
         plane.A = row.A = contact.A; plane.B = row.B = contact.B;
-        long gap = PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, true, out row.WallVelocity);
+        long gap = SolverMode == RiceSolverMode.SphereAdaptive && contact.B >= 0
+            ? AdaptiveSpherePairGap(index, pose, ref contact, ref row, plane.ArmA, plane.ArmB, true)
+            : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, true, out row.WallVelocity);
         persistentGaps[index] = gap;
         row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw
             : (-F(Math.Min(0, gap + PositionSlop)) * response).Raw;
@@ -225,7 +234,9 @@ public sealed partial class RiceGrainWorld
         {
             int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
             ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
-            long gap = PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, false, out row.WallVelocity);
+            long gap = SolverMode == RiceSolverMode.SphereAdaptive && contact.B >= 0
+                ? AdaptiveSpherePairGap(index, pose, ref contact, ref row, plane.ArmA, plane.ArmB, false)
+                : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, false, out row.WallVelocity);
             persistentGaps[index] = gap;
             row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw : 0;
             SolveSphereNormal(index, GrainScalar.One, false);

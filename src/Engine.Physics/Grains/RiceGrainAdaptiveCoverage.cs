@@ -105,7 +105,8 @@ public sealed partial class RiceGrainWorld
             { adaptiveCoverageOverflowed = true; return false; }
             sphereSweeps.CopyTo(adaptiveCoverageDomains, 0);
             candidatePosition.CopyTo(adaptiveCoverageOrigins, 0);
-            BuildAdaptiveCoverageTree();
+            long treeProfile = ProfileStamp(); BuildAdaptiveCoverageTree();
+            profilingCoverageTreeBuild += ProfileElapsed(treeProfile);
             adaptiveCoverageInitialized = true;
             return true;
         }
@@ -155,14 +156,18 @@ public sealed partial class RiceGrainWorld
         if (expandedCount > Count / 8) adaptiveCoverageDenseExpansionBatches++;
         // All domains expand before any tree query. Monotone union refits are
         // complete before discovery, including expansion/expansion overlaps.
+        long refitProfile = ProfileStamp();
         for (int at = 0; at < expandedCount; at++)
             RefitAdaptiveCoverageLeaf(adaptiveCoverageExpandedBodies[at]);
+        profilingCoverageTreeRefit += ProfileElapsed(refitProfile);
         bool complete = true;
+        long queryProfile = ProfileStamp();
         for (int at = 0; at < expandedCount; at++)
         {
             if (QueryAdaptiveCoverageDomain(adaptiveCoverageExpandedBodies[at], ref added)) continue;
             complete = false; break;
         }
+        profilingCoverageTreeQuery += ProfileElapsed(queryProfile);
         if (added) pairRevision = unchecked(pairRevision + 1);
         sphereSweptPairs = true;
         if (!complete) adaptiveCoverageOverflowed = true;

@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-11：[球形米の同位置retry幾何再利用](physics-rice-geometry-progress.md)／[契約](../spec/physics-rice-geometry-v1.md)。Adaptiveのpair gapと鍋discovery sample／lazy normalを再利用し、pair gap評価20.69%／26.23%減。最終stage3の非trace平均21.711→21.117ms／24.296→23.287ms、全Save／29統計・既存work・品質を維持し、各自Replay32／Load16suffixはGeometryWorkも一致。43/64Tickが予算超過、64Hz未達。同一DLL対照約15.8%差を保持し、全Step速度利益は未確定。次は初期grid／Future候補rosterの訪問量削減、refitは約0.04ms。最終製品・原本は専用進捗へ。以下は履歴。
+
 2026-10-11：[球形米の予測共有・整数AABB SIMD](physics-rice-simd-progress.md)／[契約](../spec/physics-rice-simd-v1.md)。追加配列なしのpending共有とAdaptive限定AVX2。計測付きcollector局所中央値は約半減、全Save／29統計・品質・再開・拒否保持・旧CCD一致。全Step速度利益は未確定、44/64Tickが予算超過で64Hz未達。最終分布・悪化・同一DLL対照・192source／製品hashは専用進捗へ。以下は履歴。
 
 2026-10-11：[球形米の候補証明・摩擦行走査](physics-rice-adaptive-frontier-progress.md)／[契約](../spec/physics-rice-adaptive-frontier-v1.md)。期限失効subsetとdense Future→guard集合再利用、dense最小期限再構築の融合、摩擦必要行／対称応答を実装。全Save／29統計・品質・Replay／Load・拒否保持・旧CCDが一致。平均6.48%／3.89%短縮、41/64Tickが予算超過で64Hz未達。最終分布・初期p95悪化・製品hash・残負荷は専用進捗へ。以下は履歴。

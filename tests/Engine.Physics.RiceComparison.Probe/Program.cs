@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -40,6 +41,9 @@ try
     if (warm is not (0 or 16 or 32)) throw new ArgumentException("--warm must be 0, 16 or 32; 0 is for a smoke run.");
     if (measuredTicks is not (1 or 32)) throw new ArgumentException("--ticks must be 1 or 32; 1 is for a smoke run.");
     bool profile = bool.Parse(arguments.GetValueOrDefault("profile", "true"));
+    bool traceMarkers = bool.Parse(arguments.GetValueOrDefault("trace-markers", "false"));
+    RunStep runStep = Run;
+    if (traceMarkers) runStep = RunTraced;
     string comparison = arguments.GetValueOrDefault("comparison", "exact");
     if (comparison is not ("exact" or "quality")) throw new ArgumentException("--comparison must be exact or quality.");
     if (comparison == "exact" && (arguments.ContainsKey("baseline-solver") || arguments.ContainsKey("candidate-solver")))
@@ -55,16 +59,19 @@ try
     report["input"] = new { path = inputPath, bytes = input.Length, sha256 = Hash(input) };
     report["warmTicks"] = warm;
     report["collectTimings"] = profile;
+    report["traceMarkers"] = traceMarkers;
+    report["traceMarkerProvider"] = StepEvents.ProviderName;
+    report["traceMarkerScope"] = "Optional diagnostic StepStart(1)/StepStop(2), keyword 0x1, informational level. Product, phase, relativeTick and sequence identify warm, measured, replay and load-suffix calls. Markers surround Run outside its wall/CPU/allocation windows; marker intervals also contain the small Run bookkeeping. Marker and trace collection overhead can affect subsequent execution. Disabled selects the original Run without EventSource calls or additional clocks; traced runs are diagnostics, not untraced performance evidence.";
     report["comparison"] = comparison;
     report["tossAtRelativeTicks"] = tossAt.Order().ToArray();
     if (comparison == "quality")
     {
         RunQuality(baseline, candidate, input, Required(arguments, "baseline-solver"), Required(arguments, "candidate-solver"),
-            profile, warm, measuredTicks, tossAt, report, baselineSamples, candidateSamples, ref comparedWarmTicks, ref comparedMeasuredTicks);
+            profile, warm, measuredTicks, tossAt, runStep, report, baselineSamples, candidateSamples, ref comparedWarmTicks, ref comparedMeasuredTicks);
     }
     else
     {
-        RunExact(baseline, candidate, input, profile, warm, measuredTicks, tossAt, report,
+        RunExact(baseline, candidate, input, profile, warm, measuredTicks, tossAt, runStep, report,
             baselineSamples, candidateSamples, ref comparedWarmTicks, ref comparedMeasuredTicks);
     }
     report["status"] = "passed";
@@ -92,11 +99,11 @@ static Dictionary<string, string> ParseArguments(string[] args)
     for (int index = 0; index < args.Length; index += 2)
     {
         if (!args[index].StartsWith("--", StringComparison.Ordinal) || index + 1 == args.Length)
-            throw new ArgumentException("Usage: --baseline DIR --candidate DIR --input SPHERE_SNAPSHOT --output NEW_DIR [--warm 16|32] [--profile true|false] [--toss-at 0] [--comparison exact|quality] [--baseline-solver NAME --candidate-solver NAME] [--baseline-source LABEL] [--candidate-source LABEL]. Smoke only: --ticks 1 --warm 0.");
+            throw new ArgumentException("Usage: --baseline DIR --candidate DIR --input SPHERE_SNAPSHOT --output NEW_DIR [--warm 16|32] [--profile true|false] [--trace-markers true|false] [--toss-at 0] [--comparison exact|quality] [--baseline-solver NAME --candidate-solver NAME] [--baseline-source LABEL] [--candidate-source LABEL]. Smoke only: --ticks 1 --warm 0.");
         if (!result.TryAdd(args[index][2..], args[index + 1]))
             throw new ArgumentException("Duplicate argument: " + args[index]);
     }
-    string[] known = ["baseline", "candidate", "input", "output", "warm", "ticks", "profile", "toss-at", "baseline-source", "candidate-source", "comparison", "baseline-solver", "candidate-solver"];
+    string[] known = ["baseline", "candidate", "input", "output", "warm", "ticks", "profile", "trace-markers", "toss-at", "baseline-source", "candidate-source", "comparison", "baseline-solver", "candidate-solver"];
     if (result.Keys.Any(key => !known.Contains(key))) throw new ArgumentException("Unknown argument.");
     return result;
 }
@@ -137,21 +144,22 @@ static object Host()
         serverGc = System.Runtime.GCSettings.IsServerGC, latencyMode = System.Runtime.GCSettings.LatencyMode.ToString(), environment = env };
 }
 
-static void RunPair(World baseline, World candidate, bool toss, int tick, List<Sample>? baselineSamples, List<Sample>? candidateSamples)
+static void RunPair(World baseline, World candidate, bool toss, int tick, List<Sample>? baselineSamples,
+    List<Sample>? candidateSamples, RunStep runStep, string phase)
 {
     if ((tick & 1) == 0)
     {
-        Run(baseline, toss, tick, baselineSamples);
-        Run(candidate, toss, tick, candidateSamples);
+        runStep(baseline, toss, tick, baselineSamples, phase);
+        runStep(candidate, toss, tick, candidateSamples, phase);
     }
     else
     {
-        Run(candidate, toss, tick, candidateSamples);
-        Run(baseline, toss, tick, baselineSamples);
+        runStep(candidate, toss, tick, candidateSamples, phase);
+        runStep(baseline, toss, tick, baselineSamples, phase);
     }
 }
 
-static void Run(World world, bool toss, int tick, List<Sample>? samples)
+static void Run(World world, bool toss, int tick, List<Sample>? samples, string phase)
 {
     if (samples is null) { world.Step(toss); return; }
     long allocated = GC.GetAllocatedBytesForCurrentThread();
@@ -169,6 +177,20 @@ static void Run(World world, bool toss, int tick, List<Sample>? samples)
         { NullableThreadCpuMilliseconds = cpuMilliseconds });
 }
 
+static void RunTraced(World world, bool toss, int tick, List<Sample>? samples, string phase)
+{
+    var events = StepEvents.Log;
+    long sequence = events.NextSequence();
+    events.StepStart(world.ProductName, phase, tick, sequence);
+    bool completed = false;
+    try
+    {
+        Run(world, toss, tick, samples, phase);
+        completed = true;
+    }
+    finally { events.StepStop(world.ProductName, phase, tick, sequence, completed); }
+}
+
 static void Compare(Product baseline, Product candidate, World old, World current,
     byte[] baselineSave, byte[] candidateSave, string phase, int tick)
 {
@@ -182,7 +204,7 @@ static void Compare(Product baseline, Product candidate, World old, World curren
 }
 
 static void RunExact(Product baseline, Product candidate, byte[] input, bool profile, int warm, int measuredTicks,
-    HashSet<int> tossAt, Dictionary<string, object?> report, List<Sample> baselineSamples, List<Sample> candidateSamples,
+    HashSet<int> tossAt, RunStep runStep, Dictionary<string, object?> report, List<Sample> baselineSamples, List<Sample> candidateSamples,
     ref int comparedWarmTicks, ref int comparedMeasuredTicks)
 {
     report["statisticPropertiesCompared"] = baseline.StatisticNames;
@@ -215,7 +237,7 @@ static void RunExact(Product baseline, Product candidate, byte[] input, bool pro
     var currentWarmQuality = new List<QualityReading>();
     for (int tick = 0; tick < warm; tick++)
     {
-        RunPair(old, current, tossAt.Contains(tick), tick, null, null);
+        RunPair(old, current, tossAt.Contains(tick), tick, null, null, runStep, "warm");
         byte[] oldSave = old.Save(), currentSave = current.Save();
         Compare(baseline, candidate, old, current, oldSave, currentSave, "warm", tick);
         Snapshot oldState = Snapshot.Read(oldSave), currentState = Snapshot.Read(currentSave);
@@ -247,7 +269,7 @@ static void RunExact(Product baseline, Product candidate, byte[] input, bool pro
     var currentSaves = new List<byte[]>();
     for (int tick = 0; tick < measuredTicks; tick++)
     {
-        RunPair(old, current, tossAt.Contains(tick), tick, baselineSamples, candidateSamples);
+        RunPair(old, current, tossAt.Contains(tick), tick, baselineSamples, candidateSamples, runStep, "measured");
         byte[] oldSave = old.Save(), currentSave = current.Save();
         Compare(baseline, candidate, old, current, oldSave, currentSave, "measured", tick);
         oldSaves.Add(oldSave); currentSaves.Add(currentSave);
@@ -261,8 +283,8 @@ static void RunExact(Product baseline, Product candidate, byte[] input, bool pro
     }
     quality["baselineMeasuredQuality"] = QualitySummary(baselineSamples.Select(sample => sample.Quality!).ToList());
     quality["candidateMeasuredQuality"] = QualitySummary(candidateSamples.Select(sample => sample.Quality!).ToList());
-    quality["baselineSelfValidation"] = SelfValidate(baseline, input, oldSaves, baselineSamples, profile, tossAt, "baseline");
-    quality["candidateSelfValidation"] = SelfValidate(candidate, input, currentSaves, candidateSamples, profile, tossAt, "candidate");
+    quality["baselineSelfValidation"] = SelfValidate(baseline, input, oldSaves, baselineSamples, profile, tossAt, runStep, "baseline");
+    quality["candidateSelfValidation"] = SelfValidate(candidate, input, currentSaves, candidateSamples, profile, tossAt, runStep, "candidate");
     report["finalSave"] = new { bytes = oldSaves[^1].Length, baselineSha256 = Hash(oldSaves[^1]), candidateSha256 = Hash(currentSaves[^1]) };
     report["finalStatistics"] = baseline.Statistics(old);
 }
@@ -277,10 +299,12 @@ static Dictionary<string, object?> QualityMetadata(Product baseline, Product can
     ["candidateAdaptiveWorkSupported"] = candidate.HasAdaptiveWork,
     ["baselineCoverageWorkSupported"] = baseline.HasCoverageWork,
     ["candidateCoverageWorkSupported"] = candidate.HasCoverageWork,
+    ["baselineGeometryWorkSupported"] = baseline.HasGeometryWork,
+    ["candidateGeometryWorkSupported"] = candidate.HasGeometryWork,
 };
 
 static void RunQuality(Product baseline, Product candidate, byte[] input, string baselineSolver, string candidateSolver,
-    bool profile, int warm, int measuredTicks, HashSet<int> tossAt, Dictionary<string, object?> report,
+    bool profile, int warm, int measuredTicks, HashSet<int> tossAt, RunStep runStep, Dictionary<string, object?> report,
     List<Sample> baselineSamples, List<Sample> candidateSamples, ref int comparedWarmTicks, ref int comparedMeasuredTicks)
 {
     var quality = QualityMetadata(baseline, candidate);
@@ -314,7 +338,7 @@ static void RunQuality(Product baseline, Product candidate, byte[] input, string
     var currentWarmQuality = new List<QualityReading>();
     for (int tick = 0; tick < warm; tick++)
     {
-        RunPair(old, current, tossAt.Contains(tick), tick, null, null);
+        RunPair(old, current, tossAt.Contains(tick), tick, null, null, runStep, "warm");
         Snapshot oldState = Snapshot.Read(old.Save()), currentState = Snapshot.Read(current.Save());
         RequireClock(oldState, oldInputState.Tick + tick + 1);
         RequireClock(currentState, currentInputState.Tick + tick + 1);
@@ -341,7 +365,7 @@ static void RunQuality(Product baseline, Product candidate, byte[] input, string
     var currentSaves = new List<byte[]>();
     for (int tick = 0; tick < measuredTicks; tick++)
     {
-        RunPair(old, current, tossAt.Contains(tick), tick, baselineSamples, candidateSamples);
+        RunPair(old, current, tossAt.Contains(tick), tick, baselineSamples, candidateSamples, runStep, "measured");
         byte[] oldSave = old.Save(), currentSave = current.Save();
         oldSaves.Add(oldSave); currentSaves.Add(currentSave);
         Snapshot oldState = Snapshot.Read(oldSave), currentState = Snapshot.Read(currentSave);
@@ -354,8 +378,8 @@ static void RunQuality(Product baseline, Product candidate, byte[] input, string
     }
     quality["baselineMeasuredQuality"] = QualitySummary(baselineSamples.Select(sample => sample.Quality!).ToList());
     quality["candidateMeasuredQuality"] = QualitySummary(candidateSamples.Select(sample => sample.Quality!).ToList());
-    quality["baselineSelfValidation"] = SelfValidate(baseline, baselineInput, oldSaves, baselineSamples, profile, tossAt, "baseline");
-    quality["candidateSelfValidation"] = SelfValidate(candidate, candidateInput, currentSaves, candidateSamples, profile, tossAt, "candidate");
+    quality["baselineSelfValidation"] = SelfValidate(baseline, baselineInput, oldSaves, baselineSamples, profile, tossAt, runStep, "baseline");
+    quality["candidateSelfValidation"] = SelfValidate(candidate, candidateInput, currentSaves, candidateSamples, profile, tossAt, runStep, "candidate");
     report["finalSave"] = new
     {
         baselineBytes = oldSaves[^1].Length, candidateBytes = currentSaves[^1].Length,
@@ -371,6 +395,7 @@ static void Record(Product product, World world, Snapshot state, Sample sample, 
     sample.Statistics = product.Statistics(world);
     sample.AdaptiveWork = product.AdaptiveWork(world);
     sample.CoverageWork = product.CoverageWork(world);
+    sample.GeometryWork = product.GeometryWork(world);
     if (profile) sample.Phases = product.Timings(world);
 }
 
@@ -406,13 +431,13 @@ static void RequireRoundTrip(Product product, byte[] bytes, bool profile, string
 }
 
 static object SelfValidate(Product product, byte[] input, List<byte[]> expected, List<Sample> samples,
-    bool profile, HashSet<int> tossAt, string name)
+    bool profile, HashSet<int> tossAt, RunStep runStep, string name)
 {
     World replay = product.Load(input, profile);
     RequireRoundTrip(product, input, profile, name + " initial input");
     for (int tick = 0; tick < expected.Count; tick++)
     {
-        replay.Step(tossAt.Contains(tick));
+        runStep(replay, tossAt.Contains(tick), tick, null, "replay");
         CompareExpected(replay, tick, "replay");
     }
     int checkpoint = expected.Count / 2;
@@ -421,16 +446,18 @@ static object SelfValidate(Product product, byte[] input, List<byte[]> expected,
     World loaded = product.Load(checkpointSave, profile);
     for (int tick = checkpoint; tick < expected.Count; tick++)
     {
-        loaded.Step(tossAt.Contains(tick));
+        runStep(loaded, tossAt.Contains(tick), tick, null, "load-suffix");
         CompareExpected(loaded, tick, "Load suffix");
     }
     return new { replayTicks = expected.Count, replaySaveAndStatisticsExact = true,
         replayAdaptiveWorkExact = product.HasAdaptiveWork ? true : (bool?)null,
         replayCoverageWorkExact = product.HasCoverageWork ? true : (bool?)null,
+        replayGeometryWorkExact = product.HasGeometryWork ? true : (bool?)null,
         loadCheckpointRelativeTick = checkpoint, loadCheckpointTick = Snapshot.Read(checkpointSave).Tick,
         loadSuffixTicks = expected.Count - checkpoint, loadSaveAndStatisticsExact = true,
         loadAdaptiveWorkExact = product.HasAdaptiveWork ? true : (bool?)null,
-        loadCoverageWorkExact = product.HasCoverageWork ? true : (bool?)null };
+        loadCoverageWorkExact = product.HasCoverageWork ? true : (bool?)null,
+        loadGeometryWorkExact = product.HasGeometryWork ? true : (bool?)null };
 
     void CompareExpected(World world, int tick, string phase)
     {
@@ -440,6 +467,7 @@ static object SelfValidate(Product product, byte[] input, List<byte[]> expected,
             throw new InvalidOperationException($"{name} {phase} relative tick {tick}: statistics differ.");
         CompareWork(product.AdaptiveWork(world), samples[tick].AdaptiveWork, "LastAdaptiveWork");
         CompareWork(product.CoverageWork(world), samples[tick].CoverageWork, "LastAdaptiveCoverageWork");
+        CompareWork(product.GeometryWork(world), samples[tick].GeometryWork, "LastAdaptiveGeometryWork");
 
         void CompareWork(SortedDictionary<string, long>? actual, SortedDictionary<string, long>? expectedWork, string property)
         {
@@ -566,18 +594,21 @@ static class ThreadCpuClock
 
 sealed class Product
 {
+    private readonly string name;
     private readonly Type worldType;
     private readonly MethodInfo load, convert;
     private readonly Type solverType, shapeType;
     private readonly PropertyInfo collectTimings, statistics, timings;
-    private readonly PropertyInfo? adaptiveWork, coverageWork;
+    private readonly PropertyInfo? adaptiveWork, coverageWork, geometryWork;
     private readonly PropertyInfo[] statisticProperties, timingProperties;
     public string[] StatisticNames => statisticProperties.Select(property => property.Name).ToArray();
     public bool HasAdaptiveWork => adaptiveWork is not null;
     public bool HasCoverageWork => coverageWork is not null;
+    public bool HasGeometryWork => geometryWork is not null;
 
     public Product(string name, string directory)
     {
+        this.name = name;
         var context = new ProductContext(name, directory);
         Assembly assembly = context.LoadFromAssemblyPath(Path.Combine(directory, "Engine.Physics.dll"));
         worldType = assembly.GetType("Engine.Physics.Grains.RiceGrainWorld", throwOnError: true)!;
@@ -590,6 +621,7 @@ sealed class Product
         timings = worldType.GetProperty("LastTimings")!;
         adaptiveWork = worldType.GetProperty("LastAdaptiveWork");
         coverageWork = worldType.GetProperty("LastAdaptiveCoverageWork");
+        geometryWork = worldType.GetProperty("LastAdaptiveGeometryWork");
         statisticProperties = statistics.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
         timingProperties = timings.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(property => property.Name != "Frequency").OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
         if (statisticProperties.Any(property => property.PropertyType != typeof(int) && property.PropertyType != typeof(long)))
@@ -609,7 +641,7 @@ sealed class Product
         collectTimings.SetValue(instance, profile);
         var step = worldType.GetMethod("Step", [typeof(bool)])!.CreateDelegate<Action<bool>>(instance);
         var save = worldType.GetMethod("Save", Type.EmptyTypes)!.CreateDelegate<Func<byte[]>>(instance);
-        return new World(instance, step, save);
+        return new World(name, instance, step, save);
     }
 
     public object Describe(World world) => new
@@ -624,6 +656,7 @@ sealed class Product
     public SortedDictionary<string, long> Statistics(World world) => ReadIntegerProperties(statistics.GetValue(world.Instance)!, statisticProperties);
     public SortedDictionary<string, long>? AdaptiveWork(World world) => OptionalWork(adaptiveWork, world);
     public SortedDictionary<string, long>? CoverageWork(World world) => OptionalWork(coverageWork, world);
+    public SortedDictionary<string, long>? GeometryWork(World world) => OptionalWork(geometryWork, world);
     private static SortedDictionary<string, long>? OptionalWork(PropertyInfo? property, World world)
     {
         if (property is null) return null;
@@ -675,7 +708,33 @@ sealed class ProductContext(string name, string directory) : AssemblyLoadContext
     }
 }
 
-sealed record World(object Instance, Action<bool> Step, Func<byte[]> Save);
+delegate void RunStep(World world, bool toss, int tick, List<Sample>? samples, string phase);
+
+[EventSource(Name = "LLMGameEngine-RiceComparison")]
+sealed class StepEvents : EventSource
+{
+    public const string ProviderName = "LLMGameEngine-RiceComparison";
+    public static readonly StepEvents Log = new();
+    private long sequence;
+
+    public static class Keywords
+    {
+        public const EventKeywords Steps = (EventKeywords)1;
+    }
+
+    [NonEvent]
+    public long NextSequence() => Interlocked.Increment(ref sequence);
+
+    [Event(1, Level = EventLevel.Informational, Keywords = Keywords.Steps, Opcode = EventOpcode.Info)]
+    public void StepStart(string product, string phase, int relativeTick, long sequence) =>
+        WriteEvent(1, product, phase, relativeTick, sequence);
+
+    [Event(2, Level = EventLevel.Informational, Keywords = Keywords.Steps, Opcode = EventOpcode.Info)]
+    public void StepStop(string product, string phase, int relativeTick, long sequence, bool completed) =>
+        WriteEvent(2, product, phase, relativeTick, sequence, completed);
+}
+
+sealed record World(string ProductName, object Instance, Action<bool> Step, Func<byte[]> Save);
 sealed record Sample(int RelativeTick, double Milliseconds, long AllocatedBytes, int Gen0, int Gen1, int Gen2)
 {
     public double? NullableThreadCpuMilliseconds { get; set; }
@@ -683,6 +742,7 @@ sealed record Sample(int RelativeTick, double Milliseconds, long AllocatedBytes,
     public SortedDictionary<string, long>? Statistics { get; set; }
     public SortedDictionary<string, long>? AdaptiveWork { get; set; }
     public SortedDictionary<string, long>? CoverageWork { get; set; }
+    public SortedDictionary<string, long>? GeometryWork { get; set; }
     public QualityReading? Quality { get; set; }
 }
 

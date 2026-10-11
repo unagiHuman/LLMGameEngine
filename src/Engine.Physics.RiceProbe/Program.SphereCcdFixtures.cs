@@ -8,7 +8,8 @@ internal sealed record RiceCcdFixture(string Name, bool Passed, bool Accepted, s
 internal sealed record RiceCcdReport(string Contract, bool Passed, bool FastBodyPileExact, int BaselineSubsteps,
     int MixedSubsteps, RiceCcdFixture[] Fixtures, RiceAdaptiveSupportFixture? SupportDependencies = null,
     RiceSphereRowFixture? SphereRows = null, RiceAdaptiveSubsetFixture? CandidateSubset = null,
-    RiceAdaptivePredictionFixture? PredictionSharing = null, RiceSphereBoundsSimdFixture? BoundsSimd = null);
+    RiceAdaptivePredictionFixture? PredictionSharing = null, RiceSphereBoundsSimdFixture? BoundsSimd = null,
+    RiceAdaptiveGeometryFixture? GeometryCache = null);
 internal sealed record RiceCcdDiagnosticFixture(string Contract, bool Passed, bool SaveAndStatisticsExact,
     bool ImmutableAcceptedCopy, bool DisabledRetains, bool RefusalRetains, int AcceptedPrefixTicks,
     int RepeatedRefusals, string? Refusal, RiceCcdSubdivisionDiagnostics AcceptedDiagnostics);
@@ -33,15 +34,18 @@ internal static partial class Program
             byte[] before = first.Save(); var statistics = first.LastStatistics; var timings = first.LastTimings;
             var adaptiveWork = first.LastAdaptiveWork; var diagnostics = first.LastCcdSubdivisionDiagnostics;
             var coverageWork = first.LastAdaptiveCoverageWork;
+            var geometryWork = first.LastAdaptiveGeometryWork;
             string? failure = null, otherFailure = null;
             try { first.Step(toss); } catch (RigidBodyException e) { failure = e.Code; }
             try { other.Step(toss); } catch (RigidBodyException e) { otherFailure = e.Code; }
             bool exact = failure == otherFailure && first.Save().AsSpan().SequenceEqual(other.Save())
                 && first.LastStatistics == other.LastStatistics && first.LastAdaptiveWork == other.LastAdaptiveWork
-                && first.LastAdaptiveCoverageWork == other.LastAdaptiveCoverageWork;
+                && first.LastAdaptiveCoverageWork == other.LastAdaptiveCoverageWork
+                && first.LastAdaptiveGeometryWork == other.LastAdaptiveGeometryWork;
             bool atomic = failure is null || first.Save().AsSpan().SequenceEqual(before) && first.Tick == 0
                 && first.LastStatistics == statistics && first.LastTimings == timings && first.LastAdaptiveWork == adaptiveWork
                 && first.LastAdaptiveCoverageWork == coverageWork
+                && first.LastAdaptiveGeometryWork == geometryWork
                 && ReferenceEquals(first.LastCcdSubdivisionDiagnostics, diagnostics);
             if (failure is not null)
             {
@@ -52,6 +56,7 @@ internal static partial class Program
                     exact &= repeated == failure && first.Save().AsSpan().SequenceEqual(before);
                     atomic &= first.LastStatistics == statistics && first.LastTimings == timings && first.LastAdaptiveWork == adaptiveWork
                         && first.LastAdaptiveCoverageWork == coverageWork
+                        && first.LastAdaptiveGeometryWork == geometryWork
                         && ReferenceEquals(first.LastCcdSubdivisionDiagnostics, diagnostics) && first.Tick == 0;
                 }
             }
@@ -68,16 +73,19 @@ internal static partial class Program
                     byte[] snapshot = first.Save(); var stats = first.LastStatistics; var times = first.LastTimings;
                     var work = first.LastAdaptiveWork; var diagnostic = first.LastCcdSubdivisionDiagnostics;
                     var coverage = first.LastAdaptiveCoverageWork;
+                    var geometry = first.LastAdaptiveGeometryWork;
                     string? a = null, b = null;
                     try { first.Step(); } catch (RigidBodyException e) { a = e.Code; }
                     try { loaded.Step(); } catch (RigidBodyException e) { b = e.Code; }
                     exact &= a == b && first.Save().AsSpan().SequenceEqual(loaded.Save())
                         && first.LastStatistics == loaded.LastStatistics && first.LastAdaptiveWork == loaded.LastAdaptiveWork
-                        && first.LastAdaptiveCoverageWork == loaded.LastAdaptiveCoverageWork;
+                        && first.LastAdaptiveCoverageWork == loaded.LastAdaptiveCoverageWork
+                        && first.LastAdaptiveGeometryWork == loaded.LastAdaptiveGeometryWork;
                     if (a is not null)
                     {
                         atomic &= first.Save().AsSpan().SequenceEqual(snapshot) && first.LastStatistics == stats && first.LastTimings == times
                             && first.LastAdaptiveWork == work && first.LastAdaptiveCoverageWork == coverage
+                            && first.LastAdaptiveGeometryWork == geometry
                             && ReferenceEquals(first.LastCcdSubdivisionDiagnostics, diagnostic);
                         break;
                     }
@@ -183,7 +191,7 @@ internal static partial class Program
         bool tinyExact = tinyFailure == tinyOtherFailure && tiny.Save().AsSpan().SequenceEqual(tinyLoad.Save());
         bool tinyAtomic = tinyFailure is null || tiny.Save().AsSpan().SequenceEqual(tinyBefore)
             && tiny.LastStatistics == default && tiny.LastTimings == default && tiny.LastAdaptiveWork == default
-            && tiny.LastAdaptiveCoverageWork == default;
+            && tiny.LastAdaptiveCoverageWork == default && tiny.LastAdaptiveGeometryWork == default;
         long tinyStep = BitConverter.ToInt64(tiny.Save(), 40); var tinyOracle = Oracle(tiny);
         bool tinyPassed = tinyExact && tinyAtomic && (tinyFailure is null ? (tinyStep == 0 || tinyStep >= 32)
             && tiny.LastStatistics.Substeps <= 32 : tinyFailure == "RICE_SWEEP_SPEED" || tinyFailure == "RICE_CONTACT_RESIDUAL")
@@ -203,7 +211,8 @@ internal static partial class Program
             try { late.Step(); lateOther.Step(); } catch (RigidBodyException) { prefixAccepted = false; break; }
             lateExact &= late.Save().AsSpan().SequenceEqual(lateOther.Save())
                 && late.LastStatistics == lateOther.LastStatistics && late.LastAdaptiveWork == lateOther.LastAdaptiveWork
-                && late.LastAdaptiveCoverageWork == lateOther.LastAdaptiveCoverageWork;
+                && late.LastAdaptiveCoverageWork == lateOther.LastAdaptiveCoverageWork
+                && late.LastAdaptiveGeometryWork == lateOther.LastAdaptiveGeometryWork;
             if (tick == 0) { firstDiagnostic = late.LastCcdSubdivisionDiagnostics; firstReasons = firstDiagnostic.Reasons.ToArray(); }
             else if (!adaptive) immutable &= firstDiagnostic is not null && firstDiagnostic.Tick == 1
                 && firstDiagnostic.Reasons.SequenceEqual(firstReasons) && !ReferenceEquals(firstDiagnostic, late.LastCcdSubdivisionDiagnostics);
@@ -211,7 +220,9 @@ internal static partial class Program
         byte[] lateBefore = late.Save(); var lateStats = late.LastStatistics; var lateTimes = late.LastTimings;
         var lateWork = late.LastAdaptiveWork; var lateDiagnostic = late.LastCcdSubdivisionDiagnostics;
         var lateCoverage = late.LastAdaptiveCoverageWork;
-        bool lateAtomic = prefixAccepted; string? lateRefusal = null; int repeatedRefusals = 0;
+        var lateGeometry = late.LastAdaptiveGeometryWork;
+        bool lateAtomic = prefixAccepted && (!adaptive || lateGeometry.NormalRowBytes == 88);
+        string? lateRefusal = null; int repeatedRefusals = 0;
         for (int attempt = 0; attempt < 3; attempt++)
         {
             string? refusalCode = null;
@@ -220,6 +231,7 @@ internal static partial class Program
             lateAtomic &= refusalCode == "RICE_POSITION" && late.Save().AsSpan().SequenceEqual(lateBefore) && late.Tick == 2
                 && late.LastStatistics == lateStats && late.LastTimings == lateTimes && late.LastAdaptiveWork == lateWork
                 && late.LastAdaptiveCoverageWork == lateCoverage
+                && late.LastAdaptiveGeometryWork == lateGeometry
                 && ReferenceEquals(lateDiagnostic, late.LastCcdSubdivisionDiagnostics);
             if (refusalCode == "RICE_POSITION") repeatedRefusals++;
         }
@@ -253,10 +265,11 @@ internal static partial class Program
         var subset = adaptive ? RunAdaptiveSubsetFixture() : null;
         var prediction = adaptive ? RunAdaptivePredictionFixture() : null;
         var bounds = RunSphereBoundsSimdFixture();
+        var geometryCache = adaptive ? RunAdaptiveGeometryFixture() : null;
         var report = new RiceCcdReport(adaptive ? "physics-rice-sphere-adaptive-fixtures-v1" : "physics-rice-sphere-ccd-fixtures-v1",
             pileExact && results.All(x => x.Passed) && (dependencies?.Passed ?? true) && sphereRows.Passed && (subset?.Passed ?? true)
-                && (prediction?.Passed ?? true) && bounds.Passed, pileExact,
-            baseline.LastStatistics.Substeps, mixed.LastStatistics.Substeps, results.ToArray(), dependencies, sphereRows, subset, prediction, bounds);
+                && (prediction?.Passed ?? true) && bounds.Passed && (geometryCache?.Passed ?? true), pileExact,
+            baseline.LastStatistics.Substeps, mixed.LastStatistics.Substeps, results.ToArray(), dependencies, sphereRows, subset, prediction, bounds, geometryCache);
         string json = JsonSerializer.Serialize(report, CcdFixtureJson.Default.RiceCcdReport);
         File.WriteAllText(Path.Combine(output, "ccd-fixtures.json"), json); Console.WriteLine(json);
         return report.Passed && diagnosticPassed ? 0 : 1;

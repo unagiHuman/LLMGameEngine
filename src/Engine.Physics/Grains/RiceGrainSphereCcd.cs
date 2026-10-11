@@ -248,19 +248,21 @@ public sealed partial class RiceGrainWorld
         BeginCcdSubdivisionDiagnostics();
         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;
+        RiceGrainTimings detailTotals = default;
         for (int limit = (int)S, retry = 0; ; limit /= 2, retry++)
         {
             try
             {
                 StepPersistent(toss, limit);
                 LastStatistics = LastStatistics with { RetryCount = retry, BodyIntegrations = LastStatistics.Substeps * Count };
-                LastTimings = new(Stopwatch.Frequency, integration + profilingIntegration, preparation + profilingPreparation,
+                LastTimings = WithSphereDetailTimings(new(Stopwatch.Frequency, integration + profilingIntegration, preparation + profilingPreparation,
                     velocityTime + profilingVelocity, positionTime + profilingPosition, geometry + profilingGeometry, ProfileElapsed(total))
                 { CandidateCoverage = coverageTime + profilingCandidateCoverage,
-                    ContactDiscovery = discoveryTime + profilingContactDiscovery, ContactRows = rowsTime + profilingContactRows };
+                    ContactDiscovery = discoveryTime + profilingContactDiscovery, ContactRows = rowsTime + profilingContactRows },
+                    AddSphereDetailTimings(detailTotals, CaptureSphereDetailTimings()));
                 PublishCcdSubdivisionDiagnostics();
                 if (SolverMode == RiceSolverMode.SphereAdaptive)
-                { PublishAdaptivePairFrontierWork(); PublishAdaptiveCoverageWork(); }
+                { PublishAdaptivePairFrontierWork(); PublishAdaptiveCoverageWork(); PublishAdaptiveGeometryWork(); }
                 return;
             }
             catch (RigidBodyException e) when (e.Code == "RICE_CONTACT_RESIDUAL" && limit > S / 32)
@@ -270,6 +272,7 @@ public sealed partial class RiceGrainWorld
                 integration += profilingIntegration; preparation += profilingPreparation; velocityTime += profilingVelocity;
                 positionTime += profilingPosition; geometry += profilingGeometry;
                 coverageTime += profilingCandidateCoverage; discoveryTime += profilingContactDiscovery; rowsTime += profilingContactRows;
+                detailTotals = AddSphereDetailTimings(detailTotals, CaptureSphereDetailTimings());
             }
         }
     }

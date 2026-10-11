@@ -97,6 +97,7 @@ public sealed partial class RiceGrainWorld
             adaptiveFutureSubsetPairCount = pairCount;
             long elapsed = ProfileElapsed(profile);
             profilingPreparation += elapsed; profilingContactDiscovery += elapsed;
+            profilingFutureDiscovery += elapsed;
             return false;
         }
         adaptiveFutureRows += count; adaptiveLocalUpdates++;
@@ -104,6 +105,7 @@ public sealed partial class RiceGrainWorld
         OrderSphereActiveContacts();
         long discovery = ProfileElapsed(profile);
         profilingPreparation += discovery; profilingContactDiscovery += discovery;
+        profilingFutureDiscovery += discovery;
         profile = ProfileStamp();
         var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
         var response = F(1024 * S) / (F(2 * S) + dt * F(1024 * S));

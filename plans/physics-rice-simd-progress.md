@@ -1,5 +1,7 @@
 # 球形米の予測共有・整数AABB SIMDの進捗
 
+後工程の最新結果は[同位置retryの幾何再利用](physics-rice-geometry-progress.md)／[契約](../spec/physics-rice-geometry-v1.md)。Adaptiveのpair gapと鍋sample／lazy normalを再利用した。以下の計測・「次」はSIMD工程時点の記録として保持する。
+
 2026-10-11。[契約](../spec/physics-rice-simd-v1.md)、[前工程](physics-rice-adaptive-frontier-progress.md)。予測の重複計算を除去し、明示SphereAdaptiveの初回AABB走査へAVX2を導入した。**計測付きcollectorの局所比較は約半減。全Stepの速度利益は未確定で、64Hzは未達。**
 
 ## 変更と適用範囲
