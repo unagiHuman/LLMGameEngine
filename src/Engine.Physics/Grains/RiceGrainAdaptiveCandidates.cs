@@ -12,7 +12,11 @@ public readonly record struct RiceAdaptiveCandidateWork(long DirtyBodies, long I
     long SubsetActiveVisits = 0, long SubsetDenseFallbacks = 0, long SubsetRosterVisits = 0,
     long FuturePairVisits = 0, long GuardPairVisits = 0, long GuardSubsetReuses = 0,
     long FrictionRosterRows = 0, long FrictionSolveRows = 0,
-    long FuturePreparedSkips = 0, long FutureRankWords = 0);
+    long FuturePreparedSkips = 0, long FutureRankWords = 0,
+    long CurrentAllowanceEvaluations = 0, long CurrentAllowanceReuses = 0,
+    long PairLengthSquareReuses = 0,
+    long FrictionLinearReuses = 0, long SupportTopologyBuildRows = 0,
+    long SupportTopologyReuseRows = 0, long SupportCutoffDivisorReuses = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -32,6 +36,8 @@ public sealed partial class RiceGrainWorld
     private GrainVector[] adaptiveLastPositions = [], adaptiveMovements = [];
     private long[] adaptiveMovementClocks = [], adaptiveMinimumExpiry = [], adaptivePendingMovement = [];
     private bool[] adaptiveExpiryChanged = [];
+    private long[] adaptiveCurrentAllowances = [];
+    private bool[] adaptiveCurrentAllowanceValid = [];
     private int adaptivePairCount, adaptiveActiveCount, adaptiveQueueCount, adaptiveQueueGeneration;
     private int adaptiveRosterGeneration, adaptiveMappingRevision, adaptiveMappedPairCount, adaptiveCurrentSeparated;
     private bool adaptiveFrontierBegun, adaptiveMappingValid;
@@ -46,6 +52,13 @@ public sealed partial class RiceGrainWorld
     private int adaptiveFutureSubsetMappingRevision, adaptiveFutureSubsetRosterGeneration, adaptiveFutureSubsetPairCount;
     private long adaptiveSubsetBodyChecks, adaptiveSubsetIncidentVisits, adaptiveSubsetActiveVisits;
     private long adaptiveSubsetDenseFallbacks, adaptiveSubsetRosterVisits, adaptiveFuturePairVisits, adaptiveGuardPairVisits, adaptiveGuardSubsetReuses;
+    private long adaptiveCurrentAllowanceEvaluations, adaptiveCurrentAllowanceReuses, adaptivePairLengthSquareReuses;
+    // Prepared normal rows survive accepted Ticks but are cold after Load.
+    // Their actual first-preparation count is private cache performance data,
+    // not public replay / Load work or snapshot authority.
+    private long adaptiveNormalMassFastRows;
+    private long adaptiveFrictionLinearReuses;
+    private long adaptiveSupportTopologyBuildRows, adaptiveSupportTopologyReuseRows, adaptiveSupportCutoffDivisorReuses;
 
     private struct AdaptiveSubsetCursor
     {
@@ -75,6 +88,8 @@ public sealed partial class RiceGrainWorld
             adaptiveMinimumExpiry = new long[Count];
             adaptivePendingMovement = new long[Count];
             adaptiveExpiryChanged = new bool[Count];
+            adaptiveCurrentAllowances = new long[Count];
+            adaptiveCurrentAllowanceValid = new bool[Count];
             adaptiveSubsetBits = new ulong[AdaptivePairCapacity / 64];
             adaptiveSubsetGroups = new ulong[AdaptivePairCapacity / (64 * 64)];
             adaptiveSubsetBitGenerations = new int[AdaptivePairCapacity / 64];
@@ -85,6 +100,7 @@ public sealed partial class RiceGrainWorld
         Array.Clear(adaptiveQueuedAt);
         Array.Fill(adaptiveIncidentHeads, -1);
         Array.Clear(adaptiveMovementClocks);
+        Array.Clear(adaptiveCurrentAllowanceValid);
         Array.Fill(adaptiveMinimumExpiry, long.MaxValue);
         candidatePosition.CopyTo(adaptiveLastPositions, 0);
         adaptivePairCount = adaptiveActiveCount = adaptiveQueueCount = adaptiveQueueGeneration = 0;
@@ -105,6 +121,9 @@ public sealed partial class RiceGrainWorld
             adaptiveSubsetDenseFallbacks = adaptiveSubsetRosterVisits = adaptiveFuturePairVisits = adaptiveGuardPairVisits = adaptiveGuardSubsetReuses = 0;
             sphereFrictionRosterRows = sphereFrictionSolveRows = 0;
             adaptiveFuturePreparedSkips = adaptiveFutureRankWords = 0;
+            adaptiveCurrentAllowanceEvaluations = adaptiveCurrentAllowanceReuses = adaptivePairLengthSquareReuses = 0;
+            adaptiveNormalMassFastRows = adaptiveFrictionLinearReuses = 0;
+            adaptiveSupportTopologyBuildRows = adaptiveSupportTopologyReuseRows = adaptiveSupportCutoffDivisorReuses = 0;
         }
         // LastAdaptiveWork remains the last accepted Tick on a rejected trial.
     }
@@ -116,7 +135,10 @@ public sealed partial class RiceGrainWorld
             adaptiveSupportGraphRows, adaptiveSupportSeeds, adaptiveSubsetBodyChecks, adaptiveSubsetIncidentVisits,
             adaptiveSubsetActiveVisits, adaptiveSubsetDenseFallbacks, adaptiveSubsetRosterVisits,
             adaptiveFuturePairVisits, adaptiveGuardPairVisits, adaptiveGuardSubsetReuses,
-            sphereFrictionRosterRows, sphereFrictionSolveRows, adaptiveFuturePreparedSkips, adaptiveFutureRankWords);
+            sphereFrictionRosterRows, sphereFrictionSolveRows, adaptiveFuturePreparedSkips, adaptiveFutureRankWords,
+            adaptiveCurrentAllowanceEvaluations, adaptiveCurrentAllowanceReuses, adaptivePairLengthSquareReuses,
+            adaptiveFrictionLinearReuses, adaptiveSupportTopologyBuildRows,
+            adaptiveSupportTopologyReuseRows, adaptiveSupportCutoffDivisorReuses);
 
     // Caller clears active persistent rows and synchronizes broadphase first.
     // This is a discovery proof at the current pose, not an interval/CCD proof:
@@ -125,6 +147,10 @@ public sealed partial class RiceGrainWorld
     {
         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
         if (!adaptiveFrontierBegun) throw new RigidBodyException("RICE_ADAPTIVE_FRONTIER");
+        // This receipt belongs only to this current-discovery call. Velocity,
+        // width, clocks and mappings are refreshed before its first use, and
+        // future/guard paths never consume it.
+        Array.Clear(adaptiveCurrentAllowanceValid);
         // The caller just cleared activePersistentFlags. Recheck will set only
         // ranks whose current contact has actually been activated again.
         Array.Clear(adaptivePreparedPairRanks, 0, (adaptiveMappedPairCount + 63) / 64);
@@ -135,7 +161,7 @@ public sealed partial class RiceGrainWorld
         int dirty = 0;
         for (int body = 0; body < Count; body++)
             if (adaptiveMinimumExpiry[body] != long.MaxValue
-                && checked(adaptiveMovementClocks[body] + adaptivePendingMovement[body]) >= adaptiveMinimumExpiry[body]) dirty++;
+                && CurrentAdaptiveAllowance(body) >= adaptiveMinimumExpiry[body]) dirty++;
         if (dirty > Count / 4)
         {
             PrepareDenseAdaptivePairs(ref tests, dirty);
@@ -156,15 +182,15 @@ public sealed partial class RiceGrainWorld
         for (int body = 0; body < Count; body++)
         {
             if (adaptiveMinimumExpiry[body] == long.MaxValue
-                || checked(adaptiveMovementClocks[body] + adaptivePendingMovement[body]) < adaptiveMinimumExpiry[body]) continue;
+                || CurrentAdaptiveAllowance(body) < adaptiveMinimumExpiry[body]) continue;
             adaptiveDirtyBodies++; adaptiveExpiryChanged[body] = true;
             for (int slot = adaptiveIncidentHeads[body]; slot >= 0;)
             {
                 ref var pair = ref adaptivePairSlots[slot]; adaptiveIncidentVisits++;
                 int next = body == pair.A ? pair.NextA : pair.NextB;
                 if (pair.Roster == adaptiveRosterGeneration && pair.State == AdaptivePairState.Separated
-                    && (checked(adaptiveMovementClocks[pair.A] + adaptivePendingMovement[pair.A]) >= pair.ExpiryA
-                        || checked(adaptiveMovementClocks[pair.B] + adaptivePendingMovement[pair.B]) >= pair.ExpiryB))
+                    && (CurrentAdaptiveAllowance(pair.A) >= pair.ExpiryA
+                        || CurrentAdaptiveAllowance(pair.B) >= pair.ExpiryB))
                     QueueAdaptivePair(slot);
                 slot = next;
             }
@@ -188,6 +214,23 @@ public sealed partial class RiceGrainWorld
             if (adaptiveExpiryChanged[body]) RecomputeAdaptiveMinimumExpiry(body);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private long CurrentAdaptiveAllowance(int body)
+    {
+        if (adaptiveCurrentAllowanceValid[body])
+        {
+            adaptiveCurrentAllowanceReuses++;
+            return adaptiveCurrentAllowances[body];
+        }
+        // Nonparticipating bodies are not evaluated eagerly. If an endpoint
+        // was absent from the body gate, retain this original checked callsite.
+        adaptiveCurrentAllowanceEvaluations++;
+        long allowance = checked(adaptiveMovementClocks[body] + adaptivePendingMovement[body]);
+        adaptiveCurrentAllowances[body] = allowance;
+        adaptiveCurrentAllowanceValid[body] = true;
+        return allowance;
+    }
+
     private void PrepareDenseAdaptivePairs(ref int tests, int dirty)
     {
         // Dense changed regions favor one linear roster pass over repeated
@@ -200,8 +243,8 @@ public sealed partial class RiceGrainWorld
             int slot = adaptivePairMapping[p]; ref var pair = ref adaptivePairSlots[slot];
             adaptiveDensePairVisits++;
             if (pair.State == AdaptivePairState.Separated
-                && checked(adaptiveMovementClocks[pair.A] + adaptivePendingMovement[pair.A]) < pair.ExpiryA
-                && checked(adaptiveMovementClocks[pair.B] + adaptivePendingMovement[pair.B]) < pair.ExpiryB)
+                && CurrentAdaptiveAllowance(pair.A) < pair.ExpiryA
+                && CurrentAdaptiveAllowance(pair.B) < pair.ExpiryB)
             { adaptiveNegativeProofReuses++; sphereSeparationProofReuses++; }
             else RecheckAdaptivePair(slot, ref tests);
             // Recheck changes only this pair's state/expiry. Fold the endpoint
@@ -424,7 +467,8 @@ public sealed partial class RiceGrainWorld
         int a = pair.A, b = pair.B; long reach = 2 * Radius + S / 10;
         var delta = candidatePosition[b] - candidatePosition[a];
         bool axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
-        bool currentContact = axisNear && Squared(delta) <= (ulong)(reach * reach);
+        ulong? currentSquare = axisNear ? Squared(delta) : null;
+        bool currentContact = axisNear && currentSquare.GetValueOrDefault() <= (ulong)(reach * reach);
         bool futureContact = false;
         if (!futureContact && !currentContact)
         {
@@ -455,7 +499,7 @@ public sealed partial class RiceGrainWorld
         manifoldRefreshes++; tests++;
         if (futureContact || currentContact)
         {
-            pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first);
+            pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, first, currentSquare);
             SetAdaptiveActive(slot, AdaptivePairState.Active);
         }
         else CertifyAdaptiveSeparatedPair(slot, delta, reach);

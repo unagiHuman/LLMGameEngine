@@ -8,6 +8,9 @@ public sealed partial class RiceGrainWorld
     // A support gate depends on its two linear velocities and prepared row data.
     // Keep slot flags across local insertions; canonical ranks can then change.
     private int[] adaptiveSupportHeads = [], adaptiveSupportNextA = [], adaptiveSupportNextB = [], adaptiveSupportRanks = [];
+    private int[] adaptiveSupportTopologyMembership = [];
+    private int adaptiveSupportTopologyGeneration;
+    private bool adaptiveSupportTopologyValid;
     private bool[] adaptiveSupportDirty = [], adaptiveSupportUnsafe = [];
     private long[] adaptiveSupportBodyGeneration = [], adaptiveSupportGateGeneration = [];
     private long[] adaptiveSupportCutoff = [];
@@ -33,6 +36,7 @@ public sealed partial class RiceGrainWorld
             adaptiveSupportNextA = new int[PersistentContactCapacity];
             adaptiveSupportNextB = new int[PersistentContactCapacity];
             adaptiveSupportRanks = new int[PersistentContactCapacity];
+            adaptiveSupportTopologyMembership = new int[PersistentContactCapacity];
             adaptiveSupportDirty = new bool[PersistentContactCapacity];
             adaptiveSupportUnsafe = new bool[PersistentContactCapacity];
             adaptiveSupportBodyGeneration = new long[Count];
@@ -46,6 +50,7 @@ public sealed partial class RiceGrainWorld
             adaptiveSupportNext = new ulong[adaptiveSupportCurrent.Length];
         }
         adaptiveSupportCacheValid = false;
+        adaptiveSupportTopologyValid = false;
         Array.Clear(adaptiveSupportDirty);
         Array.Clear(adaptiveSupportUnsafe);
         Array.Clear(adaptiveSupportBodyGeneration);
@@ -70,17 +75,21 @@ public sealed partial class RiceGrainWorld
     }
 
     private static bool TryAdaptiveSupportCutoff(long target, long gap, GrainScalar dt, out long cutoff)
+        // S is a power of two: every positive power-of-two step <=S divides
+        // it exactly. Invalid steps retain the original false/fallback path.
+        => TryAdaptiveSupportCutoffDivisor(target, gap, SphereGapSpeedScale(dt), out cutoff);
+
+    private static bool TryAdaptiveSupportCutoffDivisor(long target, long gap, long divisor, out long cutoff)
     {
         cutoff = 0;
-        long step = dt.Raw;
-        if (step <= 0 || step > S || (step & (step - 1)) != 0 || S % step != 0) return false;
+        if (divisor == 0) return false;
         // In the fast speed range, |RNE(speed*dt)| <= MaximumSafeSpeed.
         // This also proves the original checked gap addition cannot overflow.
         if (gap < long.MinValue + AdaptiveSupportMaximumSafeSpeed
             || gap > long.MaxValue - AdaptiveSupportMaximumSafeSpeed) return false;
         try
         {
-            long limit = checked(-InternalDepth / 2 - gap), divisor = S / step;
+            long limit = checked(-InternalDepth / 2 - gap);
             // RNE(speed/k) < limit crosses limit-1/2. At the tie an odd
             // limit rounds down to limit-1, while an even limit rounds up.
             // k=1 has no integral half tie and its cutoff is simply limit.
@@ -100,6 +109,26 @@ public sealed partial class RiceGrainWorld
     private void PrepareAdaptiveSupportCutoff(int index, GrainScalar dt)
         => adaptiveSupportCutoffValid[index] = TryAdaptiveSupportCutoff(sphereNormalRows[index].TargetRaw,
             persistentGaps[index], dt, out adaptiveSupportCutoff[index]);
+
+    private void PrepareAdaptiveSupportCutoffWithDivisor(int index, long divisor)
+    {
+        adaptiveSupportCutoffValid[index] = TryAdaptiveSupportCutoffDivisor(sphereNormalRows[index].TargetRaw,
+            persistentGaps[index], divisor, out adaptiveSupportCutoff[index]);
+        if (divisor != 0 && SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportCutoffDivisorReuses++;
+    }
+
+    private void BeginAdaptiveSupportTopology()
+    {
+        if (adaptiveSupportTopologyValid) return;
+        Array.Fill(adaptiveSupportHeads, -1);
+        if (adaptiveSupportTopologyGeneration == int.MaxValue)
+        {
+            Array.Clear(adaptiveSupportTopologyMembership);
+            adaptiveSupportTopologyGeneration = 1;
+        }
+        else adaptiveSupportTopologyGeneration++;
+        adaptiveSupportTopologyValid = true;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool AdaptiveSupportUnsafeAtSpeed(int index, long speed, GrainScalar dt)
@@ -138,20 +167,36 @@ public sealed partial class RiceGrainWorld
         {
             adaptiveSupportStepRaw = dt.Raw;
             adaptiveSupportCacheValid = false;
+            adaptiveSupportTopologyValid = false;
         }
         // Full preparation changes every row and velocity. Sequential rank
         // visits are cheaper there than a dense adjacency work queue; after
         // pass1, skip gates whose dependencies stayed safe and unchanged.
-        if (!adaptiveSupportCacheValid) { SolveDenseAdaptiveSupport(dt); return; }
-        Array.Fill(adaptiveSupportHeads, -1);
+        if (!adaptiveSupportCacheValid)
+        {
+            adaptiveSupportTopologyValid = false;
+            SolveDenseAdaptiveSupport(dt);
+            return;
+        }
+        BeginAdaptiveSupportTopology();
+        long cutoffDivisor = SphereGapSpeedScale(dt);
         Array.Clear(adaptiveSupportCurrent); Array.Clear(adaptiveSupportNext);
         for (int rank = 0; rank < activePersistentCount; rank++)
         {
             int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
             adaptiveSupportRanks[index] = rank;
-            adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
-            if (row.B >= 0)
-            { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
+            // Local updates only add slots with stable endpoint keys. Reuse
+            // their adjacency, but refresh ranks after every canonical insert.
+            // Chain order supplies a bitset union, never the solve order.
+            if (adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration)
+            {
+                adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
+                if (row.B >= 0)
+                { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
+                adaptiveSupportTopologyMembership[index] = adaptiveSupportTopologyGeneration;
+                if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyBuildRows++;
+            }
+            else if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyReuseRows++;
             if (!adaptiveSupportCacheValid || adaptiveSupportDirty[index] || adaptiveSupportUnsafe[index]
                 || AdaptiveSupportGateChanged(index))
                 SeedAdaptiveSupport(adaptiveSupportCurrent, rank);
@@ -178,7 +223,7 @@ public sealed partial class RiceGrainWorld
                     ref var row = ref sphereNormalRows[index];
                     if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
                         && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
-                    if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoff(index, dt);
+                    if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
                     adaptiveSupportDirty[index] = false;
                     adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
                     adaptiveSupportRowChecks++;
@@ -224,6 +269,7 @@ public sealed partial class RiceGrainWorld
 
     private void SolveDenseAdaptiveSupport(GrainScalar dt)
     {
+        long cutoffDivisor = SphereGapSpeedScale(dt);
         for (int pass = 0; pass < 4; pass++)
         {
             bool changed = false;
@@ -231,7 +277,7 @@ public sealed partial class RiceGrainWorld
             {
                 int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
                 if (pass != 0 && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
-                if (pass == 0) PrepareAdaptiveSupportCutoff(index, dt);
+                if (pass == 0) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
                 adaptiveSupportDirty[index] = false;
                 adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
                 adaptiveSupportRowChecks++;
@@ -261,7 +307,8 @@ public sealed partial class RiceGrainWorld
         // speed < Target. This is the hard m=One kernel with a positive
         // correction; no intervening operation changes either velocity.
         ref var row = ref sphereNormalRows[index]; var old = F(row.ImpulseRaw);
-        EnsureSphereNormalPrepared(ref row);
+        if (EnsureSphereNormalPrepared(ref row) && SolverMode == RiceSolverMode.SphereAdaptive)
+            adaptiveNormalMassFastRows++;
         var value = old + F(row.InverseMassRaw) * (F(row.TargetRaw) - F(speed));
         row.ImpulseRaw = Math.Clamp(value.Raw, 0, 512 * S);
         var change = F(row.ImpulseRaw) - old;

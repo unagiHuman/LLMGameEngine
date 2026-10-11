@@ -1,5 +1,7 @@
 # 球形米の同process比較
 
+2026-10-11の[現在接触・行準備の削減](../../plans/physics-rice-preparation-progress.md)では、凍結9bc2267と同じW09二窓・旧CCD一窓を比較する。新private `adaptiveNormalMassFastRows` Int64をaccepted Step後の時計外で読み、Sample.NormalMassFastRowsとsummaryへ記録する。Prepared normal行はTickを跨いで残り、途中Loadではcoldになるため、この実準備数は途中Loadの一致対象にしない。同じcold入力からのReplayでは照合する。全Save／29統計／全公開workのReplay・Load検査は変更しない。未対応製品はnullとする。以下は前工程の記録。
+
 2026-10-11の[初期候補共有・未来集合走査](../../plans/physics-rice-roster-progress.md)では、凍結`af2b018`と同じW09 warm入力をexact比較する。存在する製品のprivate `adaptiveInitialGridReusedThisTrial` boolもStep時計外で読み、sampleとsummaryの再利用件数へ保存する。このboolはLoad直後のcold cacheでは異なり得るため、途中Loadの再現性比較へ含めない。完全Save／29統計と、追加されたFuturePreparedSkips／FutureRankWordsを含む全公開workは、従来どおり自身のReplay／Load suffixで一致を要求する。再利用率・実訪問量の減少と、全Step時間の利益は区別する。
 
 最新は[位置依存幾何共有・細分計測](../../plans/physics-rice-geometry-progress.md)／[契約](../../spec/physics-rice-geometry-v1.md)。凍結7c57d17と同じW09 warm入力のSave／29統計・既存workが一致し、新Geometry workは各自Replay／Loadで全field照合する。通常測定ではtrace markerを無効にし、JIT／GC診断のtrace時間を混ぜない。以下は前工程の記録。

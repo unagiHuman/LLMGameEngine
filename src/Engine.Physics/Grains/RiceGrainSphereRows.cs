@@ -39,7 +39,11 @@ public sealed partial class RiceGrainWorld
 
     private void PrepareSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
     {
-        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportCacheValid = false;
+        if (SolverMode == RiceSolverMode.SphereAdaptive)
+        {
+            adaptiveSupportCacheValid = false;
+            adaptiveSupportTopologyValid = false;
+        }
         var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
         var response = F(1024 * S) / (F(2 * S) + dt * F(1024 * S));
         long speedScale = SphereGapSpeedScale(dt);
@@ -91,7 +95,8 @@ public sealed partial class RiceGrainWorld
         ClampSphereCcdFriction(index);
         if (row.ImpulseRaw != 0)
         {
-            EnsureSphereNormalPrepared(ref row);
+            if (EnsureSphereNormalPrepared(ref row) && SolverMode == RiceSolverMode.SphereAdaptive)
+                adaptiveNormalMassFastRows++;
             ApplySphereNormal(ref row, F(row.ImpulseRaw)); warmStartedContacts++;
         }
         if (tangentVelocity0[index].Impulse.Raw != 0 || tangentVelocity1[index].Impulse.Raw != 0) EnsurePersistentFriction(index);
@@ -100,11 +105,20 @@ public sealed partial class RiceGrainWorld
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void EnsureSphereNormalPrepared(ref GrainSphereNormalRow row)
+    private static bool EnsureSphereNormalPrepared(ref GrainSphereNormalRow row)
     {
-        if (row.Prepared) return;
-        var denominator = F(row.B >= 0 ? 2 * S : S) * GrainVector.Dot(row.Direction, row.Direction);
-        row.InverseMassRaw = (GrainScalar.One / denominator).Raw; row.Prepared = true;
+        if (row.Prepared) return false;
+        long norm = GrainVector.Dot(row.Direction, row.Direction).Raw;
+        var denominator = F(row.B >= 0 ? 2 * S : S) * F(norm);
+        bool bounded = norm >= S - 32 && norm <= S + 32;
+        // For n=S+d, S*S/n = S-d+d*d/(S+d). In this range the
+        // nonnegative remainder is <1/2. Pair mass halves that value: an
+        // odd d lies just above a half tie and therefore rounds upward.
+        // Keep the original checked Dot and denominator before this choice.
+        row.InverseMassRaw = bounded ? row.B >= 0 ? (2 * S - norm + 1) / 2 : 2 * S - norm
+            : (GrainScalar.One / denominator).Raw;
+        row.Prepared = true;
+        return bounded;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -152,7 +166,8 @@ public sealed partial class RiceGrainWorld
         var correction = F(row.TargetRaw) - GrainVector.Dot(
             (row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity) - candidateVelocity[row.A], row.Direction);
         if (old.Raw == 0 && correction.Raw <= 0) { velocitySolveCount++; return; }
-        EnsureSphereNormalPrepared(ref row);
+        if (EnsureSphereNormalPrepared(ref row) && SolverMode == RiceSolverMode.SphereAdaptive)
+            adaptiveNormalMassFastRows++;
         var inverseMass = F(row.InverseMassRaw);
         // Preserve the two rounded products on the soft branch. The hard and
         // positive-gap branch has m=One, so the removed products are identities.
@@ -216,14 +231,24 @@ public sealed partial class RiceGrainWorld
         EnsurePersistentFriction(index);
         if (persistentGaps[index] <= PositionSlop)
         {
-            t0.Impulse -= RelativeSpeed(normal.A, normal.B, normal.WallVelocity, ref t0) * t0.InverseMass;
-            t1.Impulse -= RelativeSpeed(normal.A, normal.B, normal.WallVelocity, ref t1) * t1.InverseMass;
+            // Both axes read the same linear velocity before either impulse
+            // is applied. Keep t0's checked update before evaluating t1.
+            var relative = (normal.B >= 0 ? candidateVelocity[normal.B] : normal.WallVelocity) - candidateVelocity[normal.A];
+            t0.Impulse -= SphereFrictionRelativeSpeed(normal.A, normal.B, relative, ref t0) * t0.InverseMass;
+            t1.Impulse -= SphereFrictionRelativeSpeed(normal.A, normal.B, relative, ref t1) * t1.InverseMass;
+            if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveFrictionLinearReuses++;
             ClampSphereCcdFriction(index);
         }
         else t0.Impulse = t1.Impulse = GrainScalar.Zero;
         var change = t0.Impulse - old0; if (change.Raw != 0) ApplySphereFrictionPrepared(normal.A, normal.B, ref t0, change);
         change = t1.Impulse - old1; if (change.Raw != 0) ApplySphereFrictionPrepared(normal.A, normal.B, ref t1, change);
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private GrainScalar SphereFrictionRelativeSpeed(int a, int b, GrainVector relative, ref GrainVelocityAxis row)
+        => GrainVector.Dot(relative, row.Direction)
+            + (b >= 0 ? GrainVector.Dot(solverOmega[b], row.JacobianB) : GrainScalar.Zero)
+            - GrainVector.Dot(solverOmega[a], row.JacobianA);
 
     private void RelaxSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
     {

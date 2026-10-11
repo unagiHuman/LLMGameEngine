@@ -65,3 +65,5 @@ UInt64中央値約8.96%短縮、mixed平均とp95は悪化した。摩擦の別p
 C#入力はunique217（Core7／Physics183／WorldProbe12／RiceProbe14／比較1）。`final-source-manifest.json`は一般／米測定時点、`paired-source-manifest.json`は最後の追加CLI込みのcommit時点を固定する。差はProbe2fileだけで、数値productionは同一。`final-product-manifest.json`／`paired-product-manifest.json`が各測定製品を結び、`general-verification-summary.json`／`cost-comparison-summary.json`／`rice-integration-summary.json`／`paired-cost-summary.json`へ集約する。新診断の追加後へ旧WorldProbeの測定値を付け替えない。
 
 一般診断入口は`Engine.Physics.WorldProbe --case feedback-verify|feedback-cost|feedback-paired-cost --runtime CoreCLR --variant baseline|candidate --output <new-absolute-directory>`。pairedはcandidateの新Diagonalを必須とする。今後はBatched接触のOctagonBounds重複、Jointの既に作った対角値の共有を、それぞれのchecked順・softness／scratch寿命を証明した小変更として検討する。米側は現在接触discoveryとnormal／friction／supportの更新範囲・二重準備削減を続ける。Windows描画／GPU／NativeAOT／SDK／他CPU・worker／長期64Hzの認証はしていない。
+
+米側の続きは[現在接触・行準備の再利用](physics-rice-preparation-progress.md)／[契約](../spec/physics-rice-preparation-v1.md)。6箇所の重複準備削減を実装し、全Save／29統計・既存workと新7公開workの自己Replay／Load一致を確認。初回normal準備量はprivate診断で別観測する。31/64Tickが予算超過で64Hz未達、速度利益は未確定。原本・悪化結果は専用進捗へ記録し、本書の共通helper工程の測定を保持する。

@@ -29,6 +29,7 @@ var report = new Dictionary<string, object?>
     ["percentiles"] = "Median is midpoint of two middle sorted samples; p95 is nearest-rank ceil(0.95 * count).",
     ["phaseScope"] = "CandidateCoverage, ContactDiscovery and ContactRows are subdivisions of Preparation; phase sums are listed individually and must not be added to Total.",
     ["initialGridReuseScope"] = "Optional private per-trial bool, reflected outside the Step clocks after accepted calls. A cold Load has no retained final grid, so this cache diagnostic is not compared across midpoint Load; full Save, all29 statistics and every public work field still are. Null means the product lacks the diagnostic.",
+    ["normalMassFastRowsScope"] = "Optional private actual normal first-preparation count, reflected outside Step clocks after accepted calls. Prepared normal rows survive accepted Ticks but are cold after Load. This cache performance diagnostic is not public work and is not compared across midpoint Load; all Save, statistics and public work comparisons remain unchanged. Null means the product lacks the diagnostic.",
 };
 int comparedWarmTicks = 0, comparedMeasuredTicks = 0;
 try
@@ -398,6 +399,7 @@ static void Record(Product product, World world, Snapshot state, Sample sample, 
     sample.CoverageWork = product.CoverageWork(world);
     sample.GeometryWork = product.GeometryWork(world);
     sample.InitialGridReused = product.InitialGridReuse(world);
+    sample.NormalMassFastRows = product.NormalMassFastRows(world);
     if (profile) sample.Phases = product.Timings(world);
 }
 
@@ -455,6 +457,7 @@ static object SelfValidate(Product product, byte[] input, List<byte[]> expected,
         replayAdaptiveWorkExact = product.HasAdaptiveWork ? true : (bool?)null,
         replayCoverageWorkExact = product.HasCoverageWork ? true : (bool?)null,
         replayGeometryWorkExact = product.HasGeometryWork ? true : (bool?)null,
+        replayNormalMassFastRowsExact = product.HasNormalMassFastRows ? true : (bool?)null,
         loadCheckpointRelativeTick = checkpoint, loadCheckpointTick = Snapshot.Read(checkpointSave).Tick,
         loadSuffixTicks = expected.Count - checkpoint, loadSaveAndStatisticsExact = true,
         loadAdaptiveWorkExact = product.HasAdaptiveWork ? true : (bool?)null,
@@ -470,6 +473,10 @@ static object SelfValidate(Product product, byte[] input, List<byte[]> expected,
         CompareWork(product.AdaptiveWork(world), samples[tick].AdaptiveWork, "LastAdaptiveWork");
         CompareWork(product.CoverageWork(world), samples[tick].CoverageWork, "LastAdaptiveCoverageWork");
         CompareWork(product.GeometryWork(world), samples[tick].GeometryWork, "LastAdaptiveGeometryWork");
+        // Replay starts with the same cold cache and history as measurement.
+        // Midpoint Load intentionally discards Prepared normal rows.
+        if (phase == "replay" && product.NormalMassFastRows(world) != samples[tick].NormalMassFastRows)
+            throw new InvalidOperationException($"{name} {phase} relative tick {tick}: normal preparation cache diagnostic differs.");
 
         void CompareWork(SortedDictionary<string, long>? actual, SortedDictionary<string, long>? expectedWork, string property)
         {
@@ -541,6 +548,9 @@ static object Summarize(List<Sample> samples)
         overBudgetCount = times.Count(time => time > 15.625),
         initialGridReuseSampleCount = samples.Count(sample => sample.InitialGridReused.HasValue),
         initialGridReuseCount = samples.Count(sample => sample.InitialGridReused == true),
+        normalMassFastRowsSampleCount = samples.Count(sample => sample.NormalMassFastRows.HasValue),
+        normalMassFastRowsTotal = samples.Any(sample => sample.NormalMassFastRows.HasValue)
+            ? samples.Sum(sample => sample.NormalMassFastRows ?? 0) : (long?)null,
         threadCpuSampleCount = cpuTimes.Length,
         meanThreadCpuMilliseconds = cpuTimes.Length == 0 ? (double?)null : cpuTimes.Average(),
         medianThreadCpuMilliseconds = cpuTimes.Length == 0 ? (double?)null : (cpuTimes[(cpuTimes.Length - 1) / 2] + cpuTimes[cpuTimes.Length / 2]) / 2,
@@ -604,12 +614,13 @@ sealed class Product
     private readonly Type solverType, shapeType;
     private readonly PropertyInfo collectTimings, statistics, timings;
     private readonly PropertyInfo? adaptiveWork, coverageWork, geometryWork;
-    private readonly FieldInfo? initialGridReuse;
+    private readonly FieldInfo? initialGridReuse, normalMassFastRows;
     private readonly PropertyInfo[] statisticProperties, timingProperties;
     public string[] StatisticNames => statisticProperties.Select(property => property.Name).ToArray();
     public bool HasAdaptiveWork => adaptiveWork is not null;
     public bool HasCoverageWork => coverageWork is not null;
     public bool HasGeometryWork => geometryWork is not null;
+    public bool HasNormalMassFastRows => normalMassFastRows is not null;
 
     public Product(string name, string directory)
     {
@@ -630,6 +641,9 @@ sealed class Product
         initialGridReuse = worldType.GetField("adaptiveInitialGridReusedThisTrial", BindingFlags.Instance | BindingFlags.NonPublic);
         if (initialGridReuse is not null && initialGridReuse.FieldType != typeof(bool))
             throw new InvalidOperationException("Initial grid reuse diagnostic must be a bool.");
+        normalMassFastRows = worldType.GetField("adaptiveNormalMassFastRows", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (normalMassFastRows is not null && normalMassFastRows.FieldType != typeof(long))
+            throw new InvalidOperationException("Normal mass fast rows diagnostic must be an Int64.");
         statisticProperties = statistics.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
         timingProperties = timings.PropertyType.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(property => property.Name != "Frequency").OrderBy(property => property.Name, StringComparer.Ordinal).ToArray();
         if (statisticProperties.Any(property => property.PropertyType != typeof(int) && property.PropertyType != typeof(long)))
@@ -666,6 +680,7 @@ sealed class Product
     public SortedDictionary<string, long>? CoverageWork(World world) => OptionalWork(coverageWork, world);
     public SortedDictionary<string, long>? GeometryWork(World world) => OptionalWork(geometryWork, world);
     public bool? InitialGridReuse(World world) => (bool?)initialGridReuse?.GetValue(world.Instance);
+    public long? NormalMassFastRows(World world) => (long?)normalMassFastRows?.GetValue(world.Instance);
     private static SortedDictionary<string, long>? OptionalWork(PropertyInfo? property, World world)
     {
         if (property is null) return null;
@@ -755,6 +770,7 @@ sealed record Sample(int RelativeTick, double Milliseconds, long AllocatedBytes,
     // Cache performance only: the first call after Load is intentionally cold.
     // Save/statistics/public work still undergo the full replay/suffix checks.
     public bool? InitialGridReused { get; set; }
+    public long? NormalMassFastRows { get; set; }
     public QualityReading? Quality { get; set; }
 }
 

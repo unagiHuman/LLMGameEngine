@@ -143,9 +143,21 @@ public sealed partial class RiceGrainWorld
     private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, int knownSlot = -1)
         => AppendPersistentPair(a, b, feature, pa, pb, pb - pa, knownSlot);
     private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, GrainVector delta, int knownSlot)
+        => AppendPersistentPair(a, b, feature, pa, pb, delta, knownSlot, null);
+    private int AppendPersistentPair(int a, int b, int feature, GrainVector pa, GrainVector pb, GrainVector delta, int knownSlot,
+        ulong? preparedSquare)
     {
         var basis = Math.Abs(candidateAxis[a].XRaw) < S / 2 ? GrainVector.UnitX : GrainVector.UnitZ;
-        long length = delta.LengthRaw();
+        // Current discovery may already have succeeded with the identical
+        // checked squared magnitude. Keep Root after the original basis check;
+        // all other callers retain their original LengthRaw evaluation here.
+        long length;
+        if (preparedSquare.HasValue)
+        {
+            adaptivePairLengthSquareReuses++;
+            length = GrainVector.Root(preparedSquare.GetValueOrDefault());
+        }
+        else length = delta.LengthRaw();
         var normal = length > 4 ? NormalizeTwice(delta, length) : Normalize(GrainVector.Cross(candidateAxis[a], basis));
         long sa = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pa - candidatePosition[a], candidateAxis[a]) / GrainVector.Dot(candidateAxis[a], candidateAxis[a])).Raw;
         long sb = CollisionShape == RiceCollisionShape.Sphere ? 0 : (GrainVector.Dot(pb - candidatePosition[b], candidateAxis[b]) / GrainVector.Dot(candidateAxis[b], candidateAxis[b])).Raw;

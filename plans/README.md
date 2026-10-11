@@ -1,5 +1,7 @@
 # 計画書の索引
 
+Cloud米の最新は[現在接触・行準備の再利用](physics-rice-preparation-progress.md)／[契約](../spec/physics-rice-preparation-v1.md)。endpoint allowance、成功済み距離平方、normal逆質量、摩擦2軸の速度差、支持topology、call共通dt divisorの6変更を実装。allowance加算91.01%／91.11%、支持edge準備9.89%／11.03%を省略し、全Save／29統計・既存workと各自Replay32／Load16の新7公開work一致、focused・旧CCD・fresh160の再開／拒否保持を確認した。初回normal準備量はprivate診断で別観測する。平均18.933→18.186ms／21.001→20.504ms、二回目p95と旧CCD平均の悪化も保持し、31/64Tickが予算超過で64Hz未達。旧同一DLL対照約15.8%差があり速度利益は未確定。丸め・checked順・候補／warm／反復と既存準備の失効寿命を維持するLinux managed CPUの限定結果で、以下は各時点の履歴。
+
 2026-10-11：[米の知見から共通物理への反映](physics-engine-feedback-progress.md)／[契約](../spec/physics-engine-feedback-v1.md)。PhysicsMath／GrainRootのUInt64平方根hint＋整数確定を共有し、RigidFrictionの初回対角Crossを一接触あたり4回削減。公開API・丸め・checked例外・保存・反復を維持する限定実装。Linux focusedの平方根67,777／対角2,311caseと4World各32Tick・Load/Fork16、米Save／29統計・workの一致を確認。UInt64局所中央値約9%・同process摩擦32pair約14%短縮、初回摩擦悪化を保持し全World利益は未確定。新WorldProbeのfeedback-verify／feedback-cost／feedback-paired-cost、結果・製品hash・確認範囲は専用進捗へ。以下は履歴。
 
 2026-10-11：[球形米の初期候補共有・Future集合走査](physics-rice-roster-progress.md)／[契約](../spec/physics-rice-roster-v1.md)。Adaptiveの終端grid共有と準備済みrank省略でFuture pair訪問39.38%／39.26%減。全Save／29統計・品質とFuturePairVisits／SubsetRosterVisits以外の既存workが一致、自己Replay32／Load16suffixは新workも一致。平均21.932→20.535ms／24.177→23.486ms、二回目p95悪化・42/64Tick予算超過を保持し64Hz未達。過去の同一DLL対照約15.8%差から速度利益は未確定。次は現在接触discoveryとnormal／friction／supportの更新範囲・二重準備削減。Linux CPUの限定結果、製品hash・新規160Tick／旧CCD／focused確認は専用進捗へ。GPU／Native／SDKは未認証。以下は履歴。

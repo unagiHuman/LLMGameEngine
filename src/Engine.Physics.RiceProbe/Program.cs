@@ -35,7 +35,7 @@ internal static partial class Program
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--ccd-diagnostics"];
+        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--ccd-diagnostics"];
         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
@@ -73,6 +73,15 @@ internal static partial class Program
         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+        if (flags.ContainsKey("--preparation-fixtures"))
+        {
+            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+                || ccdDiagnostics || flags.ContainsKey("--adaptive-fixtures") || flags.ContainsKey("--sphere-fixtures")
+                || flags.ContainsKey("--local-fixtures") || flags.ContainsKey("--ccd-fixtures"))
+                throw new ArgumentException("RICE_PREPARATION_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output);
+            return RunAdaptivePreparationFixtures(output);
+        }
         if (flags.ContainsKey("--adaptive-fixtures"))
         {
             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
