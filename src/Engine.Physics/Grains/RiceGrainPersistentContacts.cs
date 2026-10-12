@@ -97,6 +97,7 @@ public sealed partial class RiceGrainWorld
         }
         workingPersistentContacts[index] = value; persistentEnabled[index] = true; return index;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void BeginPersistentContacts()
     {
         if (persistentGeneration == int.MaxValue) { Array.Clear(persistentStamps); persistentGeneration = 0; }
@@ -604,6 +605,7 @@ public sealed partial class RiceGrainWorld
         }
         workingPersistentStepRaw = dt.Raw;
     }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void PublishPersistentContacts()
     {
         // Check every row before touching accepted warm state: late rejection is transactional.
@@ -627,6 +629,9 @@ public sealed partial class RiceGrainWorld
         return width;
     }
 
+    // Compile this complete solver body once at the optimized tier; do not
+    // trigger its large tier transition in a later accepted Tick.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void StepPersistent(bool toss, int ccdWidthLimit = 0)
     {
         if (stepping) throw new RigidBodyException("RICE_REENTRANT");

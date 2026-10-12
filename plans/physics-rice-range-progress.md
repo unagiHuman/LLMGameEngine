@@ -1,5 +1,7 @@
 # 球形米の処理範囲と接線scratchの縮小
 
+2026-10-12の続工程は[投影kernelとJIT境界](physics-rice-kernel-progress.md)。範囲限定Int64・端点投影と6methodのcompile policyを採用、R2R／接線zero算術は見送った。最終Default平均は12.65%／10.69%減だが新45/64Tickが予算超過で64Hz未達。以下は本工程の凍結製品・条件を維持した記録。
+
 2026-10-12。[契約](../spec/physics-rice-range-v1.md)。明示SphereAdaptiveの支持を変更Body集合へ絞り、Orderから直後の支持へrank／seedを共有した。SphereCcd／SphereAdaptiveの接線scratchは144→112bytesへ縮める。現在探索の位置cacheと木SIMD二案は通常採用を見送り、[独立patch](../prototypes/physics-rice-range-candidates/README.md)と測定原本を保存した。個別候補と最終組合せの数値を分けて記録する。
 
 ## 固定条件と一致範囲

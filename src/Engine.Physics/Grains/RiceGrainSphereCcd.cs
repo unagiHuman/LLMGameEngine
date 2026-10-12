@@ -100,6 +100,7 @@ public sealed partial class RiceGrainWorld
     private bool BuildSphereSweeps(GrainScalar dt, bool reset, out bool added, out bool needsReplay)
         => BuildSphereSweepsCore(dt, reset, out added, out needsReplay, false);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private bool BuildSphereSweepsCore(GrainScalar dt, bool reset, out bool added, out bool needsReplay,
         bool prepareCurrentPrediction)
     {
@@ -165,12 +166,54 @@ public sealed partial class RiceGrainWorld
     // minimum by ceil(|move|/S)+4 raw; subtract it before certifying separation.
     private static long SphereSweepDistanceLower(GrainVector delta, GrainVector move)
     {
+        if (!SphereSweepProjectionFitsInt64(delta, move)) return SphereSweepDistanceLowerWide(delta, move);
+        // |move_i|<=2^16 gives square<=3*2^32. |delta_i|<=2^24
+        // gives |dot|<=3*2^40 and |-dot*S|<=3*2^56<2^58. Every
+        // product, left-associated sum, negation and division fits Int64.
+        long square = move.XRaw * move.XRaw + move.YRaw * move.YRaw + move.ZRaw * move.ZRaw;
+        if (square == 0) return LengthFloor(delta);
+        long t = SphereSweepClosestParameterBounded(delta, move, square);
+        return SphereSweepDistanceLowerProjected(delta, move, t);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool SphereSweepProjectionFitsInt64(GrainVector delta, GrainVector move)
+        // Modular unsigned range tests reject both Int64 extremes without an
+        // Abs/negation overflow. These pure guards add no rejection exception.
+        => unchecked((ulong)(delta.XRaw + (1L << 24))) <= 2UL * (1UL << 24)
+            && unchecked((ulong)(delta.YRaw + (1L << 24))) <= 2UL * (1UL << 24)
+            && unchecked((ulong)(delta.ZRaw + (1L << 24))) <= 2UL * (1UL << 24)
+            && unchecked((ulong)(move.XRaw + (1L << 16))) <= 2UL * (1UL << 16)
+            && unchecked((ulong)(move.YRaw + (1L << 16))) <= 2UL * (1UL << 16)
+            && unchecked((ulong)(move.ZRaw + (1L << 16))) <= 2UL * (1UL << 16);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static long SphereSweepClosestParameterBounded(GrainVector delta, GrainVector move, long square)
+    {
+        long dot = delta.XRaw * move.XRaw + delta.YRaw * move.YRaw + delta.ZRaw * move.ZRaw;
+        // square>0 and the bounded numerator cannot overflow. These endpoints
+        // equal the original toward-zero division followed by [0,S] clamping.
+        if (dot >= 0) return 0;
+        if (dot <= -square) return S;
+        // -square<dot<0 proves the remaining quotient is already in [0,S).
+        return -dot * S / square;
+    }
+
+    // Preserve the original wide arithmetic for all unproved inputs and for
+    // the focused differential oracle, including its unchecked Int128 behavior.
+    private static long SphereSweepDistanceLowerWide(GrainVector delta, GrainVector move)
+    {
         Int128 square = (Int128)move.XRaw * move.XRaw + (Int128)move.YRaw * move.YRaw + (Int128)move.ZRaw * move.ZRaw;
         if (square == 0) return LengthFloor(delta);
         Int128 dot = (Int128)delta.XRaw * move.XRaw + (Int128)delta.YRaw * move.YRaw + (Int128)delta.ZRaw * move.ZRaw;
         long t = (long)Int128.Clamp(-dot * S / square, 0, S);
-        return LengthFloor(delta + move * F(t)) - (LengthCeiling(move) + S - 1) / S - 4;
+        return SphereSweepDistanceLowerProjected(delta, move, t);
     }
+
+    private static long SphereSweepDistanceLowerProjected(GrainVector delta, GrainVector move, long t)
+        // Retain the original rounded product, checked point addition, first
+        // LengthFloor, then LengthCeiling. A zero move never reaches this tail.
+        => LengthFloor(delta + move * F(t)) - (LengthCeiling(move) + S - 1) / S - 4;
 
     private static long LengthFloor(GrainVector value)
     {

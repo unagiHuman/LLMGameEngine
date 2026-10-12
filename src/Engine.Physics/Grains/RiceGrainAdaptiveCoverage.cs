@@ -203,6 +203,7 @@ public sealed partial class RiceGrainWorld
         adaptiveCurrentPredictionReuseBodies += Count;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void BuildAdaptiveCoverageTree()
     {
         adaptiveCoverageTreeCount = 0;

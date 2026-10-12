@@ -241,6 +241,7 @@ public sealed partial class RiceGrainWorld
         return allowance;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void PrepareDenseAdaptivePairs(ref int tests, int dirty)
     {
         // Dense changed regions favor one linear roster pass over repeated
