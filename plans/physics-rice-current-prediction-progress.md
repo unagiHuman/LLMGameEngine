@@ -1,5 +1,7 @@
 # 球形米の現在探索への予測共有の進捗
 
+2026-10-12の続工程は[支持の変更範囲と接線scratch](physics-rice-range-progress.md)。支持Body比較・Order→Support共有・接線112Bを採用し、位置cacheと木SIMD二案は見送った。最終52/64Tickが予算超過で64Hz未達。以下は本工程の凍結製品と測定条件の記録。
+
 2026-10-11。[契約](../spec/physics-rice-current-prediction-v1.md)。明示SphereAdaptiveの成功Coverageから、同じ試行の直後のCurrentDiscoveryへ丸め済みmove由来のpendingを共有した。初回sweepと初期化済みdomainの両方を対象にする。追加配列・永続cacheなしで、平均速度の再加算と残差変位の再計算を省略する。
 
 基準は凍結`ec6cb4d0e9bb067fe82cd1b9f42ad3e7ad8ef96a`。ソース編集前に前工程の製品を`/tmp/llmge-rice-current-prediction-baseline/product`へコピーし、DLL hashと206 C#／6設定のcommit一致を確認した。候補製品は下記stage1を固定し、同process独立ALC・Release Linux x64／SDK10.0.401／CoreCLR10.0.12／worker1で比較した。

@@ -103,28 +103,32 @@ public sealed partial class RiceGrainWorld
         }
         adaptiveFutureRows += count; adaptiveLocalUpdates++;
         Array.Sort(adaptiveNewRows, 0, count, persistentActiveComparer);
-        OrderSphereActiveContacts();
-        long discovery = ProfileElapsed(profile);
-        profilingPreparation += discovery; profilingContactDiscovery += discovery;
-        profilingFutureDiscovery += discovery;
-        profile = ProfileStamp();
-        var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
-        var response = F(1024 * S) / (F(2 * S) + dt * F(1024 * S));
-        long speedScale = SphereGapSpeedScale(dt);
-        for (int at = 0; at < count; at++)
-            PrepareSphereCcdRow(adaptiveNewRows[at], pose, dt, ratio, response, speedScale);
-        long preparation = ProfileElapsed(profile);
-        profilingPreparation += preparation; profilingContactRows += preparation;
-        profile = ProfileStamp();
-        for (int at = 0; at < count; at++)
+        bool supportRosterPrepared = OrderSphereActiveContactsWithSupportReceipt(dt, count);
+        try
         {
-            int index = adaptiveNewRows[at];
-            SolveSphereNormal(index, GrainScalar.One, false);
-            SolveSphereCcdFrictionRow(index);
+            long discovery = ProfileElapsed(profile);
+            profilingPreparation += discovery; profilingContactDiscovery += discovery;
+            profilingFutureDiscovery += discovery;
+            profile = ProfileStamp();
+            var ratio = workingPersistentStepRaw == 0 ? GrainScalar.Zero : dt / F(workingPersistentStepRaw);
+            var response = F(1024 * S) / (F(2 * S) + dt * F(1024 * S));
+            long speedScale = SphereGapSpeedScale(dt);
+            for (int at = 0; at < count; at++)
+                PrepareSphereCcdRow(adaptiveNewRows[at], pose, dt, ratio, response, speedScale);
+            long preparation = ProfileElapsed(profile);
+            profilingPreparation += preparation; profilingContactRows += preparation;
+            profile = ProfileStamp();
+            for (int at = 0; at < count; at++)
+            {
+                int index = adaptiveNewRows[at];
+                SolveSphereNormal(index, GrainScalar.One, false);
+                SolveSphereCcdFrictionRow(index);
+            }
+            SolveAdaptiveSupportTrackedWithRosterReceipt(dt, count, supportRosterPrepared);
+            profilingVelocity += ProfileElapsed(profile);
+            return true;
         }
-        SolveAdaptiveSupport(dt);
-        profilingVelocity += ProfileElapsed(profile);
-        return true;
+        finally { InvalidateAdaptiveSupportRosterReceipt(); }
     }
 
     private void BackupAdaptiveTrialWarm()

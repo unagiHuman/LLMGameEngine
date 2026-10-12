@@ -48,6 +48,7 @@ public sealed partial class RiceGrainWorld
             adaptiveSupportLastVelocity = new GrainVector[Count];
             adaptiveSupportCurrent = new ulong[(PersistentContactCapacity + 63) / 64];
             adaptiveSupportNext = new ulong[adaptiveSupportCurrent.Length];
+            adaptiveSupportRosterSeeds = new ulong[adaptiveSupportCurrent.Length];
         }
         adaptiveSupportCacheValid = false;
         adaptiveSupportTopologyValid = false;
@@ -56,6 +57,7 @@ public sealed partial class RiceGrainWorld
         Array.Clear(adaptiveSupportBodyGeneration);
         adaptiveSupportGeneration = 0;
         adaptiveSupportStepRaw = 0;
+        ResetAdaptiveSupportVelocityTracking(false);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -163,12 +165,43 @@ public sealed partial class RiceGrainWorld
 
     private void SolveAdaptiveSupport(GrainScalar dt)
     {
+        // Private fixtures may write candidateVelocity directly. Their legacy
+        // entrance always compares and copies all Bodies, without a receipt.
+        ResetAdaptiveSupportVelocityTracking(false);
+        SolveAdaptiveSupportCore(dt, false);
+    }
+
+    private void SolveAdaptiveSupportTracked(GrainScalar dt)
+        => SolveAdaptiveSupportTrackedCore(dt, 0, false);
+
+    private void SolveAdaptiveSupportTrackedWithRosterReceipt(GrainScalar dt, int newCount, bool rosterPrepared)
+        => SolveAdaptiveSupportTrackedCore(dt, newCount, rosterPrepared);
+
+    private void SolveAdaptiveSupportTrackedCore(GrainScalar dt, int newCount, bool rosterPrepared)
+    {
+        try { SolveAdaptiveSupportCoreWithRoster(dt, true, newCount, rosterPrepared); }
+        catch
+        {
+            // Partial impulses or generation updates cannot establish a new
+            // complete snapshot. Begin/full preparation also starts cold.
+            ResetAdaptiveSupportVelocityTracking(false);
+            throw;
+        }
+    }
+
+    private void SolveAdaptiveSupportCore(GrainScalar dt, bool trackVelocity)
+        => SolveAdaptiveSupportCoreWithRoster(dt, trackVelocity, 0, false);
+
+    private void SolveAdaptiveSupportCoreWithRoster(GrainScalar dt, bool trackVelocity, int newCount, bool rosterPrepared)
+    {
         if (adaptiveSupportStepRaw != dt.Raw)
         {
             adaptiveSupportStepRaw = dt.Raw;
             adaptiveSupportCacheValid = false;
             adaptiveSupportTopologyValid = false;
+            ResetAdaptiveSupportVelocityTracking(false);
         }
+        bool reuseRoster = ConsumeAdaptiveSupportRosterReceipt(dt, newCount, rosterPrepared);
         // Full preparation changes every row and velocity. Sequential rank
         // visits are cheaper there than a dense adjacency work queue; after
         // pass1, skip gates whose dependencies stayed safe and unchanged.
@@ -176,12 +209,15 @@ public sealed partial class RiceGrainWorld
         {
             adaptiveSupportTopologyValid = false;
             SolveDenseAdaptiveSupport(dt);
+            ResetAdaptiveSupportVelocityTracking(trackVelocity);
             return;
         }
+        bool reuseTrackedVelocities = trackVelocity && adaptiveSupportVelocityTrackingValid;
         BeginAdaptiveSupportTopology();
         long cutoffDivisor = SphereGapSpeedScale(dt);
         Array.Clear(adaptiveSupportCurrent); Array.Clear(adaptiveSupportNext);
-        for (int rank = 0; rank < activePersistentCount; rank++)
+        if (reuseRoster) PrepareAdaptiveSupportRosterFromReceipt(newCount);
+        else for (int rank = 0; rank < activePersistentCount; rank++)
         {
             int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
             adaptiveSupportRanks[index] = rank;
@@ -203,9 +239,18 @@ public sealed partial class RiceGrainWorld
         }
         adaptiveSupportGraphRows += activePersistentCount;
         if (adaptiveSupportCacheValid)
-            for (int body = 0; body < Count; body++)
-                if (candidateVelocity[body] != adaptiveSupportLastVelocity[body])
-                    InvalidateAdaptiveSupportBody(body, -1);
+        {
+            if (reuseTrackedVelocities) CompareAdaptiveSupportTouchedVelocities();
+            else
+            {
+                for (int body = 0; body < Count; body++)
+                {
+                    if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityBodyChecks++;
+                    if (candidateVelocity[body] != adaptiveSupportLastVelocity[body])
+                        InvalidateAdaptiveSupportBody(body, -1);
+                }
+            }
+        }
 
         int words = (activePersistentCount + 63) / 64;
         for (int pass = 0; pass < 4; pass++)
@@ -261,7 +306,14 @@ public sealed partial class RiceGrainWorld
         }
         // Pending gate generations and still-unsafe slots survive for the next
         // local update. Full row preparation invalidates the whole cache.
-        candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
+        if (reuseTrackedVelocities) CopyAdaptiveSupportTouchedVelocities();
+        else
+        {
+            candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
+            if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityCopyBodies += Count;
+            ResetAdaptiveSupportVelocityTracking(trackVelocity);
+        }
+        adaptiveSupportRosterRankedCount = trackVelocity ? activePersistentCount : 0;
         adaptiveSupportCacheValid = true;
         // Support only increases normal impulse; existing tangents remain in
         // its Coulomb circle. End relaxation still removes bias and clamps.
@@ -297,6 +349,7 @@ public sealed partial class RiceGrainWorld
             if (!changed) break;
         }
         candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
+        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityCopyBodies += Count;
         adaptiveSupportCacheValid = true;
     }
 

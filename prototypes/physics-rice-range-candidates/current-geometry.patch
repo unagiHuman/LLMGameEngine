@@ -1,0 +1,629 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -110,6 +110,7 @@
+         adaptiveSubsetDense = adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         Array.Clear(adaptiveSubsetBitGenerations);
+         Array.Clear(adaptivePreparedPairRanks);
++        ClearAdaptiveCurrentPairGeometry();
+         BeginAdaptiveSupport();
+         if (resetWork)
+         {
+@@ -210,7 +211,7 @@
+         {
+             int slot = adaptivePairQueue[at];
+             if (adaptivePairSlots[slot].State == AdaptivePairState.Separated) separatedVisits++;
+-            RecheckAdaptivePair(slot, ref tests);
++            RecheckAdaptivePairWithGeometry(slot, ref tests, true);
+         }
+         long retained = initiallySeparated - separatedVisits;
+         adaptiveNegativeProofReuses += retained;
+@@ -253,7 +254,7 @@
+                 && CurrentAdaptiveAllowance(pair.A) < pair.ExpiryA
+                 && CurrentAdaptiveAllowance(pair.B) < pair.ExpiryB)
+             { adaptiveNegativeProofReuses++; sphereSeparationProofReuses++; }
+-            else RecheckAdaptivePair(slot, ref tests);
++            else RecheckAdaptivePairWithGeometry(slot, ref tests, true);
+             // Recheck changes only this pair's state/expiry. Fold the endpoint
+             // minimum rebuild into the same ordered discovery pass.
+             if (pair.State != AdaptivePairState.Separated) continue;
+@@ -468,13 +469,22 @@
+     }
+ 
+     private void RecheckAdaptivePair(int slot, ref int tests)
++        => RecheckAdaptivePairWithGeometry(slot, ref tests, false);
++
++    private void RecheckAdaptivePairWithGeometry(int slot, ref int tests, bool useGeometry)
+     {
+         adaptivePairRechecks++;
+         ref var pair = ref adaptivePairSlots[slot];
+         int a = pair.A, b = pair.B; long reach = 2 * Radius + S / 10;
+         var delta = candidatePosition[b] - candidatePosition[a];
+-        bool axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
+-        ulong? currentSquare = axisNear ? Squared(delta) : null;
++        bool axisNear;
++        ulong? currentSquare;
++        if (useGeometry) currentSquare = AdaptiveCurrentPairSample(slot, delta, out axisNear);
++        else
++        {
++            axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
++            currentSquare = axisNear ? Squared(delta) : null;
++        }
+         bool currentContact = axisNear && currentSquare.GetValueOrDefault() <= (ulong)(reach * reach);
+         bool futureContact = false;
+         if (!futureContact && !currentContact)
+@@ -492,7 +502,7 @@
+         int first = pair.ContactSlot;
+         if (first == -2) pair.ContactSlot = first = FindPersistent(a, b, 0);
+         // Positive warm correspondence always precedes a negative proof.
+-        if (first >= 0 && PersistentPairDriftValid(first, delta))
++        if (first >= 0 && (useGeometry ? AdaptiveCurrentPairDriftValid(slot, first, delta) : PersistentPairDriftValid(first, delta)))
+         {
+             reusedManifolds++; ActivatePersistent(first);
+             SetAdaptiveActive(slot, AdaptivePairState.Active); return;
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveGeometry.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveGeometry.cs
+@@ -7,7 +7,9 @@
+ /// NormalRowBytes is the managed normal row size, including its gap epoch.
+ /// Bowl work counts position-owned discovery samples and lazily eligible normals.</summary>
+ public readonly record struct RiceAdaptiveGeometryWork(long GapEvaluations, long GapReuses, int NormalRowBytes,
+-    long BowlEvaluations = 0, long BowlReuses = 0, long BowlNormalEvaluations = 0, long BowlNormalReuses = 0);
++    long BowlEvaluations = 0, long BowlReuses = 0, long BowlNormalEvaluations = 0, long BowlNormalReuses = 0,
++    long CurrentPairEvaluations = 0, long CurrentPairReuses = 0,
++    long CurrentDriftEvaluations = 0, long CurrentDriftReuses = 0);
+ 
+ public sealed partial class RiceGrainWorld
+ {
+@@ -25,6 +27,7 @@
+         if (SolverMode != RiceSolverMode.SphereAdaptive) return;
+         adaptiveGeometryBowlNormals = new GrainVector[Count];
+         adaptiveGeometryBowlNormalValid = new bool[Count];
++        InitializeAdaptiveCurrentGeometry();
+     }
+ 
+     // Every whole trial reseeds contact slots. Advancing instead of zeroing
+@@ -32,6 +35,7 @@
+     private void BeginAdaptiveGeometry(bool resetWork = true)
+     {
+         AdvanceAdaptiveGeometryPosition();
++        BeginAdaptiveCurrentGeometry(resetWork);
+         if (resetWork)
+         {
+             adaptiveGeometryGapEvaluations = adaptiveGeometryGapReuses = 0;
+@@ -47,6 +51,7 @@
+         if (adaptiveGeometryPositionEpoch == int.MaxValue)
+         {
+             for (int index = 0; index < sphereNormalRows.Length; index++) sphereNormalRows[index].GapEpoch = 0;
++            ClearAdaptiveCurrentPairGeometry();
+             adaptiveGeometryPositionEpoch = 1;
+         }
+         else adaptiveGeometryPositionEpoch++;
+@@ -55,7 +60,9 @@
+     private void PublishAdaptiveGeometryWork()
+         => LastAdaptiveGeometryWork = new(adaptiveGeometryGapEvaluations, adaptiveGeometryGapReuses,
+             Unsafe.SizeOf<GrainSphereNormalRow>(), adaptiveGeometryBowlEvaluations, adaptiveGeometryBowlReuses,
+-            adaptiveGeometryBowlNormalEvaluations, adaptiveGeometryBowlNormalReuses);
++            adaptiveGeometryBowlNormalEvaluations, adaptiveGeometryBowlNormalReuses,
++            adaptiveCurrentPairEvaluations, adaptiveCurrentPairReuses,
++            adaptiveCurrentDriftEvaluations, adaptiveCurrentDriftReuses);
+ 
+     // Only the physical pose owns inverse rotation and radial distance. The
+     // width-dependent wall velocity and future admission still run every time.
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -165,6 +165,7 @@
+             ParameterA = Math.Clamp(sa, -Half, Half), ParameterB = Math.Clamp(sb, -Half, Half), Normal = normal,
+             AxisA = candidateAxis[a], AxisB = candidateAxis[b], PositionA = candidatePosition[a], PositionB = candidatePosition[b] };
+         int index = knownSlot >= 0 ? UpdatePersistent(knownSlot, value) : StorePersistent(value);
++        InvalidateAdaptiveCurrentWitness(index);
+         ActivatePersistent(index);
+         return index;
+     }
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -27,16 +27,7 @@
+     }
+ 
+     private bool AdaptiveFuturePairNeedsPreparation(int a, int b, GrainScalar dt, int knownSlot = -2, bool currentChecked = false)
+-    {
+-        int slot = knownSlot == -2 ? FindPersistent(a, b, 0) : knownSlot;
+-        if (slot >= 0 && activePersistentFlags[slot]) return false;
+-        var delta = candidatePosition[b] - candidatePosition[a];
+-        long reach = 2 * Radius + S / 10;
+-        if (!currentChecked && Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4
+-            && (Squared(delta) <= (ulong)(reach * reach) || slot >= 0 && PersistentPairDriftValid(slot, delta))) return true;
+-        var move = (candidateVelocity[b] - candidateVelocity[a]) * dt;
+-        return AdaptiveFutureImpact(delta, move);
+-    }
++        => AdaptiveFuturePairNeedsPreparationWithGeometry(a, b, dt, knownSlot, currentChecked, -1);
+ 
+     private bool PrepareAdaptiveFutureRows(GrainBowlPose pose, GrainScalar dt, ref int tests, bool predictionPrepared = false)
+     {
+@@ -72,8 +63,8 @@
+             if (!subset) AddAdaptiveSubsetPair(p);
+             if (pair.State == AdaptivePairState.Active && pair.ContactSlot >= 0
+                 && activePersistentFlags[pair.ContactSlot]) continue;
+-            if (!AdaptiveFuturePairNeedsPreparation(a, b, dt, pair.ContactSlot,
+-                currentChecked: pair.State != AdaptivePairState.Unknown)) continue;
++            if (!AdaptiveFuturePairNeedsPreparationWithGeometry(a, b, dt, pair.ContactSlot,
++                currentChecked: pair.State != AdaptivePairState.Unknown, pairSlot: slot)) continue;
+             int knownSlot = pair.ContactSlot == -2 ? FindPersistent(a, b, 0) : pair.ContactSlot;
+             var delta = candidatePosition[b] - candidatePosition[a];
+             pair.ContactSlot = AppendPersistentPair(a, b, 0, candidatePosition[a], candidatePosition[b], delta, knownSlot);
+@@ -132,11 +123,13 @@
+         if (adaptiveTrialWarm.Length == 0) adaptiveTrialWarm = new GrainPersistentContact[PersistentContactCapacity];
+         adaptiveTrialWarmCount = workingPersistentContactCount;
+         workingPersistentContacts.AsSpan(0, adaptiveTrialWarmCount).CopyTo(adaptiveTrialWarm);
++        if (SolverMode == RiceSolverMode.SphereAdaptive) BackupAdaptiveCurrentWitnessVersions();
+     }
+ 
+     private void RestoreAdaptiveTrialWarm()
+     {
+         adaptiveTrialWarm.AsSpan(0, adaptiveTrialWarmCount).CopyTo(workingPersistentContacts);
++        if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveCurrentWitnessVersions();
+         for (int i = adaptiveTrialWarmCount; i < workingPersistentContactCount; i++)
+         {
+             ref var contact = ref workingPersistentContacts[i];
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCurrentGeometry.cs
+@@ -0,0 +1,165 @@
++using System.Runtime.CompilerServices;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // One position-owned sample per logical adaptive pair, separate from the
++    // normal row's GapEpoch. For Sphere, axisNear bounds each component by
++    // 25967+4: 3*25971^2 < 2^31. The high square bit therefore stores axisNear.
++    // A signed globally unique witness version encodes known true / false;
++    // zero is unknown. This is 12 bytes per pair, not another contact row.
++    private struct AdaptiveCurrentPairGeometry
++    {
++        internal int PositionEpoch;
++        internal uint SquareAndAxis;
++        internal int DriftWitnessVersion;
++    }
++    private const uint AdaptiveCurrentAxisBit = 1U << 31;
++    private AdaptiveCurrentPairGeometry[] adaptiveCurrentPairGeometry = [];
++    private int[] adaptiveCurrentWitnessVersions = [], adaptiveCurrentTrialWitnessVersions = [];
++    private int adaptiveCurrentNextWitnessVersion;
++    private bool adaptiveCurrentTrialWitnessVersionsValid;
++    private long adaptiveCurrentPairEvaluations, adaptiveCurrentPairReuses;
++    private long adaptiveCurrentDriftEvaluations, adaptiveCurrentDriftReuses;
++
++    private static int AdaptiveCurrentPairGeometryBytes() => Unsafe.SizeOf<AdaptiveCurrentPairGeometry>();
++
++    private void InitializeAdaptiveCurrentGeometry()
++    {
++        adaptiveCurrentPairGeometry = new AdaptiveCurrentPairGeometry[AdaptivePairCapacity];
++        adaptiveCurrentWitnessVersions = new int[PersistentContactCapacity];
++        adaptiveCurrentTrialWitnessVersions = new int[PersistentContactCapacity];
++    }
++
++    private void ClearAdaptiveCurrentPairGeometry() => Array.Clear(adaptiveCurrentPairGeometry);
++
++    private void BeginAdaptiveCurrentGeometry(bool resetWork)
++    {
++        // BeginPersistentContacts already reseeded these slots. The position
++        // epoch advanced before this reset, so old versions cannot match hits.
++        Array.Clear(adaptiveCurrentWitnessVersions);
++        adaptiveCurrentNextWitnessVersion = workingPersistentContactCount;
++        for (int slot = 0; slot < workingPersistentContactCount; slot++)
++            adaptiveCurrentWitnessVersions[slot] = slot + 1;
++        adaptiveCurrentTrialWitnessVersionsValid = false;
++        if (resetWork)
++        {
++            adaptiveCurrentPairEvaluations = adaptiveCurrentPairReuses = 0;
++            adaptiveCurrentDriftEvaluations = adaptiveCurrentDriftReuses = 0;
++        }
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private int NextAdaptiveCurrentWitnessVersion()
++    {
++        if (adaptiveCurrentNextWitnessVersion == int.MaxValue)
++        {
++            // No signed drift receipt or backed-up version may alias after a
++            // wrap. Current axis/square samples remain position-owned and valid.
++            for (int pair = 0; pair < adaptiveCurrentPairGeometry.Length; pair++)
++                adaptiveCurrentPairGeometry[pair].DriftWitnessVersion = 0;
++            Array.Clear(adaptiveCurrentWitnessVersions);
++            adaptiveCurrentTrialWitnessVersionsValid = false;
++            adaptiveCurrentNextWitnessVersion = 0;
++        }
++        return ++adaptiveCurrentNextWitnessVersion;
++    }
++
++    private void InvalidateAdaptiveCurrentWitness(int slot)
++    {
++        if (SolverMode == RiceSolverMode.SphereAdaptive)
++            adaptiveCurrentWitnessVersions[slot] = NextAdaptiveCurrentWitnessVersion();
++    }
++
++    private void BackupAdaptiveCurrentWitnessVersions()
++    {
++        adaptiveCurrentWitnessVersions.AsSpan(0, adaptiveTrialWarmCount).CopyTo(adaptiveCurrentTrialWitnessVersions);
++        adaptiveCurrentTrialWitnessVersionsValid = true;
++    }
++
++    private void RestoreAdaptiveCurrentWitnessVersions()
++    {
++        if (adaptiveCurrentTrialWitnessVersionsValid)
++            adaptiveCurrentTrialWitnessVersions.AsSpan(0, adaptiveTrialWarmCount).CopyTo(adaptiveCurrentWitnessVersions);
++        else
++            // A version wrap invalidated the backup. Assign fresh versions to
++            // restored witnesses; the monotonically advancing counter is never
++            // rolled back with warm state. New trailing rows retain their COMs.
++            for (int slot = 0; slot < adaptiveTrialWarmCount; slot++)
++                adaptiveCurrentWitnessVersions[slot] = NextAdaptiveCurrentWitnessVersion();
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private ulong? AdaptiveCurrentPairSample(int slot, GrainVector delta, out bool axisNear)
++    {
++        ref var sample = ref adaptiveCurrentPairGeometry[slot];
++        if (adaptiveGeometryPositionEpoch != 0 && sample.PositionEpoch == adaptiveGeometryPositionEpoch)
++        {
++            adaptiveCurrentPairReuses++;
++            axisNear = (sample.SquareAndAxis & AdaptiveCurrentAxisBit) != 0;
++            return axisNear ? sample.SquareAndAxis & ~AdaptiveCurrentAxisBit : null;
++        }
++        adaptiveCurrentPairEvaluations++;
++        long reach = 2 * Radius + S / 10;
++        axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
++        ulong? square = axisNear ? Squared(delta) : null;
++        // Commit only after every original checked operation succeeded. Epoch
++        // zero is the original direct-fixture / unbegun fallback, never a hit.
++        if (adaptiveGeometryPositionEpoch != 0)
++        {
++            sample.SquareAndAxis = axisNear ? (uint)square.GetValueOrDefault() | AdaptiveCurrentAxisBit : 0;
++            sample.DriftWitnessVersion = 0;
++            sample.PositionEpoch = adaptiveGeometryPositionEpoch;
++        }
++        return square;
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private bool AdaptiveCurrentPairDriftValid(int pairSlot, int contactSlot, GrainVector delta)
++    {
++        ref var sample = ref adaptiveCurrentPairGeometry[pairSlot];
++        int version = adaptiveCurrentWitnessVersions[contactSlot];
++        if (version == 0) adaptiveCurrentWitnessVersions[contactSlot] = version = NextAdaptiveCurrentWitnessVersion();
++        if (adaptiveGeometryPositionEpoch != 0 && sample.PositionEpoch == adaptiveGeometryPositionEpoch
++            && (sample.DriftWitnessVersion == version || sample.DriftWitnessVersion == -version))
++        {
++            adaptiveCurrentDriftReuses++;
++            return sample.DriftWitnessVersion > 0;
++        }
++        adaptiveCurrentDriftEvaluations++;
++        bool valid = PersistentPairDriftValid(contactSlot, delta);
++        // This helper is called only on the original first>=0 branch, after
++        // FindPersistent. A failed checked drift never leaves a known receipt.
++        if (adaptiveGeometryPositionEpoch != 0 && sample.PositionEpoch == adaptiveGeometryPositionEpoch)
++            sample.DriftWitnessVersion = valid ? version : -version;
++        return valid;
++    }
++
++    private bool AdaptiveFuturePairNeedsPreparationWithGeometry(int a, int b, GrainScalar dt,
++        int knownSlot, bool currentChecked, int pairSlot)
++    {
++        int slot = knownSlot == -2 ? FindPersistent(a, b, 0) : knownSlot;
++        if (slot >= 0 && activePersistentFlags[slot]) return false;
++        // Keep the original checked delta and lazy current branch in place.
++        // FutureImpact still reads the current velocity and dt after them.
++        var delta = candidatePosition[b] - candidatePosition[a];
++        long reach = 2 * Radius + S / 10;
++        if (!currentChecked)
++        {
++            bool axisNear;
++            ulong? square;
++            if (pairSlot >= 0) square = AdaptiveCurrentPairSample(pairSlot, delta, out axisNear);
++            else
++            {
++                axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
++                square = axisNear ? Squared(delta) : null;
++            }
++            if (axisNear && (square.GetValueOrDefault() <= (ulong)(reach * reach)
++                || slot >= 0 && (pairSlot >= 0 ? AdaptiveCurrentPairDriftValid(pairSlot, slot, delta)
++                    : PersistentPairDriftValid(slot, delta)))) return true;
++        }
++        var move = (candidateVelocity[b] - candidateVelocity[a]) * dt;
++        return AdaptiveFutureImpact(delta, move);
++    }
++}
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.CurrentGeometryFixtures.cs
+@@ -0,0 +1,267 @@
++using System.Numerics;
++using System.Reflection;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RiceCurrentGeometryFixtureReport(bool Passed, string Scope, int Cases,
++    int CurrentCases, int DriftCases, int DifferentialCases, int FutureCases,
++    int InvalidationCases, int OverflowCases, int CacheEntryBytes, long ScratchPayloadBytes, string[] Failures);
++[JsonSerializable(typeof(RiceCurrentGeometryFixtureReport))]
++internal partial class RiceCurrentGeometryJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate ulong? CurrentGeometrySampleFixture(int pairSlot, GrainVector delta, out bool axisNear);
++    private delegate void CurrentGeometryRecheckFixture(int pairSlot, ref int tests, bool useGeometry);
++    private delegate void CurrentGeometryLegacyFixture(int pairSlot, ref int tests);
++
++    private static int RunCurrentGeometryFixtures(string output)
++    {
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int cases = 0, currents = 0, drifts = 0, differences = 0, futures = 0, invalidations = 0, overflows = 0;
++        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
++        // Known nested type metadata stays analyzable with trimming enabled.
++        Type cacheType = typeof(RiceGrainWorld).GetNestedType("AdaptiveCurrentPairGeometry", BindingFlags.NonPublic)!;
++        var epochField = cacheType.GetField("PositionEpoch", flags)!;
++        var driftField = cacheType.GetField("DriftWitnessVersion", flags)!;
++        void Check(string label, bool passed) { PreparationCheck(failures, label, passed); cases++; }
++        int CacheEpoch(RiceGrainWorld world) => (int)epochField.GetValue(access.Get<Array>(world, "adaptiveCurrentPairGeometry").GetValue(0)!)!;
++        int CacheDrift(RiceGrainWorld world) => (int)driftField.GetValue(access.Get<Array>(world, "adaptiveCurrentPairGeometry").GetValue(0)!)!;
++        CurrentGeometrySampleFixture Sample(RiceGrainWorld world)
++            => access.Method("AdaptiveCurrentPairSample", 3).CreateDelegate<CurrentGeometrySampleFixture>(world);
++        Func<int, int, GrainVector, bool> Drift(RiceGrainWorld world)
++            => access.Method("AdaptiveCurrentPairDriftValid", 3).CreateDelegate<Func<int, int, GrainVector, bool>>(world);
++        RiceGrainWorld World(GrainVector delta, int count = 3)
++        {
++            var world = access.World(count);
++            var positions = access.Get<GrainVector[]>(world, "candidatePosition"); positions[0] = default; positions[1] = delta;
++            Array.Fill(access.Get<GrainVector[]>(world, "candidateAxis"), GrainVector.UnitY);
++            access.Get<(int A, int B)[]>(world, "pairs")[0] = (0, 1); access.Set(world, "pairCount", 1);
++            access.Invoke(world, "SyncAdaptivePairMapping"); access.Invoke(world, "BeginAdaptiveGeometry", true);
++            access.Set(world, "adaptiveDiscoveryStep", new GrainScalar(FixtureUnit / 64));
++            return world;
++        }
++        void Contact(RiceGrainWorld world, GrainVector a, GrainVector b, bool invalidate = true)
++        {
++            access.Get<GrainPersistentContact[]>(world, "workingPersistentContacts")[0] = new()
++                { A = 0, B = 1, Normal = GrainVector.UnitX, PositionA = a, PositionB = b,
++                  NormalImpulse = 17, TangentImpulse0 = 3, TangentImpulse1 = -5, PreviousStep = FixtureUnit / 64 };
++            access.Set(world, "workingPersistentContactCount", 1);
++            access.Get<bool[]>(world, "persistentEnabled")[0] = true;
++            var slots = access.Get<Array>(world, "adaptivePairSlots"); object pair = slots.GetValue(0)!;
++            access.PairType.GetField("ContactSlot", flags)!.SetValue(pair, 0); slots.SetValue(pair, 0);
++            if (invalidate) access.Invoke(world, "InvalidateAdaptiveCurrentWitness", 0);
++        }
++        bool Same(RiceGrainWorld actual, RiceGrainWorld reference)
++        {
++            bool passed = actual.Save().AsSpan().SequenceEqual(reference.Save()) && actual.LastStatistics == reference.LastStatistics;
++            foreach (string name in new[] { "workingPersistentContactCount", "activePersistentCount", "reusedManifolds", "manifoldRefreshes" })
++                passed &= access.Get<int>(actual, name) == access.Get<int>(reference, name);
++            int count = access.Get<int>(actual, "workingPersistentContactCount");
++            var a = access.Get<GrainPersistentContact[]>(actual, "workingPersistentContacts");
++            var r = access.Get<GrainPersistentContact[]>(reference, "workingPersistentContacts");
++            for (int slot = 0; slot < count; slot++) passed &= a[slot].Equals(r[slot]);
++            passed &= access.Get<bool[]>(actual, "activePersistentFlags").AsSpan().SequenceEqual(access.Get<bool[]>(reference, "activePersistentFlags"));
++            access.Invoke(actual, "PublishAdaptivePairFrontierWork"); access.Invoke(reference, "PublishAdaptivePairFrontierWork");
++            return passed && actual.LastAdaptiveWork == reference.LastAdaptiveWork;
++        }
++        void Recheck(RiceGrainWorld actual, RiceGrainWorld reference, string label, bool useGeometry = true)
++        {
++            foreach (var world in new[] { actual, reference })
++            { Array.Clear(access.Get<bool[]>(world, "activePersistentFlags")); access.Set(world, "activePersistentCount", 0); }
++            int aTests = 0, rTests = 0;
++            var aMethod = access.Method("RecheckAdaptivePairWithGeometry", 3).CreateDelegate<CurrentGeometryRecheckFixture>(actual);
++            var rMethod = access.Method("RecheckAdaptivePair", 2).CreateDelegate<CurrentGeometryLegacyFixture>(reference);
++            string? aError = PreparationError(() => aMethod(0, ref aTests, useGeometry));
++            string? rError = PreparationError(() => rMethod(0, ref rTests));
++            Check(label, aError == rError && aTests == rTests && Same(actual, reference)); differences++;
++            if (aError is not null) overflows++;
++        }
++
++        long reach = 2 * (World(default).RadiusRaw >> 16) + FixtureUnit / 10;
++        GrainVector[] deltas = [default, new(4, 0, 0), new(reach, 0, 0), new(reach + 4, 0, 0),
++            new(20000, 20000, 0), new(-20000, 20000, -17000), new(reach + 5, long.MinValue, 0),
++            new(long.MinValue, 0, 0), new(0, long.MinValue, 0), new(0, 0, long.MinValue)];
++        foreach (var delta in deltas)
++        {
++            var world = World(delta); var sample = Sample(world);
++            ulong? expected = null, actual = null; bool expectedNear = false, actualNear = false;
++            string? expectedError = PreparationError(() => expected = CurrentGeometrySquareOracle(delta, reach, out expectedNear));
++            string? actualError = PreparationError(() => actual = sample(0, delta, out actualNear));
++            Check($"current-raw-oracle-{currents}", expectedError == actualError
++                && (expectedError is not null ? CacheEpoch(world) == 0 : expected == actual && expectedNear == actualNear));
++            currents++;
++            if (expectedError is not null) { overflows++; continue; }
++            long evaluations = access.Get<long>(world, "adaptiveCurrentPairEvaluations");
++            actual = sample(0, delta, out actualNear);
++            Check($"current-same-position-reuse-{currents}", actual == expected && actualNear == expectedNear
++                && access.Get<long>(world, "adaptiveCurrentPairEvaluations") == evaluations
++                && access.Get<long>(world, "adaptiveCurrentPairReuses") == 1); currents++;
++        }
++
++        foreach (long driftRaw in new[] { 0L, FixtureUnit / 25, FixtureUnit / 25 + 1, -FixtureUnit / 25 - 1 })
++        {
++            var delta = new GrainVector(20000, 20000, 0); var world = World(delta);
++            Contact(world, default, delta - new GrainVector(driftRaw, 0, 0)); _ = Sample(world)(0, delta, out _);
++            bool expected = CurrentGeometryDriftOracle(access.Get<GrainPersistentContact[]>(world, "workingPersistentContacts")[0], delta);
++            bool first = Drift(world)(0, 0, delta), second = Drift(world)(0, 0, delta);
++            Check($"drift-signed-version-{driftRaw}", first == expected && second == expected
++                && access.Get<long>(world, "adaptiveCurrentDriftEvaluations") == 1
++                && access.Get<long>(world, "adaptiveCurrentDriftReuses") == 1 && (CacheDrift(world) > 0) == expected); drifts++;
++            Contact(world, default, delta); bool fresh = Drift(world)(0, 0, delta);
++            Check($"drift-witness-write-invalidates-{driftRaw}", fresh
++                && access.Get<long>(world, "adaptiveCurrentDriftEvaluations") == 2); invalidations++;
++        }
++
++        // Full state differential uses the untouched private wrapper as the
++        // oracle. Both passes keep old counters and canonical activation exact.
++        {
++            var actual = World(new(19000, 0, 0)); var reference = World(new(19000, 0, 0));
++            Recheck(actual, reference, "recheck-cold-append");
++            Recheck(actual, reference, "recheck-same-position-warm");
++            Recheck(actual, reference, "recheck-same-witness-drift-hit");
++            Check("recheck-has-real-current-and-drift-reuse", access.Get<long>(actual, "adaptiveCurrentPairReuses") == 2
++                && access.Get<long>(actual, "adaptiveCurrentDriftReuses") == 1);
++            foreach (var world in new[] { actual, reference })
++            { access.Get<GrainVector[]>(world, "candidatePosition")[1] += new GrainVector(1, 0, 0); access.Invoke(world, "AdvanceAdaptiveGeometryPosition"); }
++            Recheck(actual, reference, "recheck-position-advance"); invalidations++;
++            // The old entry stays uncached even after a friend changes raw COM
++            // without advancing the ownership epoch.
++            foreach (var world in new[] { actual, reference }) access.Get<GrainVector[]>(world, "candidatePosition")[1] = new(21000, 0, 0);
++            Recheck(actual, reference, "recheck-original-wrapper-fallback", false);
++        }
++
++        // Backup restores witness versions with their geometry, not the unique
++        // version allocator. This permits safe hits after an actual warm retry.
++        {
++            var delta = new GrainVector(20000, 20000, 0); var world = World(delta);
++            Contact(world, default, delta); _ = Sample(world)(0, delta, out _); _ = Drift(world)(0, 0, delta);
++            int savedVersion = access.Get<int[]>(world, "adaptiveCurrentWitnessVersions")[0];
++            access.Invoke(world, "BackupAdaptiveTrialWarm");
++            Contact(world, default, delta - new GrainVector(4000, 0, 0));
++            int next = access.Get<int>(world, "adaptiveCurrentNextWitnessVersion");
++            access.Invoke(world, "RestoreAdaptiveTrialWarm");
++            Check("warm-restore-same-witness-hit", Drift(world)(0, 0, delta)
++                && access.Get<int[]>(world, "adaptiveCurrentWitnessVersions")[0] == savedVersion
++                && access.Get<int>(world, "adaptiveCurrentNextWitnessVersion") == next
++                && access.Get<long>(world, "adaptiveCurrentDriftReuses") == 1); invalidations++;
++            // Real successful Append also replaces the witness version even if
++            // its endpoint values happen to be unchanged.
++            access.Method("AppendPersistentPair", 7).Invoke(world, [0, 1, 0, default(GrainVector), delta, delta, 0]);
++            Check("append-success-invalidates-witness", Drift(world)(0, 0, delta)
++                && access.Get<long>(world, "adaptiveCurrentDriftEvaluations") == 2); invalidations++;
++        }
++
++        {
++            var delta = new GrainVector(20000, 20000, 0); var world = World(delta);
++            Contact(world, default, delta); _ = Sample(world)(0, delta, out _); _ = Drift(world)(0, 0, delta);
++            access.Invoke(world, "BackupAdaptiveTrialWarm");
++            access.Set(world, "adaptiveCurrentNextWitnessVersion", int.MaxValue);
++            Contact(world, default, delta - new GrainVector(4000, 0, 0));
++            Check("witness-wrap-clears-known-drift", CacheDrift(world) == 0
++                && !access.Get<bool>(world, "adaptiveCurrentTrialWitnessVersionsValid")); invalidations++;
++            _ = Drift(world)(0, 0, delta); access.Invoke(world, "RestoreAdaptiveTrialWarm");
++            Check("witness-wrap-restore-fresh-version", Drift(world)(0, 0, delta)
++                && access.Get<long>(world, "adaptiveCurrentDriftEvaluations") == 3); invalidations++;
++            access.Set(world, "adaptiveGeometryPositionEpoch", int.MaxValue);
++            access.Invoke(world, "AdvanceAdaptiveGeometryPosition");
++            Check("position-wrap-clears-samples", CacheEpoch(world) == 0 && access.Get<int>(world, "adaptiveGeometryPositionEpoch") == 1);
++            invalidations++;
++        }
++        {
++            var world = World(new(19000, 0, 0)); _ = Sample(world)(0, new(19000, 0, 0), out _);
++            access.Invoke(world, "BeginAdaptivePairFrontier", false);
++            access.Get<(int A, int B)[]>(world, "pairs")[0] = (0, 2); access.Set(world, "pairCount", 1);
++            access.Invoke(world, "SyncAdaptivePairMapping");
++            Check("frontier-reseed-clears-slot-identity", CacheEpoch(world) == 0); invalidations++;
++            _ = Sample(world)(0, new(20000, 20000, 0), out _);
++            access.Invoke(world, "PublishAdaptiveGeometryWork"); var accepted = world.LastAdaptiveGeometryWork;
++            access.Invoke(world, "BeginAdaptiveGeometry", false);
++            Check("whole-trial-retains-work-until-publish", world.LastAdaptiveGeometryWork == accepted
++                && access.Get<long>(world, "adaptiveCurrentPairEvaluations") == accepted.CurrentPairEvaluations); invalidations++;
++            access.Invoke(world, "BeginAdaptiveGeometry", true);
++            Check("whole-trial-reset-does-not-publish", world.LastAdaptiveGeometryWork == accepted
++                && access.Get<long>(world, "adaptiveCurrentPairEvaluations") == 0); invalidations++;
++            var loaded = RiceGrainWorld.Load(world.Save());
++            Check("load-has-no-scratch-authority", loaded.Save().AsSpan().SequenceEqual(world.Save())
++                && CacheEpoch(loaded) == 0 && loaded.LastAdaptiveGeometryWork == default); invalidations++;
++        }
++
++        foreach (bool currentChecked in new[] { false, true })
++        {
++            var delta = new GrainVector(20000, 20000, 0); var actual = World(delta); var reference = World(delta);
++            Contact(actual, default, delta); Contact(reference, default, delta); _ = Sample(actual)(0, delta, out _);
++            for (int phase = 0; phase < 2; phase++)
++            {
++                foreach (var world in new[] { actual, reference })
++                {
++                    access.Get<GrainVector[]>(world, "candidateVelocity")[1] = new(-7000 * (phase + 1), 3000, 0);
++                    Array.Clear(access.Get<bool[]>(world, "activePersistentFlags"));
++                }
++                object? aResult = null, rResult = null; var dt = new GrainScalar(FixtureUnit / (phase == 0 ? 64 : 32));
++                string? aError = PreparationError(() => aResult = access.Invoke(actual, "AdaptiveFuturePairNeedsPreparationWithGeometry", 0, 1, dt, 0, currentChecked, 0));
++                string? rError = PreparationError(() => rResult = access.Invoke(reference, "AdaptiveFuturePairNeedsPreparation", 0, 1, dt, 0, currentChecked));
++                Check($"future-original-order-{currentChecked}-{phase}", aError == rError && Equals(aResult, rResult) && Same(actual, reference)); futures++;
++            }
++        }
++        {
++            var delta = new GrainVector(20000, 20000, 0); var actual = World(delta); var reference = World(delta);
++            Contact(actual, new(-1, 0, 0), new(long.MaxValue, 0, 0));
++            Contact(reference, new(-1, 0, 0), new(long.MaxValue, 0, 0));
++            _ = Sample(actual)(0, delta, out _);
++            foreach (var world in new[] { actual, reference })
++            { access.Get<GrainVector[]>(world, "candidateVelocity")[0] = new(-2, 0, 0); access.Get<GrainVector[]>(world, "candidateVelocity")[1] = new(long.MaxValue, 0, 0); }
++            Recheck(actual, reference, "future-overflow-before-drift-even-on-current-hit");
++            Check("future-overflow-never-reached-drift", access.Get<long>(actual, "adaptiveCurrentDriftEvaluations") == 0 && CacheDrift(actual) == 0);
++            foreach (var world in new[] { actual, reference }) Array.Clear(access.Get<GrainVector[]>(world, "candidateVelocity"));
++            Recheck(actual, reference, "drift-overflow-leaves-unknown-receipt");
++            Check("drift-overflow-no-success-receipt", CacheDrift(actual) == 0);
++            foreach (var world in new[] { actual, reference })
++            { access.Get<GrainVector[]>(world, "candidatePosition")[0] = new(-1, 0, 0); access.Get<GrainVector[]>(world, "candidatePosition")[1] = new(long.MaxValue, 0, 0); }
++            long reuse = access.Get<long>(actual, "adaptiveCurrentPairReuses");
++            Recheck(actual, reference, "delta-overflow-before-cached-sample");
++            Check("delta-overflow-no-cache-access", access.Get<long>(actual, "adaptiveCurrentPairReuses") == reuse);
++        }
++
++        int entryBytes = (int)access.Invoke(World(default), "AdaptiveCurrentPairGeometryBytes")!;
++        Check("compact-scratch-payload", entryBytes == 12);
++        var report = new RiceCurrentGeometryFixtureReport(failures.Count == 0,
++            "Private phase differential against original uncached wrappers, independent checked integer oracles; no Step timing or whole-scene quality claim.",
++            cases, currents, drifts, differences, futures, invalidations, overflows,
++            entryBytes, (long)entryBytes * 65536 + 2L * sizeof(int) * RiceGrainWorld.PersistentContactCapacity, failures.ToArray());
++        string json = JsonSerializer.Serialize(report, RiceCurrentGeometryJson.Default.RiceCurrentGeometryFixtureReport);
++        File.WriteAllText(Path.Combine(output, "current-geometry-fixtures.json"), json); Console.WriteLine(json);
++        return report.Passed ? 0 : 1;
++    }
++
++    private static long CurrentGeometryChecked(BigInteger value)
++    {
++        if (value < long.MinValue || value > long.MaxValue) throw new OverflowException();
++        return (long)value;
++    }
++    private static ulong CurrentGeometrySquaredOracle(GrainVector value)
++    {
++        ulong x = checked((ulong)CurrentGeometryChecked((BigInteger)value.XRaw * value.XRaw));
++        ulong y = checked((ulong)CurrentGeometryChecked((BigInteger)value.YRaw * value.YRaw));
++        ulong xy = checked(x + y);
++        ulong z = checked((ulong)CurrentGeometryChecked((BigInteger)value.ZRaw * value.ZRaw));
++        return checked(xy + z);
++    }
++    private static ulong? CurrentGeometrySquareOracle(GrainVector delta, long reach, out bool axisNear)
++    {
++        static long Abs(long value) => value == long.MinValue ? throw new OverflowException() : value < 0 ? -value : value;
++        axisNear = Abs(delta.XRaw) <= reach + 4 && Abs(delta.YRaw) <= reach + 4 && Abs(delta.ZRaw) <= reach + 4;
++        return axisNear ? CurrentGeometrySquaredOracle(delta) : null;
++    }
++    private static bool CurrentGeometryDriftOracle(GrainPersistentContact contact, GrainVector delta)
++    {
++        var relative = new GrainVector(CurrentGeometryChecked((BigInteger)contact.PositionB.XRaw - contact.PositionA.XRaw),
++            CurrentGeometryChecked((BigInteger)contact.PositionB.YRaw - contact.PositionA.YRaw),
++            CurrentGeometryChecked((BigInteger)contact.PositionB.ZRaw - contact.PositionA.ZRaw));
++        var drift = new GrainVector(CurrentGeometryChecked((BigInteger)delta.XRaw - relative.XRaw),
++            CurrentGeometryChecked((BigInteger)delta.YRaw - relative.YRaw), CurrentGeometryChecked((BigInteger)delta.ZRaw - relative.ZRaw));
++        long limit = FixtureUnit / 25;
++        return CurrentGeometrySquaredOracle(drift) <= (ulong)(limit * limit);
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--current-geometry-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--current-geometry-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || ccdDiagnostics || flags.ContainsKey("--local-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--adaptive-fixtures") || flags.ContainsKey("--preparation-fixtures") || flags.ContainsKey("--current-prediction-fixtures"))
++                throw new ArgumentException("RICE_RANGE_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunCurrentGeometryFixtures(output);
++        }
+         if (flags.ContainsKey("--current-prediction-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")

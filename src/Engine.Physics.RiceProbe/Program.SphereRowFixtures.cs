@@ -95,8 +95,8 @@ internal static partial class Program
                     { 0 => slop + 1, 1 => slop, 2 => -128, _ => slop + s };
                 ((GrainContactPlane[])Field("contactPlanes").GetValue(world)!)[index] = new()
                     { A = a, B = b, Normal = normal, ArmA = arm, ArmB = b >= 0 ? -arm : default };
-                ((GrainVelocityAxis[])Field("tangentVelocity0").GetValue(world)!)[index].Impulse = new(index % 6 == 0 ? s / 4 : 0);
-                ((GrainVelocityAxis[])Field("tangentVelocity1").GetValue(world)!)[index].Impulse = new(index % 9 == 0 ? -s / 3 : 0);
+                ((GrainSphereTangentRow[])Field("sphereTangentVelocity0").GetValue(world)!)[index].Impulse = new(index % 6 == 0 ? s / 4 : 0);
+                ((GrainSphereTangentRow[])Field("sphereTangentVelocity1").GetValue(world)!)[index].Impulse = new(index % 9 == 0 ? -s / 3 : 0);
             }
         }
         Field("activePersistentCount").SetValue(actual, rows); Field("activePersistentCount").SetValue(reference, rows);
@@ -110,8 +110,13 @@ internal static partial class Program
         type.GetMethod("SolveSphereCcdFriction", flags)!.Invoke(actual, null);
         var ensure = type.GetMethod("EnsurePersistentFriction", flags)!;
         var clamp = type.GetMethod("ClampSphereCcdFriction", flags)!;
-        var t0 = (GrainVelocityAxis[])Field("tangentVelocity0").GetValue(reference)!;
-        var t1 = (GrainVelocityAxis[])Field("tangentVelocity1").GetValue(reference)!;
+        var t0 = (GrainSphereTangentRow[])Field("sphereTangentVelocity0").GetValue(reference)!;
+        var t1 = (GrainSphereTangentRow[])Field("sphereTangentVelocity1").GetValue(reference)!;
+        // The old generic Apply reads ResponseB but not Denominator. Factory
+        // coefficients are bounded here, and sphere B is the exact -A response.
+        GrainVelocityAxis FullApplyAxis(GrainSphereTangentRow row, int b) => new()
+        { Direction = row.Direction, JacobianA = row.JacobianA, JacobianB = row.JacobianB, ResponseA = row.ResponseA,
+            ResponseB = b >= 0 ? -row.ResponseA : default, InverseMass = row.InverseMass, Impulse = row.Impulse };
         var velocity = (GrainVector[])Field("candidateVelocity").GetValue(reference)!;
         var omega = (GrainVector[])Field("solverOmega").GetValue(reference)!;
         for (int rank = 0; rank < rows; rank++)
@@ -125,7 +130,7 @@ internal static partial class Program
             if (((long[])Field("persistentGaps").GetValue(reference)!)[index] <= slop)
             {
                 var wall = (GrainVector)Row("WallVelocity").GetValue(normal)!;
-                GrainScalar Speed(GrainVelocityAxis axis) => GrainVector.Dot((b >= 0 ? velocity[b] : wall) - velocity[a], axis.Direction)
+                GrainScalar Speed(GrainSphereTangentRow axis) => GrainVector.Dot((b >= 0 ? velocity[b] : wall) - velocity[a], axis.Direction)
                     + (b >= 0 ? GrainVector.Dot(omega[b], axis.JacobianB) : GrainScalar.Zero) - GrainVector.Dot(omega[a], axis.JacobianA);
                 t0[index].Impulse -= Speed(t0[index]) * t0[index].InverseMass;
                 t1[index].Impulse -= Speed(t1[index]) * t1[index].InverseMass;
@@ -133,16 +138,16 @@ internal static partial class Program
             }
             else t0[index].Impulse = t1[index].Impulse = GrainScalar.Zero;
             var change = t0[index].Impulse - old0;
-            if (change.Raw != 0) legacy.Invoke(reference, [a, b, t0[index], change]);
+            if (change.Raw != 0) legacy.Invoke(reference, [a, b, FullApplyAxis(t0[index], b), change]);
             change = t1[index].Impulse - old1;
-            if (change.Raw != 0) legacy.Invoke(reference, [a, b, t1[index], change]);
+            if (change.Raw != 0) legacy.Invoke(reference, [a, b, FullApplyAxis(t1[index], b), change]);
         }
         foreach (string name in vectors)
             passed &= ((GrainVector[])Field(name).GetValue(actual)!).AsSpan().SequenceEqual((GrainVector[])Field(name).GetValue(reference)!);
-        foreach (string name in new[] { "tangentVelocity0", "tangentVelocity1" })
+        foreach (string name in new[] { "sphereTangentVelocity0", "sphereTangentVelocity1" })
         {
-            var a = (GrainVelocityAxis[])Field(name).GetValue(actual)!;
-            var r = (GrainVelocityAxis[])Field(name).GetValue(reference)!;
+            var a = (GrainSphereTangentRow[])Field(name).GetValue(actual)!;
+            var r = (GrainSphereTangentRow[])Field(name).GetValue(reference)!;
             for (int index = 0; index < rows; index++) passed &= a[index].Impulse == r[index].Impulse;
         }
         passed &= (int)Field("velocitySolveCount").GetValue(actual)! == (int)Field("velocitySolveCount").GetValue(reference)!;

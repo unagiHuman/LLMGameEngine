@@ -184,7 +184,8 @@ public sealed partial class RiceGrainWorld
         contactPlanes = new GrainContactPlane[persistent ? PersistentContactCapacity : PairVelocityCapacity];
         int velocityCapacity = persistent ? PersistentContactCapacity : PairVelocityCapacity + bowlPlanes.Length;
         normalVelocity = solver is RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive ? [] : new GrainNormalVelocityRow[velocityCapacity];
-        tangentVelocity0 = new GrainVelocityAxis[velocityCapacity]; tangentVelocity1 = new GrainVelocityAxis[velocityCapacity];
+        tangentVelocity0 = SphereCcdFamily ? [] : new GrainVelocityAxis[velocityCapacity];
+        tangentVelocity1 = SphereCcdFamily ? [] : new GrainVelocityAxis[velocityCapacity];
         frictionPrepared = new bool[velocityCapacity];
         InitializePersistentStorage();
         if (solver == RiceSolverMode.SphereAdaptive)

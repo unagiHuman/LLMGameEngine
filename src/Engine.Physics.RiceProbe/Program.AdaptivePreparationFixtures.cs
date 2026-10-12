@@ -359,8 +359,8 @@ internal static partial class Program
                 Array.Clear(access.Get<GrainVector[]>(world, "candidateMomentum"));
                 Array.Clear(access.Get<GrainVector[]>(world, "solverOmega"));
                 access.Get<GrainVector[]>(world, "candidateVelocity")[1] = new(-FixtureUnit, 0, 0);
-                var t0 = access.Get<GrainVelocityAxis[]>(world, "tangentVelocity0");
-                var t1 = access.Get<GrainVelocityAxis[]>(world, "tangentVelocity1");
+                var t0 = access.Get<GrainSphereTangentRow[]>(world, "sphereTangentVelocity0");
+                var t1 = access.Get<GrainSphereTangentRow[]>(world, "sphereTangentVelocity1");
                 t0[0] = new() { Direction = GrainVector.UnitX, InverseMass = GrainScalar.One,
                     Impulse = new(scenario == 0 ? long.MaxValue : 0) };
                 t1[0] = new() { Direction = GrainVector.UnitX, InverseMass = GrainScalar.One,
@@ -377,25 +377,28 @@ internal static partial class Program
             {
                 var velocities = access.Get<GrainVector[]>(reference, "candidateVelocity");
                 var omega = access.Get<GrainVector[]>(reference, "solverOmega");
-                var t0 = access.Get<GrainVelocityAxis[]>(reference, "tangentVelocity0");
-                var t1 = access.Get<GrainVelocityAxis[]>(reference, "tangentVelocity1");
-                GrainScalar Speed(GrainVelocityAxis row) => GrainVector.Dot(
+                var t0 = access.Get<GrainSphereTangentRow[]>(reference, "sphereTangentVelocity0");
+                var t1 = access.Get<GrainSphereTangentRow[]>(reference, "sphereTangentVelocity1");
+                GrainScalar Speed(GrainSphereTangentRow row) => GrainVector.Dot(
                     (b >= 0 ? velocities[b] : new GrainVector(-FixtureUnit, 0, 0)) - velocities[0], row.Direction)
                     + (b >= 0 ? GrainVector.Dot(omega[b], row.JacobianB) : GrainScalar.Zero) - GrainVector.Dot(omega[0], row.JacobianA);
                 var old0 = t0[0].Impulse; var old1 = t1[0].Impulse;
+                GrainVelocityAxis FullApplyAxis(GrainSphereTangentRow row) => new()
+                { Direction = row.Direction, JacobianA = row.JacobianA, JacobianB = row.JacobianB, ResponseA = row.ResponseA,
+                    ResponseB = b >= 0 ? -row.ResponseA : default, InverseMass = row.InverseMass, Impulse = row.Impulse };
                 t0[0].Impulse -= Speed(t0[0]) * t0[0].InverseMass;
                 t1[0].Impulse -= Speed(t1[0]) * t1[0].InverseMass;
                 access.Invoke(reference, "ClampSphereCcdFriction", 0);
                 var change = t0[0].Impulse - old0;
-                if (change.Raw != 0) access.Invoke(reference, "ApplyPrepared", 0, b, t0[0], change);
+                if (change.Raw != 0) access.Invoke(reference, "ApplyPrepared", 0, b, FullApplyAxis(t0[0]), change);
                 change = t1[0].Impulse - old1;
-                if (change.Raw != 0) access.Invoke(reference, "ApplyPrepared", 0, b, t1[0], change);
+                if (change.Raw != 0) access.Invoke(reference, "ApplyPrepared", 0, b, FullApplyAxis(t1[0]), change);
             });
             bool passed = actualError == oldError && (scenario == 3 ? actualError is null : actualError == nameof(OverflowException));
             foreach (string name in new[] { "candidateVelocity", "candidateMomentum", "solverOmega" })
                 passed &= access.Get<GrainVector[]>(actual, name).AsSpan().SequenceEqual(access.Get<GrainVector[]>(reference, name));
-            foreach (string name in new[] { "tangentVelocity0", "tangentVelocity1" })
-                passed &= access.Get<GrainVelocityAxis[]>(actual, name)[0].Impulse == access.Get<GrainVelocityAxis[]>(reference, name)[0].Impulse;
+            foreach (string name in new[] { "sphereTangentVelocity0", "sphereTangentVelocity1" })
+                passed &= access.Get<GrainSphereTangentRow[]>(actual, name)[0].Impulse == access.Get<GrainSphereTangentRow[]>(reference, name)[0].Impulse;
             PreparationCheck(failures, $"friction-checked-order-{scenario}", passed); cases++;
         }
         return cases;

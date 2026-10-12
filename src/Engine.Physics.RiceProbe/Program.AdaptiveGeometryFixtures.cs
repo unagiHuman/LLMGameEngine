@@ -72,8 +72,8 @@ internal static partial class Program
         {
             foreach (string name in new[] { "candidateVelocity", "candidateMomentum", "solverOmega" })
                 if (!((GrainVector[])Field(name).GetValue(actual)!).SequenceEqual((GrainVector[])Field(name).GetValue(reference)!)) return false;
-            foreach (string name in new[] { "tangentVelocity0", "tangentVelocity1" })
-                if (!((GrainVelocityAxis[])Field(name).GetValue(actual)!)[0].Equals(((GrainVelocityAxis[])Field(name).GetValue(reference)!)[0])) return false;
+            foreach (string name in new[] { "sphereTangentVelocity0", "sphereTangentVelocity1" })
+                if (!((GrainSphereTangentRow[])Field(name).GetValue(actual)!)[0].Equals(((GrainSphereTangentRow[])Field(name).GetValue(reference)!)[0])) return false;
             foreach (string name in new[] { "A", "B", "Direction", "WallVelocity", "TargetRaw", "ImpulseRaw", "InverseMassRaw", "Prepared" })
                 if (!Equals(Row(name).GetValue(actualRows.GetValue(0)), Row(name).GetValue(referenceRows.GetValue(0)))) return false;
             return ((long[])Field("persistentGaps").GetValue(actual)!)[0] == ((long[])Field("persistentGaps").GetValue(reference)!)[0]

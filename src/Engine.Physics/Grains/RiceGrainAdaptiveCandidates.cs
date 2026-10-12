@@ -16,7 +16,8 @@ public readonly record struct RiceAdaptiveCandidateWork(long DirtyBodies, long I
     long CurrentAllowanceEvaluations = 0, long CurrentAllowanceReuses = 0,
     long PairLengthSquareReuses = 0,
     long FrictionLinearReuses = 0, long SupportTopologyBuildRows = 0,
-    long SupportTopologyReuseRows = 0, long SupportCutoffDivisorReuses = 0);
+    long SupportTopologyReuseRows = 0, long SupportCutoffDivisorReuses = 0,
+    long SupportVelocityBodyChecks = 0, long SupportVelocityCopyBodies = 0, long SupportVelocityTrackedCalls = 0, long SupportRosterReceiptCalls = 0, long SupportRosterReceiptRows = 0, long SupportRankPrefixReuses = 0);
 
 public sealed partial class RiceGrainWorld
 {
@@ -124,6 +125,7 @@ public sealed partial class RiceGrainWorld
             adaptiveCurrentAllowanceEvaluations = adaptiveCurrentAllowanceReuses = adaptivePairLengthSquareReuses = 0;
             adaptiveNormalMassFastRows = adaptiveFrictionLinearReuses = 0;
             adaptiveSupportTopologyBuildRows = adaptiveSupportTopologyReuseRows = adaptiveSupportCutoffDivisorReuses = 0;
+            adaptiveSupportVelocityBodyChecks = adaptiveSupportVelocityCopyBodies = adaptiveSupportVelocityTrackedCalls = adaptiveSupportRosterReceiptCalls = adaptiveSupportRosterReceiptRows = adaptiveSupportRankPrefixReuses = 0;
         }
         // LastAdaptiveWork remains the last accepted Tick on a rejected trial.
     }
@@ -138,7 +140,8 @@ public sealed partial class RiceGrainWorld
             sphereFrictionRosterRows, sphereFrictionSolveRows, adaptiveFuturePreparedSkips, adaptiveFutureRankWords,
             adaptiveCurrentAllowanceEvaluations, adaptiveCurrentAllowanceReuses, adaptivePairLengthSquareReuses,
             adaptiveFrictionLinearReuses, adaptiveSupportTopologyBuildRows,
-            adaptiveSupportTopologyReuseRows, adaptiveSupportCutoffDivisorReuses);
+            adaptiveSupportTopologyReuseRows, adaptiveSupportCutoffDivisorReuses,
+            adaptiveSupportVelocityBodyChecks, adaptiveSupportVelocityCopyBodies, adaptiveSupportVelocityTrackedCalls, adaptiveSupportRosterReceiptCalls, adaptiveSupportRosterReceiptRows, adaptiveSupportRankPrefixReuses);
 
     // Caller clears active persistent rows and synchronizes broadphase first.
     // This is a discovery proof at the current pose, not an interval/CCD proof:

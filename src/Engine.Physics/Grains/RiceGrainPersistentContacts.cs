@@ -309,6 +309,19 @@ public sealed partial class RiceGrainWorld
 
     private void OrderSphereActiveContacts()
     {
+        InvalidateAdaptiveSupportRosterReceipt();
+        OrderSphereActiveContactsCore(false);
+    }
+
+    private bool OrderSphereActiveContactsWithSupportReceipt(GrainScalar dt, int newCount)
+    {
+        bool collect = BeginAdaptiveSupportRosterReceipt(dt, newCount);
+        OrderSphereActiveContactsCore(collect);
+        return collect && FinishAdaptiveSupportRosterReceipt();
+    }
+
+    private void OrderSphereActiveContactsCore(bool supportReceipt)
+    {
         int previousCount = sphereCanonicalCount, count = workingPersistentContactCount;
         if (count > previousCount)
         {
@@ -327,7 +340,11 @@ public sealed partial class RiceGrainWorld
         for (int i = 0; i < count; i++)
         {
             int slot = sphereCanonicalSlots[i];
-            if (activePersistentFlags[slot]) activePersistent[active++] = slot;
+            if (activePersistentFlags[slot])
+            {
+                if (supportReceipt) RecordAdaptiveSupportRosterRank(slot, active);
+                activePersistent[active++] = slot;
+            }
         }
         if (active != activePersistentCount) throw new RigidBodyException("RICE_SPHERE_CONTACT_ORDER");
     }
@@ -433,6 +450,7 @@ public sealed partial class RiceGrainWorld
     }
     private void EnsurePersistentFriction(int index)
     {
+        if (SphereCcdFamily) { EnsureSphereTangents(index); return; }
         if (frictionPrepared[index]) return;
         ref var contact = ref contactPlanes[index];
         var old0 = tangentVelocity0[index].Impulse; var old1 = tangentVelocity1[index].Impulse;
@@ -714,7 +732,7 @@ public sealed partial class RiceGrainWorld
                     if (ccd) SolveSphereCcdNormals(dt); else SolvePersistentNormals(dt, true);
                     if (!SphereLowIteration) SolvePersistentNormals(dt, true);
                     if (ccd) SolveSphereCcdFriction(); else SolvePersistentFriction();
-                    if (SolverMode == RiceSolverMode.SphereAdaptive) SolveAdaptiveSupport(dt);
+                    if (SolverMode == RiceSolverMode.SphereAdaptive) SolveAdaptiveSupportTracked(dt);
                     profilingVelocity += ProfileElapsed(profile);
                     if (ccd)
                     {
