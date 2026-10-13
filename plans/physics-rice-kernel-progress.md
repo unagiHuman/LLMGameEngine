@@ -1,5 +1,7 @@
 # 球形米のruntime構成とhot Step
 
+2026-10-13のCloud米の[局所更新・探索並列の検証](physics-rice-local-parallel-progress.md)／[契約](../spec/physics-rice-local-parallel-v1.md)：二案を実装し保存・再開・品質と全公開work一致を確認したが通常採用見送り。局所案はcommon変更で全域fallbackが約94〜100%、box省略46.44／0Body/Tick。探索並列2／4workerは結果cell48→16bytesのv2も含む全8窓でCurrentDiscoveryが約7.6〜28.1%悪化。初期化費・同期・割当・ばらつきを保持、sourceを復元できる[patch](../prototypes/physics-rice-local-parallel-candidates/README.md)を保存。通常214C#／7設定はb528705と同一、64Hz未達。次はcommonに依存する全域予測と密集接触の逐次依存を再検討する。以下は各時点の履歴。
+
 2026-10-12。[契約](../spec/physics-rice-kernel-v1.md)。SphereCcd族のclosest-point投影を範囲限定Int64と除算不要の端点へ絞り、StepPersistentほか6methodを最初から最適化tierでコンパイルする。TierOff／固定ILのReadyToRunと接線zero算術も別製品で比較し、R2R・zero算術は通常採用を見送った。全試行を最終組合せの値へ付け替えず記録する。
 
 ## 固定条件と保存・品質のscope
