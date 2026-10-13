@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+2026-10-13のCloud米の追加検証：[NativeAOT・固定予測基準・保存幅hintの結果](plans/physics-rice-frame-aot-progress.md)／[契約](spec/physics-rice-frame-aot-v1.md)。4方式・全32runの品質と自己Replay／Loadは合格。NativeAOTは速度利益未確認、固定予測基準はbox走査約16〜21%省略だが対象時間の改善不安定、保存幅二案は失敗削減と成功substeps増加が相殺するため通常採用見送り。[再構成patch](prototypes/physics-rice-frame-aot-candidates/README.md)と全原本を保持。通常214C#／7設定は32567b2（数値b528705）と同一、64Hz未達。次は木query削減と局所時間分割・静止判定・接触block。以下は各時点の履歴。
+
 2026-10-13のCloud米の[局所更新・探索並列の検証](plans/physics-rice-local-parallel-progress.md)／[契約](spec/physics-rice-local-parallel-v1.md)：二案を実装し保存・再開・品質と全公開work一致を確認したが通常採用見送り。局所案はcommon変更で全域fallbackが約94〜100%、box省略46.44／0Body/Tick。探索並列2／4workerは結果cell48→16bytesのv2も含む全8窓でCurrentDiscoveryが約7.6〜28.1%悪化。初期化費・同期・割当・ばらつきを保持、sourceを復元できる[patch](prototypes/physics-rice-local-parallel-candidates/README.md)を保存。通常214C#／7設定はb528705と同一、64Hz未達。次はcommonに依存する全域予測と密集接触の逐次依存を再検討する。以下は各時点の履歴。
 
 2026-10-12のCloud米kernel：[最新進捗](plans/physics-rice-kernel-progress.md)／[契約](spec/physics-rice-kernel-v1.md)。closest-point投影を範囲限定Int64へ絞り、端点では除算を省略。Step／接触列・候補列等の6methodを最初から最適化tierでコンパイルする。最終214source／7設定、projection149case、Default二W09＋旧CCD／TierOff二W09の全Save29・全公開work42／17／7と自己Replay／Load、fresh160再開／拒否保持が一致。Default平均24.510→21.410ms／34.871→31.143ms（12.65%／10.69%減）だが、二回目median・最大・超過は悪化し新45/64Tickが予算超過、64Hz未達・全Step利益未確定。TierOffはprocess全体の別診断で新16.688／20.001ms、二回目は微増・28/64超過。R2Rと接線zero算術は見送り、全原本とpatch保持。global PGO／GC／affinityは変更せず、cold費・指定methodのdynamic PGO制限とchild JITを明記。次は現在探索・速度解決・Coverageと保守的な時間分割の恒常処理量。Linux managed CPU限定、製品hashと条件は専用進捗へ。以下は各時点の履歴。

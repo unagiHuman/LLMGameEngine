@@ -1,0 +1,619 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveFixedFrameFixtures.cs
+@@ -0,0 +1,260 @@
++using System.Numerics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record RiceAdaptiveFixedFrameFixtureReport(bool Passed, string Scope, int Cases,
++    int RoundingBoundCases, int ExpiryBoundCases, int ControllerCases, int LocalReuseCases,
++    int FallbackCases, int PartialOverflowCases, int StepRefusals, int StepExternalRetries, string[] Failures);
++[JsonSerializable(typeof(RiceAdaptiveFixedFrameFixtureReport))]
++internal partial class RiceFixedFrameJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private delegate bool FixedFrameCoverageFixture(GrainScalar dt, out bool added, out bool replay, out bool prediction);
++
++    private static long[] FixedFramePendingOracle(GrainVector[] velocities, GrainVector common, long dtRaw)
++    {
++        var pending = new long[velocities.Length];
++        for (int body = 0; body < velocities.Length; body++)
++        {
++            var v = velocities[body];
++            long x = PreparationChecked((BigInteger)v.XRaw - common.XRaw);
++            long y = PreparationChecked((BigInteger)v.YRaw - common.YRaw);
++            long z = PreparationChecked((BigInteger)v.ZRaw - common.ZRaw);
++            long mx = PreparationRound(PreparationChecked((BigInteger)x * dtRaw));
++            long my = PreparationRound(PreparationChecked((BigInteger)y * dtRaw));
++            long mz = PreparationRound(PreparationChecked((BigInteger)z * dtRaw));
++            pending[body] = PreparationChecked(BigInteger.Abs(mx) + BigInteger.Abs(my) + BigInteger.Abs(mz) + 8);
++        }
++        return pending;
++    }
++
++    private static bool FixedFrameAcceptedEqual(RiceGrainWorld a, RiceGrainWorld b)
++        => a.Save().AsSpan().SequenceEqual(b.Save()) && a.LastStatistics == b.LastStatistics
++            && a.LastAdaptiveWork == b.LastAdaptiveWork && a.LastAdaptiveCoverageWork == b.LastAdaptiveCoverageWork
++            && a.LastAdaptiveGeometryWork == b.LastAdaptiveGeometryWork;
++
++    private static int RunAdaptiveFixedFrameFixtures(string output)
++    {
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int cases = 0, bounds = 0, expiry = 0, controllers = 0, reuses = 0, fallbacks = 0, partials = 0, refusals = 0, retries = 0;
++        void Check(string name, bool passed) { PreparationCheck(failures, name, passed); cases++; }
++        long L1(GrainVector value) => PreparationChecked(BigInteger.Abs(value.XRaw) + BigInteger.Abs(value.YRaw) + BigInteger.Abs(value.ZRaw));
++        GrainVector Rounded(GrainVector v, long dt)
++            => new(PreparationRound(PreparationChecked((BigInteger)v.XRaw * dt)),
++                PreparationRound(PreparationChecked((BigInteger)v.YRaw * dt)),
++                PreparationRound(PreparationChecked((BigInteger)v.ZRaw * dt)));
++        // Arbitrary common reference must bound actual separately rounded
++        // integration as well as the pair's separately rounded relative sweep.
++        long[] values = [-1023, -65, -33, -32, 0, 31, 32, 65, 1023];
++        foreach (long a in values)
++        foreach (long b in values)
++        foreach (long c in new long[] { -1024, -1, 0, 32, 1024 })
++        foreach (long dt in new long[] { 1, 1024, 32768, 65536 })
++        {
++            var va = new GrainVector(a, 3 * a + 1, -a - 1);
++            var vb = new GrainVector(b, -2 * b - 1, b + 1);
++            var common = new GrainVector(c, -c + 1, 2 * c - 1);
++            var ra = (va - common) * new GrainScalar(dt); var rb = (vb - common) * new GrainScalar(dt);
++            var actualA = Rounded(va, dt); var actualB = Rounded(vb, dt); var translated = Rounded(common, dt);
++            var pair = Rounded(vb - va, dt); var pairError = rb - ra - pair;
++            long[] pending = FixedFramePendingOracle([va, vb], common, dt);
++            Check($"rounding-bound-{bounds}", ra == Rounded(va - common, dt) && rb == Rounded(vb - common, dt)
++                && Math.Abs(pairError.XRaw) <= 1 && Math.Abs(pairError.YRaw) <= 1 && Math.Abs(pairError.ZRaw) <= 1
++                && L1(actualA - translated) <= pending[0] && L1(actualB - translated) <= pending[1]
++                && L1(actualB - actualA) <= pending[0] + pending[1]);
++            bounds++;
++            foreach (long margin in new long[] { 128, 512, 8192 })
++            {
++                const long spentA = 17, spentB = 23;
++                long quotaA = (margin - 1) / 2, quotaB = margin - 1 - quotaA;
++                bool gate = spentA + pending[0] < quotaA + 1 && spentB + pending[1] < quotaB + 1;
++                // An independent actual relative increment spends no more than
++                // the two endpoint clocks plus their frame-relative pending.
++                var pastDelta = new GrainVector(spentA, -spentB, 0);
++                Check($"expiry-bound-{expiry}", !gate || L1(pastDelta + actualB - actualA) < margin);
++                expiry++;
++            }
++        }
++        FixedFrameCoverageFixture Bind(RiceGrainWorld world)
++            => access.Method("CheckAdaptiveCoverage", 4).CreateDelegate<FixedFrameCoverageFixture>(world);
++        void Enable(RiceGrainWorld world, bool enabled)
++        {
++            access.Set(world, "adaptiveFixedCoverageFrameEnabled", enabled);
++            access.Invoke(world, "PrepareAdaptiveFixedCoverageFrame");
++        }
++        RiceGrainWorld World(int count, bool enabled, bool stepping)
++        {
++            var world = access.World(count);
++            var positions = access.Get<GrainVector[]>(world, "candidatePosition");
++            for (int body = 0; body < count; body++) positions[body] = new(body * FixtureUnit / 2, 0, 0);
++            Enable(world, enabled); access.Set(world, "stepping", stepping);
++            return world;
++        }
++        void Write(RiceGrainWorld world, int body, GrainVector change)
++        {
++            access.Get<GrainVector[]>(world, "candidateVelocity")[body] += change;
++            access.Invoke(world, "TrackAdaptiveSupportVelocityWrite", body);
++        }
++        foreach (int count in new[] { 1, 8, 65 })
++        {
++            var actual = World(count, true, true); var original = World(count, false, false);
++            var check = Bind(actual); var old = Bind(original);
++            byte[] accepted = actual.Save(); var statistics = actual.LastStatistics;
++            void Call(string name, long dt, int expectedBoxes, bool expectedLocal)
++            {
++                long before = access.Get<long>(actual, "adaptiveLocalCoverageBoxBodies");
++                long localBefore = access.Get<long>(actual, "adaptiveLocalCoverageLocalCalls");
++                bool covered = check(new(dt), out _, out bool replay, out bool prediction);
++                bool passed = covered && !replay && actual.Save().AsSpan().SequenceEqual(accepted) && actual.LastStatistics == statistics
++                    && access.Get<long>(actual, "adaptiveLocalCoverageBoxBodies") - before == expectedBoxes
++                    && access.Get<long>(actual, "adaptiveLocalCoverageLocalCalls") - localBefore == (expectedLocal ? 1 : 0);
++                if (prediction)
++                {
++                    var common = access.Get<bool>(actual, "adaptiveLocalCoverageValid")
++                        ? access.Get<GrainVector>(actual, "adaptiveLocalCoverageCommon") : default;
++                    long[] expected = access.Get<bool>(actual, "adaptiveLocalCoverageValid")
++                        ? FixedFramePendingOracle(access.Get<GrainVector[]>(actual, "candidateVelocity"), common, dt)
++                        : CurrentPendingOracle(access.Get<GrainVector[]>(actual, "candidateVelocity"), dt);
++                    passed &= access.Get<long[]>(actual, "adaptivePendingMovement").AsSpan().SequenceEqual(expected);
++                }
++                Check($"controller-{count}-{name}", passed); controllers++;
++                if (expectedLocal) reuses++;
++            }
++            Check($"default-{count}-no-extra-payload", !access.Get<bool>(original, "adaptiveFixedCoverageFrameEnabled")
++                && access.Get<GrainVector[]>(original, "adaptiveLocalCoverageVelocities").Length == 0);
++            Call("initial-original-sweeps", 1024, 0, false);
++            _ = old(new(1024), out _, out _, out _);
++            Call("post-solve-mean-seed", 1024, count, false);
++            _ = old(new(1024), out _, out _, out _);
++            Check($"seed-{count}-original-mean-pending", access.Get<long[]>(actual, "adaptivePendingMovement").AsSpan()
++                .SequenceEqual(access.Get<long[]>(original, "adaptivePendingMovement")));
++            Call("unchanged", 1024, 0, true);
++            object normal = Activator.CreateInstance(access.RowType)!;
++            access.Row("A").SetValue(normal, 0); access.Row("B").SetValue(normal, count - 1);
++            access.Row("Direction").SetValue(normal, GrainVector.UnitX);
++            access.Invoke(actual, "ApplySphereNormal", normal, new GrainScalar(31));
++            Call("actual-normal-endpoint-tracking", 1024, count == 1 ? 0 : 2, true);
++            var frame = access.Get<GrainVector>(actual, "adaptiveLocalCoverageCommon");
++            long untouched = count > 1 ? access.Get<long[]>(actual, "adaptivePendingMovement")[1] : 0;
++            Write(actual, 0, new(count * 64L, 0, 0));
++            Call("mean-changed-frame-fixed", 1024, 1, true);
++            Check($"fixed-{count}-reference-kept", access.Get<GrainVector>(actual, "adaptiveLocalCoverageCommon") == frame);
++            if (count > 1)
++                Check($"fixed-{count}-untouched-pending-kept", access.Get<long[]>(actual, "adaptivePendingMovement")[1] == untouched
++                    && CurrentPendingOracle(access.Get<GrainVector[]>(actual, "candidateVelocity"), 1024)[1] != untouched);
++            Write(actual, 0, new(9, -11, 13)); Write(actual, 0, new(-9, 11, -13));
++            Call("cancelled-touches", 1024, 0, true);
++            Call("dt-change-recenter", 512, count, false); fallbacks++;
++            access.Invoke(actual, "InvalidateAdaptiveLocalCoverageReceipt");
++            access.Get<GrainVector[]>(actual, "candidatePosition")[0] += new GrainVector(17, 0, 0);
++            Call("manual-position-invalidation", 512, count, false); fallbacks++;
++            Enable(actual, false);
++            Call("disable-original-full-path", 512, 0, false);
++            Check($"disabled-{count}-no-receipt", !access.Get<bool>(actual, "adaptiveLocalCoverageValid"));
++            Enable(actual, true); Call("reenable-reseed", 512, count, false);
++            access.Set(actual, "stepping", false);
++            Call("direct-caller-original-mean", 512, 0, false); fallbacks++;
++            Check($"direct-{count}-no-receipt", !access.Get<bool>(actual, "adaptiveLocalCoverageValid"));
++            access.Set(actual, "stepping", true); Call("production-reseed", 512, count, false);
++            access.Invoke(actual, "UpdateAdaptivePendingMovement", new GrainScalar(512));
++            Check($"pending-{count}-standalone-invalidates", !access.Get<bool>(actual, "adaptiveLocalCoverageValid"));
++            access.Invoke(actual, "BeginAdaptiveCoverage", false);
++            Check($"begin-{count}-invalidates", !access.Get<bool>(actual, "adaptiveLocalCoverageValid"));
++            access.Set(actual, "adaptiveCoverageOverflowed", true);
++            bool refused = check(new(512), out _, out _, out bool prepared);
++            Check($"refused-{count}-no-receipt", !refused && !prepared && !access.Get<bool>(actual, "adaptiveLocalCoverageValid"));
++            fallbacks++; access.Set(actual, "stepping", false);
++        }
++        // The fixed frame and original changing mean both equal zero here.
++        // A valid same-dt local receipt must preserve the first body write and
++        // the later multiplication overflow, including partial public work.
++        {
++            const long dt = 1024;
++            var actual = World(4, true, true); var original = World(4, false, false);
++            var check = Bind(actual); var old = Bind(original);
++            _ = check(new(dt), out _, out _, out _); _ = old(new(dt), out _, out _, out _);
++            _ = check(new(dt), out _, out _, out _); _ = old(new(dt), out _, out _, out _);
++            long[] before = (long[])access.Get<long[]>(actual, "adaptivePendingMovement").Clone();
++            Array beforeDomains = (Array)access.Get<Array>(actual, "adaptiveCoverageDomains").Clone();
++            long k = long.MaxValue / dt + 1;
++            foreach (var world in new[] { actual, original })
++            {
++                Write(world, 0, new(2 * FixtureUnit, 0, 0)); Write(world, 1, new(k, 0, 0)); Write(world, 2, new(-k - 2 * FixtureUnit, 0, 0));
++            }
++            bool ready = access.Get<bool>(actual, "adaptiveLocalCoverageValid") && access.Get<long>(actual, "adaptiveLocalCoverageStepRaw") == dt;
++            string? error = PreparationError(() => check(new(dt), out _, out _, out _));
++            string? oldError = PreparationError(() => old(new(dt), out _, out _, out _));
++            var pending = access.Get<long[]>(actual, "adaptivePendingMovement");
++            var domains = access.Get<Array>(actual, "adaptiveCoverageDomains"); var oldDomains = access.Get<Array>(original, "adaptiveCoverageDomains");
++            bool partial = pending[0] == 2 * FixtureUnit / 64 + 8 && pending[0] != before[0]
++                && pending.AsSpan(1).SequenceEqual(before.AsSpan(1)) && !domains.GetValue(0)!.Equals(beforeDomains.GetValue(0));
++            for (int body = 0; body < 4; body++) partial &= domains.GetValue(body)!.Equals(oldDomains.GetValue(body));
++            foreach (string name in new[] { "adaptiveCoverageChecks", "adaptiveCoverageExpansionCount", "adaptiveCoveragePairTests",
++                "adaptiveCoverageNodeVisits", "adaptiveCoverageRefits", "adaptivePredictionBodies" })
++                partial &= access.Get<long>(actual, name) == access.Get<long>(original, name);
++            Check("same-dt-local-partial-overflow", ready && error == nameof(OverflowException) && error == oldError && partial
++                && pending.AsSpan().SequenceEqual(access.Get<long[]>(original, "adaptivePendingMovement"))
++                && !access.Get<bool>(actual, "adaptiveLocalCoverageValid"));
++            partials++; access.Set(actual, "stepping", false);
++        }
++        {
++            var actual = World(2, true, true); var check = Bind(actual);
++            _ = check(new(1), out _, out _, out _); _ = check(new(1), out _, out _, out _);
++            Write(actual, 0, new(long.MaxValue / 2 + 1, 0, 0));
++            bool covered = check(new(1), out _, out _, out bool prepared);
++            Check("range-fallback-original-mean", covered && prepared && !access.Get<bool>(actual, "adaptiveLocalCoverageValid")
++                && access.Get<long>(actual, "adaptiveLocalCoverageRangeFallbackCalls") == 1
++                && access.Get<long[]>(actual, "adaptivePendingMovement").AsSpan()
++                    .SequenceEqual(CurrentPendingOracle(access.Get<GrainVector[]>(actual, "candidateVelocity"), 1)));
++            fallbacks++; access.Set(actual, "stepping", false);
++        }
++        {
++            var world = RiceGrainWorld.Load(ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
++                [new(new(64 * FixtureUnit - 3 * FixtureUnit / 4, 20 * FixtureUnit, 0), new(0, 0, FixtureUnit), new(20 * FixtureUnit, 0, 0))]));
++            Enable(world, true);
++            for (int tick = 0; tick < 2; tick++) world.Step();
++            byte[] accepted = world.Save(); var statistics = world.LastStatistics; var timings = world.LastTimings;
++            var work = world.LastAdaptiveWork; var coverage = world.LastAdaptiveCoverageWork; var geometry = world.LastAdaptiveGeometryWork;
++            for (int attempt = 0; attempt < 3; attempt++)
++            {
++                string? error = null; try { world.Step(); } catch (RigidBodyException e) { error = e.Code; }
++                Check($"actual-step-late-refusal-{attempt}", error == "RICE_POSITION" && world.Tick == 2
++                    && world.Save().AsSpan().SequenceEqual(accepted) && world.LastStatistics == statistics && world.LastTimings == timings
++                    && world.LastAdaptiveWork == work && world.LastAdaptiveCoverageWork == coverage && world.LastAdaptiveGeometryWork == geometry
++                    && !access.Get<bool>(world, "adaptiveLocalCoverageValid") && !access.Get<bool>(world, "stepping"));
++                refusals++;
++            }
++        }
++        {
++            long radius = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere).RadiusRaw >> 16;
++            var world = RiceGrainWorld.Load(ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
++                [new(new(12 * FixtureUnit, -4 * FixtureUnit + radius, 0), new(0, 0, FixtureUnit))]));
++            Enable(world, true); world.Step();
++            var velocity = access.Get<GrainVector[]>(world, "velocity"); var saved = velocity[0];
++            velocity[0] = new(long.MaxValue, saved.YRaw, saved.ZRaw);
++            byte[] before = world.Save(); var statistics = world.LastStatistics; var timings = world.LastTimings;
++            var work = world.LastAdaptiveWork; var coverage = world.LastAdaptiveCoverageWork; var geometry = world.LastAdaptiveGeometryWork;
++            string? error = PreparationError(() => world.Step());
++            Check("actual-step-injected-overflow", error == nameof(OverflowException) && world.Save().AsSpan().SequenceEqual(before)
++                && world.LastStatistics == statistics && world.LastTimings == timings && world.LastAdaptiveWork == work
++                && world.LastAdaptiveCoverageWork == coverage && world.LastAdaptiveGeometryWork == geometry
++                && !access.Get<bool>(world, "adaptiveLocalCoverageValid") && !access.Get<bool>(world, "stepping"));
++            refusals++; velocity[0] = saved;
++            var cold = RiceGrainWorld.Load(world.Save()); Enable(cold, true);
++            world.Step(); cold.Step();
++            Check("actual-step-external-retry-own-load", FixedFrameAcceptedEqual(world, cold)
++                && !access.Get<bool>(world, "adaptiveLocalCoverageValid"));
++            retries++;
++        }
++        var report = new RiceAdaptiveFixedFrameFixtureReport(failures.Count == 0,
++            "Opt-in algorithm candidate: independent BigInteger rounding/expiry bounds, controller and actual Step refusal/external retry checks. Manual position/begin invalidation checks the private protocol; no controlled internal subdivision retry or general scene-quality claim.",
++            cases, bounds, expiry, controllers, reuses, fallbacks, partials, refusals, retries, failures.ToArray());
++        string json = JsonSerializer.Serialize(report, RiceFixedFrameJson.Default.RiceAdaptiveFixedFrameFixtureReport);
++        File.WriteAllText(Path.Combine(output, "fixed-frame-fixtures.json"), json);
++        Console.WriteLine(json);
++        return report.Passed ? 0 : 1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--fixed-frame-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--fixed-frame-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || ccdDiagnostics || flags.Keys.Any(key => key.EndsWith("-fixtures", StringComparison.Ordinal) && key != "--fixed-frame-fixtures"))
++                throw new ArgumentException("RICE_FIXED_FRAME_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunAdaptiveFixedFrameFixtures(output);
++        }
+         if (flags.ContainsKey("--projection-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -290,6 +290,7 @@
+ 
+     private void UpdateAdaptivePendingMovement(GrainScalar dt)
+     {
++        InvalidateAdaptiveLocalCoverageReceipt();
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         long x = 0, y = 0, z = 0;
+         for (int body = 0; body < Count; body++)
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -42,6 +42,7 @@
+     private void BeginAdaptiveCoverage(bool resetWork = true)
+     {
+         InitializeSphereSweeps();
++        BeginAdaptiveLocalCoverageReceipt(resetWork);
+         if (adaptiveCoverageDomains.Length != Count)
+         {
+             adaptiveCoverageDomains = new GrainSweepBox[Count];
+@@ -105,6 +106,17 @@
+         => UpdateAdaptiveCoverageCore(dt, out added, preparePrediction, out predictionPrepared, false);
+ 
+     private bool UpdateAdaptiveCoverageCore(GrainScalar dt, out bool added, bool preparePrediction,
++        out bool predictionPrepared, bool prepareCurrentPrediction)
++    {
++        if (!adaptiveFixedCoverageFrameEnabled)
++        {
++            InvalidateAdaptiveLocalCoverageReceipt();
++            return UpdateAdaptiveCoverageOriginalCore(dt, out added, preparePrediction, out predictionPrepared, prepareCurrentPrediction);
++        }
++        return UpdateAdaptiveFixedCoverageCore(dt, out added, preparePrediction, out predictionPrepared, prepareCurrentPrediction);
++    }
++
++    private bool UpdateAdaptiveCoverageOriginalCore(GrainScalar dt, out bool added, bool preparePrediction,
+         out bool predictionPrepared, bool prepareCurrentPrediction)
+     {
+         adaptiveCoverageChecks++; added = predictionPrepared = false;
+@@ -189,6 +201,128 @@
+         return complete;
+     }
+ 
++    private bool UpdateAdaptiveFixedCoverageCore(GrainScalar dt, out bool added, bool preparePrediction,
++        out bool predictionPrepared, bool prepareCurrentPrediction)
++    {
++        adaptiveCoverageChecks++; added = predictionPrepared = false;
++        // A failed query can leave expanded domains and a partial candidate union.
++        // Containment cannot certify that union until the caller restarts the trial.
++        if (adaptiveCoverageOverflowed) { InvalidateAdaptiveLocalCoverageReceipt(); return false; }
++        if (!adaptiveCoverageInitialized)
++        {
++            adaptiveMappingValid = false;
++            if (!BuildSphereSweepsCore(dt, true, out added, out _, prepareCurrentPrediction))
++            { adaptiveCoverageOverflowed = true; InvalidateAdaptiveLocalCoverageReceipt(); return false; }
++            sphereSweeps.CopyTo(adaptiveCoverageDomains, 0);
++            candidatePosition.CopyTo(adaptiveCoverageOrigins, 0);
++            long treeProfile = ProfileStamp(); BuildAdaptiveCoverageTree();
++            profilingCoverageTreeBuild += ProfileElapsed(treeProfile);
++            adaptiveCoverageInitialized = true;
++            predictionPrepared = prepareCurrentPrediction;
++            return true;
++        }
++
++        bool receiptEligible = stepping && preparePrediction;
++        if (receiptEligible) PrepareAdaptiveFixedCoverageFrame();
++        bool reusedSums = receiptEligible && TryPrepareAdaptiveLocalCoverageReceipt(dt);
++        bool localBodies = reusedSums;
++        bool bounded = true;
++        long shiftX = 0, shiftY = 0, shiftZ = 0;
++        long speedX = adaptiveLocalCoverageSpeedX, speedY = adaptiveLocalCoverageSpeedY, speedZ = adaptiveLocalCoverageSpeedZ;
++        GrainVector shift, common;
++        if (reusedSums)
++        {
++            shift = adaptiveLocalCoverageShift;
++            // Keep the first successful post-solve reference speed for this
++            // fixed pose/dt interval. It need not be the changing mean speed.
++            common = adaptiveLocalCoverageCommon;
++        }
++        else
++        {
++            InvalidateAdaptiveLocalCoverageReceipt();
++            speedX = speedY = speedZ = 0;
++            for (int i = 0; i < Count; i++)
++            {
++                var displacement = candidatePosition[i] - adaptiveCoverageOrigins[i];
++                shiftX = checked(shiftX + displacement.XRaw); shiftY = checked(shiftY + displacement.YRaw);
++                shiftZ = checked(shiftZ + displacement.ZRaw);
++                speedX = checked(speedX + candidateVelocity[i].XRaw); speedY = checked(speedY + candidateVelocity[i].YRaw);
++                speedZ = checked(speedZ + candidateVelocity[i].ZRaw);
++                if (receiptEligible)
++                {
++                    adaptiveLocalCoverageVelocities[i] = candidateVelocity[i];
++                    bounded &= AdaptiveLocalCoverageVelocityFits(candidateVelocity[i]);
++                    adaptiveLocalCoverageVelocityBodies++;
++                }
++            }
++            shift = new(shiftX / Count, shiftY / Count, shiftZ / Count);
++            common = new(speedX / Count, speedY / Count, speedZ / Count);
++        }
++        long extent = Radius + S / 20 + 16;
++        int expandedCount = 0;
++        int checkedBodies = localBodies ? adaptiveLocalCoverageDirtyCount : Count;
++        if (receiptEligible)
++        {
++            adaptiveLocalCoverageBoxBodies += checkedBodies;
++            if (localBodies) adaptiveLocalCoverageSkippedBodies += Count - checkedBodies;
++        }
++        for (int atBody = 0; atBody < checkedBodies; atBody++)
++        {
++            int i = localBodies ? adaptiveLocalCoverageDirtyBodies[atBody] : atBody;
++            // The same constant shift and linear common motion apply to every
++            // Body. Relative distances therefore keep the existing sweep proof.
++            var p = candidatePosition[i] - shift;
++            var move = (candidateVelocity[i] - common) * dt;
++            var q = p + move;
++            // A checked Int64 product rounded by Q16 is in [-2^47, 2^47].
++            // Its three-component Manhattan +8 therefore cannot overflow.
++            // Prepare the existing pending column here without another array
++            // or Future loop. Only a successful immediate caller may reuse it.
++            if (preparePrediction || prepareCurrentPrediction) adaptivePendingMovement[i] = checked(Manhattan(move) + 8);
++            var box = new GrainSweepBox
++            {
++                Minimum = new(Math.Min(p.XRaw, q.XRaw) - extent, Math.Min(p.YRaw, q.YRaw) - extent, Math.Min(p.ZRaw, q.ZRaw) - extent),
++                Maximum = new(Math.Max(p.XRaw, q.XRaw) + extent, Math.Max(p.YRaw, q.YRaw) + extent, Math.Max(p.ZRaw, q.ZRaw) + extent)
++            };
++            ref var domain = ref adaptiveCoverageDomains[i];
++            if (domain.Contains(box.Minimum) && domain.Contains(box.Maximum)) continue;
++            // Reserve movement room only after a complete overlap query of the
++            // expanded domain. Containment may then amortize small pose changes.
++            domain.Include(box.Minimum, AdaptiveDomainPadding); domain.Include(box.Maximum, AdaptiveDomainPadding);
++            adaptiveCoverageExpandedBodies[expandedCount++] = i;
++            adaptiveCoverageExpansionCount++;
++        }
++        if (preparePrediction) adaptivePredictionBodies += Count;
++        if (expandedCount == 0)
++        {
++            sphereSweptPairs = true; predictionPrepared = preparePrediction || prepareCurrentPrediction;
++            CompleteAdaptiveLocalCoverageReceipt(dt, shift, common, speedX, speedY, speedZ, receiptEligible && bounded);
++            return true;
++        }
++
++        if (expandedCount > Count / 8) adaptiveCoverageDenseExpansionBatches++;
++        // All domains expand before any tree query. Monotone union refits are
++        // complete before discovery, including expansion/expansion overlaps.
++        long refitProfile = ProfileStamp();
++        for (int at = 0; at < expandedCount; at++)
++            RefitAdaptiveCoverageLeaf(adaptiveCoverageExpandedBodies[at]);
++        profilingCoverageTreeRefit += ProfileElapsed(refitProfile);
++        bool complete = true;
++        long queryProfile = ProfileStamp();
++        for (int at = 0; at < expandedCount; at++)
++        {
++            if (QueryAdaptiveCoverageDomain(adaptiveCoverageExpandedBodies[at], ref added)) continue;
++            complete = false; break;
++        }
++        profilingCoverageTreeQuery += ProfileElapsed(queryProfile);
++        if (added) pairRevision = unchecked(pairRevision + 1);
++        sphereSweptPairs = true;
++        if (!complete) adaptiveCoverageOverflowed = true;
++        predictionPrepared = complete && (preparePrediction || prepareCurrentPrediction);
++        CompleteAdaptiveLocalCoverageReceipt(dt, shift, common, speedX, speedY, speedZ, complete && receiptEligible && bounded);
++        return complete;
++    }
++
+     private void ReuseAdaptiveCoveragePrediction()
+     {
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveLocalCoverage.cs
+@@ -0,0 +1,101 @@
++using System.Numerics;
++using System.Runtime.CompilerServices;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Experimental, opt-in reference frame between post-solve coverage and
++    // local sphere impulse updates. Arbitrary uniform common velocity cancels
++    // from relative pair motion. Position/origin and dt stay fixed; every sphere
++    // velocity write marks an endpoint. Bulk writes and all trial exits revoke
++    // the receipt. The default flag selects the original complete numeric body.
++    private bool adaptiveFixedCoverageFrameEnabled = false;
++    private GrainVector[] adaptiveLocalCoverageVelocities = [];
++    private ulong[] adaptiveLocalCoverageTouched = [];
++    private int[] adaptiveLocalCoverageDirtyBodies = [];
++    private bool adaptiveLocalCoverageValid;
++    private int adaptiveLocalCoverageDirtyCount;
++    private long adaptiveLocalCoverageStepRaw, adaptiveLocalCoverageSpeedX, adaptiveLocalCoverageSpeedY, adaptiveLocalCoverageSpeedZ;
++    private GrainVector adaptiveLocalCoverageShift, adaptiveLocalCoverageCommon;
++    // Private physical-work counters; existing public logical work is unchanged.
++    private long adaptiveLocalCoverageReceiptCalls, adaptiveLocalCoverageLocalCalls, adaptiveLocalCoverageRangeFallbackCalls;
++    private long adaptiveLocalCoverageVelocityBodies, adaptiveLocalCoverageBoxBodies, adaptiveLocalCoverageSkippedBodies;
++
++    private void BeginAdaptiveLocalCoverageReceipt(bool resetWork)
++    {
++        InvalidateAdaptiveLocalCoverageReceipt();
++        if (adaptiveFixedCoverageFrameEnabled) PrepareAdaptiveFixedCoverageFrame();
++        if (resetWork)
++        {
++            adaptiveLocalCoverageReceiptCalls = adaptiveLocalCoverageLocalCalls = adaptiveLocalCoverageRangeFallbackCalls = 0;
++            adaptiveLocalCoverageVelocityBodies = adaptiveLocalCoverageBoxBodies = adaptiveLocalCoverageSkippedBodies = 0;
++        }
++    }
++
++    // Optional clock-outside setup for the private comparison controller.
++    // Direct callers may omit it; the first eligible coverage then allocates.
++    private void PrepareAdaptiveFixedCoverageFrame()
++    {
++        if (!adaptiveFixedCoverageFrameEnabled) { InvalidateAdaptiveLocalCoverageReceipt(); return; }
++        if (adaptiveLocalCoverageVelocities.Length == Count) return;
++        adaptiveLocalCoverageVelocities = new GrainVector[Count];
++        adaptiveLocalCoverageTouched = new ulong[(Count + 63) / 64];
++        adaptiveLocalCoverageDirtyBodies = new int[Count];
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private void InvalidateAdaptiveLocalCoverageReceipt() => adaptiveLocalCoverageValid = false;
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private bool AdaptiveLocalCoverageVelocityFits(GrainVector velocity)
++    {
++        // Stay within the old prefix-sum safe range for this experiment.
++        // Outside it, invalidate and fall back to the original checked scan.
++        long limit = long.MaxValue / Count;
++        return velocity.XRaw >= -limit && velocity.XRaw <= limit
++            && velocity.YRaw >= -limit && velocity.YRaw <= limit
++            && velocity.ZRaw >= -limit && velocity.ZRaw <= limit;
++    }
++
++    private bool TryPrepareAdaptiveLocalCoverageReceipt(GrainScalar dt)
++    {
++        if (!adaptiveFixedCoverageFrameEnabled || !adaptiveLocalCoverageValid || adaptiveLocalCoverageStepRaw != dt.Raw) return false;
++        // Invalidate before any scratch work. A later checked sweep/query
++        // failure cannot leave a partially updated receipt eligible for reuse.
++        adaptiveLocalCoverageValid = false;
++        adaptiveLocalCoverageDirtyCount = 0;
++        for (int word = 0; word < adaptiveLocalCoverageTouched.Length; word++)
++        {
++            ulong bits = adaptiveLocalCoverageTouched[word];
++            while (bits != 0)
++            {
++                int body = (word << 6) + BitOperations.TrailingZeroCount(bits);
++                bits &= bits - 1;
++                var velocity = candidateVelocity[body];
++                adaptiveLocalCoverageVelocityBodies++;
++                if (!AdaptiveLocalCoverageVelocityFits(velocity))
++                { adaptiveLocalCoverageRangeFallbackCalls++; return false; }
++                var previous = adaptiveLocalCoverageVelocities[body];
++                if (velocity == previous) continue;
++                adaptiveLocalCoverageVelocities[body] = velocity;
++                adaptiveLocalCoverageDirtyBodies[adaptiveLocalCoverageDirtyCount++] = body;
++            }
++        }
++        adaptiveLocalCoverageReceiptCalls++;
++        adaptiveLocalCoverageLocalCalls++;
++        return true;
++    }
++
++    private void CompleteAdaptiveLocalCoverageReceipt(GrainScalar dt, GrainVector shift, GrainVector common,
++        long speedX, long speedY, long speedZ, bool valid)
++    {
++        adaptiveLocalCoverageValid = false;
++        if (!valid || !adaptiveFixedCoverageFrameEnabled) return;
++        adaptiveLocalCoverageStepRaw = dt.Raw;
++        adaptiveLocalCoverageShift = shift; adaptiveLocalCoverageCommon = common;
++        adaptiveLocalCoverageSpeedX = speedX; adaptiveLocalCoverageSpeedY = speedY; adaptiveLocalCoverageSpeedZ = speedZ;
++        Array.Clear(adaptiveLocalCoverageTouched);
++        adaptiveLocalCoverageValid = true;
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupportTracking.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupportTracking.cs
+@@ -27,6 +27,8 @@
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+     private void TrackAdaptiveSupportVelocityWrite(int body)
+     {
++        if (adaptiveLocalCoverageValid)
++            adaptiveLocalCoverageTouched[body >> 6] |= 1UL << (body & 63);
+         if (adaptiveSupportVelocityTrackingValid)
+             adaptiveSupportVelocityTouched[body >> 6] |= 1UL << (body & 63);
+     }
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -690,6 +690,7 @@
+                     pose = PoseAt(Tick * S + clock + width, proposedToss);
+                     var middle = PoseAt(Tick * S + clock + width / 2, proposedToss);
+                     var moving = startPose with { LinearVelocity = (pose.Position - startPose.Position) / dt, AngularVelocity = middle.AngularVelocity };
++                    InvalidateAdaptiveLocalCoverageReceipt();
+                     for (int i = 0; i < Count; i++)
+                     {
+                         candidateVelocity[i] += new GrainVector(0, -981 * S, 0) * dt;
+@@ -713,6 +714,7 @@
+                     {
+                         profilingPreparation += ProfileElapsed(profile);
+                         if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
++                        InvalidateAdaptiveLocalCoverageReceipt();
+                         segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) BeginAdaptiveCoverage(resetWork: false);
+@@ -787,6 +789,7 @@
+                         profilingPreparation += coverageElapsed; profilingCandidateCoverage += coverageElapsed;
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) profilingMotionGuard += coverageElapsed;
+                         if (fits && !needsReplay) break;
++                        InvalidateAdaptiveLocalCoverageReceipt();
+                         segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                         if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+                         if (SolverMode != RiceSolverMode.SphereAdaptive && covered && needsReplay && fits && predictionAttempts++ < 8)
+@@ -794,11 +797,13 @@
+                     }
+                     else if (SegmentMotionFits(dt, moving, Tick * S + clock, proposedToss, relativeBowl: true)) break;
+                     if (width == S / 32) throw new RigidBodyException("RICE_SWEEP_SPEED");
++                    InvalidateAdaptiveLocalCoverageReceipt();
+                     segmentVelocity.CopyTo(candidateVelocity, 0); segmentMomentum.CopyTo(candidateMomentum, 0);
+                     if (SolverMode == RiceSolverMode.SphereAdaptive) RestoreAdaptiveTrialWarm();
+                     width /= 2; segmentRetries++; resetSweep = true; predictionAttempts = 0;
+                 }
+                 profile = ProfileStamp();
++                InvalidateAdaptiveLocalCoverageReceipt();
+                 for (int i = 0; i < Count; i++)
+                 {
+                     candidatePosition[i] += candidateVelocity[i] * dt;
+@@ -879,6 +884,6 @@
+                 CaptureSphereDetailTimings());
+             if (SolverMode == RiceSolverMode.SphereAdaptive) SealAdaptiveInitialGrid();
+         }
+-        finally { stepping = false; sphereSweptPairs = false; }
++        finally { InvalidateAdaptiveLocalCoverageReceipt(); stepping = false; sphereSweptPairs = false; }
+     }
+ }

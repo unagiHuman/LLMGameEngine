@@ -1,5 +1,7 @@
 # 球形米の局所Coverage更新と探索並列化
 
+2026-10-13のCloud米の追加検証：[NativeAOT・固定予測基準・保存幅hintの結果](physics-rice-frame-aot-progress.md)／[契約](../spec/physics-rice-frame-aot-v1.md)。4方式・全32runの品質と自己Replay／Loadは合格。NativeAOTは速度利益未確認、固定予測基準はbox走査約16〜21%省略だが対象時間の改善不安定、保存幅二案は失敗削減と成功substeps増加が相殺するため通常採用見送り。[再構成patch](../prototypes/physics-rice-frame-aot-candidates/README.md)と全原本を保持。通常214C#／7設定は32567b2（数値b528705）と同一、64Hz未達。次は木query削減と局所時間分割・静止判定・接触block。以下は各時点の履歴。
+
 2026-10-13。[試験契約](../spec/physics-rice-local-parallel-v1.md)。基準b528705から局所更新統合と独立探索並列化を別snapshotで実装・検証した。保存・再開・品質は一致したが、代表あおり窓の時間利益を確認できず、**両案の通常採用を見送る**。並列結果bufferを48→16bytesへ縮めたv2も試した。凍結製品／全測定と[再構成できるpatch](../prototypes/physics-rice-local-parallel-candidates/README.md)を保持し、通常compiled source214／設定7は基準と同一である。
 
 ## 基準・測定条件
