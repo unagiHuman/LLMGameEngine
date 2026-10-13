@@ -1,5 +1,7 @@
 # 球形米のruntime構成とhot Step
 
+2026-10-13のCloud米の[二接触支持block検証](physics-rice-contact-block-progress.md)／[契約](../spec/physics-rice-contact-block-v1.md)：双方unsafeのv1とsafe partnerへの先取りv2を同一DLL OFF／ONで比較。全18reportの品質・自己Replay／Loadと、blockを実行した拒否Stepの公開状態保持が合格。v2の支持チェックは約5.4〜5.5%減だが、全Step初回+4.8%／二回目−5.8%、両窓p95悪化で通常採用見送り。[再構成patch](../prototypes/physics-rice-contact-block-candidates/README.md)と失敗を含む全原本を保持。通常214C#／7設定は23e5f46（数値b528705）と同一、64Hz未達。次は局所時間分割・静止判定。以下は各時点の履歴。
+
 2026-10-13のCloud米の追加検証：[NativeAOT・固定予測基準・保存幅hintの結果](physics-rice-frame-aot-progress.md)／[契約](../spec/physics-rice-frame-aot-v1.md)。4方式・全32runの品質と自己Replay／Loadは合格。NativeAOTは速度利益未確認、固定予測基準はbox走査約16〜21%省略だが対象時間の改善不安定、保存幅二案は失敗削減と成功substeps増加が相殺するため通常採用見送り。[再構成patch](../prototypes/physics-rice-frame-aot-candidates/README.md)と全原本を保持。通常214C#／7設定は32567b2（数値b528705）と同一、64Hz未達。次は木query削減と局所時間分割・静止判定・接触block。以下は各時点の履歴。
 
 2026-10-13のCloud米の[局所更新・探索並列の検証](physics-rice-local-parallel-progress.md)／[契約](../spec/physics-rice-local-parallel-v1.md)：二案を実装し保存・再開・品質と全公開work一致を確認したが通常採用見送り。局所案はcommon変更で全域fallbackが約94〜100%、box省略46.44／0Body/Tick。探索並列2／4workerは結果cell48→16bytesのv2も含む全8窓でCurrentDiscoveryが約7.6〜28.1%悪化。初期化費・同期・割当・ばらつきを保持、sourceを復元できる[patch](../prototypes/physics-rice-local-parallel-candidates/README.md)を保存。通常214C#／7設定はb528705と同一、64Hz未達。次はcommonに依存する全域予測と密集接触の逐次依存を再検討する。以下は各時点の履歴。

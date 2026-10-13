@@ -1,0 +1,602 @@
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveContactBlockFixtures.cs
+@@ -0,0 +1,330 @@
++using System.Numerics;
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics;
++using Engine.Physics.Grains;
++
++internal sealed record RiceAdaptiveContactBlockFixtureReport(bool Passed, string Scope, int KernelCases,
++    int IncidenceCases, int FallbackCases, int DryRunCases, int DenseCases, int WarmRestoreCases,
++    int CodecChecks, int ReplayTicks, int LoadSuffixTicks, int LateAcceptedPrefixTicks, long LatePrefixBlockPairs,
++    int RepeatedLateRefusals, int RecoveryTicks, double MaximumPairMillimetres, double MaximumBowlMillimetres,
++    string[] Failures);
++[JsonSerializable(typeof(RiceAdaptiveContactBlockFixtureReport))]
++internal partial class RiceAdaptiveContactBlockJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private readonly record struct ContactBlockRow(int A, int B, GrainVector Direction, long Target,
++        long Gap, long Impulse = 0);
++    private sealed record ContactBlockPublished(byte[] Save, RiceGrainStatistics Statistics, RiceGrainTimings Timings,
++        RiceAdaptiveCandidateWork Work, RiceAdaptiveCoverageWork Coverage, RiceAdaptiveGeometryWork Geometry,
++        RiceCcdSubdivisionDiagnostics Diagnostics);
++
++    private static long ContactBlockRoundRatio(BigInteger numerator, BigInteger denominator)
++    {
++        BigInteger quotient = BigInteger.DivRem(numerator, denominator, out var remainder);
++        if (2 * remainder > denominator || 2 * remainder == denominator && !quotient.IsEven) quotient++;
++        return checked((long)quotient);
++    }
++
++    private static int RunAdaptiveContactBlockFixtures(string output)
++    {
++        const long s = FixtureUnit, cap = 512 * s;
++        var access = new PreparationAccess(); var failures = new List<string>();
++        int kernels = 0, incidence = 0, fallbacks = 0, dryRuns = 0, denseCases = 0, warmRestores = 0;
++        int codecs = 0, replayTicks = 0, loadTicks = 0, prefixTicks = 0, refusals = 0, recoveryTicks = 0;
++        long prefixBlockPairs = 0; double maxPair = 0, maxBowl = 0;
++        void Check(string name, bool condition) => PreparationCheck(failures, name, condition);
++        void Enable(RiceGrainWorld world, bool enabled = true) => access.Set(world, "adaptiveContactBlockEnabled", enabled);
++        RiceGrainWorld LoadEnabled(byte[] bytes)
++        { var world = RiceGrainWorld.Load(bytes); Enable(world); world.CollectTimings = true; return world; }
++        string? StepError(RiceGrainWorld world)
++        { try { world.Step(); return null; } catch (RigidBodyException error) { return error.Code; } }
++        bool AcceptedExact(RiceGrainWorld a, RiceGrainWorld b)
++            => a.Save().AsSpan().SequenceEqual(b.Save()) && a.LastStatistics == b.LastStatistics
++                && a.LastAdaptiveWork == b.LastAdaptiveWork && a.LastAdaptiveCoverageWork == b.LastAdaptiveCoverageWork
++                && a.LastAdaptiveGeometryWork == b.LastAdaptiveGeometryWork;
++        ContactBlockPublished Capture(RiceGrainWorld world)
++            => new(world.Save(), world.LastStatistics, world.LastTimings, world.LastAdaptiveWork,
++                world.LastAdaptiveCoverageWork, world.LastAdaptiveGeometryWork, world.LastCcdSubdivisionDiagnostics);
++        bool Retains(RiceGrainWorld world, ContactBlockPublished old)
++            => world.Save().AsSpan().SequenceEqual(old.Save) && world.LastStatistics == old.Statistics
++                && world.LastTimings == old.Timings && world.LastAdaptiveWork == old.Work
++                && world.LastAdaptiveCoverageWork == old.Coverage && world.LastAdaptiveGeometryWork == old.Geometry
++                && ReferenceEquals(world.LastCcdSubdivisionDiagnostics, old.Diagnostics);
++        void Quality(string name, RiceGrainWorld world)
++        {
++            var oracle = Oracle(world);
++            Check(name + "-quality", double.IsFinite(oracle.Pair) && double.IsFinite(oracle.Bowl)
++                && oracle.Pair <= .2501 && oracle.Bowl <= .2501 && world.LastStatistics.PositionIterations <= 32
++                && world.LastStatistics.EscapedGrains == 0);
++            if (double.IsFinite(oracle.Pair)) maxPair = Math.Max(maxPair, oracle.Pair);
++            if (double.IsFinite(oracle.Bowl)) maxBowl = Math.Max(maxBowl, oracle.Bowl);
++        }
++        void Kernel(string name, long d0, long cross, long d1, long e0, long e1, long c0, long c1,
++            bool accepted, int expectedRefusal = 0, long? expected0 = null)
++        {
++            bool actual = RiceGrainWorld.TryAdaptiveContactBlockIncrements(d0, cross, d1, e0, e1, c0, c1,
++                out long x0, out long x1, out int reason);
++            if (accepted)
++            {
++                BigInteger determinant = (BigInteger)d0 * d1 - (BigInteger)cross * cross;
++                long reference0 = ContactBlockRoundRatio(s * ((BigInteger)d1 * e0 - (BigInteger)cross * e1), determinant);
++                long reference1 = ContactBlockRoundRatio(s * ((BigInteger)d0 * e1 - (BigInteger)cross * e0), determinant);
++                Check(name, actual && reason == 0 && x0 == reference0 && x1 == reference1
++                    && (expected0 is null || x0 == expected0));
++            }
++            else Check(name, !actual && reason == expectedRefusal && x0 == 0 && x1 == 0);
++            kernels++;
++        }
++        Kernel("kernel-chain-exact", 2 * s, -s, 2 * s, s, s, cap, cap, true, expected0: s);
++        Kernel("kernel-pair-wall-exact", 2 * s, -s, s, s, s, cap, cap, true, expected0: 2 * s);
++        Kernel("kernel-small-positive", 2 * s, -s, 2 * s, 1, 1, cap, cap, true, expected0: 1);
++        Kernel("kernel-cap-exact", 2 * s, -s, 2 * s, cap, cap, cap, cap, true, expected0: cap);
++        Kernel("kernel-asymmetric", 2 * s, -s, 2 * s, cap, 1, cap, cap, true);
++        Kernel("kernel-negative-cross-quarter-bound", 2 * s, -s / 4, 2 * s, s, s, cap, cap, true);
++        Kernel("kernel-negative-cross-lower-bound", 2 * s, -s - 33, 2 * s, s, s, cap, cap, true);
++        Kernel("kernel-norm-lower-bounds", 2 * s - 64, -s, s - 32, s, s, cap, cap, true);
++        Kernel("kernel-norm-upper-bounds", 2 * s + 64, -s, s + 32, s, s, cap, cap, true);
++        // Genuine half ties in the admitted pure coefficient range. The first
++        // is even and the second odd; no production division/Round is the oracle.
++        Kernel("kernel-rne-even-half-tie", 131073, -65535, 131073, 1, 54614, cap, cap, true, expected0: 18204);
++        Kernel("kernel-rne-odd-half-tie", 131074, -65534, 131074, 1, 16384, cap, cap, true, expected0: 5462);
++        foreach (var (name, d0, cross, d1, e0, e1, c0, c1, reason) in new (string, long, long, long, long, long, long, long, int)[]
++        {
++            ("kernel-cap-first", 2*s, -s, 2*s, s, s, s-1, cap, 3),
++            ("kernel-cap-second", 2*s, -s, 2*s, s, s, cap, s-1, 3),
++            ("kernel-cap-zero", 2*s, -s, 2*s, s, s, 0, cap, 3),
++            ("kernel-cap-negative", 2*s, -s, 2*s, s, s, -1, cap, 1),
++            ("kernel-cap-above-bound", 2*s, -s, 2*s, s, s, cap+1, cap, 1),
++            ("kernel-first-correction-zero", 2*s, -s, 2*s, 0, s, cap, cap, 1),
++            ("kernel-second-correction-zero", 2*s, -s, 2*s, s, 0, cap, cap, 1),
++            ("kernel-correction-negative", 2*s, -s, 2*s, -1, s, cap, cap, 1),
++            ("kernel-correction-above-bound", 2*s, -s, 2*s, cap+1, s, cap, cap, 1),
++            ("kernel-cross-positive", 2*s, s, 2*s, s, s, cap, cap, 1),
++            ("kernel-cross-too-small", 2*s, -s/4+1, 2*s, s, s, cap, cap, 1),
++            ("kernel-cross-too-large", 2*s, -s-34, 2*s, s, s, cap, cap, 1),
++            ("kernel-diagonal-lower-bound", 2*s-65, -s, 2*s, s, s, cap, cap, 1),
++            ("kernel-diagonal-upper-bound", 2*s+65, -s, 2*s, s, s, cap, cap, 1),
++            ("kernel-both-wall-singular", s, -s, s, s, s, cap, cap, 1),
++            ("kernel-unbounded-long", long.MaxValue, long.MinValue, s, s, s, cap, cap, 1)
++        }) Kernel(name, d0, cross, d1, e0, e1, c0, c1, false, reason);
++
++        RiceGrainWorld Make(int count, ContactBlockRow[] rows, bool enabled = true)
++        {
++            var world = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
++            access.Invoke(world, "BeginPersistentContacts"); access.Invoke(world, "BeginAdaptiveSupport"); Enable(world, enabled);
++            var numeric = access.Get<Array>(world, "sphereNormalRows");
++            var active = access.Get<int[]>(world, "activePersistent"); var gaps = access.Get<long[]>(world, "persistentGaps");
++            for (int index = 0; index < rows.Length; index++)
++            {
++                var spec = rows[index]; object row = Activator.CreateInstance(access.RowType)!;
++                access.Row("A").SetValue(row, spec.A); access.Row("B").SetValue(row, spec.B);
++                access.Row("Direction").SetValue(row, spec.Direction); access.Row("TargetRaw").SetValue(row, spec.Target);
++                access.Row("ImpulseRaw").SetValue(row, spec.Impulse); numeric.SetValue(row, index);
++                active[index] = index; gaps[index] = spec.Gap;
++            }
++            access.Set(world, "activePersistentCount", rows.Length); return world;
++        }
++        long Impulse(RiceGrainWorld world, int index)
++            => (long)access.Row("ImpulseRaw").GetValue(access.Get<Array>(world, "sphereNormalRows").GetValue(index)!)!;
++        bool TryPair(RiceGrainWorld world, long firstSpeed = 0)
++            => (bool)access.Invoke(world, "TrySolveAdaptiveContactBlock", 0, 1, firstSpeed, new GrainScalar(16))!;
++        ContactBlockRow[] chain = [new(0, 1, GrainVector.UnitX, s, -s), new(1, 2, GrainVector.UnitX, s, -s)];
++        foreach (var (name, rows) in new (string, ContactBlockRow[])[]
++        {
++            ("incidence-A-B", [new(1,2,GrainVector.UnitX,s,-s),new(0,1,GrainVector.UnitX,s,-s)]),
++            ("incidence-B-A", chain),
++            ("incidence-A-A", [new(0,1,GrainVector.UnitX,s,-s),new(0,2,-GrainVector.UnitX,s,-s)]),
++            ("incidence-B-B", [new(0,2,GrainVector.UnitX,s,-s),new(1,2,-GrainVector.UnitX,s,-s)])
++        })
++        {
++            var world = Make(3, rows); access.Set(world, "adaptiveSupportGeneration", 7L);
++            access.Invoke(world, "ResetAdaptiveSupportVelocityTracking", true);
++            bool accepted = TryPair(world);
++            GrainVector[] expected = new GrainVector[3];
++            foreach (var row in rows) { var delta = row.Direction * new GrainScalar(s); expected[row.A] -= delta; expected[row.B] += delta; }
++            long[] generations = new long[3]; generations[rows[0].A] = generations[rows[0].B] = 8;
++            generations[rows[1].A] = generations[rows[1].B] = 9;
++            Check(name, accepted && Impulse(world, 0) == s && Impulse(world, 1) == s
++                && access.Get<GrainVector[]>(world, "candidateVelocity").AsSpan().SequenceEqual(expected)
++                && access.Get<long[]>(world, "adaptiveSupportBodyGeneration").AsSpan().SequenceEqual(generations)
++                && access.Get<long>(world, "adaptiveSupportGeneration") == 9
++                && access.Get<int>(world, "velocitySolveCount") == 2 && access.Get<long>(world, "adaptiveSupportSolves") == 2
++                && access.Get<long>(world, "adaptiveContactBlockAcceptedPairs") == 1
++                && access.Get<long>(world, "adaptiveContactBlockSolvedRows") == 2
++                && access.Get<ulong[]>(world, "adaptiveSupportVelocityTouched")[0] == 7
++                && access.Get<long[]>(world, "adaptiveSupportGateGeneration")[0] == 9
++                && access.Get<long[]>(world, "adaptiveSupportGateGeneration")[1] == 9
++                && !access.Get<bool[]>(world, "adaptiveSupportUnsafe")[0] && !access.Get<bool[]>(world, "adaptiveSupportUnsafe")[1]);
++            incidence++;
++        }
++        // Canonical impulses are increased, with warm velocity already applied.
++        var warmed = Make(3, [chain[0] with { Impulse = s }, chain[1] with { Impulse = s }]);
++        var warmedVelocity = access.Get<GrainVector[]>(warmed, "candidateVelocity");
++        warmedVelocity[0] = new(-s, 0, 0); warmedVelocity[2] = new(s, 0, 0);
++        object warm0 = access.Get<Array>(warmed, "sphereNormalRows").GetValue(0)!;
++        object warm1 = access.Get<Array>(warmed, "sphereNormalRows").GetValue(1)!;
++        access.Row("TargetRaw").SetValue(warm0, 2*s); access.Row("TargetRaw").SetValue(warm1, 2*s);
++        access.Get<Array>(warmed, "sphereNormalRows").SetValue(warm0,0); access.Get<Array>(warmed, "sphereNormalRows").SetValue(warm1,1);
++        Check("warm-canonical-delta-not-reapply", TryPair(warmed, s) && Impulse(warmed,0) == 2*s && Impulse(warmed,1) == 2*s
++            && warmedVelocity[0] == new GrainVector(-2*s,0,0) && warmedVelocity[1] == default
++            && warmedVelocity[2] == new GrainVector(2*s,0,0)); incidence++;
++
++        void RefusedPair(string name, ContactBlockRow[] rows, Action<RiceGrainWorld>? arrange = null,
++            long firstSpeed = 0, string? counter = null)
++        {
++            var world = Make(4, rows); arrange?.Invoke(world);
++            var oldVelocities = (GrainVector[])access.Get<GrainVector[]>(world,"candidateVelocity").Clone();
++            var oldRows = (Array)access.Get<Array>(world,"sphereNormalRows").Clone();
++            var oldGenerations = (long[])access.Get<long[]>(world,"adaptiveSupportBodyGeneration").Clone();
++            var oldTouched = (ulong[])access.Get<ulong[]>(world,"adaptiveSupportVelocityTouched").Clone();
++            long generation = access.Get<long>(world,"adaptiveSupportGeneration");
++            bool actual = TryPair(world, firstSpeed);
++            Check(name, !actual && access.Get<GrainVector[]>(world,"candidateVelocity").AsSpan().SequenceEqual(oldVelocities)
++                && Equals(access.Get<Array>(world,"sphereNormalRows").GetValue(0),oldRows.GetValue(0))
++                && Equals(access.Get<Array>(world,"sphereNormalRows").GetValue(1),oldRows.GetValue(1))
++                && access.Get<long[]>(world,"adaptiveSupportBodyGeneration").AsSpan().SequenceEqual(oldGenerations)
++                && access.Get<ulong[]>(world,"adaptiveSupportVelocityTouched").AsSpan().SequenceEqual(oldTouched)
++                && access.Get<long>(world,"adaptiveSupportGeneration") == generation
++                && access.Get<int>(world,"velocitySolveCount") == 0 && access.Get<long>(world,"adaptiveSupportSolves") == 0
++                && access.Get<long>(world,"adaptiveContactBlockAcceptedPairs") == 0
++                && (counter is null || access.Get<long>(world,counter) > 0));
++            fallbacks++;
++        }
++        RefusedPair("fallback-no-shared-body", [chain[0],new(2,3,GrainVector.UnitX,s,-s)], counter:"adaptiveContactBlockIncidenceFallbacks");
++        RefusedPair("fallback-positive-coupling", [chain[0],new(0,2,GrainVector.UnitX,s,-s)], counter:"adaptiveContactBlockIncidenceFallbacks");
++        RefusedPair("fallback-two-shared-bodies", [chain[0],chain[0]], counter:"adaptiveContactBlockIncidenceFallbacks");
++        RefusedPair("fallback-both-walls", [new(0,-1,GrainVector.UnitX,s,-s),new(0,-1,-GrainVector.UnitX,s,-s)], counter:"adaptiveContactBlockIncidenceFallbacks");
++        RefusedPair("fallback-norm-outside", [chain[0],chain[1] with { Direction = new(2*s,0,0) }], counter:"adaptiveContactBlockBoundsFallbacks");
++        RefusedPair("fallback-partner-safe-speed", [chain[0],chain[1] with { Target = 0 }], counter:"adaptiveContactBlockPartnerGateFallbacks");
++        RefusedPair("fallback-partner-safe-depth", [chain[0],chain[1] with { Gap = 0 }], counter:"adaptiveContactBlockPartnerGateFallbacks");
++        RefusedPair("fallback-cap-exhausted", [chain[0] with { Impulse = cap },chain[1]], counter:"adaptiveContactBlockCapFallbacks");
++        RefusedPair("fallback-correction-bound", [chain[0] with { Target = cap+1 },chain[1]], counter:"adaptiveContactBlockBoundsFallbacks");
++        RefusedPair("dryrun-second-apply-overflow", [chain[0] with { Target = 1 },chain[1] with { Target = 2*s }], world =>
++        {
++            Array.Fill(access.Get<GrainVector[]>(world,"candidateVelocity"),new GrainVector(long.MaxValue-s,0,0));
++            access.Invoke(world,"ResetAdaptiveSupportVelocityTracking",true);
++        }, counter:"adaptiveContactBlockMathFallbacks"); dryRuns++;
++        foreach (long generation in new[] { long.MaxValue-1,long.MaxValue })
++        {
++            RefusedPair("dryrun-generation-overflow-"+generation,chain,world =>
++            { access.Set(world,"adaptiveSupportGeneration",generation); access.Invoke(world,"ResetAdaptiveSupportVelocityTracking",true); },
++                counter:"adaptiveContactBlockMathFallbacks"); dryRuns++;
++        }
++
++        // The dispatch retains original scalar behavior when a block cannot
++        // form. This also protects odd rosters and the fixed four-pass cap.
++        foreach (var (name,rows) in new (string,ContactBlockRow[])[]
++        {
++            ("dense-positive-coupling-scalar",[chain[0],new(0,2,GrainVector.UnitX,s,-s)]),
++            ("dense-cap-scalar",[chain[0] with { Impulse=cap },chain[1]]),
++            ("dense-odd-single-scalar",[chain[0]]),
++            ("dense-partner-safe-scalar",[chain[0],chain[1] with { Target=0,Gap=0 }])
++        })
++        {
++            var candidate = Make(3,rows); var reference = Make(3,rows,false);
++            access.Invoke(candidate,"SolveDenseAdaptiveSupport",new GrainScalar(16));
++            access.Invoke(reference,"SolveDenseAdaptiveSupport",new GrainScalar(16));
++            bool exact = access.Get<GrainVector[]>(candidate,"candidateVelocity").AsSpan()
++                .SequenceEqual(access.Get<GrainVector[]>(reference,"candidateVelocity"))
++                && access.Get<int>(candidate,"velocitySolveCount") == access.Get<int>(reference,"velocitySolveCount");
++            for(int at=0;at<rows.Length;at++) exact &= Impulse(candidate,at)==Impulse(reference,at);
++            Check(name,exact && access.Get<long>(candidate,"adaptiveContactBlockAcceptedPairs")==0
++                && access.Get<long>(candidate,"adaptiveContactBlockDensePasses") is >=1 and <=4); denseCases++;
++        }
++        var dense = Make(3,chain); access.Invoke(dense,"SolveDenseAdaptiveSupport",new GrainScalar(16));
++        Check("dense-chain-block-and-pass-bound",Impulse(dense,0)==s && Impulse(dense,1)==s
++            && access.Get<long>(dense,"adaptiveContactBlockAcceptedPairs")==1
++            && access.Get<long>(dense,"adaptiveContactBlockDensePasses") is >=1 and <=4); denseCases++;
++        var weakDirection=new GrainVector(13107,64212,0);
++        ContactBlockRow[] weakChain=Enumerable.Range(0,5).Select(at=>new ContactBlockRow(at,at+1,
++            at%2==0?GrainVector.UnitX:weakDirection,s,-s)).ToArray();
++        var fourPass=Make(6,weakChain);var fourPassReference=Make(6,weakChain,false);
++        access.Invoke(fourPass,"SolveDenseAdaptiveSupport",new GrainScalar(16));
++        access.Invoke(fourPassReference,"SolveDenseAdaptiveSupport",new GrainScalar(16));
++        bool fourPassExact=access.Get<GrainVector[]>(fourPass,"candidateVelocity").AsSpan()
++            .SequenceEqual(access.Get<GrainVector[]>(fourPassReference,"candidateVelocity"));
++        for(int at=0;at<weakChain.Length;at++) fourPassExact &= Impulse(fourPass,at)==Impulse(fourPassReference,at);
++        Check("dense-weak-coupling-four-pass-bound",fourPassExact && access.Get<long>(fourPass,"adaptiveContactBlockAcceptedPairs")==0
++            && access.Get<long>(fourPass,"adaptiveContactBlockDensePasses")==4);denseCases++;
++
++        var restore = Make(3,chain); var contacts = access.Get<GrainPersistentContact[]>(restore,"workingPersistentContacts");
++        contacts[0] = new() { A=0,B=1,Normal=GrainVector.UnitX,NormalImpulse=s,TangentImpulse0=17,TangentImpulse1=-19 };
++        contacts[1] = new() { A=1,B=2,Normal=GrainVector.UnitX,NormalImpulse=2*s,TangentImpulse0=-23,TangentImpulse1=29 };
++        access.Set(restore,"workingPersistentContactCount",2); var warmCopy=contacts.AsSpan(0,2).ToArray();
++        access.Invoke(restore,"BackupAdaptiveTrialWarm"); contacts[0].NormalImpulse=3*s; contacts[1].TangentImpulse0=71;
++        contacts[2]=new() { A=0,B=2,NormalImpulse=cap,TangentImpulse0=31,TangentImpulse1=37,PreviousStep=64 };
++        access.Set(restore,"workingPersistentContactCount",3); access.Invoke(restore,"RestoreAdaptiveTrialWarm");
++        Check("warm-backup-restore-and-added-row-zero",contacts[0].Equals(warmCopy[0]) && contacts[1].Equals(warmCopy[1])
++            && contacts[2].NormalImpulse==0 && contacts[2].TangentImpulse0==0 && contacts[2].TangentImpulse1==0
++            && contacts[2].PreviousStep==0); warmRestores++;
++
++        long radius = new RiceGrainWorld(1,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere).RadiusRaw >> 16;
++        FixtureBody Body(long x,long y,long vy=0,long vx=0) => new(new(x,y,0),new(0,0,s),new(vx,vy,0));
++        FixtureBody[] pile = Enumerable.Range(0,6).Select(level => Body(12*s,-4*s+radius+level*(2*radius-s/200),
++            -s/2-level*s/4)).ToArray();
++        byte[] cold = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,pile);
++        var live=LoadEnabled(cold); var replay=LoadEnabled(cold);
++        Check("codec-cold-round-trip-private-policy",live.Save().AsSpan().SequenceEqual(cold)
++            && !access.Get<bool>(RiceGrainWorld.Load(cold),"adaptiveContactBlockEnabled")); codecs++;
++        for(int tick=0;tick<4;tick++)
++        {
++            var loaded=LoadEnabled(live.Save()); string? a=StepError(live),b=StepError(replay),c=StepError(loaded);
++            Check("pile-replay-load-"+tick,a is null && b is null && c is null && AcceptedExact(live,replay) && AcceptedExact(live,loaded));
++            if(a is null) { replayTicks++; Quality("pile-"+tick,live); }
++            if(c is null) loadTicks++;
++            if(a is not null || b is not null || c is not null) break;
++        }
++        byte[] warm=live.Save(); int warmCount=BitConverter.ToInt32(warm,36); long warmStep=BitConverter.ToInt64(warm,40);
++        Check("codec-warm-layout",warmCount>0 && warmStep is 16 or 32 or 64 or 128 or 256 or 512 or 1024
++            && warm.Length==48+live.Count*96+warmCount*172 && RiceGrainWorld.Load(warm).Save().AsSpan().SequenceEqual(warm)); codecs++;
++        byte[] oldCold=ColdSphereSnapshot(RiceSolverMode.SphereCcd,pile); var oldOff=RiceGrainWorld.Load(oldCold);var oldOn=RiceGrainWorld.Load(oldCold);Enable(oldOn);
++        for(int tick=0;tick<2;tick++)
++        {
++            string? a=StepError(oldOff),b=StepError(oldOn);
++            Check("old-ccd-flag-no-effect-"+tick,a is null && b is null && AcceptedExact(oldOff,oldOn)
++                && access.Get<long>(oldOn,"adaptiveContactBlockAcceptedPairs")==0); denseCases++;
++            if(a is not null || b is not null) break;
++        }
++        // A supported pile must actually dispatch the candidate before the
++        // outgoing independent grain reaches the final position-bound check.
++        byte[] lateInput=ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
++            [..pile,Body(64*s-3*s/4,20*s,0,20*s)]);
++        var late=LoadEnabled(lateInput);var lateReplay=LoadEnabled(lateInput);
++        for(int tick=0;tick<2;tick++)
++        {
++            string? a=StepError(late),b=StepError(lateReplay);
++            Check("late-prefix-"+tick,a is null && b is null && AcceptedExact(late,lateReplay));
++            if(a is not null || b is not null) break;
++            prefixTicks++;prefixBlockPairs+=access.Get<long>(late,"adaptiveContactBlockAcceptedPairs");Quality("late-prefix-"+tick,late);
++        }
++        Check("late-prefix-exercised-block",prefixTicks==2 && prefixBlockPairs>0 && late.LastStatistics.VelocitySolves>0
++            && late.LastAdaptiveWork!=default && late.LastAdaptiveCoverageWork!=default && access.Get<int>(late,"persistentContactCount")>0);
++        if(prefixTicks==2)
++        {
++            var lateLoaded=LoadEnabled(late.Save());var old=Capture(late);var other=Capture(lateReplay);var loadedOld=Capture(lateLoaded);
++            for(int attempt=0;attempt<3;attempt++)
++            {
++                string? a=StepError(late),b=StepError(lateReplay),c=StepError(lateLoaded);
++                Check("late-refusal-"+attempt,a=="RICE_POSITION" && a==b && a==c && Retains(late,old)
++                    && Retains(lateReplay,other) && Retains(lateLoaded,loadedOld));
++                if(a=="RICE_POSITION") refusals++;
++            }
++            byte[] repaired=(byte[])old.Save.Clone();BitConverter.GetBytes(0L).CopyTo(repaired,48+pile.Length*96+48);
++            var first=LoadEnabled(repaired);var second=LoadEnabled(repaired);string? ra=StepError(first),rb=StepError(second);
++            Check("external-repaired-load-recovery",ra is null && rb is null && AcceptedExact(first,second) && Retains(late,old));
++            if(ra is null) { recoveryTicks++;Quality("external-repaired",first); }
++        }
++        Check("required-focused-coverage",kernels==27 && incidence==5 && fallbacks==12 && dryRuns==3 && denseCases==8
++            && warmRestores==1 && codecs==2 && replayTicks==4 && loadTicks==4 && prefixTicks==2 && prefixBlockPairs>0
++            && refusals==3 && recoveryTicks==1);
++        var report=new RiceAdaptiveContactBlockFixtureReport(failures.Count==0,
++            "Private SphereAdaptive dense-support adjacent two-row negative-coupling hard-positive increment trial. Independent BigInteger solve/RNE, signed incidence, immutable refusal preflight and generation/touched tracking, scalar fallback, warm codec/replay/load/direct restore, actual block pile and late position refusal/external recovery. Soft blocks, impulse release/cap-active solves, sparse/local blocks, internal Step subdivision retry, old-algorithm whole-scene equality and performance are outside this fixture scope; original quality/repair32/64Hz remain unchanged.",
++            kernels,incidence,fallbacks,dryRuns,denseCases,warmRestores,codecs,replayTicks,loadTicks,prefixTicks,prefixBlockPairs,
++            refusals,recoveryTicks,maxPair,maxBowl,failures.ToArray());
++        string json=JsonSerializer.Serialize(report,RiceAdaptiveContactBlockJson.Default.RiceAdaptiveContactBlockFixtureReport);
++        File.WriteAllText(Path.Combine(output,"contact-block-fixtures.json"),json);Console.WriteLine(json);
++        return report.Passed?0:1;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.cs
++++ b/src/Engine.Physics.RiceProbe/Program.cs
+@@ -35,7 +35,7 @@
+     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
+     private static int Main(string[] args)
+     {
+-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics"];
++        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--contact-block-fixtures", "--ccd-diagnostics"];
+         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
+         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
+         for (int i = 0; i < args.Length; i++)
+@@ -73,6 +73,14 @@
+         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
+             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
++        if (flags.ContainsKey("--contact-block-fixtures"))
++        {
++            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
++                || switches.Any(key => key != "--contact-block-fixtures" && flags.ContainsKey(key)))
++                throw new ArgumentException("RICE_CONTACT_BLOCK_FIXTURE_OPTIONS");
++            Directory.CreateDirectory(output);
++            return RunAdaptiveContactBlockFixtures(output);
++        }
+         if (flags.ContainsKey("--projection-fixtures"))
+         {
+             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -111,7 +111,7 @@
+         adaptiveSubsetDense = adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         Array.Clear(adaptiveSubsetBitGenerations);
+         Array.Clear(adaptivePreparedPairRanks);
+-        BeginAdaptiveSupport();
++        BeginAdaptiveSupportCore(resetWork);
+         if (resetWork)
+         {
+             adaptiveDirtyBodies = adaptiveIncidentVisits = adaptivePairRechecks = 0;
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveContactBlock.cs
+@@ -0,0 +1,194 @@
++using System.Runtime.CompilerServices;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Private trial switch: no controller choice or block receipt is saved.
++    // Every decision uses the current canonical rows and candidate velocity.
++    private bool adaptiveContactBlockEnabled = false;
++    private long adaptiveContactBlockAttempts, adaptiveContactBlockEligiblePairs;
++    private long adaptiveContactBlockAcceptedPairs, adaptiveContactBlockSolvedRows;
++    private long adaptiveContactBlockIncidenceFallbacks, adaptiveContactBlockBoundsFallbacks;
++    private long adaptiveContactBlockCapFallbacks, adaptiveContactBlockMathFallbacks;
++    private long adaptiveContactBlockPartnerGateFallbacks, adaptiveContactBlockPartnerGateChecks;
++    private long adaptiveContactBlockResidualFallbacks, adaptiveContactBlockDensePasses;
++
++    private void ResetAdaptiveContactBlockWork()
++    {
++        adaptiveContactBlockAttempts = adaptiveContactBlockEligiblePairs = 0;
++        adaptiveContactBlockAcceptedPairs = adaptiveContactBlockSolvedRows = 0;
++        adaptiveContactBlockIncidenceFallbacks = adaptiveContactBlockBoundsFallbacks = 0;
++        adaptiveContactBlockCapFallbacks = adaptiveContactBlockMathFallbacks = 0;
++        adaptiveContactBlockPartnerGateFallbacks = adaptiveContactBlockPartnerGateChecks = 0;
++        adaptiveContactBlockResidualFallbacks = adaptiveContactBlockDensePasses = 0;
++    }
++
++    private static bool AdaptiveContactBlockDiagonalAdmitted(long diagonal)
++        => diagonal >= S - 32 && diagonal <= S + 32
++            || diagonal >= 2 * S - 64 && diagonal <= 2 * S + 64;
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static long AdaptiveContactBlockRoundPositiveRatio(long numerator, long denominator)
++    {
++        long value = Math.DivRem(numerator, denominator, out long remainder);
++        if (remainder > denominator - remainder
++            || remainder == denominator - remainder && (value & 1) != 0) value++;
++        return value;
++    }
++
++    // Coefficients, corrections and capacities are Q16 raw. Positive negative-
++    // coupled corrections give the free nonnegative two-row solution. A cap
++    // activates the unchanged scalar path instead of clamping its components.
++    // Failure publishes zero outputs; the helper has no mutable solver state.
++    internal static bool TryAdaptiveContactBlockIncrements(long diagonal0, long cross, long diagonal1,
++        long correction0, long correction1, long capacity0, long capacity1,
++        out long increment0, out long increment1, out int refusal)
++    {
++        increment0 = increment1 = 0; refusal = 1;
++        if (!AdaptiveContactBlockDiagonalAdmitted(diagonal0)
++            || !AdaptiveContactBlockDiagonalAdmitted(diagonal1)
++            || diagonal0 < 2 * S - 64 && diagonal1 < 2 * S - 64
++            || cross < -S - 33 || cross > -S / 4
++            || correction0 <= 0 || correction0 > 512 * S
++            || correction1 <= 0 || correction1 > 512 * S
++            || capacity0 < 0 || capacity0 > 512 * S
++            || capacity1 < 0 || capacity1 > 512 * S) return false;
++        // Admitted products give det <1.8e10 and each positive numerator
++        // S*(diag*correction-cross*correction) <4.4e17, all within Int64.
++        long determinant = checked(diagonal0 * diagonal1 - cross * cross);
++        refusal = 2;
++        if (determinant < S * S / 2) return false;
++        long numerator0 = checked(S * checked(diagonal1 * correction0 - cross * correction1));
++        long numerator1 = checked(S * checked(diagonal0 * correction1 - cross * correction0));
++        long value0 = AdaptiveContactBlockRoundPositiveRatio(numerator0, determinant);
++        long value1 = AdaptiveContactBlockRoundPositiveRatio(numerator1, determinant);
++        refusal = 3;
++        if (value0 <= 0 || value1 <= 0 || value0 > capacity0 || value1 > capacity1) return false;
++        increment0 = value0; increment1 = value1; refusal = 0;
++        return true;
++    }
++
++    private bool AdaptiveContactBlockUnsafeAtSpeed(int index, long speed, GrainScalar dt)
++    {
++        // The partner may not yet have a cutoff for this first dense pass.
++        // Evaluate the original gate without publishing a partial cache.
++        return speed < sphereNormalRows[index].TargetRaw
++            && checked(persistentGaps[index] + (F(speed) * dt).Raw) < -InternalDepth / 2;
++    }
++
++    [MethodImpl(MethodImplOptions.AggressiveInlining)]
++    private static int AdaptiveContactBlockBodySlot(Span<int> bodies, int count, int body)
++    {
++        for (int at = 0; at < count; at++) if (bodies[at] == body) return at;
++        return -1;
++    }
++
++    private bool TrySolveAdaptiveContactBlock(int firstIndex, int secondIndex, long firstSpeed, GrainScalar dt)
++    {
++        adaptiveContactBlockAttempts++;
++        ref var first = ref sphereNormalRows[firstIndex]; ref var second = ref sphereNormalRows[secondIndex];
++        int shared = 0, crossSign = 0;
++        if (first.A == second.A) { shared++; crossSign = 1; }
++        if (second.B >= 0 && first.A == second.B) { shared++; crossSign = -1; }
++        if (first.B >= 0 && first.B == second.A) { shared++; crossSign = -1; }
++        if (first.B >= 0 && second.B >= 0 && first.B == second.B) { shared++; crossSign = 1; }
++        if (shared != 1 || first.B < 0 && second.B < 0 || first.A == first.B || second.A == second.B)
++        { adaptiveContactBlockIncidenceFallbacks++; return false; }
++        if ((uint)first.A >= (uint)Count || (uint)second.A >= (uint)Count
++            || first.B >= Count || second.B >= Count
++            || first.ImpulseRaw < 0 || first.ImpulseRaw > 512 * S
++            || second.ImpulseRaw < 0 || second.ImpulseRaw > 512 * S)
++        { adaptiveContactBlockBoundsFallbacks++; return false; }
++        long increment0, increment1, firstGeneration, secondGeneration;
++        try
++        {
++            long norm0 = GrainVector.Dot(first.Direction, first.Direction).Raw;
++            long norm1 = GrainVector.Dot(second.Direction, second.Direction).Raw;
++            if (norm0 < S - 32 || norm0 > S + 32 || norm1 < S - 32 || norm1 > S + 32)
++            { adaptiveContactBlockBoundsFallbacks++; return false; }
++            long cross = checked(crossSign * GrainVector.Dot(first.Direction, second.Direction).Raw);
++            if (cross < -S - 33 || cross > -S / 4)
++            { adaptiveContactBlockIncidenceFallbacks++; return false; }
++            adaptiveContactBlockEligiblePairs++;
++            long secondSpeed = GrainVector.Dot((second.B >= 0 ? candidateVelocity[second.B] : second.WallVelocity)
++                - candidateVelocity[second.A], second.Direction).Raw;
++            adaptiveSupportRowChecks++; adaptiveContactBlockPartnerGateChecks++;
++            if (!AdaptiveContactBlockUnsafeAtSpeed(secondIndex, secondSpeed, dt))
++            { adaptiveContactBlockPartnerGateFallbacks++; return false; }
++            long correction0 = checked(first.TargetRaw - firstSpeed), correction1 = checked(second.TargetRaw - secondSpeed);
++            if (!TryAdaptiveContactBlockIncrements((first.B >= 0 ? 2 : 1) * norm0, cross,
++                (second.B >= 0 ? 2 : 1) * norm1, correction0, correction1,
++                512 * S - first.ImpulseRaw, 512 * S - second.ImpulseRaw,
++                out increment0, out increment1, out int refusal))
++            {
++                if (refusal == 3) adaptiveContactBlockCapFallbacks++;
++                else if (refusal == 1) adaptiveContactBlockBoundsFallbacks++;
++                else adaptiveContactBlockMathFallbacks++;
++                return false;
++            }
++
++            // Exactly one shared dynamic endpoint leaves at most three Bodies.
++            // Reproduce the two original ApplySphereNormal operations, including
++            // per-axis RNE and checked additions, on private stack values first.
++            Span<int> bodies = stackalloc int[3];
++            Span<GrainVector> velocities = stackalloc GrainVector[3];
++            int count = 0;
++            bodies[count] = first.A; velocities[count++] = candidateVelocity[first.A];
++            if (first.B >= 0) { bodies[count] = first.B; velocities[count++] = candidateVelocity[first.B]; }
++            if (AdaptiveContactBlockBodySlot(bodies, count, second.A) < 0)
++            { bodies[count] = second.A; velocities[count++] = candidateVelocity[second.A]; }
++            if (second.B >= 0 && AdaptiveContactBlockBodySlot(bodies, count, second.B) < 0)
++            { bodies[count] = second.B; velocities[count++] = candidateVelocity[second.B]; }
++            int firstA = AdaptiveContactBlockBodySlot(bodies, count, first.A);
++            int firstB = first.B >= 0 ? AdaptiveContactBlockBodySlot(bodies, count, first.B) : -1;
++            int secondA = AdaptiveContactBlockBodySlot(bodies, count, second.A);
++            int secondB = second.B >= 0 ? AdaptiveContactBlockBodySlot(bodies, count, second.B) : -1;
++            var linear = first.Direction * F(increment0);
++            velocities[firstA] -= linear; if (firstB >= 0) velocities[firstB] += linear;
++            linear = second.Direction * F(increment1);
++            velocities[secondA] -= linear; if (secondB >= 0) velocities[secondB] += linear;
++            long result0 = GrainVector.Dot((firstB >= 0 ? velocities[firstB] : first.WallVelocity)
++                - velocities[firstA], first.Direction).Raw;
++            long result1 = GrainVector.Dot((secondB >= 0 ? velocities[secondB] : second.WallVelocity)
++                - velocities[secondA], second.Direction).Raw;
++            if (AdaptiveContactBlockUnsafeAtSpeed(firstIndex, result0, dt)
++                || AdaptiveContactBlockUnsafeAtSpeed(secondIndex, result1, dt))
++            { adaptiveContactBlockResidualFallbacks++; return false; }
++            // A block commits two changed rows. Prove room for both original
++            // per-row dependency increments before any numerical mutation.
++            firstGeneration = checked(adaptiveSupportGeneration + 1);
++            secondGeneration = checked(firstGeneration + 1);
++        }
++        catch (OverflowException)
++        {
++            // Speculative checked preparation never suppresses the original
++            // scalar exception: fallback executes that path next.
++            adaptiveContactBlockMathFallbacks++;
++            return false;
++        }
++        // All arithmetic and both original Apply operations succeeded above.
++        // Commit is outside speculative rejection: an unexpected failure now
++        // propagates to the caller's Step rollback instead of scalar fallback.
++        // Preparation uses the same admitted bounded normal coefficients.
++        if (EnsureSphereNormalPrepared(ref first)) adaptiveNormalMassFastRows++;
++        if (EnsureSphereNormalPrepared(ref second)) adaptiveNormalMassFastRows++;
++        first.ImpulseRaw = checked(first.ImpulseRaw + increment0);
++        ApplySphereNormal(ref first, F(increment0));
++        adaptiveSupportGeneration = firstGeneration;
++        adaptiveSupportBodyGeneration[first.A] = firstGeneration;
++        if (first.B >= 0) adaptiveSupportBodyGeneration[first.B] = firstGeneration;
++        second.ImpulseRaw = checked(second.ImpulseRaw + increment1);
++        ApplySphereNormal(ref second, F(increment1));
++        adaptiveSupportGeneration = secondGeneration;
++        adaptiveSupportBodyGeneration[second.A] = secondGeneration;
++        if (second.B >= 0) adaptiveSupportBodyGeneration[second.B] = secondGeneration;
++        PrepareAdaptiveSupportCutoffWithDivisor(secondIndex, SphereGapSpeedScale(dt));
++        adaptiveSupportDirty[firstIndex] = adaptiveSupportDirty[secondIndex] = false;
++        adaptiveSupportGateGeneration[firstIndex] = adaptiveSupportGateGeneration[secondIndex] = secondGeneration;
++        adaptiveSupportUnsafe[firstIndex] = adaptiveSupportUnsafe[secondIndex] = false;
++        velocitySolveCount += 2; adaptiveSupportSolves += 2;
++        adaptiveContactBlockAcceptedPairs++; adaptiveContactBlockSolvedRows += 2;
++        return true;
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+@@ -29,7 +29,11 @@
+     private long adaptiveSupportGraphRows, adaptiveSupportSeeds;
+ 
+     private void BeginAdaptiveSupport()
+-    {
++        => BeginAdaptiveSupportCore(true);
++
++    private void BeginAdaptiveSupportCore(bool resetWork)
++    {
++        if (resetWork) ResetAdaptiveContactBlockWork();
+         if (adaptiveSupportHeads.Length == 0)
+         {
+             adaptiveSupportHeads = new int[Count];
+@@ -324,6 +328,7 @@
+         long cutoffDivisor = SphereGapSpeedScale(dt);
+         for (int pass = 0; pass < 4; pass++)
+         {
++            if (adaptiveContactBlockEnabled) adaptiveContactBlockDensePasses++;
+             bool changed = false;
+             for (int rank = 0; rank < activePersistentCount; rank++)
+             {
+@@ -338,6 +343,11 @@
+                 bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                 adaptiveSupportUnsafe[index] = unsafeRow;
+                 if (!unsafeRow) continue;
++                if (adaptiveContactBlockEnabled && rank + 1 < activePersistentCount
++                    && TrySolveAdaptiveContactBlock(index, activePersistent[rank + 1], speed, dt))
++                {
++                    changed = true; rank++; continue;
++                }
+                 long before = row.ImpulseRaw;
+                 SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
+                 if (row.ImpulseRaw == before) continue;

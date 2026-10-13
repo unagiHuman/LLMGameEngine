@@ -1,5 +1,7 @@
 # 球形米のNativeAOT・固定予測基準・保存幅hintの検証
 
+2026-10-13のCloud米の[二接触支持block検証](physics-rice-contact-block-progress.md)／[契約](../spec/physics-rice-contact-block-v1.md)：双方unsafeのv1とsafe partnerへの先取りv2を同一DLL OFF／ONで比較。全18reportの品質・自己Replay／Loadと、blockを実行した拒否Stepの公開状態保持が合格。v2の支持チェックは約5.4〜5.5%減だが、全Step初回+4.8%／二回目−5.8%、両窓p95悪化で通常採用見送り。[再構成patch](../prototypes/physics-rice-contact-block-candidates/README.md)と失敗を含む全原本を保持。通常214C#／7設定は23e5f46（数値b528705）と同一、64Hz未達。次は局所時間分割・静止判定。以下は各時点の履歴。
+
 2026-10-13。[試験契約](../spec/physics-rice-frame-aot-v1.md)／[候補と再構成手順](../prototypes/physics-rice-frame-aot-candidates/README.md)。NativeAOT、固定予測基準の局所Coverage、保存成功幅hint二方式を実装し、計32runを比較した。全方式の品質・自己Replay／途中Loadは合格したが、時間利益は安定せず、**通常採用は見送る**。固定予測基準はbox更新走査を約16〜21%削減できた候補として残す。通常214 C#／7設定は基準32567b2（数値sourceはb528705）と同一、64Hzは未達である。
 
 ## 基準と計測
