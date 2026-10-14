@@ -1,0 +1,90 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -520,6 +520,8 @@
+     {
+         adaptiveFutureSubsetReady = adaptiveFutureSubsetIncludesActive = false;
+         ref var pair = ref adaptivePairSlots[slot];
++        auditReasonCertifies++;
++        if (pair.State == AdaptivePairState.Separated && pair.RelativePosition == delta) auditReasonSamePositionCertifies++;
+         long margin = checked(LengthFloor(delta) - reach - 64);
+         if (margin <= 0) { SetAdaptiveActive(slot, AdaptivePairState.Unknown); return; }
+         // L1 of relative drift <= the sum of both endpoint clock increments.
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainReasonAudit.cs
+@@ -0,0 +1,5 @@
++namespace Engine.Physics.Grains;
++public sealed partial class RiceGrainWorld
++{
++    private long auditReasonCertifies, auditReasonSamePositionCertifies;
++}
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -167,7 +167,8 @@
+ 
+     // v9 permits coarse support intervals when the complete sweep is safe.
+     // A speed bound remains the fallback for new / uncertified impacts.
+-    private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start, bool pendingPrepared = false)
++    private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start, bool pendingPrepared = false,
++        RiceCcdSubdivisionContext context = RiceCcdSubdivisionContext.PostImpulse)
+     {
+         long budget = Radius / 2 - 4;
+         if (!pendingPrepared) UpdateAdaptivePendingMovement(dt);
+@@ -242,6 +243,9 @@
+             if (lower > 2 * Radius + 16) continue;
+             if (slot >= 0 && activePersistentFlags[slot]
+                 && lower >= 2 * Radius - InternalDepth) continue;
++            if (collectingCcdSubdivisionDiagnostics)
++                RecordCcdSubdivisionFailure(context, RiceCcdSubdivisionKind.Pair, a, b, clock, dt, delta, move,
++                    LengthFloor(delta) - 2 * Radius, Manhattan(move) + 8, budget);
+             return false;
+         }
+         // The old loop counts the complete pair prefix before testing walls,
+@@ -269,7 +273,12 @@
+                 int floorSlot = sphereWallContactSlots[i * 2 + 1];
+                 bool prepared = floorSlot >= 0 && activePersistentFlags[floorSlot];
+                 if (!(floorMinimum >= -4 * S + Radius - InternalDepth + 4 && (move.YRaw >= 0 || prepared)))
++                {
++                    if (collectingCcdSubdivisionDiagnostics)
++                        RecordCcdSubdivisionFailure(context, RiceCcdSubdivisionKind.Floor, i, -1, clock, dt,
++                            new GrainVector(0, point.YRaw + 4 * S, 0), move, point.YRaw + 4 * S - Radius, Math.Abs(move.YRaw) + 4, budget);
+                     return false;
++                }
+             }
+             long initialRadius = LengthCeiling(point - center0);
+             long radius = Math.Max(initialRadius, LengthCeiling(end - center1));
+@@ -290,7 +299,14 @@
+             long wallMove = checked(relative + rotation + rounding + 8);
+             long localY = first.InverseRotate(point - first.Position).YRaw;
+             if (localY - Radius - wallMove > BowlDepth) continue;
+-            if (wallMove > budget) return false;
++            if (wallMove > budget)
++            {
++                if (collectingCcdSubdivisionDiagnostics)
++                    RecordCcdSubdivisionFailure(context, RiceCcdSubdivisionKind.Bowl, i, -1, clock, dt,
++                        point - center0, move - (center1 - center0), BowlRadius - Radius - LengthFloor(point - center0),
++                        wallMove, budget, curve, relative, rotation, rounding);
++                return false;
++            }
+         }
+         return true;
+     }
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -224,8 +224,8 @@
+     private bool SphereCcdMotionFits(GrainScalar dt, long clock, long start,
+         RiceCcdSubdivisionContext context = RiceCcdSubdivisionContext.PostImpulse, bool adaptivePendingPrepared = false)
+     {
+-        if (SolverMode == RiceSolverMode.SphereAdaptive) return AdaptiveSphereMotionFits(dt, clock, start, adaptivePendingPrepared);
+         if (collectingCcdSubdivisionDiagnostics) RecordCcdSubdivisionCall(context);
++        if (SolverMode == RiceSolverMode.SphereAdaptive) return AdaptiveSphereMotionFits(dt, clock, start, adaptivePendingPrepared, context);
+         long budget = Radius / 2 - 4;
+         for (int p = 0; p < pairCount; p++)
+         {
+@@ -297,6 +297,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        auditReasonCertifies = auditReasonSamePositionCertifies = 0;
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;

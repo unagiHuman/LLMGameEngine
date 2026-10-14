@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Engine.Physics.RiceLoad.Diagnostics</AssemblyName>
+    <IsAotCompatible>false</IsAotCompatible><PublishAot>false</PublishAot>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <Deterministic>true</Deterministic><TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup><RicePhysicsProduct Condition="'$(RicePhysicsProduct)' == ''">/workspace/.cache/llmge-rice-load-audit-20261015/reasons-v2/product</RicePhysicsProduct></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Engine.Physics"><HintPath>$(RicePhysicsProduct)/Engine.Physics.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Core"><HintPath>$(RicePhysicsProduct)/Engine.Core.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>

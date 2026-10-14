@@ -1,5 +1,7 @@
 # 球形米の支持補正を二接触blockにする検証
 
+2026-10-15の[残留負荷の再計測](physics-rice-load-audit-progress.md)／[計測契約](../spec/physics-rice-load-audit-v1.md)：通常平均23.35／22.57ms、83/128Tickが予算超。終端static gridのbatch／SIMD、Coverage重複葉、鍋guardを次の対象へ。prepared最大成分999〜1000で単純island分割は難しい。計測用patchのみ、通常214C#／7設定は89bc556と同一。以下は履歴。
+
 2026-10-13。[試験契約](../spec/physics-rice-contact-block-v1.md)／[再構成patch](../prototypes/physics-rice-contact-block-candidates/README.md)。同じ粒子へ作用する二接触を連立で補正するv1と、現在safeな隣接接触へ補正を先取りするv2を実装し、二W09の同一DLL OFF／ONを比較した。品質・自己Replay／途中Load・実block処理後の拒否時公開状態保持は合格。v2は支持チェック約5.4〜5.5%を減らしたが、全Stepは初回悪化・二回目改善、両窓p95は悪化し、**両版の通常採用を見送る**。通常214 C#／7設定は基準23e5f46（数値sourceはb528705）と同一で、64Hzは未達である。
 
 ## 条件と比較範囲
