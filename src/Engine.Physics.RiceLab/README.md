@@ -23,27 +23,28 @@ the runnable Rice product remains. `-Product <existing product>` avoids rebuildi
 the numerical prototype; focused physics acceptance belongs to the separate Probe.
 `-Snapshot <rice.bin>` (`--load <rice.bin>` on the executable) starts from a saved
 state and requires its grain count to match `-Grains`. A before-toss snapshot at
-Tick 128 skips the initial settling period when recording. Reset still creates
+Tick 100 (new 50 Hz Adaptive) or 128 (old 64 Hz) skips initial settling when recording. Reset still creates
 a fresh World at Tick 0 and pauses.
 
-`-Solver adaptive -Shape sphere` selects the explicit v9 experiment with coarse
+`-Solver adaptive -Shape sphere` now creates a **50 Hz fixed-step** World (0.02 seconds), independent of the rendering cadence. `-FixedHz 64` selects the previous rate. The equivalent C# entry is `new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50)`. Q16 time uses rounded absolute boundaries, so 50 Ticks sum to exactly one second. W10 stores the rate and warm state; old W02–W09 snapshots retain 64 Hz. See the [fixed50 contract](../../spec/physics-rice-fixed50-v1.md).
+
+This Adaptive solver uses coarse
 support intervals, Tick-owned candidate domains and local preparation of new
-impact partners. W09 saves its full accepted warm state. Explicit conversion from
+impact partners. W09 remains the 64 Hz warm-state format. Explicit conversion from
 an older solver validates the source and drops its warm state. See the
 [v9 contract](../../spec/physics-rice-sphere-adaptive-v9.md) and
 [CPU results](../../plans/physics-rice-adaptive-progress.md). The Linux cloud checks
 cover the numerical Probe; this Lab's Windows/Vulkan rendering has not been
-verified there. The 15.625 ms budget remains unmet in the measured toss windows.
+verified there. The 50 Hz budget is 20 ms/Tick; changing the rate requires fresh performance and quality measurements.
 
 Space pauses/resumes, N advances one fixed Tick, R resets and pauses, and T starts
 an authored toss. A paused toss advances one Tick for inspection. Left/right orbit
-and up/down zoom. Auto toss requests are at Tick 128 and 256. The bowl ignores a
+and up/down zoom. Auto toss requests are at two and four simulated seconds: Tick 100/200 at 50 Hz, 128/256 at 64 Hz. The bowl ignores a
 new request during an active toss according to the physics contract.
 
 The default Lab/Probe uses the explicit `cached` experimental solver. Select
 `-Solver legacy` (`--solver legacy` on the executable) for the original v2
-trajectory. Loading in the Lab explicitly converts to the selected solver;
-the core `Load(bytes)` preserves the saved mode. Reset keeps the selected mode.
+trajectory. Loading preserves the saved mode and rate unless an explicit solver conversion is requested. A conflicting explicit `-FixedHz` is rejected. Reset keeps the active mode and rate. Other solvers still use 64 Hz; explicit 50 Hz is supported only by Adaptive/Sphere.
 The original `new RiceGrainWorld(count)` API still selects Legacy; use
 `new RiceGrainWorld(count, RiceSolverMode.CachedContacts)` for v3.
 

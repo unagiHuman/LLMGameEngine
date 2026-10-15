@@ -5,6 +5,7 @@ param(
     [ValidateSet('legacy','cached','persistent','local','sphere','ccd','adaptive')][string]$Solver='cached',
     [ValidateSet('capsule','sphere')][string]$Shape='capsule',
     [ValidateRange(1,8)][int]$Workers=1,
+    [ValidateSet(50,64)][int]$FixedHz=50,
     [string]$OutputDirectory='',
     [string]$Shaders='',
     [string]$Product='',
@@ -101,8 +102,10 @@ foreach($taskShader in @('forward.vert.spv','forward.frag.spv','shadow.vert.spv'
 Write-Host ('Product: '+$Product)
 if($BuildOnly){return}
 $taskRunArgs=@((Join-Path $Product 'Engine.Physics.RiceLab.dll'),'--grains',$Grains.ToString([Globalization.CultureInfo]::InvariantCulture),
-    '--solver',$Solver,'--output',$OutputDirectory,'--shaders',$Shaders)
+    '--output',$OutputDirectory,'--shaders',$Shaders)
+if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Solver')){$taskRunArgs+=@('--solver',$Solver)}
 if($Solver-eq'local'){$taskRunArgs+=@('--workers',$Workers.ToString([Globalization.CultureInfo]::InvariantCulture))}
+if($PSBoundParameters.ContainsKey('FixedHz')){$taskRunArgs+=@('--fixed-hz',"$FixedHz")}
 if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Shape')){$taskRunArgs+=@('--shape',$Shape)}
 if($CheckTicks-gt0){$taskRunArgs+=@('--check-ticks',$CheckTicks.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($Snapshot){$taskRunArgs+=@('--load',$Snapshot)}

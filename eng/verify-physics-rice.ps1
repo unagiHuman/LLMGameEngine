@@ -7,6 +7,7 @@ param(
     [ValidateSet('capsule','sphere')][string]$Shape='capsule',
     [ValidateSet('original','matched')][string]$Packing='original',
     [ValidateRange(1,8)][int]$Workers=1,
+    [ValidateSet(50,64)][int]$FixedHz=50,
     [string]$Load='',
     [ValidateRange(0,256)][int]$Warmup=0,
     [string]$OutputDirectory='',
@@ -52,12 +53,14 @@ try{
         ProbeSha256=(Get-FileHash -LiteralPath (Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll')).Hash.ToLowerInvariant()}|
         ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OutputDirectory 'product.json') -Encoding utf8
     foreach($taskCount in $Grains){
-        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",'--solver',$Solver,
+        $taskRun=@((Join-Path $taskProduct 'Engine.Physics.RiceProbe.dll'),'--grains',"$taskCount",'--ticks',"$Ticks",
             '--warmup',"$Warmup",'--output',(Join-Path $OutputDirectory "grains-$taskCount"))
+        if(-not$Load-or$PSBoundParameters.ContainsKey('Solver')){$taskRun+=@('--solver',$Solver)}
         if($Solver-eq'local'){$taskRun+=@('--workers',"$Workers")}
         if(-not$Load-or$PSBoundParameters.ContainsKey('Shape')){$taskRun+=@('--shape',$Shape)}
         if($Packing-eq'matched'){$taskRun+=@('--packing',$Packing)}
         if($Load){$taskRun+=@('--load',$Load)}
+        if($PSBoundParameters.ContainsKey('FixedHz')){$taskRun+=@('--fixed-hz',"$FixedHz")}
         if($Identity-and($taskCount-eq1000-or$Load)){$taskRun+='--identity'}
         Invoke-RiceProbe $taskRun
     }

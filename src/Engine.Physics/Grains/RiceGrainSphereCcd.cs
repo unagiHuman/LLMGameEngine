@@ -18,6 +18,7 @@ public sealed partial class RiceGrainWorld
 
     private int SuggestedSphereCcdWidth(int clock, long start, int limit)
     {
+        if (FixedTicksPerSecond == 50) return SuggestedFixed50CcdWidth(clock, start, limit);
         int remaining = 1 << BitOperations.Log2((uint)(S - clock));
         if (SolverMode == RiceSolverMode.SphereAdaptive && clock == 0) return Math.Min(limit, remaining);
         // A saved warm step supplies a deterministic hint after Load as well.

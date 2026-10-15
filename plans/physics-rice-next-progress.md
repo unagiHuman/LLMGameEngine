@@ -1,5 +1,7 @@
 # 恒常費の追加削減：丸めと支持管理（2026-10-15 JST）
 
+後続のユーザー指定による実際の刻み変更は[50Hz固定更新](physics-rice-fixed50-progress.md)へ。この文書の比較は変更前の64Hzのまま。
+
 **限界とは言えなかった。整数丸めの同値carry算術と、支持の重複管理走査を削る二案を採用した。** 最終の親版との直接比較は平均21.491→14.580ms／22.279→18.511ms。予算超過81→48/128Tickで、安定64Hzはまだ未達。[契約](../spec/physics-rice-next-v1.md)／[再現patch・入口](../prototypes/physics-rice-next/README.md)／[集計JSON](../prototypes/physics-rice-next/results.json)。
 
 親`faebe1972dd61c66096984fd9ee7cd3eb207d5a0`の通常216 C#／7設定から開始した。三候補の単独比較、丸めだけに対する併用版の比較、最終親版との比較を各8processのOFF→ON→ON→OFFで実行し、別の支持診断4processを加えた計44reportを保持。全て元二W09のwarmを維持し、warm32→元入力再Load→measured32、各自Replay32／Load16、全Save gzip、29統計・公開work42／17／7、独立499,500pair＋鍋／床oracleが一致した。仕事量の許容差は追加していない。同じ二軌跡の繰り返しであり、独立多数sceneではない。

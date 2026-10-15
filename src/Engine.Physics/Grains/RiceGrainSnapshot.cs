@@ -11,10 +11,11 @@ public sealed partial class RiceGrainWorld
     {
         using var buffer = new MemoryStream(); using var writer = new BinaryWriter(buffer, Encoding.UTF8, true);
         bool sphere = CollisionShape == RiceCollisionShape.Sphere;
-        writer.Write(sphere ? SolverMode switch { RiceSolverMode.SphereAdaptive => "RICEW09", RiceSolverMode.SphereCcd => "RICEW08", RiceSolverMode.SphereContacts => "RICEW07", _ => "RICEW06" }
+        writer.Write(FixedTicksPerSecond == 50 ? "RICEW10" : sphere ? SolverMode switch { RiceSolverMode.SphereAdaptive => "RICEW09", RiceSolverMode.SphereCcd => "RICEW08", RiceSolverMode.SphereContacts => "RICEW07", _ => "RICEW06" }
             : SolverMode switch { RiceSolverMode.Legacy => "RICEW02", RiceSolverMode.CachedContacts => "RICEW03",
             RiceSolverMode.PersistentContacts => "RICEW04", _ => "RICEW05" });
         writer.Write(Count); writer.Write(Tick); writer.Write(tossStart);
+        if (FixedTicksPerSecond == 50) writer.Write(FixedTicksPerSecond);
         if (SolverMode != RiceSolverMode.Legacy) writer.Write((int)SolverMode);
         if (sphere) writer.Write((int)CollisionShape);
         bool warm = SolverMode is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive;
@@ -43,11 +44,14 @@ public sealed partial class RiceGrainWorld
         {
             using var buffer = new MemoryStream(bytes, false); using var reader = new BinaryReader(buffer, Encoding.UTF8);
             string header = reader.ReadString();
-            if (header is not ("RICEW02" or "RICEW03" or "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
-            bool sphere = header is "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09";
-            bool warm = header is "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09";
+            if (header is not ("RICEW02" or "RICEW03" or "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09" or "RICEW10")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
+            bool fixed50 = header == "RICEW10";
+            bool sphere = fixed50 || header is "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09";
+            bool warm = fixed50 || header is "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09";
             if (!warm && bytes.Length > 100_000) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
             int count = reader.ReadInt32(); long tick = reader.ReadInt64(), start = reader.ReadInt64();
+            int fixedTicksPerSecond = fixed50 ? reader.ReadInt32() : 64;
+            if (fixed50 && fixedTicksPerSecond != 50) throw new RigidBodyException("RICE_SNAPSHOT_FIXED_RATE");
             var savedSolver = header == "RICEW02" ? RiceSolverMode.Legacy : (RiceSolverMode)reader.ReadInt32();
             var savedShape = sphere ? (RiceCollisionShape)reader.ReadInt32() : RiceCollisionShape.Capsule;
             if (sphere && savedShape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SNAPSHOT_SHAPE");
@@ -58,11 +62,11 @@ public sealed partial class RiceGrainWorld
                 || header == "RICEW06" && savedSolver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)
                 || header == "RICEW07" && savedSolver != RiceSolverMode.SphereContacts
                 || header == "RICEW08" && savedSolver != RiceSolverMode.SphereCcd
-                || header == "RICEW09" && savedSolver != RiceSolverMode.SphereAdaptive) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
+                || (header is "RICEW09" or "RICEW10") && savedSolver != RiceSolverMode.SphereAdaptive) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
             int warmCount = warm ? reader.ReadInt32() : 0;
             long warmStep = warm ? reader.ReadInt64() : 0;
             if (warmCount is < 0 or > PersistentContactCapacity) throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_COUNT");
-            if (warmCount == 0 ? warmStep != 0 : warmStep is not (16 or 32 or 64 or 128 or 256 or 512 or 1024))
+            if (warmCount == 0 ? warmStep != 0 : !ValidFixedWarmStep(warmStep, fixedTicksPerSecond))
                 throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_STEP");
             if (tick < 0 || tick > long.MaxValue / GrainScalar.Scale - 64 || start < -1 || start > tick)
                 throw new RigidBodyException("RICE_SNAPSHOT_CLOCK");
@@ -70,7 +74,7 @@ public sealed partial class RiceGrainWorld
             long bodyOffset = buffer.Position;
             if (warm)
             {
-                if (bytes.Length != (sphere ? 48 : 44) + count * 96 + warmCount * (local ? 180 : 172)) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
+                if (bytes.Length != (fixed50 ? 52 : sphere ? 48 : 44) + count * 96 + warmCount * (local ? 180 : 172)) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
                 // Reject malformed warm state before allocating the large solver scratch arrays.
                 buffer.Position = bodyOffset + count * 96;
                 GrainPersistentContact previous = default;
@@ -83,7 +87,7 @@ public sealed partial class RiceGrainWorld
                 }
                 buffer.Position = bodyOffset;
             }
-            var world = new RiceGrainWorld(count, solver ?? savedSolver, shape ?? savedShape);
+            var world = new RiceGrainWorld(count, solver ?? savedSolver, shape ?? savedShape, fixedTicksPerSecond);
             bool keepWarm = warm && world.SolverMode == savedSolver && world.CollisionShape == savedShape;
             var sourceInertia = world.CollisionShape == savedShape ? (world.inverseAxial, world.inverseTransverse) : InverseInertia(savedShape);
             for (int i = 0; i < count; i++)
@@ -109,7 +113,7 @@ public sealed partial class RiceGrainWorld
             if (buffer.Position != buffer.Length) throw new RigidBodyException("RICE_SNAPSHOT_TRAILING");
             if (keepWarm)
             { world.persistentContactCount = warmCount; world.persistentStepRaw = warmStep; }
-            world.Tick = tick; world.tossStart = start; world.acceptedBowl = PoseAt(tick * S, start);
+            world.Tick = tick; world.tossStart = start; world.acceptedBowl = world.FixedPoseAt(tick * S, start);
             return world;
         }
         catch (Exception error) when (error is EndOfStreamException or IOException or OverflowException or ArgumentException)

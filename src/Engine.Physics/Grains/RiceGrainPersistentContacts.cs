@@ -647,7 +647,7 @@ public sealed partial class RiceGrainWorld
             profilingCandidateCoverage = profilingContactDiscovery = profilingContactRows = 0;
             ResetSphereDetailTimings();
             if (Tick > long.MaxValue / S - 64) throw new RigidBodyException("RICE_CLOCK");
-            long proposedToss = toss && (tossStart < 0 || Tick - tossStart >= 32) ? Tick : tossStart;
+            long proposedToss = toss && (tossStart < 0 || Tick - tossStart >= FixedTossTicks) ? Tick : tossStart;
             // Stage one retains the proven sweep/candidate coverage contract. Local CCD is a separate stage.
             bool ccd = SphereCcdFamily;
             if (!ccd) _ = SelectSubsteps(proposedToss);
@@ -686,10 +686,10 @@ public sealed partial class RiceGrainWorld
                 bool resetSweep = true; int predictionAttempts = 0;
                 while (true)
                 {
-                    profile = ProfileStamp(); dt = F(width / 64);
-                    var startPose = PoseAt(Tick * S + clock, proposedToss);
-                    pose = PoseAt(Tick * S + clock + width, proposedToss);
-                    var middle = PoseAt(Tick * S + clock + width / 2, proposedToss);
+                    profile = ProfileStamp(); dt = FixedSegmentStep(Tick * S + clock, width);
+                    var startPose = FixedPoseAt(Tick * S + clock, proposedToss);
+                    pose = FixedPoseAt(Tick * S + clock + width, proposedToss);
+                    var middle = FixedPoseAt(Tick * S + clock + width / 2, proposedToss);
                     var moving = startPose with { LinearVelocity = (pose.Position - startPose.Position) / dt, AngularVelocity = middle.AngularVelocity };
                     for (int i = 0; i < Count; i++)
                     {
@@ -722,7 +722,7 @@ public sealed partial class RiceGrainWorld
                     if (SolverMode == RiceSolverMode.SphereAdaptive)
                     {
                         adaptiveDiscoveryStep = dt; adaptiveDiscoveryEndPose = pose;
-                        adaptiveDiscoveryCurve = AdaptiveBowlCurve(dt, Tick * S + clock, proposedToss);
+                        adaptiveDiscoveryCurve = FixedAdaptiveBowlCurve(dt, Tick * S + clock, proposedToss, width);
                     }
                     detail = ProfileStamp();
                     PreparePersistentContactsWithCoveragePrediction(moving, ref tests, ref maximumPairs, currentPredictionPrepared);
@@ -777,8 +777,8 @@ public sealed partial class RiceGrainWorld
                             }
                             profile = ProfileStamp();
                         }
-                        bool fits = covered && SphereCcdMotionFits(dt, Tick * S + clock, proposedToss,
-                            adaptivePendingPrepared: adaptivePendingPrepared);
+                        bool fits = covered && FixedSphereCcdMotionFits(dt, Tick * S + clock, proposedToss, width,
+                            RiceCcdSubdivisionContext.PostImpulse, adaptivePendingPrepared);
                         if (!covered && SolverMode == RiceSolverMode.SphereAdaptive)
                         {
                             if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
@@ -866,7 +866,7 @@ public sealed partial class RiceGrainWorld
             PublishPersistentContacts();
             candidatePosition.CopyTo(position, 0); candidateAxis.CopyTo(axis, 0);
             candidateVelocity.CopyTo(velocity, 0); candidateMomentum.CopyTo(momentum, 0);
-            tossStart = proposedToss; Tick = checked(Tick + 1); acceptedBowl = PoseAt(Tick * S, proposedToss);
+            tossStart = proposedToss; Tick = checked(Tick + 1); acceptedBowl = FixedPoseAt(Tick * S, proposedToss);
             LastStatistics = new(substeps, activePersistentCount, maximumPairs, final.Pair << 16, final.Bowl << 16,
                 escaped, airborne, projectionPasses, 0, tests, velocitySolveCount, geometryChecks, projectionPasses, segmentRetries)
             { ManifoldRefreshes = manifoldRefreshes, WarmStartedContacts = warmStartedContacts,

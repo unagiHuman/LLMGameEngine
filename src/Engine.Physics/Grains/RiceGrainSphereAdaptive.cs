@@ -168,6 +168,9 @@ public sealed partial class RiceGrainWorld
     // v9 permits coarse support intervals when the complete sweep is safe.
     // A speed bound remains the fallback for new / uncertified impacts.
     private bool AdaptiveSphereMotionFits(GrainScalar dt, long clock, long start, bool pendingPrepared = false)
+        => AdaptiveSphereMotionFitsAtWidth(dt, clock, start, pendingPrepared, checked((int)(dt.Raw * 64)));
+
+    private bool AdaptiveSphereMotionFitsAtWidth(GrainScalar dt, long clock, long start, bool pendingPrepared, int clockWidth)
     {
         long budget = Radius / 2 - 4;
         if (!pendingPrepared) UpdateAdaptivePendingMovement(dt);
@@ -247,14 +250,15 @@ public sealed partial class RiceGrainWorld
         // The old loop counts the complete pair prefix before testing walls,
         // including when a subsequent floor or bowl guard refuses the width.
         if (subset) adaptiveGuardProofReuses += pairCount - provedThrough;
-        var first = PoseAt(clock, start); var last = PoseAt(clock + dt.Raw * 64, start);
+        var first = FixedPoseAt(clock, start); var last = FixedPoseAt(clock + clockWidth, start);
         long angleRate = 0, du = 0;
-        if (start >= 0 && clock >= start * S && clock < (start + 32) * S)
+        if (FixedTossActive(clock, start))
         {
-            int key = (int)((clock - start * S) / (4 * S));
+            long keyWidth = FixedTossKeyWidth;
+            int key = (int)((clock - start * S) / keyWidth);
             long tilt = Math.Abs(TossTilt[key + 1] - TossTilt[key]);
             angleRate = 32 * tilt;
-            du = (tilt * dt.Raw * 64 + 4 * S - 1) / (4 * S) + 1;
+            du = (tilt * clockWidth + keyWidth - 1) / keyWidth + 1;
         }
         long curve = (long)(((Int128)BowlRadius * du * du + 2 * S * S - 1) / (2 * S * S));
         var center0 = first.Position + first.Rotate(new(0, BowlRadius, 0));
@@ -283,8 +287,11 @@ public sealed partial class RiceGrainWorld
             if (SphereSweepDistanceLower(point - center0, move - (center1 - center0)) - curve - 152
                 > BowlRadius + 3 * Radius + 16) continue;
             long lever = LengthCeiling(point - first.Position) + Radius + 8 + LengthCeiling(move) + translation;
-            long relative = MultiplyCeiling(Manhattan(candidateVelocity[i] - first.LinearVelocity), dt.Raw);
-            long rotation = MultiplyCeiling(MultiplyCeiling(angleRate, lever), dt.Raw);
+            long relative = FixedTicksPerSecond == 64
+                ? MultiplyCeiling(Manhattan(candidateVelocity[i] - first.LinearVelocity), dt.Raw)
+                : Manhattan(move - (last.Position - first.Position));
+            long rotationTime = FixedTicksPerSecond == 64 ? dt.Raw : (clockWidth + 49L) / 50;
+            long rotation = MultiplyCeiling(MultiplyCeiling(angleRate, lever), rotationTime);
             long rounding = angleRate == 0 ? 0 : 8 * ((lever + S - 1) / S);
             if (translation != 0) rounding += 4;
             long wallMove = checked(relative + rotation + rounding + 8);
