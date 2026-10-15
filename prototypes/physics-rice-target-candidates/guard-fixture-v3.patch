@@ -1,0 +1,32 @@
+diff --git a/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs b/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveBowlGuardFixtures.cs
+@@ -166,17 +166,25 @@
+             byte[] lateInput = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive,
+                 [Body(64 * s - 3 * s / 4, 20 * s, vx: 20 * s), Body(0, radius + s / 20, vx: 40 * s, vz: 40 * s)]);
+             var late = Enabled(lateInput, mode); late.Step(true); late.Step(false);
++            // Reset only the near body's accepted fixture input: its high
++            // tangential drift at the current inner surface must reach the
++            // fallback proof during the later far-body position refusal.
++            var currentPose = (GrainBowlPose)access.Invoke(late, "PoseAt", late.Tick * s, access.Get<long>(late, "tossStart"))!;
++            access.Get<GrainVector[]>(late, "position")[1] = currentPose.Position + currentPose.Rotate(new(0, radius, 0));
++            access.Get<GrainVector[]>(late, "velocity")[1] = currentPose.LinearVelocity + currentPose.Rotate(new(40 * s, 0, 40 * s));
+             byte[] before = late.Save(); var stats = late.LastStatistics; var time = late.LastTimings;
+             var aw = late.LastAdaptiveWork; var cw = late.LastAdaptiveCoverageWork; var gw = late.LastAdaptiveGeometryWork;
+             var diagnostics = late.LastCcdSubdivisionDiagnostics;
+             for (int attempt = 0; attempt < 3; attempt++)
+             {
+                 string? refusal = null; try { late.Step(false); } catch (RigidBodyException e) { refusal = e.Code; }
+-                Check("late-refusal-" + mode + "-" + attempt, refusal == "RICE_POSITION" && late.Save().AsSpan().SequenceEqual(before)
++                long fallbackRows = access.Get<long>(late, "adaptiveBowlGuardFallbackRows");
++                Check("late-refusal-code-" + mode + "-" + attempt + "-actual-" + (refusal ?? "accepted"), refusal == "RICE_POSITION");
++                Check("late-refusal-authority-" + mode + "-" + attempt, late.Save().AsSpan().SequenceEqual(before)
+                     && late.LastStatistics == stats && late.LastTimings == time && late.LastAdaptiveWork == aw
+                     && late.LastAdaptiveCoverageWork == cw && late.LastAdaptiveGeometryWork == gw
+-                    && ReferenceEquals(late.LastCcdSubdivisionDiagnostics, diagnostics)
+-                    && access.Get<long>(late, "adaptiveBowlGuardFallbackRows") > 0); refusals++;
++                    && ReferenceEquals(late.LastCcdSubdivisionDiagnostics, diagnostics));
++                Check("late-refusal-proof-" + mode + "-" + attempt + "-actual-rows-" + fallbackRows, fallbackRows > 0); refusals++;
+             }
+             // Public refusal preserved the accepted Save; external repair of
+             // only the far body can now recover exactly like a cold Load.

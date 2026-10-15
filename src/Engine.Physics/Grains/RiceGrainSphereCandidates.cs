@@ -6,6 +6,9 @@ public sealed partial class RiceGrainWorld
 
     private void BuildSphereGridPairs(GrainVector[] positions)
     {
+        if (sphereGridSimdEnabled && SolverMode == RiceSolverMode.SphereAdaptive && System.Runtime.Intrinsics.X86.Avx2.IsSupported
+            && ReferenceEquals(positions, sphereGridPreparedPositions) && positions.Length == Count)
+        { BuildSphereGridPairsSimd(positions); return; }
         long reach = Cell;
         for (int i = 0; i < Count; i++)
         {

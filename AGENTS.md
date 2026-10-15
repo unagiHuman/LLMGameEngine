@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-15のCloud米の[三対象個別検証](plans/physics-rice-target-candidates-progress.md)／[契約](spec/physics-rice-target-candidates-v1.md)：static grid整数SIMDのみ通常採用。最終局所BuildPairs中央値13.51%／13.97%短縮、全Save29・公開work42／17／7一致、境界・容量・旧CCD・AVX2無効fallbackを確認。通常216 C#／7設定。最終全Step平均18.902→19.136ms／21.455→22.125msで全体改善は未確定、新73/128Tick超過・64Hz未達。Coverage二案は比較を省けてもquery悪化、guard三方式はretry10／15不変で見送り。guardのlate拒否は公開保持が通る一方、同Step新proof到達条件がv3も9件失敗し未確認。56reportの品質・自己Replay／Load、失敗を含む原本と[復元patch](prototypes/physics-rice-target-candidates/README.md)を保持。次は現在探索と密集速度反復／時間分割の依存構造。以下は各時点の履歴。
+
 2026-10-15のCloud米の[残留負荷の再計測](plans/physics-rice-load-audit-progress.md)／[計測契約](spec/physics-rice-load-audit-v1.md)：通常二窓平均23.35／22.57ms、83/128Tickが64Hz予算超過。準備約半分・速度約4分の1。終端static gridの4件batch対象59.4%、Coverage重複葉、鍋guardの再試行を次の対象へ。prepared最大成分999〜1000で単純island分割は難しい。全Save・統計・work一致の診断だけを追加し、通常214C#／7設定は89bc556から不変。[再現](prototypes/physics-rice-load-audit/README.md)。以下は各時点の履歴。
 
 2026-10-13のCloud米の[二接触支持block検証](plans/physics-rice-contact-block-progress.md)／[契約](spec/physics-rice-contact-block-v1.md)：双方unsafeのv1とsafe partnerへの先取りv2を同一DLL OFF／ONで比較。全18reportの品質・自己Replay／Loadと、blockを実行した拒否Stepの公開状態保持が合格。v2の支持チェックは約5.4〜5.5%減だが、全Step初回+4.8%／二回目−5.8%、両窓p95悪化で通常採用見送り。[再構成patch](prototypes/physics-rice-contact-block-candidates/README.md)と失敗を含む全原本を保持。通常214C#／7設定は23e5f46（数値b528705）と同一、64Hz未達。次は局所時間分割・静止判定。以下は各時点の履歴。

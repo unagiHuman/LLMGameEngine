@@ -348,7 +348,10 @@ public sealed partial class RiceGrainWorld
         grid.Build(positions); positions.CopyTo(pairOrigin, 0); pairCount = 0;
         if (SphereCcdFamily)
         {
-            BuildSphereGridPairs(positions); pairRevision = unchecked(pairRevision + 1); return;
+            sphereGridPreparedPositions = positions;
+            try { BuildSphereGridPairs(positions); }
+            finally { sphereGridPreparedPositions = null; }
+            pairRevision = unchecked(pairRevision + 1); return;
         }
         long reach = Cell;
         for (int i = 0; i < Count; i++)

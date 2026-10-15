@@ -1,5 +1,7 @@
 # 球形米の残留負荷を再測定した結果
 
+後続の[三対象個別検証](physics-rice-target-candidates-progress.md)でstatic grid SIMDを通常採用し、Coverage／guardは見送った。この資料の214 C#不変・時間・仕事量は採用前の凍結sourceについての記録。
+
 2026-10-15（日本時間）。[計測契約](../spec/physics-rice-load-audit-v1.md)／[診断patchと再現](../prototypes/physics-rice-load-audit/README.md)。現行コードを再測定し、通常時間と私有診断の仕事量を照合した。**次に試す対象は終端static gridのbatch／SIMD、Coverage葉の重複判定、鍋guardの証明改善**。小さいreceiptだけで64Hzに届く根拠はない。通常214 C#／7設定は基準89bc556（数値b528705系）から不変、今回のpatchは計測専用で通常採用しない。
 
 ## 通常製品の再測定
