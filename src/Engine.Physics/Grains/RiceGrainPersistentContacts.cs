@@ -177,6 +177,7 @@ public sealed partial class RiceGrainWorld
     private void PreparePersistentContacts(GrainBowlPose pose, ref int tests, ref int maximumPairs)
         => PreparePersistentContactsWithCoveragePrediction(pose, ref tests, ref maximumPairs, false);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void PreparePersistentContactsWithCoveragePrediction(GrainBowlPose pose, ref int tests,
         ref int maximumPairs, bool predictionPrepared)
     {

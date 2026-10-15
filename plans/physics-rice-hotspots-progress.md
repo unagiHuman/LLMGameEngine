@@ -1,5 +1,7 @@
 # SIMD採用後の残留負荷と次の候補（2026-10-15 JST）
 
+ここで挙げた3候補の実装・採否は[優先3候補の比較結果](physics-rice-priority-progress.md)へ。
+
 **次はJITのOSR再コンパイルと、分離証明の両端予算を扱う。支持no-op省略は今回0件で除外する。** 通常コードは`71efc56c735269191d04026867c5ffd2ff08749e`の216 C#／7設定から変更していない。[契約](../spec/physics-rice-hotspots-v1.md)／[入口・復元patch](../prototypes/physics-rice-hotspots/README.md)／[集計JSON](../prototypes/physics-rice-hotspots/results.json)。
 
 通常4process、detail4、仕事量observer2、trace2、内部計時ON／OFF8の全20reportを元二W09から取得。全reportはwarm32→元入力再Load→measured32、各自Replay32／Load16suffix、全Save byte／29統計・公開work42／17／7と独立品質が一致した。同じ二軌跡の繰り返しであり、独立多数sceneではない。SDK10.0.401／.NET10.0.12／Debian13 managed、Xeon8573C／AVX2、cgroup4CPU、dt1024raw＝1/64秒、予算15.625ms。PGO／GC／affinity、侵入production0.25mm／oracle0.2501mm、repair32、escape0を維持した。

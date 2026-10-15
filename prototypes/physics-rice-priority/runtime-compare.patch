@@ -1,0 +1,46 @@
+--- a/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
++++ b/tests/Engine.Physics.RiceRuntime.Probe/Program.cs
+@@ -15,12 +15,13 @@
+     if (i + 1 >= args.Length || !args[i].StartsWith("--", StringComparison.Ordinal) || !argsMap.TryAdd(args[i][2..], args[i + 1]))
+         throw new ArgumentException("Unique --input FILE --output NEW_DIR [--label TEXT] pairs required.");
+ }
+-if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block"))) throw new ArgumentException("Unknown argument");
++if (argsMap.Keys.Any(k => k is not ("input" or "output" or "label" or "contact-block" or "profile"))) throw new ArgumentException("Unknown argument");
+ string inputFile = Path.GetFullPath(argsMap["input"]), output = Path.GetFullPath(argsMap["output"]);
+ if (Directory.Exists(output) || File.Exists(output)) throw new ArgumentException("New output directory required.");
+ Directory.CreateDirectory(output);
+ byte[] input = File.ReadAllBytes(inputFile);
+ string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
++bool profileEnabled = bool.Parse(argsMap.GetValueOrDefault("profile", "true"));
+ bool blockEnabled = bool.Parse(argsMap.GetValueOrDefault("contact-block", "false"));
+ var blockFields = typeof(RiceGrainWorld).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
+     .Where(f => f.FieldType == typeof(long) && f.Name.StartsWith("adaptiveContactBlock", StringComparison.Ordinal))
+@@ -32,7 +33,7 @@
+         throw new ArgumentException("Original sphere Adaptive W09 input required.");
+     if (blockEnabled)
+         typeof(RiceGrainWorld).GetField("adaptiveContactBlockEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, true);
+-    value.CollectTimings = true;
++    value.CollectTimings = profileEnabled;
+     if (!value.Save().AsSpan().SequenceEqual(bytes)) throw new InvalidOperationException("Input warm roundtrip changed.");
+     return value;
+ }
+@@ -47,8 +48,8 @@
+     {
+         for (int tick = 0; tick < 32; tick++)
+         {
+-            world.Step(tick == 0); byte[] bytes = world.Save();
+-            warm.Add(Capture(world, tick, Hash(bytes), 0, 0, 0, 0, 0, 0));
++            long coldStart = Stopwatch.GetTimestamp(); world.Step(tick == 0); long coldEnd = Stopwatch.GetTimestamp(); byte[] bytes = world.Save();
++            warm.Add(Capture(world, tick, Hash(bytes), (coldEnd-coldStart)*1000.0/Stopwatch.Frequency, 0, 0, 0, 0, 0));
+             stream.Write(bytes.Length); stream.Write(bytes);
+         }
+     }
+@@ -93,7 +94,7 @@
+     times.Count(t => t > 15.625), measured.Count == 0 ? 0 : measured.Average(s => s.AllocatedBytes),
+     measured.Count == 0 ? 0 : measured.Average(s => s.ProcessAllocatedBytes), measured.Sum(s => s.Gen0), measured.Sum(s => s.Gen1), measured.Sum(s => s.Gen2));
+ var result = new Report(failure is null ? "passed" : "failed", failure, argsMap.GetValueOrDefault("label", "unspecified"), Hash(input), host,
+-    "Direct typed Step(bool) clock only. Independent processes; warm32 then original W09 bytes reload, measured32, profile=true, toss at relative0. Save/compressed traces/statistics/all-public-work/double oracle outside clocks. Compression and validation may affect following cache/GC; no forced GC. Runtime comparisons use predefined process ABBA, not same-process ALC. Byte traces are compared directly externally. OwnReplay32/Load16 checks full Save29/public42-17-7; clock frequencies and timings are not equality invariants. Private audit counters and nested timers change execution cost, are diagnostic attribution only, and do not establish optimization speed. Private block counters are captured outside clocks and are excluded from own Load equality; public work retains its existing logical row meanings.",
++    "Direct typed Step(bool) clock only. Independent processes; warm32 then original W09 bytes reload, measured32, profile=" + profileEnabled + ", toss at relative0. Save/compressed traces/statistics/all-public-work/double oracle outside clocks. Compression and validation may affect following cache/GC; no forced GC. Runtime comparisons use predefined process ABBA, not same-process ALC. Byte traces are compared directly externally. OwnReplay32/Load16 checks full Save29/public42-17-7; clock frequencies and timings are not equality invariants. Private audit counters and nested timers change execution cost, are diagnostic attribution only, and do not establish optimization speed. Private block counters are captured outside clocks and are excluded from own Load equality; public work retains its existing logical row meanings.",
+     15.625, failure is null ? 32 : 0, failure is null ? 16 : 0, warm.ToArray(), measured.ToArray(), summary);
+ File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, RuntimeJson.Default.Report));
+ Console.WriteLine(result.Status + " " + summary.MeanMilliseconds);

@@ -63,6 +63,7 @@ public sealed partial class RiceGrainWorld
         AppendSphereGridPair(positions, i, j, reach);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     private void BuildSphereGridPairsSimd(GrainVector[] positions)
     {
         long reach = Cell;

@@ -38,6 +38,7 @@ public sealed partial class RiceGrainWorld
 
     // Internal so the friend Probe can compare both enumeration paths with an
     // independent old scalar oracle, including ref outputs on checked failure.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
     internal bool EnumerateSphereSweepBounds(bool useSimd, ref bool added, ref bool needsReplay)
     {
         bool vectorized = useSimd && SphereBoundsSimdAvailable;
