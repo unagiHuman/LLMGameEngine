@@ -1,0 +1,348 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -779,6 +779,15 @@
+                         }
+                         bool fits = covered && FixedSphereCcdMotionFits(dt, Tick * S + clock, proposedToss, width,
+                             RiceCcdSubdivisionContext.PostImpulse, adaptivePendingPrepared);
++                        if (!fits && covered && !needsReplay && SolverMode == RiceSolverMode.SphereAdaptive
++                            && AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined)
++                        {
++                            long beforeRecovery = ProfileElapsed(profile);
++                            profilingPreparation += beforeRecovery; profilingCandidateCoverage += beforeRecovery;
++                            profilingMotionGuard += beforeRecovery;
++                            fits = TryRetryRecovery(dt, Tick * S + clock, proposedToss, width, moving, ref tests, ref maximumPairs);
++                            profile = ProfileStamp();
++                        }
+                         if (!covered && SolverMode == RiceSolverMode.SphereAdaptive)
+                         {
+                             if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
+--- a/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereAdaptive.cs
+@@ -172,6 +172,7 @@
+ 
+     private bool AdaptiveSphereMotionFitsAtWidth(GrainScalar dt, long clock, long start, bool pendingPrepared, int clockWidth)
+     {
++        retryWitnessSlot = -1;
+         long budget = Radius / 2 - 4;
+         if (!pendingPrepared) UpdateAdaptivePendingMovement(dt);
+         bool mapped = adaptiveMappingValid && adaptiveMappingRevision == pairRevision;
+@@ -245,6 +246,7 @@
+             if (lower > 2 * Radius + 16) continue;
+             if (slot >= 0 && activePersistentFlags[slot]
+                 && lower >= 2 * Radius - InternalDepth) continue;
++            RememberRetryRecoveryWitness(slot, a, b, dt, clock, start, clockWidth);
+             return false;
+         }
+         // The old loop counts the complete pair prefix before testing walls,
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -27,6 +27,7 @@
+         sphereFrictionRows = new int[PersistentContactCapacity];
+         InitializeSphereTangents();
+         InitializeAdaptiveGeometry();
++        InitializeRetryRecovery();
+     }
+ 
+     private static long SphereGapSpeedScale(GrainScalar dt)
+--- a/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereCcd.cs
+@@ -298,6 +298,7 @@
+ 
+     private void StepSphereCcd(bool toss)
+     {
++        if (AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined) ResetRetryRecoveryWork();
+         ResetAdaptiveSupportUnionWork();
+         BeginCcdSubdivisionDiagnostics();
+         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainRetryRecovery.cs
+@@ -0,0 +1,192 @@
++using System.Numerics;
++
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    // Private candidate only. A numerical change requires a new public
++    // profile/codec before adoption; published W12 is not silently replaced.
++    private bool retryRecoveryEnabled = true;
++    private ulong[] retryRecoveryCurrent = [], retryRecoveryNext = [], retryRecoveryBodies = [];
++    private int retryWitnessSlot = -1, retryWitnessA, retryWitnessB, retryWitnessPairRevision, retryWitnessActiveCount;
++    private long retryWitnessTick, retryWitnessClock, retryWitnessStart, retryWitnessStep;
++    private int retryWitnessWidth;
++    private long auditLoadRetryEpisodes, auditLoadRetryExtraChecks, auditLoadRetryExtraSolves;
++    private long auditLoadRetryAffectedBodies, auditLoadRetryGraphBuildRows, auditLoadRetryGraphReuses;
++    private long auditLoadRetryRevalidations, auditLoadRetryRescuedTrials, auditLoadRetryBudgetFailures;
++
++    private void InitializeRetryRecovery()
++    {
++        if (AdaptiveSolverProfile != RiceAdaptiveSolverProfile.Refined) return;
++        retryRecoveryCurrent = new ulong[(PersistentContactCapacity + 63) / 64];
++        retryRecoveryNext = new ulong[retryRecoveryCurrent.Length];
++        retryRecoveryBodies = new ulong[(Count + 63) / 64];
++    }
++
++    private void ResetRetryRecoveryWork()
++    {
++        retryWitnessSlot = -1;
++        auditLoadRetryEpisodes = auditLoadRetryExtraChecks = auditLoadRetryExtraSolves = 0;
++        auditLoadRetryAffectedBodies = auditLoadRetryGraphBuildRows = auditLoadRetryGraphReuses = 0;
++        auditLoadRetryRevalidations = auditLoadRetryRescuedTrials = auditLoadRetryBudgetFailures = 0;
++    }
++
++    private void RememberRetryRecoveryWitness(int slot, int a, int b, GrainScalar dt, long clock, long start, int width)
++    {
++        if (!retryRecoveryEnabled || AdaptiveSolverProfile != RiceAdaptiveSolverProfile.Refined
++            || !FixedTossActive(clock, start) || slot < 0 || !activePersistentFlags[slot]
++            || !sphereNormalRows[slot].Prepared || sphereNormalRows[slot].A != a || sphereNormalRows[slot].B != b) return;
++        retryWitnessSlot = slot; retryWitnessA = a; retryWitnessB = b;
++        retryWitnessTick = Tick; retryWitnessClock = clock; retryWitnessStart = start;
++        retryWitnessWidth = width; retryWitnessStep = dt.Raw;
++        retryWitnessPairRevision = pairRevision; retryWitnessActiveCount = activePersistentCount;
++    }
++
++    private void PrepareRetryRecoveryGraph()
++    {
++        InvalidateAdaptiveSupportRosterReceipt();
++        BeginAdaptiveSupportTopology();
++        for (int rank = 0; rank < activePersistentCount; rank++)
++        {
++            int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
++            adaptiveSupportRanks[index] = rank;
++            if (adaptiveSupportTopologyMembership[index] == adaptiveSupportTopologyGeneration)
++            { auditLoadRetryGraphReuses++; continue; }
++            adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
++            if (row.B >= 0) { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
++            adaptiveSupportTopologyMembership[index] = adaptiveSupportTopologyGeneration;
++            auditLoadRetryGraphBuildRows++;
++        }
++    }
++
++    private void QueueRetryRecoveryBody(int body, int currentRank)
++    {
++        retryRecoveryBodies[body >> 6] |= 1UL << (body & 63);
++        adaptiveSupportBodyGeneration[body] = adaptiveSupportGeneration;
++        for (int index = adaptiveSupportHeads[body]; index >= 0;)
++        {
++            ref var row = ref sphereNormalRows[index];
++            int next = body == row.A ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
++            if (activePersistentFlags[index])
++            {
++                int rank = adaptiveSupportRanks[index];
++                if (rank >= 0 && rank < activePersistentCount && activePersistent[rank] == index)
++                {
++                    var bits = rank > currentRank ? retryRecoveryCurrent : retryRecoveryNext;
++                    bits[rank >> 6] |= 1UL << (rank & 63);
++                }
++            }
++            index = next;
++        }
++    }
++
++    private bool SolveRetryRecoveryRows(int slot, GrainScalar dt)
++    {
++        Array.Clear(retryRecoveryCurrent); Array.Clear(retryRecoveryNext); Array.Clear(retryRecoveryBodies);
++        int seedRank = adaptiveSupportRanks[slot];
++        if (seedRank < 0 || seedRank >= activePersistentCount || activePersistent[seedRank] != slot) return false;
++        retryRecoveryCurrent[seedRank >> 6] |= 1UL << (seedRank & 63);
++        int checks = 0, words = (activePersistentCount + 63) / 64;
++        long divisor = SphereGapSpeedScale(dt); bool anyChanged = false;
++        try
++        {
++            for (int pass = 0; pass < 2; pass++)
++            {
++                bool changed = false;
++                for (int word = 0; word < words; word++)
++                    while (retryRecoveryCurrent[word] != 0)
++                    {
++                        if (checks >= 512 || auditLoadRetryExtraChecks >= 1024)
++                        { auditLoadRetryBudgetFailures++; return false; }
++                        ulong bits = retryRecoveryCurrent[word];
++                        int bit = BitOperations.TrailingZeroCount(bits), rank = (word << 6) + bit;
++                        retryRecoveryCurrent[word] &= ~(1UL << bit);
++                        int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
++                        checks++; auditLoadRetryExtraChecks++; adaptiveSupportRowChecks++;
++                        if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, divisor);
++                        adaptiveSupportDirty[index] = false; adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
++                        long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
++                            - candidateVelocity[row.A], row.Direction).Raw;
++                        bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
++                        adaptiveSupportUnsafe[index] = unsafeRow;
++                        if (!unsafeRow) continue;
++                        long before = row.ImpulseRaw;
++                        SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++; auditLoadRetryExtraSolves++;
++                        if (row.ImpulseRaw == before) continue;
++                        anyChanged = changed = true;
++                        adaptiveSupportGeneration = checked(adaptiveSupportGeneration + 1);
++                        QueueRetryRecoveryBody(row.A, rank);
++                        if (row.B >= 0) QueueRetryRecoveryBody(row.B, rank);
++                    }
++                if (!changed) break;
++                (retryRecoveryCurrent, retryRecoveryNext) = (retryRecoveryNext, retryRecoveryCurrent);
++                Array.Clear(retryRecoveryNext);
++            }
++            return anyChanged;
++        }
++        finally
++        {
++            for (int word = 0; word < retryRecoveryBodies.Length; word++)
++                auditLoadRetryAffectedBodies += BitOperations.PopCount(retryRecoveryBodies[word]);
++            // All actual writes were registered by ApplySphereNormal. Keep the
++            // existing velocity snapshot; the next support call compares the
++            // touched bodies and refreshes its full dependency generations.
++            InvalidateAdaptiveSupportRosterReceipt();
++        }
++    }
++
++    private bool TryRetryRecovery(GrainScalar dt, long clock, long start, int width, GrainBowlPose moving,
++        ref int tests, ref int maximumPairs)
++    {
++        int slot = retryWitnessSlot; retryWitnessSlot = -1;
++        if (!retryRecoveryEnabled || AdaptiveSolverProfile != RiceAdaptiveSolverProfile.Refined
++            || !FixedTossActive(clock, start) || slot < 0 || slot >= workingPersistentContactCount
++            || auditLoadRetryEpisodes >= 2 || auditLoadRetryExtraChecks >= 1024
++            || Tick != retryWitnessTick || clock != retryWitnessClock || start != retryWitnessStart
++            || width != retryWitnessWidth || dt.Raw != retryWitnessStep || pairRevision != retryWitnessPairRevision
++            || activePersistentCount != retryWitnessActiveCount || !activePersistentFlags[slot]
++            || sphereNormalRows[slot].A != retryWitnessA || sphereNormalRows[slot].B != retryWitnessB
++            || !sphereNormalRows[slot].Prepared) return false;
++        auditLoadRetryEpisodes++;
++        long stamp = ProfileStamp(); PrepareRetryRecoveryGraph();
++        profilingPreparation += ProfileElapsed(stamp);
++        stamp = ProfileStamp(); bool changed = SolveRetryRecoveryRows(slot, dt);
++        profilingVelocity += ProfileElapsed(stamp);
++        if (!changed) return false;
++
++        // Full coverage and existing Future closure must follow ANY velocity
++        // change, including contacts absent at the start of the recovery.
++        stamp = ProfileStamp(); bool covered = CheckAdaptiveCoverage(dt, out bool added, out _, out bool predictionPrepared);
++        if (covered && added) sphereCandidateExpansions++;
++        maximumPairs = Math.Max(maximumPairs, pairCount);
++        long elapsed = ProfileElapsed(stamp);
++        profilingPreparation += elapsed; profilingCandidateCoverage += elapsed; profilingCoverageUpdate += elapsed;
++        bool pendingPrepared = false, needsReplay = false;
++        for (int updates = 0; covered; updates++)
++        {
++            if (!PrepareAdaptiveFutureRows(moving, dt, ref tests, predictionPrepared)) { pendingPrepared = true; break; }
++            spherePredictionRestarts++;
++            stamp = ProfileStamp(); covered = CheckAdaptiveCoverage(dt, out added, out _, out predictionPrepared);
++            if (covered && added) sphereCandidateExpansions++;
++            maximumPairs = Math.Max(maximumPairs, pairCount);
++            elapsed = ProfileElapsed(stamp);
++            profilingPreparation += elapsed; profilingCandidateCoverage += elapsed; profilingCoverageUpdate += elapsed;
++            if (updates == 7) { needsReplay = true; break; }
++        }
++        // Exactly one revalidation, no recursive recovery at this width.
++        stamp = ProfileStamp(); auditLoadRetryRevalidations++;
++        if (!covered)
++        {
++            if (width == S / 32) throw new RigidBodyException("RICE_PAIR_COUNT");
++            BeginAdaptiveCoverage(resetWork: false);
++            return false;
++        }
++        bool fits = covered && !needsReplay && FixedSphereCcdMotionFits(dt, clock, start, width,
++            RiceCcdSubdivisionContext.PostImpulse, pendingPrepared);
++        retryWitnessSlot = -1;
++        elapsed = ProfileElapsed(stamp);
++        profilingPreparation += elapsed; profilingCandidateCoverage += elapsed; profilingMotionGuard += elapsed;
++        if (fits) auditLoadRetryRescuedTrials++;
++        return fits;
++    }
++}
+--- a/src/Engine.Physics.RiceProbe/Program.RefinedFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.RefinedFixtures.cs
+@@ -13,6 +13,7 @@
+ {
+     private static int RunRefinedFixtures(string output)
+     {
++        if (RunRetryRecoveryFixtures(output) != 0) return 1;
+         const long unit = 65536;
+         const BindingFlags access = BindingFlags.Instance | BindingFlags.NonPublic;
+         var failures = new List<string>();
+--- /dev/null
++++ b/src/Engine.Physics.RiceProbe/Program.RetryRecoveryFixtures.cs
+@@ -0,0 +1,84 @@
++using System.Text.Json;
++using System.Text.Json.Serialization;
++using Engine.Physics.Grains;
++
++internal sealed record RetryRecoveryFixtureReport(bool Passed, int Cases, int LateRecoveryEpisodes, string[] Failures);
++[JsonSerializable(typeof(RetryRecoveryFixtureReport))]
++internal partial class RetryRecoveryFixtureJson : JsonSerializerContext { }
++
++internal static partial class Program
++{
++    private static int RunRetryRecoveryFixtures(string output)
++    {
++        const long s = 65536;
++        var access=new PreparationAccess(); var failures=new List<string>(); int cases=0, lateEpisodes=0;
++        object Get(RiceGrainWorld w,string name)=>access.Get<object>(w,name);
++        void Set(RiceGrainWorld w,string name,object value)=>access.Set(w,name,value);
++        object? Call(RiceGrainWorld w,string name,params object[] args)=>access.Invoke(w,name,args);
++        void Check(bool value,string name){cases++;if(!value)failures.Add(name);}
++        void Row(Array rows,int slot,int a,int b)
++        {
++            object row=Activator.CreateInstance(access.RowType)!;
++            void Field(string name,object v)=>access.Row(name).SetValue(row,v);
++            Field("A",a);Field("B",b);Field("Direction",GrainVector.UnitX);Field("TargetRaw",0L);
++            Field("ImpulseRaw",0L);Field("InverseMassRaw",s/2);Field("Prepared",true);rows.SetValue(row,slot);
++        }
++        long Impulse(Array rows,int slot)=>(long)access.Row("ImpulseRaw").GetValue(rows.GetValue(slot))!;
++        RiceGrainWorld Setup(bool chain)
++        {
++            var w=new RiceGrainWorld(8,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere,50,RiceBowlMotionProfile.TickAligned50,RiceAdaptiveSolverProfile.Refined);
++            w.Step(false); Call(w,"BeginAdaptiveSupport"); Call(w,"ResetRetryRecoveryWork");
++            var rows=(Array)Get(w,"sphereNormalRows");var active=(int[])Get(w,"activePersistent");var flags=(bool[])Get(w,"activePersistentFlags");Array.Clear(flags);
++            int count=chain?3:2;Set(w,"activePersistentCount",count);
++            for(int i=0;i<count;i++){active[i]=i;flags[i]=true;Row(rows,i,chain?i:2*i,chain?i+1:2*i+1);}
++            var gaps=(long[])Get(w,"persistentGaps");for(int i=0;i<count;i++)gaps[i]=-2000;
++            var v=(GrainVector[])Get(w,"candidateVelocity");Array.Clear(v);v[0]=new(s,0,0);v[1]=new(-s,0,0);
++            if(chain){v[2]=new(-s,0,0);v[3]=new(-s,0,0);}else{v[2]=new(123,456,789);v[3]=new(321,654,987);}
++            Call(w,"PrepareRetryRecoveryGraph");return w;
++        }
++        var simple=Setup(false);var sv=(GrainVector[])Get(simple,"candidateVelocity");var sr=(Array)Get(simple,"sphereNormalRows");
++        GrainVector untouched2=sv[2],untouched3=sv[3];long momentum=sv[0].XRaw+sv[1].XRaw;
++        bool changed=(bool)Call(simple,"SolveRetryRecoveryRows",0,new GrainScalar(1311))!;
++        Check(changed && Impulse(sr,0)>0 && Impulse(sr,0)<=512*s,"single-pair-impulse");
++        Check(sv[0].XRaw+sv[1].XRaw==momentum && sv[1].XRaw-sv[0].XRaw>=-1,"single-pair-momentum-and-speed");
++        Check(sv[2]==untouched2 && sv[3]==untouched3 && Impulse(sr,1)==0,"disconnected-row-untouched");
++        Check((long)Get(simple,"auditLoadRetryExtraChecks")<=2 && (long)Get(simple,"auditLoadRetryAffectedBodies")==2,"single-pair-work-bound");
++        Check((long)Get(simple,"auditLoadRetryGraphBuildRows")==2,"cold-graph-accounted");
++
++        var chain=Setup(true);var cv=(GrainVector[])Get(chain,"candidateVelocity");long total=cv.Take(4).Sum(v=>v.XRaw);
++        Check((bool)Call(chain,"SolveRetryRecoveryRows",0,new GrainScalar(1310))!,"chain-changed");
++        Check(cv.Take(4).Sum(v=>v.XRaw)==total,"chain-momentum");
++        Check((long)Get(chain,"auditLoadRetryAffectedBodies")==4 && (long)Get(chain,"auditLoadRetryExtraChecks")<=6,"chain-propagation-and-two-pass-bound");
++        var budget=Setup(true);Set(budget,"auditLoadRetryExtraChecks",1024L);var bv=(GrainVector[])Get(budget,"candidateVelocity");var copy=(GrainVector[])bv.Clone();
++        Check(!(bool)Call(budget,"SolveRetryRecoveryRows",0,new GrainScalar(1311))! && bv.AsSpan().SequenceEqual(copy),"step-budget-no-write");
++        Check((long)Get(budget,"auditLoadRetryBudgetFailures")==1,"step-budget-diagnostic");
++        var partial=Setup(true);Set(partial,"auditLoadRetryExtraChecks",1023L);
++        Check(!(bool)Call(partial,"SolveRetryRecoveryRows",0,new GrainScalar(1311))! && (long)Get(partial,"auditLoadRetryExtraChecks")==1024,"midpass-budget-bounded");
++        // Stale/absent witness cannot trigger a new solve, nor can Compatible.
++        var noWitness=Setup(false);var nv=(GrainVector[])Get(noWitness,"candidateVelocity");copy=(GrainVector[])nv.Clone();
++        bool no=(bool)Call(noWitness,"TryRetryRecovery",new GrainScalar(1311),100*s,100L,(int)s,default(GrainBowlPose),0,0)!;
++        Check(!no && nv.AsSpan().SequenceEqual(copy) && (long)Get(noWitness,"auditLoadRetryEpisodes")==0,"missing-witness-noop");
++        var compatible=new RiceGrainWorld(8,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere,50);
++        Check(((Array)Get(compatible,"retryRecoveryCurrent")).Length==0,"compatible-no-scratch");
++
++        string input=Environment.GetEnvironmentVariable("RICE_RETRY_FIXTURE_INPUT")??throw new InvalidOperationException("RICE_RETRY_FIXTURE_INPUT required");
++        byte[] seed=File.ReadAllBytes(input);var late=RiceGrainWorld.Load(seed);
++        // A private invalid axis is a fault injection after successful Load.
++        // Sphere dynamics ignore this axis until the final authority check.
++        // It forces a real late RICE_AXIS_NORM after recovery has run, without
++        // adding a special failure branch to the numerical implementation.
++        var axes=(GrainVector[])Get(late,"axis");axes[0]=new(0,2*s,0);
++        byte[] before=late.Save();var stats=late.LastStatistics;var work=late.LastAdaptiveWork;var coverage=late.LastAdaptiveCoverageWork;var geometry=late.LastAdaptiveGeometryWork;var timings=late.LastTimings;
++        string? failure=null;try{late.Step(true);}catch(Exception e){failure=e.Message;}
++        lateEpisodes=checked((int)(long)Get(late,"auditLoadRetryEpisodes"));
++        Check(failure is not null && failure.Contains("RICE_AXIS_NORM",StringComparison.Ordinal) && lateEpisodes>0,"late-refusal-after-recovery");
++        Check(before.AsSpan().SequenceEqual(late.Save()) && late.LastStatistics==stats && late.LastAdaptiveWork==work && late.LastAdaptiveCoverageWork==coverage && late.LastAdaptiveGeometryWork==geometry && late.LastTimings==timings,"late-refusal-public-state-held");
++        var baseline=RiceGrainWorld.Load(seed);Set(baseline,"retryRecoveryEnabled",false);baseline.Step(true);
++        var recovered=RiceGrainWorld.Load(seed);recovered.Step(true);
++        Check((long)Get(baseline,"auditLoadRetryEpisodes")==0 && (long)Get(recovered,"auditLoadRetryEpisodes")>0,"off-on-actual-trial-reach");
++        Check((long)Get(recovered,"auditLoadRetryExtraChecks")<=1024 && (long)Get(recovered,"auditLoadRetryEpisodes")<=2 && (long)Get(recovered,"auditLoadRetryRevalidations")<=2,"actual-step-budget");
++        var report=new RetryRecoveryFixtureReport(failures.Count==0,cases,lateEpisodes,failures.ToArray());
++        File.WriteAllText(Path.Combine(output,"retry-recovery-fixtures.json"),JsonSerializer.Serialize(report,RetryRecoveryFixtureJson.Default.RetryRecoveryFixtureReport));
++        Console.WriteLine($"retry recovery {report.Passed} cases={cases} lateEpisodes={lateEpisodes}");return report.Passed?0:1;
++    }
++}

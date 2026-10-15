@@ -1,0 +1,42 @@
+{
+  "status": "completed; no production adoption",
+  "baseline": "e291f63467ad96da169258f77375c8e23f1ad932",
+  "normalSourceInputsUnchanged": 236,
+  "verification": {
+    "reports": 44,
+    "warmMeasuredRows": 2200,
+    "gzipFiles": 88,
+    "fullSaveHashesChecked": 2200,
+    "comparisonPairs": 50,
+    "freshRuns": 3,
+    "allMeasuredGc": {
+      "Gen0": 0,
+      "Gen1": 0,
+      "Gen2": 0
+    },
+    "maximumOracleMillimetres": {
+      "PairMillimetres": 0.24776933078400565,
+      "BowlMillimetres": 0.23056586924829148,
+      "FloorMillimetres": 0
+    }
+  },
+  "successfulBuilds": 6,
+  "buildWarnings": 0,
+  "buildErrors": 0,
+  "maximumFreshOracleMillimetres": {
+    "PairMillimetres": 0.24868890947230993,
+    "BowlMillimetres": 0.23686552161811036,
+    "FloorMillimetres": 0
+  },
+  "independentReview": {
+    "expandedGzipFiles": 88,
+    "fullRowHashes": 2200,
+    "finalSaveBytes": 44,
+    "fullSaveAndPublicComparisonPairs": 50,
+    "sameNumericPrivateCounterPairs": 40,
+    "sourceManifests": 4,
+    "productManifests": 10,
+    "noBlocker": true
+  },
+  "scope": "Linux managed CPU. Primary wall and separate CPU disagree; current Refined gain100/W12 and default Compatible preserved. Not a proof of the global performance limit."
+}

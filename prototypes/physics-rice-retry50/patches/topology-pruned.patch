@@ -1,0 +1,89 @@
+--- a/src/Engine.Physics/Grains/RiceGrainRetainedTopology.cs
++++ b/src/Engine.Physics/Grains/RiceGrainRetainedTopology.cs
+@@ -11,6 +11,7 @@
+     private bool refinedSupportTopologyRetained;
+     private long auditLoadTopologyCaptureCalls, auditLoadTopologyRestoreCalls;
+     private long auditLoadTopologyRejectedEdges, auditLoadTopologyColdGraphs, auditLoadTopologyRetainedRows;
++    private long auditLoadTopologyPrunedRows, auditLoadTopologyPruneVisits;
+ 
+     private static long RefinedSupportTopologyKey(int a, int b) => unchecked(((long)a << 32) | (uint)b);
+ 
+@@ -26,6 +27,7 @@
+         refinedSupportTopologyCount = refinedSupportTopologyGeneration = 0;
+         auditLoadTopologyCaptureCalls = auditLoadTopologyRestoreCalls = 0;
+         auditLoadTopologyRejectedEdges = auditLoadTopologyColdGraphs = auditLoadTopologyRetainedRows = 0;
++        auditLoadTopologyPrunedRows = auditLoadTopologyPruneVisits = 0;
+     }
+ 
+     private void InvalidateRefinedSupportTopology()
+@@ -54,20 +56,63 @@
+         if (AdaptiveSolverProfile != RiceAdaptiveSolverProfile.Refined || !refinedSupportTopologyRetained) return false;
+         refinedSupportTopologyRetained = false;
+         if (adaptiveSupportTopologyGeneration == int.MaxValue
+-            || refinedSupportTopologyGeneration != adaptiveSupportTopologyGeneration
+-            || refinedSupportTopologyCount > activePersistentCount) return false;
+-        // OrderSphereActiveContacts constructs a unique active roster from
+-        // activePersistentFlags. Retain every old edge only if that same slot
+-        // is still active with exactly the same endpoints. Extra active rows
+-        // are registered below by the original canonical full-scan path.
++            || refinedSupportTopologyGeneration != adaptiveSupportTopologyGeneration) return false;
++        // Validate ALL old edges before touching any chain, including inactive
++        // edges. A changed endpoint or membership always takes the cold path.
++        // Active-count shrinkage alone is safe: those edges can be unlinked.
++        bool prune = false;
+         for (int at = 0; at < refinedSupportTopologyCount; at++)
+         {
+             int index = refinedSupportTopologySlots[at];
+-            if ((uint)index >= (uint)workingPersistentContactCount || !activePersistentFlags[index]
++            if ((uint)index >= (uint)workingPersistentContactCount
+                 || adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration
+                 || refinedSupportTopologyKeys[index] != RefinedSupportTopologyKey(sphereNormalRows[index].A, sphereNormalRows[index].B))
+             { auditLoadTopologyRejectedEdges++; return false; }
++            prune |= !activePersistentFlags[index];
+         }
++        if (prune)
++        {
++            // Every body chain is visited once. Each edge occurs at most twice
++            // (wall edges once), so even malformed/cyclic chains are bounded by
++            // 2E visits and fall back to the original full rebuild. If a late
++            // chain check fails, that rebuild overwrites all partially spliced
++            // heads/next links before the graph can be consumed.
++            int remaining = refinedSupportTopologyCount * 2;
++            for (int body = 0; body < Count; body++)
++            {
++                int previous = -1;
++                for (int index = adaptiveSupportHeads[body]; index >= 0;)
++                {
++                    if (remaining-- == 0 || (uint)index >= (uint)workingPersistentContactCount
++                        || adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration)
++                    { auditLoadTopologyRejectedEdges++; return false; }
++                    auditLoadTopologyPruneVisits++;
++                    ref var row = ref sphereNormalRows[index];
++                    bool atA = row.A == body;
++                    if (!atA && row.B != body) { auditLoadTopologyRejectedEdges++; return false; }
++                    int next = atA ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
++                    if (activePersistentFlags[index]) previous = index;
++                    else if (previous < 0) adaptiveSupportHeads[body] = next;
++                    else if (sphereNormalRows[previous].A == body) adaptiveSupportNextA[previous] = next;
++                    else adaptiveSupportNextB[previous] = next;
++                    index = next;
++                }
++            }
++            // Keep only surviving edges. Clear removed membership AFTER every
++            // chain was walked (a pair has two incidences). If a removed slot is
++            // active again later, the original canonical registration must add
++            // it back instead of mistaking its stale membership for a live edge.
++            int kept = 0;
++            for (int at = 0; at < refinedSupportTopologyCount; at++)
++            {
++                int index = refinedSupportTopologySlots[at];
++                if (activePersistentFlags[index]) refinedSupportTopologySlots[kept++] = index;
++                else { adaptiveSupportTopologyMembership[index] = 0; auditLoadTopologyPrunedRows++; }
++            }
++            refinedSupportTopologyCount = kept;
++        }
++        // Extra active edges and rank changes are handled by the unchanged
++        // original canonical registration below BeginAdaptiveSupportTopology.
+         auditLoadTopologyRestoreCalls++;
+         auditLoadTopologyRetainedRows += refinedSupportTopologyCount;
+         return true;
