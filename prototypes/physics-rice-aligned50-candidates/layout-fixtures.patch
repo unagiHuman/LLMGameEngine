@@ -1,0 +1,239 @@
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveGeometryFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveGeometryFixtures.cs
+@@ -74,9 +74,10 @@
+                 if (!((GrainVector[])Field(name).GetValue(actual)!).SequenceEqual((GrainVector[])Field(name).GetValue(reference)!)) return false;
+             foreach (string name in new[] { "sphereTangentVelocity0", "sphereTangentVelocity1" })
+                 if (!((GrainSphereTangentRow[])Field(name).GetValue(actual)!)[0].Equals(((GrainSphereTangentRow[])Field(name).GetValue(reference)!)[0])) return false;
+-            foreach (string name in new[] { "A", "B", "Direction", "WallVelocity", "TargetRaw", "ImpulseRaw", "InverseMassRaw", "Prepared" })
++            foreach (string name in new[] { "A", "B", "Direction", "TargetRaw", "ImpulseRaw", "InverseMassRaw", "Prepared" })
+                 if (!Equals(Row(name).GetValue(actualRows.GetValue(0)), Row(name).GetValue(referenceRows.GetValue(0)))) return false;
+-            return ((long[])Field("persistentGaps").GetValue(actual)!)[0] == ((long[])Field("persistentGaps").GetValue(reference)!)[0]
++            return ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(actual)!)[0] == ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(reference)!)[0]
++                && ((long[])Field("persistentGaps").GetValue(actual)!)[0] == ((long[])Field("persistentGaps").GetValue(reference)!)[0]
+                 && Contacts(actual)[0].Equals(Contacts(reference)[0])
+                 && ((GrainContactPlane[])Field("contactPlanes").GetValue(actual)!)[0].Equals(((GrainContactPlane[])Field("contactPlanes").GetValue(reference)!)[0])
+                 && (int)Field("warmStartedContacts").GetValue(actual)! == (int)Field("warmStartedContacts").GetValue(reference)!
+@@ -190,7 +191,7 @@
+             && actual.LastAdaptiveGeometryWork == acceptedWork;
+         publish.Invoke(actual, null);
+         int bytes = actual.LastAdaptiveGeometryWork.NormalRowBytes;
+-        passed &= scratchAuthority && bytes == 88 && cases > 0 && reuses > 0 && overflows == 4
++        passed &= scratchAuthority && bytes == 64 && cases > 0 && reuses > 0 && overflows == 4
+             && Counter("adaptiveGeometryGapEvaluations") > 0
+             && ((GrainVector[])Field("adaptiveGeometryBowlNormals").GetValue(reference)!).Length == 0;
+ 
+@@ -264,8 +265,12 @@
+             var bRows = (Array)Field("sphereNormalRows").GetValue(oldBowl)!;
+             int count = (int)Field("workingPersistentContactCount").GetValue(bowl)!;
+             for (int index = 0; index < count; index++)
+-                foreach (string name in new[] { "A", "B", "Direction", "WallVelocity", "TargetRaw", "ImpulseRaw", "InverseMassRaw", "Prepared" })
++            {
++                foreach (string name in new[] { "A", "B", "Direction", "TargetRaw", "ImpulseRaw", "InverseMassRaw", "Prepared" })
+                     passed &= Equals(Row(name).GetValue(aRows.GetValue(index)), Row(name).GetValue(bRows.GetValue(index)));
++                passed &= ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(bowl)!)[index]
++                    == ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(oldBowl)!)[index];
++            }
+             passed &= ((long[])Field("persistentGaps").GetValue(bowl)!).SequenceEqual((long[])Field("persistentGaps").GetValue(oldBowl)!)
+                 && (int)Field("sphereBowlGeometryReuses").GetValue(bowl)! == (int)Field("sphereBowlGeometryReuses").GetValue(oldBowl)!;
+             bowlCases++;
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptivePreparationFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptivePreparationFixtures.cs
+@@ -352,7 +352,7 @@
+                 object normal = Activator.CreateInstance(access.RowType)!;
+                 access.Row("A").SetValue(normal, 0); access.Row("B").SetValue(normal, b);
+                 access.Row("ImpulseRaw").SetValue(normal, FixtureUnit);
+-                access.Row("WallVelocity").SetValue(normal, new GrainVector(-FixtureUnit, 0, 0));
++                access.Get<GrainVector[]>(world, "sphereNormalWallVelocities")[0] = new GrainVector(-FixtureUnit, 0, 0);
+                 access.Get<Array>(world, "sphereNormalRows").SetValue(normal, 0);
+                 access.Get<bool[]>(world, "frictionPrepared")[0] = true;
+                 Array.Clear(access.Get<GrainVector[]>(world, "candidateVelocity"));
+@@ -399,6 +399,8 @@
+                 passed &= access.Get<GrainVector[]>(actual, name).AsSpan().SequenceEqual(access.Get<GrainVector[]>(reference, name));
+             foreach (string name in new[] { "sphereTangentVelocity0", "sphereTangentVelocity1" })
+                 passed &= access.Get<GrainSphereTangentRow[]>(actual, name)[0].Impulse == access.Get<GrainSphereTangentRow[]>(reference, name)[0].Impulse;
++            passed &= access.Get<GrainVector[]>(actual, "sphereNormalWallVelocities")[0]
++                == access.Get<GrainVector[]>(reference, "sphereNormalWallVelocities")[0];
+             PreparationCheck(failures, $"friction-checked-order-{scenario}", passed); cases++;
+         }
+         return cases;
+@@ -436,6 +438,8 @@
+                 access.Row("InverseMassRaw").SetValue(row, PreparationNormalOracle(direction, b, out _));
+                 access.Row("Prepared").SetValue(row, true);
+                 actualRows.SetValue(row, slot); referenceRows.SetValue(row, slot);
++                access.Get<GrainVector[]>(actual, "sphereNormalWallVelocities")[slot]
++                    = access.Get<GrainVector[]>(reference, "sphereNormalWallVelocities")[slot] = default;
+                 actualGaps[slot] = referenceGaps[slot] = gap;
+                 var arm = direction * new GrainScalar(actual.RadiusRaw >> 16);
+                 foreach (var world in new[] { actual, reference })
+@@ -513,7 +517,7 @@
+                     {
+                         int slot = referenceRanks[rank]; object row = referenceRows.GetValue(slot)!;
+                         int a = (int)access.Row("A").GetValue(row)!, b = (int)access.Row("B").GetValue(row)!;
+-                        long speed = GrainVector.Dot((b >= 0 ? referenceVelocity[b] : (GrainVector)access.Row("WallVelocity").GetValue(row)!)
++                        long speed = GrainVector.Dot((b >= 0 ? referenceVelocity[b] : access.Get<GrainVector[]>(reference, "sphereNormalWallVelocities")[slot])
+                             - referenceVelocity[a], (GrainVector)access.Row("Direction").GetValue(row)!).Raw;
+                         if (speed >= (long)access.Row("TargetRaw").GetValue(row)!
+                             || checked(referenceGaps[slot] + (new GrainScalar(speed) * dt).Raw) >= h) continue;
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportFixtures.cs
+@@ -22,7 +22,7 @@
+         Type rowType = worldType.GetNestedType("GrainSphereNormalRow", BindingFlags.NonPublic)!;
+         FieldInfo RowField(string name) => rowType.GetField(name, flags)!;
+         var aField = RowField("A"); var bField = RowField("B"); var directionField = RowField("Direction");
+-        var wallField = RowField("WallVelocity"); var targetField = RowField("TargetRaw"); var impulseField = RowField("ImpulseRaw");
++        var targetField = RowField("TargetRaw"); var impulseField = RowField("ImpulseRaw");
+         var solve = worldType.GetMethod("SolveSphereNormal", flags)!;
+         var support = worldType.GetMethod("SolveAdaptiveSupport", flags)!;
+         long internalDepth = (long)worldType.GetField("InternalDepth", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue()!;
+@@ -36,6 +36,8 @@
+             var reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+             var actualRows = (Array)Field("sphereNormalRows").GetValue(actual)!;
+             var referenceRows = (Array)Field("sphereNormalRows").GetValue(reference)!;
++            var actualWalls = (GrainVector[])Field("sphereNormalWallVelocities").GetValue(actual)!;
++            var referenceWalls = (GrainVector[])Field("sphereNormalWallVelocities").GetValue(reference)!;
+             var actualVelocity = (GrainVector[])Field("candidateVelocity").GetValue(actual)!;
+             var referenceVelocity = (GrainVector[])Field("candidateVelocity").GetValue(reference)!;
+             var actualRanks = (int[])Field("activePersistent").GetValue(actual)!;
+@@ -55,7 +57,7 @@
+                 { 0 => GrainVector.UnitX, 1 => -GrainVector.UnitX, 2 => GrainVector.UnitY, _ => new(46341, 46341, 0) };
+                 object row = Activator.CreateInstance(rowType)!;
+                 aField.SetValue(row, a); bField.SetValue(row, b); directionField.SetValue(row, direction);
+-                wallField.SetValue(row, new GrainVector(0, s / 3, 0));
++                actualWalls[index] = referenceWalls[index] = new GrainVector(0, s / 3, 0);
+                 targetField.SetValue(row, random.Next(0, 13) * s + index % 2);
+                 impulseField.SetValue(row, index % 5 == 0 ? 512 * s : index % 3 == 0 ? 256 * s : 0L);
+                 var inverse = GrainScalar.One / (new GrainScalar(b >= 0 ? 2 * s : s) * GrainVector.Dot(direction, direction));
+@@ -99,7 +101,7 @@
+                     {
+                         int index = referenceRanks[rank]; object row = referenceRows.GetValue(index)!; fullChecks++;
+                         int a = (int)aField.GetValue(row)!, b = (int)bField.GetValue(row)!;
+-                        long speed = GrainVector.Dot((b >= 0 ? referenceVelocity[b] : (GrainVector)wallField.GetValue(row)!)
++                        long speed = GrainVector.Dot((b >= 0 ? referenceVelocity[b] : referenceWalls[index])
+                             - referenceVelocity[a], (GrainVector)directionField.GetValue(row)!).Raw;
+                         if (speed >= (long)targetField.GetValue(row)!
+                             || checked(referenceGaps[index] + (new GrainScalar(speed) * dt).Raw) >= -internalDepth / 2) continue;
+@@ -118,8 +120,11 @@
+                     && (int)Field("velocitySolveCount").GetValue(actual)! == (int)Field("velocitySolveCount").GetValue(reference)!
+                     && (long)Field("adaptiveSupportSolves").GetValue(actual)! == referenceSolves;
+                 for (int index = 0; index <= rows; index++)
++                {
+                     passed &= (long)impulseField.GetValue(actualRows.GetValue(index)!)!
+                         == (long)impulseField.GetValue(referenceRows.GetValue(index)!)!;
++                    passed &= actualWalls[index] == referenceWalls[index];
++                }
+             }
+         }
+         passed &= reducedCalls > 0 && clamped > 0 && dirtyChecks < fullChecks;
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportRosterFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportRosterFixtures.cs
+@@ -52,6 +52,7 @@
+             Access.Row("InverseMassRaw").SetValue(row, b >= 0 ? FixtureUnit / 2 : FixtureUnit);
+             Access.Row("Prepared").SetValue(row, true);
+             Access.Get<Array>(world, "sphereNormalRows").SetValue(row, slot);
++            Access.Get<GrainVector[]>(world, "sphereNormalWallVelocities")[slot] = default;
+             Access.Get<long[]>(world, "persistentGaps")[slot] = gap;
+             Access.Get<bool[]>(world, "adaptiveSupportDirty")[slot] = true;
+         }
+@@ -105,7 +106,10 @@
+             foreach (string name in new[] { "adaptiveSupportCacheValid", "adaptiveSupportTopologyValid", "adaptiveSupportVelocityTrackingValid" })
+                 same &= Access.Get<bool>(Actual, name) == Access.Get<bool>(Reference, name);
+             var actualRows = Access.Get<Array>(Actual, "sphereNormalRows"); var referenceRows = Access.Get<Array>(Reference, "sphereNormalRows");
+-            for (int slot = 0; slot < Count; slot++) same &= actualRows.GetValue(slot)!.Equals(referenceRows.GetValue(slot)!);
++            for (int slot = 0; slot < Count; slot++)
++                same &= actualRows.GetValue(slot)!.Equals(referenceRows.GetValue(slot)!)
++                    && Access.Get<GrainVector[]>(Actual, "sphereNormalWallVelocities")[slot]
++                        == Access.Get<GrainVector[]>(Reference, "sphereNormalWallVelocities")[slot];
+             return same;
+         }
+         internal bool Complete(bool expectedReuse, GrainScalar? dt = null, int newCount = 1, bool expectOverflow = false)
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportTrackingFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportTrackingFixtures.cs
+@@ -43,6 +43,8 @@
+         {
+             object row = Row(a, b, direction, target);
+             actualRows.SetValue(row, slot); referenceRows.SetValue(row, slot);
++            access.Get<GrainVector[]>(actual, "sphereNormalWallVelocities")[slot]
++                = access.Get<GrainVector[]>(reference, "sphereNormalWallVelocities")[slot] = default;
+             access.Get<long[]>(actual, "persistentGaps")[slot] = access.Get<long[]>(reference, "persistentGaps")[slot] = gap;
+         }
+         for (int rank = 0; rank < rows; rank++)
+@@ -77,7 +79,9 @@
+                 passed &= access.Get<long>(actual, name) == access.Get<long>(reference, name);
+             passed &= access.Get<int>(actual, "velocitySolveCount") == access.Get<int>(reference, "velocitySolveCount");
+             for (int rank = 0; rank < active; rank++)
+-                passed &= actualRows.GetValue(actualRanks[rank])!.Equals(referenceRows.GetValue(referenceRanks[rank])!);
++                passed &= actualRows.GetValue(actualRanks[rank])!.Equals(referenceRows.GetValue(referenceRanks[rank])!)
++                    && access.Get<GrainVector[]>(actual, "sphereNormalWallVelocities")[actualRanks[rank]]
++                        == access.Get<GrainVector[]>(reference, "sphereNormalWallVelocities")[referenceRanks[rank]];
+             return passed;
+         }
+         void Call(string name, GrainScalar dt, int expectedChecks = -1, int expectedCopies = -1, bool legacy = false)
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportUnionFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportUnionFixtures.cs
+@@ -64,7 +64,6 @@
+             object row = Activator.CreateInstance(Access.RowType)!;
+             Access.Row("A").SetValue(row, a); Access.Row("B").SetValue(row, b);
+             Access.Row("Direction").SetValue(row, direction); Access.Row("TargetRaw").SetValue(row, target);
+-            Access.Row("WallVelocity").SetValue(row, new GrainVector(0, FixtureUnit / 3, 0));
+             Access.Row("ImpulseRaw").SetValue(row, impulse);
+             Access.Row("InverseMassRaw").SetValue(row, (GrainScalar.One
+                 / (new GrainScalar(b >= 0 ? 2 * FixtureUnit : FixtureUnit) * GrainVector.Dot(direction, direction))).Raw);
+@@ -72,6 +71,7 @@
+             foreach (var world in new[] { Actual, Reference })
+             {
+                 Access.Get<Array>(world, "sphereNormalRows").SetValue(row, index);
++                Access.Get<GrainVector[]>(world, "sphereNormalWallVelocities")[index] = new GrainVector(0, FixtureUnit / 3, 0);
+                 Access.Get<long[]>(world, "persistentGaps")[index] = gap;
+                 Access.Get<bool[]>(world, "adaptiveSupportDirty")[index] = true;
+             }
+@@ -119,7 +119,9 @@
+             for (int rank = 0; rank < Active; rank++)
+             {
+                 int index = Access.Get<int[]>(Actual, "activePersistent")[rank];
+-                same &= a.GetValue(index)!.Equals(b.GetValue(index)!);
++                same &= a.GetValue(index)!.Equals(b.GetValue(index)!)
++                    && Access.Get<GrainVector[]>(Actual, "sphereNormalWallVelocities")[index]
++                        == Access.Get<GrainVector[]>(Reference, "sphereNormalWallVelocities")[index];
+             }
+             return same;
+         }
+--- a/src/Engine.Physics.RiceProbe/Program.SphereCcdFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.SphereCcdFixtures.cs
+@@ -223,7 +223,7 @@
+         var lateWork = late.LastAdaptiveWork; var lateDiagnostic = late.LastCcdSubdivisionDiagnostics;
+         var lateCoverage = late.LastAdaptiveCoverageWork;
+         var lateGeometry = late.LastAdaptiveGeometryWork;
+-        bool lateAtomic = prefixAccepted && (!adaptive || lateGeometry.NormalRowBytes == 88);
++        bool lateAtomic = prefixAccepted && (!adaptive || lateGeometry.NormalRowBytes == 64);
+         string? lateRefusal = null; int repeatedRefusals = 0;
+         for (int attempt = 0; attempt < 3; attempt++)
+         {
+--- a/src/Engine.Physics.RiceProbe/Program.SphereRowFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.SphereRowFixtures.cs
+@@ -88,6 +88,8 @@
+             Row("ImpulseRaw").SetValue(row, index % 3 == 0 ? 0L : 2 * s);
+             Row("TargetRaw").SetValue(row, index % 5 == 0 ? -4 * s : 3 * s);
+             actualRows.SetValue(row, index); referenceRows.SetValue(row, index);
++            ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(actual)!)[index]
++                = ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(reference)!)[index] = default;
+             foreach (var world in new[] { actual, reference })
+             {
+                 ((int[])Field("activePersistent").GetValue(world)!)[rank] = index;
+@@ -129,7 +131,7 @@
+             int a = (int)Row("A").GetValue(normal)!, b = (int)Row("B").GetValue(normal)!;
+             if (((long[])Field("persistentGaps").GetValue(reference)!)[index] <= slop)
+             {
+-                var wall = (GrainVector)Row("WallVelocity").GetValue(normal)!;
++                var wall = ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(reference)!)[index];
+                 GrainScalar Speed(GrainSphereTangentRow axis) => GrainVector.Dot((b >= 0 ? velocity[b] : wall) - velocity[a], axis.Direction)
+                     + (b >= 0 ? GrainVector.Dot(omega[b], axis.JacobianB) : GrainScalar.Zero) - GrainVector.Dot(omega[a], axis.JacobianA);
+                 t0[index].Impulse -= Speed(t0[index]) * t0[index].InverseMass;
+@@ -151,6 +153,8 @@
+             for (int index = 0; index < rows; index++) passed &= a[index].Impulse == r[index].Impulse;
+         }
+         passed &= (int)Field("velocitySolveCount").GetValue(actual)! == (int)Field("velocitySolveCount").GetValue(reference)!;
++        passed &= ((GrainVector[])Field("sphereNormalWallVelocities").GetValue(actual)!).AsSpan()
++            .SequenceEqual((GrainVector[])Field("sphereNormalWallVelocities").GetValue(reference)!);
+         int eligible = (int)Field("sphereFrictionCount").GetValue(actual)!;
+         passed &= eligible > 0 && eligible < rows;
+         return new(passed, applyCases, rows, eligible);

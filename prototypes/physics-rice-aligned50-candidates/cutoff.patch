@@ -1,0 +1,81 @@
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCutoffArithmetic.cs
+@@ -0,0 +1,45 @@
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    private static bool TryAdaptiveSupportCutoffWithStep(long target, long gap, GrainScalar dt,
++        long divisor, out long cutoff)
++    {
++        // Keep the established exact dyadic path and its overflow behavior.
++        if (divisor != 0) return TryAdaptiveSupportCutoffDivisor(target, gap, divisor, out cutoff);
++        cutoff = 0;
++        if (dt.Raw <= 0 || dt.Raw > S
++            || gap < long.MinValue + AdaptiveSupportMaximumSafeSpeed
++            || gap > long.MaxValue - AdaptiveSupportMaximumSafeSpeed) return false;
++        try
++        {
++            long limit = checked(-InternalDepth / 2 - gap);
++            // RNE(v*D/S)<L iff v*D < S*L-S/2+(L&1).
++            // D is positive; signed ceil(N/D) is trunc0 plus one only for r>0.
++            long numerator = checked(checked(S * limit - S / 2) + (limit & 1));
++            long boundary = Math.DivRem(numerator, dt.Raw, out long remainder);
++            if (remainder > 0) boundary = checked(boundary + 1);
++            cutoff = Math.Min(target, boundary);
++            return true;
++        }
++        catch (OverflowException)
++        {
++            // A speculative preparation may never introduce a rejection.
++            // The unchanged predicate retains target short-circuit and checked order.
++            return false;
++        }
++    }
++
++    private void PrepareAdaptiveSupportCutoffWithStep(int index, long divisor, GrainScalar dt)
++    {
++        if (divisor != 0)
++        {
++            PrepareAdaptiveSupportCutoffWithDivisor(index, divisor);
++            return;
++        }
++        adaptiveSupportCutoffValid[index] = TryAdaptiveSupportCutoffWithStep(sphereNormalRows[index].TargetRaw,
++            persistentGaps[index], dt, divisor, out adaptiveSupportCutoff[index]);
++        // SupportCutoffDivisorReuses continues to count only the old dyadic
++        // divisor sharing; these non-dyadic preparations do not increment it.
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+@@ -78,9 +78,9 @@
+     }
+ 
+     private static bool TryAdaptiveSupportCutoff(long target, long gap, GrainScalar dt, out long cutoff)
+-        // S is a power of two: every positive power-of-two step <=S divides
+-        // it exactly. Invalid steps retain the original false/fallback path.
+-        => TryAdaptiveSupportCutoffDivisor(target, gap, SphereGapSpeedScale(dt), out cutoff);
++        // Preserve the dyadic divisor path; admit other bounded positive
++        // steps through an exact integer cutoff, retaining the old fallback.
++        => TryAdaptiveSupportCutoffWithStep(target, gap, dt, SphereGapSpeedScale(dt), out cutoff);
+ 
+     private static bool TryAdaptiveSupportCutoffDivisor(long target, long gap, long divisor, out long cutoff)
+     {
+@@ -276,7 +276,7 @@
+                         ref var row = ref sphereNormalRows[index];
+                         if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
+                             && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
+-                        if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
++                        if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithStep(index, cutoffDivisor, dt);
+                         adaptiveSupportDirty[index] = false;
+                         adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+                         adaptiveSupportRowChecks++;
+@@ -342,7 +342,7 @@
+             {
+                 int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
+                 if (pass != 0 && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
+-                if (pass == 0) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
++                if (pass == 0) PrepareAdaptiveSupportCutoffWithStep(index, cutoffDivisor, dt);
+                 adaptiveSupportDirty[index] = false;
+                 adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+                 adaptiveSupportRowChecks++;

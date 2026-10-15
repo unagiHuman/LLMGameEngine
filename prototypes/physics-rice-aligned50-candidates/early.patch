@@ -1,0 +1,38 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCandidates.cs
+@@ -471,6 +471,19 @@
+         adaptivePairQueue[adaptiveQueueCount++] = slot;
+     }
+ 
++    private bool AdaptiveWarmPredictionArithmeticSafe(int a, int b)
++    {
++        // Each component in [-2^25,2^25), dt in [0,S]. With axisNear,
++        // |delta_i|<2^15, |move_i|<=2^26, every projected square is <2^56
++        // and the wide dot*S is <2^59. Original prediction cannot throw.
++        const long limit = 1L << 25;
++        var va = candidateVelocity[a]; var vb = candidateVelocity[b];
++        ulong range = unchecked((ulong)(va.XRaw + limit) | (ulong)(va.YRaw + limit)
++            | (ulong)(va.ZRaw + limit) | (ulong)(vb.XRaw + limit)
++            | (ulong)(vb.YRaw + limit) | (ulong)(vb.ZRaw + limit));
++        return range < (1UL << 26) && unchecked((ulong)adaptiveDiscoveryStep.Raw) <= (ulong)S;
++    }
++
+     private void RecheckAdaptivePair(int slot, ref int tests)
+     {
+         adaptivePairRechecks++;
+@@ -480,6 +493,15 @@
+         bool axisNear = Math.Abs(delta.XRaw) <= reach + 4 && Math.Abs(delta.YRaw) <= reach + 4 && Math.Abs(delta.ZRaw) <= reach + 4;
+         ulong? currentSquare = axisNear ? Squared(delta) : null;
+         bool currentContact = axisNear && currentSquare.GetValueOrDefault() <= (ulong)(reach * reach);
++        // Only bypass pure prediction arithmetic after proving that its old
++        // checked operations cannot reject. Unknown slots retain the old order.
++        if (!currentContact && axisNear && pair.ContactSlot >= 0
++            && AdaptiveWarmPredictionArithmeticSafe(a, b)
++            && PersistentPairDriftValid(pair.ContactSlot, delta))
++        {
++            reusedManifolds++; ActivatePersistent(pair.ContactSlot);
++            SetAdaptiveActive(slot, AdaptivePairState.Active); return;
++        }
+         bool futureContact = false;
+         if (!futureContact && !currentContact)
+         {

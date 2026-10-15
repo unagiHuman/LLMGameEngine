@@ -1,0 +1,15 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -302,9 +302,10 @@
+ 
+     private bool QueryAdaptiveCoverageDomain(int body, ref bool added)
+     {
+-        int index = 0;
++        // Append only changes pair membership/roster, never the tree.
++        int index = 0, treeCount = adaptiveCoverageTreeCount;
+         ref readonly var domain = ref adaptiveCoverageDomains[body];
+-        while (index < adaptiveCoverageTreeCount)
++        while (index < treeCount)
+         {
+             ref readonly var node = ref adaptiveCoverageTree[index];
+             adaptiveCoverageNodeVisits++;

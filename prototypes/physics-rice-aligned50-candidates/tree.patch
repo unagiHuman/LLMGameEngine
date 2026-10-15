@@ -1,0 +1,48 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveCoverage.cs
+@@ -276,6 +276,9 @@
+             node.Bounds.Include(adaptiveCoverageTree[node.Right].Bounds.Minimum, 0);
+             node.Bounds.Include(adaptiveCoverageTree[node.Right].Bounds.Maximum, 0);
+         }
++        // Children and their bounds are complete. Preorder storage lets
++        // query skip this entire subtree without a traversal stack.
++        node.Left = adaptiveCoverageTreeCount;
+         return index;
+     }
+ 
+@@ -299,17 +302,16 @@
+ 
+     private bool QueryAdaptiveCoverageDomain(int body, ref bool added)
+     {
+-        int stackCount = 0;
+-        adaptiveCoverageQueryStack[stackCount++] = 0;
++        int index = 0;
+         ref readonly var domain = ref adaptiveCoverageDomains[body];
+-        while (stackCount != 0)
+-        {
+-            int index = adaptiveCoverageQueryStack[--stackCount];
++        while (index < adaptiveCoverageTreeCount)
++        {
+             ref readonly var node = ref adaptiveCoverageTree[index];
+             adaptiveCoverageNodeVisits++;
+             if (node.Body >= 0) adaptiveCoverageLeafVisits++;
+             if (node.Body >= 0 && node.Body != body) adaptiveCoveragePairTests++;
+-            if (!AdaptiveCoverageBoundsOverlap(in domain, in node.Bounds)) continue;
++            if (!AdaptiveCoverageBoundsOverlap(in domain, in node.Bounds))
++            { index = node.Left; continue; }
+             if (node.Body >= 0)
+             {
+                 // This inclusive leaf gate has already proved domain overlap.
+@@ -317,10 +319,10 @@
+                 // the later row phases canonically. No hit buffer is required.
+                 if (node.Body != body && !AppendAdaptiveDomainPair(body, node.Body, ref added))
+                     return false;
++                index++;
+                 continue;
+             }
+-            adaptiveCoverageQueryStack[stackCount++] = node.Right;
+-            adaptiveCoverageQueryStack[stackCount++] = node.Left;
++            index++;
+         }
+         return true;
+     }

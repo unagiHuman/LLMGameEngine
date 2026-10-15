@@ -1,0 +1,58 @@
+--- /dev/null
++++ b/src/Engine.Physics/Grains/RiceGrainFixed50GapArithmetic.cs
+@@ -0,0 +1,38 @@
++namespace Engine.Physics.Grains;
++
++public sealed partial class RiceGrainWorld
++{
++    private static bool TrySphereGapTargetFixed50(long gap, GrainScalar dt, out GrainScalar target)
++    {
++        target = default;
++        // The original -gap and checked(-gap*S), abs and final sign are all
++        // safe here. Every other input retains the original expression/order.
++        if (gap <= 0 || gap > long.MaxValue / S) return false;
++        long numerator = checked(gap * S), quotient;
++        switch (dt.Raw)
++        {
++            case 20: quotient = numerator / 20; break;
++            case 21: quotient = numerator / 21; break;
++            case 40: quotient = numerator / 40; break;
++            case 41: quotient = numerator / 41; break;
++            case 81: quotient = numerator / 81; break;
++            case 82: quotient = numerator / 82; break;
++            case 163: quotient = numerator / 163; break;
++            case 164: quotient = numerator / 164; break;
++            case 327: quotient = numerator / 327; break;
++            case 328: quotient = numerator / 328; break;
++            case 655: quotient = numerator / 655; break;
++            case 656: quotient = numerator / 656; break;
++            case 1310: quotient = numerator / 1310; break;
++            case 1311: quotient = numerator / 1311; break;
++            default: return false;
++        }
++        // Constant quotients let the JIT lower each division independently.
++        // q*D<=numerator, so the exact remainder cannot overflow or be negative.
++        long remainder = checked(numerator - checked(quotient * dt.Raw));
++        if (remainder > dt.Raw - remainder || remainder == dt.Raw - remainder && (quotient & 1) != 0)
++            quotient = checked(quotient + 1);
++        target = F(-quotient);
++        return true;
++    }
++}
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -35,8 +35,12 @@
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+     private static GrainScalar SphereGapTarget(long gap, GrainScalar dt, long speedScale)
+         // S/dt is integral for the CCD dyadic intervals: no quotient remainder
+-        // or rounding exists. Keep the general arithmetic for any other dt.
+-        => speedScale != 0 && gap <= long.MaxValue / S ? F(checked(-gap * speedScale)) : -F(gap) / dt;
++        // or rounding exists. Other admitted 50 Hz steps use exact constant quotients.
++    {
++        if (speedScale != 0 && gap <= long.MaxValue / S) return F(checked(-gap * speedScale));
++        if (TrySphereGapTargetFixed50(gap, dt, out var target)) return target;
++        return -F(gap) / dt;
++    }
+ 
+     private void PrepareSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
+     {
