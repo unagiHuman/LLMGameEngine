@@ -30,6 +30,7 @@ public sealed partial class RiceGrainWorld
 
     private void BeginAdaptiveSupport()
     {
+        adaptiveSupportUnionPassActive = false;
         if (adaptiveSupportHeads.Length == 0)
         {
             adaptiveSupportHeads = new int[Count];
@@ -159,6 +160,9 @@ public sealed partial class RiceGrainWorld
             ref var row = ref sphereNormalRows[index];
             int rank = adaptiveSupportRanks[index];
             if (rank > currentRank) SeedAdaptiveSupport(adaptiveSupportCurrent, rank);
+            // Only pass-time first changes participate. Entry comparison uses
+            // currentRank=-1 before this scratch lifetime and remains unchanged.
+            if (adaptiveSupportUnionPassActive && currentRank >= 0) RecordAdaptiveSupportUnionRank(rank);
             index = body == row.A ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
         }
     }
@@ -194,129 +198,138 @@ public sealed partial class RiceGrainWorld
 
     private void SolveAdaptiveSupportCoreWithRoster(GrainScalar dt, bool trackVelocity, int newCount, bool rosterPrepared)
     {
-        if (adaptiveSupportStepRaw != dt.Raw)
+        adaptiveSupportUnionPassActive = false;
+        try
         {
-            adaptiveSupportStepRaw = dt.Raw;
-            adaptiveSupportCacheValid = false;
-            adaptiveSupportTopologyValid = false;
-            ResetAdaptiveSupportVelocityTracking(false);
-        }
-        bool reuseRoster = ConsumeAdaptiveSupportRosterReceipt(dt, newCount, rosterPrepared);
-        // Full preparation changes every row and velocity. Sequential rank
-        // visits are cheaper there than a dense adjacency work queue; after
-        // pass1, skip gates whose dependencies stayed safe and unchanged.
-        if (!adaptiveSupportCacheValid)
-        {
-            adaptiveSupportTopologyValid = false;
-            SolveDenseAdaptiveSupport(dt);
-            ResetAdaptiveSupportVelocityTracking(trackVelocity);
-            return;
-        }
-        bool reuseTrackedVelocities = trackVelocity && adaptiveSupportVelocityTrackingValid;
-        BeginAdaptiveSupportTopology();
-        long cutoffDivisor = SphereGapSpeedScale(dt);
-        Array.Clear(adaptiveSupportCurrent); Array.Clear(adaptiveSupportNext);
-        if (reuseRoster) PrepareAdaptiveSupportRosterFromReceipt(newCount);
-        else for (int rank = 0; rank < activePersistentCount; rank++)
-        {
-            int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
-            adaptiveSupportRanks[index] = rank;
-            // Local updates only add slots with stable endpoint keys. Reuse
-            // their adjacency, but refresh ranks after every canonical insert.
-            // Chain order supplies a bitset union, never the solve order.
-            if (adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration)
+            if (adaptiveSupportStepRaw != dt.Raw)
             {
-                adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
-                if (row.B >= 0)
-                { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
-                adaptiveSupportTopologyMembership[index] = adaptiveSupportTopologyGeneration;
-                if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyBuildRows++;
+                adaptiveSupportStepRaw = dt.Raw;
+                adaptiveSupportCacheValid = false;
+                adaptiveSupportTopologyValid = false;
+                ResetAdaptiveSupportVelocityTracking(false);
             }
-            else if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyReuseRows++;
-            if (!adaptiveSupportCacheValid || adaptiveSupportDirty[index] || adaptiveSupportUnsafe[index]
-                || AdaptiveSupportGateChanged(index))
-                SeedAdaptiveSupport(adaptiveSupportCurrent, rank);
-        }
-        adaptiveSupportGraphRows += activePersistentCount;
-        if (adaptiveSupportCacheValid)
-        {
-            if (reuseTrackedVelocities) CompareAdaptiveSupportTouchedVelocities();
+            bool reuseRoster = ConsumeAdaptiveSupportRosterReceipt(dt, newCount, rosterPrepared);
+            // Full preparation changes every row and velocity. Sequential rank
+            // visits are cheaper there than a dense adjacency work queue; after
+            // pass1, skip gates whose dependencies stayed safe and unchanged.
+            if (!adaptiveSupportCacheValid)
+            {
+                adaptiveSupportTopologyValid = false;
+                SolveDenseAdaptiveSupport(dt);
+                ResetAdaptiveSupportVelocityTracking(trackVelocity);
+                return;
+            }
+            bool reuseTrackedVelocities = trackVelocity && adaptiveSupportVelocityTrackingValid;
+            BeginAdaptiveSupportTopology();
+            long cutoffDivisor = SphereGapSpeedScale(dt);
+            Array.Clear(adaptiveSupportCurrent); Array.Clear(adaptiveSupportNext);
+            if (reuseRoster) PrepareAdaptiveSupportRosterFromReceipt(newCount);
+            else for (int rank = 0; rank < activePersistentCount; rank++)
+            {
+                int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
+                adaptiveSupportRanks[index] = rank;
+                // Local updates only add slots with stable endpoint keys. Reuse
+                // their adjacency, but refresh ranks after every canonical insert.
+                // Chain order supplies a bitset union, never the solve order.
+                if (adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration)
+                {
+                    adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
+                    if (row.B >= 0)
+                    { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
+                    adaptiveSupportTopologyMembership[index] = adaptiveSupportTopologyGeneration;
+                    if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyBuildRows++;
+                }
+                else if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyReuseRows++;
+                if (!adaptiveSupportCacheValid || adaptiveSupportDirty[index] || adaptiveSupportUnsafe[index]
+                    || AdaptiveSupportGateChanged(index))
+                    SeedAdaptiveSupport(adaptiveSupportCurrent, rank);
+            }
+            adaptiveSupportGraphRows += activePersistentCount;
+            if (adaptiveSupportCacheValid)
+            {
+                if (reuseTrackedVelocities) CompareAdaptiveSupportTouchedVelocities();
+                else
+                {
+                    for (int body = 0; body < Count; body++)
+                    {
+                        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityBodyChecks++;
+                        if (candidateVelocity[body] != adaptiveSupportLastVelocity[body])
+                            InvalidateAdaptiveSupportBody(body, -1);
+                    }
+                }
+            }
+
+            int words = (activePersistentCount + 63) / 64;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                Array.Clear(adaptiveSupportChangedBody); adaptiveSupportChangedCount = 0;
+                BeginAdaptiveSupportUnionPass(words);
+                bool changed = false;
+                for (int word = 0; word < words; word++)
+                    // Reload the word after each row: an impulse can insert a later
+                    // neighbor into the same word during this pass.
+                    while (adaptiveSupportCurrent[word] != 0)
+                    {
+                        int bit = BitOperations.TrailingZeroCount(adaptiveSupportCurrent[word]);
+                        adaptiveSupportCurrent[word] &= ~(1UL << bit);
+                        int rank = (word << 6) + bit, index = activePersistent[rank];
+                        ref var row = ref sphereNormalRows[index];
+                        if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
+                            && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
+                        if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
+                        adaptiveSupportDirty[index] = false;
+                        adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+                        adaptiveSupportRowChecks++;
+                        long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
+                            - candidateVelocity[row.A], row.Direction).Raw;
+                        bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+                        adaptiveSupportUnsafe[index] = unsafeRow;
+                        if (!unsafeRow) continue;
+                        // Even a clamped/no-change solve is repeated by the full
+                        // scan if any other impulse changes. Retain that work too.
+                        SeedAdaptiveSupport(adaptiveSupportNext, rank);
+                        long before = row.ImpulseRaw;
+                        SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
+                        if (row.ImpulseRaw == before) continue;
+                        changed = true;
+                        InvalidateAdaptiveSupportBody(row.A, rank);
+                        if (row.B >= 0) InvalidateAdaptiveSupportBody(row.B, rank);
+                    }
+                if (!changed) { adaptiveSupportUnionPassActive = false; break; }
+                // Both paths visit the same incident union at final pass generations.
+                // Unsafe Next seeds remain above; only duplicate linked traversal is
+                // replaced. Pass4 still performs this invalidation for the next call.
+                if (adaptiveSupportUnionPassActive) CompleteAdaptiveSupportUnionPass(words);
+                else for (int at = 0; at < adaptiveSupportChangedCount; at++)
+                {
+                    int body = adaptiveSupportChangedBodies[at];
+                    for (int index = adaptiveSupportHeads[body]; index >= 0;)
+                    {
+                        AuditAdaptiveSupportUnionLegacyVisit();
+                        ref var row = ref sphereNormalRows[index];
+                        if (AdaptiveSupportGateChanged(index)) SeedAdaptiveSupport(adaptiveSupportNext, adaptiveSupportRanks[index]);
+                        index = body == row.A ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
+                    }
+                }
+                adaptiveSupportUnionPassActive = false;
+                (adaptiveSupportCurrent, adaptiveSupportNext) = (adaptiveSupportNext, adaptiveSupportCurrent);
+                Array.Clear(adaptiveSupportNext);
+            }
+            // Pending gate generations and still-unsafe slots survive for the next
+            // local update. Full row preparation invalidates the whole cache.
+            if (reuseTrackedVelocities) CopyAdaptiveSupportTouchedVelocities();
             else
             {
-                for (int body = 0; body < Count; body++)
-                {
-                    if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityBodyChecks++;
-                    if (candidateVelocity[body] != adaptiveSupportLastVelocity[body])
-                        InvalidateAdaptiveSupportBody(body, -1);
-                }
+                candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
+                if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityCopyBodies += Count;
+                ResetAdaptiveSupportVelocityTracking(trackVelocity);
             }
+            adaptiveSupportRosterRankedCount = trackVelocity ? activePersistentCount : 0;
+            adaptiveSupportCacheValid = true;
+            // Support only increases normal impulse; existing tangents remain in
+            // its Coulomb circle. End relaxation still removes bias and clamps.
         }
-
-        int words = (activePersistentCount + 63) / 64;
-        for (int pass = 0; pass < 4; pass++)
-        {
-            Array.Clear(adaptiveSupportChangedBody); adaptiveSupportChangedCount = 0;
-            bool changed = false;
-            for (int word = 0; word < words; word++)
-                // Reload the word after each row: an impulse can insert a later
-                // neighbor into the same word during this pass.
-                while (adaptiveSupportCurrent[word] != 0)
-                {
-                    int bit = BitOperations.TrailingZeroCount(adaptiveSupportCurrent[word]);
-                    adaptiveSupportCurrent[word] &= ~(1UL << bit);
-                    int rank = (word << 6) + bit, index = activePersistent[rank];
-                    ref var row = ref sphereNormalRows[index];
-                    if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
-                        && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
-                    if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
-                    adaptiveSupportDirty[index] = false;
-                    adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
-                    adaptiveSupportRowChecks++;
-                    long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
-                        - candidateVelocity[row.A], row.Direction).Raw;
-                    bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
-                    adaptiveSupportUnsafe[index] = unsafeRow;
-                    if (!unsafeRow) continue;
-                    // Even a clamped/no-change solve is repeated by the full
-                    // scan if any other impulse changes. Retain that work too.
-                    SeedAdaptiveSupport(adaptiveSupportNext, rank);
-                    long before = row.ImpulseRaw;
-                    SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
-                    if (row.ImpulseRaw == before) continue;
-                    changed = true;
-                    InvalidateAdaptiveSupportBody(row.A, rank);
-                    if (row.B >= 0) InvalidateAdaptiveSupportBody(row.B, rank);
-                }
-            if (!changed) break;
-            // Defer visited-row invalidation until the pass ends. Compare the
-            // gate generations so rows tested after the Body's last change do
-            // not need another check. Pending generations also survive pass4.
-            for (int at = 0; at < adaptiveSupportChangedCount; at++)
-            {
-                int body = adaptiveSupportChangedBodies[at];
-                for (int index = adaptiveSupportHeads[body]; index >= 0;)
-                {
-                    ref var row = ref sphereNormalRows[index];
-                    if (AdaptiveSupportGateChanged(index)) SeedAdaptiveSupport(adaptiveSupportNext, adaptiveSupportRanks[index]);
-                    index = body == row.A ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
-                }
-            }
-            (adaptiveSupportCurrent, adaptiveSupportNext) = (adaptiveSupportNext, adaptiveSupportCurrent);
-            Array.Clear(adaptiveSupportNext);
-        }
-        // Pending gate generations and still-unsafe slots survive for the next
-        // local update. Full row preparation invalidates the whole cache.
-        if (reuseTrackedVelocities) CopyAdaptiveSupportTouchedVelocities();
-        else
-        {
-            candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
-            if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityCopyBodies += Count;
-            ResetAdaptiveSupportVelocityTracking(trackVelocity);
-        }
-        adaptiveSupportRosterRankedCount = trackVelocity ? activePersistentCount : 0;
-        adaptiveSupportCacheValid = true;
-        // Support only increases normal impulse; existing tangents remain in
-        // its Coulomb circle. End relaxation still removes bias and clamps.
+        finally { adaptiveSupportUnionPassActive = false; }
     }
 
     private void SolveDenseAdaptiveSupport(GrainScalar dt)

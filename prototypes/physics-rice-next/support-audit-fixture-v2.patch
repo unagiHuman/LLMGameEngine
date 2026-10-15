@@ -1,0 +1,13 @@
+--- a/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportUnionFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.AdaptiveSupportUnionFixtures.cs
+@@ -298,8 +298,8 @@
+         // public authority retention separately from the proved private-path
+         // failure above. The report explicitly records whether this scene
+         // actually reached union work inside the rejected outer Step.
+-        var body = new FixtureBody(new(64 * s - 3 * s / 4, 20 * s, 0), new(0, 0, s), new(20 * s, 0, 0));
+-        byte[] input = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive, [body]);
++        var refusedBody = new FixtureBody(new(64 * s - 3 * s / 4, 20 * s, 0), new(0, 0, s), new(20 * s, 0, 0));
++        byte[] input = ColdSphereSnapshot(RiceSolverMode.SphereAdaptive, [refusedBody]);
+         var late = RiceGrainWorld.Load(input); var lateReference = RiceGrainWorld.Load(input);
+         access.Set(late, "adaptiveSupportUnionEnabled", true);
+         int accepted = 0;

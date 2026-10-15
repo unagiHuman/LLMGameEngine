@@ -1,0 +1,57 @@
+--- a/src/Engine.Physics.RiceProbe/Program.MortonPackedFixtures.cs
++++ b/src/Engine.Physics.RiceProbe/Program.MortonPackedFixtures.cs
+@@ -1,4 +1,6 @@
+ using System.Numerics;
++using System.Reflection;
++using System.Diagnostics.CodeAnalysis;
+ using System.Text.Json;
+ using System.Text.Json.Serialization;
+ using Engine.Physics.Grains;
+@@ -7,11 +9,18 @@
+ internal partial class MortonPackedJson:JsonSerializerContext { }
+ internal static partial class Program
+ {
++    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification="Fixed private GrainSweepBox fields from the known Rice world scratch arrays in this focused diagnostic.")]
+     private static int RunMortonPackedFixtures(string output)
+     {
+         var fail=new List<string>();int cases=0,overflows=0;var access=new PreparationAccess();
+         void Check(string label,bool ok){if(!ok)fail.Add(label);}
+-        uint Key(GrainSweepBox box,long[] lo,long[] range)
++        void SetBox(RiceGrainWorld world,int i,GrainVector minimum,GrainVector maximum)
++        {
++            var array=access.Get<Array>(world,"adaptiveCoverageDomains");object box=array.GetValue(i)!;
++            box.GetType().GetField("Minimum",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(box,minimum);
++            box.GetType().GetField("Maximum",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(box,maximum);array.SetValue(box,i);
++        }
++        uint Key((GrainVector Minimum,GrainVector Maximum) box,long[] lo,long[] range)
+         {
+             long[] c=[checked(box.Minimum.XRaw+box.Maximum.XRaw),checked(box.Minimum.YRaw+box.Maximum.YRaw),checked(box.Minimum.ZRaw+box.Maximum.ZRaw)];
+             uint[] q=new uint[3];for(int axis=0;axis<3;axis++)q[axis]=range[axis]==0?0:(uint)(((BigInteger)c[axis]-lo[axis])*1023/range[axis]);
+@@ -20,14 +29,14 @@
+         foreach(int count in new[]{1,2,3,7,31,64,65,127,129,1000})
+         {
+             var a=access.World(count);var b=access.World(count);access.Set(b,"adaptiveMortonPackedEnabled",true);
+-            var da=access.Get<GrainSweepBox[]>(a,"adaptiveCoverageDomains");var db=access.Get<GrainSweepBox[]>(b,"adaptiveCoverageDomains");
++            var da=new (GrainVector Minimum,GrainVector Maximum)[count];
+             for(int variant=0;variant<3;variant++)
+             {
+                 long[] lo=[long.MaxValue,long.MaxValue,long.MaxValue],hi=[long.MinValue,long.MinValue,long.MinValue];
+                 for(int i=0;i<count;i++)
+                 {
+                     long x=variant==0?17:(i*7919L%127-63)*100,y=variant==0?-5:(i*3571L%97-48)*100,z=variant<2?0:(i*1013L%83-41)*100;
+-                    da[i]=db[i]=new(){Minimum=new(x,y,z),Maximum=new(x+(i%3),y+(i%5),z+(i%7))};
++                    da[i]=(new(x,y,z),new(x+(i%3),y+(i%5),z+(i%7)));SetBox(a,i,da[i].Minimum,da[i].Maximum);SetBox(b,i,da[i].Minimum,da[i].Maximum);
+                     long[] c=[2*x+i%3,2*y+i%5,2*z+i%7];for(int axis=0;axis<3;axis++){lo[axis]=Math.Min(lo[axis],c[axis]);hi[axis]=Math.Max(hi[axis],c[axis]);}
+                 }
+                 long[] range=[hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]];
+@@ -45,8 +54,8 @@
+             var a=access.World(2);var b=access.World(2);access.Set(b,"adaptiveMortonPackedEnabled",true);
+             foreach(var world in new[]{a,b})
+             {
+-                var domains=access.Get<GrainSweepBox[]>(world,"adaptiveCoverageDomains");long x=kind==0?long.MaxValue:kind==1?long.MinValue/2:0,y=kind==0?0:kind==1?long.MaxValue/2:1L<<59;
+-                domains[0]=new(){Minimum=new(x,0,0),Maximum=new(x,0,0)};domains[1]=new(){Minimum=new(y,0,0),Maximum=new(y,0,0)};
++                long x=kind==0?long.MaxValue:kind==1?long.MinValue/2:0,y=kind==0?0:kind==1?long.MaxValue/2:1L<<59;
++                SetBox(world,0,new(x,0,0),new(x,0,0));SetBox(world,1,new(y,0,0),new(y,0,0));
+             }
+             byte[] saved=a.Save();string? ea=PreparationError(()=>access.Invoke(a,"BuildAdaptiveCoverageTree")),eb=PreparationError(()=>access.Invoke(b,"BuildAdaptiveCoverageTree"));
+             Check("overflow-"+kind,ea==nameof(OverflowException)&&ea==eb&&a.Save().AsSpan().SequenceEqual(saved)&&b.Save().AsSpan().SequenceEqual(saved)

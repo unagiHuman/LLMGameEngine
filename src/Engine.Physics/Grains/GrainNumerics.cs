@@ -17,7 +17,11 @@ internal readonly record struct GrainScalar(long Raw)
     internal static long Round(long value)
     {
         long floor = value >> 16, remainder = value & (Scale - 1);
-        return checked(floor + (remainder > Scale / 2 || remainder == Scale / 2 && (floor & 1) != 0 ? 1 : 0));
+        // floor is in [-2^47,2^47-1], remainder in [0,65535].
+        // Carry becomes one above half, or at half with an odd floor.
+        // Its numerator is in [32767,98303], so no addition can overflow.
+        long carry = unchecked((remainder + Scale / 2 - 1 + (floor & 1)) >> 16);
+        return checked(floor + carry);
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static GrainScalar operator +(GrainScalar a, GrainScalar b) => new(checked(a.Raw + b.Raw));

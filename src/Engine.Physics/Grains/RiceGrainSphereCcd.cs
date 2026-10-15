@@ -297,6 +297,7 @@ public sealed partial class RiceGrainWorld
 
     private void StepSphereCcd(bool toss)
     {
+        ResetAdaptiveSupportUnionWork();
         BeginCcdSubdivisionDiagnostics();
         long total = ProfileStamp(), integration = 0, preparation = 0, velocityTime = 0, positionTime = 0, geometry = 0;
         long coverageTime = 0, discoveryTime = 0, rowsTime = 0;

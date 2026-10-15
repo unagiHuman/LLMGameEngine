@@ -1,5 +1,7 @@
 # 残留負荷3候補の比較結果（2026-10-15 JST）
 
+続く未検証候補の結果は[丸めと支持管理の追加削減](physics-rice-next-progress.md)へ。
+
 **JIT対象を3関数追加する変更だけを採用した。両端証明予算と法線分類共有は見送る。64Hzは未達。** [事前契約](../spec/physics-rice-priority-v1.md)／[再構成patch・入口](../prototypes/physics-rice-priority/README.md)／[集計JSON](../prototypes/physics-rice-priority/results.json)。親`46ff73ced2307af1cbd245b2b25b7a8d13c2c118`の通常216 C#／7設定から開始し、最終通常版の差は3属性だけ。ファイル数・設定・数値演算・保存形式・公開APIは同じ。
 
 各候補を優先順に、独立processのOFF→ON→ON→OFF、各元入力2回ずつの8reportで比較した。元二W09のwarmを保持し、warm32→元入力再Load→measured32、各自Replay32／Load16suffix、全Save gzipと独立499,500pair＋鍋／床oracleを時計外で確認。primaryは`CollectTimings=false`、直接型付きStep(bool)の外時計。最初のwarm Stepとwarm32合計も別記録した。最初のStepはアプリ起動／World生成の全費用ではない。

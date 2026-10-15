@@ -35,7 +35,7 @@ internal static partial class Program
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures"];
+        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures", "--support-union-fixtures", "--round-carry-fixtures"];
         var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", .. switches], StringComparer.Ordinal);
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
@@ -73,6 +73,20 @@ internal static partial class Program
         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+        if (flags.ContainsKey("--support-union-fixtures"))
+        {
+            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+                || ccdDiagnostics || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--support-union-fixtures"))
+                throw new ArgumentException("RICE_SUPPORT_UNION_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output); return RunAdaptiveSupportUnionFixtures(output);
+        }
+        if (flags.ContainsKey("--round-carry-fixtures"))
+        {
+            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+                || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--round-carry-fixtures"))
+                throw new ArgumentException("RICE_ROUND_CARRY_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output); return RunRoundCarryFixtures(output);
+        }
         if (flags.ContainsKey("--grid-simd-fixtures"))
         {
             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
