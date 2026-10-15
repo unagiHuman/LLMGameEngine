@@ -1,5 +1,7 @@
 # 米の残留負荷：三対象の個別検証（2026-10-15 JST）
 
+採用後の追加計測と次の候補は[SIMD後の残留負荷](physics-rice-hotspots-progress.md)へ。
+
 **static gridの整数SIMDだけを通常採用した。Coverage二案と鍋guard三方式は見送る。全Stepの改善は未確定で、64Hzは未達。** [比較契約](../spec/physics-rice-target-candidates-v1.md)／[再構成patch・入口](../prototypes/physics-rice-target-candidates/README.md)／[集計JSON](../prototypes/physics-rice-target-candidates/results.json)。
 
 親`86fa9c3443f74ef07716777b1c27eb59783f794c`の通常214 C#／7設定から開始。三候補を別snapshotへ実装し、各候補と最終採用版を**同じDLLのOFF→ON→ON→OFF**で比較した。各processは元のW09を保持してwarm32→元入力再Load→measured32、Step(bool)だけを計時。各run自身のReplay32／Load16 suffix、全Save gzip、29統計・公開work42／17／7と独立499,500pair＋鍋／床のdouble oracleを時計外で実行した。
