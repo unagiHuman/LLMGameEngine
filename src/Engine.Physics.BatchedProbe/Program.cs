@@ -48,9 +48,9 @@ internal static partial class Program
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 == args.Length || !flags.TryAdd(args[i], args[i + 1])) throw new ArgumentException("paired unique flags required");
-            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost" or "budget-verify" or "budget-cost" or "schedule-verify" or "schedule-cost" or "fresh-quality-verify" or "fresh-quality-cost" or "crowd-verify" or "crowd-diagnose")
+            if (flags.Count != 2 || !flags.TryGetValue("--case", out string? mode) || mode is not ("verify" or "cost" or "stages-verify" or "stages-cost" or "manifold-verify" or "manifold-cost" or "surface-verify" or "surface-cost" or "body-access-verify" or "body-access-cost" or "bulk-box-verify" or "bulk-box-cost" or "preparation-jobs-verify" or "preparation-jobs-cost" or "surface-metric-verify" or "surface-metric-cost" or "budget-verify" or "budget-cost" or "schedule-verify" or "schedule-cost" or "fresh-quality-verify" or "fresh-quality-cost" or "crowd-verify" or "crowd-diagnose" or "octagon-verify" or "octagon-cost")
                 || !flags.TryGetValue("--output", out output) || !Path.IsPathFullyQualified(output) || Directory.Exists(output))
-                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost|budget-verify|budget-cost|schedule-verify|schedule-cost|fresh-quality-verify|fresh-quality-cost|crowd-verify|crowd-diagnose --output new-absolute-directory");
+                throw new ArgumentException("--case verify|cost|stages-verify|stages-cost|manifold-verify|manifold-cost|surface-verify|surface-cost|body-access-verify|body-access-cost|bulk-box-verify|bulk-box-cost|preparation-jobs-verify|preparation-jobs-cost|surface-metric-verify|surface-metric-cost|budget-verify|budget-cost|schedule-verify|schedule-cost|fresh-quality-verify|fresh-quality-cost|crowd-verify|crowd-diagnose|octagon-verify|octagon-cost --output new-absolute-directory");
             Directory.CreateDirectory(output);
             using var stream = File.Create(Path.Combine(output, "report.json"));
             using var writer = new Utf8JsonWriter(stream, new() { Indented = true });
@@ -69,7 +69,8 @@ internal static partial class Program
                 "budget-verify" => VerifyBudgetStages(writer), "budget-cost" => CostBudgetStages(writer, output),
                 "schedule-verify" => VerifyScheduleStages(writer), "schedule-cost" => CostScheduleStages(writer),
                 "fresh-quality-verify" => VerifyFreshQualityStages(writer), "fresh-quality-cost" => CostFreshQualityStages(writer),
-                "crowd-verify" => VerifyCrowdStages(writer), _ => DiagnoseCrowdStages(writer) };
+                "crowd-verify" => VerifyCrowdStages(writer), "crowd-diagnose" => DiagnoseCrowdStages(writer),
+                "octagon-verify" => VerifyOctagonReuse(writer), _ => CostOctagonReuse(writer) };
             writer.WriteString("status", passed ? "passed" : "failed"); writer.WriteEndObject(); writer.Flush();
             return passed ? 0 : 1;
         }
