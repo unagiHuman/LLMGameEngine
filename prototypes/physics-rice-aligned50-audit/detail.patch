@@ -1,0 +1,783 @@
+--- a/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
++++ b/src/Engine.Physics/Grains/RiceGrainAdaptiveSupport.cs
+@@ -115,6 +115,7 @@
+ 
+     private void PrepareAdaptiveSupportCutoffWithDivisor(int index, long divisor)
+     {
++        unchecked { auditLoadAlignedSupportCutoffPrepareCalls++; if (divisor == 0) auditLoadAlignedSupportCutoffZeroDivisorCalls++; }
+         adaptiveSupportCutoffValid[index] = TryAdaptiveSupportCutoffDivisor(sphereNormalRows[index].TargetRaw,
+             persistentGaps[index], divisor, out adaptiveSupportCutoff[index]);
+         if (divisor != 0 && SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportCutoffDivisorReuses++;
+@@ -136,9 +137,18 @@
+     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+     private bool AdaptiveSupportUnsafeAtSpeed(int index, long speed, GrainScalar dt)
+     {
++        unchecked { auditLoadAlignedSupportGateCalls++; }
+         if (adaptiveSupportCutoffValid[index]
+             && unchecked((ulong)(speed + AdaptiveSupportMaximumSafeSpeed)) <= 2UL * (ulong)AdaptiveSupportMaximumSafeSpeed)
++        {
++            unchecked { auditLoadAlignedSupportGateFastCalls++; }
+             return speed < adaptiveSupportCutoff[index];
++        }
++        unchecked
++        {
++            auditLoadAlignedSupportGateFallbackCalls++;
++            if (speed < sphereNormalRows[index].TargetRaw) auditLoadAlignedSupportGateSecondClauseCalls++;
++        }
+         return speed < sphereNormalRows[index].TargetRaw
+             && checked(persistentGaps[index] + (F(speed) * dt).Raw) < -InternalDepth / 2;
+     }
+@@ -198,138 +208,147 @@
+ 
+     private void SolveAdaptiveSupportCoreWithRoster(GrainScalar dt, bool trackVelocity, int newCount, bool rosterPrepared)
+     {
+-        adaptiveSupportUnionPassActive = false;
++        long auditLoadAlignedSolveAdaptiveSupportCoreWithRosterStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedSolveAdaptiveSupportCoreWithRosterCalls++; }
+         try
+         {
+-            if (adaptiveSupportStepRaw != dt.Raw)
++            adaptiveSupportUnionPassActive = false;
++            try
+             {
+-                adaptiveSupportStepRaw = dt.Raw;
+-                adaptiveSupportCacheValid = false;
+-                adaptiveSupportTopologyValid = false;
+-                ResetAdaptiveSupportVelocityTracking(false);
++                if (adaptiveSupportStepRaw != dt.Raw)
++                {
++                    adaptiveSupportStepRaw = dt.Raw;
++                    adaptiveSupportCacheValid = false;
++                    adaptiveSupportTopologyValid = false;
++                    ResetAdaptiveSupportVelocityTracking(false);
++                }
++                bool reuseRoster = ConsumeAdaptiveSupportRosterReceipt(dt, newCount, rosterPrepared);
++                // Full preparation changes every row and velocity. Sequential rank
++                // visits are cheaper there than a dense adjacency work queue; after
++                // pass1, skip gates whose dependencies stayed safe and unchanged.
++                if (!adaptiveSupportCacheValid)
++                {
++                    adaptiveSupportTopologyValid = false;
++                    SolveDenseAdaptiveSupport(dt);
++                    ResetAdaptiveSupportVelocityTracking(trackVelocity);
++                    return;
++                }
++                bool reuseTrackedVelocities = trackVelocity && adaptiveSupportVelocityTrackingValid;
++                BeginAdaptiveSupportTopology();
++                long cutoffDivisor = SphereGapSpeedScale(dt);
++                Array.Clear(adaptiveSupportCurrent); Array.Clear(adaptiveSupportNext);
++                if (reuseRoster) PrepareAdaptiveSupportRosterFromReceipt(newCount);
++                else for (int rank = 0; rank < activePersistentCount; rank++)
++                {
++                    int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
++                    adaptiveSupportRanks[index] = rank;
++                    // Local updates only add slots with stable endpoint keys. Reuse
++                    // their adjacency, but refresh ranks after every canonical insert.
++                    // Chain order supplies a bitset union, never the solve order.
++                    if (adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration)
++                    {
++                        adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
++                        if (row.B >= 0)
++                        { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
++                        adaptiveSupportTopologyMembership[index] = adaptiveSupportTopologyGeneration;
++                        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyBuildRows++;
++                    }
++                    else if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyReuseRows++;
++                    if (!adaptiveSupportCacheValid || adaptiveSupportDirty[index] || adaptiveSupportUnsafe[index]
++                        || AdaptiveSupportGateChanged(index))
++                        SeedAdaptiveSupport(adaptiveSupportCurrent, rank);
++                }
++                adaptiveSupportGraphRows += activePersistentCount;
++                if (adaptiveSupportCacheValid)
++                {
++                    if (reuseTrackedVelocities) CompareAdaptiveSupportTouchedVelocities();
++                    else
++                    {
++                        for (int body = 0; body < Count; body++)
++                        {
++                            if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityBodyChecks++;
++                            if (candidateVelocity[body] != adaptiveSupportLastVelocity[body])
++                                InvalidateAdaptiveSupportBody(body, -1);
++                        }
++                    }
++                }
++    
++                int words = (activePersistentCount + 63) / 64;
++                for (int pass = 0; pass < 4; pass++)
++                {
++                    Array.Clear(adaptiveSupportChangedBody); adaptiveSupportChangedCount = 0;
++                    BeginAdaptiveSupportUnionPass(words);
++                    bool changed = false;
++                    for (int word = 0; word < words; word++)
++                        // Reload the word after each row: an impulse can insert a later
++                        // neighbor into the same word during this pass.
++                        while (adaptiveSupportCurrent[word] != 0)
++                        {
++                            int bit = BitOperations.TrailingZeroCount(adaptiveSupportCurrent[word]);
++                            adaptiveSupportCurrent[word] &= ~(1UL << bit);
++                            int rank = (word << 6) + bit, index = activePersistent[rank];
++                            ref var row = ref sphereNormalRows[index];
++                            if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
++                                && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
++                            if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
++                            adaptiveSupportDirty[index] = false;
++                            adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
++                            adaptiveSupportRowChecks++;
++                            long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
++                                - candidateVelocity[row.A], row.Direction).Raw;
++                            bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
++                            adaptiveSupportUnsafe[index] = unsafeRow;
++                            if (!unsafeRow) continue;
++                            // Even a clamped/no-change solve is repeated by the full
++                            // scan if any other impulse changes. Retain that work too.
++                            SeedAdaptiveSupport(adaptiveSupportNext, rank);
++                            long before = row.ImpulseRaw;
++                            SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
++                            if (row.ImpulseRaw == before) continue;
++                            changed = true;
++                            InvalidateAdaptiveSupportBody(row.A, rank);
++                            if (row.B >= 0) InvalidateAdaptiveSupportBody(row.B, rank);
++                        }
++                    if (!changed) { adaptiveSupportUnionPassActive = false; break; }
++                    // Both paths visit the same incident union at final pass generations.
++                    // Unsafe Next seeds remain above; only duplicate linked traversal is
++                    // replaced. Pass4 still performs this invalidation for the next call.
++                    if (adaptiveSupportUnionPassActive) CompleteAdaptiveSupportUnionPass(words);
++                    else for (int at = 0; at < adaptiveSupportChangedCount; at++)
++                    {
++                        int body = adaptiveSupportChangedBodies[at];
++                        for (int index = adaptiveSupportHeads[body]; index >= 0;)
++                        {
++                            AuditAdaptiveSupportUnionLegacyVisit();
++                            ref var row = ref sphereNormalRows[index];
++                            if (AdaptiveSupportGateChanged(index)) SeedAdaptiveSupport(adaptiveSupportNext, adaptiveSupportRanks[index]);
++                            index = body == row.A ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
++                        }
++                    }
++                    adaptiveSupportUnionPassActive = false;
++                    (adaptiveSupportCurrent, adaptiveSupportNext) = (adaptiveSupportNext, adaptiveSupportCurrent);
++                    Array.Clear(adaptiveSupportNext);
++                }
++                // Pending gate generations and still-unsafe slots survive for the next
++                // local update. Full row preparation invalidates the whole cache.
++                if (reuseTrackedVelocities) CopyAdaptiveSupportTouchedVelocities();
++                else
++                {
++                    candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
++                    if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityCopyBodies += Count;
++                    ResetAdaptiveSupportVelocityTracking(trackVelocity);
++                }
++                adaptiveSupportRosterRankedCount = trackVelocity ? activePersistentCount : 0;
++                adaptiveSupportCacheValid = true;
++                // Support only increases normal impulse; existing tangents remain in
++                // its Coulomb circle. End relaxation still removes bias and clamps.
+             }
+-            bool reuseRoster = ConsumeAdaptiveSupportRosterReceipt(dt, newCount, rosterPrepared);
+-            // Full preparation changes every row and velocity. Sequential rank
+-            // visits are cheaper there than a dense adjacency work queue; after
+-            // pass1, skip gates whose dependencies stayed safe and unchanged.
+-            if (!adaptiveSupportCacheValid)
+-            {
+-                adaptiveSupportTopologyValid = false;
+-                SolveDenseAdaptiveSupport(dt);
+-                ResetAdaptiveSupportVelocityTracking(trackVelocity);
+-                return;
+-            }
+-            bool reuseTrackedVelocities = trackVelocity && adaptiveSupportVelocityTrackingValid;
+-            BeginAdaptiveSupportTopology();
+-            long cutoffDivisor = SphereGapSpeedScale(dt);
+-            Array.Clear(adaptiveSupportCurrent); Array.Clear(adaptiveSupportNext);
+-            if (reuseRoster) PrepareAdaptiveSupportRosterFromReceipt(newCount);
+-            else for (int rank = 0; rank < activePersistentCount; rank++)
+-            {
+-                int index = activePersistent[rank]; ref var row = ref sphereNormalRows[index];
+-                adaptiveSupportRanks[index] = rank;
+-                // Local updates only add slots with stable endpoint keys. Reuse
+-                // their adjacency, but refresh ranks after every canonical insert.
+-                // Chain order supplies a bitset union, never the solve order.
+-                if (adaptiveSupportTopologyMembership[index] != adaptiveSupportTopologyGeneration)
+-                {
+-                    adaptiveSupportNextA[index] = adaptiveSupportHeads[row.A]; adaptiveSupportHeads[row.A] = index;
+-                    if (row.B >= 0)
+-                    { adaptiveSupportNextB[index] = adaptiveSupportHeads[row.B]; adaptiveSupportHeads[row.B] = index; }
+-                    adaptiveSupportTopologyMembership[index] = adaptiveSupportTopologyGeneration;
+-                    if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyBuildRows++;
+-                }
+-                else if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportTopologyReuseRows++;
+-                if (!adaptiveSupportCacheValid || adaptiveSupportDirty[index] || adaptiveSupportUnsafe[index]
+-                    || AdaptiveSupportGateChanged(index))
+-                    SeedAdaptiveSupport(adaptiveSupportCurrent, rank);
+-            }
+-            adaptiveSupportGraphRows += activePersistentCount;
+-            if (adaptiveSupportCacheValid)
+-            {
+-                if (reuseTrackedVelocities) CompareAdaptiveSupportTouchedVelocities();
+-                else
+-                {
+-                    for (int body = 0; body < Count; body++)
+-                    {
+-                        if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityBodyChecks++;
+-                        if (candidateVelocity[body] != adaptiveSupportLastVelocity[body])
+-                            InvalidateAdaptiveSupportBody(body, -1);
+-                    }
+-                }
+-            }
+-
+-            int words = (activePersistentCount + 63) / 64;
+-            for (int pass = 0; pass < 4; pass++)
+-            {
+-                Array.Clear(adaptiveSupportChangedBody); adaptiveSupportChangedCount = 0;
+-                BeginAdaptiveSupportUnionPass(words);
+-                bool changed = false;
+-                for (int word = 0; word < words; word++)
+-                    // Reload the word after each row: an impulse can insert a later
+-                    // neighbor into the same word during this pass.
+-                    while (adaptiveSupportCurrent[word] != 0)
+-                    {
+-                        int bit = BitOperations.TrailingZeroCount(adaptiveSupportCurrent[word]);
+-                        adaptiveSupportCurrent[word] &= ~(1UL << bit);
+-                        int rank = (word << 6) + bit, index = activePersistent[rank];
+-                        ref var row = ref sphereNormalRows[index];
+-                        if ((adaptiveSupportCacheValid || pass != 0) && !adaptiveSupportDirty[index]
+-                            && !adaptiveSupportUnsafe[index] && !AdaptiveSupportGateChanged(index)) continue;
+-                        if (adaptiveSupportDirty[index]) PrepareAdaptiveSupportCutoffWithDivisor(index, cutoffDivisor);
+-                        adaptiveSupportDirty[index] = false;
+-                        adaptiveSupportGateGeneration[index] = adaptiveSupportGeneration;
+-                        adaptiveSupportRowChecks++;
+-                        long speed = GrainVector.Dot((row.B >= 0 ? candidateVelocity[row.B] : row.WallVelocity)
+-                            - candidateVelocity[row.A], row.Direction).Raw;
+-                        bool unsafeRow = AdaptiveSupportUnsafeAtSpeed(index, speed, dt);
+-                        adaptiveSupportUnsafe[index] = unsafeRow;
+-                        if (!unsafeRow) continue;
+-                        // Even a clamped/no-change solve is repeated by the full
+-                        // scan if any other impulse changes. Retain that work too.
+-                        SeedAdaptiveSupport(adaptiveSupportNext, rank);
+-                        long before = row.ImpulseRaw;
+-                        SolveAdaptiveSupportNormal(index, speed); adaptiveSupportSolves++;
+-                        if (row.ImpulseRaw == before) continue;
+-                        changed = true;
+-                        InvalidateAdaptiveSupportBody(row.A, rank);
+-                        if (row.B >= 0) InvalidateAdaptiveSupportBody(row.B, rank);
+-                    }
+-                if (!changed) { adaptiveSupportUnionPassActive = false; break; }
+-                // Both paths visit the same incident union at final pass generations.
+-                // Unsafe Next seeds remain above; only duplicate linked traversal is
+-                // replaced. Pass4 still performs this invalidation for the next call.
+-                if (adaptiveSupportUnionPassActive) CompleteAdaptiveSupportUnionPass(words);
+-                else for (int at = 0; at < adaptiveSupportChangedCount; at++)
+-                {
+-                    int body = adaptiveSupportChangedBodies[at];
+-                    for (int index = adaptiveSupportHeads[body]; index >= 0;)
+-                    {
+-                        AuditAdaptiveSupportUnionLegacyVisit();
+-                        ref var row = ref sphereNormalRows[index];
+-                        if (AdaptiveSupportGateChanged(index)) SeedAdaptiveSupport(adaptiveSupportNext, adaptiveSupportRanks[index]);
+-                        index = body == row.A ? adaptiveSupportNextA[index] : adaptiveSupportNextB[index];
+-                    }
+-                }
+-                adaptiveSupportUnionPassActive = false;
+-                (adaptiveSupportCurrent, adaptiveSupportNext) = (adaptiveSupportNext, adaptiveSupportCurrent);
+-                Array.Clear(adaptiveSupportNext);
+-            }
+-            // Pending gate generations and still-unsafe slots survive for the next
+-            // local update. Full row preparation invalidates the whole cache.
+-            if (reuseTrackedVelocities) CopyAdaptiveSupportTouchedVelocities();
+-            else
+-            {
+-                candidateVelocity.CopyTo(adaptiveSupportLastVelocity, 0);
+-                if (SolverMode == RiceSolverMode.SphereAdaptive) adaptiveSupportVelocityCopyBodies += Count;
+-                ResetAdaptiveSupportVelocityTracking(trackVelocity);
+-            }
+-            adaptiveSupportRosterRankedCount = trackVelocity ? activePersistentCount : 0;
+-            adaptiveSupportCacheValid = true;
+-            // Support only increases normal impulse; existing tangents remain in
+-            // its Coulomb circle. End relaxation still removes bias and clamps.
+-        }
+-        finally { adaptiveSupportUnionPassActive = false; }
++            finally { adaptiveSupportUnionPassActive = false; }
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedSolveAdaptiveSupportCoreWithRosterTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedSolveAdaptiveSupportCoreWithRosterStarted; }
++        }
+     }
+ 
+     private void SolveDenseAdaptiveSupport(GrainScalar dt)
+--- a/src/Engine.Physics/Grains/RiceGrainContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainContacts.cs
+@@ -189,10 +189,19 @@
+ 
+     private void EnsurePairs(ref int maximumPairs)
+     {
+-        // CCD candidates cover the complete pending interval, including pairs
+-        // absent from the static grid. Do not overwrite them before integration.
+-        if (!sphereSweptPairs && PairMarginExhausted()) BuildPairs(candidatePosition);
+-        maximumPairs = Math.Max(maximumPairs, pairCount);
++        long auditLoadAlignedEnsurePairsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedEnsurePairsCalls++; }
++        try
++        {
++            // CCD candidates cover the complete pending interval, including pairs
++            // absent from the static grid. Do not overwrite them before integration.
++            if (!sphereSweptPairs && PairMarginExhausted()) BuildPairs(candidatePosition);
++            maximumPairs = Math.Max(maximumPairs, pairCount);
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedEnsurePairsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedEnsurePairsStarted; }
++        }
+     }
+ 
+     private void PreparePlanes(ref int tests, bool velocityRows = false, GrainScalar dt = default)
+@@ -225,33 +234,42 @@
+ 
+     private (long Pair, long Bowl) ContactResidual(GrainBowlPose pose, ref int maximumPairs, ref int tests)
+     {
+-        EnsurePairs(ref maximumPairs);
+-        ulong minimum = (ulong)(4 * Radius * Radius), maximumWall = 0;
+-        long maximumFloor = 0;
+-        for (int p = 0; p < pairCount; p++)
+-        {
+-            var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
+-            long x = Math.Max(0, Math.Abs(delta.XRaw) - Math.Abs(halfAxes[a].XRaw) - Math.Abs(halfAxes[b].XRaw) - 4);
+-            long y = Math.Max(0, Math.Abs(delta.YRaw) - Math.Abs(halfAxes[a].YRaw) - Math.Abs(halfAxes[b].YRaw) - 4);
+-            long z = Math.Max(0, Math.Abs(delta.ZRaw) - Math.Abs(halfAxes[a].ZRaw) - Math.Abs(halfAxes[b].ZRaw) - 4);
+-            if (Squared(new(x, y, z)) >= minimum) continue;
+-            tests++; ClosestGrain(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
+-            minimum = Math.Min(minimum, Squared(pb - pa));
+-        }
+-        for (int i = 0; i < Count; i++)
+-        {
+-            for (int end = -1; end <= 1; end += 2)
+-            {
+-                var point = pose.InverseRotate(candidatePosition[i] + halfAxes[i] * F(end * S) - pose.Position);
+-                if (point.YRaw > BowlDepth) continue;
+-                ulong square = Squared(point - new GrainVector(0, BowlRadius, 0));
+-                long outer = BowlRadius + 3 * Radius;
+-                if (square <= (ulong)(outer * outer + outer)) maximumWall = Math.Max(maximumWall, square);
+-            }
+-            maximumFloor = Math.Max(maximumFloor, -4 * S - (candidatePosition[i].YRaw - Math.Abs(halfAxes[i].YRaw) - Radius));
+-        }
+-        long wall = maximumWall == 0 ? 0 : Math.Max(0, GrainVector.Root(maximumWall) - (BowlRadius - Radius));
+-        return (Math.Max(0, 2 * Radius - GrainVector.Root(minimum)), Math.Max(wall, maximumFloor));
++        long auditLoadAlignedContactResidualStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedContactResidualCalls++; }
++        try
++        {
++            EnsurePairs(ref maximumPairs);
++            ulong minimum = (ulong)(4 * Radius * Radius), maximumWall = 0;
++            long maximumFloor = 0;
++            for (int p = 0; p < pairCount; p++)
++            {
++                var (a, b) = pairs[p]; var delta = candidatePosition[b] - candidatePosition[a];
++                long x = Math.Max(0, Math.Abs(delta.XRaw) - Math.Abs(halfAxes[a].XRaw) - Math.Abs(halfAxes[b].XRaw) - 4);
++                long y = Math.Max(0, Math.Abs(delta.YRaw) - Math.Abs(halfAxes[a].YRaw) - Math.Abs(halfAxes[b].YRaw) - 4);
++                long z = Math.Max(0, Math.Abs(delta.ZRaw) - Math.Abs(halfAxes[a].ZRaw) - Math.Abs(halfAxes[b].ZRaw) - 4);
++                if (Squared(new(x, y, z)) >= minimum) continue;
++                tests++; ClosestGrain(candidatePosition[a], candidateAxis[a], candidatePosition[b], candidateAxis[b], out var pa, out var pb);
++                minimum = Math.Min(minimum, Squared(pb - pa));
++            }
++            for (int i = 0; i < Count; i++)
++            {
++                for (int end = -1; end <= 1; end += 2)
++                {
++                    var point = pose.InverseRotate(candidatePosition[i] + halfAxes[i] * F(end * S) - pose.Position);
++                    if (point.YRaw > BowlDepth) continue;
++                    ulong square = Squared(point - new GrainVector(0, BowlRadius, 0));
++                    long outer = BowlRadius + 3 * Radius;
++                    if (square <= (ulong)(outer * outer + outer)) maximumWall = Math.Max(maximumWall, square);
++                }
++                maximumFloor = Math.Max(maximumFloor, -4 * S - (candidatePosition[i].YRaw - Math.Abs(halfAxes[i].YRaw) - Radius));
++            }
++            long wall = maximumWall == 0 ? 0 : Math.Max(0, GrainVector.Root(maximumWall) - (BowlRadius - Radius));
++            return (Math.Max(0, 2 * Radius - GrainVector.Root(minimum)), Math.Max(wall, maximumFloor));
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedContactResidualTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedContactResidualStarted; }
++        }
+     }
+ 
+     // Q20 dot products retain the measured (non-exact-unit) axis norm. Pair
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -637,6 +637,35 @@
+     {
+         if (stepping) throw new RigidBodyException("RICE_REENTRANT");
+         stepping = true;
++        auditLoadAlignedSolveSphereCcdNormalsTicks = 0;
++        auditLoadAlignedSolveSphereCcdNormalsCalls = 0;
++        auditLoadAlignedSolveSphereCcdFrictionTicks = 0;
++        auditLoadAlignedSolveSphereCcdFrictionCalls = 0;
++        auditLoadAlignedSolveAdaptiveSupportCoreWithRosterTicks = 0;
++        auditLoadAlignedSolveAdaptiveSupportCoreWithRosterCalls = 0;
++        auditLoadAlignedRelaxSphereCcdRowsTicks = 0;
++        auditLoadAlignedRelaxSphereCcdRowsCalls = 0;
++        auditLoadAlignedEnsurePairsTicks = 0;
++        auditLoadAlignedEnsurePairsCalls = 0;
++        auditLoadAlignedPairMarginExhaustedTicks = 0;
++        auditLoadAlignedPairMarginExhaustedCalls = 0;
++        auditLoadAlignedBuildPairsTicks = 0;
++        auditLoadAlignedBuildPairsCalls = 0;
++        auditLoadAlignedContactResidualTicks = 0;
++        auditLoadAlignedContactResidualCalls = 0;
++        auditLoadAlignedFinalClassificationTicks = 0;
++        auditLoadAlignedFinalClassificationCalls = 0;
++        auditLoadAlignedRepairBowlTicks = 0;
++        auditLoadAlignedRepairBowlCalls = 0;
++        auditLoadAlignedFinalClassificationBelow = 0;
++        auditLoadAlignedFinalClassificationEqual = 0;
++        auditLoadAlignedFinalClassificationAbove = 0;
++        auditLoadAlignedSupportCutoffPrepareCalls = 0;
++        auditLoadAlignedSupportCutoffZeroDivisorCalls = 0;
++        auditLoadAlignedSupportGateCalls = 0;
++        auditLoadAlignedSupportGateFastCalls = 0;
++        auditLoadAlignedSupportGateFallbackCalls = 0;
++        auditLoadAlignedSupportGateSecondClauseCalls = 0;
+         try
+         {
+             // Consume before any trial work; a refused or retried whole trial
+@@ -840,7 +869,16 @@
+                     var (a, b) = pairs[c]; if (PositionPairSeparated(a, b)) continue;
+                     tests++; if (ProjectPair(c, a, b)) contactCount++;
+                 }
+-                for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
++                long auditLoadAlignedRepairBowlStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++                unchecked { auditLoadAlignedRepairBowlCalls++; }
++                try
++                {
++                    for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
++                }
++                finally
++                {
++                    unchecked { auditLoadAlignedRepairBowlTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedRepairBowlStarted; }
++                }
+                 projectionPasses++; profilingPosition += ProfileElapsed(profile);
+                 // Fresh checks at geometric budgets, rather than after every repair sweep.
+                 if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32)
+@@ -852,16 +890,31 @@
+             profilingFinalRepair += ProfileElapsed(repairProfile);
+             if (final.Pair > InternalDepth || final.Bowl > InternalDepth) throw ResidualException(final.Pair, final.Bowl, projectionPasses);
+             int airborne = 0, escaped = 0;
+-            for (int i = 0; i < Count; i++)
+-            {
+-                Bound(candidatePosition[i], 64 * S, "RICE_POSITION"); Bound(candidateVelocity[i], 400 * S, "RICE_SPEED");
+-                Bound(Response(candidateMomentum[i], candidateAxis[i]), 512 * S, "RICE_ANGULAR_SPEED");
+-                if (Math.Abs(GrainVector.Dot(candidateAxis[i], candidateAxis[i]).Raw - S) > 4) throw new RigidBodyException("RICE_AXIS_NORM");
+-                var local = pose.InverseRotate(candidatePosition[i] - pose.Position);
+-                var direction = pose.InverseRotate(candidateAxis[i]) * F(Half);
+-                long depth = Math.Max(InsideDepth(local + direction), InsideDepth(local - direction));
+-                if (local.YRaw > BowlDepth || candidateVelocity[i].YRaw > 5 * S && depth == 0) airborne++;
+-                if (local.YRaw < BowlDepth && (local - new GrainVector(0, BowlRadius, 0)).LengthRaw() > BowlRadius + Radius) escaped++;
++            long auditLoadAlignedFinalClassificationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++            unchecked { auditLoadAlignedFinalClassificationCalls++; }
++            try
++            {
++                for (int i = 0; i < Count; i++)
++                {
++                    Bound(candidatePosition[i], 64 * S, "RICE_POSITION"); Bound(candidateVelocity[i], 400 * S, "RICE_SPEED");
++                    Bound(Response(candidateMomentum[i], candidateAxis[i]), 512 * S, "RICE_ANGULAR_SPEED");
++                    if (Math.Abs(GrainVector.Dot(candidateAxis[i], candidateAxis[i]).Raw - S) > 4) throw new RigidBodyException("RICE_AXIS_NORM");
++                    var local = pose.InverseRotate(candidatePosition[i] - pose.Position);
++                    unchecked
++                    {
++                        if (local.YRaw < BowlDepth) auditLoadAlignedFinalClassificationBelow++;
++                        else if (local.YRaw == BowlDepth) auditLoadAlignedFinalClassificationEqual++;
++                        else auditLoadAlignedFinalClassificationAbove++;
++                    }
++                    var direction = pose.InverseRotate(candidateAxis[i]) * F(Half);
++                    long depth = Math.Max(InsideDepth(local + direction), InsideDepth(local - direction));
++                    if (local.YRaw > BowlDepth || candidateVelocity[i].YRaw > 5 * S && depth == 0) airborne++;
++                    if (local.YRaw < BowlDepth && (local - new GrainVector(0, BowlRadius, 0)).LengthRaw() > BowlRadius + Radius) escaped++;
++                }
++            }
++            finally
++            {
++                unchecked { auditLoadAlignedFinalClassificationTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedFinalClassificationStarted; }
+             }
+             PublishPersistentContacts();
+             candidatePosition.CopyTo(position, 0); candidateAxis.CopyTo(axis, 0);
+--- a/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
++++ b/src/Engine.Physics/Grains/RiceGrainSphereRows.cs
+@@ -177,19 +177,28 @@
+ 
+     private void SolveSphereCcdNormals(GrainScalar dt)
+     {
+-        var a = dt * F(1024 * S); var mass = a * (F(2 * S) + a);
+-        mass /= GrainScalar.One + mass;
+-        sphereFrictionCount = 0;
+-        for (int at = 0; at < activePersistentCount; at++)
+-        {
+-            int index = activePersistent[at]; SolveSphereNormal(index, mass, true);
+-            // Later normal rows change velocity, but cannot change this row's
+-            // impulse, gap or tangential warm values. Collect the exact friction
+-            // subset here, retaining the canonical order of the normal pass.
+-            sphereFrictionRosterRows++;
+-            if (sphereTangentVelocity0[index].Impulse.Raw != 0 || sphereTangentVelocity1[index].Impulse.Raw != 0
+-                || sphereNormalRows[index].ImpulseRaw != 0 && persistentGaps[index] <= PositionSlop)
+-                sphereFrictionRows[sphereFrictionCount++] = index;
++        long auditLoadAlignedSolveSphereCcdNormalsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedSolveSphereCcdNormalsCalls++; }
++        try
++        {
++            var a = dt * F(1024 * S); var mass = a * (F(2 * S) + a);
++            mass /= GrainScalar.One + mass;
++            sphereFrictionCount = 0;
++            for (int at = 0; at < activePersistentCount; at++)
++            {
++                int index = activePersistent[at]; SolveSphereNormal(index, mass, true);
++                // Later normal rows change velocity, but cannot change this row's
++                // impulse, gap or tangential warm values. Collect the exact friction
++                // subset here, retaining the canonical order of the normal pass.
++                sphereFrictionRosterRows++;
++                if (sphereTangentVelocity0[index].Impulse.Raw != 0 || sphereTangentVelocity1[index].Impulse.Raw != 0
++                    || sphereNormalRows[index].ImpulseRaw != 0 && persistentGaps[index] <= PositionSlop)
++                    sphereFrictionRows[sphereFrictionCount++] = index;
++            }
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedSolveSphereCcdNormalsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedSolveSphereCcdNormalsStarted; }
+         }
+     }
+ 
+@@ -209,10 +218,19 @@
+ 
+     private void SolveSphereCcdFriction()
+     {
+-        for (int at = 0; at < sphereFrictionCount; at++)
+-        {
+-            sphereFrictionSolveRows++;
+-            SolveSphereCcdFrictionRow(sphereFrictionRows[at]);
++        long auditLoadAlignedSolveSphereCcdFrictionStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedSolveSphereCcdFrictionCalls++; }
++        try
++        {
++            for (int at = 0; at < sphereFrictionCount; at++)
++            {
++                sphereFrictionSolveRows++;
++                SolveSphereCcdFrictionRow(sphereFrictionRows[at]);
++            }
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedSolveSphereCcdFrictionTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedSolveSphereCcdFrictionStarted; }
+         }
+     }
+ 
+@@ -247,43 +265,52 @@
+ 
+     private void RelaxSphereCcdRows(GrainBowlPose pose, GrainScalar dt)
+     {
+-        long speedScale = SphereGapSpeedScale(dt);
+-        // Normal solves change velocity only. COM, pose and normal stay fixed,
+-        // so preparing each gap immediately before its solve preserves ordering.
+-        for (int at = 0; at < activePersistentCount; at++)
+-        {
+-            int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
+-            ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
+-            long gap = SolverMode == RiceSolverMode.SphereAdaptive && contact.B >= 0
+-                ? AdaptiveSpherePairGap(index, pose, ref contact, ref row, plane.ArmA, plane.ArmB, false)
+-                : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, false, out row.WallVelocity);
+-            persistentGaps[index] = gap;
+-            row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw : 0;
+-            SolveSphereNormal(index, GrainScalar.One, false);
+-        }
+-        // Friction still follows ALL normal solves. Saving a row's warm values
+-        // cannot affect later clamps, which read body velocity and numeric rows.
+-        for (int at = 0; at < activePersistentCount; at++)
+-        {
+-            int index = activePersistent[at]; ref var row = ref sphereNormalRows[index];
+-            ref var t0 = ref sphereTangentVelocity0[index]; ref var t1 = ref sphereTangentVelocity1[index];
+-            var old0 = t0.Impulse; var old1 = t1.Impulse;
+-            if (old0.Raw != 0 || old1.Raw != 0)
++        long auditLoadAlignedRelaxSphereCcdRowsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedRelaxSphereCcdRowsCalls++; }
++        try
++        {
++            long speedScale = SphereGapSpeedScale(dt);
++            // Normal solves change velocity only. COM, pose and normal stay fixed,
++            // so preparing each gap immediately before its solve preserves ordering.
++            for (int at = 0; at < activePersistentCount; at++)
+             {
+-                if (persistentGaps[index] > PositionSlop) t0.Impulse = t1.Impulse = GrainScalar.Zero;
+-                else ClampSphereCcdFriction(index);
+-                var change0 = t0.Impulse - old0; var change1 = t1.Impulse - old1;
+-                if (change0.Raw != 0 || change1.Raw != 0)
++                int index = activePersistent[at]; ref var contact = ref workingPersistentContacts[index];
++                ref var row = ref sphereNormalRows[index]; ref var plane = ref contactPlanes[index];
++                long gap = SolverMode == RiceSolverMode.SphereAdaptive && contact.B >= 0
++                    ? AdaptiveSpherePairGap(index, pose, ref contact, ref row, plane.ArmA, plane.ArmB, false)
++                    : PersistentSphereGap(ref contact, pose, plane.ArmA, plane.ArmB, false, out row.WallVelocity);
++                persistentGaps[index] = gap;
++                row.TargetRaw = gap > 0 ? SphereGapTarget(gap, dt, speedScale).Raw : 0;
++                SolveSphereNormal(index, GrainScalar.One, false);
++            }
++            // Friction still follows ALL normal solves. Saving a row's warm values
++            // cannot affect later clamps, which read body velocity and numeric rows.
++            for (int at = 0; at < activePersistentCount; at++)
++            {
++                int index = activePersistent[at]; ref var row = ref sphereNormalRows[index];
++                ref var t0 = ref sphereTangentVelocity0[index]; ref var t1 = ref sphereTangentVelocity1[index];
++                var old0 = t0.Impulse; var old1 = t1.Impulse;
++                if (old0.Raw != 0 || old1.Raw != 0)
+                 {
+-                    EnsurePersistentFriction(index);
+-                    if (change0.Raw != 0) ApplySphereTangentPrepared(row.A, row.B, ref t0, change0);
+-                    if (change1.Raw != 0) ApplySphereTangentPrepared(row.A, row.B, ref t1, change1);
++                    if (persistentGaps[index] > PositionSlop) t0.Impulse = t1.Impulse = GrainScalar.Zero;
++                    else ClampSphereCcdFriction(index);
++                    var change0 = t0.Impulse - old0; var change1 = t1.Impulse - old1;
++                    if (change0.Raw != 0 || change1.Raw != 0)
++                    {
++                        EnsurePersistentFriction(index);
++                        if (change0.Raw != 0) ApplySphereTangentPrepared(row.A, row.B, ref t0, change0);
++                        if (change1.Raw != 0) ApplySphereTangentPrepared(row.A, row.B, ref t1, change1);
++                    }
+                 }
++                ref var contact = ref workingPersistentContacts[index];
++                contact.NormalImpulse = row.ImpulseRaw;
++                contact.TangentImpulse0 = t0.Impulse.Raw; contact.TangentImpulse1 = t1.Impulse.Raw;
+             }
+-            ref var contact = ref workingPersistentContacts[index];
+-            contact.NormalImpulse = row.ImpulseRaw;
+-            contact.TangentImpulse0 = t0.Impulse.Raw; contact.TangentImpulse1 = t1.Impulse.Raw;
+-        }
+-        workingPersistentStepRaw = dt.Raw;
++            workingPersistentStepRaw = dt.Raw;
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedRelaxSphereCcdRowsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedRelaxSphereCcdRowsStarted; }
++        }
+     }
+ }
+--- a/src/Engine.Physics/Grains/RiceGrainWorld.cs
++++ b/src/Engine.Physics/Grains/RiceGrainWorld.cs
+@@ -71,6 +71,37 @@
+ /// The prescribed open spherical bowl has infinite mass. No general rigid-world contract is changed.</summary>
+ public sealed partial class RiceGrainWorld
+ {
++    // aligned50 private coarse observer; scopes overlap
++    private long auditLoadAlignedSolveSphereCcdNormalsTicks;
++    private long auditLoadAlignedSolveSphereCcdNormalsCalls;
++    private long auditLoadAlignedSolveSphereCcdFrictionTicks;
++    private long auditLoadAlignedSolveSphereCcdFrictionCalls;
++    private long auditLoadAlignedSolveAdaptiveSupportCoreWithRosterTicks;
++    private long auditLoadAlignedSolveAdaptiveSupportCoreWithRosterCalls;
++    private long auditLoadAlignedRelaxSphereCcdRowsTicks;
++    private long auditLoadAlignedRelaxSphereCcdRowsCalls;
++    private long auditLoadAlignedEnsurePairsTicks;
++    private long auditLoadAlignedEnsurePairsCalls;
++    private long auditLoadAlignedPairMarginExhaustedTicks;
++    private long auditLoadAlignedPairMarginExhaustedCalls;
++    private long auditLoadAlignedBuildPairsTicks;
++    private long auditLoadAlignedBuildPairsCalls;
++    private long auditLoadAlignedContactResidualTicks;
++    private long auditLoadAlignedContactResidualCalls;
++    private long auditLoadAlignedFinalClassificationTicks;
++    private long auditLoadAlignedFinalClassificationCalls;
++    private long auditLoadAlignedRepairBowlTicks;
++    private long auditLoadAlignedRepairBowlCalls;
++    private long auditLoadAlignedFinalClassificationBelow;
++    private long auditLoadAlignedFinalClassificationEqual;
++    private long auditLoadAlignedFinalClassificationAbove;
++    private long auditLoadAlignedSupportCutoffPrepareCalls;
++    private long auditLoadAlignedSupportCutoffZeroDivisorCalls;
++    private long auditLoadAlignedSupportGateCalls;
++    private long auditLoadAlignedSupportGateFastCalls;
++    private long auditLoadAlignedSupportGateFallbackCalls;
++    private long auditLoadAlignedSupportGateSecondClauseCalls;
++
+     public const string ContractId = "physics-rice-capsule-bowl-q16-v2-experimental";
+     public const string CachedContactsContractId = "physics-rice-cached-contacts-q16-v3-experimental";
+     public const string PersistentContactsContractId = "physics-rice-persistent-contacts-q16-v4-experimental";
+@@ -363,41 +394,59 @@
+ 
+     private bool PairMarginExhausted()
+     {
+-        var common = SolverMode != RiceSolverMode.Legacy ? candidatePosition[0] - pairOrigin[0] : default;
+-        for (int i = 0; i < Count; i++)
+-        {
+-            var delta = candidatePosition[i] - pairOrigin[i] - common;
+-            if (checked(delta.XRaw * delta.XRaw + delta.YRaw * delta.YRaw + delta.ZRaw * delta.ZRaw) > (S / 20) * (S / 20)) return true;
+-        }
+-        return false;
++        long auditLoadAlignedPairMarginExhaustedStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedPairMarginExhaustedCalls++; }
++        try
++        {
++            var common = SolverMode != RiceSolverMode.Legacy ? candidatePosition[0] - pairOrigin[0] : default;
++            for (int i = 0; i < Count; i++)
++            {
++                var delta = candidatePosition[i] - pairOrigin[i] - common;
++                if (checked(delta.XRaw * delta.XRaw + delta.YRaw * delta.YRaw + delta.ZRaw * delta.ZRaw) > (S / 20) * (S / 20)) return true;
++            }
++            return false;
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedPairMarginExhaustedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedPairMarginExhaustedStarted; }
++        }
+     }
+ 
+     private void BuildPairs(GrainVector[] positions)
+     {
+-        grid.Build(positions); positions.CopyTo(pairOrigin, 0); pairCount = 0;
+-        if (SphereCcdFamily)
+-        {
+-            sphereGridPreparedPositions = positions;
+-            try { BuildSphereGridPairs(positions); }
+-            finally { sphereGridPreparedPositions = null; }
+-            pairRevision = unchecked(pairRevision + 1); return;
+-        }
+-        long reach = Cell;
+-        for (int i = 0; i < Count; i++)
+-        {
+-            var cell = grid.CellOf(positions[i]);
+-            for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+-            for (int j = grid.Head(cell.X + dx, cell.Y + dy, cell.Z + dz); j >= 0; j = grid.Next[j])
++        long auditLoadAlignedBuildPairsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
++        unchecked { auditLoadAlignedBuildPairsCalls++; }
++        try
++        {
++            grid.Build(positions); positions.CopyTo(pairOrigin, 0); pairCount = 0;
++            if (SphereCcdFamily)
+             {
+-                if (j <= i) continue;
+-                var delta = positions[j] - positions[i];
+-                if (Math.Abs(delta.XRaw) > reach || Math.Abs(delta.YRaw) > reach || Math.Abs(delta.ZRaw) > reach) continue;
+-                if (GrainVector.Dot(delta, delta).Raw > (F(reach) * F(reach)).Raw) continue;
+-                if (pairCount == pairs.Length) throw new RigidBodyException("RICE_PAIR_COUNT");
+-                pairs[pairCount++] = (i, j);
++                sphereGridPreparedPositions = positions;
++                try { BuildSphereGridPairs(positions); }
++                finally { sphereGridPreparedPositions = null; }
++                pairRevision = unchecked(pairRevision + 1); return;
+             }
+-        }
+-        pairRevision = unchecked(pairRevision + 1);
++            long reach = Cell;
++            for (int i = 0; i < Count; i++)
++            {
++                var cell = grid.CellOf(positions[i]);
++                for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
++                for (int j = grid.Head(cell.X + dx, cell.Y + dy, cell.Z + dz); j >= 0; j = grid.Next[j])
++                {
++                    if (j <= i) continue;
++                    var delta = positions[j] - positions[i];
++                    if (Math.Abs(delta.XRaw) > reach || Math.Abs(delta.YRaw) > reach || Math.Abs(delta.ZRaw) > reach) continue;
++                    if (GrainVector.Dot(delta, delta).Raw > (F(reach) * F(reach)).Raw) continue;
++                    if (pairCount == pairs.Length) throw new RigidBodyException("RICE_PAIR_COUNT");
++                    pairs[pairCount++] = (i, j);
++                }
++            }
++            pairRevision = unchecked(pairRevision + 1);
++        }
++        finally
++        {
++            unchecked { auditLoadAlignedBuildPairsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - auditLoadAlignedBuildPairsStarted; }
++        }
+     }
+ 
+     // Equal normalized axes make this bounded closest-segment solve independent of general BigInteger geometry.

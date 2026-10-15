@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+2026-10-15のCloud米の[現行50Hz・全体負荷調査](plans/physics-rice-aligned50-audit-progress.md)／[契約](spec/physics-rice-aligned50-audit-v1.md)：通常物理228C#／8設定は`7d70d09`から不変。通常OFF mean20.374／24.612ms、42/100Tickが20ms超過で安定50Hz未達。別ONの準備59〜61%・速度22〜23%、finalrepair重複scope6〜7%。私有観測で支持2.20／2.59ms、全gate約5万に対し実深度積約2万・dirty準備約1万／8千と確認。次候補はpreorder木のstackless query、50Hz非dyadic算術（除算償却を要比較）、Current/Future早期打切りとnormal行配置。最終分類Root2千回共有等はscope約0.13msなので低優先。12report／600行／24gzip・比較14組の全Save29／公開42・17・7／品質／自己Replay25・Load13が一致。通常採用0件、観測時間を速度改善へ混ぜない。[再現と観測patch](prototypes/physics-rice-aligned50-audit/README.md)。以下は各時点の履歴。
+
 2026-10-15のCloud米の[残留負荷の再計測](plans/physics-rice-load-audit-progress.md)／[計測契約](spec/physics-rice-load-audit-v1.md)：通常二窓平均23.35／22.57ms、83/128Tickが64Hz予算超過。準備約半分・速度約4分の1。終端static gridの4件batch対象59.4%、Coverage重複葉、鍋guardの再試行を次の対象へ。prepared最大成分999〜1000で単純island分割は難しい。全Save・統計・work一致の診断だけを追加し、通常214C#／7設定は89bc556から不変。[再現](prototypes/physics-rice-load-audit/README.md)。以下は各時点の履歴。
 
 2026-10-13のCloud米の[二接触支持block検証](plans/physics-rice-contact-block-progress.md)／[契約](spec/physics-rice-contact-block-v1.md)：双方unsafeのv1とsafe partnerへの先取りv2を同一DLL OFF／ONで比較。全18reportの品質・自己Replay／Loadと、blockを実行した拒否Stepの公開状態保持が合格。v2の支持チェックは約5.4〜5.5%減だが、全Step初回+4.8%／二回目−5.8%、両窓p95悪化で通常採用見送り。[再構成patch](prototypes/physics-rice-contact-block-candidates/README.md)と失敗を含む全原本を保持。通常214C#／7設定は23e5f46（数値b528705）と同一、64Hz未達。次は局所時間分割・静止判定。以下は各時点の履歴。
