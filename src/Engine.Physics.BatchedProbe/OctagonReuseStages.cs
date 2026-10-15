@@ -7,31 +7,31 @@ namespace Engine.Physics.BatchedProbe;
 
 internal static partial class Program
 {
-    private sealed record OctagonCase(string Id, Fixture Fixture, BatchedSolverSettings Settings, int Ticks);
-    private readonly record struct OctagonTick(int Tick, string SaveSha256, BatchedSolverStatistics Statistics, Quality? Quality);
-    private readonly record struct OctagonSuffix(int Tick, string SaveSha256, BatchedSolverStatistics Loaded, BatchedSolverStatistics Fork);
-    private static OctagonCase[] OctagonCostCases()
+    private sealed record PreparedReuseCase(string Id, Fixture Fixture, BatchedSolverSettings Settings, int Ticks);
+    private readonly record struct PreparedReuseTick(int Tick, string SaveSha256, BatchedSolverStatistics Statistics, Quality? Quality);
+    private readonly record struct PreparedReuseSuffix(int Tick, string SaveSha256, BatchedSolverStatistics Loaded, BatchedSolverStatistics Fork);
+    private static PreparedReuseCase[] OctagonCostCases()
     {
         var point = SurfaceSettings(BatchedContactSolveMode.PointRows);
         return [new("point-dense64", Make("dense64"), point, Ticks),
             new("point-ragdoll4", Make("ragdoll4"), point, Ticks),
             new("point-dense64-friction0", Make("dense64"), point with { FrictionRaw = 0 }, Ticks)];
     }
-    private static void WriteOctagonCase(Utf8JsonWriter writer, OctagonCase test)
+    private static void WritePreparedReuseCase(Utf8JsonWriter writer, PreparedReuseCase test)
     {
         writer.WriteString("id", test.Id); StageFixtureFields(writer, test.Fixture);
         WriteSurfaceSettings(writer, test.Settings, 4); writer.WriteNumber("frictionRaw", test.Settings.FrictionRaw);
         writer.WriteNumber("plannedTicks", test.Ticks);
     }
-    private static void WriteOctagonStatistics(Utf8JsonWriter writer, BatchedSolverStatistics statistics)
+    private static void WritePreparedReuseStatistics(Utf8JsonWriter writer, BatchedSolverStatistics statistics)
     {
         // Existing writers cover all preceding 23 fields; recovery is field 24.
         WriteBudgetStatistics(writer, statistics); writer.WriteNumber("recoveryRetryCount", statistics.RecoveryRetryCount);
     }
-    private static void WriteOctagonTick(Utf8JsonWriter writer, OctagonTick tick, Sample? sample = null)
+    private static void WritePreparedReuseTick(Utf8JsonWriter writer, PreparedReuseTick tick, Sample? sample = null)
     {
         writer.WriteStartObject(); writer.WriteNumber("tick", tick.Tick); writer.WriteString("saveSha256", tick.SaveSha256);
-        writer.WriteStartObject("statistics"); WriteOctagonStatistics(writer, tick.Statistics); writer.WriteEndObject();
+        writer.WriteStartObject("statistics"); WritePreparedReuseStatistics(writer, tick.Statistics); writer.WriteEndObject();
         if (tick.Quality is Quality quality) { writer.WriteStartObject("quality"); WriteQuality(writer, quality); writer.WriteEndObject(); }
         if (sample is Sample measured)
         {
@@ -41,7 +41,7 @@ internal static partial class Program
         }
         writer.WriteEndObject();
     }
-    private static void OctagonQuality(Quality quality, BatchedSolverStatistics statistics)
+    private static void PreparedReuseQuality(Quality quality, BatchedSolverStatistics statistics)
     {
         Require(Within(quality), "octagon-independent-fresh-quality");
         Require(statistics.ContactCount >= 0 && statistics.RecoveryRetryCount >= 0, "octagon-actual-contact-and-retry-counts");
@@ -49,16 +49,22 @@ internal static partial class Program
 
     private static bool VerifyOctagonReuse(Utf8JsonWriter writer)
     {
-        var tests = new List<OctagonCase>(OctagonCostCases())
+        var tests = new List<PreparedReuseCase>(OctagonCostCases())
         {
             new("point-sliding-box", SurfaceFixture("surface-sliding-box"), SurfaceSettings(BatchedContactSolveMode.PointRows), 8),
             new("surface-sliding-box-control", SurfaceFixture("surface-sliding-box"), SurfaceSettings(), 8)
         };
+        return VerifyPreparedReuse(writer, tests,
+            "PointRows dense64/ragdoll4/friction0 plus short moving-box Point/Surface control; real World paths, existing quality bounds, complete Load/Fork suffix, existing Point late bounds/drain/repaired input and two-sphere exhausted recovery holding. No kernel mirror, old RigidDynamics comparison or whole prior suite.");
+    }
+
+    private static bool VerifyPreparedReuse(Utf8JsonWriter writer, IEnumerable<PreparedReuseCase> tests, string scope, bool allowJointOnly = false)
+    {
         bool passed = true; writer.WriteNumber("statisticsFieldCount", 24); writer.WriteStartArray("fixtures");
         foreach (var test in tests)
         {
-            writer.WriteStartObject(); WriteOctagonCase(writer, test);
-            var saves = new List<byte[]>(); var ticks = new List<OctagonTick>(); var suffix = new List<OctagonSuffix>();
+            writer.WriteStartObject(); WritePreparedReuseCase(writer, test);
+            var saves = new List<byte[]>(); var ticks = new List<PreparedReuseTick>(); var suffix = new List<PreparedReuseSuffix>();
             string? initialHash = null, failure = null; bool? failedSaveHeld = null, failedStatisticsHeld = null; Quality maximum = default;
             try
             {
@@ -76,9 +82,11 @@ internal static partial class Program
                     held = world.Save(); previousStatistics = world.LastStatistics; saves.Add(held);
                     ticks.Add(new(tick + 1, Hash(held), previousStatistics, null));
                     var quality = Inspect(test.Fixture, world.Bodies); ticks[^1] = ticks[^1] with { Quality = quality };
-                    maximum = MergeQuality(maximum, quality); OctagonQuality(quality, previousStatistics);
+                    maximum = MergeQuality(maximum, quality); PreparedReuseQuality(quality, previousStatistics);
                 }
-                Require(ticks.Any(t => t.Statistics.ContactCount > 0), "octagon-real-contact-rows-observed");
+                Require(ticks.Any(t => t.Statistics.ContactCount > 0 || allowJointOnly && test.Fixture.Joints.Length > 0
+                    && t.Statistics.ConstraintCount >= test.Fixture.Joints.Length && t.Statistics.RowCount >= 3 * test.Fixture.Joints.Length),
+                    "prepared-reuse-real-contact-or-allowed-joint-rows-observed");
                 int prefix = test.Ticks - Math.Min(8, test.Ticks / 2);
                 var loaded = BatchedRigidWorld.Load(saves[prefix - 1]); var fork = loaded.Fork();
                 Require(saves[prefix - 1].AsSpan().SequenceEqual(loaded.Save()) && saves[prefix - 1].AsSpan().SequenceEqual(fork.Save()),
@@ -98,12 +106,12 @@ internal static partial class Program
             catch (Exception error) { passed = false; failure = Error(error); }
             writer.WriteString("initialSaveSha256", initialHash); writer.WriteNumber("completedTicks", ticks.Count);
             if (ticks.Count > 0) writer.WriteString("finalSaveSha256", ticks[^1].SaveSha256);
-            writer.WriteStartArray("ticks"); foreach (var tick in ticks) WriteOctagonTick(writer, tick); writer.WriteEndArray();
+            writer.WriteStartArray("ticks"); foreach (var tick in ticks) WritePreparedReuseTick(writer, tick); writer.WriteEndArray();
             writer.WriteStartArray("loadForkSuffix"); foreach (var row in suffix)
             {
                 writer.WriteStartObject(); writer.WriteNumber("tick", row.Tick); writer.WriteString("saveSha256", row.SaveSha256);
-                writer.WriteStartObject("loadedStatistics"); WriteOctagonStatistics(writer, row.Loaded); writer.WriteEndObject();
-                writer.WriteStartObject("forkStatistics"); WriteOctagonStatistics(writer, row.Fork); writer.WriteEndObject(); writer.WriteEndObject();
+                writer.WriteStartObject("loadedStatistics"); WritePreparedReuseStatistics(writer, row.Loaded); writer.WriteEndObject();
+                writer.WriteStartObject("forkStatistics"); WritePreparedReuseStatistics(writer, row.Fork); writer.WriteEndObject(); writer.WriteEndObject();
             }
             writer.WriteEndArray(); WriteQuality(writer, maximum);
             if (failedSaveHeld is bool saveHeld) writer.WriteBoolean("failedSaveHeld", saveHeld);
@@ -118,18 +126,20 @@ internal static partial class Program
         catch (Exception error) { passed = false; writer.WriteString("failure", Error(error)); writer.WriteString("status", "failed"); }
         writer.WriteEndObject();
         writer.WriteString("statisticsComparison", "Every baseline/candidate Tick exposes all24 raw LastStatistics fields. Load/Fork compare complete bytes and all fields between restarted owners; only ScheduleReused is excluded against the already-warm original trace and remains present unmodified in JSON.");
-        writer.WriteString("scope", "PointRows dense64/ragdoll4/friction0 plus short moving-box Point/Surface control; real World paths, existing quality bounds, complete Load/Fork suffix, existing Point late bounds/drain/repaired input and two-sphere exhausted recovery holding. No kernel mirror, old RigidDynamics comparison or whole prior suite.");
+        writer.WriteString("scope", scope);
         return passed;
     }
 
-    private static bool CostOctagonReuse(Utf8JsonWriter writer)
+    private static bool CostOctagonReuse(Utf8JsonWriter writer) => CostPreparedReuse(writer, OctagonCostCases());
+
+    private static bool CostPreparedReuse(Utf8JsonWriter writer, IEnumerable<PreparedReuseCase> tests)
     {
         bool passed = true; writer.WriteNumber("warmTicks", Warm); writer.WriteNumber("measuredTicks", Measured);
         writer.WriteNumber("statisticsFieldCount", 24); writer.WriteStartArray("windows");
-        foreach (var test in OctagonCostCases())
+        foreach (var test in tests)
         {
-            writer.WriteStartObject(); WriteOctagonCase(writer, test);
-            var samples = new Sample[Measured]; var statistics = new BatchedSolverStatistics[test.Ticks]; var ticks = new List<OctagonTick>();
+            writer.WriteStartObject(); WritePreparedReuseCase(writer, test);
+            var samples = new Sample[Measured]; var statistics = new BatchedSolverStatistics[test.Ticks]; var ticks = new List<PreparedReuseTick>();
             int completed = 0, measured = 0; Sample? failedSample = null; Quality maximum = default;
             string? failure = null, replayFailure = null, initialHash = null, finalHash = null; bool finalSaveExact = false;
             BatchedRigidWorld? world = null; byte[]? final = null;
@@ -170,7 +180,7 @@ internal static partial class Program
                     ticks.Add(new(tick + 1, Hash(save), replay.LastStatistics, null));
                     Require(replay.LastStatistics == statistics[tick], "octagon-cost-replay-all-statistics-exact");
                     var quality = Inspect(test.Fixture, replay.Bodies); ticks[^1] = ticks[^1] with { Quality = quality };
-                    maximum = MergeQuality(maximum, quality); OctagonQuality(quality, replay.LastStatistics);
+                    maximum = MergeQuality(maximum, quality); PreparedReuseQuality(quality, replay.LastStatistics);
                 }
                 finalSaveExact = final is not null && final.AsSpan().SequenceEqual(replay.Save());
                 Require(finalSaveExact, "octagon-cost-replay-complete-final-authority");
@@ -197,7 +207,7 @@ internal static partial class Program
                 writer.WriteNumberValue(samples.Take(measured).Sum(s => s.Gen1)); writer.WriteNumberValue(samples.Take(measured).Sum(s => s.Gen2)); writer.WriteEndArray();
             }
             writer.WriteStartArray("ticks"); foreach (var tick in ticks)
-                WriteOctagonTick(writer, tick, tick.Tick > Warm && tick.Tick-Warm <= measured ? samples[tick.Tick-Warm-1] : null);
+                WritePreparedReuseTick(writer, tick, tick.Tick > Warm && tick.Tick-Warm <= measured ? samples[tick.Tick-Warm-1] : null);
             writer.WriteEndArray();
             if (failedSample is Sample failed)
             {

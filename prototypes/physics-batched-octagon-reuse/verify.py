@@ -21,6 +21,12 @@ SDK = Path(os.environ.get('OCTAGON_SDK', '/workspace/.tools/dotnet-10.0.401/dotn
 PACKAGES = os.environ.get('NUGET_PACKAGES', '/workspace/.cache/nuget/packages')
 PARENT = '94c5ec5341483fac9a54a4de1aa6fdbb6a444ddd'
 NUMERIC = 'src/Engine.Physics/Batched/BatchedConstraintSolver.cs'
+NUMERICS = [NUMERIC]
+CASE_PREFIX = 'octagon'
+RESULTS_PATH = Path(__file__).resolve().parent / 'results.json'
+TRANSFORM_REUSE = None
+CURRENT_SOURCE_VARIANT = 'reuse'
+RESULT_FIELDS = {}
 PROJECT = 'src/Engine.Physics.BatchedProbe/Engine.Physics.BatchedProbe.csproj'
 ENV = dict(os.environ, DOTNET_ROOT=str(SDK.parent),
            DOTNET_CLI_HOME='/workspace/.cache/dotnet-cli', NUGET_PACKAGES=PACKAGES)
@@ -78,14 +84,17 @@ def freeze():
             q.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, q)
         if name == 'base':
-            (source / NUMERIC).write_bytes(subprocess.check_output(
-                ['git', 'show', PARENT + ':' + NUMERIC], cwd=REPO))
+            for relative in NUMERICS:
+                (source / relative).write_bytes(subprocess.check_output(
+                    ['git', 'show', PARENT + ':' + relative], cwd=REPO))
+        elif TRANSFORM_REUSE is not None:
+            TRANSFORM_REUSE(source)
         write(RAW / (name + '-source.json'), inventory(source))
     base = inventory(ROOT / 'base/source')
     reuse = inventory(ROOT / 'reuse/source')
     assert base.keys() == reuse.keys()
-    assert [f for f in base if base[f] != reuse[f]] == [NUMERIC]
-    print('Frozen', len(base), 'inputs; only one Physics source differs.', flush=True)
+    assert [f for f in base if base[f] != reuse[f]] == sorted(NUMERICS)
+    print('Frozen', len(base), 'inputs;', len(NUMERICS), 'Physics source differences.', flush=True)
 
 
 def build(name):
@@ -116,7 +125,7 @@ def execute(name, mode, label):
     check(product, json.loads((RAW / (name + '-product.json')).read_text()))
     output = RAW / label
     assert not output.exists()
-    run([SDK, product / 'Engine.Physics.BatchedProbe.dll', '--case', 'octagon-' + mode,
+    run([SDK, product / 'Engine.Physics.BatchedProbe.dll', '--case', CASE_PREFIX + '-' + mode,
          '--output', output], REPO, RAW / (label + '.log'))
     print('Passed', label, flush=True)
 
@@ -131,6 +140,8 @@ def audit():
     reports = {name: json.loads((RAW / name / 'report.json').read_text()) for name in
                ['base-verify', 'reuse-verify', 'cost-a1', 'cost-b1', 'cost-b2', 'cost-a2']}
     assert all(r['status'] == 'passed' for r in reports.values())
+    assert all(r['case'] == CASE_PREFIX + ('-cost' if name.startswith('cost-') else '-verify')
+               for name, r in reports.items())
     assert reports['base-verify'] == reports['reuse-verify'], 'Verify authority or diagnostic difference'
     reference = reports['base-verify']
     assert reference['statisticsFieldCount'] == 24
@@ -180,7 +191,7 @@ def audit():
                                productManifestSha256=sha(RAW / (name + '-product.json')),
                                physicsSha256=product['Engine.Physics.dll'])
         for f, h in source.items():
-            if name == 'reuse':
+            if name == CURRENT_SOURCE_VARIANT:
                 assert sha(REPO / f) == h, 'Current source differs: ' + f
     base = json.loads((RAW / 'base-product.json').read_text())
     reuse = json.loads((RAW / 'reuse-product.json').read_text())
@@ -197,8 +208,9 @@ def audit():
                   performance=summary,
                   cgroupDeltas={name: r['cgroupDelta'] for name, r in executions.items()},
                   scope='One independent-process ABBA, natural JIT/GC, Jobs4, 16 warm + 16 measured ticks per fixture. Linux CPU only. Save/statistics/quality evidence from untimed exact replay. No all-World, Rice, GPU, SDK or other ISA performance claim.')
+    result.update(RESULT_FIELDS)
     write(RAW / 'audit-results.json', result)
-    write(Path(__file__).resolve().parent / 'results.json', result)
+    write(RESULTS_PATH, result)
     print(json.dumps(result, indent=2))
 
 
