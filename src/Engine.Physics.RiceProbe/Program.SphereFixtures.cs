@@ -20,9 +20,10 @@ internal static partial class Program
     // One common center layout avoids attributing different initial packing densities to shape arithmetic.
     // Capsule length is 5 mm; sphere diameter is about 2.962 mm. These .31/.31/.55 cm spacings fit both.
     private static RiceGrainWorld MatchedPacking(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedHz = 64,
-        RiceBowlMotionProfile motion = RiceBowlMotionProfile.Continuous)
+        RiceBowlMotionProfile motion = RiceBowlMotionProfile.Continuous,
+        RiceAdaptiveSolverProfile adaptiveProfile = RiceAdaptiveSolverProfile.Compatible)
     {
-        byte[] bytes = new RiceGrainWorld(count, solver, shape, fixedHz, motion).Save(); int data = SnapshotDataOffset(bytes), placed = 0;
+        byte[] bytes = new RiceGrainWorld(count, solver, shape, fixedHz, motion, adaptiveProfile).Save(); int data = SnapshotDataOffset(bytes), placed = 0;
         const long s = FixtureUnit;
         for (int layer = 0; placed < count; layer++)
         for (int z = -5; z <= 5 && placed < count; z++)

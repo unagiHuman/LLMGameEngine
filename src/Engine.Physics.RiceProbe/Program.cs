@@ -26,7 +26,8 @@ internal sealed record RiceProbeResult(string Contract, int Grains, long Tick, l
     int MaximumJobPhases = 0, int MaximumJobBatches = 0, int MaximumPositionRepairs = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfileTick[]? ProfileTicks = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RiceProfilePhase[]? ProfilePhases = null,
-    int FixedTicksPerSecond = 64, double BudgetMilliseconds = 15.625, string BowlMotionProfile = "Continuous");
+    int FixedTicksPerSecond = 64, double BudgetMilliseconds = 15.625, string BowlMotionProfile = "Continuous",
+    string AdaptiveSolverProfile = "Compatible");
 [JsonSerializable(typeof(RiceProbeResult))]
 internal partial class RiceJson : JsonSerializerContext { }
 
@@ -36,8 +37,8 @@ internal static partial class Program
     private static Vector3 Vector(PhysicsVector3 v) => new((float)Float(v.XRaw), (float)Float(v.YRaw), (float)Float(v.ZRaw));
     private static int Main(string[] args)
     {
-        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures", "--support-union-fixtures", "--round-carry-fixtures", "--fixed50-fixtures", "--aligned50-fixtures"];
-        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", "--fixed-hz", "--bowl-motion", .. switches], StringComparer.Ordinal);
+        string[] switches = ["--identity", "--static", "--profile", "--local-fixtures", "--sphere-fixtures", "--ccd-fixtures", "--adaptive-fixtures", "--preparation-fixtures", "--current-prediction-fixtures", "--support-tracking-fixtures", "--tangent-packing-fixtures", "--support-roster-fixtures", "--projection-fixtures", "--ccd-diagnostics", "--grid-simd-fixtures", "--support-union-fixtures", "--round-carry-fixtures", "--fixed50-fixtures", "--aligned50-fixtures", "--refined-fixtures"];
+        var allowed = new HashSet<string>(["--grains", "--ticks", "--output", "--solver", "--shape", "--packing", "--workers", "--load", "--warmup", "--fixed-hz", "--bowl-motion", "--adaptive-profile", .. switches], StringComparer.Ordinal);
         var flags = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
@@ -59,6 +60,12 @@ internal static partial class Program
             "ccd" => RiceSolverMode.SphereCcd, "adaptive" => RiceSolverMode.SphereAdaptive, _ => throw new ArgumentException("RICE_SOLVER_OPTION") };
         RiceCollisionShape shape = Read("--shape", "capsule") switch
         { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere, _ => throw new ArgumentException("RICE_SHAPE_OPTION") };
+        RiceAdaptiveSolverProfile adaptiveProfile = Read("--adaptive-profile", "compatible") switch
+        { "compatible" => RiceAdaptiveSolverProfile.Compatible, "refined" => RiceAdaptiveSolverProfile.Refined,
+            _ => throw new ArgumentException("RICE_ADAPTIVE_PROFILE_OPTION") };
+        if (adaptiveProfile == RiceAdaptiveSolverProfile.Refined
+            && flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--refined-fixtures"))
+            throw new ArgumentException("RICE_ADAPTIVE_PROFILE_FIXTURE_OPTIONS");
         if ((solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) && (shape != RiceCollisionShape.Sphere || !flags.ContainsKey("--shape")))
             throw new ArgumentException("RICE_SPHERE_SOLVER_SHAPE_OPTION");
         string packing = Read("--packing", "original");
@@ -74,6 +81,13 @@ internal static partial class Program
         if (ccdDiagnostics && solver != RiceSolverMode.SphereCcd) throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
         if (ccdDiagnostics && (flags.ContainsKey("--ccd-fixtures") || flags.ContainsKey("--sphere-fixtures") || flags.ContainsKey("--local-fixtures")))
             throw new ArgumentException("RICE_CCD_DIAGNOSTIC_OPTIONS");
+        if (flags.ContainsKey("--refined-fixtures"))
+        {
+            if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
+                || flags.Keys.Any(k => k.EndsWith("-fixtures", StringComparison.Ordinal) && k != "--refined-fixtures"))
+                throw new ArgumentException("RICE_REFINED_FIXTURE_OPTIONS");
+            Directory.CreateDirectory(output); return RunRefinedFixtures(output);
+        }
         if (flags.ContainsKey("--aligned50-fixtures"))
         {
             if (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere || flags.ContainsKey("--load")
@@ -209,8 +223,9 @@ internal static partial class Program
             if (world.Count != count) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
             if (flags.ContainsKey("--fixed-hz") && world.FixedTicksPerSecond != fixedHz) throw new ArgumentException("RICE_SNAPSHOT_FIXED_RATE");
             if (flags.ContainsKey("--bowl-motion") && world.BowlMotionProfile != motion) throw new ArgumentException("RICE_SNAPSHOT_BOWL_MOTION");
+            if (flags.ContainsKey("--adaptive-profile") && world.AdaptiveSolverProfile != adaptiveProfile) throw new ArgumentException("RICE_SNAPSHOT_ADAPTIVE_PROFILE");
         }
-        else world = packing == "matched" ? MatchedPacking(count, solver, shape, fixedHz, motion) : new RiceGrainWorld(count, solver, shape, fixedHz, motion);
+        else world = packing == "matched" ? MatchedPacking(count, solver, shape, fixedHz, motion, adaptiveProfile) : new RiceGrainWorld(count, solver, shape, fixedHz, motion, adaptiveProfile);
         long firstTossTick = 2L * world.FixedTicksPerSecond;
         bool AutoToss(RiceGrainWorld current) => current.Tick == firstTossTick || current.Tick == 2 * firstTossTick;
         Directory.CreateDirectory(output);
@@ -326,7 +341,7 @@ internal static partial class Program
                 ProfilePhase("CoverageTreeQuery", t => t.CoverageTreeQuery),
                 ProfilePhase("PredictionIntegration", t => t.PredictionIntegration), ProfilePhase("AdvanceIntegration", t => t.AdvanceIntegration),
                 ProfilePhase("Velocity", t => t.Velocity), ProfilePhase("Position", t => t.Position), ProfilePhase("Geometry", t => t.Geometry),
-                ProfilePhase("Total", t => t.Total)] : null, world.FixedTicksPerSecond, 1000d / world.FixedTicksPerSecond, world.BowlMotionProfile.ToString());
+                ProfilePhase("Total", t => t.Total)] : null, world.FixedTicksPerSecond, 1000d / world.FixedTicksPerSecond, world.BowlMotionProfile.ToString(), world.AdaptiveSolverProfile.ToString());
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(result, RiceJson.Default.RiceProbeResult));
         Console.WriteLine(JsonSerializer.Serialize(result, RiceJson.Default.RiceProbeResult));
         return failure is null && (!identity || replayExact && loadExact && result.NegativeAndCopyChecks == true) ? 0 : 1;
@@ -364,7 +379,7 @@ internal static partial class Program
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, false));
         return reader.ReadString() switch
-        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09" => 48, "RICEW10" => 52, "RICEW11" => 56, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
+        { "RICEW02" => 28, "RICEW03" => 32, "RICEW04" or "RICEW05" => 44, "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09" => 48, "RICEW10" => 52, "RICEW11" => 56, "RICEW12" => 60, _ => throw new ArgumentException("RICE_SNAPSHOT_HEADER") };
     }
     private static bool Sanity(RiceSolverMode solver, RiceCollisionShape shape)
     {

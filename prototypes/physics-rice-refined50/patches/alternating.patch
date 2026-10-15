@@ -1,0 +1,15 @@
+--- a/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
++++ b/src/Engine.Physics/Grains/RiceGrainPersistentContacts.cs
+@@ -835,8 +835,11 @@
+                 profile = ProfileStamp(); EnsurePairs(ref maximumPairs); PreparePairKernels();
+                 profilingPreparation += ProfileElapsed(profile); profile = ProfileStamp();
+                 if (ccd) { candidatePosition.CopyTo(previousPosition, 0); candidateAxis.CopyTo(previousAxis, 0); }
+-                for (int c = 0; c < pairCount; c++)
++                bool reverseRepair = AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined
++                    && FixedTossActive(Tick * S, proposedToss) && (projectionPasses & 1) != 0;
++                for (int at = 0; at < pairCount; at++)
+                 {
++                    int c = reverseRepair ? pairCount - 1 - at : at;
+                     var (a, b) = pairs[c]; if (PositionPairSeparated(a, b)) continue;
+                     tests++;
+                     if (AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined && FixedTossActive(Tick * S, proposedToss)

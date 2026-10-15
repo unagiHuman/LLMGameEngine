@@ -838,12 +838,15 @@ public sealed partial class RiceGrainWorld
                 for (int c = 0; c < pairCount; c++)
                 {
                     var (a, b) = pairs[c]; if (PositionPairSeparated(a, b)) continue;
-                    tests++; if (ProjectPair(c, a, b)) contactCount++;
+                    tests++;
+                    if (AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined && FixedTossActive(Tick * S, proposedToss)
+                        ? ProjectRefinedPair(c, a, b) : ProjectPair(c, a, b)) contactCount++;
                 }
                 for (int i = 0; i < Count; i++) SolveBowl(i, pose, pose, false);
                 projectionPasses++; profilingPosition += ProfileElapsed(profile);
                 // Fresh checks at geometric budgets, rather than after every repair sweep.
-                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32)
+                if ((projectionPasses & (projectionPasses - 1)) == 0 || projectionPasses == 32
+                    || AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined && FixedTossActive(Tick * S, proposedToss) && projectionPasses > 8 && (projectionPasses & 1) == 0)
                 {
                     profile = ProfileStamp(); final = ContactResidual(pose, ref maximumPairs, ref tests); geometryChecks++;
                     profilingGeometry += ProfileElapsed(profile);

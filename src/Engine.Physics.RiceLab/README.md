@@ -30,6 +30,15 @@ a fresh World at Tick 0 and pauses.
 
 The new bowl motion has nine position/tilt control points at Tick offsets `0, 3, 6, 9, 12, 16, 19, 22, 25`. It keeps the half-second duration and control points, places changes of velocity between fixed updates, and derives each velocity from its three- or four-Tick interval. `-BowlMotion continuous` selects the previous 50 Hz timing; loading a save preserves its profile and Reset retains it. A conflicting explicit motion choice is rejected. See the [50 Hz bowl contract](../../spec/physics-rice-aligned50-v1.md).
 
+The numerical profile defaults to `Compatible`, including every existing C# constructor.
+`-AdaptiveProfile refined` (`--adaptive-profile refined`) explicitly selects the separate
+experimental contract for Adaptive/Sphere/50 Hz/Tick-aligned motion. Its C# entry is
+`new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50, RiceBowlMotionProfile.TickAligned50, RiceAdaptiveSolverProfile.Refined)`.
+W12 records this choice while W02–W11 retain their compatible formats. Loading and Reset
+preserve the profile; an explicit conflicting choice is rejected. The Probe's
+`--solver adaptive --shape sphere --refined-fixtures` checks the profile and codec boundary.
+See the [Refined contract and staged validation](../../spec/physics-rice-refined50-v1.md).
+
 This Adaptive solver uses coarse
 support intervals, Tick-owned candidate domains and local preparation of new
 impact partners. W09 remains the 64 Hz warm-state format. Explicit conversion from

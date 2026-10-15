@@ -7,6 +7,7 @@ param(
     [ValidateRange(1,8)][int]$Workers=1,
     [ValidateSet(50,64)][int]$FixedHz=50,
     [ValidateSet('aligned','continuous')][string]$BowlMotion='aligned',
+    [ValidateSet('compatible','refined')][string]$AdaptiveProfile='compatible',
     [string]$OutputDirectory='',
     [string]$Shaders='',
     [string]$Product='',
@@ -108,6 +109,7 @@ if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Solver')){$taskRunArgs+=@('--
 if($Solver-eq'local'){$taskRunArgs+=@('--workers',$Workers.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($PSBoundParameters.ContainsKey('FixedHz')){$taskRunArgs+=@('--fixed-hz',"$FixedHz")}
 if($PSBoundParameters.ContainsKey('BowlMotion')){$taskRunArgs+=@('--bowl-motion',$BowlMotion.ToLowerInvariant())}
+if($PSBoundParameters.ContainsKey('AdaptiveProfile')){$taskRunArgs+=@('--adaptive-profile',$AdaptiveProfile.ToLowerInvariant())}
 if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Shape')){$taskRunArgs+=@('--shape',$Shape)}
 if($CheckTicks-gt0){$taskRunArgs+=@('--check-ticks',$CheckTicks.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($Snapshot){$taskRunArgs+=@('--load',$Snapshot)}

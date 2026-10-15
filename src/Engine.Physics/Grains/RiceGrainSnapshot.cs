@@ -12,12 +12,14 @@ public sealed partial class RiceGrainWorld
         using var buffer = new MemoryStream(); using var writer = new BinaryWriter(buffer, Encoding.UTF8, true);
         bool sphere = CollisionShape == RiceCollisionShape.Sphere;
         bool aligned50 = BowlMotionProfile == RiceBowlMotionProfile.TickAligned50;
-        writer.Write(aligned50 ? "RICEW11" : FixedTicksPerSecond == 50 ? "RICEW10" : sphere ? SolverMode switch { RiceSolverMode.SphereAdaptive => "RICEW09", RiceSolverMode.SphereCcd => "RICEW08", RiceSolverMode.SphereContacts => "RICEW07", _ => "RICEW06" }
+        bool refined50 = AdaptiveSolverProfile == RiceAdaptiveSolverProfile.Refined;
+        writer.Write(refined50 ? "RICEW12" : aligned50 ? "RICEW11" : FixedTicksPerSecond == 50 ? "RICEW10" : sphere ? SolverMode switch { RiceSolverMode.SphereAdaptive => "RICEW09", RiceSolverMode.SphereCcd => "RICEW08", RiceSolverMode.SphereContacts => "RICEW07", _ => "RICEW06" }
             : SolverMode switch { RiceSolverMode.Legacy => "RICEW02", RiceSolverMode.CachedContacts => "RICEW03",
             RiceSolverMode.PersistentContacts => "RICEW04", _ => "RICEW05" });
         writer.Write(Count); writer.Write(Tick); writer.Write(tossStart);
         if (FixedTicksPerSecond == 50) writer.Write(FixedTicksPerSecond);
         if (aligned50) writer.Write((int)BowlMotionProfile);
+        if (refined50) writer.Write((int)AdaptiveSolverProfile);
         if (SolverMode != RiceSolverMode.Legacy) writer.Write((int)SolverMode);
         if (sphere) writer.Write((int)CollisionShape);
         bool warm = SolverMode is RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive;
@@ -46,9 +48,10 @@ public sealed partial class RiceGrainWorld
         {
             using var buffer = new MemoryStream(bytes, false); using var reader = new BinaryReader(buffer, Encoding.UTF8);
             string header = reader.ReadString();
-            if (header is not ("RICEW02" or "RICEW03" or "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09" or "RICEW10" or "RICEW11")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
-            bool aligned50 = header == "RICEW11";
-            bool fixed50 = header is "RICEW10" or "RICEW11";
+            if (header is not ("RICEW02" or "RICEW03" or "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09" or "RICEW10" or "RICEW11" or "RICEW12")) throw new RigidBodyException("RICE_SNAPSHOT_HEADER");
+            bool refined50 = header == "RICEW12";
+            bool aligned50 = header is "RICEW11" or "RICEW12";
+            bool fixed50 = header is "RICEW10" or "RICEW11" or "RICEW12";
             bool sphere = fixed50 || header is "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09";
             bool warm = fixed50 || header is "RICEW04" or "RICEW05" or "RICEW06" or "RICEW07" or "RICEW08" or "RICEW09";
             if (!warm && bytes.Length > 100_000) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
@@ -58,6 +61,9 @@ public sealed partial class RiceGrainWorld
             var bowlMotionProfile = aligned50 ? (RiceBowlMotionProfile)reader.ReadInt32() : RiceBowlMotionProfile.Continuous;
             if (aligned50 && bowlMotionProfile != RiceBowlMotionProfile.TickAligned50)
                 throw new RigidBodyException("RICE_SNAPSHOT_BOWL_PROFILE");
+            var adaptiveSolverProfile = refined50 ? (RiceAdaptiveSolverProfile)reader.ReadInt32() : RiceAdaptiveSolverProfile.Compatible;
+            if (refined50 && adaptiveSolverProfile != RiceAdaptiveSolverProfile.Refined)
+                throw new RigidBodyException("RICE_SNAPSHOT_ADAPTIVE_PROFILE");
             var savedSolver = header == "RICEW02" ? RiceSolverMode.Legacy : (RiceSolverMode)reader.ReadInt32();
             var savedShape = sphere ? (RiceCollisionShape)reader.ReadInt32() : RiceCollisionShape.Capsule;
             if (sphere && savedShape != RiceCollisionShape.Sphere) throw new RigidBodyException("RICE_SNAPSHOT_SHAPE");
@@ -68,7 +74,7 @@ public sealed partial class RiceGrainWorld
                 || header == "RICEW06" && savedSolver is not (RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts)
                 || header == "RICEW07" && savedSolver != RiceSolverMode.SphereContacts
                 || header == "RICEW08" && savedSolver != RiceSolverMode.SphereCcd
-                || (header is "RICEW09" or "RICEW10" or "RICEW11") && savedSolver != RiceSolverMode.SphereAdaptive) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
+                || (header is "RICEW09" or "RICEW10" or "RICEW11" or "RICEW12") && savedSolver != RiceSolverMode.SphereAdaptive) throw new RigidBodyException("RICE_SNAPSHOT_SOLVER");
             int warmCount = warm ? reader.ReadInt32() : 0;
             long warmStep = warm ? reader.ReadInt64() : 0;
             if (warmCount is < 0 or > PersistentContactCapacity) throw new RigidBodyException("RICE_SNAPSHOT_CONTACT_COUNT");
@@ -80,7 +86,7 @@ public sealed partial class RiceGrainWorld
             long bodyOffset = buffer.Position;
             if (warm)
             {
-                if (bytes.Length != (aligned50 ? 56 : fixed50 ? 52 : sphere ? 48 : 44) + count * 96 + warmCount * (local ? 180 : 172)) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
+                if (bytes.Length != (refined50 ? 60 : aligned50 ? 56 : fixed50 ? 52 : sphere ? 48 : 44) + count * 96 + warmCount * (local ? 180 : 172)) throw new RigidBodyException("RICE_SNAPSHOT_LENGTH");
                 // Reject malformed warm state before allocating the large solver scratch arrays.
                 buffer.Position = bodyOffset + count * 96;
                 GrainPersistentContact previous = default;
@@ -93,7 +99,7 @@ public sealed partial class RiceGrainWorld
                 }
                 buffer.Position = bodyOffset;
             }
-            var world = new RiceGrainWorld(count, solver ?? savedSolver, shape ?? savedShape, fixedTicksPerSecond, bowlMotionProfile);
+            var world = new RiceGrainWorld(count, solver ?? savedSolver, shape ?? savedShape, fixedTicksPerSecond, bowlMotionProfile, adaptiveSolverProfile);
             bool keepWarm = warm && world.SolverMode == savedSolver && world.CollisionShape == savedShape;
             var sourceInertia = world.CollisionShape == savedShape ? (world.inverseAxial, world.inverseTransverse) : InverseInertia(savedShape);
             for (int i = 0; i < count; i++)
