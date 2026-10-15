@@ -1,5 +1,7 @@
 # 球形米の50Hz固定更新（2026-10-15 JST）
 
+後続の鍋動作の50Hz authorと余分な分割への対応は[整数Tickの鍋動作](physics-rice-aligned50-progress.md)へ。この文書は旧Continuous/W10を追加した時点の記録。
+
 **SphereAdaptive／Sphereの新規Lab・通常Probeを名目0.02秒の固定更新へ変更した。** 内部の適応分割と品質条件は維持する。実際の50Hz測定は平均19.628／19.838msで20ms内だが、34/100Tickが超過し、安定50Hzは未達。[契約](../spec/physics-rice-fixed50-v1.md)／[CPU入口](../tests/Engine.Physics.RiceFixedStep.Probe/README.md)／[再現と集計](../prototypes/physics-rice-fixed50/README.md)。親は`4489fbfd44157d01537277a013d594e55b546bdc`。
 
 ## 動作と互換性

@@ -8,6 +8,7 @@ param(
     [ValidateSet('original','matched')][string]$Packing='original',
     [ValidateRange(1,8)][int]$Workers=1,
     [ValidateSet(50,64)][int]$FixedHz=50,
+    [ValidateSet('aligned','continuous')][string]$BowlMotion='aligned',
     [string]$Load='',
     [ValidateRange(0,256)][int]$Warmup=0,
     [string]$OutputDirectory='',
@@ -61,6 +62,7 @@ try{
         if($Packing-eq'matched'){$taskRun+=@('--packing',$Packing)}
         if($Load){$taskRun+=@('--load',$Load)}
         if($PSBoundParameters.ContainsKey('FixedHz')){$taskRun+=@('--fixed-hz',"$FixedHz")}
+        if($PSBoundParameters.ContainsKey('BowlMotion')){$taskRun+=@('--bowl-motion',$BowlMotion.ToLowerInvariant())}
         if($Identity-and($taskCount-eq1000-or$Load)){$taskRun+='--identity'}
         Invoke-RiceProbe $taskRun
     }

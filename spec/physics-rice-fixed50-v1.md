@@ -1,5 +1,7 @@
 # 球形米の50Hz固定更新
 
+後続の新規50Hzは[整数Tick鍋動作とW11](physics-rice-aligned50-v1.md)を使う。以下の均等25/8Tick配置は旧W10/Continuousとして維持する契約。
+
 ユーザー指定（2026-10-15 JST）により、SphereAdaptive／Sphereの新規Lab・通常Probe実行をUnity標準と同じ名目1/50秒の固定更新へ変更する。描画周期・実frame時間を積分dtへ渡さず、既存accumulatorを50Hzで動かす。一般RigidWorld・他grain solver・既存64Hz保存の数値契約は変更しない。実装前の確認基準。
 
 - 公開の明示固定rate生成を50／64に限定する。従来constructorとRICEW02〜W09のLoadは64Hzを保持。新規Adaptive/SphereのLab／通常Probeは50Hz既定、明示64Hzも選べる。他modeは従来64Hz。Loadは保存rateを尊重し、矛盾するCLI指定は拒否する。

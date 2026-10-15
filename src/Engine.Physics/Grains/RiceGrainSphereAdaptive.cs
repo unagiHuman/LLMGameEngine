@@ -254,10 +254,9 @@ public sealed partial class RiceGrainWorld
         long angleRate = 0, du = 0;
         if (FixedTossActive(clock, start))
         {
-            long keyWidth = FixedTossKeyWidth;
-            int key = (int)((clock - start * S) / keyWidth);
+            long keyWidth = FixedTossSegmentWidth(clock, start, out int key);
             long tilt = Math.Abs(TossTilt[key + 1] - TossTilt[key]);
-            angleRate = 32 * tilt;
+            angleRate = FixedTossAngleRate(tilt, keyWidth);
             du = (tilt * clockWidth + keyWidth - 1) / keyWidth + 1;
         }
         long curve = (long)(((Int128)BowlRadius * du * du + 2 * S * S - 1) / (2 * S * S));

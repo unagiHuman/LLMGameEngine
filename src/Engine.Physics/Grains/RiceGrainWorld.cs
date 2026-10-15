@@ -7,6 +7,7 @@ namespace Engine.Physics.Grains;
 
 public enum RiceSolverMode { Legacy, CachedContacts, PersistentContacts, LocalContacts, SphereContacts, SphereCcd, SphereAdaptive }
 public enum RiceCollisionShape { Capsule, Sphere }
+public enum RiceBowlMotionProfile { Continuous, TickAligned50 }
 
 public readonly record struct RiceGrainState(PhysicsVector3 Position, PhysicsVector3 Axis,
     PhysicsVector3 Velocity, PhysicsVector3 AngularVelocity);
@@ -78,13 +79,18 @@ public sealed partial class RiceGrainWorld
     public const string SphereAdaptiveContractId = "physics-rice-sphere-adaptive-q16-v9-experimental";
     public const string SphereCcdContractId = "physics-rice-sphere-ccd-q16-v8-experimental";
     public const string Fixed50ContractId = "physics-rice-sphere-adaptive-q16-fixed50-v10-experimental";
+    public const string TickAligned50ContractId = "physics-rice-sphere-adaptive-q16-aligned50-v11-experimental";
     /// <summary>Immutable logical update rate. The existing constructors retain their 64 Hz contract.</summary>
     public int FixedTicksPerSecond { get; }
     /// <summary>Nominal fixed interval for host scheduling; simulation never consumes render-frame elapsed time.</summary>
     public double FixedDeltaSeconds => 1.0 / FixedTicksPerSecond;
+    /// <summary>Immutable authoring profile for the prescribed bowl motion.</summary>
+    public RiceBowlMotionProfile BowlMotionProfile { get; }
     public RiceSolverMode SolverMode { get; }
     public RiceCollisionShape CollisionShape { get; }
-    public string SimulationContract => FixedTicksPerSecond == 50 ? Fixed50ContractId : CollisionShape == RiceCollisionShape.Sphere ? SolverMode switch
+    public string SimulationContract => FixedTicksPerSecond == 50
+        ? BowlMotionProfile == RiceBowlMotionProfile.TickAligned50 ? TickAligned50ContractId : Fixed50ContractId
+        : CollisionShape == RiceCollisionShape.Sphere ? SolverMode switch
     {
         RiceSolverMode.PersistentContacts => "physics-rice-sphere-persistent-q16-v6-experimental",
         RiceSolverMode.LocalContacts => "physics-rice-sphere-local-q16-v6-experimental",
@@ -169,6 +175,12 @@ public sealed partial class RiceGrainWorld
 
     /// <summary>Creates an immutable fixed-rate world. 50 Hz is supported by SphereAdaptive/Sphere only.</summary>
     public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedTicksPerSecond)
+        : this(count, solver, shape, fixedTicksPerSecond,
+            fixedTicksPerSecond == 50 ? RiceBowlMotionProfile.TickAligned50 : RiceBowlMotionProfile.Continuous) { }
+
+    /// <summary>Explicitly selects the preserved continuous profile or the 50 Hz Tick-aligned authoring.</summary>
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedTicksPerSecond,
+        RiceBowlMotionProfile bowlMotionProfile)
     {
         if (count is < 1 or > 1000) throw new RigidBodyException("RICE_COUNT");
         if (solver is not (RiceSolverMode.Legacy or RiceSolverMode.CachedContacts or RiceSolverMode.PersistentContacts or RiceSolverMode.LocalContacts or RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive)) throw new RigidBodyException("RICE_SOLVER");
@@ -178,7 +190,12 @@ public sealed partial class RiceGrainWorld
         if (fixedTicksPerSecond is not (50 or 64)) throw new RigidBodyException("RICE_FIXED_RATE");
         if (fixedTicksPerSecond == 50 && (solver != RiceSolverMode.SphereAdaptive || shape != RiceCollisionShape.Sphere))
             throw new RigidBodyException("RICE_FIXED_RATE_SOLVER");
+        if (bowlMotionProfile is not (RiceBowlMotionProfile.Continuous or RiceBowlMotionProfile.TickAligned50))
+            throw new RigidBodyException("RICE_BOWL_PROFILE");
+        if (bowlMotionProfile == RiceBowlMotionProfile.TickAligned50 && fixedTicksPerSecond != 50)
+            throw new RigidBodyException("RICE_BOWL_PROFILE_RATE");
         FixedTicksPerSecond = fixedTicksPerSecond;
+        BowlMotionProfile = bowlMotionProfile;
         SolverMode = solver;
         CollisionShape = shape; Radius = shape == RiceCollisionShape.Sphere ? SphereRadius : CapsuleRadius;
         Half = shape == RiceCollisionShape.Sphere ? 0 : CapsuleHalf;

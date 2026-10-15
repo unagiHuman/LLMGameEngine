@@ -11,7 +11,7 @@ namespace Engine.Physics.Lab;
 
 internal sealed record RiceOptions(int Grains, string Output, string Shaders, double CaptureSeconds,
     bool ExitAfterCapture, bool Paused, bool AutoToss, int CheckTicks, string? Snapshot, RiceSolverMode Solver, int Workers,
-    RiceCollisionShape Shape, bool ShapeExplicit, int? FixedHz);
+    RiceCollisionShape Shape, bool ShapeExplicit, int? FixedHz, RiceBowlMotionProfile? Motion);
 internal sealed record RiceCapturedFrame(string File, long Tick, double WallSeconds, string RgbaSha256);
 internal sealed record RiceRunSummary(string Contract, string Runtime, int Grains, double UnitMetres, long Tick,
     double SimulationSeconds, double WallSeconds, double MeanStepMilliseconds, double MaximumStepMilliseconds,
@@ -20,7 +20,7 @@ internal sealed record RiceRunSummary(string Contract, string Runtime, int Grain
     long MaximumPairPenetrationRaw, long MaximumBowlPenetrationRaw, int MaximumEscapedGrains, int PeakAirborneGrains,
     string Solver, string SimulationContract, string Shape, int Workers = 1, int LocalGroups = 0, int BodyIntegrations = 0,
     int PredictionRestarts = 0, int JobPhases = 0, int JobBatches = 0, int PositionRepairs = 0,
-    int FixedTicksPerSecond = 64, double BudgetMilliseconds = 15.625);
+    int FixedTicksPerSecond = 64, double BudgetMilliseconds = 15.625, string BowlMotionProfile = "Continuous");
 
 [JsonSerializable(typeof(RiceRunSummary))]
 internal partial class RiceJson : JsonSerializerContext { }
@@ -34,11 +34,11 @@ internal static class Program
         {
             if (args.Contains("--help", StringComparer.Ordinal))
             {
-                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver adaptive|ccd|sphere|local|persistent|cached|legacy] [--shape capsule|sphere (solver sphere/ccd/adaptive requires explicit shape sphere)] [--workers 1..8 (local)] [--fixed-hz 50|64 (adaptive sphere; new default 50)] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
+                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver adaptive|ccd|sphere|local|persistent|cached|legacy] [--shape capsule|sphere (solver sphere/ccd/adaptive requires explicit shape sphere)] [--workers 1..8 (local)] [--fixed-hz 50|64 (adaptive sphere; new default 50)] [--bowl-motion aligned|continuous (new 50 default aligned)] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
                 return 0;
             }
             string[] switches = ["--exit-after-capture", "--paused", "--auto-toss"];
-            var allowed = new HashSet<string>(["--shaders", "--output", "--grains", "--solver", "--shape", "--workers", "--load", "--capture-seconds", "--check-ticks", "--fixed-hz", .. switches], StringComparer.Ordinal);
+            var allowed = new HashSet<string>(["--shaders", "--output", "--grains", "--solver", "--shape", "--workers", "--load", "--capture-seconds", "--check-ticks", "--fixed-hz", "--bowl-motion", .. switches], StringComparer.Ordinal);
             var flags = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i++)
             {
@@ -66,7 +66,10 @@ internal static class Program
                 int.Parse(Read("--workers", "1"), CultureInfo.InvariantCulture),
                 Read("--shape", "capsule") switch { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere,
                     _ => throw new ArgumentException("RICE_SHAPE_OPTION") }, flags.ContainsKey("--shape"),
-                flags.TryGetValue("--fixed-hz", out string? rate) ? int.Parse(rate, CultureInfo.InvariantCulture) : null);
+                flags.TryGetValue("--fixed-hz", out string? rate) ? int.Parse(rate, CultureInfo.InvariantCulture) : null,
+                flags.TryGetValue("--bowl-motion", out string? motion) ? motion switch
+                { "aligned" => RiceBowlMotionProfile.TickAligned50, "continuous" => RiceBowlMotionProfile.Continuous,
+                    _ => throw new ArgumentException("RICE_BOWL_MOTION_OPTION") } : null);
             if (options.Grains is not (256 or 512 or 1000) || options.CaptureSeconds is < 0 or > 30 || !double.IsFinite(options.CaptureSeconds)
                 || options.CheckTicks is < 0 or > 4096 || options.ExitAfterCapture && options.CaptureSeconds <= 0)
                 throw new ArgumentException("RICE_OPTIONS");
@@ -91,9 +94,14 @@ internal static class Program
                 }
                 if (world.Count != options.Grains) throw new ArgumentException("RICE_SNAPSHOT_GRAIN_COUNT");
             }
-            else world = new RiceGrainWorld(options.Grains, options.Solver, options.Shape,
-                options.FixedHz ?? (options.Solver == RiceSolverMode.SphereAdaptive ? 50 : 64));
+            else
+            {
+                int hz = options.FixedHz ?? (options.Solver == RiceSolverMode.SphereAdaptive ? 50 : 64);
+                world = new RiceGrainWorld(options.Grains, options.Solver, options.Shape, hz,
+                    options.Motion ?? (hz == 50 ? RiceBowlMotionProfile.TickAligned50 : RiceBowlMotionProfile.Continuous));
+            }
             if (options.FixedHz is not null && world.FixedTicksPerSecond != options.FixedHz) throw new ArgumentException("RICE_SNAPSHOT_FIXED_RATE");
+            if (options.Motion is not null && world.BowlMotionProfile != options.Motion) throw new ArgumentException("RICE_SNAPSHOT_BOWL_MOTION");
             Directory.CreateDirectory(options.Output);
             if (options.CheckTicks > 0) return Check(world, options, scheduler);
             var paths = new ForwardShaderPaths(Path.Combine(options.Shaders, "forward.vert.spv"), Path.Combine(options.Shaders, "forward.frag.spv"),
@@ -127,7 +135,7 @@ internal static class Program
             completed == 0 ? 0 : total / completed, maximum, 0, 0, 0, 0, false, failure, [], tosses.ToArray(), stats.Substeps, stats.Contacts,
             stats.CandidatePairs, maxPair, maxBowl, escaped, airborne, world.SolverMode.ToString(), world.SimulationContract, world.CollisionShape.ToString(),
             options.Workers, stats.LocalGroups, stats.BodyIntegrations, stats.PredictionRestarts, stats.JobPhases, stats.JobBatches, stats.PositionRepairs,
-            world.FixedTicksPerSecond, 1000d / world.FixedTicksPerSecond);
+            world.FixedTicksPerSecond, 1000d / world.FixedTicksPerSecond, world.BowlMotionProfile.ToString());
         File.WriteAllText(Path.Combine(options.Output, "summary.json"), JsonSerializer.Serialize(result, RiceJson.Default.RiceRunSummary));
         Console.WriteLine($"Rice: {result.Grains} grains / Tick {result.Tick} / {(failure ?? "accepted")}");
         return failure is null ? 0 : 1;

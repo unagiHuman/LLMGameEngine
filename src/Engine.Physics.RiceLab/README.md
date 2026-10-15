@@ -26,7 +26,9 @@ state and requires its grain count to match `-Grains`. A before-toss snapshot at
 Tick 100 (new 50 Hz Adaptive) or 128 (old 64 Hz) skips initial settling when recording. Reset still creates
 a fresh World at Tick 0 and pauses.
 
-`-Solver adaptive -Shape sphere` now creates a **50 Hz fixed-step** World (0.02 seconds), independent of the rendering cadence. `-FixedHz 64` selects the previous rate. The equivalent C# entry is `new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50)`. Q16 time uses rounded absolute boundaries, so 50 Ticks sum to exactly one second. W10 stores the rate and warm state; old W02–W09 snapshots retain 64 Hz. See the [fixed50 contract](../../spec/physics-rice-fixed50-v1.md).
+`-Solver adaptive -Shape sphere` now creates a **50 Hz fixed-step** World (0.02 seconds), independent of the rendering cadence. `-FixedHz 64` selects the previous rate. The equivalent C# entry is `new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50)`. Q16 time uses rounded absolute boundaries, so 50 Ticks sum to exactly one second. New W11 stores the rate, Tick-aligned bowl motion profile, and warm state. W10 preserves the earlier continuous 50 Hz motion; W02–W09 retain 64 Hz. See the [fixed50 contract](../../spec/physics-rice-fixed50-v1.md).
+
+The new bowl motion has nine position/tilt control points at Tick offsets `0, 3, 6, 9, 12, 16, 19, 22, 25`. It keeps the half-second duration and control points, places changes of velocity between fixed updates, and derives each velocity from its three- or four-Tick interval. `-BowlMotion continuous` selects the previous 50 Hz timing; loading a save preserves its profile and Reset retains it. A conflicting explicit motion choice is rejected. See the [50 Hz bowl contract](../../spec/physics-rice-aligned50-v1.md).
 
 This Adaptive solver uses coarse
 support intervals, Tick-owned candidate domains and local preparation of new

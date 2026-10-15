@@ -6,6 +6,7 @@ param(
     [ValidateSet('capsule','sphere')][string]$Shape='capsule',
     [ValidateRange(1,8)][int]$Workers=1,
     [ValidateSet(50,64)][int]$FixedHz=50,
+    [ValidateSet('aligned','continuous')][string]$BowlMotion='aligned',
     [string]$OutputDirectory='',
     [string]$Shaders='',
     [string]$Product='',
@@ -106,6 +107,7 @@ $taskRunArgs=@((Join-Path $Product 'Engine.Physics.RiceLab.dll'),'--grains',$Gra
 if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Solver')){$taskRunArgs+=@('--solver',$Solver)}
 if($Solver-eq'local'){$taskRunArgs+=@('--workers',$Workers.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($PSBoundParameters.ContainsKey('FixedHz')){$taskRunArgs+=@('--fixed-hz',"$FixedHz")}
+if($PSBoundParameters.ContainsKey('BowlMotion')){$taskRunArgs+=@('--bowl-motion',$BowlMotion.ToLowerInvariant())}
 if(-not$Snapshot-or$PSBoundParameters.ContainsKey('Shape')){$taskRunArgs+=@('--shape',$Shape)}
 if($CheckTicks-gt0){$taskRunArgs+=@('--check-ticks',$CheckTicks.ToString([Globalization.CultureInfo]::InvariantCulture))}
 if($Snapshot){$taskRunArgs+=@('--load',$Snapshot)}

@@ -17,7 +17,7 @@ internal static partial class Program
         const long unit = 65536;
         const BindingFlags instance = BindingFlags.NonPublic | BindingFlags.Instance;
         var failures = new List<string>(); int clockCases = 0, poseCases = 0, codecCases = 0, replayTicks = 0, refusalCases = 0;
-        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50);
+        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50, RiceBowlMotionProfile.Continuous);
         var type = typeof(RiceGrainWorld);
         var stepMethod = type.GetMethod("FixedSegmentStep", instance)!;
         var poseMethod = type.GetMethod("FixedPoseAt", instance)!;
@@ -143,7 +143,7 @@ internal static partial class Program
         }
         else { Check(false, "warm-contact-path-not-reached"); codecCases++; }
 
-        var refusal = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50);
+        var refusal = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50, RiceBowlMotionProfile.Continuous);
         var positions = (GrainVector[])type.GetField("position", instance)!.GetValue(refusal)!;
         var velocities = (GrainVector[])type.GetField("velocity", instance)!.GetValue(refusal)!;
         positions[0] = new(63 * unit, 20 * unit, 0); velocities[0] = new(20 * unit, 0, 0);
