@@ -19,7 +19,7 @@ internal static partial class Program
         var gather = type.GetMethod("PrepareAdaptivePairSubset", flags)!;
         var next = type.GetMethod("NextAdaptiveSubsetPair", flags)!;
         var begin = type.GetMethod("BeginAdaptivePairFrontier", flags)!;
-        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         bool passed = true; int cases = 0, sparse = 0, dense = 0;
         int[] ranks = [0, 63, 64, 4095, 4096, 65535];
         int[] aBodies = [0, 1, 2, 3, 0, 6], bBodies = [1, 2, 3, 4, 5, 7];

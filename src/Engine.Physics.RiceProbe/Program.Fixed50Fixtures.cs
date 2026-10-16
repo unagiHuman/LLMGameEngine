@@ -115,7 +115,7 @@ internal static partial class Program
         }
         Reject(initial[..^1], "truncated"); Reject([.. initial, 0], "trailing");
         byte[] badClock = (byte[])initial.Clone(); BitConverter.GetBytes(-1L).CopyTo(badClock, 12); Reject(badClock, "negative-clock");
-        var old = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var old = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         using (var reader = new BinaryReader(new MemoryStream(old.Save()))) Check(reader.ReadString() == "RICEW09", "old-header");
         Check(old.FixedTicksPerSecond == 64 && RiceGrainWorld.Load(old.Save()).Save().AsSpan().SequenceEqual(old.Save()), "old-codec"); codecCases++;
         foreach (Action invalid in new Action[] {

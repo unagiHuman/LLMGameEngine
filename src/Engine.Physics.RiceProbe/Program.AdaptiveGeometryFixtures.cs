@@ -25,8 +25,8 @@ internal static partial class Program
         var publish = type.GetMethod("PublishAdaptiveGeometryWork", flags)!;
         var backup = type.GetMethod("BackupAdaptiveTrialWarm", flags)!;
         var restore = type.GetMethod("RestoreAdaptiveTrialWarm", flags)!;
-        var actual = new RiceGrainWorld(3, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-        var reference = new RiceGrainWorld(3, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere);
+        var actual = new RiceGrainWorld(3, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+        var reference = new RiceGrainWorld(3, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere, 64);
         var actualRows = (Array)Field("sphereNormalRows").GetValue(actual)!;
         var referenceRows = (Array)Field("sphereNormalRows").GetValue(reference)!;
         long radius = actual.RadiusRaw >> 16;
@@ -197,8 +197,8 @@ internal static partial class Program
         // Force the second adaptive world to discard its discovery sample on
         // each call. Its old geometry expression is also checked independently
         // below; dynamic future admission and wall velocity are never cached.
-        var bowl = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-        var oldBowl = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var bowl = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+        var oldBowl = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         var discover = type.GetMethod("PreparePersistentContacts", flags)!;
         var prepareRows = type.GetMethod("PrepareSphereCcdRows", flags)!;
         var beginPersistent = type.GetMethod("BeginPersistentContacts", flags)!;

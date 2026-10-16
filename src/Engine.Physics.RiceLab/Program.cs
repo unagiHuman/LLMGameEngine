@@ -35,7 +35,7 @@ internal static class Program
         {
             if (args.Contains("--help", StringComparer.Ordinal))
             {
-                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver adaptive|ccd|sphere|local|persistent|cached|legacy] [--shape capsule|sphere (solver sphere/ccd/adaptive requires explicit shape sphere)] [--workers 1..8 (local)] [--fixed-hz 50|64 (adaptive sphere; new default 50)] [--bowl-motion aligned|continuous (new 50 default aligned)] [--adaptive-profile compatible|refined (default compatible; refined requires adaptive sphere 50 aligned)] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
+                Console.WriteLine("Rice Lab: --shaders <directory> --output <new-directory> [--grains 256|512|1000] [--solver adaptive|ccd|sphere|local|persistent|cached|legacy] [--shape capsule|sphere (sphere/ccd/adaptive defaults to sphere)] [--workers 1..8 (local)] [--fixed-hz 50|64 (adaptive sphere; new default 50)] [--bowl-motion aligned|continuous (new 50 default aligned)] [--adaptive-profile compatible|refined (default compatible; refined requires adaptive sphere 50 aligned)] [--load <rice.bin>] [--auto-toss] [--capture-seconds 8] [--exit-after-capture] [--paused] [--check-ticks 512]\nSpace: pause/run | N: one Tick | R: reset | T: toss | Left/Right: orbit | Up/Down: zoom | Esc: close");
                 return 0;
             }
             string[] switches = ["--exit-after-capture", "--paused", "--auto-toss"];
@@ -54,18 +54,20 @@ internal static class Program
                 if (!flags.TryAdd(key, value)) throw new ArgumentException("Duplicate argument: " + key);
             }
             string Read(string key, string fallback) => flags.GetValueOrDefault(key, fallback);
+            string selectedSolver = Read("--solver", "adaptive");
+            string selectedShape = Read("--shape", selectedSolver is "sphere" or "ccd" or "adaptive" ? "sphere" : "capsule");
             var options = new RiceOptions(int.Parse(Read("--grains", "1000"), CultureInfo.InvariantCulture),
                 Path.GetFullPath(Read("--output", Path.Combine("artifacts", "physics-rice-lab", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)))),
                 Path.GetFullPath(Read("--shaders", ".")), double.Parse(Read("--capture-seconds", "0"), CultureInfo.InvariantCulture),
                 flags.ContainsKey("--exit-after-capture"), flags.ContainsKey("--paused"), flags.ContainsKey("--auto-toss"),
                 int.Parse(Read("--check-ticks", "0"), CultureInfo.InvariantCulture),
                 flags.TryGetValue("--load", out string? snapshot) ? Path.GetFullPath(snapshot) : null,
-                Read("--solver", "cached") switch { "cached" => RiceSolverMode.CachedContacts, "legacy" => RiceSolverMode.Legacy,
+                selectedSolver switch { "cached" => RiceSolverMode.CachedContacts, "legacy" => RiceSolverMode.Legacy,
                     "persistent" => RiceSolverMode.PersistentContacts, "local" => RiceSolverMode.LocalContacts,
                     "sphere" => RiceSolverMode.SphereContacts, "ccd" => RiceSolverMode.SphereCcd,
                     "adaptive" => RiceSolverMode.SphereAdaptive, _ => throw new ArgumentException("RICE_SOLVER_OPTION") },
                 int.Parse(Read("--workers", "1"), CultureInfo.InvariantCulture),
-                Read("--shape", "capsule") switch { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere,
+                selectedShape switch { "capsule" => RiceCollisionShape.Capsule, "sphere" => RiceCollisionShape.Sphere,
                     _ => throw new ArgumentException("RICE_SHAPE_OPTION") }, flags.ContainsKey("--shape"),
                 flags.TryGetValue("--fixed-hz", out string? rate) ? int.Parse(rate, CultureInfo.InvariantCulture) : null,
                 flags.TryGetValue("--bowl-motion", out string? motion) ? motion switch
@@ -77,7 +79,7 @@ internal static class Program
             if (options.Grains is not (256 or 512 or 1000) || options.CaptureSeconds is < 0 or > 30 || !double.IsFinite(options.CaptureSeconds)
                 || options.CheckTicks is < 0 or > 4096 || options.ExitAfterCapture && options.CaptureSeconds <= 0)
                 throw new ArgumentException("RICE_OPTIONS");
-            if ((options.Solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) && (options.Shape != RiceCollisionShape.Sphere || !options.ShapeExplicit))
+            if ((options.Solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive) && options.Shape != RiceCollisionShape.Sphere)
                 throw new ArgumentException("RICE_SPHERE_SOLVER_SHAPE_OPTION");
             if (options.Workers is < 1 or > 8 || options.Workers != 1 && options.Solver != RiceSolverMode.LocalContacts)
                 throw new ArgumentException("RICE_WORKERS_OPTION");

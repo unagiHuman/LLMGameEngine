@@ -1,0 +1,154 @@
+{
+  "contract": "engine-fixed-update-focused-v1",
+  "parent": "0c1f691978bbbe9ad4430760a5aa6141a0f78ed4",
+  "defaultTickHz": 50,
+  "fixedDeltaSeconds": 0.02,
+  "maximumCatchUpSteps": 8,
+  "environment": "Debian 13 Linux x64; SDK 10.0.401 / .NET 10.0.12; serial build/engine execution",
+  "sourceInputs": {
+    "v1": 1552,
+    "v2": 1556,
+    "v3": 1556
+  },
+  "checks": {
+    "coreDevelopment": {
+      "status": "success",
+      "checks": 147,
+      "reportSha256": "cbdf73d9f18512be6528614c406fe477ab688e442ede0deef69a3b8a979fe19c"
+    },
+    "integration": {
+      "status": "success",
+      "checks": 38,
+      "reportSha256": "3c57859b31bb5299e3a2f733fa3fc35750a292f3564610ba8f9351785e7f1e5a"
+    },
+    "nativeCAbi": {
+      "status": "success",
+      "checks": 69,
+      "reportSha256": "86a0b36c4b1ef850a9e7ebefeaecc6ef91f578372eb36ed1ff493436ef7c8455"
+    },
+    "legacyGameplay": {
+      "status": "passed",
+      "checks": 344,
+      "reportSha256": "4f4a9288880a279b625a6a9e62bd301197436a701367f15b1c74cb91fb6b0eae"
+    }
+  },
+  "riceSuites": {
+    "rice-adaptive": {
+      "passed": true,
+      "reportSha256": "60dcf947b72ca6aeb1d23f0befa3a6840e297cadd3dbac40c6fd3b5fb30d96ae"
+    },
+    "rice-aligned50": {
+      "passed": true,
+      "reportSha256": "867d9a68862e546a7614a44314c59d34cecefa5f87267bc1f82d79fb911a8e9e"
+    },
+    "rice-fixed50": {
+      "passed": true,
+      "reportSha256": "e49e8f9cfaaa6f1b77d4c9346e600e27e661ce6a236d8f6904e9dc44175f3c74"
+    },
+    "rice-preparation": {
+      "passed": true,
+      "reportSha256": "4fe408847e32932a1c77f8673efa1e6bcdae76c7bf2bf44393f7323e2609ddd1"
+    },
+    "rice-refined": {
+      "passed": true,
+      "reportSha256": "a90ad0af13010c6afd8871e209608ed6b8b3a8ba341609582af1d34885f5f38c"
+    },
+    "rice-sphere": {
+      "passed": true,
+      "reportSha256": "85968ab1c8e25237116a95d942ad42e50701843da37f86835e9207822715ef1a"
+    },
+    "rice-tangent-packing": {
+      "passed": true,
+      "reportSha256": "8a1c1f80c94e619c5fa4f7b6c33750264d02b6a33a610fce46ba39ffd6ebcf14"
+    }
+  },
+  "labCli": {
+    "default": {
+      "FixedTicksPerSecond": 50,
+      "Tick": 1,
+      "Solver": "SphereAdaptive",
+      "Shape": "Sphere",
+      "BowlMotionProfile": "TickAligned50",
+      "AdaptiveSolverProfile": "Compatible",
+      "Failure": null
+    },
+    "cached": {
+      "FixedTicksPerSecond": 64,
+      "Tick": 1,
+      "Solver": "CachedContacts",
+      "Shape": "Capsule",
+      "BowlMotionProfile": "Continuous",
+      "AdaptiveSolverProfile": "Compatible",
+      "Failure": null
+    },
+    "adaptive64": {
+      "FixedTicksPerSecond": 64,
+      "Tick": 1,
+      "Solver": "SphereAdaptive",
+      "Shape": "Sphere",
+      "BowlMotionProfile": "Continuous",
+      "AdaptiveSolverProfile": "Compatible",
+      "Failure": null
+    }
+  },
+  "unverified": [
+    "Windows native UI",
+    "GPU rendering/presentation",
+    "browser-wasm NativeAOT-LLVM execution",
+    "other CPUs",
+    "SDK distribution",
+    "sustained 20ms performance"
+  ],
+  "preservedFailures": [
+    "v1 integration assertion counted ignored gate-up raw packets; corrected consumer reuses identical five engine DLLs",
+    "v2 NativeAOT TaskHost sandbox MSB4216/MSB4027; same frozen offline publish succeeded with approved escalation",
+    "v3 Console cache missing Silk.NET.Vulkan; recovered from existing checkout cache, same package version"
+  ],
+  "verificationSourceSha256": {
+    "src/Engine.Gameplay.Browser/web/main.mjs": "ffb0533af9691552e066a39757d687b438f4ef7a14d4a499d24548a985269af9",
+    "eng/physics-rice-lab.ps1": "0b7f75a31534199d20ad8d7613de80b3606a3eba95cb7762b6cfb85f06963ea9"
+  },
+  "successfulBuilds": 8,
+  "buildProducts": {
+    "v1/integration": {
+      "Engine.Core.dll": "3b4901d3c91a75b9e5b4c37406d4d6f837f3cbc21625a149016a0b9587b4463e",
+      "Engine.Physics.dll": "8ae42d07d07e43588090b52a99526a1f0ab177f169c4efbe398a4ca66046969a",
+      "Engine.Gameplay.dll": "5607a3f4b69d4514fd2e2f89e1affb906b74aa54ac9d68ebe47e90598fdc0201",
+      "Engine.Gameplay.Browser.Runtime.dll": "70bb557a265a7c56525a0f4b41b44cc152bb3d7f20a0f9ad598590bc108211cd",
+      "Engine.Gameplay.Windows.dll": "2990caccf7cf754a0249bcc4d19b4e7ee9b4d35b27f299b1ddf328367ff8cd04"
+    },
+    "v1/development": {
+      "Engine.Core.dll": "f0e6b6ebcdd48b6b65979ec9252185ba6a21b33f9ed83296aa636a03b340a27b"
+    },
+    "v1/rice": {
+      "Engine.Core.dll": "5b5b34b29bd37aa2d6758f196b2290ebbcedbdcfe89583efd9742197874a8602",
+      "Engine.Physics.dll": "d80191719c04c660c533862ed0afc6e3543b6b9f7d46feb8ce4381d73fc1f01d"
+    },
+    "v2/integration": {
+      "Engine.Core.dll": "3b4901d3c91a75b9e5b4c37406d4d6f837f3cbc21625a149016a0b9587b4463e",
+      "Engine.Physics.dll": "8ae42d07d07e43588090b52a99526a1f0ab177f169c4efbe398a4ca66046969a",
+      "Engine.Gameplay.dll": "5607a3f4b69d4514fd2e2f89e1affb906b74aa54ac9d68ebe47e90598fdc0201",
+      "Engine.Gameplay.Browser.Runtime.dll": "70bb557a265a7c56525a0f4b41b44cc152bb3d7f20a0f9ad598590bc108211cd",
+      "Engine.Gameplay.Windows.dll": "2990caccf7cf754a0249bcc4d19b4e7ee9b4d35b27f299b1ddf328367ff8cd04"
+    },
+    "v2/native": {
+      "Engine.Gameplay.Browser.so": "fed059bcbe6335888ca94a72bcc7072c37e11eb0299a4498983119ae98c0cfda"
+    },
+    "v3/console": {
+      "Engine.Core.dll": "7a826039dc7994f35e5a4e12bc102b750cf3d7719e699a1b8a91d8f657b7a4a1",
+      "Engine.Physics.dll": "cfe136dde9251ad21f4afc2d27073f512c610e78584309a50b8f59dadca8b983",
+      "Engine.Gameplay.dll": "85556df1da6b6a10f8a3343d368dd9a11615a6dc8a8b65a3ec2f8476fab9ef9d",
+      "Engine.DebugConsole.dll": "c5a17b6180fdca6af86299e3f165fbc2f5c326a88011b6fefa57fbbbe56753a1"
+    },
+    "v3/lab": {
+      "Engine.Core.dll": "1dd6090fb1c354e6bcfea6df3d0cb02a923d37edb7fdd3cafed321fbb54bde25",
+      "Engine.Physics.dll": "a5b0644d110da81f1d5b17b03ff1a553eb44323cb22334948cf8fd3ccc8ed80f",
+      "Engine.Physics.RiceLab.dll": "bdb1c63e03f78e0141737abfd1c22c5a9c317bcddb046caa304cd4f264283c14"
+    },
+    "v3/gameplay": {
+      "Engine.Core.dll": "56918187a5d8defb798bf6d058b9ceb6a66a8f4d5068de0f46505517c732d5d2",
+      "Engine.Gameplay.dll": "facc97774059c871d65c46fea504aba59636ca746b7b624b09d65bb3bcb82398",
+      "Engine.Gameplay.Probe.dll": "b26dc24705d525490ba3639ef3ab7234e1f9cb2edcd8a60879267942db0b9e56"
+    }
+  }
+}

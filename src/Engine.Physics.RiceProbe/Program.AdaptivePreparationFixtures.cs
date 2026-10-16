@@ -67,7 +67,7 @@ internal static partial class Program
         internal FieldInfo Row(string name) => RowType.GetField(name, Flags)!;
         internal RiceGrainWorld World(int count)
         {
-            var world = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+            var world = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
             Invoke(world, "BeginPersistentContacts");
             Invoke(world, "BeginAdaptivePairFrontier", true);
             return world;

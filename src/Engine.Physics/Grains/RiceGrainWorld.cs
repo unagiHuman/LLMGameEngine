@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Timing;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Diagnostics;
@@ -82,7 +83,7 @@ public sealed partial class RiceGrainWorld
     public const string Fixed50ContractId = "physics-rice-sphere-adaptive-q16-fixed50-v10-experimental";
     public const string TickAligned50ContractId = "physics-rice-sphere-adaptive-q16-aligned50-v11-experimental";
     public const string Refined50ContractId = "physics-rice-sphere-adaptive-q16-refined50-v12-experimental";
-    /// <summary>Immutable logical update rate. The existing constructors retain their 64 Hz contract.</summary>
+    /// <summary>Immutable logical update rate. New adaptive sphere worlds default to engine 50 Hz; explicit legacy modes retain 64 Hz.</summary>
     public int FixedTicksPerSecond { get; }
     /// <summary>Nominal fixed interval for host scheduling; simulation never consumes render-frame elapsed time.</summary>
     public double FixedDeltaSeconds => 1.0 / FixedTicksPerSecond;
@@ -171,11 +172,14 @@ public sealed partial class RiceGrainWorld
         }
     }
 
-    public RiceGrainWorld(int count = 1000) : this(count, RiceSolverMode.Legacy) { }
+    public RiceGrainWorld(int count = 1000) : this(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere) { }
 
-    public RiceGrainWorld(int count, RiceSolverMode solver) : this(count, solver, RiceCollisionShape.Capsule) { }
+    public RiceGrainWorld(int count, RiceSolverMode solver) : this(count, solver,
+        solver is RiceSolverMode.SphereContacts or RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive
+            ? RiceCollisionShape.Sphere : RiceCollisionShape.Capsule) { }
 
-    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape) : this(count, solver, shape, 64) { }
+    public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape) : this(count, solver, shape,
+        solver == RiceSolverMode.SphereAdaptive && shape == RiceCollisionShape.Sphere ? FixedStepLoop.DefaultTickHz : 64) { }
 
     /// <summary>Creates an immutable fixed-rate world. 50 Hz is supported by SphereAdaptive/Sphere only.</summary>
     public RiceGrainWorld(int count, RiceSolverMode solver, RiceCollisionShape shape, int fixedTicksPerSecond)

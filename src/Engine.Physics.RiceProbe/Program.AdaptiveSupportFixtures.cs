@@ -32,8 +32,8 @@ internal static partial class Program
         for (int seed = 0; seed < graphs; seed++)
         {
             var random = new Random(0x52494345 + seed);
-            var actual = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-            var reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+            var actual = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+            var reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
             var actualRows = (Array)Field("sphereNormalRows").GetValue(actual)!;
             var referenceRows = (Array)Field("sphereNormalRows").GetValue(reference)!;
             var actualVelocity = (GrainVector[])Field("candidateVelocity").GetValue(actual)!;
@@ -133,7 +133,7 @@ internal static partial class Program
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         const long s = FixtureUnit, safeSpeed = long.MaxValue / s;
-        var world = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var world = new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         Type type = typeof(RiceGrainWorld);
         var rows = (Array)type.GetField("sphereNormalRows", flags)!.GetValue(world)!;
         var gaps = (long[])type.GetField("persistentGaps", flags)!.GetValue(world)!;

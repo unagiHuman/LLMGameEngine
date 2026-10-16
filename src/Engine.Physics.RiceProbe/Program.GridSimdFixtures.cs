@@ -65,7 +65,7 @@ internal static partial class Program
         }
         (RiceGrainWorld World,GrainVector[] Points) World(int count,bool simd)
         {
-            var w=new RiceGrainWorld(count,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere);
+            var w=new RiceGrainWorld(count,RiceSolverMode.SphereAdaptive,RiceCollisionShape.Sphere, 64);
             access.Set(w,"sphereGridSimdEnabled",simd);
             return (w,access.Get<GrainVector[]>(w,"candidatePosition"));
         }

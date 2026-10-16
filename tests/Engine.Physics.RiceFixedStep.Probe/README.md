@@ -14,7 +14,7 @@ dotnet run -c Release --project tests/Engine.Physics.RiceFixedStep.Probe -- --mo
 
 50Hz25Tickと64Hz32Tickは共に半秒だが異なる軌跡となる。新規50Hz seedは整数Tickの鍋動作（W11）を使い、旧W10は従来の連続動作を維持する。同rateでも異profileは異軌跡であり、全Save・仕事量の厳密一致は同rate・同profileの反復間で確認する。20ms／15.625msは各rateの壁時計予算。短窓平均だけで安定実時間や描画FPSを認証しない。
 
-通常Labは `pwsh -File eng/physics-rice-lab.ps1 -Solver adaptive -Shape sphere -AutoToss` で新規50Hz。`-FixedHz 64`で旧rate、保存読込は保存rateを保つ。C#は `new RiceGrainWorld(1000, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 50)`。従来constructor・他solverは64Hzを維持する。
+通常Labは `pwsh -File eng/physics-rice-lab.ps1 -AutoToss` で新規Adaptive/Sphere/50Hz。C#の `new RiceGrainWorld(1000)` も同じ既定。`-FixedHz 64`で旧rate、保存読込は保存rateを保つ。旧solverの明示指定は64Hzを維持する。[共通のエンジン固定更新](../../spec/engine-fixed-update-v1.md)が描画間隔と独立してTickを制御する。
 
 時計／鍋速度／codec／late拒否保持のfocusedはRiceProbeの `--solver adaptive --shape sphere --fixed50-fixtures --ticks 1 --output NEW`。accumulatorは描画30/60/144Hz・10秒の500Tick、catch-up8、Pause/Resetを合成timestampで確認する。可視Windows/GPUはこのProbeの対象外。
 

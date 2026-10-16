@@ -202,7 +202,7 @@ internal static partial class Program
             && loaded.Save().AsSpan().SequenceEqual(authority)); lifecycle++;
 
         // Preserve old CCD: it never establishes an Adaptive tracking receipt.
-        var ccd = new RiceGrainWorld(2, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere);
+        var ccd = new RiceGrainWorld(2, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere, 64);
         object ccdRow = Row(0, 1, GrainVector.UnitX);
         access.Invoke(ccd, "ApplySphereNormal", ccdRow, new GrainScalar(1));
         Check("tracking-old-ccd-no-work", access.Get<long>(ccd, "adaptiveSupportVelocityBodyChecks") == 0

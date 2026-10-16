@@ -29,7 +29,7 @@ internal static partial class Program
             => access.Method("PrepareAdaptiveCoverageForCurrent", 2).CreateDelegate<CurrentCoverageFixture>(world);
         RiceGrainWorld World(int count, RiceSolverMode solver = RiceSolverMode.SphereAdaptive)
         {
-            var world = new RiceGrainWorld(count, solver, RiceCollisionShape.Sphere);
+            var world = new RiceGrainWorld(count, solver, RiceCollisionShape.Sphere, 64);
             access.Invoke(world, "BeginPersistentContacts");
             var positions = access.Get<GrainVector[]>(world, "candidatePosition");
             for (int body = 0; body < count; body++) positions[body] = new(body * 3L * FixtureUnit, 4 * FixtureUnit, 0);

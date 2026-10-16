@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Timing;
 using System.Text.Json;
 
 namespace Engine.Gameplay;
@@ -19,10 +20,14 @@ public sealed class GameSession
         : this(module, module.CreateScene(), inputTape, liveInput) { }
     /// <summary>Explicit validated Scene for the development host; no implicit source reread.</summary>
     public GameSession(IGameModule module, GameScene initialScene, InputTape inputTape, bool liveInput = false)
+        : this(module, initialScene, inputTape, liveInput, FixedStepLoop.DefaultTickHz) { }
+
+    /// <summary>Explicit compatibility rate. New games default to engine-owned 50 Hz fixed updates.</summary>
+    public GameSession(IGameModule module, GameScene initialScene, InputTape inputTape, bool liveInput, int fixedTicksPerSecond)
     {
         this.module = module; scene = ScenePrefab.ValidateAndClone(initialScene);
         InputRouter.ValidateTape(inputTape); tape = CloneTape(inputTape); InputRouter.ValidateTape(tape); this.liveInput = liveInput;
-        tapeSha256 = InputRouter.TapeHash(tape); state = Initial(tape.BindingSha256, tapeSha256); Validate(state);
+        tapeSha256 = InputRouter.TapeHash(tape); state = Initial(tape.BindingSha256, tapeSha256, fixedTicksPerSecond); Validate(state);
     }
     private GameSession(GameSession source)
     {
@@ -43,12 +48,14 @@ public sealed class GameSession
         Queue(tape.Frames[checked((int)state.Tick)]); return true;
     }
     public GameState State { get { Owner(); return state; } }
+    public int FixedTicksPerSecond { get { Owner(); return SpherePhysics.TicksPerSecond(state.PhysicsContract); } }
+    public double FixedDeltaSeconds => 1d / FixedTicksPerSecond;
     public GameScene Scene { get { Owner(); return ScenePrefab.ValidateAndClone(scene); } }
     public InputFrame[] Pending { get { Owner(); return pending.Select(Clone).ToArray(); } }
     public InputTape InputTape { get { Owner(); return CloneTape(tape); } }
     public long NextUiSequence { get { Owner(); return state.UiSequence + 1; } }
     private void Owner() { if (Environment.CurrentManagedThreadId != owner) throw new GameException("GAME_WRONG_EXECUTION_THREAD"); }
-    private GameState Initial(string binding, string input) => new(2, module.GameId, module.LogicId, SpherePhysics.Contract, scene.Id, scene.SceneSha256, scene.AssetManifestSha256,
+    private GameState Initial(string binding, string input, int tickHz) => new(2, module.GameId, module.LogicId, SpherePhysics.ContractForRate(tickHz), scene.Id, scene.SceneSha256, scene.AssetManifestSha256,
         binding, input, 0, 0, 0, 0, "title", "title", scene.InitialBody, false, 0, new(500, "Desktop", false));
     private static InputFrame Clone(InputFrame frame) => frame with { Events = [..frame.Events] };
     private static InputTape CloneTape(InputTape value) => value with { Profile = value.Profile with { Bindings = [..value.Profile.Bindings] }, RawPackets = [..value.RawPackets], Frames = value.Frames.Select(Clone).ToArray() };
@@ -71,7 +78,7 @@ public sealed class GameSession
                 case "mute" when state.Phase == "options": candidate = candidate with { Settings = state.Settings with { Muted = !state.Settings.Muted } }; break;
                 case "quality" when state.Phase == "options" && action.Value is 0 or 1: candidate = candidate with { Settings = state.Settings with { QualityProfile = action.Value == 0 ? "Desktop" : "MobilePreview" } }; break;
                 case "remap" when state.Phase == "options": candidate = candidate with { Settings = state.Settings with { MoveKey = state.Settings.MoveKey == 39 ? 68 : 39 } }; break;
-                case "reset": candidate = Initial(state.BindingSha256, state.InputTapeSha256); break;
+                case "reset": candidate = Initial(state.BindingSha256, state.InputTapeSha256, FixedTicksPerSecond); break;
                 case "save" when state.Phase is "playing" or "paused" or "goal": break;
                 default: throw new GameException("UI_ACTION_PHASE");
             }
@@ -128,7 +135,7 @@ public sealed class GameSession
             long held = state.HeldDriveRaw, sequence = state.InputSequence; bool gate = state.GateOpen;
             foreach (var e in frame.Events) { sequence = e.Sequence; if (e.Action == "drive") held = e.ValueRaw; else if (e.Edge == "down" && e.ValueRaw != 0) gate = !gate; }
             var candidate = state with { HeldDriveRaw = held, GateOpen = gate, InputSequence = sequence };
-            var physical = SpherePhysics.Advance(candidate.Body, module.Colliders(scene, candidate), held);
+            var physical = SpherePhysics.Advance(candidate.Body, module.Colliders(scene, candidate), held, state.Tick, FixedTicksPerSecond);
             candidate = candidate with { Body = physical.Body, Tick = frame.Tick, InputCursor = checked(state.InputCursor + 1), InputTapeSha256 = candidateTapeSha256 };
             if (module.IsGoal(candidate.Body)) candidate = candidate with { Phase = "goal", ReturnPhase = "goal" };
             Validate(candidate); state = candidate; tape = candidateTape; tapeSha256 = candidateTapeSha256; return Result(true, null);
@@ -152,7 +159,7 @@ public sealed class GameSession
     private void Validate(GameState candidate, GameScene candidateScene)
     {
         if (candidate is null || candidate.SchemaVersion != 2 || candidate.GameId != module.GameId || candidate.LogicId != module.LogicId) throw new GameException("SAVE_GAME_VERSION");
-        if (candidate.PhysicsContract != SpherePhysics.Contract) throw new GameException("SAVE_NUMERIC");
+        _ = SpherePhysics.TicksPerSecond(candidate.PhysicsContract);
         if (candidate.SceneId != candidateScene.Id || candidate.SceneSha256 != candidateScene.SceneSha256 || candidate.AssetManifestSha256 != candidateScene.AssetManifestSha256) throw new GameException("SAVE_SCENE");
         if (!GameFormat.IsHash(candidate.BindingSha256) || !GameFormat.IsHash(candidate.InputTapeSha256) || candidate.Tick is < 0 or > 4096 || candidate.InputCursor != candidate.Tick || candidate.InputSequence is < 0 or > 16384 || candidate.UiSequence is < 0 or > 16384 || candidate.Phase is not ("title" or "playing" or "paused" or "options" or "goal") || candidate.ReturnPhase is not ("title" or "playing" or "paused" or "goal") || candidate.Settings is null || candidate.Settings.MasterGainPermille is < 0 or > 1000 || candidate.Settings.MoveKey is not (39 or 68) || candidate.Settings.QualityProfile is not ("Desktop" or "MobilePreview") || candidate.HeldDriveRaw < -Fix64.Scale || candidate.HeldDriveRaw > Fix64.Scale) throw new GameException("SAVE_STATE");
         SpherePhysics.ValidateRest(candidate.Body,module.Colliders(candidateScene,candidate)); if (candidate.Phase == "goal" && !module.IsGoal(candidate.Body)) throw new GameException("SAVE_BODY");

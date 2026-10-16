@@ -384,7 +384,7 @@ internal static partial class Program
     private static bool Sanity(RiceSolverMode solver, RiceCollisionShape shape)
     {
         if (shape == RiceCollisionShape.Sphere) return SphereSnapshotChecks(solver);
-        var w = new RiceGrainWorld(2, solver); byte[] before = w.Save(); int data = SnapshotDataOffset(before); var copy = w.Grains; copy[0] = default;
+        var w = new RiceGrainWorld(2, solver, RiceCollisionShape.Capsule, 64); byte[] before = w.Save(); int data = SnapshotDataOffset(before); var copy = w.Grains; copy[0] = default;
         var roundTrip = RiceGrainWorld.Load(before);
         bool success = w.Save().AsSpan().SequenceEqual(before) && roundTrip.SolverMode == solver && roundTrip.Save().AsSpan().SequenceEqual(before);
         byte[] invalidAxis = (byte[])before.Clone(); Array.Clear(invalidAxis, data + 24, 24);
@@ -405,7 +405,7 @@ internal static partial class Program
                 && refused.Save().AsSpan().SequenceEqual(state) && refused.LastStatistics == stats;
         }
         // Late candidate capacity refusal after integration, without publishing the proposed toss.
-        byte[] overlap = new RiceGrainWorld(1000, solver).Save(); int overlapData = SnapshotDataOffset(overlap);
+        byte[] overlap = new RiceGrainWorld(1000, solver, RiceCollisionShape.Capsule, 64).Save(); int overlapData = SnapshotDataOffset(overlap);
         for (int i = 0; i < 1000; i++) Array.Clear(overlap, overlapData + i * 96, 24);
         refused = RiceGrainWorld.Load(overlap); state = refused.Save();
         try { refused.Step(true); success = false; } catch (RigidBodyException e) { success &= e.Message == "RICE_PAIR_COUNT"; }
@@ -422,7 +422,7 @@ internal static partial class Program
         bool warmChecked = false;
         foreach (var test in cases)
         {
-            var source = new RiceGrainWorld(2, solver).Save(); int data = SnapshotDataOffset(source);
+            var source = new RiceGrainWorld(2, solver, RiceCollisionShape.Capsule, 64).Save(); int data = SnapshotDataOffset(source);
             static void Put(byte[] bytes, int at, long x, long y, long z)
             { BitConverter.GetBytes(x).CopyTo(bytes, at); BitConverter.GetBytes(y).CopyTo(bytes, at + 8); BitConverter.GetBytes(z).CopyTo(bytes, at + 16); }
             Put(source, data, 0, unit, 0); Put(source, data + 24, 0, 0, unit);

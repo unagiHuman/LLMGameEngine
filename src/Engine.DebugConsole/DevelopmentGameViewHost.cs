@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Engine.Core.Timing;
 using Engine.Gameplay;
 using Engine.Gameplay.Development;
 using Engine.Rendering;
@@ -30,6 +31,8 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     private byte[]? displayedBgra;
     private bool playing, disposed;
     private bool pauseRequested;
+    private FixedStepLoop fixedLoop = new();
+    private long fixedClockEpoch;
     private readonly Stopwatch realtime = new();
     private long realtimeStartTick;
     private bool resumeClock;
@@ -108,7 +111,7 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     private void BeginNow(Func<Task> action,bool automatic=false,Action? completed=null)
     {
         if(pending is not null)throw new GameException("DEV_UI_BUSY");
-        if(!automatic){realtime.Stop();resumeClock=playing;}
+        if(!automatic){realtime.Stop();resumeClock=playing;RebasePlaybackClock();}
         LastError=null;pendingCompleted=completed;pendingMayResumeClock=!automatic||executingGpuControl;pending=action();
         nint target=window;
         _=pending.ContinueWith(_=>NativeWindow.Post(target,NativeWindow.WorkCompleted,0,0),CancellationToken.None,
@@ -133,11 +136,26 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
     {
         PollGpuPresents();
         if(pending is not null&&pending.IsCompleted)
-        {var task=pending;pending=null;var completed=pendingCompleted;pendingCompleted=null;bool mayResume=pendingMayResumeClock;pendingMayResumeClock=false;try{task.GetAwaiter().GetResult();if(nextController is not null){var old=Controller;RetireGpuPresenter();Controller=nextController;nextController=null;try{old.Dispose();}catch(Exception error){File.WriteAllText(Path.Combine(config.Output,"old-game-retirement.log"),error.ToString(),DevelopmentFormat.Utf8);}}Publish();completed?.Invoke();if(mayResume&&resumeClock){realtime.Start();resumeClock=false;}}catch(Exception error){LastError=error.GetType().Name+":"+error.Message;playing=false;realtime.Stop();resumeClock=false;Publish();}}
+        {
+            var task=pending;pending=null;var completed=pendingCompleted;pendingCompleted=null;
+            bool mayResume=pendingMayResumeClock;pendingMayResumeClock=false;
+            try
+            {
+                task.GetAwaiter().GetResult();
+                if(nextController is not null)
+                {
+                    var old=Controller;RetireGpuPresenter();Controller=nextController;nextController=null;
+                    try{old.Dispose();}catch(Exception error){File.WriteAllText(Path.Combine(config.Output,"old-game-retirement.log"),error.ToString(),DevelopmentFormat.Utf8);}
+                }
+                Publish();completed?.Invoke();
+                if(mayResume&&resumeClock){realtime.Start();resumeClock=false;RebasePlaybackClock();}
+            }
+            catch(Exception error){LastError=error.GetType().Name+":"+error.Message;playing=false;realtime.Stop();resumeClock=false;Publish();RebasePlaybackClock();}
+        }
         if(AsyncGpu&&pending is null&&gpuControls.Count>0&&PollAsyncGpu())return;
         PollProbeAuthoringBackground();
         PollPipelineReload();PollAutomaticAssets();
-        if(pending is null&&playing&&(Controller.Client.GpuReply?.Timings??preview?.Timings??Accepted.Timings).Any(t=>t.ActualAdvancedTicks==0&&(!config.GpuDisplay||t.Operation=="gpuAdvance")))
+        if(pending is null&&playing&&(Controller.Client.GpuReply?.Timings??preview?.Timings??Accepted.Timings).Any(t=>t.ActualAdvancedTicks==0&&(!config.GpuDisplay||t.Operation is "gpuAdvance" or "gpuSubmit")))
         {playing=false;realtime.Stop();resumeClock=false;pauseRequested=true;} // Finite input: stop rather than spin on zero-tick batches.
         if(pauseRequested&&pending is null&&!Controller.Client.Exited){pauseRequested=false;Begin(()=>Request("pause"));}
         if(Controller.Client.Exited){playing=false;realtime.Stop();DrainGpuPresents();UpdateInspector();return;}
@@ -145,13 +163,52 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
         if(AsyncGpu){PollAsyncGpu();if(Controller.Client.ScheduledView.Game.Phase=="goal"){playing=false;realtime.Stop();}}
         else if(automaticTicks&&playing&&pending is null&&CurrentView.RunMode=="playing"&&CurrentGameState.Phase=="playing")
         {
-            // Wall time schedules fixed integer ticks; it never supplies float input to Physics.
-            long target=realtimeStartTick+(long)((Int128)realtime.ElapsedTicks*64/Stopwatch.Frequency);
-            long debt=Math.Max(0,target-CurrentGameState.Tick);MaximumTickDebt=Math.Max(MaximumTickDebt,debt);
-            if(debt>0){int count=(int)Math.Min(debt,DevelopmentSession.MaximumAdvanceTicks);Begin(()=>Controller.Client.AdvancePlayback(count),automatic:true);}
+            // Core owns bounded wall-time credit; the accepted wire batch stays atomic.
+            var loop=OfferPlaybackSteps(CurrentView);
+            int count=Math.Min(loop.PendingStepCount,DevelopmentSession.MaximumAdvanceTicks);
+            if(count>0)
+            {
+                long epoch=fixedClockEpoch,before=CurrentGameState.Tick,simulationEpoch=CurrentView.SimEpoch;
+                Begin(()=>Controller.Client.AdvancePlayback(count),automatic:true,
+                    completed:()=>CompletePlaybackSteps(loop,epoch,before,count,simulationEpoch,CurrentView));
+            }
         }
         else if(pending is null&&CurrentGameState.Phase=="goal"){playing=false;realtime.Stop();}
+        if(!playing&&!fixedLoop.IsPaused)RebasePlaybackClock();
         if(config.GpuPresentContexts!=0&&!playing&&pending is null)DrainGpuPresents();
+    }
+    private FixedStepLoop GetPlaybackLoop(DevPreviewState view)
+    {
+        int hz=SpherePhysics.TicksPerSecond(view.Game.PhysicsContract);
+        if(fixedLoop.TickHz!=hz)
+        {
+            fixedLoop=new(Stopwatch.Frequency,hz);fixedLoop.Reset(realtime.ElapsedTicks,!playing||!realtime.IsRunning);fixedClockEpoch++;
+        }
+        return fixedLoop;
+    }
+    private void RebasePlaybackClock()
+    {
+        var view=AsyncGpu?Controller.Client.ScheduledView:CurrentView;
+        GetPlaybackLoop(view).Reset(realtime.ElapsedTicks,!playing||!realtime.IsRunning);fixedClockEpoch++;
+    }
+    private FixedStepLoop OfferPlaybackSteps(DevPreviewState view)
+    {
+        var loop=GetPlaybackLoop(view);
+        if(loop.IsPaused) {loop.Resume(realtime.ElapsedTicks);fixedClockEpoch++;}
+        loop.Advance(realtime.ElapsedTicks);
+        MaximumTickDebt=Math.Max(MaximumTickDebt,loop.PendingStepCount);
+        return loop;
+    }
+    private void CompletePlaybackSteps(FixedStepLoop offered,long epoch,long before,int requested,long simulationEpoch,DevPreviewState after)
+    {
+        // A pause/control/profile epoch abandons the old host debt. Never let an
+        // older asynchronous receipt consume a new epoch's credit.
+        if(!ReferenceEquals(offered,fixedLoop)||epoch!=fixedClockEpoch||!playing||offered.IsPaused
+            ||after.RunMode!="playing"||after.Game.Phase!="playing"||after.SimEpoch!=simulationEpoch)return;
+        if(SpherePhysics.TicksPerSecond(after.Game.PhysicsContract)!=offered.TickHz)throw new GameException("FIXED_STEP_RATE_MISMATCH");
+        long advanced=after.Game.Tick-before;
+        if(advanced<0||advanced>requested)throw new GameException("DEV_UI_FIXED_STEP_RECEIPT");
+        if(advanced>0)offered.ConsumeSteps(checked((int)advanced));
     }
     internal void WaitPending()
     {var watch=System.Diagnostics.Stopwatch.StartNew();while(pending is not null||ProbeAuthoringBackgroundPending||gpuControls.Count>0||AsyncGpu&&(Controller.Client.PendingGpuFrames>0||!playing&&NeedsGpuControlDrain)){NativeWindow.Send(window,NativeWindow.Timer,1,0);if(watch.Elapsed>TimeSpan.FromMinutes(12))throw new GameException("DEV_UI_TIMEOUT");Thread.Sleep(5);}if(LastError is not null)throw new GameException(LastError);}
@@ -218,13 +275,13 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
         {
             var view=p.View;var game=view.Game;
             string timing=p.Frame is null?"GPU unverified":string.Join("\r\n",p.Frame.Passes.Select(pass=>$"{pass.PassId}: CPU {pass.CpuRecordMilliseconds:F4} ms, GPU {pass.GpuMilliseconds?.ToString("F4",CultureInfo.InvariantCulture)??pass.GpuUnavailableReason}"));
-            NativeWindow.Text(inspector,$"Game: {game.GameId}   Runner PID {p.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nPreview: {view.RunMode} / {game.Phase}   Tick {game.Tick}   Input cursor {game.InputCursor}\r\nFixed simulation: 64 ticks/s target; catch-up debt peak {MaximumTickDebt} ticks\r\nCode/Sim/Render {view.CodeEpoch}/{view.SimEpoch}/{view.RenderEpoch}   Data {view.DataRevision}\r\nGame State {view.GameStateSha256}\r\nBuild {p.BuildHash}\r\nVisual {view.VisualManifestSha256}\r\nBody raw {game.Body.Position.XRaw}, {game.Body.Position.YRaw}, {game.Body.Position.ZRaw}\r\nLast complete recovery Snapshot: Tick {Accepted.Snapshot.State.Game.State.Tick}\r\nSelect / Jump source / Capture obtains current complete diagnostics.\r\nPreview pass timings\r\n{timing}\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");
+            NativeWindow.Text(inspector,$"Game: {game.GameId}   Runner PID {p.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nPreview: {view.RunMode} / {game.Phase}   Tick {game.Tick}   Input cursor {game.InputCursor}\r\nFixed simulation: {SpherePhysics.TicksPerSecond(game.PhysicsContract)} ticks/s; bounded catch-up debt peak {MaximumTickDebt} ticks\r\nCode/Sim/Render {view.CodeEpoch}/{view.SimEpoch}/{view.RenderEpoch}   Data {view.DataRevision}\r\nGame State {view.GameStateSha256}\r\nBuild {p.BuildHash}\r\nVisual {view.VisualManifestSha256}\r\nBody raw {game.Body.Position.XRaw}, {game.Body.Position.YRaw}, {game.Body.Position.ZRaw}\r\nLast complete recovery Snapshot: Tick {Accepted.Snapshot.State.Game.State.Tick}\r\nSelect / Jump source / Capture obtains current complete diagnostics.\r\nPreview pass timings\r\n{timing}\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");
             return;
         }
         if(accepted is null)return;var state=accepted.Snapshot.State;var item=accepted.Frame?.Objects.SingleOrDefault(o=>o.ObjectId==selected);
         string fields=item?.FieldProvenanceJson??"CPU mode: GPU object selection unavailable";
         string passes=accepted.Frame is null?"GPU unverified":string.Join("\r\n",accepted.Frame.Passes.Select(p=>$"{p.PassId}: CPU record {p.CpuRecordMilliseconds:F4} ms, GPU {(p.GpuMilliseconds is null?p.GpuUnavailableReason:p.GpuMilliseconds.Value.ToString("F4",CultureInfo.InvariantCulture)+" ms")}"));
-        NativeWindow.Text(inspector,$"Game: {state.Game.State.GameId}   Runner PID {accepted.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nMode {state.RunMode} / {state.Game.State.Phase}   Tick {state.Game.State.Tick}   Input cursor {state.Game.State.InputCursor}\r\nFixed simulation: 64 ticks/s target; catch-up debt peak {MaximumTickDebt} ticks; preview is independently updated\r\nCode/Sim/Render {state.CodeEpoch}/{state.SimEpoch}/{state.RenderEpoch}   Data {state.DataRevision}\r\nFull State {accepted.StateSha256}\r\nBuild {accepted.BuildIdentity.BuildHash}\r\nVisual {state.Visual.ManifestSha256}\r\nSelected {selected}: {item?.Name} / {item?.EntityId}\r\nSaved gate {state.EditedScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}, runtime gate {state.RuntimeScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}\r\n{fields}\r\nRenderGraph / Profiler\r\n{passes}\r\nLast operation: {accepted.Status} {accepted.Code}\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");
+        NativeWindow.Text(inspector,$"Game: {state.Game.State.GameId}   Runner PID {accepted.ProcessId} {(Controller.Client.Exited?"stopped":"alive")}   Console PID {Environment.ProcessId}\r\nMode {state.RunMode} / {state.Game.State.Phase}   Tick {state.Game.State.Tick}   Input cursor {state.Game.State.InputCursor}\r\nFixed simulation: {SpherePhysics.TicksPerSecond(state.Game.State.PhysicsContract)} ticks/s; bounded catch-up debt peak {MaximumTickDebt} ticks; preview is independently updated\r\nCode/Sim/Render {state.CodeEpoch}/{state.SimEpoch}/{state.RenderEpoch}   Data {state.DataRevision}\r\nFull State {accepted.StateSha256}\r\nBuild {accepted.BuildIdentity.BuildHash}\r\nVisual {state.Visual.ManifestSha256}\r\nSelected {selected}: {item?.Name} / {item?.EntityId}\r\nSaved gate {state.EditedScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}, runtime gate {state.RuntimeScene.Boxes.Single(b=>b.Id=="65000000-0000-4000-8000-000000000002").Enabled}\r\n{fields}\r\nRenderGraph / Profiler\r\n{passes}\r\nLast operation: {accepted.Status} {accepted.Code}\r\n{LastError}{ProbeFileStatus}{PipelineReloadStatus}\r\nAutomatic GI: {AutomaticObservation?.Stage} / {AutomaticObservation?.Code}; source {AutomaticObservation?.SourceRevision}; published {AutomaticObservation?.PublishedGenerations}");
     }
     private void JumpSource()
     {
@@ -316,11 +373,13 @@ internal sealed partial class DevelopmentGameViewHost : IDisposable
             while(NativeWindow.PeekMessage(out var message,0,0,0,1)!=0)
             {if(message.Id==0x0012)return;NativeWindow.Translate(ref message);NativeWindow.Dispatch(ref message);}
             Poll();
-            bool schedule=playing&&pending is null&&CurrentView.RunMode=="playing"&&CurrentGameState.Phase=="playing";
+            bool schedule=automaticTicks&&playing&&pending is null&&CurrentView.RunMode=="playing"&&CurrentGameState.Phase=="playing";
             if(schedule)
             {
-                long next=(long)((Int128)((AsyncGpu?Controller.Client.ScheduledView.Game.Tick:CurrentGameState.Tick)-realtimeStartTick+1)*Stopwatch.Frequency/64);
-                long remaining=Math.Max(1,next-realtime.ElapsedTicks);
+                var loop=OfferPlaybackSteps(AsyncGpu?Controller.Client.ScheduledView:CurrentView);
+                // This only schedules an OS wakeup; integer Core credit decides
+                // whether a fixed update is due, independent of wakeup rounding.
+                long remaining=loop.PendingStepCount>0?1:Math.Max(1,(long)Math.Ceiling((1-loop.InterpolationAlpha)*Stopwatch.Frequency/loop.TickHz));
                 long due=-Math.Max(1,(long)(((Int128)remaining*10_000_000+Stopwatch.Frequency-1)/Stopwatch.Frequency));
                 if(NativeWindow.ArmWakeup(handle,in due,0,0,0,0)==0)throw new GameException("DEV_UI_WAKEUP_ARM");
             }

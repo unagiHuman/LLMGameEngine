@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Engine.Gameplay;
+using Engine.Core.Timing;
 namespace Engine.Gameplay.Windows;
 public sealed record GameViewImage(int Width,int Height,byte[] Rgba);
 public sealed record NativeUiObservation(uint Message,int ControlId,string Action,string BeforeCanonicalState,string AfterCanonicalState,bool Applied,string? Code);
@@ -10,23 +11,25 @@ public sealed record NativeControlCapture(string Role,int ControlId,long WindowH
 public sealed record NativeWindowCapture(string Api,int Width,int Height,string CoordinateSpace,int GameViewX,int GameViewY,int GameViewWidth,int GameViewHeight,int GpuSourceWidth,int GpuSourceHeight,string GpuSourceRgbaSha256,string GpuDisplayRgbSha256,int NonzeroRgbPixels,int ComparedGpuPixels,int MatchingGpuPixels,bool GpuRgbExact,int PrintClientCalls,bool StateHeld,NativeControlCapture[] Controls);
 public sealed record WindowObservation(string Status,int ProcessId,long WindowHandle,bool Visible,NativeUiObservation[] Ui,ControllerObservation[] Controllers,SoundObservation[] Sounds,string FinalCanonicalState,string ScreenshotPath,string ScreenshotSha256,string[] Unverified)
 {public uint SelectedObjectId{get;init;} public string InspectorText{get;init;}="";public NativeWindowCapture? Capture{get;init;}}
-/// <summary>Windows OS host. Wall time schedules integer 1/64 simulation steps; renderer bytes never feed simulation.</summary>
+/// <summary>Windows host for engine-owned fixed updates; rendering never supplies simulation time.</summary>
 public sealed unsafe partial class WindowsGameView:IDisposable
 {
     private static readonly Dictionary<nint,WindowsGameView> Views=[];
     private readonly IGameModule module; private readonly string savePath; private readonly Func<GameSession,GameViewImage> render; private readonly bool visible; private readonly Func<uint,bool,string>? inspect;
     private readonly string className="GravityGate-"+Guid.NewGuid().ToString("N"); private readonly nint instance=NativeGame.Module(null); private nint window,heading,inspector; private readonly Dictionary<int,nint> buttons=[];
     private GameSession session; private InputRouter router; private List<InputFrame> frames; private bool left,right,controllerA; private int priorAxis; private bool disposed;
-    private GameViewImage? image; private readonly List<NativeUiObservation> ui=[]; private readonly List<ControllerObservation> controllers=[]; private readonly List<SoundObservation> sounds=[]; private readonly Stopwatch clock=Stopwatch.StartNew(); private long scheduled; private string? error; private string lastUi="";private bool syntheticKey;private uint selected=1;
+    private GameViewImage? image; private readonly List<NativeUiObservation> ui=[]; private readonly List<ControllerObservation> controllers=[]; private readonly List<SoundObservation> sounds=[]; private FixedStepLoop fixedLoop=new(); private string? error; private string lastUi="";private bool syntheticKey;private uint selected=1;
     private int printClientCalls;
+    private readonly Func<bool> fixedUpdate;
     public GameSession Session=>session;
     public WindowsGameView(IGameModule module,Func<GameSession,GameViewImage> render,string savePath,bool visible,Func<uint,bool,string>? inspect=null)
     {
-        this.module=module;this.render=render;this.savePath=savePath;this.visible=visible;this.inspect=inspect;
+        this.module=module;this.render=render;this.savePath=savePath;this.visible=visible;this.inspect=inspect;fixedUpdate=TryFixedUpdate;
         var empty=new InputTape(1,InputRouter.Default,new InputRouter(InputRouter.Default).BindingSha256,[],[]);session=new(module,empty,true);router=new(empty.Profile);frames=[];
         fixed(char* name=className){var wc=new NativeGame.WindowClass{Procedure=(nint)(delegate* unmanaged[Stdcall]<nint,uint,nuint,nint,nint>)&Procedure,Instance=instance,ClassName=(nint)name,Background=6};if(NativeGame.Register(ref wc)==0)throw new GameException("WINDOW_REGISTER");}
         window=NativeGame.Create(0,className,"Gravity Gate",0x00cf0000,100,100,820,710,0,0,instance,0); if(window==0)throw new GameException("WINDOW_CREATE"); Views[window]=this;
         heading=NativeGame.Create(0,"STATIC","",0x50000000,12,10,760,64,window,0,instance,0);inspector=NativeGame.Create(0,"EDIT","Select an object to inspect its fields and game source.",0x50200804,12,600,768,64,window,0,instance,0);Refresh();if(visible)NativeGame.Show(window,5);NativeGame.Update(window);
+        RebaseFixedClock(Stopwatch.GetTimestamp());
     }
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvStdcall)])]
     private static nint Procedure(nint hwnd,uint message,nuint wp,nint lp)
@@ -46,7 +49,7 @@ public sealed unsafe partial class WindowsGameView:IDisposable
         var element=session.Ui().SingleOrDefault(x=>x.Id==id);if(element is null)throw new GameException("UI_CONTROL_UNKNOWN");string before=GameFormat.Canonical(session.State);GameResult result;
         if(element.Action=="load") {if(!File.Exists(savePath))result=new(false,"SAVE_MISSING",before,GameFormat.Hash(before));else{try{var save=GameSaveStore.Read(savePath);result=session.Restore(save);if(result.Applied){router=new(save.InputTape.Profile);foreach(var packet in save.InputTape.RawPackets)router.Route(packet);frames=save.InputTape.Frames.ToList();left=right=false;priorAxis=0;}}catch(GameException e){result=new(false,e.Code,before,GameFormat.Hash(before));}}}
         else {result=session.Handle(new(session.NextUiSequence,element.Action,element.Value));if(result.Applied&&element.Action=="save")GameSaveStore.Write(savePath,session.Snapshot());if(result.Applied&&element.Action=="reset"){var empty=new InputTape(1,InputRouter.Default,new InputRouter(InputRouter.Default).BindingSha256,[],[]);session=new(module,empty,true);router=new(empty.Profile);frames=[];left=right=false;priorAxis=0;}}
-        ui.Add(new(message,id,element.Action,before,GameFormat.Canonical(session.State),result.Applied,result.Code));Refresh();clock.Restart();scheduled=0;
+        ui.Add(new(message,id,element.Action,before,GameFormat.Canonical(session.State),result.Applied,result.Code));Refresh();RebaseFixedClock(Stopwatch.GetTimestamp());
     }
     public void Click(int id){if(!buttons.TryGetValue(id,out var button))throw new GameException("UI_CONTROL_MISSING");NativeGame.Send(button,NativeGame.ButtonClick,0,0);if(error is not null)throw new GameException(error);}
     public void SyntheticKeyboard(int key,bool down){syntheticKey=true;try{NativeGame.Send(window,down?0x100u:0x101u,(nuint)key,down?1:unchecked((nint)0xc0000001));}finally{syntheticKey=false;}if(error is not null)throw new GameException(error);}
@@ -76,14 +79,45 @@ public sealed unsafe partial class WindowsGameView:IDisposable
     }
     public void Tick()
     {
+        if(session.State.Phase!="playing")return;
+        FixedTick();Refresh();RebaseFixedClock(Stopwatch.GetTimestamp());
+    }
+    private void FixedTick()
+    {
         if(session.State.Phase!="playing")return;var old=session.State;
         if(frames.Count==old.Tick)frames.Add(new(old.Tick+1,[]));var bind=session.BindRecording(new(1,InputRouter.Default,router.BindingSha256,router.CaptureRaw(),frames.ToArray()));if(!bind.Applied)throw new GameException(bind.Code!);var step=session.Advance();if(!step.Applied)throw new GameException(step.Code!);
-        Cue(old,session.State);Refresh();
+        Cue(old,session.State);
+    }
+    private void RebaseFixedClock(long timestamp)
+    {
+        if(fixedLoop.TickHz!=session.FixedTicksPerSecond)fixedLoop=new(Stopwatch.Frequency,session.FixedTicksPerSecond);
+        fixedLoop.Reset(timestamp,session.State.Phase!="playing");
+    }
+    private bool TryFixedUpdate()
+    {
+        if(window==0||session.State.Phase!="playing")return false;
+        PollController();FixedTick();return true;
     }
     private void Cue(GameState before,GameState after){if(!before.Body.Grounded&&after.Body.Grounded)sounds.Add(WindowsAudio.Play("floor",220,after.Settings));if(before.GateOpen!=after.GateOpen)sounds.Add(WindowsAudio.Play("gate",660,after.Settings));if(before.Phase!="goal"&&after.Phase=="goal")sounds.Add(WindowsAudio.Play("clear",880,after.Settings));}
     public void Run()
     {
-        while(window!=0){while(PeekMessage(out var message,0,0,0,1)!=0){if(message.Id is 0x100 or 0x101){Keyboard((int)message.WParam,message.Id==0x100,message.LParam);continue;}NativeGame.Translate(ref message);NativeGame.Dispatch(ref message);}if(error is not null)throw new GameException(error);if(session.State.Phase=="playing"){long target=clock.ElapsedTicks*64/Stopwatch.Frequency;int catchup=0;while(scheduled<target&&catchup++<8){PollController();Tick();scheduled++;if(session.State.Phase!="playing")break;}}else{clock.Restart();scheduled=0;}Thread.Sleep(1);}
+        while(window!=0)
+        {
+            while(PeekMessage(out var message,0,0,0,1)!=0)
+            {if(message.Id is 0x100 or 0x101){Keyboard((int)message.WParam,message.Id==0x100,message.LParam);continue;}NativeGame.Translate(ref message);NativeGame.Dispatch(ref message);}
+            if(window==0)break;
+            if(error is not null)throw new GameException(error);
+            long timestamp=Stopwatch.GetTimestamp();bool playing=session.State.Phase=="playing";
+            if(fixedLoop.TickHz!=session.FixedTicksPerSecond||fixedLoop.IsPaused==playing)RebaseFixedClock(timestamp);
+            if(playing)
+            {
+                var frame=fixedLoop.Advance(timestamp,session.FixedTicksPerSecond,fixedUpdate);
+                // A catch-up batch renders its final accepted pose once.
+                if(frame.StepCount>0)Refresh();
+                if(session.State.Phase!="playing")RebaseFixedClock(Stopwatch.GetTimestamp());
+            }
+            Thread.Sleep(1);
+        }
     }
     [LibraryImport("user32.dll",EntryPoint="PeekMessageW")] private static partial int PeekMessage(out NativeGame.Message message,nint window,uint minimum,uint maximum,uint remove);
     private void Draw(nint dc){if(image is not null){byte[] bgra=new byte[image.Rgba.Length];for(int i=0;i<bgra.Length;i+=4){bgra[i]=image.Rgba[i+2];bgra[i+1]=image.Rgba[i+1];bgra[i+2]=image.Rgba[i];bgra[i+3]=image.Rgba[i+3];}var info=new NativeGame.BitmapInfo{Size=40,Width=image.Width,Height=-image.Height,Planes=1,Bits=32,ImageBytes=(uint)bgra.Length};fixed(byte* bytes=bgra)NativeGame.Stretch(dc,12,84,512,512,0,0,image.Width,image.Height,bytes,ref info,0,0xcc0020);}} private void Paint(){nint dc=NativeGame.BeginPaint(window,out var paint);try{Draw(dc);}finally{NativeGame.EndPaint(window,ref paint);}}

@@ -23,7 +23,7 @@ internal static partial class Program
     private static int RunSphereCcdFixtures(string output, bool adaptive = false)
     {
         const long s = FixtureUnit; RiceSolverMode solver = adaptive ? RiceSolverMode.SphereAdaptive : RiceSolverMode.SphereCcd;
-        long r = new RiceGrainWorld(1, solver, RiceCollisionShape.Sphere).RadiusRaw >> 16;
+        long r = new RiceGrainWorld(1, solver, RiceCollisionShape.Sphere, 64).RadiusRaw >> 16;
         FixtureBody Body(long x, long y, long z = 0, long vx = 0, long vy = 0, long vz = 0)
             => new(new(x, y, z), new(0, 0, s), new(vx, vy, vz));
         var results = new List<RiceCcdFixture>();

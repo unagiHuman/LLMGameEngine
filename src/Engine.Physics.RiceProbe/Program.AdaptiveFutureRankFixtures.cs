@@ -25,7 +25,7 @@ internal static partial class Program
                 methods.Add(name, method = type.GetMethod(name, flags)!);
             return method;
         }
-        var world = new RiceGrainWorld(16, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var world = new RiceGrainWorld(16, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         // StepPersistent seeds this generation before any FindPersistent call.
         // Generation zero would mistake every empty hash slot for a live slot.
         Method("BeginPersistentContacts").Invoke(world, null);

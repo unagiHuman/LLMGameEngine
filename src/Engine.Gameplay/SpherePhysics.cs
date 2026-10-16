@@ -1,4 +1,5 @@
 using Engine.Core.Numerics.Prototypes;
+using Engine.Core.Timing;
 using System.Globalization;
 
 namespace Engine.Gameplay;
@@ -7,6 +8,19 @@ namespace Engine.Gameplay;
 public static class SpherePhysics
 {
     public const string Contract = "gravity-gate-one-sphere-static-aabb-q32.32-v1";
+    public const string Fixed50Contract = "gravity-gate-one-sphere-static-aabb-q32.32-fixed50-v2";
+    public static int TicksPerSecond(string contract) => contract switch
+    {
+        Fixed50Contract => FixedStepLoop.DefaultTickHz,
+        Contract => 64,
+        _ => throw new GameException("SAVE_NUMERIC")
+    };
+    public static string ContractForRate(int tickHz) => tickHz switch
+    {
+        FixedStepLoop.DefaultTickHz => Fixed50Contract,
+        64 => Contract,
+        _ => throw new GameException("PHYSICS_FIXED_RATE")
+    };
     public const long DtRaw = 67_108_864, GravityRaw = -34_359_738_368, DriveAccelerationRaw = 34_359_738_368,
         MaximumHorizontalRaw = 17_179_869_184, MaximumVerticalRaw = 68_719_476_736, MaximumPositionRaw = 4_398_046_511_104;
     private static Fix64 F(long raw) => Fix64.FromRaw(raw);
@@ -31,15 +45,27 @@ public static class SpherePhysics
         if(!known)throw new GameException("PHYSICS_CONTACT_ID");
     }
     public static PhysicsStep Advance(in SphereBody body, ReadOnlySpan<StaticBox> boxes, long driveRaw)
+        => AdvanceDuration(body, boxes, driveRaw, DtRaw);
+
+    /// <summary>Advances one accepted fixed Tick; absolute integer boundaries avoid 50 Hz rounding drift.</summary>
+    public static PhysicsStep Advance(in SphereBody body, ReadOnlySpan<StaticBox> boxes, long driveRaw,
+        long tick, int fixedTicksPerSecond = FixedStepLoop.DefaultTickHz)
+    {
+        _ = ContractForRate(fixedTicksPerSecond);
+        return AdvanceDuration(body, boxes, driveRaw,
+            FixedStepTime.IntervalRaw(tick, fractionBits: 32, tickHz: fixedTicksPerSecond));
+    }
+
+    private static PhysicsStep AdvanceDuration(in SphereBody body, ReadOnlySpan<StaticBox> boxes, long driveRaw, long dtRaw)
     {
         Validate(body); if (driveRaw < -Fix64.Scale || driveRaw > Fix64.Scale) throw new GameException("PHYSICS_INPUT");
         string? previous = null;
         foreach (var box in boxes) { Validate(box); if (previous is not null && string.CompareOrdinal(previous, box.Id) >= 0) throw new GameException("PHYSICS_BOX_ORDER"); previous = box.Id; }
         try
         {
-            var velocity = new RawVector(Math.Clamp(checked(body.Velocity.XRaw + (F(DriveAccelerationRaw) * F(driveRaw) * F(DtRaw)).Raw), -MaximumHorizontalRaw, MaximumHorizontalRaw),
-                checked(body.Velocity.YRaw + (F(GravityRaw) * F(DtRaw)).Raw), body.Velocity.ZRaw);
-            var position = new RawVector(checked(body.Position.XRaw + (F(velocity.XRaw) * F(DtRaw)).Raw), checked(body.Position.YRaw + (F(velocity.YRaw) * F(DtRaw)).Raw), checked(body.Position.ZRaw + (F(velocity.ZRaw) * F(DtRaw)).Raw));
+            var velocity = new RawVector(Math.Clamp(checked(body.Velocity.XRaw + (F(DriveAccelerationRaw) * F(driveRaw) * F(dtRaw)).Raw), -MaximumHorizontalRaw, MaximumHorizontalRaw),
+                checked(body.Velocity.YRaw + (F(GravityRaw) * F(dtRaw)).Raw), body.Velocity.ZRaw);
+            var position = new RawVector(checked(body.Position.XRaw + (F(velocity.XRaw) * F(dtRaw)).Raw), checked(body.Position.YRaw + (F(velocity.YRaw) * F(dtRaw)).Raw), checked(body.Position.ZRaw + (F(velocity.ZRaw) * F(dtRaw)).Raw));
             var candidate = body with { Position = position, Velocity = velocity, Grounded = false, LastContactId = null };
             var contacts = new List<ContactObservation>();
             if (position.YRaw <= body.RadiusRaw)

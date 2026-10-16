@@ -76,7 +76,7 @@ internal static partial class Program
         {
             bool family = solver is RiceSolverMode.SphereCcd or RiceSolverMode.SphereAdaptive;
             var shape = solver is RiceSolverMode.Legacy or RiceSolverMode.CachedContacts ? RiceCollisionShape.Capsule : RiceCollisionShape.Sphere;
-            var world = new RiceGrainWorld(1, solver, shape);
+            var world = new RiceGrainWorld(1, solver, shape, 64);
             var generic0 = (GrainVelocityAxis[])Field("tangentVelocity0").GetValue(world)!;
             var generic1 = (GrainVelocityAxis[])Field("tangentVelocity1").GetValue(world)!;
             int capacity = solver is RiceSolverMode.Legacy or RiceSolverMode.CachedContacts ? 2 * 65536 + 4 : 32768;
@@ -89,8 +89,8 @@ internal static partial class Program
         }
         long savedPayload = 2L * 32768 * (genericBytes - sphereBytes);
         Check("two-axis-payload", savedPayload == 2 * 1024 * 1024);
-        var actual = new RiceGrainWorld(2, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-        var reference = new RiceGrainWorld(2, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere);
+        var actual = new RiceGrainWorld(2, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+        var reference = new RiceGrainWorld(2, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere, 64);
         byte[] accepted = actual.Save(); var acceptedStatistics = actual.LastStatistics; var acceptedTimings = actual.LastTimings;
         var acceptedAdaptive = actual.LastAdaptiveWork; var acceptedCoverage = actual.LastAdaptiveCoverageWork;
         var acceptedGeometry = actual.LastAdaptiveGeometryWork;

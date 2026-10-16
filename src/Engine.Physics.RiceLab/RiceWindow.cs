@@ -26,13 +26,14 @@ internal sealed unsafe class RiceWindow : IDisposable
     private readonly ForwardRenderer renderer;
     private readonly ForwardPreparedPreview preview;
     private readonly DevelopmentFixedStepLoop fixedLoop;
+    private readonly Func<bool> fixedUpdate;
     private readonly Stopwatch clock = new();
     private readonly List<RiceCapturedFrame> captures = [];
     private readonly List<long> tossInputs = [];
     private nint window, hud, status;
     private byte[] rgba = [], bgra = [];
     private int width, height, frames, maximumEscaped, peakAirborne;
-    private long renderedTick, successfulSteps, maximumPair, maximumBowl, actionRevision;
+    private long renderedTick, successfulSteps, maximumPair, maximumBowl;
     private double totalStepMilliseconds, maximumStepMilliseconds, nextFrame, nextCapture, nextSummary;
     private bool registered, closed, disposed, visible, captureFinished, renderingFailed, tossPending;
     private const int PauseId = 500, StepId = 501, ResetId = 502, TossId = 503, LeftId = 504, RightId = 505, InId = 506, OutId = 507;
@@ -42,6 +43,7 @@ internal sealed unsafe class RiceWindow : IDisposable
     {
         this.world = world; this.options = options; this.scheduler = scheduler; view = new(world, build, Path.GetFileName(options.Output));
         fixedLoop = new(Stopwatch.Frequency, world.FixedTicksPerSecond, 8);
+        fixedUpdate = TryFixedUpdate;
         renderer = new(paths, null, null, null, gpuPresentation: true);
         try
         {
@@ -100,7 +102,6 @@ internal sealed unsafe class RiceWindow : IDisposable
         if (closed || renderingFailed || id < PauseId || id > OutId) return;
         try
         {
-            actionRevision++;
             switch (id)
             {
                 case PauseId:
@@ -136,6 +137,11 @@ internal sealed unsafe class RiceWindow : IDisposable
         var actual = world.LastStatistics; maximumPair = Math.Max(maximumPair, actual.MaximumPairPenetrationRaw);
         maximumBowl = Math.Max(maximumBowl, actual.MaximumBowlPenetrationRaw); maximumEscaped = Math.Max(maximumEscaped, actual.EscapedGrains);
         peakAirborne = Math.Max(peakAirborne, actual.AirborneGrains);
+    }
+    private bool TryFixedUpdate()
+    {
+        if (closed || fixedLoop.IsPaused || CaptureDeadlineReached) return false;
+        Step(); return true;
     }
     private void AcceptPixels(byte[] pixels, int w, int h)
     {
@@ -193,18 +199,8 @@ internal sealed unsafe class RiceWindow : IDisposable
             Pump(); if (closed) break;
             try
             {
-                int due = CaptureDeadlineReached ? 0 : fixedLoop.Advance(Stopwatch.GetTimestamp()).StepCount;
-                for (int i = 0; i < due; i++)
-                {
-                    if (closed || fixedLoop.IsPaused || CaptureDeadlineReached) break;
-                    long revision = actionRevision;
-                    Step();
-                    // Only consume credit from the host epoch that offered this Tick.
-                    if (revision != actionRevision || fixedLoop.IsPaused) break;
-                    fixedLoop.ConsumeStep();
-                    Pump();
-                    if (closed || revision != actionRevision || fixedLoop.IsPaused || CaptureDeadlineReached) break;
-                }
+                if (!CaptureDeadlineReached)
+                    fixedLoop.Advance(Stopwatch.GetTimestamp(), world.FixedTicksPerSecond, fixedUpdate);
                 if (closed) break;
                 double now = clock.Elapsed.TotalSeconds;
                 if (!renderingFailed && now >= nextFrame && (!fixedLoop.IsPaused || renderedTick != world.Tick))

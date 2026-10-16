@@ -15,7 +15,7 @@ internal static partial class Program
             [typeof(GrainScalar), typeof(bool).MakeByRefType(), typeof(bool).MakeByRefType(), typeof(bool).MakeByRefType()], null)!;
         var update = type.GetMethod("UpdateAdaptivePendingMovement", flags)!;
         var reuse = type.GetMethod("ReuseAdaptiveCoveragePrediction", flags)!;
-        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var world = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         object?[] initial = [new GrainScalar(1024), false, false, false];
         bool initialFallback = (bool)check.Invoke(world, initial)! && !(bool)initial[3]!;
         var velocities = (GrainVector[])Field("candidateVelocity").GetValue(world)!;

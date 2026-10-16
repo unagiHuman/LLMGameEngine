@@ -113,7 +113,7 @@ internal static partial class Program
         }
         Reject(initial[..^1], "truncated"); Reject([.. initial, 0], "trailing");
         byte[] malformedClock = (byte[])initial.Clone(); BitConverter.GetBytes(-1L).CopyTo(malformedClock, 12); Reject(malformedClock, "negative-clock");
-        foreach (var world in new[] { aligned, continuous, new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere) })
+        foreach (var world in new[] { aligned, continuous, new RiceGrainWorld(1, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64) })
         {
             byte[] bytes = world.Save(); var loaded = RiceGrainWorld.Load(bytes);
             Check(loaded.BowlMotionProfile == world.BowlMotionProfile && loaded.FixedTicksPerSecond == world.FixedTicksPerSecond

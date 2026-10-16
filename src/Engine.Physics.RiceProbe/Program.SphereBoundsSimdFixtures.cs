@@ -132,8 +132,8 @@ internal static partial class Program
 
         foreach (int count in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 73 })
         {
-            var actual = new RiceGrainWorld(count, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere);
-            var reference = new RiceGrainWorld(count, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere);
+            var actual = new RiceGrainWorld(count, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere, 64);
+            var reference = new RiceGrainWorld(count, RiceSolverMode.SphereCcd, RiceCollisionShape.Sphere, 64);
             initialize.Invoke(actual, null); initialize.Invoke(reference, null);
             var boxes = new SphereBoundsFixtureBox[count];
             var positions = Enumerable.Range(0, count).Select(i => new GrainVector(i * 31, -i * 17, i * 5)).ToArray();
@@ -225,8 +225,8 @@ internal static partial class Program
         // delta after append. Check that the vector path keeps both distinctions.
         {
             const int count = 9;
-            var actual = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-            var reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+            var actual = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+            var reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
             var boxes = Enumerable.Repeat(Box(0, -1, -1, 100, 1, 1), count).ToArray();
             var positions = new GrainVector[count]; positions[count - 1] = new(long.MinValue, 0, 0);
             Check(actual, reference, boxes, positions);

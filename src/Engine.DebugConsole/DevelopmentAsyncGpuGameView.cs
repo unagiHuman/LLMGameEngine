@@ -43,10 +43,16 @@ internal sealed partial class DevelopmentGameViewHost
         var view=client.ScheduledView;
         if(automaticTicks&&view.RunMode=="playing"&&view.Game.Phase=="playing")
         {
-            long target=realtimeStartTick+(long)((Int128)realtime.ElapsedTicks*64/Stopwatch.Frequency);
-            long debt=Math.Max(0,target-view.Game.Tick);MaximumTickDebt=Math.Max(MaximumTickDebt,debt);
-            if(debt>0&&client.OutstandingGpuFrames<2)
-            {int ticks=(int)Math.Min(debt,DevelopmentSession.MaximumAdvanceTicks);BeginNow(async()=>await client.SubmitGpuFrame(ticks),true);return true;}
+            var loop=OfferPlaybackSteps(view);
+            int ticks=Math.Min(loop.PendingStepCount,DevelopmentSession.MaximumAdvanceTicks);
+            if(ticks>0&&client.OutstandingGpuFrames<2)
+            {
+                long epoch=fixedClockEpoch,before=view.Game.Tick,simulationEpoch=view.SimEpoch;
+                // Admission authenticates the newly scheduled numeric Tick delta.
+                // GPU completion/presentation and the existing FIFO stay unchanged.
+                BeginNow(async()=>await client.SubmitGpuFrame(ticks),true,
+                    ()=>CompletePlaybackSteps(loop,epoch,before,ticks,simulationEpoch,client.ScheduledView));return true;
+            }
         }
         if(client.PendingGpuFrames>0)
         {

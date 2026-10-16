@@ -17,8 +17,8 @@ internal static partial class Program
         var apply = type.GetMethod("ApplySphereFrictionPrepared", flags)!;
         var legacy = type.GetMethod("ApplyPrepared", flags)!;
         var factory = type.GetMethod("SphereFrictionAxis", flags)!;
-        var actual = new RiceGrainWorld(2, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-        var reference = new RiceGrainWorld(2, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var actual = new RiceGrainWorld(2, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+        var reference = new RiceGrainWorld(2, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         string[] vectors = ["candidateVelocity", "candidateMomentum", "solverOmega"];
         bool passed = true; int applyCases = 0;
         var random = new Random(0x53504852);
@@ -65,8 +65,8 @@ internal static partial class Program
         Check(new() { ResponseA = new(0, 2, 0), ResponseB = new(0, -2, 0) }, 1, -(1L << 62));
 
         const int count = 73, rows = 137;
-        actual = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-        reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        actual = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+        reference = new RiceGrainWorld(count, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         Type rowType = type.GetNestedType("GrainSphereNormalRow", BindingFlags.NonPublic)!;
         FieldInfo Row(string name) => rowType.GetField(name, flags)!;
         long slop = (long)type.GetField("PositionSlop", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;

@@ -20,8 +20,8 @@ internal static partial class Program
         var initial = type.GetMethod("BuildAdaptiveInitialGrid", flags)!;
         var seal = type.GetMethod("SealAdaptiveInitialGrid", flags)!;
         var build = type.GetMethod("BuildPairs", flags)!;
-        var actual = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
-        var reference = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere);
+        var actual = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
+        var reference = new RiceGrainWorld(8, RiceSolverMode.SphereAdaptive, RiceCollisionShape.Sphere, 64);
         bool passed = true; int cases = 0, reuses = 0, invalidations = 0, refusals = 0;
         GrainVector[] Positions(RiceGrainWorld world, string name = "candidatePosition")
             => (GrainVector[])Field(name).GetValue(world)!;
