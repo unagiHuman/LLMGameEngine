@@ -8,6 +8,7 @@
 pwsh -File eng/lantern-trail.ps1 -Action Play
 pwsh -File eng/lantern-trail.ps1 -Action Verify
 pwsh -File eng/lantern-trail.ps1 -Action Smoke
+pwsh -File eng/lantern-trail.ps1 -Action Boundaries
 ```
 
 既存の固定Shaderを再利用する場合は`-ShaderDirectory <fixed-shaders/a>`。Buildはこのゲームの閉包だけ、Windows CoreCLRを使用する。工具がない場合は`eng/engine.ps1 sdk setup`。出力は毎回新しい`artifacts/lantern-trail/<id>`へ作る。
@@ -43,6 +44,8 @@ pwsh -File eng/lantern-trail.ps1 -Action Smoke
 ```
 
 `expectedRevision`は直前の返信の`current.revision`を使う（上記2は例）。preview／accept／revert／pause／resumeで必須。不一致は`STALE_REVISION`、欠落は`EXPECTED_REVISION_REQUIRED`で拒否する。キーボードによる見た目の変更も版を進めるため、古い構成を基に上書きできない。
+
+返信には`playbackState`と`pauseReason`、`appearanceRevision`、`connectionState`も含む。同じ見た目のPreviewでも停止状態は`previewing`になる。focus喪失後は復帰して明示再開する。長い候補準備／Captureは期限付き処理通知で接続を維持する。
 
 同じTickで`{"sequence":3,"action":"capture","name":"candidate"}`を実行して画像とreceiptを読み、新しい返信のrevisionを使って`accept`または`revert`を送る。比較前の画像も`pause → capture`で保存する。`resume`は未採用の候補がある場合に拒否する。要求は64KiB以下。sequenceの再送は`duplicate`を返して二重実行せず、拒否後の再試行にも新しい番号を使う。これはこのサンプルの制作入口であり、新しいエンジン共通プロトコルではない。
 

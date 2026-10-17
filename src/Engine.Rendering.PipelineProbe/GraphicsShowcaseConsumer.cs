@@ -12,11 +12,11 @@ internal static class GraphicsShowcaseConsumer
 {
     private static void Write(StreamWriter writer, ShowcaseMessage message)
     { writer.WriteLine(JsonSerializer.Serialize(message, ShowcaseJson.Default.ShowcaseMessage)); writer.Flush(); }
-    private static ShowcaseMessage Read(StreamReader reader, bool pump = false)
+    private static ShowcaseMessage Read(StreamReader reader, bool pump = false, ShowcasePeerLease? lease = null)
     {
         var read = reader.ReadLineAsync(); var clock = Stopwatch.StartNew();
         while (!read.IsCompleted)
-        { if (clock.Elapsed.TotalSeconds > 30) throw new TimeoutException("SHOWCASE_PEER_TIMEOUT"); if (pump) ShowcaseWindow.Pump(); Thread.Sleep(1); }
+        { if (lease is null ? clock.Elapsed.TotalSeconds > 30 : lease.Expired()) throw new TimeoutException("SHOWCASE_PEER_TIMEOUT"); if (pump) ShowcaseWindow.Pump(); Thread.Sleep(1); }
         return JsonSerializer.Deserialize(read.GetAwaiter().GetResult() ?? throw new IOException("SHOWCASE_PEER_EOF"), ShowcaseJson.Default.ShowcaseMessage)
             ?? throw new IOException("SHOWCASE_PEER_MESSAGE");
     }
@@ -36,16 +36,26 @@ internal static class GraphicsShowcaseConsumer
             window = new(); Write(writer, new("handles-adopted")); presenter = new(window.Image, connection); Write(writer, new("ready", Window: window.Inspect()));
             bool keyboard = initial.Title is not null;
             window.KeyboardMode = keyboard;
+            using var lease = new ShowcasePeerLease(connection.ProducerProcessId);
             for (;;)
             {
-                var message = Read(reader, true); if (message.Kind == "close") break;
+                var message = Read(reader, true, lease); if (message.Kind == "close") break;
+                if (message.Kind is "work-begin" or "work-pulse" or "work-end")
+                { lease.Update(message); Write(writer, new("working") { Work = message.Work }); continue; }
+                lease.OrdinaryMessage();
                 if (message.Kind == "reconnect")
                 {
                     var candidate = message.Connection ?? throw new IOException("SHOWCASE_RECONNECT");
                     if (candidate.ConsumerProcessId != Environment.ProcessId || candidate.ProducerProcessId != connection.ProducerProcessId)
                         throw new IOException("SHOWCASE_RECONNECT_PID");
                     Write(writer, new("handles-adopted"));
-                    try { presenter.ReplaceConnection(candidate); Write(writer, new("ready", Window: window.Inspect())); }
+                    if (message.TestFault == "exit-after-adoption") Environment.Exit(91);
+                    try
+                    {
+                        presenter.ReplaceConnection(candidate);
+                        if (message.TestFault == "bad-json-after-adoption") { writer.WriteLine("{invalid-json"); writer.Flush(); }
+                        else Write(writer, new("ready", Window: window.Inspect()));
+                    }
                     catch (Exception error) { Write(writer, new("rejected", Failure: error.ToString())); }
                     continue;
                 }
@@ -69,7 +79,8 @@ internal static class GraphicsShowcaseConsumer
                 ShowcaseWindow.Pump(); var observation = presenter.Observation();
                 window.Title(message.Title ?? ("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | Space: pause | C: capture | Esc: close"));
                 long uiDone=observe?Stopwatch.GetTimestamp():0;
-                Write(writer, new("presented", Release: release, Present: observation, CapturePath: path,
+                if (message.TestFault == "missing-reply") continue;
+                Write(writer, new("presented", Release: message.TestFault == "missing-release" ? null : release, Present: observation, CapturePath: path,
                     Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
                     Input = keyboard ? window.TakeInput() : null,
                     FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
@@ -81,7 +92,15 @@ internal static class GraphicsShowcaseConsumer
             Write(writer, new("closed", Resources: resources, Present: finalPresent)); return resources.Live == 0 && resources.AllocationBytes == 0 ? 0 : 1;
         }
         catch (Exception error) { try { Write(writer, new("failed", Failure: error.ToString())); } catch (IOException) { } return 1; }
-        finally { presenter?.Dispose(); window?.Dispose(); }
+        finally
+        {
+            if (presenter is not null)
+            {
+                presenter.Dispose();
+                File.WriteAllText(Path.Combine(output, "failure-resources.json"), JsonSerializer.Serialize(presenter.Resources(), ShowcaseJson.Default.SharedGpuResources));
+            }
+            window?.Dispose();
+        }
     }
 
 }
@@ -94,8 +113,37 @@ internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connect
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseConsumerFrameTiming? FrameTiming { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseInput? Input { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? Title { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ShowcaseWork? Work { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public string? TestFault { get; init; }
 }
-internal sealed record ShowcaseInput(int[] Held, int[] Pressed);
+internal sealed record ShowcaseWork(Guid Id, string Kind, int LeaseMilliseconds = 10000);
+internal sealed record ShowcaseKeyEvent(string Kind, int Key = 0, bool Active = true);
+internal sealed record ShowcaseInput(int[] Held, ShowcaseKeyEvent[] Events, bool Active);
+// The lease is renewed by transport heartbeats, bounded by an absolute five-minute operation budget.
+internal sealed class ShowcasePeerLease(int producerId) : IDisposable
+{
+    private readonly Process producer = Process.GetProcessById(producerId);
+    private long deadline = Stopwatch.GetTimestamp() + 30 * Stopwatch.Frequency, operationLimit;
+    private Guid operation;
+    internal bool Expired() => producer.HasExited || Stopwatch.GetTimestamp() >= deadline;
+    internal void OrdinaryMessage() { if (operation == Guid.Empty) deadline = Stopwatch.GetTimestamp() + 30 * Stopwatch.Frequency; }
+    internal void Update(ShowcaseMessage message)
+    {
+        var work = message.Work ?? throw new IOException("SHOWCASE_WORK_REQUIRED"); long now = Stopwatch.GetTimestamp();
+        if (work.Id == Guid.Empty || work.Kind is not ("preparing" or "capture" or "drawing" or "closing") || work.LeaseMilliseconds is < 1000 or > 15000)
+            throw new IOException("SHOWCASE_WORK_CONTRACT");
+        if (message.Kind == "work-begin")
+        {
+            if (operation != Guid.Empty) throw new IOException("SHOWCASE_WORK_ACTIVE");
+            operation = work.Id; operationLimit = now + 300 * Stopwatch.Frequency;
+        }
+        else if (operation != work.Id) throw new IOException("SHOWCASE_WORK_ID");
+        if (message.Kind == "work-end") { operation = Guid.Empty; OrdinaryMessage(); return; }
+        if (now >= operationLimit) throw new IOException("SHOWCASE_WORK_EXPIRED");
+        deadline = Math.Min(operationLimit, now + work.LeaseMilliseconds * Stopwatch.Frequency / 1000);
+    }
+    public void Dispose() => producer.Dispose();
+}
 internal sealed record ShowcaseConsumerFrameTiming(long Sequence,long ReceivedTicks,long PresentStartedTicks,long PresentReturnedTicks,
     long DiagnosticCompletedTicks,long UiCompletedTicks,long ReplyReadyTicks,long Frequency,SharedGpuFrameTiming? Native);
 internal sealed record ShowcaseWindowInfo(string ParentHandle, string ImageHandle, bool ParentVisible, bool ImageVisible,
@@ -119,7 +167,9 @@ internal sealed class ShowcaseWindow : IDisposable
     private readonly nint instance = NativeDemo.Module(null);
     private nint parent;
     private bool registered, capture;
-    private readonly HashSet<int> held = [], pressed = [];
+    private readonly HashSet<int> held = [];
+    private readonly List<ShowcaseKeyEvent> events = [];
+    private bool active = true;
     internal bool KeyboardMode { get; set; }
     internal nint Image { get; private set; }
     internal bool Paused { get; private set; }
@@ -162,7 +212,7 @@ internal sealed class ShowcaseWindow : IDisposable
     }
     internal bool TakeCaptureRequest() { bool value = capture; capture = false; return value; }
     internal ShowcaseInput TakeInput()
-    { var input = new ShowcaseInput(held.Order().ToArray(), pressed.Order().ToArray()); pressed.Clear(); return input; }
+    { var input = new ShowcaseInput(held.Order().ToArray(), events.ToArray(), active); events.Clear(); return input; }
     internal static void Pump()
     { while (NativeDemo.Peek(out var message, 0, 0, 0, 1) != 0) { NativeDemo.Translate(ref message); NativeDemo.Dispatch(ref message); } }
     private static nint Route(nint hwnd, uint message, nuint wp, nint lp)
@@ -170,12 +220,17 @@ internal sealed class ShowcaseWindow : IDisposable
         if (Windows.TryGetValue(hwnd, out var window))
         {
             if (message == 0x10) { window.CloseRequested = true; return 0; }
-            if (message == 0x1c && wp == 0)
-            { window.held.Clear(); if (window.KeyboardMode) window.pressed.Add(-1); else window.Paused = true; }
+            if (message == 0x1c && window.active != (wp != 0))
+            {
+                window.active = wp != 0;
+                if (!window.active) { window.held.Clear(); if (!window.KeyboardMode) window.Paused = true; }
+                if (window.KeyboardMode) window.events.Add(new("focus", Active: window.active));
+            }
             if (message == 0x101) { window.held.Remove((int)wp); return 0; }
             if (message == 0x100)
             {
-                if (window.held.Add((int)wp)) window.pressed.Add((int)wp);
+                if (window.KeyboardMode && !window.active) return 0;
+                if (window.held.Add((int)wp) && window.KeyboardMode && ((long)lp & (1L << 30)) == 0) window.events.Add(new("press", (int)wp));
                 if (wp == 0x1b) window.CloseRequested = true;
                 if (!window.KeyboardMode && wp == 0x20 && ((long)lp & (1L << 30)) == 0) window.Paused = !window.Paused;
                 if (!window.KeyboardMode && wp == 0x43) window.capture = true;

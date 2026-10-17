@@ -38,6 +38,10 @@ Sequenceは単調な処理番号。再送は`duplicate/SEQUENCE_ALREADY_SEEN`を
 
 ## 確認
 
+レビュー追補：heldと入力イベントを分離し、press／focusを発生順に送る。非アクティブ中は停止を強制し、明示focus復帰後にも自動再開しない。Inspectの`playbackState`はrunning／paused／previewing、`pauseReason`はuser／focus-lost／capture／preview、`appearanceRevision`は従来revisionの明示名、`connectionState`はconnected／preparing／disconnected。停止状態で見た目revisionを進めない。
+
+preparing／capture／長いdrawingはworkerが1秒ごとに10秒leaseを更新する。同一操作の上限5分、通常idle30秒は維持する。GPU処理は所有threadだけで行い、wireのrequest／replyを直列化する。JSON不正・EOF・timeout・Release異常は接続障害であり、通常import拒否へ戻さない。`Boundaries`で実35秒遅延と通信異常の回収順を確認する。詳細は[配布工程の進捗](../plans/lantern-trail-delivery-progress.md)。
+
 `eng/lantern-trail.ps1 -Action Smoke`で対象Buildと実GPU操作・固定画像・候補拒否・revision境界・回収を確認する。測定区間は24frame準備後の120frame、固定64Hzの入力1step／frameとScene binding・GPU draw/share・IPC・Present退役返信を含める。Capture・候補生成・起動は区間外。これは通常フレームの作業時間であり、物理scanout、実時間scheduler、長時間60FPSの認証ではない。元のoffscreen制作確認は`-Action Verify`。
 
 同条件の近景・全景をPR #5と比較し、通常転送0や資源回収を画質合格の代用にしない。近景の影の縞・段差は残務として保持する。結果と保存先は[進捗](../plans/lantern-trail-gpu-view-progress.md)へ記録する。

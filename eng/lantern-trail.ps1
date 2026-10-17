@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Verify','Play','Smoke')][string]$Action='Play',
+    [ValidateSet('Verify','Play','Smoke','Boundaries')][string]$Action='Play',
     [string]$OutputDirectory,
     [string]$Dotnet,
     [string]$ShaderDirectory
@@ -37,7 +37,7 @@ try{
         [ordered]@{name=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()}
     }
     $shaderHashes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory 'shaders.json') -Encoding utf8
-    $mode=switch($Action){'Verify'{'--verify'}'Smoke'{'--smoke-window'}'Play'{'--play'}}
+    $mode=switch($Action){'Verify'{'--verify'}'Smoke'{'--smoke-window'}'Boundaries'{'--verify-boundaries'}'Play'{'--play'}}
     Invoke-Trail 'run' @((Join-Path $product 'Samples.LanternTrail.Windows.dll'),$mode,$taskRoot,$ShaderDirectory,(Join-Path $OutputDirectory 'run'))
     Write-Output $OutputDirectory
 }finally{Pop-Location}

@@ -17,6 +17,7 @@ internal sealed class TrailRuntime : IDisposable
     internal readonly TrailScene Scene;
     internal PipelineDevelopmentSession Session { get; private set; } = null!;
     internal TrailGpuView? View { get; set; }
+    internal Func<(string State, string? Reason)>? Playback { get; set; }
     internal long Revision { get; private set; }
     private readonly ShaderDevelopmentCooker cooker;
     private readonly RenderAuthoringJob job;
@@ -49,6 +50,7 @@ internal sealed class TrailRuntime : IDisposable
     internal ForwardFrameInput Frame(bool close = false) => Scene.Bind(Game.Capture(), Shown, Game.World.Save(), close).ToForwardFrameInput();
     internal bool Preview(TrailLook look)
     {
+        using var activity = View?.Work("preparing");
         var before = Game.World.Save(); var clock = Stopwatch.StartNew();
         PipelineDevelopmentSession? candidate = null;
         try
@@ -101,15 +103,21 @@ internal sealed class TrailRuntime : IDisposable
     private byte[] Package(PipelineDevelopmentSession session) => DevelopmentPipelinePackage.Create(session.MaterialPackage!, null,
         settings with { RenderWidth = 256, RenderHeight = 144, OutputWidth = 256, OutputHeight = 144 }, paths,
         effects.EffectsCompute, session.ExportColorPipeline(), session.MaterialPrograms);
-    internal object Inspect() => new { tick = Game.World.Tick, seed = TrailGame.Seed, Game.DashEnabled, accepted = Accepted.Id, shown = Shown.Id,
+    internal object Inspect()
+    {
+        var playback = Playback?.Invoke() ?? (State: "running", Reason: (string?)null);
+        return new { tick = Game.World.Tick, seed = TrailGame.Seed, Game.DashEnabled, accepted = Accepted.Id, shown = Shown.Id,
         appearance = new { accepted = Accepted, shown = Shown },
         pending = Pending, sourceHash, planHash = Plan(Shown).Sha256, revision = Revision,
+        appearanceRevision = Revision, playbackState = playback.State, pauseReason = playback.Reason, connectionState = View?.ConnectionState ?? "disconnected",
         player = new { x = Game.Capture().Get("player").Read(Game.State.X), z = Game.Capture().Get("player").Read(Game.State.Z) },
         progress = new { count = Game.Capture().Get("progress").Read(Game.State.Count), open = Game.Capture().Get("progress").Read(Game.State.Open), won = Game.Capture().Get("progress").Read(Game.State.Won) },
         renderSize = View is null ? new[] { 512, 288 } : new[] { 1920, 1080 }, historyCount = Session.InspectColorHistory().Length, error = Error };
+    }
 
     internal byte[] Capture(string name, bool close = false, bool native1080 = false)
     {
+        using var activity = View?.Work("capture");
         if (name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) throw new ArgumentException("CAPTURE_NAME");
         string folder = Path.Combine(output, "captures", name);
         Directory.CreateDirectory(folder);

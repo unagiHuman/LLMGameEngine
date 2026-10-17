@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-17：Lantern Trailの[レビュー境界・配布工程](plans/lantern-trail-delivery-progress.md)。順序付きpress／focus、明示停止状態、期限付き処理leaseと通信異常の回収順を追補。実35秒の旧画素維持、採用後終了／不正JSON／Release・返信欠落、Producer死亡時のConsumer自律回収を確認。元Showcase NativeAOT4Presentも確認。Windows／Web配布と影は続行工程。
+
 2026-10-17：[Lantern Trail共有GPU表示](plans/lantern-trail-gpu-view-progress.md)／[表示と編集版の契約](spec/lantern-trail-gpu-view-v1.md)。PR #5の作品3fileを保持し、既存Showcase Consumerを共有。通常366frameの画像読み戻し・CPU画像転送0、共有表示22条件＋旧制作25条件、旧画素保持・revision拒否・資源回収を確認。元ShowcaseのNativeAOT4Presentも確認。通常120frame中央値5.5309ms／p95 17.9384msで安定60は未認証。近景影品質・独立Windows配布・Webは後続。以下は履歴。
 
 2026-10-11の肉Sample追加候補：[実装・品質・参考測定と再開](plans/soft-meat-structure-progress.md)／[個別patch](prototypes/soft-meat-structure-candidates/README.md)。one-wayは主肉の6strain＋4barrier AABBを10不変slotで公開、bundle-onlyは4ID／4double質量を7拘束で共有。各Golden10314行厳密一致・既存39、one-way新432／10＋旧fallback290／9、bundle旧290／9を通過。CPU ABBA3block／14cycleの27230checkpoint一致、中央値2.7427→2.7420msで速度利益未確定。200ms observer付きGPU9runは外部再開5runを除外し、観測PASS4runも参考に留める。ユーザーの他開発継続回答に従い最終比較・採否は終了後待機、通常Jobsはv7 a5bbへbyte復元、focused build警告0／error0と既存39を確認。候補／実build／失敗原本・集約は保存済み、安定60未達。次は他開発終了後の同条件再測定、その後採用版の実PNG300比較。以下は各時点の履歴。
