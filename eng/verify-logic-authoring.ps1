@@ -33,15 +33,18 @@ try {
         '--self-contained', 'false', '-p:EnableGameDevelopment=true', '-o', $product)
     Invoke-Logged 'tests' @((Join-Path $product 'LogicAuthoring.Tests.dll'), '--catalog-output', (Join-Path $OutputDirectory 'catalog.json'))
     if ($BuildRendering) {
-        $rendering = 'src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj'
+        $rendering = 'tests/RenderColorFeatures/RenderColorFeatures.Tests.csproj'
         Invoke-Logged 'rendering-restore' @('restore', $rendering, '-r', 'win-x64', '-p:EnableGameDevelopment=true', '--locked-mode')
         Invoke-Logged 'rendering-build' @('build', $rendering, '--no-restore', '-c', 'Release', '-r', 'win-x64',
             '--self-contained', 'false', '-p:EnableGameDevelopment=true', '-o', (Join-Path $OutputDirectory 'rendering-product'))
+        Invoke-Logged 'rendering-tests' @((Join-Path $OutputDirectory 'rendering-product/RenderColorFeatures.Tests.dll'),
+            '--output', (Join-Path $OutputDirectory 'rendering-cpu'))
     }
     [ordered]@{
         status = 'passed'
         scope = 'logic-authoring-windows-coreclr'
         renderingCompiled = [bool]$BuildRendering
+        renderingCpuExecuted = [bool]$BuildRendering
         gpuExecuted = $false
         nativeAotExecuted = $false
         sdkRegenerated = $false

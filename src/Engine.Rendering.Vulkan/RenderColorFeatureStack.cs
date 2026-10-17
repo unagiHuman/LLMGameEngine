@@ -1,4 +1,6 @@
 using Engine.Rendering;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Engine.Rendering.Vulkan;
 
@@ -24,7 +26,12 @@ public sealed class RenderColorFeatureContext
     public string Id(string localName)
     {
         Check(); RenderColorFeatureStack.Key(localName);
-        return "s" + Slot.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" + Slot + "_" + localName;
+        string id = "s" + Slot.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_" + Slot + "_" + localName;
+        // Preserve all existing valid IDs. Encode the full digest only for names that exceed
+        // the Graph's 48-character limit; h_ cannot alias the legacy s<length>_ namespace.
+        if (id.Length <= 48) return id;
+        return "h_" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(id)))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
     private void Check()
     {

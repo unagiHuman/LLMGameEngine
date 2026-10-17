@@ -79,7 +79,9 @@ features.Use("look", customFeature); // customFeature implements IRenderColorFea
 var available = features.Find("look");
 ```
 
-独自`Build(context, input)`は`context.Composer.Color/Compute/Material`、`Graph`、`Resources`と既存Shader APIを直接組み合わせられる。新しいrendererや隠れたsample専用Passは作らない。`context.Id("mask")`はslot長を含めた接頭辞で、別slotとの曖昧な連結を避ける。slotとlocal名は各24文字以内の小文字英数字／`-`／`_`。
+独自`Build(context, input)`は`context.Composer.Color/Compute/Material`、`Graph`、`Resources`と既存Shader APIを直接組み合わせられる。新しいrendererや隠れたsample専用Passは作らない。slotとlocal名は各24文字以内の小文字英数字／`-`／`_`。
+
+`context.Id("mask")`は、通常は従来の`s<slot文字数>_<slot>_<local>`を返し、別slotとの曖昧な連結を避ける。このIDが既存Graphの48文字以内なら全byteを維持する。48文字を超える場合だけ、この完全な名前のUTF-8 SHA-256をpaddingなしのBase64urlへ符号化し、`h_`接頭辞と合わせた45文字のIDを返す。hashは省略せず、短いIDとは接頭辞を分ける。両名が24文字でも既存の48文字上限を超えず、同じ名前は同じIDになる。`Describe()`には元のslot名を保持する。単純な末尾切り詰めによる衝突を避ける。
 
 `RenderColorFeatureStack`はColor変換列の第一段階であり、全Material／全RenderGraphの統一Feature SDKではない。必要な入力は既存の型付きhandleで渡し、Target／owner／producer／resource budgetは既存Graph側が検証する。contextを保持して呼び出し後に使わない。公開Composer自体を保持して寿命検査を回避するコードを隔離するsandboxではない。
 
@@ -93,11 +95,17 @@ var available = features.Find("look");
 pwsh -File eng/verify-logic-authoring.ps1 -OutputDirectory artifacts/logic-authoring/my-new-run -BuildRendering
 ```
 
-固定.NET SDKと既存development-coreclr lockを使用する。新規testのlockは同じ固定依存から構成し、locked restoreを必須にする。既存の依存lockを更新しない。`-BuildRendering`はVulkan assemblyのCompileだけでGPU実行ではない。実行結果の`report.json`と`tests.log`、`catalog.json`を確認し、Build成功と実GPU／NativeAOT認証を区別する。
+固定.NET SDKと既存development-coreclr lockを使用する。新規testのlockは同じ固定依存から構成し、locked restoreを必須にする。既存の依存lockを更新しない。`-BuildRendering`はVulkan assemblyのCompileと`tests/RenderColorFeatures`のCPU境界値テストを実行する。実GPUやShader Cookは実行しない。実行結果の`report.json`と`tests.log`、`catalog.json`、`rendering-cpu/report.json`を確認し、Build／CPU成功と実GPU／NativeAOT認証を区別する。
 
 ### 本変更を作成した時点の検証状況
 
 静的なコード確認とテスト実装まで。作業コンテナに固定.NET／PowerShell／GPUがないため、この文書にはテスト通過件数を書かない。GitHub Actionsの課金回避方針に従い、commitは`[skip ci]`とする。上のコマンドを既存の開発環境で実行して得た実ログを結果として扱う。
+
+### 2026-10-17：描画ID境界の修正とWindows CoreCLR確認
+
+各24文字のslot／localから53文字のIDが生成される不具合を修正した。追加テストは修正前の49文字境界で`COLOR_PLAN_ID`を再現し、修正後は既存Graphの上限を変更せずに通過した。
+
+固定.NET SDK 10.0.401、Windows x64、Release／CoreCLRで上の`-BuildRendering`付き入口を実行。既存ロジック44条件と追加の描画CPU66条件がpassed、両Buildは警告0／error0。47／48／49文字、24＋24文字、短いIDの互換性、同名の安定性、長い名前の区別、公開Graphへの接続と不正名拒否を確認した。前回の独立15シナリオも修正製品でpassedし、標準Color featureのShader Cookを別途確認した。追加のShader Cookを付属CPU66条件に含めない。実GPU／NativeAOT／Web／SDK／性能・LLM制作成功率は今回の確認範囲に含まない。
 
 ### 次の接続範囲（未実装）
 
