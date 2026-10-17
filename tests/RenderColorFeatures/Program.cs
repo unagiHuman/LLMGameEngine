@@ -100,6 +100,7 @@ var allowed = new RenderColorFeatureStack().Use("a-0_b", new Feature(contract,
 Check(Build(allowed).Succeeded, "allowed punctuation remains accepted");
 Check(cooker.CookCount == 0, "boundary tests do not invoke shader compilation");
 assertions += RenderFeatureAuthoringChecks.Run(job, capabilities, cooker);
+assertions += RenderFeatureBoundaryChecks.Run(job, capabilities, cooker);
 
 using var stream = new MemoryStream();
 using (var writer = new Utf8JsonWriter(stream))

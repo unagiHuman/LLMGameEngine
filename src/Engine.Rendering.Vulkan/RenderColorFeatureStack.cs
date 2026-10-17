@@ -171,7 +171,8 @@ public sealed class RenderColorFeatureStack
             || entry.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
             || entry.Description.Contains(query, StringComparison.OrdinalIgnoreCase)
             || entry.RequiredInputs.Any(input => input.Key.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || input.Description.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+                || input.Description.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || input.ValueType.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
     /// <summary>Reflection-free metadata, not an executable recipe, checkpoint or device capability report.</summary>
     public string DescribeJson()
@@ -206,6 +207,9 @@ public sealed class RenderColorFeatureStack
     public RenderColor Build(RenderAuthoringComposer composer, RenderColor input, RenderFeatureBindings bindings)
     {
         Edit(); ArgumentNullException.ThrowIfNull(composer); ArgumentNullException.ThrowIfNull(bindings);
+        if (input is null) throw new RenderContractException("AUTHORING_FEATURE_INPUT_NULL");
+        if (!ReferenceEquals(input.Owner, composer.Resources))
+            throw new RenderContractException("AUTHORING_FEATURE_INPUT_OWNER");
         var snapshot = features.Where(entry => entry.Enabled).ToArray();
         building = true;
         try
@@ -218,7 +222,14 @@ public sealed class RenderColorFeatureStack
             foreach (var entry in snapshot)
             {
                 var context = new RenderColorFeatureContext(entry.Slot, composer, bindings, entry.Contract.RequiredInputs);
-                try { output = entry.Feature.Build(context, output); }
+                try
+                {
+                    var produced = entry.Feature.Build(context, output);
+                    if (produced is null) throw new RenderContractException("AUTHORING_FEATURE_OUTPUT_NULL");
+                    if (!ReferenceEquals(produced.Owner, composer.Resources))
+                        throw new RenderContractException("AUTHORING_FEATURE_OUTPUT_OWNER");
+                    output = produced;
+                }
                 catch (Exception error) when (Recoverable(error)) { throw AtFeature(entry, error); }
                 finally { context.Close(); }
             }
