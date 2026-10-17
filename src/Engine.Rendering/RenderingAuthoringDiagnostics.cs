@@ -34,6 +34,14 @@ public static class RenderingAuthoringDiagnostics
         long? revision = null, string? target = null, IEnumerable<string>? connectionPath = null)
     {
         ArgumentNullException.ThrowIfNull(error);
+        if (error is RenderingAuthoringFailure failure)
+        {
+            var diagnostic = failure.Diagnostic;
+            return Make(diagnostic.Code, diagnostic.Severity, diagnostic.Message, diagnostic.Subject ?? subject,
+                diagnostic.NodeId, diagnostic.Source, diagnostic.Expected, diagnostic.Actual, diagnostic.Hint,
+                diagnostic.ConnectionPath.Length != 0 ? diagnostic.ConnectionPath : connectionPath,
+                revision ?? diagnostic.Revision, target ?? diagnostic.Target);
+        }
         if (error is ShaderBuildException shader) return FromShader(shader.Diagnostic, subject, revision, target, connectionPath);
         return Create(error is RenderContractException contract ? contract.Code : error.GetType().Name,
             error.Message, subject, revision: revision, target: target, connectionPath: connectionPath);
