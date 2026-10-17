@@ -1,0 +1,19 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+(async()=>{
+ const [runtime,reference,output]=process.argv.slice(2),ref=JSON.parse(fs.readFileSync(reference,'utf8'));
+ const m=await require(path.resolve(runtime,'Samples.LanternTrail.Browser.js'))();
+ function text(name,value){const b=new TextEncoder().encode(value),p=m._trail_alloc(b.length+1);assert(p);m.HEAPU8.set(b,p);try{return m[name](p,b.length);}finally{m._trail_free(p);}}
+ const query=name=>m.UTF8ToString(m[name]());
+ assert.equal(text('_trail_init',ref.sourceHash),1,query('_trail_error'));
+ assert.deepEqual(JSON.parse(query('_trail_state')),JSON.parse(ref.initial));assert.equal(query('_trail_save'),ref.initialSave);
+ const initialFrames=JSON.parse(query('_trail_frame'));assert(initialFrames.length<=4);assert(initialFrames.every(f=>f.instances.length<=32));
+ for(const input of ref.trace)assert.equal(m._trail_tick(input.x,input.z,+input.dash),1,query('_trail_error'));
+ assert.deepEqual(JSON.parse(query('_trail_state')),JSON.parse(ref.final));assert.equal(query('_trail_save'),ref.save);
+ const held=query('_trail_save');assert.equal(text('_trail_restore','corrupt-save'),0);assert.equal(query('_trail_save'),held);
+ assert.equal(m._trail_tick(9,0,0),0);assert.equal(query('_trail_save'),held);
+ assert.equal(text('_trail_restore',ref.initialSave),1);assert.deepEqual(JSON.parse(query('_trail_state')),JSON.parse(ref.initial));
+ assert.equal(m._trail_look(1),1);assert(JSON.parse(query('_trail_frame')).length>0);
+ assert.equal(m._trail_dispose(),1);
+ fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({status:'passed',runtime:'NativeAOT-LLVM',traceSteps:ref.trace.length,exactStateAndSave:true,invalidSaveHeld:true,invalidInputHeld:true,initialPages:initialFrames.length,initialInstances:initialFrames.reduce((n,p)=>n+p.instances.length,0),sourceHash:ref.sourceHash},null,2));
+ console.log('Same C# game: WASM/CoreCLR exact state and Save passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});

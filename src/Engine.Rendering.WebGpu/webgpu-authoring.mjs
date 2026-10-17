@@ -381,21 +381,35 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     if(this.canvas.width!==this.authoring.width||this.canvas.height!==this.authoring.height)throw fail('WEBGPU_AUTHORING_RESIZE_REQUIRES_REBUILD');
     return this.drawOwned(this.authoring,frame,true,timing);
   }
+  // Explicit multi-page host: each page retains the existing 32-instance contract. The ordinary draw API stays bounded to 32.
+  async drawPages(pages,timing=null) {
+    if(this.dead||this.disposed)throw fail('WEBGPU_AUTHORING_STOPPED');
+    if(this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');
+    if(this.batchFrames||this.busy||!Array.isArray(pages)||pages.length<1||pages.length>4||!this.sceneAssets)throw fail('WEBGPU_PAGE_CONTRACT');
+    if(this.authoring?.motionTable||this.authoring?.manifest.geometryPrepassIds.length)throw fail('WEBGPU_PAGE_PROFILE_UNSUPPORTED');
+    for(const p of pages){validateForwardFrame(p,this.sceneAssets.scene.materials);if(JSON.stringify(p.uniform)!==JSON.stringify(pages[0].uniform)||JSON.stringify(p.clear)!==JSON.stringify(pages[0].clear))throw fail('WEBGPU_PAGE_CAMERA');}
+    const instances=pages.flatMap(p=>p.instances);
+    if(new Set(instances.map(p=>p.objectId)).size!==instances.length)throw fail('WEBGPU_PAGE_OBJECT_ID');
+    this.batchInstances??=this.buffer('paged-frame-instances',new Float32Array(4*32*40),GPUBufferUsage.VERTEX);
+    this.batchFrames=pages;
+    try{return await this.draw({...pages[0],instances},timing);}finally{this.batchFrames=null;}
+  }
   async drawOwned(owner,frame,present=true,timing=null) {
     if(this.busy)throw fail('WEBGPU_AUTHORING_BUSY');this.busy=true;
     let scopes=true;
     this.device.pushErrorScope('validation');this.device.pushErrorScope('out-of-memory');
     try {
       if(owner.motionTable)frame=clone(frame);
-      if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>32||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
-      if(this.sceneAssets)validateForwardFrame(frame,this.sceneAssets.scene.materials);
+      if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>(this.batchFrames?128:32)||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
+      if(this.sceneAssets&&!this.batchFrames)validateForwardFrame(frame,this.sceneAssets.scene.materials);
       if(owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       const motion=owner.motionTable?prepareMotionFrame(this,owner,frame):null;
       owner.beginHistoryFrame(motion);
-      const packet=new ArrayBuffer(32*160),floats=new Float32Array(packet),uints=new Uint32Array(packet);
+      const packet=new ArrayBuffer((this.batchFrames?128:32)*160),floats=new Float32Array(packet),uints=new Uint32Array(packet);
       for(let i=0;i<frame.instances.length;i++){const x=frame.instances[i];if(!Array.isArray(x.values)||x.values.length!==40||!x.values.every(finite)||!Number.isInteger(x.objectId)||x.objectId<1||x.objectId>0xffffffff)throw fail('WEBGPU_AUTHORING_INSTANCE');floats.set(x.values,i*40);uints[i*40+36]=x.objectId;const g=owner.safe.get(x.meshId);if(g)this.rigid(x.values);if(!this.meshes.some(m=>m.name===x.meshId))throw fail('WEBGPU_AUTHORING_MESH',x.meshId);if(this.sceneAssets&&!this.sceneAssets.materials.has(x.materialId))throw fail('WEBGPU_AUTHORING_MATERIAL',x.materialId);}
       if(motion)this.device.queue.writeBuffer(owner.motionTable,0,motion.data);
-      this.device.queue.writeBuffer(this.instances,0,new Uint8Array(packet));this.device.queue.writeBuffer(this.uniform,0,new Float32Array(frame.uniform));
+      const instanceBuffer=this.batchFrames?this.batchInstances:this.instances;
+      this.device.queue.writeBuffer(instanceBuffer,0,new Uint8Array(packet));this.device.queue.writeBuffer(this.uniform,0,new Float32Array(frame.uniform));
       const pre=new Set(owner.manifest.geometryPrepassIds),preOutputs=new Set();
       owner.beginGuard();let encoder=this.device.createCommandEncoder({label:'common-geometry-prepass'});
       for(const [id,pass] of owner.passes)if(pre.has(id)){owner.compute(encoder,pass,timing);preOutputs.add(pass.recipe.output);if(pass.recipe.computePair)preOutputs.add(pass.recipe.computePair.secondResource);}
@@ -405,7 +419,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       const raster=encoder.beginRenderPass({label:'common-forward',...this.timestamps(timing),colorAttachments:[{view:this.hdr.createView(),loadOp:'clear',storeOp:'store',clearValue:frame.clear||[.055,.095,.14,1]},{view:this.ids.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}],depthStencilAttachment:{view:this.depth.createView(),depthLoadOp:'clear',depthStoreOp:'store',depthClearValue:1}});
       raster.setPipeline(this.forward);raster.setBindGroup(0,this.frameGroup);raster.setBindGroup(1,this.materialGroup);
       for(let i=0;i<frame.instances.length;i++){const x=frame.instances[i],m=this.meshes.find(m=>m.name===x.meshId),asset=this.sceneAssets?.materials.get(x.materialId),program=asset?.program?owner.materialPrograms.get(asset.program.definition.id):null;
-        if(asset?.program&&!program)throw fail('WEBGPU_MATERIAL_PROGRAM_BINDING');raster.setPipeline(program?.pipeline||this.forward);raster.setBindGroup(0,this.frameGroup);raster.setBindGroup(1,asset?.group||this.materialGroup);if(program)raster.setBindGroup(2,owner.materialGroup(asset,program));raster.setVertexBuffer(0,owner.safe.get(x.meshId)?.back||m.vertex);raster.setVertexBuffer(1,this.instances,i*160,160);raster.setIndexBuffer(m.index,'uint32');raster.drawIndexed(m.count,1);}raster.end();
+        if(asset?.program&&!program)throw fail('WEBGPU_MATERIAL_PROGRAM_BINDING');raster.setPipeline(program?.pipeline||this.forward);raster.setBindGroup(0,this.frameGroup);raster.setBindGroup(1,asset?.group||this.materialGroup);if(program)raster.setBindGroup(2,owner.materialGroup(asset,program));raster.setVertexBuffer(0,owner.safe.get(x.meshId)?.back||m.vertex);raster.setVertexBuffer(1,instanceBuffer,i*160,160);raster.setIndexBuffer(m.index,'uint32');raster.drawIndexed(m.count,1);}raster.end();
       if(owner.depth){const pipeline=owner.builtins.copyDepth,group=this.device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:owner.sizeUniform}},{binding:5,resource:this.depth.createView()},{binding:6,resource:owner.depth.createView()}]});const c=encoder.beginComputePass({label:'current-device-depth',...this.timestamps(timing)});c.setPipeline(pipeline);c.setBindGroup(0,group);c.dispatchWorkgroups(Math.ceil(this.width/8),Math.ceil(this.height/8));c.end();}
       const extract=this.device.createBindGroup({layout:owner.builtins.extract.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:owner.sizeUniform}},{binding:1,resource:this.hdr.createView()},{binding:3,resource:{buffer:owner.current('extracted')}}]});
       const e=encoder.beginComputePass({label:'common-extract',...this.timestamps(timing)});e.setPipeline(owner.builtins.extract);e.setBindGroup(0,extract);e.dispatchWorkgroups(Math.ceil(this.width/8),Math.ceil(this.height/8));e.end();

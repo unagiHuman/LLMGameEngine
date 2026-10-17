@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "engine.contracts": {
+        "type": "Project"
+      },
+      "engine.core": {
+        "type": "Project"
+      },
+      "engine.rendering": {
+        "type": "Project"
+      },
+      "engine.rendering.webgpu.cook": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      },
+      "engine.simulation": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )",
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "samples.lanterntrail": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Rendering": "[1.0.0, )",
+          "Engine.Simulation": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}
