@@ -1,5 +1,7 @@
 # Lantern Trail：部品から制作ループへ（2026-10-17）
 
+後続の[共有GPU表示への接続](lantern-trail-gpu-view-progress.md)で通常表示の読み戻しを除き、expectedRevisionを追加した。以下はPR #5時点の制作記録として保持する。
+
 公開制作APIだけで、入力→移動→3アイテム回収→門→クリアと、昼夜の試行→同条件Capture→採用／取り消しを接続した。main `9ef67ed`を基点に独立branchで制作し、エンジンsource・既存の未コミット変更・既存budgetを変更していない。
 
 [制作契約](../spec/lantern-trail-authoring-v1.md)／[起動・操作・JSON要求・最小C#例](../src/Samples.LanternTrail/README.md)。`eng/lantern-trail.ps1 -Action Play`で起動、`-Action Verify`と`-Action Smoke`が代表検証入口。
