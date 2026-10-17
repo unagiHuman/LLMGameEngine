@@ -16,7 +16,7 @@ public sealed class LogicExecutionException(string slot, string ruleId, Exceptio
 }
 
 /// <summary>An authoring facade over the existing ECS. No second mutable state or alternate snapshot codec is introduced.</summary>
-public sealed class LogicWorld
+public sealed partial class LogicWorld
 {
     private EcsWorld ecs;
     private readonly LogicState[] states;

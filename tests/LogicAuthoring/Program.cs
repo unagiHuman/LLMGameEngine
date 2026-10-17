@@ -148,6 +148,7 @@ if (args.Length != 0)
     byte[] bytes = System.Text.Encoding.UTF8.GetBytes(catalog.ToJson());
     output.Write(bytes);
 }
+assertions += LogicHostChecks.Run();
 Console.WriteLine($"{{\"status\":\"passed\",\"assertions\":{assertions},\"scope\":\"logic-authoring-cpu\"}}");
 
 sealed class DoubleMovement : ILogicRule
