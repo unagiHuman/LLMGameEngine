@@ -24,7 +24,8 @@ internal static class RenderFeatureAuthoringChecks
                 bindings ?? RenderFeatureBindings.Empty), RenderTargetCatalog.Profile("windows", standard: true), capabilities);
         void Failed(RenderAuthoringBuildResult result, string code, string slot)
         {
-            Check(!result.Succeeded && result.Plan is null && result.Diagnostics.Single().Code == code, code);
+            Check(!result.Succeeded && result.Plan is null && result.Diagnostics.Single().Code == code,
+                code + ": " + string.Join("; ", result.Diagnostics.Select(d => d.Code + " " + d.Message)));
             Check(result.Diagnostics.Single().Subject == "feature:" + slot, "logical slot attribution");
         }
 
@@ -132,7 +133,7 @@ internal static class RenderFeatureAuthoringChecks
         {
             factories++; _ = context.Input(gain);
             var shader = new RenderShaderBuilder(RenderShaderKind.Compute);
-            return shader.Build("wrong-kind", shader.Graph.Constant(Vector4.One));
+            return shader.Build("wrongKind", shader.Graph.Constant(Vector4.One));
         }));
         Failed(Build(factory, bound), "AUTHORING_SHADER_KIND", "factory");
         Failed(Build(factory, bound), "AUTHORING_SHADER_KIND", "factory");

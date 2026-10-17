@@ -115,7 +115,13 @@ pwsh -File eng/verify-logic-authoring.ps1 `
 
 この入口は既存ロジックと描画CPUテストを実行する。新規テストはShader Cookを要求せず、実GPUを使用しない。shader factoryの正しいColor shaderのCook・描画、TryApplyでのGPU候補失敗・資源回収は別途代表環境で確認する。
 
-今回の編集環境には固定.NET／PowerShellがなく、ネットワーク名前解決にも失敗している。**新規C#のCompile・実行は未実施。** ローカルの静的確認と、既存診断ファイル・既存test Programの復元blob SHA一致を確認した。これらをコンパイルやテスト通過の代わりにしない。NativeAOT／Web／GPU／性能／LLM成功率も未認証。既存依存lock・workflow・数値／描画予算は変更せず、commitは`[skip ci]`とする。
+初回の編集環境には固定.NET／PowerShellがなく、ネットワーク名前解決にも失敗していたため、当時の新規C#のCompile・実行は未実施だった。その後、2026-10-17にWindows CoreCLRで次を確認した。
+
+- PR単独の対象Buildは警告0／エラー0、ロジック44条件・描画141条件が成功した。初回描画テストは、種別拒否fixtureの`wrong-kind`が先に`SHADER_IDENTIFIER`で拒否されて失敗した。合法名`wrongKind`へ直して`AUTHORING_SHADER_KIND`まで到達させ、失敗時に実際の診断を表示するよう修正した。失敗runは保持した。
+- PR #3と既存の未コミット変更を含む現在の作業ツリーでも、対象Buildは警告0／エラー0、ロジック94条件・描画141条件が成功した。入力バッチ・Captureの独立12ケースも成功した。
+- 同じ統合作業ツリーのDLLを使い、RTX 4070 Laptop GPUで代表13条件を確認した。正しいColor factoryのSlang Cook、現在Graphの型付きcolor入力、Uniform変更時のIR cache再利用、GPU候補2回の適用と実画素差、不足入力・不正出力拒否時の採用済みrevision／保存物／画像保持、通常Drawの画像転送0／再Cook0、初期・旧候補・最終の3 ownerの全資源回収を確認した。GPU fixtureの初回Scene／Camera ID不一致も原本を保持して修正した。これはPR単独checkoutのGPU実行や海Sceneの画質受理ではない。
+
+証拠は`artifacts/pr34-integration-20261017/`の`pr4-baseline-v1`（初回失敗）、`pr4-repaired-v2`、`combined-v1`、`independent-host-report.json`、`gpu-factory-v1`（fixture失敗）と`gpu-factory-v2/report.json`に残す。NativeAOT／Web／他Target／性能／LLM成功率は今回未認証。既存依存lock・workflow・数値／描画予算は変更せず、commitは`[skip ci]`とする。
 
 ## 次に必要な設計（今回未実装）
 
