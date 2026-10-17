@@ -1,0 +1,159 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering;
+using Engine.Rendering.PipelineProbe;
+using Engine.Rendering.Vulkan;
+using Samples.LanternTrail;
+
+namespace Samples.LanternTrail.Windows;
+
+internal sealed class TrailRuntime : IDisposable
+{
+    internal static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IncludeFields = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    internal readonly TrailGame Game;
+    internal readonly TrailScene Scene;
+    internal readonly PipelineDevelopmentSession Session;
+    private readonly ShaderDevelopmentCooker cooker;
+    private readonly RenderAuthoringJob job;
+    private readonly RenderPipelineSettings settings = new(512, 288, 512, 288, BloomThreshold: .8f, BloomIntensity: .3f);
+    private readonly RenderPipelineShaderPaths effects;
+    private readonly ForwardShaderPaths paths;
+    private readonly string output, sourceHash;
+    internal TrailLook Accepted { get; private set; } = TrailLook.Day;
+    internal TrailLook Shown { get; private set; } = TrailLook.Day;
+    internal bool Pending => Shown != Accepted;
+    internal string? Error { get; private set; }
+    internal readonly List<ForwardNativeResources> Teardowns = [];
+    internal readonly List<object> Operations = [];
+    internal int CaptureCount { get; private set; }
+    internal int CookCount => cooker.CookCount;
+    private bool disposed;
+    internal TrailRuntime(string root, string shaders, string output, string sourceHash, bool dash = true)
+    {
+        this.output = output; this.sourceHash = sourceHash;
+        Game = new(dash); Scene = new(Game.State, sourceHash);
+        cooker = new(root, Path.Combine(output, "cook")); job = new(cooker);
+        effects = new(Path.Combine(shaders, "effects.comp.spv"));
+        paths = new ForwardShaderPaths(Path.Combine(shaders, "forward.vert.spv"), Path.Combine(shaders, "hdr.frag.spv"),
+            Path.Combine(shaders, "shadow.vert.spv"), Path.Combine(shaders, "ui.vert.spv"), Path.Combine(shaders, "ui.frag.spv"),
+            Path.Combine(shaders, "forward.frag.spv.reflection.json"));
+        Session = job.CreateSession(paths, settings, effects);
+        try { if (!Preview(TrailLook.Day)) throw new InvalidOperationException(Error); Commit(); }
+        catch { Dispose(); throw; }
+    }
+    internal RenderAuthoringPlan Plan(TrailLook look) => TrailLook.BuildPlan(RenderFeatureBindings.Empty.With(TrailLook.Input, look));
+    internal ForwardFrameInput Frame(bool close = false) => Scene.Bind(Game.Capture(), Shown, Game.World.Save(), close).ToForwardFrameInput();
+    internal bool Preview(TrailLook look)
+    {
+        var before = Game.World.Save(); var clock = Stopwatch.StartNew();
+        try
+        {
+            var declaration = Plan(look);
+            var input = Scene.Bind(Game.Capture(), look, before).ToForwardFrameInput();
+            var applied = job.TryApply(Session, Session.Revision, declaration, settings, effects, input);
+            if (applied.Application?.PreviousTeardown is { } old) Teardowns.Add(old);
+            if (applied.Application?.CandidateTeardown is { } bad) Teardowns.Add(bad);
+            if (!applied.Applied)
+            {
+                Error = string.Join("; ", applied.Diagnostics.Select(d => d.Code + ": " + d.Message));
+                Operations.Add(new { operation = "preview-rejected", look.Id, tick = Game.World.Tick, diagnostics = applied.Diagnostics });
+                return false;
+            }
+            Shown = look; Error = null;
+            Operations.Add(new { operation = "preview", look.Id, tick = Game.World.Tick, revision = Session.Revision, milliseconds = clock.Elapsed.TotalMilliseconds });
+            return true;
+        }
+        catch (Exception e) when (e is RenderContractException or ShaderBuildException or RenderingAuthoringFailure or ArgumentException)
+        {
+            Error = e.Message; Operations.Add(new { operation = "preview-rejected", look.Id, tick = Game.World.Tick, diagnostic = RenderingAuthoringDiagnostics.FromException(e) });
+            return false;
+        }
+        finally
+        {
+            Scene.Bind(Game.Capture(), Shown, before);
+            if (!before.SequenceEqual(Game.World.Save())) throw new InvalidOperationException("PRESENTATION_MUTATED_LOGIC");
+        }
+    }
+    internal void Commit()
+    {
+        Accepted = Shown; Operations.Add(new { operation = "accept", Shown.Id, tick = Game.World.Tick, revision = Session.Revision });
+    }
+    internal bool Revert()
+    {
+        bool ok = Preview(Accepted); Operations.Add(new { operation = "revert", tick = Game.World.Tick, success = ok }); return ok;
+    }
+    internal PipelineFrameCapture Draw() => Session.Capture(Frame());
+    // The public DPV package keeps its existing <=256px authoring budget. Reuse the accepted IR/programs,
+    // explicitly export at 256x144, then let its existing presentation renderer select native 1080p.
+    internal byte[] Package() => DevelopmentPipelinePackage.Create(Session.MaterialPackage!, null,
+        settings with { RenderWidth = 256, RenderHeight = 144, OutputWidth = 256, OutputHeight = 144 }, paths,
+        effects.EffectsCompute, Session.ExportColorPipeline(), Session.MaterialPrograms);
+    internal object Inspect() => new { tick = Game.World.Tick, seed = TrailGame.Seed, Game.DashEnabled, accepted = Accepted.Id, shown = Shown.Id,
+        appearance = new { accepted = Accepted, shown = Shown },
+        pending = Pending, sourceHash, planHash = Plan(Shown).Sha256, revision = Session.Revision,
+        player = new { x = Game.Capture().Get("player").Read(Game.State.X), z = Game.Capture().Get("player").Read(Game.State.Z) },
+        progress = new { count = Game.Capture().Get("progress").Read(Game.State.Count), open = Game.Capture().Get("progress").Read(Game.State.Open), won = Game.Capture().Get("progress").Read(Game.State.Won) },
+        renderSize = new[] { 512, 288 }, historyCount = Session.InspectColorHistory().Length, error = Error };
+
+    internal byte[] Capture(string name, bool close = false, bool native1080 = false)
+    {
+        if (name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) throw new ArgumentException("CAPTURE_NAME");
+        string folder = Path.Combine(output, "captures", name);
+        Directory.CreateDirectory(folder);
+        byte[] save = Game.World.Save(); var snapshot = Game.Capture(); var plan = Plan(Shown);
+        var input = Scene.Bind(snapshot, Shown, save, close).ToForwardFrameInput();
+        // Every comparison starts cold with identical preparation frames. This scene deliberately has no temporal effects.
+        int histories = Session.InspectColorHistory().Length;
+        if (histories != 0) Session.ResetTemporalHistory("authoring-comparison");
+        const int warmup = 2;
+        PipelineFrameCapture capture;
+        if (native1080)
+        {
+            using var renderer = DevelopmentPipelinePackage.Load(Package()).CreateGpuPresentationRenderer();
+            try
+            {
+                if (histories != 0) renderer.ResetTemporalHistory("authoring-comparison");
+                for (int i = 0; i < warmup; i++) renderer.DrawPipeline(input);
+                capture = renderer.CapturePipeline(input);
+            }
+            finally { renderer.Dispose(); Teardowns.Add(renderer.Resources()); }
+        }
+        else
+        {
+            for (int i = 0; i < warmup; i++) Session.Draw(input);
+            capture = Session.Capture(input);
+        }
+        var document = RenderSceneDocument.FromScene(input.Scene, shadowEnabled: input.ShadowEnabled);
+        PngCapture.Write(Path.Combine(folder, "color.png"), capture.ColorRgba, capture.OutputWidth, capture.OutputHeight);
+        File.WriteAllBytes(Path.Combine(folder, "logic.save"), save);
+        File.WriteAllText(Path.Combine(folder, "scene.json"), document.CanonicalJson);
+        File.WriteAllText(Path.Combine(folder, "plan.json"), plan.CanonicalJson);
+        File.WriteAllText(Path.Combine(folder, "receipt.json"), JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, tick = snapshot.Tick, seed = TrailGame.Seed, sourceHash,
+            engineBuildHash = Hash(File.ReadAllBytes(typeof(ForwardRenderer).Assembly.Location)), gameBuildHash = Hash(File.ReadAllBytes(typeof(TrailGame).Assembly.Location)),
+            look = Shown, revision = Session.Revision, planHash = plan.Sha256, sceneHash = document.Sha256,
+            saveHash = Hash(save), colorHash = Hash(capture.ColorRgba), width = capture.OutputWidth, height = capture.OutputHeight,
+            packageExtent = new[] { 256, 144 }, previewExtent = new[] { 512, 288 },
+            camera = new { close, eye = new[] { input.Scene.Camera.Eye.X, input.Scene.Camera.Eye.Y, input.Scene.Camera.Eye.Z },
+                viewProjection = new[] { input.Scene.Camera.ViewProjection.M11, input.Scene.Camera.ViewProjection.M12, input.Scene.Camera.ViewProjection.M13, input.Scene.Camera.ViewProjection.M14,
+                    input.Scene.Camera.ViewProjection.M21, input.Scene.Camera.ViewProjection.M22, input.Scene.Camera.ViewProjection.M23, input.Scene.Camera.ViewProjection.M24,
+                    input.Scene.Camera.ViewProjection.M31, input.Scene.Camera.ViewProjection.M32, input.Scene.Camera.ViewProjection.M33, input.Scene.Camera.ViewProjection.M34,
+                    input.Scene.Camera.ViewProjection.M41, input.Scene.Camera.ViewProjection.M42, input.Scene.Camera.ViewProjection.M43, input.Scene.Camera.ViewProjection.M44 } },
+            historyReset = histories == 0 ? "not-configured" : "authoring-comparison", warmupFrames = warmup, historyCount = histories,
+            actualGpu = Session.DeviceInfo.Name, graphicsOnly = true
+        }, Json));
+        CaptureCount++; return capture.ColorRgba;
+    }
+    internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        Session.Dispose(); Teardowns.Add(Session.Resources()); cooker.Dispose();
+        File.WriteAllText(Path.Combine(output, "operations.json"), JsonSerializer.Serialize(Operations, Json));
+        File.WriteAllText(Path.Combine(output, "teardowns.json"), JsonSerializer.Serialize(Teardowns, Json));
+    }
+}
