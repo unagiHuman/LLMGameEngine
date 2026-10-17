@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><IsAotCompatible>false</IsAotCompatible><JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault><NuGetLockFilePath>packages.webgpu-cook.lock.json</NuGetLockFilePath></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Samples.LanternTrail/Samples.LanternTrail.csproj"/><ProjectReference Include="../Engine.Rendering.WebGpu.Cook/Engine.Rendering.WebGpu.Cook.csproj"/><Compile Include="../Samples.LanternTrail.Browser/TrailBrowserModel.cs" Link="TrailBrowserModel.cs"/></ItemGroup>
+  <ItemGroup><ProjectReference Include="../Samples.LanternTrail/Samples.LanternTrail.csproj"/><ProjectReference Include="../Engine.Rendering.WebGpu.Cook/Engine.Rendering.WebGpu.Cook.csproj"/></ItemGroup>
 </Project>

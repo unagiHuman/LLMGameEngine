@@ -1,5 +1,7 @@
 # Lantern Trail Web配布
 
+2026-10-18追補：[共通ホストv1](code-game-host-v1.md)へ接続。通常の操作はCameraに基づく`controls`、world軸の`tick`はリプレイ用。自己検証は別ゲームinstance／メモリー保存へ隔離する。
+
 同じ`TrailGame`・`TrailScene`・`TrailLook`をNativeAOT-LLVMでWASMへCompileし、共通WebGPU Rendererで実行する。ゲームルール・整数座標・配置・材質・CameraをJavaScriptで再実装しない。Windowsの既存CoreCLR経路とlockは維持する。
 
 ## 生成と試遊
@@ -15,7 +17,7 @@ node eng/webgpu-preview.cjs artifacts/lantern-trail/my-web-build/site 8108 /trai
 
 `http://127.0.0.1:8108/trail/`をWebGPU対応Browserで開く。生成済みの`site`全体は移動でき、.NET・エンジンcheckout・CompilerをBrowser環境に必要としない。HTTPSへの外部公開は別操作。localhostの確認を全Browser／モバイル／公開Hostの認証へ読み替えない。
 
-WASD／矢印・Shift、または矢印ボタンで移動。Spaceで停止／再開。1／2、Enter、Backspaceで昼夜のPreview／採用／Revert。保存はSource hash別のlocalStorage、Captureは明示PNG取得。blur／非表示で入力を解除して停止する。起動準備中と資源回収後は操作を無効にし、初期化失敗は理由を表示して所有GPU資源を回収する。
+WASD／矢印・Shift、または矢印ボタンで画面方向へ移動。Spaceで停止／再開。1／2、Enter、Backspaceで昼夜のPreview／採用／Revert。保存は安定したgameIdとSave schema別のlocalStorage、Source hashは来歴情報。Captureは明示PNG取得。blur／非表示で保持・押下を解除して停止する。起動準備中と資源回収後は操作を無効にし、初期化失敗は理由を表示して所有GPU資源を回収する。
 
 ## 対象profile
 
@@ -29,6 +31,6 @@ Browser ABIは`trail_init/tick/look/camera/state/frame/save/restore/dispose`とU
 
 生成時にCompile入力・工具script・Shader Sourceのhashを`source-manifest.json`へ固定し、そのSource hashをWASMへ渡す。`distribution.manifest.json`は配布するJS／WASM／WGSL／Scene／Planなどの全path・bytes・SHA256を持つ。manifest自身のhashは自身へ含めない。Native debug情報、Compiler、C# Sourceはsiteへコピーしない。
 
-Publish時に実Native WASMをNodeで動かし、CoreCLRと同じ206入力の最終状態・Saveの完全一致、不正入力／Save時の旧状態保持を確認する。これはBrowser GPU検証の代用ではない。Browserの「ゲームを検証」は回収・開門・クリア・Save一致・page境界拒否・GPU error・Shader validationを実行し、検証JSONを保存できる。「状態を確認」は現在のゲーム座標・Tick・Playbackを表示する。「終了・資源回収」はWASM所有とGPU資源を解放する。
+Publish時に実Native WASMをNodeで動かし、CoreCLRと同じ入力列の最終状態・Save完全一致、不正入力／Save時の旧状態保持、近遠Camera各4方向を確認する。Lantern Trailは206入力、Clockwork Crossingは失敗を含む99入力。これはBrowser GPU検証の代用ではない。Browserの「ゲームを検証」はクリア・Save一致・bounded page・GPU error・Shader validationと通常Save／実行中ゲームの不変を検査する。「検証の途中失敗を試す」でも通常Saveを保持する。「状態を確認」は現在のゲーム座標・Tick・Playbackを表示する。「終了・資源回収」はWASM所有とGPU資源を解放する。
 
 実行と画像・失敗原本・未確認は[配布進捗](../plans/lantern-trail-delivery-progress.md)へ記録する。

@@ -1,5 +1,7 @@
 # このプロジェクトで作業するAgentへ
 
+2026-10-18：[共通ゲームホスト・保存と画面入力](plans/code-game-host-progress.md)／[契約](spec/code-game-host-v1.md)。PR #7の自己検証Save上書き、F5/F9失敗、Webの非同期停止・終了を修正。二作目Clockwork Crossingを同じWindows／Webホストへ接続し、WASM ABI・描画配列・保存境界を共通化。実Windows29＋既存境界15、二作品Player各8、Native WASM206／99入力一致、近遠各4方向を確認。Sitesへowner-private公開、別PC・fresh profile・画質全般・安定60は未認証。元root611entry・HEAD・index保持。
+
 2026-10-17：Lantern Trailの[レビュー境界・独立Windows／Web配布](plans/lantern-trail-delivery-progress.md)。PR #5→#6をmainへ統合。順序付きpress／focus、明示停止状態、実35秒leaseと通信異常の回収順、元Showcase NativeAOT4Presentを確認。Playerは自己完結CoreCLR／昼夜Cook、Source・工具・cacheを隠した移動・書込禁止条件で8検査、通常208frame画像転送0。Webは同じ作品3fileからNative WASMを生成、CoreCLRと206入力の状態／Save一致、実Chrome18検査・page拒否・通常画素転送0・終了資源0。Shadow／Bloom／FXAAは明示代替で省略。HDRだけ受光面補正と連続PCF、旧Forward契約・旧Cook読込を維持。GPU画素と性能／一般品質は別判定、他機種・公開HTTPS・安定60は未認証。
 
 2026-10-17：[Lantern Trail共有GPU表示](plans/lantern-trail-gpu-view-progress.md)／[表示と編集版の契約](spec/lantern-trail-gpu-view-v1.md)。PR #5の作品3fileを保持し、既存Showcase Consumerを共有。通常366frameの画像読み戻し・CPU画像転送0、共有表示22条件＋旧制作25条件、旧画素保持・revision拒否・資源回収を確認。元ShowcaseのNativeAOT4Presentも確認。通常120frame中央値5.5309ms／p95 17.9384msで安定60は未認証。近景影品質・独立Windows配布・Webは後続。以下は履歴。

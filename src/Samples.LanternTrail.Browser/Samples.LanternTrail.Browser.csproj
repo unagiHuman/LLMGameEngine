@@ -7,4 +7,5 @@
     <LinkerArg Include="-sMODULARIZE=1"/><LinkerArg Include="-sEXPORT_NAME=createLanternTrail"/><LinkerArg Include="-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8"/><LinkerArg Include="-sALLOW_MEMORY_GROWTH=1"/><LinkerArg Include="-sENVIRONMENT=web,node"/>
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../Samples.LanternTrail/Samples.LanternTrail.csproj"/></ItemGroup>
+  <ItemGroup><Compile Include="../../eng/webgpu-sdk/common/CodeGameExports.cs" Link="CodeGameExports.cs" /></ItemGroup>
 </Project>

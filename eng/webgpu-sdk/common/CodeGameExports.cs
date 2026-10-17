@@ -1,11 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
-namespace Samples.LanternTrail.Browser;
+namespace Engine.Rendering.Browser;
 
-public static unsafe class BrowserExports
+public static unsafe partial class BrowserExports
 {
-    private static TrailBrowserModel? game;
+    private static partial CodeGameSession Create(string gameId,string sourceHash);
+    private static Engine.Rendering.CodeGameSession? game;
     private static nint text;
     private static string error = "";
     private static int Attempt(Action operation) { try { operation();error="";return 1; }catch(Exception e){error=e.ToString();return 0;} }
@@ -19,8 +21,14 @@ public static unsafe class BrowserExports
     }
     [UnmanagedCallersOnly(EntryPoint="trail_alloc")]public static nint Allocate(int n)=>n is >0 and <=1048577?(nint)NativeMemory.Alloc((nuint)n):0;
     [UnmanagedCallersOnly(EntryPoint="trail_free")]public static void Free(nint p)=>NativeMemory.Free((void*)p);
-    [UnmanagedCallersOnly(EntryPoint="trail_init")]public static int Initialize(byte* p,int n)=>Attempt(()=>game=new TrailBrowserModel(Read(p,n)));
+    [UnmanagedCallersOnly(EntryPoint="trail_init")]public static int Initialize(byte* p,int n)=>Attempt(()=>
+    {
+        string value=Read(p,n);
+        using var identity=value.StartsWith('{')?JsonDocument.Parse(value):null;
+        game=Create(identity?.RootElement.GetProperty("gameId").GetString()??"lantern-trail",identity?.RootElement.GetProperty("sourceHash").GetString()??value);
+    });
     [UnmanagedCallersOnly(EntryPoint="trail_tick")]public static int Tick(int x,int z,int dash)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Tick(x,z,dash!=0));
+    [UnmanagedCallersOnly(EntryPoint="trail_controls")]public static int Controls(int right,int up,int dash)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Controls(right,up,dash!=0));
     [UnmanagedCallersOnly(EntryPoint="trail_look")]public static int Look(int night)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).SetLook(night));
     [UnmanagedCallersOnly(EntryPoint="trail_camera")]public static int Camera(int close)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).CloseCamera=close!=0);
     [UnmanagedCallersOnly(EntryPoint="trail_state")]public static nint State()=>Query(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).State());

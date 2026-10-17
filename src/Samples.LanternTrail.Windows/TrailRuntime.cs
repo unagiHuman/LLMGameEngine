@@ -13,8 +13,11 @@ namespace Samples.LanternTrail.Windows;
 internal sealed class TrailRuntime : IDisposable
 {
     internal static readonly JsonSerializerOptions Json = new() { WriteIndented = true, IncludeFields = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-    internal readonly TrailGame Game;
-    internal readonly TrailScene Scene;
+    internal readonly CodeGameSession Code;
+    internal TrailGame Game => ((TrailSession)Code).Game;
+    internal TrailScene Scene => ((TrailSession)Code).Scene;
+    internal byte[] SaveBytes() => Convert.FromBase64String(Code.Save());
+    internal long TickNumber { get { using var state=JsonDocument.Parse(Code.State());return state.RootElement.GetProperty("tick").GetInt64(); } }
     internal PipelineDevelopmentSession Session { get; private set; } = null!;
     internal TrailGpuView? View { get; set; }
     internal Func<(string State, string? Reason)>? Playback { get; set; }
@@ -40,15 +43,15 @@ internal sealed class TrailRuntime : IDisposable
     {
         DataDirectory = dataDirectory;
         playerContent = content; this.output = output; sourceHash = content.Manifest.SourceHash;
-        Game = new(); Scene = new(Game.State, sourceHash); Revision = 2;
+        Code = CodeGameCatalog.Create(content.Manifest.GameId, sourceHash); Revision = 2;
         _ = content.Package(Shown);
     }
     private bool disposed;
-    internal TrailRuntime(string root, string shaders, string output, string sourceHash, bool dash = true)
+    internal TrailRuntime(string root, string shaders, string output, string sourceHash, bool dash = true, string gameId = "lantern-trail")
     {
         DataDirectory = output;
         this.output = output; this.sourceHash = sourceHash;
-        Game = new(dash); Scene = new(Game.State, sourceHash);
+        Code = CodeGameCatalog.Create(gameId, sourceHash,dash);
         cooker = new(root, Path.Combine(output, "cook")); job = new(cooker);
         effects = new(Path.Combine(shaders, "effects.comp.spv"));
         paths = new ForwardShaderPaths(Path.Combine(shaders, "forward.vert.spv"), Path.Combine(shaders, "hdr.frag.spv"),
@@ -57,18 +60,27 @@ internal sealed class TrailRuntime : IDisposable
         try { if (!Preview(TrailLook.Day)) throw new InvalidOperationException(Error); Commit(); }
         catch { Dispose(); throw; }
     }
-    internal RenderAuthoringPlan Plan(TrailLook look) => TrailLook.BuildPlan(RenderFeatureBindings.Empty.With(TrailLook.Input, look));
-    internal ForwardFrameInput Frame(bool close = false) => Scene.Bind(Game.Capture(), Shown, Game.World.Save(), close).ToForwardFrameInput();
+    internal RenderAuthoringPlan Plan(TrailLook look)
+    {
+        if(Code is TrailSession)return TrailLook.BuildPlan(RenderFeatureBindings.Empty.With(TrailLook.Input,look));
+        Code.SetLook(look==TrailLook.Night?1:0);return Code.Plan(false);
+    }
+    internal ForwardFrameInput Frame(bool close = false) => Frame(Shown, close);
+    private ForwardFrameInput Frame(TrailLook look,bool close=false)
+    {
+        if(Code is TrailSession trail)return trail.Scene.Bind(trail.Game.Capture(),look,SaveBytes(),close).ToForwardFrameInput();
+        Code.SetLook(look==TrailLook.Night?1:0);Code.CloseCamera=close;return Code.Render();
+    }
     internal bool Preview(TrailLook look)
     {
         using var activity = View?.Work("preparing");
-        var before = Game.World.Save(); var clock = Stopwatch.StartNew();
+        var before = SaveBytes(); var clock = Stopwatch.StartNew();
         PipelineDevelopmentSession? candidate = null;
         try
         {
             long nextRevision = checked(Revision + 1);
             var declaration = Plan(look);
-            var input = Scene.Bind(Game.Capture(), look, before).ToForwardFrameInput();
+            var input = Frame(look);
             if (playerContent is not null)
             {
                 View?.Replace(playerContent.Package(look), input);
@@ -81,37 +93,37 @@ internal sealed class TrailRuntime : IDisposable
             if (!applied.Applied)
             {
                 Error = string.Join("; ", applied.Diagnostics.Select(d => d.Code + ": " + d.Message));
-                Operations.Add(new { operation = "preview-rejected", look.Id, tick = Game.World.Tick, diagnostics = applied.Diagnostics });
+                Operations.Add(new { operation = "preview-rejected", look.Id, tick = TickNumber, diagnostics = applied.Diagnostics });
                 return false;
             }
             View?.Replace(Package(candidate), input);
             var previous = Session; Session = candidate; candidate = null;
             Shown = look; Revision = nextRevision; Error = null;
             if (previous is not null) { previous.Dispose(); Teardowns.Add(previous.Resources()); }
-            Operations.Add(new { operation = "preview", look.Id, tick = Game.World.Tick, revision = Revision, milliseconds = clock.Elapsed.TotalMilliseconds });
+            Operations.Add(new { operation = "preview", look.Id, tick = TickNumber, revision = Revision, milliseconds = clock.Elapsed.TotalMilliseconds });
             return true;
         }
         catch (Exception e) when (e is RenderContractException or ShaderBuildException or RenderingAuthoringFailure or ArgumentException)
         {
-            Error = e.Message; Operations.Add(new { operation = "preview-rejected", look.Id, tick = Game.World.Tick, diagnostic = RenderingAuthoringDiagnostics.FromException(e) });
+            Error = e.Message; Operations.Add(new { operation = "preview-rejected", look.Id, tick = TickNumber, diagnostic = RenderingAuthoringDiagnostics.FromException(e) });
             return false;
         }
         finally
         {
             if (candidate is not null) { candidate.Dispose(); Teardowns.Add(candidate.Resources()); }
-            Scene.Bind(Game.Capture(), Shown, before);
-            if (!before.SequenceEqual(Game.World.Save())) throw new InvalidOperationException("PRESENTATION_MUTATED_LOGIC");
+            _ = Frame(Shown);
+            if (!before.SequenceEqual(SaveBytes())) throw new InvalidOperationException("PRESENTATION_MUTATED_LOGIC");
         }
     }
     internal void Commit()
     {
         long nextRevision = checked(Revision + 1);
         Accepted = Shown; Revision = nextRevision;
-        Operations.Add(new { operation = "accept", Shown.Id, tick = Game.World.Tick, revision = Revision });
+        Operations.Add(new { operation = "accept", Shown.Id, tick = TickNumber, revision = Revision });
     }
     internal bool Revert()
     {
-        bool ok = Preview(Accepted); Operations.Add(new { operation = "revert", tick = Game.World.Tick, success = ok }); return ok;
+        bool ok = Preview(Accepted); Operations.Add(new { operation = "revert", tick = TickNumber, success = ok }); return ok;
     }
     // The public DPV package keeps its existing <=256px authoring budget. Reuse the accepted IR/programs,
     // explicitly export at 256x144, then let its existing presentation renderer select native 1080p.
@@ -122,12 +134,10 @@ internal sealed class TrailRuntime : IDisposable
     internal object Inspect()
     {
         var playback = Playback?.Invoke() ?? (State: "running", Reason: (string?)null);
-        return new { tick = Game.World.Tick, seed = TrailGame.Seed, Game.DashEnabled, accepted = Accepted.Id, shown = Shown.Id,
-        appearance = new { accepted = Accepted, shown = Shown },
-        pending = Pending, sourceHash, planHash = Plan(Shown).Sha256, revision = Revision,
+        return new { tick = TickNumber, gameId=Code.GameId, saveSchema=Code.SaveSchema, accepted = Accepted.Id, shown = Shown.Id,
+        appearance = new { accepted = Accepted, shown = Shown }, pending = Pending, sourceHash, planHash = Plan(Shown).Sha256, revision = Revision,
         appearanceRevision = Revision, playbackState = playback.State, pauseReason = playback.Reason, connectionState = View?.ConnectionState ?? "disconnected", authoringMode = !IsPlayer,
-        player = new { x = Game.Capture().Get("player").Read(Game.State.X), z = Game.Capture().Get("player").Read(Game.State.Z) },
-        progress = new { count = Game.Capture().Get("progress").Read(Game.State.Count), open = Game.Capture().Get("progress").Read(Game.State.Open), won = Game.Capture().Get("progress").Read(Game.State.Won) },
+        game = JsonSerializer.Deserialize<JsonElement>(Code.State()), lastCommand = View is null ? null : Operations.LastOrDefault(),
         renderSize = View is null ? new[] { 512, 288 } : new[] { 1920, 1080 }, historyCount = Session?.InspectColorHistory().Length ?? 0, error = Error };
     }
 
@@ -137,8 +147,8 @@ internal sealed class TrailRuntime : IDisposable
         if (name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) throw new ArgumentException("CAPTURE_NAME");
         string folder = Path.Combine(output, "captures", name);
         Directory.CreateDirectory(folder);
-        byte[] save = Game.World.Save(); var snapshot = Game.Capture(); var plan = Plan(Shown);
-        var input = Scene.Bind(snapshot, Shown, save, close).ToForwardFrameInput();
+        byte[] save = SaveBytes(); long tick = TickNumber; var plan = Plan(Shown);
+        var input = Frame(Shown,close);
         // Every comparison starts cold with identical preparation frames. This scene deliberately has no temporal effects.
         int histories = Session?.InspectColorHistory().Length ?? 0;
         if (histories != 0) Session!.ResetTemporalHistory("authoring-comparison");
@@ -171,7 +181,7 @@ internal sealed class TrailRuntime : IDisposable
         File.WriteAllText(Path.Combine(folder, "plan.json"), plan.CanonicalJson);
         File.WriteAllText(Path.Combine(folder, "receipt.json"), JsonSerializer.Serialize(new
         {
-            schemaVersion = 1, tick = snapshot.Tick, seed = TrailGame.Seed, sourceHash,
+            schemaVersion = 1, tick, gameId=Code.GameId, sourceHash,
             engineBuildHash = Hash(File.ReadAllBytes(typeof(ForwardRenderer).Assembly.Location)), gameBuildHash = Hash(File.ReadAllBytes(typeof(TrailGame).Assembly.Location)),
             hostBuildHash = Hash(File.ReadAllBytes(typeof(TrailRuntime).Assembly.Location)),
             look = Shown, revision = Revision, planHash = plan.Sha256, sceneHash = document.Sha256,
@@ -188,17 +198,26 @@ internal sealed class TrailRuntime : IDisposable
         CaptureCount++; return capture.ColorRgba;
     }
     internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+    private sealed record SaveEnvelope(string GameId,int SaveSchema,string SourceHash,string Payload);
     internal void SaveGame()
     {
         string folder = Path.Combine(DataDirectory, "saves"); Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "current.save"); File.WriteAllBytes(path + ".tmp", Game.World.Save()); File.Move(path + ".tmp", path, true);
+        string path = Path.Combine(folder, "current.save"); File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new SaveEnvelope(Code.GameId,Code.SaveSchema,sourceHash,Code.Save()),Json)); File.Move(path + ".tmp", path, true);
     }
     internal void LoadGame()
     {
         string path = Path.Combine(DataDirectory, "saves/current.save");
+        if (!File.Exists(path)) throw new FileNotFoundException("SAVE_NOT_FOUND", path);
         if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidDataException("SAVE_SIZE");
-        try { Game.World.Restore(File.ReadAllBytes(path)); }
-        catch (Exception e) { throw new InvalidDataException("SAVE_REJECTED", e); }
+        byte[] bytes = File.ReadAllBytes(path);
+        try
+        {
+            var save=JsonSerializer.Deserialize<SaveEnvelope>(bytes,Json)??throw new InvalidDataException("SAVE_NULL");
+            if(save.GameId!=Code.GameId||save.SaveSchema!=Code.SaveSchema)throw new InvalidDataException("SAVE_INCOMPATIBLE");
+            Code.Restore(save.Payload);
+        }
+        catch (Exception e) when (e is JsonException or FormatException or ArgumentException or InvalidOperationException or InvalidDataException or Engine.Simulation.Authoring.LogicAuthoringException or Engine.Simulation.EcsException)
+        { throw new InvalidDataException("SAVE_INCOMPATIBLE_OR_CORRUPT", e); }
     }
     public void Dispose()
     {

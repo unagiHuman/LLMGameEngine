@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory,[string]$ShaderDirectory,[string]$Dotnet)
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$ShaderDirectory,[string]$Dotnet,[ValidateSet("lantern-trail","clockwork-crossing")][string]$Game="lantern-trail")
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
@@ -29,7 +29,7 @@ try{
         $taskFixed=Join-Path $taskOutput 'fixed-shaders'; & (Join-Path $PSScriptRoot 'build-pipeline-shaders.ps1') -OutputDirectory $taskFixed
         if($LASTEXITCODE-ne0){throw 'Fixed Shader build failed'};$ShaderDirectory=Join-Path $taskFixed 'a'
     }
-    & (Join-Path $taskPlayer 'Samples.LanternTrail.Windows.exe') --export $taskRoot ([IO.Path]::GetFullPath($ShaderDirectory)) (Join-Path $taskOutput 'cook-run') 2>&1|Tee-Object -FilePath (Join-Path $taskOutput 'cook.log')
+    & (Join-Path $taskPlayer 'Samples.LanternTrail.Windows.exe') --export $taskRoot ([IO.Path]::GetFullPath($ShaderDirectory)) (Join-Path $taskOutput 'cook-run') $Game 2>&1|Tee-Object -FilePath (Join-Path $taskOutput 'cook.log')
     if($LASTEXITCODE-ne0){throw 'Player content Cook failed'}
     Copy-Item -LiteralPath (Join-Path $taskOutput 'cook-run/content') -Destination (Join-Path $taskPlayer 'content') -Recurse
     Copy-Item -LiteralPath (Join-Path $taskOutput 'cook-run/sources.json') -Destination (Join-Path $taskPlayer 'content/source-manifest.json')

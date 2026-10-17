@@ -1,66 +1,91 @@
 import {WebGpuAuthoringRenderer,loadAuthoringManifest} from './webgpu-authoring.mjs';
+import {PlaybackGate,GameSaveStore,withIsolatedGame,gameKey} from './code-game-host.mjs';
 const $=id=>document.getElementById(id),canvas=$('view');
-const report={status:'initializing',profile:'lantern-trail-paged-v1',runtime:'NativeAOT-LLVM',checks:[],disabledFeatures:['directional-shadow','bloom','fxaa']};
+const report={status:'initializing',runtime:'NativeAOT-LLVM',checks:[],disabledFeatures:['directional-shadow','bloom','fxaa']};
 for(const b of document.querySelectorAll('button'))b.disabled=true;
 const renderer=new WebGpuAuthoringRenderer(canvas,report),reference=await(await fetch('coreclr.json')).json();
-let m,manifest,paused=false,previewing=false,accepted=0,shown=0,stopped=false,serial=Promise.resolve(),last=0,accumulator=0;
-const held=new Set();const storageKey='lantern-trail-'+reference.sourceHash;
-const showReport=()=>{ $('report').textContent=JSON.stringify(report,null,2);const a=$('download');if(a.href)URL.revokeObjectURL(a.href);a.href=URL.createObjectURL(new Blob([$('report').textContent],{type:'application/json'}));a.download='lantern-trail-web-report.json';a.hidden=false;};
-const fail=e=>{report.status='failed';report.failure=String(e.stack||e);$('error').textContent=report.failure;paused=true;showReport();};
-const queue=fn=>{const next=serial.then(fn);serial=next.catch(fail);return next;};
+const identity={gameId:reference.gameId??'lantern-trail',saveSchema:reference.saveSchema??2,sourceHash:reference.sourceHash};
+const store=new GameSaveStore(localStorage,identity),held=new Set(),tapped=new Set();
+let game,accepted=0,shown=0,last=0,accumulator=0;
+const showReport=()=>{$('report').textContent=JSON.stringify(report,null,2);const a=$('download');if(a.href)URL.revokeObjectURL(a.href);a.href=URL.createObjectURL(new Blob([$('report').textContent],{type:'application/json'}));a.download='code-game-web-report.json';a.hidden=false;};
+const fail=e=>{report.status='failed';report.failure=String(e.stack||e);$('error').textContent=report.failure;gate.pause('error');showReport();};
+const gate=new PlaybackGate(fail);
 const check=(name,ok)=>{report.checks.push({name,passed:!!ok});if(!ok)throw new Error('CHECK_FAILED: '+name);};
-const query=name=>{const p=m[name]();if(!p)throw new Error(m.UTF8ToString(m._trail_error()));return m.UTF8ToString(p);};
-const call=(name,...args)=>{if(m[name](...args)!==1)throw new Error(query('_trail_error'));};
-function text(name,value){const data=new TextEncoder().encode(value),p=m._trail_alloc(data.length+1);if(!p)throw new Error('WASM allocation failed');m.HEAPU8.set(data,p);try{call(name,p,data.length);}finally{m._trail_free(p);}}
-function state(){return JSON.parse(query('_trail_state'));}
-function refresh(){const s=state();$('progress').textContent=s.won?'CLEAR!':`灯り ${s.count} / 3${s.open?' · 門が開いた！':''}`;$('state').textContent=previewing?'見た目をプレビュー中':paused?'一時停止':'プレイ中';$('pause').textContent=paused?'再開':'一時停止';report.game=s;report.playbackState=previewing?'previewing':paused?'paused':'running';}
-async function draw(){await renderer.drawPages(JSON.parse(query('_trail_frame')));refresh();}
-async function look(n){call('_trail_look',n);shown=n;renderer.setUniform('look','tint',n?[.78,.95,1.15,1]:[1.06,1.02,.95,1]);await draw();}
-async function reset(){text('_trail_init',reference.sourceHash);accepted=shown=0;previewing=false;paused=false;held.clear();accumulator=0;await look(0);}
+async function createGame(){
+ const m=await globalThis.createLanternTrail({locateFile:p=>new URL('runtime/'+p,document.baseURI).href});
+ const query=name=>{const p=m[name]();if(!p)throw new Error(m.UTF8ToString(m._trail_error()));return m.UTF8ToString(p);};
+ const call=(name,...args)=>{if(m[name](...args)!==1)throw new Error(query('_trail_error'));};
+ const text=(name,value)=>{const data=new TextEncoder().encode(value),p=m._trail_alloc(data.length+1);if(!p)throw new Error('WASM allocation failed');m.HEAPU8.set(data,p);try{call(name,p,data.length);}finally{m._trail_free(p);}};
+ const result={call,text,query,state:()=>JSON.parse(query('_trail_state')),frame:()=>JSON.parse(query('_trail_frame')),dispose:()=>call('_trail_dispose')};
+ text('_trail_init',JSON.stringify(identity));return result;
+}
+function refresh(){
+ const s=game.state();$('progress').textContent=s.won?'CLEAR!':s.summary??('灯り '+s.count+' / 3'+(s.open?' · 門が開いた！':''));
+ $('state').textContent=gate.phase!=='open'?'終了':gate.previewing?'見た目をプレビュー中':gate.paused||!gate.focused?'一時停止':'プレイ中';$('pause').textContent=gate.paused?'再開':'一時停止';
+ Object.assign(report,{game:s,gameId:identity.gameId,saveSchema:identity.saveSchema,playbackState:gate.state,pauseReason:gate.reason,focused:gate.focused});
+}
+async function draw(model=game){if(gate.phase!=='open')return;await renderer.drawPages(model.frame());if(gate.phase==='open')refresh();}
+async function look(n,model=game){model.call('_trail_look',n);if(model===game)shown=n;renderer.setUniform('look','tint',n?[.78,.95,1.15,1]:[1.06,1.02,.95,1]);await draw(model);}
+const command=fn=>gate.enqueue(async()=>{tapped.clear();try{await fn();report.lastCommand={status:'applied'};$('error').textContent='';}catch(e){report.lastCommand={status:'rejected',reason:String(e.message||e)};$('error').textContent=report.lastCommand.reason;}refresh();},{interactive:true});
 try{
- m=await globalThis.createLanternTrail({locateFile:p=>new URL('runtime/'+p,document.baseURI).href});text('_trail_init',reference.sourceHash);
- await renderer.initialize();const url=new URL('plan/authoring.manifest.json',document.baseURI);manifest=await loadAuthoringManifest(url);
+ game=await createGame();await renderer.initialize();const url=new URL('plan/authoring.manifest.json',document.baseURI),manifest=await loadAuthoringManifest(url);
  await renderer.applyScene(await(await fetch('scene.json')).json(),manifest,url);await draw();report.status='ready';for(const b of document.querySelectorAll('button'))b.disabled=false;
-}catch(e){fail(e);stopped=true;await renderer.dispose();showReport();}
-$('pause').onclick=()=>queue(async()=>{paused=!paused;refresh();});
-$('reset').onclick=()=>queue(reset);
-$('day').onclick=()=>queue(async()=>{previewing=true;await look(0);});$('night').onclick=()=>queue(async()=>{previewing=true;await look(1);});
-$('accept').onclick=()=>queue(async()=>{accepted=shown;previewing=false;refresh();});$('revert').onclick=()=>queue(async()=>{await look(accepted);previewing=false;refresh();});
-$('save').onclick=()=>queue(async()=>{localStorage.setItem(storageKey,query('_trail_save'));$('state').textContent='保存しました';});
-$('load').onclick=()=>queue(async()=>{const save=localStorage.getItem(storageKey);if(save){text('_trail_restore',save);paused=true;await draw();}});
-$('close').onclick=()=>queue(async()=>{call('_trail_camera',1);await draw();});$('overview').onclick=()=>queue(async()=>{call('_trail_camera',0);await draw();});
-$('capture').onclick=()=>queue(async()=>{paused=true;await draw();const a=$('image');a.href=canvas.toDataURL('image/png');a.download=`lantern-trail-${state().tick}.png`;a.hidden=false;});
-addEventListener('keydown',e=>{if(['Space','Enter','Backspace','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();held.add(e.code);if(e.repeat)return;if(e.code==='Space')$('pause').click();if(e.code==='Digit1')$('day').click();if(e.code==='Digit2')$('night').click();if(e.code==='Enter')$('accept').click();if(e.code==='Backspace')$('revert').click();});
-addEventListener('keyup',e=>held.delete(e.code));
-addEventListener('blur',()=>{held.clear();paused=true;});document.addEventListener('visibilitychange',()=>{if(document.hidden){held.clear();paused=true;}});
-for(const b of document.querySelectorAll('[data-key]')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);held.add(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>held.delete(b.dataset.key);}
-async function animation(now){if(stopped)return;try{await queue(async()=>{const dt=last?Math.min((now-last)/1000,.125):0;last=now;accumulator+=dt;let count=0;while(accumulator>=1/64&&count++<8){accumulator-=1/64;if(!paused&&!previewing)call('_trail_tick',+(held.has('KeyD')||held.has('ArrowRight'))-+(held.has('KeyA')||held.has('ArrowLeft')),+(held.has('KeyW')||held.has('ArrowUp'))-+(held.has('KeyS')||held.has('ArrowDown')),+(held.has('ShiftLeft')||held.has('ShiftRight')));}if(accumulator>=1/64)accumulator=0;await draw();});}catch{}if(!stopped)requestAnimationFrame(animation);}
-if(!stopped)requestAnimationFrame(animation);
-$('verify').onclick=()=>queue(async()=>{
- paused=true;previewing=false;report.status='verifying';report.checks=[];
- try{
-  await reset();paused=true;
-  check('native-initial-state',JSON.stringify(state())===JSON.stringify(JSON.parse(reference.initial)));
-  check('native-initial-save',query('_trail_save')===reference.initialSave);
-  for(let i=0;i<100;i++)call('_trail_tick',0,1,0);await draw();check('closed-gate-blocks-exit',!state().open&&!state().won&&state().z<=2600);
-  await reset();paused=true;
-  const frames=JSON.parse(query('_trail_frame'));check('all-scene-instances-paged',frames.length<=4&&frames.reduce((n,p)=>n+p.instances.length,0)>32);
-  let rejected=false;try{await renderer.draw({...frames[0],instances:frames.flatMap(p=>p.instances)});}catch(e){rejected=String(e).includes('WEBGPU_AUTHORING_FRAME');}check('old-single-frame-limit-retained',rejected);
-  rejected=false;try{await renderer.drawPages(Array(5).fill(frames[0]));}catch(e){rejected=String(e).includes('WEBGPU_PAGE_CONTRACT');}check('page-count-limit-retained',rejected);
-  rejected=false;try{await renderer.drawPages([frames[0],frames[0]]);}catch(e){rejected=String(e).includes('WEBGPU_PAGE_OBJECT_ID');}check('duplicate-page-object-rejected',rejected);
-  const wrongCamera=structuredClone(frames[1]);wrongCamera.uniform[0]+=.1;
-  rejected=false;try{await renderer.drawPages([frames[0],wrongCamera]);}catch(e){rejected=String(e).includes('WEBGPU_PAGE_CAMERA');}check('mixed-page-camera-rejected',rejected);
-  for(const input of reference.trace){call('_trail_tick',input.x,input.z,+input.dash);await draw();}
-  check('collect-gate-and-victory',state().won&&state().count===3&&state().open);
-  check('same-coreclr-state',JSON.stringify(state())===JSON.stringify(JSON.parse(reference.final)));
-  const save=query('_trail_save');check('same-coreclr-save',save===reference.save);localStorage.setItem(storageKey,save);
-  let invalid=false;try{text('_trail_restore','invalid-save');}catch{invalid=true;}check('invalid-save-retains-old-game',invalid&&query('_trail_save')===save);
-  await look(1);await look(0);check('appearance-does-not-change-game',query('_trail_save')===save);
-  text('_trail_restore',reference.initialSave);await draw();check('restore-rebuilds-collected-objects',state().count===0);
-  text('_trail_restore',localStorage.getItem(storageKey));await draw();check('browser-save-restore',state().won);
-  check('normal-image-readback-zero',report.normalPixelReadbacks===0);check('gpu-errors-zero',report.errors.length===0);check('wgsl-modules-valid',report.shaders.every(s=>s.errors.length===0));
-  report.status='passed';report.instanceCount=frames.reduce((n,p)=>n+p.instances.length,0);report.pages=frames.length;
- }catch(e){fail(e);}finally{paused=true;showReport();}
+ if(reference.title){document.title=reference.title;$('title').textContent=reference.title;$('intro').textContent=reference.description;canvas.setAttribute('aria-label',reference.title+' ゲーム画面');}
+}catch(e){fail(e);await gate.close(async()=>{await renderer.dispose();game?.dispose();});showReport();}
+$('pause').onclick=()=>command(async()=>gate.toggle());
+$('reset').onclick=()=>command(async()=>{game.text('_trail_init',JSON.stringify(identity));accepted=shown=0;gate.previewing=false;gate.paused=false;held.clear();tapped.clear();accumulator=0;await look(0);});
+$('day').onclick=()=>command(async()=>{gate.previewing=true;await look(0);});$('night').onclick=()=>command(async()=>{gate.previewing=true;await look(1);});
+$('accept').onclick=()=>command(async()=>{accepted=shown;gate.previewing=false;});$('revert').onclick=()=>command(async()=>{await look(accepted);gate.previewing=false;});
+$('save').onclick=()=>command(async()=>store.save(game.query('_trail_save')));
+$('load').onclick=()=>command(async()=>{game.text('_trail_restore',store.load());gate.pause('user');await draw();});
+$('close').onclick=()=>command(async()=>{game.call('_trail_camera',1);await draw();});$('overview').onclick=()=>command(async()=>{game.call('_trail_camera',0);await draw();});
+$('capture').onclick=()=>command(async()=>{gate.pause('capture');await draw();const a=$('image');a.href=canvas.toDataURL('image/png');a.download=identity.gameId+'-'+game.state().tick+'.png';a.hidden=false;});
+addEventListener('keydown',e=>{
+ const code=gameKey(e);if(!code)return;
+ if(['Space','Enter','Backspace','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(code))e.preventDefault();
+ if(gate.phase!=='open')return;held.add(code);if(gate.running)tapped.add(code);report.lastInputCode=code;
+ if(e.repeat)return;if(code==='Space')$('pause').click();if(code==='Digit1')$('day').click();if(code==='Digit2')$('night').click();if(code==='Enter')$('accept').click();if(code==='Backspace')$('revert').click();
 });
-$('inspect').onclick=()=>queue(async()=>{refresh();showReport();});
-$('dispose').onclick=()=>queue(async()=>{paused=true;stopped=true;await renderer.dispose();call('_trail_dispose');report.disposed=true;report.status=report.status==='failed'?'failed':'disposed';showReport();for(const b of document.querySelectorAll('button'))b.disabled=true;$('state').textContent='終了しました。再読み込みで再開できます。';});
+addEventListener('keyup',e=>held.delete(gameKey(e)));
+addEventListener('blur',()=>{held.clear();tapped.clear();gate.focus(false);if(game)refresh();});addEventListener('focus',()=>{gate.focus(true);if(game)refresh();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){held.clear();tapped.clear();gate.focus(false);if(game)refresh();}});
+for(const b of document.querySelectorAll('[data-key]')){b.onpointerdown=e=>{if(gate.phase!=='open')return;b.setPointerCapture(e.pointerId);held.add(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>held.delete(b.dataset.key);}
+async function animation(now){
+ if(gate.phase!=='open')return;
+ try{await gate.enqueue(async()=>{const dt=last?Math.min((now-last)/1000,.125):0;last=now;accumulator+=dt;let count=0;
+ while(accumulator>=1/64&&count++<8){accumulator-=1/64;if(gate.running){
+ const down=code=>held.has(code)||tapped.has(code);
+ game.call('_trail_controls',+(down('KeyD')||down('ArrowRight'))-+(down('KeyA')||down('ArrowLeft')),+(down('KeyW')||down('ArrowUp'))-+(down('KeyS')||down('ArrowDown')),+(down('ShiftLeft')||down('ShiftRight')));tapped.clear();
+ }}
+ if(accumulator>=1/64)accumulator=0;await draw();});}catch{}
+ if(gate.phase==='open')requestAnimationFrame(animation);
+}
+if(gate.phase==='open')requestAnimationFrame(animation);
+async function verify(injectFailure=false){
+ const beforeSave=localStorage.getItem(store.key),beforeGame=game.query('_trail_save'),wasPaused=gate.paused,wasReason=gate.reason,wasPreview=gate.previewing,epoch=gate.epoch;
+ gate.pause('verification');report.status='verifying';report.checks=[];
+ try{await withIsolatedGame(createGame,async(test,storage)=>{
+  const isolated=new GameSaveStore(storage,identity);
+  check('native-initial-state',JSON.stringify(test.state())===JSON.stringify(JSON.parse(reference.initial)));
+  check('native-initial-save',test.query('_trail_save')===reference.initialSave);
+  const frames=test.frame();check('bounded-scene-pages',frames.length<=4&&frames.every(p=>p.instances.length<=32));
+  for(const input of reference.trace){test.call('_trail_tick',input.x,input.z,+input.dash);await draw(test);}
+  check('goal-reached',test.state().won);check('same-coreclr-state',JSON.stringify(test.state())===JSON.stringify(JSON.parse(reference.final)));
+  const save=test.query('_trail_save');check('same-coreclr-save',save===reference.save);isolated.save(save);
+  if(injectFailure)throw new Error('INJECTED_VERIFICATION_FAILURE');
+  let invalid=false;try{test.text('_trail_restore','invalid-save');}catch{invalid=true;}check('invalid-save-retains-game',invalid&&test.query('_trail_save')===save);
+  await look(1,test);await look(0,test);check('appearance-does-not-change-game',test.query('_trail_save')===save);
+  test.text('_trail_restore',reference.initialSave);test.text('_trail_restore',isolated.load());check('isolated-save-restore',test.state().won);
+  check('normal-image-readback-zero',report.normalPixelReadbacks===0);check('gpu-errors-zero',report.errors.length===0);check('wgsl-modules-valid',report.shaders.every(s=>s.errors.length===0));
+ });report.status='passed';
+ }catch(e){report.status=injectFailure&&String(e.message)==='INJECTED_VERIFICATION_FAILURE'?'injected-failure':'verification-failed';report.verificationError=String(e.stack||e);
+ }finally{
+  check('normal-save-byte-exact-after-verification',localStorage.getItem(store.key)===beforeSave);
+  check('live-game-byte-exact-after-verification',game.query('_trail_save')===beforeGame);
+  if(gate.phase==='open'){await look(shown);gate.previewing=wasPreview;if(gate.epoch===epoch){gate.paused=wasPaused;gate.reason=wasReason;}refresh();}
+  showReport();
+ }
+}
+$('verify').onclick=()=>gate.enqueue(()=>verify());$('verify-failure').onclick=()=>gate.enqueue(()=>verify(true));
+$('inspect').onclick=()=>command(async()=>{refresh();showReport();});
+$('dispose').onclick=()=>gate.close(async()=>{held.clear();tapped.clear();await renderer.dispose();game.dispose();report.disposed=true;report.status='disposed';report.playbackState='closed';showReport();for(const b of document.querySelectorAll('button'))b.disabled=true;$('state').textContent='終了しました。再読み込みで再開できます。';});

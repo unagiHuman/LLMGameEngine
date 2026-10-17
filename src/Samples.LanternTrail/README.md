@@ -1,5 +1,7 @@
 # Lantern Trail
 
+2026-10-18：保存・終了・画面基準入力と、二作目Clockwork Crossingは[共通ホスト契約](../../spec/code-game-host-v1.md)／[検証記録](../../plans/code-game-host-progress.md)。既存publisherへ`-Game clockwork-crossing`を指定して、同じWindows／Web経路で二作目を生成できる。
+
 ソース不要のWindows配布物は`pwsh -File eng/publish-lantern-trail.ps1 -OutputDirectory artifacts/lantern-trail/player-build`で作る。生成した`player/`内の`Samples.LanternTrail.Windows.exe`を起動する。CoreCLR runtimeとCook済み昼夜データを含み、.NET SDK／Source／Shader compilerは不要。F5で保存、F9で停止して読込。配置先とデータ保存先は分離する。[Windows Player契約](../../spec/lantern-trail-player-v1.md)。以下の`eng/lantern-trail.ps1`は制作モード。
 
 3つの灯りを回収して門を開き、奥の出口へ進む小さな3Dゲーム。ゲームlibraryは公開Simulation／Rendering APIだけを参照する。通常表示は既存Showcaseの共有GPU Consumerを使う。
@@ -83,4 +85,4 @@ Verifyはoffscreen制作Sessionで実入力テープによる回収→門→ク�
 
 通常表示は1920×1080のVulkan→共有GPU画像→既存Presenterで、Window表示は1440×810。通常フレームの画像読み戻し・CPU画像転送は0。P／JSON captureなどの明示要求だけで画像を取得する。offscreen制作Sessionは512×288、package保存は既存256px上限を守り256×144へexportし、既存のpresentation rendererで1920×1080を生成する。Historyは0、比較の準備は2frame。新しいTemporal効果の比較は今回の範囲外。詳細は[共有表示の契約](../../spec/lantern-trail-gpu-view-v1.md)。
 
-現状の近景では既定の影に細かな縞・段差があり、画質完成は未受理。ソースツリーなしの独立配布、配布SDK、ゲームのNativeAOT、Web実行、一般物理、音、animation、長時間性能は後続。起動時のsource走査とPipelineProbe由来の共有ホストソース参照は残る。
+通常のWindows Playerはソース不要、WebはNativeAOT-LLVM／WebGPUで実行できる。Source走査は制作モードだけに残る。任意ゲームの独立した制作SDK、ゲーム全体のWindows NativeAOT、一般物理、音、animation、別PC／別GPUの受入と長時間性能は後続。影は配布工程で局所改善したが、画質全般や安定60FPSの認証とは区別する。

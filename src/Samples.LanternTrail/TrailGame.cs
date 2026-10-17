@@ -22,8 +22,8 @@ public sealed class TrailState
     {
         X = Pose.Int64("x", minimum: -4000, maximum: 4000, unit: "mm");
         Z = Pose.Int64("z", minimum: -4000, maximum: 4000, unit: "mm");
-        MoveX = Input.Int64("x", minimum: -1, maximum: 1);
-        MoveZ = Input.Int64("z", minimum: -1, maximum: 1);
+        MoveX = Input.Int64("x", minimum: -1024, maximum: 1024);
+        MoveZ = Input.Int64("z", minimum: -1024, maximum: 1024);
         Dash = Input.Boolean("dash"); Collected = Item.Boolean("collected");
         Count = Progress.Int64("count", maximum: 3); Open = Progress.Boolean("open"); Won = Progress.Boolean("won");
     }
@@ -71,9 +71,16 @@ public sealed class TrailGame
     public void Step(TrailInput input)
     {
         if (input.X is < -1 or > 1 || input.Z is < -1 or > 1) throw new ArgumentOutOfRangeException(nameof(input));
+        int unit = input.X != 0 && input.Z != 0 ? 724 : 1024;
+        StepDirection(input.X * unit, input.Z * unit, input.Dash);
+    }
+    public void StepDirection(int x, int z, bool dash)
+    {
+        if (Math.Abs((long)x) > 1024 || Math.Abs((long)z) > 1024 || (long)x * x + (long)z * z > 1026L * 1026)
+            throw new ArgumentOutOfRangeException(nameof(x));
         var player = World.Resolve("player"); // Restore invalidates live handles; stable logical identity is the input boundary.
-        World.Step(World.CreateInput().With(player, State.MoveX, (long)input.X)
-            .With(player, State.MoveZ, (long)input.Z).With(player, State.Dash, input.Dash));
+        World.Step(World.CreateInput().With(player, State.MoveX, (long)x)
+            .With(player, State.MoveZ, (long)z).With(player, State.Dash, dash));
     }
     public LogicSnapshot Capture() => World.Capture();
 }
@@ -87,17 +94,16 @@ public sealed class TrailMovement : ILogicRule
     public TrailMovement(TrailState state, bool dashEnabled)
     {
         s = state; dash = dashEnabled;
-        Contract = new("trail.movement", 1, reads: [s.Input, s.Progress], writes: [s.Pose], configuration: dash ? "dash-v1" : "walk-v1");
+        Contract = new("trail.movement", 2, reads: [s.Input, s.Progress], writes: [s.Pose], configuration: dash ? "dash-q1024-v2" : "walk-q1024-v2");
     }
     public void Execute(LogicFrame frame)
     {
         if (frame.Query(s.Progress).Single().Read(s.Won)) return;
         var p = frame.Query(s.Pose, s.Input).Single();
         long x = p.Read(s.MoveX), z = p.Read(s.MoveZ), speed = dash && p.Read(s.Dash) ? 128 : 64;
-        if (x != 0 && z != 0) speed = speed * 181 / 256;
-        long nextX = Math.Clamp(p.Read(s.X) + x * speed, -3600, 3600);
+        long nextX = Math.Clamp(p.Read(s.X) + x * speed / 1024, -3600, 3600);
         if (p.Read(s.Z) > 2600) nextX = Math.Clamp(nextX, -640, 640);
-        long nextZ = Math.Clamp(p.Read(s.Z) + z * speed, -3000, 3600);
+        long nextZ = Math.Clamp(p.Read(s.Z) + z * speed / 1024, -3000, 3600);
         // A visible rear wall and its central door share these exact game dimensions.
         bool open = frame.Query(s.Progress).Single().Read(s.Open);
         if (nextZ > 2600 && (!open || Math.Abs(nextX) > 650)) nextZ = 2600;

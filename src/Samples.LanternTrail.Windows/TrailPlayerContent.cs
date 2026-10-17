@@ -6,7 +6,7 @@ using Samples.LanternTrail;
 namespace Samples.LanternTrail.Windows;
 
 internal sealed record TrailCookedLook(TrailLook Look, string Path, string Sha256);
-internal sealed record TrailContentManifest(int SchemaVersion, string Contract, string SourceHash, string EngineBuildHash, string GameBuildHash, TrailCookedLook[] Looks);
+internal sealed record TrailContentManifest(int SchemaVersion, string Contract, string SourceHash, string EngineBuildHash, string GameBuildHash, TrailCookedLook[] Looks, string GameId = "lantern-trail");
 internal sealed record TrailPayloadFile(string Path, long Bytes, string Sha256);
 internal sealed record TrailDistributionManifest(int SchemaVersion, string Contract, string Runtime, string Rid, TrailPayloadFile[] Files);
 
@@ -72,7 +72,7 @@ internal sealed class TrailPlayerContent
             File.WriteAllBytes(System.IO.Path.Combine(output, name), package); looks.Add(new(look, name, TrailRuntime.Hash(package)));
         }
         var manifest = new TrailContentManifest(1, "lantern-trail-content-v1", sourceHash,
-            TrailRuntime.Hash(File.ReadAllBytes(typeof(ForwardRenderer).Assembly.Location)), TrailRuntime.Hash(File.ReadAllBytes(typeof(TrailGame).Assembly.Location)), looks.ToArray());
+            TrailRuntime.Hash(File.ReadAllBytes(typeof(ForwardRenderer).Assembly.Location)), TrailRuntime.Hash(File.ReadAllBytes(typeof(TrailGame).Assembly.Location)), looks.ToArray(), runtime.Code.GameId);
         File.WriteAllText(System.IO.Path.Combine(output, "trail-content.json"), JsonSerializer.Serialize(manifest, TrailRuntime.Json));
     }
 }

@@ -1,5 +1,7 @@
 # Lantern Trail Windows Player v1
 
+2026-10-18追補：保存・検証・二作目の共通化は[共通ホストv1](code-game-host-v1.md)を適用する。`--verify-player`は常に一意な検証directoryへ隔離され、`--data`省略でも通常Saveを変更しない。F5／F9の想定内失敗も共通コマンドの拒否応答として返す。
+
 Windows x64／Vulkan対応GPUの通常プレイを、ソース・.NET SDK・Shader compiler・開発cacheから分離する。CoreCLR runtimeを配布物へ含め、NativeAOTを要件にしない。制作モードの`--play/--export`はSource checkout用に保持する。
 
 ## 生成

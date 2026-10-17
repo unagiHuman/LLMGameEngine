@@ -1,5 +1,7 @@
 # C# LLM-first Game Engine
 
+二作品の制作・実行は[共通ホスト契約](spec/code-game-host-v1.md)／[検証記録](plans/code-game-host-progress.md)。[ChatGPT Sitesの試遊入口](https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site)からLantern TrailとClockwork Crossingを遊べる（owner-private）。画面方向の移動と保存・検証の隔離に対応。
+
 Lantern Trailは同じ公開C#のゲームをWindows自己完結Player／WebGPUで動かす制作・配布サンプル。[Windowsの生成・起動・保存先](spec/lantern-trail-player-v1.md)、[Webの生成・操作・非対応機能](spec/lantern-trail-web-v1.md)、[実検証と画像・残務](plans/lantern-trail-delivery-progress.md)を参照する。Windowsは`eng/publish-lantern-trail.ps1`、Webは`eng/publish-lantern-trail-web.ps1`で新しい配布directoryを作る。
 
 AI向けの制作サンプル素材は[素材一覧](assets/showcase/README.md)／[JSON索引](assets/showcase/ai-samples.json)。炎エフェクトの`vfx.campfire-volume-flow`は、体積炎・流れる煙・火の粉の公開C#、実録画preview、調整点を[Sample](assets/showcase/vfx-fire-lab/README.md)に収めている。

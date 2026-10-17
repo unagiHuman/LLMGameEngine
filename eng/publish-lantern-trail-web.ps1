@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory,[string]$EmsdkRoot,[string]$Dotnet,[string]$PackageCache)
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$EmsdkRoot,[string]$Dotnet,[string]$PackageCache,[ValidateSet("lantern-trail","clockwork-crossing")][string]$Game="lantern-trail")
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)
@@ -39,7 +39,7 @@ try{
             $taskSources.Add($taskRelative,(Get-FileHash -LiteralPath $taskFile.FullName).Hash.ToLowerInvariant())
         }
     }
-    foreach($taskFile in @('Directory.Build.props','Directory.Build.targets','global.json','eng/publish-lantern-trail-web.ps1','eng/render-webgpu.ps1','eng/webgpu-toolchain.json','eng/verify-lantern-trail-wasm.cjs')){
+    foreach($taskFile in @('Directory.Build.props','Directory.Build.targets','global.json','eng/publish-lantern-trail-web.ps1','eng/render-webgpu.ps1','eng/webgpu-toolchain.json','eng/verify-lantern-trail-wasm.cjs','eng/webgpu-sdk/common/CodeGameExports.cs')){
         if(Test-Path -LiteralPath $taskFile){$taskSources.Add($taskFile,(Get-FileHash -LiteralPath $taskFile).Hash.ToLowerInvariant())}
     }
     foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot 'assets/shaders') -Recurse -File){$taskSources.Add([IO.Path]::GetRelativePath($taskRoot,$taskFile.FullName).Replace('\','/'),(Get-FileHash -LiteralPath $taskFile.FullName).Hash.ToLowerInvariant())}
@@ -50,9 +50,10 @@ try{
     Invoke-WebBuild 'restore' $Dotnet @('restore',$taskProject,'-r','browser-wasm','-p:RuntimeIdentifier=browser-wasm','-p:NuGetLockFilePath=packages.webgpu-nativeaot.lock.json','--configfile','src/Samples.LanternTrail.Browser/NuGet.Config','--locked-mode')
     Invoke-WebBuild 'nativeaot' $Dotnet @('publish',$taskProject,'--no-restore','-c','Release','-r','browser-wasm','-p:NuGetLockFilePath=packages.webgpu-nativeaot.lock.json','-o',(Join-Path $taskOutput 'runtime'))
     Invoke-WebBuild 'tool' $Dotnet @('build','src/Samples.LanternTrail.WebBuild/Samples.LanternTrail.WebBuild.csproj','-c','Release','-p:NuGetLockFilePath=packages.webgpu-cook.lock.json','-p:RestoreLockedMode=true','-o',(Join-Path $taskOutput 'tool'))
-    Invoke-WebBuild 'export' $Dotnet @((Join-Path $taskOutput 'tool/Samples.LanternTrail.WebBuild.dll'),(Join-Path $taskOutput 'export'),$taskHash)
+    Invoke-WebBuild 'export' $Dotnet @((Join-Path $taskOutput 'tool/Samples.LanternTrail.WebBuild.dll'),(Join-Path $taskOutput 'export'),$taskHash,$Game)
     Invoke-WebBuild 'render' (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $PSScriptRoot 'render-webgpu.ps1'),'publish','--target','webgpu','--plan',(Join-Path $taskOutput 'export/plan.json'),'--scene',(Join-Path $taskOutput 'export/scene.json'),'--output',(Join-Path $taskOutput 'site'))
     Copy-Item -Path (Join-Path $taskRoot 'src/Samples.LanternTrail.Browser/web/*') -Destination (Join-Path $taskOutput 'site')
+    Copy-Item -LiteralPath (Join-Path $taskRoot 'src/Engine.Rendering.WebGpu/code-game-host.mjs') -Destination (Join-Path $taskOutput 'site')
     New-Item -ItemType Directory -Path (Join-Path $taskOutput 'site/runtime')|Out-Null
     foreach($taskFile in @('Samples.LanternTrail.Browser.js','Samples.LanternTrail.Browser.wasm')){Copy-Item -LiteralPath (Join-Path $taskOutput ('runtime/'+$taskFile)) -Destination (Join-Path $taskOutput ('site/runtime/'+$taskFile))}
     foreach($taskFile in @('coreclr.json','target-diagnostics.json')){Copy-Item -LiteralPath (Join-Path $taskOutput ('export/'+$taskFile)) -Destination (Join-Path $taskOutput ('site/'+$taskFile))}

@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  const m=await require(path.resolve(runtime,'Samples.LanternTrail.Browser.js'))();
  function text(name,value){const b=new TextEncoder().encode(value),p=m._trail_alloc(b.length+1);assert(p);m.HEAPU8.set(b,p);try{return m[name](p,b.length);}finally{m._trail_free(p);}}
  const query=name=>m.UTF8ToString(m[name]());
- assert.equal(text('_trail_init',ref.sourceHash),1,query('_trail_error'));
+ assert.equal(text('_trail_init',JSON.stringify({gameId:ref.gameId??'lantern-trail',sourceHash:ref.sourceHash})),1,query('_trail_error'));
  assert.deepEqual(JSON.parse(query('_trail_state')),JSON.parse(ref.initial));assert.equal(query('_trail_save'),ref.initialSave);
  const initialFrames=JSON.parse(query('_trail_frame'));assert(initialFrames.length<=4);assert(initialFrames.every(f=>f.instances.length<=32));
  for(const input of ref.trace)assert.equal(m._trail_tick(input.x,input.z,+input.dash),1,query('_trail_error'));
@@ -13,7 +13,15 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  assert.equal(m._trail_tick(9,0,0),0);assert.equal(query('_trail_save'),held);
  assert.equal(text('_trail_restore',ref.initialSave),1);assert.deepEqual(JSON.parse(query('_trail_state')),JSON.parse(ref.initial));
  assert.equal(m._trail_look(1),1);assert(JSON.parse(query('_trail_frame')).length>0);
+ let screenDirections=0;
+ for(const close of [0,1])for(const [right,up] of [[1,0],[-1,0],[0,1],[0,-1]]){
+  assert.equal(text('_trail_restore',ref.initialSave),1);assert.equal(m._trail_camera(close),1);
+  const a=JSON.parse(query('_trail_state')),matrix=JSON.parse(query('_trail_frame'))[0].uniform;
+  assert.equal(m._trail_controls(right,up,0),1);const b=JSON.parse(query('_trail_state'));
+  const dx=(b.x-a.x)*matrix[0]+(b.z-a.z)*matrix[8],dy=(b.x-a.x)*matrix[1]+(b.z-a.z)*matrix[9];
+  assert(right?dx*right>0:Math.abs(dx)<Math.abs(dy)*.04);assert(up?dy*up<0:Math.abs(dy)<Math.abs(dx)*.04);screenDirections++;
+ }
  assert.equal(m._trail_dispose(),1);
- fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({status:'passed',runtime:'NativeAOT-LLVM',traceSteps:ref.trace.length,exactStateAndSave:true,invalidSaveHeld:true,invalidInputHeld:true,initialPages:initialFrames.length,initialInstances:initialFrames.reduce((n,p)=>n+p.instances.length,0),sourceHash:ref.sourceHash},null,2));
+ fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({status:'passed',gameId:ref.gameId,screenDirections,runtime:'NativeAOT-LLVM',traceSteps:ref.trace.length,exactStateAndSave:true,invalidSaveHeld:true,invalidInputHeld:true,initialPages:initialFrames.length,initialInstances:initialFrames.reduce((n,p)=>n+p.instances.length,0),sourceHash:ref.sourceHash},null,2));
  console.log('Same C# game: WASM/CoreCLR exact state and Save passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

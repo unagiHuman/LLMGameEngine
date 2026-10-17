@@ -35,4 +35,13 @@ public sealed record TrailLook(string Id, Vector3 Sun, Vector3 LightColor, float
             b.Uniform<ShaderFloat>("roughness"), b.Scale(b.Rgb(color), b.Constant(2.2f)),
             b.Input<ShaderFloat3>("worldNormal", ShaderSemantic.WorldNormal)));
     }
+    // Explicit author-selected Web fallback, shared by the host's catalog export.
+    public static RenderAuthoringPlan BuildPortablePlan(TrailLook look)
+    {
+        var b = new RenderAuthoringBuilder(); b.MaterialProgram("lanternGlow", Glow());
+        var shader = new ShaderGraphBuilder(); var color = shader.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
+        var program = shader.Build("trailTint", shader.Multiply(color, shader.Uniform<ShaderFloat4>("tint")));
+        var tint = b.Shader("look", b.SceneColor, program, new Dictionary<string,float[]> { ["tint"]=[look.Tint.X,look.Tint.Y,look.Tint.Z,1] });
+        return b.Build(b.ToneMap("tone",tint));
+    }
 }
