@@ -1,6 +1,6 @@
 # Lantern Trail
 
-3つの灯りを回収して門を開き、奥の出口へ進む小さな3Dゲーム。ゲームlibraryは公開Simulation／Rendering APIだけを参照する。エンジン本体の追加・変更はない。
+3つの灯りを回収して門を開き、奥の出口へ進む小さな3Dゲーム。ゲームlibraryは公開Simulation／Rendering APIだけを参照する。通常表示は既存Showcaseの共有GPU Consumerを使う。
 
 リポジトリrootからPowerShell 7で起動する。
 
@@ -28,6 +28,7 @@ pwsh -File eng/lantern-trail.ps1 -Action Smoke
 {
   "sequence": 2,
   "action": "preview",
+  "expectedRevision": 2,
   "look": {
     "id": "my-warm-look",
     "sun": {"x":-5,"y":9,"z":-5},
@@ -41,7 +42,9 @@ pwsh -File eng/lantern-trail.ps1 -Action Smoke
 }
 ```
 
-同じTickで`{"sequence":3,"action":"capture","name":"candidate"}`を実行して画像とreceiptを読み、`accept`または`revert`を送る。比較前の画像も`pause → capture`で保存する。`resume`は未採用の候補がある場合に拒否する。要求は64KiB以下。sequenceの再送は二重実行しない。これはこのサンプルの制作入口であり、新しいエンジン共通プロトコルではない。
+`expectedRevision`は直前の返信の`current.revision`を使う（上記2は例）。preview／accept／revert／pause／resumeで必須。不一致は`STALE_REVISION`、欠落は`EXPECTED_REVISION_REQUIRED`で拒否する。キーボードによる見た目の変更も版を進めるため、古い構成を基に上書きできない。
+
+同じTickで`{"sequence":3,"action":"capture","name":"candidate"}`を実行して画像とreceiptを読み、新しい返信のrevisionを使って`accept`または`revert`を送る。比較前の画像も`pause → capture`で保存する。`resume`は未採用の候補がある場合に拒否する。要求は64KiB以下。sequenceの再送は`duplicate`を返して二重実行せず、拒否後の再試行にも新しい番号を使う。これはこのサンプルの制作入口であり、新しいエンジン共通プロトコルではない。
 
 ## 変更する場所
 
@@ -69,10 +72,10 @@ var plan = TrailLook.BuildPlan(RenderFeatureBindings.Empty.With(TrailLook.Input,
 
 ## 証拠と制約
 
-Verifyは実入力テープで回収→門→クリア、同じテープのSave一致、昼夜の実画素差、同条件への取り消し、無効候補での旧状態保持、近遠と短いCamera移動、資源回収を確認する。Smokeは実WindowのキーmessageとJSON要求を同じ経路へ通す。物理キーボードを人が操作したという証拠とは区別する。
+Verifyはoffscreen制作Sessionで実入力テープによる回収→門→クリア、同じテープのSave一致、昼夜の画素差、取り消し、無効候補での旧状態保持、近遠と短いCamera移動、資源回収を確認する。Smokeは実WindowのキーmessageとJSON要求、共有GPUでのクリア、通常画像転送0、表示接続の拒否、revision境界、同条件の画素、回収と120frameの通常作業時間を確認する。物理キーボードを人が操作したという証拠とは区別する。
 
 各`captures/<name>/`に`color.png`、`receipt.json`、`logic.save`、`scene.json`、`plan.json`を保存する。receiptには実Source／DLL／描画設定、Tick／Seed、実Camera、解像度、History数と準備frame数がある。実装を変更したら新しいBuild／runを使用し、古い画像へ新しい検証結果を付け替えない。
 
-プレビューは512×288のVulkan→CPU→GDIで、毎frameの画像転送がある。package保存は既存256px上限を守り、採用済みIR／材質programを256×144のpackageへ明示exportし、既存のpresentation rendererで1920×1080を生成する。低解像度画像の拡大をnative Captureと呼ばない。Historyは0、比較の準備は2frame。新しいTemporal効果の比較は今回の範囲外。
+通常表示は1920×1080のVulkan→共有GPU画像→既存Presenterで、Window表示は1440×810。通常フレームの画像読み戻し・CPU画像転送は0。P／JSON captureなどの明示要求だけで画像を取得する。offscreen制作Sessionは512×288、package保存は既存256px上限を守り256×144へexportし、既存のpresentation rendererで1920×1080を生成する。Historyは0、比較の準備は2frame。新しいTemporal効果の比較は今回の範囲外。詳細は[共有表示の契約](../../spec/lantern-trail-gpu-view-v1.md)。
 
-現状の近景では既定の影に細かな縞・段差があり、画質完成は未受理。GPU共有表示、配布SDK、NativeAOT、Web実行、一般物理、音、animation、長時間性能も後続。今回は制作ループと、そこで実際に必要になった配線を確認する。
+現状の近景では既定の影に細かな縞・段差があり、画質完成は未受理。ソースツリーなしの独立配布、配布SDK、ゲームのNativeAOT、Web実行、一般物理、音、animation、長時間性能は後続。起動時のsource走査とPipelineProbe由来の共有ホストソース参照は残る。

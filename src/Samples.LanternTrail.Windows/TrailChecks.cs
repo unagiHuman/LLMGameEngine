@@ -120,7 +120,7 @@ internal static class TrailChecks
             if (!reclaimed) { status = "failed"; failure ??= "NATIVE_RESOURCES_REMAIN"; }
             var report = new { status, failure, checks = results, reclaimed, gpuOwners = runtime.Teardowns.Count,
                 runtime.CaptureCount, scope = "Windows CoreCLR Lantern Trail public-API authoring experience", nativeAot = false, otherTargetsExecuted = false,
-                interactivePreview = "512x288 Vulkan readback/GDI; no zero-copy or 60FPS certification" };
+                interactivePreview = "Separate --play/--smoke-window uses shared GPU presentation; this run verifies offscreen authoring and Capture only" };
             File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, TrailRuntime.Json));
             Console.WriteLine(JsonSerializer.Serialize(report, TrailRuntime.Json));
             if (status != "passed") throw new InvalidOperationException("Lantern Trail verification failed: " + failure);

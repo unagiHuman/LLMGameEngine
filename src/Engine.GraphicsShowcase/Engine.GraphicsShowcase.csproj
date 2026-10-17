@@ -9,6 +9,7 @@
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcase.cs" Link="GraphicsShowcase.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseScene.cs" Link="GraphicsShowcaseScene.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcasePipeline.cs" Link="GraphicsShowcasePipeline.cs" />
+    <Compile Include="../Engine.Rendering.PipelineProbe/GraphicsShowcaseConsumer.cs" Link="GraphicsShowcaseConsumer.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/NativeDemo.cs" Link="NativeDemo.cs" />
     <Compile Include="../Engine.Rendering.PipelineProbe/PngCapture.cs" Link="PngCapture.cs" />
   </ItemGroup>

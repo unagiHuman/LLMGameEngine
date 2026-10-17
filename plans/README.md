@@ -1,5 +1,7 @@
 # 計画書の索引
 
+2026-10-17：[Lantern Trailの共有GPU表示](lantern-trail-gpu-view-progress.md)。PR #5を基点に既存Showcase Consumerへ接続、通常366frameの画像読み戻し・CPU画像転送0、expectedRevisionと旧画素保持、22共有表示＋25旧制作条件を確認。独立配布・Web・影品質と長時間性能は後続。
+
 2026-10-11：[物理セッションのCodex Cloud引継ぎ](physics-codex-cloud-handoff.md)。全ローカル開発を統合したmainから、球形米1,000粒・64Hzへ向けたCPU開発を再開する。最新約22.5ms/Tick、次は接触探索の相対COM差の共有。最小確認、Linuxの未実行コマンド案、固定小数点／保存／品質契約、ローカルだけにある製品と記録、開始指示をまとめた。
 
 2026-10-11：[白波の細部・内部陰影→岸への着水泡](ocean-whitewater-shore-progress.md)／[制作仕様](../spec/ocean-whitewater-shore-v1.md)。孔・密度と同Sun／Skyの局所cavity応答を調整後、wet出生源の岸側fadeを1.8〜3m／patch後1.5〜2.3秒へ広げた。24Pass／4History・Engine19製品再利用、v4実1080p共有480／Camera479・通常転送0・回収。[8秒実録画](../artifacts/ocean-whitewater-shore/recording-v4/preview.gif)。GPU22.490ms、白い面・筋と参考品質／安定60は残務。公開v5の旧モードliteral復元と8Present確認はv4実測から分ける。次はfolded surface metricの細部→岸泡の自然な分裂・薄層輪郭。以下は履歴。
