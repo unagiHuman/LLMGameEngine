@@ -41,6 +41,8 @@ internal sealed class TrailWindow : IDisposable
         else if (key == 8) { if (runtime.Revert()) previewing = false; }
         else if (key == 80) { paused = true; pauseReason = "capture"; runtime.Capture("manual-" + (++captures), native1080: true); }
         else if (key == 73) File.WriteAllText(Path.Combine(output, "current.json"), JsonSerializer.Serialize(runtime.Inspect(), TrailRuntime.Json));
+        else if (key == 116) runtime.SaveGame();
+        else if (key == 120) { paused = true; pauseReason = "user"; runtime.LoadGame(); }
     }
     internal ShowcaseMessage Draw(bool capture = false)
     {
@@ -117,6 +119,8 @@ internal sealed class TrailWindow : IDisposable
                 case "accept": runtime.Commit(); previewing = false; break;
                 case "revert": if (!runtime.Revert()) throw new InvalidOperationException(runtime.Error); previewing = false; break;
                 case "capture": paused = true; pauseReason = "capture"; runtime.Capture(request.Name ?? ("request-" + request.Sequence), native1080: true); break;
+                case "save": runtime.SaveGame(); break;
+                case "load": paused = true; pauseReason = "user"; runtime.LoadGame(); break;
                 default: throw new InvalidDataException("REQUEST_ACTION");
             }
             error = null; return Reply(request.Sequence, "applied", null);

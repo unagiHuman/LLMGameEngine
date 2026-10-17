@@ -11,3 +11,11 @@
 検証入口は`eng/lantern-trail.ps1 -Action Boundaries`。同じ受信単位の2→Enter、Space×2、Space→focus喪失、repeat、同じ見た目のPreviewを確認する。実35秒の準備待ちでは旧画素とSave・接続を保持。ハンドル採用後終了、不正JSON、Release欠落、返信欠落ではproducerの回収順を検査する。強制終了したconsumerのNative破棄receiptは捏造せず、OSによるprocess終了とproducerのNative回収を記録する。Producerだけを終了させる別検査ではConsumerが自律終了し、21／21 Native・NT9／9回収を確認した。
 
 証拠rootは`C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/lantern-trail-delivery-20261017/`。最終`boundaries-final/run/boundary-report.json`は15条件passed、同じ製品の`normal-run/gpu-report.json`で旧22条件も確認する。Producer終了検査は`peer-exit.json`。元Showcase互換は`showcase-native-final/`のNativeAOT Publish／実4Present／回収。工具のJunctionは既存の厳密なNative Shaderガードに拒否されたため、固定Slangを私有工具dirへ同byteで物理配置した。ガードを緩和せず、失敗runも保持した。Windows配布／Web／影の進捗と最終検証は工程の完了時に追記する。
+
+## ソース不要のWindows配布
+
+`eng/publish-lantern-trail.ps1`でCoreCLR自己完結版を生成した。初回nullable境界と出力境界の失敗を保持し、`artifacts/lantern-trail/windows-v2/player/`が動作確認済み。205file／90,001,866byte、runtimeと昼夜のCook closureを含む。Game/Scene/Lookの作品3fileは変更していない。
+
+移動先は証拠rootの`windows-isolation-v1/moved-player/`。同じ作業ツリーのsrc/assets/eng/.cache/.toolsを隠し、配置先だけを一時的に書込禁止にして、SDKなしPATH・存在しないDOTNET_ROOT／NuGet・空のcwdで実行した。8条件passed、入力からクリア・Save/Restore・昼夜／Revert・1080p Capture、通常208frameの画像転送0／Cook0、全資源回収を確認。配置ファイル全hashは実行前後で不変、データは別directoryだけへ保存した。別OS／別GPUでの認証ではない。所有するSourceとACLはfinallyで復元済み。
+
+契約・通常プレイ・生成は[Windows Player](../spec/lantern-trail-player-v1.md)。ビルド時manifestへSourceと実DLL／描画payloadを固定し、通常プレイはSource走査と制作Sessionを呼ばない。制作モードは明示CLIに残す。F5／F9、JSON save／loadで保存先を分離する。

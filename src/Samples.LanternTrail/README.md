@@ -1,5 +1,7 @@
 # Lantern Trail
 
+ソース不要のWindows配布物は`pwsh -File eng/publish-lantern-trail.ps1 -OutputDirectory artifacts/lantern-trail/player-build`で作る。生成した`player/`内の`Samples.LanternTrail.Windows.exe`を起動する。CoreCLR runtimeとCook済み昼夜データを含み、.NET SDK／Source／Shader compilerは不要。F5で保存、F9で停止して読込。配置先とデータ保存先は分離する。[Windows Player契約](../../spec/lantern-trail-player-v1.md)。以下の`eng/lantern-trail.ps1`は制作モード。
+
 3つの灯りを回収して門を開き、奥の出口へ進む小さな3Dゲーム。ゲームlibraryは公開Simulation／Rendering APIだけを参照する。通常表示は既存Showcaseの共有GPU Consumerを使う。
 
 リポジトリrootからPowerShell 7で起動する。
