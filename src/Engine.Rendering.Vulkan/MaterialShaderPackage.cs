@@ -12,7 +12,9 @@ public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha
 /// <summary>Validated owned graphics products. Cooked developer shaders are not a hostile-code GPU sandbox.</summary>
 public sealed class MaterialShaderPackage
 {
-    public const string FixedHdrSha256="7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a";
+    public const string FixedHdrSha256="ac84eebf3306e69bfa7b0d4c64dc83ff00172c01be703016d6edd5455f9eab36";
+    // Existing owned packages remain readable; new Cook always uses the current fixed HDR source.
+    internal static bool KnownHdrHash(string hash)=>hash is FixedHdrSha256 or "7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a";
     private readonly MaterialShaderManifest manifest;
     private readonly Dictionary<string,SpirvAsset> assets;
     private readonly Dictionary<string,byte[]> ownedFiles;
@@ -50,7 +52,7 @@ public sealed class MaterialShaderPackage
         if(m.SchemaVersion is not(1 or 2)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||m.Products is null||m.Products.Length!=(m.SchemaVersion==2?5:4)||m.SchemaVersion==1&&m.SurfaceSourceSha256 is not null||m.SchemaVersion==2&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
         byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json")),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json")),source=ReadOwned(Path.Combine(folder,"material.slang")),fixedSource=ReadOwned(Path.Combine(folder,"fixed-forward.slang")),hdrSource=ReadOwned(Path.Combine(folder,"fixed-hdr.slang"));
-        if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||PostShaderPackage.Hash(hdrSource)!=FixedHdrSha256||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
+        if(PostShaderPackage.Hash(fixedSource)!=ForwardReloadPayload.OriginalSourceSha256||!KnownHdrHash(PostShaderPackage.Hash(hdrSource))||PostShaderPackage.Hash(fragmentBytes)!=m.FragmentIrSha256||PostShaderPackage.Hash(vertexBytes)!=m.VertexIrSha256||PostShaderPackage.Hash(source)!=m.SourceSha256||ComputeKey(m)!=m.CacheKey)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
         var fragment=ShaderProgram.ParseJson(Encoding.UTF8.GetString(fragmentBytes));var vertex=ShaderProgram.ParseJson(Encoding.UTF8.GetString(vertexBytes));
         if(m.BindingAbi!=MaterialShaderAuthoring.AbiFor(fragment))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(fragment.IrSha256!=m.FragmentIrSha256||vertex.IrSha256!=m.VertexIrSha256||MaterialShaderAuthoring.Wrap(fragment,vertex,Encoding.UTF8.GetString(fixedSource),Encoding.UTF8.GetString(hdrSource))!=Encoding.UTF8.GetString(source))throw new RenderContractException("MATERIAL_PACKAGE_SOURCE");

@@ -1,6 +1,6 @@
 # 計画書の索引
 
-2026-10-17：[Lantern Trailの共有GPU表示](lantern-trail-gpu-view-progress.md)。PR #5を基点に既存Showcase Consumerへ接続、通常366frameの画像読み戻し・CPU画像転送0、expectedRevisionと旧画素保持、22共有表示＋25旧制作条件を確認。独立配布・Web・影品質と長時間性能は後続。
+2026-10-17：[Lantern Trailの入力・通信修正と独立配布](lantern-trail-delivery-progress.md)。PR #5→#6をmainへ統合し、自己完結Windows Player、同じC#ロジックのNativeAOT-LLVM／WebGPU版、HDR影の受光面補正・PCF補間を追加。Source／工具を隠したWindows実行、Webの実クリア・Save一致・page境界と資源回収を確認。WebのShadow／Bloom／FXAA、一般品質・他機種・長時間性能は認証していない。従来の[共有GPU表示](lantern-trail-gpu-view-progress.md)は前工程の記録。
 
 2026-10-11：[物理セッションのCodex Cloud引継ぎ](physics-codex-cloud-handoff.md)。全ローカル開発を統合したmainから、球形米1,000粒・64Hzへ向けたCPU開発を再開する。最新約22.5ms/Tick、次は接触探索の相対COM差の共有。最小確認、Linuxの未実行コマンド案、固定小数点／保存／品質契約、ローカルだけにある製品と記録、開始指示をまとめた。
 
