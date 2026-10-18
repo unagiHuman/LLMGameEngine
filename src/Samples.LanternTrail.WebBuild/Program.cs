@@ -3,6 +3,7 @@ using Engine.Rendering;
 using Engine.Rendering.WebGpu.Cook;
 using Samples.LanternTrail;
 
+if(args.Length==2&&args[0]=="--verify-trial"){RiverTrialChecks.Run(args[1]);return;}
 if(args.Length==2&&args[0]=="--verify-spear"){SpearChecks.Run(args[1]);return;}
 if(args.Length is <2 or >3)throw new ArgumentException("<new-export-directory> <source-hash> [game-id]");
 string output=Path.GetFullPath(args[0]),sourceHash=args[1],gameId=args.Length==3?args[2]:"lantern-trail";
@@ -28,5 +29,16 @@ if(model is RiverSpearSession)
         if(i is 0 or 64 or 136 or 400 or 432 or 640 or 1040)lifeTrace.Add(new{tick=i,state=JsonDocument.Parse(life.State()).RootElement.Clone(),save=life.Save()});
     }
 }
-File.WriteAllText(Path.Combine(output,"coreclr.json"),JsonSerializer.Serialize(new{gameId,model.Title,model.Description,model.SaveSchema,sourceHash,model.UsesPointer,appearanceNames=model.AppearanceNames,appearanceTints=new[]{model.AppearanceTint(0),model.AppearanceTint(1)},lifeTrace,actions=scenario.Actions,initial=scenario.Initial,initialSave=scenario.InitialSave,trace=scenario.Trace,final=scenario.Final,save=scenario.Save},options));
+var trialTrace=new List<object>();
+if(model is RiverSpearSession)foreach(string profile in RiverTrial.Profiles)
+{
+    var trial=new RiverSpearSession(sourceHash);string config=$"{{\"profile\":\"{profile}\",\"layout\":0}}";
+    trial.Command("trial",config);string first=trial.State(),firstSave=trial.Save();
+    foreach(var action in scenario.Actions!)trial.PointerTick(action.Aim,action.Primary);
+    string end=trial.State(),endSave=trial.Save();
+    string notes="{\"participant\":\"automated-functional-check\",\"noticed\":\"not a human playtest\",\"changed\":\"\",\"next\":\"\"}";
+    trial.Command("notes",notes);trial.Command("next-layout","{}");
+    trialTrace.Add(new{profile,config,initial=first,initialSave=firstSave,final=end,save=endSave,notes,next=trial.State(),nextSave=trial.Save()});
+}
+File.WriteAllText(Path.Combine(output,"coreclr.json"),JsonSerializer.Serialize(new{gameId,model.Title,model.Description,model.SaveSchema,sourceHash,model.UsesPointer,appearanceNames=model.AppearanceNames,appearanceTints=new[]{model.AppearanceTint(0),model.AppearanceTint(1)},lifeTrace,trialTrace,actions=scenario.Actions,initial=scenario.Initial,initialSave=scenario.InitialSave,trace=scenario.Trace,final=scenario.Final,save=scenario.Save},options));
 Console.WriteLine(output);

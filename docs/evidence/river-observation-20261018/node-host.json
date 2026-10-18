@@ -1,0 +1,65 @@
+{
+  "status": "passed",
+  "results": [
+    {
+      "name": "keyboard code and virtual-key fallback agree",
+      "passed": true
+    },
+    {
+      "name": "text and trial fields retain Space, Backspace and movement keys",
+      "passed": true
+    },
+    {
+      "name": "queued Space cannot resume after blur",
+      "passed": true
+    },
+    {
+      "name": "focus regain requires explicit resume",
+      "passed": true
+    },
+    {
+      "name": "new explicit resume works",
+      "passed": true
+    },
+    {
+      "name": "close invalidates reserved draws and rejects new reservations",
+      "passed": true
+    },
+    {
+      "name": "verification success leaves normal save byte exact",
+      "passed": true
+    },
+    {
+      "name": "cosmetic Source hash does not change save lookup",
+      "passed": true
+    },
+    {
+      "name": "verification failure leaves normal save byte exact",
+      "passed": true
+    },
+    {
+      "name": "cosmetic Source hash does not change save lookup",
+      "passed": true
+    },
+    {
+      "name": "short touch tap survives until next Tick",
+      "passed": true
+    },
+    {
+      "name": "click freezes aim and sequence at down",
+      "passed": true
+    },
+    {
+      "name": "click owns the quantized launch origin as well as target",
+      "passed": true
+    },
+    {
+      "name": "focus loss discards queued clicks and requires resume",
+      "passed": true
+    },
+    {
+      "name": "focus after disposal never calls state",
+      "passed": true
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Numerics;
@@ -20,7 +22,11 @@ internal static class SpearGpuChecks
             window.Draw();string initial=game.Save();
             runtime.Capture("overview",native1080:true);runtime.Capture("close",close:true,native1080:true);
             var frame=runtime.Frame();
-            for(int i=0;i<24;i++)window.View.Present(frame with{Scene=frame.Scene with{Camera=RiverSpearSession.Camera(i/23f)}},"River Spear | Camera continuity diagnostic");
+            for(int i=0;i<24;i++)
+            {
+                var camera=RiverSpearSession.Camera(i/23f);
+                window.View.Present(frame with{Scene=frame.Scene with{Camera=camera},ColorUniforms=new Dictionary<string,IReadOnlyDictionary<string,float[]>>{{"water",RiverSurface.Values(game.World,true)},{"reticle",RiverReticle.Values(game.World,camera,game.Ended)}}},"River Spear | Camera continuity diagnostic");
+            }
             window.Draw();
             var point=Position(game.World.FishStates[0].Position.Metres);
             // Down/up in one consumer batch, then move the pointer elsewhere before the next Draw.
@@ -39,6 +45,27 @@ internal static class SpearGpuChecks
             foreach(var action in tape.Actions!){game.PointerTick(action.Aim,action.Primary);window.Draw();}
             Check(game.Save()==tape.Save&&game.World.Won,"shared Windows GPU host replays the same observed-state catch tape");
             runtime.Capture("victory",native1080:true);
+            game.Restore(initial);
+            var aim=CodeGameScenarios.Lead(game,0);game.PointerTick(aim,null);var aimed=runtime.Frame();
+            var privateRenderer=DevelopmentPipelinePackage.Load(runtime.Package()).CreateGpuPresentationRenderer();
+            try
+            {
+                var wet=privateRenderer.CapturePipeline(aimed);
+                var dry=privateRenderer.CapturePipeline(aimed with{ColorUniforms=new Dictionary<string,IReadOnlyDictionary<string,float[]>>{{"water",RiverSurface.Values(game.World,false)},{"reticle",RiverReticle.Values(game.World,aimed.Scene.Camera,game.Ended)}}});
+                var projected=Vector4.Transform(new Vector4(game.World.Aim.Metres,1),aimed.Scene.Camera.ViewProjection);
+                int x=(int)Math.Clamp((projected.X/projected.W*.5f+.5f)*wet.OutputWidth,0,wet.OutputWidth-1),y=(int)Math.Clamp((projected.Y/projected.W*.5f+.5f)*wet.OutputHeight,0,wet.OutputHeight-1);
+                int at=(y*wet.OutputWidth+x)*4;
+                Check(wet.ColorRgba.AsSpan(at,4).SequenceEqual(dry.ColorRgba.AsSpan(at,4))&&wet.ColorRgba[at]>180,"2D reticle remains at the press ray and unaffected by the water composite");
+            }
+            finally{privateRenderer.Dispose();runtime.Teardowns.Add(privateRenderer.Resources());}
+            game.Restore(initial);string held=game.Save();
+            var rejected=window.Apply(new(1000,"game",Name:"trial",Payload:"{\"profile\":\"invalid\",\"layout\":0}"));
+            var missing=window.Apply(new(1001,"game",Name:"trial",Payload:"{}"));
+            Check(rejected.Status=="rejected"&&missing.Status=="rejected"&&game.Save()==held,"shared native command rejects invalid or missing comparison settings without losing progress");
+            NativeDemo.Send(hwnd,0x100,82,0);NativeDemo.Send(hwnd,0x101,82,0);window.Draw();
+            Check(game.Ended&&game.EndReason=="retired","native R returns to the catch summary");
+            NativeDemo.Send(hwnd,0x100,78,0);NativeDemo.Send(hwnd,0x101,78,0);window.Draw();
+            Check(!game.Ended&&game.Trial.Layout==1&&game.Attempts.Count==1,"native N starts a different layout and retains the previous attempt");
             game.Restore(initial);TrailLifeChecks.Run(runtime,window,output);Check(true,"paired water/clear near/far and continuous feeding/fright sequence; invalid frame holds prior pixels");
             Check(window.View.OrdinaryMappedBytes==0&&window.View.ConsumerImageBytes==0,"normal presentation transfers zero CPU image bytes");
             File.WriteAllText(Path.Combine(output,"inspect.json"),JsonSerializer.Serialize(runtime.Inspect(),TrailRuntime.Json));status="passed";

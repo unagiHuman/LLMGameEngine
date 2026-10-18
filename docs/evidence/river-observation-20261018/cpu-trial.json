@@ -1,0 +1,146 @@
+{
+  "status": "passed",
+  "humanPlaytest": "not-performed",
+  "checks": [
+    {
+      "name": "same screen ray at multiple depths, camera False, progress 0.1",
+      "passed": true
+    },
+    {
+      "name": "same screen ray at multiple depths, camera False, progress 0.3",
+      "passed": true
+    },
+    {
+      "name": "same screen ray at multiple depths, camera False, progress 0.65",
+      "passed": true
+    },
+    {
+      "name": "same screen ray at multiple depths, camera True, progress 0.1",
+      "passed": true
+    },
+    {
+      "name": "same screen ray at multiple depths, camera True, progress 0.3",
+      "passed": true
+    },
+    {
+      "name": "same screen ray at multiple depths, camera True, progress 0.65",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 1",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 2",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 3",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 4",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 5",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 6",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 7",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 8",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 9",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 10",
+      "passed": true
+    },
+    {
+      "name": "fixed speed and locked direction after pointer moves, tick 11",
+      "passed": true
+    },
+    {
+      "name": "degenerate launch origin rejected atomically",
+      "passed": true
+    },
+    {
+      "name": "one-fish milestone ends A while B keeps the same remaining fish",
+      "passed": true
+    },
+    {
+      "name": "second shot is possible only in the continuing condition",
+      "passed": true
+    },
+    {
+      "name": "later attempts never remove or double-award an earlier catch",
+      "passed": true
+    },
+    {
+      "name": "voluntary return freezes the world and retains catches",
+      "passed": true
+    },
+    {
+      "name": "new layout retains the previous individual catches and notes",
+      "passed": true
+    },
+    {
+      "name": "trial condition, catch book, notes and world restore exactly",
+      "passed": true
+    },
+    {
+      "name": "invalid comparison condition retains current progress",
+      "passed": true
+    },
+    {
+      "name": "truncated trial book rejects without changing world, catches or notes",
+      "passed": true
+    },
+    {
+      "name": "cues comparison changes no fish, collision, food simulation or RNG state",
+      "passed": true
+    },
+    {
+      "name": "food visibility comparison has an actual visual difference",
+      "passed": true
+    },
+    {
+      "name": "record comparison changes no fish, collision, food simulation or RNG state",
+      "passed": true
+    },
+    {
+      "name": "individual record comparison keeps the exact same visible fish geometry",
+      "passed": true
+    },
+    {
+      "name": "record comparison changes only the catch presentation after identical catches",
+      "passed": true
+    },
+    {
+      "name": "default has three same-species fish in lee and open-flow regions",
+      "passed": true
+    },
+    {
+      "name": "post-water 2D reticle is a common typed shader",
+      "passed": true
+    },
+    {
+      "name": "reticle composes after tone mapping in native and portable plans with the correct color space",
+      "passed": true
+    },
+    {
+      "name": "same recorded observed-state inputs land all three fish without future AI queries",
+      "passed": true
+    }
+  ]
+}

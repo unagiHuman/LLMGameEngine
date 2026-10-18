@@ -1,0 +1,145 @@
+{
+  "status": "passed",
+  "results": [
+    {
+      "name": "a real drifting food triggers feeding and return with a completed meal",
+      "passed": true
+    },
+    {
+      "name": "fish returns to a station instead of an unconditional timed animation",
+      "passed": true
+    },
+    {
+      "name": "without food the same fish keeps station",
+      "passed": true
+    },
+    {
+      "name": "holding station swims against current and continues tail motion",
+      "passed": true
+    },
+    {
+      "name": "hunger changes whether the same food is worth chasing",
+      "passed": true
+    },
+    {
+      "name": "fatigue selects a slower lee rather than only changing a label",
+      "passed": true
+    },
+    {
+      "name": "food advects in the author-defined current",
+      "passed": true
+    },
+    {
+      "name": "surface cues advect in the same field as food",
+      "passed": true
+    },
+    {
+      "name": "sensing and response are separated by latency",
+      "passed": true
+    },
+    {
+      "name": "local world disturbance affects nearby fish rather than every fish",
+      "passed": true
+    },
+    {
+      "name": "fright changes the station used for the next attempt",
+      "passed": true
+    },
+    {
+      "name": "after real shelter and a quiet interval fish resumes its life",
+      "passed": true
+    },
+    {
+      "name": "actual rock occlusion attenuates perceived threat",
+      "passed": true
+    },
+    {
+      "name": "AI has no access to pointer coordinates",
+      "passed": true
+    },
+    {
+      "name": "the click itself is not a stimulus before the spear arrives",
+      "passed": true
+    },
+    {
+      "name": "an actual missed water entry changes the next fishing opportunity",
+      "passed": true
+    },
+    {
+      "name": "contact shape follows body orientation rather than world X",
+      "passed": true
+    },
+    {
+      "name": "relative continuous sweep covers fast tip and moving rotating fish",
+      "passed": true
+    },
+    {
+      "name": "one primary sequence cannot fire twice",
+      "passed": true
+    },
+    {
+      "name": "food, stimulus, decisions, orientation and RNG restore exactly",
+      "passed": true
+    },
+    {
+      "name": "truncated life save rejects atomically",
+      "passed": true
+    },
+    {
+      "name": "degenerate aim rejects before updating habitat or fish",
+      "passed": true
+    },
+    {
+      "name": "save is independent of culture",
+      "passed": true
+    },
+    {
+      "name": "three individuals retain distinct state under the same rules",
+      "passed": true
+    },
+    {
+      "name": "optical transmission decreases with real underwater path length",
+      "passed": true
+    },
+    {
+      "name": "common water optics generates typed color/depth/view shader IR",
+      "passed": true
+    },
+    {
+      "name": "observation view changes presentation only",
+      "passed": true
+    },
+    {
+      "name": "three-dimensional habitat stays within shared host scene capacity",
+      "passed": true
+    },
+    {
+      "name": "embedded ayu preserves metre scale and \u002BX head instead of Blender local units",
+      "passed": true
+    },
+    {
+      "name": "four distinct portable cobbles remain within the conservative ellipsoid proxy",
+      "passed": true
+    },
+    {
+      "name": "authored pebble geometry seats on the bed without floating",
+      "passed": true
+    },
+    {
+      "name": "recorded mechanical catch uses current observation without a future-position oracle",
+      "passed": true
+    },
+    {
+      "name": "display 30Hz leaves accepted gameplay identical",
+      "passed": true
+    },
+    {
+      "name": "display 60Hz leaves accepted gameplay identical",
+      "passed": true
+    },
+    {
+      "name": "display 144Hz leaves accepted gameplay identical",
+      "passed": true
+    }
+  ]
+}

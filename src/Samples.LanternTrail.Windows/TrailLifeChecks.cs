@@ -29,10 +29,11 @@ internal static class TrailLifeChecks
                 {
                     foreach(bool close in new[]{false,true})
                     {
-                        var near=frame with{Scene=frame.Scene with{Camera=RiverSpearSession.Camera(close)}};
+                        var camera=RiverSpearSession.Camera(close);
+                        var near=frame with{Scene=frame.Scene with{Camera=camera},ColorUniforms=new Dictionary<string,IReadOnlyDictionary<string,float[]>>{{"water",RiverSurface.Values(game.World,true)},{"reticle",RiverReticle.Values(game.World,camera,game.Ended)}}};
                         var wet=renderer.CapturePipeline(near);
                         var values=RiverSurface.Values(game.World,false);
-                        var dry=renderer.CapturePipeline(near with{ColorUniforms=new Dictionary<string,IReadOnlyDictionary<string,float[]>>{{"water",values}}});
+                        var dry=renderer.CapturePipeline(near with{ColorUniforms=new Dictionary<string,IReadOnlyDictionary<string,float[]>>{{"water",values},{"reticle",RiverReticle.Values(game.World,camera,game.Ended)}}});
                         string label=$"tick-{i}-{(close?"close":"overview")}";
                         PngCapture.Write(Path.Combine(folder,label+"-water.png"),wet.ColorRgba,wet.OutputWidth,wet.OutputHeight);
                         PngCapture.Write(Path.Combine(folder,label+"-clear.png"),dry.ColorRgba,dry.OutputWidth,dry.OutputHeight);

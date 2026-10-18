@@ -15,7 +15,7 @@ public sealed record RiverRock(RiverPoint Center,RiverPoint Radius);
 public sealed class SpearWorld
 {
     public static readonly RiverPoint Hand=new(420,1350,-2750);
-    public const int ThrustTicks=13,ReturnTicks=26,Reach=6200;
+    public const int ReturnTicks=26,Reach=6200,SpeedPerTick=180,ThrustTicks=(Reach+SpeedPerTick-1)/SpeedPerTick;
     public static RiverFish[] StandardFish => [new(new(650,-350,-650))];
     public static RiverFish[] Population(int count)=>Enumerable.Range(0,count).Select(i=>new RiverFish(new(650+i%2*600,-350-i*35,-650-i/2*500),InitialHunger:7600-i*900,Caution:900+i*180,Seed:(uint)(71+i*43))).ToArray();
     public static RiverRock[] StandardRocks => [new(new(-350,-480,450),new(510,740,610))];
@@ -39,22 +39,37 @@ public sealed class SpearWorld
     public RiverPoint Tip {get;private set;}=new(420,1000,-2100);
     public RiverPoint End {get;private set;}
     private RiverPoint start,returnStart;
+    public RiverPoint AimingOrigin {get;private set;}=Hand;
+    public RiverPoint ShotOrigin {get;private set;}=Hand;
+    private bool rayAim;
     public int Count => System.Numerics.BitOperations.PopCount((uint)LandedMask);
     public bool Won => Count>=Goal;
-    public bool InRange => Vector3.Distance(Hand.Metres,Aim.Metres)<(Reach-450)/1000f;
-    public SpearWorld(RiverFish[]? fish=null,RiverRock[]? rocks=null,int goal=1)
+    public bool InRange
+    {
+        get
+        {
+            if(!rayAim)return Vector3.Distance(AimingOrigin.Metres,Aim.Metres)<Reach/1000f;
+            var d=Aim.Metres-AimingOrigin.Metres;float t=(-.9f-AimingOrigin.Metres.Y)/d.Y;
+            var bed=AimingOrigin.Metres+d*t;
+            return t is >0 and <1&&MathF.Abs(bed.X)<3.15f&&bed.Z is >-3.4f and <4.9f;
+        }
+    }
+    public SpearWorld(RiverFish[]? fish=null,RiverRock[]? rocks=null,int goal=1,uint seed=37,int[]? foodLanes=null)
     {
         Fish=fish??StandardFish;Rocks=rocks??StandardRocks;
         if(Fish.Length is <1 or >6||goal<1)throw new ArgumentException("FISH_POPULATION");
-        Goal=Math.Min(goal,Fish.Length);Habitat=new(Rocks);FishStates=Fish.Select(f=>new RiverFishState(f)).ToArray();
+        Goal=Math.Min(goal,Fish.Length);Habitat=new(Rocks,seed,foodLanes);FishStates=Fish.Select(f=>new RiverFishState(f)).ToArray();
     }
     public void Step(QuantizedAim aim,PrimaryAction? action)
     {
         static RiverPoint Checked(QuantizedAim p) => Math.Abs((long)p.X)>20000||Math.Abs((long)p.Y)>20000||Math.Abs((long)p.Z)>20000?throw new ArgumentException("AIM_BOUNDS"):new(p.X,p.Y,p.Z);
         RiverPoint nextAim=Checked(aim);RiverPoint? click=action is {} a?Checked(a.Target):null;
+        RiverPoint Origin(QuantizedAim a)=>a.Origin is {} o?Checked(new(o.X,o.Y,o.Z)):Hand;
+        var nextOrigin=Origin(aim);var clickOrigin=action is {} primary?Origin(primary.Target):Hand;
         if(action is {} invalid&&invalid.Sequence<=0)throw new ArgumentException("ACTION_SEQUENCE");
-        if(click is {} clicked&&Vector3.Distance(clicked.Metres,Hand.Metres)<.1f)throw new ArgumentException("AIM_HAND");
-        Aim=nextAim;
+        if(click is {} clicked&&Vector3.Distance(clicked.Metres,clickOrigin.Metres)<.1f)throw new ArgumentException("AIM_HAND");
+        if(aim.Origin.HasValue&&Vector3.Distance(nextAim.Metres,nextOrigin.Metres)<.1f)throw new ArgumentException("AIM_ORIGIN");
+        Aim=nextAim;AimingOrigin=nextOrigin;rayAim=aim.Origin.HasValue;
         Habitat.Step(Tick);
         for(int i=0;i<Fish.Length;i++)if((CaughtMask&(1<<i))==0)FishStates[i].Step(Fish[i],Habitat,Tick);
         if(action is {} press&&press.Sequence>LastSequence)
@@ -62,17 +77,17 @@ public sealed class SpearWorld
             LastSequence=press.Sequence;
             if(Phase==0&&!Won)
             {
-                var dir=Vector3.Normalize(click!.Value.Metres-Hand.Metres);
+                ShotOrigin=clickOrigin;var dir=Vector3.Normalize(click!.Value.Metres-ShotOrigin.Metres);
                 if(!float.IsFinite(dir.X))throw new ArgumentException("AIM_HAND");
-                start=RiverPoint.From(Hand.Metres+dir*.65f);Tip=start;
-                // Lock a finite straight thrust. The spear passes through the aiming plane.
-                End=RiverPoint.From(Hand.Metres+dir*Math.Min(Reach/1000f,Vector3.Distance(Hand.Metres,click.Value.Metres)+.65f));
+                start=ShotOrigin;Tip=start;
+                // Capture the origin and direction once. Every shot has the same mm/Tick speed.
+                End=RiverPoint.From(ShotOrigin.Metres+dir*(Reach/1000f));
                 Phase=1;PhaseTick=0;Attached=-1;Shots++;Result="thrust";approachRaised=false;
             }
         }
         if(Phase==1)
         {
-            var previous=Tip;var next=RiverPoint.Lerp(start,End,++PhaseTick,ThrustTicks);
+            var previous=Tip;var next=RiverPoint.Lerp(start,End,Math.Min(++PhaseTick*SpeedPerTick,Reach),Reach);
             double first=2;int hit=-1;
             for(int i=0;i<Fish.Length;i++)if((CaughtMask&(1<<i))==0)
             {
@@ -142,16 +157,16 @@ public sealed class SpearWorld
         get
         {
             static string Point(RiverPoint p)=>FormattableString.Invariant($"{p.X},{p.Y},{p.Z}");
-            return string.Join(';',Fish.Select(f=>Point(f.Home)+FormattableString.Invariant($":{f.InitialHunger}:{f.Caution}:{f.Seed}:{f.HalfLength}:{f.Radius}")))+"|"+string.Join(';',Rocks.Select(r=>Point(r.Center)+":"+Point(r.Radius)))+FormattableString.Invariant($"|{Goal}");
+            return string.Join(';',Fish.Select(f=>Point(f.Home)+FormattableString.Invariant($":{f.InitialHunger}:{f.Caution}:{f.Seed}:{f.HalfLength}:{f.Radius}")))+"|"+string.Join(';',Rocks.Select(r=>Point(r.Center)+":"+Point(r.Radius)))+FormattableString.Invariant($"|{Goal}|{SpeedPerTick}|{Habitat.InitialSeed}|{string.Join(',',Habitat.FoodLanes)}");
         }
     }
     public byte[] Save()
     {
         using var stream=new MemoryStream();using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Point(RiverPoint p){w.Write(p.X);w.Write(p.Y);w.Write(p.Z);}
-        w.Write("river-spear-v2");w.Write(Contract);w.Write(Tick);w.Write(LastSequence);w.Write(approachRaised);
+        w.Write("river-spear-v3");w.Write(Contract);w.Write(Tick);w.Write(LastSequence);w.Write(approachRaised);
         foreach(int value in new[]{Phase,PhaseTick,CaughtMask,LandedMask,Attached,Shots,Misses})w.Write(value);
-        foreach(var p in new[]{Aim,Tip,End,start,returnStart})Point(p);w.Write(Result);
+        foreach(var p in new[]{Aim,Tip,End,start,returnStart,AimingOrigin,ShotOrigin})Point(p);w.Write(rayAim);w.Write(Result);
         w.Write(Habitat.RandomState);w.Write(Habitat.FoodEnabled);w.Write(Habitat.NextFoodTick);w.Write(Habitat.FoodSerial);w.Write(Habitat.DisturbanceSerial);
         foreach(var f in Habitat.Food){w.Write(f.Id);w.Write(f.Age);w.Write(f.Active);Point(f.Position);Point(f.Previous);}
         foreach(var d in Habitat.Disturbances){w.Write(d.Id);w.Write(d.Age);w.Write(d.Strength);w.Write(d.Kind);Point(d.Position);}
@@ -168,12 +183,12 @@ public sealed class SpearWorld
     {
         if(data.Length>32768)throw new ArgumentException("SPEAR_SAVE_BUDGET");
         using var stream=new MemoryStream(data);using var r=new BinaryReader(stream,Encoding.UTF8);
-        var next=new SpearWorld(Fish,Rocks,Goal);
-        if(r.ReadString()!="river-spear-v2"||r.ReadString()!=Contract)throw new ArgumentException("SPEAR_SAVE_CONTRACT");
+        var next=new SpearWorld(Fish,Rocks,Goal,Habitat.InitialSeed,Habitat.FoodLanes);
+        if(r.ReadString()!="river-spear-v3"||r.ReadString()!=Contract)throw new ArgumentException("SPEAR_SAVE_CONTRACT");
         RiverPoint Point(){var p=new RiverPoint(r.ReadInt32(),r.ReadInt32(),r.ReadInt32());if(Math.Abs((long)p.X)>20000||Math.Abs((long)p.Y)>20000||Math.Abs((long)p.Z)>20000)throw new ArgumentException("SPEAR_SAVE_POINT");return p;}
         int Number(int low,int high){int n=r.ReadInt32();if(n<low||n>high)throw new ArgumentException("SPEAR_SAVE_NUMBER");return n;}
-        next.Tick=r.ReadInt64();next.LastSequence=r.ReadInt64();next.approachRaised=r.ReadBoolean();next.Phase=Number(0,2);next.PhaseTick=Number(0,ReturnTicks);next.CaughtMask=Number(0,(1<<Fish.Length)-1);next.LandedMask=Number(0,(1<<Fish.Length)-1);next.Attached=Number(-1,Fish.Length-1);next.Shots=Number(0,100000000);next.Misses=Number(0,100000000);
-        next.Aim=Point();next.Tip=Point();next.End=Point();next.start=Point();next.returnStart=Point();next.Result=r.ReadString();
+        next.Tick=r.ReadInt64();next.LastSequence=r.ReadInt64();next.approachRaised=r.ReadBoolean();next.Phase=Number(0,2);next.PhaseTick=Number(0,Math.Max(ReturnTicks,ThrustTicks));next.CaughtMask=Number(0,(1<<Fish.Length)-1);next.LandedMask=Number(0,(1<<Fish.Length)-1);next.Attached=Number(-1,Fish.Length-1);next.Shots=Number(0,100000000);next.Misses=Number(0,100000000);
+        next.Aim=Point();next.Tip=Point();next.End=Point();next.start=Point();next.returnStart=Point();next.AimingOrigin=Point();next.ShotOrigin=Point();next.rayAim=r.ReadBoolean();next.Result=r.ReadString();
         next.Habitat.RandomState=r.ReadUInt32();next.Habitat.FoodEnabled=r.ReadBoolean();next.Habitat.NextFoodTick=Number(0,100001000);next.Habitat.FoodSerial=Number(0,100000000);next.Habitat.DisturbanceSerial=Number(0,100000000);
         foreach(var f in next.Habitat.Food){f.Id=Number(0,next.Habitat.FoodSerial);f.Age=Number(0,1500);f.Active=r.ReadBoolean();f.Position=Point();f.Previous=Point();}
         foreach(var d in next.Habitat.Disturbances){d.Id=Number(0,next.Habitat.DisturbanceSerial);d.Age=Number(0,151);d.Strength=Number(0,10000);d.Kind=Number(0,1);d.Position=Point();}
@@ -185,7 +200,7 @@ public sealed class SpearWorld
             if(f.Reason.Length>80||RiverMath.Length(f.Heading) is <1000 or >1048||RiverMath.Length(f.PreviousHeading) is <1000 or >1048)throw new ArgumentException("SPEAR_SAVE_FISH");
         }
         if(stream.Position!=stream.Length||next.Tick<0||next.Tick>100000000||next.LastSequence<0||(next.LandedMask&~next.CaughtMask)!=0||next.Result.Length>30||next.Phase==1&&next.PhaseTick>ThrustTicks)throw new ArgumentException("SPEAR_SAVE_STATE");
-        Tick=next.Tick;LastSequence=next.LastSequence;approachRaised=next.approachRaised;Phase=next.Phase;PhaseTick=next.PhaseTick;CaughtMask=next.CaughtMask;LandedMask=next.LandedMask;Attached=next.Attached;Shots=next.Shots;Misses=next.Misses;Aim=next.Aim;Tip=next.Tip;End=next.End;start=next.start;returnStart=next.returnStart;Result=next.Result;
+        Tick=next.Tick;LastSequence=next.LastSequence;approachRaised=next.approachRaised;Phase=next.Phase;PhaseTick=next.PhaseTick;CaughtMask=next.CaughtMask;LandedMask=next.LandedMask;Attached=next.Attached;Shots=next.Shots;Misses=next.Misses;Aim=next.Aim;Tip=next.Tip;End=next.End;start=next.start;returnStart=next.returnStart;AimingOrigin=next.AimingOrigin;ShotOrigin=next.ShotOrigin;rayAim=next.rayAim;Result=next.Result;
         Habitat.RandomState=next.Habitat.RandomState;Habitat.FoodEnabled=next.Habitat.FoodEnabled;Habitat.NextFoodTick=next.Habitat.NextFoodTick;Habitat.FoodSerial=next.Habitat.FoodSerial;Habitat.DisturbanceSerial=next.Habitat.DisturbanceSerial;
         Array.Copy(next.Habitat.Food,Habitat.Food,Habitat.Food.Length);Array.Copy(next.Habitat.Disturbances,Habitat.Disturbances,Habitat.Disturbances.Length);Array.Copy(next.Habitat.SurfaceDrift,Habitat.SurfaceDrift,Habitat.SurfaceDrift.Length);Array.Copy(next.FishStates,FishStates,FishStates.Length);
     }

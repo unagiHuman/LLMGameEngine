@@ -1,0 +1,57 @@
+{
+  "status": "passed",
+  "failure": null,
+  "results": [
+    {
+      "name": "short native click queues one press-time aim despite later mouse movement",
+      "passed": true
+    },
+    {
+      "name": "native mouse aimed leading thrust lands a moving fish",
+      "passed": true
+    },
+    {
+      "name": "click while paused is discarded before resume",
+      "passed": true
+    },
+    {
+      "name": "held native primary button never auto-fires",
+      "passed": true
+    },
+    {
+      "name": "shared Windows GPU host replays the same observed-state catch tape",
+      "passed": true
+    },
+    {
+      "name": "2D reticle remains at the press ray and unaffected by the water composite",
+      "passed": true
+    },
+    {
+      "name": "shared native command rejects invalid or missing comparison settings without losing progress",
+      "passed": true
+    },
+    {
+      "name": "native R returns to the catch summary",
+      "passed": true
+    },
+    {
+      "name": "native N starts a different layout and retains the previous attempt",
+      "passed": true
+    },
+    {
+      "name": "paired water/clear near/far and continuous feeding/fright sequence; invalid frame holds prior pixels",
+      "passed": true
+    },
+    {
+      "name": "normal presentation transfers zero CPU image bytes",
+      "passed": true
+    },
+    {
+      "name": "producer and consumer resources reclaimed",
+      "passed": true
+    }
+  ],
+  "ordinaryFrames": 441,
+  "ordinaryMappedBytes": 0,
+  "consumerImageBytes": 0
+}

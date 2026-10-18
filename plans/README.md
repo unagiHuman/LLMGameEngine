@@ -1,3 +1,5 @@
+2026-10-18：[River Spearの観察・継続捕獲と三つの比較試遊](river-observation-loop-progress.md)。三匹・明快な照準・別配置・釣果・自由回答を実装。人による体験評価は未実施。
+
 2026-10-18：[Blender MCPの鮎・川石とゲーム接続](river-blender-assets-progress.md)。原本流用・4種類の川石・Windows／Web組み込み。
 
 最新：2026-10-18 [River Spear：魚の生活と水面](river-fish-life-progress.md) — 機能・配布を検証、実写相当の画質は未受理。

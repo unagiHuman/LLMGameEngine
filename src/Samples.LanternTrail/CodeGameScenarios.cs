@@ -13,13 +13,13 @@ if(model is RiverSpearSession river)
 {
  var actions=new List<CodeGameAction>();long sequence=0;
  // Mechanical replay only: lead from current observed position/velocity, never query future AI.
- for(int tries=0;tries<12&&!river.World.Won;tries++)
+ for(int tries=0;tries<24&&!river.World.Won;tries++)
  {
-  var observed=river.World.FishStates.First();
-  var aim=new Engine.Rendering.QuantizedAim(observed.Position.X+observed.Velocity.X*9,observed.Position.Y,observed.Position.Z+observed.Velocity.Z*9);
+  int index=Enumerable.Range(0,river.World.Fish.Length).First(i=>(river.World.CaughtMask&(1<<i))==0);
+  var aim=Lead(river,index);
   var shot=new CodeGameAction(aim,new(++sequence,aim));actions.Add(shot);river.PointerTick(aim,shot.Primary);
-  for(int i=0;i<42;i++){actions.Add(new(aim,null));river.PointerTick(aim,null);}
-  if(!river.World.Won)for(int i=0;i<160;i++){actions.Add(new(aim,null));river.PointerTick(aim,null);}
+  for(int i=0;i<SpearWorld.ThrustTicks+SpearWorld.ReturnTicks+2;i++){actions.Add(new(aim,null));river.PointerTick(aim,null);}
+  if((river.World.LandedMask&(1<<index))==0)for(int i=0;i<640;i++){actions.Add(new(aim,null));river.PointerTick(aim,null);}
  }
  if(!river.World.Won)throw new InvalidOperationException("SPEAR_ROUTE");
  return new(initial,initialSave,[],model.State(),model.Save(),actions.ToArray());
@@ -47,4 +47,19 @@ else
 
   return new(initial,initialSave,trace.ToArray(),model.State(),model.Save());
  }
+ public static Engine.Rendering.QuantizedAim Lead(RiverSpearSession river,int index)
+ {
+  var f=river.World.FishStates[index];var camera=RiverSpearSession.Camera(river.CloseCamera);
+  Engine.Rendering.QuantizedAim Project(System.Numerics.Vector3 target)
+  {
+   var p=System.Numerics.Vector4.Transform(new System.Numerics.Vector4(target,1),camera.ViewProjection);
+   int U(float n)=>(int)Math.Clamp(MathF.Round((n*.5f+.5f)*65535),0,65535);
+   return river.Aim(new(U(p.X/p.W),U(p.Y/p.W)));
+  }
+  var aim=Project(f.Position.Metres);var origin=aim.Origin!.Value;
+  float distance=System.Numerics.Vector3.Distance(new(origin.X/1000f,origin.Y/1000f,origin.Z/1000f),f.Position.Metres);
+  float ticks=distance*1000/SpearWorld.SpeedPerTick;
+  return Project(f.Position.Metres+f.Velocity.Metres*ticks);
+ }
+
 }

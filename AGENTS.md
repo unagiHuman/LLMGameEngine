@@ -1,3 +1,5 @@
+2026-10-18：[River Spearの観察・継続捕獲](plans/river-observation-loop-progress.md)／[試遊契約](spec/river-observation-loop-v1.md)。水面後2D照準・固定ray／一定速度、三匹・任意引き上げ・別配置・個体別釣果・三組A/Bを共通Windows／Webへ接続。CPU70・Node15・実GPU12・Player10・共通保存29・Chrome14＋UI8、WASM六条件一致。旧Save分離、通常画像転送0・全回収。人の理解／面白さ・水面写実・60FPSは未受理。以下は履歴。
+
 2026-10-18：[Blender MCPの鮎・川石](plans/river-blender-assets-progress.md)。原本鮎を保持して軽量化、川石4種を制作し公開Mesh／Texture APIで接続。CPU35・実Windows GPU8・Webブラウザ14・独立Player8passed、通常画像転送0・回収0。水面を含む写実品質／胴体変形／60FPSは未受理。以下は履歴。
 
 2026-10-18：[River Spearの魚の生活と浅瀬光学](plans/river-fish-life-progress.md)／[契約](spec/river-fish-life-v1.md)。固定往復を餌・流れ・空腹／疲労／警戒による行動へ、実入水の局所逃走と復帰、向き付き相対Sweep・Save schema2を追加。共通Color/View/Depthで反射・弱い屈折・光路吸収・波紋をWindows／Webへ接続。CPU32、Node13+12、実GPU8、WASM1040Tickの7地点完全Save一致、独立Player8条件passed。実1080p131連番・水面あり／なし近遠20画像、通常画像転送0・全回収。実写相当の水・自然な岸／石・人の学習効果・60FPSは未認証。PR #8後続、元checkoutの未コミット変更を保持。

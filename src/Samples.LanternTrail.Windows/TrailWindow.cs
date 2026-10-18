@@ -27,7 +27,7 @@ internal sealed class TrailWindow : IDisposable
     private long requestSequence;
     private string? requestHash;
     private long requestWrite = -1, requestLength = -1;
-    internal sealed record Request(long Sequence, string Action, TrailLook? Look = null, string? Name = null, long? ExpectedRevision = null);
+    internal sealed record Request(long Sequence, string Action, TrailLook? Look = null, string? Name = null, long? ExpectedRevision = null,string? Payload=null);
     internal sealed record Response(long? Sequence, string Status, string? Reason, object Current);
     internal TrailWindow(TrailRuntime runtime, string output)
     {
@@ -38,14 +38,14 @@ internal sealed class TrailWindow : IDisposable
     private void Action(int key)
     {
         if (!focused && key != 27) return;
-        string? action=key switch {27=>"close",32=>"toggle-pause",49 or 50=>"preview",13=>"accept",8=>"revert",80=>"capture",73=>"inspect",116=>"save",120=>"load",_=>null};
+        string? action=key switch {27=>"close",32=>"toggle-pause",49 or 50=>"preview",13=>"accept",8=>"revert",82=>"retire",78=>"next-layout",80=>"capture",73=>"inspect",116=>"save",120=>"load",_=>null};
         if(action is not null) Execute(action,key is 49 or 50?new(0,action,key==49?TrailLook.Day:TrailLook.Night):null);
     }
     internal ShowcaseMessage Draw(bool capture = false)
     {
         using var state = JsonDocument.Parse(runtime.Code.State());var progress=state.RootElement;
         string phase=progress.GetProperty("won").GetBoolean()?"CLEAR!":progress.TryGetProperty("summary",out var summary)?summary.GetString()!:$"LIGHTS {progress.GetProperty("count").GetInt64()}/3";
-        var reply = View.Present(runtime.Frame(), $"{runtime.Code.Title} | {phase} | {(error is not null ? error[..Math.Min(error.Length,100)] : paused || previewing ? "PAUSED" : "PLAYING")} | Tick {runtime.TickNumber} | {runtime.Shown.Id} | WASD/Shift | Space pause | 1/2 preview | Enter accept | Backspace revert | P capture | I inspect | Esc", capture);
+        var reply = View.Present(runtime.Frame(), $"{runtime.Code.Title} | {phase} | {(error is not null ? error[..Math.Min(error.Length,100)] : paused || previewing ? "PAUSED" : "PLAYING")} | Tick {runtime.TickNumber} | {runtime.Shown.Id} | {(runtime.Code.UsesPointer?"LMB fire / R return / N next":"WASD/Shift")} | Space pause | 1/2 preview | Enter accept | Backspace revert | P capture | I inspect | Esc", capture);
         closed |= reply.Close;
         if (reply.Input is { } input)
         {
@@ -124,7 +124,7 @@ internal sealed class TrailWindow : IDisposable
         { error = e.Message; return Reply(request.Sequence, "rejected", error); }
     }
     private static bool ExpectedFailure(Exception e) => e is not TrailGpuView.DisconnectedException
-        && e is JsonException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException;
+        && e is KeyNotFoundException or FormatException or JsonException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException;
     private Response Execute(string action, Request? request = null)
     {
         try
@@ -132,6 +132,9 @@ internal sealed class TrailWindow : IDisposable
             if(action!="inspect")primary.Clear();
             switch (action)
             {
+                case "game": if(request!.Name is "trial" or "restart" or "next-layout"&&(previewing||runtime.Pending))throw new InvalidOperationException("ACCEPT_OR_REVERT_FIRST");runtime.Code.Command(request!.Name??"",request.Payload??"{}");File.WriteAllText(Path.Combine(output,"trial-result.json"),runtime.Code.State());break;
+                case "retire": runtime.Code.Command("retire","{}");File.WriteAllText(Path.Combine(output,"trial-result.json"),runtime.Code.State());paused=true;pauseReason="retired";break;
+                case "next-layout": if(previewing||runtime.Pending)throw new InvalidOperationException("ACCEPT_OR_REVERT_FIRST");runtime.Code.Command("next-layout","{}");paused=previewing=false;pauseReason=null;break;
                 case "inspect": File.WriteAllText(Path.Combine(output,"current.json"),JsonSerializer.Serialize(runtime.Inspect(),TrailRuntime.Json)); break;
                 case "close": closed=true;break;
                 case "toggle-pause": if(!focused)throw new InvalidOperationException("FOCUS_REQUIRED");paused=!paused;pauseReason=paused?"user":null;break;

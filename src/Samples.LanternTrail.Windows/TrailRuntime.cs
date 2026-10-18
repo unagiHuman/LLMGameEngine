@@ -200,14 +200,16 @@ internal sealed class TrailRuntime : IDisposable
     }
     internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private sealed record SaveEnvelope(string GameId,int SaveSchema,string SourceHash,string Payload);
+    internal string SavePath=>Path.Combine(DataDirectory,"saves",Code.GameId,"schema-"+Code.SaveSchema,"current.save");
     internal void SaveGame()
     {
-        string folder = Path.Combine(DataDirectory, "saves"); Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "current.save"); File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new SaveEnvelope(Code.GameId,Code.SaveSchema,sourceHash,Code.Save()),Json)); File.Move(path + ".tmp", path, true);
+        string path = SavePath; Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new SaveEnvelope(Code.GameId,Code.SaveSchema,sourceHash,Code.Save()),Json)); File.Move(path + ".tmp", path, true);
     }
     internal void LoadGame()
     {
-        string path = Path.Combine(DataDirectory, "saves/current.save");
+        string path=SavePath;
+        if(!File.Exists(path)){string legacy=Path.Combine(DataDirectory,"saves/current.save");if(File.Exists(legacy))path=legacy;}
         if (!File.Exists(path)) throw new FileNotFoundException("SAVE_NOT_FOUND", path);
         if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidDataException("SAVE_SIZE");
         byte[] bytes = File.ReadAllBytes(path);

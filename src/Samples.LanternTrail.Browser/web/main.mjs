@@ -1,3 +1,4 @@
+import {TrialPanel} from './trial-panel.mjs';
 import {WebGpuAuthoringRenderer,loadAuthoringManifest} from './webgpu-authoring.mjs';
 import {PlaybackGate,GameSaveStore,withIsolatedGame,gameKey,GameInput,hostFocus} from './code-game-host.mjs';
 const $=id=>document.getElementById(id),canvas=$('view');
@@ -20,18 +21,27 @@ async function createGame(){
  text('_trail_init',JSON.stringify(identity));return result;
 }
 function refresh(){
- if(gate.phase!=='open')return;const s=game.state();if(s.lastSequence)input.sequence=Math.max(input.sequence,s.lastSequence);$('progress').textContent=s.won?'CLEAR!':s.summary??('灯り '+s.count+' / 3'+(s.open?' · 門が開いた！':''));
+ if(gate.phase!=='open')return;const s=game.state();if(s.lastSequence)input.sequence=Math.max(input.sequence,s.lastSequence);$('progress').textContent=s.trialProfile?s.summary:s.won?'CLEAR!':s.summary??('灯り '+s.count+' / 3'+(s.open?' · 門が開いた！':''));
  $('state').textContent=gate.phase!=='open'?'終了':gate.previewing?'見た目をプレビュー中':gate.paused||!gate.focused?'一時停止':'プレイ中';$('pause').textContent=gate.paused?'再開':'一時停止';
+ trialPanel.update(s);
  Object.assign(report,{game:s,gameId:identity.gameId,saveSchema:identity.saveSchema,playbackState:gate.state,pauseReason:gate.reason,focused:gate.focused});
 }
 async function draw(model=game){if(gate.phase!=='open')return;await renderer.drawPages(model.frame());if(gate.phase==='open')refresh();}
 async function look(n,model=game){model.call('_trail_look',n);if(model===game)shown=n;renderer.setUniform('look','tint',reference.appearanceTints[n]);await draw(model);}
 const command=fn=>gate.enqueue(async()=>{input.clear();try{await fn();report.lastCommand={status:'applied'};$('error').textContent='';}catch(e){report.lastCommand={status:'rejected',reason:String(e.message||e)};$('error').textContent=report.lastCommand.reason;}refresh();},{interactive:true});
+const trialPanel=new TrialPanel($('game-panel'),(action,payload={})=>command(async()=>{
+ if(['trial','restart','next-layout'].includes(action)&&gate.previewing)throw new Error('見た目を採用または戻してから始めてください。');
+ game.text('_trail_command',JSON.stringify({action,payload}));if(['trial','restart','next-layout'].includes(action)){gate.previewing=false;gate.paused=false;gate.reason=null;accumulator=0;}
+ await draw();
+}),()=>{
+ const state=game.state();report.trial={...state,inputTape:report.inputTape??[],evaluation:{status:'not-performed',participants:null,funImproved:null}};showReport();
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(report.trial,null,2)],{type:'application/json'}));link.download='river-trial-'+state.trialProfile+'-layout-'+state.layout+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+});
 try{
  game=await createGame();await renderer.initialize();const url=new URL('plan/authoring.manifest.json',document.baseURI),manifest=await loadAuthoringManifest(url);
  await renderer.applyScene(await(await fetch('scene.json')).json(),manifest,url);await draw();report.status='ready';for(const b of document.querySelectorAll('button'))b.disabled=false;
  $('day').textContent=reference.appearanceNames[0];$('night').textContent=reference.appearanceNames[1];
- if(reference.usesPointer){$('touch').hidden=true;$('instructions').textContent='マウスで狙う · 左クリックで1回突く · Spaceで一時停止。石はモリを遮ります。赤い照準は射程外。反射で見失ったら、流れる餌と岩の横を観察しよう。';}
+ if(reference.usesPointer){$('touch').hidden=true;$('instructions').textContent='白い2D照準をマウスで動かし、左クリックでモリを直線に発射。発射後は曲がりません。Spaceで停止。金色の肩帯の鮎もいます。流れと岩陰から次の獲物を選ぼう。';}
  if(reference.title){document.title=reference.title;$('title').textContent=reference.title;$('intro').textContent=reference.description;canvas.setAttribute('aria-label',reference.title+' ゲーム画面');}
 }catch(e){fail(e);await gate.close(async()=>{await renderer.dispose();game?.dispose();});showReport();}
 $('pause').onclick=()=>command(async()=>gate.toggle());
@@ -66,6 +76,7 @@ async function animation(now){
  if(gate.phase!=='open')return;
  try{await gate.enqueue(async()=>{const dt=last?Math.min((now-last)/1000,.125):0;last=now;accumulator+=dt;let count=0;
  while(accumulator>=1/64&&count++<8){accumulator-=1/64;if(gate.running){
+ if(game.state().ended){input.clear();continue;}
  const tick=input.take();
  if(reference.usesPointer){const aim=tick.pointer.inside?game.aim(tick.pointer):{x:0,y:-350,z:0};game.text('_trail_pointer_tick',JSON.stringify({aim,primary:tick.primary}));
  (report.inputTape??=[]).push({tick:game.state().tick,aim,primary:tick.primary,cameraRevision});if(report.inputTape.length>8192){report.inputTape.shift();report.droppedInputTicks=(report.droppedInputTicks??0)+1;}}

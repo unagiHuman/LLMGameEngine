@@ -34,9 +34,17 @@ internal static class TrailPlayerProgram
         try
         {
             Check(runtime.IsPlayer && runtime.CookCount == 0, "player starts from owned Cook products without authoring session");
+            string legacy=Path.Combine(runtime.DataDirectory,"saves/current.save");Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+            byte[] older=System.Text.Encoding.UTF8.GetBytes("sentinel-older-save-schema");File.WriteAllBytes(legacy,older);
             byte[] start = runtime.SaveBytes(); runtime.SaveGame(); runtime.Code.Tick(1,0,false); runtime.LoadGame();
             if (injectFailure) throw new InvalidOperationException("INJECTED_VERIFICATION_FAILURE");
             Check(start.SequenceEqual(runtime.SaveBytes()), "Save and Restore use separate user-data directory");
+            Check(File.ReadAllBytes(legacy).SequenceEqual(older)&&runtime.SavePath.Contains("schema-"+runtime.Code.SaveSchema),"new game schema never overwrites the older Windows save");
+            byte[] scoped=File.ReadAllBytes(runtime.SavePath);File.WriteAllBytes(legacy,scoped);File.Delete(runtime.SavePath);
+            runtime.Code.Tick(1,0,false);runtime.LoadGame();
+            Check(start.SequenceEqual(runtime.SaveBytes()),"matching legacy save remains readable before its first scoped save");
+            File.WriteAllBytes(legacy,older);File.WriteAllBytes(runtime.SavePath,scoped);
+
             window.Draw(); runtime.Capture("day", native1080: true);
             Check(runtime.Preview(TrailLook.Night), "cooked night preview connects without compiler");
             window.Draw(); runtime.Capture("night", native1080: true);

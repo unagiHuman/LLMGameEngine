@@ -27,6 +27,8 @@ public abstract class CodeGameSession
     public virtual float[] AppearanceTint(int index) => [1,1,1,1];
     public virtual QuantizedAim Aim(PointerSample pointer) => PointerInput.OnPlane(InputCamera,pointer,0);
     public virtual void PointerTick(QuantizedAim aim, PrimaryAction? primary) => Tick(0,0,false);
+    /// <summary>Optional game-owned commands; shared hosts forward them without embedding game rules.</summary>
+    public virtual void Command(string action,string payload)=>throw new ArgumentException("GAME_COMMAND_UNSUPPORTED");
     public string Frame() {var frame=Render();return WebGpuScenePacket.Encode(frame.Scene,frame.ColorUniforms);}
     public void Controls(int right, int up, bool dash)
     {

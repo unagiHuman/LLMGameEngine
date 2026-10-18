@@ -1,0 +1,275 @@
+{
+  "status": "passed",
+  "runtime": "NativeAOT-LLVM",
+  "checks": [
+    {
+      "name": "native-initial-state",
+      "passed": true
+    },
+    {
+      "name": "native-initial-save",
+      "passed": true
+    },
+    {
+      "name": "bounded-scene-pages",
+      "passed": true
+    },
+    {
+      "name": "goal-reached",
+      "passed": true
+    },
+    {
+      "name": "same-coreclr-state",
+      "passed": true
+    },
+    {
+      "name": "same-coreclr-save",
+      "passed": true
+    },
+    {
+      "name": "invalid-save-retains-game",
+      "passed": true
+    },
+    {
+      "name": "appearance-does-not-change-game",
+      "passed": true
+    },
+    {
+      "name": "isolated-save-restore",
+      "passed": true
+    },
+    {
+      "name": "normal-image-readback-zero",
+      "passed": true
+    },
+    {
+      "name": "gpu-errors-zero",
+      "passed": true
+    },
+    {
+      "name": "wgsl-modules-valid",
+      "passed": true
+    },
+    {
+      "name": "normal-save-byte-exact-after-verification",
+      "passed": true
+    },
+    {
+      "name": "live-game-byte-exact-after-verification",
+      "passed": true
+    }
+  ],
+  "disabledFeatures": [
+    "directional-shadow",
+    "bloom",
+    "fxaa"
+  ],
+  "sourceHash": "a7fdde40f19dd89446b32279a15c23969c714351ae88c24e7ce9d695d26d64c1",
+  "adapter": {
+    "vendor": "nvidia",
+    "architecture": "lovelace",
+    "device": "",
+    "description": ""
+  },
+  "errors": [],
+  "shaders": [
+    {
+      "name": "forward-vertex",
+      "errors": []
+    },
+    {
+      "name": "forward-fragment",
+      "errors": []
+    },
+    {
+      "name": "hdr-fragment",
+      "errors": []
+    },
+    {
+      "name": "generated-bloom-compose",
+      "errors": []
+    },
+    {
+      "name": "web-tone",
+      "errors": []
+    },
+    {
+      "name": "web-present-vertex",
+      "errors": []
+    },
+    {
+      "name": "web-present-fragment",
+      "errors": []
+    }
+  ],
+  "ownedResources": 64,
+  "logicalGpuBytes": 257459440,
+  "peakLogicalGpuBytes": 258205344,
+  "frames": 2354,
+  "normalPixelReadbacks": 0,
+  "resizeCount": 1,
+  "size": [
+    1540,
+    866
+  ],
+  "normalGuardReadbackBytes": 75360,
+  "authoringFrames": 2355,
+  "revision": 1,
+  "failedCandidates": 0,
+  "historyGeneration": 1740,
+  "historyFrames": 2355,
+  "declaredStorageBytes": 0,
+  "transactionOwnedBytes": 224052488,
+  "motion": null,
+  "sceneSha256": "0070b213f812a8b2cb9e0dca80487e433d939843e3dbfd8c4489022a6b56f5a3",
+  "sceneLogicalBytes": 6708336,
+  "sceneRevision": 1,
+  "game": {
+    "feedback": "",
+    "trialProfile": "record-b",
+    "layout": 3,
+    "seed": 508,
+    "ended": false,
+    "endReason": "",
+    "individualRecords": true,
+    "humanEvaluation": "not-performed",
+    "sourceHash": "a7fdde40f19dd89446b32279a15c23969c714351ae88c24e7ce9d695d26d64c1",
+    "catchRows": [],
+    "trialEvents": [
+      {
+        "tick": 0,
+        "kind": "start",
+        "fish": -1,
+        "count": 0,
+        "shots": 0,
+        "detail": ""
+      }
+    ],
+    "attempts": [
+      {
+        "profile": "loop-b",
+        "layout": 0,
+        "endReason": "restart",
+        "count": 0,
+        "shots": 0,
+        "ticks": 72,
+        "notes": {},
+        "catches": []
+      },
+      {
+        "profile": "cues-b",
+        "layout": 2,
+        "endReason": "retired",
+        "count": 0,
+        "shots": 0,
+        "ticks": 813,
+        "notes": {
+          "participant": "",
+          "noticed": "機能確認用の入力",
+          "changed": "",
+          "next": ""
+        },
+        "catches": []
+      },
+      {
+        "profile": "cues-b",
+        "layout": 3,
+        "endReason": "restart",
+        "count": 0,
+        "shots": 0,
+        "ticks": 473,
+        "notes": {},
+        "catches": []
+      }
+    ],
+    "notes": {},
+    "tick": 15,
+    "won": false,
+    "count": 0,
+    "phase": 0,
+    "lastSequence": 0,
+    "shots": 0,
+    "misses": 0,
+    "result": "ready",
+    "inRange": true,
+    "summary": "獲得 0 / 3 · 0突き · 流れと餌を観察しよう",
+    "fish": [
+      {
+        "id": "fish-0",
+        "behavior": "Hold",
+        "reason": "low-cost-station",
+        "x": -559,
+        "y": -350,
+        "z": -740,
+        "headingX": 0,
+        "headingZ": 1024,
+        "hunger": 7630,
+        "alert": 0,
+        "fatigue": 0,
+        "targetFood": 0,
+        "homeX": -559,
+        "homeZ": -732,
+        "homeVersion": 0,
+        "meals": 0,
+        "randomState": 47109917
+      },
+      {
+        "id": "fish-1",
+        "behavior": "Hold",
+        "reason": "low-cost-station",
+        "x": 1421,
+        "y": -380,
+        "z": -267,
+        "headingX": 0,
+        "headingZ": 1024,
+        "hunger": 6780,
+        "alert": 0,
+        "fatigue": 9,
+        "targetFood": 0,
+        "homeX": 1421,
+        "homeZ": -253,
+        "homeVersion": 0,
+        "meals": 0,
+        "randomState": 60308751
+      },
+      {
+        "id": "fish-2",
+        "behavior": "Hold",
+        "reason": "low-cost-station",
+        "x": 1952,
+        "y": -420,
+        "z": 1362,
+        "headingX": 0,
+        "headingZ": 1024,
+        "hunger": 5930,
+        "alert": 0,
+        "fatigue": 9,
+        "targetFood": 0,
+        "homeX": 1952,
+        "homeZ": 1376,
+        "homeVersion": 0,
+        "meals": 0,
+        "randomState": 68264604
+      }
+    ],
+    "environmentRandomState": 508,
+    "foodSerial": 1,
+    "disturbanceSerial": 0
+  },
+  "gameId": "river-spear",
+  "saveSchema": 3,
+  "playbackState": "paused",
+  "pauseReason": "user",
+  "focused": true,
+  "lastCommand": {
+    "status": "applied"
+  },
+  "rawReport": {
+    "artifactPath": "artifacts/river-observation-20261018/browser-report.json",
+    "sha256": "89138fc3a17428b16c4ac731ee5bc1380eba299ad98e5c98c2df31f0ed1b2fb4",
+    "omittedFields": [
+      "inputTape"
+    ],
+    "inputTicks": 1373
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "date": "2026-10-18",
+  "base": "860d344",
+  "branch": "codex/river-observation-loop",
+  "sourceSnapshots": {
+    "web": {
+      "sourceHash": "a7fdde40f19dd89446b32279a15c23969c714351ae88c24e7ce9d695d26d64c1",
+      "inputCount": 272,
+      "allCurrentSourceBytesMatch": true
+    },
+    "windows": {
+      "sourceHash": "ad914b99411f4c68b5f198ecbb8ba5b6a28a815d5e02ae5aa3d705a7b4722349",
+      "inputCount": 41,
+      "allCurrentSourceBytesMatch": true
+    }
+  },
+  "rootPreserved": {
+    "head": "6a2284f6767358432d4e14709c0febced56b4915",
+    "statusEntries": 611,
+    "statusMatches": true,
+    "indexSha256": "d1b3295c11d978333b7c61256633d739fcd4363d8e49111c517e0d7764beccf7",
+    "headMatches": true,
+    "indexMatches": true
+  },
+  "verification": {
+    "cpuTrial": 35,
+    "cpuLifeAndAssets": 35,
+    "nodeHost": 15,
+    "windowsGpu": 12,
+    "windowsPlayer": 10,
+    "windowsSafety": 29,
+    "browserExisting": 14,
+    "browserUi": 8,
+    "wasmTrialConditions": 6
+  },
+  "site": {
+    "projectId": "appgprj_6ad38b4b93f88191bd377b8214582d61",
+    "sourceCommit": "b72050ae47554242063bd5a25365008aa457245b",
+    "deploymentId": "appgdep_6ad449e9d480819187dcbfce576f4066",
+    "status": "succeeded",
+    "audience": "owner-only unchanged",
+    "url": "https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear/"
+  },
+  "humanEvaluation": {
+    "status": "not-performed",
+    "participants": null,
+    "funImproved": null
+  },
+  "visualQuality": {
+    "water": "not-accepted: repeated reflective streaks and weak fish silhouettes",
+    "bank": "simple geometry",
+    "fish": "static body with tail hinge",
+    "stable60fps": "not-certified"
+  },
+  "files": {
+    "browser-disposed.json": "53d04d4ef0585dc71cdcb88a9ccd253d1f681a43bdf331a1a1d3a33884dccacd",
+    "browser-report.json": "da0cb2a7d96944ee50bf80c7bea92443650c6db5a1bdb2d7ad3c3b11ffd0e0cc",
+    "browser-ui.json": "a431cb0feda21ad471b46c784af38ebd264d833f752a44d80534ea95f70abad4",
+    "cpu-life.json": "1648def3cb4e8a0713658016e0f55cc1717613dcf7b398362b6a6add24829668",
+    "cpu-trial.json": "aacee6ea9906279cb114518dc444c56b19c5aeeb6025b5055ef55eadd2f56486",
+    "native-capture-receipt.json": "43a7a4d6e3de5d971a7b2ddd6cb71728c826a4fbb6dc79afb3cb95cb7d4f26a4",
+    "near-clear.png": "01b558c57236820a7dbed443d8257b5feb6a6d62b5e0a389b49e2e1e208db9a5",
+    "near.png": "7477b6fb69f5f16a1d33a46340b655edfbccd00c790830f40824e808f0f11353",
+    "node-host.json": "46645c5e5d6ee0bb11adb72af11930dc7bc1e21ea608dffad502c9b22813858c",
+    "overview.png": "d590df380590b461e1c9954a4a1cb8b67d419af4d6697e1acb85cb0ef4c4dd0a",
+    "published-comparison.jpg": "e79cde3939c275b0b841a4c69261e50db9cd5bf78b3c6324d5b242d699a84b4f",
+    "README.md": "927161555b4651822f928359ac2cd4aa11a3d6e7478ec8874a0fbce44d861506",
+    "wasm.json": "68b156f769479a7707625294a57659b17d1026d9f60d23f3ed27da961e7395af",
+    "windows-gpu.json": "386cfa753016c1673e980f9e3fe3cea24bb33910d7f2cf94b27182d115543848",
+    "windows-player.json": "52a7151fa06093c3ab4c97fbc667377d6df8a56992d812a74d5510eb85056e09",
+    "windows-safety.json": "a44fd6bf0b12fc80e82c6923e781e0adfec613408868202977cf128be5f6237a"
+  },
+  "productDirectories": {
+    "windows": "artifacts/river-observation-20261018/player-final4/player",
+    "web": "artifacts/river-observation-20261018/web-final/site",
+    "gpu": "artifacts/river-observation-20261018/gpu-final4",
+    "playerData": "artifacts/river-observation-20261018/player-data4",
+    "safety": "artifacts/river-observation-20261018/safety-final4"
+  },
+  "unchangedRenderAfterProtocolGuard": true
+}

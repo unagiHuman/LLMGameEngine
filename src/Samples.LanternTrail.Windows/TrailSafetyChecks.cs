@@ -15,7 +15,7 @@ internal static class TrailSafetyChecks
         void Check(bool ok, string name) { results.Add(new { name, passed = ok }); if (!ok) throw new InvalidOperationException(name); }
         nint hwnd = (nint)long.Parse(window.View.Window.ParentHandle, NumberStyles.HexNumber);
         void Tap(int key) { NativeDemo.Send(hwnd, 0x100, (nuint)key, 0); NativeDemo.Send(hwnd, 0x101, (nuint)key, 0); }
-        string folder = Path.Combine(runtime.DataDirectory, "saves"), path = Path.Combine(folder, "current.save");
+        string path=runtime.SavePath,folder=Path.GetDirectoryName(path)!;
         window.Draw(); byte[] before = runtime.Game.World.Save();
         byte[] pixels = File.ReadAllBytes(window.Draw(capture: true).CapturePath!);
         long seq = 100;

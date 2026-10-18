@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "gameId": "river-spear",
+  "gameAxisDirections": 0,
+  "actionSteps": 192,
+  "runtime": "NativeAOT-LLVM",
+  "traceSteps": 0,
+  "exactStateAndSave": true,
+  "lifeCheckpoints": 7,
+  "trialConditions": 6,
+  "invalidSaveHeld": true,
+  "invalidInputHeld": true,
+  "initialPages": 3,
+  "initialInstances": 84,
+  "sourceHash": "a7fdde40f19dd89446b32279a15c23969c714351ae88c24e7ce9d695d26d64c1"
+}

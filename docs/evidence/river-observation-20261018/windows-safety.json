@@ -1,0 +1,122 @@
+{
+  "status": "passed",
+  "results": [
+    {
+      "name": "missing keyboard returns diagnostic",
+      "passed": true
+    },
+    {
+      "name": "missing keyboard retains World and pixels, process alive",
+      "passed": true
+    },
+    {
+      "name": "missing JSON returns diagnostic",
+      "passed": true
+    },
+    {
+      "name": "missing JSON retains World and pixels, process alive",
+      "passed": true
+    },
+    {
+      "name": "corrupt keyboard returns diagnostic",
+      "passed": true
+    },
+    {
+      "name": "corrupt keyboard retains World and pixels, process alive",
+      "passed": true
+    },
+    {
+      "name": "corrupt JSON returns diagnostic",
+      "passed": true
+    },
+    {
+      "name": "corrupt JSON retains World and pixels, process alive",
+      "passed": true
+    },
+    {
+      "name": "unwritable keyboard returns diagnostic",
+      "passed": true
+    },
+    {
+      "name": "unwritable keyboard retains World and pixels, process alive",
+      "passed": true
+    },
+    {
+      "name": "unwritable JSON returns diagnostic",
+      "passed": true
+    },
+    {
+      "name": "unwritable JSON retains World and pixels, process alive",
+      "passed": true
+    },
+    {
+      "name": "verification success never writes normal Save",
+      "passed": true
+    },
+    {
+      "name": "verification failure never writes normal Save",
+      "passed": true
+    },
+    {
+      "name": "default verification uses a private temporary directory",
+      "passed": true
+    },
+    {
+      "name": "real Windows held key follows game axes: 68",
+      "passed": true
+    },
+    {
+      "name": "real Windows held key follows game axes: 65",
+      "passed": true
+    },
+    {
+      "name": "real Windows held key follows game axes: 87",
+      "passed": true
+    },
+    {
+      "name": "real Windows held key follows game axes: 83",
+      "passed": true
+    },
+    {
+      "name": "screen direction (1, 0) close=False",
+      "passed": true
+    },
+    {
+      "name": "screen direction (-1, 0) close=False",
+      "passed": true
+    },
+    {
+      "name": "screen direction (0, 1) close=False",
+      "passed": true
+    },
+    {
+      "name": "screen direction (0, -1) close=False",
+      "passed": true
+    },
+    {
+      "name": "screen direction (1, 1) close=False",
+      "passed": true
+    },
+    {
+      "name": "screen direction (1, 0) close=True",
+      "passed": true
+    },
+    {
+      "name": "screen direction (-1, 0) close=True",
+      "passed": true
+    },
+    {
+      "name": "screen direction (0, 1) close=True",
+      "passed": true
+    },
+    {
+      "name": "screen direction (0, -1) close=True",
+      "passed": true
+    },
+    {
+      "name": "screen direction (1, 1) close=True",
+      "passed": true
+    }
+  ],
+  "normalReadbacks": 0
+}

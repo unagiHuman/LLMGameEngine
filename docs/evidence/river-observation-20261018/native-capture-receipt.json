@@ -1,0 +1,678 @@
+{
+  "packageHash": "abe6f0e307187318710a0807345511dbdb7d02bddaae57c6e8d39a4994fcd16a",
+  "gameBuildHash": "1709531e9808cd9844e0218e96ff62446cc3d218905e94ecff1ec81fd88f2354",
+  "engineBuildHash": "240b4b19515ba58b3e1cb20e6c90cfbc9a06d7c387e92792f1c91dfed2a0045f",
+  "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "width": 1920,
+  "height": 1080,
+  "ticksPerSecond": 64,
+  "captureEveryTicks": 8,
+  "historyCount": 0,
+  "scope": "Fixed simulation-time diagnostic sequence, explicit private Capture; not real-time FPS or a human playtest.",
+  "invalidFrameRejectedAndImageHeld": true,
+  "records": [
+    {
+      "tick": 0,
+      "name": "frame-0000.png",
+      "colorHash": "1c480c2ecb190d61797d6a1728398e4c44ada29fddaa5e279e912482ec81fafd"
+    },
+    {
+      "tick": 8,
+      "name": "frame-0001.png",
+      "colorHash": "842a8141a88b31bfc75c50742c872a1e43b8a63ae52813c6764eac7a34bd6507"
+    },
+    {
+      "tick": 16,
+      "name": "frame-0002.png",
+      "colorHash": "2fc12cac3bb9598b228bbcda7042c7b32591001445a7d02f2173a5e65a686507"
+    },
+    {
+      "tick": 24,
+      "name": "frame-0003.png",
+      "colorHash": "9ca22ebfed8137c6c05767737ea65ebf6be7a36a2db6577ec9c76bd889dd4a4c"
+    },
+    {
+      "tick": 32,
+      "name": "frame-0004.png",
+      "colorHash": "fe1e4ec52af0eded6a5919bf47ff967be43c294bf7f49a2f52e96f6e31e61064"
+    },
+    {
+      "tick": 40,
+      "name": "frame-0005.png",
+      "colorHash": "b914d9728707f6545581eb7742c43a4d4f9e7b4ced3b0699b985e4a3442d6e85"
+    },
+    {
+      "tick": 48,
+      "name": "frame-0006.png",
+      "colorHash": "b0b538432ab29349b05af4b2f6ab8a3027f38fee5d0d5e8a5bfb65eb005f9d15"
+    },
+    {
+      "tick": 56,
+      "name": "frame-0007.png",
+      "colorHash": "42fa2473fc8653394abeb310e93132e0bc14c7ba0e1f83257d736648914ea59b"
+    },
+    {
+      "tick": 64,
+      "name": "frame-0008.png",
+      "colorHash": "2c3c31ae25e30883811f1884967da4feb16a879ec0bb78377985ab6492d5116b"
+    },
+    {
+      "tick": 72,
+      "name": "frame-0009.png",
+      "colorHash": "52d3f6ae49d60fe023a98d687625d2c5f9dee1bc91757b13e37d9dcfe6345d8d"
+    },
+    {
+      "tick": 80,
+      "name": "frame-0010.png",
+      "colorHash": "ac22b87b3bf313039dc82530138282f7834c1b4f1c110336af67843e74b0d6af"
+    },
+    {
+      "tick": 88,
+      "name": "frame-0011.png",
+      "colorHash": "aa44e47f36017951bb620b4dcbdee7566fd02902700fce88a8c7382b2942069c"
+    },
+    {
+      "tick": 96,
+      "name": "frame-0012.png",
+      "colorHash": "1d18a24011890c8d447bb6a7cfe724fc46fa9cf7e1a6767883977c5d8d50be8e"
+    },
+    {
+      "tick": 104,
+      "name": "frame-0013.png",
+      "colorHash": "d6ce8533d6d7f6405096edcdf04d6575cbed824f13f2cdfc145ce717fe3a725f"
+    },
+    {
+      "tick": 112,
+      "name": "frame-0014.png",
+      "colorHash": "58762df2925a4a5efc5c103c34116356f55ebbf79db75f640202022176758f2a"
+    },
+    {
+      "tick": 120,
+      "name": "frame-0015.png",
+      "colorHash": "cbfdcf9d8eb00a030c0b9c01f4a2cd1c2e8d7a343e1e7c4dde6fcea51fb65637"
+    },
+    {
+      "tick": 128,
+      "name": "frame-0016.png",
+      "colorHash": "35fa9536361127a4d374d0a789a9789ed1331aad6681fae0d6fd1f98eaba219e"
+    },
+    {
+      "tick": 136,
+      "name": "frame-0017.png",
+      "colorHash": "4b54ab46535b918bbb8e0ee339b0d96a7dfd2e3d5ebfb6f6b618dde4a276507a"
+    },
+    {
+      "tick": 144,
+      "name": "frame-0018.png",
+      "colorHash": "e2804e7bbb52459cd313b1931b7f3dd0f8768d76028073e43f75416c5af5c018"
+    },
+    {
+      "tick": 152,
+      "name": "frame-0019.png",
+      "colorHash": "e0358a7fbc2040d931c1cc587acf316ec8a19f5ca0dfd8c24a068904599b0ff7"
+    },
+    {
+      "tick": 160,
+      "name": "frame-0020.png",
+      "colorHash": "42d7accc5913b3f01d93802533c3e08351c6dd5d55a6792d900a008ee27ffd86"
+    },
+    {
+      "tick": 168,
+      "name": "frame-0021.png",
+      "colorHash": "d1f4d38663b25f3053cf8e649c654d4519e970a8757256db9d6d2cbda5800475"
+    },
+    {
+      "tick": 176,
+      "name": "frame-0022.png",
+      "colorHash": "76e17be86830942d00b2cd77de5360864b94bcba4c3e7b48c3eda3ed231600b4"
+    },
+    {
+      "tick": 184,
+      "name": "frame-0023.png",
+      "colorHash": "5c57d54ab25116802142d3648de1b878dd638d91c30c1d7066d971d626171e48"
+    },
+    {
+      "tick": 192,
+      "name": "frame-0024.png",
+      "colorHash": "19088fb21f3367c6c4ac2eddbe18f8b3d469b11b0040106d7f4ec4141ed32d11"
+    },
+    {
+      "tick": 200,
+      "name": "frame-0025.png",
+      "colorHash": "4b47cd0e77ac0891caba0341a8f5a192b9bff1ad7574e9327aa7a28131c4c767"
+    },
+    {
+      "tick": 208,
+      "name": "frame-0026.png",
+      "colorHash": "319b937383deea2fc4f4a21eb96a69f52af61563ac68159d8d82d676b8e3bb98"
+    },
+    {
+      "tick": 216,
+      "name": "frame-0027.png",
+      "colorHash": "ff3e28470272e1eeac9815a97a8fd2d8d0de8b11dc945d74c4d0405174cf9c7c"
+    },
+    {
+      "tick": 224,
+      "name": "frame-0028.png",
+      "colorHash": "e1327907c35d1dfde29f79be85c8e6d362aac6823779e287c162d25513106ddc"
+    },
+    {
+      "tick": 232,
+      "name": "frame-0029.png",
+      "colorHash": "2cb24fb98b3c80e078ea5b32d4816f44bc0efa39efe601920e7fa683f937f2e1"
+    },
+    {
+      "tick": 240,
+      "name": "frame-0030.png",
+      "colorHash": "a891159917abb43f7cfea868dc17317a9e97390837099fae88a71e8f805bc9cf"
+    },
+    {
+      "tick": 248,
+      "name": "frame-0031.png",
+      "colorHash": "3a02fb45c00f0e5d4092426a76eda94c3e5d45c23afdf054e21b1872b8dac3aa"
+    },
+    {
+      "tick": 256,
+      "name": "frame-0032.png",
+      "colorHash": "4f4528859fb5bbbd3982e598416e4e59a79dddaabe773c9f4a0ef4387c23fd6f"
+    },
+    {
+      "tick": 264,
+      "name": "frame-0033.png",
+      "colorHash": "4dcacb55058c968d902b7d5b0489359156adfc47ea711b85bc64f73161f598dc"
+    },
+    {
+      "tick": 272,
+      "name": "frame-0034.png",
+      "colorHash": "fa447eb63327f725cb159ce8e0b1a2fccf2d3ad269ec6350ed2a9f9406e14a96"
+    },
+    {
+      "tick": 280,
+      "name": "frame-0035.png",
+      "colorHash": "f10e10366271c6339ea0d3d2e0d3fd4474826a2b821135ebfd73ffde0ba2b96b"
+    },
+    {
+      "tick": 288,
+      "name": "frame-0036.png",
+      "colorHash": "13c75f016bc8190a7c4287aea70ad7fc4ce13057df3f9fe107f38d021420a40e"
+    },
+    {
+      "tick": 296,
+      "name": "frame-0037.png",
+      "colorHash": "ac4095a9bde8ce58837e217aff68c2914c6686d6aa6f9d8fc477465632b6b3c2"
+    },
+    {
+      "tick": 304,
+      "name": "frame-0038.png",
+      "colorHash": "0df6fc50302d51100a121e45f66a1215ea825bf1aaa6f66c5709bf667b45e7c3"
+    },
+    {
+      "tick": 312,
+      "name": "frame-0039.png",
+      "colorHash": "4e9bb905d4883ee1cd8457e61873102c3dc74db43340e7a717c76ef14c88e0f4"
+    },
+    {
+      "tick": 320,
+      "name": "frame-0040.png",
+      "colorHash": "b6a129cf9be72b7d069ab2f05bc33e5fb8d583bb98f6cc2fb38c361e51caebd8"
+    },
+    {
+      "tick": 328,
+      "name": "frame-0041.png",
+      "colorHash": "0fbe30ba2a1719ba31d68609124662fc88bcf02086c6d92dc91d0c007b92d45e"
+    },
+    {
+      "tick": 336,
+      "name": "frame-0042.png",
+      "colorHash": "f7c75d98a6bd6e7d72d4f22309f804b9347f19cf6221ffa26295ef0b56d8fc9e"
+    },
+    {
+      "tick": 344,
+      "name": "frame-0043.png",
+      "colorHash": "9311533f3a7bd6d8c8a8c68b0894bc44d2101cefc62cc3e222573ad3086ac2e3"
+    },
+    {
+      "tick": 352,
+      "name": "frame-0044.png",
+      "colorHash": "34d7399cd03475b16fe45889760eba1002fa86b1d2ffb51233aedec8e704b83e"
+    },
+    {
+      "tick": 360,
+      "name": "frame-0045.png",
+      "colorHash": "f79a57b53642a2e2dd36f2cc601ee254005384af7ce979c898a0834aba8481db"
+    },
+    {
+      "tick": 368,
+      "name": "frame-0046.png",
+      "colorHash": "1063dc4565f054538029a8fc6bf037b47018a34535607530b935e428b1539796"
+    },
+    {
+      "tick": 376,
+      "name": "frame-0047.png",
+      "colorHash": "a991cab79f1007371f8c70f0e99cc23ff5b44045be28b475876e2934710360a2"
+    },
+    {
+      "tick": 384,
+      "name": "frame-0048.png",
+      "colorHash": "910807d2cdb1566e0fb38c04813273612c94ad237a66f0806b1fcb80229e0994"
+    },
+    {
+      "tick": 392,
+      "name": "frame-0049.png",
+      "colorHash": "ea82655137d77af0ce72330f95186e8a40cbc3c5a660b29f108361d38104f5d0"
+    },
+    {
+      "tick": 400,
+      "name": "frame-0050.png",
+      "colorHash": "5180533821a33bb546080c7168271b77b851cec3909be9cc3768c33cddf139f2"
+    },
+    {
+      "tick": 408,
+      "name": "frame-0051.png",
+      "colorHash": "848c374bebe1bb4c38dbbe6a66744100cf152d095b43f22139ed904d646eacce"
+    },
+    {
+      "tick": 416,
+      "name": "frame-0052.png",
+      "colorHash": "fee5b37980187f927302d9195c6f317bc09730db15340855a2f9c64f787e009b"
+    },
+    {
+      "tick": 424,
+      "name": "frame-0053.png",
+      "colorHash": "826e89e07643bb9a0b925bb64969dd5e541c02b7faadb3276b04177396478cd5"
+    },
+    {
+      "tick": 432,
+      "name": "frame-0054.png",
+      "colorHash": "ca14fd9afb4912ed6a951999c6795483a681b30849eaa05274317522130a66e0"
+    },
+    {
+      "tick": 440,
+      "name": "frame-0055.png",
+      "colorHash": "fcd0df6b6527fa0012dd6ff3380f4869cf176edbf5d2c490cd42ddbcdd32d205"
+    },
+    {
+      "tick": 448,
+      "name": "frame-0056.png",
+      "colorHash": "10a7d11fa64f8eb9a927ee05013b7863983ece86cd70f52ca086d11e1f53a6d8"
+    },
+    {
+      "tick": 456,
+      "name": "frame-0057.png",
+      "colorHash": "c81fb2eadcb2b8e3eadca9f2bb2fed0944766c64ef567ed0ff04e97b7c28dfd1"
+    },
+    {
+      "tick": 464,
+      "name": "frame-0058.png",
+      "colorHash": "e21e20ed0afb9c16fdce1754d088ff07f9169f0abfc690c649d741132d6912ec"
+    },
+    {
+      "tick": 472,
+      "name": "frame-0059.png",
+      "colorHash": "3fa50b51da5c8b26586875ed6933d293a82f8b03a9274e1b0f12cd68687c6db8"
+    },
+    {
+      "tick": 480,
+      "name": "frame-0060.png",
+      "colorHash": "4b10c456e583ab4838e7e64088c457e995d7c55f4a216da873525fe5854ab41e"
+    },
+    {
+      "tick": 488,
+      "name": "frame-0061.png",
+      "colorHash": "41ec379c863f3fef864da48cffdd5b46221ac7667ee7201e845376ffc9194f5d"
+    },
+    {
+      "tick": 496,
+      "name": "frame-0062.png",
+      "colorHash": "fbfa6663f4c92f8b74a2e0af3cde3a4814c829fa91649f187632e392a8f944ed"
+    },
+    {
+      "tick": 504,
+      "name": "frame-0063.png",
+      "colorHash": "0851dbc97ffb86a97d7b03709a9d4a62b0f87f95163ae12e4dcc170174bb4b5c"
+    },
+    {
+      "tick": 512,
+      "name": "frame-0064.png",
+      "colorHash": "7ffb2bbb76aed4c94acebd637487e1927d169cb56cd7fefbad2cbfb904466e03"
+    },
+    {
+      "tick": 520,
+      "name": "frame-0065.png",
+      "colorHash": "507ea1b842a3fde03fb51cf129d46ec112552920feda452fa7a171fe5614bfc6"
+    },
+    {
+      "tick": 528,
+      "name": "frame-0066.png",
+      "colorHash": "b5887337bfeefdcf83fa1e0952305b80b12ed0a6519a55e412113b724a95125c"
+    },
+    {
+      "tick": 536,
+      "name": "frame-0067.png",
+      "colorHash": "345ba17b273115e3052f49c29869ea072266b2503adefac4ab1fb814fc9dec5a"
+    },
+    {
+      "tick": 544,
+      "name": "frame-0068.png",
+      "colorHash": "ed7f7a382fd058abcfa2a219d74dc97c72b13c6cb1a6c35bfbb99a20dcc0e510"
+    },
+    {
+      "tick": 552,
+      "name": "frame-0069.png",
+      "colorHash": "52a02047eded7e19498a53c2a4627b6636b36426e90cf89a1c07c853ae7c8c56"
+    },
+    {
+      "tick": 560,
+      "name": "frame-0070.png",
+      "colorHash": "839c36ff5429ef3e0894114bd0ae352d8a0c8cad0a46fd99e411fd11255e2feb"
+    },
+    {
+      "tick": 568,
+      "name": "frame-0071.png",
+      "colorHash": "9b88c224ad9e839f1443536bd99f100aa0dfa43e4a4308739d9f7004ae79dc68"
+    },
+    {
+      "tick": 576,
+      "name": "frame-0072.png",
+      "colorHash": "688f4b68b6869697a0cb10ff08046f51368d08dbd3d21e2861a62026658931a9"
+    },
+    {
+      "tick": 584,
+      "name": "frame-0073.png",
+      "colorHash": "0bea7f4e3182ae556698e41b05d7c29cc6665751227909437aab6f1e45676a7d"
+    },
+    {
+      "tick": 592,
+      "name": "frame-0074.png",
+      "colorHash": "f00e3c8a1113d6ccb4eeb488280e66650bd9e0b54e77f52ee3c7e61761e57104"
+    },
+    {
+      "tick": 600,
+      "name": "frame-0075.png",
+      "colorHash": "e7aedd96370bebd6c459963527b8a0121b3bbd2b9fe5cd101a883fefc85843ca"
+    },
+    {
+      "tick": 608,
+      "name": "frame-0076.png",
+      "colorHash": "3f72236edaccca8d1b2c8c7bd19458bef7555fe42a0b71c6de9e61bb9612d458"
+    },
+    {
+      "tick": 616,
+      "name": "frame-0077.png",
+      "colorHash": "98f273d2a004de6f464986006166842285c61ae3cddbfeb0303aed991711423f"
+    },
+    {
+      "tick": 624,
+      "name": "frame-0078.png",
+      "colorHash": "059430756633a62fc4f36ea163570b03dfb8f2bdf14cf467741b2fd4a92d2e30"
+    },
+    {
+      "tick": 632,
+      "name": "frame-0079.png",
+      "colorHash": "a38c12eae57068023a475a2f87fb79a2635ed2f8d5c44ff5f6899ea994a72e33"
+    },
+    {
+      "tick": 640,
+      "name": "frame-0080.png",
+      "colorHash": "545202bd40d28fec44f66f3bbf7f5fa71887c0578677aa677b87224b996d1a32"
+    },
+    {
+      "tick": 648,
+      "name": "frame-0081.png",
+      "colorHash": "61a6c71a2f9fdc2a123614ae7d5ac7b2e9754dbd9793472d907a6bfeb69901d1"
+    },
+    {
+      "tick": 656,
+      "name": "frame-0082.png",
+      "colorHash": "18ee2ad0aa278f32d4f97c18334eb98107e35ed1e2c2110b932177b13bbd29b5"
+    },
+    {
+      "tick": 664,
+      "name": "frame-0083.png",
+      "colorHash": "e50db66935a36bf84793d5ee0e972c59798f8b0169ad591e3d1b65d835faa693"
+    },
+    {
+      "tick": 672,
+      "name": "frame-0084.png",
+      "colorHash": "46660f3b87291ec3c30a4ddd8bd42639379ad7ec1fe1203b721fa4b9ad0cecd7"
+    },
+    {
+      "tick": 680,
+      "name": "frame-0085.png",
+      "colorHash": "47b06a9e66434405426a324696644b353cf7dd46b255235a7a7e6c7cf4baaed9"
+    },
+    {
+      "tick": 688,
+      "name": "frame-0086.png",
+      "colorHash": "2ee59515260c1460cec666388486f062c7305b6d6c5ad09d70985ef3d13e631d"
+    },
+    {
+      "tick": 696,
+      "name": "frame-0087.png",
+      "colorHash": "49c306702ab6cee575589b5741dce482a57cb1ebb36344e60955fa820e1edeb4"
+    },
+    {
+      "tick": 704,
+      "name": "frame-0088.png",
+      "colorHash": "000c4ddff31d639b8963b63f8653780e4ae253f05d71862aba1016229e911970"
+    },
+    {
+      "tick": 712,
+      "name": "frame-0089.png",
+      "colorHash": "bf4b0bccce6461a7095d34d27e98b6b89875fb70e7908ebcd1bf2888be5e7a55"
+    },
+    {
+      "tick": 720,
+      "name": "frame-0090.png",
+      "colorHash": "b0c923cbf29d951a94a07a6c5845a32ea28f036c1fdfbafd089d2fb1efad4433"
+    },
+    {
+      "tick": 728,
+      "name": "frame-0091.png",
+      "colorHash": "2e1c1af2631c5ae0dc951b2bca831dbb516e170dfae6e2f7c5742dcf846f770c"
+    },
+    {
+      "tick": 736,
+      "name": "frame-0092.png",
+      "colorHash": "29f70603e500773a23ab6dfa5d3402b2e7340ef7c6fd33a1920f781113834fff"
+    },
+    {
+      "tick": 744,
+      "name": "frame-0093.png",
+      "colorHash": "b0847eb293ebde875455115d0f1074bad190d68daf5c5af9b62b56e37842217c"
+    },
+    {
+      "tick": 752,
+      "name": "frame-0094.png",
+      "colorHash": "ae5998e22037566cf54412a42c6fdb62e149e07b5cf48582349bd6397a883bab"
+    },
+    {
+      "tick": 760,
+      "name": "frame-0095.png",
+      "colorHash": "667b2127f542a6eb7fe2cb0fb9339d2d1eb2f73e28eddc3cf837c44dd89bbf32"
+    },
+    {
+      "tick": 768,
+      "name": "frame-0096.png",
+      "colorHash": "9aee21ab8df1b2ee92d44474949563d5dc8cbb9b8e9983bbe0c107cd776a21ea"
+    },
+    {
+      "tick": 776,
+      "name": "frame-0097.png",
+      "colorHash": "df8a26fd726c69e77832c5a30a5d9d6ebb2dccc4dc56e1154fdd4a3be479dc74"
+    },
+    {
+      "tick": 784,
+      "name": "frame-0098.png",
+      "colorHash": "51481fb604931101a369fe41ad07ce835ca81d5612acf08f9944f24946302aa0"
+    },
+    {
+      "tick": 792,
+      "name": "frame-0099.png",
+      "colorHash": "b572e65541cb723fcce4a3e3dad9423aa205165338c4c925cdd17b92dee78dea"
+    },
+    {
+      "tick": 800,
+      "name": "frame-0100.png",
+      "colorHash": "ad4169a776c3a52ce07f900d656be72009df483f460cc2320540ec3b612bf627"
+    },
+    {
+      "tick": 808,
+      "name": "frame-0101.png",
+      "colorHash": "e280901cce2312c45d3c28982d805febcf598aea8f3b136b211885ef9816e1d7"
+    },
+    {
+      "tick": 816,
+      "name": "frame-0102.png",
+      "colorHash": "6f8b67d4c0036746fae26a11e08c299811f3d931cc272ca2efe5c21302208296"
+    },
+    {
+      "tick": 824,
+      "name": "frame-0103.png",
+      "colorHash": "4543f98acd393a9d5af3636d6cfca0057fa12bf1f405355967be9394d3cbd34c"
+    },
+    {
+      "tick": 832,
+      "name": "frame-0104.png",
+      "colorHash": "3feb47217c3dbd8be832918100daa66bd53c7cb2ada289655708ec1d4b57ca7b"
+    },
+    {
+      "tick": 840,
+      "name": "frame-0105.png",
+      "colorHash": "669b77ec0ac67ccae00979d4127542ab23f0d37890140796488602cd118fda66"
+    },
+    {
+      "tick": 848,
+      "name": "frame-0106.png",
+      "colorHash": "eb769ed4ed008c0a3b2edf4ebeed6db3e47d1028ef62db3cf22b46a8c891144e"
+    },
+    {
+      "tick": 856,
+      "name": "frame-0107.png",
+      "colorHash": "8ac228295ae167df7bd6ffab5ed1a1d3128080fed32eee57accd48d8da032ab6"
+    },
+    {
+      "tick": 864,
+      "name": "frame-0108.png",
+      "colorHash": "81704a8a4c770c70efd91d9884948e7bfec218d476dc9346b0e42e694bfc5543"
+    },
+    {
+      "tick": 872,
+      "name": "frame-0109.png",
+      "colorHash": "a1b3362efabb1bc3b8a29e601c942fa7f990e6685d08016c15bed418c1991c57"
+    },
+    {
+      "tick": 880,
+      "name": "frame-0110.png",
+      "colorHash": "d32b2420a2a3f19b90869c94be13c88c65ffbbc9e18c92aedd8029ad03ee67c1"
+    },
+    {
+      "tick": 888,
+      "name": "frame-0111.png",
+      "colorHash": "94ea4a9ff400c63d66f23144f76e6d517da73e4de384bf47d5bb33ef5474da19"
+    },
+    {
+      "tick": 896,
+      "name": "frame-0112.png",
+      "colorHash": "ed32c89256f7f812985ca62021b48cc22ce842275cab8fef70d9005cac1f6a34"
+    },
+    {
+      "tick": 904,
+      "name": "frame-0113.png",
+      "colorHash": "614ea40f10143e8a84a9e9a2cb767c33b42f691a6b7737b611121dc2844d6176"
+    },
+    {
+      "tick": 912,
+      "name": "frame-0114.png",
+      "colorHash": "b6850f3f3dd2f07a6e038cba91379cff0934db2b7fc51357049c7a9e9aedd48d"
+    },
+    {
+      "tick": 920,
+      "name": "frame-0115.png",
+      "colorHash": "e5d4f045755aa83ab903f5fbec9158a8927ffdeb192df0dc8aeb1bf52e68a9f8"
+    },
+    {
+      "tick": 928,
+      "name": "frame-0116.png",
+      "colorHash": "c81b1d8f67184e56a948a24e610a7aad825df05f14c9a56c9a1f7e417983ee31"
+    },
+    {
+      "tick": 936,
+      "name": "frame-0117.png",
+      "colorHash": "a9037098e9fea839f8753ff917dc969dfdcacff74167be9235cc36807c93cc48"
+    },
+    {
+      "tick": 944,
+      "name": "frame-0118.png",
+      "colorHash": "a2ff1505bc1331bf05863c6bcf7538bf817a43b058c0e2201d81ef41c903520d"
+    },
+    {
+      "tick": 952,
+      "name": "frame-0119.png",
+      "colorHash": "31938b6a65af2aeafb671f8101aac31319c92a590e066d90d3a1e030c0d83865"
+    },
+    {
+      "tick": 960,
+      "name": "frame-0120.png",
+      "colorHash": "a5eafec152cc048756a6dec681ab484172c299b1fb8a1510992480cedc618dbe"
+    },
+    {
+      "tick": 968,
+      "name": "frame-0121.png",
+      "colorHash": "f0742a7d4c24e6f1fa030d3d4f29d0385d71defbb719693bc9cb8aab34238d3c"
+    },
+    {
+      "tick": 976,
+      "name": "frame-0122.png",
+      "colorHash": "5817e2d04f94e2c372f404fd4968ff78fed58e09b94bf6be92a64877e772bfeb"
+    },
+    {
+      "tick": 984,
+      "name": "frame-0123.png",
+      "colorHash": "259ea2a16b372d438f4112ab4799a15d3bd9b5f81e4024bab0853fd5fa6fa17d"
+    },
+    {
+      "tick": 992,
+      "name": "frame-0124.png",
+      "colorHash": "62431698462e20fc9f384bbc94356b4110723ceb8048a979cb39da68de7799dd"
+    },
+    {
+      "tick": 1000,
+      "name": "frame-0125.png",
+      "colorHash": "c12208c190ade3b1bf613b06e593d2217b2d9641a6d2abd9b8c44a963641ccb5"
+    },
+    {
+      "tick": 1008,
+      "name": "frame-0126.png",
+      "colorHash": "d9ab9d0ccca8d2eba74045972781cacd651f1a136f959a7e492a47dc8cba6b08"
+    },
+    {
+      "tick": 1016,
+      "name": "frame-0127.png",
+      "colorHash": "e19fcd6b42a3f4d69ff43fd3e00f4dba4cb407a9b986dd8907e6f68a7dca035a"
+    },
+    {
+      "tick": 1024,
+      "name": "frame-0128.png",
+      "colorHash": "8f5bbb0655b3d232731c424a755c135292b28c515fc3e1a693aa516a9dc4535a"
+    },
+    {
+      "tick": 1032,
+      "name": "frame-0129.png",
+      "colorHash": "0f016258274e4f81be104be2198c8541384c110332f58446544aeba118589c8e"
+    },
+    {
+      "tick": 1040,
+      "name": "frame-0130.png",
+      "colorHash": "feb81b6f573c0fe653b478ed2443cc292d7fd51116ffc2e338d8ff5c9a66d4aa"
+    }
+  ],
+  "rawReceipt": {
+    "artifactPath": "artifacts/river-observation-20261018/gpu-final4/life/receipt.json",
+    "sha256": "f126671098f853631efb851e8741c5cbd6a7ab6fa89914b2f1976c77aa3b67cc",
+    "omittedFields": [
+      "records[].state"
+    ],
+    "recordCount": 131
+  }
+}

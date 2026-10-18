@@ -1,0 +1,43 @@
+{
+  "scope": "Actual Chrome UI functional checks; not a human learning or fun study",
+  "status": "passed",
+  "checks": [
+    {
+      "name": "three fish and post-water reticle render",
+      "passed": true
+    },
+    {
+      "name": "cues-b layout selection applies through shared C# command",
+      "passed": true
+    },
+    {
+      "name": "Space and Backspace edit notes without changing playback",
+      "passed": true
+    },
+    {
+      "name": "return and next layout preserve notes and previous result",
+      "passed": true
+    },
+    {
+      "name": "unaccepted appearance rejects starting trial",
+      "passed": true
+    },
+    {
+      "name": "record-b selects individual records",
+      "passed": true
+    },
+    {
+      "name": "dispose reclaims GPU resources",
+      "passed": true
+    },
+    {
+      "name": "published owner-private version opens comparative UI",
+      "passed": true
+    }
+  ],
+  "humanEvaluation": {
+    "status": "not-performed",
+    "participants": null,
+    "funImproved": null
+  }
+}

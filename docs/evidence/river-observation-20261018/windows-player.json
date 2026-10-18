@@ -1,0 +1,52 @@
+{
+  "status": "passed",
+  "failure": null,
+  "results": [
+    {
+      "name": "player starts from owned Cook products without authoring session",
+      "passed": true
+    },
+    {
+      "name": "Save and Restore use separate user-data directory",
+      "passed": true
+    },
+    {
+      "name": "new game schema never overwrites the older Windows save",
+      "passed": true
+    },
+    {
+      "name": "matching legacy save remains readable before its first scoped save",
+      "passed": true
+    },
+    {
+      "name": "cooked night preview connects without compiler",
+      "passed": true
+    },
+    {
+      "name": "cooked revert reconnects day",
+      "passed": true
+    },
+    {
+      "name": "player revert keeps exact 1080p pixels",
+      "passed": true
+    },
+    {
+      "name": "uncooked edit rejected without loading a compiler",
+      "passed": true
+    },
+    {
+      "name": "standalone game reaches goal with exact reference Save",
+      "passed": true
+    },
+    {
+      "name": "standalone ordinary frames transfer zero CPU image bytes and perform zero Cook",
+      "passed": true
+    }
+  ],
+  "reclaimed": true,
+  "cookCount": 0,
+  "ordinaryFrames": 194,
+  "install": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\lantern-trail-gpu-view\\artifacts\\river-observation-20261018\\player-final4\\player\\",
+  "data": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\lantern-trail-gpu-view\\artifacts\\river-observation-20261018\\player-data4\\verification\\7a57ad9932d648ac922d183b45f50cd1",
+  "scope": "Self-contained Windows CoreCLR player, no engine root or source lookup"
+}

@@ -16,6 +16,8 @@ public sealed class RiverDisturbance
 public sealed class RiverHabitat
 {
     public RiverRock[] Rocks {get;}
+    public uint InitialSeed {get;}
+    public int[] FoodLanes {get;}
     public RiverFood[] Food {get;}=Enumerable.Range(0,8).Select(_=>new RiverFood()).ToArray();
     public RiverDisturbance[] Disturbances {get;}=Enumerable.Range(0,6).Select(_=>new RiverDisturbance()).ToArray();
     public RiverPoint[] SurfaceDrift {get;}=new RiverPoint[36];
@@ -24,10 +26,12 @@ public sealed class RiverHabitat
     public int NextFoodTick {get;internal set;}=150;
     public int FoodSerial {get;internal set;}=1;
     public int DisturbanceSerial {get;internal set;}
-    public RiverHabitat(RiverRock[] rocks,uint seed=37)
+    public RiverHabitat(RiverRock[] rocks,uint seed=37,int[]? foodLanes=null)
     {
-        Rocks=rocks;RandomState=seed==0?37:seed;
-        Food[0].Active=true;Food[0].Id=1;Food[0].Position=Food[0].Previous=new(850,-150,950);
+        Rocks=rocks;InitialSeed=seed==0?37:seed;RandomState=InitialSeed;
+        FoodLanes=foodLanes?.ToArray()??[850];
+        if(FoodLanes.Length is <1 or >3||FoodLanes.Any(x=>Math.Abs(x)>2300))throw new ArgumentException("FOOD_LANES");
+        Food[0].Active=true;Food[0].Id=1;Food[0].Position=Food[0].Previous=new(FoodLanes[0],-150,950);
         for(int i=0;i<SurfaceDrift.Length;i++)SurfaceDrift[i]=new(-2700+(i%6)*1020+((i*73)%311),0,-2350+(i/6)*1000+((i*137)%427));
     }
     internal uint NextRandom(){uint x=RandomState;x^=x<<13;x^=x>>17;x^=x<<5;return RandomState=x;}
@@ -49,7 +53,7 @@ public sealed class RiverHabitat
         if(FoodEnabled&&tick>=NextFoodTick)
         {
             var f=Food.FirstOrDefault(f=>!f.Active);
-            if(f is not null){f.Id=++FoodSerial;f.Age=0;f.Active=true;f.Position=f.Previous=new(720+(int)(NextRandom()%360),-140,2600);}
+            if(f is not null){f.Id=++FoodSerial;f.Age=0;f.Active=true;f.Position=f.Previous=new(FoodLanes[(FoodSerial-1)%FoodLanes.Length]-130+(int)(NextRandom()%260),-140,2600);}
             NextFoodTick=checked((int)tick+210+(int)(NextRandom()%140));
         }
         foreach(var f in Food)if(f.Active)
