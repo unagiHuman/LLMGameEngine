@@ -1,0 +1,117 @@
+{
+  "date": "2026-10-18",
+  "scope": "Standalone HTML/Canvas 2D prototype in PR #12; engine and 3D River Spear unchanged",
+  "sourceSha256": "823193a36191ef100d430461d562331140a2b53aef0dc469f78264a7c475446d",
+  "tests": {
+    "status": "passed",
+    "checks": 35,
+    "file": "habits-node.json",
+    "coverage": [
+      "screen-space input and independent aim",
+      "delayed thrust and relative sweep",
+      "world footsteps/ripples, quiet movement, sound propagation and rock attenuation",
+      "shared heading/range/occlusion for player and food",
+      "all authored refuge pairs navigable; no teleport or escape game-over",
+      "quiet recovery and renewed feeding; fresh threat needed to relocate again",
+      "fixed 30/60/144 FPS equality",
+      "debug and mute independent of simulation",
+      "audio stop/mute/restart lifecycle"
+    ]
+  },
+  "publication": {
+    "url": "https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear-minimal/",
+    "siteSourceCommit": "dd062c559137fd20902b4dd2aa0f6dd4009932d9",
+    "deployment": "appgdep_6ad493c40b34819199cb27dd40ca7dc2",
+    "status": "succeeded",
+    "audience": "Existing owner-only, preserved",
+    "otherSiteFilesByteIdentical": 162
+  },
+  "browser": {
+    "surface": "Real Chrome, published HTTPS final source, actual keyboard and UI controls",
+    "activeAfterRetreat": true,
+    "seconds": 22.067,
+    "finalFishState": "hold",
+    "events": [
+      {
+        "tick": 156,
+        "at": 1.3,
+        "type": "fish_feeding",
+        "food": 1
+      },
+      {
+        "tick": 232,
+        "at": 1.93,
+        "type": "food_eaten",
+        "id": 1
+      },
+      {
+        "tick": 954,
+        "at": 7.95,
+        "type": "fish_feeding",
+        "food": 6
+      },
+      {
+        "tick": 1030,
+        "at": 8.58,
+        "type": "food_eaten",
+        "id": 6
+      },
+      {
+        "tick": 1242,
+        "at": 10.35,
+        "type": "fish_spooked",
+        "reason": "footstep",
+        "distance": 101,
+        "blocking": false,
+        "refuge": 3,
+        "destination": {
+          "x": 237,
+          "y": 216
+        }
+      },
+      {
+        "tick": 1496,
+        "at": 12.47,
+        "type": "fish_refuge",
+        "refuge": 3
+      },
+      {
+        "tick": 1934,
+        "at": 16.12,
+        "type": "fish_recovered",
+        "refuge": 3
+      },
+      {
+        "tick": 2161,
+        "at": 18.01,
+        "type": "fish_feeding",
+        "food": 13
+      },
+      {
+        "tick": 2184,
+        "at": 18.2,
+        "type": "food_eaten",
+        "id": 13
+      }
+    ],
+    "audio": "Web Audio running during play and suspended on pause observed; subjective sound quality untested",
+    "senses": "Default off; toggle and clipped cone/propagating rings confirmed visually",
+    "screenshot": "habits-senses.jpg",
+    "consoleErrorsOrWarnings": 0,
+    "rawEvidence": "root artifacts/river-habits-20261018/published-approach.json and published-recovery.json"
+  },
+  "preservation": {
+    "headUnchanged": true,
+    "indexUnchanged": true,
+    "allPreviousStatusEntriesRetained": true,
+    "beforeCount": 619,
+    "afterCount": 621,
+    "newEntries": 2
+  },
+  "limitations": [
+    "Human enjoyment and learning of fish habits not evaluated",
+    "Real touch hardware not tested",
+    "Game acoustic/vision model is authored, not biological measurement",
+    "No C# or GPU engine build required or run for this standalone prototype"
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "status": "passed",
+  "scope": "Node VM + mock Canvas; browser, touch hardware and fun are separate",
+  "humanEvaluation": "not-performed",
+  "checks": [
+    {
+      "name": "start, fixed clock, movement and readable telemetry",
+      "passed": true
+    },
+    {
+      "name": "quiet movement is slower for the same duration",
+      "passed": true
+    },
+    {
+      "name": "player cannot cross the rock footprint",
+      "passed": true
+    },
+    {
+      "name": "the rock blocks sight and the first spear contact",
+      "passed": true
+    },
+    {
+      "name": "click never instantly catches; aim is frozen and moving tip catches later",
+      "passed": true
+    },
+    {
+      "name": "finite reach cannot catch a distant fish",
+      "passed": true
+    },
+    {
+      "name": "recovery prevents an extra thrust",
+      "passed": true
+    },
+    {
+      "name": "right mouse and repeated Space do not shoot",
+      "passed": true
+    },
+    {
+      "name": "pause and focus loss clear pending/held input and freeze time",
+      "passed": true
+    },
+    {
+      "name": "30, 60 and 144 render FPS produce identical simulation",
+      "passed": true
+    },
+    {
+      "name": "reactive/calm use the same untouched starting environment and far feeding",
+      "passed": true
+    },
+    {
+      "name": "reactive fish warn and retreat from a noisy visible approach",
+      "passed": true
+    },
+    {
+      "name": "relative segment catches a fast crossing fish without tunnelling",
+      "passed": true
+    },
+    {
+      "name": "reset and mode switch retain interrupted attempts with a bounded history",
+      "passed": true
+    },
+    {
+      "name": "90 seconds ends once and produces a timeout record",
+      "passed": true
+    },
+    {
+      "name": "touch chooses aim without firing and the jab button fires once",
+      "passed": true
+    },
+    {
+      "name": "cancelling the movement stick releases movement",
+      "passed": true
+    },
+    {
+      "name": "all WASD/arrows move in screen directions independently of mouse aim",
+      "passed": true
+    },
+    {
+      "name": "moving the mouse while idle does not rotate the body",
+      "passed": true
+    },
+    {
+      "name": "an obstructed direction reports why movement stopped",
+      "passed": true
+    },
+    {
+      "name": "actual vision uses heading, range and the same rock occlusion as the overlay",
+      "passed": true
+    },
+    {
+      "name": "walking emits finite world ripples; blocked input and mouse movement do not",
+      "passed": true
+    },
+    {
+      "name": "quiet walking creates weaker, shorter-reaching disturbances",
+      "passed": true
+    },
+    {
+      "name": "a rear water sound is perceived after propagation; no omniscient click detection",
+      "passed": true
+    },
+    {
+      "name": "a rock attenuates water sound without pretending to make it inaudible",
+      "passed": true
+    },
+    {
+      "name": "spotted fish relocate around rocks and recover instead of ending the game",
+      "passed": true
+    },
+    {
+      "name": "every authored refuge has a collision-free route to every other refuge",
+      "passed": true
+    },
+    {
+      "name": "ongoing disturbances delay recovery, then quiet lets the same fish feed again",
+      "passed": true
+    },
+    {
+      "name": "drifting food produces observable turn, forage, consume, return and upstream holding",
+      "passed": true
+    },
+    {
+      "name": "debug visibility and muted audio never alter a fixed input result",
+      "passed": true
+    },
+    {
+      "name": "food, stimuli and retirement are identical at 30/60/144 display FPS",
+      "passed": true
+    },
+    {
+      "name": "food sources and drift are river features, not retargeted to a hidden fish",
+      "passed": true
+    },
+    {
+      "name": "water audio is bounded and stopped by pause, mute and restart",
+      "passed": true
+    },
+    {
+      "name": "food is detected within the displayed vision, not through the back of the head",
+      "passed": true
+    },
+    {
+      "name": "residual alarm alone does not trigger another relocation after reaching refuge",
+      "passed": true
+    }
+  ]
+}
