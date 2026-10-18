@@ -29,3 +29,9 @@
 不採用の試作はartifactsに保持した。v1の不透明disk、v2の複数premultipliedによる既存契約拒否、v3の半透明帯、v4のsubstrate coat／格子模様、v7の規則的な白い網、v8のnoise格子は品質の完成例にしない。最終は共通Color合成と連続した複数波の法線である。
 
 初見の人と原則を知る人の比較試遊は未実施。「理由を持つ行動の実装」と「人が学んで獲れる遊び」は分ける。GPU速度・安定60FPSも今回認証しない。
+
+## レビュー用の固定証拠
+
+[実近景](../docs/evidence/river-fish-life-20261018/near.png)／[実全景](../docs/evidence/river-fish-life-20261018/overview.png)／[条件と検証結果](../docs/evidence/river-fish-life-20261018/evidence.json)を同梱した。
+
+本人限定の既存試遊Siteは https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear/index.html 。Site source `95015461e390703f2e38275fabf72640bf256587` を公開成功、ゲームのWeb source hashは `46d4f0837439499bf7209b646c00356a09619a31f5c542e4a1f3cba4da07785f`。他の2作品と公開範囲は維持した。
