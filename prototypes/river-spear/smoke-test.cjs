@@ -30,6 +30,15 @@ check('reset and mode switch retain interrupted attempts with a bounded history'
 check('90 seconds ends once and produces a timeout record',()=>{const h=harness();h.start(true);h.frames(360,250);assert.equal(h.w.tick,10800);assert(h.w.ended);assert.equal(h.win.test.metrics().at(-1).outcome,'timeout');h.frames(10);assert.equal(h.win.test.metrics().length,1);});
 check('touch chooses aim without firing and the jab button fires once',()=>{const h=harness();h.start(true);h.elements.river.handlers.pointerdown({button:0,pointerType:'touch',clientX:300,clientY:420,preventDefault(){}});h.frames(1);assert.equal(h.w.attempts,0);h.elements.jab.onclick();h.elements.jab.onclick();h.frames(1);assert.equal(h.w.attempts,1);});
 check('cancelling the movement stick releases movement',()=>{const h=harness();h.start(true);const s=h.elements.stick.handlers;s.pointerdown({pointerId:7,clientX:900,clientY:270,preventDefault(){}});h.frames(10);assert(h.w.player.x>160);s.pointercancel({pointerId:7});const x=h.w.player.x;h.frames(10);assert.equal(h.w.player.x,x);});
+check('all WASD/arrows move in screen directions independently of mouse aim',()=>{
+ for(const [key,dx,dy] of [['KeyW',0,-1],['ArrowUp',0,-1],['KeyS',0,1],['ArrowDown',0,1],['KeyA',-1,0],['ArrowLeft',-1,0],['KeyD',1,0],['ArrowRight',1,0]])for(const [ax,ay] of [[800,50],[50,500],[800,500]]){
+  const h=harness();h.start(true);h.point(ax,ay);const p={...h.w.player};h.key(key);h.frames(6);h.up(key);
+  const x=h.w.player.x-p.x,y=h.w.player.y-p.y;assert(dx?x*dx>0:Math.abs(x)<1e-8);assert(dy?y*dy>0:Math.abs(y)<1e-8);
+  assert(Math.abs(Math.cos(h.w.player.facing)-dx)<1e-8);assert(Math.abs(Math.sin(h.w.player.facing)-dy)<1e-8);
+ }
+});
+check('moving the mouse while idle does not rotate the body',()=>{const h=harness();h.start(true);h.key('KeyW');h.frames(6);h.up('KeyW');const facing=h.w.player.facing;h.point(900,500);h.frames(6);assert.equal(h.w.player.facing,facing);assert.equal(h.w.player.moving,false);});
+check('an obstructed direction reports why movement stopped',()=>{const h=harness();h.start(true);Object.assign(h.w.player,{x:284.9,y:280});h.key('KeyD');h.frames(2);assert(h.w.player.blocked);assert(h.elements['direction-hud'].textContent.includes('停止'));});
 const report={status:'passed',scope:'Node VM + mock Canvas; browser, touch hardware and fun are separate',humanEvaluation:'not-performed',checks:results};
 if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify(report,null,2)+'\n');
 console.log('PASS: '+results.length+' meaningful input/simulation boundary checks');

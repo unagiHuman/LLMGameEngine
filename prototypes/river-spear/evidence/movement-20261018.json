@@ -1,0 +1,74 @@
+{
+  "date": "2026-10-18",
+  "base": "5b6a595",
+  "request": "top-down screen-relative movement",
+  "htmlSha256": "16644bc0ca9ad02dd9a2e09a807377977d85c6d94fc1eeefdd381c1b9cc79848",
+  "mapping": {
+    "W/Up": "screen up",
+    "S/Down": "screen down",
+    "A/Left": "screen left",
+    "D/Right": "screen right"
+  },
+  "body": "faces actual travel; mouse changes arms/spear only",
+  "nodeChecks": 20,
+  "browser": {
+    "scope": "Actual Chrome keyboard input; screen directions",
+    "checks": {
+      "up": {
+        "x": 160,
+        "y": 341.4999999999998,
+        "r": 17,
+        "facing": -1.5707963267948966,
+        "moving": false,
+        "blocked": false
+      },
+      "left": {
+        "x": 81.49999999999977,
+        "y": 341.4999999999998,
+        "r": 17,
+        "facing": 3.141592653589793,
+        "moving": false,
+        "blocked": false
+      },
+      "down": {
+        "x": 81.49999999999977,
+        "y": 420,
+        "r": 17,
+        "facing": 1.5707963267948966,
+        "moving": false,
+        "blocked": false
+      },
+      "right": {
+        "x": 160,
+        "y": 420,
+        "r": 17,
+        "facing": 0,
+        "moving": false,
+        "blocked": false
+      }
+    },
+    "mouseAfterRight": "canvas click while paused; facing remains right"
+  },
+  "site": {
+    "sourceCommit": "fc0fbe62244d86604ed4f11f4be98eb3bf3d2c1a",
+    "deploymentId": "appgdep_6ad48d70e3048191aba9550d0a8fe70c",
+    "status": "succeeded",
+    "audience": "owner-only unchanged",
+    "url": "https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear-minimal/",
+    "otherFilesUnchanged": 162
+  },
+  "rootChangesPreserved": {
+    "beginning": 614,
+    "current": 617,
+    "beginningStatusesRetained": true,
+    "concurrentAdditions": [
+      "?? assets/showcase/sunset-ocean/README.md",
+      "?? assets/showcase/sunset-ocean/ai-sample.json",
+      "?? assets/showcase/sunset-ocean/make-preview.py"
+    ]
+  },
+  "files": {
+    "movement-node.json": "0143ac28369830bfdf6f11bac1b07a5fa23f58730de11d97f5314552450d9cb6",
+    "movement.jpg": "37e89da1a3d857b42aa8b34b60b0f8f0dc03b6bade3f41907ebd2236e8243d4f"
+  }
+}

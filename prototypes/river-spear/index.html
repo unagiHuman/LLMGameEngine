@@ -43,13 +43,14 @@ button:hover{background:#23505a}button.primary{color:#12232a;background:var(--ac
 <div class="top"><div><h1>川の狩人 <span style="font-size:.43em;color:#aed4ce">清流の一匹</span></h1><p class="sub">観察する。気づかれずに近づく。魚の次の動きを読む。</p></div><div class="pills"><span class="pill">2D・1画面</span><span class="pill">魚1匹</span><span class="pill">約90秒/回</span></div></div>
 <div id="river-wrap">
 <canvas id="river" tabindex="0" width="960" height="540" aria-label="川のモリ突きゲーム"></canvas>
-<div class="hud"><span>残り <b id="time">90.0</b>秒</span><span>突き <b id="tries">0</b>回</span><span>獲物 <b id="caught">0</b>匹</span><span id="mode-hud">魚の警戒 ON</span><span id="movement-hud">足音：停止</span></div>
+<div class="hud"><span>残り <b id="time">90.0</b>秒</span><span>突き <b id="tries">0</b>回</span><span>獲物 <b id="caught">0</b>匹</span><span id="mode-hud">魚の警戒 ON</span><span id="movement-hud">足音：停止</span><span id="direction-hud">移動：停止</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="stick" aria-label="移動スティック"><div id="nub"></div></div><button id="jab" aria-label="モリを突く">突く</button>
-<div id="intro" class="overlay"><div class="modal"><h2>そこに魚がいる。</h2><p>岩陰と水音を利用して魚に近づこう。魚は水の振動や姿に反応する。焦って歩くと逃げられる。</p><p><b>PC：</b>WASD / 矢印で移動、Shiftで静かに進む。マウスで狙い、クリック／Spaceで突く。Pで停止、Rで再挑戦。<br><b>スマホ：</b>左のスティックで移動、右の「突く」。画面をタップして狙う方向を決める。</p><button class="primary" id="start">川に入る</button></div></div>
+<div id="intro" class="overlay"><div class="modal"><h2>そこに魚がいる。</h2><p>岩陰と水音を利用して魚に近づこう。魚は水の振動や姿に反応する。焦って歩くと逃げられる。</p><p><b>PC：</b>W↑ / A← / S↓ / D→・矢印キーで画面の上下左右へ移動。Shiftで静かに進む。マウスで狙い、クリック／Spaceで突く。Pで停止、Rで再挑戦。<br><b>スマホ：</b>左のスティックで移動、右の「突く」。画面をタップして狙う方向を決める。</p><button class="primary" id="start">川に入る</button></div></div>
 <div id="end" class="overlay hidden"><div class="modal"><h2 id="end-title"></h2><p id="end-message"></p><button class="primary" id="again">もう一度挑戦</button></div></div>
 </div>
 <div class="controls"><div class="set"><button id="mode-on" class="chosen">警戒する魚</button><button id="mode-off">警戒しない魚（比較）</button></div><div class="set"><button id="pause" disabled>一時停止（P）</button><span id="play-state" role="status"></span><button id="reset">同じ条件でやり直す（R）</button><button id="report">記録を表示</button><button id="export">記録を保存</button></div></div>
+<p class="sub" id="movement-help">移動：W ↑ ／ A ← ／ S ↓ ／ D →（画面の向き）・矢印キーも同じ。マウスはモリの照準。</p>
 <div class="notes"><div><h3>この試作で確かめること</h3><p>① 魚の位置・向き・泳ぐリズムを観察したくなるか。② 岩陰から忍び寄る選択に意味があるか。③ 失敗理由が分かり「次はこうする」と考えるか。<b>警戒する魚／しない魚</b>を切り替えて比較できる。</p></div><div><h3>意図的に作らないもの</h3><p>広い川、魚種集め、装備強化、調理、物語、写実的な水流物理。命中時の派手な報酬より、魚の行動が読めることを優先する。</p></div></div>
 <details id="metrics" style="margin-top:14px;display:none"><summary>プレイ記録（開発・テスト用）</summary><pre id="metrics-json" style="white-space:pre-wrap;word-break:break-word;font-size:12px;background:#0d2931;padding:14px;border-radius:8px"></pre></details>
 <p class="fine">このプロトタイプはゲームの楽しさを検証するための独立した実験です。現実の河川でのモリ・ヤスの使用には場所・魚種・期間などの規制があるため、本ゲームは実地での採捕を推奨しません。</p>
@@ -75,14 +76,14 @@ function circleBetween(a,b,c,rad){let vx=b.x-a.x,vy=b.y-a.y,l=vx*vx+vy*vy||1;
 function covered(a,b){return stones.some(s=>circleBetween(a,b,s,s.r+7));}
 function trace(msg,duration=2.1){$('toast').textContent=msg;$('toast').classList.add('show');toastUntil=performance.now()/1000+duration;}
 function record(type,details={}){if(!world)return;if(world.events.length===2048){world.events.shift();world.droppedEvents=(world.droppedEvents??0)+1;}world.events.push({tick:world.tick,at:+world.t.toFixed(2),type,...details});}
-function clearInput(){keys.clear();joy={x:0,y:0};pendingStrike=null;stickPointer=null;$('nub').style.transform='';}
+function clearInput(){keys.clear();joy={x:0,y:0};pendingStrike=null;stickPointer=null;$('nub').style.transform='';if(world){world.player.moving=false;world.player.blocked=false;}$('direction-hud').textContent='移動：停止';}
 function summary(outcome,reason){return {run:totalRuns,seed:1039,mode:world.mode,outcome,reason,ticks:world.tick,seconds:+world.t.toFixed(3),attempts:world.attempts,caught:world.caught,sneakSeconds:+world.sneakTime.toFixed(3),fastSeconds:+world.fastTime.toFixed(3),closeSeconds:+world.closeTime.toFixed(3),waitSeconds:+world.waitTime.toFixed(3),droppedEvents:world.droppedEvents??0,events:world.events,path:world.path};}
 function archive(outcome,reason){metrics.push(summary(outcome,reason));if(metrics.length>24){metrics.shift();droppedRuns++;}}
 function begin(reason='restart'){
  if(world&&!world.ended)archive('interrupted',reason);
  clearInput();paused=false;accumulator=0;last=performance.now();totalRuns++;const r=random(1039);world={
  tick:0,t:0,ended:false,mode,events:[],path:[],attempts:0,caught:0,closeTime:0,sneakTime:0,fastTime:0,waitTime:0,
- player:{x:160,y:420,r:17},fish:{x:669,y:260,homeX:669,homeY:260,dir:-Math.PI/2,phase:0,alert:0,state:'patrol',fleeTime:0,alive:true},
+ player:{x:160,y:420,r:17,facing:-Math.PI/2,moving:false,blocked:false},fish:{x:669,y:260,homeX:669,homeY:260,dir:-Math.PI/2,phase:0,alert:0,state:'patrol',fleeTime:0,alive:true},
  sparks:[],waterOffset:r()*1000,shot:null,pendingOutcome:null
  };active=true;$('intro').classList.add('hidden');$('end').classList.add('hidden');$('pause').disabled=false;$('pause').textContent='一時停止（P）';$('play-state').textContent='プレイ中';$('time').textContent='90.0';$('tries').textContent='0';$('caught').textContent='0';$('mode-hud').textContent=mode==='reactive'?'魚の警戒 ON':'魚の警戒 OFF';aim={x:world.fish.x,y:world.fish.y};record('start',{mode});trace('魚の位置と泳ぎ方を観察しよう',2.6);canvas.focus({preventScroll:true});
 }
@@ -106,6 +107,11 @@ function movePlayer(dt){const p=world.player;let x=0,y=0;
  const sneak=keys.has('ShiftLeft')||keys.has('ShiftRight')||(magnitude(joy.x,joy.y)<.55&&magnitude(joy.x,joy.y)>.01);
  const speed=sneak?65:157,old={x:p.x,y:p.y};travel(p,x*speed*dt,y*speed*dt,p.r);
  const moved=distance(old,p)>.001;world[moved?(sneak?'sneakTime':'fastTime'):'waitTime']+=dt;
+ const dx=p.x-old.x,dy=p.y-old.y;p.moving=moved;p.blocked=magnitude(x,y)>.02&&!moved;
+ if(moved)p.facing=Math.atan2(dy,dx);
+ const sx=Math.abs(dx)<.001?0:Math.sign(dx),sy=Math.abs(dy)<.001?0:Math.sign(dy);
+ const arrow=sy<0?(sx<0?'↖':sx>0?'↗':'↑'):sy>0?(sx<0?'↙':sx>0?'↘':'↓'):sx<0?'←':sx>0?'→':'';
+ $('direction-hud').textContent=p.blocked?'移動：岩・岸で停止':moved?'移動：'+arrow:'移動：停止';
  $('movement-hud').textContent=moved?(sneak?'足音：静か':'足音：通常'):'足音：停止';
  return {moved,sneak,speed};
 }
@@ -206,14 +212,22 @@ function drawFish(f,t){if(!f.alive)return;
  g.strokeStyle='#e4f9dd87';g.lineWidth=1;g.beginPath();g.moveTo(-13,0);g.lineTo(18,0);g.stroke();g.restore();
  if(alert&&!fl){g.strokeStyle='#e7d89f8a';g.lineWidth=2;g.beginPath();g.arc(f.x,f.y,34+4*Math.sin(t*12),0,Math.PI*2);g.stroke();}
 }
-function drawPlayer(p,t){g.save();g.translate(p.x,p.y);let a=Math.atan2(aim.y-p.y,aim.x-p.x);g.rotate(a);
- g.fillStyle='#10364a99';g.beginPath();g.ellipse(8,7,22,17,0,0,Math.PI*2);g.fill();
- g.fillStyle='#1d4352';g.fillRect(-19,-13,18,10);g.fillRect(-19,4,18,10);
- g.fillStyle='#e9b879';g.beginPath();g.arc(7,0,12,0,Math.PI*2);g.fill();
- g.fillStyle='#d97843';g.fillRect(-7,-13,17,26);g.fillStyle='#f4c889';g.fillRect(7,-16,14,6);g.fillRect(7,10,14,6);
- g.fillStyle='#2a4348';g.beginPath();g.arc(8,0,9,0,Math.PI*2);g.fill();
+function drawPlayer(p,t){g.save();g.translate(p.x,p.y);
+ // The body follows actual screen-space travel; only the arms and spear follow the mouse.
+ g.fillStyle='#10364a99';g.beginPath();g.ellipse(0,7,24,20,0,0,Math.PI*2);g.fill();
+ g.strokeStyle='#e9efc8aa';g.lineWidth=1.5;g.beginPath();g.arc(0,0,25,0,Math.PI*2);g.stroke();
+ g.save();g.rotate(p.facing);const step=p.moving?Math.sin(t*19)*4:0;
+ g.fillStyle='#1d4352';g.fillRect(-22+step,-12,18,9);g.fillRect(-22-step,3,18,9);
+ g.fillStyle='#e9b879';g.beginPath();g.arc(9,0,11,0,Math.PI*2);g.fill();
+ g.fillStyle='#d97843';g.fillRect(-8,-13,17,26);
+ g.fillStyle='#2a4348';g.beginPath();g.arc(10,0,8,0,Math.PI*2);g.fill();
+ if(p.moving){g.strokeStyle='#e8f6c7';g.lineWidth=2;g.beginPath();g.moveTo(27,-6);g.lineTo(34,0);g.lineTo(27,6);g.stroke();}
+ g.restore();
+ g.save();g.rotate(Math.atan2(aim.y-p.y,aim.x-p.x));
+ g.strokeStyle='#f4c889';g.lineWidth=5;g.beginPath();g.moveTo(3,-9);g.lineTo(17,-3);g.moveTo(3,9);g.lineTo(17,3);g.stroke();
  g.strokeStyle='#e5eee1aa';g.lineWidth=2;g.setLineDash([6,7]);g.beginPath();g.moveTo(20,0);g.lineTo(154,0);g.stroke();g.setLineDash([]);
- g.strokeStyle='#ad8160';g.lineWidth=3;g.beginPath();g.moveTo(11,0);g.lineTo(45,0);g.stroke();g.restore();}
+ g.strokeStyle='#ad8160';g.lineWidth=3;g.beginPath();g.moveTo(11,0);g.lineTo(45,0);g.stroke();g.restore();
+ g.font='12px system-ui';g.textAlign='center';g.fillStyle='#edf7dc';g.fillText('あなた',0,39);g.restore();}
 function drawShot(s){if(!s)return;
  const {x,y}=s.tip,n=norm(s.b.x-s.a.x,s.b.y-s.a.y);
  g.strokeStyle='#f5e1ae';g.lineWidth=4;g.beginPath();g.moveTo(s.a.x,s.a.y);g.lineTo(x,y);g.stroke();
