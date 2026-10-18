@@ -35,3 +35,5 @@
 [実近景](../docs/evidence/river-fish-life-20261018/near.png)／[実全景](../docs/evidence/river-fish-life-20261018/overview.png)／[条件と検証結果](../docs/evidence/river-fish-life-20261018/evidence.json)を同梱した。
 
 本人限定の既存試遊Siteは https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear/index.html 。Site source `95015461e390703f2e38275fabf72640bf256587` を公開成功、ゲームのWeb source hashは `46d4f0837439499bf7209b646c00356a09619a31f5c542e4a1f3cba4da07785f`。他の2作品と公開範囲は維持した。
+
+PRは[ #9（draft）](https://github.com/unagiHuman/LLMGameEngine/pull/9)。公開HTTPSページでもRiver Spear・新しい操作説明・近景描画を確認した。Webの明示終了後はownedResources0／logicalGpuBytes0／errors0。元checkoutのHEAD／index hash／全611状態行は開始前と一致した。

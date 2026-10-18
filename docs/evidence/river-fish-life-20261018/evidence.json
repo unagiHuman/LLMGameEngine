@@ -507,5 +507,24 @@
       "status": "applied"
     }
   },
-  "rawBrowserReportSha256": "5ee543cd3345efa962dd59d3d727ebdb1f6cd2b7e1042d78a41bc7be9a742767"
+  "rawBrowserReportSha256": "5ee543cd3345efa962dd59d3d727ebdb1f6cd2b7e1042d78a41bc7be9a742767",
+  "webDisposal": {
+    "status": "disposed",
+    "ownedResources": 0,
+    "logicalGpuBytes": 0,
+    "errors": []
+  },
+  "originalCheckoutPreserved": {
+    "headUnchanged": true,
+    "indexUnchanged": true,
+    "statusUnchanged": true,
+    "statusCount": 611
+  },
+  "publishedSite": {
+    "url": "https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear/",
+    "siteSourceCommit": "95015461e390703f2e38275fabf72640bf256587",
+    "status": "succeeded",
+    "audience": "owner-private",
+    "deploymentId": "appgdep_6ad4231911708191be601dab53923365"
+  }
 }
