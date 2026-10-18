@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>川の狩人 — 清流の一匹</title>
+<style>
+:root{color-scheme:dark;--bg:#09191e;--ink:#eaf5f2;--muted:#a7c4c6;--accent:#d7ed8b;--line:#41616a}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#17333c 0%,var(--bg) 65%);color:var(--ink);font-family:system-ui,-apple-system,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif}
+main{max-width:1120px;margin:auto;padding:18px 18px 35px}
+h1{font-size:clamp(23px,3vw,37px);letter-spacing:.04em;margin:4px 0 5px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 14px}
+.top{display:flex;gap:14px;justify-content:space-between;align-items:flex-end;flex-wrap:wrap}
+.pills{display:flex;flex-wrap:wrap;gap:7px}
+.pill{border:1px solid var(--line);border-radius:30px;padding:7px 12px;font-size:12px;background:#122931;color:#d5e7e5;white-space:nowrap}
+#river-wrap{position:relative;border:1px solid #4a7a7e;border-radius:17px;overflow:hidden;margin-top:16px;background:#2a6b78;box-shadow:0 20px 65px #0008}
+canvas{width:100%;display:block;touch-action:none;cursor:crosshair}
+.hud{position:absolute;left:15px;top:13px;display:flex;gap:7px;flex-wrap:wrap;pointer-events:none}
+.hud span{background:#0b2529c9;border:1px solid #b5d2be75;border-radius:8px;padding:8px 10px;font-size:12px;backdrop-filter:blur(4px)}
+.toast{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);max-width:85%;padding:9px 14px;border-radius:10px;background:#0d2c34dd;border:1px solid #bbe3d275;text-align:center;pointer-events:none;font-size:clamp(12px,1.8vw,15px);opacity:0;transition:opacity .25s}
+.toast.show{opacity:1}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:25px;background:#041a20ba;backdrop-filter:blur(3px);z-index:4}
+.overlay.hidden{display:none}
+.modal{background:linear-gradient(145deg,#13333d,#0d242d);border:1px solid #648788;border-radius:16px;max-width:470px;padding:26px;box-shadow:0 20px 70px #0009}
+.modal h2{font-size:24px;margin:0 0 10px}.modal p{line-height:1.65;color:#ccdedb;font-size:14px}
+button{font:inherit;cursor:pointer;border:1px solid #6a9296;background:#17343b;color:var(--ink);border-radius:9px;padding:9px 14px}
+button:hover{background:#23505a}button.primary{color:#12232a;background:var(--accent);border-color:var(--accent);font-weight:750}
+.controls{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:14px;align-items:center}
+.controls button{font-size:13px}.controls .chosen{border-color:var(--accent);color:var(--accent)}
+.controls .set{display:flex;flex-wrap:wrap;gap:7px}
+.notes{display:grid;grid-template-columns:1.25fr 1fr;gap:22px;margin-top:16px}.notes h3{font-size:15px;margin:0 0 5px}.notes p{font-size:13px;color:var(--muted);line-height:1.65;margin:0}
+#stick{display:none;position:absolute;bottom:17px;left:19px;width:112px;height:112px;border:2px solid #e2f8ec78;border-radius:100%;background:#173f4695;touch-action:none;z-index:3;user-select:none}
+#nub{position:absolute;width:45px;height:45px;left:32px;top:32px;background:#eaf5e4aa;border-radius:50%;box-shadow:0 0 12px #0005;pointer-events:none}
+#jab{display:none;position:absolute;bottom:28px;right:23px;width:87px;height:87px;border-radius:50%;border:2px solid var(--accent);background:#d7ed8bdf;color:#193038;font-weight:bold;z-index:3;touch-action:none}
+.fine{color:#89abb1;font-size:11px;margin-top:10px}
+@media(pointer:coarse){#stick,#jab{display:block}.toast{bottom:10%}}
+@media(max-width:630px){main{padding:12px 8px 18px}.notes{display:block}.notes>div+div{margin-top:12px}#river-wrap{border-radius:8px}.modal{padding:19px}.hud{top:7px;left:7px}.hud span{font-size:10px;padding:6px}}
+</style>
+</head>
+<body><main>
+<div class="top"><div><h1>川の狩人 <span style="font-size:.43em;color:#aed4ce">清流の一匹</span></h1><p class="sub">観察する。気づかれずに近づく。魚の次の動きを読む。</p></div><div class="pills"><span class="pill">2D・1画面</span><span class="pill">魚1匹</span><span class="pill">約90秒/回</span></div></div>
+<div id="river-wrap">
+<canvas id="river" width="960" height="540" aria-label="川のモリ突きゲーム"></canvas>
+<div class="hud"><span>残り <b id="time">90.0</b>秒</span><span>突き <b id="tries">0</b>回</span><span>獲物 <b id="caught">0</b>匹</span><span id="mode-hud">魚の警戒 ON</span></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="stick" aria-label="移動スティック"><div id="nub"></div></div><button id="jab" aria-label="モリを突く">突く</button>
+<div id="intro" class="overlay"><div class="modal"><h2>そこに魚がいる。</h2><p>岩陰と水音を利用して魚に近づこう。魚は水の振動や姿に反応する。焦って歩くと逃げられる。</p><p><b>PC：</b>WASD / 矢印で移動、Shiftで静かに進む。マウスで狙い、クリックで突く。Rで再挑戦。<br><b>スマホ：</b>左のスティックで移動、右の「突く」。画面をタップして狙う方向を決める。</p><button class="primary" id="start">川に入る</button></div></div>
+<div id="end" class="overlay hidden"><div class="modal"><h2 id="end-title"></h2><p id="end-message"></p><button class="primary" id="again">もう一度挑戦</button></div></div>
+</div>
+<div class="controls"><div class="set"><button id="mode-on" class="chosen">警戒する魚</button><button id="mode-off">警戒しない魚（比較）</button></div><div class="set"><button id="reset">同じ条件でやり直す（R）</button><button id="report">記録を表示</button></div></div>
+<div class="notes"><div><h3>この試作で確かめること</h3><p>① 魚の位置・向き・泳ぐリズムを観察したくなるか。② 岩陰から忍び寄る選択に意味があるか。③ 失敗理由が分かり「次はこうする」と考えるか。<b>警戒する魚／しない魚</b>を切り替えて比較できる。</p></div><div><h3>意図的に作らないもの</h3><p>広い川、魚種集め、装備強化、調理、物語、写実的な水流物理。命中時の派手な報酬より、魚の行動が読めることを優先する。</p></div></div>
+<details id="metrics" style="margin-top:14px;display:none"><summary>プレイ記録（開発・テスト用）</summary><pre id="metrics-json" style="white-space:pre-wrap;word-break:break-word;font-size:12px;background:#0d2931;padding:14px;border-radius:8px"></pre></details>
+<p class="fine">このプロトタイプはゲームの楽しさを検証するための独立した実験です。現実の河川でのモリ・ヤスの使用には場所・魚種・期間などの規制があるため、本ゲームは実地での採捕を推奨しません。</p>
+</main>
+<script>
+(()=>{'use strict';
+const canvas=document.getElementById('river'),g=canvas.getContext('2d');
+const W=960,H=540,keys=new Set(), $=id=>document.getElementById(id);
+const stones=[{x:372,y:280,r:70},{x:552,y:377,r:58},{x:702,y:133,r:49},{x:237,y:138,r:38},{x:806,y:413,r:35}];
+const flowDots=Array.from({length:135},(_,i)=>({x:(i*181+59)%W,y:(i*103+31)%H,r:2+(i*7)%4}));
+const pebbles=Array.from({length:220},(_,i)=>({x:(i*73+11)%W,y:(i*137+61)%H,r:2+(i*17)%8}));
+let active=false,mode='reactive',totalRuns=0,metrics=[],world=null,last=performance.now();
+let aim={x:640,y:230},joy={x:0,y:0},toastUntil=0;
+const magnitude=(x,y)=>Math.hypot(x,y), clamp=(a,min,max)=>Math.max(min,Math.min(max,a));
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const norm=(x,y)=>{const d=Math.hypot(x,y)||1;return {x:x/d,y:y/d};};
+function random(seed){let s=seed>>>0;return()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);}
+function circleBetween(a,b,c,rad){let vx=b.x-a.x,vy=b.y-a.y,l=vx*vx+vy*vy||1;
+  let u=clamp(((c.x-a.x)*vx+(c.y-a.y)*vy)/l,0,1);return Math.hypot(a.x+u*vx-c.x,a.y+u*vy-c.y)<rad;
+}
+function covered(a,b){return stones.some(s=>circleBetween(a,b,s,s.r+7));}
+function trace(msg,duration=2.1){$('toast').textContent=msg;$('toast').classList.add('show');toastUntil=performance.now()/1000+duration;}
+function record(type,details={}){if(!world)return;world.events.push({at:+world.t.toFixed(2),type,...details});}
+function begin(){totalRuns++;const r=random(1039);world={
+ t:0,ended:false,mode,events:[],attempts:0,caught:0,closeTime:0,sneakTime:0,fastTime:0,
+ player:{x:160,y:420,r:17},fish:{x:669,y:260,homeX:669,homeY:260,dir:-Math.PI/2,phase:0,alert:0,state:'patrol',fleeTime:0,alive:true},
+ sparks:[],waterOffset:r()*1000,shot:null
+};active=true;$('intro').classList.add('hidden');$('end').classList.add('hidden');$('time').textContent='90.0';$('tries').textContent='0';$('caught').textContent='0';$('mode-hud').textContent=mode==='reactive'?'魚の警戒 ON':'魚の警戒 OFF';aim={x:world.fish.x,y:world.fish.y};record('start',{mode});trace('魚の位置と泳ぎ方を観察しよう',2.6);}
+function finish(outcome,reason){if(!world||world.ended)return;active=false;world.ended=true;record(outcome,{reason});
+ metrics.push({run:totalRuns,mode:world.mode,outcome,seconds:+world.t.toFixed(2),attempts:world.attempts,sneakSeconds:+world.sneakTime.toFixed(1),fastSeconds:+world.fastTime.toFixed(1),closeSeconds:+world.closeTime.toFixed(1),events:world.events});
+ $('end-title').textContent=outcome==='caught'?'捕れた！':outcome==='escaped'?'逃げられた': '時間切れ';
+ $('end-message').textContent=reason+' どの段階の工夫が効いたか、または失敗したかを考えよう。';$('end').classList.remove('hidden');
+}
+function collides(p,rad){return stones.some(s=>distance(s,p)<s.r+rad-6);}
+function movePlayer(dt){const p=world.player;let x=0,y=0;
+ if(keys.has('KeyA')||keys.has('ArrowLeft'))x--;if(keys.has('KeyD')||keys.has('ArrowRight'))x++;
+ if(keys.has('KeyW')||keys.has('ArrowUp'))y--;if(keys.has('KeyS')||keys.has('ArrowDown'))y++;
+ x+=joy.x;y+=joy.y;const length=magnitude(x,y);if(length>1){x/=length;y/=length;}
+ const sneak=keys.has('ShiftLeft')||keys.has('ShiftRight')||magnitude(joy.x,joy.y)<.55&&magnitude(joy.x,joy.y)>.01;
+ const speed=sneak?65:157,moved=magnitude(x,y)>0.02;
+ if(moved){world[sneak?'sneakTime':'fastTime']+=dt;}
+ let nx=clamp(p.x+x*speed*dt,43,W-43),ny=clamp(p.y+y*speed*dt,45,H-44);
+ if(!collides({x:nx,y:p.y},p.r))p.x=nx;if(!collides({x:p.x,y:ny},p.r))p.y=ny;
+ return {moved,sneak,speed};
+}
+function moveFish(dt,move){const f=world.fish,p=world.player;if(!f.alive)return;
+ f.phase+=dt;const dist=distance(f,p),blocking=covered(p,f),v=norm(p.x-f.x,p.y-f.y);
+ const sees=!blocking&&(Math.cos(f.dir)*v.x+Math.sin(f.dir)*v.y>.08||dist<92)&&dist<260;
+ const hears=move.moved&&dist<(move.sneak?122:270);
+ if(world.mode==='reactive'){
+  const sightGain=sees?Math.max(0,(266-dist)/266)*(move.sneak?.70:1.35):0;
+  const soundGain=hears?(move.sneak?.27:1.50)*Math.max(0,(275-dist)/275):0;
+  const tooClose=dist<82&&!blocking?.9:0;
+  f.alert=clamp(f.alert+(sightGain+soundGain+tooClose-.19)*dt,0,1.2);
+  if(f.alert>.74&&f.state!=='flee') {f.state='flee';f.fleeTime=0;record('fish_spooked',{distance:Math.round(dist),blocking,movingQuietly:move.sneak});trace('魚が逃げた！ 水音か視線に気づかれた',2);}
+  else if(f.alert>.40&&f.state==='patrol'){f.state='watch';record('fish_watch',{distance:Math.round(dist)});trace('魚がこちらを警戒している',1.2);}
+  else if(f.alert<.15&&f.state==='watch')f.state='patrol';
+ }
+ if(f.state==='flee'){
+   f.fleeTime+=dt;let away=norm(f.x-p.x,f.y-p.y-.4*dist);
+   f.x+=away.x*230*dt;f.y+=away.y*230*dt;f.dir=Math.atan2(away.y,away.x);
+   if(f.x<48||f.x>W-48||f.y<50||f.y>H-50||f.fleeTime>2.6){finish('escaped','不用意に近づくと魚は逃げる。岩を使うか、足音を抑えよう。');}
+   return;
+ }
+ const wobble=Math.sin(f.phase*.95),targetX=f.homeX+60*Math.sin(f.phase*.52),targetY=f.homeY+43*Math.sin(f.phase*.78);
+ let velocity=norm(targetX-f.x+(wobble*28),targetY-f.y-26);
+ const speed=f.state==='watch'?10:42;
+ f.x=clamp(f.x+velocity.x*speed*dt,48,W-48);f.y=clamp(f.y+velocity.y*speed*dt,48,H-48);
+ if(f.state==='patrol')f.dir=Math.atan2(velocity.y,velocity.x);
+ if(f.state==='watch')f.dir+=((Math.atan2(v.y,v.x)-f.dir+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*3.3);
+ if(dist<180)world.closeTime+=dt;
+}
+function resolveShot(){const shot=world.shot;if(!shot||shot.resolved||world.t<shot.hitAt)return;
+ shot.resolved=true;const f=world.fish;
+ if(f.alive&&circleBetween(shot.a,shot.b,f,19)){
+ f.alive=false;world.caught++;$('caught').textContent=world.caught;
+ for(let i=0;i<18;i++){let a=i*Math.PI*2/18;world.sparks.push({x:f.x,y:f.y,vx:Math.cos(a)*(55+i%3*19),vy:Math.sin(a)*(55+i%3*19),ttl:.8});}
+ record('hit',{alert:+f.alert.toFixed(2),distance:Math.round(distance(world.player,f))});trace('命中！ 自分で間合いを作れた',2);finish('caught','魚の向きと距離を読んで、一撃を決めた。');
+ }else{record('miss',{distance:Math.round(distance(world.player,f))});trace('外れた。距離と魚の次の位置を確かめよう');if(f.alive&&world.mode==='reactive'&&distance(shot.a,f)<270){f.alert=1.1;f.state='flee';f.fleeTime=0;record('fish_spooked',{reason:'missed_spear'});}}
+}
+function strike(){if(!active||!world||world.ended||world.shot&&!world.shot.resolved)return;
+ const p=world.player;const unit=norm(aim.x-p.x,aim.y-p.y);
+ const reach=155, shot={a:{x:p.x+unit.x*15,y:p.y+unit.y*15},b:{x:p.x+unit.x*reach,y:p.y+unit.y*reach},born:world.t,hitAt:world.t+.13,resolved:false};
+ world.shot=shot;world.attempts++;$('tries').textContent=world.attempts;record('strike',{targetDistance:Math.round(distance(p,aim)),fishDistance:Math.round(distance(p,world.fish))});
+}
+function update(dt){if(!world||!active)return;
+ world.t+=dt;const move=movePlayer(dt);moveFish(dt,move);resolveShot();
+ world.sparks.forEach(s=>{s.ttl-=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;});world.sparks=world.sparks.filter(s=>s.ttl>0);
+ $('time').textContent=Math.max(0,90-world.t).toFixed(1);
+ if(world.t>=90)finish('timeout','狙える間合いを作れなかった。歩き方と近づく方向を変えてみよう。');
+}
+function drawWater(t){let bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#3b95a0');bg.addColorStop(.50,'#247b8b');bg.addColorStop(1,'#185d78');g.fillStyle=bg;g.fillRect(0,0,W,H);
+ // Sand banks and overhanging plants: visual framing only.
+ g.fillStyle='#bcae7e';g.fillRect(0,0,28,H);g.fillRect(W-28,0,28,H);
+ for(let y=0;y<H;y+=36){g.strokeStyle='#cfeddf13';g.lineWidth=1;g.beginPath();g.moveTo(32,y);for(let x=32;x<W-30;x+=20)g.lineTo(x,y+Math.sin(x*.016+t*.8+y*.03)*9);g.stroke();}
+ pebbles.forEach((s,i)=>{g.fillStyle=i%4===0?'#d3d5aa43':'#d8e2ca25';g.beginPath();g.ellipse(s.x,s.y,s.r*1.3,s.r*.58,.6,0,Math.PI*2);g.fill();});
+ flowDots.forEach((s,i)=>{let y=(s.y+t*(20+i%6*8))%H;g.strokeStyle=i%4===0?'#d5ffff38':'#b8e9df20';g.lineWidth=s.r*.55;g.beginPath();g.moveTo(s.x,y);g.lineTo(s.x+Math.sin(t*1.5+i)*8,y+12+s.r*2);g.stroke();});
+ // shore reflection
+ g.fillStyle='#dffce015';g.fillRect(31,0,6,H);g.fillRect(W-34,0,3,H);
+}
+function drawRock(s,i){g.save();g.translate(s.x,s.y);g.fillStyle='#052f3a74';g.beginPath();g.ellipse(13,14,s.r+4,s.r*.79,0,0,Math.PI*2);g.fill();
+ let grad=g.createRadialGradient(-s.r*.3,-s.r*.5,2,0,0,s.r*1.4);grad.addColorStop(0,'#aaa7a0');grad.addColorStop(.52,'#6f7f80');grad.addColorStop(1,'#3a6167');g.fillStyle=grad;g.beginPath();g.ellipse(0,0,s.r,s.r*.78,-.2,0,Math.PI*2);g.fill();
+ g.strokeStyle='#d2d1bd73';g.lineWidth=3;g.beginPath();g.arc(-s.r*.2,-s.r*.1,s.r*.45,3.4,5.7);g.stroke();
+ g.strokeStyle='#b5cfb542';g.lineWidth=3;g.beginPath();g.ellipse(-s.r*.1,s.r*.16,s.r*.46,s.r*.18,.3,.2,2.2);g.stroke();g.restore();}
+function drawFish(f,t){if(!f.alive)return;
+ const alert=f.alert>.41,fl=f.state==='flee';g.save();g.translate(f.x,f.y);g.rotate(f.dir);
+ g.fillStyle='#083b4c55';g.beginPath();g.ellipse(6,8,31,13,0,0,Math.PI*2);g.fill();
+ g.fillStyle=fl?'#dedbb9':'#c1d6ce';g.beginPath();g.moveTo(-21,0);g.lineTo(-40,-12+Math.sin(t*14)*5);g.lineTo(-37,12+Math.sin(t*14)*5);g.closePath();g.fill();
+ g.fillStyle=alert?'#eadfa2':'#b4d0c1';g.beginPath();g.moveTo(0,-4);g.lineTo(-10,-20);g.lineTo(18,-8);g.fill();
+ let grd=g.createLinearGradient(0,-13,0,13);grd.addColorStop(0,fl?'#ebe4ad':'#d6eece');grd.addColorStop(.55,fl?'#c4b873':'#8facaf');grd.addColorStop(1,'#3b8996');g.fillStyle=grd;
+ g.beginPath();g.moveTo(29,0);g.bezierCurveTo(14,-16,-15,-18,-23,0);g.bezierCurveTo(-15,18,14,16,29,0);g.fill();
+ g.fillStyle='#24353a';g.beginPath();g.arc(19,-4,2.3,0,Math.PI*2);g.fill();
+ g.strokeStyle='#e4f9dd87';g.lineWidth=1;g.beginPath();g.moveTo(-13,0);g.lineTo(18,0);g.stroke();g.restore();
+ if(alert&&!fl){g.strokeStyle='#e7d89f8a';g.lineWidth=2;g.beginPath();g.arc(f.x,f.y,34+4*Math.sin(t*12),0,Math.PI*2);g.stroke();}
+}
+function drawPlayer(p,t){g.save();g.translate(p.x,p.y);let a=Math.atan2(aim.y-p.y,aim.x-p.x);g.rotate(a);
+ g.fillStyle='#10364a99';g.beginPath();g.ellipse(8,7,22,17,0,0,Math.PI*2);g.fill();
+ g.fillStyle='#1d4352';g.fillRect(-19,-13,18,10);g.fillRect(-19,4,18,10);
+ g.fillStyle='#e9b879';g.beginPath();g.arc(7,0,12,0,Math.PI*2);g.fill();
+ g.fillStyle='#d97843';g.fillRect(-7,-13,17,26);g.fillStyle='#f4c889';g.fillRect(7,-16,14,6);g.fillRect(7,10,14,6);
+ g.fillStyle='#2a4348';g.beginPath();g.arc(8,0,9,0,Math.PI*2);g.fill();
+ g.strokeStyle='#e5eee1aa';g.lineWidth=2;g.setLineDash([6,7]);g.beginPath();g.moveTo(20,0);g.lineTo(154,0);g.stroke();g.setLineDash([]);
+ g.strokeStyle='#ad8160';g.lineWidth=3;g.beginPath();g.moveTo(11,0);g.lineTo(45,0);g.stroke();g.restore();}
+function drawShot(s){if(!s)return;let age=world.t-s.born;if(age>.36)return;
+ const ratio=age<.14?age/.14:1-clamp((age-.14)/.22,0,1);
+ let len=magnitude(s.b.x-s.a.x,s.b.y-s.a.y),x=s.a.x+(s.b.x-s.a.x)*ratio,y=s.a.y+(s.b.y-s.a.y)*ratio;
+ g.strokeStyle='#f5e1ae';g.lineWidth=5;g.beginPath();g.moveTo(s.a.x,s.a.y);g.lineTo(x,y);g.stroke();
+ let n=norm(s.b.x-s.a.x,s.b.y-s.a.y);g.fillStyle='#e7f7e3';g.beginPath();g.moveTo(x+n.x*11,y+n.y*11);g.lineTo(x-n.y*4,y+n.x*4);g.lineTo(x+n.y*4,y-n.x*4);g.fill();}
+function render(t){drawWater(t);stones.forEach(drawRock);if(world){drawFish(world.fish,t);drawPlayer(world.player,t);drawShot(world.shot);
+ for(const s of world.sparks){g.fillStyle=`rgba(245,251,225,${s.ttl})`;g.beginPath();g.arc(s.x,s.y,2.5,0,Math.PI*2);g.fill();}
+ }else{g.fillStyle='#c9eeee99';g.font='19px sans-serif';g.fillText('水の流れ、岩陰、魚影を見つけよう',300,480);}
+}
+function frame(now){const dt=Math.min(.035,Math.max(0,(now-last)/1000));last=now;update(dt);render(now/1000);
+ if(toastUntil&&now/1000>toastUntil){$('toast').classList.remove('show');toastUntil=0;}
+ requestAnimationFrame(frame);}
+function position(e){const rect=canvas.getBoundingClientRect();return{x:(e.clientX-rect.left)*W/rect.width,y:(e.clientY-rect.top)*H/rect.height};}
+canvas.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')aim=position(e);});
+canvas.addEventListener('pointerdown',e=>{aim=position(e);if(e.pointerType!=='touch')strike();});
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();keys.add(e.code);if(e.code==='KeyR'&&!e.repeat)begin();if(e.code==='Space'&&!e.repeat)strike();});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+window.addEventListener('blur',()=>{keys.clear();joy={x:0,y:0};});
+const stick=$('stick');let stickPointer=null;
+function moveStick(e){let box=stick.getBoundingClientRect(),x=e.clientX-(box.left+box.width/2),y=e.clientY-(box.top+box.height/2),d=Math.hypot(x,y)||1;
+ let scale=Math.min(1,d/43);joy={x:x/d*scale,y:y/d*scale};$('nub').style.transform=`translate(${joy.x*28}px,${joy.y*28}px)`;}
+stick.addEventListener('pointerdown',e=>{stickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);moveStick(e);});
+stick.addEventListener('pointermove',e=>{if(stickPointer===e.pointerId)moveStick(e);});
+function stopStick(e){if(stickPointer!==e.pointerId)return;joy={x:0,y:0};stickPointer=null;$('nub').style.transform='';}
+stick.addEventListener('pointerup',stopStick);stick.addEventListener('pointercancel',stopStick);
+$('jab').addEventListener('pointerdown',e=>{e.stopPropagation();strike();});
+$('start').onclick=begin;$('again').onclick=begin;$('reset').onclick=begin;
+$('mode-on').onclick=()=>{mode='reactive';$('mode-on').classList.add('chosen');$('mode-off').classList.remove('chosen');begin();};
+$('mode-off').onclick=()=>{mode='calm';$('mode-off').classList.add('chosen');$('mode-on').classList.remove('chosen');begin();};
+$('report').onclick=()=>{$('metrics').style.display='block';let current=world?{run:totalRuns,mode,active,seconds:+world.t.toFixed(2),attempts:world.attempts,events:world.events}:null;
+ $('metrics-json').textContent=JSON.stringify({completedRuns:metrics,currentRun:current},null,2);$('metrics').open=true;};
+requestAnimationFrame(frame);
+})();
+</script>
+</body></html>
