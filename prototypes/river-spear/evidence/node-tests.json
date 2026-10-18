@@ -1,0 +1,75 @@
+{
+  "status": "passed",
+  "scope": "Node VM + mock Canvas; browser, touch hardware and fun are separate",
+  "humanEvaluation": "not-performed",
+  "checks": [
+    {
+      "name": "start, fixed clock, movement and readable telemetry",
+      "passed": true
+    },
+    {
+      "name": "quiet movement is slower for the same duration",
+      "passed": true
+    },
+    {
+      "name": "player cannot cross the rock footprint",
+      "passed": true
+    },
+    {
+      "name": "the rock blocks sight and the first spear contact",
+      "passed": true
+    },
+    {
+      "name": "click never instantly catches; aim is frozen and moving tip catches later",
+      "passed": true
+    },
+    {
+      "name": "finite reach cannot catch a distant fish",
+      "passed": true
+    },
+    {
+      "name": "recovery prevents an extra thrust",
+      "passed": true
+    },
+    {
+      "name": "right mouse and repeated Space do not shoot",
+      "passed": true
+    },
+    {
+      "name": "pause and focus loss clear pending/held input and freeze time",
+      "passed": true
+    },
+    {
+      "name": "30, 60 and 144 render FPS produce identical simulation",
+      "passed": true
+    },
+    {
+      "name": "reactive/calm use the same untouched starting environment and far patrol",
+      "passed": true
+    },
+    {
+      "name": "reactive fish warn and escape from a noisy visible approach",
+      "passed": true
+    },
+    {
+      "name": "relative segment catches a fast crossing fish without tunnelling",
+      "passed": true
+    },
+    {
+      "name": "reset and mode switch retain interrupted attempts with a bounded history",
+      "passed": true
+    },
+    {
+      "name": "90 seconds ends once and produces a timeout record",
+      "passed": true
+    },
+    {
+      "name": "touch chooses aim without firing and the jab button fires once",
+      "passed": true
+    },
+    {
+      "name": "cancelling the movement stick releases movement",
+      "passed": true
+    }
+  ]
+}

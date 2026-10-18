@@ -1,0 +1,114 @@
+{
+  "date": "2026-10-18",
+  "base": "f619284613d2200744ad64a6b74834b406e760f5",
+  "scope": "PR #12 dependency-free HTML/Canvas prototype; no C# engine integration",
+  "htmlSha256": "b81546dc6281b72e69007f5c092cfdea1a120f993405d66c22adfa3ffc3ae346",
+  "testSha256": "c956b369b6743df9e861b2a167c8db356258b4ffdf63dd38919cf13cb4155262",
+  "nodeChecks": 17,
+  "browser": {
+    "desktop": "Chrome, real keyboard and pointer",
+    "calmResult": {
+      "caught": 1,
+      "events": [
+        {
+          "at": 5.26,
+          "type": "strike",
+          "sequence": 1,
+          "origin": {
+            "x": 635.8689655612283,
+            "y": 324.8122174261251
+          },
+          "target": {
+            "x": 676.5410006359521,
+            "y": 206.29710713827086
+          },
+          "end": {
+            "x": 681.3126441327272,
+            "y": 192.39291340329652
+          },
+          "fishDistance": 128
+        },
+        {
+          "at": 5.29,
+          "type": "spear_splash",
+          "x": 647.52,
+          "y": 290.86
+        },
+        {
+          "at": 5.37,
+          "type": "hit",
+          "sequence": 1,
+          "alert": 0,
+          "distance": 130
+        },
+        {
+          "at": 5.6,
+          "type": "caught",
+          "reason": "魚が来る時刻と届く間合いを合わせ、モリで引き上げた。"
+        }
+      ]
+    },
+    "reactiveResult": {
+      "outcome": "escaped",
+      "events": [
+        {
+          "tick": 1871,
+          "at": 15.59,
+          "type": "fish_watch",
+          "distance": 130,
+          "cause": "footsteps"
+        },
+        {
+          "tick": 1898,
+          "at": 15.82,
+          "type": "fish_spooked",
+          "reason": "footsteps",
+          "distance": 96,
+          "blocking": false,
+          "movingQuietly": false
+        },
+        {
+          "tick": 1994,
+          "at": 16.62,
+          "type": "escaped",
+          "reason": "近づき方や入水に反応して魚が逃げた。岩陰と歩き方を変えてみよう。"
+        }
+      ]
+    },
+    "captureScope": "Catch test preceded final record/keyboard/mobile-layout refinements; final physics unchanged. Reactive test preceded mobile-only CSS. Final Node suite and deployed startup rechecked.",
+    "smallScreen": {
+      "width": 390,
+      "height": 844,
+      "controlsOutsideCanvas": true,
+      "jabAttempts": 1,
+      "realTouchHardware": "not-tested"
+    },
+    "publishedStartup": "passed",
+    "consoleErrors": []
+  },
+  "site": {
+    "projectId": "appgprj_6ad38b4b93f88191bd377b8214582d61",
+    "sourceCommit": "19fd822912ad96b944a1e86100bf3faffc3202f5",
+    "deploymentId": "appgdep_6ad4888d7a388191bc6b3e1e524e5f8f",
+    "status": "succeeded",
+    "url": "https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear-minimal/",
+    "audience": "owner-only, unchanged",
+    "otherGameFilesUnchanged": 161
+  },
+  "humanEvaluation": {
+    "status": "not-performed",
+    "participants": null,
+    "funImproved": null
+  },
+  "rootPreserved": {
+    "statusEntries": 611,
+    "statusMatches": true,
+    "head": "6a2284f6767358432d4e14709c0febced56b4915",
+    "indexSha256": "d1b3295c11d978333b7c61256633d739fcd4363d8e49111c517e0d7764beccf7"
+  },
+  "files": {
+    "desktop.jpg": "9d8229b29f8364da69e56d1803fbd8357617a4e109efe4f2d6121df14e8986e8",
+    "node-tests.json": "f342a407c2cdbb11168246ef11d56c05e79eec6f6b44e79527a47cb4a53bc640",
+    "small-screen.jpg": "a577b28a42e2953362bd905b1866f0160b44a85458e3de641c3576cabb7ca0da"
+  }
+}
