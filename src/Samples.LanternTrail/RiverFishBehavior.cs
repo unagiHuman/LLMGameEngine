@@ -1,7 +1,7 @@
 namespace Samples.LanternTrail;
 
 public enum RiverBehavior { Hold, Feed, Return, Alert, Flee }
-public sealed record RiverFish(RiverPoint Home,int InitialHunger=7600,int Caution=1100,uint Seed=71,int HalfLength=230,int Radius=120);
+public sealed record RiverFish(RiverPoint Home,int InitialHunger=7600,int Caution=1100,uint Seed=71,int HalfLength=250,int Radius=65);
 public sealed class RiverFishState
 {
     public RiverPoint Position,Previous,Heading=new(0,0,1024),PreviousHeading=new(0,0,1024),SwimVelocity,Velocity,Home,Refuge;

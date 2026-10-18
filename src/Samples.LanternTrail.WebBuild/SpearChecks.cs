@@ -65,6 +65,9 @@ internal static class SpearChecks
         var program=RiverSurface.Program();Check(ColorShaderAuthoring.Generate(program).Success,"common water optics generates typed color/depth/view shader IR");
         var model=new RiverSpearSession(new string('a',64));Step(model.World,100);string immutable=model.Save();model.Render();model.SetLook(1);model.Render();Check(model.Save()==immutable,"observation view changes presentation only");
         var scene=model.Render().Scene;Check(scene.Instances.Length<=128,"three-dimensional habitat stays within shared host scene capacity");
+        Check(RiverModels.Body.Vertices.All(v=>v.Position.X is >-.34f and <.34f)&&RiverModels.Body.Vertices.Any(v=>v.Position.X>.30f),"embedded ayu preserves metre scale and +X head instead of Blender local units");
+        Check(RiverModels.Stones.Select(m=>m.AssetSha256).Distinct().Count()==4&&RiverModels.Stones.All(m=>m.Vertices.Length<=2000&&m.Vertices.All(v=>v.Position.Length()<=1.001f)),"four distinct portable cobbles remain within the conservative ellipsoid proxy");
+        Check(scene.Instances.Where(i=>i.SourceEntityId.StartsWith("pebble")).All(i=>MathF.Abs(scene.Meshes[i.MeshIndex].Vertices.Min(v=>Vector3.Transform(v.Position,i.World).Y)+.90f)<.00001f),"authored pebble geometry seats on the bed without floating");
         var scenario=CodeGameScenarios.Build("river-spear",new string('a',64));Check(JsonDocument.Parse(scenario.Final).RootElement.GetProperty("won").GetBoolean(),"recorded mechanical catch uses current observation without a future-position oracle");
         foreach(int hz in new[]{30,60,144})
         {

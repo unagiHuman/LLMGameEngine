@@ -1,3 +1,5 @@
+2026-10-18：[Blender MCPの鮎・川石とゲーム接続](river-blender-assets-progress.md)。原本流用・4種類の川石・Windows／Web組み込み。
+
 最新：2026-10-18 [River Spear：魚の生活と水面](river-fish-life-progress.md) — 機能・配布を検証、実写相当の画質は未受理。
 
 2026-10-18：[River Spearと共通ポインター入力](river-spear-progress.md)。Webの終了／短押しとゲーム軸の移動、有限時間のモリと3D接触を既存Windows／Webホストで確認。

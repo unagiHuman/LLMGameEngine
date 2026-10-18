@@ -1,0 +1,768 @@
+{
+  "cpu": {
+    "status": "passed",
+    "results": [
+      {
+        "name": "a real drifting food triggers feeding and return with a completed meal",
+        "passed": true
+      },
+      {
+        "name": "fish returns to a station instead of an unconditional timed animation",
+        "passed": true
+      },
+      {
+        "name": "without food the same fish keeps station",
+        "passed": true
+      },
+      {
+        "name": "holding station swims against current and continues tail motion",
+        "passed": true
+      },
+      {
+        "name": "hunger changes whether the same food is worth chasing",
+        "passed": true
+      },
+      {
+        "name": "fatigue selects a slower lee rather than only changing a label",
+        "passed": true
+      },
+      {
+        "name": "food advects in the author-defined current",
+        "passed": true
+      },
+      {
+        "name": "surface cues advect in the same field as food",
+        "passed": true
+      },
+      {
+        "name": "sensing and response are separated by latency",
+        "passed": true
+      },
+      {
+        "name": "local world disturbance affects nearby fish rather than every fish",
+        "passed": true
+      },
+      {
+        "name": "fright changes the station used for the next attempt",
+        "passed": true
+      },
+      {
+        "name": "after real shelter and a quiet interval fish resumes its life",
+        "passed": true
+      },
+      {
+        "name": "actual rock occlusion attenuates perceived threat",
+        "passed": true
+      },
+      {
+        "name": "AI has no access to pointer coordinates",
+        "passed": true
+      },
+      {
+        "name": "the click itself is not a stimulus before the spear arrives",
+        "passed": true
+      },
+      {
+        "name": "an actual missed water entry changes the next fishing opportunity",
+        "passed": true
+      },
+      {
+        "name": "contact shape follows body orientation rather than world X",
+        "passed": true
+      },
+      {
+        "name": "relative continuous sweep covers fast tip and moving rotating fish",
+        "passed": true
+      },
+      {
+        "name": "one primary sequence cannot fire twice",
+        "passed": true
+      },
+      {
+        "name": "food, stimulus, decisions, orientation and RNG restore exactly",
+        "passed": true
+      },
+      {
+        "name": "truncated life save rejects atomically",
+        "passed": true
+      },
+      {
+        "name": "degenerate aim rejects before updating habitat or fish",
+        "passed": true
+      },
+      {
+        "name": "save is independent of culture",
+        "passed": true
+      },
+      {
+        "name": "three individuals retain distinct state under the same rules",
+        "passed": true
+      },
+      {
+        "name": "optical transmission decreases with real underwater path length",
+        "passed": true
+      },
+      {
+        "name": "common water optics generates typed color/depth/view shader IR",
+        "passed": true
+      },
+      {
+        "name": "observation view changes presentation only",
+        "passed": true
+      },
+      {
+        "name": "three-dimensional habitat stays within shared host scene capacity",
+        "passed": true
+      },
+      {
+        "name": "embedded ayu preserves metre scale and +X head instead of Blender local units",
+        "passed": true
+      },
+      {
+        "name": "four distinct portable cobbles remain within the conservative ellipsoid proxy",
+        "passed": true
+      },
+      {
+        "name": "authored pebble geometry seats on the bed without floating",
+        "passed": true
+      },
+      {
+        "name": "recorded mechanical catch uses current observation without a future-position oracle",
+        "passed": true
+      },
+      {
+        "name": "display 30Hz leaves accepted gameplay identical",
+        "passed": true
+      },
+      {
+        "name": "display 60Hz leaves accepted gameplay identical",
+        "passed": true
+      },
+      {
+        "name": "display 144Hz leaves accepted gameplay identical",
+        "passed": true
+      }
+    ]
+  },
+  "gpu": {
+    "status": "passed",
+    "failure": null,
+    "results": [
+      {
+        "name": "short native click queues one press-time aim despite later mouse movement",
+        "passed": true
+      },
+      {
+        "name": "native mouse aimed leading thrust lands a moving fish",
+        "passed": true
+      },
+      {
+        "name": "click while paused is discarded before resume",
+        "passed": true
+      },
+      {
+        "name": "held native primary button never auto-fires",
+        "passed": true
+      },
+      {
+        "name": "shared Windows GPU host replays the same observed-state catch tape",
+        "passed": true
+      },
+      {
+        "name": "paired water/clear near/far and continuous feeding/fright sequence; invalid frame holds prior pixels",
+        "passed": true
+      },
+      {
+        "name": "normal presentation transfers zero CPU image bytes",
+        "passed": true
+      },
+      {
+        "name": "producer and consumer resources reclaimed",
+        "passed": true
+      }
+    ],
+    "ordinaryFrames": 290,
+    "ordinaryMappedBytes": 0,
+    "consumerImageBytes": 0
+  },
+  "wasm": {
+    "status": "passed",
+    "gameId": "river-spear",
+    "gameAxisDirections": 0,
+    "actionSteps": 43,
+    "runtime": "NativeAOT-LLVM",
+    "traceSteps": 0,
+    "exactStateAndSave": true,
+    "lifeCheckpoints": 7,
+    "invalidSaveHeld": true,
+    "invalidInputHeld": true,
+    "initialPages": 3,
+    "initialInstances": 84,
+    "sourceHash": "f67e5cf571c2c432d73c2a6cbe636ea0d1844d4210d5623162d012a8bb9bcc74"
+  },
+  "assetManifest": {
+    "schema": 1,
+    "sourceAyu": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\blender-ayu-20261018\\ayu.blend",
+    "sourceAyuSha256": "88c480cff1bf8e1374162e1bb15bec7cc0d1b00b9a228b11ab35ca525de99d0c",
+    "coordinates": "FMV1: +X head, +Y up; metres; tail pivot (-.252,0,0)",
+    "ayuGameScale": 3,
+    "ayuModelLengthMetres": 0.21987436,
+    "meshes": [
+      {
+        "name": "ayu-body",
+        "vertices": 7993,
+        "triangles": 14792,
+        "bytes": 433292,
+        "sha256": "4856466d6bae9d9ffb3e38d9c4104531c78b97c8f8bd34e3ba7e2bf46ad834cc",
+        "bounds": [
+          [
+            -0.2522256,
+            -0.0842348,
+            -0.0593027
+          ],
+          [
+            0.3258757,
+            0.1178774,
+            0.0593825
+          ]
+        ]
+      },
+      {
+        "name": "ayu-tail",
+        "vertices": 1638,
+        "triangles": 2976,
+        "bytes": 88140,
+        "sha256": "fc51e719142b2659f62fde5bcde4c89cbda5268f6d5be51f6bfe3cf044891cc0",
+        "bounds": [
+          [
+            -0.0817316,
+            -0.0770745,
+            0.0031313
+          ],
+          [
+            0.0292903,
+            0.0786007,
+            0.0190259
+          ]
+        ]
+      },
+      {
+        "name": "stone-granite",
+        "vertices": 1074,
+        "triangles": 2068,
+        "bytes": 59196,
+        "sha256": "6d14896f18603941979e7816597abc40ca62c5921ad12d7dc84e689e7e447cc3",
+        "bounds": [
+          [
+            -0.8285511,
+            -0.8287053,
+            -0.7206046
+          ],
+          [
+            0.8281181,
+            0.8287187,
+            0.7219308
+          ]
+        ]
+      },
+      {
+        "name": "stone-slate",
+        "vertices": 1063,
+        "triangles": 2068,
+        "bytes": 58844,
+        "sha256": "1c0501f9a8c0a2b8d2d37d14f5b8db93cda15b96b7e917750f258fe3066582da",
+        "bounds": [
+          [
+            -0.8239579,
+            -0.3541615,
+            -0.7248438
+          ],
+          [
+            0.823813,
+            0.3541618,
+            0.7250732
+          ]
+        ]
+      },
+      {
+        "name": "stone-greenstone",
+        "vertices": 1070,
+        "triangles": 2068,
+        "bytes": 59068,
+        "sha256": "b9b76df6f24cb2d3c144dc2489bebcf86645d5b515b1ca32706af531fcc48829",
+        "bounds": [
+          [
+            -0.8187979,
+            -0.6714079,
+            -0.670656
+          ],
+          [
+            0.8180817,
+            0.6714016,
+            0.670792
+          ]
+        ]
+      },
+      {
+        "name": "stone-sandstone",
+        "vertices": 1069,
+        "triangles": 2068,
+        "bytes": 59036,
+        "sha256": "5ce60fd9a9329fba49ea772c095ca359f475392c65e7e2d01b165db861a81afd",
+        "bounds": [
+          [
+            -0.7444438,
+            -0.5546958,
+            -0.8276021
+          ],
+          [
+            0.7454568,
+            0.5547096,
+            0.8276958
+          ]
+        ]
+      }
+    ],
+    "textures": [
+      {
+        "name": "ayu",
+        "width": 512,
+        "height": 512,
+        "encoding": "RGBA8 sRGB; row0=UV.y0; opaque",
+        "sha256": "9b1b6d20d7605c4cfa33d5a02c6c775813a7ae62fed209dc7cecdf303e7ddd4b"
+      },
+      {
+        "name": "stones",
+        "width": 512,
+        "height": 512,
+        "encoding": "RGBA8 sRGB; row0=UV.y0; opaque",
+        "sha256": "4a6adbf2fda40a732f8bde1c26f7a1392e3f54e4824e3ff1277d12ec1886358b"
+      }
+    ],
+    "limitations": [
+      "Static source; separate tail animated by game. No skeletal rig.",
+      "Opaque fin fallback in the current common Windows/Web material profile.",
+      "Large rock uses a conservative ellipsoid physics proxy."
+    ]
+  },
+  "scope": "Actual native 1920x1080, same tick=0, same source/runtime/camera lighting/zero history. Source bundle/DLL hashes in gpu/life/receipt.json. Functional checks are not photoreal quality or stable 60 FPS certification.",
+  "nativeSequenceReceipt": {
+    "packageHash": "b8d84c63539c59e91277ae6c88ac122a7320b551f9c2313bbd31732680f71d5d",
+    "gameBuildHash": "4d6d88b0d5f1a347c18aa2cf71bf0d1118abef4c64e1a9c03a8cec5b2e2a484d",
+    "engineBuildHash": "e2526d9fe31e481d86b2dde82c947de551630a041f6587e0fde750f767051fad",
+    "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+    "width": 1920,
+    "height": 1080,
+    "ticksPerSecond": 64,
+    "captureEveryTicks": 8,
+    "historyCount": 0,
+    "scope": "Fixed simulation-time diagnostic sequence, explicit private Capture; not real-time FPS or a human playtest.",
+    "invalidFrameRejectedAndImageHeld": true,
+    "records": []
+  },
+  "standalonePlayer": {
+    "status": "passed",
+    "failure": null,
+    "results": [
+      {
+        "name": "player starts from owned Cook products without authoring session",
+        "passed": true
+      },
+      {
+        "name": "Save and Restore use separate user-data directory",
+        "passed": true
+      },
+      {
+        "name": "cooked night preview connects without compiler",
+        "passed": true
+      },
+      {
+        "name": "cooked revert reconnects day",
+        "passed": true
+      },
+      {
+        "name": "player revert keeps exact 1080p pixels",
+        "passed": true
+      },
+      {
+        "name": "uncooked edit rejected without loading a compiler",
+        "passed": true
+      },
+      {
+        "name": "standalone game reaches goal with exact reference Save",
+        "passed": true
+      },
+      {
+        "name": "standalone ordinary frames transfer zero CPU image bytes and perform zero Cook",
+        "passed": true
+      }
+    ],
+    "reclaimed": true,
+    "cookCount": 0,
+    "ordinaryFrames": 45,
+    "install": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\lantern-trail-gpu-view\\artifacts\\blender-river-20261018\\player\\player\\",
+    "data": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\lantern-trail-gpu-view\\artifacts\\blender-river-20261018\\player-data\\verification\\be751cbd85f24e77b47639e5c47677ab",
+    "scope": "Self-contained Windows CoreCLR player, no engine root or source lookup"
+  },
+  "browser-report": {
+    "status": "passed",
+    "runtime": "NativeAOT-LLVM",
+    "checks": [
+      {
+        "name": "native-initial-state",
+        "passed": true
+      },
+      {
+        "name": "native-initial-save",
+        "passed": true
+      },
+      {
+        "name": "bounded-scene-pages",
+        "passed": true
+      },
+      {
+        "name": "goal-reached",
+        "passed": true
+      },
+      {
+        "name": "same-coreclr-state",
+        "passed": true
+      },
+      {
+        "name": "same-coreclr-save",
+        "passed": true
+      },
+      {
+        "name": "invalid-save-retains-game",
+        "passed": true
+      },
+      {
+        "name": "appearance-does-not-change-game",
+        "passed": true
+      },
+      {
+        "name": "isolated-save-restore",
+        "passed": true
+      },
+      {
+        "name": "normal-image-readback-zero",
+        "passed": true
+      },
+      {
+        "name": "gpu-errors-zero",
+        "passed": true
+      },
+      {
+        "name": "wgsl-modules-valid",
+        "passed": true
+      },
+      {
+        "name": "normal-save-byte-exact-after-verification",
+        "passed": true
+      },
+      {
+        "name": "live-game-byte-exact-after-verification",
+        "passed": true
+      }
+    ],
+    "disabledFeatures": [
+      "directional-shadow",
+      "bloom",
+      "fxaa"
+    ],
+    "sourceHash": "f67e5cf571c2c432d73c2a6cbe636ea0d1844d4210d5623162d012a8bb9bcc74",
+    "adapter": {
+      "vendor": "nvidia",
+      "architecture": "lovelace",
+      "device": "",
+      "description": ""
+    },
+    "errors": [],
+    "shaders": [
+      {
+        "name": "forward-vertex",
+        "errors": []
+      },
+      {
+        "name": "forward-fragment",
+        "errors": []
+      },
+      {
+        "name": "hdr-fragment",
+        "errors": []
+      },
+      {
+        "name": "generated-bloom-compose",
+        "errors": []
+      },
+      {
+        "name": "web-tone",
+        "errors": []
+      },
+      {
+        "name": "web-present-vertex",
+        "errors": []
+      },
+      {
+        "name": "web-present-fragment",
+        "errors": []
+      }
+    ],
+    "ownedResources": 57,
+    "logicalGpuBytes": 211986616,
+    "peakLogicalGpuBytes": 212732520,
+    "frames": 166,
+    "normalPixelReadbacks": 0,
+    "resizeCount": 1,
+    "size": [
+      1540,
+      866
+    ],
+    "normalGuardReadbackBytes": 5344,
+    "authoringFrames": 167,
+    "revision": 1,
+    "failedCandidates": 0,
+    "historyGeneration": 190,
+    "historyFrames": 167,
+    "declaredStorageBytes": 0,
+    "transactionOwnedBytes": 181375864,
+    "motion": null,
+    "sceneSha256": "f20530f6d6aaefbc7768da2784bdfda6b030078c3659f0479ab0f7006392b6c1",
+    "sceneLogicalBytes": 3912136,
+    "sceneRevision": 1,
+    "game": {
+      "tick": 516,
+      "won": false,
+      "count": 0,
+      "phase": 0,
+      "lastSequence": 0,
+      "shots": 0,
+      "misses": 0,
+      "result": "ready",
+      "inRange": true,
+      "summary": "獲得 0 / 1 · 0突き · 流れる餌を観察しよう",
+      "fish": [
+        {
+          "id": "fish-0",
+          "behavior": "Hold",
+          "reason": "back-at-low-cost-station",
+          "x": 624,
+          "y": -342,
+          "z": -667,
+          "headingX": 157,
+          "headingZ": 1024,
+          "hunger": 316,
+          "alert": 0,
+          "fatigue": 60,
+          "targetFood": 0,
+          "homeX": 650,
+          "homeZ": -650,
+          "homeVersion": 0,
+          "meals": 2,
+          "randomState": 18147363
+        }
+      ],
+      "environmentRandomState": 3782103551,
+      "foodSerial": 3,
+      "disturbanceSerial": 0
+    },
+    "gameId": "river-spear",
+    "saveSchema": 2,
+    "playbackState": "paused",
+    "pauseReason": "user",
+    "focused": true,
+    "lastCommand": {
+      "status": "applied"
+    }
+  },
+  "browser-disposal": {
+    "status": "disposed",
+    "runtime": "NativeAOT-LLVM",
+    "checks": [
+      {
+        "name": "native-initial-state",
+        "passed": true
+      },
+      {
+        "name": "native-initial-save",
+        "passed": true
+      },
+      {
+        "name": "bounded-scene-pages",
+        "passed": true
+      },
+      {
+        "name": "goal-reached",
+        "passed": true
+      },
+      {
+        "name": "same-coreclr-state",
+        "passed": true
+      },
+      {
+        "name": "same-coreclr-save",
+        "passed": true
+      },
+      {
+        "name": "invalid-save-retains-game",
+        "passed": true
+      },
+      {
+        "name": "appearance-does-not-change-game",
+        "passed": true
+      },
+      {
+        "name": "isolated-save-restore",
+        "passed": true
+      },
+      {
+        "name": "normal-image-readback-zero",
+        "passed": true
+      },
+      {
+        "name": "gpu-errors-zero",
+        "passed": true
+      },
+      {
+        "name": "wgsl-modules-valid",
+        "passed": true
+      },
+      {
+        "name": "normal-save-byte-exact-after-verification",
+        "passed": true
+      },
+      {
+        "name": "live-game-byte-exact-after-verification",
+        "passed": true
+      }
+    ],
+    "disabledFeatures": [
+      "directional-shadow",
+      "bloom",
+      "fxaa"
+    ],
+    "sourceHash": "f67e5cf571c2c432d73c2a6cbe636ea0d1844d4210d5623162d012a8bb9bcc74",
+    "adapter": {
+      "vendor": "nvidia",
+      "architecture": "lovelace",
+      "device": "",
+      "description": ""
+    },
+    "errors": [],
+    "shaders": [
+      {
+        "name": "forward-vertex",
+        "errors": []
+      },
+      {
+        "name": "forward-fragment",
+        "errors": []
+      },
+      {
+        "name": "hdr-fragment",
+        "errors": []
+      },
+      {
+        "name": "generated-bloom-compose",
+        "errors": []
+      },
+      {
+        "name": "web-tone",
+        "errors": []
+      },
+      {
+        "name": "web-present-vertex",
+        "errors": []
+      },
+      {
+        "name": "web-present-fragment",
+        "errors": []
+      }
+    ],
+    "ownedResources": 0,
+    "logicalGpuBytes": 0,
+    "peakLogicalGpuBytes": 212732520,
+    "frames": 210,
+    "normalPixelReadbacks": 0,
+    "resizeCount": 1,
+    "size": [
+      1540,
+      866
+    ],
+    "normalGuardReadbackBytes": 6752,
+    "authoringFrames": 211,
+    "revision": 1,
+    "failedCandidates": 0,
+    "historyGeneration": 190,
+    "historyFrames": 211,
+    "declaredStorageBytes": 0,
+    "transactionOwnedBytes": 181375864,
+    "motion": null,
+    "sceneSha256": "f20530f6d6aaefbc7768da2784bdfda6b030078c3659f0479ab0f7006392b6c1",
+    "sceneLogicalBytes": 3912136,
+    "sceneRevision": 1,
+    "game": {
+      "tick": 516,
+      "won": false,
+      "count": 0,
+      "phase": 0,
+      "lastSequence": 0,
+      "shots": 0,
+      "misses": 0,
+      "result": "ready",
+      "inRange": true,
+      "summary": "獲得 0 / 1 · 0突き · 流れる餌を観察しよう",
+      "fish": [
+        {
+          "id": "fish-0",
+          "behavior": "Hold",
+          "reason": "back-at-low-cost-station",
+          "x": 624,
+          "y": -342,
+          "z": -667,
+          "headingX": 157,
+          "headingZ": 1024,
+          "hunger": 316,
+          "alert": 0,
+          "fatigue": 60,
+          "targetFood": 0,
+          "homeX": 650,
+          "homeZ": -650,
+          "homeVersion": 0,
+          "meals": 2,
+          "randomState": 18147363
+        }
+      ],
+      "environmentRandomState": 3782103551,
+      "foodSerial": 3,
+      "disturbanceSerial": 0
+    },
+    "gameId": "river-spear",
+    "saveSchema": 2,
+    "playbackState": "closed",
+    "pauseReason": "user",
+    "focused": true,
+    "lastCommand": {
+      "status": "applied"
+    },
+    "authoringDestroyed": 22,
+    "destroyedResources": 9,
+    "resourcesAfterDispose": 0,
+    "disposed": true
+  },
+  "rootPreservation": {
+    "branch": "codex/learning-walk-experiment",
+    "head": "6a2284f6767358432d4e14709c0febced56b4915",
+    "statusEntries": 611,
+    "statusUnchanged": true,
+    "indexSha256": "d1b3295c11d978333b7c61256633d739fcd4363d8e49111c517e0d7764beccf7"
+  },
+  "site": {
+    "projectId": "appgprj_6ad38b4b93f88191bd377b8214582d61",
+    "sourceCommit": "8a246ded34650ae6fca1ee8687669ff3e3c1b549",
+    "deploymentId": "appgdep_6ad42c0418cc8191b4dff328c61b9ea4",
+    "status": "succeeded",
+    "audience": "owner-private, unchanged",
+    "url": "https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site/river-spear/"
+  }
+}

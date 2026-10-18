@@ -37,12 +37,14 @@ public sealed class RiverSpearSession : CodeGameSession
         if(population is <1 or >3)throw new ArgumentException("RIVER_SCENE_POPULATION");
         this.sourceHash=sourceHash;World=new(population==1?null:SpearWorld.Population(population),goal:population);
         Scene.AddMesh(ForwardGeometry.Cube()).AddMesh(ForwardGeometry.Sphere());
+        Scene.AddMesh(RiverModels.Body).AddMesh(RiverModels.Tail);
+        foreach(var mesh in RiverModels.Stones)Scene.AddMesh(mesh);
+        Scene.AddTexture("ayu",RiverModels.AyuTexture).AddTexture("stones",RiverModels.StoneTexture);
+        Scene.AddOpaqueMaterial("ayu",Vector4.One,metallic:.40f,roughness:.31f,textureId:"ayu");
+        Scene.AddOpaqueMaterial("stone",Vector4.One,roughness:.44f,textureId:"stones");
         void Mat(string id,Vector4 color,float rough=.65f,float metal=0)
         {Scene.AddOpaqueMaterial(id,color,metallic:metal,roughness:rough);}
-        Scene.AddTexture("gravel",RiverBed.Texture);Scene.AddOpaqueMaterial("bed",Vector4.One,roughness:.65f,textureId:"gravel");Mat("bank",new(.26f,.34f,.17f,1));Mat("stone",new(.27f,.28f,.23f,1));
-        for(int i=0;i<5;i++)Mat("pebble-"+i,new(.16f+i*.04f,.15f+i*.034f,.11f+i*.026f,1),.38f);
-        for(int i=0;i<population;i++)Mat("fish-material"+i,new(.38f,.64f,.56f,1),.25f,.22f);
-        Mat("fin",new(.12f,.31f,.27f,1),.48f);Mat("eye",new(.012f,.025f,.025f,1),.18f);
+        Scene.AddTexture("gravel",RiverBed.Texture);Scene.AddOpaqueMaterial("bed",Vector4.One,roughness:.65f,textureId:"gravel");Mat("bank",new(.26f,.34f,.17f,1));
         Mat("wood",new(.30f,.14f,.055f,1),.45f);Mat("steel",new(.68f,.78f,.82f,1),.20f,.75f);Mat("aim",new(1,.82f,.3f,1),.4f);
         Mat("food",new(.90f,.53f,.12f,1),.38f);Mat("reed",new(.14f,.25f,.08f,1));
         Add("bed","cube","bed",new(3.25f,.22f,4.5f),new(0,-1.12f,.5f));
@@ -51,16 +53,17 @@ public sealed class RiverSpearSession : CodeGameSession
             Add("bank"+side,"sphere","bank",new(.72f,.55f,4.8f),new(side*3.55f,-.30f,.5f));
             for(int i=0;i<5;i++)Add($"reed-{side}-{i}","cube","reed",new(.025f,.29f+(i%3)*.1f,.025f),new(side*(3.13f+.10f*(i%2)),-.04f,-2.4f+i*1.2f));
         }
-        for(int i=0;i<World.Rocks.Length;i++)Add("rock"+i,"sphere","stone",World.Rocks[i].Radius.Metres,World.Rocks[i].Center.Metres);
+        for(int i=0;i<World.Rocks.Length;i++)Add("rock"+i,"stone-granite","stone",World.Rocks[i].Radius.Metres,World.Rocks[i].Center.Metres);
         for(int i=0;i<46;i++)
         {float x=-2.8f+(i*1.3781f)%5.6f,z=-2.9f+(i*.7973f)%6.4f,r=.09f+(i*17%11)*.018f;
-            Add("pebble"+i,"sphere","pebble-"+(i%5),new(r,.04f+(i%4)*.022f,r*(.8f+(i%3)*.2f)),new(x,-.86f,z));}
+            var mesh=RiverModels.Stones[i%4];var size=new Vector3(r,.06f+(i%4)*.028f,r*(.8f+(i%3)*.2f));
+            float bottom=mesh.Vertices.Min(v=>v.Position.Y)*size.Y;
+            Add("pebble"+i,mesh.Id,"stone",size,new(x,-.90f-bottom,z));
+            Scene.SetTransform("pebble"+i,Matrix4x4.CreateScale(size)*Matrix4x4.CreateRotationY(i*2.39996f)*Matrix4x4.CreateTranslation(x,-.90f-bottom,z));}
         for(int i=0;i<population;i++)
         {
-            foreach(string part in new[]{"fish","head","rear"})Add(part+i,"sphere","fish-material"+i,new(.2f,.12f,.12f),World.FishStates[i].Position.Metres);
-            Add("tail"+i,"cube","fin",new(.10f,.10f,.025f),Vector3.Zero);
-            Add("dorsal"+i,"cube","fin",new(.08f,.07f,.015f),Vector3.Zero);
-            Add("eye-a"+i,"sphere","eye",new(.021f),Vector3.Zero);Add("eye-b"+i,"sphere","eye",new(.021f),Vector3.Zero);
+            Add("fish"+i,"ayu-body","ayu",Vector3.One,World.FishStates[i].Position.Metres);
+            Add("tail"+i,"ayu-tail","ayu",Vector3.One,World.FishStates[i].Position.Metres);
         }
         for(int i=0;i<8;i++)Add("food"+i,"sphere","food",new(.035f,.022f,.045f),new(0,-3,0));
         Add("shaft","cube","wood",new(.018f,.018f,1.1f),SpearWorld.Hand.Metres);Add("tip","sphere","steel",new(.025f,.025f,.12f),World.Tip.Metres);
@@ -97,14 +100,11 @@ public sealed class RiverSpearSession : CodeGameSession
         {
             var f=World.FishStates[i];Vector3 p=World.Attached==i?World.Tip.Metres:f.Position.Metres;
             if((World.LandedMask&(1<<i))!=0)p=new(-2.7f+i*.45f,.2f,-2.7f);
-            float angle=-MathF.Atan2(f.Heading.Z,f.Heading.X),bend=(f.PreviousHeading.X*f.Heading.Z-f.PreviousHeading.Z*f.Heading.X)/1048576f*2.5f;
-            float tail=MathF.Sin(f.TailPhase*MathF.Tau/65536)*(.12f+RiverMath.Length(f.SwimVelocity)/140f);
-            Matrix4x4 Pose(Vector3 size,Vector3 offset,float yaw=0)=>Matrix4x4.CreateScale(size)*Matrix4x4.CreateRotationY(yaw)*Matrix4x4.CreateTranslation(offset)*Matrix4x4.CreateRotationY(angle)*Matrix4x4.CreateTranslation(p);
-            Scene.SetTransform("fish"+i,Pose(new(.23f,.12f,.12f),Vector3.Zero));Scene.SetTransform("head"+i,Pose(new(.17f,.115f,.11f),new(.16f,0,0),-bend*.4f));
-            Scene.SetTransform("rear"+i,Pose(new(.17f,.085f,.08f),new(-.19f,0,bend*.05f),bend));
-            Scene.SetTransform("tail"+i,Pose(new(.085f,.12f,.015f),new(-.39f,0,bend*.10f),tail+bend));Scene.SetTransform("dorsal"+i,Pose(new(.07f,.07f,.012f),new(-.04f,.12f,0),bend*.2f));
-            Scene.SetTransform("eye-a"+i,Pose(new(.019f),new(.23f,.05f,-.082f)));Scene.SetTransform("eye-b"+i,Pose(new(.019f),new(.23f,.05f,.082f)));
-            float depth=Math.Clamp((-p.Y-.2f)/.5f,0,1);Scene.SetMaterialValues("fish-material"+i,new(.44f-depth*.15f,.69f-depth*.22f,.59f-depth*.14f,1),.22f,.25f);
+            float angle=-MathF.Atan2(f.Heading.Z,f.Heading.X);
+            float swing=MathF.Sin(f.TailPhase*MathF.Tau/65536)*(.12f+RiverMath.Length(f.SwimVelocity)/140f);
+            var pose=Matrix4x4.CreateRotationY(angle)*Matrix4x4.CreateTranslation(p);
+            Scene.SetTransform("fish"+i,pose);
+            Scene.SetTransform("tail"+i,Matrix4x4.CreateRotationY(swing)*Matrix4x4.CreateTranslation(-.252f,0,0)*pose);
         }
         for(int i=0;i<World.Habitat.Food.Length;i++){var food=World.Habitat.Food[i];Scene.SetTransform("food"+i,Matrix4x4.CreateScale(.035f,.022f,.045f)*Matrix4x4.CreateTranslation(food.Active?food.Position.Metres:new(0,-3,0)));}
         for(int i=0;i<8;i++)

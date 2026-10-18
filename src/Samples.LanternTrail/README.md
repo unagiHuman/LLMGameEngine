@@ -102,3 +102,5 @@ Verifyはoffscreen制作Sessionで実入力テープによる回収→門→ク�
 アニメーション値は`ForwardFrameInput.ColorUniforms`に、宣言済みPassの完全な数値集合として渡す。Windowsは受理済みPassの型と値を全件検査後に更新、Webも全件検査後に既存UBOへ反映する。Shader IR・資源・見た目Revisionを毎Tick作り直さない。通常表示に画像読み戻しを入れない。
 
 `eng/publish-lantern-trail.ps1 -Game river-spear`／`eng/publish-lantern-trail-web.ps1 -Game river-spear`で既存ホストへ配布する。CPUはWebBuildの`--verify-spear <report.json>`、実GPUはWindows hostの`--verify-spear <root> <shaders> <new-output>`、Nodeは`eng/verify-code-game-host.mjs`と`eng/verify-color-frame.mjs`。GPU検証は私有Captureによる固定Tickの連番・水面あり／なし・近景／全景・短いCamera移動と資源回収を記録する。固定入力による命中テストは遊びの面白さや実時間FPSを証明しない。
+
+2026-10-18：Blender MCPで作成した[鮎と川石](../../assets/gameplay/river-models/README.md)をRiver Spearへ接続。鮎原本を流用した軽量Meshと4種類の川石を埋め込み、Windows／WebともSource不要で使用する。ゲーム内の鮎は約66cmへ拡大、尾だけのアニメーションと不透明ひれの制約がある。水面全体の写実品質は継続作業。

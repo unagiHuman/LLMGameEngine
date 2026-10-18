@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "sourceAyu": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\blender-ayu-20261018\\ayu.blend",
+  "sourceAyuSha256": "88c480cff1bf8e1374162e1bb15bec7cc0d1b00b9a228b11ab35ca525de99d0c",
+  "coordinates": "FMV1: +X head, +Y up; metres; tail pivot (-.252,0,0)",
+  "ayuGameScale": 3,
+  "ayuModelLengthMetres": 0.21987436,
+  "meshes": [
+    {
+      "name": "ayu-body",
+      "vertices": 7993,
+      "triangles": 14792,
+      "bytes": 433292,
+      "sha256": "4856466d6bae9d9ffb3e38d9c4104531c78b97c8f8bd34e3ba7e2bf46ad834cc",
+      "bounds": [
+        [
+          -0.2522256,
+          -0.0842348,
+          -0.0593027
+        ],
+        [
+          0.3258757,
+          0.1178774,
+          0.0593825
+        ]
+      ]
+    },
+    {
+      "name": "ayu-tail",
+      "vertices": 1638,
+      "triangles": 2976,
+      "bytes": 88140,
+      "sha256": "fc51e719142b2659f62fde5bcde4c89cbda5268f6d5be51f6bfe3cf044891cc0",
+      "bounds": [
+        [
+          -0.0817316,
+          -0.0770745,
+          0.0031313
+        ],
+        [
+          0.0292903,
+          0.0786007,
+          0.0190259
+        ]
+      ]
+    },
+    {
+      "name": "stone-granite",
+      "vertices": 1074,
+      "triangles": 2068,
+      "bytes": 59196,
+      "sha256": "6d14896f18603941979e7816597abc40ca62c5921ad12d7dc84e689e7e447cc3",
+      "bounds": [
+        [
+          -0.8285511,
+          -0.8287053,
+          -0.7206046
+        ],
+        [
+          0.8281181,
+          0.8287187,
+          0.7219308
+        ]
+      ]
+    },
+    {
+      "name": "stone-slate",
+      "vertices": 1063,
+      "triangles": 2068,
+      "bytes": 58844,
+      "sha256": "1c0501f9a8c0a2b8d2d37d14f5b8db93cda15b96b7e917750f258fe3066582da",
+      "bounds": [
+        [
+          -0.8239579,
+          -0.3541615,
+          -0.7248438
+        ],
+        [
+          0.823813,
+          0.3541618,
+          0.7250732
+        ]
+      ]
+    },
+    {
+      "name": "stone-greenstone",
+      "vertices": 1070,
+      "triangles": 2068,
+      "bytes": 59068,
+      "sha256": "b9b76df6f24cb2d3c144dc2489bebcf86645d5b515b1ca32706af531fcc48829",
+      "bounds": [
+        [
+          -0.8187979,
+          -0.6714079,
+          -0.670656
+        ],
+        [
+          0.8180817,
+          0.6714016,
+          0.670792
+        ]
+      ]
+    },
+    {
+      "name": "stone-sandstone",
+      "vertices": 1069,
+      "triangles": 2068,
+      "bytes": 59036,
+      "sha256": "5ce60fd9a9329fba49ea772c095ca359f475392c65e7e2d01b165db861a81afd",
+      "bounds": [
+        [
+          -0.7444438,
+          -0.5546958,
+          -0.8276021
+        ],
+        [
+          0.7454568,
+          0.5547096,
+          0.8276958
+        ]
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "name": "ayu",
+      "width": 512,
+      "height": 512,
+      "encoding": "RGBA8 sRGB; row0=UV.y0; opaque",
+      "sha256": "9b1b6d20d7605c4cfa33d5a02c6c775813a7ae62fed209dc7cecdf303e7ddd4b"
+    },
+    {
+      "name": "stones",
+      "width": 512,
+      "height": 512,
+      "encoding": "RGBA8 sRGB; row0=UV.y0; opaque",
+      "sha256": "4a6adbf2fda40a732f8bde1c26f7a1392e3f54e4824e3ff1277d12ec1886358b"
+    }
+  ],
+  "limitations": [
+    "Static source; separate tail animated by game. No skeletal rig.",
+    "Opaque fin fallback in the current common Windows/Web material profile.",
+    "Large rock uses a conservative ellipsoid physics proxy."
+  ]
+}

@@ -21,6 +21,8 @@ var sources = new SortedDictionary<string, string>(StringComparer.Ordinal);
 foreach (string folder in new[] { "src/Samples.LanternTrail", "src/Samples.LanternTrail.Windows" })
     foreach (string file in Directory.GetFiles(Path.Combine(root, folder), "*.cs", SearchOption.TopDirectoryOnly))
         sources.Add(Path.GetRelativePath(root, file).Replace('\\', '/'), TrailRuntime.Hash(File.ReadAllBytes(file)));
+foreach(string file in Directory.GetFiles(Path.Combine(root,"src/Samples.LanternTrail/Assets/River")))
+    sources.Add(Path.GetRelativePath(root,file).Replace('\\','/'),TrailRuntime.Hash(File.ReadAllBytes(file)));
 foreach (string name in new[] { "GraphicsShowcaseConsumer.cs", "NativeDemo.cs", "PngCapture.cs" })
 {
     string relative = "src/Engine.Rendering.PipelineProbe/" + name;
