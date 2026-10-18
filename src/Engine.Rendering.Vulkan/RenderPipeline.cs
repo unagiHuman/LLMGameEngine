@@ -282,8 +282,10 @@ public sealed unsafe partial class ForwardRenderer
         ValidateGeneratedGeometryFrame(input);
         var view=ValidateColorView(input.Scene.Camera);ValidateMotionInput(input);ProfileMark("pipeline-view-motion-validation");
         if(_meshes.Keys.Concat(input.Scene.Meshes.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128||_materials.Keys.Concat(input.Scene.Materials.Select(m=>m.Id)).Distinct(StringComparer.Ordinal).Count()>128)throw new RenderContractException("GPU_CACHE_CAPACITY");
+        var frameUniforms=ValidateFrameColorUniforms(input.ColorUniforms);
         ProfileMark("pipeline-asset-capacity");
         Wait();if(!gpuOnly)EnsurePipelineReadbackCapacity();_pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
+        foreach(var update in frameUniforms)SetColorUniforms(update.Key,update.Value);
         foreach(var mesh in input.Scene.Meshes)EnsureMesh(mesh);ProfileMark("pipeline-completion-and-mesh-ensure");
         foreach(var material in input.Scene.Materials)EnsureMaterial(material);ProfileMark("pipeline-material-ensure");
         var motionFrame=PrepareMotionFrame(input);var appearance=PrepareMotionAppearance(input);string? resetReason=TemporalDiscontinuity(input,appearance);

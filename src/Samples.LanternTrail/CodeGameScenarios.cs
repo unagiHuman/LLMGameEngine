@@ -12,13 +12,14 @@ string initial=model.State(),initialSave=model.Save();
 if(model is RiverSpearSession river)
 {
  var actions=new List<CodeGameAction>();long sequence=0;
- // Author-created quantized input tape: observe a fish's predictable path and lead by arrival time.
- for(int tries=0;tries<80&&!river.World.Won;tries++)
+ // Mechanical replay only: lead from current observed position/velocity, never query future AI.
+ for(int tries=0;tries<12&&!river.World.Won;tries++)
  {
-  int fish=Enumerable.Range(0,6).First(i=>(river.World.CaughtMask&(1<<i))==0);
-  var p=river.World.Fish[fish].At(river.World.Tick+11);var aim=new Engine.Rendering.QuantizedAim(p.X,p.Y,p.Z);
+  var observed=river.World.FishStates.First();
+  var aim=new Engine.Rendering.QuantizedAim(observed.Position.X+observed.Velocity.X*9,observed.Position.Y,observed.Position.Z+observed.Velocity.Z*9);
   var shot=new CodeGameAction(aim,new(++sequence,aim));actions.Add(shot);river.PointerTick(aim,shot.Primary);
   for(int i=0;i<42;i++){actions.Add(new(aim,null));river.PointerTick(aim,null);}
+  if(!river.World.Won)for(int i=0;i<160;i++){actions.Add(new(aim,null));river.PointerTick(aim,null);}
  }
  if(!river.World.Won)throw new InvalidOperationException("SPEAR_ROUTE");
  return new(initial,initialSave,[],model.State(),model.Save(),actions.ToArray());

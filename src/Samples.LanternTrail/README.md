@@ -87,12 +87,18 @@ Verifyはoffscreen制作Sessionで実入力テープによる回収→門→ク�
 
 通常のWindows Playerはソース不要、WebはNativeAOT-LLVM／WebGPUで実行できる。Source走査は制作モードだけに残る。任意ゲームの独立した制作SDK、ゲーム全体のWindows NativeAOT、一般物理、音、animation、別PC／別GPUの受入と長時間性能は後続。影は配布工程で局所改善したが、画質全般や安定60FPSの認証とは区別する。
 
-## River Spear
+## River Spear — fish life and shallow-water optics
 
-共通ホストの3作品目。`RiverSpearSession`が固定の透視Camera・川と魚・見た目を定義し、`SpearWorld`が64Hz・整数mmの遊泳、有限射程6.2m、13Tickの突き／26Tickの引き戻し、相対移動のswept ellipsoid接触と獲得を保持する。左クリックの座標とsequenceを押下時に固定し、次のTickで一度だけ消費する。dashの転用や専用ホストはない。
+共通ホストの3作品目。初期Sceneは一匹、岩一つ、流れてくる餌。`RiverHabitat`が同じ流速場で餌と表面の流れの手掛かりを進め、`RiverFishState`が空腹・疲労・警戒から定位／採餌／帰還／警戒／逃走を選ぶ。クリック情報をAIへ渡さず、実際の入水・モリの接近だけを遅延付きで感知する。空振り後は別の定位点へ移り、刺激がなければ落ち着く。`State()`のfish配列は開発用の判断理由を返す。通常HUDは理由や位置マーカーを表示しない。
 
-`CodeGameSession.Aim(PointerSample)` → `PointerTick(QuantizedAim, PrimaryAction?)`が入口。正規化座標は左上原点Q65535、aimは量子化したworld mm。通常移動の`Controls`は+X=右、+Z=ゲームの前で、画面投影による補正は行わない。`ScreenPlaneInput`は明示用途の補助APIとして残る。
+`SpearWorld`は64Hz・整数mmで魚の前後位置と方向を一度だけ確定する。命中と描画が同じ状態を共有し、相対移動する向き付きカプセルでモリ先端の区間接触を判定する。有限射程6.2m、13Tickの突き／26Tickの引き戻し。Save schema **2**には餌・撹乱・個体差RNG・行動・旋回・疲労・警戒と前後状態を含む。旧schema1のSaveは別契約として保持し、自動移行しない。
 
-水は共通Targetで明示的に選んだ簡略表示（水色の川底・弱いglint）で、屈折・反射・海の流体表現を認証していない。魚の位置を屈折で動かさない。見た目2で水色を外して切り分けられる。`WaterSurfaceAuthoring.BuildAuthored`はVulkan assembly側にあり、ゲームの共通DLLへ依存を混ぜない。
+`CodeGameSession.Aim(PointerSample)` → `PointerTick(QuantizedAim, PrimaryAction?)`が入口。クリック時の座標とsequenceを固定し、次のTickで一度だけ消費する。停止中のクリックは破棄する。通常移動の`Controls`は+X=ゲームの右、+Z=ゲームの前で、画面方向へ自動補正しない。
 
-`eng/publish-lantern-trail.ps1 -Game river-spear`／`eng/publish-lantern-trail-web.ps1 -Game river-spear`を既存の同じ配布経路へ渡す。CPU境界テストはWebBuildの`--verify-spear <new-report.json>`、Windows実GPUとmouse messageはWindows hostの`--verify-spear <root> <shaders> <new-output>`。記録入力は`CodeGameScenarios`の量子化したActions。
+`RiverSurface`は公開共通Color/View/Depth APIで同一画面の背景を合成する。水面との交点、複数波の連続法線、IOR1.333のFresnel、実水深に応じたBeer–Lambert吸収、反射する空／樹冠の環境、同じ光源方向のglint、実入水から広がる波紋、Depthで前景を拒否する弱い水面屈折を実装した。「水面なし」は同じTick・Scene・照明の観察用切り替え。魚の位置や衝突は変えない。
+
+屈折は平面による平均位置ずれを相殺し、水面波の差分だけを32%の強度・最大1.2m光路へ限定する。これは照準平面を維持する明示的なゲーム調整であり、完全な物理屈折ではない。反射は手続き的な空／樹冠の環境で、実Sceneの鏡像や画面外物体を再描画するものではない。単一水面用で、多層透過・流体計算・濁り・泡の体積は非対応。`WaterSurfaceAuthoring.BuildAuthored`の完全なVulkan合成は既存のままで、Web対応済みとは扱わない。実写相当の画質と、人が行動を学べるかの評価は機能テストとは分ける。
+
+アニメーション値は`ForwardFrameInput.ColorUniforms`に、宣言済みPassの完全な数値集合として渡す。Windowsは受理済みPassの型と値を全件検査後に更新、Webも全件検査後に既存UBOへ反映する。Shader IR・資源・見た目Revisionを毎Tick作り直さない。通常表示に画像読み戻しを入れない。
+
+`eng/publish-lantern-trail.ps1 -Game river-spear`／`eng/publish-lantern-trail-web.ps1 -Game river-spear`で既存ホストへ配布する。CPUはWebBuildの`--verify-spear <report.json>`、実GPUはWindows hostの`--verify-spear <root> <shaders> <new-output>`、Nodeは`eng/verify-code-game-host.mjs`と`eng/verify-color-frame.mjs`。GPU検証は私有Captureによる固定Tickの連番・水面あり／なし・近景／全景・短いCamera移動と資源回収を記録する。固定入力による命中テストは遊びの面白さや実時間FPSを証明しない。

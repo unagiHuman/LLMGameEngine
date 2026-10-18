@@ -17,5 +17,16 @@ File.WriteAllText(Path.Combine(output,"scene.json"),pages[0].CanonicalJson);
 var options=new JsonSerializerOptions{WriteIndented=true,IncludeFields=true,PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
 File.WriteAllText(Path.Combine(output,"target-diagnostics.json"),JsonSerializer.Serialize(new{profile="code-game-paged-v1",originalPlan=WebGpuRenderAuthoring.Check(original),originalScene=RenderSceneDocument.Check(scene,original,"webgpu",WebGpuRenderAuthoring.Profile,true),portablePlan=WebGpuRenderAuthoring.Check(portable),pageCount=pages.Length,pageCapacity=32,maxPages=4,disabled=new[]{"directional-shadow","bloom","fxaa"}},options));
 var scenario=CodeGameScenarios.Build(gameId,sourceHash);
-File.WriteAllText(Path.Combine(output,"coreclr.json"),JsonSerializer.Serialize(new{gameId,model.Title,model.Description,model.SaveSchema,sourceHash,model.UsesPointer,appearanceNames=model.AppearanceNames,appearanceTints=new[]{model.AppearanceTint(0),model.AppearanceTint(1)},actions=scenario.Actions,initial=scenario.Initial,initialSave=scenario.InitialSave,trace=scenario.Trace,final=scenario.Final,save=scenario.Save},options));
+var lifeTrace=new List<object>();
+if(model is RiverSpearSession)
+{
+    var life=new RiverSpearSession(sourceHash);var neutral=new QuantizedAim(0,-350,0);
+    for(int i=0;i<=1040;i++)
+    {
+        if(i==400){var aim=new QuantizedAim(1400,-350,-650);life.PointerTick(aim,new(1,aim));}
+        else if(i>0)life.PointerTick(neutral,null);
+        if(i is 0 or 64 or 136 or 400 or 432 or 640 or 1040)lifeTrace.Add(new{tick=i,state=JsonDocument.Parse(life.State()).RootElement.Clone(),save=life.Save()});
+    }
+}
+File.WriteAllText(Path.Combine(output,"coreclr.json"),JsonSerializer.Serialize(new{gameId,model.Title,model.Description,model.SaveSchema,sourceHash,model.UsesPointer,appearanceNames=model.AppearanceNames,appearanceTints=new[]{model.AppearanceTint(0),model.AppearanceTint(1)},lifeTrace,actions=scenario.Actions,initial=scenario.Initial,initialSave=scenario.InitialSave,trace=scenario.Trace,final=scenario.Final,save=scenario.Save},options));
 Console.WriteLine(output);

@@ -1,3 +1,4 @@
+import { colorFrameUpdates } from './webgpu-color-frame.mjs';
 import { WebGpuRenderer } from './webgpu-renderer.mjs';
 import { WebGpuSceneResources, validateScenePacket, validateForwardFrame, validateSceneAgainstPlan } from './webgpu-scene.mjs';
 import { currentViewUniforms, writeCurrentView } from './webgpu-view.mjs';
@@ -387,7 +388,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     if(this.preparing||this.applying||this.reading)throw fail('WEBGPU_AUTHORING_BUSY');
     if(this.batchFrames||this.busy||!Array.isArray(pages)||pages.length<1||pages.length>4||!this.sceneAssets)throw fail('WEBGPU_PAGE_CONTRACT');
     if(this.authoring?.motionTable||this.authoring?.manifest.geometryPrepassIds.length)throw fail('WEBGPU_PAGE_PROFILE_UNSUPPORTED');
-    for(const p of pages){validateForwardFrame(p,this.sceneAssets.scene.materials);if(JSON.stringify(p.uniform)!==JSON.stringify(pages[0].uniform)||JSON.stringify(p.clear)!==JSON.stringify(pages[0].clear))throw fail('WEBGPU_PAGE_CAMERA');}
+    for(const p of pages){validateForwardFrame(p,this.sceneAssets.scene.materials);if(JSON.stringify(p.uniform)!==JSON.stringify(pages[0].uniform)||JSON.stringify(p.clear)!==JSON.stringify(pages[0].clear)||JSON.stringify(p.colorUniforms)!==JSON.stringify(pages[0].colorUniforms))throw fail('WEBGPU_PAGE_CAMERA');}
     const instances=pages.flatMap(p=>p.instances);
     if(new Set(instances.map(p=>p.objectId)).size!==instances.length)throw fail('WEBGPU_PAGE_OBJECT_ID');
     this.batchInstances??=this.buffer('paged-frame-instances',new Float32Array(4*32*40),GPUBufferUsage.VERTEX);
@@ -402,6 +403,8 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
       if(owner.motionTable)frame=clone(frame);
       if(frame.uniform.length!==52||!frame.uniform.every(finite)||frame.uniform[48]!==0||!Array.isArray(frame.instances)||frame.instances.length>(this.batchFrames?128:32)||new Set(frame.instances.map(x=>x.objectId)).size!==frame.instances.length||(frame.clear&&(!Array.isArray(frame.clear)||frame.clear.length!==4||!frame.clear.every(finite))))throw fail('WEBGPU_AUTHORING_FRAME');
       if(this.sceneAssets&&!this.batchFrames)validateForwardFrame(frame,this.sceneAssets.scene.materials);
+      const frameUpdates=colorFrameUpdates(frame.colorUniforms,owner.passes);
+      for(const [pass,name,values] of frameUpdates)owner.setUniform(pass,name,values);
       if(owner.manifest.passes.some(p=>p.viewUniformFloatCount))owner.view=currentViewUniforms(frame,this.width,this.height);
       const motion=owner.motionTable?prepareMotionFrame(this,owner,frame):null;
       owner.beginHistoryFrame(motion);

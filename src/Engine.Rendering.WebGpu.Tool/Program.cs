@@ -72,7 +72,7 @@ static async Task<int> Run(string[] args)
         shaders.Add(WebGpuShaderArtifacts.Write(await cooker.CookAsync(WebGpuShaderInputs.FromFile(fixture,"authoredMain",ShaderStage.Compute,Path.GetDirectoryName(fixture))),Path.Combine(output,"shaders"),"generated-bloom-compose"));
         File.WriteAllText(Path.Combine(output,"meshes.json"),packet.GetProperty("meshes").GetRawText());
         File.WriteAllText(Path.Combine(output,"scene.json"),scene.RootElement.GetRawText());
-        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs"})
+        foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-authoring.mjs", "webgpu-color-frame.mjs","webgpu-scene.mjs","webgpu-view.mjs","webgpu-motion.mjs"})
             File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
         foreach(string name in new[]{"index.html","main.mjs","scene-verification.mjs","view-material-verification.mjs","motion-verification.mjs","motion-history-verification.mjs"})
             File.Copy(Path.Combine(root,"assets/showcase/render-authoring-webgpu",name),Path.Combine(output,name));

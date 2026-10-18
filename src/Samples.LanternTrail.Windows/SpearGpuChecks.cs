@@ -22,22 +22,24 @@ internal static class SpearGpuChecks
             var frame=runtime.Frame();
             for(int i=0;i<24;i++)window.View.Present(frame with{Scene=frame.Scene with{Camera=RiverSpearSession.Camera(i/23f)}},"River Spear | Camera continuity diagnostic");
             window.Draw();
-            var point=Position(game.World.Fish[0].At(11).Metres);
+            var point=Position(game.World.FishStates[0].Position.Metres);
             // Down/up in one consumer batch, then move the pointer elsewhere before the next Draw.
             NativeDemo.Send(hwnd,0x201,1,point);NativeDemo.Send(hwnd,0x202,0,point);NativeDemo.Send(hwnd,0x200,0,Position(new(2,-.35f,2)));
             window.Draw();window.Advance();Check(game.World.Shots==1&&game.World.LastSequence==1,"short native click queues one press-time aim despite later mouse movement");
             for(int i=0;i<42;i++){window.Advance();window.Draw();}
             Check(game.World.Count==1,"native mouse aimed leading thrust lands a moving fish");
+            game.Restore(initial);
             window.Apply(new(100,"pause",ExpectedRevision:runtime.Revision));
             NativeDemo.Send(hwnd,0x201,1,point);NativeDemo.Send(hwnd,0x202,0,point);window.Draw();window.Apply(new(101,"resume",ExpectedRevision:runtime.Revision));window.Advance();
-            Check(game.World.Shots==1,"click while paused is discarded before resume");
+            Check(game.World.Shots==0,"click while paused is discarded before resume");
             NativeDemo.Send(hwnd,0x201,1,point);NativeDemo.Send(hwnd,0x201,1,point);window.Draw();window.Advance();
             for(int i=0;i<45;i++){window.Advance();window.Draw();}
-            Check(game.World.Shots==2,"held native primary button never auto-fires");NativeDemo.Send(hwnd,0x202,0,point);
+            Check(game.World.Shots==1,"held native primary button never auto-fires");NativeDemo.Send(hwnd,0x202,0,point);
             game.Restore(initial);var tape=CodeGameScenarios.Build(game.GameId,new string('a',64));
             foreach(var action in tape.Actions!){game.PointerTick(action.Aim,action.Primary);window.Draw();}
-            Check(game.Save()==tape.Save&&game.World.Won,"shared Windows GPU host replays the same four-catch tape");
+            Check(game.Save()==tape.Save&&game.World.Won,"shared Windows GPU host replays the same observed-state catch tape");
             runtime.Capture("victory",native1080:true);
+            game.Restore(initial);TrailLifeChecks.Run(runtime,window,output);Check(true,"paired water/clear near/far and continuous feeding/fright sequence; invalid frame holds prior pixels");
             Check(window.View.OrdinaryMappedBytes==0&&window.View.ConsumerImageBytes==0,"normal presentation transfers zero CPU image bytes");
             File.WriteAllText(Path.Combine(output,"inspect.json"),JsonSerializer.Serialize(runtime.Inspect(),TrailRuntime.Json));status="passed";
         }

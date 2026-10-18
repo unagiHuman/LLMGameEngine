@@ -31,7 +31,7 @@ try{
  game=await createGame();await renderer.initialize();const url=new URL('plan/authoring.manifest.json',document.baseURI),manifest=await loadAuthoringManifest(url);
  await renderer.applyScene(await(await fetch('scene.json')).json(),manifest,url);await draw();report.status='ready';for(const b of document.querySelectorAll('button'))b.disabled=false;
  $('day').textContent=reference.appearanceNames[0];$('night').textContent=reference.appearanceNames[1];
- if(reference.usesPointer){$('touch').hidden=true;$('instructions').textContent='マウスで狙う · 左クリックで1回突く · Spaceで一時停止。石はモリを遮ります。赤い照準は射程外。浅瀬は簡略表現で屈折はありません。';}
+ if(reference.usesPointer){$('touch').hidden=true;$('instructions').textContent='マウスで狙う · 左クリックで1回突く · Spaceで一時停止。石はモリを遮ります。赤い照準は射程外。反射で見失ったら、流れる餌と岩の横を観察しよう。';}
  if(reference.title){document.title=reference.title;$('title').textContent=reference.title;$('intro').textContent=reference.description;canvas.setAttribute('aria-label',reference.title+' ゲーム画面');}
 }catch(e){fail(e);await gate.close(async()=>{await renderer.dispose();game?.dispose();});showReport();}
 $('pause').onclick=()=>command(async()=>gate.toggle());

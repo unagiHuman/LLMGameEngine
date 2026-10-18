@@ -108,6 +108,8 @@ public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 Col
 public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
 public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui)
 {
+    /// <summary>Complete numeric values for declared Color/Compute passes, applied after frame validation. No IR or resource changes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyDictionary<string,IReadOnlyDictionary<string,float[]>>? ColorUniforms {get;init;}
     /// <summary>A cut/discontinuity resets derived Color History and previous poses together after input validation.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? TemporalResetReason {get;init;}
 }
