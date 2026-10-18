@@ -12,6 +12,8 @@ public sealed class ClockworkSession : CodeGameSession
     public override string GameId => "clockwork-crossing";
     public override string Title => "CLOCKWORK CROSSING";
     public override string Description => "往復する3つの障害物を避け、金色のゴールへ。ぶつかるとスタートへ戻ります。";
+    public override string[] AppearanceNames=>["昼を試す","夜を試す"];
+    public override float[] AppearanceTint(int index){var tint=(index==0?TrailLook.Day:TrailLook.Night).Tint;return [tint.X,tint.Y,tint.Z,1];}
     public override int SaveSchema => 1;
     protected override ForwardCamera InputCamera => TrailScene.Camera(look,CloseCamera);
     private readonly LogicState pose = new("clockwork.pose"), input = new("clockwork.input"), progress = new("clockwork.progress");

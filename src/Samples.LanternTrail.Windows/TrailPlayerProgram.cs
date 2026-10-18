@@ -45,6 +45,7 @@ internal static class TrailPlayerProgram
             Check(File.ReadAllBytes(Path.Combine(output, "captures/day/color.png")).SequenceEqual(File.ReadAllBytes(Path.Combine(output, "captures/day-reverted/color.png"))), "player revert keeps exact 1080p pixels");
             Check(!runtime.Preview(TrailLook.Day with { Id = "uncooked", Intensity = 5 }) && runtime.Shown == TrailLook.Day && runtime.CookCount == 0, "uncooked edit rejected without loading a compiler");
             var scenario=CodeGameScenarios.Build(runtime.Code.GameId,"verification");
+            if(scenario.Actions is {} actions)foreach(var action in actions){runtime.Code.PointerTick(action.Aim,action.Primary);window.Draw();}
             foreach (var input in scenario.Trace) { runtime.Code.Tick(input.X,input.Z,input.Dash); window.Draw(); }
             Check(runtime.Code.Save()==scenario.Save, "standalone game reaches goal with exact reference Save");
             runtime.Capture("victory", native1080: true); runtime.SaveGame();

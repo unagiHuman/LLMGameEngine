@@ -1,3 +1,5 @@
+2026-10-18：[River Spearと共通ポインター入力](plans/river-spear-progress.md)。レビューのWeb終了／短押し修正とゲーム軸の移動を反映。6匹の遊泳・有限時間のモリ・相対sweep接触を既存Windows／Webホストへ追加。
+
 # C# LLM-first Game Engine
 
 二作品の制作・実行は[共通ホスト契約](spec/code-game-host-v1.md)／[検証記録](plans/code-game-host-progress.md)。[ChatGPT Sitesの試遊入口](https://llm-game-lab-lantern-clockwork.red-kiwi-9143.chatgpt.site)からLantern TrailとClockwork Crossingを遊べる（owner-private）。画面方向の移動と保存・検証の隔離に対応。

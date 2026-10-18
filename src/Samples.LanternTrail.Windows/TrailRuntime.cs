@@ -63,6 +63,7 @@ internal sealed class TrailRuntime : IDisposable
     internal RenderAuthoringPlan Plan(TrailLook look)
     {
         if(Code is TrailSession)return TrailLook.BuildPlan(RenderFeatureBindings.Empty.With(TrailLook.Input,look));
+        if(look!=TrailLook.Day&&look!=TrailLook.Night)throw new RenderContractException("GAME_APPEARANCE_NOT_DECLARED");
         Code.SetLook(look==TrailLook.Night?1:0);return Code.Plan(false);
     }
     internal ForwardFrameInput Frame(bool close = false) => Frame(Shown, close);

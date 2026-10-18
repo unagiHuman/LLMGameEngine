@@ -1,3 +1,5 @@
+2026-10-18：[River Spearと共通ポインター入力](plans/river-spear-progress.md)／[契約](spec/code-game-pointer-v1.md)。通常移動をゲーム軸へ戻し、Webの終了後focus・短いtouch押下を修正。固定透視Camera、押下時に固定する量子化aimとsequence、有限モリ／魚の相対sweep、4匹獲得を共通Windows／Webへ追加。簡略水・画質試作／60FPS未認証。
+
 # このプロジェクトで作業するAgentへ
 
 2026-10-18：[共通ゲームホスト・保存と画面入力](plans/code-game-host-progress.md)／[契約](spec/code-game-host-v1.md)。PR #7の自己検証Save上書き、F5/F9失敗、Webの非同期停止・終了を修正。二作目Clockwork Crossingを同じWindows／Webホストへ接続し、WASM ABI・描画配列・保存境界を共通化。実Windows29＋既存境界15、二作品Player各8、Native WASM206／99入力一致、近遠各4方向を確認。Sitesへowner-private公開、別PC・fresh profile・画質全般・安定60は未認証。元root611entry・HEAD・index保持。

@@ -29,6 +29,19 @@ public static unsafe partial class BrowserExports
     });
     [UnmanagedCallersOnly(EntryPoint="trail_tick")]public static int Tick(int x,int z,int dash)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Tick(x,z,dash!=0));
     [UnmanagedCallersOnly(EntryPoint="trail_controls")]public static int Controls(int right,int up,int dash)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Controls(right,up,dash!=0));
+    [UnmanagedCallersOnly(EntryPoint="trail_aim")]public static nint Aim(int x,int y)=>Query(()=>
+    {
+        var target=(game??throw new InvalidOperationException("TRAIL_NOT_READY")).Aim(new(x,y));
+        return $"{{\"x\":{target.X},\"y\":{target.Y},\"z\":{target.Z}}}";
+    });
+    [UnmanagedCallersOnly(EntryPoint="trail_pointer_tick")]public static int PointerTick(byte* p,int n)=>Attempt(()=>
+    {
+        using var doc=JsonDocument.Parse(Read(p,n));var root=doc.RootElement;
+        static QuantizedAim Point(JsonElement v)=>new(v.GetProperty("x").GetInt32(),v.GetProperty("y").GetInt32(),v.GetProperty("z").GetInt32());
+        var aim=Point(root.GetProperty("aim"));PrimaryAction? action=null;
+        if(root.TryGetProperty("primary",out var primary)&&primary.ValueKind!=JsonValueKind.Null)action=new(primary.GetProperty("sequence").GetInt64(),Point(primary.GetProperty("aim")));
+        (game??throw new InvalidOperationException("TRAIL_NOT_READY")).PointerTick(aim,action);
+    });
     [UnmanagedCallersOnly(EntryPoint="trail_look")]public static int Look(int night)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).SetLook(night));
     [UnmanagedCallersOnly(EntryPoint="trail_camera")]public static int Camera(int close)=>Attempt(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).CloseCamera=close!=0);
     [UnmanagedCallersOnly(EntryPoint="trail_state")]public static nint State()=>Query(()=>(game??throw new InvalidOperationException("TRAIL_NOT_READY")).State());

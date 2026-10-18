@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Engine.Rendering.PipelineProbe;
 using Samples.LanternTrail;
+using Engine.Rendering;
 
 namespace Samples.LanternTrail.Windows;
 
@@ -11,6 +12,11 @@ internal sealed class TrailWindow : IDisposable
     internal readonly TrailGpuView View;
     private readonly string output;
     private int[] keys = [];
+    private readonly Queue<PrimaryAction> primary=[];
+    private PointerSample pointer=new(32768,32768);
+    private long actionSequence;
+    internal readonly List<object> InputTape=[];
+    private readonly List<object> inputEvents=[];private int droppedInputTicks;
     private bool paused, previewing, closed;
     private bool focused = true;
     private string? pauseReason;
@@ -43,11 +49,18 @@ internal sealed class TrailWindow : IDisposable
         closed |= reply.Close;
         if (reply.Input is { } input)
         {
-            keys = input.Held;
+            keys = input.Held;pointer=new(input.PointerX,input.PointerY,input.PointerInside);
             foreach (var item in input.Events)
             {
-                if (item.Kind == "focus") { focused = item.Active; if (!focused) { paused = true; pauseReason = "focus-lost"; } }
+                if (item.Kind == "focus") { focused = item.Active; if (!focused) { paused = true; pauseReason = "focus-lost";primary.Clear(); } }
                 else if (item.Kind == "press") Action(item.Key);
+                else if(item.Kind=="primary"&&runtime.Code.UsesPointer&&focused&&!paused&&!previewing)
+                {
+                    using var s=JsonDocument.Parse(runtime.Code.State());actionSequence=Math.Max(actionSequence,s.RootElement.GetProperty("lastSequence").GetInt64());
+                    var target=runtime.Code.Aim(new(item.X,item.Y));primary.Enqueue(new(++actionSequence,target));
+                    inputEvents.Add(new {tick=runtime.TickNumber+1,sequence=actionSequence,pointerX=item.X,pointerY=item.Y,aim=target,cameraRevision=runtime.Revision});
+                }
+                else if(item.Kind=="primary") {}
                 else throw new InvalidDataException("INPUT_EVENT_KIND");
             }
             focused = input.Active;
@@ -76,6 +89,14 @@ internal sealed class TrailWindow : IDisposable
     }
     internal void StepKeys()
     {
+        if(runtime.Code.UsesPointer)
+        {
+            var aim=pointer.Inside?runtime.Code.Aim(pointer):new QuantizedAim(0,-350,0);
+            PrimaryAction? shot=primary.TryDequeue(out var action)?action:null;
+            InputTape.Add(new{tick=runtime.TickNumber+1,aim,primary=shot is {} p?new{sequence=p.Sequence,aim=p.Target}:null,cameraRevision=runtime.Revision});
+            if(InputTape.Count>8192){InputTape.RemoveAt(0);droppedInputTicks++;}
+            runtime.Code.PointerTick(aim,shot);return;
+        }
         bool Held(int key) => keys.Contains(key);
         runtime.Code.SetLook(runtime.Shown==TrailLook.Night?1:0);
         runtime.Code.Controls((Held(68)||Held(39)?1:0)-(Held(65)||Held(37)?1:0),
@@ -108,6 +129,7 @@ internal sealed class TrailWindow : IDisposable
     {
         try
         {
+            if(action!="inspect")primary.Clear();
             switch (action)
             {
                 case "inspect": File.WriteAllText(Path.Combine(output,"current.json"),JsonSerializer.Serialize(runtime.Inspect(),TrailRuntime.Json)); break;
@@ -159,5 +181,5 @@ internal sealed class TrailWindow : IDisposable
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(result, TrailRuntime.Json)); File.Move(path + ".tmp", path, overwrite: true);
         return result;
     }
-    public void Dispose() { runtime.Playback = null; runtime.View = null; View.Dispose(); }
+    public void Dispose() { File.WriteAllText(Path.Combine(output,"pointer-tape.json"),JsonSerializer.Serialize(new{ticks=InputTape,events=inputEvents,droppedInputTicks},TrailRuntime.Json));runtime.Playback = null; runtime.View = null; View.Dispose(); }
 }

@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory,[string]$ShaderDirectory,[string]$Dotnet,[ValidateSet("lantern-trail","clockwork-crossing")][string]$Game="lantern-trail")
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$ShaderDirectory,[string]$Dotnet,[ValidateSet("lantern-trail","clockwork-crossing","river-spear")][string]$Game="lantern-trail")
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskOutput=[IO.Path]::GetFullPath($OutputDirectory,$taskRoot)

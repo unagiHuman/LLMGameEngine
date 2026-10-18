@@ -3,6 +3,7 @@ using Engine.Rendering;
 using Engine.Rendering.WebGpu.Cook;
 using Samples.LanternTrail;
 
+if(args.Length==2&&args[0]=="--verify-spear"){SpearChecks.Run(args[1]);return;}
 if(args.Length is <2 or >3)throw new ArgumentException("<new-export-directory> <source-hash> [game-id]");
 string output=Path.GetFullPath(args[0]),sourceHash=args[1],gameId=args.Length==3?args[2]:"lantern-trail";
 if(Directory.Exists(output))throw new IOException("OUTPUT_EXISTS");Directory.CreateDirectory(output);
@@ -16,5 +17,5 @@ File.WriteAllText(Path.Combine(output,"scene.json"),pages[0].CanonicalJson);
 var options=new JsonSerializerOptions{WriteIndented=true,IncludeFields=true,PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
 File.WriteAllText(Path.Combine(output,"target-diagnostics.json"),JsonSerializer.Serialize(new{profile="code-game-paged-v1",originalPlan=WebGpuRenderAuthoring.Check(original),originalScene=RenderSceneDocument.Check(scene,original,"webgpu",WebGpuRenderAuthoring.Profile,true),portablePlan=WebGpuRenderAuthoring.Check(portable),pageCount=pages.Length,pageCapacity=32,maxPages=4,disabled=new[]{"directional-shadow","bloom","fxaa"}},options));
 var scenario=CodeGameScenarios.Build(gameId,sourceHash);
-File.WriteAllText(Path.Combine(output,"coreclr.json"),JsonSerializer.Serialize(new{gameId,model.Title,model.Description,model.SaveSchema,sourceHash,initial=scenario.Initial,initialSave=scenario.InitialSave,trace=scenario.Trace,final=scenario.Final,save=scenario.Save},options));
+File.WriteAllText(Path.Combine(output,"coreclr.json"),JsonSerializer.Serialize(new{gameId,model.Title,model.Description,model.SaveSchema,sourceHash,model.UsesPointer,appearanceNames=model.AppearanceNames,appearanceTints=new[]{model.AppearanceTint(0),model.AppearanceTint(1)},actions=scenario.Actions,initial=scenario.Initial,initialSave=scenario.InitialSave,trace=scenario.Trace,final=scenario.Final,save=scenario.Save},options));
 Console.WriteLine(output);

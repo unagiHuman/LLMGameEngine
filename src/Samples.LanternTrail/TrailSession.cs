@@ -11,6 +11,8 @@ public sealed class TrailSession : CodeGameSession
     public override string GameId => "lantern-trail";
     public override string Title => "LANTERN TRAIL";
     public override string Description => "3つの灯りを集めて、奥の門をひらこう。";
+    public override string[] AppearanceNames=>["昼を試す","夜を試す"];
+    public override float[] AppearanceTint(int index){var tint=(index==0?TrailLook.Day:TrailLook.Night).Tint;return [tint.X,tint.Y,tint.Z,1];}
     public override int SaveSchema => 2;
     protected override ForwardCamera InputCamera => TrailScene.Camera(Look,CloseCamera);
     public override Vector3 PlayerPosition { get { var p=Game.Capture().Get("player");return new(p.Read(Game.State.X)/1000f,0,p.Read(Game.State.Z)/1000f); } }
@@ -35,6 +37,7 @@ public static class CodeGameCatalog
     {
         "lantern-trail" => new TrailSession(sourceHash,dash),
         "clockwork-crossing" => new ClockworkSession(sourceHash),
+        "river-spear" => new RiverSpearSession(sourceHash),
         _ => throw new ArgumentException("GAME_ID_UNKNOWN: "+id)
     };
 }

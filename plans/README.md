@@ -1,3 +1,5 @@
+2026-10-18：[River Spearと共通ポインター入力](river-spear-progress.md)。Webの終了／短押しとゲーム軸の移動、有限時間のモリと3D接触を既存Windows／Webホストで確認。
+
 # 計画書の索引
 
 2026-10-17：[Lantern Trailの入力・通信修正と独立配布](lantern-trail-delivery-progress.md)。PR #5→#6をmainへ統合し、自己完結Windows Player、同じC#ロジックのNativeAOT-LLVM／WebGPU版、HDR影の受光面補正・PCF補間を追加。Source／工具を隠したWindows実行、Webの実クリア・Save一致・page境界と資源回収を確認。WebのShadow／Bloom／FXAA、一般品質・他機種・長時間性能は認証していない。従来の[共有GPU表示](lantern-trail-gpu-view-progress.md)は前工程の記録。

@@ -86,3 +86,13 @@ Verifyはoffscreen制作Sessionで実入力テープによる回収→門→ク�
 通常表示は1920×1080のVulkan→共有GPU画像→既存Presenterで、Window表示は1440×810。通常フレームの画像読み戻し・CPU画像転送は0。P／JSON captureなどの明示要求だけで画像を取得する。offscreen制作Sessionは512×288、package保存は既存256px上限を守り256×144へexportし、既存のpresentation rendererで1920×1080を生成する。Historyは0、比較の準備は2frame。新しいTemporal効果の比較は今回の範囲外。詳細は[共有表示の契約](../../spec/lantern-trail-gpu-view-v1.md)。
 
 通常のWindows Playerはソース不要、WebはNativeAOT-LLVM／WebGPUで実行できる。Source走査は制作モードだけに残る。任意ゲームの独立した制作SDK、ゲーム全体のWindows NativeAOT、一般物理、音、animation、別PC／別GPUの受入と長時間性能は後続。影は配布工程で局所改善したが、画質全般や安定60FPSの認証とは区別する。
+
+## River Spear
+
+共通ホストの3作品目。`RiverSpearSession`が固定の透視Camera・川と魚・見た目を定義し、`SpearWorld`が64Hz・整数mmの遊泳、有限射程6.2m、13Tickの突き／26Tickの引き戻し、相対移動のswept ellipsoid接触と獲得を保持する。左クリックの座標とsequenceを押下時に固定し、次のTickで一度だけ消費する。dashの転用や専用ホストはない。
+
+`CodeGameSession.Aim(PointerSample)` → `PointerTick(QuantizedAim, PrimaryAction?)`が入口。正規化座標は左上原点Q65535、aimは量子化したworld mm。通常移動の`Controls`は+X=右、+Z=ゲームの前で、画面投影による補正は行わない。`ScreenPlaneInput`は明示用途の補助APIとして残る。
+
+水は共通Targetで明示的に選んだ簡略表示（水色の川底・弱いglint）で、屈折・反射・海の流体表現を認証していない。魚の位置を屈折で動かさない。見た目2で水色を外して切り分けられる。`WaterSurfaceAuthoring.BuildAuthored`はVulkan assembly側にあり、ゲームの共通DLLへ依存を混ぜない。
+
+`eng/publish-lantern-trail.ps1 -Game river-spear`／`eng/publish-lantern-trail-web.ps1 -Game river-spear`を既存の同じ配布経路へ渡す。CPU境界テストはWebBuildの`--verify-spear <new-report.json>`、Windows実GPUとmouse messageはWindows hostの`--verify-spear <root> <shaders> <new-output>`。記録入力は`CodeGameScenarios`の量子化したActions。

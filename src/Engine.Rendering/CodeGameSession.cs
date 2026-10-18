@@ -22,11 +22,15 @@ public abstract class CodeGameSession
     public abstract string State();
     public abstract ForwardFrameInput Render();
     public abstract RenderAuthoringPlan Plan(bool portable);
+    public virtual bool UsesPointer => false;
+    public virtual string[] AppearanceNames => ["見た目1", "見た目2"];
+    public virtual float[] AppearanceTint(int index) => [1,1,1,1];
+    public virtual QuantizedAim Aim(PointerSample pointer) => PointerInput.OnPlane(InputCamera,pointer,0);
+    public virtual void PointerTick(QuantizedAim aim, PrimaryAction? primary) => Tick(0,0,false);
     public string Frame() => WebGpuScenePacket.Encode(Render().Scene);
     public void Controls(int right, int up, bool dash)
     {
-        var direction = ScreenPlaneInput.Direction(InputCamera, PlayerPosition, right, up);
-        Direction(direction.X, direction.Z, dash);
+        Tick(right,up,dash);
     }
 }
 

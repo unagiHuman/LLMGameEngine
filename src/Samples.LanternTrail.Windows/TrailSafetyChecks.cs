@@ -55,8 +55,8 @@ internal static class TrailSafetyChecks
             window.Apply(new(++seq,"resume",ExpectedRevision:runtime.Revision));
             var camera=TrailScene.Camera(runtime.Shown);var a=runtime.Code.PlayerPosition;
             NativeDemo.Send(hwnd,0x100,(nuint)key,0);window.Draw();window.Advance();NativeDemo.Send(hwnd,0x101,(nuint)key,0);window.Draw();
-            var delta=Vector4.Transform(new Vector4(runtime.Code.PlayerPosition-a,0),camera.ViewProjection);
-            Check(key switch {68=>delta.X>0&&Math.Abs(delta.Y)<.001,65=>delta.X<0&&Math.Abs(delta.Y)<.001,87=>delta.Y<0&&Math.Abs(delta.X)<.001,_=>delta.Y>0&&Math.Abs(delta.X)<.001},"real Windows held key maps to screen direction: "+key);
+            var delta=runtime.Code.PlayerPosition-a;
+            Check(key switch {68=>delta.X>0&&delta.Z==0,65=>delta.X<0&&delta.Z==0,87=>delta.Z>0&&delta.X==0,_=>delta.Z<0&&delta.X==0},"real Windows held key follows game axes: "+key);
         }
         foreach (bool close in new[] { false, true })
             foreach (var input in new[] { (1,0),(-1,0),(0,1),(0,-1),(1,1) })
