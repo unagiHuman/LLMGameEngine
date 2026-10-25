@@ -1,0 +1,31 @@
+[CmdletBinding()]param([Parameter(Mandatory)][string]$OutputDirectory,[int]$Port=8814)
+$ErrorActionPreference='Stop';$taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent));$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+if(-not$OutputDirectory.StartsWith((Join-Path $taskRoot 'artifacts')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or(Test-Path -LiteralPath $OutputDirectory)){throw 'New workspace artifact directory required'}
+$null=[IO.Directory]::CreateDirectory($OutputDirectory)
+. (Join-Path $PSScriptRoot 'sdk-consumer-report.ps1');$taskReport=Read-SdkConsumerReport (Join-Path $taskRoot 'artifacts/instant-game-ssgi-motion-20261023/consumer-v3/report.json')
+if($taskReport.status-cne'passed'){throw 'Verified consumer required'}
+$taskWasm=$taskReport.runs|Where-Object runtime -CEQ Wasm;$taskNode=(Get-Command node).Source;$taskProfile=Join-Path $OutputDirectory 'profile';$taskEvidence=Join-Path $OutputDirectory 'evidence'
+function Begin-TaskProcess([string]$Exe,[string[]]$Arguments){$start=[Diagnostics.ProcessStartInfo]::new($Exe);$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true;foreach($arg in $Arguments){$start.ArgumentList.Add($arg)};$p=[Diagnostics.Process]::Start($start);@{Process=$p;Out=$p.StandardOutput.ReadToEndAsync();Err=$p.StandardError.ReadToEndAsync()}}
+$taskServer=$null;$taskBrowser=$null
+try{
+ $taskServer=Begin-TaskProcess $taskNode @((Join-Path $taskReport.sdk 'tools/browser-host/preview.cjs'),(Join-Path $taskWasm.product 'site'),$taskEvidence,[string]$Port)
+ $taskReady=$false;$taskExpected=(Get-FileHash -LiteralPath (Join-Path $taskReport.sdk 'binary-sdk.json')).Hash.ToLowerInvariant()
+ for($i=0;$i-lt20;$i++){try{$taskPub=Invoke-RestMethod ('http://127.0.0.1:'+$Port+'/publication.json') -TimeoutSec 1;if($taskPub.sdkManifestSha256-cne$taskExpected){throw 'SDK pin mismatch'};$taskReady=$true;break}catch{Start-Sleep -Milliseconds 250}}
+ if(-not$taskReady){throw 'Own preview did not start'}
+ $taskUrl='http://127.0.0.1:'+$Port+'/'
+ $taskBrowser=Begin-TaskProcess 'C:/Program Files/Google/Chrome/Application/chrome.exe' @('--headless=new','--remote-debugging-port=0',('--user-data-dir='+$taskProfile),'--no-first-run','--no-default-browser-check','--window-size=1280,1300',$taskUrl)
+ for($i=0;$i-lt40-and-not(Test-Path -LiteralPath (Join-Path $taskProfile 'DevToolsActivePort'));$i++){Start-Sleep -Milliseconds 250}
+ & $taskNode (Join-Path $PSScriptRoot 'verify-ssgi-motion-input.cjs') $taskProfile $taskUrl $OutputDirectory $taskEvidence
+ if($LASTEXITCODE-ne0){throw 'Trusted browser input check failed'}
+ [ordered]@{status='passed';sdkManifestSha256=$taskExpected;sdk=$taskReport.sdk;site=(Join-Path $taskWasm.product 'site');url=$taskUrl;sourcesAbsent=(-not(Test-Path -LiteralPath (Join-Path $taskReport.sdk 'sources')));engineAndGameCodeChanged=$false;input='Chrome DevTools Input / browser-generated isTrusted events';physicalDevice=$false}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OutputDirectory 'run.json') -Encoding utf8
+}finally{
+ foreach($taskJob in @($taskBrowser,$taskServer)){if($null-ne$taskJob){try{if(-not$taskJob.Process.HasExited){$taskJob.Process.Kill($true)};$taskJob.Process.WaitForExit();$taskStem=if($taskJob-eq$taskBrowser){'chrome'}else{'server'};[IO.File]::WriteAllText((Join-Path $OutputDirectory ($taskStem+'.stdout.log')),$taskJob.Out.GetAwaiter().GetResult());[IO.File]::WriteAllText((Join-Path $OutputDirectory ($taskStem+'.stderr.log')),$taskJob.Err.GetAwaiter().GetResult())}finally{$taskJob.Process.Dispose()}}}
+ if(Test-Path -LiteralPath $taskProfile){
+  $taskPath=[IO.Path]::GetFullPath($taskProfile);if(-not$taskPath.StartsWith($OutputDirectory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Profile cleanup scope changed'}
+  for($taskAncestor=$taskPath;$taskAncestor-and$taskAncestor.StartsWith($taskRoot,[StringComparison]::OrdinalIgnoreCase);$taskAncestor=[IO.Path]::GetDirectoryName($taskAncestor)){if((Get-Item -LiteralPath $taskAncestor -Force).Attributes-band[IO.FileAttributes]::ReparsePoint){throw 'Redirected cleanup ancestor'}}
+  $taskItems=@(Get-ChildItem -LiteralPath $taskPath -Recurse -Force);if(@($taskItems|Where-Object {$_.Attributes-band[IO.FileAttributes]::ReparsePoint}).Count){throw 'Redirected profile child'}
+  $taskHolders=@(Get-CimInstance Win32_Process|Where-Object { $_.ProcessId-ne$PID-and([string]$_.CommandLine).IndexOf($taskPath,[StringComparison]::OrdinalIgnoreCase)-ge0 });if($taskHolders.Count){throw 'Profile still in use'}
+  $taskBytes=($taskItems|Where-Object {-not$_.PSIsContainer}|Measure-Object Length -Sum).Sum;Remove-Item -LiteralPath $taskPath -Recurse -Force
+  [ordered]@{status='deleted';path=$taskPath;logicalBytes=$taskBytes}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OutputDirectory 'profile-cleanup.json') -Encoding utf8
+ }
+}

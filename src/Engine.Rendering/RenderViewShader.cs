@@ -10,7 +10,7 @@ public sealed record ShaderViewDepthProjection(ShaderExpr<ShaderFloat2> Uv,Shade
     ShaderExpr<ShaderFloat> ViewDepth,ShaderExpr<ShaderBool> Valid);
 
 /// <summary>Camera operations for public Color and numerical Compute declarations; camera values remain runtime-owned.</summary>
-public static class RenderViewShader
+public static partial class RenderViewShader
 {
     public const string ProjectedViewDepthCapability = "projected-view-depth-v1";
     public static ShaderViewSurface Reconstruct(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderFloat> deviceDepth,ShaderSourceSpan? source=null)
@@ -42,7 +42,7 @@ public static class RenderViewShader
     /// <summary>Eye-to-surface direction for perspective, constant View Forward for orthographic. Finite zero-length rays return zero.</summary>
     public static ShaderExpr<ShaderFloat3> IncidentDirection(ShaderGraphBuilder graph,ShaderExpr<ShaderFloat3> worldPosition,ShaderSourceSpan? source=null)
     {ArgumentNullException.ThrowIfNull(graph);return graph.ViewIncidentDirection(worldPosition,source);}
-    internal static bool IsOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth
+    internal static bool IsOperation(ShaderOperation operation)=>operation is ShaderOperation.ViewDepthBounds or ShaderOperation.ViewWorldPosition or ShaderOperation.ViewDepth
         or ShaderOperation.ViewDistance or ShaderOperation.ViewValid or ShaderOperation.ViewProjectedUv or ShaderOperation.ViewProjectedDepth
         or ShaderOperation.ViewProjectedValid or ShaderOperation.ViewProjectedViewDepth or ShaderOperation.ViewEye or ShaderOperation.ViewTexelUv or ShaderOperation.ViewIncidentDirection or ShaderOperation.ViewTexelSize or ShaderOperation.ViewDepthMonotonic;
     public static bool RequiresProjectedViewDepth(ShaderProgram program)

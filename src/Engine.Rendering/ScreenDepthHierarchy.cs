@@ -71,6 +71,24 @@ public static class ScreenDepthHierarchy
         return DepthRecord(graph,graph.SampleDepth(depth,RenderViewShader.TexelUv(graph,uv)));
     }
 
+    /// <summary>Fuse full-resolution seed and first reduction. Declare the output at RenderLevel(1).
+    /// Exactly the same four records and clamped NPOT edge children as SeedView followed by ReduceView(0).</summary>
+    public static ShaderExpr<ShaderFloat4> SeedReducedView(ShaderGraphBuilder graph,ShaderSampled2D depth,ShaderExpr<ShaderFloat2> uv)
+    {
+        ArgumentNullException.ThrowIfNull(graph);var extent=ViewExtent(graph,0);
+        Function(graph,"screenDepthChildUv",ShaderValueType.Float2,[U("uv"),U("extent"),U("offset")],
+            "(min(min(floor(saturate(uv)*ceil(extent*0.5)),ceil(extent*0.5)-1.0)*2.0+offset+0.5,extent-0.5)/extent)");
+        ShaderExpr<ShaderFloat4> Child(float x,float y)
+        {
+            var at=graph.Call<ShaderFloat2>("screenDepthChildUv",null,ShaderValue.From(uv),ShaderValue.From(extent),ShaderValue.From(graph.Constant(new Vector2(x,y))));
+            return DepthRecord(graph,graph.SampleDepth(depth,at));
+        }
+        var a=Child(0,0);var b=Child(1,0);var c=Child(0,1);var d=Child(1,1);
+        Function(graph,"screenDepthMerge",ShaderValueType.Float4,[V("a"),V("b"),V("c"),V("d")],
+            "float4(min(min(a.x,b.x),min(c.x,d.x)),max(max(a.y,b.y),max(c.y,d.y)),max(max(a.z,b.z),max(c.z,d.z)),min(min(a.w,b.w),min(c.w,d.w)))");
+        return graph.Call<ShaderFloat4>("screenDepthMerge",null,ShaderValue.From(a),ShaderValue.From(b),ShaderValue.From(c),ShaderValue.From(d));
+    }
+
     private static void RenderLevel(int level)
     {if(level is <0 or >MaximumRenderLevel)throw new RenderContractException("SCREEN_DEPTH_LEVEL");}
     private static ShaderExpr<ShaderFloat2> ViewExtent(ShaderGraphBuilder graph,int level)

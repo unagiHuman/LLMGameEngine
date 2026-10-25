@@ -9,7 +9,7 @@ public readonly record struct RenderViewProjection(Vector2 Uv,float DeviceDepth,
 public readonly record struct RenderViewDepthProjection(Vector2 Uv,float DeviceDepth,float ViewDepth,bool Valid);
 
 /// <summary>Owned single-view camera data for color shaders. Values use the renderer's row-vector, Vulkan device-depth convention.</summary>
-public sealed class RenderViewInputs
+public sealed partial class RenderViewInputs
 {
     public const string WorldPositionInput="worldPosition";
     public const string ViewDepthInput="viewDepth";
