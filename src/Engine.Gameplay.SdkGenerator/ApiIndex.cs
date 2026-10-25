@@ -12,6 +12,26 @@ namespace Engine.Gameplay.SdkGenerator;
 internal static class ApiIndex
 {
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
+    private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
+    private static readonly Guide[] Guides = [
+        new(["Engine.Rendering.RenderPipelineSettings","Engine.Rendering.RenderExtentLimits","Engine.Rendering.PipelineFrameCapture","Engine.Rendering.Vulkan.ForwardRenderer"],
+            ["PIPELINE_EXTENT","PIPELINE_CAPTURE_REQUIRED","PIPELINE_ARGUMENTS","GPU_PRESENT_EXTENT"], "docs/getting-started.md#capture-extents-and-return-values",
+            "QueryExtentLimits on the actual device/profile. CreateDefault + Capture; CreatePipeline + CapturePipeline. Offscreen axes 16..512; default 256x256, GPU presentation fixed 1920x1080."),
+        new(["Engine.Gameplay.GameSmokeSession","Engine.Platform.Windows.GameWindow","Engine.Gameplay.InputActionBinding"],
+            ["GAME_RUN_TIMEOUT","GAME_RUN_SURFACE_LOST","GAME_RUN_PRODUCT_STALE","GAME_RUN_CHILD_FAILED","GAME_SMOKE_KEYS","GAME_SMOKE_RECEIPT_DIRECTORY"], "docs/getting-started.md#smoke-keys-and-failures",
+            "Smoke keys a..z, 0..9, space/enter/escape/left/up/right/down; GameWindow adds shift/control/alt/tab. Match InputActionBinding.Control; key-* and f1..f24 unsupported by smoke."),
+        new(["Engine.Physics.RigidGeometry","Engine.Physics.RigidDynamicsWorld","Engine.Gameplay.Scene.PrimitivePhysics"],
+            ["SHAPE_DIMENSIONS","RIGID_ANGULAR_SPEED","BODY_STATE_WORLD_PROFILE_UNSUPPORTED"], "docs/getting-started.md#shape-creation-preflight-order",
+            "ValidatePrimitiveDimensions before shape/mesh; ValidateBodyDimensions before Primitive CreateBody; ValidateBody after body creation; ValidateConfiguration before World adoption."),
+        new(["Engine.Assets.TextCookOptions","Engine.Assets.WindowsTextRasterizer","Engine.Gameplay.Scene.UiDocument"],
+            ["TEXT_OPTIONS","TEXT_LAYOUT_OVERFLOW"], "docs/getting-started.md#ui-text-and-input-diagnostics",
+            "Canvas at most 1024x1024. Measure then optional explicit Fit, then Cook. UiDocument uses AddImage/AddButton and Layout, with text as a texture."),
+        new(["Engine.Gameplay.InputActionMap","Engine.Gameplay.InputActionState"],
+            ["ACTION_BINDINGS_LIMIT","ACTION_BINDING_INVALID"], "docs/getting-started.md#ui-text-and-input-diagnostics",
+            "Binding capacity remains 1..256; Active is the held state. TakeSnapshot clears edges, retains held values."),
+        new(["Engine.Rendering.ForwardFrameCapture"], [], "examples/offscreen-capture/README.md",
+            "Capture the same accepted game state without constructing GameWindow or InputActionMap.")
+    ];
     internal static void Write(string sdk, string profiles)
     {
         var entries = new List<Entry>();
@@ -23,6 +43,9 @@ internal static class ApiIndex
                     foreach (var assembly in profile.GetProperty("publicAssemblies").EnumerateArray())
                         paths.Add(directory.GetString() + "/" + assembly.GetString() + ".dll");
         foreach (string path in paths) Read(Path.Combine(sdk, path), path, entries);
+        string templateRoot = Path.Combine(sdk, "templates");
+        string[] templatePaths = Directory.Exists(templateRoot) ? Directory.GetFiles(templateRoot, "*", SearchOption.AllDirectories)
+            .Select(p=>Path.GetRelativePath(sdk,p).Replace('\\','/')).Order(StringComparer.Ordinal).ToArray() : [];
         string output = Path.Combine(sdk, "docs"); Directory.CreateDirectory(output);
         using (var stream = File.Create(Path.Combine(output, "api-index.json")))
         using (var json = new Utf8JsonWriter(stream, new() { Indented = true }))
@@ -34,10 +57,19 @@ internal static class ApiIndex
             {
                 json.WriteStartObject();
                 json.WriteString("assembly", e.Assembly); json.WriteString("namespace", e.Namespace); json.WriteString("type", e.Type);
-                json.WriteString("kind", e.Kind); json.WriteString("signature", e.Signature);
+                json.WriteString("category", Category(e.Type)); json.WriteString("kind", e.Kind); json.WriteString("signature", e.Signature);
                 json.WriteString("docId", e.DocId); json.WriteString("summary", e.Summary); json.WriteEndObject();
             }
-            json.WriteEndArray(); json.WriteEndObject();
+            json.WriteEndArray();
+            json.WriteStartArray("guides");
+            foreach(var guide in Guides)
+            {
+                json.WriteStartObject(); json.WriteStartArray("types"); foreach(var type in guide.Types)json.WriteStringValue(type); json.WriteEndArray();
+                json.WriteStartArray("codes"); foreach(var code in guide.Codes)json.WriteStringValue(code); json.WriteEndArray();
+                json.WriteString("example",guide.Example); json.WriteString("note",guide.Note); json.WriteEndObject();
+            }
+            json.WriteEndArray(); json.WriteStartArray("templatePaths"); foreach(var path in templatePaths)json.WriteStringValue(path); json.WriteEndArray();
+            json.WriteEndObject();
         }
         var md = new StringBuilder("# Public API index\n\n[Start here](getting-started.md). Search a type, member or diagnostic code. Exact assembly paths identify runtime variants; profiles.json maps templates to these assemblies. Inherited members are listed on their declaring type. Empty summaries mean no XML comment exists.\n");
         md.AppendLine("\n## Authoring examples and diagnostics\n\n- [Same Step → display / Inspect / Save / Load](../examples/state-checkpoint/README.md)\n- Existing templates: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). Exact profiles: [profiles.json](profiles.json).\n- [Capture extents, factory and PipelineFrameCapture members](getting-started.md#capture-extents-and-return-values)\n- [Smoke key list, InputActionBinding mapping and window-free capture](getting-started.md#smoke-keys-and-failures)\n- [Text / input diagnostics, physics profile limits, renderer construction and scene ids](getting-started.md). Search Held → InputActionState.Active; there is no Held member.\n");
@@ -47,11 +79,22 @@ internal static class ApiIndex
             foreach (var type in category.GroupBy(e => e.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 md.Append("\n### ").AppendLine(type.Key);
+                foreach(var guide in Guides.Where(g=>g.Types.Contains(type.Key)))
+                    md.Append("\n").Append(guide.Note).Append(" [Example](../").Append(guide.Example).Append("). Diagnostics: ").AppendLine(string.Join(", ",guide.Codes));
                 foreach (var entry in type.DistinctBy(e => (e.Signature, e.Summary)))
                     md.Append("- ").Append('\u0060').Append(entry.Signature.Replace("|", "\\|")).Append('\u0060').Append(" — ").AppendLine(entry.Summary);
             }
         }
+        string templateList = "\n## Exact template paths\n\nThese are actual distributed paths, including .cs.template / .csproj.template names.\n\n" +
+            string.Join("\n",templatePaths.Select(p=>"- `"+p+"`")) + "\n";
+        md.Append(templateList);
         File.WriteAllText(Path.Combine(output, "api-index.md"), md.ToString());
+        string readme=Path.Combine(sdk,"README.md");
+        if(File.Exists(readme))
+        {
+            string current=File.ReadAllText(readme); int at=current.IndexOf("\n## Exact template paths",StringComparison.Ordinal);
+            File.WriteAllText(readme,(at<0?current:current[..at])+templateList);
+        }
     }
     private static string Category(string type) =>
         type.Contains("Input", StringComparison.Ordinal) ? "Input" :

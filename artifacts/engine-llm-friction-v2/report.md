@@ -13,3 +13,7 @@ Added generic offscreen example reusing StateCheckpoint, without window/input ma
 ## 3. Physics shape preflight
 
 Shared primitive dimension checks now report kind, metres/raw Q32.32 values and axis-specific bounds. Added RigidGeometry.ValidatePrimitiveDimensions before geometry/mesh creation and PrimitivePhysics.ValidateBodyDimensions before CreateBody; documented subsequent ValidateBody/ValidateConfiguration order and full-vs-half Primitive dimensions. Validation: target libraries built with each existing locked profile, no lock updates. eng/verify-llm-friction-preflight.ps1 passed minimum/maximum/one-raw-unit-invalid Sphere/Box/Capsule, matching preflight/constructor diagnostics, thin Primitive rejection, valid body/world order. One aggregate restore failed because Assets uses a different lock profile; per-library locked restore/build passed. Compound/hull contracts unchanged.
+
+## 4. Narrow API discovery and exact template paths
+
+SDK find-api.ps1 supports full/partial Type, Category or diagnostic Code, returns deduplicated signatures/defaults with only related notes/examples/diagnostics, reports truncation and offers JSON. Index JSON now carries categories and curated generic guide links. Actual exported template file paths (including extensions) are generated into SDK README, index MD/JSON and Templates search. Validation: generator Release Build and metadata fixture; Type/default, Code SHAPE_DIMENSIONS, Category Input and exact real template paths/README checks passed. Existing eng/verify-sdk-api-index.ps1 passed. No evaluation content included.

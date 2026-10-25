@@ -341,6 +341,7 @@ try{
         Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
     }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/run-game.ps1') 'run-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api.ps1') 'find-api.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
@@ -353,6 +354,8 @@ try{
     Write-SdkText 'NuGet.Config' '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="sdk" value="packages" /></packageSources></configuration>'
     Write-SdkText 'README.md' @'
 # Engine binary SDK (Windows x64 / Browser Host)
+
+Search first: `./find-api.ps1 -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. Exact template paths are listed below and in docs/api-index.json.
 
 Read first: [smoke keys / failures and offscreen capture](docs/getting-started.md#smoke-keys-and-failures) · [getting started](docs/getting-started.md) · [public API index](docs/api-index.md) · [API JSON](docs/api-index.json).
 
