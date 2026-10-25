@@ -18,7 +18,7 @@ Unityのプロフェッショナル
 
 - 描画：SSGI受信面filterまで。[進捗](plans/instant-game-ssgi-surface-filter-progress.md)／[履歴](plans/history/rendering.md)。境界・少数ray品質、60FPSは継続。
 - 海：連続座標場による沿岸泡の改善。[進捗](plans/tidal-foam-shape-flow-progress.md)／[履歴](plans/history/ocean.md)。形態・自然破断は未受理。
-- 自然：N2樹木品質v2まで。[進捗](plans/nature-tree-quality-progress.md)／[履歴](plans/history/nature.md)。形状・時間品質、写実品質と全frame60FPSは継続・未受理。
+- 自然：N2樹木品質v3の不規則な層・葉房・樹皮まで。[進捗](plans/nature-tree-quality-progress.md)／[履歴](plans/history/nature.md)。card面・草proxy・時間品質、写実品質と全frame60FPSは継続・未受理。
 - VFX：参照画像へ向けた夜の焚き火。[進捗](plans/vfx-campfire-reference-progress.md)／[履歴](plans/history/vfx.md)。限定受入・未対応を維持。
 - 物理：2D Collider／Trigger／Characterまで。[進捗](plans/instant-game-physics2d-progress.md)／[履歴](plans/history/physics.md)。固定品質・保存契約を維持し、長期64Hzは未達。
 - Gameplay／Web：G7 LOD crossfadeと追加入力確認まで。[進捗](plans/instant-game-lod-crossfade-progress.md)／[履歴](plans/history/gameplay-instant-game.md)。全49カテゴリの完成とは区別。

@@ -1,0 +1,238 @@
+[
+  {
+    "label": "v2",
+    "textureHash": "235abe35779bb19fe798ebeb593306a106a8db5b658b568bc2323ce4aa279627",
+    "areas": [
+      {
+        "level": 0,
+        "threshold": 0.5,
+        "coverage": 0.4017334
+      },
+      {
+        "level": 1,
+        "threshold": 0.47058824,
+        "coverage": 0.4091797
+      },
+      {
+        "level": 2,
+        "threshold": 0.4764706,
+        "coverage": 0.4013672
+      },
+      {
+        "level": 3,
+        "threshold": 0.5117647,
+        "coverage": 0.40234375
+      }
+    ],
+    "meshes": [
+      {
+        "variant": 0,
+        "detail": false,
+        "triangles": 273,
+        "vertices": 414,
+        "hash": "5086f7a13e00dae269942cab014a1883427236a0caade856243e0a2e5ed3089f",
+        "radius": 0.263991,
+        "localUvValid": true,
+        "layerTags": []
+      },
+      {
+        "variant": 0,
+        "detail": true,
+        "triangles": 54,
+        "vertices": 81,
+        "hash": "e6716e79f99c429c99e743c8160c18964ddd795520a8b210f0bad03aa1499492",
+        "radius": 0.20894252,
+        "localUvValid": true,
+        "layerTags": []
+      },
+      {
+        "variant": 1,
+        "detail": false,
+        "triangles": 273,
+        "vertices": 414,
+        "hash": "2518ffbf94b72dbb6cc0d6d2b7151d58239fc0ec4885bb213acd58abf6762364",
+        "radius": 0.26356214,
+        "localUvValid": true,
+        "layerTags": []
+      },
+      {
+        "variant": 1,
+        "detail": true,
+        "triangles": 54,
+        "vertices": 81,
+        "hash": "814d2f7d405f44ab8b1abb7360b0d058e94fb2b2d757e29b0e06afbb566d7c0e",
+        "radius": 0.22020198,
+        "localUvValid": true,
+        "layerTags": []
+      },
+      {
+        "variant": 2,
+        "detail": false,
+        "triangles": 273,
+        "vertices": 414,
+        "hash": "d22d13a004d8d81ff19ab9abcf232389572d90de4898a73071679fd5a327ab04",
+        "radius": 0.27299866,
+        "localUvValid": true,
+        "layerTags": []
+      },
+      {
+        "variant": 2,
+        "detail": true,
+        "triangles": 54,
+        "vertices": 81,
+        "hash": "4a6ed3772a1ad47313348515e55e88eb1daa5e40dc84ab5d83ada7eabcba71e2",
+        "radius": 0.21894392,
+        "localUvValid": true,
+        "layerTags": []
+      }
+    ]
+  },
+  {
+    "label": "v3",
+    "textureHash": "01756fb4e05734200bb68eac5eaae7fb71f63dd541f341cd17a9569bd1e8d16c",
+    "areas": [
+      {
+        "level": 0,
+        "threshold": 0.5,
+        "coverage": 0.43847656
+      },
+      {
+        "level": 1,
+        "threshold": 0.47058824,
+        "coverage": 0.44189453
+      },
+      {
+        "level": 2,
+        "threshold": 0.4745098,
+        "coverage": 0.44140625
+      },
+      {
+        "level": 3,
+        "threshold": 0.5235294,
+        "coverage": 0.4375
+      }
+    ],
+    "meshes": [
+      {
+        "variant": 0,
+        "detail": false,
+        "triangles": 261,
+        "vertices": 396,
+        "hash": "a97c1b0d644347055b64af6406a34388aadf67119c7778c89f18f8dfcd64006e",
+        "radius": 0.24787696,
+        "localUvValid": true,
+        "layerTags": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      {
+        "variant": 0,
+        "detail": true,
+        "triangles": 54,
+        "vertices": 81,
+        "hash": "2cd9d386bbd6808b8eaa53875778358545e849179aa19c5b7c7d3fcdb40cd88b",
+        "radius": 0.19396941,
+        "localUvValid": true,
+        "layerTags": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      {
+        "variant": 1,
+        "detail": false,
+        "triangles": 279,
+        "vertices": 423,
+        "hash": "dcdccecde7d91f0a538c2f9e84a0f0530a0d16e1da339bc77abe69ea37729adf",
+        "radius": 0.24613084,
+        "localUvValid": true,
+        "layerTags": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      {
+        "variant": 1,
+        "detail": true,
+        "triangles": 54,
+        "vertices": 81,
+        "hash": "613945f1ca58bb16105768aac966f193865252474bd0e062af16f58a32cb66bc",
+        "radius": 0.20684698,
+        "localUvValid": true,
+        "layerTags": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      {
+        "variant": 2,
+        "detail": false,
+        "triangles": 267,
+        "vertices": 405,
+        "hash": "7cac90f1595304d32ba080b2603ef66e9276d647a0856602b37e8e9779fe2f85",
+        "radius": 0.28007138,
+        "localUvValid": true,
+        "layerTags": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      {
+        "variant": 2,
+        "detail": true,
+        "triangles": 54,
+        "vertices": 81,
+        "hash": "6981fc346cae26606cdd3ce3fa0ab4d2916dea01e80523d0c1f94755fcbd71f3",
+        "radius": 0.23562808,
+        "localUvValid": true,
+        "layerTags": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      }
+    ]
+  }
+]

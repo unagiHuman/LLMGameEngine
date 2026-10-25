@@ -1,0 +1,9 @@
+{
+  "sameFinalAuthorSource": true,
+  "status": "passed",
+  "acceptedPackageSha256": "7ba36df59d72a0f8fcd386040aca07fe9114a61727d8c744c72f58397cd74dc4",
+  "scope": "matched-finite uses verified CoreCLR product before SDK temporary workspace was copied to durable consumer; exact author source and owned GPU package retained",
+  "acceptedProduct": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\artifacts\\instant-game-nature-tree-quality-v3-20261025\\consumer-finite\\consumer-runtime-ws7-6f1cdaed\\B\\CoreCLR",
+  "imageDirectory": "matched-finite",
+  "cookReceiptSha256": "7ba36df59d72a0f8fcd386040aca07fe9114a61727d8c744c72f58397cd74dc4"
+}

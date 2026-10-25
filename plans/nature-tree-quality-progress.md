@@ -1,6 +1,6 @@
 # N2 樹木の形状・葉の質感
 
-最新の密度・陰影修正は[下記v2節](#v2-修正工程2026-10-25)を参照する。以下のv1結果は当時の記録。
+最新の不規則な層・葉房・樹皮の修正は[下記v3節](#v3-修正工程2026-10-25)を参照する。以下のv1／v2結果は当時の記録。
 
 2026-10-25。[樹木の作業指示書](nature-tree-quality-workorder.md)、元の草指示書とv2〜v4・性能指示書、AGENTS.mdに従う工程。
 証拠rootは`artifacts/instant-game-nature-tree-quality-20261025/`。最終採用は9層・保持5枝／詳細2枝、作者Meshの固定格子化を含む版。
@@ -303,3 +303,131 @@ PowerShell 7.6.8でexporter本体と直接呼び出すSurface exporterを構文�
 `git diff --cached --check`はexit 2で、取り込み元由来のCRLF等の空白警告を保持する。元コミットのdiffとの照合では新しい警告0（元AGENTS.mdの1件は移動方針により消失）。Sampleのbyteを変更する空白整理は行わず、警告原本と照合結果を保存した。
 
 実行証拠は`artifacts/engine-merge-tree-quality/run-20261025-124514/`。未追跡の作業指示書2件は変更・stageせず、push・ブランチ切替・root checkoutの作業ファイルへの書込みは行わない。
+
+## v3 修正工程（2026-10-25）
+
+[v3作業指示書](nature-tree-quality-workorder-v3.md)に従い、`c8a3859`から`codex/nature-quality`／`artifacts/worktrees/nature`を作成して実施した。
+engine worktree・rootのbranchは変更していない。push・engineへのmergeは行わない。
+証拠rootはnature worktree内の`artifacts/instant-game-nature-tree-quality-v3-20261025/`。
+[作者契約v3](../spec/nature-tree-quality-v3.md)。写実品質と全frame60FPSは未受理。
+
+### 変更と保持
+
+新Sample `assets/showcase/nature-tree-quality-v3/`の`PineMeshV3`で、9層の段高・半径・枝数・方位・枝高・垂れ量をseedで変える。
+保持房は層ごと4〜6本／詳細1本。房は6三角形のまま4隅の奥行き・高さをずらし、垂れ面を非共面にする。
+3 prototypeは保持261／279／267＋詳細54＋幹100＝415／433／421三角形／木。v2は427。
+幹は10角／6ringのまま断面半径・ring回転・根元の張り出しを変え、灰褐色とUVによる縦ridge normalを加えた。
+樹冠下へ幹色を暗くし、葉の根元／下層／下向きのAOを弱める。葉のEmissionは.065→.08で、物理的な透過ではない。
+128 Data針葉Textureは整数noiseの内部gap閾値90→78と孤立1texel穴の一回の補間を追加した。
+被覆は40.173340→43.847656%。mip0〜3は43.847656／44.189453／44.140625／43.750000%で、旧絶対4ポイント未満の検査を変更していない。
+
+旧v1／v2 SampleとSDK payloadは保持する。Engine DLL／Sourceの変更はない。
+Population v6／Scene9／Web13／package2、木63個体の配置・ID・root・高さ・yawと根元固定風、Position／Normal正準化を保持した。
+草18432候補・近32／遠20→12刃・区域・地表・材質・風、8刃の12〜18m影fade／遠景caster除外・compactionも維持する。
+保持mip0〜3／詳細mip1と84〜108mのfade、shader1MiB／数値64MiB／Web256MiB／診断4MiBの予算は不変。
+草proxyの三角形状・変種追加は優先度Dとして今回保留した。
+
+### 比較画像と制作判断
+
+CoreCLR／RTX4070 Laptop、1920×1080・FOV60度・Tick0・Historyなし、同じ地形・照明・露出1・色処理。
+同一processでv2／v3を描画し、等倍の元画像を左v2／右v3へ並べた。
+個体28のroot（-13.267,5.006,-10.8220005）から水平7mの正面・真横もv2と同じcamera。
+
+| 条件 | 比較PNG（左v2／右v3） |
+|---|---|
+| 近景 | [comparison-near.png](../artifacts/instant-game-nature-tree-quality-v3-20261025/comparison-near.png) |
+| 中景 | [comparison-middle.png](../artifacts/instant-game-nature-tree-quality-v3-20261025/comparison-middle.png) |
+| 遠景 | [comparison-far.png](../artifacts/instant-game-nature-tree-quality-v3-20261025/comparison-far.png) |
+| 短い横移動の終点 | [comparison-window-move.png](../artifacts/instant-game-nature-tree-quality-v3-20261025/comparison-window-move.png) |
+| 木から7m・正面 | [comparison-tree-close.png](../artifacts/instant-game-nature-tree-quality-v3-20261025/comparison-tree-close.png) |
+| 木から7m・真横 | [comparison-tree-side.png](../artifacts/instant-game-nature-tree-quality-v3-20261025/comparison-tree-side.png) |
+
+元画像は`matched-finite/{baseline,current}/`、camera・個体・資源回収は`matched-finite/conditions.json`。
+短い横移動＋風は各24Present、今回の連続経路の画像は`current/move-{00,06,12,18}.png`。
+最終の6組と移動経路の元画像を目視確認した。静止画列を時間品質の認証とは扱わない。
+
+等間隔の水平段と輪郭の揃いは弱まり、葉房の向き・張り出しの差が見える。葉裏と内側の暗さは少し持ち上がった。
+初回`matched-stage`は近接個体の樹冠被覆195454pixel（v2:232122）まで減ったため、房幅と枝長を戻した。
+最終は210245pixelで初回より量感を補ったが、v2比約9.42%少なく、上部の隙間と幹の露出は残る。この指標は写実の機械採点ではない。
+遠景の輪郭は非対称になった一方、3prototypeの反復と単純な梢は残った。
+
+v1で取得したYale Nature Walkのトウヒ実写を再閲覧し、`reference-yale-spruce.jpg`へ同byteで保存した。
+出典はv1節のURL。比較資料であり、ゲーム素材やコミット対象には使用していない。
+実写は小枝が細かく垂れ、輪郭が連続した針葉の束で途切れ、幹の見え方も不均一である。
+今回も近景に広いcard面・尖端・大きめの房内穴、下側の暗い部分がある。幹は凹凸を増したが、樹皮の実物の割れ・細密な材質ではない。
+原因仮説は、一房の投影面積に対して形状とTextureの枝階層が粗いこと、法線／透過が単純なこと。
+次は房をより小さい枝階層へ分ける形と、針葉coverageの実投影サイズを先に比較し、単なるalpha増加だけを既定にしない。
+
+### 通常確認
+
+実装・最初のSDK検証は2026-10-25、GPU利用中断後の最終確認は2026-10-26に実施した。
+最終SDKは`sdk-finite/`、Source-free製品は`consumer-finite/runtime-report.json`。
+v2の1297payloadを保持し、新preset15fileだけを加えた33profile／1312payload。旧v1／v2 Sample28fileの差分は0。
+SDK出力・生成時のpayload検査を通し、旧manifestの各長さ／hashが一致することも`audit.json`へ保存した。
+Sourceなし、Runtime別3空NuGet／CLI cacheと空EM_CACHEからCoreCLR／NativeAOT／WASMを生成・Buildし、各Host31＋Scene111＝142条件成功。
+Buildは各警告0・error0。9game C#／Engine ProjectReference0・配布7DLL限定、Host保存／PCM結果は3Runtimeで同byte。
+新芽色の定義域修正により作者Planも変わるため、その修正が入る製品の3形式と材質経路を再確認した。修正前の成功結果を最終版へ流用していない。
+
+Windowsは各180Present、renderer544/544・presenter23/23・handle9/9、通常画素readback0。12PNG組は全て同byte。
+独立CPU全18432root・移動重なり24320root一致、8安定リスト／引数、選別有無のColor／Depth／ID／影一致、風のみの変化、不正候補の旧画像保持を確認した。
+樹木cutoutは1718texelの穴／1421texel被覆、風影差1552texel。
+固定投影・observer距離60/84/96/108/130/96mの詳細色は45787/45777/33537/187/0/33537pixel、影は771/769/586/2/0/586texel。
+単調fadeと96mへ戻したID／影完全一致を旧条件のまま確認した。
+
+実Chrome／Intel gen-12lp・fallback falseは描画23＋Scene111条件成功。近遠・歩行／視点・保存復元・風・選別・拒否保持とtrusted canvas／Space／Verify／Disposeを確認し、終了GPU0／audio closed。
+browser-generated trusted経路であり、OS物理deviceの追加試験は省略した。
+通常SDK全体の再Buildは行わず、確定Engine DLLを使う作者presetの追加SDKを確認した。通常exportへの追加配線は差分確認に留める。
+試遊は`pwsh -NoProfile -File eng/play-nature-tree-quality.ps1`（Web8911）、Windowsは`-Runtime CoreCLR`／`NativeAOT`。
+最終reportへpinし、入口の構文・3製品の存在・SDK hash bindingを`play-entry-check.json`で確認した。成功済みのGPU試遊を入口変更だけのために繰り返していない。
+
+### GPU時間
+
+最終A/Bは`paired-finite/timing.json`、`native-pair-finite/`、要約は`chrome-summary.json`／`native-summary.json`。
+Chromeは同一process・Intel880×424・fallback false、同じ近遠camera／VP・Tick0・Historyなし、各製品の初期化後10秒待機・warmup4／12sample。
+Vulkanは同一CoreCLR process・RTX4070 Laptop／1920×1080で同じTick0・camera・10秒待機・warmup4／12sample。
+通常の`eng/measure-nature-grass-performance.ps1`を使用し、診断siteの変更は時計／待機／計測入口のmain.mjsだけ。正式な製品のEngine／game／WASM／WGSL同byteをprovenanceへ保存した。
+
+| 同一process A/B | 近景 中央値／p95 ms | 遠景 中央値／p95 ms |
+|---|---:|---:|
+| Chrome・v2 | 14.352／16.450 | 13.042／13.042 |
+| Chrome・v3 | 13.107／13.238 | 11.928／13.042 |
+| Vulkan/CoreCLR・v2 | 2.694／3.825 | 2.507／3.155 |
+| Vulkan/CoreCLR・v3 | 2.699／3.725 | 2.295／2.941 |
+
+| Chrome pass中央値 ms（近／遠） | v2 | v3 |
+|---|---:|---:|
+| shadow | 3.211／3.342 | 2.884／3.015 |
+| common-gbuffer | 4.784／3.342 | 4.391／3.146 |
+| lighting | 3.015／2.949 | 2.753／2.687 |
+| grass-compaction | 1.376／1.376 | 1.245／1.311 |
+
+v2比のChrome stage中央値は近景-8.68%／遠景-8.54%。指定の+10%目安内。
+stage合計は全frame時間ではなく、物理GPU clock・温度／電力・背景負荷は固定していない。安定60FPSの認証には使わない。
+同じprocess内でもv3の補助条件はCPU検証直後19.595／17.826ms、追加10秒後11.272／11.010msと変わった。表には各製品共通の初期化後10秒条件を使い、低い補助値へ置き換えていない。
+変更していないlighting・grass-compactionも低下しており、新形状による高速化とは断定しない。
+NativeAOT通常self-testの中央値／p95は近3.318／3.772ms・遠4.309／5.675ms、CoreCLR通常は近2.837／3.434ms・遠2.428／3.532ms。
+これらは別process／通常時計の値で、固定A/Bへ混ぜない。全sample・pass別内訳はローカルの生計測へ保持する。
+
+### 失敗原本・残務
+
+2026-10-26の再開では、中断で残ったbrowser-finalを退避して新規runへ切り替えた。再開最初の既存dir拒否も保存した。
+最初の正式Chrome A/Bはv3の遠景Tick0で`WEBGPU_AUTHORING_GPU_INVALID: subject 0 element 610632`を返した（`paired-final/`）。
+診断copyのguardを保持したまま、lighting bufferのpixel(418,173)とGBuffer3面だけをreadbackし、全3面が材質のNaN sentinelだったことを確認した（`paired-diagnostic-c/timing.json.failure.json`）。
+針葉色の`pow(uv.y,12)`入力だけをclampする診断で同条件と補助条件が通った。補間端の負のUVによるpowの定義域外評価と推定し、作者C#を`pow(clamp(uv.y,0,1),12)`へ修正した。
+有限性検査・許容値・予算は維持した。診断用module差替えの値は最終性能へ使わず、SDK／3Runtime／実Chrome／6cameraと移動／通常A/Bを修正版で確認した。
+修正前のSDK・製品・画像・失敗原本、診断のWindows path区切りとbuffer binding参照の失敗は保存した。合格を探す同一条件の反復測定として結果を置き換えていない。
+
+初回CPU検査は上層の枝高offsetが単位高さboundsを超えて失敗した。offsetを梢へ向けて小さくし、垂れ量に高さ下限を設けて修正した。
+旧の高さ0〜1.001／半径.30／風半径.6・面積許容値は緩めていない。初回SDK、probe製品・検査の失敗、量感調整前の画像はローカルへ保存した。
+C:のSDKとN:のゲームを混ぜた起動は相対bindingを拒否した。同じN:表記へ揃えた。SDK検査やbinding契約は変更していない。
+N:はnature worktreeだけを参照する短いpathとして用意し、NativeAOTの一時cacheもworktree内へ置く。
+既存のroot工具は読み取りで再利用し、engine worktreeのファイルには書き込まない。
+
+最終SDK／Source-free製品・画像・失敗原本・生計測を保持し、初回SDKの追加preset15file／manifestを`retired-sdk-presets/`へ退避したうえで、重複する旧SDKコピー・仮ゲーム・cacheを整理した。
+専用SDK Tempの論理6,977,033,320byteと、nature内の中間物2,289,449,653byte、計**9,266,482,973byte**を回収した（`cleanup-summary.json`）。旧run・他worktreeの整理は行っていない。
+最終3製品とSDK bindingは恒久保存先のC:パスで解決し、N:に依存しないことを確認した。参照process0を確認して`subst N: /d`を実行し、V:の割り当ては前後一致した（`subst-removal.json`）。
+コミットへ含める証拠は比較PNG・短い移動の代表PNGと条件／確認の要約に限定し、GIF・生計測／Buildログ・実写資料・SDK／製品／cacheは含めない。
+
+残務はcard面・尖端・穴と上部の疎らさ、枝階層の形／風、樹皮細密化・透過、草proxy／根元反復、subpixel／Motion／Temporal、Hi-Z／streaming、N3以後／49カテゴリ。
+Hi-Zの遮蔽率と実装費は今回測定しておらず、影側も費用を持つためcamera側のHi-Zで削れる量を仮定しない。
+全旧suite・clone／CI・他OS／GPU・長期／全frame性能は、作者Sample変更に絞る通常確認方針に従って省略する。

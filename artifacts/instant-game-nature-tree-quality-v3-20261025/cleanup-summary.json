@@ -1,0 +1,34 @@
+{
+  "sdkTempLogicalBytes": 6977033320,
+  "ownDirectories": [
+    {
+      "status": "deleted",
+      "logicalBytes": 86950877,
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\.s"
+    },
+    {
+      "status": "deleted",
+      "logicalBytes": 370554103,
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\.cache"
+    },
+    {
+      "status": "deleted",
+      "logicalBytes": 0,
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\.tmp"
+    },
+    {
+      "status": "deleted",
+      "logicalBytes": 915975323,
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\artifacts\\instant-game-nature-tree-quality-v3-20261025\\sdk-stage"
+    },
+    {
+      "status": "deleted",
+      "logicalBytes": 915969350,
+      "path": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\artifacts\\instant-game-nature-tree-quality-v3-20261025\\sdk-final"
+    }
+  ],
+  "ownLogicalBytes": 2289449653,
+  "status": "passed",
+  "scope": "only task-created nature cache, provisional game and retired additive SDK copies; preserved author presets/manifests, accepted consumer products, failures and raw timing",
+  "totalLogicalBytes": 9266482973
+}

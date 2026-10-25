@@ -1,0 +1,26 @@
+{
+  "consumer": "consumer-finite/report.json",
+  "status": "passed",
+  "runtimes": [
+    {
+      "runtime": "CoreCLR",
+      "productExists": true,
+      "binding": "passed",
+      "nDriveRequired": false
+    },
+    {
+      "runtime": "NativeAOT",
+      "productExists": true,
+      "binding": "passed",
+      "nDriveRequired": false
+    },
+    {
+      "runtime": "Wasm",
+      "productExists": true,
+      "binding": "passed",
+      "nDriveRequired": false
+    }
+  ],
+  "port": 8911,
+  "scope": "verified report hash binding and three durable products; no repeated GPU run"
+}

@@ -1,0 +1,223 @@
+{
+  "status": "passed",
+  "sameCoreClrProcess": true,
+  "timing": false,
+  "warmup": 4,
+  "samples": 12,
+  "records": [
+    {
+      "variant": "baseline",
+      "product": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\instant-game-nature-tree-quality-v2-20261025\\consumer-stable\\consumer-runtime-ws7-a1a249d4\\B\\CoreCLR",
+      "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+      "width": 1920,
+      "height": 1080,
+      "windTick": 0,
+      "history": "none",
+      "exposure": 1,
+      "treeId": 28,
+      "treeRoot": [
+        -13.267,
+        5.006,
+        -10.8220005
+      ],
+      "presents": 24,
+      "created": 542,
+      "destroyed": 542,
+      "handlesOpened": 9,
+      "handlesClosed": 9,
+      "cameras": [
+        {
+          "label": "near",
+          "eye": [
+            -12.000001,
+            6.9810004,
+            2
+          ],
+          "yaw": 0.45,
+          "pitch": -0.16,
+          "grassPixels": 422959,
+          "treePixels": 225572,
+          "selectedCrownPixels": 106919,
+          "selectedBarkPixels": 2648
+        },
+        {
+          "label": "middle",
+          "eye": [
+            -36,
+            12,
+            -36
+          ],
+          "yaw": 0.68,
+          "pitch": -0.18,
+          "grassPixels": 531984,
+          "treePixels": 122624,
+          "selectedCrownPixels": 0,
+          "selectedBarkPixels": 0
+        },
+        {
+          "label": "far",
+          "eye": [
+            -75,
+            32,
+            80
+          ],
+          "yaw": 0.68,
+          "pitch": -0.36,
+          "grassPixels": 160658,
+          "treePixels": 198991,
+          "selectedCrownPixels": 940,
+          "selectedBarkPixels": 71
+        },
+        {
+          "label": "window-move",
+          "eye": [
+            -32.5,
+            12,
+            -36
+          ],
+          "yaw": 0.68,
+          "pitch": -0.18,
+          "grassPixels": 529474,
+          "treePixels": 135852,
+          "selectedCrownPixels": 0,
+          "selectedBarkPixels": 0
+        },
+        {
+          "label": "tree-close",
+          "eye": [
+            -13.267,
+            7.006,
+            -3.8220005
+          ],
+          "yaw": 0,
+          "pitch": 0.45,
+          "grassPixels": 55770,
+          "treePixels": 376238,
+          "selectedCrownPixels": 232122,
+          "selectedBarkPixels": 4569
+        },
+        {
+          "label": "tree-side",
+          "eye": [
+            -6.267,
+            8.0060005,
+            -10.8220005
+          ],
+          "yaw": -1.5707964,
+          "pitch": 0.35,
+          "grassPixels": 144056,
+          "treePixels": 349167,
+          "selectedCrownPixels": 228706,
+          "selectedBarkPixels": 3813
+        }
+      ]
+    },
+    {
+      "variant": "current",
+      "product": "N:/.tmp/ws7-6f1cdaed/B/CoreCLR",
+      "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+      "width": 1920,
+      "height": 1080,
+      "windTick": 0,
+      "history": "none",
+      "exposure": 1,
+      "treeId": 28,
+      "treeRoot": [
+        -13.267,
+        5.006,
+        -10.8220005
+      ],
+      "presents": 24,
+      "created": 542,
+      "destroyed": 542,
+      "handlesOpened": 9,
+      "handlesClosed": 9,
+      "cameras": [
+        {
+          "label": "near",
+          "eye": [
+            -12.000001,
+            6.9810004,
+            2
+          ],
+          "yaw": 0.45,
+          "pitch": -0.16,
+          "grassPixels": 426414,
+          "treePixels": 210208,
+          "selectedCrownPixels": 93689,
+          "selectedBarkPixels": 5950
+        },
+        {
+          "label": "middle",
+          "eye": [
+            -36,
+            12,
+            -36
+          ],
+          "yaw": 0.68,
+          "pitch": -0.18,
+          "grassPixels": 533320,
+          "treePixels": 119440,
+          "selectedCrownPixels": 0,
+          "selectedBarkPixels": 0
+        },
+        {
+          "label": "far",
+          "eye": [
+            -75,
+            32,
+            80
+          ],
+          "yaw": 0.68,
+          "pitch": -0.36,
+          "grassPixels": 162069,
+          "treePixels": 187637,
+          "selectedCrownPixels": 875,
+          "selectedBarkPixels": 81
+        },
+        {
+          "label": "window-move",
+          "eye": [
+            -32.5,
+            12,
+            -36
+          ],
+          "yaw": 0.68,
+          "pitch": -0.18,
+          "grassPixels": 530977,
+          "treePixels": 131803,
+          "selectedCrownPixels": 0,
+          "selectedBarkPixels": 0
+        },
+        {
+          "label": "tree-close",
+          "eye": [
+            -13.267,
+            7.006,
+            -3.8220005
+          ],
+          "yaw": 0,
+          "pitch": 0.45,
+          "grassPixels": 64522,
+          "treePixels": 358997,
+          "selectedCrownPixels": 210245,
+          "selectedBarkPixels": 8702
+        },
+        {
+          "label": "tree-side",
+          "eye": [
+            -6.267,
+            8.0060005,
+            -10.8220005
+          ],
+          "yaw": -1.5707964,
+          "pitch": 0.35,
+          "grassPixels": 152606,
+          "treePixels": 339795,
+          "selectedCrownPixels": 217896,
+          "selectedBarkPixels": 7276
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "status": "passed",
+  "baseCommit": "c8a385980ac8baae356cd446a4d4eef5fba8343e",
+  "branch": "codex/nature-quality",
+  "oldSamplesUnchanged": true,
+  "retainedSdkPayload": 1297,
+  "addedSdkPayload": 15,
+  "sdkProfiles": 33,
+  "sdkPayload": 1312,
+  "runtimeChecks": [
+    {
+      "runtime": "CoreCLR",
+      "host": 31,
+      "scene": 111,
+      "emptyCache": true,
+      "projectReferences": 0,
+      "sourceFiles": 9
+    },
+    {
+      "runtime": "NativeAOT",
+      "host": 31,
+      "scene": 111,
+      "emptyCache": true,
+      "projectReferences": 0,
+      "sourceFiles": 9
+    },
+    {
+      "runtime": "Wasm",
+      "host": 31,
+      "scene": 111,
+      "emptyCache": true,
+      "projectReferences": 0,
+      "sourceFiles": 9
+    }
+  ],
+  "windows": {
+    "CoreCLR": {
+      "presents": 180,
+      "renderer": 544,
+      "presenter": 23,
+      "handles": 9,
+      "ordinaryReadbacks": 0
+    },
+    "NativeAOT": {
+      "presents": 180,
+      "renderer": 544,
+      "presenter": 23,
+      "handles": 9,
+      "ordinaryReadbacks": 0
+    }
+  },
+  "pixelPairs": [
+    {
+      "file": "benchmark-far.png",
+      "sameByte": true
+    },
+    {
+      "file": "benchmark-near.png",
+      "sameByte": true
+    },
+    {
+      "file": "far-move.png",
+      "sameByte": true
+    },
+    {
+      "file": "far.png",
+      "sameByte": true
+    },
+    {
+      "file": "final.png",
+      "sameByte": true
+    },
+    {
+      "file": "middle.png",
+      "sameByte": true
+    },
+    {
+      "file": "mouse-move.png",
+      "sameByte": true
+    },
+    {
+      "file": "near.png",
+      "sameByte": true
+    },
+    {
+      "file": "patch-after.png",
+      "sameByte": true
+    },
+    {
+      "file": "patch-before.png",
+      "sameByte": true
+    },
+    {
+      "file": "walk-back.png",
+      "sameByte": true
+    },
+    {
+      "file": "window-move.png",
+      "sameByte": true
+    }
+  ],
+  "browser": {
+    "status": "passed",
+    "browser": "real Chrome headless",
+    "isolatedProfile": true,
+    "physicalInput": false,
+    "audioAutoplayPolicy": "no-user-gesture-required (test profile only)",
+    "checks": 23,
+    "sceneChecks": 111,
+    "chromeArguments": [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      "--user-data-dir=C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\nature\\artifacts\\instant-game-nature-tree-quality-v3-20261025\\browser-finite\\driver\\profile",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--autoplay-policy=no-user-gesture-required",
+      "--window-size=1280,900",
+      "http://127.0.0.1:8911/"
+    ],
+    "gpuFinal": 0,
+    "audioFinal": "closed",
+    "toolFailure": ""
+  },
+  "imageCookSha256": "7ba36df59d72a0f8fcd386040aca07fe9114a61727d8c744c72f58397cd74dc4"
+}
