@@ -367,6 +367,9 @@ public sealed class RenderCompositionDeclaration
     }
     private void ValidatePlan(ColorPipelinePlan plan)
     {
+        if(Profile.Target=="webgpu" && (plan.ResourceProfile==RenderResourceProfile.DeviceBudget
+            || plan.Passes.Any(p=>p.Shader?.Program.Capacity==ShaderCapacity.DeviceBudget)))
+            throw new RenderContractException("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。");
         var generic=plan.Passes.SelectMany(p=>p.Samples.Values).Where(s=>s.ShadowProducer is not null).Select(s=>s.ShadowProducer!).GroupBy(s=>s.Id,StringComparer.Ordinal).ToArray();
         if(generic.Length>RenderDirectionalShadow.MaximumMaps)throw new RenderContractException("RENDER_SHADOW_CAPACITY");
         if(generic.Any(g=>g.Select(s=>s.ContentSha256).Distinct(StringComparer.Ordinal).Count()!=1))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");

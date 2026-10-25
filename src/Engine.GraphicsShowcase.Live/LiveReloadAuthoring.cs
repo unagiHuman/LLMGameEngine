@@ -46,7 +46,7 @@ internal static partial class LiveShowcaseProgram
             if (!result.Succeeded || candidate is null) { record.Failure = "RENDER_LIVE_COMPILE"; return new(request, record, null, null); }
             var scene = candidate.Instance.Frame(request.Elapsed); var stage = Stopwatch.StartNew();
             var profile=(candidate.Instance as IRenderLiveTargetProfile)?.Profile??RenderTargetProfile.WindowsDeferred;
-            var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, profile,
+            var build = new RenderAuthoringJob(cooker).Build(c => RenderLiveAuthoring.Compose(candidate.Instance, c), profile,
                 capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
             record.AuthoringMilliseconds = stage.Elapsed.TotalMilliseconds;
             record.AuthoringCpuTiming = build.CpuTiming; record.CookCpuAfterBuild = cooker.InspectCpuWork();
@@ -211,8 +211,9 @@ internal static partial class LiveShowcaseProgram
                     if (savePipeline)
                     {
                         var descriptor = state.Cpu.RendererRequest!.Descriptor;
-                        result.OwnedPipelineCapacity = DevelopmentPipelinePackage.InspectDeferredCapacity(paths.MaterialPackage!,
-                            saveSettings, paths, effects.EffectsCompute, renderer.ExportColorPipeline(), descriptor.Paths.MaterialPrograms);
+                        if(renderer.ExportColorPipeline().Deferred is not null)
+                            result.OwnedPipelineCapacity = DevelopmentPipelinePackage.InspectDeferredCapacity(paths.MaterialPackage!,
+                                saveSettings, paths, effects.EffectsCompute, renderer.ExportColorPipeline(), descriptor.Paths.MaterialPrograms);
                         var owned = DevelopmentPipelinePackage.Create(paths.MaterialPackage!, null, saveSettings, paths,
                             effects.EffectsCompute, renderer.ExportColorPipeline(), descriptor.Paths.MaterialPrograms);
                         string file = Path.Combine(output, "pipeline-revision" + result.Revision + ".dpv"); File.WriteAllBytes(file, owned);
@@ -246,7 +247,7 @@ internal static partial class LiveShowcaseProgram
             }
             if (inspection.Finished)
             {
-                var result = state.Cpu!.Record; result.Failure = inspection.Code ?? "LIVE_BACKGROUND_GPU_PREPARATION";
+                var result = state.Cpu!.Record; result.Failure = inspection.FailureDetail ?? inspection.Code ?? "LIVE_BACKGROUND_GPU_PREPARATION";
                 result.OldPlayFramesDuringPreparation = report.Frames - state.StartedFrames;
                 state.FinishGpu(retired, report); return result;
             }

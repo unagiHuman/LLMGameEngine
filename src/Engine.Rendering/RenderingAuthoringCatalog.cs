@@ -19,11 +19,19 @@ public sealed record RenderingAuthoringTargetState(string Target, string Backend
 public static class RenderingAuthoringCatalog
 {
     public const int SchemaVersion = 1;
-    public const string ApiVersion = "render-authoring-v90";
-    public const int ColorPlanSchemaVersion = 30;
+    public const string ApiVersion = "render-authoring-v91";
+    public const int ColorPlanSchemaVersion = 36;
 
     private static readonly RenderingAuthoringContract[] contracts =
     [
+        new("device.budget", "execution-plan", "implemented-limited",
+            "Vulkanの明示入力・実native予算。未指定は旧preset。件数とdevice能力を分離する。",
+            ["RenderBudgetPolicy", "ColorPipelineBuilder.UseDeviceBudget", "ShaderGraphBuilder(ShaderCapacity.DeviceBudget,inputBudgetBytes)", "RenderAuthoringBuilder(resourceProfile:DeviceBudget,deviceBudget:policy)", "ForwardRenderer.QueryMemoryBudget/InspectResourceBudget", "RenderDeviceCapabilities.Limits/Memory", "RenderBudgetSupport.Query", "RenderPipelineArchive.Read/Load/LoadProbe", "PipelineArchiveBudget.FromInputBytes", "IRenderLiveDeviceBudget"],
+            ["入力byte", "native byte", "in-flight/upload予約byte"], ["必要量/予算の診断", "旧owner保持"], [], [], [RenderBudgetPolicy.Capability],
+            [new("defaultInputBytes",RenderBudgetPolicy.DefaultInputBytes,"互換予算byte"),new("compatibilityNativeBytes",RenderBudgetPolicy.CompatibilityMemoryBytes,"互換予算byte")],
+            ["WebGPU DeviceBudget", "全VRAM/process heap認証", "Material ABIの拡張"], ["spec/render-device-budget-v1.md"],
+            "c.Resources.UseDeviceBudget(new RenderBudgetPolicy(nativeBytes:268435456,inputBytes:8388608));",
+            "実device取得はrendererから行う。CatalogはGPUを照会しない。DPV7/TPB3読込には呼出側の明示予算が必要。"),
         new("resource.field", "authoring", "implemented-limited",
             "Named numeric row-atlas slots and typed channels over an explicit uniform or piecewise world domain.",
             ["RenderFieldAxis", "RenderFieldDomain2D", "RenderFieldLayout", "RenderFieldSlot", "RenderFieldChannel<T>", "RenderFieldCoordinates", "RenderFieldBinding.BindCurrent/BindHistory"],
@@ -311,7 +319,7 @@ public static class RenderingAuthoringCatalog
     private static RenderingAuthoringContract Copy(RenderingAuthoringContract entry) => entry with
     {
         PublicApi = [.. entry.PublicApi], Inputs = [.. entry.Inputs], Outputs = [.. entry.Outputs], Stages = [.. entry.Stages],
-        ResourceKinds = [.. entry.ResourceKinds], RequiredCapabilities = [.. entry.RequiredCapabilities], Limits = [.. entry.Limits],
+        ResourceKinds = [.. entry.ResourceKinds], RequiredCapabilities = [.. entry.RequiredCapabilities], Limits = entry.Limits.Select(l => LegacyLimit(entry.Id,l)).ToArray(),
         Unsupported = [.. entry.Unsupported], Documentation = [.. entry.Documentation]
     };
 
@@ -321,11 +329,14 @@ public static class RenderingAuthoringCatalog
         if (id is not null && layer is not null) throw new RenderContractException("AUTHORING_CATALOG_FILTER_CONFLICT");
         RenderingAuthoringContract[] selected = id is not null ? [Get(id)] : layer is not null ? contracts.Where(e => e.Layer == layer).ToArray() : contracts;
         if (selected.Length == 0) throw new RenderContractException("AUTHORING_CATALOG_LAYER_UNKNOWN: " + layer);
-        using var stream = new MemoryStream(); using (var writer = new Utf8JsonWriter(stream))
+        using var stream = new MemoryStream(); using (var writer = new Utf8JsonWriter(stream, new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All) }))
         {
             writer.WriteStartObject(); writer.WriteNumber("schemaVersion", SchemaVersion); writer.WriteString("apiVersion", ApiVersion);
             bool complete = id is not null;
             writer.WriteString("scope", complete ? "Complete selected contract; GPU verification separate" : "Contract summaries; select --id for complete APIs; GPU verification separate");
+            writer.WriteString("limitScope", "値は旧preset・ABI。実device限界は別取得。");
+            writer.WriteBoolean("declarationsComplete",complete);
+            if(!complete)writer.WriteString("detailsCommand","--shader catalog --id <id>（全入力・出力・C#例）");
             writer.WriteBoolean("deviceQueried", false); writer.WriteString("gpuStatus", "unverified-by-catalog");
             writer.WriteNumber("entryCount", selected.Length); writer.WriteNumber("totalEntryCount", contracts.Length);
             writer.WriteString("selectedId", id); writer.WriteString("selectedLayer", layer); writer.WriteStartArray("entries");
@@ -350,10 +361,10 @@ public static class RenderingAuthoringCatalog
         Array(writer, "publicApi", shortened ? entry.PublicApi.Take(1).Concat(entry.PublicApi.TakeLast(1)) : entry.PublicApi);
         writer.WriteBoolean("publicApiComplete", !shortened); writer.WriteNumber("publicApiCount", entry.PublicApi.Length);
         if (shortened) writer.WriteString("apiDetailsCommand", "--shader catalog --id " + entry.Id);
-        Array(writer, "inputs", entry.Inputs);
-        Array(writer, "outputs", entry.Outputs); Array(writer, "stages", entry.Stages); Array(writer, "resourceKinds", entry.ResourceKinds);
+        if(complete){Array(writer, "inputs", entry.Inputs);Array(writer,"outputs",entry.Outputs);}
+        if(complete){Array(writer, "stages", entry.Stages); Array(writer, "resourceKinds", entry.ResourceKinds);}
         Array(writer, "requiredCapabilities", entry.RequiredCapabilities); writer.WriteStartArray("limits");
-        foreach (var limit in entry.Limits) { writer.WriteStartObject(); writer.WriteString("name", limit.Name); writer.WriteNumber("value", limit.Value); writer.WriteString("unit", limit.Unit); writer.WriteEndObject(); }
+        foreach (var limit in entry.Limits.Select(l=>LegacyLimit(entry.Id,l))) { writer.WriteStartObject(); writer.WriteString("name", limit.Name); writer.WriteNumber("value", limit.Value); writer.WriteString("unit", limit.Unit); writer.WriteEndObject(); }
         writer.WriteEndArray(); Array(writer, "unsupported", entry.Unsupported);
         bool documentationShortened=!complete&&entry.Documentation.Length>4;
         Array(writer, "documentation", documentationShortened?entry.Documentation.Take(2):entry.Documentation);
@@ -362,12 +373,13 @@ public static class RenderingAuthoringCatalog
             writer.WriteBoolean("documentationComplete",false);writer.WriteNumber("documentationCount",entry.Documentation.Length);
             writer.WriteString("documentationDetailsCommand","--shader catalog --id "+entry.Id);
         }
-        writer.WriteString("exampleCode", entry.ExampleCode);
+        writer.WriteString("exampleCode", complete ? entry.ExampleCode : "--shader catalog --id " + entry.Id);
         bool scopeShortened=!complete&&entry.ExampleScope.Length>128;
         writer.WriteString("exampleScope",scopeShortened?"See complete --id contract.":entry.ExampleScope);
         if(scopeShortened){writer.WriteBoolean("exampleScopeComplete",false);writer.WriteString("exampleScopeDetailsCommand","--shader catalog --id "+entry.Id);}
         writer.WriteEndObject();
     }
+    private static RenderingAuthoringLimit LegacyLimit(string id, RenderingAuthoringLimit limit) => id != "device.budget" && !limit.Unit.StartsWith("旧preset: ", StringComparison.Ordinal) && (limit.Name is "nodes" or "native-functions" or "nativeFunctions" or "sampledResources" or "images" or "extended-passes" or "extended-graph-resources" or "histories" or "extendedAuthorPasses" or "buffers" or "extendedBuffers" or "savedPipelineBytes" or "materialExpandedBytes" || id=="pipeline.color" && limit.Name=="authorPasses") ? limit with { Unit = "旧preset: " + limit.Unit } : limit;
     private static void Array(Utf8JsonWriter writer, string name, IEnumerable<string> items)
     { writer.WriteStartArray(name); foreach (string item in items) writer.WriteStringValue(item); writer.WriteEndArray(); }
 }

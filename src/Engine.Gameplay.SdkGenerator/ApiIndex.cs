@@ -14,6 +14,9 @@ internal static class ApiIndex
     private sealed record Entry(string Assembly, string Namespace, string Type, string Kind, string Signature, string DocId, string Summary);
     private sealed record Guide(string[] Types, string[] Codes, string Example, string Note);
     private static readonly Guide[] Guides = [
+        new(["Engine.Rendering.RenderBudgetPolicy","Engine.Rendering.Vulkan.RenderBudgetSupport","Engine.Rendering.Vulkan.RenderPipelineArchive"],
+            ["DEVICE_BUDGET_INPUT","DEVICE_BUDGET_MEMORY","DEV_PIPELINE_BUDGET_REQUIRED","WEBGPU_DEVICE_BUDGET_UNSUPPORTED"],
+            "examples/device-budget/README.md", "明示DeviceBudgetで128資源超を実行・DPV7保存・別process復元する。旧constは互換presetの値を維持。実deviceとnative所有量はRenderBudgetSupport.Queryで取得。WebGPU未対応。"),
         new(["Engine.Physics.PhysicsPreview","Engine.Physics.PhysicsPreviewResult","Engine.Physics.PhysicsPreviewBody"], [],
             "examples/physics-preview/README.md", "Run the production Step on a saved clone before assembling the game. Per-body phase observations, first failure tick/code/message, and last accepted snapshot; original World retained."),
         new(["Engine.Physics.RigidDynamicsWorld"], ["JOINT_CCD_CONTACT_COUNT","DYNAMICS_BOUNDS","RIGID_BOUNDS"],

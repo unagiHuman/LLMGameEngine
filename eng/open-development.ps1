@@ -6,6 +6,7 @@ param(
     [string]$SdkProject,
     [string]$InputFile,
     [string]$Pipeline,
+    [long]$PipelineInputBytes = 0,
     [string]$WaterConfiguration,
     [string]$PipelineReload,
     [string]$ProbeFile,
@@ -27,6 +28,7 @@ $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 $taskUtf8 = [Text.UTF8Encoding]::new($false, $true)
 # Match DevelopmentPipelinePackage.Load; Deferred owns DPV5 and compressed Color owns DPV6.
 $taskOwnedPipelineHeaders = @('DPV1', 'DPV2', 'DPV3', 'DPV4', 'DPV5', 'DPV6')
+if ($PipelineInputBytes) { if ($PipelineInputBytes -lt 80 -or $PipelineInputBytes -gt [int]::MaxValue) { throw 'DEV_PIPELINE_BUDGET_POLICY' }; $taskOwnedPipelineHeaders += 'DPV7' }
 function Resolve-DevelopmentPath([string]$Path, [switch]$WorkspaceOnly) {
     $taskPath = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $taskRoot $Path }))
     if ($WorkspaceOnly -and -not $taskPath.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Use a new output directory and launch receipt inside this engine workspace.' }
@@ -108,18 +110,23 @@ try {
     if ($PipelineReload) {
         $taskPipelineReload = Resolve-DevelopmentPath $PipelineReload
         $taskReloadInfo = [IO.FileInfo]::new($taskPipelineReload)
-        if (-not $taskReloadInfo.Exists -or $taskReloadInfo.Length -lt 12 -or $taskReloadInfo.Length -gt 524288) { throw 'PipelineReload must name a bounded existing owned DPV Pipeline.' }
+        if (-not $taskReloadInfo.Exists -or $taskReloadInfo.Length -lt 12 -or $taskReloadInfo.Length -gt $(if($PipelineInputBytes){$PipelineInputBytes}else{524288})) { throw 'PipelineReload must name a bounded existing owned DPV Pipeline.' }
         $taskReloadHeader = [byte[]]::new(4); $taskReloadStream = [IO.File]::OpenRead($taskPipelineReload)
         try { $taskReloadStream.ReadExactly($taskReloadHeader) } finally { $taskReloadStream.Dispose() }
-        if ([Text.Encoding]::ASCII.GetString($taskReloadHeader) -cnotin $taskOwnedPipelineHeaders) { throw 'PipelineReload must name an owned DPV1 through DPV6 Pipeline.' }
+        if ([Text.Encoding]::ASCII.GetString($taskReloadHeader) -cnotin $taskOwnedPipelineHeaders -and -not ($PipelineInputBytes -and [Text.Encoding]::ASCII.GetString($taskReloadHeader) -ceq 'TPB3')) { throw '所有DPVまたは明示予算付きTPB3のReload候補を指定してください。' }
     }
     if ($ProbeFile) {
         $taskProbePipeline = Resolve-DevelopmentPath $Pipeline
         $taskProbePipelineInfo = [IO.FileInfo]::new($taskProbePipeline)
-        if (-not $taskProbePipelineInfo.Exists -or $taskProbePipelineInfo.Length -lt 48 -or $taskProbePipelineInfo.Length -gt 524288) { throw 'ProbeFile requires a bounded TPB1 Pipeline.' }
+        if (-not $taskProbePipelineInfo.Exists -or $taskProbePipelineInfo.Length -lt 48 -or $taskProbePipelineInfo.Length -gt $(if($PipelineInputBytes){$PipelineInputBytes}else{524288})) { throw 'ProbeFile requires a bounded TPB1 Pipeline.' }
         $taskProbeHeader = [byte[]]::new(4); $taskProbeStream = [IO.File]::OpenRead($taskProbePipeline)
         try { $taskProbeStream.ReadExactly($taskProbeHeader) } finally { $taskProbeStream.Dispose() }
         $taskProbeMagic = [Text.Encoding]::ASCII.GetString($taskProbeHeader)
+        if ($taskProbeMagic -ceq 'TPB3') {
+            if (-not $PipelineInputBytes) { throw 'DEV_PIPELINE_BUDGET_REQUIRED' }
+            $taskContractStream=[IO.File]::OpenRead($taskProbePipeline)
+            try { $taskContractStream.Position=12; $taskContract=[byte[]]::new(4); $taskContractStream.ReadExactly($taskContract); $taskProbeMagic='TPB'+[BitConverter]::ToUInt32($taskContract) } finally { $taskContractStream.Dispose() }
+        }
         if ($taskProbeMagic -cnotin @('TPB1','TPB2') -or (($taskProbeMagic -ceq 'TPB2') -ne [bool]$VisibilityFile)) { throw 'ProbeFile requires TPB1 without VisibilityFile, or TPB2 with VisibilityFile.' }
     }
     New-Item -ItemType Directory -Path $taskOutput | Out-Null; $taskOutputOwned = $true
@@ -179,6 +186,7 @@ try {
     if($GpuGameView){$taskArguments+=@("--gpu-game-view")}
     if($GpuPresentContexts){$taskArguments+=@('--gpu-present-contexts',$GpuPresentContexts.ToString([Globalization.CultureInfo]::InvariantCulture))}
     if($Pipeline){$taskArguments+=@('--pipeline',(Resolve-DevelopmentPath $Pipeline))}
+    if($PipelineInputBytes){$taskArguments+=@('--pipeline-input-bytes',$PipelineInputBytes.ToString([Globalization.CultureInfo]::InvariantCulture))}
     if($WaterConfiguration){$taskArguments+=@('--water',$taskWaterConfiguration)}
     if($PipelineReload){$taskArguments+=@('--pipeline-reload',$taskPipelineReload)}
     if($ProbeFile){$taskArguments+=@('--probe-file',(Resolve-DevelopmentPath $ProbeFile))}

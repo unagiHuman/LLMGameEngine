@@ -175,6 +175,14 @@ public static class RenderTargetSupport
         bool shaderCompatible = compiler, executable = runtime;
         var diagnostics = new List<RenderingAuthoringDiagnostic>();
         int omittedDiagnostics = 0;
+        if (canonical == "webgpu" && (authoringPlan?.ResourceProfile == RenderAuthoringResourceProfile.DeviceBudget
+            || request.Passes.Any(p => p.Program?.Capacity == ShaderCapacity.DeviceBudget)))
+        {
+            shaderCompatible = false; executable = false;
+            diagnostics.Add(RenderingAuthoringDiagnostics.Create("WEBGPU_DEVICE_BUDGET_UNSUPPORTED",
+                "DeviceBudgetはVulkan専用です。WebGPUのdevice limitsと予算は未接続です。", "target",
+                expected: "旧preset", actual: "DeviceBudget", target: target));
+        }
         void Diagnostic(string code, string message, string subject, string? expected = null, string? actual = null,
             string? hint = null, ShaderSourceSpan? source = null)
         {

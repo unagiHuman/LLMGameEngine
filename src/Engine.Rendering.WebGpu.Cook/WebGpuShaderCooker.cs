@@ -62,6 +62,7 @@ public sealed class WebGpuShaderCooker : IDisposable
         string entryPoint, string sourceBindingAbi = "engine-shader-function-v1", CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(program);
+        if(program.Capacity==ShaderCapacity.DeviceBudget)throw Fail("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUの予算とdevice limitsは未接続です。");
         ShaderBuildResult generated = ShaderCompiler.Generate(program, bindingAbi: sourceBindingAbi);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         var reused = WebGpuComputeValueReuse.Lower(program, generated, WebGpuSampleReadReuse.Lower(program, generated));
@@ -76,6 +77,7 @@ public sealed class WebGpuShaderCooker : IDisposable
         bool packedBuffers = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(program);
+        if(program.Capacity==ShaderCapacity.DeviceBudget)throw Fail("WEBGPU_DEVICE_BUDGET_UNSUPPORTED", "DeviceBudgetはVulkan専用です。WebGPUの予算とdevice limitsは未接続です。");
         ShaderBuildResult generated = colorPass ? ColorShaderAuthoring.Generate(program, packedBuffers) : ComputeShaderAuthoring.Generate(program, packedBuffers);
         if (!generated.Success) throw Fail("WEBGPU_IR_GENERATION", string.Join("\n", generated.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         string wrapped = colorPass ? ColorShaderAuthoring.Wrap(program, generated) : ComputeShaderAuthoring.Wrap(program, generated);

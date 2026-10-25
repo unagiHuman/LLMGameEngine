@@ -1,6 +1,6 @@
 # 実device能力と制作予算の公開契約 v1
 
-2026-10-26。第1段階A・B。旧presetを既定に保ち、明示した `DeviceBudget` だけに適用する。SDK公開・Liveの制作UI・Catalog更新は後続工程である。
+2026-10-26。第1段階A・B・C・D。旧presetを既定に保ち、明示した `DeviceBudget` だけに適用する。Live・Console・Catalog・検証用SDKへの接続は末尾のD節を参照する。公開済みSDKの更新は別判断である。
 
 ## 能力の出所
 
@@ -140,4 +140,56 @@ dotnet Engine.Rendering.PipelineProbe.dll pipeline-archive `
   --input large.dpv --input-bytes 67108864
 ```
 
-`development-pipeline archive` も同じ入口である。Shader CLIは2MiBの安全包絡内でIRに明示された予算を検査する。Console／Liveの親encoding、Catalog、SDK配布とWebの公開統合は第1段階Dへ引き継ぐ。確認用入口は `eng/verify-engine-limits-phase1c.ps1`。SDKの生成・公開は起動しない。
+`development-pipeline archive` も同じ入口である。Shader CLIは2MiBの安全包絡内でIRに明示された予算を検査する。これはC時点の記録である。Dの現在の接続は次節、Cの確認用入口は `eng/verify-engine-limits-phase1c.ps1`。
+
+## 第1段階D：Live・Console・Catalog・公開SDK
+
+2026-10-26。以下が現在の接続であり、上のC時点の「旧Console未接続」を置き換える。既定は旧presetのまま。検証用SDKのexportと公開済みSDKの更新は別操作である。
+
+### 作者C#とLive
+
+Moduleが `IRenderLiveDeviceBudget` を明示実装すると、ホストの通常準備と背景Reloadが、Composeより前に同じpolicyを適用する。
+
+```csharp
+public RenderBudgetPolicy DeviceBudget => new(
+    nativeBytes: 2L * 1024 * 1024 * 1024,
+    inputBytes: 8L * 1024 * 1024);
+```
+
+この2GiBは1080pの旧ownerと候補が重なる検証例の選択値であり、既定ではない。Pipeline C#からは、宣言前に `composer.Resources.UseDeviceBudget(policy)` を呼ぶ方法も使える。Shader自身の入力予算は別に `ShaderCapacity.DeviceBudget` と `inputBudgetBytes` を指定する。
+
+`RenderLiveAuthoring.Compose(module,composer)` が共有の適用入口。予算を変更した候補は構造比較でも区別し、高速な値更新で実GPU検査を迂回しない。失敗候補は回収し、受理済みScene・History・revision・GPU所有を保持する。History画素の保存ではない。
+
+入力、論理量、native確保、heap、descriptor／layoutの拒否には必要量と予算／device上限を含める。背景準備は `PreparedRendererSetObservation.FailureDetail` に詳細を保持し、機械判定用の `Code` を維持する。LiveのIキーで開く既存の診断表示と `component-inspection.json`、CLIの失敗出力へ同じ理由を渡す。
+
+### 取得と保存API
+
+- `RenderBudgetSupport.Query(renderer)` は選択実deviceのlimits、再取得したheap情報、現在のnative／staging／他owner所有量、互換policyを返す。旧公開constはそのまま残す。ConstをDLL差替え後の新上限の取得口にしない。
+- `RenderPipelineArchive.Read(path,inputBytes)` はfile長を割当前に確認する。`Load(bytes,inputBytes)` はDPV／TPBを共通に扱い、`LoadProbe` はProbe archiveを返す。DPV7／TPB3は呼出側の明示読込予算が必要。旧形式には旧512KiBを適用する。
+- `DevelopmentPipelinePackage.WithDeviceBudget(policy)` はDeviceBudgetの所有製品を保持してpolicyを変え、新しいDPV7候補を返す。GPU／Cookを実行せず、採用時に旧新ownerの重複を再検査する。
+- Liveの既存保存入口はDeviceBudgetのPlanをDPV7へ保存する。Probe作者は `StaticProbePipelineAsset.Create(...,PipelineArchiveBudget)` でTPB3を保存できる。archiveの要求値だけで読込側の入力予算を増やさない。
+
+### Console
+
+```powershell
+engine project open --path <project> --pipeline <pipeline.dpv> `
+  --pipeline-input-bytes 8388608 --gpu-game-view
+```
+
+値はbyte。PowerShellの `eng/launch-project.ps1`／`eng/open-development.ps1` は `-PipelineInputBytes` を受け付ける。Consoleは起動者の `ENGINE_RENDER_PIPELINE_INPUT_BYTES` を別processのrunnerへ継承し、保存物の要求値でhostの入力予算を増やさない。
+
+共有visualの新しいrender-pipeline encodingは5＝DPV7、6＝TPB3。旧1〜4の意味は維持する。通常適用、背景候補、Reload、Snapshot検査、再起動後の復元を接続する。TPB3の外側version3と内側Probe契約1／2を区別してvisibility更新を扱う。旧assetの1MiB、旧archiveの512KiB、親Snapshot／wireの既存上限は変更しない。新候補はbase64／JSONの保守的見積りと実際の親保存量でも検査する。
+
+### CatalogとSDK例
+
+`RenderingAuthoringCatalog.ApiVersion` はv91、Color Planの対応schemaは36。nodes4096／Native32／sampledResources8／images8／extended24／96／histories4／作者Pass16・24等には旧presetの注記を付ける。`device.budget` に予算の種類、取得API、保存、診断をまとめる。
+
+全体／layer指定は概要であり、`declarationsComplete:false` と完全取得コマンドを表示する。入力・出力・stage・resource種別と完全なC#例は `--id` で取得する。APIの省略数、未対応事項、参照文書の省略も表示する。内容の重複を整理して全体32KiB・選択契約8KiBの既存検査を守り、許容値は変更しない。
+
+SDKの `examples/device-budget/` は、生成したscene-windowゲームのC#だけで130個の独立した組込Bloomを宣言し、16×16で128資源を超えるGraphを実行する。旧preset拒否、実deviceとnative所有量の取得、DPV7保存、別process復元、全回収を確認する。追加ShaderのCookやエンジンSource参照は不要。SDK generatorのAPI索引から例と診断へ移動できる。実行は `eng/verify-engine-limits-phase1d-sdk.ps1`。
+
+### WebGPUと既定
+
+WebGPUには今回DeviceBudgetを実装しない。共通Plan／Shaderのtarget検査、Vulkan compositionのWebGPU指定、Liveの明示Module、WebGPU Shader Cookから `WEBGPU_DEVICE_BUDGET_UNSUPPORTED` で拒否する。Vulkanの取得値や予算をWebGPUへ転用しない。旧WebGPU presetの経路は維持する。
+
+既定を新方式へ変えるには、既存Sceneの解像度・共有表示・旧新owner・staging・in-flightの必要量、heap変動、自動policyの比率と上限、WebGPUの独立契約を別に判断する。今回の代表成功を画質、時間品質、長時間のメモリ逼迫、全frame60FPSやUnity相当全体の認証にはしない。

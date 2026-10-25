@@ -24,7 +24,7 @@ public sealed record RenderBudgetPolicy
         ReservedInFlightBytes = reservedInFlightBytes; ReservedUploadBytes = reservedUploadBytes;
     }
     public void ValidateInput(long bytes)
-    { if (bytes < 0 || bytes > InputBytes) throw new RenderContractException("DEVICE_BUDGET_INPUT"); }
+    { if (bytes < 0 || bytes > InputBytes) throw new RenderContractException("DEVICE_BUDGET_INPUT", $"必要量={bytes} byte、入力予算={InputBytes} byte"); }
     public void WriteTo(Utf8JsonWriter writer)
     {
         writer.WriteStartObject(); writer.WriteNumber("nativeBytes", NativeBytes); writer.WriteNumber("inputBytes", InputBytes);
@@ -46,7 +46,7 @@ public static class RenderDeclarationBudget
 {
     public static long TextBytes(string? value) => value is null ? 0 : checked(24L + Encoding.UTF8.GetByteCount(value) + (long)value.Length * 2);
     public static void Check(long bytes, long limit = RenderBudgetPolicy.DefaultInputBytes)
-    { if (limit < 1 || bytes < 0 || bytes > limit) throw new RenderContractException("DEVICE_BUDGET_INPUT"); }
+    { if (limit < 1 || bytes < 0 || bytes > limit) throw new RenderContractException("DEVICE_BUDGET_INPUT", $"必要量={bytes} byte、入力予算={limit} byte"); }
     public static string[] Warnings(int resources, int passes, int histories = 0, int nativeFunctions = 0, int nodes = 0)
     {
         var warnings = new List<string>();
