@@ -117,3 +117,11 @@ Dは依存宣言・lockを変更していない。Cからorigin/engineへの追�
 統合後の確認はengineで `eng/verify-engine-limits-phase1c.ps1 -OutputDirectory artifacts/phase1d-gpuselect-20261026 -Gpu -Runtime CoreCLR` を1回実行し、同じ製品でD API入口、CoreCLR LiveのBuildと `eng/verify-engine-limits-phase1d.ps1` を各1回実行する。競合・検証失敗時は停止しpush／公開しない。plain locked Buildの既存NU1004は別課題のまま維持する。NU1004記録は [別課題](engine-nu1004-lockfile-backlog.md) に作成済み。
 
 この追記時点では今回のBuild・実GPU検証・push・SDK公開は未実施。結果は共通rootの `artifacts/engine-limits-phase1d-gpuselect-last-message.md` に記録する。
+
+## 2026-10-26：JSON追加のAOT互換修正と再確認
+
+`EngineLimitsDeviceSelection.cs` の `JsonArray.Add` に `JsonNode` 型を明示し、genericのreflection依存経路を避けた。警告抑制・解析設定変更なし。修正 `35d6a39` をengineへ `--no-ff` で統合（`e559611`）。
+
+engineの `artifacts/phase1d-gpuselect-retry-20261026/` に原本を保存。C確認scriptのCoreCLR Buildは警告0／エラー0、A・B79条件／9 teardown、C46条件／6 teardown、C保存119条件が成功。D公開API83条件も成功。既定実NVIDIA・明示Intel／NVIDIA・変換層除外・UUID重複排除と全回収を確認した。
+
+続くLiveのlocked restoreは既存のLive.Contracts参照不整合でNU1004。既存originとの関連csproj／lock差分0、D初回にも同じ失敗が記録済み。今回追加コードに起因しないため、再開指示の停止条件に従い停止した。詳細は [NU1004別課題](engine-nu1004-lockfile-backlog.md#liveの既存参照不整合2026-10-26再開時)。D Live・fetch・push・SDK公開・比較worktree3本の削除は未実施。restoreが生成した未追跡のLive.Contracts lockだけを除去し、他セッションのfileは保持した。
