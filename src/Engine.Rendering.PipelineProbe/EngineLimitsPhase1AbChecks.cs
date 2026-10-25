@@ -40,7 +40,9 @@ internal static partial class Program
             if(gpu)
             {
                 string shaders=Path.GetFullPath(options["--shaders"]);
-                for(uint index=0;index<2;index++)EngineLimitsGpu(packages,commonBuild.RequirePlan(),shaders,index,report,output);
+                var devices=EngineLimitsDevices(output);
+                EngineLimitsDefaultDevice(shaders,devices.Single(d=>d.VendorId==0x10de),report,output);
+                foreach(var device in devices)EngineLimitsGpu(packages,commonBuild.RequirePlan(),shaders,device,report,output);
                 report.GpuStatus="passed";
             }
             Check("limits-all-reclaimed",report.Teardowns.All(t=>t.Live==0&&t.AllocationBytes==0),"全ownerと失敗候補のnative回収。");
@@ -137,10 +139,10 @@ internal static partial class Program
         var value=JsonNode.Parse(File.ReadAllText(path))!.AsObject();value["schemaVersion"]=schema;value["resourceProfile"]=profile;value.Remove("deviceBudget");value.Remove("capability");
         string next=path+".legacy.json";File.WriteAllText(next,value.ToJsonString());return next;
     }
-    private static void EngineLimitsGpu(PostShaderPackage[] packages,ColorPipelinePlan common,string shaders,uint index,PipelineReport report,string output)
+    private static void EngineLimitsGpu(PostShaderPackage[] packages,ColorPipelinePlan common,string shaders,LimitsDevice device,PipelineReport report,string output)
     {
-        string id="limits-gpu"+index;
-        var paths=new ForwardShaderPaths(Path.Combine(shaders,"forward.vert.spv"),Path.Combine(shaders,"hdr.frag.spv"),Path.Combine(shaders,"shadow.vert.spv"),Path.Combine(shaders,"ui.vert.spv"),Path.Combine(shaders,"ui.frag.spv"),Path.Combine(shaders,"forward.frag.spv.reflection.json")){PhysicalDeviceIndex=index};
+        string id=device.VendorId==0x8086?"limits-intel":"limits-nvidia";
+        var paths=EngineLimitsPaths(shaders) with{PhysicalDeviceIndex=device.Index};
         var settings=new RenderPipelineSettings(16,16,16,16);var effects=new RenderPipelineShaderPaths(Path.Combine(shaders,"effects.comp.spv"));var input=Input(report.BuildHash);
         var plan=EngineLimitsPlan(packages,RenderResourceProfile.DeviceBudget);
         using var renderer=new ForwardRenderer(paths,settings,effects with{ColorPipeline=plan});
@@ -148,8 +150,8 @@ internal static partial class Program
         {
             var caps=renderer.Capabilities;var limits=caps.Limits!;report.Device=renderer.DeviceInfo;
             File.WriteAllText(Path.Combine(output,id+"-capabilities.json"),RenderTargetCompositionJson.WriteCapabilities(caps));
-            bool intel=index==0;
-            Check(id+"-facts",renderer.DeviceInfo.VendorId==(intel?0x8086u:0x10deu)&&limits.MaxImageDimension2D==(intel?16384u:32768u)&&limits.MaxUniformBufferRange==(intel?134217724u:65536u)&&limits.MaxStorageBufferRange==(intel?1073741820u:uint.MaxValue)&&limits.MaxPushConstantsSize==256&&limits.MaxBoundDescriptorSets==32&&limits.MaxPerStageDescriptorStorageBuffers==(intel?200u:1048576u)&&limits.MaxPerStageDescriptorStorageImages==(intel?16u:1048576u),"設計書3章の安定した実機値を照合。heap budgetは瞬間値として保存。");
+            bool intel=device.VendorId==0x8086;
+            Check(id+"-facts",renderer.DeviceInfo.VendorId==device.VendorId&&renderer.DeviceInfo.DeviceId==device.DeviceId&&renderer.DeviceInfo.Name==device.Name&&renderer.DeviceInfo.DeviceType==device.Type.ToString()&&!VulkanDeviceSelection.IsTranslationLayer(renderer.DeviceInfo.Name)&&limits.MaxImageDimension2D==(intel?16384u:32768u)&&limits.MaxUniformBufferRange==(intel?134217724u:65536u)&&limits.MaxStorageBufferRange==(intel?1073741820u:uint.MaxValue)&&limits.MaxPushConstantsSize==256&&limits.MaxBoundDescriptorSets==32&&limits.MaxPerStageDescriptorStorageBuffers==(intel?200u:1048576u)&&limits.MaxPerStageDescriptorStorageImages==(intel?16u:1048576u),"選択した実deviceの識別と設計書3章の安定値を照合。heap budgetは瞬間値として保存。");
             Check(id+"-all-table-limits",limits.MaxImageDimensionCube==limits.MaxImageDimension2D
                 &&limits.MaxPerStageDescriptorSamplers==(intel?64u:1048576u)&&limits.MaxPerStageDescriptorUniformBuffers==(intel?200u:1048576u)
                 &&limits.MaxPerStageDescriptorSampledImages==(intel?200u:1048576u)&&limits.MaxPerStageDescriptorInputAttachments==(intel?7u:1048576u)

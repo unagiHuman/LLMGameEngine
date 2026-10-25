@@ -1,3 +1,5 @@
+2026-10-26：[第1段階D GPU選択修正](plans/engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正)。実ドライバー選択・UUID重複排除を追加。今回の確認・公開結果は専用報告を参照。
+
 2026-10-26：[エンジン上限 第1段階D](plans/engine-limits-phase1d-progress.md)を実装。LiveのModule明示予算・背景Reload・I診断、ConsoleのDPV7／TPB3・予算継承・保存復元、Catalog v91／Color Plan36、公開取得APIとSourceなしSDK例を接続。旧preset・const・既定・親予算は維持し、WebGPUの新方式は明示拒否。
 Catalog／API83条件・全体31,603byte、Live12＋別process復元4条件、Console新DPV7／TPB3各10・旧DPV1 7条件、NativeAOT Console＋CoreCLR runnerのTPB3 10条件、A・B75／C41条件と全回収を確認。Sourceなし・新規cacheのSDK例はCoreCLR／NativeAOT各141資源／139Pass・画像hash一致・全回収。brk1は32入力の予算宣言1行だけ変更し4Present・29作者Pass／5History・全回収。画質・時間品質・全frame60FPSは未受理。
 作業はcodex/engine-limits-phase1d／artifacts/worktrees/engine-limits。ユーザー指定によりこのbranchへのcommitのみ。engineへのmerge、push、SDK公開なし。通常locked Buildの基点依存不整合、長期メモリ逼迫、他Target等は専用進捗へ保持する。

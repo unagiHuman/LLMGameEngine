@@ -1,3 +1,5 @@
+2026-10-26：第1段階DのGPU選択修正。確認側はvendor・種別・実ドライバー名・UUIDで選択し、製品側は実ドライバーを優先する。明示indexと設計の実機値は維持。検証と公開結果は [D進捗](../engine-limits-phase1d-progress.md#2026-10-26gpu選択の番号依存を修正) と共通rootの artifacts/engine-limits-phase1d-gpuselect-last-message.md を参照。
+
 2026-10-25：[LLM friction v2](../engine-llm-friction-v2-progress.md)の作業指示1〜6を順に実装。寸法・shape・Text/Inputの事前検査、smoke失敗分類と製品出所、狭いAPI検索・template実名・状態例への導線を追加。対象Build・代表検証と統合／公開SDKの結果は[報告](../../artifacts/engine-llm-friction-v2/report.md)。評価課題・上限・baselineは保持、新LLM runなし。
 
 # build-sdk の作業履歴
