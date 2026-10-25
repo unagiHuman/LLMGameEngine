@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-26：第3回LLM制作評価r4a／r4bを既存記録だけでr2／r3と比較。改善v2 SDKで10/10合格、agent合計4138.08／4834.05秒、token13719403／18885428。find-api・状態例本体は全10本、Window非依存Captureも全10本、Measure/Fitは8本で利用。全文索引出力・Text高さ不足・m2の角速度/接触数/境界の往復は残る。m2のr4bは初回Build後→成功自己確認呼出まで約920秒、r4aは約211秒。正式Finishの10枚はすべて256pxで画素無変更PNGを保存し、r3とのCapture寸法差・少数試行・r2のハーネス版差から因果効果と順序効果を未確定とした。凍結task/replay10組の4条件一致、817入力hash・123非zero分類・10枚全RGB一致を検証。新LLM run・再採点・Build・ゲーム実行・エンジン本体変更なし。[報告](../../artifacts/llm-minigame-eval/round3/report.md)。
+
 2026-10-25：第2回LLM制作評価r3を既存記録だけでr2と比較。r2 4/5→r3 5/5、agent合計4280.87→4575.33秒、token 16,636,472→23,331,532。改善1〜7の実使用を照合し、CreateDefault全5本、Text実値診断による修正、Fit/ValidateBody/状態例の利用未確認を区別。速報のreflection0はm1のEngine.Rendering.dll probeで訂正。m3は初回成功後のCapture/Window/入力修正とsmoke timeout、m4は初回実装量と表示確認増を記録。凍結task/replay10組同byte、正式Finishの5PNGを画素無変更で保存。新LLM run・再採点・Build・ゲーム実行・エンジン本体変更なし、単発比較の因果効果は未断定。[報告](../../artifacts/llm-minigame-eval/round2/report.md)。
 
 2026-10-25：初回LLM評価r2を読取り解析し、元Workspace/保護runを維持したr2-regradeコピーへ固定ハーネスBuild→Check→Finish -Gpuを実行。両者4/5合格、m2は状態/保存成功後のForwardRenderer引数不整合で不合格を維持。GPU未伝達という指示書の仮説は4本の実Captureとm2例外で否定し、case撮影対象外/失敗表示を修正。manifest v5、GPU selfcheck指定、Build専用回数の分離、引数6条件とm2 CPU/GPU・m3 GPUの自己確認を追加。元480file変更0、task/replay/期待値不変、成功4本のnative256px PNGを保存。5本transcript/差分からSDK探索・起動・UI・物理等の候補を根拠付きで整理、新LLM run/エンジン本体の修正なし。[報告](../../artifacts/llm-minigame-eval/round1/report.md)。

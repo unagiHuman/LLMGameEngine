@@ -1,0 +1,112 @@
+[
+  {
+    "path": "eval/minigames/m1-collect/task.md",
+    "taskId": "m1-collect",
+    "equal": true,
+    "hashes": {
+      "r2": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+      "r3": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+      "r4a": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee",
+      "r4b": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee"
+    }
+  },
+  {
+    "path": "eval/minigames/m1-collect/check/replay.json",
+    "taskId": "m1-collect",
+    "equal": true,
+    "hashes": {
+      "r2": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+      "r3": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+      "r4a": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0",
+      "r4b": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0"
+    }
+  },
+  {
+    "path": "eval/minigames/m2-bowling/task.md",
+    "taskId": "m2-bowling",
+    "equal": true,
+    "hashes": {
+      "r2": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+      "r3": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+      "r4a": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae",
+      "r4b": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae"
+    }
+  },
+  {
+    "path": "eval/minigames/m2-bowling/check/replay.json",
+    "taskId": "m2-bowling",
+    "equal": true,
+    "hashes": {
+      "r2": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+      "r3": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+      "r4a": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278",
+      "r4b": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278"
+    }
+  },
+  {
+    "path": "eval/minigames/m3-platformer/task.md",
+    "taskId": "m3-platformer",
+    "equal": true,
+    "hashes": {
+      "r2": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+      "r3": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+      "r4a": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93",
+      "r4b": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93"
+    }
+  },
+  {
+    "path": "eval/minigames/m3-platformer/check/replay.json",
+    "taskId": "m3-platformer",
+    "equal": true,
+    "hashes": {
+      "r2": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+      "r3": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+      "r4a": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec",
+      "r4b": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec"
+    }
+  },
+  {
+    "path": "eval/minigames/m4-wave-defense/task.md",
+    "taskId": "m4-wave-defense",
+    "equal": true,
+    "hashes": {
+      "r2": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+      "r3": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+      "r4a": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955",
+      "r4b": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955"
+    }
+  },
+  {
+    "path": "eval/minigames/m4-wave-defense/check/replay.json",
+    "taskId": "m4-wave-defense",
+    "equal": true,
+    "hashes": {
+      "r2": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+      "r3": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+      "r4a": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1",
+      "r4b": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1"
+    }
+  },
+  {
+    "path": "eval/minigames/m5-bbq/task.md",
+    "taskId": "m5-bbq",
+    "equal": true,
+    "hashes": {
+      "r2": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+      "r3": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+      "r4a": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff",
+      "r4b": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff"
+    }
+  },
+  {
+    "path": "eval/minigames/m5-bbq/check/replay.json",
+    "taskId": "m5-bbq",
+    "equal": true,
+    "hashes": {
+      "r2": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+      "r3": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+      "r4a": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd",
+      "r4b": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd"
+    }
+  }
+]
