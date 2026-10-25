@@ -10,6 +10,8 @@ public sealed class RenderDeviceCapabilities
 {
     private readonly string[] implementations;
     private readonly string[] features;
+    public RenderDeviceLimits? Limits {get;private set;}
+    public RenderDeviceMemory? Memory {get;private set;}
     public string Backend { get; }
     public string Target { get; }
     public string[] Features => features.ToArray();
@@ -72,6 +74,7 @@ public sealed class RenderDeviceCapabilities
         this.implementations = declared.Order(StringComparer.Ordinal).ToArray();
     }
 
+    internal RenderDeviceCapabilities WithDeviceFacts(RenderDeviceLimits? limits,RenderDeviceMemory? memory){Limits=limits;Memory=memory;return this;}
     public bool Supports(string implementation) => Array.BinarySearch(implementations, implementation, StringComparer.Ordinal) >= 0;
 
     private string[] CompatibleImplementations()

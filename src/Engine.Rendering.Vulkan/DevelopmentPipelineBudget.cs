@@ -10,9 +10,9 @@ public sealed partial class DevelopmentPipelinePackage
         var current = ColorPipeline ?? throw new RenderContractException("DEV_PIPELINE_DEFERRED_REQUIRED");
         var deferred = current.Deferred ?? throw new RenderContractException("DEV_PIPELINE_DEFERRED_REQUIRED");
         var plan = new ColorPipelinePlan(current.Passes, current.OutputResource, current.Histories, current.Buffers,
-            current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs) { Deferred = deferred.WithMemoryBudget(bytes) };
+            current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs,current.BudgetPolicy) { Deferred = deferred.WithMemoryBudget(bytes) };
         if (current.Composition is { } declaration)
-            plan = new(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs)
+            plan = new(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy)
             { Deferred = plan.Deferred, Composition = new(declaration.GeometryId, declaration.SceneId, declaration.ViewId,
                 declaration.Profile, declaration.CompiledAgainst, declaration.Requirements, plan) };
         byte[] Fixed(string name) => (name switch

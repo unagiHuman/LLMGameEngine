@@ -42,7 +42,7 @@ public sealed unsafe partial class ForwardRenderer
     // Entries own their input arrays: Prepare for a later frame must not rewrite a pending receipt.
     private ComputeReuseFrameReceipt? _scheduledComputeReuse;
     // At most one current variant for each of the three existing Draw/Capture graphs. Do not accumulate 2^N masks.
-    private readonly Dictionary<CompiledRenderGraph,(uint Mask,CompiledRenderGraph Graph)> _computeReuseGraphs=new();
+    private readonly Dictionary<CompiledRenderGraph,(bool[] Skips,CompiledRenderGraph Graph)> _computeReuseGraphs=new();
 
     public RenderComputeReuseObservation[] InspectComputeReuse()
     {
@@ -123,15 +123,15 @@ public sealed unsafe partial class ForwardRenderer
 
     private CompiledRenderGraph ComputeReuseGraph(CompiledRenderGraph original)
     {
-        uint mask=0;foreach(var state in _computeReuseOrder)if(!state.Execute)mask|=1u<<state.Index;
-        if(mask==0)return original;
-        if(_computeReuseGraphs.TryGetValue(original,out var existing)&&existing.Mask==mask)return existing.Graph;
+        bool[] skips=_computeReuseOrder.Select(state=>!state.Execute).ToArray();
+        if(!skips.Contains(true))return original;
+        if(_computeReuseGraphs.TryGetValue(original,out var existing)&&existing.Skips.AsSpan().SequenceEqual(skips))return existing.Graph;
         var resources=original.Resources.Select(r=>_computeReuseOrder.Any(s=>!s.Execute&&s.Pass.Writes(r.Id))
             ?r with{Imported=true,InitialAccess="compute-write"}:r).ToArray();
         var passes=original.Passes.Select(p=>_computeReuse.TryGetValue(p.Id,out var state)&&!state.Execute
             ?p with{Label="Retained Compute result reused; no dispatch",Accesses=state.Pass.OutputResources.Select(id=>new GraphAccess(id,"compute-read")).ToArray(),SourceSymbol="ForwardRenderer.ReuseComputeResult",ShaderSha256=""}:p).ToArray();
-        var graph=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity);
-        _computeReuseGraphs[original]=(mask,graph);return graph;
+        var graph=RenderGraphCompiler.Compile(new(resources,passes),PipelineGraphCapacity,_pipelinePaths?.ColorPipeline?.BudgetPolicy.InputBytes??RenderBudgetPolicy.DefaultInputBytes);
+        _computeReuseGraphs[original]=(skips,graph);return graph;
     }
 
     private void RecordComputeReuseBarrier(string passId)

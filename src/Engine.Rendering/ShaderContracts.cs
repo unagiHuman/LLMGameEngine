@@ -114,7 +114,10 @@ public sealed class ShaderProgram
     public const int SchemaVersion = 1;
     public string EntryPoint { get; }
     public ShaderStage Stage { get; }
-    public int IrSchemaVersion => RenderViewShader.RequiresDepthBounds(this)?33: UsesExtendedNumericExpressions?32:RenderIdentitySampling.RequiresIdentity(this)?31:RenderPreviousViewShader.RequiresIncidentDirection(this)?30:UsesFoldRanges?29:UsesOutlinedComputeNativeFunctions?28:UsesNumericComponents?27:SurfaceOutputs?.Temporal is not null?26:RenderViewShader.RequiresProjectedViewDepth(this)?25:UsesConditionalRegions || UsesComputeConstantProofs ? 24 : UsesOutlinedComputeValidation?23:RenderShadowSampling.RequiresInterpolated(this)?22:RenderPreviousViewShader.RequiresPreviousView(this)?21:nodes.Any(n=>n.Operation==ShaderOperation.SampleBufferTexel)?20:ComputePairOutputs is not null?19:RenderCubeSampling.IsGeneric(this)?RenderCubeSampling.IrSchemaVersion:RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
+    public ShaderCapacity Capacity {get;}
+    public long InputBudgetBytes {get;}
+    public int IrSchemaVersion => Capacity==ShaderCapacity.DeviceBudget?34:SemanticSchemaVersion;
+    internal int SemanticSchemaVersion => RenderViewShader.RequiresDepthBounds(this)?33: UsesExtendedNumericExpressions?32:RenderIdentitySampling.RequiresIdentity(this)?31:RenderPreviousViewShader.RequiresIncidentDirection(this)?30:UsesFoldRanges?29:UsesOutlinedComputeNativeFunctions?28:UsesNumericComponents?27:SurfaceOutputs?.Temporal is not null?26:RenderViewShader.RequiresProjectedViewDepth(this)?25:UsesConditionalRegions || UsesComputeConstantProofs ? 24 : UsesOutlinedComputeValidation?23:RenderShadowSampling.RequiresInterpolated(this)?22:RenderPreviousViewShader.RequiresPreviousView(this)?21:nodes.Any(n=>n.Operation==ShaderOperation.SampleBufferTexel)?20:ComputePairOutputs is not null?19:RenderCubeSampling.IsGeneric(this)?RenderCubeSampling.IrSchemaVersion:RenderShadowSampling.IsGeneric(this)?17:RenderSurfaceSampling.RequiresBuffer(this)?16:resources.Any(r=>r.Kind==RenderShadowSampling.CascadeKind)?15:resources.Any(r=>r.Kind==RenderGBufferSampling.Kind)?14:resources.Any(r=>r.Kind==RenderShadowSampling.Kind)?13:nodes.Any(n=>n.Operation is ShaderOperation.Sample2DWhen or ShaderOperation.ViewDepthMonotonic)?12:nodes.Any(n=>n.Operation==ShaderOperation.SampleSurfaceIdentity)?11:resources.Any(r=>r.Kind==RenderMotionSampling.Kind)?10:nodes.Any(n=>RenderViewShader.IsOperation(n.Operation))?9:resources.Any(r=>r.Kind=="textureCube")?8:SurfaceOutputs?.LightingRadiance is not null ? 7 : resources.Any(r => RenderSurfaceSampling.IsSurfaceResource(r.Kind)) ? 6 : SurfaceOutputs is not null ? (resources.Length>0?5:4) : resources.Length != 0 ? 3 : Stage==ShaderStage.Compute?1:2;
     /// <summary>Explicit compiler policy: built-in Compute finite/exponential checks, guarded division and
     /// raw-buffer reads remain function calls on the verified target. Authored Native functions are unaffected.</summary>
     public bool UsesOutlinedComputeValidation { get; }
@@ -152,12 +155,14 @@ public sealed class ShaderProgram
     internal ShaderProgram(string entry, int output, ShaderNode[] nodes, ShaderNativeFunction[] functions,ShaderStage stage=ShaderStage.Compute,
         ShaderResourceBinding[]? resources = null,ShaderSurfaceOutputs? surfaceOutputs=null,ShaderComputePairOutputs? computePairOutputs=null,
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
-        ShaderComponentDeclaration[]? componentDeclarations=null)
+        ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152)
     {
+        Capacity=capacity;InputBudgetBytes=inputBudgetBytes;
+        if(!Enum.IsDefined(capacity)||inputBudgetBytes is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
         if(!Enum.IsDefined(stage))throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Unknown Shader stage.");
         if(usesOutlinedComputeValidation&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:stage.ToString());
         string[] selected=outlinedComputeNativeFunctions is null?[]:outlinedComputeNativeFunctions.ToArray();
-        if(selected.Length>ShaderGraphBuilder.MaximumNativeFunctions || selected.Any(name=>!ShaderTypes.Identifier(name))
+        if(capacity!=ShaderCapacity.DeviceBudget&&selected.Length>ShaderGraphBuilder.MaximumNativeFunctions || selected.Any(name=>!ShaderTypes.Identifier(name))
             || selected.Distinct(StringComparer.Ordinal).Count()!=selected.Length)
             throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_NAMES","Outlined Native names must be unique bounded identifiers, at most 32.");
         if(selected.Length!=0&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_STAGE","Outlined Native functions require the Compute stage.",actual:stage.ToString());
@@ -179,7 +184,7 @@ public sealed class ShaderProgram
         this.resources = resources is null ? [] : resources.OrderBy(resource => resource.Name, StringComparer.Ordinal).ToArray();
         parameters = this.nodes.Where(node => node.Operation is ShaderOperation.Input or ShaderOperation.Uniform)
             .Select(node => new ShaderParameter(node.Name!, node.Type, node.Semantic, node.Operation == ShaderOperation.Input ? "input" : "uniform")).ToArray();
-        CanonicalJson = ShaderJson.Write(this); IrSha256 = ShaderTypes.Hash(CanonicalJson);
+        CanonicalJson = ShaderJson.Write(this); if(capacity==ShaderCapacity.DeviceBudget)RenderDeclarationBudget.Check(System.Text.Encoding.UTF8.GetByteCount(CanonicalJson),inputBudgetBytes); IrSha256 = ShaderTypes.Hash(CanonicalJson);
     }
     public static ShaderProgram ParseJson(string json) => ShaderJson.Read(json);
 }

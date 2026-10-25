@@ -37,7 +37,7 @@ public sealed partial class ShaderGraphBuilder
     public void OutlineComputeNativeFunctions(params string[] names)
     {
         Mutable();
-        if(names is null || names.Length is <1 or >MaximumNativeFunctions || names.Any(name=>!ShaderTypes.Identifier(name))
+        if(names is null || (names.Length < 1 || names.Length > NativeLimit) || names.Any(name=>!ShaderTypes.Identifier(name))
             || names.Distinct(StringComparer.Ordinal).Count()!=names.Length)
             throw ShaderErrors.Fail("SHADER_COMPUTE_NATIVE_NAMES","Select one through 32 unique bounded Native identifiers.");
         foreach(string name in names)
@@ -119,7 +119,8 @@ public sealed partial class ShaderGraphBuilder
     {
         Mutable(); Identifier(name);
         if (symbols.Contains(name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "A parameter, function or resource already uses this name.", actual: name);
-        if (resources.Count >= MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "The resource limit is exceeded.");
+        ChargeDeclaration(256 + RenderDeclarationBudget.TextBytes(name));
+        if (resources.Count >= ResourceLimit) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "The resource limit is exceeded.");
         var binding = new ShaderResourceBinding(name, kind, type, semantic); ShaderValidation.Resource(binding);
         resources.Add(name, binding); symbols.Add(name); return new(this, binding);
     }
@@ -250,7 +251,8 @@ public sealed partial class ShaderGraphBuilder
     public void RegisterNative(ShaderNativeFunction function)
     {
         Mutable(); ArgumentNullException.ThrowIfNull(function); Identifier(function.Name);
-        if (functions.Count >= MaximumNativeFunctions) throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_NATIVE_BOUNDS",
+        ChargeDeclaration(checked(512L + RenderDeclarationBudget.TextBytes(function.Expression) + (function.Parameters?.Length??0) * 128L));
+        if (functions.Count >= NativeLimit) throw new ShaderBuildException(ShaderErrors.Diagnostic("SHADER_NATIVE_BOUNDS",
             $"Registering {function.Name} would use {functions.Count + 1} Native slots; the limit is {MaximumNativeFunctions}.",
             source: function.Source ?? new("<native-expression>", Symbol: function.Name),
             expected: MaximumNativeFunctions.ToString(System.Globalization.CultureInfo.InvariantCulture), actual: (functions.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -277,7 +279,7 @@ public sealed partial class ShaderGraphBuilder
     {
         Mutable(); RequireClosedConditionalConstruction(); RequireClosedFoldConstruction(); RequireComponentStage(stage); Identifier(entry); ShaderNode node = Own(output);
         if (symbols.Contains(entry)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "The entry point conflicts with a parameter or native function.");
-        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations());
+        var program = new ShaderProgram(entry, node.Id, nodes.ToArray(), functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(),stage,resources.Values.ToArray(),usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
@@ -287,7 +289,7 @@ public sealed partial class ShaderGraphBuilder
         if(symbols.Contains(entry))throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE","The entry point conflicts with a parameter or native function.");
         var outputs=new ShaderSurfaceOutputs(Own(surface.BaseColor).Id,Own(surface.Metallic).Id,Own(surface.Roughness).Id,Own(surface.Emission).Id,Own(surface.Normal).Id,surface.LightingRadiance is {} lighting?Own(lighting).Id:null);
         if(surface.Temporal is {} temporal)outputs=outputs with{Temporal=new(Own(temporal.PreviousWorldPosition).Id,Own(temporal.Valid).Id,Own(temporal.Identity).Id,Own(temporal.Reactive).Id)};
-        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations());
+        var program=new ShaderProgram(entry,outputs.BaseColor,nodes.ToArray(),functions.Values.OrderBy(v=>v.Name,StringComparer.Ordinal).ToArray(),ShaderStage.Fragment,resources.Values.ToArray(),outputs,usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes);
         ShaderValidation.Program(program);frozen=true;return program;
     }
 
@@ -300,7 +302,7 @@ public sealed partial class ShaderGraphBuilder
         var outputs = new ShaderComputePairOutputs(new(first.Name, Own(first.Value).Id), new(second.Name, Own(second.Value).Id));
         var program = new ShaderProgram(entry, outputs.First.NodeId, nodes.ToArray(),
             functions.Values.OrderBy(value => value.Name, StringComparer.Ordinal).ToArray(), ShaderStage.Compute,
-            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations());
+            resources.Values.ToArray(), computePairOutputs: outputs, usesOutlinedComputeValidation:usesOutlinedComputeValidation,usesComputeConstantProofs:usesComputeConstantProofs,outlinedComputeNativeFunctions:outlinedComputeNativeFunctions.ToArray(),componentDeclarations:InspectComponentDeclarations(),capacity:Capacity,inputBudgetBytes:InputBudgetBytes);
         ShaderValidation.Program(program); frozen = true; return program;
     }
 
@@ -319,7 +321,7 @@ public sealed partial class ShaderGraphBuilder
     }
     private ShaderExpr<T> Append<T>(ShaderOperation operation, ShaderSemantic semantic, int[] arguments, float[] values, string? name, ShaderSourceSpan source) where T : struct
     {
-        Mutable(); if (nodes.Count >= MaximumNodes) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "The node limit is exceeded.");
+        ChargeDeclaration(checked(128L + arguments.Length * 4L + values.Length * 4L + RenderDeclarationBudget.TextBytes(name) + RenderDeclarationBudget.TextBytes(source.File))); Mutable(); if (nodes.Count >= NodeLimit) throw ShaderErrors.Fail("SHADER_NODE_BOUNDS", "The node limit is exceeded.");
         foreach(int argument in arguments){RequireConditionalReference(Node(argument));RequireFoldReference(Node(argument));}
         var node = new ShaderNode(nodes.Count, operation, ShaderTypes.Type<T>(), semantic, arguments, values, name, source);
         ShaderValidation.Node(node, nodes, functions, resources); nodes.Add(node); return new(this, node.Id);

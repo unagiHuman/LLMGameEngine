@@ -17,6 +17,7 @@ public static partial class VulkanRenderAuthoring
         {
             cancellation.ThrowIfCancellationRequested();
             var builder = new ColorPipelineBuilder((RenderResourceProfile)declaration.ResourceProfile);
+            if(declaration.ResourceProfile==RenderAuthoringResourceProfile.DeviceBudget)builder.UseDeviceBudget(declaration.BudgetPolicy);
             builder.StorageBudget(declaration.StorageBufferBudget);
             var colors = new Dictionary<string, RenderColor>(StringComparer.Ordinal) { ["extracted"] = builder.SceneColor };
             var deferred = CookDeferred(declaration,cooker,cancellation);
@@ -111,7 +112,7 @@ public static partial class VulkanRenderAuthoring
                 else builder.StoreHistory(histories[history.ResourceId], colors[history.SourceResourceId]);
             }
             var result = builder.Build(colors[declaration.OutputResource]);
-            if(deferred is not null)result=new(result.Passes,result.OutputResource,result.Histories,result.Buffers,result.StorageBufferBudget,result.Images,result.ResourceProfile,result.GeometryInputs,result.MaterialInputs){Deferred=deferred};
+            if(deferred is not null)result=new(result.Passes,result.OutputResource,result.Histories,result.Buffers,result.StorageBufferBudget,result.Images,result.ResourceProfile,result.GeometryInputs,result.MaterialInputs,result.BudgetPolicy){Deferred=deferred};
             var shadows=declaration.InspectShadows().ToDictionary(s=>s.Id,s=>s.Definition,StringComparer.Ordinal);
             return new(true, result, materialPackages.Count == 0 && shadows.Count==0 ? null : new MaterialProgramLibrary(materialPackages,shadows:shadows), [], cooker.CookCount - cooked, cooker.CacheHits - hits);
         }

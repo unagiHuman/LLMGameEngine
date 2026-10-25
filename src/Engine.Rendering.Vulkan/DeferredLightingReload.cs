@@ -126,10 +126,10 @@ public sealed partial class RenderAuthoringJob
             { subject = "deferred-layer:" + pair.Key;var old=deferred.Layers[pair.Key]; layerReplacement.Add(pair.Key, new(pair.Key, old.Selection,
                 cooker.CookGBufferLighting(pair.Value, cancellation).Package, pair.Value.Binding,old.DefaultGeometry,old.GeometryPrograms)); }
             var plan = new ColorPipelinePlan(current.Passes, current.OutputResource, current.Histories, current.Buffers,
-                current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs)
+                current.StorageBufferBudget, current.Images,current.ResourceProfile,current.GeometryInputs,current.MaterialInputs,current.BudgetPolicy)
             { Deferred = deferred.WithLightingOutputs(main, lighting?.Binding, replacement, layerReplacement) };
             if (current.Composition is { } declaration)
-                plan = new(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs)
+                plan = new(plan.Passes, plan.OutputResource, plan.Histories, plan.Buffers, plan.StorageBufferBudget, plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy)
                 { Deferred = plan.Deferred, Composition = new(declaration.GeometryId, declaration.SceneId, declaration.ViewId,
                     declaration.Profile, declaration.CompiledAgainst, declaration.Requirements, plan) };
             cancellation.ThrowIfCancellationRequested();

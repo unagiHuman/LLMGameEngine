@@ -28,15 +28,16 @@ public sealed class RenderShaderBuilder
     private readonly Dictionary<string, TextureCubeAsset> cubes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RenderDirectionalShadow> shadows = new(StringComparer.Ordinal);
     private RenderLighting? lighting;
-    public ShaderGraphBuilder Graph { get; } = new();
+    public ShaderGraphBuilder Graph { get; }
     public RenderShaderKind Kind { get; }
     public void SetLighting(RenderLighting lighting)
     {if(Kind!=RenderShaderKind.Material)throw new RenderContractException("AUTHORING_SHADER_KIND");ArgumentNullException.ThrowIfNull(lighting);this.lighting=lighting;}
-    public RenderShaderBuilder(RenderShaderKind kind = RenderShaderKind.Color)
+    public RenderShaderBuilder(RenderShaderKind kind = RenderShaderKind.Color):this(kind,ShaderCapacity.Standard){}
+    public RenderShaderBuilder(RenderShaderKind kind,ShaderCapacity capacity,long inputBudgetBytes=2097152)
     {
         if (!Enum.IsDefined(kind)) throw new RenderContractException("AUTHORING_SHADER_KIND");
         if (kind == RenderShaderKind.Post) throw new RenderContractException("AUTHORING_POST_SETTINGS_REQUIRED");
-        Kind = kind;
+        Kind = kind;Graph=new(capacity,inputBudgetBytes);
     }
 
     public RenderShaderParameter<ShaderFloat> Uniform(string name, float value,

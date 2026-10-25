@@ -157,11 +157,11 @@ public sealed unsafe partial class ForwardRenderer
         {
             var passes=source.Passes.Select(p=>p.Id==id?p with{Shader=next.Shader}:p).ToArray();
             var valuePlan=new ColorPipelinePlan(passes,source.OutputResource,source.Histories,source.Buffers,source.StorageBufferBudget,
-                source.Images,source.ResourceProfile,source.GeometryInputs,source.MaterialInputs){Deferred=source.Deferred};
+                source.Images,source.ResourceProfile,source.GeometryInputs,source.MaterialInputs,source.BudgetPolicy){Deferred=source.Deferred};
             var composition=source.Composition is{} declaration?new RenderCompositionDeclaration(declaration.ForwardId,declaration.SceneId,
                 declaration.ViewId,declaration.Profile,declaration.CompiledAgainst,declaration.Requirements,valuePlan):null;
             return new ColorPipelinePlan(passes,source.OutputResource,source.Histories,source.Buffers,source.StorageBufferBudget,
-                source.Images,source.ResourceProfile,source.GeometryInputs,source.MaterialInputs){Deferred=source.Deferred,Composition=composition};
+                source.Images,source.ResourceProfile,source.GeometryInputs,source.MaterialInputs,source.BudgetPolicy){Deferred=source.Deferred,Composition=composition};
         }
         var installedPlan=WithReplacementShader(current);
         var paths=_pipelinePaths! with{ColorPipeline=installedPlan};
@@ -195,7 +195,7 @@ public sealed unsafe partial class ForwardRenderer
                 new(DescriptorType.StorageBuffer,checked(dispatchCount*4+(uint)validated.Length*2))};
             var poolInfo=new DescriptorPoolCreateInfo{SType=StructureType.DescriptorPoolCreateInfo,
                 MaxSets=checked(dispatchCount+(uint)validated.Length),PoolSizeCount=2,PPoolSizes=sizes};
-            Check(_vk.CreateDescriptorPool(_device,in poolInfo,null,out pool),"CreateColorReplacementPool");Created();
+            Check(CreateBudgetDescriptorPool(_device,in poolInfo,null,out pool),"CreateColorReplacementPool");Created();
             var descriptor=_effectDescriptorLayout;
             var allocation=new DescriptorSetAllocateInfo{SType=StructureType.DescriptorSetAllocateInfo,DescriptorPool=pool,DescriptorSetCount=1,PSetLayouts=&descriptor};
             foreach(var effect in replay.Where(p=>p.Mode!=7))
@@ -252,7 +252,7 @@ public sealed unsafe partial class ForwardRenderer
                     effect.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);
                 _vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,effectLayout,0,1,in set,0,null);
                 _vk.CmdPushConstants(_command,effectLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&parameters);
-                _vk.CmdDispatch(_command,(parameters.OutWidth+7)/8,(parameters.OutHeight+7)/8,1);
+                BudgetDispatch(_command,(parameters.OutWidth+7)/8,(parameters.OutHeight+7)/8,1);
             }
             FiniteValidationBarrier(flag,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit,
                 AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit|AccessFlags.ShaderWriteBit);
@@ -267,7 +267,7 @@ public sealed unsafe partial class ForwardRenderer
                 var set=finiteSets[index];_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,_finiteValidationLayout,0,1,in set,0,null);
                 var finite=new FiniteValidationParameters{Count=checked((uint)(source.Bytes/4)),CountStride=FiniteValidationStride,ResourceIndex=(uint)index};
                 _vk.CmdPushConstants(_command,_finiteValidationLayout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(FiniteValidationParameters),&finite);
-                _vk.CmdDispatch(_command,(uint)(((ulong)finite.Count+FiniteValidationStride-1)/FiniteValidationStride),1,1);
+                BudgetDispatch(_command,(uint)(((ulong)finite.Count+FiniteValidationStride-1)/FiniteValidationStride),1,1);
             }
             FiniteValidationBarrier(flag,PipelineStageFlags.TransferBit|PipelineStageFlags.ComputeShaderBit,PipelineStageFlags.TransferBit,
                 AccessFlags.TransferWriteBit|AccessFlags.ShaderWriteBit,AccessFlags.TransferReadBit);

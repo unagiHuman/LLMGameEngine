@@ -89,11 +89,11 @@ public sealed partial class RenderAuthoringPlan
         RenderAuthoringGBufferInspection? gbuffer = null, RenderAuthoringLayerInspection[]? layers = null,
         RenderAuthoringLightingInspection[]? lightingBindings = null, RenderAuthoringCubeInspection[]? cubes = null,
         RenderAuthoringShadowInspection[]? shadows = null, RenderAuthoringShadowBindingInspection[]? shadowBindings = null,
-        RenderAuthoringCubeBindingInspection[]? cubeBindings = null,RenderAuthoringTextureInspection[]? textures=null)
+        RenderAuthoringCubeBindingInspection[]? cubeBindings = null,RenderAuthoringTextureInspection[]? textures=null,RenderBudgetPolicy? budgetPolicy=null)
     {
         this.passes = passes.ToArray(); OutputResource = output;
         requiredFeatures = features.OrderBy(f => f.Feature, StringComparer.Ordinal).ThenBy(f => f.Subject, StringComparer.Ordinal).ToArray();
-        ResourceProfile = profile; StorageBufferBudget = storageBudget;
+        ResourceProfile = profile; StorageBufferBudget = storageBudget; BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility;
         this.buffers = buffers.ToArray(); this.histories = histories.ToArray(); geometryInputs = geometry.ToArray();
         geometryPrepassIds = geometryPrepasses.ToArray();
         materialPrograms = materials?.ToArray() ?? []; materialInputs = materialFields?.ToArray() ?? [];
@@ -101,7 +101,7 @@ public sealed partial class RenderAuthoringPlan
         this.lightingBindings = lightingBindings?.ToArray() ?? [];
         this.cubes = cubes?.ToArray() ?? []; this.shadows = shadows?.ToArray() ?? []; this.shadowBindings = shadowBindings?.ToArray() ?? []; this.cubeBindings = cubeBindings?.ToArray() ?? [];
         this.textures=textures?.ToArray() ?? [];
-        CanonicalJson = RenderAuthoringPlanJson.Write(this);
+        CanonicalJson = RenderAuthoringPlanJson.Write(this); if(profile==RenderAuthoringResourceProfile.DeviceBudget)BudgetPolicy.ValidateInput(Encoding.UTF8.GetByteCount(CanonicalJson));
         if (Encoding.UTF8.GetByteCount(CanonicalJson) > RenderAuthoringPlanJson.MaximumBytes)
             throw new RenderContractException("AUTHORING_PLAN_JSON_BOUNDS");
         Sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CanonicalJson)));
@@ -118,10 +118,11 @@ public sealed partial class RenderAuthoringBuilder
     private readonly List<RenderTargetFeatureRequirement> features = [];
     public RenderAuthoringColor SceneColor { get; }
     public RenderAuthoringBuilder() : this(RenderAuthoringResourceProfile.Standard) { }
-    public RenderAuthoringBuilder(RenderAuthoringResourceProfile profile)
+    public RenderAuthoringBuilder(RenderAuthoringResourceProfile profile):this(profile,null){}
+    public RenderAuthoringBuilder(RenderAuthoringResourceProfile profile,RenderBudgetPolicy? budgetPolicy)
     {
         if (!Enum.IsDefined(profile)) throw new RenderContractException("AUTHORING_RESOURCE_PROFILE");
-        resourceProfile = profile; SceneColor = new(this, "extracted", ShaderSemantic.LinearColor);
+        deviceBudget=budgetPolicy??RenderBudgetPolicy.Compatibility; if(profile!=RenderAuthoringResourceProfile.DeviceBudget&&budgetPolicy is not null)throw new RenderContractException("AUTHORING_RESOURCE_PROFILE"); resourceProfile = profile; SceneColor = new(this, "extracted", ShaderSemantic.LinearColor);
     }
     public void RequireFeature(string feature) => RequireFeature(feature, "plan");
     public void RequireFeature(string feature, string subject)
@@ -190,7 +191,7 @@ public sealed partial class RenderAuthoringBuilder
             shadows.Values.Select(s => new RenderAuthoringShadowInspection(s.Id, s.ResourceId, s.Definition)).ToArray(),
             shadowBindings.OrderBy(b => b.PassId, StringComparer.Ordinal).ThenBy(b => b.Name, StringComparer.Ordinal).ToArray(),
             cubeBindings.OrderBy(b => b.PassId, StringComparer.Ordinal).ThenBy(b => b.Name, StringComparer.Ordinal).ToArray(),
-            textures.Values.OrderBy(t=>t.Id,StringComparer.Ordinal).Select(t=>new RenderAuthoringTextureInspection(t.Id,t.ResourceId,t.Asset)).ToArray());
+            textures.Values.OrderBy(t=>t.Id,StringComparer.Ordinal).Select(t=>new RenderAuthoringTextureInspection(t.Id,t.ResourceId,t.Asset)).ToArray(),deviceBudget);
     }
     private RenderAuthoringColor Builtin(string id, RenderAuthoringColor input, string kind, ShaderSemantic expected, ShaderSemantic output)
     { Own(input); if (input.ColorSpace != expected) throw new RenderContractException("AUTHORING_COLOR_SPACE"); return Add(id, kind, input, null, output, null); }
@@ -200,7 +201,7 @@ public sealed partial class RenderAuthoringBuilder
     {
         Identifier(id);
         if (id == "scene" || ids.Contains(id)) throw new RenderContractException("AUTHORING_PASS_ID");
-        if (passes.Count >= PassCapacity) throw new RenderContractException("AUTHORING_PASS_CAPACITY");
+        ChargeDeclaration(id,program is null?0:Encoding.UTF8.GetByteCount(program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("AUTHORING_PASS_CAPACITY");
         ids.Add(id); string resource = "user-color-" + id;
         passes.Add(new(id, kind, input.ResourceId, auxiliary?.ResourceId, resource, output, program, values, bindings));
         return new(this, resource, output);
@@ -263,8 +264,8 @@ public static partial class RenderAuthoringPlanJson
         try
         {
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 40 }); var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("schemaVersion", out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out int schema) && schema is 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12)
-                return ParseResources(root);
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("schemaVersion", out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out int schema) && schema is 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13)
+                {if(schema==13)RenderBudgetPolicy.Read(root.GetProperty("deviceBudget")).ValidateInput(Encoding.UTF8.GetByteCount(json));return ParseResources(root);}
             Keys(root, "schemaVersion", "geometry", "output", "requiredFeatures", "passes");
             if (root.GetProperty("schemaVersion").GetInt32() != RenderAuthoringPlan.SchemaVersion || Text(root, "geometry") != "forward-v1")
                 throw new RenderContractException("AUTHORING_PLAN_JSON_VERSION");

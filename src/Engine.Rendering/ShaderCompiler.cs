@@ -415,12 +415,12 @@ internal static class ShaderValidation
         if(RenderViewShader.RequiresCoordinates(program)&&(program.Stage!=ShaderStage.Compute||program.SurfaceOutputs is not null))throw ShaderErrors.Fail("SHADER_VIEW_STAGE","Coordinate View operations require Color or numerical Compute programs.");
         if(MaterialLighting.RequiresLights(program)&&!gbuffer&&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null))throw ShaderErrors.Fail("SHADER_LIGHTING_STAGE","Scene lighting requires an opaque Fragment Surface or dedicated G-buffer Compute lighting.");
         if(program.Resources.Any(r=>r.Kind=="textureCube")&&!gbuffer&&!(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null)&&!(program.Stage==ShaderStage.Compute&&program.SurfaceOutputs is null))throw ShaderErrors.Fail("SHADER_CUBE_STAGE","Cube sampling requires an opaque Fragment Surface, Color or numerical Compute, or dedicated G-buffer Compute lighting.");
-        if (!ShaderTypes.Identifier(program.EntryPoint) || program.NodeData.Length is < 1 or > ShaderGraphBuilder.MaximumNodes)
+        if (!ShaderTypes.Identifier(program.EntryPoint) || (program.NodeData.Length < 1 || program.Capacity!=ShaderCapacity.DeviceBudget&&program.NodeData.Length > ShaderGraphBuilder.MaximumNodes))
             throw ShaderErrors.Fail("SHADER_PROGRAM_BOUNDS", "The program entry or node count is invalid.");
         var functions = new Dictionary<string, ShaderNativeFunction>(StringComparer.Ordinal);
         var resources = new Dictionary<string, ShaderResourceBinding>(StringComparer.Ordinal);
         var symbols = new HashSet<string>(StringComparer.Ordinal) { program.EntryPoint };
-        if (program.ResourceData.Length > ShaderGraphBuilder.MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "Too many sampled resources.");
+        if (program.Capacity!=ShaderCapacity.DeviceBudget&&program.ResourceData.Length > ShaderGraphBuilder.MaximumResources) throw ShaderErrors.Fail("SHADER_RESOURCE_BOUNDS", "Too many sampled resources.");
         if (program.ResourceData.Length != 0 && program.Stage != ShaderStage.Compute && !(program.Stage==ShaderStage.Fragment&&program.SurfaceOutputs is not null))
             throw ShaderErrors.Fail("SHADER_SAMPLE_STAGE", "Explicit resource sampling is currently available only for Compute programs.");
         foreach (var resource in program.ResourceData)
@@ -431,7 +431,7 @@ internal static class ShaderValidation
             if (!resources.TryAdd(resource.Name, resource) || !symbols.Add(resource.Name))
                 throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader resource, parameter, function and entry symbols must be unique.");
         }
-        if (program.NativeData.Length > ShaderGraphBuilder.MaximumNativeFunctions) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS", "Too many native functions.");
+        if (program.Capacity!=ShaderCapacity.DeviceBudget&&program.NativeData.Length > ShaderGraphBuilder.MaximumNativeFunctions) throw ShaderErrors.Fail("SHADER_NATIVE_BOUNDS", "Too many native functions.");
         foreach (ShaderNativeFunction function in program.NativeData)
         {
             Native(function);

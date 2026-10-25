@@ -42,7 +42,7 @@ public sealed unsafe partial class ForwardRenderer
         Check(_vk.CreateFramebuffer(_device, in framebuffer, null, out _overlayFramebuffer), "UiCreateFramebuffer"); Created();
         var descriptor = _materialLayout;
         var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &descriptor };
-        Check(_vk.CreatePipelineLayout(_device, in layout, null, out _overlayLayout), "UiCreateLayout"); Created();
+        Check(CreateBudgetPipelineLayout(_device, in layout, null, out _overlayLayout), "UiCreateLayout"); Created();
         _overlayPipeline = Pipeline(SpirvAsset.Read(_overlayShaderPaths.Vertex, 0), SpirvAsset.Read(_overlayShaderPaths.Fragment, 4),
             _overlayPass, _overlayLayout, false, true, imageUi: true);
         _overlayVertices = Buffer((ulong)_overlayBytes.Length, BufferUsageFlags.VertexBufferBit);

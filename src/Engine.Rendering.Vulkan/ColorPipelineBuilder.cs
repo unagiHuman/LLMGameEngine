@@ -151,8 +151,8 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<ColorPassDefinition> Passes => passes;
     internal IReadOnlyList<ColorHistoryDefinition> Histories => histories;
     internal IReadOnlyList<RenderStorageBufferDefinition> Buffers => buffers;
-    internal ColorPipelinePlan(IEnumerable<ColorPassDefinition> definitions, string output,IEnumerable<ColorHistoryDefinition>? histories=null,IEnumerable<RenderStorageBufferDefinition>? buffers=null,long storageBufferBudget=ColorPipelineBuilder.DefaultStorageBufferBudget,IEnumerable<RenderImageDefinition>? images=null,RenderResourceProfile resourceProfile=RenderResourceProfile.Standard,IEnumerable<RenderGeometryBufferInput>? geometryInputs=null,IEnumerable<RenderMaterialFieldInput>? materialInputs=null)
-    { ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
+    internal ColorPipelinePlan(IEnumerable<ColorPassDefinition> definitions, string output,IEnumerable<ColorHistoryDefinition>? histories=null,IEnumerable<RenderStorageBufferDefinition>? buffers=null,long storageBufferBudget=ColorPipelineBuilder.DefaultStorageBufferBudget,IEnumerable<RenderImageDefinition>? images=null,RenderResourceProfile resourceProfile=RenderResourceProfile.Standard,IEnumerable<RenderGeometryBufferInput>? geometryInputs=null,IEnumerable<RenderMaterialFieldInput>? materialInputs=null,RenderBudgetPolicy? budgetPolicy=null)
+    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
     private void ValidateNumericHistoryInputs()
     {
         if(!UsesNumericHistoryInputs)return;
@@ -215,7 +215,7 @@ public sealed partial class ColorPipelineBuilder
     private RenderHistory CreateHistory(string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
     {
         extent.Validate();
-        if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY");
+        ChargeDeclaration(id); if(histories.Count>=HistoryCapacity)throw new RenderContractException("COLOR_HISTORY_CAPACITY");
         if(!ValidId(id)||histories.ContainsKey(id))throw new RenderContractException("COLOR_HISTORY_ID");
         if(space is not(ShaderSemantic.None or ShaderSemantic.LinearColor or ShaderSemantic.SrgbColor)||!float.IsFinite(initial.X)||!float.IsFinite(initial.Y)||!float.IsFinite(initial.Z)||!float.IsFinite(initial.W))throw new RenderContractException("COLOR_HISTORY_INITIAL");
         var value=new RenderHistory(this,id,space,initial,extent);histories.Add(id,value);return value;
@@ -341,7 +341,7 @@ public sealed partial class ColorPipelineBuilder
     private RenderColor Add(string id, string kind, RenderColor input, RenderColor? auxiliary, ShaderSemantic output,
         PostShaderPackage? shader, float[] values, Dictionary<string, float[]> uniforms)
     {
-        if (passes.Count >= PassCapacity) throw new RenderContractException("COLOR_PLAN_CAPACITY");
+        ChargeDeclaration(id,shader is null?0:System.Text.Encoding.UTF8.GetByteCount(shader.Program.CanonicalJson)); if (passes.Count >= PassCapacity) throw new RenderContractException("COLOR_PLAN_CAPACITY");
         if (!ValidId(id) || !ids.Add(id))
             throw new RenderContractException("COLOR_PLAN_ID");
         string passId = "user-" + id, resource = "user-color-" + id;
@@ -371,11 +371,11 @@ public sealed partial class ColorPipelineBuilder
         if(historySources.Count!=histories.Count)throw new RenderContractException("COLOR_HISTORY_STORE_REQUIRED");
         if(bufferWriters.Count!=buffers.Count)throw new RenderContractException("RENDER_BUFFER_WRITER_REQUIRED");
         int shaders=passes.Count(p=>p.Shader is not null),textures=passes.SelectMany(p=>p.Samples.Values).Where(s=>s.Asset is not null||s.CubeAsset is not null).Select(s=>s.Resource).Distinct(StringComparer.Ordinal).Count();
-        int combined=passes.Count+images.Count+histories.Count+geometryInputs.Count*3;
+        int combined=checked(passes.Count+images.Count+histories.Count+geometryInputs.Count*3);
         int pairs=passes.Count(p=>p.ComputePair is not null),previousWorld=geometryInputs.Any(g=>g.PreviousWorld is not null)?1:0;
         int surface=passes.Any(p=>p.ReadsSurface)?1:0,motion=passes.Any(p=>p.ReadsMotion)?1:0;
         int fixedResources=RenderResourceLimits.FixedResourceReservation(ResourceProfile);
-        int estimatedResources=fixedResources+passes.Count+pairs+images.Count*2+shaders+2*histories.Count+textures+geometryInputs.Count*3+previousWorld+surface+motion;
+        int estimatedResources=checked(fixedResources+passes.Count+pairs+images.Count*2+shaders+2*histories.Count+textures+geometryInputs.Count*3+previousWorld+surface+motion);
         if(combined>CombinedCapacity||estimatedResources>RenderResourceLimits.GraphResources(ResourceProfile))
         {
             var error=new RenderContractException("COLOR_HISTORY_GRAPH_BUDGET");
@@ -388,6 +388,6 @@ public sealed partial class ColorPipelineBuilder
             error.Data["previousWorldFallback"]=previousWorld;error.Data["surface"]=surface;error.Data["motion"]=motion;error.Data["shadowMaps"]=0;
             throw error;
         }
-        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format)),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs);
+        return new(passes, output.ResourceId,histories.Values.Select(h=>new ColorHistoryDefinition(h.Id,h.ResourceId,"user-history-write-"+h.Id,historySources[h.Id],h.ColorSpace,h.InitialColor){Extent=h.Extent,ResetScope=h.ResetScope,AppearanceScope=h.AppearanceScope}),buffers.Values.Select(b=>new RenderStorageBufferDefinition(b.Id,b.ResourceId,b.Extent,b.Usage,b.Lifetime,b.Format)),storageBufferBudget,images,ResourceProfile,geometryInputs,materialInputs,deviceBudget);
     }
 }

@@ -188,9 +188,9 @@ public sealed unsafe partial class ForwardRenderer
             layers:_deferredLayers.ToDictionary(p=>p.Key,p=>new RenderDeferredLayerDefinition(p.Key,p.Value.Definition.Selection,GBufferLighting(p.Value.Lighting).Package,
                 CurrentLightingShadowBinding(GBufferLighting(p.Value.Lighting),GBufferLighting(p.Value.Lighting).Binding,pendingShadow),
                 p.Value.Definition.DefaultGeometry,p.Value.Definition.GeometryPrograms),StringComparer.Ordinal)):null;
-        var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Deferred=deferred};
+        var valuePlan=new ColorPipelinePlan(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Deferred=deferred};
         var composition=plan.Composition;
         if(composition is not null)composition=new(composition.ForwardId,composition.SceneId,composition.ViewId,composition.Profile,composition.CompiledAgainst,composition.Requirements,valuePlan);
-        return new(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs){Composition=composition,Deferred=deferred};
+        return new(passes,plan.OutputResource,plan.Histories,plan.Buffers,plan.StorageBufferBudget,plan.Images,plan.ResourceProfile,plan.GeometryInputs,plan.MaterialInputs,plan.BudgetPolicy){Composition=composition,Deferred=deferred};
     }
 }
