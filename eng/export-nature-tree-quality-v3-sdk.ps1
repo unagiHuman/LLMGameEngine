@@ -8,7 +8,8 @@ if($taskBase.contract-cne'engine-binary-sdk-v1'){throw 'Binary SDK contract requ
 # This is an author-only preset addition. Preserve accepted engine DLLs and every old payload byte.
 # A normal source SDK build remains available via engine.ps1; its compiler/path-specific DLLs differ.
 $null=[IO.Directory]::CreateDirectory($OutputDirectory)
-Copy-Item -LiteralPath (Join-Path $BaseSdkRoot 'sources') -Destination $OutputDirectory -Recurse
+$taskHasSources=Test-Path -LiteralPath (Join-Path $BaseSdkRoot 'sources') -PathType Container
+if($taskHasSources){Copy-Item -LiteralPath (Join-Path $BaseSdkRoot 'sources') -Destination $OutputDirectory -Recurse}
 foreach($taskFile in $taskBase.files){
  $taskFrom=Join-Path $BaseSdkRoot $taskFile.path;$taskTo=[IO.Path]::GetFullPath((Join-Path $OutputDirectory $taskFile.path))
  if(-not$taskTo.StartsWith($OutputDirectory+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)-or$taskFile.path.Contains('..')){throw 'Payload path'}
@@ -29,5 +30,5 @@ $taskBase.files=@($taskBase.files)+$taskAdded.ToArray()|Sort-Object path -CaseSe
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'binary-sdk.json'),($taskBase|ConvertTo-Json -Depth 12),[Text.UTF8Encoding]::new($false))
 & (Join-Path $taskRoot '.tools/dotnet/dotnet.exe') (Join-Path $OutputDirectory 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $OutputDirectory
 if($LASTEXITCODE){throw 'Additive SDK verification failed'}
-[ordered]@{status='passed';baseSdk=$BaseSdkRoot;baseManifestSha256=(Get-FileHash (Join-Path $BaseSdkRoot 'binary-sdk.json')).Hash.ToLowerInvariant();retainedPayload=$taskBase.files.Count-$taskAdded.Count;addedPayload=$taskAdded.ToArray();sourceSnapshot='unchanged accepted engine sources from base SDK; new author C# is tools/nature-tree-quality-v3'}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath ($OutputDirectory+'.provenance.json') -Encoding utf8
+[ordered]@{status='passed';baseSdk=$BaseSdkRoot;baseManifestSha256=(Get-FileHash (Join-Path $BaseSdkRoot 'binary-sdk.json')).Hash.ToLowerInvariant();retainedPayload=$taskBase.files.Count-$taskAdded.Count;addedPayload=$taskAdded.ToArray();sourceSnapshot=if($taskHasSources){'unchanged accepted engine sources from base SDK; new author C# is tools/nature-tree-quality-v3'}else{'absent in base SDK; new author C# is tools/nature-tree-quality-v3'}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath ($OutputDirectory+'.provenance.json') -Encoding utf8
 Write-Output ('SDK exported with accepted DLLs: '+$OutputDirectory)
