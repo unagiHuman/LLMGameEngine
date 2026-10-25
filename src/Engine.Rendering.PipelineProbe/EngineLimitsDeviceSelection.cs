@@ -50,7 +50,7 @@ internal static partial class Program
                 selected.Add(matches[0]);
             }
             var inventory=new JsonArray();
-            foreach(var d in devices)inventory.Add(new JsonObject{
+            foreach(var d in devices)inventory.Add((JsonNode)new JsonObject{
                 ["index"]=d.Index,["vendorId"]=d.VendorId,["deviceId"]=d.DeviceId,["deviceType"]=d.Type.ToString(),
                 ["name"]=d.Name,["deviceUUID"]=d.Uuid,["translationLayer"]=VulkanDeviceSelection.IsTranslationLayer(d.Name),
                 ["selected"]=selected.Any(s=>s.Index==d.Index)});
