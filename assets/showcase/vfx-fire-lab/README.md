@@ -1,10 +1,23 @@
-# GPU campfire
+# 夜の森の焚き火
 
-AI用の炎エフェクトSampleとして[素材索引](../ai-samples.json)へ登録した。安定IDは`vfx.campfire-volume-flow`。[AI参照metadata](ai-sample.json)にLive入口、複製するSource、調整点と品質所見をまとめた。[実録画preview](preview.gif)は`assets`内に保存し、Git管理外の検証directoryが無くても参照できる。
+安定ID `vfx.campfire-volume-flow` の公開C#制作素材。立てた薪、体積炎と細い炎sprite、薄い上昇煙、火の粉、炭床、石囲い、暖色光、Heat／Bloomを組み合わせる。[AI参照metadata](ai-sample.json)／[素材索引](../ai-samples.json)／[公開制作契約](../../../spec/vfx-campfire-reference-v1.md)／[今回の進捗](../../../plans/vfx-campfire-reference-progress.md)。ユーザー指定の夜の森の焚き火へ寄せて改修した。細い炎の崩れ方と重なり、石・森の自然さには参照との差が残る。
 
-AIが新しい炎を制作するときは、`fire.json`と登録された7個のC#を同じdirectoryへ複製する。現在の入口は`Module.cs`の`new CampfireLabScene(identity,volume:true,flow:true)`。`CampfireVolume.Options/Medium`で厚みと密度／色、`CampfireLabScene.CreateOptions(bool,bool)`で煙と火の粉、`CampfireAppearance.SmokeWisps`で煙の筋、`Compose`でHeat／Bloomを調整する。位置と寸法を変えたら煙のOrigin、fuel、PointLight、Heat領域、Cameraも合わせる。
+2026-10-10の対象Buildは警告0／error0、focused20（CPU／Cook含む）、保存・bindingなしcold exact・旧版保持・回収を確認した。[preview.gif](preview.gif) は今回の実1080p Captureから作った12秒／120frameの録画。再生10fpsは実機FPSを表さない。現行C#は録画後に改行だけ整理し、再Build／Cookの132描画artifactが全byte一致した。実測入力の原本と現行raw SHAの違いは[専用進捗](../../../plans/vfx-campfire-reference-progress.md)へ記録した。
 
-Liveで制作する入口（repository rootから、新しい出力directoryを指定する）：
+## 複製する素材
+
+`fire.json` に列挙する9 C#と、次の2 runtime素材を同じ相対構造で複製する。runtime入力はJSONを含む12ファイル。
+
+- `Scene.cs`、`Module.cs`、`FireAtlas.generated.cs`、`CampfireAppearance.cs`、`CampfireFuel.cs`、`CampfireScene.cs`、`CampfireVolume.cs`、`CampfireEnvironment.cs`、`CampfireTextureAssets.cs`
+- `textures/soil-v1.rgba.gz`、`textures/bark-v1.rgba.gz`
+
+`CampfireTextureAssets` はC#の `CallerFilePath` からSampleの `textures` を読む。複製先のC#を再コンパイルする。コンパイル済みDLLだけを別フォルダへ移しても新しい素材位置へ切り替わらない。namespace／entry型や監視file集合を変更した場合は `fire.json` を合わせてLive hostを再起動する。`ai-sample.json` はAI用説明で、Live source manifestではない。
+
+土／樹皮はbuilt-in image generationの1254×1254原本を保持する。[土原本](textures/soil-v1.png)／[樹皮原本](textures/bark-v1.png)／[生成prompt](textures/prompts.json)／[provenance・hash](textures/provenance.json)。runtime gzipは同じRGBA原本をlossless保存し、C# importで512×512のSrgb／Linear／Repeat、基底を含む10 mipへ取り込む。scene-owned BaseTexture2枚はcallerが供給し、Particle atlasを含むDPV保存のowned bytesとは区別する。DPVだけで地面・薪・Scene geometryを自立復元する契約ではない。
+
+## 制作入口
+
+repository rootから新しい出力directoryを指定する。
 
 ```powershell
 $env:ENGINE_SHOWCASE_RENDER_THREAD = '1'
@@ -12,42 +25,35 @@ $env:ENGINE_SHOWCASE_GPU_FRAMES_IN_FLIGHT = '1'
 pwsh -File eng/engine.ps1 render showcase --watch --live-source assets/showcase/vfx-fire-lab/fire.json --output artifacts/ai-campfire/my-new-run --frames 720 --animation-step 0.016666667 --save-pipeline false
 ```
 
-このコマンドは現在のSourceから制作する入口。下記の確認結果は凍結した製品の記録。`ai-sample.json`はAI向けの説明用であり、`--live-source`には`fire.json`を渡す。複製先でnamespace／entry型や監視file集合を変えたらmanifestを合わせてhostを再起動する。
+Liveの入口は `Module.cs` の `new CampfireLabScene(identity,volume:true,flow:true)`。今回の確認では受理済み `artifacts/line-renderer/products/live-v2` のEngine／Live DLLを再利用する。通常の制作入口からのcurrent root Buildと、この凍結製品を使う実行証拠は区別する。Engine API／Backend／ABI／保存schemaは今回変更しない。
 
-現在の`fire.json`／`Module.cs`は、[体積炎と煙の流れ](../../../plans/vfx-volume-flow-progress.md)を明示選択する。[公開契約](../../../spec/vfx-volume-flow-v1.md)／[12秒の実録画](../../../artifacts/vfx-volume-flow/vfx-volume-flow-final.gif)。`CampfireVolume.cs`に非対称な3本の舌と3D密度を置き、一般`BoundedVolumeAuthoring`の16stepで発光／吸収を積分する。煙は128×128の裂けたwispsと`GpuParticleCurlFlowOptions`の横風・出生点curl変位を使う。煙自体はbillboardで、流体／燃焼solverではない。
+## 調整する場所
 
-新構成は21Pass／15Compute／20Buffer／4History。1080pのBuffer予算に公開StorageBudget128MiBを明示し、既定64MiB／最大256MiBを変更しない。Forward→透明Temporal→Volume→Heat→Bloom→Toneで合成する。煙opacity .24、wide Bloom32px。`CampfireLabScene`の`volume=false,flow=false`既定は旧比較用の構成を維持し、Liveだけ両方trueを選ぶ。`FrameAt`は効果時刻とCamera時刻を分けた観察に使える。
+|Source|主な調整|
+|---|---|
+|`CampfireVolume.Options/Medium`|world寸法、薪の周りの密度lane、連続3D noise、侵食、芯／外層の発光と吸収|
+|`CampfireLabScene.CreateOptions(bool,bool)`|炎sprite補助層、煙と火の粉の出生・寿命・size／色／opacity、windと出生点curl|
+|`CampfireAppearance.FlameDetail/SmokeWisps/Embers`|3枚のstraight RGBA Data atlas。炎128×128／16frame、煙64×64／16frame、火の粉32×32|
+|`CampfireAppearance.Opaque/Lighting/Binding`|樹皮・土の応答、炭／燃料発光、暖色PointLight、弱い月光と背景|
+|`CampfireFuel`／`CampfireEnvironment.Add`|先細りの立て薪5本、炭42個、不規則な石14個＋散石6個、奥の幹10本と背景板|
+|`CampfireTextureAssets`|Scene textureのhash検査・import。新しい原本ではRGBA長さ／hash／素材pathを更新|
+|`CampfireLabScene.Compose`|透明Temporal、体積、Heat、Bloomの接続・強度|
+|`CampfireLabScene.FrameAt/Input`|Cameraと効果clockの独立観察、有限時刻の検査|
 
-新構成の全3atlasを含む描画後SaveCurrentは499,458bytesで、全Material bindingを外したcold ownerでも復元を確認した。初期Live470,168bytesはatlasを含まない。focused118（CPU含む）／Catalog76、1080p共有720frame・通常転送0・全回収の原本は専用進捗を参照する。炎の細かい破断、煙の広い渦と自然な分裂、joint optics／体積Temporal／局所影は残務。
+位置や寸法を変更したら煙のOrigin、fuel、PointLight、Heat領域、CameraとEmitter boundsを合わせる。細い炎を増やすときは密度の支持外への漏れ、16stepでの欠落、spriteと体積の過剰な重なりを実画像で確認する。密度と色温度のfieldを混同しない。
 
-以下は旧19Pass版の制作・検証履歴。
+## 有限clockと構成
 
-`fire.json`をLive sourceへ指定する。公開C#で炎・火の粉・煙、薪と炭、周囲へのPoint Light、熱揺らぎ、広いBloomを組み立てる。[制作・検証記録](../../../plans/vfx-campfire-progress.md)／[公開契約](../../../spec/vfx-campfire-v1.md)。Windows CoreCLR／HDR Forward／GPU1を対象にする。
+デモは0秒に炎と火の粉、.25秒に煙を開始し、4秒に炎／火の粉の生成を停止、5.2秒に煙を停止する。5.8秒に全Emitterを再開し、8秒に火の粉をburstする。停止後の粒子は寿命まで残り、PointLightとHeatは残存するflame controlsへ同期する。0〜86,400秒の有限clockから評価し、粒子ごとのCPU更新や通常Drawの画像readbackを追加しない。
 
-`CampfireLabScene`は炎64／火の粉32／煙32、総128slotを一つのGPU状態と透明meshへ収める。全Emitterの粒子を共通のdepth順へ並べ、atlas・寿命・size・色・opacityをEmitter別に適用する。粒子ごとのCPU更新や通常DrawのGPU読み戻しは行わない。`Input(elapsed)`は共通controllerをSeekする。
+共有128slotはflame64／embers32／smoke32。共通clock、現在／前shape、global sort、保守Boundsと出生点curlを使う。体積は一般 `BoundedVolumeAuthoring` の16stepで根元のy=.04〜.421mの厚みを支える。上部の炎はRate32／寿命1.1秒／上昇.35m毎秒の長いsprite sheetsを使う。Forward→透明Temporal→体積2Pass→Heat→明示multiscale Bloom→Target Toneで合成する。21作者Pass／15Compute／20Buffer／4History、1080pで公開StorageBudget128MiBを維持する。既存24Pass／4History、owned512KiB等の上限を引き上げない。
 
-デモは0秒から炎と火の粉、.25秒から煙を生成する。4秒で炎と火の粉の生成停止、5.2秒で煙の生成停止、5.8秒で全Emitterを再開、8秒で火の粉をBurstする。Point Lightと熱揺らぎの強さは、有限入力から求めた残存する炎の寿命に追従する。消火後も煙と火の粉は各自の寿命まで残る。
+描画後 `SaveCurrent` の3 Particle atlas／Material defaultsと、同clockのbindingなしcold再生を今回の確認対象とする。GPU Historyはcheckpointではなく再構成する。scene-owned土／樹皮textureとgeometryはcoldにも同じcaller Sceneから供給する。3 atlas込みowned保存は509,446bytes、初期Live保存は478,293bytes。192×128の同Sceneから全ProgramBindingを外したcoldで、16frame warm後の粒子・体積・画面exactを確認した。実1080p共有720／Camera719変更、4History世代1、通常画像転送0、全owner／handles回収を確認した。短期Profileの36 native stage warm330中央値6.199888ms／体積2Pass1.229824ms、共有copy／Presentは範囲外。[専用進捗](../../../plans/vfx-campfire-reference-progress.md)に凍結hashと条件を記録する。
 
-`CampfireAppearance.cs`がPBRの床・壁・燃料材質、有限Point Light、煙と火の粉のstraight RGBA Data atlasを提供する。`CampfireFuel.cs`は丸めた薪と小さな炭の通常meshを作る。火のatlasは既存の[FireAtlas.generated.cs](FireAtlas.generated.cs)を再利用する。16コマ／64pixel tile／4×4／262,144bytesで、lossless gzipをC#へ埋めている。[生成画像とimport記録](../../../artifacts/vfx-fire-quality/generated/import-manifest.json)を維持する。外部画像ファイルのruntime読込みは不要。
+## 見た目の残りと履歴
 
-粒子はsoft intersectionとbirth／death coverageを持つPremultiplied HDR sprite。直接透明ImageのTemporalを通し、有限ellipsoid内のDepthで守られた熱揺らぎ、狭広2scale Bloom、Target Toneの順に合成する。Bloomはthreshold .6、intensity1.1、狭8／広64pixel、広成分.72。煙のopacityは.16、火の粉radiusは.015m。強度や寸法は演出値であり、燃焼や煙の温度を解くSimulationは含まない。Point Lightにlocal shadowは無い。
+炎の下部の厚みを体積、上部の細部を写真由来のsprite層へ配分した。白熱した根元、薪を包む連続した明るい部分、細い先端の時間連続性、暗い空隙の保ち方を参照と比較する。煙の広い渦と自然な分裂、石の面と森の自然さにも改善余地がある。
 
-共通particle NumericHistory2本と、透明Surface／HDRのView History2本で計4本。`AppearanceScope=TransparentLayer`を明示し、透明layerの実依存を照合する。opaque照明と後段Heat／Bloomの値更新はView Historyを毎frame resetさせない。透明atlasの変更はViewだけをresetする。旧AllAppearanceの保守的な既定動作は維持する。
+煙はbillboardと出生点curlの解析演出。燃焼／流体solver、煙と体積のjoint optics、Volume Motion／Temporal／jitter、局所光の影、一般Scene衝突は含まない。Windows CoreCLR／HDR Forward／GPU1の対象確認と、SDK／NativeAOT／GPU2／他Target・全root Build・長期安定60FPS・参照品質認証を区別する。
 
-現在のSampleは19Pass／14Compute／19Buffer／4History。共通particle8Compute、透明Temporal3Pass、Heat1、Bloom6、Tone1。Sampleだけ`MaximumPrefilterLevel=1`を明示し、2×2のbright prefilterからlevel2／3へ段階縮小する。Bloom helperの既定2は維持する。Materialはatlas3＋field4、sampled resource7／上限8。Extended24Passと既存Shader・保存上限を維持する。Target Profileには新しい透明appearance scopeのCapabilityを明示する。Target側の追加Bloomは使わず、recipeのBloomを一度だけ実行する。
-
-初期Live `Create`は`build.MaterialPrograms`を使い、そのMaterial-ID `Defaults`は空で、所有するatlas textureは0枚。最終Liveの256×144初期DPVは451,510bytes。Shader／Plan／有限入力は保存するが、3atlasを自立復元する経路は描画受理後の`SaveCurrent`である。`SaveCurrent`は3atlasと受理されたMaterial-ID別の材質・照明値を所有し、新ownerは全game bindingなしで有限入力からcold再開始する。GPU粒子状態のcheckpointは保存しない。
-
-保存には既存の`--reflection-encoding compact`を明示する。19Passの明示prefilter選択とstate Shaderの情報保持compact化により、最終`campfire-v6`では受理初期ownerの`SaveCurrent`520,410bytes、描画後520,409bytesが既存512KiB内に収まった。両packageが3atlasと全Material-ID Defaultsを所有し、それぞれ新ownerへ全game bindingなしで復元して独立粒子状態・実GPU atlas／材質・HDR一致・通常転送0・回収を確認した。GPU checkpointは使わない。Effect input snapshotの最大1MiBとowned DPV512KiBは別の制約。
-
-`campfire-v5`はHeat検査oracleの正射影向きの誤りで停止した原本を保持する。production Heatを変更せず独立inverse projectionに訂正し、`heat-v2`はGPU41確認passed、最大誤差2.98e-5。最終probe-v15の[`campfire-v6`](../../../artifacts/vfx-campfire/campfire-v6/report.json)は116確認passed。`legacy-fire-v1`は34確認と旧11生成Source hash保持、`composite-v2`は67、`bloom-v4`は84、`catalog-v8`は76確認passed。
-
-最終live-v7の[`video-v2`](../../../artifacts/vfx-campfire/video-v2/live.json)は実1080pで720frame完了、Camera719変更、4History世代1保持、通常画像転送0、正常回収を確認した。[最終実GIF](../../../artifacts/vfx-campfire/vfx-campfire-final.gif)は60枚×200msの12秒、768×432、8,083,608bytes。実キャプチャのresize／palette変換だけで作り、生成frameや補間は使わない。[PNG hash・再読込検査manifest](../../../artifacts/vfx-campfire/vfx-campfire-final.gif.manifest.json)／[GIF再現script](../../../artifacts/vfx-campfire/encode-vfx-campfire-gif-v2.py)を保存した。
-
-同じProduct／実行時Game Sourceの`profile-v2`180frameと`no-profile-v2`600frameでも、4History世代1・通常転送0・回収を確認した。[性能原本集計](../../../artifacts/vfx-campfire/performance-summary-v2.md)／[全原本hashと数値](../../../artifacts/vfx-campfire/performance-summary-v2.json)／[解析再現script](../../../artifacts/vfx-campfire/performance-analyze-v2.py)。Profileのwarm150frameで34 native Graph query span中央値4.963ms／p95 7.302ms、19 authoring Pass合計中央値2.618ms。共有publication copyとconsumer PresentはこのGPU測定範囲外。Bloomはlogical7／physical6 Buffer、518,400bytes再利用、producer native peak727,986,608bytes。Profileの約3秒とStop／restartを含むNoProfileの約10秒は異なる時間範囲で、性能比や安定60の認証には使わない。
-
-focused検査の入口は[verify-vfx-composite.ps1](../../../eng/verify-vfx-composite.ps1)と[verify-vfx-campfire.ps1](../../../eng/verify-vfx-campfire.ps1)。固定製品／Source条件、途中失敗と実画面の結果は[進捗](../../../plans/vfx-campfire-progress.md)を参照する。共有rootの別工程の未完Sourceを含む全体Buildと、凍結した検証SourceのBuildを区別する。
-
-旧`FireLabScene`／`Scene.cs`は単一炎の数値fixtureとして維持する。[単一炎の品質記録](../../../plans/vfx-fire-quality-progress.md)／[旧実画面GIF](../../../artifacts/vfx-fire-quality/vfx-fire-improved.gif)。旧単体の初期DPV368,777bytesと現在Campfireの初期Live DPVはいずれもatlasを含まず、描画後の`SaveCurrent`が受理Material-ID Defaultsを所有する。
-
-volume smoke、燃焼流体、local-light shadow、大量粒子／indirect、GPU2、魔法弾／ribbon、NativeAOT／SDK／他Targetと安定60は後続。
+旧2026-10-09体積炎版のfocused118（CPU含む）／Catalog76／owned499,458bytes／720共有frame／Camera719／通常転送0／回収は[旧進捗](../../../plans/vfx-volume-flow-progress.md)の凍結Sourceの結果。[旧Volume／Flow契約](../../../spec/vfx-volume-flow-v1.md)、[旧19Pass Campfire進捗](../../../plans/vfx-campfire-progress.md)、[単一炎の品質履歴](../../../plans/vfx-fire-quality-progress.md)も保持する。旧件数と今回結果を合算しない。

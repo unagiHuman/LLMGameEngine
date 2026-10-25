@@ -80,9 +80,13 @@ internal sealed partial class TidalCovePipeline
     // wider render-only policy; unmodified wet/dry History stays independent.
     internal static readonly WaterFilmOptions ReferenceFilm = new()
     { TransitionThickness = .2f, DrySeparation = .002f, CoverageThickness = .06f };
-    internal static WaterFilmOptions FilmFor(bool reference, bool surfPacket = false)
-        => surfPacket ? ReferenceFilm with { CoverageThickness = .015f } : reference ? ReferenceFilm : Film;
-    private WaterFilmOptions SurfaceFilm => FilmFor(scene.ReferenceCoastQuality, scene.SurfPacket);
+    internal static WaterFilmOptions FilmFor(bool reference, bool surfPacket = false, bool porousCoast = false)
+        // The developed wash is about 27mm after the geometric transition. It
+        // should not become an opaque reflective plate beneath every foam hole.
+        // Actual wet support/height and the exact-ID submerged optical path remain.
+        => surfPacket ? ReferenceFilm with { CoverageThickness = porousCoast ? .040f : .015f }
+            : reference ? ReferenceFilm : Film;
+    private WaterFilmOptions SurfaceFilm => FilmFor(scene.ReferenceCoastQuality, scene.SurfPacket, scene.ContinuousCrest);
     // An authored instantaneous crest shell over the existing water mesh. A separate
     // spatial current-field modifier supplies transported tail relief without inventing
     // a continuous rate for the discrete History; neither is a conserved volume solver.
@@ -100,7 +104,7 @@ internal sealed partial class TidalCovePipeline
         new(-1.50f, .63f, .15f, 2.11f),
         new(.54f, -1.81f, .10f, 4.37f)
     ];
-    private readonly Dictionary<RenderShaderBuilder, ShaderCoastalRunupSample> coastSamples = [];
+    private readonly Dictionary<RenderShaderBuilder, OceanSurfaceData> coastSurfaceData = [];
     private readonly Dictionary<RenderShaderBuilder, WorldTerrainHeightBinding> opticalGround = [];
     private WorldTerrainHeightBinding OpticalGround(RenderShaderBuilder b)
     {
@@ -128,7 +132,7 @@ internal sealed partial class TidalCovePipeline
             ShaderValue.From(g.Constant(new Vector3(irradiance.X, irradiance.Y, irradiance.Z))));
     }
     private readonly record struct CoastalSurface(OceanSurfaceExpressions Surface, ShaderCoastalRunupSample Contact,
-        ShaderExpr<ShaderFloat4> Events);
+        ShaderExpr<ShaderFloat4> Events, OceanSurfaceData Data);
     private RenderGeometryBounds CoastalBounds() => CoastalBounds(scene);
     // The draw declaration and the shadow receiver coverage use the same displacement envelope.
     internal static RenderGeometryBounds CoastalBounds(TidalCoveScene scene)
@@ -399,7 +403,7 @@ internal sealed partial class TidalCovePipeline
         if (usesSpectralTime)
         {
             var result = CoastalTemporalSample(b, parameterUv, terrain, expectedWorld, renderedDetailClock);
-            return new(result.Surface.Surface, result.Contact, result.Events);
+            return new(result.Surface.Surface, result.Contact, result.Events, result.Data);
         }
         var g = b.Graph; var rest = Rest(b, parameterUv);
         var raw = waves!.SampleSurface(b, parameterUv, "coastalWave");
@@ -454,7 +458,13 @@ internal sealed partial class TidalCovePipeline
                 GroundXZ(ground.WorldGradient),
                 new(WaveFloat(false), usesGeometryDetail ? g.Components<ShaderFloat2>(packed, 1, 2)
                     : g.Call<ShaderFloat2>("coastReadWaveGradient", null, ShaderValue.From(packed)), WaveFloat(true)), Runup);
-        if (expectedWorld is not null) return new(new(point, tx, tz), contact, eventSignal);
+        if (expectedWorld is not null)
+        {
+            var incoming = new OceanSurfaceExpressions(point, tx, tz);
+            var data = OceanSurfaceData.FromParametric(b, "tidal-contact-source", OceanSurfaceQuery.GridUv(parameterUv), incoming)
+                .WithAuthoredContact(b, contact, ground);
+            return new(incoming, contact, eventSignal, data);
+        }
         // A C1 continuous render-only transition avoids a whole triangle jumping at a thickness threshold.
         // The wet/dry history still uses the unmodified authored contact, independently of radiance coverage.
         var groundGradient = GroundXZ(ground.WorldGradient);
@@ -474,11 +484,13 @@ internal sealed partial class TidalCovePipeline
             var numeric = g.Compose(detail, g.Constant(0f));
             rendered = OceanSurfaceAuthoring.AddWorldHeight(b, rendered, g.Component(numeric, 0), g.Components<ShaderFloat2>(numeric, 1, 2));
         }
-        return new(rendered, contact, eventSignal);
+        return new(rendered, contact, eventSignal,
+            OceanSurfaceData.FromParametric(b, "tidal-render-recipe", OceanSurfaceQuery.GridUv(parameterUv), rendered)
+                .WithAuthoredContact(b, contact, ground));
     }
 
     private readonly record struct TemporalCoastalSurface(OceanSurfaceTemporalExpressions Surface,
-        ShaderCoastalRunupSample Contact, ShaderExpr<ShaderFloat4> Events, ShaderWorldTerrainHeightSample Ground);
+        ShaderCoastalRunupSample Contact, ShaderExpr<ShaderFloat4> Events, ShaderWorldTerrainHeightSample Ground, OceanSurfaceData Data);
 
     private TemporalCoastalSurface CoastalTemporalSample(RenderShaderBuilder b, ShaderExpr<ShaderFloat2> parameterUv,
         WorldTerrainHeightBinding terrain, ShaderExpr<ShaderFloat3>? expectedWorld = null,
@@ -578,7 +590,9 @@ internal sealed partial class TidalCovePipeline
                     new(world.Height, world.Gradient, world.HeightRate), phaseWave, surfPacket, shoreWash).Surface
                 : CoastalRunupAuthoring.SampleExpressions(b, point, ground.Height, Xz(ground.WorldGradient),
                     new(world.Height, world.Gradient, world.HeightRate), Runup);
-            return new(withEvents, contact, events.Signal, ground);
+            return new(withEvents, contact, events.Signal, ground,
+                OceanSurfaceData.FromTemporal(b, "tidal-contact-source", OceanSurfaceQuery.GridUv(parameterUv), withEvents)
+                    .WithAuthoredContact(b, contact, ground));
         }
         ShaderOceanCoastalSurface coastal;
         if (scene.ReferenceCoastQuality)
@@ -624,7 +638,9 @@ internal sealed partial class TidalCovePipeline
             rendered = OceanSurfaceTemporalAuthoring.AddWorldHeight(b, rendered, g.Component(numeric, 0),
                 g.Components<ShaderFloat2>(numeric, 1, 2), detailRate);
         }
-        return new(rendered, coastal.Contact, events.Signal, ground);
+        return new(rendered, coastal.Contact, events.Signal, ground,
+            OceanSurfaceData.FromTemporal(b, "tidal-render-recipe", OceanSurfaceQuery.GridUv(parameterUv), rendered)
+                .WithAuthoredContact(b, coastal.Contact, ground));
     }
 }
 
@@ -841,7 +857,7 @@ private static FoamCohortSample ReadFoamCohort(RenderShaderBuilder b,
         var effectiveGradient=g.Subtract(g.Scale(cohort.CoverageGradient,ageFade),
             g.Scale(cohort.AgeGradient,g.Multiply(cohort.Material.Coverage,fade.Derivative)));
         var coverageGradient=g.Scale(effectiveGradient,TailCoverageCore(b,effective).Derivative);
-        var pattern=new ShoreFoamPattern(b,"tidalFoamDetail",geometryOnly:true);
+        var pattern=new ShoreFoamPattern(b,"tidalFoamDetail",AuthorFoamDetail,geometryOnly:true);
         var relief=pattern.RearGeometry(cohort,material,coverageGradient);
         // Fresh high front already owns its own geometry. Only its advancing
         // support is excluded; transported holes are sampled at final folded XZ.
@@ -1035,7 +1051,17 @@ internal static class SurfPacketRecipe
 
     internal readonly record struct ShaderSurfPacketSample(ShaderExpr<ShaderFloat> Height,
         ShaderExpr<ShaderFloat2> Gradient, ShaderExpr<ShaderFloat> HeightRate,
-        ShaderExpr<ShaderFloat> CrestFoam, ShaderExpr<ShaderFloat> TailFoam);
+        ShaderExpr<ShaderFloat> CrestFoam, ShaderExpr<ShaderFloat> TailFoam)
+    {
+        // Declared optical aeration support over the same width, clock, crest
+        // band and packet fade. It is not stored foam mass or a birth source;
+        // optical callers may apply actual wetness and their own porous coverage.
+        internal ShaderExpr<ShaderFloat>? AeratedBodySupport { get; init; }
+        // The existing signed q in metres, evaluated at this sample's same
+        // finite REST/world point and packet clock, not an inverse of folded XZ.
+        // Optional to preserve the old five-argument construction contract.
+        internal ShaderExpr<ShaderFloat>? CrestCoordinate { get; init; }
+    }
     internal readonly record struct SurfPacketSample(float Height, Vector2 Gradient, float HeightRate,
         float CrestFoam, float TailFoam);
 
@@ -1094,9 +1120,10 @@ internal static class SurfPacketRecipe
         var slopeZ = g.Multiply(foamEnvelope, shapeQ);
         var gradient = g.Add(g.Scale(g.Constant(Vector2.UnitX), slopeX), g.Scale(g.Constant(Vector2.UnitY), slopeZ));
         var rate = g.Add(g.Multiply(foamEnvelopeRate, shape), g.Multiply(foamEnvelope, shapeRate));
-        var crest = g.Multiply(g.Multiply(foamEnvelope, Band(b, q, -1.05f, -.40f, .20f, .65f)), lobes.Density);
+        var body = g.Multiply(foamEnvelope, Band(b, q, -1.05f, -.40f, .20f, .65f));
+        var crest = g.Multiply(body, lobes.Density);
         var tail = g.Multiply(foamEnvelope, Band(b, q, -3f, -1.8f, -.7f, -.15f));
-        return new(height, gradient, rate, crest, tail);
+        return new(height, gradient, rate, crest, tail) { AeratedBodySupport = body, CrestCoordinate = q };
     }
 
     private readonly record struct ShaderBreakerShape(ShaderExpr<ShaderFloat> Offset, ShaderExpr<ShaderFloat> OffsetX,
@@ -1263,7 +1290,10 @@ internal static class SurfPacketRecipe
 /// The local roll is an authored surface deformation; no fluid, collision or mass solver is implied.</summary>
 internal static class ContinuousCrestRecipe
 {
-    internal static readonly OceanGridDefinition Grid = new(169, 193, TidalCoveScene.WaterSize, TidalCoveScene.WaterOrigin);
+    // The whole curved coast can run past Z16 at its two ends. Keep the FFT's
+    // independent 64x56m periodic field, while this actual draw/REST domain and
+    // the matching terrain continue to dry land at Z24.
+    internal static readonly OceanGridDefinition Grid = new(169, 193, new(64,64), new(0,0,-8));
     internal static readonly Vector2 NearCell = new(18f / 112, 13f / 128);
     // Independent C2 profiles form a rounded shoulder and returning inner lip.
     // A single shared bell would only push the face along one fixed direction.
@@ -1275,8 +1305,8 @@ internal static class ContinuousCrestRecipe
 
     // Knots coincide with integer grid vertices. Inverting this REST map is valid;
     // inverting a folded world-XZ point is deliberately never used.
-    internal static Vector3 Rest(Vector2 uv) => new(Axis(uv.X, -32, -12, 6, 32), 0, Axis(uv.Y, -40, -8, 5, 16));
-    internal static Vector2 Parameter(Vector3 rest) => new(Inverse(rest.X, -32, -12, 6, 32), Inverse(rest.Z, -40, -8, 5, 16));
+    internal static Vector3 Rest(Vector2 uv) => new(Axis(uv.X, -32, -12, 6, 32), 0, Axis(uv.Y, -40, -8, 5, 24));
+    internal static Vector2 Parameter(Vector3 rest) => new(Inverse(rest.X, -32, -12, 6, 32), Inverse(rest.Z, -40, -8, 5, 24));
     private static float Axis(float t, float a, float b, float c, float d) => t < FirstKnot
         ? a + (b - a) * t / FirstKnot : t < SecondKnot
         ? b + (c - b) * (t - FirstKnot) / (SecondKnot - FirstKnot) : c + (d - c) * (t - SecondKnot) / (1 - SecondKnot);
@@ -1313,12 +1343,12 @@ internal static class ContinuousCrestRecipe
         => Rest(b,b.Graph.Component(record,0),b.Graph.Component(record,1));
     private static ShaderExpr<ShaderFloat3> Rest(RenderShaderBuilder b,ShaderExpr<ShaderFloat> x,ShaderExpr<ShaderFloat> z)
         => b.Graph.Add(b.Graph.Scale(b.Graph.Constant(Vector3.UnitX,ShaderSemantic.WorldPosition),Axis(b,x,-32,-12,6,32)),
-            b.Graph.Scale(b.Graph.Constant(Vector3.UnitZ,ShaderSemantic.WorldPosition),Axis(b,z,-40,-8,5,16)));
+            b.Graph.Scale(b.Graph.Constant(Vector3.UnitZ,ShaderSemantic.WorldPosition),Axis(b,z,-40,-8,5,24)));
     internal static ShaderExpr<ShaderFloat2> Parameter(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> rest)
     {
         var g=b.Graph;
         return g.Add(g.Scale(g.Constant(Vector2.UnitX),Inverse(b,g.Dot(rest,g.Constant(Vector3.UnitX)),-32,-12,6,32)),
-            g.Scale(g.Constant(Vector2.UnitY),Inverse(b,g.Dot(rest,g.Constant(Vector3.UnitZ)),-40,-8,5,16)));
+            g.Scale(g.Constant(Vector2.UnitY),Inverse(b,g.Dot(rest,g.Constant(Vector3.UnitZ)),-40,-8,5,24)));
     }
     internal static (ShaderExpr<ShaderFloat> Value,ShaderExpr<ShaderFloat> Derivative) Smooth(
         RenderShaderBuilder b,ShaderExpr<ShaderFloat> value,float a,float c)
@@ -1326,6 +1356,34 @@ internal static class ContinuousCrestRecipe
         var g=b.Graph;var u=g.Saturate(g.Scale(g.Subtract(value,g.Constant(a)),g.Constant(1/(c-a))));
         return(g.Multiply(g.Multiply(u,u),g.Subtract(g.Constant(3f),g.Scale(u,g.Constant(2f)))),
             g.Scale(g.Multiply(u,g.Subtract(g.Constant(1f),u)),g.Constant(6/(c-a))));
+    }
+    /// <summary>Optical aeration uses the packet's existing crest band and roll clock.
+    /// For a finite packet sample, finite REST position and its identical phase,
+    /// the result is [0,1]. This does not change Geometry, stored foam mass,
+    /// History or the older broad AeratedBodySupport/legacy rendering modes.</summary>
+    internal static ShaderExpr<ShaderFloat> FreshAerationSupport(RenderShaderBuilder b,
+        ShaderSurfPacketSample packet,ShaderExpr<ShaderFloat3> rest,ShaderExpr<ShaderFloat> phase)
+    {
+        ArgumentNullException.ThrowIfNull(b);
+        var g=b.Graph;var one=g.Constant(1f);
+        ShaderExpr<ShaderFloat> Ramp(ShaderExpr<ShaderFloat> value,float start,float end)
+        {
+            // Value-only form of Smooth: optical support consumes no derivative.
+            var u=g.Saturate(g.Scale(g.Subtract(value,g.Constant(start)),g.Constant(1/(end-start))));
+            return g.Multiply(g.Multiply(u,u),g.Subtract(g.Constant(3f),g.Scale(u,g.Constant(2f))));
+        }
+        // Fold uses these same rise/fall intervals. Once the authored roll has
+        // fallen, the entire wave face must not retain fresh optical aeration.
+        var temporal=g.Multiply(Ramp(phase,1f,2.6f),g.Subtract(one,Ramp(phase,3.3f,4.8f)));
+        var x=g.Dot(rest,g.Constant(Vector3.UnitX));
+        var collapse=ContinuousBreakupRecipe.Collapse(b,x,phase,
+            includeGradient:false,includeRate:false,includeImpact:false);
+        var keep=g.Subtract(one,g.Scale(collapse.Value,g.Constant(ContinuousBreakupRecipe.LipLoss)));
+        // CrestFoam already carries the finite q band, width, fade and along-shore
+        // lobe density. A second narrower q band hid the visible crest shoulders.
+        // CrestCoordinate remains optional diagnostic data; this value needs no
+        // new coordinate or missing-q check. Both factors are [0,1]; keep is [.15,1].
+        return g.Multiply(g.Multiply(packet.CrestFoam,temporal),keep);
     }
     internal static OceanSurfaceExpressions Fold(RenderShaderBuilder b,ShaderExpr<ShaderFloat3> rest,
         OceanSurfaceExpressions surface,ShaderWorldTerrainHeightSample ground,ShaderExpr<ShaderFloat> phase)
@@ -1379,6 +1437,9 @@ internal static class ContinuousCrestRecipe
 internal static class ContinuousBreakupRecipe
 {
     internal const float HeightLoss=.78f, LipLoss=.85f, RiseSeconds=.55f;
+    // Local falls open the front first; the remaining crest spills before the
+    // advancing wash reaches its developed state. This shares the packet clock.
+    internal const float BroadSpillStartSeconds=3.4f, BroadSpillEndSeconds=5.2f;
     // Impact birth spreads over several Coast texels and persists while the
     // existing material History advects it. These do not alter the packet height.
     internal const float ImpactFadeStartSeconds=1.5f, ImpactFadeEndSeconds=2.3f;
@@ -1390,10 +1451,19 @@ internal static class ContinuousBreakupRecipe
     internal static float GradientXBound=>MathF.BitIncrement(SurfPacketRecipe.GradientXBound
         +SurfPacketRecipe.HeightBound*HeightLoss*Patches.Max(p=>2*p.W/p.Y));
     internal static float HeightRateBound=>MathF.BitIncrement(SurfPacketRecipe.HeightRateBound
-        +SurfPacketRecipe.HeightBound*HeightLoss*1.5f/RiseSeconds);
+        +SurfPacketRecipe.HeightBound*HeightLoss*(1.5f/RiseSeconds
+            +1.5f/(BroadSpillEndSeconds-BroadSpillStartSeconds)));
     internal readonly record struct CollapseSample(ShaderExpr<ShaderFloat> Value,
         ShaderExpr<ShaderFloat> X,ShaderExpr<ShaderFloat> Rate,ShaderExpr<ShaderFloat> Impact);
     internal readonly record struct BreakerSample(ShaderSurfPacketSample Packet,ShaderExpr<ShaderFloat> ImpactFoam);
+    // Identical value polynomial/order to ContinuousCrestRecipe.Smooth. Callers
+    // that consume no derivative must not build its unused derivative nodes.
+    private static ShaderExpr<ShaderFloat> SmoothValue(RenderShaderBuilder b,
+        ShaderExpr<ShaderFloat> value,float a,float c)
+    {
+        var g=b.Graph;var u=g.Saturate(g.Scale(g.Subtract(value,g.Constant(a)),g.Constant(1/(c-a))));
+        return g.Multiply(g.Multiply(u,u),g.Subtract(g.Constant(3f),g.Scale(u,g.Constant(2f))));
+    }
     // Build only the expressions consumed by each caller. Compute finite guards
     // can observe unused nodes too, so appearance must not construct the full packet.
     internal static CollapseSample Collapse(RenderShaderBuilder b,ShaderExpr<ShaderFloat> worldX,ShaderExpr<ShaderFloat> phase,
@@ -1405,7 +1475,8 @@ internal static class ContinuousBreakupRecipe
             var u=g.Scale(g.Subtract(worldX,g.Constant(SurfPacketRecipe.CenterX+p.X)),g.Constant(1/p.Y));
             var h=g.Saturate(g.Subtract(g.Constant(1f),g.Multiply(u,u)));var h2=g.Multiply(h,h);
             var bell=g.Scale(g.Multiply(h2,h),g.Constant(p.W));
-            var rise=ContinuousCrestRecipe.Smooth(b,phase,p.Z,p.Z+RiseSeconds);
+            var rise=includeRate ? ContinuousCrestRecipe.Smooth(b,phase,p.Z,p.Z+RiseSeconds)
+                : (Value:SmoothValue(b,phase,p.Z,p.Z+RiseSeconds),Derivative:g.Constant(0f));
             // Hold a fallen patch until the packet itself fades at the cycle seam.
             value=g.Add(value,g.Multiply(bell,rise.Value));
             if(includeGradient)
@@ -1416,11 +1487,40 @@ internal static class ContinuousBreakupRecipe
             if(includeRate) rate=g.Add(rate,g.Multiply(bell,rise.Derivative));
             if(includeImpact)
             {
-                var impactRise=ContinuousCrestRecipe.Smooth(b,phase,p.Z+.25f,p.Z+.65f).Value;
-                var impactKeep=g.Subtract(g.Constant(1f),ContinuousCrestRecipe.Smooth(b,phase,
-                    p.Z+ImpactFadeStartSeconds,p.Z+ImpactFadeEndSeconds).Value);
+                var impactRise=SmoothValue(b,phase,p.Z+.25f,p.Z+.65f);
+                var impactKeep=g.Subtract(g.Constant(1f),SmoothValue(b,phase,
+                    p.Z+ImpactFadeStartSeconds,p.Z+ImpactFadeEndSeconds));
                 impact=g.Add(impact,g.Multiply(bell,g.Multiply(impactRise,impactKeep)));
             }
+        }
+        // E=1-(1-C)(1-B). The broad support is spatially constant, so its
+        // product derivatives preserve the local X structure and exact clock rate.
+        var broad=includeRate ? ContinuousCrestRecipe.Smooth(b,phase,BroadSpillStartSeconds,BroadSpillEndSeconds)
+            : (Value:SmoothValue(b,phase,BroadSpillStartSeconds,BroadSpillEndSeconds),Derivative:g.Constant(0f));
+        var broadKeep=g.Subtract(g.Constant(1f),broad.Value);
+        var localKeep=g.Subtract(g.Constant(1f),value);
+        if(includeGradient) x=g.Multiply(x,broadKeep);
+        if(includeRate) rate=g.Add(g.Multiply(rate,broadKeep),g.Multiply(localKeep,broad.Derivative));
+        value=g.Add(value,g.Multiply(localKeep,broad.Value));
+        if(includeImpact)
+        {
+            // Impact remains a delayed finite birth pulse, not the held fall.
+            // Its fade completes at 5.7s, before the 7.5s packet phase seam.
+            var broadImpactRise=SmoothValue(b,phase,
+                BroadSpillStartSeconds+.25f,BroadSpillStartSeconds+.65f);
+            var broadImpactKeep=g.Subtract(g.Constant(1f),SmoothValue(b,phase,
+                BroadSpillStartSeconds+ImpactFadeStartSeconds,BroadSpillStartSeconds+ImpactFadeEndSeconds));
+            // Keep the new source inside the same finite packet width. A time-only
+            // pulse would otherwise emit ahead of the crest across the whole world.
+            var dx=g.Subtract(worldX,g.Constant(SurfPacketRecipe.CenterX));
+            const float widthRange=SurfPacketRecipe.OuterHalfWidth*SurfPacketRecipe.OuterHalfWidth
+                -SurfPacketRecipe.InnerHalfWidth*SurfPacketRecipe.InnerHalfWidth;
+            var widthCoordinate=g.Scale(g.Subtract(g.Constant(SurfPacketRecipe.OuterHalfWidth*SurfPacketRecipe.OuterHalfWidth),
+                g.Multiply(dx,dx)),g.Constant(1/widthRange));
+            var width=SmoothValue(b,widthCoordinate,0,1);
+            var broadImpact=g.Multiply(width,g.Multiply(broadImpactRise,broadImpactKeep));
+            impact=g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),impact),
+                g.Subtract(g.Constant(1f),broadImpact)));
         }
         return new(value,x,rate,impact);
     }
@@ -1444,7 +1544,8 @@ internal static class ContinuousBreakupRecipe
         var impact=g.Multiply(collapse.Impact,g.Multiply(forward,end));
         var tail=g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),original.TailFoam),
             g.Subtract(g.Constant(1f),impact)));
-        return new(new(g.Multiply(original.Height,keep),gradient,rate,g.Multiply(original.CrestFoam,freshKeep),tail),impact);
+        return new(new(g.Multiply(original.Height,keep),gradient,rate,g.Multiply(original.CrestFoam,freshKeep),tail)
+            { CrestCoordinate=original.CrestCoordinate },impact);
     }
 }
 

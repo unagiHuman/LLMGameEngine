@@ -16,6 +16,15 @@
     "FineWaveRecipe.cs",
     "GeometryDetailRecipe.cs",
     "FineWaveTemporalRecipe.cs",
-    "WaveBandChecks.cs"
+    "WaveBandChecks.cs",
+    "BreakerFoamGeometry.cs",
+    "BreakerFoamAuthoring.cs",
+    "BreakerFoamContact.cs",
+    "BreakerFoamLandingState.cs",
+    "BreakerFoamFootprintDescriptors.cs",
+    "BreakerFoamFootprintField.cs",
+    "CoastalFoamLayerField.cs",
+    "CoastalFoamLayerGeometry.cs",
+    "CoastalFoamSheetAuthoring.cs"
   ]
 }

@@ -66,14 +66,24 @@ internal sealed partial class TidalCovePipeline
     private ShaderExpr<ShaderFloat> ShoreFoamHistoryConfidence(RenderShaderBuilder b,
         TemporalSurfaceAppearanceContext current,ShaderExpr<ShaderFloat> confidence)
     {
-        if(!scene.OpaqueShoreFoamClumps) return confidence;
+        if(!scene.OpaqueShoreFoamClumps&&!scene.ActiveBreakerFoam&&!scene.IntegratedShoreFoam) return confidence;
         var g=b.Graph;
         var id=current.CurrentIdentity ?? throw new RenderContractException("TIDAL_TEMPORAL_IDENTITY_REQUIRED");
-        var low=g.Subtract(g.Component(id,0),g.Constant((float)(scene.ShoreFoamObjectId&65535u)));
-        var high=g.Subtract(g.Component(id,1),g.Constant((float)(scene.ShoreFoamObjectId>>16)));
-        var same=g.Less(g.Add(g.Multiply(low,low),g.Multiply(high,high)),g.Constant(.25f));
+        ShaderExpr<ShaderBool> Match(uint objectId)
+        {
+            if(objectId==0)return g.Constant(false);
+            var low=g.Subtract(g.Component(id,0),g.Constant((float)(objectId&65535u)));
+            var high=g.Subtract(g.Component(id,1),g.Constant((float)(objectId>>16)));
+            return g.Less(g.Add(g.Multiply(low,low),g.Multiply(high,high)),g.Constant(.25f));
+        }
+        // This first integration has no previous-world correspondence for the
+        // moving contact line. Never reuse static-object motion for these caps.
+        foreach(uint foamId in scene.IntegratedFoamObjectIds)
+            confidence=g.Select(Match(foamId),g.Constant(0f),confidence);
+        var shore=Match(scene.ShoreFoamObjectId);
+        var same=g.Select(shore,g.Constant(true),g.Select(Match(scene.BreakerFoamObjectId),g.Constant(true),Match(scene.CoastalFoamSheetObjectId)));
         if(!ShoreFoamClumpRecipe.DeformationMotionEnabled)
-            return g.Select(same,g.Constant(0f),confidence);
+            confidence=g.Select(shore,g.Constant(0f),confidence);
         // Current/previous HDR are the existing exact selected donor. This only
         // lowers the geometry-validated weight; it adds no sampler or History.
         // With the ordinary .56 HistoryWeight, stable closed foam is capped at

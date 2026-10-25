@@ -205,6 +205,11 @@ internal static class GraphicsShowcase
             for (;;)
             {
                 var message = Read(reader, true); if (message.Kind == "close") break;
+                if (message.ComponentInspectorText is { } componentText) window.SetComponentInspectorText(componentText);
+                if (message.ShowComponentInspector) window.ShowComponentInspector();
+                if (message.SessionState is { } sessionState) window.SetSessionState(sessionState);
+                if (message.ShowSessionWindow) window.ShowSessionWindow();
+                ShowcaseSessionUiTestObservation? sessionTest = message.SessionUiTestAction is { } test ? window.CheckSessionUi(test) : null;
                 if (message.Kind == "reconnect")
                 {
                     var candidate = message.Connection ?? throw new IOException("SHOWCASE_RECONNECT");
@@ -233,11 +238,13 @@ internal static class GraphicsShowcase
                 }
                 long diagnosticDone=observe?Stopwatch.GetTimestamp():0;
                 ShowcaseWindow.Pump(); var observation = presenter.Observation();
-                window.Title("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.Paused ? "Paused" : "Playing") + " | " + window.CameraHelp + " | Space: pause | C: capture | Esc: release/close");
+                window.Title("LLM Game Engine | Vulkan 1920 x 1080 | " + (window.EffectivePreviewPaused ? "Paused" : "Playing") + " | " + window.CameraHelp + " | K: Comparison | I: Shader components | Space: pause | C: capture | Esc: release/close");
                 long uiDone=observe?Stopwatch.GetTimestamp():0;
                 Write(writer, new("presented", Release: release, Present: observation, CapturePath: path,
-                    Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest()){
+                    Paused: window.Paused, Close: window.CloseRequested, Capture: window.TakeCaptureRequest(),
+                    Window: window.TakeAuthoringWindowObservation()){
                     CameraInput = window.TakeCameraInput(),
+                    SessionCommand = window.TakeSessionCommand(), SessionUiTest = sessionTest,
                     FrameTiming=observe?new(frame.Sequence,received,presentStarted,presentReturned,diagnosticDone,uiDone,Stopwatch.GetTimestamp(),Stopwatch.Frequency,presenter.LastFrameTiming):null});
             }
             // Exact source Release still follows the draw/copy Fence. Close also observes all
@@ -298,11 +305,22 @@ internal sealed record ShowcaseMessage(string Kind, SharedGpuConnection? Connect
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool FreeCamera { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseCameraInput? CameraInput { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseConsumerFrameTiming? FrameTiming { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ComponentInspectorText { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ShowComponentInspector { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionState? SessionState { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool ShowSessionWindow { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionCommand? SessionCommand { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionUiTestAction? SessionUiTestAction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionUiTestObservation? SessionUiTest { get; init; }
 }
 internal sealed record ShowcaseConsumerFrameTiming(long Sequence,long ReceivedTicks,long PresentStartedTicks,long PresentReturnedTicks,
     long DiagnosticCompletedTicks,long UiCompletedTicks,long ReplyReadyTicks,long Frequency,SharedGpuFrameTiming? Native);
 internal sealed record ShowcaseWindowInfo(string ParentHandle, string ImageHandle, bool ParentVisible, bool ImageVisible,
-    int Left, int Top, int Right, int Bottom, string Station, string Desktop);
+    int Left, int Top, int Right, int Bottom, string Station, string Desktop)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseComponentInspectorInfo? ComponentInspector { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ShowcaseSessionWindowInfo? SessionWindow { get; init; }
+}
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(ShowcaseMessage))]
 [JsonSerializable(typeof(ShowcaseReport))]
@@ -353,7 +371,8 @@ internal sealed partial class ShowcaseWindow : IDisposable
     {
         NativeDemo.WindowRect(parent, out var rect);
         return new(parent.ToString("X"), Image.ToString("X"), NativeDemo.Visible(parent) != 0, NativeDemo.Visible(Image) != 0,
-            rect.Left, rect.Top, rect.Right, rect.Bottom, ObjectName(GetProcessWindowStation()), ObjectName(GetThreadDesktop(GetCurrentThreadId())));
+            rect.Left, rect.Top, rect.Right, rect.Bottom, ObjectName(GetProcessWindowStation()), ObjectName(GetThreadDesktop(GetCurrentThreadId())))
+            { ComponentInspector = InspectComponentWindow(), SessionWindow = InspectSessionWindow() };
     }
     private static string ObjectName(nint handle)
     {
@@ -363,18 +382,25 @@ internal sealed partial class ShowcaseWindow : IDisposable
     }
     internal bool TakeCaptureRequest() { bool value = capture; capture = false; return value; }
     internal static void Pump()
-    { while (NativeDemo.Peek(out var message, 0, 0, 0, 1) != 0) { NativeDemo.Translate(ref message); NativeDemo.Dispatch(ref message); } }
+    { while (NativeDemo.Peek(out var message, 0, 0, 0, 1) != 0) { if (HideSessionOnEscape(message)) continue; NativeDemo.Translate(ref message); NativeDemo.Dispatch(ref message); } }
     private static nint Route(nint hwnd, uint message, nuint wp, nint lp)
     {
         if (Windows.TryGetValue(hwnd, out var window))
         {
+            if (window.RouteComponentInspector(hwnd, message, wp, lp)) return 0;
+            if (window.RouteSessionWindow(hwnd, message, wp, lp)) return 0;
             if (window.RouteCamera(message, wp, lp)) return message == 0x20 ? 1 : 0;
             if (message == 0x10) { window.CloseRequested = true; return 0; }
             if (message == 0x100)
             {
                 if (wp == 0x1b) window.CloseRequested = true;
-                if (wp == 0x20 && ((long)lp & (1L << 30)) == 0) window.Paused = !window.Paused;
+                if (wp == 0x20 && ((long)lp & (1L << 30)) == 0)
+                {
+                    if (!window.QueueSessionInput(window.EffectivePreviewPaused ? 3102 : 3101)) window.Paused = !window.Paused;
+                }
                 if (wp == 0x43) window.capture = true;
+                if (wp == 0x49 && ((long)lp & (1L << 30)) == 0) window.ToggleComponentInspector();
+                if (wp == 0x4b && ((long)lp & (1L << 30)) == 0) window.ToggleSessionWindow();
                 return 0;
             }
             if (message == 0x14) return 1;
@@ -384,6 +410,8 @@ internal sealed partial class ShowcaseWindow : IDisposable
     public void Dispose()
     {
         ResetCameraInput();
+        CloseComponentInspector();
+        CloseSessionWindow();
         if (Image != 0) { Windows.Remove(Image); NativeDemo.Destroy(Image); Image = 0; }
         if (parent != 0) { Windows.Remove(parent); NativeDemo.Destroy(parent); parent = 0; }
         if (registered) { NativeDemo.Unregister(className, instance); registered = false; }

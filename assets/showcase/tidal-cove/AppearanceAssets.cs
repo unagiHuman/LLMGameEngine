@@ -313,7 +313,7 @@ internal static class TidalCoveAppearanceAssets
 /// a fracture graph, and does not move with the elapsed clock.</summary>
 internal static class CoastalFoamDetail
 {
-    internal static FoamDetailTexture Create(int resolution, uint seed)
+    internal static FoamDetailTexture Create(int resolution, uint seed, bool irregular = false)
     {
         if (resolution is < 32 or > 256 || (resolution & (resolution - 1)) != 0)
             throw new ArgumentOutOfRangeException(nameof(resolution));
@@ -323,6 +323,7 @@ internal static class CoastalFoamDetail
         var holePhases = new Vector4(Random(0, seed ^ 0xd1b54a35), Random(0, seed ^ 0x94d049bb),
             Random(0, seed ^ 0x369dea0f), Random(0, seed ^ 0xdb4f0b91)) * (2 * MathF.PI);
         var holeSeeds = CreateTailHoleSeeds(seed);
+        var openings = irregular ? CreateConnectedOpenings(seed) : [];
         for (int y = 0; y < resolution; y++) for (int x = 0; x < resolution; x++)
         {
             var uv = new Vector2((x + .5f) / resolution, (y + .5f) / resolution);
@@ -337,6 +338,15 @@ internal static class CoastalFoamDetail
             float ragged = .65f * PeriodicNoise(warped, 17, seed ^ 0x6d2b79f5)
                 + .35f * PeriodicNoise(warped, 31, seed ^ 0x85ebca6b);
             float patch = Smooth(.24f, .72f, density + .18f * (ragged - .5f));
+            if (irregular)
+            {
+                // Broad unequal drainage masses survive the Geometry reader's 2x2
+                // area mip. Small noise alone cannot change those closed branches.
+                float mass = .78f * PeriodicNoise(warped, 2, seed ^ 0x4f1bbcdc)
+                    + .14f * PeriodicNoise(warped, 5, seed ^ 0x8a5cd789)
+                    + .08f * PeriodicNoise(warped, 11, seed ^ 0x121fd215);
+                patch = Smooth(.20f, .74f, mass + .15f * (ragged - .5f));
+            }
             // Filled foam with varied small holes and grain, rather than a repeated ring
             // lattice. G is an attenuation in [0,1], so the existing helper's BubbleMean
             // remains its correct unresolved-footprint area average.
@@ -347,7 +357,8 @@ internal static class CoastalFoamDetail
             float bubble = (.14f + .86f * (1 - .90f * pore)) * grain;
             int i = (y * resolution + x) * 4;
             pixels[i] = Byte(patch); pixels[i + 1] = Byte(bubble);
-            pixels[i + 2] = Byte(TailHoleLevelSet(uv, holePhases, holeSeeds, seed));
+            pixels[i + 2] = Byte(irregular ? ConnectedHoleLevelSet(uv, holePhases, openings, seed)
+                : TailHoleLevelSet(uv, holePhases, holeSeeds, seed));
             // A stores the height of a fine porous cap, not alpha. The original
             // RGB coverage/age fields keep their meanings. Raised pore rims and
             // depressed interiors share G, so Fragment's existing four taps can
@@ -374,6 +385,75 @@ internal static class CoastalFoamDetail
         return new(u, v);
     }
     private readonly record struct TailHoleSeed(Vector2 Centre, Vector2 InverseRadius, float Cos, float Sin);
+    private readonly record struct OpeningSegment(Vector2 A, Vector2 B, float RadiusA, float RadiusB);
+    private static OpeningSegment[] CreateConnectedOpenings(uint seed)
+    {
+        // Four unequal meandering openings, with occasional side arms, rather
+        // than one ellipse in each grid cell. Whole chains have a single static
+        // identity; growing the scalar threshold joins their concave openings.
+        var result = new List<OpeningSegment>();
+        for (int group = 0; group < 4; group++)
+        {
+            uint id = (uint)group;
+            var start = new Vector2(Random(id, seed ^ 0x853c49e6), Random(id, seed ^ 0xda3e39cb));
+            float angle = 2 * MathF.PI * Random(id, seed ^ 0xb9584d1b);
+            int pieces = 2 + (int)(3 * Random(id, seed ^ 0xcb1ab31f));
+            float total = .17f + .26f * Random(id, seed ^ 0xf13c6d91);
+            float radius = .040f + .046f * Random(id, seed ^ 0x536f87a9);
+            var a = start;
+            float ra = radius * (.55f + .70f * Random(id, seed ^ 0x75f9e03d));
+            for (int part = 0; part < pieces; part++)
+            {
+                uint piece = (uint)(group * 8 + part);
+                angle += 1.15f * (Random(piece, seed ^ 0x174ddb91) - .5f);
+                float length = total / pieces * (.65f + .70f * Random(piece, seed ^ 0x2d85f019));
+                var next = a + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * length;
+                float rb = radius * (.60f + .80f * Random(piece, seed ^ 0x673aa26b));
+                result.Add(new(a, next, ra, rb));
+                if ((group + part) % 3 == 0)
+                {
+                    float side = angle + (group % 2 == 0 ? 1.2f : -1.4f);
+                    var arm = next + new Vector2(MathF.Cos(side), MathF.Sin(side)) * length * .75f;
+                    result.Add(new(next, arm, rb * .70f, rb * .40f));
+                }
+                a = next; ra = rb;
+            }
+        }
+        // Sparse small openings fill some of the dense areas. They are not
+        // distributed on a second grid and do not set the coarse topology.
+        for (uint id = 0; id < 9; id++)
+        {
+            var p = new Vector2(Random(id, seed ^ 0x8fe53219), Random(id, seed ^ 0xc7b342f1));
+            float r = .017f + .022f * Random(id, seed ^ 0xe26aaf37);
+            result.Add(new(p, p, r, r));
+        }
+        return result.ToArray();
+    }
+    private static float ConnectedHoleLevelSet(Vector2 uv, Vector4 phases, OpeningSegment[] openings, uint seed)
+    {
+        float u = uv.X + .065f * MathF.Sin(4 * MathF.PI * uv.Y + phases.X)
+            + .025f * MathF.Sin(10 * MathF.PI * uv.Y + phases.Y);
+        float v = uv.Y + .055f * MathF.Sin(6 * MathF.PI * u + phases.Z)
+            + .020f * MathF.Sin(14 * MathF.PI * u + phases.W);
+        var p = new Vector2(u, v); float nearest = float.PositiveInfinity;
+        foreach (var opening in openings)
+        {
+            var delta = p - opening.A;
+            delta.X -= MathF.Round(delta.X); delta.Y -= MathF.Round(delta.Y);
+            var axis = opening.B - opening.A;
+            float length2 = Vector2.Dot(axis, axis);
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
+            {
+                var d = delta + new Vector2(x, y);
+                float t = length2 > 0 ? Math.Clamp(Vector2.Dot(d, axis) / length2, 0, 1) : 0;
+                float radius = opening.RadiusA + (opening.RadiusB - opening.RadiusA) * t;
+                nearest = MathF.Min(nearest, (d - axis * t).Length() / radius);
+            }
+        }
+        float edge = .70f * PeriodicNoise(p, 11, seed ^ 0x6c8e9cf5)
+            + .30f * PeriodicNoise(p, 23, seed ^ 0xb5297a4d);
+        return Math.Clamp(.07f + .30f * nearest * (.82f + .36f * edge), 0, 1);
+    }
     private static TailHoleSeed[] CreateTailHoleSeeds(uint seed)
     {
         // Nine larger openings and twenty-five smaller openings share one periodic

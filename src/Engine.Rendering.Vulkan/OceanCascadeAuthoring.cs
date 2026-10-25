@@ -40,7 +40,7 @@ public sealed class OceanCascadeDefinition
         HorizontalDisplacementBound = horizontal; HorizontalDisplacementLipschitzBound = lipschitz;
     }
     public ForwardMesh CreateGeometry(string id)
-        => OceanWaveAuthoring.Build(Grid, [new(Vector2.UnitX, 0f, 1f)]).CreateGeometry(id);
+        => OceanWaveAuthoring.BuildUnreduced(Grid, [new(Vector2.UnitX, 0f, 1f)]).CreateGeometry(id);
 
     /// <summary>Every producer uses the ordinary public Compute/Buffer contract. Extended capacity is selected
     /// by the author, and normal resource/descriptor/save budgets still validate the entire resulting plan.</summary>

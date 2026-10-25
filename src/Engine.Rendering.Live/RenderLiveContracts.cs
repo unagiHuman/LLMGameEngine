@@ -17,6 +17,20 @@ public interface IRenderLiveModule
 /// main calls never overlap. This marker does not permit concurrent access or move simulation ownership.</summary>
 public interface IRenderLiveBackgroundModule : IRenderLiveModule { }
 
+/// <summary>Opt in to numeric/Scene source reloads on the accepted GPU owner when all execution
+/// declarations match. Numeric edits use the same finite/type/ownership checks as live parameters;
+/// they do not run a new full GPU output-domain validation. Use a structural candidate for edits
+/// requiring that validation. Module state is reconstructed; GPU resource owners remain accepted.
+/// Frame and Parameters must support reevaluation at the preparation clock without advancing game simulation.</summary>
+public interface IRenderLiveDeltaModule : IRenderLiveModule { }
+
+/// <summary>Optional authoring preview reset for an elapsed-time replay. The host resets GPU History
+/// separately. Implementations reset their own preview caches; this is not a simulation checkpoint.</summary>
+public interface IRenderLivePreviewReplay
+{
+    void ResetPreview(float startTime);
+}
+
 /// <summary>Optional explicit target profile for an authored module. Existing modules keep WindowsDeferred.
 /// The normal device/capability compiler validates the requested profile; missing abilities are refused.</summary>
 public interface IRenderLiveTargetProfile
@@ -60,7 +74,3 @@ public sealed record RenderLiveParameterUpdate(string PassId, RenderShaderDefini
 public sealed record RenderLiveDiagnostic(string Code, string Severity, string Message,
     string? File, int Line, int Column);
 
-/// <summary>Compilation time excludes candidate assembly loading and constructor execution. No active module is published here.</summary>
-public sealed record RenderLiveCompilationResult(bool Succeeded, RenderLiveDiagnostic[] Diagnostics,
-    double CompileMilliseconds, string SourceSha256, RenderLiveCandidate? Candidate, bool EmitReused,
-    double InstantiationMilliseconds = 0, WeakReference? RejectedLoadContext = null);

@@ -9,7 +9,11 @@ internal sealed partial class TidalCovePipeline
     // Lens replaces optional Target bloom explicitly; Tone and FXAA retain their normal contracts.
     internal static RenderTargetProfile SurfaceProfile => ShadowDiagnostic || ReadDiagnostic() != WaterSurfaceDiagnosticView.None
         ? RenderTargetProfile.WindowsDeferred
-        : new("windows-tidal-lens", 1, "windows", ["deferred-surface-v1", "fxaa-v1"]);
+        : new("windows-tidal-lens", 1, "windows", ["deferred-surface-v1", "fxaa-v1"], requiredFeatures:
+            Environment.GetEnvironmentVariable("TIDAL_SURF_PACKET") == "Continuous"
+            && Environment.GetEnvironmentVariable("TIDAL_SHORE_FOAM_INTEGRATION") is not ("0" or "Off")
+                ? [RenderPremultipliedLayerDefinition.Capability]
+                : []);
     private VolumeTransportComposition? visibleCloudTransport;
     internal static bool PsfLensEnabled => Environment.GetEnvironmentVariable("TIDAL_LENS_MODE") switch
     {

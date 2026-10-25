@@ -90,7 +90,7 @@ public static class AtmosphereLowResolutionAuthoring
         var fullDepth = cg.SampleDepth(composite.Depth("atmosphereDepth", source.Depth), uvFull);
         var isGeometry = cg.Less(fullDepth, cg.Constant(1f));
         var low = VolumeTransportShader.Upsample(cg, composite.Buffer("atmosphereScattering", aerial.ScatteringDepth, TextureFilter.Nearest),
-            composite.Buffer("atmosphereTransmission", aerial.Transmittance, TextureFilter.Nearest), uvFull, fullDepth, resolution);
+            composite.Buffer("atmosphereTransmission", aerial.Transmittance, TextureFilter.Nearest), uvFull, fullDepth, aerial.Options);
         var incoming = cg.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor);
         var geometryColor = AtmosphereShader.Composite(cg, incoming, low.Transport);
         var start = RenderViewShader.Reconstruct(cg, uvFull, cg.Constant(options.StartDeviceDepth));
@@ -145,7 +145,7 @@ public sealed partial class ColorPipelineBuilder
     internal void RequireAtmosphereLowResolutionCapacity(string prefix, bool pairOutputs = false)
     {
         int withTone = passes.Count + (pairOutputs ? 5 : 6);
-        int combined = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combined = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combined || buffers.Count + 4 > BufferCapacity)
             throw new RenderContractException("ATMOSPHERE_LOW_PASS_BUDGET");
         if (ids.Contains(prefix + "-sky-view") || ids.Contains(prefix + "-composite")) throw new RenderContractException("ATMOSPHERE_LOW_ID_DUPLICATE");

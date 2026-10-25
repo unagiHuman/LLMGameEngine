@@ -12,6 +12,16 @@ internal static partial class LiveShowcaseProgram
         { if (!success) throw new InvalidOperationException("SHOWCASE_INPUT_VERIFY_" + name); checks++; }
         try
         {
+            var pointer = new ShowcasePointerDelta();
+            Check("uncaptured-pointer-ignored", pointer.Move(20, 30) == (0, 0));
+            pointer.Begin(-600, 250);
+            Check("drag-begins-without-jump", pointer.Move(-600, 250) == (0, 0));
+            Check("absolute-pointer-to-relative-delta", pointer.Move(-450, 210) == (150, -40));
+            Check("stationary-pointer-not-repeated", pointer.Move(-450, 210) == (0, 0));
+            pointer.Reset();
+            Check("released-pointer-ignored", pointer.Move(1000, 1000) == (0, 0));
+            pointer.Begin(int.MinValue, int.MaxValue);
+            Check("pointer-overflow-bounded", pointer.Move(int.MaxValue, int.MinValue) == (1000000, -1000000));
             var state = new LivePresentationState(true);
             var held = new ShowcaseCameraInput(true, true, true, 1, 6, -2);
             state.AcceptCameraInput(held);

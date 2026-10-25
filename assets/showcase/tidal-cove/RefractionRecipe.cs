@@ -62,8 +62,8 @@ internal sealed partial class TidalCovePipeline
     private WaterSurfaceAppearance ConfigureRefractionBoundary(WaterSurfaceAppearance appearance)
     {
         ArgumentNullException.ThrowIfNull(appearance);
-        var submersion = ReadFoamSubmersion(scene.OpaqueShoreFoamClumps);
-        bool rasterFoam = scene.OpaqueShoreFoamClumps
+        var submersion = ReadFoamSubmersion(scene.OpaqueShoreFoamClumps||scene.ActiveBreakerFoam||scene.IntegratedShoreFoam);
+        bool rasterFoam = (scene.OpaqueShoreFoamClumps||scene.ActiveBreakerFoam||scene.IntegratedShoreFoam)
             && submersion == TidalFoamSubmersion.Raster
             && RefractionBoundary == TidalRefractionBoundary.SurfaceMatched;
         var originalCoverage = appearance.SurfaceCoverageFromFoam;
@@ -75,7 +75,8 @@ internal sealed partial class TidalCovePipeline
             SurfaceCoverageFromFoam = rasterFoam ? null : originalCoverage,
             SurfaceCoverageFromDonor = rasterFoam
                 ? (b, donor, foamCoverage) => RasterFoamSurfaceCoverage(b, donor, foamCoverage,
-                    originalCoverage!, scene.ShoreFoamObjectId) : appearance.SurfaceCoverageFromDonor,
+                    originalCoverage!, scene.ShoreFoamObjectId,scene.BreakerFoamObjectId,scene.CoastalFoamSheetObjectId,
+                    scene.IntegratedShoreFoam ? scene.IntegratedFoamObjectIds : null) : appearance.SurfaceCoverageFromDonor,
             RefractionDonorConfidence = null,
             RefractionDonorSurfaceConfidence = (b, donor) =>
             {
@@ -88,7 +89,9 @@ internal sealed partial class TidalCovePipeline
                     TidalRefractionBoundary.SurfaceMatched => HeightfieldSurfaceMatchConfidence(b, hit.End, donor,
                         rasterFoam ? donor.DonorIdentity
                             ?? throw new RenderContractException("TIDAL_FOAM_DONOR_IDENTITY_REQUIRED") : null,
-                        rasterFoam ? scene.ShoreFoamObjectId : 0),
+                        rasterFoam ? scene.ShoreFoamObjectId : 0,rasterFoam ? scene.BreakerFoamObjectId : 0,
+                        rasterFoam ? scene.CoastalFoamSheetObjectId : 0,
+                        rasterFoam && scene.IntegratedShoreFoam ? scene.IntegratedFoamObjectIds : null),
                     _ => throw new InvalidOperationException("Refraction boundary selection changed after Scene construction.")
                 };
             }
@@ -97,9 +100,11 @@ internal sealed partial class TidalCovePipeline
 
     private static ShaderExpr<ShaderFloat> RasterFoamSurfaceCoverage(RenderShaderBuilder b,
         WaterSurfaceRefractionDonorContext donor, ShaderExpr<ShaderFloat> foamCoverage,
-        WaterSurfaceCoverageFromFoam originalCoverage, uint foamObjectId)
+        WaterSurfaceCoverageFromFoam originalCoverage, uint foamObjectId,uint breakerObjectId=0,uint sheetObjectId=0,
+        IReadOnlyList<uint>? integratedFoamObjectIds=null)
     {
-        if (foamObjectId == 0) throw new RenderContractException("TIDAL_FOAM_DONOR_OBJECT_ID");
+        ValidateIntegratedFoamDonorIds(integratedFoamObjectIds);
+        if (foamObjectId == 0 && breakerObjectId==0&&sheetObjectId==0 && (integratedFoamObjectIds is null || integratedFoamObjectIds.Count==0)) throw new RenderContractException("TIDAL_FOAM_DONOR_OBJECT_ID");
         var g = b.Graph;
         // Evaluate the original Film/foam coverage eagerly. A zero denominator
         // preserves its finite [0,1] failure when the foam branch returns one;
@@ -118,9 +123,22 @@ internal sealed partial class TidalCovePipeline
             return g.Select(g.Less(value, target), no,
                 g.Select(g.Less(target, value), no, yes));
         }
-        var sameFoam = g.Select(Equal(g.Component(identity, 3), 1f),
-            g.Select(Equal(g.Component(identity, 0), foamObjectId & 65535u),
-                Equal(g.Component(identity, 1), foamObjectId >> 16), no), no);
+        ShaderExpr<ShaderBool> Match(uint objectId)=>objectId==0?no:g.Select(Equal(g.Component(identity,0),objectId&65535u),Equal(g.Component(identity,1),objectId>>16),no);
+        var sameFoam=g.Select(Equal(g.Component(identity,3),1f),g.Select(Match(foamObjectId),yes,Match(breakerObjectId)),no);
+        if(sheetObjectId!=0)
+        {
+            // The masked sheet is a real RGB donor too. Keep the old graph
+            // unchanged when absent, and require exact low/high/valid identity.
+            sameFoam=g.Select(Equal(g.Component(identity,3),1f),
+                g.Select(Match(sheetObjectId),yes,sameFoam),no);
+        }
+        if(integratedFoamObjectIds is not null) foreach(uint objectId in integratedFoamObjectIds)
+        {
+            // Integrated masked Geometry is a real donor, with its own declared IDs.
+            // Add no graph nodes when absent; retain exact low/high/valid matching.
+            sameFoam=g.Select(Equal(g.Component(identity,3),1f),
+                g.Select(Match(objectId),yes,sameFoam),no);
+        }
         // Same-UV background foam must pass wholly through the optical colour,
         // rather than re-enter as unattenuated white via the thin Film blend.
         // The engine applies this result only to already-active water pixels;
@@ -130,8 +148,10 @@ internal sealed partial class TidalCovePipeline
 
     private static ShaderExpr<ShaderFloat> HeightfieldSurfaceMatchConfidence(RenderShaderBuilder b,
         ShaderExpr<ShaderFloat3> reference, WaterSurfaceRefractionDonorContext donor,
-        ShaderExpr<ShaderFloat4>? foamIdentity = null, uint foamObjectId = 0)
+        ShaderExpr<ShaderFloat4>? foamIdentity = null, uint foamObjectId = 0,uint breakerObjectId=0,uint sheetObjectId=0,
+        IReadOnlyList<uint>? integratedFoamObjectIds=null)
     {
+        ValidateIntegratedFoamDonorIds(integratedFoamObjectIds);
         if (b.Kind != RenderShaderKind.Color)
             throw new RenderContractException("TIDAL_DONOR_TOP_SURFACE_POLICY_STAGE");
         // A top field cannot establish the first side/underside hit of these exact meshes.
@@ -141,10 +161,45 @@ internal sealed partial class TidalCovePipeline
         var g = b.Graph;
         if (foamIdentity is { } identity)
         {
-            if (foamObjectId == 0) throw new RenderContractException("TIDAL_FOAM_DONOR_OBJECT_ID");
+            if (foamObjectId == 0&&breakerObjectId==0&&sheetObjectId==0 && (integratedFoamObjectIds is null || integratedFoamObjectIds.Count==0)) throw new RenderContractException("TIDAL_FOAM_DONOR_OBJECT_ID");
             // Both donor Depth and identity use the same snapped texel. Only the
             // declared closed foam may skip the static seabed correspondence test;
             // strict water depth/ray/edge confidence remains the outer multiplier.
+            var expected=g.Constant(new Vector2(foamObjectId & 65535u,foamObjectId >> 16));
+            if(breakerObjectId!=0)
+            {
+                // Keep the already-bounded Native policy unchanged. Choose its exact
+                // identity input in typed C#, rather than lengthening a near-limit expression.
+                var dx=g.Subtract(g.Component(identity,0),g.Constant((float)(breakerObjectId&65535u)));
+                var dy=g.Subtract(g.Component(identity,1),g.Constant((float)(breakerObjectId>>16)));
+                var match=g.Less(g.Add(g.Multiply(dx,dx),g.Multiply(dy,dy)),g.Constant(.25f));
+                expected=g.Select(match,g.Constant(new Vector2(breakerObjectId&65535u,breakerObjectId>>16)),expected);
+            }
+            if(sheetObjectId!=0)
+            {
+                // Reuse the original finite/accepted/depth/ray Native policy.
+                // Only select its exact expected ID here; the final policy still
+                // compares all identity.xy to that ID before accepting a donor.
+                var low=g.Component(identity,0);var high=g.Component(identity,1);
+                var lowId=g.Constant((float)(sheetObjectId&65535u));var highId=g.Constant((float)(sheetObjectId>>16));
+                var no=g.Constant(false);var yes=g.Constant(true);
+                var lowMatch=g.Select(g.Less(low,lowId),no,g.Select(g.Less(lowId,low),no,yes));
+                var highMatch=g.Select(g.Less(high,highId),no,g.Select(g.Less(highId,high),no,yes));
+                var match=g.Select(lowMatch,highMatch,no);
+                expected=g.Select(match,g.Constant(new Vector2(sheetObjectId&65535u,sheetObjectId>>16)),expected);
+            }
+            if(integratedFoamObjectIds is not null) foreach(uint objectId in integratedFoamObjectIds)
+            {
+                // The existing Native policy still checks finite integer identity,
+                // accepted/valid and exact low/high components before bypassing the seabed.
+                var low=g.Component(identity,0);var high=g.Component(identity,1);
+                var lowId=g.Constant((float)(objectId&65535u));var highId=g.Constant((float)(objectId>>16));
+                var no=g.Constant(false);var yes=g.Constant(true);
+                var lowMatch=g.Select(g.Less(low,lowId),no,g.Select(g.Less(lowId,low),no,yes));
+                var highMatch=g.Select(g.Less(high,highId),no,g.Select(g.Less(highId,high),no,yes));
+                expected=g.Select(g.Select(lowMatch,highMatch,no),
+                    g.Constant(new Vector2(objectId&65535u,objectId>>16)),expected);
+            }
             Native(g, "tidalTopSurfaceMatchPolicy", ShaderValueType.Float, ShaderSemantic.None,
                 [new("a", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
                     new("b", ShaderValueType.Float3, ShaderSemantic.WorldPosition), new("c", ShaderValueType.Float),
@@ -152,7 +207,7 @@ internal sealed partial class TidalCovePipeline
                     new("accepted", ShaderValueType.Bool)], foamDonorSurfacePolicyExpression.Value, [ShaderStage.Compute]);
             return g.Divide(g.Call<ShaderFloat>("tidalTopSurfaceMatchPolicy", null, ShaderValue.From(reference),
                 ShaderValue.From(donor.DonorWorldPosition), ShaderValue.From(confidence), ShaderValue.From(identity),
-                ShaderValue.From(g.Constant(new Vector2(foamObjectId & 65535u, foamObjectId >> 16))),
+                ShaderValue.From(expected),
                 ShaderValue.From(donor.DonorValid)), g.Constant(1f));
         }
         Native(g, "tidalTopSurfaceMatchPolicy", ShaderValueType.Float, ShaderSemantic.None,
@@ -161,6 +216,13 @@ internal sealed partial class TidalCovePipeline
             donorTopSurfacePolicyExpression.Value, [ShaderStage.Compute]);
         return g.Divide(g.Call<ShaderFloat>("tidalTopSurfaceMatchPolicy", null, ShaderValue.From(reference),
             ShaderValue.From(donor.DonorWorldPosition), ShaderValue.From(confidence)), g.Constant(1f));
+    }
+
+    private static void ValidateIntegratedFoamDonorIds(IReadOnlyList<uint>? ids)
+    {
+        if(ids is null) return;
+        if(ids.Count>ShoreFoamIntegrationAuthoring.TileCount || ids.Any(id=>id==0) || ids.Distinct().Count()!=ids.Count)
+            throw new RenderContractException("TIDAL_INTEGRATED_FOAM_DONOR_OBJECT_IDS");
     }
 
     private static DonorTopSurfaceBounds[] CreateDonorTopSurfaceBounds()
@@ -388,7 +450,7 @@ internal sealed partial class TidalCovePipeline
         if (!UsesWideSeabed) return colour;
         var wide = WideSeabedRecord(b, hit.End);
         var value = g.Sample(hit.Lookup, g.Components<ShaderFloat2>(wide, 0, 1), g.Constant(0f));
-        // The fine 256² reference wins throughout its interior; the wider field fills only its edge/outside.
+        // The fine 256ﾂｲ reference wins throughout its interior; the wider field fills only its edge/outside.
         var weight = g.Multiply(g.Component(wide, 2), g.Subtract(g.Constant(1f),
             g.Call<ShaderFloat>("tidalSeabedDomainWeight", null, ShaderValue.From(hit.End))));
         // Reuse the declared LinearColor conversion with a fully selected atlas value; no new Native is required.

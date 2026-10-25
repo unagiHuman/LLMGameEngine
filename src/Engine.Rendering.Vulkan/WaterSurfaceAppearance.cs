@@ -3,6 +3,22 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
 
+/// <summary>Declares whether optical foam is part of complete water radiance or
+/// has its own pixel coverage inside the author's combined surface coverage.</summary>
+public enum WaterSurfaceFoamCompositing
+{
+    WithinSurface,
+    IndependentCoverage
+}
+
+/// <summary>Additional restriction of the current depth/facing/monotonic water mask on the
+/// existing Signal Compute builder. Returns a same-builder Boolean; the original mask is
+/// always ANDed with this result and cannot be activated by returning true. Evaluation is
+/// eager at inactive/clear pixels too. The author must validate any sampled numeric identity
+/// or other evidence before turning it into Boolean visibility; no numeric bit guard is inferred.</summary>
+public delegate ShaderExpr<ShaderBool> WaterSurfaceVisibility(RenderShaderBuilder shader,
+    ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderBool> depthVisibility);
+
 public delegate ShaderExpr<ShaderFloat3> WaterSurfaceNormal(RenderShaderBuilder shader,
     ShaderExpr<ShaderFloat3> worldPosition, ShaderExpr<ShaderFloat3> baseNormal);
 public delegate ShaderExpr<ShaderFloat> WaterSurfaceFoam(RenderShaderBuilder shader,
@@ -65,6 +81,11 @@ public delegate ShaderExpr<ShaderFloat> WaterSurfaceCoverageFromDonor(RenderShad
 public sealed record WaterSurfaceAppearance
 {
     public WaterSurfaceNormal? Normal { get; init; }
+    /// <summary>Optional further restriction of the original Signal water mask, evaluated only
+    /// on its Compute builder. The final ANDed mask also reaches FoamCoverageWithVisibility
+    /// and the existing Signal-active Color path. Null preserves prior IR, Source and handles.
+    /// This declares no automatic identity read, additional Pass, resource or History.</summary>
+    public WaterSurfaceVisibility? SurfaceVisibility { get; init; }
     public WaterSurfaceFoam? FoamCoverage { get; init; }
     /// <summary>Explicit alternative to FoamCoverage with the existing water mask; mutually exclusive.
     /// Adds no resource, Pass or History. Null retains the legacy callback's graph.</summary>
@@ -91,6 +112,16 @@ public sealed record WaterSurfaceAppearance
     /// <summary>Explicit alternative using the already resolved Signal.w. Mutually exclusive with
     /// the other coverage callbacks; guarded on inactive pixels and diagnostics as well.</summary>
     public WaterSurfaceCoverageFromFoam? SurfaceCoverageFromFoam { get; init; }
+    /// <summary>WithinSurface retains the original complete-water blend and graph.
+    /// IndependentCoverage requires SurfaceCoverageFromFoam or SurfaceCoverageFromDonor to return combined
+    /// coverage s with 0 &lt;= final Signal.w f &lt;= s &lt;= 1, for example
+    /// f+(1-f)*film. Ordinary Color blends foam at f/s inside the surface, then
+    /// composites with the same guarded s: the final foam coefficient is f.
+    /// The exact zero case uses f/1=0; no epsilon changes positive coverage.
+    /// Raw Signal.w remains the input to radiance callbacks and diagnostics.
+    /// This does not activate rejected water, alter depth or infer wet contact.
+    /// Default preserves existing IR, generated Source and coverage semantics.</summary>
+    public WaterSurfaceFoamCompositing FoamCompositing { get; init; }
     /// <summary>Explicit alternative to the other coverage callbacks, using the same refraction
     /// context as donor surface confidence. Reuses the existing coverage guard/Pass; no new resource.
     /// Null preserves the old graph. Identity requires ReadRefractionDonorIdentity=true.</summary>
@@ -153,6 +184,11 @@ public sealed record WaterSurfaceAppearance
             + (SurfaceCoverageFromFoam is not null ? 1 : 0)
             + (SurfaceCoverageFromDonor is not null ? 1 : 0) > 1)
             throw new RenderContractException("WATER_SURFACE_COVERAGE_CONFLICT");
+        if (!Enum.IsDefined(FoamCompositing))
+            throw new RenderContractException("WATER_FOAM_COMPOSITING");
+        if (FoamCompositing == WaterSurfaceFoamCompositing.IndependentCoverage
+            && SurfaceCoverageFromFoam is null && SurfaceCoverageFromDonor is null)
+            throw new RenderContractException("WATER_FOAM_INDEPENDENT_COVERAGE_REQUIRED");
         if (!float.IsFinite(RefractionEdgeFadeUv) || RefractionEdgeFadeUv is < .00001f or > .25f
             || !float.IsFinite(RefractionRayErrorWorldUnits) || RefractionRayErrorWorldUnits is < .00001f or > 100
             || !float.IsFinite(RefractionRayErrorRelative) || RefractionRayErrorRelative is < 0 or > 1)
@@ -227,8 +263,25 @@ public static partial class WaterSurfaceAuthoring
     }
     internal static ShaderExpr<ShaderFloat> AppearanceCoverage(RenderShaderBuilder b, WaterSurfaceCoverage callback,
         ShaderExpr<ShaderFloat3> world, ShaderExpr<ShaderFloat3> geometricNormal)
+        => AppearanceCoverage(b, callback, world, geometricNormal, null);
+    internal static ShaderExpr<ShaderFloat> AppearanceCoverage(RenderShaderBuilder b, WaterSurfaceCoverage callback,
+        ShaderExpr<ShaderFloat3> world, ShaderExpr<ShaderFloat3> geometricNormal,
+        ShaderExpr<ShaderFloat>? minimumFoamCoverage)
     {
         var g = b.Graph; var result = g.Divide(callback(b, world, geometricNormal), g.Constant(1f));
+        if (minimumFoamCoverage is { } foam)
+        {
+            // Replaces this one guard declaration in the independent branch;
+            // no additional Native is needed. Insufficient surface coverage is
+            // invalid, rather than silently clamping or amplifying the author.
+            Native(g, "waterAppearanceCoverage", ShaderValueType.Float, ShaderSemantic.None,
+                [new("coverage", ShaderValueType.Float),new("foam", ShaderValueType.Float)],
+                "(" + AppearanceFinite("coverage") + "&&" + AppearanceFinite("foam")
+                + "&&coverage>=0.0&&coverage<=1.0&&foam>=0.0&&foam<=1.0&&coverage>=foam?coverage:"
+                + AppearanceInvalid + ")");
+            return g.Divide(g.Call<ShaderFloat>("waterAppearanceCoverage", null,
+                ShaderValue.From(result), ShaderValue.From(foam)), g.Constant(1f));
+        }
         Native(g, "waterAppearanceCoverage", ShaderValueType.Float, ShaderSemantic.None, [new("coverage", ShaderValueType.Float)],
             "(" + AppearanceFinite("coverage") + "&&coverage>=0.0&&coverage<=1.0?coverage:" + AppearanceInvalid + ")");
         return g.Divide(g.Call<ShaderFloat>("waterAppearanceCoverage", null, ShaderValue.From(result)), g.Constant(1f));
@@ -251,9 +304,12 @@ public static partial class WaterSurfaceAuthoring
         ShaderExpr<ShaderFloat3> absorption, ShaderExpr<ShaderFloat3> scatter, ShaderExpr<ShaderFloat3> foamColour,
         ShaderExpr<ShaderFloat> ior, ShaderExpr<ShaderFloat> convention, ShaderExpr<ShaderFloat3> geometricNormal,
         ShaderExpr<ShaderFloat> waterDepth, out WaterSurfaceRefractionDonorContext donorContext,
-        ShaderExpr<ShaderFloat3>? transmissionRadiance = null)
+        out ShaderExpr<ShaderFloat>? independentDonorCoverage,
+        ShaderExpr<ShaderFloat3>? transmissionRadiance = null,
+        ShaderExpr<ShaderFloat>? foamMixCoverage = null)
     {
         var g = b.Graph;
+        independentDonorCoverage = null;
         var bgDepth = appearance.ReadRefractionDonorIdentity
             ? b.Identity("waterConfidenceDepth", background.Identity
                 ?? throw new RenderContractException("WATER_REFRACTION_BACKGROUND_IDENTITY_REQUIRED"))
@@ -310,6 +366,25 @@ public static partial class WaterSurfaceAuthoring
         };
         if (appearance.RefractionDonorSurfaceConfidence is { } surfaceConfidence)
             confidence = g.Multiply(confidence, AppearanceRefractionDonorSurfaceConfidence(b, surfaceConfidence, donorContext));
+        if (appearance is { FoamCompositing: WaterSurfaceFoamCompositing.IndependentCoverage,
+                SurfaceCoverageFromDonor: { } donorCoverage })
+        {
+            // This declaration needs the real donor context, so it is evaluated
+            // here exactly once, after all original donor evidence is available.
+            // Keep raw foam and context unchanged; return the same guarded s to
+            // the outer composite rather than executing the callback again.
+            var coverageContext = donorContext;
+            var rawFoam = g.Component(signal, 3);
+            independentDonorCoverage = AppearanceCoverage(b,
+                (builder, _, _) => donorCoverage(builder, coverageContext, rawFoam),
+                position.WorldPosition, default, rawFoam);
+            if (appearance.DiagnosticView == WaterSurfaceDiagnosticView.None)
+            {
+                var combined = independentDonorCoverage.Value;
+                var denominator = g.Select(g.Less(g.Constant(0f), combined), combined, g.Constant(1f));
+                foamMixCoverage = g.Divide(rawFoam, denominator);
+            }
+        }
         if (!appearance.ReuseOpticalTerms) Native(g, "waterAppearanceOpticalBlend", ShaderValueType.Float4, ShaderSemantic.LinearColor,
             [new("accepted", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("fallback", ShaderValueType.Float4, ShaderSemantic.LinearColor),
              new("reflection", ShaderValueType.Float4, ShaderSemantic.LinearColor), new("s", ShaderValueType.Float4), new("path", ShaderValueType.Float),
@@ -330,11 +405,15 @@ public static partial class WaterSurfaceAuthoring
             return DiagnosticColour(g, appearance.DiagnosticView, eligible, active, incident, geometricNormal,
                 confidence, fallbackValid, valid, signal, path, maximum.Expression);
         }
+        // Only the ordinary optical mix receives conditional foam. Refraction
+        // evidence, path, raw radiance callbacks and diagnostics retain Signal.w.
+        var blendSignal = foamMixCoverage is { } conditionalFoam
+            ? g.Compose(g.Components<ShaderFloat3>(signal, 0, 1, 2), conditionalFoam) : signal;
         if (appearance.ReuseOpticalTerms)
-            return SharedOpticalBlend(b, transmitted, fallbackColour, reflection, signal, path,
+            return SharedOpticalBlend(b, transmitted, fallbackColour, reflection, blendSignal, path,
                 confidence, absorption, scatter, foamColour, ior, cosine, convention, transmissionRadiance);
         return g.Divide(g.Call<ShaderFloat4>("waterAppearanceOpticalBlend", null, [ShaderValue.From(transmitted), ShaderValue.From(fallbackColour), ShaderValue.From(reflection),
-            ShaderValue.From(signal), ShaderValue.From(path), ShaderValue.From(confidence), ShaderValue.From(absorption), ShaderValue.From(scatter),
+            ShaderValue.From(blendSignal), ShaderValue.From(path), ShaderValue.From(confidence), ShaderValue.From(absorption), ShaderValue.From(scatter),
             ShaderValue.From(foamColour), ShaderValue.From(ior), ShaderValue.From(cosine), ShaderValue.From(convention),
             .. transmissionRadiance is { } additional ? new[] { ShaderValue.From(additional) } : Array.Empty<ShaderValue>()]), g.Constant(Vector4.One));
     }

@@ -198,7 +198,7 @@ public sealed partial class ColorPipelineBuilder
     {
         const int cloudPasses = 1, targetTonePasses = 1;
         int withTone = passes.Count + cloudPasses + targetTonePasses;
-        int combinedCapacity = ResourceProfile == RenderResourceProfile.Extended ? 32 : 17;
+        int combinedCapacity = CombinedCapacity;
         if (withTone > PassCapacity || withTone + images.Count + histories.Count > combinedCapacity)
             throw new ShaderBuildException(new("CLOUD_PASS_BUDGET", "error", "Insufficient capacity for one Cloud Color pass and a subsequent Target Tone pass.",
                 Source: new("<VolumetricCloudAuthoring.Build>", Symbol: prefix),

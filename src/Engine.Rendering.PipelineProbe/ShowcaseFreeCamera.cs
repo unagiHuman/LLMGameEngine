@@ -3,7 +3,7 @@ using Engine.Rendering;
 
 namespace Engine.Rendering.PipelineProbe;
 
-// A consumer snapshot owns held keys; MouseX/Y are raw counts consumed once by the host.
+// A consumer snapshot owns held keys; MouseX/Y are drag pixel deltas consumed once by the host.
 internal sealed record ShowcaseCameraInput(bool Enabled, bool Focused, bool Looking,
     int Keys, int MouseX, int MouseY);
 

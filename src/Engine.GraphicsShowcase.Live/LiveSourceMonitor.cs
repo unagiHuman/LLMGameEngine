@@ -16,7 +16,7 @@ internal sealed record LiveSourceMonitorObservation(string Mode, int MainThreadI
 
 internal sealed class LiveSourceMonitor : IDisposable
 {
-    private const int MaximumSourceBytes = 1024 * 1024;
+    private const int MaximumSourceBytes = Engine.Rendering.Live.RenderLiveCompiler.MaximumSourceBytes;
     private readonly object gate = new();
     private readonly string[] files;
     private readonly HashSet<string> watchedFiles;
@@ -38,7 +38,8 @@ internal sealed class LiveSourceMonitor : IDisposable
         bool enableEvents = true)
     {
         ArgumentNullException.ThrowIfNull(sourcePaths);
-        if (sourcePaths.Length is < 1 or > 16) throw new ArgumentException("LIVE_SOURCE_COUNT", nameof(sourcePaths));
+        if (sourcePaths.Length is < 1 or > Engine.Rendering.Live.RenderLiveCompiler.MaximumSourceFiles)
+            throw new ArgumentException("LIVE_SOURCE_COUNT", nameof(sourcePaths));
         files = sourcePaths.Select(path =>
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);

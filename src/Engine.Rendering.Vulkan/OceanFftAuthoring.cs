@@ -123,7 +123,7 @@ public sealed partial class OceanFftDefinition
     { Settings = settings; InitialSpectrum = texture; SeedCoefficientScale = seedCoefficientScale; this.coefficients = coefficients.ToArray(); Shader = shader; Time = time; Bounds = bounds; HeightBound = heightBound; HorizontalDisplacementLipschitzBound = horizontalDisplacementLipschitzBound; }
     public RenderShaderDefinition WithTime(float seconds)
     { OceanWaveAuthoring.ValidateTime(seconds); return Shader.WithParameter(Time, seconds); }
-    public ForwardMesh CreateGeometry(string id) => OceanWaveAuthoring.Build(Grid, [new(Vector2.UnitX, 0f, 1f)]).CreateGeometry(id);
+    public ForwardMesh CreateGeometry(string id) => OceanWaveAuthoring.BuildUnreduced(Grid, [new(Vector2.UnitX, 0f, 1f)]).CreateGeometry(id);
 
     /// <summary>Declare bit-reversed spectral evolution, row/column radix-2 butterflies and vertex packing in ordinary public Compute.</summary>
     public OceanFftComposition Compose(RenderAuthoringComposer composer, string prefix, string meshId)

@@ -15,6 +15,8 @@ param(
     [switch]$FreeCamera,
     [ValidateSet('CompilerJson','CompactJson')][string]$ReflectionEncoding = 'CompilerJson',
     [string]$CookCacheDirectory,
+    [string]$PipelineCacheDirectory,
+    [switch]$NoFrameTimings,
     [switch]$Profile,
     [switch]$ShadowDiagnostic,
     [ValidateSet('Off','Physical','Coastal')][string]$AirMode = 'Coastal',
@@ -26,6 +28,7 @@ param(
     [ValidateSet('Auto','Legacy','Microfacet')][string]$SolarReflection = 'Auto',
     [ValidateSet('Off','Curved','Breaking','Continuous')][string]$SurfPacket = 'Off',
     [ValidateSet('Auto','On','Off')][string]$WaterlineClumps = 'Auto',
+    [ValidateSet('Cohort','Legacy')][string]$FoamLifecycle = 'Cohort',
     [ValidateSet('Legacy','Coherent','Bands')][string]$FineWaveQuality = 'Bands',
     [ValidateSet('Auto','Virtual','Grid')][string]$GeometryDetail = 'Auto',
     [ValidateSet('Fixed','CameraHeightfield','CameraLod','CoastalParametric')][string]$GeometryGrid = 'Fixed',
@@ -35,7 +38,7 @@ param(
     [ValidateSet('Auto','Mean','Gradient')][string]$FoamDeformation = 'Auto',
     [ValidateSet('Legacy','Psf')][string]$LensMode = 'Psf',
     [ValidateSet('Low','Balanced','High')][string]$LensQuality = 'Low',
-    [ValidateSet('Static','Moving')][string]$CameraMotion = 'Moving',
+    [ValidateSet('Static','Moving','DistanceReview')][string]$CameraMotion = 'Moving',
     [ValidateSet('Clearwater','Scene')][string]$ReferenceView = 'Scene',
     [ValidateSet('ClearDay','GoldenHour','CoastalDay')][string]$LightingPreset = 'ClearDay',
     [ValidateSet('Reference','Legacy')][string]$CoastalQuality = 'Reference',
@@ -111,6 +114,7 @@ if (-not (Test-Path -LiteralPath $tidalManifest -PathType Leaf)) { throw 'The se
 $tidalArgs = @('--watch','--live-source',$tidalManifest,'--output',$OutputDirectory)
 if ($FreeCamera) { $tidalArgs += @('--free-camera','true') }
 if ($CookCacheDirectory) { $tidalArgs += @('--cook-cache',[IO.Path]::GetFullPath($CookCacheDirectory)) }
+if ($PipelineCacheDirectory) { $tidalArgs += @('--pipeline-cache',[IO.Path]::GetFullPath($PipelineCacheDirectory)) }
 if ($SavePipeline) { $tidalArgs += @('--save-pipeline','true','--save-size','256x144') }
 if ($ReflectionEncoding -eq 'CompactJson') { $tidalArgs += @('--reflection-encoding','compact') }
 if ($Frames -gt 0) { $tidalArgs += @('--frames',[string]$Frames) }
@@ -120,7 +124,7 @@ if ($CaptureEvery -gt 0) { $tidalArgs += @('--capture-every',[string]$CaptureEve
 if ($CaptureTensors.Count -gt 0) { $tidalArgs += @('--capture-tensors',($CaptureTensors -join ',')) }
 $tidalOptions = @('ENGINE_SHOWCASE_PIPELINED_PRESENT','ENGINE_SHOWCASE_FRAME_TIMINGS','ENGINE_GPU_PROFILE_DIRECTORY',
     'TIDAL_CLOUD_RECONSTRUCTION','TIDAL_CLOUD_APPEARANCE','TIDAL_SHORE_LAYER_DIAGNOSTIC','TIDAL_WATER_DIAGNOSTIC','TIDAL_SHADOW_DIAGNOSTIC','TIDAL_AIR_MODE','TIDAL_AIR_QUALITY','TIDAL_SHADOW_FILTER','TIDAL_CLOUD_QUALITY',
-    'TIDAL_SURF_PACKET','TIDAL_WATERLINE_CLUMPS','TIDAL_SOLAR_REFLECTION','TIDAL_FINE_WAVE_QUALITY','TIDAL_GEOMETRY_DETAIL','TIDAL_GEOMETRY_GRID','TIDAL_GEOMETRY_TRACKING','TIDAL_SURFACE_TIME_MODEL','TIDAL_FOAM_TRANSPORT','TIDAL_FOAM_DEFORMATION','TIDAL_LENS_MODE','TIDAL_LENS_QUALITY','TIDAL_CAMERA_MOTION','TIDAL_REFERENCE_VIEW',
+    'TIDAL_SURF_PACKET','TIDAL_WATERLINE_CLUMPS','TIDAL_FOAM_LIFECYCLE','TIDAL_SOLAR_REFLECTION','TIDAL_FINE_WAVE_QUALITY','TIDAL_GEOMETRY_DETAIL','TIDAL_GEOMETRY_GRID','TIDAL_GEOMETRY_TRACKING','TIDAL_SURFACE_TIME_MODEL','TIDAL_FOAM_TRANSPORT','TIDAL_FOAM_DEFORMATION','TIDAL_LENS_MODE','TIDAL_LENS_QUALITY','TIDAL_CAMERA_MOTION','TIDAL_REFERENCE_VIEW',
     'TIDAL_LIGHTING_PRESET','TIDAL_COAST_QUALITY','TIDAL_FOAM_LIGHTING','TIDAL_WATER_LIGHTING','TIDAL_FOAM_SUBMERSION','TIDAL_OPTICAL_REUSE','TIDAL_GRID_COORDINATE_REUSE','TIDAL_REFRACTION_HEIGHT',
     'TIDAL_CAUSTIC_QUALITY','TIDAL_CAUSTIC_SURFACE','TIDAL_CAUSTIC_NATIVE_OUTLINING','TIDAL_REFRACTION_BOUNDARY','TIDAL_WATER_TEMPORAL','DOTNET_CLI_HOME','NUGET_PACKAGES')
 $tidalPrevious = @{}
@@ -128,7 +132,7 @@ foreach ($tidalOption in $tidalOptions) { $tidalPrevious[$tidalOption] = [Enviro
 Push-Location -LiteralPath $tidalRoot
 try {
     [Environment]::SetEnvironmentVariable('ENGINE_SHOWCASE_PIPELINED_PRESENT','1','Process')
-    [Environment]::SetEnvironmentVariable('ENGINE_SHOWCASE_FRAME_TIMINGS','1','Process')
+    [Environment]::SetEnvironmentVariable('ENGINE_SHOWCASE_FRAME_TIMINGS',$(if($NoFrameTimings){'0'}else{'1'}),'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_WATER_DIAGNOSTIC',$WaterDiagnostic,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_SHORE_LAYER_DIAGNOSTIC',$ShoreLayerDiagnostic,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_SHADOW_DIAGNOSTIC',$(if ($ShadowDiagnostic) { '1' } else { [NullString]::Value }),'Process')
@@ -141,6 +145,7 @@ try {
     [Environment]::SetEnvironmentVariable('TIDAL_SOLAR_REFLECTION',$SolarReflection,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_SURF_PACKET',$SurfPacket,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_WATERLINE_CLUMPS',$WaterlineClumps,'Process')
+    [Environment]::SetEnvironmentVariable('TIDAL_FOAM_LIFECYCLE',$FoamLifecycle,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_FINE_WAVE_QUALITY',$FineWaveQuality,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_GEOMETRY_GRID',$GeometryGrid,'Process')
     [Environment]::SetEnvironmentVariable('TIDAL_GEOMETRY_TRACKING',$GeometryTracking,'Process')
@@ -178,17 +183,24 @@ try {
     }
     $tidalExitCode = $LASTEXITCODE
     if (Test-Path -LiteralPath $OutputDirectory) {
-        [ordered]@{ schemaVersion=2; mode=$Mode; view=$View; waterDiagnostic=$WaterDiagnostic; shoreLayerDiagnostic=$ShoreLayerDiagnostic;
+        [ordered]@{ schemaVersion=3; mode=$Mode; view=$View; waterDiagnostic=$WaterDiagnostic; shoreLayerDiagnostic=$ShoreLayerDiagnostic;
             shoreLayerDiagnosticScope='Layers preserves combined final foam/Film/reflection channels. Fresh/Transported/Edge select one post-gate optical coverage into Signal.w; R=that selected coverage, G=raw geometric Film coverage, B=max(G,R). B is the selected diagnostic blend, not normal combined coverage or the exact-ID Raster override. Same clock and Camera are required for comparisons. Air/Temporal/Lens and CPU deformation correspondence are omitted in the diagnostic candidate; no stored cohort or normal-display setting is changed.';
             fixedTime=$FixedTime; animationStep=$AnimationStep; frames=$Frames; captureEvery=$CaptureEvery;
             profilingRequested=[bool]$Profile; shadowDiagnostic=[bool]$ShadowDiagnostic; airMode=$AirMode; airQuality=$AirQuality; shadowFilter=$ShadowFilter; cloudQuality=$CloudQuality; productDirectory=$ProductDirectory; shaderDirectory=$ShaderDirectory; sourceDirectory=$tidalSource;
             cloudReconstructionRequested=$CloudReconstruction;
             cloudReconstructionResolved=$(if ($CloudReconstruction -eq 'Auto') { if ($CloudAppearance -eq 'Cumulus' -or ($CloudAppearance -eq 'Auto' -and $CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface')) { 'Smooth' } else { 'Linear' } } else { $CloudReconstruction });
             cloudAppearanceRequested=$CloudAppearance; cloudAppearanceResolved=$(if ($CloudAppearance -eq 'Auto') { if ($CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface') { 'Cumulus' } else { 'Legacy' } } else { $CloudAppearance });
-            surfPacket=$SurfPacket; waterlineClumpsRequested=$WaterlineClumps; waterlineClumpsResolved=($WaterlineClumps -ne 'Off' -and $SurfPacket -eq 'Continuous' -and $Mode -eq 'Surface'); cookCacheDirectory=$(if($CookCacheDirectory){[IO.Path]::GetFullPath($CookCacheDirectory)}else{Join-Path $tidalRoot '.cache/shader-authoring-v1'}); solarReflectionRequested=$SolarReflection; solarReflectionResolved=$(if ($SolarReflection -eq 'Auto') { if ($CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface') { 'Microfacet' } else { 'Legacy' } } else { $SolarReflection });
+            surfPacket=$SurfPacket; waterlineClumpsRequested=$WaterlineClumps; waterlineClumpsResolved=$null;
+            waterlineClumpsLegacyInference=($WaterlineClumps -ne 'Off' -and $SurfPacket -eq 'Continuous' -and $Mode -eq 'Surface');
+            breakerFoamEnvironment=[Environment]::GetEnvironmentVariable('TIDAL_BREAKER_FOAM','Process');
+            foamLayerEnvironment=[Environment]::GetEnvironmentVariable('TIDAL_FOAM_LAYER','Process');
+            waterlineClumpsResolutionScope='The supplied C# Scene selects Auto. Legacy shell inference is not confirmation of rendered mesh presence; null resolved means the live report does not export that Scene property.';
+            runWrapperSha256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant();
+            cookCacheDirectory=$(if($CookCacheDirectory){[IO.Path]::GetFullPath($CookCacheDirectory)}else{Join-Path $tidalRoot '.cache/shader-authoring-v1'}); solarReflectionRequested=$SolarReflection; solarReflectionResolved=$(if ($SolarReflection -eq 'Auto') { if ($CoastalQuality -eq 'Reference' -and $Mode -eq 'Surface') { 'Microfacet' } else { 'Legacy' } } else { $SolarReflection });
             fineWaveQuality=$FineWaveQuality; geometryDetail=$GeometryDetail; surfaceTimeModelRequested=$SurfaceTimeModel;
             foamTransportRequested=$FoamTransport;
             foamDeformationRequested=$FoamDeformation;
+            foamLifecycle=$FoamLifecycle;
             surfaceTimeModelResolved=$(if ($SurfaceTimeModel -eq 'Auto') { if ($Mode -eq 'Surface' -and $CausticSurface -eq 'Rendered') { 'Spectral' } else { 'Proxy' } } else { $SurfaceTimeModel });
             lensMode=$LensMode; lensQuality=$LensQuality; cameraMotion=$CameraMotion; freeCameraRequested=[bool]$FreeCamera; referenceView=$ReferenceView;
             lightingPresetRequested=$LightingPreset; lightingPresetResolved=$(if ($ReferenceView -eq 'Clearwater') { 'ClearwaterReference' } else { $LightingPreset });
@@ -207,6 +219,8 @@ try {
                 placement='Camera only is moved offshore at X=-3.3 on the existing terrain; actual initial Eye is in live.json; centre/depth scalars are available through --inspect-source.';
                 differences='Existing sloping terrain, 53 stones, FFT/view amplitude, IBL/atmosphere, optics, materials and exposure remain Tidal Cove assets, not a Clearwater scene reproduction.'
             } } else { $null });
+            pipelineCacheDirectory=$(if($PipelineCacheDirectory){[IO.Path]::GetFullPath($PipelineCacheDirectory)}else{$null});
+            frameTimingsEnabled=(-not $NoFrameTimings);
             scope='Explicit wrapper configuration; actual Present, profiling, source hashes and recovery are in live.json';
             geometryTracking=$GeometryTracking;
             reflectionEncoding=$ReflectionEncoding; exitCode=$tidalExitCode } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'run-conditions.json') -Encoding utf8

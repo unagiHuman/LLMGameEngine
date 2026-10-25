@@ -16,16 +16,18 @@ internal sealed class LiveCpuPreparedReload : IDisposable
 
     internal LiveCpuPreparedReload(LiveReloadRequest request, LiveReloadRecord record,
         RenderLiveCandidate? candidate, PreparedRendererDeclarationRequest? rendererRequest,
-        bool requiresMainAuthoring = false)
+        bool requiresMainAuthoring = false, LiveDeclarationSnapshot? declarationSnapshot = null)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(record);
         Request = request; Record = record; this.candidate = candidate;
         RendererRequest = rendererRequest; RequiresMainAuthoring = requiresMainAuthoring;
+        DeclarationSnapshot = declarationSnapshot;
     }
 
     internal LiveReloadRequest Request { get; }
     internal LiveReloadRecord Record { get; }
     internal PreparedRendererDeclarationRequest? RendererRequest { get; private set; }
+    internal LiveDeclarationSnapshot? DeclarationSnapshot { get; private set; }
     internal RenderLiveCandidate? Candidate => candidate;
     internal bool RequiresMainAuthoring { get; }
 
@@ -36,10 +38,18 @@ internal sealed class LiveCpuPreparedReload : IDisposable
         candidate = null; return taken;
     }
 
+    internal void ReturnCandidate(RenderLiveCandidate returned)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(returned);
+        if (candidate is not null) throw new InvalidOperationException("LIVE_RELOAD_CANDIDATE_ALREADY_OWNED");
+        candidate = returned;
+    }
+
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; RendererRequest = null;
+        disposed = true; RendererRequest = null; DeclarationSnapshot = null;
         var retiring = candidate; candidate = null;
         if (retiring is null) return;
         Record.ContextToAudit ??= retiring.LoadContextWeakReference;
@@ -53,7 +63,13 @@ internal sealed record LiveReloadPreparationObservation(int MainThreadId, int Wo
     long PreparationTicks, long MaximumPreparationTicks, int RetiredContexts, long DroppedRetiredContexts,
     int CookCount, int CompilerStarts, int PersistentCacheHits, string? LastError,
     int MaximumActiveRequests = 1, int MaximumPendingRequests = 1, int MaximumReadyResults = 1,
-    long ClockFrequency = 0);
+    long ClockFrequency = 0)
+{
+    public LiveCompilerWarmupObservation? CompilerWarmup { get; init; }
+}
+
+internal sealed record LiveCompilerWarmupObservation(bool Started, bool Completed, bool Succeeded,
+    double Milliseconds, int Verifications, int CompilerStarts, string? Failure);
 
 /// <summary>A resident CPU preparation worker. It owns its cooker and only publishes one private
 /// candidate. New requests replace the latest pending record; stale results are discarded. A ready
@@ -66,6 +82,10 @@ internal sealed class LiveReloadPreparation : IDisposable
     private readonly object gate = new();
     private readonly int mainThreadId = Environment.CurrentManagedThreadId;
     private readonly string root, output, persistentCache;
+    private readonly ShaderCookReflectionEncoding reflectionEncoding;
+    private readonly bool prepareCompilerWhileIdle;
+    private LiveCompilerWarmupObservation? compilerWarmup;
+    private ShaderCookCacheSnapshot? reuseCache;
     private readonly Thread worker;
     private readonly List<WeakReference> retired = [];
     private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -79,13 +99,19 @@ internal sealed class LiveReloadPreparation : IDisposable
     private string? lastError;
 
     internal LiveReloadPreparation(string root, string outputDirectory, string? persistentCacheDirectory,
-        Func<ShaderDevelopmentCooker, LiveReloadRequest, LiveCpuPreparedReload> prepare)
+        Func<ShaderDevelopmentCooker, LiveReloadRequest, LiveCpuPreparedReload> prepare,
+        ShaderCookCacheSnapshot? initialCache = null,
+        ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson,
+        bool prepareCompilerWhileIdle = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root); ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentNullException.ThrowIfNull(prepare);
         this.root = Path.GetFullPath(root); output = Path.GetFullPath(outputDirectory);
         persistentCache = persistentCacheDirectory is null ? "" : Path.GetFullPath(persistentCacheDirectory);
         this.prepare = prepare;
+        if (!Enum.IsDefined(reflectionEncoding)) throw new ArgumentOutOfRangeException(nameof(reflectionEncoding));
+        this.reflectionEncoding = reflectionEncoding; reuseCache = initialCache;
+        this.prepareCompilerWhileIdle = prepareCompilerWhileIdle;
         worker = new Thread(Work) { IsBackground = true, Name = "Live reload CPU preparation", Priority = ThreadPriority.BelowNormal };
         if (ExecutionContext.IsFlowSuppressed()) worker.Start();
         else { using (ExecutionContext.SuppressFlow()) worker.Start(); }
@@ -132,7 +158,7 @@ internal sealed class LiveReloadPreparation : IDisposable
             ready is not null, closing, closed, requests, started, completed, taken, supersededRequests,
             discardedResults, errors, preparationTicks, maximumPreparationTicks, retired.Count,
             droppedRetiredContexts, cookCount, compilerStarts, persistentCacheHits, lastError,
-            ClockFrequency: Stopwatch.Frequency);
+            ClockFrequency: Stopwatch.Frequency) { CompilerWarmup = compilerWarmup };
     }
 
     private void Work()
@@ -141,7 +167,28 @@ internal sealed class LiveReloadPreparation : IDisposable
         try
         {
             lock (gate) workerThreadId = Environment.CurrentManagedThreadId;
-            cooker = new(root, output, persistentCache.Length == 0 ? null : persistentCache);
+            cooker = new(root, output, persistentCache.Length == 0 ? null : persistentCache, reflectionEncoding);
+            if (prepareCompilerWhileIdle)
+            {
+                bool beginWarmup;
+                lock (gate)
+                {
+                    beginWarmup = !closing && pending is null;
+                    if (beginWarmup) compilerWarmup = new(true, false, false, 0, 0, 0, null);
+                }
+                if (beginWarmup)
+                {
+                    var warmupClock = Stopwatch.StartNew(); string? failure = null;
+                    int verified = cooker.CompilerVerifications, starts = cooker.CompilerStarts;
+                    try { cooker.PrepareCompilerForDevelopment(); }
+                    catch (Exception error) { failure = Describe(error); }
+                    // Optional prewarm is not a reload failure. Valid disk-only jobs remain
+                    // usable with no installed compiler; a real miss retries its normal gate.
+                    lock (gate) compilerWarmup = new(true, true, failure is null,
+                        warmupClock.Elapsed.TotalMilliseconds, cooker.CompilerVerifications - verified,
+                        cooker.CompilerStarts - starts, failure);
+                }
+            }
             while (true)
             {
                 LiveReloadRequest request;
@@ -166,7 +213,7 @@ internal sealed class LiveReloadPreparation : IDisposable
             lock (gate)
             {
                 if (ready is not null) { DiscardUnderLock(ready); ready = null; }
-                prepare = null; active = false; closed = true; Monitor.PulseAll(gate);
+                prepare = null; reuseCache = null; active = false; closed = true; Monitor.PulseAll(gate);
             }
             completion.TrySetResult();
         }
@@ -178,9 +225,12 @@ internal sealed class LiveReloadPreparation : IDisposable
     private void PrepareAndPublish(ShaderDevelopmentCooker cooker, LiveReloadRequest request)
     {
         long begin = Stopwatch.GetTimestamp(); LiveCpuPreparedReload? result = null;
+        var cpuBegin = cooker.InspectCpuWork();
         try
         {
-            cooker.BeginJob(); result = prepare!(cooker, request);
+            cooker.BeginJob();
+            if (reuseCache is not null) cooker.RestoreCache(reuseCache);
+            result = prepare!(cooker, request);
             if (result is null || result.Request != request)
                 throw new InvalidOperationException("LIVE_RELOAD_CALLBACK_REQUEST_MISMATCH");
         }
@@ -191,7 +241,12 @@ internal sealed class LiveReloadPreparation : IDisposable
             lock (gate) lastError = failure;
             result = new(request, new() { Revision = request.Revision, Failure = failure }, null, null);
         }
+        // Only products used in this job become the next bounded seed. Unused old keys
+        // cannot consume the next job's 32 slots. No module or GPU handle is retained.
+        if (result is { Record.Failure: null }) reuseCache = cooker.ExportCache();
+        cooker.BeginJob();
         long elapsed = Stopwatch.GetTimestamp() - begin;
+        result.Record.CookCpuBegin = cpuBegin; result.Record.CookCpuReady = cooker.InspectCpuWork();
         lock (gate)
         {
             completed++; preparationTicks += elapsed; maximumPreparationTicks = Math.Max(maximumPreparationTicks, elapsed);

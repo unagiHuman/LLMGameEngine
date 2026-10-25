@@ -15,11 +15,26 @@ internal static partial class LiveShowcaseProgram
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "graphics-showcase") args = args[1..];
+        if (args.Length > 0 && args[0] == "authoring-cpu-benchmark") return LiveAuthoringCpuBenchmark.Run(args[1..]);
+        if (args.Length == 5 && args[0] == "cook-product-reuse-check" && args[1] == "--output" && args[3] == "--fixture") return LiveCookProductReuseChecks.Run(args[2], args[4]);
+        if (args.Length == 5 && args[0] == "cook-dependency-reuse-check" && args[1] == "--output" && args[3] == "--fixture") return LiveCookDependencyReuseChecks.Run(args[2], args[4]);
+        if (args.Length == 5 && args[0] == "reload-latency-check" && args[1] == "--output" && args[3] == "--fixture") return LiveReloadLatencyChecks.Run(args[2], args[4]);
+        if (args.Length == 3 && args[0] == "module-load-check" && args[1] == "--output") return LiveModuleLoadChecks.Run(args[2]);
         if (args is ["free-camera-check"]) return CheckFreeCamera();
+        if (args.Length == 3 && args[0] == "session-generation-check" && args[1] == "--output") return LiveSessionGenerationChecks.Run(args[2]);
+        if (args.Length == 3 && args[0] == "session-ui-check" && args[1] == "--output") return LiveSessionUiChecks.Run(args[2]);
+        if (args.Length == 3 && args[0] == "component-inspection-check" && args[1] == "--output") return LiveComponentInspectorChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "compiler-check" && args[1] == "--output") return LiveCompilerChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "source-monitor-check" && args[1] == "--output") return LiveSourceMonitorChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "completion-wait-check" && args[1] == "--output") return LiveCompletionWaitChecks.Run(args[2]);
         if (args.Length == 3 && args[0] == "reload-preparation-check" && args[1] == "--output") return LiveReloadPreparationChecks.Run(args[2]);
+        if (args.Length == 3 && args[0] == "declaration-delta-check" && args[1] == "--output") return LiveDeclarationDeltaChecks.Run(args[2]);
+        if (args.Length == 3 && args[0] == "structural-preparation-check" && args[1] == "--output") return LiveStructuralPreparationChecks.Run(args[2]);
+        if (args.Length == 7 && args[0] == "color-shader-replacement-check" && args[1] == "--output"
+            && args[3] == "--before" && args[5] == "--after") return LiveColorShaderReplacementChecks.Run(args[2], args[4], args[6]);
+        if (args.Length == 3 && args[0] == "comparison-session-check" && args[1] == "--output") return LiveComparisonSessionChecks.Run(args[2]);
+        if (args.Length == 3 && args[0] == "report-publication-check" && args[1] == "--output") return LiveReportPublicationChecks.Run(args[2]);
+        if (args.Length == 5 && args[0] == "shader-cook-snapshot-check" && args[1] == "--output" && args[3] == "--fixture") return LiveShaderCookSnapshotChecks.Run(args[2], args[4]);
         if (args.Contains("--consumer")) return args.Contains("--inspect-source") ? 2 : GraphicsShowcase.Run(args);
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
@@ -56,6 +71,8 @@ internal static partial class LiveShowcaseProgram
         Process? child = null; Task<string>? childError = null; LiveRenderOwner? active = null; RenderLiveCandidate? module = null;
         var rejectedOwners = new List<LiveRenderOwner>();
         var presentationState = new LivePresentationState(renderThreadEnabled || Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_PIPELINED_PRESENT") == "1");
+        var preview = new LiveComparisonSession(output);
+        presentationState.Session = preview;
         report.PresentationSchedulingMode = renderThreadEnabled ? "render-thread-fifo-two" : presentationState.Pipelined ? "fifo-two-synchronous-gpu-draw" : "synchronous";
         report.MaximumPendingFrames = presentationState.MaximumPendingFrames;
         bool observeFrames = Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_FRAME_TIMINGS") == "1";
@@ -112,12 +129,18 @@ internal static partial class LiveShowcaseProgram
             if (initial.ContextToAudit is not null) retired.Add(initial.ContextToAudit);
             if (!initial.Applied || module is null || active is null) throw new InvalidOperationException(initial.Failure);
             report.Revision = 1;
+            PublishComponentInspection(output, report, initial);
+            report.SessionUi = new(); report.SessionUi.Refresh(preview, report);
             report.GpuProfilingEnabled = active.IsGpuProfilingEnabled;
             report.DeferredFrameSubmissionMode = active.DeferredFrameSubmissionMode;
             report.MainThreadId = Environment.CurrentManagedThreadId;
             report.RenderThread = renderHost?.Inspect();
             if (renderHost is not null && Environment.GetEnvironmentVariable("ENGINE_SHOWCASE_LEGACY_BACKGROUND_RELOAD") != "1")
-                backgroundReload = new(root, output, cache, compiler, paths, settings, effects, capabilities, driverCache, finiteReference, source.Files);
+            {
+                backgroundReload = new(root, output, cache, compiler, paths, settings, effects, capabilities, driverCache, finiteReference, source.Files,
+                    cooker.ExportCache(), cooker.ReflectionEncoding);
+                cooker.BeginJob(); // Returned packages stay owned; the worker now holds the bounded reuse seed.
+            }
             report.ReloadPreparationMode = backgroundReload is null ? "main-synchronous" : "resident-cpu-private-gpu";
             var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -133,7 +156,8 @@ internal static partial class LiveShowcaseProgram
             var ready = Read(child); if (ready.Kind != "ready") throw new IOException("LIVE_READY"); report.Window = ready.Window;
             presentationState.AcceptCameraInput(ready.CameraInput);
             var freeCamera = new ShowcaseFreeCamera();
-            string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0;
+            string observed = initialFingerprint, attempted = initialFingerprint; long changedAt = 0, nextPoll = 0, nextComponentPoll = 0;
+            string componentShowRequest = Path.Combine(output, "component-inspector.show.request");
             long forcedRefresh = 0;
             var clock = Stopwatch.StartNew(); double last = 0; float animation = 0; LiveReloadRecord? pendingPresent = null;
             ForwardCamera? previousCamera = null;
@@ -153,6 +177,13 @@ internal static partial class LiveShowcaseProgram
                 long loopStart = observeFrames ? Stopwatch.GetTimestamp() : 0;
                 int gc0=observeFrames?GC.CollectionCount(0):0,gc1=observeFrames?GC.CollectionCount(1):0,gc2=observeFrames?GC.CollectionCount(2):0;
                 if (File.Exists(Path.Combine(output, "close.request"))) break;
+                if (clock.ElapsedMilliseconds >= nextComponentPoll)
+                {
+                    nextComponentPoll = clock.ElapsedMilliseconds + 250;
+                    if (File.Exists(componentShowRequest))
+                    { File.Delete(componentShowRequest); report.ComponentInspectorShowPending = true; }
+                    ReadSessionUiRequests(output, report);
+                }
                 SendReadyDraws(child, presentationState, report, observeFrames);
                 CompleteReadyAcknowledgements(presentationState, report, startup, observeFrames);
                 long pumpDone=observeFrames?Stopwatch.GetTimestamp():0;
@@ -172,7 +203,27 @@ internal static partial class LiveShowcaseProgram
                 }
                 if (presentationState.CloseRequested) break;
                 double now = clock.Elapsed.TotalSeconds; float cameraDelta = (float)Math.Min(.1, now - last);
-                if (!presentationState.Paused) animation += animationStep ?? cameraDelta; last = now;
+                if (!presentationState.Paused && !preview.Paused) animation += animationStep ?? cameraDelta; last = now;
+                preview.Advance(animationStep ?? cameraDelta, presentationState.Paused);
+                if (presentationState.SessionCommands.TryDequeue(out var uiCommand))
+                {
+                    DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+                    bool accepted = preview.ProcessRequest(new(uiCommand.Id, uiCommand.ExpectedRevision, uiCommand.Command,
+                        uiCommand.Name, uiCommand.Other, uiCommand.Time, uiCommand.StartTime, uiCommand.StepSeconds, uiCommand.WarmupFrames),
+                        preview.Elapsed(fixedTime ?? animation), previousCamera ?? active!.Declaration?.Request.Frame.Scene.Camera ?? ForwardCamera.Game,
+                        report.Revision, module!.SourceSha256, active!.ResetTemporalHistory,
+                        module.Instance is IRenderLivePreviewReplay replayModule ? replayModule.ResetPreview : null, active!.InspectColorHistory);
+                    RefreshSessionCommandUi(preview, report, presentationState, accepted ? uiCommand.Command : null);
+                }
+                if (File.Exists(Path.Combine(output, "session.request.json")) && !preview.Busy
+                    && report.SessionUi!.PendingCommandId is null)
+                {
+                    DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
+                    bool accepted = preview.TryProcess(preview.Elapsed(fixedTime ?? animation), previousCamera ?? active!.Declaration?.Request.Frame.Scene.Camera ?? ForwardCamera.Game,
+                        report.Revision, module!.SourceSha256, active!.ResetTemporalHistory,
+                        module!.Instance is IRenderLivePreviewReplay replayModule ? replayModule.ResetPreview : null, active!.InspectColorHistory);
+                    RefreshSessionCommandUi(preview, report, presentationState, accepted ? preview.LastAcceptedCommand : null);
+                }
                 long watcherStart=observeFrames?Stopwatch.GetTimestamp():0;
                 bool requestRefresh = TakeRequest(output, "reload.request");
                 if (requestRefresh) forcedRefresh = sourceMonitor.RequestRefresh();
@@ -194,33 +245,37 @@ internal static partial class LiveShowcaseProgram
                         backgroundReload?.Invalidate(current);
                         observed = current; changedAt = clock.ElapsedMilliseconds;
                     }
-                    if (forced || forcedRefresh == 0 && (current != attempted || backgroundReload?.NeedsRequest == true) && clock.ElapsedMilliseconds - changedAt >= 150)
+                    if (!preview.Busy && (forced || forcedRefresh == 0 && (current != attempted || backgroundReload?.NeedsRequest == true) && clock.ElapsedMilliseconds - changedAt >= 150))
                     {
                         if (backgroundReload is null) DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
                         forcedRefresh = 0;
                         attempted = current;
                         if (backgroundReload is not null)
-                            backgroundReload.Request(new(current, fixedTime ?? animation, report.Revision + 1, sourceVersion.CompletedRequest), report.Frames);
+                            backgroundReload.Request(new(current, preview.Elapsed(fixedTime ?? animation), report.Revision + 1, sourceVersion.CompletedRequest), report.Frames);
                         else
                         {
-                        var result = Reload(renderHost, compiler, cooker, paths, settings, effects, capabilities, driverCache, fixedTime ?? animation,
+                        var result = Reload(renderHost, compiler, cooker, paths, settings, effects, capabilities, driverCache, preview.Elapsed(fixedTime ?? animation),
                             report.Revision + 1, output, finiteReference, savePipeline, saveSettings, child, ref module, ref active, retired, rejectedOwners, report);
                         report.Reloads.Add(result); if (result.Applied) report.Revision++;
+                        PublishComponentInspection(output, report, result);
+                        report.SessionUiNeedsRefresh = true;
                         if (result.Applied) pendingPresent = result;
                         Save(output, report);
                         Console.Error.WriteLine($"[live] {(result.Applied ? "applied" : "retained")}: C# {result.CompileMilliseconds:F1} ms, total {result.TotalMilliseconds:F1} ms; {result.Failure}");
                         }
                     }
                 }
-                if (backgroundReload is not null)
+                if (backgroundReload is not null && !preview.Busy)
                 {
                     retired.AddRange(backgroundReload.Service.TakeRetiredContexts());
                     var result = PumpBackgroundReload(backgroundReload, renderHost!, compiler, cooker, paths, settings, effects, capabilities, driverCache,
-                        fixedTime ?? animation, output, finiteReference, savePipeline, saveSettings, child, presentationState, startup, observeFrames,
+                        preview.Elapsed(fixedTime ?? animation), output, finiteReference, savePipeline, saveSettings, child, presentationState, startup, observeFrames,
                         ref module, ref active, retired, rejectedOwners, report);
                     if (result is not null)
                     {
                         report.Reloads.Add(result); if (result.Applied) { report.Revision++; pendingPresent = result; }
+                        PublishComponentInspection(output, report, result);
+                        report.SessionUiNeedsRefresh = true;
                         Save(output, report);
                     }
                 }
@@ -230,21 +285,30 @@ internal static partial class LiveShowcaseProgram
                 presentationState.RequestedCapture = false;
                 long firstNewPresentStart = pendingPresent is null ? 0 : Stopwatch.GetTimestamp();
                 long inputStart=observeFrames?Stopwatch.GetTimestamp():0;
-                var scene = module!.Instance.Frame(fixedTime ?? animation);
+                float frameTime = preview.Elapsed(fixedTime ?? animation);
+                if (report.SessionUiNeedsRefresh) { report.SessionUi!.Refresh(preview, report); report.SessionUiNeedsRefresh = false; }
+                report.SessionUiClock = frameTime;
+                report.SessionUiPaused = preview.Paused || presentationState.Paused;
+                report.SessionUiBusy = preview.Busy;
+                report.SessionUiNow = clock.ElapsedMilliseconds;
+                var scene = module!.Instance.Frame(frameTime);
                 bool wasFree = freeCamera.Enabled;
                 var cameraInput = presentationState.TakeCameraInput();
-                var viewCamera = freeCamera.Apply(scene.Camera, cameraInput, cameraDelta);
-                if (freeCamera.Enabled) scene = scene.WithCamera(viewCamera, preserveDirectionalShadowSelection: true);
+                var inputCamera = freeCamera.Apply(scene.Camera, preview.Busy ? null : cameraInput, cameraDelta);
+                var viewCamera = preview.Camera(preview.UseAuthoredCamera ? scene.Camera : inputCamera);
+                if (freeCamera.Enabled || viewCamera != scene.Camera) scene = scene.WithCamera(viewCamera, preserveDirectionalShadowSelection: true);
                 if (wasFree != freeCamera.Enabled) scene = scene.WithTemporalReset("showcase-camera-mode");
                 if (module.Instance is IRenderLiveView viewModule) viewModule.SetViewCamera(viewCamera);
-                report.FreeCameraEnabled = freeCamera.Enabled;
+                report.FreeCameraEnabled = freeCamera.Enabled && !preview.HasCameraOverride;
                 report.FreeCameraInputChangedFrames = freeCamera.ChangedFrames;
                 report.FreeCameraInputPackets = presentationState.CameraInputPackets;
                 report.FreeCameraMouseCounts = [presentationState.CameraMouseX, presentationState.CameraMouseY];
                 report.CameraDependentModule = module.Instance is IRenderLiveView;
-                var updates = CollectParameters(module.Instance, fixedTime ?? animation);
+                var updates = CollectParameters(module.Instance, frameTime);
                 foreach(var update in updates)valueUpdateModes.Add(update.Values.ValueUpdateMode);
                 var camera = scene.Camera;
+                var sessionCapture = preview.CaptureForFrame(report.Revision, module.SourceSha256, camera);
+                capture |= sessionCapture is not null;
                 if(previousCamera is not null&&(previousCamera.ViewProjection!=camera.ViewProjection||previousCamera.Eye!=camera.Eye))report.CameraChangedFrames++;
                 previousCamera=camera;
                 if(sequence==1)report.InitialCameraPose=ObserveCamera(camera);
@@ -253,15 +317,16 @@ internal static partial class LiveShowcaseProgram
                 var owner = active!;
                 long submitStart=observeFrames?Stopwatch.GetTimestamp():0;
                 var completion = owner.Submit(scene, module.Instance.SceneId, sequence, updates, legacySceneInput);
+                preview.Submitted();
                 long submitReturned=observeFrames?Stopwatch.GetTimestamp():0;
                 report.ParameterUpdates += updates.Length;
                 presentationState.PendingDraws.Enqueue(new(owner, completion, report.Revision, capture, loopStart,
-                    inputReady, pendingPresent, firstNewPresentStart){HostWork=observeFrames?new(inputStart,submitStart,submitReturned,pumpDone-loopStart,pressureDone-pumpDone,watcherDone-watcherStart,
+                    inputReady, pendingPresent, firstNewPresentStart){SessionCapture=sessionCapture,HostWork=observeFrames?new(inputStart,submitStart,submitReturned,pumpDone-loopStart,pressureDone-pumpDone,watcherDone-watcherStart,
                         GC.CollectionCount(0)-gc0,GC.CollectionCount(1)-gc1,GC.CollectionCount(2)-gc2):null});
                 pendingPresent = null;
                 report.PeakPendingFrames = Math.Max(report.PeakPendingFrames, presentationState.OutstandingFrames);
                 SendReadyDraws(child, presentationState, report, observeFrames);
-                if (!presentationState.Pipelined)
+                if (!presentationState.Pipelined || preview.Busy)
                     DrainPendingPresentations(child, presentationState, report, startup, observeFrames);
                 if (presentationState.SaveRequested)
                 {
@@ -428,7 +493,7 @@ internal static partial class LiveShowcaseProgram
         candidate = null; renderer = null; var total = Stopwatch.StartNew();
         var result = compiler.Compile(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("live-" + revision))));
         var compilation = new LiveCompileObservation(result.Succeeded, revision, result.SourceSha256, result.CompileMilliseconds,
-            result.InstantiationMilliseconds, result.EmitReused, result.Diagnostics);
+            result.InstantiationMilliseconds, result.EmitReused, result.Diagnostics) { ModuleLoadTiming = result.ModuleLoadTiming };
         string compileFile = Path.Combine(output, "live-compile.json");
         File.WriteAllText(compileFile + ".pending", JsonSerializer.Serialize(compilation, LiveJson.Default.LiveCompileObservation) + "\n");
         File.Move(compileFile + ".pending", compileFile, true);
@@ -437,24 +502,36 @@ internal static partial class LiveShowcaseProgram
             Console.Error.WriteLine($"{diagnostic.File}({diagnostic.Line},{diagnostic.Column}): {diagnostic.Code}: {diagnostic.Message}");
         var record = new LiveReloadRecord { Revision = revision, CompileMilliseconds = result.CompileMilliseconds,
             SourceSha256 = result.SourceSha256, EmitReused = result.EmitReused, Diagnostics = result.Diagnostics,
-            InstantiationMilliseconds = result.InstantiationMilliseconds, ContextToAudit = result.RejectedLoadContext };
-        int cook = cooker.CookCount, starts = cooker.CompilerStarts, hits = cooker.PersistentCacheHits;
+            InstantiationMilliseconds = result.InstantiationMilliseconds, ContextToAudit = result.RejectedLoadContext,
+            ModuleLoadTiming = result.ModuleLoadTiming };
+        int cook = cooker.CookCount, starts = cooker.CompilerStarts, hits = cooker.PersistentCacheHits, memoryHits = cooker.CacheHits;
         try
         {
             if (!result.Succeeded || result.Candidate is null) { record.Failure = "RENDER_LIVE_COMPILE"; return record; }
             candidate = result.Candidate;
             var scene = candidate.Instance.Frame(elapsed);
+            record.CookCpuBegin = cooker.InspectCpuWork();
             cooker.BeginJob(); var stage = Stopwatch.StartNew();
             var profile=(candidate.Instance as IRenderLiveTargetProfile)?.Profile??RenderTargetProfile.WindowsDeferred;
             var build = new RenderAuthoringJob(cooker).Build(candidate.Instance.Compose, profile, capabilities, defaultSurface: paths.MaterialPackage!.Fragment);
             record.AuthoringMilliseconds = stage.Elapsed.TotalMilliseconds;
+            record.AuthoringCpuTiming = build.CpuTiming; record.CookCpuAfterBuild = cooker.InspectCpuWork();
+            record.ShaderInspections = build.ShaderInspections; record.AuthoringDiagnostics = build.Diagnostics;
             if (!build.Succeeded) throw new RenderContractException(string.Join("\n", build.Diagnostics.Select(d => d.Code + ": " + d.Message)));
             stage.Restart();
             renderer = LiveRenderOwner.Create(renderHost, paths with { MaterialPrograms = build.MaterialPrograms }, settings, effects with { ColorPipeline = build.RequirePlan() },
-                gpuPresentation: true, pipelineCacheDirectory: driverCache);
+                gpuPresentation: true, pipelineCacheDirectory: driverCache, profileInitialization: true);
             record.RendererMilliseconds = stage.Elapsed.TotalMilliseconds; stage.Restart();
+            record.RendererInitializationTimings = renderer.InitializationTimings();
+            record.DriverPipelineCache = renderer.DriverPipelineCacheObservation();
             if (candidate.Instance is IRenderLiveView viewModule) viewModule.SetViewCamera(scene.Camera);
             ApplyParameters(candidate.Instance, renderer, elapsed);
+            if (candidate.Instance is IRenderLiveDeltaModule)
+                renderer.Declaration = LiveDeclarationDelta.Capture(new(new(paths with { MaterialPrograms = build.MaterialPrograms }, settings,
+                effects with { ColorPipeline = build.RequirePlan() }, gpuPresentation: true,
+                profileInitialization: true, pipelineCacheDirectory: driverCache),
+                new(scene, candidate.Instance.SceneId, 1, CollectParameters(candidate.Instance, elapsed)),
+                Path.Combine(Path.GetDirectoryName(effects.EffectsCompute)!, "finite-validation.comp.spv"), finiteReference));
             renderer.DrawComposition(scene, candidate.Instance.SceneId);
             RenderContractException? finiteFailure = null;
             try { renderer.ValidatePipelineFiniteOutputs(Path.Combine(Path.GetDirectoryName(effects.EffectsCompute)!, "finite-validation.comp.spv")); }
@@ -493,6 +570,13 @@ internal static partial class LiveShowcaseProgram
         catch (Exception error)
         {
             record.Failure = error.ToString();
+            if(error is RenderContractException { Code: "GRAPH_BOUNDS" })
+            {
+                var bounds=new Dictionary<string,int>(StringComparer.Ordinal);
+                foreach(var key in new[]{"resourceCount","resourceLimit","passCount","passLimit"})
+                    if(error.Data[key] is int value)bounds.Add(key,value);
+                if(bounds.Count>0)record.Failure+="\nCompleted graph bounds: "+string.Join(", ",bounds.Select(p=>p.Key+"="+p.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            }
             record.OwnedPipelineCapacity ??= error.Data[DevelopmentPipelinePackage.DeferredCapacityDiagnosticKey]
                 as DevelopmentDeferredPipelineCapacity;
             try { renderer?.Dispose(); record.RejectedTeardown = renderer?.Resources(); }
@@ -511,6 +595,7 @@ internal static partial class LiveShowcaseProgram
         {
             record.CookCount = cooker.CookCount - cook; record.CompilerStarts = cooker.CompilerStarts - starts;
             record.PersistentCacheHits = cooker.PersistentCacheHits - hits; record.TotalMilliseconds = total.Elapsed.TotalMilliseconds;
+            record.MemoryCacheHits = cooker.CacheHits - memoryHits;
         }
         return record;
     }
@@ -645,6 +730,7 @@ internal static partial class LiveShowcaseProgram
         state.Pending.Dequeue(); if (state.Pending.Count == 0) state.LastReplyRead = null;
         state.Paused = presented.Paused; state.RequestedCapture |= presented.Capture; state.CloseRequested |= presented.Close;
         state.AcceptCameraInput(presented.CameraInput);
+        AcceptSessionUiCommand(state, report, presented.SessionCommand, pending.Frame.Sequence);
         state.PendingAcknowledgements.Enqueue(new(pending, reply, acknowledgement){ProcessingStartedTicks=processingStart,AcknowledgementRequestedTicks=acknowledgementStart});
         CompleteReadyAcknowledgements(state, report, startup, observeFrames);
         if (state.PendingAcknowledgements.Count >= 2)
@@ -664,6 +750,14 @@ internal static partial class LiveShowcaseProgram
         var pending = accepted.Pending; var reply = accepted.Reply; var presented = reply.Message;
         state.PendingAcknowledgements.Dequeue();
         report.Frames = pending.Frame.Sequence; report.Present = presented.Present;
+        if (presented.Window is not null) { report.Window = presented.Window; state.SaveRequested = true; }
+        report.SessionUi!.ObserveWindow(presented.Window?.SessionWindow, pending.Frame.Sequence);
+        if (presented.SessionUiTest is { } test)
+        {
+            report.SessionUiTestResults ??= [];
+            if (report.SessionUiTestResults.Count >= 64) throw new InvalidDataException("LIVE_SESSION_UI_TEST_RESULT_CAPACITY");
+            report.SessionUiTestResults.Add(test); state.SaveRequested = true;
+        }
         if (observeFrames && report.FrameTimings!.Count < report.FrameTimingCapacity)
             report.FrameTimings.Add(new(pending.Frame.Sequence, pending.LoopStartTicks, pending.InputReadyTicks,
                 pending.DrawCompleteTicks, acknowledgement, pending.Capture, pending.Revision) {
@@ -690,6 +784,13 @@ internal static partial class LiveShowcaseProgram
             report.CapturePath = presented.CapturePath; report.CaptureRevision = pending.Revision;
             state.SaveRequested = true;
         }
+        if (pending.SessionCapture is { } sessionCapture)
+        {
+            state.Session!.Complete(sessionCapture, pending.Frame.Sequence, presented.CapturePath, pending.SessionGenerationFailure);
+            report.SessionCaptures = state.Session.CompletedCaptures;
+            report.SessionUiNeedsRefresh = true;
+            state.SaveRequested = true;
+        }
     }
     private static void DrainPendingPresentations(Process child, LivePresentationState state, LiveShowcaseReport report,
         Stopwatch startup, bool observeFrames)
@@ -714,17 +815,32 @@ internal static partial class LiveShowcaseProgram
         if (mapped is null || mapped.HostMappedBytes != 0 || mapped.Copies.Length != 0)
             throw new InvalidOperationException("LIVE_NORMAL_READBACK");
         long sendStart=observeFrames?Stopwatch.GetTimestamp():0;
-        Write(child, new("frame", Frame: completed.Frame, Capture: draw.Capture));
+        var inspector = TakeComponentInspectorUpdate(report);
+        var ui = report.SessionUi!;
+        var sessionState = ui.Take(report.SessionUiNow, report.SessionUiClock, report.SessionUiPaused, report.SessionUiBusy,
+            report.Window?.SessionWindow?.Visible == true);
+        bool showSession = ui.ShowPending; ui.ShowPending = false;
+        var sessionTest = ui.TestPending; ui.TestPending = null;
+        Write(child, new("frame", Frame: completed.Frame, Capture: draw.Capture) {
+            ComponentInspectorText = inspector.Text, ShowComponentInspector = inspector.Show,
+            SessionState = sessionState, ShowSessionWindow = showSession, SessionUiTestAction = sessionTest });
         long sent = observeFrames ? Stopwatch.GetTimestamp() : 0;
         Task<LivePresentationReply>? replyRead = null;
         if (state.Pipelined)
             state.LastReplyRead = replyRead = ReadPresentationAsync(child, state.LastReplyRead);
+        var sessionCapture = draw.SessionCapture;
+        string? sessionGenerationFailure = null;
+        if (sessionCapture?.GenerationSnapshot is not null)
+        {
+            try { sessionCapture = LiveComparisonSession.AttachCaptureGenerations(sessionCapture, draw.Owner.InspectColorHistory(), completed.Frame.Sequence); }
+            catch (RenderContractException error) { sessionGenerationFailure = error.Code; }
+        }
         state.Pending.Enqueue(new(draw.Owner, completed.Frame, draw.Revision, draw.Capture, draw.LoopStartTicks,
             draw.InputReadyTicks, observeFrames ? completed.CompletedTicks : 0, sent, state.Pending.Count + 1,
             draw.FirstNewPresent, draw.FirstNewPresentStartTicks, replyRead)
             { EnqueuedTicks = completed.EnqueuedTicks, RenderStartedTicks = completed.StartedTicks,
                 Temporal = completed.Temporal,Execution=completed.Execution,Publication=completed.Publication,HostWork=draw.HostWork,FrameSendStartedTicks=sendStart,
-                MainAdoptStartedTicks=adoptStarted,MainAdoptedTicks=adopted });
+                MainAdoptStartedTicks=adoptStarted,MainAdoptedTicks=adopted,SessionCapture=sessionCapture,SessionGenerationFailure=sessionGenerationFailure });
         state.PendingDraws.Dequeue();
         report.CompletedGpuFrames++;
     }
@@ -754,6 +870,8 @@ internal static partial class LiveShowcaseProgram
         internal int OutstandingFrames => Pending.Count + PendingDraws.Count;
         internal Task<LivePresentationReply>? LastReplyRead;
         internal bool Paused, RequestedCapture, CloseRequested, SaveRequested;
+        internal LiveComparisonSession? Session;
+        internal readonly Queue<ShowcaseSessionCommand> SessionCommands = new(4);
         private ShowcaseCameraInput? cameraInput;
         internal long CameraInputPackets, CameraMouseX, CameraMouseY;
         internal void AcceptCameraInput(ShowcaseCameraInput? next)
@@ -779,7 +897,7 @@ internal static partial class LiveShowcaseProgram
         LivePresentationReply Reply, Task<long> Completed){internal long ProcessingStartedTicks{get;init;}internal long AcknowledgementRequestedTicks{get;init;}}
     private readonly record struct LivePendingDraw(LiveRenderOwner Owner, Task<RenderFrameCompletion> Completion,
         long Revision, bool Capture, long LoopStartTicks, long InputReadyTicks,
-        LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks){internal LiveHostFrameWork? HostWork{get;init;}}
+        LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks){internal LiveHostFrameWork? HostWork{get;init;} internal LiveSessionCapture? SessionCapture{get;init;}}
     private readonly record struct LivePendingPresentation(LiveRenderOwner Owner, SharedGpuFrame Frame, long Revision, bool Capture,
         long LoopStartTicks, long InputReadyTicks, long DrawCompleteTicks, long FrameSentTicks, int PendingFramesAtSend,
         LiveReloadRecord? FirstNewPresent, long FirstNewPresentStartTicks, Task<LivePresentationReply>? ReplyRead)
@@ -793,32 +911,66 @@ internal static partial class LiveShowcaseProgram
         internal long FrameSendStartedTicks{get;init;}
         internal long MainAdoptStartedTicks{get;init;}
         internal long MainAdoptedTicks{get;init;}
+        internal LiveSessionCapture? SessionCapture{get;init;}
+        internal string? SessionGenerationFailure{get;init;}
     }
     private static void Save(string output, LiveShowcaseReport report)
     {
-        string file = Path.Combine(output, "live.json"), pending = file + ".pending";
-        File.WriteAllText(pending, JsonSerializer.Serialize(report, LiveJson.Default.LiveShowcaseReport) + "\n"); File.Move(pending, file, true);
+        _ = LiveReportPublication.Publish(Path.Combine(output, "live.json"),
+            JsonSerializer.Serialize(report, LiveJson.Default.LiveShowcaseReport) + "\n");
     }
 }
 
 internal sealed record LiveSources(string Type, string[] Files);
 internal sealed record LiveCompileObservation(bool Succeeded, long CandidateRevision, string SourceSha256,
-    double CompileMilliseconds, double InstantiationMilliseconds, bool EmitReused, RenderLiveDiagnostic[] Diagnostics);
+    double CompileMilliseconds, double InstantiationMilliseconds, bool EmitReused, RenderLiveDiagnostic[] Diagnostics)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RenderLiveModuleLoadTiming? ModuleLoadTiming { get; init; }
+}
 internal sealed class LiveReloadRecord
 {
+    [JsonIgnore] public RenderAuthoredShaderInspection[] ShaderInspections { get; set; } = [];
+    [JsonIgnore] public RenderingAuthoringDiagnostic[] AuthoringDiagnostics { get; set; } = [];
+    public string ChangeKind { get; set; } = "full-candidate";
+    public bool RendererReused { get; set; }
+    public string GpuValidationMode { get; set; } = "full-output-domain";
     public string PreparationMode { get; set; } = "main-synchronous";
     public string? PreparationReason { get; set; }
     public int PreparationThreadId { get; set; }
     public long OldPlayFramesDuringPreparation { get; set; }
     public double MainSwitchMilliseconds { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LiveMainSwitchTiming? MainSwitchTiming { get; set; }
+    public double DeclarationPreparationMilliseconds { get; set; }
+    public double DeclarationClassificationWarmupMilliseconds { get; set; }
+    public double PreparedExternalValidationMilliseconds { get; set; }
+    public double IncrementalPreflightMilliseconds { get; set; }
+    public int IncrementalDrainCount { get; set; }
     public long Revision { get; set; }
     public bool Applied { get; set; }
     public string SourceSha256 { get; set; } = "";
     public bool EmitReused { get; set; }
     public double CompileMilliseconds { get; set; }
     public double InstantiationMilliseconds { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RenderLiveModuleLoadTiming? ModuleLoadTiming { get; set; }
     public double AuthoringMilliseconds { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RenderAuthoringCpuTiming? AuthoringCpuTiming { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderCookCpuObservation? CookCpuBegin { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderCookCpuObservation? CookCpuAfterBuild { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShaderCookCpuObservation? CookCpuReady { get; set; }
     public double RendererMilliseconds { get; set; }
+    public RendererInitializationTiming[] RendererInitializationTimings { get; set; } = [];
+    public DriverPipelineCacheObservation? DriverPipelineCache { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ColorShaderReplacementResult? ColorShaderReplacement { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ColorShaderReplacementReason { get; set; }
     public double GpuValidationMilliseconds { get; set; }
     public double FiniteReferenceMilliseconds { get; set; }
     public bool FiniteReferenceMatched { get; set; }
@@ -828,6 +980,7 @@ internal sealed class LiveReloadRecord
     public int CookCount { get; set; }
     public int CompilerStarts { get; set; }
     public int PersistentCacheHits { get; set; }
+    public int MemoryCacheHits { get; set; }
     public string[] PassIds { get; set; } = [];
     public int HistoryCount { get; set; }
     public string? OwnedPipelinePath { get; set; }
@@ -844,6 +997,19 @@ internal sealed class LiveReloadRecord
 }
 internal sealed class LiveShowcaseReport
 {
+    [JsonIgnore] public LiveComponentInspector? ComponentInspector { get; set; }
+    [JsonIgnore] public string? ComponentInspectorPendingText { get; set; }
+    [JsonIgnore] public bool ComponentInspectorShowPending { get; set; }
+    [JsonIgnore] public LiveSessionUi? SessionUi { get; set; }
+    [JsonIgnore] public bool SessionUiNeedsRefresh { get; set; }
+    [JsonIgnore] public float SessionUiClock { get; set; }
+    [JsonIgnore] public bool SessionUiPaused { get; set; }
+    [JsonIgnore] public bool SessionUiBusy { get; set; }
+    [JsonIgnore] public long SessionUiNow { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<ShowcaseSessionUiTestObservation>? SessionUiTestResults { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? ComponentInspectionRevision { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ComponentInspectionFailure { get; set; }
+    public long SessionCaptures { get; set; }
     public bool FreeCameraEnabled { get; set; }
     public bool CameraDependentModule { get; set; }
     public long FreeCameraInputChangedFrames { get; set; }
@@ -957,4 +1123,6 @@ internal sealed record LiveGcSnapshot(long Ticks,long TotalAllocatedBytes,int Ge
 [JsonSerializable(typeof(LiveCompilerCheckReport))]
 [JsonSerializable(typeof(LiveSourceMonitorCheckReport))]
 [JsonSerializable(typeof(LiveCompletionWaitCheckReport))]
+[JsonSerializable(typeof(RendererInitializationTiming[]))]
+[JsonSerializable(typeof(DriverPipelineCacheObservation))]
 internal sealed partial class LiveJson : JsonSerializerContext;

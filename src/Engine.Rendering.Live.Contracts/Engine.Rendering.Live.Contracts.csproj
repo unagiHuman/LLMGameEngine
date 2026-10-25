@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../Engine.Rendering.Live/RenderLiveContracts.cs" Link="RenderLiveContracts.cs" />
+  </ItemGroup>
+</Project>

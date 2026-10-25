@@ -55,6 +55,11 @@ internal sealed partial class TidalCovePipeline
         "Edge" => TidalShoreSourceDiagnostic.Edge,
         _ => throw new InvalidOperationException("TIDAL_SHORE_LAYER_DIAGNOSTIC: Expected None, Layers, Fresh, Transported or Edge.") };
     internal static bool ShoreLayerDiagnostic => SourceDiagnosticMode != TidalShoreSourceDiagnostic.None;
+    // Same shader structure for four numeric diagnostic selections. Normal
+    // production has no diagnostic parameter or extra resource.
+    private static int ContactStageDiagnostic => Environment.GetEnvironmentVariable("TIDAL_FOAM_SEAT_DIAGNOSTIC") switch
+    {null or "" or "0"=>0,"1"=>1,"2"=>2,"3"=>3,"4"=>4,
+        _=>throw new InvalidOperationException("TIDAL_FOAM_SEAT_DIAGNOSTIC: Expected 0..4.")};
     private readonly bool shoreLayerDiagnostic;
     private RenderColor? shoreReflection;
     internal const string MaterialProgram = "tidalSurface";
@@ -74,11 +79,25 @@ internal sealed partial class TidalCovePipeline
     private readonly bool usesWaterLighting;
     private OceanGeometryComposition? generatedWater;
     private OceanGeometryVertexFieldComposition? waterlineGeometry;
+    private BreakerFoamAuthoring? breakerFoam;
+    private CoastalFoamLayerField? coastalFoamLayer;
+    private CoastalFoamSheetAuthoring? coastalFoamSheet;
+    private ShoreFoamIntegrationAuthoring? integratedShoreFoam;
+    internal static bool FoamLayerEnabled => Environment.GetEnvironmentVariable("TIDAL_FOAM_LAYER") switch
+    {
+        null or "" or "Density" => true,
+        "Legacy" => false,
+        _ => throw new InvalidOperationException("TIDAL_FOAM_LAYER: Expected Density or Legacy.")
+    };
+    private BreakerFoamFootprintField? breakerFootprint;
+    private RenderHistory? breakerLandingHistory;
+    private readonly Dictionary<RenderShaderBuilder, ShaderExpr<ShaderFloat4>> breakerWashSamples = [];
     private readonly Dictionary<RenderShaderBuilder,ShaderExpr<ShaderBool>> foamWaterVisibility = [];
     private CameraHeightfieldLatticeComposition? cameraLattice;
     private RenderDeferredOutputs? continuousCrestView;
     private RenderShaderParameter<ShaderFloat>? geometryDetailTime;
     private RenderShaderParameter<ShaderFloat>? geometrySurfPhase, coastSurfPhase, waterSurfPhase;
+    private RenderShaderParameter<ShaderFloat>? waterFilmPhase;
     private readonly Dictionary<RenderShaderBuilder, ShaderSurfPacketSample> surfPacketSamples = [];
     private readonly Dictionary<RenderShaderBuilder, ShaderExpr<ShaderFloat>> impactFoamSamples = [];
     private readonly Dictionary<RenderShaderBuilder, ShaderExpr<ShaderFloat>> washFoamSamples = [];
@@ -94,6 +113,7 @@ internal sealed partial class TidalCovePipeline
     private RenderShaderDefinition? diagnosticReflectionShader;
     private RenderShaderParameter<ShaderFloat>? diagnosticReflectionTime;
     private readonly List<RenderShaderParameter<ShaderFloat>> waterDetailTimes = [];
+    private RenderShaderParameter<ShaderFloat>? contactStageParameter;
     // One owned Data texture carries irregular patch and bubble structure; the existing Coast field owns coverage.
     internal const int FoamDetailResolution = 128;
     internal const uint FoamDetailSeed = 731;
@@ -148,9 +168,8 @@ internal sealed partial class TidalCovePipeline
         BreakupStrength=1f,BubbleStrength=.90f,CoverageErosion=.95f,AgeErosionStartSeconds=.25f,
         AgeErosionEndSeconds=4f,MaximumAgeCoverageLoss=.35f }, SplitAgeStartSeconds=.25f,
         SplitAgeEndSeconds=3.5f,MaximumSplitCoverageLoss=.30f };
-    internal const float ContinuousFoamOpticalGain=1.75f;
-    internal const float ContinuousFoamNormalWrap=1.15f, ContinuousFoamDirectionalSky=.55f, ContinuousFoamBirthPriority=.40f;
-    internal const float ContinuousFoamSkyCavityMinimum=.70f, ContinuousFoamSunCavityMinimum=.55f;
+    internal const float ContinuousFoamNormalWrap=1.45f, ContinuousFoamDirectionalSky=.40f, ContinuousFoamBirthPriority=.40f;
+    internal const float ContinuousFoamSkyCavityMinimum=.82f, ContinuousFoamSunCavityMinimum=.55f;
     internal const float ReferenceFoamSkyCavityMinimum = .72f, ReferenceFoamSunCavityMinimum = .55f;
     internal static readonly Vector3 WaterExtinction = new(.28f, .07f, .018f);
     internal static readonly Vector3 WaterScatteringAlbedo = new(.025f, .18f, .28f);
@@ -175,6 +194,9 @@ internal sealed partial class TidalCovePipeline
     };
     private static readonly FoamDetailTexture FoamDetail = FoamDetailTexture.Create(FoamDetailResolution, FoamDetailSeed);
     private static readonly FoamDetailTexture ReferenceFoamDetail = CoastalFoamDetail.Create(FoamDetailResolution, FoamDetailSeed);
+    private static readonly Lazy<FoamDetailTexture> IrregularFoamDetail = new(() =>
+        CoastalFoamDetail.Create(FoamDetailResolution, FoamDetailSeed, irregular:true));
+    private FoamDetailTexture AuthorFoamDetail => scene.ContinuousCrest ? IrregularFoamDetail.Value : ReferenceFoamDetail;
     internal static readonly WaterFoamDetailOptions FoamDetailSettings = new()
     {
         PatchWorldSize = 8f, BubbleWorldSize = .8f, FlowPeriodSeconds = 2.2f,
@@ -227,7 +249,7 @@ internal sealed partial class TidalCovePipeline
 
     internal static MaterialProgramBinding MaterialBinding(Vector3 emission, float sandWeight = 0,
         bool persistentWetness=false, bool detailed=false, RenderDirectionalShadow? causticShadow=null,
-        float? foamNormalWrap=null, bool shoreFoam=false)
+        float? foamNormalWrap=null, bool shoreFoam=false, bool irregularFoam=false,bool foamLayer=false)
     {
         // An explicit Shadow opts submerged stone into the same field-backed Program as sand.
         // sandWeight=0 retains the stone response while the Coast record supplies its clock.
@@ -243,11 +265,12 @@ internal sealed partial class TidalCovePipeline
         if (!useCoast) return binding;
         // Every material using SandProgram declares this fourth owned texture,
         // including sandWeight=0 stone receivers. Appearance.Attach merges it.
-        if(shoreFoam) binding=new(binding.ProgramId,binding.Uniforms,
-            new Dictionary<string,Texture2DAsset>{{"tidalSandFoamDetail",ReferenceFoamDetail.Texture}},
+        if(shoreFoam&&!foamLayer) binding=new(binding.ProgramId,binding.Uniforms,
+            new Dictionary<string,Texture2DAsset>{{"tidalSandFoamDetail",(irregularFoam?IrregularFoamDetail.Value:ReferenceFoamDetail).Texture}},
             binding.Lighting,binding.Cubes,binding.Shadows,binding.Fields);
         var fields = new Dictionary<string,RenderMaterialFieldBinding>
         { {"coastWetness",new(CoastFieldResource,ReadFoamTransport()==TidalCoveFoamTransport.Material?256:128,128,TextureFilter.Linear,TextureAddress.Clamp)} };
+        if(foamLayer)fields.Add("coastalFoamLayer",new("user-buffer-coastal-foam-layer",512,128,TextureFilter.Linear,TextureAddress.Clamp));
         if (causticShadow is not null)
         {
             int causticWidth=ReadCausticQuality()==TidalCoveCausticQuality.Near?2*CausticResolution:CausticResolution;
@@ -257,12 +280,13 @@ internal sealed partial class TidalCovePipeline
         return binding.WithFields(fields);
     }
 
-    internal static MaterialProgramBinding WithShoreFoamGrain(MaterialProgramBinding binding,bool opaqueFoam)
+    internal static MaterialProgramBinding WithShoreFoamGrain(MaterialProgramBinding binding,bool opaqueFoam,bool irregular=false,bool resolvedBreaker=false)
     {
         var uniforms=binding.Uniforms.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
         uniforms["tidalOpaqueFoam"]=[opaqueFoam?1f:0f];
+        uniforms["tidalOpaqueFoamWrap"]=[resolvedBreaker ? 1.05f : 1.45f];
         return new(binding.ProgramId,uniforms,
-            new Dictionary<string,Texture2DAsset>{{"shoreFoamGrain",ReferenceFoamDetail.Texture}},
+            new Dictionary<string,Texture2DAsset>{{"shoreFoamGrain",(irregular?IrregularFoamDetail.Value:ReferenceFoamDetail).Texture}},
             binding.Lighting,binding.Cubes,binding.Shadows,binding.Fields);
     }
 
@@ -278,9 +302,16 @@ internal sealed partial class TidalCovePipeline
         shoreWashSamples.Clear();
         cohortGeometrySupports.Clear(); cohortGeometryCrowns.Clear();
         geometrySurfPhase = coastSurfPhase = waterSurfPhase = null;
+        waterFilmPhase = null;
         waterlineGeometry = null;
+        breakerFoam = null;
+        coastalFoamLayer = null;
+        coastalFoamSheet = null;
+        integratedShoreFoam = null;
+        breakerFootprint = null;
+        breakerLandingHistory = null; breakerWashSamples.Clear();
         foamWaterVisibility.Clear();
-        c.Resources.UseResourceProfile(RenderResourceProfile.Extended);
+        c.Resources.UseResourceProfile(scene.ActiveBreakerFoam || scene.IntegratedShoreFoam ? RenderResourceProfile.ComposedGeometry : RenderResourceProfile.Extended);
         c.Resources.StorageBudget(ColorPipelineBuilder.MaximumStorageBufferBudget);
         // One immutable declaration is shared with the Scene's caustic Material and Deferred direct lighting.
         var shadow = c.DirectionalShadow(scene.SunShadow);
@@ -298,10 +329,15 @@ internal sealed partial class TidalCovePipeline
         // Contact and transport read the unlifted analytic surface, independently of the
         // generated mesh. Publish the completed current field before Geometry reads it.
         materialCoast = null; coast = null; foam = null;
+        // Coast reads only the prior successful detach/contact state. Its current
+        // producer depends on final water, which itself reads the current Coast
+        // relief. That explicit one-frame delay breaks the feedback cycle.
+        if (scene.ActiveBreakerFoam)
+            breakerLandingHistory = c.Resources.NumericHistory("breaker-detach", BreakerFoamLandingState.Extent);
         if (!underwater)
         {
             var coastOptions = new WaterCoastOptions
-            { Foam=new(){Resolution=128,Origin=TidalCoveScene.WaterOrigin-new Vector3(32,0,28),Size=TidalCoveScene.WaterSize,
+            { Foam=new(){Resolution=128,Origin=TidalCoveScene.WaterOrigin-new Vector3(32,0,28),Size=scene.ContinuousCrest?scene.Ground.Domain.Size:TidalCoveScene.WaterSize,
                 MaximumFlowSpeed=Runup.MaximumFlowSpeed,ProductionRate=CoastFoamProduction,DecayRate=scene.SurfPacket ? .20f : CoastFoamDecay,Boundary=WaterFoamBoundary.Clear,MaximumDeltaSeconds=.5f},
                 WettingRate=8,DryingRate=.045f,
                 // Material advection consumes the authored flow inside its producer.
@@ -310,11 +346,11 @@ internal sealed partial class TidalCovePipeline
                 ExportFlowField=!(scene.ContinuousCrest && ReadFoamTransport()==TidalCoveFoamTransport.Material) };
             if (ReadFoamTransport() == TidalCoveFoamTransport.Material)
                 materialCoast = WaterFoamAuthoring.BuildCoastMaterial(c,"tidal-coast",FoamSource,GroundContact,
-                    new() { Coast=coastOptions }, initialTime:0, flowSource:(b,uv,world)=>coastSamples[b].Flow);
+                new() { Coast=coastOptions }, initialTime:0, flowSource:FoamFlow);
             else
             {
                 coast=WaterFoamAuthoring.BuildCoast(c,"tidal-coast",FoamSource,GroundContact,coastOptions,
-                    initialTime:0,flowSource:(b,uv,world)=>coastSamples[b].Flow);
+                    initialTime:0,flowSource:FoamFlow);
                 foam=coast.Foam;
             }
         }
@@ -331,7 +367,7 @@ internal sealed partial class TidalCovePipeline
             {
                 var terrain = PrepareSurface(b);
                 var coastal = CoastalTemporalSample(b, uv, terrain, renderedDetailClock: geometryDetailTime?.Expression);
-                var sample = coastal.Surface.Surface;
+                var sample = coastal.Data.RequireTemporal(b).Surface;
                 // Current material History is sample-and-hold state. Its spatial relief
                 // has no invented continuous time derivative; successful-vertex Motion
                 // records the real completed changes through the existing History.
@@ -358,17 +394,24 @@ internal sealed partial class TidalCovePipeline
                     var terrain = PrepareSurface(b);
                     var coastal = CoastalTemporalSample(b, TemporalWorldUv(b, rest), terrain,
                         renderedDetailClock: geometryDetailTime?.Expression, heightfieldRest: rest);
-                    var rim = ApplyWaterlineRelief(b, coastal.Surface.Surface, coastal.Ground, geometryDetailTime!.Expression);
+                    var rim = ApplyWaterlineRelief(b, coastal.Data.RequireTemporal(b).Surface, coastal.Ground, geometryDetailTime!.Expression);
                     var folded = ContinuousCrestRecipe.Fold(b, rest, rim.Surface, coastal.Ground, geometrySurfPhase!.Expression);
                     folded = ApplyFoamTailRelief(b, folded, coastal.Contact, terrain.SampleWithGradient(folded.Position), geometryDetailTime?.Expression);
                     // Generic geometry stores local numerical coordinates. This identity
                     // instance projects WorldPosition explicitly, as the existing fixed
                     // OceanSurfaceRecipe does; no implicit semantic cast is introduced.
                     var g = b.Graph; var p = folded.Position;
+                    // Integrated closed foam explicitly owns field.x as signed
+                    // pre-Film physical contact depth. Its search must not read
+                    // false wet patches caused by interpolating dry water and
+                    // terrain on different grids. Legacy keeps its exact field.
+                    var currentFieldX = scene.IntegratedShoreFoam
+                        ? g.Subtract(coastal.Contact.SurfaceHeight, coastal.Ground.Height)
+                        : g.Component(rim.Field,0);
                     return (folded with { Position = g.Add(g.Add(g.Scale(g.Constant(Vector3.UnitX),g.Dot(p,g.Constant(Vector3.UnitX))),
                         g.Scale(g.Constant(Vector3.UnitY),g.Dot(p,g.Constant(Vector3.UnitY)))),
                         g.Scale(g.Constant(Vector3.UnitZ),g.Dot(p,g.Constant(Vector3.UnitZ)))) },
-                        g.Compose(g.Add(g.Scale(g.Constant(Vector3.UnitX),g.Component(rim.Field,0)),
+                        g.Compose(g.Add(g.Scale(g.Constant(Vector3.UnitX),currentFieldX),
                             g.Add(g.Scale(g.Constant(Vector3.UnitY),cohortGeometryCrowns[b]),
                                 g.Scale(g.Constant(Vector3.UnitZ),g.Component(rim.Field,2)))),cohortGeometrySupports[b]));
                 });
@@ -393,7 +436,7 @@ internal sealed partial class TidalCovePipeline
                     var terrain = PrepareSurface(b);
                     var coastal = CoastalTemporalSample(b, TemporalWorldUv(b, rest), terrain,
                         renderedDetailClock: geometryDetailTime?.Expression, heightfieldRest: rest);
-                    var sample = ApplyFoamTailRelief(b, coastal.Surface.Surface, coastal.Contact, coastal.Ground, geometryDetailTime?.Expression);
+                    var sample = ApplyFoamTailRelief(b, coastal.Data.RequireTemporal(b).Surface, coastal.Contact, coastal.Ground, geometryDetailTime?.Expression);
                     // This explicit mode sets FFT choppiness to zero. The lattice owns XZ;
                     // its height and actual world gradient come from the same coastal recipe.
                     return new(g.Dot(sample.Position, g.Constant(Vector3.UnitY)),
@@ -410,18 +453,27 @@ internal sealed partial class TidalCovePipeline
             if(ReadCausticQuality()==TidalCoveCausticQuality.Near)tiledCaustics=BuildNearCaustics(c,geometry);
             else forwardCaustics=BuildForwardCaustics(c,geometry);
         }
+        if (scene.ActiveBreakerFoam && FoamLayerEnabled)
+            coastalFoamLayer=new(c,materialCoast ?? throw new InvalidOperationException("BREAKER_CONTACT_MATERIAL_REQUIRED"),AuthorFoamDetail);
+        if (scene.ActiveBreakerFoam) breakerFoam = new(c,scene,geometry,breakerLandingHistory!,
+            materialCoast ?? throw new InvalidOperationException("BREAKER_CONTACT_MATERIAL_REQUIRED"),coastalFoamLayer);
+        if(coastalFoamLayer is not null)coastalFoamSheet=new(c,scene,geometry,coastalFoamLayer);
+        if (breakerFoam is not null && coastalFoamLayer is null)
+            breakerFootprint=new(c,waterlineGeometry!.Field,breakerFoam.CurrentWorlds);
+        if (scene.IntegratedShoreFoam) integratedShoreFoam = new(c,scene,geometry,
+            waterlineGeometry?.Field ?? throw new InvalidOperationException("SHORE_LAB_CURRENT_CONTACT_FIELD_REQUIRED"));
         RegisterMaterials(c);
         var layout = underwater ? RenderGBufferLayout.StandardHalf
-            : scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled
+            : scene.ActiveBreakerFoam || scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled
                 ? RenderGBufferLayout.StandardHalfWithSurfaceUvAndDeformation : RenderGBufferLayout.StandardHalfWithSurfaceUv;
         var view = c.Deferred("tidal-view", "world", "view", Lighting("tidalMainLighting", layout, shadow),
             memoryBudget: RenderDeferredPipelineDefinition.MaximumMemoryBudget,
             guideStorage: RenderDeferredGuideStorage.GBufferImage,
             layers: [new("background", RenderSceneSelection.Exclude(1), Lighting("tidalBackgroundLighting",
-                scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled ? RenderGBufferLayout.StandardHalf : layout, shadow))]);
+                scene.ActiveBreakerFoam || scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled ? RenderGBufferLayout.StandardHalf : layout, shadow))]);
         // Main and background now retain distinct owned raster products. Release only
         // the optional development cache before authoring Color/Compute; keep its 32/64MiB cap.
-        if(scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled)c.ReleaseCookCache();
+        if(scene.IntegratedShoreFoam||scene.ActiveBreakerFoam||scene.OpaqueShoreFoamClumps&&ShoreFoamClumpRecipe.DeformationMotionEnabled)c.ReleaseCookCache();
         continuousCrestView = scene.ContinuousCrest ? view : null;
         if (ShadowDiagnostic) return view.Color;
         var background = view.Layers["background"];
@@ -469,9 +521,22 @@ internal sealed partial class TidalCovePipeline
             }).Output;
         }
         waterDetailTimes.Clear();
+        contactStageParameter=null;
         var appearance = new WaterSurfaceAppearance
             {
+                SurfaceVisibility=coastalFoamSheet is null?null:(b,point,depthVisible)=>
+                {
+                    var g=b.Graph;
+                    var identity=RenderMotionShader.SurfaceIdentity(g,b.Motion("tidalWaterSelection",view.Motion),
+                        RenderViewShader.TexelUv(g,RenderViewShader.Project(g,point).Uv));
+                    Native(g,"tidalWaterObjectSelected",ShaderValueType.Bool,ShaderSemantic.None,
+                        [new("id",ShaderValueType.Float4)],"id.x==1.0&&id.y==0.0&&id.w==1.0",[ShaderStage.Compute]);
+                    var checkedIdentity=g.Divide(identity,g.Constant(Vector4.One));
+                    return g.Select(depthVisible,g.Call<ShaderBool>("tidalWaterObjectSelected",null,ShaderValue.From(checkedIdentity)),g.Constant(false));
+                },
             ReuseOpticalTerms=ReadReuseOption("TIDAL_OPTICAL_REUSE"),
+                FoamCompositing = scene.ContinuousCrest ? WaterSurfaceFoamCompositing.IndependentCoverage
+                    : WaterSurfaceFoamCompositing.WithinSurface,
                 FoamCoverage = scene.ContinuousCrest ? null : FoamAppearance,
                 FoamCoverageWithVisibility = scene.ContinuousCrest ? (b,p,n,f,active) =>
                 { foamWaterVisibility[b]=active;return FoamAppearance(b,p,n,f); } : null,
@@ -483,7 +548,26 @@ internal sealed partial class TidalCovePipeline
                     var g=b.Graph;var height=g.Dot(point,g.Constant(Vector3.UnitY));
                     var ground=OpticalGround(b).Sample(point);
                     var film=WaterFilmAuthoring.Coverage(b,height,ground,SurfaceFilm);
-                    return scene.ContinuousCrest ? g.Max(film,foamCoverage) : film;
+                    if (scene.ActiveBreakerFoam)
+                    {
+                        // Signal's independent foam coefficient already reads the
+                        // current contact/material envelope and same-frame coarse
+                        // water support. Reuse it here, across the Signal/Color
+                        // boundary, rather than query another packet/texture clock.
+                        film = ContactSupportedFilm(b, point, ground, film, foamCoverage,coastalFoamLayer is not null);
+                    }
+                    else if (scene.ContinuousCrest)
+                    {
+                        waterFilmPhase = b.HistoryClockUniform("tidalSwashFilmPhase", 0f);
+                        film = ThinRearSwashFilm(b, point, ground, film, waterFilmPhase.Expression);
+                    }
+                    // Independent screen coverage: wet water occupies the part
+                    // not covered by foam. The engine normalizes only the inner
+                    // colour mix, keeping final foam coverage from being squared.
+                    // Add form preserves s>=f for dry Film in float32. The
+                    // subtraction form of the same union can round below f.
+                    return scene.ContinuousCrest ? g.Add(foamCoverage,
+                        g.Multiply(g.Subtract(g.Constant(1f),foamCoverage),film)) : film;
                 },
                 CompositeClearBackground = true,
                 CompositeRejectedSurfaceWithBackground = scene.ReferenceCoastQuality,
@@ -506,7 +590,8 @@ internal sealed partial class TidalCovePipeline
         ShaderWaterSurfaceShading Shading(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> point, ShaderExpr<ShaderFloat3> normal)
         {
             var detail = DetailNormal(b, point, normal); waterDetailTimes.Add(detail.Time);
-            return new(detail.Normal, detail.Footprint);
+            return OceanSurfaceData.FromRaster(b, "tidal-water-view", view, point, normal)
+                .WithOpticalShading(b, new(detail.Normal, detail.Footprint)).RequireOpticalShading(b);
         }
         // GeometricFacing explicitly retains the geometric normal sampler within the existing eight-resource profile.
         // Ordinary appearance uses the shared field; this diagnostic deliberately declares the former recipe.
@@ -522,26 +607,49 @@ internal sealed partial class TidalCovePipeline
                     return Reflection(c, view, background, shared);
                 },
                 accumulatedFoam: foam, signalLifetime: RenderResourceLifetime.FrameTransient, options: waterOptions, backgroundColour: visibleCloud);
+        if(ContactStageDiagnostic!=0 && breakerFootprint is not null)
+        {
+            // Explicit small numeric snapshot of the Signal's current foam alpha,
+            // over the near-view shoreline ROI. No full-frame diagnostic readback.
+            var db=new RenderShaderBuilder(RenderShaderKind.Compute);var dg=db.Graph;
+            var duv=dg.Input<ShaderFloat2>("uv");
+            var sourceUv=dg.Add(dg.Multiply(duv,dg.Constant(new Vector2(1,280f/1080))),dg.Constant(new Vector2(0,720f/1080)));
+            var values=dg.Sample(db.Buffer("seatSignal",water.Signal,TextureFilter.Nearest),sourceUv,dg.Constant(0f));
+            var output=c.Resources.StorageBuffer("foam-seat-diagnostic",new(128,64));
+            c.Compute("foam-seat-diagnostic",output,db.Build("foamSeatDiagnostic",values));
+        }
         // Clear-depth sky/Cloud uses the explicitly supplied same-View background in the existing water Color pass.
         var merged = water.Color;
         if (shoreLayerDiagnostic) return ShoreLayers(c, view, merged);
         // A declared diagnostic composition bypasses appearance History so its binary masks remain readable.
         if (diagnostic != WaterSurfaceDiagnosticView.None) return merged;
-        merged = ApplyAir(c, view, merged);
+        if (!scene.IntegratedShoreFoam) merged = ApplyAir(c, view, merged);
         // The optical signal's final read precedes Motion, permitting their explicit transient alias.
-        var motion = cameraLattice is not null
+        var motionBuffer = coastalFoamSheet is not null ? coastalFoamSheet.BuildMotion(c,view) : (cameraLattice is not null
             ? CameraHeightfieldLatticeAuthoring.BuildMotion(c, view, cameraLattice, "tidal-motion", 1,
                 motionLifetime: RenderResourceLifetime.FrameTransient)
             : GeometryDeformationMotionAuthoring.Build(c, view, TidalCoveScene.WaterMesh,
             "tidal-motion", geometry.Vertices, scene.GeneratedGrid.Width, scene.GeneratedGrid.Height,
-            objectId: 1, motionLifetime: RenderResourceLifetime.FrameTransient);
-        var temporal = ApplyWaterTemporal(c, view, merged, motion.Motion);
+            objectId: 1, motionLifetime: RenderResourceLifetime.FrameTransient)).Motion;
+        var temporal = ApplyWaterTemporal(c, view, merged, motionBuffer);
+        if (scene.IntegratedShoreFoam)
+        {
+            // The water History owns water motion/depth. Current foam has no matching
+            // previous vertex stream: composite it afterwards, then fog both together.
+            temporal = c.PremultipliedLayer("tidal-shore-foam", temporal, view.Depth,
+                RenderSceneSelection.Include(scene.IntegratedFoamObjectIds.ToArray()));
+            temporal = ApplyAir(c, view, temporal);
+        }
         return ApplyLensGlare(c, view, temporal, visibleCloudTransport
             ?? throw new RenderContractException("TIDAL_LENS_CLOUD_TRANSPORT_REQUIRED"));
     }
 
     private void RegisterMaterials(RenderAuthoringComposer c)
     {
+        if (scene.IntegratedShoreFoam)
+            c.Material(ShoreFoamIntegrationMaterial.ProgramId,
+                ShoreFoamIntegrationMaterial.Definition(scene.Lighting, scene.Environment, scene.SunShadow,
+                    integratedShoreFoam?.State ?? throw new RenderContractException("TIDAL_SHORE_CURRENT_STATE_REQUIRED")));
         // Plain surfaces avoid the detail textures; submerged receivers share the field-backed program.
         var plain = new RenderShaderBuilder(RenderShaderKind.Material);
         var plainSurface = plain.MaterialSurface();
@@ -556,31 +664,80 @@ internal sealed partial class TidalCovePipeline
             var normal = g.Scale(micro, g.Pow(g.Dot(micro, micro), g.Constant(-.5f)));
             plainSurface=plainSurface with {Normal=normal};
         }
-        if (scene.OpaqueShoreFoamClumps) plainSurface=ApplyShoreFoamMaterial(plain,plainSurface);
+        if (scene.OpaqueShoreFoamClumps || scene.ActiveBreakerFoam) plainSurface=ApplyShoreFoamMaterial(plain,plainSurface);
         c.Material(MaterialProgram, plain.BuildSurface("tidalSurfaceMain", plainSurface with
         { Emission = plain.Uniform("tidalEmission", Vector3.Zero, ShaderSemantic.LinearColor).Expression }));
+        if(coastalFoamLayer is not null)RegisterCoastalFoamLayerMaterial(c,sheet:true);
         RegisterAppearanceMaterial(c, DetailProgram, false);
         if (coast is not null || materialCoast is not null) RegisterAppearanceMaterial(c, SandProgram, true);
     }
 
-    private static ShaderMaterialSurface ApplyShoreFoamMaterial(RenderShaderBuilder b,ShaderMaterialSurface surface)
+    internal const string FoamLayerMaterialProgram="tidalFoamLayerSurface";
+    internal const string FoamSheetMaterialProgram="tidalFoamSheetSurface";
+    private void RegisterCoastalFoamLayerMaterial(RenderAuthoringComposer c,bool sheet=false)
+    {
+        var b=new RenderShaderBuilder(RenderShaderKind.Material);var g=b.Graph;
+        b.Uniform("tidalSandWeight",0f);
+        var uv=g.Input<ShaderFloat2>("uv");
+        var geometricSurface=b.MaterialSurface();
+        var surface=sheet?geometricSurface:ApplyShoreFoamMaterial(b,geometricSurface,uv);
+        Native(g,"coastalFoamMaterialRest",ShaderValueType.Float3,ShaderSemantic.WorldPosition,
+            [new("uv",ShaderValueType.Float2)],
+            "all((asuint(uv)&2139095040)!=2139095040)?float3(-11.0+(uv.x-4.0)*16.0,0.0,-1.0+uv.y*6.0):float3(asfloat(2143289344))",
+            [ShaderStage.Fragment]);
+        var rest=g.Call<ShaderFloat3>("coastalFoamMaterialRest",null,ShaderValue.From(uv));
+        var field=coastalFoamLayer!.Read(b,rest);
+        var isLayer=sheet?g.Constant(true):g.Call<ShaderBool>("coastalFoamLayerIsVertex",null,ShaderValue.From(uv));
+        var safeRest=g.Select(isLayer,rest,g.Constant(new Vector3(-3,0,2),ShaderSemantic.WorldPosition));
+        var material=materialCoast!.SampleMaterial(b,safeRest,"coastalFoamMicroCoast");
+        var micro=CoastalFoamLayerGeometry.MicroPorosity(b,material.MaterialCoordinate,field);
+        var layerNormal=sheet?CoastalFoamLayerGeometry.SheetMaterialNormal(b,geometricSurface.Normal,micro.RawHeight,micro.Weight)
+            :CoastalFoamLayerGeometry.MaterialNormal(b,safeRest,coastalFoamLayer,
+                geometricSurface.Normal,generatedWater ?? throw new InvalidOperationException("COASTAL_FOAM_CURRENT_WATER_REQUIRED"),micro.Height);
+        var porous=g.Add(layerNormal,g.Scale(g.Constant(Vector3.UnitY,ShaderSemantic.WorldNormal),g.Constant(.10f)));
+        porous=g.Scale(porous,g.Pow(g.Max(g.Dot(porous,porous),g.Constant(1e-12f)),g.Constant(-.5f)));
+        surface=surface with {Normal=g.Select(isLayer,porous,surface.Normal)};
+        Native(g,"coastalFoamMaterialColour",ShaderValueType.Float4,ShaderSemantic.LinearColor,
+            [new("base",ShaderValueType.Float4,ShaderSemantic.LinearColor),new("uv",ShaderValueType.Float2),new("field",ShaderValueType.Float4),new("optical",ShaderValueType.Float),new("face",ShaderValueType.Float),new("cavity",ShaderValueType.Float)],
+            (sheet?"":"uv.x>=4.0&&uv.x<=5.0&&uv.y>=0.0&&uv.y<=1.0?")
+            +"float4(base.rgb*(0.82+0.18*smoothstep(0.006,0.018,field.y))*(1.0-0.22*cavity),saturate((optical-0.60)/0.20)*face)"+(sheet?"":":base"),
+            [ShaderStage.Fragment]);
+        // Thin supported edges are damp and smoother; dense bodies retain a
+        // rough porous response. Both follow the same metre thickness, with no
+        // large grain normal or independent white-rim texture.
+        Native(g,"coastalFoamMaterialRoughness",ShaderValueType.Float,ShaderSemantic.None,
+            [new("rough",ShaderValueType.Float),new("uv",ShaderValueType.Float2),new("field",ShaderValueType.Float4)],
+            sheet?"0.52+0.42*smoothstep(0.006,0.016,field.y)":"uv.x>=4.0&&uv.x<=5.0&&uv.y>=0.0&&uv.y<=1.0?0.52+0.42*smoothstep(0.006,0.016,field.y):rough",
+            [ShaderStage.Fragment]);
+        // The sheet has the water's indexed top triangles and no internal cap
+        // fans. Only the legacy closed-cell path needs the rank mask.
+        var face=sheet?g.Constant(1f):g.Select(isLayer,CoastalFoamLayerGeometry.MaterialFaceSupport(b,uv),g.Constant(1f));
+        var color=g.Call<ShaderFloat4>("coastalFoamMaterialColour",null,ShaderValue.From(surface.BaseColor),ShaderValue.From(uv),ShaderValue.From(field),
+            ShaderValue.From(coastalFoamLayer.OpticalOpacity(b,field)),ShaderValue.From(face),ShaderValue.From(micro.Cavity));
+        c.Material(sheet?FoamSheetMaterialProgram:FoamLayerMaterialProgram,b.BuildMaskedSurface(sheet?"tidalCoastalFoamSheet":"tidalCoastalFoam",surface with
+        {BaseColor=color,Roughness=g.Call<ShaderFloat>("coastalFoamMaterialRoughness",null,ShaderValue.From(surface.Roughness),ShaderValue.From(uv),ShaderValue.From(field)),
+         Emission=b.Uniform("tidalEmission",Vector3.Zero,ShaderSemantic.LinearColor).Expression}));
+    }
+
+    private ShaderMaterialSurface ApplyShoreFoamMaterial(RenderShaderBuilder b,ShaderMaterialSurface surface,
+        ShaderExpr<ShaderFloat2>? materialUv=null)
     {
         var g=b.Graph;
         // The immutable lobe UV moves with its closed shell. Fine pores do not reset
         // with the elapsed clock or slide over the sand as world-projected decoration.
-        var uv=g.Input<ShaderFloat2>("uv");
+        var uv=materialUv??g.Input<ShaderFloat2>("uv");
         var grainUv=g.Scale(uv,g.Constant(.28f));
-        var texture=b.Texture("shoreFoamGrain",ReferenceFoamDetail.Texture);
+        var texture=b.Texture("shoreFoamGrain",AuthorFoamDetail.Texture);
         float step=1f/FoamDetailResolution;
         ShaderExpr<ShaderFloat> Mip()=>g.Min(g.Max(ShaderTextureFootprint.MipLevel(g,grainUv,g.Constant(new Vector2(FoamDetailResolution))),
             g.Constant(0f)),g.Constant(7f));
         Native(g,"tidalOpaqueFoamPores",ShaderValueType.Float4,ShaderSemantic.LinearColor,
             [new("base",ShaderValueType.Float4,ShaderSemantic.LinearColor),new("grain",ShaderValueType.Float4)],
-            "float4(base.rgb*(0.72+0.28*sqrt(grain.y))*(0.95+0.05*grain.x),base.a)",[ShaderStage.Fragment]);
+            "float4(base.rgb*(0.88+0.12*sqrt(grain.y))*(0.98+0.02*grain.x),base.a)",[ShaderStage.Fragment]);
         Native(g,"tidalOpaqueFoamNormal",ShaderValueType.Float3,ShaderSemantic.TangentNormal,
             [new("left",ShaderValueType.Float4),new("right",ShaderValueType.Float4),
              new("down",ShaderValueType.Float4),new("up",ShaderValueType.Float4),new("lod",ShaderValueType.Float)],
-            "normalize(float3(float2(left.w-right.w,down.w-up.w)*2.0*pow(saturate((5.5-lod)/3.0),2.0)*(3.0-2.0*saturate((5.5-lod)/3.0)),1.0))",[ShaderStage.Fragment]);
+            "normalize(float3(float2(left.w-right.w,down.w-up.w)*1.6*pow(saturate((5.5-lod)/3.0),2.0)*(3.0-2.0*saturate((5.5-lod)/3.0)),1.0))",[ShaderStage.Fragment]);
         Native(g,"tidalOpaqueFoamFrameU",ShaderValueType.Float3,ShaderSemantic.WorldDirection,
             [new("p",ShaderValueType.Float3,ShaderSemantic.WorldPosition),new("u",ShaderValueType.Float2)],
             "(ddx(p)*ddy(u).y-ddy(p)*ddx(u).y)*sign(ddx(u).x*ddy(u).y-ddx(u).y*ddy(u).x)",[ShaderStage.Fragment]);
@@ -616,10 +773,24 @@ internal sealed partial class TidalCovePipeline
             var mapped=MaterialNormalMapping.ToWorld(g,normalMap,tangent,bitangent,surface.Normal);
             // Broad diffuse response of a dense porous cap softens the stone-like
             // side-normal shading. Silhouette, actual depth and geometry Shadow remain.
-            var broad=g.Add(mapped,g.Constant(new Vector3(0,.80f,0),ShaderSemantic.WorldNormal));
-            return g.Scale(broad,g.Pow(g.Dot(broad,broad),g.Constant(-.5f)));
+            var wrap=b.Uniform("tidalOpaqueFoamWrap",1.45f).Expression;
+            var broad=g.Add(mapped,g.Scale(g.Constant(Vector3.UnitY,ShaderSemantic.WorldNormal),wrap));
+            return g.Scale(broad,g.Pow(g.Max(g.Dot(broad,broad),g.Constant(1e-12f)),g.Constant(-.5f)));
         }
         var normal=g.Select(enabled,GrainNormal(),surface.Normal);
+        if(coastalFoamLayer is not null&&materialUv.HasValue)
+        {
+            // The layer already carries the current Field.H normal in its
+            // generated geometry. Do not stamp the legacy bubble's large UV
+            // grain over the whole chart or add the same height slope twice.
+            Native(g,"coastalFoamLayerIsVertex",ShaderValueType.Bool,ShaderSemantic.None,
+                [new("uv",ShaderValueType.Float2)],"uv.x>3.0",[ShaderStage.Fragment]);
+            var layer=g.Call<ShaderBool>("coastalFoamLayerIsVertex",null,ShaderValue.From(uv));
+            var porous=g.Add(surface.Normal,g.Scale(g.Constant(Vector3.UnitY,ShaderSemantic.WorldNormal),g.Constant(.30f)));
+            porous=g.Scale(porous,g.Pow(g.Max(g.Dot(porous,porous),g.Constant(1e-12f)),g.Constant(-.5f)));
+            normal=g.Select(layer,porous,normal);
+            colour=g.Select(layer,surface.BaseColor,colour);
+        }
         return surface with {BaseColor=colour,Normal=normal};
     }
 
@@ -632,11 +803,20 @@ internal sealed partial class TidalCovePipeline
         var sandWeight = b.Uniform("tidalSandWeight", persistent ? 1f : 0f).Expression;
         ShaderExpr<ShaderFloat> wet;
         ShaderExpr<ShaderFloat>? retainedShoreFoam = null;
+        ShaderExpr<ShaderFloat4>? sharedShoreLayer=null;
         var causticClock = g.Constant(0f);
         if (persistent)
         {
             var record = SampleCoastMaterialRecord(b, world,includeCoverage:scene.ContinuousCrest);
             wet = g.Multiply(record.Wetness, sandWeight); causticClock = record.Clock;
+            if(coastalFoamLayer is not null)
+            {
+                sharedShoreLayer=coastalFoamLayer.Read(b,world);
+                Native(g,"tidalLayerWetSupport",ShaderValueType.Float,ShaderSemantic.None,
+                    [new("value",ShaderValueType.Float4)],"value.w",[ShaderStage.Fragment]);
+                wet=g.Max(wet,g.Multiply(sandWeight,g.Call<ShaderFloat>("tidalLayerWetSupport",null,
+                    ShaderValue.From(sharedShoreLayer.Value))));
+            }
             if(scene.ContinuousCrest) retainedShoreFoam = g.Saturate(g.Multiply(record.Coverage
                 ?? throw new RenderContractException("TIDAL_SHORE_FOAM_MATERIAL_REQUIRED"),sandWeight));
         }
@@ -653,14 +833,14 @@ internal sealed partial class TidalCovePipeline
             "float4(base.rgb*lerp(1.0,0.62,wet),base.a)", [ShaderStage.Fragment]);
         Native(g, "tidalWetSandRoughness", ShaderValueType.Float, ShaderSemantic.None,
             [new("rough", ShaderValueType.Float), new("wet", ShaderValueType.Float)],
-            "lerp(rough,0.32,wet)", [ShaderStage.Fragment]);
+            (scene.ContinuousCrest ? "lerp(rough,0.50,wet)" : "lerp(rough,0.32,wet)"), [ShaderStage.Fragment]);
         surface = surface with
         {
             BaseColor = g.Call<ShaderFloat4>("tidalWetSandColour", null, ShaderValue.From(surface.BaseColor), ShaderValue.From(wet)),
             Roughness = g.Call<ShaderFloat>("tidalWetSandRoughness", null, ShaderValue.From(surface.Roughness), ShaderValue.From(wet))
         };
         if(persistent)surface=ApplyCaustics(b,surface,world,geometricNormal,causticClock);
-        if(persistent && scene.ContinuousCrest)
+        if(persistent && scene.ContinuousCrest && !scene.IntegratedShoreFoam)
         {
             // The same retained cohort is visible on sand after the water surface
             // retreats or fails its depth test. Empty state changes nothing.
@@ -671,16 +851,26 @@ internal sealed partial class TidalCovePipeline
             var opacity=g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),amount),g.Constant(4f)));
             // Ground foam uses the same transported birth coordinates and mean age
             // as the water layer. The optical gain must not fill the texture's holes.
+            if(coastalFoamLayer is not null)
+            {
+                // A very sparse residue is separate from the opaque sheet.
+                // Wetness remains in the sand/Film; it is not a broad white paint.
+                var optical=coastalFoamLayer.OpticalOpacity(b,sharedShoreLayer!.Value);
+                opacity=g.Scale(g.Multiply(g.Multiply(land,sandWeight),g.Multiply(optical,optical)),g.Constant(.025f));
+            }
+            else
+            {
             var material=materialCoast!.SampleMaterial(b,world,"coastWetness");
             Native(g,"tidalSandFoamFootprint",ShaderValueType.Float,ShaderSemantic.None,
                 [new("coordinate",ShaderValueType.Float2)],
                 "max(length(ddx(coordinate)),length(ddy(coordinate)))",[ShaderStage.Fragment]);
             var footprint=g.Call<ShaderFloat>("tidalSandFoamFootprint",null,ShaderValue.From(material.MaterialCoordinate));
-            var pattern=new ShoreFoamPattern(b,"tidalSandFoamDetail");
+            var pattern=new ShoreFoamPattern(b,"tidalSandFoamDetail",AuthorFoamDetail);
             // White islands remain dense; openings expose the wet sand. The
             // tail owns the same transported coordinate, age and hole policy.
             opacity=g.Scale(g.Multiply(g.Multiply(land,sandWeight),pattern.RearCoverage(TailAppearanceMaterial(b,material),
-                footprint,g.Constant(0f))),g.Constant(.90f));
+                footprint,g.Constant(0f),rimDensityExponent:1f,interiorDensityMultiplier:0f)),g.Constant(.90f));
+            }
             surface=surface with
             {
                 BaseColor=g.Lerp(surface.BaseColor,g.Constant(new Vector4(.82f,.87f,.88f,1f),ShaderSemantic.LinearColor),opacity),
@@ -692,7 +882,91 @@ internal sealed partial class TidalCovePipeline
     }
     private ShaderExpr<ShaderFloat> GroundContact(RenderShaderBuilder b,ShaderExpr<ShaderFloat2> uv,ShaderExpr<ShaderFloat3> world)
     {
-        return coastSamples[b].Contact;
+        var authored = coastSurfaceData[b].RequireAuthoredContact(b).Water.Contact;
+        return scene.ActiveBreakerFoam ? b.Graph.Max(authored, b.Graph.Component(BreakerWash(b, world), 1)) : authored;
+    }
+
+    private ShaderExpr<ShaderFloat2> FoamFlow(RenderShaderBuilder b, ShaderExpr<ShaderFloat2> uv, ShaderExpr<ShaderFloat3> world)
+    {
+        var authored = coastSurfaceData[b].RequireAuthoredContact(b).Water.Flow;
+        if (!scene.ActiveBreakerFoam) return authored;
+        var g = b.Graph; var landed = BreakerWash(b, world);
+        return g.Lerp(authored, g.Components<ShaderFloat2>(landed, 2, 3), g.Component(landed, 0));
+    }
+
+    // A bounded authored spreading source, not a fluid footprint solver. Each
+    // actual completed contact emits briefly; existing material History owns
+    // the resulting coverage, age and transported coordinates afterwards.
+    private ShaderExpr<ShaderFloat4> BreakerWash(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> world)
+    {
+        if (breakerWashSamples.TryGetValue(b, out var cached)) return cached;
+        if (breakerLandingHistory is null || b.Kind != RenderShaderKind.Compute)
+            throw new InvalidOperationException("BREAKER_WASH_PREVIOUS_HISTORY_REQUIRED");
+        var g = b.Graph; var source = new ShaderSourceSpan("<TidalCovePipeline.BreakerWash>");
+        var prior = b.NumericHistory("tidalBreakerPreviousLandings", breakerLandingHistory, TextureFilter.Nearest, TextureAddress.Clamp);
+        var time = b.RequireParameter<ShaderFloat>("waterFoamTime").Expression;
+        ShaderExpr<ShaderFloat> F(float value) => g.Constant(value);
+        var shore = g.Constant(Runup.ShorewardDirection);
+        var shoreWorld = g.Constant(new Vector3(Runup.ShorewardDirection.X, 0, Runup.ShorewardDirection.Y));
+        var cross = g.Constant(new Vector3(Runup.ShorewardDirection.Y, 0, -Runup.ShorewardDirection.X));
+        var point = g.Add(g.Scale(g.Constant(Vector3.UnitX), g.Dot(world, g.Constant(Vector3.UnitX))),
+            g.Scale(g.Constant(Vector3.UnitZ), g.Dot(world, g.Constant(Vector3.UnitZ))));
+        Native(g, "tidalBreakerWashIndex", ShaderValueType.Float4, ShaderSemantic.None,
+            [new("i", ShaderValueType.Float)],
+            "float4(floor(i/2.0),4.0+(i-floor(i/2.0)*2.0)*2.0,"
+            + "5.0+(i-floor(i/2.0)*2.0)*2.0,10.0+i-floor(i/2.0)*2.0)");
+        Native(g, "tidalBreakerWashWitness", ShaderValueType.Float4, ShaderSemantic.None,
+            [new("epoch", ShaderValueType.Float4), new("last", ShaderValueType.Float4),
+                new("p", ShaderValueType.Float4), new("n", ShaderValueType.Float4),
+                new("chart", ShaderValueType.Float4), new("velocity", ShaderValueType.Float4),
+                new("time", ShaderValueType.Float), new("shore", ShaderValueType.Float2)],
+            "all((asuint(epoch)&2139095040)!=2139095040)&&all((asuint(last)&2139095040)!=2139095040)"
+            + "&&all((asuint(p)&2139095040)!=2139095040)&&all((asuint(n)&2139095040)!=2139095040)"
+            + "&&all((asuint(chart)&2139095040)!=2139095040)&&all((asuint(velocity)&2139095040)!=2139095040)"
+            + "&&(asuint(time)&2139095040)!=2139095040&&(n.w==0.0||n.w==1.0||n.w==2.0)"
+            + "&&(n.w==1.0?(chart.w==1.0&&chart.z==0.0&&all(chart.xy>=0.0)&&all(chart.xy<=1.0)):chart.w==0.0)?"
+            + "float4(time-p.w,velocity.xz*0.20+shore*0.80,"
+            + "epoch.w==floor(time/7.5)+1.0&&time>last.w&&time-last.w<=0.10"
+            + "&&(n.w==1.0||n.w==2.0)&&p.w>=7.5*floor(time/7.5)&&p.w<=last.w"
+            + "&&time-p.w>=0.0&&time-p.w<2.10?1.0:0.0):float4(asfloat(2143289344))");
+        // The material atlas is two tiles, but each source tile has 128 cells.
+        // Include its true half-texel support so an initial contact cannot fall
+        // between cell centres and vanish. This does not upscale the storage.
+        var halfTexel = TidalCoveScene.WaterSize / 128f * .5f;
+        float crossTexel = MathF.Abs(Runup.ShorewardDirection.Y) * halfTexel.X + MathF.Abs(Runup.ShorewardDirection.X) * halfTexel.Y;
+        float shoreTexel = MathF.Abs(Runup.ShorewardDirection.X) * halfTexel.X + MathF.Abs(Runup.ShorewardDirection.Y) * halfTexel.Y;
+        var result = g.FoldRange(16, g.Constant(Vector4.Zero), (i, best) =>
+        {
+            var index = g.Call<ShaderFloat4>("tidalBreakerWashIndex", source, ShaderValue.From(i));
+            var group = g.Component(index, 0);
+            ShaderExpr<ShaderFloat4> Read(ShaderExpr<ShaderFloat> row)
+                => g.LoadBufferTexel(prior, g.Add(g.Scale(g.Constant(Vector2.UnitX), group), g.Scale(g.Constant(Vector2.UnitY), row)));
+            var p = Read(g.Component(index, 1)); var n = Read(g.Component(index, 2)); var chart = Read(g.Component(index, 3));
+            var witness = g.Call<ShaderFloat4>("tidalBreakerWashWitness", source,
+                ShaderValue.From(Read(F(0))), ShaderValue.From(Read(F(3))), ShaderValue.From(p), ShaderValue.From(n),
+                ShaderValue.From(chart), ShaderValue.From(Read(F(1))), ShaderValue.From(time), ShaderValue.From(shore));
+            var age = g.Component(witness, 0);
+            var grow = FoamStageSmooth(b, age, .04f, 1.10f);
+            var offset = g.Subtract(g.Subtract(point, g.Components<ShaderFloat3>(p, 0, 1, 2)),
+                g.Scale(shoreWorld, g.Scale(g.Max(g.Subtract(age, F(.06f)), F(0)), F(.55f))));
+            var across = g.Divide(g.Dot(offset, cross), g.Add(F(.22f + crossTexel), g.Scale(grow, F(.85f))));
+            var along = g.Divide(g.Dot(offset, shoreWorld), g.Add(F(.22f + shoreTexel), g.Scale(grow, F(1.60f))));
+            var radius = g.Add(g.Multiply(across, across), g.Multiply(along, along));
+            var spatial = g.Subtract(F(1), FoamStageSmooth(b, radius, .10f, 1));
+            var pulse = g.Multiply(FoamStageSmooth(b, age, .015f, .12f), g.Subtract(F(1), FoamStageSmooth(b, age, 1.50f, 2.10f)));
+            var amount = g.Scale(g.Multiply(g.Multiply(spatial, pulse), g.Component(witness, 3)), F(.85f));
+            // Overlapping witnessed contacts should join into a bounded wash,
+            // rather than discard all but one source. This is an authored area
+            // union; the material field retains its existing mass recurrence.
+            var joined = g.Add(g.Component(best, 0), g.Multiply(g.Subtract(F(1), g.Component(best, 0)), amount));
+            var influence = g.Divide(g.Multiply(g.Subtract(F(1), g.Component(best, 0)), amount), g.Max(joined, F(1e-8f)));
+            var velocityX = g.Lerp(g.Component(best, 2), g.Component(witness, 1), influence);
+            var velocityZ = g.Lerp(g.Component(best, 3), g.Component(witness, 2), influence);
+            var xyz = g.Add(g.Add(g.Scale(g.Constant(Vector3.UnitX), joined), g.Scale(g.Constant(Vector3.UnitY), joined)),
+                g.Scale(g.Constant(Vector3.UnitZ), velocityX));
+            return g.Compose(xyz, velocityZ);
+        }, source);
+        breakerWashSamples.Add(b, result); return result;
     }
 
     internal IEnumerable<RenderLiveParameterUpdate> Parameters(float elapsed)
@@ -700,6 +974,10 @@ internal sealed partial class TidalCovePipeline
         if (!float.IsFinite(elapsed) || elapsed < 0 || elapsed > 86400) throw new ArgumentOutOfRangeException(nameof(elapsed));
         if (waves is not null) yield return new("user-" + waves.TimePassId, waves.WithTime(elapsed));
         if (temporalWaves is not null) yield return new("user-" + temporalWaves.TimePassId, temporalWaves.WithTime(elapsed));
+        if (breakerFoam is not null) foreach(var update in breakerFoam.Parameters(elapsed)) yield return update;
+        if (coastalFoamLayer is not null) foreach(var update in coastalFoamLayer.Parameters(elapsed)) yield return update;
+        if (coastalFoamSheet is not null) foreach(var update in coastalFoamSheet.Parameters(elapsed)) yield return update;
+        if (integratedShoreFoam is not null) foreach(var update in integratedShoreFoam.Parameters(elapsed)) yield return update;
         if (generatedWater is not null && (geometryDetailTime is not null || geometrySurfPhase is not null))
         {
             var updated = generatedWater.Shader;
@@ -728,9 +1006,16 @@ internal sealed partial class TidalCovePipeline
             if (waterDetailTimes.Count != expectedClocks) throw new InvalidOperationException("Water shading clock count disagrees with the declared recipe.");
             var updated = water.SignalShader.WithParameter(waterDetailTimes[0], elapsed);
             if (waterSurfPhase is not null) updated = updated.WithParameter(waterSurfPhase, SurfPacketRecipe.PhaseSeconds(elapsed));
+            if(contactStageParameter is not null)updated=updated.WithParameter(contactStageParameter,(float)ContactStageDiagnostic);
             yield return new("user-" + water.SignalPassId, updated);
-            if (expectedClocks == 2)
-                yield return new("user-" + water.CompositePassId, water.CompositeShader.WithParameter(waterDetailTimes[1], elapsed));
+            if (expectedClocks == 2 || waterFilmPhase is not null)
+            {
+                var composite = water.CompositeShader;
+                if (expectedClocks == 2) composite = composite.WithParameter(waterDetailTimes[1], elapsed);
+                if (waterFilmPhase is not null)
+                    composite = composite.WithParameter(waterFilmPhase, SurfPacketRecipe.PhaseSeconds(elapsed));
+                yield return new("user-" + water.CompositePassId, composite);
+            }
         }
         foreach (var update in YieldTemporalUpdates(elapsed)) yield return update;
     }
@@ -744,8 +1029,50 @@ internal sealed partial class TidalCovePipeline
             return b.BuildRadiance(id, g.Scale(g.Constant(Vector3.One, ShaderSemantic.LinearColor), visibility), addEmission: false);
         }
         b.SetLighting(scene.Lighting);
-        var opaque = g.Add(g.Add(MaterialLighting.Direct(g, b.Surface, b.Shadow("tidalSunDepth", shadow)),
+        var sunlight = b.Shadow("tidalSunDepth", shadow);
+        var opaque = g.Add(g.Add(MaterialLighting.Direct(g, b.Surface, sunlight),
             MaterialEnvironment.Radiance(b, b.Surface, scene.Environment, intensity: 1, name: "tidalEnvironment")), b.Surface.Emission);
+        if(scene.ContinuousCrest && (scene.ShoreFoamObjectId != 0 || scene.BreakerFoamObjectId != 0))
+        {
+            // Same-pixel exact identity selects only the closed shore foam. Water
+            // refraction/submersion still consumes this real background radiance.
+            Native(g,"tidalClosedFoamIdentity",ShaderValueType.Bool,ShaderSemantic.None,
+                [new("identity",ShaderValueType.Float2),new("expected",ShaderValueType.Float4)],
+                "(!all(expected.xy==float2(0.0))&&all(identity==expected.xy))||(!all(expected.zw==float2(0.0))&&all(identity==expected.zw))",[ShaderStage.Compute]);
+            var isClosedFoam=g.Call<ShaderBool>("tidalClosedFoamIdentity",null,ShaderValue.From(b.Pixel.Identity),
+                ShaderValue.From(g.Constant(new Vector4(scene.ShoreFoamObjectId & 65535u,scene.ShoreFoamObjectId >> 16,
+                    scene.BreakerFoamObjectId & 65535u,scene.BreakerFoamObjectId >> 16))));
+            ShaderExpr<ShaderBool>? isSheet=null;
+            var isFoam=isClosedFoam;
+            if(scene.CoastalFoamSheetObjectId!=0)
+            {
+                isSheet=g.Call<ShaderBool>("tidalClosedFoamIdentity",null,ShaderValue.From(b.Pixel.Identity),
+                    ShaderValue.From(g.Constant(new Vector4(scene.CoastalFoamSheetObjectId & 65535u,scene.CoastalFoamSheetObjectId >> 16,0,0))));
+                isFoam=g.Select(isClosedFoam,g.Constant(true),isSheet.Value);
+            }
+            opaque=g.When(isFoam,opaque,()=>
+            {
+                // A bounded diffuse body approximation: the low sheet uses a
+                // 15mm light proxy and less wrap than the old 6cm closed cap.
+                // Neither path emits light or solves multiple scattering.
+                // Directional surface light retains cavity shadow. The small
+                // body term uses visibility above the porous body and allows
+                // photons to illuminate the side facing away from the low Sun.
+                var normal=b.Surface.Normal;
+                var cosine=g.Saturate(g.Dot(normal,g.Constant(scene.Sky.Model.Parameters.SunDirection)));
+                var visible=g.ShadowVisibility(sunlight,b.Pixel.WorldPosition);
+                var volumeOffset=isSheet.HasValue?g.Select(isSheet.Value,g.Constant(Vector3.UnitY*.015f,ShaderSemantic.WorldPosition),
+                    g.Constant(Vector3.UnitY*.06f,ShaderSemantic.WorldPosition)):g.Constant(Vector3.UnitY*.06f,ShaderSemantic.WorldPosition);
+                var volumeVisible=g.ShadowVisibility(sunlight,g.Add(b.Pixel.WorldPosition,volumeOffset));
+                var directWeight=g.Add(g.Scale(g.Multiply(cosine,visible),isSheet.HasValue?g.Select(isSheet.Value,g.Constant(.85f),g.Constant(.72f)):g.Constant(.72f)),
+                    g.Scale(volumeVisible,isSheet.HasValue?g.Select(isSheet.Value,g.Constant(.15f),g.Constant(.28f)):g.Constant(.28f)));
+                var sun=g.Scale(g.Constant(scene.Sky.Model.DirectSunIrradiance,ShaderSemantic.LinearColor),
+                    g.Scale(directWeight,g.Constant(1f/MathF.PI)));
+                var up=scene.Environment.DiffuseCube.Sample(Vector3.UnitY);
+                var sky=g.Constant(new Vector3(up.X,up.Y,up.Z)*.72f,ShaderSemantic.LinearColor);
+                return g.Multiply(g.Rgb(b.Surface.BaseColor),g.Add(sky,sun));
+            });
+        }
         return b.BuildRadiance(id, opaque, addEmission: false);
     }
 
@@ -809,6 +1136,81 @@ internal sealed partial class TidalCovePipeline
         var result = composer.Color("tidal-reflection", source.Color, reflectionShader);
         shoreReflection = result;
         return result;
+    }
+
+    // A shallow optical Film over the same visible contact/foam support that
+    // Signal published. This is an appearance envelope, not an exact gas/water
+    // footprint. It does not change rendered height, contact or retained mass.
+    private static ShaderExpr<ShaderFloat> ContactSupportedFilm(RenderShaderBuilder b,
+        ShaderExpr<ShaderFloat3> point, ShaderExpr<ShaderFloat> ground,
+        ShaderExpr<ShaderFloat> geometricFilm, ShaderExpr<ShaderFloat> foamCoverage,bool sharedLayer=false)
+    {
+        var g=b.Graph; var one=g.Constant(1f);
+        var land=FoamStageSmooth(b,ground,ShoreWashRecipe.GroundStart,ShoreWashRecipe.GroundFull);
+        var depth=g.Subtract(g.Dot(point,g.Constant(Vector3.UnitY)),ground);
+        var shallow=g.Subtract(one,FoamStageSmooth(b,depth,.12f,.35f));
+        // Open gaps retain a small clear wet residue; dense supported foam keeps
+        // its wet seat. The independent outer union applies foam exactly once.
+        // Deep water is unchanged. No hidden second material read is introduced.
+        // A thin optical residue must not restore a full gray water sheet.
+        // In the common-layer path coverage already follows the same rho/H
+        // optical depth. Keep the transition continuous and deep water intact.
+        var contact=FoamStageSmooth(b,foamCoverage,sharedLayer ? .35f : .025f,sharedLayer ? .75f : .25f);
+        var unsupported=g.Multiply(g.Multiply(land,shallow),g.Subtract(one,contact));
+        return g.Multiply(geometricFilm,g.Subtract(one,g.Scale(unsupported,g.Constant(.96f))));
+    }
+
+    // A declared optical appearance for shallow, trailing swash. This does not
+    // reconstruct the pre-relief water height or change Geometry/contact/History.
+    // The opaque same-UV foam donor still takes its complete raster optical path.
+    private static ShaderExpr<ShaderFloat> ThinRearSwashFilm(RenderShaderBuilder b,
+        ShaderExpr<ShaderFloat3> point, ShaderExpr<ShaderFloat> ground,
+        ShaderExpr<ShaderFloat> geometricFilm, ShaderExpr<ShaderFloat> phase)
+    {
+        var g = b.Graph;
+        var zero = g.Constant(0f); var one = g.Constant(1f);
+        ShaderExpr<ShaderFloat> Ramp(ShaderExpr<ShaderFloat> value, float start, float end)
+        {
+            var u = g.Saturate(g.Scale(g.Subtract(value, g.Constant(start)), g.Constant(1f / (end - start))));
+            return g.Multiply(g.Multiply(u, u), g.Subtract(g.Constant(3f), g.Scale(u, g.Constant(2f))));
+        }
+        var dx = g.Subtract(g.Dot(point, g.Constant(Vector3.UnitX)), g.Constant(SurfPacketRecipe.CenterX));
+        var dx2 = g.Multiply(dx, dx);
+        var offset = zero;
+        // Same compact C2 offsets as the wave packet, value only: no discarded
+        // gradient, rate, density or Native declarations are generated here.
+        foreach (var lobe in SurfPacketRecipe.BreakerLobes)
+        {
+            var u = g.Scale(g.Subtract(g.Subtract(dx, g.Constant(lobe.X)),
+                g.Scale(phase, g.Constant(SurfPacketRecipe.LobeDrift))), g.Constant(1f / lobe.Y));
+            var h = g.Saturate(g.Subtract(one, g.Multiply(u, u)));
+            offset = g.Add(offset, g.Scale(g.Multiply(g.Multiply(h, h), h), g.Constant(lobe.Z)));
+        }
+        var path = g.Add(g.Add(g.Constant(SurfPacketRecipe.StartZ),
+            g.Scale(phase, g.Constant(SurfPacketRecipe.ShorewardSpeed))),
+            g.Add(g.Scale(dx2, g.Constant(SurfPacketRecipe.Curvature)), offset));
+        var q = g.Subtract(g.Dot(point, g.Constant(Vector3.UnitZ)), path);
+        float outer = SurfPacketRecipe.OuterHalfWidth, inner = SurfPacketRecipe.InnerHalfWidth;
+        var width = Ramp(g.Scale(g.Subtract(g.Constant(outer * outer), dx2),
+            g.Constant(1f / (outer * outer - inner * inner))), 0f, 1f);
+        // Residual wet film survives the current packet's wash clock. Restrict
+        // this appearance by current raster depth, not an invented cohort age.
+        // At a phase wrap the shallow mask joins the same value with zero slope;
+        // otherwise the discontinuous packet path could flash residual film.
+        var packetStable = g.Multiply(Ramp(phase, 0f, .25f),
+            g.Subtract(one, Ramp(phase, SurfPacketRecipe.PeriodSeconds - .25f, SurfPacketRecipe.PeriodSeconds)));
+        var rear = g.Subtract(one, g.Multiply(packetStable, g.Subtract(one, Ramp(q, .7f, 1.5f))));
+        // A residual film can survive above the active Wash source's .50m
+        // terrain ceiling. Its own shallow raster depth controls this appearance;
+        // reusing the source's upper land gate left those older patches opaque.
+        var land = Ramp(ground, ShoreWashRecipe.GroundStart, ShoreWashRecipe.GroundFull);
+        var depth = g.Subtract(g.Dot(point, g.Constant(Vector3.UnitY)), ground);
+        var shallow = g.Subtract(one, Ramp(depth, .12f, .35f));
+        var mask = g.Multiply(g.Multiply(width, rear), g.Multiply(land, shallow));
+        // Only the trailing shallow optical density changes. Foam coverage keeps
+        // its independent screen coefficient; deep water retains the former
+        // Film response. Raw Film diagnostics remain geometric values.
+        return g.Multiply(geometricFilm, g.Subtract(one, g.Scale(mask, g.Constant(.96f))));
     }
 
     // Public resources, same View and clock. The transient optical Signal is consumed
@@ -1026,14 +1428,14 @@ internal sealed partial class TidalCovePipeline
         var footprint = g.Call<ShaderFloat>("tidalRippleFootprint", null, ShaderValue.From(point),
             ShaderValue.From(RenderViewShader.Eye(g)), ShaderValue.From(normal), ShaderValue.From(RenderViewShader.TexelSize(g)));
         var packed = GeometryResidual(b, point, time.Expression, SampleRippleHeightGradient(b, point, time.Expression, footprint));
-        var slope = g.Add(g.Scale(g.Constant(Vector3.UnitX, ShaderSemantic.WorldNormal), g.Dot(packed, g.Constant(Vector3.UnitY))),
-            g.Scale(g.Constant(Vector3.UnitZ, ShaderSemantic.WorldNormal), g.Dot(packed, g.Constant(Vector3.UnitZ))));
-        var basis = normalizeBaseNormal
-            ? g.Scale(normal, g.Pow(g.Max(g.Dot(normal, normal), g.Constant(1e-12f)), g.Constant(-.5f))) : normal;
-        var combined = g.Subtract(basis, g.Scale(slope, g.Max(g.Dot(basis, g.Constant(Vector3.UnitY)), g.Constant(0f))));
-        var detailed = g.Scale(combined, g.Pow(g.Max(g.Dot(combined, combined), g.Constant(1e-12f)), g.Constant(-.5f)));
+        var detailed = (normalizeBaseNormal ? NormalizedDetail : NormalDetail).Compose(g,new(normal,packed));
         return (detailed, time, footprint);
     }
+
+    private static readonly ShaderComponent<OceanResidualNormalInput,ShaderExpr<ShaderFloat3>> NormalDetail
+        = OceanShaderComponents.CreateResidualNormal(normalizeBaseNormal:false,upwardOnly:true);
+    private static readonly ShaderComponent<OceanResidualNormalInput,ShaderExpr<ShaderFloat3>> NormalizedDetail
+        = OceanShaderComponents.CreateResidualNormal(normalizeBaseNormal:true,upwardOnly:true);
 
     // C - A*G may be negative: a coarse pixel/source filter must be allowed to cancel
     // a represented Geometry slope. The reflection lobe continues using full - C^2.
@@ -1073,12 +1475,13 @@ internal sealed partial class TidalCovePipeline
     private (ShaderExpr<ShaderFloat> Value, ShaderExpr<ShaderFloat> Derivative) TailCoverageCore(
         RenderShaderBuilder b, ShaderExpr<ShaderFloat> effective)
     {
-        var g=b.Graph;
-        if(scene.SurfPacket && !scene.ContinuousCrest)
-            return (g.Multiply(effective,g.Subtract(g.Constant(1.8f),g.Scale(effective,g.Constant(.8f)))),
-                g.Subtract(g.Constant(1.8f),g.Scale(effective,g.Constant(1.6f))));
-        return(g.Multiply(effective,effective),g.Scale(effective,g.Constant(2f)));
+        var core=(scene.SurfPacket && !scene.ContinuousCrest ? BoostedCoverage : SquaredCoverage).Compose(b.Graph,effective);
+        return(core.Value,core.Derivative);
     }
+    private static readonly ShaderComponent<ShaderExpr<ShaderFloat>,OceanFoamCoverageResult> SquaredCoverage
+        = OceanShaderComponents.CreateCoverageCore(OceanFoamCoverageShape.Squared);
+    private static readonly ShaderComponent<ShaderExpr<ShaderFloat>,OceanFoamCoverageResult> BoostedCoverage
+        = OceanShaderComponents.CreateCoverageCore(OceanFoamCoverageShape.Boosted);
     private ShaderWaterFoamMaterialSample TailAppearanceMaterial(RenderShaderBuilder b, ShaderWaterFoamMaterialSample material)
     {
         var g = b.Graph;
@@ -1095,10 +1498,14 @@ internal sealed partial class TidalCovePipeline
     {
         private readonly RenderShaderBuilder b;
         private readonly ShaderSampled2D texture;
+        private readonly float bubbleMean;
+        private ShaderExpr<ShaderFloat>? freshPoreMask;
+        internal ShaderExpr<ShaderFloat> FreshPoreMask => freshPoreMask
+            ?? throw new RenderContractException("TIDAL_FRESH_PORE_MASK_REQUIRED");
         internal const float HoleTileMetres=2.6f, BridgeTileMetres=.70f;
-        internal ShoreFoamPattern(RenderShaderBuilder shader,string name,bool geometryOnly=false)
+        internal ShoreFoamPattern(RenderShaderBuilder shader,string name,FoamDetailTexture authored,bool geometryOnly=false)
         {
-            b=shader;texture=b.Texture(name,ReferenceFoamDetail.Texture);
+            b=shader;texture=b.Texture(name,authored.Texture);bubbleMean=authored.BubbleMean;
             if(!geometryOnly) Native(b.Graph,"tidalFoamPatternLod",ShaderValueType.Float,ShaderSemantic.None,
                 [new("footprint",ShaderValueType.Float),new("scale",ShaderValueType.Float)],
                 "clamp(log2(max(footprint*128.0/scale,1.0)),0.0,7.0)",[ShaderStage.Compute,ShaderStage.Fragment]);
@@ -1108,7 +1515,7 @@ internal sealed partial class TidalCovePipeline
         {
             var g=b.Graph;
             var lod=g.Call<ShaderFloat>("tidalFoamPatternLod",null,ShaderValue.From(footprint),ShaderValue.From(g.Constant(scale)));
-            return g.Sample(texture,g.Scale(coordinate,g.Constant(1/scale)),lod);
+            return OceanResourceShaderComponents.CreatePeriodicFoamSample(scale).Compose(g,new(texture,coordinate,lod));
         }
         private ShaderExpr<ShaderFloat> Channel(ShaderExpr<ShaderFloat4> value,Vector3 channel)
             =>b.Graph.Dot(b.Graph.Rgb(value),b.Graph.Constant(channel));
@@ -1128,17 +1535,50 @@ internal sealed partial class TidalCovePipeline
             return g.Multiply(g.Multiply(g.Multiply(m.Coverage,
                 g.Subtract(g.Constant(1f),g.Scale(age,g.Constant(d.MaximumAgeCoverageLoss)))),
                 g.Lerp(g.Constant(1f),g.Lerp(filled,patch,broad),g.Constant(d.BreakupStrength))),
-                g.Lerp(g.Constant(1f),g.Lerp(bubble,g.Constant(ReferenceFoamDetail.BubbleMean),poreMean),g.Constant(d.BubbleStrength)));
+                g.Lerp(g.Constant(1f),g.Lerp(bubble,g.Constant(bubbleMean),poreMean),g.Constant(d.BubbleStrength)));
+        }
+        internal ShaderExpr<ShaderFloat> AeratedBodyCoverage(ShaderWaterFoamMaterialSample m,ShaderExpr<ShaderFloat> fp,
+            ShaderExpr<ShaderFloat3> point,ShaderExpr<ShaderFloat3> normal,bool resolvedBreaker=false)
+        {
+            var g=b.Graph;
+            // Dense centimetre-scale froth has white body and actual openings.
+            // This optical proxy is separate from conserved/source density.
+            // REST XZ stays attached to the authored triangle. On the steep face,
+            // project along its actual visible Y instead of stretching every REST
+            // pore vertically. These are fresh projection charts, not transported
+            // fluid coordinates or an exact surface-arc-length reconstruction.
+            // Two orthonormal rotations and unequal scales weaken the old 24cm
+            // repeat. Blend sampled density, not chart coordinates: opposing
+            // q/Y gradients must not cancel into a degenerate blended chart.
+            // The numerical adapter is the only extra Native; no resource is added.
+            Native(g,"tidalAeratedProjection",ShaderValueType.Float4,ShaderSemantic.None,
+                [new("rest",ShaderValueType.Float2),new("height",ShaderValueType.Float)],
+                "float4(rest.x*0.8660254-rest.y*0.5,rest.x*0.5+rest.y*0.8660254,"
+                +"rest.x*0.92050485+height*0.39073113,-rest.x*0.39073113+height*0.92050485)");
+            // A fixed water-level origin keeps the vertical metric. Subtracting
+            // the local packet height would cancel the very slope being projected.
+            var height=g.Subtract(g.Dot(point,g.Constant(Vector3.UnitY)),g.Constant(TidalCoveScene.WaterOrigin.Y));
+            var charts=g.Call<ShaderFloat4>("tidalAeratedProjection",null,
+                ShaderValue.From(m.MaterialCoordinate),ShaderValue.From(height));
+            // Active breaking froth is not the drained rear sheet. Large R-mask
+            // holes painted a repeating perforated curtain onto the wave's face.
+            // Geometry/roll/collapse now owns the fresh support; the atlas only
+            // adds bounded fine porosity, never the shape of the whole breaker.
+            var grain=Channel(Sample(g.Components<ShaderFloat2>(charts,2,3),fp,.23f),Vector3.UnitY);
+            var fine=FoamStageSmooth(b,grain,.62f,.78f);
+            freshPoreMask=g.Add(g.Constant(.85f),g.Scale(g.Lerp(fine,g.Constant(.84f),
+                FoamStageSmooth(b,fp,.015f,.060f)),g.Constant(.15f)));
+            // This is optical depth through the active froth, not stored mass.
+            // Six unresolved layers give a monotonic bounded response, with
+            // exact zero when the same roll/collapse support is zero. No macro
+            // pore threshold promotes a drained face into another opaque sheet.
+            var body=resolvedBreaker ? m.Coverage
+                : g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),m.Coverage),g.Constant(6f)));
+            return g.Multiply(body,FreshPoreMask);
         }
         internal ShaderExpr<ShaderFloat> RearCoverage(ShaderWaterFoamMaterialSample m,
-            ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain)
-            => RearCoverage(m,fp,strain,false,out _);
-        internal ShaderExpr<ShaderFloat> RearCoverageWithAperture(ShaderWaterFoamMaterialSample m,
-            ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain,out ShaderExpr<ShaderFloat> aperture)
-            => RearCoverage(m,fp,strain,true,out aperture);
-        private ShaderExpr<ShaderFloat> RearCoverage(ShaderWaterFoamMaterialSample m,
-            ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain,bool exposeAperture,
-            out ShaderExpr<ShaderFloat> aperture)
+            ShaderExpr<ShaderFloat> fp,ShaderExpr<ShaderFloat> strain,float rimDensityExponent=6f,
+            float interiorDensityMultiplier=1f)
         {
             var g=b.Graph;
             var holes=Channel(Sample(m.MaterialCoordinate,fp,HoleTileMetres),Vector3.UnitZ);
@@ -1154,29 +1594,47 @@ internal sealed partial class TidalCovePipeline
             var open=SmoothInterval(b,holes,threshold,g.Add(threshold,edgeWidth));
             var bridgeThreshold=g.Add(g.Constant(.08f),g.Add(g.Scale(age,g.Constant(.28f)),g.Scale(strain,g.Constant(.10f))));
             var bridge=SmoothInterval(b,bridges,bridgeThreshold,g.Add(bridgeThreshold,g.Constant(.10f)));
-            // Retained foam drains into bright curved pore rims and sparse
-            // interior remnants instead of filling every open body opaque white.
-            // Mean age erodes the fixed material set; no texture clock is moved.
+            // New retained foam has a porous body before it drains into curved
+            // pore rims and sparse interior remnants. The same mean birth age
+            // erodes both this body and the fixed aperture/bridge set; no texture
+            // clock is moved and an empty aperture never receives body coverage.
             var rim=g.Scale(g.Multiply(open,g.Subtract(g.Constant(1f),open)),g.Constant(4f));
-            var interior=g.Multiply(g.Multiply(open,g.Lerp(g.Constant(.50f),g.Constant(.08f),age)),m.Coverage);
-            // Only the thin rim takes a thick froth optical path. Flat interior
-            // keeps actual density, so bright strands do not refill a white plate.
-            var rimDensity=g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),m.Coverage),g.Constant(6f)));
+            // Young interior lives only in local dense R masses from the same
+            // transported bridge sample. Use actual q with a .40 upper bound;
+            // a multilayer near-one response over all open body made a broad
+            // lace sheet. Fine G pores and same-frame W still cut this local body.
+            // The shared drainage age returns it to the old sparse .01*q interior.
+            // Sand keeps no interior: openings expose its original brown surface.
+            var interior=g.Constant(0f);
+            if(interiorDensityMultiplier!=0f)
+            {
+                var bodyPatch=FoamStageSmooth(b,bridges,.46f,.72f);
+                var youngDensity=g.Scale(g.Multiply(m.Coverage,bodyPatch),g.Constant(.40f));
+                var bodyDensity=g.Lerp(youngDensity,g.Scale(m.Coverage,g.Constant(.01f)),age);
+                interior=g.Scale(g.Multiply(open,bodyDensity),g.Constant(interiorDensityMultiplier));
+            }
+            // Raised pore rims keep their bounded six-layer path through later
+            // drainage. A drained sand receiver only displays its local density;
+            // the sixfold boost otherwise painted islands on inactive water.
+            var rimDensity=rimDensityExponent==1f ? m.Coverage
+                : g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),m.Coverage),g.Constant(rimDensityExponent)));
             var shape=g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),g.Multiply(rim,rimDensity)),
                 g.Subtract(g.Constant(1f),interior)));
             var resolved=g.Multiply(shape,g.Lerp(g.Constant(1f),bridge,age));
+            // Attached small pores break the broad material rims into froth.
+            // They follow the same transported birth coordinate and footprint,
+            // instead of a second world-fixed row of bubbles or a texture clock.
+            var fineGrain=Channel(Sample(m.MaterialCoordinate,fp,.27f),Vector3.UnitY);
+            var fineOpen=FoamStageSmooth(b,fineGrain,.62f,.78f);
+            var fineMask=g.Lerp(fineOpen,g.Constant(.84f),FoamStageSmooth(b,fp,.015f,.060f));
+            resolved=g.Multiply(resolved,fineMask);
             // Filter to an explicit area response, rather than thresholding a
             // coarse mip mean into another filled white sheet. This is an
             // appearance approximation, not exact nonlinear area conservation.
             var area=g.Multiply(g.Subtract(g.Constant(.42f),g.Scale(age,g.Constant(.30f))),
                 g.Subtract(g.Constant(1f),g.Scale(strain,g.Constant(.35f))));
             var unresolved=FoamStageSmooth(b,fp,HoleTileMetres*.10f,HoleTileMetres*.40f);
-            var mask=g.Lerp(resolved,g.Multiply(area,m.Coverage),unresolved);
-            // Only Signal asks for the existing fine opening. The raised coarse
-            // crown must not bridge an empty resolved pore. Unresolved footprints
-            // return to the coarse support, without another atlas read or Native.
-            aperture=exposeAperture ? g.Lerp(g.Saturate(g.Scale(open,g.Constant(4f))),g.Constant(1f),unresolved)
-                : g.Constant(1f);
+            var mask=g.Lerp(resolved,g.Multiply(g.Multiply(area,m.Coverage),fineMask),unresolved);
             // Coverage is already the bounded transported tail core, including
             // age fade. The old .018-.16 saturation promoted raw q>=.4 to full
             // white; preserve its actual density without reducing stored mass.
@@ -1260,9 +1718,14 @@ internal sealed partial class TidalCovePipeline
             var maskGradient=g.Add(g.Scale(open.Gradient,bridgeWeight),g.Scale(bridgeGradient,open.Value));
             var rim=g.Scale(g.Multiply(open.Value,g.Subtract(g.Constant(1f),open.Value)),g.Constant(4f));
             var rimGradient=g.Scale(open.Gradient,g.Subtract(g.Constant(4f),g.Scale(open.Value,g.Constant(8f))));
-            var body=g.Add(g.Scale(mask,g.Constant(.0125f)),g.Scale(g.Multiply(rim,bridgeWeight),g.Constant(.055f)));
-            var bodyGradient=g.Add(g.Scale(maskGradient,g.Constant(.0125f)),
-                g.Scale(g.Add(g.Scale(rimGradient,bridgeWeight),g.Scale(bridgeGradient,rim)),g.Constant(.055f)));
+            // Closed carrier shells own the visible froth volume. Keep their
+            // accompanying water sheet thin instead of raising a second opaque
+            // foam plate that covers the shell/branch joints. The same height
+            // coefficients multiply their complete world gradients.
+            const float tailWaterBodyHeight = .004f, tailWaterRimHeight = .008f;
+            var body=g.Add(g.Scale(mask,g.Constant(tailWaterBodyHeight)),g.Scale(g.Multiply(rim,bridgeWeight),g.Constant(tailWaterRimHeight)));
+            var bodyGradient=g.Add(g.Scale(maskGradient,g.Constant(tailWaterBodyHeight)),
+                g.Scale(g.Add(g.Scale(rimGradient,bridgeWeight),g.Scale(bridgeGradient,rim)),g.Constant(tailWaterRimHeight)));
             // Visible coarse body OR raised aperture rim. The union retains the
             // rim at a half-open boundary and is exactly zero in an empty aperture.
             var rimSupport=g.Multiply(rim,bridgeWeight);
@@ -1276,14 +1739,62 @@ internal sealed partial class TidalCovePipeline
             // Float4 field; no extra read or continuously differentiated rate.
             var crownDensity=g.Subtract(g.Constant(1f),g.Pow(g.Subtract(g.Constant(1f),material.Coverage),g.Constant(6f)));
             var crown=g.Multiply(g.Multiply(rimSupport,live.Value),crownDensity);
-            return(g.Multiply(body,live.Value),g.Add(g.Scale(bodyGradient,live.Value),g.Scale(live.Gradient,body)),
+            // Relief thickness follows the actual squared tail density, rather
+            // than reaching full height at core=.16 while optical interiors stay
+            // sparse. Support/crown keep their separate same-frame contracts.
+            return(g.Multiply(body,material.Coverage),g.Add(g.Scale(bodyGradient,material.Coverage),g.Scale(coverageGradient,body)),
                 g.Multiply(support,live.Value),g.Add(g.Scale(supportGradient,live.Value),g.Scale(live.Gradient,support)),crown);
         }
+    }
+
+    private ShaderExpr<ShaderFloat> FoamLayerAppearance(RenderShaderBuilder b,ShaderExpr<ShaderFloat3> point,
+        ShaderExpr<ShaderFloat3> normal)
+    {
+        var g=b.Graph;var zero=g.Constant(0f);var one=g.Constant(1f);
+        // A folded surface has no unique world-XZ inverse. Use its real visible
+        // water parameter record, then read the same independent REST field.
+        var screen=RenderViewShader.TexelUv(g,RenderViewShader.Project(g,point).Uv);
+        var record=g.Sample(b.Image("tidalCrestSurfaceUv",continuousCrestView!.Attachment("surface-uv")),screen,zero);
+        var rest=ContinuousCrestRecipe.RestFromRecord(b,record);
+        var layer=g.When(foamWaterVisibility[b],g.Constant(Vector4.Zero),()=>coastalFoamLayer!.Read(b,rest));
+        var opacity=coastalFoamLayer!.OpticalOpacity(b,layer);
+        var ground=OpticalGround(b).SampleHeightOnly(point);
+        var depth=g.Subtract(g.Dot(point,g.Constant(Vector3.UnitY)),ground);
+        var upward=g.Dot(normal,g.Constant(Vector3.UnitY));
+        var seat=g.Multiply(FoamStageSmooth(b,upward,.30f,.75f),FoamStageSmooth(b,depth,.0002f,.003f));
+        // Dense opaque bodies are drawn by the masked layer. The remaining
+        // thin aeration approaches clear water continuously from the same A;
+        // density alone does not paint an opaque-looking flat white sheet.
+        var opaqueCore=FoamStageSmooth(b,opacity,.55f,.70f);
+        var thinOpacity=g.Multiply(g.Multiply(opacity,opacity),g.Subtract(one,opaqueCore));
+        // Wet support darkens/roughens the sand and retains a thin water Film;
+        // it is not an extra white-foam source over an open drainage pore.
+        var retained=g.Multiply(seat,thinOpacity);
+        // Fresh active roll retains its own real support and optical fine pores.
+        // Retained tail no longer promotes an independent coarse Crown/white rim.
+        waterSurfPhase=b.HistoryClockUniform("tidalSurfPhase",0f);
+        var packet=SurfPacketRecipe.Sample(b,rest,waterSurfPhase.Expression);
+        var fresh=ContinuousCrestRecipe.FreshAerationSupport(b,packet,rest,waterSurfPhase.Expression);
+        fresh=g.Multiply(fresh,BreakerFoamGeometry.BodyDomainCoverage(b,rest,waterSurfPhase.Expression));
+        var plane=materialCoast!.Options.Coast.Foam;
+        var coordinate=g.Add(g.Scale(g.Constant(Vector2.UnitX),g.Subtract(g.Dot(rest,g.Constant(plane.AxisU)),g.Constant(Vector3.Dot(plane.Origin,plane.AxisU)))),
+            g.Scale(g.Constant(Vector2.UnitY),g.Subtract(g.Dot(rest,g.Constant(plane.AxisV)),g.Constant(Vector3.Dot(plane.Origin,plane.AxisV)))));
+        var footprint=g.Call<ShaderFloat>("tidalRippleFootprint",null,ShaderValue.From(point),
+            ShaderValue.From(RenderViewShader.Eye(g)),ShaderValue.From(normal),ShaderValue.From(RenderViewShader.TexelSize(g)));
+        var pattern=new ShoreFoamPattern(b,"tidalFoamDetail",AuthorFoamDetail);
+        fresh=pattern.AeratedBodyCoverage(new(fresh,zero,coordinate),footprint,point,normal,true);
+        fresh=g.Multiply(fresh,FoamStageSmooth(b,depth,ShoreFoamVisibleDepthStart,ShoreFoamVisibleDepthFull));
+        if(SourceDiagnosticMode==TidalShoreSourceDiagnostic.Fresh)return fresh;
+        if(SourceDiagnosticMode==TidalShoreSourceDiagnostic.Transported)return retained;
+        if(SourceDiagnosticMode==TidalShoreSourceDiagnostic.Edge)return zero;
+        return g.Add(fresh,g.Multiply(g.Subtract(one,fresh),retained));
     }
 
     private ShaderExpr<ShaderFloat> FoamAppearance(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> point,
         ShaderExpr<ShaderFloat3> normal, ShaderExpr<ShaderFloat> coverage)
     {
+        if(scene.IntegratedShoreFoam) return b.Graph.Constant(0f);
+        if(coastalFoamLayer is not null)return FoamLayerAppearance(b,point,normal);
         var g = b.Graph;
         var time = b.RequireParameter<ShaderFloat>("tidalDetailTime");
         // Compute has no implicit screen derivatives: reuse the explicitly authored grazing-angle footprint.
@@ -1292,7 +1803,7 @@ internal sealed partial class TidalCovePipeline
         if (materialCoast is not null)
         {
             // Fresh instantaneous foam retains its current birth location; old coverage uses transported coordinates.
-            var pattern=scene.ReferenceCoastQuality && scene.ContinuousCrest ? new ShoreFoamPattern(b,"tidalFoamDetail") : null;
+            var pattern=scene.ReferenceCoastQuality && scene.ContinuousCrest ? new ShoreFoamPattern(b,"tidalFoamDetail",AuthorFoamDetail) : null;
             var detail=pattern is null ? WaterFoamDetailAuthoring.Bind(b,
                 scene.ReferenceCoastQuality ? ReferenceFoamDetail : FoamDetail, "tidalFoamDetail") : null;
             if (scene.ReferenceCoastQuality)
@@ -1304,8 +1815,7 @@ internal sealed partial class TidalCovePipeline
                 var leading=scene.ContinuousCrest ? WaterlineFoamBand(b,depth,ground) : g.Constant(0f);
                 var freshRim=g.Constant(0f);
                 var coarseTailSupport=g.Constant(1f);
-                var coarseTailCrown=g.Constant(0f);
-                var fineTailAperture=g.Constant(1f);
+                var localFoamContact=g.Constant(0f);
                 // With Material transport the engine's accumulatedFoam argument is null:
                 // incoming coverage is instantaneous, not the stored mean-cohort field.
                 // Detail both populations before their union so the raw crest/shore term
@@ -1332,11 +1842,13 @@ internal sealed partial class TidalCovePipeline
                         var screen = RenderViewShader.TexelUv(g, RenderViewShader.Project(g, point).Uv);
                         var record = g.Sample(b.Image("tidalCrestSurfaceUv", continuousCrestView!.Attachment("surface-uv")), screen, g.Constant(0f));
                         var rim = g.When(foamWaterVisibility[b],g.Constant(Vector4.Zero),()=>
-                            waterlineGeometry!.Field.Sample(b,g.Components<ShaderFloat2>(record,0,1),"tidalWaterlineField"));
+                            breakerFootprint is not null
+                                ? breakerFootprint.ReadShadingSupport(b,g.Components<ShaderFloat2>(record,0,1),point)
+                                : waterlineGeometry!.Field.Sample(b,g.Components<ShaderFloat2>(record,0,1),"tidalWaterlineField"));
                         leading = g.Saturate(g.Component(rim,0));
+                        if(breakerFootprint is not null)localFoamContact=g.Saturate(g.Component(rim,1));
                         freshRim=g.Saturate(g.Component(rim,2));
                         coarseTailSupport=g.Saturate(g.Component(rim,3));
-                        coarseTailCrown=g.Saturate(g.Component(rim,1));
                         packetPoint = ContinuousCrestRecipe.RestFromRecord(b, record);
                         // Fresh pores belong to the same rest triangle as their support.
                         // Projecting the folded world XZ would collapse/stretch detail
@@ -1346,20 +1858,18 @@ internal sealed partial class TidalCovePipeline
                             g.Scale(g.Constant(Vector2.UnitY), g.Subtract(g.Dot(packetPoint, g.Constant(plane.AxisV)), g.Constant(Vector3.Dot(plane.Origin, plane.AxisV)))));
                     }
                     var packet = SurfPacketRecipe.Sample(b, packetPoint, waterSurfPhase.Expression);
-                    var packetFresh = packet.CrestFoam;
-                    if(scene.ContinuousCrest)
-                    {
-                        var collapse=ContinuousBreakupRecipe.Collapse(b,g.Dot(packetPoint,g.Constant(Vector3.UnitX)),
-                            waterSurfPhase.Expression,includeGradient:false,includeRate:false,includeImpact:false);
-                        packetFresh=g.Multiply(packetFresh,g.Subtract(g.Constant(1f),
-                            g.Scale(collapse.Value,g.Constant(ContinuousBreakupRecipe.LipLoss))));
-                    }
+                    var packetFresh = scene.ContinuousCrest
+                        ? ContinuousCrestRecipe.FreshAerationSupport(b,packet,packetPoint,waterSurfPhase.Expression)
+                        : packet.CrestFoam;
+                    if(scene.ActiveBreakerFoam)
+                        packetFresh=g.Multiply(packetFresh,BreakerFoamGeometry.BodyDomainCoverage(b,packetPoint,waterSurfPhase.Expression));
                     // Read the same world-front as Geometry/source, rather than thresholding
                     // a separate screen slope into a broad unrelated white sheet.
-                    // Bounded optical coverage for a dense, porous fresh roller.
-                    // Its empty/outer support is exactly the same advancing crest.
-                    freshCoverage = g.Subtract(g.Constant(1f), g.Pow(g.Subtract(g.Constant(1f),packetFresh),
-                        g.Constant(scene.ContinuousCrest ? ContinuousFoamOpticalGain : 2f)));
+                    // Fresh froth follows the original finite crest band, the roll time window and
+                    // the same local collapse. The raw broad packet band used to
+                    // remain a white textured wall after the roll disappeared.
+                    freshCoverage = scene.ContinuousCrest ? packetFresh
+                        : g.Subtract(g.Constant(1f), g.Pow(g.Subtract(g.Constant(1f),packetFresh),g.Constant(2f)));
                 }
                 var fresh = new ShaderWaterFoamMaterialSample(freshCoverage, g.Constant(0f), currentCoordinate);
                 var identity = new ShaderWaterFoamMaterialDeformationSample(fresh,
@@ -1369,27 +1879,34 @@ internal sealed partial class TidalCovePipeline
                     : scene.SurfPacket ? SurfWhitewaterBirthDetail : ReferenceWhitewaterBirthDetail;
                 ShaderExpr<ShaderFloat> oldDetail, freshDetail, oldAge;
                 var edgeDetail=g.Constant(0f);
+                var retainedContactSupport=g.Constant(1f);
                 if (ReadFoamDeformation() == TidalCoveFoamDeformation.Gradient)
                 {
                     var transported = materialCoast.SampleDeformation(b, point, FoamDeformation, "tidalFoamMaterial");
                     oldAge = transported.Material.Age;
+                    if(scene.ActiveBreakerFoam)
+                        retainedContactSupport=BreakerFoamAuthoring.ContactDensityGate(b,transported.Material.Coverage);
                     transported = transported with { Material = TailAppearanceMaterial(b, transported.Material) };
                     var metrics=transported.Metrics;
                     var materialFootprint=g.Multiply(footprint,g.Lerp(g.Constant(1f),g.Component(metrics,0),g.Component(metrics,3)));
                     var strain=g.Multiply(g.Component(metrics,3),FoamStageSmooth(b,g.Component(metrics,2),1.1f,2.5f));
                     oldDetail=pattern is null ? detail!.SampleDeformedMaterialCoverage(transported,footprint,oldOptions)
-                        : pattern.RearCoverageWithAperture(transported.Material,materialFootprint,g.Constant(0f),out fineTailAperture);
+                        : pattern.RearCoverage(transported.Material,materialFootprint,g.Constant(0f));
                     freshDetail=pattern is null ? detail!.SampleDeformedMaterialCoverage(identity,footprint,birthOptions)
+                        : scene.ContinuousCrest ? pattern.AeratedBodyCoverage(fresh,footprint,point,normal,scene.ActiveBreakerFoam)
                         : pattern.BirthCoverage(fresh,footprint,birthOptions.Detail);
                 }
                 else
                 {
                     var transported = materialCoast.SampleMaterial(b, point, "tidalFoamMaterial");
                     oldAge = transported.Age;
+                    if(scene.ActiveBreakerFoam)
+                        retainedContactSupport=BreakerFoamAuthoring.ContactDensityGate(b,transported.Coverage);
                     transported = TailAppearanceMaterial(b, transported);
-                    oldDetail=pattern is null ? detail!.SampleMaterialCoverage(transported,footprint,oldOptions.Detail)
-                        : pattern.RearCoverageWithAperture(transported,footprint,g.Constant(0f),out fineTailAperture);
-                    freshDetail=pattern is null ? detail!.SampleMaterialCoverage(fresh,footprint,birthOptions.Detail)
+                    oldDetail=pattern is null ? OceanResourceShaderComponents.CreateMaterialFoamDetail(oldOptions.Detail).Compose(g,new(detail!,transported,footprint))
+                        : pattern.RearCoverage(transported,footprint,g.Constant(0f));
+                    freshDetail=pattern is null ? OceanResourceShaderComponents.CreateMaterialFoamDetail(birthOptions.Detail).Compose(g,new(detail!,fresh,footprint))
+                        : scene.ContinuousCrest ? pattern.AeratedBodyCoverage(fresh,footprint,point,normal,scene.ActiveBreakerFoam)
                         : pattern.BirthCoverage(fresh,footprint,birthOptions.Detail);
                 }
                 // Detail describes dense white froth and empty gaps, rather than a
@@ -1400,13 +1917,25 @@ internal sealed partial class TidalCovePipeline
                     // The fourth same-frame vertex field follows the actual coarse
                     // raised aperture rim/body, including rear exclusion. View-filtered
                     // finer pores can only attenuate within that geometry support.
-                    oldDetail=g.Multiply(oldDetail,coarseTailSupport);
-                    // The coarse rim's white crown follows its actual current
-                    // triangle. Flat interiors retain the lower transported density.
-                    // Both inputs are bounded by the same body/rim support.
-                    oldDetail=g.Max(oldDetail,g.Multiply(coarseTailCrown,fineTailAperture));
-                    // Reuse the exact tail aperture/footprint. A constant .65
-                    // edge population would otherwise refill its larger holes.
+                    // Closed wash shells use this same current retained/contact
+                    // density gate, once per site. Optical pores stay inside their
+                    // separate, same-frame coarse water support; coarse q is not
+                    // promoted into a filled white sheet or an exact pore shape.
+                    oldDetail=g.Multiply(oldDetail,g.Multiply(coarseTailSupport,retainedContactSupport));
+                    // Actual current projected closed-shell triangles supply a
+                    // shallow contact collar at the same world point. It may join
+                    // the low wet seat beyond the coarse transport grid, but does
+                    // not refill an empty projected pore or emit retained mass.
+                    if(breakerFootprint is not null && !BreakerFoamFootprintField.ContactSeatEnabled)
+                    {
+                        var collar=g.Scale(localFoamContact,g.Constant(.68f));
+                        oldDetail=g.Add(oldDetail,g.Multiply(g.Subtract(g.Constant(1f),oldDetail),collar));
+                    }
+                    // Coarse Crown is a geometric relief diagnostic, not another
+                    // independent opaque population. Promoting it with Max refilled
+                    // fine drainage and painted large smooth plate outlines. Keep
+                    // the fine appearance within the existing coarse W support.
+                    // A constant .65 edge population would refill larger holes.
                     var pore=oldDetail;
                     // Field X is the actual same-frame fresh relief height/WaterlineRimMaximumHeight.
                     // Its low skirt retains transported holes; only the raised cap
@@ -1415,7 +1944,9 @@ internal sealed partial class TidalCovePipeline
                     var dense=g.Multiply(ContinuousCrestRecipe.Smooth(b,leading,.48f,.74f).Value,
                         ContinuousCrestRecipe.Smooth(b,freshRim,.50f,.85f).Value);
                     // The retained cohort's age cannot drain a new raised cap.
-                    var density=g.Lerp(pore,g.Add(g.Constant(.94f),g.Scale(pore,g.Constant(.06f))),dense);
+                    var freshDensity=g.Multiply(g.Add(g.Constant(.94f),g.Scale(pore,g.Constant(.06f))),
+                        pattern is null ? g.Constant(1f) : pattern.FreshPoreMask);
+                    var density=g.Lerp(pore,freshDensity,dense);
                     edgeDetail=g.Scale(g.Multiply(core,density),g.Constant(.995f));
                 }
                 var ageStage = FoamStageSmooth(b, oldAge, ReferenceFoamTailAgeStart, ReferenceFoamTailAgeEnd);
@@ -1426,6 +1957,15 @@ internal sealed partial class TidalCovePipeline
                 // becomes visible again as instantaneous birth support recedes.
                 if(scene.ContinuousCrest) oldDetail=g.Multiply(oldDetail,g.Subtract(g.Constant(1f),
                     g.Scale(freshCoverage,g.Constant(ContinuousFoamBirthPriority))));
+                if(scene.ContinuousCrest)
+                {
+                    // Stored material is a horizontal coast sheet, not the gas
+                    // inside an overturning breaker. Do not drape its old pores
+                    // over a steep/returning face. Flat water and sand retain it;
+                    // closed foam meshes keep their separate raster/lighting path.
+                    var upward=g.Dot(normal,g.Constant(Vector3.UnitY));
+                    oldDetail=g.Multiply(oldDetail,FoamStageSmooth(b,upward,.35f,.80f));
+                }
                 // Fresh whitewater remains depth-limited. Retained material has a separate
                 // thin-film gate, so a .2m Film transition does not hide it a second time.
                 if(scene.SurfPacket)
@@ -1434,12 +1974,40 @@ internal sealed partial class TidalCovePipeline
                     freshDetail=g.Multiply(freshDetail,freshGate);
                     oldDetail=g.Multiply(oldDetail,FoamStageSmooth(b,depth,.001f,.012f));
                 }
+                var contactSeat=g.Constant(0f);
+                if(breakerFootprint is not null)
+                {
+                    var rawSeat=g.Scale(localFoamContact,g.Constant(.68f));
+                    var seatAfterBirth=g.Multiply(rawSeat,g.Subtract(g.Constant(1f),
+                        g.Scale(freshCoverage,g.Constant(ContinuousFoamBirthPriority))));
+                    var facing=FoamStageSmooth(b,g.Dot(normal,g.Constant(Vector3.UnitY)),.35f,.80f);
+                    var seatAfterFacing=g.Multiply(seatAfterBirth,facing);
+                    var seatAfterOldDepth=g.Multiply(seatAfterFacing,FoamStageSmooth(b,depth,.001f,.012f));
+                    if(BreakerFoamFootprintField.ContactSeatEnabled)
+                    {
+                        // Current Wash geometry owns this contact, independently
+                        // of the mean retained sheet's age/birth suppression.
+                        // Keep the steep-face veto and actual positive water depth.
+                        contactSeat=g.Multiply(g.Multiply(rawSeat,facing),FoamStageSmooth(b,depth,.0002f,.004f));
+                    }
+                    int stage=ContactStageDiagnostic;
+                    if(stage!=0)
+                    {
+                        contactStageParameter=b.Uniform("tidalFoamSeatStage",(float)stage);
+                        var selection=contactStageParameter.Expression;
+                        return g.Select(g.Less(selection,g.Constant(1.5f)),rawSeat,
+                            g.Select(g.Less(selection,g.Constant(2.5f)),seatAfterBirth,
+                                g.Select(g.Less(selection,g.Constant(3.5f)),seatAfterFacing,seatAfterOldDepth)));
+                    }
+                }
                 // Continuous coarseTailSupport already contains (1-Wash.Leading)^2.
                 // Do not apply another independently interpolated leading gate here.
                 var union = g.Subtract(g.Constant(1f), g.Multiply(g.Subtract(g.Constant(1f), freshDetail),
                     g.Subtract(g.Constant(1f), oldDetail)));
                 if(scene.ContinuousCrest) union=g.Subtract(g.Constant(1f),
                     g.Multiply(g.Subtract(g.Constant(1f),union),g.Subtract(g.Constant(1f),edgeDetail)));
+                if(breakerFootprint is not null && BreakerFoamFootprintField.ContactSeatEnabled)
+                    union=g.Add(union,g.Multiply(g.Subtract(g.Constant(1f),union),contactSeat));
                 var visible = g.Subtract(g.Constant(1f),
                     g.Pow(g.Subtract(g.Constant(1f), union), g.Constant(ReferenceFoamDisplayGain)));
                 if(scene.ContinuousCrest)
@@ -1454,10 +2022,11 @@ internal sealed partial class TidalCovePipeline
             var detailed = ReadFoamDeformation() == TidalCoveFoamDeformation.Gradient
                 ? detail!.SampleDeformedMaterialCoverage(materialCoast.SampleDeformation(b, point, FoamDeformation, "tidalFoamMaterial"),
                     footprint, FoamDeformationDetail)
-                : detail!.SampleMaterialCoverage(materialCoast.SampleMaterial(b, point, "tidalFoamMaterial"), footprint, new() {
+                : OceanResourceShaderComponents.CreateMaterialFoamDetail(new() {
                     PatchWorldSize=FoamDetailSettings.PatchWorldSize, BubbleWorldSize=FoamDetailSettings.BubbleWorldSize,
                     BreakupStrength=FoamDetailSettings.BreakupStrength, BubbleStrength=FoamDetailSettings.BubbleStrength,
-                    CoverageErosion=FoamDetailSettings.CoverageErosion });
+                    CoverageErosion=FoamDetailSettings.CoverageErosion })
+                    .Compose(g,new(detail!,materialCoast.SampleMaterial(b, point, "tidalFoamMaterial"),footprint));
             return g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),coverage),g.Subtract(g.Constant(1f),detailed)));
         }
         var flow = coast!.SampleFlow(b, point, "tidalFoamFlow");
@@ -1517,14 +2086,32 @@ internal sealed partial class TidalCovePipeline
             // bubble cells used to slide beneath transported coverage; attached
             // fine pore normals belong to the closed shore mesh Material instead.
             micro=g.Scale(micro,g.Pow(g.Max(g.Dot(micro,micro),g.Constant(1e-12f)),g.Constant(-.5f)));
+            if(scene.ContinuousCrest)
+            {
+                // Construct the hash/gradient inside a real conditional scope.
+                // This is independent foam lighting relief, never water optics.
+                // The field is a fresh world-space appearance proxy, not an
+                // advected cohort, measured gas volume or a geometry normal.
+                var elevated=FoamStageSmooth(b,g.Dot(point,g.Constant(Vector3.UnitY)),.20f,.55f);
+                var exposed=g.Multiply(coverage,elevated);
+                var broad=micro;
+                micro=g.When(g.Less(g.Constant(.004f),exposed),broad,()=>
+                {
+                    var field=ActiveFoamRadianceRelief.Build(b,point,normal,.065f);
+                    return ActiveFoamRadianceRelief.FoamOnlyNormal(b,field,broad,elevated,.014f);
+                });
+            }
             var cosine=g.Saturate(g.Dot(micro,g.Constant(scene.Sky.Model.Parameters.SunDirection)));
             var upward=scene.Environment.DiffuseCube.Sample(Vector3.UnitY);
             float skyDirectional=scene.ContinuousCrest ? ContinuousFoamDirectionalSky : .45f;
             var directional=scene.ContinuousCrest ? FoamSkyRadiance(b,micro) : light.Sky;
             var sky=g.Add(g.Scale(directional,g.Constant(skyDirectional)),
                 g.Constant(new Vector3(upward.X,upward.Y,upward.Z)*(1-skyDirectional),ShaderSemantic.LinearColor));
+            var surfaceResponse=g.Multiply(cosine,light.Visibility);
+            if(scene.ContinuousCrest)
+                surfaceResponse=g.Multiply(g.Add(g.Scale(cosine,g.Constant(.72f)),g.Constant(.28f)),light.Visibility);
             var solar=g.Scale(g.Constant(scene.Sky.Model.DirectSunIrradiance,ShaderSemantic.LinearColor),
-                g.Scale(g.Multiply(cosine,light.Visibility),g.Constant(1f/MathF.PI)));
+                g.Scale(surfaceResponse,g.Constant(1f/MathF.PI)));
             var core=g.Pow(coverage,g.Constant(.65f));
             float skyFloor=scene.ContinuousCrest ? ContinuousFoamSkyCavityMinimum : .86f;
             float sunFloor=scene.ContinuousCrest ? ContinuousFoamSunCavityMinimum : .70f;
@@ -1534,7 +2121,8 @@ internal sealed partial class TidalCovePipeline
             incoming=g.Add(g.Scale(sky,g.Add(g.Constant(skyFloor),g.Scale(core,g.Constant(skyGain)))),
                 g.Scale(solar,g.Add(g.Constant(sunFloor),g.Scale(core,g.Constant(sunGain)))));
         }
-        return g.Multiply(g.Constant(new Vector3(.82f, .87f, .88f), ShaderSemantic.LinearColor), incoming);
+        var albedo=scene.ContinuousCrest ? new Vector3(.94f,.955f,.94f) : new Vector3(.82f,.87f,.88f);
+        return g.Multiply(g.Constant(albedo, ShaderSemantic.LinearColor), incoming);
     }
 
     private ShaderExpr<ShaderFloat3> FoamSkyRadiance(RenderShaderBuilder b,ShaderExpr<ShaderFloat3> normal)
@@ -1690,7 +2278,7 @@ internal sealed partial class TidalCovePipeline
             }
         }
         var surface = CoastalSample(b, parameterUv, terrain, world);
-        coastSamples[b] = surface.Contact;
+        coastSurfaceData[b] = surface.Data;
         if (scene.SurfPacket)
         {
             var packet = surfPacketSamples[b];
@@ -1717,7 +2305,10 @@ internal sealed partial class TidalCovePipeline
             var rim=WaterlineFoamBand(b,filmDepth,terrain.Sample(world));
             var forward=FoamStageSmooth(b,g.Component(surface.Contact.Signal,2),.05f,.45f);
             rim=g.Multiply(rim,g.Add(g.Constant(.08f),g.Scale(forward,g.Constant(.92f))));
-            return g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),combined),g.Subtract(g.Constant(1f),rim)));
+            var authored = g.Subtract(g.Constant(1f),g.Multiply(g.Subtract(g.Constant(1f),combined),g.Subtract(g.Constant(1f),rim)));
+            if (!scene.ActiveBreakerFoam) return authored;
+            var landed = g.Component(BreakerWash(b, world), 0);
+            return g.Subtract(g.Constant(1f), g.Multiply(g.Subtract(g.Constant(1f), authored), g.Subtract(g.Constant(1f), landed)));
         }
         // The crest source uses the same authored coastal height gradient and contact as Geometry.
         // This inverse-world query intentionally retains raw tangents for the horizontal Jacobian;
@@ -1763,4 +2354,135 @@ internal sealed partial class TidalCovePipeline
         ShaderNativeParameter[] arguments, string expression, ShaderStage[]? stages = null)
         => g.EnsureNative(new(name, type, semantic, arguments, expression, stages ?? [ShaderStage.Compute], ["float32"])
         { Source = new("<TidalCovePipeline>", Symbol: name) });
+}
+
+internal static class ActiveFoamRadianceRelief
+{
+    public const string CornerName = "tidalActiveFoamNoiseCorner";
+    // One pure numerical adapter: hash and a conservative view filter. Native
+    // arguments retain their public meanings. Eight calls use one declaration.
+    // All corners at a point use the same resolved fraction; the analytic
+    // appearance gradient holds that fraction fixed. This is not Geometry.
+    public const string CornerExpression =
+        "float4(frac(p),lerp(0.5,frac(sin(dot(floor(p)+corner,float3(127.1,311.7,74.7)))*43758.5453),"
+        +"1.0-smoothstep(0.25,1.0,sqrt(pow(length(world-eye)*texel.y*1.04/"
+        +"max(abs(dot(eye-world,n))*rsqrt(max(dot(eye-world,eye-world),1e-12)),0.13),2.0)+0.0001)/tile)))";
+
+    public readonly record struct Field(ShaderExpr<ShaderFloat> Value,
+        ShaderExpr<ShaderFloat3> WorldGradient);
+
+    /// <summary>
+    /// Static world-position field for fresh appearance, not advected material tracking.
+    /// The caller supplies finite WorldPosition and a validated unit WorldNormal.
+    /// The perspective view filter is held fixed while differentiating this appearance field.
+    /// Native declaration +1; calls eight; sampled resource/Pass/History +0.
+    /// Result Value/Gradient use numerical None; Gradient is per world metre.
+    /// </summary>
+    public static Field Build(RenderShaderBuilder b, ShaderExpr<ShaderFloat3> worldPosition,
+        ShaderExpr<ShaderFloat3> worldNormal, float tileMetres, Vector3 worldOrigin = default)
+    {
+        ArgumentNullException.ThrowIfNull(b);
+        if (b.Kind != RenderShaderKind.Color)
+            throw new RenderContractException("TIDAL_FOAM_NOISE_COLOR_REQUIRED");
+        if (worldPosition.Semantic != ShaderSemantic.WorldPosition
+            || worldNormal.Semantic != ShaderSemantic.WorldNormal)
+            throw new RenderContractException("TIDAL_FOAM_NOISE_INPUT_MEANING");
+        if (!float.IsFinite(tileMetres) || tileMetres is < .01f or > 8f
+            || !float.IsFinite(worldOrigin.X) || !float.IsFinite(worldOrigin.Y) || !float.IsFinite(worldOrigin.Z))
+            throw new ArgumentOutOfRangeException(nameof(tileMetres));
+
+        var g = b.Graph;
+        g.EnsureNative(new(CornerName, ShaderValueType.Float4, ShaderSemantic.None,
+            [new("p", ShaderValueType.Float3), new("corner", ShaderValueType.Float3),
+                new("world", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
+                new("eye", ShaderValueType.Float3, ShaderSemantic.WorldPosition),
+                new("n", ShaderValueType.Float3, ShaderSemantic.WorldNormal),
+                new("texel", ShaderValueType.Float2), new("tile", ShaderValueType.Float)],
+            CornerExpression, [ShaderStage.Compute], ["float32"])
+        { Source = new("<ActiveFoamRadianceRelief>", Symbol: CornerName) });
+
+        // Dot accepts Float3; Components accepts only numerical Float4/None.
+        // Construct numerical p explicitly, rather than re-tagging WorldPosition.
+        var inverseTile = g.Constant(1f / tileMetres);
+        ShaderExpr<ShaderFloat> Coordinate(Vector3 axis, float origin) =>
+            g.Scale(g.Subtract(g.Dot(worldPosition, g.Constant(axis)), g.Constant(origin)), inverseTile);
+        var p = Vector(g, Coordinate(Vector3.UnitX, worldOrigin.X),
+            Coordinate(Vector3.UnitY, worldOrigin.Y), Coordinate(Vector3.UnitZ, worldOrigin.Z));
+
+        // x changes fastest: 000,100,010,110,001,101,011,111.
+        var h = new ShaderExpr<ShaderFloat>[8];
+        ShaderExpr<ShaderFloat4> first = default;
+        for (int z = 0; z != 2; z++) for (int y = 0; y != 2; y++) for (int x = 0; x != 2; x++)
+        {
+            int index = x + 2 * y + 4 * z;
+            var packed = g.Call<ShaderFloat4>(CornerName, null,
+                ShaderValue.From(p), ShaderValue.From(g.Constant(new Vector3(x, y, z))),
+                ShaderValue.From(worldPosition), ShaderValue.From(RenderViewShader.Eye(g)),
+                ShaderValue.From(worldNormal), ShaderValue.From(RenderViewShader.TexelSize(g)),
+                ShaderValue.From(g.Constant(tileMetres)));
+            if (index == 0) first = packed;
+            h[index] = g.Component(packed, 3);
+        }
+        var tx = g.Component(first, 0); var ty = g.Component(first, 1); var tz = g.Component(first, 2);
+        var sx = SmoothUnit(g, tx); var sy = SmoothUnit(g, ty); var sz = SmoothUnit(g, tz);
+        var dsx = SmoothUnitDerivative(g, tx); var dsy = SmoothUnitDerivative(g, ty);
+        var dsz = SmoothUnitDerivative(g, tz);
+
+        var v00 = g.Lerp(h[0], h[1], sx); var v10 = g.Lerp(h[2], h[3], sx);
+        var v01 = g.Lerp(h[4], h[5], sx); var v11 = g.Lerp(h[6], h[7], sx);
+        var a = g.Lerp(v00, v10, sy); var c = g.Lerp(v01, v11, sy);
+        var value = g.Lerp(a, c, sz);
+        var dx = g.Multiply(g.Lerp(
+            g.Lerp(g.Subtract(h[1], h[0]), g.Subtract(h[3], h[2]), sy),
+            g.Lerp(g.Subtract(h[5], h[4]), g.Subtract(h[7], h[6]), sy), sz),
+            g.Multiply(dsx, inverseTile));
+        var dy = g.Multiply(g.Lerp(g.Subtract(v10, v00), g.Subtract(v11, v01), sz),
+            g.Multiply(dsy, inverseTile));
+        var dz = g.Multiply(g.Subtract(c, a), g.Multiply(dsz, inverseTile));
+
+        // The corner adapter has already faded all heights to mean .5.
+        // Derivatives below therefore fade to zero without a second filter.
+        return new(value,Vector(g, dx, dy, dz));
+    }
+
+    /// <summary>
+    /// Finite nonzero validated callback WorldNormal is normalized separately.
+    /// The gradient is projected onto its tangent plane. This return expression
+    /// is for FoamRadiance's local lighting only; never pass it to appearance.Normal,
+    /// shared shading, reflection, WaterLight or the water scattering cache.
+    /// Amplitude is height in metres. No lighting coefficient is supplied here.
+    /// Fresh support is an independently supplied same-clock bounded [0,1] gate.
+    /// </summary>
+    public static ShaderExpr<ShaderFloat3> FoamOnlyNormal(RenderShaderBuilder b, Field field,
+        ShaderExpr<ShaderFloat3> worldNormal, ShaderExpr<ShaderFloat> freshSupport, float amplitudeMetres)
+    {
+        ArgumentNullException.ThrowIfNull(b);
+        if (b.Kind != RenderShaderKind.Color || worldNormal.Semantic != ShaderSemantic.WorldNormal
+            || freshSupport.Semantic != ShaderSemantic.None)
+            throw new RenderContractException("TIDAL_FOAM_NORMAL_INPUT_MEANING");
+        if (!float.IsFinite(amplitudeMetres) || amplitudeMetres is < 0 or > .03f)
+            throw new ArgumentOutOfRangeException(nameof(amplitudeMetres));
+        var g = b.Graph; var n = UnitNormal(g, worldNormal);
+        var tangent = g.Subtract(field.WorldGradient, g.Scale(n, g.Dot(field.WorldGradient, n)));
+        var gain = g.Scale(freshSupport, g.Constant(amplitudeMetres));
+        return UnitNormal(g, g.Subtract(n, g.Scale(tangent, gain)));
+    }
+
+    private static ShaderExpr<ShaderFloat3> UnitNormal(ShaderGraphBuilder g, ShaderExpr<ShaderFloat3> normal)
+    {
+        // Callback inputs must already be finite; this handles the zero-vector
+        // clear-pixel case, not a way to silently repair invalid candidate data.
+        var selected = g.Select(g.Less(g.Constant(1e-12f), g.Dot(normal, normal)), normal,
+            g.Constant(Vector3.UnitY, ShaderSemantic.WorldNormal));
+        return g.Scale(selected, g.Pow(g.Max(g.Dot(selected, selected), g.Constant(1e-12f)), g.Constant(-.5f)));
+    }
+    private static ShaderExpr<ShaderFloat3> Vector(ShaderGraphBuilder g,
+        ShaderExpr<ShaderFloat> x, ShaderExpr<ShaderFloat> y, ShaderExpr<ShaderFloat> z)
+        => g.Add(g.Add(g.Scale(g.Constant(Vector3.UnitX), x), g.Scale(g.Constant(Vector3.UnitY), y)),
+            g.Scale(g.Constant(Vector3.UnitZ), z));
+    private static ShaderExpr<ShaderFloat> SmoothUnit(ShaderGraphBuilder g, ShaderExpr<ShaderFloat> t)
+        => g.Multiply(g.Multiply(t, t), g.Subtract(g.Constant(3f), g.Scale(t, g.Constant(2f))));
+    private static ShaderExpr<ShaderFloat> SmoothUnitDerivative(ShaderGraphBuilder g, ShaderExpr<ShaderFloat> t)
+        => g.Scale(g.Multiply(t, g.Subtract(g.Constant(1f), t)), g.Constant(6f));
+
 }

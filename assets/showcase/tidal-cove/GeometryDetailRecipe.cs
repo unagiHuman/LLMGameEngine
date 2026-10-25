@@ -97,27 +97,16 @@ internal sealed partial class TidalCovePipeline
         return result;
     }
 
+    private static readonly ShaderComponent<OceanDepthEnvelopeInput,ShaderExpr<ShaderFloat3>> DepthEnvelope
+        = OceanShaderComponents.CreateDepthEnvelope(TidalCoveScene.FullWaveDepth);
+
     /// <summary>Pack (height, dHeight/dX, dHeight/dZ) with the shore envelope's product rule.
     /// Fixed world footprint and signed triangle terrain gradient; no new Native declaration.</summary>
     internal static ShaderExpr<ShaderFloat3> ApplyGeometryEnvelope(RenderShaderBuilder shader,
         ShaderExpr<ShaderFloat3> packed, ShaderWorldTerrainHeightSample ground)
     {
         ArgumentNullException.ThrowIfNull(shader); ArgumentNullException.ThrowIfNull(ground);
-        var g = shader.Graph;
-        var s = g.Saturate(g.Scale(ground.Height, g.Constant(-1f / TidalCoveScene.FullWaveDepth)));
-        var oneMinus = g.Subtract(g.Constant(1f), s);
-        var envelope = g.Multiply(g.Multiply(s, s), g.Subtract(g.Constant(3f), g.Multiply(g.Constant(2f), s)));
-        var derivative = g.Multiply(g.Multiply(s, oneMinus), g.Constant(-6f / TidalCoveScene.FullWaveDepth));
-        var height = g.Dot(packed, g.Constant(Vector3.UnitX));
-        var slopeX = g.Dot(packed, g.Constant(Vector3.UnitY));
-        var slopeZ = g.Dot(packed, g.Constant(Vector3.UnitZ));
-        var ax = g.Multiply(derivative, g.Dot(ground.WorldGradient, g.Constant(Vector3.UnitX)));
-        var az = g.Multiply(derivative, g.Dot(ground.WorldGradient, g.Constant(Vector3.UnitZ)));
-        var filteredHeight = g.Multiply(envelope, height);
-        var filteredX = g.Add(g.Multiply(envelope, slopeX), g.Multiply(height, ax));
-        var filteredZ = g.Add(g.Multiply(envelope, slopeZ), g.Multiply(height, az));
-        return g.Add(g.Add(g.Scale(g.Constant(Vector3.UnitX), filteredHeight), g.Scale(g.Constant(Vector3.UnitY), filteredX)),
-            g.Scale(g.Constant(Vector3.UnitZ), filteredZ));
+        return DepthEnvelope.Compose(shader.Graph,new(packed,ground.Height,ground.WorldGradient));
     }
 
     internal static int GeometryRippleCount => ActiveRippleSpectrum.Count(GeometryResolvesWave);
