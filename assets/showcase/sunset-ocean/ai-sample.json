@@ -7,6 +7,7 @@
   "entryType": "Samples.SunsetOcean.SunsetOceanModule",
   "sourceFiles": ["Module.cs"],
   "guide": "README.md",
+  "previewNote": "preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。",
   "preview": "preview.gif",
   "runtime": "Windows x64 / CoreCLR / Vulkan; pinned runtime-v3",
   "limits": ["遠方は平均水面の背景近似", "水面下表示・泡の保存輸送は対象外", "参考品質と長期60FPSは未認証"]

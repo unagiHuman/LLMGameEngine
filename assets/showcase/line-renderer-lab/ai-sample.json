@@ -10,6 +10,7 @@
   "entryType": "Samples.RenderLine.LineModule",
   "sourceFiles": ["Scene.cs", "LineAppearance.cs", "Module.cs"],
   "guide": "README.md",
+  "previewNote": "preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。",
   "preview": {
     "path": "preview.gif",
     "kind": "actual-gpu-capture",
@@ -157,6 +158,6 @@
     "optionalLocalFocusedEvidence": "../../../artifacts/line-renderer/focused-v1/report.json",
     "optionalLocalPerformanceEvidence": "../../../artifacts/line-renderer/performance-summary.json",
     "optionalLocalPreviewEvidence": "../../../artifacts/line-renderer/video-v1-final.gif.manifest.json",
-    "evidenceNote": "artifactsはGit管理外。永続previewとSourceはこのSample内、製品識別と検証原本はreferences先の進捗へ保存する。"
+    "evidenceNote": "artifactsはGit管理外。永続SourceはこのSample内、previewはローカル解析用でリポジトリ非同梱、製品識別と検証原本はreferences先の進捗へ保存する。"
   }
 }

@@ -345,7 +345,7 @@
 
 2026-10-09の海ブラッシュアップは[制作ロードマップ](plans/ocean-brushup-roadmap.md)／[設計仕様](spec/ocean-brushup-design-v1.md)を参照する。ユーザーの六優先項目に従い、共通波面と集光→泡の時間品質→照明→広域格子→水面横断→航跡・spray・CPU浮力の順で既存Tidal Coveを磨く。今回は設計追加で、実装現在地は10.78と各凍結製品の台帳を維持する。提案APIを実装済み扱いせず、最初の実装単位はB1の沿岸主波面共通化・Coarse／Near集光接続・出所診断。旧Q0〜Q7、24作者Pass／4History等の制限、owned8MiBと安定60の残務を維持し、海とVFXの上限を単純加算しない。文書の工程表だけで全実装を開始しない。
 
-AI用の制作素材は[索引](assets/showcase/ai-samples.json)／[使い方](assets/showcase/README.md)から探す。炎の`vfx.campfire-volume-flow`は[metadata](assets/showcase/vfx-fire-lab/ai-sample.json)にSource・Live入口・調整点・品質所見を登録し、実録画をSample内の`preview.gif`へ保存した。新規炎制作では登録Sourceを複製し、公開C#から演出を調整する。現在の細部品質の残務と限定Runtimeを完成見本の認証へ読み替えない。
+AI用の制作素材は[索引](assets/showcase/ai-samples.json)／[使い方](assets/showcase/README.md)から探す。炎の`vfx.campfire-volume-flow`は[metadata](assets/showcase/vfx-fire-lab/ai-sample.json)にSource・Live入口・調整点・品質所見を登録し、実録画をSample内の`preview.gif`へ保存した。 preview GIFはローカルのみのLLM解析用で、リポジトリには含めず、解析後は削除してよい。新規炎制作では登録Sourceを複製し、公開C#から演出を調整する。現在の細部品質の残務と限定Runtimeを完成見本の認証へ読み替えない。
 
 2026-10-09のVFX追加は[炎の立体感と煙の流れ](plans/vfx-volume-flow-progress.md)／[公開契約](spec/vfx-volume-flow-v1.md)。一般の有界ellipsoid発光／吸収と、出生点のcurl解析変位を公開C#へ追加し、Sampleで16stepの体積炎・横風・裂けた煙を選択した。21Pass／20Buffer／4History、1080pだけ既存StorageBudget128MiBを明示し、既定と上限を維持。凍結限定CoreCLR／Forward／GPU1でfocused118（CPU含む）／Catalog76、3atlas owned499,458bytes・bindingなしcold、実共有720／Camera719・4History世代1・通常転送0・正常回収を確認。[実GIF](artifacts/vfx-volume-flow/vfx-volume-flow-final.gif)／[completion](artifacts/vfx-volume-flow/completion.json)。全36 query span中央値5.499ms／Volume2Pass .785msは共有copy／Presentを含まず、安定60を認証しない。旧Smoke生成Source11hashを維持。固定timeの旧新多視点を別録画し、炎の細かい破断・広い煙渦と自然な分裂、joint optics・体積Temporal・局所影・流体／燃焼、GPU2／Native／SDK／他Targetは残務。root並行Rendering閉包と全root Buildをこの製品へ読み替えず、以下の旧「次」は各時点の履歴として読む。
 

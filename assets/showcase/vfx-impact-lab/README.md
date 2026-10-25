@@ -1,3 +1,5 @@
+preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。
+
 # 着弾・金属火花とエネルギーHit
 
 金属板へ飛ぶ短いtracer、白い瞬間閃光、長さと寿命が異なる方向付き火花、薄い拡張ring、周辺光とBloomを組み合わせた着弾Sample。一回目は暖色の金属Hit、二回目は青白いエネルギーHit。[実録画](preview.gif)／[AI参照metadata](ai-sample.json)／[Sample契約](../../../spec/vfx-hit-samples-v1.md)。

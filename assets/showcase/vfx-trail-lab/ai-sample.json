@@ -15,6 +15,7 @@
     "Module.cs"
   ],
   "guide": "README.md",
+  "previewNote": "preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。",
   "preview": {
     "path": "preview.gif",
     "kind": "actual-gpu-capture",
@@ -232,6 +233,6 @@
     "bloomStageMedianMs": 0.600064,
     "timingScope": "native timestamp 17stageのfirst-startからlast-endまで。共有publication copyとconsumer Presentは含まず、各stage中央値の合計や実機FPSではない。",
     "optionalLocalEvidence": "../../../artifacts/vfx-trail-lab/performance-summary.json",
-    "evidenceNote": "artifactsはGit管理外。永続previewとSourceはこのSample内、詳しい確認範囲と製品識別はreferences先の文書。focused16はCPU/API/Cookを含み、旧工程の確認件数へ合算しない。配布SDKへの同梱は別工程。"
+    "evidenceNote": "artifactsはGit管理外。永続SourceはこのSample内、previewはローカル解析用でリポジトリ非同梱、詳しい確認範囲と製品識別はreferences先の文書。focused16はCPU/API/Cookを含み、旧工程の確認件数へ合算しない。配布SDKへの同梱は別工程。"
   }
 }

@@ -1,3 +1,5 @@
+preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。
+
 # 点列のLine Renderer
 
 任意の点列から線を描く公開`Engine.Rendering.Vulkan.RenderLineDefinition`のSample。幅と色が変わる青紫のwave、丸い角と端を持つmagentaのbolt、local座標からworldへ変換するgoldの閉ループを一緒に描く。点列を毎frame更新し、同じCook済みMaterialを使う。

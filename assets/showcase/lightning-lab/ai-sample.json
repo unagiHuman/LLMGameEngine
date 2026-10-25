@@ -10,6 +10,7 @@
   "entryType": "Samples.Lightning.LightningModule",
   "sourceFiles": ["Scene.cs", "LightningGeometry.cs", "LightningAppearance.cs", "Module.cs"],
   "guide": "README.md",
+  "previewNote": "preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。",
   "preview": {
     "path": "preview.gif",
     "kind": "actual-gpu-capture",
@@ -187,6 +188,6 @@
     "optionalLocalPlanEvidence": "../../../artifacts/lightning-lab/sample-plan.json",
     "optionalLocalPreviewEvidence": "../../../artifacts/lightning-lab/video-v3-final.gif.manifest.json",
     "catalogChanged": false,
-    "evidenceNote": "focused-v2／video-v3／profile-v1の原本から確定。focused-v1のclear期待値誤り、build-v1の参照不一致、video-v1の重複Object IDとvideo-v2の調整前画面は失敗／途中原本として保持。artifactsはGit管理外、永続SourceとpreviewはSample内へ保存する。"
+    "evidenceNote": "focused-v2／video-v3／profile-v1の原本から確定。focused-v1のclear期待値誤り、build-v1の参照不一致、video-v1の重複Object IDとvideo-v2の調整前画面は失敗／途中原本として保持。artifactsはGit管理外、永続SourceはSample内へ保存し、previewはローカル解析用でリポジトリ非同梱とする。"
   }
 }

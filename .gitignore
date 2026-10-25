@@ -13,3 +13,5 @@ artifacts/
 *.keystore
 *.jks
 .env
+assets/showcase/**/*.gif
+/producer-*.ndjson

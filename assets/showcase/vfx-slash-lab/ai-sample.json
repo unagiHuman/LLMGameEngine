@@ -10,6 +10,7 @@
   "entryType": "Samples.VfxSlash.SlashModule",
   "sourceFiles": ["Scene.cs", "SlashAppearance.cs", "SlashRibbon.cs", "Module.cs"],
   "guide": "README.md",
+  "previewNote": "preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。",
   "preview": {
     "path": "preview.gif", "kind": "actual-gpu-capture",
     "sha256": "0499f9eb254fbb2bf6adc2fa23651d4c9025c33b7ce4ac2c655cf373c3556711",
@@ -64,6 +65,6 @@
     "nativeGraphSpanMedianMs": 1.764288,
     "timingScope": "native17stage spanのwarm330件。active/idleを含む。共有copy/consumer Presentを含まない。",
     "optionalLocalEvidence": "../../../artifacts/vfx-slash-lab/completion.json",
-    "evidenceNote": "artifactsはGit管理外。永続SourceとpreviewはSample内、限定結果はreferencesに記録。"
+    "evidenceNote": "artifactsはGit管理外。永続SourceはSample内、previewはローカル解析用でリポジトリ非同梱、限定結果はreferencesに記録。"
   }
 }

@@ -1,6 +1,8 @@
+preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。
+
 # 有限の魔法弾
 
-AI用の魔法弾Sampleとして[素材索引](../ai-samples.json)へ接続する。安定IDは`vfx.magic-birth-path`。[AI参照metadata](ai-sample.json)にLive入口、複製するSource、調整点と対応範囲をまとめた。[実録画preview](preview.gif)は`assets`内に保存し、Git管理外の検証directoryが無くても参照できる。
+AI用の魔法弾Sampleとして[素材索引](../ai-samples.json)へ接続する。安定IDは`vfx.magic-birth-path`。[AI参照metadata](ai-sample.json)にLive入口、複製するSource、調整点と対応範囲をまとめた。[実録画preview](preview.gif)はローカルに生成した場合のみ参照でき、リポジトリには含まれない。
 
 `magic.json`をLive sourceへ指定する。公開C#で青白い芯、青紫の粒子残光、時刻指定の着弾burstを一つのGPU Effectへまとめる。炎SampleのSourceを使わず、このdirectoryの3個のC#だけで制作する。
 

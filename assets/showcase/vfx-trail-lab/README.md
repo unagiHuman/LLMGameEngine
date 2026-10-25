@@ -1,8 +1,10 @@
+preview GIFはローカルのみのLLM解析用で、リポジトリには含まれない。必要時に生成し、解析後は削除してよい。記録されたパスや録画情報は参照用で、ファイルの存在を保証しない。
+
 # 双彗星の連結トレイル
 
 cyanとvioletの2本の発光Ribbonが、暗い円形台座と中央のcrystalを前後から編むSample。隣接する断面の頂点をtriangleで接続し、細い白い芯、彩色した縁、寿命で細くなる尾、発光する先端と小さな火花を、公開C#のCompute／生成Geometry／Additive Materialから構成する。
 
-AI用の制作素材として[素材索引](../ai-samples.json)へ接続する。安定IDは`vfx.twin-ribbon-trails`。[AI参照metadata](ai-sample.json)にLive入口、複製するSource、調整点と確認範囲をまとめた。[実録画preview](preview.gif)はSample内に保存し、Git管理外の検証directoryが無くても参照できる。
+AI用の制作素材として[素材索引](../ai-samples.json)へ接続する。安定IDは`vfx.twin-ribbon-trails`。[AI参照metadata](ai-sample.json)にLive入口、複製するSource、調整点と確認範囲をまとめた。[実録画preview](preview.gif)はローカルに生成した場合のみ参照でき、リポジトリには含まれない。
 
 `trail.json`をLive Sourceへ指定する。このdirectoryの`Scene.cs`、`TrailAppearance.cs`、`TrailRibbon.cs`、`Module.cs`を一緒に複製すると、新しいSceneを制作できる。画像atlasや外部素材のruntime読込みは必要ない。
 
