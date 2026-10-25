@@ -77,3 +77,11 @@ int width = capture.OutputWidth, height = capture.OutputHeight;
 ```
 
 shaderPaths, pipelinePaths and input are the game's cooked paths and accepted ForwardFrameInput. CreateDefault(shaderPaths) pairs with Capture(input) returning ForwardFrameCapture; PIPELINE_CAPTURE_REQUIRED explains the explicit-pipeline pairing. PIPELINE_EXTENT reports requested dimensions and the unchanged offscreen range.
+
+## Smoke keys and failures
+
+Keys: a..z, 0..9, space, enter, escape, left, up, right, down. GameWindow additionally supports shift, control, alt, tab; the Gravity legacy host rejects those four. Use `-Keys '0:space+w;20:-'`: zero-based event-pump frames, '+' holds together, '-' releases all. Names are case-insensitive and normalized to lowercase. InputActionBinding.Control matches the semantic name: A => "a", Space => "space". GameWindow uses "key-XX" (uppercase hexadecimal Win32 virtual-key number) only for keys without a named mapping, such as F5 => "key-74". Those key-* fallbacks and f1..f24 are unsupported by -Keys; they are not aliases for semantic keys. GameSmokeSession.SupportedKeys exposes the full GameWindow list.
+
+GAME_RUN_TIMEOUT reports reached/requested pump frames; a custom host that never calls GameSmokeSession reports unknown. Progress is written beside the completed receipt; a completed receipt still requires normal child exit. GAME_RUN_SURFACE_LOST identifies Vulkan surface-loss errors from child stderr. GAME_RUN_CHILD_FAILED reports child exit and log paths. GAME_RUN_PRODUCT_STALE rejects missing build receipts, changed source inputs, SDK/runtime mismatch or changed product bytes; rebuild using this SDK. The receipt parent directory is created before launch, including deeply nested new run paths. Other receipt I/O failures identify GAME_SMOKE_RECEIPT_DIRECTORY. Old products cannot be certified retroactively by copying a receipt.
+
+[Offscreen capture example](../examples/offscreen-capture/README.md): reuse the same game state with no GameWindow or InputActionMap. Window presentation and Capture are separate consumers of rendering state.

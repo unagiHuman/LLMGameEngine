@@ -341,6 +341,7 @@ try{
         Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
     }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/run-game.ps1') 'run-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') 'build/framework-downloads.json'
@@ -353,7 +354,7 @@ try{
     Write-SdkText 'README.md' @'
 # Engine binary SDK (Windows x64 / Browser Host)
 
-Read first: [getting started](docs/getting-started.md) · [public API index](docs/api-index.md) · [API JSON](docs/api-index.json).
+Read first: [smoke keys / failures and offscreen capture](docs/getting-started.md#smoke-keys-and-failures) · [getting started](docs/getting-started.md) · [public API index](docs/api-index.md) · [API JSON](docs/api-index.json).
 
 G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an opaque single-bounce GI game using the same browser-surface DLL profile. Build with `build-game.ps1 -Project MyGi -Runtime CoreCLR|NativeAOT|Wasm`. Windows G and the browser SSGI button toggle indirect diffuse light. The preset includes half-resolution bounded ray tracing, current-frame depth/normal filtering, and GPU checks for black/constant HDR donors and metallic receivers. Temporal accumulation, offscreen GI and full-frame performance certification remain separate work.
 
