@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-10-25：engine follow-up Phase 1再開。固定Slang ZIPのSHA256一致とtemplate shader工程通過を確認。通常SDKを新規 `EngineSdk-consolidation-v3` へBuildし、8 Buildは警告0・エラー0、generator locked restoreも成功したが、既定Material Cookで `MATERIAL_WRAPPER_SOURCE`、全体exit 1。`fd85aed` がHDR固定hashだけを取り込み、元commit `264eafa` の対になるShader変更を含んでいないことを確認。実HDRは7af887…、固定hashはac84ee…。[報告](../../artifacts/engine-followup/report.md)へ追記。失敗時分岐に従いShowcase／CPU再確認・push・Phase 2・LLM評価runは未実施。production変更、削除、main更新、root書込みなし。
+
 2026-10-25：engine follow-up D。[artifacts棚卸し](../artifacts-inventory-2026-10-25.md)はrootを読み取りのみで走査し、325,776,545,210byte／1,624,740file、直下・1段下5,652行、111.157秒、エラー0。上位50・全件JSONと候補理由を保存。AGENTSは最終14,979byte、元522段落のhash欠落0。削除・pushなし、SDKのSlang配布ZIP欠落は未解決。
 
 2026-10-25：engine follow-up C。[ブランチ運用](../../spec/git-branch-workflow-v1.md)と[棚卸し](../branch-inventory-2026-10-25.md)を作成。全63ref／16worktree、固定engine基点の差分と保持・整理候補を読み取りだけで記録し、削除・tag作成・worktree変更なし。

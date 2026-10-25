@@ -44,3 +44,17 @@ AGENTSに要約JSON・代表画像・必要な失敗原本を残し、Build・ca
 - root HEADは6349ab311fdd910436192d80cd46741e25ed2107で不変、既存のtracked／untracked status行も不変。並行して root に未追跡の plans/llm-minigame-eval-harness-workorder.md と spec/nature-tree-quality-v2.md が追加されたため、root全statusの完全一致は主張しない。こちらの変更はengine worktree内だけで、この2 fileには触れていない。
 - engine以外の全local／remote branch refsとtagsは開始時と一致。ブランチ・tag・worktree・artifactsの削除、force push、main更新、remoteへのpushはいずれも0。共有Gitメタデータにはengineのstage／commitだけを書いた。
 - 最終検査はfinal-verification.json、段落照合はparagraph-verification.json、raw build／restoreとsnapshotはこのディレクトリ内に保持。Native全体publish・GPU・画質／性能再評価は今回の範囲外。
+
+## 追加 Phase 1 — 固定Slang準備後の通常SDK再Build（2026-10-25）
+
+ユーザーの再実行指示により、開始revision `42fd4fe` の `engine` worktreeだけで通常コマンド `pwsh -NoProfile -File eng/engine.ps1 sdk build --output artifacts/binary-sdk/EngineSdk-consolidation-v3` を実行した。既存のconsolidation／v2出力と失敗原本は保持し、新しい証拠は `phase1-20261025-v3/`、export中間出力は `artifacts/binary-sdk-export/1142dc8376e74a4ead87fbea2712ac2a/` に分離した。
+
+- `.tools/downloads/slang-2026.19-windows-x86_64.zip` のSHA256は `fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33` で `eng/shader-toolchain.json` と一致。固定template shaders工程を通過し、前回のZIP欠落は解消した。
+- Gravity CoreCLR／NativeAOT、Physics CoreCLR／NativeAOT、Scene CoreCLR、Scene Window CoreCLR、Browser Host、generatorの8 Buildはすべて警告0・エラー0。Scene／Scene WindowのNativeAOT用ILは検査済み製品を再利用。generatorのlocked restoreも成功し、NU1004は再発していない。
+- **通常SDK Buildはexit 1**。`Preparing versioned default Scene Material` で `Engine.Rendering.RenderContractException: MATERIAL_WRAPPER_SOURCE`。`ShaderDevelopmentCooker.FixedMaterialSources`（255–256行）がHDR wrapperのhashを拒否した。`EngineSdk-consolidation-v3/binary-sdk.json` は存在せず、この出力を完成SDKとして利用しない。rawログは `phase1-20261025-v3/sdk-build.log`、exit codeは同 `sdk-build-exit.txt`。
+- `assets/shaders/w66-forward/forward.slang` の実SHA256 `b8fc50dbac99b94e7d364c1fbeb5640873f904d94c8b7e0b7fa63437911df6d6` は契約どおり。一方、`assets/shaders/pipeline/hdr.slang` の実SHA256は `7af887944784298428b33b3ed28b6c481da88f4c9519073be4ddcb314c47e32a`、`MaterialShaderPackage.FixedHdrSha256` は `ac84eebf3306e69bfa7b0d4c64dc83ff00172c01be703016d6edd5455f9eab36` で不一致。
+- 統合commit `fd85aed` は元commit `264eafa36b1e9d6d4609d345d5b8f0b954555e77` の `MaterialShaderPackage.cs` だけを取り込み、対になる `assets/shaders/pipeline/hdr.slang` のreceiver-plane shadow修正を含んでいない。元commitのdiffと実hashからこの取り込み漏れを確認した。旧package読込の互換性許可は、新規Cookの厳密な固定source検査とは別であり、現在の不一致を解消しない。
+
+Part A.3の「成功したらShowcase再確認」とA.4の失敗時分岐に従い、SDK失敗後の追加retry、Showcase 2 Build／CPU起動再確認、`git push -u origin engine` は実行しない。前回のShowcase／CPU成功を今回の成功として流用しない。**Phase 2は未着手**：workorderコピー、ハーネス実装、LLM評価runはいずれも実行していない。
+
+次に必要な作業は、HDR wrapperと固定hashの対になる統合修正を確認し、新規出力先で通常SDKを再Buildすること。その成功後にShowcase CoreCLR 2 BuildとCPU起動を確認し、全成功時だけ通常push、その後にPhase 2へ進む。今回は診断と記録だけで、production source・Shader・lock・検証器・baselineは変更していない。削除、force push、main更新、root checkoutへの書込み、GPU試験は行っていない。
