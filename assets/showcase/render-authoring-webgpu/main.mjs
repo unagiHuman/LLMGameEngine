@@ -3,12 +3,15 @@ import {verifyScene} from './scene-verification.mjs';
 import {verifyViewMaterial} from './view-material-verification.mjs';
 import {verifyMotion} from './motion-verification.mjs';
 import {verifyMotionHistory} from './motion-history-verification.mjs';
+import {startupUi} from './startup-ui.mjs';
 const report=globalThis.engineReport={status:'initializing',profile:'render-authoring-webgpu-v1',checks:[]};
+startupUi.bind(report);startupUi.phase('data');
 const canvas=document.querySelector('#view'),status=document.querySelector('#status'),step=document.querySelector('#step'),reset=document.querySelector('#reset');
 const diagnostic=new URLSearchParams(location.search).has('verify');if(diagnostic){canvas.style.width='97px';canvas.style.height='65px';}
 const verifyButton=document.querySelector('#verify'),diagnostics=document.querySelector('#diagnostics'),reportView=document.querySelector('#report');if(diagnostic){verifyButton.hidden=false;diagnostics.hidden=false;}
 const renderer=new WebGpuAuthoringRenderer(canvas,report),manifestUrl=new URL('plan/authoring.manifest.json',document.baseURI);
-const scene=await (await fetch('scene.json')).json(),frame=[2,3,4].includes(scene.schemaVersion)?scene.scene.frame:scene.frame;
+const sceneResponse=await fetch('scene.json');if(!sceneResponse.ok)throw new Error('scene.json: HTTP '+sceneResponse.status);
+const scene=await sceneResponse.json(),frame=[2,3,4,5,6].includes(scene.schemaVersion)?scene.scene.frame:scene.frame;
 const check=(name,ok,details=null)=>{report.checks.push({name,passed:!!ok,...(details===null?{}:{details})});if(!ok)throw new Error('CHECK_FAILED: '+name);};
 const close=(a,b,tolerance=1e-5)=>a.length===b.length&&a.every((v,i)=>Math.abs(v-b[i])<=tolerance);
 const repeated=(v,n)=>Array.from({length:n},()=>v).flat();
@@ -16,9 +19,9 @@ const expectReject=async(name,fn,code)=>{let error='';try{await fn();}catch(e){e
 let manifest;
 function showReport(){reportView.textContent=JSON.stringify(report,null,2);const link=document.querySelector('#report-download');if(link.href)URL.revokeObjectURL(link.href);link.href=URL.createObjectURL(new Blob([reportView.textContent],{type:'application/json'}));link.download='webgpu-report.json';link.hidden=false;}
 try{
-  await renderer.initialize();manifest=await loadAuthoringManifest(manifestUrl);if([2,3,4].includes(scene.schemaVersion))await renderer.applyScene(scene,manifest,manifestUrl);else await renderer.apply(manifest,manifestUrl,frame);await renderer.draw(frame);
-  report.status='ready';status.textContent='WebGPUで描画しました。';step.disabled=false;reset.disabled=false;verifyButton.disabled=false;
-}catch(error){report.status='failed';report.failure=String(error.stack||error);status.textContent=report.failure;await renderer.dispose();showReport();}
+  manifest=await loadAuthoringManifest(manifestUrl);startupUi.phase('graphics');await renderer.initialize();if([2,3,4,5,6].includes(scene.schemaVersion))await renderer.applyScene(scene,manifest,manifestUrl);else await renderer.apply(manifest,manifestUrl,frame);startupUi.phase('game');await renderer.draw(frame);
+  report.status='ready';startupUi.complete();status.textContent='WebGPUで描画しました。';step.disabled=false;reset.disabled=false;verifyButton.disabled=false;
+}catch(error){report.status='failed';report.failure=String(error.stack||error);startupUi.fail(error);await renderer.dispose();showReport();}
 step.onclick=async()=>{step.disabled=true;try{if(renderer.authoring.passes.get('counter')?.uniforms.step)renderer.setUniform('counter','step',[0,0,0,0]);await renderer.draw(frame);status.textContent='一コマ進めました。';}catch(e){status.textContent=e.message;}finally{step.disabled=false;}};
 reset.onclick=async()=>{reset.disabled=true;try{renderer.resetHistory();if(renderer.authoring.passes.get('counter')?.uniforms.step)renderer.setUniform('counter','step',[1,1,1,1]);await renderer.draw(frame);status.textContent='履歴を初期化しました。';}catch(e){status.textContent=e.message;}finally{reset.disabled=false;}};
 globalThis.engine={report,verify:async()=>{

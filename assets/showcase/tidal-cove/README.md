@@ -299,3 +299,5 @@ CPUだけの波診断は `pwsh -File assets/showcase/tidal-cove/inspect-waves.ps
 
 
 統合時に保持した origin/main の完全な旧版は [tidal-cove-main-20261017](../tidal-cove-main-20261017/README.md)。現行版と独立した module として保持する。
+
+WebGPU海ブランチの完全な旧版は [tidal-cove-webgpu-20261011](../tidal-cove-webgpu-20261011/README.md) に保持。
