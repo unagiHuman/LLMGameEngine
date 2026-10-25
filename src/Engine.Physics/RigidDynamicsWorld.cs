@@ -291,7 +291,7 @@ public sealed partial class RigidDynamicsWorld
             {
                 try { RigidContactSolver.Validate(body); }
                 catch(RigidBodyException e) when(e.Code=="RIGID_ANGULAR_SPEED")
-                { throw new RigidBodyException(e.Code,$"tick={Tick},substep={substep},body={body.State.Definition.Id},finalOmega={RigidContactSolver.AngularVelocity(body).LengthRaw()};cause={e.Message}"); }
+                { throw e.WithContext($"tick={Tick}; substep={substep}; body={body.State.Definition.Id}; finalOmega={RigidContactSolver.AngularVelocity(body).LengthRaw()}"); }
             }
             _previewObserver?.Invoke(candidate, contacts);
             var solved = new PersistentContact[contacts.Length];
@@ -365,7 +365,7 @@ public sealed partial class RigidDynamicsWorld
         }
         catch (RigidBodyException e)
         {
-            throw new RigidBodyException(e.Code, $"tick={Tick}; substep={diagnosticSubstep}; activeProfile={ProfileDescription}; cause={e.Message}; guide=docs/getting-started.md#physics-adjustment-guide");
+            throw e.WithContext($"tick={Tick}; substep={diagnosticSubstep}; activeProfile={ProfileDescription}; guide=docs/physics-adjustment-guide.md");
         }
     }
 

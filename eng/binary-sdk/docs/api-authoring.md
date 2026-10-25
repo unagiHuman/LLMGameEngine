@@ -35,7 +35,7 @@ Validate the full candidate binding array before constructing the map; BindingCo
 var options = new Engine.Assets.TextCookOptions(Width: 224, Height: 72, FontSize: 20);
 var measured = Engine.Assets.WindowsTextRasterizer.Measure("Ready", options);
 var fit = Engine.Assets.WindowsTextRasterizer.FitWithCanvasAdvice("Ready", options, 12);
-if (!fit.Fits) throw new System.InvalidOperationException(fit.Message);
+if (!fit.Fits) throw new Engine.Assets.TextAssetException(fit);
 var text = Engine.Assets.WindowsTextRasterizer.Cook("Ready", fit.Options);
 var ui = new Engine.Gameplay.Scene.UiDocument();
 ```

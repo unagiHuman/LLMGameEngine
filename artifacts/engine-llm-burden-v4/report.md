@@ -21,6 +21,23 @@ manifest v6（旧v5の原本とSHA256を `spec/eval-manifests/manifest-v5.json` 
 
 ## 4. 短い独立入口
 
-QUICKSTART.mdは3,219byte（6KiB以下）。getting-startedは27,513→15,080byteでv2の16,558byte以下。v3詳細をapi-authoring／sdk-location／physics-preview／text-input-preflight／physics-adjustment-guide／run-receiptsへ移動し、既存アンカーは短いリンクを保持。APIは削除せず、find-apiも新しい詳細ページへ誘導。生成READMEの先頭はQUICKSTARTのみを案内し、追記していた重複ガイドを外す。SDK exportにQUICKSTARTを追加。
+QUICKSTART.mdは3,172byte（6KiB以下）。getting-startedは27,513→14,943byteでv2の16,558byte以下。v3詳細をapi-authoring／sdk-location／physics-preview／text-input-preflight／physics-adjustment-guide／run-receiptsへ移動し、既存アンカーは短いリンクを保持。APIは削除せず、find-apiも新しい詳細ページへ誘導。生成READMEの先頭はQUICKSTARTのみを案内し、追記していた重複ガイドを外す。SDK exportにQUICKSTARTを追加。
 
-確認：byte数とv2基点比較、生成README wrapperの入口と locator／manifest保持を確認（item4-docs.json）。通常SDK Buildを実行中。生成結果と公開SDK Build／実GPU smokeは最後に記録する。
+確認：byte数とv2基点比較、生成README wrapperの入口と locator／manifest保持を確認（item4-docs.json）。最終通常SDK Buildは成功（artifacts/binary-sdk/burden-v4-final、export report 872c4ddc2bda4442856ae02f2f4d55f5）。公開SDKの生成／Build／実GPU smokeは下記の最終証拠へ記録する。
+
+
+## 5. Text advice／物理診断
+
+TextAssetException(advice) は元の完全なMessageと構造化Advice（必要幅／高さと再計測済み提案）を保持する。small-text例と独立API説明をこの書き方へ更新。既存APIの検査は維持。物理例外はWithContextでCode/causeの入れ子と同一フィールドの反復だけを除き、異なる局所値とprofileは残す。6箇所の再throwを接続し、guideリンクを独立ページへ向けた。
+
+確認：Text51条件・native86/86全回収。物理の入力超過／遅い位置超過／角速度超過／36接触（上限32）を拒否し、tick/substep/body/actual/maximumを維持、全て失敗後のSave bytes一致。PhysicsPreviewとproduction Step一致・first-failure tick／旧World保持も確認。Codeとguideが各1回、causeの入れ子なし。既存launcher receipt7経路も成功。
+
+## 統合と公開の証拠
+
+ソース作業は5項目の独立commit。engineへ--no-ffで統合し、通常SDK Build成功後にorigin engineのみへ通常pushする。公開はengine worktreeで eng/publish-engine-sdk.ps1 -KeepStaging を実行する（削除禁止のためstaging保持）。
+
+**公開SDK id・merge commit・生成ゲームBuild／GPU smokeの最終結果は、[publication.json](publication.json) と [final-checks.json](final-checks.json) に記録する。** これらは公開後にengine worktreeの本reportと同じdirectoryへ書く実行証拠であり、SDK sourceに事後の時刻を埋め込まない。
+
+項目4の最初の通常SDK BuildはWindow fixtureが共有lock2本を意図せず変更したためgeneratorのlocked restoreでNU1004。2本は基点bytesへ復元し、fixtureはSDK DLL参照へ変更して再検証成功。初回runとBuildログは専用worktreeのartifacts/binary-sdk-export/b744eb56db894b9982e500648fbe3a91へ保持。制限やlocked検査を無効にしていない。元ファイルの混在改行も未変更行のbytesを維持した。
+
+manifestはv6、旧v5 archiveは原本とSHA256一致。task.md／replay／期待値・正式30秒枠は変更なし。新LLM run、正式な制作成功率比較、NativeAOTゲーム実行、全Target／画質／性能の正式受入は未実施。

@@ -35,6 +35,10 @@ var adviceBefore=WindowsTextRasterizer.NativeObservation();
 var tinyOptions=new TextCookOptions(FontSize:32,Width:80,Height:20,Wrap:false);
 var advice=WindowsTextRasterizer.FitWithCanvasAdvice("Generic status label",tinyOptions,minimumFontSize:18);
 Check(!advice.Fits&&advice.Code=="TEXT_LAYOUT_OVERFLOW"&&advice.RequiredCanvasWidth>tinyOptions.Width,"minimum-font canvas advice");
+var retainedAdvice = new TextAssetException(advice);
+Check(retainedAdvice.Code==advice.Code && retainedAdvice.Message==advice.Message
+    && ReferenceEquals(retainedAdvice.Advice,advice) && retainedAdvice.Advice.RequiredCanvasWidth==advice.RequiredCanvasWidth
+    && retainedAdvice.Advice.RequiredCanvasHeight==advice.RequiredCanvasHeight,"exception preserves complete text advice and dimensions");
 Check(advice.SuggestedCanvasOptions is not null&&WindowsTextRasterizer.Measure("Generic status label",advice.SuggestedCanvasOptions).Fits,"canvas suggestion remeasured");
 Check(!WindowsTextRasterizer.Cook("Generic status label",advice.SuggestedCanvasOptions).Metrics.Clipped,"explicit canvas adoption without clipping");
 var impossible=WindowsTextRasterizer.FitWithCanvasAdvice(new string('W',1000),tinyOptions,minimumFontSize:18);

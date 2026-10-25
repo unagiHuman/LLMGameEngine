@@ -59,7 +59,7 @@ public static partial class RigidShapeSweep
                 ShapeSweepHit? candidate;
                 try { candidate = Advance(motion, null, leaf, new(mesh.Id, 0, default, default, PhysicsQuaternion.Identity), durationRaw, speed, Sample, InitialDepth, true,
                     leaf.Kind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule ? (time,remaining,normal)=>MeshProjectedSpeed(motion,leaf,time,remaining,normal) : null); }
-                catch (RigidBodyException e) { throw new RigidBodyException(e.Code, $"mesh={mesh.Id};triangle={id};body={body.State.Definition.Id};child={leaf.Id};position={body.State.Position};velocity={body.State.Velocity};omega={motion.Omega};duration={durationRaw};distance={current};{e.Message}"); }
+                catch (RigidBodyException e) { throw e.WithContext($"mesh={mesh.Id}; triangle={id}; body={body.State.Definition.Id}; child={leaf.Id}; position={body.State.Position}; velocity={body.State.Velocity}; omega={motion.Omega}; duration={durationRaw}; distance={current}"); }
                 if (candidate is not { } hit) continue;
                 var atHit=motion.Place(leaf,(Fix64.FromRaw(durationRaw)*Fix64.FromRaw(hit.FractionRaw)).Raw);
                 if(leaf.Kind is RigidGeometryKind.Sphere or RigidGeometryKind.Capsule

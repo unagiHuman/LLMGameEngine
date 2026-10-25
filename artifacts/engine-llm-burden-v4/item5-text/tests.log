@@ -1,0 +1,52 @@
+PASS measure returns actual dimensions rather than canvas
+PASS alignment does not inflate required extent
+PASS measurement predicts width overflow
+PASS measurement releases native resources
+PASS overflow includes actual and required dimensions
+PASS explicit fit cooks without clipping
+PASS explicit clip remains opt in
+PASS options identify field value bound
+PASS explicit wrapping measured
+PASS TEXT_LAYOUT_OVERFLOW
+PASS minimum-font canvas advice
+PASS exception preserves complete text advice and dimensions
+PASS canvas suggestion remeasured
+PASS explicit canvas adoption without clipping
+PASS oversize suggestion rejected without raising bound
+PASS TEXT_OPTIONS
+PASS fit advice success
+PASS canvas advice native handles recovered
+PASS Japanese explicit newline / line metrics
+PASS native glyph coverage is visible
+PASS grayscale antialias coverage
+PASS coverage has no ClearType color fringes
+PASS same system font and options cook identical pixels
+PASS portable text asset byte/pixel roundtrip
+PASS loading cooked text uses no native font API
+PASS file save / load
+PASS TEXT_PAYLOAD_HASH
+PASS TEXT_PAYLOAD_BOUNDS
+PASS TEXT_PAYLOAD_VERSION
+PASS font size changes native metrics
+PASS Japanese wrapping
+PASS line lengths preserve original UTF-16 text
+PASS combining marks / ligature shaping uses glyphs, not code-unit boxes
+PASS supplementary Unicode passes shaping without splitting surrogates
+PASS RTL shaping
+PASS empty text remains transparent
+PASS empty cooked text roundtrip
+PASS TEXT_FONT_FAMILY_NOT_FOUND
+PASS TEXT_LAYOUT_OVERFLOW
+PASS clipping is explicit in asset metrics
+PASS TEXT_OPTIONS
+PASS TEXT_OPTIONS
+PASS TEXT_STRING
+PASS TEXT_STRING
+PASS TEXT_STRING
+PASS all native COM references released after success and rejection
+PASS canvas clips destination to viewport
+PASS clipping adjusts texture UVs
+PASS display lists own their ordered quad storage
+PASS outside and zero-alpha UI emits no work
+PASS imported image graph declares blend read/write access
+Text assets: 51 checks passed; native 86/86; texture=6334ec1ed94644b819c2b9ef6ace9bd96dddfeb248e782bc5413daeb7f1427fc

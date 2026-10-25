@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$SdkRoot,[Parameter(Mandatory)][string]$Game,[Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$SdkRoot,[Parameter(Mandatory)][string]$Game,[Parameter(Mandatory)][string]$OutputDirectory,[string]$ComparisonSdk)
 $ErrorActionPreference='Stop'
 $SdkRoot=[IO.Path]::GetFullPath($SdkRoot);$Game=[IO.Path]::GetFullPath($Game)
 if(Test-Path -LiteralPath $OutputDirectory){throw 'OUTPUT_EXISTS'}
@@ -36,5 +36,23 @@ foreach($entry in $json.types[0].members){
 if(-not $plain.Contains('AddPanel(')){throw 'UiCanvas signature regression'}
 $typo=Get-Content (Join-Path $OutputDirectory 'type-typo.json') -Raw | ConvertFrom-Json
 foreach($name in $typo.suggestions){if($name -cnotin $index.entries.type){throw 'Invented API candidate'}}
+$retry=(& $pwsh -NoProfile -File $api -Type $typo.suggestions[0] -Json) -join [Environment]::NewLine | ConvertFrom-Json
+if($LASTEXITCODE -ne 0 -or $retry.matchedTypes -ne 1){throw 'Type candidate did not converge'}
+$memberTypo=Get-Content (Join-Path $OutputDirectory 'member-typo.json') -Raw|ConvertFrom-Json
+foreach($name in $memberTypo.suggestions){if(('M:'+$name) -cnotin $index.entries.docId){throw 'Invented member candidate'}}
+$memberName=($memberTypo.suggestions[0] -split '\(')[0]
+$split=$memberName.LastIndexOf('.')
+$retry=(& $pwsh -NoProfile -File $api -Type $memberName.Substring(0,$split) -Member $memberName.Substring($split+1) -Json) -join [Environment]::NewLine | ConvertFrom-Json
+if($LASTEXITCODE -ne 0 -or $retry.matchedTypes -ne 1 -or -not $retry.types[0].members.Count){throw 'Member candidate did not converge'}
+if($ComparisonSdk){
+    $oldApi=Join-Path $ComparisonSdk 'find-api.ps1'
+    $oldPlain=(& $pwsh -NoProfile -File $oldApi -Type Engine.Rendering.UiCanvas) -join [Environment]::NewLine
+    $oldJson=(& $pwsh -NoProfile -File $oldApi -Type Engine.Rendering.UiCanvas -Json) -join [Environment]::NewLine
+    [IO.File]::WriteAllText((Join-Path $OutputDirectory 'comparison-plain.txt'),$oldPlain)
+    [IO.File]::WriteAllText((Join-Path $OutputDirectory 'comparison.json'),$oldJson)
+    $expected=$oldJson|ConvertFrom-Json
+    if(($expected.types[0].members.signature -join '|') -cne ($json.types[0].members.signature -join '|') -or
+       $oldPlain.Replace([string][char]13,'').Trim() -cne $plain.Trim()){throw 'Third-round plain/JSON signature comparison mismatch'}
+}
 'PASS: locator/manifest from unrelated working directory, actual typo candidates and bounded regex.' | Set-Content (Join-Path $OutputDirectory 'checks.log')
 Get-Content (Join-Path $OutputDirectory 'checks.log')

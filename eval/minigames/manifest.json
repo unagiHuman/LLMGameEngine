@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "eng/eval-minigame.ps1",
-      "sha256": "b592da69f19445b62a7a33369c36b921ae4bab36e618eb8463c75d015113b056"
+      "sha256": "14cf401322b7de2a444dd32c8350db660ec9492ccd1dbf8c4c81fc0380671504"
     },
     {
       "path": "eng/eval-summary.ps1",
@@ -92,7 +92,7 @@
     },
     {
       "path": "eval/minigames/shared/Program.cs",
-      "sha256": "11d8bb673b075f6eb37d24536c15d774579d7e0bd628440cc300cd36916802e8"
+      "sha256": "4ba778a7914bafda563d0d2d619fea2cdebf8fe6884db5b6f03d37e77c964e23"
     },
     {
       "path": "eval/minigames/shared/Runner.csproj",
@@ -100,11 +100,11 @@
     },
     {
       "path": "eng/eval-agent-tools.ps1",
-      "sha256": "2cf1cc8d6fc005d7a218704ceaf03d6f727cf384c63a544307f5225c2ffabb9a"
+      "sha256": "45494350f41a569fbeec3a162a990c67451005f5c5ad87eb3407eeb12c1f3f6e"
     },
     {
       "path": "eng/eval-run-agent.ps1",
-      "sha256": "62bc58ec17723a34734b9797f8cba6ce29194e30cfe7d15cb87ebe681d342582"
+      "sha256": "07d719d5197746ef3dee2884d90b405903f92a5adeac9e9f8b44fcdc9c22fc35"
     },
     {
       "path": "eng/eval-run-process.ps1",

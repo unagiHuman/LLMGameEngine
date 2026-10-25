@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$OutputDirectory,[Parameter(Mandatory)][string]$SdkRoot)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $output=[IO.Path]::GetFullPath($OutputDirectory)
@@ -7,8 +7,8 @@ if(Test-Path $output){throw 'OUTPUT_EXISTS'}
 New-Item -ItemType Directory "$output/fixture" -Force|Out-Null
 . "$PSScriptRoot/eval-run-process.ps1"
 . "$PSScriptRoot/binary-sdk/window-script.ps1"
-$project=Join-Path $root 'src/Engine.Platform.Windows/Engine.Platform.Windows.csproj'
-$xml='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup><ProjectReference Include="'+$project+'" /></ItemGroup></Project>'
+$references=(@('Engine.Core','Engine.Gameplay','Engine.Platform.Windows')|ForEach-Object {'<Reference Include="'+$_+'"><HintPath>'+[IO.Path]::GetFullPath($SdkRoot)+'/lib/scene-window/coreclr/'+$_+'.dll</HintPath></Reference>'}) -join ''
+$xml='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup>'+$references+'</ItemGroup></Project>'
 [IO.File]::WriteAllText("$output/fixture/Probe.csproj",$xml)
 @'
 using Engine.Gameplay; using Engine.Platform.Windows;
@@ -22,7 +22,7 @@ Console.WriteLine("disposed");
 '@|Set-Content "$output/fixture/Program.cs"
 $dotnet=Join-Path $root '.tools/dotnet/dotnet.exe'
 $env:NUGET_PACKAGES=Join-Path $root '.cache/nuget/packages'
-$build=Invoke-ManagedProcess $dotnet @('build',"$output/fixture/Probe.csproj",'-c','Release','-r','win-x64','-p:PublishAot=true','--artifacts-path',"$output/build",'-o',"$output/product",'-p:NuGetAudit=false') $root "$output/build.log" 180
+$build=Invoke-ManagedProcess $dotnet @('build',"$output/fixture/Probe.csproj",'-c','Release','--artifacts-path',"$output/build",'-o',"$output/product",'-p:NuGetAudit=false') $root "$output/build.log" 180
 if($build.exitCode){throw 'Window fixture compile failed'}
 @{schemaVersion=1;events=@(@{atMs=0;kind='key';key='space';down=$true},@{atMs=100;kind='pointerDown';button='left';x=40;y=40},@{atMs=120;kind='pointerUp';button='left';x=40;y=40},@{atMs=150;kind='key';key='space';down=$false})}|ConvertTo-Json -Depth 8|Set-Content "$output/input.json"
 $script=Read-WindowInputScript "$output/input.json"

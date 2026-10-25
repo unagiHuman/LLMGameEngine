@@ -17,6 +17,16 @@ public readonly record struct BodyImpulse(uint BodyId, PhysicsVector3 Impulse, P
 public sealed class RigidBodyException(string code, string? detail = null) : Exception(detail is null ? code : code + " [" + detail + "]")
 {
     public string Code { get; } = code;
+    private string? Detail { get; } = detail;
+    // Add diagnostic context once; keep every distinct local value, without nested copies of Code/cause.
+    internal RigidBodyException WithContext(string context)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var parts = new List<string>();
+        foreach (string part in (context + ";" + Detail).Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            if (!part.Contains('=') || seen.Add(part)) parts.Add(part);
+        return new(Code, string.Join("; ", parts));
+    }
 }
 
 /// <summary>
