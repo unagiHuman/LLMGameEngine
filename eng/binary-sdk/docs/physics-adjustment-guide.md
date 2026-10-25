@@ -1,0 +1,5 @@
+# Physics adjustment guide
+
+For JOINT_CCD_CONTACT_COUNT, inspect contactCount (maximum 32) and involved bodies, then reduce simultaneous contact complexity by reviewing shape kind and layout. Do not remove valid contacts or raise the limit. DYNAMICS_BOUNDS includes the failed vector and allowed raw Q32.32 component range; body validation identifies the body/shape. World Step adds tick, zero-based substep (−1 is input/pre-step), and activeProfile. Preserve the complete Message.
+
+Review supported mass ratios (mass stays 1..16), input impulse/torque, explicitly authored damping in your Step, friction and restitution. Large friction or restitution can transfer energy into rotation; small shapes amplify angular velocity. Review primitive/compound/mesh geometry and the active discrete/CCD/stabilization profile before changing it. Damping is game-owned; this guide does not invent a World damping property. Use find-api.ps1 -Code JOINT_CCD_CONTACT_COUNT for this guide. A refusal keeps the previously accepted World; validate a new candidate and reproduce before adoption.

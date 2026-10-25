@@ -18,3 +18,9 @@ manifest v6（旧v5の原本とSHA256を `spec/eval-manifests/manifest-v5.json` 
 
 確認：実GameWindowの汎用fixture Build（0 warning/error）、キーpressとpointer down各1、時刻付き4操作、5frame後Inspect、通常Dispose／exit0、Inspector未設定の具体的拒否を確認（item3-window/summary.json）。GPU描画は最終公開SDK smokeで確認する。
 追記：Window表示から初回event pump開始までの準備完了handshakeを追加。GPU初期化中に送信しない。item3-window-readyで同じ主要確認を再実行し成功。
+
+## 4. 短い独立入口
+
+QUICKSTART.mdは3,219byte（6KiB以下）。getting-startedは27,513→15,080byteでv2の16,558byte以下。v3詳細をapi-authoring／sdk-location／physics-preview／text-input-preflight／physics-adjustment-guide／run-receiptsへ移動し、既存アンカーは短いリンクを保持。APIは削除せず、find-apiも新しい詳細ページへ誘導。生成READMEの先頭はQUICKSTARTのみを案内し、追記していた重複ガイドを外す。SDK exportにQUICKSTARTを追加。
+
+確認：byte数とv2基点比較、生成README wrapperの入口と locator／manifest保持を確認（item4-docs.json）。通常SDK Buildを実行中。生成結果と公開SDK Build／実GPU smokeは最後に記録する。

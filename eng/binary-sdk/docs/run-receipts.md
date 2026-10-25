@@ -1,0 +1,5 @@
+# Run failure receipts and rebuild
+
+Every validated run output prefix has a sibling `.run.json` wrapper receipt, established before Build/launch. It records status and stage (Preflight, Build, ProductValidation, Launch, Frames, Completed), Build/child exit codes, requested/reached event-pump frames, wrapper diagnosticCode and the first child exceptionCode / exceptionTick when available. Missing progress or a diagnostic absent from child output stays null, never a guessed zero. Empty child stdout/stderr still leaves the stage and exit code. Logs use the same prefix (`.build.log`, `.stdout.log`, `.stderr.log`). The existing child `.smoke.json` completion contract is unchanged: normal child exit and all requested frames are still required.
+
+GAME_RUN_PRODUCT_STALE includes a concrete quoted command for this pinned SDK and absolute game directory. Run it to create a new product generation, then launch that generation; copying an old product receipt cannot certify changed inputs. The receipt's rebuildCommand is the same command. Failed Build and launch receipts do not certify gameplay or GPU work.
