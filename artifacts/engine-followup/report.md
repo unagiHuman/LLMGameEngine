@@ -1,0 +1,36 @@
+# engine follow-up — 2026-10-25
+
+作業先は `artifacts/worktrees/engine`、ブランチは `engine`（開始 `5f1a0c43e9e87933e076f0d7581979c277028dda`）。A→B→C→D の順で実行。root checkout の読み取りは状態比較・D の棚卸しだけに限定する。削除、force push、main 更新は行わない。
+
+## A — SDK restore 修正
+
+固定 .NET 10.0.401 で、各 ref の project closure と共通 props/config を engine worktree 内の隔離 snapshot に展開した。いずれも generator に `restore -r win-x64 -p:PublishAot=true -p:EnableGameDevelopment=false -p:NuGetAudit=false --locked-mode --artifacts-path <snapshot>/restore` を実行した。これは通常 `Get-EngineCliProduct` の非 Development generator restore と同じ profile。snapshot のみへ obj を出し、元 checkout へは書いていない。
+
+| ref | 固定 revision | exit | NU1004 |
+|---|---|---:|---:|
+| origin/main | ca4c51f30cc226a0380a3cd6ea9a1379641ba5e1 | 0 | 0 |
+| learning-walk（現在の先端） | 6349ab311fdd910436192d80cd46741e25ed2107 | 1 | 8 |
+| learning-walk（実際の統合親） | 28df29de385b4907c400e745694abb90d4278076 | 1 | 8 |
+| engine（修正前） | 5f1a0c43e9e87933e076f0d7581979c277028dda | 1 | 6 |
+
+原因は learning-walk 由来の通常 `packages.lock.json` が RID なし・ILCompiler なしだったこと。統合は Engine.Core の正しい main lock を保持したが、Gameplay / Rendering / Rendering.Vulkan の 3 lock は learning-walk 側を継承した。generator の Rendering.Vulkan 参照追加は既存の機能で、取り除かない。project・共通 props・generator profile の比較は `profile-objects.tsv`、実 restore は `restore-*.log` / `restore-comparison.json` / `restore-parent.json` に保存した。統合前から片側にある不整合を継承したもので、統合で新しい依存や RID を導入した結果ではない。
+
+最小修正は次の 3 file を origin/main の既存 lock と byte 一致する内容へ戻すこと。再生成・依存バージョン変更・csproj/profile 変更は不要。各 22 行追加は既に固定された Microsoft.DotNet.ILCompiler 10.0.12 と win-x64 / runtime compiler の graph を回復する。通常の locked restore、manifest、hash、SDK guard は維持した。
+
+- `src/Engine.Gameplay/packages.lock.json` — main blob `41a69d0ce3ffd3b262697d4dbd6ffd4cc5a6f301`
+- `src/Engine.Rendering/packages.lock.json` — main blob `4e111a5656aa493d20c7e70e848d51e2e4872eb4`
+- `src/Engine.Rendering.Vulkan/packages.lock.json` — main blob `e9f18593dd20e3c2cf7493c8c434fca869e0f08b`
+
+修正後の同条件 locked restore は全 5 project 成功、exit 0（`restore-fixed.log`）。通常 SDK コマンド `pwsh -NoProfile -File eng/engine.ps1 sdk build --output artifacts/binary-sdk/EngineSdk-consolidation-v2` は exit 1。generator の locked restore と Build は成功（警告 0 / エラー 0）し、NU1004 は再発しなかった。Gravity / Physics / Scene / Scene Window / Browser Host の準備も通過したが、次の fixed template shaders 工程で `.tools/downloads/slang-2026.19-windows-x86_64.zip` が存在せず停止した。配布 SDK は未完成で、binary-sdk.json はない。`sdk-build-v2.log`、`sdk-build-v2-exit.txt` と `artifacts/binary-sdk-export/360ed1ebc82548fb88e8aa39e2a3c749/` に原本を保持した。指示書 A.4 に従い追加の SDK retry は行わず B へ進む。SDK 成功が前提の Showcase 2 Build / CPU 起動再確認は未実施。**Push は実行しない。** GPU 試験・画質 / 性能再評価も未実施。
+
+## B — AGENTS 整理
+
+未実施。
+
+## C — ブランチ運用・棚卸し
+
+未実施。
+
+## D — artifacts 棚卸し・証拠ルール
+
+未実施。
