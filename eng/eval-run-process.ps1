@@ -1,4 +1,9 @@
 # Shared administrator-only process supervision. No shell-built arguments.
+function Get-FormalEvaluationArguments([string]$Harness,[string]$Task,[string]$Workspace,[string]$Action,[bool]$Gpu){
+    $formalArguments=@('-NoProfile','-File',$Harness,'-Task',$Task,'-Workspace',$Workspace,'-Action',$Action,'-HumanIntervention','No','-TokenReason','Agent usage telemetry unavailable.')
+    if($Gpu){$formalArguments+='-Gpu'}
+    return $formalArguments
+}
 function Write-ManagedJson($Path,$Value){
     [IO.File]::WriteAllText($Path,($Value|ConvertTo-Json -Depth 50)+"`n",[Text.UTF8Encoding]::new($false))
 }

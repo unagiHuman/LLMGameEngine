@@ -8,6 +8,8 @@
 
 校正結果と隔離runnerは[校正報告](../artifacts/llm-minigame-eval/calibration-v1/report.md)を参照する。実LLMに課題を解かせる評価runは別途の明示指示で開始する。参照解答の状態・Capture校正と、制作能力・画質の受理は区別する。
 
+2026-10-25の初回r2と同一ソースのr2-regradeはともに4/5合格。m2はCapture時のRenderer引数不整合で不合格。ハーネスv5の修正と5本の制作上の詰まりは[初回分析](../artifacts/llm-minigame-eval/round1/report.md)を参照する。r1の起動失敗はinfrastructureとして除外し、再採点を新規制作本数へ加算しない。この解析では新しいLLM評価を実行していない。
+
 ## 初回の課題
 
 | ID | 制作するゲーム | 主な制作経路 |
@@ -51,6 +53,8 @@ pwsh -NoProfile -File eng/eval-summary.ps1 -Purpose Calibration
 ```
 
 runnerはPrepare後、Workspaceの `README-AGENT.md`／`build.ps1`／`selfcheck.ps1` を用意する。自己確認は凍結checkerを読取り専用で呼び、Build製品・NuGet cache・一時ファイル・結果・呼出記録をWorkspace内へ出す。自己申告の呼出回数は改変可能であり、正式判定には用いない。
+
+ハーネスv5から自己確認は `./selfcheck.ps1 -Gpu` で実Captureも要求できる。省略時はCPUのみ。正式GPU指定とは独立であり、CPU自己確認成功だけで表示成功を申告しない。agent.buildCallsはBuild専用、selfcheckCallsはSelfCheck専用、wrapperBuildAttemptsは両方が起動したBuildの合計を表す。
 
 管理者側で境界を検査してからagentを起動し、終了／timeout後に正式Build→Check→Finishを行う。モデル指定・reasoning effort・制限時間・実行時間・JSON transcriptを保護領域へ記録する。usageが得られない場合はtokenをnullとし理由を残す。正式判定のcounterと自己確認のcounterを分ける。開始に失敗したrunも成功集計へ混ぜない。
 

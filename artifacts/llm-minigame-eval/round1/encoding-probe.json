@@ -1,0 +1,14 @@
+[
+  {
+    "exact": true,
+    "encoding": "utf-8",
+    "text": "{\"text\":\"日本語：保存と描画\"}",
+    "explicitUtf8": false
+  },
+  {
+    "exact": true,
+    "encoding": "utf-8",
+    "text": "{\"text\":\"日本語：保存と描画\"}",
+    "explicitUtf8": true
+  }
+]

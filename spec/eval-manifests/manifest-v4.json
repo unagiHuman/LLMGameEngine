@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "contract": "llm-minigame-eval-v1",
+  "createdAt": "2026-10-25",
+  "tasks": [
+    "m1-collect",
+    "m2-bowling",
+    "m3-platformer",
+    "m4-wave-defense",
+    "m5-bbq"
+  ],
+  "files": [
+    {
+      "path": "eng/eval-minigame.ps1",
+      "sha256": "3195ab7b388bfab49b2837f4a0b674958011038cca032970b3f060c0436bf941"
+    },
+    {
+      "path": "eng/eval-summary.ps1",
+      "sha256": "b91ff9328d0f97088eec0b0fdb1b4e54b319b99660d7358b01cdab335450e73e"
+    },
+    {
+      "path": "eng/verify-eval-minigame.ps1",
+      "sha256": "fa350763c1da883d24c72610e2d7e6ba141ef8f99fb6530cf031d8a422a3f694"
+    },
+    {
+      "path": "eval/minigames/m1-collect/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067"
+    },
+    {
+      "path": "eval/minigames/m1-collect/check/replay.json",
+      "sha256": "bb7cb3eda577a04ab51d5b59ed3bcc5211c948b2e92651aae34cad9202a4b0e0"
+    },
+    {
+      "path": "eval/minigames/m1-collect/task.md",
+      "sha256": "13add202235360060887fc49f76ad9c896c7bddecbedd57bf15079f0c13411ee"
+    },
+    {
+      "path": "eval/minigames/m2-bowling/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067"
+    },
+    {
+      "path": "eval/minigames/m2-bowling/check/replay.json",
+      "sha256": "dbf5e17479774cfc8b772a81092c0c5c228c64d9327927a55f1a86d048e73278"
+    },
+    {
+      "path": "eval/minigames/m2-bowling/task.md",
+      "sha256": "4e3f96079caf10040360e5c7545113990ecb44a23f181176e395061be637fbae"
+    },
+    {
+      "path": "eval/minigames/m3-platformer/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067"
+    },
+    {
+      "path": "eval/minigames/m3-platformer/check/replay.json",
+      "sha256": "a6a9d01eb511bfdc69f71e19a1d7244e066ea92bdde93703092d051a53ab0eec"
+    },
+    {
+      "path": "eval/minigames/m3-platformer/task.md",
+      "sha256": "49a25774ac2c1a040c25ccbd7dd7d4a8f94a091eea99484c23224e57a3647d93"
+    },
+    {
+      "path": "eval/minigames/m4-wave-defense/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067"
+    },
+    {
+      "path": "eval/minigames/m4-wave-defense/check/replay.json",
+      "sha256": "c060da0aef42c9e7f415e86875ce5bf149369a1814d7c87b65bd72a75882abd1"
+    },
+    {
+      "path": "eval/minigames/m4-wave-defense/task.md",
+      "sha256": "5db28b8f15c361f307e6d91c23f52877bd8abed95395e4677c22c1ac721b1955"
+    },
+    {
+      "path": "eval/minigames/m5-bbq/check/README.md",
+      "sha256": "82cf4633c3840e602988cd2dd540730a118ee121136c657c81ea16714cda7067"
+    },
+    {
+      "path": "eval/minigames/m5-bbq/check/replay.json",
+      "sha256": "8b5e64946b7fb510e80843d3e9b1fd2ea5722d49caa3a535c93b0956297cffcd"
+    },
+    {
+      "path": "eval/minigames/m5-bbq/task.md",
+      "sha256": "3d45676ba0c3a2799116b0cf83695acbfd0ca0aae5f877419c8e8b8f4f97acff"
+    },
+    {
+      "path": "eval/minigames/shared/EmptyGame.cs.txt",
+      "sha256": "0bc40b63c7db8a6ff83f998124989754ecc15950011d4ccfb3f1588184efefd7"
+    },
+    {
+      "path": "eval/minigames/shared/EvaluationContract.cs",
+      "sha256": "730edb7ab62afdcfac7da50edc5c961746f81be5ce9a90a2c4427b2baf01bf0d"
+    },
+    {
+      "path": "eval/minigames/shared/Program.cs",
+      "sha256": "c063725f032b2e0575bc5822d8d86a67ce4cf09eb00679abc2711f986ebee0d5"
+    },
+    {
+      "path": "eval/minigames/shared/Runner.csproj",
+      "sha256": "704cd3dd8352c5f8e1da13d3b936d57296f40debb820e72d4a7db8a429e8c1bb"
+    },
+    {
+      "path": "eng/eval-agent-tools.ps1",
+      "sha256": "4eecf0cc48c4521b38a78bb9ab6ed6569393e997537adb666e1e2fc3107afe74"
+    },
+    {
+      "path": "eng/eval-run-agent.ps1",
+      "sha256": "46256ad93c20c5754116eff6354d26e875c57ac67ecf3ea2dd334b1ed6a2dbcb"
+    },
+    {
+      "path": "eng/eval-run-process.ps1",
+      "sha256": "2144d9b0b9590dff2475f9c749779134ba500241e41af8de5f138c702b51a5fc"
+    }
+  ],
+  "version": 4
+}
