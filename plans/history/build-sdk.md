@@ -1,0 +1,13 @@
+# build-sdk の作業履歴
+
+AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
+
+2026-10-25：[engine follow-up](../../artifacts/engine-followup/report.md)。A は3つの通常lockを origin/main と同byteへ戻し generator の NU1004 を解消。通常SDKはSlang固定配布ZIP欠落で失敗、指示どおりpushしない。B はAGENTSの履歴508段落を領域別へ移動、保持14段落と合わせ元522段落のSHA-256欠落0。規則・現在地索引へ整理。
+
+2026-10-25：`engine` は `origin/main` を起点に既存エンジン機能を集約する統合ブランチ。learning-walk とエンジン専用ブランチの履歴を merge し、ゲームブランチからは共通エンジン部分だけを取り込む。main と既存ゲームブランチを変更せず、Windows CoreCLR Build と CPU 起動確認後に origin/engine へ通常 push する。統合判断と検証は artifacts/engine-branch-consolidation/report.md を参照。
+
+2026-10-05の「初期化の待ち時間は削減できますか」で[Renderer初期化の計測とVulkan Pipeline Cache](plans/build-startup-performance-investigation.md)を追加。opt-inのCPU初期化stage／Shader hash別vkCreate時間、driver／device／pipelineCacheUUIDを分離するbounded・hash検査済みopaque Cacheを公開Rendererへ接続し、Showcaseでは既定で使用する。同Source比較verification-v1のRenderer8.390秒→warm0.305／repaired0.278秒、first Present10.960→2.877／2.832秒。Cache破損はdriverへ渡す前に拒否し再生成、全5caseの1920×1080 GPU PNG全bytes一致・通常画像CPU転送0・正常GPU／NT／process handle回収を確認した。Create失敗時のundefined handleを破棄しないレビュー修正後、CoreCLR Build0警告／0エラーと最終default-v2のRenderer0.275秒／first Present2.794秒、19 Shader hit・Slang0・回収とPNG同値を確認。非zero LoadedBytesを個別Pipeline hit証明とせず、native driver cache host容量とengine管理DeviceMemoryを区別する。初回／driver更新／新ShaderのCompileは残る。確認はeng/verify-renderer-startup.ps1 -OutputDirectory <new> [-CompareUncached]（GPU専用）。NativeAOT／他GPU・Target／全旧回帰／CI／正式保存点は追加認証していない。以下のRenderer約9〜10秒未分解は直前工程の履歴として読む。
+
+2026-10-05のCoreCLR起動短縮「実装よろしく」で[Shader CacheとCLI製品再利用](plans/build-startup-performance-investigation.md)を追加。[開発Cook Cache契約](spec/shader-cook-cache-v1.md)の4 family永続owned製品、Job内工具全bytes検証1回とread-lock、入力／製品hashによるRestore／Build省略、小型Engine.GraphicsShowcase hostを実装した。Windows CoreCLRの同Sceneでfirst Present40.242秒→初回29.935秒→再起動12.584／最終13.115秒、再起動は19 disk hit・0 Cook／Slang・工具検証1回。1920×1080描画から1440×810子窓へ8実Present、全PNG bytes一致・通常画像CPU転送0、正常GPU／NT／process handle回収を確認。verification-v2は全比較passed、最終v3は不正name:null entryだけ再Cook・次PID全hitと通常default Cache経路passed。変更なしCoreCLR CLI準備約0.3〜0.5秒、壊れた製品やtimestampを保持したSource変更は再Buildする。製品subdirectoryがある構成はreuseを無効化する。残るRenderer初期化8.6〜10.4秒は内訳未分解。確認はeng/verify-startup-cache.ps1 -OutputDirectory <new> -Gpu。Shader品質／AOT Analyzerは維持し、今回NativeAOT／他Target／全旧回帰／CI／正式保存点は追加認証していない。
+
+2026-10-02のユーザー追加依頼で、エンジンCLIへ`project create` / `project open`を追加。入口は`eng/engine.ps1`、仕様・確認は[プロジェクトCLI](spec/project-cli.md)。SDK v2生成、既存impact維持、CoreCLR/NativeAOT CLI作成、CoreCLRゲームの可視Console起動・CLI終了後の存続・通常closeを主要経路確認済み。Windows x64先行で、今回のNativeAOTゲーム実オープンや他Targetを再検証済みと扱わない。日常確認は`eng/verify-projects.ps1`（実起動は`-Gpu`）を使う。全保存点受入とは区別する。
