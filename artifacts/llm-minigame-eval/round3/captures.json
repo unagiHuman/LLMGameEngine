@@ -1,0 +1,112 @@
+[
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m1-collect-r4a.png",
+    "pngSha256": "ace1c3c6ab6a3f1919951b221032f680b4e2cfd024e4499743fca8ed0b7be746",
+    "taskId": "m1-collect",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\f23427203565648b9b5017ea2813afd92128913fa91adbc6b12c988d90f88418\\attempt-3\\collect-all.ppm",
+    "round": "r4a",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "98ffd7d2a76b517d629895cb05185179cd96bad47aab2f8b63a0d7f587cbc0f5",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m2-bowling-r4a.png",
+    "pngSha256": "2fc2aff5456c80b54b2eb46cd0ecd9463f1627fd3b853213492155033df796ba",
+    "taskId": "m2-bowling",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\bee86e6d9c5e8ec320b29ec15839ff833060ab66e3ef431165fea9019032f337\\attempt-3\\two-throws-save.ppm",
+    "round": "r4a",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "3045b3a3c51fff83acb4c5e285ca82a1a81e85b6c2a096272025084c979a3624",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m3-platformer-r4a.png",
+    "pngSha256": "75b74ba0af358bd4a138600bae2a6b80ed0dd229da77667dcb70d7e1054e72ba",
+    "taskId": "m3-platformer",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\403f8d301234b07310e000116b32115c782e2651c17bd92e44ccd572f0cfb920\\attempt-3\\cross-platforms.ppm",
+    "round": "r4a",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "6b02f528950458e4bdff9690377cdd364d5746b230eeb253f2646c95481ddf2e",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m4-wave-defense-r4a.png",
+    "pngSha256": "9af15b974af7210408b489be129eeee93727249cd5e01cb80cbe22ba97840bba",
+    "taskId": "m4-wave-defense",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\2d183514e05b7ce35bcb3b33f9a8b529cfb1d71d952c3d97a91963ea06cb7749\\attempt-3\\three-waves.ppm",
+    "round": "r4a",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "69545e41799244cb76489350de7cfbe4e710944fa85394df1506625c9956e10a",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m5-bbq-r4a.png",
+    "pngSha256": "87bce59185035641776d2649b7531d8fd0312bd062676f9ea06341f6977a9b10",
+    "taskId": "m5-bbq",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\33f5d39d93d64da22475a5e3e0496799392b6750cc2a9b6f5bceb5f9d3fbcfa2\\attempt-3\\three-steaks.ppm",
+    "round": "r4a",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "93fb10cbf03159c9896734fe9c024acfdc9e22e7b469191b2de33642bd9f5998",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m1-collect-r4b.png",
+    "pngSha256": "7fd3af11e6f62eeb709051100114f01a0927f85beaca78fe89ad2e74ce71d394",
+    "taskId": "m1-collect",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\0cff73daf305a36a8377c6c3f712e3fedad8b13096efceed2a838a81a27bb1ec\\attempt-3\\collect-all.ppm",
+    "round": "r4b",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "8691169032caa7a221373b3476130fbe5561e70e29161957f04c3ebcfe2c5dd7",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m2-bowling-r4b.png",
+    "pngSha256": "06c63d3a94e696b3c61ff4668c21852e5419a3ded61f48e05d7733c314aa63e8",
+    "taskId": "m2-bowling",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\96280336a657391135dfbd729954100e04def6931fc9936e218ad600870053b7\\attempt-3\\two-throws-save.ppm",
+    "round": "r4b",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "485a5acc6b6b0481df87ffdf6484177f5aac848e6f9901a6d9c3445c944db8e4",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m3-platformer-r4b.png",
+    "pngSha256": "999f1d3a6a0b443288b45c0056678876115bfb88b42d5fd8f4aa697e43a1d5e2",
+    "taskId": "m3-platformer",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\65a9edb07a1b2ff4569e7d11fb2274367b5f721129d870f7472c517218b03b84\\attempt-3\\cross-platforms.ppm",
+    "round": "r4b",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "594488b04132b91034da6d149203a53ede5686be48c2393a295f9b69c5e7ffd0",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m4-wave-defense-r4b.png",
+    "pngSha256": "d72a137b45185eebeeff0efd9ec4ffb4bf2b0fc3000060bb81422b264281bbad",
+    "taskId": "m4-wave-defense",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\0d1a287c7a580caa266845433ed880988a4b230fd04fd690c13bc94ac1e32d00\\attempt-3\\three-waves.ppm",
+    "round": "r4b",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "4ffa3365b57017086ebe80e6551d7140e1b068d0344bdb3a16fa744cd4c8b669",
+    "width": 256
+  },
+  {
+    "png": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\round3\\m5-bbq-r4b.png",
+    "pngSha256": "919601c31326d14cf608846c14830cd1fcc0927e3fee2c5222f827652ecfdfd4",
+    "taskId": "m5-bbq",
+    "ppm": "C:\\Users\\tiger\\UnityProj\\LLMGameEngine\\artifacts\\worktrees\\minigame-calibration\\artifacts\\llm-minigame-eval\\runs\\e0cb1d1d173311be78fe7eaab45694b0f227940f10be27871b40f6ac294b13e5\\attempt-3\\three-steaks.ppm",
+    "round": "r4b",
+    "height": 256,
+    "pixelPayloadRoundtrip": true,
+    "ppmSha256": "0726bef9ecaf5293841ba3ac43db4d6e0dd2847bc8052a32d8ac464942172df4",
+    "width": 256
+  }
+]

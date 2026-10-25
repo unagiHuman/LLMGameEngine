@@ -1,0 +1,986 @@
+[
+  {
+    "category": "E",
+    "id": "item_6",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 14,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_7",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 16,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_9",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 20,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_16",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 33,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_23",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 45,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_24",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 48,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_33",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 64,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_26",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 75,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_39",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 78,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_45",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 91,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_51",
+    "round": "r2",
+    "taskId": "m1-collect",
+    "line": 99,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_7",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 15,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_23",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 46,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_24",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 48,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_44",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 83,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_49",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 93,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_53",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 101,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_58",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 110,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_62",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 118,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_66",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 126,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_72",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 136,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_71",
+    "round": "r2",
+    "taskId": "m2-bowling",
+    "line": 138,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_5",
+    "round": "r2",
+    "taskId": "m3-platformer",
+    "line": 12,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_6",
+    "round": "r2",
+    "taskId": "m3-platformer",
+    "line": 14,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_13",
+    "round": "r2",
+    "taskId": "m3-platformer",
+    "line": 27,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_29",
+    "round": "r2",
+    "taskId": "m3-platformer",
+    "line": 57,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_6",
+    "round": "r2",
+    "taskId": "m4-wave-defense",
+    "line": 14,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_14",
+    "round": "r2",
+    "taskId": "m4-wave-defense",
+    "line": 29,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_26",
+    "round": "r2",
+    "taskId": "m4-wave-defense",
+    "line": 55,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_29",
+    "round": "r2",
+    "taskId": "m4-wave-defense",
+    "line": 57,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_37",
+    "round": "r2",
+    "taskId": "m4-wave-defense",
+    "line": 71,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_6",
+    "round": "r2",
+    "taskId": "m5-bbq",
+    "line": 14,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_21",
+    "round": "r2",
+    "taskId": "m5-bbq",
+    "line": 52,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_25",
+    "round": "r2",
+    "taskId": "m5-bbq",
+    "line": 53,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_30",
+    "round": "r2",
+    "taskId": "m5-bbq",
+    "line": 58,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_28",
+    "round": "r2",
+    "taskId": "m5-bbq",
+    "line": 64,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_15",
+    "round": "r3",
+    "taskId": "m1-collect",
+    "line": 31,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_25",
+    "round": "r3",
+    "taskId": "m1-collect",
+    "line": 49,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_33",
+    "round": "r3",
+    "taskId": "m1-collect",
+    "line": 65,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_35",
+    "round": "r3",
+    "taskId": "m1-collect",
+    "line": 69,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_44",
+    "round": "r3",
+    "taskId": "m1-collect",
+    "line": 86,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_54",
+    "round": "r3",
+    "taskId": "m1-collect",
+    "line": 116,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_6",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 14,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_19",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 37,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_18",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 38,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_25",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 50,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_26",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 53,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_29",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 57,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_41",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 79,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_40",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 80,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_53",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 103,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_56",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 109,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_61",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 118,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_65",
+    "round": "r3",
+    "taskId": "m2-bowling",
+    "line": 133,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_26",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 50,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_28",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 54,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_21",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 60,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_31",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 61,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_45",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 85,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_46",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 87,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_39",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 88,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_53",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 118,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_40",
+    "round": "r3",
+    "taskId": "m3-platformer",
+    "line": 119,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_21",
+    "round": "r3",
+    "taskId": "m4-wave-defense",
+    "line": 44,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_5",
+    "round": "r3",
+    "taskId": "m5-bbq",
+    "line": 12,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_16",
+    "round": "r3",
+    "taskId": "m5-bbq",
+    "line": 34,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_25",
+    "round": "r3",
+    "taskId": "m5-bbq",
+    "line": 49,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_26",
+    "round": "r3",
+    "taskId": "m5-bbq",
+    "line": 51,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_37",
+    "round": "r3",
+    "taskId": "m5-bbq",
+    "line": 71,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_42",
+    "round": "r3",
+    "taskId": "m5-bbq",
+    "line": 81,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_12",
+    "round": "r4a",
+    "taskId": "m1-collect",
+    "line": 24,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_19",
+    "round": "r4a",
+    "taskId": "m1-collect",
+    "line": 37,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_24",
+    "round": "r4a",
+    "taskId": "m1-collect",
+    "line": 47,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_5",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 14,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_10",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 22,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_21",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 43,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_28",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 59,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_33",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 65,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_43",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 84,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_44",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 92,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_51",
+    "round": "r4a",
+    "taskId": "m2-bowling",
+    "line": 97,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_17",
+    "round": "r4a",
+    "taskId": "m3-platformer",
+    "line": 37,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_20",
+    "round": "r4a",
+    "taskId": "m4-wave-defense",
+    "line": 40,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_26",
+    "round": "r4a",
+    "taskId": "m4-wave-defense",
+    "line": 51,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_31",
+    "round": "r4a",
+    "taskId": "m4-wave-defense",
+    "line": 60,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_11",
+    "round": "r4a",
+    "taskId": "m5-bbq",
+    "line": 24,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_16",
+    "round": "r4a",
+    "taskId": "m5-bbq",
+    "line": 33,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_10",
+    "round": "r4b",
+    "taskId": "m1-collect",
+    "line": 20,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_21",
+    "round": "r4b",
+    "taskId": "m1-collect",
+    "line": 42,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_29",
+    "round": "r4b",
+    "taskId": "m1-collect",
+    "line": 57,
+    "exit": 1
+  },
+  {
+    "category": "W",
+    "id": "item_32",
+    "round": "r4b",
+    "taskId": "m1-collect",
+    "line": 62,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_7",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 16,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_8",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 18,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_17",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 35,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_26",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 53,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_35",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 68,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_44",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 86,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_49",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 94,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_56",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 104,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_34",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 111,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_40",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 112,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_47",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 113,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_53",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 114,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_61",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 116,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_58",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 117,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_55",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 118,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_63",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 124,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_67",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 133,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_71",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 137,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_75",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 145,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_77",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 155,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_89",
+    "round": "r4b",
+    "taskId": "m2-bowling",
+    "line": 172,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_9",
+    "round": "r4b",
+    "taskId": "m3-platformer",
+    "line": 18,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_22",
+    "round": "r4b",
+    "taskId": "m3-platformer",
+    "line": 45,
+    "exit": 1
+  },
+  {
+    "category": "P",
+    "id": "item_28",
+    "round": "r4b",
+    "taskId": "m3-platformer",
+    "line": 56,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_9",
+    "round": "r4b",
+    "taskId": "m4-wave-defense",
+    "line": 20,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_11",
+    "round": "r4b",
+    "taskId": "m4-wave-defense",
+    "line": 23,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_19",
+    "round": "r4b",
+    "taskId": "m4-wave-defense",
+    "line": 37,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_23",
+    "round": "r4b",
+    "taskId": "m4-wave-defense",
+    "line": 45,
+    "exit": 1
+  },
+  {
+    "category": "D",
+    "id": "item_34",
+    "round": "r4b",
+    "taskId": "m4-wave-defense",
+    "line": 66,
+    "exit": 1
+  },
+  {
+    "category": "E",
+    "id": "item_7",
+    "round": "r4b",
+    "taskId": "m5-bbq",
+    "line": 16,
+    "exit": 1
+  },
+  {
+    "category": "B",
+    "id": "item_20",
+    "round": "r4b",
+    "taskId": "m5-bbq",
+    "line": 40,
+    "exit": 1
+  },
+  {
+    "category": "R",
+    "id": "item_25",
+    "round": "r4b",
+    "taskId": "m5-bbq",
+    "line": 52,
+    "exit": 1
+  }
+]
